@@ -115,10 +115,6 @@ MV player at `live.html?mv=<id>` (not linked from any page yet; paste e.g. `live
 All 228 MVs play their dances, camera, faces, vocals, stage, effects and post effects from `pjsk/mv/` in the bucket
 (every MV's stage since 35a10798, 2026-12-19) (`docs/pjsk-mv.md` on that branch). The merge kept `beta`'s
 picker (no head tab) and `writePose`.
-**Karaoke fixes from viewers** (#113): the ⚑ beside the lyrics button is in the beta build only (`KARAOKE_FIXES_ON`
-in `src/live/KaraokeFixSheet.tsx`, `__BETA__`), so its code can sit on `main`; going to everyone is dropping `__BETA__`
-from that line. It needs `services/fixes/setup.sh` and the signer and hasu-admin redeployed first (`docs/live-viewer.md`,
-"Fixes from viewers").
 
 ## Deploying the service
 

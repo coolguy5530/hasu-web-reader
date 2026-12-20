@@ -769,7 +769,7 @@ it with `VITE_BETA=1 VITE_BASE_PATH=/` and the same signer, and uploads `dist/` 
 - `public/assets/` is git-ignored. Never commit assets, and don't put game renders in the public
   docs bucket beyond what the docs link.
 - **The deployed signer and hasu-admin are built from `beta`, not `main`** (since 2026-12-19): the gacha's routes and
-  `gacha/` prefix (#156) and the karaoke fixes route (#113) are there and not on `main` yet. Deploy either service from
+  `gacha/` prefix (#156) are there and not on `main` yet (the karaoke fixes route, #113, is on both since 2026-12-20). Deploy either service from
   an up-to-date `origin/beta` (merge your branch into it first), and compare the running revision's env with yours.
   On 2026-12-20 a signer deployed from `main` + #113 (`00015-t2l`) dropped `gacha/` (403 for about 6 minutes, until
   traffic went back to `00014-bm9`), and its admin dropped the Gacha tab; both were redeployed from the merged `beta`

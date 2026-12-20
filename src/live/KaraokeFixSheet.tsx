@@ -12,11 +12,11 @@ import { applyToLine, firstMoraTime, fixLineText, MAX_SHIFT_S, SHIFT_STEP_S, typ
  * or pick who sings it, add a note if you like, Send. It goes to the signer's POST /karaoke-fix for review, and the
  * line only changes for everyone once a reviewed fix is applied to karaoke.json (scripts/karaoke_fixes.py).
  *
- * In the beta build only until the user says go (docs/beta.md); off without a signer to send to.
+ * For everyone since 2026-12-20 (the user's go, after the beta); off without a signer to send to.
  */
 const BASE = String(import.meta.env.VITE_ASSET_BASE_URL ?? "").replace(/\/+$/, "");
 const FIX_URL = String(import.meta.env.VITE_KARAOKE_FIX_URL ?? "") || (BASE ? `${BASE}/karaoke-fix` : "");
-export const KARAOKE_FIXES_ON = (__BETA__ || import.meta.env.VITE_KARAOKE_FIXES === "1") && Boolean(FIX_URL);
+export const KARAOKE_FIXES_ON = Boolean(FIX_URL);
 const NOTE_MAX = 200;
 const REPO = "coolguy5530/hasu-web-reader";
 const FOCUS = "focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action";
@@ -40,19 +40,21 @@ function linesAround(file: KaraokeFile, t: number): { lines: KaraokeLine[]; curr
 const sameSet = (a: number[], b: number[]) => a.length === b.length && [...a].sort().join() === [...b].sort().join();
 
 /** Where the sheet sits: beside the picture (wide screens), under it (phones upright), or over its top right. */
-function useSheetPlacement(stage: HTMLElement | null): { style: CSSProperties; corners: string } {
-  const [place, setPlace] = useState<{ style: CSSProperties; corners: string }>({ style: { right: 8, bottom: 8 }, corners: "rounded-xl" });
+type Placement = { style: CSSProperties; corners: string; compact: boolean };
+function useSheetPlacement(stage: HTMLElement | null): Placement {
+  const [place, setPlace] = useState<Placement>({ style: { right: 8, bottom: 8 }, corners: "rounded-xl", compact: false });
   useLayoutEffect(() => {
     const place = () => {
       const r = stage?.getBoundingClientRect();
       if (!r) return;
       if (innerWidth - r.right >= 240) {
-        setPlace({ style: { left: r.right, right: 0, top: Math.max(0, r.top), maxHeight: Math.min(innerHeight, r.bottom) - Math.max(0, r.top) }, corners: "" });
+        setPlace({ style: { left: r.right, right: 0, top: Math.max(0, r.top), maxHeight: Math.min(innerHeight, r.bottom) - Math.max(0, r.top) }, corners: "", compact: false });
       } else if (innerHeight - r.bottom >= 260) {
-        setPlace({ style: { left: 0, right: 0, bottom: 0, maxHeight: innerHeight - Math.max(0, r.bottom) }, corners: "rounded-t-xl" });
+        setPlace({ style: { left: 0, right: 0, bottom: 0, maxHeight: innerHeight - Math.max(0, r.bottom) }, corners: "rounded-t-xl", compact: false });
       } else {
-        // over the picture's top right, clear of the lyrics at its bottom
-        setPlace({ style: { right: 8, top: Math.max(8, r.top + 8), width: "min(22rem, 62vw)", maxHeight: Math.round(r.height * 0.62) }, corners: "rounded-xl" });
+        // over the picture's top right, its upper half: the lyrics (the line being previewed) sit under the middle
+        // (a landscape phone, 2026-12-20: taller, it covered the line's right end), so two columns, lines | the rest
+        setPlace({ style: { right: 8, top: Math.max(8, r.top + 8), width: "min(40rem, 80vw)", maxHeight: Math.round(r.height * 0.5) }, corners: "rounded-xl", compact: true });
       }
     };
     place();
@@ -100,7 +102,7 @@ export function KaraokeFixSheet({
   const [state, setState] = useState<"idle" | "sending" | "sent" | "error">("idle");
   const [error, setError] = useState("");
   const [fallback, setFallback] = useState(false);
-  const { style, corners } = useSheetPlacement(stage);
+  const { style, corners, compact } = useSheetPlacement(stage);
   const closeRef = useRef<HTMLButtonElement>(null);
   const closeTimer = useRef(0);
   const textMode = mode === "romaji" ? "romaji" : "kana";
@@ -167,6 +169,127 @@ export function KaraokeFixSheet({
     }
   }
 
+  const lineList = (
+    <div role="radiogroup" aria-label="Line" className={compact ? "space-y-1" : "mt-1 space-y-1"}>
+      {lines.map((l) => (
+        <button
+          key={l.s}
+          role="radio"
+          aria-checked={l === line}
+          onClick={() => pick(l)}
+          className={`flex min-h-11 w-full items-center gap-2 rounded-md px-2 text-left ${l === line ? "bg-slate-800 ring-1 ring-action" : "hover:bg-slate-800/60"} ${FOCUS}`}
+        >
+          <span className="flex shrink-0 -space-x-1">
+            {(l.c?.length ? l.c : [0]).slice(0, 3).map((id) =>
+              id ? <MemberBadge key={id} characterId={id} size={18} decorative /> : <span key={0} className="h-[18px] w-[18px] rounded-full bg-amber-400/80" aria-hidden />,
+            )}
+          </span>
+          <span className={`min-w-0 flex-1 truncate ${textMode === "kana" ? "font-jp" : ""}`}>{karaokeLineText(l, textMode)}</span>
+        </button>
+      ))}
+    </div>
+  );
+
+  const tabs = (
+    <div role="tablist" className={`${compact ? "" : "mt-3"} grid grid-cols-2 gap-1 rounded-md bg-slate-800 p-1 text-xs`}>
+      {(["time", "singers"] as const).map((k) => (
+        <button
+          key={k}
+          role="tab"
+          aria-selected={tab === k}
+          onClick={() => setTab(k)}
+          className={`min-h-9 rounded ${tab === k ? "bg-action-gradient font-medium text-white" : "text-slate-300 hover:text-white"} ${FOCUS}`}
+        >
+          {k === "time" ? "Timing" : "Singer"}
+        </button>
+      ))}
+    </div>
+  );
+
+  const controls =
+    tab === "time" ? (
+      <div className={`${compact ? "mt-1.5" : "mt-2"} flex items-center gap-1`}>
+        <button onClick={() => setSteps((n) => Math.max(n - 1, -MAX_SHIFT_S / SHIFT_STEP_S))} className={`${CHIP} bg-slate-800 hover:bg-slate-700`} aria-label="Earlier">
+          <ChevronLeft size={14} />
+          Earlier
+        </button>
+        <span className="min-w-[5.5rem] flex-1 text-center text-xs tabular-nums text-slate-300" aria-live="polite">
+          {shift ? `${Math.abs(shift).toFixed(1)} s ${shift < 0 ? "earlier" : "later"}` : "As it is"}
+        </span>
+        <button onClick={() => setSteps((n) => Math.min(n + 1, MAX_SHIFT_S / SHIFT_STEP_S))} className={`${CHIP} bg-slate-800 hover:bg-slate-700`} aria-label="Later">
+          Later
+          <ChevronRight size={14} />
+        </button>
+        <button onClick={play} className={`${CHIP} ml-1 bg-slate-800 hover:bg-slate-700`} aria-label="Play the line">
+          <Play size={13} fill="currentColor" />
+        </button>
+      </div>
+    ) : (
+      <div className={`${compact ? "mt-1.5" : "mt-2"} flex flex-wrap gap-1`}>
+        {members.map((m) => {
+          const on = singers.includes(m.characterId);
+          return (
+            <button
+              key={m.characterId}
+              onClick={() => toggle(m.characterId)}
+              aria-pressed={on}
+              className={`${CHIP} ${on ? "bg-slate-700 text-white ring-1 ring-action" : "bg-slate-800 text-slate-300 hover:bg-slate-700"}`}
+            >
+              <MemberBadge characterId={m.characterId} size={16} decorative />
+              {m.name}
+            </button>
+          );
+        })}
+        <button
+          onClick={() => setSingers([])}
+          aria-pressed={singers.length === 0}
+          className={`${CHIP} ${singers.length === 0 ? "bg-slate-700 text-white ring-1 ring-action" : "bg-slate-800 text-slate-300 hover:bg-slate-700"}`}
+        >
+          <span className="h-4 w-4 rounded-full bg-amber-400/80" aria-hidden />
+          Everyone
+        </button>
+      </div>
+    );
+
+  const noteInput = (
+    <input
+      value={note}
+      onChange={(e) => setNote(e.target.value)}
+      maxLength={NOTE_MAX}
+      placeholder="Note (optional)"
+      aria-label="Note (optional)"
+      className={`${compact ? "min-w-0 flex-1" : "mt-3 w-full"} min-h-11 rounded-md border border-slate-700 bg-slate-950 px-2.5 text-base text-white placeholder:text-slate-500 sm:text-sm ${FOCUS}`}
+    />
+  );
+  const errorLine = state === "error" && (
+    <p className="mt-2 text-xs text-amber-300">
+      {error}
+      {fallback && line && fix && (
+        <>
+          {" "}
+          <a href={issueUrl(liveId, line, changeText, note.trim())} target="_blank" rel="noopener" className="underline">
+            Send on GitHub
+          </a>
+        </>
+      )}
+    </p>
+  );
+  const sendButton = (
+    <button
+      onClick={send}
+      disabled={!fix || state === "sending" || state === "sent"}
+      title={compact ? "Checked by a person first" : undefined}
+      className={`${compact ? "" : "ml-auto"} min-h-11 shrink-0 rounded-md bg-action-gradient px-5 font-medium text-white disabled:opacity-40 ${FOCUS}`}
+    >
+      {state === "sending" ? "Sending…" : state === "sent" ? "Thanks!" : "Send"}
+    </button>
+  );
+  const closeButton = (
+    <button ref={closeRef} onClick={onClose} aria-label="Close" className={`rounded-md p-2.5 text-slate-400 hover:text-white ${FOCUS} ${compact ? "shrink-0 self-start" : "-mr-1 ml-auto"}`}>
+      <X size={16} />
+    </button>
+  );
+
   return (
     <div
       role="dialog"
@@ -174,125 +297,52 @@ export function KaraokeFixSheet({
       style={style}
       className={`fixed z-40 flex flex-col overflow-y-auto ${corners} bg-slate-900/95 p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] text-sm text-slate-200 shadow-2xl ring-1 ring-slate-700 backdrop-blur-sm`}
     >
-      <div className="flex items-center gap-2">
-        <Flag size={15} className="text-action" />
-        <h2 className="font-medium text-white">Fix a line</h2>
-        <button ref={closeRef} onClick={onClose} aria-label="Close" className={`-mr-1 ml-auto rounded-md p-2.5 text-slate-400 hover:text-white ${FOCUS}`}>
-          <X size={16} />
-        </button>
-      </div>
-      {!lines.length ? (
-        <p className="py-3 text-xs text-slate-400">No lyrics here. Open this during a song.</p>
+      {compact ? (
+        // two columns over a landscape phone's picture, the title left out for room (the ⚑ that opened it says what it is)
+        !lines.length ? (
+          <div className="flex items-center gap-2">
+            <p className="flex-1 text-xs text-slate-400">No lyrics here. Open this during a song.</p>
+            {closeButton}
+          </div>
+        ) : (
+          <div className="grid grid-cols-2 gap-3">
+            {lineList}
+            <div className="min-w-0">
+              <div className="flex items-start gap-1">
+                <div className="min-w-0 flex-1">{tabs}</div>
+                {closeButton}
+              </div>
+              {controls}
+              <div className="mt-1.5 flex items-center gap-1.5">
+                {noteInput}
+                {sendButton}
+              </div>
+              {errorLine}
+            </div>
+          </div>
+        )
       ) : (
         <>
-          <div role="radiogroup" aria-label="Line" className="mt-1 space-y-1">
-            {lines.map((l) => (
-              <button
-                key={l.s}
-                role="radio"
-                aria-checked={l === line}
-                onClick={() => pick(l)}
-                className={`flex min-h-11 w-full items-center gap-2 rounded-md px-2 text-left ${l === line ? "bg-slate-800 ring-1 ring-action" : "hover:bg-slate-800/60"} ${FOCUS}`}
-              >
-                <span className="flex shrink-0 -space-x-1">
-                  {(l.c?.length ? l.c : [0]).slice(0, 3).map((id) =>
-                    id ? <MemberBadge key={id} characterId={id} size={18} decorative /> : <span key={0} className="h-[18px] w-[18px] rounded-full bg-amber-400/80" aria-hidden />,
-                  )}
-                </span>
-                <span className={`min-w-0 flex-1 truncate ${textMode === "kana" ? "font-jp" : ""}`}>{karaokeLineText(l, textMode)}</span>
-              </button>
-            ))}
+          <div className="flex items-center gap-2">
+            <Flag size={15} className="text-action" />
+            <h2 className="font-medium text-white">Fix a line</h2>
+            {closeButton}
           </div>
-
-          <div role="tablist" className="mt-3 grid grid-cols-2 gap-1 rounded-md bg-slate-800 p-1 text-xs">
-            {(["time", "singers"] as const).map((k) => (
-              <button
-                key={k}
-                role="tab"
-                aria-selected={tab === k}
-                onClick={() => setTab(k)}
-                className={`min-h-9 rounded ${tab === k ? "bg-action-gradient font-medium text-white" : "text-slate-300 hover:text-white"} ${FOCUS}`}
-              >
-                {k === "time" ? "Timing" : "Singer"}
-              </button>
-            ))}
-          </div>
-
-          {tab === "time" ? (
-            <div className="mt-2 flex items-center gap-1">
-              <button onClick={() => setSteps((n) => Math.max(n - 1, -MAX_SHIFT_S / SHIFT_STEP_S))} className={`${CHIP} bg-slate-800 hover:bg-slate-700`} aria-label="Earlier">
-                <ChevronLeft size={14} />
-                Earlier
-              </button>
-              <span className="min-w-[5.5rem] flex-1 text-center text-xs tabular-nums text-slate-300" aria-live="polite">
-                {shift ? `${Math.abs(shift).toFixed(1)} s ${shift < 0 ? "earlier" : "later"}` : "As it is"}
-              </span>
-              <button onClick={() => setSteps((n) => Math.min(n + 1, MAX_SHIFT_S / SHIFT_STEP_S))} className={`${CHIP} bg-slate-800 hover:bg-slate-700`} aria-label="Later">
-                Later
-                <ChevronRight size={14} />
-              </button>
-              <button onClick={play} className={`${CHIP} ml-1 bg-slate-800 hover:bg-slate-700`} aria-label="Play the line">
-                <Play size={13} fill="currentColor" />
-              </button>
-            </div>
+          {!lines.length ? (
+            <p className="py-3 text-xs text-slate-400">No lyrics here. Open this during a song.</p>
           ) : (
-            <div className="mt-2 flex flex-wrap gap-1">
-              {members.map((m) => {
-                const on = singers.includes(m.characterId);
-                return (
-                  <button
-                    key={m.characterId}
-                    onClick={() => toggle(m.characterId)}
-                    aria-pressed={on}
-                    className={`${CHIP} ${on ? "bg-slate-700 text-white ring-1 ring-action" : "bg-slate-800 text-slate-300 hover:bg-slate-700"}`}
-                  >
-                    <MemberBadge characterId={m.characterId} size={16} decorative />
-                    {m.name}
-                  </button>
-                );
-              })}
-              <button
-                onClick={() => setSingers([])}
-                aria-pressed={singers.length === 0}
-                className={`${CHIP} ${singers.length === 0 ? "bg-slate-700 text-white ring-1 ring-action" : "bg-slate-800 text-slate-300 hover:bg-slate-700"}`}
-              >
-                <span className="h-4 w-4 rounded-full bg-amber-400/80" aria-hidden />
-                Everyone
-              </button>
-            </div>
+            <>
+              {lineList}
+              {tabs}
+              {controls}
+              {noteInput}
+              {errorLine}
+              <div className="mt-3 flex items-center gap-2">
+                <span className="text-[11px] text-slate-400">Checked by a person first</span>
+                {sendButton}
+              </div>
+            </>
           )}
-
-          <input
-            value={note}
-            onChange={(e) => setNote(e.target.value)}
-            maxLength={NOTE_MAX}
-            placeholder="Note (optional)"
-            aria-label="Note (optional)"
-            className={`mt-3 min-h-11 w-full rounded-md border border-slate-700 bg-slate-950 px-2.5 text-base text-white placeholder:text-slate-500 sm:text-sm ${FOCUS}`}
-          />
-          {state === "error" && (
-            <p className="mt-2 text-xs text-amber-300">
-              {error}
-              {fallback && line && fix && (
-                <>
-                  {" "}
-                  <a href={issueUrl(liveId, line, changeText, note.trim())} target="_blank" rel="noopener" className="underline">
-                    Send on GitHub
-                  </a>
-                </>
-              )}
-            </p>
-          )}
-          <div className="mt-3 flex items-center gap-2">
-            <span className="text-[11px] text-slate-400">Checked by a person first</span>
-            <button
-              onClick={send}
-              disabled={!fix || state === "sending" || state === "sent"}
-              className={`ml-auto min-h-11 rounded-md bg-action-gradient px-5 font-medium text-white disabled:opacity-40 ${FOCUS}`}
-            >
-              {state === "sending" ? "Sending…" : state === "sent" ? "Thanks!" : "Send"}
-            </button>
-          </div>
         </>
       )}
     </div>

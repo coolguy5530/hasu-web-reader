@@ -711,8 +711,8 @@ MC `subs.json`) holds its songs' lines, each mora with a start and length on the
   inside the slice opens one 0.2–1% of it).
 - **Hand fixes** (`scripts/karaoke_ass.py`): export a song to Aegisub `.ass` (`\kf` morae, karaskel `#` furigana,
   one style per member) and import the edited timings and singers back.
-- **Fixes from viewers** (#113, 2026-12-19; in the beta build only until the user says go: `KARAOKE_FIXES_ON` in
-  `src/live/KaraokeFixSheet.tsx`). Decided with the user that day: the signer and a private bucket, anonymous with an
+- **Fixes from viewers** (#113, 2026-12-19; for everyone since 2026-12-20, after a day in the beta: `KARAOKE_FIXES_ON`
+  in `src/live/KaraokeFixSheet.tsx` is on wherever there's a signer to send to). Decided with the user that day: the signer and a private bucket, anonymous with an
   optional note, reviewed on the admin site, applied by a script that uploads only after the user's OK for each batch. Live in the beta since
   2026-12-20 (the user's OK): `gs://hasu-archive-fixes` made, signer `00016-spr`, hasu-admin `00009-kgd`, the log
   exclusion widened, beta `b90080aa`.
@@ -752,7 +752,7 @@ MC `subs.json`) holds its songs' lines, each mora with a start and length on the
     the live's own `karaoke.json` (a copy), then `PORT=8099 KARAOKE_LOCAL_ASSETS=$PWD/public/assets FIXES_LOCAL_DIR=<dir>
     node services/asset-signer/server.mjs`, the admin with the same `FIXES_LOCAL_DIR` and
     `KARAOKE_PREVIEW_URL=http://localhost:5173/` (`docs/monitoring.md`, "Local run"), and `VITE_ASSET_BASE_URL=
-    VITE_KARAOKE_FIXES=1 VITE_KARAOKE_FIX_URL=http://localhost:8099/karaoke-fix npx vite`; then `pull --from-dir <dir>`,
+    VITE_KARAOKE_FIX_URL=http://localhost:8099/karaoke-fix npx vite`; then `pull --from-dir <dir>`,
     `apply --assets public/assets`, `upload --assets public/assets --from-dir <dir>` (marks them, uploads nothing). Never
     `vite build` with that linked `public/assets`.
 - **Drawing** (`src/live/karaokeCanvas.ts`, also used by MP4 export): one 2D canvas, two pre-rendered bitmaps per
