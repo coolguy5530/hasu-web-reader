@@ -780,7 +780,7 @@ function AnimationLoading() {
 /** The BGM the screen wants while it's still downloading, so its music doesn't start out of nowhere. */
 function BgmLoading() {
   const p = useBgmLoading();
-  useLoadingTask("bgm", p >= 0, p, "BGM");
+  useLoadingTask("bgm", p !== -1, p, "BGM");
   return null;
 }
 
