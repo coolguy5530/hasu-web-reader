@@ -427,6 +427,15 @@ function takeOver(el: Element, rest: { opacity: number; transform: string }) {
 
 const u = (n: number) => `calc(${n} * var(--u))`;
 
+/** A 9-sliced sprite (Image type Sliced): `slice` is top, right, bottom, left in the sprite's pixels (= units). For the
+ * light mode's window (GameMenu). */
+const sliced = (sprite: string, slice: number): CSSProperties => ({
+  borderStyle: "solid",
+  borderColor: "transparent",
+  borderWidth: u(slice),
+  borderImage: `url("${assetUrl(`${UI}/${sprite}.png`)}") ${slice} fill / ${u(slice)}`,
+});
+
 /**
  * The Icons grid's tiles (HomeMenuCommonIcons), each a white 168 x 168 ProceduralImage (corner 40) over a soft black
  * shadow (150 x 150 at 11.76 %, its edge falling off over 50), with its icon (its name drawn in under it) at the sprite's
@@ -466,10 +475,16 @@ function IconGrid({ top, onCollection }: { top: number; onCollection: (e: React.
         const live = t.name === "Collection";
         const face = (
           <>
-            {/* ButtonShadow: mostly under the tile, its soft edge showing round it */}
-            <span aria-hidden className="absolute rounded-[inherit]" style={{ inset: u(9), boxShadow: `0 0 ${u(50)} rgba(0,0,0,0.1176)` }} />
-            {/* ButtonBase: white; SubMenu's at 60 % in the game (over its bright home), solid here on the dark page */}
-            <span aria-hidden className="absolute inset-0 rounded-[inherit] bg-white" />
+            {/* ButtonShadow: mostly under the tile, its soft edge showing round it (SubMenu's is 20 % in the game: in light
+                mode, on the game's white window, as the game has it) */}
+            <span
+              aria-hidden
+              className={`absolute rounded-[inherit] ${t.icon ? "" : "light:[--tile-shadow:0.2]"}`}
+              style={{ inset: u(9), boxShadow: `0 0 ${u(50)} rgba(0,0,0,var(--tile-shadow,0.1176))` }}
+            />
+            {/* ButtonBase: white; SubMenu's at 60 % in the game (over its bright home), solid here on the dark page and
+                the game's 60 % again over the light mode's white window */}
+            <span aria-hidden className={`absolute inset-0 rounded-[inherit] bg-white ${t.icon ? "" : "light:bg-white/60"}`} />
             {t.icon ? (
               <img
                 src={assetUrl(`${UI}/ui_homemenu_${t.icon.sprite}.png`)}

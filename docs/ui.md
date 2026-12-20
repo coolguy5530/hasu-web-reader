@@ -344,7 +344,10 @@ unchosen icons are the `_gray` twins' `#9cacb4`, and its labels are `muted`, and
 bar has no foot under the chosen tab, in either mode: the game's footer doesn't draw one. The home menu is the game's
 own again: the window white with its sprite `ui_homemenu_contentwindow_kado60` 9-sliced 80, 13 units past the panel
 each way for its soft shadow, over the game's backdrop, black at 14.9 % (the dark page keeps its `surface` panel on
-black at 60 %, the user's "blend in with dark mode"). The Story row is the 活動記録 screen's own colours again (band `#bccffc` with its white line and
+black at 60 %, the user's "blend in with dark mode"). On the white window the icon grid's white tiles stand off it by the
+game's own ButtonShadow (black at 11.76 %, as in dark), and SubMenu's tile is the game's again: its base white at 60 %
+over a 20 % shadow (`HomeMenuPanel/Icons/SubMenu` in `resources.assets`; dark keeps it solid). The "Not archived"
+overlay and band and the gacha box's "On this day" pill read on white as they are. The Story row is the 活動記録 screen's own colours again (band `#bccffc` with its white line and
 white diamonds bordered `#bccffc`, month lines `#73a1fc`, card shadow black at 6%, all from `level24`), with the years in
 `fg`, not the game's white (1.5:1 on the band), and "Reading" in the game's selected-tab slate `#5d6c75` with white text
 (`quality_setting_tab_on`). Image placeholders (a live without a thumbnail) are `line`, not `surface`: white vanished on the pale page. The Members row's boxes are white with a `line` ring, fading to white rather than black,
