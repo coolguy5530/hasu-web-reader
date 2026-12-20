@@ -393,6 +393,15 @@ On a link opened at `t` the audio before `t` hasn't been downloaded, so the firs
 request. Before the change that held the picture ~200 ms on a 10 Mbps / 150 ms link, against ~15 ms for a skip into
 audio already played; the user's recording shows 1.5 s (`docs/followups.md`).
 
+**A reload keeps the position** (the user, 2026-12-19): the viewer keeps where playback is in the page's history entry
+(`history.state.livePosition`, every 2 s on a timer, when the page is hidden and on `pagehide`; the timer runs on in a
+background tab, where a phone plays the audio on and can kill the page without a `pagehide`), and a reload, Back or
+Forward (or Safari restoring a killed tab) starts there instead of at the link's `t`. A fresh open, a shared link or an
+edited address is a new entry, so it starts at `t`; each history entry and each tab keeps its own place. A position at
+the live's end isn't restored (no reopening on the end screen). wardrobe.ts's own replaceState keeps the state. Checked
+in headless Chrome: opened at 37:16, skipped to 37:36, reloaded at 37:36, home then Back at 37:36; the same link in a
+new tab at 37:16.
+
 ## With×MEETS (`withmeets_batch.py`)
 
 The With×MEETS streams (archive list `live_type` 2, 369 of them) were broadcast like the concerts,
@@ -654,19 +663,24 @@ MC `subs.json`) holds its songs' lines, each mora with a start and length on the
   run of the browser tool lasted about 70 minutes on 2026-12-18, so about 11 videos to a run). A
   name is read from the edge energy of the band the names sit in, over the slot's usual (0.95–1.4 without a name,
   1.25–5 with one; Otsu's threshold per slot, under 1% of frames near it). One offset puts a video on a live's clock,
-  the one that best correlates its names with the members' `lip/` mouths (0.52–0.88 for the 71 performances with a video,
-  70 for singers and Natsumeki Pain's for timing, each at least 0.15 over the best offset more than 3 s away, saved
+  the one that best correlates its names with the members' `lip/` mouths (0.52–0.88 for the 72 performances with a video,
+  71 for singers and Natsumeki Pain's for timing, each at least 0.15 over the best offset more than 3 s away, saved
   as `rival`; a song can start a minute into its timeline after an MC, so the search runs from
   30 s before to 150 s after its start). `karaoke_align.py` then takes a line's (or clause's) singers from the video
   unless `lip/` clearly disagrees: a named member's mouth stays shut (under 0.12 of their usual opening) or one the
   video doesn't name opens theirs wide (0.5 or more); between those `lip/` can't tell (a member mouthing someone
   else's line, every mouth around 0.2 in a group song). Only where the video's lineup is the performance's: the 104th
   Natsumeki Pain's parts went to other members in the 105th version (fes-20250829), so that video gives only timing.
-  The videos were picked per performance by lineup (2026-12-18): 70 performances of 58 songs in 18 lives use one; the
-  rest of the 91 have none whose lineup is theirs (the 2023 lives' songs ZuraMaru only has as 104th versions, KNOT,
-  Identity, Do! Do! Do! and others; Yup! Yup! Yup!, Legato and Aishii have no video; Runway is a solo). Of those 70
-  performances' 3,258 lines, 331 changed singers (88 on 2026-12-17, 243 on 2026-12-18; Mira-Creation's quick exchanges
-  most, 30 of 69, pairs `lip/` couldn't split). `lip/` overrules the video on 81 lines; the QC page flags them
+  The videos were picked per performance by lineup (2026-12-18; Icy added 2026-12-19, which ZuraMaru titles "Icy", not
+  the wiki's "Aishii"; the others were searched again by their Japanese titles then, with no more found): 71 performances of 59 songs in 18 lives use one; the rest of the 91 have none whose lineup is
+  theirs (the 2023 lives' songs ZuraMaru only has as 104th versions, KNOT, Identity, Do! Do! Do! and others; Yup! Yup!
+  Yup! and Legato have no video; Runway is a solo). Icy's B.G.P. version (fes-20260330) speaks a different dialogue
+  from the original's, the only one the wiki has; its seven lines are ZuraMaru's (`SONG_FIXES`). Since 2026-12-19
+  `yt-dlp` downloads the videos (with the keychain's certificates, `SSL_CERT_FILE`, for the session's proxy) and
+  `karaoke_zuramaru.py frames` takes a frame every 0.5 s from the download, instead of the browser capture. Of those 70
+  performances' 3,309 lines, 336 changed singers (88 on 2026-12-17, 243 on 2026-12-18, Icy's 5 on 2026-12-19, besides
+  its new spoken lines; Mira-Creation's quick exchanges most, 30 of 69, pairs `lip/` couldn't split). `lip/` overrules
+  the video on 82 lines; the QC page flags them
   ("lip/ over video"), as in Fanfare!!!'s skit, where all three react with their mouths open.
   The 2024-04-29 and 2025-01-26 Dream Believers match the 104th Ver. video best, 2025-03-30's (SAKURA Ver.) the
   Sakura Vers. one (0.846 against 0.750). A song that took singers from a video names it (`singersVideo` in
@@ -768,7 +782,7 @@ at the ±0.35 rad clamp and the eyes looked to one side). The live timelines fro
   Kozue 6/6/5/4, Tsuzuri 6/7/5/5, Megumi 6/8/7/3, Kaho 6/6/9/2, Sayaka 7/8/8/4, Rurino 7/7/8/3, Ginko
   11/12/11/8, Kosuzu 14/15/11/6, Hime 10/10/4/8, Izumi 13/15/6/10, Ceras 14/15/12/8. A character without
   limits keeps her eyes at rest (the game's zero default): of the cast editor's choices, the 106th term (9012,
-  9013), who never performed in a recorded live.
+  9013), Sachi (9007) and Hiromi (9011), who never performed in a recorded live.
 - **Behind her.** With the target less than sin 2.5° (`ForwardThreshold` 0.04361) in front of the face (from
   between the eye parents along the Head's +Y), the game eases the eyes back to rest; so does the viewer.
 - **Easing.** The game eases towards the clamped rotation each frame (the clip's `dumpingValue`; ×15/s when
@@ -1835,6 +1849,28 @@ work, and the traps:
     blue-lit face (アイシイ at Bloom Garden Party 1480 s: `_KeyLightColor` (0.46, 0.81, 1), `_OverrideMainLightColor` 1, the
     highlight's `_MainLightIntensity` 1.8 never arrived). Ceras's blue eyes read yellow-green and pink on Tsuzuri's
     outfit. With the slots matched, the grafted eyes' uniforms equal those of the head's own costume in the same slot.
+  - **She stands at the head's height** (since 2026-12-19, user's ask). Before, a grafted head rode on the outfit
+    owner's body: Ceras's head (humanScale 0.870) on Tsuzuri's outfit (0.978) stood 12% too tall, Hiromi's (0.975)
+    on Sayaka's (0.900) 8% too short. With s = head ÷ outfit humanScale (`bodyScale`), `buildModel` scales the
+    outfit's hips bone by s (the hips are placed in the root's space, so the recorded positions don't move), the
+    body's Head bone and each grafted hair run hung from another scaled bone (`HeadGraft.hairTops`) back by the
+    inverse (head and hair at their own size), and the face rig's neck and head offsets by s (the copier puts the face
+    rig at UpperChest at its own scale, so the face meets the scaled neck). Each scaled node carries the factor in
+    `userData.bodyScale`. `loadRig` poses the rig with a solver on `scaleBody(av, s)` (rest offsets below the hips
+    times s, those under the Head as they are, humanScale times s, kept in `humanScales` under the worn key), so the
+    pose, centre of mass, `boneWorld` (the timeline cameras' Target, aimed lights) and `jointBox` match the drawn body;
+    a head that doesn't graft leaves body and solver unscaled. MagicaCloth runs each cloth at the product of the
+    `bodyScale` tags above its chain's root (a mesh cloth's host): 1 for every other costume, whose thumbnails stay
+    byte-identical (reading the bones' world scales instead nudged every costume's cloth: native skeletons carry
+    non-unit scales). UTJ springs need nothing (their lengths are measured on the built model). BGP 1425 s, head bone
+    heights, solver and drawn body alike: Ceras 1.296 m (her own body 1.308 m, unscaled 1.457 m), Hiromi 1.473 m (own
+    1.459 m, unscaled 1.359 m): the rest is the outfit body's build. The broadcast's fixed shots were framed for the
+    original performer, so a shorter one sits lower in them.
+  - **A grafted head's hair cloth misses the game's proxy topology** (found 2026-12-19, on `main` since #198, scaled or
+    not): the donor's `Extension_MagicaCloth_*` node is carried under the outfit's hips at its rest offset from the
+    donor's, so its proxy vertices land centimetres from the hair bones, which hang from the outfit's head (Ceras's
+    head on Tsuzuri's outfit: BackHairLR 0/8, FrontHair 0/6, BackHairC 0/4 matched) and the cloth takes the
+    fallback topology. Follow-up #282.
 - **Catalog:** `scripts/build_live_costume_catalog.py` → `public/data/live_costumes.json` (committed):
   every costume model in masterdata (`costumemodels.tsv`, 473), which the viewer can load, where each was
   worn, plus `EXTRA_COSTUMES`: story costumes the table omits. Those are the 106th term's winter uniforms,
@@ -1846,7 +1882,15 @@ work, and the traps:
   fetched with the site as Referer, else 403) in the game's style: the white symbol at 0.95 scale on an 80 px
   disk of the icon's colour, which reproduces Izumi's game symbol from the site's 11. Those colours (Maika
   `#ff9300`, Aoi `#cfed7d`) are their member colours; the site's Izumi is exactly 1051's. Their prefabs carry every component a member's does (ExpressionSettings, SubBoneReference, the
-  same sub-bone order). Labels are the masterdata series names ("Live costume 01"): nothing in the data gives a costume
+  same sub-bone order). Since 2026-12-19 two story characters are picks too (`?cast=` letters `n`/`o`): Sachi (NPC
+  9007, masterdata character 1011 Ogami Sachi, colour `#77805e`; six costumes: winter and summer uniforms, gym
+  clothes, school coat, uniform without armband, autumn casual) and Hiromi (9011, a sub-character only, no colour:
+  the grey fallbacks; one costume, spring casual). `costumemodels.tsv` lists their costumes, so they need no
+  `EXTRA_COSTUMES` row, only what makes them loadable: avatars (`export_live_avatar.py`), cloth (Hiromi's
+  MagicaCloth through Unity and the topology probe, Sachi's UTJ springs from the prefabs), and faces. Their prefabs
+  have no ExpressionSettings and the bundles no expression controller for them, so `scripts/compose_live_face.py`
+  makes the face JSON from their story EmotionData (docs/data-not-from-the-dump.md). No charasymbol: their badges
+  are plain circles. Labels are the masterdata series names ("Live costume 01"): nothing in the data gives a costume
   its own title or song, and naming them after the songs a live shows them in is wrong (unit costumes
   appear in other songs), so don't. Re-run after exporting costumes, lives or thumbnails.
 - **Thumbnails** (`live/costume-thumb/<id>.webp`, their own folder so they don't re-version the
@@ -1912,6 +1956,10 @@ work, and the traps:
     drawing until release. A costume already on stage is cloned (`cloneRig`: shared geometry and textures; its
     own skeleton, materials and object-space binds, recorded per mesh by `bindObjectSpace`), so it needs no
     download or upload. Anything else is built by `CostumeKit.buildModel` like a stage rig.
+  - **No cloth in the preview: hair and skirts at rest.** A clone takes the stage cloth's rest pose
+    (`CostumeCloth.restPose`: bone cloths, UTJ springs, rotation constraints) and a cloth skirt's original
+    geometry (`clothRestGeometry`), as a built model and the story reader's preview are. Before 2026-12-19 it kept
+    the stage's last cloth step: a costume picked mid-dance stood with its strands and train flung out (PR #286).
   - **The grid has one tile per series**, its hairstyles (catalog `hair` = masterdata 髪型) in a balloon, like
     Sekai's colours. The hairstyle numbers are per character (Sayaka's usual is 09), so a tile is tagged only
     when its hairstyle isn't her most common one.

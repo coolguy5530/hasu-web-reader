@@ -7,7 +7,6 @@ import { ChunkStore, type LiveIndex } from "./motion";
 import { LiveStage, MEMBER_COLORS, isTouch, type CameraPreset } from "./LiveStage";
 import { liveByChapter, liveSongs } from "./setlist";
 import { DATA_SAVER_KEY, isMobilePhone, loadDataSaverAnswer, meteredConnection, onCellular, onConnectionChange, onWifi } from "./dataSaver";
-import { MemberBadge } from "../components/MemberBadge";
 import { PlaybackClock } from "./clock";
 import ShareButton from "./ShareButton";
 import ScreenshotPopover from "./ScreenshotPopover";
@@ -41,7 +40,7 @@ import { FrameStats, deviceInfo, deviceLine, perfHints, type DeviceInfo, type Pe
 import { UPLOAD_BUDGET_MS } from "../engine/gpuWarmup";
 import { Spark } from "../components/Spark";
 import { copyText } from "../components/copyText";
-import { CostumePicker, MemberMenu, castDetail, castLabel, useCostumeCatalog } from "./CastEditor";
+import { CastBadge, CostumePicker, MemberMenu, castDetail, standInName, useCostumeCatalog } from "./CastEditor";
 import { LOOKED_AROUND_RAD, LookTip, lookTipDue, lookedAround, noteLookTipShown, noteLookedAround } from "./LookTip";
 import { parseCast, parseHidden, setOverride, setParam, writeCast, writeHidden, type Cast, type CastOverride } from "./wardrobe";
 import { GameRange } from "../components/GameRange";
@@ -237,6 +236,26 @@ function save(key: string, value: string | null) {
     else localStorage.setItem(key, value);
   } catch {
     // not saved
+  }
+}
+
+/** Where playback was, kept in the page's history entry: a reload, Back or Forward (and Safari restoring a killed tab)
+ *  comes back to it instead of the link's `t`. A fresh open, a shared link or an edited address is a new entry, so it
+ *  starts at `t`; each entry, and each tab, keeps its own place. */
+type SavedPosition = { live: string; t: number };
+
+function restoredPosition(liveId: string, duration: number): number | null {
+  const saved = (history.state as { livePosition?: SavedPosition } | null)?.livePosition;
+  if (!saved || saved.live !== liveId || !Number.isFinite(saved.t)) return null;
+  // at the end (watched to the last frame): start as the link says rather than on the end screen
+  return saved.t >= 0 && saved.t < duration - 1 ? saved.t : null;
+}
+
+function savePosition(liveId: string, t: number) {
+  try {
+    history.replaceState({ ...(history.state as object | null), livePosition: { live: liveId, t: Math.round(t * 100) / 100 } }, "");
+  } catch {
+    // Safari limits replaceState calls; skip this one
   }
 }
 
@@ -1056,7 +1075,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     const song = params.get("song");
     const startT = Number(params.get("t") ?? NaN);
     const tl = (index.timelines as { start: number; label?: string }[]).find((x) => x.label?.startsWith(song ?? "aishii"));
-    const t0 = Number.isFinite(startT) ? startT : Math.max(0, tl?.start ?? 0);
+    const t0 = restoredPosition(liveId, index.duration) ?? (Number.isFinite(startT) ? startT : Math.max(0, tl?.start ?? 0));
     if (audioRef.current && !clockRef.current) clockRef.current = new PlaybackClock(audioRef.current);
     if (clockRef.current) clockRef.current.time = t0;
     setTime(t0);
@@ -1103,6 +1122,27 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
       stageRef.current = null;
     };
   }, [index, base, params]);
+
+  // the position, for a reload: every 2 s (a timer, so it runs on while a phone has the tab in the background, where
+  // the audio plays on and the page can be killed without a pagehide), when the page is hidden, and as it goes
+  useEffect(() => {
+    let last = NaN;
+    const keep = () => {
+      const t = clockRef.current?.time;
+      if (t === undefined || t === last) return;
+      last = t;
+      savePosition(liveId, t);
+    };
+    const timer = setInterval(keep, 2000);
+    const onHide = () => document.visibilityState === "hidden" && keep();
+    document.addEventListener("visibilitychange", onHide);
+    window.addEventListener("pagehide", keep);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", onHide);
+      window.removeEventListener("pagehide", keep);
+    };
+  }, [liveId]);
 
   // render loop: the playback clock (audio when it plays, else silent) drives everything
   useEffect(() => {
@@ -2628,16 +2668,18 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
             const away = !onStage.has(m.characterId);
             const o = cast.get(m.characterId);
             const detail = castDetail(m.characterId, o, catalog);
+            const standIn = standInName(m.characterId, o);
             const setO = (next: CastOverride) => setCast((c) => setOverride(c, m.characterId, next));
             return (
               // phones: the six buttons keep their height but not their side padding, so the name has room (it ran
               // under the member button), and a long one is cut short; only the row's own buttons (`>`): the member
               // menu and the costume picker render inside it
               <div key={m.characterId} className="flex items-center gap-2 py-0.5 touch:gap-0.5 touch:[&>button]:px-2 touch:[&>div>button]:px-2">
-                <MemberBadge characterId={m.characterId} decorative className="mr-1" style={off || away ? { opacity: 0.35 } : undefined} />
+                <CastBadge slot={m.characterId} override={o} dim={off || away} />
                 <span className={`min-w-0 flex-1 ${off || away ? "text-slate-600" : "text-slate-200"}`}>
                   <span className="block truncate">
-                    {castLabel(m.characterId, m.name, o)}
+                    {m.name}
+                    {standIn && <span className="sr-only"> (replaced with {standIn})</span>}
                     {away && <span className="ml-1.5 text-[10px] uppercase tracking-wide text-slate-600">off stage</span>}
                   </span>
                   {detail && <span className="block truncate text-[11px] text-action/70" title={detail}>{detail}</span>}

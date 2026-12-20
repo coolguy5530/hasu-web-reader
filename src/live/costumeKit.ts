@@ -35,6 +35,8 @@ export interface BuiltModel {
   faceCostume: string;
   face: FaceJson | null;
   cloth: CostumeCloth | null;
+  /** How much the outfit body is scaled to the grafted head's height (bodyScale; 1 without a graft). */
+  bodyScale: number;
 }
 
 /** A worn key's model for the costume picker's preview (LiveStage.previewModel), outside the stage's scene. */
@@ -326,7 +328,25 @@ export class CostumeKit {
    * face it shows, with the head's face rig and hair grafted on (graftHead) when the key has one. A head that
    * fails to load or graft leaves the outfit with its own. null if the outfit can't load (or the kit is disposed).
    */
-  async buildModel(key: string, av: AvatarJson, who: string, fallbackColor: string): Promise<BuiltModel | null> {
+  /**
+   * How much a worn key's outfit body is scaled to stand at its head's height: the head's humanScale over the
+   * outfit's (Ceras's head 0.870 on Tsuzuri's outfit 0.978: 0.89), 1 without a head or its avatar.
+   */
+  async bodyScale(key: string, av: AvatarJson): Promise<number> {
+    const head = faceOf(key);
+    if (head === outfitOf(key)) return 1;
+    const headAv = await this.avatar(head).catch(() => null);
+    const s = headAv ? headAv.scale / av.scale : 1;
+    return Math.abs(s - 1) > 1e-3 ? s : 1;
+  }
+
+  /**
+   * A worn key's model, ready to draw but not in the scene: the outfit's game looks in the colour of whoever's
+   * face it shows, with the head's face rig and hair grafted on (graftHead) when the key has one. A head that
+   * fails to load or graft leaves the outfit with its own; a grafted one's body stands at the head's height (`s`,
+   * bodyScale). null if the outfit can't load (or the kit is gone).
+   */
+  async buildModel(key: string, av: AvatarJson, who: string, fallbackColor: string, s = 1): Promise<BuiltModel | null> {
     const outfit = outfitOf(key);
     const head = faceOf(key) !== outfit ? faceOf(key) : null;
     const donorPromise = head
@@ -354,6 +374,7 @@ export class CostumeKit {
       faceCostume: outfit,
       face: null,
       cloth: null,
+      bodyScale: 1,
     };
     const own = liveFaceCopier(model);
     built.copyFaceBones = own?.copy ?? null;
@@ -370,6 +391,35 @@ export class CostumeKit {
         built.facePairs = grafted.copyFaceBones ? grafted.pairs : null;
         graft = grafted.graft;
       }
+    }
+    // A grafted head's body stands at the head's height (bodyScale; a head that doesn't graft leaves it as it is): the hips bone scales the outfit body (the recorded
+    // positions stay put: applyPose places the hips in the root's space and leaves their scale), the body's Head bone
+    // undoes it (the head and the hair hung from it at their own size), and so does each grafted hair bone hung from
+    // another scaled bone. The face rig (put at UpperChest at its own scale by the copier) takes the scaled neck and
+    // head lengths. The solver poses the same scaled body (scaleBody), and the cloth is built after, at each chain's
+    // world scale (cloth.ts).
+    if (s !== 1 && graft) {
+      built.bodyScale = s;
+      const byName = (n: string) => model.getObjectByName(THREE.PropertyBinding.sanitizeNodeName(n));
+      const hipsNode = byName(av.nodes[av.hips].name);
+      const headNode = av.bones.Head !== undefined ? byName(av.nodes[av.bones.Head].name) : undefined;
+      const scaleBy = (n: THREE.Object3D, k: number) => {
+        n.scale.multiplyScalar(k);
+        n.userData.bodyScale = (n.userData.bodyScale ?? 1) * k; // the cloth's scale follows (cloth.ts)
+      };
+      if (hipsNode) scaleBy(hipsNode, s);
+      if (headNode) scaleBy(headNode, 1 / s);
+      for (const k of ["neck", "head"] as const) {
+        const face = built.facePairs?.[k] && model.getObjectByName(built.facePairs[k][0]);
+        if (face) face.position.multiplyScalar(s);
+      }
+      model.updateMatrixWorld(true);
+      for (const n of graft.hairTops) {
+        let ws = 1; // the scale this block gave the bone it hangs from
+        for (let p: THREE.Object3D | null = n.parent; p && p !== model; p = p.parent) ws *= p.userData.bodyScale ?? 1;
+        if (Math.abs(ws - 1) > 1e-3) scaleBy(n, 1 / ws);
+      }
+      model.updateMatrixWorld(true);
     }
     built.face = built.faceCostume === head ? donorFace : await (ownFace ?? this.faceJson(outfit));
     // a grafted head brings its hair's cloth, and the outfit's own hair goes from its cloth

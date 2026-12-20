@@ -26,6 +26,8 @@ export interface HeadGraft {
   faceRoot: THREE.Object3D;
   /** FaceBonesCopier for the grafted face: the donor's face bones, the outfit's body bones (GLTFLoader's names). */
   pairs: FaceBonePairs;
+  /** The donor's hair bones that now hang from the outfit's driven bones (the top of each run; the face rig aside). */
+  hairTops: THREE.Object3D[];
   /**
    * The outfit's cloth without the parts on its own hair, and the donor's cloth parts on the hair it brought (their
    * colliders and cloth nodes follow onto the outfit at their rest offsets). Build it at rest, as createCostumeCloth.
@@ -234,6 +236,7 @@ export function graftHead(o: {
   return {
     faceRoot,
     pairs,
+    hairTops: tops.filter((n) => n !== faceRoot),
     cloth(outfitJson, donorJson) {
       // the outfit's bones only its dropped hair is weighted to (and their parents below a driven bone)
       const ownDriven = new Set(
@@ -329,5 +332,6 @@ export function combineCloths(cloths: CostumeCloth[]): CostumeCloth | null {
     pose: () => cloths.forEach((c) => c.pose()),
     dispose: () => cloths.forEach((c) => c.dispose()),
     particles: () => cloths.flatMap((c) => c.particles?.() ?? []),
+    restPose: () => new Map(cloths.flatMap((c) => [...c.restPose()])),
   };
 }
