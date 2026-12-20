@@ -59,31 +59,34 @@ export function costumeName(c: CatalogCostume, catalog: CostumeCatalog): { name:
   return { name: series?.en ?? c.nameJa, detail: [series?.ja, hair].filter(Boolean).join(" · ") };
 }
 
-/** Whose face her slot shows (a grafted head's, else the outfit's) when it isn't hers, else null. */
-function standInOf(slot: number, o: CastOverride | undefined): number | null {
-  const who = o?.head ? characterOf(o.head) : o?.costume ? characterOf(o.costume) : slot;
-  return who === slot ? null : who;
+/** Whose face her slot shows: a grafted head's, else the outfit's, else hers. */
+const faceOf = (slot: number, o: CastOverride | undefined) => (o?.head ? characterOf(o.head) : o?.costume ? characterOf(o.costume) : slot);
+
+/** The name of whoever her slot is drawn as when it isn't her, else null. */
+export function standInName(slot: number, o: CastOverride | undefined): string | null {
+  const who = faceOf(slot, o);
+  return who === slot ? null : nameOf(who);
 }
 
 /** Her label: "Kaho", or "Kaho (replaced with Ginko)" when her slot is drawn as another character. */
 export function castLabel(slot: number, name: string, o: CastOverride | undefined): string {
-  const who = standInOf(slot, o);
-  return who === null ? name : `${name} (replaced with ${nameOf(who)})`;
+  const who = standInName(slot, o);
+  return who === null ? name : `${name} (replaced with ${who})`;
 }
 
 /**
  * Her row's badge, with the stand-in's on its corner when her slot is drawn as another character (the words didn't
- * fit beside her name on a phone).
+ * fit beside her name on a phone; the row's second line names her, and screen readers get standInName after her name).
  */
 export function CastBadge({ slot, override, dim }: { slot: number; override: CastOverride | undefined; dim: boolean }) {
-  const who = standInOf(slot, override);
-  const label = who === null ? undefined : `Replaced with ${nameOf(who)}`;
+  const who = faceOf(slot, override);
   return (
-    <span className="relative mr-1 shrink-0" title={label} {...(label ? { role: "img", "aria-label": label } : { "aria-hidden": true })}>
-      <MemberBadge characterId={slot} decorative style={dim ? { opacity: 0.35 } : undefined} />
-      {who !== null && (
+    // dimmed as one, so her badge doesn't show through the stand-in's
+    <span aria-hidden className="relative mr-1.5 flex shrink-0" title={who === slot ? undefined : `Replaced with ${nameOf(who)}`} style={dim ? { opacity: 0.35 } : undefined}>
+      <MemberBadge characterId={slot} decorative />
+      {who !== slot && (
         // ringed in the page's colour so it reads as a separate badge over hers
-        <span className="absolute -bottom-1 -right-1.5 flex rounded-full ring-2 ring-[#0b0e14]" style={dim ? { opacity: 0.35 } : undefined}>
+        <span className="absolute -bottom-1 -right-1 flex rounded-full ring-2 ring-ink">
           <MemberIcon cid={who} size={11} />
         </span>
       )}
@@ -99,10 +102,10 @@ export function castDetail(slot: number, o: CastOverride | undefined, catalog: C
     const c = catalog?.costumes.find((x) => x.id === id);
     return c && catalog ? costumeName(c, catalog).name : id.replace("3d_costume_", "");
   };
-  const face = o.head ? characterOf(o.head) : o.costume ? characterOf(o.costume) : slot;
   if (o.costume) {
+    // her label doesn't name the stand-in (the row shows her as a badge), so this line does
     const owner = characterOf(o.costume);
-    parts.push(`${owner !== face ? `${nameOf(owner)}'s ` : ""}${label(o.costume)}`);
+    parts.push(`${owner !== slot ? `${nameOf(owner)}'s ` : ""}${label(o.costume)}`);
   }
   if (o.head) parts.push(`head & hair: ${nameOf(characterOf(o.head))}`);
   if (o.source !== undefined && o.source !== slot) parts.push(`dancing ${nameOf(o.source)}'s part`);

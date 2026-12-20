@@ -39,7 +39,7 @@ import { FrameStats, deviceInfo, deviceLine, perfHints, type DeviceInfo, type Pe
 import { UPLOAD_BUDGET_MS } from "../engine/gpuWarmup";
 import { Spark } from "../components/Spark";
 import { copyText } from "../components/copyText";
-import { CastBadge, CostumePicker, MemberMenu, castDetail, useCostumeCatalog } from "./CastEditor";
+import { CastBadge, CostumePicker, MemberMenu, castDetail, standInName, useCostumeCatalog } from "./CastEditor";
 import { LOOKED_AROUND_RAD, LookTip, lookTipDue, lookedAround, noteLookTipShown, noteLookedAround } from "./LookTip";
 import { parseCast, parseHidden, setOverride, setParam, writeCast, writeHidden, type Cast, type CastOverride } from "./wardrobe";
 import { GameRange } from "../components/GameRange";
@@ -2693,6 +2693,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
             const away = !onStage.has(m.characterId);
             const o = cast.get(m.characterId);
             const detail = castDetail(m.characterId, o, catalog);
+            const standIn = standInName(m.characterId, o);
             const setO = (next: CastOverride) => setCast((c) => setOverride(c, m.characterId, next));
             return (
               // phones: the six buttons keep their height but not their side padding, so the name has room (it ran
@@ -2703,6 +2704,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
                 <span className={`min-w-0 flex-1 ${off || away ? "text-slate-600" : "text-slate-200"}`}>
                   <span className="block truncate">
                     {m.name}
+                    {standIn && <span className="sr-only"> (replaced with {standIn})</span>}
                     {away && <span className="ml-1.5 text-[10px] uppercase tracking-wide text-slate-600">off stage</span>}
                   </span>
                   {detail && <span className="block truncate text-[11px] text-action/70" title={detail}>{detail}</span>}
