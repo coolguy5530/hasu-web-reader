@@ -878,7 +878,10 @@ at the ±0.35 rad clamp and the eyes looked to one side). The live timelines fro
     pixels clear of anything in front. The shader's shading is divided out (AO × the dot mask's mean overlay, 0.79 / 0.91
     / 0.99 per channel, less the reflection), so the viewer's RS_DomeDisplay puts the broadcast's look back. Gaps take
     the nearest frame in time that saw the texel, held at most 3 s either way, then off (`compose --max-hold`); longer
-    and stale content showed over the broadcast's dark stretches (870 s).
+    and stale content showed over the broadcast's dark stretches (870 s). The MC is held for the whole talk
+    (`--max-hold 600`): its screen shows one still LoveLive! scene throughout (1501, 1666, 1760 s), and the close-ups
+    that fill the talk hide the circle, so with 3 s it was dark most of the time (lit at 4 of 12 sampled moments; held, 76% of
+    the circle and stairs at all 12, 2026-12-20).
   - **Circle and stairs only** (`compose --panels Screen_Cycle,Stairs`): the side walls came out a patchwork (slightly
     off cameras, held content, truss and lights the broadcast shows in front of them). Seams remain where content from
     different moments meets.
