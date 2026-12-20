@@ -69,6 +69,8 @@ export const getMovie = (series: number, part: "in" | "loop") => `/assets/gacha/
 export const thumb = (series: number | string) => `/assets/gacha/card/${series}.webp`;
 /** the same art after training (the series' last card), as the game's card list shows a card at its training stage */
 export const thumbTrained = (series: number | string) => `/assets/gacha/card/${series}_after.webp`;
+/** what a list shows of a card: its art after training, or its one art where training doesn't change it */
+export const listThumb = (series: number | string, card: { art: number[] }) => (card.art.length > 1 ? thumbTrained(series) : thumb(series));
 export const frameOf = (card: { f: string }) => `/assets/gacha/frame/${card.f}.webp`;
 
 /** The home movie that goes with an art (the before art's own id, or the after art's `…1`). */
