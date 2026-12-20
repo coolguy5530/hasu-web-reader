@@ -18,7 +18,7 @@ import { CharacterStage, DEFAULT_FOV, FLOOR_LIMITS, LEVEL_FLOOR, type Angle, typ
 import { loadLive, type LiveInfo, type Performance } from "./performance";
 import { liveByChapter, type LiveSong } from "../live/setlist";
 import { dataUrl } from "../remoteAssets";
-import { BACKGROUNDS, DEFAULT_BACKGROUND, TOP_BACKGROUNDS, UNITS, cardUrl, castMember, plateUrl, signatureOf, unitLogoUrl, type CastMember } from "./cast";
+import { BACKGROUNDS, DEFAULT_BACKGROUND, TOP_BACKGROUNDS, TRANSPARENT_BACKGROUND, UNITS, cardUrl, castMember, plateUrl, signatureOf, unitLogoUrl, type CastMember } from "./cast";
 import { buildLink, parseLink, type LinkState, type OtherMember } from "./link";
 import { ROOMS, storySet, storySetLinkId } from "./room";
 import { STORY_SETS } from "./storySets";
@@ -1088,7 +1088,7 @@ export default function CharacterViewer() {
               <ViewPanel
                 framing={framing} fov={fov} background={background} floorGrid={floorGrid} floor={floor}
                 room={room} roomLoading={roomLoading} onRoom={setRoom}
-                onMatchPicture={background ? () => {
+                onMatchPicture={background && background !== TRANSPARENT_BACKGROUND ? () => {
                   setMatching({ floor, fov });
                   setPanel(null);
                   setChrome(false); // the whole picture to draw on: the controls over it hide meanwhile
@@ -1122,6 +1122,7 @@ export default function CharacterViewer() {
                 fileName={() => fileName(member?.en, worn, motion?.id)}
                 onShare={() => void share()}
                 onStatus={setToast}
+                transparent={background === TRANSPARENT_BACKGROUND && !room}
                 scene={() => new URL(buildLink(linkState(), true)).search}
                 sceneName={sceneName}
                 onStartOver={startOver}
@@ -2017,7 +2018,7 @@ function ViewPanel({ framing, fov, background, own, floorGrid, floor, room, room
   const [allBackgrounds, setAllBackgrounds] = useState(false);
   const shownBackgrounds = useMemo(() => {
     const top = BACKGROUNDS.slice(0, TOP_BACKGROUNDS);
-    return background && background !== OWN_BACKGROUND && !top.includes(background) ? [...top, background] : top;
+    return background && background !== OWN_BACKGROUND && background !== TRANSPARENT_BACKGROUND && !top.includes(background) ? [...top, background] : top;
   }, [background]);
   // a story chapter's backgrounds, part by part, instead (the chapters load with the window)
   const [stories, setStories] = useState<Awaited<ReturnType<typeof loadStoryBackgrounds>> | null>(null);
@@ -2163,6 +2164,15 @@ function ViewPanel({ framing, fov, background, own, floorGrid, floor, room, room
               className={`flex aspect-video items-center justify-center rounded-md bg-[#1b2230] text-xs text-white ${pickedRing(background === null && !room)}`}
             >
               None
+            </button>
+            {/* the members alone, for fan works: Save PNG is see-through with it */}
+            <button
+              onClick={() => onBackground(TRANSPARENT_BACKGROUND)}
+              aria-pressed={background === TRANSPARENT_BACKGROUND && !room}
+              className={`flex aspect-video items-center justify-center rounded-md text-xs font-medium text-[#1b2230] ${pickedRing(background === TRANSPARENT_BACKGROUND && !room)}`}
+              style={{ background: "repeating-conic-gradient(#d9dde3 0% 25%, #ffffff 0% 50%) 0 0 / 12px 12px" }}
+            >
+              Transparent
             </button>
             {own && (
               <button
@@ -2377,7 +2387,7 @@ function ShapeGlyph({ ratio }: { ratio: number }) {
   return <span className="inline-block shrink-0 rounded-[3px] border-2 border-current" style={{ width: w, height: h }} aria-hidden />;
 }
 
-function SavePanel({ stage, box, ratio, onRatio, fileName, onShare, onStatus, scene, sceneName, onStartOver }: {
+function SavePanel({ stage, box, ratio, onRatio, fileName, onShare, onStatus, transparent, scene, sceneName, onStartOver }: {
   stage: CharacterStage;
   box: React.RefObject<HTMLDivElement | null>;
   ratio: number;
@@ -2385,13 +2395,14 @@ function SavePanel({ stage, box, ratio, onRatio, fileName, onShare, onStatus, sc
   fileName: () => string;
   onShare: () => void;
   onStatus: (msg: string) => void;
+  /** View's Transparent background is on: the PNG is see-through (the members alone). */
+  transparent: boolean;
   /** The scene as it is now (its link's query string), its first name, and a fresh start. */
   scene: () => string;
   sceneName: () => string;
   onStartOver: () => void;
 }) {
   const [scale, setScale] = useState(2);
-  const [transparent, setTransparent] = useState(false);
   const [busy, setBusy] = useState(false);
   const save = async (copy: boolean) => {
     if (busy) return;
@@ -2428,11 +2439,7 @@ function SavePanel({ stage, box, ratio, onRatio, fileName, onShare, onStatus, sc
           </button>
         )}
       </div>
-      {/* the members alone, for fan works: no background or room */}
-      <label className="-mt-3 flex min-h-[44px] items-center gap-3 text-sm">
-        <input type="checkbox" checked={transparent} onChange={(e) => setTransparent(e.target.checked)} className="h-5 w-5 accent-game-accent" />
-        Transparent background
-      </label>
+      {transparent && <p className={`-mt-3 text-xs ${SOFT_TEXT}`}>Transparent background: the PNG is see-through.</p>}
       <button onClick={onShare} className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg bg-[#f0f2f5] text-sm hover:bg-game-pale">
         <Link2 size={16} /> Copy link
       </button>
