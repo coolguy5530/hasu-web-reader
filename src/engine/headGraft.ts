@@ -329,5 +329,6 @@ export function combineCloths(cloths: CostumeCloth[]): CostumeCloth | null {
     pose: () => cloths.forEach((c) => c.pose()),
     dispose: () => cloths.forEach((c) => c.dispose()),
     particles: () => cloths.flatMap((c) => c.particles?.() ?? []),
+    restPose: () => new Map(cloths.flatMap((c) => [...c.restPose()])),
   };
 }
