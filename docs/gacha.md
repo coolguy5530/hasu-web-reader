@@ -218,7 +218,8 @@ widens both boxes: the correction is 0.828 for a 1728 × 1120 art, not the rects
 (村野さやか R レインボーシフォン: hair top and belt at 0.079 and 0.79 of the card's height) it's 0.818, the tilted
 value; the untilted one would crop 7 % tighter. The 432 gacha cards' coordinates: 391 at Scale 200000 (× 1.2), 38 at 0
 (14 BR, 6 LR, 10 mUR, 8 UR: × 1, which with the tilted correction leaves the black fill as bands 3 % high above and below
-the art, as Apply gives in the game; these play the get movie, so the face shows only briefly), 2 at 500000, 1 at
+the art, as Apply gives in the game; but these all play the get movie where an R or SR turns its card, and in the checks of
+2026-12-19 their face never came up), 2 at 500000, 1 at
 230000; 350 with an XCoord (−240000 … 240000), 5 with a YCoord. The particle systems
 (`particles.json`, simulated by the live viewer's `particles.ts` and drawn by its `SystemDraw`) start when their object
 comes on in the hierarchy (`playOnAwake`) and stop when it goes off; each simulates in its own space and draws under its
