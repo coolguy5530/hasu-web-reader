@@ -2595,7 +2595,7 @@ export const ASSET_VERSIONS: Record<string, string> = {
   "live/ui": "a6f7c7d4",
   "live/ui/chara": "dd672b5c",
   "live/ui/face": "585089ad",
-  "live/ui/home": "fc930f48",
+  "live/ui/home": "3717525b",
   "live/ui/symbol": "819fbb01",
   "live/wm-20231102": "059637db",
   "live/wm-20231102/lip": "c819d04d",
