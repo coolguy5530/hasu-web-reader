@@ -14,11 +14,12 @@ tally, exchange points, pull history and a collection kept per device.
 | Prices | `giftbonusgachas.tsv` (174 banners; `GiftBonusGachasRecord` 414979) and `giftlessgachas.tsv` (33; 415204): `SingleGachaPrice` 200, `ConsectiveGachaPrice` 2000 for `ConsectiveGachaTimes` 10, the paid-SIsCa-only button (`PaidSIsCaOnlyGachaPrice` 50 for 1 card, `LimitedPaidGachaCount` 1, `LimitedPaidGachaResetType` 1: once a day; the notices say it resets at 04:00). The Welcome and PREMIUM banners have only a paid 10-pull (1000 / 3000), `LimitedPaidGachaResetType` 0: once ever. `ticketonlygachas.tsv` (8; 433115): `GachaTicketId`, `TicketNum`, `ConsectiveGachaTimes`. Whether a button is enabled also came from the server (`GachaSeries.IsSingleEnable`, `IsConsectiveEnable`, 119674), which no dump has: the simulator shows a button wherever the price table has a price. |
 | Cards | `carddatas.tsv` (`CardDatasRecord` 405672), `cardseries.tsv` (`LimitedType`: `CardSeriesMaster.eLimitedType` 397379), `cardrarities.tsv` (3 R, 4 SR, 5 UR, 7 LR, 8 DR, 9 BR, 93–99 mR/mSR/mUR/mBR). The rates name cards, not ids: matched on (card name, member, rarity) with all whitespace removed, since the masterdata writes 「夕霧\xa0綴理」 or 「乙宗梢」 where the rates write 「夕霧 綴理」. All 432 match exactly one card series. A duo or trio card (characters 1020, 1030, 1044, 1053) names its members 「A＆B」. |
 | Exchange | `exchangepointrate.tsv` (`ExchangePointRateRecord` 413658): per `ExchangePointId` (= `gachaseries.GachaExchangePointId`; banners can share one) the cards (`ExchangeItemType` 2, a carddatas id) at 300 or 600 points. 1 point per card drawn, duplicates included (the notices' `guaranteeMessages`). `ExchangePointNoticeNum` is the total that brings up the "reached" popup. In the game leftover points turned into petal coins at the end; the simulator has no clock, so they stay. |
+| Pull-count prizes | `gachaprizes.tsv` (`GachaPrizesRecord` 414371: Id, GachaSeriesId, GachaPlayCount, OrderId; 40 rows) and `gachaprizedatas.tsv` (`GachaPrizeDatasRecord` 414270: Id, GachaPrizeId, ItemType, ItemId, ItemNum, OrderId; 106 rows), on the two banners whose `GachaSeriesRecord.IsGachaPrize` (0xA4, the last column) is 1: 1050318 (2.5th ANNIVERSARY COLLECTION PREMIUM, 2025-11-20 – 12-07 JST: ユメノチケット ×10 every 10 pulls to 300, ×60 at each 50) and 1050408 (2025 STANDARD COLLECTION MEGA with Prize!, 2025-12-10 – 2026-01-05: スタイルPt. ×1,000,000 at 10, then 証, 技能書, the four tiers of ピース, チャーム and at 100 an URセレクトチケット (通常/GP PRIZEのみ)); items by `items.tsv` (name, `Rarity` for the frame). "Pull-count prizes" below |
 | Duplicates | `petalcoinexchangerate.tsv` (R 1, SR 3, UR/BR/LR 20, mR 1, mSR 3, mUR/mBR 20 petal coins) and `limitbreakmaterialrate.tsv` (解放Pt. per card series: R 5, SR 10, UR 60, PARTY! and collab URs 100, BR 50), capped at the notices' 9,999 解放Pt. per card and 999,999,999 coins. A new card gives neither. Only 1050317 (2.5th ANNIVERSARY PRIME SELECTION) adds 解放Pt.×300 to its guaranteed 10th card, new or not; only its notice says so (`bonusLimitBreak`, parsed from it). |
 
 `scripts/build_gacha_catalog.py` writes `public/data/gacha_index.json` (the banners and the card table, 143 KB) and
-`public/data/gacha/<id>.json` (a banner's slots as `[card series, odds, pickup]`, gift bonus odds, notice and
-exchange list). Banner kinds for the list's filter come from the data that names them: the featured cards'
+`public/data/gacha/<id>.json` (a banner's slots as `[card series, odds, pickup]`, gift bonus odds, notice, exchange
+list and, on the two prize banners, `prizes` as `[prize id, count, [[item id, quantity, rarity, name], …]]`). Banner kinds for the list's filter come from the data that names them: the featured cards'
 `LimitedType`, the price table, whether the 10th slot is a single rarity at 10,000,000, and "STANDARD" in the title.
 (`GachaType` takes the values 1, 2, 6, 8, 92 and 93, which the dump doesn't name; `FilterType` is 1 on all 215.)
 
@@ -36,7 +37,8 @@ rarity groups the animation plays and the duplicate rules.
 
 `src/gacha/state.ts`, localStorage `gacha:v1`: SIsCa spent (and the paid-only share), tickets used, the cards you have
 (the first pull's time: NEW), petal coins, 解放Pt. per card, exchange points per `ExchangePointId`, exchanged cards,
-and the last 1,000 pulls (the game's history was on its server).
+the cards drawn on each prize banner and the prizes received (2026-12-20), and the last 1,000 pulls (the game's
+history was on its server).
 
 ## The screen
 
@@ -134,6 +136,39 @@ calls; `OverwriteFromMaster` is empty in 5.1.0), e.g. `gacha_popup_exchange_list
   (OutQuart); its fields' defaults are the constants its constructor loads from 0x1AFFE60.
 - The cards carry the CardView's skill icon and AP cost, as the result's cells do (`CardCorner`). Left out: the
   FOT-RodinPro EB of the small buttons (Noto Sans JP Bold stands in).
+
+## Pull-count prizes
+
+Added on 2026-12-20 (`src/gacha/GamePrize.tsx`; the prefab trees `TPopupGachaPrizeList`, `GachaPrizeListItem` and
+`TPopupGachaPrizeReceivedDialog` dumped into `.inspect-tmp/gacha156/prizes/`, with `phase0/tools/tree.py`). Two banners have
+them, both ticket-only 10-pulls (the notices: 「本ガチャを引いた累計回数に応じて、ガチャ表示画面よりプライズを獲得できます」).
+
+- **The count** is the server's `GachaSeries.UserSeriesExecCount` for that banner (dump.cs 119685), which
+  `GachaTopUI.UpdatePrizePoint` (0x4BD9ADC) writes into GachaPrizePoints' 「引いた回数」 when the banner's
+  `IsGachaPrize` is set. The server's counting isn't in the dump. The simulator counts cards drawn (a 10-pull adds 10):
+  the game calls a 10-pull 「10回引く」, and the prizes come every 10 on banners that sell only 10-pulls. Exchanged
+  cards don't count.
+- **The row:** PointsRoot stacks GroupGuaranteePoints (1050318 has an exchange too) over GachaPrizePoints, 30 between
+  the 48-high bars: 「引いた回数」, the count, and 「プライズ」 on the same button sprite as the exchange's, with a
+  CircleBadge (`ui_common_badgeicone`, 32 × 32, 11 in from the button's top right) while a prize can be received:
+  `UpdatePrizeBadge` (0x4BDAF60) looks for one of the banner's prizes with `GachaPlayCount` ≤ the count that isn't in
+  `ReceivedGachaPrizeList`. With both rows (1050318) PointsRoot, centred 375 up, reaches from 290 to 460: over the
+  select buttons' bottom (447) and the carousel's top (296) by a few units, as the game's own rects put it. プライズ is
+  greyed until the banner's detail (with its prizes) has loaded.
+- **The list** (`TPopupGachaPrizeList`, 1062 × 1722; `InitAsync` 0x4C05324): 「プライズ一覧」, the banner's prizes by
+  `OrderId` (the received ones too), each a `GachaPrizeListItem` (`Initialize` 0x4BC066C): 「{0}回」 (`gacha_prize_text`,
+  #73A1FF), the items in a 4-wide grid of 120 cells (each a CommonItemIcon with the Small label: ×N in a 32-high pill) and
+  the button (`UpdateButtonState` 0x4BC0EA4): received, no button image and 「受取済み」 in #FF4D56; reached, 「受取」 on
+  `ui_common_btn_140x80_positive`; not yet, the grey one, not pressable. The item is as tall as its grid (100 + 120 a
+  row) and the three parts sit at 0, 146.6 and 747.4 across its 924 (the HorizontalLayoutGroup spreads the spare 80).
+- **Receiving** (`ReceiveItem` → `GachaSetPrizeReceive`, then `TPopupGachaPrizeReceivedDialog`, 1062 × 1200,
+  `InitAsync` 0x4C068D4): 「プレゼント受取」, 「以下のプレゼントを受け取りました。」, the items listed with their icons and
+  「{name}   (×{n})」 (`GachaPrizeReceivedScrollCell.UpdateContent` 0x4BC1CB8) on `ui_common_popup_gray_obi`, and OK
+  back to the list. The simulator keeps no items, so it only marks the prize received; the dialog's 「所持上限のため…」
+  line never comes up. The notices let prizes be received only while the banner ran; here, as the points, they stay.
+- **Assets:** the 77 prize items' icons (`gacha/item/<id>.webp`, 256 px, 0.76 MB; `export_gacha_art.py --set gift`,
+  which now also looks past the newer item atlas for the growth items and tickets) and the two sprites above
+  (`gacha/ui/`).
 
 ## Art
 
@@ -250,8 +285,25 @@ frame (36 × 64, drawn after the render) fills the sides. Skip sits top right an
 column, inside the safe area; the UR movie (720 × 1280) takes the column's width, centred, with the card's cut-in
 background (`image_gacha_effect_bg`, black where it has none) filling the rest. The result's sky fills the screen,
 the cards centred in a 1080-unit column (fitted by width on a phone, by height on a wider screen) and the ten-pull's
-buttons at the bottom of the screen. The card face is the card's middle-vertical art (the game crops its full art through a
-card-shaped mask, `CardFullFocusView3d`, with per-card coordinates: not ported yet). The particle systems
+buttons at the bottom of the screen. The card face is the game's `CardFullFocusView3d` (2026-12-19; `src/gacha/anim/cardFocus.ts`): the
+card's first card's full art (`card-full/<card id>`, the 1728 × 1120 `image_card_full` written 1280 wide) under a
+SpriteMask of the card back (`image_gacha_card_back`, alpha cutoff 0.2; a stencil in three.js), over a black fill of
+the same shape. `CardAnimationPlayer`'s PlayInternalAsync (0x4BF45B8) sets the card back, the front, `SetMaskSprite`
+(0x4B14C64) with the card back, then `SetFocus` (0x4B14FDC) with the card's `CardCoordinatesRecord` (13,477 rows: per
+carddatas id and `CardCoordSceneType`, 1 Result, 2 CardDetail, 3 OwnedCardList, 4 CardGetAnimation, 5 PortraitCard,
+6 SquareEtc; InitializeGachaAnimation's lambda 0x4BE22FC picks scene 4 for the card's carddatas id, which every one
+of the 432 gacha cards has; the catalog's `fc`), or `SetFocusDefault` (0x4B14FCC) without one. `Apply` (0x4B14CFC):
+the art's localScale to one; a correction, the mask's `Renderer.bounds` extent over the art's along y (along x for
+an art narrower than the card; every full art is landscape), i.e. a cover fit; localPosition (XCoord / 10⁶ × the
+art's width in px / 100 × the correction, the same for y); localScale (Scale / 10000 + 100) / 100 × the correction.
+The bounds are world-space boxes and the card is tilted 5° (card_open_front's z, where every clip leaves it), which
+widens both boxes: the correction is 0.828 for a 1728 × 1120 art, not the rects' 0.884. Measured on the footage below
+(村野さやか R レインボーシフォン: hair top and belt at 0.079 and 0.79 of the card's height) it's 0.818, the tilted
+value; the untilted one would crop 7 % tighter. The 432 gacha cards' coordinates: 391 at Scale 200000 (× 1.2), 38 at 0
+(14 BR, 6 LR, 10 mUR, 8 UR: × 1, which with the tilted correction leaves the black fill as bands 3 % high above and below
+the art, as Apply gives in the game; but these all play the get movie where an R or SR turns its card, and in the checks of
+2026-12-19 their face never came up), 2 at 500000, 1 at
+230000; 350 with an XCoord (−240000 … 240000), 5 with a YCoord. The particle systems
 (`particles.json`, simulated by the live viewer's `particles.ts` and drawn by its `SystemDraw`) start when their object
 comes on in the hierarchy (`playOnAwake`) and stop when it goes off; each simulates in its own space and draws under its
 node, so the node's animated transform carries it (exact for Local simulation space; the live viewer's particle
@@ -294,12 +346,6 @@ rule on today's date and Japan time of day in each year the game was open, newes
 gacha (`public/data/gacha_launcher.json`, 13 KB, so the page doesn't load the catalog); 1–19 January has no 2024
 picture. Unused in 5.1.0 (no call sites): `launcher_gacha_size2_*` and `launcher_gacha_filter_*`, probably the menu
 before 2024-01-20. The NEW / PARTY badges on the button come from server flags no dump has, so they're left out.
-
-**The calendar** (`calendar.html`, 2026-12-19; docs/ui.md "Calendar") shows every dated banner on its days, with a link
-into the simulator, and the simulator's wide info panel links a banner's opening day there. Its data is
-`public/data/gacha_calendar.json` (`write_calendar` in `build_gacha_catalog.py`): the banners' dates, kinds, limited
-types and members without the prices and cards, and the school years from `generations.tsv` (the game's own switch
-times, unlike the strip's April-to-March dividers).
 
 **Loading** (`src/gacha/anim/assets.ts`), after Project SEKAI's client (7.2.0, `~/.cache/sekai-re`; notes in
 `.inspect-tmp/gacha156/pjsk-loading.md`), which never downloads during a pull, and Link! Like!'s, which fetches the

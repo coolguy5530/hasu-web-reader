@@ -75,7 +75,7 @@ function onEscape(e: KeyboardEvent) {
   top.back.current();
 }
 
-export function TPopup({ u, w, h, sprite, title, titleY, animate, label, onBack, onWindow, children }: {
+export function TPopup({ u, w, h, sprite, title, titleY, titleSize = 42, animate, label, onBack, onWindow, children }: {
   u: number;
   w: number;
   h: number;
@@ -83,6 +83,8 @@ export function TPopup({ u, w, h, sprite, title, titleY, animate, label, onBack,
   title: string;
   /** the title's centre from the top (TextTitle in ImageTitleBackground) */
   titleY: number;
+  /** its size (42 in most; the present dialogs' TitleText is 46) */
+  titleSize?: number;
   animate: boolean;
   label: string;
   onBack: () => void;
@@ -129,7 +131,7 @@ export function TPopup({ u, w, h, sprite, title, titleY, animate, label, onBack,
         style={{ width: w * u, height: h * u, translate: onWindow ? undefined : "calc(var(--gacha-popup-x, 50vw) - 50vw) 0" }}
       >
         <div className="pointer-events-none absolute inset-0" style={{ ...frame, boxSizing: "border-box" }} />
-        <Label style={{ ...JP, ...rect(u, 22, titleY - 32, w - 44, 64), color: "#fff", fontSize: 42 * u }}>{title}</Label>
+        <Label style={{ ...JP, ...rect(u, 22, titleY - 32, w - 44, 64), color: "#fff", fontSize: titleSize * u }}>{title}</Label>
         {children}
       </div>
     </div>

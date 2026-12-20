@@ -4,10 +4,9 @@ import { assetUrl } from "../remoteAssets";
 import { HomeLink } from "../components/HomeLink";
 import { MemberBadge } from "../components/MemberBadge";
 import { GAME_GRADIENT, Popup, RadioRow, SectionLabel } from "../components/GamePopup";
-import { formatD, jstDay, monthOfDay } from "../calendar/model";
 import { jstDate } from "../live/format";
 import {
-  bannerArt, cardArt, loadGachaDetail, loadGachaIndex, MEMBER_ORDER, topMedia, type GachaBanner, type GachaDetail, type GachaIndex, type LimitedType,
+  bannerArt, cardArt, loadGachaDetail, loadGachaIndex, MEMBER_ORDER, topMedia, type GachaBanner, type GachaDetail, type GachaIndex, type GachaPrize, type LimitedType,
 } from "./catalog";
 import {
   EMPTY, filterAndSort, fromUrl, isFiltering, KINDS, LIMITED, popupFiltering, searchText, toSearch, TOPS, type ListState, type MemberWant, type Tri,
@@ -17,10 +16,11 @@ import { cryptoInt, drawPurchase } from "./rng";
 /** the rarities UR-or-better mode guarantees */
 const URISH_R = new Set(["UR", "BR", "LR"]);
 import { bannerFromPath, sharePath } from "./share";
-import { applyExchange, applyPull, emptySave, HISTORY_MAX, loadSave, pointsOf, storeSave, type GachaSave, type HistoryEntry, type PulledCard } from "./state";
+import { applyExchange, applyPull, emptySave, HISTORY_MAX, loadSave, pointsOf, receivePrize, storeSave, type GachaSave, type HistoryEntry, type PulledCard } from "./state";
 import { loadLang, storeLang, STRINGS, type Lang, type Strings } from "./strings";
 import { GameResult } from "./GameResult";
 import { ExchangeList } from "./GameExchange";
+import { PrizeList, PrizeReceived } from "./GamePrize";
 import { PullConfirm } from "./GameConfirm";
 import { PhoneTop } from "./PhoneTop";
 import { bgmPath, gachaSound, startBgm, useBgmLoading, useSoundOn } from "./sound";
@@ -31,7 +31,7 @@ import { prefetchAnimation, prefetchPack } from "./anim/assets";
 // the pull animation (three.js), loaded at the first pull
 const GachaAnimation = lazy(() => import("./anim/GachaAnimation").then((m) => ({ default: m.GachaAnimation })));
 import { CardHoverLayer, CardViewer, cardHover } from "./CardViewer";
-import { HeaderPill, PointsRow, SelectButton, SwipeButton, TimePill, TopButton, type SelectButtonProps } from "./GameTop";
+import { HeaderPill, PointsRoot, SelectButton, SwipeButton, TimePill, TopButton, type SelectButtonProps } from "./GameTop";
 
 /**
  * The gacha simulator (#156, docs/gacha.md), laid out like Project SEKAI's gacha screen (ScreenLayerGachaSelect in
@@ -73,6 +73,8 @@ type Dialog =
   | { kind: "rates" }
   | { kind: "history" }
   | { kind: "exchange" }
+  /** the prize list, and the prize just received over it */
+  | { kind: "prizes"; received?: GachaPrize }
   | { kind: "exchanging"; card: PulledCard; ownedBefore: Set<number> }
   | { kind: "exchanged"; card: PulledCard }
   | { kind: "collection" }
@@ -559,6 +561,23 @@ export default function GachaPage() {
           }}
         />
       )}
+      {dialog?.kind === "prizes" && banner && detail?.id === banner.id && detail.prizes && (
+        <PrizeList
+          banner={banner}
+          prizes={detail.prizes}
+          save={save}
+          t={t}
+          onClose={() => setDialog(null)}
+          onReceive={(prize) => {
+            const next = receivePrize(save, banner, prize);
+            if (next) {
+              setSave(next);
+              setDialog({ kind: "prizes", received: prize });
+            }
+          }}
+        />
+      )}
+      {dialog?.kind === "prizes" && dialog.received && <PrizeReceived prize={dialog.received} t={t} onClose={() => setDialog({ kind: "prizes" })} />}
       {dialog?.kind === "exchanging" && banner && index && (
         <Suspense fallback={<AnimationLoading />}>
           <GachaAnimation
@@ -732,7 +751,7 @@ interface TopProps {
   save: GachaSave;
   t: Strings;
   onButton: (b: PullButton) => void;
-  onOpen: (kind: "rates" | "history" | "exchange" | "menu") => void;
+  onOpen: (kind: "rates" | "history" | "exchange" | "prizes" | "menu") => void;
   onStep: (d: number) => void;
 }
 
@@ -784,9 +803,9 @@ function GameTopScreen({ banner, detail, save, t, onButton, onOpen, onStep, u }:
       </div>
       {/* Body/Bottom: PointsRoot over the select buttons (GroupNormalGachaButtons, 880 wide) */}
       <div className="absolute inset-x-0 flex flex-col items-center" style={{ bottom: `calc(env(safe-area-inset-bottom) + ${30 * u}px)`, gap: 16 * u }}>
-        {banner.exchange && (
+        {(banner.exchange || banner.prize) && (
           <div className="pointer-events-auto">
-            <PointsRow u={u} points={pointsOf(save, banner)} onExchange={() => onOpen("exchange")} t={t} />
+            <PointsRoot u={u} banner={banner} detail={detail} save={save} t={t} onOpen={onOpen} />
           </div>
         )}
         <div className="pointer-events-auto flex justify-center">
@@ -813,13 +832,6 @@ function InfoPanel({ index, banner, t, onCard }: { index: GachaIndex; banner: Ga
         <div className="mt-0.5 flex flex-wrap items-center gap-x-2 font-jp text-xs text-white/75">
           <span className="font-mono tabular-nums">{period(banner, t)}</span>
           {banner.guaranteed && <span>{t.guaranteedNote(banner.guaranteed)}</span>}
-          {banner.start && (
-            // the calendar page at the day it opened (Japan time)
-            <a href={`${import.meta.env.BASE_URL}calendar.html?d=${formatD(monthOfDay(jstDay(banner.start)), jstDay(banner.start))}`} className="underline decoration-white/40 underline-offset-2 hover:decoration-white">
-              {/* (not in strings.ts, which the gacha's other work edits: the calendar is English only) */}
-              {t === STRINGS.ja ? "カレンダー" : "On the calendar"}
-            </a>
-          )}
         </div>
       </div>
       {banner.featured.length > 0 && (

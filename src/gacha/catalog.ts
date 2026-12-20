@@ -34,6 +34,8 @@ export interface GachaCard {
   info?: number;
   /** the unit whose logo the UR cut-in shows (image_gacha_unit_logo_<unit:D3>) */
   unit?: number;
+  /** where the pull crops its full art: CardCoordinatesRecord XCoord, YCoord, Scale for the CardGetAnimation scene */
+  fc?: [number, number, number];
 }
 
 export type LimitedType = "spring" | "summer" | "autumn" | "winter" | "graduation" | "birthday" | "party" | "gp" | "collab";
@@ -93,6 +95,8 @@ export interface GachaBanner {
   guaranteed?: string;
   /** GachaStartBgm: the pull's own BGM (6 banners), bgm_gacha_start_<id:D7> */
   startBgm?: number;
+  /** IsGachaPrize: it has pull-count prizes (the detail's `prizes`; 1050318 and 1050408) */
+  prize?: 1;
 }
 
 export interface GachaIndex {
@@ -125,6 +129,9 @@ export interface GachaNotice {
   giftBonusMessages?: string[];
 }
 
+/** A pull-count prize: [GachaPrizesRecord.Id, GachaPlayCount, its items as [item id, quantity, rarity, name]]. */
+export type GachaPrize = [number, number, [number, number, number, string][]];
+
 export interface GachaDetail {
   id: number;
   title: string;
@@ -132,6 +139,8 @@ export interface GachaDetail {
   notice: GachaNotice;
   /** exchangepointrate: the cards points buy */
   exchange: { card: number; price: number; limit?: number }[];
+  /** the pull-count prizes (gachaprizes / gachaprizedatas), in OrderId order */
+  prizes?: GachaPrize[];
   /** 解放Pt. the 10th card of a UR-guaranteed banner also gives (only its notice says so) */
   bonusLimitBreak?: number;
 }

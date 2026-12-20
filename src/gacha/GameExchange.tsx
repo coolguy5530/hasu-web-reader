@@ -44,7 +44,7 @@ const styleOf = (card: GachaCard) => Number(card.f.split("_")[1]) || 0;
 
 /**
  * CardView (156 × 212 here; `scale` its width over 156): the card's middle-vertical art in its small frame, with the
- * skill icon and cost in its corner (CardCorner, which scales to the card's width).
+ * skill icon and cost in its corner (CardCorner, which sizes itself to the card's box).
  */
 function CardArt({ u, scale = 1, series, card, x, y }: { u: number; scale?: number; series: number; card: GachaCard; x: number; y: number }) {
   return (
@@ -239,7 +239,7 @@ export function ExchangeList({ banner, detail, index, save, t, onClose, viewer, 
  * CommonScrollBar, an 8-wide ui_common_scroll handle down Body's right edge from 16 above its top to 32 above its
  * bottom.
  */
-function ScrollList({ u, x, y, w, h, children }: { u: number; x: number; y: number; w: number; h: number; children: ReactNode }) {
+export function ScrollList({ u, x, y, w, h, children }: { u: number; x: number; y: number; w: number; h: number; children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
   const [bar, setBar] = useState<{ top: number; size: number } | null>(null);
   const measure = () => {

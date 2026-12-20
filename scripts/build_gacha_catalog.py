@@ -9,11 +9,11 @@
   columns are the record classes' fields in dump.cs order:
   gachaseries (GachaSeriesRecord: dates, order, pickups, BgType, exchange point id), giftbonusgachas / giftlessgachas /
   ticketonlygachas (prices), carddatas / cardseries / cardrarities (the cards), exchangepointrate (the exchange list),
-  petalcoinexchangerate and limitbreakmaterialrate (what a card you already have turns into).
+  petalcoinexchangerate and limitbreakmaterialrate (what a card you already have turns into), gachaprizes /
+  gachaprizedatas / items (the pull-count prizes).
 
 Writes public/data/gacha_index.json (the banner list and the card table), public/data/gacha/<id>.json (one
-banner's slots, gift bonus odds, notice and exchange list), public/data/gacha_calendar.json (the banners' dates and
-the school years, for the calendar page) and public/data/cards.json (every card series, for the
+banner's slots, gift bonus odds, notice, exchange list and pull-count prizes) and public/data/cards.json (every card series, for the
 card viewer, cards.html: name, members, rarity, frame, its art (the first and last card ids that have
 image_card_full: before and after it's trained; most series have three, the last two all but the same), whether it
 has a UR get movie, and the banners it was featured on or in the pool of, plus the fields the list filters and sorts on)
@@ -44,7 +44,6 @@ OUT_INDEX = ROOT / "public" / "data" / "gacha_index.json"
 OUT_DIR = ROOT / "public" / "data" / "gacha"
 OUT_CARDS = ROOT / "public" / "data" / "cards.json"
 OUT_LAUNCHER = ROOT / "public" / "data" / "gacha_launcher.json"
-OUT_CALENDAR = ROOT / "public" / "data" / "gacha_calendar.json"
 BUNDLE_INDEX = DATA / ".inspect-tmp" / "ios_index.jsonl"
 # the resource catalog (docs/game-data.md): which card ids have a home movie (picture_ur_home_<card id>.usm)
 RES_CATALOG = DATA / "data-inspect" / "mega-metadata" / "ios" / "R2606002" / "manifest.sqlite"
@@ -211,6 +210,25 @@ def main() -> None:
     for r in tsv("ticketonlygachas.tsv"):
         prices[int(r[0])] = {"gift": False, "ticket": [int(r[1]), int(r[2]), int(r[3])], **({"pops": {"ticket": int(r[5])}} if int(r[5]) else {})}
 
+    # Pull-count prizes, on the banners whose IsGachaPrize is 1 (1050318 and 1050408 in 5.1.0): GachaPrizesRecord (Id,
+    # GachaSeriesId, GachaPlayCount, OrderId) one per count, each with its GachaPrizeDatasRecord rows (Id, GachaPrizeId,
+    # ItemType, ItemId, ItemNum, OrderId). The prize list (TPopupGachaPrizeList.InitAsync 0x4C05324) orders a banner's
+    # prizes by OrderId and keeps each prize's items in their table order. Each item as [id, quantity, rarity, name]:
+    # its icon is icon_item_<id:D7> in icon_itemframe_item_<rarity:D2> (ItemsRecord.GetItemIconAddress 0x4ECAF6C,
+    # GetFrameItemAddress 0x4ECAEE8)
+    item_rows = {int(r[0]): r for r in tsv("items.tsv")}
+    prize_items: dict[int, list[list]] = defaultdict(list)
+    for r in tsv("gachaprizedatas.tsv"):
+        # ItemType 1 (items) and 3 (スタイルPt., the select ticket) both name an items.tsv row in 5.1.0 (their own
+        # ItemType column is 3 for those two too); anything else would need another table
+        if r[2] not in ("1", "3") or int(r[3]) not in item_rows:
+            sys.exit(f"gachaprizedatas {r[0]}: ItemType {r[2]}, item {r[3]} isn't an items.tsv row")
+        it = item_rows[int(r[3])]
+        prize_items[int(r[1])].append([int(r[3]), int(r[4]), int(it[5]), it[1].replace("\xa0", " ")])
+    prizes: dict[int, list[list]] = defaultdict(list)
+    for r in sorted(tsv("gachaprizes.tsv"), key=lambda r: int(r[3])):
+        prizes[int(r[1])].append([int(r[0]), int(r[2]), prize_items[int(r[0])]])
+
     # ExchangePointRateRecord: Id, ExchangePointId, ExchangeItemType (2: a card), ExchangeItemId (a carddatas id),
     # ExchangeItemQuantity, ExchangePrice, LimitedCount, StartTime, EndTime, GachaSeriesId, BonusItemQuantity
     exchange: dict[int, list[dict]] = defaultdict(list)
@@ -243,6 +261,13 @@ def main() -> None:
     carddata_row = {int(r[0]): r for r in tsv("carddatas.tsv")}
     skill_icon = {int(r[0]): int(r[2]) for r in tsv("cardskillseries.tsv")}
     skill_cost = {int(r[1]): int(r[3]) for r in tsv("cardskills.tsv") if r[2] == "1"}
+    # where the pull animation crops the card's full art (CardCoordinatesRecord: Id, CardDatasId, CardCoordSceneType,
+    # XCoord, YCoord, Scale; GetCardAnimationSceneController.InitializeGachaAnimation picks the row whose CardDatasId is
+    # the card's and whose scene type is 4, CardGetAnimation; the cells hold int32s written unsigned)
+    def s32(v: str) -> int:
+        n = int(v)
+        return n - (1 << 32) if n >= 1 << 31 else n
+    focus = {int(r[1]): [s32(r[3]), s32(r[4]), s32(r[5])] for r in tsv("cardcoordinates.tsv") if r[2] == "4"}
     unit_of: dict[int, int] = {}
     for r in tsv("unitcharacters.tsv"):
         if r[1] != "100":
@@ -274,6 +299,9 @@ def main() -> None:
                 cards[s]["info"] = info_ms[first_card[s]]
             if cid in unit_of:
                 cards[s]["unit"] = unit_of[cid]
+            # CardFullFocusView3d.SetFocus(XCoord, YCoord, Scale); none: SetFocusDefault (every gacha card has one, 5.1.0)
+            if first_card[s] in focus:
+                cards[s]["fc"] = focus[first_card[s]]
         return s
 
     OUT_DIR.mkdir(parents=True, exist_ok=True)
@@ -339,6 +367,10 @@ def main() -> None:
         }
         if exchange_id:
             b["exchange"] = [exchange_id, int(r[7])]
+        if r[30] == "1":
+            if not prizes.get(gid):
+                sys.exit(f"{gid}: IsGachaPrize but no gachaprizes rows")
+            b["prize"] = 1
         if guaranteed:
             b["guaranteed"] = guaranteed[0]
         # the pull's own BGM (GachaStartBgm: bgm_gacha_start_<id:D7>, InitializeGachaAnimation); 0 plays the default
@@ -349,6 +381,8 @@ def main() -> None:
                "exchange": exchange.get(exchange_id, []) if exchange_id else []}
         if bonus_lb:
             out["bonusLimitBreak"] = bonus_lb
+        if r[30] == "1":
+            out["prizes"] = prizes[gid]
         (OUT_DIR / f"{gid}.json").write_text(json.dumps(out, ensure_ascii=False, separators=(",", ":")) + "\n")
 
     # every card series, for the card viewer
@@ -412,36 +446,6 @@ def main() -> None:
                                        ensure_ascii=False, separators=(",", ":")) + "\n")
     print(f"{len(banners)} banners, {len(cards)} cards, {len(used)} members -> {OUT_INDEX.relative_to(ROOT)}, "
           f"{OUT_DIR.relative_to(ROOT)}/ ({OUT_INDEX.stat().st_size // 1024} KB index)")
-    write_calendar(banners)
-
-
-def write_calendar(banners: list[dict]) -> None:
-    """The calendar page's banners (calendar.html, src/calendar/; docs/ui.md "Calendar"), without the prices, card
-    lists and order the simulator needs, and the school years (期) as the game switched them: generations.tsv
-    (GenerationsRecord: Id, Name, StartTime, EndTime, EditOnlyDisplay, OrderId; UTC), the rows that aren't
-    EditOnlyDisplay (the deck editor's 105期ft.梢 and the like). 104期 began 2024-04-13 12:00 UTC (21:00 JST), not on
-    1 April. The table has no 106期: 105期 ends 2026-03-31 14:59:59 UTC."""
-    terms = [{"id": int(r[0]), "name": r[1], "start": iso(utc(r[2])), "end": iso(utc(r[3]))}
-             for r in tsv("generations.tsv") if r[4] == "0"]
-    # CharactersRecord (dump.cs 409614): Id, NameLast, NameFirst, LatinAlphabetNameLast, LatinAlphabetNameFirst,
-    # GenerationsId, SeriesType, IconOrderId, CharacterVoice, ThemeColor, Introduction, ShowSeasonFanLvStartTime, …:
-    # when a member's fan level began to show, i.e. she was in the game (Rurino 2023-07-26, Megumi 2023-08-25, the
-    # 104th 2024-04-12 15:00 UTC, the 105th 2025-04-09 15:00 UTC; 2022-12-31 for the first four). The calendar shows a
-    # birthday from then on, and on after a member graduated: Kozue's, Tsuzuri's and Megumi's banners ran in 105期 too.
-    joined = {r[0]: iso(utc(r[11])) for r in tsv("characters.tsv") if r[5] in ("102", "103", "104", "105")}
-    keep = ("id", "title", "short", "start", "end", "kinds", "limited", "fm", "members", "rarities", "guaranteed")
-    slim = [{k: b[k] for k in keep if k in b} for b in banners]
-    out = {
-        "serviceEnd": iso(SERVICE_END),
-        "terms": sorted(terms, key=lambda t: t["start"]),
-        "joined": joined,
-        "banners": [b for b in slim if b["start"]],
-        # 1040401 and 1040402, whose dates the final masterdata lost
-        "undated": [b for b in slim if not b["start"]],
-    }
-    OUT_CALENDAR.write_text(json.dumps(out, ensure_ascii=False, separators=(",", ":")) + "\n")
-    print(f"{len(out['banners'])} dated banners, {len(terms)} terms -> {OUT_CALENDAR.relative_to(ROOT)} "
-          f"({OUT_CALENDAR.stat().st_size // 1024} KB)")
 
 
 if __name__ == "__main__":

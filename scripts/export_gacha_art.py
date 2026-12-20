@@ -17,8 +17,9 @@ Sets (`--set`, all by default), each one sprite per bundle written at its own re
            art (public/data/cards.json), for the card viewer and the hover preview
   launcher launcher_<image id:D4> -> gacha/launcher/<image id>.webp   the home menu's gacha button pictures (942 × 278:
            the 882 × 218 button and its glow), one per row of the catalog's `launcher` (launcherbanners.tsv)
-  gift     the gift bonus's pictures, by sprite name from their atlases: icon_item_<id:D7> (the newer `item` atlas,
-           GIFT_ITEM_ATLAS: the bundle index keeps the older copy), icon_itemframe_item_<rarity:D2> and
+  gift     the gift bonus's and the pull-count prizes' pictures, by sprite name from their atlases: icon_item_<id:D7>
+           (the newer `item` atlas, GIFT_ITEM_ATLAS: the bundle index keeps the older copy; then the index's bundle for
+           the rest), icon_itemframe_item_<rarity:D2> and
            ui_gacha_icon_giftbonus_<rank> (1等–6等) -> gacha/item/<id>.webp, frame_<rarity>.webp, grade_<rank>.webp
   cardview CardView's corner: icon_skill_<sk:D8> -> gacha/skill/<sk>.webp (128 px of the 320) for every gacha card, and
            the AP digits from the spriteasset_card_view_num_card_ap_<mood> TMP sprite sheets -> gacha/skill/ap_<mood>_<d>.webp
@@ -120,16 +121,21 @@ def export_gift(index: "UA.BundleIndex", catalog_dir: Path, out: Path, quality: 
     ItemsRecord.GetItemIconAddress / GetFrameItemAddress), picked by name from their atlases."""
     items: dict[int, int] = {}
     for f in sorted((catalog_dir / "gacha").glob("*.json")):
-        for t in json.loads(f.read_text())["tiers"]:
+        detail = json.loads(f.read_text())
+        for t in detail["tiers"]:
             for it in t["items"]:
                 items[it[4]] = it[5]
+        # the pull-count prizes' items (GachaPrizeListItem / TPopupGachaPrizeReceivedDialog: [id, quantity, rarity, name])
+        for _, _, prize in detail.get("prizes", []):
+            for it in prize:
+                items[it[0]] = it[2]
     wanted = {f"icon_item_{i:07d}": f"item/{i}.webp" for i in items}
     wanted |= {f"icon_itemframe_item_{r:02d}": f"item/frame_{r}.webp" for r in sorted(set(items.values()))}
     wanted |= {f"ui_gacha_icon_giftbonus_{g}": f"item/grade_{g}.webp" for g in range(1, 7)}
-    bundles = {GIFT_ITEM_ATLAS}
-    for name in wanted:
-        if not name.startswith("icon_item_"):
-            bundles.add(index.bundle_path(name))
+    # the newer item atlas first (the bundle index keeps the older copy of the gift icons), then the index's bundles for
+    # whatever it didn't have (the prizes' growth items and tickets are in other atlases), found once it's been read
+    bundles = [GIFT_ITEM_ATLAS]
+    done: set[str] = set()
     found, total = 0, 0
     for path in bundles:
         env = UnityPy.Environment()
@@ -139,8 +145,9 @@ def export_gift(index: "UA.BundleIndex", catalog_dir: Path, out: Path, quality: 
                 continue
             sp = o.read()
             rel = wanted.get(sp.m_Name)
-            if not rel:
+            if not rel or sp.m_Name in done:
                 continue
+            done.add(sp.m_Name)
             img = sp.image.convert("RGBA")
             w, h = round(sp.m_Rect.width), round(sp.m_Rect.height)
             if img.size != (w, h):  # a tightly packed sprite back to its rect, as the main loop does
@@ -154,6 +161,11 @@ def export_gift(index: "UA.BundleIndex", catalog_dir: Path, out: Path, quality: 
             total += dest.stat().st_size
             found += 1
             print(f"{sp.m_Name}: {img.size[0]}x{img.size[1]} -> {rel}")
+        if path == GIFT_ITEM_ATLAS:
+            for name in wanted.keys() - done:
+                more = index.bundle_path(name)
+                if more and more not in bundles:
+                    bundles.append(more)
     if found != len(wanted):
         print(f"[WARN] gift: {found} of {len(wanted)} found")
     return total

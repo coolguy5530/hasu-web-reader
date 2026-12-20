@@ -31,6 +31,10 @@ export interface SceneNode {
   blend?: string;
   particle?: string | null;
   script?: string;
+  /** a SpriteMask on the object (its sprite set at run time) */
+  spriteMask?: { sprite: string | null; alphaCutoff: number; enabled: boolean } | null;
+  /** SpriteRenderer.maskInteraction: 0 none, 1 visible inside masks, 2 visible outside */
+  maskInteraction?: number;
 }
 
 export interface SpriteInfo {
