@@ -8,9 +8,15 @@ arrangement, so one offset puts the video on the live's `audio.m4a` clock: the o
 members' `lip/` mouths. `karaoke_align.py` then takes a line's singers from the video unless `lip/` clearly disagrees
 (and only where the video's lineup is the live's). Everything this script finds goes in `karaoke_zuramaru.json`.
 
-1. Capture: in the VS Code browser (signed in to YouTube), run `karaoke_zuramaru_capture.js` with the video's id. It
-   plays the video without sound (the browser has no AAC/Opus decoder) and posts a 960x540 frame every 0.5 s to:
-     uv run python -I scripts/karaoke_zuramaru.py serve                  # -> .inspect-tmp/zuramaru/<video>/
+1. Frames, a 960x540 one every 0.5 s. Download the video (picture only) and cut it up (2026-12-19; the session's proxy
+   needs the keychain's certificates, which curl uses and yt-dlp's Python doesn't):
+     security find-certificate -a -p /Library/Keychains/System.keychain \
+       /System/Library/Keychains/SystemRootCertificates.keychain > ca.pem
+     SSL_CERT_FILE=ca.pem yt-dlp -f "bv*[height<=1080][vcodec^=avc1]/bv*[height<=1080]" -o "%(id)s.%(ext)s" <url>
+     uv run scripts/karaoke_zuramaru.py frames yY2I8LHxNZY --mp4 yY2I8LHxNZY.mp4   # -> .inspect-tmp/zuramaru/<video>/
+   Or capture in the VS Code browser (signed in to YouTube): `karaoke_zuramaru_capture.js` plays the video without
+   sound (the browser has no AAC/Opus decoder) and posts the frames to:
+     uv run python -I scripts/karaoke_zuramaru.py serve
 2. Name spans, with the portraits' names left to right:
      uv run python -I scripts/karaoke_zuramaru.py track pirrCC5OE6M --song 756 --slots Izumi,Ceras --title "Retrofuture"
 3. The offset of each performance, and the video's singers next to lip/'s, line by line:
@@ -96,6 +102,33 @@ def serve(port: int, out: Path) -> None:
 
     print(f"frames -> {out}/<video>/ on http://127.0.0.1:{port}")
     ThreadingHTTPServer(("127.0.0.1", port), Sink).serve_forever()
+
+
+# ---------------------------------------------------------------------------
+# frames: the same frames from a downloaded video
+# ---------------------------------------------------------------------------
+
+def frames(video: str, mp4: Path, out: Path) -> None:
+    """A 960x540 JPEG every 0.5 s of `mp4` as f_<ms>_<source height>.jpg, and meta.json, as the capture writes them."""
+    import subprocess
+
+    probe = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
+                            "stream=height:format=duration", "-of", "json", str(mp4)],
+                           capture_output=True, text=True, check=True)
+    info = json.loads(probe.stdout)
+    dur, height = float(info["format"]["duration"]), int(info["streams"][0]["height"])
+    out.mkdir(parents=True, exist_ok=True)
+    for old in out.glob("f_*.jpg"):
+        old.unlink()
+    # bounded: -t the video's length, -fs well over 412 frames' size
+    subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-i", str(mp4), "-t", f"{dur:.3f}", "-vf", "fps=2,scale=960:540",
+                    "-q:v", "3", "-fs", "1G", str(out / "tmp_%05d.jpg")], check=True)
+    shots = sorted(out.glob("tmp_*.jpg"))
+    for i, f in enumerate(shots):
+        f.rename(out / f"f_{round(i * STEP * 1000):07d}_{height}.jpg")
+    (out / "error.txt").unlink(missing_ok=True)
+    (out / "meta.json").write_text(json.dumps({"id": video, "dur": dur, "done": len(shots), "source": mp4.name}))
+    print(f"{len(shots)} frames -> {out}")
 
 
 # ---------------------------------------------------------------------------
@@ -281,6 +314,10 @@ def main() -> None:
     p = sub.add_parser("serve")
     p.add_argument("--port", type=int, default=18765)
     p.add_argument("--out", type=Path, default=FRAMES)
+    p = sub.add_parser("frames")
+    p.add_argument("video")
+    p.add_argument("--mp4", type=Path, required=True, help="the video, downloaded with yt-dlp (picture only is enough)")
+    p.add_argument("--frames", type=Path, default=None)
     p = sub.add_parser("track")
     p.add_argument("video")
     p.add_argument("--song", type=int, required=True)
@@ -304,6 +341,8 @@ def main() -> None:
     args = ap.parse_args()
     if args.cmd == "serve":
         serve(args.port, args.out)
+    elif args.cmd == "frames":
+        frames(args.video, args.mp4, args.frames or FRAMES / args.video)
     elif args.cmd == "track":
         slots = [s.strip() for s in args.slots.split(",")]
         track(args.video, args.song, slots, args.title, args.frames or FRAMES / args.video)
