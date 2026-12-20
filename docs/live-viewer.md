@@ -34,8 +34,11 @@ recordings: the show timelines (`3d_timeline_*`) hold stage and camera clips, no
   at the Unity UV), and the choreo viewer and the story reader load it where WebGL has ASTC. Its split
   (`export_astc_split.py`, #196) goes first: `<id>_astc_lo.glb` without the textures' top mip level, which the choreo
   viewer puts back from `<id>_astc_mip0.glb` once no costume is loading (`deferredMip0.ts`; the same frame as the
-  whole `_astc.glb` then, checked pixel for pixel). `export_costume.py` writes all three after each costume
-  (`--no-astc` skips them); upload them with the `.glb` (docs/asset-server.md).
+  whole `_astc.glb` then, checked pixel for pixel), members on stage first. On a slow connection it takes
+  `<id>_astc_lo256.glb` (textures cut to 256 px) and `<id>_astc_top256.glb` instead (docs/choreo-viewer-performance.md,
+  "Smaller, faster assets"). A costume unloaded while its top levels download aborts the download, and an offline render
+  (Export MP4, `live_capture.mjs`) waits for the top levels of the costumes on stage (`timedReady`). `export_costume.py`
+  writes all five after each costume (`--no-astc` skips them); upload them with the `.glb` (docs/asset-server.md).
 - **Venue.** The archive details' `live_location_id` is the stage number (`3d_stage_<n>`, names in
   masterdata `livelocations`), exported with `export_live_stage.py` and set as `index.json` `stage`:
   BGP 39, The Buds 38, 竜胆祭 37, A Day in Summer Light 36, 撫子祭 35, 105期OPENING 33, the 2025-01
@@ -389,6 +392,15 @@ any of this: muted, the audio's clock runs at once.
 On a link opened at `t` the audio before `t` hasn't been downloaded, so the first skip back past `t` waits for a range
 request. Before the change that held the picture ~200 ms on a 10 Mbps / 150 ms link, against ~15 ms for a skip into
 audio already played; the user's recording shows 1.5 s (`docs/followups.md`).
+
+**A reload keeps the position** (the user, 2026-12-19): the viewer keeps where playback is in the page's history entry
+(`history.state.livePosition`, every 2 s on a timer, when the page is hidden and on `pagehide`; the timer runs on in a
+background tab, where a phone plays the audio on and can kill the page without a `pagehide`), and a reload, Back or
+Forward (or Safari restoring a killed tab) starts there instead of at the link's `t`. A fresh open, a shared link or an
+edited address is a new entry, so it starts at `t`; each history entry and each tab keeps its own place. A position at
+the live's end isn't restored (no reopening on the end screen). wardrobe.ts's own replaceState keeps the state. Checked
+in headless Chrome: opened at 37:16, skipped to 37:36, reloaded at 37:36, home then Back at 37:36; the same link in a
+new tab at 37:16.
 
 ## With×MEETS (`withmeets_batch.py`)
 
@@ -1106,6 +1118,18 @@ at the ±0.35 rad clamp and the eyes looked to one side). The live timelines fro
   RenderSettings ambient setters are stripped from the build, and `Renderer.set_lightProbeUsage` is only
   called by VLB and Spine renderers (`LightProbes` not at all), so members take the ambient probe. The
   viewer used the stored probe until 2026-12-13 (#139), lighting dimmed members to about half.
+- **Concert faces** (2026-12-19, the user's go-ahead): every `ShadowFather_Face` / `ShadowFather_Face_unit` track in the
+  dump (82 over the 6 lives with `renderers.json`, read that day) sets `_1stShadowFather` 0, `_2ndShadowFather` 0 and
+  `_1stShadowStep` −1 on the Face slots (category 0) for its whole segment, so a face's own shadow step (−0.8 on the
+  costumes' materials) never shows in a concert. `concertFaceShadow` (memberToon.ts) sets those on a concert's
+  members (a live that lists timelines) when their model is built (`buildModel`: stage rigs and the costume picker's
+  previews), so the 14 concerts without lighting files, segments a
+  partial one lacks, and the plain floor view (where tracks don't apply) look as the rest; where a track exists it
+  writes the same values. An inference for the lives the dump lacks, approved on seeing it: without it, Kozue in Trick &
+  Cute (fes-20231030, 905–907 s, arms raised over a tipped-back head) had a hard painted shadow across her mouth and
+  under her bangs ([before and after](https://storage.googleapis.com/hasu-archive-docs/docs/media/live-concert-face-shadow-2026-12-19.png);
+  the broadcast has the curtain closed there, and no close-ups once it opens). Body,
+  skin and hair tracks vary by song and aren't inferred. With×MEETS rooms (no timelines) keep the materials' values.
 - **Avatar tracks** (CharacterLighting): `AvatarRendererTrack.useAvatarPartsSelector` picks either
   every material slot of the character's renderers in `modelPartCategoryIndexes`
   (`Inspix.CharacterMeshCategory` 0 Face, 1 Hair, 2 Cloth, 3 Skin, 4 Eye, from the prefab's

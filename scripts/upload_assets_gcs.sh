@@ -70,9 +70,10 @@ for rel in "$@"; do
   # a stale one in the bucket would show the old model
   # (a folder: every split under it; an _astc.glb on its own: its split)
   if [ -d "$src" ]; then
-    split_patterns=("$BUCKET/$rel/**_astc_lo.glb" "$BUCKET/$rel/**_astc_mip0.glb")
+    split_patterns=("$BUCKET/$rel/**_astc_lo.glb" "$BUCKET/$rel/**_astc_mip0.glb" "$BUCKET/$rel/**_astc_lo256.glb" "$BUCKET/$rel/**_astc_top256.glb")
   elif [[ "$rel" == *_astc.glb ]]; then
-    split_patterns=("$BUCKET/${rel%_astc.glb}_astc_lo.glb" "$BUCKET/${rel%_astc.glb}_astc_mip0.glb")
+    split_patterns=("$BUCKET/${rel%_astc.glb}_astc_lo.glb" "$BUCKET/${rel%_astc.glb}_astc_mip0.glb"
+      "$BUCKET/${rel%_astc.glb}_astc_lo256.glb" "$BUCKET/${rel%_astc.glb}_astc_top256.glb")
   else
     split_patterns=()
   fi

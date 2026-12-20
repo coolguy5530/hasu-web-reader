@@ -108,7 +108,8 @@ export async function launchChrome({ width, height, chrome = "/Applications/Goog
  * Opens `url` at live time `t` (`&t=`, so the viewer's own loop sits there: lights and eased cameras as a seek
  * leaves them) and waits for what the viewer's own "busy" waits for (motion, the costumes worn at t, the venue and
  * its lighting, the screens), then for the late pieces: the venue switched on when the link asks for `stage=1`, the
- * lip and helper-bone chunks (`timedReady`, which the Export dialog waits on too) and the stream's camera data
+ * lip and helper-bone chunks and the costumes' full-size textures (`timedReady`, which the Export dialog waits on too)
+ * and the stream's camera data
  * (camera.json, the song's camera file). Those are waited on `extraWaitMs` longer, then given up with a warning.
  * -> the late pieces that didn't come.
  */
@@ -132,11 +133,14 @@ export async function openLiveAt({ send, evaluate }, url, t, { extraWaitMs = 300
         // stage=1 turns the venue on from an effect after the stage exists (until then stageReady reads true); an
         // audio-only live never turns it on
         venue: !s.index.stage || !${JSON.stringify(u.searchParams.get("stage") === "1")} || s.showStage,
-        lips: s.timedReady(${t}),
+        // the lip and helper-bone chunks, and apart from them the costumes' full-size textures (timedReady waits for both;
+        // topMipsOnStage is a TypeScript-private member: a rename breaks this at run time)
+        lips: s.lips.ready(${t}) && (!s.subBones || s.subs.ready(${t})),
+        "full-size textures": !s.topMipsOnStage?.(),
         camera: !s.onAir || ((!s.index.camera || !!s.cameraTrack) && (!songCam || !!(s.timelineCams && s.timelineCams.ready.get(seg.timeline)))),
       };
     })()`, 10000).catch(() => null);
-    const late = state ? ["venue", "lips", "camera"].filter((k) => !state[k]) : [];
+    const late = state ? ["venue", "lips", "full-size textures", "camera"].filter((k) => !state[k]) : [];
     if (state?.core && !late.length) return [];
     const waited = Date.now() - started;
     if (state?.core && waited > extraWaitMs) {

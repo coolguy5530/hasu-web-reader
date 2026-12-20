@@ -1372,6 +1372,11 @@ does; the costume picker's preview at once). Until then the members show their h
 size, lashes, irises and seams a little softer; at phone size no difference seen. With Brotli lo files and their level 0
 (a local build, the throttled phone), 104-ep3-part3 was ready at 16.6 s with its opening played (19.9 s and timed out
 with today's gzip `_astc.glb`), its members' level 0 in 9–10 s later; 103-ep17-part1 at 11.0 s (12.2 s).
+On a slow connection (`src/engine/slowLink.ts`) the reader takes `_astc_lo256.glb` (textures cut to 256 px) and its
+`_astc_top256.glb` instead; a part change aborts a top-level download still running. Measured in
+docs/choreo-viewer-performance.md, "Smaller, faster assets": 103-ep17-part1 12.3 → 11.6 s, 105-ep6-part5 9.3 → 8.9 s,
+104-ep3-part3 in time with its opening (16.4, 17.6 s) where the half-size files timed out. `scripts/story_capture.mjs`
+waits for the top levels before it captures (`window.__topMips`).
 
 With the uploaded files (2026-12-19: every costume Brotli-encoded with its split; a local production build of #257 on the
 bucket, no overrides; same phone and throttle), against the deployed site on 2026-12-18:
