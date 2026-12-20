@@ -8,6 +8,7 @@ import { frameOf, fullArt, getMovie, homeFor, loadCards, RARITY_TEXT, listThumb,
 import type { GachaSave } from "./state";
 import type { Lang } from "./strings";
 import { gachaSound } from "./sound";
+import { CornerLoading, HeldLayers, useHeldView, useImageReady, ViewVideo } from "./cardMedia";
 
 /**
  * A card's art and animation (#156): the hover preview (the full art before training beside its home movie, the art
@@ -107,13 +108,17 @@ const homeMovie = (id: number) => `/assets/gacha/ur-home/${id}.mp4`;
  */
 export const isVertical = (card: CardEntry) => card.r === "BR" || card.r === "mBR";
 
-/** A card's full art filling its box's width: landscape, or a vertical card turned upright in a portrait box. */
-function CardArt({ id, vertical, alt = "", className = "" }: { id: number; vertical: boolean; alt?: string; className?: string }) {
-  if (!vertical) return <img src={assetUrl(fullArt(id))} alt={alt} className={`block w-full object-cover ${className}`} style={{ aspectRatio: "1280 / 830" }} />;
+/** A card's full art filling its box's width (`fit`: fitted inside its box): landscape, or a vertical card turned upright
+ * in a portrait box. `onReady` once it's decoded. */
+function CardArt({ id, vertical, alt = "", className = "", fit = false, onReady }: { id: number; vertical: boolean; alt?: string; className?: string; fit?: boolean; onReady?: () => void }) {
+  const ready = useImageReady(onReady);
+  if (!vertical && fit) return <img ref={ready} src={assetUrl(fullArt(id))} alt={alt} className={`h-full w-full object-contain ${className}`} />;
+  if (!vertical) return <img ref={ready} src={assetUrl(fullArt(id))} alt={alt} className={`block w-full object-cover ${className}`} style={{ aspectRatio: "1280 / 830" }} />;
   // the landscape image sized to the box turned on its side (its width the box's height), rotated about its centre
   return (
     <div className={`relative w-full overflow-hidden ${className}`} style={{ aspectRatio: "830 / 1280" }}>
       <img
+        ref={ready}
         src={assetUrl(fullArt(id))}
         alt={alt}
         className="absolute max-w-none"
@@ -144,6 +149,11 @@ function Caption({ card, cards, lang }: { card: CardEntry; cards: CardsFile; lan
 // the viewer
 
 type View = { kind: "art"; after: boolean } | { kind: "home"; after: boolean } | { kind: "get" };
+/** what the viewer's picture shows: a full art, a home movie, or a part of the get movie, of one card (a layer kept on
+ * screen while ‹ › loads the next card draws its own card, not the new one) */
+type Layer = { key: string; series: number; vertical: boolean; name: string; /** the art its backdrop blurs */ art: number } & (
+  { kind: "art"; id: number } | { kind: "home"; id: number } | { kind: "get"; part: "in" | "loop" }
+);
 
 /**
  * A card, big: its art before / after training, its home movie, its UR get movie (intro, then the loop, as the pull
@@ -167,15 +177,22 @@ export function CardViewer({ series, lang, save, titles, onClose, gachaHref, nav
   const [cards, setCards] = useState<CardsFile | null>(null);
   const [view, setView] = useState<View>({ kind: "art", after: false });
   const [getPart, setGetPart] = useState<"in" | "loop">("in");
+  // each time the get movie is picked: a new element, so it plays again from its intro (a held, ended intro would be
+  // reused and stay on its last frame)
+  const [getRun, setGetRun] = useState(0);
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     loadCards().then(setCards, () => {});
     hideCardHover();
   }, []);
-  useEffect(() => {
+  // another card (‹ ›): its art, before training, from its first render (reset during render, so no render for the new
+  // card runs with the old card's view: its movie isn't fetched and its sound doesn't start)
+  const [viewSeries, setViewSeries] = useState(series);
+  if (viewSeries !== series) {
+    setViewSeries(series);
     setView({ kind: "art", after: false });
     setGetPart("in");
-  }, [series]);
+  }
   useEffect(() => ref.current?.focus({ preventScroll: true }), []);
   // the get movie's sound: its BGM over the screen's (faded) and the card's get voice (sound.ts); ends when the view
   // changes or the viewer closes
@@ -200,10 +217,23 @@ export function CardViewer({ series, lang, save, titles, onClose, gachaHref, nav
     const fb = card.fb ?? [];
     return { fb, pool: (card.pool ?? []).filter((g) => !fb.includes(g)) };
   }, [card]);
-  if (!card || !cards) return null;
   const after = view.kind !== "get" && view.after;
-  const home = homeFor(card, after);
+  const home = card ? homeFor(card, after) : null;
+  const artId = card ? (after ? card.art[card.art.length - 1] : card.art[0]) : 0;
+  const base = card ? { series, vertical: isVertical(card), name: card.name, art: artId } : null;
+  const wanted: Layer | null = !base
+    ? null
+    : view.kind === "get"
+      ? { ...base, key: `${series}:get:${getRun}:${getPart}`, kind: "get", part: getPart }
+      : view.kind === "home" && home
+        ? { ...base, key: `${series}:home:${home}`, kind: "home", id: home }
+        : { ...base, key: `${series}:art:${artId}`, kind: "art", id: artId };
+  // the one on screen, and the wanted one loading under it (invisible) until it has a frame (cardMedia.tsx)
+  const held = useHeldView(wanted);
+  if (!card || !cards || !wanted) return null;
   const hasAfter = card.art.length > 1;
+  // the backdrop goes with the picture on screen (a held movie of the previous card keeps its own card's blur)
+  const backdropArt = (held.shown ?? wanted).art;
 
   return (
     <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/75 p-2 sm:p-4" onClick={onClose} lang={lang}>
@@ -216,33 +246,38 @@ export function CardViewer({ series, lang, save, titles, onClose, gachaHref, nav
         onClick={(e) => e.stopPropagation()}
         className="flex max-h-full w-full max-w-5xl flex-col overflow-hidden rounded-xl bg-[#0b0e14] text-fg shadow-2xl outline-none ring-1 ring-white/10 md:flex-row"
       >
-        {/* the picture: art (landscape) or a movie (portrait), over the art blurred */}
-        <div className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden bg-black" style={{ minHeight: "min(56vw, 60vh)" }}>
-          <img src={assetUrl(fullArt(after ? card.art[card.art.length - 1] : card.art[0]))} alt="" aria-hidden className="absolute inset-0 h-full w-full scale-110 object-cover opacity-40 blur-xl" />
-          {view.kind === "art" &&
-            (isVertical(card) ? (
-              <div className="relative h-full max-h-[70vh]" style={{ aspectRatio: "830 / 1280" }}>
-                <CardArt id={after ? card.art[card.art.length - 1] : card.art[0]} vertical alt={card.name} />
-              </div>
-            ) : (
-              <img src={assetUrl(fullArt(after ? card.art[card.art.length - 1] : card.art[0]))} alt={card.name} className="relative max-h-[70vh] w-full object-contain" />
-            ))}
-          {view.kind === "home" && home && (
-            <video key={home} src={assetUrl(homeMovie(home))} muted autoPlay loop playsInline className="relative max-h-[70vh] h-full object-contain" />
-          )}
-          {view.kind === "get" && (
-            <video
-              key={getPart}
-              src={assetUrl(getMovie(series, getPart))}
-              muted
-              autoPlay
-              playsInline
-              loop={getPart === "loop"}
-              onEnded={() => getPart === "in" && setGetPart("loop")}
-              onPlaying={() => getPart === "in" && gachaSound.movieStarted()}
-              className="relative max-h-[70vh] h-full object-contain"
-            />
-          )}
+        {/* the picture: art (landscape) or a movie (portrait), over the art blurred. One box size for every view, so
+            switching doesn't resize the popup, and the view on screen stays until the next one has its first frame (a
+            movie that has started playing, a picture decoded), so a switch never shows an empty box */}
+        <div className="relative h-[min(56vh,110vw)] min-h-[min(56vw,60vh)] w-full shrink overflow-hidden bg-black md:h-auto md:min-h-[min(70vh,640px)] md:w-auto md:flex-1">
+          <img src={assetUrl(fullArt(backdropArt))} alt="" aria-hidden className="absolute inset-0 h-full w-full scale-110 object-cover opacity-40 blur-xl" />
+          <HeldLayers
+            held={held}
+            render={(l, { onReady, onProgress, isWanted }) =>
+              l.kind === "art" ? (
+                l.vertical ? (
+                  <div className="relative h-full" style={{ aspectRatio: "830 / 1280" }}>
+                    <CardArt id={l.id} vertical alt={l.name} onReady={onReady} />
+                  </div>
+                ) : (
+                  <CardArt id={l.id} vertical={false} fit alt={l.name} onReady={onReady} />
+                )
+              ) : l.kind === "home" ? (
+                <ViewVideo src={assetUrl(homeMovie(l.id))} loop onReady={onReady} onProgress={onProgress} />
+              ) : (
+                <ViewVideo
+                  src={assetUrl(getMovie(l.series, l.part))}
+                  loop={l.part === "loop"}
+                  // the intro hands over to the loop only while it's the wanted one (not a previous card's, kept on screen)
+                  onEnded={() => l.part === "in" && isWanted() && setGetPart("loop")}
+                  onPlaying={() => l.part === "in" && gachaSound.movieStarted()}
+                  onReady={onReady}
+                  onProgress={onProgress}
+                />
+              )
+            }
+          />
+          <CornerLoading waiting={held.waiting} progress={held.progress} />
           <button type="button" onClick={onClose} aria-label={v.close} title={v.close} className={`absolute right-2 top-2 flex h-10 w-10 items-center justify-center rounded-full bg-black/50 text-white hover:bg-black/70 ${FOCUS}`}>
             <X size={18} />
           </button>
@@ -303,6 +338,7 @@ export function CardViewer({ series, lang, save, titles, onClose, gachaHref, nav
                 onChange={(kind) => {
                   if (kind === "get") {
                     setGetPart("in");
+                    setGetRun((n) => n + 1);
                     gachaSound.unlock(); // a tap: browsers let sound start from one (the card page has no other)
                   }
                   setView(kind === "get" ? { kind } : { kind, after: view.kind !== "get" && view.after && (kind === "art" ? hasAfter : (card.home?.length ?? 0) > 1) });
