@@ -49,6 +49,8 @@ export default function MvViewer({ mvId }: { mvId: string }) {
   const timeRef = useRef(Number(params.get("t") ?? 0) || 0);
   const playingRef = useRef(false);
   const slider = useRef<HTMLInputElement>(null);
+  /** the seek thumb is held: the frame loop leaves it alone */
+  const dragging = useRef(false);
   const label = useRef<HTMLSpanElement>(null);
   const resumeAfterLoad = useRef(false);
   const setPlay = (on: boolean) => {
@@ -98,7 +100,8 @@ export default function MvViewer({ mvId }: { mvId: string }) {
       stage.update(t);
       stage.render();
       timeRef.current = t;
-      if (slider.current && document.activeElement !== slider.current) slider.current.value = String(t);
+      // (not while the user holds the thumb: a range input keeps focus after a click, so focus can't tell)
+      if (slider.current && !dragging.current) slider.current.value = String(t);
       if (label.current) label.current.textContent = `${fmt(t)} / ${fmt(end)}`;
       raf = requestAnimationFrame(tick);
     };
@@ -242,6 +245,10 @@ export default function MvViewer({ mvId }: { mvId: string }) {
           aria-label="Seek"
           type="range" min={0} max={duration || 1} step={0.01} defaultValue={timeRef.current}
           onInput={(e) => seek(Number((e.target as HTMLInputElement).value))}
+          onPointerDown={() => (dragging.current = true)}
+          onPointerUp={() => (dragging.current = false)}
+          onPointerCancel={() => (dragging.current = false)}
+          onLostPointerCapture={() => (dragging.current = false)}
           className="flex-1 accent-action"
         />
         <span ref={label} className="w-24 text-right font-mono text-xs text-muted">{fmt(timeRef.current)} / {fmt(duration)}</span>

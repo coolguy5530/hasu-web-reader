@@ -292,12 +292,16 @@ The exporter writes `pjsk/mv/<id>/stage/` in the shape pjsk-hasu's stage player 
   = timeline time − 7.00 s by the sekai vocal's loudness, r = 0.983): the pink "準備中…" intro card (0–10.8 s, where
   `Cinema21_07`'s track turns the backdrop off) and the "ご視聴ありがとうございました！" end card from 102.9 s match. The camera
   matches shot for shot at 63.5–66.5 s and 79–81 s; at 80 s it frames lower (no CameraAdjustment yet).
+- **The sub camera's target** (`LiveMonitorManager.CreateSubCameraRenderTexture`, RVA 0x562AAE8):
+  `cameraInfo.subCameraCustomWidth` × `Height` for SubCameraResolution Custom (1), else 256 × 128 (Default, 99 of the
+  143 MVs with a sub camera setting; most of the 35 with a SubCamera track use a custom 1536 × 768). The package writes
+  it as `camera.subTarget`; the monitors center-crop the feed to 16:9 by rows or by columns.
 - **Monitors** (2026-12-19): stage.json `monitors` lists each `LiveMonitor` component (8 in KILLER) with its node, its
   settings as serialized (`imageType` 0 the main camera's picture, 1 the sub camera's, 2 its own texture as a sheet;
   brightness, fade, colours, intensity), the renderer's material slots on a Monitor shader, and the indices of the
   tracks that animate its fields (KILLER's `main_monitor_01`: `brightness`).
-- **The sub camera's picture** (`MvStage.renderSubFeed`): where a monitor shows it, the sub camera renders into a
-  1280 × 768 target (`cameraInfo.subCameraCustomWidth` × `Height`) at its clip's own FOV, before the main pass, and holds
+- **The sub camera's picture** (`MvStage.renderSubFeed`): while a monitor shows it on screen (`wantsSubFeed`), the sub
+  camera renders into the game's target at its clip's own FOV, before the main pass, and holds
   its last frame while it's off, with the rig prefab's clear colour and near / far planes ("The game's camera rigs").
   The monitors on the main camera get the previous finished frame (`copyMainFeed`).
   - The rig is `SubCamera / subCam / {Camera, CamParam, target}` (prefab: all at the identity but `CamParam` z 0.35;

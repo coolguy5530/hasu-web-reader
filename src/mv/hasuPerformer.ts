@@ -176,6 +176,24 @@ function lightToonProgram(mat: THREE.ShaderMaterial, outline: boolean) {
   mat.fragmentShader = defines + mat.fragmentShader.replace(/void main\(\)\s*\{/, "void hasuMain() {") + CHARACTER_LIGHT;
 }
 
+/**
+ * A dancer material outside the toon programs (a costume without Unity materials, a plain part): black in MvPost's
+ * bright pass, as everything that isn't a bloom source, so it doesn't bloom at its full colour.
+ */
+function blackInBrightPass(mat: THREE.Material) {
+  if (mat.userData.sekaiBrightBlack) return;
+  mat.userData.sekaiBrightBlack = true;
+  const before = mat.onBeforeCompile.bind(mat);
+  const key = mat.customProgramCacheKey.bind(mat);
+  mat.onBeforeCompile = (shader, renderer) => {
+    before(shader, renderer);
+    shader.uniforms.sekaiBright = stageLight.sekaiBright;
+    shader.fragmentShader = "uniform float sekaiBright;\n" + shader.fragmentShader.replace(/}\s*$/, "  if (sekaiBright > 0.5) gl_FragColor = vec4(0.0, 0.0, 0.0, gl_FragColor.a);\n}");
+  };
+  mat.customProgramCacheKey = () => `${key()}-sekai-bright-black`;
+  mat.needsUpdate = true;
+}
+
 function texturesOf(mat: THREE.Material, out: Set<THREE.Texture>) {
   for (const v of Object.values(mat)) if (v instanceof THREE.Texture) out.add(v);
   const u = (mat as THREE.ShaderMaterial).uniforms;
@@ -222,7 +240,10 @@ function finishPerformer(
     if (!(o as THREE.Mesh).isMesh) return;
     for (const mat of materialsOf(o as THREE.Mesh)) {
       const sm = mat as THREE.ShaderMaterial;
-      if (!sm.isShaderMaterial || !/void main\(\)|hasuMain/.test(sm.fragmentShader)) continue;
+      if (!sm.isShaderMaterial || !/void main\(\)|hasuMain/.test(sm.fragmentShader)) {
+        blackInBrightPass(mat);
+        continue;
+      }
       lightToonProgram(sm, !!o.userData.toonOutlineOf);
       Object.assign(sm.uniforms, light);
     }

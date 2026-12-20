@@ -350,6 +350,11 @@ def main() -> None:
             record_motions(w)
             try:
                 camera_fields(w)
+            except Exception as e:
+                print(f"[{w['mv']}] camera fields failed: {e}")
+                failed.append(w["mv"])
+                continue
+            try:
                 decode_vocals(w, a.vgmstream)
             except Exception as e:
                 print(f"[{w['mv']}] vocals failed: {e}")

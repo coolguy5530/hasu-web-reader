@@ -140,6 +140,15 @@ def sub_camera(d: dict, a: np.ndarray) -> np.ndarray:
     return np.concatenate([pos, rot, fov[:, None], focus[:, None]], axis=1)
 
 
+def sub_target(data: dict) -> list[int]:
+    """The sub camera's render target, [width, height]: LiveMonitorManager.CreateSubCameraRenderTexture (RVA 0x562AAE8)
+    takes cameraInfo.subCameraCustomWidth / Height for SubCameraResolution Custom (1), else 256 x 128."""
+    ci = data.get("cameraInfo") or {}
+    if ci.get("subCameraResolution") == 1 and ci.get("subCameraCustomWidth") and ci.get("subCameraCustomHeight"):
+        return [int(ci["subCameraCustomWidth"]), int(ci["subCameraCustomHeight"])]
+    return [256, 128]
+
+
 def package(src: Path, dest: Path) -> dict:
     m = json.loads((src / "mv.json").read_text())
     if not m.get("complete"):
@@ -236,7 +245,7 @@ def package(src: Path, dest: Path) -> dict:
                       | {"motionType": ci["motionInfo"]["motionType"], "uniqueCharacterIds": ci["motionInfo"]["uniqueCharacterIds"]}
                       for ci in data["characterInfos"]],
         "tracks": tracks,
-        "camera": {"track": cam_track, "subTrack": sub_track, "clips": cameras},
+        "camera": {"track": cam_track, "subTrack": sub_track, "clips": cameras, "subTarget": sub_target(data)},
         "motions": motions,
         "faces": faces,
         "vocals": m["vocals"],

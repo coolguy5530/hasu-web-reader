@@ -440,8 +440,10 @@ export interface MvEnvironment {
    * before)
    */
   decoration: THREE.Object3D | null;
-  /** Put the sub camera's frame (a render target's texture) on those monitors. */
-  setSubFeed(texture: THREE.Texture | null): void;
+  /** Put the sub camera's frame (a render target's texture, `aspect` its width / height) on those monitors. */
+  setSubFeed(texture: THREE.Texture | null, aspect?: number): void;
+  /** whether a monitor shows the sub camera now and is on screen (ask after update): only then is the feed drawn */
+  wantsSubFeed: boolean;
   /**
    * Draw for the main camera (false), the sub camera (true), or restore (null): StageObjDrawCameraSelect's nodes
    * hidden from the cameras that don't draw them now (after update)
@@ -503,8 +505,6 @@ interface MonitorControls {
   intensity?: number;
 }
 
-/** The sub camera's frame on a monitor: center-cropped to 16:9 (Cleista's monitorCrop), 1280 × 768 -> v 0.9375. */
-const SUB_FEED_ASPECT = 1280 / 768;
 
 /**
  * A monitor's own additions to the stage shader (pjsk.cleista.cc's installDetailShader for Brightness/Monitor): the
@@ -944,6 +944,9 @@ export async function loadMvEnvironment(base: string, signal?: AbortSignal): Pro
   };
   /** the monitors showing the main camera this frame, and the camera (for wantsMainFeed, asked after drawing) */
   const mainMonitors: (typeof monitors)[number][] = [];
+  const subMonitors: (typeof monitors)[number][] = [];
+  /** the sub camera target's width / height (setSubFeed), for the 16:9 centre crop */
+  let subAspect = 1280 / 768;
   let viewer: THREE.Camera | null = null;
   const DISCRETE = new Set(["imageType", "tileX", "tileY", "fps", "overrideIntensity"]);
   const strongest = (g: Track[], t: number): number | undefined => {
@@ -1021,8 +1024,16 @@ export async function loadMvEnvironment(base: string, signal?: AbortSignal): Pro
         for (const o of x.meshes) if (o.visible) (o.visible = false), hiddenForPass.push(o);
       }
     },
-    setSubFeed(texture) {
+    setSubFeed(texture, aspect) {
       feeds.sub = texture;
+      if (aspect) subAspect = aspect;
+    },
+    get wantsSubFeed() {
+      if (!subMonitors.length || !viewer) return false;
+      viewer.updateMatrixWorld();
+      viewProjection.multiplyMatrices(viewer.projectionMatrix, viewer.matrixWorldInverse);
+      frustum.setFromProjectionMatrix(viewProjection);
+      return subMonitors.some((m) => m.meshes.some((mesh) => visibleNode(mesh) && frustum.intersectsObject(mesh)));
     },
     setMainFeed(texture) {
       feeds.main = texture;
@@ -1087,11 +1098,13 @@ export async function loadMvEnvironment(base: string, signal?: AbortSignal): Pro
       }
       // the monitors (after the material tracks, whose texture transforms they replace)
       mainMonitors.length = 0;
+      subMonitors.length = 0;
       viewer = camera ?? null;
       for (const m of monitors) {
         const v = monitorAt(m, t);
         const type = Math.round(v.imageType);
         if (type === 0) mainMonitors.push(m);
+        else if (type === 1) subMonitors.push(m);
         for (const { a, sheet, u } of m.mats) {
           // a feed's rows run bottom-up, as Unity samples it: v = crop.y × v_unity + crop.offset (the sub camera's
           // frame center-cropped to 16:9)
@@ -1102,9 +1115,12 @@ export async function loadMvEnvironment(base: string, signal?: AbortSignal): Pro
             a.mat.needsUpdate = true;
           }
           if (feed && feed !== blank) {
-            const sy = type === 1 ? Math.min(SUB_FEED_ASPECT / (16 / 9), 1) : 1;
-            feed.repeat.set(1, -sy);
-            feed.offset.set(0, sy + (1 - sy) / 2);
+            // the sub camera's frame center-cropped to 16:9: rows for a taller target, columns for a wider one (most
+            // MVs' 1536 x 768, the default 256 x 128)
+            const sy = type === 1 ? Math.min(subAspect / (16 / 9), 1) : 1;
+            const sx = type === 1 ? Math.min(16 / 9 / subAspect, 1) : 1;
+            feed.repeat.set(sx, -sy);
+            feed.offset.set((1 - sx) / 2, sy + (1 - sy) / 2);
           } else if (sheet && type === 2) {
             // the sheet's frame: Cleista's monitorTextureTransform on the (animated) _MainTex_ST
             const nx = Math.max(1, Math.floor(v.tileX || 1)), ny = Math.max(1, Math.floor(v.tileY || 1));

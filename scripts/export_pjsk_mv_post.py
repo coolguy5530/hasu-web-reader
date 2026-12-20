@@ -160,7 +160,7 @@ def main() -> None:
     times = [f / FPS for f in range(frames)]
     post_dir = a.out / "post"
     post_dir.mkdir(parents=True, exist_ok=True)
-    tracks, luts, notes = [], {}, []
+    tracks, luts, notes, bad_luts = [], {}, [], set()
     for kind, tt, muted in found:
         clips = []
         for c in tt.get("m_Clips", []):
@@ -182,13 +182,18 @@ def main() -> None:
                     if tex is None:
                         continue
                     key = str(tex.path_id)
+                    if key in bad_luts:
+                        continue
                     if key not in luts:
                         ttx = tex.read_typetree()
                         raw = ttx.get("image data") or b""
-                        if not raw and ttx.get("m_StreamData", {}).get("path"):
-                            notes.append(f"LUT {ttx['m_Name']}: streamed data, not exported")
-                            continue
                         raw = raw.encode("latin-1") if isinstance(raw, str) else bytes(raw)
+                        if len(raw) != ttx["m_Width"] * ttx["m_Height"] * ttx["m_Depth"] * 4:
+                            # streamed (m_StreamData) or not RGBA8: noted once, left out
+                            why = "streamed data" if ttx.get("m_StreamData", {}).get("path") else f"{len(raw)} bytes, not RGBA8"
+                            notes.append(f"LUT {ttx['m_Name']}: {why}, not exported")
+                            bad_luts.add(key)
+                            continue
                         name = f"post/lut_{ttx['m_Name']}.bin"
                         (a.out / name).write_bytes(raw)
                         luts[key] = {"id": key, "width": ttx["m_Width"], "height": ttx["m_Height"], "depth": ttx["m_Depth"],

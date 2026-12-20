@@ -37,8 +37,7 @@ import type { MvSource } from "./source";
  */
 const MV_NEAR = 0.1, MV_FAR = 500;
 const SUB_NEAR = 0.01, SUB_FAR = 1000;
-/** the sub camera's target: MusicVideoData.cameraInfo.subCameraCustomWidth × Height (1280 × 768 in KILLER) */
-const SUB_FEED_SIZE = [1280, 768] as const;
+
 /**
  * The sub camera's clear colour, where it films nothing: the SubCamera rig prefab's Camera background (clear flags 3,
  * solid colour), which SubCamera.Setup keeps as defaultBackgroundColor; the same as pjsk-hasu had.
@@ -227,10 +226,12 @@ export class MvStage implements PreviewSource {
       this.env = env;
       this.scene.add(env.root);
       if (env.hasSubMonitors && this.meta?.camera.subTrack?.length) {
-        const camera = new THREE.PerspectiveCamera(30, SUB_FEED_SIZE[0] / SUB_FEED_SIZE[1], SUB_NEAR, SUB_FAR);
-        const target = new THREE.WebGLRenderTarget(SUB_FEED_SIZE[0], SUB_FEED_SIZE[1], { depthBuffer: true, colorSpace: THREE.NoColorSpace });
+        // the game's target (pjsk_mv_package.py's subTarget: cameraInfo's custom size, else 256 x 128)
+        const [w, h] = this.meta.camera.subTarget ?? [256, 128];
+        const camera = new THREE.PerspectiveCamera(30, w / h, SUB_NEAR, SUB_FAR);
+        const target = new THREE.WebGLRenderTarget(w, h, { depthBuffer: true, colorSpace: THREE.NoColorSpace });
         this.sub = { camera, target };
-        env.setSubFeed(target.texture);
+        env.setSubFeed(target.texture, w / h);
       }
       this.applyStageVisibility();
     } catch (e) {
@@ -262,10 +263,14 @@ export class MvStage implements PreviewSource {
     if (!env) return null;
     const key = `${binding}|${name}`;
     if (!this.effectParents.has(key)) {
+      // by the node's stageId ("<binding>:<path>", path ending in the name): GLTFLoader renames repeated node names
+      // (`root_1`), so o.name can't be trusted
       let found: THREE.Object3D | null = null;
-      const sanitized = THREE.PropertyBinding.sanitizeNodeName(name);
       env.root.traverse((o) => {
-        if (!found && String(o.userData.stageId ?? "").startsWith(`${binding}:`) && (o.userData.name === name || o.name === sanitized)) found = o;
+        const id = String(o.userData.stageId ?? "");
+        if (found || !id.startsWith(`${binding}:`)) return;
+        const path = id.slice(binding.length + 1);
+        if (path === name || path.endsWith(`/${name}`)) found = o;
       });
       this.effectParents.set(key, found);
     }
@@ -385,7 +390,7 @@ export class MvStage implements PreviewSource {
       this.effects.root.visible = !!env;
       if (env) this.effects.update(t, this.camera, (binding, name) => this.effectParent(binding, name));
     }
-    if (env && this.sub) {
+    if (env && this.sub && env.wantsSubFeed) {
       env.cameraPass(true);
       this.renderSubFeed(t);
     }

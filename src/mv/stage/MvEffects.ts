@@ -1459,7 +1459,10 @@ export async function loadMvEffects(base: string, signal?: AbortSignal): Promise
       parentWorld.copy(camera.matrixWorld).multiply(Y180);
       if (name === "CameraDecoration") {
         // Sekai.CameraDecoration: 0.15 m ahead of the lens, scaled by 0.15 · tan(vfov / 2)
-        const k = DECORATION_DISTANCE * Math.tan((camera.fov * Math.PI) / 360);
+        // of the FOV at 16:9, as MvEnvironment's decoration (CameraDecoration.LateUpdate undoes the narrow-screen widening)
+        const v = (camera.fov * Math.PI) / 180;
+        const fov16x9 = camera.aspect >= 16 / 9 ? v : 2 * Math.atan((Math.tan(v / 2) * camera.aspect) / (16 / 9));
+        const k = DECORATION_DISTANCE * Math.tan(fov16x9 / 2);
         parentWorld.multiply(m4.makeTranslation(0, 0, DECORATION_DISTANCE)).multiply(m4.makeScale(k, k, k));
       }
       return parentWorld;
