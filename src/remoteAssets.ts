@@ -225,6 +225,7 @@ function installFetchRetry() {
  * load as before.
  */
 function installImageCopies() {
+  const imageDownloads = new Map<string, Promise<Blob>>();
   const load = THREE.ImageLoader.prototype.load;
   THREE.ImageLoader.prototype.load = function (this: THREE.ImageLoader, url, onLoad, onProgress, onError) {
     const resolved = this.manager.resolveURL((this.path ?? "") + url);
@@ -236,9 +237,15 @@ function installImageCopies() {
       this.manager.itemEnd(resolved);
     };
     this.manager.itemStart(resolved);
-    window
-      .fetch(resolved)
-      .then((r) => (r.ok ? r.blob() : Promise.reject(new Error(`HTTP ${r.status}: ${resolved}`))))
+    // (one download for the materials that share an image and ask at once; <img> loads shared the browser's image cache)
+    let download = imageDownloads.get(resolved);
+    if (!download) {
+      download = window.fetch(resolved).then((r) => (r.ok ? r.blob() : Promise.reject(new Error(`HTTP ${r.status}: ${resolved}`))));
+      imageDownloads.set(resolved, download);
+      const done = () => imageDownloads.delete(resolved);
+      download.then(done, done);
+    }
+    download
       .then((blob) => {
         const src = URL.createObjectURL(blob);
         image.addEventListener("load", () => {
