@@ -28,13 +28,13 @@ const isTab = (v: string | null): v is HomeTab => HOME_TABS.some((t) => t.id ===
 
 /**
  * The open tab, kept in the address (`?tab=`) so a shared link or a reload opens it; replaced, not pushed, so Back leaves
- * the page rather than stepping back through the tabs. Without `?tab=`: Story for someone part-way through a part, else
- * Lives.
+ * the page rather than stepping back through the tabs. Without `?tab=`: Lives, also for someone part-way through a part
+ * (the user, 2026-12-20; Continue reading is on the Story tab).
  */
-export function useHomeTab(reading: boolean): [HomeTab, (t: HomeTab) => void] {
+export function useHomeTab(): [HomeTab, (t: HomeTab) => void] {
   const [tab, setTabState] = useState<HomeTab>(() => {
     const asked = new URLSearchParams(location.search).get("tab");
-    return isTab(asked) ? asked : reading ? "story" : "lives";
+    return isTab(asked) ? asked : "lives";
   });
   const setTab = useCallback((t: HomeTab) => {
     setTabState(t);

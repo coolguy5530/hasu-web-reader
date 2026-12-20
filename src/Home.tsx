@@ -113,7 +113,7 @@ const INTRO_MS = RISE_FROM_MS + (RISES - 1) * RISE_STEP_MS + 550;
 
 export default function Home() {
   const [resume] = useState<PartProgress | null>(() => lastRead());
-  const [tab, setTab] = useHomeTab(resume !== null);
+  const [tab, setTab] = useHomeTab();
   // each file once its tab is first opened (useData)
   const storyData = useData<StoryIndex>("story_index.json", tab === "story");
   const liveData = useData<{ lives: LiveIndexEntry[] }>("live_index.json", tab === "lives");
@@ -387,10 +387,13 @@ export default function Home() {
           )}
 
           {tab === "story" && (
-            <div className="space-y-10 px-5 md:px-0">
-              <div className="grid gap-6 md:grid-cols-[minmax(0,420px)_minmax(0,1fr)] md:items-center md:gap-12">
+            // the 活動記録 row is the game's phone screen in its 1080-unit canvas (src/home/story.tsx), so it keeps a phone's
+            // width: blown up to a wide screen its years and cards grew huge and the year labels ran into their diamonds.
+            // On a wide screen the button and Continue reading sit beside it
+            <div className="grid gap-10 px-5 md:grid-cols-[minmax(0,440px)_minmax(0,1fr)] md:items-start md:gap-12 md:px-0">
+              <div className="space-y-6 md:col-start-2 md:row-start-1">
                 {/* ?menu=1: the reader on its chapter menu, as the game's 活動記録 button opened it */}
-                <MenuButton href={`${BASE}?menu=1`} src={`${HOME_UI}/launcher_2_0.webp`} label="Story: every chapter" w={978} h={314} glow={48} />
+                <MenuButton href={`${BASE}?menu=1`} src={`${HOME_UI}/launcher_2_0.webp`} label="Story: every chapter" w={978} h={314} glow={48} className="max-w-[420px]" />
                 {/* not for a part the index no longer has */}
                 {resume && (!story || resumedPart) && (
                   // ?resume=1: the reader's own resume, which finds the line by its text if a rebuild renumbered it
@@ -410,6 +413,7 @@ export default function Home() {
                 series={chapters}
                 reading={resumedPart?.s.id ?? null}
                 summary={story ? `${parts.length} parts, ${terms[0]}–${terms[terms.length - 1]}, voiced and in 3D` : " "}
+                className="mx-auto w-full max-w-[440px] md:col-start-1 md:row-start-1 md:mx-0"
               />
             </div>
           )}
