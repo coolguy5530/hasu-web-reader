@@ -543,6 +543,7 @@ Per request:
    day per instance; checked against the live's `karaoke.json` and `index.json`, which the signer reads from this
    bucket with its own token (its `objectViewer` already covers it; cached 10 minutes), then written to
    `FIXES_BUCKET` (`env.yaml`, `gs://hasu-archive-fixes`) and logged as a `karaoke-fix` NOTICE (no note, no sender).
+   Pages on localhost get 403 and nothing is stored, unless the signer itself runs locally with `FIXES_LOCAL_DIR`.
    Answers 201 `{ id }`, or 400, 403, 404, 409 (the line isn't there any more), 413, 429, 502, or 503 when
    `FIXES_BUCKET` isn't set.
 1. `OPTIONS` → 204 with CORS headers if the origin is allowed.
