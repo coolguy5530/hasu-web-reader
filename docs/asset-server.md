@@ -13,7 +13,8 @@ to download and upload, and how the app loads them. Checked against the live buc
 | GitHub Pages site | `https://coolguy5530.github.io/hasu-web-reader/`, built by `.github/workflows/deploy-pages.yml`. Contains only the app and `public/data/` (scenario JSON); every `/assets/…` URL goes to the signer. |
 | Cloud CDN (`hasu-assets-cdn`) | A global external Application Load Balancer with Cloud CDN in front of the same bucket, at `https://249.242.233.8.bc.googleusercontent.com`. Since 2026-12-18 01:15 UTC (`SIGNING_MODE=cdn`) the signer sends versioned requests here instead of `storage.googleapis.com`. See "Cloud CDN" below. |
 | `gs://hasu-archive-docs` | A separate **public** bucket for images/videos used in docs (renders of game models). Not involved in the app. |
-| `hasu-admin` | The private monitoring site (`services/admin/`, `https://hasu-admin-396219585185.us-central1.run.app`, Google sign-in with an email allowlist): the signer's traffic logs, which lives get opened, real visits' load times (load reports), and bucket sizes, plus the beta's testers and feedback. Its service account reads logs and metrics and reads/writes objects in `gs://hasu-archive-beta`; it has no access to this bucket. See `docs/monitoring.md`. |
+| `hasu-admin` | The private monitoring site (`services/admin/`, `https://hasu-admin-396219585185.us-central1.run.app`, Google sign-in with an email allowlist): the signer's traffic logs, which lives get opened, real visits' load times (load reports), and bucket sizes, plus the beta's testers and feedback and the review of viewers' karaoke fixes. Its service account reads logs and metrics and reads/writes objects in `gs://hasu-archive-beta` and `gs://hasu-archive-fixes`; it has no access to this bucket. See `docs/monitoring.md`. |
+| `gs://hasu-archive-fixes` | Viewers' karaoke fixes waiting for review (#113; `docs/live-viewer.md`, "Fixes from viewers"): private (public access prevention, uniform access), `us-central1`, `karaoke/<id>.json` (`services/shared/fixStore.mjs`). Made by `services/fixes/setup.sh` (needs the user's OK). The signer's account may only create objects in it (`storage.objectCreator`), hasu-admin's reads and updates them (`storage.objectUser`), and `scripts/karaoke_fixes.py` uses the user's own account. |
 | `hasu-beta` and `gs://hasu-archive-beta` | The beta lane (`docs/beta.md`): a Cloud Run service (`services/beta/`, `https://hasu-beta-396219585185.us-central1.run.app`) serving the built `beta` branch to signed-in testers, from a private bucket that also holds the tester list and feedback reports. Its pages load assets through the signer like the main site (its hosts are in `ALLOWED_HOSTS`); it never touches this bucket. |
 
 ```
@@ -522,6 +523,13 @@ Per request:
    reports", "Read reports"; `loadReport.mjs`), logged as a `load-report` / `read-report` event and answered 204. Needs an allowed `Origin`; localhost origins
    (`LOAD_REPORT_IGNORED_HOSTS`, default `localhost,127.0.0.1`) are answered but not logged; bodies over 4 KB get
    413; at most 120 are logged per instance per minute.
+   `POST /karaoke-fix` (since #113, 2026-12-19): a viewer's fix to a karaoke line (`karaokeFix.mjs`; `docs/live-viewer.md`,
+   "Fixes from viewers"). Needs an allowed `Origin`, a body of 2 KB at most, and passes 20 an hour per sender and 500 a
+   day per instance; checked against the live's `karaoke.json` and `index.json`, which the signer reads from this
+   bucket with its own token (its `objectViewer` already covers it; cached 10 minutes), then written to
+   `FIXES_BUCKET` (`env.yaml`, `gs://hasu-archive-fixes`) and logged as a `karaoke-fix` NOTICE (no note, no sender).
+   Answers 201 `{ id }`, or 400, 403, 404, 409 (the line isn't there any more), 413, 429, 502, or 503 when
+   `FIXES_BUCKET` isn't set.
 1. `OPTIONS` → 204 with CORS headers if the origin is allowed.
 2. Only `GET`/`HEAD`.
 3. **Origin check**: the `Origin` (or else `Referer`) host must be in `ALLOWED_HOSTS`
@@ -593,9 +601,11 @@ audio muxing) were removed and replaced with client-only capture tools modeled a
 services update-traffic --to-revisions=…`, e.g. after testing a `--no-traffic --tag` revision), a deploy
 leaves it on the old one until `gcloud run services update-traffic hasu-asset-signer --region=us-central1
 --to-latest`. It creates the service account if missing, (re)applies the
-four IAM bindings, and runs `gcloud run deploy --source` (1 CPU, 512 MiB, concurrency 250,
+IAM bindings (four, and `objectCreator` on `gs://hasu-archive-fixes` once that exists), and runs `gcloud run deploy
+--source` on a staging folder holding `asset-signer/` and `shared/` (since 2026-12-19: the fixes store and GCS helper
+in `services/shared/`, as hasu-admin's image has them; 1 CPU, 512 MiB, concurrency 250,
 max 5 instances, unauthenticated invocations allowed). Overrides: `GCP_PROJECT`, `GCP_REGION`,
-`CLOUD_RUN_SERVICE`, `HASU_ASSET_BUCKET`, `DEV_KEY_SECRET`, `CDN_KEY_SECRET`, and `EXTRA_ALLOWED_HOSTS` (comma-separated hosts
+`CLOUD_RUN_SERVICE`, `HASU_ASSET_BUCKET`, `DEV_KEY_SECRET`, `CDN_KEY_SECRET`, `FIXES_BUCKET`, and `EXTRA_ALLOWED_HOSTS` (comma-separated hosts
 appended to `ALLOWED_HOSTS` for that deploy only, for an origin that must keep working but isn't in the
 repo). To serve a new site origin for good, add its host to `ALLOWED_HOSTS`; for a new top-level folder, add it to `ALLOWED_PREFIXES`.
 

@@ -24,11 +24,11 @@ for f in "$DIR"/metrics/*.yaml; do
   echo "metric: ${name}"
 done
 
-# 1b. Cloud Run's request log line for a load or read report carries the visitor's IP and user agent, which
-# the report itself leaves out: keep those lines out of the _Default log bucket. The reports' own events
-# (jsonPayload.event="load-report" / "read-report", stdout lines) aren't request logs and stay.
+# 1b. Cloud Run's request log line for a load or read report, or a viewer's karaoke fix, carries the visitor's IP and
+# user agent, which the report itself leaves out: keep those lines out of the _Default log bucket. The reports' own
+# events (jsonPayload.event="load-report" / "read-report" / "karaoke-fix", stdout lines) aren't request logs and stay.
 EXCLUSION="hasu-load-report-requests"
-EXCLUSION_FILTER="resource.type=\"cloud_run_revision\" AND resource.labels.service_name=\"hasu-asset-signer\" AND logName=\"projects/${PROJECT}/logs/run.googleapis.com%2Frequests\" AND httpRequest.requestMethod=\"POST\" AND httpRequest.requestUrl=~\"/(load|read)-report\""
+EXCLUSION_FILTER="resource.type=\"cloud_run_revision\" AND resource.labels.service_name=\"hasu-asset-signer\" AND logName=\"projects/${PROJECT}/logs/run.googleapis.com%2Frequests\" AND httpRequest.requestMethod=\"POST\" AND httpRequest.requestUrl=~\"/((load|read)-report|karaoke-fix)\""
 if gcloud logging sinks describe _Default --project="$PROJECT" --format='value(exclusions[].name)' | tr ';' '\n' | grep -qx "$EXCLUSION"; then
   gcloud logging sinks update _Default --project="$PROJECT" --update-exclusion="name=${EXCLUSION},filter=${EXCLUSION_FILTER}" >/dev/null
 else

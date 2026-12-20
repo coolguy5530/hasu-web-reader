@@ -1,8 +1,9 @@
 // hasu-admin: a private monitoring site for hasu-web-reader (Cloud Run, project hasu-archive).
 // Sign in with Google, then the email must be on ALLOWED_EMAILS (../shared/auth.mjs). It shows which lives
 // people open, the signer's traffic/latency/instances, bucket sizes, real visitors' load times next to the
-// PRs merged (Loads), how far people read each story part (Reading), and recent service events. Its one
-// write: the beta lane's tester list and feedback reports (Testers, Feedback; docs/beta.md).
+// PRs merged (Loads), how far people read each story part (Reading), and recent service events. Its writes: the beta
+// lane's tester list and feedback reports (Testers, Feedback; docs/beta.md), and the review of viewers' karaoke fixes
+// (Karaoke; docs/live-viewer.md, "Fixes from viewers").
 import http from "node:http";
 import { readFile } from "node:fs/promises";
 import { join, dirname } from "node:path";
@@ -19,6 +20,7 @@ import {
 } from "../shared/auth.mjs";
 import { createLogging, createMetadataAuth, createMonitoring, createStorage } from "../shared/gcp.mjs";
 import { cleanName, createBetaStore } from "../shared/betaStore.mjs";
+import { createFixStore } from "../shared/fixStore.mjs";
 import { SIGNIN_PAGE_HEADERS, isLocal, log, readJsonBody, sameOriginJson, send } from "../shared/http.mjs";
 
 const PUBLIC_DIR = join(dirname(fileURLToPath(import.meta.url)), "public");
@@ -289,6 +291,8 @@ export function createAdminHandler({
   mergedPrs = async () => [],
   beta = null,
   betaSiteUrl = "",
+  fixes = null,
+  previewUrl = "",
   devLogin = false,
   clock = () => Date.now(),
 }) {
@@ -491,6 +495,20 @@ export function createAdminHandler({
           return report ? send(res, 200, report) : send(res, 404, { error: "not found" });
         }
       }
+      // viewers' karaoke fixes (docs/live-viewer.md, "Fixes from viewers"), in the fixes bucket
+      if (path.startsWith("/api/fixes")) {
+        if (!fixes) return send(res, 503, { error: "FIXES_BUCKET isn't set on this service" });
+        if (req.method === "GET" && path === "/api/fixes") return send(res, 200, { ...(await fixes.reports()), previewUrl });
+        const one = /^\/api\/fixes\/([^/]+)$/.exec(path);
+        if (req.method === "POST" && one) {
+          if (!sameOriginJson(req)) return send(res, 403, { error: "bad request origin" });
+          const { action, to } = await readJsonBody(req);
+          const report = await fixes.review(one[1], { action, to: typeof to === "number" ? to : undefined, by: email });
+          if (!report) return send(res, 404, { error: "not found" });
+          log("NOTICE", `karaoke fix ${one[1]} ${report.status} by ${email}`, { event: "admin-karaoke-fix", email, id: one[1], status: report.status });
+          return send(res, 200, report);
+        }
+      }
       return send(res, 404, { error: "not found" });
     } catch (e) {
       log("ERROR", `admin request failed: ${e.message}`, { event: "admin-error", path, error: e.message, stack: e.stack });
@@ -511,6 +529,11 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   const betaStorage = localDir
     ? (await import("../shared/dirStorage.mjs")).createDirStorage(localDir)
     : process.env.BETA_BUCKET && createStorage({ bucket: process.env.BETA_BUCKET, getAccessToken });
+  // the karaoke fixes bucket, or for local runs FIXES_LOCAL_DIR
+  const fixesDir = process.env.NODE_ENV !== "production" && process.env.FIXES_LOCAL_DIR;
+  const fixesStorage = fixesDir
+    ? (await import("../shared/dirStorage.mjs")).createDirStorage(fixesDir)
+    : process.env.FIXES_BUCKET && createStorage({ bucket: process.env.FIXES_BUCKET, getAccessToken });
   const handler = createAdminHandler({
     project,
     clientId: process.env.GOOGLE_CLIENT_ID || "",
@@ -522,6 +545,8 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     mergedPrs: createGithubPrs(),
     beta: betaStorage ? createBetaStore(betaStorage) : null,
     betaSiteUrl: process.env.BETA_SITE_URL || "",
+    fixes: fixesStorage ? createFixStore(fixesStorage) : null,
+    previewUrl: process.env.KARAOKE_PREVIEW_URL || process.env.BETA_SITE_URL || "",
     devLogin: process.env.NODE_ENV !== "production" && process.env.ADMIN_DEV_LOGIN === "1",
   });
   const port = Number(process.env.PORT) || 8080;

@@ -64,3 +64,10 @@ a { color: var(--info); }
 .report .actions input[type="url"] { flex: 1; min-width: 12rem; }
 #ts-page { flex: 1; max-width: 36rem; min-width: 12rem; }
 .small { font-size: 0.8rem; word-break: break-all; }
+.fix-group .lyric { font-size: 1.1rem; margin: 0.3rem 0 0.1rem; }
+.fix-group table { margin-top: 0.5rem; }
+.fix-group .text { white-space: pre-wrap; margin: 0.3rem 0 0; color: var(--text); }
+.fix-group input[type="number"] { width: 6.5rem; }
+.status-new { color: var(--warn); }
+.status-accepted, .status-applied { color: var(--ok); }
+.status-rejected, .status-merged { color: var(--dim); }
