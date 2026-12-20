@@ -344,6 +344,20 @@ The MV camera rigs are prefabs in the app's own data, not the CDN: the XAPK's `U
   `Sekai/Live/MeshFlarePara`, `Hidden/CP/PostEffect/DepthOfField`, `Hidden/Sekai/PostEffect/DownSample-Prefilter`);
   the base APK's `globalgamemanagers.assets` has URP's stock UberPost and `Hidden/AfterPostProcess/FadeOutBlend`.
 
+## Textures (2026-12-19)
+
+The stage's textures are WebP (quality 92 with libwebp's `exact`, which keeps the colour under transparent texels
+that bilinear filtering at cut-out edges samples; lossless for data textures: colour strips, alpha maps, masks), and
+the stage's ASTC 6×6 textures (Unity format 50: 279 of 284 in the first 40 stage bundles; a few ETC2) also as KTX2 of
+the game's raw blocks, every mip level (export_astc.py's `astc_levels` and `ktx2_write.mjs`; rows bottom-up as Unity
+stores them, which the player's texture transform takes: t = v·s + o instead of 1 − (v·s + o)). The player loads the
+KTX2 where the GPU has ASTC (`astcSupported()`, as the costumes; `?astc=0` turns it off) and the WebP elsewhere.
+Effect textures and the mesh flares are WebP only (MvEffects samples top-down images).
+- KILLER: 9.5 MB of PNG became 2.8 MB of WebP; the KTX2s are 23.7 MB raw, 4.1 MB gzipped (the upload script now
+  gzips `.ktx2`), and take about a tenth of an RGBA texture's GPU memory (what runs iPhones out of memory). Visible
+  colour (alpha-weighted) is 35 dB or better against the PNGs, median 48 dB; alpha is exact. Both paths render the
+  same (`.inspect-tmp/pjsk-mv/texcmp/render/grid.jpg`, 220 of 221 texture slots compressed on the KTX2 path).
+
 ## The effects (`scripts/export_pjsk_mv_effects.py`, 2026-12-19)
 
 `pjsk/mv/<id>/effects/` in the shape the ported effect player reads (`pjsk-3d-effects/1`, `src/mv/stage/MvEffects.ts`),

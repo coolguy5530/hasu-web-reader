@@ -8,7 +8,7 @@ ported effect player reads (`pjsk-3d-effects/1`, src/mv/stage/MvEffects.ts):
                       frame)
   <out>/effects.glb   every prefab's GameObjects (node extras.stageId = "<prefab>:<path>"), their MeshRenderers' meshes,
                       and the particle systems' render meshes (extras.effectsMesh = the mesh's name)
-  <out>/tex/*.png     the materials' textures
+  <out>/tex/*.webp    the materials' textures (quality 92; lossless for data textures)
 
 A particle system is its ParticleSystem typetree as Unity serializes it (InitialModule, ShapeModule, EmissionModule …),
 plus its node, `simulation` (space, scaling mode, speed), `seedPolicy` liveEffectReset (LiveEffectBehaviour.
@@ -122,6 +122,7 @@ def script_name(objs: dict, tt: dict) -> str:
 class EffectsExporter(MvStageExporter):
     def __init__(self, env, out_dir: Path):
         super().__init__(env, out_dir, {})
+        self.ktx2 = False  # MvEffects samples top-down WebP only
         self.binding = "Effect"
         self.out.g.asset.generator = "hasu-web-reader export_pjsk_mv_effects.py (UnityPy)"
         self.nodes: list[G.Node] = [G.Node(name="effects", children=[])]

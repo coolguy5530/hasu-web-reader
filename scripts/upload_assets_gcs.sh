@@ -21,7 +21,7 @@
 #
 # GLBs are stored Brotli-encoded (Content-Encoding: br, quality 11; scripts/glb_brotli.py stages them,
 # #196): an ASTC costume downloads ~21% smaller than as gzip, and Brotli has no timestamp, so an unchanged
-# GLB keeps its MD5. JSON is stored gzip-encoded. Browsers decompress both transparently; `gcloud storage cp`
+# GLB keeps its MD5. JSON and KTX2 (the MV stages' raw ASTC, ~17% gzipped) are stored gzip-encoded. Browsers decompress both transparently; `gcloud storage cp`
 # only gzip, so run `uv run scripts/glb_brotli.py decode <files>` on GLBs downloaded from the bucket.
 # The bucket is private (the signer hands out signed URLs) with CORS for GET/HEAD from any origin.
 set -euo pipefail
@@ -86,7 +86,7 @@ for rel in "$@"; do
   fi
   if [ -e "$STAGE/rest/$name" ]; then
     gcloud storage cp --recursive "$STAGE/rest/$name" "$dest/" \
-      --gzip-local=json \
+      --gzip-local=json,ktx2 \
       --cache-control="$CACHE_CONTROL"
   fi
   # Python's mimetypes (used by gcloud) guesses video/webm for the voice/SE clips, which are audio-only
