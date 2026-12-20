@@ -316,7 +316,7 @@ def recon_clips(live_name: str, live: dict, clips_dir: Path) -> list[dict]:
         if not f.exists():
             continue
         probe = json.loads(subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
-                                           "stream=width,height,nb_frames,r_frame_rate:format=duration", "-of", "json", str(f)],
+                                           "stream=width,height:format=duration", "-of", "json", str(f)],
                                           capture_output=True, text=True, check=True).stdout)
         st = probe["streams"][0]
         end = segs[i + 1]["start"] if i + 1 < len(segs) else live["duration"]
@@ -374,6 +374,9 @@ def main():
             print(f"  {len(recon)} movies rebuilt from the broadcast on them (screen_recon.py)")
     for name, clip in sorted(clip_objs.items()):
         out["clips"][name] = {"file": f"screen/{name}.mp4", **write_clip(clip, clips_dir / f"{name}.mp4")}
+    used = {name for scs in [*(d["screens"] for d in out["timelines"].values()), out.get("venue", {}).get("screens", [])]
+            for sc in scs for m in sc["materials"] if m for name, _ in m["tex"].values()}
+    textures = {k: v for k, v in textures.items() if k in used}  # e.g. a placeholder a movie now stands in for
     tex_dir = a.live_dir / "screens"
     if textures:
         tex_dir.mkdir(parents=True, exist_ok=True)

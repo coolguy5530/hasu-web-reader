@@ -282,14 +282,18 @@ export class VenueScreens {
   showVenue(venueShown: boolean, shows: (name: string) => boolean, t = 0, playing = false, rate = 1) {
     this.venueGroup.visible = venueShown && !!this.venue;
     if (!this.venue) return;
-    const now = venueShown ? this.venueAt(t) : null;
+    let anyShown = false;
+    if (venueShown) {
+      for (const { json, mesh } of this.venue.screens) anyShown = (mesh.visible = shows(json.path.split("/")[0])) || anyShown;
+    }
+    // no video decoding for screens nobody sees (the other stage dressing): a phone has few decoders
+    const now = anyShown ? this.venueAt(t) : null;
     if (this.venueClip && this.venueClip !== now?.clip) {
       this.players.get(this.venueClip)?.dispose();
       this.players.delete(this.venueClip);
     }
     this.venueClip = now?.clip ?? null;
-    if (!venueShown) return;
-    for (const { json, mesh } of this.venue.screens) mesh.visible = shows(json.path.split("/")[0]);
+    if (!anyShown) return;
     let tex: THREE.Texture = this.black; // the material's own _MainTex is black too (off)
     if (now) {
       const p = this.player(now.clip);
@@ -361,14 +365,15 @@ export class VenueScreens {
     for (const u of b.movieUniforms) u.value = tex;
   }
 
-  /** Offline export: put the clip on the frame for t (paused) and say whether it's up. */
-  readyAt(t: number): boolean {
+  /** Offline export: put the clips on the frame for t (paused) and say whether they're up; `timelines` false: the venue's own only. */
+  readyAt(t: number, timelines = true): boolean {
     const v = this.venueAt(t);
     if (v) {
       const p = this.player(v.clip);
       p.sync(v.time, false, 1);
       if (!p.at(v.time)) return false;
     }
+    if (!timelines) return true; // the plain look: the timelines' screens aren't drawn
     const now = this.at(t);
     if (!now?.clip) return true;
     const p = this.player(now.clip);

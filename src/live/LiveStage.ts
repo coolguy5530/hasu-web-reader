@@ -2682,7 +2682,7 @@ export class LiveStage {
 
   /** Offline export: the screens show the frame for t (true without screens). */
   screensReady(t: number): boolean {
-    return !this.screens || (!this.effectsShown && !this.venue?.visible) || this.screens.readyAt(t);
+    return !this.screens || !this.venue?.visible || this.screens.readyAt(t, this.effectsShown);
   }
 
   private get effectsShown() {

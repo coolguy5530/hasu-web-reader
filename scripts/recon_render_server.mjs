@@ -18,7 +18,8 @@
 //   members  the members alone, white on transparent black
 // Transparent and additive materials (beams, flares, particles, penlights' glow) are left out of uv and depth.
 // GET /info returns the live's index.json timelines and the screens' paths; POST /members {t} the members on stage
-// at t ([cid, hips x, y, z]). One request at a time.
+// at t ([cid, hips x, y, z]), /joints {t} their humanoid joints; POST /eval (RECON_EVAL=1 only) evaluates JS for
+// debugging. One request at a time.
 import { spawn } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createServer } from "node:http";
@@ -144,13 +145,14 @@ async function main() {
           if (req.method === "GET" && req.url === "/info") {
             send(200, "application/json", JSON.stringify(await evaluate("window.__recon.info()")));
           } else if (req.method === "POST" && req.url === "/members") { // body {t}: the members on stage then
-            send(200, "application/json", JSON.stringify(await evaluate(`window.__recon.members(${JSON.parse(body).t})`)));
+            send(200, "application/json", JSON.stringify(await evaluate(`window.__recon.members(${Number(JSON.parse(body).t)})`)));
           } else if (req.method === "POST" && req.url === "/joints") { // body {t}: the members' joints then
-            send(200, "application/json", JSON.stringify(await evaluate(`window.__recon.joints(${JSON.parse(body).t})`)));
-          } else if (req.method === "POST" && req.url === "/eval") { // debugging: evaluate an expression in the page
+            send(200, "application/json", JSON.stringify(await evaluate(`window.__recon.joints(${Number(JSON.parse(body).t)})`)));
+          } else if (req.method === "POST" && req.url === "/eval" && process.env.RECON_EVAL === "1") {
+            // debugging only, opt-in: any page in a browser could otherwise POST code to localhost
             send(200, "application/json", JSON.stringify(await evaluate(body)));
           } else if (req.method === "POST" && req.url === "/render") {
-            const b64 = await evaluate(`window.__recon.render(${body})`, 300000);
+            const b64 = await evaluate(`window.__recon.render(${JSON.stringify(JSON.parse(body))})`, 300000); // data, not code
             send(200, "application/octet-stream", Buffer.from(b64, "base64"));
           } else {
             send(404, "text/plain", "");

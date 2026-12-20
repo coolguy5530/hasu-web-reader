@@ -46,7 +46,6 @@ from __future__ import annotations
 import argparse
 import json
 import subprocess
-import sys
 import time
 import urllib.error
 import urllib.request
@@ -69,6 +68,9 @@ W, H = 960, 540  # matching and render size
 FW, FH = 1920, 1080  # the archive video
 CW, CH = 1280, 720  # the screen movie (the VideoPlayer's RenderTexture)
 FPS = 30.0
+# segments that show no venue screens: stage 30's AFTER talk, on the other stage dressing (venueSets.ts), whose
+# keyframes would also seed the show set's shots with the wrong geometry
+NO_SCREENS = {"3d_timeline_0031039304"}
 
 
 def work(live: str) -> Path:
@@ -366,7 +368,6 @@ def search_members(r: Renderer, t, frame, joints, log=lambda s: None, debug=None
     refined = []
     for sc, pose in cands[:12]:
         x0 = to_x(pose)
-        st = np.array([0.04, 0.04, 0.04, 0.05 * np.linalg.norm(pose[:3] - c) + 0.2] * 1 + [0] * 0)
         simplex = [x0] + [x0 + np.eye(7)[k] * s_ for k, s_ in enumerate([0.04, 0.04, 0.04, 0.5, 0.5, 0.5, 3.0])]
         res = minimize(lambda x: -iou(to_pose(x)), x0, method="Nelder-Mead",
                        options={"initial_simplex": simplex, "maxfev": 400, "xatol": 1e-3, "fatol": 1e-4})
@@ -405,7 +406,7 @@ def search_members(r: Renderer, t, frame, joints, log=lambda s: None, debug=None
             break
         p = q
         out = (q, k, rms)
-    if check_pose(r, t, frame, out[0], seg=cv2.resize(members_mask(frame), (240, 135), interpolation=cv2.INTER_AREA) > 0.5) is False:
+    if check_pose(r, t, frame, out[0], seg=seg) is False:
         log("    members search: outline check failed")
         return None
     return out
@@ -464,8 +465,8 @@ def cmd_verify(a):
                 continue
             dropped += b1 - b0
             poses[b0:b1], status[b0:b1], inliers[b0:b1] = np.nan, 0, 0
-            for kf in kdir.glob("kf_*.npz"):
-                kv = float(kf.name.split("_")[1].removesuffix(".npz"))
+            for kf in kdir.glob(f"kf_{a.live}_*.npz"):  # this live's only (the folder is shared by the stage's lives)
+                kv = float(kf.stem.removeprefix(f"kf_{a.live}_"))
                 if vt[b0] - 1e-3 <= kv <= vt[b1 - 1] + 1e-3:
                     kf.unlink()
             print(f"  {s['index']}: dropped {vt[b0]:.2f}-{vt[b1 - 1]:.2f} (outline fits {scores})", flush=True)
@@ -564,12 +565,13 @@ class Keyframes:
             except Exception:  # noqa: BLE001  (cut short by a killed run)
                 f.unlink()
 
-    def add(self, v, frame, pose, depth):
+    def add(self, v, frame, pose, depth, live=""):
         small = cv2.resize(frame, (320, 180), interpolation=cv2.INTER_AREA)
-        f = self.path / f"kf_{v:09.3f}_{abs(hash(frame.tobytes())) % 10**6:06d}.npz"
+        f = self.path / f"kf_{live}_{v:09.3f}.npz"  # the live in the name: lives on a stage share the folder
         tmp = f.with_suffix(".tmp.npz")
         with np.errstate(over="ignore"):
-            np.savez_compressed(tmp, v=v, pose=pose, frame=frame, depth=np.minimum(depth, 6e4).astype(np.float16), small=small)
+            np.savez_compressed(tmp, v=v, pose=pose, frame=frame, depth=np.minimum(depth, 6e4).astype(np.float16), small=small,
+                                live=live)
         tmp.rename(f)
         self.items.append({"v": v, "pose": pose, "small": small, "thumb": thumb(small), "file": f})
 
@@ -601,6 +603,8 @@ def cmd_track(a):
     want = {int(x) for x in a.segments.split(",")} if a.segments else None
     for s in shots["segments"]:
         if want is not None and s["index"] not in want:
+            continue
+        if s["timeline"] in NO_SCREENS:
             continue
         track_segment(a, r, kfs, stream, lead, s, anchors, wdir)
 
@@ -672,7 +676,6 @@ def track_segment(a, r, kfs, stream, lead, s, anchors, wdir):
         for b0, b1 in shots:
             if (status[b0:b1] > 0).any() or (b0, b1) in rejected:
                 continue
-            frames = None
             seed = None
             # across the cut: the screens' content carries over from the neighbouring shot's edge frame
             if (b0, b1, "nb") not in tried:
@@ -709,8 +712,12 @@ def track_segment(a, r, kfs, stream, lead, s, anchors, wdir):
                         break
             if seed is None:
                 continue
-            frames = frames or read_frames(stream, vt[b0], b1 - b0)
-            b1 = b0 + len(frames)
+            frames = read_frames(stream, vt[b0], b1 - b0)
+            shot = (b0, b1)
+            b1 = b0 + len(frames)  # a short read near the stream's end
+            if not b0 <= seed < b1:
+                rejected.add(shot)
+                continue
             for direction in (1, -1):
                 # matched against a reference frame (its depth rendered once) until the overlap thins, then re-keyed
                 ref = seed
@@ -742,11 +749,11 @@ def track_segment(a, r, kfs, stream, lead, s, anchors, wdir):
                 known = [x for x in scores if x is not None]
                 if not known or sum(known) * 2 <= len(known):
                     print(f"  shot {vt[b0]:.2f}-{vt[b1 - 1]:.2f}: camera rejected (outline fits {scores})", flush=True)
-                    poses[b0:b1], status[b0:b1], inliers[b0:b1] = np.nan, 0, 0
-                    rejected.add((b0, b1))
+                    poses[shot[0]:shot[1]], status[shot[0]:shot[1]], inliers[shot[0]:shot[1]] = np.nan, 0, 0
+                    rejected.add(shot)
                     continue
             for j in got[:: int(FPS)]:
-                kfs.add(float(vt[b0 + j]), frames[j], poses[b0 + j], depth_at(b0 + j))
+                kfs.add(float(vt[b0 + j]), frames[j], poses[b0 + j], depth_at(b0 + j), live=a.live)
             progress = True
             np.savez(out, vt=vt, poses=poses, status=status, inliers=inliers)
             print(f"  shot {vt[b0]:.2f}-{vt[b1 - 1]:.2f}: {len(got)}/{b1 - b0} frames; segment {(status > 0).mean():.0%} "
@@ -935,7 +942,7 @@ def cmd_observe(a):
         wr = Writer(out_rgb)
         ww = Writer(out_w, pix="gray", codec=("-c:v", "ffv1"))
         t0 = time.time()
-        chunk = 300
+        chunk = 60  # 1080p frames: ~370 MB a chunk
         for c0 in range(0, len(vt), chunk):
             c1 = min(c0 + chunk, len(vt))
             need = status[c0:c1] > 0
