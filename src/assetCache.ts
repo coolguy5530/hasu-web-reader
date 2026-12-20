@@ -13,7 +13,7 @@
  *
  * Copies take about what they cost to download: GLBs, JSON and chunks are stored gzip-compressed (CompressionStream;
  * the browser hands fetch() the decoded body, and an ASTC costume decoded is 4-5x its download: 103-ep17-part1 then
- * 105-ep6-part5 stored 230 MB for 65 MB downloaded, 2026-12-17; the bucket serves chunks unencoded, 2.3x their gzip) and
+ * 105-ep6-part5 stored 230 MB for 65 MB downloaded, 2026-12-17; a live's chunks, gzip-encoded in the bucket, decode to 2.3x) and
  * decompressed as they're read; BGM (Opus), reverbs (FLAC) and images are compressed already and stored as they are.
  * Without CompressionStream nothing is kept.
  *

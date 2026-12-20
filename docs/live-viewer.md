@@ -2044,7 +2044,10 @@ work, and the traps:
   4. Upload the changed ones (bucket write: ask first), regenerate `src/assetVersions.ts`, copy them into the store,
      and record again: the uploaded pictures then count as checked.
   Each picture is keyed on whole folders: re-uploading every cloth JSON (a new `live/cloth` version) flags all 467,
-  and so does any new file in `live/fes-20251031/` (karaoke, effects). A change outside the hashed files that still
+  and so does any new file in `live/fes-20251031/` (karaoke, effects). A folder whose version changed with the same content may have its recorded
+  version updated by hand, once that's shown: on 2026-12-20 the chunks were re-uploaded gzip-encoded (#302) and fes-20251031's
+  motion, lip and sub versions were updated after their recorded versions were recomputed from the raw chunks' MD5s, which
+  matched the store's files, and the new objects checked to be those files gzipped (`gzip_live_chunks.py`). A change outside the hashed files that still
   reaches the picture (a new shader chunk imported only through a skipped module, say) isn't caught.
 - **Preview** (`src/live/costumePreview.ts`), modelled on Project Sekai's costume screen as its code shows it.
   `ScreenLayerLiveCostumeSelect` and `UIParts3DCharacterViewer` were read from the 7.1.1 client's Il2Cpp dump
