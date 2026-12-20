@@ -31,6 +31,8 @@ import subprocess
 import tempfile
 from pathlib import Path
 
+import cri_acb  # noqa: E402  (the sheet's @UTF header)
+
 ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_BANKS = ROOT / "data-inspect" / "raw-cri"
 DEFAULT_VGMSTREAM = ROOT / ".inspect-tmp" / "tools" / "vgmstream-wasm" / "vgmstream-cli.js"
@@ -81,8 +83,12 @@ def find_awb(acb: bytes, awbs: list[tuple[Path, bytes]]) -> Path | None:
     """The AWB whose header the ACB carries (StreamAwbAfs2Header); None if the waves are inside.
     A prefix match alone could pick the wrong bank, so export() also checks that vgmstream, which
     names the AWB's waves from this ACB, reports the requested cue."""
-    for m in re.finditer(rb"AFS2", acb):
-        header = acb[m.start() : m.start() + 32]
+    # only StreamAwbAfs2Header: a sheet with its waves inside (AwbFile) has an AFS2 header of its own, which can share
+    # its first 32 bytes with an unrelated stream bank's (the gacha banners' bgm_gacha_start_<id>, 2026-12-19)
+    head = cri_acb.read_utf(acb)[0]
+    blob = (head["StreamAwbAfs2Header"] or b"") if "StreamAwbAfs2Header" in head else acb
+    for m in re.finditer(rb"AFS2", blob):
+        header = blob[m.start() : m.start() + 32]
         matches = [p for p, head in awbs if head[: len(header)] == header]
         if len(matches) == 1:
             return matches[0]
@@ -104,8 +110,11 @@ def meta_name(meta: str) -> str:
     return m.group(1).strip() if m else ""
 
 
-def export(bgm_id: str, acbs, awbs, js: Path) -> dict | None:
-    hit = find_acb(acbs, bgm_id)
+def export(bgm_id: str, acbs, awbs, js: Path, cue: str | None = None) -> dict | None:
+    """`cue`: the cue sheet's own name when it isn't `bgm_id` (the gacha banners' `<id>@<suffix>`); files are still
+    named `bgm_id`, since vgmstream reports no stream name for an input whose file name has an @ in it."""
+    cue = cue or bgm_id
+    hit = find_acb(acbs, cue)
     if not hit:
         print(f"[skip] {bgm_id}: no ACB names this cue sheet")
         return None
@@ -126,10 +135,10 @@ def export(bgm_id: str, acbs, awbs, js: Path) -> dict | None:
         # A bank can hold several waves (subsongs): pick the one vgmstream names after this cue.
         meta = vgmstream(js, work, inputs, ["-m", target])
         subsong = None
-        if meta_name(meta) != bgm_id:
+        if meta_name(meta) != cue:
             for i in range(1, (meta_int(meta, "stream count") or 1) + 1):
                 meta = vgmstream(js, work, inputs, ["-m", "-s", str(i), target])
-                if meta_name(meta) == bgm_id:
+                if meta_name(meta) == cue:
                     subsong = i
                     break
             else:

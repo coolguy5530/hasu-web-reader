@@ -4,7 +4,7 @@ import type { GachaIndex } from "../catalog";
 import type { PulledCard } from "../state";
 import type { Strings } from "../strings";
 import { animGroup } from "../rng";
-import { gachaSound, loadSoundJson, sePath, voicePath } from "../sound";
+import { gachaSound, loadSoundJson, sePath, startBgm, voicePath } from "../sound";
 import { animArt, cardFace, cardInfoName, effectBgName, loadArtGeo, loadPackGeo, loadParticles, loadScene, prefetchPull, releasePull, urMovie } from "./assets";
 import { GachaScene } from "./scene";
 import { MuteButton } from "../MuteButton";
@@ -146,13 +146,13 @@ export function GachaAnimation({ bannerId, cards, index, ownedBefore, t: s, onDo
     let raf = 0;
     let last = performance.now();
     let cancelled = false;
-    // InitializeGachaAnimation: the SEs and every pulled card's two voices are loaded, then the start BGM plays (the
-    // banner's own GachaStartBgm, bgm_gacha_start_<id:D7>, set on 6 banners, isn't among the dump's banks)
+    // InitializeGachaAnimation: the SEs and every pulled card's two voices are loaded, then the start BGM plays: the
+    // banner's own when it sets one (GachaStartBgm, 6 banners: the graduations, BGP's LEGENDARY, 2025 PARTY!)
     gachaSound.preload([
       ...SES.map(sePath),
       ...[...new Set(cards.map((c) => c.series))].flatMap((sr) => [voicePath(sr, 1), voicePath(sr, 2)]),
     ]);
-    gachaSound.playBgm("bgm_gacha_start_0001");
+    gachaSound.playBgm(cardOnly ? "bgm_gacha_start_0001" : startBgm(index.banners.find((b) => b.id === bannerId)?.startBgm));
     // every pulled card's art and movie intro while the pack plays (assets.ts)
     prefetchPull(cards, index);
     Promise.all([loadScene(), loadArtGeo(), loadSoundJson()]).then(

@@ -7,7 +7,8 @@ gacha scene plays:
   - se:    the `se_gacha_*` cues (one sheet: start_0001..0003, turn, rget, srget, rareeffect, urturn, urstart, urget)
            -> gacha/sound/<cue>.webm (64 kbps)
   - bgm:   bgm_gacha_home_0001 (the top screen), bgm_gacha_start_0001 (the animation), bgm_gacha_result_0001,
-           with their loop points -> gacha/sound/<id>.webm (export_bgm's encoder)
+           and the banners' own animation BGMs (GachaStartBgm: bgm_gacha_start_<id:D7>, whose cues carry an
+           @suffix), with their loop points -> gacha/sound/<id>.webm (export_bgm's encoder)
   - voice: each card series' `vo_card_<series>_gacha_0001` (Start) and `_0002` (Get), one sheet per series
            -> gacha/voice/<series>_<1|2>.webm (mono, 48 kbps, as the story voices)
 and gacha/sound.json: the SEs' and voices' durations (the cut-in ends when the start voice does, so the player needs
@@ -23,6 +24,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import mmap
 import shutil
 import subprocess
 import sys
@@ -40,6 +42,25 @@ SOUND_JSON = OUT / "sound.json"
 INDEX = ROOT / "public" / "data" / "gacha_index.json"
 SE_PROBE = "se_gacha_start_0001"
 BGMS = ["bgm_gacha_home_0001", "bgm_gacha_start_0001", "bgm_gacha_result_0001"]
+
+
+def banner_bgms() -> list[str]:
+    """The pull BGMs banners set (GachaStartBgm -> bgm_gacha_start_<id:D7>, GachaSeriesRecord.GetCueBGMGachaStartNameAddress)."""
+    banners = json.loads(INDEX.read_text(encoding="utf-8"))["banners"]
+    return sorted({f"bgm_gacha_start_{b['startBgm']:07d}" for b in banners if b.get("startBgm")})
+
+
+def cue_name(acbs: list[Path], bgm: str) -> str:
+    """The cue `bgm` plays: itself, or the one named `<bgm>@<suffix>` (the banners' sheets name theirs
+    bgm_gacha_start_1040051@graduation_0001; SoundManager.SetCueNameDictionary maps the name before the @ to it)."""
+    if BGM.find_acb(acbs, bgm):
+        return bgm
+    needle = b"\0" + bgm.encode() + b"@"
+    for p in acbs:
+        with open(p, "rb") as fh, mmap.mmap(fh.fileno(), 0, access=mmap.ACCESS_READ) as mm:
+            if (i := mm.find(needle)) >= 0:
+                return mm[i + 1 : mm.find(b"\0", i + 1)].decode()
+    return bgm
 
 
 def voice_sheet(series: str) -> str:
@@ -88,12 +109,14 @@ def main() -> None:
             save()
 
     if "bgm" in args.sets:
-        for bgm in BGMS:
+        bgms = BGMS + banner_bgms()
+        cues = {bgm: cue_name(acbs, bgm) for bgm in bgms}
+        for bgm in bgms:
             dest = OUT / "sound" / f"{bgm}.webm"
             if dest.exists() and bgm in sound["bgm"] and not args.force:
                 continue
             # export_bgm writes public/assets/bgm/<id>.webm; the gacha keeps its own copy beside its SEs
-            info = BGM.export(bgm, acbs, awbs, args.vgmstream)
+            info = BGM.export(bgm, acbs, awbs, args.vgmstream, cues[bgm])
             if not info:
                 failed.append(bgm)
                 continue
@@ -105,9 +128,10 @@ def main() -> None:
                 "loop": [round(info["loopStart"] / rate, 4), round(info["loopEnd"] / rate, 4)] if info["loopStart"] is not None else None,
             }
             save()
-        # the sheet's AcbVolume, which the game's CRI runtime applies and vgmstream doesn't (0.25 on the gacha's three)
-        for bgm in BGMS:
-            hit = BGM.find_acb(acbs, bgm)
+        # the sheet's AcbVolume, which the game's CRI runtime applies and vgmstream doesn't (0.25 on the gacha's three,
+        # 0.28 on bgm_gacha_start_10500501)
+        for bgm in bgms:
+            hit = BGM.find_acb(acbs, cues[bgm])
             if hit and bgm in sound["bgm"]:
                 sound["bgm"][bgm]["vol"] = round(cri_acb.acb_volume(hit[1]), 4)
         save()

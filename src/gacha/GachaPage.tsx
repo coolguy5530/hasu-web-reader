@@ -20,7 +20,7 @@ import { applyExchange, applyPull, emptySave, HISTORY_MAX, loadSave, pointsOf, s
 import { loadLang, storeLang, STRINGS, type Lang, type Strings } from "./strings";
 import { GameResult } from "./GameResult";
 import { PhoneTop } from "./PhoneTop";
-import { gachaSound, useBgmLoading, useSoundOn } from "./sound";
+import { bgmPath, gachaSound, startBgm, useBgmLoading, useSoundOn } from "./sound";
 import { LoadingHub, NOW_LOADING, useLoadingTask } from "./loading";
 import { notePull, trackMedia } from "./telemetry";
 import { prefetchAnimation, prefetchPack } from "./anim/assets";
@@ -276,9 +276,12 @@ export default function GachaPage() {
   useEffect(() => {
     if (index) prefetchAnimation();
   }, [index]);
-  const confirmBanner = dialog?.kind === "confirm" ? banner?.id : undefined;
+  const confirmBanner = dialog?.kind === "confirm" ? banner : undefined;
   useEffect(() => {
-    if (confirmBanner) prefetchPack(confirmBanner);
+    if (!confirmBanner) return;
+    prefetchPack(confirmBanner.id);
+    // a banner's own pull BGM (the default comes with prefetchAnimation's)
+    if (confirmBanner.startBgm && gachaSound.on) gachaSound.preload([bgmPath(startBgm(confirmBanner.startBgm))]);
   }, [confirmBanner]);
 
   // BgmPlayManager: the top screen's BGM, the result's, and during the animation its own (GachaAnimation). Browsers

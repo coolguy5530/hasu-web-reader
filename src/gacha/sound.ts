@@ -26,6 +26,10 @@ export function loadSoundJson(): Promise<SoundJson | null> {
 }
 
 export const bgmPath = (id: string) => `/assets/gacha/sound/${id}.webm`;
+/** the pull's BGM (InitializeGachaAnimation, BgmPlayManager.PlayGachaStart): the banner's GachaStartBgm when it sets one
+ * (GachaSeriesRecord.GetCueBGMGachaStartNameAddress, "bgm_gacha_start_{0:D7}"), else bgm_gacha_start_0001 */
+export const startBgm = (gachaStartBgm: number | undefined) =>
+  gachaStartBgm ? `bgm_gacha_start_${String(gachaStartBgm).padStart(7, "0")}` : "bgm_gacha_start_0001";
 export const sePath = (key: string) => `/assets/gacha/sound/${key}.webm`;
 export const voicePath = (series: number, k: 1 | 2) => `/assets/gacha/voice/${series}_${k}.webm`;
 
