@@ -26,6 +26,8 @@ export function loadSoundJson(): Promise<SoundJson | null> {
 }
 
 export const bgmPath = (id: string) => `/assets/gacha/sound/${id}.webm`;
+/** what every bgmPath starts with (the BGMs are bgm_gacha_*) */
+const BGM_PREFIX = bgmPath("bgm_").slice(0, -".webm".length);
 /** the pull's BGM (InitializeGachaAnimation, BgmPlayManager.PlayGachaStart): the banner's GachaStartBgm when it sets one
  * (GachaSeriesRecord.GetCueBGMGachaStartNameAddress, "bgm_gacha_start_{0:D7}"), else bgm_gacha_start_0001 */
 export const startBgm = (gachaStartBgm: number | undefined) =>
@@ -168,11 +170,13 @@ class GachaSound {
         .then((buf) => (buf ? buf : (loadFailed(path), null)))
         .catch(() => (loadFailed(path), null))
         .finally(() => {
-          if (!path.includes("/bgm_")) return;
+          if (!path.startsWith(BGM_PREFIX)) return;
           this.bgmSettled.add(path);
           if (this.wantBgm && path === bgmPath(this.wantBgm)) this.notify();
         });
       this.bytes.set(path, b);
+      // the BGM pill shows from the download's start (a response without a length reports progress only at its end)
+      if (this.wantBgm && path === bgmPath(this.wantBgm)) this.notify();
     }
     return b;
   }
@@ -218,7 +222,11 @@ class GachaSound {
     if (this.bgm) return;
     const ctx = this.ctx;
     const bus = this.bgmBus;
-    if (!this.on || !ctx || !bus) return;
+    if (!this.on || !ctx || !bus) {
+      // the BGM pill follows the wanted BGM before the first tap too
+      this.notify();
+      return;
+    }
     void Promise.all([this.buffer(bgmPath(id)), loadSoundJson()]).then(([buf, json]) => {
       if (!buf && fallback && fallback !== id && this.wantBgm === id && !this.bgm && this.on) return this.playBgm(fallback);
       if (!buf || this.wantBgm !== id || this.bgm || !this.on) return;
