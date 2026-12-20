@@ -52,8 +52,9 @@ export type MixAnchor =
   /** From the last sung line to the song's end; with `after`, only in a performance that sings a line containing it (one
    *  cut short, as fes-20251031's first Dream Believers, gets no outro). */
   | { outro: true; after?: string }
-  /** The instrumental gap after the nth sung line containing the cue. */
-  | { gapAfter: string; nth?: number }
+  /** The instrumental gap after the nth sung line containing the cue. `downbeat`: the word of the next line on the bar
+   *  line, after a pickup (Dream Believers' むねに|舞): a counted chant ends there, not on the line's first syllable. */
+  | { gapAfter: string; nth?: number; downbeat?: string }
   | { from: MixPoint; to: MixPoint }
   /** A moment (give the placement a `dur`): a call between two words. */
   | { at: MixPoint }
@@ -380,6 +381,8 @@ export function resolveSongMix(
     short?: boolean;
     /** Counted in beats back from the gap's end (its lead-in before it). */
     beat?: boolean;
+    /** Where the bar line after the gap falls, when the next line opens with a pickup (gapAfter's `downbeat`). */
+    downbeat?: number;
   }
   const items: Item[] = [];
   for (const p of chosen) {
@@ -389,7 +392,12 @@ export function resolveSongMix(
       misses?.push(p);
       continue;
     }
-    for (const [s, e, gap] of wins) items.push({ p, r, start: s, end: e, gap, inline: false });
+    let downbeat: number | undefined;
+    if ("gapAfter" in p.anchor && p.anchor.downbeat) {
+      const i = findLine(lines, p.anchor.gapAfter, p.anchor.nth);
+      downbeat = lines[i + 1] ? wordSpans(lines[i + 1], p.anchor.downbeat)[0]?.[0] : undefined;
+    }
+    for (const [s, e, gap] of wins) items.push({ p, r, start: s, end: e, gap, inline: false, downbeat });
   }
 
   // a chant counted in beats (with the song's bpm) ends as the next line starts (its first syllable on the bar line), its
@@ -415,7 +423,7 @@ export function resolveSongMix(
         last.start = g[0].start + leadBeats(last.r) * beat;
         last.end = last.start + mainBeats(last.r) * beat;
       } else {
-        last.end = g[0].end;
+        last.end = last.downbeat ?? g[0].end;
         last.start = last.end - mainBeats(last.r) * beat;
         e0 = Math.min(e0, last.start - leadBeats(last.r) * beat);
       }

@@ -746,7 +746,12 @@ two over a tier choice (Calls / All calls) on 2026-12-19: tiers confused.
   from the karaoke's song start (where each chart's single 4/4 entry at 0 would put it) isn't on the music. Dream
   Believers' 1in verse falls at grid beat 69.47 / 99.17 / 69.96 / 69.04 / 70.33 across its performances (every position
   in the bar, half a beat off in fes-20240429), though 1in and 2in agree within each one; snapping to it put the MIX on
-  the off-beats there (the user, 2026-12-19). So a counted chant is counted from the line it leads into. Other rows wipe
+  the off-beats there (the user, 2026-12-19). So a counted chant is counted from the line it leads into, at its bar
+  line: its first syllable, or the word a `gapAfter`'s `downbeat` names when the line opens on a pickup. Dream
+  Believers' verses do (むねに|舞, ここで|出: about 1.5 beats where the alignment gets it right, SAKURA's 2in; most
+  performances' alignment puts the pickup about 4.8 beats early, so ending on the first syllable came in a bar early).
+  With `downbeat` the 1in and 2in MIX end 232 beats (58 bars) apart in all seven performances. The other songs' pickups
+  aren't checked yet (one performance each, nothing to compare). Other rows wipe
   evenly (their tokens one share each).
   A lone uncounted chant's lead-in shows in the 3.2 s before it (inside its window when the previous placement leaves
   under 1.2 s, as 全方位キュン♡'s ending after its I love you), and the next MIX is previewed (dimmed, with its name)
