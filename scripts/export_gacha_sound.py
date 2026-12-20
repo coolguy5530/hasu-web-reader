@@ -9,7 +9,7 @@ gacha scene plays:
   - bgm:   bgm_gacha_home_0001 (the top screen), bgm_gacha_start_0001 (the animation), bgm_gacha_result_0001,
            with their loop points -> gacha/sound/<id>.webm (export_bgm's encoder)
   - voice: each card series' `vo_card_<series>_gacha_0001` (Start) and `_0002` (Get), one sheet per series
-           -> gacha/voice/<series>_<1|2>.webm (mono, 48 kbps, as the story voices)
+           -> gacha/voice/<series>_<1|2>.webm (mono, 96 kbps)
 and gacha/sound.json: the SEs' and voices' durations (the cut-in ends when the start voice does, so the player needs
 them before the file arrives, and with the sound off), the BGM loops in seconds and their sheets' AcbVolume (`vol`), and
 how far each card's voices duck the BGM (`duck`, from the cues' categories: scripts/cri_acb.py).
@@ -39,6 +39,7 @@ OUT = ROOT / "public" / "assets" / "gacha"
 SOUND_JSON = OUT / "sound.json"
 INDEX = ROOT / "public" / "data" / "gacha_index.json"
 SE_PROBE = "se_gacha_start_0001"
+VOICE_KBPS = "96k"
 BGMS = ["bgm_gacha_home_0001", "bgm_gacha_start_0001", "bgm_gacha_result_0001"]
 
 
@@ -134,7 +135,9 @@ def main() -> None:
             with tempfile.TemporaryDirectory() as tmp:
                 try:
                     wavs = {w.stem: w for w in VO.decode_sheet(sheets[sheet], awbs, args.vgmstream, Path(tmp))}
-                    durs = [VO.encode(wavs[f"vo_card_{s}_gacha_000{k}"], dests[k - 1], "48k") for k in (1, 2)]
+                    # 96 kb/s mono (2026-12-19, the user's pick: 22.6 dB SNR against the HCA decode, 12.6 above 5 kHz; 48
+                    # kept 16.1 / 7.5)
+                    durs = [VO.encode(wavs[f"vo_card_{s}_gacha_000{k}"], dests[k - 1], VOICE_KBPS) for k in (1, 2)]
                 except (KeyError, subprocess.CalledProcessError) as e:
                     print(f"[fail] {s}: {e!r}")
                     failed.append(s)
