@@ -4,6 +4,7 @@ import { assetUrl } from "../remoteAssets";
 import { HomeLink } from "../components/HomeLink";
 import { MemberBadge } from "../components/MemberBadge";
 import { GAME_GRADIENT, Popup, RadioRow, SectionLabel } from "../components/GamePopup";
+import { formatD, jstDay, monthOfDay } from "../calendar/model";
 import { jstDate } from "../live/format";
 import {
   bannerArt, cardArt, loadGachaDetail, loadGachaIndex, loadSelectTickets, MEMBER_ORDER, topMedia, type GachaBanner, type GachaDetail,
@@ -905,6 +906,13 @@ function InfoPanel({ index, banner, t, onCard }: { index: GachaIndex; banner: Ga
         <div className="mt-0.5 flex flex-wrap items-center gap-x-2 font-jp text-xs text-white/75">
           <span className="font-mono tabular-nums">{period(banner, t)}</span>
           {banner.guaranteed && <span>{t.guaranteedNote(banner.guaranteed)}</span>}
+          {banner.start && (
+            // the calendar page at the day it opened (Japan time)
+            <a href={`${import.meta.env.BASE_URL}calendar.html?d=${formatD(monthOfDay(jstDay(banner.start)), jstDay(banner.start))}`} className="underline decoration-white/40 underline-offset-2 hover:decoration-white">
+              {/* (not in strings.ts, which the gacha's other work edits: the calendar is English only) */}
+              {t === STRINGS.ja ? "カレンダー" : "On the calendar"}
+            </a>
+          )}
         </div>
       </div>
       {banner.featured.length > 0 && (

@@ -13,7 +13,8 @@
   gachaprizedatas / items (the pull-count prizes).
 
 Writes public/data/gacha_index.json (the banner list and the card table), public/data/gacha/<id>.json (one
-banner's slots, gift bonus odds, notice, exchange list and pull-count prizes) and public/data/cards.json (every card series, for the
+banner's slots, gift bonus odds, notice, exchange list and pull-count prizes), public/data/gacha_calendar.json (the
+banners' dates and the school years, for the calendar page) and public/data/cards.json (every card series, for the
 card viewer, cards.html: name, members, rarity, frame, its art (the first and last card ids that have
 image_card_full: before and after it's trained; most series have three, the last two all but the same), whether it
 has a UR get movie, and the banners it was featured on or in the pool of, plus the fields the list filters and sorts on)
@@ -44,6 +45,7 @@ OUT_INDEX = ROOT / "public" / "data" / "gacha_index.json"
 OUT_DIR = ROOT / "public" / "data" / "gacha"
 OUT_CARDS = ROOT / "public" / "data" / "cards.json"
 OUT_LAUNCHER = ROOT / "public" / "data" / "gacha_launcher.json"
+OUT_CALENDAR = ROOT / "public" / "data" / "gacha_calendar.json"
 OUT_TICKETS = ROOT / "public" / "data" / "gacha_select_tickets.json"
 BUNDLE_INDEX = DATA / ".inspect-tmp" / "ios_index.jsonl"
 # the resource catalog (docs/game-data.md): which card ids have a home movie (picture_ur_home_<card id>.usm)
@@ -528,6 +530,36 @@ def main() -> None:
                                        ensure_ascii=False, separators=(",", ":")) + "\n")
     print(f"{len(banners)} banners, {len(cards)} cards, {len(used)} members -> {OUT_INDEX.relative_to(ROOT)}, "
           f"{OUT_DIR.relative_to(ROOT)}/ ({OUT_INDEX.stat().st_size // 1024} KB index)")
+    write_calendar(banners)
+
+
+def write_calendar(banners: list[dict]) -> None:
+    """The calendar page's banners (calendar.html, src/calendar/; docs/ui.md "Calendar"), without the prices, card
+    lists and order the simulator needs, and the school years (期) as the game switched them: generations.tsv
+    (GenerationsRecord: Id, Name, StartTime, EndTime, EditOnlyDisplay, OrderId; UTC), the rows that aren't
+    EditOnlyDisplay (the deck editor's 105期ft.梢 and the like). 104期 began 2024-04-13 12:00 UTC (21:00 JST), not on
+    1 April. The table has no 106期: 105期 ends 2026-03-31 14:59:59 UTC."""
+    terms = [{"id": int(r[0]), "name": r[1], "start": iso(utc(r[2])), "end": iso(utc(r[3]))}
+             for r in tsv("generations.tsv") if r[4] == "0"]
+    # CharactersRecord (dump.cs 409614): Id, NameLast, NameFirst, LatinAlphabetNameLast, LatinAlphabetNameFirst,
+    # GenerationsId, SeriesType, IconOrderId, CharacterVoice, ThemeColor, Introduction, ShowSeasonFanLvStartTime, …:
+    # when a member's fan level began to show, i.e. she was in the game (Rurino 2023-07-26, Megumi 2023-08-25, the
+    # 104th 2024-04-12 15:00 UTC, the 105th 2025-04-09 15:00 UTC; 2022-12-31 for the first four). The calendar shows a
+    # birthday from then on, and on after a member graduated: Kozue's, Tsuzuri's and Megumi's banners ran in 105期 too.
+    joined = {r[0]: iso(utc(r[11])) for r in tsv("characters.tsv") if r[5] in ("102", "103", "104", "105")}
+    keep = ("id", "title", "short", "start", "end", "kinds", "limited", "fm", "members", "rarities", "guaranteed")
+    slim = [{k: b[k] for k in keep if k in b} for b in banners]
+    out = {
+        "serviceEnd": iso(SERVICE_END),
+        "terms": sorted(terms, key=lambda t: t["start"]),
+        "joined": joined,
+        "banners": [b for b in slim if b["start"]],
+        # 1040401 and 1040402, whose dates the final masterdata lost
+        "undated": [b for b in slim if not b["start"]],
+    }
+    OUT_CALENDAR.write_text(json.dumps(out, ensure_ascii=False, separators=(",", ":")) + "\n")
+    print(f"{len(out['banners'])} dated banners, {len(terms)} terms -> {OUT_CALENDAR.relative_to(ROOT)} "
+          f"({OUT_CALENDAR.stat().st_size // 1024} KB)")
 
 
 if __name__ == "__main__":
