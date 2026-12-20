@@ -1,5 +1,5 @@
 import type { GiftItem } from "./rng";
-import type { GachaBanner, GachaDetail, GachaIndex } from "./catalog";
+import type { GachaBanner, GachaDetail, GachaIndex, GachaPrize } from "./catalog";
 import type { Drawn } from "./rng";
 
 /**
@@ -9,6 +9,9 @@ import type { Drawn } from "./rng";
  *    rarity) and the card's 解放Pt. (limitbreakmaterialrate, per card), up to the caps the notices give
  *  - every card drawn is 1 引き換えPt. on its banner's exchange (shared by the banners with the same
  *    GachaExchangePointId); the points buy the exchange list's cards. They don't expire here: there's no clock
+ *  - on a banner with pull-count prizes, the cards drawn there (GachaSeries.UserSeriesExecCount, 引いた回数) and the
+ *    prizes received (ReceivedGachaPrizeList). The game's notices say the prizes could be received until the banner
+ *    closed; here, as the points, they stay
  *  - the SIsCa spent, and the pulls, newest first (the game's history came from its server; this keeps the last
  *    HISTORY_MAX)
  */
@@ -19,13 +22,16 @@ export const LIMIT_BREAK_CAP = 9_999;
 export const PETAL_CAP = 999_999_999;
 export const HISTORY_MAX = 1000;
 
-export type PriceKind = "sisca" | "paid" | "ticket" | "exchange";
+export type PriceKind = "sisca" | "paid" | "ticket" | "exchange" | "select";
 
 export interface HistoryEntry {
   /** ms since the epoch */
   at: number;
   g: number;
-  /** what it cost: SIsCa (any), paid SIsCa only, tickets (with the ticket id), or exchange points */
+  /** a select ticket's exchange: the ticket (SelectTicketSeriesRecord.Id); `g` is 0 then */
+  st?: number;
+  /** what it cost: SIsCa (any), paid SIsCa only, tickets (with the ticket id), exchange points, or a select ticket
+   * (1, with its item id) */
   cost: [PriceKind, number, number?];
   /** [series, 1 if NEW] */
   cards: [number, 1?][];
@@ -49,11 +55,20 @@ export interface GachaSave {
   points: Record<string, number>;
   /** exchanged cards: `${exchangeId}:${series}` → times */
   exchanged: Record<string, number>;
+  /** cards drawn on each banner with pull-count prizes (its id → count) */
+  plays: Record<string, number>;
+  /** prizes received: GachaPrizesRecord.Id → when (ms) */
+  prizes: Record<string, number>;
+  /** items held, by item id (ItemsRecord.Id): the select tickets taken (src/gacha/GameSelectTicket.tsx) and anything
+   * else the simulator gives out (a pull-count prize adds its items here) */
+  items: Record<string, number>;
+  /** received prizes' items are in `items` (a save from before that gets them added once: GachaPage) */
+  prizeItems?: 1;
   history: HistoryEntry[];
 }
 
 export function emptySave(): GachaSave {
-  return { v: 1, sisca: 0, paid: 0, tickets: {}, owned: {}, petal: 0, lb: {}, points: {}, exchanged: {}, history: [] };
+  return { v: 1, sisca: 0, paid: 0, tickets: {}, owned: {}, petal: 0, lb: {}, points: {}, exchanged: {}, plays: {}, prizes: {}, items: {}, prizeItems: 1, history: [] };
 }
 
 const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : 0);
@@ -75,6 +90,10 @@ export function loadSave(): GachaSave {
       lb: record(s.lb),
       points: record(s.points),
       exchanged: record(s.exchanged),
+      plays: record(s.plays),
+      prizes: record(s.prizes),
+      items: record(s.items),
+      ...(s.prizeItems === 1 || !s.prizes || !Object.keys(s.prizes).length ? { prizeItems: 1 as const } : {}),
       history: Array.isArray(s.history) ? s.history.filter((h: HistoryEntry) => h && Array.isArray(h.cards)).slice(0, HISTORY_MAX) : [],
     };
   } catch {
@@ -118,6 +137,7 @@ export function applyPull(
     lb: { ...save.lb },
     points: { ...save.points },
     tickets: { ...save.tickets },
+    plays: { ...save.plays },
   };
   const cards: PulledCard[] = drawn.map((d) => {
     const card = index.cards[d.series];
@@ -141,6 +161,9 @@ export function applyPull(
     const id = String(banner.exchange[0]);
     next.points[id] = (next.points[id] ?? 0) + drawn.length;
   }
+  // 引いた回数 counts cards, not purchases: a 10-pull is 「10回引く」 and the prizes come every 10 on banners that only
+  // sell 10-pulls (the server kept the count, so this is read from the data, not the code)
+  if (banner.prize) next.plays[banner.id] = (next.plays[banner.id] ?? 0) + drawn.length;
   const [kind, amount, ticketId] = cost;
   if (kind === "sisca" || kind === "paid") next.sisca += amount;
   if (kind === "paid") next.paid += amount;
@@ -187,4 +210,60 @@ export function applyExchange(
   }
   next.history = [{ at: now, g: banner.id, cost: ["exchange", entry.price] as HistoryEntry["cost"], cards: [isNew ? [entry.card, 1] : [entry.card]] as HistoryEntry["cards"] }, ...save.history].slice(0, HISTORY_MAX);
   return { save: next, card: { series: entry.card, isNew, petal, limitBreak, item: null } };
+}
+
+/** Cards drawn on a banner with pull-count prizes (GachaTopUI.UpdatePrizePoint: 引いた回数). */
+export const playsOf = (save: GachaSave, banner: GachaBanner) => save.plays[banner.id] ?? 0;
+
+/**
+ * A prize that can be received now: reached and not yet received. GachaTopUI.UpdatePrizeBadge (0x4BDAF60) shows the
+ * プライズ button's badge while the banner has one.
+ */
+export const canReceive = (save: GachaSave, banner: GachaBanner, prize: GachaPrize) => playsOf(save, banner) >= prize[1] && !(prize[0] in save.prizes);
+
+/**
+ * One prize received (GachaPrizeListItem.ReceiveItem → GachaSetPrizeReceive): marked received, its items held. Of
+ * those the simulator uses only the select tickets (GameSelectTicket.tsx: 100 pulls on 1050408 give
+ * URセレクトチケット（通常/GP PRIZEのみ）); the growth items are only kept count of.
+ */
+export function receivePrize(save: GachaSave, banner: GachaBanner, prize: GachaPrize, now = Date.now()): GachaSave | null {
+  if (!canReceive(save, banner, prize)) return null;
+  return addItems({ ...save, prizes: { ...save.prizes, [prize[0]]: now } }, prize[2].map(([id, n]) => [id, n]));
+}
+
+/** Items added to the save (a new copy; the caller stores it): a select ticket taken, a prize. */
+export function addItems(save: GachaSave, items: [number, number][]): GachaSave {
+  const next: GachaSave = { ...save, items: { ...save.items } };
+  for (const [id, n] of items) next.items[id] = Math.max(0, (next.items[id] ?? 0) + n);
+  return next;
+}
+
+/**
+ * One card taken with a select ticket (the shop's セレクトチケット交換所: TPopupShopSelectCardLayer →
+ * TPopupGpExchangeConfirm.CardExchangAsync, GachaSetSelectTicketExchange): the ticket goes, a card you don't have is
+ * added; one you have turns into its 解放Pt. (limitbreakmaterialrate), as the confirm says (「※所持済みカードのため、解放
+ * Pt. {0}pt に変換されます。」, InitAsync 0x40F65A0), and no petal coins.
+ */
+export function applySelectTicket(
+  save: GachaSave,
+  card: { lb: number },
+  ticket: { id: number; item: number },
+  series: number,
+  now = Date.now(),
+): { save: GachaSave; card: PulledCard } | null {
+  const held = save.items[ticket.item] ?? 0;
+  if (held < 1) return null;
+  const next: GachaSave = { ...save, owned: { ...save.owned }, lb: { ...save.lb }, items: { ...save.items } };
+  next.items[ticket.item] = held - 1;
+  const key = String(series);
+  const isNew = !(key in next.owned);
+  let limitBreak = 0;
+  if (isNew) next.owned[key] = now;
+  else {
+    limitBreak = Math.min(card.lb, LIMIT_BREAK_CAP - (next.lb[key] ?? 0));
+    if (limitBreak) next.lb[key] = (next.lb[key] ?? 0) + limitBreak;
+  }
+  const entry: HistoryEntry = { at: now, g: 0, st: ticket.id, cost: ["select", 1, ticket.item], cards: [isNew ? [series, 1] : [series]] };
+  next.history = [entry, ...save.history].slice(0, HISTORY_MAX);
+  return { save: next, card: { series, isNew, petal: 0, limitBreak, item: null } };
 }

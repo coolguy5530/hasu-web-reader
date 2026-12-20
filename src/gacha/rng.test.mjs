@@ -3,8 +3,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { animGroup, cryptoInt, drawCard, drawPurchase, ODDS_TOTAL, tierFor } from "./rng.ts";
-import { applyPull, emptySave, LIMIT_BREAK_CAP } from "./state.ts";
+import { animGroup, cryptoInt, drawCard, drawCardWhere, drawPurchase, ODDS_TOTAL, tierFor } from "./rng.ts";
+import { addItems, applyExchange, applyPull, applySelectTicket, canReceive, emptySave, LIMIT_BREAK_CAP, playsOf, receivePrize } from "./state.ts";
 
 const DATA = new URL("../../public/data/", import.meta.url);
 const index = JSON.parse(readFileSync(new URL("gacha_index.json", DATA)));
@@ -124,4 +124,75 @@ test("1050317's guaranteed 10th card adds its notice's 解放Pt.×300, new or no
   assert.equal(cards[9].limitBreak, 300 + index.cards[tenth].lb);
   for (let i = 0; i < 40; i++) save = applyPull(save, index, b, d, drawn, ["paid", 3000]).save;
   assert.equal(save.lb[tenth], LIMIT_BREAK_CAP);
+});
+
+test("pull-count prizes: 1050408 counts each card drawn; a prize is received once, after its count", () => {
+  const b = banner(1050408);
+  const d = detail(1050408);
+  assert.equal(b.prize, 1);
+  assert.deepEqual(d.prizes.map((p) => p[1]), [10, 20, 30, 40, 50, 60, 70, 80, 90, 100]);
+  assert.equal(banner(1030101).prize, undefined);
+  const first = d.prizes[0];
+  const drawn = (n) => Array.from({ length: n }, (_, i) => ({ series: d.tiers[0].cards[0][0], slot: i + 1, item: null }));
+  let save = applyPull(emptySave(), index, b, d, drawn(9), ["ticket", 1, b.price.ticket[0]]).save;
+  assert.equal(playsOf(save, b), 9);
+  assert.equal(canReceive(save, b, first), false);
+  assert.equal(receivePrize(save, b, first), null);
+  save = applyPull(save, index, b, d, drawn(10), ["ticket", 1, b.price.ticket[0]]).save;
+  assert.equal(playsOf(save, b), 19);
+  save = receivePrize(save, b, first, 5);
+  assert.equal(save.prizes[first[0]], 5);
+  assert.equal(canReceive(save, b, first), false);
+  assert.equal(canReceive(save, b, d.prizes[1]), false);
+  // 1050318 has both: its exchange points and its count go up together; an exchanged card isn't a pull
+  const b2 = banner(1050318);
+  const d2 = detail(1050318);
+  let s2 = applyPull(emptySave(), index, b2, d2, drawn(10).map((c) => ({ ...c, series: d2.tiers[0].cards[0][0] })), ["ticket", 1, b2.price.ticket[0]]).save;
+  assert.equal(playsOf(s2, b2), 10);
+  assert.equal(s2.points[b2.exchange[0]], 10);
+  s2 = { ...s2, points: { [b2.exchange[0]]: 10_000 } };
+  s2 = applyExchange(s2, index, b2, d2.exchange[0]).save;
+  assert.equal(playsOf(s2, b2), 10);
+});
+
+test("guarantee mode: a pull with no UR-class card gets its last card redrawn among them", () => {
+  const d = detail(1050323);
+  const urClass = (s) => ["UR", "BR", "LR"].includes(index.cards[s]?.r);
+  for (let i = 0; i < 300; i++) {
+    const ten = drawPurchase(d, 10, false, cryptoInt, urClass);
+    assert.ok(ten.some((c) => urClass(c.series)), "a 10-pull has a UR-class card");
+    const one = drawPurchase(d, 1, false, cryptoInt, urClass);
+    assert.ok(urClass(one[0].series), "a single pull is UR-class");
+  }
+  // the redraw keeps the UR-class cards' odds relative to each other
+  const tier = tierFor(d, 10);
+  const counts = new Map();
+  for (let i = 0; i < 20000; i++) {
+    const s = drawCardWhere(tier, urClass);
+    counts.set(s, (counts.get(s) ?? 0) + 1);
+  }
+  const ur = tier.cards.filter(([s]) => urClass(s));
+  const total = ur.reduce((a, [, o]) => a + o, 0);
+  for (const [s, o] of ur) assert.ok(Math.abs((counts.get(s) ?? 0) / 20000 - o / total) < 0.02, `${s}`);
+});
+
+test("select tickets: every choice is in the card table; a ticket gives one card, a copy only its 解放Pt.", () => {
+  const file = JSON.parse(readFileSync(new URL("gacha_select_tickets.json", DATA)));
+  const cards = index.cards;
+  assert.equal(file.tickets.length, 53);
+  assert.equal(file.tickets.reduce((n, t) => n + t.cards.length, 0), 1947);
+  for (const t of file.tickets) for (const s of t.cards) assert.ok(cards[s], `${t.id}: card ${s}`);
+  const ticket = file.tickets.find((t) => t.id === 4030011);
+  const series = ticket.cards[0];
+  assert.equal(applySelectTicket(emptySave(), cards[series], ticket, series), null, "no ticket held");
+  let save = addItems(emptySave(), [[ticket.item, 2]]);
+  const first = applySelectTicket(save, cards[series], ticket, series, 1000);
+  assert.ok(first.card.isNew);
+  assert.equal(first.save.items[ticket.item], 1);
+  assert.equal(first.save.history[0].st, ticket.id);
+  const again = applySelectTicket(first.save, cards[series], ticket, series, 2000);
+  assert.ok(!again.card.isNew);
+  assert.equal(again.card.petal, 0);
+  assert.equal(again.card.limitBreak, cards[series].lb);
+  assert.equal(again.save.items[ticket.item], 0);
 });

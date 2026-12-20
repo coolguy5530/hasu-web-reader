@@ -14,11 +14,12 @@ tally, exchange points, pull history and a collection kept per device.
 | Prices | `giftbonusgachas.tsv` (174 banners; `GiftBonusGachasRecord` 414979) and `giftlessgachas.tsv` (33; 415204): `SingleGachaPrice` 200, `ConsectiveGachaPrice` 2000 for `ConsectiveGachaTimes` 10, the paid-SIsCa-only button (`PaidSIsCaOnlyGachaPrice` 50 for 1 card, `LimitedPaidGachaCount` 1, `LimitedPaidGachaResetType` 1: once a day; the notices say it resets at 04:00). The Welcome and PREMIUM banners have only a paid 10-pull (1000 / 3000), `LimitedPaidGachaResetType` 0: once ever. `ticketonlygachas.tsv` (8; 433115): `GachaTicketId`, `TicketNum`, `ConsectiveGachaTimes`. Whether a button is enabled also came from the server (`GachaSeries.IsSingleEnable`, `IsConsectiveEnable`, 119674), which no dump has: the simulator shows a button wherever the price table has a price. |
 | Cards | `carddatas.tsv` (`CardDatasRecord` 405672), `cardseries.tsv` (`LimitedType`: `CardSeriesMaster.eLimitedType` 397379), `cardrarities.tsv` (3 R, 4 SR, 5 UR, 7 LR, 8 DR, 9 BR, 93–99 mR/mSR/mUR/mBR). The rates name cards, not ids: matched on (card name, member, rarity) with all whitespace removed, since the masterdata writes 「夕霧\xa0綴理」 or 「乙宗梢」 where the rates write 「夕霧 綴理」. All 432 match exactly one card series. A duo or trio card (characters 1020, 1030, 1044, 1053) names its members 「A＆B」. |
 | Exchange | `exchangepointrate.tsv` (`ExchangePointRateRecord` 413658): per `ExchangePointId` (= `gachaseries.GachaExchangePointId`; banners can share one) the cards (`ExchangeItemType` 2, a carddatas id) at 300 or 600 points. 1 point per card drawn, duplicates included (the notices' `guaranteeMessages`). `ExchangePointNoticeNum` is the total that brings up the "reached" popup. In the game leftover points turned into petal coins at the end; the simulator has no clock, so they stay. |
+| Pull-count prizes | `gachaprizes.tsv` (`GachaPrizesRecord` 414371: Id, GachaSeriesId, GachaPlayCount, OrderId; 40 rows) and `gachaprizedatas.tsv` (`GachaPrizeDatasRecord` 414270: Id, GachaPrizeId, ItemType, ItemId, ItemNum, OrderId; 106 rows), on the two banners whose `GachaSeriesRecord.IsGachaPrize` (0xA4, the last column) is 1: 1050318 (2.5th ANNIVERSARY COLLECTION PREMIUM, 2025-11-20 – 12-07 JST: ユメノチケット ×10 every 10 pulls to 300, ×60 at each 50) and 1050408 (2025 STANDARD COLLECTION MEGA with Prize!, 2025-12-10 – 2026-01-05: スタイルPt. ×1,000,000 at 10, then 証, 技能書, the four tiers of ピース, チャーム and at 100 an URセレクトチケット (通常/GP PRIZEのみ)); items by `items.tsv` (name, `Rarity` for the frame). "Pull-count prizes" below |
 | Duplicates | `petalcoinexchangerate.tsv` (R 1, SR 3, UR/BR/LR 20, mR 1, mSR 3, mUR/mBR 20 petal coins) and `limitbreakmaterialrate.tsv` (解放Pt. per card series: R 5, SR 10, UR 60, PARTY! and collab URs 100, BR 50), capped at the notices' 9,999 解放Pt. per card and 999,999,999 coins. A new card gives neither. Only 1050317 (2.5th ANNIVERSARY PRIME SELECTION) adds 解放Pt.×300 to its guaranteed 10th card, new or not; only its notice says so (`bonusLimitBreak`, parsed from it). |
 
 `scripts/build_gacha_catalog.py` writes `public/data/gacha_index.json` (the banners and the card table, 143 KB) and
-`public/data/gacha/<id>.json` (a banner's slots as `[card series, odds, pickup]`, gift bonus odds, notice and
-exchange list). Banner kinds for the list's filter come from the data that names them: the featured cards'
+`public/data/gacha/<id>.json` (a banner's slots as `[card series, odds, pickup]`, gift bonus odds, notice, exchange
+list and, on the two prize banners, `prizes` as `[prize id, count, [[item id, quantity, rarity, name], …]]`). Banner kinds for the list's filter come from the data that names them: the featured cards'
 `LimitedType`, the price table, whether the 10th slot is a single rarity at 10,000,000, and "STANDARD" in the title.
 (`GachaType` takes the values 1, 2, 6, 8, 92 and 93, which the dump doesn't name; `FilterType` is 1 on all 215.)
 
@@ -36,7 +37,8 @@ rarity groups the animation plays and the duplicate rules.
 
 `src/gacha/state.ts`, localStorage `gacha:v1`: SIsCa spent (and the paid-only share), tickets used, the cards you have
 (the first pull's time: NEW), petal coins, 解放Pt. per card, exchange points per `ExchangePointId`, exchanged cards,
-and the last 1,000 pulls (the game's history was on its server).
+the cards drawn on each prize banner and the prizes received (2026-12-20), and the last 1,000 pulls (the game's
+history was on its server).
 
 ## The screen
 
@@ -83,13 +85,149 @@ which fills the screen; `backgroundClickAreaLeft/Right` switch gachas). `src/gac
   place p across the view: scale 0.8 + 0.2·w, alpha 0.5 + 0.5·w with w = (1 − cos 2πp) / 2, anchored at x = p with
   pivot x = 1 − p, so it rides in from off the left edge to off the right. Dragged, tapped, or stepped with the
   arrows (`ui_gacha_main_swipe_left/right`). It shows the filtered banners in the list's order, not just those on at
-  the time; the dots (`ui_common_carousel_on/off`) show a window of 9 around the banner on screen, as 215 dots wouldn't
-  fit. The strip becomes a drawer from the list button (search, filters and sort included), and picking a banner
+  the time; where the game had its dots (`CommonCarouselIndicator`, one per banner on at the time), a scrubber over the whole list
+  and an "N / total" count stand instead (2026-12-19: a window of dots over 215 banners didn't say where you were). The strip becomes a drawer from the list button (search, filters and sort included), and picking a banner
   closes it. A phone on its side gets the wide layout, the header scaled down with the frame.
-- **A pull:** the confirm (`TPopupGachaJewelConfirm`), the draw, the result, and the "reached" note when the points cross the next
-  multiple of `ExchangePointNoticeNum` (`GachaResultNewUI.CheckExchangePointMax`, 0x4BC36C8), which leads to the
-  exchange list (`TPopupGachaExchangeList`). The rates were a web page in the game (`/explain/provided_gacha/{id}`),
+- **A pull:** the confirm (`TPopupGachaJewelConfirm`, `src/gacha/GameConfirm.tsx`, since 2026-12-19 the game's white popup
+  like the exchange's below: 「ガチャ確認」, the game's message with the jewel, カード引き換えPt. before → after the pull, and
+  ガチャを引く; its 特定商取引法に基づく表示 link and the not-enough-SIsCa warning are left out), the draw, the result, and the reached popup when the points cross the
+  next multiple of `ExchangePointNoticeNum` (`GachaResultNewUI.CheckExchangePointMax`, 0x4BC36C8), which leads to the
+  exchange list (below). The rates were a web page in the game (`/explain/provided_gacha/{id}`),
   which no dump has: drawn from the same data, slot by slot, at the notices' 「小数点第3位以下を切り捨て」.
+
+## The exchange
+
+Redone on 2026-12-19 as the game's popups, after the first version (a generic dialog with one long list) "looks really
+ugly". `src/gacha/GameExchange.tsx`, from the prefab trees (`TPopupGachaExchangeList`, `GachaExchangeListItem`,
+`TPopupGachaExchangeConfirm`, `TPopupGachaExchangeReach`) and the 5.1.0 code, in canvas units fitted to the window
+(`min(w / 1080, h / 1920)`), with the popups' own sprites (`ui_common_popup_l` / `_m`: white, the blue title band and
+the shadow drawn in; `ui_common_base_gray` bodies, `ui_common_base_white` cells, `ui_common_obi_pink_h40` bands, the
+140 × 80 buttons, `ui_common_mishoji_batch`, `ui_common_scroll`; `scripts/export_gacha_ui.py`). Their words are the
+client's built-in texts: `TextManager`'s table is filled in its static constructor (0x419E1A8, 1,528 `Add(key, text)`
+calls; `OverwriteFromMaster` is empty in 5.1.0), e.g. `gacha_popup_exchange_list_title` 「引き換え対象カード」.
+
+- **Getting there:** the top screen's 「ポイントで引き換える」, or the reached popup's 「カード引き換えへ」
+  (`OnGoTopToExchange`: back to the top screen, then the list).
+- **The list** (1062 × 1722; `InitAsync` 0x4C00714): one 924 × 274 cell per card (`GachaExchangeListItem.Initialize`
+  0x4BBEB0C): its art in its small frame, name (#73A1FF), rarity, style icon (`icon_style_type_0<n>`, the card
+  viewer's `gacha/icon/style/`), member, 必要引き換えPt., 引き換え可能回数 (「あと{0}回」, or 「無制限」 when the server's
+  `RemainingExchangeNum` is negative: `ExchangeLimit` is 0 on all 1,459 `exchangepointrate` rows), 未所持 when you don't
+  have it (`!IsHaving`), 詳細, and 引き換え, live when your points cover the price (and there's one left), else the grey
+  one. No sort in the client: the game lists them in the server's order (`GachaGetGuaranteePointList`), the simulator
+  in the masterdata's. The popup doesn't show your points; the confirm does.
+- **The confirm** (1062 × 1250; `Initialize` 0x4BFFC78): 「引き換えカード確認」, the card at 1.5×, 「引き換えPt.を消費して」 /
+  the card's name and info / 「を引き換えますか？」 (one text with three blank lines the name and info sit in), and
+  引き換えPt. before → after (`UserHaveNum`, `UserHaveNum − ExchangePrice`). It opens over the list (キャンセル goes back
+  to it) and, unlike the list, without the open animation (its `popupAnimation` is empty).
+- **After 引き換える** (`ExcuteExchange` → `ExchangeDirection` 0x4BCB538): the popups close, the game plays the card's
+  reveal alone (`GetCardAnimationSceneController.PlayCardAnimation`, no pack) and then the result screen with
+  `IsExchange` set, which hides もう1回引く and (the points having gone down) the points row: one card and OK, back to
+  the top screen. The simulator does the same (`GachaAnimation`'s `cardOnly`).
+- **詳細** opened the game's own full-screen card detail (`OnSelectExchangeItem` → `GachaExchangeCardDetailUI`: the card's
+  detail screen plus ‹ › through the list (`_prevButton` / `_nextButton`) and its own 引き換え (`_exchangeButtonOn` /
+  `_exchangeButtonOff`)). Here it opens the site's card viewer (art, movies, voices, the card's page) with those three
+  added, the user's pick on 2026-12-19 over rebuilding the game's detail screen: ‹ › (and the arrow keys) step through
+  the list, 引き換え (grey when the points don't cover it) opens the confirm, whose キャンセル goes back to the viewer.
+- **The reached popup** (1062 × 862; `TPopupGachaExchangeReach.Initialize` 0x4C02508): 930 ms after the result's cards
+  come in (after 次へ when there's a gift bonus), 「引き換えPt.が貯まりました。…(後からでも実行できます)」 and the points
+  after the pull (`ExchangePointAfter`). Its locked twin `TPopupGachaExchangeMax` never shows: `ExchangePointLockFlag`
+  is 0 on every banner.
+- **Opening:** `PopupScaleAnimation` (0x45128E8): alpha 0 → 1 in 0.1 s, scale 0.2 → 1 in 0.2 s, DOTween ease 12
+  (OutQuart); its fields' defaults are the constants its constructor loads from 0x1AFFE60.
+- The cards carry the CardView's skill icon and AP cost, as the result's cells do (`CardCorner`). Left out: the
+  FOT-RodinPro EB of the small buttons (Noto Sans JP Bold stands in).
+
+## Pull-count prizes
+
+Added on 2026-12-20 (`src/gacha/GamePrize.tsx`; the prefab trees `TPopupGachaPrizeList`, `GachaPrizeListItem` and
+`TPopupGachaPrizeReceivedDialog` dumped into `.inspect-tmp/gacha156/prizes/`, with `phase0/tools/tree.py`). Two banners have
+them, both ticket-only 10-pulls (the notices: 「本ガチャを引いた累計回数に応じて、ガチャ表示画面よりプライズを獲得できます」).
+
+- **The count** is the server's `GachaSeries.UserSeriesExecCount` for that banner (dump.cs 119685), which
+  `GachaTopUI.UpdatePrizePoint` (0x4BD9ADC) writes into GachaPrizePoints' 「引いた回数」 when the banner's
+  `IsGachaPrize` is set. The server's counting isn't in the dump. The simulator counts cards drawn (a 10-pull adds 10):
+  the game calls a 10-pull 「10回引く」, and the prizes come every 10 on banners that sell only 10-pulls. Exchanged
+  cards don't count.
+- **The row:** PointsRoot stacks GroupGuaranteePoints (1050318 has an exchange too) over GachaPrizePoints, 30 between
+  the 48-high bars: 「引いた回数」, the count, and 「プライズ」 on the same button sprite as the exchange's, with a
+  CircleBadge (`ui_common_badgeicone`, 32 × 32, 11 in from the button's top right) while a prize can be received:
+  `UpdatePrizeBadge` (0x4BDAF60) looks for one of the banner's prizes with `GachaPlayCount` ≤ the count that isn't in
+  `ReceivedGachaPrizeList`. With both rows (1050318) PointsRoot, centred 375 up, reaches from 290 to 460: over the
+  select buttons' bottom (447) and the carousel's top (296) by a few units, as the game's own rects put it. プライズ is
+  greyed until the banner's detail (with its prizes) has loaded.
+- **The list** (`TPopupGachaPrizeList`, 1062 × 1722; `InitAsync` 0x4C05324): 「プライズ一覧」, the banner's prizes by
+  `OrderId` (the received ones too), each a `GachaPrizeListItem` (`Initialize` 0x4BC066C): 「{0}回」 (`gacha_prize_text`,
+  #73A1FF), the items in a 4-wide grid of 120 cells (each a CommonItemIcon with the Small label: ×N in a 32-high pill) and
+  the button (`UpdateButtonState` 0x4BC0EA4): received, no button image and 「受取済み」 in #FF4D56; reached, 「受取」 on
+  `ui_common_btn_140x80_positive`; not yet, the grey one, not pressable. The item is as tall as its grid (100 + 120 a
+  row) and the three parts sit at 0, 146.6 and 747.4 across its 924 (the HorizontalLayoutGroup spreads the spare 80).
+- **Receiving** (`ReceiveItem` → `GachaSetPrizeReceive`, then `TPopupGachaPrizeReceivedDialog`, 1062 × 1200,
+  `InitAsync` 0x4C068D4): 「プレゼント受取」, 「以下のプレゼントを受け取りました。」, the items listed with their icons and
+  「{name}   (×{n})」 (`GachaPrizeReceivedScrollCell.UpdateContent` 0x4BC1CB8) on `ui_common_popup_gray_obi`, and OK
+  back to the list. The simulator keeps the items as held items (`GachaSave.items`; since the select tickets, 2026-12-20,
+  1050408's 100-pull URセレクトチケット can be used in the セレクトチケット交換所); the dialog's 「所持上限のため…」
+  line never comes up. The notices let prizes be received only while the banner ran; here, as the points, they stay.
+- **Assets:** the 77 prize items' icons (`gacha/item/<id>.webp`, 256 px, 0.76 MB; `export_gacha_art.py --set gift`,
+  which now also looks past the newer item atlas for the growth items and tickets) and the two sprites above
+  (`gacha/ui/`).
+
+## Select tickets
+
+Added 2026-12-20 (`src/gacha/GameSelectTicket.tsx`, the menu's セレクトチケット交換所). A select ticket is an item
+(`ItemsRecord`, 3003001–3003053) that buys one card of its list.
+
+**The data** (`scripts/build_gacha_catalog.py` `select_tickets` → `public/data/gacha_select_tickets.json`, 23 KB,
+loaded when the menu, the history or the exchange opens): 53 tickets (`SelectTicketSeriesRecord`: Id,
+ExchangeTicketName, Description, ExchangeTicketId = the item, OrderId, PickUpCardSeriesId_1..6, BgType, StartTime,
+EndTime, IsVisibleEndTime; dump.cs 429680) and 1,947 choices (`SelectTicketExchangeRateRecord`: ExchangeItemType 2 (a
+card) and quantity 1 on every row, the card a carddatas id), 2 to 431 cards a ticket. 87 of their 445 cards were never
+in a gacha (83 GP PRIZE cards, 4 others); they join `gacha_index.json`'s card table (432 → 519), so the exporters cover
+them: their skill icons and their gacha voices (`export_gacha_sound.py`, as every card's: their banks hold the
+`_gacha_0001` / `_0002` cues, VO_system, so the BGM ducks to ×0.7), which their card pages then use too.
+
+**How the game gave them out**, where its masterdata says (the reward tables whose RewardType 3 item is a ticket):
+login bonuses (2 tickets), event missions (3), grade rewards (4), rhythm-game class missions (5), chapter points (1:
+the 103-105 Trilogy ticket, 10,000 points in each of three chapters), the item exchange (5: クリスタルティア ×200, the
+Edel Note membership ticket ×1) and one gacha's pull-count prize (`gachaprizedatas` 105040801001: 100 pulls on 1050408
+give 3003028). 35 of the 53 aren't in any table: the anniversary gifts, the memberships and the shop's packs came from
+the server, which no dump has. The simulator has no logins, missions or shop, so the exchange's ticket list (below)
+hands out any ticket itself: a small 受け取る in each row while you hold none of it (one a tap; the user's call,
+2026-12-20, in place of a separate site dialog), and one line in the row says where the data has it come from (or
+「配布元はデータにありません」 for the 35). A pull-count prize that gives a ticket adds it to the same held items (`GachaSave.items`, by item id); a save
+that received 1050408's 100-pull prize before then gets its ticket once the ticket data loads (`prizeItems`).
+
+**Where they were used:** the shop's セレクトチケット交換所 (shop 7001, `ShopType` 8). The gacha screen listed a ticket
+too (`GachaInfoData.InfoType` 1, `image_selectticket_banner_<id>` / `_top_<id>`, `GachaTopUI.SetGachaInfoUI` 0x4BDB428
+hiding 詳細 / 履歴 and showing 説明), but its one button (`GroupSelectGachaSalesPeriodButtons`, while the server said
+`IsSaleSelectTicket`) went to the shop (`OnButtonBuySelectTicket` 0x4BDC41C → `SceneChanger.ChangeScene(18)`), and its
+own card list (`TPopupGachaSelectTicketList`) is only reopened coming back from a card's detail
+(`OnBackSelectTicketExchangeDetail`): no 5.1.0 code opens it first. The simulator uses the shop's screens, laid out from
+their prefabs (`resources.assets`; trees and tables in `.inspect-tmp/gacha156/select/trees/`) with their sprites:
+- **The ticket list** (`TPopupShopItemLayer`'s `ExchangeSelectTicketScrollView`): the title bar 「セレクトチケット交換所」,
+  the shop's banner (`ShopsRecord.GetShopBannerImageAddress`: `image_shop_banner_7001`, which in the final data, like
+  every exchange shop's, is a plain "linklike.store" picture), the #73A1FF band 「使用したいセレクトチケットを選択して
+  ください。」, then a row per ticket (`ExchangeSelecTicketScrollCell.UpdateContent` 0x40C2694: 1024 × 267, the item's
+  icon in its frame, the name in #73A1FF, 所持数 on `ui_common_base_gray`, 選択 on `ui_common_btn_160x70_positive`; cells
+  263 apart, cellSize 267 and spacing −4). The game listed only the tickets you held (and 「使用可能なセレクトチケットが
+  ありません。」 with none); the simulator lists all 53, each row 40 taller for its source line, with 受け取る (the
+  exchange's 140 × 80 button) beside 所持数 and 選択 greyed while you hold none. The time left (`DayLeftFormat`: 「あと{0}日」 on `ui_common_obi_pink_h32`) shows only where
+  `IsVisibleEndTime` is 1 (ticket 1020001, ended 2024-03-31): there's no clock here, so it's left out.
+- **The cards** (`TPopupShopSelectCardLayer`, `InitAsync` 0x410E250): the ticket's name in the band and a 1024 × 307
+  row per card (`CardExchangeScrollCell.UpdateContent` 0x40C1638: CardView with its corner, name, rarity · style ·
+  member, 詳細, 引き換え, 未所持), 303 apart. 詳細 opened `TPopupGpExchangeCardDetailUI`; here the card viewer with ‹ ›
+  through the list and 引き換え, as the point exchange does.
+- **The confirm** (`TPopupGpExchangeConfirm`, shared with GP PRIZE; `InitAsync` 0x40F65A0): 「セレクトチケット使用確認」,
+  the card (204 × 280), 「セレクトチケットを消費して」 (`shop_select_ticket_exchange_confirm_text` with
+  `shop_select_ticket_item_name`), its name and rarity row, 「を引き替えますか？」 (the prefab's own 替), the ticket's
+  icon and count before → after, and for a card you have 「※所持済みカードのため、解放 Pt. {0}pt に変換されます。」 with its
+  `limitbreakmaterialrate` value: a copy gives its 解放Pt. and no petal coins.
+- **After 引き換える** (`CardExchangAsync`: `GachaSetSelectTicketExchange`, then `PlayCardAnimation` with the card's
+  style movie BGM, which no `stylemovies` row overrides, so the default; then `ClosePopups` closes the confirm and the
+  card list): the card's reveal alone (`GachaAnimation`'s `cardOnly`), then back to the ticket list. The history keeps
+  it as the ticket's.
+- Texts are the client's (`TextManager..cctor`; all 1,529 `Add(key, text)` pairs resolved by
+  `.inspect-tmp/gacha156/select/texts.py`). Left out (#299): the shop scene's own footer and BGM (the gacha's top BGM
+  keeps playing), the time left, and the ticket entries in the gacha list.
 
 ## Art
 
@@ -98,6 +236,39 @@ which fills the screen; `backgroundClickAreaLeft/Right` switch gachas). `src/gac
 banners with `BgType` 1; 17.6 MB) and `card/<series>.webp` (`image_card_middle_vertical_<card id>`, 512 × 704, all 432
 cards in the rates, 24.9 MB). The card id is the series' first card (catalog `c`): most series start at evolution 0
 (series × 10), but 34 (BR, LR and a few URs, e.g. 1021901 → 10219011) start at 1 and have no art at 0.
+`card/<series>_after.webp` (`--set card-after`, 2026-12-19) is the same for the series' last card, after training: the
+card list, the card page's strip and the viewer's thumbnail show it, as the game's list shows a card at its training
+stage (and the corner's AP is the last stage's); the result, the top screen and the exchange keep the untrained art,
+which is what a pull gives. 549, 48 MB, uploaded 2026-12-19. A few are the game's own sideways crops of a landscape art (1011501).
+
+## Shared links
+
+Asked for on 2026-12-19 ("the gacha banner image and some gacha details will show in discord embed, maybe the headline
+card names + character name", for the beta and the live site). Chat apps' crawlers read a page's tags without running
+it, so each banner has a page of its own, `gacha/<id>.html`: the build (`vite.config.ts`, `sharePages`) writes one per
+banner, the built `gacha.html` with the banner's title as its title, its period (Japan time) and featured cards as
+the description (`src/gacha/share.ts`: one line per card name, as the card pages write a card, `UR 百生吟子・日野下花帆
+「乙女詞華集」`, the members of a pair of same-named cards together), `twitter:card` `summary_large_image` and its
+picture as `og:image`. On the Pages build (base `/hasu-web-reader/`) they also get `og:url` and a canonical link; the
+beta's build goes without (`VITE_SITE_ORIGIN` sets one). The page reads the banner from the path as well as `?g=`, and
+writes the banner on screen as the path (`gacha/<id>.html?q=…`), so a copied address shows the banner it was copied on;
+`gacha.html?g=<id>` links keep working (the front page's banner links go to the share paths). The dev server answers
+`gacha/<id>.html` with `gacha.html`.
+
+The picture: `gacha/og/banner/<id>.jpg`, 1200 × 630, `scripts/export_gacha_og.py`. The featured cards' middle-vertical
+art side by side, full height (a single card: its full art), the banner art at 1.35× bottom centre over a dark
+gradient; the five 2023 MEMORY banners that feature no card show their top still. A banner whose one featured card is
+vertical (BR / mBR, its full art stored a quarter turn round: the 26 birthday banners) gets a portrait picture,
+830 × 1280, the art upright and the banner over its foot (asked for 2026-12-19: "for embeds of vertical cards like this
+can we have a vertical embed"); the build writes each page's size (`shareImageSize`, src/gacha/share.ts). 215 pictures, 32 MB (JPEG q82). The
+signer serves `gacha/og/` to any origin (`PUBLIC_PREFIXES`, from the card pages, docs/card-viewer.md; live since signer
+revision 00013, and in this branch's `services/asset-signer` too, so a redeploy from it keeps it), as crawlers send no
+Origin. The build names the picture only once `gacha/og/banner` has a version in `src/assetVersions.ts` (so after the
+upload and `update_asset_versions.py`) and at an absolute address; before that the pages keep `gacha.html`'s icon and
+the build warns. Uploaded 2026-12-19 (the user's OK).
+
+On the beta (signed in only), a crawler gets the signed-out page with the page's own preview tags copied in
+(docs/beta.md, "Link previews").
 
 ## Movies
 
@@ -126,10 +297,9 @@ whether it has a UR get movie, its home movies, and the banners that featured it
 - **Hover** (`src/gacha/CardViewer.tsx`, `cardHover()` + `CardHoverLayer`): a fine pointer over a card (the results,
   the featured cards, the rates, history, exchange and collection lists, the card page) shows the art beside its home
   movie. A click (a tap on a phone) opens the card viewer: as a popup in the gacha page, so a result stays behind it.
-- **The card page** (`cards.html`, `src/gacha/CardsPage.tsx`): every card by member (rarest first), with search
-  (names in Japanese and English), member, rarity and limited-type filters and "pulled in the gacha"; `?c=<series>`
-  opens one, and the filters are in the address too. The viewer: the art before / after training, the home movies,
-  the get movie, whether you've pulled it, and the banners as links into the gacha.
+- **The cards** (`cards.html`, and each card's own page `card/<series>.html`, asked for on 2026-12-19): stats at any
+  level, both skill sets, voices, how it was given out, the game's list filters and sorts; `docs/card-viewer.md`. The
+  popup links to the card's page.
 
 ## The pull animation
 
@@ -154,7 +324,7 @@ card renderer's 7.2 × 9.9 units), the UR cut-in backgrounds (`image_gacha_effec
 
 `src/gacha/anim/`: `timeline.ts` evaluates a timeline (Unity's Hermite keys with stepped keys; clip windows, time scale
 and clip-in; extrapolation only filling the gaps between a track's clips, as Timeline does; activation, control and
-oneshot activation tracks, the effect sub-timelines those start; markers; a property the playing clip doesn't animate keeps the value an earlier clip on the same track left it at, as the footage shows for the pack's tap wait, where `pack_entry_loop` has no alpha curve and the sprite's stored alpha is 0), tested in `timeline.test.mjs`. `scene.ts`
+oneshot activation tracks, the effect sub-timelines those start; markers; a property the playing clip doesn't animate keeps the value an earlier clip on the same track left it at, on / off states included, as the footage shows twice: through the pack's tap wait, where `pack_entry_loop` has no alpha curve and the sprite's stored alpha is 0, the pack stays; and once it's opened, where `pack_open` switches `pack_01` off and `card_set` doesn't animate it, it stays gone), tested in `timeline.test.mjs`. `scene.ts`
 builds the scene in three.js (z and the x / y rotations flipped for the handedness, Unity's ZXY euler order, sprites
 as quads in sorting-layer / order, additive or normal blending). `GachaAnimation.tsx` plays a pull with the 5.1.0
 code's state machines: the pack (group Single or Multi; the tap wait on EntryLoop; Upgrade always jumped over to OpenIn;
@@ -174,8 +344,25 @@ frame (36 × 64, drawn after the render) fills the sides. Skip sits top right an
 column, inside the safe area; the UR movie (720 × 1280) takes the column's width, centred, with the card's cut-in
 background (`image_gacha_effect_bg`, black where it has none) filling the rest. The result's sky fills the screen,
 the cards centred in a 1080-unit column (fitted by width on a phone, by height on a wider screen) and the ten-pull's
-buttons at the bottom of the screen. The card face is the card's middle-vertical art (the game crops its full art through a
-card-shaped mask, `CardFullFocusView3d`, with per-card coordinates: not ported yet). The particle systems
+buttons at the bottom of the screen. The card face is the game's `CardFullFocusView3d` (2026-12-19; `src/gacha/anim/cardFocus.ts`): the
+card's first card's full art (`card-full/<card id>`, the 1728 × 1120 `image_card_full` written 1280 wide) under a
+SpriteMask of the card back (`image_gacha_card_back`, alpha cutoff 0.2; a stencil in three.js), over a black fill of
+the same shape. `CardAnimationPlayer`'s PlayInternalAsync (0x4BF45B8) sets the card back, the front, `SetMaskSprite`
+(0x4B14C64) with the card back, then `SetFocus` (0x4B14FDC) with the card's `CardCoordinatesRecord` (13,477 rows: per
+carddatas id and `CardCoordSceneType`, 1 Result, 2 CardDetail, 3 OwnedCardList, 4 CardGetAnimation, 5 PortraitCard,
+6 SquareEtc; InitializeGachaAnimation's lambda 0x4BE22FC picks scene 4 for the card's carddatas id, which every one
+of the 432 gacha cards has; the catalog's `fc`), or `SetFocusDefault` (0x4B14FCC) without one. `Apply` (0x4B14CFC):
+the art's localScale to one; a correction, the mask's `Renderer.bounds` extent over the art's along y (along x for
+an art narrower than the card; every full art is landscape), i.e. a cover fit; localPosition (XCoord / 10⁶ × the
+art's width in px / 100 × the correction, the same for y); localScale (Scale / 10000 + 100) / 100 × the correction.
+The bounds are world-space boxes and the card is tilted 5° (card_open_front's z, where every clip leaves it), which
+widens both boxes: the correction is 0.828 for a 1728 × 1120 art, not the rects' 0.884. Measured on the footage below
+(村野さやか R レインボーシフォン: hair top and belt at 0.079 and 0.79 of the card's height) it's 0.818, the tilted
+value; the untilted one would crop 7 % tighter. The 432 gacha cards' coordinates: 391 at Scale 200000 (× 1.2), 38 at 0
+(14 BR, 6 LR, 10 mUR, 8 UR: × 1, which with the tilted correction leaves the black fill as bands 3 % high above and below
+the art, as Apply gives in the game; but these all play the get movie where an R or SR turns its card, and in the checks of
+2026-12-19 their face never came up), 2 at 500000, 1 at
+230000; 350 with an XCoord (−240000 … 240000), 5 with a YCoord. The particle systems
 (`particles.json`, simulated by the live viewer's `particles.ts` and drawn by its `SystemDraw`) start when their object
 comes on in the hierarchy (`playOnAwake`) and stop when it goes off; each simulates in its own space and draws under its
 node, so the node's animated transform carries it (exact for Local simulation space; the live viewer's particle
@@ -230,8 +417,7 @@ times, unlike the strip's April-to-March dividers).
 result cards' art after the purchase, before the animation: the animation's code and shared files (the scene, its
 particles, the sprites' sizes, the sound list, the card back) load when the browser is idle once the page is up; the
 banner's pack sprites when its confirm opens; every pulled card's art and info plate, and a UR / LR card's cut-in
-background, unit logo and get-movie intro (a detached `<video preload="auto">`), right after the roll, while the pack's
-entry and tap wait play. The SEs and the pulled cards' voices are fetched at the same time. A movie that won't load
+background, unit logo and get movies (intro and loop, downloaded whole and played from memory as blob URLs), plus the SEs, the cards' voices and the start BGM when the sound is on, all before the pull starts (`loadPull`, since 2026-12-19 at the user's request: as Link! Like! downloads the result's files right after the purchase, before the animation), behind the white loading screen and its pill. Measured on a production build at 4 Mbps: a single pull ready in 3.5 s, a 10-pull with a UR in 12.8 s, and no wait during the pull after that. The SEs and the pulled cards' voices are fetched at the same time. A movie that won't load
 doesn't stall the pull: a failed intro counts as ended, a failed loop leaves the scene showing; a missing voice is
 silence on the same timing. Measured 2026-12-18 on the dev server: the pack's 22 files before the pull, the ten cards'
 files 35 ms after it, a UR intro 53 ms after it.
@@ -244,7 +430,8 @@ fraction) / count, never going down, shown when a batch must arrive before a scr
 download-screen posters (`image_download_os_*`), so the site keeps PJSK's placement with the game's gradient: one
 pill in the bottom-right corner, "Now Loading" with a bar and percent (a sliding bar where nothing reports progress),
 shown after 200 ms (so cached loads don't flash; PJSK's loads are local and it shows at once) and kept 400 ms. It
-reports the BGM still downloading ("BGM", from `sound.ts`'s streamed bytes; the animation and result BGMs are fetched
+reports the BGM still downloading ("BGM", from `sound.ts`'s streamed bytes; since 2026-12-19 also before the first tap,
+while the shared-files prefetch (or the banner's own start BGM's preload) is fetching it, and no longer while it decodes or after its download failed; the animation and result BGMs are fetched
 ahead with the shared files), the top screen's movie or still, the pull's files before it starts (over a white screen,
 as the game whites out while it loads: `NodeWhiteOutLoading`; the pull waits for the particles, the pack, the card
 backs and the first card), a card or UR movie still loading mid-pull (the card holds at its start), and the result's
@@ -253,19 +440,48 @@ card art.
 **Sound** (`scripts/export_gacha_sound.py` → `gacha/sound/`, `gacha/voice/`, `gacha/sound.json`; `src/gacha/sound.ts`),
 exported 2026-12-18 from the CRI banks (`data-inspect/raw-cri`) as export_voices / export_bgm do:
 - The BGMs, looped at their waves' loop points: `bgm_gacha_home_0001` on the top screen, `bgm_gacha_start_0001` for the
-  animation, `bgm_gacha_result_0001` on the result (`BgmPlayManager.PlayGacha*`, always with 1). A banner's own
-  `bgm_gacha_start_<GachaStartBgm:D7>` (6 banners set one) isn't among the dump's banks, so those play the default.
+  animation, `bgm_gacha_result_0001` on the result (`BgmPlayManager.PlayGacha*`, always with 1).
+- A banner's own animation BGM (added 2026-12-19, from a tester's "the BGP ones had a different song"): six banners set
+  `GachaSeriesRecord.GachaStartBgm` (the index's `startBgm`), and `InitializeGachaAnimation` (0x4BE5090) then preloads
+  `bgm_gacha_start_<id:D7>.acb` and passes that cue to `PlayGachaStart`, which plays it if `SoundManager.IsExistCue`
+  finds it, else the default. The sheets' cues carry a suffix (`bgm_gacha_start_1040051@graduation_0001`):
+  `SoundManager.SetCueNameDictionary` splits each cue name at `@` and `GetCueNameOffset` looks the short name up through
+  it. 1040051 (88 s, loop from 13.6 s): 2024 GRADUATION and its AFTER (1040423, 1040425), 2025 GRADUATION PERIOD
+  (1050511); 10500501 (`@graduation_0002`, 231 s, loop from 25.6 s, AcbVolume 0.28): 102ND LEGENDARY -Bloom Garden
+  Party- (1050510) and 2025 GRADUATION VOL.5 (1050509); 10501101 (`@party_0001`, 99 s): 2025 PARTY! (1050307). Until
+  then the exporter looked for the exact name, missed the suffixed sheets and wrote that the dump didn't have them; and
+  `export_bgm.find_awb` paired these sheets' own embedded AFS2 header (`AwbFile`) with an unrelated stream bank, so it
+  now reads only `StreamAwbAfs2Header` (of the raw-cri's 1,519 ACBs only these three pair differently). The page
+  fetches a banner's track once the banner shows (up to 2.8 MB; by its confirm it would still be loading on a phone); a
+  track that can't load falls back to the default, as `PlayGachaStart` does. The point exchange's card reveal
+  (`cardOnly`) keeps the default.
 - The 10 `se_gacha_*` effects, played by the timelines' PlaySeMaker markers and the card info's first tick.
-- Each card's two gacha voices (`vo_card_<series>_gacha_0001` Start, `_0002` Get; 424 of the 432 gacha cards: the 8
-  music cards (mUR) have no voice bank in the dump, so their cut-in moves on at once, as the game's would on a voice
-  that doesn't play). PlayVoiceMarker: StartCardGet plays the start voice, EndCardGet the get voice (26.5 s, 5 s into
+- Each card's two gacha voices (mono Opus at 96 kb/s since 2026-12-19 evening, 48 before: 22.6 dB SNR against the HCA decode, 12.6 above 5 kHz; `vo_card_<series>_gacha_0001` Start, `_0002` Get; 424 of the 432 gacha cards: the 8
+  music cards ハナ咲けばユメ駆ける, ペレニアル and 光の中で花咲いて (mUR 1921502, 1923501, 1931501, 1931502, 1933501,
+  1942502, 1951501, 1952501) have no voice bank in the game at all: the 5.1.0 resource catalog (R2606002
+  `manifest.sqlite`) lists their art, icons and special appeal effects but no `vo_card_<series>.acb`, which is the only
+  name `CardDatasRecord.GetAcbVoiceCardAddress` (0x4EBB8E8) asks for, and neither the iOS nor the Android dump nor
+  chocoie's archive (motion recordings only) has one (checked 2026-12-20; the six 今、過去、未来の三原色 music cards do have
+  theirs). So their cut-in moves on at once, as the game's would on a voice that doesn't play). PlayVoiceMarker: StartCardGet plays the start voice, EndCardGet the get voice (26.5 s, 5 s into
   Start), StartToEnd (R at 2.083 s, SR at 2.9 s) the start voice, then the get voice 1.5 s after it ends.
 - The card info (`ShowCardInfo`): a timer due `CardInfoDisplayStartTimeSeconds` after its marker (milliseconds despite
   the name; 1 s without a movie setting; 17–43.5 s for the UR movies, so it comes up in the loop), then alpha + 0.2
   every 50 ms, its first tick playing the marker's SE once per card (`_cardInfoSEActed`, shared with the tap to the
   loop, which shows it at once). R / SR: a tap that turns the card drops the timer, and Loop shows the info.
 - Voices and SEs stop when a tap ends a card (`SoundManager.Stop` Voice 3 and SE 1; the BGM, 2, plays on); the voice
-  stops at each new card. The volume is the settings' default, 0.7 (`SoundManager.DEFAULT_SETTING_VOLUME`).
+  stops at each new card.
+- **The mix** (measured 2026-12-19 on the game's own CRI runtime, `libcri_ware_unity.so` with `School_Sound.acf` on the
+  LLLL_alfa emulator: it plays each cue as the vgmstream decode times a fixed gain; tools in
+  `.inspect-tmp/gacha156/sound-mix/`): the default volume setting 0.7 is a bus volume of 1.0
+  (`SoundManager.ConvertSettingToBus` 0x418E9AC: s < 0.7 → s × 1.442, else (s − 0.7) × 1.667 + 1); each BGM plays at its
+  cue sheet's `AcbVolume` (0.25 on the gacha's three; vgmstream ignores it: `scripts/cri_acb.py` reads it into
+  `sound.json`); SEs at 1.0; a mono voice is panned to the centre at equal power (0.707 a channel); and the ACF's
+  ReactTable ducks the BGM under a voice by the voice's category (`BGM_system_ducking_01`: ×0.7 under VO_system, 345 of
+  the 424 cards; ×0.6 under VO_adv, 4; VO_other and none don't duck), down over 0.3 s, back 0.1 s after the voice ends
+  over 0.3 s. Before, everything went through 0.7: the BGM was 8.9 dB too loud and the voices sat under it.
+- **SEs at 160 kbps** (2026-12-19): at 64 kbps the Opus encode kept each band's energy but chopped the stereo side
+  channel above 5 kHz into on/off blocks, a stuttering "missing samples" sound; at 160 the image is within 1 dB of the
+  HCA's (536 KB for the 10).
 - The timings use `sound.json`'s durations, so the cut-in ends at the same time with the sound off. A speaker button
   in the header turns it off (saved on the device); browsers start sound only from a tap, so the top screen's BGM
   starts with the first one.

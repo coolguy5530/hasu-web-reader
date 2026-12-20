@@ -57,6 +57,15 @@ export class BgmLoop {
     this.output.gain.value = v;
   }
 
+  /** Ramp the volume to `v` over `seconds` (a crossfade's half). */
+  fadeTo(v: number, seconds: number): void {
+    const g = this.output.gain;
+    const now = this.ctx.currentTime;
+    g.cancelScheduledValues(now);
+    g.setValueAtTime(g.value, now);
+    g.linearRampToValueAtTime(v, now + Math.max(0.01, seconds));
+  }
+
   play(): void {
     if (this.source) return;
     const src = this.ctx.createBufferSource();

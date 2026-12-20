@@ -94,6 +94,28 @@ def main() -> None:
         exported += 1
 
     print(f"Exported {exported} character symbols -> {out_dir}")
+    export_faces(out_dir)
+
+
+# Members the game made no symbol for: their member-profile portrait (MemberProfilesRecord.GetImageCharaFaceIconAddress,
+# image_chara_face_<id:D7>, 263 × 323 with a frame and name plate), its face cropped square (the badge clips it round).
+# Sachi (1011) only; the user chose this over the game's blank `mob` ring, 2026-12-19. Crop box: x, y, size in its pixels.
+FACES = {1011: ("image_chara_face_1011030", (52, 42, 186))}
+FACE_PX = 160
+
+
+def export_faces(out_dir: Path) -> None:
+    sys.path.insert(0, str(ROOT / "scripts"))
+    import unity_assets as UA  # noqa: E402
+
+    index = UA.BundleIndex(main_checkout() / ".inspect-tmp" / "ios_index.jsonl")
+    for cid, (name, (x, y, size)) in FACES.items():
+        env = index.load_env(name)
+        sp = next(o.read() for o in env.objects if o.type.name == "Sprite")
+        img = sp.image.convert("RGBA").crop((x, y, x + size, y + size)).resize((FACE_PX, FACE_PX))
+        out_path = out_dir / f"face_{cid}.webp"
+        img.save(out_path, format="WEBP", quality=90)
+        print(f"  {out_path.name}  {img.size}  ({out_path.stat().st_size} B)")
 
 
 if __name__ == "__main__":

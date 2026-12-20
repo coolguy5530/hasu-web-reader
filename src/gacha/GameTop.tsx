@@ -1,8 +1,7 @@
-import type { CSSProperties, ReactNode } from "react";
+import { useLayoutEffect, useRef, type CSSProperties, type ReactNode } from "react";
 import { assetUrl } from "../remoteAssets";
-import { jstDate } from "../live/format";
-import type { GachaBanner } from "./catalog";
-import type { HistoryEntry } from "./state";
+import type { GachaBanner, GachaDetail } from "./catalog";
+import { canReceive, playsOf, pointsOf, type GachaSave, type HistoryEntry } from "./state";
 import type { Strings } from "./strings";
 
 /**
@@ -155,45 +154,136 @@ export function TopButton({ u, w = 214, onClick, disabled, children }: { u: numb
   );
 }
 
-/** GachaTimeBase: 495 × 56, the end time and 「まで」 (TextGachaTime, TextGachaTimeUnit). */
+/**
+ * GachaTimeBase: 495 × 56. GachaTopUI.SetGachaTimeText (0x4BDA2B4) writes TextGachaTime (430 × 36 at x 10, centred,
+ * Poppins Medium auto-sized 10–24) as `gacha_time_text`, 「{0} 〜 {1}」, the start and the end each in the device's
+ * local time as "yyyy/M/d H:mm"; TextGachaTimeUnit (44 wide at x 440, right-aligned) keeps its 「まで」.
+ */
 export function TimePill({ u, banner, t, width = 495 }: { u: number; banner: GachaBanner; t: Strings; width?: number }) {
-  const text = !banner.start ? t.noDates : banner.end ? jstEnd(banner.end) : t.open;
+  const text = !banner.start ? t.noDates : banner.end ? `${gameTime(banner.start)} 〜 ${gameTime(banner.end)}` : t.open;
+  const box = width - 65;
+  const textRef = useRef<HTMLSpanElement>(null);
+  // TextMeshPro's auto-size: the largest size from 10 to 24 at which the one line fits the box, measured on the text as
+  // drawn (again once the fonts are in)
+  useLayoutEffect(() => {
+    const el = textRef.current;
+    if (!el) return;
+    const fit = () => {
+      el.style.fontSize = `${24 * u}px`;
+      el.style.fontSize = `${Math.max(10, Math.min(24, (24 * box * u) / Math.max(1, el.scrollWidth))) * u}px`;
+    };
+    fit();
+    let live = true;
+    document.fonts?.ready.then(() => live && fit());
+    return () => void (live = false);
+  }, [text, box, u]);
+  // the children's x from the pill's left edge, not from inside its sliced border
+  const x = (n: number) => (n - SLICE.ui_gacha_main_change_base) * u;
   return (
     <div className="relative shrink-0 opacity-90" style={{ ...sliced("ui_gacha_main_change_base", u), width: width * u, height: 56 * u }}>
-      <div className="absolute inset-y-0 flex items-center" style={{ left: -30 * u, right: -30 * u }}>
-        {/* TextGachaTime auto-sizes 10–24 */}
-        <span style={{ ...NUM, fontSize: Math.min(24, Math.max(10, (width - 65) / 9.5)) * u, lineHeight: 1, flex: 1, textAlign: "center", whiteSpace: "nowrap" }}>{text}</span>
-        {banner.end && <span style={{ ...JP, fontSize: 22 * u, lineHeight: 1 }}>{t.until}</span>}
-      </div>
+      <span ref={textRef} className="absolute top-1/2 -translate-y-1/2 text-center" style={{ ...NUM, left: x(10), width: box * u, lineHeight: 1, whiteSpace: "nowrap" }}>
+        {text}
+      </span>
+      {banner.end && (
+        <span className="absolute top-1/2 -translate-y-1/2 text-right" style={{ ...JP, left: x(box + 10), width: 44 * u, fontSize: 22 * u, lineHeight: 1 }}>
+          {t.until}
+        </span>
+      )}
     </div>
   );
 }
 
-/** The end as the game wrote such times, Japan time: "2025/12/05 11:59". (TextGachaTime's format wasn't traced.) */
-function jstEnd(iso: string): string {
-  const d = new Date(new Date(iso).getTime() + 9 * 3600 * 1000);
-  const p = (n: number) => String(n).padStart(2, "0");
-  return `${jstDate(iso).replace(/\./g, "/")} ${p(d.getUTCHours())}:${p(d.getUTCMinutes())}`;
+/** C#'s DateTime.ToLocalTime().ToString("yyyy/M/d H:mm"): no zero padding but the minutes. */
+function gameTime(iso: string): string {
+  const d = new Date(iso);
+  return `${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()} ${d.getHours()}:${String(d.getMinutes()).padStart(2, "0")}`;
 }
 
-/** GroupGuaranteePoints: 600 × 48, 「カード引き換えPt.」 and the points, with ButtonExchangeByPoint (371 × 92) beside it. */
-export function PointsRow({ u, points, onExchange, t }: { u: number; points: number; onExchange: () => void; t: Strings }) {
+/**
+ * GroupGuaranteePoints: 600 × 48, 「カード引き換えPt.」 and the points, with ButtonExchangeByPoint (371 × 92) beside it.
+ * GachaPrizePoints is the same row for the pull-count prizes: 「引いた回数」, the count and 「プライズ」, whose CircleBadge
+ * (ui_common_badgeicone, 32 × 32, 11 in from the button's top right) shows while a prize can be received.
+ */
+export function PointsRow({ u, points, onExchange, t, label = t.exchangePoints, button = t.exchangeByPoint, badge, badgeLabel, disabled }: {
+  u: number;
+  points: number;
+  onExchange: () => void;
+  t: Strings;
+  label?: string;
+  button?: string;
+  badge?: boolean;
+  badgeLabel?: string;
+  /** not yet pressable (the banner's detail hasn't come) */
+  disabled?: boolean;
+}) {
   return (
     <div className="relative flex items-center" style={{ height: 92 * u }}>
       <div className="relative" style={{ ...sliced("ui_gacha_main_change_base", u), width: 600 * u, height: 48 * u }}>
         <div className="absolute inset-y-0 flex items-center justify-between" style={{ left: -20 * u, right: -20 * u }}>
-          <span style={{ ...JP, fontSize: 26 * u, lineHeight: 1 }}>{t.exchangePoints}</span>
+          <span style={{ ...JP, fontSize: 26 * u, lineHeight: 1 }}>{label}</span>
           <span style={{ ...NUM, fontSize: 36 * u, lineHeight: 1 }}>{points.toLocaleString()}</span>
         </div>
       </div>
       <button
         type="button"
         onClick={onExchange}
-        className="relative -ml-[2%] flex items-center justify-center transition active:scale-95 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white"
+        disabled={disabled}
+        aria-label={badge && badgeLabel ? `${button} (${badgeLabel})` : undefined}
+        className="relative -ml-[2%] flex items-center justify-center transition enabled:active:scale-95 disabled:opacity-60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white"
         style={{ ...sliced("ui_gacha_main_change_point_base", u), width: 371 * u, height: 92 * u }}
       >
-        <span style={{ ...JP, fontSize: 26 * u, whiteSpace: "nowrap", lineHeight: 1 }}>{t.exchangeByPoint}</span>
+        <span style={{ ...JP, fontSize: 26 * u, whiteSpace: "nowrap", lineHeight: 1 }}>{button}</span>
+        {/* inside the button's 48-unit side slices: 11 from its outer edge */}
+        {badge && <img src={ui("ui_common_badgeicone")} alt="" className="absolute" style={{ right: (11 - SLICE.ui_gacha_main_change_point_base) * u, top: 11 * u, width: 32 * u, height: 32 * u }} />}
       </button>
+    </div>
+  );
+}
+
+/** A points row's height (its button, 92) and how far the next one overlaps it (30 between the 48-high bars). */
+const ROW_H = 92;
+const ROW_OVERLAP = ROW_H - 48 - 30;
+
+/** How tall PointsRoot is in units for a banner: 0 with neither row. */
+export const pointsRootHeight = (banner: GachaBanner) => {
+  const rows = (banner.exchange ? 1 : 0) + (banner.prize ? 1 : 0);
+  return rows ? ROW_H * rows - ROW_OVERLAP * (rows - 1) : 0;
+};
+
+/**
+ * PointsRoot: GroupGuaranteePoints (with an exchange) over GachaPrizePoints (with pull-count prizes), a
+ * VerticalLayoutGroup with 30 between the 48-high bars (their 92-high buttons overlap by 14). Nothing without either.
+ */
+export function PointsRoot({ u, banner, detail, save, t, onOpen }: {
+  u: number;
+  banner: GachaBanner;
+  detail: GachaDetail | null;
+  save: GachaSave;
+  t: Strings;
+  onOpen: (kind: "exchange" | "prizes") => void;
+}) {
+  if (!banner.exchange && !banner.prize) return null;
+  // the detail can still be the last banner's for a render after a switch
+  const prizes = detail?.id === banner.id ? detail.prizes : undefined;
+  const ready = !!prizes?.some((p) => canReceive(save, banner, p));
+  return (
+    <div className="flex flex-col">
+      {banner.exchange && <PointsRow u={u} points={pointsOf(save, banner)} onExchange={() => onOpen("exchange")} t={t} />}
+      {banner.prize && (
+        <div style={{ marginTop: banner.exchange ? -ROW_OVERLAP * u : 0 }}>
+          <PointsRow
+            u={u}
+            points={playsOf(save, banner)}
+            onExchange={() => onOpen("prizes")}
+            disabled={!prizes}
+            t={t}
+            label={t.prizeCount}
+            button={t.prizeButton}
+            badge={ready}
+            badgeLabel={t.prizeReady}
+          />
+        </div>
+      )}
     </div>
   );
 }

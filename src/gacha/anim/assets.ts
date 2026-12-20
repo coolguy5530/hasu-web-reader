@@ -1,6 +1,8 @@
 import { assetUrl } from "../../remoteAssets";
 import type { GachaIndex } from "../catalog";
-import { bgmPath, gachaSound, loadSoundJson } from "../sound";
+import { fullArt } from "../cards";
+import { bgmPath, fetchWithProgress, gachaSound, loadSoundJson } from "../sound";
+import { loadFailed } from "../telemetry";
 import type { PulledCard } from "../state";
 import type { ParticlesJson } from "./scene";
 import type { SceneJson } from "./timeline";
@@ -10,8 +12,9 @@ import type { SceneJson } from "./timeline";
  * clients: neither downloads in the middle of a pull. The shared files (the scene, its particles, the run-time sprites'
  * sizes, the sound list and the animation's own code) load in the background while you browse; the banner's pack when
  * its confirm opens (CreateAssetBundleList / InitializeGachaAnimation's preload); every pulled card's files (its art,
- * info plate, cut-in background and unit logo, and a UR's get movie intro) right after the roll, while the pack's entry
- * plays. No module here imports three.js, so the page can warm these without the animation's code.
+ * info plate, cut-in background and unit logo, a UR's get movies, the SEs and voices) right after the roll, all of it
+ * before the pull starts (loadPull). Only loadPull needs three.js's texture cache (scene.ts), and the animation's code
+ * loads it; the page's own prefetches don't.
  */
 
 export type Geo = Record<string, [number, number, number, number, number]>;
@@ -53,7 +56,12 @@ export function loadPackGeo(bannerId: number): Promise<Geo | null> {
 }
 
 export const animArt = (name: string) => `/assets/gacha/anim-art/${name}.webp`;
-export const cardFace = (series: number) => `/assets/gacha/card/${series}.webp`;
+/** the card's face in the pull: its first card's full art (image_card_full), which CardFullFocusView3d crops
+ * (cardFocus.ts) */
+export const cardFace = fullArt;
+/** that art's sprite: 1728 × 1120 px at 100 a unit for every gacha card's first card (5.1.0, checked 2026-12-19; the
+ * bucket's copies are 1280 × 830), which the crop's fit and offset are worked out from */
+export const CARD_FULL = { w: 1728, h: 1120, ppu: 100 };
 export const effectBgName = (ebg: number) => `image_gacha_effect_bg_${String(ebg).padStart(5, "0")}`;
 export const cardInfoName = (chara: number, frame: string) => `image_gacha_cardinfo_${chara}_${frame.slice(0, 2)}`;
 export const urMovie = (series: number, part: "in" | "loop") => `/assets/gacha/ur-get/${series}_${part}.mp4`;
@@ -92,37 +100,91 @@ export function prefetchPack(bannerId: number): void {
   void loadPackGeo(bannerId).then((geo) => geo && warmImages(Object.keys(geo).map((k) => `/assets/gacha/pack/${bannerId}/${k}.webp`)));
 }
 
-/** UR get movie intros, buffered ahead (a detached <video preload="auto">; the player's own element then plays from
- * the cache). Kept until the pull ends. */
-const movies = new Map<string, HTMLVideoElement>();
+/** The UR movies of the pull on screen, downloaded whole and played from memory (blob URLs), by bucket path. */
+const movies = new Map<string, string>();
 
-/** Every pulled card's files, right after the roll. */
-export function prefetchPull(cards: PulledCard[], index: GachaIndex): void {
-  const paths: string[] = [];
+/** A pulled card's movie: its blob URL once loadPull has it, else its address. */
+export function movieSrc(path: string): string {
+  return movies.get(path) ?? assetUrl(path);
+}
+
+/**
+ * Everything a pull plays, before it starts, as Link! Like! does: the game downloads the result cards' files right
+ * after the purchase, before the animation (and its InitializeGachaAnimation preloads the rest). Every pulled card's
+ * face, info plate, and for a UR / LR its cut-in background, unit logo and get movie (intro and loop, whole, kept as
+ * blob URLs so they can't stall), plus the SEs, the cards' voices and the start BGM when the sound is on. `onProgress`
+ * reports the share arrived (each file counted as its fraction downloaded, where that's known).
+ */
+export async function loadPull(cards: PulledCard[], index: GachaIndex, onProgress: (fraction: number) => void, audio: string[]): Promise<void> {
+  // three.js's texture cache: the animation's chunk, already loaded when a pull starts (a static import would put
+  // three.js in the page's own chunk, which imports this module for its prefetches)
+  const { preloadTexture } = await import("./scene");
+  const parts = new Map<string, number>();
+  const report = () => onProgress([...parts.values()].reduce((a, b) => a + b, 0) / Math.max(1, parts.size));
+  const track = (key: string, p: Promise<unknown>) => {
+    parts.set(key, 0);
+    return p.then(
+      () => {
+        parts.set(key, 1);
+        report();
+      },
+      () => {
+        parts.set(key, 1);
+        report();
+      },
+    );
+  };
+  const jobs: Promise<unknown>[] = [];
+  const images = new Set<string>();
+  const textures = new Set<string>();
   for (const c of new Set(cards.map((x) => x.series))) {
     const card = index.cards[c];
     if (!card) continue;
-    paths.push(cardFace(c), animArt(cardInfoName(card.ch, card.f)));
-    // a card with a movie setting (UR / LR): its cut-in's background and unit logo, and its get movie
+    textures.add(cardFace(card.c));
+    images.add(animArt(cardInfoName(card.ch, card.f)));
     if (card.ebg === undefined) continue;
-    if (card.ebg) paths.push(animArt(effectBgName(card.ebg)));
-    if (card.unit) paths.push(animArt(`image_gacha_unit_logo_${card.unit}`));
-    if (!movies.has(urMovie(c, "in"))) {
-      const v = document.createElement("video");
-      v.preload = "auto";
-      v.muted = true;
-      v.src = assetUrl(urMovie(c, "in"));
-      movies.set(urMovie(c, "in"), v);
+    if (card.ebg) textures.add(animArt(effectBgName(card.ebg)));
+    if (card.unit) textures.add(animArt(`image_gacha_unit_logo_${card.unit}`));
+    for (const part of ["in", "loop"] as const) {
+      const path = urMovie(c, part);
+      if (movies.has(path)) continue;
+      parts.set(path, 0);
+      jobs.push(
+        fetchWithProgress(assetUrl(path), (loaded, total) => {
+          parts.set(path, total ? loaded / total : 0);
+          report();
+        })
+          .then((buf) => {
+            if (buf) movies.set(path, URL.createObjectURL(new Blob([buf], { type: "video/mp4" })));
+            else loadFailed(path);
+          })
+          .catch(() => loadFailed(path))
+          .finally(() => {
+            parts.set(path, 1);
+            report();
+          }),
+      );
     }
   }
-  warmImages(paths);
+  for (const t of textures) jobs.push(track(t, preloadTexture(t)));
+  for (const i of images) jobs.push(track(i, new Promise((resolve) => {
+    const img = new Image();
+    img.onload = img.onerror = () => resolve(undefined);
+    img.src = assetUrl(i);
+  })));
+  if (audio.length) {
+    for (const a of audio) parts.set(a, 0);
+    jobs.push(gachaSound.preload(audio, (path, f) => {
+      parts.set(path, f);
+      report();
+    }));
+  }
+  report();
+  await Promise.all(jobs);
 }
 
-/** Let the buffered movies go (the pull is over). */
+/** Let the pull's movies go (it's over). */
 export function releasePull(): void {
-  for (const v of movies.values()) {
-    v.removeAttribute("src");
-    v.load();
-  }
+  for (const url of movies.values()) URL.revokeObjectURL(url);
   movies.clear();
 }

@@ -1,11 +1,12 @@
-import { useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
 import { List, Menu, House, Volume2, VolumeX } from "lucide-react";
 import { assetUrl } from "../remoteAssets";
 import { bannerArt, topMedia, type GachaBanner, type GachaDetail } from "./catalog";
-import { HeaderPill, PointsRow, SelectButton, TimePill, TopButton, type SelectButtonProps } from "./GameTop";
+import { HeaderPill, PointsRoot, pointsRootHeight, SelectButton, TimePill, TopButton, type SelectButtonProps } from "./GameTop";
 import { gachaSound, useSoundOn } from "./sound";
 import { NOW_LOADING, useLoadingTask } from "./loading";
-import { pointsOf, type GachaSave, type HistoryEntry } from "./state";
+import { trackMedia } from "./telemetry";
+import type { GachaSave, HistoryEntry } from "./state";
 import type { Strings } from "./strings";
 
 /**
@@ -20,7 +21,8 @@ import type { Strings } from "./strings";
  *    cellInterval of 0.37 apart (scrollOffset 0.5), each animated by its position p across the view
  *    (the GachaBannerCell clip: scale 0.8 → 1 → 0.8 and alpha 0.5 → 1 → 0.5, its anchor riding left to right with the
  *    pivot right to left), snapping in 0.3 s; prev / next (ui_gacha_main_swipe_left / right, 42 × 84 at ±30); the
- *    CommonCarouselIndicator's dots (16 × 16, 12 apart) at 20
+ *    CommonCarouselIndicator's dots (16 × 16, 12 apart) at 20: the game's carousel held the handful of banners on at the
+ *    time; this one holds every banner the list shows (215), too many for dots, so a scrubber stands there instead
  * Ours on top of the game's: home, the list (the site's banner list, search and filters) and the menu, in the header.
  */
 
@@ -28,8 +30,6 @@ const ui = (name: string) => assetUrl(`/assets/gacha/ui/${name}.webp`);
 const FOCUS = "focus-visible:outline focus-visible:outline-2 focus-visible:outline-white";
 const CELL_INTERVAL = 0.37;
 const SCROLL_OFFSET = 0.5;
-/** the indicator shows a window of dots round the banner on screen (the game's carousel had a handful of banners) */
-const DOTS = 9;
 
 export interface PhoneTopProps {
   banners: GachaBanner[];
@@ -41,7 +41,7 @@ export interface PhoneTopProps {
   buttons: { props: SelectButtonProps; cost: HistoryEntry["cost"] }[];
   onSelect: (id: number) => void;
   onButton: (i: number) => void;
-  onOpen: (kind: "rates" | "history" | "exchange" | "menu") => void;
+  onOpen: (kind: "rates" | "history" | "exchange" | "prizes" | "menu") => void;
   onList: () => void;
 }
 
@@ -53,6 +53,8 @@ export function PhoneTop({ banners, banner, detail, save, t, u, buttons, onSelec
   const src = assetUrl(media.url);
   const [ready, setReady] = useState<string | null>(null);
   useLoadingTask("top", ready !== src, null, NOW_LOADING);
+  const track = useMemo(() => trackMedia(src), [src]);
+  useEffect(() => () => track.leave(), [track]);
   const bg = `absolute transition-opacity duration-500 ${ready === src ? "opacity-100" : "opacity-0"}`;
   const bgBox: CSSProperties = { left: "50%", top: `calc(50% + ${70 * u}px)`, width: 1440 * u, height: 2020 * u, transform: "translate(-50%, -50%)", objectFit: "cover" };
   return (
@@ -61,9 +63,9 @@ export function PhoneTop({ banners, banner, detail, save, t, u, buttons, onSelec
       {/* GachaTopBackground: the movie (the featured cards' art in turn) or the still */}
       <img src={assetUrl(bannerArt(banner.id))} alt="" aria-hidden className="absolute inset-0 h-full w-full scale-110 object-cover opacity-50 blur-2xl" />
       {media.kind === "movie" ? (
-        <video key={src} src={src} muted autoPlay loop playsInline onCanPlay={() => setReady(src)} className={bg} style={bgBox} />
+        <video key={src} src={src} muted autoPlay loop playsInline onCanPlay={() => (track.shown(), setReady(src))} onError={track.failed} className={bg} style={bgBox} />
       ) : (
-        <img key={src} src={src} alt="" onLoad={() => setReady(src)} className={bg} style={bgBox} />
+        <img key={src} src={src} alt="" onLoad={() => (track.shown(), setReady(src))} onError={track.failed} className={bg} style={bgBox} />
       )}
 
       <div className="absolute inset-x-0 top-0" style={{ paddingTop: "env(safe-area-inset-top)" }}>
@@ -115,14 +117,15 @@ export function PhoneTop({ banners, banner, detail, save, t, u, buttons, onSelec
           {/* PointsRoot: centred at 375 (320 + 55) with 150 of padding on the right, so the 600-wide row's centre is at
               (width − 150) / 2 and its button (371) is centred 150 past its right end. A canvas narrower than the game's
               1080 scales the pair down to fit */}
-          {banner.exchange && (() => {
-            // the row and its button as PointsRow draws them: 600 + 371, the button overlapping by 2%
+          {pointsRootHeight(banner) > 0 && (() => {
+            // the rows and their buttons as PointsRow draws them: 600 + 371, the button overlapping by 2%; with both an
+            // exchange and prizes, two rows (PointsRoot), still centred at 375
             const total = 600 + 371 - 19;
             const k = Math.min(1, (canvasW - 20) / total);
             const left = Math.min(Math.max(10, (canvasW - 150) / 2 - 300 * k), canvasW - 10 - total * k);
             return (
-              <div className="absolute" style={{ bottom: (375 - 46 * k) * u, left: left * u, transform: `scale(${k})`, transformOrigin: "0 100%" }}>
-                <PointsRow u={u} points={pointsOf(save, banner)} onExchange={() => onOpen("exchange")} t={t} />
+              <div className="absolute" style={{ bottom: (375 - (pointsRootHeight(banner) / 2) * k) * u, left: left * u, transform: `scale(${k})`, transformOrigin: "0 100%" }}>
+                <PointsRoot u={u} banner={banner} detail={detail} save={save} t={t} onOpen={onOpen} />
               </div>
             );
           })()}
@@ -194,8 +197,15 @@ function Carousel({ banners, banner, u, onSelect, t }: { banners: GachaBanner[];
   };
 
   const near = banners.map((b, i) => ({ b, i })).filter(({ i }) => Math.abs(i - pos) < 2.2);
-  const first = Math.max(0, Math.min(banners.length - DOTS, index - Math.floor(DOTS / 2)));
-  const dots = banners.slice(first, first + DOTS);
+  // the scrubber: where the banner on screen is in the list; a tap or a drag along it goes there
+  const trackRef = useRef<HTMLDivElement>(null);
+  const scrubTo = (clientX: number) => {
+    const r = trackRef.current?.getBoundingClientRect();
+    if (!r || banners.length < 2) return;
+    const i = Math.round(Math.max(0, Math.min(1, (clientX - r.left) / r.width)) * (banners.length - 1));
+    if (i !== Math.round(posRef.current)) snapTo(i);
+  };
+  const at = banners.length > 1 ? index / (banners.length - 1) : 0;
   return (
     <div className="absolute inset-x-0" style={{ bottom: 16 * u, height: 280 * u }}>
       {/* ui_common_carousel_base (sliced 8 / 20) */}
@@ -249,11 +259,40 @@ function Carousel({ banners, banner, u, onSelect, t }: { banners: GachaBanner[];
       <button type="button" onClick={() => go(1)} aria-label={t.next} title={t.next} disabled={index >= banners.length - 1} className={`absolute top-1/2 z-10 -translate-y-1/2 disabled:opacity-30 ${FOCUS}`} style={{ right: 30 * u, width: 42 * u, height: 84 * u }}>
         <img src={ui("ui_gacha_main_swipe_right")} alt="" className="h-full w-full" />
       </button>
-      {/* CommonCarouselIndicator */}
-      <div className="absolute inset-x-0 flex justify-center" style={{ bottom: 20 * u, height: 40 * u, gap: 12 * u, alignItems: "center" }} aria-hidden>
-        {dots.map((b) => (
-          <img key={b.id} src={ui(b.id === banner.id ? "ui_common_carousel_on" : "ui_common_carousel_off")} alt="" style={{ width: 16 * u, height: 16 * u }} />
-        ))}
+      {/* where CommonCarouselIndicator's dots were: a scrubber over the whole list, and the count */}
+      <div className="absolute inset-x-0 flex items-center justify-center" style={{ bottom: 4 * u, height: 32 * u, gap: 18 * u }}>
+        <div
+          ref={trackRef}
+          role="slider"
+          tabIndex={0}
+          aria-label={t.title}
+          aria-valuemin={1}
+          aria-valuemax={banners.length}
+          aria-valuenow={index + 1}
+          aria-valuetext={`${index + 1} / ${banners.length}: ${banner.title}`}
+          onPointerDown={(e) => {
+            (e.currentTarget as Element).setPointerCapture?.(e.pointerId);
+            scrubTo(e.clientX);
+          }}
+          onPointerMove={(e) => e.buttons && scrubTo(e.clientX)}
+          onKeyDown={(e) => {
+            if (e.key === "ArrowLeft") go(-1);
+            else if (e.key === "ArrowRight") go(1);
+            else return;
+            e.preventDefault();
+          }}
+          className={`relative flex touch-none items-center ${FOCUS}`}
+          style={{ width: 460 * u, height: 32 * u }}
+        >
+          <span className="absolute inset-x-0 rounded-full bg-[#5E6C75]/25" style={{ height: 8 * u }} />
+          <span
+            className="absolute rounded-full bg-[#ff8aca] shadow"
+            style={{ left: `calc(${at * 100}% - ${at * 64 * u}px)`, width: 64 * u, height: 14 * u }}
+          />
+        </div>
+        <span className="font-sans tabular-nums text-[#5E6C75]" style={{ fontSize: 22 * u, minWidth: 110 * u }}>
+          {index + 1} / {banners.length}
+        </span>
       </div>
     </div>
   );

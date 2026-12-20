@@ -24,6 +24,24 @@ export interface CardEntry {
   fb?: number[];
   /** banners whose pool had it */
   pool?: number[];
+  // what the list filters and sorts on (scripts/card_details.py), as the game's card list (FilterList*, CardSortModel):
+  /** style (1 Performer, 2 Moodmaker, 3 Cheerleader, 4 Trickstar) and mood (1 Happy, 2 Neutral, 3 Mellow) */
+  st: number;
+  mo: number;
+  /** スマイル, ピュア, クール, メンタル at the top of the last training stage */
+  x: number[];
+  /** its School Idol Stage skill's icon at the last stage (icon_skill_<id>), for CardView's corner */
+  sk?: number;
+  /** AP of its School Idol Stage skill and its rhythm-game skill, at the last stage */
+  ap?: number;
+  rap?: number;
+  /** its skill names, both modes, for the search */
+  sn: string[];
+  /** first in a gacha (YYYY-MM-DD) */
+  d?: string;
+  /** given out as a GP PRIZE exchange, for a select ticket */
+  gp?: 1;
+  tk?: 1;
 }
 
 export interface CardsFile {
@@ -49,6 +67,8 @@ export const fullArt = (cardId: number) => `/assets/gacha/card-full/${cardId}.we
 export const homeMovie = (cardId: number) => `/assets/gacha/ur-home/${cardId}.mp4`;
 export const getMovie = (series: number, part: "in" | "loop") => `/assets/gacha/ur-get/${series}_${part}.mp4`;
 export const thumb = (series: number | string) => `/assets/gacha/card/${series}.webp`;
+/** the same art after training (the series' last card), as the game's card list shows a card at its training stage */
+export const thumbTrained = (series: number | string) => `/assets/gacha/card/${series}_after.webp`;
 export const frameOf = (card: { f: string }) => `/assets/gacha/frame/${card.f}.webp`;
 
 /** The home movie that goes with an art (the before art's own id, or the after art's `…1`). */

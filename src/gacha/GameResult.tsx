@@ -1,18 +1,23 @@
 import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import { assetUrl } from "../remoteAssets";
+import { CardCorner } from "./CardCorner";
 import { cardArt, cardFrame, type GachaIndex } from "./catalog";
 import type { GiftItem } from "./rng";
 import type { PulledCard } from "./state";
 import type { Strings } from "./strings";
 import { cardHover } from "./CardViewer";
 import { NOW_LOADING, useLoadingTask } from "./loading";
+import { ExchangeReach } from "./GameExchange";
+import { MuteButton } from "./MuteButton";
+import { loadFailed } from "./telemetry";
 
 /**
  * GachaResultNewUI (the client's level4; layout from its prefab tree, docs/gacha.md): on ui_gacha_result_bg_image,
  * the cards (GroupGachaResultSingle: one GachaCardResultCell at (0, 155); GroupGachaResultMultiple: ten in two
  * staggered rows of five), each its art (CardView 290 × 394, image_card_middle_vertical) in its rarity frame with NEW
  * and the 解放Pt. / coin strips; the exchange points before → after; then 次へ to the gift bonus when there is one
- * (SetPhase 3 → 5), and OK / もう1回引く. In the game's canvas units, scaled to fit the screen.
+ * (SetPhase 3 → 5), and OK / もう1回引く (OK alone after an exchange: IsExchange hides Retry). In the game's canvas units,
+ * scaled to fit the screen.
  */
 
 const INK = "#5E6C75";
@@ -94,12 +99,13 @@ function Cell({ u, c, index, t, x, y, delay, onCard, onArt }: { u: number; c: Pu
         type="button"
         onClick={() => onCard(c.series)}
         {...cardHover(c.series)}
-        style={{ ...box(u, 0, -25, 290, 394), borderRadius: 12 * u }}
+        style={{ ...box(u, 0, -25, 290, 394), borderRadius: (394 / 22) * u }}
         className="overflow-hidden transition hover:brightness-110 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white"
         title={`${card.r} ${card.name}`}
       >
-        <img src={assetUrl(cardArt(c.series))} alt={`${card.r} ${card.name}`} onLoad={onArt} onError={onArt} className="absolute inset-0 h-full w-full object-cover" />
+        <img src={assetUrl(cardArt(c.series))} alt={`${card.r} ${card.name}`} onLoad={onArt} onError={(e) => (loadFailed(e.currentTarget.src), onArt())} className="absolute inset-0 h-full w-full object-cover" />
         <img src={assetUrl(cardFrame(card))} alt="" className="absolute inset-0 h-full w-full" />
+        <CardCorner sk={card.sk} mood={card.md} ap={card.ap} />
       </button>
       {c.isNew && <img src={ui("ui_common_new_batch")} alt={t.isNew} style={{ position: "absolute", left: 0, top: 396 * u, width: 96 * u, height: 48 * u }} />}
       {c.limitBreak > 0 && (
@@ -169,10 +175,12 @@ export interface ResultProps {
   points: [number, number] | null;
   /** the points crossed the notice line (TPopupGachaExchangeReach) */
   reached: number | null;
-  retryLabel: string;
-  onRetry: () => void;
+  /** もう1回引く; none after an exchange (GachaResultData.IsExchange) */
+  retryLabel?: string;
+  onRetry?: () => void;
   onTop: () => void;
-  onExchange: () => void;
+  /** the reached popup's カード引き換えへ */
+  onExchange?: () => void;
   /** open a card in the viewer */
   onCard: (series: number) => void;
 }
@@ -190,19 +198,28 @@ export function GameResult({ cards, index, t, points, reached, retryLabel, onRet
   const u = Math.min(size.h / 1920, size.w / 1080);
   const gifts = cards.filter((c) => c.item);
   // GachaResultNewUI.SetPhase: the cards, then (with a gift bonus) 次へ → the gift bonus; the reached popup comes up
-  // over the cards (CheckExchangePointMax, at Init without a gift bonus, at 次へ with one)
+  // over the cards (CheckExchangePointMax, at Init without a gift bonus, at 次へ with one), 930 ms later (b__53_2)
   const [phase, setPhase] = useState<"cards" | "gifts">("cards");
-  const [showReach, setShowReach] = useState(reached !== null && gifts.length === 0);
+  const [reachAt, setReachAt] = useState<"cards" | "gifts" | null>(reached !== null ? (gifts.length ? "gifts" : "cards") : null);
+  const [showReach, setShowReach] = useState(false);
   const single = cards.length === 1;
   const done = phase === "gifts" || gifts.length === 0;
   // the cards' art arriving (loading.tsx)
   const [arts, setArts] = useState(0);
   const art = () => setArts((n) => n + 1);
   useLoadingTask("result", phase === "cards" && arts < cards.length, arts / cards.length, NOW_LOADING);
+  // the reached popup's 930 ms count from when the cards' art is in (the game has it loaded before the result comes up)
+  const cardsIn = phase === "gifts" || arts >= cards.length;
+  useEffect(() => {
+    if (reachAt !== phase || !cardsIn) return;
+    const id = setTimeout(() => setShowReach(true), 930);
+    return () => clearTimeout(id);
+  }, [reachAt, phase, cardsIn]);
 
   return (
     <div className="absolute inset-0 z-30 flex items-center justify-center overflow-hidden bg-black" role="dialog" aria-modal="true" aria-label={t.resultTitle}>
       <img src={ui("ui_gacha_result_bg_image")} alt="" className="absolute inset-0 h-full w-full object-cover" />
+      <MuteButton t={t} />
       <div className="relative h-full" style={{ width: 1080 * u }}>
         {/* Body: the column below the header (100) */}
         <div className="absolute inset-x-0" style={{ top: `calc(env(safe-area-inset-top) + ${100 * u}px)`, bottom: "env(safe-area-inset-bottom)" }}>
@@ -243,33 +260,32 @@ export function GameResult({ cards, index, t, points, reached, retryLabel, onRet
             {done ? (
               <>
                 <GameButton u={u} onClick={onTop}>{t.toTop}</GameButton>
-                <GameButton u={u} positive onClick={onRetry}>{retryLabel}</GameButton>
+                {onRetry && <GameButton u={u} positive onClick={onRetry}>{retryLabel}</GameButton>}
               </>
             ) : (
               <GameButton
                 u={u}
-                onClick={() => {
-                  setPhase("gifts");
-                  if (reached !== null) setShowReach(true);
-                }}
+                onClick={() => setPhase("gifts")}
               >
                 {t.nextStep}
               </GameButton>
             )}
           </div>
         </div>
-        {showReach && reached !== null && (
-          <div className="absolute inset-0 flex items-center justify-center bg-black/50" onClick={() => setShowReach(false)}>
-            <div className="flex flex-col items-center rounded-2xl bg-white/95 shadow-2xl" style={{ padding: 48 * u, gap: 36 * u, width: 820 * u }} onClick={(e) => e.stopPropagation()}>
-              <p className="text-center" style={{ ...JP, fontSize: 34 * u, lineHeight: 1.5 }}>{t.reached(reached)}</p>
-              <div className="flex" style={{ gap: 30 * u }}>
-                <GameButton u={u * 0.8} onClick={() => setShowReach(false)}>{t.close}</GameButton>
-                <GameButton u={u * 0.8} positive onClick={onExchange}>{t.toExchange}</GameButton>
-              </div>
-            </div>
-          </div>
-        )}
       </div>
+      {/* over the whole screen, not just the canvas column */}
+      {showReach && points && (
+        <ExchangeReach
+          points={points[1]}
+          t={t}
+          onCancel={() => {
+            setShowReach(false);
+            setReachAt(null);
+          }}
+          onExchange={() => onExchange?.()}
+        />
+      )}
     </div>
   );
 }
+

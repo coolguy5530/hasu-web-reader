@@ -17,13 +17,18 @@ Sets (`--set`, all by default), each one sprite per bundle written at its own re
            art (public/data/cards.json), for the card viewer and the hover preview
   launcher launcher_<image id:D4> -> gacha/launcher/<image id>.webp   the home menu's gacha button pictures (942 × 278:
            the 882 × 218 button and its glow), one per row of the catalog's `launcher` (launcherbanners.tsv)
-  gift     the gift bonus's pictures, by sprite name from their atlases: icon_item_<id:D7> (the newer `item` atlas,
-           GIFT_ITEM_ATLAS: the bundle index keeps the older copy), icon_itemframe_item_<rarity:D2> and
+  shop     image_shop_banner_7001 -> gacha/shop/7001.webp   the select-ticket exchange's banner (セレクトチケット交換所)
+  gift     the gift bonus's, the pull-count prizes' and the select tickets' pictures, by sprite name from their atlases: icon_item_<id:D7>
+           (the newer `item` atlas, GIFT_ITEM_ATLAS: the bundle index keeps the older copy; then the index's bundle for
+           the rest), icon_itemframe_item_<rarity:D2> and
            ui_gacha_icon_giftbonus_<rank> (1等–6等) -> gacha/item/<id>.webp, frame_<rarity>.webp, grade_<rank>.webp
+  cardview CardView's corner: icon_skill_<sk:D8> -> gacha/skill/<sk>.webp (128 px of the 320) for every gacha card, and
+           the AP digits from the spriteasset_card_view_num_card_ap_<mood> TMP sprite sheets -> gacha/skill/ap_<mood>_<d>.webp
   card     image_card_middle_vertical_<card id> -> gacha/card/<series>.webp   every card series (549), the
                                                                       series' first card (the catalog's `c`): the art the
                                                                       game's top, pickup and exchange lists show
                                                                       (CardDatasRecord.GetCardImageMiddleVerticalAddress)
+  card-after  the same for the series' last card (after training) -> gacha/card/<series>_after.webp, for the card list
 
 The banners are the ones in public/data/gacha_index.json (scripts/build_gacha_catalog.py).
 
@@ -95,11 +100,17 @@ def sets(catalog: dict, cards: dict) -> dict[str, list[tuple[str, str]]]:
         # the select buttons' pops (image_gacha_pop_<id:D3>) and the paid-only gachas' button pictures
         "pop": [(f"image_gacha_pop_{n}", f"pop/{n}.webp") for n in (101, 201, 301)]
         + [(f"image_limited_paid_gacha_button_{n:03d}", f"pop/paid_button_{n}.webp") for n in (1, 2)],
+        # the select-ticket exchange's banner (ShopHeaderView.SetShopBannerImage(8) for TPopupShopSelectCardLayer: shop
+        # 7001, セレクトチケット交換所, ShopType 8)
+        "shop": [("image_shop_banner_7001", "shop/7001.webp")],
         # the rarity frames the cards wear (CardView._imageCardFrame), each (rarity, style) the cards use
         "frame": [(f"image_card_frame_small_{f}", f"frame/{f}.webp") for f in sorted({c["f"] for c in catalog["cards"].values()})],
         # the home menu's gacha button (HomeMenu GachaButton > GachaBanner: LauncherBannersRecord.GetLauncherBannerImageAddress)
         "launcher": [(f"launcher_{img:04d}", f"launcher/{img}.webp") for img in sorted({row[1] for row in catalog["launcher"]})],
         "card": [(f"image_card_middle_vertical_{c['art'][0]}", f"card/{s}.webp") for s, c in cards["cards"].items()],
+        # the same after training (the series' last card), which the card list shows, as the game's list shows a card at
+        # its training stage; only where the series has a second art
+        "card-after": [(f"image_card_middle_vertical_{c['art'][-1]}", f"card/{s}_after.webp") for s, c in cards["cards"].items() if len(c["art"]) > 1],
         # every card series' first and last art (before and after training), for the card viewer and the hover preview
         "full": [(f"image_card_full_{a}", f"card-full/{a}.webp") for c in cards["cards"].values() for a in c["art"]],
     }
@@ -114,16 +125,27 @@ def export_gift(index: "UA.BundleIndex", catalog_dir: Path, out: Path, quality: 
     ItemsRecord.GetItemIconAddress / GetFrameItemAddress), picked by name from their atlases."""
     items: dict[int, int] = {}
     for f in sorted((catalog_dir / "gacha").glob("*.json")):
-        for t in json.loads(f.read_text())["tiers"]:
+        detail = json.loads(f.read_text())
+        for t in detail["tiers"]:
             for it in t["items"]:
                 items[it[4]] = it[5]
+        # the pull-count prizes' items (GachaPrizeListItem / TPopupGachaPrizeReceivedDialog: [id, quantity, rarity, name])
+        for _, _, prize in detail.get("prizes", []):
+            for it in prize:
+                items[it[0]] = it[2]
+    # and the select tickets' own icons (the exchange's ticket list and confirm: ExchangeSelecTicketScrollCell's
+    # CommonItemIcon, ItemsRecord.GetItemIconAddress)
+    tickets = catalog_dir / "gacha_select_tickets.json"
+    if tickets.exists():
+        for t in json.loads(tickets.read_text())["tickets"]:
+            items[t["item"]] = t["r"]
     wanted = {f"icon_item_{i:07d}": f"item/{i}.webp" for i in items}
     wanted |= {f"icon_itemframe_item_{r:02d}": f"item/frame_{r}.webp" for r in sorted(set(items.values()))}
     wanted |= {f"ui_gacha_icon_giftbonus_{g}": f"item/grade_{g}.webp" for g in range(1, 7)}
-    bundles = {GIFT_ITEM_ATLAS}
-    for name in wanted:
-        if not name.startswith("icon_item_"):
-            bundles.add(index.bundle_path(name))
+    # the newer item atlas first (the bundle index keeps the older copy of the gift icons), then the index's bundles for
+    # whatever it didn't have (the prizes' growth items and tickets are in other atlases), found once it's been read
+    bundles = [GIFT_ITEM_ATLAS]
+    done: set[str] = set()
     found, total = 0, 0
     for path in bundles:
         env = UnityPy.Environment()
@@ -133,8 +155,9 @@ def export_gift(index: "UA.BundleIndex", catalog_dir: Path, out: Path, quality: 
                 continue
             sp = o.read()
             rel = wanted.get(sp.m_Name)
-            if not rel:
+            if not rel or sp.m_Name in done:
                 continue
+            done.add(sp.m_Name)
             img = sp.image.convert("RGBA")
             w, h = round(sp.m_Rect.width), round(sp.m_Rect.height)
             if img.size != (w, h):  # a tightly packed sprite back to its rect, as the main loop does
@@ -148,8 +171,49 @@ def export_gift(index: "UA.BundleIndex", catalog_dir: Path, out: Path, quality: 
             total += dest.stat().st_size
             found += 1
             print(f"{sp.m_Name}: {img.size[0]}x{img.size[1]} -> {rel}")
+        if path == GIFT_ITEM_ATLAS:
+            for name in wanted.keys() - done:
+                more = index.bundle_path(name)
+                if more and more not in bundles:
+                    bundles.append(more)
     if found != len(wanted):
         print(f"[WARN] gift: {found} of {len(wanted)} found")
+    return total
+
+
+SKILL_PX = 128
+
+
+def export_cardview(index: "UA.BundleIndex", catalog: dict, out: Path, quality: int) -> int:
+    """CardView's corner (GachaCardResultCell -> CardView.Initialize): each gacha card's skill icon (one sprite per
+    bundle) and the three moods' AP digit glyphs (each sheet's m_SpriteCharacterTable names them num_card_ap_<mood>_<d>;
+    glyph rects are bottom-up in the texture)."""
+    total, n = 0, 0
+    (out / "skill").mkdir(parents=True, exist_ok=True)
+    for sk in sorted({c["sk"] for c in catalog["cards"].values() if c.get("sk")}):
+        env = index.load_env(f"icon_skill_{sk:08d}")
+        sp = next(o.read() for o in env.objects if o.type.name == "Sprite")
+        img = sp.image.convert("RGBA").resize((SKILL_PX, SKILL_PX), Image.LANCZOS)
+        dest = out / "skill" / f"{sk}.webp"
+        img.save(dest, "WEBP", quality=quality, method=6)
+        total += dest.stat().st_size
+        n += 1
+    for mood in (1, 2, 3):
+        env = index.load_env(f"spriteasset_card_view_num_card_ap_{mood}")
+        mb = next(o for o in env.objects if o.type.name == "MonoBehaviour").read_typetree()
+        sheet = next(o for o in env.objects if o.type.name == "Texture2D").read().image.convert("RGBA")
+        for ch in mb["m_SpriteCharacterTable"]:
+            g = mb["m_SpriteGlyphTable"][ch["m_GlyphIndex"]]
+            digit = ch["m_Name"].rsplit("_", 1)[-1]
+            if not digit.isdigit():
+                continue
+            r = g["m_GlyphRect"]
+            crop = sheet.crop((r["m_X"], sheet.height - r["m_Y"] - r["m_Height"], r["m_X"] + r["m_Width"], sheet.height - r["m_Y"]))
+            dest = out / "skill" / f"ap_{mood}_{digit}.webp"
+            crop.save(dest, "WEBP", lossless=True)
+            total += dest.stat().st_size
+            n += 1
+    print(f"cardview: {n} files")
     return total
 
 
@@ -171,6 +235,8 @@ def main() -> None:
     # the run-time sprites' sizes, pivots and pixels per unit (anim-art/anim-art.json: {name: [w, h, px, py, ppu]})
     anim_geo: dict[str, list] = {}
     cards = json.loads(CARDS.read_text())
+    if not args.sets or "cardview" in args.sets:
+        total += export_cardview(index, catalog, out, args.quality)
     if not args.sets or "gift" in args.sets:
         total += export_gift(index, CATALOG.parent, out, args.quality)
     for name, items in sets(catalog, cards).items():

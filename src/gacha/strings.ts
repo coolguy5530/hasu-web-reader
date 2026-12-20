@@ -1,4 +1,4 @@
-import type { LimitedType } from "./catalog";
+import type { LimitedType, TicketSource } from "./catalog";
 import type { Kind } from "./listState";
 import { NAMES_EN } from "./listState";
 
@@ -68,7 +68,6 @@ export const STRINGS = {
     rates: "提供割合",
     history: "ガチャ履歴",
     exchange: "引き換え",
-    points: (n: number) => `引き換えPt. ${n.toLocaleString()}`,
     one: "1回",
     ten: (n: number) => `${n}回`,
     paidOnly: "有償SIsCa限定",
@@ -91,10 +90,14 @@ export const STRINGS = {
     resetSave: "記録をリセット",
     resetConfirm: "引いたカード・SIsCa・履歴をすべて消しますか？",
     switchLang: "English",
-    // confirm (TPopupGachaJewelConfirm)
-    confirmTitle: "確認",
-    confirmText: (cost: string, count: number) => `${cost}を使用して\nガチャを${count}回引きますか？`,
-    pull: "引く",
+    guaranteeMode: "UR以上確定モード",
+    guaranteeNote: "毎回UR・BR・LRが1枚以上（このサイトだけのモード）",
+    // confirm (TPopupGachaJewelConfirm; the game's texts: gacha_payment_confirm, gacha_popup_confirm_text_message_*)
+    confirmTitle: "ガチャ確認",
+    confirmSisca: (n: number, count: number, paid: boolean) =>
+      [`${n.toLocaleString()}SIsCaを消費して`, `ガチャを${count}回引きますか？`, ...(paid ? [] : ["※無償SIsCaから先に消費されます。"])],
+    confirmTicket: (count: number) => ["チケットを消費して", `ガチャを${count}回引きますか？`],
+    pull: "ガチャを引く",
     // result (GachaResultNewUI)
     resultTitle: "ガチャ結果",
     retry1: "もう1回引く",
@@ -105,21 +108,64 @@ export const STRINGS = {
     coins: (n: number) => `ペタルコイン+${n}`,
     lb: (n: number) => `解放Pt.+${n}`,
     gifts: "ギフトボーナス",
-    reached: (n: number) => `引き換えPt.が${n.toLocaleString()}に到達しました`,
-    toExchange: "引き換えへ",
+    // the reached popup (TPopupGachaExchangeReach; the game's own texts, TextManager)
+    reachTitle: "カード引き換えへ",
+    reachText: "引き換えPt.が貯まりました。\nカードを引き換えますか？\n(後からでも実行できます)",
+    reachGo: "カード引き換えへ",
     // rates (a webview in the game, not in the dump: drawn from its data)
     slots: (min: number, max: number) => (min === max ? `${min}枚目` : `${min}〜${max}枚目`),
     ratesNote: "ゲームではWebページで表示されていた内容を、データから表示しています。",
-    // exchange list (TPopupGachaExchangeList)
-    exchangeTitle: "引き換え一覧",
-    exchangeButton: "引き換える",
-    owned: "所持",
-    remaining: (n: number) => `残り${n}回`,
+    // pull-count prizes (GachaPrizePoints, TPopupGachaPrizeList, TPopupGachaPrizeReceivedDialog; TextManager)
+    prizeCount: "引いた回数",
+    prizeButton: "プライズ",
+    prizeTitle: "プライズ一覧",
+    prizeAt: (n: number) => `${n}回`,
+    prizeReceive: "受取",
+    prizeReceived: "受取済み",
+    prizeReady: "受け取れるプライズがあります",
+    receivedTitle: "プレゼント受取",
+    receivedText: "以下のプレゼントを受け取りました。",
+    // exchange list and confirm (TPopupGachaExchangeList, GachaExchangeListItem, TPopupGachaExchangeConfirm)
+    exchangeTitle: "引き換え対象カード",
+    exchangeCost: "必要引き換えPt.",
+    exchangeLeftTitle: "引き換え可能回数",
+    exchangeLeft: (n: number) => `あと${n}回`,
+    exchangeUnlimited: "無制限",
+    details: "詳細",
+    exchangeButton: "引き換え",
+    notOwned: "未所持",
+    exchangeConfirmTitle: "引き換えカード確認",
+    exchangeConfirmText: ["引き換えPt.を消費して", "を引き換えますか？"] as [string, string],
+    exchangePt: "引き換えPt.",
+    exchangeDo: "引き換える",
     historyEmpty: "まだガチャを引いていません",
     historyNote: (n: number) => `この端末に最新${n}件まで保存`,
     collectionCount: (n: number, total: number) => `${total}枚中${n}枚`,
     memberName: (_id: number, ja: string) => ja.replace(/\s+/g, ""),
     memberTip: (name: string, on: boolean) => (on ? `${name}の絞り込みを解除` : `${name}がピックアップのガチャ`),
+    // the select-ticket exchange (the shop's セレクトチケット交換所; the game's own texts: TextManager and the prefabs)
+    selectShop: "セレクトチケット交換所",
+    selectHistory: (ticket: string) => `セレクトチケット交換所：${ticket}`,
+    selectPick: "使用したいセレクトチケットを選択してください。",
+    selectHeld: "所持数 ",
+    selectChoose: "選択",
+    selectConfirmTitle: "セレクトチケット使用確認",
+    selectItem: "セレクトチケット",
+    selectSpend: (item: string) => `${item}を消費して`,
+    selectAsk: "を引き替えますか？",
+    selectOwnedNote: (pt: number) => ` ※所持済みカードのため、解放 Pt. ${pt}pt に変換されます。`,
+    // the simulator's own: taking tickets (the game gave them out; here they're free)
+    selectTake: "受け取る",
+    selectFromUnknown: "配布元はデータにありません",
+    selectFrom: (src: TicketSource, gacha: (id: number) => string) =>
+      src.k === "login" ? `ログインボーナス「${src.n}」${src.day}日目`
+      : src.k === "mission" ? `ミッション「${src.n}」`
+      : src.k === "grade" ? `グレード${src.v}の報酬`
+      : src.k === "class" ? `リズムゲーム クラス${src.n}（${["", "クリア回数", "累計スコア", "ハイスコア"][src.v ?? 0]}）`
+      : src.k === "chapter" ? `${src.n}のチャプターポイント${src.v?.toLocaleString()}pt`
+      : src.k === "prize" ? `「${gacha(src.g ?? 0)}」を${src.v}回引いた報酬`
+      : src.k === "exchange" ? `アイテム交換所（${src.n}×${src.v}）`
+      : src.k,
   },
   en: {
     title: "Gacha",
@@ -165,7 +211,6 @@ export const STRINGS = {
     rates: "Rates",
     history: "History",
     exchange: "Exchange",
-    points: (n: number) => `${n.toLocaleString()} pt`,
     one: "×1",
     ten: (n: number) => `×${n}`,
     paidOnly: "Paid SIsCa only",
@@ -188,8 +233,12 @@ export const STRINGS = {
     resetSave: "Reset everything",
     resetConfirm: "Clear the cards you've pulled, the SIsCa spent and the history?",
     switchLang: "日本語",
-    confirmTitle: "Confirm",
-    confirmText: (cost: string, count: number) => `Use ${cost}\nto pull ${count === 1 ? "once" : `${count} times`}?`,
+    guaranteeMode: "UR-or-better mode",
+    guaranteeNote: "At least one UR, BR or LR every pull (this site's own mode, not the game's)",
+    confirmTitle: "Confirm pull",
+    confirmSisca: (n: number, count: number, paid: boolean) =>
+      [`Spend ${n.toLocaleString()} SIsCa`, `to pull ${count === 1 ? "once" : `${count} times`}?`, ...(paid ? [] : ["Free SIsCa is spent first."])],
+    confirmTicket: (count: number) => ["Use tickets", `to pull ${count === 1 ? "once" : `${count} times`}?`],
     pull: "Pull",
     resultTitle: "Results",
     retry1: "Again",
@@ -200,19 +249,58 @@ export const STRINGS = {
     coins: (n: number) => `+${n} coins`,
     lb: (n: number) => `+${n} pt`,
     gifts: "Gift bonus",
-    reached: (n: number) => `You've reached ${n.toLocaleString()} exchange points`,
-    toExchange: "Exchange",
+    reachTitle: "Card exchange",
+    reachText: "You've saved up exchange points.\nExchange them for a card?\n(You can do it later too.)",
+    reachGo: "Exchange a card",
     slots: (min: number, max: number) => (min === max ? `Card ${min}` : `Cards ${min}–${max}`),
     ratesNote: "The game showed this on a web page; it's drawn here from its data.",
-    exchangeTitle: "Exchange",
+    prizeCount: "Pulls",
+    prizeButton: "Prizes",
+    prizeTitle: "Prizes",
+    prizeAt: (n: number) => `${n} pulls`,
+    prizeReceive: "Claim",
+    prizeReceived: "Claimed",
+    prizeReady: "A prize is ready",
+    receivedTitle: "Received",
+    receivedText: "You received:",
+    exchangeTitle: "Cards to exchange",
+    exchangeCost: "Points needed",
+    exchangeLeftTitle: "Exchanges left",
+    exchangeLeft: (n: number) => `${n}`,
+    exchangeUnlimited: "No limit",
+    details: "Details",
     exchangeButton: "Exchange",
-    owned: "Owned",
-    remaining: (n: number) => `${n} left`,
+    notOwned: "Not owned",
+    exchangeConfirmTitle: "Confirm exchange",
+    exchangeConfirmText: ["Spend exchange points", "to get this card?"] as [string, string],
+    exchangePt: "Exchange pt",
+    exchangeDo: "Exchange",
     historyEmpty: "No pulls yet",
     historyNote: (n: number) => `The last ${n} are kept on this device`,
     collectionCount: (n: number, total: number) => `${n} of ${total}`,
     memberName: (id: number, ja: string) => NAMES_EN[id] ?? ja,
     memberTip: (name: string, on: boolean) => (on ? `Stop filtering by ${name}` : `Banners featuring ${name}`),
+    selectShop: "Select ticket exchange",
+    selectHistory: (ticket: string) => `Select ticket exchange: ${ticket}`,
+    selectPick: "Pick the select ticket to use.",
+    selectHeld: "Held ",
+    selectChoose: "Pick",
+    selectConfirmTitle: "Use a select ticket",
+    selectItem: "Select ticket",
+    selectSpend: (item: string) => `Spend a ${item.toLowerCase()}`,
+    selectAsk: "to get this card?",
+    selectOwnedNote: (pt: number) => `You have this card: it becomes ${pt} limit break pt.`,
+    selectTake: "Take",
+    selectFromUnknown: "Where it came from isn't in the data",
+    selectFrom: (src: TicketSource, gacha: (id: number) => string) =>
+      src.k === "login" ? `Login bonus "${src.n}", day ${src.day}`
+      : src.k === "mission" ? `Mission "${src.n}"`
+      : src.k === "grade" ? `Grade ${src.v} reward`
+      : src.k === "class" ? `Rhythm game class ${src.n} (${["", "clears", "total score", "high score"][src.v ?? 0]})`
+      : src.k === "chapter" ? `${src.n}: ${src.v?.toLocaleString()} chapter points`
+      : src.k === "prize" ? `${src.v} pulls on "${gacha(src.g ?? 0)}"`
+      : src.k === "exchange" ? `Item exchange (${src.n} ×${src.v})`
+      : src.k,
   },
 };
 export type Strings = (typeof STRINGS)["ja"];

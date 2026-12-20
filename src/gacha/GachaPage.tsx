@@ -7,24 +7,34 @@ import { GAME_GRADIENT, Popup, RadioRow, SectionLabel } from "../components/Game
 import { formatD, jstDay, monthOfDay } from "../calendar/model";
 import { jstDate } from "../live/format";
 import {
-  bannerArt, cardArt, loadGachaDetail, loadGachaIndex, MEMBER_ORDER, topMedia, type GachaBanner, type GachaDetail, type GachaIndex, type LimitedType,
+  bannerArt, cardArt, loadGachaDetail, loadGachaIndex, loadSelectTickets, MEMBER_ORDER, topMedia, type GachaBanner, type GachaDetail,
+  type GachaIndex, type GachaPrize, type LimitedType, type SelectTicket,
 } from "./catalog";
 import {
   EMPTY, filterAndSort, fromUrl, isFiltering, KINDS, LIMITED, popupFiltering, searchText, toSearch, TOPS, type ListState, type MemberWant, type Tri,
 } from "./listState";
-import { drawPurchase } from "./rng";
-import { applyExchange, applyPull, emptySave, HISTORY_MAX, loadSave, pointsOf, storeSave, type GachaSave, type HistoryEntry, type PulledCard } from "./state";
+import { cryptoInt, drawPurchase } from "./rng";
+
+/** the rarities UR-or-better mode guarantees */
+const URISH_R = new Set(["UR", "BR", "LR"]);
+import { bannerFromPath, sharePath } from "./share";
+import { addItems, applyExchange, applyPull, applySelectTicket, emptySave, HISTORY_MAX, loadSave, pointsOf, receivePrize, storeSave, type GachaSave, type HistoryEntry, type PulledCard } from "./state";
 import { loadLang, storeLang, STRINGS, type Lang, type Strings } from "./strings";
 import { GameResult } from "./GameResult";
+import { ExchangeList } from "./GameExchange";
+import { PrizeList, PrizeReceived } from "./GamePrize";
+import { SelectTicketShop } from "./GameSelectTicket";
+import { PullConfirm } from "./GameConfirm";
 import { PhoneTop } from "./PhoneTop";
-import { gachaSound, useBgmLoading, useSoundOn } from "./sound";
+import { bgmPath, gachaSound, startBgm, useBgmLoading, useSoundOn } from "./sound";
 import { LoadingHub, NOW_LOADING, useLoadingTask } from "./loading";
+import { notePull, trackMedia } from "./telemetry";
 import { prefetchAnimation, prefetchPack } from "./anim/assets";
 
 // the pull animation (three.js), loaded at the first pull
 const GachaAnimation = lazy(() => import("./anim/GachaAnimation").then((m) => ({ default: m.GachaAnimation })));
 import { CardHoverLayer, CardViewer, cardHover } from "./CardViewer";
-import { HeaderPill, PointsRow, SelectButton, SwipeButton, TimePill, TopButton, type SelectButtonProps } from "./GameTop";
+import { HeaderPill, PointsRoot, SelectButton, SwipeButton, TimePill, TopButton, type SelectButtonProps } from "./GameTop";
 
 /**
  * The gacha simulator (#156, docs/gacha.md), laid out like Project SEKAI's gacha screen (ScreenLayerGachaSelect in
@@ -66,8 +76,15 @@ type Dialog =
   | { kind: "rates" }
   | { kind: "history" }
   | { kind: "exchange" }
+  /** the prize list, and the prize just received over it */
+  | { kind: "prizes"; received?: GachaPrize }
+  | { kind: "exchanging"; card: PulledCard; ownedBefore: Set<number> }
+  | { kind: "exchanged"; card: PulledCard }
   | { kind: "collection" }
-  | { kind: "menu" };
+  | { kind: "menu" }
+  // the select-ticket exchange (GameSelectTicket.tsx), with the simulator's own ticket list over it (`get`)
+  | { kind: "select" }
+  | { kind: "selectExchanging"; card: PulledCard; ownedBefore: Set<number> };
 
 interface PullButton {
   key: "one" | "ten" | "paid" | "ticket";
@@ -86,13 +103,6 @@ function buttonsOf(b: GachaBanner): PullButton[] {
   if (p.multi) out.push({ key: "ten", count: p.multi[1], cost: ["sisca", p.multi[0]] });
   if (p.ticket) out.push({ key: "ticket", count: p.ticket[2], cost: ["ticket", p.ticket[1], p.ticket[0]] });
   return out;
-}
-
-function costText(cost: HistoryEntry["cost"], t: Strings): string {
-  const [kind, n] = cost;
-  if (kind === "ticket") return `${t.ticket}×${n}`;
-  if (kind === "exchange") return t.points(n);
-  return `${kind === "paid" ? t.paidOnly : t.sisca} ${n.toLocaleString()}`;
 }
 
 /** "2023.05.20 – 06.01", Japan time (the year again only when it changes). */
@@ -118,7 +128,7 @@ export default function GachaPage() {
   const [attempt, setAttempt] = useState(0);
   const initial = useMemo(() => fromUrl(location.search), []);
   const [state, setState] = useState<ListState>(initial.state);
-  const [selected, setSelected] = useState<number | null>(initial.g);
+  const [selected, setSelected] = useState<number | null>(bannerFromPath(location.pathname) ?? initial.g);
   const [lang, setLang] = useState<Lang>(loadLang);
   const t = STRINGS[lang];
   const [stripOpen, setStripOpen] = useState(loadStripOpen);
@@ -126,6 +136,22 @@ export default function GachaPage() {
   const [listOpen, setListOpen] = useState(false);
   const [searching, setSearching] = useState(!!initial.state.q);
   const [dialog, setDialog] = useState<Dialog | null>(null);
+  // UR-or-better mode (the simulator's own): saved on the device
+  const [guarantee, setGuaranteeState] = useState(() => {
+    try {
+      return localStorage.getItem("gacha:guarantee") === "1";
+    } catch {
+      return false;
+    }
+  });
+  const setGuarantee = (on: boolean) => {
+    setGuaranteeState(on);
+    try {
+      localStorage.setItem("gacha:guarantee", on ? "1" : "0");
+    } catch {
+      // private mode: for this page only
+    }
+  };
   const [save, setSave] = useState<GachaSave>(loadSave);
   const [detail, setDetail] = useState<GachaDetail | null>(null);
   // a card opened big (CardViewer), over whatever is on screen
@@ -141,6 +167,32 @@ export default function GachaPage() {
     setError(null);
     loadGachaIndex().then(setIndex, (e) => setError(String(e)));
   }, [attempt]);
+  // the select tickets: loaded when something needs them (the menu, the history, the exchange), so a shared link that
+  // only looks at a banner doesn't fetch them; a failed load is tried again the next time
+  const [tickets, setTickets] = useState<SelectTicket[] | null>(null);
+  const [ticketTry, setTicketTry] = useState(0);
+  const wantTickets = dialog?.kind === "menu" || dialog?.kind === "history" || dialog?.kind === "select";
+  useEffect(() => {
+    if (!wantTickets || tickets) return;
+    let live = true;
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    loadSelectTickets().then(
+      (f) => live && setTickets(f.tickets),
+      () => {
+        if (live) retry = setTimeout(() => setTicketTry((n) => n + 1), 3000);
+      },
+    );
+    return () => {
+      live = false;
+      clearTimeout(retry);
+    };
+  }, [wantTickets, tickets, ticketTry]);
+  // a save that received a prize before prizes kept their items (PR #294): its tickets, once
+  useEffect(() => {
+    if (!tickets || save.prizeItems) return;
+    const owed: [number, number][] = tickets.flatMap((tk) => (tk.from ?? []).filter((src) => src.p && src.p in save.prizes).map((): [number, number] => [tk.item, 1]));
+    setSave((s) => ({ ...addItems(s, owed), prizeItems: 1 }));
+  }, [tickets, save.prizeItems, save.prizes]);
   useEffect(() => storeSave(save), [save]);
   useEffect(() => {
     try {
@@ -168,9 +220,10 @@ export default function GachaPage() {
     };
   }, [banner]);
 
-  // the address follows (replaced, not pushed: Back leaves the page rather than stepping through banners)
+  // the address follows (replaced, not pushed: Back leaves the page rather than stepping through banners), the banner
+  // as its own page, gacha/<id>.html, whose link preview shows it
   useEffect(() => {
-    const url = `${location.pathname}${toSearch(state, banner?.id ?? selected)}${location.hash}`;
+    const url = `${sharePath(import.meta.env.BASE_URL, banner?.id ?? selected)}${toSearch(state, null)}${location.hash}`;
     if (url !== `${location.pathname}${location.search}${location.hash}`) history.replaceState(history.state, "", url);
   }, [state, banner, selected]);
 
@@ -180,7 +233,26 @@ export default function GachaPage() {
     setLang(next);
   }, [lang]);
 
-  // the strip keeps the banner on screen in view
+  // on a wide screen the popups centre on the game's frame, not the window: its centre as --gacha-popup-x on the page
+  // (GameDialog and the exchange's popups shift by it); the strip's slide moves the frame, so it's measured again after
+  const rootRef = useRef<HTMLDivElement>(null);
+  const frameRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const root = rootRef.current;
+    if (!root) return;
+    const measure = () => {
+      const f = frameRef.current?.getBoundingClientRect();
+      if (wide && f) root.style.setProperty("--gacha-popup-x", `${f.left + f.width / 2}px`);
+      else root.style.removeProperty("--gacha-popup-x");
+    };
+    measure();
+    const id = setTimeout(measure, 350);
+    return () => clearTimeout(id);
+  });
+
+  // which way the last prev / next went (the frame slides the next banner in from that side), 0 for a pick from the list
+  const slide = useRef(0);
+  // the strip keeps the banner on screen in view: a step glides it to the middle, anything else jumps there if it's off
   const stripRef = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     // the list alone (scrollIntoView would scroll the page's fixed frame too)
@@ -188,10 +260,15 @@ export default function GachaPage() {
     const el = list?.querySelector<HTMLElement>(`[data-g="${banner?.id}"]`);
     if (!list || !el) return;
     const top = el.offsetTop - list.offsetTop;
-    if (top < list.scrollTop || top + el.offsetHeight > list.scrollTop + list.clientHeight) {
-      list.scrollTo({ top: top - (list.clientHeight - el.offsetHeight) / 2 });
-    }
+    const middle = top - (list.clientHeight - el.offsetHeight) / 2;
+    if (slide.current) list.scrollTo({ top: middle, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+    else if (top < list.scrollTop || top + el.offsetHeight > list.scrollTop + list.clientHeight) list.scrollTo({ top: middle });
   }, [banner, stripOpen, shown, listOpen]);
+  // the slide is for the step that set it
+  useEffect(() => {
+    const id = setTimeout(() => (slide.current = 0), 400);
+    return () => clearTimeout(id);
+  }, [banner]);
 
   // GachaTopUI.OnButtonPrevBanner / OnButtonNextBanner, over the strip's order
   const step = useCallback(
@@ -199,6 +276,7 @@ export default function GachaPage() {
       if (!banner || !shown.length) return;
       const i = shown.findIndex((b) => b.id === banner.id);
       const next = shown[(i < 0 ? 0 : i + d + shown.length) % shown.length];
+      slide.current = d;
       setSelected(next.id);
     },
     [banner, shown],
@@ -210,7 +288,8 @@ export default function GachaPage() {
       // a card viewer on top handles its own Escape (closing just itself, not the result under it)
       if (viewCard) return;
       if (dialog) {
-        if (e.key === "Escape") setDialog(null);
+        // a ticket's card reveal goes back to the exchange
+        if (e.key === "Escape") setDialog(dialog.kind === "selectExchanging" ? { kind: "select" } : null);
         return;
       }
       if (e.key === "ArrowUp" || e.key === "ArrowLeft") step(-1);
@@ -226,7 +305,7 @@ export default function GachaPage() {
     (button: PullButton) => {
       if (!index || !banner || !detail) return;
       const before = pointsOf(save, banner);
-      let drawn = drawPurchase(detail, button.count, banner.price.gift);
+      let drawn = drawPurchase(detail, button.count, banner.price.gift, cryptoInt, guarantee ? (s) => URISH_R.has(index.cards[s]?.r) : undefined);
       if (FORCE && index.cards[FORCE]) drawn = drawn.map((d, i) => (i === drawn.length - 1 ? { ...d, series: FORCE } : d));
       const r = applyPull(save, index, banner, detail, drawn, button.cost);
       setSave(r.save);
@@ -237,9 +316,10 @@ export default function GachaPage() {
       const reached = notice > 0 && after >= (Math.floor(before / notice) + 1) * notice ? Math.floor(after / notice) * notice : null;
       // the pull animation first (three.js loads then), then the result
       const ownedBefore = new Set(Object.keys(save.owned).map(Number));
+      notePull(r.cards.length);
       setDialog({ kind: "anim", button, cards: r.cards, reached, points: banner.exchange ? [before, after] : null, ownedBefore });
     },
-    [index, banner, detail, save],
+    [index, banner, detail, save, guarantee],
   );
 
   // the pull animation's shared files once the page is up; the banner's pack when its confirm opens (anim/assets.ts)
@@ -250,15 +330,22 @@ export default function GachaPage() {
   useEffect(() => {
     if (confirmBanner) prefetchPack(confirmBanner);
   }, [confirmBanner]);
+  // a banner's own pull BGM once it's on screen, as prefetchAnimation fetches the default (1–2.8 MB: by the confirm it
+  // would still be loading on a phone)
+  const bannerBgm = banner?.startBgm;
+  useEffect(() => {
+    if (bannerBgm && gachaSound.on) gachaSound.preload([bgmPath(startBgm(bannerBgm))]);
+  }, [bannerBgm]);
 
   // BgmPlayManager: the top screen's BGM, the result's, and during the animation its own (GachaAnimation). Browsers
   // start sound only from a tap, so it begins with the first one (gachaSound.unlock).
   const bgmRef = useRef("bgm_gacha_home_0001");
   useEffect(() => {
     const k = dialog?.kind;
-    if (k === "anim") return;
-    if (k === "result") bgmRef.current = "bgm_gacha_result_0001";
-    else if (!k) bgmRef.current = "bgm_gacha_home_0001";
+    if (k === "anim" || k === "exchanging" || k === "selectExchanging") return;
+    if (k === "result" || k === "exchanged") bgmRef.current = "bgm_gacha_result_0001";
+    // the exchange list is the top screen's, even from the result's reached popup (OnGoTopToExchange: SetPhase(Top))
+    else if (!k || k === "exchange") bgmRef.current = "bgm_gacha_home_0001";
     gachaSound.playBgm(bgmRef.current);
   }, [dialog?.kind]);
 
@@ -290,7 +377,7 @@ export default function GachaPage() {
     <OpenCard.Provider value={setViewCard}>
     <LoadingHub>
     <BgmLoading />
-    <div className="fixed inset-0 overflow-hidden bg-black text-fg" lang={lang} onPointerDown={() => gachaSound.unlock()}>
+    <div ref={rootRef} className="fixed inset-0 overflow-hidden bg-black text-fg" lang={lang} onPointerDown={() => gachaSound.unlock()}>
       {banner && wide && <Backdrop banner={banner} live />}
       {/* a phone: the game's own top screen (PhoneTop), the banner carousel and all; a wider screen: the strip of banners
           beside the game's portrait frame */}
@@ -419,9 +506,15 @@ export default function GachaPage() {
         <div className="absolute inset-y-0 right-0 flex justify-center gap-[clamp(16px,3vw,48px)] px-4 transition-[left] duration-300" style={{ left: stripOpen ? STRIP_W : "0px" }}>
           {/* the game's portrait frame at the height of the screen, its parts in canvas units scaled by height (the gacha
               canvas's CanvasScaler: 1080 × 1920, match height) */}
-          <div className="relative h-full shrink-0 overflow-hidden shadow-2xl" style={{ aspectRatio: String(FRAME_ASPECT), maxWidth: panel ? undefined : "100%" }}>
-            <TopBackground banner={banner} />
-            <GameTopScreen {...topProps} u={Math.min(view.h / 1920, (view.w - stripPx - 32) / 1080)} />
+          <div ref={frameRef} className="relative h-full shrink-0 overflow-hidden shadow-2xl" style={{ aspectRatio: String(FRAME_ASPECT), maxWidth: panel ? undefined : "100%" }}>
+            {/* a step slides the next banner in from the side it came from */}
+            <div
+              key={banner.id}
+              className={`absolute inset-0 ${slide.current > 0 ? "motion-safe:animate-[gachaSlideFromRight_320ms_ease-out_both]" : slide.current < 0 ? "motion-safe:animate-[gachaSlideFromLeft_320ms_ease-out_both]" : ""}`}
+            >
+              <TopBackground banner={banner} />
+              <GameTopScreen {...topProps} u={Math.min(view.h / 1920, (view.w - stripPx - 32) / 1080)} />
+            </div>
           </div>
           {panel && <InfoPanel banner={banner} index={index} t={t} onCard={setViewCard} />}
         </div>
@@ -442,21 +535,16 @@ export default function GachaPage() {
         />
       )}
       {dialog?.kind === "confirm" && banner && (
-        <GameDialog title={t.confirmTitle} onClose={() => setDialog(null)} t={t}
-          footer={
-            <>
-              <GameButton onClick={() => setDialog(null)}>{t.cancel}</GameButton>
-              <GameButton primary onClick={() => pull(dialog.button)} disabled={!detail}>
-                {t.pull}
-              </GameButton>
-            </>
-          }
-        >
-          <p className="whitespace-pre-line py-4 text-center font-jp text-sm leading-relaxed">{t.confirmText(costText(dialog.button.cost, t), dialog.button.count)}</p>
-          <p className="pb-2 text-center font-jp text-xs text-white/60">
-            {t.spent}: {save.sisca.toLocaleString()} → {(save.sisca + (dialog.button.cost[0] === "ticket" ? 0 : dialog.button.cost[1])).toLocaleString()}
-          </p>
-        </GameDialog>
+        <PullConfirm
+          cost={dialog.button.cost}
+          count={dialog.button.count}
+          points={banner.exchange ? pointsOf(save, banner) : null}
+          ready={!!detail}
+          note={guarantee ? t.guaranteeMode : undefined}
+          t={t}
+          onCancel={() => setDialog(null)}
+          onPull={() => detail && pull(dialog.button)}
+        />
       )}
       {dialog?.kind === "anim" && banner && index && (
         <Suspense fallback={<AnimationLoading />}>
@@ -485,22 +573,95 @@ export default function GachaPage() {
         />
       )}
       {dialog?.kind === "rates" && detail && index && <RatesDialog detail={detail} index={index} t={t} onClose={() => setDialog(null)} />}
-      {dialog?.kind === "history" && index && <HistoryDialog save={save} index={index} t={t} onClose={() => setDialog(null)} />}
+      {dialog?.kind === "history" && index && <HistoryDialog save={save} index={index} tickets={tickets} t={t} onClose={() => setDialog(null)} />}
       {dialog?.kind === "exchange" && banner && detail && index && (
-        <ExchangeDialog
+        <ExchangeList
           banner={banner}
           detail={detail}
           index={index}
           save={save}
           t={t}
           onClose={() => setDialog(null)}
+          viewer={(p) => <CardViewer {...p} lang={lang} save={save} titles={titles} gachaHref={(g) => `?g=${g}`} />}
           onExchange={(entry) => {
+            // GachaSceneController.ExchangeDirection: the popups close, the card's reveal plays alone
+            // (PlayCardAnimation: no pack) and the result comes up with OK alone
             const r = applyExchange(save, index, banner, entry);
-            if (r) setSave(r.save);
+            if (r) {
+              setSave(r.save);
+              setDialog({ kind: "exchanging", card: r.card, ownedBefore: new Set(Object.keys(save.owned).map(Number)) });
+            }
           }}
         />
       )}
+      {dialog?.kind === "prizes" && banner && detail?.id === banner.id && detail.prizes && (
+        <PrizeList
+          banner={banner}
+          prizes={detail.prizes}
+          save={save}
+          t={t}
+          onClose={() => setDialog(null)}
+          onReceive={(prize) => {
+            const next = receivePrize(save, banner, prize);
+            if (next) {
+              setSave(next);
+              setDialog({ kind: "prizes", received: prize });
+            }
+          }}
+        />
+      )}
+      {dialog?.kind === "prizes" && dialog.received && <PrizeReceived prize={dialog.received} t={t} onClose={() => setDialog({ kind: "prizes" })} />}
+      {dialog?.kind === "exchanging" && banner && index && (
+        <Suspense fallback={<AnimationLoading />}>
+          <GachaAnimation
+            bannerId={banner.id}
+            cards={[dialog.card]}
+            index={index}
+            ownedBefore={dialog.ownedBefore}
+            t={t}
+            cardOnly
+            onDone={() => setDialog({ kind: "exchanged", card: dialog.card })}
+          />
+        </Suspense>
+      )}
+      {dialog?.kind === "exchanged" && index && (
+        <GameResult cards={[dialog.card]} index={index} t={t} points={null} reached={null} onTop={() => setDialog(null)} onCard={setViewCard} />
+      )}
       {dialog?.kind === "collection" && index && <CollectionDialog save={save} index={index} t={t} onClose={() => setDialog(null)} />}
+      {dialog?.kind === "select" && index && tickets && (
+        <SelectTicketShop
+          tickets={tickets}
+          index={index}
+          save={save}
+          t={t}
+          onClose={() => setDialog(null)}
+          gachaTitle={(g) => titles.get(g) ?? String(g)}
+          onTake={(tk) => setSave((s) => addItems(s, [[tk.item, 1]]))}
+          viewer={(p) => <CardViewer {...p} lang={lang} save={save} titles={titles} gachaHref={(g) => `?g=${g}`} />}
+          onExchange={(ticket, series) => {
+            const r = applySelectTicket(save, index.cards[series], ticket, series);
+            if (r) {
+              setSave(r.save);
+              setDialog({ kind: "selectExchanging", card: r.card, ownedBefore: new Set(Object.keys(save.owned).map(Number)) });
+            }
+          }}
+        />
+      )}
+      {dialog?.kind === "select" && !tickets && <TicketsLoading />}
+      {dialog?.kind === "selectExchanging" && banner && index && (
+        // CardExchangAsync: the card's reveal alone (PlayCardAnimation), then both popups close: back to the tickets
+        <Suspense fallback={<AnimationLoading />}>
+          <GachaAnimation
+            bannerId={banner.id}
+            cards={[dialog.card]}
+            index={index}
+            ownedBefore={dialog.ownedBefore}
+            t={t}
+            cardOnly
+            onDone={() => setDialog({ kind: "select" })}
+          />
+        </Suspense>
+      )}
       <CardHoverLayer lang={lang} />
       {viewCard && (
         <CardViewer
@@ -519,7 +680,19 @@ export default function GachaPage() {
             <div className="flex justify-between py-1"><span className="text-white/70">{t.petal}</span><span className="tabular-nums">{save.petal.toLocaleString()}</span></div>
             <MenuItem onClick={() => setDialog({ kind: "collection" })}>{t.collection}</MenuItem>
             <MenuItem onClick={() => setDialog({ kind: "history" })}>{t.history}</MenuItem>
+            <MenuItem onClick={() => setDialog({ kind: "select" })}>{t.selectShop}</MenuItem>
             <MenuItem onClick={toggleLang}>{t.switchLang}</MenuItem>
+            <MenuItem onClick={() => setGuarantee(!guarantee)}>
+              <span className="flex items-center justify-between gap-3">
+                <span>
+                  {t.guaranteeMode}
+                  <span className="block text-[11px] text-white/55">{t.guaranteeNote}</span>
+                </span>
+                <span role="switch" aria-checked={guarantee} className={`relative h-5 w-9 shrink-0 rounded-full transition ${guarantee ? "bg-action-gradient" : "bg-white/20"}`}>
+                  <span className={`absolute top-0.5 h-4 w-4 rounded-full bg-white transition-all ${guarantee ? "left-[18px]" : "left-0.5"}`} />
+                </span>
+              </span>
+            </MenuItem>
             <MenuItem
               onClick={() => {
                 if (confirm(t.resetConfirm)) {
@@ -593,6 +766,12 @@ const BannerList = ({ banners, selected, onSelect, t, scrollRef }: {
 );
 
 /** While the pull animation's code arrives: the white it loads behind, and the pill. */
+/** The select-ticket exchange waiting for its data: the loading pill over the screen as it was. */
+function TicketsLoading() {
+  useLoadingTask("tickets", true, null, NOW_LOADING);
+  return null;
+}
+
 function AnimationLoading() {
   useLoadingTask("pull-code", true, null, NOW_LOADING);
   return <div className="absolute inset-0 z-30 bg-white" />;
@@ -629,11 +808,14 @@ function TopBackground({ banner }: { banner: GachaBanner }) {
   const [ready, setReady] = useState<string | null>(null);
   const src = assetUrl(media.url);
   useLoadingTask("top", ready !== src, null, NOW_LOADING);
+  // the load reports: a movie or still that failed, or that a banner switch left before it showed (telemetry.ts)
+  const track = useMemo(() => trackMedia(src), [src]);
+  useEffect(() => () => track.leave(), [track]);
   const cls = `absolute inset-0 h-full w-full object-cover transition-opacity duration-500 ${ready === src ? "opacity-100" : "opacity-0"}`;
   return media.kind === "movie" ? (
-    <video key={src} src={src} muted autoPlay loop playsInline preload="auto" onCanPlay={() => setReady(src)} className={cls} />
+    <video key={src} src={src} muted autoPlay loop playsInline preload="auto" onCanPlay={() => (track.shown(), setReady(src))} onError={track.failed} className={cls} />
   ) : (
-    <img key={src} src={src} alt="" onLoad={() => setReady(src)} className={cls} />
+    <img key={src} src={src} alt="" onLoad={() => (track.shown(), setReady(src))} onError={track.failed} className={cls} />
   );
 }
 
@@ -643,7 +825,7 @@ interface TopProps {
   save: GachaSave;
   t: Strings;
   onButton: (b: PullButton) => void;
-  onOpen: (kind: "rates" | "history" | "exchange" | "menu") => void;
+  onOpen: (kind: "rates" | "history" | "exchange" | "prizes" | "menu") => void;
   onStep: (d: number) => void;
 }
 
@@ -695,9 +877,9 @@ function GameTopScreen({ banner, detail, save, t, onButton, onOpen, onStep, u }:
       </div>
       {/* Body/Bottom: PointsRoot over the select buttons (GroupNormalGachaButtons, 880 wide) */}
       <div className="absolute inset-x-0 flex flex-col items-center" style={{ bottom: `calc(env(safe-area-inset-bottom) + ${30 * u}px)`, gap: 16 * u }}>
-        {banner.exchange && (
+        {(banner.exchange || banner.prize) && (
           <div className="pointer-events-auto">
-            <PointsRow u={u} points={pointsOf(save, banner)} onExchange={() => onOpen("exchange")} t={t} />
+            <PointsRoot u={u} banner={banner} detail={detail} save={save} t={t} onOpen={onOpen} />
           </div>
         )}
         <div className="pointer-events-auto flex justify-center">
@@ -803,6 +985,8 @@ function GameDialog({ title, children, footer, onClose, t, wide }: { title: stri
         aria-modal="true"
         aria-label={title}
         onClick={(e) => e.stopPropagation()}
+        // centred on the game's frame where the page says where it is (--gacha-popup-x), else on the window
+        style={{ transform: "translateX(calc(var(--gacha-popup-x, 50vw) - 50vw))" }}
         className={`flex max-h-full w-full flex-col overflow-hidden rounded-2xl border border-slate-700 bg-[#111723] text-white shadow-2xl outline-none ${wide ? "max-w-xl" : "max-w-sm"}`}
       >
         <div className={`relative flex items-center justify-center overflow-hidden py-2.5 ${GAME_GRADIENT}`}>
@@ -920,8 +1104,9 @@ function RatesDialog({ detail, index, t, onClose }: { detail: GachaDetail; index
 }
 
 /** TPopupGachaHistory, from this device's record. */
-function HistoryDialog({ save, index, t, onClose }: { save: GachaSave; index: GachaIndex; t: Strings; onClose: () => void }) {
+function HistoryDialog({ save, index, tickets, t, onClose }: { save: GachaSave; index: GachaIndex; tickets: SelectTicket[] | null; t: Strings; onClose: () => void }) {
   const titles = useMemo(() => new Map(index.banners.map((b) => [b.id, b.title])), [index]);
+  const ticketNames = useMemo(() => new Map(tickets?.map((tk) => [tk.id, tk.name]) ?? []), [tickets]);
   return (
     <GameDialog title={t.history} onClose={onClose} t={t} wide footer={<GameButton onClick={onClose}>{t.close}</GameButton>}>
       {save.history.length === 0 ? (
@@ -932,7 +1117,7 @@ function HistoryDialog({ save, index, t, onClose }: { save: GachaSave; index: Ga
           {save.history.map((h, i) => (
             <section key={i} className="border-b border-white/10 py-2 last:border-0">
               <div className="flex items-baseline justify-between gap-2 font-jp text-[11px] text-white/60">
-                <span className="truncate">{titles.get(h.g) ?? h.g}</span>
+                <span className="truncate">{h.st ? t.selectHistory(ticketNames.get(h.st) ?? String(h.st)) : (titles.get(h.g) ?? h.g)}</span>
                 <span className="shrink-0 tabular-nums">{new Date(h.at).toLocaleString()}</span>
               </div>
               {h.cards.map(([s, isNew], j) => (
@@ -942,52 +1127,6 @@ function HistoryDialog({ save, index, t, onClose }: { save: GachaSave; index: Ga
           ))}
         </>
       )}
-    </GameDialog>
-  );
-}
-
-/** TPopupGachaExchangeList: the exchange point's cards (exchangepointrate) at their prices, LimitedCount times each. */
-function ExchangeDialog({ banner, detail, index, save, t, onClose, onExchange }: {
-  banner: GachaBanner;
-  detail: GachaDetail;
-  index: GachaIndex;
-  save: GachaSave;
-  t: Strings;
-  onClose: () => void;
-  onExchange: (entry: { card: number; price: number }) => void;
-}) {
-  const points = pointsOf(save, banner);
-  const id = banner.exchange?.[0];
-  return (
-    <GameDialog title={t.exchangeTitle} onClose={onClose} t={t} wide footer={<GameButton onClick={onClose}>{t.close}</GameButton>}>
-      <p className="py-1 text-right font-jp text-xs tabular-nums">{t.points(points)}</p>
-      {detail.exchange.map((e) => {
-        const used = save.exchanged[`${id}:${e.card}`] ?? 0;
-        const left = e.limit ? e.limit - used : null;
-        const can = points >= e.price && (left === null || left > 0);
-        return (
-          <CardLine
-            key={e.card}
-            series={e.card}
-            index={index}
-            t={t}
-            extra={
-              <span className="flex shrink-0 items-center gap-1.5">
-                {String(e.card) in save.owned && <span className="text-[10px] text-white/50">{t.owned}</span>}
-                {left !== null && <span className="text-[10px] text-white/50">{t.remaining(left)}</span>}
-                <button
-                  type="button"
-                  disabled={!can}
-                  onClick={() => onExchange(e)}
-                  className={`rounded-full px-2.5 py-1 font-jp text-[11px] font-bold text-white disabled:opacity-40 ${GAME_GRADIENT} ${FOCUS}`}
-                >
-                  {e.price}pt
-                </button>
-              </span>
-            }
-          />
-        );
-      })}
     </GameDialog>
   );
 }
@@ -1005,3 +1144,4 @@ function CollectionDialog({ save, index, t, onClose }: { save: GachaSave; index:
     </GameDialog>
   );
 }
+

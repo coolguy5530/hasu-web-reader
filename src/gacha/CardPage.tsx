@@ -1,0 +1,775 @@
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { ArrowLeft, ChevronLeft, ChevronRight, Expand, Pause, Play, RotateCw, Sparkles, X } from "lucide-react";
+import { assetUrl } from "../remoteAssets";
+import { GameRange } from "../components/GameRange";
+import { MemberBadge } from "../components/MemberBadge";
+import type { GachaIndex } from "./catalog";
+import { NAMES_EN } from "./listState";
+import { CardCorner } from "./CardCorner";
+import { frameOf, fullArt, getMovie, homeFor, homeMovie, RARITY_ORDER, RARITY_TEXT, thumb, thumbTrained, type CardEntry, type CardsFile } from "./cards";
+import { isVertical, Segmented } from "./CardViewer";
+import { gachaSound } from "./sound";
+import {
+  apAt,
+  englishAt,
+  loadCardDetail,
+  memberSymbol,
+  moodIcon,
+  skillIcon,
+  skillLevels,
+  statAt,
+  styleIcon,
+  textAt,
+  textParts,
+  trainingMovie,
+  voiceUrl,
+  type CardDetail,
+  type CardSkill,
+} from "./cardDetail";
+import type { GachaSave } from "./state";
+import { STRINGS, type Lang } from "./strings";
+
+/**
+ * A card's own page (cards.html?c=<series>, #156, docs/card-viewer.md): the art before / after training and its
+ * movies, what the card is, its stats at any level of each training stage, its skills in both game modes at any skill
+ * level, its voice lines, how it was given out, and the member's other cards. Prev / next step through the list as
+ * it's filtered (arrow keys; a swipe on the art).
+ */
+
+const FOCUS = "focus-visible:outline focus-visible:outline-2 focus-visible:outline-action";
+
+export const PAGE_TEXT = {
+  ja: {
+    back: "カード一覧", prev: "前のカード", next: "次のカード", zoom: "拡大", close: "閉じる", rotate: "回転",
+    before: "特訓前", after: "特訓後", art: "イラスト", home: "ホーム", show: "表示", version: "特訓", get: "獲得演出", training: "特訓演出",
+    stage: (e: number) => (e === 0 ? "特訓前" : `${e}回`), stageLong: (e: number) => (e === 0 ? "特訓前" : `特訓${e}回`), stats: "ステータス", level: "Lv.", skillLevel: "スキルLv.",
+    stat: ["スマイル", "ピュア", "クール", "メンタル"],
+    styles: ["", "パフォーマー", "ムードメーカー", "チアリーダー", "トリックスター"],
+    moods: ["", "ハッピー", "ニュートラル", "メロウ"],
+    skills: "スキル", sis: "スクールアイドルステージ", rg: "リズムゲーム",
+    sisKinds: ["スペシャルアピール", "スキル", "特性"], rgKinds: ["センタースキル", "スキル", "センター特性"], ex: "EXスペシャルアピール",
+    none: "なし", voices: "ボイス", play: "再生", stop: "停止",
+    voiceName: (cue: string, name: string | null) =>
+      name ?? ({ gacha_0001: "ガチャ 1", gacha_0002: "ガチャ 2", training_0001: "特訓", message_0001: "ボイスメッセージ", spappeal_0101: "スペシャルアピール発動 2", spduet_0101: "デュエット" } as Record<string, string>)[cue] ?? cue,
+    obtain: "入手", firstGacha: "初登場", firstGachaText: (d: string) => `${d} のガチャ`, featured: "ピックアップされたガチャ", pool: "排出されたガチャ",
+    morePool: (n: number) => `ほか ${n} 件のガチャで排出`, gp: "GP PRIZE交換", gpCost: (n: number, from: string) => `GP PRIZE交換チケット ×${n}（${from}〜）`,
+    tickets: "セレクトチケット", moreTickets: (n: number) => `ほか ${n} 件`, noSource: "入手方法はデータにありません",
+    pulled: (d: string) => `${d}にガチャで獲得`, notPulled: "まだガチャで引いていません",
+    memberCards: (n: string) => `${n}のカード`, all: "すべて見る", loading: "読み込み中…", failed: "読み込めませんでした", retry: "再読み込み",
+    credit: null as ReactNode,
+  },
+  en: {
+    back: "Cards", prev: "Previous card", next: "Next card", zoom: "Full screen", close: "Close", rotate: "Rotate",
+    before: "Before training", after: "After training", art: "Art", home: "Home", show: "Show", version: "Training", get: "Get movie", training: "Training movie",
+    stage: (e: number) => (e === 0 ? "Untrained" : `×${e}`), stageLong: (e: number) => (e === 0 ? "Untrained" : `Trained ×${e}`), stats: "Stats", level: "Lv.", skillLevel: "Skill Lv.",
+    stat: ["Smile", "Pure", "Cool", "Mental"],
+    styles: ["", "Performer", "Moodmaker", "Cheerleader", "Trickstar"],
+    moods: ["", "Happy", "Neutral", "Mellow"],
+    skills: "Skills", sis: "School Idol Stage", rg: "Rhythm game",
+    sisKinds: ["Special appeal", "Skill", "Trait"], rgKinds: ["Center skill", "Skill", "Center trait"], ex: "EX special appeal",
+    none: "None", voices: "Voices", play: "Play", stop: "Stop",
+    voiceName: (cue: string, _name: string | null) =>
+      ({ gacha_0001: "Gacha 1", gacha_0002: "Gacha 2", livestart_0001: "Live start", skill_0001: "Skill", spappeal_0001: "Special appeal", spappeal_0101: "Special appeal 2", spduet_0101: "Duet", training_0001: "Training", message_0001: "Voice message" } as Record<string, string>)[cue] ?? cue,
+    obtain: "How to get", firstGacha: "First out", firstGachaText: (d: string) => `in a gacha on ${d}`, featured: "Featured on", pool: "In the pool of",
+    morePool: (n: number) => `in ${n} more gachas`, gp: "GP PRIZE exchange", gpCost: (n: number, from: string) => `${n} GP PRIZE tickets (from ${from})`,
+    tickets: "Select tickets", moreTickets: (n: number) => `${n} more`, noSource: "How it was given out isn't in the data",
+    pulled: (d: string) => `Pulled in the gacha ${d}`, notPulled: "Not pulled in the gacha yet",
+    memberCards: (n: string) => `${n}'s cards`, all: "See all", loading: "Loading…", failed: "Couldn't load this card", retry: "Try again",
+    credit: (
+      <>
+        English skill text from{" "}
+        <a href="https://kachagain.com/linklike/cards.php" target="_blank" rel="noreferrer" className="text-action underline underline-offset-2">
+          kachagain
+        </a>
+        , with the game's numbers.
+      </>
+    ) as ReactNode,
+  },
+};
+
+type MediaKind = "art" | "home" | "get" | "training";
+
+const STAT_COLOR = ["#ff7eb3", "#6fdca0", "#73b9ff", "#c2a3ff"];
+
+export function CardPage({ series, cards, index, lang, save, list, onBack, onOpen, onMember, gachaHref, header }: {
+  series: number;
+  cards: CardsFile;
+  index: GachaIndex | null;
+  lang: Lang;
+  save?: GachaSave;
+  /** the list as filtered, for prev / next */
+  list: number[];
+  onBack: () => void;
+  onOpen: (series: number) => void;
+  /** the list filtered to a member */
+  onMember: (member: number) => void;
+  gachaHref: (g: number) => string;
+  /** the language button and anything else for the header's right end */
+  header?: ReactNode;
+}) {
+  const p = PAGE_TEXT[lang];
+  const card = cards.cards[series];
+  const [detail, setDetail] = useState<CardDetail | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const [after, setAfter] = useState(false);
+  const [media, setMedia] = useState<MediaKind>("art");
+  const [zoom, setZoom] = useState(false);
+  const [stageIdx, setStageIdx] = useState(-1);
+  const [level, setLevel] = useState(0);
+  const [mode, setMode] = useState<"sis" | "rg">("sis");
+  const [skillLv, setSkillLv] = useState(0);
+
+  useEffect(() => {
+    let live = true;
+    setDetail(null);
+    setFailed(false);
+    loadCardDetail(series).then(
+      (d) => live && setDetail(d),
+      () => live && setFailed(true),
+    );
+    return () => {
+      live = false;
+    };
+  }, [series, attempt]);
+  // a new card starts at its art before training, its last stage at the top level, skills at the top level
+  useEffect(() => {
+    setAfter(false);
+    setMedia("art");
+    setZoom(false);
+    setStageIdx(-1);
+    setLevel(0);
+    setSkillLv(0);
+    scrollTo({ top: 0 });
+  }, [series]);
+
+  // the get movie's sound, as the gacha popup plays it: the pull's BGM under the movie and the card's get voice
+  // (gachaSound.startMoment / endMoment, src/gacha/sound.ts)
+  useEffect(() => {
+    if (media !== "get") return;
+    gachaSound.startMoment(series);
+    return () => gachaSound.endMoment();
+  }, [media, series]);
+
+  const pos = list.indexOf(series);
+  const prev = pos > 0 ? list[pos - 1] : null;
+  const next = pos >= 0 && pos < list.length - 1 ? list[pos + 1] : null;
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.altKey || e.metaKey || e.ctrlKey || (e.target as HTMLElement)?.closest("input, textarea, [role=slider]")) return;
+      if (zoom) {
+        if (e.key === "Escape") setZoom(false);
+        return;
+      }
+      if (e.key === "ArrowLeft" && prev) onOpen(prev);
+      else if (e.key === "ArrowRight" && next) onOpen(next);
+    };
+    addEventListener("keydown", onKey);
+    return () => removeEventListener("keydown", onKey);
+  }, [prev, next, onOpen, zoom]);
+
+  const maxStats = useMemo(() => {
+    const m = [0, 0, 0, 0];
+    for (const c of Object.values(cards.cards)) c.x?.forEach((v, i) => (m[i] = Math.max(m[i], v)));
+    return m;
+  }, [cards]);
+  const memberCards = useMemo(() => {
+    if (!card) return [];
+    return Object.entries(cards.cards)
+      .filter(([, c]) => c.m.includes(card.m[0]))
+      .sort(([a, ca], [b, cb]) => RARITY_ORDER.indexOf(ca.r) - RARITY_ORDER.indexOf(cb.r) || Number(a) - Number(b))
+      .map(([s]) => Number(s));
+  }, [cards, card]);
+
+  if (!card) return null;
+  const artId = after ? card.art[card.art.length - 1] : card.art[0];
+  const hasAfter = card.art.length > 1;
+  const stages = detail?.stages ?? [];
+  const stage = stages[stageIdx < 0 ? stages.length - 1 : stageIdx];
+  const lv = stage ? (level && level >= stage.lv[0] && level <= stage.lv[1] ? level : stage.lv[1]) : 0;
+  // (an LR's first stage counts from level 0, GetLevelBoundaries; a card's lowest level is 1)
+  const memberName = (m: number) => (lang === "en" ? NAMES_EN[m] : (cards.members[m] ?? "").replace(/\s+/g, ""));
+  const keys = stage ? (mode === "sis" ? stage.sis : stage.rg) : [];
+  const shownSkills = keys.map((k) => (k ? detail?.skills[k] : undefined));
+  const maxSkillLv = Math.max(1, ...shownSkills.map((s) => (s ? skillLevels(s) : 1)));
+  const sLv = skillLv && skillLv <= maxSkillLv ? skillLv : maxSkillLv;
+  const owned = save?.owned[series];
+  const titles = new Map(index?.banners.map((b) => [b.id, b]) ?? []);
+  const fb = card.fb ?? [];
+  const pool = (card.pool ?? []).filter((g) => !fb.includes(g));
+  const name = lang === "en" && detail?.en?.name && detail.en.name !== card.name ? detail.en.name : null;
+
+  return (
+    <div className="min-h-dvh bg-ink pb-[env(safe-area-inset-bottom)] text-fg" lang={lang}>
+      <header className="sticky top-0 z-20 border-b border-line bg-ink/95 backdrop-blur">
+        <div className="mx-auto flex h-12 max-w-6xl items-center gap-1 px-1">
+          <button type="button" onClick={onBack} aria-label={p.back} title={p.back} className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-muted hover:bg-surface hover:text-fg ${FOCUS}`}>
+            <ArrowLeft size={18} />
+          </button>
+          <div className="min-w-0 flex-1 truncate font-jp text-sm font-medium">{card.name}</div>
+          {pos >= 0 && <span className="hidden shrink-0 px-1 text-xs tabular-nums text-muted xs:block">{pos + 1} / {list.length}</span>}
+          <NavButton to={prev} label={p.prev} onOpen={onOpen}><ChevronLeft size={18} /></NavButton>
+          <NavButton to={next} label={p.next} onOpen={onOpen}><ChevronRight size={18} /></NavButton>
+          {header}
+        </div>
+      </header>
+
+      {/* phone: one column; wide: the picture with the voices and the rest under it on the left, the card's facts,
+          stats and skills on the right */}
+      <div className="mx-auto max-w-6xl lg:grid lg:grid-cols-[minmax(0,1.45fr)_minmax(360px,1fr)] lg:grid-rows-[auto_1fr] lg:gap-x-8 lg:px-4 lg:pt-4">
+        {/* the picture and its movies */}
+        <div className="lg:col-start-1 lg:row-start-1">
+          <Stage card={card} series={series} media={media} artId={artId} homeId={homeFor(card, after)} prev={prev} next={next} onOpen={onOpen}>
+            {/* before / after training (the popup's Training segment), on the picture where the art or home movie has both */}
+            {(media === "art" ? hasAfter : media === "home" && (card.home?.length ?? 0) > 1) && (
+              <div className="absolute bottom-2.5 left-2.5 rounded-full bg-black/55 backdrop-blur">
+                <Segmented
+                  label={p.version}
+                  value={after ? "after" : "before"}
+                  options={[
+                    { value: "before", label: p.before },
+                    { value: "after", label: p.after },
+                  ]}
+                  onChange={(x) => setAfter(x === "after")}
+                />
+              </div>
+            )}
+            {media === "art" && (
+              <button type="button" onClick={() => setZoom(true)} aria-label={p.zoom} title={p.zoom} className={`absolute bottom-2.5 right-2.5 flex h-10 w-10 items-center justify-center rounded-full bg-black/55 text-white backdrop-blur hover:bg-black/70 ${FOCUS}`}>
+                <Expand size={16} />
+              </button>
+            )}
+          </Stage>
+          {/* what the picture shows (the popup's Show segment): only where there's more than the art */}
+          {!!(card.home?.length || card.movie || detail?.training) && (
+            <div className="overflow-x-auto px-3 py-2.5 [scrollbar-width:none] lg:px-0">
+              <Segmented
+                label={p.show}
+                value={media}
+                options={[
+                  { value: "art" as const, label: p.art },
+                  ...(card.home?.length ? [{ value: "home" as const, label: p.home, icon: <Sparkles size={12} className="shrink-0" aria-hidden /> }] : []),
+                  ...(card.movie ? [{ value: "get" as const, label: p.get, icon: <Play size={12} className="shrink-0 fill-current" aria-hidden /> }] : []),
+                  ...(detail?.training ? [{ value: "training" as const, label: p.training, icon: <Play size={12} className="shrink-0 fill-current" aria-hidden /> }] : []),
+                ]}
+                onChange={(kind) => {
+                  if (kind === "get") gachaSound.unlock(); // a tap: browsers start sound only from one
+                  setMedia(kind);
+                }}
+              />
+            </div>
+          )}
+        </div>
+
+        {/* what it is */}
+        <div className="px-3.5 lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:px-0 lg:pb-10">
+          <div className={`font-sans text-sm font-medium ${RARITY_TEXT[card.r] ?? "text-white/80"}`}>{card.r}</div>
+          <h1 className="font-jp text-[22px] font-medium leading-snug">{card.name}</h1>
+          {name && <div className="text-sm text-muted">{name}</div>}
+          <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1">
+            {card.m.map((m) => (
+              <button key={m} type="button" onClick={() => onMember(m)} className={`flex min-h-8 items-center gap-1.5 rounded-md font-jp text-sm text-fg/90 hover:text-action ${FOCUS}`}>
+                <MemberSymbol chara={m} />
+                {memberName(m)}
+              </button>
+            ))}
+          </div>
+          <div className="mt-2.5 flex flex-wrap gap-1.5">
+            {detail && <Tag icon={styleIcon(detail.style)}>{p.styles[detail.style]}</Tag>}
+            {detail && <Tag icon={moodIcon(detail.mood)}>{p.moods[detail.mood]}</Tag>}
+            {card.lt && <Tag>{STRINGS[lang].limiteds[card.lt]}</Tag>}
+          </div>
+          {save && <p className="mt-2 font-jp text-xs text-muted">{owned ? p.pulled(new Date(owned).toLocaleDateString()) : p.notPulled}</p>}
+
+          {failed && (
+            <p className="mt-6 font-jp text-sm text-muted">
+              {p.failed}{" "}
+              <button type="button" onClick={() => setAttempt((n) => n + 1)} className={`text-action underline underline-offset-2 ${FOCUS}`}>{p.retry}</button>
+            </p>
+          )}
+          {!detail && !failed && <p className="mt-6 font-jp text-sm text-muted">{p.loading}</p>}
+
+          {stage && (
+            <>
+              <Section title={p.stats}>
+                <div className="flex gap-1" role="group">
+                  {stages.map((s, i) => (
+                    <button
+                      key={s.e}
+                      type="button"
+                      aria-pressed={s === stage}
+                      onClick={() => {
+                        setStageIdx(i);
+                        setLevel(0);
+                      }}
+                      className={`h-10 min-w-0 flex-1 rounded-md border font-jp text-xs ${FOCUS} ${s === stage ? "border-action bg-action/10 text-fg" : "border-line text-muted hover:text-fg"}`}
+                    >
+                      {p.stage(s.e)}
+                    </button>
+                  ))}
+                </div>
+                <label className="mt-3 flex items-center gap-3 font-jp text-xs text-muted">
+                  <span className="shrink-0">{p.level}</span>
+                  <GameRange min={Math.max(1, stage.lv[0])} max={stage.lv[1]} value={lv} onChange={(e) => setLevel(Number(e.target.value))} className="min-w-0 flex-1" aria-label={p.level} />
+                  <span className="w-12 shrink-0 text-right font-sans text-sm text-fg tabular-nums">{lv}</span>
+                </label>
+                <div className="mt-3 grid grid-cols-2 gap-x-5 gap-y-3">
+                  {p.stat.map((label, i) => {
+                    const v = statAt(stage, i, lv);
+                    return (
+                      <div key={label}>
+                        <div className="flex items-baseline justify-between font-jp text-xs text-muted">
+                          {label}
+                          <span className="font-sans text-base text-fg tabular-nums">{v.toLocaleString()}</span>
+                        </div>
+                        <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-surface">
+                          <div className="h-full rounded-full" style={{ width: `${Math.min(100, (v / (maxStats[i] || 1)) * 100)}%`, background: STAT_COLOR[i] }} />
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </Section>
+
+              <Section title={p.skills}>
+                <div className="flex rounded-lg bg-surface p-0.5" role="group">
+                  {(["sis", "rg"] as const).map((m) => (
+                    <button key={m} type="button" aria-pressed={mode === m} onClick={() => setMode(m)} className={`h-10 flex-1 rounded-md font-jp text-xs ${FOCUS} ${mode === m ? "bg-action-gradient text-white" : "text-muted hover:text-fg"}`}>
+                      {p[m]}
+                    </button>
+                  ))}
+                </div>
+                {maxSkillLv > 1 && (
+                  <label className="mt-3 flex items-center gap-3 font-jp text-xs text-muted">
+                    <span className="shrink-0">{p.skillLevel}</span>
+                    <GameRange min={1} max={maxSkillLv} value={sLv} onChange={(e) => setSkillLv(Number(e.target.value))} className="min-w-0 flex-1" aria-label={p.skillLevel} />
+                    <span className="w-12 shrink-0 text-right font-sans text-sm text-fg tabular-nums">{sLv}</span>
+                  </label>
+                )}
+                <div className="mt-1 font-jp text-[11px] text-muted">{p.stageLong(stage.e)}</div>
+                <ul>
+                  {keys.map((k, i) => {
+                    const s = k ? detail!.skills[k] : undefined;
+                    const kind = mode === "sis" ? (i === 0 && s?.ex ? p.ex : p.sisKinds[i]) : p.rgKinds[i];
+                    return <SkillRow key={i} kind={kind} skill={s} skey={k} level={sLv} detail={detail!} lang={lang} none={p.none} />;
+                  })}
+                </ul>
+                {lang === "en" && mode === "sis" && detail?.en && <p className="mt-2 text-[11px] text-muted">{p.credit}</p>}
+              </Section>
+            </>
+          )}
+
+        </div>
+
+        <div className="px-3.5 pb-10 lg:col-start-1 lg:row-start-2 lg:px-0">
+          {detail?.voices && <Voices series={series} detail={detail} p={p} />}
+
+          <Section title={p.obtain}>
+            <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 font-jp text-sm">
+              {detail?.firstGacha && (
+                <>
+                  <dt className="text-muted">{p.firstGacha}</dt>
+                  <dd>{p.firstGachaText(fmtDate(detail.firstGacha, lang))}</dd>
+                </>
+              )}
+              {detail?.gp?.map((g) => (
+                <FragmentRow key={g.from + g.cost} dt={p.gp} dd={p.gpCost(g.cost, fmtDate(g.from, lang))} />
+              ))}
+            </dl>
+            <BannerList label={p.featured} ids={fb} titles={titles} href={gachaHref} lang={lang} />
+            {pool.length > 0 && <PoolList label={p.pool} more={p.morePool} ids={pool} titles={titles} href={gachaHref} lang={lang} />}
+            {!!detail?.tickets?.length && <Tickets label={p.tickets} more={p.moreTickets} tickets={detail.tickets} lang={lang} />}
+            {detail && !fb.length && !pool.length && !detail.gp && !detail.tickets && <p className="font-jp text-sm text-muted">{p.noSource}</p>}
+          </Section>
+
+          {memberCards.length > 1 && (
+            <Section title={p.memberCards(memberName(card.m[0]))} action={<button type="button" onClick={() => onMember(card.m[0])} className={`font-jp text-xs text-action ${FOCUS}`}>{p.all}</button>}>
+              <MemberStrip list={memberCards} current={series} cards={cards} onOpen={onOpen} />
+            </Section>
+          )}
+
+          <div className="mt-8 grid grid-cols-2 gap-2">
+            {[prev, next].map((s, i) =>
+              s ? (
+                <button key={i} type="button" onClick={() => onOpen(s)} className={`flex min-w-0 items-center gap-2 rounded-lg border border-line p-2 text-left font-jp text-xs hover:border-action ${i ? "flex-row-reverse text-right" : ""} ${FOCUS}`}>
+                  <img src={assetUrl(thumb(s))} alt="" className="w-10 shrink-0 rounded" style={{ aspectRatio: "512 / 704" }} />
+                  <span className="min-w-0">
+                    <span className="block text-[11px] text-muted">{i ? p.next : p.prev}</span>
+                    <span className="block truncate">{cards.cards[s]?.name}</span>
+                  </span>
+                </button>
+              ) : (
+                <span key={i} />
+              ),
+            )}
+          </div>
+        </div>
+      </div>
+      {zoom && <Zoom src={assetUrl(fullArt(artId))} alt={card.name} close={p.close} rotateLabel={p.rotate} upright={isVertical(card)} onClose={() => setZoom(false)} />}
+    </div>
+  );
+}
+
+const fmtDate = (iso: string, lang: Lang) => {
+  const [y, m, d] = iso.slice(0, 10).split("-").map(Number);
+  return lang === "en" ? `${y}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}` : `${y}/${m}/${d}`;
+};
+
+function NavButton({ to, label, onOpen, children }: { to: number | null; label: string; onOpen: (s: number) => void; children: ReactNode }) {
+  return (
+    <button type="button" disabled={!to} onClick={() => to && onOpen(to)} aria-label={label} title={label} className={`flex h-11 w-10 shrink-0 items-center justify-center rounded-md text-muted enabled:hover:bg-surface enabled:hover:text-fg disabled:opacity-30 ${FOCUS}`}>
+      {children}
+    </button>
+  );
+}
+
+/** The art (landscape) or a movie (portrait) over the art blurred; a horizontal swipe steps to the previous / next. */
+function Stage({ card, series, media, artId, homeId, prev, next, onOpen, children }: {
+  card: CardEntry;
+  series: number;
+  media: MediaKind;
+  artId: number;
+  /** the home movie for the chosen version (homeFor) */
+  homeId: number | null;
+  prev: number | null;
+  next: number | null;
+  onOpen: (s: number) => void;
+  children: ReactNode;
+}) {
+  const [getPart, setGetPart] = useState<"in" | "loop">("in");
+  const [trainPart, setTrainPart] = useState<"in" | "loop">("in");
+  useEffect(() => {
+    setGetPart("in");
+    setTrainPart("in");
+  }, [media, series]);
+  const swipe = useRef<{ x: number; y: number } | null>(null);
+  const video = "relative h-full max-h-full w-auto object-contain";
+  return (
+    <div
+      className="relative flex aspect-[1280/830] w-full touch-pan-y items-center justify-center overflow-hidden bg-black lg:rounded-xl"
+      onPointerDown={(e) => {
+        if (e.pointerType !== "mouse") swipe.current = { x: e.clientX, y: e.clientY };
+      }}
+      onPointerUp={(e) => {
+        const s = swipe.current;
+        swipe.current = null;
+        if (!s) return;
+        const dx = e.clientX - s.x;
+        if (Math.abs(dx) > 60 && Math.abs(dx) > 2 * Math.abs(e.clientY - s.y)) {
+          const to = dx < 0 ? next : prev;
+          if (to) onOpen(to);
+        }
+      }}
+      onPointerCancel={() => (swipe.current = null)}
+    >
+      {media !== "art" && <img src={assetUrl(fullArt(artId))} alt="" aria-hidden className="absolute inset-0 h-full w-full scale-110 object-cover opacity-40 blur-xl" />}
+      {media === "art" && <img key={artId} src={assetUrl(fullArt(artId))} alt={card.name} className="absolute inset-0 h-full w-full object-cover" />}
+      {media === "home" && homeId && <video key={homeId} src={assetUrl(homeMovie(homeId))} muted autoPlay loop playsInline className={video} />}
+      {media === "get" && (
+        <video
+          key={getPart}
+          src={assetUrl(getMovie(series, getPart))}
+          muted
+          autoPlay
+          playsInline
+          loop={getPart === "loop"}
+          // the card's get voice 5 s into the movie, as the pull plays it (gachaSound.movieStarted)
+          onPlaying={() => getPart === "in" && gachaSound.movieStarted()}
+          onEnded={() => getPart === "in" && setGetPart("loop")}
+          className={video}
+        />
+      )}
+      {media === "training" && (
+        <video key={trainPart} src={assetUrl(trainingMovie(series, trainPart))} muted autoPlay playsInline loop={trainPart === "loop"} onEnded={() => trainPart === "in" && setTrainPart("loop")} className={video} />
+      )}
+      {children}
+    </div>
+  );
+}
+
+/** The member's symbol as the game's card detail draws it (icon_charasymbol), or her badge where the game has none
+ * (Sachi; scripts/export_card_icons.py exports the rest). */
+function MemberSymbol({ chara }: { chara: number }) {
+  const [failed, setFailed] = useState(false);
+  useEffect(() => setFailed(false), [chara]);
+  return failed ? <MemberBadge characterId={chara} size={20} decorative /> : <img src={assetUrl(memberSymbol(chara))} alt="" onError={() => setFailed(true)} className="h-5 w-5" />;
+}
+
+function Tag({ icon, children }: { icon?: string; children: ReactNode }) {
+  return (
+    <span className={`inline-flex h-8 items-center gap-1.5 rounded-full border border-line pr-3 font-jp text-xs text-fg/90 ${icon ? "pl-1.5" : "pl-3"}`}>
+      {icon && <img src={assetUrl(icon)} alt="" className="h-5 w-5 object-contain" />}
+      {children}
+    </span>
+  );
+}
+
+function Section({ title, action, children }: { title: string; action?: ReactNode; children: ReactNode }) {
+  return (
+    <section className="mt-7">
+      <h2 className="mb-2.5 flex items-center gap-2 font-jp text-[15px] font-medium">
+        {title}
+        {action && <span className="ml-auto">{action}</span>}
+      </h2>
+      {children}
+    </section>
+  );
+}
+
+function FragmentRow({ dt, dd }: { dt: string; dd: string }) {
+  return (
+    <>
+      <dt className="text-muted">{dt}</dt>
+      <dd>{dd}</dd>
+    </>
+  );
+}
+
+function Text({ parts }: { parts: { text: string; num: boolean }[] }) {
+  return (
+    <>
+      {parts.map((t, i) => (t.num ? <span key={i} className="font-medium text-action">{t.text}</span> : <span key={i}>{t.text}</span>))}
+    </>
+  );
+}
+
+function SkillRow({ kind, skill, skey, level, detail, lang, none }: { kind: string; skill?: CardSkill; skey: string | null; level: number; detail: CardDetail; lang: Lang; none: string }) {
+  if (!skill || !skey) {
+    return (
+      <li className="flex gap-3 border-b border-line py-3 last:border-0">
+        <span className="h-11 w-11 shrink-0" />
+        <div>
+          <div className="font-jp text-[11px] text-muted">{kind}</div>
+          <div className="font-jp text-sm text-muted">{none}</div>
+        </div>
+      </li>
+    );
+  }
+  const lv = Math.min(level, skillLevels(skill));
+  const ap = apAt(skill, lv);
+  const en = lang === "en" ? englishAt(detail, skey, lv) : null;
+  return (
+    <li className="flex gap-3 border-b border-line py-3 last:border-0">
+      {skill.i ? <img src={assetUrl(skillIcon(skill.i))} alt="" loading="lazy" className="h-11 w-11 shrink-0 object-contain" /> : <span className="h-11 w-11 shrink-0" />}
+      <div className="min-w-0">
+        <div className="font-jp text-[11px] text-muted">{kind}</div>
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 font-jp text-sm font-medium">
+          {en?.name ?? skill.n}
+          {!!ap && <span className="rounded-full bg-action-gradient px-2 py-px font-sans text-[11px] font-medium text-white">AP {ap}</span>}
+        </div>
+        {en && <div className="font-jp text-[11px] text-muted">{skill.n}</div>}
+        <p className="mt-1 font-jp text-[13px] leading-relaxed text-fg/85">
+          <Text parts={en ? en.parts : textParts(textAt(skill, lv))} />
+        </p>
+        {en && (
+          <p className="mt-0.5 font-jp text-[11px] leading-relaxed text-muted">
+            <Text parts={textParts(textAt(skill, lv))} />
+          </p>
+        )}
+      </div>
+    </li>
+  );
+}
+
+function Voices({ series, detail, p }: { series: number; detail: CardDetail; p: (typeof PAGE_TEXT)["ja"] | (typeof PAGE_TEXT)["en"] }) {
+  const [playing, setPlaying] = useState<string | null>(null);
+  const audio = useRef<HTMLAudioElement | null>(null);
+  useEffect(() => () => audio.current?.pause(), []);
+  useEffect(() => {
+    audio.current?.pause();
+    setPlaying(null);
+  }, [series]);
+  const toggle = (v: [string, string | null, 1?]) => {
+    audio.current?.pause();
+    if (playing === v[0]) {
+      setPlaying(null);
+      return;
+    }
+    const a = new Audio(assetUrl(voiceUrl(series, v)));
+    a.volume = 0.7;
+    a.onended = () => setPlaying((cur) => (cur === v[0] ? null : cur));
+    // a line stopped before it started (another tapped) rejects with AbortError: only this line's own failure clears it
+    a.play().catch(() => audio.current === a && setPlaying(null));
+    audio.current = a;
+    setPlaying(v[0]);
+  };
+  return (
+    <Section title={p.voices}>
+      <ul className="grid grid-cols-1 gap-1.5 xs:grid-cols-2">
+        {detail.voices!.map((v) => {
+          const on = playing === v[0];
+          const len = detail.voiceLen?.[v[0]];
+          return (
+            <li key={v[0]}>
+              <button type="button" onClick={() => toggle(v)} aria-pressed={on} className={`flex h-11 w-full items-center gap-2 rounded-md bg-surface px-2.5 text-left font-jp text-xs ${on ? "ring-1 ring-action" : "hover:bg-[#182131]"} ${FOCUS}`}>
+                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-action-gradient text-white" aria-hidden>
+                  {on ? <Pause size={11} className="fill-white" /> : <Play size={11} className="ml-px fill-white" />}
+                </span>
+                <span className="min-w-0 flex-1 truncate">{p.voiceName(v[0], v[1])}</span>
+                {len !== undefined && <span className="shrink-0 font-sans text-[11px] tabular-nums text-muted">{len < 60 ? `${len.toFixed(1)}s` : `${Math.floor(len / 60)}:${String(Math.round(len % 60)).padStart(2, "0")}`}</span>}
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+    </Section>
+  );
+}
+
+type BannerInfo = { title: string; start: string | null; end: string | null };
+
+function BannerLink({ g, b, href, lang }: { g: number; b?: BannerInfo; href: (g: number) => string; lang: Lang }) {
+  return (
+    <a href={href(g)} title={b?.title} className={`block min-w-0 rounded-lg ${FOCUS}`}>
+      <img src={assetUrl(`/assets/gacha/banner/${g}.webp`)} alt={b?.title ?? String(g)} loading="lazy" className="block w-full rounded-lg" style={{ aspectRatio: "480 / 168" }} />
+      {b?.start && <span className="mt-0.5 block truncate font-sans text-[11px] text-muted">{fmtDate(b.start, lang)}{b.end ? ` – ${fmtDate(b.end, lang)}` : " –"}</span>}
+    </a>
+  );
+}
+
+function BannerList({ label, ids, titles, href, lang }: { label: string; ids: number[]; titles: Map<number, BannerInfo>; href: (g: number) => string; lang: Lang }) {
+  if (!ids.length) return null;
+  return (
+    <div className="mt-3">
+      <div className="mb-1 font-jp text-xs text-muted">{label}</div>
+      <div className="grid grid-cols-2 gap-2">
+        {ids.map((g) => (
+          <BannerLink key={g} g={g} b={titles.get(g)} href={href} lang={lang} />
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function PoolList({ label, more, ids, titles, href, lang }: { label: string; more: (n: number) => string; ids: number[]; titles: Map<number, BannerInfo>; href: (g: number) => string; lang: Lang }) {
+  const [open, setOpen] = useState(false);
+  const shown = open ? ids : ids.slice(0, 4);
+  return (
+    <div className="mt-3">
+      <div className="mb-1 font-jp text-xs text-muted">{label}</div>
+      <div className="grid grid-cols-2 gap-2">
+        {shown.map((g) => (
+          <BannerLink key={g} g={g} b={titles.get(g)} href={href} lang={lang} />
+        ))}
+      </div>
+      {ids.length > shown.length && (
+        <button type="button" onClick={() => setOpen(true)} className={`mt-1.5 min-h-8 font-jp text-xs text-action underline underline-offset-2 ${FOCUS}`}>
+          {more(ids.length - shown.length)}
+        </button>
+      )}
+    </div>
+  );
+}
+
+function Tickets({ label, more, tickets, lang }: { label: string; more: (n: number) => string; tickets: NonNullable<CardDetail["tickets"]>; lang: Lang }) {
+  const [open, setOpen] = useState(false);
+  const shown = open ? tickets : tickets.slice(0, 3);
+  return (
+    <div className="mt-3">
+      <div className="mb-1 font-jp text-xs text-muted">{label}</div>
+      <ul className="space-y-1 font-jp text-xs text-fg/90">
+        {shown.map((t) => (
+          <li key={t.name + t.from}>
+            {t.name.replace(/\u00a0/g, " ")}{" "}
+            <span className="whitespace-nowrap font-sans text-[11px] text-muted">
+              {fmtDate(t.from, lang)} –{t.to ? ` ${fmtDate(t.to, lang)}` : ""}
+            </span>
+          </li>
+        ))}
+      </ul>
+      {tickets.length > shown.length && (
+        <button type="button" onClick={() => setOpen(true)} className={`mt-1 min-h-8 font-jp text-xs text-action underline underline-offset-2 ${FOCUS}`}>
+          {more(tickets.length - shown.length)}
+        </button>
+      )}
+    </div>
+  );
+}
+
+function MemberStrip({ list, current, cards, onOpen }: { list: number[]; current: number; cards: CardsFile; onOpen: (s: number) => void }) {
+  const ref = useRef<HTMLUListElement>(null);
+  useEffect(() => {
+    const el = ref.current?.querySelector<HTMLElement>("[aria-current=true]");
+    if (el && ref.current) ref.current.scrollLeft = el.offsetLeft - ref.current.clientWidth / 2 + el.clientWidth / 2;
+  }, [current]);
+  return (
+    <ul ref={ref} className="flex gap-2 overflow-x-auto pb-1 [scrollbar-width:none]">
+      {list.map((s) => {
+        const c = cards.cards[s];
+        return (
+          <li key={s} className="w-[84px] shrink-0">
+            <button type="button" onClick={() => onOpen(s)} aria-current={s === current} title={`${c.r} ${c.name}`} className={`block w-full text-left ${FOCUS}`}>
+              <span className={`relative block overflow-hidden rounded-md ring-2 ${s === current ? "ring-action" : "ring-transparent"}`} style={{ aspectRatio: "512 / 704" }}>
+                <img src={assetUrl(thumbTrained(s))} alt="" loading="lazy" className="absolute inset-0 h-full w-full object-cover" />
+                <img src={assetUrl(frameOf(c))} alt="" loading="lazy" className="absolute inset-0 h-full w-full" />
+                <CardCorner sk={c.sk} mood={c.mo} ap={c.ap} />
+              </span>
+              <span className="mt-1 block truncate font-jp text-[11px] text-fg/85">{c.name}</span>
+            </button>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+/**
+ * The art full screen, pinch-zoomable (the browser's own zoom on the image), and turnable a quarter at a time (the button
+ * or R): it turns clockwise over 0.35 s, its size following so it always fits the screen (on its side, the image's width
+ * is held to the screen's height). A vertical card's art (BR: stored a quarter turn round) opens upright.
+ */
+function Zoom({ src, alt, close, rotateLabel, upright, onClose }: { src: string; alt: string; close: string; rotateLabel: string; upright: boolean; onClose: () => void }) {
+  const ref = useRef<HTMLDivElement>(null);
+  // degrees turned so far: it only ever adds a quarter, so the turn always animates clockwise
+  const [turn, setTurn] = useState(upright ? 90 : 0);
+  const sideways = turn % 180 !== 0;
+  // the screen and the image's shape: the picture keeps its upright fit and one transform carries the turn and the scale
+  // to the sideways fit, so the two move together (sizes that animate on their own overshoot the screen mid-turn)
+  const [view, setView] = useState({ w: innerWidth, h: innerHeight });
+  const [aspect, setAspect] = useState(1280 / 830);
+  useEffect(() => {
+    const on = () => setView({ w: innerWidth, h: innerHeight });
+    addEventListener("resize", on);
+    return () => removeEventListener("resize", on);
+  }, []);
+  const fitW = Math.min(view.w, view.h * aspect); // upright: the width it gets
+  const sideW = Math.min(view.h, view.w * aspect); // on its side: its width runs up the screen
+  const scale = sideways ? sideW / fitW : 1;
+  useEffect(() => ref.current?.focus({ preventScroll: true }), []);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "r" || e.key === "R") setTurn((t) => t + 90);
+    };
+    addEventListener("keydown", onKey);
+    return () => removeEventListener("keydown", onKey);
+  }, []);
+  return (
+    <div ref={ref} tabIndex={-1} role="dialog" aria-modal="true" aria-label={alt} className="fixed inset-0 z-50 flex items-center justify-center overflow-hidden bg-black outline-none" onClick={onClose}>
+      <img
+        src={src}
+        alt={alt}
+        onClick={(e) => e.stopPropagation()}
+        onLoad={(e) => e.currentTarget.naturalHeight && setAspect(e.currentTarget.naturalWidth / e.currentTarget.naturalHeight)}
+        className="max-w-none transition-transform duration-[350ms] ease-out motion-reduce:transition-none"
+        style={{ touchAction: "pinch-zoom", width: fitW, height: fitW / aspect, transform: `rotate(${turn}deg) scale(${scale})` }}
+      />
+      <div className="fixed right-3 top-[max(12px,env(safe-area-inset-top))] flex gap-2">
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            setTurn((t) => t + 90);
+          }}
+          aria-label={rotateLabel}
+          title={`${rotateLabel} (R)`}
+          className={`flex h-11 w-11 items-center justify-center rounded-full bg-black/60 text-white ${FOCUS}`}
+        >
+          <RotateCw size={18} />
+        </button>
+        <button type="button" onClick={onClose} aria-label={close} title={close} className={`flex h-11 w-11 items-center justify-center rounded-full bg-black/60 text-white ${FOCUS}`}>
+          <X size={18} />
+        </button>
+      </div>
+    </div>
+  );
+}

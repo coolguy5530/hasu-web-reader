@@ -376,10 +376,14 @@ Other sessions have these. Check before starting something that overlaps.
   `.claude/worktrees/156-gacha`, for the beta lane; docs/gacha.md). Banners from jayjayli's `gacha_details.zip` and the
   masterdata, the game's top screen (a strip on desktop, the game's own carousel on a phone), the full pull animation
   with sound, the result, extras (SIsCa tally, exchange points, history, collection) and the card viewer. Its 2.2 GB of
-  files went to the bucket's `gacha/` on 2026-12-18; the signer serves that prefix since revision 00012 (2026-12-19). Left: the game's
-  white confirm popup (TPopupGachaJewelConfirm), gift bonus icons, the card face cropped from the full art
-  (CardFullFocusView3d's per-card coordinates), a recorded LR pull, the 6 banners' own start BGMs (not in the dump),
-  pull-count prizes (`gachaprizes`), select tickets.
+  files went to the bucket's `gacha/` on 2026-12-18; the signer serves that prefix since revision 00012 (2026-12-19). Left: a
+  recorded LR pull. The pull-count prizes (PR #294), the card face cropped from the full art (PR #295) and select
+  tickets (docs/gacha.md "Select tickets") went in 2026-12-20. Left from select tickets
+  (#299, 2026-12-20): their entries in the gacha list, the time left, the shop scene's footer and BGM.
+- **Card pages** (#156) (asked for 2026-12-19; branch `agents/156-card-viewer`, stacked on `agents/156-gacha`;
+  docs/card-viewer.md). Built: each card's page with its link preview, the list with the game's filters and sorts.
+  Its files (`gacha/icon`, `card-voice`, `ur-training`, `og`, 1.1 GB) and the signer's `PUBLIC_PREFIXES` are live since
+  2026-12-19 (revision 00013). The after-training list art went in 2026-12-19; the special appeal cut-ins are skipped (the user, 2026-12-19).
 - **The game's home screen and menu, on hold** (#155) (draft PR #95, branch `home-game-menu`, worktree
   `.claude/worktrees/home-game-menu`; 2026-12-16). The front page's first screen as the game's home: the wallpaper full
   screen, the game's footer (Back, MENU, Home) and the home menu MENU opens, with スクールアイドルコネクト (lives) and

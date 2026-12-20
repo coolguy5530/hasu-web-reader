@@ -4,10 +4,13 @@ import type { GachaIndex } from "../catalog";
 import type { PulledCard } from "../state";
 import type { Strings } from "../strings";
 import { animGroup } from "../rng";
-import { gachaSound, loadSoundJson, sePath, voicePath } from "../sound";
-import { animArt, cardFace, cardInfoName, effectBgName, loadArtGeo, loadPackGeo, loadParticles, loadScene, prefetchPull, releasePull, urMovie } from "./assets";
+import { bgmPath, gachaSound, loadSoundJson, sePath, startBgm, voicePath } from "../sound";
+import { animArt, CARD_FULL, cardFace, cardInfoName, effectBgName, loadArtGeo, loadPackGeo, loadParticles, loadPull, loadScene, movieSrc, releasePull, urMovie } from "./assets";
+import { cardFocus } from "./cardFocus";
 import { GachaScene } from "./scene";
+import { MuteButton } from "../MuteButton";
 import { NOW_LOADING, useLoadingTask } from "../loading";
+import { loadAborted, loadFailed } from "../telemetry";
 import { emptyPose, evaluate, evaluateOneshots, markersBetween, sequenceStates, type Timeline } from "./timeline";
 
 /**
@@ -36,12 +39,18 @@ const PACK_SPLIT = Array.from({ length: 19 }, (_, i) => 414 + i);
 const CARD_SET_BACK = [458, 480, 502, 524, 546, 568, 590, 612, 634, 656];
 /** CardAnimationPlayer's renderers */
 const CARD_BACK = 99;
+/** CardFullFocusView3d: its SpriteMask (card_open_front), the black fill (BG) and the art (card_open_front_sprite, also
+ * the player's _cardFrontSpriteRenderer) */
+const CARD_FOCUS = 100;
+const CARD_FOCUS_BG = 101;
 const CARD_FRONT = 102;
 const UR_CUT_IN = 8;
 const UR_LOGO = 9;
 
 /** the SEs InitializeGachaAnimation preloads (CriCueName.Gacha*) */
 const SES = ["se_gacha_start_0001", "se_gacha_start_0002", "se_gacha_start_0003", "se_gacha_turn_0001", "se_gacha_srget_0001", "se_gacha_rget_0001", "se_gacha_rareeffect_0001", "se_gacha_urturn_0001", "se_gacha_urstart_0001", "se_gacha_urget_0001"];
+/** loadPull's weight in the gate's bar against each of the scene's parts (it's most of the bytes) */
+const PULL_WEIGHT = 6;
 /** the players' objects (their marker tracks bind them) */
 const PACK_ROOT = 403;
 const CARD_ROOT = 4;
@@ -88,8 +97,11 @@ interface CardRun {
   ready: boolean;
 }
 
-export function GachaAnimation({ bannerId, cards, index, ownedBefore, t: s, onDone }: {
+export function GachaAnimation({ bannerId, cards, index, ownedBefore, t: s, onDone, cardOnly = false }: {
   bannerId: number;
+  /** the card's reveal alone, no pack (GetCardAnimationSceneController.PlayCardAnimation, 0x4BE16D8: the point
+   * exchange's ExchangeDirection plays it for the card taken) */
+  cardOnly?: boolean;
   cards: PulledCard[];
   index: GachaIndex;
   /** card series you had before this pull (the code's OwnedCardIds) */
@@ -141,15 +153,11 @@ export function GachaAnimation({ bannerId, cards, index, ownedBefore, t: s, onDo
     let raf = 0;
     let last = performance.now();
     let cancelled = false;
-    // InitializeGachaAnimation: the SEs and every pulled card's two voices are loaded, then the start BGM plays (the
-    // banner's own GachaStartBgm, bgm_gacha_start_<id:D7>, set on 6 banners, isn't among the dump's banks)
-    gachaSound.preload([
-      ...SES.map(sePath),
-      ...[...new Set(cards.map((c) => c.series))].flatMap((sr) => [voicePath(sr, 1), voicePath(sr, 2)]),
-    ]);
-    gachaSound.playBgm("bgm_gacha_start_0001");
-    // every pulled card's art and movie intro while the pack plays (assets.ts)
-    prefetchPull(cards, index);
+    // InitializeGachaAnimation: the SEs and every pulled card's two voices are loaded (with the rest of the pull's files:
+    // loadPull, in the gate below), then the start BGM plays: the banner's own when it sets one (GachaStartBgm, 6
+    // banners: the graduations, BGP's LEGENDARY, 2025 PARTY!)
+    const pullBgm = cardOnly ? startBgm(undefined) : startBgm(index.banners.find((b) => b.id === bannerId)?.startBgm);
+    gachaSound.playBgm(pullBgm, startBgm(undefined));
     Promise.all([loadScene(), loadArtGeo(), loadSoundJson()]).then(
       ([data, artGeo, sound]) => {
         if (cancelled) return;
@@ -176,7 +184,7 @@ export function GachaAnimation({ bannerId, cards, index, ownedBefore, t: s, onDo
         const gate: Promise<unknown>[] = [];
         gate.push(loadParticles().then((pj) => pj && !cancelled && scene?.setParticles(pj)));
         // SetPackSprites: the banner's pack, at its sprites' sizes and pivots (pack/<id>/pack.json)
-        gate.push(
+        if (!cardOnly) gate.push(
           loadPackGeo(bannerId).then((geo) => {
             if (!geo || cancelled || !scene) return;
             const art = (k: string) => {
@@ -197,7 +205,7 @@ export function GachaAnimation({ bannerId, cards, index, ownedBefore, t: s, onDo
           const sp = data.sprites[`card_set_back_sprite_${name}`];
           return { url: `/assets/gacha/anim/${sp.file}`, w: sp.w, h: sp.h, pivot: sp.pivot, ppu: sp.ppu };
         };
-        CARD_SET_BACK.forEach((id, i) => gate.push(scene!.setSprite(id, back(i < cards.length ? index.cards[cards[i].series].r : "R"))));
+        if (!cardOnly) CARD_SET_BACK.forEach((id, i) => gate.push(scene!.setSprite(id, back(i < cards.length ? index.cards[cards[i].series].r : "R"))));
 
         // which cards play after a Skip: not ones you already had below UR (CardAnimationPlayer.PlayAsync)
         const plays = (i: number) => {
@@ -208,6 +216,12 @@ export function GachaAnimation({ bannerId, cards, index, ownedBefore, t: s, onDo
           for (let i = from; i < cards.length; i++) if (plays(i)) return i;
           return -1;
         };
+        // card_open_front's rotation when Apply measures the bounds: every clip that turns it ends where it's stored,
+        // (0, 0, 5), the state the first card starts from; its ancestors are all at identity (scene.json, 5.1.0), so
+        // that's its world rotation too
+        const focusEuler = data.nodes.find((n) => n.id === CARD_FOCUS)?.euler ?? [0, 0, 0];
+        // the last card whose face was set (an earlier one's art arriving late leaves the crop alone)
+        let faceSet = 0;
         const art = (name: string) => {
           const [w, h, px, py, ppu] = artGeo[name] ?? [720, 990, 0.5, 0.5, 100];
           return { url: animArt(name), w, h, pivot: [px, py] as [number, number], ppu };
@@ -215,11 +229,18 @@ export function GachaAnimation({ bannerId, cards, index, ownedBefore, t: s, onDo
         /** Its sprites on the card player (PlayInternalAsync awaits them before the director plays) */
         const setupCard = (i: number): Promise<unknown> => {
           const c = index.cards[cards[i].series];
+          // PlayInternalAsync: the card back on the back, the full art on the front; SetMaskSprite(the card back) on
+          // CardFullFocusView3d (its mask and black fill), then SetFocus(the coordinates) or SetFocusDefault
+          const back = art("image_gacha_card_back");
+          const face = { url: cardFace(c.c), ...CARD_FULL };
+          const f = cardFocus(face, back, c.fc, focusEuler);
+          const mine = ++faceSet;
           return Promise.all([
-            scene!.setSprite(CARD_BACK, art("image_gacha_card_back")),
-            // the card's face (the game crops its full art through a card-shaped mask: CardFullFocusView3d; here its
-            // middle-vertical art, the game's own portrait crop at the same aspect)
-            scene!.setSprite(CARD_FRONT, { url: cardFace(cards[i].series), w: 720, h: 990 }),
+            scene!.setSprite(CARD_BACK, back),
+            scene!.setMaskSprite(CARD_FOCUS, back),
+            scene!.setSprite(CARD_FOCUS_BG, back),
+            // the crop moves with the art it's for, once that's on
+            scene!.setSprite(CARD_FRONT, face).then(() => mine === faceSet && scene!.setTransform(CARD_FRONT, f.pos, f.scale)),
             c.ebg ? scene!.setSprite(UR_CUT_IN, art(effectBgName(c.ebg))) : null,
             c.unit ? scene!.setSprite(UR_LOGO, art(`image_gacha_unit_logo_${c.unit}`)) : null,
           ]);
@@ -308,8 +329,12 @@ export function GachaAnimation({ bannerId, cards, index, ownedBefore, t: s, onDo
             // PackAnimationPlayer
             const from = packT;
             const was = stateAt(packStates, packT);
-            if (tap && was.state === 2) packBroke = true;
             let t = packT + dt;
+            // a tap breaks the AwaitTapClip: it stops looping and sets the time to its end (Break: SetTime(end))
+            if (tap && was.state === 2 && !packBroke) {
+              packBroke = true;
+              t = Math.max(t, was.end);
+            }
             // EntryLoop: the AwaitTapClip loops until a tap breaks it (the state it was in: past its end, the time's
             // own state is already Open)
             if (was.state === 2 && !packBroke && t >= was.end - 1e-6) t = was.start + ((t - was.start) % (was.end - was.start));
@@ -478,14 +503,27 @@ export function GachaAnimation({ bannerId, cards, index, ownedBefore, t: s, onDo
           gachaSound.stopSe();
           onDone();
         };
-        // the gate: a bar with what has arrived, then the pull
+        // the gate: everything the pull plays, before it starts (Link! Like! downloads the result's files right after the
+        // purchase, before the animation): the scene's parts above, and every card's art, movies and sounds (loadPull,
+        // weighted as PULL_WEIGHT of the scene's parts, being most of the bytes); a bar with what has arrived
+        const audio = gachaSound.on
+          ? [bgmPath(pullBgm), ...SES.map(sePath), ...[...new Set(cards.map((c) => c.series))].flatMap((sr) => [voicePath(sr, 1), voicePath(sr, 2)])]
+          : [];
         let done = 0;
+        let pullShare = 0;
+        const update = () => !cancelled && setLoading((done + pullShare * PULL_WEIGHT) / (gate.length + PULL_WEIGHT));
         setLoading(0);
-        for (const g of gate) void g.finally(() => !cancelled && setLoading(++done / gate.length));
-        void Promise.all(gate.map((g) => g.catch(() => {}))).then(() => {
+        for (const g of gate) void g.finally(() => (done++, update()));
+        const pull = loadPull(cards, index, (f) => ((pullShare = f), update()), audio);
+        void Promise.all([...gate, pull].map((g) => g.catch(() => {}))).then(() => {
           if (cancelled) return;
           setLoading(null);
-          setPhase({ kind: "pack" });
+          if (cardOnly) {
+            // PlayCardAnimation: straight to the card's own timeline
+            const i = nextCard(0);
+            if (i < 0) return finish();
+            run = startCard(i);
+          } else setPhase({ kind: "pack" });
           last = performance.now();
           raf = requestAnimationFrame(frame);
         });
@@ -508,9 +546,19 @@ export function GachaAnimation({ bannerId, cards, index, ownedBefore, t: s, onDo
   const card = phase.kind === "card" ? cards[phase.i] : null;
   const info = card ? index.cards[card.series] : null;
   const [movieFailed, setMovieFailed] = useState<string | null>(null);
-  const movieUrl = card && phase.kind === "card" && phase.movie ? assetUrl(urMovie(card.series, phase.movie)) : null;
+  const movieUrl = card && phase.kind === "card" && phase.movie ? movieSrc(urMovie(card.series, phase.movie)) : null;
   const showMovie = movieUrl && movieUrl !== movieFailed;
   useLoadingTask("card", loading === null && (waiting || (!!showMovie && movieWaiting)), null, NOW_LOADING);
+  // a UR movie the card moved on from before it could play: cut off
+  const moviePlaying = useRef(false);
+  useEffect(() => {
+    moviePlaying.current = false;
+    if (!showMovie || !movieUrl) return;
+    const url = movieUrl;
+    return () => {
+      if (!moviePlaying.current) loadAborted(url);
+    };
+  }, [showMovie, movieUrl]);
 
   return (
     <div
@@ -545,9 +593,13 @@ export function GachaAnimation({ bannerId, cards, index, ownedBefore, t: s, onDo
             loop={phase.kind === "card" && phase.movie === "loop"}
             onEnded={() => movieEndedRef.current()}
             onWaiting={() => setMovieWaiting(true)}
-            onPlaying={() => setMovieWaiting(false)}
+            onPlaying={() => {
+              moviePlaying.current = true;
+              setMovieWaiting(false);
+            }}
             onLoadStart={() => setMovieWaiting(true)}
             onError={() => {
+              loadFailed(movieUrl!);
               // a movie that won't load: an intro counts as ended, a loop leaves the scene showing
               if (phase.kind === "card" && phase.movie === "in") movieEndedRef.current();
               else setMovieFailed(movieUrl);
@@ -560,12 +612,19 @@ export function GachaAnimation({ bannerId, cards, index, ownedBefore, t: s, onDo
         {phase.kind === "card" && phase.info > 0 && info && (
           <div className="absolute" style={{ left: 72 * u, bottom: `calc(env(safe-area-inset-bottom) + ${110 * u}px)`, opacity: phase.info }}>
             <img src={assetUrl(animArt(cardInfoName(info.ch, info.f)))} alt="" style={{ width: 544 * u, height: 128 * u }} onError={(e) => (e.currentTarget.style.display = "none")} />
-            <div className="font-jp font-bold text-white drop-shadow" style={{ fontSize: 40 * u, marginTop: 8 * u }}>
-              {info.name}
+            {/* CardName: "[name]" in the character's colour (GachaCardInfo.SetInfo), FOT-RodinPro B 42 (Noto Sans JP here)
+                with its GachaInfoText material's white outline (_OutlineColor white, _OutlineWidth 0.4, _FaceDilate 0.3) */}
+            <div
+              className="whitespace-nowrap font-jp font-bold"
+              style={{ fontSize: 42 * u, marginTop: 8 * u, color: info.col ?? "#000", letterSpacing: `${-0.045}em`, WebkitTextStroke: `${9 * u}px #fff`, paintOrder: "stroke fill" }}
+            >
+              [{info.name}]
             </div>
           </div>
         )}
         {error && <p className="absolute inset-x-0 top-1/3 text-center font-jp text-sm text-white">{error}</p>}
+        {/* the sound on / off, out of the way of a UR / BR / LR movie */}
+        {!showMovie && <MuteButton t={s} />}
         {skipShown && (
           <button
             type="button"

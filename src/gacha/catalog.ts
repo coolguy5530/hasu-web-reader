@@ -24,10 +24,18 @@ export interface GachaCard {
   ch: number;
   /** UR cut-in background (image_gacha_effect_bg_<ebg:D5>) */
   ebg?: number;
+  /** CardView's corner: the skill icon (icon_skill_<sk:D8>), the card's mood (its AP digits' colour), the skill's AP cost */
+  sk?: number;
+  md?: number;
+  ap?: number;
+  /** its character's colour (characters.tsv), the card info's name colour */
+  col?: string;
   /** ms after the get movie starts that its card info comes up (CardGetMovieSettingsRecord.CardInfoDisplayStartTimeSeconds) */
   info?: number;
   /** the unit whose logo the UR cut-in shows (image_gacha_unit_logo_<unit:D3>) */
   unit?: number;
+  /** where the pull crops its full art: CardCoordinatesRecord XCoord, YCoord, Scale for the CardGetAnimation scene */
+  fc?: [number, number, number];
 }
 
 export type LimitedType = "spring" | "summer" | "autumn" | "winter" | "graduation" | "birthday" | "party" | "gp" | "collab";
@@ -85,6 +93,10 @@ export interface GachaBanner {
   exchange?: [number, number];
   /** the 10th card's guaranteed rarity */
   guaranteed?: string;
+  /** GachaStartBgm: the pull's own BGM (6 banners), bgm_gacha_start_<id:D7> */
+  startBgm?: number;
+  /** IsGachaPrize: it has pull-count prizes (the detail's `prizes`; 1050318 and 1050408) */
+  prize?: 1;
 }
 
 export interface GachaIndex {
@@ -117,6 +129,9 @@ export interface GachaNotice {
   giftBonusMessages?: string[];
 }
 
+/** A pull-count prize: [GachaPrizesRecord.Id, GachaPlayCount, its items as [item id, quantity, rarity, name]]. */
+export type GachaPrize = [number, number, [number, number, number, string][]];
+
 export interface GachaDetail {
   id: number;
   title: string;
@@ -124,6 +139,8 @@ export interface GachaDetail {
   notice: GachaNotice;
   /** exchangepointrate: the cards points buy */
   exchange: { card: number; price: number; limit?: number }[];
+  /** the pull-count prizes (gachaprizes / gachaprizedatas), in OrderId order */
+  prizes?: GachaPrize[];
   /** 解放Pt. the 10th card of a UR-guaranteed banner also gives (only its notice says so) */
   bonusLimitBreak?: number;
 }
@@ -146,6 +163,42 @@ function loader<T>(file: string): () => Promise<T> {
 }
 
 export const loadGachaIndex = loader<GachaIndex>("gacha_index.json");
+
+/** Where the game gave a select ticket out, from the reward tables that name its item (build_gacha_catalog.py
+ * select_tickets): a login bonus (`n` its name), an event mission, a grade (`v`), a rhythm-game class mission (`n` the
+ * class, `v` 1 clears / 2 total score / 3 high score), a chapter's points (`n`, `v`), a gacha's pull-count prize
+ * (`g` the gacha, `v` the pulls) or the item exchange (`n` the item paid, `v` how many). */
+export interface TicketSource {
+  k: "login" | "mission" | "grade" | "class" | "chapter" | "prize" | "exchange";
+  n?: string;
+  v?: number;
+  g?: number;
+  /** the prize (GachaPrizesRecord.Id) */
+  p?: number;
+  day?: number;
+}
+
+/** A select ticket (SelectTicketSeriesRecord) and the cards it can be exchanged for (SelectTicketExchangeRateRecord). */
+export interface SelectTicket {
+  id: number;
+  /** its item (ExchangeTicketId: icon_item_<id>) and the item's rarity (its icon frame) */
+  item: number;
+  r: number;
+  name: string;
+  /** card series, in the masterdata's order */
+  cards: number[];
+  from?: TicketSource[];
+}
+
+export interface SelectTicketFile {
+  /** their cards are in gacha_index.json's card table (87 of them no gacha had) */
+  tickets: SelectTicket[];
+}
+
+export const loadSelectTickets = loader<SelectTicketFile>("gacha_select_tickets.json");
+/** A select ticket's icon (icon_item_<id>, export_gacha_art.py gift) and its rarity frame. */
+export const itemIcon = (id: number) => `/assets/gacha/item/${id}.webp`;
+export const itemFrame = (rarity: number) => `/assets/gacha/item/frame_${rarity}.webp`;
 
 const details = new Map<number, () => Promise<GachaDetail>>();
 export function loadGachaDetail(id: number): Promise<GachaDetail> {
