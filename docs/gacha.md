@@ -115,7 +115,10 @@ writes the banner on screen as the path (`gacha/<id>.html?q=…`), so a copied a
 
 The picture: `gacha/og/banner/<id>.jpg`, 1200 × 630, `scripts/export_gacha_og.py`. The featured cards' middle-vertical
 art side by side, full height (a single card: its full art), the banner art at 1.35× bottom centre over a dark
-gradient; the five 2023 MEMORY banners that feature no card show their top still. 215 pictures, 30 MB (JPEG q82). The
+gradient; the five 2023 MEMORY banners that feature no card show their top still. A banner whose one featured card is
+vertical (BR / mBR, its full art stored a quarter turn round: the 26 birthday banners) gets a portrait picture,
+830 × 1280, the art upright and the banner over its foot (asked for 2026-12-19: "for embeds of vertical cards like this
+can we have a vertical embed"); the build writes each page's size (`shareImageSize`, src/gacha/share.ts). 215 pictures, 32 MB (JPEG q82). The
 signer serves `gacha/og/` to any origin (`PUBLIC_PREFIXES`, from the card pages, docs/card-viewer.md; live since signer
 revision 00013, and in this branch's `services/asset-signer` too, so a redeploy from it keeps it), as crawlers send no
 Origin. The build names the picture only once `gacha/og/banner` has a version in `src/assetVersions.ts` (so after the
