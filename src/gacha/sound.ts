@@ -26,6 +26,10 @@ export function loadSoundJson(): Promise<SoundJson | null> {
 }
 
 export const bgmPath = (id: string) => `/assets/gacha/sound/${id}.webm`;
+/** the pull's BGM (InitializeGachaAnimation, BgmPlayManager.PlayGachaStart): the banner's GachaStartBgm when it sets one
+ * (GachaSeriesRecord.GetCueBGMGachaStartNameAddress, "bgm_gacha_start_{0:D7}"), else bgm_gacha_start_0001 */
+export const startBgm = (gachaStartBgm: number | undefined) =>
+  gachaStartBgm ? `bgm_gacha_start_${String(gachaStartBgm).padStart(7, "0")}` : "bgm_gacha_start_0001";
 export const sePath = (key: string) => `/assets/gacha/sound/${key}.webm`;
 export const voicePath = (series: number, k: 1 | 2) => `/assets/gacha/voice/${series}_${k}.webm`;
 
@@ -183,8 +187,9 @@ class GachaSound {
     return d;
   }
 
-  /** BgmPlayManager.PlayGachaHome / PlayGachaStart / PlayGachaResult: one BGM at a time, looped. */
-  playBgm(id: string): void {
+  /** BgmPlayManager.PlayGachaHome / PlayGachaStart / PlayGachaResult: one BGM at a time, looped. `fallback`: played
+   * instead when `id` can't be loaded (PlayGachaStart plays the default when IsExistCue doesn't find the banner's). */
+  playBgm(id: string, fallback?: string): void {
     if (this.bgm?.id !== id) this.stopBgm();
     this.wantBgm = id;
     if (this.bgm) return;
@@ -192,6 +197,7 @@ class GachaSound {
     const bus = this.bgmBus;
     if (!this.on || !ctx || !bus) return;
     void Promise.all([this.buffer(bgmPath(id)), loadSoundJson()]).then(([buf, json]) => {
+      if (!buf && fallback && fallback !== id && this.wantBgm === id && !this.bgm && this.on) return this.playBgm(fallback);
       if (!buf || this.wantBgm !== id || this.bgm || !this.on) return;
       const loop = new BgmLoop(ctx, bus, buf, json?.bgm[id]?.loop ?? null);
       loop.volume = json?.bgm[id]?.vol ?? 1;

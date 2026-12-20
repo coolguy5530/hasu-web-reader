@@ -23,7 +23,7 @@ import { GameResult } from "./GameResult";
 import { ExchangeList } from "./GameExchange";
 import { PullConfirm } from "./GameConfirm";
 import { PhoneTop } from "./PhoneTop";
-import { gachaSound, useBgmLoading, useSoundOn } from "./sound";
+import { bgmPath, gachaSound, startBgm, useBgmLoading, useSoundOn } from "./sound";
 import { LoadingHub, NOW_LOADING, useLoadingTask } from "./loading";
 import { notePull, trackMedia } from "./telemetry";
 import { prefetchAnimation, prefetchPack } from "./anim/assets";
@@ -278,6 +278,12 @@ export default function GachaPage() {
   useEffect(() => {
     if (confirmBanner) prefetchPack(confirmBanner);
   }, [confirmBanner]);
+  // a banner's own pull BGM once it's on screen, as prefetchAnimation fetches the default (1–2.8 MB: by the confirm it
+  // would still be loading on a phone)
+  const bannerBgm = banner?.startBgm;
+  useEffect(() => {
+    if (bannerBgm && gachaSound.on) gachaSound.preload([bgmPath(startBgm(bannerBgm))]);
+  }, [bannerBgm]);
 
   // BgmPlayManager: the top screen's BGM, the result's, and during the animation its own (GachaAnimation). Browsers
   // start sound only from a tap, so it begins with the first one (gachaSound.unlock).
