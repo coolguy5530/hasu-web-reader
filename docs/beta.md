@@ -112,10 +112,12 @@ stay off `main` (CLAUDE.md, "Workflow"): **SIFAS dances** (`sifas-motion`, draft
 in the bucket for the testers since that day: paste that page into the Testers tab's box for an invite link that opens
 it) and **otaku mode** (`otaku-mode`, draft PR #267; the Player (otaku mode) checkbox in any Fes×LIVE).
 **Project Sekai MVs** (`pjsk-mv-spike`, draft PR #114) went in on 2026-12-19 (0d43feaf, merged on a detached HEAD): the
-MV player at `live.html?mv=<id>` (not linked from any page yet; paste e.g. `live.html?mv=474` into the Testers tab's box).
+MV player at `live.html?mv=<id>`, listed on the front page's SEKAI tab since 2026-12-20 (below).
 All 228 MVs play their dances, camera, faces and vocals from `pjsk/mv/` in the bucket; KILLER (474) and flos (431) also
 have their stage, effects and post effects, ROKI (2) its stage (`docs/pjsk-mv.md` on that branch). The merge kept `beta`'s
 picker (no head tab) and `writePose`.
+**Front-page tabs** (`agents/home-tabs`, 2026-12-20, only in `beta` for now: it holds beta-only rows): Lives, Story,
+Characters, Gacha and SEKAI across the top of the front page (docs/ui.md, "Tabs").
 
 ## Deploying the service
 
