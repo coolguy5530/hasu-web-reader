@@ -79,7 +79,8 @@ names come along (shown under the Japanese name in English). Rhythm-game skills 
   still go through the stages) and a full-screen view (pinch to zoom; 回転 or R turns it a
   quarter clockwise, animated, rotation and fit as one transform so it always fits; a BR opens upright), and a row of thumbnails:
   イラスト, ホーム (before / after), 獲得演出, 特訓演出 (movies play portrait over the art blurred; get and training
-  movies play the intro, then loop).
+  movies play the intro, then loop). A switch keeps the view on screen until the next has a frame, with the loading pill
+  in the picture's top-right corner while it waits (2026-12-20; `src/gacha/cardMedia.tsx`, shared with the popup).
 - Rarity, name, member(s) with the game's symbols (`icon_charasymbol`; Sachi has none, so her badge), style and mood
   with their icons, limited type, pulled in this browser's gacha.
 - ステータス: the training stage (as the game counts it), a level slider over its range, the four stats (bars against

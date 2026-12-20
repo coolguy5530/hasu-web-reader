@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type PointerEvent as ReactPointerEvent } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type PointerEvent as ReactPointerEvent } from "react";
 import { ArrowUpRight, ChevronLeft, ChevronRight, Play, Sparkles, X } from "lucide-react";
 import { assetUrl } from "../remoteAssets";
 import { MemberBadge } from "../components/MemberBadge";
@@ -8,6 +8,7 @@ import { frameOf, fullArt, getMovie, homeFor, loadCards, RARITY_TEXT, listThumb,
 import type { GachaSave } from "./state";
 import type { Lang } from "./strings";
 import { gachaSound } from "./sound";
+import { CornerLoading, useHeldView, useImageReady, ViewVideo } from "./cardMedia";
 
 /**
  * A card's art and animation (#156): the hover preview (the full art before training beside its home movie, the art
@@ -152,75 +153,6 @@ type View = { kind: "art"; after: boolean } | { kind: "home"; after: boolean } |
  * screen while ‹ › loads the next card draws its own card, not the new one) */
 type Layer = { key: string; series: number; vertical: boolean; name: string } & ({ kind: "art" | "home"; id: number } | { kind: "get"; part: "in" | "loop" });
 
-/** A ref for an <img> that calls `onReady` once it's decoded (or failed), so it can be shown without a blank frame. */
-function useImageReady(onReady?: () => void) {
-  const cb = useRef(onReady);
-  cb.current = onReady;
-  return useCallback((img: HTMLImageElement | null) => {
-    if (!img || !cb.current) return;
-    const done = () => cb.current?.();
-    const decode = () => void img.decode().then(done, done);
-    if (img.complete) decode();
-    else {
-      img.addEventListener("load", decode, { once: true });
-      img.addEventListener("error", done, { once: true });
-    }
-  }, []);
-}
-
-/**
- * A movie in the viewer's box, `onReady` once it plays from its start with enough of it in to go on without stopping:
- * a get movie opens on white, and one that started before it had buffered sat on that white frame (1.5 s on the user's
- * link, 2026-12-20). So it starts playing (which is what makes Safari load it), and if it isn't buffered through yet it
- * waits paused at its start until it is (canplaythrough), or 3 s. Where it can't play (autoplay refused: Low Power
- * Mode), its first frame is shown paused. `onPlaying` once, when it starts on screen (the get movie's sound cue).
- */
-function ViewVideo({ src, loop, onReady, onEnded, onPlaying }: { src: string; loop: boolean; onReady: () => void; onEnded?: () => void; onPlaying?: () => void }) {
-  const el = useRef<HTMLVideoElement>(null);
-  const st = useRef({ shown: false, forced: false });
-  const cbs = useRef({ onReady, onPlaying });
-  cbs.current = { onReady, onPlaying };
-  const show = useCallback((playing: boolean) => {
-    if (st.current.shown) return;
-    st.current.shown = true;
-    cbs.current.onReady();
-    if (playing) cbs.current.onPlaying?.();
-  }, []);
-  const play = useCallback(() => void el.current?.play().catch(() => show(false)), [show]);
-  useEffect(() => {
-    const id = setTimeout(() => {
-      st.current.forced = true;
-      if (el.current?.paused) play();
-    }, 3000);
-    return () => clearTimeout(id);
-  }, [play]);
-  return (
-    <video
-      ref={el}
-      src={src}
-      muted
-      autoPlay
-      loop={loop}
-      playsInline
-      preload="auto"
-      onPlaying={(e) => {
-        if (st.current.shown) return;
-        const v = e.currentTarget;
-        if (st.current.forced || v.readyState >= HTMLMediaElement.HAVE_ENOUGH_DATA) return show(true);
-        // not buffered through: back to its start, paused, until it is
-        v.pause();
-        v.currentTime = 0;
-      }}
-      onCanPlayThrough={(e) => {
-        if (!st.current.shown && e.currentTarget.paused) play();
-      }}
-      onEnded={onEnded}
-      onError={() => show(false)}
-      className="h-full w-full object-contain"
-    />
-  );
-}
-
 /**
  * A card, big: its art before / after training, its home movie, its UR get movie (intro, then the loop, as the pull
  * plays it), what it is and the banners it was on (links to the gacha), and whether you've pulled it here.
@@ -244,8 +176,6 @@ export function CardViewer({ series, lang, save, titles, onClose, gachaHref, nav
   const [view, setView] = useState<View>({ kind: "art", after: false });
   const [getPart, setGetPart] = useState<"in" | "loop">("in");
   // the picture on screen (it stays until the wanted one has a frame), and the wanted one's key, for the reveal
-  const [shown, setShown] = useState<Layer | null>(null);
-  const wantedKey = useRef("");
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     loadCards().then(setCards, () => {});
@@ -294,15 +224,11 @@ export function CardViewer({ series, lang, save, titles, onClose, gachaHref, nav
       : view.kind === "home" && home
         ? { ...base, key: `${series}:home:${home}`, kind: "home", id: home }
         : { ...base, key: `${series}:art:${artId}`, kind: "art", id: artId };
-  // which layer a reveal may bring up: the committed render's wanted one
-  useLayoutEffect(() => {
-    wantedKey.current = wanted?.key ?? "";
-  });
+  // the one on screen, and the wanted one loading under it (invisible) until it has a frame (cardMedia.tsx)
+  const held = useHeldView(wanted);
+  const { layers, shown, reveal, report } = held;
   if (!card || !cards || !wanted) return null;
   const hasAfter = card.art.length > 1;
-  // the one on screen, and the wanted one loading under it (invisible) until it has a frame
-  const layers = shown && shown.key !== wanted.key ? [shown, wanted] : [wanted];
-  const reveal = (l: Layer) => setShown((s) => (s?.key === l.key ? s : l.key === wantedKey.current ? l : s));
   const shownArt = shown?.kind === "art" && shown.series === series ? shown.id : artId;
 
   return (
@@ -322,7 +248,7 @@ export function CardViewer({ series, lang, save, titles, onClose, gachaHref, nav
         <div className="relative h-[min(56vh,110vw)] min-h-[min(56vw,60vh)] w-full shrink overflow-hidden bg-black md:h-[min(70vh,640px)] md:min-h-0 md:w-auto md:flex-1">
           <img src={assetUrl(fullArt(shownArt))} alt="" aria-hidden className="absolute inset-0 h-full w-full scale-110 object-cover opacity-40 blur-xl" />
           {layers.map((l) => {
-            const hidden = !!shown && l.key !== shown.key;
+            const hidden = held.hidden(l);
             return (
               <div key={l.key} aria-hidden={hidden || undefined} className="absolute inset-0 flex items-center justify-center" style={hidden ? { opacity: 0.01 } : undefined}>
                 {l.kind === "art" &&
@@ -333,20 +259,22 @@ export function CardViewer({ series, lang, save, titles, onClose, gachaHref, nav
                   ) : (
                     <CardArt id={l.id} vertical={false} fit alt={l.name} onReady={() => reveal(l)} />
                   ))}
-                {l.kind === "home" && <ViewVideo src={assetUrl(homeMovie(l.id))} loop onReady={() => reveal(l)} />}
+                {l.kind === "home" && <ViewVideo src={assetUrl(homeMovie(l.id))} loop onReady={() => reveal(l)} onProgress={(p) => report(l, p)} />}
                 {l.kind === "get" && (
                   <ViewVideo
                     src={assetUrl(getMovie(l.series, l.part))}
                     loop={l.part === "loop"}
                     // the intro hands over to the loop only while it's the wanted one (not a previous card's, kept on screen)
-                    onEnded={() => l.part === "in" && l.key === wantedKey.current && setGetPart("loop")}
+                    onEnded={() => l.part === "in" && held.isWanted(l.key) && setGetPart("loop")}
                     onPlaying={() => l.part === "in" && gachaSound.movieStarted()}
                     onReady={() => reveal(l)}
+                    onProgress={(p) => report(l, p)}
                   />
                 )}
               </div>
             );
           })}
+          <CornerLoading waiting={held.waiting} progress={held.progress} />
           <button type="button" onClick={onClose} aria-label={v.close} title={v.close} className={`absolute right-2 top-2 flex h-10 w-10 items-center justify-center rounded-full bg-black/50 text-white hover:bg-black/70 ${FOCUS}`}>
             <X size={18} />
           </button>
