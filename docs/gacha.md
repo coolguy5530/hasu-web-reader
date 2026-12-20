@@ -86,10 +86,54 @@ which fills the screen; `backgroundClickAreaLeft/Right` switch gachas). `src/gac
   the time; where the game had its dots (`CommonCarouselIndicator`, one per banner on at the time), a scrubber over the whole list
   and an "N / total" count stand instead (2026-12-19: a window of dots over 215 banners didn't say where you were). The strip becomes a drawer from the list button (search, filters and sort included), and picking a banner
   closes it. A phone on its side gets the wide layout, the header scaled down with the frame.
-- **A pull:** the confirm (`TPopupGachaJewelConfirm`), the draw, the result, and the "reached" note when the points cross the next
-  multiple of `ExchangePointNoticeNum` (`GachaResultNewUI.CheckExchangePointMax`, 0x4BC36C8), which leads to the
-  exchange list (`TPopupGachaExchangeList`). The rates were a web page in the game (`/explain/provided_gacha/{id}`),
+- **A pull:** the confirm (`TPopupGachaJewelConfirm`, `src/gacha/GameConfirm.tsx`, since 2026-12-19 the game's white popup
+  like the exchange's below: 「ガチャ確認」, the game's message with the jewel, カード引き換えPt. before → after the pull, and
+  ガチャを引く; its 特定商取引法に基づく表示 link and the not-enough-SIsCa warning are left out), the draw, the result, and the reached popup when the points cross the
+  next multiple of `ExchangePointNoticeNum` (`GachaResultNewUI.CheckExchangePointMax`, 0x4BC36C8), which leads to the
+  exchange list (below). The rates were a web page in the game (`/explain/provided_gacha/{id}`),
   which no dump has: drawn from the same data, slot by slot, at the notices' 「小数点第3位以下を切り捨て」.
+
+## The exchange
+
+Redone on 2026-12-19 as the game's popups, after the first version (a generic dialog with one long list) "looks really
+ugly". `src/gacha/GameExchange.tsx`, from the prefab trees (`TPopupGachaExchangeList`, `GachaExchangeListItem`,
+`TPopupGachaExchangeConfirm`, `TPopupGachaExchangeReach`) and the 5.1.0 code, in canvas units fitted to the window
+(`min(w / 1080, h / 1920)`), with the popups' own sprites (`ui_common_popup_l` / `_m`: white, the blue title band and
+the shadow drawn in; `ui_common_base_gray` bodies, `ui_common_base_white` cells, `ui_common_obi_pink_h40` bands, the
+140 × 80 buttons, `ui_common_mishoji_batch`, `ui_common_scroll`; `scripts/export_gacha_ui.py`). Their words are the
+client's built-in texts: `TextManager`'s table is filled in its static constructor (0x419E1A8, 1,528 `Add(key, text)`
+calls; `OverwriteFromMaster` is empty in 5.1.0), e.g. `gacha_popup_exchange_list_title` 「引き換え対象カード」.
+
+- **Getting there:** the top screen's 「ポイントで引き換える」, or the reached popup's 「カード引き換えへ」
+  (`OnGoTopToExchange`: back to the top screen, then the list).
+- **The list** (1062 × 1722; `InitAsync` 0x4C00714): one 924 × 274 cell per card (`GachaExchangeListItem.Initialize`
+  0x4BBEB0C): its art in its small frame, name (#73A1FF), rarity, style icon (`icon_style_type_0<n>`, the card
+  viewer's `gacha/icon/style/`), member, 必要引き換えPt., 引き換え可能回数 (「あと{0}回」, or 「無制限」 when the server's
+  `RemainingExchangeNum` is negative: `ExchangeLimit` is 0 on all 1,459 `exchangepointrate` rows), 未所持 when you don't
+  have it (`!IsHaving`), 詳細, and 引き換え, live when your points cover the price (and there's one left), else the grey
+  one. No sort in the client: the game lists them in the server's order (`GachaGetGuaranteePointList`), the simulator
+  in the masterdata's. The popup doesn't show your points; the confirm does.
+- **The confirm** (1062 × 1250; `Initialize` 0x4BFFC78): 「引き換えカード確認」, the card at 1.5×, 「引き換えPt.を消費して」 /
+  the card's name and info / 「を引き換えますか？」 (one text with three blank lines the name and info sit in), and
+  引き換えPt. before → after (`UserHaveNum`, `UserHaveNum − ExchangePrice`). It opens over the list (キャンセル goes back
+  to it) and, unlike the list, without the open animation (its `popupAnimation` is empty).
+- **After 引き換える** (`ExcuteExchange` → `ExchangeDirection` 0x4BCB538): the popups close, the game plays the card's
+  reveal alone (`GetCardAnimationSceneController.PlayCardAnimation`, no pack) and then the result screen with
+  `IsExchange` set, which hides もう1回引く and (the points having gone down) the points row: one card and OK, back to
+  the top screen. The simulator does the same (`GachaAnimation`'s `cardOnly`).
+- **詳細** opened the game's own full-screen card detail (`OnSelectExchangeItem` → `GachaExchangeCardDetailUI`: the card's
+  detail screen plus ‹ › through the list (`_prevButton` / `_nextButton`) and its own 引き換え (`_exchangeButtonOn` /
+  `_exchangeButtonOff`)). Here it opens the site's card viewer (art, movies, voices, the card's page) with those three
+  added, the user's pick on 2026-12-19 over rebuilding the game's detail screen: ‹ › (and the arrow keys) step through
+  the list, 引き換え (grey when the points don't cover it) opens the confirm, whose キャンセル goes back to the viewer.
+- **The reached popup** (1062 × 862; `TPopupGachaExchangeReach.Initialize` 0x4C02508): 930 ms after the result's cards
+  come in (after 次へ when there's a gift bonus), 「引き換えPt.が貯まりました。…(後からでも実行できます)」 and the points
+  after the pull (`ExchangePointAfter`). Its locked twin `TPopupGachaExchangeMax` never shows: `ExchangePointLockFlag`
+  is 0 on every banner.
+- **Opening:** `PopupScaleAnimation` (0x45128E8): alpha 0 → 1 in 0.1 s, scale 0.2 → 1 in 0.2 s, DOTween ease 12
+  (OutQuart); its fields' defaults are the constants its constructor loads from 0x1AFFE60.
+- The cards carry the CardView's skill icon and AP cost, as the result's cells do (`CardCorner`). Left out: the
+  FOT-RodinPro EB of the small buttons (Noto Sans JP Bold stands in).
 
 ## Art
 

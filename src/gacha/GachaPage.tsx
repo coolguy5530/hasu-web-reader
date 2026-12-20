@@ -19,6 +19,8 @@ import { bannerFromPath, sharePath } from "./share";
 import { applyExchange, applyPull, emptySave, HISTORY_MAX, loadSave, pointsOf, storeSave, type GachaSave, type HistoryEntry, type PulledCard } from "./state";
 import { loadLang, storeLang, STRINGS, type Lang, type Strings } from "./strings";
 import { GameResult } from "./GameResult";
+import { ExchangeList } from "./GameExchange";
+import { PullConfirm } from "./GameConfirm";
 import { PhoneTop } from "./PhoneTop";
 import { bgmPath, gachaSound, startBgm, useBgmLoading, useSoundOn } from "./sound";
 import { LoadingHub, NOW_LOADING, useLoadingTask } from "./loading";
@@ -70,6 +72,8 @@ type Dialog =
   | { kind: "rates" }
   | { kind: "history" }
   | { kind: "exchange" }
+  | { kind: "exchanging"; card: PulledCard; ownedBefore: Set<number> }
+  | { kind: "exchanged"; card: PulledCard }
   | { kind: "collection" }
   | { kind: "menu" };
 
@@ -90,13 +94,6 @@ function buttonsOf(b: GachaBanner): PullButton[] {
   if (p.multi) out.push({ key: "ten", count: p.multi[1], cost: ["sisca", p.multi[0]] });
   if (p.ticket) out.push({ key: "ticket", count: p.ticket[2], cost: ["ticket", p.ticket[1], p.ticket[0]] });
   return out;
-}
-
-function costText(cost: HistoryEntry["cost"], t: Strings): string {
-  const [kind, n] = cost;
-  if (kind === "ticket") return `${t.ticket}×${n}`;
-  if (kind === "exchange") return t.points(n);
-  return `${kind === "paid" ? t.paidOnly : t.sisca} ${n.toLocaleString()}`;
 }
 
 /** "2023.05.20 – 06.01", Japan time (the year again only when it changes). */
@@ -309,9 +306,10 @@ export default function GachaPage() {
   const bgmRef = useRef("bgm_gacha_home_0001");
   useEffect(() => {
     const k = dialog?.kind;
-    if (k === "anim") return;
-    if (k === "result") bgmRef.current = "bgm_gacha_result_0001";
-    else if (!k) bgmRef.current = "bgm_gacha_home_0001";
+    if (k === "anim" || k === "exchanging") return;
+    if (k === "result" || k === "exchanged") bgmRef.current = "bgm_gacha_result_0001";
+    // the exchange list is the top screen's, even from the result's reached popup (OnGoTopToExchange: SetPhase(Top))
+    else if (!k || k === "exchange") bgmRef.current = "bgm_gacha_home_0001";
     gachaSound.playBgm(bgmRef.current);
   }, [dialog?.kind]);
 
@@ -501,22 +499,16 @@ export default function GachaPage() {
         />
       )}
       {dialog?.kind === "confirm" && banner && (
-        <GameDialog title={t.confirmTitle} onClose={() => setDialog(null)} t={t}
-          footer={
-            <>
-              <GameButton onClick={() => setDialog(null)}>{t.cancel}</GameButton>
-              <GameButton primary onClick={() => pull(dialog.button)} disabled={!detail}>
-                {t.pull}
-              </GameButton>
-            </>
-          }
-        >
-          <p className="whitespace-pre-line py-4 text-center font-jp text-sm leading-relaxed">{t.confirmText(costText(dialog.button.cost, t), dialog.button.count)}</p>
-          {guarantee && <p className="pb-2 text-center font-jp text-xs font-medium text-action">{t.guaranteeMode}</p>}
-          <p className="pb-2 text-center font-jp text-xs text-white/60">
-            {t.spent}: {save.sisca.toLocaleString()} → {(save.sisca + (dialog.button.cost[0] === "ticket" ? 0 : dialog.button.cost[1])).toLocaleString()}
-          </p>
-        </GameDialog>
+        <PullConfirm
+          cost={dialog.button.cost}
+          count={dialog.button.count}
+          points={banner.exchange ? pointsOf(save, banner) : null}
+          ready={!!detail}
+          note={guarantee ? t.guaranteeMode : undefined}
+          t={t}
+          onCancel={() => setDialog(null)}
+          onPull={() => detail && pull(dialog.button)}
+        />
       )}
       {dialog?.kind === "anim" && banner && index && (
         <Suspense fallback={<AnimationLoading />}>
@@ -547,18 +539,40 @@ export default function GachaPage() {
       {dialog?.kind === "rates" && detail && index && <RatesDialog detail={detail} index={index} t={t} onClose={() => setDialog(null)} />}
       {dialog?.kind === "history" && index && <HistoryDialog save={save} index={index} t={t} onClose={() => setDialog(null)} />}
       {dialog?.kind === "exchange" && banner && detail && index && (
-        <ExchangeDialog
+        <ExchangeList
           banner={banner}
           detail={detail}
           index={index}
           save={save}
           t={t}
           onClose={() => setDialog(null)}
+          viewer={(p) => <CardViewer {...p} lang={lang} save={save} titles={titles} gachaHref={(g) => `?g=${g}`} />}
           onExchange={(entry) => {
+            // GachaSceneController.ExchangeDirection: the popups close, the card's reveal plays alone
+            // (PlayCardAnimation: no pack) and the result comes up with OK alone
             const r = applyExchange(save, index, banner, entry);
-            if (r) setSave(r.save);
+            if (r) {
+              setSave(r.save);
+              setDialog({ kind: "exchanging", card: r.card, ownedBefore: new Set(Object.keys(save.owned).map(Number)) });
+            }
           }}
         />
+      )}
+      {dialog?.kind === "exchanging" && banner && index && (
+        <Suspense fallback={<AnimationLoading />}>
+          <GachaAnimation
+            bannerId={banner.id}
+            cards={[dialog.card]}
+            index={index}
+            ownedBefore={dialog.ownedBefore}
+            t={t}
+            cardOnly
+            onDone={() => setDialog({ kind: "exchanged", card: dialog.card })}
+          />
+        </Suspense>
+      )}
+      {dialog?.kind === "exchanged" && index && (
+        <GameResult cards={[dialog.card]} index={index} t={t} points={null} reached={null} onTop={() => setDialog(null)} onCard={setViewCard} />
       )}
       {dialog?.kind === "collection" && index && <CollectionDialog save={save} index={index} t={t} onClose={() => setDialog(null)} />}
       <CardHoverLayer lang={lang} />
@@ -1011,52 +1025,6 @@ function HistoryDialog({ save, index, t, onClose }: { save: GachaSave; index: Ga
           ))}
         </>
       )}
-    </GameDialog>
-  );
-}
-
-/** TPopupGachaExchangeList: the exchange point's cards (exchangepointrate) at their prices, LimitedCount times each. */
-function ExchangeDialog({ banner, detail, index, save, t, onClose, onExchange }: {
-  banner: GachaBanner;
-  detail: GachaDetail;
-  index: GachaIndex;
-  save: GachaSave;
-  t: Strings;
-  onClose: () => void;
-  onExchange: (entry: { card: number; price: number }) => void;
-}) {
-  const points = pointsOf(save, banner);
-  const id = banner.exchange?.[0];
-  return (
-    <GameDialog title={t.exchangeTitle} onClose={onClose} t={t} wide footer={<GameButton onClick={onClose}>{t.close}</GameButton>}>
-      <p className="py-1 text-right font-jp text-xs tabular-nums">{t.points(points)}</p>
-      {detail.exchange.map((e) => {
-        const used = save.exchanged[`${id}:${e.card}`] ?? 0;
-        const left = e.limit ? e.limit - used : null;
-        const can = points >= e.price && (left === null || left > 0);
-        return (
-          <CardLine
-            key={e.card}
-            series={e.card}
-            index={index}
-            t={t}
-            extra={
-              <span className="flex shrink-0 items-center gap-1.5">
-                {String(e.card) in save.owned && <span className="text-[10px] text-white/50">{t.owned}</span>}
-                {left !== null && <span className="text-[10px] text-white/50">{t.remaining(left)}</span>}
-                <button
-                  type="button"
-                  disabled={!can}
-                  onClick={() => onExchange(e)}
-                  className={`rounded-full px-2.5 py-1 font-jp text-[11px] font-bold text-white disabled:opacity-40 ${GAME_GRADIENT} ${FOCUS}`}
-                >
-                  {e.price}pt
-                </button>
-              </span>
-            }
-          />
-        );
-      })}
     </GameDialog>
   );
 }
