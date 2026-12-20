@@ -25,6 +25,7 @@ from __future__ import annotations
 import argparse
 import json
 import mmap
+import re
 import shutil
 import subprocess
 import sys
@@ -50,17 +51,24 @@ def banner_bgms() -> list[str]:
     return sorted({f"bgm_gacha_start_{b['startBgm']:07d}" for b in banners if b.get("startBgm")})
 
 
-def cue_name(acbs: list[Path], bgm: str) -> str:
-    """The cue `bgm` plays: itself, or the one named `<bgm>@<suffix>` (the banners' sheets name theirs
-    bgm_gacha_start_1040051@graduation_0001; SoundManager.SetCueNameDictionary maps the name before the @ to it)."""
-    if BGM.find_acb(acbs, bgm):
-        return bgm
-    needle = b"\0" + bgm.encode() + b"@"
+def cue_names(acbs: list[Path], bgms: list[str]) -> dict[str, str]:
+    """The cue each of `bgms` plays, in one pass over the banks: itself, or the one named `<bgm>@<suffix>` (the
+    banners' sheets name theirs bgm_gacha_start_1040051@graduation_0001; SoundManager.SetCueNameDictionary maps the
+    name before the @ to it). Exits if a name has more than one @ variant, which the game's dictionary couldn't tell
+    apart either."""
+    pattern = re.compile(rb"\0(" + b"|".join(re.escape(b.encode()) for b in bgms) + rb")(@[^\0]*)?\0")
+    found: dict[str, set[str]] = {b: set() for b in bgms}
     for p in acbs:
         with open(p, "rb") as fh, mmap.mmap(fh.fileno(), 0, access=mmap.ACCESS_READ) as mm:
-            if (i := mm.find(needle)) >= 0:
-                return mm[i + 1 : mm.find(b"\0", i + 1)].decode()
-    return bgm
+            for m in pattern.finditer(mm):
+                found[m[1].decode()].add(m[0][1:-1].decode())
+    names = {}
+    for bgm, cues in found.items():
+        variants = cues - {bgm}
+        if len(variants) > 1 and bgm not in cues:
+            sys.exit(f"{bgm}: several cues answer to it: {sorted(variants)}")
+        names[bgm] = bgm if bgm in cues or not variants else variants.pop()
+    return names
 
 
 def voice_sheet(series: str) -> str:
@@ -110,7 +118,7 @@ def main() -> None:
 
     if "bgm" in args.sets:
         bgms = BGMS + banner_bgms()
-        cues = {bgm: cue_name(acbs, bgm) for bgm in bgms}
+        cues = cue_names(acbs, bgms)
         for bgm in bgms:
             dest = OUT / "sound" / f"{bgm}.webm"
             if dest.exists() and bgm in sound["bgm"] and not args.force:

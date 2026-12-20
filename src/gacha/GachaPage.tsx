@@ -276,13 +276,16 @@ export default function GachaPage() {
   useEffect(() => {
     if (index) prefetchAnimation();
   }, [index]);
-  const confirmBanner = dialog?.kind === "confirm" ? banner : undefined;
+  const confirmBanner = dialog?.kind === "confirm" ? banner?.id : undefined;
   useEffect(() => {
-    if (!confirmBanner) return;
-    prefetchPack(confirmBanner.id);
-    // a banner's own pull BGM (the default comes with prefetchAnimation's)
-    if (confirmBanner.startBgm && gachaSound.on) gachaSound.preload([bgmPath(startBgm(confirmBanner.startBgm))]);
+    if (confirmBanner) prefetchPack(confirmBanner);
   }, [confirmBanner]);
+  // a banner's own pull BGM once it's on screen, as prefetchAnimation fetches the default (1–2.8 MB: by the confirm it
+  // would still be loading on a phone)
+  const bannerBgm = banner?.startBgm;
+  useEffect(() => {
+    if (bannerBgm && gachaSound.on) gachaSound.preload([bgmPath(startBgm(bannerBgm))]);
+  }, [bannerBgm]);
 
   // BgmPlayManager: the top screen's BGM, the result's, and during the animation its own (GachaAnimation). Browsers
   // start sound only from a tap, so it begins with the first one (gachaSound.unlock).

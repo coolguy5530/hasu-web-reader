@@ -152,7 +152,7 @@ export function GachaAnimation({ bannerId, cards, index, ownedBefore, t: s, onDo
       ...SES.map(sePath),
       ...[...new Set(cards.map((c) => c.series))].flatMap((sr) => [voicePath(sr, 1), voicePath(sr, 2)]),
     ]);
-    gachaSound.playBgm(cardOnly ? "bgm_gacha_start_0001" : startBgm(index.banners.find((b) => b.id === bannerId)?.startBgm));
+    gachaSound.playBgm(cardOnly ? startBgm(undefined) : startBgm(index.banners.find((b) => b.id === bannerId)?.startBgm), startBgm(undefined));
     // every pulled card's art and movie intro while the pack plays (assets.ts)
     prefetchPull(cards, index);
     Promise.all([loadScene(), loadArtGeo(), loadSoundJson()]).then(

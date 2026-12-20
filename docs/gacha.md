@@ -283,8 +283,10 @@ exported 2026-12-18 from the CRI banks (`data-inspect/raw-cri`) as export_voices
   Party- (1050510) and 2025 GRADUATION VOL.5 (1050509); 10501101 (`@party_0001`, 99 s): 2025 PARTY! (1050307). Until
   then the exporter looked for the exact name, missed the suffixed sheets and wrote that the dump didn't have them; and
   `export_bgm.find_awb` paired these sheets' own embedded AFS2 header (`AwbFile`) with an unrelated stream bank, so it
-  now reads only `StreamAwbAfs2Header` (the 54 other BGMs pair as before). The point exchange's card reveal (`cardOnly`)
-  keeps the default.
+  now reads only `StreamAwbAfs2Header` (of the raw-cri's 1,519 ACBs only these three pair differently). The page
+  fetches a banner's track once the banner shows (up to 2.8 MB; by its confirm it would still be loading on a phone); a
+  track that can't load falls back to the default, as `PlayGachaStart` does. The point exchange's card reveal
+  (`cardOnly`) keeps the default.
 - The 10 `se_gacha_*` effects, played by the timelines' PlaySeMaker markers and the card info's first tick.
 - Each card's two gacha voices (`vo_card_<series>_gacha_0001` Start, `_0002` Get; 424 of the 432 gacha cards: the 8
   music cards (mUR) have no voice bank in the dump, so their cut-in moves on at once, as the game's would on a voice

@@ -85,8 +85,8 @@ def find_awb(acb: bytes, awbs: list[tuple[Path, bytes]]) -> Path | None:
     names the AWB's waves from this ACB, reports the requested cue."""
     # only StreamAwbAfs2Header: a sheet with its waves inside (AwbFile) has an AFS2 header of its own, which can share
     # its first 32 bytes with an unrelated stream bank's (the gacha banners' bgm_gacha_start_<id>, 2026-12-19)
-    head = cri_acb.read_utf(acb)[0]
-    blob = (head["StreamAwbAfs2Header"] or b"") if "StreamAwbAfs2Header" in head else acb
+    sheet = cri_acb.read_utf(acb)[0]
+    blob = (sheet["StreamAwbAfs2Header"] or b"") if "StreamAwbAfs2Header" in sheet else acb
     for m in re.finditer(rb"AFS2", blob):
         header = blob[m.start() : m.start() + 32]
         matches = [p for p, head in awbs if head[: len(header)] == header]

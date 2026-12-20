@@ -187,8 +187,9 @@ class GachaSound {
     return d;
   }
 
-  /** BgmPlayManager.PlayGachaHome / PlayGachaStart / PlayGachaResult: one BGM at a time, looped. */
-  playBgm(id: string): void {
+  /** BgmPlayManager.PlayGachaHome / PlayGachaStart / PlayGachaResult: one BGM at a time, looped. `fallback`: played
+   * instead when `id` can't be loaded (PlayGachaStart plays the default when IsExistCue doesn't find the banner's). */
+  playBgm(id: string, fallback?: string): void {
     if (this.bgm?.id !== id) this.stopBgm();
     this.wantBgm = id;
     if (this.bgm) return;
@@ -196,6 +197,7 @@ class GachaSound {
     const bus = this.bgmBus;
     if (!this.on || !ctx || !bus) return;
     void Promise.all([this.buffer(bgmPath(id)), loadSoundJson()]).then(([buf, json]) => {
+      if (!buf && fallback && fallback !== id && this.wantBgm === id && !this.bgm && this.on) return this.playBgm(fallback);
       if (!buf || this.wantBgm !== id || this.bgm || !this.on) return;
       const loop = new BgmLoop(ctx, bus, buf, json?.bgm[id]?.loop ?? null);
       loop.volume = json?.bgm[id]?.vol ?? 1;
