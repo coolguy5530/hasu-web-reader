@@ -288,7 +288,7 @@ exported 2026-12-18 from the CRI banks (`data-inspect/raw-cri`) as export_voices
   track that can't load falls back to the default, as `PlayGachaStart` does. The point exchange's card reveal
   (`cardOnly`) keeps the default.
 - The 10 `se_gacha_*` effects, played by the timelines' PlaySeMaker markers and the card info's first tick.
-- Each card's two gacha voices (`vo_card_<series>_gacha_0001` Start, `_0002` Get; 424 of the 432 gacha cards: the 8
+- Each card's two gacha voices (mono Opus at 96 kb/s since 2026-12-19 evening, 48 before: 22.6 dB SNR against the HCA decode, 12.6 above 5 kHz; `vo_card_<series>_gacha_0001` Start, `_0002` Get; 424 of the 432 gacha cards: the 8
   music cards (mUR) have no voice bank in the dump, so their cut-in moves on at once, as the game's would on a voice
   that doesn't play). PlayVoiceMarker: StartCardGet plays the start voice, EndCardGet the get voice (26.5 s, 5 s into
   Start), StartToEnd (R at 2.083 s, SR at 2.9 s) the start voice, then the get voice 1.5 s after it ends.

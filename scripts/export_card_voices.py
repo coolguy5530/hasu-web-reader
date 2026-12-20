@@ -5,9 +5,10 @@ Each card series has one bank, `vo_card_<series>.acb` (538 in the 5.1.0 catalog)
 gacha_0001 / 0002 (the gacha's cut-in and get lines), livestart_0001, skill_0001, spappeal_0001 (named in
 stylevoices: ライブ開始, スキル発動, スペシャルアピール発動), spappeal_0101 and spduet_0101 on some cards,
 training_0001 and message_0001 (TPopupTrainingVoicePlayer's two buttons). Decoded as export_gacha_sound.py does,
-encoded as Opus at BITRATE: 24 kb/s, the user's pick on 2026-12-19 after samples at 48 / 32 / 24 / 16 (mono speech;
-24 kb/s is 54 % of 48's size, about 240 MB for every card instead of 450; the メッセージ and 特訓 lines, about a minute
-and 35 s, are 91 % of it).
+encoded as Opus at BITRATE: 48 kb/s since the evening of 2026-12-19 (the user's pick, after a measurement against the
+HCA decode: at 24 kb/s, the first pick that day after samples at 48 / 32 / 24 / 16, the band above 5 kHz kept 1.1 dB SNR,
+mostly re-synthesised, against 5.6 at 48; mono speech, about 475 MB for every card; the メッセージ and 特訓 lines, about a
+minute and 35 s, are 91 % of it).
 
 The gacha lines of a card that was in a gacha are already `gacha/voice/<series>_<1|2>.webm`
 (export_gacha_sound.py), so those aren't written again; every other cue goes to `gacha/card-voice/<series>/<cue>.webm`.
@@ -41,7 +42,7 @@ OUT = GACHA / "card-voice"
 VOICES_JSON = OUT / "voices.json"
 BANKS = DATA / "data-inspect" / "raw-cri"
 VGMSTREAM = DATA / ".inspect-tmp" / "tools" / "vgmstream-wasm" / "vgmstream-cli.js"
-BITRATE = "24k"
+BITRATE = "48k"
 
 
 def main() -> None:
