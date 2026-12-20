@@ -87,6 +87,9 @@ SPRITES = {
     "ui_common_btn_140x80_gray": "引き換え, not enough points (sliced)",
     "ui_common_mishoji_batch": "未所持",
     "ui_common_scroll": "the list's scroll bar handle (sliced)",
+    # the pull-count prizes (GachaPrizePoints, TPopupGachaPrizeList / GachaPrizeListItem, TPopupGachaPrizeReceivedDialog)
+    "ui_common_badgeicone": "プライズ's badge when a prize can be received",
+    "ui_common_popup_gray_obi": "the received dialog's list band (sliced)",
 }
 WITH_GRAY = {
     "ui_gacha_main_card_sphere_base", "ui_gacha_main_money_card_base", "ui_gacha_main_money_card_icon",

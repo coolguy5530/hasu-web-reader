@@ -239,7 +239,7 @@ export function ExchangeList({ banner, detail, index, save, t, onClose, viewer, 
  * CommonScrollBar, an 8-wide ui_common_scroll handle down Body's right edge from 16 above its top to 32 above its
  * bottom.
  */
-function ScrollList({ u, x, y, w, h, children }: { u: number; x: number; y: number; w: number; h: number; children: ReactNode }) {
+export function ScrollList({ u, x, y, w, h, children }: { u: number; x: number; y: number; w: number; h: number; children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
   const [bar, setBar] = useState<{ top: number; size: number } | null>(null);
   const measure = () => {
