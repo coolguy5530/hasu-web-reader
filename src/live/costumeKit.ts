@@ -6,7 +6,7 @@
  */
 import * as THREE from "three";
 import type { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
-import { hasDeferredMip0, loAstcGlbUrl, NoMip0, upgradable, upgradeDeferredMip0, type UpgradableGltf } from "../engine/deferredMip0";
+import { hasDeferredMip0, isLoGlbUrl, loGlbUrls, noLoGlb, NoMip0, upgradable, upgradeDeferredMip0, type UpgradableGltf } from "../engine/deferredMip0";
 import { RETRY_MS } from "./chunkCache";
 import type { AvatarJson } from "./humanoid";
 import type { FaceJson } from "./face";
@@ -138,6 +138,8 @@ export class CostumeKit {
       onFace?: (costume: string, face: FaceJson | null | undefined) => void;
       /** A lo GLB's textures got their top mip level (drainTopMips): its scene's GPU textures are the full chain now. */
       onTopMip?: (scene: THREE.Object3D) => void;
+      /** The loaded GLBs' scenes drawn now (models and their grafted heads' donors): their top mip levels come first. */
+      worn?: () => Set<THREE.Object3D>;
     },
   ) {
     this.useAstc = renderer.extensions.has("WEBGL_compressed_texture_astc");
@@ -225,9 +227,29 @@ export class CostumeKit {
   private modelLoads = 0;
   /** Lo GLBs waiting for their textures' top level (what the upgrade needs of them), and how many are downloading it */
   private topMipQueue: { gltf: UpgradableGltf; url: string; tries?: number }[] = [];
-  /** Costumes without a lo GLB here (a 404): their _astc.glb straight away next time */
-  private noLoGlb = new Set<string>();
   private topMipsLoading = 0;
+  /** A model's grafted heads' donor scenes (graftHead), for their textures' top mip levels. */
+  private graftDonors = new WeakMap<THREE.Object3D, THREE.Object3D[]>();
+  /** The top mip level downloading now, to abort if its model is unloaded meanwhile (seeking around). */
+  private topMipDownload: { scene: THREE.Object3D; ac: AbortController } | null = null;
+
+  /** A model's scene and its grafted heads' donors (whose textures the head and hair kept). */
+  scenesOf(model: THREE.Object3D): THREE.Object3D[] {
+    return [model, ...(this.graftDonors.get(model) ?? [])];
+  }
+
+  /** A model freed: its top mip levels, and its grafted heads', are dropped if queued, and stopped if downloading. */
+  unloaded(model: THREE.Object3D) {
+    for (const scene of this.scenesOf(model)) {
+      scene.userData.__unloaded = true;
+      if (this.topMipDownload?.scene === scene) this.topMipDownload.ac.abort();
+    }
+  }
+
+  /** Whether one of these scenes still waits for its textures' top mip level (an offline render waits for it). */
+  topMipsPendingFor(scenes: Set<THREE.Object3D>): boolean {
+    return this.topMipQueue.some((q) => scenes.has(q.gltf.scene)) || (!!this.topMipDownload && scenes.has(this.topMipDownload.scene));
+  }
 
   /**
    * Put the queued lo GLBs' top mip level back (deferredMip0.ts), one costume after another, the first loaded first;
@@ -237,20 +259,26 @@ export class CostumeKit {
   private async drainTopMips() {
     if (this.topMipsLoading) return;
     while (this.topMipQueue.length && !this.disposed && this.modelLoads === 0) {
-      const next = this.topMipQueue.shift()!;
+      // costumes drawn now first, then in the order they loaded
+      const worn = this.opts.worn?.() ?? new Set<THREE.Object3D>();
+      const at = Math.max(0, this.topMipQueue.findIndex((q) => worn.has(q.gltf.scene)));
+      const next = this.topMipQueue.splice(at, 1)[0];
       const scene = next.gltf.scene;
       this.topMipsLoading++;
+      const ac = new AbortController();
+      this.topMipDownload = { scene, ac };
       try {
-        await upgradeDeferredMip0(next.gltf, next.url, { alive: () => !this.disposed && !scene.userData.__unloaded });
+        await upgradeDeferredMip0(next.gltf, next.url, { alive: () => !this.disposed && !scene.userData.__unloaded, signal: ac.signal });
         this.opts.onTopMip?.(scene);
       } catch (e) {
         // (logged) a dropped connection: once more at the back of the queue, twice at most; a missing file: half-size
-        if (!(e instanceof NoMip0) && (next.tries ?? 0) < 2) {
+        if (!ac.signal.aborted && !(e instanceof NoMip0) && (next.tries ?? 0) < 2) {
           this.topMipQueue.push({ ...next, tries: (next.tries ?? 0) + 1 });
           await new Promise((r) => setTimeout(r, 2000));
         }
       } finally {
         this.topMipsLoading--;
+        this.topMipDownload = null;
       }
     }
   }
@@ -263,7 +291,8 @@ export class CostumeKit {
   private async loadModelFrom(costume: string): Promise<{ model: THREE.Object3D; game: GameCostume | null; astc: boolean } | null> {
     const dir = `${this.costumeBase}/${costume}`;
     const astcUrl = `${dir}/${costume}_astc.glb`;
-    const lo = this.noLoGlb.has(costume) ? [] : [loAstcGlbUrl(astcUrl)];
+    // a lo GLB first (the 256 px one on a slow connection; deferredMip0.ts loGlbUrls)
+    const lo = loGlbUrls(astcUrl);
     const urls = [...(this.useAstc ? [...lo, astcUrl] : []), `${dir}/${costume}.glb`];
     for (const url of urls) {
       try {
@@ -285,8 +314,8 @@ export class CostumeKit {
         return { model: g.scene, game, astc };
       } catch (e) {
         if (url === urls[urls.length - 1]) throw e;
-        if (url.endsWith("_astc_lo.glb")) this.noLoGlb.add(costume);
-        if (!/_astc(_lo)?\.glb$/.test(url) || !String(e).includes("404")) console.warn(`[live] ${costume}: ${url} failed, using the next GLB`, e);
+        if (isLoGlbUrl(url)) noLoGlb(url);
+        if (!(isLoGlbUrl(url) || url.endsWith("_astc.glb")) || !String(e).includes("404")) console.warn(`[live] ${costume}: ${url} failed, using the next GLB`, e);
       }
     }
     return null;
@@ -333,6 +362,8 @@ export class CostumeKit {
     if (donor && donorAv) {
       const donorLooks = donor.game ? this.gameLooks(donor.game, color, donor.astc) : this.toonify(donor.model, color);
       const grafted = this.graftHead(built, key, av, donor.model, donorLooks, donor.game?.slots ?? [], donorAv);
+      // the head and hair that came over keep the donor GLB's textures, whose top levels are queued under its scene
+      this.graftDonors.set(model, [...(this.graftDonors.get(model) ?? []), donor.model]);
       if (grafted) {
         built.faceCostume = head!;
         built.copyFaceBones = grafted.copyFaceBones;

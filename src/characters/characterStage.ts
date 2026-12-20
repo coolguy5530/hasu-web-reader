@@ -405,6 +405,9 @@ export class CharacterStage {
     this.kit = new CostumeKit(this.renderer, this.loader, assetUrl("/assets/live"), {
       textureCap: this.lowMemory ? TEXTURE_CAP_PX : 0,
       stillUsed: () => ({ roots: [this.scene], looks: this.allLooks() }),
+      // the members' costumes (and their grafted heads) get their textures' top level first
+      worn: () => new Set(this.actors.flatMap((a) => (a.current ? this.kit.scenesOf(a.current.model) : []))),
+      onTopMip: () => (this.dirty = true),
     });
     canvas.style.display = "block";
     canvas.style.width = "100%";
@@ -1741,7 +1744,7 @@ export class CharacterStage {
   }
 
   private free(s: Shown) {
-    s.model.userData.__unloaded = true; // (its top mip level, if still queued or downloading, is dropped: CostumeKit)
+    this.kit.unloaded(s.model); // (its top mip levels, and its grafted head's, are dropped or stopped: CostumeKit)
     s.mixer.stopAllAction();
     s.mixer.uncacheRoot(s.model);
     this.loaded.delete(s);

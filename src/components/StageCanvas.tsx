@@ -10,7 +10,8 @@ import {
   ToonMaterialParams,
 } from "../engine/UberToonMaterial";
 import { isGameCostume, prepareGameCostume, setToonLighting, setToonTime, toonGlobals } from "../engine/gameToonMaterial";
-import { hasDeferredMip0, loAstcGlbUrl, upgradeDeferredMip0 } from "../engine/deferredMip0";
+import { hasDeferredMip0, loGlbUrls, noLoGlb, upgradeDeferredMip0 } from "../engine/deferredMip0";
+import { slowLink } from "../engine/slowLink";
 import { astcSupported, costumeKtx2Loader } from "../engine/astcSupport";
 import { FrameStats, deviceInfo, materialTextures, objectMaterials, texturesBytes, type DeviceInfo, type FrameSummary } from "../engine/perfInfo";
 import { createFaceBonesCopier } from "../engine/faceBonesCopier";
@@ -453,13 +454,14 @@ function skipSeeks(prev: DialogueTurn, next: DialogueTurn): Map<string, SkipSeek
 /**
  * A costume GLB: its ASTC version (`<id>_astc.glb`, the game's own compressed textures; astcSupport.ts)
  * where WebGL takes ASTC, else, or if that fails (not exported, a texture that won't load), the plain one. Of the ASTC
- * version, its lo GLB first (`<id>_astc_lo.glb`, its textures' top level after: deferredMip0.ts), where there is one.
+ * version, a lo GLB first (`<id>_astc_lo.glb`, or `<id>_astc_lo256.glb` on a slow connection; its textures' top levels
+ * after: deferredMip0.ts), where there is one.
  * `instance`: a copy of its own (storyWardrobe.costumeInstance), not the scene another character may be wearing.
  */
 /** A costume GLB's ASTC version: same directory, so the same ?v= */
 const astcGlbUrl = (glbUrl: string) => glbUrl.replace(/\.glb(\?|$)/, "_astc.glb$1");
-/** The plain GLB an ASTC version (or its lo GLB) is of (itself for any other URL). */
-const plainGlbUrl = (url: string) => url.replace(/_astc(_lo)?\.glb(\?|$)/, ".glb$2");
+/** The plain GLB an ASTC version (or one of its lo GLBs) is of (itself for any other URL). */
+const plainGlbUrl = (url: string) => url.replace(/_astc(_lo|_lo256)?\.glb(\?|$)/, ".glb$2");
 
 function loadCostumeGltfCached(loader: GLTFLoader, glbUrl: string, instance = ""): Promise<any> {
   if (!astcSupported() || noAstcVersion.has(glbUrl)) return loadGltfCached(loader, glbUrl, instance);
@@ -471,28 +473,35 @@ function loadCostumeGltfCached(loader: GLTFLoader, glbUrl: string, instance = ""
       if (!String(e).includes("404")) console.warn(`[stage] ${astcUrl} failed, using the plain GLB`, e);
       return loadGltfCached(loader, glbUrl, instance);
     });
-  if (noLoVersion.has(glbUrl)) return astc();
-  // the lo GLB first (deferredMip0.ts): its textures' top level comes once the line's stage is in (onGateReady)
-  const loUrl = loAstcGlbUrl(astcUrl);
-  return loadGltfCached(loader, loUrl, instance).then(
-    (gltf) => {
-      if (hasDeferredMip0(gltf)) {
-        gltf.userData.__loUrl = loUrl;
-        gltf.scene.userData.__upgradeMip0 ??= () => upgradeDeferredMip0(gltf, loUrl, { alive: () => !gltf.userData.__disposed });
+  // a lo GLB first (deferredMip0.ts; the 256 px one on a slow connection): its textures' top levels come once the line's
+  // stage is in (onGateReady)
+  const lo = (urls: string[]): Promise<any> => {
+    const [loUrl, ...rest] = urls;
+    if (!loUrl) return astc();
+    return loadGltfCached(loader, loUrl, instance).then(
+      (gltf) => {
+        if (hasDeferredMip0(gltf)) {
+          gltf.userData.__loUrl = loUrl;
+          gltf.scene.userData.__upgradeMip0 ??= () =>
+            upgradeDeferredMip0(gltf, loUrl, { alive: () => !gltf.userData.__disposed, signal: mip0Signal(gltf) });
+        }
+        return gltf;
+      },
+      (e) => {
+        noLoGlb(loUrl);
+        if (!String(e).includes("404")) console.warn(`[stage] ${loUrl} failed, trying the next GLB`, e);
+        return lo(rest);
       }
-      return gltf;
-    },
-    (e) => {
-      noLoVersion.add(glbUrl);
-      if (!String(e).includes("404")) console.warn(`[stage] ${loUrl} failed, using the whole ASTC GLB`, e);
-      return astc();
-    }
-  );
+    );
+  };
+  return lo(loGlbUrls(astcUrl));
 }
 /** Costume GLBs whose ASTC version is missing or failed. */
 const noAstcVersion = new Set<string>();
-/** Costume GLBs without a lo GLB (or whose lo GLB failed). */
-const noLoVersion = new Set<string>();
+/** Aborts a loaded GLB's top-mip downloads (its own, and a grafted head's) when it's freed (disposeGltf). */
+function mip0Signal(gltf: any): AbortSignal {
+  return ((gltf.userData.__mip0Abort as AbortController | undefined) ??= new AbortController()).signal;
+}
 
 let previewSeq = 0;
 /** A costume GLB loaded as a copy of its own and not kept: the costume picker's preview frees it when it's done. */
@@ -606,7 +615,10 @@ function graftHeadOnce(
         const donor = donorGltf;
         const outfitUpgrade = scene.userData.__upgradeMip0 as (() => Promise<void>) | undefined;
         scene.userData.__upgradeMip0 = () =>
-          Promise.all([outfitUpgrade?.(), upgradeDeferredMip0(donor, donorLo, { alive: () => !gltf.userData.__disposed })]).then(() => {});
+          Promise.all([
+            outfitUpgrade?.(),
+            upgradeDeferredMip0(donor, donorLo, { alive: () => !gltf.userData.__disposed, signal: mip0Signal(gltf) }),
+          ]).then(() => {});
       }
       void disposeGltf(donorGltf, textures as Set<unknown>);
       scene.userData.__restPose = snapshotPose(scene);
@@ -628,6 +640,7 @@ function graftHeadOnce(
  */
 async function disposeGltf(gltf: any, inUse: Set<unknown> = new Set()) {
   gltf.userData.__disposed = true; // (a top mip level still downloading for it is dropped: deferredMip0.ts)
+  (gltf.userData.__mip0Abort as AbortController | undefined)?.abort(); // (and its download stopped)
   for (const t of (gltf.scene.userData.__graftTextures as Set<THREE.Texture> | undefined) ?? []) if (!inUse.has(t)) t.dispose();
   const skeletons = new Set<THREE.Skeleton>();
   gltf.scene.traverse((o: THREE.Object3D) => {
@@ -902,24 +915,6 @@ function buildClothAtRest(model: THREE.Object3D, rest: PoseSnapshot, build: () =
  */
 let glbHold: Promise<void> | null = null;
 const GLB_HOLD_MAX_MS = 10_000;
-/** Under this (16 Mbps), line 1's ~13 MB of GLBs take longer to come than to parse on a phone (4 s with the CPU 4x slowed) */
-const SLOW_LINK_BYTES_PER_SEC = 2e6;
-/**
- * Whether the page's downloads so far came slower than SLOW_LINK_BYTES_PER_SEC: the fastest same-origin file of 64 KB or
- * more (the build's JS, the part's JSON), its bytes over the time from its first byte to its last (Resource Timing, so
- * the wait for the first byte doesn't count; the bucket's files have no sizes there). Not known (all from the HTTP
- * cache: the same part opened again within Pages' 10 minutes, whose BGM and GLBs are in assetCache's copies by then):
- * slow, as a phone may be.
- */
-function slowLink(): boolean {
-  let fastest = 0;
-  for (const e of performance.getEntriesByType("resource") as PerformanceResourceTiming[]) {
-    // (downloads only: a cache hit's transferSize is 0, a 304's its headers alone, under the body's size)
-    if (e.transferSize <= e.encodedBodySize || e.encodedBodySize < 64_000 || !e.responseStart) continue;
-    fastest = Math.max(fastest, e.encodedBodySize / Math.max((e.responseEnd - e.responseStart) / 1000, 0.001));
-  }
-  return fastest < SLOW_LINK_BYTES_PER_SEC;
-}
 /** Hold new GLB loads until `until` settles (or GLB_HOLD_MAX_MS, or the returned release). */
 function holdGlbs(until: Promise<unknown>): () => void {
   let release!: () => void;

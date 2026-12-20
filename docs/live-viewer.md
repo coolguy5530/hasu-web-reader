@@ -34,8 +34,11 @@ recordings: the show timelines (`3d_timeline_*`) hold stage and camera clips, no
   at the Unity UV), and the choreo viewer and the story reader load it where WebGL has ASTC. Its split
   (`export_astc_split.py`, #196) goes first: `<id>_astc_lo.glb` without the textures' top mip level, which the choreo
   viewer puts back from `<id>_astc_mip0.glb` once no costume is loading (`deferredMip0.ts`; the same frame as the
-  whole `_astc.glb` then, checked pixel for pixel). `export_costume.py` writes all three after each costume
-  (`--no-astc` skips them); upload them with the `.glb` (docs/asset-server.md).
+  whole `_astc.glb` then, checked pixel for pixel), members on stage first. On a slow connection it takes
+  `<id>_astc_lo256.glb` (textures cut to 256 px) and `<id>_astc_top256.glb` instead (docs/choreo-viewer-performance.md,
+  "Smaller, faster assets"). A costume unloaded while its top levels download aborts the download, and an offline render
+  (Export MP4, `live_capture.mjs`) waits for the top levels of the costumes on stage (`timedReady`). `export_costume.py`
+  writes all five after each costume (`--no-astc` skips them); upload them with the `.glb` (docs/asset-server.md).
 - **Venue.** The archive details' `live_location_id` is the stage number (`3d_stage_<n>`, names in
   masterdata `livelocations`), exported with `export_live_stage.py` and set as `index.json` `stage`:
   BGP 39, The Buds 38, 竜胆祭 37, A Day in Summer Light 36, 撫子祭 35, 105期OPENING 33, the 2025-01

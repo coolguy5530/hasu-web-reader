@@ -90,6 +90,9 @@ has to be added there and redeployed.
                                     (export_astc.py), loaded where WebGL has ASTC
     <costumeId>_astc_lo.glb         _astc.glb without its textures' top mip level, loaded first
     <costumeId>_astc_mip0.glb       that level, fetched after (export_astc_split.py, #196)
+    <costumeId>_astc_lo256.glb      _astc.glb with its textures cut to 256 px, loaded first instead on
+                                    a slow connection (slowLink.ts)
+    <costumeId>_astc_top256.glb     the levels lo256 leaves out, fetched after it
     <costumeId>_materials.json      UberToon material values (export_costume.py)
     <costumeId>_avatar.json         the humanoid Avatar, for the choreo viewer (export_live_avatar.py;
                                     467: not the NPCs')
@@ -257,9 +260,15 @@ Apple Silicon Macs) both viewers load `<costumeId>_astc.glb` (~22 MB of GPU text
 100-200 MB decoded) and fall back to `<costumeId>.glb` on a 404; `?astc=0` forces the plain one
 (astcSupport.ts). Of the ASTC model they load `<costumeId>_astc_lo.glb` first (its textures from mip level 1, about
 40% of the download) and put level 0 back from `<costumeId>_astc_mip0.glb` afterwards (deferredMip0.ts): the story
-reader for a line's members once its stage is in, the choreo viewer once no costume is loading; a 404 falls back to
-`_astc.glb`. `export_costume.py` writes the `_astc.glb` and its split next to each costume it exports (`--no-astc`
-skips them and removes older ones), so upload all four files; for a `.glb` exported some other way, run
+reader for a line's members once its stage is in, the choreo viewer once no costume is loading (members on stage
+first); a 404 falls back to `_astc.glb`. On a slow connection (under 2 MB/s measured from the page's own downloads, or
+data saver / 2g / 3g where the browser says so; `src/engine/slowLink.ts`) they load `<costumeId>_astc_lo256.glb`
+instead (textures cut to 256 px, about 31% of the download under Brotli) and its left-out levels from
+`<costumeId>_astc_top256.glb`; a copy the site kept (`assetCache.ts`) wins over the connection's pick, and a 404 falls
+back to `_astc_lo.glb`. Either pair adds up to `_astc.glb`, so a visitor downloads a costume's bytes once; the bucket
+holds both pairs (about 1.7 GB more as Brotli for the 475 ASTC costumes). A freed costume (a part change, a costume
+unloaded while seeking) aborts its top levels' download. `export_costume.py` writes the `_astc.glb` and both splits
+next to each costume it exports (`--no-astc` skips them and removes older ones), so upload all six files; for a `.glb` exported some other way, run
 `export_astc.py <costumeId> --src <dir with <id>/<id>.glb>` (it writes the split too).
 The cast editor (pick any costume or character for a member) lists costumes from the committed
 `public/data/live_costumes.json` (`scripts/build_live_costume_catalog.py`, which reads which costumes
