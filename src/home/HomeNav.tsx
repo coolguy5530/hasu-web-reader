@@ -519,13 +519,22 @@ export function GameMenu({
       void loadLaunchers().then((d) => {
         if (!live || !d) return;
         const latest = launchersOnThisDay(d, new Date())[0];
-        if (latest)
-          setLauncher({
-            year: latest.year,
-            gacha: latest.row[4],
-            image: latest.row[1],
-            title: d.titles[String(latest.row[4])] ?? "",
-          });
+        if (!latest) return;
+        // the box joins the window once its picture is in, so a slow download never leaves an empty slot in it
+        const pic = new Image();
+        pic.src = assetUrl(`/assets/gacha/launcher/${latest.row[1]}.webp`);
+        void pic
+          .decode()
+          .then(() => {
+            if (live)
+              setLauncher({
+                year: latest.year,
+                gacha: latest.row[4],
+                image: latest.row[1],
+                title: d.titles[String(latest.row[4])] ?? "",
+              });
+          })
+          .catch(() => {});
       });
     }, 1500);
     return () => {
