@@ -211,15 +211,29 @@ position.
   controls over the picture (play and the skips in its middle, time … gear, full screen in one row, the scrub bar on
   its bottom edge), fading while it plays. A tap shows or hides them, a double tap on a side third skips 5 s. Keys as
   the live viewer's: Space, ← / → (Shift: 1 s), `,` / `.` frames, `[` / `]` and Z (hold) speed, A / B / L / C loop,
-  M mirror (a flipped canvas, which leaves the post effects and sub-camera feeds alone), H Hide UI, `?`; camera 1 free,
-  6 the MV's own (the live viewer's 6 is the stream's camera). Speed, volume, mute and mirror are kept
-  (`mv-viewer:settings`). The side panel lists the dancers (`DancersPanel.tsx`: the site's costume picker with the
-  words "Default" and "this MV") and the vocals: the game's caption and every singer, from musicVocals (packaged
-  since 2026-12-20; `pjsk_mv_package.py --vocals-only` rewrites them). A vocal's `characters` holds game characters only:
-  168 vocal credits are outside characters (GUMI, IA, flower, …) whose ids overlap the game's, and 0019's original
-  (flower, id 3) used to cast Honami's pair. Not ported: Screenshot, Export
-  MP4, the camera dial. Checked 2026-12-20 with `.inspect-tmp/pjsk-mv/tools/ui_behaviour.mjs` (18 key and tap checks,
-  desktop and a 390 × 844 touch phone) and `ui_shots.mjs` (next to a Fes×LIVE). Links are
+  M mirror (a flipped canvas, which leaves the post effects and sub-camera feeds alone), H Hide UI, `?`, 1–5 the free
+  camera's presets (`MvStage.setPreset`, around the stage's middle), 6 the MV's own camera (the live viewer's 6 is the
+  stream's), F stop following, T the 3D stage, R export, G diagnostics. The side panel lists the dancers
+  (`DancersPanel.tsx`: the site's costume picker with the words "Default" and "this MV", and each row's eye, solo and
+  follow), the vocals (the game's caption and every singer, from musicVocals, packaged since 2026-12-20;
+  `pjsk_mv_package.py --vocals-only` rewrites them; a vocal's `characters` holds game characters only: 168 vocal
+  credits are outside characters (GUMI, IA, flower, …) whose ids overlap the game's, and 0019's original (flower, id 3)
+  used to cast Honami's pair), View (3D stage, effects, post effects, skirt & hair motion, camera glide, resolution,
+  frame rate; all kept in `mv-viewer:settings` with speed, volume, mute and mirror), and the live viewer's last section
+  (keyboard shortcuts, touch gestures, Reload latest files, Performance & diagnostics: `MvDiagnostics.tsx`, the live
+  panel's device line, hints, graphs and crash list with the MV's own counts). Also as the live viewer: the first
+  load's gate (a bar of the parts loaded: clips, each dancer, stage, effects; `MvStage.onProgress`), the header's
+  dancer count, Screenshot and Export MP4 (`live/captureStage.ts`: the narrow stage both take), the crash guard and
+  its note, "Loading audio" and the offer to play without it, the position kept across a reload, the Hide UI hint, the
+  look-around tip, "Up next" (the next MV in `pjsk_mv_index.json`, the last 15 s) and a note for what isn't played
+  (cut-ins). **Audit against the live viewer (2026-12-20, user: "make sure we really have absolutely everything that
+  we can right now")**: not ported yet, and why: Photo Studio and the camera dial with the fan cam (both need LiveStage's
+  members, photo lighting and gaze, and the idol camera), automatic quality steps (no quality presets here yet), the
+  data saver (it switches to Practice mode, which has no MV equivalent). Not possible: lyrics and subtitles (the game
+  ships no lyrics or transcripts for its MVs), the setlist, parts and the archive's segment marks (an MV is one song).
+  Checked 2026-12-20 with `.inspect-tmp/pjsk-mv/tools/ui_behaviour.mjs` (23 key and tap checks, desktop and a 390 × 844
+  touch phone, and the live viewer's full screen and skip flash), `ui_audit.mjs` (17 checks of the above, an MP4
+  export included) and `ui_shots.mjs` (next to a Fes×LIVE). Links are
   `?mv=<id>&vocal=<ab>&cast=<code>.<code>…&t=<s>`. The `<audio>` element is the clock. Past the song's end (the
   timeline runs on: 0002's camera to 126.6 s) and where the vocal can't play (the VS Code browser has no AAC), the
   clock runs on wall time, so the MV plays silently rather than not at all.

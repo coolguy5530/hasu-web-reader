@@ -31,6 +31,9 @@ import {
   useFullscreen,
   usePhone,
   useSeekFlash,
+  Help,
+  LabeledCheckbox,
+  LabeledSelect,
 } from "./playerChrome";
 import { assetUrl } from "../remoteAssets";
 import { ReloadLatestFilesButton } from "../components/ReloadLatestFilesButton";
@@ -3620,104 +3623,6 @@ function CcIcon({ on }: { on: boolean }) {
       </text>
       {on && <rect x="6" y="21" width="14" height="2.5" rx="1" fill="#ef4444" />}
     </svg>
-  );
-}
-
-/** The key that toggles a View panel setting, as a key cap after its label; touch screens have no keyboard. */
-const ShortcutKey = ({ k }: { k?: string }) => (k ? <Keycap k={k} aria-hidden="true" className="touch:hidden" /> : null);
-
-function LabeledCheckbox({ label, shortcut, title, checked, onChange, disabled }: {
-  label: string;
-  shortcut?: string;
-  title: string;
-  checked: boolean;
-  onChange: (checked: boolean) => void;
-  disabled?: boolean;
-}) {
-  return (
-    <div className="relative flex items-center gap-2" title={title}>
-      <label className={`flex min-w-0 flex-1 items-center gap-2 ${disabled ? "opacity-60" : ""}`}>
-        <input type="checkbox" checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} aria-keyshortcuts={shortcut} className="game-check touch:h-6 touch:w-6" />
-        {label}
-        <ShortcutKey k={shortcut} />
-      </label>
-      <Help />
-    </div>
-  );
-}
-
-/** A labelled select in the View panel; the value keeps its type (option values are matched by index). */
-function LabeledSelect<T extends string | number>({ label, shortcut, title, help, value, options, onChange }: {
-  label: string;
-  shortcut?: string;
-  title: string;
-  /** What the (i) button shows on touch screens, if not the title. */
-  help?: string;
-  value: T;
-  options: { value: T; label: string; title?: string }[];
-  onChange: (value: T) => void;
-}) {
-  return (
-    <div className="relative flex items-center gap-2" title={title}>
-      <label className="flex min-w-0 flex-1 items-center gap-2">
-        <span className="flex w-24 shrink-0 items-center gap-2">{label}<ShortcutKey k={shortcut} /></span>
-        <select
-          aria-keyshortcuts={shortcut}
-          value={options.findIndex((o) => o.value === value)}
-          onChange={(e) => {
-            onChange(options[Number(e.target.value)].value);
-            e.currentTarget.blur();
-          }}
-          className="min-w-0 flex-1 rounded bg-slate-900 px-1 py-0.5 text-slate-200 ring-1 ring-slate-700 touch:py-2"
-        >
-          {options.map((o, i) => (
-            <option key={i} value={i} title={o.title}>{o.label}</option>
-          ))}
-        </select>
-      </label>
-      <Help text={help} />
-    </div>
-  );
-}
-
-/**
- * Touch screens can't hover for a title: an (i) button that shows its children, else the text, else the
- * enclosing element's title, in a box under its row, until tapped again or anywhere else. Put it in a
- * `relative` row, outside the row's label (or the label's control would be named after it).
- */
-function Help({ text, children }: { text?: string; children?: ReactNode }) {
-  const ref = useRef<HTMLSpanElement>(null);
-  /** What the open box shows; null while closed. */
-  const [shown, setShown] = useState<ReactNode>(null);
-  useEffect(() => {
-    if (shown === null) return;
-    const close = (e: PointerEvent) => !ref.current?.contains(e.target as Node) && setShown(null);
-    document.addEventListener("pointerdown", close);
-    return () => document.removeEventListener("pointerdown", close);
-  }, [shown]);
-  return (
-    <span ref={ref} className="hidden touch:contents">
-      <button
-        type="button"
-        onClick={() => {
-          const title = () => (ref.current?.parentElement?.closest("[title]") as HTMLElement | null)?.title ?? "";
-          setShown((s: ReactNode) => (s === null ? children ?? text ?? title() : null));
-        }}
-        className={`-my-1.5 ml-auto shrink-0 p-1.5 ${shown !== null ? "text-action" : "text-slate-500"}`}
-        aria-label="What's this?"
-        aria-expanded={shown !== null}
-      >
-        <Info size={15} />
-      </button>
-      {shown !== null && (
-        <span
-          role="tooltip"
-          className="absolute inset-x-0 top-full z-30 mt-1 rounded bg-slate-800 px-2.5 py-2 text-xs font-normal leading-snug text-slate-200 shadow-lg ring-1 ring-slate-700"
-        >
-          {shown}
-        </span>
-      )}
-    </span>
   );
 }
 

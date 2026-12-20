@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import type { LiveStage } from "./LiveStage";
+import type { ShotStage } from "./captureStage";
 
 /**
  * What captureStagePng draws: the live viewer's stage or the character viewer's. `matte` draws the frame over plain

@@ -27,6 +27,7 @@ import { loadMvEnvironment, setToonLightDirection, type MvEnvironment } from "./
 import { loadMvEffects, type MvEffects } from "./stage/MvEffects";
 import { loadMvPost, type MvPost } from "./stage/MvPost";
 import { assetUrl } from "../remoteAssets";
+import { materialTextures, objectMaterials, texturesBytes } from "../engine/perfInfo";
 import { activeClip, clipTimeOf, sampleSpan, trackFor } from "./schedule";
 import type { CameraClip, FaceClip, MotionClip, MvJson, MvTrack } from "./format";
 import type { MvSource } from "./source";
@@ -132,12 +133,28 @@ export class MvStage implements PreviewSource {
   cameraMode: CameraMode = "mv";
   /** secondary hair, ribbon and skirt physics (engine/cloth.ts) */
   cloth = true;
-  onSlotChange: (position: number, state: "loading" | "ready" | "error", message?: string) => void = () => {};
+  /** the MV's effects (particles, meshes) and post effects (bloom, colour grading, depth of field), with the stage */
+  showEffects = true;
+  showPost = true;
+  /** Screenshot tiles: the bloom would blur each tile's edges on its own (renderOnce) */
+  private suppressBloom = false;
+  /** positions not drawn (the side panel's eye and solo) */
+  private hidden = new Set<number>();
+  /** the position the free camera follows (its target on her hips), or null */
+  private follow: number | null = null;
+  private followAt = new THREE.Vector3();
+  /** the render resolution as a fraction of the screen's (capped at 2 device pixels per CSS pixel) */
+  private resolution = 1;
+  onSlotChange: (position: number, state: "loading" | "ready" | "error" | "empty", message?: string) => void = () => {};
+  /** the first load's progress: parts done of total, and what it's still waiting for */
+  onProgress: (done: number, total: number, waiting: string) => void = () => {};
 
   constructor(private container: HTMLElement, private source: MvSource) {
     this.renderer = new THREE.WebGLRenderer({ antialias: true, stencil: true });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    // draws and triangles per frame, for the diagnostics, not per render call (the post pass ends on one quad)
+    this.renderer.info.autoReset = false;
     useLiveLighting();
     container.appendChild(this.renderer.domElement);
     this.renderer.domElement.style.display = "block";
@@ -163,7 +180,7 @@ export class MvStage implements PreviewSource {
     if (import.meta.env.DEV) (window as unknown as { __mvStage?: MvStage }).__mvStage = this;
   }
 
-  private resize() {
+  resize() {
     if (this.lent) return;
     const w = Math.max(1, this.container.clientWidth);
     const h = Math.max(1, this.container.clientHeight);
@@ -177,6 +194,101 @@ export class MvStage implements PreviewSource {
   setCameraMode(mode: CameraMode) {
     this.cameraMode = mode;
     this.controls.enabled = mode === "free";
+  }
+
+  /**
+   * The free camera's presets, as the live viewer's (LiveStage.setCamera): in front, behind, either side or above the
+   * stage's middle, the MV's audience side being +z (glTF); around the followed dancer, closer, when there is one.
+   */
+  setPreset(preset: "front" | "back" | "left" | "right" | "top") {
+    this.setCameraMode("free");
+    const target = new THREE.Vector3(0, 1.0, 0);
+    const pos = {
+      front: new THREE.Vector3(0, 1.4, 8),
+      back: new THREE.Vector3(0, 1.8, -8),
+      left: new THREE.Vector3(-7.5, 1.4, 0),
+      right: new THREE.Vector3(7.5, 1.4, 0),
+      top: new THREE.Vector3(0, 11, 0.01),
+    }[preset];
+    const hips = this.follow !== null ? this.hipsOf(this.follow) : null;
+    if (hips) {
+      target.set(hips.x, 1.0, hips.z);
+      pos.multiplyScalar(0.45).add(new THREE.Vector3(hips.x, 0.3, hips.z));
+      this.followAt.copy(target);
+    }
+    this.camera.position.copy(pos);
+    this.controls.target.copy(target);
+    this.camera.up.set(0, 1, 0);
+    this.camera.fov = 30;
+    this.camera.updateProjectionMatrix();
+    this.controls.update();
+  }
+
+  /** Follow position n with the free camera (its target keeps to her hips), or nobody. */
+  setFollow(position: number | null) {
+    this.follow = position;
+    const hips = position !== null ? this.hipsOf(position) : null;
+    if (hips) this.followAt.set(hips.x, 1.0, hips.z);
+  }
+
+  private hipsOf(position: number): THREE.Vector3 | null {
+    const s = this.slots[position];
+    const hips = s?.rig ? s.rig.nodes[s.rig.solver.av.hips] : null;
+    return hips ? hips.getWorldPosition(new THREE.Vector3()) : null;
+  }
+
+  /** Hide the positions in `hidden`, show the rest. */
+  setHidden(hidden: Iterable<number>) {
+    this.hidden = new Set(hidden);
+    for (const s of this.slots) if (s.performer) s.performer.model.visible = !this.hidden.has(s.position);
+  }
+
+  /** Render at `scale` of the screen's resolution (1, 0.75, 0.5). */
+  setResolution(scale: number) {
+    this.resolution = scale;
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2) * scale);
+    this.resize();
+  }
+
+  getCameraSnapshot(): { position: [number, number, number]; target: [number, number, number]; fov: number } {
+    return {
+      position: this.camera.position.toArray() as [number, number, number],
+      target: this.controls.target.toArray() as [number, number, number],
+      fov: this.camera.fov,
+    };
+  }
+
+  /** Draw one frame now (screenshots): `suppressBloom` leaves the post pass out (a tiled shot's tiles would differ). */
+  renderOnce(opts?: { suppressBloom?: boolean }) {
+    const prev = this.suppressBloom;
+    if (opts?.suppressBloom !== undefined) this.suppressBloom = opts.suppressBloom;
+    try {
+      this.render();
+    } finally {
+      this.suppressBloom = prev;
+    }
+  }
+
+  /** For the diagnostics panel: what's loaded, and the renderer's counts. */
+  diagnostics() {
+    const textures = new Set<THREE.Texture>();
+    this.scene.traverse((o) => {
+      for (const m of objectMaterials(o)) for (const t of materialTextures(m)) textures.add(t);
+    });
+    const info = this.renderer.info;
+    return {
+      dancers: { ready: this.slots.filter((s) => s.performer).length, total: this.slots.filter((s) => s.costume).length },
+      stage: !!this.env,
+      effects: !!this.effects,
+      post: !!this.post,
+      textureMB: texturesBytes(textures) / 1e6,
+      geometries: info.memory.geometries,
+      textures: info.memory.textures,
+      calls: info.render.calls,
+      triangles: info.render.triangles,
+      pixelRatio: this.renderer.getPixelRatio(),
+      resolution: this.resolution,
+    };
   }
 
   /** Load the MV's data and dress its positions: cast[n] is position n's costume id, or null for nobody. */
@@ -202,7 +314,20 @@ export class MvStage implements PreviewSource {
         if (f) clips.push(this.source.face(c.clip, f.frames, f.fps, f.shapes).then((x) => this.faces.set(c.clip, x)));
       }
     }
-    await Promise.all([...clips, ...this.slots.map((s) => this.dress(s, cast[s.position] ?? null)), this.loadStage(), this.loadEffects()]);
+    // the first load's parts, for its progress bar: the clips, each dancer, the stage, the effects
+    const parts: [string, Promise<unknown>][] = [
+      ["dances and cameras", Promise.all(clips)],
+      ...this.slots.filter((s) => cast[s.position]).map((s): [string, Promise<unknown>] => [`dancer ${s.position + 1}`, this.dress(s, cast[s.position] ?? null)]),
+      ["stage", this.loadStage()],
+      ["effects", this.loadEffects()],
+    ];
+    const pending = new Set(parts.map(([name]) => name));
+    const report = () => this.onProgress(parts.length - pending.size, parts.length, [...pending][0] ?? "");
+    report();
+    await Promise.all(parts.map(([name, p]) => p.finally(() => {
+      pending.delete(name);
+      report();
+    })));
     return meta;
   }
 
@@ -331,7 +456,7 @@ export class MvStage implements PreviewSource {
     s.performer = null;
     s.rig = null;
     s.face = null;
-    if (!costume) return;
+    if (!costume) return this.onSlotChange(s.position, "empty");
     this.onSlotChange(s.position, "loading");
     try {
       const p = await loadHasuPerformer(costume);
@@ -351,6 +476,7 @@ export class MvStage implements PreviewSource {
       s.effectScale = hips ? Math.max(0.1, (hips.getWorldPosition(new THREE.Vector3()).y - modelY) / 0.592) : 1;
       s.face = new FaceDriver(p);
       p.setLight(null);
+      p.model.visible = !this.hidden.has(s.position);
       this.scene.add(p.model);
       this.onSlotChange(s.position, "ready");
     } catch (e) {
@@ -368,6 +494,7 @@ export class MvStage implements PreviewSource {
   /** Draw one frame at the time last set by update(). */
   render() {
     if (this.disposed || this.lent) return;
+    this.renderer.info.reset();
     const t = this.time;
     for (const s of this.slots) this.pose(s, t);
     if (this.cameraMode === "mv" && this.meta) {
@@ -376,6 +503,15 @@ export class MvStage implements PreviewSource {
       if (focus !== null && Number.isFinite(focus)) this.camera.userData.focusM = focus;
       else delete this.camera.userData.focusM;
     } else {
+      const hips = this.follow !== null ? this.hipsOf(this.follow) : null;
+      if (hips) {
+        // the target keeps to her hips, and the camera moves with it (the view around her stays as set)
+        const to = _v.set(hips.x, 1.0, hips.z);
+        const d = to.clone().sub(this.followAt);
+        this.camera.position.add(d);
+        this.controls.target.add(d);
+        this.followAt.copy(to);
+      }
       this.controls.update();
       delete this.camera.userData.focusM; // no depth of field off the MV camera
     }
@@ -387,17 +523,18 @@ export class MvStage implements PreviewSource {
     // each dancer under her Character<n> light (neutral without the stage)
     for (const s of this.slots) s.performer?.setLight(env ? env.characterLight(s.position, t) : null);
     if (this.effects) {
-      this.effects.root.visible = !!env;
-      if (env) this.effects.update(t, this.camera, (binding, name) => this.effectParent(binding, name));
+      this.effects.root.visible = !!env && this.showEffects;
+      if (env && this.showEffects) this.effects.update(t, this.camera, (binding, name) => this.effectParent(binding, name));
     }
     if (env && this.sub && env.wantsSubFeed) {
       env.cameraPass(true);
       this.renderSubFeed(t);
     }
     env?.cameraPass(false);
-    if (env && this.post) {
+    if (env && this.post && this.showPost) {
+      this.post.noBloom = this.suppressBloom;
       // the bloom's sources: the stage, the effects, and the dancers (their rim × emission, hasuPerformer.ts)
-      const glowing = [env.root, ...(this.effects ? [this.effects.root] : []), ...this.slots.flatMap((s) => (s.performer ? [s.performer.model] : []))];
+      const glowing = [env.root, ...(this.effects && this.showEffects ? [this.effects.root] : []), ...this.slots.flatMap((s) => (s.performer ? [s.performer.model] : []))];
       this.post.render(this.renderer, this.scene, this.camera, t, glowing, env.decoration, env.heightFog, env.lensFlares);
     } else this.renderer.render(this.scene, this.camera);
     env?.cameraPass(null);
@@ -503,6 +640,7 @@ export class MvStage implements PreviewSource {
   /** PreviewSource: the renderer for the costume picker's preview, drawing into `container` until release(). */
   lendRenderer(container: HTMLElement): { renderer: THREE.WebGLRenderer; release: () => void } {
     this.lent = true;
+    this.renderer.info.autoReset = true; // the preview's draws aren't the stage's (diagnostics)
     const controls = this.controls.enabled;
     this.controls.enabled = false;
     const putBack = borrowCanvas(this.renderer.domElement, container, this.container);
@@ -511,6 +649,7 @@ export class MvStage implements PreviewSource {
       release: () => {
         if (!this.lent) return;
         this.lent = false;
+        this.renderer.info.autoReset = false;
         if (this.disposed) return;
         this.controls.enabled = controls;
         putBack();

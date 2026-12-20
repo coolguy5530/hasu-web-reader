@@ -4,7 +4,7 @@
  * puts the position's default costume back (cast.ts); a row's other button empties the position.
  */
 import { useState } from "react";
-import { UserMinus } from "lucide-react";
+import { Crosshair, Eye, EyeOff, UserMinus } from "lucide-react";
 import { CAST_NAMES_EN } from "../live/memberColors";
 import { CostumePickerDialog, MemberIcon, costumeName, type PickerWords } from "../live/CastEditor";
 import { characterOf, type CostumeCatalog } from "../live/wardrobe";
@@ -17,12 +17,18 @@ const WORDS: PickerWords = {
   many: (n) => `${n} costumes`,
 };
 
-export function DancersPanel({ cast, defaults, catalog, stage, onChange }: {
+export function DancersPanel({ cast, defaults, catalog, stage, onChange, hidden, follow, onToggleHidden, onSolo, onFollow }: {
   cast: (string | null)[];
   defaults: (string | null)[];
   catalog: CostumeCatalog | null;
   stage: PreviewSource | null;
   onChange: (position: number, costume: string | null) => void;
+  /** positions not drawn, and the one the camera follows (the live viewer's eye, S and crosshair) */
+  hidden: number[];
+  follow: number | null;
+  onToggleHidden: (position: number) => void;
+  onSolo: (position: number) => void;
+  onFollow: (position: number | null) => void;
 }) {
   const [picking, setPicking] = useState<number | null>(null);
   const label = (costume: string | null) => {
@@ -47,6 +53,25 @@ export function DancersPanel({ cast, defaults, catalog, stage, onChange }: {
                   <span className="block truncate text-xs text-slate-400">{label(costume)}</span>
                 </span>
               </button>
+              {costume && (
+                <>
+                  <button onClick={() => onToggleHidden(i)} className="p-1 text-slate-400 hover:text-white touch:p-2.5" title="Show/hide" aria-label={`Show or hide position ${i + 1}`}>
+                    {hidden.includes(i) ? <EyeOff size={14} /> : <Eye size={14} />}
+                  </button>
+                  <button onClick={() => onSolo(i)} className="rounded px-1 text-xs text-slate-400 hover:bg-slate-800 hover:text-white touch:px-3 touch:py-2.5" title="Solo" aria-label={`Solo position ${i + 1}`}>
+                    S
+                  </button>
+                  <button
+                    onClick={() => onFollow(follow === i ? null : i)}
+                    aria-pressed={follow === i}
+                    className={`p-1 touch:p-2.5 ${follow === i ? "text-action" : "text-slate-400 hover:text-white"}`}
+                    title="Follow with the camera"
+                    aria-label={`Follow position ${i + 1} with the camera`}
+                  >
+                    <Crosshair size={14} />
+                  </button>
+                </>
+              )}
               {costume && (
                 <button
                   aria-label={`Empty position ${i + 1}`}

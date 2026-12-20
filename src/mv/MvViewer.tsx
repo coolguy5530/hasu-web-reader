@@ -10,7 +10,19 @@
  * time instead, to the timeline's end.
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
-import { EyeOff, FlipHorizontal2, Keyboard, LayoutGrid, Maximize2, Minimize2, Pause, Play, Repeat, Settings, StepBack, StepForward, Volume2, VolumeX, X } from "lucide-react";
+import { Download, EyeOff, Film, FlipHorizontal2, Gauge, Keyboard, LayoutGrid, Maximize2, Minimize2, Pause, Play, Repeat, Settings, StepBack, StepForward, Volume2, VolumeX, X } from "lucide-react";
+import { Keycap } from "../components/Keycap";
+import { ReloadLatestFilesButton } from "../components/ReloadLatestFilesButton";
+import { dataUrl } from "../remoteAssets";
+import ScreenshotPopover from "../live/ScreenshotPopover";
+import VideoExportDialog from "../live/VideoExportDialog";
+import type { ExportStage } from "../live/captureStage";
+import { exportLiveVideo } from "../live/videoExport";
+import { LookTip, lookTipDue, noteLookTipShown, noteLookedAround } from "../live/LookTip";
+import { CrashGuard, type CrashReport } from "../live/diagnostics";
+import { isTouch } from "../live/touch";
+import { FrameStats } from "../engine/perfInfo";
+import { MvDiagnostics } from "./MvDiagnostics";
 import { HomeLink } from "../components/HomeLink";
 import { TAP_MIN_44 } from "../components/tapArea";
 import { GameRange } from "../components/GameRange";
@@ -33,6 +45,8 @@ import {
   useFullscreen,
   usePhone,
   useSeekFlash,
+  LabeledCheckbox,
+  LabeledSelect,
 } from "../live/playerChrome";
 import { DancersPanel } from "./DancersPanel";
 import { MvSource } from "./source";
@@ -44,8 +58,44 @@ import type { MvJson } from "./format";
 const BASE = import.meta.env.BASE_URL;
 const FRAME = 1 / 30;
 const SETTINGS_KEY = "mv-viewer:settings";
-type Settings = { rate: number; volume: number; muted: boolean; mirror: boolean };
-const DEFAULTS: Settings = { rate: 1, volume: 1, muted: false, mirror: false };
+/** Kept between visits, as the live viewer's settings: playback, and the View panel's switches. */
+type Settings = {
+  rate: number; volume: number; muted: boolean; mirror: boolean;
+  /** the MV's stage, its effects and post effects, the skirts' and hair's motion, the free camera's glide */
+  stage: boolean; effects: boolean; post: boolean; cloth: boolean; glide: boolean;
+  /** the render resolution (a fraction of the screen's) and the frame-rate cap (0: none) */
+  resolution: number; fps: number;
+};
+const DEFAULTS: Settings = {
+  rate: 1, volume: 1, muted: false, mirror: false,
+  stage: true, effects: true, post: true, cloth: true, glide: true,
+  resolution: 1, fps: 0,
+};
+type Preset = "front" | "back" | "left" | "right" | "top";
+const PRESETS: Preset[] = ["front", "back", "left", "right", "top"];
+/** The first load's cover fades out over this (LiveViewer's GATE_FADE_MS). */
+const GATE_FADE_MS = 700;
+/** Say the audio is loading only once the clock has waited this long (LiveViewer's AUDIO_WAIT_GRACE_MS). */
+const AUDIO_WAIT_GRACE_MS = 800;
+/** Then offer to play without it (LiveViewer's slow-audio note). */
+const AUDIO_SLOW_MS = 5000;
+const LOOK_TIP_DELAY_MS = 800;
+const LOOK_TIP_MS = 5000;
+
+/** Where playback was, kept in the page's history entry (LiveViewer's position memory, #283): a reload, Back or Forward
+ *  comes back to it instead of the link's `t`. */
+function restoredPosition(mv: string, duration: number): number | null {
+  const saved = (history.state as { mvPosition?: { mv: string; t: number } } | null)?.mvPosition;
+  if (!saved || saved.mv !== mv || !Number.isFinite(saved.t)) return null;
+  return saved.t >= 0 && saved.t < duration - 1 ? saved.t : null;
+}
+function savePosition(mv: string, t: number) {
+  try {
+    history.replaceState({ ...(history.state as object | null), mvPosition: { mv, t: Math.round(t * 100) / 100 } }, "");
+  } catch {
+    // Safari limits replaceState calls; skip this one
+  }
+}
 
 function loadSettings(): Settings {
   try {
@@ -78,7 +128,36 @@ export default function MvViewer({ mvId }: { mvId: string }) {
   const [error, setError] = useState<string | null>(null);
   const [vocal, setVocal] = useState<string | null>(params.get("vocal"));
   const [playing, setPlaying] = useState(false);
-  const [mode, setModeState] = useState<"mv" | "free">("mv");
+  /** the MV's own camera, or a free camera preset (cameraMoved: dragged away from it since) */
+  const [camera, setCameraState] = useState<"mv" | Preset>("mv");
+  const [cameraMoved, setCameraMoved] = useState(false);
+  /** bumped for each MvStage made, so what holds the stage (screenshots, export) follows a new one */
+  const [stageGen, setStageGen] = useState(0);
+  const mode = camera === "mv" ? "mv" : "free";
+  /** positions hidden (the eye, S), and the one the camera follows */
+  const [hidden, setHiddenState] = useState<number[]>([]);
+  const [follow, setFollowState] = useState<number | null>(null);
+  /** the first load: its progress, then its cover fading out */
+  const [progress, setProgress] = useState({ done: 0, total: 0, waiting: "" });
+  const [gatePhase, setGatePhase] = useState<"open" | "fading" | "done">("open");
+  /** dancers loaded, of those cast (the header's count) */
+  const [dancersReady, setDancersReady] = useState(0);
+  /** the play waits on the audio: "slow" once it's taken long enough to offer playing without it */
+  const [audioWait, setAudioWait] = useState<false | "waiting" | "slow">(false);
+  const [crashNote, setCrashNote] = useState<CrashReport | null>(null);
+  const crashGuardRef = useRef<CrashGuard | null>(null);
+  const [showDiag, setShowDiag] = useState(() => params.get("debug") === "1");
+  const framesRef = useRef(new FrameStats());
+  const [captureNote, setCaptureNote] = useState<{ text: string; error: boolean } | null>(null);
+  const [videoExportOpen, setVideoExportOpen] = useState(false);
+  const exportingRef = useRef(false);
+  const [lookTip, setLookTip] = useState<"no" | "due" | "shown" | "leaving">(() => (lookTipDue() ? "due" : "no"));
+  /** the song list's next MV, for the "Up next" link at the end */
+  const [upNext, setUpNext] = useState<{ id: number; title: string } | null>(null);
+  const [nearEnd, setNearEnd] = useState(false);
+  const nearEndRef = useRef(false);
+  const notesKey = `mv-viewer:notes-dismissed:${mvId}`;
+  const [notesDismissed, setNotesDismissed] = useState(() => localStorage.getItem(notesKey) === "1");
   const [loading, setLoading] = useState(true);
   const [cast, setCast] = useState<(string | null)[]>([]);
   const [defaults, setDefaults] = useState<(string | null)[]>([]);
@@ -87,6 +166,22 @@ export default function MvViewer({ mvId }: { mvId: string }) {
   const update = useCallback((p: Partial<Settings>) => setSettings((s) => ({ ...s, ...p })), []);
   useEffect(() => localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)), [settings]);
   const { rate, volume, muted, mirror } = settings;
+  // the View panel's switches, onto the stage (and again once it has loaded: the stage, effects and post come with it)
+  useEffect(() => {
+    const stage = stageRef.current;
+    if (!stage) return;
+    stage.setShowStage(settings.stage);
+    stage.showEffects = settings.effects;
+    stage.showPost = settings.post;
+    stage.cloth = settings.cloth;
+    stage.controls.enableDamping = settings.glide;
+  }, [settings.stage, settings.effects, settings.post, settings.cloth, settings.glide, loading]);
+  // (on its own: it reallocates the drawing buffer)
+  useEffect(() => {
+    stageRef.current?.setResolution(settings.resolution);
+  }, [settings.resolution, stageGen]);
+  const fpsCapRef = useRef(settings.fps);
+  fpsCapRef.current = settings.fps;
   // a dance mirror: the picture flipped left-right (the live viewer renders a mirrored scene; a flipped canvas is the
   // same picture, and leaves the MV's post effects and sub-camera feeds alone)
   useEffect(() => {
@@ -189,6 +284,7 @@ export default function MvViewer({ mvId }: { mvId: string }) {
     setPlay(true);
   };
   const play = (t: number) => {
+    crashGuardRef.current?.note("play");
     const a = audio.current;
     if (!a || !audioCovers(t)) return startWall(t);
     wall.current = null;
@@ -199,6 +295,7 @@ export default function MvViewer({ mvId }: { mvId: string }) {
     });
   };
   const pause = () => {
+    crashGuardRef.current?.note("pause");
     const t = timeRef.current;
     audio.current?.pause();
     if (wall.current) pending.current = t;
@@ -207,6 +304,7 @@ export default function MvViewer({ mvId }: { mvId: string }) {
   };
   const seek = (to: number) => {
     const t = Math.min(Math.max(0, to), duration || to);
+    crashGuardRef.current?.note(`seek ${fmt(t)}`);
     const a = audio.current;
     timeRef.current = t;
     if (audioCovers(t)) {
@@ -259,9 +357,31 @@ export default function MvViewer({ mvId }: { mvId: string }) {
     setPlay(false);
     setVocal(v);
   };
-  const setMode = (m: "mv" | "free") => {
-    setModeState(m);
-    stageRef.current?.setCameraMode(m);
+  /** The MV's own camera, or a free camera preset (around the followed dancer, when there is one). */
+  const setCamera = (c: "mv" | Preset) => {
+    setCameraState(c);
+    setCameraMoved(false);
+    const stage = stageRef.current;
+    if (!stage) return;
+    if (c === "mv") stage.setCameraMode("mv");
+    else stage.setPreset(c);
+  };
+  const setMode = (m: "mv" | "free") => setCamera(m === "mv" ? "mv" : camera === "mv" ? "front" : camera);
+  /** Follow position n with the camera (the MV's camera hands over to the free one around her), or nobody. */
+  const setFollow = (n: number | null) => {
+    setFollowState(n);
+    stageRef.current?.setFollow(n);
+    if (n !== null) setCamera(camera === "mv" ? "front" : camera);
+  };
+  const setHidden = (h: number[]) => {
+    setHiddenState(h);
+    stageRef.current?.setHidden(h);
+  };
+  const toggleHidden = (n: number) => setHidden(hidden.includes(n) ? hidden.filter((x) => x !== n) : [...hidden, n]);
+  const solo = (n: number) => {
+    const all = cast.map((_, i) => i).filter((i) => cast[i]);
+    const isSolo = hidden.length === all.length - 1 && !hidden.includes(n);
+    setHidden(isSolo ? [] : all.filter((i) => i !== n));
   };
 
   // speed: the audio's rate, and wall time's (rebased so it doesn't jump)
@@ -337,7 +457,23 @@ export default function MvViewer({ mvId }: { mvId: string }) {
   useEffect(() => {
     const stage = new MvStage(holder.current!, source);
     stageRef.current = stage;
+    setStageGen((n) => n + 1);
     const taps = new StageTaps(holder.current!, stage.renderer.domElement, stage.controls, (x, y, t) => tapRef.current(x, y, t), () => clickRef.current());
+    stage.onProgress = (done, total, waiting) => setProgress({ done, total, waiting });
+    const ready = new Set<number>();
+    stage.onSlotChange = (position, state) => {
+      // ("empty": a position emptied, no longer counted)
+      if (state === "ready") ready.add(position);
+      else ready.delete(position);
+      setDancersReady(ready.size);
+    };
+    // a drag on the free camera: off its preset, and the look-around tip has done its job
+    const onDrag = () => {
+      setCameraMoved(true);
+      noteLookedAround();
+      setLookTip((v) => (v === "shown" ? "leaving" : v === "due" ? "no" : v));
+    };
+    stage.controls.addEventListener("start", onDrag);
     let cancelled = false;
     (async () => {
       try {
@@ -351,6 +487,12 @@ export default function MvViewer({ mvId }: { mvId: string }) {
         setCatalog(catalog);
         setDefaults(defaults);
         setCast(cast);
+        // a reload, Back or Forward comes back to where it was
+        const back = restoredPosition(mvId, m.duration);
+        if (back !== null) {
+          pending.current = back;
+          timeRef.current = back;
+        }
         setMeta(m);
         document.title = `${m.title ?? m.name} — Project Sekai MV — Hasunosora Archive`;
         await stage.load(cast);
@@ -360,7 +502,10 @@ export default function MvViewer({ mvId }: { mvId: string }) {
       }
     })();
     let raf = 0;
-    const tick = () => {
+    let lastDraw = 0;
+    const tick = (now: number) => {
+      raf = requestAnimationFrame(tick);
+      const tickStart = performance.now();
       const a = audio.current;
       const w = wall.current;
       let t = w ? w.from + ((performance.now() - w.at) / 1000) * rateRef.current : pending.current ?? (a ? a.currentTime : 0);
@@ -376,23 +521,201 @@ export default function MvViewer({ mvId }: { mvId: string }) {
         setPlaying(false);
         t = end;
       }
-      stage.update(t);
-      stage.render();
       timeRef.current = t;
+      // the frame-rate setting: skip frames that come too soon (a 1 ms allowance for the display's jitter)
+      const cap = fpsCapRef.current;
+      const draw = !exportingRef.current && !(cap && now - lastDraw < 1000 / cap - 1);
+      if (draw) {
+        lastDraw = now;
+        stage.update(t);
+        stage.render();
+        if (playingRef.current) framesRef.current.record(now, performance.now() - tickStart);
+        else framesRef.current.gap();
+      }
+      const near = end > 0 && t >= end - 15;
+      if (near !== nearEndRef.current) {
+        nearEndRef.current = near;
+        setNearEnd(near);
+      }
       if (thumbRef.current && end) thumbRef.current.style.left = `${(Math.min(t, end) / end) * 100}%`;
       if (label.current) {
         label.current.textContent = phoneRef.current ? fmtClock(t, end) : fmt(t);
       }
-      raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
+    // the position, kept in the history entry every 2 s and when the page goes away
+    const keep = () => stageMeta.current && savePosition(mvId, timeRef.current);
+    const keeper = window.setInterval(keep, 2000);
+    const onHide = () => document.visibilityState === "hidden" && keep();
+    document.addEventListener("visibilitychange", onHide);
+    window.addEventListener("pagehide", keep);
     return () => {
       cancelled = true;
       cancelAnimationFrame(raf);
+      window.clearInterval(keeper);
+      document.removeEventListener("visibilitychange", onHide);
+      window.removeEventListener("pagehide", keep);
+      stage.controls.removeEventListener("start", onDrag);
       taps.dispose();
       stage.dispose();
     };
-  }, [source, params]);
+  }, [source, params, mvId]);
+
+  // the first load's cover fades out once everything's in (or it failed)
+  useEffect(() => {
+    if (loading && !error) return;
+    setGatePhase("fading");
+    const id = window.setTimeout(() => setGatePhase("done"), GATE_FADE_MS);
+    return () => window.clearTimeout(id);
+  }, [loading, error]);
+
+  // the crash guard (diagnostics.ts): a visit that died on screen last time (an iPhone out of memory) is said here
+  useEffect(() => {
+    const guard = new CrashGuard(`mv ${mvId}`, "mv", (report) => setCrashNote(report));
+    crashGuardRef.current = guard;
+    return () => {
+      guard.stop();
+      crashGuardRef.current = null;
+    };
+  }, [mvId]);
+
+  // the audio holding playback up: "Loading audio" after a moment, then the offer to play without it
+  useEffect(() => {
+    const a = audio.current;
+    if (!a) return;
+    let grace = 0, slow = 0;
+    const waiting = () => {
+      if (!playingRef.current || wall.current) return;
+      window.clearTimeout(grace);
+      window.clearTimeout(slow);
+      grace = window.setTimeout(() => setAudioWait("waiting"), AUDIO_WAIT_GRACE_MS);
+      slow = window.setTimeout(() => setAudioWait("slow"), AUDIO_SLOW_MS);
+    };
+    const going = () => {
+      window.clearTimeout(grace);
+      window.clearTimeout(slow);
+      setAudioWait(false);
+    };
+    a.addEventListener("waiting", waiting);
+    for (const ev of ["playing", "pause", "emptied", "error"]) a.addEventListener(ev, going);
+    return () => {
+      going();
+      a.removeEventListener("waiting", waiting);
+      for (const ev of ["playing", "pause", "emptied", "error"]) a.removeEventListener(ev, going);
+    };
+  }, [vocal]);
+  const playSilently = () => {
+    noAudio.current = true;
+    setSilent(true);
+    setAudioWait(false);
+    audio.current?.pause();
+    startWall(timeRef.current);
+  };
+
+  // the look-around tip: a moment after the view goes to a free camera, once per few visits (LookTip.tsx)
+  useEffect(() => {
+    if (lookTip !== "due" || mode !== "free" || gatePhase !== "done") return;
+    const id = window.setTimeout(() => {
+      noteLookTipShown();
+      setLookTip("shown");
+    }, LOOK_TIP_DELAY_MS);
+    return () => window.clearTimeout(id);
+  }, [lookTip, mode, gatePhase]);
+  useEffect(() => {
+    if (lookTip === "shown") {
+      const id = window.setTimeout(() => setLookTip("leaving"), LOOK_TIP_MS);
+      return () => window.clearTimeout(id);
+    }
+    if (lookTip === "leaving") {
+      const id = window.setTimeout(() => setLookTip("no"), 300);
+      return () => window.clearTimeout(id);
+    }
+  }, [lookTip]);
+
+  // "Up next": the song list's next MV (pjsk_mv_index.json, the front page's Project SEKAI tab), near the end
+  useEffect(() => {
+    if (!nearEnd || upNext) return;
+    let live = true;
+    fetch(dataUrl("pjsk_mv_index.json"))
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: { mvs?: [number, string, string | null][] } | null) => {
+        const mvs = d?.mvs ?? [];
+        const i = mvs.findIndex((m) => m[0] === Number(mvId));
+        const next = i >= 0 ? mvs[(i + 1) % mvs.length] : null;
+        if (live && next && next[0] !== Number(mvId)) setUpNext({ id: next[0], title: next[2] ?? next[1] });
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [nearEnd, upNext, mvId]);
+
+  const showCaptureStatus = useCallback((text: string, error = false) => setCaptureNote({ text, error }), []);
+  useEffect(() => {
+    if (!captureNote) return;
+    const id = window.setTimeout(() => setCaptureNote(null), captureNote.error ? 8000 : 4000);
+    return () => window.clearTimeout(id);
+  }, [captureNote]);
+  /** The MV stage as screenshots and MP4 export see a stage (captureStage.ts): update poses and draws. */
+  const exportStage = useMemo<ExportStage | null>(() => {
+    const stage = stageRef.current;
+    if (!stage || loading) return null;
+    return {
+      renderer: stage.renderer,
+      camera: stage.camera,
+      renderOnce: (opts) => stage.renderOnce(opts),
+      resize: () => stage.resize(),
+      getCameraSnapshot: () => stage.getCameraSnapshot(),
+      update: (t) => {
+        stage.update(t);
+        stage.render();
+      },
+    };
+  }, [loading, stageGen]);
+  // the Export dialog's render without the dialog, as the live viewer's __liveExport (scripts, headless checks): a silent
+  // H.264 MP4 of [start, end] as base64
+  useEffect(() => {
+    const w = window as unknown as { __mvExport?: (o: { start: number; end: number; width: number; height: number; fps: number }) => Promise<string> };
+    if (!exportStage) return;
+    w.__mvExport = async (o) => {
+      const restore = timeRef.current;
+      if (playingRef.current) pause();
+      exportingRef.current = true;
+      try {
+        const res = await exportLiveVideo(exportStage, { ...o, codec: "avc", quality: "high", includeAudio: false, ready: () => true });
+        const bytes = new Uint8Array(await res.blob!.arrayBuffer());
+        let bin = "";
+        for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+        return btoa(bin);
+      } finally {
+        exportingRef.current = false;
+        seek(restore);
+      }
+    };
+    return () => {
+      delete w.__mvExport;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [exportStage]);
+  const captureFileName = (from: number, to?: number) =>
+    [`pjsk-mv-${mvId}`, (meta?.title ?? meta?.name ?? "").replace(/[\\/:*?"<>|\s]+/g, "_"), to !== undefined ? `${fmtClock(from, duration)}-${fmtClock(to, duration)}` : fmtClock(from, duration)]
+      .filter(Boolean)
+      .join("-")
+      .replace(/:/g, "m");
+  const openExport = () => {
+    if (playingRef.current) pause();
+    setGearOpen(false);
+    setVideoExportOpen(true);
+  };
+  const openDiag = (on: boolean) => setShowDiag(on);
+  /** What the MV has that isn't played yet, said once per MV (CLAUDE.md: leave it out and say so). */
+  const dataNotes = meta && meta.cutin.children.length > 0 && !notesDismissed
+    ? [`This MV's ${meta.cutin.children.length === 1 ? "cut-in isn't" : `${meta.cutin.children.length} cut-ins aren't`} played yet.`]
+    : [];
+  const dismissNotes = () => {
+    setNotesDismissed(true);
+    localStorage.setItem(notesKey, "1");
+  };
 
   useEffect(() => {
     if (vocal) setQuery({ vocal });
@@ -463,8 +786,12 @@ export default function MvViewer({ mvId }: { mvId: string }) {
       else if (k === "l") loopA !== null && loopB !== null && setLoopOn((v) => !v);
       else if (k === "c") clearLoop();
       else if (k === "m") update({ mirror: !mirror });
-      else if (k === "1") setMode("free");
-      else if (k === "6") setMode("mv");
+      else if (/^[1-5]$/.test(k)) setCamera(PRESETS[Number(k) - 1]);
+      else if (k === "6") setCamera("mv");
+      else if (k === "f") setFollow(null);
+      else if (k === "t") update({ stage: !settings.stage });
+      else if (k === "r" && !loading) openExport();
+      else if (k === "g" && !e.repeat) openDiag(!showDiag);
       else if (k === "escape" && cleanView) showControls();
       else if (k === "h" && meta && !document.querySelector('[aria-modal="true"]')) {
         if (!e.repeat) (cleanView ? showControls : hideUi)();
@@ -501,20 +828,29 @@ export default function MvViewer({ mvId }: { mvId: string }) {
     {
       title: "Camera",
       rows: [
-        { what: "Free camera", keys: [["1"]] },
+        { what: "Front, back, left, right, top", keys: [["1"], ["5"]], range: true },
         { what: "The MV's own camera", keys: [["6"]] },
+        { what: "Stop following", keys: [["F"]] },
       ],
     },
     {
       title: "View",
       rows: [
         { what: "Mirror", keys: [["M"]] },
+        { what: "3D stage", keys: [["T"]] },
         { what: "Hide UI / show it again", keys: [["H"]] },
       ],
     },
-    { title: "General", rows: [{ what: "Keyboard shortcuts", keys: [["?"]] }] },
+    {
+      title: "General",
+      rows: [
+        { what: "Export video (MP4)", keys: [["R"]] },
+        { what: "Performance & diagnostics", keys: [["G"]] },
+        { what: "Keyboard shortcuts", keys: [["?"]] },
+      ],
+    },
   ];
-  const mouseHints = (): MouseHint[] => [{ view: "Free camera", gestures: "Drag to orbit, right-drag to pan, wheel to zoom" }];
+  const mouseHints = (): MouseHint[] => [{ view: "Camera presets", gestures: "Drag to orbit, right-drag to pan, wheel to zoom" }];
   const openShortcuts = (e: ReactMouseEvent<HTMLButtonElement>) => {
     e.currentTarget.blur(); // Space next is play/pause, not this button
     setShortcutsOpen(true);
@@ -617,8 +953,24 @@ export default function MvViewer({ mvId }: { mvId: string }) {
             <EyeOff size={12} />
             <span className="hidden md:inline">Hide UI</span>
           </button>
+          <ScreenshotPopover stage={exportStage} fileName={() => captureFileName(timeRef.current)} onStatus={showCaptureStatus} />
+          <button
+            type="button"
+            onClick={openExport}
+            disabled={loading}
+            className={`relative flex shrink-0 items-center gap-1 rounded bg-slate-800 px-2 py-0.5 text-xs text-slate-200 hover:bg-slate-700 disabled:opacity-40 touch:px-3 touch:py-2 ${TAP_MIN_44}`}
+            title="Export offline MP4 video with audio (R)"
+          >
+            <Film size={12} />
+            <span className="hidden sm:inline">Export MP4</span>
+          </button>
           <ShareButton liveId={String(Number(mvId))} param="mv" what="MV" title={title || undefined} getTime={() => timeRef.current} />
         </div>
+        {cast.length > 0 && (
+          <span className="hidden shrink-0 text-xs text-slate-500 wide:inline">
+            dancers {dancersReady}/{cast.filter(Boolean).length}
+          </span>
+        )}
       </header>
 
       <div
@@ -651,11 +1003,29 @@ export default function MvViewer({ mvId }: { mvId: string }) {
               </p>
             </div>
           )}
-          {(loading || !meta) && !error && !cleanView && (
-            <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-              <div className="flex items-center gap-2.5 rounded-full border border-slate-700/80 bg-slate-950/85 px-4 py-2 text-xs text-slate-200 shadow-lg backdrop-blur-sm">
-                <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-action border-t-transparent" />
-                <span>Loading MV…</span>
+          {gatePhase !== "done" && (
+            // the first load, as the live viewer's: black until everything's in, a bar of what's done and what it's
+            // waiting for, then a fade into the MV
+            <div
+              className={`absolute inset-0 z-40 flex flex-col items-center justify-center gap-3 bg-black transition-opacity ${gatePhase === "fading" ? "pointer-events-none opacity-0" : ""}`}
+              style={{ transitionDuration: `${GATE_FADE_MS}ms` }}
+              role="progressbar"
+              aria-label="Loading the MV"
+              aria-valuemin={0}
+              aria-valuemax={progress.total || 1}
+              aria-valuenow={progress.done}
+              aria-valuetext={progress.waiting ? `Loading ${progress.waiting}` : "Loading"}
+            >
+              <div className="max-w-[80%] truncate px-3 text-sm text-slate-300">{title}</div>
+              <div className="h-1.5 w-[min(18rem,70%)] overflow-hidden rounded-full bg-white/15">
+                <div
+                  className="h-full rounded-full bg-action-gradient transition-[width] duration-300"
+                  style={{ width: `${progress.total ? Math.round((progress.done / progress.total) * 100) : 0}%` }}
+                />
+              </div>
+              <div className="flex w-[min(18rem,70%)] justify-between gap-3 text-xs text-slate-400">
+                <span className="truncate">{meta ? `Loading ${progress.waiting || "the MV"}…` : "Loading the MV…"}</span>
+                {progress.total > 0 && <span className="shrink-0 tabular-nums">{progress.done} / {progress.total}</span>}
               </div>
             </div>
           )}
@@ -676,27 +1046,32 @@ export default function MvViewer({ mvId }: { mvId: string }) {
             )}
             {mirror && <span className="rounded bg-black/70 px-1.5 py-0.5 text-action">Mirrored</span>}
             {loopOn && <span className="rounded bg-black/70 px-1.5 py-0.5 text-emerald-300">Loop</span>}
+            {follow !== null && <span className="rounded bg-black/70 px-1.5 py-0.5 text-action">Following dancer {follow + 1}</span>}
+            {audioWait && !phone && <span className="rounded bg-black/70 px-1.5 py-0.5 text-slate-300">Loading audio…</span>}
             {silent && playing && <span className="rounded bg-black/70 px-1.5 py-0.5 text-rose-300">No audio (playing silently)</span>}
           </div>
           <SeekFlash flash={seekFlash} />
           {/* top right: the cameras, as the live viewer's camera row (and full screen, off phones) */}
           <div className={`pointer-events-none absolute flex flex-wrap justify-end gap-1 text-xs transition-opacity duration-300 ${cleanView ? "hidden" : ""} ${fs ? SAFE_TOP_RIGHT : "left-3 right-3 top-3"} ${chromeHidden ? "opacity-0" : "[&>*]:pointer-events-auto"}`}>
-            {(
-              [
-                ["mv", "MV camera", "The MV's own camera (6)"],
-                ["free", "Free", "Free camera: drag to look around (1)"],
-              ] as const
-            ).map(([m, text, tip]) => (
+            {PRESETS.map((c, i) => (
               <button
-                key={m}
-                onClick={() => setMode(m)}
-                aria-pressed={mode === m}
-                className={`relative rounded px-2 py-0.5 touch:px-3 touch:py-2 ${TAP_MIN_44} ${mode === m ? "bg-action-gradient text-white" : "bg-black/60 text-slate-200 hover:bg-black/80"}`}
-                title={tip}
+                key={c}
+                onClick={() => setCamera(c)}
+                aria-pressed={camera === c && !cameraMoved}
+                className={`relative rounded px-2 py-0.5 capitalize touch:py-2 ${TAP_MIN_44} ${phone ? "" : "touch:px-3"} ${camera === c && !cameraMoved ? "bg-action-gradient text-white" : "bg-black/60 text-slate-200 hover:bg-black/80"}`}
+                title={`Camera: ${c} (${i + 1})`}
               >
-                {text}
+                {c}
               </button>
             ))}
+            <button
+              onClick={() => setCamera("mv")}
+              aria-pressed={camera === "mv"}
+              className={`relative rounded px-2 py-0.5 touch:py-2 ${TAP_MIN_44} ${phone ? "" : "touch:px-3"} ${camera === "mv" ? "bg-action-gradient text-white" : "bg-black/60 text-slate-200 hover:bg-black/80"}`}
+              title="The MV's own camera (6)"
+            >
+              MV
+            </button>
             {!phone && (
               <button
                 onClick={toggleFullscreen}
@@ -722,10 +1097,68 @@ export default function MvViewer({ mvId }: { mvId: string }) {
                   className="relative flex h-14 w-14 items-center justify-center rounded-full bg-black/35 text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)]"
                   aria-label={playLabel}
                 >
+                  {audioWait && <span className="pointer-events-none absolute inset-0 animate-spin rounded-full border-[3px] border-action border-t-transparent" />}
                   {playing ? <Pause size={30} fill="currentColor" /> : <Play size={30} fill="currentColor" className="translate-x-0.5" />}
                 </button>
               )}
               <SkipButton large seconds={skipStep} onClick={(e) => seekBy(skipFor(e.shiftKey || shiftHeld))} />
+            </div>
+          )}
+          {(lookTip === "shown" || lookTip === "leaving") && <LookTip touch={isTouch()} leaving={lookTip === "leaving"} />}
+          {upNext && nearEnd && !cleanView && (
+            <a
+              href={`${BASE}live.html?mv=${upNext.id}`}
+              className={`absolute z-20 flex max-w-[min(22rem,calc(100%-1.5rem))] items-center gap-2 rounded-lg bg-black/70 px-3 py-2 text-xs text-slate-200 shadow-lg backdrop-blur hover:bg-black/85 ${
+                fs ? "left-[max(0.75rem,env(safe-area-inset-left))] top-[calc(max(0.75rem,env(safe-area-inset-top))+3.25rem)]" : phone ? "left-3 top-24" : "left-3 top-12"
+              } ${chromeHidden ? "pointer-events-none opacity-0" : ""}`}
+            >
+              <span className="shrink-0 text-slate-400">Up next</span>
+              <span className="truncate font-medium">{upNext.title}</span>
+            </a>
+          )}
+          {showDiag && (
+            <MvDiagnostics
+              stage={stageRef.current}
+              frames={framesRef.current}
+              fpsCap={settings.fps}
+              extra={() => ({ mv: mvId, vocal, cast, t: timeRef.current, settings, camera, follow, hidden })}
+              onClose={() => setShowDiag(false)}
+            />
+          )}
+          {(crashNote || audioWait === "slow" || (dataNotes.length > 0 && gatePhase === "done")) && !cleanView && (
+            <div className={`absolute left-1/2 z-10 flex w-max max-w-[90%] -translate-x-1/2 flex-col items-center gap-2 text-xs ${fs ? "top-[calc(env(safe-area-inset-top)+3.5rem)]" : "top-14"}`}>
+              {crashNote && (
+                <div className="flex items-center gap-2 rounded-lg bg-slate-900/95 py-1 pl-3 pr-1 text-slate-200 shadow-lg ring-1 ring-slate-700">
+                  <span>The viewer closed unexpectedly last time (probably out of memory).</span>
+                  <button onClick={() => setShowDiag(true)} className="rounded px-2 py-1 font-medium text-action hover:bg-slate-800 touch:py-2">
+                    Details
+                  </button>
+                  <button onClick={() => setCrashNote(null)} className="p-1.5 text-slate-500 hover:text-slate-200" aria-label="Dismiss">
+                    <X size={13} />
+                  </button>
+                </div>
+              )}
+              {audioWait === "slow" && (
+                // the picture waits for the sound, as a video player does; going on without it is the viewer's choice
+                <div className="flex items-center gap-2 rounded-lg bg-slate-900/95 py-1 pl-3 pr-1 text-slate-200 shadow-lg ring-1 ring-slate-700">
+                  <span>The audio is taking a while to load</span>
+                  <button onClick={playSilently} className="rounded px-2 py-1 font-medium text-action hover:bg-slate-800 touch:py-2">
+                    Play without sound
+                  </button>
+                </div>
+              )}
+              {dataNotes.length > 0 && gatePhase === "done" && (
+                <div className="flex items-center gap-2 rounded-lg bg-slate-900/95 py-1 pl-3 pr-1 text-slate-200 shadow-lg ring-1 ring-slate-700">
+                  <div className="py-0.5">
+                    {dataNotes.map((n) => (
+                      <p key={n}>{n}</p>
+                    ))}
+                  </div>
+                  <button onClick={dismissNotes} className="ml-auto p-1.5 text-slate-500 hover:text-slate-200" aria-label="Dismiss">
+                    <X size={13} />
+                  </button>
+                </div>
+              )}
             </div>
           )}
           {homeTip && fs === "fake" && (
@@ -852,13 +1285,33 @@ export default function MvViewer({ mvId }: { mvId: string }) {
                       {muted ? "Unmute" : "Mute"}
                     </button>
                     {mirrorButton(true)}
+                    <button
+                      onClick={openExport}
+                      disabled={loading}
+                      className="flex min-h-9 items-center gap-1 rounded bg-slate-800 px-3 py-2 text-xs hover:bg-slate-700 disabled:opacity-40"
+                    >
+                      <Download size={11} className="text-action" />
+                      Export
+                    </button>
                   </div>
                 </div>
               )}
             </div>
             <div className="hidden items-center gap-1 wide:flex">{speedButtons}</div>
             <div className="hidden items-center gap-1 text-xs wide:flex">{loopControls(false)}</div>
-            <div className="hidden items-center wide:flex">{mirrorButton(false)}</div>
+            <div className="hidden items-center gap-x-2 wide:flex wide:gap-x-3">
+              {mirrorButton(false)}
+              <button
+                onClick={openExport}
+                aria-label="Export MP4"
+                disabled={loading}
+                className="flex items-center gap-1 rounded bg-slate-800 px-1.5 py-0.5 text-xs hover:bg-slate-700 disabled:opacity-40 touch:min-h-9 touch:px-3 touch:py-2"
+                title="Render and export an MP4 video offline with audio (R)"
+              >
+                <Download size={11} className="text-action" />
+                <span className="hidden wide:inline">Export</span>
+              </button>
+            </div>
             <div className={`flex items-center ${phone ? "gap-0" : "ml-auto gap-2"}`}>
               <div className="hidden items-center gap-1.5 wide:flex">
                 <button onClick={() => update({ muted: !muted })} className={`relative text-slate-300 hover:text-white touch:p-2.5 ${TAP_MIN_44}`} aria-label={muted ? "Unmute" : "Mute"}>
@@ -918,7 +1371,17 @@ export default function MvViewer({ mvId }: { mvId: string }) {
                 setCast(next);
                 setQuery({ cast: castToken(next) });
                 void stageRef.current?.setCostume(position, costume);
+                // an emptied position isn't hidden or followed any more
+                if (!costume) {
+                  if (hidden.includes(position)) setHidden(hidden.filter((x) => x !== position));
+                  if (follow === position) setFollow(null);
+                }
               }}
+              hidden={hidden}
+              follow={follow}
+              onToggleHidden={toggleHidden}
+              onSolo={solo}
+              onFollow={setFollow}
             />
           ) : (
             <div className="py-1 text-xs text-slate-500">Loading…</div>
@@ -946,7 +1409,143 @@ export default function MvViewer({ mvId }: { mvId: string }) {
             </ul>
           </section>
         )}
+        <section className="space-y-1.5 border-b border-slate-800 px-3 py-2 text-xs text-slate-300 touch:space-y-3 touch:py-3 touch:text-sm">
+          <div className="text-sm font-medium text-slate-300">View</div>
+          <LabeledCheckbox
+            label="3D stage"
+            shortcut="T"
+            title="The MV's stage from the game, lit as the MV lights it. Off: a plain floor"
+            checked={settings.stage}
+            onChange={(v) => update({ stage: v })}
+          />
+          <LabeledCheckbox
+            label="Effects"
+            title="The MV's particles and effect meshes (3D stage)"
+            checked={settings.effects}
+            disabled={!settings.stage}
+            onChange={(v) => update({ effects: v })}
+          />
+          <LabeledCheckbox
+            label="Post effects"
+            title="The MV's bloom, colour grading, depth of field and lens flares (3D stage)"
+            checked={settings.post}
+            disabled={!settings.stage}
+            onChange={(v) => update({ post: v })}
+          />
+          <LabeledCheckbox
+            label="Skirt & hair motion"
+            title="Skirts, hair and accessories swaying with the dance"
+            checked={settings.cloth}
+            onChange={(v) => update({ cloth: v })}
+          />
+          <LabeledCheckbox
+            label="Camera glide"
+            title="The view keeps moving a little after you let go. Off: it stops right where you let go"
+            checked={settings.glide}
+            onChange={(v) => update({ glide: v })}
+          />
+          <LabeledSelect
+            label="Resolution"
+            title="Render at a fraction of the screen's resolution"
+            value={settings.resolution}
+            options={[
+              { value: 1, label: "Full" },
+              { value: 0.75, label: "75%" },
+              { value: 0.5, label: "50%" },
+            ]}
+            onChange={(v) => update({ resolution: v })}
+          />
+          <LabeledSelect
+            label="Frame rate"
+            title="Draw at most this many frames per second (saves battery)"
+            value={settings.fps}
+            options={[
+              { value: 0, label: "No limit" },
+              { value: 60, label: "60 fps" },
+              { value: 30, label: "30 fps" },
+            ]}
+            onChange={(v) => update({ fps: v })}
+          />
+        </section>
+        <section className="px-3 py-2 text-xs leading-5 text-slate-500">
+          <button onClick={openShortcuts} className="flex items-center gap-1.5 text-slate-400 hover:text-white touch:hidden">
+            <Keyboard size={13} />
+            Keyboard shortcuts <Keycap k="?" aria-hidden="true" />
+          </button>
+          <div className="hidden touch:block">Drag to orbit, pinch to zoom, drag with two fingers to pan (on a camera preset, not the MV camera).</div>
+          <div className="mt-2 flex flex-wrap gap-2">
+            <ReloadLatestFilesButton
+              className="flex items-center gap-1.5 rounded bg-slate-800 px-2 py-1 text-slate-300 hover:bg-slate-700 hover:text-white touch:py-2"
+              iconSize={12}
+            />
+            <button
+              onClick={(e) => {
+                e.currentTarget.blur(); // Space next is play/pause, not this button
+                openDiag(!showDiag);
+                // phones: the side panel sits below the stage, where the panel opens; bring the stage into view
+                if (!showDiag) holder.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+              }}
+              aria-pressed={showDiag}
+              title="Frame rate, GPU, memory and why playback is slow, with a report you can copy (G)"
+              className={`flex items-center gap-1.5 rounded px-2 py-1 touch:py-2 ${showDiag ? "bg-action/20 text-action" : "bg-slate-800 text-slate-300 hover:bg-slate-700 hover:text-white"}`}
+            >
+              <Gauge size={12} />
+              Performance &amp; diagnostics
+            </button>
+          </div>
+        </section>
       </aside>
+
+      {/* how to get the controls back, for a moment: then the picture is clean (a tap or click brings them back) */}
+      {cleanView && (
+        <div
+          role="status"
+          className="pointer-events-none fixed left-1/2 top-[max(1rem,env(safe-area-inset-top))] z-50 -translate-x-1/2 animate-hint-fade whitespace-nowrap rounded-full bg-black/60 px-3 py-1.5 text-xs text-slate-100 backdrop-blur"
+        >
+          {isTouch() ? "Tap to show the controls" : "Click or press Esc to show the controls"}
+        </div>
+      )}
+
+      {captureNote && (
+        <div
+          role="status"
+          className={`fixed left-1/2 z-50 flex max-w-[calc(100vw-2rem)] -translate-x-1/2 items-center gap-2 rounded-full border px-3.5 py-1.5 text-xs shadow-xl backdrop-blur-md ${
+            cleanView ? "bottom-4" : "bottom-16"
+          } ${captureNote.error ? "border-rose-700 bg-rose-950/95 text-rose-200" : "border-slate-700 bg-slate-950/90 text-slate-200"}`}
+        >
+          <span className="truncate">{captureNote.text}</span>
+          <button type="button" onClick={() => setCaptureNote(null)} className="shrink-0 text-slate-400 hover:text-white" aria-label="Dismiss">
+            <X size={12} />
+          </button>
+        </div>
+      )}
+
+      <VideoExportDialog
+        open={videoExportOpen}
+        onClose={() => setVideoExportOpen(false)}
+        stage={exportStage}
+        portrait={false}
+        phone={phone}
+        duration={duration}
+        currentTime={timeRef.current}
+        loopA={loopOn ? loopA : null}
+        loopB={loopOn ? loopB : null}
+        currentSong={meta ? { start: 0, end: duration, label: title } : null}
+        audioUrl={vocal ? source.vocalUrl(vocal) : null}
+        subs={null}
+        subMode="off"
+        fileName={captureFileName}
+        ready={() => !loading}
+        onBeginExport={() => {
+          if (playingRef.current) pause();
+          exportingRef.current = true;
+        }}
+        onEndExport={(restore) => {
+          exportingRef.current = false;
+          seek(restore);
+        }}
+        onStatus={showCaptureStatus}
+      />
 
       {shortcutsOpen && <ShortcutsDialog groups={shortcutGroups()} mouse={mouseHints()} onClose={() => setShortcutsOpen(false)} />}
 
