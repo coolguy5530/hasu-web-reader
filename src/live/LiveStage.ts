@@ -12,7 +12,7 @@ import * as THREE from "three";
 import { GLTFLoader, type GLTF } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { KTX2Loader } from "three/examples/jsm/loaders/KTX2Loader.js";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
-import { HumanoidSolver, qmul, qrot, toGltfQ, toGltfT, type AvatarJson, type Pose, type Quat, type Vec3 } from "./humanoid";
+import { HumanoidSolver, qmul, qrot, scaleBody, toGltfQ, toGltfT, type AvatarJson, type Pose, type Quat, type Vec3 } from "./humanoid";
 import { createSubBoneController } from "../engine/subBoneController";
 import { ChunkStore, LEGACY_ROOT, MUSCLE_COUNT, type LiveIndex } from "./motion";
 import { FaceRig, LipStore, blinkAt, expressionAt, type ExpressionTrack, type FaceJson } from "./face";
@@ -65,7 +65,7 @@ import { TEXTURE_CAP_PX } from "./textureCap";
 import { CostumeKit, cutoutsOf, materialList, type BuiltModel, type LookMesh, type MaterialSlot, type PreviewModel } from "./costumeKit";
 import { materialTextures, texturesBytes } from "../engine/perfInfo";
 import { UPLOAD_BUDGET_MS, warmUp } from "../engine/gpuWarmup";
-import { characterOf, expressionRemap, outfitOf, rigKey, type Cast } from "./wardrobe";
+import { characterOf, expressionRemap, faceOf, outfitOf, rigKey, type Cast } from "./wardrobe";
 import { attachCastSwap, type CastSwap } from "../engine/castSwap/castSwap";
 import { PjskHumanoid, loadPjskAvatar } from "./pjskHumanoid";
 import { loadPjskCatalog } from "../castSwapStore";
@@ -1398,9 +1398,10 @@ export class LiveStage {
    * loaded.
    */
   private stageRoot(m: Member, c: Member["costumes"][number], t: number, pos: Vec3, out: Vec3): Vec3 | null {
-    const height = this.humanScales.get(outfitOf(c.costume)) ?? 1;
+    // a head key's body is scaled to the head's height (bodyScale), so are her hips: loadRig keeps it under the key
+    const height = this.humanScales.get(c.costume) ?? this.humanScales.get(outfitOf(c.costume)) ?? 1;
     const recorded = this.entryAt(m.costumes, t)?.costume;
-    let ground = height;
+    let ground = this.humanScales.get(outfitOf(c.costume)) ?? 1;
     if (recorded && recorded !== outfitOf(c.costume)) {
       // setCast loads the recorded costumes' avatars; until then she isn't placed (rather than placed wrong)
       const s = this.humanScales.get(recorded);
@@ -1610,10 +1611,15 @@ export class LiveStage {
    * A worn key's model from the kit (CostumeKit.buildModel), with a concert's faces as its timelines'
    * ShadowFather_Face sets them (memberToon.ts concertFaceShadow): the stage's rigs and the costume picker's previews.
    */
-  private async buildModel(key: string, av: AvatarJson, who: string, fallbackColor: string): Promise<BuiltModel | null> {
-    const built = await this.kit.buildModel(key, av, who, fallbackColor);
+  private async buildModel(key: string, av: AvatarJson, who: string, fallbackColor: string, s = 1): Promise<BuiltModel | null> {
+    const built = await this.kit.buildModel(key, av, who, fallbackColor, s);
     if (built && this.index.timelines?.length) concertFaceShadow(built.slots);
     return built;
+  }
+
+  /** How much a worn key's outfit body is scaled to stand at its head's height (CostumeKit.bodyScale). */
+  private bodyScale(key: string, av: AvatarJson): Promise<number> {
+    return this.kit.bodyScale(key, av);
   }
 
   private costumeAt(m: Member, t: number): string | null {
@@ -1631,10 +1637,15 @@ export class LiveStage {
     if (!m.rigs.has(costume)) {
       const outfit = outfitOf(costume);
       const p = (async () => {
+        if (faceOf(costume) !== outfit) void this.avatar(faceOf(costume)).catch(() => null); // with the outfit's
         const av = await this.avatar(outfit);
+        // a grafted head's body is posed at the head's height (bodyScale, buildModel)
+        const s = await this.bodyScale(costume, av);
+        const posed = s !== 1 ? scaleBody(av, s) : av;
         // the 2023 SyncMotionData lives recorded rotations whose twist is already placed (twistDistribution false)
-        const solver = new HumanoidSolver(av, this.index.twistDistribution !== false);
+        const solver = new HumanoidSolver(posed, this.index.twistDistribution !== false);
         this.humanScales.set(outfit, av.scale);
+        if (s !== 1) this.humanScales.set(costume, posed.scale);
         // Publish a skeleton-capable rig as soon as the tiny avatar JSON arrives so on-stage
         // performers appear immediately as skeletons while their multi-MB GLB streams in.
         const rig: Rig = {
@@ -1663,13 +1674,18 @@ export class LiveStage {
         m.ready.set(costume, rig);
         this.invalidate(); // the skeleton can be drawn now
 
-        const built = await this.buildModel(costume, av, m.name, MEMBER_COLORS[m.cid] ?? "#ffffff");
+        const built = await this.buildModel(costume, av, m.name, MEMBER_COLORS[m.cid] ?? "#ffffff", s);
         if (this.disposed) {
           rig.loading = false;
           return rig;
         }
         if (built) {
           const { model } = built;
+          if (built.bodyScale !== s) {
+            // the head didn't graft: the outfit's own body and head, posed as such
+            rig.solver = new HumanoidSolver(av, this.index.twistDistribution !== false);
+            this.humanScales.delete(costume);
+          }
           rig.astc = built.astc;
           rig.looks = built.looks;
           rig.slots = built.slots;
@@ -1728,7 +1744,7 @@ export class LiveStage {
       if (rig?.model && !rig.loading) return this.cloneRig(rig);
     }
     const av = await this.avatar(outfitOf(key));
-    const built = await this.buildModel(key, av, "preview", "#ffffff");
+    const built = await this.buildModel(key, av, "preview", "#ffffff", await this.bodyScale(key, av));
     if (!built) return null;
     this.applyLook(built.looks, false);
     return {

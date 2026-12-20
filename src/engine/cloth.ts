@@ -1019,11 +1019,13 @@ class PbdParticleSystem {
     if (this.fromProxy) return;
     const n = this.count;
     const lists: { j: number; rest: number; vertical: boolean }[][] = Array.from({ length: n }, () => []);
+    // the edges were measured in world space at the build, so at its scale; the steps scale the rest lengths again
+    const native = 1 / (this.initScale || 1);
     for (const e of this.edges) {
       if (e.bend) continue;
       const vertical = e.isParentChild || this.parentIdx[e.b] === e.a || this.parentIdx[e.a] === e.b;
-      lists[e.a].push({ j: e.b, rest: e.restLen, vertical });
-      lists[e.b].push({ j: e.a, rest: e.restLen, vertical });
+      lists[e.a].push({ j: e.b, rest: e.restLen * native, vertical });
+      lists[e.b].push({ j: e.a, rest: e.restLen * native, vertical });
     }
     const start = new Int32Array(n + 1);
     for (let i = 0; i < n; i++) start[i + 1] = start[i] + lists[i].length;
@@ -3526,10 +3528,20 @@ export function createCostumeCloth(
   }
 
   if (boneSims.length === 0 && meshSims.length === 0 && !constraints) return null;
-  // The pose the costume was built in is the cloth's initial pose, at the model's scale then
+  // A cloth at the scale the choreo viewer's Head & hair gave its part of the body: the outfit body scaled at the hips,
+  // the grafted head and hair scaled back (LiveStage.buildModel tags each node it scales with userData.bodyScale). A
+  // chain takes the product of the tags above its root, a mesh cloth those above its host; 1 for any other costume.
   const buildScale = _vE.setFromMatrixScale(model.matrixWorld).x || 1;
-  for (const b of boneSims) { b.captureAnim(); b.sys.setInitialPose(buildScale); }
-  for (const m of meshSims) { m.captureAnim(); m.sys.setInitialPose(buildScale); m.afterBones = boneSims.length > 0; }
+  const ratio = (o: THREE.Object3D | null | undefined) => {
+    let r = 1;
+    for (let n = o ?? null; n && n !== model; n = n.parent) r *= n.userData.bodyScale ?? 1;
+    return r;
+  };
+  const boneRatio = boneSims.map((b) => ratio(b.entries[0]?.node));
+  const meshRatio = meshSims.map((m) => ratio(m.sys.hostNode));
+  // The pose the costume was built in is the cloth's initial pose, at its scale then
+  boneSims.forEach((b, i) => { b.captureAnim(); b.sys.setInitialPose(buildScale * boneRatio[i]); });
+  meshSims.forEach((m, i) => { m.captureAnim(); m.sys.setInitialPose(buildScale * meshRatio[i]); m.afterBones = boneSims.length > 0; });
 
   let needsReset = true;
 
@@ -3578,19 +3590,19 @@ export function createCostumeCloth(
 
       if (needsReset) for (const c of activeColliders) c.resetPrev();
       for (const c of activeColliders) c.updateWorld();
-      for (const b of boneSims) {
+      boneSims.forEach((b, i) => {
         b.captureAnim();
         if (needsReset) b.sys.needsReset = true;
-        b.sys.checkTeleport(scale);
-      }
-      for (const m of meshSims) {
+        b.sys.checkTeleport(scale * boneRatio[i]);
+      });
+      meshSims.forEach((m, i) => {
         m.captureAnim();
         if (needsReset) m.sys.needsReset = true;
-        if (m.sys.checkTeleport(scale)) m.resetRotations();
-      }
+        if (m.sys.checkTeleport(scale * meshRatio[i])) m.resetRotations();
+      });
       needsReset = false;
-      for (const b of boneSims) b.sys.frame(dt, scale);
-      for (const m of meshSims) m.sys.frame(dt, scale);
+      boneSims.forEach((b, i) => b.sys.frame(dt, scale * boneRatio[i]));
+      meshSims.forEach((m, i) => m.sys.frame(dt, scale * meshRatio[i]));
       for (const c of activeColliders) c.setStep(1, 1);
 
       // 2. Write solved state back to bones and skirt meshes

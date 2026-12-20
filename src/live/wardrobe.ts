@@ -80,6 +80,8 @@ export function loadCostumeCatalog(): Promise<CostumeCatalog> {
 
 // the characters' letters (castLetters.ts)
 export { letterOf, cidOf };
+/** Everyone the cast editor offers, in its order: the letter order (CAST_NAMES_EN's keys would sort numerically). */
+export const CAST_ORDER: readonly number[] = LETTERS;
 const CODE_RE = new RegExp(`^(\\d)(\\d\\d)([a-${String.fromCharCode(96 + LETTERS.length)}])(\\d{1,2})$`);
 
 /**

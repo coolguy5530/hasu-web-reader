@@ -20,7 +20,7 @@ import { qrot, toGltfT, type HumanoidSolver } from "../live/humanoid";
 import { IdolCamera, IdolCameraInput } from "../live/idolCamera";
 import { Performance, releaseLive, type LiveInfo } from "./performance";
 import { SelectionOutline } from "./selectionOutline";
-import { disposeRoom, loadRoom } from "./room";
+import { disposeRoom, loadRoom, loadStorySet, storySet } from "./room";
 import type { LiveSong } from "../live/setlist";
 
 /**
@@ -193,8 +193,8 @@ const DRAG_MIN_ANGLE = 30;
 /**
  * One member on the stage: her costume models (the last few worn, built for her alone: a model is in one place at a
  * time), what drives her (a story motion or a performance) and the hand-over state between performances, the stand
- * she's placed on, her contact shadow, her expression and blink. The stage's clock, camera, background and controls
- * are shared; the ring, lift handle and floor grid go with the selected member.
+ * she's placed on, her contact shadow, her expression and blink, and her own motion clock. The stage's play/pause,
+ * speed, camera, background and controls are shared; the ring, lift handle and floor grid go with the selected member.
  */
 /** Member ids, never reused, not even by a stage made again (a page's hot reload keeps its own list of them). */
 let actorCount = 0;
@@ -231,6 +231,17 @@ class Actor {
   mixerPending: Shown | null = null;
   /** The performance whose last frame she holds while the next one's first pose loads (leavePerformance). */
   outgoing: Performance | null = null;
+  /**
+   * Her motion clock (s), her own: a story motion runs from when it was picked, whatever the others play (a
+   * performance's is its song's). `run` is it unwrapped, which she's posed at: Repeat folds `time` back into the
+   * bar's window, but the @l and the breathing layer go on from where they are (their lengths don't divide each
+   * other: folding them would jump).
+   */
+  time = 0;
+  run = 0;
+  /** A jump in her clock: the cloth is run up to the new time once the play bar has been still SCRUB_HOLD_MS. */
+  seeked = true;
+  seekedAt = 0;
 
   constructor(readonly id: string) {}
 }
@@ -321,13 +332,10 @@ export class CharacterStage {
   private faceColor = new THREE.Color("#ffffff");
   private resizeObserver: ResizeObserver;
 
-  /** The motion clock (s) as the play bar shows it, and its settings. */
-  time = 0;
-  /**
-   * The clock unwrapped, which she's posed at: Repeat folds `time` back into the bar's window, but the @l and the
-   * breathing layer go on from where they are (their lengths don't divide each other: folding them would jump).
-   */
-  private run = 0;
+  /** The play bar's clock (s): the clock member's (clockActor) own; and the settings every member's clock runs by. */
+  get time(): number {
+    return this.clockActor.time;
+  }
   paused = false;
   speed = 1;
   repeat = true;
@@ -345,9 +353,6 @@ export class CharacterStage {
   private lowMemory = isTouch();
   /** The canvas's top and bottom (CSS px) the page's controls cover: shots fit between them. */
   private insets = { top: 0, bottom: 0, left: 0, right: 0 };
-  /** A jump in the motion clock: the cloth is run up to the new time once the play bar has been still SCRUB_HOLD_MS. */
-  private seeked = true;
-  private seekedAt = 0;
   /** A drag on the view is under way, and whether it has moved the camera yet. */
   private gesture = false;
   private matte: "black" | "white" | null = null;
@@ -517,11 +522,21 @@ export class CharacterStage {
 
   /** The clock's length: the performance's on the stage if there is one, else the selected member's motion's. */
   get duration(): number {
-    const src = this.clockActor.source;
+    return this.durationOf(this.clockActor);
+  }
+
+  /** A member's clock's length: her performance's, or her story motion's @a and one @l (0 without either). */
+  private durationOf(a: Actor): number {
+    const src = a.source;
     return !src ? 0 : src.kind === "story" ? src.clock.intro + src.clock.cycle : src.perf.duration;
   }
 
-  /** The member whose motion the clock runs on: whoever dances a performance (its song is the clock), else the selected one. */
+  /** A member's clock put at t, within her clock's length. */
+  private setClockOf(a: Actor, t: number) {
+    a.time = a.run = Math.min(Math.max(0, t), Math.max(0, this.durationOf(a) - 1e-3));
+  }
+
+  /** The member the play bar shows and moves: whoever dances a performance (its song is the clock), else the selected one. */
   private get clockActor(): Actor {
     return this.actors.find((a) => a.source?.kind === "live") ?? this.sel;
   }
@@ -565,7 +580,7 @@ export class CharacterStage {
       if (want && clips) this.startMotion(a, shown, want.id, clips, want.intro);
       else if (want && a === this.sel) this.onMotionFailed?.();
     }
-    if (a === this.sel) this.time = this.run = Math.min(this.time, Math.max(0, this.duration - 1e-3));
+    this.setClockOf(a, a.time);
     this.settle(a);
     // nothing to play yet while a link's performance loads: hidden rather than in her bind pose
     if (!want && a.awaitingPerformance) shown.model.visible = false;
@@ -597,7 +612,7 @@ export class CharacterStage {
     a.awaitingPerformance = false;
     this.leavePerformance();
     a.want = { kind: "story", id, intro: opts.intro ?? true };
-    this.time = this.run = Math.max(0, opts.at ?? 0);
+    a.time = a.run = Math.max(0, opts.at ?? 0); // her own clock starts over (the others' go on)
     const s = a.current;
     if (!s) return; // show() starts it
     const clips = await this.motionClips(a, s, id);
@@ -608,7 +623,7 @@ export class CharacterStage {
       return;
     }
     this.startMotion(a, s, id, clips, opts.intro ?? true);
-    if (a === this.sel) this.time = this.run = Math.min(this.time, Math.max(0, this.duration - 1e-3));
+    this.setClockOf(a, a.time);
     this.settle(a);
     this.emitTime();
   }
@@ -628,7 +643,7 @@ export class CharacterStage {
     // animated to the bind pose, which she'd show while the chunks load
     if (s) this.mixerPending = s;
     this.source = { kind: "live", perf };
-    this.time = this.run = Math.min(Math.max(0, at), perf.duration - 1e-3);
+    this.setClockOf(this.sel, at);
     if (s) this.settle(this.sel);
     this.emitTime();
   }
@@ -708,26 +723,35 @@ export class CharacterStage {
 
   /** Pose her at the clock with the cloth run up to it, and frame her again unless the view was moved by hand. */
   private settle(a: Actor) {
-    if (a.current) this.runClothUpTo(a, a.current, this.run);
-    if (a === this.sel) {
-      this.seeked = false;
-      if (this.framed) this.frame(this.framed.shot, this.framed.angle);
-    }
+    if (a.current) this.runClothUpTo(a, a.current, a.run);
+    a.seeked = false;
+    if (a === this.sel && this.framed) this.frame(this.framed.shot, this.framed.angle);
     this.dirty = true;
   }
 
+  /** Move the play bar's clock (the clock member's; the others' clocks go on as they are). */
   seek(t: number) {
-    this.time = this.run = Math.min(Math.max(0, t), Math.max(0, this.duration - 1e-3));
-    this.seeked = true;
-    this.seekedAt = performance.now();
-    this.dirty = true;
+    this.seekActor(this.clockActor, t);
     this.emitTime();
     this.onSeek?.(this.time);
   }
 
+  private seekActor(a: Actor, t: number) {
+    this.setClockOf(a, t);
+    a.seeked = true;
+    a.seekedAt = performance.now();
+    this.dirty = true;
+  }
+
   setPaused(paused: boolean) {
-    // play at the end starts again from the beginning (as a video does)
-    if (!paused && this.paused && !this.repeat && this.time >= this.duration - 0.01) this.seek(0);
+    // play at the end starts again from the beginning (as a video does): each member who's at her end
+    if (!paused && this.paused && !this.repeat) {
+      for (const a of this.actors) {
+        if (!a.source || a.time < this.durationOf(a) - 0.01) continue;
+        this.seekActor(a, 0);
+        if (a === this.clockActor) this.onSeek?.(0);
+      }
+    }
     this.paused = paused;
     this.dirty = true;
     this.emitTime();
@@ -751,7 +775,7 @@ export class CharacterStage {
 
   /**
    * A story background behind her (`story/backgrounds/<id>.webp`), as the story draws its 3D characters over a
-   * still: it stays put while the view turns, filling the frame like a photo backdrop. null: none.
+   * still: it stays put while the view turns, filling the frame like a photo backdrop; or a picture's data URL. null: none.
    */
   setBackground(id: string | null) {
     const token = ++this.backgroundToken;
@@ -759,13 +783,15 @@ export class CharacterStage {
       this.showBackdrop(null);
       return;
     }
-    new THREE.TextureLoader().loadAsync(assetUrl(`/assets/story/backgrounds/${id}.webp`)).then(
+    // a story background's id, or a picture of the viewer's own (a data URL: ownPicture.ts)
+    const url = id.startsWith("data:") ? id : assetUrl(`/assets/story/backgrounds/${id}.webp`);
+    new THREE.TextureLoader().loadAsync(url).then(
       (tex) => {
         if (token !== this.backgroundToken || this.disposed) return tex.dispose();
         tex.colorSpace = THREE.SRGBColorSpace;
         this.showBackdrop(tex);
       },
-      (e) => console.warn(`[viewer] background ${id}:`, e),
+      (e) => console.warn(`[viewer] background ${id.slice(0, 40)}:`, e),
     );
   }
 
@@ -986,7 +1012,7 @@ export class CharacterStage {
     const head = local(boneNode(s, "Head")?.getWorldPosition(new THREE.Vector3()));
     const hips = local(boneNode(s, "Hips")?.getWorldPosition(new THREE.Vector3()));
     const target = head && hips && s.model.visible ? { head, hips } : null;
-    const pose = this.idolCam.step(target, this.run, dt);
+    const pose = this.idolCam.step(target, this.sel.run, dt);
     const m = this.stand.matrixWorld;
     const [px, py, pz] = pose.position;
     const pos = new THREE.Vector3(...toGltfT([px - sx, py - sy, pz - sz])).applyMatrix4(m);
@@ -1135,8 +1161,8 @@ export class CharacterStage {
   }
 
   /**
-   * A With×MEETS room around the members (room.ts: its id, "03" for 部室), or null for none; the last call wins while
-   * one loads. Resolves false where it couldn't load (or another was asked for meanwhile).
+   * A With×MEETS room or a story set around the members (room.ts: "03" for 部室, "139_courtyard" for the story's
+   * courtyard), or null for none; the last call wins while one loads. Resolves false where it couldn't load (or another was asked for meanwhile).
    */
   async setRoom(id: string | null): Promise<boolean> {
     const token = ++this.roomToken;
@@ -1148,7 +1174,8 @@ export class CharacterStage {
     }
     if (!id || this.room) return true;
     try {
-      const scene = await loadRoom(this.loader, id);
+      const set = storySet(id);
+      const scene = set ? await loadStorySet(this.loader, set) : await loadRoom(this.loader, id);
       if (token !== this.roomToken || this.disposed) {
         disposeRoom(scene);
         return false;
@@ -1612,9 +1639,9 @@ export class CharacterStage {
 
   // ---------------------------------------------------------------- the members
 
-  /** The members on the stage, in the order they came on: each one's id, the costume she wears (null while loading) and her place. */
-  get members(): { id: string; key: string | null; place: Place }[] {
-    return this.actors.map((a) => ({ id: a.id, key: a.current?.key ?? null, place: { ...a.place } }));
+  /** The members on the stage, in the order they came on: each one's id, the costume she wears (null while loading), her place and her clock. */
+  get members(): { id: string; key: string | null; place: Place; time: number }[] {
+    return this.actors.map((a) => ({ id: a.id, key: a.current?.key ?? null, place: { ...a.place }, time: a.time }));
   }
 
   get selected(): string {
@@ -1878,65 +1905,39 @@ export class CharacterStage {
     this.last = now;
     if (!this.fanCamOn && this.controls.update()) this.dirty = true;
     const s = this.current;
-    const length = this.duration;
-    let step = 0;
-    // the clock runs on the performance on the stage, else on the selected member's motion
-    const src = this.clockActor.source;
-    const outside = src?.kind === "live" && !this.paused ? this.externalClock?.() ?? null : null;
-    if (src && !this.paused && length > 0 && outside !== null) {
-      // the live's audio is the clock: follow it (a jump, its loop or a seek, runs the cloth up again). A step the
-      // frame's own length explains is playback, however slow the frames (a phone at 2×): the cloth takes it in
-      // steps no longer than the frame-counting clock's, rather than being run up again every frame
-      step = outside - this.run;
-      if (step < 0 || step > Math.max(0.25, 2 * frameS * this.speed)) {
-        step = 0;
-        this.seeked = true;
-        this.seekedAt = 0;
-      } else step = Math.min(step, 0.1 * this.speed);
-      this.time = this.run = Math.min(Math.max(0, outside), length - 1e-3);
+    // each member's clock runs on its own (a performance's on the live's audio); the play bar shows the clock member's
+    const steps = new Map<Actor, number>();
+    if (!this.paused) for (const a of this.actors) {
+      const step = this.advance(a, frameS, dt);
+      if (step !== null) steps.set(a, step);
+    }
+    if (steps.size) {
+      // played once (Repeat off): she holds at her end, and the stage pauses once everyone has come to theirs
+      if (!this.repeat && this.actors.every((a) => !a.source || a.time >= this.durationOf(a) - 1e-3)) this.paused = true;
       this.dirty = true;
-      this.emitTime();
-    } else if (src && !this.paused && length > 0 && !(src.kind === "live" && this.externalClock)) {
-      step = dt * this.speed;
-      this.run += step;
-      if (this.run < length) this.time = this.run;
-      else if (this.repeat && src.kind === "story") {
-        const { intro, cycle } = src.clock;
-        this.time = intro + ((this.run - intro) % cycle);
-      } else if (this.repeat) {
-        // a song goes back to its start
-        this.time = this.run = 0;
-        this.seeked = true;
-        this.seekedAt = 0;
-      } else {
-        this.time = this.run = length - 1e-3;
-        this.paused = true;
-      }
-      this.dirty = true;
-      this.emitTime();
+      if (steps.has(this.clockActor) || this.paused) this.emitTime();
     }
     if (this.actors.some((a) => a.livePending && a.source?.kind === "live")) this.dirty = true; // a pose waited for a chunk: again
     if (this.source?.kind === "live" && s && this.framed) this.followHer(s, dt);
     if (this.fanCamOn && s && !this.paused) this.dirty = true; // a camera that trails her moves each frame
     if (!this.dirty) return;
     this.dirty = false;
-    const scrubbing = this.seeked && now - this.seekedAt < SCRUB_HOLD_MS;
     for (const a of this.actors) {
+      const scrubbing = a.seeked && now - a.seekedAt < SCRUB_HOLD_MS;
+      if (scrubbing) this.dirty = true;
       const m = a.current;
-      if (!m) continue;
-      if (scrubbing) {
+      if (m && scrubbing) {
         // the play bar is being dragged: the cloth starts over at each frame, and is run up once it's still
-        this.pose(a, m, this.run);
+        this.pose(a, m, a.run);
         m.cloth?.reset();
         m.cloth?.update(0);
-      } else if (this.seeked) this.runClothUpTo(a, m, this.run);
-      else {
-        this.pose(a, m, this.run);
-        m.cloth?.update(step);
+      } else if (m && a.seeked) this.runClothUpTo(a, m, a.run);
+      else if (m) {
+        this.pose(a, m, a.run);
+        m.cloth?.update(steps.get(a) ?? 0);
       }
+      if (!scrubbing) a.seeked = false;
     }
-    if (scrubbing) this.dirty = true;
-    else this.seeked = false;
     if (this.fanCamOn && s) this.fanCamStep(s, dt); // on this frame's pose
     this.draw();
     const a = this.sel;
@@ -1945,6 +1946,46 @@ export class CharacterStage {
       this.onAbsent?.(a.absent);
     }
   };
+
+  /**
+   * A frame of a member's clock: a performance's follows the live's audio, a story motion's counts the frame at the
+   * speed. Its step (s) for her cloth, or null where it didn't move (nothing to play, at her end played once, the
+   * audio not playing yet).
+   */
+  private advance(a: Actor, frameS: number, dt: number): number | null {
+    const src = a.source;
+    const length = this.durationOf(a);
+    if (!src || length <= 0) return null;
+    if (src.kind === "live" && this.externalClock) {
+      const outside = this.externalClock();
+      if (outside === null) return null;
+      // the live's audio is the clock: follow it (a jump, its loop or a seek, runs the cloth up again). A step the
+      // frame's own length explains is playback, however slow the frames (a phone at 2×): the cloth takes it in
+      // steps no longer than the frame-counting clock's, rather than being run up again every frame
+      let step = outside - a.run;
+      if (step < 0 || step > Math.max(0.25, 2 * frameS * this.speed)) {
+        step = 0;
+        a.seeked = true;
+        a.seekedAt = 0;
+      } else step = Math.min(step, 0.1 * this.speed);
+      a.time = a.run = Math.min(Math.max(0, outside), length - 1e-3);
+      return step;
+    }
+    if (!this.repeat && a.time >= length - 1e-3) return null;
+    const step = dt * this.speed;
+    a.run += step;
+    if (a.run < length) a.time = a.run;
+    else if (this.repeat && src.kind === "story") {
+      const { intro, cycle } = src.clock;
+      a.time = intro + ((a.run - intro) % cycle);
+    } else if (this.repeat) {
+      // a song goes back to its start
+      a.time = a.run = 0;
+      a.seeked = true;
+      a.seekedAt = 0;
+    } else a.time = a.run = length - 1e-3;
+    return step;
+  }
 
   /**
    * After a jump: run the cloth through the motion's last CLOTH_LEAD_S up to t at CLOTH_STEP_S, so it hangs as if it
@@ -1979,7 +2020,7 @@ export class CharacterStage {
 
   private draw() {
     const s = this.current;
-    setToonTime(this.run); // the eye highlights' shimmer, on the motion's clock
+    setToonTime(this.clockActor.run); // the eye highlights' shimmer, on the play bar's clock
     for (const a of this.actors) {
       const m = a.current;
       a.shadow.visible = !!m?.model.visible;
@@ -1987,7 +2028,7 @@ export class CharacterStage {
       if (m.face && a.source?.kind !== "live") {
         const e = m.faceJson?.expressions.find((x) => x.key === (a.expression ?? "expression_normal") && x.enable);
         const index = e?.index ?? 0;
-        m.face.apply({ next: index, last: index, w: 1 }, REST_MOUTH, a.blink ? blinkAt(m.cid, this.run) : 0);
+        m.face.apply({ next: index, last: index, w: 1 }, REST_MOUTH, a.blink ? blinkAt(m.cid, a.run) : 0);
       }
       // the contact shadow under her hips
       const hips = boneNode(m, "Hips");

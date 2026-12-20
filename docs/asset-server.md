@@ -620,6 +620,26 @@ audio muxing) were removed and replaced with client-only capture tools modeled a
   test the streamed path there with `showSaveFilePicker` stubbed to an OPFS handle (same stream class), or the
   same stub in headless Chrome launched with the session's proxy as `scripts/headless_live.mjs` does (it has the
   AAC decoder the VS Code browser lacks, so the export gets its audio).
+- **Under 20 MB (Discord)** (2026-12-19): a checkbox in the export dialog that keeps the file under
+  `SIZE_TARGET_MB` (`videoExport.ts`; Discord's upload limit, 20 MB as of 2026-12-19, up from 10 MB), so a
+  clip posts without re-encoding. The video bitrate is `(limit × 0.9 − 64 KB) × 8 / duration − the audio's 192 kbps`
+  (`targetVideoBitrate`), never above the Quality setting's. With it off, an estimate over that budget ("Over" or
+  "Close to 20 MB for Discord") gets a hint: the largest smaller size and frame rate that fits, or "Lower bitrate"
+  (turns the option on). A finished export still over the limit says so in the status line.
+  - Why 0.9: the browser's encoder is one-pass. Asked for the whole 20 MB (headless Chrome on this Mac, VideoToolbox,
+    fes-20251031), H.264 came out 0.9–4% over at 2.5–16 Mbps (10 s, 19 s, 30 s 1080p60; 60 s 720p60; Dream Believers
+    and BLAST!!), HEVC 1.9% (19 s 1080p60). The MP4's own overhead was 11–29 KB; AAC came in at ~189 kbps.
+    `bitrateMode: "constant"` gave the same bitrates to 0.1% (19 s, 120 s, 180 s), floor included, so it isn't used.
+  - The encoder has a floor: asked for 1.14 Mbps at 720p30 it gave 1.26 (+10%), asked for 0.69 it gave 1.13 (+63%,
+    a 29.8 MB file). So under the target, `FLOOR_SHARE` (0.28 of a size's High bitrate; the overshoot was ≤ 4% at
+    ≥ 0.29 and 10% at 0.21) is the lowest the dialog allows: below it, "Too long for 20 MB at this size" and a
+    smaller size, or "Pick a shorter range". That caps a 20 MB clip with audio at ~82 s (720p30), ~60 s (720p60),
+    ~39 s (1080p30), ~28 s (1080p60). Below `SOFT_SHARE` (0.35) it says "Soft at 20 MB" and suggests a smaller
+    size: 720p60 at 2.5 Mbps smeared the faces; 1080p60 at 5.2 Mbps showed blocking on the stage floor next to
+    8.3 Mbps.
+  - The floor was measured at 720p30 only and assumed to scale with `defaultBitrate`'s High (pixels, and the frame
+    rate up to 30 then its square root). Check it with `scripts/export_size_check.mjs` (an export in headless system
+    Chrome with the session's proxy, the file saved and ffprobed) on other machines and encoders.
 
 **Deploy / change config**: edit `env.yaml` or `server.mjs`, then
 `services/asset-signer/deploy.sh`. Traffic follows the latest revision; if it was ever pinned (`gcloud run

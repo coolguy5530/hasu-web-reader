@@ -8,8 +8,9 @@ const OTHER_NAMES: Record<number, string> = { 1011: "Sachi" };
 /**
  * A member as the karaoke marks its singers: a circle in her colour with her symbol inside (the game's
  * `icon_charasymbol_<id>.webp`, which is itself the symbol on a circle of her colour, so it covers the plain circle
- * exactly once it loads). Maika and Aoi (9012, 9013) have no symbol in the game's data: their circle stays plain.
- * Sachi (1011) has none either: her member-profile portrait's face stands in (memberSymbols.ts FACE_CHARACTER_IDS).
+ * exactly once it loads). Maika, Aoi, Sachi (as the cast's NPC, 9007) and Hiromi (9012, 9013, 9007, 9011) have no
+ * symbol in the game's data: their circle stays plain. Sachi as a member (1011, the gacha's) has none either: her
+ * member-profile portrait's face stands in (memberSymbols.ts FACE_CHARACTER_IDS).
  * Anyone without a colour (a story NPC) gets a grey circle.
  *
  * `decorative` hides it from screen readers where her name is written beside it; otherwise its accessible name is

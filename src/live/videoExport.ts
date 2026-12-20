@@ -31,7 +31,24 @@ const QUALITY_MULT: Record<ExportQuality, number> = {
 };
 
 const AUDIO_RATE = 48_000;
-const AUDIO_BITRATE = 192_000;
+export const AUDIO_BITRATE = 192_000;
+
+/** The size the dialog's "Under 20 MB (Discord)" option keeps an export under, so it posts without re-encoding.
+ *  Discord's upload limit, 20 MB as of 2026-12-19 (it was 10 MB). Decimal MB, under 20 MiB too. */
+export const SIZE_TARGET_MB = 20;
+export const SIZE_TARGET_BYTES = SIZE_TARGET_MB * 1e6;
+// share of the target the encoder is asked for: its one-pass rate control overshoots (docs/asset-server.md,
+// "Local capture & offline MP4 export")
+const SIZE_TARGET_MARGIN = 0.9;
+// the MP4's moov, sample tables and chunk headers
+const MP4_OVERHEAD_BYTES = 64_000;
+
+/** The video bitrate that keeps `seconds` of video (plus `audioBitrate` of audio) under `bytes`. */
+export function targetVideoBitrate(bytes: number, seconds: number, audioBitrate: number): number {
+  if (seconds <= 0) return 0;
+  const bits = (bytes * SIZE_TARGET_MARGIN - MP4_OVERHEAD_BYTES) * 8 - audioBitrate * seconds;
+  return Math.max(0, Math.floor(bits / seconds / 1e4) * 1e4);
+}
 
 export function videoExportSupport(): { ok: boolean; missing: string[] } {
   const required = ["VideoEncoder", "VideoFrame", "AudioEncoder", "AudioData", "OfflineAudioContext"] as const;
@@ -240,6 +257,8 @@ export interface VideoExportOptions {
   fps: number;
   codec: VideoCodecId;
   quality: ExportQuality;
+  /** overrides `quality`'s bitrate (a size target) */
+  videoBitrate?: number;
   audioUrl?: string | null;
   includeAudio: boolean;
   subs?: Subtitles | null;
@@ -287,7 +306,7 @@ async function render(stage: LiveStage, opts: VideoExportOptions): Promise<Video
   const start = Math.max(0, opts.start);
   const end = Math.max(start + 1 / fps, opts.end);
   const total = Math.max(1, Math.round((end - start) * fps));
-  const bitrate = defaultBitrate(width, height, fps, opts.quality);
+  const bitrate = opts.videoBitrate ?? defaultBitrate(width, height, fps, opts.quality);
   const tStart = performance.now();
 
   const checkAbort = () => {

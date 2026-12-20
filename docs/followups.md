@@ -18,6 +18,10 @@ Other sessions have these. Check before starting something that overlaps.
 ## Choreo viewer (`live.html`)
 
 - **My camera: camera work people script themselves** (#187) (2026-12-18): built, in the beta lane (`docs/beta.md`); its PR was closed (2026-12-19), so it lives only in `beta`. Redone the same day as an action list after a tester found the first controls confusing: KEY (linear, ease, hold), SWITCH, PUSH, ORBIT, recordings as keys; a panel, marks on the seek bar, a CSV instructions file, links (`docs/live-viewer.md`, "My camera"). Left for later: look-at shots, blends between shots, a push starting from the view on screen, undo.
+- **A grafted head's hair cloth misses the game's proxy topology** (2026-12-19, #282). The donor's cloth node is
+  carried under the outfit's hips, so its proxy vertices miss the hair bones (which hang from the outfit's head) and
+  the hair takes the fallback topology; on `main` since #198. Place the carried host by its relation to the hair
+  (`docs/live-viewer.md`, Cast editor). `headGraft.ts` is shared with the story reader.
 - **Head & hair graft: a donor's rigid hair pieces, and slots linked to looks** (2026-12-19, #273). `graftHead` drops
   every hair mesh of the outfit but takes only the donor's skinned ones, so a non-skinned hair piece outside the
   donor's `3d_face_*` would be lost (check first that one exists). And since #272 a slot follows the look whose
@@ -45,7 +49,7 @@ Other sessions have these. Check before starting something that overlaps.
 - **Karaoke lines nobody has checked by ear** (#139) (2026-12-16; machine-checkable part done 2026-12-16: readings
   from the wiki's romaji, morae off the vocal stem's silences, `SONG_FIXES`; singers, Fanfare!!!'s skit, Natsumeki
   Pain's "Let's enjoy summer time!" and 浮世 from ZuraMaru's lyric videos 2026-12-17, singers for all 70
-  lineup-matched performances 2026-12-18; `docs/live-viewer.md`, "Fes×LIVE karaoke"). What only an ear can settle, with `live.html?live=<id>&t=<s>` (lyrics on with `K`): Retrofuture's
+  lineup-matched performances 2026-12-18, Icy and its B.G.P. spoken part 2026-12-19; `docs/live-viewer.md`, "Fes×LIVE karaoke"). What only an ear can settle, with `live.html?live=<id>&t=<s>` (lyrics on with `K`): Retrofuture's
   切り拓く (fes-20250430 1830, fes-20251031 4500: ZuraMaru's video has the studio sing the whole line in the 4 s
   before the 6 s break, but the aligner still squeezes ひらく into its last 0.3 s; what does the live hold?);
   Fanfare!!!'s skit in fes-20241028, where all three react with their mouths open, so Rurino's 「ひーひめっち！…」
@@ -55,9 +59,9 @@ Other sessions have these. Check before starting something that overlaps.
   fixed by `READING_FIXES`, 3 by kana fixes: デュ, a split りゃ, っ before a pause): On your mark's いこう/いく, which the
   wiki romanizes yukou/yuku (which is sung?); 〇 and ✕ with no reading (Pleasure Feather, WAWO!); the wiki's own slips
   (Retrofuture's 讃頌, Sparkly Spot's shifted romaji lines); and long vowels and っ that make no audible difference.
-  The 81 lines where `lip/` overrules ZuraMaru's video (the QC pages' "lip/ over video"; listed in #139). The 21
+  The 82 lines where `lip/` overrules ZuraMaru's video (the QC pages' "lip/ over video"; listed in #139). The 20
   performances no lineup-matched video covers stay `lip/`-only: the 2023 lives' songs ZuraMaru only has as 104th
-  versions (KNOT, Identity, Do! Do! Do!, Trick & Cute and others), Yup! Yup! Yup!, Legato and Aishii (no video),
+  versions (KNOT, Identity, Do! Do! Do!, Trick & Cute and others), Yup! Yup! Yup! and Legato (no video),
   Runway (a solo) and the 105th Natsumeki Pain (only ZuraMaru's 104th video, used for timing).
 
 - **Stage 30's screen movies from the broadcast** (#141) (scoped 2026-12-16; the off screens went in first, `docs/live-viewer.md`,
@@ -278,8 +282,8 @@ Other sessions have these. Check before starting something that overlaps.
   motions with a play bar, expressions with face pictures, story backgrounds, shot / angle / lens, Save PNG with a
   see-through option, Copy link; `docs/live-viewer.md`, "Character viewer"). Several members on stage: phases 1–2
   built 2026-12-18 (faces bar, add / choose / remove, each her own outfit, motion, face and place); phase 3: links that
-  carry the group, coming back to the scene left and saved scenes built 2026-12-18; left: line up, frame everyone, lock
-  places, a member on her own clock; then phase 4, lives with
+  carry the group, coming back to the scene left and saved scenes built 2026-12-18, each member on her own clock
+  2026-12-19; left: line up, frame everyone, lock places; then phase 4, lives with
   several members (each dancing her part to one audio; the user put it after phase 3). Scoped, not built: members in
   each other's costumes (the head & hair graft, `outfit+head`, already renders in this viewer and its links: the Outfit
   window needs an "anyone's" filter; her height and build stay the costume owner's, and anything modelled onto the
@@ -293,9 +297,12 @@ Other sessions have these. Check before starting something that overlaps.
   switcher, or the song's timeline camera) as a view; the venue behind a performance instead of a story background.
   Props inferred for story motions from the scripts were removed on 2026-12-18 (the user's decision: only props the
   game's data names directly).
-- **More 3D sets for the character viewer** (#161, after the With×MEETS rooms, 2026-12-18): 31 (八重咲ステージ_with用)
-  and the concert stages need the live viewer's lightbake materials and stage lighting (`LiveStage`, stageLighting.ts),
-  not the room loader; room tiles are names only (no thumbnails). Not built.
+- **More 3D sets for the character viewer** (#161, after the With×MEETS rooms, 2026-12-18): the story's sets are in
+  (79, 2026-12-20, `docs/live-viewer.md` "Rooms"); 8 are left out for want of a spot with a backdrop or for being
+  pieces (152, 222, 295, 123, 156, 117, 118, 260): a spot from the story's camera instead of its characters might
+  bring the first four back. 31 (八重咲ステージ_with用) and the concert stages need the live viewer's lightbake
+  materials and stage lighting (`LiveStage`, stageLighting.ts), not the room loader; room tiles are names only (no
+  thumbnails). Not built.
 - **Save PNG "with a line"** (#161, asked 2026-12-18; idea from AkaakuHub/llll-view, read that day): an option to draw a
   story line and the speaker's name over the saved picture, in outlined text as llll-view's
   `frontend/src/components/page/StoryViewerPage/StoryBackgroundCanvas.tsx` draws its story frames (1920 x 1080, the line

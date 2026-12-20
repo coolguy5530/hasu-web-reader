@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // How much memory the story reader holds over a long read on a phone (#211; docs/story-reader.md, "Memory on phones"):
 //   node scripts/story_memory.mjs --url "http://127.0.0.1:4192/?story=105-ep6-part5" [--parts 4] [--lines 0] \
-//     [--every 20] [--out mem.json]
+//     [--every 20] [--timeline 500] [--out mem.json]
 //   node scripts/story_memory.mjs --table before.json after.json     (a Markdown table: peak and end of each run)
 // Headless Chrome through Playwright (as story_load.mjs: --no-sandbox, ANGLE/Metal, an iPhone's 390×844 at DPR 3) opens
 // the link, reads each part to its end (Next as soon as the line's stage is ready; `--lines` stops a part early), then
@@ -13,6 +13,8 @@
 //     calls that allocate them (texStorage2D, texImage2D, compressedTexImage2D, bufferData, renderbufferStorage…)
 //     in each format's bytes (ASTC 16 bytes a block; RGB counted as 4 bytes a pixel, as GPUs store it);
 //   - audio: decoded AudioBuffers still alive (decodeAudioData's results, freed when collected).
+// `--timeline <ms>` also samples the same every <ms> without a GC, garbage included (what a phone holds while a part
+// loads, #193): the run's `timeline`, and its peak in --table.
 // No browser reports a tab's real footprint to the page; on an iPhone WebKit's jetsam limit counts all three (the GPU
 // memory is the web process's on iOS). Measure a production build (`npm run build && npx vite preview`) of each branch.
 import { writeFileSync, readFileSync } from "node:fs";
@@ -45,6 +47,7 @@ const browser = await chromium.launch({
   ],
 });
 const context = await browser.newContext({
+  ignoreHTTPSErrors: true, // (scripts/slow_network_serve.mjs's own certificate)
   viewport: { width: 390, height: 844 },
   deviceScaleFactor: 3,
   isMobile: true,
@@ -94,6 +97,25 @@ const sample = async (label) => {
   );
 };
 
+const timeline = [];
+let timelineOn = Boolean(args.timeline);
+const timelineDone = (async () => {
+  while (timelineOn) {
+    const t = Date.now();
+    try {
+      const heap = await cdp.send("Runtime.getHeapUsage");
+      const m = await page.evaluate(() => window.__memProbe?.());
+      if (m) {
+        const jsMB = (heap.usedSize + (heap.backingStorageSize ?? 0)) / 1e6;
+        timeline.push({ ...where(), sec: (t - t0) / 1000, jsMB, ...m, totalMB: jsMB + m.gpuMB + m.audioMB });
+      }
+    } catch {
+      // (between navigations)
+    }
+    await new Promise((r) => setTimeout(r, Math.max(0, Number(args.timeline) - (Date.now() - t))));
+  }
+})();
+
 await page.goto(args.url, { waitUntil: "commit" });
 const nav = [];
 for (let p = 0; p < parts; p++) {
@@ -101,7 +123,8 @@ for (let p = 0; p < parts; p++) {
   const start = page.locator("#stageStart");
   if (await start.isVisible().catch(() => false)) await start.click();
   const { story } = where();
-  const total = (await (await fetch(new URL(`data/scenarios/${story}.json`, args.url))).json()).turns.length;
+  // (in the page: it trusts slow_network_serve.mjs's certificate, Node doesn't)
+  const total = await page.evaluate(async (u) => (await (await fetch(u)).json()).turns.length, new URL(`data/scenarios/${story}.json`, args.url).href);
   await sample("first line");
   let read = 1;
   let stuck = 0;
@@ -136,11 +159,16 @@ for (let p = 0; p < parts; p++) {
   for (let i = 0; i < 300 && where().story === story; i++) await page.waitForTimeout(100);
 }
 const navType = await page.evaluate(() => performance.getEntriesByType("navigation")[0]?.type);
+timelineOn = false;
+await timelineDone;
 await browser.close();
 const peak = samples.reduce((a, s) => (s.totalMB > a.totalMB ? s : a), samples[0]);
-const run = { url: args.url, parts: nav, navType, peak, samples };
+const timelinePeak = timeline.length ? timeline.reduce((a, s) => (s.totalMB > a.totalMB ? s : a), timeline[0]) : undefined;
+const run = { url: args.url, parts: nav, navType, peak, samples, timelinePeak, timeline };
 writeFileSync(args.out ?? "story_memory.json", JSON.stringify(run, null, 1));
 console.log(`peak ${peak.totalMB.toFixed(0)} MB at ${peak.story} line ${peak.line}; navigation ${navType}`);
+if (timelinePeak)
+  console.log(`without GC: peak ${timelinePeak.totalMB.toFixed(0)} MB (js ${timelinePeak.jsMB.toFixed(0)}) at ${timelinePeak.story} line ${timelinePeak.line}, ${timelinePeak.sec.toFixed(1)} s`);
 
 function table(files) {
   const f = (v) => v.toFixed(0);
@@ -149,7 +177,9 @@ function table(files) {
   for (const file of files) {
     const run = JSON.parse(readFileSync(file, "utf8"));
     const end = run.samples[run.samples.length - 1];
-    for (const [name, s] of [["peak", run.peak], ["end", end]]) {
+    const rows = [["peak", run.peak], ["end", end]];
+    if (run.timelinePeak) rows.push(["peak without GC", run.timelinePeak]);
+    for (const [name, s] of rows) {
       console.log(
         `| ${file} | ${name}: ${s.story} line ${s.line} | ${f(s.totalMB)} | ${f(s.jsMB)} | ${f(s.texMB)} (${s.textures}) | ${f(s.bufMB + s.rbMB)} | ${f(s.audioMB)} (${s.audioBuffers}) |`
       );

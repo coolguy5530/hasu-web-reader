@@ -3,6 +3,9 @@ import type { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { createRoomBgMaterial, isRoomBg } from "../engine/roomBgMaterial";
 import { BUILTIN_UNLIT_TEXTURE } from "../engine/gamePropMaterial";
 import { assetUrl } from "../remoteAssets";
+import { prepareRawProp, releaseGlbBinary } from "../engine/storyItems";
+import { STORY_SETS, type StorySet } from "./storySets";
+import { loadStoryPropLighting } from "../engine/storyPropLighting";
 
 /**
  * The With×MEETS rooms a member can stand in: the masterdata's livelocations (name as the game has it) whose scene is
@@ -29,7 +32,43 @@ export const ROOMS: { id: string; name: string }[] = [
   { id: "34", name: "セラス自室" },
 ];
 
-export const roomName = (id: string) => ROOMS.find((r) => r.id === id)?.name ?? id;
+export const roomName = (id: string) => ROOMS.find((r) => r.id === id)?.name ?? storySet(id)?.name ?? id;
+
+/**
+ * A story set by its link id: its prop id without "ppadv" (139_courtyard for ppadv139_courtyard; storySets.ts, from
+ * scripts/make_story_sets.py), where a With×MEETS room's is its scene's two digits.
+ */
+export const storySet = (id: string): StorySet | undefined => STORY_SETS.find((x) => x.id === `ppadv${id}`);
+export const storySetLinkId = (x: StorySet) => x.id.slice("ppadv".length);
+
+/**
+ * A story set as the story shows it (StoryModelSpace.ItemShow: prepareRawProp, the story reader's prop code, its
+ * venues' lightbake materials too, with its root put where its most common prop_show puts it), about the member as the
+ * story's characters there: she stands where they do while it's shown (`stand`, their median position) facing 180 as
+ * they mostly do, so the set's transform is taken out of hers (position and the whole rotation, in Unity's frame).
+ */
+export async function loadStorySet(loader: GLTFLoader, set: StorySet): Promise<THREE.Group> {
+  const gltf = await loader.loadAsync(assetUrl(`/assets/3d/ppadv/${set.id}/${set.id}.glb`));
+  const lightbake = (m: THREE.Material) => import("../live/stageLighting")
+    .then((l) => l.propLightbakeMaterial(m, gltf.parser, loadStoryPropLighting), () => null);
+  await prepareRawProp(gltf.scene, gltf.parser, lightbake);
+  releaseGlbBinary(gltf);
+  // in her frame: the story's character at `stand` turned 180 about y (Unity's frame), the set's own transform then
+  // taken out of hers (the whole rotation: some sets are tipped over, Tsuzuri's house 90° about x)
+  const d = THREE.MathUtils.degToRad;
+  const unityQuat = (e: number[]) => new THREE.Quaternion().setFromEuler(new THREE.Euler(d(e[0]), d(e[1]), d(e[2]), "YXZ"));
+  const her = unityQuat([0, 180, 0]).invert();
+  const at = new THREE.Vector3(...set.at).sub(new THREE.Vector3(...set.stand)).applyQuaternion(her);
+  const turn = her.multiply(unityQuat(set.turn));
+  for (const root of gltf.scene.children) {
+    // glTF's mirrored frame, as setUnityLocalTransform does
+    root.position.set(-at.x, at.y, at.z);
+    root.quaternion.set(turn.x, -turn.y, -turn.z, turn.w);
+    root.scale.set(set.scale[0], set.scale[1], set.scale[2]);
+  }
+  gltf.scene.name = `set_${set.id}`;
+  return gltf.scene;
+}
 
 /**
  * A room's scene, its materials as the live viewer draws a room (LiveStage.prepareVenue): the rooms' own background

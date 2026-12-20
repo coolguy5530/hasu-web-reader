@@ -663,19 +663,24 @@ MC `subs.json`) holds its songs' lines, each mora with a start and length on the
   run of the browser tool lasted about 70 minutes on 2026-12-18, so about 11 videos to a run). A
   name is read from the edge energy of the band the names sit in, over the slot's usual (0.95–1.4 without a name,
   1.25–5 with one; Otsu's threshold per slot, under 1% of frames near it). One offset puts a video on a live's clock,
-  the one that best correlates its names with the members' `lip/` mouths (0.52–0.88 for the 71 performances with a video,
-  70 for singers and Natsumeki Pain's for timing, each at least 0.15 over the best offset more than 3 s away, saved
+  the one that best correlates its names with the members' `lip/` mouths (0.52–0.88 for the 72 performances with a video,
+  71 for singers and Natsumeki Pain's for timing, each at least 0.15 over the best offset more than 3 s away, saved
   as `rival`; a song can start a minute into its timeline after an MC, so the search runs from
   30 s before to 150 s after its start). `karaoke_align.py` then takes a line's (or clause's) singers from the video
   unless `lip/` clearly disagrees: a named member's mouth stays shut (under 0.12 of their usual opening) or one the
   video doesn't name opens theirs wide (0.5 or more); between those `lip/` can't tell (a member mouthing someone
   else's line, every mouth around 0.2 in a group song). Only where the video's lineup is the performance's: the 104th
   Natsumeki Pain's parts went to other members in the 105th version (fes-20250829), so that video gives only timing.
-  The videos were picked per performance by lineup (2026-12-18): 70 performances of 58 songs in 18 lives use one; the
-  rest of the 91 have none whose lineup is theirs (the 2023 lives' songs ZuraMaru only has as 104th versions, KNOT,
-  Identity, Do! Do! Do! and others; Yup! Yup! Yup!, Legato and Aishii have no video; Runway is a solo). Of those 70
-  performances' 3,258 lines, 331 changed singers (88 on 2026-12-17, 243 on 2026-12-18; Mira-Creation's quick exchanges
-  most, 30 of 69, pairs `lip/` couldn't split). `lip/` overrules the video on 81 lines; the QC page flags them
+  The videos were picked per performance by lineup (2026-12-18; Icy added 2026-12-19, which ZuraMaru titles "Icy", not
+  the wiki's "Aishii"; the others were searched again by their Japanese titles then, with no more found): 71 performances of 59 songs in 18 lives use one; the rest of the 91 have none whose lineup is
+  theirs (the 2023 lives' songs ZuraMaru only has as 104th versions, KNOT, Identity, Do! Do! Do! and others; Yup! Yup!
+  Yup! and Legato have no video; Runway is a solo). Icy's B.G.P. version (fes-20260330) speaks a different dialogue
+  from the original's, the only one the wiki has; its seven lines are ZuraMaru's (`SONG_FIXES`). Since 2026-12-19
+  `yt-dlp` downloads the videos (with the keychain's certificates, `SSL_CERT_FILE`, for the session's proxy) and
+  `karaoke_zuramaru.py frames` takes a frame every 0.5 s from the download, instead of the browser capture. Of those 70
+  performances' 3,309 lines, 336 changed singers (88 on 2026-12-17, 243 on 2026-12-18, Icy's 5 on 2026-12-19, besides
+  its new spoken lines; Mira-Creation's quick exchanges most, 30 of 69, pairs `lip/` couldn't split). `lip/` overrules
+  the video on 82 lines; the QC page flags them
   ("lip/ over video"), as in Fanfare!!!'s skit, where all three react with their mouths open.
   The 2024-04-29 and 2025-01-26 Dream Believers match the 104th Ver. video best, 2025-03-30's (SAKURA Ver.) the
   Sakura Vers. one (0.846 against 0.750). A song that took singers from a video names it (`singersVideo` in
@@ -1000,7 +1005,7 @@ at the ±0.35 rad clamp and the eyes looked to one side). The live timelines fro
   Kozue 6/6/5/4, Tsuzuri 6/7/5/5, Megumi 6/8/7/3, Kaho 6/6/9/2, Sayaka 7/8/8/4, Rurino 7/7/8/3, Ginko
   11/12/11/8, Kosuzu 14/15/11/6, Hime 10/10/4/8, Izumi 13/15/6/10, Ceras 14/15/12/8. A character without
   limits keeps her eyes at rest (the game's zero default): of the cast editor's choices, the 106th term (9012,
-  9013), who never performed in a recorded live.
+  9013), Sachi (9007) and Hiromi (9011), who never performed in a recorded live.
 - **Behind her.** With the target less than sin 2.5° (`ForwardThreshold` 0.04361) in front of the face (from
   between the eye parents along the Head's +Y), the game eases the eyes back to rest; so does the viewer.
 - **Easing.** The game eases towards the clamped rotation each frame (the clip's `dumpingValue`; ×15/s when
@@ -2097,6 +2102,28 @@ work, and the traps:
     blue-lit face (アイシイ at Bloom Garden Party 1480 s: `_KeyLightColor` (0.46, 0.81, 1), `_OverrideMainLightColor` 1, the
     highlight's `_MainLightIntensity` 1.8 never arrived). Ceras's blue eyes read yellow-green and pink on Tsuzuri's
     outfit. With the slots matched, the grafted eyes' uniforms equal those of the head's own costume in the same slot.
+  - **She stands at the head's height** (since 2026-12-19, user's ask). Before, a grafted head rode on the outfit
+    owner's body: Ceras's head (humanScale 0.870) on Tsuzuri's outfit (0.978) stood 12% too tall, Hiromi's (0.975)
+    on Sayaka's (0.900) 8% too short. With s = head ÷ outfit humanScale (`bodyScale`), `buildModel` scales the
+    outfit's hips bone by s (the hips are placed in the root's space, so the recorded positions don't move), the
+    body's Head bone and each grafted hair run hung from another scaled bone (`HeadGraft.hairTops`) back by the
+    inverse (head and hair at their own size), and the face rig's neck and head offsets by s (the copier puts the face
+    rig at UpperChest at its own scale, so the face meets the scaled neck). Each scaled node carries the factor in
+    `userData.bodyScale`. `loadRig` poses the rig with a solver on `scaleBody(av, s)` (rest offsets below the hips
+    times s, those under the Head as they are, humanScale times s, kept in `humanScales` under the worn key), so the
+    pose, centre of mass, `boneWorld` (the timeline cameras' Target, aimed lights) and `jointBox` match the drawn body;
+    a head that doesn't graft leaves body and solver unscaled. MagicaCloth runs each cloth at the product of the
+    `bodyScale` tags above its chain's root (a mesh cloth's host): 1 for every other costume, whose thumbnails stay
+    byte-identical (reading the bones' world scales instead nudged every costume's cloth: native skeletons carry
+    non-unit scales). UTJ springs need nothing (their lengths are measured on the built model). BGP 1425 s, head bone
+    heights, solver and drawn body alike: Ceras 1.296 m (her own body 1.308 m, unscaled 1.457 m), Hiromi 1.473 m (own
+    1.459 m, unscaled 1.359 m): the rest is the outfit body's build. The broadcast's fixed shots were framed for the
+    original performer, so a shorter one sits lower in them.
+  - **A grafted head's hair cloth misses the game's proxy topology** (found 2026-12-19, on `main` since #198, scaled or
+    not): the donor's `Extension_MagicaCloth_*` node is carried under the outfit's hips at its rest offset from the
+    donor's, so its proxy vertices land centimetres from the hair bones, which hang from the outfit's head (Ceras's
+    head on Tsuzuri's outfit: BackHairLR 0/8, FrontHair 0/6, BackHairC 0/4 matched) and the cloth takes the
+    fallback topology. Follow-up #282.
 - **Catalog:** `scripts/build_live_costume_catalog.py` → `public/data/live_costumes.json` (committed):
   every costume model in masterdata (`costumemodels.tsv`, 473), which the viewer can load, where each was
   worn, plus `EXTRA_COSTUMES`: story costumes the table omits. Those are the 106th term's winter uniforms,
@@ -2108,7 +2135,15 @@ work, and the traps:
   fetched with the site as Referer, else 403) in the game's style: the white symbol at 0.95 scale on an 80 px
   disk of the icon's colour, which reproduces Izumi's game symbol from the site's 11. Those colours (Maika
   `#ff9300`, Aoi `#cfed7d`) are their member colours; the site's Izumi is exactly 1051's. Their prefabs carry every component a member's does (ExpressionSettings, SubBoneReference, the
-  same sub-bone order). Labels are the masterdata series names ("Live costume 01"): nothing in the data gives a costume
+  same sub-bone order). Since 2026-12-19 two story characters are picks too (`?cast=` letters `n`/`o`): Sachi (NPC
+  9007, masterdata character 1011 Ogami Sachi, colour `#77805e`; six costumes: winter and summer uniforms, gym
+  clothes, school coat, uniform without armband, autumn casual) and Hiromi (9011, a sub-character only, no colour:
+  the grey fallbacks; one costume, spring casual). `costumemodels.tsv` lists their costumes, so they need no
+  `EXTRA_COSTUMES` row, only what makes them loadable: avatars (`export_live_avatar.py`), cloth (Hiromi's
+  MagicaCloth through Unity and the topology probe, Sachi's UTJ springs from the prefabs), and faces. Their prefabs
+  have no ExpressionSettings and the bundles no expression controller for them, so `scripts/compose_live_face.py`
+  makes the face JSON from their story EmotionData (docs/data-not-from-the-dump.md). No charasymbol: their badges
+  are plain circles. Labels are the masterdata series names ("Live costume 01"): nothing in the data gives a costume
   its own title or song, and naming them after the songs a live shows them in is wrong (unit costumes
   appear in other songs), so don't. Re-run after exporting costumes, lives or thumbnails.
 - **Thumbnails** (`live/costume-thumb/<id>.webp`, their own folder so they don't re-version the
@@ -2412,7 +2447,11 @@ copy a link. Linked from the front page's footer.
   chapters and parts from `public/data/story_index.json`, each part's backgrounds from
   `public/data/story_backgrounds.json` (the same script, over the scenarios' `bgId`; 398 parts, 17 KB, loaded with the
   View window). She opens in front of
-  `story_bg_image_015` (the club room's door, 7188 lines).
+  `story_bg_image_015` (the club room's door, 7188 lines). **Your picture** (2026-12-19, a tester's ask for fan works):
+  a picture of one's own as the background, picked from the device, shrunk to 1920 px on its long side as a JPEG and
+  kept in that browser's localStorage (about 0.3–0.6 MB of its 5 MB), so a reload and the saved scenes keep it; it's
+  never uploaded. Links say `bg=own`, which opens on the default background where there's no picture of one's own
+  (`src/characters/ownPicture.ts`).
 - **Unshaded members** (2026-12-18, the user's pick): the character viewer draws members without the toon shader's
   shadow steps (`_1stShadowStep` and `_2ndShadowStep` −1, their `ShadowFather`s 0, set when a costume is built: `unshaded`
   in characterStage.ts), so they're lit all over at any light angle. Why: in Trick & Cute (fes-20231030, song 1) Kozue
@@ -2432,6 +2471,18 @@ copy a link. Linked from the front page's footer.
   them (ChLight white ×1 at (45, 180, 0)). 31 (八重咲ステージ_with用) is left out: the concert stage's lightbake shader
   needs the live viewer's stage lighting. A picture or None leaves the room (the picture comes back), the Floor
   controls hide while one is on, see-through Save leaves it out, links carry `room=NN`.
+  **The story's sets** (2026-12-19/20, the user's ask: the scripts' `adv_` sets are 3D rooms): 79 of the story props
+  numbered 100–299 that the scripts show with `prop_show` (`3d/ppadv/`), less loose furniture, in a list by kind
+  under the rooms (Club, School, Members' homes, Out and about; `src/characters/storySets.ts`, made by
+  `scripts/make_story_sets.py`). Each is drawn as the story reader draws it (`prepareRawProp`, the sets' lightbake
+  through `src/engine/storyPropLighting.ts`, shared with StageCanvas), at its most common `prop_show` transform,
+  placed about her: she stands where the story's characters stand while it's shown (the median of their
+  positions), facing as they mostly do (180°), so the story's camera side is the viewer's front. For 4 sets that put
+  her behind a shelf, under the ground or off the floor (110, 153, 168, 236) the median of the characters seen at each
+  dialogue line is used instead. Left out: 152, 222, 295 and 123 (no spot from the scripts has anything behind her),
+  156 (no character is ever in it), and 117, 118 and 260 (a few loose pieces the story shows with another set).
+  Picked from renders of every set in the viewer (`.inspect-tmp/story-sets/`), not the archive video. Links carry
+  `room=<prop number>_<name>` (`room=139_courtyard`).
 - **Floor** (View, 2026-12-18 at the user's ask, to stand members on a background picture's floor: a staircase, a
   picture shot from above): Height (±2 m), Tilt forward and Tilt sideways (±30°) move the floor and all that stands on
   it, members, shadows, ring, handle and grid, as one group (`CharacterStage.setFloor`, its `ground`); the picture and
@@ -2525,12 +2576,16 @@ copy a link. Linked from the front page's footer.
   stage to choose her (with Move on, dragging one chooses and moves her). Every window, the keys and the ring / lift
   handle / floor grid act on the chosen one; the page keeps the others' outfit, motion, expression and blink and swaps
   them in when one is chosen (her motion goes on, not restarted). The stage (`characterStage.ts`) holds an `Actor` per
-  member (her models, what drives her, her stand, shadow, expression); clock, camera, background and controls are
-  shared, and the clock runs on the chosen member's motion. At most 3 members on touch screens, 6 elsewhere (Cleista:
+  member (her models, what drives her, her stand, shadow, expression and her own motion clock); play / pause, speed,
+  camera, background and controls are shared. **Each member's motion runs on its own clock** (2026-12-19, the user's
+  ask): a motion starts from its beginning when it's picked, whatever the others are at, loops on its own length,
+  and the play bar shows and scrubs the chosen member's (a performance's clock is its song's). With Repeat off each
+  one holds at her end and the stage pauses when all have; play then starts again whoever is at her end. The auto
+  blink runs on each one's clock. At most 3 members on touch screens, 6 elsewhere (Cleista:
   2 / 4 / 6 by its graphics setting); no height scaling (the game's models are at their own heights). A live is danced
   with one member on stage for now (the Lives tab says so with others on; adding someone takes the dancer back to her
   story motion). Links carry the group (`w`, `si`, below; 2026-12-18). Not yet (phase 3): line up, frame everyone, lock
-  places, a member on her own clock.
+  places.
 - **Keyboard shortcuts** (added 2026-12-18 at the user's ask, as the choreo viewer has them): ? or the keyboard button
   among the stage's buttons (not on touch screens) opens the choreo viewer's `ShortcutsDialog` with the character
   viewer's keys (`SHORTCUTS` in `CharacterViewer.tsx`, its key handler the source of truth) and mouse gestures.
@@ -2574,14 +2629,16 @@ copy a link. Linked from the front page's footer.
   head or a raised hand; hips up; neck up), in the part of the stage the header, window, rail, play bar and tabs
   leave open. Angles are relative to the way her shoulders face; ¾ right and Side put the camera to the viewer's
   right. The lens slider is Photo Studio's (`src/live/photo.ts`).
-- **Save PNG** is `captureStagePng` (the choreo viewer's), with a see-through option: each tile drawn over black
+- **Save PNG** is `captureStagePng` (the choreo viewer's), with a Transparent background option (named so and moved up
+  under Save PNG on 2026-12-19, when a tester asked for transparent screenshots it already had): each tile drawn over black
   and over white and the alpha worked out from the difference (the canvas has no alpha, as LiveStage's, because
   the game's opaque shaders write alpha that isn't coverage).
 - **Links**: `?c=<costume code>[+<head code>]&m=<motion without mot_>&i=0&x=<expression>&bg=<number or none>`, kept
   in the address bar; Copy link adds `t`/`p` (paused there), `s`, `r=0`, `b=0` and the view: `v`/`a` (the shot and
   angle, fitted again to the screen that opens the link, so a desktop's Full body is a phone's too), or `cam`
-  (target, camera, fov) once the view was moved by hand. With others on the stage each has a `w=c~m~x~at~flags` (her
-  costume, motion, expression and place; flags `i` for i=0 and `b` for b=0), in the order of the bar of faces, and `si`
+  (target, camera, fov) once the view was moved by hand. With others on the stage each has a `w=c~m~x~at~flags~t` (her
+  costume, motion, expression and place; flags `i` for i=0 and `b` for b=0; `t` her own clock, written with `p=1` as
+  `t` is), in the order of the bar of faces, and `si`
   says where the chosen member, whom the other parameters are about, comes among them; the address bar keeps them too.
   Old links (one member) read as before. A performance is danced alone, so a link with `live` drops any `w`.
   `src/characters/link.ts`.

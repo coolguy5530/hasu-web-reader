@@ -328,6 +328,36 @@ simulator on the same link (`docs/dev-environment.md`, "A slow phone network"), 
   throttling), which the Mac's simulator doesn't recreate. WebKit renders in 128-frame quanta (`baseLatency` 2.7 ms in
   the simulator, iOS 18.7) and ignores `latencyHint`: `interactive`, `balanced`, `playback`, 0.05 and 0.1 all give
   2.7 ms, so a bigger buffer can't be asked for.
+- **Memory pressure: not reproduced either** (2026-12-19). The question was whether the tab's memory, before Safari kills
+  it (#211, below), makes the audio crackle.
+  - *Where WebKit plays audio* (WebKit `main` at ef747438). The Web Audio graph renders in the tab's WebContent process,
+    on one real-time thread (`RemoteAudioDestinationProxy`, `RealtimeAudioThread.cpp`). The GPU process's output unit
+    pulls from a shared ring buffer, and the render thread renders only what was just pulled, so the slack is about one
+    128-frame period (2.7 ms). Until WebKit commit c315a716 (2026-07, bug 320149) an underrun replayed the last buffer,
+    which is heard as crackle, not silence. JavaScriptCore's GC never stops that thread. But iOS has no swap: a page the
+    memory compressor squeezed is decompressed by the thread that touches it, and with no free pages that thread waits
+    (`vm_fault.c`). A decoded AudioBuffer's pages ahead of the playhead go untouched from the decode until they play.
+    Since #225 voices and SEs play in the graph too (BufferedAudio). At the report (2026-12-17, before #225) the voices
+    were `<audio>` elements playing in the GPU process outside the graph. So voices and music crackling together then
+    points at something they share: the whole phone's memory or CPU, or the GPU process. A WebContent-only cause would
+    have spared the voices.
+  - *Measured*, in iPhone-simulator Safari on the slow link (1.6 Mbps, 150 ms; `scripts/story_audio_sim.py`, the
+    processes' physical footprint every 250 ms). 103-ep3-part1 peaks at 596 MB in WebContent and 288 MB in the GPU
+    process on `main`, 644 / 272 MB on #219's parent. 105-ep6-part6 (eleven members) peaks at 683 / 191 MB.
+    `story_memory.mjs` over 105-ep6-part5 to part8 in Chrome: 2637 MB before #219 against 1215 MB on `main` (forced GC),
+    2708 against 1381 MB sampled every 500 ms without one (`--timeline`).
+  - *The load's spike is a set's textures, not costumes.* The clubroom (`ppadv101_clubroom.glb`, 3.2 MB downloaded) has
+    17 WebP textures, eight of them 2048², which decode to 147 MB of RGBA at once. WebContent goes 364 → 547 → 397 MB within
+    2 s (a 4.8 s main-thread stall), then the GPU process 106 → 261 MB as they upload. Costumes are ASTC and upload as they
+    are. It lasts 2 s, and the report has the crackle all through the load.
+  - *Pressure didn't disturb the audio.* WebKit's simulated memory pressure, a synchronous critical release in every
+    WebKit process (`org.WebKit.lowMemory` posted every 2 s, 85–134 times a run), lowered WebContent's peak (596 → 359
+    MB, 683 → 558 MB) and tripled the main-thread stalls (up to 9–10 s). Over 170–200 s of audio a run, on both parts,
+    there were 0 late renders and the audio clock's cumulative lag stayed within −10…+7 ms. Without pressure it was the
+    same. The probe's own AudioWorklet gave 4 late renders (62–108 ms) in one of two runs, and none without it: in
+    WebKit a worklet moves the rendering onto its thread, so measure with it left out (`--lite`, opt-in). What the simulator
+    can't do is the phone's part: the Mac neither compresses the tab's memory nor jetsams it. So memory pressure remains
+    a plausible mechanism (the slack is 2.7 ms), unproven, and the only way left to test it is the phone itself.
 
 **BGM loops.** The game plays BGM through CRI ADX2 (`CriAcb BgmAdvMorning0001`, cue
 `Morning_0001`, path `/BGM/adv/bgm_adv_morning_0001.acb`): an ACB cue sheet whose HCA wave
@@ -1590,9 +1620,9 @@ The build prints referenced assets that aren't in the store. Currently unavailab
   null, two with every slot empty). Both exporters leave renderers with no bones or no materials out;
   exported, those floated by her head, the empty ones in three's default material (a black blob in 103
   Episode 8 Part 7).
-- cloth: 8 of the 356 story costumes have no `live/cloth/` file (the NPC costumes `1001900701`,
-  `1002900701`, `1004900701`, `1007900701`, `1008900701`, `2007900801`, `2007901101`, `2020900701`),
-  so their hair and skirts hang still. `export_live_cloth.py --ids` can export them (it needs Unity for
+- cloth: 1 of the 356 story costumes has no `live/cloth/` file (Tsukasa's `2007900801`), so her hair and
+  skirt hang still. Sachi's six and Hiromi's one were exported on 2026-12-19 when they became live cast picks
+  (Sachi's UTJ springs, Hiromi's MagicaCloth). `export_live_cloth.py --ids` can export them (it needs Unity for
   the MagicaCloth ones; see "Costume cloth" in `docs/live-viewer.md`).
 - Sachi's mini icon (`charamini_icon_face_sd_1011_01`): the game has none (`icon_face_sd_*`
   exists only for 1021–1052), so it needs a reader fallback
