@@ -17,7 +17,9 @@ const WORDS: PickerWords = {
   many: (n) => `${n} costumes`,
 };
 
-export function DancersPanel({ cast, defaults, catalog, stage, onChange, hidden, follow, onToggleHidden, onSolo, onFollow }: {
+export function DancersPanel({ dancing, cast, defaults, catalog, stage, onChange, hidden, follow, onToggleHidden, onSolo, onFollow }: {
+  /** the positions that dance (cast.ts's dancingPositions): the others aren't listed */
+  dancing: boolean[];
   cast: (string | null)[];
   defaults: (string | null)[];
   catalog: CostumeCatalog | null;
@@ -39,6 +41,7 @@ export function DancersPanel({ cast, defaults, catalog, stage, onChange, hidden,
     <>
       <ol className="-mx-3">
         {cast.map((costume, i) => {
+          if (!dancing[i]) return null;
           const cid = costume ? characterOf(costume) : null;
           return (
             <li key={i} className="flex items-center hover:bg-slate-800/60">

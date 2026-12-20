@@ -317,7 +317,8 @@ export class MvStage implements PreviewSource {
     // the first load's parts, for its progress bar: the clips, each dancer, the stage, the effects
     const parts: [string, Promise<unknown>][] = [
       ["dances and cameras", Promise.all(clips)],
-      ...this.slots.filter((s) => cast[s.position]).map((s): [string, Promise<unknown>] => [`dancer ${s.position + 1}`, this.dress(s, cast[s.position] ?? null)]),
+      // (a position without a dance stays empty: dancingPositions in cast.ts)
+      ...this.slots.filter((s) => cast[s.position] && s.motionTrack).map((s): [string, Promise<unknown>] => [`dancer ${s.position + 1}`, this.dress(s, cast[s.position] ?? null)]),
       ["stage", this.loadStage()],
       ["effects", this.loadEffects()],
     ];
@@ -445,7 +446,7 @@ export class MvStage implements PreviewSource {
   /** Put costume `costume` (or nobody) on position n. */
   async setCostume(position: number, costume: string | null) {
     const s = this.slots[position];
-    if (s) await this.dress(s, costume);
+    if (s && (s.motionTrack || !costume)) await this.dress(s, costume);
   }
 
   private async dress(s: Slot, costume: string | null) {

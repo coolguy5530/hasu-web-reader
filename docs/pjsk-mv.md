@@ -225,14 +225,23 @@ position.
   load's gate (a bar of the parts loaded: clips, each dancer, stage, effects; `MvStage.onProgress`), the header's
   dancer count, Screenshot and Export MP4 (`live/captureStage.ts`: the narrow stage both take), the crash guard and
   its note, "Loading audio" and the offer to play without it, the position kept across a reload, the Hide UI hint, the
-  look-around tip, "Up next" (the next MV in `pjsk_mv_index.json`, the last 15 s) and a note for what isn't played
-  (cut-ins). **Audit against the live viewer (2026-12-20, user: "make sure we really have absolutely everything that
+  look-around tip, "Up next" (the next MV in `pjsk_mv_index.json`, the last 15 s, with its jacket from `pjsk/jacket/`;
+  its X turns it off, View's Up next back on) and a note for what isn't played
+  (cut-ins). The header's MVs button opens the MV list over the player (`MvBrowser.tsx`, as the live viewer's Archive;
+  the list itself, `MvList.tsx`, is the front page's Project SEKAI tab's), not the front page. Positions without a
+  motion track stay empty (`cast.ts`'s `dancingPositions`): Ruma (0601) lists ten, and only the first five dance; the
+  other five used to be dressed and stood where their model loaded. Faces get the concerts' face shadow
+  (`memberToon.ts`'s `concertFaceShadow`, the live viewer's #277): under an MV's stage light Needle's (0063) faces drew
+  a hard painted shadow. Hair and skirt cloth (2026-12-20): the costume's MagicaCloth runs as in the live viewer; the
+  same costume swings alike in both (Hime's 3033104303 back hair 47 cm on an MV dancer, 57 cm in fes-20260330; Rurino's
+  43 / 32 cm). The default MV costumes (3001…) have short or stiff hair cloth (Sayaka's front hair 2.3 cm, Tsuzuri's
+  2.5 cm), which is the game's. **Audit against the live viewer (2026-12-20, user: "make sure we really have absolutely everything that
   we can right now")**: not ported yet, and why: Photo Studio and the camera dial with the fan cam (both need LiveStage's
   members, photo lighting and gaze, and the idol camera), automatic quality steps (no quality presets here yet), the
   data saver (it switches to Practice mode, which has no MV equivalent). Not possible: lyrics and subtitles (the game
   ships no lyrics or transcripts for its MVs), the setlist, parts and the archive's segment marks (an MV is one song).
   Checked 2026-12-20 with `.inspect-tmp/pjsk-mv/tools/ui_behaviour.mjs` (23 key and tap checks, desktop and a 390 × 844
-  touch phone, and the live viewer's full screen and skip flash), `ui_audit.mjs` (17 checks of the above, an MP4
+  touch phone, and the live viewer's full screen and skip flash), `ui_audit.mjs` (16 checks of the above, an MP4
   export included) and `ui_shots.mjs` (next to a Fes×LIVE). Links are
   `?mv=<id>&vocal=<ab>&cast=<code>.<code>…&t=<s>`. The `<audio>` element is the clock. Past the song's end (the
   timeline runs on: 0002's camera to 126.6 s) and where the vocal can't play (the VS Code browser has no AAC), the

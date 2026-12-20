@@ -13,7 +13,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as R
 import { Download, EyeOff, Film, FlipHorizontal2, Gauge, Keyboard, LayoutGrid, Maximize2, Minimize2, Pause, Play, Repeat, Settings, StepBack, StepForward, Volume2, VolumeX, X } from "lucide-react";
 import { Keycap } from "../components/Keycap";
 import { ReloadLatestFilesButton } from "../components/ReloadLatestFilesButton";
-import { dataUrl } from "../remoteAssets";
+import { assetUrl, dataUrl } from "../remoteAssets";
 import ScreenshotPopover from "../live/ScreenshotPopover";
 import VideoExportDialog from "../live/VideoExportDialog";
 import type { ExportStage } from "../live/captureStage";
@@ -23,6 +23,7 @@ import { CrashGuard, type CrashReport } from "../live/diagnostics";
 import { isTouch } from "../live/touch";
 import { FrameStats } from "../engine/perfInfo";
 import { MvDiagnostics } from "./MvDiagnostics";
+import { MvBrowser } from "./MvBrowser";
 import { HomeLink } from "../components/HomeLink";
 import { TAP_MIN_44 } from "../components/tapArea";
 import { GameRange } from "../components/GameRange";
@@ -51,7 +52,7 @@ import {
 import { DancersPanel } from "./DancersPanel";
 import { MvSource } from "./source";
 import { MvStage } from "./MvStage";
-import { castToken, defaultCast, parseCast } from "./cast";
+import { castToken, dancingPositions, defaultCast, parseCast } from "./cast";
 import { vocalSingers, vocalTypeLabel } from "./pjskNames";
 import type { MvJson } from "./format";
 
@@ -65,11 +66,14 @@ type Settings = {
   stage: boolean; effects: boolean; post: boolean; cloth: boolean; glide: boolean;
   /** the render resolution (a fraction of the screen's) and the frame-rate cap (0: none) */
   resolution: number; fps: number;
+  /** the "Up next" card near the end (its X turns it off, View turns it back on) */
+  upNext: boolean;
 };
 const DEFAULTS: Settings = {
   rate: 1, volume: 1, muted: false, mirror: false,
   stage: true, effects: true, post: true, cloth: true, glide: true,
   resolution: 1, fps: 0,
+  upNext: true,
 };
 type Preset = "front" | "back" | "left" | "right" | "top";
 const PRESETS: Preset[] = ["front", "back", "left", "right", "top"];
@@ -131,6 +135,8 @@ export default function MvViewer({ mvId }: { mvId: string }) {
   /** the MV's own camera, or a free camera preset (cameraMoved: dragged away from it since) */
   const [camera, setCameraState] = useState<"mv" | Preset>("mv");
   const [cameraMoved, setCameraMoved] = useState(false);
+  /** the MVs list (MvBrowser), over the player as the live viewer's Archive */
+  const [browserOpen, setBrowserOpen] = useState(false);
   /** bumped for each MvStage made, so what holds the stage (screenshots, export) follows a new one */
   const [stageGen, setStageGen] = useState(0);
   const mode = camera === "mv" ? "mv" : "free";
@@ -482,7 +488,8 @@ export default function MvViewer({ mvId }: { mvId: string }) {
         const v = m.vocals.find((x) => x.assetbundleName === params.get("vocal")) ?? m.vocals.find((x) => x.type === "sekai") ?? m.vocals[0] ?? null;
         setVocal(v?.assetbundleName ?? null);
         const defaults = defaultCast(m, v, catalog);
-        const cast = parseCast(params.get("cast"), m.positions.length) ?? defaults;
+        const dancing = dancingPositions(m);
+        const cast = (parseCast(params.get("cast"), m.positions.length) ?? defaults).map((c, i) => (dancing[i] ? c : null));
         setQuery({ cast: castToken(cast) });
         setCatalog(catalog);
         setDefaults(defaults);
@@ -761,6 +768,7 @@ export default function MvViewer({ mvId }: { mvId: string }) {
   }, []);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (browserOpen) return; // the MVs list has the keyboard
       const el = e.target as HTMLElement | null;
       if (el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT")) return;
       if (e.metaKey || e.ctrlKey || e.altKey) return;
@@ -930,13 +938,17 @@ export default function MvViewer({ mvId }: { mvId: string }) {
       <header className={`${fs || cleanView ? "hidden" : "flex"} min-w-0 items-center gap-2 border-b border-slate-800 px-3 py-2 text-sm wide:px-4 wide:[grid-area:header]`}>
         <HomeLink className={`relative -ml-1 rounded p-1 text-slate-300 hover:bg-slate-800 hover:text-white touch:p-2 ${TAP_MIN_44}`} />
         <span className="hidden shrink-0 font-medium text-action wide:inline">Project SEKAI MV</span>
-        <a
-          href={`${BASE}?tab=sekai`}
+        <button
+          type="button"
+          onClick={() => {
+            if (playingRef.current) pause();
+            setBrowserOpen(true);
+          }}
           className={`relative flex shrink-0 items-center gap-1 rounded bg-slate-800 px-2 py-0.5 text-xs text-slate-200 hover:bg-slate-700 touch:px-3 touch:py-2 ${TAP_MIN_44}`}
           title="Choose another MV"
         >
           <LayoutGrid size={12} /> MVs
-        </a>
+        </button>
         <span className="min-w-0 truncate text-slate-400">
           {meta ? title : "Loading…"}
           {meta?.title && meta.title !== meta.name && <span className="ml-1.5 hidden font-jp text-slate-500 sm:inline">{meta.name}</span>}
@@ -1105,16 +1117,37 @@ export default function MvViewer({ mvId }: { mvId: string }) {
             </div>
           )}
           {(lookTip === "shown" || lookTip === "leaving") && <LookTip touch={isTouch()} leaving={lookTip === "leaving"} />}
-          {upNext && nearEnd && !cleanView && (
-            <a
-              href={`${BASE}live.html?mv=${upNext.id}`}
-              className={`absolute z-20 flex max-w-[min(22rem,calc(100%-1.5rem))] items-center gap-2 rounded-lg bg-black/70 px-3 py-2 text-xs text-slate-200 shadow-lg backdrop-blur hover:bg-black/85 ${
+          {upNext && nearEnd && settings.upNext && !cleanView && (
+            // the next song's jacket and title; X turns the card off (View's Up next turns it back on)
+            <div
+              className={`absolute z-20 flex max-w-[min(22rem,calc(100%-1.5rem))] items-center gap-1 rounded-lg bg-black/75 p-1.5 text-xs text-slate-200 shadow-lg backdrop-blur transition-opacity duration-300 ${
                 fs ? "left-[max(0.75rem,env(safe-area-inset-left))] top-[calc(max(0.75rem,env(safe-area-inset-top))+3.25rem)]" : phone ? "left-3 top-24" : "left-3 top-12"
               } ${chromeHidden ? "pointer-events-none opacity-0" : ""}`}
             >
-              <span className="shrink-0 text-slate-400">Up next</span>
-              <span className="truncate font-medium">{upNext.title}</span>
-            </a>
+              <a href={`${BASE}live.html?mv=${upNext.id}`} className="group flex min-w-0 items-center gap-2.5 pr-1">
+                <img
+                  src={assetUrl(`/assets/pjsk/jacket/${upNext.id}.webp`)}
+                  alt=""
+                  width={256}
+                  height={256}
+                  className="h-12 w-12 shrink-0 rounded bg-slate-800 object-cover"
+                  onError={(e) => (e.currentTarget.style.visibility = "hidden")}
+                />
+                <span className="min-w-0">
+                  <span className="block text-[11px] font-medium uppercase tracking-wide text-action">Up next</span>
+                  <span className="block truncate text-sm font-medium text-white group-hover:underline group-hover:underline-offset-4">{upNext.title}</span>
+                </span>
+              </a>
+              <button
+                type="button"
+                onClick={() => update({ upNext: false })}
+                className={`relative shrink-0 self-start rounded p-1 text-slate-400 hover:bg-white/10 hover:text-white ${TAP_MIN_44}`}
+                aria-label="Turn off Up next"
+                title="Turn off Up next (View: Up next turns it back on)"
+              >
+                <X size={14} />
+              </button>
+            </div>
           )}
           {showDiag && (
             <MvDiagnostics
@@ -1362,6 +1395,7 @@ export default function MvViewer({ mvId }: { mvId: string }) {
           </div>
           {meta && !loading ? (
             <DancersPanel
+              dancing={dancingPositions(meta)}
               cast={cast}
               defaults={defaults}
               catalog={catalog}
@@ -1443,6 +1477,12 @@ export default function MvViewer({ mvId }: { mvId: string }) {
             title="The view keeps moving a little after you let go. Off: it stops right where you let go"
             checked={settings.glide}
             onChange={(v) => update({ glide: v })}
+          />
+          <LabeledCheckbox
+            label="Up next"
+            title="The next MV, with its jacket, near the end of this one"
+            checked={settings.upNext}
+            onChange={(v) => update({ upNext: v })}
           />
           <LabeledSelect
             label="Resolution"
@@ -1547,6 +1587,7 @@ export default function MvViewer({ mvId }: { mvId: string }) {
         onStatus={showCaptureStatus}
       />
 
+      <MvBrowser open={browserOpen} current={Number(mvId)} onClose={() => setBrowserOpen(false)} />
       {shortcutsOpen && <ShortcutsDialog groups={shortcutGroups()} mouse={mouseHints()} onClose={() => setShortcutsOpen(false)} />}
 
       <audio

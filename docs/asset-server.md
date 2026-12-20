@@ -272,6 +272,9 @@ reader's Project SEKAI cast swap (docs/pjsk-cast-swap.md; the front page's stamp
 on. Upload a single file with `upload_assets_gcs.sh pjsk/3d/model/<NN><name>/<file>` rather than the whole
 `pjsk/3d/model`, which re-uploads every GLB and JSON (JSON's gzip timestamps: new versions, re-downloads).
 
+`pjsk/jacket/<music id>.webp` (170 WebPs, 2.7 MB, exported 2026-12-20 by `scripts/export_pjsk_jackets.py` from the EN
+CDN's `music/jacket/` bundles, 256 px): the song jackets of the Project SEKAI MVs, for the MV player's Up next card.
+
 ### Source material (not served)
 
 ```

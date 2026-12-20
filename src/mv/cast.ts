@@ -27,10 +27,20 @@ export function defaultCostume(catalog: CostumeCatalog, member: number): Catalog
  * The default cast: the vocal's singers in order through PAIRS, then the next members not cast yet. An MV's own
  * dancers are the player's deck in the game, so the singers are the nearest thing it has to a lineup.
  */
+/**
+ * The positions that dance: those with a motion track. Some MVs list more positions than their timeline animates (Ruma,
+ * 0601: ten, the second five with no tracks at all), and those stay empty.
+ */
+export function dancingPositions(meta: MvJson): boolean[] {
+  return meta.positions.map((_, i) => meta.tracks.some((t) => t.position === i && t.kind !== "face"));
+}
+
 export function defaultCast(meta: MvJson, vocal: MvVocal | null, catalog: CostumeCatalog): (string | null)[] {
   const used = new Set<number>();
   const wanted = (vocal?.characters ?? []).map((c) => PAIRS[c]).filter((m): m is number => !!m);
+  const dancing = dancingPositions(meta);
   return meta.positions.map((_, i) => {
+    if (!dancing[i]) return null;
     let m = wanted[i] && !used.has(wanted[i]) ? wanted[i] : undefined;
     m ??= HASU_MEMBERS.find((x) => !used.has(x));
     if (m === undefined) return null;
