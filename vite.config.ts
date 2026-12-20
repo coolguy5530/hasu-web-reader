@@ -105,7 +105,8 @@ function sharePages(basePath: string, assetBaseUrl: string, siteOriginEnv: strin
         name: String(b.id),
         ...bannerShareText(b, index),
         image: bannerPicture?.(`${b.id}.jpg`) ?? null,
-        size: shareImageSize(b.featured.map((s) => index.cards[s]?.r ?? "")),
+        // the featured cards the catalog has, as export_gacha_og.py counts them
+        size: shareImageSize(b.featured.filter((s) => index.cards[s]).map((s) => index.cards[s].r)),
       })));
     },
   };

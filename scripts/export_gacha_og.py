@@ -18,6 +18,7 @@ PUBLIC_PREFIXES, docs/asset-server.md), for the build's gacha/<id>.html (vite.co
 
 Usage:
   uv run python -I scripts/export_gacha_og.py [--store DIR] [--only ID,ID] [--force]
+(a picture already written is kept unless --force: after a layout change, run with --force)
 """
 
 from __future__ import annotations
@@ -76,16 +77,18 @@ def compose(banner: dict, cards: dict, store: Path) -> Image.Image:
         else:
             out = cover(Image.open(gacha / "banner" / f"{banner['id']}.webp").convert("RGB"), W, H).filter(ImageFilter.GaussianBlur(18))
 
-    # a gradient from clear (45 % down) to 70 % black at the bottom, under the banner
-    shade = Image.new("L", (1, H))
-    for y in range(H):
-        t = max(0.0, (y - H * 0.45) / (H * 0.55))
-        shade.putpixel((0, y), round(178 * t * t))
-    out = Image.composite(Image.new("RGB", (W, H), (0, 0, 0)), out, shade.resize((W, H)))
-
     logo = Image.open(gacha / "banner" / f"{banner['id']}.webp").convert("RGBA")
     logo = logo.resize((round(logo.width * BANNER_SCALE), round(logo.height * BANNER_SCALE)), Image.LANCZOS)
     x, y = (W - logo.width) // 2, H - MARGIN - logo.height
+
+    # a gradient to 70 % black at the bottom, under the banner, from clear 45 % down (landscape) or 90 px above the banner
+    # (portrait, where 45 % down would shade half the art)
+    start = H * 0.45 if W > H else y - 90
+    shade = Image.new("L", (1, H))
+    for row in range(H):
+        t = max(0.0, (row - start) / (H - start))
+        shade.putpixel((0, row), round(178 * t * t))
+    out = Image.composite(Image.new("RGB", (W, H), (0, 0, 0)), out, shade.resize((W, H)))
     # a soft shadow under it
     shadow = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     shadow.paste((0, 0, 0, 150), (x + 4, y + 8, x + 4 + logo.width, y + 8 + logo.height), logo.getchannel("A"))

@@ -13,6 +13,7 @@ them; the pages are the build's card/<series>.html (vite.config.ts, sharePages).
 
 Usage:
   uv run python -I scripts/export_card_og.py [--only SERIES,SERIES] [--force]
+(a picture already written is kept unless --force: after a layout change, run with --force)
 """
 
 from __future__ import annotations
@@ -28,6 +29,7 @@ CARDS = ROOT / "public" / "data" / "cards.json"
 ART = ROOT / "public" / "assets" / "gacha" / "card-full"
 OUT = ROOT / "public" / "assets" / "gacha" / "og"
 W, H = 1200, 630
+PORTRAIT = (830, 1280)
 VERTICAL = ("BR", "mBR")
 
 
@@ -48,7 +50,7 @@ def main() -> None:
             img = Image.open(ART / f"{card['art'][0]}.webp").convert("RGB")
             if card["r"] in VERTICAL:
                 # a quarter turn clockwise: upright
-                img = img.transpose(Image.Transpose.ROTATE_270)
+                img = img.transpose(Image.Transpose.ROTATE_270).resize(PORTRAIT, Image.LANCZOS)
             else:
                 band = round(img.width * H / W)
                 top = round((img.height - band) / 3)
