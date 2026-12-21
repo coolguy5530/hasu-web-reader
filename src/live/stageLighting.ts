@@ -908,8 +908,21 @@ export async function createShadowAlphaMaterial(
     depthWrite: false,
     side: THREE.FrontSide,
   });
-  m.userData = { ...src.userData, shadowAlpha: true };
+  m.userData = { ...src.userData, shadowAlpha: true, ownUniforms: true };
   return m;
+}
+
+/**
+ * A venue material for the shaders ported here that need nothing but the material and its textures, or null for any
+ * other (LiveStage.prepareVenue tries this first). Their materials carry userData.ownUniforms: prepareVenue gives each
+ * renderer a copy with its own uniforms (copyLightbakeMaterial), as the renderer tracks set them per renderer.
+ */
+export function createVenueShaderMaterial(
+  src: THREE.Material,
+  texture: (index: number) => Promise<THREE.Texture>,
+): Promise<THREE.ShaderMaterial> | null {
+  if (isShadowAlpha(src)) return createShadowAlphaMaterial(src, texture);
+  return null;
 }
 
 export const SKY_DOME_SHADER = "Shader Graphs/RS_SkyDomeRepeat_MultiTex";
