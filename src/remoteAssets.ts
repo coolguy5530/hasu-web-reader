@@ -1,7 +1,8 @@
 import * as THREE from "three";
 import { cachingFetch, dropCopy, keepsImage } from "./assetCache";
 import { requestMethod, requestSignal, requestUrl, versioned } from "./assetPaths";
-import { canonicalUrl, directFetchUrl, directLinkRefused, directUrl, startAssetSigning } from "./assetSigning";
+import { canonicalUrl, directLinkRefused, directUrl, startAssetSigning } from "./assetSigning";
+import { encodeAssetPath } from "./assetSigningCore";
 
 /**
  * Optional remote asset hosting (the hasu-archive-assets GCS bucket / Cloud Run signer)
@@ -71,12 +72,13 @@ function signerUrl(url: string): string {
   // a link to the CDN (a texture resolved against a GLB's direct link) as the signer URL it stands for
   url = canonicalUrl(url);
   // a bucket URL built from an unversioned base (textureDir + file, a GLB's external textures)
+  // (paths encoded as the signer writes them, so its redirect and a direct link are one URL: encodeAssetPath)
   if (BASE && url.startsWith(`${BASE}/`)) {
-    return `${BASE}/${versioned(url.slice(BASE.length + 1))}`;
+    return `${BASE}/${encodeAssetPath(versioned(url.slice(BASE.length + 1)))}`;
   }
   const path = extractAssetRelPath(url);
   if (path === null) return url;
-  if (BASE && matchesPrefix(path)) return `${BASE}/${versioned(path)}`;
+  if (BASE && matchesPrefix(path)) return `${BASE}/${encodeAssetPath(versioned(path))}`;
   if (APP_BASE !== "/" && url.startsWith("/assets/")) {
     return `${APP_BASE}assets/${path}`;
   }
@@ -262,8 +264,10 @@ function installImageCopies() {
   };
 }
 
-/** `input` with its URL mapped by `map`: the same object when the URL doesn't change. */
+/** `input` with its URL mapped by `map`: the same object when the URL doesn't change, and a Request only when it's a
+ * GET or HEAD (rebuilt with its init; a body can't be carried over). */
 function withUrl(input: RequestInfo | URL, map: (url: string) => string): RequestInfo | URL {
+  if (input instanceof Request && input.method !== "GET" && input.method !== "HEAD") return input;
   const url = requestUrl(input);
   const next = map(url);
   if (next === url) return input;
@@ -283,7 +287,7 @@ export function installRemoteAssets(keepCopies = false) {
   // a new window brings new signatures
   const network = window.fetch.bind(window);
   const direct = async (input: RequestInfo | URL, init?: RequestInit) => {
-    const sent = withUrl(input, directFetchUrl);
+    const sent = withUrl(input, directUrl);
     const res = await network(sent, init);
     // the CDN refused a direct link (a revoked key, a clock far off): through the signer, and the page's later fetches too
     if (res.status === 403 && sent !== input) {

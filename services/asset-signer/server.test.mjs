@@ -378,7 +378,7 @@ assert.equal(p1.headers["access-control-allow-origin"], "*");
 const p1body = JSON.parse(p1.body);
 assert.equal(p1body.base, "https://cdn.example.com");
 assert.equal(p1body.expires, w.start / 1000 + 604800);
-assert.equal(p1body.renew, w.end / 1000);
+assert.equal("renew" in p1body, false);
 assert.deepEqual(Object.keys(p1body.prefixes), ["3d/", "assets/", "bgm/", "gacha/", "live/", "sound/", "story/"]); // not pjsk/ (protected)
 assert.equal(p1body.prefixes["3d/"], signCdnPrefix("https://cdn.example.com/3d/", "test-key", exampleKeyBytes, p1body.expires));
 assert.equal(p1.headers["cache-control"], "private, max-age=3600"); // pages ask on every load: an hour at most
@@ -392,12 +392,21 @@ assert.equal((await askPrefixes({}, "GET")).status, 403); // no Origin
 assert.equal((await askPrefixes(undefined, "HEAD")).body, "");
 const gcsOnly = createSignerHandler({ signUrl: fakeGcs });
 assert.equal((await invoke(gcsOnly, { url: "/sign-prefixes", headers: { origin: "http://localhost" } })).status, 404);
+// a versioned redirect under a signed prefix goes to the page's own direct link (one HTTP cache entry either way);
+// unversioned and unsigned-prefix ones keep their links
+pClock = w.start + 3 * day;
+const viaPrefix = await invoke(prefixHandler, { url: "/story/voice/vo_adv_1@kaho.webm?v=ab12cd34", headers: { origin: "https://coolguy5530.github.io" } });
+assert.equal(viaPrefix.status, 302);
+assert.equal(viaPrefix.headers.location, `https://cdn.example.com/story/voice/vo_adv_1%40kaho.webm?v=ab12cd34&${p1body.prefixes["story/"]}`);
+assert.equal(viaPrefix.headers["cache-control"], "private, max-age=86400");
+assert.match((await invoke(prefixHandler, { url: "/3d/a.glb", headers: { origin: "http://localhost" } })).headers.location, /^https:\/\/storage\.googleapis\.com\//);
 // PREFIX_SIGNING=off: 404 (pages drop their signatures), per-file links unchanged
 assert.deepEqual(["off", "OFF", "false", "0", "no", " Off "].map(prefixSigningOff), [true, true, true, true, true, true]);
 assert.deepEqual(["on", "", undefined, "yes"].map(prefixSigningOff), [false, false, false, false]);
 const prefixOff = createSignerHandler({ signUrl: mixed, prefixSigning: "False" });
 assert.equal((await invoke(prefixOff, { url: "/sign-prefixes", headers: { origin: "http://localhost" } })).status, 404);
-assert.equal((await invoke(prefixOff, { url: "/3d/a.glb?v=ab12cd34", headers: { origin: "http://localhost" } })).status, 302);
+const offLink = await invoke(prefixOff, { url: "/3d/a.glb?v=ab12cd34", headers: { origin: "http://localhost" } });
+assert.match(offLink.headers.location, /^https:\/\/cdn\.example\.com\/3d\/a\.glb\?v=ab12cd34&Expires=/); // the per-file link
 
 // 7. Load reports (#197): known fields only, clamped; localhost and foreign origins dropped; a cap per minute
 const report = {

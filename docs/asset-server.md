@@ -32,7 +32,7 @@ Since the prefix signatures (2026-12-20, "Prefix signatures" below) a page that 
 versioned files and asks the CDN directly:
 
 ```
-browser ── GET signer/sign-prefixes (once a page load; HTTP-cached ≤ 1 h) ──▶ { base, expires, renew, prefixes }
+browser ── GET signer/sign-prefixes (once a page load; HTTP-cached ≤ 1 h) ──▶ { base, expires, prefixes }
 browser ── GET https://249.242.233.8.bc.googleusercontent.com/3d/costume/x/x.glb?v=…&URLPrefix=…&Expires=…&KeyName=…&Signature=…
    ▼
 the CDN serves the bytes (the same cache entry as a per-file link: its cache key is path + v)
@@ -609,9 +609,12 @@ Signing errors return 502 `Signing unavailable` and are logged as `[asset-signer
 (Cloud Run logs). For how long things are cached, see "Asset versions and caching" above.
 
 `GET /sign-prefixes` (origin-checked like the files; CORS the same) answers, in `cdn` mode, one Cloud CDN URL-prefix
-signature per allowed prefix: `{ v: 1, base, expires, renew, prefixes: { "3d/": "URLPrefix=…&Expires=…&KeyName=…&Signature=…", … } }`
+signature per allowed prefix: `{ v: 1, base, expires, prefixes: { "3d/": "URLPrefix=…&Expires=…&KeyName=…&Signature=…", … } }`
 ("Prefix signatures" below). `Cache-Control: private, max-age` an hour at most and never past the window's end. In
-`gcs` mode, or with `PREFIX_SIGNING=off`, it answers 404 and pages go back to asking for each file.
+`gcs` mode, or with `PREFIX_SIGNING=off` (`false`, `0`, `no`, any case), it answers 404 and pages go back to asking
+for each file. With it on, a versioned request under a signed prefix is redirected to the prefix-signed link itself
+(`<cdn>/<path encoded as encodeGcsPath>?v=…&URLPrefix=…`), the very URL a page with the signatures builds, so the
+browser's HTTP cache holds one copy whichever way the page asked; other requests keep their per-file links.
 
 ### Local capture & offline MP4 export (browser-only)
 
@@ -795,9 +798,12 @@ under them, change once a window as before (`signCdnPrefix`, tested against Goog
   fetch is retried through the signer and the page's later fetches go that way too; the set isn't kept or stored
   again. Links already in `<img>`/`<audio>` stay until the next page load (a refused signature means a revoked key:
   rotate keys as below, the old one kept until its links expire).
-- **The browser's HTTP cache is keyed by the whole URL**, so a returning visitor's first page with a set downloads the
-  files the site doesn't keep in its own copies (voices, stills, `audio.m4a`, images) once more, as a window change
-  already did. GLBs, motions, chunks and BGM come from the copies either way.
+- **One URL per file**: the signer's redirect for a versioned file goes to the same prefix-signed link a page builds
+  (above), and the page writes paths the way the signer does (`encodeAssetPath`: RFC 3986 per segment, so `@`, `(`,
+  `!` and non-ASCII are percent-encoded), so the browser's HTTP cache is shared between a first visit through the
+  signer and later direct ones. Once, at the deploy, files cached under the old per-file links download again (as a
+  window change already did), and the site's own copies of files whose paths the new encoding writes differently
+  (non-ASCII or `@()!*'` in a path) are fetched again once.
 - **Exposure**: a prefix signature opens every object under one served prefix until it expires, where a per-file link
   opened one. The signer still only signs its served prefixes (never the bucket root, `dump/` or `archive/`), and
   `/sign-prefixes` checks Origin like the files, but that check is a header anyone can forge: one forged request now

@@ -511,20 +511,15 @@ export function createSignerHandler({
   // that keeps SIGNING_MODE=cdn for the per-file links)
   const prefixSigner = prefixSigningOff(prefixSigning) ? null : (signUrl.prefixes ?? null);
   const signable = signablePrefixes(allowedPrefixes, protectedPrefixes);
-  let prefixAnswer = null; // { start, body }
+  let prefixAnswer = null; // { start, end, expiresMs, prefixes, body }
   function prefixSignatures(nowMs) {
     const win = stableWindow(nowMs, stableWindowSec);
     if (prefixAnswer?.start !== win.start) {
       const now = new Date(win.start);
-      const body = JSON.stringify({
-        v: 1,
-        base: prefixSigner.base,
-        // unix s: when the signatures stop working, and when to ask for the next window's (a day before)
-        expires: win.start / 1000 + STABLE_EXPIRES_SEC,
-        renew: win.end / 1000,
-        prefixes: Object.fromEntries(signable.map((p) => [p, prefixSigner.sign(p, now, STABLE_EXPIRES_SEC)])),
-      });
-      prefixAnswer = { start: win.start, end: win.end, body };
+      const prefixes = Object.fromEntries(signable.map((p) => [p, prefixSigner.sign(p, now, STABLE_EXPIRES_SEC)]));
+      // expires: unix s, when the signatures stop working (a day past the window's end)
+      const body = JSON.stringify({ v: 1, base: prefixSigner.base, expires: win.start / 1000 + STABLE_EXPIRES_SEC, prefixes });
+      prefixAnswer = { start: win.start, end: win.end, expiresMs: win.start + STABLE_EXPIRES_SEC * 1000, prefixes, body };
     }
     return prefixAnswer;
   }
@@ -662,8 +657,24 @@ export function createSignerHandler({
       return;
     }
 
+    const version = parseVersion(rawUrl);
+    // a versioned file under a signed prefix: the redirect goes to the very link a page with the prefix signatures
+    // builds itself (src/assetSigningCore.ts toDirect, the same path encoding), so the browser's HTTP cache holds one
+    // copy whichever way the page asked
+    const prefix = version && prefixSigner && !validated.protected ? signable.find((p) => validated.key.startsWith(p)) : undefined;
+    if (prefix) {
+      const nowMs = clock();
+      const answer = prefixSignatures(nowMs);
+      res.writeHead(302, {
+        ...CORS_HEADERS,
+        Location: `${prefixSigner.base}/${encodeGcsPath(validated.key)}?v=${version}&${answer.prefixes[prefix]}`,
+        "Cache-Control": `private, max-age=${Math.max(0, Math.min(STABLE_REDIRECT_MAX_AGE_SEC, Math.floor((answer.expiresMs - nowMs) / 1000) - 3600))}`,
+      });
+      res.end();
+      return;
+    }
+
     try {
-      const version = parseVersion(rawUrl);
       const signed = await getCachedSignedUrl(req.method, validated.key, version);
       const maxAge = version
         ? Math.max(0, Math.min(STABLE_REDIRECT_MAX_AGE_SEC, Math.floor((signed.linkExpiresAt - clock()) / 1000) - 3600))

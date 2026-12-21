@@ -31,22 +31,28 @@ const STORE_KEY = "hasu-asset-sigs-v1";
 /**
  * The signatures this page builds its links on, fixed when the page loads: a link the page made must stay the link it
  * gets again (an <audio> re-rendered with a new src reloads; in-memory caches are keyed by URL), so a set that comes in
- * while the page is open (a first visit's, the next window's) is kept for the next page load, not used now.
+ * while the page is open (a first visit's, the next window's) is kept for the next page load, not used now. Whether a
+ * set is usable is decided then too, once.
  */
 let pageSigs: Signatures | null = null;
 /** the CDN origin of the last signatures seen, even expired ones (canonicalUrl maps links built on them back) */
 let cdnOrigin: string | null = null;
+/** signatures the CDN refused (a revoked key), by their query, kept until they'd have expired: never used or stored again */
+const REFUSED_KEY = "hasu-asset-sigs-refused-v1";
+let refusedSignatures: Record<string, number> = {};
 try {
+  const now = Date.now();
+  refusedSignatures = Object.fromEntries(
+    Object.entries(JSON.parse(localStorage.getItem(REFUSED_KEY) ?? "{}") as Record<string, number>).filter(([, exp]) => exp * 1000 > now)
+  );
   const stored = parseSignatures(JSON.parse(localStorage.getItem(STORE_KEY) ?? "null"));
   cdnOrigin = stored?.base ?? null;
-  if (usable(stored, Date.now())) pageSigs = stored;
+  if (usable(stored, now) && !Object.values(stored.prefixes).some((q) => q in refusedSignatures)) pageSigs = stored;
 } catch {
   // storage blocked or garbled: asked for below
 }
-/** the CDN refused one of this page's direct links: its fetches go through the signer from here on */
+/** the CDN refused one of this page's direct links: its new links and fetches go through the signer from here on */
 let refused = false;
-/** a set the CDN refused (by its signatures): never stored again, should the signer's cached answer still hold it */
-const refusedSignatures = new Set<string>();
 
 function forgetStored(): void {
   try {
@@ -57,27 +63,35 @@ function forgetStored(): void {
 }
 
 /**
- * The CDN refused a direct link (a revoked key, a clock far off): this page's fetches go through the signer, and the set
- * isn't kept for the next page load. Links already handed to <img>/<audio> stay as they are until then.
+ * The CDN refused a direct link (a revoked key, a clock far off): the page's new links and fetches go through the
+ * signer, and the set is never used or stored again. Links already in <img>/<audio> stay as they are until reloaded.
  */
 export function directLinkRefused(): void {
+  if (refused) return;
   refused = true;
-  for (const q of Object.values(pageSigs?.prefixes ?? {})) refusedSignatures.add(q);
+  for (const q of Object.values(pageSigs?.prefixes ?? {})) refusedSignatures[q] = pageSigs!.expires;
   forgetStored();
+  try {
+    localStorage.setItem(REFUSED_KEY, JSON.stringify(refusedSignatures));
+  } catch {
+    // storage blocked: this page still remembers
+  }
 }
 
-let asking: Promise<void> | null = null;
-/** Ask the signer for the window's signatures, for the next page load (once a page). */
-function refresh(): void {
-  if (!BASE || asking) return;
-  asking = fetch(`${BASE}/sign-prefixes`, { credentials: "omit" })
+let asked = false;
+/** Ask the signer for the window's signatures, for the next page load (once a page; remoteAssets.installRemoteAssets). */
+export function startAssetSigning(): void {
+  if (!BASE || asked) return;
+  asked = true;
+  // past a refusal, skip the browser's cached answer: it may hold the refused set
+  fetch(`${BASE}/sign-prefixes`, { credentials: "omit", cache: Object.keys(refusedSignatures).length ? "no-cache" : "default" })
     .then((res) => {
       if (res.status === 404) forgetStored(); // signatures turned off: the next page load goes through the signer
       return res.ok ? res.json() : null;
     })
     .then((json) => {
       const next = parseSignatures(json);
-      if (!usable(next, Date.now()) || Object.values(next.prefixes).some((q) => refusedSignatures.has(q))) return;
+      if (!usable(next, Date.now()) || Object.values(next.prefixes).some((q) => q in refusedSignatures)) return;
       cdnOrigin = next.base;
       try {
         localStorage.setItem(STORE_KEY, JSON.stringify(next));
@@ -90,27 +104,17 @@ function refresh(): void {
     });
 }
 
-/** Start getting the signatures (remoteAssets.installRemoteAssets). */
-export function startAssetSigning(): void {
-  refresh();
-}
-
 /** A versioned signer URL (`<signer>/<path>?v=…`) as a direct, prefix-signed CDN link, when this page has a signature for it. */
 export function directUrl(url: string): string {
-  return toDirect(url, BASE, pageSigs, Date.now());
-}
-
-/** directUrl for the page's own fetches: through the signer once the CDN has refused one (directLinkRefused). */
-export function directFetchUrl(url: string): string {
-  return refused ? url : directUrl(url);
+  return refused ? url : toDirect(url, BASE, pageSigs);
 }
 
 /** A link to the CDN (signed by directUrl or not: a texture resolved against a GLB's link) as the signer URL it stands for. */
 export function canonicalUrl(url: string): string {
-  return toCanonical(url, BASE, cdnOrigin);
+  return toCanonical(url, BASE, [pageSigs?.base, cdnOrigin]);
 }
 
 /** The CDN origin direct links go to, or null before any signatures (the load reports size its files too). */
 export function assetCdnOrigin(): string | null {
-  return cdnOrigin;
+  return pageSigs?.base ?? cdnOrigin;
 }

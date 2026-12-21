@@ -11,9 +11,8 @@ const SIGNED_TAIL = /&URLPrefix=[^&]*&Expires=\d+&KeyName=[^&]*&Signature=[^&]*$
 export interface Signatures {
   /** the CDN origin, `https://host` */
   base: string;
-  /** unix s: when the signatures stop working, and when to ask for the next window's */
+  /** unix s: when the signatures stop working */
   expires: number;
-  renew: number;
   /** "3d/" -> `URLPrefix=…&Expires=…&KeyName=…&Signature=…` */
   prefixes: Record<string, string>;
 }
@@ -31,32 +30,55 @@ export function parseSignatures(raw: unknown): Signatures | null {
   if (!raw || typeof raw !== "object") return null;
   const r = raw as Partial<Signatures>;
   if (typeof r.base !== "string" || !/^https:\/\/[^/?#]+$/.test(r.base)) return null;
-  if (typeof r.expires !== "number" || typeof r.renew !== "number" || !r.prefixes || typeof r.prefixes !== "object") return null;
+  if (typeof r.expires !== "number" || !r.prefixes || typeof r.prefixes !== "object") return null;
   const prefixes: Record<string, string> = {};
   for (const [prefix, query] of Object.entries(r.prefixes)) {
     const m = typeof query === "string" ? SIG_QUERY.exec(query) : null;
     if (!/^[A-Za-z0-9_-]+\/$/.test(prefix) || !m || Number(m[2]) !== r.expires || decodeBase64Url(m[1]) !== `${r.base}/${prefix}`) continue;
     prefixes[prefix] = query as string;
   }
-  return Object.keys(prefixes).length ? { base: r.base, expires: r.expires, renew: r.renew, prefixes } : null;
+  return Object.keys(prefixes).length ? { base: r.base, expires: r.expires, prefixes } : null;
 }
 
 /** Whether links may still be built on `s` at `now` (ms). */
 export const usable = (s: Signatures | null, now: number): s is Signatures => !!s && s.expires * 1000 - now > MIN_LEFT_MS;
 
+/**
+ * A bucket path (with its query) with each path segment percent-encoded the way the signer writes its links
+ * (`encodeGcsPath`: RFC 3986, so `@` `(` `!` too), whatever the caller did: the signer's redirect and the page's own
+ * direct link to a file are then the same URL, and the browser's HTTP cache holds one copy. Idempotent.
+ */
+export function encodeAssetPath(pathAndQuery: string): string {
+  const q = pathAndQuery.indexOf("?");
+  const path = q < 0 ? pathAndQuery : pathAndQuery.slice(0, q);
+  const enc = (seg: string) => {
+    let raw = seg;
+    try {
+      raw = decodeURIComponent(seg);
+    } catch {
+      // a stray % stays as it is, encoded below
+    }
+    return encodeURIComponent(raw).replace(/[!'()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
+  };
+  return path.split("/").map(enc).join("/") + (q < 0 ? "" : pathAndQuery.slice(q));
+}
+
 /** A versioned signer URL (`<signerBase>/<path>?v=…`) as a direct, prefix-signed CDN link, if `s` has a signature for it. */
-export function toDirect(url: string, signerBase: string, s: Signatures | null, now: number): string {
-  if (!signerBase || !usable(s, now) || !url.startsWith(`${signerBase}/`)) return url;
+export function toDirect(url: string, signerBase: string, s: Signatures | null): string {
+  if (!signerBase || !s || !url.startsWith(`${signerBase}/`)) return url;
   const rest = url.slice(signerBase.length + 1);
   if (!/\?(.*&)?v=/.test(rest) || rest.includes("#") || LIVE_OPEN.test(rest)) return url;
   for (const [prefix, query] of Object.entries(s.prefixes)) {
-    if (rest.startsWith(prefix)) return `${s.base}/${rest}&${query}`;
+    if (rest.startsWith(prefix)) return `${s.base}/${encodeAssetPath(rest)}&${query}`;
   }
   return url;
 }
 
-/** A link to the CDN (signed by toDirect or not) as the signer URL it stands for. */
-export function toCanonical(url: string, signerBase: string, cdnOrigin: string | null): string {
-  if (!signerBase || !cdnOrigin || !url.startsWith(`${cdnOrigin}/`)) return url;
-  return `${signerBase}/${url.slice(cdnOrigin.length + 1).replace(SIGNED_TAIL, "")}`;
+/** A link to the CDN (signed by toDirect or not) as the signer URL it stands for; `cdnOrigins`, the CDN hosts in play. */
+export function toCanonical(url: string, signerBase: string, cdnOrigins: (string | null | undefined)[]): string {
+  if (!signerBase) return url;
+  for (const origin of cdnOrigins) {
+    if (origin && url.startsWith(`${origin}/`)) return `${signerBase}/${encodeAssetPath(url.slice(origin.length + 1).replace(SIGNED_TAIL, ""))}`;
+  }
+  return url;
 }
