@@ -21,7 +21,7 @@ import { SubBoneStore } from "./subbones";
 import { InspixBloom } from "./bloom";
 import {
   StageLighting, copyGlassMaterial, copyLightbakeMaterial, createGlassMaterial, createLightbakeMaterial, createRoomBgMaterial,
-  bindProbe, decodeProbeCube, readsProbe, copyOceanMaterial, createOceanMaterial, createSkyDomeMaterial, createUnlitGraphMaterial, RealtimeProbe, type RealtimeProbeJson, isGlass, isGlow, isLightbake, isOcean, isRoomBg,
+  bindProbe, decodeProbeCube, readsProbe, copyOceanMaterial, createOceanMaterial, createShadowAlphaMaterial, createSkyDomeMaterial, createUnlitGraphMaterial, RealtimeProbe, type RealtimeProbeJson, isGlass, isGlow, isLightbake, isOcean, isRoomBg, isShadowAlpha,
   isSkyDome, isVertexWindAlpha, lightReaches, probeFor, UNITY_PROBES, type MainLight, type ReflectionProbe, type RendererTrack,
   type RenderersJson, type AvatarValues,
 } from "./stageLighting";
@@ -2344,6 +2344,8 @@ export class LiveStage {
       if (isOcean(src)) return createOceanMaterial(src, texture, this.venueClock, lit ? light : undefined);
       // RS_Glow (moons, glow balls) and RS_VertexWind_Alpha (the sea's reflection band): unlit, alpha-blended
       if (isGlow(src) || isVertexWindAlpha(src)) return createUnlitGraphMaterial(src, texture, this.venueClock);
+      // RS_Shadow_Alpha (stages 38 and 39's painted shadows): unlit, alpha-blended
+      if (isShadowAlpha(src)) return createShadowAlphaMaterial(src, texture);
       // URP Unlit (texture × _BaseColor), Unity's built-in Unlit/Texture (its texture alone) and
       // Unlit/Color (_Color alone): what three's basic material draws
       const builtin = BUILTIN_UNLIT_TEXTURE.test(shader);
@@ -2398,7 +2400,7 @@ export class LiveStage {
             if (m === off) return m;
             if (m.userData.glass) return copyGlassMaterial(m as THREE.ShaderMaterial, own);
             if (m.userData.ocean) return copyOceanMaterial(m as THREE.ShaderMaterial, own, !!mesh.geometry.attributes.tangent);
-            const copy = m.userData.lightbake || m.userData.roomBg || m.userData.skyDome || m.userData.unlitGraph
+            const copy = m.userData.lightbake || m.userData.roomBg || m.userData.skyDome || m.userData.unlitGraph || m.userData.shadowAlpha
               ? copyLightbakeMaterial(m as THREE.ShaderMaterial) : m.clone();
             // the copy's uniforms are its own: give the swaying ones the stage's clock back, and register
             // the reflecting ones with their probe (a realtime probe hands its users each new render)

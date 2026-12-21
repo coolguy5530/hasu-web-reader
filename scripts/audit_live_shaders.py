@@ -36,7 +36,7 @@ LIGHTBAKE = re.compile(r"(^|/)(RS_LightBake_|RS_LightMap_Unlit|RS_FlowerSeal)")
 VENUE_PORTED = {"Ip0013/BG/unlit_lightmap_uv2_cull": "room background", "Shader Graphs/RS_Glass": "glass",
                 "Shader Graphs/RS_SkyDomeRepeat_MultiTex": "sky dome", "Shader Graphs/RS_Ocean": "ocean",
                 "Effect/RS_Glow": "glow", "Shader Graphs/RS_VertexWind_Alpha": "vertex wind (alpha)",
-                "Universal Render Pipeline/Unlit": "URP Unlit",
+                "Universal Render Pipeline/Unlit": "URP Unlit", "Shader Graphs/RS_Shadow_Alpha": "shadow (alpha)",
                 "unity_builtin_extra:10752": "built-in Unlit/Texture", "Unlit/Color": "built-in Unlit/Color"}
 DMX = ("Inspix/InGame/Light/BeamCylinder", "Inspix/InGame/Light/BeamDecal", "RS_DensyokuLight_2508")
 PROP_PORTED = ("Ip0013/BG/unlit_lightmap_uv2_cull", "Universal Render Pipeline/Unlit", "unity_builtin_extra:10752")
