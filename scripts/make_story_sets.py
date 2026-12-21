@@ -72,16 +72,20 @@ def group(name: str) -> str:
 # Sets whose spot is taken from the characters seen (VISIBLE_SPOT), and sets left out, from the viewer's renders of
 # every set (2026-12-20): with the usual spot she stood behind a shelf (110), 0.8 m under the ground (153), off the
 # floor (168) or without one (236, never shown with characters); the spot of the characters seen fits each. Left out,
-# no spot from the scripts has anything behind her (152, 222, 295, 123: a void), no character is ever in it (156), or
+# a void round her from every side (222, Kozue's villa: a few pieces of wall; retried 2026-12-21 with the open-floor
+# search, which stands her on its floor seen whole), no open floor within 4 m of any spot (295), less than 90% of her
+# seen at phone size from the open floor found (123, 87%), no character is ever in it (156), or
 # it's a few loose pieces the story shows with another set (117 and 118 with the Mizukawa club, 260 with Rurino's room),
 # or a few wall pieces with no floor anywhere to stand her on (232 and 234, Tsuzuri's house; 2026-12-20, when the viewer
 # began finding her the nearest open floor: loadStorySet in src/characters/room.ts).
 # Sets whose starting view is another side of her (`view`: the set turned about her, degrees): from the story's camera
 # side a glazed partition of the club room's wall stood between the viewer's front camera and her in 110 (the user's
-# ask, 2026-12-20; 135° picked from renders of it turned every 45°).
-VIEW_TURN = {"ppadv110_clubroom": 135}
+# ask, 2026-12-20; 135° picked from renders of it turned every 45°). 152 (a school corridor, back 2026-12-21): from
+# the story's side nothing stood behind her, from 270° the corridor's doors and windows do (picked from renders of it
+# turned every 90°; 100% of her seen at desktop and phone sizes).
+VIEW_TURN = {"ppadv110_clubroom": 135, "ppadv152_corridor": 270}
 VISIBLE_SPOT = {"ppadv110_clubroom", "ppadv153_courtyard_evening", "ppadv168_ishikawalibrary", "ppadv236_tuzurihouse"}
-LEFT_OUT = {"ppadv152_corridor", "ppadv222_kozuevilla", "ppadv295_izumiroom", "ppadv123_mizukawa_corridor_nodoor",
+LEFT_OUT = {"ppadv222_kozuevilla", "ppadv295_izumiroom", "ppadv123_mizukawa_corridor_nodoor",
             "ppadv156_clubroom_flower", "ppadv117_mizukawa_club_right", "ppadv118_mizukawa_club_left",
             "ppadv260_rurinoroom_set_10510", "ppadv232_tuzurihouse", "ppadv234_tuzurihouse"}
 

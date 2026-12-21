@@ -703,7 +703,8 @@ MC `subs.json`) holds its songs' lines, each mora with a start and length on the
 
 While a song plays the switcher is usually on CameraType 10 (Timeline): the song's own camera work, the
 `<Song>Cam` sub-timeline its Root timeline starts. The viewer's On air view plays it
-(`LiveStage.timelinePose`; a live with `timelineCameras` but no `camera.json` follows the song cameras too).
+(`OnAirCamera` in `src/live/onAirCamera.ts`, out of LiveStage since 2026-12-21 so the character viewer plays it too; a
+live with `timelineCameras` but no `camera.json` follows the song cameras too).
 Matches the Bloom Garden Party archive video shot for shot (close-ups, look-at and wide shots of Dream
 Believers). From the 5.1.0 code (`Inspix.Timeline.ActiveCameraTrack` / `ActiveCameraClip` /
 `ActiveCameraMixerBehaviour` / `LiveCameraTrackCore`):
@@ -790,6 +791,17 @@ at the ±0.35 rad clamp and the eyes looked to one side). The live timelines fro
   applies it at once.
 
 ## Live venue and its lighting (`export_live_stage.py`, `export_live_lighting.py`, `export_live_dmx.py`)
+
+- **Code** (2026-12-21): the venue's loading and per-frame step are `src/live/liveVenue.ts` (`LiveVenue`: the stage GLB
+  and its material conversion, probes, lighting tracks, moving lights, screens, timeline props and effects, the venue's
+  own particles, the crowd, the With×MEETS props, the stage dressings and activations), moved out of LiveStage whole so
+  the character viewer can draw a venue as the choreo viewer does. LiveStage passes it its renderer, scene, cameras,
+  warm-up, avatar tracks, member meshes and bone lookups, and draws through it; the choreo viewer's frames were
+  pixel-identical before and after (fes-20260330 at 800, 1450 and 4100 s and wm-20241128 at 700 and 1200 s, on air with
+  the 3D stage). `release()` frees a venue whole (model, textures, probe cubes, the moving lights' targets, the
+  lighting's textures, screens, crowd, and every material its conversions made, with the texture clones they hold:
+  some are on no object by then, renderers batched away or a timeline prop switched off) for a stage that stays (the
+  character viewer's). Venues have no ASTC or reduced texture set (WebP only, decoded to RGBA), unlike the costumes.
 
 - **Venue**: `scripts/export_live_stage.py 3d_stage_39` exports the scene bundle
   (`Assets/.../Live/3d/Scenes/3d_stage_39.unity`) to `live/stage/<stage>.glb`: node pids =
@@ -991,7 +1003,7 @@ at the ±0.35 rad clamp and the eyes looked to one side). The live timelines fro
   venue renderer (not the members). Its stale `m_CustomBakedTexture` (`Hall01_ReflectionProbe`) is
   unused. Without a reflection (exports before 2026-12-10 on 01/18) a Ref floor fell back to its plain
   albedo, which is why ChLight didn't reach 01/18's floors in #104.
-- **Unported shaders are left out**, not drawn as a flat texture (`LiveStage.prepareVenue`; the
+- **Unported shaders are left out**, not drawn as a flat texture (`LiveVenue.prepareVenue`; the
   diagnostics list them as "venue parts not drawn"). `uv run python -I scripts/audit_live_shaders.py
   <dir with stage/ prop/ item/> --unported` lists what still needs a port. As of 2026-12-10: URP Lit
   (s32's floor, the hall's front tables on 01/18, penlight holders; items' glasses lenses and props
@@ -2212,12 +2224,21 @@ copy a link. Linked from the front page's footer.
 - **Rooms** (View → Room, 2026-12-18 at the user's ask): the With×MEETS rooms in 3D around the members instead of a
   picture, the masterdata's livelocations names (`部室`, `梢自室`, `撮影スタジオ`…), the 14 with a room-shader export
   (`live/stage/3d_stage_NN.glb`, 2–18 MB, loaded when picked, about 1.5 s from the local store). `src/characters/room.ts`
-  converts their materials as `LiveStage.prepareVenue` does for a room (the room background shader, URP Unlit and
+  converts their materials as `LiveVenue.prepareVenue` does for a room (the room background shader, URP Unlit and
   Unity's built-in Unlit/Texture; additive lights and the moving lights' bodies, `Fixture`, left out) and they sit on
   the floor's group, in the game's space where members stand at the origin, lit as the live viewer lights members in
-  them (ChLight white ×1 at (45, 180, 0)). 31 (八重咲ステージ_with用) is left out: the concert stage's lightbake shader
-  needs the live viewer's stage lighting. A picture or None leaves the room (the picture comes back), the Floor
+  them (ChLight white ×1 at (45, 180, 0)). A picture or None leaves the room (the picture comes back), the Floor
   controls hide while one is on, see-through Save leaves it out, links carry `room=NN`.
+  **The concert stages and 31** (2026-12-21, #161's remaining work): 31 (八重咲ステージ_with用, the With×MEETS
+  version of the concert stage, among the With×MEETS rooms) and the 17 Fes×LIVE venues with an export (`CONCERT_STAGES`
+  in room.ts, the masterdata's names: 01 音楽堂ライブステージ … 39 八重咲ステージ2603; 13, 14 and 16 have none), in
+  their own "Fes×LIVE stages" tiles. Their surfaces are the concerts' lightbake shader, so each is drawn by the choreo
+  viewer's own venue code (`LiveVenue`, src/live/liveVenue.ts, `loadConcertStage`) as a still venue: the model with its
+  materials, reflection probes and bloom, in its materials' own values (the lighting a venue has with no show's timeline
+  on it, which the choreo viewer shows for a concert whose timelines no dump has), without moving lights, screens,
+  effects or crowd (no live, no tracks). Her feet go on the floor at the stage's middle, where the recordings spawn the
+  members, or the nearest open floor the front camera sees her whole on (`floorSpot`, worked out on the model as it
+  comes in, before its renderers are batched).
   **The story's sets** (2026-12-19/20, the user's ask: the scripts' `adv_` sets are 3D rooms): 77 of the story props
   numbered 100–299 that the scripts show with `prop_show` (`3d/ppadv/`), less loose furniture, in tiles by kind
   under the With×MEETS rooms (Club, School, Members' homes, Out and about; `src/characters/storySets.ts`, made by
@@ -2249,12 +2270,23 @@ copy a link. Linked from the front page's footer.
   her pixels in the starting view (painted flat, with and without the room): at least 90% of her shows in all 91 at
   desktop and phone sizes, 95% in 88 and 89 (Rurino's room, 251, had stood her inside a cabinet's footprint, its front
   12 cm before her middle, until the rays ran that far); the floor at her feet in all 77; each set loading under 0.5 s
-  (local store). The user's word on the spots (2026-12-20): anywhere inside
+  (local store). Measured again 2026-12-21 on 113 rooms (the 77 sets and the four left-out ones tried, the 15 With×MEETS rooms with
+  31, the 17 concert stages; `.inspect-tmp/story-sets/occlusion.mjs` and `floors.mjs`, 1280 x 800 and 390 x 720): at least 90%
+  of her shows in all but 123 at phone size (87%, left out), at least 95% in 111 at desktop size and 109 at phone size;
+  the floor at her feet in every room (the concert stages' at the stage's middle, 0 cm); the concert stages loading in
+  0.24–0.59 s from the local store (stage 30 the slowest), the story sets under 0.2 s. A concert stage as a room costs
+  (room 26, `.inspect-tmp/stages/mem.mjs`, the probe of `scripts/viewer_room_memory.mjs` on `agents/beta-tab-ends`)
+  134 MB more at phone size (390 x 844 at 3x: GPU 147 MB, textures 137 MB, all but 13 MB uncompressed RGBA) and about
+  235 MB more on a 2x desktop with its bloom (GPU 249 MB, textures 156 MB), all of it given back when it goes. The user's word on the spots (2026-12-20): anywhere inside
   the room is fine as long as the floor is right. A set can start from another side of her (`view`,
   `VIEW_TURN` in the generator: the set turned about her): 110 by 135°, where from the story's side a glazed partition
   of the club room's wall stood between the front camera and her (the user's ask, 2026-12-20); its spot isn't moved
-  for the view. Left out: 152, 222, 295 and 123 (no spot from the
-  scripts has anything behind her), 156 (no character is ever in it), 117, 118 and 260 (a few loose pieces the story
+  for the view. 152 (a school corridor) came back on 2026-12-21 with the open-floor search, seen from 270° round her
+  (`VIEW_TURN`: from the story's side nothing stood behind her, from 270° the corridor's doors and windows do; picked
+  from renders of it turned every 90°); it renames 151 "Corridor · 151". Left out: 222 (Kozue's villa: floor at her
+  feet and seen whole, but a few pieces of wall in a void from every side), 295 (Izumi's room: no open floor within
+  4 m of any spot) and 123 (the Mizukawa corridor without its door: 87% of her seen at phone size), retried
+  2026-12-21; 156 (no character is ever in it), 117, 118 and 260 (a few loose pieces the story
   shows with another set), and 232 and 234 (a few wall pieces of Tsuzuri's house, no floor anywhere).
   Picked from renders of every set in the viewer (`.inspect-tmp/story-sets/`), not the archive video. Links carry
   `room=<prop number>_<name>` (`room=139_courtyard`).
@@ -2327,6 +2359,34 @@ copy a link. Linked from the front page's footer.
   nothing in her hands. A version that inferred them from how often the scripts held each prop during each motion
   (`build_motion_items.py`, `motion_items.json`) was removed on 2026-12-18 at the user's decision: only props the
   game's data names directly are shown (a performance's `items.json`).
+- **The live's stage** (View → Room → "The live's stage", 2026-12-21, #161's remaining work; shown while a performance
+  plays): the live's own venue behind the members dancing it, drawn by the choreo viewer's own code (`LiveVenue`,
+  moved out of LiveStage for it: the stage GLB and its materials, the timelines' lighting, moving lights, screens, timeline
+  props and effects, the venue's own particles, the crowd and its penlights, bloom), stepped at the song's video time
+  (`src/characters/liveSetting.ts`). The members keep the viewer's unshaded look: the timelines' avatar tracks
+  (CharacterLighting) tint them as in the choreo viewer, less the shadow-step values. Phones get the choreo viewer's
+  phone quality (Light: no moving lights, bloom or crowd), computers its Game. It replaces the room (one is freed before
+  the other loads: a room's and a venue's textures are never both held) and the picture waits; the venue is freed whole
+  (`LiveVenue.release`: model, textures, probe cubes, the moving lights' targets, the lighting's textures, screens, crowd,
+  bloom targets, the toon light globals put back) when it's turned off, another live comes on or the performance ends
+  (the room choice then goes back to the picture). Its venue is in the stage's own space, which is the floor's while
+  the dancers stand in the recording's formation from the stage's middle: with it on, everyone dancing does
+  (`Performance.centred`, their stands at the origin), even one dancing alone. Links say `room=live` (the picture while
+  no performance plays). Measured 2026-12-21 (fes-20260330, 3d_stage_39, Kozue dancing Aishii, local store; the probe
+  of `scripts/viewer_room_memory.mjs`): in, lit and batched 0.7 s at phone size and 0.8 s on a desktop window; at phone
+  size (390 x 844 at 3x, Light) it adds 229 MB (GPU 215 MB, textures 207 MB, all but 13 MB plain RGBA from the venue's
+  WebP), on a 2x desktop (Game, bloom) 435 MB (GPU 402 MB, textures 309 MB); 60 frames a second playing in headless
+  Chrome on this Mac either way. Turned off it gives it all back: three cycles on and off end where they began.
+- **Live camera** (View, while a performance of a live with one plays; 2026-12-21): Stream is the broadcast's own camera,
+  as the choreo viewer's On air plays it (`OnAirCamera`, src/live/onAirCamera.ts, moved out of LiveStage for it: the
+  switcher's fixed, virtual and cameraman cameras, its Timeline cuts to the song's camera, its Target shots following a
+  member), Song the song's own timeline camera alone (the lives with `timelineCameras`: fes-20251031, fes-20260330);
+  With×MEETS and three Fes×LIVEs have Stream (camera.json). The song cameras' base points and the Target shots read the
+  bones of whoever dances the parts they track (`Performance.boneAt` away from the playhead), so with the same members
+  dancing they frame as the stream does; a part no one dances is missing to them (the game's missing-member fallback).
+  As with the live's stage, the dancers stand in the formation from the stage's middle. Orbiting is off meanwhile; a
+  shot, an angle, the lens, the fan cam or a view of one's own leaves it, and so does the performance's end. Links
+  say `lc=stream` or `lc=song`.
 - **Lives** (Motion → Lives, then Fes×LIVE or With×MEETS): any live of that kind with a recording (`live_index.json`'s
   `viewer`, newest first, hers first), then whose part and which song (or a With×MEETS chapter, `src/live/setlist.ts`,
   the choreo viewer's setlist). Each song has its own slider: on the one playing it scrubs, on another it starts that

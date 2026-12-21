@@ -264,6 +264,12 @@ export class LiveSetting {
     } else renderer.render(scene, camera);
   }
 
+  /** No venue drawn: the bloom's HDR targets go (about 100 MB at a 2x 1280 x 800 canvas), as LiveStage frees them unused. */
+  releaseBloom() {
+    this.bloomPass?.dispose();
+    this.bloomPass = null;
+  }
+
   /** The members' CharacterLighting: an avatar track's values on the members dancing those parts, less the shadow steps. */
   private applyAvatarTrack(track: RendererTrack, values: AvatarValues) {
     const ids = track.characters ?? [];

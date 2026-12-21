@@ -2309,7 +2309,10 @@ export class CharacterStage {
     else if (this.checkered) this.scene.background = this.checkerboard();
     try {
       if (live && !this.matte) this.setting.render(this.camera, !this.noBloom, venue);
-      else this.renderer.render(this.scene, this.camera);
+      else {
+        if (!live) this.setting.releaseBloom();
+        this.renderer.render(this.scene, this.camera);
+      }
     } finally {
       this.scene.background = this.plainColor;
       this.backdrop.visible = backdrop;

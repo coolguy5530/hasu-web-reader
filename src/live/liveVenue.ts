@@ -77,17 +77,21 @@ function freeTree(root: THREE.Object3D) {
   root.traverse((o) => {
     const mesh = o as THREE.Mesh;
     if (!mesh.isMesh) return;
-    mesh.geometry?.dispose();
-    for (const m of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
-      if (!m) continue;
-      for (const v of Object.values((m as THREE.ShaderMaterial).uniforms ?? {})) {
-        const tex = v?.value as THREE.Texture | null;
-        if (tex?.isTexture) tex.dispose();
-      }
-      for (const v of Object.values(m)) if ((v as THREE.Texture | null)?.isTexture) (v as THREE.Texture).dispose();
-      m.dispose();
-    }
+    // a batch's own matrices and indirect textures go with BatchedMesh.dispose (its geometry too)
+    if ((o as THREE.BatchedMesh).isBatchedMesh) (o as THREE.BatchedMesh).dispose();
+    else mesh.geometry?.dispose();
+    for (const m of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) if (m) freeMaterial(m);
   });
+}
+
+/** Free a material and the textures it holds (as uniforms or as material maps). */
+function freeMaterial(m: THREE.Material) {
+  for (const v of Object.values((m as THREE.ShaderMaterial).uniforms ?? {})) {
+    const tex = v?.value as THREE.Texture | null;
+    if (tex?.isTexture) tex.dispose();
+  }
+  for (const v of Object.values(m)) if ((v as THREE.Texture | null)?.isTexture) (v as THREE.Texture).dispose();
+  m.dispose();
 }
 
 /** What the venue needs from the stage it's drawn on. */
@@ -223,6 +227,14 @@ export class LiveVenue {
   plain = false;
   /** update() asked for another frame (a capture or a catch-up under way). */
   private again = false;
+  /**
+   * The materials prepareVenue made (each shared conversion and its per-renderer copies), freed with the venue: some
+   * are on no object in the tree by then (renderers batched away, timeline props switched off), and their textures are
+   * clones the conversions made.
+   */
+  private ownMaterials = new Set<THREE.Material>();
+  /** The textures the venue's GLBs made (prepareVenue), freed with it. */
+  private ownTextures = new Set<THREE.Texture>();
   private settle: (loaded: boolean) => void = () => undefined;
   /** Resolves once the model is in (true) or couldn't be (false), after show(true). */
   readonly whenSettled = new Promise<boolean>((resolve) => (this.settle = resolve));
@@ -322,7 +334,12 @@ export class LiveVenue {
         .then(async (gltf) => {
           await this.prepareVenue(gltf);
           await this.warm(gltf.scene); // with every set shown, so switching one in later doesn't stall
-          if (this.disposed) return freeTree(gltf.scene); // let go of while it loaded: what the warm-up uploaded goes too
+          if (this.disposed) {
+            // let go of while it loaded: what the warm-up uploaded goes too
+            freeTree(gltf.scene);
+            for (const t of this.ownTextures) t.dispose();
+            return;
+          }
           this.venueSets = VenueSetSwitch.create(id, gltf.scene, this.index.timelines ?? []);
           this.venue = gltf.scene;
           this.host.parent.add(gltf.scene);
@@ -397,7 +414,7 @@ export class LiveVenue {
    * renderer goes with it; a host that stays, as the character viewer's, drops a venue it's done with).
    */
   release() {
-    this.dispose();
+    // (the trees first: dispose() takes some parts out of them, the screens' built ones)
     const roots = [this.venue, this.timed?.group, this.timelineProps?.group, this.effects?.group, this.screens?.group,
       this.screens?.venueGroup, this.venueFx?.group, this.crowdModel?.group];
     for (const r of roots) {
@@ -405,6 +422,14 @@ export class LiveVenue {
       r.removeFromParent();
       freeTree(r);
     }
+    // and the renderers batched away (out of the tree: their per-renderer materials hold textures the warm-up uploaded)
+    for (const m of this.venueMeshes) freeTree(m);
+    this.venueMeshes = [];
+    for (const m of this.ownMaterials) freeMaterial(m);
+    this.ownMaterials.clear();
+    for (const t of this.ownTextures) t.dispose();
+    this.ownTextures.clear();
+    this.dispose();
     this.venue = null;
   }
 
@@ -664,6 +689,8 @@ export class LiveVenue {
     await Promise.all(
       meshes.map(async (mesh) => {
         const srcs = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+        // the exported materials' textures (GLTFLoader clones a texture read through another UV set): release frees them
+        for (const m of srcs) for (const v of Object.values(m)) if ((v as THREE.Texture | null)?.isTexture) this.ownTextures.add(v as THREE.Texture);
         const lit = lightReaches(light, layerOf(mesh));
         // the reflection URP gives this renderer (the URP Lit variants read it): Unity's own pick where
         // it sits in two probes (UNITY_PROBES), else probeFor's rule
@@ -693,6 +720,7 @@ export class LiveVenue {
             if (m.userData.unlitGraph) (copy as THREE.ShaderMaterial).uniforms.uTime = this.venueClock;
             if (m.userData.lightbake && own) bindProbe(copy as THREE.ShaderMaterial, own);
             this.venueSources.set(copy, m);
+            this.ownMaterials.add(m).add(copy);
             return copy;
           }),
         );
@@ -727,6 +755,8 @@ export class LiveVenue {
       if (o.userData.rendererEnabled === false) o.visible = false;
     });
     if (!timed) this.venuePaths = venuePaths(gltf); // the timed objects' GLB (loadTimed) borrows only the materials
+    // every texture its GLB made (release frees them: some end up only on the batches' or the shared source materials)
+    for (const k of gltf.parser.associations.keys()) if ((k as THREE.Texture).isTexture) this.ownTextures.add(k as THREE.Texture);
   }
 
   /**
