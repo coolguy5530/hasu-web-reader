@@ -13,7 +13,7 @@ fi
 plist="$HOME/Library/LaunchAgents/com.hasu-web-reader.mv-ingest.plist"
 mkdir -p "$HOME/Library/Logs/hasu-web-reader"
 # launchd's own output beside the job's logs (the plist's /tmp placeholder: launchd doesn't expand ~)
-sed "s#/tmp/hasu-mv-ingest.launchd.log#$HOME/Library/Logs/hasu-web-reader/mv-ingest.launchd.log#g" \
+sed -e "s#/tmp/hasu-mv-ingest.launchd.log#$HOME/Library/Logs/hasu-web-reader/mv-ingest.launchd.log#g" -e "s#__HOME__#$HOME#g" \
   "$(dirname "$0")/com.hasu-web-reader.mv-ingest.plist" > "$plist"
 launchctl bootout "gui/$(id -u)/com.hasu-web-reader.mv-ingest" 2>/dev/null || true
 launchctl bootstrap "gui/$(id -u)" "$plist"
