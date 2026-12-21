@@ -237,16 +237,15 @@ Other sessions have these. Check before starting something that overlaps.
   What's left is a whitish glow on the wide-shot sticks that bloom of their own colours doesn't give. Its source
   isn't in the dumped data or code. Figures: `https://storage.googleapis.com/hasu-archive-docs/docs/media/issue144-crowd-2000.png`,
   `…/issue144-flare-2300.png`.
-- **Game behaviour that isn't played yet** (#147) (from the recordings and timelines; details in
-  `docs/live-viewer.md`): the switcher's zoom commands (`CameraSwitchCommandReceiver.ZoomCommand`) and
-  `CharacterFocusableReceiver`; Densyoku/blinder renderers not on fixtures (and Densyoku
-  fixtures the viewer finds no mesh for: of the `RS_DensyokuLight_2506` bulbs, 8 of 31 on stage 35 are drawn and
-  none of 37's 23 or 39's 19, `Fixtures/Baloon` and `Fixtures/demsyoku`; not looked into, 2026-12-18); the
-  hall lives' activation tracks on venue objects (snow and cloud particles, the mirror ball, shadow
-  walls); VLB clips blending where they overlap (157 pairs); `FootShadowActivationTrack` (one clip, in
-  `3d_timeline_0031098391` at 99.5–164.2 s) and `FootShadowColorTrack` (no exporter: the viewer assumes the
-  black every timeline in the dump has, which is also the Fes×LIVE shadow's own colour, `src/live/footShadow.ts`). Unported venue shaders are left out:
-  `scripts/audit_live_shaders.py … --unported` lists them.
+- **URP Lit on a few small venue objects** (#354, 2026-12-21; left from #147): the only venue shader still left out
+  (`scripts/audit_live_shaders.py … --unported`): penlight holders, 金沢's background hair, 01/18's front tables, 32's net
+  and floor. A full PBR port for a few small objects; the Unity oracle from #147 can check it.
+- **The Buds' snow: Magica wind, colour tracks, ガランドフラッシュ's speed modifier** (#355, 2026-12-21; left from #147):
+  `pt_Snow/Magica Wind Zone`'s tracks and the snow's `MagicaWindTargetParticle`, the snow's `_BaseColor` tracks, and
+  `VelocityModule.speedModifier` (exported, not played; measure Unity's semantics first).
+- **BGP Overture's FootShadowActivationTrack** (#356, 2026-12-21): left out by decision, as nothing of it shows (the
+  Overture screen covers the stage while it acts; its Revert only reaches members who aren't drawn). Code on
+  `agents/147-foot-shadow`.
 - **Performance** (#140, closed 2026-12-18): N done (#254); the track-driven batches, H, J's program sharing measured
   and left out; J's split view gone, WebGPU not attempted. Left of `docs/choreo-viewer-performance.md`'s "Suggested
   order": I, smaller assets (#196). The largest phone cost is now the members' cloth (12 ms of a phone-class frame's

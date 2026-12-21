@@ -523,8 +523,9 @@ streams too (below).
     quadScale` (0.015 / 3; before 2026-12-15 the viewer used 0.015: blobs 1.7× too wide).
   The concerts' timelines set the colour too: each of the 48 timelines with a Root director in the dump (2026-12-15)
   has a `FootShadowColorTrack`, a single black clip over the whole timeline, the same black as `InitShadowColor`'s
-  (no exporter reads the track). The one `FootShadowActivationTrack` (3d_timeline_0031098391, 99.5–164.2 s) isn't
-  played (`docs/followups.md`).
+  (no exporter reads the track). The one `FootShadowActivationTrack` (BGP's Overture, 3d_timeline_0031098391) isn't played, by decision
+  (2026-12-21, #356): its clips switch Ceras' and Izumi's shadows off 604.97–704.5 s while the Overture screen covers
+  the stage, and its Revert post-playback (`SetVisible(true)` for all 11, 723.07 s) only reaches members who aren't drawn.
 - **Whiteboard / TV pictures and covers**: `AlstTvScreenReceiver.JoinedImageFileName` (RpcId 10 on a prop's
   object; `props.json` `images`) and `CoverImageReceiver`'s `CoverImageCommand` (`index.json` `covers`: the
   full-screen stills that replace the 3D view: waiting screens, title cards, slides, the AFTER card) name
@@ -824,9 +825,10 @@ The viewer's fan cam is the game's idol camera, and On air plays the switcher's 
   `CraneCamera` + `ManualTargetFieldOfView`): position `SmoothDamp(head, 0.25) + (0, 0, 2.3)`, fixed
   rotation Euler(0, 180, 0), fov SmoothDamped (1 s, LateUpdate) to `2·atan(0.3 / distance)`. Matches
   Bloom Garden Party's Kaho shots (3948 s, 4286 s) frame for frame. The game runs it continuously; the
-  viewer starts it settled when it comes on air. Not decoded yet: the switcher's zoom commands
-  (`CameraSwitchCommandReceiver.ZoomCommand`, RpcId 1) and `CharacterFocusableReceiver` (per-idol focus
-  off), both in the recordings.
+  viewer starts it settled when it comes on air. Nothing to play from the switcher's zoom commands
+  (`CameraSwitchCommandReceiver.ZoomCommand`, RpcId 1) or `CharacterFocusableReceiver` (checked 2026-12-21, #147): no
+  recording on hand sends a ZoomCommand (the five hall Fes×LIVE ALSTs, about 45 With×MEETS ALSTs, 27 MRS archives), and
+  `isFocusable` is true in every CharacterFocusableCommunicator spawn and never updated.
 - **The free camera** (the presets and dragging the view; the viewer's own, not the game's) is three.js
   `OrbitControls` with damping, so it glides on after a drag. View > Camera glide turns that off (saved on the
   device, `live-viewer:glide`), so the view stops where you let go, for lining up a screenshot (#43,
@@ -1501,7 +1503,7 @@ at the ±0.35 rad clamp and the eyes looked to one side). The live timelines fro
     them per frame and `dmxRender.ts` hides the parts and sets the floats over the material's own. After it the
     5940–5951 s close-ups match the broadcast's teal and thin lines (`compare_archive.py --picture-lead 0.24`).
     Of the five hall lives only はじまりの羽音 has tracks on fixtures; every one has activation tracks on other venue
-    objects (snow and cloud particles, the mirror ball, shadow walls), not played yet.
+    objects (snow and cloud particles, the mirror ball, shadow walls), played as venue activations (below).
   - `BeamRootBoostTrack` (`dmx/<timeline>.json` `rootBoost`, `dmx.ts` SegmentPlayer.rootBoost, 2026-12-20): one in the
     dump, The Buds' Vital Sign (`3d_timeline_0050182381`, targetIds 39–83 and 101–118). BeamRootBoostMixerBehaviour
     (ProcessFrame 0x4FCA4F8, SetValues 0x4FCA728) sums each clip's rootBoostPower / Range / AttenPower × its weight
