@@ -125,6 +125,10 @@ MV player at `live.html?mv=<id>` (not linked from any page yet; paste e.g. `live
 All 228 MVs play their dances, camera, faces, vocals, stage, effects and post effects from `pjsk/mv/` in the bucket
 (every MV's stage since 35a10798, 2026-12-19) (`docs/pjsk-mv.md` on that branch). The merge kept `beta`'s
 picker (no head tab) and `writePose`.
+**Stage 30's screen movies** (#141) went in on 2026-12-20, from `main`: the play-off arena's circle and stairs rebuilt from
+the broadcast (`fes-20250126-2`: KEY of Like 303 s, ジョーショーキリュー 597 s, バアドケージ 916 s, the MC 1481 s;
+`fes-20250126`: AURORA FLOWER 954 s). The code is on `main` behind `__BETA__` (`venueAt` in `venueScreens.ts`), so the
+site shows those screens off; going to everyone is taking that check out.
 
 ## Deploying the service
 

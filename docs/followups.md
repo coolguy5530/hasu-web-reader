@@ -59,9 +59,11 @@ Other sessions have these. Check before starting something that overlaps.
   versions (KNOT, Identity, Do! Do! Do!, Trick & Cute and others), Yup! Yup! Yup! and Legato (no video),
   Runway (a solo) and the 105th Natsumeki Pain (only ZuraMaru's 104th video, used for timing).
 
-- **Stage 30's screen movies from the broadcast** (#141) (2026-12-16; `docs/live-viewer.md`, "Venue screens"). Shipped
-  2026-12-20: the circle and stairs for the exhibition's ジョーショーキリュー and MC. Left: the other segments (checked camera
-  coverage on 2026-12-19: KEY of Like 20%, AURORA FLOWER 18%, バアドケージ 16%, the rest under 6%; the play-off's opening
+- **Stage 30's screen movies from the broadcast** (#141) (2026-12-16; `docs/live-viewer.md`, "Venue screens"). In the beta
+  lane since 2026-12-20 (the user's call; the site shows them off): the circle and stairs for the exhibition's KEY of Like,
+  ジョーショーキリュー, バアドケージ and MC and the play-off's AURORA FLOWER; the three besides ジョーショーキリュー and the MC are
+  dark 61–81% of the song. To everyone: the user's go once testers have seen them (take `venueAt`'s `__BETA__` check out).
+  Left: the other segments (checked camera coverage on 2026-12-19: Edelied 5%, ハナムスビ 2%, Dream Believers 2%; the play-off's opening
   and results have no members on stage and need hand anchors, `screen_recon.py anchor`), and the side walls (a patchwork).
   Finding the camera after a cut is the limit; the members' formations being off where the game carried them (next
   item) also weaken the members search. Work files in `<main checkout>/.inspect-tmp/screen-recon/` (shots, anchors,

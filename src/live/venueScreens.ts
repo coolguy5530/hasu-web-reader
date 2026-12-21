@@ -305,6 +305,8 @@ export class VenueScreens {
 
   /** The venue clip at live time t and the time in it (held at its last frame). */
   private venueAt(t: number) {
+    // the movies rebuilt from the broadcast are in the beta lane only (user, 2026-12-20; docs/beta.md): the site stays off
+    if (!__BETA__ && !import.meta.env.DEV) return null;
     const c = this.data.venue?.clips?.find((x) => x.start <= t && t < x.end);
     if (!c) return null;
     const last = Math.max(0, this.data.clips[c.clip].duration - 1 / 30);
