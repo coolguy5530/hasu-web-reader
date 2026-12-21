@@ -338,7 +338,7 @@ function StepButton({ u, x, y, glyph, label, disabled, onClick }: { u: number; x
   );
 }
 
-/** ui_common_btn_170x100_positive (196 × 126): MIN / MAX. */
+/** ui_common_btn_170x100_positive (212 × 144, simple, drawn at 196 × 126; its face centred in it): MIN / MAX. */
 function EndButton({ u, x, y, disabled, onClick, children }: { u: number; x: number; y: number; disabled: boolean; onClick: () => void; children: ReactNode }) {
   return (
     <button
@@ -348,7 +348,8 @@ function EndButton({ u, x, y, disabled, onClick, children }: { u: number; x: num
       className={`transition enabled:active:scale-95 disabled:opacity-50 disabled:grayscale ${FOCUS}`}
       style={{ ...rect(u, x, y, 196, 126), background: `url("${ui("ui_common_btn_170x100_positive")}") center / 100% 100% no-repeat` }}
     >
-      <Label style={{ ...JP, position: "absolute", inset: 0, bottom: 14 * u, color: "#fff", fontSize: 36 * u }}>{children}</Label>
+      {/* MinTxt: stretched over the button (anchors 0–1, no offsets), TMP 36 px, Center / Middle (2 / 512), no margins */}
+      <Label style={{ ...JP, position: "absolute", inset: 0, color: "#fff", fontSize: 36 * u }}>{children}</Label>
     </button>
   );
 }
@@ -400,12 +401,17 @@ function PetalConfirm({ series, card, held, bought, coins, rates, index, t, onCa
             {held.toLocaleString()}
           </Label>
         </div>
-        {/* Num: MIN · − · the count · + · MAX across the popup at 403 */}
-        <EndButton u={u} x={55} y={403} disabled={count <= 1} onClick={() => setCount(Math.min(1, most))}>{t.petalMin}</EndButton>
-        <StepButton u={u} x={268} y={408} glyph="minus" label="−" disabled={count <= 1} onClick={() => setCount((c) => Math.max(1, c - 1))} />
-        <Label style={{ ...NUM, ...rect(u, 384, 403, 234, 126), fontSize: 93 * u }}>{count}</Label>
-        <StepButton u={u} x={618} y={408} glyph="plus" label="+" disabled={count >= most} onClick={() => setCount((c) => Math.min(most, c + 1))} />
-        <EndButton u={u} x={751} y={403} disabled={count >= most} onClick={() => setCount(most)}>{t.petalMax}</EndButton>
+        {/* Num (937.1 × 96, its top left at 92.65, 403; children from its middle, y 451):
+            ButtonMin 196 × 126, pivot (0.5, 0) at (59, −48) from the left middle: 53.65, 373;
+            MinusButton 116 × 116 centred at (−263.2, 14) from the centre (561.2): 240, 379;
+            TextBuyCount 240 × 85, pivot (0.5, 0) at (−60.7, −21.9): 380.5, 387.9, Poppins 93.45 Center / Middle;
+            AddButton 116 × 116 centred at (137.5, 14): 640.7, 379;
+            ButtonMax 196 × 126, pivot (0, 0) at (−282, −48) from the right middle: 747.75, 373 */}
+        <EndButton u={u} x={53.65} y={373} disabled={count <= 1} onClick={() => setCount(Math.min(1, most))}>{t.petalMin}</EndButton>
+        <StepButton u={u} x={240} y={379} glyph="minus" label="−" disabled={count <= 1} onClick={() => setCount((c) => Math.max(1, c - 1))} />
+        <Label style={{ ...NUM, ...rect(u, 380.5, 387.9, 240, 85), fontWeight: 400, fontSize: 93.45 * u }}>{count}</Label>
+        <StepButton u={u} x={640.7} y={379} glyph="plus" label="+" disabled={count >= most} onClick={() => setCount((c) => Math.min(most, c + 1))} />
+        <EndButton u={u} x={747.75} y={373} disabled={count >= most} onClick={() => setCount(most)}>{t.petalMax}</EndButton>
         {/* NeedItem: ui_common_popup_gray_obi (sliced 24 / 22), 100 high at 544, from x 105 to 75 from the right: the coin,
             ペタルコイン, before → after */}
         <div style={{ ...rect(u, 105, 544, 822, 100), ...sliced(u, "ui_common_popup_gray_obi", 24, 22, 24, 22), boxSizing: "border-box" }}>
