@@ -150,7 +150,7 @@ recordings (one playlist per year, 103期–105期) on the left, the reader on t
 
 ```
 uv run --with numpy --with pillow --with yt-dlp python -I scripts/compare_story_youtube.py 105-ep4-part3 \
-    --lines 3,20,45 [--delay 1.5] [--site http://127.0.0.1:5173/] [--params "cast=…"] [--scale 2] [--out DIR] [--sync-only]
+    --lines 3,20,45 [--delay 1.5] [--site http://127.0.0.1:5173/] [--params "cast=…"] [--scale 1] [--out DIR] [--sync-only]
 ```
 
 - One video per episode, every part back to back (some with that month's Fes×LIVE after it, 103期's 第14話 with 第15話),
@@ -178,19 +178,22 @@ uv run --with numpy --with pillow --with yt-dlp python -I scripts/compare_story_
   after that on the page's clock it freezes the stage with the reader's hidden-tab pause (a screenshot takes 0.25–0.45 s
   in headless Chrome, during which the canvas used to keep moving), hides the HTML over
   the canvas (controls, subtitles; not the fade layer) and captures the canvas. A frame that fails or comes out
-  nearly empty (under 0.025 bytes per pixel: the stage still loading on a cold load, 2026-12-16) is captured once
+  nearly empty (under 0.025 bytes per device pixel of the viewport: the stage still loading on a cold load, 2026-12-16) is captured once
   more; one still nearly empty is a warning (a black fade, or a stage that never loaded). The video frame is the line's video
   time plus the same delay. The game's text box stays in the video's frames.
 - The 103期 videos are a 2023 game version: some shading differs from the dump the reader is built from.
-- `--scale` is the reader's device pixel ratio (default 1: a 982×552 canvas). The depth of field's blur is at most 14
-  drawing-buffer pixels, so at 1 it covers twice the share of the frame a 1080p recording's does; compare blur at
-  `--scale 2` (story-reader.md, "Depth of field").
+- `--scale` is the reader's device pixel ratio: default 2 (since 2026-12-20), a 1964×1104 drawing buffer, what phones
+  and Retina screens draw. At `--scale 1` (982×552, the default before) the characters' edges alias where the
+  recordings are smooth (105-ep12-part8 line 44: Ceras's eyelashes and hair; at 2, scaled to 720p, they match), and the
+  depth of field's blur, at most 14 drawing-buffer pixels, covers twice the share of the frame a 1080p recording's does
+  (story-reader.md, "Depth of field"). The recordings are 720p H.264 of a phone's full-resolution frame, which softens
+  edges further.
 - Before 2026-12-16 the reader started a line's motions and pans ahead of its voice and the capture's screenshot ran on
   0.25–0.45 s past its delay, so a fast motion looked 0.3–0.5 s ahead of the game (103-ep15-part3 line 28: the reader
   at +1.0 s was the game at +1.4 s) and repeated captures differed. Since #117 the frame is at the delay ±0.02 s of
   stage time after the voice, line 28 at +1.0 s matches the recording's pose, and four captures of it differ by a mean
   absolute 5.0 per pixel (the reader before #117, captured the same way: 9.7; line 12's 9.2 is a blink and a smile,
-  which are random).
+  which are random). Those figures are at `--scale 1`, the default then.
 
 ## The MV player next to the official videos
 
