@@ -37,8 +37,8 @@ rarity groups the animation plays and the duplicate rules.
 
 `src/gacha/state.ts`, localStorage `gacha:v1`: SIsCa spent (and the paid-only share), tickets used, the cards you have
 (the first pull's time: NEW), petal coins, 解放Pt. per card, exchange points per `ExchangePointId`, exchanged cards,
-the cards drawn on each prize banner and the prizes received (2026-12-20), and the last 1,000 pulls (the game's
-history was on its server).
+the cards drawn on each prize banner and the prizes received (2026-12-20), the 解放Pt. each card has had from the
+petal coin exchange (`petalLb`, 2026-12-21), and the last 1,000 pulls (the game's history was on its server).
 
 ## The screen
 
@@ -124,6 +124,43 @@ dark list in the site's dialog). From the APK's data.unity3d, HeadFootCanvas: `H
 The select-ticket exchange has an X (2026-12-21, asked for): the game's close disc (`ui_profile_btn_close`, 100 × 100,
 drawn at 84) in its title bar's right end closes the whole exchange; the title bar's back arrow still steps back a
 level.
+
+## Petal coin exchange
+
+The game's ペタルコイン交換所 (shops.tsv 3001, ShopType 4; asked for 2026-12-21), `src/gacha/GamePetalExchange.tsx` and
+`src/gacha/petal.ts`: petal coins, which a copy of a card you have turns into (petalcoinexchangerate), buy that card's
+解放Pt. (its limit-break material). From the 5.1.0 client:
+- **What's listed.** `PetalExchangeGetList` (the server) sends `petal_coin_num` and, per member
+  (`CharacterPetalExchangeInfo.CharacterId`), the player's cards (`LimitBreakExchangeInfo`: CardSeriesId, CardDatasId,
+  TotalNum, LimitBreakTimes, ItemNum); a real account's response is in the MEGA dump's HTTP captures
+  (`data-inspect/mega-metadata/captures/*.har`, 2026-06-22: 12 members, 22 cards, `item_num` the card's 解放Pt.). No
+  purchase was captured. Here every card you have is listed, grouped by its member (CardDatasRecord.CharactersId), the
+  site's member badges standing in for the game's character icons.
+- **Price.** The n-th 解放Pt. a card has from the exchange costs the `petalexchangerates` row of its rarity whose
+  ExchangeLimitLower ≤ n ≤ ExchangeLimitUpper (PetalExchangeRatesRecord: Id, Rarity, Price, Lower, Upper; every rarity:
+  1 coin for the 1st–25th, 2 / 3 / 4 for the next 25s, 5 from the 101st; `PetalCoinExchangeInfo.GetNextCost`
+  0x40D0D80), so a card's count (`TotalNum`, here `petalLb`) sets its next price; `GetCost` sums them for a count.
+- **Room.** A card takes up to the 解放Pt. its last limit break still needs: its `cardlimitbreakmaterials` CostNum
+  summed (`limitBreakTotalNum`, PetalCoinExchangeInfo's .ctor 0x40D2478; R 100, SR 200, UR / LR 400, BR 300; the catalog's
+  `lbMax`), less the Pt. its limit breaks used (`haveLimitBreakCostNum`) and the Pt. it holds. The simulator has no limit
+  breaks to spend 解放Pt. on, so that's `lbMax` less the save's `lb` (a card past it, from copies, has nothing to buy).
+- **The confirm** (`TPopupPetalExchangeItemConfirm`, Init 0x4101C7C): the count starts at 1; + and MAX stop at the room
+  and the coins, − and MIN at 1 (`decideButtonEnable` 0x4102978: + while held + count + used < total and the next Pt.'s
+  price fits the coins; `SetExchangeCountMax` 0x4103014); 解放Pt.所持数, the coins before → after, the 単価 band and its
+  help (`TPopupPetalExchangeCostHelp`: the rarity's tiers, `shop_type_petal_cost_description`), and at the room's end
+  `shop_type_petal_limit_message` 「解放Lv.最大に必要なPt.数まで指定できます。」. OK is `PetalExchangeSetPurchase`
+  (CardSeriesId, Num): here the coins go, the card gets the Pt. and its count goes up (`applyPetalExchange`).
+- **Layout** from the prefabs (resources.assets; trees in `.inspect-tmp/gacha156/petal/trees/`): TPopupShopItemLayer's
+  `PetalCoinShopView` (the members down the left, `PetalCoinExchangeLeftSectionCell` 120 × 120 with
+  `ui_shop_frame_choice` on the chosen one; `PetalCoinExchangeItemScrollCell` 284 high: CardView with its 解放Pt. band
+  `ui_shop_list_obi_blue_h38`, name, rarity · style · member, the 単価 band `ui_common_obi_pink_h50`, 交換
+  `ui_common_btn_160x70_positive`, greyed when the room or the coins run out), the coins in the title bar
+  (ShopHeaderView's `PetalCoinContents`, the coin `icon_item_3007001`), the shop's banner `image_shop_banner_3001`
+  (the same linklike.store picture as 7001's).
+- **The menu's ショップ** opens the shop scene's list (`ShopMenuScrollView` → `ShopMenuScrollCell`: the shop's name, its
+  `image_shop_tab_<id>`), of the game's six (shops.tsv: SIsCaストア, ペタルコイン交換所, GP PRIZE交換所, アイテム交換所,
+  セレクトチケット交換所, ステッカー交換所) the two the simulator has, in its order. The shop scene plays the home BGM
+  (as the select-ticket exchange).
 
 ## The result's animations
 

@@ -4,7 +4,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { animGroup, cryptoInt, drawCard, drawCardWhere, drawPurchase, ODDS_TOTAL, tierFor } from "./rng.ts";
-import { addItems, applyExchange, applyPull, applySelectTicket, canReceive, emptySave, LIMIT_BREAK_CAP, playsOf, receivePrize } from "./state.ts";
+import { addItems, applyExchange, applyPetalExchange, applyPull, applySelectTicket, canReceive, emptySave, LIMIT_BREAK_CAP, playsOf, receivePrize } from "./state.ts";
+import { canExchange, costOf, maxCount, roomFor, unitPrice } from "./petal.ts";
 
 const DATA = new URL("../../public/data/", import.meta.url);
 const index = JSON.parse(readFileSync(new URL("gacha_index.json", DATA)));
@@ -195,4 +196,33 @@ test("select tickets: every choice is in the card table; a ticket gives one card
   assert.equal(again.card.petal, 0);
   assert.equal(again.card.limitBreak, cards[series].lb);
   assert.equal(again.save.items[ticket.item], 0);
+});
+
+test("petal exchange: unit prices by the Pt. had so far, room to the last limit break, coins", () => {
+  const rates = index.petalRates.UR;
+  // petalexchangerates: 1 coin for the 1st–25th, 2 for the 26th–50th, … 5 from the 101st (GetNextCost)
+  assert.deepEqual([1, 25, 26, 50, 51, 76, 100, 101, 400].map((n) => unitPrice(rates, n)), [1, 1, 2, 2, 3, 4, 4, 5, 5]);
+  assert.equal(costOf(rates, 0, 25), 25);
+  assert.equal(costOf(rates, 20, 10), 5 * 1 + 5 * 2, "crossing a tier");
+  // every gacha card has its last limit break's total (cardlimitbreakmaterials, summed): R 100, SR 200, UR 400
+  for (const c of Object.values(index.cards)) assert.ok(c.lbMax > 0, c.name);
+  const ur = Object.entries(index.cards).find(([, c]) => c.r === "UR");
+  assert.equal(ur[1].lbMax, 400);
+  assert.equal(roomFor(400, 390), 10);
+  assert.equal(roomFor(400, 9_999), 0, "past it (copies keep adding 解放Pt.): nothing to buy");
+  assert.equal(maxCount(rates, 0, 10, 1_000), 10, "the room caps it");
+  assert.equal(maxCount(rates, 24, 400, 4), 2, "the coins cap it: the 25th at 1, the 26th at 2, the 27th would make 5");
+  assert.equal(canExchange(rates, 0, 0, 100), false);
+  assert.equal(canExchange(rates, 100, 5, 4), false, "the 101st costs 5");
+  // the save: coins go, the card gets the Pt., the count it's had goes up (the next price tier)
+  const series = Number(ur[0]);
+  const save = { ...emptySave(), owned: { [series]: 1 }, petal: 60, lb: { [series]: 60 } };
+  assert.equal(applyPetalExchange(emptySave(), ur[1], rates, series, 1), null, "not yours");
+  assert.equal(applyPetalExchange(save, ur[1], rates, series, 341), null, "past the room (400 − 60)");
+  assert.equal(applyPetalExchange(save, ur[1], rates, series, 50), null, "50 Pt. cost 25 + 25·2 = 75, over the 60 coins");
+  const after = applyPetalExchange(save, ur[1], rates, series, 30);
+  assert.equal(after.petal, 60 - (25 + 5 * 2));
+  assert.equal(after.lb[series], 90);
+  assert.equal(after.petalLb[series], 30);
+  assert.equal(applyPetalExchange(after, ur[1], rates, series, 1).petal, after.petal - 2, "the 31st at the second tier");
 });

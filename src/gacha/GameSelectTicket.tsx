@@ -167,7 +167,7 @@ function CardCell({ u, series, card, owned, index, t, onDetail, onExchange }: {
 
 /* Escape closes the top screen only (the game's Back): the card list over the ticket list, or the shop; a TPopup or the
    card viewer over them takes it first (escape.ts). */
-export function SelectTicketShop({ tickets, index, save, t, gachaTitle, onClose, onTake, viewer, onExchange }: {
+export function SelectTicketShop({ tickets, index, save, t, gachaTitle, onClose, onBack = onClose, onTake, viewer, onExchange }: {
   tickets: SelectTicket[];
   index: GachaIndex;
   save: GachaSave;
@@ -175,6 +175,8 @@ export function SelectTicketShop({ tickets, index, save, t, gachaTitle, onClose,
   /** a gacha's title, for a ticket that was a pull-count prize */
   gachaTitle: (id: number) => string;
   onClose: () => void;
+  /** the back arrow and Escape at the ticket list: back to the shop list when it was opened from there (else onClose) */
+  onBack?: () => void;
   /** the simulator's own: take one of a ticket (the game gave them out) */
   onTake: (ticket: SelectTicket) => void;
   /** the card viewer, with the list's ‹ › and 引き換え (TPopupGpExchangeCardDetailUI in the game) */
@@ -188,7 +190,7 @@ export function SelectTicketShop({ tickets, index, save, t, gachaTitle, onClose,
   // the game listed the tickets you held (SelectTicketExchangeGetList), in the server's order: here all of them, in the
   // masterdata's
   const cards = open ? open.cards.filter((s) => index.cards[s]) : [];
-  useEscape(() => (open ? setOpen(null) : onClose()), detailAt === null && !confirm);
+  useEscape(() => (open ? setOpen(null) : onBack()), detailAt === null && !confirm);
   useEffect(() => hideCardHover, [open]);
 
   const column: CSSProperties = { width: 1080 * u, background: LIST_BG, translate: "calc(var(--gacha-popup-x, 50vw) - 50vw) 0" };
@@ -202,7 +204,7 @@ export function SelectTicketShop({ tickets, index, save, t, gachaTitle, onClose,
           className="absolute inset-x-0 top-0 flex items-center"
           style={{ height: 100 * u, borderStyle: "solid", borderWidth: `0 ${200 * u}px 0 0`, borderImage: `url("${ui("ui_common_title_bg")}") 0 200 0 0 fill / 0 ${200 * u}px 0 0 stretch` }}
         >
-          <button type="button" onClick={() => (open ? setOpen(null) : onClose())} aria-label={open ? t.menuBack : t.close} title={open ? t.menuBack : t.close} className={`flex items-center justify-center text-white ${FOCUS}`} style={{ width: 90 * u, height: 100 * u }}>
+          <button type="button" onClick={() => (open ? setOpen(null) : onBack())} aria-label={open || onBack !== onClose ? t.menuBack : t.close} title={open || onBack !== onClose ? t.menuBack : t.close} className={`flex items-center justify-center text-white ${FOCUS}`} style={{ width: 90 * u, height: 100 * u }}>
             <ChevronLeft size={Math.max(18, 48 * u)} />
           </button>
           <span className="font-jp text-white" style={{ fontSize: 42 * u, fontWeight: 500 }}>{t.selectShop}</span>
