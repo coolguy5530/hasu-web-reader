@@ -58,6 +58,9 @@ export function useLiveLighting() {
   setToonLighting(LIVE_LIGHTING);
 }
 
+/** The toon shaders' light globals the songs' lighting tracks may change (a stage that lends or drops its venue puts them back). */
+export const LIGHT_GLOBALS = ["_MainLightPosition", "_MainLightColor", "unity_SHAr", "unity_SHAg", "unity_SHAb"];
+
 const TOON = new Set([UBER_TOON_SHADER, UBER_TOON_HLSL_SHADER]);
 const EYE = new Set([CHARACTER_EYE_SHADER, UBER_EYE_SHADER]);
 /** The shader's SubShader queue ("Geometry"), for materials that keep the default (-1). */

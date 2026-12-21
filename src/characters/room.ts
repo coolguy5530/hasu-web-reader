@@ -7,14 +7,15 @@ import { prepareRawProp, releaseGlbBinary } from "../engine/storyItems";
 import { STORY_SETS, type StorySet } from "./storySets";
 import { loadStoryPropLighting } from "../engine/storyPropLighting";
 import { acceleratedRaycast, computeBoundsTree, disposeBoundsTree } from "three-mesh-bvh";
+import type { LiveVenue, VenueHost } from "../live/liveVenue";
+import type { LiveIndex } from "../live/motion";
 
 /**
  * The With×MEETS rooms a member can stand in: the masterdata's livelocations (name as the game has it) whose scene is
  * exported (live/stage/3d_stage_NN.glb, export_live_stage.py), in its order. 40 and 41 (さやか's room without the small
  * things' shadows, 花帆's without furniture) are the same rooms' variants and have no export of their own. 31
- * (八重咲ステージ_with用, the concert stage's With×MEETS version) is left out: its surfaces are the concerts' lightbake
- * shader, which needs the live viewer's stage lighting (LiveStage, stageLighting.ts), and with only the room shader it
- * draws nothing (checked 2026-12-18).
+ * (八重咲ステージ_with用, the concert stage's With×MEETS version) is drawn as the concert stages are (CONCERT_STAGES:
+ * its surfaces are the concerts' lightbake shader, and with only the room shader it draws nothing, checked 2026-12-18).
  */
 export const ROOMS: { id: string; name: string }[] = [
   { id: "03", name: "部室" },
@@ -29,11 +30,46 @@ export const ROOMS: { id: string; name: string }[] = [
   { id: "27", name: "吟子自室" },
   { id: "28", name: "姫芽自室" },
   { id: "29", name: "小鈴自室" },
+  { id: "31", name: "八重咲ステージ_with用" },
   { id: "32", name: "泉自室" },
   { id: "34", name: "セラス自室" },
 ];
 
-export const roomName = (id: string) => ROOMS.find((r) => r.id === id)?.name ?? storySet(id)?.name ?? id;
+/**
+ * The Fes×LIVE venues (2026-12-21): the masterdata's livelocations (names as the game has them) whose scene is exported,
+ * in its order. 13 (音楽堂撫子祭ライブステージ), 14 (徳光海岸) and 16 (ゆのくに天祥) have no export. Their surfaces are
+ * the concerts' lightbake shader, so they're drawn as the choreo viewer draws a venue (LiveVenue), still: the model
+ * alone in its own materials' values, the lighting the venue has with no show's timeline on it (the choreo viewer's
+ * look for a concert whose timelines no dump has), without moving lights, screens, effects or crowd.
+ */
+export const CONCERT_STAGES: { id: string; name: string }[] = [
+  { id: "01", name: "音楽堂ライブステージ" },
+  { id: "02", name: "金沢駅東広場(鼓門)" },
+  { id: "04", name: "卯辰山公園ふれあい広場ステージ" },
+  { id: "18", name: "音楽堂ライブステージ(秋装飾Ver)" },
+  { id: "19", name: "音楽堂ライブステージ(ハロウィン)" },
+  { id: "21", name: "金沢城公園特設ステージ" },
+  { id: "22", name: "音楽堂ライブステージ(プロジェクションマッピング)" },
+  { id: "23", name: "石川県立図書館特設ステージ" },
+  { id: "25", name: "音楽堂ライブステージ(冬装飾Ver)" },
+  { id: "26", name: "八重咲ステージ" },
+  { id: "30", name: "ドーム" },
+  { id: "33", name: "八重咲ステージ2504" },
+  { id: "35", name: "八重咲ステージ2506" },
+  { id: "36", name: "徳光海岸2508" },
+  { id: "37", name: "八重咲ステージ2510" },
+  { id: "38", name: "学校前2512" },
+  { id: "39", name: "八重咲ステージ2603" },
+];
+
+/** The room id for the live's own stage behind a performance (CharacterStage.setLiveStage; links say `room=live`). */
+export const LIVE_ROOM = "live";
+
+/** Whether a room is drawn as a venue (a concert stage, or 31, the concert stage's With×MEETS version). */
+export const concertStage = (id: string) => id === "31" || CONCERT_STAGES.some((r) => r.id === id);
+
+export const roomName = (id: string) => id === LIVE_ROOM ? "The live's stage" :
+  ROOMS.find((r) => r.id === id)?.name ?? CONCERT_STAGES.find((r) => r.id === id)?.name ?? storySet(id)?.name ?? id;
 
 /**
  * A story set by its link id: its prop id without "ppadv" (139_courtyard for ppadv139_courtyard; storySets.ts, from
@@ -265,8 +301,45 @@ export async function loadRoom(loader: GLTFLoader, id: string): Promise<THREE.Gr
   return gltf.scene;
 }
 
-/** Free a room's GPU memory: its geometry, materials and textures. */
+/**
+ * A concert stage as a room (CONCERT_STAGES, and 31): its venue drawn as the choreo viewer draws it, still (`make`:
+ * LiveSetting.makeVenue without a live), under a group of its own. Her feet go on the floor at her spot, or the nearest
+ * open floor the front camera sees her whole on (floorSpot), as for a story set; worked out on the model as it comes in,
+ * before its renderers are batched. The group's userData.venue is the venue (disposeRoom frees it).
+ */
+export async function loadConcertStage(
+  id: string,
+  make: (parent: THREE.Object3D, index: LiveIndex, hooks: Pick<VenueHost, "loaded">) => LiveVenue,
+): Promise<THREE.Group> {
+  const group = new THREE.Group();
+  group.name = `stage_${id}`;
+  // a venue without a live: no timelines, members or cameras
+  const index = { stage: `3d_stage_${id}`, timelines: [], members: [] } as unknown as LiveIndex;
+  let placed: boolean | null = null;
+  const venue = make(group, index, {
+    loaded: (scene) => {
+      const spot = floorSpot(scene, true);
+      placed = !!spot;
+      if (spot) scene.position.sub(spot);
+      scene.updateMatrixWorld(true);
+    },
+  });
+  group.userData.venue = venue;
+  venue.show(true);
+  if (!(await venue.whenSettled) || !placed) {
+    venue.release();
+    throw new Error(placed === false ? `no floor to stand on in 3d_stage_${id}` : `3d_stage_${id} didn't load`);
+  }
+  return group;
+}
+
+/** Free a room's GPU memory: its geometry, materials and textures (a concert stage's venue whole). */
 export function disposeRoom(room: THREE.Object3D) {
+  const venue = room.userData.venue as LiveVenue | undefined;
+  if (venue) {
+    venue.release();
+    delete room.userData.venue;
+  }
   room.traverse((o) => {
     const mesh = o as THREE.Mesh;
     if (!mesh.isMesh) return;

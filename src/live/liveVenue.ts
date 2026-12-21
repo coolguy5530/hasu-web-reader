@@ -72,6 +72,24 @@ function venuePaths(gltf: GLTF, nodes?: Map<THREE.Object3D, string>): Map<string
   return out;
 }
 
+/** Free a tree's geometry, materials and the textures they hold (as uniforms or as material maps). */
+function freeTree(root: THREE.Object3D) {
+  root.traverse((o) => {
+    const mesh = o as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    mesh.geometry?.dispose();
+    for (const m of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
+      if (!m) continue;
+      for (const v of Object.values((m as THREE.ShaderMaterial).uniforms ?? {})) {
+        const tex = v?.value as THREE.Texture | null;
+        if (tex?.isTexture) tex.dispose();
+      }
+      for (const v of Object.values(m)) if ((v as THREE.Texture | null)?.isTexture) (v as THREE.Texture).dispose();
+      m.dispose();
+    }
+  });
+}
+
 /** What the venue needs from the stage it's drawn on. */
 export interface VenueHost {
   readonly renderer: THREE.WebGLRenderer;
@@ -205,6 +223,9 @@ export class LiveVenue {
   plain = false;
   /** update() asked for another frame (a capture or a catch-up under way). */
   private again = false;
+  private settle: (loaded: boolean) => void = () => undefined;
+  /** Resolves once the model is in (true) or couldn't be (false), after show(true). */
+  readonly whenSettled = new Promise<boolean>((resolve) => (this.settle = resolve));
 
   constructor(
     private host: VenueHost,
@@ -301,7 +322,7 @@ export class LiveVenue {
         .then(async (gltf) => {
           await this.prepareVenue(gltf);
           await this.warm(gltf.scene); // with every set shown, so switching one in later doesn't stall
-          if (this.disposed) return;
+          if (this.disposed) return freeTree(gltf.scene); // let go of while it loaded: what the warm-up uploaded goes too
           this.venueSets = VenueSetSwitch.create(id, gltf.scene, this.index.timelines ?? []);
           this.venue = gltf.scene;
           this.host.parent.add(gltf.scene);
@@ -335,6 +356,7 @@ export class LiveVenue {
           this.venueSettled = true;
           this.applyVisible();
           this.host.settled?.();
+          this.settle(!!this.venue);
         });
     }
     this.applyVisible();
@@ -366,6 +388,8 @@ export class LiveVenue {
     this.venueFx?.dispose();
     this.crowdModel?.dispose();
     this.gobosModel?.dispose();
+    this.dmxRender?.dispose();
+    this.lighting?.dispose();
   }
 
   /**
@@ -379,20 +403,7 @@ export class LiveVenue {
     for (const r of roots) {
       if (!r) continue;
       r.removeFromParent();
-      r.traverse((o) => {
-        const mesh = o as THREE.Mesh;
-        if (!mesh.isMesh) return;
-        mesh.geometry?.dispose();
-        for (const m of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
-          if (!m) continue;
-          for (const v of Object.values((m as THREE.ShaderMaterial).uniforms ?? {})) {
-            const tex = v?.value as THREE.Texture | null;
-            if (tex?.isTexture) tex.dispose();
-          }
-          for (const v of Object.values(m)) if ((v as THREE.Texture | null)?.isTexture) (v as THREE.Texture).dispose();
-          m.dispose();
-        }
-      });
+      freeTree(r);
     }
     this.venue = null;
   }

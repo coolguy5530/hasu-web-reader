@@ -21,7 +21,7 @@ import { InspixBloom } from "./bloom";
 import type { RendererTrack, AvatarValues } from "./stageLighting";
 import { LiveVenue } from "./liveVenue";
 import {
-  AvatarTrackWriter, bindAvatarTrack, concertFaceShadow, useLiveLighting,
+  AvatarTrackWriter, LIGHT_GLOBALS, bindAvatarTrack, concertFaceShadow, useLiveLighting,
   type AvatarBinding,
   type MemberMaterialSlot,
 } from "./memberToon";
@@ -213,8 +213,6 @@ const TMP_V = new THREE.Vector3();
 const TMP_SPHERE = new THREE.Sphere();
 const TMP_MAT = new THREE.Matrix4();
 
-/** The toon shaders' light globals the songs' lighting tracks may change (lendRenderer puts them back). */
-const LIGHT_GLOBALS = ["_MainLightPosition", "_MainLightColor", "unity_SHAr", "unity_SHAg", "unity_SHAb"];
 
 interface Member {
   cid: number;

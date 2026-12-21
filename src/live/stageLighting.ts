@@ -1249,6 +1249,12 @@ export class StageLighting {
     }
   }
 
+  /** Free the textures the tracks swap in (a venue let go of while its stage stays: the character viewer's). */
+  dispose() {
+    for (const t of this.textures.values()) t.dispose();
+    this.textures.clear();
+  }
+
   /** Every material some timeline's renderer track drives (venueBatch.ts leaves them unbatched). */
   drivenMaterials(): Set<THREE.Material> {
     const out = new Set<THREE.Material>();

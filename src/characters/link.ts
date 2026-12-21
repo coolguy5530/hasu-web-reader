@@ -17,8 +17,9 @@ import { OWN_BACKGROUND } from "./ownPicture";
  *  x    the expression (its key without `expression_`); b=0 turns the blink off
  *  bg   the story background behind her (its number, 119 for story_bg_image_119), none, own (a picture of the
  *       viewer's own, kept in her browser: ownPicture.ts) or transparent (no background); without it the default
- *  room a With×MEETS room around the members instead of a picture (its scene's number, 03 for 部室), or a story set
- *       (its prop id without ppadv, 139_courtyard; room.ts)
+ *  room a With×MEETS room or a concert stage around the members instead of a picture (its scene's number, 03 for 部室,
+ *       26 for 八重咲ステージ), a story set (its prop id without ppadv, 139_courtyard; room.ts), or `live`: the live's own
+ *       stage behind a performance (the picture while none plays)
  *  fl   the floor's height (m), tilt forward and tilt to the side (degrees), to sit on the background's floor; level
  *       without it
  *  t    the motion clock (s); p=1 paused there
@@ -28,6 +29,7 @@ import { OWN_BACKGROUND } from "./ownPicture";
  *  cam  the view: target x,y,z, camera x,y,z, vertical field of view
  *  at   where she stands: x, z (m) and facing (degrees), and how high she's lifted (m) when she is
  *  fan=1  the fan cam (the game's idol camera on her) instead of a shot or view
+ *  lc   a performance's own camera instead of a shot or view: stream (the broadcast's switcher) or song (the song's camera)
  *  w    another member on the stage, one w each in the order they stand in the bar of faces: c~m~x~at~flags~t, her
  *       costume, story motion, expression and place as above (empty where she has none), flags "i" for i=0 and "b"
  *       for b=0, and her own motion clock (s) where p=1 (each member's runs on its own); the parameters above are the
@@ -64,10 +66,12 @@ export interface LinkState {
   locked: boolean;
   place: Place | null;
   fanCam: boolean;
+  /** The stream's or the song's own camera as the view, while a performance plays (liveSetting.ts). */
+  liveCam?: "stream" | "song" | null;
   expression: string | null;
   /** The story background (`story_bg_image_015`), or null for none. */
   background: string | null;
-  /** A With×MEETS room (`03`), which stands in for the background while it's on. */
+  /** A With×MEETS room (`03`), a concert stage or a story set, or `live` (the live's stage), which stands in for the background while it's on. */
   room: string | null;
   floor: Floor;
   blink: boolean;
@@ -107,10 +111,11 @@ export function parseLink(params: URLSearchParams): LinkState {
     live: live && (performance || others.some((o) => o.by !== null)) ? live : null,
     locked: params.get("lk") === "1",
     fanCam: params.get("fan") === "1",
+    liveCam: params.get("lc") === "stream" || params.get("lc") === "song" ? params.get("lc") as "stream" | "song" : null,
     place: parsePlace(params.get("at")),
     expression: params.get("x") ? `expression_${params.get("x")}` : null,
     background: parseBackground(params.get("bg")),
-    room: /^(\d\d|\d{3}_[a-z0-9_]+)$/.test(params.get("room") ?? "") ? params.get("room") : null,
+    room: /^(\d\d|\d{3}_[a-z0-9_]+|live)$/.test(params.get("room") ?? "") ? params.get("room") : null,
     floor: parseFloor(params.get("fl")),
     blink: params.get("b") !== "0",
     time: num("t"),
@@ -229,6 +234,7 @@ export function buildLink(s: LinkState, full: boolean): string {
     if (!s.repeat) q.push(["r", "0"]);
     if (s.place && (s.place.x || s.place.z || s.place.yaw || s.place.y)) q.push(["at", placeCode(s.place)]);
     if (s.fanCam) q.push(["fan", "1"]);
+    else if (s.liveCam) q.push(["lc", s.liveCam]);
     else if (s.shot) {
       q.push(["v", s.shot.shot]);
       if (s.shot.angle) q.push(["a", s.shot.angle]);

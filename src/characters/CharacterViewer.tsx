@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import {
   Aperture, Bookmark, Check, ChevronDown, Copy, Download, Focus, ImagePlus, Keyboard, Link2, Loader2, Lock, Move, Pause, Pencil, PersonStanding, Play, Plus, Repeat,
-  RotateCcw, Search, Share2, Shirt, Smile, Star, Trash2, Users, X,
+  RotateCcw, Search, Share2, Shirt, Smile, Star, Theater, Trash2, Users, X,
 } from "lucide-react";
 import { HomeLink } from "../components/HomeLink";
 import { useSideScrollRow } from "../components/scrollCarousel";
@@ -22,7 +22,8 @@ import { liveByChapter, type LiveSong } from "../live/setlist";
 import { dataUrl } from "../remoteAssets";
 import { BACKGROUNDS, DEFAULT_BACKGROUND, TOP_BACKGROUNDS, TRANSPARENT_BACKGROUND, UNITS, cardUrl, castMember, plateUrl, signatureOf, unitLogoUrl, type CastMember } from "./cast";
 import { buildLink, parseLink, type LinkState, type OtherMember } from "./link";
-import { ROOMS, storySetLinkId } from "./room";
+import { CONCERT_STAGES, LIVE_ROOM, ROOMS, storySetLinkId } from "./room";
+import type { LiveCamera } from "./liveSetting";
 import { STORY_SETS } from "./storySets";
 import { OWN_BACKGROUND, keepOwnPicture, ownPicture } from "./ownPicture";
 import { countBackground, countFail, countOwnUpload } from "./viewerReport";
@@ -168,6 +169,7 @@ const roomThumbUrl = (id: string) => assetUrl(`/assets/3d/room_thumbs/${id}.webp
 /** The Room section's tiles: the With×MEETS rooms, then the story's sets by kind (storySets.ts). */
 const ROOM_GROUPS: { label: string; rooms: { id: string; name: string }[] }[] = [
   { label: "With×MEETS", rooms: ROOMS },
+  { label: "Fes×LIVE stages", rooms: CONCERT_STAGES },
   ...[...new Set(STORY_SETS.map((x) => x.group))].map((g) => ({
     label: g,
     rooms: STORY_SETS.filter((x) => x.group === g).map((x) => ({ id: storySetLinkId(x), name: x.name })),
@@ -333,6 +335,8 @@ export default function CharacterViewer() {
   /** The lens keeps her size on the screen (a dolly zoom: CharacterStage.setLens), unless turned off (View). */
   const [keepSize, setKeepSize] = useState(() => localStorage.getItem("characters:keep-size") !== "0");
   const [fanCam, setFanCam] = useState(initial.fanCam);
+  /** A performance's own camera as the view (the stream's switcher, or the song's camera), while one plays. */
+  const [liveCam, setLiveCam] = useState<LiveCamera | null>(initial.liveCam ?? null);
   const [motionLabel, setMotionLabel] = useState("");
   const audioRef = useRef<HTMLAudioElement>(null);
   const [expression, setExpression] = useState<string | null>(initial.expression);
@@ -548,6 +552,10 @@ export default function CharacterViewer() {
       setFanCam(on);
       if (on) setFraming({ shot: null, angle: null }); // its own shot: none of the View panel's is on
     };
+    s.onLiveCamera = (mode) => {
+      setLiveCam(mode);
+      if (mode) setFraming({ shot: null, angle: null });
+    };
     // the other members a link (or the scene come back to) brings, in their order, each set up while she's the one
     // chosen; then the chosen one, whom the page's own state is about. (A hot reload remakes the stage from the link.)
     records.current.clear();
@@ -591,6 +599,8 @@ export default function CharacterViewer() {
     // a shot is fitted once she's on, to this screen; an exact view goes in as it is
     if (initial.shot) s.frame(initial.shot.shot, initial.shot.angle);
     else if (initial.view) s.setView(initial.view);
+    // (it waits for the link's performance)
+    if (initial.liveCam && initial.performance) s.setLiveCamera(initial.liveCam);
     setMembers(list);
     setSelId(chosen);
     // (the places are the link's: the group's formation doesn't move them the first time)
@@ -689,9 +699,10 @@ export default function CharacterViewer() {
         const at = g.at ?? (ids.some(sameSong) ? stage.time : takeLinkTime());
         // several: each where her recording puts her on the stage, round the stand of one already in the formation
         // (else the stage's middle), as LiveStage places them; alone: round her own spot, as before
-        const centred = ids.length > 1;
+        // (and alone, with the live's stage or camera on: they're in the stage's own space, from its middle)
+        const centred = ids.length > 1 || liveSetRef.current;
         const inFormation = ids.find((id) => stage.performanceOf(id)?.live === info && stage.performanceOf(id)!.centred);
-        const stand = (inFormation && stage.placeOf(inFormation)) || { x: 0, z: 0, yaw: 0, y: 0 };
+        const stand = (!liveSetRef.current && inFormation && stage.placeOf(inFormation)) || { x: 0, z: 0, yaw: 0, y: 0 };
         const keep = keepPlaces.current;
         keepPlaces.current = false;
         for (const id of ids) {
@@ -829,15 +840,49 @@ export default function CharacterViewer() {
     if (stage && worn) void stage.show(worn);
   }, [stage, worn]);
 
-  useEffect(() => stage?.setBackground(room ? null : background === OWN_BACKGROUND ? own : background), [stage, background, room, own]);
+  // the live's stage stands in for the picture only while a performance plays
+  const roomShown = room === LIVE_ROOM ? !!liveOn : !!room;
+  useEffect(() => stage?.setBackground(roomShown ? null : background === OWN_BACKGROUND ? own : background), [stage, background, roomShown, own]);
+  useEffect(() => stage?.setLiveStage(room === LIVE_ROOM), [stage, room]);
+  // the performance over: the live's stage goes (its venue is freed) and the picture comes back
+  const hadLive = useRef(false);
+  useEffect(() => {
+    if (hadLive.current && !liveOn && room === LIVE_ROOM) setRoom(null);
+    hadLive.current = !!liveOn;
+  }, [liveOn, room]);
+  // the live's stage loading: its tile's spinner
+  useEffect(() => {
+    if (!stage || room !== LIVE_ROOM || !liveOn) return;
+    setRoomLoading(stage.liveStageLoading ? LIVE_ROOM : null);
+    const timer = window.setInterval(() => setRoomLoading(stage.liveStageLoading ? LIVE_ROOM : null), 300);
+    return () => {
+      window.clearInterval(timer);
+      setRoomLoading(null);
+    };
+  }, [stage, room, liveOn]);
+  // the live's stage and cameras are in the stage's own space: whoever dances stands in its formation from its middle
+  const liveSet = room === LIVE_ROOM || liveCam !== null;
+  const liveSetRef = useRef(liveSet);
+  liveSetRef.current = liveSet;
+  useEffect(() => {
+    if (!stage || !liveSet || !liveOn) return;
+    for (const m of membersRef.current) {
+      const p = stage.performanceOf(m.id);
+      if (!p || p.live !== liveOn.info || (p.centred && isOrigin(stage.placeOf(m.id)))) continue;
+      p.centred = true;
+      stage.setPlaceOf(m.id, { x: 0, z: 0, yaw: 0, y: 0 });
+    }
+    setPlaced((n) => n + 1); // the address bar's places
+  }, [stage, liveSet, liveOn]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!stage) return;
     let live = true;
-    setRoomLoading(room);
-    void stage.setRoom(room).then((ok) => {
+    const id = room === LIVE_ROOM ? null : room;
+    setRoomLoading(id);
+    void stage.setRoom(id).then((ok) => {
       if (!live) return;
       setRoomLoading(null);
-      if (!ok && room) {
+      if (!ok && id) {
         countFail("room");
         setToast("Couldn't load this room");
         setRoom(null);
@@ -893,6 +938,7 @@ export default function CharacterViewer() {
     repeat: stage?.repeat ?? true,
     shot: stage?.shot ?? null,
     fanCam,
+    liveCam,
     view: stage?.getView() ?? null,
     ...othersState(),
   });
@@ -1233,6 +1279,7 @@ export default function CharacterViewer() {
   const applyFov = (next: number, keep = keepSize) => {
     setFov(next);
     stage?.setFanCam(false); // a lens of your own leaves the fan cam, as a shot or an angle does
+    stage?.setLiveCamera(null); // and the live's camera
     stage?.setLens(next, keep);
   };
 
@@ -1486,6 +1533,10 @@ export default function CharacterViewer() {
                   if (id) countBackground("room");
                   setRoom(id);
                 }}
+                liveOn={!!liveOn}
+                liveCams={liveOn ? stage?.liveCameras ?? null : null}
+                liveCam={liveCam}
+                onLiveCam={(mode) => stage?.setLiveCamera(mode)}
                 onMatchPicture={background && background !== TRANSPARENT_BACKGROUND ? () => {
                   setMatching({ floor, fov });
                   setPanel(null);
@@ -1785,6 +1836,9 @@ function PlayBar({ elRef, stage, visible, label, title, centre, bottom, fanCam, 
     </div>
   );
 }
+
+/** A place at the stage's middle, facing front, on the floor. */
+const isOrigin = (p: Place | null) => !!p && !p.x && !p.z && !p.yaw && !p.y;
 
 /** Choices in one row, the picked one filled in her colour (shots, angles, sizes, Hers / All). */
 function Segmented<T extends string | number>({ options, value, onChange, cols }: {
@@ -2513,7 +2567,12 @@ function FacePanel({ stage, ready, worn, expressions, current, blink, recorded, 
   );
 }
 
-function ViewPanel({ framing, fov, keepSize, onKeepSize, background, own, floorGrid, floor, room, roomLoading, onFrame, onFov, onBackground, onOwnPicture, onReset, onFloorGrid, onResetPlace, onFloor, onRoom, onMatchPicture, many, locked, onLock, dancing, onLineUp }: {
+function ViewPanel({ framing, fov, keepSize, onKeepSize, background, own, floorGrid, floor, room, roomLoading, onFrame, onFov, onBackground, onOwnPicture, onReset, onFloorGrid, onResetPlace, onFloor, onRoom, onMatchPicture, many, locked, onLock, dancing, onLineUp, liveOn, liveCams, liveCam, onLiveCam }: {
+  /** A performance plays: the live's own stage can stand behind it, and its cameras (where it has them) be the view. */
+  liveOn: boolean;
+  liveCams: { stream: boolean; song: boolean } | null;
+  liveCam: LiveCamera | null;
+  onLiveCam: (mode: LiveCamera | null) => void;
   /** Others on the stage (a shot of everyone, Line up), places locked, several dancing a live (its formation places them). */
   many: boolean;
   locked: boolean;
@@ -2623,6 +2682,20 @@ function ViewPanel({ framing, fov, keepSize, onKeepSize, background, own, floorG
         <h3 className="mb-1.5 text-xs font-semibold">Angle</h3>
         <Segmented options={ANGLE_LABELS} value={framing.angle} onChange={(a) => onFrame(framing.shot, a)} cols={4} />
       </div>
+      {/* a performance's own cameras, where the live has them: the stream's switcher, the song's own camera */}
+      {liveCams && (liveCams.stream || liveCams.song) && (
+        <div>
+          <h3 className="mb-1.5 text-xs font-semibold">Live camera</h3>
+          <Segmented
+            options={[
+              ...(liveCams.stream ? [{ id: "stream" as const, label: "Stream" }] : []),
+              ...(liveCams.song ? [{ id: "song" as const, label: "Song" }] : []),
+            ]}
+            value={liveCam}
+            onChange={(m) => onLiveCam(liveCam === m ? null : m)}
+          />
+        </div>
+      )}
       <div>
         <h3 className="mb-1.5 flex text-xs font-semibold">
           <span className="flex-1">Lens</span>
@@ -2663,8 +2736,18 @@ function ViewPanel({ framing, fov, keepSize, onKeepSize, background, own, floorG
       )}
       <div>
         <h3 className="mb-1.5 text-xs font-semibold">Room</h3>
-        <p className={`mb-1.5 text-xs ${SOFT_TEXT}`}>The With×MEETS rooms and the story's sets, in 3D around her.</p>
+        <p className={`mb-1.5 text-xs ${SOFT_TEXT}`}>The lives' stages and rooms and the story's sets, in 3D around her.</p>
         <div className="space-y-3">
+          {liveOn && (
+            <button
+              onClick={() => onRoom(room === LIVE_ROOM ? null : LIVE_ROOM)}
+              aria-pressed={room === LIVE_ROOM}
+              className={`flex min-h-[44px] w-full items-center gap-2 rounded-lg px-3 text-sm font-medium ${room === LIVE_ROOM ? "bg-game-slate text-white" : "bg-game-pale text-game-accent hover:bg-[#e3f0ff]"}`}
+            >
+              {roomLoading === LIVE_ROOM ? <Loader2 size={16} className="animate-spin motion-reduce:animate-none" aria-label="Loading" /> : <Theater size={16} aria-hidden />}
+              The live's stage
+            </button>
+          )}
           {ROOM_GROUPS.map((g) => (
             <div key={g.label}>
               <h4 className={`mb-1 text-xs ${SOFT_TEXT}`}>{g.label}</h4>
