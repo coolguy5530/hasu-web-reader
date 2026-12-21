@@ -70,7 +70,7 @@ which fills the screen; `backgroundClickAreaLeft/Right` switch gachas). `src/gac
   280 × 280 sphere or money-card base, the pack picture, the 「1回引く!」 title sprite, the price pill) with their pops
   (`PopId` in the price tables: 101 「毎日4時にリセット」, 201 「SR以上1枚確定」, 301 「UR1枚確定」), the paid-only
   banners' own button picture (`LimitedPaidButtonDesignType`: `image_limited_paid_gacha_button_00n`), ガチャ詳細 /
-  ガチャ履歴, the time pill (the end, Japan time; the game's exact format wasn't traced), the points row. The result: the cards in two staggered rows of five (or one at (0, 155)), each its
+  ガチャ履歴, the time pill (「{start} 〜 {end}」 and 「まで」, local time, since 2026-12-20: `GachaTopUI.SetGachaTimeText`), the points row. The result: the cards in two staggered rows of five (or one at (0, 155)), each its
   middle-vertical art in its rarity frame (`image_card_frame_small_<rarity>_<style>`: carddatas `Style`, column 8,
   picks it, as BR has only frames 02/04 and styles 2/4), NEW, the 解放Pt. and coin strips, the points before → after,
   次へ to the gift bonus, and OK / もう1回引く. The gift bonus (2026-12-19) is the game's: one icon per card where its card was (GroupGachaBonusItemMultiple, 180-unit cells, x −390 … 390, y +300 / −100; a single pull's 188 cell at the centre), each the item's `icon_item_<id>` inset 6.25 % in its rarity's `icon_itemframe_item_<r>`, its rank's `ui_gacha_icon_giftbonus_<1–6>` badge (1等–6等) over the top edge and its ×N in the sliced `ui_itemlist_base_blue` pill (GachaGiftBonusIcon.Initialize 0x4BBF68C). The items are `items.tsv` rows matched by name (47); the rank comes from the rates. The icons are read by name from the newer of the dump's two `item` atlases (the bundle index keeps the older). The screen comes
@@ -79,7 +79,9 @@ which fills the screen; `backgroundClickAreaLeft/Right` switch gachas). `src/gac
   2026-12-18 after the strip over the full-screen banner "looks terrible" there. In canvas units, scaled by height:
   the header (`title_bg` sliced, home, 「ガチャ」, the SIsCa pill, then the list and menu buttons), the time pill
   (shrunk to fit beside ガチャ詳細 / ガチャ履歴 at top 130, right 30 on a narrow screen), the 1440 × 2020 background
-  centred 70 lower, the select buttons at bottom 447, the points row (scaled down to fit a 320 px screen), and the
+  centred 70 lower, the select buttons at bottom 447, the points row (scaled down to fit a 320 px screen; with both rows, 1050318's
+exchange and prizes, the game's 170 units centred at 375 ran 13 over the buttons and 6 over the carousel on a phone, so
+since 2026-12-21 the pair is scaled into the gap between them, 6 clear of each), and the
   banner carousel (`GachaBannerCarouselView`) in its 280-high footer at bottom 16. The carousel follows the prefab:
   `cellInterval` 0.37, `scrollOffset` 0.5, a 0.3 s snap, and each cell (576 × 202) on `GachaBannerCell`'s clip at its
   place p across the view: scale 0.8 + 0.2·w, alpha 0.5 + 0.5·w with w = (1 − cos 2πp) / 2, anchored at x = p with
@@ -265,6 +267,19 @@ cards in the rates, 24.9 MB). The card id is the series' first card (catalog `c`
 card list, the card page's strip and the viewer's thumbnail show it, as the game's list shows a card at its training
 stage (and the corner's AP is the last stage's); the result, the top screen and the exchange keep the untrained art,
 which is what a pull gives. 549, 48 MB, uploaded 2026-12-19. A few are the game's own sideways crops of a landscape art (1011501).
+
+**Sheets for the result's small sprites** (2026-12-21, fewer requests a pull): the CardView corner's AP digits come
+from each mood's whole TMP sprite sheet, as the game keeps them (`skill/ap_<mood>.webp`, 480 × 48: digit d at x = 48 d,
+checked against `spriteasset_card_view_num_card_ap_<mood>`'s glyph table; `export_gacha_art.py --set apsheet`), and the
+gift bonus's four rarity frames and six rank badges from one sheet (`item/gift_sheet.webp`, 1024 × 360, frames 256 × 256
+along the top, badges 140 × 104 under them; `--set giftsheet`); `src/gacha/sheets.ts` draws each as a CSS background at
+its place. The single files (`skill/ap_<mood>_<d>.webp`, `item/frame_<r>.webp`, `item/grade_<g>.webp`) stay for pages
+that haven't updated and the select tickets' list. A seeded 10-pull on banner 1050401 fetched the numbers in the PR
+(#156; requests and bytes before / after).
+
+**Escape** (the game's Back) goes through one stack for every gacha popup and screen (`src/gacha/escape.ts`,
+2026-12-21; three ways before): a press closes only the most recently opened popup, the card viewer over a list or a
+result included, and the page's own "close the dialog" is a base entry below every popup.
 
 ## Shared links
 
@@ -462,10 +477,12 @@ times, unlike the strip's April-to-March dividers).
 `.inspect-tmp/gacha156/pjsk-loading.md`), which never downloads during a pull, and Link! Like!'s, which fetches the
 result cards' art after the purchase, before the animation: the animation's code and shared files (the scene, its
 particles, the sprites' sizes, the sound list, the card back) load when the browser is idle once the page is up; the
-banner's pack sprites when its confirm opens; every pulled card's art and info plate, and a UR / LR card's cut-in
+banner's pack sprites when its confirm opens; every pulled card's info plate and, for a card that turns its face up
+(one without a get movie; since 2026-12-21 a movie card's full art isn't loaded at all, its front gets the card back),
+its full art, and a UR / LR card's cut-in
 background, unit logo and get movies (intro and loop, downloaded whole and played from memory as blob URLs), plus the SEs, the cards' voices and the start and result BGMs when the sound is on, and (since 2026-12-20: the result
 sat on its loading pill while it fetched them) the result screen's files: each card's portrait art, frame, skill icon
-and AP digits, its gift's icon, frame and rank badge, and the screen's sprites, all before the pull starts (`loadPull`, since 2026-12-19 at the user's request: as Link! Like! downloads the result's files right after the purchase, before the animation), behind the white loading screen and its pill. Measured on a production build at 4 Mbps: a single pull ready in 3.5 s, a 10-pull with a UR in 12.8 s, and no wait during the pull after that. The SEs and the pulled cards' voices are fetched at the same time. A movie that won't load
+and its mood's AP digit sheet, its gift's icon and the gift sheet (frames and rank badges), and the screen's sprites, all before the pull starts (`loadPull`, since 2026-12-19 at the user's request: as Link! Like! downloads the result's files right after the purchase, before the animation), behind the white loading screen and its pill. Measured on a production build at 4 Mbps: a single pull ready in 3.5 s, a 10-pull with a UR in 12.8 s, and no wait during the pull after that. The SEs and the pulled cards' voices are fetched at the same time. A movie that won't load
 doesn't stall the pull: a failed intro counts as ended, a failed loop leaves the scene showing; a missing voice is
 silence on the same timing. Measured 2026-12-18 on the dev server: the pack's 22 files before the pull, the ten cards'
 files 35 ms after it, a UR intro 53 ms after it.
