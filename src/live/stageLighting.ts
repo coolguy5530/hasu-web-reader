@@ -528,7 +528,7 @@ export function copyGlassMaterial(m: THREE.ShaderMaterial, probe: ReflectionProb
 export const FIXTURE_HOUSING_SHADER = "Shader Graphs/RS_Fixture2504";
 /** Is this exported venue material RS_Fixture2504 (the light fixtures' bodies on stages 33 and 35–39)? */
 export function isFixtureHousing(src: THREE.Material): boolean {
-  return (src.userData.unityShader ?? "") === FIXTURE_HOUSING_SHADER && !!(src.userData.unity as UnityMaterial | undefined)?.floats;
+  return (src.userData.unityShader ?? "") === FIXTURE_HOUSING_SHADER && hasSlots(src, ["_Texture2D"]);
 }
 
 const FIXTURE_HOUSING_FRAG = /* glsl */ `
@@ -542,7 +542,7 @@ varying vec3 vWorldNormal;
 void main() {
   // V towards the camera (its forward axis for an orthographic one, as the program's unity_OrthoParams test)
   vec3 v = isOrthographic ? normalize(vec3(viewMatrix[0][2], viewMatrix[1][2], viewMatrix[2][2])) : normalize(cameraPosition - vWorldPos);
-  float rim = exp2(log2(1.0 - clamp(dot(normalize(vWorldNormal), v), 0.0, 1.0)) * uFresnelPower);
+  float rim = exp2(log2(max(1.0 - clamp(dot(normalize(vWorldNormal), v), 0.0, 1.0), 1e-6)) * uFresnelPower); // log2(0) is undefined in GLSL ES
   gl_FragColor = vec4(uBaseColor.rgb * texture2D(uTex, vUv0).rgb + uRimColor * rim, 1.0);
 }`;
 

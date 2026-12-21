@@ -1126,7 +1126,9 @@ at the ±0.35 rad clamp and the eyes looked to one side). The live timelines fro
   bodies, 0.118 on stage 38's material, with a faint blue rim). Exports from before 2026-12-20 still flag it additive;
   the viewer goes by the shader. The Buds' timelines set the material's `_BaseColor` through one blinder
   (`Mole_SUS_5_305`, a shared-material track: every body on the stage follows it once renderers.json has the `shared`
-  flag).
+  flag). The bodies under a head's pan / tilt transforms move with the cues, so the DMX renderer draws them in its
+  per-frame occluder depth rather than the receivers' (redrawn only when the view changes): pools don't land on a
+  moving head's own body, which the game's would.
 - **The beach's sea, its reflection and the moons** (`stageLighting.ts` `createOceanMaterial`,
   `createUnlitGraphMaterial`): `RS_Ocean` builds its normal from the tangent frame alone (tangent-space z
   dropped) and `Kaigan_Sea` has no tangents. A mesh without them gets **TANGENT (1, 0, 0, 1)** (and NORMAL
