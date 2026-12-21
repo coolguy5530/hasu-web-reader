@@ -3439,7 +3439,7 @@ export class LiveStage {
         if (rig.pjsk) rig.pjsk.model.visible = shown;
         this.placeItems(m, rig, t, shown);
         if (this.cullMembers && shown) this.memberBounds(m, rig, pose, rig.model);
-        if (m.shadow && shown && footShadowOn(m.shadowChanges, t)) this.placeShadow(m, rig, entry);
+        if (m.shadow && shown && footShadowOn(this.lighting?.footShadowChanges(m.cid, m.shadowChanges) ?? m.shadowChanges, t)) this.placeShadow(m, rig, entry);
       }
       this.drawSkeleton(m, rig, pose, m.visible && !rig.model); // stands in until her model loads
       m.active = rig;

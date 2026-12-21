@@ -62,6 +62,10 @@ BGP's Curtain_Yaezaki/Sc_bg038_ShadowWall and Sc_bg039_props/Densyoku_Flower, Th
                    3 LeaveAsIs), "window": [start, end | null] (the span the sub-timeline plays in)}]
 The DMX fixtures' parts under such a path are also in dmx.json's activations (export_live_dmx.py).
 
+A timeline's "footShadows" are its FootShadowActivationTracks (one timeline in the dump, BGP's Overture), which switch
+the listed members' foot shadows (see export_foot_shadow):
+  "footShadows": [{"characters": [ids], "clips": [[start, end]], "post": m_PostPlaybackState, "window": [start, end | null]}]
+
 Usage (main checkout's uv environment):
   uv run python -I scripts/export_live_lighting.py public/assets/live/fes-20260330
 The dump is untrusted input: always run with `python -I`.
@@ -376,13 +380,29 @@ def export_activation(tt: dict, offset: float, begin: float, end: float) -> dict
             "window": [r6(begin), r6(end) if math.isfinite(end) else None]}
 
 
+def export_foot_shadow(tt: dict, offset: float, begin: float, end: float) -> dict:
+    """An Inspix.Timeline.Avatar.FootShadowActivationTrack (an ActivationTrack subclass). Its mixer
+    (FootShadowActivationMixerBehaviour.ProcessFrame 0x50145D0 -> UpdateShadowActive 0x501472C) calls each listed member's
+    IFootShadowManipulator.SetVisible(any clip with weight > 0) every frame, whatever the clips' isActive says: shown
+    inside the clips, hidden outside them, hidden throughout with no clips. OnPlayableDestroy (0x50143D8) with
+    m_PostPlaybackState 2 (Revert) calls SetVisible(true) for every one; the other states leave them. SetVisible
+    (FootShadowManipulator 0x4FD82E8) writes the same isVisible property as the recording's commands."""
+    clips = sorted([r6(max(offset + c["m_Start"], begin)), r6(min(offset + c["m_Start"] + c["m_Duration"], end))]
+                   for c in tt.get("m_Clips", []) if offset + c["m_Start"] < end)
+    return {"characters": list(tt.get("characterIds", [])), "clips": [c for c in clips if c[1] > c[0]],
+            "post": tt.get("m_PostPlaybackState", 3), "window": [r6(begin), r6(end) if math.isfinite(end) else None]}
+
+
 def export_timeline(index: UA.BundleIndex, container: str, textures: dict) -> dict:
     env, _ = index.load_closure(container)
     rd = TimelineReader(env)
-    tracks, probes, activations = [], [], []
+    tracks, probes, activations, foot_shadows = [], [], [], []
     bound = prefab_bound(env, rd)
     for (tl_tt, offset, end), begin in zip(rd.sub_timelines(), rd.begins):
         for o, tt in rd.tracks(tl_tt):
+            if rd.script(o) == "FootShadowActivationTrack":
+                foot_shadows.append(export_foot_shadow(tt, offset, begin, end))
+                continue
             if rd.script(o) == "ActivationTrack":
                 if o.path_id not in bound and not tt.get("m_Name", "").startswith("Root/"):
                     activations.append(export_activation(tt, offset, begin, end))
@@ -401,6 +421,8 @@ def export_timeline(index: UA.BundleIndex, container: str, textures: dict) -> di
         out["probes"] = probes
     if activations:
         out["activations"] = activations
+    if foot_shadows:
+        out["footShadows"] = foot_shadows
     return out
 
 

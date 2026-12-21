@@ -71,10 +71,24 @@ export interface ProbeTrack {
   clips: [number, number, number | number[], number, number, number, number][];
 }
 
+/**
+ * A FootShadowActivationTrack (export_live_lighting.py "footShadows"): while its sub-timeline plays (window, seconds
+ * into the segment; null = to its end) the members' foot shadows show only inside the clips; post 2 (Revert) shows
+ * them all once the segment ends.
+ */
+export interface FootShadowTrack {
+  characters: number[];
+  clips: [number, number][];
+  post: number;
+  window: [number, number | null];
+}
+
 export interface RenderersJson {
   format: string;
   textures: Record<string, string>;
-  timelines: Record<string, { tracks: RendererTrack[]; probes?: ProbeTrack[]; activations?: ActivationJson[]; standIn?: string }>;
+  timelines: Record<string, {
+    tracks: RendererTrack[]; probes?: ProbeTrack[]; activations?: ActivationJson[]; footShadows?: FootShadowTrack[]; standIn?: string;
+  }>;
   /** The timeline whose venue lighting segments without their own use (export_live_lighting.py --fallback). */
   fallback?: string;
 }
@@ -1349,6 +1363,43 @@ export class StageLighting {
       if (!act) continue;
       out = (ci >= 0 ? mixVector(act.a[2][ci], act.c?.[2][ci], act.w) : mixFloat(act.a[3][fi], act.c?.[3][fi], act.w)) ?? out;
     }
+    return out;
+  }
+
+  private shadowChanges = new Map<number, [number, number][]>();
+
+  /**
+   * A member's foot shadow on/off changes (footShadow.ts footShadowOn) with the timelines' FootShadowActivationTracks
+   * in: inside a track's window its clips decide, every frame, over the recording's commands (both go through
+   * FootShadowManipulator.SetVisible / isVisible), and a Revert track shows the shadow when its segment ends, until the
+   * recording's next command. `recorded` is index.json's footShadow.
+   */
+  footShadowChanges(cid: number, recorded: [number, number][] | undefined): [number, number][] | undefined {
+    const cached = this.shadowChanges.get(cid);
+    if (cached) return cached;
+    let out = recorded;
+    this.segments.forEach((seg, i) => {
+      const end = this.segments[i + 1]?.start ?? Infinity;
+      for (const tr of seg.fallback ? [] : (this.data.timelines[seg.timeline]?.footShadows ?? [])) {
+        if (!tr.characters.includes(cid)) continue;
+        const w0 = seg.start + tr.window[0], w1 = Math.min(end, tr.window[1] === null ? end : seg.start + tr.window[1]);
+        if (!(w1 > w0)) continue;
+        const writes: [number, number][] = [[w0, 0]];
+        for (const [a, b] of tr.clips) {
+          const s0 = Math.max(w0, seg.start + a), s1 = Math.min(w1, seg.start + b);
+          if (s1 > s0) writes.push([s0, 1], [s1, 0]);
+        }
+        if (writes.length > 1 && writes[1][0] === w0) writes.shift();
+        const after = tr.post === 2 && Number.isFinite(end) ? [[end, 1] as [number, number]] : [];
+        out = [
+          ...(out ?? []).filter(([at]) => at < w0),
+          ...writes,
+          ...after,
+          ...(out ?? []).filter(([at]) => at >= (after.length ? end : w1)),
+        ];
+      }
+    });
+    if (out) this.shadowChanges.set(cid, out);
     return out;
   }
 
