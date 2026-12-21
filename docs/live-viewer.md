@@ -1108,8 +1108,16 @@ at the ±0.35 rad clamp and the eyes looked to one side). The live timelines fro
   diagnostics list them as "venue parts not drawn"). `uv run python -I scripts/audit_live_shaders.py
   <dir with stage/ prop/ item/> --unported` lists what still needs a port. As of 2026-12-10: URP Lit
   (s32's floor, the hall's front tables on 01/18, penlight holders; items' glasses lenses and props
-  still draw it flat), `RS_Shadow_Alpha` (38/39 curtain shadows), `RS_Kirakira_Byoubu_2510` (37's
-  folding screens), URP Particles/Unlit, `RS_VertexWind` (02's tanzaku) and `RS_Cutout*` (04).
+  still draw it flat), `RS_Kirakira_Byoubu_2510` (37's folding screens), URP Particles/Unlit, `RS_VertexWind`
+  (02's tanzaku) and `RS_Cutout*` (04).
+- **Painted shadows** (`RS_Shadow_Alpha`, `stageLighting.ts` createShadowAlphaMaterial, 2026-12-20; left out as unported
+  before): The Buds' curtain, pillar and school-building shadows (`Sc_bg038_CurtainShadow/curtain_L/R`,
+  `Sc_bg038_PillarShadow`, `Sc_bg038_kousyaShadow`) and BGP's curtain shadows (`Sc_bg039_CurtainShadow`). From the
+  forward program (5.1.0 iOS bundle): unlit, `_BaseMap`(uv0) × `_BaseColor`, the colour × `_Multiply` (2 on all
+  three materials); its m_State is Blend SrcAlpha OneMinusSrcAlpha, ZWrite Off, Cull Back whatever the materials'
+  leftover `_SrcBlend` / `_ZWrite` say. The Buds' renderer tracks set `_BaseColor` in all 13 timelines (and
+  `_BaseColor_intensity`, which the program doesn't read); BGP's have none. Drawn with the transparents, so after the
+  DMX pools, as the game's BeforeRenderingTransparents pools come before its transparent queue.
 - **The beach's sea, its reflection and the moons** (`stageLighting.ts` `createOceanMaterial`,
   `createUnlitGraphMaterial`): `RS_Ocean` builds its normal from the tangent frame alone (tangent-space z
   dropped) and `Kaigan_Sea` has no tangents. A mesh without them gets **TANGENT (1, 0, 0, 1)** (and NORMAL
