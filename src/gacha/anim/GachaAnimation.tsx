@@ -507,7 +507,7 @@ export function GachaAnimation({ bannerId, cards, index, ownedBefore, t: s, onDo
         // purchase, before the animation): the scene's parts above, and every card's art, movies and sounds (loadPull,
         // weighted as PULL_WEIGHT of the scene's parts, being most of the bytes); a bar with what has arrived
         const audio = gachaSound.on
-          ? [bgmPath(pullBgm), ...SES.map(sePath), ...[...new Set(cards.map((c) => c.series))].flatMap((sr) => [voicePath(sr, 1), voicePath(sr, 2)])]
+          ? [bgmPath(pullBgm), bgmPath("bgm_gacha_result_0001"), ...SES.map(sePath), ...[...new Set(cards.map((c) => c.series))].flatMap((sr) => [voicePath(sr, 1), voicePath(sr, 2)])]
           : [];
         let done = 0;
         let pullShare = 0;
