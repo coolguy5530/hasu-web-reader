@@ -606,6 +606,13 @@ and 3.9 s on a cold load (the stage gate's wait). A voice that hasn't started af
   playback of that cue **linearly** from its volume to `volume` over `sec` (`SoundManager.DOFade`'s coroutine,
   0x41967DC: `Time.deltaTime` steps, held while the source is paused), or sets it at once for 0 s. The volume is
   absolute, like `BGM再生`'s. A cue that isn't playing is left alone (the build warns and skips it).
+- `[BGM停止 <acb> <cue> <sec>]` (`BgmStopCommand.DoExecute` 0x412F788; 1,069 uses, 1,055 with a time, mostly 2–6 s):
+  `StorySoundManager.StopBgm` (0x4164B7C) → `SoundManager.FadeOut` (0x4191974), which runs the same `DOFade` as
+  `BGMボリューム変更` (linear, from where the volume is) to 0 over `sec`, and stops the playback when it's done
+  (`CriAtomExPlayback.Stop`, its onFinish 0x4196738); at once for 0 s. `AudioMixer.stopBgm` does that (since 2026-12-21,
+  #325; the reader stopped the music at once before). A stop with a line's message is scheduled at offset 0 (the build
+  adds it to the line's events when it has a time and no `BGM再生` follows in the moment), so reading on the music fades
+  out with the line, and a fade still running into the next line runs on; a jump lands on the line's silence.
 - `[SEボリューム変更 <cue> <volume> <sec>]` (`SeVolumeChangeCommand.DoExecute` 0x4140AB8; 4 uses, all ambience beds):
   `ChangeVolume(SE, cue, volume, sec, playedTime)` (0x4164EEC), the same fade.
   The build keeps both as timed fields (`audio.bgmVolume`, a bed's volume): a line opening with a fade starts from the
@@ -1146,7 +1153,7 @@ the capture; an earlier capture of the two lead-ins that capture twice is posed 
 fade up from black shows Kozue's eyes on the old point for 0.5 s, then the second capture turns them; 10250104 line 333's
 first is under black), then the text and voice; Next skips it to the text. On a part's last line, Next (enabled while its
 closing is to come) and auto mode (after the line's auto wait) play its `postEvents` the same way: the page cleared, the
-subtitles gone with it, the BGM stopped (at once: no `BGM停止` fade-out is played yet, #325) and the fade to black; then the part has ended (Next is off again; Prev and the
+subtitles gone with it, the BGM faded out and the fade to black; then the part has ended (Next is off again; Prev and the
 slider still work). The subtitles under a novel line carry
 only its translation (the Japanese is on the page), and nothing for 102-ep501, which has no translation (Hasu-KO has no
 page for it, 404 on 2026-12-16, and Idol Story and Riimuda don't cover 102期); 105-ep5-part7 has Riimuda's English. An

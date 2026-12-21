@@ -310,9 +310,6 @@ Other sessions have these. Check before starting something that overlaps.
   105-ep6-part2's 屋外夕方 matches within 3 levels, so it's specific to this scene; not looked into further.
 - **Novel mode: no English for 102期** (#129) ("Novel mode" in `docs/story-reader.md`, #98, #128): no translation of *Shades
   of Stars* (`10250101`–`10250108`: Hasu-KO 404s, Idol Story and Riimuda don't cover it).
-- **[BGM停止]'s fade-out isn't played** (#325) (2026-12-20, found with #128): 1,055 of the 1,069 `BGM停止` give a fade time
-  (2–3 s at most part ends, the novel parts' closings too); the build keeps it (`fadeSec`), but `AudioMixer.syncBgm(null)`
-  stops the music at once. Read the game's BGM stop for the curve, then fade it out.
 - **A gaze set by an angle should stay on the game's point** (#326) (2026-12-20, found with #128; "Novel mode" in
   `docs/story-reader.md`): `SetLookAtAngle` fixes a world point and nothing recomputes it, but `storyLookAt.ts` recomputes it
   from her current place every frame, so after a turn or move her eyes keep their angle to her body (7,279 turns or moves

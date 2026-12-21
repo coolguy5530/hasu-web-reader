@@ -3717,8 +3717,10 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
         case "novel_clear":
           setNovelView((v) => (v.cleared ? v : { ...v, cleared: true }));
           break;
-        case "bgm_play":
         case "bgm_stop":
+          audioMixer.stopBgm(Number(ev.fadeSec || 0));
+          break;
+        case "bgm_play":
           if (ev.audio)
             audioMixer.syncBgm(
               ev.audio.bgmUrl,
