@@ -204,8 +204,9 @@
           return read();
         });
       }
-      if (req.pass === "uv") {
-        return drawPass((o, m) => (isSeeThrough(m) ? null : screenSet.has(o) ? passMaterial(UV_FRAG, m.side) : passMaterial(BLACK_FRAG, m.side)));
+      if (req.pass === "uv") { // static: without the members, as the depth pass
+        return drawPass((o, m) => (isSeeThrough(m) || (req.static && o.isSkinnedMesh) ? null
+          : screenSet.has(o) ? passMaterial(UV_FRAG, m.side) : passMaterial(BLACK_FRAG, m.side)));
       }
       if (req.pass === "members") { // the members alone, white (their recorded outline)
         return drawPass((o, m) => (o.isSkinnedMesh && !isSeeThrough(m) ? passMaterial(WHITE_FRAG, m.side) : null));
