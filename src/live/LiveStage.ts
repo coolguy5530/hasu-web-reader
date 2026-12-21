@@ -21,7 +21,7 @@ import { SubBoneStore } from "./subbones";
 import { InspixBloom } from "./bloom";
 import {
   StageLighting, copyGlassMaterial, copyLightbakeMaterial, createGlassMaterial, createLightbakeMaterial, createRoomBgMaterial,
-  bindProbe, decodeProbeCube, readsProbe, copyOceanMaterial, createOceanMaterial, createSkyDomeMaterial, createUnlitGraphMaterial, RealtimeProbe, type RealtimeProbeJson, isGlass, isGlow, isLightbake, isOcean, isRoomBg,
+  bindProbe, decodeProbeCube, readsProbe, copyOceanMaterial, createOceanMaterial, createSkyDomeMaterial, createVenueShaderMaterial, createUnlitGraphMaterial, RealtimeProbe, type RealtimeProbeJson, isGlass, isGlow, isLightbake, isOcean, isRoomBg,
   isSkyDome, isVertexWindAlpha, lightReaches, probeFor, UNITY_PROBES, type MainLight, type ReflectionProbe, type RendererTrack,
   type RenderersJson, type AvatarValues,
 } from "./stageLighting";
@@ -2330,6 +2330,10 @@ export class LiveStage {
         const tex = i !== undefined ? await texture(i).catch(() => null) : null;
         return createMirrorBallDecalMaterial({ name: src.name, floats: u.floats ?? {}, colors: u.colors ?? {}, st: u.textureST?._MainTex }, tex);
       }
+      // shaders ported in stageLighting.ts that take only the material (RS_Shadow_Alpha, ...); before the additive
+      // test, as some exports flag a ported shader additive
+      const ported = createVenueShaderMaterial(src, texture);
+      if (ported) return ported;
       if (src.userData.additive) return off;
       // Venue exports with the full Unity material (export_live_stage.py): the game's lightbake
       // shading, which the timelines' renderer tracks drive (stageLighting.ts).
@@ -2398,7 +2402,7 @@ export class LiveStage {
             if (m === off) return m;
             if (m.userData.glass) return copyGlassMaterial(m as THREE.ShaderMaterial, own);
             if (m.userData.ocean) return copyOceanMaterial(m as THREE.ShaderMaterial, own, !!mesh.geometry.attributes.tangent);
-            const copy = m.userData.lightbake || m.userData.roomBg || m.userData.skyDome || m.userData.unlitGraph
+            const copy = m.userData.lightbake || m.userData.roomBg || m.userData.skyDome || m.userData.unlitGraph || m.userData.ownUniforms
               ? copyLightbakeMaterial(m as THREE.ShaderMaterial) : m.clone();
             // the copy's uniforms are its own: give the swaying ones the stage's clock back, and register
             // the reflecting ones with their probe (a realtime probe hands its users each new render)
