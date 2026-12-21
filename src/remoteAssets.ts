@@ -1,6 +1,8 @@
 import * as THREE from "three";
-import { cachingFetch } from "./assetCache";
-import { dirVersion, requestMethod, requestSignal, requestUrl } from "./assetPaths";
+import { cachingFetch, dropCopy, keepsImage } from "./assetCache";
+import { requestMethod, requestSignal, requestUrl, versioned } from "./assetPaths";
+import { canonicalUrl, directLinkRefused, directUrl, startAssetSigning } from "./assetSigning";
+import { encodeAssetPath } from "./assetSigningCore";
 
 /**
  * Optional remote asset hosting (the hasu-archive-assets GCS bucket / Cloud Run signer)
@@ -58,30 +60,25 @@ function matchesPrefix(relPath: string): boolean {
 }
 
 /**
- * Append `v=<version of the file's directory>` (src/assetVersions.ts, scripts/update_asset_versions.py).
- * The signer keys its signed URLs on it, so after a re-export is uploaded and the versions redeployed,
- * the browser asks for URLs it has never cached instead of serving old copies (a versioned signed link
- * stays the same for a 6-day window, and the bucket's objects are cached for 7 days).
+ * A file's URL: a bucket file's as a direct, prefix-signed CDN link where there's a signature for it
+ * (assetSigning.ts), else the signer's (`<signer>/<path>?v=…`, which redirects to a signed link); others as they are.
  */
-function versioned(path: string): string {
-  const q = path.indexOf("?");
-  const file = q < 0 ? path : path.slice(0, q);
-  // only files (a name with an extension): a directory base (a prop's textureDir, `/assets/live/costume`)
-  // gets joined with file names, and those URLs are versioned when they come through here
-  const slash = file.lastIndexOf("/");
-  if (slash < 0 || !file.slice(slash + 1).includes(".") || /[?&]v=/.test(path)) return path;
-  const v = dirVersion(file);
-  return v ? `${path}${q < 0 ? "?" : "&"}v=${v}` : path;
+export function assetUrl(url: string): string {
+  return directUrl(signerUrl(url));
 }
 
-export function assetUrl(url: string): string {
+/** The signer URL a file's URL stands for (what the site's own copies are keyed by), before assetSigning.ts makes it direct. */
+function signerUrl(url: string): string {
+  // a link to the CDN (a texture resolved against a GLB's direct link) as the signer URL it stands for
+  url = canonicalUrl(url);
   // a bucket URL built from an unversioned base (textureDir + file, a GLB's external textures)
+  // (paths encoded as the signer writes them, so its redirect and a direct link are one URL: encodeAssetPath)
   if (BASE && url.startsWith(`${BASE}/`)) {
-    return `${BASE}/${versioned(url.slice(BASE.length + 1))}`;
+    return `${BASE}/${encodeAssetPath(versioned(url.slice(BASE.length + 1)))}`;
   }
   const path = extractAssetRelPath(url);
   if (path === null) return url;
-  if (BASE && matchesPrefix(path)) return `${BASE}/${versioned(path)}`;
+  if (BASE && matchesPrefix(path)) return `${BASE}/${encodeAssetPath(versioned(path))}`;
   if (APP_BASE !== "/" && url.startsWith("/assets/")) {
     return `${APP_BASE}assets/${path}`;
   }
@@ -116,8 +113,9 @@ export function rewriteAssetUrls<T>(data: T): T {
  * and the files are cached under them, and some loads ask for force-cache). JS can't
  * empty the HTTP cache, but a request can skip it: refreshAssets() flags the next page load and reloads,
  * and on that load fetches go to the network (`cache: "reload"`) until a URL has come back once, which
- * also replaces its cached copy for later visits; the site's own copies (assetCache.ts) are emptied. Three.js
- * TextureLoader images and <audio> elements don't go through fetch and aren't covered. It skips only the browser's
+ * also replaces its cached copy for later visits; the site's own copies (assetCache.ts) are emptied. <audio> elements
+ * and Three.js TextureLoader images don't go through fetch and aren't covered, except the images the copies keep (the
+ * choreo viewer's, installImageCopies). It skips only the browser's
  * cache: a versioned file still comes from the Cloud CDN's copy for that v (docs/asset-server.md, "Cloud CDN").
  */
 const REFRESH_FLAG = "hasu-reader.refreshAssets";
@@ -187,7 +185,7 @@ function installRefreshFetch() {
  * retried, and the bucket's 404s for files a live lacks do resolve) is tried again after about 1 s and
  * then 3 s (±25%, so the requests that failed together don't return together), unless the browser is
  * offline or the request was aborted. A failure partway through a body isn't covered (none was seen),
- * nor are TextureLoader images and <audio>, which don't use fetch.
+ * nor are <audio> and TextureLoader images, which don't use fetch (but for those installImageCopies fetches).
  */
 const RETRY_DELAYS_MS = [1000, 3000];
 
@@ -217,16 +215,105 @@ function installFetchRetry() {
   };
 }
 
-/** `keepCopies`: keep the story's files in the Cache API (assetCache.ts); the story reader's entry point asks for it. */
+/**
+ * Images three.js loads with an <img> (TextureLoader: a venue's lightmaps, gobos and crowd atlas, which is also how
+ * GLTFLoader loads a GLB's own images on iPhone Safari) never reach fetch, so the site's copies (assetCache.ts) didn't
+ * have them: 4.6 MB of fes-20260330's venue came down again on every visit (2026-12-19). The choreo viewer's images
+ * (under live/, assetCache.ts keepsImage) are fetched instead and shown from a blob URL (revoked once loaded, as
+ * GLTFLoader does with a GLB's own images); others, the reader's tears and props textures among them, load as before.
+ */
+function installImageCopies() {
+  const imageDownloads = new Map<string, Promise<Blob>>();
+  const load = THREE.ImageLoader.prototype.load;
+  THREE.ImageLoader.prototype.load = function (this: THREE.ImageLoader, url, onLoad, onProgress, onError) {
+    const resolved = this.manager.resolveURL((this.path ?? "") + url);
+    if (!keepsImage(resolved) || THREE.Cache.get(resolved) !== undefined) return load.call(this, url, onLoad, onProgress, onError);
+    const image = document.createElementNS("http://www.w3.org/1999/xhtml", "img") as HTMLImageElement;
+    const fail = (e: unknown) => {
+      onError?.(e);
+      this.manager.itemError(resolved);
+      this.manager.itemEnd(resolved);
+    };
+    this.manager.itemStart(resolved);
+    // (one download for the materials that share an image and ask at once; <img> loads shared the browser's image cache)
+    let download = imageDownloads.get(resolved);
+    if (!download) {
+      download = window.fetch(resolved).then((r) => (r.ok ? r.blob() : Promise.reject(new Error(`HTTP ${r.status}: ${resolved}`))));
+      imageDownloads.set(resolved, download);
+      const done = () => imageDownloads.delete(resolved);
+      download.then(done, done);
+    }
+    download
+      .then((blob) => {
+        const src = URL.createObjectURL(blob);
+        image.addEventListener("load", () => {
+          URL.revokeObjectURL(src);
+          THREE.Cache.add(resolved, image);
+          onLoad?.(image);
+          this.manager.itemEnd(resolved);
+        }, { once: true });
+        image.addEventListener("error", (e) => {
+          URL.revokeObjectURL(src);
+          dropCopy(resolved); // (a copy that won't decode isn't kept for the next visit)
+          fail(e);
+        }, { once: true });
+        image.src = src;
+      })
+      .catch(fail);
+    return image;
+  };
+}
+
+/** `input` with its URL mapped by `map`: the same object when the URL doesn't change, and a Request only when it's a
+ * GET or HEAD (rebuilt with its init; a body can't be carried over). */
+function withUrl(input: RequestInfo | URL, map: (url: string) => string): RequestInfo | URL {
+  if (input instanceof Request && input.method !== "GET" && input.method !== "HEAD") return input;
+  const url = requestUrl(input);
+  const next = map(url);
+  if (next === url) return input;
+  return typeof input === "string" || input instanceof URL ? next : new Request(next, input);
+}
+
+/** `keepCopies`: keep the files the viewers load again in the Cache API (assetCache.ts); the story reader's and the choreo
+ * viewer's entry points ask for it. */
 export function installRemoteAssets(keepCopies = false) {
   installFetchRetry(); // underneath everything below
   if (refreshing) installRefreshFetch(); // underneath the rewrite below, which hands it final URLs
   if (!BASE && APP_BASE === "/") return;
+  if (BASE) startAssetSigning();
   THREE.DefaultLoadingManager.setURLModifier(assetUrl);
-  // the site's own copies of the files it keeps (assetCache.ts), under the rewrite: they're keyed by final URLs
-  const nativeFetch = keepCopies ? cachingFetch(BASE, window.fetch.bind(window), refreshing) : window.fetch.bind(window);
-  window.fetch = (input: RequestInfo | URL, init?: RequestInit) =>
-    nativeFetch(typeof input === "string" ? assetUrl(input) : input, init);
+  // fetches go out as direct CDN links where there's a signature (assetSigning.ts), at the bottom, so everything above
+  // sees signer URLs: the site's own copies of the files it keeps (assetCache.ts) are keyed by those, and stay put when
+  // a new window brings new signatures
+  const network = window.fetch.bind(window);
+  const direct = async (input: RequestInfo | URL, init?: RequestInit) => {
+    const sent = withUrl(input, directUrl);
+    if (sent === input) return network(input, init);
+    let res: Response;
+    try {
+      res = await network(sent, init);
+    } catch (e) {
+      // the CDN's own refusal of a signature carries no CORS headers, so a crossorigin fetch sees it as a network error:
+      // try the signer once, and if that works, take it as a refusal (a network fault fails both, and is rethrown)
+      if (requestSignal(input, init)?.aborted) throw e;
+      const viaSigner = await network(input, init).catch(() => null);
+      if (!viaSigner) throw e;
+      if (viaSigner.ok) directLinkRefused();
+      return viaSigner;
+    }
+    // a refusal that does reach the page (CORS headers on it): through the signer, and the page's later fetches too
+    if (res.status === 403) {
+      directLinkRefused();
+      void res.body?.cancel().catch(() => {});
+      return network(input, init);
+    }
+    return res;
+  };
+  const nativeFetch = keepCopies ? cachingFetch(BASE, direct, refreshing) : direct;
+  // every input (a string, a URL, a Request: three.js's FileLoader sends Requests) as its signer URL, so the copies and
+  // the 403 fallback see one form of each file's URL whatever the caller was handed
+  window.fetch = (input: RequestInfo | URL, init?: RequestInit) => nativeFetch(withUrl(input, signerUrl), init);
+  if (keepCopies) installImageCopies();
   if (BASE) {
     console.info(
       `[assets] ${PREFIXES.length ? PREFIXES.map((p) => `/assets/${p}*`).join(", ") : "all /assets/*"} -> ${BASE}`

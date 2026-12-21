@@ -11,10 +11,25 @@ import {
   verifyDevKey,
   parseVersion,
   parseStableWindowSec,
+  signCdnPrefix,
   signCdnUrl,
+  prefixSigningOff,
+  signablePrefixes,
   stableWindow,
 } from "./server.mjs";
-import { createLoadReportHandler, createReadReportHandler, createReportLimit, sanitizeGachaReport, sanitizeLoadReport, sanitizeReadReport } from "./loadReport.mjs";
+import {
+  cleanCrash,
+  createLoadReportHandler,
+  createReadReportHandler,
+  createReportLimit,
+  createViewerReportHandler,
+  sanitizeGachaReport,
+  sanitizeLoadReport,
+  sanitizeReadReport,
+  sanitizeViewerReport,
+} from "./loadReport.mjs";
+import { cleanNote, clientIp, createFixLimits, createKaraokeFixHandler, createLiveLines, parseFix } from "./karaokeFix.mjs";
+import { createFixStore } from "../shared/fixStore.mjs";
 
 function invoke(handler, { method = "GET", url = "/", headers = {}, body: reqBody } = {}) {
   let statusCode = 200;
@@ -161,14 +176,17 @@ assert.match(pjskValidKey.headers["location"], /^https:\/\/storage\.googleapis\.
 
 // gacha/og/ (the card pages' link previews) is served to a crawler that sends no Origin or Referer, or a foreign one;
 // the rest of gacha/ still needs an allowed origin, and a traversal can't reach it through og/
+const ogHandler = createSignerHandler({ devAccessKey: "super-secret-dev-key", signUrl, publicPrefixes: ["gacha/og/"] });
+// none by default: a signer without PUBLIC_PREFIXES serves nothing without an allowed origin
+assert.equal((await invoke(handler, { url: "/gacha/og/1032501.jpg" })).status, 403);
 for (const headers of [{}, { referer: "https://www.facebook.com/" }]) {
-  const og = await invoke(handler, { url: "/gacha/og/1032501.jpg", headers });
+  const og = await invoke(ogHandler, { url: "/gacha/og/1032501.jpg", headers });
   assert.equal(og.status, 302);
   assert.match(og.headers["location"], /\/hasu-archive-assets\/gacha\/og\/1032501\.jpg\?method=GET/);
 }
-assert.equal((await invoke(handler, { url: "/gacha/card-full/10325010.webp" })).status, 403);
-assert.equal((await invoke(handler, { url: "/gacha/og/../card-full/10325010.webp" })).status, 403);
-assert.equal((await invoke(handler, { url: "/gacha/og%2F..%2Fcard-full/10325010.webp" })).status, 403);
+assert.equal((await invoke(ogHandler, { url: "/gacha/card-full/10325010.webp" })).status, 403);
+assert.equal((await invoke(ogHandler, { url: "/gacha/og/../card-full/10325010.webp" })).status, 403);
+assert.equal((await invoke(ogHandler, { url: "/gacha/og%2F..%2Fcard-full/10325010.webp" })).status, 403);
 
 // Disallowed prefix still blocked even with valid dev key
 const dumpWithKey = await invoke(handler, {
@@ -329,6 +347,67 @@ const mixed = createUrlSigner(
 assert.match(await mixed({ objectKey: "3d/a.glb", now: new Date(w.start), expiresSec: 604800, extraQuery: [["v", "ab12cd34"]] }), /^https:\/\/cdn\.example\.com\/3d\/a\.glb\?v=ab12cd34&Expires=/);
 assert.match(await mixed({ objectKey: "3d/a.glb", method: "GET" }), /^https:\/\/storage\.googleapis\.com\//);
 
+// 6b. URL-prefix signatures (GET /sign-prefixes). Vectors from Google's sign_url_prefix sample (same page, 2026-12-20) with
+// the key and expiry above (.inspect-tmp/prefix-sign/google_sample.py, not committed)
+const exampleKeyBytes = Buffer.from(exampleKey, "base64url");
+assert.equal(
+  signCdnPrefix("https://cdn.example.com/3d/", "test-key", exampleKeyBytes, exampleExpires),
+  "URLPrefix=aHR0cHM6Ly9jZG4uZXhhbXBsZS5jb20vM2Qv&Expires=1797292800&KeyName=test-key&Signature=wWTk5-D5NMfVgfSDFkGndx5PAV8="
+);
+assert.equal(
+  signCdnPrefix("https://cdn.example.com/live/", "test-key", exampleKeyBytes, exampleExpires),
+  "URLPrefix=aHR0cHM6Ly9jZG4uZXhhbXBsZS5jb20vbGl2ZS8=&Expires=1797292800&KeyName=test-key&Signature=O4EC7zrz0_sY7En9JTueULYxsxw="
+);
+assert.equal(
+  cdnSign.prefixes.sign("3d/", new Date((exampleExpires - 3600) * 1000), 3600),
+  signCdnPrefix("https://cdn.example.com/3d/", "test-key", exampleKeyBytes, exampleExpires)
+);
+assert.equal(mixed.prefixes.base, "https://cdn.example.com");
+assert.equal(createUrlSigner({}, { gcs: fakeGcs }).prefixes, undefined);
+// only "/"-ended prefixes, none overlapping a protected one
+assert.deepEqual(signablePrefixes(["3d/", "assets/", "pjsk", "story/"], ["story/x/"]), ["3d/", "assets/"]);
+assert.deepEqual(signablePrefixes(["3d/", "/"], []), ["3d/"]);
+// the endpoint: one answer per window (dated at its start, like the versioned links), cached until the window ends
+let pClock = w.start + 3 * day;
+const prefixHandler = createSignerHandler({ signUrl: mixed, clock: () => pClock, protectedPrefixes: ["pjsk/"] });
+const askPrefixes = (headers = { origin: "https://coolguy5530.github.io" }, method = "GET") =>
+  invoke(prefixHandler, { method, url: "/sign-prefixes", headers });
+const p1 = await askPrefixes();
+assert.equal(p1.status, 200);
+assert.equal(p1.headers["access-control-allow-origin"], "*");
+const p1body = JSON.parse(p1.body);
+assert.equal(p1body.base, "https://cdn.example.com");
+assert.equal(p1body.expires, w.start / 1000 + 604800);
+assert.equal("renew" in p1body, false);
+assert.deepEqual(Object.keys(p1body.prefixes), ["3d/", "assets/", "bgm/", "gacha/", "live/", "sound/", "story/"]); // not pjsk/ (protected)
+assert.equal(p1body.prefixes["3d/"], signCdnPrefix("https://cdn.example.com/3d/", "test-key", exampleKeyBytes, p1body.expires));
+assert.equal(p1.headers["cache-control"], "private, max-age=3600"); // pages ask on every load: an hour at most
+pClock += 3600_000;
+assert.equal((await askPrefixes()).body, p1.body); // the same all window
+pClock = w.end - 600_000;
+assert.equal((await askPrefixes()).headers["cache-control"], "private, max-age=600"); // never past the window
+pClock = w.end + 1000;
+assert.notEqual(JSON.parse((await askPrefixes()).body).prefixes["3d/"], p1body.prefixes["3d/"]);
+assert.equal((await askPrefixes({}, "GET")).status, 403); // no Origin
+assert.equal((await askPrefixes(undefined, "HEAD")).body, "");
+const gcsOnly = createSignerHandler({ signUrl: fakeGcs });
+assert.equal((await invoke(gcsOnly, { url: "/sign-prefixes", headers: { origin: "http://localhost" } })).status, 404);
+// a versioned redirect under a signed prefix goes to the page's own direct link (one HTTP cache entry either way);
+// unversioned and unsigned-prefix ones keep their links
+pClock = w.start + 3 * day;
+const viaPrefix = await invoke(prefixHandler, { url: "/story/voice/vo_adv_1@kaho.webm?v=ab12cd34", headers: { origin: "https://coolguy5530.github.io" } });
+assert.equal(viaPrefix.status, 302);
+assert.equal(viaPrefix.headers.location, `https://cdn.example.com/story/voice/vo_adv_1%40kaho.webm?v=ab12cd34&${p1body.prefixes["story/"]}`);
+assert.equal(viaPrefix.headers["cache-control"], "private, max-age=86400");
+assert.match((await invoke(prefixHandler, { url: "/3d/a.glb", headers: { origin: "http://localhost" } })).headers.location, /^https:\/\/storage\.googleapis\.com\//);
+// PREFIX_SIGNING=off: 404 (pages drop their signatures), per-file links unchanged
+assert.deepEqual(["off", "OFF", "false", "0", "no", " Off "].map(prefixSigningOff), [true, true, true, true, true, true]);
+assert.deepEqual(["on", "", undefined, "yes"].map(prefixSigningOff), [false, false, false, false]);
+const prefixOff = createSignerHandler({ signUrl: mixed, prefixSigning: "False" });
+assert.equal((await invoke(prefixOff, { url: "/sign-prefixes", headers: { origin: "http://localhost" } })).status, 404);
+const offLink = await invoke(prefixOff, { url: "/3d/a.glb?v=ab12cd34", headers: { origin: "http://localhost" } });
+assert.match(offLink.headers.location, /^https:\/\/cdn\.example\.com\/3d\/a\.glb\?v=ab12cd34&Expires=/); // the per-file link
+
 // 7. Load reports (#197): known fields only, clamped; localhost and foreign origins dropped; a cap per minute
 const report = {
   v: 1, page: "story", id: "103-ep1-part1", outcome: "shown", ms: 4321.6, ttfb: 180,
@@ -458,17 +537,218 @@ const readRes = await invoke(readHandler, { method: "POST", url: "/read-report",
 assert.equal(readRes.status, 204);
 assert.equal(readLogged[0].event, "read-report");
 assert.equal(readLogged[0].message, "read-report 103-ep1-part1 80/120 lines, 412 s");
-// the two routes share one cap
+// the report routes share one cap
 const both = [];
 const shared = createReportLimit(2, () => 0);
 const bothHandler = createSignerHandler({
   signUrl,
   loadReport: createLoadReportHandler({ allowedHosts: ["coolguy5530.github.io"], log: (e) => both.push(e), allow: shared }),
   readReport: createReadReportHandler({ allowedHosts: ["coolguy5530.github.io"], log: (e) => both.push(e), allow: shared }),
+  viewerReport: createViewerReportHandler({ allowedHosts: ["coolguy5530.github.io"], log: (e) => both.push(e), allow: shared }),
 });
-for (const [url, body] of [["/load-report", report], ["/read-report", read], ["/read-report", read]]) {
+for (const [url, body] of [["/load-report", report], ["/read-report", read], ["/viewer-report", { page: "characters" }]]) {
   await invoke(bothHandler, { method: "POST", url, headers: { origin: "https://coolguy5530.github.io" }, body: JSON.stringify(body) });
 }
 assert.deepEqual(both.map((e) => e.event), ["load-report", "read-report"]);
+
+// 8b. Viewer reports: one visit to the character viewer; counts clamped to 0..1000, unknown keys dropped, WARNING when
+// something failed or crashed
+const viewer = {
+  page: "characters", device: "phone", secs: 312.4,
+  bg: { story: 3, room: 1, transparent: 0, none: 0, own: 2, sparkles: 9 },
+  ownUploads: 2,
+  fails: { background: 0, room: 0, ownOpen: 0, ownStore: 0, sceneSave: 0, sceneLoad: 0 },
+  crash: null, url: "https://x.example/?id=1", ua: "Safari",
+};
+const cleanViewer = {
+  page: "characters", device: "phone", secs: 312,
+  bg: { story: 3, room: 1, transparent: 0, none: 0, own: 2 },
+  ownUploads: 2,
+  fails: { background: 0, room: 0, ownOpen: 0, ownStore: 0, sceneSave: 0, sceneLoad: 0 },
+  crash: null,
+};
+assert.deepEqual(sanitizeViewerReport(viewer), cleanViewer);
+assert.equal(sanitizeViewerReport({ ...viewer, page: "story" }), null);
+assert.equal(sanitizeViewerReport("x"), null);
+const odd = sanitizeViewerReport({ page: "characters", device: "fridge", bg: { story: -4, room: 1e9, own: "5" }, fails: { room: 2.6 }, ownUploads: Infinity, crash: 42 });
+assert.equal(odd.device, "desktop");
+assert.equal(odd.secs, undefined);
+assert.deepEqual(odd.bg, { story: 0, room: 1000, transparent: 0, none: 0, own: 0 });
+assert.equal(odd.fails.room, 3);
+assert.equal(odd.ownUploads, 0);
+assert.equal(odd.crash, null);
+assert.equal(cleanCrash("TypeError: x is undefined\n    at https://h.example/a.js:1:2"), "TypeError: x is undefined");
+assert.equal(cleanCrash("Failed to load https://h.example/a.png?token=s3cret now"), "Failed to load <url> now");
+assert.equal(cleanCrash("  "), null);
+assert.equal(cleanCrash("e".repeat(500)).length, 200);
+assert.equal(cleanCrash("Error: boom\r    at <anonymous>:1:2"), "Error: boom");
+assert.equal(cleanCrash("Error: boom\u2028at x"), "Error: boom");
+assert.equal(cleanCrash("Failed to fetch /_k/abcd1234/3d/costume/x.glb (404)"), "Failed to fetch <path> (404)");
+assert.equal(cleanCrash('Could not decode "IMG_0420 Jane.HEIC"'), 'Could not decode "IMG_0420 <file>"');
+assert.equal(cleanCrash("Unexpected data: x, 1 / 2"), "Unexpected data: x, 1 / 2");
+assert.equal(cleanCrash("bad data:image/png;base64,AAAA"), "bad <url>");
+const viewerLogged = [];
+const viewerHandler = createSignerHandler({
+  signUrl,
+  viewerReport: createViewerReportHandler({ allowedHosts: ["coolguy5530.github.io", "hasu-beta-57nolsptda-uc.a.run.app", "localhost"], log: (e) => viewerLogged.push(e) }),
+});
+const postViewer = (body, origin = "https://hasu-beta-57nolsptda-uc.a.run.app") =>
+  invoke(viewerHandler, { method: "POST", url: "/viewer-report", headers: { origin }, body: typeof body === "string" ? body : JSON.stringify(body) });
+assert.equal((await postViewer(viewer)).status, 204);
+assert.deepEqual(viewerLogged[0], { severity: "INFO", message: "viewer-report phone 312 s", event: "viewer-report", site: "hasu-beta-57nolsptda-uc.a.run.app", ...cleanViewer });
+await postViewer({ ...viewer, fails: { ...viewer.fails, room: 1, sceneSave: 2 } });
+assert.equal(viewerLogged[1].severity, "WARNING");
+assert.equal(viewerLogged[1].message, "viewer-report phone 312 s, failed: room 1, sceneSave 2");
+await postViewer({ ...viewer, crash: "RangeError: Invalid array length" });
+assert.equal(viewerLogged[2].severity, "WARNING");
+assert.equal(viewerLogged[2].crash, "RangeError: Invalid array length");
+assert.equal((await postViewer(viewer, "http://localhost:5173")).status, 204); // ignored
+assert.equal((await postViewer(viewer, "https://evil.example.com")).status, 403);
+assert.equal((await postViewer(JSON.stringify(viewer) + " ".repeat(5000))).status, 413);
+assert.equal(viewerLogged.length, 3);
+// past maxWarnPerMin a minute, failure reports are logged as INFO (still counted on the Viewer tab, kept off Events)
+const warnLogged = [];
+const warnHandler = createViewerReportHandler({ allowedHosts: ["coolguy5530.github.io"], maxWarnPerMin: 2, log: (e) => warnLogged.push(e), clock: () => 0 });
+for (let i = 0; i < 3; i++) {
+  await invoke(warnHandler, { method: "POST", url: "/viewer-report", headers: { origin: "https://coolguy5530.github.io" }, body: JSON.stringify({ ...viewer, crash: "x" }) });
+}
+assert.deepEqual(warnLogged.map((e) => e.severity), ["WARNING", "WARNING", "INFO"]);
+assert.equal(warnLogged[2].crash, "x");
+
+// 9. Karaoke fixes (#113): checked against the live's own karaoke.json and members, stored for review, nothing about
+// the sender kept
+/** An in-memory bucket with generations, as ../shared/gcp.mjs createStorage behaves. */
+function memStorage() {
+  const objects = new Map();
+  let gen = 1;
+  return {
+    objects,
+    async getJson(name) {
+      const o = objects.get(name);
+      return o ? { data: JSON.parse(o.body), generation: String(o.gen) } : null;
+    },
+    async put(name, body, _type, { ifGenerationMatch } = {}) {
+      const cur = objects.get(name);
+      if (ifGenerationMatch != null && String(ifGenerationMatch) !== String(cur ? cur.gen : 0)) throw Object.assign(new Error("412"), { status: 412 });
+      objects.set(name, { body, gen: ++gen });
+      return { name };
+    },
+    async list(prefix) {
+      return [...objects.keys()].filter((n) => n.startsWith(prefix)).sort().map((name) => ({ name }));
+    },
+  };
+}
+const mora = (t, r = "a") => ({ t, d: 0.2, r });
+const karaokeJson = {
+  songs: [{
+    songId: 675, titleJa: "月夜見海月", titleEn: "Tsukuyomi Kurage", start: 184.55, end: 432.99,
+    lines: [
+      { s: 207.21, e: 214.31, c: [1021], runs: [{ k: "水", m: [mora(207.61, "mi"), mora(207.81, "zu")] }, { k: "の", post: "　", m: [mora(208.01, "no")] }] },
+      { s: 215, e: 216, c: [1022], runs: [{ k: "Just do it", m: [mora(215.4)] }] },
+      { s: 217.5, e: 218.5, c: [1023], runs: [{ k: "Just do it", m: [mora(217.9)] }] },
+    ],
+  }],
+};
+const indexJson = { members: [{ characterId: 1021, name: "Kozue" }, { characterId: 1022, name: "Tsuzuri" }, { characterId: 1023, name: "Megumi" }] };
+let assetReads = 0;
+const liveLines = createLiveLines(async (path) => {
+  assetReads++;
+  return path === "live/fes-20241028/karaoke.json" ? karaokeJson : path === "live/fes-20241028/index.json" ? indexJson : null;
+});
+const fixBucket = memStorage();
+const fixLogs = [];
+let limitOk = true;
+const fixHandler = createSignerHandler({
+  signUrl,
+  karaokeFix: createKaraokeFixHandler({ allowedHosts: ["coolguy5530.github.io"], liveLines, store: createFixStore(fixBucket), allow: () => limitOk, log: (e) => fixLogs.push(e) }),
+});
+const postFix = (body, headers = { origin: "https://coolguy5530.github.io" }) =>
+  invoke(fixHandler, { method: "POST", url: "/karaoke-fix", headers, body: typeof body === "string" ? body : JSON.stringify(body) });
+const timing = { v: 1, live: "fes-20241028", s: 207.21, text: "水の　", kind: "time", to: 207.31, t: 209.4, note: "starts\u0000 before\n her  voice", device: "phone", os: "ios", ua: "kept out" };
+
+const ok = await postFix(timing);
+assert.equal(ok.status, 201, ok.body);
+const [stored] = [...fixBucket.objects.values()].map((o) => JSON.parse(o.body));
+assert.equal(stored.id, JSON.parse(ok.body).id);
+assert.equal(stored.status, "new");
+assert.deepEqual(stored.line, { s: 207.21, e: 214.31, t0: 207.61, c: [1021], text: "水の　", n: 0, prevSame: null, nextSame: null });
+assert.equal(stored.to, 207.31);
+assert.equal(stored.note, "starts before her voice", "control characters and runs of spaces cleaned");
+assert.equal(stored.ua, undefined, "unknown fields dropped");
+assert.deepEqual(stored.names, { 1021: "Kozue" });
+assert.equal(fixLogs[0].event, "karaoke-fix");
+assert.equal(JSON.stringify(fixLogs).includes("starts"), false, "the note isn't logged");
+// a singer fix: members of this live only, and not what it is now
+assert.equal((await postFix({ ...timing, kind: "singers", c: [1023, 1022] })).status, 201);
+assert.deepEqual([...fixBucket.objects.values()].map((o) => JSON.parse(o.body)).at(-1).c, [1022, 1023]);
+assert.equal((await postFix({ ...timing, kind: "singers", c: [1041] })).status, 400);
+assert.equal((await postFix({ ...timing, kind: "singers", c: [1021] })).status, 400);
+// the second "Just do it" is n 1, and can't be moved past the first or the third
+const jdi = { ...timing, s: 217.5, text: "Just do it" };
+assert.equal((await postFix({ ...jdi, to: 217.0 })).status, 201);
+assert.equal([...fixBucket.objects.values()].map((o) => JSON.parse(o.body)).at(-1).line.n, 1);
+assert.equal((await postFix({ ...jdi, to: 215.3 })).status, 400);
+assert.deepEqual([...fixBucket.objects.values()].map((o) => JSON.parse(o.body)).at(-1).line.prevSame, 215.4, "the bounds go with the report");
+// timing: at most 3 s, and an actual change
+assert.equal((await postFix({ ...timing, to: 211 })).status, 400);
+assert.equal((await postFix({ ...timing, to: 207.62 })).status, 400);
+// a line that isn't there (the lyrics changed), a live without lyrics, junk
+assert.equal((await postFix({ ...timing, text: "水の" })).status, 409);
+assert.equal((await postFix({ ...timing, live: "fes-20990101" })).status, 404);
+assert.equal((await postFix({ ...timing, live: "../x" })).status, 400);
+assert.equal((await postFix("not json")).status, 400);
+assert.equal((await postFix({ ...timing, note: "x".repeat(201) })).status, 400);
+assert.equal((await postFix({ ...timing, note: "x".repeat(3000) })).status, 413);
+assert.equal((await postFix(timing, { origin: "https://evil.example" })).status, 403);
+assert.equal((await postFix(timing, {})).status, 403);
+// a local page talking to the real signer: refused, nothing stored (a local signer passes ignoredHosts: [])
+const storedBefore = fixBucket.objects.size;
+const localFix = createSignerHandler({
+  signUrl,
+  karaokeFix: createKaraokeFixHandler({ allowedHosts: ["localhost"], liveLines, store: createFixStore(fixBucket), allow: () => true, log: () => {} }),
+});
+assert.equal((await invoke(localFix, { method: "POST", url: "/karaoke-fix", headers: { origin: "http://localhost:5173" }, body: JSON.stringify(timing) })).status, 403);
+assert.equal(fixBucket.objects.size, storedBefore);
+limitOk = false;
+assert.equal((await postFix(timing)).status, 429);
+limitOk = true;
+assert.equal(assetReads, 4, "one live's two files read once (cached), and the missing live's");
+// without a store configured
+assert.equal((await invoke(createSignerHandler({ signUrl }), { method: "POST", url: "/karaoke-fix", headers: { origin: "https://coolguy5530.github.io" }, body: "{}" })).status, 503);
+
+assert.equal(cleanNote(" a\tb\u200b c "), "a b c");
+assert.equal(cleanNote(5), null);
+assert.equal(parseFix({ ...timing, kind: "singers", c: [1.5] }), "who sings it?");
+// limits: 20 an hour per sender, 500 a day in all
+let nowMs = Date.parse("2026-12-19T10:00:00Z");
+const limits = createFixLimits({ perHour: 2, perDay: 3, clock: () => nowMs });
+assert.deepEqual([limits("1.1.1.1"), limits("1.1.1.1"), limits("1.1.1.1"), limits("2.2.2.2"), limits("3.3.3.3")], [true, true, false, true, false]);
+nowMs += 86_400_000;
+assert.equal(limits("1.1.1.1"), true, "a new day, and the hour has passed");
+// the client's address: the last that isn't private or Google's front end
+assert.equal(clientIp({ "x-forwarded-for": "6.6.6.6, 203.0.113.9" }), "203.0.113.9");
+assert.equal(clientIp({ "x-forwarded-for": "203.0.113.9, 35.191.2.3" }), "203.0.113.9");
+assert.equal(clientIp({}, "10.0.0.1"), "10.0.0.1");
+
+// the review (the admin site's Karaoke tab): accepting one merges the others on the same line and kind
+const fixStore = createFixStore(memStorage(), { clock: () => nowMs });
+const base = { live: "fes-20241028", songId: 675, songStart: 185, line: { s: 1, e: 2, t0: 1.4, c: [1021], text: "x", n: 0 } };
+const a = await fixStore.add({ ...base, kind: "time", to: 1.2 });
+const b = await fixStore.add({ ...base, kind: "time", to: 1.1 });
+const c = await fixStore.add({ ...base, kind: "singers", c: [] });
+assert.equal((await fixStore.review(a, { action: "accept", to: 1.15, by: "me" })).final.to, 1.15);
+const byId = Object.fromEntries((await fixStore.reports()).reports.map((r) => [r.id, r]));
+assert.equal(byId[b].status, "merged");
+assert.equal(byId[b].mergedInto, a);
+assert.equal(byId[c].status, "new", "another kind stays to review");
+await assert.rejects(fixStore.review(c, { action: "accept", to: 9 }).then(() => fixStore.review(a, { action: "accept", to: 9 })), /more than 3 s/);
+assert.equal((await fixStore.review(a, { action: "reopen" })).status, "new");
+assert.equal((await fixStore.reports()).reports.find((r) => r.id === b).status, "new", "reopening puts what it merged back to review");
+// an adjusted time can't pass the same words sung again; the admin's group limits the merge to the ids it shows
+const d = await fixStore.add({ ...base, line: { ...base.line, nextSame: 1.6 }, kind: "time", to: 1.5 });
+await assert.rejects(fixStore.review(d, { action: "accept", to: 1.7 }), /same words/);
+await fixStore.review(a, { action: "accept", group: [a] });
+assert.equal((await fixStore.reports()).reports.find((r) => r.id === b).status, "new", "not in the group: left alone");
+assert.equal(await fixStore.review("nope", { action: "reject" }), null);
 
 console.log("All asset-signer tests passed.");

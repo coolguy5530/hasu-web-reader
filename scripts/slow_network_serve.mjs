@@ -6,7 +6,7 @@
 //   node scripts/slow_network_serve.mjs --dist .inspect-tmp/slow-network/dist --kbps 1600 --rtt 150 --probe
 //
 // /a/<path> answers 302 -> /s/<path>, as the signer redirects to the signed bucket URL; /s/<path> serves the shared
-// store's file (the main checkout's public/assets/) with the bucket's CORS, Cache-Control and gzip (GLB / JSON); the
+// store's file (the main checkout's public/assets/) with the bucket's CORS, Cache-Control and encoding (GLB / JSON / chunks); the
 // build's files get GitHub Pages' (max-age=600, gzip). `--probe` puts scripts/slow_network_probe.js first in index.html;
 // it posts the page's audio events to /__log. `--out` gets requests.jsonl (every response: when, how long, bytes, aborted)
 // and page.jsonl, emptied at start; the TLS key and certificate are made there once (trust cert.pem in the simulator:
@@ -17,13 +17,20 @@ import { readFileSync, statSync, existsSync, appendFileSync, writeFileSync, mkdi
 import { homedir } from "node:os";
 import { join, extname, normalize, dirname, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { brotliCompressSync, gzipSync, constants as zlibConstants } from "node:zlib";
+import { brotliCompress, gzip as gzipAsync, constants as zlibConstants } from "node:zlib";
+import { promisify } from "node:util";
+
+// zlib's thread pool (4 by default) compresses the bodies: with eleven costumes' Brotli in it, a small JSON's gzip would
+// wait seconds for a thread, a delay no CDN serving stored files has. (Read when the pool starts: before any async work.)
+process.env.UV_THREADPOOL_SIZE ??= "32";
 
 const args = Object.fromEntries(
   process.argv.slice(2).reduce((a, v, i, all) => (v.startsWith("--") ? [...a, [v.slice(2), all[i + 1]?.startsWith("--") ? "1" : all[i + 1] ?? "1"]] : a), [])
 );
 const dist = args.dist;
 const assets = args.assets ?? join(homedir(), "github/hasu-web-reader/public/assets");
+// `--overlay <dir>`: a file at the same path under it is served instead of the store's (a re-export tried before uploading)
+const overlay = args.overlay ? resolve(args.overlay) : null;
 const port = Number(args.port ?? 5293);
 const out = args.out ?? ".inspect-tmp/slow-network";
 const RATE = (Number(args.kbps ?? 0) * 1000) / 8; // bytes/s; 0 = not shaped
@@ -50,21 +57,31 @@ const pcmFile = join(out, "pcm.raw");
 writeFileSync(pcmFile, "");
 const t0 = Date.now();
 
+const brotli = promisify(brotliCompress);
+const gzipBuf = promisify(gzipAsync);
 const bodies = new Map();
+/** A live's motion, lip and sub-bone chunks (glb_brotli.py is_chunk). */
+const CHUNK = /\/live\/[^/]+\/(motion|lip|sub)\/chunk_[^/]*\.bin$/;
+/**
+ * A file's body as served, compressed once and kept. Off the event loop (zlib's thread pool): Brotli at quality 11 takes
+ * seconds a costume, and done synchronously it held every response on the link (105-ep6-part6's eleven costumes: 25 s
+ * without a byte sent, long enough for Safari to fail the BGM's fetch, 2026-12-19).
+ */
 function body(file, gzip) {
   const key = `${file}|${gzip}`;
   let b = bodies.get(key);
   if (!b) {
-    b = readFileSync(file);
-    if (gzip && !(b[0] === 0x1f && b[1] === 0x8b)) {
+    b = (async () => {
+      const raw = readFileSync(file);
+      if (!gzip || (raw[0] === 0x1f && raw[1] === 0x8b)) return raw;
       // GLBs as the bucket stores them since #196 (Brotli, quality 11; one the store kept Brotli-encoded as is), other
       // files gzip-encoded (the store keeps some as stored)
       if (file.endsWith(".glb")) {
-        if (b.subarray(0, 4).toString("latin1") === "glTF") {
-          b = brotliCompressSync(b, { params: { [zlibConstants.BROTLI_PARAM_QUALITY]: 11, [zlibConstants.BROTLI_PARAM_LGWIN]: 24 } });
-        }
-      } else b = gzipSync(b, { level: 6 });
-    }
+        if (raw.subarray(0, 4).toString("latin1") !== "glTF") return raw;
+        return brotli(raw, { params: { [zlibConstants.BROTLI_PARAM_QUALITY]: 11, [zlibConstants.BROTLI_PARAM_LGWIN]: 24 } });
+      }
+      return gzipBuf(raw, { level: CHUNK.test(file) ? 9 : 6 });
+    })();
     bodies.set(key, b);
   }
   return b;
@@ -105,8 +122,9 @@ setInterval(() => {
   }
 }, 10);
 
+/** `meta.arrived`: when the request came in (ms since start), before its body was read or compressed. */
 function send(res, status, headers, buf, meta) {
-  const start = Date.now() - t0;
+  const start = meta.arrived ?? Date.now() - t0;
   const log = (extra) => appendFileSync(reqLog, JSON.stringify({ t: start, ms: Date.now() - t0 - start, status, ...extra, ...meta }) + "\n");
   setTimeout(() => {
     if (res.destroyed || res.closed) return;
@@ -129,10 +147,10 @@ function send(res, status, headers, buf, meta) {
 }
 
 const server = http2.createSecureServer({ key: readFileSync(keyFile), cert: readFileSync(certFile), allowHTTP1: true });
-server.on("request", (req, res) => {
+server.on("request", async (req, res) => {
   const u = new URL(req.url, "https://x");
   const cors = { "access-control-allow-origin": "*" };
-  const meta = { path: decodeURIComponent(u.pathname).split("/").pop() || "/", range: req.headers.range };
+  const meta = { path: decodeURIComponent(u.pathname).split("/").pop() || "/", range: req.headers.range, arrived: Date.now() - t0 };
   if (u.pathname === "/__log" && req.method === "POST") {
     let data = "";
     req.on("data", (c) => (data += c));
@@ -165,13 +183,24 @@ server.on("request", (req, res) => {
   }
   const isAsset = u.pathname.startsWith("/s/");
   let file = isAsset ? join(assets, normalize(decodeURIComponent(u.pathname.slice(3)))) : join(dist, normalize(decodeURIComponent(u.pathname)));
+  const over = isAsset && overlay ? join(overlay, normalize(decodeURIComponent(u.pathname.slice(3)))) : null;
+  if (over && resolve(over).startsWith(overlay + sep) && existsSync(over)) file = over;
   // only files under the two roots (it answers any page with CORS *)
-  const root = resolve(isAsset ? assets : dist);
+  const root = over && file === over ? overlay : resolve(isAsset ? assets : dist);
   if (resolve(file) !== root && !resolve(file).startsWith(root + sep)) return send(res, 404, cors, Buffer.alloc(0), meta);
   if (!isAsset && (!existsSync(file) || statSync(file).isDirectory())) file = join(dist, "index.html");
   if (!existsSync(file) || statSync(file).isDirectory()) return send(res, 404, cors, Buffer.alloc(0), meta);
-  const gzip = isAsset ? /\.(glb|json)$/.test(file) : /\.(json|js|css|html)$/.test(file);
-  let buf = body(file, gzip && !(PROBE && file.endsWith("index.html")));
+  // (a live's chunks as the bucket stores them since #302: gzip level 9, glb_brotli.py gzip_chunk; other .bin files plain)
+  const gzip = isAsset ? /\.(glb|json)$/.test(file) || CHUNK.test(file) : /\.(json|js|css|html)$/.test(file);
+  const encoded = gzip && !(PROBE && file.endsWith("index.html"));
+  let buf;
+  try {
+    buf = await body(file, encoded);
+  } catch (e) {
+    bodies.delete(`${file}|${encoded}`); // (unreadable now: read it again next time)
+    console.warn(`${file}: ${e}`);
+    return send(res, 500, cors, Buffer.alloc(0), meta);
+  }
   if (PROBE && file.endsWith("index.html")) buf = Buffer.from(buf.toString().replace("<head>", '<head><script src="/__probe.js"></script>'));
   const head = { ...cors, "content-type": types[extname(file)] ?? "application/octet-stream",
     "cache-control": isAsset ? "public, max-age=604800" : "max-age=600", "accept-ranges": "bytes" };

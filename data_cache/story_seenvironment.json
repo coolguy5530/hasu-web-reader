@@ -1,0 +1,30 @@
+{
+  "dirt_step": {
+    "seName": "se_adv_footsteps_dirt_0001",
+    "cues": {
+      "concrete_step": "se_adv_footsteps_concrete_0001",
+      "DIRT": "se_adv_footsteps_dirt_0001",
+      "wood_step": "se_adv_footsteps_wood_0001"
+    }
+  },
+  "wood_step": {
+    "seName": "se_adv_footsteps_wood_0001",
+    "cues": {
+      "dirt_step": "se_adv_footsteps_dirt_0001",
+      "concrete_step": "se_adv_footsteps_concrete_0001"
+    }
+  },
+  "concrete_step": {
+    "seName": "se_adv_footsteps_concrete_0001",
+    "cues": {
+      "wood_step": "se_adv_footsteps_wood_0001",
+      "dirt_step": "se_adv_footsteps_dirt_0001"
+    }
+  },
+  "wood_stomp": {
+    "seName": "se_adv_stomp_0001",
+    "cues": {
+      "concrete_stomp": "se_adv_stomp_concrete_0001"
+    }
+  }
+}

@@ -5,6 +5,7 @@
 // Passes when each page shows its content, every .glb it asked for loaded, the canvas itself (overlays
 // hidden) has an image rather than one flat colour, and the page logged no errors or failed loads.
 import { chromium } from "playwright";
+import { holdHeavyLock } from "./heavy_lock.mjs";
 
 const base = (process.argv[2] ?? "http://localhost:4173").replace(/\/$/, "");
 const TIMEOUT = 120_000;
@@ -88,7 +89,7 @@ async function run(browser, check) {
   /** The .glb that didn't load, by file name (no signature); a pending one with how long it's been waiting. */
   const glbProblem = () => {
     // (a costume without a lo GLB answers 404 and the viewers load its whole _astc.glb: deferredMip0.ts)
-    const bad = [...glbs].filter(([u, s]) => s !== 200 && s !== 302 && !(s === 404 && /_astc_lo\.glb(\?|$)/.test(u)));
+    const bad = [...glbs].filter(([u, s]) => s !== 200 && s !== 302 && !(s === 404 && /_astc_lo(256)?\.glb(\?|$)/.test(u)));
     const why = (u, s) => (s === "pending" ? `pending ${((Date.now() - requestedAt.get(u)) / 1000).toFixed(1)} s` : s);
     return bad.length ? `.glb not loaded: ${bad.map(([u, s]) => `${u.split("/").pop().split("?")[0]} (${why(u, s)})`).join(", ")}` : null;
   };
@@ -151,11 +152,15 @@ async function run(browser, check) {
 
 const chrome = process.env.SMOKE_CHROME;
 const proxy = process.env.HTTPS_PROXY || process.env.https_proxy;
+await holdHeavyLock("smoke.mjs"); // one heavy browser at a time on the Mac
 const browser = await chromium.launch({
   // (CI: SMOKE_CHROME unset, Playwright's Chromium and no proxy)
   ...(chrome ? (/^(1|true|yes)$/i.test(chrome) ? { channel: "chrome" } : { executablePath: chrome }) : {}),
   ...(chrome && proxy ? { proxy: { server: proxy, bypass: process.env.NO_PROXY || process.env.no_proxy } } : {}),
-  args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"],
+  // CI has no GPU (SwiftShader draws WebGL on the CPU); the Mac's installed Chrome uses Metal, as the other scripts do,
+  // rather than burning CPU on every pre-PR run
+  args: chrome ? ["--use-angle=metal", "--enable-gpu", "--ignore-gpu-blocklist"]
+    : ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"],
 });
 let failed = 0;
 for (const check of checks) {

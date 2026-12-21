@@ -25,8 +25,12 @@ choreo viewer, `live.html`), the way the game showed them.
   to Sachi, then all pink, read as sakura), timed from the broadcast (#75). And the Fes×LIVE karaoke lyrics, which
   the game never showed: words from Love
   Live! Wiki, timed by forced alignment on the live's own audio, singers from its `lip/` data and, where `lip/` can't tell,
-  ZuraMaru's colour-coded lyric videos (credited; `scripts/karaoke_zuramaru.py`). And the card pages' English card
-  names and skill text, from kachagain's card list (credited) where it matches the game's numbers (`docs/card-viewer.md`). Every such case is listed in `docs/data-not-from-the-dump.md`.)
+  ZuraMaru's colour-coded lyric videos (credited; `scripts/karaoke_zuramaru.py`). And members' faces in the concerts
+  whose lighting no dump has: without their shadow step, as every `ShadowFather_Face` track the dump has sets them
+  (`concertFaceShadow`; `docs/live-viewer.md`, "Concert faces"). And stage 30's screen movies, which no dump has, rebuilt
+  from the broadcast's own pixels where it shows them (`scripts/screen_recon.py`; `docs/live-viewer.md`, "Venue screens").
+  And the card pages' English card names and skill text, from kachagain's card list (credited) where it matches the
+  game's numbers (`docs/card-viewer.md`). Every such case is listed in `docs/data-not-from-the-dump.md`.)
 - **Shared links opened on phones come first.** Someone taps a link on their phone and it just
   works: loads fast, fits the screen, nothing off the edge.
 - **YouTube is the reference for the player** (controls over the picture, tap to show/hide, double
@@ -85,7 +89,15 @@ choreo viewer, `live.html`), the way the game showed them.
   session's proxy crawl (2026-12-13: one 40 MB `audio.m4a` took 27 minutes), so for more than about
   1 GB ask the user to run `gcloud storage cp` / `rsync` in their own Terminal (46 MiB/s). A local copy
   can go stale when another agent re-exports: compare it with the bucket (`gcloud storage ls -L` MD5s,
-  or the folder's entry in `src/assetVersions.ts`) before trusting it for an export or a measurement.
+  or the folder's entry in `src/assetVersions.ts`) before trusting it for an export or a measurement. A live's chunks are
+  stored gzipped (#302), so their MD5s are the gzip's: check those with `uv run scripts/gzip_live_chunks.py --only live/<id>
+  --dry-run`, and `cp` chunk folders down, never `rsync` (it can't match them and fetches them all).
+- **One heavy thing at a time, and close what you open.** Every session shares this Mac's battery (2026-12-19: ~55 W
+  drawn on a 60 W charger, so it ran down and the CPU throttled). Headless Chrome runs take turns (`scripts/heavy_lock.mjs`;
+  a new script that starts Chrome calls `holdHeavyLock()`), a hook refuses a second simulator, and when a check is done
+  shut your simulator down and close VS Code browser tabs running a viewer. A launchd reaper (`scripts/reap_idle.sh`)
+  stops orphaned headless Chrome and simulators unused for 2 h; simctl and idb calls mark one in use
+  (`docs/dev-environment.md`, "One heavy thing at a time").
 - **When a change is done:** open a PR, run `/code-review` on it and fix what it finds, wait for CI
   to pass, then merge it yourself (squash). Keep the branch (local and remote; no
   `gh pr merge --delete-branch`) and the worktree: a session whose branch is gone can't be reopened
@@ -110,7 +122,8 @@ choreo viewer, `live.html`), the way the game showed them.
 - **Beta features go to testers first** (since 2026-12-17, `docs/beta.md`): a feature the user puts in beta is merged
   into the `beta` branch, not `main`, and deployed with `services/beta/deploy-site.sh`; its PR to `main` waits until
   the user says go and the admin's Feedback tab has no open blocker.
-- **After writing to the bucket**, regenerate and commit `src/assetVersions.ts`
+- **After writing to the bucket**, regenerate and commit `src/assetVersions.ts` (and `src/assetVersionsBeta.ts`, the beta
+  lane's folders)
   (`upload_assets_gcs.sh` / `update_store_manifest.sh` do it; a direct `gcloud storage cp` doesn't:
   run `uv run scripts/update_asset_versions.py`) and deploy, or the CDN and browsers keep the old files for
   up to 7 days. Upload only what changed. **Everything you upload also goes into the local store** (the main

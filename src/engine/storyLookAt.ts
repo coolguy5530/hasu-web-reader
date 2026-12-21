@@ -140,6 +140,9 @@ function findBodyBone(root: THREE.Object3D, suffix: string): THREE.Object3D | nu
   return found ?? fallback;
 }
 
+/** Where a character stood when a gaze by angle was set (Unity coordinates), if she has moved or turned since. */
+type GazeFrom = { position: number[]; rotation: number[] };
+
 export class StoryLookAt {
   private readonly rootGroup: THREE.Object3D;
   private readonly eyeBone: THREE.Object3D | null;
@@ -159,6 +162,8 @@ export class StoryLookAt {
   private lookAtRatioForTarget = 1;
   private lookAtTargetDuration = 0;
   private lastCmdKey: string | null = null;
+  /** an angle's point set on a jump: its height waits for her first posed frame (apply) */
+  private pendingAngle: { degree: number; from?: GazeFrom } | null = null;
   private resolveCharEye: ResolveCharEye = () => null;
 
   constructor(rootGroup: THREE.Object3D, modelScene: THREE.Object3D) {
@@ -243,13 +248,14 @@ export class StoryLookAt {
    * With Three.js coordinates `(x, y, -z)` and `rootGroup.rotation.y = π - ry_unity`, a clockwise
    * Unity yaw of `+degree` around `+Y` corresponds to `yaw_three = rootGroup.rotation.y - degToRad(degree)`.
    */
-  private calculateLookAtPositionByAngle(degree: number, out: THREE.Vector3): THREE.Vector3 {
-    const yaw = this.rootGroup.rotation.y - THREE.MathUtils.degToRad(degree);
-    return out.set(
-      this.rootGroup.position.x + Math.sin(yaw),
-      this.rootGroup.position.y + this.distanceToEye(),
-      this.rootGroup.position.z + Math.cos(yaw)
-    );
+  private calculateLookAtPositionByAngle(degree: number, out: THREE.Vector3, from?: GazeFrom): THREE.Vector3 {
+    // (`from`: where she stood when the gaze was set, in Unity coordinates, if she has moved or turned since)
+    const rootYaw = from ? Math.PI - THREE.MathUtils.degToRad(from.rotation[1]) : this.rootGroup.rotation.y;
+    const yaw = rootYaw - THREE.MathUtils.degToRad(degree);
+    const [x, y, z] = from ? [from.position[0], from.position[1], -from.position[2]] : this.rootGroup.position.toArray();
+    // (her eye height as she stands now: in order that's the pose she had when the command ran, the line's own motion
+    // starting after it)
+    return out.set(x + Math.sin(yaw), y + this.distanceToEye(), z + Math.cos(yaw));
   }
 
   private sampleTargetWorldPosition(target: LookTarget, out: THREE.Vector3): THREE.Vector3 {
@@ -299,15 +305,18 @@ export class StoryLookAt {
    * never reads `useTransition` here, and `OnIKPass` aims straight at `LookAtPositionByAngle`, so an
    * angle look-at changes in one frame in the game too.
    */
-  setLookAtAngle(degree: number, useTransition = true): void {
+  setLookAtAngle(degree: number, useTransition = true, from?: GazeFrom): void {
     this.setLookAtTarget(null, false, 0);
     this.angleDeg = degree;
     if (this.lastLookAtPosition.distanceToSquared(this.lookAtPositionByAngle) >= 1e-10) {
       this.lookAtRatioForTarget = 1;
     }
     this.lastLookAtPosition.copy(this.lookAtPositionByAngle);
-    this.calculateLookAtPositionByAngle(degree, this.lookAtPositionByAngle);
-    void useTransition;
+    this.calculateLookAtPositionByAngle(degree, this.lookAtPositionByAngle, from);
+    // (`useTransition` false: a jump, a line opened directly, the model maybe just loaded in its standing rest pose:
+    // the height comes from her first posed frame, the line's own pose, rather than the rest pose; read in order it's
+    // the pose she has now, as the game's is when the command runs)
+    this.pendingAngle = useTransition ? null : { degree, from };
   }
 
   /**
@@ -324,16 +333,18 @@ export class StoryLookAt {
     const mode = lookAt.mode || "angle";
     const val = lookAt.value;
     const dur = Number(lookAt.duration ?? 0);
-    const cmdKey = `${mode}:${JSON.stringify(val)}:${dur}`;
+    // (the command that set it, `line`: the same gaze given again is worked out again, as the game's is; a snapshot
+    // carrying the gaze on to the next line isn't)
+    const cmdKey = `${mode}:${JSON.stringify(val)}:${dur}:${lookAt.line ?? ""}`;
     if (this.lastCmdKey === cmdKey) return;
     this.lastCmdKey = cmdKey;
 
     if (mode === "向き指定") {
       const ratio = typeof val === "number" ? val : 0;
-      this.setLookAtAngle(ratio * LOOK_AT_MAX_ANGLE_DEG, useTransition);
+      this.setLookAtAngle(ratio * LOOK_AT_MAX_ANGLE_DEG, useTransition, lookAt.from);
     } else if (mode === "角度指定" || mode === "angle") {
       const deg = typeof val === "number" ? val : 0;
-      this.setLookAtAngle(deg, useTransition);
+      this.setLookAtAngle(deg, useTransition, lookAt.from);
     } else if (mode === "座標指定" && Array.isArray(val) && val.length >= 3) {
       // Convert Unity (x, y, z) -> Three.js (x, y, -z)
       const pt = new THREE.Vector3(Number(val[0]) || 0, Number(val[1]) || 0, -(Number(val[2]) || 0));
@@ -380,6 +391,10 @@ export class StoryLookAt {
   apply(dt: number): void {
     // Save post-mixer bone rotations so next frame's restore() returns cleanly to the animated pose
     this.savePose();
+    if (this.pendingAngle && this.target === null) {
+      this.calculateLookAtPositionByAngle(this.pendingAngle.degree, this.lookAtPositionByAngle, this.pendingAngle.from);
+    }
+    this.pendingAngle = null;
 
     // ModelHandler.Update: advance target interpolation timer
     if (this.lookAtTargetDuration > 0 && dt > 0) {
@@ -398,8 +413,8 @@ export class StoryLookAt {
     const targetWorldPos = _tmpVecC;
 
     if (this.target === null) {
-      // Angle mode (OnIKPass when LookAtTarget == null): only eyes move
-      this.calculateLookAtPositionByAngle(this.angleDeg, this.lookAtPositionByAngle);
+      // Angle mode (OnIKPass when LookAtTarget == null): only eyes move, toward the point SetLookAtAngle fixed (not
+      // worked out again as she moves or turns: until 2026-12-21 it was, every frame, #326)
       targetWorldPos.copy(this.lookAtPositionByAngle);
     } else {
       // Target mode (OnIKPass when LookAtTarget != null): body, head, and eyes move

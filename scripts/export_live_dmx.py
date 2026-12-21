@@ -25,11 +25,13 @@ Writes, under <live dir>:
   dmx/<timeline>.json      {"tracks": [{"name", "start", "end", "clips": [...], "cues": [...]}],
                             "lookAts": [{"name", "fixture", "node", "cache", "clips": [...]}] (if any),
                             "vlb": [{"fixtures": [ids], "clips": [[start, end, data]]}] (if any, see vlb_track),
+                            "rootBoost": [{"fixtures": [ids], "clips": [[start, end, mixIn, mixOut, power, range,
+                                           atten]]}] (if any, see root_boost_track),
                             "activations": [{"name", "fixture", "parts", "clips": [[start, end]]}] (if any, see
                                             activation_track),
                             "materials": [{"name", "fixture", "clips": [{"start", "end", "post", "floats"}]}] (if any,
                                           see material_track)}
-  dmx/<texture>.png        gobo and beam textures, the Densyoku shader's noise texture
+  dmx/<texture>.webp       gobo and beam textures, the Densyoku shader's noise texture (lossless; PNG before 2026-12-21)
   dmx/<texture>.bin        3D textures (the lasers' noise), listed in "textures3d"
 
 Fixture entries: {"id", "path", "kind": "beam" | "color" | "laser" | "other", "ranges": {prop: [value, min,
@@ -83,6 +85,7 @@ import unity_assets as UA  # noqa: E402
 from unity_gltf import load_closure, trs_mat  # noqa: E402
 from export_live_lighting import STAND_IN_HELP, TimelineReader, stand_in, stand_in_stages  # noqa: E402
 from export_live_timed import gltf_matrix  # noqa: E402
+from glb_webp_textures import save_webp  # noqa: E402  (the textures as lossless WebP: the same pixels as PNG, 36% smaller)
 
 # FixtureProperty -> Fixture field (RangedFloat), as Fixture.GetDefaultProperty (RVA 0x4FAF478) reads them
 PROPERTY_FIELDS = {
@@ -657,6 +660,7 @@ class TimelineDmx:
         tracks = []
         look_ats = []
         vlbs = []
+        root_boosts = []
         activations = []
         materials = []
         for i, (tl_tt, offset, end) in enumerate(self.rd.sub_timelines()):
@@ -693,6 +697,11 @@ class TimelineDmx:
                     v = self.vlb_track(tt, offset, end)
                     if v:
                         vlbs.append(v)
+                    continue
+                if cls == "BeamRootBoostTrack":
+                    rb = self.root_boost_track(tt, offset, end)
+                    if rb:
+                        root_boosts.append(rb)
                     continue
                 if cls != "FixtureSequenceTrack":
                     continue
@@ -734,6 +743,8 @@ class TimelineDmx:
             out["lookAts"] = look_ats
         if vlbs:
             out["vlb"] = vlbs
+        if root_boosts:
+            out["rootBoost"] = root_boosts
         if activations:
             out["activations"] = activations
         if materials:
@@ -825,13 +836,43 @@ class TimelineDmx:
                        "noiseIntensity", "noiseScaleUseGlobal", "noiseScaleLocal", "noiseVelocityUseGlobal",
                        "attenuationEquation", "attenuationCustomBlending")
 
+    def root_boost_track(self, tt: dict, offset: float, end: float) -> dict | None:
+        """An Inspix.Dmx.Timeline.BeamRootBoostTrack: its targetIds (fixtures under fixtureReferenceBindableField,
+        every one in the dump "Fixtures") and clips [start, end, mixIn, mixOut, power, range, atten]
+        (BeamRootBoostBehaviour rootBoostPower / Range / AttenPower). BeamRootBoostMixerBehaviour.ProcessFrame
+        (0x4FCA4F8) sums value × weight over the clips with weight > 0 and, if any, puts each sum on the fixtures
+        as the programmer value of RootBoostPower / Range / AttenPower (509-511) at weight 1, flushed
+        (SetValues 0x4FCA728); OnGraphStart and OnGraphStop set the fixtures' defaults (SetDefaultValues)."""
+        clips = []
+        for c in tt.get("m_Clips", []):
+            a = self.by.get(c["m_Asset"]["m_PathID"])
+            if a is None or self.rd.script(a) != "BeamRootBoostClip":
+                self.stats["root boost clips that aren't BeamRootBoostClips (skipped)"] += 1
+                continue
+            b = a.read_typetree()["template"]
+            s0 = offset + c["m_Start"]
+            s1 = min(s0 + c["m_Duration"], end)
+            if s1 <= s0:
+                continue
+            mi, mo = mix_durations(c)
+            if c.get("m_MixInCurve", {}).get("m_Curve") or c.get("m_MixOutCurve", {}).get("m_Curve"):
+                self.stats["custom mix curves (ignored)"] += 1
+            clips.append([r5(s0), r5(s1), r5(mi), r5(mo), r5(b["rootBoostPower"]), r5(b["rootBoostRange"]),
+                          r5(b["rootBoostAttenPower"])])
+        if not clips:
+            return None
+        self.stats["root boost tracks"] += 1
+        self.stats["root boost clips"] += len(clips)
+        clips.sort(key=lambda k: (k[0], k[1]))
+        return {"fixtures": list(tt.get("targetIds", [])), "clips": clips}
+
     def vlb_track(self, tt: dict, offset: float, end: float) -> dict | None:
         """An Inspix.Dmx.Timeline.VolumetricLightBeamSwitchingTrack: its targetFixtureIds and clips [start, end,
         clipData] (VolumetricLightBeamClipData: what VlbFixturePropertySetter.SetVlbParam, 0x4FC89F4, copies onto
         the beam; the override* flags pick the clip's value over the one derived from the fixture). While a
         clip has weight (VolumetricLightBeamSwitchingMixerBehaviour.ProcessFrame, 0x4FCD018) its fixtures show
-        the VLB instead of the BeamCylinder; overlapping clips blend (VolumetricLightBeamClipData.Blend, not
-        ported: the viewer takes the later clip)."""
+        the VLB instead of the BeamCylinder; overlapping clips blend (VolumetricLightBeamClipData.Blend,
+        dmx.ts vlbMix)."""
         clips = []
         for c in tt.get("m_Clips", []):
             a = self.by.get(c["m_Asset"]["m_PathID"])
@@ -909,8 +950,8 @@ def main():
             textures3d[name] = size
             continue
         img = t.read().image
-        img.save(out_dir / f"{name}.png")
-        textures[name] = f"dmx/{name}.png"
+        save_webp(img, out_dir / f"{name}.webp")
+        textures[name] = f"dmx/{name}.webp"
 
     vlb_noise = None
     if any("vlbBeam" in f for f in fixtures):

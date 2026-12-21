@@ -136,6 +136,25 @@ const TWIST_CHAIN: [string, string, number][] = ["Left", "Right"].flatMap((s) =>
   [`${s}UpperLeg`, `${s}LowerLeg`, 2], [`${s}LowerLeg`, `${s}Foot`, 3],
 ] as [string, string, number][]);
 
+/**
+ * The avatar of a body scaled by `s` at the hips with the head kept at its own size (the choreo viewer's Head & hair,
+ * LiveStage.buildModel): every rest offset below the hips times `s` (the Head's from the Neck too), those under the
+ * Head as they are, and the humanScale times `s`. A solver on it poses, centres and places the bones where the
+ * scaled body draws them.
+ */
+export function scaleBody(av: AvatarJson, s: number): AvatarJson {
+  const head = av.bones.Head;
+  const under = (i: number, a: number) => {
+    for (let p = av.nodes[i].parent; p >= 0; p = av.nodes[p].parent) if (p === a) return true;
+    return false;
+  };
+  const nodes = av.nodes.map((nd, i) => {
+    const scaled = under(i, av.hips) && !(head !== undefined && under(i, head));
+    return scaled ? { ...nd, t: [nd.t[0] * s, nd.t[1] * s, nd.t[2] * s] as Vec3 } : nd;
+  });
+  return { ...av, nodes, scale: av.scale * s };
+}
+
 export class HumanoidSolver {
   readonly av: AvatarJson;
   private driven: { node: number; chans: [number, number][] }[] = [];
