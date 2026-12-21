@@ -1,5 +1,4 @@
 import { dataUrl } from "../remoteAssets";
-import { topMovie } from "./movieVariant";
 
 /**
  * The gacha simulator's data (#156, docs/gacha.md): public/data/gacha_index.json and public/data/gacha/<id>.json,
@@ -211,11 +210,6 @@ export const bannerArt = (id: number) => `/assets/gacha/banner/${id}.webp`;
 
 /** The members the site lists, in the club's order (the 101st term's Sachi only appears on one card). */
 export const MEMBER_ORDER = [1021, 1022, 1023, 1031, 1032, 1033, 1041, 1042, 1043, 1051, 1052, 1011];
-
-/** The top screen's background (GachaTopUI.SetGachaInfoUI): BgType 0 plays picture_gacha_top_<id>, the featured cards'
- * art in turn; 1 shows image_gacha_top_<id>. */
-export const topMedia = (b: GachaBanner) =>
-  b.bg === 0 ? { kind: "movie" as const, url: topMovie(b.id) } : { kind: "still" as const, url: `/assets/gacha/top/${b.id}.webp` };
 
 /** A card's art as the game's top, pickup and exchange lists show it (image_card_middle_vertical, 512 × 704). */
 export const cardArt = (series: number) => `/assets/gacha/card/${series}.webp`;

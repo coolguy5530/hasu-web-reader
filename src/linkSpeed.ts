@@ -13,3 +13,7 @@ export function linkBytesPerSec(): number | null {
   }
   return fastest > 0 ? fastest : null;
 }
+
+/** Under this (16 Mbps) a link is slow: the story reader's line 1, ~13 MB of GLBs, takes longer to come than to parse on a
+ * phone (4 s with the CPU 4x slowed; StageCanvas, #213); the gacha gives such a link its small movies. */
+export const SLOW_LINK_BYTES_PER_SEC = 2e6;

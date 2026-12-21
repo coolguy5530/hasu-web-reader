@@ -7,7 +7,7 @@ import { GAME_GRADIENT, Popup, RadioRow, SectionLabel } from "../components/Game
 import { formatD, jstDay, monthOfDay } from "../calendar/model";
 import { jstDate } from "../live/format";
 import {
-  bannerArt, cardArt, loadGachaDetail, loadGachaIndex, loadSelectTickets, MEMBER_ORDER, topMedia, type GachaBanner, type GachaDetail,
+  bannerArt, cardArt, loadGachaDetail, loadGachaIndex, loadSelectTickets, MEMBER_ORDER, type GachaBanner, type GachaDetail,
   type GachaIndex, type GachaPrize, type LimitedType, type SelectTicket,
 } from "./catalog";
 import {
@@ -27,6 +27,7 @@ import { SelectTicketShop } from "./GameSelectTicket";
 import { PullConfirm } from "./GameConfirm";
 import { PhoneTop } from "./PhoneTop";
 import { bgmPath, gachaSound, startBgm, useBgmLoading, useSoundOn } from "./sound";
+import { topMedia } from "./movieVariant";
 import { LoadingHub, NOW_LOADING, useLoadingTask } from "./loading";
 import { notePull, trackMedia } from "./telemetry";
 import { prefetchAnimation, prefetchPack } from "./anim/assets";

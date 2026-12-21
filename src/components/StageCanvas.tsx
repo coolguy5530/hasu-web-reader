@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
-import { linkBytesPerSec } from "../linkSpeed";
+import { linkBytesPerSec, SLOW_LINK_BYTES_PER_SEC } from "../linkSpeed";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import {
@@ -985,8 +985,6 @@ function buildClothAtRest(model: THREE.Object3D, rest: PoseSnapshot, build: () =
  */
 let glbHold: Promise<void> | null = null;
 const GLB_HOLD_MAX_MS = 10_000;
-/** Under this (16 Mbps), line 1's ~13 MB of GLBs take longer to come than to parse on a phone (4 s with the CPU 4x slowed) */
-const SLOW_LINK_BYTES_PER_SEC = 2e6;
 /**
  * Whether the page's downloads so far came slower than SLOW_LINK_BYTES_PER_SEC (linkBytesPerSec). Not known (all from
  * the HTTP cache: the same part opened again within Pages' 10 minutes, whose BGM and GLBs are in assetCache's copies by

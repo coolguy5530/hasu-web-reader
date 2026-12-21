@@ -19,7 +19,7 @@ it's dropped. Each is re-encoded H.264 High at WIDTH px wide, CRF CRF capped at 
 output once filled the disk). Their first frames are black, so no poster is made.
 `--variant small` writes the phones' copies of the top and UR get movies (the user's call, 2026-12-20, from a side-by-side
 of four settings): 540 px wide at CRF 34 (the same 1.2M cap the approved samples had) -> gacha/top-movie-sm/ and
-gacha/ur-get-sm/, about 44 % of the size; src/gacha/movieVariant.ts picks which a visitor gets.
+gacha/ur-get-sm/, about half the size (1453 -> 734 MB); src/gacha/movieVariant.ts picks which a visitor gets.
 
 Usage (sandbox off for ffmpeg):
   uv run --group data python -I scripts/export_gacha_movies.py --set top urget [--only 1050323 1051901] [--width 720]
@@ -117,8 +117,8 @@ def main() -> None:
     small = args.variant == "small"
     if small and not set(args.sets) <= {"top", "urget"}:
         ap.error("--variant small is for --set top and urget")
-    args.width = args.width or (540 if small else 720)
-    args.crf = args.crf or (34 if small else 30)
+    args.width = (540 if small else 720) if args.width is None else args.width
+    args.crf = (34 if small else 30) if args.crf is None else args.crf
 
     jobs = [(label, rel) for s in args.sets for label, rel in labels(s) if not args.only or any(o in rel for o in args.only)]
     paths = extract([label for label, _ in jobs], args.raw_dir)

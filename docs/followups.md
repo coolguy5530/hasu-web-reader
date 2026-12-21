@@ -380,6 +380,8 @@ Other sessions have these. Check before starting something that overlaps.
   recorded LR pull. The pull-count prizes (PR #294), the card face cropped from the full art (PR #295) and select
   tickets (docs/gacha.md "Select tickets") went in 2026-12-20. Left from select tickets
   (#299, 2026-12-20): their entries in the gacha list, the time left, the shop scene's footer and BGM.
+  Phones' 540 px movie copies (PR #321, 2026-12-20): `top-movie-sm/` and `ur-get-sm/` (807 files, 734 MB) are in the local
+  store, waiting on the user's OK to upload, then `src/assetVersions.ts`; the branch mustn't reach beta before that.
 - **Card pages** (#156) (asked for 2026-12-19; branch `agents/156-card-viewer`, stacked on `agents/156-gacha`;
   docs/card-viewer.md). Built: each card's page with its link preview, the list with the game's filters and sorts.
   Its files (`gacha/icon`, `card-voice`, `ur-training`, `og`, 1.1 GB) and the signer's `PUBLIC_PREFIXES` are live since

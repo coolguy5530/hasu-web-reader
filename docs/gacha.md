@@ -310,12 +310,13 @@ the same, and CRF 30 is about a third smaller (a 66 s top movie 6.7 MB, a get mo
 banners: "on cellular mobile, can we go with the smallest size you suggested? It looks acceptable"):
 `export_gacha_movies.py --variant small` writes `top-movie-sm/` and `ur-get-sm/` at 540 px wide, CRF 34, the same 1.2
 Mb/s cap and 2 s keyframes. Top movies 874 → 453 MB (151), UR get movies 579 → 281 MB (656); 1050409's 83 s top movie
-6.52 → 2.90 MB, 1052509's intro 1.6 → 0.77 MB. `src/gacha/movieVariant.ts` picks the copy once per page: a phone
-(`isMobilePhone`, from the live viewer's data saver), mobile data or the browser's data saver where the browser says
-(`meteredConnection`; Safari never does, hence the phone rule), or downloads measured under 2 MB/s (16 Mbps, the story
-reader's slow link: `src/linkSpeed.ts`, shared with StageCanvas) get the small one; a computer or tablet on a fast or
-unmeasured link gets the 720 px one. The top screen, the pull (its whole-pull prefetch unchanged) and the card viewer and
-page's Get movie all ask it.
+6.52 → 2.90 MB, 1052509's intro 1.6 → 0.77 MB. `src/gacha/movieVariant.ts` picks the copy once per browser tab (sessionStorage, so the gacha and card pages
+ask for the same file): the live viewer's data-saver answer where the visitor gave one ("1" small, "0" large); mobile data
+or the browser's data saver where the browser says (`meteredConnection`: small; Wi-Fi or Ethernet: large); downloads
+measured under 2 MB/s (16 Mbps, the story reader's slow link, `src/linkSpeed.ts`, shared with StageCanvas): small; and
+where the connection can't be read (Safari never says), a phone (`isMobilePhone`): small. A computer or tablet on a fast
+or unmeasured link gets the 720 px copy. The top screen, the pull (its whole-pull prefetch unchanged) and the card
+viewer and page's Get movie all ask it.
 
 ## Cards: the hover preview and the card viewer
 
