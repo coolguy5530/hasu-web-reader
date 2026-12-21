@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useEffect, useRef, useState, type MutableRefObject, type ReactNode, type RefObject } from "react";
 import { ChevronLeft, ChevronRight, Pause, Play } from "lucide-react";
 import { assetUrl } from "../remoteAssets";
 import { CAST_NAMES_EN, MEMBER_COLORS, MEMBER_NAMES_EN } from "../live/memberColors";
@@ -78,14 +78,15 @@ const clipMedia = (c: HomeClip): ClipMedia => ({ id: c.id, src: clipVideo(c), po
 /**
  * A muted clip that plays while it's on screen (and the tab is visible), from its poster (its first frame, so a new clip
  * doesn't flash). `onEnded` with `loop` off moves a montage on. Play is refused by iPhones in Low Power Mode: then the
- * play button, as without autoplay. `videoRef` and `onTimeUpdate` let a caller follow the clip's clock.
+ * play button, as without autoplay. A video that fails shows its poster. `videoRef` lets a caller follow the clip's clock,
+ * and `playRef` ask it to play (as its play button does).
  */
-export function ClipVideo({ media, loop, onEnded, onTimeUpdate, videoRef, className, frame, children }: {
+export function ClipVideo({ media, loop, onEnded, videoRef, playRef, className, frame, children }: {
   media: ClipMedia;
   loop: boolean;
   onEnded?: () => void;
-  onTimeUpdate?: (t: number) => void;
   videoRef?: RefObject<HTMLVideoElement>;
+  playRef?: MutableRefObject<(() => void) | null>;
   className: string;
   /** the montage's frame, which the front page's entrance settles into (data-frame) */
   frame?: boolean;
@@ -98,7 +99,11 @@ export function ClipVideo({ media, loop, onEnded, onTimeUpdate, videoRef, classN
   const [want, setWant] = useState(auto);
   const [playing, setPlaying] = useState(false);
   const [onScreen, setOnScreen] = useState(false);
+  // the video didn't load or decode: its poster stands in (a black box otherwise, where the poster isn't its first frame)
+  const [failed, setFailed] = useState(false);
+  useEffect(() => setFailed(false), [media.id]);
   useEffect(() => setWant(auto), [auto]);
+  if (playRef) playRef.current = () => setWant(true);
   useEffect(() => {
     const io = new IntersectionObserver(([e]) => setOnScreen(e.isIntersecting), { threshold: 0.25 });
     io.observe(box.current!);
@@ -124,7 +129,7 @@ export function ClipVideo({ media, loop, onEnded, onTimeUpdate, videoRef, classN
         key={media.id}
         ref={ref}
         src={media.src}
-        poster={media.posterNotFirst && want ? undefined : media.poster}
+        poster={media.posterNotFirst && want && !failed ? undefined : media.poster}
         muted
         playsInline
         loop={loop}
@@ -132,19 +137,22 @@ export function ClipVideo({ media, loop, onEnded, onTimeUpdate, videoRef, classN
         onPlay={() => setPlaying(true)}
         onPause={() => setPlaying(false)}
         onEnded={onEnded}
-        onTimeUpdate={onTimeUpdate && ((e) => onTimeUpdate(e.currentTarget.currentTime))}
+        onError={() => setFailed(true)}
         className="absolute inset-0 h-full w-full object-cover"
         aria-hidden
       />
       {children}
-      <button
-        type="button"
-        onClick={() => setWant((w) => !w)}
-        aria-label={playing ? "Pause the clip" : "Play the clip"}
-        className="absolute bottom-2 right-2 flex h-11 w-11 items-center justify-center rounded-md bg-black/55 text-white hover:bg-black/75 focus-visible:outline focus-visible:outline-2 focus-visible:outline-action"
-      >
-        {playing ? <Pause size={18} /> : <Play size={18} />}
-      </button>
+      {/* nothing to play once the video has failed */}
+      {!failed && (
+        <button
+          type="button"
+          onClick={() => setWant((w) => !w)}
+          aria-label={playing ? "Pause the clip" : "Play the clip"}
+          className="absolute bottom-2 right-2 flex h-11 w-11 items-center justify-center rounded-md bg-black/55 text-white hover:bg-black/75 focus-visible:outline focus-visible:outline-2 focus-visible:outline-action"
+        >
+          {playing ? <Pause size={18} /> : <Play size={18} />}
+        </button>
+      )}
     </div>
   );
 }

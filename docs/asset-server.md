@@ -233,14 +233,14 @@ live/
                            bytes, the beta's MENU button); ~330 KB. The beta's navigation (src/home/HomeNav.tsx,
                            scripts/export_home_tabs_ui.py, 2026-12-20): the five tab icons
                            tab_icon_{lives,story,characters,gacha,sekai}.png and the screens' title bar ui_common_title_bg.png (the
-                           Story row's heading); 6 files, ~14 KB. The beta's home menu, **to upload** (only in the main
-                           checkout's public/assets so far, 2026-12-20): the badges ui_homemenu_batch_feslive.png (8,007
+                           Story row's heading); 6 files, ~14 KB. The beta's home menu (uploaded 2026-12-20 with the user's OK):
+                           the badges ui_homemenu_batch_feslive.png (8,007
                            bytes) and ui_homemenu_batch_withmeets.png (10,585), and the Icons grid's icons
                            ui_homemenu_missionicon.png (12,638), _presenticon (5,514), _shopicon (5,515), _collection
                            (4,727), _circleicon (8,063), _announceicon (4,762), _friendicon (7,359), _itemicon_mini
                            (1,274), _soundsettingicon_mini (1,740), _settingicon_mini (2,564) and _etcicon_mini (973);
-                           13 files, 73,721 bytes. (ui_homemenu_contentwindow_kado60.png, 6,206, is exported too but
-                           unused since the window became the page's panel: no need to upload it.) (The exporter writes
+                           13 files, 73,721 bytes; and the menu window ui_homemenu_contentwindow_kado60.png (6,206; light mode's
+                           window, the dark one is the page's panel). (The exporter writes
                            ui_footer_menubtn_line.png as RGBA, 187 bytes with the same pixels: keep the bucket's.)
     face/icon_face_<id>_01.webp  the members' normal face icons the camera dial's idol list shows
                            (the icon_face_* atlas bundle, each sprite on its full 256 px canvas), plus
@@ -263,7 +263,7 @@ live/
                                                 hand-picked moments (render_home_clips.mjs; docs/live-viewer.md,
                                                 "Front page clips"). Also 128 unused wm-*-line / wm-*-room clips from
                                                 a dropped try on 2026-12-17 (about 20 MB), kept at the user's word
-  clips/viewer-demo.mp4 + viewer-demo.webp      TO UPLOAD (needs the user's OK; in the local store only, 2026-12-20):
+  clips/viewer-demo.mp4 + viewer-demo.webp      uploaded 2026-12-20 with the user's OK (1,596,645 + 67,248 bytes):
                                                 the beta front page's 3D Viewer demo, a screen recording of the
                                                 character viewer, silent H.264 960×540, and its finished scene as the
                                                 poster (render_viewer_demo.mjs; docs/ui.md, "Tabs"). Its link timeline

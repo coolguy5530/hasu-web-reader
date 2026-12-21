@@ -23,7 +23,7 @@ The home menu (HeadFootCanvas's Footer/HomeMenu, src/home/HomeNav.tsx), at full 
   announceicon,friendicon} (their names drawn in under them) and SubMenu's four 72 x 72
   ui_homemenu_{itemicon,soundsettingicon,settingicon,etcicon}_mini.
 
-Writes <out>/<name>.png (or .webp where the name says so); upload them to the bucket's live/ui/home/ (docs/asset-server.md).
+Writes <out>/<name>.png; upload them to the bucket's live/ui/home/ (docs/asset-server.md).
 
 Usage:
   uv run python -I scripts/export_home_tabs_ui.py .inspect-tmp/llll-alfa/dl/L4-5.1.0-localify-patched.apk
@@ -113,14 +113,10 @@ def main() -> None:
         if cut:
             img = top_band(img)
         buf = io.BytesIO()
-        if name.endswith(".webp"):
-            img.save(buf, "WEBP", quality=90, method=6)
-        else:
-            name += ".png"
-            img.save(buf, "PNG", optimize=True)
-        (args.out / name).write_bytes(buf.getvalue())
+        img.save(buf, "PNG", optimize=True)
+        (args.out / f"{name}.png").write_bytes(buf.getvalue())
         b = sprite.m_Border
-        print(f"{name} {img.width}x{img.height}, border L{b.x:g} B{b.y:g} R{b.z:g} T{b.w:g}, {len(buf.getvalue())} bytes")
+        print(f"{name}.png {img.width}x{img.height}, border L{b.x:g} B{b.y:g} R{b.z:g} T{b.w:g}, {len(buf.getvalue())} bytes")
         found.add(sprite.m_Name)
     missing = set(SPRITES) - found
     if missing:

@@ -190,11 +190,14 @@ const MENU_ID = "home-menu";
 function MenuToggle({
   open,
   onToggle,
+  onPrime,
   buttonRef,
   className = "",
 }: {
   open: boolean;
   onToggle: () => void;
+  /** a pointer over it or focus on it: the menu's gacha picture starts loading */
+  onPrime: () => void;
   buttonRef: RefObject<HTMLButtonElement>;
   className?: string;
 }) {
@@ -225,6 +228,9 @@ function MenuToggle({
       aria-controls={MENU_ID}
       aria-haspopup="dialog"
       onClick={onToggle}
+      onPointerEnter={onPrime}
+      onPointerDown={onPrime}
+      onFocus={onPrime}
       className={`relative ${FOCUS} focus-visible:-outline-offset-2 ${className}`}
     >
       {([1, 2] as const).map((n) => (
@@ -632,12 +638,15 @@ type Launcher = { year: number; gacha: number; image: number; title: string };
  */
 export function GameMenu({
   open,
+  primed,
   wide,
   onClose,
   onTab,
   returnFocus,
 }: {
   open: boolean;
+  /** MENU has been pointed at, focused or opened: time to load the gacha picture */
+  primed: boolean;
   wide: boolean;
   onClose: (refocus: boolean) => void;
   onTab: (t: HomeTab) => void;
@@ -649,38 +658,55 @@ export function GameMenu({
   const panelRef = useRef<HTMLDivElement>(null);
   const boxRef = useRef<HTMLDivElement>(null);
   if (open && !shown) setShown(true);
+  // the layout, read by the tweens when they start: a resize across `md` only moves the window (its place is in the render)
+  const wideRef = useRef(wide);
+  wideRef.current = wide;
 
-  // this day's gacha picture (the latest earlier year's), once the page has settled
+  // this day's gacha picture (the latest earlier year's), once MENU is first pointed at, focused or opened (not on every
+  // page load); it may join the window a moment after it opens
   useEffect(() => {
-    if (!__BETA__) return;
+    if (!__BETA__ || !primed) return;
     let live = true;
-    const id = window.setTimeout(() => {
-      void loadLaunchers().then((d) => {
-        if (!live || !d) return;
-        const latest = launchersOnThisDay(d, new Date())[0];
-        if (!latest) return;
-        // the box joins the window once its picture is in, so a slow download never leaves an empty slot in it
-        const pic = new Image();
-        pic.src = assetUrl(`/assets/gacha/launcher/${latest.row[1]}.webp`);
-        void pic
-          .decode()
-          .then(() => {
-            if (live)
-              setLauncher({
-                year: latest.year,
-                gacha: latest.row[4],
-                image: latest.row[1],
-                title: d.titles[String(latest.row[4])] ?? "",
-              });
-          })
-          .catch(() => {});
-      });
-    }, 1500);
+    void loadLaunchers().then((d) => {
+      if (!live || !d) return;
+      const latest = launchersOnThisDay(d, new Date())[0];
+      if (!latest) return;
+      // the box joins the window once its picture is in, so a slow download never leaves an empty slot in it
+      const pic = new Image();
+      pic.src = assetUrl(`/assets/gacha/launcher/${latest.row[1]}.webp`);
+      void pic
+        .decode()
+        .then(() => {
+          if (live)
+            setLauncher({
+              year: latest.year,
+              gacha: latest.row[4],
+              image: latest.row[1],
+              title: d.titles[String(latest.row[4])] ?? "",
+            });
+        })
+        .catch(() => {});
+    });
     return () => {
       live = false;
-      window.clearTimeout(id);
     };
-  }, []);
+  }, [primed]);
+
+  // a page restored from the back-forward cache (Back after a box's link): the menu shut at once, no tween, and the page's
+  // scroll freed, so it never comes back open over a locked page. Nothing happens as the page is left: a closing tween
+  // there only got as far as starting before the next page replaced it (the user, 2026-12-20)
+  useEffect(() => {
+    const shut = (e: PageTransitionEvent) => {
+      if (!e.persisted) return;
+      onClose(false);
+      setShown(false);
+      const html = document.documentElement;
+      html.style.overflow = "";
+      html.style.scrollbarGutter = "";
+    };
+    window.addEventListener("pageshow", shut);
+    return () => window.removeEventListener("pageshow", shut);
+  }, [onClose]);
 
   const gachaTop = BOX.top + 2 * BOX.h + BOX.gap1 + BOX.gap2;
   // the Icons grid 60 under the last box (the gacha button, once its picture is in, or 活動記録)
@@ -696,7 +722,7 @@ export function GameMenu({
     if (!shown || !bg || !panel || !box) return;
     const still = reducedMotion();
     // off the screen's foot by its own height (the game), or up under the header (here, wide)
-    const hidden = `translateY(${u(wide ? -panelH : panelH)})`;
+    const hidden = `translateY(${u(wideRef.current ? -panelH : panelH)})`;
     if (open) {
       // from out of sight, 20% wide and 80% tall at 10% opacity, into place in 0.3 s (OutQuart; its opacity in 0.2 s), the
       // dimming from where it is in 0.3 s (OutCirc)
@@ -764,8 +790,8 @@ export function GameMenu({
     return () => {
       fly.onfinish = null;
     };
-    // panelH (the gacha picture's data arriving) is left out: it changes only where the next tween starts
-  }, [open, shown, wide, onClose]);
+    // panelH (the gacha picture arriving) and the layout are left out: they change only where the next tween starts
+  }, [open, shown, onClose]);
 
   if (!shown) return null;
 
@@ -774,9 +800,11 @@ export function GameMenu({
   const unit = wide
     ? `min(${WIDE_U}px, calc((100dvh - ${HEADER_PX + 24}px) / ${panelH}))`
     : `min(calc(min(100vw, 540px) / 1080), calc((100dvh - ${BAR_PX + 24}px - env(safe-area-inset-bottom)) / ${panelH}))`;
-  // a box's link closes the menu as it goes (the 3D Viewer's switches the tab in place)
+  // a box's link leaves the menu as it is while the next page loads (see the pageshow effect); the 3D Viewer's switches
+  // the tab in place and closes it; a new-tab click leaves it open
+  const plain = (e: React.MouseEvent) => !(e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0);
   const toTab = (t: HomeTab) => (e: React.MouseEvent) => {
-    if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
+    if (!plain(e)) return;
     e.preventDefault();
     onTab(t);
     onClose(true);
@@ -896,6 +924,7 @@ export function GameMenu({
 /** MENU and its menu, wired: the button for a bar or header, and the menu portalled over the page. */
 export function useGameMenu(wide: boolean, onTab: (t: HomeTab) => void) {
   const [open, setOpen] = useState(false);
+  const [primed, setPrimed] = useState(false);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const onClose = useCallback((refocus: boolean) => {
     setOpen(false);
@@ -904,11 +933,16 @@ export function useGameMenu(wide: boolean, onTab: (t: HomeTab) => void) {
   const button = (
     <MenuToggle
       open={open}
-      onToggle={() => (open ? onClose(true) : setOpen(true))}
+      onToggle={() => {
+        setPrimed(true);
+        if (open) onClose(true);
+        else setOpen(true);
+      }}
+      onPrime={() => setPrimed(true)}
       buttonRef={buttonRef}
       className={wide ? "w-14 shrink-0" : "h-full w-full"}
     />
   );
-  const menu = <GameMenu open={open} wide={wide} onClose={onClose} onTab={onTab} returnFocus={buttonRef} />;
+  const menu = <GameMenu open={open} primed={primed} wide={wide} onClose={onClose} onTab={onTab} returnFocus={buttonRef} />;
   return { open, close: onClose, button, menu };
 }

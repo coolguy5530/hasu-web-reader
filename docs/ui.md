@@ -215,8 +215,13 @@ lines switch without moving.
   スクールアイドルコネクト opens the archive list (`live.html`, both kinds); 活動記録 the reader's chapter menu (`?menu=1`);
   the gacha button shows the picture the game showed at this moment in the latest earlier year (`launchersOnThisDay` in
   `src/home/gacha.tsx`, the Gacha tab's rule: the running launcher rows' highest Id) and opens that gacha in the simulator
-  (`gacha/<id>.html`); the box joins once its picture has decoded, and without its data the slot goes and the window
-  closes up; the grid's Collection tile switches the page to the 3D Viewer tab in place (it has no slot in the phone's bar). The launcher pictures are 978 × 314 with 48 px of glow each side,
+  (`gacha/<id>.html`); its data and picture load when MENU is first pointed at, focused or opened (not on every page
+  load), the box joining once the picture has decoded (a moment after the window opens on a slow link), and without them
+  the slot goes and the window closes up; a failed data fetch is tried again next time. A box that leaves the page leaves the
+  menu as it is while the next page loads (a closing tween there only started before the page changed, which looked broken:
+  the user, 2026-12-20); a page restored from the back-forward cache (`pageshow`, `persisted`) has the menu shut at once,
+  no tween, and the page's scroll freed, so Back never returns to a stuck menu. Crossing 768 px with the menu open only moves
+  the window (no second opening tween or refocus); the grid's Collection tile switches the page to the 3D Viewer tab in place (it has no slot in the phone's bar). The launcher pictures are 978 × 314 with 48 px of glow each side,
   the gacha's 942 × 278 with 30, centred on their 882 × 218 buttons. Pressed, a box dims to 78 % in 0.1 s and hovered to
   96 % (ButtonCommon's pressed #c8c8c8 and highlighted #f5f5f5).
 - **スクールアイドルコネクト's badges**: `ui_homemenu_batch_feslive` (280 × 48) and `ui_homemenu_batch_withmeets` (330 × 48),
@@ -301,9 +306,13 @@ each tap), and a tap opens the scene on screen at that moment, not just the fini
   clocks (Copy link writes `t` only when paused), so the opened scene starts its motions from the top.
 - **The tab**: the demo in a 16:9 frame with the montage's player (`ClipVideo`: muted, looping, plays only on screen and in a
   visible tab, the poster under reduced motion, a refused play or a failed video). A tap or click (Enter on keyboard focus)
-  opens `characters.html` with the link at the video's current time (read at the tap; before it has played, the poster's).
-  Beside it (below on a phone) "Open this scene" and the steps, the one playing lit; a step plays the demo from there. The
-  poster isn't the first frame, so it's left off while the video autoplays (it would flash the finished scene first).
+  opens `characters.html` with the link of the picture on screen (the video's time once it shows a frame of its own,
+  from its first played or sought frame; the poster's before that or after the video fails). Beside it (below on a phone)
+  "Open this scene" and the steps, the one on screen lit; a step plays the demo from there, asking a still demo (reduced
+  motion, a refused autoplay) to play; the step lit and the link follow the picture, so if it can't play they stay on the
+  poster's. The poster isn't the first frame, so it's left off while the video autoplays (it would flash the finished
+  scene first), and comes back if the video fails (also for the montage's clips, with no play button then). While
+  `home_viewer_demo.json` loads, its 16:9 stage is held; the plain "Open the 3D viewer" button shows only if it fails.
 - **Re-recording**: start a local asset server over the main checkout's `public/assets` that lets the browser cache, then a
   dev server: `VITE_BETA=1 VITE_ASSET_BASE_URL=http://127.0.0.1:<port> npx vite --port 5399`, then
   `node scripts/render_viewer_demo.mjs --site http://127.0.0.1:5399/` (holds the heavy-browser lock). It writes the video and
