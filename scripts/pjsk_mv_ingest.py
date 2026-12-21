@@ -168,6 +168,10 @@ def main() -> None:
         if not (run(["git", "fetch", "-q", "origin"], "git fetch") and run(["git", "checkout", "-q", "--detach", a.ref], f"git checkout {a.ref}")):
             notify("MV ingest failed", "couldn't update its code")
             return
+        # start again on the code just checked out (this process still runs the old copy of this file)
+        lock.close()
+        log_file.close()
+        os.execv(sys.executable, [sys.executable, "-I", str(ROOT / "scripts" / "pjsk_mv_ingest.py"), *sys.argv[1:], "--no-update"])
     # the node packages the exporters use (scripts/ktx2_write.mjs: three's KTX parser), when missing or the lockfile moved
     lock_json = ROOT / "package-lock.json"
     stamp = ROOT / "node_modules" / ".package-lock.json"
