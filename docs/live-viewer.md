@@ -930,8 +930,12 @@ at the ±0.35 rad clamp and the eyes looked to one side). The live timelines fro
   where four songs share `3d_timeline_0031019302`; none survives. Where the broadcast lets it, the viewer plays them
   rebuilt from the archive video instead (`scripts/screen_recon.py`; the user's go-ahead 2026-12-16 for both stills and
   every frame, 2026-12-20 for shipping the circle and stairs only). Since 2026-12-20 that's the exhibition's
-  ジョーショーキリュー and MC (`recon-fes-20250126-2-01.mp4`, `-04.mp4` in `live/screen/`, screens.json venue `clips` by live
-  time, on the materials' `_MainTex`; `venueScreens.ts` plays them like the timelines' clips); elsewhere, off. How:
+  KEY of Like, ジョーショーキリュー, バアドケージ and MC and the play-off's AURORA FLOWER (`recon-fes-20250126-2-00.mp4`, `-01`,
+  `-02`, `-04`, `recon-fes-20250126-02.mp4` in `live/screen/`, screens.json venue `clips` by live time, on the materials'
+  `_MainTex`; `venueScreens.ts` plays them like the timelines' clips), **in the beta lane only** (the user, 2026-12-20:
+  `venueAt` gives none outside `__BETA__` and dev servers, so the site shows the screens off); elsewhere, off. The three
+  songs besides ジョーショーキリュー are thin: their circle and stairs are dark 61% (KEY of Like), 81% (バアドケージ) and 79%
+  (AURORA FLOWER) of the song, against 48% for ジョーショーキリュー and none in the MC (sampled every 2 s). How:
   - **The broadcast camera, every frame.** No MRS camera and no song timeline, so it's solved against the stage. A
     render server over the viewer (`scripts/recon_render_server.mjs` + `recon_render_page.js`; colour, screen-uv,
     depth and members-only passes, the members' joints at a time) gives the 3D. Within a shot, LoFTR (kornia, outdoor)
@@ -948,8 +952,13 @@ at the ±0.35 rad clamp and the eyes looked to one side). The live timelines fro
     ジョーショーキリュー 36%, KEY of Like 20%, AURORA FLOWER 18%, バアドケージ 16%, the rest under 6%; the play-off's
     opening and results (no members) need anchors.
   - **Onto the movie.** Each solved frame's texels (the screens' uv0 rasterized from screens.json, 3D per texel) are
-    projected into the 1080p frame; a texel counts where the render's uv pass shows that same texel there, 6 render
-    pixels clear of anything in front. The shader's shading is divided out (AO × the dot mask's mean overlay, 0.79 / 0.91
+    projected into the 1080p frame; a texel counts where the render's uv pass (the stage without the members) shows that
+    same texel there, 6 render pixels clear of anything in front, and off the members as the frame itself shows them
+    (rembg's isnet-anime cut-out, grown 8 px; `members_cut`, ~0.7 s a frame). Masking by the viewer's members instead painted the
+    real ones onto the screen where the recorded formation differs from the broadcast's (バアドケージ 1062.6 s) and cut
+    holes where the viewer had one; the cut-out changed 0.4–12% of the lit pixels (2026-12-20). Behind the members the
+    broadcast never shows the screen, so in close-ups their shapes stay dark unless another frame within the hold saw
+    it. The shader's shading is divided out (AO × the dot mask's mean overlay, 0.79 / 0.91
     / 0.99 per channel, less the reflection), so the viewer's RS_DomeDisplay puts the broadcast's look back. Gaps take
     the nearest frame in time that saw the texel, held at most 3 s either way, then off (`compose --max-hold`); longer
     and stale content showed over the broadcast's dark stretches (870 s). The MC is held for the whole talk
