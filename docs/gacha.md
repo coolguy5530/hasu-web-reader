@@ -66,13 +66,17 @@ which fills the screen; `backgroundClickAreaLeft/Right` switch gachas). `src/gac
   (`scripts/export_gacha_ui.py`: the gacha scene's sprites from the APK's `data.unity3d`, lossless WebP, their 9-slice
   borders in `gacha/ui/ui.json`) at the rects of the prefab trees (`GachaTopUI`, `GachaResultNewUI`,
   `GachaCardResultCell`, dumped 2026-12-18 into `.inspect-tmp/gacha156/phase0/prefab_trees/`), in the game's canvas
-  units (1080 × 1920; the gacha canvas scales by height). A button's label is laid out from its prefab, not nudged by
-  eye (checked 2026-12-21 across every gacha screen, glyph box against the button's box): the game's button labels are
-  stretched over the button (anchors 0–1) with Text MiddleCenter (4) or TMP Center / Middle (2 / 512) and no margins, and
-  every button sprite's face is centred in its rect, so a label sits on the button's centre; the exceptions are the
-  prefabs' own offsets, ガチャ履歴 / 説明 (pos (0, 1), size (0, −2)) and ポイントで引き換える / プライズ (pos (0, 1),
-  size (0, 2)), 1 unit higher, and the select buttons' prices (`TextCountOn`, MiddleRight, its right edge 70 right of the
-  pill's centre). The select buttons (`GachaSelectButton` 290 × 320: the
+  units (1080 × 1920; the gacha canvas scales by height). A button's label is laid out from its prefab's RectTransform, not nudged by
+  eye (`TPopup.tsx` `stretchedInsets` turns a stretched rect's pos / size into insets; checked 2026-12-21 against the
+  dumped trees, the glyph box measured against the button at 320, 390 and 1440 wide). Most labels fill their button
+  (anchors 0–1, pos and size 0) with Text MiddleCenter (4) or TMP Center / Middle (2 / 512), and every button sprite's
+  opaque face is centred in its rect, so they sit on the centre. The prefabs' own offsets: ガチャ履歴 / 説明
+  (`TextGachaHistory`, pos (0, 1), size (0, −2)) and ポイントで引き換える / プライズ (`TextExchangeByPoint`, pos (0, 1), size
+  (0, 2)) 1 unit higher; the ticket shop's 選択 (`ExchangeSelecTicketScrollCell` TextTemp, pos (2.5, 0), size (−5, 0)) 2.5
+  right; the exchange list's 詳細 / 引き換え (size (0, −11.68)) shorter but still centred. Not centred at all: the select
+  buttons' prices (`TextCountOn`, MiddleRight, its right edge 70 right of the pill's centre; on the paid-only design
+  button MiddleLeft, 76 wide ending 10 from the pill's right, best fit up to 30), 有償 (`TextCommentOn`, MiddleLeft, 2
+  up) and the shop list's names (`TxtShopName`, MiddleLeft at 40). The select buttons (`GachaSelectButton` 290 × 320: the
   280 × 280 sphere or money-card base, the pack picture, the 「1回引く!」 title sprite, the price pill) with their pops
   (`PopId` in the price tables: 101 「毎日4時にリセット」, 201 「SR以上1枚確定」, 301 「UR1枚確定」), the paid-only
   banners' own button picture (`LimitedPaidButtonDesignType`: `image_limited_paid_gacha_button_00n`), ガチャ詳細 /
