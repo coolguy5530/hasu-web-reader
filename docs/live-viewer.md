@@ -1149,7 +1149,9 @@ at the ±0.35 rad clamp and the eyes looked to one side). The live timelines fro
   the stage floor: no ambient in the hall and ChLight only on layer 21, so what shows is their own probe's reflection
   (`Sc_bg037_props/Reflection Probe_Byoubu`, intensity 8, the only probe box they touch; no track animates it) tinted
   by the albedo, which the renderer tracks in all 14 timelines set (`_BaseColor`, `_A_Lightmap_G`). Despite the name nothing sparkles: `_CellDensity` and `_AngleOffset` are on the
-  material but not in the program.
+  material but not in the program. Checked against Unity 2022.3.62f2 rendering the game's shader alone from the
+  viewer's camera with the viewer's track values (竜胆祭 720 and 4620 s): the same panels and the same hot reflection on
+  one of them (Probe_Byoubu's bright patch at intensity 8), the viewer about 6% darker on average (|Δ| 5–7/255).
 - **The beach's sea, its reflection and the moons** (`stageLighting.ts` `createOceanMaterial`,
   `createUnlitGraphMaterial`): `RS_Ocean` builds its normal from the tangent frame alone (tangent-space z
   dropped) and `Kaigan_Sea` has no tangents. A mesh without them gets **TANGENT (1, 0, 0, 1)** (and NORMAL
