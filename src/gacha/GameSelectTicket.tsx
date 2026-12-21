@@ -207,6 +207,18 @@ export function SelectTicketShop({ tickets, index, save, t, gachaTitle, onClose,
           </button>
           <span className="font-jp text-white" style={{ fontSize: 42 * u, fontWeight: 500 }}>{t.selectShop}</span>
         </div>
+        {/* the site's: close the whole exchange (the back arrow steps back a level), the game's close disc
+            (ui_profile_btn_close, 100 × 100) at 84 units in the title bar's right end */}
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label={t.close}
+          title={t.close}
+          className={`absolute flex items-center justify-center rounded-full transition active:scale-95 ${FOCUS}`}
+          style={{ right: 14 * u, top: 8 * u, width: 84 * u, height: 84 * u, filter: "drop-shadow(0 2px 6px rgba(0,0,0,0.2))" }}
+        >
+          <img src={ui("ui_profile_btn_close")} alt="" style={{ width: 84 * u, height: 84 * u }} />
+        </button>
         {/* Btns: selectticketbanner (the list) or selectticketNamebanner (a ticket's cards), #73A1FF, 88 high, 480 down */}
         <div className="absolute inset-x-0 flex items-center justify-center" style={{ top: 480 * u, height: 88 * u, background: BLUE }}>
           <span className="truncate text-center" style={{ ...JP, color: "#fff", fontSize: (open ? fit(open.name, 32, 20, 960) : 32) * u, padding: `0 ${60 * u}px` }}>

@@ -25,6 +25,7 @@ import { GameResult } from "./GameResult";
 import { ExchangeList } from "./GameExchange";
 import { PrizeList, PrizeReceived } from "./GamePrize";
 import { SelectTicketShop } from "./GameSelectTicket";
+import { GameMenu, type MenuEntry } from "./GameMenu";
 import { ShopButton, TicketDescription } from "./GameTicketEntry";
 import { PullConfirm } from "./GameConfirm";
 import { PhoneTop } from "./PhoneTop";
@@ -687,39 +688,15 @@ export default function GachaPage() {
           gachaHref={(g) => `?g=${g}`}
         />
       )}
-      {dialog?.kind === "menu" && (
-        <GameDialog title={t.menu} onClose={() => setDialog(null)} t={t} footer={<GameButton onClick={() => setDialog(null)}>{t.close}</GameButton>}>
-          <div className="space-y-1 py-2 font-jp text-sm">
-            <div className="flex justify-between py-1"><span className="text-white/70">{t.spent}</span><span className="tabular-nums">{save.sisca.toLocaleString()}</span></div>
-            <div className="flex justify-between py-1"><span className="text-white/70">{t.petal}</span><span className="tabular-nums">{save.petal.toLocaleString()}</span></div>
-            <MenuItem onClick={() => setDialog({ kind: "collection" })}>{t.collection}</MenuItem>
-            <MenuItem onClick={() => setDialog({ kind: "history" })}>{t.history}</MenuItem>
-            <MenuItem onClick={() => setDialog({ kind: "select" })}>{t.selectShop}</MenuItem>
-            <MenuItem onClick={toggleLang}>{t.switchLang}</MenuItem>
-            <MenuItem onClick={() => setGuarantee(!guarantee)}>
-              <span className="flex items-center justify-between gap-3">
-                <span>
-                  {t.guaranteeMode}
-                  <span className="block text-[11px] text-white/55">{t.guaranteeNote}</span>
-                </span>
-                <span role="switch" aria-checked={guarantee} className={`relative h-5 w-9 shrink-0 rounded-full transition ${guarantee ? "bg-action-gradient" : "bg-white/20"}`}>
-                  <span className={`absolute top-0.5 h-4 w-4 rounded-full bg-white transition-all ${guarantee ? "left-[18px]" : "left-0.5"}`} />
-                </span>
-              </span>
-            </MenuItem>
-            <MenuItem
-              onClick={() => {
-                if (confirm(t.resetConfirm)) {
-                  setSave(emptySave());
-                  setDialog(null);
-                }
-              }}
-            >
-              <span className="text-rose-300">{t.resetSave}</span>
-            </MenuItem>
-          </div>
-        </GameDialog>
-      )}
+      {dialog?.kind === "menu" && <MenuDialog t={t} save={save} guarantee={guarantee} setGuarantee={setGuarantee} toggleLang={toggleLang}
+        onOpen={(kind) => setDialog({ kind })}
+        onReset={() => {
+          if (confirm(t.resetConfirm)) {
+            setSave(emptySave());
+            setDialog(null);
+          }
+        }}
+        onClose={() => setDialog(null)} />}
 
     </div>
     </LoadingHub>
@@ -978,11 +955,40 @@ function Chip({ onClick, disabled, children }: { onClick: () => void; disabled?:
   );
 }
 
-function MenuItem({ onClick, children }: { onClick: () => void; children: ReactNode }) {
+/** The menu (GameMenu.tsx, the game's MENU): the site's entries in the game's look. */
+function MenuDialog({ t, save, guarantee, setGuarantee, toggleLang, onOpen, onReset, onClose }: {
+  t: Strings;
+  save: GachaSave;
+  guarantee: boolean;
+  setGuarantee: (on: boolean) => void;
+  toggleLang: () => void;
+  onOpen: (kind: "history" | "select") => void;
+  onReset: () => void;
+  onClose: () => void;
+}) {
+  const soundOn = useSoundOn();
+  const entries: MenuEntry[] = [
+    // the game's コレクション: the cards you have (collection.html, beta only like the gacha)
+    { key: "collection", name: t.collection, icon: "ui_homemenu_collection", href: `${import.meta.env.BASE_URL}collection.html` },
+    // the game's ショップ, where its select-ticket exchange was
+    { key: "shop", name: t.selectShop, icon: "ui_homemenu_shopicon", onClick: () => onOpen("select") },
+    { key: "history", name: t.history, mini: "ui_homemenu_etcicon_mini", label: t.history, onClick: () => onOpen("history") },
+    { key: "sound", name: t.menuSound, mini: "ui_homemenu_soundsettingicon_mini", label: t.menuSound, state: soundOn, onClick: () => gachaSound.setOn(!soundOn) },
+    { key: "guarantee", name: `${t.guaranteeMode}: ${t.guaranteeNote}`, mini: "ui_homemenu_settingicon_mini", label: t.menuGuarantee, state: guarantee, onClick: () => setGuarantee(!guarantee) },
+    { key: "lang", name: t.switchLang, label: t.switchLang, onClick: toggleLang },
+    { key: "reset", name: t.resetSave, label: t.resetSave, danger: true, onClick: onReset },
+  ];
   return (
-    <button type="button" onClick={onClick} className={`block w-full rounded-md px-2 py-2.5 text-left hover:bg-white/10 ${FOCUS}`}>
-      {children}
-    </button>
+    <GameMenu
+      t={t}
+      stats={[
+        { label: t.spent, value: save.sisca.toLocaleString() },
+        { label: t.petal, value: save.petal.toLocaleString() },
+      ]}
+      entries={entries}
+      homeHref={import.meta.env.BASE_URL}
+      onClose={onClose}
+    />
   );
 }
 

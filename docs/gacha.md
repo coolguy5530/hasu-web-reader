@@ -97,6 +97,34 @@ since 2026-12-20 the pair is scaled into the gap between them, 6 clear of each),
   exchange list (below). The rates were a web page in the game (`/explain/provided_gacha/{id}`),
   which no dump has: drawn from the same data, slot by slot, at the notices' 「小数点第3位以下を切り捨て」.
 
+## The menu
+
+The header's menu button (≡, the site's: the game's gacha header has none, its MENU is on the footer) opens
+`src/gacha/GameMenu.tsx`, the game's MENU (asked for 2026-12-21: "more faithful to the game menu design"; it was a
+dark list in the site's dialog). From the APK's data.unity3d, HeadFootCanvas: `HomeMenu` over `CommonFooter`:
+- the footer bar (`ui_footer_bg`, sliced left/right 60, top 80) with 戻る (`ui_footer_returnbtn`, closes), the MENU
+  button's two lines (`ui_footer_menubtn_line`) crossed into an X by `FooterMenuBtn_In` (closes) and ホーム
+  (`ui_footer_homebtn`, the site's front page);
+- above it `HomeMenuPanel` (964 wide, its bottom at `_panelHeight` 160) in `ui_homemenu_contentwindow_kado60` (sliced
+  80; white at 30%, over the screen blurred and dimmed as the game's `HomeMenuBG` capture); the `GameWidget` band (882 ×
+  218, white at 70%, radius 90: `ui_homemenu_gamewidget_kado60` is a disc with no middle to stretch, so it's drawn as
+  the box it makes) holds the site's tallies (SIsCa spent, petal coins) where the game had its stamina;
+- the `Icons` grid (`HomeMenuCommonIcons`): 168 × 168 white cells, radius 40, centres 238 apart (±119, ±357), rows 228
+  apart from 84 down. The game's icons where the entry is the game's: コレクション (`ui_homemenu_collection` →
+  `collection.html`, the cards you have, beta only) and ショップ (`ui_homemenu_shopicon` → the セレクトチケット交換所,
+  which was in the game's shop). The site's own entries take the SubMenu cell's mini icons where one fits
+  (`ui_homemenu_etcicon_mini` ガチャ履歴, `soundsettingicon_mini` サウンド, `settingicon_mini` UR以上確定, each with its
+  ON / OFF), a label alone otherwise (English / 日本語, 記録をリセット); labels in the game's #65defc→#938aff gradient.
+- The game's banners (スクールアイドルコネクト, 活動記録, ガチャ) and the entries the site doesn't have (ミッション,
+  プレゼント, サークル, お知らせ, フレンド) are left out.
+- It opens and closes as `HomeMenu.PlayOpenAnimation` / `PlayCloseAnimation` (from below at 20% × 80% and 10% opacity,
+  up in 0.3 s OutQuart, the dimming 0.3 s OutCirc; out narrowing to 40% in 0.3 s InCubic; the home-game-menu branch's
+  port), Escape through the shared stack.
+
+The select-ticket exchange has an X (2026-12-21, asked for): the game's close disc (`ui_profile_btn_close`, 100 × 100,
+drawn at 84) in its title bar's right end closes the whole exchange; the title bar's back arrow still steps back a
+level.
+
 ## The result's animations
 
 Added 2026-12-20. GachaResultNewUI's `_animator` (controller `GachaResultAnime`, sharedassets4.assets) plays one state
