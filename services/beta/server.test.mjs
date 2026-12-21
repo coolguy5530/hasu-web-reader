@@ -260,6 +260,15 @@ const post = (path, body, headers = {}) =>
   fetch(base + path, { method: "POST", headers: { "Content-Type": "application/json", ...headers }, body: JSON.stringify(body) });
 assert.equal((await post("/auth/google", { credential: "x" })).status, 405);
 
+// a page that ended without closing, reported by the next one (src/beta/early.ts)
+assert.equal((await post("/api/tab-end", { how: "killed", page: "/characters.html" })).status, 401);
+assert.equal((await post("/api/tab-end", { how: "killed" }, { ...as(friend), origin: "https://evil.example.com" })).status, 403);
+assert.equal((await post("/api/tab-end", { how: "exploded" }, as(friend))).status, 400);
+assert.equal((await post("/api/tab-end", null, as(friend))).status, 400);
+assert.equal((await post("/api/tab-end", { how: "killed", page: "/characters.html?who=d", ranS: 1380, heapMB: 3900.4 }, as(friend))).status, 200);
+for (let i = 1; i < 50; i++) await post("/api/tab-end", { how: "killed-hidden" }, as(friend));
+assert.equal((await post("/api/tab-end", { how: "discarded" }, as(friend))).status, 429);
+
 // feedback
 const tester = as(friend);
 const shot = `data:image/jpeg;base64,${jpeg.toString("base64")}`;

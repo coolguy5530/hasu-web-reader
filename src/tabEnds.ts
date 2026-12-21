@@ -8,7 +8,8 @@
  * not closed counts an end: `killed` (the page was on screen), `killed-hidden` (it was in the background: the system or
  * the user quitting the browser), `discarded` (`document.wasDiscarded`: Chrome and Edge reload a tab they discarded).
  * Ends wait in sessionStorage until a load report carries them (src/loadReport.ts, `ended`); the signer logs each as
- * a `tab-end` event (docs/monitoring.md, "Tab ends").
+ * a `tab-end` event (docs/monitoring.md, "Tab ends"). The beta, which sends no load reports, watches every page and
+ * posts them to its own service instead (src/beta/early.ts; docs/beta.md, "Crashes").
  */
 
 export type TabEndHow = "killed" | "killed-hidden" | "discarded";
@@ -100,9 +101,12 @@ function stillAlive(channel: BroadcastChannel | null, tag: string): Promise<bool
   });
 }
 
-/** Start keeping this page's marker (once, as the page starts), after counting the last page's end if it didn't close. */
-export function watchTabEnds(page: string, id: string | null) {
-  if (marker) return;
+/**
+ * Start keeping this page's marker (once, as the page starts), after counting the last page's end if it didn't close.
+ * Resolves once that end is in pendingTabEnds (or there was none).
+ */
+export function watchTabEnds(page: string, id: string | null): Promise<void> {
+  if (marker) return Promise.resolve();
   const prev = read<Marker>(MARKER);
   let channel: BroadcastChannel | null = null;
   try {
@@ -110,6 +114,7 @@ export function watchTabEnds(page: string, id: string | null) {
   } catch {
     // no BroadcastChannel (Safari before 15.4): a duplicated tab counts as an end
   }
+  let counted = Promise.resolve();
   if (prev && !prev.closed) {
     const discarded = (document as Document & { wasDiscarded?: boolean }).wasDiscarded === true;
     const end: TabEnd = {
@@ -122,7 +127,7 @@ export function watchTabEnds(page: string, id: string | null) {
       gapS: Math.max(0, Math.round((Date.now() - prev.seen) / 1000)),
       heapMB: prev.heapMB,
     };
-    void stillAlive(channel, prev.tag).then((alive) => {
+    counted = stillAlive(channel, prev.tag).then((alive) => {
       if (!alive) write(PENDING, [...(read<TabEnd[]>(PENDING) ?? []), end].slice(-MAX_PENDING));
     });
   }
@@ -148,6 +153,7 @@ export function watchTabEnds(page: string, id: string | null) {
     marker.closed = false;
     save();
   });
+  return counted;
 }
 
 /** Where the page is now (the story reader on each line), for an end's `id`, `line` and `parts`. */
