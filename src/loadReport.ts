@@ -20,6 +20,7 @@
  * opened in a background tab, or without a signer to send to.
  */
 
+import { assetCdnOrigin } from "./assetSigning";
 import { clearTabEnds, pendingTabEnds, watchTabEnds } from "./tabEnds";
 
 type Page = "story" | "live";
@@ -213,8 +214,10 @@ function busyMs(spans: [number, number][]): number {
 function summarize(s: State, until: number) {
   const out: Partial<Record<Kind, { n: number; ms: number; end: number; bytes: number }>> = {};
   const spans: Partial<Record<Kind, [number, number][]>> = {};
-  // Resource Timing sizes the bucket's files only if every hop allows it (the signer and the CDN, docs/monitoring.md)
-  const sized = s.entries.some((e) => BASE && e.name.startsWith(BASE) && e.encodedBodySize > 0);
+  // Resource Timing sizes the bucket's files only if every hop allows it (the signer and the CDN, docs/monitoring.md);
+  // a direct CDN link (assetSigning.ts) is one hop, the CDN's
+  const cdn = assetCdnOrigin();
+  const sized = s.entries.some((e) => BASE && (e.name.startsWith(BASE) || (cdn && e.name.startsWith(cdn))) && e.encodedBodySize > 0);
   for (const e of s.entries) {
     if (e.startTime >= until) continue;
     const k = assetKind(e.name);

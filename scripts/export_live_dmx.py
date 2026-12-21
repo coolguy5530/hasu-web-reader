@@ -830,8 +830,8 @@ class TimelineDmx:
         clipData] (VolumetricLightBeamClipData: what VlbFixturePropertySetter.SetVlbParam, 0x4FC89F4, copies onto
         the beam; the override* flags pick the clip's value over the one derived from the fixture). While a
         clip has weight (VolumetricLightBeamSwitchingMixerBehaviour.ProcessFrame, 0x4FCD018) its fixtures show
-        the VLB instead of the BeamCylinder; overlapping clips blend (VolumetricLightBeamClipData.Blend, not
-        ported: the viewer takes the later clip)."""
+        the VLB instead of the BeamCylinder; overlapping clips blend (VolumetricLightBeamClipData.Blend,
+        dmx.ts vlbMix)."""
         clips = []
         for c in tt.get("m_Clips", []):
             a = self.by.get(c["m_Asset"]["m_PathID"])

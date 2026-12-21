@@ -24,7 +24,7 @@
  * 1/128), spec = clamp(r² / (d² × max(L·H², 0.1) × (4r + 2)) - 6.1e-5, 0, 1000), d = N·H²(r² - 1) +
  * 1.00001. Left out in the venues: the ambient term (vertex SH × diffuse: zero, as the scenes save Skybox
  * ambient at intensity 0, which Unity applies at run time; memberToon.ts LIVE_LIGHTING); the story's sets
- * have it (AMBIENT_SH, propLightbakeMaterial). Left out everywhere: _NormalMap.
+ * have it (AMBIENT_SH, propLightbakeMaterial). Left out everywhere but 竜胆祭's folding screens (BYOUBU_SHADER): _NormalMap.
  * The project renders in gamma space, so textures are sampled raw and the result is written as is.
  *
  * Timeline mixing, as RendererMixerBehaviour / IntegratedRendererClip.FindActiveClips: one clip
@@ -89,6 +89,9 @@ varying vec2 vUv2;
 varying vec3 vColor;
 varying vec3 vWorldPos;
 varying vec3 vWorldNormal;
+#ifdef BYOUBU
+varying vec4 vWorldTangent;
+#endif
 #ifdef AMBIENT_SH
 uniform vec4 uSH[7]; // unity_SHAr, SHAg, SHAb, SHBr, SHBg, SHBb, SHC
 varying vec3 vAmbient;
@@ -107,6 +110,11 @@ void main() {
   vec4 wp = model * vec4(position, 1.0);
   vWorldPos = wp.xyz;
   vWorldNormal = normalize(mat3(model) * normal);
+#ifdef BYOUBU
+  // the folding screens' meshes have no TANGENT: Unity's default, (1, 0, 0, 1) in object space, x and w flipped in the
+  // export's axes (as OCEAN_VERT's); w × unity_WorldTransformParams.w (-1 under an odd negative scale)
+  vWorldTangent = vec4(normalize(mat3(model) * vec3(-1.0, 0.0, 0.0)), determinant(mat3(model)) < 0.0 ? 1.0 : -1.0);
+#endif
 #ifdef AMBIENT_SH
   // URP's vertex SH (L0L1 + L2, then LinearToSRGB: a gamma-space project), on the normal in Unity's axes
   vec4 n = vec4(vWorldNormal.x, vWorldNormal.y, -vWorldNormal.z, 1.0); // the story's world mirrors z
@@ -163,6 +171,11 @@ varying vec2 vUv2;
 varying vec3 vColor;
 varying vec3 vWorldPos;
 varying vec3 vWorldNormal;
+#ifdef BYOUBU
+uniform sampler2D uNormalMap;
+uniform float uNormalScale;
+varying vec4 vWorldTangent;
+#endif
 #ifdef AMBIENT_SH
 varying vec3 vAmbient;
 #endif
@@ -180,19 +193,42 @@ void main() {
   vec3 dlm = texture2D(uDlm, vUv1).rgb;
   vec4 a = texture2D(uALm, vUv2) * vec4(uAIntensity[0], uAIntensity[1], uAIntensity[2], uAIntensity[3]);
   vec3 layers = a.r * uAColor[0] + a.g * uAColor[1] + a.b * uAColor[2] + a.a * uAColor[3];
+#ifdef BYOUBU
+  // RS_Kirakira_Byoubu_2510: Shader Graph Overlay(base = the layers, blend = base × colour × intensity × DLM), no
+  // vertex colour
+  vec3 bl = base.rgb * uBaseColor.rgb * uBaseIntensity * dlm;
+  vec3 core = mix(1.0 - 2.0 * (1.0 - layers) * (1.0 - bl), 2.0 * layers * bl, step(layers, vec3(0.5)));
+#else
   vec3 core = c * vc * dlm + layers;
+#endif
 #ifdef PBR
   // URP Lit with core as the albedo: the main light where it reaches, the ambient probe in the story (see the
   // header), the probe's reflection
+#ifdef BYOUBU
+  // metallic and smoothness: _Mask(uv0) + 0.8 / + 0.6, × sRGB(saturate((v - 0.245) × 992.955)) (0 below the screens'
+  // gold leaf, v in Unity's up), × _Metallic / _Smoothness
+  float k = texture2D(uMetalMap, vUv0).r;
+  float band = clamp((1.0 - vUv0.y - 0.244998902) * 992.955017, 0.0, 1.0);
+  band = band <= 0.0031308 ? band * 12.92321 : 1.055 * pow(band, 0.4166667) - 0.055;
+  float metallic = clamp(band * (k + 0.8) * uMetallic, 0.0, 1.0);
+  float smoothness = clamp(band * (k + 0.6) * uSmoothness, 0.0, 1.0);
+  // the normal map sampled as stored (the graph doesn't unpack it): (xy × _NormalScale, 1 + saturate(_NormalScale)(z - 1))
+  vec3 nt = texture2D(uNormalMap, vUv0).xyz;
+  vec3 ts = vec3(nt.xy * uNormalScale, 1.0 + clamp(uNormalScale, 0.0, 1.0) * (nt.z - 1.0));
+  vec3 bt = cross(vWorldNormal, vWorldTangent.xyz) * (vWorldTangent.w > 0.0 ? 1.0 : -1.0);
+  vec3 n = ts.x * vWorldTangent.xyz + ts.y * bt + ts.z * vWorldNormal;
+  n = n * inversesqrt(max(dot(n, n), 1.17549435e-38));
+#else
   float k = texture2D(uMetalMap, uMetalUv2 > 0.5 ? vUv2 : vUv1).r;
   float metallic = clamp(k * uMetallic, 0.0, 1.0);
   float smoothness = clamp(k * uSmoothness, 0.0, 1.0);
+  vec3 n = normalize(vWorldNormal);
+  if (!gl_FrontFacing) n = -n;
+#endif
   float oneMinusReflectivity = 0.96 - 0.96 * metallic;
   vec3 f0 = mix(vec3(0.04), core, metallic);
   float pr = 1.0 - smoothness;
   float r = max(pr * pr, 0.0078125);
-  vec3 n = normalize(vWorldNormal);
-  if (!gl_FrontFacing) n = -n;
   vec3 v = normalize(cameraPosition - vWorldPos);
   vec3 refl = reflect(-v, n);
   vec3 env = sampleProbe(uEnv, refl, pr * (1.7 - 0.7 * pr) * 6.0) * uEnvIntensity;
@@ -247,8 +283,17 @@ const vec3Of = (c: number[] | undefined, d: number): THREE.Vector3 =>
  */
 export function isLightbake(src: THREE.Material): boolean {
   const u = src.userData.unity as UnityMaterial | undefined;
-  return !!u?.floats && LIGHTBAKE_SHADER.test(src.userData.unityShader ?? "");
+  const shader: string = src.userData.unityShader ?? "";
+  return !!u?.floats && (LIGHTBAKE_SHADER.test(shader) || shader === BYOUBU_SHADER);
 }
+
+/**
+ * 竜胆祭's gold folding screens (3d_stage_37 `Byoubu_L1/L2/R1/R2`), from the forward program (5.1.0 iOS bundle, variant
+ * _MAIN_LIGHT_SHADOWS with additional lights; 2026-12-20): the lightbake layers and colour combined by Overlay instead
+ * of added, fed to URP Lit (metallic setup) with a normal map and a metallic/smoothness mask (FRAG's BYOUBU). Despite
+ * the name nothing sparkles: the material's _CellDensity / _AngleOffset aren't in the program.
+ */
+export const BYOUBU_SHADER = "Shader Graphs/RS_Kirakira_Byoubu_2510";
 
 /** The scene's main light (export_live_stage.py scenes[0].extras.mainLight): ChLight. */
 export interface MainLight {
@@ -331,7 +376,7 @@ export const UNITY_PROBES: Record<string, Record<string, string>> = {
  */
 export function readsProbe(src: THREE.Material): boolean {
   const shader: string = src.userData.unityShader ?? "";
-  return /RS_LightBake_Ref|RS_FlowerSeal/.test(shader) ? isLightbake(src) : isGlass(src) || isOcean(src);
+  return /RS_LightBake_Ref|RS_FlowerSeal|RS_Kirakira_Byoubu/.test(shader) ? isLightbake(src) : isGlass(src) || isOcean(src);
 }
 
 /** Point a material's probe uniforms (uEnv, uEnvIntensity, uEnvFlip) at a probe, and register it. */
@@ -523,6 +568,63 @@ export function copyGlassMaterial(m: THREE.ShaderMaterial, probe: ReflectionProb
   c.userData = m.userData;
   bindProbe(c, probe);
   return c;
+}
+
+export const FIXTURE_HOUSING_SHADER = "Shader Graphs/RS_Fixture2504";
+/** Is this exported venue material RS_Fixture2504 (the light fixtures' bodies on stages 33 and 35–39)? */
+export function isFixtureHousing(src: THREE.Material): boolean {
+  return (src.userData.unityShader ?? "") === FIXTURE_HOUSING_SHADER && hasSlots(src, ["_Texture2D"]);
+}
+
+const FIXTURE_HOUSING_FRAG = /* glsl */ `
+uniform sampler2D uTex;
+uniform vec4 uBaseColor;
+uniform vec3 uRimColor;
+uniform float uFresnelPower;
+varying vec2 vUv0;
+varying vec3 vWorldPos;
+varying vec3 vWorldNormal;
+void main() {
+  // V towards the camera (its forward axis for an orthographic one, as the program's unity_OrthoParams test)
+  vec3 v = isOrthographic ? normalize(vec3(viewMatrix[0][2], viewMatrix[1][2], viewMatrix[2][2])) : normalize(cameraPosition - vWorldPos);
+  float rim = exp2(log2(max(1.0 - clamp(dot(normalize(vWorldNormal), v), 0.0, 1.0), 1e-6)) * uFresnelPower); // log2(0) is undefined in GLSL ES
+  gl_FragColor = vec4(uBaseColor.rgb * texture2D(uTex, vUv0).rgb + uRimColor * rim, 1.0);
+}`;
+
+/**
+ * RS_Fixture2504, from its forward program (5.1.0 iOS bundle, 2026-12-20): the moving heads' and blinders' bodies
+ * (`Base`, `BlinderX8_Tilt`, the Densyoku spheres' shells), unlit, opaque (One Zero, ZWrite On, Cull Back):
+ * _BaseColor × _Texture2D(uv0) + sRGB(_RimColor) × (1 - saturate(N·V))^_FresnelPower. export_live_stage.py listed it
+ * with the additive show lights until 2026-12-20, so venue exports from before then flag it additive and blended;
+ * the program says otherwise. The Buds' timelines set one blinder's _BaseColor (Mole_SUS_5_305).
+ */
+export async function createFixtureHousingMaterial(
+  src: THREE.Material,
+  texture: (index: number) => Promise<THREE.Texture>,
+): Promise<THREE.ShaderMaterial> {
+  const u = src.userData.unity as UnityMaterial;
+  const i = (u.textures ?? {})._Texture2D;
+  let tex: THREE.Texture = WHITE;
+  if (i !== undefined) {
+    tex = (await texture(i)).clone();
+    tex.colorSpace = THREE.NoColorSpace; // gamma-space project: sample as stored
+    tex.needsUpdate = true;
+  }
+  const rim = vec3Of(u.colors?._RimColor, 0);
+  const m = new THREE.ShaderMaterial({
+    name: src.name,
+    vertexShader: VERT,
+    fragmentShader: FIXTURE_HOUSING_FRAG,
+    uniforms: {
+      uTex: { value: tex },
+      uBaseColor: { value: new THREE.Vector4(...((u.colors?._BaseColor ?? [1, 1, 1, 1]) as [number, number, number, number])) },
+      uRimColor: { value: new THREE.Vector3(linearToSrgb(rim.x), linearToSrgb(rim.y), linearToSrgb(rim.z)) },
+      uFresnelPower: { value: u.floats._FresnelPower ?? 1 },
+    },
+    side: THREE.FrontSide,
+  });
+  m.userData = { ...src.userData, additive: false, fixtureHousing: true, ownUniforms: true };
+  return m;
 }
 
 export const OCEAN_SHADER = "Shader Graphs/RS_Ocean";
@@ -859,6 +961,73 @@ export async function createUnlitGraphMaterial(
   return m;
 }
 
+export const SHADOW_ALPHA_SHADER = "Shader Graphs/RS_Shadow_Alpha";
+/** Is this exported venue material RS_Shadow_Alpha (the painted shadows of stages 38 and 39)? */
+export function isShadowAlpha(src: THREE.Material): boolean {
+  return (src.userData.unityShader ?? "") === SHADOW_ALPHA_SHADER && hasSlots(src, ["_BaseMap"]);
+}
+
+/**
+ * RS_Shadow_Alpha, from its forward program (5.1.0 iOS bundle, 2026-12-20): unlit, _BaseMap(uv0) × _BaseColor with the
+ * colour × _Multiply, Blend SrcAlpha OneMinusSrcAlpha, ZWrite Off, Cull Back (its m_State, whatever the materials'
+ * leftover _SrcBlend / _ZWrite say), render queue 2999 or 3000 (URP's transparent range, so after the DMX pools, which
+ * the game draws before the transparents). The Buds' curtain, pillar and school-building shadows and BGP's curtain
+ * shadows; the timelines' renderer tracks set _BaseColor (and _BaseColor_intensity, which the program doesn't read).
+ * Exports without the _BaseMap texture leave them out (hasSlots).
+ */
+const SHADOW_ALPHA_FRAG = /* glsl */ `
+uniform sampler2D uBase;
+uniform vec4 uBaseColor;
+uniform float uMultiply;
+varying vec2 vUv0;
+void main() {
+  vec4 c = texture2D(uBase, vUv0) * uBaseColor;
+  gl_FragColor = vec4(c.rgb * uMultiply, c.a);
+}`;
+
+export async function createShadowAlphaMaterial(
+  src: THREE.Material,
+  texture: (index: number) => Promise<THREE.Texture>,
+): Promise<THREE.ShaderMaterial> {
+  const u = src.userData.unity as UnityMaterial;
+  const i = (u.textures ?? {})._BaseMap;
+  let base: THREE.Texture = WHITE;
+  if (i !== undefined) {
+    base = (await texture(i)).clone();
+    base.colorSpace = THREE.NoColorSpace; // gamma-space project: sample as stored
+    base.needsUpdate = true;
+  }
+  const m = new THREE.ShaderMaterial({
+    name: src.name,
+    vertexShader: VERT,
+    fragmentShader: SHADOW_ALPHA_FRAG,
+    uniforms: {
+      uBase: { value: base },
+      uBaseColor: { value: new THREE.Vector4(...((u.colors?._BaseColor ?? [1, 1, 1, 1]) as [number, number, number, number])) },
+      uMultiply: { value: u.floats._Multiply ?? 1 },
+    },
+    transparent: true,
+    depthWrite: false,
+    side: THREE.FrontSide,
+  });
+  m.userData = { ...src.userData, shadowAlpha: true, ownUniforms: true };
+  return m;
+}
+
+/**
+ * A venue material for the shaders ported here that need nothing but the material and its textures, or null for any
+ * other (LiveStage.prepareVenue tries this first). Their materials carry userData.ownUniforms: prepareVenue gives each
+ * renderer a copy with its own uniforms (copyLightbakeMaterial), as the renderer tracks set them per renderer.
+ */
+export function createVenueShaderMaterial(
+  src: THREE.Material,
+  texture: (index: number) => Promise<THREE.Texture>,
+): Promise<THREE.ShaderMaterial> | null {
+  if (isShadowAlpha(src)) return createShadowAlphaMaterial(src, texture);
+  if (isFixtureHousing(src)) return createFixtureHousingMaterial(src, texture);
+  return null;
+}
+
 export const SKY_DOME_SHADER = "Shader Graphs/RS_SkyDomeRepeat_MultiTex";
 /** Is this exported venue material RS_SkyDomeRepeat_MultiTex (the beach's and stage 38's sky)? */
 export function isSkyDome(src: THREE.Material): boolean {
@@ -959,9 +1128,11 @@ export async function createLightbakeMaterial(
   const dlmColor = vec3Of(c._DefaultLightMap_Color, 1);
   if (lmUnlit) dlmColor.set(linearToSrgb(dlmColor.x), linearToSrgb(dlmColor.y), linearToSrgb(dlmColor.z));
   // URP Lit variants: metallic/smoothness from _MetallicMap (uv2, × _Metallic/_Glossiness) on the
-  // floor, from _Mask (uv1, × _Metallic/_Smoothness) on the seal; the seal reflects its own probe
+  // floor, from _Mask (uv1, × _Metallic/_Smoothness) on the seal, from _Mask (uv0) on 竜胆祭's folding screens (FRAG's
+  // BYOUBU); the seal and the screens reflect their own probes
   const seal = shader.includes("RS_FlowerSeal");
-  const pbr = seal || shader.includes("RS_LightBake_Ref");
+  const byoubu = shader === BYOUBU_SHADER;
+  const pbr = seal || byoubu || shader.includes("RS_LightBake_Ref");
   // RS_LightMap_Unlit(CutOut) and RS_LightBake_Add_Both_Simple have no light layers (no _A_Lightmap
   // property; their materials can keep stale layer colours from another shader). Every other one
   // defaults an unassigned _A_Lightmap to white (the hall's stage floor and flower seal have none).
@@ -975,15 +1146,17 @@ export async function createLightbakeMaterial(
     fragmentShader: FRAG,
     // RS_FlowerSeal_2603's alpha is the base map's alone (its forward program), and every BGP timeline
     // sets its _BaseColor alpha to 0: through base.a × _BaseColor.a the seal disappeared
-    defines: { ...(pbr && probe ? { PBR: "" } : {}), ...(seal ? { ALPHA_BASE_ONLY: "" } : {}) },
+    defines: { ...(pbr && probe ? { PBR: "" } : {}), ...(seal ? { ALPHA_BASE_ONLY: "" } : {}), ...(byoubu ? { BYOUBU: "" } : {}) },
     uniforms: {
       uEnv: { value: probe?.cube ?? null },
       uEnvIntensity: { value: probe?.intensity ?? 0 },
       uEnvFlip: { value: probe?.flip ?? -1 },
-      uMetalMap: { value: await raw(seal ? "_Mask" : "_MetallicMap", WHITE) },
-      uMetalUv2: { value: seal ? 0 : 1 },
-      uMetallic: { value: f._Metallic ?? 0 },
-      uSmoothness: { value: (seal ? f._Smoothness : f._Glossiness) ?? 0.5 },
+      uMetalMap: { value: await raw(seal || byoubu ? "_Mask" : "_MetallicMap", WHITE) },
+      uMetalUv2: { value: seal ? 0 : 1 }, // BYOUBU samples _Mask on uv0 itself
+      uMetallic: { value: f._Metallic ?? (byoubu ? 1 : 0) },
+      uSmoothness: { value: (seal || byoubu ? f._Smoothness : f._Glossiness) ?? (byoubu ? 1 : 0.5) },
+      // the screens' normal map (its shader default: white), the only lightbake shader with one
+      ...(byoubu ? { uNormalMap: { value: await raw("_NormalMap", WHITE) }, uNormalScale: { value: f._NormalScale ?? 1 } } : {}),
       uBase: { value: baseSlot ? await raw(baseSlot, WHITE) : WHITE },
       uDlm: { value: await raw("_Default_LightMap", WHITE) },
       uALm: { value: layers ? await raw("_A_Lightmap", WHITE) : BLACK },
@@ -1119,13 +1292,15 @@ interface Slot {
 
 /** Bind a Unity property name on a converted venue material (lightbake shader or basic material). */
 function bindProperty(m: THREE.Material, prop: string): Slot | null {
-  if ((m as THREE.ShaderMaterial).isShaderMaterial && m.userData.lightbake) {
-    const un = (m as THREE.ShaderMaterial).uniforms;
+  const sm = m as THREE.ShaderMaterial;
+  if (sm.isShaderMaterial && (m.userData.lightbake || m.userData.shadowAlpha || m.userData.fixtureHousing) && prop === "_BaseColor") {
+    const un = sm.uniforms;
+    const d = (un.uBaseColor.value as THREE.Vector4).clone();
+    return { reset: () => un.uBaseColor.value.copy(d), color: (v) => un.uBaseColor.value.set(v[0], v[1], v[2], v[3]), float: () => {}, texture: () => {} };
+  }
+  if (sm.isShaderMaterial && m.userData.lightbake) {
+    const un = sm.uniforms;
     const ch = /^_A_Lightmap_([RGBA])(_Intensity)?$/.exec(prop);
-    if (prop === "_BaseColor") {
-      const d = (un.uBaseColor.value as THREE.Vector4).clone();
-      return { reset: () => un.uBaseColor.value.copy(d), color: (v) => un.uBaseColor.value.set(v[0], v[1], v[2], v[3]), float: () => {}, texture: () => {} };
-    }
     if (prop === "_BaseColor_intensity") {
       const d = un.uBaseIntensity.value as number;
       return { reset: () => (un.uBaseIntensity.value = d), color: () => {}, float: (v) => (un.uBaseIntensity.value = v), texture: () => {} };

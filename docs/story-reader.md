@@ -91,7 +91,8 @@ face FBX (`__scsch011kah_face_normal.fbx`), materials, and runtime Unity compone
   - `ExpressionSettings` points to `__<char>_expression_controller.controller` (a 2-layer
     `AnimatorController` referencing ~56 `__<char>_face_*.anim` and `__<char>_mouth_*.anim`
     blendshape clips) and lists `expressionData` (`label`, `key`, `ableBlink`, `enable`).
-  - `CryEyeController` toggles `_UseCryParameters` on the eye highlight/distortion materials.
+  - `CryEyeController` toggles `_UseCryParameters` on the eye highlight/distortion materials, for the live stream
+    only (`ExpressionReceiver`; "Tears" below: the story never calls it).
 
 **Blendshapes and expressions.** Names are `<Mesh>_.<Shape>` (`Face_.Mouth_Smile`,
 `Brow_.Eyebrow_Angry`, `EyeShadow_.Eyelids_Close_L`, `Eye_.Eyelids_pupil`). Expressions come from
@@ -147,7 +148,10 @@ Rotation keys (float32) are 97–99% of a motion GLB. Storing them as 16-bit nor
 worth it, and the float motions were put back the same day: the 2,533 files the bucket lists, copied from the local store
 into a worktree's `public/assets/3d/motions` and uploaded from there (the store's folder also holds a dozen leftover
 `*.tmp` files that a direct upload of it would push), then `3d/motions` re-versioned.
-Motions stay float.
+Motions stay float. Since 2026-12-21 they're stored Brotli-encoded instead of gzip, which gets them smaller than the
+rejected 16-bit version did without changing a byte: 0.95 → 0.38 GB in the bucket (Brotli's 16 MB window finds the
+repeats across a clip's float keys that gzip's 32 KB can't; gzip kept 0.48 of a motion, Brotli 0.18). 103-ep17-part1's
+motions were 3.2 of the 17.5 MB it downloads before line 1's voice (2026-12-21).
 
 What the controllers say (all 144 that episode 1 uses, dumped with UnityPy):
 - Base layer `in → action → loop`: every transition is 0 s, fires when its clip ends (exit
@@ -608,13 +612,14 @@ and 3.9 s on a cold load (the stage gate's wait). A voice that hasn't started af
   old volume and fades at offset 0. `AudioMixer.fadeBgmVolume` / `fadeSeVolume` step them linearly on the fade timer;
   reading on, a fade still running into the next line runs on (a jump lands on the line's level), and the BGM's holds
   while the reader pauses the BGM.
-- `[SE環境設定 <group> <cue>]` (`SeEnvCommand.DoExecute` 0x413FB54; 15 parts, e.g. `dirt_step wood_step`):
-  `StorySoundManager.SetSeEnvironment` (0x4166694) finds the `SoundEnvironment` asset's group named `<group>` and its cue
-  named `<cue>`, and maps the group's `SeName` to that cue's `CueName` in `SeEnvironmentDictionary`. Only motion
-  animation events read it (`CharaShowCommand.<SetupPlaySEEvent>b__0`, 0x4136A3C: a `PlaySe$<cue>` event plays the
-  mapped cue instead), i.e. which footsteps a walk plays. The reader plays no motion sound effects yet, so it's still
-  dropped (`docs/followups.md`). `SE再生` doesn't read it (`PlaySe` 0x4165B3C only turns a numeric cue into a name,
-  `ConvertSeCueName` 0x4165CAC).
+- `[SE環境設定 <group> <cue>]` (`SeEnvCommand.DoExecute` 0x413FB54, skip or not; 17 uses in 15 parts, e.g. `dirt_step
+  wood_step`): `StorySoundManager.SetSeEnvironment` (0x4166694) finds the `story_seenvironment` asset's group named
+  `<group>` and its cue named `<cue>`, and maps the group's `SeName` to that cue's `CueName` in `SeEnvironmentDictionary`.
+  Only motion animation events read it (`CharaShowCommand.<SetupPlaySEEvent>b__0`, 0x4136A3C: a `PlaySe$<cue>` event plays
+  the mapped cue instead), i.e. which footsteps a walk plays ("Motion sound effects" below). The build keeps the map as
+  the line's `audio.seEnv` (and an `se_env` event mid-line); the two `sand_step` uses in 105 Episode 5 Part 2 name a cue
+  the asset doesn't have, so they change nothing. `SE再生` doesn't read it (`PlaySe` 0x4165B3C only turns a numeric cue
+  into a name, `ConvertSeCueName` 0x4165CAC).
 
 The compiled `public/data/scenarios/<slug>.json` has, per line, a full `stateBefore` stage
 snapshot (so any line can be jumped to), timed `intraEvents`, aligned translations, `tokensJp`
@@ -731,7 +736,84 @@ that state to jump to**, with no blend. E.g. `2 1` = the end of `@a`.
 `ModelConstants` (static ctor RVA 0x497ADEC): `SecondsToEndLipSync = 0.2`,
 `LookRatioSpeedMultiplier = 4.0`, `MagicaBoneClothBlendWeight = 0.2`, `LookAtMaxAngle = 90°`.
 Animation-event keys use `#` between events, `$` before params and `:` between a param and
-its value (keys `PlaySe`, `StopSe`, `OnLoopEnd`, `OnOutEnd`).
+its value (keys `PlaySe`, `StopSe`, `OnLoopEnd`, `OnOutEnd`; "Motion sound effects" below).
+
+
+## Motion sound effects (claps, footsteps; `src/engine/motionSe.ts`, #122)
+
+45 of the story's 2,539 motions carry sound on their clips: 515 Unity animation events `PlaySe$<cue>[:stop[:fade]]` (170
+claps, 280 footsteps, a boat, cloth shakes, stomps, door knocks, brushing off). `scripts/export_motion_se.py` reads them
+from the motion bundles into `3d/metadata/motion_se.json` (26 KB; the GLBs don't carry events), with the cues' waves and
+parameters, and `story_seenvironment` into `data_cache/story_seenvironment.json` for the build.
+
+What the game does (5.1.0 RVAs):
+- The events call `MotionEventDispatcher.Dispatch(string)` (0x4981294) as the clip's time passes them, on every clip the
+  motion's controller plays and every time round a loop. Dispatch splits the string on `#`; `100` and `200` are the loop
+  and out ends' callbacks; `PlaySe` / `StopSe` go to the callbacks `CharaShowCommand.SetupPlaySEEvent` (0x41366BC)
+  registers. No story motion has a `StopSe`.
+- `<SetupPlaySEEvent>b__0` (0x4136A3C) splits the arguments on `:`, swaps the cue through `[SE環境設定]`'s map, and if the
+  cue sheet has it (`SoundManager.IsExistCue`) calls `MotionEventDispatcher.PlaySe` (0x4980E14): `stop` is the second
+  value not being `"0"`, `fade` the third (both default `"0"`). During a blend a cue played since the last motion change
+  isn't played again; otherwise the cue is noted (`playingSeInfoList`) and played with `SoundManager.Play(SE, cue, 1)`
+  once, on the cue's own bus (`SE_Design_Other`), so it takes the bus snapshot's reverb.
+- A motion change (`MotionHandler.Blend` 0x497E1E8, from `[キャラモーション再生]`) calls `MotionChangeStart` (0x49809F0)
+  first: every cue played since the last change goes on the ban list for the coming blend, and one whose event said
+  `stop` gets `SoundManager.SetVolume(SE, cue, 0, fade)` (`PlaySeInfo.Stop`, 0x4980CC0): every playback of that cue
+  fades out, whoever played it (claps say `stop` with fade 0, so a clapping motion cut short goes quiet at once).
+  `DoBlend` (0x49818DC) keeps the old motion playing in its own `AnimatorControllerPlayable` for the 0.5 s crossfade,
+  firing its events too; `EndBlend` (0x4981ED8, `MotionBlendEnd`) lifts the ban. A playType 0 motion's `@o` plays
+  between the change and the blend.
+- `SetMotionImmediately` (0x497E060: `[キャラモーション即時再生]`, a skip, a tap) jumps the Animator (`Animator.Play` +
+  `Update(0)`) with no motion change and fires none of the events it jumps over. Its `ResetTransition` stops a blend
+  without `MotionBlendEnd`, so that blend's ban stays until the next change.
+- A hidden character keeps animating (`CharaHideCommand` -> `ModelHandler.Dismiss` 0x497C5FC moves the model away; the
+  costumes' Animators are `AlwaysAnimate`), so her motion's sounds go on.
+
+**The cues play the way CRI plays them.** These cues aren't one wave: each is a sequence of 1-5 tracks with level and
+pitch commands no public ACB tool names. `scripts/capture_cri_cues.py` played every one 24 times through the game's own
+`libcri_ware_unity.so` (the reverb harness, `scripts/cri_reverb/harness.c`, in its "cue" mode, on the `LLLL_alfa`
+emulator, 2026-12-20), recorded the input of `SE_Design_Other` and matched each play against the cue's waves (residual
+−12 to −70 dB):
+- sequence type 4 picks one track per play, never the one before (0 repeats in 24 plays of each 3-5 track cue; the
+  2-track stomp alternates); type 0 plays its one track;
+- sequence command 0x57 is the cue's volume × 0.01: claps 70 → −3.10 dB, footsteps 45 → −6.94 dB, cloth 60 → −4.45 dB,
+  the concrete stomp 80 → −1.94 dB (each measured within 0.02 dB);
+- 0x05 is a pitch offset in cents (the boat +50, cloth +100) and 0x08 a random pitch within ± that many cents (25: plays
+  from −25 to +24 cents), applied by resampling (the clip gets shorter as it gets higher);
+- 0x5A (80, on the footsteps) and the synths' 0x79 (50) changed neither level nor pitch.
+
+So `sound/effects/` has each track of these 12 cues as its own file (`<cue>-<n>.webm`, or `<cue>.webm` for a one-track
+cue: 42 waves, 185 KB with the JSON), and `motion_se.json` the cue's waves, volume, pitch and random pitch.
+
+**In the reader.** `storyMotion.ts` follows each motion's clip time (in, action, loop as often as it wraps, an `@o`) and
+fires the events in (time, time + dt] each frame, the old motion's as well for the 0.5 s after a switch; a seek (a part's
+opening, a tap's `skipSeeks`), 即時再生 or a jump fires nothing it passes over, and a jump starts the dispatcher clean
+(`StoryMotionStart.jump`). Each character's `MotionSeDispatcher` (motionSe.ts) does the map, the ban and the stop as
+above; `pickCuePlay` the random-no-repeat wave (per cue, across characters, like CRI's) and pitch. They play as one-shots
+on the SE bus (`AudioMixer.playOneShotSe` with a `rate`, `stopOneShotSe`), from decoded buffers on every browser
+(`buffered`, BufferedAudio): played on `<audio>` elements in desktop Chrome they started up to 0.15 s late, two footsteps
+0.4 s apart sounding together. A motion's waves are decoded as it starts (its first event comes 0.07 s in at the
+earliest) and downloaded with it by the preloader (with the line's `[SE環境設定]` swap); a jump's `stopOneShotSes` stops them with
+the other one-shots, and a jump or a part's opening drops the old motion's blend (`resetMotionSe`; under the opening the
+members aren't on stage yet, so their snapshot motions are silent until the opening starts theirs).
+
+**Checked against the official recordings** (2026-12-20): the reader's SE times, logged in headless Chrome on the
+dev server (the line before, then Next), against the video's audio around the same line (`compare_story_youtube.py`'s
+line alignment; each cue's waves at its pitch matched over the line, as z-scores; the best common shift of the line's SEs
+against the score at other shifts):
+- the boat (104 Episode 1 Part 8, lines 56 and 61): z 106, 69 and 13 at +0.085 / +0.075 s (other shifts: 95th
+  percentile 6.1);
+- door knocks (103 Episode 15 Part 3, line 3): all three at +0.015 s, z 21-34 (95th percentile 6.8);
+- claps (104 Episode 8 Part 7, line 90, 25 claps): best shift +0.020 s, mean z 5.0, single claps up to z 10.6 (95th
+  percentile 3.5); 104 Episode 7 Part 8 line 76 +0.020 s (mean z 4.2 against 2.9); 105 Episode 2 Part 5 line 29's
+  are lost under the music (17-21 ms waves);
+- footsteps are faint (−6.9 dB, under music): 103 Episode 1 Part 5 line 99, Kaho running after `[SE環境設定 dirt_step
+  concrete_step]`, best shift +0.045 s with the concrete waves, mean z 4.4 against a 95th percentile of 3.8. The dirt
+  waves score higher at −0.75 s (a few steps at z 23-39, the rest under 6), so which footstep set the recording has isn't
+  settled by the audio; the game's code maps it to concrete.
+In the reader, `[SE環境設定 concrete_step wood_step]` in 105 Episode 7 Part 4 line 96 turns the concrete steps of
+`mot_00_01284` into wood ones; a jump into 105 Episode 8 Part 5 line 11 (three members clapping since line 10) and a tap
+through line 10 both start the claps at the loop's own times, with no burst at the line's start.
 
 ## Expressions, blinking, lip-sync in story mode (`Tecotec.EmotionHandler`)
 
@@ -826,11 +908,29 @@ lip-sync on `Mouth_A…O`, plus an A/B mode (`Mouth_A`, `LipWeights [0, 40, 70]`
   overrides only what its own clips animate; an active flag blends like a number and is on above 0; a clip of no length
   lasts 1 s; an exit-time transition leaves the frame after the source passes it, carrying the overshoot only when it
   passed in that frame; the base layer weighs 1.
+- **The particles** simulate in World space (`moveWithTransform` 1) on the moving face: `SystemSim(sys, seed, true)`
+  places each burst at the emitter's pose at its time (the `particle_splash` bursts come 0.1 s after the start) and
+  leaves the particles where they were born. The lower-lid splashes (`particle_splashL/R`, 2 per prefab) have an
+  Inherit Velocity module (5.1.0 data, all 11 prefabs: Current mode, constant multiplier -0.04, `emitterVelocityMode`
+  Rigidbody with no Rigidbody, so the transform's motion). Measured in Unity 2022.3.62f2 (2026-12-20,
+  `TearsInheritProbe`: the game's `particle_splashL` with the prefab moved on a path, stepped by `Simulate(dt)`;
+  `scripts/check_particle_inherit.ts` replays it): Current mode puts the emitter's velocity over the step × the curve
+  into each particle's *animated* velocity, every step (it doesn't build up: the step after the emitter stops it's 0),
+  and Limit Velocity limits the total with it in, writing the excess back into the particle's own velocity (the rule
+  particles.ts already had for animated velocity). The port matches within 5e-5 m/s, and its shift against the module
+  off within 3 µm over 1 s (straight, sine, 30 fps paths). At -0.04 the effect is small: a face moving 0.3 m/s moves a
+  splash 1.2 cm/s the other way.
+- **Cry eyes aren't the story's.** `CryEyeController.SetCryEyeActive` (5.1.0 RVA 0x453F3D4) has one caller,
+  `CryEyeManager.UpdateCryEye` (0x453CAC0), which only `Inspix.CharacterExpression.ExpressionReceiver` calls: the live
+  stream's receiver of `cryEyeDataProp` (ALST RPC 2; `docs/alst-live-stream.md`), which also builds the CryEyeManager
+  (0x453C7E8, from `SetupReceiveActions`). Nothing in `Tecotec.*`, `EmotionHandler` or `TearsHandler` reaches it (a
+  scan of every `bl`/`b` in libil2cpp.so, 2026-12-20). In the highlight shader `_UseCryParameters` doesn't tint: it
+  swaps `_MainTexture` for `_CryTexture` and the `_Normal_*` jitter for `_Cry_*` (Ceras: tiling frequency 5 for 1). The
+  105 Episode 12 Part 8 recording (lines 44, 55) shows Ceras's usual highlight and iris, the same as the reader's.
 - **Project SEKAI stand-ins** don't get tears: the prefab is fitted to each Hasu face (the clips place its joints on her
-  lids and cheeks), so on another face it would float.
-- Not ported: the particles' Inherit Velocity module (the chin splashes don't take the face's motion); a particle
-  system's pose is taken when it starts (its bursts come at once or 0.1 s later). Which model the game keeps per costume
-  between appearances isn't modelled: the levels are per character.
+  lids and cheeks, and its Neck / Head offsets are hers), and nothing in the dump fits it to another face, so on a
+  stand-in it would float. Another Hasu member's head (Head & hair) takes that member's own prefab.
+- Which model the game keeps per costume between appearances isn't modelled: the levels are per character (#323).
 
 ## Still pictures (`一枚絵口パク開始/移動/ズーム/終了`, `OnePictureLipSync*Command`)
 
@@ -970,8 +1070,13 @@ From the 5.1.0 code (2026-12-16):
   behind it (cuts, costumes, expressions, under a fade or not) shows only at the next `ノベル背景更新`.
 - **`ノベルテキスト追加 <text> [voice]`** (`AddNovelTextCommand`, 0x413C428): `AddTextAsync` (0x43F0384) turns the text in
   the last slot to `oldTextColor` and puts this one in the next slot, revealed over `GetDisplayTime` (0x413C2A4: the
-  command's number if any, else the voice's length, else 0.06 s a character, `SHOW_CHAR_SECOND`), each character fading in
-  over 1/n of it (`AnimatableText.UpdateAlpha`, 0x43EE634; the whole text is laid out from the start). **It waits for a tap**
+  command's number if any, else the voice's length, else 0.06 s a character, `SHOW_CHAR_SECOND`; a voice whose cue the
+  bank doesn't have has length 0, so it falls back to the characters too: `SoundManager.DoGetAudioLength` 0x4191C50 returns
+  0 when `CriAtomExAcb.GetCueInfo` fails). The characters **fade in one after another** (2026-12-20): `NovelText.SetColorTween`
+  (0x43EF3B8) is `DOTween.To(() => 0, UpdateAlpha, 1, displaySec).SetEase(Linear)`, and `AnimatableText.UpdateAlpha(rate)`
+  (0x43EE634) takes the n visible characters (`TMP_CharacterInfo.isVisible`: not white space) sorted by text index and sets
+  the k-th one's vertex alpha to `(int)(clamp(rate · n − k, 0, 1) · 255)`: each fades in linearly over its own 1/n of the
+  time, the next starting as it finishes (the whole text is laid out from the start). **It waits for a tap**
   (`IsWaitPlayEnd` true; `StoryUIWindow.OnClickNovelTapArea`, 0x417354C, completes the text, then releases the wait, so the
   commands after it, fades included, play out after the tap). Auto mode moves on after the text plus `NovelView`'s
   `WaitInterval` (table at 0x1B0278C: Normal 1 s, HighSpeed 0.5, Immediate 0.1; `GetDisplayTime` 0x43F07C0).
@@ -982,16 +1087,29 @@ From the 5.1.0 code (2026-12-16):
 
 **In the build** (`build_scenarios.py`): each text is a line (`type: "novel"`) with `novel.pageStart` (the first line on
 its page) and `novel.revealSec`; its `durationSec` is the auto wait (`revealSec` + 1 s), and the clock moves on by it. The
-voice lengths come from `data_cache/voice_durations.json` (`scripts/voice_durations.py`, ffprobe on the store's clips;
-one clip the script names, `vo_adv_10250105_0916_m1022_01@megumi`, isn't in the store). The commands between a text and
+voice lengths come from `data_cache/voice_durations.json` (`scripts/voice_durations.py`, ffprobe on the store's clips).
+One voice the script names, `vo_adv_10250105_0916_m1022_01@megumi` (10250105 line 198, 『めぐ』), isn't in the game's bank:
+`vo_adv_10250105.acb` (the raw dump's only copy, the final R2606002 catalog's; the raw folder is shared by iOS and Android)
+has `vo_adv_10250105_0916_m1022_01@tsuzuri` for that number and no `@megumi`. The game looks the cue up by that exact name
+(`SoundManager.GetCueNameOffset`, 0x4190634, passes a name with an `@` through unchanged), finds nothing, plays no voice and
+times the text by its 4 characters (0.24 s; above). The reader does the same: the line has no voice and the build's
+missing-asset warning for it is expected (checked 2026-12-20; `@tsuzuri`'s clip isn't used in its place). The commands between a text and
 the next are that line's **lead-in** (they run after the tap): with time in it (a fade, a wait) it becomes the next
 line's `preEvents`, timed from the tap; without, the commands open the line as usual. A novel line's snapshot carries the
 frozen picture: background, camera, lighting, cast and props as of the last capture (`ノベル開始` / `ノベル背景更新`), not
 the stage changed behind it since, except a character whose motion was started with a blend (`キャラモーション再生`) with
 no time before the capture: the capture renders the next frame, 1/60 s into the 0.5 s switch blend, so the picture keeps
 her previous motion (105-ep5-part7 lines 134–146: Ceras facing front, as in the recording, not turned by `通常喋り＞体右向き`;
-the build had her turned until 2026-12-16). A part's commands after its last text (102-ep501-part1's BGM stop and fade to black)
-wait for a tap the reader has no line to hold, so they're left out. Until 2026-12-16 the build kept the texts as
+the build had her turned until 2026-12-16). A lead-in that captures twice (10250102 line 143, 10250104 line 333) shows each
+picture in turn; the line's snapshot is the last, and the earlier capture's `novel_bg` carries what it drew differently as
+`frame` (each character's place, turn and gaze). A gaze set by an angle is the game's fixed point: `SetLookAtAngle` (0x497DF88)
+stores `CalculateLookAtPostionByAngle`'s world position, 1 m along her facing then, and `OnIKPass` (0x497F184) aims at it;
+nothing else recomputes it (only `SetLookAtTarget` and `Dismiss` call it). In 10250102 line 143's lead-in Kozue's gaze is
+set before she turns from 150° to 210°, so the first capture has her eyes on that old point (-37.5° from her new facing; the
+`frame` gives the angle from where she then stands, as the reader's look-at measures it), and the script sets it again
+before the second. A part's commands after its last text (all nine novel parts: the page cleared, the BGM stopped, a wait and
+the fade to black, `ノベル終了`) run after that text's tap, as a lead-in does; they're the last line's `postEvents`, timed from
+the tap (left out until 2026-12-20, having no line to hold them). Until 2026-12-16 the build kept the texts as
 narration lines with no time between them (every line of a part at one timestamp, so `compare_story_youtube.py` couldn't
 place 105-ep5-part7) and ran each line's lead-in at its start (a white flash and a scene change while the text was up).
 
@@ -1003,17 +1121,25 @@ capture, when the stage behind is already the next picture. Cloth isn't stepped 
 lead-in's characters whose motion, expression or gaze its commands change stand still from the snapshot's load until
 those commands' time in it (`charHoldUntilRef`), so a capture shows them as far in as the game's does (until 2026-12-16
 they ran from the snapshot's load, through the lead-in's fade, so 105-ep5-part7's `キャラモーション即時再生` poses were
-captured a second past their normalized time).
-`src/components/NovelPage.tsx` draws the page: the lines `pageStart`..current, the newest white and typing out over
-`revealSec` (the reader's typewriter, character by character, not the game's per-character fade; "instant" text speed
-shows it at once), the rest grey, in the game's font (`story/novel/KleeOne-SemiBold-novel.woff2`, `scripts/export_novel_font.py`),
+captured a second past their normalized time). A gaze set by an angle doesn't count (since 2026-12-20): it turns at once
+(`OnIKPass` aims straight at its point), so there's nothing to catch part way, and in 10250102 line 143 Kozue's gaze given
+again 1.5 s in held her idle motion, started 1.5 s before, until then. A lead-in's earlier capture poses the characters its
+`frame` names (place, turn, gaze) for that drawing and puts them back to the snapshot.
+`src/components/NovelPage.tsx` draws the page: the lines `pageStart`..current, the newest white and fading in over
+`revealSec` as the game's does (character k of n at opacity `clamp(rate · n − k, 0, 1)`, the rate App's typewriter's share
+of the line, so linear in time; white space doesn't count; the reader typed the characters out until 2026-12-20; "instant"
+text speed shows it at once), the rest grey, in the game's font (`story/novel/KleeOne-SemiBold-novel.woff2`, `scripts/export_novel_font.py`),
 in units of the picture's height; on a small picture the page starts below the stage's top buttons (54 px) and is drawn
 small enough for a 10-row page to stay on the picture (a portrait phone's: 11 px instead of 12.6). The page is the game's
-picture, not a subtitle: the subtitle toggle leaves it, and a tap completes its typing either way. A lead-in
+picture, not a subtitle: the subtitle toggle leaves it, and a tap completes its fade either way. A lead-in
 plays like a part's opening when the line is reached in order (Next, auto mode): its fades, sounds, page clear and
 capture on the stage clock, the stage commands left to the line's snapshot (loaded behind the frozen picture and shown by
-the capture; the two lead-ins with two captures, in 10250102 and 10250104, show the second picture at both, the first
-under a fade-out for 1 s), then the text and voice; Next skips it to the text. The subtitles under a novel line carry
+the capture; an earlier capture of the two lead-ins that capture twice is posed by its `frame`: in 10250102 line 143 the
+fade up from black shows Kozue's eyes on the old point for 0.5 s, then the second capture turns them; 10250104 line 333's
+first is under black), then the text and voice; Next skips it to the text. On a part's last line, Next (enabled while its
+closing is to come) and auto mode (after the line's auto wait) play its `postEvents` the same way: the page cleared, the
+subtitles gone with it, the BGM stopped (at once: no `BGM停止` fade-out is played yet, #325) and the fade to black; then the part has ended (Next is off again; Prev and the
+slider still work). The subtitles under a novel line carry
 only its translation (the Japanese is on the page), and nothing for 102-ep501, which has no translation (Hasu-KO has no
 page for it, 404 on 2026-12-16, and Idol Story and Riimuda don't cover 102期); 105-ep5-part7 has Riimuda's English. An
 unvoiced novel line's reading time is the game's 0.06 s a character.
@@ -1203,9 +1329,9 @@ The game's story blurs the background with URP's Bokeh DepthOfField (2026-12-15,
 - Checked against the YouTube recordings (`scripts/compare_story_youtube.py`): 105-ep4-part3 lines 45/90 (the market
   behind Kosuzu), 103-ep1-part3 15/40/70 (the classroom), 104-ep2-part6 10 (both girls sharp, the tent soft).
 - **The blur is in drawing-buffer pixels**, so how much of the frame it covers depends on the resolution, in the game
-  as in the reader. The comparison's default capture (a 982×552 canvas at device pixel ratio 1) blurs twice the share of
-  the frame a 1080p recording does: 105-ep5-part2 lines 1 and 135 and 105-ep4-part3 line 45 look blurrier than the
-  game at `--scale 1` and match it at `--scale 2` (a phone's or Retina canvas; 2026-12-16).
+  as in the reader. A 982×552 canvas at device pixel ratio 1 blurs twice the share of the frame a 1080p recording does:
+  105-ep5-part2 lines 1 and 135 and 105-ep4-part3 line 45 look blurrier than the game at `--scale 1` and match it at
+  `--scale 2` (a phone's or Retina canvas; 2026-12-16). The comparison captures at 2 by default since 2026-12-20.
 - Since 2026-12-16 the scene target belongs to `StoryPost` (post-processing below), which hands the DOF the image after
   soft focus and bloom and grades its result, as URP's post pass sits between the two in the game.
 
@@ -1332,6 +1458,22 @@ model (docs/pjsk-cast-swap.md). One cast per character, either kind, in `castSwa
   Ginko's head) and 103-ep15-part6 (Kaho crying under Kozue's head): blinks (2 in 16 s at ADV_Cool's 7 s interval), lip
   sync, expressions and the 向き指定 head turn on the grafted face (its head within 0.02° of the body's), the tears on it
   (0 mm from its head), the donor's hair bones swinging 5–17° with their cloth and the outfit's own hair bones still.
+- **She stands at the head's height** (2026-12-20, user's ask; the choreo viewer has since #280): `graftHeadOnce` runs
+  the choreo viewer's own `scaleGraftedBody` (`headGraft.ts`; docs/live-viewer.md "She stands at the head's height")
+  with s = head ÷ outfit humanScale (`graftBodyScale`), before the rest pose is taken again: the outfit's hips bone
+  scaled by s, the body's Head and the grafted hair runs back by 1/s, the face rig's neck and head offsets by s, each
+  tagged `userData.bodyScale` for the cloth. The story poses the body with its motion clips, not a solver: rotations
+  carry over unchanged, and the hips translation retargets by the costume's rest hips height (`retargetMotionClips`).
+  `scaleGraftedBody` scales the hips' rest position by s too and measures that height again, so the shorter or longer
+  legs reach the floor, at rest and in every motion (the picker's preview retargets the same way). Hand props (`syncCharacterItems`) hang from the scaled bones at their own size and grip offset
+  (`bodyScaleAt`), as in the game, where the bones carry no scale. A costume without a graft is untouched. Checked
+  2026-12-20 on 103-ep6-part3 line 1 (`?cast=1022:+101k1,1032:+207o1`), body Head bone above the floor: Ceras's head on
+  Tsuzuri's outfit 1.296 m (Ceras in her own uniform 1.308 m, before 1.457 m, Tsuzuri's own height), Hiromi's head on
+  Sayaka's 1.468 m (Hiromi's own costume 1.455 m, before 1.355 m); the ankles at the scaled body's ankle height (0.063 m
+  = 0.071 m × 0.89); face rig head on the body's 0 mm and 0.01° apart, as on an ungrafted costume; cloth finite, the
+  hair deviating 7 and 4 cm from its animated pose (8 and 4 cm unscaled). On 104-ep11-part4 line 55 the two mics keep
+  their world scale (0.9, 0.8, 0.9) and their 79 / 59 mm from the hand, as on the plain costumes. The 向き指定 head turn
+  and the stand-ins' contact IK work on the bones' world transforms, which are the scaled body's.
 - **Not yet:** the motion source (the story plays script motions, not a recording).
 
 ## What a part downloads before its first line (#196)

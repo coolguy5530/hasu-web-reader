@@ -1,7 +1,8 @@
 // hasu-admin: a private monitoring site for hasu-web-reader (Cloud Run, project hasu-archive).
 // Sign in with Google, then the email must be on ALLOWED_EMAILS (../shared/auth.mjs). It shows which lives
 // people open, the signer's traffic/latency/instances, bucket sizes, real visitors' load times next to the
-// PRs merged (Loads), how far people read each story part (Reading), and recent service events. Its writes: the beta
+// PRs merged (Loads), how far people read each story part (Reading), how the character viewer's backgrounds are used
+// and what fails there (Viewer), and recent service events. Its writes: the beta
 // lane's tester list and feedback reports (Testers, Feedback; docs/beta.md), and the review of viewers' karaoke fixes
 // (Karaoke; docs/live-viewer.md, "Fixes from viewers").
 import http from "node:http";
@@ -21,6 +22,7 @@ import {
 import { createLogging, createMetadataAuth, createMonitoring, createStorage } from "../shared/gcp.mjs";
 import { cleanName, createBetaStore } from "../shared/betaStore.mjs";
 import { createFixStore } from "../shared/fixStore.mjs";
+import { VIEWER_BGS, VIEWER_FAILS } from "../shared/viewerReport.mjs";
 import { SIGNIN_PAGE_HEADERS, isLocal, log, readJsonBody, sameOriginJson, send } from "../shared/http.mjs";
 
 const PUBLIC_DIR = join(dirname(fileURLToPath(import.meta.url)), "public");
@@ -237,6 +239,64 @@ export function summarizeReading(entries) {
   };
 }
 
+const LOCAL_SITE = /^(localhost|127\.0\.0\.1)$/;
+
+/**
+ * The signer's viewer-report events (the character viewer) -> visits (the reports sent when a page is hidden or
+ * closed, `crash: null`), by device and site, the median time open; per background kind the picks in total, per visit
+ * and the share of visits that picked it; the share of visits that uploaded their own picture; per failure the count
+ * and the share of visits it hit; and the crashes (the extra report sent at once when the page crashes), the latest
+ * first. Reports from localhost pages are left out (the signer drops them too).
+ */
+export function summarizeViewer(entries) {
+  let visits = 0;
+  let uploaders = 0;
+  let uploads = 0;
+  const secs = [];
+  const devices = {};
+  const sites = {};
+  const bg = Object.fromEntries(VIEWER_BGS.map((k) => [k, { picks: 0, visits: 0 }]));
+  const fails = Object.fromEntries(VIEWER_FAILS.map((k) => [k, { count: 0, visits: 0 }]));
+  const crashes = [];
+  for (const e of entries) {
+    const r = e.jsonPayload;
+    if (r?.event !== "viewer-report" || r.page !== "characters" || LOCAL_SITE.test(r.site ?? "")) continue;
+    if (r.crash) {
+      crashes.push({ t: e.timestamp, message: String(r.crash), device: r.device, secs: r.secs, site: r.site });
+      continue;
+    }
+    visits++;
+    bump(devices, r.device ?? "desktop");
+    bump(sites, r.site ?? "?");
+    if (Number.isFinite(r.secs)) secs.push(r.secs);
+    for (const k of VIEWER_BGS) {
+      const n = Number(r.bg?.[k]) || 0;
+      bg[k].picks += n;
+      if (n > 0) bg[k].visits++;
+    }
+    const up = Number(r.ownUploads) || 0;
+    uploads += up;
+    if (up > 0) uploaders++;
+    for (const k of VIEWER_FAILS) {
+      const n = Number(r.fails?.[k]) || 0;
+      fails[k].count += n;
+      if (n > 0) fails[k].visits++;
+    }
+  }
+  return {
+    visits,
+    devices,
+    sites,
+    secs: percentile(secs, 50),
+    bg,
+    uploads,
+    uploaders,
+    fails,
+    crashCount: crashes.length,
+    crashes: crashes.sort((a, b) => Date.parse(b.t) - Date.parse(a.t)).slice(0, 30),
+  };
+}
+
 /**
  * The repo's pull requests merged into main since `sinceMs`, newest first ({ number, title, url, mergedAt }), from GitHub's
  * public API (the repo is public: no token; 60 requests an hour per IP, so callers cache it).
@@ -376,11 +436,20 @@ export function createAdminHandler({
     return { generatedAt: new Date(clock()).toISOString(), days, capped: entries.length >= LOADS_MAX, ...summarizeReading(entries) };
   });
 
+  const viewer = cached(120_000, async (days) => {
+    const entries = await logEntries(
+      `${signerLogs} AND jsonPayload.event="viewer-report" AND timestamp>="${since(days)}"`,
+      { max: LOADS_MAX }
+    );
+    return { generatedAt: new Date(clock()).toISOString(), days, capped: entries.length >= LOADS_MAX, ...summarizeViewer(entries) };
+  });
+
   const events = cached(30_000, async (hours, minSeverity) => {
-    // Signer logs at minSeverity and up (excluding per-request access logs and the load and read reports, the Loads and Reading tabs'), plus admin sign-in/error audit logs
+    // Signer logs at minSeverity and up (excluding per-request access logs, the load, read and gacha reports, the Loads,
+    // Reading and (on the beta lane's admin) Gacha tabs', and the viewer reports where nothing failed, the Viewer tab's), plus admin sign-in/error audit logs
     const entries = await logEntries(
       `resource.type="cloud_run_revision" AND timestamp>="${since(hours / 24)}" AND (` +
-        `(resource.labels.service_name="${SIGNER}" AND NOT logName="projects/${project}/logs/run.googleapis.com%2Frequests" AND NOT jsonPayload.event="load-report" AND NOT jsonPayload.event="read-report" AND severity>=${minSeverity}) OR ` +
+        `(resource.labels.service_name="${SIGNER}" AND NOT logName="projects/${project}/logs/run.googleapis.com%2Frequests" AND NOT jsonPayload.event="load-report" AND NOT jsonPayload.event="read-report" AND NOT jsonPayload.event="gacha-report" AND NOT (jsonPayload.event="viewer-report" AND severity<WARNING) AND severity>=${minSeverity}) OR ` +
         `(resource.labels.service_name="hasu-admin" AND jsonPayload.event:"admin-") OR ` +
         `(resource.labels.service_name="hasu-beta" AND jsonPayload.event:"beta-"))`,
       { max: 300 }
@@ -453,6 +522,10 @@ export function createAdminHandler({
       if (req.method === "GET" && path === "/api/reading") {
         const days = Math.min(30, Math.max(1, Number(url.searchParams.get("days")) || 7));
         return send(res, 200, await reading(`d${days}`, days));
+      }
+      if (req.method === "GET" && path === "/api/viewer") {
+        const days = Math.min(30, Math.max(1, Number(url.searchParams.get("days")) || 7));
+        return send(res, 200, await viewer(`d${days}`, days));
       }
       if (req.method === "GET" && path === "/api/events") {
         const hours = Math.min(24 * 30, Math.max(1, Number(url.searchParams.get("hours")) || 72));

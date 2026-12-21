@@ -863,7 +863,15 @@ at the ±0.35 rad clamp and the eyes looked to one side). The live timelines fro
   renderers cut out of their combined mesh into `<name> (batched)` nodes with `extras.renderer`,
   LOD 1+ skipped, disabled renderers flagged, blending read from the shader's forward-pass `m_State`,
   every material property in `extras.unity`. (The first `3d_stage_39.glb` came from an uncommitted
-  exporter; `--compare` checks a new export against it.)
+  exporter; `--compare` checks a new export against it.) Textures are embedded as lossless WebP (`EXT_texture_webp`, as
+  the props; `scripts/glb_webp_textures.py`, which the exporter runs on its output and which checks every texture's
+  pixels against the PNG): the same pixels 36% smaller. The 35 venues were converted on 2026-12-21 (826 textures, all
+  8-bit RGBA without colour or gamma chunks; 543 → 352 MB over the wire, stage 39 24.4 → 15.3 MB). The reflection probes'
+  faces stay images loaded by index (`loadImageSource`), whatever their format. `EXT_texture_webp` is required (no PNG
+  fallback); a 16-bit PNG or one with gAMA/iCCP/sRGB/cHRM would stay PNG. `export_live_timed.py` converts its timed props'
+  GLB the same way. Checked in iPhone Safari (iOS 27 simulator): stage 39's and 23's 94 textures uploaded to WebGL from
+  an `<img>` as three does, PNG against WebP, 297.7 MB of pixels read back in both colour-conversion modes, 0 bytes differ
+  (5.86 M partly transparent pixels among them).
 - **Two stage dressings in one scene** (`src/live/venueSets.ts`). `3d_stage_30` (the dome: 決勝大会プレーオフ
   and its エキシビション) holds `Sc_bg030_AkibaDome` (the show) and `Sc_bg030_AkibaDome_AfterMC` (the post-show
   talk: bare truss, metal stairs, flight cases, a plain floor), both active in the prefab with only a Transform.
@@ -922,8 +930,12 @@ at the ±0.35 rad clamp and the eyes looked to one side). The live timelines fro
   where four songs share `3d_timeline_0031019302`; none survives. Where the broadcast lets it, the viewer plays them
   rebuilt from the archive video instead (`scripts/screen_recon.py`; the user's go-ahead 2026-12-16 for both stills and
   every frame, 2026-12-20 for shipping the circle and stairs only). Since 2026-12-20 that's the exhibition's
-  ジョーショーキリュー and MC (`recon-fes-20250126-2-01.mp4`, `-04.mp4` in `live/screen/`, screens.json venue `clips` by live
-  time, on the materials' `_MainTex`; `venueScreens.ts` plays them like the timelines' clips); elsewhere, off. How:
+  KEY of Like, ジョーショーキリュー, バアドケージ and MC and the play-off's AURORA FLOWER (`recon-fes-20250126-2-00.mp4`, `-01`,
+  `-02`, `-04`, `recon-fes-20250126-02.mp4` in `live/screen/`, screens.json venue `clips` by live time, on the materials'
+  `_MainTex`; `venueScreens.ts` plays them like the timelines' clips), **in the beta lane only** (the user, 2026-12-20:
+  `venueAt` gives none outside `__BETA__` and dev servers, so the site shows the screens off); elsewhere, off. The three
+  songs besides ジョーショーキリュー are thin: their circle and stairs are dark 61% (KEY of Like), 81% (バアドケージ) and 79%
+  (AURORA FLOWER) of the song, against 48% for ジョーショーキリュー and none in the MC (sampled every 2 s). How:
   - **The broadcast camera, every frame.** No MRS camera and no song timeline, so it's solved against the stage. A
     render server over the viewer (`scripts/recon_render_server.mjs` + `recon_render_page.js`; colour, screen-uv,
     depth and members-only passes, the members' joints at a time) gives the 3D. Within a shot, LoFTR (kornia, outdoor)
@@ -940,8 +952,13 @@ at the ±0.35 rad clamp and the eyes looked to one side). The live timelines fro
     ジョーショーキリュー 36%, KEY of Like 20%, AURORA FLOWER 18%, バアドケージ 16%, the rest under 6%; the play-off's
     opening and results (no members) need anchors.
   - **Onto the movie.** Each solved frame's texels (the screens' uv0 rasterized from screens.json, 3D per texel) are
-    projected into the 1080p frame; a texel counts where the render's uv pass shows that same texel there, 6 render
-    pixels clear of anything in front. The shader's shading is divided out (AO × the dot mask's mean overlay, 0.79 / 0.91
+    projected into the 1080p frame; a texel counts where the render's uv pass (the stage without the members) shows that
+    same texel there, 6 render pixels clear of anything in front, and off the members as the frame itself shows them
+    (rembg's isnet-anime cut-out, grown 8 px; `members_cut`, ~0.7 s a frame). Masking by the viewer's members instead painted the
+    real ones onto the screen where the recorded formation differs from the broadcast's (バアドケージ 1062.6 s) and cut
+    holes where the viewer had one; the cut-out changed 0.4–12% of the lit pixels (2026-12-20). Behind the members the
+    broadcast never shows the screen, so in close-ups their shapes stay dark unless another frame within the hold saw
+    it. The shader's shading is divided out (AO × the dot mask's mean overlay, 0.79 / 0.91
     / 0.99 per channel, less the reflection), so the viewer's RS_DomeDisplay puts the broadcast's look back. Gaps take
     the nearest frame in time that saw the texel, held at most 3 s either way, then off (`compose --max-hold`); longer
     and stale content showed over the broadcast's dark stretches (870 s). The MC is held for the whole talk
@@ -1100,8 +1117,41 @@ at the ±0.35 rad clamp and the eyes looked to one side). The live timelines fro
   diagnostics list them as "venue parts not drawn"). `uv run python -I scripts/audit_live_shaders.py
   <dir with stage/ prop/ item/> --unported` lists what still needs a port. As of 2026-12-10: URP Lit
   (s32's floor, the hall's front tables on 01/18, penlight holders; items' glasses lenses and props
-  still draw it flat), `RS_Shadow_Alpha` (38/39 curtain shadows), `RS_Kirakira_Byoubu_2510` (37's
-  folding screens), URP Particles/Unlit, `RS_VertexWind` (02's tanzaku) and `RS_Cutout*` (04).
+  still draw it flat), URP Particles/Unlit, `RS_VertexWind` (02's tanzaku) and `RS_Cutout*` (04).
+- **Painted shadows** (`RS_Shadow_Alpha`, `stageLighting.ts` createShadowAlphaMaterial, 2026-12-20; left out as unported
+  before): The Buds' curtain, pillar and school-building shadows (`Sc_bg038_CurtainShadow/curtain_L/R`,
+  `Sc_bg038_PillarShadow`, `Sc_bg038_kousyaShadow`) and BGP's curtain shadows (`Sc_bg039_CurtainShadow`). From the
+  forward program (5.1.0 iOS bundle): unlit, `_BaseMap`(uv0) × `_BaseColor`, the colour × `_Multiply` (2 on all
+  three materials); its m_State is Blend SrcAlpha OneMinusSrcAlpha, ZWrite Off, Cull Back whatever the materials'
+  leftover `_SrcBlend` / `_ZWrite` say, render queue 2999 / 3000 (the materials' `m_CustomRenderQueue`). The Buds' renderer tracks set `_BaseColor` in all 13 timelines (and
+  `_BaseColor_intensity`, which the program doesn't read); BGP's have none. Drawn with the transparents, so after the
+  DMX pools, as the game's BeforeRenderingTransparents pools come before its transparent queue.
+- **The light fixtures' bodies** (`RS_Fixture2504`: the moving heads' `Base`, the blinders' `BlinderX8_Tilt`, the
+  Densyoku spheres' shells on stage 33; 8 to 522 renderers on stages 33 and 35–39; `stageLighting.ts`
+  createFixtureHousingMaterial, 2026-12-20). `export_live_stage.py` listed the shader with the additive show lights, so
+  the viewer hid them as lights at rest; its forward pass is opaque (One Zero, ZWrite On, Cull Back), unlit:
+  `_BaseColor` × `_Texture2D`(uv0) + sRGB(`_RimColor`) × (1 − saturate(N·V))^`_FresnelPower` (dark grey-blue
+  bodies, 0.118 on stage 38's material, with a faint blue rim). Exports from before 2026-12-20 still flag it additive;
+  the viewer goes by the shader. The Buds' timelines set the material's `_BaseColor` through one blinder
+  (`Mole_SUS_5_305`, a shared-material track: every body on the stage follows it once renderers.json has the `shared`
+  flag). The bodies under a head's pan / tilt transforms move with the cues, so the DMX renderer draws them in its
+  per-frame occluder depth rather than the receivers' (redrawn only when the view changes): pools don't land on a
+  moving head's own body, which the game's would.
+- **竜胆祭's gold folding screens** (`Byoubu_L1/L2/R1/R2` on 3d_stage_37, `RS_Kirakira_Byoubu_2510`; `stageLighting.ts`
+  BYOUBU, 2026-12-20; before that they were left out as unported, so the live had no back wall). From the forward
+  program (5.1.0 iOS bundle, variant _MAIN_LIGHT_SHADOWS + _ADDITIONAL_LIGHTS): the lightbake inputs, but combined by
+  Shader Graph's Overlay (base = the `_A_Lightmap` layers, blend = `_Base` × `_BaseColor` × `_BaseColor_intensity` ×
+  `_Default_LightMap`, no vertex colour) instead of added, as the albedo of URP Lit, metallic setup: metallic =
+  saturate(band × (`_Mask` + 0.8) × `_Metallic`), smoothness = saturate(band × (`_Mask` + 0.6) × `_Smoothness`),
+  band = sRGB(saturate((v − 0.245) × 992.955)) (0 on the bottom strip of the uv layout), and a normal from
+  `_NormalMap` sampled as stored (the graph doesn't unpack it): (xy × `_NormalScale`, 1 + saturate(`_NormalScale`)(z −
+  1)). The meshes have no TANGENT channel, so Unity's default (1, 0, 0, 1) frames it (as the beach's sea). Lit like
+  the stage floor: no ambient in the hall and ChLight only on layer 21, so what shows is their own probe's reflection
+  (`Sc_bg037_props/Reflection Probe_Byoubu`, intensity 8, the only probe box they touch; no track animates it) tinted
+  by the albedo, which the renderer tracks in all 14 timelines set (`_BaseColor`, `_A_Lightmap_G`). Despite the name nothing sparkles: `_CellDensity` and `_AngleOffset` are on the
+  material but not in the program. Checked against Unity 2022.3.62f2 rendering the game's shader alone from the
+  viewer's camera with the viewer's track values (竜胆祭 720 and 4620 s): the same panels and the same hot reflection on
+  one of them (Probe_Byoubu's bright patch at intensity 8), the viewer about 6% darker on average (|Δ| 5–7/255).
 - **The beach's sea, its reflection and the moons** (`stageLighting.ts` `createOceanMaterial`,
   `createUnlitGraphMaterial`): `RS_Ocean` builds its normal from the tangent frame alone (tangent-space z
   dropped) and `Kaigan_Sea` has no tangents. A mesh without them gets **TANGENT (1, 0, 0, 1)** (and NORMAL
@@ -1274,7 +1324,8 @@ at the ±0.35 rad clamp and the eyes looked to one side). The live timelines fro
     pan/tilt transforms, at once (`SetPan` 0x4FADA04), and its inner `FixturePropertySetter` has none:
     exports before 2026-12-09 read them from the inner one, so those 93 never moved); 41 Densyoku/Mole lights drive
     their mesh's `_BaseColor`; 24 lasers use `Noriben/noribenLaserLightSc` (see Lasers below). HASU, MB, truss, the 16
-    `demsyoku` and Baloon fixtures sit on inactive objects (not in the GLB, not drawn by the game).
+    `demsyoku` and Baloon fixtures sit on inactive objects (not in the GLB, not drawn by the game; on stages 35, 37 and 39
+    no timeline track switches `Fixtures/demsyoku`, `Fixtures/Baloon` or `Fixtures/MB` on, checked 2026-12-20).
   - `FixtureProperty` codes: 101 Dim; 201 Pan, 202 Tilt, 203 Roll (degrees); 301-303 Color R/G/B;
     401 BeamZoom (cone angle, degrees), 402 BeamRange (m), 403 SourceDiameterWS, 404/405 ShaperX/Y;
     501 BeamBaseTexture, 502 StrobeSwitch, 503 StrobeSpeed, 504 BeamRotateSpeed, 505 BeamFresnel,
@@ -1399,7 +1450,14 @@ at the ±0.35 rad clamp and the eyes looked to one side). The live timelines fro
     segments; Cull Front) and the camera term `_CameraParams` (`GetInsideBeamFactorFromObjectSpacePos`,
     0x4E71994) is worked out per view. 今、過去、未来の三原色's 3081.5–3088.9 s clip on washes 116/119/123/124
     (`intensityInside` 3) and 146–150 is the pink veil over the whole broadcast frame there. Overlapping clips
-    blend in the game (`VolumetricLightBeamClipData.Blend`); the viewer takes the later one. The depth blend
+    blend (`dmx.ts` vlbMix, 2026-12-20; the later one won before): ProcessFrame folds the clips with Timeline weight ≥
+    0.001 in track order, `Blend(this, other)` (0x4F8D6A4 / 0x4F8D6C8) giving numbers w₁·a + w₂·b (not normalized),
+    modes and flags from the heavier clip (the first on a tie), an overridable value the weighted sum where both
+    override, the overriding one's where one does, the first's where neither. The blend it returns has weight −1, so
+    a third clip would change nothing (no instant in the dump has three). The weights are Timeline's: where two clips partly overlap,
+    the later blends in and the earlier out over the overlap with the default EaseInOut (all 156 such pairs in the
+    four lives; no VLB clip has an ease or a custom curve); the 5 pairs that start together have no blend, so both
+    weigh 1 and their intensities add. The depth blend
     reads `_CameraDepthTexture` too, so it uses the flares' two depth passes (members included).
   - Lasers (`dmx.json` fixtures of kind `laser`, `textures3d`, `dmx/Laser3Dtex2510.bin`; drawn in `dmxRender.ts`):
     the hall stages (26, 35, 37, 39) have 24 (601–624; 601 sits on an inactive object), but only 竜胆祭's
@@ -1956,8 +2014,9 @@ work, and the traps:
     outfit. With the slots matched, the grafted eyes' uniforms equal those of the head's own costume in the same slot.
   - **She stands at the head's height** (since 2026-12-19, user's ask). Before, a grafted head rode on the outfit
     owner's body: Ceras's head (humanScale 0.870) on Tsuzuri's outfit (0.978) stood 12% too tall, Hiromi's (0.975)
-    on Sayaka's (0.900) 8% too short. With s = head ÷ outfit humanScale (`bodyScale`), `buildModel` scales the
-    outfit's hips bone by s (the hips are placed in the root's space, so the recorded positions don't move), the
+    on Sayaka's (0.900) 8% too short. With s = head ÷ outfit humanScale (`bodyScale`, `graftBodyScale`), `buildModel`
+    runs `scaleGraftedBody` (`src/engine/headGraft.ts`, shared with the story reader since 2026-12-20: story-reader.md
+    "Cast editor"), which scales the outfit's hips bone by s (the hips are placed in the root's space, so the recorded positions don't move), the
     body's Head bone and each grafted hair run hung from another scaled bone (`HeadGraft.hairTops`) back by the
     inverse (head and hair at their own size), and the face rig's neck and head offsets by s (the copier puts the face
     rig at UpperChest at its own scale, so the face meets the scaled neck). Each scaled node carries the factor in
@@ -1970,7 +2029,12 @@ work, and the traps:
     non-unit scales). UTJ springs need nothing (their lengths are measured on the built model). BGP 1425 s, head bone
     heights, solver and drawn body alike: Ceras 1.296 m (her own body 1.308 m, unscaled 1.457 m), Hiromi 1.473 m (own
     1.459 m, unscaled 1.359 m): the rest is the outfit body's build. The broadcast's fixed shots were framed for the
-    original performer, so a shorter one sits lower in them.
+    original performer, so a shorter one sits lower in them. Since 2026-12-20 `scaleGraftedBody` also scales the hips'
+    rest position (applyPose sets it every frame) and measures the rest hips height again, which the picker's preview
+    retargets its story pose by (`restHipsHeight`, now in `src/engine/hipsHeight.ts`; `retargetMotionClips`); before, the
+    preview's hips stayed at the outfit's height over legs scaled by s, by the arithmetic 10 cm off the floor for Ceras
+    on Tsuzuri's outfit (0.90 m × 0.11; not looked at in the picker). The story reader's stage, which retargets the same
+    way, measured the scaled body's ankles on the floor.
   - **A grafted head's hair cloth misses the game's proxy topology** (found 2026-12-19, on `main` since #198, scaled or
     not): the donor's `Extension_MagicaCloth_*` node is carried under the outfit's hips at its rest offset from the
     donor's, so its proxy vertices land centimetres from the hair bones, which hang from the outfit's head (Ceras's
@@ -2038,7 +2102,10 @@ work, and the traps:
   4. Upload the changed ones (bucket write: ask first), regenerate `src/assetVersions.ts`, copy them into the store,
      and record again: the uploaded pictures then count as checked.
   Each picture is keyed on whole folders: re-uploading every cloth JSON (a new `live/cloth` version) flags all 467,
-  and so does any new file in `live/fes-20251031/` (karaoke, effects). A change outside the hashed files that still
+  and so does any new file in `live/fes-20251031/` (karaoke, effects). A folder whose version changed with the same content may have its recorded
+  version updated by hand, once that's shown: on 2026-12-20 the chunks were re-uploaded gzip-encoded (#302) and fes-20251031's
+  motion, lip and sub versions were updated after their recorded versions were recomputed from the raw chunks' MD5s, which
+  matched the store's files, and the new objects checked to be those files gzipped (`gzip_live_chunks.py`). A change outside the hashed files that still
   reaches the picture (a new shader chunk imported only through a skipped module, say) isn't caught.
 - **Preview** (`src/live/costumePreview.ts`), modelled on Project Sekai's costume screen as its code shows it.
   `ScreenLayerLiveCostumeSelect` and `UIParts3DCharacterViewer` were read from the 7.1.1 client's Il2Cpp dump

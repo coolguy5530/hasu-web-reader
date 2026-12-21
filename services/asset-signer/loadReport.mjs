@@ -5,15 +5,23 @@
  *   Earlier pages in the tab that ended without closing (`ended`, src/tabEnds.ts) are logged as `tab-end` events,
  *   one each, for the log-based metric `hasu_tab_ends` and the Loads tab;
  * - `POST /read-report`: how far a reader got in a story part (src/readReport.ts), a `read-report` event for
- *   the Reading tab.
+ *   the Reading tab;
+ * - `POST /viewer-report`: one visit to the character viewer (backgrounds picked, what failed, a crash), a
+ *   `viewer-report` event for the Viewer tab, WARNING when something failed.
+ * - `POST /gacha-report`: the gacha page's loads and waits (src/gacha/telemetry.ts on the beta lane, agents/156-gacha), a `gacha-report` event for the
+ *   Gacha tab.
  *
  * Only whitelisted fields of known shapes are kept (sanitizeLoadReport): no IP, user agent, URL or id
  * of the visitor reaches the event. Reports from localhost pages are dropped, and each instance logs
  * at most `maxPerMin` a minute so a flood can't run up the log bill.
  */
 
+import { VIEWER_BGS, VIEWER_FAILS } from "../shared/viewerReport.mjs";
+
 export const LOAD_REPORT_PATH = "/load-report";
 export const READ_REPORT_PATH = "/read-report";
+export const VIEWER_REPORT_PATH = "/viewer-report";
+export const GACHA_REPORT_PATH = "/gacha-report";
 const MAX_BODY = 4096;
 const MAX_MS = 600_000;
 
@@ -126,6 +134,96 @@ export function sanitizeReadReport(raw) {
   });
 }
 
+const MAX_COUNT = 1000;
+const MAX_CRASH = 200;
+const counts = (raw, keys) => Object.fromEntries(keys.map((k) => [k, int(raw?.[k], MAX_COUNT) ?? 0]));
+
+/**
+ * A crash's message: its first line; any URL (a page or a script's address could carry a link's query) replaced by
+ * `<url>`, a path by `<path>`, a picture's file name (the user's own upload) by `<file>`; control characters dropped;
+ * at most MAX_CRASH characters; null for none. The client sends no URL or stack already (the character viewer, on the
+ * agents/p2-161 branch); this holds the line if one slips through.
+ */
+export function cleanCrash(v) {
+  if (typeof v !== "string") return null;
+  const line = v
+    .split(/\r\n|[\r\n\u2028\u2029]/)[0]
+    .replace(/\b(?:[a-z][a-z0-9+.-]*:\/\/|blob:|data:[a-z]+\/|www\.)\S*/gi, "<url>")
+    .replace(/(^|[\s"'(=])\.{0,2}\/[^\s"')]+/g, "$1<path>")
+    .replace(/[^\s"'(<>]+\.(?:jpe?g|png|gif|webp|avif|heic|heif|bmp|tiff?|svg)\b/gi, "<file>")
+    .replace(/[\u0000-\u001f\u007f]/g, "")
+    .trim();
+  return line ? line.slice(0, MAX_CRASH) : null;
+}
+
+/**
+ * A viewer report: one visit to the character viewer (`page: "characters"`), sent when the page is hidden or closed,
+ * plus one at once when it crashes. Every count is a whole number from 0 to MAX_COUNT; unknown keys are dropped.
+ */
+export function sanitizeViewerReport(raw) {
+  if (!raw || typeof raw !== "object" || raw.page !== "characters") return null;
+  return drop({
+    page: "characters",
+    device: oneOf(raw.device, DEVICES) ?? "desktop",
+    secs: int(raw.secs, 7 * 86_400),
+    bg: counts(raw.bg, VIEWER_BGS),
+    ownUploads: int(raw.ownUploads, MAX_COUNT) ?? 0,
+    fails: counts(raw.fails, VIEWER_FAILS),
+    crash: cleanCrash(raw.crash),
+  });
+}
+
+const viewerFailed = (r) => Object.values(r.fails).some((n) => n > 0);
+
+/**
+ * A gacha report (#156, src/gacha/telemetry.ts on the beta lane, agents/156-gacha): the gacha page's loads and waits in one page load, sent again
+ * (cumulative, `n` counting up) each time the page is hidden or closed; `s` is a random tag made per page load (the
+ * admin keeps each tag's last). Loads by kind: count, finished, failed, aborted, bytes and a duration histogram over
+ * GACHA_BUCKETS; waits (what the loading pill covered): count, how many it showed for, aborted, and a histogram.
+ */
+export const GACHA_LOADS = ["code", "data", "anim", "tex", "pack", "card", "item", "banner", "top", "movie-top", "movie-ur", "bgm", "se", "voice", "ui", "other"];
+export const GACHA_WAITS = ["pull", "card", "bgm", "top", "result"];
+/** the histograms' upper bounds (ms); one more bin past the last */
+export const GACHA_BUCKETS = [100, 250, 500, 1000, 2000, 5000, 10000];
+const hist = (h) =>
+  Array.isArray(h) && h.length === GACHA_BUCKETS.length + 1 ? h.map((v) => int(v, 100_000) ?? 0) : undefined;
+
+export function sanitizeGachaReport(raw) {
+  if (!raw || typeof raw !== "object" || raw.v !== 1 || raw.page !== "gacha") return null;
+  const s = typeof raw.s === "string" && /^[a-z0-9]{8}$/.test(raw.s) ? raw.s : undefined;
+  if (!s) return null;
+  const loads = {};
+  for (const k of GACHA_LOADS) {
+    const l = raw.loads?.[k];
+    if (!l || typeof l !== "object") continue;
+    const n = int(l.n, 100_000);
+    if (!n) continue;
+    loads[k] = drop({ n, ok: int(l.ok, 100_000), err: int(l.err, 100_000), ab: int(l.ab, 100_000), bytes: int(l.bytes, 4e10), h: hist(l.h) });
+  }
+  const waits = {};
+  for (const w of GACHA_WAITS) {
+    const x = raw.waits?.[w];
+    if (!x || typeof x !== "object") continue;
+    const n = int(x.n, 100_000);
+    if (!n) continue;
+    waits[w] = drop({ n, shown: int(x.shown, 100_000), ab: int(x.ab, 100_000), h: hist(x.h) });
+  }
+  return drop({
+    page: "gacha",
+    s,
+    n: int(raw.n, 10_000) ?? 0,
+    secs: int(raw.secs, 86_400),
+    pulls: int(raw.pulls, 100_000),
+    cards: int(raw.cards, 1_000_000),
+    loads,
+    waits,
+    device: oneOf(raw.device, DEVICES) ?? "desktop",
+    os: oneOf(raw.os, OSES) ?? "other",
+    browser: oneOf(raw.browser, BROWSERS),
+    net: oneOf(raw.net, NETS) ?? "unknown",
+  });
+}
+
 const REPORTS = {
   "load-report": {
     sanitize: sanitizeLoadReport,
@@ -148,6 +246,19 @@ const REPORTS = {
   "read-report": {
     sanitize: sanitizeReadReport,
     message: (r) => `read-report ${r.part} ${r.max}/${r.lines} lines, ${r.secs ?? "?"} s`,
+  },
+  "viewer-report": {
+    sanitize: sanitizeViewerReport,
+    message: (r) => {
+      const fails = Object.entries(r.fails).filter(([, n]) => n > 0).map(([k, n]) => `${k} ${n}`).join(", ");
+      return `viewer-report ${r.device} ${r.secs ?? "?"} s${fails ? `, failed: ${fails}` : ""}${r.crash ? `, crash: ${r.crash}` : ""}`;
+    },
+    // a failure or a crash shows on the Events tab (WARNING and up) too, within the handler's maxWarnPerMin
+    severity: (r) => (r.crash || viewerFailed(r) ? "WARNING" : "INFO"),
+  },
+  "gacha-report": {
+    sanitize: sanitizeGachaReport,
+    message: (r) => `gacha-report ${r.pulls ?? 0} pulls, ${Object.values(r.loads).reduce((a, l) => a + l.n, 0)} loads, ${r.secs ?? "?"} s`,
   },
 };
 
@@ -192,19 +303,23 @@ export async function readCappedBody(req, max) {
 
 /**
  * A report route's handler (`event`: a key of REPORTS). Answers 204 to everything it accepts or ignores (a beacon
- * never reads the reply), 403 to a foreign origin, 413 to an oversized body.
+ * never reads the reply), 403 to a foreign origin, 413 to an oversized body. At most `maxWarnPerMin` of its reports a
+ * minute are logged as WARNING; past that they're INFO, so a flood of forged (or crash-looping) failure reports can't
+ * push the signer's own warnings out of the admin's Events tab.
  */
 export function createReportHandler({
   event,
   allowedHosts,
   ignoredHosts = ["localhost", "127.0.0.1"],
   maxPerMin = 120,
+  maxWarnPerMin = 20,
   log = (entry) => console.log(JSON.stringify(entry)),
   clock = () => Date.now(),
   allow = createReportLimit(maxPerMin, clock),
   cors = {},
 }) {
-  const { sanitize, message, split = (r) => ({ report: r, extra: [] }) } = REPORTS[event];
+  const { sanitize, message, severity = () => "INFO", split = (r) => ({ report: r, extra: [] }) } = REPORTS[event];
+  const warnAllow = createReportLimit(maxWarnPerMin, clock);
   const allowed = new Set(allowedHosts.map((h) => h.toLowerCase()));
   const ignored = new Set(ignoredHosts.map((h) => h.toLowerCase()));
   return async function handleReport(req, res) {
@@ -228,8 +343,9 @@ export function createReportHandler({
     if (!report) return done(204);
     if (!allow()) return done(204);
     const { report: main, extra } = split(report);
+    const level = severity(main);
     log({
-      severity: "INFO",
+      severity: level === "WARNING" && !warnAllow() ? "INFO" : level,
       message: message(main),
       event,
       site: host,
@@ -242,3 +358,5 @@ export function createReportHandler({
 
 export const createLoadReportHandler = (opts) => createReportHandler({ ...opts, event: "load-report" });
 export const createReadReportHandler = (opts) => createReportHandler({ ...opts, event: "read-report" });
+export const createViewerReportHandler = (opts) => createReportHandler({ ...opts, event: "viewer-report" });
+export const createGachaReportHandler = (opts) => createReportHandler({ ...opts, event: "gacha-report" });

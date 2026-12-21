@@ -101,6 +101,76 @@ export interface VlbClipData {
   skewingLocalForwardDirection?: number[];
 }
 
+/**
+ * A VolumetricLightBeamSwitchingTrack's clip data at segment time t, or null when no clip has weight.
+ * Timeline weighs a clip by its mix-in × mix-out (RuntimeClip.EvaluateAt): where two clips partly overlap,
+ * Unity gives the later one a blend-in and the earlier one a blend-out of the overlap's length, weighted
+ * with the default EaseInOut curves. Checked against the timelines (2026-12-20): of the 161 overlapping
+ * pairs in the four lives' VLB tracks, the 156 partial ones have exactly that, no clip has an ease or a
+ * custom mix curve, and the 5 pairs that start together have no blend, so both weigh 1.
+ * ProcessFrame (0x4FCD018) then folds the clips with weight ≥ 0.001 in its input order: the first as it is, then
+ * Blend(this, other) (0x4F8D6A4) with each clip's weight; the blend it returns has weight -1, so a third clip would
+ * change nothing (no instant in the dump has three). The inputs follow m_Clips, which the export sorts by start: the
+ * order only decides a mode or flag where the two weigh exactly the same, and the 5 pairs that start together agree
+ * on all of them.
+ */
+export function vlbMix(clips: [number, number, VlbClipData][], t: number): VlbClipData | null {
+  let acc: VlbClipData | null = null, accWeight = 0, blended = false;
+  for (let i = 0; i < clips.length; i++) {
+    const [s0, s1, data] = clips[i];
+    if (s0 > t) break; // sorted by start
+    if (t >= s1) continue;
+    let w = 1;
+    for (let k = 0; k < clips.length; k++) {
+      if (k === i) continue;
+      const [o0, o1] = clips[k];
+      // blend-in: an earlier clip runs into this one's start; blend-out: a later one starts before this one ends
+      if (o0 < s0 && s0 < o1 && o1 <= s1) w *= easeIn(Math.min(1, Math.max(0, (t - s0) / (o1 - s0))));
+      if (s0 < o0 && o0 < s1 && s1 <= o1) w *= 1 - easeIn(Math.min(1, Math.max(0, (t - o0) / (s1 - o0))));
+    }
+    if (w < 0.001) continue;
+    if (!acc) [acc, accWeight] = [data, w];
+    else if (!blended) [acc, blended] = [blendVlb(acc, accWeight, data, w), true];
+  }
+  return acc;
+}
+
+/**
+ * VolumetricLightBeamClipData.Blend (0x4F8D6C8): numbers are w1·a + w2·b (not normalized), modes and flags
+ * come from the clip with the larger weight (the first on a tie), an overridable value is the weighted sum
+ * where both override, the overriding clip's where one does, and the first's where neither (overriding if
+ * either does). The skew direction isn't blended: the constructor's default, left out here (the viewer's (0, 0, 1),
+ * which every exported clip has).
+ */
+function blendVlb(a: VlbClipData, w1: number, b: VlbClipData, w2: number): VlbClipData {
+  const f = (x: number, y: number) => x * w1 + y * w2;
+  const pick = <T,>(x: T, y: T) => (w1 < w2 ? y : x);
+  const over = (oa: number, ob: number, x: number, y: number): [number, number] =>
+    [oa || ob ? 1 : 0, oa ? (ob ? f(x, y) : x) : ob ? y : x];
+  const [overrideFresnelPow, fresnelPow] = over(a.overrideFresnelPow, b.overrideFresnelPow, a.fresnelPow, b.fresnelPow);
+  const [overrideSpotAngle, spotAngle] = over(a.overrideSpotAngle, b.overrideSpotAngle, a.spotAngle, b.spotAngle);
+  const [overrideConeRadiusStart, coneRadiusStart] = over(a.overrideConeRadiusStart, b.overrideConeRadiusStart, a.coneRadiusStart, b.coneRadiusStart);
+  const [overrideFallOffEnd, fallOffEnd] = over(a.overrideFallOffEnd, b.overrideFallOffEnd, a.fallOffEnd, b.fallOffEnd);
+  return {
+    intensityInside: f(a.intensityInside, b.intensityInside),
+    intensityOutside: f(a.intensityOutside, b.intensityOutside),
+    blendingMode: pick(a.blendingMode, b.blendingMode),
+    glareFrontal: f(a.glareFrontal, b.glareFrontal),
+    glareBehind: f(a.glareBehind, b.glareBehind),
+    overrideFresnelPow, fresnelPow, overrideSpotAngle, spotAngle, overrideConeRadiusStart, coneRadiusStart,
+    fallOffStart: f(a.fallOffStart, b.fallOffStart),
+    overrideFallOffEnd, fallOffEnd,
+    noiseMode: pick(a.noiseMode, b.noiseMode),
+    noiseIntensity: f(a.noiseIntensity, b.noiseIntensity),
+    noiseScaleUseGlobal: pick(a.noiseScaleUseGlobal, b.noiseScaleUseGlobal),
+    noiseScaleLocal: f(a.noiseScaleLocal, b.noiseScaleLocal),
+    noiseVelocityUseGlobal: pick(a.noiseVelocityUseGlobal, b.noiseVelocityUseGlobal),
+    noiseVelocityLocal: a.noiseVelocityLocal.map((x, k) => f(x, b.noiseVelocityLocal[k])),
+    attenuationEquation: pick(a.attenuationEquation, b.attenuationEquation),
+    attenuationCustomBlending: f(a.attenuationCustomBlending, b.attenuationCustomBlending),
+  };
+}
+
 export interface DmxJson {
   format: string;
   stage: string;
@@ -1057,15 +1127,15 @@ export class DmxEngine {
    * The fixtures showing their VolumetricLightBeam at the last update's time, with the clip data the beam
    * takes (VolumetricLightBeamSwitchingMixerBehaviour.ProcessFrame, 0x4FCD018: while a clip has weight it
    * requests the switch and calls SetVlbParam; otherwise the switcher goes back to the BeamCylinder).
-   * Overlapping clips blend in the game (VolumetricLightBeamClipData.Blend); here the later one wins.
+   * Overlapping clips blend: the mixer takes the clips with weight ≥ 0.001 in order and folds them with
+   * VolumetricLightBeamClipData.Blend (vlbMix).
    */
   vlbBeams(): Map<number, VlbClipData> {
     this.vlbs.clear();
     const tl = this.ready && this.player ? this.timeline(this.playerSeg) : null;
     for (const tr of tl?.vlb ?? []) {
-      for (const [s0, s1, data] of tr.clips) {
-        if (s0 <= this.local && this.local < s1) for (const id of tr.fixtures) this.vlbs.set(id, data);
-      }
+      const data = vlbMix(tr.clips, this.local);
+      if (data) for (const id of tr.fixtures) this.vlbs.set(id, data);
     }
     return this.vlbs;
   }
