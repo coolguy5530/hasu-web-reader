@@ -16,7 +16,7 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { assetUrl } from "../remoteAssets";
 import { astcSupported, costumeKtx2Loader } from "../engine/astcSupport";
-import { hasUnityMaterials, prepareLiveCostume } from "../live/memberToon";
+import { concertFaceShadow, hasUnityMaterials, prepareLiveCostume } from "../live/memberToon";
 import { FaceRig, type FaceJson } from "../live/face";
 import type { AvatarJson } from "../live/humanoid";
 import { createFaceBonesCopier, recordedPairs, type FaceBonePairs } from "../engine/faceBonesCopier";
@@ -431,6 +431,10 @@ export async function loadHasuPerformer(costume: string): Promise<HasuPerformer>
     const costumeLook = await prepareLiveCostume(
       model, (i) => gltf!.parser.getDependency("texture", i) as Promise<THREE.Texture>, astc,
     );
+    // the faces as a concert's lighting tracks set them (memberToon.ts's concertFaceShadow, the live viewer's #277): the
+    // face's own shadow step never shows. Without it, under an MV's stage light a face drew a hard painted shadow
+    // across it (Needle, 0063).
+    concertFaceShadow(costumeLook.slots);
     // the costume look (LiveStage.applyLook): game material, object-space binding, outline, render order
     for (const g of costumeLook.meshes) {
       g.mesh.renderOrder = g.order;

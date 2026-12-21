@@ -15,7 +15,7 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { useLiveLighting } from "../live/memberToon";
-import { HumanoidSolver, qmul, qrot, type Quat, type Vec3 } from "../live/humanoid";
+import { HumanoidSolver, qmul, qrot, toGltfQ, toGltfT, type AvatarJson, type Quat, type Vec3 } from "../live/humanoid";
 import { applyHumanoidPose, type PosedRig } from "../live/humanoidPose";
 import { borrowCanvas, type PreviewSource } from "../live/costumePreview";
 import type { PreviewModel } from "../live/LiveStage";
@@ -26,7 +26,10 @@ import { applyMvCamera } from "./mvCamera";
 import { loadMvEnvironment, setToonLightDirection, type MvEnvironment } from "./stage/MvEnvironment";
 import { loadMvEffects, type MvEffects } from "./stage/MvEffects";
 import { loadMvPost, type MvPost } from "./stage/MvPost";
+import { MvItems, type BonePair, type Contact, type ItemInfo } from "./stage/MusicItems";
+import type { ExternalCapsuleCollider } from "../engine/cloth";
 import { assetUrl } from "../remoteAssets";
+import { loadPjskCatalog } from "../castSwapStore";
 import { materialTextures, objectMaterials, texturesBytes } from "../engine/perfInfo";
 import { activeClip, clipTimeOf, sampleSpan, trackFor } from "./schedule";
 import type { CameraClip, FaceClip, MotionClip, MvJson, MvTrack } from "./format";
@@ -66,6 +69,13 @@ interface Slot {
    * dancer's height below PositionOffset, so a bone's effects grow with her; ours, her rest hip height / 0.592
    */
   effectScale?: number;
+  /**
+   * the original PJSK dancer as an invisible skeleton (her character's Avatar at her height, the MV's muscles solved
+   * on it), for the props' contact: where her hands were when the clip put the prop there (MusicItems.ts)
+   */
+  reference?: { rig: PosedRig; root: THREE.Group; restQ: Map<string, THREE.Quaternion> };
+  /** the props' contact for her this frame (her and the reference's hands, head and torso), built once */
+  contact?: Contact | null;
 }
 
 const _m = new Float32Array(95);
@@ -117,6 +127,8 @@ export class MvStage implements PreviewSource {
   private post: MvPost | null = null;
   /** the MV's effects (effects/), when exported */
   private effects: MvEffects | null = null;
+  /** the MV's props (items/, export_pjsk_mv_items.py), when it has any */
+  private items: MvItems | null = null;
   /** an effect binding's stage node, looked up once */
   private effectParents = new Map<string, THREE.Object3D | null>();
   /** the sub camera and its target, when a monitor shows it (LiveMonitor imageType 1) */
@@ -317,9 +329,11 @@ export class MvStage implements PreviewSource {
     // the first load's parts, for its progress bar: the clips, each dancer, the stage, the effects
     const parts: [string, Promise<unknown>][] = [
       ["dances and cameras", Promise.all(clips)],
-      ...this.slots.filter((s) => cast[s.position]).map((s): [string, Promise<unknown>] => [`dancer ${s.position + 1}`, this.dress(s, cast[s.position] ?? null)]),
+      // (a position without a dance stays empty: dancingPositions in cast.ts)
+      ...this.slots.filter((s) => cast[s.position] && s.motionTrack).map((s): [string, Promise<unknown>] => [`dancer ${s.position + 1}`, this.dress(s, cast[s.position] ?? null)]),
       ["stage", this.loadStage()],
       ["effects", this.loadEffects()],
+      ["props", this.loadItems()],
     ];
     const pending = new Set(parts.map(([name]) => name));
     const report = () => this.onProgress(parts.length - pending.size, parts.length, [...pending][0] ?? "");
@@ -362,6 +376,63 @@ export class MvStage implements PreviewSource {
     } catch (e) {
       console.warn("[mv] stage:", e);
     }
+  }
+
+  /**
+   * The MV's props (items/stage.json + stage.glb, the stage's format), or none; and for each position holding one, the
+   * original PJSK dancer's reference skeleton (her character's Avatar, pjsk/3d/model/, at her height).
+   */
+  private async loadItems() {
+    try {
+      const env = await loadMvEnvironment(assetUrl(`${this.source.base}/items`));
+      if (!env || this.disposed) return env?.dispose();
+      const infos = (env.items ?? []) as ItemInfo[];
+      const items = new MvItems(env, infos);
+      const models = await loadPjskCatalog();
+      // one failed avatar leaves her props where the MV put them; the others still get contact
+      await Promise.all([...items.references()].map(async ([position, ref]) => {
+        const model = models.find((x) => x.characterId === ref.characterId);
+        const s = this.slots[position];
+        if (!model || !s) return;
+        try {
+          const r = await fetch(assetUrl(`/assets/pjsk/3d/model/${model.id}/${model.id}_avatar.json`));
+          if (r.ok) s.reference = referenceRig((await r.json()) as AvatarJson, ref.heightM);
+        } catch (e) {
+          console.warn(`[mv] props: position ${position}'s reference avatar:`, e);
+        }
+      }));
+      if (this.disposed) return items.dispose();
+      this.items = items;
+      this.scene.add(items.root);
+    } catch (e) {
+      console.warn("[mv] props:", e);
+    }
+  }
+
+  /** Her contact for the props: her bones and the reference's, paired (BonePair), or null without a reference. */
+  private contactOf(s: Slot): Contact | null {
+    if (s.contact !== undefined) return s.contact;
+    const ref = s.reference, rig = s.rig, rest = s.restQ;
+    if (!ref || !rig || !rest) return null;
+    const bone = (r: PosedRig, name: string) => {
+      const i = r.solver.av.bones[name];
+      return i === undefined ? null : r.nodes[i];
+    };
+    const pair = (name: string): BonePair | null => {
+      const source = bone(ref.rig, name), target = bone(rig, name);
+      const rs = ref.restQ.get(name), rt = rest.get(name);
+      return source && target && rs && rt ? { source, target, correction: rs.clone().invert().multiply(rt) } : null;
+    };
+    const lh = pair("LeftHand"), rh = pair("RightHand");
+    const waist = bone(rig, "Spine"), chest = bone(rig, "UpperChest") ?? bone(rig, "Chest");
+    const chestRest = rest.get("UpperChest") ?? rest.get("Chest");
+    s.contact = {
+      hands: lh && rh ? [lh, rh] : null,
+      head: pair("Head"),
+      // her chest's forward (the model's +z) in the chest's own frame
+      torso: waist && chest && chestRest ? { waist, chest, chestForwardLocal: new THREE.Vector3(0, 0, 1).applyQuaternion(chestRest.clone().invert()) } : null,
+    };
+    return s.contact;
   }
 
   /** The MV's effects (effects/effects.json + effects.glb), or none. */
@@ -445,7 +516,7 @@ export class MvStage implements PreviewSource {
   /** Put costume `costume` (or nobody) on position n. */
   async setCostume(position: number, costume: string | null) {
     const s = this.slots[position];
-    if (s) await this.dress(s, costume);
+    if (s && (s.motionTrack || !costume)) await this.dress(s, costume);
   }
 
   private async dress(s: Slot, costume: string | null) {
@@ -456,6 +527,7 @@ export class MvStage implements PreviewSource {
     s.performer = null;
     s.rig = null;
     s.face = null;
+    s.contact = undefined;
     if (!costume) return this.onSlotChange(s.position, "empty");
     this.onSlotChange(s.position, "loading");
     try {
@@ -496,7 +568,20 @@ export class MvStage implements PreviewSource {
     if (this.disposed || this.lent) return;
     this.renderer.info.reset();
     const t = this.time;
-    for (const s of this.slots) this.pose(s, t);
+    const posed = this.slots.map((s) => this.pose(s, t));
+    // the props, after the dancers (their held parts onto her hands), before her helper bones and cloth step (a guitar's
+    // body is a collider for her tie and skirt)
+    let propColliders: Map<number, ExternalCapsuleCollider[]> | null = null;
+    if (this.items) {
+      // the bones the contact reads: only hers whose props have held parts (a reference)
+      for (const s of this.slots) if (s.reference && posed[s.position]) s.performer?.model.updateMatrixWorld(true);
+      propColliders = this.items.update(
+        t,
+        (n) => !!this.slots[n]?.performer && !this.hidden.has(n),
+        (n) => (this.slots[n] ? this.contactOf(this.slots[n]) : null),
+      );
+    }
+    for (const s of this.slots) if (posed[s.position]) s.performer!.afterPose(t, this.cloth, propColliders?.get(s.position));
     if (this.cameraMode === "mv" && this.meta) {
       // the focus distance, for the depth of field (none where the clip has none)
       const focus = applyMvCamera(this.camera, this.cameraTrack(t), this.cameras, t);
@@ -590,12 +675,13 @@ export class MvStage implements PreviewSource {
     return parked && subTrack?.length && !screen ? subTrack : track;
   }
 
-  private pose(s: Slot, t: number) {
+  /** Pose position s for time t; false when she has no dance to play now (her helper bones and cloth then wait). */
+  private pose(s: Slot, t: number): boolean {
     const p = s.performer, rig = s.rig;
-    if (!p || !rig || !s.motionTrack) return;
+    if (!p || !rig || !s.motionTrack) return false;
     const entry = activeClip(s.motionTrack.clips, t);
     const clip = entry ? this.motions.get(entry.clip) : undefined;
-    if (!entry || !clip) return;
+    if (!entry || !clip) return false;
     const ct = clipTimeOf(entry, (clip.frames - 1) / clip.fps, t);
     const { i, j, w } = sampleSpan(clip.frames, ct, clip.fps);
     for (let k = 0; k < 95; k++) {
@@ -631,10 +717,18 @@ export class MvStage implements PreviewSource {
     O.updateMatrixWorld(true);
     const pose = rig.solver.solve(_m, rootT, rootQ);
     applyHumanoidPose(rig, pose);
+    if (s.reference && !this.hidden.has(s.position)) {
+      // the reference: the same muscles and formation, its own humanScale (her character's at her height)
+      const ref = s.reference.rig, s_r = ref.solver.av.scale;
+      const innerR = qrot(offR, [bodyPos[0] * s_r, bodyPos[1] * s_r, bodyPos[2] * s_r]);
+      const midR = qrot(formR, [offP[0] + innerR[0], offP[1] + innerR[1], offP[2] + innerR[2]]);
+      applyHumanoidPose(ref, ref.solver.solve(_m, [formP[0] + midR[0], formP[1] + midR[1], formP[2] + midR[2]], rootQ));
+      s.reference.root.updateMatrixWorld(true);
+    }
     const fe = s.faceTrack ? activeClip(s.faceTrack.clips, t) : null;
     const fc = fe ? this.faces.get(fe.clip) ?? null : null;
     s.face?.update(fc, fe && fc ? clipTimeOf(fe, (fc.frames - 1) / fc.fps, t) : 0, t);
-    p.afterPose(t, this.cloth);
+    return true;
   }
 
   /** PreviewSource: the renderer for the costume picker's preview, drawing into `container` until release(). */
@@ -693,10 +787,35 @@ export class MvStage implements PreviewSource {
     for (const s of this.slots) s.performer?.dispose();
     this.env?.dispose();
     this.effects?.dispose();
+    this.items?.dispose();
     this.post?.dispose();
     this.sub?.target.dispose();
     this.mainFeed?.dispose();
     this.renderer.dispose();
     this.renderer.domElement.remove();
   }
+}
+
+/**
+ * A PJSK character's skeleton without its mesh, from her Avatar (pjsk/3d/model/<id>/<id>_avatar.json: each node's
+ * parent and rest transform at the game's one-unit size, hips at 0.592) scaled to her height in metres, as the game
+ * scales the body (docs/pjsk-mv.md, "Which body the dances are baked on"); posed by the same solver as the members.
+ */
+function referenceRig(av: AvatarJson, heightM: number): NonNullable<Slot["reference"]> {
+  const scaled: AvatarJson = { ...av, scale: av.scale * heightM, nodes: av.nodes.map((n) => ({ ...n, t: [n.t[0] * heightM, n.t[1] * heightM, n.t[2] * heightM] })) };
+  const root = new THREE.Group();
+  root.name = "pjsk-reference";
+  const nodes = scaled.nodes.map((n) => {
+    const o = new THREE.Object3D();
+    o.name = n.name;
+    const t = toGltfT(n.t as Vec3), q = toGltfQ(n.r as Quat);
+    o.position.set(t[0], t[1], t[2]);
+    o.quaternion.set(q[0], q[1], q[2], q[3]);
+    return o;
+  });
+  scaled.nodes.forEach((n, i) => (n.parent >= 0 ? nodes[n.parent] : root).add(nodes[i]));
+  root.updateMatrixWorld(true);
+  // the humanoid bones' rest rotations in the rig's space (the props' BonePair corrections)
+  const restQ = new Map(Object.entries(scaled.bones).map(([name, i]) => [name, nodes[i].getWorldQuaternion(new THREE.Quaternion())] as [string, THREE.Quaternion]));
+  return { rig: { solver: new HumanoidSolver(scaled, true), nodes, model: root }, root, restQ };
 }

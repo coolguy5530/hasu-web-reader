@@ -15,9 +15,12 @@ spike found (phase 1, 2026-12-16).
   bundles are fetched from the EN CDN (asset version 6.1.50.50 on 2026-12-16), de-obfuscated, into the main
   checkout's `data-inspect/pjsk/bundles/` (git-ignored). PJSK bundles carry no Unity version: UnityPy needs
   `FALLBACK_UNITY_VERSION = "2022.3.52f1"`.
-- **Which MVs**: the JP mirror lists 245 under `live_pv/mv_data/`. The EN CDN serves 227. The other 18 answer 403,
-  all ids 0550 and up (0550, 0586, 0610, 0630, 0631, 0641–0643, 0661, 0662, 0679–0682, 0705, 0706, 0728, …):
-  newer songs, JP only for now. They'd need the JP CDN (other keys, not tried) or are left out with a note.
+- **Which MVs**: the JP mirror lists 245 under `live_pv/mv_data/`. The EN CDN serves 228. The other 17 answer 403
+  (0550, 0586, 0610, 0630, 0631, 0641–0643, 0661, 0662, 0679–0682, 0705, 0706, 0728): newer songs, JP only for now.
+  Since 2026-12-20 `pjsk_fetch.py get` asks the JP CDN for what EN refuses (`--region auto`, the default; JP app
+  7.2.0, asset version 7.2.0.30, from Sekai-World's `sekai-master-db-diff` versions.json, the hash checked against the
+  APK's own with `sssekai apphash`), and `master` adds the JP tables' rows for songs EN doesn't have (their vocal
+  captions in English by type; titles stay Japanese, as EN has none). The 17 go through the same pipeline.
 - **Per MV** (`<id>` = 4-digit music id):
   - `live_pv/mv_data/<id>`: `Sekai.Core.MusicVideoData`. Per position (`characterInfos`): `prefabType`,
     `isHeelOffset` / `defaultHeelOffset`, `motionInfo.motionType`, the props (`musicItemInfos`). Then `stageInfo`
@@ -225,14 +228,23 @@ position.
   load's gate (a bar of the parts loaded: clips, each dancer, stage, effects; `MvStage.onProgress`), the header's
   dancer count, Screenshot and Export MP4 (`live/captureStage.ts`: the narrow stage both take), the crash guard and
   its note, "Loading audio" and the offer to play without it, the position kept across a reload, the Hide UI hint, the
-  look-around tip, "Up next" (the next MV in `pjsk_mv_index.json`, the last 15 s) and a note for what isn't played
-  (cut-ins). **Audit against the live viewer (2026-12-20, user: "make sure we really have absolutely everything that
+  look-around tip, "Up next" (the next MV in `pjsk_mv_index.json`, the last 15 s, with its jacket from `pjsk/jacket/`;
+  its X turns it off, View's Up next back on) and a note for what isn't played
+  (cut-ins). The header's MVs button opens the MV list over the player (`MvBrowser.tsx`, as the live viewer's Archive;
+  the list itself, `MvList.tsx`, is the front page's Project SEKAI tab's), not the front page. Positions without a
+  motion track stay empty (`cast.ts`'s `dancingPositions`): Ruma (0601) lists ten, and only the first five dance; the
+  other five used to be dressed and stood where their model loaded. Faces get the concerts' face shadow
+  (`memberToon.ts`'s `concertFaceShadow`, the live viewer's #277): under an MV's stage light Needle's (0063) faces drew
+  a hard painted shadow. Hair and skirt cloth (2026-12-20): the costume's MagicaCloth runs as in the live viewer; the
+  same costume swings alike in both (Hime's 3033104303 back hair 47 cm on an MV dancer, 57 cm in fes-20260330; Rurino's
+  43 / 32 cm). The default MV costumes (3001…) have short or stiff hair cloth (Sayaka's front hair 2.3 cm, Tsuzuri's
+  2.5 cm), which is the game's. **Audit against the live viewer (2026-12-20, user: "make sure we really have absolutely everything that
   we can right now")**: not ported yet, and why: Photo Studio and the camera dial with the fan cam (both need LiveStage's
   members, photo lighting and gaze, and the idol camera), automatic quality steps (no quality presets here yet), the
   data saver (it switches to Practice mode, which has no MV equivalent). Not possible: lyrics and subtitles (the game
   ships no lyrics or transcripts for its MVs), the setlist, parts and the archive's segment marks (an MV is one song).
   Checked 2026-12-20 with `.inspect-tmp/pjsk-mv/tools/ui_behaviour.mjs` (23 key and tap checks, desktop and a 390 × 844
-  touch phone, and the live viewer's full screen and skip flash), `ui_audit.mjs` (17 checks of the above, an MP4
+  touch phone, and the live viewer's full screen and skip flash), `ui_audit.mjs` (16 checks of the above, an MP4
   export included) and `ui_shots.mjs` (next to a Fes×LIVE). Links are
   `?mv=<id>&vocal=<ab>&cast=<code>.<code>…&t=<s>`. The `<audio>` element is the clock. Past the song's end (the
   timeline runs on: 0002's camera to 126.6 s) and where the vocal can't play (the VS Code browser has no AAC), the
@@ -265,8 +277,7 @@ position.
   node, the packager writes NaN for the FOV and focus, and the player falls back to the rig prefab's own parameter
   node (`CamParam` at z 0.5: 50°; "The game's camera rigs"). MVs exported before 2026-12-18 have no sub camera samples; it matters only where the main camera is parked
   (these two).
-- Not yet: props (the guitar positions hold nothing, the sitting one sits on air), most of the stage's effects and
-  post effects (phase 4, "The stage"); the camera's height adjustment (`CameraAdjustment`, whose clip animates MonoBehaviour fields
+- Not yet: the camera's height adjustment (`CameraAdjustment`, whose clip animates MonoBehaviour fields
   the export doesn't sample yet); cut-ins inside their parent MV; heel offsets.
 - Checked on 2026-12-18: all five of MV 0002's positions dance, with faces and cloth, under the MV camera and in free
   view; the costume picker's preview and Wear; a phone at 390 × 844 (headless Chrome, as the VS Code browser drops the
@@ -362,6 +373,35 @@ The exporter writes `pjsk/mv/<id>/stage/` in the shape pjsk-hasu's stage player 
   - The light components' authored values: the scene that holds them isn't in any bundle, so a field without a track
     keeps the player's default.
 
+## Props (`scripts/export_pjsk_mv_items.py`, `src/mv/stage/MusicItems.ts`, 2026-12-20)
+
+- **Which props:** `MusicVideoData.characterInfos[n].musicItemInfos[k].id` names position n's k-th prop, the prefab
+  `live_pv/model/music_item/<id>` (48 on the CDN: guitars, a bass, drums, a keyboard, mics, chairs …; e.g. 0063
+  needLe: items 2, 5, 4, 3, 1). A prefab's root `item` holds `Position/PositionOffset/OffsetValue/Root/<parts>`.
+- **Their motion:** the character timeline's AnimationTracks `MusicItem<n>_<k>` (clips `prop_<mv>_<nn>`), bound to the
+  prefab root like the stage's tracks: they move the prop's Position and PositionOffset (the dancer's formation) and
+  its parts (a guitar's Guitar and Pick, the drums' cymbals and sticks).
+- **Their size:** `MusicItemModel.SetScaleAdjust(height)` (RVA 0x562E31C) sets the `Position` node's localScale to
+  one × height: the original dancer's height in metres (her gameCharacters height, cm × 0.01; the prop meshes are made
+  for the game's one-unit body, a guitar 0.59 tall). `SetPositionAdjust(offset)` (the heel) isn't applied. No direct
+  caller of `Setup` turned up in the binary (cross-references at 0x3000000–0xB000000); pjsk-hasu (from Cleista)
+  documents the same height scale.
+- **The export:** the stage's own format (`items/stage.json` + `stage.glb` + `tex/`), one root per prop named after its
+  track, plus `items` (binding, position, item id, character id, height); loaded by `loadMvEnvironment` as a second
+  environment. The props draw with `Sekai/Live/Character/Toon`, whose main pass the stage exporter doesn't pick out:
+  the props exporter sets depth write from the material's `_ZWrite`, depth test on and back faces culled (without
+  depth a guitar went behind her skirt), and the player ignores those shaders' vertex colours (masks, not a tint: a
+  blue guitar came out green). Drawn unlit like the stage, not with the toon shader.
+- **Contact** (ported from pjsk-hasu, after uma.cleista.cc): a held part (by node name: Guitar, Pick, the sticks, mic,
+  flag, hat …) authored within 0.35 m of a PJSK hand moves rigidly from that hand onto the member's, turned by the
+  hand's own turn; a guitar anchors on the fretting hand, turns up to 12° towards her strumming hand, and is pushed
+  (up to 9 cm) out of her chest; its body becomes two capsule colliders for her cloth. The PJSK hands come from a
+  reference skeleton per position: her character's Avatar (`pjsk/3d/model/<id>/<id>_avatar.json`, the game's one-unit
+  body) scaled to her height, posed by the same muscles and formation (MvStage `referenceRig`). On 0063 at 20 s its
+  hands land 1–4 cm from a Hasu member's. Not ported: pjsk-hasu's arm IK onto the strings.
+- **Checked** 2026-12-20 on 0063 against the official video at 20, 38, 55, 72 and 96 s: the guitar, drums, keyboard
+  and bass where the video has them, her picking hand on the strings at 20 s (`.inspect-tmp/pjsk-mv/spot/0063-props/`).
+
 ## The game's camera rigs (2026-12-19)
 
 The MV camera rigs are prefabs in the app's own data, not the CDN: the XAPK's `UnityDataAssetPack.apk`
@@ -451,7 +491,10 @@ SaturationBlur, Saturation, Lut, FadeOut, SekaiDof, DirectionalBlur, Vignette, S
   (`AnimationCurve.Evaluate`, 0 for a curve without keys) and lerps to `endValue`. A `ParamBase<T>` is its `param`.
   Written per frame at 30 fps, null where no clip plays, with the clips' weights; the player keeps its defaults between
   clips (pjsk-hasu's, e.g. bloom intensity .5).
-- **LUTs:** the `LutClip`s' `Texture3D`s (16³ RGBA8) as raw files, front and back by the playing clips.
+- **LUTs:** the `LutClip`s' `Texture3D`s as raw files, front and back by the playing clips: 16³ RGBA8, or in 10 MVs
+  (0344, 0357, 0402, 0410, 0422, 0424, 0442, 0451, 0484, 2048) 32³ RGBA16F half floats (graphics format 48, 262,144
+  bytes). `MvPost.ts` tells them apart by size and samples each at its own texel centres; until 2026-12-20 it read the
+  half floats as bytes at 16³, and those MVs' grading came out garbled (the official-video spot check, below).
 - **Mesh flares:** `MeshFlareParaTrack._meshFlareParaOrder` (0–2) picks the slot; the textures are
   `MeshFlareParaTexData._texture2Ds` from `live_pv/model/mesh_flare_para/textures/<mv>` (KILLER: `common_texture` in all
   three).
@@ -516,26 +559,71 @@ node scripts/render_mv.mjs --mv 474 [--vocal sekai|<assetbundle>] [--cast <token
 - The upload predates later MV updates in the game. The camera and dance agree with today's bundles here; other MVs'
   uploads may not.
 
-## Ingesting new MVs (a requirement, user 2026-12-16)
+## Comparing with the official videos (`scripts/compare_mv.py`, 2026-12-20)
+
+The MV counterpart of `compare_archive.py` (dev-environment.md, "The MV player next to the official videos"): the
+official video's frame on the left, the player's on the right, at the same timeline times, in
+`.inspect-tmp/mv-compare/<id>/grid.png` (each pair also as `<t>_official.png` / `<t>_ours.png`, the numbers in
+`info.json`).
+
+```
+uv run --with pygltflib --with numpy --with pillow python -I scripts/compare_mv.py 0474 \
+    (--times 30,41.5 | --auto 6) [--vocal <ab>|sekai] [--offset -7.0] [--site http://127.0.0.1:5330/] [--params "cast=…"]
+```
+
+- **The videos:** the 148 official uploads the user downloaded (2026-12-20) into the main checkout's
+  `.inspect-tmp/pjsk-mv/official/<id>_<youtube id>.mp4`, listed in `videos.tsv` (0002's is `PD8PHqWuSUI.mp4`). They're
+  the reference picture only; never upload them.
+- **The offset**, video time = timeline time + offset, comes from the audio: the MV's vocals against the video's, as
+  10 ms loudness envelopes. All of an MV's vocals share the backing track, so over the whole song they all match at
+  0.92–0.99; six 20 s windows tell them apart (the video's own vocal 0.85–0.99 on average, the next best 0.03–0.28 lower),
+  and the best one is the vocal the player is rendered with (and so the default cast). In 24 MVs checked on 2026-12-20
+  the video played the `sekai` vocal in 20; 0054's played `vs_0054_01`, and 0001, 0153 and 0325 have one vocal. Offsets
+  ran from −9.9 s (0226) to +0.03 s (0181). **19 of the 24 uploads run 57–72 ms a minute slow** against the game's
+  audio (about 0.1 %: 0.1 s by a song's end; 0423, 0431, 0450, 0473 and 0474 don't), so the script fits
+  offset(t) = a + b·t through the windows and takes each frame at its own offset. 0002's "−3.12 s" below is that line
+  at about 20 s.
+- **The player's frames:** `scripts/mv_frames.mjs` (headless system Chrome, the heavy lock) loads `live.html?mv=` on a
+  dev server, waits for the loading gate to go, makes the stage itself `--size` (the header, play bar and side panel
+  added to the window: on a wide window the side panel takes 288 px, so sizing only the height gives a 992 × 720 stage
+  whose frames come out squeezed) and steps `window.__mvStage` from `--preroll` (0.5 s) before each time. `--eval`
+  runs JavaScript in the page first, for an ablation (`window.__mvStage.showPost = false`, `showEffects = false`).
+- **First spot check (2026-12-20, 24 MVs, 6 times each; grids and per-MV notes in the main checkout's
+  `.inspect-tmp/mv-compare/`; short notes in `dev/notes.md`).** The dance, the camera's cuts and framing and the stage's layout matched
+  in all 24 (one cut in 0450 0.1 s later than the video's). Off, most common first: instruments and hand props are
+  missing (0002, 0063, 0226, 0423, 0141's paper plane); hands that touch the face in the video stop short of it
+  (0474, 0423, 0088, 0366: at the chin instead of the cheek, lips or eye); crowds and penlights are missing (0001,
+  0010, 0366); **the 10 MVs with 32³ LUTs (0344, 0357, 0402, 0410, 0422, 0424, 0442, 0451, 0484, 2048) store them as
+  RGBA half floats (8 bytes a texel, 262,144 bytes), which `MvPost.ts` uploads as RGBA8**, so their colour grading
+  comes out as garish banding (0402 throughout, 0410 from 60 s; with post effects off both look right); backgrounds
+  missing or wrong (0450's starry sky white, 0212's sunset behind the practice board black, 0366's white floor dark,
+  0410's hexagon wall black); 0287's stage throws laser beams the video doesn't have (they stay with the effects
+  off); single effects missing (0423's shooting star, 0307's wall of lyrics, 0153's wireframe notes, 0474's
+  sparkles); 0063's faces shade in white blotches (post effects off too).
+
+## Ingesting new MVs (a requirement, user 2026-12-16; not built yet)
 
 New MVs have to keep arriving on their own, as they do on Cleista: Project Sekai adds songs, and their 3D MVs,
-every week or two. The export isn't a one-off batch. A recurring job:
-- **Notices new data**: the EN asset version (Sekai-World's `versions.json`, which `pjsk_fetch.py` already reads)
-  moves, or `live_pv/mv_data/` lists an id that `pjsk_mv_index.json` doesn't have. That includes the JP-only MVs (18 on
-  2026-12-16) once they reach the EN CDN.
-- **Exports only what's new or changed**: per MV, the bundle hashes it was exported from are recorded, so a re-issued
-  bundle is exported again and everything else is skipped. The steps are the same as by hand: fetch, `MvBake.cs`, the
-  camera, faces, audio and stage, then the checks (a clip that doesn't play fails the bake).
-- **Publishes**: upload to `pjsk/mv/<id>/`, then `update_asset_versions.py`, `pjsk_mv_index.json` and a deploy, so the
-  archive tab shows the new MV with no one touching it. This writes to the bucket unattended, so the user's go-ahead
-  for the standing job comes first (CLAUDE.md, "Workflow").
+every week or two. The export isn't a one-off batch. A recurring job (updated 2026-12-20 for what exists now):
+- **Notices new data**: the EN or JP asset version (Sekai-World's `versions.json`, both mirrors) moves, or the JP
+  mirror's `live_pv/mv_data/` lists an id that `pjsk_mv_index.json` doesn't have. JP first: a song reaches the JP CDN
+  weeks or months before EN, and `pjsk_fetch.py` falls back to JP for what EN refuses.
+- **Exports only what's new or changed**: per MV, the bundle hashes it was exported from are recorded (mv.json
+  `sources`), so a re-issued bundle (an EN release of a JP-only MV, too) is exported again and everything else is
+  skipped. The steps, as by hand: `pjsk_fetch.py master` (merged EN + JP), `get` the MV's bundles, `pjsk_mv_export.py`
+  (Unity: `MvBake`, the camera, faces, audio), `pjsk_mv_package.py`, `export_pjsk_mv_{stage,effects,post,items}.py`,
+  `export_pjsk_jackets.py`, `build_pjsk_mv_index.py`; then the checks (a clip that doesn't play fails the bake;
+  `compare_mv.py` where an official video exists).
+- **Publishes**: `upload_assets_gcs.sh` for the MV's folders (which also runs `update_asset_versions.py`), the index,
+  and a deploy (beta while the section is in beta), so the archive shows the new MV with no one touching it. This
+  writes to the bucket unattended, so the user's go-ahead for the standing job comes first (CLAUDE.md, "Workflow").
 - **Says when it fails**: an MV that fails is left out of the index, rather than shipped half-made, and reported (a
   GitHub issue, or the admin site's alerts, `docs/monitoring.md`).
 
-Where it runs is open, to settle in phase 2. `MvBake` needs Unity 2022.3, which runs headless without rendering.
-- A GitHub Actions schedule needs a Unity licence on the runner (GameCI-style activation) and fetches the bundles
+Where it runs is the user's call (asked 2026-12-20). `MvBake` needs Unity 2022.3, which runs headless without rendering.
+- A daily job on this Mac (launchd): Unity and the bundle cache are here, but it runs only while the Mac is on.
+- A GitHub Actions schedule: needs a Unity licence on the runner (GameCI-style activation) and fetches the bundles
   fresh each time.
-- A daily job on this Mac (launchd) has Unity and the bundle cache already, but only runs while the Mac is on.
 
 ## Still open (phase 2)
 

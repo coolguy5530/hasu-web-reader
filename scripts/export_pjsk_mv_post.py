@@ -4,7 +4,8 @@ the ported post player reads (`pjsk-mv-post/1`, src/mv/stage/MvPost.ts):
 
   <out>/post.json      fps, tracks (one per post-effect track and clip parameter: its value per frame, null where no
                        clip plays, and the clips' weights), the LUTs, the mesh flare textures, MusicVideoData.postEffectInfo
-  <out>/post/lut_*.bin the LutClips' Texture3Ds, raw RGBA8 (16 × 16 × 16)
+  <out>/post/lut_*.bin the LutClips' Texture3Ds, raw: RGBA8 (16 × 16 × 16), or RGBA16F half floats (32 × 32 × 32,
+                       graphics format 48: 10 MVs, e.g. 0402); MvPost.ts tells them apart by size
   <out>/post/*.webp    the mesh flare textures (lossless) (live_pv/model/mesh_flare_para/textures/<mv>: MeshFlareParaTexData's three)
 
 From the camera timeline (live_pv/timeline/<mv>/camera): every track whose class ends in "Track" except Animation, Group
@@ -188,16 +189,19 @@ def main() -> None:
                         ttx = tex.read_typetree()
                         raw = ttx.get("image data") or b""
                         raw = raw.encode("latin-1") if isinstance(raw, str) else bytes(raw)
-                        if len(raw) != ttx["m_Width"] * ttx["m_Height"] * ttx["m_Depth"] * 4:
-                            # streamed (m_StreamData) or not RGBA8: noted once, left out
-                            why = "streamed data" if ttx.get("m_StreamData", {}).get("path") else f"{len(raw)} bytes, not RGBA8"
+                        texels = ttx["m_Width"] * ttx["m_Height"] * ttx["m_Depth"]
+                        # GraphicsFormat 48 R16G16B16A16_SFloat (32³ LUTs), else RGBA8 by size
+                        lut_format = "rgba16f" if ttx.get("m_Format") == 48 and len(raw) == texels * 8 else "rgba8" if len(raw) == texels * 4 else None
+                        if lut_format is None:
+                            # streamed (m_StreamData), or neither RGBA8 nor RGBA16F: noted once, left out
+                            why = "streamed data" if ttx.get("m_StreamData", {}).get("path") else f"{len(raw)} bytes, format {ttx.get('m_Format')}"
                             notes.append(f"LUT {ttx['m_Name']}: {why}, not exported")
                             bad_luts.add(key)
                             continue
                         name = f"post/lut_{ttx['m_Name']}.bin"
                         (a.out / name).write_bytes(raw)
                         luts[key] = {"id": key, "width": ttx["m_Width"], "height": ttx["m_Height"], "depth": ttx["m_Depth"],
-                                     "raw": name}
+                                     "format": lut_format, "raw": name}
                     entries.append({"textureId": key, "isWholeLut": bool(tpl.get("isWholeLut", 1)),
                                     "lutPosition": as_list(tpl.get("lutPosition", {"x": 0, "y": 0})),
                                     "nonLutPosition": as_list(tpl.get("nonLutPosition", {"x": 0, "y": 0})),
