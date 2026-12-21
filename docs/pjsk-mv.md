@@ -601,7 +601,7 @@ uv run --with pygltflib --with numpy --with pillow python -I scripts/compare_mv.
   off); single effects missing (0423's shooting star, 0307's wall of lyrics, 0153's wireframe notes, 0474's
   sparkles); 0063's faces shade in white blotches (post effects off too).
 
-## Ingesting new MVs (a requirement, user 2026-12-16; not built yet)
+## Ingesting new MVs (a requirement, user 2026-12-16; built 2026-12-20)
 
 New MVs have to keep arriving on their own, as they do on Cleista: Project Sekai adds songs, and their 3D MVs,
 every week or two. The export isn't a one-off batch. A recurring job (updated 2026-12-20 for what exists now):
@@ -620,10 +620,19 @@ every week or two. The export isn't a one-off batch. A recurring job (updated 20
 - **Says when it fails**: an MV that fails is left out of the index, rather than shipped half-made, and reported (a
   GitHub issue, or the admin site's alerts, `docs/monitoring.md`).
 
-Where it runs is the user's call (asked 2026-12-20). `MvBake` needs Unity 2022.3, which runs headless without rendering.
-- A daily job on this Mac (launchd): Unity and the bundle cache are here, but it runs only while the Mac is on.
-- A GitHub Actions schedule: needs a Unity licence on the runner (GameCI-style activation) and fetches the bundles
-  fresh each time.
+**Built** (user, 2026-12-20: a daily job on this Mac): `scripts/pjsk_mv_ingest.py`, run by the launchd agent
+`scripts/launchd/com.hasu-web-reader.mv-ingest.plist` (daily at 04:30; a run the Mac slept through starts on waking),
+installed with `scripts/launchd/install_mv_ingest.sh`. It runs from its own detached worktree
+(`.claude/worktrees/mv-ingest`), updates it to `origin/pjsk-mv-spike` and restarts on that code, `npm ci`s when the
+lockfile moved, then the steps above; one run at a time. State (earlier failures, the last 60 runs):
+`~/Library/Application Support/hasu-web-reader/mv-ingest.json`; logs: `~/Library/Logs/hasu-web-reader/`; a macOS
+notification when an MV arrives or fails. The MV list lives in the bucket (`pjsk/mv/index.json`, uploaded
+`no-cache`; the signer's redirect is cached 15 min), read by the player (`src/mv/mvIndex.ts`) and the front page's
+Project SEKAI tab, the site's copy as the fallback, so new MVs need no deploy. Without `--publish` it stops before the
+bucket (a dry run). Not yet: re-exporting an MV whose bundles were re-issued (an EN release of a JP-only one);
+compare_mv.py checks (they need the shared browser). GitHub Actions was the other option: no purchase (Unity Personal
+through GameCI; Actions minutes free on this public repo), but the Unity login and a bucket-write key in GitHub secrets
+and the bundles fetched every run.
 
 ## Still open (phase 2)
 
