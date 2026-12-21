@@ -48,7 +48,9 @@ import { LIGHTBAKE_SHADER, gamePropMaterial } from "../engine/gamePropMaterial";
 import { propRoomBgMaterial } from "../engine/roomBgMaterial";
 import type { StoryPropLighting } from "../live/stageLighting";
 import { AudioMixer } from "../engine/AudioMixer";
-import { MotionSeDispatcher, loadMotionSe, motionSeUrlsFor, pickCuePlay } from "../engine/motionSe";
+import {
+  MotionSeDispatcher, cueVaries, cueVolume, cueWaveUrls, loadMotionSe, motionSeUrlsFor, onCueTable, pickCuePlay,
+} from "../engine/motionSe";
 import * as SkeletonUtils from "three/examples/jsm/utils/SkeletonUtils.js";
 
 import {
@@ -1232,15 +1234,17 @@ export function startTieredEpisodePreloader(
   lineOnly = false,
   /** a voice or SE in the lookahead window, decoded where they play from decoded audio (AudioMixer.prefetchClip; null:
    * just download it) */
-  prefetchClip: (url: string) => Promise<void> | null = () => null
+  prefetchClip: (url: string, buffered?: boolean) => Promise<void> | null = () => null
 ): () => void {
   const prewarmClip = (url: string) => prefetchClip(url) ?? prewarmAudioAsync(url);
+  // a cue's waves that play from decoded buffers everywhere (motionSe.ts: on time), decoded ahead where there's a context
+  const prewarmCueWave = (url: string) => prefetchClip(url, true) ?? prewarmAudioAsync(url);
   // a motion's sound events' waves (motionSe.ts), with the motion
   // (`seEnv`: the line's [SE環境設定], whose footsteps those are)
   const enqueueMotionSe = (motionUrl: string, tier: "lookahead" | "episode", seEnv: Record<string, string> = {}) =>
     enqueue(`mse:${motionUrl}:${JSON.stringify(seEnv)}`, tier, async () => {
       await loadMotionSe();
-      await Promise.all(motionSeUrlsFor(motionUrl, (cue) => seEnv[cue] ?? cue).map((url) => prewarmClip(url)));
+      await Promise.all(motionSeUrlsFor(motionUrl, (cue) => seEnv[cue] ?? cue).map((url) => prewarmCueWave(url)));
     });
   const manifest: AssetManifest | undefined = scenario.assetManifest;
   if (!manifest || mode === "off") {
@@ -1410,8 +1414,14 @@ export function startTieredEpisodePreloader(
     }
     for (const ev of [...t.preEvents, ...t.intraEvents]) {
       if (ev.seUrl) {
+        // (a cue of several waves plays any of them, not this file: motionSe.pickCuePlay)
         const sUrl = String(ev.seUrl);
-        enqueue(`se:${sUrl}`, "lookahead", () => prewarmClip(sUrl));
+        const cue = String(ev.seId);
+        enqueue(`se:${sUrl}`, "lookahead", async () => {
+          await loadMotionSe();
+          const waves = cueWaveUrls(cue);
+          await Promise.all(waves.length ? waves.map((url) => prewarmCueWave(url)) : [prewarmClip(sUrl)]);
+        });
       }
     }
   }
@@ -1688,7 +1698,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
       mapCue: (cue) => seEnvRef.current[cue] ?? cue,
       play: (cue) => {
         const p = pickCuePlay(cue);
-        if (p) audioMixer.playOneShotSe(cue, p.url, p.volume, 0, { rate: p.rate, buffered: true });
+        if (p) audioMixer.playOneShotSe(cue, p.url, 1, 0, { rate: p.rate, buffered: true });
       },
       stop: (cue, fadeSec) => audioMixer.stopOneShotSe(cue, fadeSec),
     });
@@ -2175,6 +2185,10 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
       setTimerHold("movie", false);
     };
   }, [audioMixer]);
+
+  // SE cues' own volumes (CRI's, motionSe.ts) on every SE track, [SE再生]'s beds and one-shots and the motions'; again
+  // once the cue table is in, for the beds already playing
+  useEffect(() => onCueTable(() => audioMixer.setCueVolume(cueVolume)), [audioMixer]);
 
   // Pause / resume virtual stage clock, active mid-line timers, and fade animations
   // when the tab is hidden (the audio pauses with them).
@@ -3721,7 +3735,9 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
               ev.fadeSec ?? 0
             );
           } else {
-            audioMixer.playOneShotSe(ev.seId, ev.seUrl, ev.volume ?? 1.0, ev.fadeSec ?? 0);
+            // the cue's wave and pitch the way CRI plays it, where it isn't one wave as it is (#331; its volume: setCueVolume)
+            const cue = cueVaries(ev.seId) ? pickCuePlay(ev.seId) : null;
+            audioMixer.playOneShotSe(ev.seId, cue?.url ?? ev.seUrl, ev.volume ?? 1.0, ev.fadeSec ?? 0, cue ? { rate: cue.rate, buffered: true } : {});
           }
           break;
         case "se_stop":

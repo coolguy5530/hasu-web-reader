@@ -15,7 +15,9 @@ import { assetUrl } from "../remoteAssets";
  *    fade): every playback of that cue, whoever played it); the blend's end (EndBlend) lifts the ban. A skip
  *    (SetMotionImmediately) jumps the motion without any of it, and fires no event it jumps over.
  * The cue plays the way CRI plays it (measured from the game's runtime, scripts/capture_cri_cues.py): one of its waves
- * at random but never the one before, at the cue's volume and pitch, plus a random pitch within ±pitchRandomCents.
+ * at random but never the one before, at the cue's volume and pitch, plus a random pitch within ±pitchRandomCents. The
+ * scripts' [SE再生] plays the same cues (#331): its one-shots pick their wave and pitch here too, and AudioMixer gives
+ * every SE track its cue's volume.
  */
 
 /** A clip's events: [time in the Unity clip (s), cue, stop on a motion change (0/1), its fade-out (s)] */
@@ -45,6 +47,14 @@ const DATA_URL = "/assets/3d/metadata/motion_se.json";
 const SE_DIR = "/assets/sound/effects";
 
 let data: MotionSeData | null = null;
+const tableListeners = new Set<() => void>();
+
+/** Call `cb` once the cue table is in (at once if it is, and after a later load that succeeds); returns the unsubscribe. */
+export function onCueTable(cb: () => void): () => void {
+  tableListeners.add(cb);
+  if (data) cb();
+  return () => tableListeners.delete(cb);
+}
 let loading: Promise<void> | null = null;
 /** when the last load failed: no new request for a minute (every line gate and preloader task asks) */
 let failedAt = -Infinity;
@@ -61,6 +71,7 @@ export function loadMotionSe(): Promise<void> {
     .then(
       (d) => {
         data = d;
+        for (const cb of tableListeners) cb();
       },
       (e: unknown) => {
         console.warn("[motionSe] events didn't load:", e);
@@ -110,9 +121,24 @@ export function motionSeUrlsFor(motionUrl: string, mapCue: (cue: string) => stri
   return [...cues].flatMap((cue) => motionSeUrls(cue).map((u) => assetUrl(u)));
 }
 
+/** Whether a cue doesn't play as its one wave at rate 1 (several waves or a pitch): pickCuePlay picks how. */
+export function cueVaries(cue: string): boolean {
+  const spec = data?.cues[cue];
+  return Boolean(spec && (spec.waves > 1 || spec.pitchCents || spec.pitchRandomCents));
+}
+
+/** A cue's waves when it has several (an [SE再生] of it plays any of them), to prefetch. */
+export function cueWaveUrls(cue: string): string[] {
+  return (data?.cues[cue]?.waves ?? 0) > 1 ? motionSeUrls(cue).map((u) => assetUrl(u)) : [];
+}
+
+/** A cue's own volume (1 for one not listed: one wave at its level), which AudioMixer applies to every track of that id. */
+export function cueVolume(cue: string): number {
+  return data?.cues[cue]?.volume ?? 1;
+}
+
 export interface CuePlay {
   url: string;
-  volume: number;
   /** playback rate for the cue's pitch (CRI resamples: a higher pitch plays shorter) */
   rate: number;
 }
@@ -120,7 +146,7 @@ export interface CuePlay {
 /** CRI's "random no repeat": the wave each cue played last */
 const lastWave = new Map<string, number>();
 
-/** How the cue plays this time (null: not a cue the motions play). */
+/** Which wave and pitch the cue plays this time (null: not listed, its one wave as it is); its volume is cueVolume's. */
 export function pickCuePlay(cue: string, random: () => number = Math.random): CuePlay | null {
   const spec = data?.cues[cue];
   if (!spec) return null;
@@ -132,7 +158,7 @@ export function pickCuePlay(cue: string, random: () => number = Math.random): Cu
   }
   lastWave.set(cue, k);
   const cents = spec.pitchCents + (random() * 2 - 1) * spec.pitchRandomCents;
-  return { url: assetUrl(motionSeUrls(cue)[k]), volume: spec.volume, rate: 2 ** (cents / 1200) };
+  return { url: assetUrl(motionSeUrls(cue)[k]), rate: 2 ** (cents / 1200) };
 }
 
 export interface MotionSeOutput {

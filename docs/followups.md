@@ -340,12 +340,6 @@ Other sessions have these. Check before starting something that overlaps.
   them on `main` before digging in.
 - **`ブラックアウトフロムレフト_…`'s wipe** (#123) (15 uses): drawn as a black fade since 2026-12-16; the game plays a wipe from
   the left (`TransitionAnimationManager`, its animation resource not exported yet).
-- **`SE再生` cues' own level, pitch and variants** (#331) (2026-12-20): `[SE再生]` plays one wave per cue at the wave's
-  level, but a CRI cue can be a random-no-repeat sequence of up to 5 tracks with its own volume (0x57), pitch (0x05) and
-  random pitch (0x08), measured from the game's runtime for the 12 cues motions play (`docs/story-reader.md`, "Motion
-  sound effects"). `[SE再生 se_adv_clap_0001]` (220 uses) is 3.1 dB louder than the game's and always the same wave, so
-  it no longer matches a motion's clap. Export every `adv` cue's waves and commands and play `SE再生` the same way
-  (bucket upload: the user's call; check looping beds of a random sequence).
 - **Tears: per-costume model state** (#323) (2026-12-20, left over from #125; "Tears" in `docs/story-reader.md`): the game
   keeps a model per costume, and a hidden one's Animator may keep or reset its state; the reader keeps the cry levels
   per character.
