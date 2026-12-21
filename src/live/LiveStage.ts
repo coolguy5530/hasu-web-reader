@@ -33,10 +33,10 @@ import { markOccluder } from "./dmxRender";
 import { EYE_LIMITS, eyeLookRotation, inFrontOfFace } from "./eyeLookAt";
 import { humanBoneName, itemAssetId, itemsAt, prepareItem, type ItemTable, type ItemsJson } from "./items";
 import { CROSS_SHADOW_TEXTURE, CrossShadow, CrossShadowKit, MetaballShadow, footShadowOn, type FootShadow } from "./footShadow";
-import { broadcastPose, programCamera, type CameraJson, type CameraPose } from "./broadcastCamera";
-import { BroadcastTargetCamera, IdolCamera, IdolCameraInput, type FocusTarget } from "./idolCamera";
+import type { CameraPose } from "./broadcastCamera";
+import { IdolCamera, IdolCameraInput, type FocusTarget } from "./idolCamera";
+import { OnAirCamera } from "./onAirCamera";
 import { FixedCamera, stageCameras, type FixedView } from "./fixedCamera";
-import { TimelineCameraPlayer } from "./timelineCamera";
 import { borrowCanvas } from "./costumePreview";
 import { isTouch } from "./touch";
 
@@ -280,8 +280,6 @@ export class LiveStage {
   private readonly fixedCams: Record<FixedView, FixedCamera> | null;
   fixedView: FixedView | null = null;
   private idolInput: IdolCameraInput;
-  /** The broadcast switcher's Target cameras by camera id, started when one comes on air. */
-  private targetCams = new Map<number, BroadcastTargetCamera>();
   /** Draw members in one flat colour each instead of their costume textures. */
   plain = false;
   /** Unit vector (three.js space) from the stage towards the audience: members face +z at MC lineups. */
@@ -404,12 +402,11 @@ export class LiveStage {
   /** When true, render() skips bloom even if enabled (multi-tile screenshots avoid tile-edge bloom seams). */
   private suppressBloom = false;
   private onAir = false;
-  private cameraTrack: CameraJson | null = null;
-  /** The song timelines' cameras (index.json timelineCameras), shown on air while the switcher is on Timeline. */
-  private timelineCams: TimelineCameraPlayer | null = null;
+  /** The stream's own camera (onAirCamera.ts: the switcher, its song cameras and Target shots), where the live has one. */
+  private onAirCam: OnAirCamera | null = null;
   /** Members' bone positions (Unity world) for this frame, worked out on demand for the aimed lights and timeline camera. */
   private boneCache = new Map<number, Vec3[] | null>();
-  /** What the timeline cameras read from the stage: members' bones (boneWorldAt), with its muscle buffer. */
+  /** What the song cameras read from the stage: members' bones (boneWorldAt), with its muscle buffer. */
   private boneLookup = (cid: number, bone: number, t: number) => this.boneWorldAt(cid, bone, t);
   private aimMuscles = new Float32Array(MUSCLE_COUNT);
   /** The venue's bounds when it is a room (see setCamera), and the last camera preset chosen. */
@@ -470,16 +467,7 @@ export class LiveStage {
         this.invalidate();
       })
       .catch(() => undefined);
-    if (index.timelineCameras?.length) this.timelineCams = new TimelineCameraPlayer(liveBase, () => this.invalidate());
-    if (index.camera) {
-      fetch(`${liveBase}/camera.json`)
-        .then((r) => (r.ok ? (r.json() as Promise<CameraJson>) : null))
-        .then((j) => {
-          this.cameraTrack = j;
-          this.invalidate();
-        })
-        .catch(() => undefined);
-    }
+    if (OnAirCamera.offered(index)) this.onAirCam = new OnAirCamera(index, liveBase, () => this.invalidate());
     fetch(`${assetBase}/item/items.json`)
       .then((r) => (r.ok ? (r.json() as Promise<ItemTable>) : null))
       .then((j) => {
@@ -2293,7 +2281,7 @@ export class LiveStage {
       if (target) this.controls.target.set(-target.head[0], target.head[1], target.head[2]);
       if (this.idolCam.settling) this.dirty = true;
     } else if (this.fixedView && this.fixedCams) this.applyCameraPose(this.fixedCams[this.fixedView].pose());
-    else if (this.onAir && (this.cameraTrack || this.timelineCams)) this.applyBroadcastCamera(t);
+    else if (this.onAir && this.onAirCam?.ready) this.applyBroadcastCamera(t);
     else this.controls.update();
     this.applyPhotoGazeOverride();
     this.v.updateCrowd(t, this.camera); // its LODs follow this frame's camera
@@ -2319,26 +2307,6 @@ export class LiveStage {
       this.setCamera(this.lastPreset);
     }
     this.invalidate();
-  }
-
-  /**
-   * The song timeline's camera at t (timelineCamera.ts), or null outside a song with an exported camera. Its
-   * clips follow members' bones: their world positions come from this frame's solved poses (members are
-   * posed before this runs, as in the game, where LiveCameraTrackCore works in LateUpdate).
-   */
-  private timelinePose(t: number): CameraPose | null {
-    const cams = this.timelineCams;
-    if (!cams) return null;
-    const list = this.index.timelineCameras ?? [];
-    const tls = this.index.timelines;
-    let i = -1;
-    for (let k = 0; k < tls.length; k++) if (tls[k].start <= t) i = k;
-    const seg = tls[i];
-    const next = tls[i + 1];
-    const current = seg && list.includes(seg.timeline) ? seg.timeline : null;
-    cams.keep(current, next && list.includes(next.timeline) && next.start - t < 30 ? next.timeline : null);
-    if (!current) return null;
-    return cams.pose(current, t - seg.start, seg.start, this.boneLookup);
   }
 
   /** A member's HumanBodyBones bone in Unity world space from her pose this frame, or null if she isn't there. */
@@ -2373,17 +2341,7 @@ export class LiveStage {
   }
 
   private applyBroadcastCamera(t: number) {
-    // a live without the switcher's track (camera.json) but with song cameras follows the songs' cameras;
-    // one with it holds the view until the track has loaded
-    if (this.index.camera && !this.cameraTrack) return;
-    const [type, id] = this.cameraTrack ? (programCamera(this.cameraTrack, t) ?? [0, 0]) : [10, 0];
-    let pose: CameraPose | null;
-    if (type === 10) pose = this.timelinePose(t);
-    else if (type === 2) {
-      let cam = this.targetCams.get(id);
-      if (!cam) this.targetCams.set(id, (cam = new BroadcastTargetCamera()));
-      pose = cam.step(this.focusTarget(Math.floor(id / 100)), t);
-    } else pose = broadcastPose(this.cameraTrack!, this.index.cameras ?? [], t);
+    const pose = this.onAirCam?.pose(t, { bone: this.boneLookup, focus: (cid) => this.focusTarget(cid) });
     if (!pose) return; // a camera type camera.json doesn't have: hold the last view
     this.applyCameraPose(pose);
   }
