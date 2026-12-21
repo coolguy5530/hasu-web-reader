@@ -640,6 +640,13 @@ def compile_script(
         return {name: {"position": c["position"], "rotation": c["rotation"], **({"lookAt": c["lookAt"]} if c.get("lookAt") else {})}
                 for name, c in frame["characters"].items() if c.get("visible", True)}
 
+    def same_pose_field(key: str, a: Any, b: Any) -> bool:
+        """Two captures' values of a pose field alike? A gaze differing only by `from` (pinned as she turned after the
+        earlier capture) is the same point."""
+        if key == "lookAt" and isinstance(a, dict) and isinstance(b, dict):
+            return {**a, "from": None} == {**b, "from": None}
+        return a == b
+
     def pin_gaze(c: dict[str, Any]) -> None:
         """Before a character moves or turns: a gaze set by an angle keeps the point it was given. The game fixes that
         point when the gaze is set (ModelHandler.SetLookAtAngle, 5.1.0 RVA 0x497DF88, stores
@@ -647,7 +654,7 @@ def compile_script(
         (0x497F184) aims her eyes at it; nothing recomputes it as she moves (its only other callers are SetLookAtTarget and
         Dismiss). So her lookAt keeps where she stood (`from`), which the reader works the point out from (#326)."""
         look = c.get("lookAt")
-        if look and look.get("mode") in ("向き指定", "角度指定", "angle") and "from" not in look:
+        if look and look.get("mode") in ("向き指定", "角度指定") and "from" not in look:
             look["from"] = {"position": copy.deepcopy(c["position"]), "rotation": copy.deepcopy(c["rotation"])}
 
     def event_state(ev: dict[str, Any]) -> dict[str, Any]:
@@ -1879,7 +1886,7 @@ def compile_script(
                     # (none of the nine novel parts shows or hides anyone between two captures: not posed)
                     print(f"[WARN] {script_id}:{line_num} a lead-in's captures show different characters; "
                           "the earlier picture draws the later one's")
-                diff = {name: {k: v for k, v in pose.items() if v != last[name].get(k)}
+                diff = {name: {k: v for k, v in pose.items() if not same_pose_field(k, v, last[name].get(k))}
                         for name, pose in ev["_poses"].items() if name in last}
                 if any(diff.values()):
                     ev["frame"] = {"characters": {name: d for name, d in diff.items() if d}}

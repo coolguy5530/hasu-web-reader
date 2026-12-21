@@ -162,6 +162,8 @@ export class StoryLookAt {
   private lookAtRatioForTarget = 1;
   private lookAtTargetDuration = 0;
   private lastCmdKey: string | null = null;
+  /** an angle's point set on a jump: its height waits for her first posed frame (apply) */
+  private pendingAngle: { degree: number; from?: GazeFrom } | null = null;
   private resolveCharEye: ResolveCharEye = () => null;
 
   constructor(rootGroup: THREE.Object3D, modelScene: THREE.Object3D) {
@@ -311,7 +313,10 @@ export class StoryLookAt {
     }
     this.lastLookAtPosition.copy(this.lookAtPositionByAngle);
     this.calculateLookAtPositionByAngle(degree, this.lookAtPositionByAngle, from);
-    void useTransition;
+    // (`useTransition` false: a jump, a line opened directly, the model maybe just loaded in its standing rest pose:
+    // the height comes from her first posed frame, the line's own pose, rather than the rest pose; read in order it's
+    // the pose she has now, as the game's is when the command runs)
+    this.pendingAngle = useTransition ? null : { degree, from };
   }
 
   /**
@@ -386,6 +391,10 @@ export class StoryLookAt {
   apply(dt: number): void {
     // Save post-mixer bone rotations so next frame's restore() returns cleanly to the animated pose
     this.savePose();
+    if (this.pendingAngle && this.target === null) {
+      this.calculateLookAtPositionByAngle(this.pendingAngle.degree, this.lookAtPositionByAngle, this.pendingAngle.from);
+    }
+    this.pendingAngle = null;
 
     // ModelHandler.Update: advance target interpolation timer
     if (this.lookAtTargetDuration > 0 && dt > 0) {
@@ -476,4 +485,3 @@ export class StoryLookAt {
     lb.bone.updateWorldMatrix(false, false);
   }
 }
-

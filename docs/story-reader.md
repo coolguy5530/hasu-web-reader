@@ -1295,8 +1295,10 @@ Unity's own humanoid look-at, ported in `src/engine/storyLookAt.ts`:
     (`pin_gaze`). `StoryLookAt.applyCommand` works the point out when the command changes (mode, value, time and `line`:
     the same gaze given again is worked out again, as the game's is), from `from` if there is one, at the eye height her
     pose has then. Reading in order that's the pose the game had (the line's own motion starts after its snapshot's gaze);
-    after a jump the pose is whatever she had on screen (a model just loaded: its rest pose, standing), so a gaze set over
-    an older pose (Tsuzuri seated) comes out at that height instead. Parts built before 2026-12-21 have no `line`: their gaze is worked out when its value changes.
+    after a jump (or a line opened directly) the height comes from her first posed frame, the line's own pose (a model
+    just loaded is in its standing rest pose until then), so a gaze set over an older pose (Tsuzuri seated) comes out at
+    the line's pose's height there. The place a gaze is pinned from is the end of a move still running when it was set,
+    and a tilted character's point uses her yaw only, as the port always has (neither comes up in the cases checked). Parts built before 2026-12-21 have no `line`: their gaze is worked out when its value changes.
   - `キャラ表示` (`CharaShowCommand.DoExecute` 0x4136390) calls `Dismiss` (0x497C5FC) before it places her: `Dismiss` moves
     her to `OffScreenPosition` (100, 0, 0) (its class's `.cctor`, 0x497B5F4) and sets her point by angle 0 from there. Until
     a gaze command she looks toward that point, 100 m along +x (the build's lookAt at a show has that `from`; 854 of
