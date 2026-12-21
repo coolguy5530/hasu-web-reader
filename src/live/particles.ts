@@ -14,7 +14,8 @@
  * - texture sheets: frame = floor(frac(startFrame + frameOverTime(frac(age × cycles))) × frames).
  * Everything runs in the system's own space (all 62 simulate in Local space) at a fixed 1/60 s step, with a
  * seeded generator, so the same moment always shows the same particles however it was reached. Unity's random
- * streams aren't reproduced, only their distributions.
+ * streams aren't reproduced, only their distributions. The story's tears simulate in World space on a moving face
+ * (`new SystemSim(sys, seed, true)` + setEmitter each step), with Inherit Velocity's Current mode.
  */
 
 export type Key = [number, number, number | null, number | null];
@@ -52,6 +53,8 @@ export interface SystemJson {
   velocity?: { x: MinMax; y: MinMax; z: MinMax; orbital: MinMax[]; offset: MinMax[]; radial: MinMax; world: boolean };
   limit?: { mag: MinMax; x: MinMax; y: MinMax; z: MinMax; sep: boolean; dampen: number; drag: MinMax; mulSize: boolean; mulVel: boolean };
   force?: { x: MinMax; y: MinMax; z: MinMax; world: boolean; perFrame: boolean };
+  /** Inherit Velocity, Current mode (World space only): the emitter's velocity × curve(age) on every particle each step */
+  inherit?: { mode: number; curve: MinMax };
   colorOverLife?: MinMaxColor;
   sizeOverLife?: { x: MinMax; y: MinMax; z: MinMax; sep: boolean };
   rotationOverLife?: { x: MinMax; y: MinMax; z: MinMax; sep: boolean };
@@ -262,14 +265,22 @@ export class SystemSim {
   readonly scaleMag: number;
 
   private seed: number;
+  /**
+   * World simulation space (the story's tears): the particles live in Unity world coordinates where they were born;
+   * the emitter's pose now (setEmitter) places the new ones, turns its local-space vectors, and its velocity feeds
+   * Inherit Velocity. The Velocity module's orbit and radial aren't placed on the moving emitter (no World system
+   * uses them).
+   */
+  private emitter: { pos: V3; R: number[]; vel: V3 } | null = null;
 
-  constructor(sys: SystemJson, seed: number) {
+  constructor(sys: SystemJson, seed: number, world = false) {
     this.sys = sys;
     this.seed = seed;
-    this.R = quatMatrix(sys.rot);
+    if (world) this.emitter = { pos: [...sys.pos], R: quatMatrix(sys.rot), vel: [0, 0, 0] };
+    this.R = world ? [1, 0, 0, 0, 1, 0, 0, 0, 1] : quatMatrix(sys.rot);
     const R = this.R;
     this.invR = [R[0], R[3], R[6], R[1], R[4], R[7], R[2], R[5], R[8]];
-    const s = sys.scale;
+    const s = world ? [1, 1, 1] : sys.scale;
     // world vectors (gravity, world-space forces) enter the simulation space through the inverse rotation and scale
     const g = mulV(this.invR, [0, -GRAVITY, 0]);
     this.gravityLocal = [g[0] / s[0], g[1] / s[1], g[2] / s[2]];
@@ -311,7 +322,27 @@ export class SystemSim {
     }
   }
 
+  /** World space: the emitter's pose (Unity world) for the next step, and its velocity over that step (units/s). */
+  setEmitter(pos: V3, rot: [number, number, number, number], vel: V3) {
+    if (!this.emitter) return;
+    this.emitter.pos = pos;
+    this.emitter.R = quatMatrix(rot);
+    this.emitter.vel = vel;
+  }
+
+  /** The system's rotation in the world now (a Local-aligned renderer's axes). */
+  get systemRotation(): number[] {
+    return this.emitter?.R ?? this.R;
+  }
+
+  /** World space: a vector in the emitter's space (its rotation and scale now) into the world. */
+  private emitterToWorld(v: V3): V3 {
+    const s = this.sys.scale;
+    return mulV(this.emitter!.R, [v[0] * s[0], v[1] * s[1], v[2] * s[2]]);
+  }
+
   private toLocal(v: V3, world: boolean): V3 {
+    if (this.emitter) return world ? v : this.emitterToWorld(v);
     if (!world) return v;
     const l = mulV(this.invR, v), s = this.sys.scale;
     return [l[0] / s[0], l[1] / s[1], l[2] / s[2]];
@@ -455,8 +486,16 @@ export class SystemSim {
       ? this.toLocal([mm(f.x, 0, r[6]), mm(f.y, 0, r[7]), mm(f.z, 0, r[8])], f.world)
       : [0, 0, 0];
     const ro = s.rotationOverLife;
+    let vel: V3 = [(ld[0] / dl) * speed, (ld[1] / dl) * speed, (ld[2] / dl) * speed];
+    const em = this.emitter;
+    if (em) {
+      // World space: born where the emitter is now, and keeps that place and heading in the world
+      const w = this.emitterToWorld(lp);
+      lp = [w[0] + em.pos[0], w[1] + em.pos[1], w[2] + em.pos[2]];
+      vel = this.emitterToWorld(vel);
+    }
     const p: Particle = {
-      pos: lp, vel: [(ld[0] / dl) * speed, (ld[1] / dl) * speed, (ld[2] / dl) * speed], anim: [0, 0, 0], total: [0, 0, 0],
+      pos: lp, vel, anim: [0, 0, 0], total: [0, 0, 0],
       age: 0, life: mm(s.life, t, R()), rot, angVel: ro && constant(ro.z) ? mm(ro.z, 0, r[9]) * spin : 0, spin,
       size0: [size, sizeY, sizeZ], color0: color, force, r,
       row: s.uv && s.uv.anim === 1 ? (s.uv.rowMode === 1 ? Math.floor(R() * s.uv.tilesY) : s.uv.row) : 0,
@@ -512,6 +551,13 @@ export class SystemSim {
         const l = Math.hypot(d[0], d[1], d[2]);
         if (l > 1e-9) { ax += (d[0] / l) * rad; ay += (d[1] / l) * rad; az += (d[2] / l) * rad; }
       }
+    }
+    const iv = s.inherit;
+    if (iv?.mode === 1 && this.emitter) {
+      // Inherit Velocity, Current: the emitter's velocity this step × the curve, animated velocity (gone the step the
+      // emitter stops) that the speed limit counts in the total (Unity 2022.3, the tears' chin splash moved on a path)
+      const k = mm(iv.curve, a, p.r[0]), ev = this.emitter.vel;
+      ax += ev[0] * k; ay += ev[1] * k; az += ev[2] * k;
     }
     let tx = p.vel[0] + ax + ox, ty = p.vel[1] + ay + oy, tz = p.vel[2] + az + oz;
     const lim = s.limit;
@@ -574,12 +620,14 @@ export class SystemSim {
 
   /** Simulation space -> Unity world: pos + R × (scale ⊙ p). */
   toWorld(p: V3): V3 {
+    if (this.emitter) return [p[0], p[1], p[2]];
     const s = this.sys.scale, o = this.sys.pos;
     const w = mulV(this.R, [p[0] * s[0], p[1] * s[1], p[2] * s[2]]);
     return [w[0] + o[0], w[1] + o[1], w[2] + o[2]];
   }
 
   vectorToWorld(v: V3): V3 {
+    if (this.emitter) return [v[0], v[1], v[2]];
     const s = this.sys.scale;
     return mulV(this.R, [v[0] * s[0], v[1] * s[1], v[2] * s[2]]);
   }
@@ -668,7 +716,7 @@ export function particleMesh(sim: SystemSim, p: Particle, cam: CameraBasis, out:
   out.c = sim.toWorld(p.pos);
   let bx: V3, by: V3, bz: V3;
   if (r.align === 2) {
-    const R = sim.R;
+    const R = sim.systemRotation;
     bx = [R[0], R[3], R[6]]; by = [R[1], R[4], R[7]]; bz = [R[2], R[5], R[8]];
   } else if (r.align === 3) {
     bz = norm(add(out.c, cam.pos, -1));

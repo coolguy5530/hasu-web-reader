@@ -91,7 +91,8 @@ face FBX (`__scsch011kah_face_normal.fbx`), materials, and runtime Unity compone
   - `ExpressionSettings` points to `__<char>_expression_controller.controller` (a 2-layer
     `AnimatorController` referencing ~56 `__<char>_face_*.anim` and `__<char>_mouth_*.anim`
     blendshape clips) and lists `expressionData` (`label`, `key`, `ableBlink`, `enable`).
-  - `CryEyeController` toggles `_UseCryParameters` on the eye highlight/distortion materials.
+  - `CryEyeController` toggles `_UseCryParameters` on the eye highlight/distortion materials, for the live stream
+    only (`ExpressionReceiver`; "Tears" below: the story never calls it).
 
 **Blendshapes and expressions.** Names are `<Mesh>_.<Shape>` (`Face_.Mouth_Smile`,
 `Brow_.Eyebrow_Angry`, `EyeShadow_.Eyelids_Close_L`, `Eye_.Eyelids_pupil`). Expressions come from
@@ -826,11 +827,29 @@ lip-sync on `Mouth_A…O`, plus an A/B mode (`Mouth_A`, `LipWeights [0, 40, 70]`
   overrides only what its own clips animate; an active flag blends like a number and is on above 0; a clip of no length
   lasts 1 s; an exit-time transition leaves the frame after the source passes it, carrying the overshoot only when it
   passed in that frame; the base layer weighs 1.
+- **The particles** simulate in World space (`moveWithTransform` 1) on the moving face: `SystemSim(sys, seed, true)`
+  places each burst at the emitter's pose at its time (the `particle_splash` bursts come 0.1 s after the start) and
+  leaves the particles where they were born. The lower-lid splashes (`particle_splashL/R`, 2 per prefab) have an
+  Inherit Velocity module (5.1.0 data, all 11 prefabs: Current mode, constant multiplier -0.04, `emitterVelocityMode`
+  Rigidbody with no Rigidbody, so the transform's motion). Measured in Unity 2022.3.62f2 (2026-12-20,
+  `TearsInheritProbe`: the game's `particle_splashL` with the prefab moved on a path, stepped by `Simulate(dt)`;
+  `scripts/check_particle_inherit.ts` replays it): Current mode puts the emitter's velocity over the step × the curve
+  into each particle's *animated* velocity, every step (it doesn't build up: the step after the emitter stops it's 0),
+  and Limit Velocity limits the total with it in, writing the excess back into the particle's own velocity (the rule
+  particles.ts already had for animated velocity). The port matches within 5e-5 m/s, and its shift against the module
+  off within 3 µm over 1 s (straight, sine, 30 fps paths). At -0.04 the effect is small: a face moving 0.3 m/s moves a
+  splash 1.2 cm/s the other way.
+- **Cry eyes aren't the story's.** `CryEyeController.SetCryEyeActive` (5.1.0 RVA 0x453F3D4) has one caller,
+  `CryEyeManager.UpdateCryEye` (0x453CAC0), which only `Inspix.CharacterExpression.ExpressionReceiver` calls: the live
+  stream's receiver of `cryEyeDataProp` (ALST RPC 2; `docs/alst-live-stream.md`), which also builds the CryEyeManager
+  (0x453C7E8, from `SetupReceiveActions`). Nothing in `Tecotec.*`, `EmotionHandler` or `TearsHandler` reaches it (a
+  scan of every `bl`/`b` in libil2cpp.so, 2026-12-20). In the highlight shader `_UseCryParameters` doesn't tint: it
+  swaps `_MainTexture` for `_CryTexture` and the `_Normal_*` jitter for `_Cry_*` (Ceras: tiling frequency 5 for 1). The
+  105 Episode 12 Part 8 recording (lines 44, 55) shows Ceras's usual highlight and iris, the same as the reader's.
 - **Project SEKAI stand-ins** don't get tears: the prefab is fitted to each Hasu face (the clips place its joints on her
-  lids and cheeks), so on another face it would float.
-- Not ported: the particles' Inherit Velocity module (the chin splashes don't take the face's motion); a particle
-  system's pose is taken when it starts (its bursts come at once or 0.1 s later). Which model the game keeps per costume
-  between appearances isn't modelled: the levels are per character.
+  lids and cheeks, and its Neck / Head offsets are hers), and nothing in the dump fits it to another face, so on a
+  stand-in it would float. Another Hasu member's head (Head & hair) takes that member's own prefab.
+- Which model the game keeps per costume between appearances isn't modelled: the levels are per character (#323).
 
 ## Still pictures (`一枚絵口パク開始/移動/ズーム/終了`, `OnePictureLipSync*Command`)
 

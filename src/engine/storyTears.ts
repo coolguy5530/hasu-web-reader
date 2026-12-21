@@ -18,8 +18,9 @@
  *   default hold stays the TUUJO one until another listed expression comes); Blink (0x451CC94) from TransitionBlink:
  *   the closing eyelid's weight / 100.
  * - its particles (World space ParticleSystems with playOnAwake: a drop under the chin and splashes) start when a clip
- *   switches their object on; drawn by the choreo viewer's Shuriken port (live/particles.ts, timelineEffects.ts).
- *   The emitter's pose is taken when it starts (its bursts come at once or 0.1 s later).
+ *   switches their object on; drawn by the choreo viewer's Shuriken port (live/particles.ts, timelineEffects.ts) in
+ *   World space: a burst is born where the emitter is at its time, and the lower-lid splashes' Inherit Velocity
+ *   (Current, × -0.04) moves them against the face's motion while it moves.
  */
 import * as THREE from "three";
 import { STEP, SystemSim, hash, type SystemJson } from "../live/particles";
@@ -70,6 +71,9 @@ interface ParticleSlot {
   acc: number;
   plays: number;
   wasOn: boolean;
+  /** the emitter's Unity world pose at the end of the last frame */
+  pos: [number, number, number];
+  rot: THREE.Quaternion;
 }
 
 export class StoryTears {
@@ -96,6 +100,8 @@ export class StoryTears {
   private matTargets = new Map<THREE.Mesh, THREE.ShaderMaterial[]>();
   private textureLoader = new THREE.TextureLoader();
   private tmpQ = new THREE.Quaternion();
+  private tmpQ0 = new THREE.Quaternion();
+  private tmpQ1 = new THREE.Quaternion();
   private tmpP = new THREE.Vector3();
   private tmpS = new THREE.Vector3();
 
@@ -151,7 +157,11 @@ export class StoryTears {
     }
     for (const sys of data.particles) {
       const node = this.find(sys.path);
-      if (node) this.particles.push({ node, sys, key: `${data.id}/${sys.path}`, sim: null, draw: null, acc: 0, plays: 0, wasOn: false });
+      if (node)
+        this.particles.push({
+          node, sys, key: `${data.id}/${sys.path}`, sim: null, draw: null, acc: 0, plays: 0, wasOn: false,
+          pos: [0, 0, 0], rot: new THREE.Quaternion(),
+        });
     }
     this.fx.name = `tears ${data.id}`;
     if (import.meta.env.DEV) ((window as unknown as { __tears?: Record<string, StoryTears> }).__tears ??= {})[data.id] = this;
@@ -388,25 +398,37 @@ export class StoryTears {
       if (!on && p.wasOn) this.stopParticles(p);
       p.wasOn = on;
       if (!p.sim) continue;
+      // World space: each step places new particles at the emitter's pose then (from last frame's to this one's) and
+      // gives Inherit Velocity the emitter's velocity over the frame
+      const p0 = p.pos, q0 = this.tmpQ0.copy(p.rot);
+      const p1 = this.emitterPose(p);
+      const vel: [number, number, number] = dt > 0 ? [(p1[0] - p0[0]) / dt, (p1[1] - p0[1]) / dt, (p1[2] - p0[2]) / dt] : [0, 0, 0];
+      const before = p.acc;
       p.acc += dt;
-      while (p.acc >= STEP) {
+      for (let k = 1; p.acc >= STEP; k++) {
+        const f = dt > 0 ? Math.min(1, (k * STEP - before) / dt) : 1;
+        const q = this.tmpQ1.slerpQuaternions(q0, p.rot, f);
+        p.sim.setEmitter([p0[0] + (p1[0] - p0[0]) * f, p0[1] + (p1[1] - p0[1]) * f, p0[2] + (p1[2] - p0[2]) * f], [q.x, q.y, q.z, q.w], vel);
         p.sim.step(STEP);
         p.acc -= STEP;
       }
     }
   }
 
-  /** Play on activation, in world space from the emitter's pose now (the stage's world, x mirrored like the GLBs). */
-  private startParticles(p: ParticleSlot) {
+  /** The emitter's world pose now, in Unity's space (the stage's world, x mirrored like the GLBs), kept on the slot. */
+  private emitterPose(p: ParticleSlot): [number, number, number] {
     p.node.updateWorldMatrix(true, false);
     p.node.matrixWorld.decompose(this.tmpP, this.tmpQ, this.tmpS);
-    const sys = {
-      ...p.sys,
-      windows: [],
-      pos: [-this.tmpP.x, this.tmpP.y, this.tmpP.z],
-      rot: [this.tmpQ.x, -this.tmpQ.y, -this.tmpQ.z, this.tmpQ.w],
-    } as unknown as SystemJson;
-    p.sim = new SystemSim(sys, hash(`${p.key}/${p.plays++}`));
+    p.pos = [-this.tmpP.x, this.tmpP.y, this.tmpP.z];
+    p.rot.set(this.tmpQ.x, -this.tmpQ.y, -this.tmpQ.z, this.tmpQ.w);
+    return p.pos;
+  }
+
+  /** Play on activation, from the emitter's pose now. */
+  private startParticles(p: ParticleSlot) {
+    const pos = this.emitterPose(p);
+    const sys = { ...p.sys, windows: [], pos, rot: [p.rot.x, p.rot.y, p.rot.z, p.rot.w] } as unknown as SystemJson;
+    p.sim = new SystemSim(sys, hash(`${p.key}/${p.plays++}`), true);
     p.acc = 0;
     if (!p.draw) {
       // the draw reads only the system's look (renderer, material, colour over life), the same every time
