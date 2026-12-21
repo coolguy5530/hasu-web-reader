@@ -40,7 +40,7 @@ const scale = Number(args.scale ?? 2);
 if (scale > 2) console.warn(`--scale ${scale}: the reader draws at most 2, so the frame is an upscale of a 2× canvas`);
 if (!args.url || !lines.length || !(scale > 0) || lines.some((n) => !Number.isInteger(n) || n < 1) || delaysMs.length !== lines.length
     || delaysMs.some((d) => !Number.isFinite(d) || d < 0)) {
-  console.error("usage: story_capture.mjs --url <reader ?story=…> --lines 3,20 [--delay s | --delays s1,s2] [--out dir] [--width 1600 --height 1000] [--scale 1]");
+  console.error("usage: story_capture.mjs --url <reader ?story=…> --lines 3,20 [--delay s | --delays s1,s2] [--out dir] [--width 1600 --height 1000] [--scale 1] [--spki <key hash>]");
   process.exit(1);
 }
 mkdirSync(out, { recursive: true });
@@ -53,6 +53,8 @@ const browser = await chromium.launch({
     "--headless=new", "--no-sandbox", "--use-angle=metal", "--enable-gpu", "--ignore-gpu-blocklist", "--mute-audio",
     "--autoplay-policy=no-user-gesture-required",
     ...(proxy ? [`--proxy-server=${proxy}`, "--proxy-bypass-list=localhost;127.0.0.1;[::1]"] : []),
+    // scripts/slow_network_serve.mjs's own certificate, trusted by its key's hash (as live_cache.mjs's --spki)
+    ...(args.spki ? [`--ignore-certificate-errors-spki-list=${args.spki}`] : []),
   ],
 });
 const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: scale });

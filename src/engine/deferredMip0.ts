@@ -66,6 +66,8 @@ interface Mip0Entry {
 }
 
 type Gltf = { scene: THREE.Object3D; parser: any; userData: Record<string, any> };
+/** What upgradeDeferredMip0 takes: `scene` whatever holds the meshes using its textures (a story prop passes its clones too). */
+type UpgradeTarget = Omit<Gltf, "scene"> & { scene: Pick<THREE.Object3D, "traverse"> };
 
 /** What upgradeDeferredMip0 reads of a loaded GLB. */
 export type UpgradableGltf = Gltf;
@@ -117,7 +119,7 @@ export const mip0Pending = () => running;
  * (the model was freed: skipping around doesn't leave them downloading); an aborted one can be asked for again.
  */
 export function upgradeDeferredMip0(
-  gltf: Gltf,
+  gltf: UpgradeTarget,
   url: string,
   { alive = () => true, signal }: { alive?: () => boolean; signal?: AbortSignal } = {}
 ): Promise<void> {
