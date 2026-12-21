@@ -26,6 +26,7 @@ interface MvIndex {
 }
 
 const BASE = import.meta.env.BASE_URL;
+const MV_INDEX_URL = assetUrl("/assets/pjsk/mv/index.json");
 /** A row shows this many dancers' icons; past it, one fewer and a count (Pentatonic has all 26) */
 const MAX_ICONS = 6;
 const chrIcon = (id: number) => assetUrl(`/assets/pjsk/ui/chr_ts_${id}_g2.webp`);
@@ -53,7 +54,8 @@ const pill = (on: boolean) =>
   }`;
 
 export function SekaiMvs({ linkClass }: { linkClass: string }) {
-  const index = useData<MvIndex>("pjsk_mv_index.json");
+  // the bucket's list, which the daily MV ingest (scripts/pjsk_mv_ingest.py) updates without a deploy
+  const index = useData<MvIndex>("pjsk_mv_index.json", true, MV_INDEX_URL);
   const data = index === "failed" || index === null ? null : index;
   const [query, setQuery] = useState("");
   const [filter, setFilterState] = useState(readFilter);
