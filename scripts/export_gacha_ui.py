@@ -97,7 +97,6 @@ SPRITES = {
     "ui_profile_btn_close": "close (white disc, gradient X)",
     # the game's MENU (HeadFootCanvas: HomeMenu, CommonFooter), for the gacha page's menu
     "ui_homemenu_contentwindow_kado60": "the menu's window (sliced 80)",
-    "ui_homemenu_gamewidget_kado60": "the menu's widget band (sliced 90)",
     "ui_homemenu_collection": "コレクション icon (its label drawn in)",
     "ui_homemenu_shopicon": "ショップ icon (its label drawn in)",
     "ui_homemenu_soundsettingicon_mini": "SubMenu: sound settings",

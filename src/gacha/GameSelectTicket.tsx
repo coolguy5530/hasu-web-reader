@@ -202,7 +202,7 @@ export function SelectTicketShop({ tickets, index, save, t, gachaTitle, onClose,
           className="absolute inset-x-0 top-0 flex items-center"
           style={{ height: 100 * u, borderStyle: "solid", borderWidth: `0 ${200 * u}px 0 0`, borderImage: `url("${ui("ui_common_title_bg")}") 0 200 0 0 fill / 0 ${200 * u}px 0 0 stretch` }}
         >
-          <button type="button" onClick={() => (open ? setOpen(null) : onClose())} aria-label={t.close} title={t.close} className={`flex items-center justify-center text-white ${FOCUS}`} style={{ width: 90 * u, height: 100 * u }}>
+          <button type="button" onClick={() => (open ? setOpen(null) : onClose())} aria-label={open ? t.menuBack : t.close} title={open ? t.menuBack : t.close} className={`flex items-center justify-center text-white ${FOCUS}`} style={{ width: 90 * u, height: 100 * u }}>
             <ChevronLeft size={Math.max(18, 48 * u)} />
           </button>
           <span className="font-jp text-white" style={{ fontSize: 42 * u, fontWeight: 500 }}>{t.selectShop}</span>

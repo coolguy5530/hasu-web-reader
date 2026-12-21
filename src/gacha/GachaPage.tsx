@@ -986,6 +986,7 @@ function MenuDialog({ t, save, guarantee, setGuarantee, toggleLang, onOpen, onRe
         { label: t.petal, value: save.petal.toLocaleString() },
       ]}
       entries={entries}
+      note={t.guaranteeNote}
       homeHref={import.meta.env.BASE_URL}
       onClose={onClose}
     />
