@@ -97,10 +97,11 @@ services/beta/deploy-site.sh     # build and upload; refuses unless HEAD is orig
 A page in the feature that has its own entry (like `characters.html`) needs the beta lines its siblings have at the top
 of their entry module (`src/main.tsx`): `if (__BETA__) { betaEarly(); void import("./beta")… }`.
 
-**Asset versions on `beta`.** The lane's own bucket folders (#310, 2026-12-20): gacha (`gacha/`), the MVs (`pjsk/mv/`) and
-SIFAS dances (`live/sifas-*`), `BETA_PREFIXES` / `BETA_FOLDERS` in `scripts/update_asset_versions.py`, are versioned in
-`src/assetVersionsBeta.ts`, which only the beta build reads (`assetPaths.ts`, `__BETA__`; `main`'s build leaves it out, checked:
-0 of its entries in `main`'s bundle). Every branch's regeneration writes both files the same way, so nothing needs a flag. A new
+**Asset versions on `beta`.** The lane's own bucket folders (#310, 2026-12-20): gacha (`gacha/`), the MVs (`pjsk/mv/`, `pjsk/ui/`),
+SIFAS dances (`live/sifas-*`) and the character viewer's and front page's (`3d/room_thumbs/`, `assets/official/`):
+`BETA_PREFIXES` / `BETA_FOLDERS` in `scripts/update_asset_versions.py`. They're versioned in `src/assetVersionsBeta.ts`, which
+only the beta build and dev servers read (`assetPaths.ts`; `main`'s production build leaves it out, checked: 0 of its entries
+in `main`'s bundle). A feature branch's own production build (CI, preview) without `VITE_BETA=1` loads them unversioned. Every branch's regeneration writes both files the same way, so nothing needs a flag. A new
 beta feature with its own bucket folders adds them to those lists; when a feature goes to everyone, take its folders off them
 so `main`'s file versions them. (The first merge of this into `beta` may conflict on the generator's `PREFIXES` line, where
 `beta` had added `gacha`, and in `src/assetVersions.ts`: keep `main`'s and regenerate.)

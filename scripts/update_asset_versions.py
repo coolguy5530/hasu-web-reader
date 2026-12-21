@@ -18,7 +18,7 @@ Run after any write to the bucket (upload_assets_gcs.sh and update_store_manifes
     uv run scripts/update_asset_versions.py
 
 The beta lane's folders (BETA_PREFIXES and BETA_FOLDERS: its gacha, MVs and SIFAS dances; docs/beta.md) go in
-src/assetVersionsBeta.ts, which only the beta build reads (assetPaths.ts, `__BETA__`), so main's pages don't carry their
+src/assetVersionsBeta.ts, which only the beta build (and dev servers) read (assetPaths.ts), so main's pages don't carry their
 2,191+ entries (19 KB gzipped, +75%, for features main doesn't have; #310). Every branch writes both files the same way,
 so a feature branch's upload can't drop the other's. A feature that goes to main comes off those lists.
 """
@@ -42,7 +42,7 @@ PREFIXES = ("3d", "assets", "bgm", "live", "pjsk", "sound", "story")
 # the beta lane's (#310), versioned in OUT_BETA: whole prefixes, and folders under the public ones (a feature that goes to
 # main comes off these)
 BETA_PREFIXES = ("gacha",)
-BETA_FOLDERS = ("pjsk/mv/", "live/sifas-")
+BETA_FOLDERS = ("pjsk/mv/", "pjsk/ui/", "live/sifas-", "3d/room_thumbs/", "assets/official/")
 
 
 def is_beta(d: str) -> bool:
@@ -60,12 +60,20 @@ def module(name: str, versions: dict[str, str], about: str) -> str:
     ])
 
 
-def list_bucket() -> list[tuple[str, str]]:
-    out = subprocess.run(
-        ["gcloud", "storage", "objects", "list", *(f"{BUCKET}/{p}/**" for p in PREFIXES + BETA_PREFIXES),
+def listing(prefixes: tuple[str, ...], must: bool) -> str:
+    r = subprocess.run(
+        ["gcloud", "storage", "objects", "list", *(f"{BUCKET}/{p}/**" for p in prefixes),
          "--format=value(name,md5_hash,crc32c_hash,generation)"],
-        check=True, capture_output=True, text=True,
-    ).stdout
+        capture_output=True, text=True,
+    )
+    # (the beta prefixes may be empty, or absent from another bucket: gcloud then fails with "matched no objects")
+    if r.returncode and (must or "matched no objects" not in r.stderr):
+        sys.exit(f"gcloud storage objects list failed: {r.stderr.strip()[-500:]}")
+    return r.stdout
+
+
+def list_bucket() -> list[tuple[str, str]]:
+    out = listing(PREFIXES, True) + listing(BETA_PREFIXES, False)
     objects = []
     for line in out.splitlines():
         name, md5, crc, gen = (line.split("\t") + ["", "", "", ""])[:4]
@@ -84,8 +92,10 @@ def main() -> None:
         d, _, base = name.rpartition("/")
         by_dir[d].append(f"{base}\t{fingerprint}")
     versions = {d: hashlib.sha1("\n".join(sorted(files)).encode()).hexdigest()[:8] for d, files in by_dir.items()}
-    main_v = {d: v for d, v in versions.items() if not is_beta(d)}
-    beta_v = {d: v for d, v in versions.items() if is_beta(d)}
+    main_v: dict[str, str] = {}
+    beta_v: dict[str, str] = {}
+    for d, v in versions.items():
+        (beta_v if is_beta(d) else main_v)[d] = v
     OUT.write_text(module("ASSET_VERSIONS", main_v, "A content hash per bucket directory, appended to asset URLs as ?v= (remoteAssets.ts)."))
     OUT_BETA.write_text(module("BETA_ASSET_VERSIONS", beta_v, "The beta lane's folders, read only by the beta build (assetPaths.ts; #310)."))
     print(f"{len(objects)} objects in {len(versions)} directories -> {OUT.relative_to(ROOT)} ({len(main_v)}), "

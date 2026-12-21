@@ -121,7 +121,8 @@ choreo viewer, `live.html`), the way the game showed them.
 - **Beta features go to testers first** (since 2026-12-17, `docs/beta.md`): a feature the user puts in beta is merged
   into the `beta` branch, not `main`, and deployed with `services/beta/deploy-site.sh`; its PR to `main` waits until
   the user says go and the admin's Feedback tab has no open blocker.
-- **After writing to the bucket**, regenerate and commit `src/assetVersions.ts`
+- **After writing to the bucket**, regenerate and commit `src/assetVersions.ts` (and `src/assetVersionsBeta.ts`, the beta
+  lane's folders)
   (`upload_assets_gcs.sh` / `update_store_manifest.sh` do it; a direct `gcloud storage cp` doesn't:
   run `uv run scripts/update_asset_versions.py`) and deploy, or the CDN and browsers keep the old files for
   up to 7 days. Upload only what changed. **Everything you upload also goes into the local store** (the main
