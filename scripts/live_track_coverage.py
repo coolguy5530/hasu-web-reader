@@ -32,6 +32,7 @@ READ_BY = {
     "FixtureSequenceTrack": "export_live_dmx.py",
     "LightLookAtTrack": "export_live_dmx.py",
     "VolumetricLightBeamSwitchingTrack": "export_live_dmx.py",
+    "BeamRootBoostTrack": "export_live_dmx.py",
     "RendererTrack": "export_live_lighting.py",
     "AvatarRendererTrack": "export_live_lighting.py",
     "ActiveCameraTrack": "export_live_timeline_camera.py",
