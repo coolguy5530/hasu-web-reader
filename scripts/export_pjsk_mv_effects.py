@@ -49,13 +49,22 @@ TRANSFORM, GAMEOBJECT, RENDERER, PS_RENDERER = 4, 1, 23, 199
 M_ISACTIVE, M_ENABLED = zlib.crc32(b"m_IsActive"), zlib.crc32(b"m_Enabled")
 
 
-def euler_q_unity(x: float, y: float, z: float) -> np.ndarray:
-    """Unity's Quaternion.Euler (degrees; Z, then X, then Y), x, y, z, w."""
+ROTATION_ORDERS = ["XYZ", "XZY", "YZX", "YXZ", "ZXY", "ZYX"]
+
+
+def euler_q_unity(x: float, y: float, z: float, order: int = 4) -> np.ndarray:
+    """Euler degrees as a Unity quaternion (x, y, z, w), applied in the curve's RotationOrder (an Euler binding's
+    `customType`; checked against Unity sampling the clips, 2026-12-21): 4, ZXY, is Quaternion.Euler's (Z, then X, then
+    Y); 0, XYZ, the FBX-authored clips' (X, then Y, then Z)."""
     def axis(deg, i):
         q = np.zeros(4)
         q[i], q[3] = math.sin(math.radians(deg) / 2), math.cos(math.radians(deg) / 2)
         return q
-    return UA.qmul(UA.qmul(axis(y, 1), axis(x, 0)), axis(z, 2))
+    q = np.array([0.0, 0.0, 0.0, 1.0])
+    for a in ROTATION_ORDERS[order] if 0 <= order < 6 else "ZXY":
+        i = "XYZ".index(a)
+        q = UA.qmul(axis((x, y, z)[i], i), q)
+    return q
 
 
 def jsonable(v):
@@ -288,10 +297,12 @@ class EffectsExporter(MvStageExporter):
         times, vals, _ = UA.decode_clip(ct, FPS)
         paths = self.paths[key]
         rows: dict[tuple, int] = {}
+        orders: dict[tuple, int] = {}
         i = 0
         for b in ct["m_ClipBindingConstant"]["genericBindings"]:
             n = {1: 3, 2: 4, 3: 3, 4: 3}.get(b["attribute"], 1) if b["typeID"] == TRANSFORM else 1
             rows[(b["path"], b["typeID"], b["attribute"])] = i
+            orders[(b["path"], b["typeID"], b["attribute"])] = b.get("customType", 4)
             i += n
         channels, unknown = [], collections.Counter()
         names = {}
@@ -309,7 +320,7 @@ class EffectsExporter(MvStageExporter):
             elif ty == TRANSFORM and at in (2, 4):
                 qs = []
                 for f in range(len(times)):
-                    q = (vals[r:r + 4, f] if at == 2 else euler_q_unity(*vals[r:r + 3, f]))
+                    q = (vals[r:r + 4, f] if at == 2 else euler_q_unity(*vals[r:r + 3, f], orders[(path, ty, at)]))
                     q = q / (np.linalg.norm(q) or 1)
                     g = [q[0], -q[1], -q[2], q[3]]
                     if qs and np.dot(qs[-1], g) < 0:

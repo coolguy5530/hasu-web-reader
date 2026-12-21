@@ -316,7 +316,13 @@ The exporter writes `pjsk/mv/<id>/stage/` in the shape pjsk-hasu's stage player 
     ease and blend) and the AnimationClip's curves.
   - The curves are the streamed clip's own cubic segments, so they aren't resampled. The leading −FLT_MAX key is
     dropped, and a flat segment is written as null.
-  - Axes: positions negate x and quaternions negate y and z. Euler curves stay in Unity degrees with `eulerOrder` 4 (ZXY).
+  - Axes: positions negate x and quaternions negate y and z. Euler curves stay in Unity degrees with `eulerOrder` the
+    binding's `customType`, which for an Euler binding is its curves' `RotationOrder` (0 XYZ … 4 ZXY, first axis applied
+    first). Most stage and light clips are 4 (ZXY, Quaternion.Euler's); the props' clips (29,178 bindings) and 747
+    bindings in 18 MVs' stage clips are 0 (XYZ, FBX-authored). Until 2026-12-21 every Euler curve was written as 4: Unity
+    sampling 0383's prop clips (MvSample) matched XYZ within 0.04°, while ZXY was off by up to 179°, which stood the
+    guitars upright with their necks through the players' faces. The effects exporter's `euler_q_unity` takes the order
+    too (0600, 0601, 0661, 0728 have XYZ effect clips).
   - KILLER's tracks: clips 94–108 s long, laid 180.8 s long on the timeline and held after their end.
 - **What the bindings resolve to:**
   - A stage binding's path is the CRC32 of the GameObject's path under the prefab's root. Every path in 0474 and 0002
