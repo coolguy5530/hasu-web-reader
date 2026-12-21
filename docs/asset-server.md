@@ -547,9 +547,11 @@ A `/_k/<key>/` URL for a public path is served as the plain path. The app no lon
 ## The signer in detail (`services/asset-signer/server.mjs`)
 
 Per request:
-0. `POST /load-report`, `POST /read-report` and `POST /viewer-report`: a browser's load or reading report, or a visit to
-   the character viewer (docs/monitoring.md, "Load reports", "Read reports", "Viewer reports"; `loadReport.mjs`), logged
-   as a `load-report` / `read-report` / `viewer-report` event and answered 204. Needs an allowed `Origin`; localhost origins
+0. `POST /load-report`, `POST /read-report`, `POST /viewer-report` and `POST /gacha-report`: a browser's load or reading
+   report, a visit to the character viewer, or the gacha page's loads and waits (docs/monitoring.md, "Load reports",
+   "Read reports", "Viewer reports", "Gacha"; `loadReport.mjs`), logged as a `load-report` / `read-report` /
+   `viewer-report` / `gacha-report` event and answered 204; their Cloud Run request lines (which carry the visitor's IP
+   and user agent) are kept out of the logs by `services/monitoring/setup.sh`'s exclusion. Needs an allowed `Origin`; localhost origins
    (`LOAD_REPORT_IGNORED_HOSTS`, default `localhost,127.0.0.1`) are answered but not logged; bodies over 4 KB get
    413; at most 120 are logged per instance per minute.
    `POST /karaoke-fix` (since #113, 2026-12-19): a viewer's fix to a karaoke line (`karaokeFix.mjs`; `docs/live-viewer.md`,
@@ -564,7 +566,9 @@ Per request:
 2. Only `GET`/`HEAD`.
 3. **Origin check**: the `Origin` (or else `Referer`) host must be in `ALLOWED_HOSTS`
    (`coolguy5530.github.io,localhost,127.0.0.1`, plus the beta site `hasu-beta` under both of its Cloud Run URLs, added
-   2026-12-17, `docs/beta.md`). No header → 403. So `curl` without
+   2026-12-17, `docs/beta.md`). No header → 403, except under `PUBLIC_PREFIXES` (`gacha/og/`, the gacha's link-preview
+   pictures, which chat apps' crawlers fetch with no Origin or Referer; checked after the path is validated, so a
+   traversal can't reach past it; none unless `env.yaml` lists them). So `curl` without
    `-H "Origin: http://localhost"` gets `Forbidden: origin not allowed`. This only stops casual
    hotlinking: headers are easy to forge.
 4. Strips an optional `/_k/<key>/` prefix, then validates the path (no `..`, `//`, `\`, NUL,
@@ -782,9 +786,13 @@ it with `VITE_BETA=1 VITE_BASE_PATH=/` and the same signer, and uploads `dist/` 
   overwritten good exports in the bucket before (see `docs/live-viewer.md`, "Which lives we have").
 - `public/assets/` is git-ignored. Never commit assets, and don't put game renders in the public
   docs bucket beyond what the docs link.
-- **The deployed signer and hasu-admin are built from `beta`, not `main`** (since 2026-12-19): the gacha's routes and
-  `gacha/` prefix (#156) are there and not on `main` yet (the karaoke fixes route, #113, is on both since 2026-12-20). Deploy either service from
-  an up-to-date `origin/beta` (merge your branch into it first), and compare the running revision's env with yours.
+- **Deploy the signer only from a checkout with every route and prefix the site and the beta use.** Since #328
+  (2026-12-21) `main`'s signer has the gacha's (`gacha/`, `PUBLIC_PREFIXES`, `/gacha-report`) next to its own viewer
+  reports (#317); `beta` gets the viewer reports when it next merges `main`. `deploy.sh` refuses an `env.yaml` that would
+  drop an `ALLOWED_PREFIXES` / `PUBLIC_PREFIXES` entry the live revision has (`ALLOW_PREFIX_DROP=1` to drop one on
+  purpose); routes it can't check, so compare `server.mjs` too. hasu-admin is still built from `beta` (`main`'s has no
+  Gacha tab yet). On 2026-12-21 a signer deployed from `main` for #317 (`00017-56c`) dropped `gacha/` and
+  `PUBLIC_PREFIXES` again: the beta's gacha got 403s until `gacha/` was added back (`00018-mk6`) and #328 deployed.
   On 2026-12-20 a signer deployed from `main` + #113 (`00015-t2l`) dropped `gacha/` (403 for about 6 minutes, until
   traffic went back to `00014-bm9`), and its admin dropped the Gacha tab; both were redeployed from the merged `beta`
   (`00016-spr`, `hasu-admin-00009-kgd`). A traffic move with `--to-revisions` pins it: the next deploy then needs

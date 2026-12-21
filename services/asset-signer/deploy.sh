@@ -58,6 +58,30 @@ if [ -n "${EXTRA_ALLOWED_HOSTS:-}" ]; then
 else
   cp "${DIR}/env.yaml" "$ENV_FILE"
 fi
+# Don't drop a prefix the running signer serves (2026-12-21: a deploy from main dropped gacha/ and PUBLIC_PREFIXES, which
+# only the beta lane's branch had, and the beta's gacha got 403s): every ALLOWED_PREFIXES / PUBLIC_PREFIXES entry of the
+# live revision has to be in this env.yaml. ALLOW_PREFIX_DROP=1 deploys anyway (a prefix removed on purpose).
+live_env="$(gcloud run services describe "$SERVICE" --project="$PROJECT" --region="$REGION" \
+  --format='value(spec.template.spec.containers[0].env)' 2>/dev/null || true)"
+for var in ALLOWED_PREFIXES PUBLIC_PREFIXES; do
+  live="$(printf '%s' "$live_env" | tr ';' '\n' | sed -nE "s/.*'name': '${var}', 'value': '([^']*)'.*/\1/p" | head -1)"
+  [ -n "$live" ] || continue
+  want="$(sed -nE "s/^${var}: \"([^\"]*)\"/\1/p" "$ENV_FILE")"
+  for p in $(printf '%s' "$live" | tr ',' ' '); do
+    case ",${want}," in
+      *",${p},"*) ;;
+      *)
+        if [ "${ALLOW_PREFIX_DROP:-}" = "1" ]; then
+          echo "warning: ${var} drops ${p} (ALLOW_PREFIX_DROP=1)" >&2
+        else
+          echo "refusing to deploy: the live signer's ${var} has ${p}, this env.yaml doesn't (deploy from a checkout that has it, or ALLOW_PREFIX_DROP=1)" >&2
+          exit 1
+        fi
+        ;;
+    esac
+  done
+done
+
 cp -R "$DIR" "$STAGE/asset-signer"
 cp -R "${DIR}/../shared" "$STAGE/shared"
 cp "${DIR}/Dockerfile" "$STAGE/Dockerfile"

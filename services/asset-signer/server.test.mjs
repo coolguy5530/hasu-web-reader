@@ -173,14 +173,17 @@ assert.match(pjskValidKey.headers["location"], /^https:\/\/storage\.googleapis\.
 
 // gacha/og/ (the card pages' link previews) is served to a crawler that sends no Origin or Referer, or a foreign one;
 // the rest of gacha/ still needs an allowed origin, and a traversal can't reach it through og/
+const ogHandler = createSignerHandler({ devAccessKey: "super-secret-dev-key", signUrl, publicPrefixes: ["gacha/og/"] });
+// none by default: a signer without PUBLIC_PREFIXES serves nothing without an allowed origin
+assert.equal((await invoke(handler, { url: "/gacha/og/1032501.jpg" })).status, 403);
 for (const headers of [{}, { referer: "https://www.facebook.com/" }]) {
-  const og = await invoke(handler, { url: "/gacha/og/1032501.jpg", headers });
+  const og = await invoke(ogHandler, { url: "/gacha/og/1032501.jpg", headers });
   assert.equal(og.status, 302);
   assert.match(og.headers["location"], /\/hasu-archive-assets\/gacha\/og\/1032501\.jpg\?method=GET/);
 }
-assert.equal((await invoke(handler, { url: "/gacha/card-full/10325010.webp" })).status, 403);
-assert.equal((await invoke(handler, { url: "/gacha/og/../card-full/10325010.webp" })).status, 403);
-assert.equal((await invoke(handler, { url: "/gacha/og%2F..%2Fcard-full/10325010.webp" })).status, 403);
+assert.equal((await invoke(ogHandler, { url: "/gacha/card-full/10325010.webp" })).status, 403);
+assert.equal((await invoke(ogHandler, { url: "/gacha/og/../card-full/10325010.webp" })).status, 403);
+assert.equal((await invoke(ogHandler, { url: "/gacha/og%2F..%2Fcard-full/10325010.webp" })).status, 403);
 
 // Disallowed prefix still blocked even with valid dev key
 const dumpWithKey = await invoke(handler, {

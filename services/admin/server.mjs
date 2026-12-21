@@ -445,11 +445,11 @@ export function createAdminHandler({
   });
 
   const events = cached(30_000, async (hours, minSeverity) => {
-    // Signer logs at minSeverity and up (excluding per-request access logs, the load and read reports, the Loads and
-    // Reading tabs', and the viewer reports where nothing failed, the Viewer tab's), plus admin sign-in/error audit logs
+    // Signer logs at minSeverity and up (excluding per-request access logs, the load, read and gacha reports, the Loads,
+    // Reading and (on the beta lane's admin) Gacha tabs', and the viewer reports where nothing failed, the Viewer tab's), plus admin sign-in/error audit logs
     const entries = await logEntries(
       `resource.type="cloud_run_revision" AND timestamp>="${since(hours / 24)}" AND (` +
-        `(resource.labels.service_name="${SIGNER}" AND NOT logName="projects/${project}/logs/run.googleapis.com%2Frequests" AND NOT jsonPayload.event="load-report" AND NOT jsonPayload.event="read-report" AND NOT (jsonPayload.event="viewer-report" AND severity<WARNING) AND severity>=${minSeverity}) OR ` +
+        `(resource.labels.service_name="${SIGNER}" AND NOT logName="projects/${project}/logs/run.googleapis.com%2Frequests" AND NOT jsonPayload.event="load-report" AND NOT jsonPayload.event="read-report" AND NOT jsonPayload.event="gacha-report" AND NOT (jsonPayload.event="viewer-report" AND severity<WARNING) AND severity>=${minSeverity}) OR ` +
         `(resource.labels.service_name="hasu-admin" AND jsonPayload.event:"admin-") OR ` +
         `(resource.labels.service_name="hasu-beta" AND jsonPayload.event:"beta-"))`,
       { max: 300 }

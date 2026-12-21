@@ -56,8 +56,10 @@ const DEFAULT_PREFIXES = ["3d/", "assets/", "bgm/", "gacha/", "live/", "pjsk/", 
 const DEFAULT_PROTECTED_PREFIXES = [];
 const DEFAULT_HOSTS = ["coolguy5530.github.io", "localhost", "127.0.0.1"];
 // prefixes served without an allowed Origin/Referer: the card pages' link-preview images (gacha/og/, one 1200 × 630
-// JPEG per card, docs/card-viewer.md), which chat apps' crawlers fetch with neither header
-const DEFAULT_PUBLIC_PREFIXES = ["gacha/og/"];
+// JPEG per card, docs/card-viewer.md on the beta lane), which chat apps' crawlers fetch with neither header
+// served without an allowed Origin/Referer, only what env.yaml lists (none by default: a missing or blank PUBLIC_PREFIXES
+// serves nothing publicly)
+const DEFAULT_PUBLIC_PREFIXES = [];
 
 export function parseCsv(raw, fallback) {
   if (raw === undefined || raw === null || !String(raw).trim()) return fallback;
@@ -440,7 +442,7 @@ export function createSignerHandler({
   browserMaxAgeSec = BROWSER_MAX_AGE_SEC,
   stableWindowSec = STABLE_WINDOW_SEC,
   clock = () => Date.now(),
-  // the load, read and viewer reports share one cap: 120 logged a minute per instance between them
+  // the load, read, viewer and gacha reports share one cap: 120 logged a minute per instance between them
   reportLimit = createReportLimit(120, clock),
   reportOpts = {
     allowedHosts,

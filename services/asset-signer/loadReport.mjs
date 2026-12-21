@@ -8,7 +8,7 @@
  *   the Reading tab;
  * - `POST /viewer-report`: one visit to the character viewer (backgrounds picked, what failed, a crash), a
  *   `viewer-report` event for the Viewer tab, WARNING when something failed.
- * - `POST /gacha-report`: the gacha page's loads and waits (src/gacha/telemetry.ts), a `gacha-report` event for the
+ * - `POST /gacha-report`: the gacha page's loads and waits (src/gacha/telemetry.ts on the beta lane, agents/156-gacha), a `gacha-report` event for the
  *   Gacha tab.
  *
  * Only whitelisted fields of known shapes are kept (sanitizeLoadReport): no IP, user agent, URL or id
@@ -176,7 +176,7 @@ export function sanitizeViewerReport(raw) {
 const viewerFailed = (r) => Object.values(r.fails).some((n) => n > 0);
 
 /**
- * A gacha report (#156, src/gacha/telemetry.ts): the gacha page's loads and waits in one page load, sent again
+ * A gacha report (#156, src/gacha/telemetry.ts on the beta lane, agents/156-gacha): the gacha page's loads and waits in one page load, sent again
  * (cumulative, `n` counting up) each time the page is hidden or closed; `s` is a random tag made per page load (the
  * admin keeps each tag's last). Loads by kind: count, finished, failed, aborted, bytes and a duration histogram over
  * GACHA_BUCKETS; waits (what the loading pill covered): count, how many it showed for, aborted, and a histogram.
