@@ -1118,6 +1118,15 @@ at the ±0.35 rad clamp and the eyes looked to one side). The live timelines fro
   leftover `_SrcBlend` / `_ZWrite` say, render queue 2999 / 3000 (the materials' `m_CustomRenderQueue`). The Buds' renderer tracks set `_BaseColor` in all 13 timelines (and
   `_BaseColor_intensity`, which the program doesn't read); BGP's have none. Drawn with the transparents, so after the
   DMX pools, as the game's BeforeRenderingTransparents pools come before its transparent queue.
+- **The light fixtures' bodies** (`RS_Fixture2504`: the moving heads' `Base`, the blinders' `BlinderX8_Tilt`, the
+  Densyoku spheres' shells on stage 33; 8 to 522 renderers on stages 33 and 35–39; `stageLighting.ts`
+  createFixtureHousingMaterial, 2026-12-20). `export_live_stage.py` listed the shader with the additive show lights, so
+  the viewer hid them as lights at rest; its forward pass is opaque (One Zero, ZWrite On, Cull Back), unlit:
+  `_BaseColor` × `_Texture2D`(uv0) + sRGB(`_RimColor`) × (1 − saturate(N·V))^`_FresnelPower` (dark grey-blue
+  bodies, 0.118 on stage 38's material, with a faint blue rim). Exports from before 2026-12-20 still flag it additive;
+  the viewer goes by the shader. The Buds' timelines set the material's `_BaseColor` through one blinder
+  (`Mole_SUS_5_305`, a shared-material track: every body on the stage follows it once renderers.json has the `shared`
+  flag).
 - **The beach's sea, its reflection and the moons** (`stageLighting.ts` `createOceanMaterial`,
   `createUnlitGraphMaterial`): `RS_Ocean` builds its normal from the tangent frame alone (tangent-space z
   dropped) and `Kaigan_Sea` has no tangents. A mesh without them gets **TANGENT (1, 0, 0, 1)** (and NORMAL
@@ -1290,7 +1299,8 @@ at the ±0.35 rad clamp and the eyes looked to one side). The live timelines fro
     pan/tilt transforms, at once (`SetPan` 0x4FADA04), and its inner `FixturePropertySetter` has none:
     exports before 2026-12-09 read them from the inner one, so those 93 never moved); 41 Densyoku/Mole lights drive
     their mesh's `_BaseColor`; 24 lasers use `Noriben/noribenLaserLightSc` (see Lasers below). HASU, MB, truss, the 16
-    `demsyoku` and Baloon fixtures sit on inactive objects (not in the GLB, not drawn by the game).
+    `demsyoku` and Baloon fixtures sit on inactive objects (not in the GLB, not drawn by the game; on stages 35, 37 and 39
+    no timeline track switches `Fixtures/demsyoku`, `Fixtures/Baloon` or `Fixtures/MB` on, checked 2026-12-20).
   - `FixtureProperty` codes: 101 Dim; 201 Pan, 202 Tilt, 203 Roll (degrees); 301-303 Color R/G/B;
     401 BeamZoom (cone angle, degrees), 402 BeamRange (m), 403 SourceDiameterWS, 404/405 ShaperX/Y;
     501 BeamBaseTexture, 502 StrobeSwitch, 503 StrobeSpeed, 504 BeamRotateSpeed, 505 BeamFresnel,
