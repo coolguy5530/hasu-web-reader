@@ -124,16 +124,33 @@ docs/gacha.md "Saved on the device"), laid out as the game's own list of them.
   (`training_title_card_choice`, also the Member screen's `member_go_to_card_list`), CardView cells, 「条件に合うカードを
   所持していません。」 (`training_filter_card_empty`) when a filter leaves none). The page follows the Training grid: it's
   the game's list of every card you own, with its filter and sort. Cards you don't own aren't listed, as in both.
-- **Layout** from the panel's prefab (`ui_sukusute_*` sprites, `scripts/export_gacha_ui.py`): the title band
-  (`ui_sukusute_obi_title`), the side menu's 全員 and member icons (`TrainingCharaIconListView`; on a phone, upright, a row
-  across the top; the picked member in `ui_sukusute_icon_frame_01_on`), the cards' window (`ui_sukusute_window_03_re`),
-  所持数 (`ui_sukusute_obi_card_num`; here also out of how many cards there are), 絞り込み (`ui_sukusute_btn_filter(_off)`)
-  and the sort button (`ui_sukusute_btn_07_on`, `ui_sukusute_icon_sort_01/02`). The scene is landscape in the game, so an
-  upright phone gets its chrome at about the size a phone on its side shows it. The member icons are the site's
-  (`MemberBadge`), not the game's character faces; the game's own font (FOT-RodinPro) is replaced by Noto Sans JP.
-- **Cells.** CardView: the art you have (before training: the simulator doesn't train), its frame and corner, and
-  under it the sort view (`TrainingCardListCell.SetSortView`: the value sorted by). The cell prefab wasn't found in the
-  data, so its sort view is drawn as a plain strip.
+- **Layout** at the panel's own rects (level37's prefab tree, in the scene's units; the canvas is landscape,
+  1920 × 1080), with its sprites (`ui_sukusute_*`, `scripts/export_gacha_ui.py`), on every screen (2026-12-21: the first
+  version was a phone column with the members in a row that scrolled sideways, which the game never had):
+  - the title band (`ui_sukusute_obi_title`, 429 × 156 at the top left), and the site's links where the game's 期
+    dropdown sits (top right);
+  - **the member selector:** `SideMenu`, a column 259 wide from 155 down to the bottom (`ui_sukusute_window_03`): 全員
+    (its check box and tick) at the top, a line (`ui_sukusute_line_01`) at 178, and the members in
+    `TrainingCharaIconListView`, a `Scroller` with `scrollDirection` 0 (the dump's `ScrollDirection.Vertical`) behind a
+    `RectMask2D`, 140-unit cells 10 apart in a 160.9-wide view, so one across: a column that scrolls up and down. The
+    picked member gets `ui_sukusute_icon_frame_01_on` (150, behind the icon). Nothing scrolls sideways;
+  - **the card window** from 241 to the right edge, 155 down to 20 above the bottom (`ui_sukusute_window_03_re`), the grid
+    inset 85 / 37 / 40 / 40 in it (`TrainingCardListView`: 162 × 220 cells, 14 apart across, 10 down, as many across as
+    fit, 60 above the first row and 125 under the last), scrolling on its own;
+  - **its bottom row,** 123 above the window's foot: 所持数 (`ui_sukusute_obi_card_num`, 252 × 72 centred 221 in: the
+    label on its light part, the count on its dark one), and at the right 絞り込み (`ui_sukusute_btn_filter(_off)`,
+    93 × 99) against the sort button (`ui_sukusute_btn_07_on`, 290.7 × 80, its right edge 3 in;
+    `ui_sukusute_icon_sort_01/02`). The grid scrolls under it, as the game's does.
+
+  A wide screen gets the scene fitted (the smaller of width / 1920 and height / 1080: 0.75 at 1440 × 900, 1 at
+  1920 × 1080, eight cells across). An upright phone, which the landscape scene doesn't fit, gets the same layout scaled
+  to 1000 units across, the narrowest the window's bottom row fits, which still holds three cells (0.39 at 390 px,
+  0.32 at 320 px). The member icons are the site's (`MemberBadge`), not the game's character faces; the game's own font
+  (FOT-RodinPro) is replaced by Noto Sans JP; the game's backgrounds (`DeckEditBackground`) aren't exported, so a pale
+  gradient stands in.
+- **Cells.** CardView, 162 × 220: the art you have (before training: the simulator doesn't train), its frame and corner,
+  and the sort view (`TrainingCardListCell.SetSortView`: the value sorted by) over its foot, the cell having no room under
+  the card. The cell prefab wasn't found in the data, so the sort view is drawn as a plain strip.
 - **Sorts** (`CardSortModel.SortType`), the ones the simulator has data for: 入手順 (Time: when first drawn; the default,
   newest first), レアリティ, 解放Pt. (in place of LimitBreak: the simulator keeps points, not limit breaks), the four stats
   (the card's at the top of its last stage) and 消費AP. Level, skill levels and training count have nothing to sort by

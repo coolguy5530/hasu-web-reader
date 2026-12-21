@@ -105,7 +105,7 @@ SPRITES = {
     "ui_sukusute_icon_frame_01_on": "the picked member's frame",
     "ui_sukusute_base_07": "全員's check box",
     "ui_sukusute_icon_check": "全員's tick",
-    "ui_sukusute_line_10": "the sort button's underline",
+    "ui_sukusute_line_01": "the side menu's line under 全員",
 }
 WITH_GRAY = {
     "ui_gacha_main_card_sphere_base", "ui_gacha_main_money_card_base", "ui_gacha_main_money_card_icon",
