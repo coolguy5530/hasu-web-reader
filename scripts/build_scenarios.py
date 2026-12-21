@@ -13,7 +13,6 @@ import copy
 import difflib
 import html
 import json
-import math
 import re
 import shutil
 import subprocess
@@ -413,8 +412,9 @@ NOVEL_SEC_PER_CHAR = 0.06
 NOVEL_AUTO_WAIT_SEC = 1.0
 # BeginNovelCommand / FinishNovelCommand.DEFAULT_FADE_TIME (float at 0x1AFF81C): the novel view's fade in and out
 NOVEL_FADE_SEC = 0.2
-# ModelHandler.LookAtMaxAngle: [キャラ視線変更 向き指定 r] looks r * 90° off her facing (CharaLookCommand.DoExecute)
-LOOK_AT_MAX_ANGLE = 90.0
+# ModelHandler.OffScreenPosition (its .cctor, 5.1.0 RVA 0x497B5F4: the float pair at 0x1ABBD30, z 0): where Dismiss parks
+# a character, and where [キャラ表示] works out her first gaze point from (below, pin_gaze)
+OFF_SCREEN_POSITION = [100.0, 0.0, 0.0]
 VOICE_DURATIONS_PATH = DATA_CACHE_DIR / "voice_durations.json"
 VOICE_DURATIONS: dict[str, float] = (
     json.loads(VOICE_DURATIONS_PATH.read_text(encoding="utf-8")) if VOICE_DURATIONS_PATH.exists() else {}
@@ -634,35 +634,21 @@ def compile_script(
                 frame["characters"][name].update(copy.deepcopy(before))
         return frame
 
-    # Where each character stood when an angle last set her gaze ([キャラ視線変更 向き指定 / 角度指定]). The game fixes the
-    # point she looks at then: ModelHandler.SetLookAtAngle (5.1.0 RVA 0x497DF88) stores CalculateLookAtPostionByAngle's
-    # world position, OnIKPass (0x497F184) aims her eyes at it, and nothing else recomputes it (only SetLookAtTarget and
-    # Dismiss call it), so a turn or move after the command leaves her eyes on the old point.
-    look_basis: dict[str, tuple[list[float], list[float]]] = {}
-
     def capture_poses(frame: dict[str, Any]) -> dict[str, dict[str, Any]]:
-        """Each character's place, turn and gaze as a novel capture draws them, the gaze as an angle from where she
-        stands now when she has turned or moved since it was set (the reader's look-at recomputes an angle's point from
-        her current place every frame). For a lead-in's earlier captures: a novel_bg's `frame`."""
-        poses = {}
-        for name, c in frame["characters"].items():
-            if not c.get("visible", True):
-                continue
-            look = c.get("lookAt")
-            basis = look_basis.get(name)
-            if look and look.get("mode") in ("向き指定", "角度指定") and basis and basis != (c["position"], c["rotation"]):
-                (bx, _, bz), (brx, bry, brz) = basis
-                x, _, z = c["position"]
-                rx, ry, rz = c["rotation"]
-                if brx == brz == rx == rz == 0:
-                    deg = float(look["value"]) * (LOOK_AT_MAX_ANGLE if look["mode"] == "向き指定" else 1.0)
-                    # Quaternion.AngleAxis(rotY + degree, up) * forward, 1 m from where she stood then
-                    yaw = math.radians(bry + deg)
-                    px, pz = bx + math.sin(yaw), bz + math.cos(yaw)
-                    rel = math.degrees(math.atan2(px - x, pz - z)) - ry
-                    look = {"mode": "角度指定", "value": round((rel + 180) % 360 - 180, 3)}
-            poses[name] = {"position": c["position"], "rotation": c["rotation"], **({"lookAt": look} if look else {})}
-        return poses
+        """Each character's place, turn and gaze as a novel capture draws them (a lead-in's earlier captures: a
+        novel_bg's `frame`). The gaze carries where it was set from (`from`, pin_gaze), as the reader's look-at reads it."""
+        return {name: {"position": c["position"], "rotation": c["rotation"], **({"lookAt": c["lookAt"]} if c.get("lookAt") else {})}
+                for name, c in frame["characters"].items() if c.get("visible", True)}
+
+    def pin_gaze(c: dict[str, Any]) -> None:
+        """Before a character moves or turns: a gaze set by an angle keeps the point it was given. The game fixes that
+        point when the gaze is set (ModelHandler.SetLookAtAngle, 5.1.0 RVA 0x497DF88, stores
+        CalculateLookAtPostionByAngle's world position: 1 m along her facing then, at her eye height then) and OnIKPass
+        (0x497F184) aims her eyes at it; nothing recomputes it as she moves (its only other callers are SetLookAtTarget and
+        Dismiss). So her lookAt keeps where she stood (`from`), which the reader works the point out from (#326)."""
+        look = c.get("lookAt")
+        if look and look.get("mode") in ("向き指定", "角度指定", "angle") and "from" not in look:
+            look["from"] = {"position": copy.deepcopy(c["position"]), "rotation": copy.deepcopy(c["rotation"])}
 
     def event_state(ev: dict[str, Any]) -> dict[str, Any]:
         """The part of the stage an event leaves behind, so the player can apply a mid-line event
@@ -1031,7 +1017,11 @@ def compile_script(
                 "motionUrl": asset_url("3d/motions/mot_00_00010.glb", script_id),
                 "motionDescription": "通常立ち",
                 **motion_start(script_id, line_num, len(turns), immediate=True, play_type=1),
-                "lookAt": {"mode": "angle", "value": 0.0},
+                # CharaShowCommand.DoExecute (0x4136390) calls ModelHandler.Dismiss (0x497C5FC) before placing her: it moves
+                # her to OffScreenPosition and sets her gaze point by angle 0 from there, which she keeps until a gaze
+                # command (100 m along +x, at her eye height: her eyes look that way)
+                "lookAt": {"mode": "angle", "value": 0.0, "line": line_num,
+                           "from": {"position": list(OFF_SCREEN_POSITION), "rotation": copy.deepcopy(prev.get("rotation", [0.0, 0.0, 0.0]))}},
                 "blush": 0.0,
                 # the costume's tears prefab and the character's cry level ([涙生成] / [涙再生], see tears_prefabs)
                 "tears": tears_state(char_name, costume_id),
@@ -1069,7 +1059,10 @@ def compile_script(
             pos = parse_vec(args[1], [0.0, -1.0, -2.0])
             dur = float(args[2]) if len(args) >= 3 and re.match(r"^[\d.]+$", args[2]) else 0.0
             if char_name in state["characters"]:
-                state["characters"][char_name]["position"] = pos
+                c = state["characters"][char_name]
+                if c["position"] != pos:
+                    pin_gaze(c)
+                c["position"] = pos
             attach_event({"type": "char_move", "character": char_name, "position": pos, "duration": dur})
             continue
 
@@ -1077,7 +1070,10 @@ def compile_script(
             char_name = args[0]
             rot = parse_vec(args[2], [0.0, 180.0, 0.0])
             if char_name in state["characters"]:
-                state["characters"][char_name]["rotation"] = rot
+                c = state["characters"][char_name]
+                if c["rotation"] != rot:
+                    pin_gaze(c)
+                c["rotation"] = rot
             attach_event({"type": "char_rotate", "character": char_name, "rotation": rot})
             continue
 
@@ -1111,14 +1107,13 @@ def compile_script(
             ):
                 dur = val
                 val = 0.0
-            look_obj: dict[str, Any] = {"mode": mode, "value": val}
+            # (`line`: which command set it, so the reader works the point out again when the same gaze is given again,
+            # as the game does, and not when a line's snapshot only carries it on)
+            look_obj: dict[str, Any] = {"mode": mode, "value": val, "line": line_num}
             if dur > 0.0:
                 look_obj["duration"] = dur
             if char_name in state["characters"]:
                 state["characters"][char_name]["lookAt"] = look_obj
-                c = state["characters"][char_name]
-                if mode in ("向き指定", "角度指定"):
-                    look_basis[char_name] = (copy.deepcopy(c["position"]), copy.deepcopy(c["rotation"]))
             attach_event(
                 {
                     "type": "char_lookat",

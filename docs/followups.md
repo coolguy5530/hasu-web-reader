@@ -310,11 +310,6 @@ Other sessions have these. Check before starting something that overlaps.
   105-ep6-part2's 屋外夕方 matches within 3 levels, so it's specific to this scene; not looked into further.
 - **Novel mode: no English for 102期** (#129) ("Novel mode" in `docs/story-reader.md`, #98, #128): no translation of *Shades
   of Stars* (`10250101`–`10250108`: Hasu-KO 404s, Idol Story and Riimuda don't cover it).
-- **A gaze set by an angle should stay on the game's point** (#326) (2026-12-20, found with #128; "Novel mode" in
-  `docs/story-reader.md`): `SetLookAtAngle` fixes a world point and nothing recomputes it, but `storyLookAt.ts` recomputes it
-  from her current place every frame, so after a turn or move her eyes keep their angle to her body (7,279 turns or moves
-  after an angle gaze in 389 parts). Only a novel lead-in's earlier capture accounts for it (`frame`). Check against the
-  recordings before changing it everywhere.
 - **Fades on a portrait phone cover the subtitle band (ask)** (#130) (#112, 2026-12-17): the fade layer covers the whole stage.
   Since #194 (2026-12-17) a portrait phone's stage outside full screen is the 16:9 picture with no band under it, so only full
   screen's letterbox bars are covered, which is intended; #130 can likely be closed (the user's call). #124 (2026-12-17)
