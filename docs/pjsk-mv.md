@@ -601,26 +601,29 @@ uv run --with pygltflib --with numpy --with pillow python -I scripts/compare_mv.
   off); single effects missing (0423's shooting star, 0307's wall of lyrics, 0153's wireframe notes, 0474's
   sparkles); 0063's faces shade in white blotches (post effects off too).
 
-## Ingesting new MVs (a requirement, user 2026-12-16)
+## Ingesting new MVs (a requirement, user 2026-12-16; not built yet)
 
 New MVs have to keep arriving on their own, as they do on Cleista: Project Sekai adds songs, and their 3D MVs,
-every week or two. The export isn't a one-off batch. A recurring job:
-- **Notices new data**: the EN asset version (Sekai-World's `versions.json`, which `pjsk_fetch.py` already reads)
-  moves, or `live_pv/mv_data/` lists an id that `pjsk_mv_index.json` doesn't have. That includes the JP-only MVs (18 on
-  2026-12-16) once they reach the EN CDN.
-- **Exports only what's new or changed**: per MV, the bundle hashes it was exported from are recorded, so a re-issued
-  bundle is exported again and everything else is skipped. The steps are the same as by hand: fetch, `MvBake.cs`, the
-  camera, faces, audio and stage, then the checks (a clip that doesn't play fails the bake).
-- **Publishes**: upload to `pjsk/mv/<id>/`, then `update_asset_versions.py`, `pjsk_mv_index.json` and a deploy, so the
-  archive tab shows the new MV with no one touching it. This writes to the bucket unattended, so the user's go-ahead
-  for the standing job comes first (CLAUDE.md, "Workflow").
+every week or two. The export isn't a one-off batch. A recurring job (updated 2026-12-20 for what exists now):
+- **Notices new data**: the EN or JP asset version (Sekai-World's `versions.json`, both mirrors) moves, or the JP
+  mirror's `live_pv/mv_data/` lists an id that `pjsk_mv_index.json` doesn't have. JP first: a song reaches the JP CDN
+  weeks or months before EN, and `pjsk_fetch.py` falls back to JP for what EN refuses.
+- **Exports only what's new or changed**: per MV, the bundle hashes it was exported from are recorded (mv.json
+  `sources`), so a re-issued bundle (an EN release of a JP-only MV, too) is exported again and everything else is
+  skipped. The steps, as by hand: `pjsk_fetch.py master` (merged EN + JP), `get` the MV's bundles, `pjsk_mv_export.py`
+  (Unity: `MvBake`, the camera, faces, audio), `pjsk_mv_package.py`, `export_pjsk_mv_{stage,effects,post,items}.py`,
+  `export_pjsk_jackets.py`, `build_pjsk_mv_index.py`; then the checks (a clip that doesn't play fails the bake;
+  `compare_mv.py` where an official video exists).
+- **Publishes**: `upload_assets_gcs.sh` for the MV's folders (which also runs `update_asset_versions.py`), the index,
+  and a deploy (beta while the section is in beta), so the archive shows the new MV with no one touching it. This
+  writes to the bucket unattended, so the user's go-ahead for the standing job comes first (CLAUDE.md, "Workflow").
 - **Says when it fails**: an MV that fails is left out of the index, rather than shipped half-made, and reported (a
   GitHub issue, or the admin site's alerts, `docs/monitoring.md`).
 
-Where it runs is open, to settle in phase 2. `MvBake` needs Unity 2022.3, which runs headless without rendering.
-- A GitHub Actions schedule needs a Unity licence on the runner (GameCI-style activation) and fetches the bundles
+Where it runs is the user's call (asked 2026-12-20). `MvBake` needs Unity 2022.3, which runs headless without rendering.
+- A daily job on this Mac (launchd): Unity and the bundle cache are here, but it runs only while the Mac is on.
+- A GitHub Actions schedule: needs a Unity licence on the runner (GameCI-style activation) and fetches the bundles
   fresh each time.
-- A daily job on this Mac (launchd) has Unity and the bundle cache already, but only runs while the Mac is on.
 
 ## Still open (phase 2)
 
