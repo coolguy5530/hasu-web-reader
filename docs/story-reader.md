@@ -1117,12 +1117,9 @@ no time before the capture: the capture renders the next frame, 1/60 s into the 
 her previous motion (105-ep5-part7 lines 134–146: Ceras facing front, as in the recording, not turned by `通常喋り＞体右向き`;
 the build had her turned until 2026-12-16). A lead-in that captures twice (10250102 line 143, 10250104 line 333) shows each
 picture in turn; the line's snapshot is the last, and the earlier capture's `novel_bg` carries what it drew differently as
-`frame` (each character's place, turn and gaze). A gaze set by an angle is the game's fixed point: `SetLookAtAngle` (0x497DF88)
-stores `CalculateLookAtPostionByAngle`'s world position, 1 m along her facing then, and `OnIKPass` (0x497F184) aims at it;
-nothing else recomputes it (only `SetLookAtTarget` and `Dismiss` call it). In 10250102 line 143's lead-in Kozue's gaze is
-set before she turns from 150° to 210°, so the first capture has her eyes on that old point (-37.5° from her new facing; the
-`frame` gives the angle from where she then stands, as the reader's look-at measures it), and the script sets it again
-before the second. A part's commands after its last text (all nine novel parts: the page cleared, the BGM stopped, a wait and
+`frame` (each character's place, turn and gaze). A gaze set by an angle stays on the point it was given ("Look-at"
+below): in 10250102 line 143's lead-in Kozue's gaze is set before she turns from 150° to 210°, so the first capture has her
+eyes on that old point (its `from`), and the script sets it again before the second. A part's commands after its last text (all nine novel parts: the page cleared, the BGM stopped, a wait and
 the fade to black, `ノベル終了`) run after that text's tap, as a lead-in does; they're the last line's `postEvents`, timed from
 the tap (left out until 2026-12-20, having no line to hold them). Until 2026-12-16 the build kept the texts as
 narration lines with no time between them (every line of a part at one timestamp, so `compare_story_youtube.py` couldn't
@@ -1286,6 +1283,26 @@ Unity's own humanoid look-at, ported in `src/engine/storyLookAt.ts`:
   - When `LookAtTarget != null` (character or position mode): calls
     `Animator.SetLookAtWeight(0.5, 0.1, 0.25, 0.25, 0.5)` (**spine, neck/head, and eyes move**) and
     `SetLookAtPosition(Lerp(lastLookAtPosition, setLookAtPosition, lookAtRatioForTarget))`.
+- **A gaze set by an angle stays on one point** (since 2026-12-21, #326). `SetLookAtAngle` (0x497DF88) stores
+  `CalculateLookAtPostionByAngle`'s world position (1 m along her facing at that moment, at `DistanceToEye` as her pose
+  has it then) and `OnIKPass` (0x497F184) aims at it every frame; nothing recomputes it as she moves or turns (its other
+  callers are `SetLookAtTarget` and `Dismiss`). Until 2026-12-21 the reader recomputed it every frame from where she stood,
+  so her eyes kept their angle to her body. In the scripts a character turns or moves after an angle gaze, without it being
+  given again, 7,279 times in 389 parts, and the gaze is often set while the previous pose still stands: 103 Episode 14
+  Part 8 line 33 sets Tsuzuri's while she's hidden and still seated (eye height 1.17 m, standing 1.53), so through lines
+  35–37 she looks down at Kozue, as in the recording (the reader had her looking level).
+  - The build gives each gaze its command's script `line`, and, before she moves or turns, keeps where she stood as `from`
+    (`pin_gaze`). `StoryLookAt.applyCommand` works the point out when the command changes (mode, value, time and `line`:
+    the same gaze given again is worked out again, as the game's is), from `from` if there is one, at the eye height her
+    pose has then. Reading in order that's the pose the game had (the line's own motion starts after its snapshot's gaze);
+    after a jump (or a line opened directly) the height comes from her first posed frame, the line's own pose (a model
+    just loaded is in its standing rest pose until then), so a gaze set over an older pose (Tsuzuri seated) comes out at
+    the line's pose's height there. The place a gaze is pinned from is the end of a move still running when it was set,
+    and a tilted character's point uses her yaw only, as the port always has (neither comes up in the cases checked). Parts built before 2026-12-21 have no `line`: their gaze is worked out when its value changes.
+  - `キャラ表示` (`CharaShowCommand.DoExecute` 0x4136390) calls `Dismiss` (0x497C5FC) before it places her: `Dismiss` moves
+    her to `OffScreenPosition` (100, 0, 0) (its class's `.cctor`, 0x497B5F4) and sets her point by angle 0 from there. Until
+    a gaze command she looks toward that point, 100 m along +x (the build's lookAt at a show has that `from`; 854 of
+    114,674 on-stage appearances, in 20 parts, have no gaze command since the show).
 - In `StageCanvas.tsx`, `char.lookAt.restore()` runs before `updateStoryMotion(char, dt)`, and
   `char.lookAt.apply(dt)` runs after `updateStoryMotion(char, dt)` and before `char.copyFaceBones?.()`.
 - **Unity's solver itself, measured** (2026-12-15): `SetLookAtWeight` / `SetLookAtPosition` are native, so

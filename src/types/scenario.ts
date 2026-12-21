@@ -138,6 +138,13 @@ export interface CharacterState {
     mode: string;
     value: number | [number, number, number] | string;
     duration?: number;
+    /** the script line of the command that set it (absent in parts built before 2026-12-21) */
+    line?: number;
+    /**
+     * A gaze by angle: where she stood when it was set (Unity position and rotation), when she has moved or turned since
+     * (or [キャラ表示]'s OffScreenPosition): the game's point stays where it was worked out (#326)
+     */
+    from?: { position: number[]; rotation: number[] };
   };
   blush: number;
   /** fade seconds of the [顔紅潮操作] that set `blush` (0 = the 0.1 s minimum) */
