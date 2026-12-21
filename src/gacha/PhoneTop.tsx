@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
 import { List, Menu, House, Volume2, VolumeX } from "lucide-react";
 import { assetUrl } from "../remoteAssets";
-import { bannerArt, topMedia, type GachaBanner, type GachaDetail } from "./catalog";
+import { bannerArt, type GachaBanner, type GachaDetail } from "./catalog";
+import { topMedia } from "./movieVariant";
 import { HeaderPill, PointsRoot, pointsRootHeight, SelectButton, TimePill, TopButton, type SelectButtonProps } from "./GameTop";
 import { gachaSound, useSoundOn } from "./sound";
 import { NOW_LOADING, useLoadingTask } from "./loading";
