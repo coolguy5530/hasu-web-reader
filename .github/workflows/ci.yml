@@ -40,6 +40,8 @@ jobs:
 
       - name: Karaoke timing tests
         run: node --experimental-strip-types --test src/live/karaoke.test.mjs src/live/karaokeFix.test.mjs
+      - name: Asset link tests (the CDN's prefix signatures)
+        run: node --experimental-strip-types --test src/assetSigning.test.mjs
 
       # viewers' fixes: the script applies them as the viewer previews them (shared cases); stdlib only, no uv needed
       - name: Karaoke fix script tests
