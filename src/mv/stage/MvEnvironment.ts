@@ -56,6 +56,8 @@ interface MaterialDef {
 
 interface StageJson {
   format: "pjsk-3d-stage/1";
+  /** the props' export (export_pjsk_mv_items.py): which prop each root is (MusicItems.ts's ItemInfo) */
+  items?: unknown[];
   materials: Record<string, MaterialDef>;
   nodes: { id: string; active?: boolean | number; rendererEnabled?: boolean | number }[];
   tracks?: Track[];
@@ -112,8 +114,11 @@ const USES_COLOR = new Set(
     "Default/Transparent", "Particle/ColorMap-Transparent", "Particle/Uber-Transparent", "Specular/Transparent",
   ].map((s) => `Sekai/Live/${s}`),
 );
-/** The stage shaders that ignore the mesh's vertex colour. */
-const NO_VERTEX_COLOR = /\/(Brightness\/(Billboard-Add|ColorMap|ColorMap-Add|LightMap|Monitor|RimDark-Add|SphereMap)|CameraProp\/|Default\/(Add|ColorMap-Add|Texture)|Flare\/|Particle\/Mesh\/Texture|Particle\/Uber-Opaque|Stage\/(ColorMap|Texture|LightMap-Reflection))$/;
+/**
+ * The stage shaders that ignore the mesh's vertex colour; and the character shaders (a prop's, Character/Toon:
+ * export_pjsk_mv_items.py), whose vertex colours are masks, not a tint (a guitar's blue channel 0 turned it green).
+ */
+const NO_VERTEX_COLOR = /\/Character\/|\/(Brightness\/(Billboard-Add|ColorMap|ColorMap-Add|LightMap|Monitor|RimDark-Add|SphereMap)|CameraProp\/|Default\/(Add|ColorMap-Add|Texture)|Flare\/|Particle\/Mesh\/Texture|Particle\/Uber-Opaque|Stage\/(ColorMap|Texture|LightMap-Reflection))$/;
 
 /**
  * The stage shaders' global light (Sekai/Live/Stage/*, Brightness/*, from shader/live's GLES programs): the
@@ -455,6 +460,8 @@ export interface MvEnvironment {
   lensFlares: LensFlares | null;
   /** Put the main camera's last finished frame (a copy of the canvas) on the imageType 0 monitors. */
   setMainFeed(texture: THREE.Texture | null): void;
+  /** the props' export's list of props (an items/ export only) */
+  items: unknown[] | null;
   dispose(): void;
 }
 
@@ -998,6 +1005,7 @@ export async function loadMvEnvironment(base: string, signal?: AbortSignal): Pro
   const tmp: number[] = [];
 
   return {
+    items: data.items ?? null,
     root,
     hasSubMonitors: monitors.some((m) => m.modes.has(1)),
     get wantsMainFeed() {

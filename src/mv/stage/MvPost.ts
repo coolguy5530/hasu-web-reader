@@ -137,7 +137,7 @@ uniform vec3 incidentColor;
 uniform vec4 incidentVector;
 uniform float bloomOn, bloomScreen, satAlpha, satAmount, satType;
 uniform sampler3D lutFront, lutBack;
-uniform vec2 lutWeights, lutWhole;
+uniform vec2 lutWeights, lutWhole, lutSizes;
 uniform vec4 frontPosition, backPosition;
 uniform float saturation;
 uniform vec3 brightColor, darkColor;
@@ -154,7 +154,8 @@ vec3 nativeSaturation(vec3 c, float s) {
     (.299 - s * .299) * c.r + (s * .413 + .587) * c.g + (.114 - s * .114) * c.b,
     (.299 - s * .3) * c.r + (.587 - s * .588) * c.g + (s * .886 + .114) * c.b);
 }
-vec3 grade(sampler3D lut, vec3 c) { return texture(lut, clamp(c, 0., 1.) * (15. / 16.) + .5 / 16.).rgb; }
+// a LUT of n texels a side, sampled at its texel centres
+vec3 grade(sampler3D lut, vec3 c, float n) { return texture(lut, clamp(c, 0., 1.) * ((n - 1.) / n) + .5 / n).rgb; }
 void main() {
   vec2 uv = deferDistortion > .5 ? vUv : distortPostUv(vUv);
   vec2 q = 2. * uv - 1.;
@@ -188,7 +189,7 @@ void main() {
   c = c * (1. - solarization) + (1. - c) * solarization;
   float fw = lutWeights.x * mix(spatial(p, frontPosition.xy, frontPosition.zw), 1., lutWhole.x);
   float bw = lutWeights.y * mix(spatial(p, backPosition.xy, backPosition.zw), 1., lutWhole.y);
-  c = mix(mix(c, grade(lutFront, c), fw), grade(lutBack, c), bw);
+  c = mix(mix(c, grade(lutFront, c, lutSizes.x), fw), grade(lutBack, c, lutSizes.y), bw);
   gl_FragColor = vec4(c, 1.);
 }`;
 
@@ -313,8 +314,14 @@ export async function loadMvPost(base: string, signal?: AbortSignal): Promise<Mv
     (data.luts ?? []).map(async (l) => {
       const res = await fetch(`${base}/${l.raw}`, { signal });
       if (!res.ok) return;
-      const tex = new THREE.Data3DTexture(new Uint8Array(await res.arrayBuffer()), l.width, l.height, l.depth);
+      // RGBA8 (16 a side), or RGBA16F half floats (32 a side: 0344, 0357, 0402, 0410, 0422, 0424, 0442, 0451, 0484,
+      // 2048; the Texture3D's graphics format 48), by the file's size
+      const buf = await res.arrayBuffer();
+      const half = buf.byteLength === l.width * l.height * l.depth * 8;
+      const tex = new THREE.Data3DTexture(half ? new Uint16Array(buf) : new Uint8Array(buf), l.width, l.height, l.depth);
       tex.format = THREE.RGBAFormat;
+      if (half) tex.type = THREE.HalfFloatType;
+      tex.userData.size = l.width;
       tex.minFilter = tex.magFilter = THREE.LinearFilter;
       tex.wrapS = tex.wrapT = tex.wrapR = THREE.ClampToEdgeWrapping;
       tex.unpackAlignment = 1;
@@ -342,6 +349,7 @@ export async function loadMvPost(base: string, signal?: AbortSignal): Promise<Mv
     const d = new Uint8Array(2 * 2 * 2 * 4);
     for (let z = 0; z < 2; z++) for (let y = 0; y < 2; y++) for (let x = 0; x < 2; x++) d.set([x * 255, y * 255, z * 255, 255], ((z * 2 + y) * 2 + x) * 4);
     const tex = new THREE.Data3DTexture(d, 2, 2, 2);
+    tex.userData.size = 2;
     tex.minFilter = tex.magFilter = THREE.LinearFilter;
     tex.needsUpdate = true;
     return tex;
@@ -450,6 +458,7 @@ export async function loadMvPost(base: string, signal?: AbortSignal): Promise<Mv
       lutFront: { value: identityLut },
       lutBack: { value: identityLut },
       lutWeights: { value: new THREE.Vector2() },
+      lutSizes: { value: new THREE.Vector2(2, 2) },
       lutWhole: { value: new THREE.Vector2(1, 1) },
       frontPosition: { value: new THREE.Vector4() },
       backPosition: { value: new THREE.Vector4() },
@@ -741,6 +750,7 @@ export async function loadMvPost(base: string, signal?: AbortSignal): Promise<Mv
       const front = entries[0], back = entries[1];
       u.lutFront.value = (front && luts.get(String(front.textureId))) ?? identityLut;
       u.lutBack.value = (back && luts.get(String(back.textureId))) ?? identityLut;
+      u.lutSizes.value.set((u.lutFront.value as THREE.Data3DTexture).userData.size ?? 2, (u.lutBack.value as THREE.Data3DTexture).userData.size ?? 2);
       u.lutWeights.value.set(front && luts.has(String(front.textureId)) ? front.weight : 0, back && luts.has(String(back.textureId)) ? back.weight : 0);
       u.lutWhole.value.set(front?.isWholeLut === false ? 0 : 1, back?.isWholeLut === false ? 0 : 1);
       u.frontPosition.value.set(...pos2(front?.lutPosition), ...pos2(front?.nonLutPosition));

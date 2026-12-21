@@ -4,7 +4,8 @@ the ported post player reads (`pjsk-mv-post/1`, src/mv/stage/MvPost.ts):
 
   <out>/post.json      fps, tracks (one per post-effect track and clip parameter: its value per frame, null where no
                        clip plays, and the clips' weights), the LUTs, the mesh flare textures, MusicVideoData.postEffectInfo
-  <out>/post/lut_*.bin the LutClips' Texture3Ds, raw RGBA8 (16 × 16 × 16)
+  <out>/post/lut_*.bin the LutClips' Texture3Ds, raw: RGBA8 (16 × 16 × 16), or RGBA16F half floats (32 × 32 × 32,
+                       graphics format 48: 10 MVs, e.g. 0402); MvPost.ts tells them apart by size
   <out>/post/*.webp    the mesh flare textures (lossless) (live_pv/model/mesh_flare_para/textures/<mv>: MeshFlareParaTexData's three)
 
 From the camera timeline (live_pv/timeline/<mv>/camera): every track whose class ends in "Track" except Animation, Group
@@ -188,9 +189,9 @@ def main() -> None:
                         ttx = tex.read_typetree()
                         raw = ttx.get("image data") or b""
                         raw = raw.encode("latin-1") if isinstance(raw, str) else bytes(raw)
-                        if len(raw) != ttx["m_Width"] * ttx["m_Height"] * ttx["m_Depth"] * 4:
-                            # streamed (m_StreamData) or not RGBA8: noted once, left out
-                            why = "streamed data" if ttx.get("m_StreamData", {}).get("path") else f"{len(raw)} bytes, not RGBA8"
+                        if len(raw) not in (ttx["m_Width"] * ttx["m_Height"] * ttx["m_Depth"] * k for k in (4, 8)):
+                            # streamed (m_StreamData), or neither RGBA8 nor RGBA16F: noted once, left out
+                            why = "streamed data" if ttx.get("m_StreamData", {}).get("path") else f"{len(raw)} bytes, not RGBA8 or RGBA16F"
                             notes.append(f"LUT {ttx['m_Name']}: {why}, not exported")
                             bad_luts.add(key)
                             continue
