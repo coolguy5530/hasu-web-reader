@@ -7,9 +7,10 @@ import { launchersOnThisDay, loadLaunchers } from "./gacha";
 /**
  * The front page's navigation (beta, docs/ui.md "Navigation"): the sections switch the page below in place (`?tab=`), and
  * the game's MENU button opens the game's home menu, whose boxes lead into the viewers.
- * - On a phone (below `md`), a bar flush with the screen's foot: Lives · Story · MENU · Gacha · SEKAI, each tab the game's
+ * - On a phone (below `md`), a bar flush with the screen's foot: Lives · Story · MENU · Gacha · Cards, each tab the game's
  *   line icon over a Poppins label (in the game's #65defc -> #938aff gradient when chosen, the icon as a mask in `muted`
- *   when not; the icons are scripts/export_home_tabs_ui.py's), MENU in the middle as in the game's footer.
+ *   when not; the icons are scripts/export_home_tabs_ui.py's), MENU in the middle as in the game's footer. Cards is a
+ *   link to the card collection (cards.html), not a tab; SEKAI is a tab on a wide screen only (the user, 2026-12-21).
  * - On a wide screen, the page's own header: the title, the five sections as text tabs, and MENU at its right.
  * The menu is the game's HomeMenu window (HeadFootCanvas/Footer/HomeMenu in the client's data.unity3d): スクールアイドル
  * コネクト (the lives), 活動記録 (the story), the gacha button with this day's picture, and the game's eight icon tiles (Collection: the 3D
@@ -34,8 +35,12 @@ type TabDef = (typeof ALL_TABS)[number];
 export type HomeTab = TabDef["id"];
 /** The character viewer, the gacha and the MV player are on the beta only (docs/beta.md), and so are their tabs */
 const HOME_TABS: readonly TabDef[] = __BETA__ ? ALL_TABS : ALL_TABS.filter((t) => t.id === "lives" || t.id === "story");
-/** The phone's bar has four tab slots around MENU: the 3D Viewer is the menu's Collection tile there */
-const BAR_TABS = HOME_TABS.filter((t) => t.id !== "characters");
+/**
+ * The phone's bar has four slots around MENU: the 3D Viewer is the menu's Collection tile there, and SEKAI gave its slot to
+ * the card collection's link (the user, 2026-12-21; beta only, as the cards are)
+ */
+const BAR_TABS = HOME_TABS.filter((t) => t.id !== "characters" && t.id !== "sekai");
+const BAR_CARDS = __BETA__;
 
 const isTab = (v: string | null): v is HomeTab => HOME_TABS.some((t) => t.id === v);
 
@@ -257,10 +262,15 @@ function MenuToggle({
 // ---------------------------------------------------------------------------------------------------------------------
 // The tabs
 
+/** Icons that aren't line icons (the gacha's card ticket, in colour): drawn as their shape in the gradient when chosen. */
+const SILHOUETTES = new Set<string>(["gacha"]);
+
 /** A tab's icon: the game's line icon in its gradient when chosen, else its shape in `muted` (the game's _gray twin; in light
  * mode its own #9cacb4) */
-function TabIcon({ id, on }: { id: HomeTab; on: boolean }) {
+function TabIcon({ id, on }: { id: HomeTab | "cards"; on: boolean }) {
   const icon = assetUrl(`${UI}/tab_icon_${id}.png`);
+  const mask = { mask: `url(${icon}) center / contain no-repeat`, WebkitMask: `url(${icon}) center / contain no-repeat` };
+  if (on && SILHOUETTES.has(id)) return <span aria-hidden className="h-[22px] w-7 bg-game-grad" style={mask} />;
   return on ? (
     <img src={icon} alt="" draggable={false} className="h-[22px] w-7 object-contain" />
   ) : (
@@ -293,9 +303,10 @@ export function PhoneTabBar({
   style?: CSSProperties;
 }) {
   const { list, onKeyDown } = useTabKeys(BAR_TABS, tab, onChange);
-  // MENU's slot in the middle (the third of five on the beta; the second of three where only Lives and Story are tabs)
-  const half = Math.ceil(BAR_TABS.length / 2);
-  const slots = BAR_TABS.length + 1;
+  // MENU's slot in the middle (the third of five on the beta, the Cards link the last; the second of three where only
+  // Lives and Story are tabs)
+  const half = Math.ceil((BAR_TABS.length + (BAR_CARDS ? 1 : 0)) / 2);
+  const slots = BAR_TABS.length + 1 + (BAR_CARDS ? 1 : 0);
   return (
     <nav
       aria-label="Sections"
@@ -334,6 +345,17 @@ export function PhoneTabBar({
         <div className="absolute inset-y-0" style={{ left: `${(100 * half) / slots}%`, width: `${100 / slots}%` }}>
           {menu}
         </div>
+        {BAR_CARDS && (
+          // the card collection, its own page (outside the tablist, as MENU is)
+          <a
+            href={`${BASE}cards.html`}
+            className={`absolute inset-y-0 flex flex-col items-center justify-center gap-1 ${FOCUS} focus-visible:-outline-offset-2`}
+            style={{ left: `${(100 * (slots - 1)) / slots}%`, width: `${100 / slots}%` }}
+          >
+            <TabIcon id="cards" on={false} />
+            <span className="font-poppins text-[10px] font-medium uppercase leading-none tracking-[0.02em] text-muted">Cards</span>
+          </a>
+        )}
       </div>
     </nav>
   );

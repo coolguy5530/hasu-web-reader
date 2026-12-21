@@ -175,10 +175,12 @@ the page (one set of ids for the panel's `aria-labelledby`):
 
 - **Phone** (below `md`): a bar fixed flush with the screen's foot, 56 px plus the home indicator's safe area (the game's
   footer is 160 of its 1080 units: 58 px on a 390 px phone), `ink` with the page's `line` along its top, no blur or
-  translucency. Five slots: Lives · Story · MENU · Gacha · SEKAI. Each tab is a line icon over a 10 px Poppins label, the
+  translucency. Five slots: Lives · Story · MENU · Gacha · Cards. Each tab is a line icon over a 10 px Poppins label, the
   chosen one in the game's #65defc → #938aff gradient, the others the same icon as a CSS mask over `muted` (the game's
-  `_gray` twins are #9cacb4). The 3D Viewer has no slot: the menu's Collection tile opens it (`?tab=characters` still opens
-  it on a phone too, with no tab lit). The page keeps 56 px + the safe area + 40 px clear at its foot so nothing ends under
+  `_gray` twins are #9cacb4). Cards is a link to the card collection (`cards.html`), not a tab, outside the tablist as MENU
+  is; it took SEKAI's slot (the user, 2026-12-21: "remove project sekai from the bottom tabs on mobile, and replace with
+  the card collection"). The 3D Viewer and SEKAI have no slot: the menu's Collection tile opens the viewer, and
+  `?tab=characters` / `?tab=sekai` still open their sections on a phone, with no tab lit. The page keeps 56 px + the safe area + 40 px clear at its foot so nothing ends under
   the bar, and `scroll-padding-bottom` keeps keyboard focus above it. The beta's feedback tab sits on the left edge at
   62 % of the height and clears the bar; dragged to its lowest (92 %) on a short phone it can reach it. The montage's
   controls are inside its frame and scroll with it.
@@ -189,8 +191,10 @@ the page (one set of ids for the panel's `aria-labelledby`):
 
 The tab icons are the game's own line icons (the game has none for these sections, so they're its nearest in the style of
 its ARCHIVES screen's `ui_idolmeet_tab_icon_*`): the With×STATION tab's video camera (lives), the home menu's collection
-notebook (story), the collection screen's school-idol star (characters) and card list (gacha), and the MUSIC VIDEO tab's
-note (SEKAI), cut from their labels by `scripts/export_home_tabs_ui.py`. The open tab is in the address
+notebook (story), the collection screen's school-idol star (characters) and card list (Cards; the Gacha tab's until
+2026-12-21), the gacha screen's card ticket for Gacha (the game has no gacha line icon; in colour, so it's drawn as its
+shape in the gradient when chosen; the user's pick, 2026-12-21), and the MUSIC VIDEO tab's note (SEKAI), cut from their
+labels by `scripts/export_home_tabs_ui.py`. The open tab is in the address
 (`?tab=lives|story|characters|gacha|sekai`, replaced, not pushed, so Back leaves the page); without it, Lives, for everyone
 (the user, 2026-12-20: not Story for someone part-way through a part). The arrow keys, Home and End move between tabs
 (WAI-ARIA tabs, automatic activation); MENU is outside the tablist (it isn't a tab). A tab picked once the page has
