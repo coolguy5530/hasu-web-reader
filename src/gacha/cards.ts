@@ -1,5 +1,6 @@
 import { dataUrl } from "../remoteAssets";
 import type { LimitedType } from "./catalog";
+import { urGetMovie } from "./movieVariant";
 
 /**
  * Every card series (public/data/cards.json, scripts/build_gacha_catalog.py), for the card viewer (cards.html) and the
@@ -65,7 +66,8 @@ export function loadCards(): Promise<CardsFile> {
 
 export const fullArt = (cardId: number) => `/assets/gacha/card-full/${cardId}.webp`;
 export const homeMovie = (cardId: number) => `/assets/gacha/ur-home/${cardId}.mp4`;
-export const getMovie = (series: number, part: "in" | "loop") => `/assets/gacha/ur-get/${series}_${part}.mp4`;
+/** a UR card's get movie, in the copy this visitor gets (movieVariant.ts) */
+export const getMovie = (series: number, part: "in" | "loop") => urGetMovie(series, part);
 export const thumb = (series: number | string) => `/assets/gacha/card/${series}.webp`;
 /** the same art after training (the series' last card), as the game's card list shows a card at its training stage */
 export const thumbTrained = (series: number | string) => `/assets/gacha/card/${series}_after.webp`;

@@ -17,6 +17,9 @@ picture_gacha_top_1050510 and picture_ur_get_1031501_in, checked 2026-12-18; the
 it's dropped. Each is re-encoded H.264 High at WIDTH px wide, CRF CRF capped at MAXRATE, a keyframe every 2 s,
 +faststart (a phone starts playing before the file is down); every ffmpeg call bounded by -t and -fs (a runaway
 output once filled the disk). Their first frames are black, so no poster is made.
+`--variant small` writes the phones' copies of the top and UR get movies (the user's call, 2026-12-20, from a side-by-side
+of four settings): 540 px wide at CRF 34 (the same 1.2M cap the approved samples had) -> gacha/top-movie-sm/ and
+gacha/ur-get-sm/, about half the size (1453 -> 734 MB); src/gacha/movieVariant.ts picks which a visitor gets.
 
 Usage (sandbox off for ffmpeg):
   uv run --group data python -I scripts/export_gacha_movies.py --set top urget [--only 1050323 1051901] [--width 720]
@@ -103,12 +106,19 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--set", nargs="+", dest="sets", choices=["top", "urget", "urhome", "urtraining"], required=True)
     ap.add_argument("--only", nargs="*", help="just the outputs whose path contains one of these")
-    ap.add_argument("--width", type=int, default=720)
-    ap.add_argument("--crf", type=int, default=30)
+    ap.add_argument("--variant", choices=["full", "small"], default="full",
+                    help="small: the phones' copies (540 px, CRF 34) into top-movie-sm/ and ur-get-sm/ (top and urget only)")
+    ap.add_argument("--width", type=int, default=None, help="default 720 (540 for --variant small)")
+    ap.add_argument("--crf", type=int, default=None, help="default 30 (34 for --variant small)")
     ap.add_argument("--maxrate", default="1.2M")
     ap.add_argument("--out", type=Path, default=OUT)
     ap.add_argument("--raw-dir", type=Path, default=RAW_DIR, help="where to extract raw files that RAW_DIR doesn't have")
     args = ap.parse_args()
+    small = args.variant == "small"
+    if small and not set(args.sets) <= {"top", "urget"}:
+        ap.error("--variant small is for --set top and urget")
+    args.width = (540 if small else 720) if args.width is None else args.width
+    args.crf = (34 if small else 30) if args.crf is None else args.crf
 
     jobs = [(label, rel) for s in args.sets for label, rel in labels(s) if not args.only or any(o in rel for o in args.only)]
     paths = extract([label for label, _ in jobs], args.raw_dir)
@@ -126,7 +136,8 @@ def main() -> None:
             fps_n, fps_d = vinfo["framerate_n"], vinfo["framerate_d"]
             w, h = vinfo["disp_width"], vinfo["disp_height"]
             duration = vinfo["total_frames"] * fps_d / fps_n
-            dest = args.out / f"{rel}.mp4"
+            folder, name = rel.split("/", 1)
+            dest = args.out / (f"{folder}-sm/{name}.mp4" if small else f"{rel}.mp4")
             dest.parent.mkdir(parents=True, exist_ok=True)
             out_w = min(args.width, w)
             cmd = ["-r", f"{fps_n}/{fps_d}", "-f", "h264", "-i", str(video), "-map", "0:v:0", "-an",
@@ -139,7 +150,7 @@ def main() -> None:
         total_in += src.stat().st_size
         total_out += dest.stat().st_size
         print(f"{label}: {w}x{h} {duration:.1f} s {fps_n / fps_d:.2f} fps "
-              f"{src.stat().st_size / 1e6:.1f} MB -> {rel}.mp4 {dest.stat().st_size / 1e6:.2f} MB")
+              f"{src.stat().st_size / 1e6:.1f} MB -> {dest.relative_to(args.out)} {dest.stat().st_size / 1e6:.2f} MB")
     if total_in:
         print(f"{total_in / 1e6:.0f} MB in, {total_out / 1e6:.0f} MB out ({total_out / total_in:.0%})")
 

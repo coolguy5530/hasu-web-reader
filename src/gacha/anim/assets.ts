@@ -8,6 +8,7 @@ import { loadResultAnim } from "../resultAnim";
 import type { PulledCard } from "../state";
 import type { ParticlesJson } from "./scene";
 import type { SceneJson } from "./timeline";
+import { urGetMovie } from "../movieVariant";
 
 /**
  * What the pull animation loads, and when (#156, docs/gacha.md "Loading"), after Project SEKAI's and Link! Like!'s
@@ -66,7 +67,8 @@ export const cardFace = fullArt;
 export const CARD_FULL = { w: 1728, h: 1120, ppu: 100 };
 export const effectBgName = (ebg: number) => `image_gacha_effect_bg_${String(ebg).padStart(5, "0")}`;
 export const cardInfoName = (chara: number, frame: string) => `image_gacha_cardinfo_${chara}_${frame.slice(0, 2)}`;
-export const urMovie = (series: number, part: "in" | "loop") => `/assets/gacha/ur-get/${series}_${part}.mp4`;
+/** in the copy this visitor gets (movieVariant.ts) */
+export const urMovie = (series: number, part: "in" | "loop") => urGetMovie(series, part);
 
 const warmed = new Set<string>();
 /** Fetch images into the browser's cache (the texture loader and <img> then find them there). */
