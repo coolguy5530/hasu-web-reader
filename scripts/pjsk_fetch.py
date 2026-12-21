@@ -156,6 +156,8 @@ def main() -> None:
     ap.add_argument("--asset-version", help="default: latest in sekai-master-db-en-diff versions.json")
     ap.add_argument("--asset-hash")
     ap.add_argument("--no-deps", action="store_true", help="get: skip the dependency closure")
+    ap.add_argument("--recheck-jp", action="store_true",
+                    help="get: a bundle held from the JP CDN is asked of EN again, and replaced (and unmarked) once EN serves it")
     ap.add_argument("--region", choices=["auto", "en", "jp"], default="auto",
                     help="get: auto (default) asks the EN CDN and the JP one for what EN refuses (403: songs not yet on EN); "
                          "master: auto adds the JP tables' rows the EN ones lack")
@@ -216,6 +218,10 @@ def main() -> None:
     cdn = Cdn(a.asset_version, a.asset_hash, "jp" if a.region == "jp" else "en")
     print(f"asset version {cdn.asset_version}")
     jp: Cdn | None = cdn if a.region == "jp" else None
+    # the bundles held from the JP CDN (songs not yet on EN): bundles/.jp-sourced.json, so a later run can tell when EN
+    # has them (--recheck-jp, pjsk_mv_ingest.py re-exports those MVs from EN's)
+    registry_path = a.out / "bundles" / ".jp-sourced.json"
+    jp_sourced: set[str] = set(json.loads(registry_path.read_text())) if registry_path.exists() else set()
     todo = [n.rstrip("/") for n in a.args]  # mirror folder names (trailing "/") work as bundle names
     seen: set[str] = set()
     while todo:
@@ -224,7 +230,15 @@ def main() -> None:
             continue
         seen.add(name)
         dest = a.out / "bundles" / name
-        if dest.exists():
+        if dest.exists() and a.recheck_jp and name in jp_sourced and a.region != "jp":
+            try:
+                blob = cdn.bundle(name)
+                dest.write_bytes(blob)
+                jp_sourced.discard(name)
+                print(f"  {name}: now on EN, replaced  {len(blob) / 1e6:.2f} MB")
+            except requests.HTTPError:
+                blob = dest.read_bytes()  # still JP only
+        elif dest.exists():
             blob = dest.read_bytes()
         else:
             try:
@@ -237,15 +251,20 @@ def main() -> None:
                 try:
                     jp = jp or Cdn(region="jp")
                     blob = jp.bundle(name)
+                    jp_sourced.add(name)
                     print(f"  {name}: from the JP CDN ({jp.asset_version})")
                 except requests.HTTPError as e2:
                     print(f"  {name}: {e.response.status_code} (EN), {e2.response.status_code} (JP)")
                     continue
             dest.parent.mkdir(parents=True, exist_ok=True)
             dest.write_bytes(blob)
+            if a.region == "jp":
+                jp_sourced.add(name)
             print(f"  {name}  {len(blob) / 1e6:.2f} MB")
         if not a.no_deps:
             todo += bundle_dependencies(blob)
+    registry_path.parent.mkdir(parents=True, exist_ok=True)
+    registry_path.write_text(json.dumps(sorted(jp_sourced), indent=0))
 
 
 if __name__ == "__main__":
