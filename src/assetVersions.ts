@@ -2391,7 +2391,7 @@ export const ASSET_VERSIONS: Record<string, string> = {
   "story/backgrounds": "690c4b59",
   "story/backgrounds/thumbs": "8ebc6365",
   "story/movies": "931ffb8a",
-  "story/novel": "a390d3ce",
+  "story/novel": "4b9d1743",
   "story/reverb": "a03e954c",
   "story/scene": "3df71150",
   "story/stills": "d1ebbc65",

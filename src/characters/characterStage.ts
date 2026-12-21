@@ -2097,6 +2097,10 @@ export class CharacterStage {
 
   private tick = (now: number) => {
     this.raf = requestAnimationFrame(this.tick);
+    if (this.clip) {
+      this.last = now; // a clip being recorded drives the stage (beginClip)
+      return;
+    }
     const frameS = (now - this.last) / 1000;
     const dt = Math.min(0.1, frameS);
     this.last = now;
@@ -2277,6 +2281,234 @@ export class CharacterStage {
     } finally {
       hidden.forEach((o, i) => (o.visible = was[i]));
     }
+  }
+
+  // ---------------------------------------------------------------- the lens, turnarounds and clips (saveTools.tsx)
+
+  /**
+   * The lens; `keepSize`: she stays the same size on the screen (a dolly zoom). The camera moves along its line to the
+   * view's target so that the target's distance times tan(half the field of view) stays, which is what a shot's fit
+   * works out (frame: the distance goes as 1 / tan), so a framed shot stays framed. A long lens can take the camera
+   * past the orbit's furthest (a phone's full shot at 200 mm is 36 m out): that goes out with it, within the far plane.
+   */
+  setLens(fov: number, keepSize: boolean) {
+    if (keepSize && !this.fanCamOn) {
+      const offset = this.camera.position.clone().sub(this.controls.target);
+      const d = offset.length();
+      const k = Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2)) / Math.tan(THREE.MathUtils.degToRad(fov / 2));
+      const next = THREE.MathUtils.clamp(d * k, this.controls.minDistance, this.camera.far * 0.8);
+      this.controls.maxDistance = Math.max(this.controls.maxDistance, next);
+      if (d > 1e-6) this.camera.position.copy(this.controls.target).addScaledVector(offset, next / d);
+      this.controls.update();
+    }
+    this.setFov(fov);
+  }
+
+  /**
+   * The chosen member from each of `azimuths` (degrees round her from her front, to the viewer's right, as the angles'),
+   * level, full body, all from one distance so she's the same size in each, through a `fov` lens: `w` x `h` px each,
+   * drawn over black and over white (unmatte them for see-through pictures); `room`: that much more round her than a
+   * Full body shot's box. The others on the stage, the picture, the room and the controls are left out; the view is
+   * put back after.
+   */
+  renderTurnaround(azimuths: number[], w: number, h: number, fov: number, room = 1): { black: ImageData; white: ImageData }[] {
+    const s = this.current;
+    if (!s || this.clip) return [];
+    const box = this.shotBox(s, "full", true);
+    const facing = this.facing(s, true);
+    const right = new THREE.Vector3().crossVectors(new THREE.Vector3(0, 1, 0), facing).normalize();
+    const dirOf = (az: number) => {
+      const a = THREE.MathUtils.degToRad(az);
+      return facing.clone().multiplyScalar(Math.cos(a)).addScaledVector(right, Math.sin(a));
+    };
+    // how wide she is from each side: her outermost bones across the view, plus a hand's or a sleeve's room
+    const points = ["Head", "Hips", "LeftHand", "RightHand", "LeftLowerArm", "RightLowerArm", "LeftFoot", "RightFoot", "LeftToes", "RightToes"]
+      .map((b) => this.bonePoint(s, b, true))
+      .filter((p): p is THREE.Vector3 => !!p);
+    let halfW = box.width / 2;
+    for (const az of azimuths) {
+      const across = new THREE.Vector3().crossVectors(new THREE.Vector3(0, 1, 0), dirOf(az)).normalize();
+      for (const p of points) halfW = Math.max(halfW, Math.abs(p.clone().sub(box.center).dot(across)) + 0.15);
+    }
+    const tanV = Math.tan(THREE.MathUtils.degToRad(fov / 2));
+    const dist = room * Math.max(box.height / 2 / tanV, halfW / (tanV * (w / h)));
+
+    const r = this.renderer;
+    const cam = this.camera;
+    const saved = {
+      size: r.getSize(new THREE.Vector2()), ratio: r.getPixelRatio(), position: cam.position.clone(), quaternion: cam.quaternion.clone(),
+      up: cam.up.clone(), fov: cam.fov, aspect: cam.aspect, view: cam.view?.enabled ? { ...cam.view } : null,
+    };
+    const others = this.actors.filter((a) => a !== this.sel);
+    const wasShown = others.map((a) => [a.stand.visible, a.shadow.visible] as const);
+    const grab = document.createElement("canvas").getContext("2d", { willReadFrequently: true })!;
+    grab.canvas.width = w;
+    grab.canvas.height = h;
+    const out: { black: ImageData; white: ImageData }[] = [];
+    try {
+      for (const a of others) a.stand.visible = a.shadow.visible = false;
+      r.setPixelRatio(1);
+      r.setSize(w, h, false);
+      cam.clearViewOffset();
+      cam.fov = fov;
+      cam.aspect = w / h;
+      cam.updateProjectionMatrix();
+      // the camera in the floor's frame (a tilted floor's sheet is drawn square to it)
+      cam.up.copy(this.ground.localToWorld(new THREE.Vector3(0, 1, 0)).sub(this.ground.localToWorld(new THREE.Vector3())).normalize());
+      const center = this.fromGround(box.center.clone());
+      for (const az of azimuths) {
+        cam.position.copy(this.fromGround(box.center.clone().addScaledVector(dirOf(az), dist)));
+        cam.lookAt(center);
+        cam.updateMatrixWorld();
+        const shot = (matte: "black" | "white") => {
+          this.renderOnce({ matte });
+          grab.clearRect(0, 0, w, h);
+          grab.drawImage(r.domElement, 0, 0);
+          return grab.getImageData(0, 0, w, h);
+        };
+        out.push({ black: shot("black"), white: shot("white") });
+      }
+    } finally {
+      others.forEach((a, i) => ([a.stand.visible, a.shadow.visible] = wasShown[i]));
+      cam.position.copy(saved.position);
+      cam.quaternion.copy(saved.quaternion);
+      cam.up.copy(saved.up);
+      cam.fov = saved.fov;
+      cam.aspect = saved.aspect;
+      if (saved.view) cam.setViewOffset(saved.view.fullWidth, saved.view.fullHeight, saved.view.offsetX, saved.view.offsetY, saved.view.width, saved.view.height);
+      cam.updateProjectionMatrix();
+      r.setPixelRatio(saved.ratio);
+      r.setSize(saved.size.x, saved.size.y, false);
+      this.dirty = true;
+      this.draw();
+    }
+    return out;
+  }
+
+  /** A clip is being recorded (beginClip): the frame loop leaves the stage to it. */
+  private clip: {
+    camera: { position: THREE.Vector3; target: THREE.Vector3 }; play: boolean; repeat: boolean; checkered: boolean;
+    clocks: Map<Actor, { time: number; run: number }>; first: boolean;
+    /** What a turn goes round: the chosen member's hips when the clip began. */
+    pivot: THREE.Vector3;
+  } | null = null;
+
+  /**
+   * What a clip of the stage can be (recordClip.ts): the clock member's loop (a story motion's @l, from the end of its
+   * @a, which Repeat goes round), or for a performance the song and where its playhead is.
+   */
+  get clipSource(): { kind: "story"; start: number; length: number } | { kind: "live"; at: number; length: number } | null {
+    const a = this.clockActor;
+    const src = a.source;
+    if (!src || !a.current) return null;
+    if (src.kind === "live") return { kind: "live", at: a.time, length: src.perf.duration };
+    return { kind: "story", start: src.clock.intro, length: src.clock.cycle };
+  }
+
+  /**
+   * Record a clip (recordClip.ts): the frame loop stops posing and drawing, and clipFrame draws each frame; `play`:
+   * the clocks clipFrame isn't given run on (else they hold). endClip puts the clocks, the camera and the loop back.
+   */
+  beginClip(play: boolean) {
+    if (this.clip) return;
+    this.clip = {
+      camera: { position: this.camera.position.clone(), target: this.controls.target.clone() },
+      play, repeat: this.repeat, checkered: this.checkered,
+      clocks: new Map(this.actors.map((a) => [a, { time: a.time, run: a.run }])),
+      first: true,
+      pivot: (this.current && boneNode(this.current, "Hips")?.getWorldPosition(new THREE.Vector3())) || this.controls.target.clone(),
+    };
+    this.repeat = true;
+    // a video has no see-through: the stage's plain colour rather than the checkerboard
+    this.checkered = false;
+  }
+
+  /**
+   * A clip's frame: `at` puts the clock member's clock there (a story loop's time, a performance's song time; null: it
+   * runs on as the others do), every other clock moves on by `dt` if the clip plays them, the cloth steps by
+   * `dt`, the view turns `turn` radians round her (about the floor's up through her hips; null: it stays, or slides
+   * after a dancing performer as playing does), and the frame is drawn as Save draws one. `region` (CSS px of the
+   * canvas): the part of the view the clip is of.
+   */
+  clipFrame(at: number | null, dt: number, turn: number | null, region: { x: number; y: number; w: number; h: number } | null) {
+    const c = this.clip;
+    if (!c) return;
+    const first = c.first;
+    c.first = false;
+    const clockA = this.clockActor;
+    for (const a of this.actors) {
+      const m = a.current;
+      let step = 0;
+      if (a === clockA && at !== null) {
+        this.setClockOf(a, at);
+        step = dt;
+      } else if (c.play) {
+        // (a performance is danced alone, so only story clocks run here)
+        step = this.advance(a, dt, dt) ?? 0;
+      }
+      if (!m) continue;
+      if (first) this.runClothUpTo(a, m, a.run);
+      else {
+        this.pose(a, m, a.run);
+        m.cloth?.update(step);
+      }
+    }
+    const s = this.current;
+    if (this.fanCamOn && s) this.fanCamStep(s, first ? 0 : dt);
+    else if (turn !== null) {
+      // the camera and its target both go round her, so she stays where she was in the picture as it turns
+      const up = this.ground.localToWorld(new THREE.Vector3(0, 1, 0)).sub(this.ground.localToWorld(new THREE.Vector3())).normalize();
+      const round = (v: THREE.Vector3) => v.clone().sub(c.pivot).applyAxisAngle(up, turn).add(c.pivot);
+      this.controls.target.copy(round(c.camera.target));
+      this.camera.position.copy(round(c.camera.position));
+      this.camera.lookAt(this.controls.target);
+    } else if (s && this.framed && (this.framed.shot === "all" ? this.actors.some((a) => a.source?.kind === "live") : this.source?.kind === "live")) this.followHer(dt);
+    this.clipRegion(region);
+    this.renderOnce();
+  }
+
+  /** Is the clock member's performance posed at song time t (its chunks in)? Asks for them if not. */
+  clipReady(t: number): boolean {
+    const a = this.clockActor;
+    const m = a.current;
+    if (a.source?.kind !== "live" || !m) return true;
+    this.pose(a, m, t);
+    return !a.livePending;
+  }
+
+  /** The camera's picture narrowed to `region` of the canvas (CSS px), the fan cam's window onto its frame kept. */
+  private clipRegion(r: { x: number; y: number; w: number; h: number } | null) {
+    const cw = this.container.clientWidth || 1;
+    const ch = this.container.clientHeight || 1;
+    const box = r ?? { x: 0, y: 0, w: cw, h: ch };
+    const v = this.fanCamOn && this.camera.view?.enabled ? { ...this.camera.view } : null;
+    if (v) this.camera.setViewOffset(v.fullWidth, v.fullHeight, v.offsetX + box.x, v.offsetY + box.y, box.w, box.h);
+    else {
+      this.camera.aspect = cw / ch;
+      this.camera.setViewOffset(cw, ch, box.x, box.y, box.w, box.h);
+    }
+  }
+
+  endClip() {
+    const c = this.clip;
+    if (!c) return;
+    this.clip = null;
+    this.repeat = c.repeat;
+    this.checkered = c.checkered;
+    for (const [a, t] of c.clocks) {
+      if (!this.actors.includes(a)) continue;
+      a.time = t.time;
+      a.run = t.run;
+      if (a.current) this.runClothUpTo(a, a.current, a.run);
+    }
+    if (!this.fanCamOn) {
+      this.camera.position.copy(c.camera.position);
+      this.controls.target.copy(c.camera.target);
+      this.camera.lookAt(this.controls.target);
+      this.camera.clearViewOffset();
+    }
+    this.resize();
+    this.emitTime();
   }
 }
 

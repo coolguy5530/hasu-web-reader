@@ -277,9 +277,10 @@ Other sessions have these. Check before starting something that overlaps.
   2026-12-19; line up, Everyone shot, lock places and lives danced by several (each her own part in the recording's
   formation, one audio) built 2026-12-21; a member who didn't perform in the live takes the first free part (the
   user's pick, 2026-12-21). Built 2026-12-21 too: members in each other's outfits (the Outfit window's "whose" filter),
-  favourites and saved looks, undo / redo of the stage's states (not of the view). Not built yet: light presets (Photo
-  Studio's); a turnaround sheet; recording a video or GIF (a loop or a full turn); voice lines where we have them; Edit pose
-  (inside the AnimationMixer); "keep the size" when changing the lens; framing to the picture's shape in Save. #151
+  favourites and saved looks, undo / redo of the stage's states (not of the view), Save PNG with a line, a turnaround
+  sheet, MP4 / GIF clips (a loop, a song stretch, a full turn), Keep her size for the lens. Not built yet: light presets
+  (Photo Studio's); voice lines where we have them; Edit pose (inside the AnimationMixer); framing to the picture's
+  shape in Save. #151
   (Photo Studio) shares the shot and angle ideas: whichever comes next should reuse `CharacterStage.frame`'s box.
 - **Any motion on anyone, what's left** (#161; built 2026-12-17: story motions (no props: none is linked to a motion), Fes×LIVE / With×MEETS
   performances on any body with hand IK, moving and turning her; Fes×LIVE / With×MEETS tabs, a slider per song, a
@@ -296,11 +297,6 @@ Other sessions have these. Check before starting something that overlaps.
   pieces (152, 222, 295, 123, 156, 117, 118, 260, 232, 234): the nearest-open-floor search (`openFloor`, 2026-12-20)
   might bring the first four back. 31 (八重咲ステージ_with用) and the concert stages need the live viewer's lightbake
   materials and stage lighting (`LiveStage`, stageLighting.ts), not the room loader. Not built.
-- **Save PNG "with a line"** (#161, asked 2026-12-18; idea from AkaakuHub/llll-view, read that day): an option to draw a
-  story line and the speaker's name over the saved picture, in outlined text as llll-view's
-  `frontend/src/components/page/StoryViewerPage/StoryBackgroundCanvas.tsx` draws its story frames (1920 x 1080, the line
-  in Klee One 52 px and the name 38 px, a dark outline of 16 shadow directions at radii 3 to 0.5 px). Which font and
-  layout the game's own message window uses should come from the game's UI data, not from llll-view. Not built.
 - **Front-page entry** (#161, 2026-12-18): the Members row after Story (`src/home/members.tsx`, docs/ui.md "Front
   page"), each select card opening the viewer on her (`?who=<letter>`); it replaced the footer's "The cast in 3D"
   link. On `agents/p2-161` with the viewer, so it reaches `main` with it. Her name under the card opens a menu of her
