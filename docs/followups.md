@@ -277,8 +277,8 @@ Other sessions have these. Check before starting something that overlaps.
   2026-12-19; left: line up, frame everyone, lock places; then phase 4, lives with
   several members (each dancing her part to one audio; the user put it after phase 3). Scoped, not built: members in
   each other's costumes (the head & hair graft, `outfit+head`, already renders in this viewer and its links: the Outfit
-  window needs an "anyone's" filter; her height and build stay the costume owner's, and anything modelled onto the
-  costume, hats, ornaments, comes with it). Not built yet: light presets (Photo Studio's); a turnaround sheet; recording a video
+  window needs an "anyone's" filter; she stands at the head's height since 2026-12-20, her build stays the costume
+  owner's, and anything modelled onto the costume, hats, ornaments, comes with it). Not built yet: light presets (Photo Studio's); a turnaround sheet; recording a video
   or GIF (a loop or a full turn); voice lines where we have them; saved looks and favourites; undo / redo; Edit pose
   (inside the AnimationMixer); "keep the size" when changing the lens; framing to the picture's shape in Save. #151
   (Photo Studio) shares the shot and angle ideas: whichever comes next should reuse `CharacterStage.frame`'s box.
@@ -294,7 +294,7 @@ Other sessions have these. Check before starting something that overlaps.
   that.
 - **More 3D sets for the character viewer** (#161, after the With×MEETS rooms, 2026-12-18): the story's sets are in
   (77, 2026-12-20, `docs/live-viewer.md` "Rooms"); 10 are left out for want of a spot with a backdrop or for being
-  pieces (152, 222, 295, 123, 156, 117, 118, 260, 232, 234): the nearest-open-floor search (`findFloor`, 2026-12-20)
+  pieces (152, 222, 295, 123, 156, 117, 118, 260, 232, 234): the nearest-open-floor search (`openFloor`, 2026-12-20)
   might bring the first four back. 31 (八重咲ステージ_with用) and the concert stages need the live viewer's lightbake
   materials and stage lighting (`LiveStage`, stageLighting.ts), not the room loader. Not built.
 - **Save PNG "with a line"** (#161, asked 2026-12-18; idea from AkaakuHub/llll-view, read that day): an option to draw a
