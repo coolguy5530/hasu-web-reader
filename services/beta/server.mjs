@@ -19,6 +19,9 @@ export const BETA_COOKIE = "hasu_beta";
 /** How long an invite lets a browser in: a beta's length, so a tester taps their link once per browser. */
 export const BETA_SESSION_SECONDS = 90 * 24 * 3600;
 const TESTERS_TTL_MS = 60_000;
+const TAB_END_MAX_BODY = 2048;
+/** How a page ended without closing (src/beta/early.ts): killed (on screen: out of memory, a crash), killed-hidden, discarded. */
+const TAB_END_HOWS = new Set(["killed", "killed-hidden", "discarded"]);
 const FEEDBACK_MAX_BODY = 4_000_000; // JSON with a base64 JPEG (the page sends at most 1600 px, about 300 KB)
 const SCREENSHOT_MAX_BYTES = 2_500_000;
 const PER_TESTER_PER_DAY = 30;
@@ -136,6 +139,29 @@ export function createBetaHandler({ sessionSecret, storage, store, clock = () =>
   }
 
   const caps = createCaps({ clock });
+  // (a tab that keeps crashing reports each time: at most this many a day, the logs are for finding out where)
+  const tabEndCaps = createCaps({ perTester: 50, all: 500, clock });
+
+  /**
+   * A beta page that ended without closing (out of memory, a crash, the browser discarding it), reported by the next page
+   * in the same tab (src/beta/early.ts): logged as a `beta-tab-end` WARNING, which hasu-admin's Events tab shows. The beta
+   * sends no load reports (they'd count testers in the real site's Loads), so this is where its crashes are seen.
+   */
+  async function tabEnd(req, res, tester) {
+    const body = await readJsonBody(req, TAB_END_MAX_BODY);
+    if (!body || typeof body !== "object" || !TAB_END_HOWS.has(body.how)) return send(res, 400, { error: "bad report" });
+    if (!tabEndCaps.take(tester.id)) return send(res, 429, { error: "too many" });
+    const num = (v, max) => (typeof v === "number" && Number.isFinite(v) ? Math.max(0, Math.min(max, Math.round(v))) : null);
+    const page = str(body.page, 300);
+    log("WARNING", `beta page ended without closing (${body.how}): ${page}`, {
+      event: "beta-tab-end", tester: tester.name, how: body.how, page,
+      // the story part or live, line reached and parts opened (src/tabEnds.ts)
+      id: str(body.id, 80) || null, line: num(body.line, 1e5), parts: num(body.parts, 1e4),
+      ranS: num(body.ranS, 7 * 86400), gapS: num(body.gapS, 30 * 86400), heapMB: num(body.heapMB, 1e6),
+      build: str(body.build, 40), ua: str(req.headers["user-agent"], 200),
+    });
+    return send(res, 200, {});
+  }
 
   async function invitePage(req, res, message, status = 200) {
     const body = (await readFile(join(PUBLIC_DIR, "invite.html"), "utf8")).replace("%MESSAGE%", message);
@@ -234,6 +260,10 @@ export function createBetaHandler({ sessionSecret, storage, store, clock = () =>
       if (path.startsWith("/api/")) {
         if (!tester) return send(res, 401, { error: "open your invite link" });
         if (req.method === "GET" && path === "/api/me") return send(res, 200, { name: tester.name });
+        if (req.method === "POST" && path === "/api/tab-end") {
+          if (!sameOriginJson(req)) return send(res, 403, { error: "bad request origin" });
+          return await tabEnd(req, res, tester);
+        }
         if (req.method === "POST" && path === "/api/feedback") {
           if (!sameOriginJson(req)) return send(res, 403, { error: "bad request origin" });
           return await feedback(req, res, tester);
