@@ -449,6 +449,23 @@ SR's 18; LR streamers, pattern and backdrop textures), their own card-open burst
 `out_lr`), card back in the pack's ring (`card_set_back_sprite_lr`) and frames (`image_card_frame_small_07_*`), and get
 movies for all 9.
 
+An LR pull checked against footage on 2026-12-20 (`youtube.com/watch?v=mq9a6MjE15s` at 19:42, found by the user: a 10-pull
+on 1050320 102ND LEGENDARY COLLECTION -Shades of Stars- whose first card is the LR 1022702 Sparkly Spot/102, 夕霧綴理,
+DOLLCHESTRA). The same pull forced in the simulator (the slot draws pinned through `crypto.getRandomValues`; the
+scripts and frames are local scratch in `.inspect-tmp/gacha156/lr-verify/`, not committed) plays the same sequence: the
+pack tears into a cyan flash, the LR card-open burst (cyan and yellow panels in a ring on white), the card back on dark
+with pink petals, the black screen with the DOLLCHESTRA logo, then the get movie, its frames matching ours at
+real-time speed, and no card info over it (1022702's `CardInfoDisplayStartTimeSeconds` is 70.5 s into the movie; the
+footage taps on about 30 s into it); then R cards on pale blue, SR on warm orange, and the result. Timed from the
+cyan flash, game / ours: the formed burst ring ≤ +1.6 s / +2.4 s, the card back +3.7 / +3.4, the logo fully on
+≤ +6.6 / +7.0 (ours after a black stretch the footage's held frame can't show or rule out), the movie about +10.8 by
+frame matching / +11.3 (the start voice, 5.0 s from the marker at 2.833 s, ends the cut-in). The footage holds each
+frame for 1.5–3 s and two of its times are only upper bounds, so the check can't rule out ours being up to about a
+second late around the burst and the logo; but the card back comes earlier in ours, and our cut-in plays the game's
+own timeline clips with the voice timing the BR check confirmed, so no cause for a lag was found. Its card back and
+burst look larger only because its phone is taller than the cropped recording (at 390 × 844, about 9:19.5, ours
+matches their size and place). Its soundtrack doesn't carry the card's voices clearly enough to time them.
+
 **The home menu's gacha button** (researched 2026-12-19; the front page's "Gacha" section, `src/home/gacha.tsx`, beta
 only for now). The game's gacha entry wasn't on the home screen itself (level16's `HomeTopPanel` has an inactive
 `Banners` carousel no code points at) but in the menu that opens from the footer (`HeadFootCanvas > SafeArea > Footer
