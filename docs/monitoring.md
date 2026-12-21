@@ -5,7 +5,8 @@ Two things watch the deployed site, both in project `hasu-archive` (since 2026-1
 
 - **`hasu-admin`**, a private site at `https://hasu-admin-396219585185.us-central1.run.app`
   (`services/admin/`), for looking at things: which lives people open, how long real visits take to
-  load, the signer's traffic, p95 latency and instances, bucket sizes, and service logs. Its writes are the
+  load, how far people read, how the character viewer's backgrounds are used, the signer's traffic, p95 latency and
+  instances, bucket sizes, and service logs. Its writes are the
   beta lane's tester list and feedback reports (`docs/beta.md`) and the review of viewers' karaoke fixes.
 - **Cloud Monitoring** (`services/monitoring/setup.sh`): log-based metrics, the `hasu-web-reader`
   dashboard, and alerts for being told when something breaks.
@@ -20,12 +21,13 @@ browsers send it (below), and Cloud Monitoring metrics.
 | Overview | lives opened per day and the most opened lives (localhost traffic left out); opened-from host breakdown; the signer's requests by status class, p95 latency and instances; bucket sizes | signer request logs (Logging API), Cloud Run and Cloud Storage metrics (Monitoring API) |
 | Loads | per page (story reader, choreo viewer): time to the first line / frame at p50 and p95, visits, the share that left before it, that were backgrounded while loading, with an audio stall, with ASTC; a chart over time (every visit a dot by device, p50 / p95 per 1–24 h bucket) with the merged PRs as lines: hover or tap one for its title and a link, filter them by title or `#number` (docs-only PRs hidden unless asked for), or list them; by device and connection, by browser cache (first visit or JS cached), per part / live, and where the time goes per asset kind (median busy time, when the last one arrived, bytes); pages that ended without closing (killed on screen, killed in the background, discarded) per 100 visits, by device, OS and browser, with how long a killed page had run, the parts opened and its JS heap (Chrome), where they happened and the latest ones | the signer's `load-report` and `tab-end` events (Logging API); PRs merged into `main`, from GitHub's public API (`pulls?state=closed`, no token: 60 requests an hour per IP; read at most every 10 minutes, a failure included, 8 s timeout) |
 | Reading | per story part: readers (a part opened in a page load), how many started at line 1, the median furthest line as a share of the part, how many read to the end, the median time, and a bar per tenth of the part: the share of line-1 starters still reading there; overall and by device | the signer's `read-report` events (Logging API) |
-| Events | the signer's warnings and errors (or everything, which has its `karaoke-fix` events) over 1–30 days, each expandable to its full JSON, plus every sign-in on this site and the beta's events (`beta-login`, `beta-feedback`, `beta-error`; tester edits are `admin-beta-testers`, fix reviews `admin-karaoke-fix`); load and read reports are left out (they're the Loads and Reading tabs') | Logging API |
+| Viewer | the character viewer (since 2026-12-20, "Viewer reports"), over 1–30 days: visits, the median time open, by device and by site; per background kind (Story, Room, Transparent, None, Your picture) the picks in total, per visit and the share of visits that picked it; the share of visits that uploaded their own picture; each failure with its count and the share of visits it hit; crashes, the latest 30 with their messages and times | the signer's `viewer-report` events (Logging API) |
+| Events | the signer's warnings and errors (or everything, which has its `karaoke-fix` events) over 1–30 days, each expandable to its full JSON, plus every sign-in on this site and the beta's events (`beta-login`, `beta-feedback`, `beta-error`; tester edits are `admin-beta-testers`, fix reviews `admin-karaoke-fix`); load and read reports are left out (they're the Loads and Reading tabs'), and so are viewer reports where nothing failed (the ones with a failure or a crash are WARNINGs and show) | Logging API |
 | Feedback | the beta's in-app reports, newest first (not resolved / open blockers / everything): who sent it, text, screenshot, page link, device, build, recent errors; mark one a blocker or resolved, **Make issue** opens a prefilled GitHub issue (label `beta-feedback`, no tester name: the repo is public), then paste its URL back | `reports/` in `gs://hasu-archive-beta` (`services/shared/betaStore.mjs`) |
 | Karaoke | viewers' fixes to the Fes×LIVE karaoke (#113; `docs/live-viewer.md`, "Fixes from viewers"), grouped by line (to review / accepted, not applied / everything): the line as it is (text, singers, when its first mora starts, **Play as it is**), and per report the change, the note, device and build, and **Preview** (the viewer at that moment with the fix applied, on `KARAOKE_PREVIEW_URL`, the main site); **Accept** (a timing fix's time can be adjusted first; the other new reports of that kind on the line become `merged`), **Reject**, **Reopen**. Applied by `scripts/karaoke_fixes.py`, which marks them `applied` | `karaoke/` in `gs://hasu-archive-fixes` (`services/shared/fixStore.mjs`) |
 | Testers | who's let in to the beta: add someone by name, **Copy link** for their invite link (to the site's root, or to a page pasted in the box above), remove them; takes effect within a minute | `testers.json` in `gs://hasu-archive-beta`; the links point at `BETA_SITE_URL` (`services/admin/env.yaml`) |
 
-The overview, Loads and Reading are cached for 2 minutes. Lives opened counts the signer's requests for
+The overview, Loads, Reading and Viewer are cached for 2 minutes. Lives opened counts the signer's requests for
 `live/<id>/index.json`, i.e. viewer loads, split by the page's host. Loads reads up to the newest 5,000
 reports in the window (it says so when it hits that; a few `entries.list` pages, as the Logging API allows 60
 reads a minute per project). Past that, `hasu_load_time` on the dashboard still has every visit's time.
@@ -130,7 +132,7 @@ log line for the POST does carry the IP and user agent (as it does for every ass
 `_Default` sink exclusion `hasu-load-report-requests`, which keeps those lines out of the log bucket (the event,
 a stdout line, isn't affected). Created 2026-12-18 01:30 UTC; it took about 5 minutes to apply (request lines until ~01:34 were stored,
 none after; they expire with the bucket's 30-day retention). Not sampled: a visit is ~1 KB of log. Each signer instance logs at most 120 reports
-a minute, load and read reports together (5 instances max), which bounds what a flood of forged reports could cost.
+a minute, load, read and viewer reports together (5 instances max), which bounds what a flood of forged reports could cost.
 
 ## Tab ends
 
@@ -196,6 +198,37 @@ its totals (same `s`, `n` counting on). Reports go out only when a line was reac
 last one, so a page hidden and shown again without reading adds nothing. A phone that discards a backgrounded tab
 has already sent at the hide.
 
+## Viewer reports
+
+How people use the character viewer's backgrounds and what fails there (asked for 2026-12-20). The viewer (on the
+`agents/p2-161` branch, deployed to the beta, `docs/beta.md`) sends one JSON beacon per page visit, when the page is
+hidden or closed, plus one at once when the page crashes, to the signer's `POST /viewer-report`
+(`services/asset-signer/loadReport.mjs`: the same origin check, localhost rule, 4 KB cap and the 120 a minute per
+instance shared with the load and read reports). Both of the beta's hosts are on the signer's `ALLOWED_HOSTS`. The
+signer keeps only these fields (unknown keys dropped, every count a whole number from 0 to 1000) and logs a
+`viewer-report` event, INFO, or WARNING when any failure count is above 0 or `crash` is set (so those show on the
+Events tab too; at most 20 WARNINGs a minute per instance, past that INFO, so a flood of forged failure reports can't
+push the signer's own warnings out of the Events tab's newest 300). The kinds are listed once in
+`services/shared/viewerReport.mjs`, for the signer and the admin site:
+
+| Field | What |
+| --- | --- |
+| `event`, `site` | `viewer-report`; the page's host (from `Origin`) |
+| `page` | `characters` (anything else is dropped) |
+| `device` | `phone` / `tablet` / `desktop`, as in the load reports |
+| `secs` | seconds the page was open (at most 7 days) |
+| `bg.story`, `bg.room`, `bg.transparent`, `bg.none`, `bg.own` | background changes the user made, by kind (`own`: "Your picture") |
+| `ownUploads` | "Your picture" files picked |
+| `fails.background`, `fails.room`, `fails.ownOpen`, `fails.ownStore`, `fails.sceneSave`, `fails.sceneLoad` | a background or a room that didn't load; their own picture that couldn't be opened or kept; a scene that couldn't be saved or opened |
+| `crash` | the error's message, or null: the client sends no URL or stack; the signer keeps the first line, replaces anything URL-like with `<url>`, a path with `<path>` and a picture's file name with `<file>`, and cuts it to 200 characters |
+
+The Viewer tab counts a report with `crash: null` as a visit and one with a crash as a crash only (the extra report),
+so a page that crashes and is then closed counts once in each; a crash report's counts aren't added (the closing
+report has them), so a page killed right after a crash loses its picks and failures. A page killed before it could
+report counts nothing. The report has no per-page tag (as the read reports' `s`), so a client that sent one at every
+hide would count one visit several times: the viewer sends one per visit.
+The test report from the rollout has `crash: "deploy-check: a test report, not a crash"`.
+
 ## Cloud Monitoring (`services/monitoring/`)
 
 `services/monitoring/setup.sh [email]` creates or updates everything by name (safe to re-run):
@@ -207,7 +240,7 @@ has already sent at the hide.
 - The log-based counter `hasu_tab_ends` (the `tab-end` events, "Tab ends"; labels `how`, `page`, `device`, `os`,
   `browser`), on the dashboard per day by `how` and `browser`.
 - The `_Default` sink exclusion `hasu-load-report-requests` (Cloud Run's request lines for `POST /load-report`,
-  `POST /read-report` and, once `setup.sh` is re-run after #113, `POST /karaoke-fix`; see "Load reports").
+  `POST /read-report`, `POST /viewer-report` (since 2026-12-20) and `POST /karaoke-fix`; see "Load reports").
 - The dashboard **hasu-web-reader** (`dashboard.json`): lives opened per day, signer requests, p95
   latency and instances, hasu bucket sizes, the daily p50 / p95 time to the first line / frame, and (since
   2026-12-17) the Cloud CDN: asset bytes sent per day from

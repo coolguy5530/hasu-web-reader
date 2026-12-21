@@ -1,7 +1,15 @@
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import http from "node:http";
 import { KARAOKE_FIX_PATH, createKaraokeFixHandler, createLiveLines } from "./karaokeFix.mjs";
-import { LOAD_REPORT_PATH, READ_REPORT_PATH, createLoadReportHandler, createReadReportHandler, createReportLimit } from "./loadReport.mjs";
+import {
+  LOAD_REPORT_PATH,
+  READ_REPORT_PATH,
+  VIEWER_REPORT_PATH,
+  createLoadReportHandler,
+  createReadReportHandler,
+  createReportLimit,
+  createViewerReportHandler,
+} from "./loadReport.mjs";
 import { createFixStore } from "../shared/fixStore.mjs";
 import { createStorage } from "../shared/gcp.mjs";
 
@@ -426,22 +434,18 @@ export function createSignerHandler({
   browserMaxAgeSec = BROWSER_MAX_AGE_SEC,
   stableWindowSec = STABLE_WINDOW_SEC,
   clock = () => Date.now(),
-  // the load and read reports share one cap: 120 logged a minute per instance between them
+  // the load, read and viewer reports share one cap: 120 logged a minute per instance between them
   reportLimit = createReportLimit(120, clock),
-  loadReport = createLoadReportHandler({
+  reportOpts = {
     allowedHosts,
     ignoredHosts: parseCsv(process.env.LOAD_REPORT_IGNORED_HOSTS, ["localhost", "127.0.0.1"]),
     clock,
     allow: reportLimit,
     cors: CORS_HEADERS,
-  }),
-  readReport = createReadReportHandler({
-    allowedHosts,
-    ignoredHosts: parseCsv(process.env.LOAD_REPORT_IGNORED_HOSTS, ["localhost", "127.0.0.1"]),
-    clock,
-    allow: reportLimit,
-    cors: CORS_HEADERS,
-  }),
+  },
+  loadReport = createLoadReportHandler(reportOpts),
+  readReport = createReadReportHandler(reportOpts),
+  viewerReport = createViewerReportHandler(reportOpts),
   // POST /karaoke-fix (karaokeFix.mjs): a handler, or null where no fixes store is configured (answered 503)
   karaokeFix = null,
 } = {}) {
@@ -507,6 +511,7 @@ export function createSignerHandler({
 
     if (rawPathname === LOAD_REPORT_PATH && req.method === "POST") return loadReport(req, res);
     if (rawPathname === READ_REPORT_PATH && req.method === "POST") return readReport(req, res);
+    if (rawPathname === VIEWER_REPORT_PATH && req.method === "POST") return viewerReport(req, res);
     if (rawPathname === KARAOKE_FIX_PATH && req.method === "POST") {
       if (karaokeFix) return karaokeFix(req, res);
       res.writeHead(503, { ...CORS_HEADERS, "Content-Type": "application/json; charset=utf-8" });
