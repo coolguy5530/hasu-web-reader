@@ -106,6 +106,19 @@ export const SORT_KEY: Record<Exclude<Sort, "">, (c: CardEntry) => number> = {
   ap: (c) => c.ap ?? -1,
 };
 
+/** Whether a card passes a list's filters (member, rarity, limited type, style, mood, skill AP with 8 as 8 and up, how it
+ * was given out); cards.html's search and "pulled" are its own. */
+export function matchesFilters(c: CardEntry, f: Filters): boolean {
+  if (f.member && !c.m.includes(f.member)) return false;
+  if (f.rarity && c.r !== f.rarity) return false;
+  if (f.limited && c.lt !== f.limited) return false;
+  if (f.style && c.st !== f.style) return false;
+  if (f.mood && c.mo !== f.mood) return false;
+  if (f.ap && (f.ap === 8 ? (c.ap ?? 0) < 8 : c.ap !== f.ap)) return false;
+  if (f.source && !sourceOf(c).includes(f.source)) return false;
+  return true;
+}
+
 export function sortValue(sort: Sort, c: CardEntry, lang: Lang): string {
   switch (sort) {
     case "date":

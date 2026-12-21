@@ -148,7 +148,11 @@ def main() -> None:
         manifest[name] = [w, h, b.x, b.y, b.z, b.w]
         total += len(buf.getvalue())
         print(f"{name}.webp {w}x{h}, border L{b.x:g} B{b.y:g} R{b.z:g} T{b.w:g}, {len(buf.getvalue())} bytes")
-    (args.out / "ui.json").write_text(json.dumps(dict(sorted(manifest.items())), indent=0) + "\n")
+    # merged into the ui.json already there: other branches export their own sprites into the same folder (2026-12-21: a
+    # rewrite from one SPRITES list dropped another's entries from the shared store)
+    path = args.out / "ui.json"
+    old = json.loads(path.read_text()) if path.exists() else {}
+    path.write_text(json.dumps(dict(sorted({**old, **manifest}.items())), indent=0) + "\n")
     print(f"{len(manifest)} sprites, {total / 1e3:.0f} KB -> {args.out}")
     missing = wanted - manifest.keys()
     if missing:

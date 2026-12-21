@@ -12,7 +12,7 @@ import { CardHoverLayer, cardHover, hideCardHover } from "./CardViewer";
 import { CardPage } from "./CardPage";
 import { CardFilterRows } from "./CardFilterRows";
 import { loadSave } from "./state";
-import { EMPTY, LIST_TEXT, RARITIES, SORTS, SORT_KEY, filtersFromParams, filtersToParams, sortValue, sourceOf, type Filters, type Sort } from "./cardList";
+import { EMPTY, LIST_TEXT, RARITIES, SORTS, SORT_KEY, filtersFromParams, filtersToParams, matchesFilters, sortValue, type Filters, type Sort } from "./cardList";
 import { loadLang, storeLang, STRINGS, type Lang } from "./strings";
 
 /**
@@ -110,13 +110,7 @@ export default function CardsPage() {
     const list = Object.entries(cards.cards)
       .map(([k, c]) => [Number(k), c] as const)
       .filter(([k, c]) => {
-        if (f.member && !c.m.includes(f.member)) return false;
-        if (f.rarity && c.r !== f.rarity) return false;
-        if (f.limited && c.lt !== f.limited) return false;
-        if (f.style && c.st !== f.style) return false;
-        if (f.mood && c.mo !== f.mood) return false;
-        if (f.ap && (f.ap === 8 ? (c.ap ?? 0) < 8 : c.ap !== f.ap)) return false;
-        if (f.source && !sourceOf(c).includes(f.source)) return false;
+        if (!matchesFilters(c, f)) return false;
         if (f.own && !(k in save.owned)) return false;
         if (!words.length) return true;
         const hay = fold([c.name, ...c.m.flatMap((m) => [cards.members[m] ?? "", NAMES_EN[m] ?? ""]), ...(c.sn ?? [])].join("\u0000"));

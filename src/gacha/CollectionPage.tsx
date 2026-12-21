@@ -10,9 +10,12 @@ import { frameOf, loadCards, RARITY_ORDER, thumb, type CardEntry, type CardsFile
 import { CardHoverLayer, cardHover, hideCardHover } from "./CardViewer";
 import { CardPage } from "./CardPage";
 import { CardFilterRows } from "./CardFilterRows";
-import { EMPTY, LIST_TEXT, SORT_KEY, filtersFromParams, filtersToParams, sourceOf, type Filters } from "./cardList";
+import { EMPTY, LIST_TEXT, SORT_KEY, filtersFromParams, filtersToParams, matchesFilters, sortValue, type Filters } from "./cardList";
 import { loadSave, type GachaSave } from "./state";
-import { ui } from "./TPopup";
+import { sliced as slice9, ui } from "./TPopup";
+
+/** a sprite 9-sliced at `u` px a unit, its borders as ui.json lists them ([left, bottom, right, top]) */
+const sliced = (name: string, u: number, [l, b, r, t]: number[]): CSSProperties => slice9(u, name, l, t, r, b);
 import { loadLang, storeLang, STRINGS, type Lang } from "./strings";
 
 /**
@@ -27,6 +30,8 @@ import { loadLang, storeLang, STRINGS, type Lang } from "./strings";
  */
 
 const FOCUS = "focus-visible:outline focus-visible:outline-2 focus-visible:outline-action";
+/** a tap area larger than the control (the scene scaled to a phone draws some at under 40 px) */
+const HIT = "before:absolute before:-inset-2 before:content-['']";
 const BASE = import.meta.env.BASE_URL;
 const INK = "#312933";
 
@@ -87,20 +92,9 @@ function sortView(sort: CSort, series: number, c: CardEntry, save: GachaSave, la
       return c.r;
     case "lb":
       return t.lb(save.lb[series] ?? 0);
-    case "ap":
-      return c.ap !== undefined ? `AP ${c.ap}` : "–";
     default:
-      return (c.x?.[["smile", "pure", "cool", "mental"].indexOf(sort)] ?? 0).toLocaleString();
+      return sortValue(sort, c, lang);
   }
-}
-
-/** A sprite 9-sliced by its borders (gacha/ui/ui.json), at `u` px a unit. */
-function sliced(name: string, u: number, [l, b, r, t]: number[]): CSSProperties {
-  return {
-    borderStyle: "solid",
-    borderWidth: `${t * u}px ${r * u}px ${b * u}px ${l * u}px`,
-    borderImage: `url("${ui(name)}") ${t} ${r} ${b} ${l} fill / ${t * u}px ${r * u}px ${b * u}px ${l * u}px stretch`,
-  };
 }
 
 export default function CollectionPage() {
@@ -163,15 +157,7 @@ export default function CollectionPage() {
       .map(Number)
       .filter((k) => {
         const c = cards.cards[k];
-        if (!c) return false;
-        if (f.member && !c.m.includes(f.member)) return false;
-        if (f.rarity && c.r !== f.rarity) return false;
-        if (f.limited && c.lt !== f.limited) return false;
-        if (f.style && c.st !== f.style) return false;
-        if (f.mood && c.mo !== f.mood) return false;
-        if (f.ap && (f.ap === 8 ? (c.ap ?? 0) < 8 : c.ap !== f.ap)) return false;
-        if (f.source && !sourceOf(c).includes(f.source)) return false;
-        return true;
+        return !!c && matchesFilters(c, f);
       });
     const dir = st.asc ? 1 : -1;
     const byRarity = (a: number, b: number) => RARITY_ORDER.indexOf(cards.cards[a].r) - RARITY_ORDER.indexOf(cards.cards[b].r) || a - b;
@@ -260,7 +246,7 @@ export default function CollectionPage() {
       <div className="relative h-full w-full">
         {/* Title (429 × 156 at the top left): ui_sukusute_obi_title, sliced, 「カード一覧」 */}
         <div className="flex items-center" style={abs({ left: 0, top: 0, height: px(156), minWidth: px(429), ...sliced("ui_sukusute_obi_title", u, [10, 0, 90, 0]), paddingLeft: px(14), paddingRight: px(30) })}>
-          <HomeLink size={Math.round(Math.max(18, px(48)))} className={`mr-1 flex items-center justify-center rounded-md text-[#312933] ${FOCUS}`} />
+          <HomeLink size={Math.round(Math.max(22, px(48)))} className={`mr-1 flex items-center justify-center rounded-md text-[#312933] ${FOCUS}`} />
           <h1 style={{ ...jp, fontSize: font(50), lineHeight: 1 }} className="whitespace-nowrap">
             {t.title}
           </h1>
@@ -283,7 +269,7 @@ export default function CollectionPage() {
             type="button"
             aria-pressed={st.f.member === null}
             onClick={() => setF({ ...st.f, member: null })}
-            className={`flex items-center rounded-md ${FOCUS}`}
+            className={`flex items-center rounded-md ${HIT} ${FOCUS}`}
             style={abs({ left: px(41), top: px(80), height: px(60), gap: px(14) })}
           >
             <span className="relative shrink-0" style={{ ...sliced("ui_sukusute_base_07", u, [9, 9, 9, 9]), boxSizing: "border-box", width: px(48), height: px(48) }}>
@@ -386,7 +372,7 @@ export default function CollectionPage() {
             </span>
           </div>
           {/* SortFilter: 絞り込み (93 × 99) right against the sort button (290.7 × 80), its right edge 3 in from the window's */}
-          <button type="button" onClick={() => setDraft(st.f)} aria-label={t.filter} title={t.filter} className={FOCUS} style={abs({ right: px(293.7), bottom: px(123 - 49.5), width: px(93), height: px(99) })}>
+          <button type="button" onClick={() => setDraft(st.f)} aria-label={t.filter} title={t.filter} className={`${HIT} ${FOCUS}`} style={abs({ right: px(293.7), bottom: px(123 - 49.5), width: px(93), height: px(99) })}>
             <img src={ui(filterCount ? "ui_sukusute_btn_filter" : "ui_sukusute_btn_filter_off")} alt="" className="h-full w-full" />
           </button>
           <div style={abs({ right: px(3), bottom: px(123 - 40), width: px(290.7), height: px(80), boxSizing: "border-box", ...sliced("ui_sukusute_btn_07_on", u, [40, 0, 40, 0]) })}>
@@ -403,7 +389,7 @@ export default function CollectionPage() {
               onClick={() => setSt({ ...st, asc: !st.asc })}
               aria-label={st.asc ? t.asc : t.desc}
               title={st.asc ? t.asc : t.desc}
-              className={`flex items-center justify-end ${FOCUS}`}
+              className={`flex items-center justify-end ${HIT} ${FOCUS}`}
               style={abs({ right: px(4.5 - 40), top: 0, bottom: 0, width: px(76.5) })}
             >
               <img src={ui(st.asc ? "ui_sukusute_icon_sort_01" : "ui_sukusute_icon_sort_02")} alt="" style={{ width: px(48), height: px(40), marginRight: px(18.9) }} />
