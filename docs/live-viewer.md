@@ -2747,10 +2747,41 @@ copy a link. Linked from the front page's footer.
   and the play bar shows and scrubs the chosen member's (a performance's clock is its song's). With Repeat off each
   one holds at her end and the stage pauses when all have; play then starts again whoever is at her end. The auto
   blink runs on each one's clock. At most 3 members on touch screens, 6 elsewhere (Cleista:
-  2 / 4 / 6 by its graphics setting); no height scaling (the game's models are at their own heights). A live is danced
-  with one member on stage for now (the Lives tab says so with others on; adding someone takes the dancer back to her
-  story motion). Links carry the group (`w`, `si`, below; 2026-12-18). Not yet (phase 3): line up, frame everyone, lock
-  places.
+  2 / 4 / 6 by its graphics setting); no height scaling (the game's models are at their own heights). Links carry the
+  group (`w`, `si`, below; 2026-12-18).
+  **Line up, everyone in a shot, lock places** (phase 3, 2026-12-21): View → Where they stand → Line up puts every
+  member in a row across the floor in the bar's order, 0.7 m apart (the spacing a new member comes on at), centred on
+  the stage's middle, all facing the camera's front, each at the height she was lifted to (`lineUpPlaces`,
+  `src/characters/group.ts`); it waits while several dance a live (the live places them). Shot → Everyone (with others
+  on the stage) fits all of them as Full body fits one: each member's full-body box from `shotBox`, joined as the view
+  sees them (`groupBox`: lowest foot to highest head, leftmost edge to rightmost across the view, the camera backed off
+  by how far the nearest stands in front of the middle), the angle from the way they face on the whole, refitted when
+  someone comes on, goes or lines up, and following the middle of their hips while they dance; links say `v=all`.
+  Checked at 1280 x 800 and 390 x 720 with three members (one lifted 0.5 m): every member's body box inside the part of
+  the stage the controls leave open (desktop, window closed: x 306–877 of 1180, y 169–703 of 147–732). Lock places
+  (a checkbox there; links `lk=1`) stops drags, the arrow keys, Q / E, Page Up / Down, the rings and the handles from
+  moving anyone: a click still chooses a member (without turning Move on), the view still turns, the move button over
+  the stage shows a lock and says how to unlock, and Back to centre and Line up wait. Checked: places unchanged to the
+  millimetre after keys and a drag on her, the camera turned by the same drag.
+  **Lives danced by several** (phase 4, 2026-12-21): a song picked in Motion → Lives is danced by everyone on the
+  stage, each her own recorded part where she performed in that live, else a part no one else dances (in the
+  recording's member order; with none left she keeps her story motion), all on the song's one audio and clock (the
+  play bar and a seek move them together). Whose part sets the chosen member's: whoever danced it takes hers, from
+  where the song is (a chip marks the parts others dance). A member who picks a story motion leaves the live alone,
+  standing where she was dancing, turned as she was, while the others dance on; one added mid-song comes on in her
+  own part (or a free one) at the song's clock; the last one out ends it. Each is a `Performance` of her own sharing
+  the live's chunks (releaseLive waits until no member dances it), so members in someone else's costume dance with
+  hand IK as one alone does. With two or more dancing, each stands where her recording puts her on the live's stage,
+  as `LiveStage.stageRoot` places members (the spawn root plus her body position times the recorded body's ground
+  scale; `Performance.centred`): the stage's origin goes on their shared stand, which starts at the stage's middle
+  (or the stand of one already in the formation), so the members keep the broadcast's formation; one dancing alone
+  still dances round her own spot. Checked 2026-12-21 against the choreo viewer itself on fes-20240429's first song
+  with Kaho, Sayaka and Rurino: their hips within 2–7 cm of `LiveStage.positionAt` for the same members at 12, 31.4 and
+  75 s (the body position against the hips bone), the formation 4.3 m wide with Rurino 3.4 m back at 12 s; clocks equal
+  after a seek; Izumi, who isn't in that live, added mid-song took Kozue's part on her own body. Links write a dancing
+  member's `w` motion as `@` and her part's letter (`w=301d1~@d`), and `live` and `song` without `by` when the chosen
+  member doesn't dance it; a link, the scene come back to and a saved scene bring the same parts, places and clock back
+  (checked with a 4-member scene). Which part a member who didn't perform takes is ours (docs/data-not-from-the-dump.md).
 - **Keyboard shortcuts** (added 2026-12-18 at the user's ask, as the choreo viewer has them): ? or the keyboard button
   among the stage's buttons (not on touch screens) opens the choreo viewer's `ShortcutsDialog` with the character
   viewer's keys (`SHORTCUTS` in `CharacterViewer.tsx`, its key handler the source of truth, and undo's in
@@ -2804,12 +2835,74 @@ copy a link. Linked from the front page's footer.
 - **View**: Full body / Upper body / Face fit a box measured from her bones (feet or the floor to the top of the
   head or a raised hand; hips up; neck up), in the part of the stage the header, window, rail, play bar and tabs
   leave open. Angles are relative to the way her shoulders face; ¾ right and Side put the camera to the viewer's
-  right. The lens slider is Photo Studio's (`src/live/photo.ts`).
+  right. The lens slider is Photo Studio's (`src/live/photo.ts`). With others on the stage, Everyone fits all of them
+  (above, "Several members on stage"). **Keep her size** (on by default, 2026-12-21,
+  `CharacterStage.setLens`; localStorage `characters:keep-size`): the lens dollies the camera along its line to the
+  view's target so distance × tan(half the field of view) stays, a dolly zoom: she stays the same size and only the
+  perspective changes. On by default because a scroll or pinch already zooms (it moves the camera in and out), so a lens
+  that also zoomed did the same thing twice, and because a shot's fit (frame: distance as 1 / tan) already gave that
+  distance on any refit (a resize, another member), so a zoomed lens jumped back on the next refit. Off, the lens
+  zooms as before. Matching the picture's floor sets the lens without moving the camera, and a long lens can take the
+  camera past the orbit's 30 m (a phone's full shot at 200 mm is 36 m out; up to 80 m, the far plane's 100), so in a
+  room the camera can end up outside its walls. Measured 2026-12-21 (1280 x 800, a still pose): her height on screen
+  484 px at 31 mm, 486 at 85 mm, 477 at 14 mm, 487 at 200 mm, 483 at 35 mm; with it off, 85 mm made her 1173 px.
 - **Save PNG** is `captureStagePng` (the choreo viewer's), see-through when View → Background is **Transparent**
   (2026-12-20, the user's ask, after a tester asked for transparent screenshots: a background choice, not a Save
   option; the stage then shows a checkerboard, 10 px squares, instead of its colour; links say `bg=transparent`): each tile drawn over black
   and over white and the alpha worked out from the difference (the canvas has no alpha, as LiveStage's, because
   the game's opaque shaders write alpha that isn't coverage).
+- **With a line** (Save, 2026-12-21; #161, the idea from AkaakuHub/llll-view, whose look isn't used): a story line and
+  the speaker's name drawn over the saved (or copied) picture as the game's story shows them, typed or picked from her
+  own lines in the story. Everything is the game's message window, read that day from the 5.1.0 APK's built-in data
+  (`assets/bin/Data/data.unity3d`, resources.assets, with UnityPy and the IL2CPP type trees, as "Game UI scenes"):
+  `StoryLandscape`'s `UI` canvas scales a 1920 x 1080 reference (Scale With Screen Size, Expand); `StoryUIWindow`'s
+  `Message` (across the window, 315 high, 75 up; 52, line spacing -26, centred, bottom aligned over a 65.51 bottom
+  margin) and `Name` (1920 x 140, 15 up; 40, centred) are TextMeshPro in `KleeOne-SemiBold SDF` with **no window art
+  behind them**, white on the `KleeOne-SemiBold SDF_ADV` material (face dilate 0.2, a black outline 0.2, no underlay);
+  their `UITextSetupper`s are ManualSetting, so the prefab's values stand. `StoryUIWindow.SetMessage` (RVA 0x416E9F8)
+  writes the name as `"[" + name + "]"` (its two string literals, read through the .so's relocations into
+  global-metadata.dat). Klee One's face info (the font asset, 32 pt, 4 px padding): line height 1.448 em, ascender 1.16,
+  descender 0.288. Through TextMeshPro's SDF shader the dilate and the outline's inner half cancel, so the white is the
+  glyph itself and the black reaches 0.16 of the field's range outside it; taking the range as 2 × the gradient scale
+  (`UpdateShaderRatios` sizes `_ScaleRatioA` so a sum of 1 reaches the 4 px padding), 1.6 atlas px, 0.05 em (2.6 px at
+  52). Lines break at any wide character and between words, with the game's own `LineBreaking Following / Leading
+  Characters` TextAssets (resources.assets). `src/characters/storyLine.ts` draws it (stroke, then fill); the window
+  sits at the picture's foot, scaled by min(width / 1920, height / 1080), so on a picture that isn't 16:9 it's ours
+  (the game's portrait mode has no message window, `docs/data-not-from-the-dump.md`); the window offers "use 16:9".
+  Checked against 103 Ep10 Part 1's recording (line 20, 720p): the line's baseline and the name's within about 5 px
+  of the game's at that size, the outline's weight alike (a first try at 0.8 atlas px drew it visibly thinner).
+  The font is Klee One SemiBold from the APK (`scripts/export_novel_font.py --cut message`: the dialogue's and speaker
+  names' characters, the novel texts', JIS X 0208 rows 1–47 and ASCII, 3,688 characters, 1.41 MB, loaded only when
+  the option is on), falling back to the novel page's cut (which lacks 617 of the dialogue's 2,121 characters, 帆 and
+  瑠璃乃 among them, so 6,293 of 37,887 lines would mix in another face) and then the system's Japanese face. The
+  message cut is in the bucket since 2026-12-21 (`story/novel/KleeOne-SemiBold-message.woff2`, uploaded with the user's
+  go-ahead). Her lines: `public/data/story_lines/<characterId>.json`
+  (`scripts/make_story_lines.py`, from the scenarios: every dialogue line she speaks alone, in the story's order, with
+  the reader's English where there is one; 12 files, 4.7 MB, Kaho's 6,609 lines 883 kB, 290 kB gzipped; Maika and
+  Aoi have none), searchable, in Japanese or English (her English given name with it). The line shows over the stage
+  where the picture will be while Save is open, and as a small picture in the window on a phone (the window covers
+  the stage's foot, where the line goes).
+- **Turnaround** (Save, 2026-12-21; `src/characters/turnaround.ts`, `CharacterStage.renderTurnaround`): the chosen
+  member from the front, ¾ (45°), the side, ¾ behind and the back, side by side on white (see-through with Background →
+  Transparent), each view level, full body, from one distance so she's the same size in all five, through a 100 mm
+  lens (our choice: near flat, as sheets are drawn; the game has no such view). The others on the stage, the picture
+  and the room are left out; her pose is the stage's at that moment. Each view is drawn over black and over white
+  (unmatte, as see-through PNGs), the rows she fills in any view kept and each view's own columns, 5% margin, 7% gaps.
+  Size 1× / 2× / 4× sets her height: 720 / 1440 / 2880 px (2×: a 3,399 x 1,548 sheet, 2.2 MB).
+- **Video** (Save, 2026-12-21; `src/characters/recordClip.ts`): Her motion (a story motion's loop: from the end of its
+  @a for one @l or breath, the part Repeat goes round, so it loops seamlessly) or, during a performance, The song (5, 10
+  or 20 s from the playhead, with its sound); or A turn (the camera once round her in 6 s about the floor's up through
+  her hips, her motion going on if the stage plays). MP4 goes through the choreo viewer's offline export
+  (`exportLiveVideo`, whose stage type is now `VideoExportStage`: the character stage's `beginClip` / `clipFrame` /
+  `endClip` stand in, posing each frame and stepping the cloth by 1/30 s, with the live's audio decoded and muxed as
+  there) at 30 fps H.264, its short side 1080 px (long side at most 1920), the bitrate the export's High or less to
+  stay under its Discord 20 MB. GIF is encoded here with gifenc (MIT, 1.0.3; a palette per frame, no dither) at 20 fps,
+  short side 360 px. Both are of the picture's shape and drawn as Save draws (no ring, handles or grid); a see-through
+  background records the stage's plain colour. The stage is paused meanwhile (the live's audio with it) and its
+  clocks, camera and cloth put back after. Measured 2026-12-21 in headless Chrome on this Mac (Kaho's 花帆汎用2, 1280 x
+  800): the loop 2.47 s, 74 frames, 1728 x 1080, 3.6 MB in 0.6 s; the turn 6 s, 8.5 MB MP4 in 0.9 s and 8.9 MB GIF
+  (576 x 360, 120 frames) in 4.5 s; fes-20231129's second song from 30 s, 5 s with AAC (-17.7 dB mean), 7.3 MB; at
+  phone size (390 x 844) the same as 888 x 1920 MP4s and 296 x 640 GIFs.
 - **Links**: `?c=<costume code>[+<head code>]&m=<motion without mot_>&i=0&x=<expression>&bg=<number or none>`, kept
   in the address bar; Copy link adds `t`/`p` (paused there), `s`, `r=0`, `b=0` and the view: `v`/`a` (the shot and
   angle, fitted again to the screen that opens the link, so a desktop's Full body is a phone's too), or `cam`
@@ -2817,7 +2910,9 @@ copy a link. Linked from the front page's footer.
   costume, motion, expression and place; flags `i` for i=0 and `b` for b=0; `t` her own clock, written with `p=1` as
   `t` is), in the order of the bar of faces, and `si`
   says where the chosen member, whom the other parameters are about, comes among them; the address bar keeps them too.
-  Old links (one member) read as before. A performance is danced alone, so a link with `live` drops any `w`.
+  Old links (one member) read as before. A member dancing the link's live has `@` and her part's letter for her `w`
+  motion (since 2026-12-21: before, a link with `live` dropped every `w`); `live` and `song` without `by` say the
+  others dance it and the chosen member doesn't; `lk=1` locks places; `v=all` is the Everyone shot.
   `src/characters/link.ts`.
 - **Coming back, and saved scenes** (2026-12-18, the user's idea; with the group links, on one format): a scene is a
   full link's query string. The page keeps it in the browser (`localStorage` `characters:last`) whenever it's hidden
