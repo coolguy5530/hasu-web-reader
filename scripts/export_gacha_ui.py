@@ -106,6 +106,20 @@ SPRITES = {
     "ui_sukusute_base_07": "全員's check box",
     "ui_sukusute_icon_check": "全員's tick",
     "ui_sukusute_line_01": "the side menu's line under 全員",
+    # the close button the site's full-screen panels share (the select-ticket exchange): the profile's white disc with
+    # the gradient X, 100 × 100
+    "ui_profile_btn_close": "close (white disc, gradient X)",
+    # the game's MENU (HeadFootCanvas: HomeMenu, CommonFooter), for the gacha page's menu
+    "ui_homemenu_contentwindow_kado60": "the menu's window (sliced 80)",
+    "ui_homemenu_collection": "コレクション icon (its label drawn in)",
+    "ui_homemenu_shopicon": "ショップ icon (its label drawn in)",
+    "ui_homemenu_soundsettingicon_mini": "SubMenu: sound settings",
+    "ui_homemenu_settingicon_mini": "SubMenu: settings",
+    "ui_homemenu_etcicon_mini": "SubMenu: other (a list)",
+    "ui_footer_bg": "the footer bar (sliced: left/right 60, top 80)",
+    "ui_footer_menubtn_line": "the MENU button's lines (an X while the menu is open)",
+    "ui_footer_returnbtn": "the footer's back button",
+    "ui_footer_homebtn": "the footer's home button",
 }
 WITH_GRAY = {
     "ui_gacha_main_card_sphere_base", "ui_gacha_main_money_card_base", "ui_gacha_main_money_card_icon",
