@@ -8,7 +8,7 @@
  */
 import * as THREE from "three";
 import type { ProjectorJson } from "./avatarGobos";
-import { STEP, SystemSim, frameRect, hash, mm, mmc, particleMesh, particleQuad, type CameraBasis, type MinMax, type SystemJson } from "./particles";
+import { STEP, SystemSim, frameRect, hash, mm, mmc, particleMesh, particleQuad, type CameraBasis, type MinMax, type SimMods, type SystemJson } from "./particles";
 
 export interface EffectsJson {
   format: string;
@@ -400,6 +400,9 @@ export class VenueEffects {
     paths: { path: string; initial: boolean }[]; since: number; off: boolean; never: boolean;
   }[];
   private activation: ((path: string, t: number, initial: boolean) => { on: boolean; since: number }) | null = null;
+  /** The timelines' module values on a system at a time (setParticleTracks), and the systems they name. */
+  private values: ((path: string, t: number) => SimMods | null) | null = null;
+  private tracked = new Set<string>();
   /** Every system has caught up to the time asked for. */
   ready = true;
 
@@ -436,6 +439,17 @@ export class VenueEffects {
     }
   }
 
+  /**
+   * The timelines' AnimationTracks on venue systems' module values (renderers.json "particles"; stageLighting.ts
+   * particleValues): The Buds' snow, whose emission rate, lifetime, gravity and noise each segment sets. Such a system
+   * runs through the live with those values changing, so after a seek it's played in from a lifetime before (all it
+   * shows then was born in that time), not carried on like the other prewarmed ones.
+   */
+  setParticleTracks(paths: Set<string>, values: (path: string, t: number) => SimMods | null) {
+    this.tracked = paths;
+    this.values = values;
+  }
+
   private texture(name: string): THREE.Texture {
     return cachedTexture(this.textures, this.loader, `${this.base}/${encodeURIComponent(name)}.webp`, name, this.invalidate);
   }
@@ -465,7 +479,14 @@ export class VenueEffects {
       const origin = Number.isFinite(p.since) ? p.since : 0;
       const at = p.base + p.steps * STEP;
       const seek = Number.isNaN(at) || t < at - 1e-6 || (p.caught && t - at > Math.max(p.warm, 1));
-      if (seek && p.prewarmed) {
+      const tracked = this.values && this.tracked.has(p.sys.path) ? this.values : null;
+      if (seek && tracked && p.prewarmed) {
+        // its state depends on the values of the last lifetime: from there, prewarmed with the values then
+        p.base = Math.max(origin, t - p.warm);
+        p.sim.mods = tracked(p.sys.path, p.base);
+        p.sim.reset();
+        p.steps = 0;
+      } else if (seek && p.prewarmed) {
         // steady from its first frame: carry on from here (re-prewarming would stall a frame on every seek)
         p.base = t;
         p.steps = 0;
@@ -480,6 +501,7 @@ export class VenueEffects {
       }
       const target = Math.floor((t - p.base) / STEP + 1e-6);
       while (p.steps < target && (target - p.steps < 3 || performance.now() < deadline)) {
+        if (tracked) p.sim.mods = tracked(p.sys.path, p.base + p.steps * STEP);
         p.sim.step(STEP);
         p.steps++;
       }

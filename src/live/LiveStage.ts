@@ -2576,6 +2576,7 @@ export class LiveStage {
         }
       },
     };
+    this.wireActivations(); // the snow's module tracks
     this.invalidate();
   }
 
@@ -2743,10 +2744,12 @@ export class LiveStage {
     this.wireActivations();
   }
 
-  /** The venue's particle systems follow the activations too, whichever of the two loads last. */
+  /** The venue's particle systems follow the activations and the module tracks too, whichever loads last. */
   private wireActivations() {
     const acts = this.venueActs;
     if (acts && this.venueFx) this.venueFx.setActivations(acts.trackedPaths, (p, t, initial) => acts.stateAt(p, t, initial));
+    const lighting = this.lighting;
+    if (lighting && this.venueFx) this.venueFx.setParticleTracks(lighting.particlePaths(), (p, t) => lighting.particleValues(p, t));
   }
 
   /** Draw the venue's like renderers as batches (venueBatch.ts). */
