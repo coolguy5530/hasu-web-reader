@@ -845,7 +845,8 @@ class TimelineDmx:
         clips = []
         for c in tt.get("m_Clips", []):
             a = self.by.get(c["m_Asset"]["m_PathID"])
-            if a is None or a.type.name != "MonoBehaviour":
+            if a is None or self.rd.script(a) != "BeamRootBoostClip":
+                self.stats["root boost clips that aren't BeamRootBoostClips (skipped)"] += 1
                 continue
             b = a.read_typetree()["template"]
             s0 = offset + c["m_Start"]

@@ -797,7 +797,8 @@ class SegmentPlayer {
     for (const r of this.rootBoosts) {
       let any = false, power = 0, range = 0, atten = 0;
       for (const c of r.clips) {
-        if (t < c[0] || t > c[1]) continue;
+        if (c[0] > t) break; // sorted by start
+        if (t >= c[1]) continue; // Timeline's intervals end before their end: back-to-back clips don't both count
         let w = 1;
         if (c[2] > 1e-6) w *= easeIn(Math.min(1, Math.max(0, (t - c[0]) / c[2])));
         if (c[3] > 1e-6) w *= 1 - easeIn(Math.min(1, Math.max(0, (t - (c[1] - c[3])) / c[3])));
