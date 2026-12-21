@@ -4,8 +4,8 @@ import { assetUrl } from "../remoteAssets";
 import type { StoryIndex, StoryIndexPart, StoryIndexSeries } from "../types/storyIndex";
 import type { EpisodeSummary } from "../types/scenario";
 import type { LibraryV1 } from "../readerLibrary";
-import { cachedStoryIndex, cachedStoryLives, liveHref, livesByPart, loadStoryIndex, loadStoryLives, type StoryLive } from "../storyTimeline";
-import { jstDate } from "../live/format";
+import { cachedStoryIndex, cachedStoryLives, livesByPart, loadStoryIndex, loadStoryLives, type StoryLive } from "../storyTimeline";
+import { jstDate, liveLink } from "../live/format";
 import { EpisodeTimeline, PartTimeline } from "./EpisodeTimeline";
 import { FOCUS, FOCUS_INSET } from "./readerFocus";
 import { scrollCarouselTo } from "./scrollCarousel";
@@ -45,7 +45,8 @@ interface StorySelectorProps {
   onHoverPart?: (scriptId: string) => void;
   /** the reader's compiled episodes: what's readable, and each part's length (the front page has none) */
   catalog?: EpisodeSummary[];
-  /** story_index.json when the page already has it */
+  /** story_index.json from the page, which loads it (null while it's coming) and says if it fails: one request, one
+   * message. Left out (the reader), the selector loads it itself */
   index?: StoryIndex | null;
   /** links instead of buttons for the parts (inline: the reader's link for each part) */
   partHref?: (part: StoryIndexPart) => string;
@@ -97,7 +98,8 @@ export const StorySelector: React.FC<StorySelectorProps> = ({
   const open = inline || openProp;
   const byScript = useMemo(() => new Map((catalog ?? NO_CATALOG).map((ep) => [ep.scriptId, ep])), [catalog]);
   const [loadedIndex, setIndex] = useState<StoryIndex | null>(() => cachedStoryIndex());
-  const index = indexProp ?? loadedIndex;
+  const pageLoadsIndex = indexProp !== undefined;
+  const index = pageLoadsIndex ? indexProp : loadedIndex;
   // what opens: the catalog's parts in the reader; on the front page (no catalog), the parts the index says are compiled
   const readable = useMemo(
     () =>
@@ -155,7 +157,7 @@ export const StorySelector: React.FC<StorySelectorProps> = ({
 
   // Warm story_index.json in the background so the first slide-down already has its full height.
   useEffect(() => {
-    if (index) return;
+    if (index || pageLoadsIndex) return;
     const timer = window.setTimeout(() => {
       loadStoryIndex().then(
         (d) => setIndex(d),
@@ -163,10 +165,10 @@ export const StorySelector: React.FC<StorySelectorProps> = ({
       );
     }, 300);
     return () => window.clearTimeout(timer);
-  }, [index]);
+  }, [index, pageLoadsIndex]);
 
   useEffect(() => {
-    if (!open || index) return;
+    if (!open || index || pageLoadsIndex) return;
     setError(null); // a retry (reopening after a failed load) starts clean
     loadStoryIndex().then(
       (d) => {
@@ -175,7 +177,7 @@ export const StorySelector: React.FC<StorySelectorProps> = ({
       },
       (e) => setError(String(e))
     );
-  }, [open, index]);
+  }, [open, index, pageLoadsIndex]);
 
   const currentSeries = useMemo(
     () => index?.series.find((s) => s.parts.some((p) => p.scriptId === currentScriptId)) ?? null,
@@ -696,7 +698,7 @@ function LiveCard({ live }: { live: StoryLive }) {
   const Tag = open ? "a" : "div";
   return (
     <Tag
-      {...(open ? { href: liveHref(live) } : { "aria-disabled": true })}
+      {...(open ? { href: liveLink(live.viewer!) } : { "aria-disabled": true })}
       title={open ? `${live.name}: watch in the 3D viewer` : `${live.name}: not in the 3D viewer`}
       className={`relative flex h-[163px] w-32 shrink-0 snap-center flex-col gap-1.5 overflow-hidden rounded-2xl border p-1.5 text-left transition sm:h-[190px] sm:w-36 sm:p-2 ${FOCUS_INSET} ${
         open ? "border-action/40 bg-[#101a2b] hover:border-action" : "cursor-not-allowed border-slate-800 bg-[#0c131f]"

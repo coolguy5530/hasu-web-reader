@@ -279,7 +279,9 @@ Fes×LIVEs where they happened"), Continue reading (the part left mid-way: its t
 `?resume=1`), then the reader's chapter menu itself, `StorySelector`'s inline variant, the width of the page's column
 (edge to edge on a phone): its 活動記録 header with the segments, the years, the monthly cards with the Fes×LIVEs among
 them, the chosen chapter's synopsis and its parts on their line. One component, so the two stay one design. Each part is a
-link to the reader (`?story=<slug>`, the saved line for a part left mid-way, `?resume=1` for Continue reading's). The 440 px
+link to the reader (`?story=<slug>`, with `&resume=1` for a part left mid-way so the reader finds its saved line by its
+text, as Continue reading's `?resume=1` does). The tab loads `story_index.json` once and hands it to the menu (one
+request, and one note if it fails). The 440 px
 活動記録 carousel (the game's phone screen, `src/home/story.tsx`, 2026-12-18) and the 活動記録 launcher button went, and so
 did the game's title bar `ui_common_title_bg` above it: with the menu's own 活動記録 header under it, it said the same
 thing twice. The menu keeps the reader's colours in the page's light mode too (it's wrapped in `data-theme="dark"`): the

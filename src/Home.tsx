@@ -6,7 +6,7 @@ import type { StoryIndex, StoryIndexPart, StoryIndexSeries } from "./types/story
 import type { LiveIndexEntry } from "./live/LiveBrowser";
 import { ClipStage, FeaturedStream, clipPoster, type HomeClip } from "./home/clips";
 import { ThisWeek, anniversaryLabel, featuredStream, fromTheStart, jstToday, type HomeCalendar } from "./home/calendar";
-import { fmtClock, jstDate } from "./live/format";
+import { fmtClock, jstDate, liveLink } from "./live/format";
 import { PartThumb } from "./home/story";
 import { StorySelector } from "./components/StorySelector";
 import { cachedStoryIndex, loadStoryIndex } from "./storyTimeline";
@@ -241,13 +241,10 @@ export default function Home() {
   const streams = inViewer.filter((l) => l.liveType === 2);
   // the part the reader would resume (readerLibrary.lastRead), with its index entry once story_index has arrived
   const resumedPart = resume ? all.find(({ p }) => p.scriptId === resume.scriptId) : undefined;
-  // a part in the Story tab's chapter menu opens the reader as the reader's own menu would: the part left mid-way where
-  // it was left (?resume=1 for Continue reading's, a saved line for another), else from the start
-  const partHref = (p: StoryIndexPart) => {
-    if (p.scriptId === resume?.scriptId) return `${BASE}?resume=1`;
-    const saved = library.progress[p.scriptId];
-    return `${BASE}?story=${p.slug}${isMidPart(saved) ? `&line=${saved.lineNumber}` : ""}`;
-  };
+  // a part in the Story tab's chapter menu opens the reader as the reader's own menu would: a part left mid-way where it
+  // was left, found by its text as Continue reading finds it (`&resume=1`: the reader's resolveLine, so a rebuild that
+  // renumbered the lines still lands on the right one), else from the start
+  const partHref = (p: StoryIndexPart) => `${BASE}?story=${p.slug}${isMidPart(library.progress[p.scriptId]) ? "&resume=1" : ""}`;
   // the Fes×LIVE moments make the montage (the With×MEETS ones carry a line); the With×MEETS whose anniversary is
   // nearest is featured, with its line when it's one of those
   const stageClips = useMemo(() => clips.filter((c) => !c.quote?.length), [clips]);
@@ -422,7 +419,7 @@ export default function Home() {
                         return (
                           <li key={l.archiveId ?? l.name}>
                             <a
-                              href={`${BASE}live.html?live=${encodeURIComponent(l.viewer!.id)}`}
+                              href={liveLink(l.viewer!.id)}
                               onPointerEnter={() => matchMedia("(pointer: fine)").matches && setPreview(id)}
                               onFocus={(e) => e.currentTarget.matches(":focus-visible") && setPreview(id)}
                               onBlur={() => setPreview(null)}
@@ -491,24 +488,27 @@ export default function Home() {
                   </a>
                 )}
               </div>
-              <StorySelector
-                variant="inline"
-                index={story}
-                currentScriptId={resume?.scriptId ?? null}
-                library={library}
-                partHref={partHref}
-                headerExtras={
-                  // the reader's menu has the same link
-                  <a
-                    href="https://introtohasu.carrd.co/#watchorder"
-                    target="_blank"
-                    rel="noreferrer"
-                    className="-my-2.5 inline-flex items-center gap-1 rounded py-2.5 text-xs text-action hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
-                  >
-                    IntroToHasu Watch Order <ExternalLink size={12} aria-hidden />
-                  </a>
-                }
-              />
+              {/* its list is the tab's own story_index.json (one request); when that fails, the page's note says so */}
+              {storyData !== "failed" && (
+                <StorySelector
+                  variant="inline"
+                  index={story}
+                  currentScriptId={resume?.scriptId ?? null}
+                  library={library}
+                  partHref={partHref}
+                  headerExtras={
+                    // the reader's menu has the same link
+                    <a
+                      href="https://introtohasu.carrd.co/#watchorder"
+                      target="_blank"
+                      rel="noreferrer"
+                      className="-my-2.5 inline-flex items-center gap-1 rounded py-2.5 text-xs text-action hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
+                    >
+                      IntroToHasu Watch Order <ExternalLink size={12} aria-hidden />
+                    </a>
+                  }
+                />
+              )}
             </div>
           )}
 

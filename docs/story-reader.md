@@ -1539,8 +1539,10 @@ offer what comes next, a live included, with a thumbnail.
   `card_details.table` reads them). The game released each chapter a few parts at a time, and in the 103rd to 105th
   terms the parts open in the menu's order (checked by the script). Each Fes×LIVE in the archive list (`liveType` 1,
   `liveStart`, UTC) goes after the last part that had opened by the time it began: `scripts/build_story_lives.py` →
-  `public/data/story_lives.json` (29 lives, 20 in the 3D viewer; ~8 KB). Rerun it after `build_story_index.py` or
-  `build_live_index.py`.
+  `public/data/story_lives.json` (29 lives, 20 in the 3D viewer; 2.8 KB). It holds only the placement (`archiveId`,
+  `after`): `src/storyTimeline.ts` joins each live's name, date, thumbnail and viewer id from `live_index.json` when it
+  loads, so a rebuilt live index (a live newly in the viewer) needs no rerun; a placed live the index no longer lists is
+  dropped. Rerun it when the story's parts or a live's start time change.
 - **What that shows.** Most months' last part opened about an hour after the live ended, so the live sits between the
   last two parts: 103期6月度 (2023-06-29 10:50 UTC) after 第8話 PART 6, before PART 7 (12:00); 104期 OPENING after
   104期 第1話 PART 18; Bloom Garden Party after 105期 第12話 PART 9. 103期10月度's 第1部 and 第2部, and the play-off and
@@ -1559,11 +1561,15 @@ offer what comes next, a live included, with a thumbnail.
 - **Up next** (`src/components/UpNext.tsx`): in a part's last three lines (about the live viewer's last 20 s at the
   reader's pace), what follows in the timeline: the next part, the next chapter's first part, or the live streamed in
   between when the viewer has it (one it doesn't have is passed over, and the card says the next part comes "After 103期6月度Fes×LIVE
-  (not in the 3D viewer)"). Its look is the MV player's card: the thumbnail
+  (not in the 3D viewer)"). A part counts only if the reader's catalog has it (what the reader opens from; the index's
+  `available` can disagree). When a live is next, the card also has a small "Or read on: ED" link to the part after it,
+  so the reader can still step on. Its look is the MV player's card: the thumbnail
   (a part's 828 × 238 strip, a live's 16:9), "Up next", the title, an X that hides it for this part. Over the picture under
   its buttons everywhere, a phone included and in full screen (with the safe areas), as the MV player shows its next song
-  (the user, 2026-12-21: "show over the viewer itself"). A part opens in place (as the chapter menu opens one: a part left mid-way at its saved line); a live
-  opens the viewer. The script's foot ("Next Part →") follows the same timeline, with "Fes×LIVE →" for a live.
+  (the user, 2026-12-20: "show over the viewer itself"). A part opens in place (as the chapter menu opens one: a part left mid-way at its saved line); a live
+  opens the viewer. The script's foot follows the same timeline: "Next Part →", with "Fes×LIVE →" beside it when a live
+  comes first (the catalog's next part where the timeline has none). Its files load with the part and, after a failure,
+  again with the next part or near the end.
 - **Cleista** (checked 2026-12-20 in headless Chrome; screenshots in `.inspect-tmp/story-timeline/cleista/`): no card
   before the end. Next past the last line plays the episode's ending (fade to black, the game's exit effects), then goes
   back to the episode list with the next episode highlighted and scrolled to (`#/event-story/<id>/episode-list?highlight=<id>`),
@@ -1582,7 +1588,8 @@ import in the Bookmarks panel (`src/components/BookmarksPanel.tsx`). Import merg
 `updatedAt` wins. The bare site address is the front page (`src/Home.tsx`). Its Continue reading card
 (`?resume=1`) opens the reader on the part left mid-way, at its saved line; its Story card (`?menu=1`) does the
 same with the chapter menu over it. The chapter menu (and, since 2026-12-20, the Story tab's copy of it and Up next)
-also opens a part left mid-way at its saved line. Lines are stored by
+also opens a part left mid-way at its saved line (the Story tab's links say `?story=<slug>&resume=1`, which the reader
+resolves from the saved progress like Continue reading, not a raw `&line=`). Lines are stored by
 `lineNumber` **and** `textJp`, because a scenario rebuild can renumber lines: `resolveLine` looks for
 the stored Japanese text nearest the stored number. Cleista has no equivalent; its only "bookmark"
 is the URL (`?line=N`), and its favorites are per-story and need an account (`/api/favorites`).

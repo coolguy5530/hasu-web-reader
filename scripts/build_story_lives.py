@@ -9,7 +9,11 @@ that had opened before it began, compared in UTC:
 Only the main story's 103rd to 105th terms (AdvSeries 103xxx to 105xxx) take lives: the 102nd term's Shades of Stars
 (102001) is a prequel the game released in 2025 but lists first, and the two special chapters (2000xx) opened after
 the last live. Every Fes×LIVE in the archive list (liveType 1) is placed, also the ones the 3D viewer doesn't have
-(`viewer` null; the reader shows them locked). With×MEETS (liveType 2, 300+) aren't placed.
+(the reader shows them locked). With×MEETS (liveType 2, 300+) aren't placed.
+
+Only the placement is written (archiveId, after): the site joins each live's name, date, thumbnail and viewer id from
+live_index.json when it loads (src/storyTimeline.ts), so rebuilding the live index (a live newly in the viewer) needs no
+rerun. Rerun this when a live's start time or the story's parts change.
 
 Usage: uv run scripts/build_story_lives.py   (after build_story_index.py / build_live_index.py)
 """
@@ -55,22 +59,14 @@ def main() -> None:
         if not before:
             sys.exit(f"{live['name']}: before every part")
         after = before[-1]
-        out.append(
-            {
-                "archiveId": live["archiveId"],
-                "name": live["name"],
-                "liveStart": live["liveStart"],
-                "thumbnail": live.get("thumbnail"),
-                "viewer": (live.get("viewer") or {}).get("id"),
-                "after": after,
-            }
-        )
+        out.append({"archiveId": live["archiveId"], "after": after})
     OUT.write_text(
         json.dumps(
             {
                 "source": {
                     "placement": "after the last part whose AdvDatasRecord.StartTime (5.1.0 masterdata advdatas.tsv, UTC) "
-                    "is at or before the live's liveStart (live_index.json); main story 103001-105012 only",
+                    "is at or before the live's liveStart (live_index.json); main story 103001-105012 only; "
+                    "details joined from live_index.json at runtime",
                 },
                 "lives": out,
             },
@@ -80,7 +76,7 @@ def main() -> None:
         + "\n",
         encoding="utf-8",
     )
-    print(f"{len(out)} Fes×LIVEs -> {OUT.relative_to(ROOT)} ({sum(1 for l in out if l['viewer'])} in the viewer)")
+    print(f"{len(out)} Fes×LIVEs -> {OUT.relative_to(ROOT)}")
 
 
 if __name__ == "__main__":

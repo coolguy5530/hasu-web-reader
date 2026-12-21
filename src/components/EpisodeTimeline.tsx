@@ -2,8 +2,8 @@ import React from "react";
 import { Bookmark, Check, Lock, Play } from "lucide-react";
 import { assetUrl } from "../remoteAssets";
 import type { StoryIndexPart, StoryIndexSeries } from "../types/storyIndex";
-import { liveHref, type StoryLive } from "../storyTimeline";
-import { jstDate } from "../live/format";
+import type { StoryLive } from "../storyTimeline";
+import { jstDate, liveLink } from "../live/format";
 import type { EpisodeSummary } from "../types/scenario";
 import { isMidPart, type LibraryV1 } from "../readerLibrary";
 import { FOCUS_INSET } from "./readerFocus";
@@ -248,7 +248,16 @@ export const PartTimeline: React.FC<{
             <a
               key={p.scriptId}
               href={hrefFor(p)}
-              onClick={onSelect ? (e) => (e.preventDefault(), onSelect(p.scriptId)) : undefined}
+              onClick={
+                onSelect
+                  ? (e) => {
+                      // a modified or middle click follows the link (a new tab or window)
+                      if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+                      e.preventDefault();
+                      onSelect(p.scriptId);
+                    }
+                  : undefined
+              }
               onMouseEnter={() => onPrewarm?.(p.scriptId)}
               onFocus={() => onPrewarm?.(p.scriptId)}
               title={title}
@@ -287,7 +296,7 @@ function LiveStop({ live, line }: { live: StoryLive; line: React.ReactNode }) {
   const Tag = open ? "a" : "div";
   return (
     <Tag
-      {...(open ? { href: liveHref(live) } : { "aria-disabled": true })}
+      {...(open ? { href: liveLink(live.viewer!) } : { "aria-disabled": true })}
       title={open ? `${live.name}: watch in the 3D viewer` : `${live.name}: not in the 3D viewer`}
       className={`group relative flex min-w-[9.5rem] flex-1 basis-0 flex-col items-center rounded-xl text-center ${
         open ? "" : "cursor-not-allowed"

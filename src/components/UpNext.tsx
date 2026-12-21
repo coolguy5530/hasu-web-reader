@@ -1,7 +1,8 @@
+import type React from "react";
 import { X } from "lucide-react";
 import { assetUrl } from "../remoteAssets";
-import { jstDate } from "../live/format";
-import { liveHref, type StoryLive, type TimelineItem } from "../storyTimeline";
+import { jstDate, liveLink } from "../live/format";
+import type { StoryLive, TimelineItem } from "../storyTimeline";
 import { TAP_44_SMALL } from "./readerFocus";
 
 const BASE = import.meta.env.BASE_URL;
@@ -12,11 +13,13 @@ const BASE = import.meta.env.BASE_URL;
  * part, or the Fes×LIVE that was streamed before it, as the live viewer's Up next (src/live/LiveViewer.tsx) and the MV
  * player's (the next song, its jacket) offer what follows near their end. The card's look is the MV player's: the
  * thumbnail, "Up next" over the title, and an X that hides it for this part. A part opens in the reader in place
- * (`onOpenPart`; the link is the part's own for a new tab); a live opens the 3D viewer.
+ * (`onOpenPart`; the link is the part's own for a new tab); a live opens the 3D viewer, and under it a small "Or read on"
+ * link keeps the part after it one tap away.
  */
 export function UpNextCard({
   item,
   passed,
+  partAfterLive = null,
   currentSeriesId,
   onOpenPart,
   onDismiss,
@@ -25,6 +28,8 @@ export function UpNextCard({
   item: TimelineItem;
   /** Fes×LIVEs streamed in between that the 3D viewer doesn't have: named on the card ("after …") */
   passed: StoryLive[];
+  /** when the next thing is a live: the part after it, offered as a small second link so the reader can step on */
+  partAfterLive?: Extract<TimelineItem, { kind: "part" }> | null;
   /** the series of the part being read: the next part of the same chapter reads "PART n", another chapter's names it */
   currentSeriesId: number | null;
   onOpenPart: (scriptId: string) => void;
@@ -50,30 +55,28 @@ export function UpNextCard({
     }
   } else {
     const { live } = item;
-    href = liveHref(live);
+    href = liveLink(live.viewer!);
     thumb = live.thumbnail ? assetUrl(`/assets/${live.thumbnail}`) : null;
     title = live.name;
     sub = `Fes×LIVE · ${jstDate(live.liveStart)}`;
     wide = false;
   }
+  // a part opens in place (a modified click follows the link: a new tab or window)
+  const openInPlace = (scriptId: string) => (e: React.MouseEvent) => {
+    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+    e.preventDefault();
+    onOpenPart(scriptId);
+  };
   // a live the viewer doesn't have still happened here: say so, so the next part reads as after it
   if (passed.length) sub = `After ${passed.map((l) => l.name).join(", ")} (not in the 3D viewer)`;
   return (
     <div
       onClick={(e) => e.stopPropagation()}
-      className={`items-center gap-1 rounded-lg bg-black/75 p-1.5 text-xs text-slate-200 shadow-lg backdrop-blur ${className}`}
+      className={`flex-wrap items-center gap-x-1 gap-y-0.5 rounded-lg bg-black/75 p-1.5 text-xs text-slate-200 shadow-lg backdrop-blur ${className}`}
     >
       <a
         href={href}
-        onClick={
-          item.kind === "part"
-            ? (e) => {
-                if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return; // a new tab or window
-                e.preventDefault();
-                onOpenPart(item.part.scriptId);
-              }
-            : undefined
-        }
+        onClick={item.kind === "part" ? openInPlace(item.part.scriptId) : undefined}
         className="group flex min-w-0 flex-1 items-center gap-2.5 rounded-md pr-1 focus-visible:outline focus-visible:outline-2 focus-visible:outline-action"
       >
         {/* a part's thumbnail is the game's 828 x 238 strip, a live's the archive's 16:9 */}
@@ -97,6 +100,21 @@ export function UpNextCard({
       >
         <X size={14} />
       </button>
+      {partAfterLive && (
+        // under the live's title, past its thumbnail: one short line, so the card stays small on a phone
+        <a
+          href={`${BASE}?story=${partAfterLive.part.slug}`}
+          onClick={openInPlace(partAfterLive.part.scriptId)}
+          className="basis-full truncate rounded pb-0.5 pl-[calc(3rem*16/9_+_0.625rem)] text-[11px] text-slate-300 underline decoration-slate-500 underline-offset-2 hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-action"
+        >
+          Or read on: {partLabel(partAfterLive, currentSeriesId)}
+        </a>
+      )}
     </div>
   );
+}
+
+/** A part as the second link names it: "ED" in the same chapter, "103期 November PART 1" in the next. */
+function partLabel({ series, part }: Extract<TimelineItem, { kind: "part" }>, currentSeriesId: number | null) {
+  return series.id === currentSeriesId ? part.label : [series.yearText, series.monthText, part.label].filter(Boolean).join(" ");
 }
