@@ -455,6 +455,14 @@ Other sessions have these. Check before starting something that overlaps.
   they're released, as Cleista does (`docs/pjsk-mv.md`, "Ingesting new MVs"; **ask** before it writes to the bucket
   unattended). Kept off `main` on `pjsk-mv-spike` (draft PR #114) until the user says to merge. pjsk-hasu is redirected and archived last
   (**ask** before pushing there).
+- **Against the official videos (2026-12-21)**: all 147 MVs with a video compared; fixed on the branch and in beta the
+  light controllers, light-shaft alpha, hidden dancers, smoke shaders, the camera's height adjustment, Euler rotation
+  orders (upright guitars) and int fields (screens showing the dancers). Left, per the report in the main checkout's
+  `.inspect-tmp/mv-compare/all-1220/REPORT.md`:
+  - **Backdrops and set pieces** (#365): blank or black backdrops, chroma-green panels, extra set pieces, height fog
+    and lens flares not exported.
+  - **Crowds, penlights, single effects** (#366).
+  - **Lighting and post differences** (#367), and the timeline tracks not played (CharacterOverrideTrack).
 
 ## Side quests (off `main`, CLAUDE.md "Workflow")
 
