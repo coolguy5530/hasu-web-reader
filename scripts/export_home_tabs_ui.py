@@ -9,7 +9,10 @@ screen's tabs (ui_idolmeet_tab_icon_*), which has none for these sections:
 - lives: the With×STATION tab's video camera (ui_idolmeet_tab_icon_withstation, its label cut off),
 - story: the home menu's collection notebook (ui_homemenu_collection, its label cut off),
 - characters: the collection screen's school idol star (ui_collection_icon_schoolidol),
-- gacha: the collection screen's card list (ui_collection_icon_cardlist),
+- gacha: the gacha screen's card ticket (ui_gacha_main_money_card_icon; the game has no gacha line icon, so the bar
+  draws it as a silhouette in the gradient, the user's pick on 2026-12-21),
+- cards (the phone bar's link to the card collection, cards.html): the collection screen's card list
+  (ui_collection_icon_cardlist, カード一覧; the Gacha tab's until 2026-12-21),
 - sekai (Project SEKAI's MVs): the MUSIC VIDEO tab's note (ui_idolmeet_tab_icon_musicvideo, its label cut off).
 An icon with a label under it is cut to its top band: the rows down to the first fully transparent row. And the
 screens' title bar, ui_common_title_bg (1080 x 100, its diamonds in the right 200, which the game 9-slices), for the
@@ -46,7 +49,8 @@ SPRITES = {
     "ui_idolmeet_tab_icon_withstation": ("tab_icon_lives", True),
     "ui_homemenu_collection": ("tab_icon_story", True),
     "ui_collection_icon_schoolidol": ("tab_icon_characters", False),
-    "ui_collection_icon_cardlist": ("tab_icon_gacha", False),
+    "ui_collection_icon_cardlist": ("tab_icon_cards", False),
+    "ui_gacha_main_money_card_icon": ("tab_icon_gacha", False),
     "ui_idolmeet_tab_icon_musicvideo": ("tab_icon_sekai", True),
     # the screens' title bar (SceneTitle on 活動記録, level24), the Story row's heading (src/home/story.tsx)
     "ui_common_title_bg": ("ui_common_title_bg", False),
