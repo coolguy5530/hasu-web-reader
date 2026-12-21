@@ -794,9 +794,11 @@ under them, change once a window as before (`signCdnPrefix`, tested against Goog
   next one. A page builds its links on the set kept when it loaded and never switches while open (a link it made must
   stay the link it gets again: an `<audio>` given a new `src` reloads, in-memory caches are keyed by URL), so a first
   visit goes through the signer, and the next window's set starts with the next page load. It never starts on a set
-  with under 6 h left. A 404 forgets the kept set (within the hour, the answer's HTTP cache). A 403 from a direct
-  fetch is retried through the signer and the page's later fetches go that way too; the set isn't kept or stored
-  again. Links already in `<img>`/`<audio>` stay until the next page load (a refused signature means a revoked key:
+  with under 6 h left. A 404 forgets the kept set (within the hour, the answer's HTTP cache). A refused direct fetch
+  is retried through the signer and the page's later links and fetches go that way too; the set isn't kept or stored
+  again. The CDN's own refusal of a signature (403) carries no CORS headers, so a crossorigin fetch sees it as a
+  network error: a direct fetch that fails is tried once through the signer, and a success there counts as a refusal
+  (checked 2026-12-20 with a tampered set and the copies cleared). Links already in `<img>`/`<audio>` stay until the next page load (a refused signature means a revoked key:
   rotate keys as below, the old one kept until its links expire).
 - **One URL per file**: the signer's redirect for a versioned file goes to the same prefix-signed link a page builds
   (above), and the page writes paths the way the signer does (`encodeAssetPath`: RFC 3986 per segment, so `@`, `(`,

@@ -288,9 +288,21 @@ export function installRemoteAssets(keepCopies = false) {
   const network = window.fetch.bind(window);
   const direct = async (input: RequestInfo | URL, init?: RequestInit) => {
     const sent = withUrl(input, directUrl);
-    const res = await network(sent, init);
-    // the CDN refused a direct link (a revoked key, a clock far off): through the signer, and the page's later fetches too
-    if (res.status === 403 && sent !== input) {
+    if (sent === input) return network(input, init);
+    let res: Response;
+    try {
+      res = await network(sent, init);
+    } catch (e) {
+      // the CDN's own refusal of a signature carries no CORS headers, so a crossorigin fetch sees it as a network error:
+      // try the signer once, and if that works, take it as a refusal (a network fault fails both, and is rethrown)
+      if (requestSignal(input, init)?.aborted) throw e;
+      const viaSigner = await network(input, init).catch(() => null);
+      if (!viaSigner) throw e;
+      if (viaSigner.ok) directLinkRefused();
+      return viaSigner;
+    }
+    // a refusal that does reach the page (CORS headers on it): through the signer, and the page's later fetches too
+    if (res.status === 403) {
       directLinkRefused();
       void res.body?.cancel().catch(() => {});
       return network(input, init);
