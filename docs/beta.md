@@ -84,11 +84,12 @@ unhandled rejections, `console.error`), and the tester's name and id (from the s
 
 A beta page that ends without closing (out of memory, a renderer crash, the browser discarding a background tab) is
 reported by the next page opened in that tab: `src/beta/early.ts` keeps a marker in the tab's sessionStorage (written
-every 5 s and on visibility changes, closed on `pagehide`), and a page that finds one left open posts it to
+every 5 s while on screen and on visibility changes, closed on `pagehide`), and a page that finds one left open posts it to
 `POST /api/tab-end`. The service logs it as a WARNING `beta-tab-end` event (`how`: `killed` on screen,
-`killed-hidden` in the background, `discarded`; `page`, `ranS` seconds it ran, `gapS` from its last marker to the
-report, `heapMB` its JS heap (Chrome only), `build`, `ua`, the tester's id), so it shows on the admin's **Events** tab.
-The main site's pages report the same thing with their load reports (`src/tabEnds.ts`); the beta sends none, so
+`killed-hidden` in the background, `discarded`; `page`, the story part or live as `id` with the `line` reached and
+`parts` opened, `ranS` seconds it ran, `gapS` from its last marker to the report, `heapMB` its JS heap (Chrome only),
+`build`, `ua`, the tester's name), so it shows on the admin's **Events** tab. It's the main site's own watch
+(`src/tabEnds.ts`), whose ends go out there with the story and live pages' load reports; the beta sends none, so
 before 2026-12-21 a crash on it left nothing (an out-of-memory crash in the character viewer then story reader that
 day). A crash with no next page in the tab (the tester closed it) goes unseen. A tab Chrome duplicated starts with
 a copy of the marker: the page it names is asked over a `BroadcastChannel` first and nothing is sent if it answers.

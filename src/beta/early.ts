@@ -1,5 +1,6 @@
 // The beta build's first steps (docs/beta.md), run by each entry before anything else, behind `if (__BETA__)`: the
 // site's own build drops this module (nothing else uses it). The feedback button itself loads later (./index.tsx).
+import { clearTabEnds, pendingTabEnds, watchTabEnds } from "../tabEnds";
 
 const MAX_ERRORS = 20;
 /** The last few errors on this page, for a feedback report: uncaught ones, rejected promises, console.error. */
@@ -11,78 +12,28 @@ export function betaEarly() {
   reportTabEnds();
 }
 
-const TAB_KEY = "hasu-beta.tab";
-type TabMarker = { id: string; page: string; start: number; last: number; visible: boolean; heapMB: number | null; closed: boolean };
+/** the beta service caps a report at 2 KB */
+const MAX_PAGE = 300;
 
 /**
- * Pages that ended without closing (out of memory, a crash, the browser discarding the tab), in every beta page: each
- * keeps a marker in its tab's sessionStorage (every 5 s, on visibility changes; closed on pagehide), so the next page in
- * the tab that finds one not closed sends what it says to the beta service (`/api/tab-end`, logged as `beta-tab-end`).
- * The beta sends no load reports (src/loadReport.ts), whose tab ends the real site's pages report the same way
- * (src/tabEnds.ts); on 2026-12-21 an out-of-memory crash on the beta left no trace. A tab Chrome duplicated starts with a
- * copy of the marker: the page it names is asked over a BroadcastChannel first and counts nothing if it answers.
+ * Pages that ended without closing (out of memory, a crash, the browser discarding the tab), in every beta page: the
+ * site's own tab-end watch (src/tabEnds.ts), whose ends the next page in the tab posts to the beta service
+ * (`/api/tab-end`, logged as `beta-tab-end`) instead of a load report: the beta sends none (src/loadReport.ts), and on
+ * 2026-12-21 an out-of-memory crash on it left no trace.
  */
 function reportTabEnds() {
-  let prev: TabMarker | null = null;
-  try {
-    prev = JSON.parse(sessionStorage.getItem(TAB_KEY) ?? "null") as TabMarker | null;
-  } catch {
-    return; // (no sessionStorage: nothing to keep a marker in)
-  }
-  const id = Math.random().toString(36).slice(2, 10);
-  const channel = typeof BroadcastChannel === "function" ? new BroadcastChannel("hasu-beta-tab") : null;
-  channel?.addEventListener("message", (e) => e.data?.alive === id && channel.postMessage({ here: id }));
-  const start = Date.now();
-  const heap = () => {
-    const m = (performance as Performance & { memory?: { usedJSHeapSize: number } }).memory;
-    return m ? Math.round(m.usedJSHeapSize / 1e6) : null;
-  };
-  // closed for good on pagehide: Chrome fires the hidden visibilitychange after it when navigating away, which mustn't
-  // open the marker again (only a return from the back-forward cache does)
-  let gone = false;
-  const write = (closed = false) => {
-    gone ||= closed;
-    const marker: TabMarker = {
-      id, page: location.pathname + location.search, start, last: Date.now(), visible: document.visibilityState === "visible",
-      heapMB: heap(), closed: gone,
-    };
-    try {
-      sessionStorage.setItem(TAB_KEY, JSON.stringify(marker));
-    } catch {
-      // storage full: this page's end goes unseen
-    }
-  };
-  const discarded = (document as Document & { wasDiscarded?: boolean }).wasDiscarded === true;
-  if (prev && !prev.closed) {
-    const ended = prev;
-    let alive = false;
-    channel?.addEventListener("message", (e) => e.data?.here === ended.id && (alive = true));
-    channel?.postMessage({ alive: ended.id });
-    setTimeout(() => {
-      if (alive) return; // (a duplicated tab: the page it copied is still running)
+  void watchTabEnds((location.pathname + location.search).slice(0, MAX_PAGE), null).then(() => {
+    const ended = pendingTabEnds();
+    if (!ended.length) return;
+    clearTabEnds();
+    for (const end of ended) {
       void fetch("/api/tab-end", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         keepalive: true,
-        body: JSON.stringify({
-          how: discarded ? "discarded" : ended.visible ? "killed" : "killed-hidden",
-          page: ended.page,
-          ranS: (ended.last - ended.start) / 1000,
-          gapS: (Date.now() - ended.last) / 1000,
-          heapMB: ended.heapMB,
-          build: __BETA_SHA__,
-        }),
+        body: JSON.stringify({ ...end, build: __BETA_SHA__ }),
       }).catch(() => {});
-    }, 500);
-  }
-  write();
-  setInterval(write, 5000);
-  document.addEventListener("visibilitychange", () => write());
-  window.addEventListener("pagehide", () => write(true));
-  window.addEventListener("pageshow", (e) => {
-    if (!e.persisted) return;
-    gone = false; // (back from the back-forward cache: open again)
-    write();
+    }
   });
 }
 

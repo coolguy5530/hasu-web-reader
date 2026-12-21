@@ -4,17 +4,15 @@
 // rooms and story sets for --rounds rounds, sampling after each round with story_memory.mjs's probe (JS heap +
 // ArrayBuffers, WebGL textures and buffers allocated and not deleted, forced GC first).
 //   node scripts/viewer_room_memory.mjs --url "http://localhost:4180/characters.html?who=d" [--rounds 3] [--desktop 1]
+//     [--rooms 29,32,…] [--each 1: each room on its own] [--costumes 3d_costume_<id>,…: outfits instead of rooms]
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
 import { holdHeavyLock } from "./heavy_lock.mjs";
+import { gpuTracker } from "./memory_probe.mjs";
 
 const args = {};
 const argv = process.argv.slice(2);
 for (let i = 0; i < argv.length; i += 2) args[argv[i].replace(/^--/, "")] = argv[i + 1];
 const rooms = (args.rooms ?? "29,32,03,11,101_clubroom,106_clubroom,139_courtyard,104_clubroom").split(",");
-// story_memory.mjs's gpuTracker, by its source (one probe for both)
-const src = readFileSync(new URL("./story_memory.mjs", import.meta.url), "utf8");
-const tracker = src.slice(src.indexOf("function gpuTracker()"));
 
 await holdHeavyLock("viewer_room_memory.mjs");
 const { chromium } = await import("playwright");
@@ -37,10 +35,11 @@ const resident = () => {
   return `renderer ${sum("renderer")} MB, gpu process ${sum("gpu-process")} MB`;
 };
 try {
-  const context = await browser.newContext(args.desktop === "0"
-    ? { viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true }
-    : { viewport: { width: 1280, height: 800 }, deviceScaleFactor: 2 });
-  await context.addInitScript(`(${tracker})()`);
+  // an iPhone by default, as story_memory.mjs
+  const context = await browser.newContext(args.desktop === "1"
+    ? { viewport: { width: 1280, height: 800 }, deviceScaleFactor: 2 }
+    : { viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true });
+  await context.addInitScript(gpuTracker);
   const page = await context.newPage();
   page.on("pageerror", (e) => console.warn("pageerror:", e.message));
   const cdp = await context.newCDPSession(page);

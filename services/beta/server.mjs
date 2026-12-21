@@ -155,6 +155,8 @@ export function createBetaHandler({ sessionSecret, storage, store, clock = () =>
     const page = str(body.page, 300);
     log("WARNING", `beta page ended without closing (${body.how}): ${page}`, {
       event: "beta-tab-end", tester: tester.name, how: body.how, page,
+      // the story part or live, line reached and parts opened (src/tabEnds.ts)
+      id: str(body.id, 80) || null, line: num(body.line, 1e5), parts: num(body.parts, 1e4),
       ranS: num(body.ranS, 7 * 86400), gapS: num(body.gapS, 30 * 86400), heapMB: num(body.heapMB, 1e6),
       build: str(body.build, 40), ua: str(req.headers["user-agent"], 200),
     });
