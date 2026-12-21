@@ -109,7 +109,7 @@ function sampleCurve(c: Channel, time: number): number {
 
 const EULER_ORDERS = ["XYZ", "XZY", "YZX", "YXZ", "ZXY", "ZYX"];
 
-/** Unity Euler degrees (applied in `order`) -> a quaternion in glTF axes. */
+/** Unity Euler degrees -> a quaternion in glTF axes, applied in `order` (Unity's RotationOrder, the binding's customType): its first axis first, so 4 (ZXY) is Quaternion.Euler and 0 (XYZ) the FBX-authored props' clips. */
 function eulerToGltf(x: number, y: number, z: number, order: number): number[] {
   let q = [0, 0, 0, 1];
   for (const axis of EULER_ORDERS[order] ?? "ZXY") {

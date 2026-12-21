@@ -65,6 +65,9 @@ ANY_RENDERER = 25
 TRANSFORM_CURVES = {1: 3, 2: 4, 3: 3, 4: 3}
 TRANSFORM_PROPS = {1: "position", 2: "quaternion", 3: "scale", 4: "quaternion"}
 EULER_ZXY = 4  # Unity's RotationOrder.OrderZXY, Quaternion.Euler's (src/mv/stage/tracks.ts EULER_ORDERS)
+# an Euler binding's customType is its curves' RotationOrder: 4 on most stage clips, 0 (XYZ, FBX-authored) on the props'
+# and 18 MVs' stage clips; Unity sampling 0383's prop clips agrees within 0.04 degrees (2026-12-21), ZXY was off by
+# up to 179
 
 
 def crc(s: str) -> int:
@@ -163,9 +166,10 @@ def curve_channels(ct: dict) -> list[dict]:
         samples = np.asarray(dc["m_SampleArray"], float).reshape(dc["m_FrameCount"], n)
         ft = dc["m_BeginTime"] + np.arange(dc["m_FrameCount"]) / dc["m_SampleRate"]
         for k in range(n):
-            out.append({"times": [r6(t) for t in ft], "values": [r6(v) for v in samples[:, k]], "interpolation": "linear"})
+            out.append({"times": [r6(t) for t in ft], "values": [r6(v) for v in samples[:, k]], "interpolation": "linear",
+                        "raw": samples[:, k].tolist()})
     for v in cc["data"]:
-        out.append({"times": [0.0], "values": [r6(v)]})
+        out.append({"times": [0.0], "values": [r6(v)], "raw": [v]})
     # the int (discrete) curves, after every float curve as the bindings list them (Unity 2022 StreamedClip
     # `discreteCurveCount`): streamed keys whose last word is the int value, stepped (CameraAdjustment.target, …)
     nd = sc.get("discreteCurveCount", 0)
@@ -185,6 +189,15 @@ def curve_channels(ct: dict) -> list[dict]:
             keys = sorted(disc.get(k, [(0.0, 0)]))
             out.append({"times": [r6(t) for t, _ in keys], "values": [v for _, v in keys], "interpolation": "step"})
     return out
+
+
+def as_int_channel(ch: dict) -> dict:
+    """An int field's dense or constant curve: its floats hold the int's bits (0160's LiveMonitor imageType 2 reads as
+    2.8e-45, so it played 0, the main camera's picture); stepped. The streamed discrete curves are ints already."""
+    if ch.get("interpolation") == "step" or "raw" not in ch:
+        return ch
+    ints = [struct.unpack("<i", struct.pack("<f", v))[0] for v in ch["raw"]]
+    return {"times": ch["times"], "values": ints, "interpolation": "step"}
 
 
 def negated(ch: dict) -> dict:
@@ -256,6 +269,9 @@ def timeline_tracks(path: Path, resolve, notes: list[str], label: str) -> list[d
             for b in ct["m_ClipBindingConstant"]["genericBindings"]:
                 n = TRANSFORM_CURVES.get(b["attribute"], 1) if b["typeID"] == TRANSFORM else 1
                 these, i = chs[i:i + n], i + n
+                if b.get("isIntCurve"):
+                    these = [as_int_channel(c) for c in these]
+                these = [{k: v for k, v in c.items() if k != "raw"} for c in these]
                 cls = ""
                 if b["typeID"] == BEHAVIOUR:
                     so = objs.get(b["script"]["m_PathID"])
@@ -274,7 +290,7 @@ def timeline_tracks(path: Path, resolve, notes: list[str], label: str) -> list[d
                         these = [these[0], negated(these[1]), negated(these[2]), these[3]]
                 entry = {"target": target, "property": prop, **sched, "channels": these}
                 if b["typeID"] == TRANSFORM and b["attribute"] == 4:
-                    entry["eulerOrder"] = EULER_ZXY
+                    entry["eulerOrder"] = b["customType"] if 0 <= b.get("customType", -1) < 6 else EULER_ZXY
                 out.append(entry)
 
     for tl in timelines:
