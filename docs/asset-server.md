@@ -370,9 +370,10 @@ GLBs are uploaded with `Content-Encoding: br` (Brotli, since 2026-12-18, #196; e
 checked against the store first by the CRC-32 and length in each gzip object's last 8 bytes; other folders' GLBs switch
 as they're next uploaded, so the bucket holds both), and JSON and a live's motion, lip and sub-bone `.bin` chunks with
 `Content-Encoding: gzip` (the chunks since 2026-12-20, #302: all 16,902 re-uploaded by `scripts/gzip_live_chunks.py`, 15.56 GB
-raw, 6.74 GB stored; and the beta MV player's `.bin` data, `pjsk/mv/`, since 2026-12-21: 3,925 files, 1.26 → 0.78 GB; gzip -9 is
+raw, 6.74 GB stored; gzip -9 is
 0.41 of a chunk and Brotli 11 0.31, but gzip keeps `gcloud storage cp` handing the
-Python tools plain chunks). Chunks are gzipped the same way every time (`glb_brotli.py gzip_chunk`: level 9, no timestamp
+Python tools plain chunks). The beta MV player's `.bin` data (`pjsk/mv/<id>/{motion,face,camera,stage}/`) is stored the same way since
+2026-12-21: 3,925 files, 1.26 → 0.78 GB (gzip -9 keeps 0.63 of it). Chunks are gzipped the same way every time (`glb_brotli.py gzip_chunk`: level 9, no timestamp
 or name), so the bucket's MD5 of a chunk is the MD5 of `gzip_chunk` of the store's file, not of the file itself: check a
 live's chunks in the store against the bucket with `uv run scripts/gzip_live_chunks.py --only live/<id> --dry-run` (it
 lists any that differ as "left alone"), not with `gcloud storage ls -L` MD5s, and don't `gcloud storage rsync` chunk

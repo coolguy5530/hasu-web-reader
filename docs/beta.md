@@ -109,7 +109,9 @@ so `main`'s file versions them. (The first merge of this into `beta` may conflic
 **The MV data is stored gzip-encoded** (2026-12-21): `pjsk/mv/<id>/{motion,face,camera,stage}/…bin`, 1.26 → 0.78 GB in the
 bucket, read the same way (`fetch` → `arrayBuffer()`, decoded by the browser). Uploads stage them like a live's chunks
 (`upload_assets_gcs.sh`), and `uv run scripts/gzip_live_chunks.py --only pjsk/mv --dry-run` checks the store against the
-bucket. Testers get the smaller files once `beta` carries the new `pjsk/mv` versions (`src/assetVersionsBeta.ts`).
+bucket. Testers get the smaller files once `beta` carries the new `pjsk/mv` versions (`src/assetVersionsBeta.ts`), and its own
+`src/assetVersions.ts` no longer lists `pjsk/mv` (that file is read first and would shadow them: regenerate both after merging
+`main`). New MVs keep arriving plain until `pjsk-mv-spike`, which the daily ingest runs, has the upload scripts from `main`.
 
 **Fixes from feedback** go on the feature branch (then merge it into `beta` again and deploy), so the PR to `main` has
 them.

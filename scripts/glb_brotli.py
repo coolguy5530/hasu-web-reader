@@ -62,10 +62,15 @@ def is_chunk(path: Path) -> bool:
     return path.suffix == ".bin" and path.name.startswith("chunk_") and len(p) >= 4 and p[-2] in ("motion", "lip", "sub") and "live" in p[:-3]
 
 
+MV_DATA = ("motion", "face", "camera", "stage")
+
+
 def is_mv_bin(path: Path) -> bool:
-    """The MV player's binary data (beta lane: `pjsk/mv/<id>/{motion,face,camera,stage}/…bin`), stored gzip-encoded too."""
+    """The MV player's binary data (beta lane: `pjsk/mv/<id>/{motion,face,camera,stage}/…bin`, stage's post LUTs too), stored
+    gzip-encoded too: the player reads each whole (fetch, arrayBuffer)."""
     p = path.parts
-    return path.suffix == ".bin" and any(p[i:i + 2] == ("pjsk", "mv") for i in range(len(p) - 1))
+    return path.suffix == ".bin" and any(p[i:i + 2] == ("pjsk", "mv") and len(p) > i + 4 and p[i + 3] in MV_DATA
+                                         for i in range(len(p) - 1))
 
 
 def stored_gzipped(path: Path) -> bool:

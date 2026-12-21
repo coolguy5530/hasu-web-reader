@@ -76,7 +76,7 @@ def pack(path: str) -> tuple[str, bytes] | None:
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--only", default="live/", help="a folder under the bucket (default: every live)")
+    ap.add_argument("--only", default="live/", help="a folder under the bucket (default: every live; pjsk/mv for the MV data)")
     ap.add_argument("--ours-between", nargs=2, metavar=("FROM", "TO"), help="gzip-encoded objects last written then are ours")
     ap.add_argument("--dry-run", action="store_true")
     a = ap.parse_args()
@@ -90,7 +90,7 @@ def main() -> None:
     by_dir: dict[str, list[dict]] = defaultdict(list)
     for o in list_chunks(prefix):
         by_dir[o["name"].rsplit("/", 1)[0]].append(o)
-    print(f"{sum(len(v) for v in by_dir.values())} chunks in {len(by_dir)} folders under {BUCKET}/{prefix}", flush=True)
+    print(f"{sum(len(v) for v in by_dir.values())} files in {len(by_dir)} folders under {BUCKET}/{prefix}", flush=True)
     reported: list[str] = []
     expected: dict[str, str] = {}  # name -> the MD5 its object should have once this run is done
     sent = sent_bytes = 0
@@ -134,7 +134,7 @@ def main() -> None:
         if r.returncode:
             sys.exit(f"gcloud storage cp failed for {d} (run again to resume):\n{r.stderr[-2000:]}")
         shutil.rmtree(stage)
-    print(f"{sent} chunks uploaded ({sent_bytes / 1e9:.2f} GB), {len(reported)} left alone", flush=True)
+    print(f"{sent} files uploaded ({sent_bytes / 1e9:.2f} GB), {len(reported)} left alone", flush=True)
     for r in reported[:50]:
         print(f"  {r}", file=sys.stderr)
     if a.dry_run:
@@ -142,12 +142,13 @@ def main() -> None:
     after = list_chunks(prefix)
     # (against this run's own encodings: no second gzip of the store)
     wrong = [o["name"] for o in after if o.get("content_encoding") != "gzip" or o.get("md5_hash") != expected.get(o["name"])]
-    print(f"check: {len(after)} chunks, {len(after) - len(wrong)} stored as gzip_chunk makes them, "
+    print(f"check: {len(after)} files, {len(after) - len(wrong)} stored as gzip_chunk makes them, "
           f"{sum(int(o['size']) for o in after) / 1e9:.2f} GB stored", flush=True)
     for n in wrong[:20]:
         print(f"  not as gzip_chunk makes it: {n}", file=sys.stderr)
     subprocess.run(["uv", "run", str(REPO / "scripts" / "update_asset_versions.py")], check=True)
-    print("Commit the lines for the folders you changed in src/assetVersions.ts (it also lists other sessions' uploads) and deploy.")
+    print("Commit the lines for the folders you changed in src/assetVersions.ts, or for pjsk/mv in src/assetVersionsBeta.ts (both "
+          "also list other sessions' uploads), and deploy.")
     if wrong or reported:
         sys.exit(1)
 
