@@ -13,6 +13,8 @@ export interface SavedScene {
   saved: number;
 }
 
+import { countFail } from "./viewerReport";
+
 const LAST = "characters:last";
 const SCENES = "characters:scenes";
 /** The most scenes kept: each is about 10 KB with its picture, well inside the browser's 5 MB. */
@@ -47,9 +49,14 @@ export function savedScenes(): SavedScene[] {
     const list = JSON.parse(read(SCENES) ?? "[]");
     return Array.isArray(list) ? list.filter((s) => s && typeof s.query === "string" && typeof s.name === "string") : [];
   } catch {
+    countFail("sceneLoad"); // the stored list doesn't read back
     return [];
   }
 }
 
 /** The list stored as it is, newest first; false where the browser refused. */
-export const storeScenes = (list: SavedScene[]): boolean => write(SCENES, JSON.stringify(list.slice(0, MAX_SCENES)));
+export function storeScenes(list: SavedScene[]): boolean {
+  const ok = write(SCENES, JSON.stringify(list.slice(0, MAX_SCENES)));
+  if (!ok) countFail("sceneSave");
+  return ok;
+}

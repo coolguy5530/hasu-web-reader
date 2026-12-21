@@ -806,7 +806,10 @@ export class CharacterStage {
         tex.colorSpace = THREE.SRGBColorSpace;
         this.showBackdrop(tex);
       },
-      (e) => console.warn(`[viewer] background ${id.slice(0, 40)}:`, e),
+      (e) => {
+        console.warn(`[viewer] background ${id.slice(0, 40)}:`, e);
+        if (token === this.backgroundToken && !this.disposed) this.onBackgroundFailed?.(id.startsWith("data:"));
+      },
     );
   }
 
@@ -1732,6 +1735,8 @@ export class CharacterStage {
 
   /** A member was chosen on the stage (tapped, or grabbed with Move on): her id. */
   onPick: ((id: string) => void) | null = null;
+  /** A background didn't load (`own`: the viewer's own picture). */
+  onBackgroundFailed: ((own: boolean) => void) | null = null;
   /** A member was clicked with Move off: the page turns Move on. */
   onMoveTap: (() => void) | null = null;
 

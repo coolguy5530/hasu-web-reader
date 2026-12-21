@@ -2235,14 +2235,23 @@ copy a link. Linked from the front page's footer.
   or a bed: Kaho's chair 42 cm up). Where there's no floor that close (8 sets: she stood outside Sayaka's (213) and
   Ceras's (290) rooms' open fronts, 1 m over Megumi's carpet on a glass table (242), over Rurino's bed (252, no neon),
   over the bath's water (111), 4 m over the hall's floor (141), in mid-air in the dorm corridor close-ups (194, 197))
-  she goes to the nearest open floor within 4 m (`findFloor`): on a 25 cm grid, each spot's lowest level surface with
-  1.7 m clear over it, the height most spots have taken as the floor, the nearest spot at it with its neighbours at
-  it too and nothing between it and the front camera (a ray from 8 m in front of her chest back to it, which meets
-  walls as the renderer draws them, so a corridor's wall seen from behind doesn't count). Measured 2026-12-20 on all
-  77: the floor at her feet in every one, each loading under a second. The user's word on the spots (2026-12-20):
-  anywhere inside the room is fine as long as the floor is right. A set can start from another side of her (`view`,
+  she goes to the nearest open floor within 4 m (`openFloor`): on a 25 cm grid, each spot's lowest level surface with
+  1.7 m clear over it, the height most spots have taken as the floor, the spots at it with their neighbours at it
+  too, nearest first. She also moves there where the front camera wouldn't see her whole from the story's spot (the
+  user's question, 2026-12-20, whether other sets started oddly: from the front she was 0% visible behind the hall's
+  (158) curtain wing, 21% behind the Ishikawa library's glass railing (168), about 68% behind a counter in Kaho's,
+  Sayaka's and Megumi's rooms (201, 212, 241), 78–81% behind the club rooms' tables): the first open spot where at
+  least 95% of 7 x 32 rays from where a full shot puts the camera (10 m in front, 1.5 m up) to points over her body
+  meet nothing (they meet walls as the renderer draws them, so a wall seen from behind doesn't count), else the
+  nearest open spot. The rays run on bounding volume trees (`three-mesh-bvh`, built for the search and freed after):
+  without them the search took the hall 10 s. Measured 2026-12-20 on the 77 sets and the 14 With×MEETS rooms, by
+  her pixels in the starting view (painted flat, with and without the room): at least 90% of her shows in 90 of the
+  91, 95% in 85; Rurino's room (251) 87% (a low cabinet over her shins, which the rays miss); the floor at her feet
+  in all 77; each set loading under 0.7 s (local store). The user's word on the spots (2026-12-20): anywhere inside
+  the room is fine as long as the floor is right. A set can start from another side of her (`view`,
   `VIEW_TURN` in the generator: the set turned about her): 110 by 135°, where from the story's side a glazed partition
-  of the club room's wall stood between the front camera and her (the user's ask, 2026-12-20). Left out: 152, 222, 295 and 123 (no spot from the
+  of the club room's wall stood between the front camera and her (the user's ask, 2026-12-20); its spot isn't moved
+  for the view. Left out: 152, 222, 295 and 123 (no spot from the
   scripts has anything behind her), 156 (no character is ever in it), 117, 118 and 260 (a few loose pieces the story
   shows with another set), and 232 and 234 (a few wall pieces of Tsuzuri's house, no floor anywhere).
   Picked from renders of every set in the viewer (`.inspect-tmp/story-sets/`), not the archive video. Links carry
@@ -2266,6 +2275,16 @@ copy a link. Linked from the front page's footer.
   The height stays (lines can't say how far the floor is): the Height slider or a drag sets where she stands. The
   tilt limit went to ±60° for it. Checked against a known floor: lines projected from a tilted floor give its pitch,
   roll and lens back to 0.01° (three cases, desktop and phone layouts). None leaves a flat dark shade of her colour. A see-through PNG leaves it out.
+- **Reports and crashes** (2026-12-20, the user's ask): `src/characters/viewerReport.ts` sends one `viewer-report` per
+  visit to the signer (docs/monitoring.md, "Viewer reports"; the admin site's Viewer tab), the first time the page is
+  hidden or closed: background picks by kind (story picture, room, transparent, none, your picture; the viewer's own
+  picks, not a link's), your-picture uploads, and failures (an app background or a room that didn't load, your picture
+  that didn't open or didn't fit in the browser's storage, saved scenes that didn't read back or save). Unlike the
+  load reports it goes out from the beta too. A crash in the page shows "Something went wrong" and Reload
+  (`CrashScreen` in `main.tsx`) instead of a blank page, and sends a report at once with the error's message (URLs
+  taken out). Added after the user's report of a blank page after picking a picture of their own in Mac Chrome, which
+  didn't reproduce in headless Chrome (a 12 MP JPEG and an 8000 x 6000 PNG, with and without a room, desktop and
+  phone sizes, the beta build's code on): the next one comes back with its error.
 - **Costumes** are the choreo viewer's (`3d/costume/` since #176, `live_costumes.json`), built by `src/live/costumeKit.ts`,
   which LiveStage uses for its rigs too (moved out of LiveStage in the same change): game looks, the face rig, the
   grafted head of a `+` link, cloth, ASTC where the GPU takes it, textures capped at 512 px on touch screens. One

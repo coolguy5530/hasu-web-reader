@@ -288,6 +288,10 @@ Other sessions have these. Check before starting something that overlaps.
   switcher, or the song's timeline camera) as a view; the venue behind a performance instead of a story background.
   Props inferred for story motions from the scripts were removed on 2026-12-18 (the user's decision: only props the
   game's data names directly).
+- **Blank page after Your picture** (#320, 2026-12-20): the user's Mac Chrome went blank after picking a picture of
+  their own as the character viewer's background; not reproduced in headless Chrome (`docs/live-viewer.md`, "Reports
+  and crashes"). A crash now shows a Reload screen and comes back as a `viewer-report` with its message: fix it from
+  that.
 - **More 3D sets for the character viewer** (#161, after the With×MEETS rooms, 2026-12-18): the story's sets are in
   (77, 2026-12-20, `docs/live-viewer.md` "Rooms"); 10 are left out for want of a spot with a backdrop or for being
   pieces (152, 222, 295, 123, 156, 117, 118, 260, 232, 234): the nearest-open-floor search (`findFloor`, 2026-12-20)
