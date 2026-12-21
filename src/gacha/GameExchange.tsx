@@ -78,23 +78,6 @@ interface Item {
 const canExchange = (item: Item) => item.have >= item.entry.price && (item.left === null || item.left > 0);
 
 /**
- * Escape while the card viewer is open over the list: just the viewer (the page's own Escape would close the list
- * under it too).
- */
-export function DetailEscape({ onClose }: { onClose: () => void }) {
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return;
-      e.stopPropagation();
-      onClose();
-    };
-    addEventListener("keydown", onKey, true);
-    return () => removeEventListener("keydown", onKey, true);
-  }, [onClose]);
-  return null;
-}
-
-/**
  * GachaExchangeListItem.Initialize (0x4BBEB0C): the card, its name (#73A1FF), rarity, style icon and member, the cost,
  * the times left (「あと{0}回」, or 「無制限」 when RemainingExchangeNum is negative), 未所持 when you don't have it, 詳細,
  * and 引き換え: on when UserHaveNum ≥ ExchangePrice and (ExchangeLimit < 1 or RemainingExchangeNum > 0), else the grey
@@ -198,7 +181,6 @@ export function ExchangeList({ banner, detail, index, save, t, onClose, viewer, 
         {/* Footer: 312 high, padding 64, ButtonCancel 518 × 158 centred */}
         <BigButton u={u} x={(1062 - 518) / 2} y={1722 - 312 + 64} w={518} onClick={onClose}>{t.cancel}</BigButton>
       </TPopup>
-      {detailAt !== null && items[detailAt] && <DetailEscape onClose={() => setDetailAt(null)} />}
       {detailAt !== null &&
         items[detailAt] &&
         viewer({

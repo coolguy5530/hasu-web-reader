@@ -1,6 +1,7 @@
 import { assetUrl } from "../../remoteAssets";
 import { cardArt, cardFrame, type GachaCard, type GachaIndex } from "../catalog";
 import { skillIcon } from "../cardDetail";
+import { apSheet, GIFT_SHEET } from "../sheets";
 import { fullArt } from "../cards";
 import { bgmPath, fetchWithProgress, gachaSound, loadSoundJson } from "../sound";
 import { loadFailed } from "../telemetry";
@@ -166,9 +167,12 @@ export async function loadPull(cards: PulledCard[], index: GachaIndex, onProgres
   for (const c of new Set(cards.map((x) => x.series))) {
     const card = index.cards[c];
     if (!card) continue;
-    textures.add(cardFace(card).url);
     images.add(animArt(cardInfoName(card.ch, card.f)));
-    if (card.ebg === undefined) continue;
+    // the face only for a card that turns it up: one that plays its get movie never does (GachaAnimation setupCard)
+    if (card.ebg === undefined) {
+      textures.add(cardFace(card).url);
+      continue;
+    }
     if (card.ebg) textures.add(animArt(effectBgName(card.ebg)));
     if (card.unit) textures.add(animArt(`image_gacha_unit_logo_${card.unit}`));
     for (const part of ["in", "loop"] as const) {
@@ -200,12 +204,11 @@ export async function loadPull(cards: PulledCard[], index: GachaIndex, onProgres
     if (card) {
       images.add(cardArt(c.series)).add(cardFrame(card));
       if (card.sk !== undefined) images.add(skillIcon(card.sk));
-      if (card.md && card.ap !== undefined) for (const d of String(card.ap)) images.add(`/assets/gacha/skill/ap_${card.md}_${d}.webp`);
+      if (card.md && card.ap !== undefined) images.add(apSheet(card.md));
     }
     const [, , rank, id, rarity] = c.item ?? [];
     if (id) images.add(`/assets/gacha/item/${id}.webp`);
-    if (rarity) images.add(`/assets/gacha/item/frame_${rarity}.webp`);
-    if (rank && rank <= 6) images.add(`/assets/gacha/item/grade_${rank}.webp`);
+    if (rarity || (rank && rank <= 6)) images.add(GIFT_SHEET);
   }
   for (const n of RESULT_UI) images.add(`/assets/gacha/ui/${n}.webp`);
   for (const t of textures) jobs.push(track(t, preloadTexture(t)));

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { assetUrl } from "../remoteAssets";
 import { CardCorner } from "./CardCorner";
+import { giftFrame, giftGrade } from "./sheets";
 import { cardArt, cardFrame, type GachaIndex } from "./catalog";
 import type { GiftItem } from "./rng";
 import type { PulledCard } from "./state";
@@ -69,13 +70,13 @@ function GiftCell({ u, item: [name, count, rank, id, rarity], x, y, size, path, 
       <div className="absolute" style={{ left: ((size - s) / 2) * u, top: ((size - s) / 2) * u, width: s * u, height: s * u }}>
         {id ? (
           <>
-            {rarity && <img src={item(`frame_${rarity}`)} alt="" className="absolute inset-0 h-full w-full" />}
+            {rarity && <span className="absolute inset-0" style={giftFrame(rarity)} />}
             <img src={item(String(id))} alt={name} className="absolute" style={{ inset: `${6.25}%`, width: `${87.5}%`, height: `${87.5}%` }} />
           </>
         ) : (
           <div className="flex h-full w-full items-center justify-center rounded-full bg-white/90 text-center" style={{ ...JP, fontSize: 24 * u, padding: 16 * u }}>{name}</div>
         )}
-        {rank && rank <= 6 && <img src={item(`grade_${rank}`)} alt={`${rank}等`} className="absolute" style={{ left: `calc(50% - ${70 * u}px)`, top: `calc(50% - ${(142 + 52) * u}px)`, width: 140 * u, height: 104 * u }} />}
+        {rank && rank <= 6 && <span role="img" aria-label={`${rank}等`} className="absolute" style={{ ...giftGrade(rank), left: `calc(50% - ${70 * u}px)`, top: `calc(50% - ${(142 + 52) * u}px)`, width: 140 * u, height: 104 * u }} />}
         <div
           className="absolute flex items-center"
           style={{

@@ -2,6 +2,7 @@ import type { CSSProperties } from "react";
 import { assetUrl } from "../remoteAssets";
 import type { GachaBanner, GachaPrize } from "./catalog";
 import { ScrollList } from "./GameExchange";
+import { giftFrame } from "./sheets";
 import { playsOf, type GachaSave } from "./state";
 import type { Strings } from "./strings";
 import { BigButton, FOCUS, fit, JP, Label, NUM, rect, sliced, TPopup, ui, useCanvasUnit } from "./TPopup";
@@ -25,7 +26,7 @@ type PrizeItem = GachaPrize[2][number];
 function ItemIcon({ u, x, y, it: [id, num, rarity, name], count }: { u: number; x: number; y: number; it: PrizeItem; count?: boolean }) {
   return (
     <div style={rect(u, x, y, 120, 120)} title={`${name} ×${num.toLocaleString()}`}>
-      <img src={item(`frame_${rarity}`)} alt="" className="absolute inset-0 h-full w-full" />
+      <span className="absolute inset-0" style={giftFrame(rarity)} />
       <img src={item(String(id))} alt={name} className="absolute" style={{ inset: "6.25%", width: "87.5%", height: "87.5%" }} />
       {count && (
         <div

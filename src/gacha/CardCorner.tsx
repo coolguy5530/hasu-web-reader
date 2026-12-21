@@ -1,8 +1,6 @@
 import { assetUrl } from "../remoteAssets";
 import { skillIcon } from "./cardDetail";
-
-/** one AP digit in a mood's TMP sprite asset (spriteasset_card_view_num_card_ap_<mood>) */
-const apDigit = (mood: number, d: string) => `/assets/gacha/skill/ap_${mood}_${d}.webp`;
+import { apDigit } from "./sheets";
 /** the card's units (CardView is 290 wide) in the box's width, so it scales with any card size */
 const cw = (n: number) => `${(n * 100) / 290}cqw`;
 
@@ -23,7 +21,7 @@ export function CardCorner({ sk, mood, ap }: { sk?: number; mood?: number; ap?: 
     <span aria-hidden className="pointer-events-none absolute inset-0" style={{ containerType: "inline-size" }}>
       {sk !== undefined && <img src={assetUrl(skillIcon(sk))} alt="" loading="lazy" className="absolute" style={{ left: cw(-1.5), top: cw(63.3), width: cw(64.9), height: cw(64.2) }} />}
       {digits.map((d, i) => (
-        <img key={i} src={assetUrl(apDigit(mood!, d))} alt="" loading="lazy" className="absolute" style={{ left: cw(x0 + i * step), top: cw(34 - sq / 2), width: cw(sq), height: cw(sq) }} />
+        <span key={i} className="absolute" style={{ ...apDigit(mood!, d), left: cw(x0 + i * step), top: cw(34 - sq / 2), width: cw(sq), height: cw(sq) }} />
       ))}
     </span>
   );

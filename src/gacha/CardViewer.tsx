@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type Pointe
 import { ArrowUpRight, ChevronLeft, ChevronRight, Play, Sparkles, X } from "lucide-react";
 import { assetUrl } from "../remoteAssets";
 import { MemberBadge } from "../components/MemberBadge";
+import { useEscape } from "./escape";
 import { NAMES_EN } from "./listState";
 import { CardCorner } from "./CardCorner";
 import { frameOf, fullArt, getMovie, homeFor, loadCards, RARITY_TEXT, listThumb, type CardEntry, type CardsFile } from "./cards";
@@ -201,10 +202,11 @@ export function CardViewer({ series, lang, save, titles, onClose, gachaHref, nav
     gachaSound.startMoment(series);
     return () => gachaSound.endMoment();
   }, [view.kind, series]);
+  // Escape closes the viewer alone (escape.ts: over a list or a result, not them too)
+  useEscape(onClose);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-      else if (nav && e.key === "ArrowLeft") nav.prev();
+      if (nav && e.key === "ArrowLeft") nav.prev();
       else if (nav && e.key === "ArrowRight") nav.next();
     };
     addEventListener("keydown", onKey);

@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { assetUrl } from "../remoteAssets";
+import { useEscape } from "./escape";
 import { hideCardHover } from "./CardViewer";
 
 /**
@@ -62,19 +63,6 @@ export function Label({ style, align = "center", children }: { style: CSSPropert
  * the confirm has none): alpha 0 → 1 in 0.1 s and scale 0.2 → 1 in 0.2 s, DOTween Ease 12 (OutQuart; 0x45128E8, its
  * fields from the ctor's constants at 0x1AFFE60).
  */
-/** The popups open now, the top one last: Escape (the game's Back, `backable`) closes only the top one. */
-const open: { back: { current: () => void }; el: { current: HTMLDivElement | null } }[] = [];
-function onEscape(e: KeyboardEvent) {
-  const top = open[open.length - 1];
-  if (e.key !== "Escape" || !top) return;
-  // not while another dialog is over it (the card viewer from 詳細 closes itself)
-  const dialogs = document.querySelectorAll('[role="dialog"]');
-  if (dialogs[dialogs.length - 1] !== top.el.current) return;
-  // before the page's own Escape (which would close the whole dialog under it)
-  e.stopPropagation();
-  top.back.current();
-}
-
 export function TPopup({ u, w, h, sprite, title, titleY, titleSize = 42, animate, label, onBack, onWindow, children }: {
   u: number;
   w: number;
@@ -93,19 +81,10 @@ export function TPopup({ u, w, h, sprite, title, titleY, titleSize = 42, animate
   children: ReactNode;
 }) {
   const ref = useRef<HTMLDivElement>(null);
-  const back = useRef(onBack);
-  back.current = onBack;
-  useEffect(() => {
-    const entry = { back, el: ref };
-    open.push(entry);
-    if (open.length === 1) addEventListener("keydown", onEscape, true);
-    return () => {
-      open.splice(open.indexOf(entry), 1);
-      if (!open.length) removeEventListener("keydown", onEscape, true);
-      // a card's hover preview whose pointerleave won't come now
-      hideCardHover();
-    };
-  }, []);
+  // Escape closes only the top popup (escape.ts)
+  useEscape(onBack);
+  // a card's hover preview whose pointerleave won't come now
+  useEffect(() => () => hideCardHover(), []);
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
