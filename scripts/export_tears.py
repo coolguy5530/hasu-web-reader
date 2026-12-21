@@ -316,6 +316,10 @@ class Export:
             for k in ("windows", "pos", "rot"):
                 sy.pop(k, None)  # placed at run time: World space, on the moving face
             sy["space"] = ps.read_typetree()["moveWithTransform"]
+            if "inherit" in sy:  # storyTears runs them in World space on the moving face, Current mode ported
+                sy["unported"] = [u for u in sy.get("unported", []) if u != "InheritVelocityModule"]
+                if not sy["unported"]:
+                    del sy["unported"]
             sy["material"] = particle_material(r, textures)
             out.append(sy)
         return out, meshes

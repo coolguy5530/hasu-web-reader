@@ -138,6 +138,13 @@ export interface CharacterState {
     mode: string;
     value: number | [number, number, number] | string;
     duration?: number;
+    /** the script line of the command that set it (absent in parts built before 2026-12-21) */
+    line?: number;
+    /**
+     * A gaze by angle: where she stood when it was set (Unity position and rotation), when she has moved or turned since
+     * (or [キャラ表示]'s OffScreenPosition): the game's point stays where it was worked out (#326)
+     */
+    from?: { position: number[]; rotation: number[] };
   };
   blush: number;
   /** fade seconds of the [顔紅潮操作] that set `blush` (0 = the 0.1 s minimum) */
@@ -257,6 +264,9 @@ export interface AudioState {
   /** The CRI DSP bus snapshot in effect ([スナップショット設定 bathroom|smallhall|largehall]: reverb on voices and
    * SEs; src/engine/busSnapshot.ts). Absent: none. */
   busSnapshot?: string | null;
+  /** [SE環境設定 <group> <cue>]: the cue a motion's sound event plays instead of its own (src/engine/motionSe.ts).
+   * Absent: none. */
+  seEnv?: Record<string, string>;
 }
 
 export interface StageSnapshot {
@@ -372,6 +382,11 @@ export interface DialogueTurn {
    */
   preEvents: IntraEvent[];
   intraEvents: IntraEvent[];
+  /**
+   * A part's last line only, when it's a novel text: the part's closing commands, which run after its tap (the page
+   * cleared, the BGM stopped, the fade to black), timed from it; played when the reader moves on from the line.
+   */
+  postEvents?: IntraEvent[];
   stateBefore: StageSnapshot;
   /**
    * A novel-mode line ([ノベルテキスト追加]): the page shows lines pageStart..this one (src/components/NovelPage.tsx),

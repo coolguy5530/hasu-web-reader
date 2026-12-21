@@ -293,6 +293,18 @@ def main() -> None:
     rarity_name = {int(r[0]): r[1] for r in tsv("cardrarities.tsv")}
     petal = {rarity_name[int(r[1])]: int(r[2]) for r in tsv("petalcoinexchangerate.tsv")}
     limit_break = {int(r[1]): int(r[3]) for r in tsv("limitbreakmaterialrate.tsv")}
+    # the 解放Pt. a card needs to reach its last limit break: CardLimitBreakMaterialsRecord (Id, CardSeriesId,
+    # LimitBreakTimes, CostItemsId, CostNum), summed per series, as PetalCoinExchangeInfo's limitBreakTotalNum
+    # (.ctor 0x40D2478: Enumerable.Sum over the card's records); the petal exchange sells up to that
+    limit_break_max: dict[int, int] = defaultdict(int)
+    for r in tsv("cardlimitbreakmaterials.tsv"):
+        limit_break_max[int(r[1])] += int(r[4])
+    # the petal coin exchange's unit prices (PetalExchangeRatesRecord: Id, Rarity, Price, ExchangeLimitLower,
+    # ExchangeLimitUpper): per rarity, [lower, upper, price] by how many 解放Pt. the card has had from it
+    # (PetalCoinExchangeInfo.GetNextCost 0x40D0D80)
+    petal_rates: dict[str, list[list[int]]] = defaultdict(list)
+    for r in sorted(tsv("petalexchangerates.tsv"), key=lambda r: (int(r[1]), int(r[3]))):
+        petal_rates[rarity_name[int(r[1])]].append([int(r[3]), int(r[4]), int(r[2])])
     series_limited = {int(r[0]): int(r[11]) for r in tsv("cardseries.tsv") if r[11].isdigit()}
 
     # carddatas: Id, CardSeriesId, Name, Description (the member), CharactersId, Rarity, EvolveTimes, …
@@ -437,6 +449,8 @@ def main() -> None:
             name, desc, cid, rarity = series_info[s]
             cards[s] = {"name": name, "c": first_card[s], "f": f"{rarity_no[s]:02d}_{style[s]:02d}", "m": members_of(cid, desc), "r": rarity,
                         "lt": LIMITED.get(series_limited.get(s, 0), None), "lb": limit_break.get(s, 0), "ch": cid}
+            if limit_break_max.get(s):
+                cards[s]["lbMax"] = limit_break_max[s]
             # CardView's top-left corner (GachaCardResultCell.Initialize -> CardView.Initialize): the skill's icon
             # (CardSkillSeriesRecord.SkillIcon: icon_skill_<id:D8>), its AP cost at skill level 1 (CardSkillsRecord.SkillCost,
             # as OnGachaExecute fills GachaCardResultData.SkillCost) in the card's mood's digits
@@ -617,6 +631,7 @@ def main() -> None:
     index = {
         "members": {str(m): member_ja[m] for m in used},
         "petal": petal,
+        "petalRates": dict(petal_rates),
         "cards": {str(s): c for s, c in sorted(cards.items())},
         "banners": banners,
         "tickets": ticket_entries(cards, tickets),

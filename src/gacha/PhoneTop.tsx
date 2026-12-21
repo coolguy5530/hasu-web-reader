@@ -107,11 +107,11 @@ export function PhoneTop({ banners, banner, detail, save, t, u, buttons, onSelec
         )}
         <div className="absolute flex" style={{ right: 30 * u, top: `calc(env(safe-area-inset-top) + ${130 * u}px)`, gap: 4 * u }}>
           {banner.select ? (
-            <TopButton u={u} w={216} onClick={() => onOpen("ticketDesc")}>{t.ticketDesc}</TopButton>
+            <TopButton u={u} w={216} kind="description" onClick={() => onOpen("ticketDesc")}>{t.ticketDesc}</TopButton>
           ) : (
             <>
-              <TopButton u={u} onClick={() => onOpen("rates")} disabled={!detail}>{t.ratesGame}</TopButton>
-              <TopButton u={u} onClick={() => onOpen("history")}>{t.history}</TopButton>
+              <TopButton u={u} kind="ratio" onClick={() => onOpen("rates")} disabled={!detail}>{t.ratesGame}</TopButton>
+              <TopButton u={u} kind="history" onClick={() => onOpen("history")}>{t.history}</TopButton>
             </>
           )}
         </div>

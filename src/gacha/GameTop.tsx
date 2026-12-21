@@ -3,6 +3,7 @@ import { assetUrl } from "../remoteAssets";
 import type { GachaBanner, GachaDetail } from "./catalog";
 import { canReceive, playsOf, pointsOf, type GachaSave, type HistoryEntry } from "./state";
 import type { Strings } from "./strings";
+import { fit, Label, stretchedInsets, type StretchedRect } from "./TPopup";
 
 /**
  * The game's gacha top screen parts (GachaTopUI in the client's level4; layout from its prefab tree,
@@ -73,9 +74,11 @@ export function SelectButton({ u, b, onClick, disabled, t }: { u: number; b: Sel
       <>
         <img src={pop(`paid_button_${b.paidButton}`)} alt="" style={at(u, 0, 7, 266, 266)} />
         <Pill u={u} y={-40} w={190}>
-          <span style={{ ...JP, position: "absolute", left: 14 * u, top: "50%", transform: "translateY(-50%)", fontSize: 26 * u }}>{t.paidShort}</span>
-          <img src={ui("ui_common_icon_jewel")} alt="" style={{ position: "absolute", left: 70 * u, top: "50%", transform: "translateY(-50%)", width: 33 * u, height: 28 * u }} />
-          <span style={{ ...NUM, position: "absolute", right: 10 * u, top: "50%", transform: "translateY(-50%)", fontSize: 30 * u, lineHeight: 1 }}>{amount.toLocaleString()}</span>
+          {/* TextCommentOn 60 × 46 at x 10, 2 up, MiddleLeft; ImageJewelIconOn centred 85.5 in; TextCountOn 76 × 43 ending 10
+              from the right, MiddleLeft, best fit up to 30 */}
+          <Label align="left" style={{ ...JP, position: "absolute", left: 10 * u, top: `calc(50% - ${(23 + 2) * u}px)`, width: 60 * u, height: 46 * u, fontSize: 26 * u }}>{t.paidShort}</Label>
+          <img src={ui("ui_common_icon_jewel")} alt="" style={{ position: "absolute", left: (85.5 - 16.5) * u, top: "50%", transform: "translateY(-50%)", width: 33 * u, height: 28 * u }} />
+          <Label align="left" style={{ ...NUM, position: "absolute", left: (190 - 10 - 76) * u, top: `calc(50% - ${21.5 * u}px)`, width: 76 * u, height: 43 * u, fontSize: fit(amount.toLocaleString(), 30, 1, 76) * u }}>{amount.toLocaleString()}</Label>
         </Pill>
       </>
     );
@@ -93,7 +96,8 @@ export function SelectButton({ u, b, onClick, disabled, t }: { u: number; b: Sel
         <img src={ui(`${title[0]}${off}`)} alt="" style={at(u, 0, title[3], title[1], title[2])} />
         <Pill u={u} y={pillY} w={160}>
           {b.kind === "paid" && (
-            <span style={{ ...JP, position: "absolute", left: 14 * u, top: "50%", transform: "translateY(-50%)", fontSize: 26 * u }}>{t.paidShort}</span>
+            // TextCommentOn: 60 × 46 at x 14, 2 up, MiddleLeft
+            <Label align="left" style={{ ...JP, position: "absolute", left: 14 * u, top: `calc(50% - ${(23 + 2) * u}px)`, width: 60 * u, height: 46 * u, fontSize: 26 * u }}>{t.paidShort}</Label>
           )}
           {b.kind === "ticket" ? (
             <img src={ui("ui_gacha_popup_ticket")} alt="" style={{ position: "absolute", left: 1.7 * u, top: "50%", transform: "translateY(-50%)", width: 54 * u, height: 54 * u }} />
@@ -139,17 +143,21 @@ function Pill({ u, y, w, children }: { u: number; y: number; w: number; children
   );
 }
 
-/** ui_gacha_main_button_base (sliced) with a 26 px label: ガチャ詳細, ガチャ履歴, カード詳細. */
-export function TopButton({ u, w = 214, onClick, disabled, children }: { u: number; w?: number; onClick: () => void; disabled?: boolean; children: ReactNode }) {
+/** each top button's label rect (its prefab's stretched RectTransform): TextGachaRatio fills the button; TextGachaHistory
+ * (ガチャ履歴, and 説明's, which reuses it) is pos (0, 1), size (0, −2), 1 unit above the centre */
+const TOP_LABEL: Record<"ratio" | "history" | "description", StretchedRect> = { ratio: [0, 0, 0, 0], history: [0, 1, 0, -2], description: [0, 1, 0, -2] };
+
+/** ui_gacha_main_button_base (sliced) with a 26 px label, TMP Center / Middle in its prefab's rect: ガチャ詳細, ガチャ履歴, 説明. */
+export function TopButton({ u, w = 214, kind, onClick, disabled, children }: { u: number; w?: number; kind: keyof typeof TOP_LABEL; onClick: () => void; disabled?: boolean; children: ReactNode }) {
   return (
     <button
       type="button"
       onClick={onClick}
       disabled={disabled}
-      className="relative flex shrink-0 items-center justify-center transition active:scale-95 disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white"
+      className="relative shrink-0 transition active:scale-95 disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white"
       style={{ ...sliced("ui_gacha_main_button_base", u), width: w * u, height: 72 * u }}
     >
-      <span style={{ ...JP, fontSize: 26 * u, whiteSpace: "nowrap", lineHeight: 1 }}>{children}</span>
+      <Label style={{ ...JP, ...stretchedInsets(u, TOP_LABEL[kind], SLICE.ui_gacha_main_button_base), fontSize: 26 * u }}>{children}</Label>
     </button>
   );
 }
@@ -229,10 +237,11 @@ export function PointsRow({ u, points, onExchange, t, label = t.exchangePoints, 
         onClick={onExchange}
         disabled={disabled}
         aria-label={badge && badgeLabel ? `${button} (${badgeLabel})` : undefined}
-        className="relative -ml-[2%] flex items-center justify-center transition enabled:active:scale-95 disabled:opacity-60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white"
+        className="relative -ml-[2%] transition enabled:active:scale-95 disabled:opacity-60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white"
         style={{ ...sliced("ui_gacha_main_change_point_base", u), width: 371 * u, height: 92 * u }}
       >
-        <span style={{ ...JP, fontSize: 26 * u, whiteSpace: "nowrap", lineHeight: 1 }}>{button}</span>
+        {/* TextExchangeByPoint (ポイントで引き換える, プライズ): pos (0, 1), size (0, 2), TMP Center / Middle: 1 unit higher */}
+        <Label style={{ ...JP, ...stretchedInsets(u, [0, 1, 0, 2], SLICE.ui_gacha_main_change_point_base), fontSize: 26 * u }}>{button}</Label>
         {/* inside the button's 48-unit side slices: 11 from its outer edge */}
         {badge && <img src={ui("ui_common_badgeicone")} alt="" className="absolute" style={{ right: (11 - SLICE.ui_gacha_main_change_point_base) * u, top: 11 * u, width: 32 * u, height: 32 * u }} />}
       </button>

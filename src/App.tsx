@@ -654,12 +654,19 @@ export default function App() {
   // under the message window, docs/story-reader.md)
   const [movieShown, setMovieShown] = useState(false);
   const openingSkipRef = useRef<(() => void) | null>(null);
+  // A part's closing (its last novel text's postEvents: the page cleared, the BGM stopped, the fade to black), which the
+  // game runs after that text's tap: Next on the last line plays it (StageCanvas sets closingRef once the line starts,
+  // and says when it has played it)
+  const closingRef = useRef<(() => void) | null>(null);
+  const [closingPlayed, setClosingPlayed] = useState(false);
   // the line whose voice (or reading timer) has started, which tells the stage to start its motions and timed events
   const lineStartSignalRef = useRef<LineStart>({ turn: null, onStart: null });
   // the line came on by auto mode, not a tap (the stage seeks a cut-short line's motions only on a tap, as the game's)
   const autoAdvanceRef = useRef(false);
   const storyFadeRef = useRef<HTMLDivElement>(null);
   const stageReady = !settings.enable3DStage || (currentTurn !== null && stageReadyTurn === currentTurn);
+  // the last line's closing is still to play (the 3D stage plays it)
+  const closingAhead = settings.enable3DStage && Boolean(currentTurn?.postEvents?.length) && !closingPlayed;
   // Tiered Priority Preloader driven by compile-time scenario.assetManifest:
   // Tier 1: Episode cast costumes (.glb + toon shaders + expressions), 2D backgrounds (.webp), 3D props (.glb)
   // Tier 2: Immediate sliding lookahead window (N..N+8) for 3D motion clips (mot_*.glb), voices, BGM & SE
@@ -677,7 +684,7 @@ export default function App() {
       setPreloadProgress,
       (url) => AudioMixer.prefetchBgm(url),
       !stageIn,
-      (url) => AudioMixer.prefetchClip(url)
+      (url, buffered) => AudioMixer.prefetchClip(url, buffered)
     );
   }, [scenario, currentTurnIndex, settings.prefetchMode, settings.enable3DStage, stageIn]);
   const playOpening =
@@ -773,10 +780,15 @@ export default function App() {
     if (currentTurnIndex < scenario.turns.length - 1) {
       navKindRef.current = "advance";
       setCurrentTurnIndex((i) => Math.min(i + 1, scenario.turns.length - 1));
+    } else if (closingAhead) {
+      // the part's closing first (its last novel text's postEvents, as the game runs them after that text's tap); then
+      // Read on, on the next tap
+      closingRef.current?.();
+      if (!readOnWouldContinueRef.current) setAutoPlay(false);
     } else if (!continueAtEndRef.current()) {
       setAutoPlay(false);
     }
-  }, [scenario, currentTurnIndex, stageReady, openingPlaying]);
+  }, [scenario, currentTurnIndex, stageReady, openingPlaying, closingAhead]);
 
   // "Up next" (src/components/UpNext.tsx): in a part's last UP_NEXT_LINES lines, what follows it in the story's timeline
   // (src/storyTimeline.ts: the next part, the next chapter, or a Fes×LIVE streamed in between), as the live viewer and the
@@ -880,17 +892,27 @@ export default function App() {
   );
 
   /** The line's BGM and ambience beds, as its snapshot has them. */
-  const syncTurnAudio = useCallback((turn: DialogueTurn, kind: string) => {
+  const syncTurnAudio = useCallback((turn: DialogueTurn, kind: string, prev?: DialogueTurn) => {
     const snap = turn.stateBefore;
     // reading on, a volume fade still running from the line before runs on; a jump lands on the line's levels
     const readingOn = kind === "advance";
-    AudioMixer.syncBgm(
-      snap.audio.bgmUrl,
-      snap.audio.bgmVolume,
-      snap.audio.bgmLoop ?? null,
-      snap.audio.bgmFallbackUrl ?? null,
-      readingOn
-    );
+    // (reading in order, a [BGM停止] with the line's message fades the music out with it, scheduled at offset 0)
+    const openingStop =
+      readingOn && !snap.audio.bgmUrl && turn.intraEvents.some((e) => e.turnOffsetSec === 0 && e.type === "bgm_stop");
+    // a stop the line before hadn't reached when it was left: the game's tap still runs it (BgmStopCommand fades out
+    // whether skipped or not), so it fades now (and runs on if it had started)
+    const passedStop =
+      readingOn && !snap.audio.bgmUrl ? [...(prev?.intraEvents ?? [])].reverse().find((e) => e.type === "bgm_stop") : undefined;
+    if (passedStop) AudioMixer.stopBgm(Number(passedStop.fadeSec || 0));
+    else if (!openingStop) {
+      AudioMixer.syncBgm(
+        snap.audio.bgmUrl,
+        snap.audio.bgmVolume,
+        snap.audio.bgmLoop ?? null,
+        snap.audio.bgmFallbackUrl ?? null,
+        readingOn
+      );
+    }
     // Reading in order, beds the line's opening starts or stops are left to those SE commands
     // (scheduled at offset 0), which carry the script's fade times.
     const openingBeds =
@@ -949,7 +971,7 @@ export default function App() {
       return;
     }
     openingRequestRef.current = false;
-    syncTurnAudio(currentTurn, kind);
+    syncTurnAudio(currentTurn, kind, scenario?.turns[currentTurn.index - 1]);
   }, [currentTurn, scenario, sharesVoiceWithNext, syncTurnAudio]);
 
   /** The opening ended: cut short, the stage jumped to line 1, so its sound jumps there too. */
@@ -1067,9 +1089,10 @@ export default function App() {
   useEffect(() => {
     if (!autoPlay || !lineFinished || !scenario || !currentTurn || !stageReady) return;
     const last = currentTurn.index >= scenario.turns.length - 1;
-    // the last line: Read on after the usual pause, else Auto stops (but while Read on is on and the timeline is still
-    // loading, it waits for it: this effect runs again when it arrives)
-    if (last && !readOnWouldContinueRef.current) {
+    // the last line: its closing first (the game runs it after that text's tap), then Read on after the usual pause, else
+    // Auto stops (but while Read on is on and the timeline is still loading, it waits for it: this effect runs again when
+    // it arrives)
+    if (last && !closingAhead && !readOnWouldContinueRef.current) {
       if (readOn && !timelineData) return;
       setAutoPlay(false);
       return;
@@ -1087,7 +1110,11 @@ export default function App() {
     autoJustEnabledRef.current = false;
     const timer = window.setTimeout(() => {
       if (last) {
-        if (!continueAtEndRef.current()) setAutoPlay(false);
+        if (closingAhead) {
+          // (the last text's auto wait, then its closing, as the game's auto mode taps on; Read on follows once it's played)
+          closingRef.current?.();
+          if (!readOnWouldContinueRef.current) setAutoPlay(false);
+        } else if (!continueAtEndRef.current()) setAutoPlay(false);
         return;
       }
       navKindRef.current = "advance";
@@ -1095,7 +1122,7 @@ export default function App() {
       setCurrentTurnIndex((i) => Math.min(i + 1, scenario.turns.length - 1));
     }, waitMs);
     return () => window.clearTimeout(timer);
-  }, [autoPlay, lineFinished, currentTurn, scenario, settings.autoPlayDelaySec, sharesVoiceWithNext, stageReady, readOn, timelineData]);
+  }, [autoPlay, lineFinished, currentTurn, scenario, settings.autoPlayDelaySec, sharesVoiceWithNext, stageReady, closingAhead, readOn, timelineData]);
 
   // Keep a shared multi-line recording running past the split point only in auto mode
   useEffect(() => {
@@ -1113,6 +1140,7 @@ export default function App() {
   useLayoutEffect(() => {
     if (!currentTurn) return;
     setRevealedChars(0);
+    setClosingPlayed(false); // (StageCanvas says so too as it leaves the line, a frame later)
   }, [currentTurn]);
 
   useEffect(() => {
@@ -1626,8 +1654,10 @@ export default function App() {
   const novelLine = currentTurn.type === "novel";
   const showTranslationSubtitle = settings.subtitleLanguages !== "jp";
   const showJapaneseSubtitle = settings.subtitleLanguages !== "en" && !novelLine;
+  // (and none once the part's closing has started: every closing with a translation empties the page at once,
+  // 105-ep5-part7's)
   const showSubtitleOverlay =
-    !novelLine || (showTranslationSubtitle && Object.keys(currentTurn.translations).length > 0);
+    (!novelLine || (showTranslationSubtitle && Object.keys(currentTurn.translations).length > 0)) && !closingPlayed;
   const novelPageLines = (turn: DialogueTurn | undefined) =>
     turn?.novel ? scenario.turns.slice(turn.novel.pageStart, turn.index + 1) : [];
   // (the page is the game's picture, not a subtitle: the subtitle toggle leaves it)
@@ -1638,12 +1668,14 @@ export default function App() {
       !stageReady && lastTurnNavKindRef.current === "advance" && openingSeconds(currentTurn) > 0;
     if ((openingPlaying || leadInPending) && currentTurn.index > 0) {
       const lines = cleared ? [] : novelPageLines(scenario.turns[currentTurn.index - 1]);
-      return lines.length ? <NovelPage lines={lines} revealedChars={9999} /> : null;
+      return lines.length ? <NovelPage lines={lines} progress={1} /> : null;
     }
     if (!currentTurn.novel || (!stageReady && lastTurnNavKindRef.current === "seek")) return null;
-    // (the typewriter counts the longer of the line and its translation: the page's share of it)
-    const jpChars = isTypewriterDone ? 9999 : Math.floor((revealedChars * currentTurn.textJp.length) / targetCharCount);
-    return <NovelPage lines={novelPageLines(currentTurn)} revealedChars={jpChars} />;
+    // (the part's closing has emptied the page)
+    if (closingPlayed && cleared) return null;
+    // (the typewriter counts the longer of the line and its translation, over the text's display time either way)
+    const progress = isTypewriterDone ? 1 : revealedChars / targetCharCount;
+    return <NovelPage lines={novelPageLines(currentTurn)} progress={progress} />;
   };
 
   const lineBookmarked = turnBookmarks.has(currentTurn.index);
@@ -2184,6 +2216,8 @@ export default function App() {
                 playOpening={playOpening}
                 onOpeningChange={handleOpeningChange}
                 openingSkipRef={openingSkipRef}
+                closingRef={closingRef}
+                onClosingChange={setClosingPlayed}
                 fadeRef={storyFadeRef}
                 onMovieChange={setMovieShown}
                 diagnosticsRef={stageDiagnosticsRef}
@@ -2489,7 +2523,7 @@ export default function App() {
                     id="stageNext"
                     type="button"
                     aria-label="Next line"
-                    disabled={!openingPlaying && (!stageReady || (currentTurnIndex >= scenario.turns.length - 1 && !readOnWouldContinue))}
+                    disabled={!openingPlaying && (!stageReady || (currentTurnIndex >= scenario.turns.length - 1 && !closingAhead && !readOnWouldContinue))}
                     aria-busy={!stageReady && !openingPlaying}
                     data-opening={openingPlaying || undefined}
                     onClick={(e) => {
@@ -2780,7 +2814,7 @@ export default function App() {
                   type="button"
                   aria-label="Next line"
                   onClick={handleNext}
-                  disabled={!openingPlaying && (!stageReady || (currentTurnIndex >= scenario.turns.length - 1 && !readOnWouldContinue))}
+                  disabled={!openingPlaying && (!stageReady || (currentTurnIndex >= scenario.turns.length - 1 && !closingAhead && !readOnWouldContinue))}
                   aria-busy={!stageReady && !openingPlaying}
                   data-opening={openingPlaying || undefined}
                   title={openingPlaying ? (currentTurnIndex === 0 ? "Skip the opening" : "Skip to the text") : stageReady ? undefined : "Loading this line's stage…"}

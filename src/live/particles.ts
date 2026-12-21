@@ -14,7 +14,8 @@
  * - texture sheets: frame = floor(frac(startFrame + frameOverTime(frac(age × cycles))) × frames).
  * Everything runs in the system's own space (all 62 simulate in Local space) at a fixed 1/60 s step, with a
  * seeded generator, so the same moment always shows the same particles however it was reached. Unity's random
- * streams aren't reproduced, only their distributions.
+ * streams aren't reproduced, only their distributions. The story's tears simulate in World space on a moving face
+ * (`new SystemSim(sys, seed, true)` + setEmitter each step), with Inherit Velocity's Current mode.
  */
 
 export type Key = [number, number, number | null, number | null];
@@ -52,6 +53,8 @@ export interface SystemJson {
   velocity?: { x: MinMax; y: MinMax; z: MinMax; orbital: MinMax[]; offset: MinMax[]; radial: MinMax; world: boolean };
   limit?: { mag: MinMax; x: MinMax; y: MinMax; z: MinMax; sep: boolean; dampen: number; drag: MinMax; mulSize: boolean; mulVel: boolean };
   force?: { x: MinMax; y: MinMax; z: MinMax; world: boolean; perFrame: boolean };
+  /** Inherit Velocity, Current mode (World space only): the emitter's velocity × curve(age) on every particle each step */
+  inherit?: { mode: number; curve: MinMax };
   colorOverLife?: MinMaxColor;
   sizeOverLife?: { x: MinMax; y: MinMax; z: MinMax; sep: boolean };
   rotationOverLife?: { x: MinMax; y: MinMax; z: MinMax; sep: boolean };
@@ -241,10 +244,33 @@ export interface Particle {
   r: Float32Array; row: number;
 }
 
+/**
+ * Module values a timeline's AnimationTrack sets on a system (stageLighting.ts particleValues), by Unity's property path:
+ * [value, weight], what the weight leaves being the system's own.
+ */
+export type SimMods = Map<string, [number, number]>;
+
+/**
+ * A MinMaxCurve with the track's values in: `<prefix>.scalar` is a constant's value or the upper of two random constants,
+ * `<prefix>.minScalar` the lower (Unity's animation bindings). Curves (whose scalar multiplies them) are left as they are:
+ * none of the animated systems has one.
+ */
+function modded(c: MinMax, mods: SimMods | null, prefix: string): MinMax {
+  if (!mods || typeof c === "number" || (c.s !== 0 && c.s !== 3)) return c;
+  const hi = mods.get(`${prefix}.scalar`), lo = mods.get(`${prefix}.minScalar`);
+  if (!hi && !lo) return c;
+  const mix = (m: [number, number] | undefined, own: number) => (m ? m[0] * m[1] + own * (1 - m[1]) : own);
+  return { ...c, k: mix(hi, c.k), kmin: mix(lo, c.kmin) };
+}
+
 /** One ParticleSystem, simulated in its own space from Play() on. */
 export class SystemSim {
   readonly sys: SystemJson;
   particles: Particle[] = [];
+  /** The timeline's values for this step (VenueEffects sets them before each step), or null. */
+  mods: SimMods | null = null;
+  /** This step's curves with the mods in (step() works them out once). */
+  private cur!: { base: boolean; rate: MinMax; life: MinMax; gravity: MinMax; noise: MinMax | null; shapePos: V3 | null };
   /** seconds since Play() */
   time = 0;
   private rand: () => number;
@@ -262,14 +288,22 @@ export class SystemSim {
   readonly scaleMag: number;
 
   private seed: number;
+  /**
+   * World simulation space (the story's tears): the particles live in Unity world coordinates where they were born;
+   * the emitter's pose now (setEmitter) places the new ones, turns its local-space vectors, and its velocity feeds
+   * Inherit Velocity. The Velocity module's orbit and radial aren't placed on the moving emitter (no World system
+   * uses them). The live viewer's World systems (stage 38's snow) still run as Local, on emitters that don't move.
+   */
+  private emitter: { pos: V3; R: number[]; vel: V3 } | null = null;
 
-  constructor(sys: SystemJson, seed: number) {
+  constructor(sys: SystemJson, seed: number, world = false) {
     this.sys = sys;
     this.seed = seed;
-    this.R = quatMatrix(sys.rot);
+    if (world) this.emitter = { pos: [...sys.pos], R: quatMatrix(sys.rot), vel: [0, 0, 0] };
+    this.R = world ? [1, 0, 0, 0, 1, 0, 0, 0, 1] : quatMatrix(sys.rot);
     const R = this.R;
     this.invR = [R[0], R[3], R[6], R[1], R[4], R[7], R[2], R[5], R[8]];
-    const s = sys.scale;
+    const s = world ? [1, 1, 1] : sys.scale;
     // world vectors (gravity, world-space forces) enter the simulation space through the inverse rotation and scale
     const g = mulV(this.invR, [0, -GRAVITY, 0]);
     this.gravityLocal = [g[0] / s[0], g[1] / s[1], g[2] / s[2]];
@@ -286,12 +320,13 @@ export class SystemSim {
         this.triCdf[i] = acc;
       }
     }
-    this.scaleMag = Math.abs(s[0]);
+    this.scaleMag = Math.abs(sys.scale[0]);
     this.rand = rng(seed);
     this.reset();
   }
 
-  reset() {
+  /** Back to Play(); `prewarm` false skips the prewarm (a caller about to play a whole lifetime in anyway). */
+  reset(prewarm = true) {
     this.particles = [];
     this.time = 0;
     this.rand = rng(this.seed);
@@ -299,7 +334,7 @@ export class SystemSim {
     this.rateAcc = 0;
     this.bursts = this.sys.emission.bursts.map(() => 0);
     this.loops = 0;
-    if (this.sys.prewarm && this.sys.looping) {
+    if (prewarm && this.sys.prewarm && this.sys.looping) {
       // Prewarm: start as if a whole cycle had already played
       const d = this.delay;
       this.delay = 0;
@@ -311,7 +346,27 @@ export class SystemSim {
     }
   }
 
+  /** World space: the emitter's pose (Unity world) for the next step, and its velocity over that step (units/s). */
+  setEmitter(pos: V3, rot: [number, number, number, number], vel: V3) {
+    if (!this.emitter) return;
+    this.emitter.pos = pos;
+    this.emitter.R = quatMatrix(rot);
+    this.emitter.vel = vel;
+  }
+
+  /** The system's rotation in the world now (a Local-aligned renderer's axes). */
+  get systemRotation(): number[] {
+    return this.emitter?.R ?? this.R;
+  }
+
+  /** World space: a vector in the emitter's space (its rotation and scale now) into the world. */
+  private emitterToWorld(v: V3): V3 {
+    const s = this.sys.scale;
+    return mulV(this.emitter!.R, [v[0] * s[0], v[1] * s[1], v[2] * s[2]]);
+  }
+
   private toLocal(v: V3, world: boolean): V3 {
+    if (this.emitter) return world ? v : this.emitterToWorld(v);
     if (!world) return v;
     const l = mulV(this.invR, v), s = this.sys.scale;
     return [l[0] / s[0], l[1] / s[1], l[2] / s[2]];
@@ -323,8 +378,25 @@ export class SystemSim {
     return this.sys.looping ? frac(tau / d) : Math.min(1, tau / d);
   }
 
+  private applyMods() {
+    const s = this.sys, m = this.mods;
+    if (!m && this.cur?.base) return; // no track values: the system's own curves, worked out once
+    this.cur = {
+      base: !m,
+      rate: modded(s.emission.rate, m, "EmissionModule.rateOverTime"),
+      life: modded(s.life, m, "InitialModule.startLifetime"),
+      gravity: modded(s.gravity, m, "InitialModule.gravityModifier"),
+      noise: s.noise ? modded(s.noise.x, m, "NoiseModule.strength") : null,
+      shapePos: s.shape && m ? s.shape.pos.map((v, k) => {
+        const x = m.get(`ShapeModule.m_Position.${"xyz"[k]}`);
+        return x ? x[0] * x[1] + v * (1 - x[1]) : v;
+      }) as V3 : s.shape?.pos ?? null,
+    };
+  }
+
   step(dt: number) {
     const s = this.sys;
+    this.applyMods();
     const t0 = this.time - this.delay, t1 = t0 + dt;
     this.time += dt;
     // step and drop the dead in place (no new array per step: catching up after a seek runs thousands)
@@ -363,7 +435,7 @@ export class SystemSim {
       this.bursts = this.bursts.map(() => 0);
     }
     // rate: births where the running count crosses a whole number
-    const rate = mm(s.emission.rate, this.norm(a), this.rand());
+    const rate = mm(this.cur.rate, this.norm(a), this.rand());
     if (rate > 0) {
       const acc0 = this.rateAcc, acc1 = acc0 + rate * (end - a);
       for (let k = Math.floor(acc0) + 1; k <= acc1; k++) this.spawn(a + (k - acc0) / rate, t1);
@@ -434,7 +506,8 @@ export class SystemSim {
       // the shape's own transform, T(pos) · R(rot) · S(scale), on the position and the direction alike (a
       // flattened cone fans out wider); a box's scale is its size
       lp = mulV(this.shapeR!, [lp[0] * sh.scale[0], lp[1] * sh.scale[1], lp[2] * sh.scale[2]]);
-      lp = [lp[0] + sh.pos[0], lp[1] + sh.pos[1], lp[2] + sh.pos[2]];
+      const pos = this.cur.shapePos ?? sh.pos;
+      lp = [lp[0] + pos[0], lp[1] + pos[1], lp[2] + pos[2]];
       ld = mulV(this.shapeR!, [ld[0] * sh.scale[0], ld[1] * sh.scale[1], ld[2] * sh.scale[2]]);
     }
     const dl = Math.hypot(ld[0], ld[1], ld[2]) || 1;
@@ -455,9 +528,17 @@ export class SystemSim {
       ? this.toLocal([mm(f.x, 0, r[6]), mm(f.y, 0, r[7]), mm(f.z, 0, r[8])], f.world)
       : [0, 0, 0];
     const ro = s.rotationOverLife;
+    let vel: V3 = [(ld[0] / dl) * speed, (ld[1] / dl) * speed, (ld[2] / dl) * speed];
+    const em = this.emitter;
+    if (em) {
+      // World space: born where the emitter is now, and keeps that place and heading in the world
+      const w = this.emitterToWorld(lp);
+      lp = [w[0] + em.pos[0], w[1] + em.pos[1], w[2] + em.pos[2]];
+      vel = this.emitterToWorld(vel);
+    }
     const p: Particle = {
-      pos: lp, vel: [(ld[0] / dl) * speed, (ld[1] / dl) * speed, (ld[2] / dl) * speed], anim: [0, 0, 0], total: [0, 0, 0],
-      age: 0, life: mm(s.life, t, R()), rot, angVel: ro && constant(ro.z) ? mm(ro.z, 0, r[9]) * spin : 0, spin,
+      pos: lp, vel, anim: [0, 0, 0], total: [0, 0, 0],
+      age: 0, life: mm(this.cur.life, t, R()), rot, angVel: ro && constant(ro.z) ? mm(ro.z, 0, r[9]) * spin : 0, spin,
       size0: [size, sizeY, sizeZ], color0: color, force, r,
       row: s.uv && s.uv.anim === 1 ? (s.uv.rowMode === 1 ? Math.floor(R() * s.uv.tilesY) : s.uv.row) : 0,
     };
@@ -479,11 +560,12 @@ export class SystemSim {
     p.age += dt;
     if (p.age >= p.life - 1e-6) return;
     const a = p.age / p.life;
-    const g = mm(s.gravity, this.norm(Math.max(0, this.time - this.delay)), p.r[4]);
+    const g = mm(this.cur.gravity, this.norm(Math.max(0, this.time - this.delay)), p.r[4]);
     let fx = 0, fy = 0, fz = 0;
     if (s.force) {
       const f = s.force;
-      const v = f.perFrame || !(constant(f.x) && constant(f.y) && constant(f.z))
+      // (a World system's local-space force turns with the emitter as it is now)
+      const v = f.perFrame || !(constant(f.x) && constant(f.y) && constant(f.z)) || (this.emitter && !f.world)
         ? this.toLocal([mm(f.x, a, f.perFrame ? this.rand() : p.r[6]), mm(f.y, a, f.perFrame ? this.rand() : p.r[7]), mm(f.z, a, f.perFrame ? this.rand() : p.r[8])], f.world)
         : p.force;
       fx = v[0]; fy = v[1]; fz = v[2];
@@ -512,6 +594,14 @@ export class SystemSim {
         const l = Math.hypot(d[0], d[1], d[2]);
         if (l > 1e-9) { ax += (d[0] / l) * rad; ay += (d[1] / l) * rad; az += (d[2] / l) * rad; }
       }
+    }
+    const iv = s.inherit;
+    if (iv?.mode === 1 && this.emitter) {
+      // Inherit Velocity, Current: the emitter's velocity this step × the curve, animated velocity (gone the step the
+      // emitter stops) that the speed limit counts in the total (Unity 2022.3, the tears' chin splash moved on a path)
+      // its own random, decorrelated from the velocity module's slot it's derived from (as the noise module's)
+      const k = mm(iv.curve, a, frac(p.r[0] * 15485.863)), ev = this.emitter.vel;
+      ax += ev[0] * k; ay += ev[1] * k; az += ev[2] * k;
     }
     let tx = p.vel[0] + ax + ox, ty = p.vel[1] + ay + oy, tz = p.vel[2] + az + oz;
     const lim = s.limit;
@@ -550,7 +640,7 @@ export class SystemSim {
       // shift every later draw of every system)
       const rs = frac(p.r[7] * 7919.123), ra = frac(p.r[8] * 104729.71);
       const amt = mm(nz.pos, a, ra);
-      const kx = mm(nz.x, a, rs);
+      const kx = mm(this.cur.noise ?? nz.x, a, rs);
       const ky = nz.sep ? mm(nz.y, a, rs) : kx, kz = nz.sep ? mm(nz.z, a, rs) : kx;
       const sc = mm(nz.scroll, a, 0) * this.time;
       const n = turbulence(p.pos[0] * nz.freq + sc, p.pos[1] * nz.freq, p.pos[2] * nz.freq, nz.octaves, nz.octaveMul, nz.octaveScale, NOISE_OUT);
@@ -574,12 +664,14 @@ export class SystemSim {
 
   /** Simulation space -> Unity world: pos + R × (scale ⊙ p). */
   toWorld(p: V3): V3 {
+    if (this.emitter) return [p[0], p[1], p[2]];
     const s = this.sys.scale, o = this.sys.pos;
     const w = mulV(this.R, [p[0] * s[0], p[1] * s[1], p[2] * s[2]]);
     return [w[0] + o[0], w[1] + o[1], w[2] + o[2]];
   }
 
   vectorToWorld(v: V3): V3 {
+    if (this.emitter) return [v[0], v[1], v[2]];
     const s = this.sys.scale;
     return mulV(this.R, [v[0] * s[0], v[1] * s[1], v[2] * s[2]]);
   }
@@ -668,7 +760,7 @@ export function particleMesh(sim: SystemSim, p: Particle, cam: CameraBasis, out:
   out.c = sim.toWorld(p.pos);
   let bx: V3, by: V3, bz: V3;
   if (r.align === 2) {
-    const R = sim.R;
+    const R = sim.systemRotation;
     bx = [R[0], R[3], R[6]]; by = [R[1], R[4], R[7]]; bz = [R[2], R[5], R[8]];
   } else if (r.align === 3) {
     bz = norm(add(out.c, cam.pos, -1));

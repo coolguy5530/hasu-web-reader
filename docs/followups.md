@@ -18,6 +18,10 @@ Other sessions have these. Check before starting something that overlaps.
 ## Choreo viewer (`live.html`)
 
 - **My camera: camera work people script themselves** (#187) (2026-12-18): built, in the beta lane (`docs/beta.md`); its PR was closed (2026-12-19), so it lives only in `beta`. Redone the same day as an action list after a tester found the first controls confusing: KEY (linear, ease, hold), SWITCH, PUSH, ORBIT, recordings as keys; a panel, marks on the seek bar, a CSV instructions file, links (`docs/live-viewer.md`, "My camera"). Left for later: look-at shots, blends between shots, a push starting from the view on screen, undo.
+- **Cry eyes** (#324) (2026-12-20, found checking #125): the game turns a member's cry eyes on from the stream
+  (`ExpressionReceiver.cryEyeDataProp`, ALST RPC 2; `docs/alst-live-stream.md`): the highlight shader's `_CryTexture`
+  and `_Cry_*` jitter (`docs/story-reader.md`, "Tears"). The viewer doesn't read RPC 2; check first whether any
+  recording carries it (graduation lives), then read `CryEyeManager.SetupCryEyeAnimation` / `UpdateCryEye`.
 - **Viewers' fixes for subtitle speakers** (2026-12-20, #301). The karaoke's fix flow (#113: ⚑ sheet, signer, admin
   review, `scripts/karaoke_fixes.py`) could take the With×MEETS and MC subtitles' speaker colours (`subs.json`), which
   have the same machine-made speaker errors. Once the karaoke flow is live (`docs/live-viewer.md`, "Fixes from viewers").
@@ -68,9 +72,11 @@ Other sessions have these. Check before starting something that overlaps.
   versions (KNOT, Identity, Do! Do! Do!, Trick & Cute and others), Yup! Yup! Yup! and Legato (no video),
   Runway (a solo) and the 105th Natsumeki Pain (only ZuraMaru's 104th video, used for timing).
 
-- **Stage 30's screen movies from the broadcast** (#141) (2026-12-16; `docs/live-viewer.md`, "Venue screens"). Shipped
-  2026-12-20: the circle and stairs for the exhibition's ジョーショーキリュー and MC. Left: the other segments (checked camera
-  coverage on 2026-12-19: KEY of Like 20%, AURORA FLOWER 18%, バアドケージ 16%, the rest under 6%; the play-off's opening
+- **Stage 30's screen movies from the broadcast** (#141) (2026-12-16; `docs/live-viewer.md`, "Venue screens"). In the beta
+  lane since 2026-12-20 (the user's call; the site shows them off): the circle and stairs for the exhibition's KEY of Like,
+  ジョーショーキリュー, バアドケージ and MC and the play-off's AURORA FLOWER; the three besides ジョーショーキリュー and the MC are
+  dark 61–81% of the song. To everyone: the user's go once testers have seen them (take `venueAt`'s `__BETA__` check out).
+  Left: the other segments (checked camera coverage on 2026-12-19: Edelied 5%, ハナムスビ 2%, Dream Believers 2%; the play-off's opening
   and results have no members on stage and need hand anchors, `screen_recon.py anchor`), and the side walls (a patchwork).
   Finding the camera after a cut is the limit; the members' formations being off where the game carried them (next
   item) also weaken the members search. Work files in `<main checkout>/.inspect-tmp/screen-recon/` (shots, anchors,
@@ -95,12 +101,6 @@ Other sessions have these. Check before starting something that overlaps.
   ran out (402). Needs about $9 of credit **(ask)**, one translation run from a terminal, then the `subs.json` that changed
   uploaded. The audit's scores date from SenseVoice hearing only a long run's first 15 s (fixed in #311; real chunks
   score the same or higher since).
-- **Serve the live chunks compressed** (#302) (2026-12-19, found measuring #165): the bucket stores the motion, lip and
-  sub-bone `.bin` chunks without `Content-Encoding`, so a minute of a live downloads 4.0–5.4 MB (fes-20251031, fes-20260330,
-  whole lives: 472 and 410 MB) where gzip -6 makes it 1.7–2.4 MB (200 and 180 MB). A first visit, every minute played and every live
-  not yet kept (`src/assetCache.ts`) would download 57–58% less. Needs the chunks re-uploaded `--gzip-local=bin` (or Brotli,
-  as the GLBs) and the versions regenerated: a bucket write of every live's chunks **(ask)**. Browsers decode it
-  transparently; the chunk loader reads `arrayBuffer()` and doesn't look at the encoding.
 - **Back spots' floor pools too strong at the stage front (check)** (#142) (2026-12-15/16): in アイシイ's wide shot (1476.3–1480.2 s)
   the viewer floods the flowerbed foam and the front of the stage with spots 24–27's pools, where the archive's pool fades out
   over the flowerbed. Spots 24–27 stand on the back riser (y 0.3 m, z −6.9 m) and point horizontally at the audience
@@ -248,7 +248,7 @@ Other sessions have these. Check before starting something that overlaps.
   `…/issue144-flare-2300.png`.
 - **Game behaviour that isn't played yet** (#147) (from the recordings and timelines; details in
   `docs/live-viewer.md`): the switcher's zoom commands (`CameraSwitchCommandReceiver.ZoomCommand`) and
-  `CharacterFocusableReceiver`; `BeamRootBoostTrack`; Densyoku/blinder renderers not on fixtures (and Densyoku
+  `CharacterFocusableReceiver`; Densyoku/blinder renderers not on fixtures (and Densyoku
   fixtures the viewer finds no mesh for: of the `RS_DensyokuLight_2506` bulbs, 8 of 31 on stage 35 are drawn and
   none of 37's 23 or 39's 19, `Fixtures/Baloon` and `Fixtures/demsyoku`; not looked into, 2026-12-18); the
   hall lives' activation tracks on venue objects (snow and cloud particles, the mirror ball, shadow
@@ -356,12 +356,8 @@ Other sessions have these. Check before starting something that overlaps.
   capture had drawn her without its mask), the recording's hair is still a little more golden ((92, 82, 78) against
   (95, 86, 83) under the novel overlay) and her white collar a little brighter ((88, 91, 84) against (70, 78, 65)).
   105-ep6-part2's 屋外夕方 matches within 3 levels, so it's specific to this scene; not looked into further.
-- **Novel mode, what's left** (#128, #129) ("Novel mode" in `docs/story-reader.md`, #98): no English for 102期 *Shades of Stars*
-  (`10250101`–`10250108`: Hasu-KO 404s, Idol Story and Riimuda don't cover it); the game fades each character in where
-  the reader types them; the commands after a part's last text (closing fade, BGM stop) are dropped, having no line to
-  hold them; two lead-ins (in `10250102` and `10250104`) capture two pictures and the reader shows the second both
-  times; `vo_adv_10250105_0916_m1022_01@megumi` isn't in the store (it has `@tsuzuri` for that number), so that line is
-  timed by its characters.
+- **Novel mode: no English for 102期** (#129) ("Novel mode" in `docs/story-reader.md`, #98, #128): no translation of *Shades
+  of Stars* (`10250101`–`10250108`: Hasu-KO 404s, Idol Story and Riimuda don't cover it).
 - **Fades on a portrait phone cover the subtitle band (ask)** (#130) (#112, 2026-12-17): the fade layer covers the whole stage.
   Since #194 (2026-12-17) a portrait phone's stage outside full screen is the 16:9 picture with no band under it, so only full
   screen's letterbox bars are covered, which is intended; #130 can likely be closed (the user's call). #124 (2026-12-17)
@@ -384,17 +380,9 @@ Other sessions have these. Check before starting something that overlaps.
   them on `main` before digging in.
 - **`ブラックアウトフロムレフト_…`'s wipe** (#123) (15 uses): drawn as a black fade since 2026-12-16; the game plays a wipe from
   the left (`TransitionAnimationManager`, its animation resource not exported yet).
-- **Motion sound effects and `SE環境設定`** (#122) (scoped 2026-12-16): 45 of the 2,539 story motions carry `PlaySe$<cue>[:a:b]`
-  animation events (claps, footsteps, a boat, cloth shakes: 170 `se_adv_clap_0001`, 280 footsteps), which the game plays
-  through `MotionEventDispatcher.PlaySe` (`CharaShowCommand.SetupPlaySEEvent`); the reader plays none of them, and the
-  motion GLBs don't carry the events. `[SE環境設定 <group> <cue>]` (15 parts) only swaps which footstep cue those events
-  play (`docs/story-reader.md`, "Audio commands"), so it waits on them: export the events (a small JSON for the 45
-  motions), play them on the motion's clip time, then the `SoundEnvironment` asset (`GameDefine.GetAdvSettingFileAddress`).
-- **Tears, what's left** (#125) (2026-12-16, "Tears" in `docs/story-reader.md`): the chin splashes' Inherit Velocity module
-  isn't ported; tear particles take their emitter's pose when they start. The game keeps a model per costume, and a
-  hidden one's Animator may keep or reset its state; the reader keeps the cry levels per character. Ceras's eyes in
-  the 105 Episode 12 Part 8 recording (line 55) look tinted like `CryEyeController.SetCryEyeActive` (5.1.0 RVA
-  0x453F3D4, `_UseCryParameters` on the eye materials); the tears code never calls it, and who does is unchecked.
+- **Tears: per-costume model state** (#323) (2026-12-20, left over from #125; "Tears" in `docs/story-reader.md`): the game
+  keeps a model per costume, and a hidden one's Animator may keep or reset its state; the reader keeps the cry levels
+  per character.
 - **Motions on a jump to a later line** start at `@l` when an earlier line started them (`motionStartFor`); the game
   seeks them to the line's message like line 1's (`OnSkipAnimationCorrector`, "Story motions" in `docs/story-reader.md`;
   line 1 does since #126, and Next before the line before has played out since #182), and a jump that keeps the same

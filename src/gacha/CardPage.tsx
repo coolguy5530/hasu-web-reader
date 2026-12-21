@@ -10,6 +10,7 @@ import { CardCorner } from "./CardCorner";
 import { frameOf, fullArt, getMovie, homeFor, homeMovie, RARITY_ORDER, RARITY_TEXT, thumb, listThumb, type CardEntry, type CardsFile } from "./cards";
 import { isVertical, Segmented } from "./CardViewer";
 import { gachaSound } from "./sound";
+import { obtainedAt } from "./cardList";
 import { CornerLoading, HeldLayers, useHeldView, useImageReady, ViewVideo } from "./cardMedia";
 import {
   apAt,
@@ -56,7 +57,7 @@ export const PAGE_TEXT = {
     obtain: "入手", firstGacha: "初登場", firstGachaText: (d: string) => `${d} のガチャ`, featured: "ピックアップされたガチャ", pool: "排出されたガチャ",
     morePool: (n: number) => `ほか ${n} 件のガチャで排出`, gp: "GP PRIZE交換", gpCost: (n: number, from: string) => `GP PRIZE交換チケット ×${n}（${from}〜）`,
     tickets: "セレクトチケット", moreTickets: (n: number) => `ほか ${n} 件`, noSource: "入手方法はデータにありません",
-    pulled: (d: string) => `${d}にガチャで獲得`, notPulled: "まだガチャで引いていません",
+    pulled: (d: string) => `入手日時 ${d}`, notPulled: "まだガチャで引いていません",
     memberCards: (n: string) => `${n}のカード`, all: "すべて見る", loading: "読み込み中…", failed: "読み込めませんでした", retry: "再読み込み",
     credit: null as ReactNode,
   },
@@ -75,7 +76,7 @@ export const PAGE_TEXT = {
     obtain: "How to get", firstGacha: "First out", firstGachaText: (d: string) => `in a gacha on ${d}`, featured: "Featured on", pool: "In the pool of",
     morePool: (n: number) => `in ${n} more gachas`, gp: "GP PRIZE exchange", gpCost: (n: number, from: string) => `${n} GP PRIZE tickets (from ${from})`,
     tickets: "Select tickets", moreTickets: (n: number) => `${n} more`, noSource: "How it was given out isn't in the data",
-    pulled: (d: string) => `Pulled in the gacha ${d}`, notPulled: "Not pulled in the gacha yet",
+    pulled: (d: string) => `Obtained ${d}`, notPulled: "Not pulled in the gacha yet",
     memberCards: (n: string) => `${n}'s cards`, all: "See all", loading: "Loading…", failed: "Couldn't load this card", retry: "Try again",
     credit: (
       <>
@@ -279,7 +280,7 @@ export function CardPage({ series, cards, index, lang, save, list, onBack, onOpe
             {detail && <Tag icon={moodIcon(detail.mood)}>{p.moods[detail.mood]}</Tag>}
             {card.lt && <Tag>{STRINGS[lang].limiteds[card.lt]}</Tag>}
           </div>
-          {save && <p className="mt-2 font-jp text-xs text-muted">{owned ? p.pulled(new Date(owned).toLocaleDateString()) : p.notPulled}</p>}
+          {save && <p className="mt-2 font-jp text-xs text-muted">{owned ? p.pulled(obtainedAt(owned)) : p.notPulled}</p>}
 
           {failed && (
             <p className="mt-6 font-jp text-sm text-muted">

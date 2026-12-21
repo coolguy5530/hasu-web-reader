@@ -15,6 +15,8 @@ since 2026-12-19 (`beta` ed33cb19, the user's request; `docs/beta.md`).
   830 × 1280, its art turned upright (asked for 2026-12-19). The dev server answers these paths with
   `cards.html`. `cards.html?c=<series>`, the first version's links, still opens the card.
 - The gacha's card popup (`CardViewer`, over a result) links to the card's page.
+- `collection.html`: the cards you have in the simulator ("The collection" below); its filters, sort and the card
+  open (`c`) are in the query (`m`, `r`, `st`, `mo`, `ap`, `src`, `sort`, `dir=asc`, `c`).
 
 ## What the references do (surveyed 2026-12-19)
 
@@ -104,6 +106,63 @@ Each card is drawn as the game's CardView: the art after training (`card/<series
 skill's AP in the mood's digits over its skill icon (`src/gacha/CardCorner.tsx`, cards.json `sk`, `ap`, `mo`; the
 last training stage's skill). The same corner is on the gacha result, the hover preview and the card page's strip
 (2026-12-19; until then only the result had it).
+
+The list's filters, sorts and their labels are shared with the collection (`src/gacha/cardList.ts`, the filter popup's
+rows `CardFilterRows.tsx`).
+
+## The collection
+
+`collection.html` (`src/gacha/CollectionPage.tsx`, asked for 2026-12-21: "a card collection page similar to the game",
+where the gacha menu's 所持カード led to a dialog): the cards you have in the simulator (the save's `owned`,
+docs/gacha.md "Saved on the device"), laid out as the game's own list of them.
+
+- **Which screen.** The game's コレクション scene (`Collection.unity`, level25 of the APK's data.unity3d) lists stickers,
+  music, the gallery, members and emoji, not cards. Its cards are in two lists, both of the cards you own only: the
+  Member scene's (level27, `MemberCardListScrollView`, from `GetCharacterInfoResponse`'s card list, with
+  「表示するカードがありません。」 (`member_no_card`) when there are none; `MemberDetailPanel.IsDisplayTargetCard` 0x4CE7B18
+  checks only the member) and the Training scene's grid (level37, `TrainingCardListPanel`, titled 「カード一覧」
+  (`training_title_card_choice`, also the Member screen's `member_go_to_card_list`), CardView cells, 「条件に合うカードを
+  所持していません。」 (`training_filter_card_empty`) when a filter leaves none). The page follows the Training grid: it's
+  the game's list of every card you own, with its filter and sort. Cards you don't own aren't listed, as in both.
+- **Layout** at the panel's own rects (level37's prefab tree, in the scene's units; the canvas is landscape,
+  1920 × 1080), with its sprites (`ui_sukusute_*`, `scripts/export_gacha_ui.py`), on every screen (2026-12-21: the first
+  version was a phone column with the members in a row that scrolled sideways, which the game never had):
+  - the title band (`ui_sukusute_obi_title`, 429 × 156 at the top left), and the site's links where the game's 期
+    dropdown sits (top right);
+  - **the member selector:** `SideMenu`, a column 259 wide from 155 down to the bottom (`ui_sukusute_window_03`): 全員
+    (its check box and tick) at the top, a line (`ui_sukusute_line_01`) at 178, and the members in
+    `TrainingCharaIconListView`, a `Scroller` with `scrollDirection` 0 (the dump's `ScrollDirection.Vertical`) behind a
+    `RectMask2D`, 140-unit cells 10 apart in a 160.9-wide view, so one across: a column that scrolls up and down. The
+    picked member gets `ui_sukusute_icon_frame_01_on` (150, behind the icon). Nothing scrolls sideways;
+  - **the card window** from 241 to the right edge, 155 down to 20 above the bottom (`ui_sukusute_window_03_re`), the grid
+    inset 85 / 37 / 40 / 40 in it (`TrainingCardListView`: 162 × 220 cells, 14 apart across, 10 down, as many across as
+    fit, 60 above the first row and 125 under the last), scrolling on its own;
+  - **its bottom row,** 123 above the window's foot: 所持数 (`ui_sukusute_obi_card_num`, 252 × 72 centred 221 in: the
+    label on its light part, the count on its dark one), and at the right 絞り込み (`ui_sukusute_btn_filter(_off)`,
+    93 × 99) against the sort button (`ui_sukusute_btn_07_on`, 290.7 × 80, its right edge 3 in;
+    `ui_sukusute_icon_sort_01/02`). The grid scrolls under it, as the game's does.
+
+  A wide screen gets the scene fitted (the smaller of width / 1920 and height / 1080: 0.75 at 1440 × 900, 1 at
+  1920 × 1080, eight cells across). An upright phone, which the landscape scene doesn't fit, keeps the game's column and
+  window but readable (the user's pick, 2026-12-21, after the whole scene scaled down made cards 63 px wide at 390): the
+  side menu narrowed to 16 % of the width (全員 over the line, the icons smaller, still one across, scrolling up and
+  down), the card window the rest with three cells across (98 px at 390, 80 at 320, 109 at 430), and the bottom row
+  (所持数, 絞り込み, the sort) in a bar under the window rather than over its foot, so it never covers a card. The chrome
+  is at 877 units across. The member icons are the site's (`MemberBadge`), not the game's character faces; the game's own font
+  (FOT-RodinPro) is replaced by Noto Sans JP; the game's backgrounds (`DeckEditBackground`) aren't exported, so a pale
+  gradient stands in.
+- **Cells.** CardView, 162 × 220: the art you have (before training: the simulator doesn't train), its frame and corner,
+  and for the sorts other than 入手順 the sort view (`TrainingCardListCell.SetSortView`: the value sorted by) over its
+  foot, the cell having no room under the card. The cell prefab wasn't found in the data, so the sort view is drawn as a
+  plain strip. Sorted by 入手順 there's none (the user, 2026-12-21: no time on the cards): when a card came is on its own
+  page and in the card popup instead, as 「入手日時 2026/12/21 10:35」 / "Obtained 2026/12/21 10:35" (yyyy/M/d H:mm, local
+  time, the game's time format; only for a card you have).
+- **Sorts** (`CardSortModel.SortType`), the ones the simulator has data for: 入手順 (Time: when first drawn; the default,
+  newest first), レアリティ, 解放Pt. (in place of LimitBreak: the simulator keeps points, not limit breaks), the four stats
+  (the card's at the top of its last stage) and 消費AP. Level, skill levels and training count have nothing to sort by
+  here. Filters: the card list's (rarity, style, mood, skill AP, limited type, how it was given out) plus the member.
+- A tap opens the card's page over the collection (prev / next through it, back to it).
+- The gacha page's menu entry 所持カード opens it (its old dialog is gone).
 
 ## Assets
 

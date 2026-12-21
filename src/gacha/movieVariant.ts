@@ -1,6 +1,6 @@
 import type { GachaBanner } from "./catalog";
 import { isMobilePhone, loadDataSaverAnswer, meteredConnection } from "../live/dataSaver";
-import { linkBytesPerSec, SLOW_LINK_BYTES_PER_SEC } from "../linkSpeed";
+import { slowLink } from "../engine/slowLink";
 
 /**
  * Which copy of the gacha's movies a visitor gets (docs/gacha.md "Movies"): the banners' top movies and the UR get
@@ -9,7 +9,7 @@ import { linkBytesPerSec, SLOW_LINK_BYTES_PER_SEC } from "../linkSpeed";
  *  - the live viewer's data-saver answer, where the visitor gave one (live/dataSaver.ts): "1" small, "0" large;
  *  - mobile data or the browser's data saver where the browser says (meteredConnection): small; Wi-Fi / Ethernet: large;
  *  - where it can't tell (Safari never says): a phone (isMobilePhone) gets the small one;
- *  - and any device whose downloads came under 16 Mbps (linkBytesPerSec) gets it too.
+ *  - and any device whose downloads came under 16 Mbps (engine/slowLink, the story reader's measure) gets it too.
  * Decided once per browser tab and kept (sessionStorage), so the gacha page, the card pages and a pull's prefetch
  * (anim/assets.ts loadPull, by the same URL it plays) ask for the same copy and the HTTP cache serves it.
  */
@@ -21,8 +21,8 @@ function decide(): boolean {
   if (answer) return answer === "1";
   const metered = meteredConnection();
   if (metered === true) return true;
-  const speed = linkBytesPerSec();
-  if (speed !== null && speed < SLOW_LINK_BYTES_PER_SEC) return true;
+  // measured slow; not measured (every file from the cache) falls through to the rules below
+  if (slowLink(false)) return true;
   return metered === null && isMobilePhone();
 }
 

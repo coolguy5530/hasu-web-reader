@@ -3,7 +3,7 @@
 `gacha.html`: pull on any banner the game ran, at its own odds, with its own screens. It's in the beta lane
 (`docs/beta.md`) until the user says it goes to everyone. Decided with the user on 2026-12-18: the full pull
 animation in the first beta version, the banner top videos and UR card-get movies transcoded and uploaded, and a SIsCa
-tally, exchange points, pull history and a collection kept per device.
+tally, exchange points, pull history and a collection kept per device (the collection page, collection.html: docs/card-viewer.md "The collection").
 
 ## The data
 
@@ -37,8 +37,8 @@ rarity groups the animation plays and the duplicate rules.
 
 `src/gacha/state.ts`, localStorage `gacha:v1`: SIsCa spent (and the paid-only share), tickets used, the cards you have
 (the first pull's time: NEW), petal coins, 解放Pt. per card, exchange points per `ExchangePointId`, exchanged cards,
-the cards drawn on each prize banner and the prizes received (2026-12-20), and the last 1,000 pulls (the game's
-history was on its server).
+the cards drawn on each prize banner and the prizes received (2026-12-20), the 解放Pt. each card has had from the
+petal coin exchange (`petalLb`, 2026-12-21), and the last 1,000 pulls (the game's history was on its server).
 
 ## The screen
 
@@ -66,7 +66,17 @@ which fills the screen; `backgroundClickAreaLeft/Right` switch gachas). `src/gac
   (`scripts/export_gacha_ui.py`: the gacha scene's sprites from the APK's `data.unity3d`, lossless WebP, their 9-slice
   borders in `gacha/ui/ui.json`) at the rects of the prefab trees (`GachaTopUI`, `GachaResultNewUI`,
   `GachaCardResultCell`, dumped 2026-12-18 into `.inspect-tmp/gacha156/phase0/prefab_trees/`), in the game's canvas
-  units (1080 × 1920; the gacha canvas scales by height). The select buttons (`GachaSelectButton` 290 × 320: the
+  units (1080 × 1920; the gacha canvas scales by height). A button's label is laid out from its prefab's RectTransform, not nudged by
+  eye (`TPopup.tsx` `stretchedInsets` turns a stretched rect's pos / size into insets; checked 2026-12-21 against the
+  dumped trees, the glyph box measured against the button at 320, 390 and 1440 wide). Most labels fill their button
+  (anchors 0–1, pos and size 0) with Text MiddleCenter (4) or TMP Center / Middle (2 / 512), and every button sprite's
+  opaque face is centred in its rect, so they sit on the centre. The prefabs' own offsets: ガチャ履歴 / 説明
+  (`TextGachaHistory`, pos (0, 1), size (0, −2)) and ポイントで引き換える / プライズ (`TextExchangeByPoint`, pos (0, 1), size
+  (0, 2)) 1 unit higher; the ticket shop's 選択 (`ExchangeSelecTicketScrollCell` TextTemp, pos (2.5, 0), size (−5, 0)) 2.5
+  right; the exchange list's 詳細 / 引き換え (size (0, −11.68)) shorter but still centred. Not centred at all: the select
+  buttons' prices (`TextCountOn`, MiddleRight, its right edge 70 right of the pill's centre; on the paid-only design
+  button MiddleLeft, 76 wide ending 10 from the pill's right, best fit up to 30), 有償 (`TextCommentOn`, MiddleLeft, 2
+  up) and the shop list's names (`TxtShopName`, MiddleLeft at 40). The select buttons (`GachaSelectButton` 290 × 320: the
   280 × 280 sphere or money-card base, the pack picture, the 「1回引く!」 title sprite, the price pill) with their pops
   (`PopId` in the price tables: 101 「毎日4時にリセット」, 201 「SR以上1枚確定」, 301 「UR1枚確定」), the paid-only
   banners' own button picture (`LimitedPaidButtonDesignType`: `image_limited_paid_gacha_button_00n`), ガチャ詳細 /
@@ -96,6 +106,71 @@ since 2026-12-20 the pair is scaled into the gap between them, 6 clear of each),
   next multiple of `ExchangePointNoticeNum` (`GachaResultNewUI.CheckExchangePointMax`, 0x4BC36C8), which leads to the
   exchange list (below). The rates were a web page in the game (`/explain/provided_gacha/{id}`),
   which no dump has: drawn from the same data, slot by slot, at the notices' 「小数点第3位以下を切り捨て」.
+
+## The menu
+
+The header's menu button (≡, the site's: the game's gacha header has none, its MENU is on the footer) opens
+`src/gacha/GameMenu.tsx`, the game's MENU (asked for 2026-12-21: "more faithful to the game menu design"; it was a
+dark list in the site's dialog). From the APK's data.unity3d, HeadFootCanvas: `HomeMenu` over `CommonFooter`:
+- the footer bar (`ui_footer_bg`, sliced left/right 60, top 80) with 戻る (`ui_footer_returnbtn`, closes), the MENU
+  button's two lines (`ui_footer_menubtn_line`) crossed into an X by `FooterMenuBtn_In` (closes) and ホーム
+  (`ui_footer_homebtn`, the site's front page);
+- above it `HomeMenuPanel` (964 wide, its bottom at `_panelHeight` 160) in `ui_homemenu_contentwindow_kado60` (sliced
+  80; white at 30%, over the screen blurred and dimmed as the game's `HomeMenuBG` capture); the `GameWidget` band (882 ×
+  218, white at 70%, radius 90: `ui_homemenu_gamewidget_kado60` is a disc with no middle to stretch, so it's drawn as
+  the box it makes) holds the site's tallies (SIsCa spent, petal coins) where the game had its stamina;
+- the `Icons` grid (`HomeMenuCommonIcons`): 168 × 168 white cells, radius 40, centres 238 apart (±119, ±357), rows 228
+  apart from 84 down. The game's icons where the entry is the game's: コレクション (`ui_homemenu_collection` →
+  `collection.html`, the cards you have, beta only) and ショップ (`ui_homemenu_shopicon` → the セレクトチケット交換所,
+  which was in the game's shop). The site's own entries take the SubMenu cell's mini icons where one fits
+  (`ui_homemenu_etcicon_mini` ガチャ履歴, `soundsettingicon_mini` サウンド, `settingicon_mini` UR以上確定, each with its
+  ON / OFF), a label alone otherwise (English / 日本語, 記録をリセット); labels in the game's #65defc→#938aff gradient.
+- The game's banners (スクールアイドルコネクト, 活動記録, ガチャ) and the entries the site doesn't have (ミッション,
+  プレゼント, サークル, お知らせ, フレンド) are left out.
+- It opens and closes as `HomeMenu.PlayOpenAnimation` / `PlayCloseAnimation` (from below at 20% × 80% and 10% opacity,
+  up in 0.3 s OutQuart, the dimming 0.3 s OutCirc; out narrowing to 40% in 0.3 s InCubic; the home-game-menu branch's
+  port), Escape through the shared stack.
+
+The select-ticket exchange has an X (2026-12-21, asked for): the game's close disc (`ui_profile_btn_close`, 100 × 100,
+drawn at 84) in its title bar's right end closes the whole exchange; the title bar's back arrow still steps back a
+level.
+
+## Petal coin exchange
+
+The game's ペタルコイン交換所 (shops.tsv 3001, ShopType 4; asked for 2026-12-21), `src/gacha/GamePetalExchange.tsx` and
+`src/gacha/petal.ts`: petal coins, which a copy of a card you have turns into (petalcoinexchangerate), buy that card's
+解放Pt. (its limit-break material). From the 5.1.0 client:
+- **What's listed.** `PetalExchangeGetList` (the server) sends `petal_coin_num` and, per member
+  (`CharacterPetalExchangeInfo.CharacterId`), the player's cards (`LimitBreakExchangeInfo`: CardSeriesId, CardDatasId,
+  TotalNum, LimitBreakTimes, ItemNum); a real account's response is in the MEGA dump's HTTP captures
+  (`data-inspect/mega-metadata/captures/*.har`, 2026-06-22: 12 members, 22 cards, `item_num` the card's 解放Pt.). No
+  purchase was captured. Here every card you have is listed, grouped by its member (CardDatasRecord.CharactersId), the
+  site's member badges standing in for the game's character icons.
+- **Price.** The n-th 解放Pt. a card has from the exchange costs the `petalexchangerates` row of its rarity whose
+  ExchangeLimitLower ≤ n ≤ ExchangeLimitUpper (PetalExchangeRatesRecord: Id, Rarity, Price, Lower, Upper; every rarity:
+  1 coin for the 1st–25th, 2 / 3 / 4 for the next 25s, 5 from the 101st; `PetalCoinExchangeInfo.GetNextCost`
+  0x40D0D80), so a card's count (`TotalNum`, here `petalLb`) sets its next price; `GetCost` sums them for a count.
+- **Room.** A card takes up to the 解放Pt. its last limit break still needs: its `cardlimitbreakmaterials` CostNum
+  summed (`limitBreakTotalNum`, PetalCoinExchangeInfo's .ctor 0x40D2478; R 100, SR 200, UR / LR 400, BR 300; the catalog's
+  `lbMax`), less the Pt. its limit breaks used (`haveLimitBreakCostNum`) and the Pt. it holds. The simulator has no limit
+  breaks to spend 解放Pt. on, so that's `lbMax` less the save's `lb` (a card past it, from copies, has nothing to buy).
+- **The confirm** (`TPopupPetalExchangeItemConfirm`, Init 0x4101C7C): the count starts at 1; + and MAX stop at the room
+  and the coins, − and MIN at 1 (`decideButtonEnable` 0x4102978: + while held + count + used < total and the next Pt.'s
+  price fits the coins; `SetExchangeCountMax` 0x4103014); 解放Pt.所持数, the coins before → after, the 単価 band and its
+  help (`TPopupPetalExchangeCostHelp`: the rarity's tiers, `shop_type_petal_cost_description`), and at the room's end
+  `shop_type_petal_limit_message` 「解放Lv.最大に必要なPt.数まで指定できます。」. OK is `PetalExchangeSetPurchase`
+  (CardSeriesId, Num): here the coins go, the card gets the Pt. and its count goes up (`applyPetalExchange`).
+- **Layout** from the prefabs (resources.assets; trees in `.inspect-tmp/gacha156/petal/trees/`): TPopupShopItemLayer's
+  `PetalCoinShopView` (the members down the left, `PetalCoinExchangeLeftSectionCell` 120 × 120 with
+  `ui_shop_frame_choice` on the chosen one; `PetalCoinExchangeItemScrollCell` 284 high: CardView with its 解放Pt. band
+  `ui_shop_list_obi_blue_h38`, name, rarity · style · member, the 単価 band `ui_common_obi_pink_h50`, 交換
+  `ui_common_btn_160x70_positive`, greyed when the room or the coins run out), the coins in the title bar
+  (ShopHeaderView's `PetalCoinContents`, the coin `icon_item_3007001`), the shop's banner `image_shop_banner_3001`
+  (the same linklike.store picture as 7001's).
+- **The menu's ショップ** opens the shop scene's list (`ShopMenuScrollView` → `ShopMenuScrollCell`: the shop's name, its
+  `image_shop_tab_<id>`), of the game's six (shops.tsv: SIsCaストア, ペタルコイン交換所, GP PRIZE交換所, アイテム交換所,
+  セレクトチケット交換所, ステッカー交換所) the two the simulator has, in its order. The shop scene plays the home BGM
+  (as the select-ticket exchange).
 
 ## The result's animations
 
@@ -361,7 +436,7 @@ Mb/s cap and 2 s keyframes. Top movies 874 → 453 MB (151), UR get movies 579 �
 6.52 → 2.90 MB, 1052509's intro 1.6 → 0.77 MB. `src/gacha/movieVariant.ts` picks the copy once per browser tab (sessionStorage, so the gacha and card pages
 ask for the same file): the live viewer's data-saver answer where the visitor gave one ("1" small, "0" large); mobile data
 or the browser's data saver where the browser says (`meteredConnection`: small; Wi-Fi or Ethernet: large); downloads
-measured under 2 MB/s (16 Mbps, the story reader's slow link, `src/linkSpeed.ts`, shared with StageCanvas): small; and
+measured under 2 MB/s (16 Mbps, the story reader's slow link, `src/engine/slowLink.ts`): small; and
 where the connection can't be read (Safari never says), a phone (`isMobilePhone`): small. A computer or tablet on a fast
 or unmeasured link gets the 720 px copy. The top screen, the pull (its whole-pull prefetch unchanged) and the card
 viewer and page's Get movie all ask it.

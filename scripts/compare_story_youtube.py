@@ -19,7 +19,9 @@ line's video time + the same delay. Written to
 
 Usage (sandbox off: yt-dlp and Chrome):
   uv run --with numpy --with pillow --with yt-dlp python -I scripts/compare_story_youtube.py 105-ep4-part3 \
-      --lines 3,20,45 [--delay 1.5] [--site http://127.0.0.1:5173/] [--params "cast=…"] [--out DIR]
+      --lines 3,20,45 [--delay 1.5] [--site http://127.0.0.1:5173/] [--params "cast=…"] [--scale 1] [--out DIR]
+The reader is captured at device pixel ratio 2 (a phone's or Retina canvas) unless --scale says otherwise; at 1 its
+edges alias where the recordings are smooth (docs/dev-environment.md).
 """
 from __future__ import annotations
 
@@ -286,7 +288,7 @@ def main() -> None:
     ap.add_argument("--delay", type=float, default=1.5, help="seconds after the line starts to take both frames")
     ap.add_argument("--site", default=SITE, help="reader base URL (a dev server to check a branch)")
     ap.add_argument("--params", default="", help="extra query, e.g. cast=…")
-    ap.add_argument("--scale", type=float, default=1, help="device pixel ratio for the reader (2: a phone's or Retina canvas)")
+    ap.add_argument("--scale", type=float, default=2, help="device pixel ratio for the reader (2: a phone's or Retina canvas; 1 aliases)")
     ap.add_argument("--out", type=Path, default=None)
     ap.add_argument("--sync-only", action="store_true", help="measure the offsets, no frames")
     a = ap.parse_args()

@@ -47,6 +47,24 @@ export function fit(text: string, max: number, min: number, width: number): numb
   return Math.max(min, Math.min(max, width / Math.max(ems, 1)));
 }
 
+/** A prefab's RectTransform on stretched anchors (0–1, pivot 0.5): anchoredPosition and sizeDelta, in units, y up. */
+export type StretchedRect = [posX: number, posY: number, sizeX: number, sizeY: number];
+
+/**
+ * A label's box inside its button from its prefab's stretched RectTransform, as CSS insets (offsetMin = pos − size/2,
+ * offsetMax = pos + size/2): [0, 0, 0, 0] fills the button; TextGachaHistory's [0, 1, 0, −2] sits 1 unit higher.
+ * `edge` (units) widens it by a sliced sprite's side border, which the CSS padding box leaves out.
+ */
+export function stretchedInsets(u: number, [px, py, sx, sy]: StretchedRect, edge = 0): CSSProperties {
+  return {
+    position: "absolute",
+    left: (px - sx / 2 - edge) * u,
+    right: (-(px + sx / 2) - edge) * u,
+    bottom: (py - sy / 2) * u,
+    top: -(py + sy / 2) * u,
+  };
+}
+
 /** Centred text in a box (TMP / Text alignment middle-centre unless `align` says otherwise). */
 export function Label({ style, align = "center", children }: { style: CSSProperties; align?: "left" | "center" | "right"; children: ReactNode }) {
   const justify = align === "left" ? "flex-start" : align === "right" ? "flex-end" : "center";
