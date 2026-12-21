@@ -47,6 +47,9 @@ import { NovelPage } from "./components/NovelPage";
 import { CreditsPanel } from "./components/CreditsPanel";
 import { BookmarksPanel } from "./components/BookmarksPanel";
 import { StorySelector } from "./components/StorySelector";
+import { UpNextCard } from "./components/UpNext";
+import { liveHref, loadStoryIndex, loadStoryLives, nextItem, type StoryLive } from "./storyTimeline";
+import type { StoryIndex } from "./types/storyIndex";
 import { CastPanel, CastStrip } from "./components/CastStrip";
 import { castParam, useCastState } from "./castSwapStore";
 import { setParam } from "./live/wardrobe";
@@ -722,6 +725,37 @@ export default function App() {
     }
   }, [scenario, currentTurnIndex, stageReady, openingPlaying]);
 
+  // "Up next" (src/components/UpNext.tsx): in a part's last UP_NEXT_LINES lines, what follows it in the story's timeline
+  // (src/storyTimeline.ts: the next part, the next chapter, or a Fes×LIVE streamed in between), as the live viewer and the
+  // MV player offer what follows in their last seconds. The reader steps by lines, not a clock: three lines are about the
+  // live viewer's 20 s. The script's foot offers the same. The timeline's two files load with the first part (story_index
+  // is the chapter menu's too)
+  const [timelineData, setTimelineData] = useState<{ index: StoryIndex; lives: StoryLive[] | null } | null>(null);
+  const hasScenario = !!scenario;
+  useEffect(() => {
+    if (!hasScenario || timelineData) return;
+    let live = true;
+    Promise.all([loadStoryIndex(), loadStoryLives().catch(() => null)]).then(
+      ([index, lives]) => live && setTimelineData({ index, lives }),
+      (e) => console.warn("Up next:", e)
+    );
+    return () => {
+      live = false;
+    };
+  }, [hasScenario, timelineData]);
+  const scenarioScriptId = scenario?.scriptId ?? null;
+  const upNextFound = useMemo(
+    () => (timelineData && scenarioScriptId ? nextItem(timelineData.index, timelineData.lives, scenarioScriptId) : null),
+    [timelineData, scenarioScriptId]
+  );
+  const upNext = upNextFound?.item ?? null;
+  const currentSeriesId = useMemo(
+    () => timelineData?.index.series.find((s) => s.parts.some((p) => p.scriptId === scenarioScriptId))?.id ?? null,
+    [timelineData, scenarioScriptId]
+  );
+  // the part whose Up next was hidden with its X (it comes back in the next part)
+  const [upNextHiddenFor, setUpNextHiddenFor] = useState<string | null>(null);
+
   const toggleSubtitles = useCallback(() => {
     setSettings((s) => ({ ...s, showSubtitles: !s.showSubtitles }));
   }, []);
@@ -1368,6 +1402,45 @@ export default function App() {
       ? catalog[currentEpisodeIdx + 1]
       : null;
 
+  /** A part picked in the chapter menu or Up next. */
+  const openPart = (scriptId: string) => {
+    // Picking a part is the gesture that starts it: release the start hold, but don't start
+    // the held line first when it belongs to the part being left.
+    if (awaitingStartRef.current) {
+      awaitingStartRef.current = false;
+      setAwaitingStart(false);
+      if (scriptId === activeScriptId) runDeferredLineStart();
+      else deferredLineStartRef.current = null;
+    }
+    // a part left mid-way opens at its saved line
+    const saved = library.progress[scriptId];
+    if (scriptId !== activeScriptId) pendingLineRef.current = isMidPart(saved) ? saved : null;
+    setActiveScriptId(scriptId);
+    setSidebarOpen(false);
+  };
+  // the script's foot: the timeline's next part (a live is its own link there), else the catalog's next
+  const footerNext =
+    upNext?.kind === "part" ? catalog.find((e) => e.scriptId === upNext.part.scriptId) ?? null : upNext ? null : nextEpisode;
+  const UP_NEXT_LINES = 3;
+  const showUpNext =
+    !!upNext &&
+    currentTurnIndex >= scenario.turns.length - UP_NEXT_LINES &&
+    upNextHiddenFor !== scenario.scriptId &&
+    firstTurnReady &&
+    !openingPlaying &&
+    scenario.scriptId === activeScriptId;
+  const upNextCard = (className: string) =>
+    upNext && (
+      <UpNextCard
+        item={upNext}
+        passed={upNextFound?.passed ?? []}
+        currentSeriesId={currentSeriesId}
+        onOpenPart={openPart}
+        onDismiss={() => setUpNextHiddenFor(scenario.scriptId)}
+        className={className}
+      />
+    );
+
   const activeCast = Object.values(currentTurn.stateBefore.characters).filter((c) => c.visible);
   // the stage's camera button, which phones don't show (sm:), in both settings panels
   const freeCameraToggle = (
@@ -1887,21 +1960,7 @@ export default function App() {
         library={library}
         formatDuration={formatMmSs}
         onClose={() => setSidebarOpen(false)}
-        onSelect={(scriptId) => {
-          // Picking a part is the gesture that starts it: release the start hold, but don't start
-          // the held line first when it belongs to the part being left.
-          if (awaitingStartRef.current) {
-            awaitingStartRef.current = false;
-            setAwaitingStart(false);
-            if (scriptId === activeScriptId) runDeferredLineStart();
-            else deferredLineStartRef.current = null;
-          }
-          // a part left mid-way opens at its saved line
-          const saved = library.progress[scriptId];
-          if (scriptId !== activeScriptId) pendingLineRef.current = isMidPart(saved) ? saved : null;
-          setActiveScriptId(scriptId);
-          setSidebarOpen(false);
-        }}
+        onSelect={openPart}
         onHoverPart={(scriptId) => {
           const ep = catalog.find((e) => e.scriptId === scriptId);
           if (ep && settings.prefetchMode === "all") {
@@ -2560,6 +2619,18 @@ export default function App() {
                 </div>
               )}
 
+              {/* Up next over the picture, under its buttons, where there's room (a wide screen, full screen); on a phone it's
+                  under the buttons below the picture instead */}
+              {showUpNext &&
+                !stageSettingsOpen &&
+                upNextCard(
+                  `absolute z-30 max-w-[min(22rem,calc(100%-1.5rem))] ${
+                    isFullscreen
+                      ? "flex left-[max(0.75rem,env(safe-area-inset-left))] top-[calc(max(0.75rem,env(safe-area-inset-top))+3.25rem)]"
+                      : "hidden sm:flex left-3 sm:left-4 top-14"
+                  }`
+                )}
+
               {/* Frameless Text-Stroke Bilingual Subtitle Overlay on Stage (exact pjsk.cleista.cc container-query scaling) */}
               {settings.showSubtitles && (
                 <>
@@ -2744,6 +2815,8 @@ export default function App() {
                 </button>
               </div>
             </div>
+
+            {showUpNext && !isFullscreen && upNextCard("flex sm:hidden")}
 
             {/* 3. Inline Collapsible Reading Settings Panel (exact pjsk.cleista.cc drawer style) */}
             {settingsOpen && (
@@ -3281,7 +3354,7 @@ export default function App() {
               })}
 
               {/* Episode Navigation Footer inside Script Listbox */}
-              {(prevEpisode || nextEpisode) && (
+              {(prevEpisode || footerNext || upNext) && (
                 <div className="bg-[#0e1726] p-4 flex flex-wrap items-center justify-between gap-3">
                   {prevEpisode ? (
                     <button
@@ -3297,17 +3370,28 @@ export default function App() {
                   ) : (
                     <div />
                   )}
-                  {nextEpisode && (
-                    <button
-                      type="button"
-                      onClick={() => setActiveScriptId(nextEpisode.scriptId)}
+                  {/* what Up next offers (the story's timeline, a Fes×LIVE included), else the catalog's next part */}
+                  {upNext?.kind === "live" ? (
+                    <a
+                      href={liveHref(upNext.live)}
                       className="rounded-xl border border-action/50 bg-action/15 hover:bg-action/25 px-4 py-2.5 text-right text-xs transition ml-auto"
                     >
-                      <div className="text-action">Next Part →</div>
-                      <div className="font-medium text-white mt-0.5">
-                        {nextEpisode.seriesTitleEn} · {nextEpisode.partTitleEn}
-                      </div>
-                    </button>
+                      <div className="text-action">Fes×LIVE →</div>
+                      <div lang="ja" className="font-jp font-medium text-white mt-0.5">{upNext.live.name}</div>
+                    </a>
+                  ) : (
+                    footerNext && (
+                      <button
+                        type="button"
+                        onClick={() => openPart(footerNext.scriptId)}
+                        className="rounded-xl border border-action/50 bg-action/15 hover:bg-action/25 px-4 py-2.5 text-right text-xs transition ml-auto"
+                      >
+                        <div className="text-action">Next Part →</div>
+                        <div className="font-medium text-white mt-0.5">
+                          {footerNext.seriesTitleEn} · {footerNext.partTitleEn}
+                        </div>
+                      </button>
+                    )
                   )}
                 </div>
               )}

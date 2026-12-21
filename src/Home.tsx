@@ -1,13 +1,15 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
-import { ChevronRight, Moon, Sun } from "lucide-react";
+import { ChevronRight, ExternalLink, Moon, Sun } from "lucide-react";
 import { assetUrl } from "./remoteAssets";
-import { lastRead, type PartProgress } from "./readerLibrary";
-import type { StoryIndex, StoryIndexSeries } from "./types/storyIndex";
+import { isMidPart, lastRead, useReaderLibrary, type PartProgress } from "./readerLibrary";
+import type { StoryIndex, StoryIndexPart, StoryIndexSeries } from "./types/storyIndex";
 import type { LiveIndexEntry } from "./live/LiveBrowser";
 import { ClipStage, FeaturedStream, clipPoster, type HomeClip } from "./home/clips";
 import { ThisWeek, anniversaryLabel, featuredStream, fromTheStart, jstToday, type HomeCalendar } from "./home/calendar";
 import { fmtClock, jstDate } from "./live/format";
-import { PartThumb, StoryCarousel } from "./home/story";
+import { PartThumb } from "./home/story";
+import { StorySelector } from "./components/StorySelector";
+import { cachedStoryIndex, loadStoryIndex } from "./storyTimeline";
 import { MembersRow } from "./home/members";
 import { GachaOnThisDay } from "./home/gacha";
 import { BAR_PX, HEADER_PX, PhoneTabBar, WideHeader, hasTabButton, panelId, tabId, useGameMenu, useHomeTab, useWide } from "./home/HomeNav";
@@ -117,10 +119,19 @@ const INTRO_MS = RISE_FROM_MS + (RISES - 1) * RISE_STEP_MS + 550;
 
 export default function Home() {
   const [resume] = useState<PartProgress | null>(() => lastRead());
+  const library = useReaderLibrary();
   const [tab, setTab] = useHomeTab();
   const [light, toggleLight] = useHomeTheme();
   // each file once its tab is first opened (useData)
-  const storyData = useData<StoryIndex>("story_index.json", tab === "story");
+  // story_index.json through the chapter menu's own loader (src/storyTimeline.ts), so the tab and the menu fetch it once
+  const [storyData, setStoryData] = useState<StoryIndex | null | "failed">(cachedStoryIndex);
+  useEffect(() => {
+    if (tab !== "story" || storyData) return;
+    loadStoryIndex().then(setStoryData, (e) => {
+      console.warn("story_index.json:", e);
+      setStoryData("failed");
+    });
+  }, [tab, storyData]);
   const liveData = useData<{ lives: LiveIndexEntry[] }>("live_index.json", tab === "lives");
   const clipData = useData<{ clips: HomeClip[] }>("home_clips.json", tab === "lives");
   const cal = loaded(useData<HomeCalendar>("home_calendar.json", tab === "lives"));
@@ -230,12 +241,13 @@ export default function Home() {
   const streams = inViewer.filter((l) => l.liveType === 2);
   // the part the reader would resume (readerLibrary.lastRead), with its index entry once story_index has arrived
   const resumedPart = resume ? all.find(({ p }) => p.scriptId === resume.scriptId) : undefined;
-  // the chapters for the Story row, as the 活動記録 screen orders them: the main story's monthly cards (the 102nd term's
-  // side story first), then the special chapters' wide ones
-  const chapters = useMemo(
-    () => story?.series.filter((s) => s.card && (s.cardShape === "portrait" || s.cardShape === "wide")).sort((a, b) => a.segment - b.segment) ?? [],
-    [story],
-  );
+  // a part in the Story tab's chapter menu opens the reader as the reader's own menu would: the part left mid-way where
+  // it was left (?resume=1 for Continue reading's, a saved line for another), else from the start
+  const partHref = (p: StoryIndexPart) => {
+    if (p.scriptId === resume?.scriptId) return `${BASE}?resume=1`;
+    const saved = library.progress[p.scriptId];
+    return `${BASE}?story=${p.slug}${isMidPart(saved) ? `&line=${saved.lineNumber}` : ""}`;
+  };
   // the Fes×LIVE moments make the montage (the With×MEETS ones carry a line); the With×MEETS whose anniversary is
   // nearest is featured, with its line when it's one of those
   const stageClips = useMemo(() => clips.filter((c) => !c.quote?.length), [clips]);
@@ -447,34 +459,55 @@ export default function Home() {
           )}
 
           {tab === "story" && (
-            // the 活動記録 row is the game's phone screen in its 1080-unit canvas (src/home/story.tsx), so it keeps a phone's
-            // width: blown up to a wide screen its years and cards grew huge and the year labels ran into their diamonds.
-            // On a wide screen the button and Continue reading sit beside it. minmax(0, …) columns on a phone too, so a long
-            // chapter title in Continue reading truncates instead of widening the page
-            <div className="grid grid-cols-[minmax(0,1fr)] gap-10 px-5 md:grid-cols-[minmax(0,440px)_minmax(0,1fr)] md:items-start md:gap-12 md:px-0">
-              <div className="space-y-6 md:col-start-2 md:row-start-1">
-                {/* ?menu=1: the reader on its chapter menu, as the game's 活動記録 button opened it */}
-                <MenuButton href={`${BASE}?menu=1`} src={`${HOME_UI}/launcher_2_0.webp`} label="Story: every chapter" w={978} h={314} glow={48} className="max-w-[420px]" />
+            // Continue reading, then the reader's own chapter menu (its 活動記録 screen) in the page, full width: one design
+            // with the reader's, the Fes×LIVEs among the chapters where they happened (the user, 2026-12-20; docs/ui.md
+            // "Front page")
+            <div className="space-y-6">
+              <div className="space-y-4 px-5 md:px-0">
+                <p className="text-sm text-muted">
+                  {story ? `${parts.length} parts, ${terms[0]}–${terms[terms.length - 1]}, voiced and in 3D, with the Fes×LIVEs where they happened` : "\u00a0"}
+                </p>
                 {/* not for a part the index no longer has */}
                 {resume && (!story || resumedPart) && (
                   // ?resume=1: the reader's own resume, which finds the line by its text if a rebuild renumbered it
-                  <a href={`${BASE}?resume=1`} className="group flex items-center gap-3">
-                    {resumedPart ? <PartThumb part={resumedPart.p} className="h-12 w-[167px] shrink-0 rounded-md" /> : <span className="h-12 w-[167px] shrink-0 rounded-md bg-surface light:bg-line" />}
-                    <span className="min-w-0">
-                      <span className="block text-xs text-muted">Continue reading</span>
-                      <span className="block truncate font-medium group-hover:underline group-hover:underline-offset-4">{resumedPart ? seriesTitle(resumedPart.s) : " "}</span>
+                  <a
+                    href={`${BASE}?resume=1`}
+                    className="group flex items-center gap-3 rounded-xl bg-surface p-2 pr-4 ring-1 ring-line transition hover:ring-action focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action md:gap-4"
+                  >
+                    {resumedPart ? (
+                      <PartThumb part={resumedPart.p} className="aspect-[828/238] w-28 shrink-0 rounded-lg xs:w-32 md:w-52" />
+                    ) : (
+                      <span className="aspect-[828/238] w-28 shrink-0 rounded-lg bg-line xs:w-32 md:w-52" />
+                    )}
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-xs font-medium text-action light:text-fg">Continue reading</span>
+                      {/* two lines before it's cut: a phone fits little of "103期 Episode 8: \"The Heart of That Day…\"" on one */}
+                      <span className="line-clamp-2 font-medium leading-snug group-hover:underline group-hover:underline-offset-4">{resumedPart ? seriesTitle(resumedPart.s) : "\u00a0"}</span>
                       <span className="block text-xs text-muted">
                         {resumedPart ? `${resumedPart.p.label} · ` : ""}line {resume.lineNumber} of {resume.totalTurns}
                       </span>
                     </span>
+                    <ChevronRight size={20} aria-hidden className="hidden shrink-0 text-muted group-hover:text-fg sm:block" />
                   </a>
                 )}
               </div>
-              <StoryCarousel
-                series={chapters}
-                reading={resumedPart?.s.id ?? null}
-                summary={story ? `${parts.length} parts, ${terms[0]}–${terms[terms.length - 1]}, voiced and in 3D` : " "}
-                className="mx-auto w-full max-w-[440px] md:col-start-1 md:row-start-1 md:mx-0"
+              <StorySelector
+                variant="inline"
+                index={story}
+                currentScriptId={resume?.scriptId ?? null}
+                library={library}
+                partHref={partHref}
+                headerExtras={
+                  // the reader's menu has the same link
+                  <a
+                    href="https://introtohasu.carrd.co/#watchorder"
+                    target="_blank"
+                    rel="noreferrer"
+                    className="-my-2.5 inline-flex items-center gap-1 rounded py-2.5 text-xs text-action hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
+                  >
+                    IntroToHasu Watch Order <ExternalLink size={12} aria-hidden />
+                  </a>
+                }
               />
             </div>
           )}
