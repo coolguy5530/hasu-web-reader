@@ -2045,6 +2045,14 @@ primitives in code, so "its model" means its builder functions, not a file.
   sequencer and mute toggle (silent), crowd bump reactions and NPC jumps (the player is pinned in place),
   walking around (despite its description).
 
+## Up next at a live's end (`src/live/LiveViewer.tsx`)
+
+In a live's last 20 s: the live's next part where it was held in several (live_index.json `slots`: "Up next 第2部"), and,
+since 2026-12-20, the story part that came right after the live when it's a Fes×LIVE in the story's timeline (its part
+thumbnail; 103期10月度 第1部 → ED1, 第2部 → ED2). Over the picture beside the sidebar and in full screen, else the sidebar's
+first rows under it. The story's rule and what's left out: `docs/story-reader.md`, "The Fes×LIVEs in the timeline, and Up
+next".
+
 ## Live archive list (`Tecotec.SchoolConnectArchiveList*`, `src/live/LiveBrowser.tsx`)
 
 The choreo viewer's live browser (`live.html` without `?live=`, or its header's Archive button)

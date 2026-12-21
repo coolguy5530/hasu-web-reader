@@ -1607,8 +1607,32 @@ offer what comes next, a live included, with a thumbnail.
   (`reader/exit-effects.js`, `reader/episode-nav.js`: next episode within the same story only, nothing across events).
   Its episode list is a column of cards (EPISODE n, title, cast icons, a thumbnail, a chevron), and an event's
   "After Show" live is a ticket-shaped banner after the last episode: the precedent for a live among the parts. Taken:
-  the live in the list after the episode it followed, and the thumbnail on what comes next. Not taken (yet): leaving the
-  part for the list on its own, and the auto-continue setting.
+  the live in the list after the episode it followed, the thumbnail on what comes next, and (2026-12-20) the
+  auto-continue setting as Read on, below. Not taken: leaving the part for the list on its own.
+  Cleista's setting is `pjsk-read-all` in localStorage, on only when it's "1", so off by default (`reader/state.js`), with
+  the hint "Automatically load the next episode."; at an event's last episode there's no next (`episode-nav.js` steps
+  within the event's episodes), so it goes back to the episode list, where the After Show live is: it never opens a live
+  on its own.
+- **Read on** (2026-12-20, the user asked for Cleista's auto-continue): a checkbox "Read on to the next part" in the
+  reading settings panel (the sliders button), off by default as Cleista's, remembered in the browser
+  (`localStorage["hasu-reader.read-on"]`; the reader's other settings last the visit). When it's on, Next on a part's last
+  line (the button is enabled there then), a tap or key past it, or Auto mode after its usual pause opens the next part of
+  the timeline in place, the next chapter's first part after a chapter's last, through the same path as the chapter menu
+  (its opening plays; Auto comes back on in it if it was on, as Cleista keeps auto mode). It doesn't move on when:
+  - a Fes×LIVE comes next: the reader stops at the end and Up next offers the live and "Or read on" (Cleista never opens
+    its After Show live by itself, above);
+  - Up next was hidden with its X for this part (the X says "not onward from here");
+  - it has already moved on from this part (`continuedFromRef`), or another part is loading (the part on screen isn't
+    the active one): a quick second tap or Auto's next tick can't skip a part. A part read again to its end reads on
+    again.
+- **Back to the story from a live** (2026-12-20): the live viewer's Up next (its last 20 s, `src/live/LiveViewer.tsx`)
+  also offers the story part that came right after the live, when the live is in the timeline (`partAfterLive` in
+  `src/storyTimeline.ts`, over `story_lives.json` and `story_index.json`): the part's 828 × 238 thumbnail, "Up next", the
+  term, month and part label and the chapter's title, linking to `?story=<slug>` (`&resume=1` for a part left mid-way).
+  It shows only when the next thing in the timeline is a part: 103期10月度 第1部 points at ED1 (opened between the two
+  parts) under the viewer's own "Up next 第2部"; 第2部 at ED2; AUTUMN LINKED CARNIVAL 第1部 nothing new (第2部 comes
+  first). A part the index doesn't list as compiled is passed over (the viewer has no reader catalog). With×MEETS,
+  Fes×ReC：LIVE and 102期 get nothing: they aren't in the timeline.
 
 ## Bookmarks and reading progress (`src/readerLibrary.ts`)
 

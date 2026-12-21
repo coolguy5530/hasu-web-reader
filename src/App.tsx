@@ -151,6 +151,8 @@ const LINE_START_TIMEOUT_MS = 2000;
 // auto mode reading on into the next part of the same recording: the voice plays on into the line while its stage comes
 // in for this long, then holds until it's ready (a cached line's gate settles well within it)
 const VOICE_HOLD_MS = 150;
+/** localStorage: the reader's Read on setting ("1" on). */
+const READ_ON_KEY = "hasu-reader.read-on";
 /** Up next shows in a part's last this many lines. */
 const UP_NEXT_LINES = 3;
 
@@ -732,7 +734,36 @@ export default function App() {
     }
   }, [rawStatusText, visibleStatusPill]);
 
-  /** Step to the next line immediately (Next button, auto mode). */
+  // "Read on" (Cleista's "Automatically load the next episode", off by default there too): past a part's last line, the
+  // next part of the story's timeline opens in place (the next chapter's first part after a chapter's last). A Fes×LIVE
+  // next stops it: the reader stays, with Up next offering the live and "Or read on" (Cleista goes back to its episode list
+  // at an event's end rather than open its After Show live). Hiding Up next with its X stops it for that part too.
+  // Remembered in this browser (the reader's other settings last the visit). `continueAtEndRef` is set each render below,
+  // where the timeline is known; it says whether it moved on
+  const [readOn, setReadOn] = useState(() => {
+    try {
+      return localStorage.getItem(READ_ON_KEY) === "1";
+    } catch {
+      return false;
+    }
+  });
+  const toggleReadOn = (on: boolean) => {
+    setReadOn(on);
+    try {
+      localStorage.setItem(READ_ON_KEY, on ? "1" : "0");
+    } catch {
+      // storage blocked: for this visit
+    }
+  };
+  const continueAtEndRef = useRef<() => boolean>(() => false);
+  // whether Read on would move on from this part's last line (for Auto mode and the Next button)
+  const readOnWouldContinueRef = useRef(false);
+  // the part already left by Read on (a second tap or Auto's next tick while the next part loads mustn't skip another)
+  const continuedFromRef = useRef<string | null>(null);
+  // Auto mode was on when Read on moved on: it comes back on once the next part's first line is up (Cleista keeps it)
+  const resumeAutoRef = useRef(false);
+
+  /** Step to the next line immediately (Next button, auto mode); past the last line, Read on. */
   const handleNext = useCallback(() => {
     if (openingPlaying) {
       openingSkipRef.current?.();
@@ -742,7 +773,7 @@ export default function App() {
     if (currentTurnIndex < scenario.turns.length - 1) {
       navKindRef.current = "advance";
       setCurrentTurnIndex((i) => Math.min(i + 1, scenario.turns.length - 1));
-    } else {
+    } else if (!continueAtEndRef.current()) {
       setAutoPlay(false);
     }
   }, [scenario, currentTurnIndex, stageReady, openingPlaying]);
@@ -784,6 +815,16 @@ export default function App() {
   );
   // the part whose Up next was hidden with its X (it comes back in the next part)
   const [upNextHiddenFor, setUpNextHiddenFor] = useState<string | null>(null);
+  // Read on: a part read again to its end may read on again; Auto mode back on in the part it opened, once its first
+  // line is up (after the part's opening)
+  useEffect(() => {
+    continuedFromRef.current = null;
+  }, [scenarioScriptId]);
+  useEffect(() => {
+    if (!resumeAutoRef.current || !firstTurnReady || openingPlaying || scenarioScriptId !== activeScriptId) return;
+    resumeAutoRef.current = false;
+    setAutoPlay(true);
+  }, [firstTurnReady, openingPlaying, scenarioScriptId, activeScriptId]);
 
   const toggleSubtitles = useCallback(() => {
     setSettings((s) => ({ ...s, showSubtitles: !s.showSubtitles }));
@@ -1018,7 +1059,9 @@ export default function App() {
   // Auto mode: advance once the line is finished.
   useEffect(() => {
     if (!autoPlay || !lineFinished || !scenario || !currentTurn || !stageReady) return;
-    if (currentTurn.index >= scenario.turns.length - 1) {
+    const last = currentTurn.index >= scenario.turns.length - 1;
+    // the last line: Read on after the usual pause, else Auto stops
+    if (last && !readOnWouldContinueRef.current) {
       setAutoPlay(false);
       return;
     }
@@ -1034,6 +1077,10 @@ export default function App() {
     }
     autoJustEnabledRef.current = false;
     const timer = window.setTimeout(() => {
+      if (last) {
+        if (!continueAtEndRef.current()) setAutoPlay(false);
+        return;
+      }
       navKindRef.current = "advance";
       autoAdvanceRef.current = true;
       setCurrentTurnIndex((i) => Math.min(i + 1, scenario.turns.length - 1));
@@ -1457,6 +1504,22 @@ export default function App() {
     firstTurnReady &&
     !openingPlaying &&
     scenario.scriptId === activeScriptId;
+  // Read on: the next part (not a live: see above), unless Up next was hidden for this part, once per part, and only for
+  // the part on screen (not while another is loading)
+  const readOnWouldContinue =
+    readOn &&
+    upNext?.kind === "part" &&
+    upNextHiddenFor !== scenario.scriptId &&
+    scenario.scriptId === activeScriptId &&
+    continuedFromRef.current !== scenario.scriptId;
+  readOnWouldContinueRef.current = readOnWouldContinue;
+  continueAtEndRef.current = () => {
+    if (!readOnWouldContinue || upNext?.kind !== "part") return false;
+    continuedFromRef.current = scenario.scriptId;
+    resumeAutoRef.current = autoPlay;
+    openPart(upNext.part.scriptId);
+    return true;
+  };
   const upNextCard = (className: string) =>
     upNext && (
       <UpNextCard
@@ -2416,7 +2479,7 @@ export default function App() {
                     id="stageNext"
                     type="button"
                     aria-label="Next line"
-                    disabled={!openingPlaying && (!stageReady || currentTurnIndex >= scenario.turns.length - 1)}
+                    disabled={!openingPlaying && (!stageReady || (currentTurnIndex >= scenario.turns.length - 1 && !readOnWouldContinue))}
                     aria-busy={!stageReady && !openingPlaying}
                     data-opening={openingPlaying || undefined}
                     onClick={(e) => {
@@ -2707,7 +2770,7 @@ export default function App() {
                   type="button"
                   aria-label="Next line"
                   onClick={handleNext}
-                  disabled={!openingPlaying && (!stageReady || currentTurnIndex >= scenario.turns.length - 1)}
+                  disabled={!openingPlaying && (!stageReady || (currentTurnIndex >= scenario.turns.length - 1 && !readOnWouldContinue))}
                   aria-busy={!stageReady && !openingPlaying}
                   data-opening={openingPlaying || undefined}
                   title={openingPlaying ? (currentTurnIndex === 0 ? "Skip the opening" : "Skip to the text") : stageReady ? undefined : "Loading this line's stage…"}
@@ -3052,6 +3115,17 @@ export default function App() {
                       className="game-check h-4 w-4 rounded"
                     />
                     <span>Debug info</span>
+                  </label>
+
+                  {/* Cleista's "Automatically load the next episode" (off by default, as there) */}
+                  <label className="inline-flex items-center gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={readOn}
+                      onChange={(e) => toggleReadOn(e.target.checked)}
+                      className="game-check h-4 w-4 rounded"
+                    />
+                    <span>Read on to the next part</span>
                   </label>
 
                   <div className="flex items-center gap-2">
