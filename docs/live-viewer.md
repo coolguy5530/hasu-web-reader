@@ -523,8 +523,17 @@ streams too (below).
     quadScale` (0.015 / 3; before 2026-12-15 the viewer used 0.015: blobs 1.7× too wide).
   The concerts' timelines set the colour too: each of the 48 timelines with a Root director in the dump (2026-12-15)
   has a `FootShadowColorTrack`, a single black clip over the whole timeline, the same black as `InitShadowColor`'s
-  (no exporter reads the track). The one `FootShadowActivationTrack` (3d_timeline_0031098391, 99.5–164.2 s) isn't
-  played (`docs/followups.md`).
+  (no exporter reads the track; nothing to play). `FootShadowActivationTrack` (renderers.json `footShadows`,
+  `stageLighting.ts` footShadowChanges, 2026-12-20): one timeline in the dump, BGP's Overture (`3d_timeline_0031098391`),
+  with two tracks, the 102nd–104th members without clips and Ceras and Izumi with one clip at 99.5–164.2 s, both
+  m_PostPlaybackState Revert. Its mixer (ProcessFrame 0x50145D0, UpdateShadowActive 0x501472C) calls each listed
+  member's `SetVisible(any clip has weight > 0)` every frame (the clips' isActive isn't read); SetVisible (0x4FD82E8)
+  writes the same isVisible property as the recording's commands. OnPlayableDestroy (0x50143D8) with Revert calls
+  SetVisible(true) for each, the other states leave them. So Ceras' and Izumi's shadows are off from the Overture's
+  start (604.97 s) to 704.5 s, though the recording switches them on at 689.4 s, and when EdelinieN replaces the
+  Overture (723.07 s) every member's shadow is switched on until her recording's next command (Kaho's 3663.5 s; she
+  draws it only while she's shown). Whether the replay's re-sent spawns (every 10 s, with the property's value) put the
+  recording's value back isn't known.
 - **Whiteboard / TV pictures and covers**: `AlstTvScreenReceiver.JoinedImageFileName` (RpcId 10 on a prop's
   object; `props.json` `images`) and `CoverImageReceiver`'s `CoverImageCommand` (`index.json` `covers`: the
   full-screen stills that replace the 3D view: waiting screens, title cards, slides, the AFTER card) name
