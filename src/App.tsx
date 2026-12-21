@@ -48,8 +48,7 @@ import { CreditsPanel } from "./components/CreditsPanel";
 import { BookmarksPanel } from "./components/BookmarksPanel";
 import { StorySelector } from "./components/StorySelector";
 import { UpNextCard } from "./components/UpNext";
-import { loadStoryIndex, loadStoryLives, nextItem, type StoryLive } from "./storyTimeline";
-import { liveLink } from "./live/format";
+import { liveTarget, loadStoryIndex, loadStoryLives, nextItem, targetAttrs, type StoryLive } from "./storyTimeline";
 import type { StoryIndex } from "./types/storyIndex";
 import { CastPanel, CastStrip } from "./components/CastStrip";
 import { castParam, useCastState } from "./castSwapStore";
@@ -3444,7 +3443,7 @@ export default function App() {
                     <div className="ml-auto flex flex-wrap justify-end gap-3">
                       {upNext?.kind === "live" && (
                         <a
-                          href={liveLink(upNext.live.viewer!)}
+                          {...targetAttrs(liveTarget(upNext.live)!)}
                           className="rounded-xl border border-action/50 bg-action/15 hover:bg-action/25 px-4 py-2.5 text-right text-xs transition"
                         >
                           <div className="text-action">Fes×LIVE →</div>
