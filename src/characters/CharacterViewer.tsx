@@ -810,6 +810,14 @@ export default function CharacterViewer() {
     window.addEventListener("pointercancel", release, true);
     window.addEventListener("blur", away);
     let last: string | null = null;
+    // the first state at once: a change made in the next moment is then a step from it
+    if (!history.current.current) {
+      const first = takeSceneRef.current();
+      if (first) {
+        history.current.take(first);
+        last = first.key;
+      }
+    }
     const id = setInterval(() => {
       // (nor while her costume loads: a member just added gets her smile once it's on)
       if (down.size || performance.now() < settleUntil.current || statusRef.current === "loading") return;
