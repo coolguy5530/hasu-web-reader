@@ -22,10 +22,12 @@ const CENTRED_PX = 8;
  * page's own (docs/ui.md "Tokens"): the game's light screen (ImgBack #f7f8f8, band #bccffc, text #73a1ff) looked out of
  * place on the page, so the row sits on `ink`, the band is `surface`, lines are `line`, the periwinkle is `action` and
  * secondary text `muted` (the user, 2026-12-18). In the front page's light mode (src/home/theme.ts) it's the game's screen
- * again: the page's #f7f8f8, the band #bccffc with its white line and diamonds (#bccffc-bordered), the month lines #73a1fc,
- * the cards' shadow black at 6% (ButtonShadow); the game's white years and #73a1ff months don't read on those (1.5:1,
- * 2.4:1), so they're `fg` (#323232, the nearest game text colour that does), and "Reading" is the game's selected-tab slate
- * #5d6c75 with white text (quality_setting_tab_on). From the scene:
+ * again: the page's #f7f8f8, the band #bccffc with its white line and diamonds (#bccffc-bordered), the month lines #73a1fc
+ * (LineLeft / LineRight), the cards' shadow black at 6% (ButtonShadow); the game's white years and #73a1ff months don't
+ * read on those (1.5:1, 2.4:1), so they're `fg` (#323232, the nearest game text colour that does), and "Reading" is the
+ * game's selected-tab slate #5d6c75 with white text (quality_setting_tab_on). The game marks the chosen year by scale only
+ * (its years and diamonds are white either way); the chosen year's diamond keeps the accent here, as in the dark look, so
+ * colour marks it too (the other years' text stays `fg`: `muted` is 3.5:1 on the band). From the scene:
  *  - the year band (ActivityRecordYearScroll, 100 units tall): each year in Poppins Regular (50 units, spacing -2)
  *    over a line (5 units) with a diamond under it; a centred scroller showing three years (cellInterval 0.33), the
  *    selected one at scale 1 and full opacity, the others at 0.85 (ActivityRecordYearCellScroll); the triangles
@@ -264,7 +266,7 @@ export function StoryCarousel({ series, reading, summary, className, style }: {
                         {t.label}
                       </span>
                       {/* the diamond on the line, under the year */}
-                      <span aria-hidden className={`absolute left-1/2 top-[74.5%] h-[max(7px,1.85cqw)] w-[max(7px,1.85cqw)] -translate-x-1/2 -translate-y-1/2 rotate-45 border-[1.5px] border-surface transition duration-300 motion-reduce:transition-none light:border-game-band light:bg-white ${on ? "bg-action" : "scale-[0.85] bg-muted"}`} />
+                      <span aria-hidden className={`absolute left-1/2 top-[74.5%] h-[max(7px,1.85cqw)] w-[max(7px,1.85cqw)] -translate-x-1/2 -translate-y-1/2 rotate-45 border-[1.5px] border-surface transition duration-300 motion-reduce:transition-none light:border-game-band ${on ? "bg-action" : "scale-[0.85] bg-muted light:bg-white"}`} />
                     </button>
                   );
                 })}
@@ -328,7 +330,7 @@ export function StoryCarousel({ series, reading, summary, className, style }: {
                   <div className="relative flex flex-col items-center">
                     <span className="max-w-full truncate font-poppins text-[max(13px,4.26cqw)] leading-tight text-action light:text-fg">{s.monthText || s.yearText}</span>
                     <span className="relative mt-[0.8cqw] flex h-[max(14px,3.7cqw)] w-full items-center justify-center">
-                      <span aria-hidden className={`absolute inset-y-1/2 h-[max(1.5px,0.56cqw)] -translate-y-1/2 bg-line light:bg-game-accent ${i === 0 ? "left-1/2" : "-left-[4.3cqw]"} ${i === series.length - 1 ? "right-1/2" : "-right-[4.3cqw]"}`} />
+                      <span aria-hidden className={`absolute inset-y-1/2 h-[max(1.5px,0.56cqw)] -translate-y-1/2 bg-line light:bg-[#73a1fc] ${i === 0 ? "left-1/2" : "-left-[4.3cqw]"} ${i === series.length - 1 ? "right-1/2" : "-right-[4.3cqw]"}`} />
                       <StateMark done={read === s.parts.length && read > 0} />
                     </span>
                     <span className={`mt-[0.4cqw] font-poppins text-[max(11px,2.4cqw)] tabular-nums leading-tight text-muted transition-opacity duration-300 ${on ? "opacity-100" : "opacity-0"}`} aria-hidden={!on}>

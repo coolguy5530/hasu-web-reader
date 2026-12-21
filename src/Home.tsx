@@ -268,7 +268,8 @@ export default function Home() {
       {curtain && (
         // the entrance (a tap skips it): the game's home wallpaper, full screen, settling into the montage's frame
         // (dark until the wallpaper arrives, which then fades in: the page mustn't show through)
-        <div ref={curtainRef} className="fixed inset-0 z-50 overflow-hidden bg-ink motion-reduce:hidden" aria-hidden>
+        // data-theme="dark": the entrance stays dark in light mode too (the photo, the white title on its scrim)
+        <div ref={curtainRef} data-theme="dark" className="fixed inset-0 z-50 overflow-hidden bg-ink motion-reduce:hidden" aria-hidden>
           <img
             src={assetUrl(`${HOME_UI}/image_home_wallpaper_default.webp`)}
             alt=""
@@ -280,8 +281,7 @@ export default function Home() {
             }}
             className="absolute inset-0 h-full w-full object-cover opacity-0 transition-opacity duration-300"
           />
-          {/* dark in light mode too: the white title sits on it, over the photo */}
-          <div data-theme="dark" className="absolute inset-0 bg-gradient-to-t from-ink/80 to-transparent to-50%" />
+          <div className="absolute inset-0 bg-gradient-to-t from-ink/80 to-transparent to-50%" />
           <p className="absolute inset-x-0 bottom-10 px-6 text-center text-3xl font-medium text-white motion-safe:animate-intro-rise" style={{ animationDelay: `${TITLE_AT_MS}ms` }}>
             Hasunosora Archive
           </p>
@@ -292,11 +292,13 @@ export default function Home() {
         <WideHeader
           tab={tab}
           onChange={openTab}
+          // the sun / moon and MENU as one group at the header's right (two children of its gap-8 row pushed the tabs
+          // under the toggle at 768 px)
           menu={
-            <>
+            <div className="flex shrink-0 items-stretch gap-1">
               {themeButton}
               {menu.button}
-            </>
+            </div>
           }
           className={rise(0).className}
           style={rise(0).style}

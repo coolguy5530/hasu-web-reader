@@ -327,10 +327,15 @@ A sun / moon button switches it (44 px, `aria-pressed`, named "Light mode"): in 
 phone at the right of the title (the bar at the foot has no slot for it); the choice is kept in
 `localStorage` (`home:theme`) and dark stays the default. It's the front page only: `data-theme="light"` goes on the
 front page's `<html>`, set by an inline script in `index.html` before the first paint (so there's no dark flash; the
-same reader-link test as `src/main.tsx`, and not on `?credits=1`), and the toggle sets it in place. The colour tokens
+same reader-link test as `src/main.tsx`, and not on `?credits=1`; the reader parameters, the storage key and the bar
+colours live once, in `src/frontPage.ts`, which `main.tsx` and `theme.ts` import and `vite.config.ts` writes into that
+script), and the toggle sets it in place. The colour tokens
 are CSS variables (`src/index.css`, rgb channels so `bg-ink/90` works) whose defaults are the dark values above, byte
 for byte, and which `[data-theme="light"]` overrides; `live.html`, the reader, the character viewer, gacha, cards and the
-calendar never get the attribute. A `light:` variant (`tailwind.config.js`) covers what the tokens can't.
+calendar never get the attribute. A `light:` variant (`tailwind.config.js`) covers what the tokens can't; it's written
+`:where([data-theme="light"]) &:not(:where([data-theme="dark"], [data-theme="dark"] *))`, so it adds no specificity (it
+beats the plain utility it overrides but not `hover:` or `focus:`) and doesn't reach into a `data-theme="dark"` island.
+Selected text is the game's accent at 30 % under `#323232` (the body's amber selection is about 1.1:1 on light).
 
 | token | dark | light | the light value in the game (5.1.0 APK prefabs, `.inspect-tmp/game-buttons/notes.md`) | contrast on light `ink` |
 |---|---|---|---|---|
@@ -357,13 +362,17 @@ black at 60 %, the user's "blend in with dark mode"). On the white window the ic
 game's own ButtonShadow (black at 11.76 %, as in dark), and SubMenu's tile is the game's again: its base white at 60 %
 over a 20 % shadow (`HomeMenuPanel/Icons/SubMenu` in `resources.assets`; dark keeps it solid). The "Not archived"
 overlay and band and the gacha box's "On this day" pill read on white as they are. The Story row is the 活動記録 screen's own colours again (band `#bccffc` with its white line and
-white diamonds bordered `#bccffc`, month lines `#73a1fc`, card shadow black at 6%, all from `level24`), with the years in
-`fg`, not the game's white (1.5:1 on the band), and "Reading" in the game's selected-tab slate `#5d6c75` with white text
+white diamonds bordered `#bccffc`, month lines `#73a1fc` (`LineLeft` / `LineRight`), card shadow black at 6%, all from
+`level24`), with the years in `fg`, not the game's white (1.5:1 on the band). The game marks the chosen year by scale
+alone (its years and diamonds are white either way); here its diamond also keeps the accent, as in the dark look, the
+others white (their text stays `fg`: `muted` is 3.5:1 on the band), and "Reading" in the game's selected-tab slate `#5d6c75` with white text
 (`quality_setting_tab_on`). Image placeholders (a live without a thumbnail) are `line`, not `surface`: white vanished on the pale page. The Members row's boxes are white with a `line` ring, fading to white rather than black,
 and DOLLCHESTRA has its own unit logo again (the white gacha one vanished on white). Kept as the game has them, below 3:1:
 the focus outline and the state marks in `#73a1ff` (2.4:1), the filled controls' white on the gradient. The pictures
 (home-menu buttons, gacha launchers with their glow, unit logos, the SEKAI stamp) and the montage's video controls are
-unchanged; the entrance keeps its dark scrim under the white title (`data-theme="dark"` on it brings the dark tokens back).
+unchanged; the entrance stays dark, its curtain until the wallpaper arrives and its scrim under the white title
+(`data-theme="dark"` on it brings the dark tokens back). The sun / moon and MENU are one group at the wide header's right,
+so the five tabs still fit at 768 px.
 
 ## Archive list (`src/live/LiveBrowser.tsx`)
 

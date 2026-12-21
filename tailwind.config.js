@@ -117,7 +117,10 @@ export default {
   },
   plugins: [
     // `light:`: the front page's light mode (data-theme="light" on its <html>, src/home/theme.ts), for what the colour
-    // tokens alone can't carry (a game colour that fails contrast as text, a picture made for the dark page)
-    ({ addVariant }) => addVariant("light", '[data-theme="light"] &'),
+    // tokens alone can't carry (a game colour that fails contrast as text, a picture made for the dark page). Not inside a
+    // data-theme="dark" island (the entrance), and in :where() so it adds no specificity: it beats the plain utility it
+    // overrides (it comes after it) but not hover:, focus: and the like (one pseudo-class more)
+    ({ addVariant }) =>
+      addVariant("light", ':where([data-theme="light"]) &:not(:where([data-theme="dark"], [data-theme="dark"] *))'),
   ],
 };

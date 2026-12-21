@@ -44,6 +44,12 @@
 [data-theme="light"] body {
   background-color: rgb(var(--c-ink));
 }
+/* selected text: the body's amber (made for the dark page) is about 1.1:1 on light; the game's accent at 30 % under the
+   light page's text instead (html[...] outranks the body's selection: utilities) */
+html[data-theme="light"] ::selection {
+  background-color: rgb(115 161 255 / 0.3);
+  color: #323232;
+}
 
 ::-webkit-scrollbar {
   width: 8px;

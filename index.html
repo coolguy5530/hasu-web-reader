@@ -12,16 +12,18 @@
     <meta name="theme-color" content="#0b0e14" />
     <script>
       // The front page's light mode (src/home/theme.ts), set before the first paint so the page doesn't flash dark. The
-      // front page only: a reader link (the same parameters as src/main.tsx) or the credits keep the dark look.
+      // front page only: a reader link or the credits keep the dark look. `c` is src/frontPage.ts's reader parameters,
+      // storage key and bar colours, written in by vite.config.ts (homeThemeScript)
       try {
+        var c = __HOME_THEME__;
         var q = new URLSearchParams(location.search);
-        var reader = ["story", "script", "line", "menu", "resume", "cast"].some(function (k) { return q.has(k); });
-        if (localStorage.getItem("home:theme") === "light" && !reader && q.get("credits") !== "1") {
+        var reader = c.readerParams.some(function (k) { return q.has(k); });
+        if (localStorage.getItem(c.key) === "light" && !reader && q.get("credits") !== "1") {
           document.documentElement.setAttribute("data-theme", "light");
-          document.querySelector('meta[name="theme-color"]').setAttribute("content", "#f7f8f8");
+          document.querySelector('meta[name="theme-color"]').setAttribute("content", c.bar.light);
         }
       } catch (e) {
-        // storage blocked: dark
+        // storage blocked (or the build didn't write `c` in): dark
       }
     </script>
     <meta name="mobile-web-app-capable" content="yes" />

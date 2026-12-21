@@ -434,7 +434,8 @@ function takeOver(el: Element, rest: { opacity: number; transform: string }) {
 const u = (n: number) => `calc(${n} * var(--u))`;
 
 /** A 9-sliced sprite (Image type Sliced): `slice` is top, right, bottom, left in the sprite's pixels (= units). For the
- * light mode's window (GameMenu). */
+ * light mode's window (GameMenu). Not src/gacha/TPopup.tsx's sliced(): that one takes px units and the gacha's own UI
+ * folder, this one the menu's CSS `--u` and live/ui/home. */
 const sliced = (sprite: string, slice: number): CSSProperties => ({
   borderStyle: "solid",
   borderColor: "transparent",
