@@ -19,8 +19,7 @@ Per object, against the store's file:
 - anything else (missing from the store, different from it, written by someone else): left alone and reported, since a
   stale store must never overwrite a newer export.
 Only what the bucket has is uploaded (the store also has side quests' chunks). Afterwards it checks every chunk is stored
-as gzip_chunk makes it and refreshes src/assetVersions.ts (commit only the chunk folders' lines on main: the generator
-also lists the beta lane's folders). The content doesn't change, so a browser or CDN still holding another copy keeps
+as gzip_chunk makes it and refreshes src/assetVersions.ts. The content doesn't change, so a browser or CDN still holding another copy keeps
 working meanwhile; `gcloud storage cp` decodes gzip, so downloads into the store stay plain.
 """
 
@@ -147,7 +146,7 @@ def main() -> None:
     for n in wrong[:20]:
         print(f"  not as gzip_chunk makes it: {n}", file=sys.stderr)
     subprocess.run(["uv", "run", str(REPO / "scripts" / "update_asset_versions.py")], check=True)
-    print("Commit the chunk folders' lines of src/assetVersions.ts and deploy.")
+    print("Commit src/assetVersions.ts and deploy.")
     if wrong or reported:
         sys.exit(1)
 

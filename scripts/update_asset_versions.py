@@ -16,6 +16,11 @@ in the private dumps.
 Run after any write to the bucket (upload_assets_gcs.sh and update_store_manifest.sh run it; a direct
 `gcloud storage cp` or fetch_alst.py doesn't), then commit src/assetVersions.ts and deploy:
     uv run scripts/update_asset_versions.py
+    HASU_BETA_VERSIONS=1 uv run scripts/update_asset_versions.py     # on the beta branch (or --beta)
+
+The beta lane's folders (BETA: its MVs, SIFAS dances and gacha, docs/beta.md) are left out unless asked for: the file is
+bundled into every page, and on main they'd add 2,191 entries (19 KB gzipped, +75%) for features main doesn't have (#310).
+The beta branch regenerates with them; HASU_BETA_VERSIONS passes through the upload scripts, which run this themselves.
 """
 
 from __future__ import annotations
@@ -33,25 +38,30 @@ OUT = ROOT / "src" / "assetVersions.ts"
 BUCKET = os.environ.get("HASU_ASSET_BUCKET", "gs://hasu-archive-assets").rstrip("/")
 # the signer's public prefixes (services/asset-signer DEFAULT_PREFIXES)
 PREFIXES = ("3d", "assets", "bgm", "live", "pjsk", "sound", "story")
+# the beta lane's (#310): whole prefixes, and folders under the public ones, listed only for the beta branch
+BETA_PREFIXES = ("gacha",)
+BETA_FOLDERS = ("pjsk/mv/", "live/sifas-")
 
 
-def list_bucket() -> list[tuple[str, str]]:
+def list_bucket(beta: bool) -> list[tuple[str, str]]:
+    prefixes = PREFIXES + (BETA_PREFIXES if beta else ())
     out = subprocess.run(
-        ["gcloud", "storage", "objects", "list", *(f"{BUCKET}/{p}/**" for p in PREFIXES),
+        ["gcloud", "storage", "objects", "list", *(f"{BUCKET}/{p}/**" for p in prefixes),
          "--format=value(name,md5_hash,crc32c_hash,generation)"],
         check=True, capture_output=True, text=True,
     ).stdout
     objects = []
     for line in out.splitlines():
         name, md5, crc, gen = (line.split("\t") + ["", "", "", ""])[:4]
-        if not name or name.endswith("/"):
+        if not name or name.endswith("/") or (not beta and name.startswith(BETA_FOLDERS)):
             continue
         objects.append((name, md5 or crc or gen))
     return objects
 
 
 def main() -> None:
-    objects = list_bucket()
+    beta = "--beta" in sys.argv[1:] or os.environ.get("HASU_BETA_VERSIONS") == "1"
+    objects = list_bucket(beta)
     if not objects:
         sys.exit(f"no objects listed under {BUCKET}")
     by_dir: dict[str, list[str]] = defaultdict(list)
@@ -68,7 +78,8 @@ def main() -> None:
         "",
     ]
     OUT.write_text("\n".join(lines))
-    print(f"{len(objects)} objects in {len(versions)} directories -> {OUT.relative_to(ROOT)}")
+    print(f"{len(objects)} objects in {len(versions)} directories -> {OUT.relative_to(ROOT)}"
+          + ("" if beta else " (without the beta lane's folders; HASU_BETA_VERSIONS=1 for the beta branch)"))
 
 
 if __name__ == "__main__":

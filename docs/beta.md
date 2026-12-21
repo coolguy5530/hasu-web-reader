@@ -97,6 +97,14 @@ services/beta/deploy-site.sh     # build and upload; refuses unless HEAD is orig
 A page in the feature that has its own entry (like `characters.html`) needs the beta lines its siblings have at the top
 of their entry module (`src/main.tsx`): `if (__BETA__) { betaEarly(); void import("./beta")… }`.
 
+**Asset versions on `beta`.** `src/assetVersions.ts` leaves out the lane's own bucket folders unless asked for (#310,
+2026-12-20): the MVs (`pjsk/mv/`), SIFAS dances (`live/sifas-*`) and gacha (`gacha/`; `BETA_PREFIXES` / `BETA_FOLDERS` in
+`scripts/update_asset_versions.py`), so `main`'s bundle doesn't carry 2,191+ entries it never uses. On `beta`, regenerate with
+`HASU_BETA_VERSIONS=1 uv run scripts/update_asset_versions.py` (or `--beta`), and set it for uploads too
+(`HASU_BETA_VERSIONS=1 scripts/upload_assets_gcs.sh …`, which runs the generator). Merging `main` into `beta` keeps
+`beta`'s entries (`main` never had them); a regeneration without the variable would drop them. A new beta feature with
+its own bucket folders adds them to those lists.
+
 **Fixes from feedback** go on the feature branch (then merge it into `beta` again and deploy), so the PR to `main` has
 them.
 
