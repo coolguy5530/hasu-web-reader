@@ -168,6 +168,13 @@ def main() -> None:
         if not (run(["git", "fetch", "-q", "origin"], "git fetch") and run(["git", "checkout", "-q", "--detach", a.ref], f"git checkout {a.ref}")):
             notify("MV ingest failed", "couldn't update its code")
             return
+    # the node packages the exporters use (scripts/ktx2_write.mjs: three's KTX parser), when missing or the lockfile moved
+    lock_json = ROOT / "package-lock.json"
+    stamp = ROOT / "node_modules" / ".package-lock.json"
+    if not stamp.exists() or lock_json.stat().st_mtime > stamp.stat().st_mtime:
+        if not run(["npm", "ci", "--no-audit", "--no-fund"], "npm ci"):
+            notify("MV ingest failed", "npm ci failed")
+            return
     if not run(PY + ["scripts/pjsk_fetch.py", "--out", str(MASTER.parent), "master", *TABLES], "master data (EN + JP)"):
         notify("MV ingest failed", "the master data didn't fetch")
         return
@@ -195,9 +202,8 @@ def main() -> None:
                 (["scripts/export_pjsk_mv_post.py", "--bundles", str(BUNDLES), "--mv", mv, "--out", str(dest / "stage")], "post"),
                 (["scripts/export_pjsk_mv_items.py", "--bundles", str(BUNDLES), "--mv", mv, "--out", str(dest / "items")], "props"),
             ]
-            for cmd, what in steps:
-                run(PY + cmd, f"{mv}: {what}")
-            why = complete(mv)
+            broken = [what for cmd, what in steps if not run(PY + cmd, f"{mv}: {what}")]
+            why = f"{', '.join(broken)} failed" if broken else complete(mv)
             if why:
                 failed[mv] = why
                 log(f"  {mv} left out: {why}")
