@@ -4,12 +4,12 @@
  * like the dancers' (humanoid.ts toGltfT/toGltfQ), and the camera turned about its y, since a Unity camera looks along
  * +z and a three.js one along −z.
  *
- * Not yet: CameraAdjustment's height offset (the targeted dancer's height against the MV's defaultHeight; its clip
- * animates a MonoBehaviour the export doesn't sample yet), so the camera sits at the authored height.
+ * The camera rig's CameraAdjustment raises or lowers it for the dancer a shot frames (CameraAdjustment below).
  */
 import * as THREE from "three";
 import type { CameraClip, TimelineClip } from "./format";
 import { activeClip, clipTimeOf } from "./schedule";
+import { groupTracks, sampleGroup, type Track } from "./stage/tracks";
 
 /** SekaiCameraAspect.TargetAspect (the class's static constructor: 0x3fe38e39) */
 const TARGET_ASPECT = 16 / 9;
@@ -73,4 +73,87 @@ export function applyMvCamera(
     camera.updateProjectionMatrix();
   }
   return clip.data[(cut || w <= 0 ? i : j) * 9 + 8];
+}
+
+/** CameraAdjustment.ADJUSTMENT_HEIGHT (its GetHeightOffset's literal at 0x1FAEA8C) */
+const ADJUSTMENT_HEIGHT = 0.883;
+const STEP = 1 / 60;
+
+/**
+ * The camera rig's height for the dancers a shot frames (Sekai.Core.CameraAdjustment on the rig's root, 7.2.0:
+ * LateUpdate 0x561C3C0, GetHeightOffset 0x561C46C, fed by SetupCameraUtility.SetupCameraOffset 0x56321F8). Its fields
+ * are animated by the MV's camera_adjustment clip (stage.json `cameraAdjustment`, export_pjsk_mv_stage.py); each frame
+ * it sets the root's local y to
+ *   off(target) + (off(secondTarget) − off(target)) × clamp01(targetLerp),
+ *   off(n) = Height[n] × (HeelOffset[n] + .883) − D × (defaultHeelOffset[n] + .883)  (0 for no target),
+ * D = secondDefaultHeight when n is the second target and that's set, else defaultHeight (the original dancer's height,
+ * per shot). Height and HeelOffset are the dancer's (CharacterModel), defaultHeelOffset the position's
+ * (MusicVideoData). While the component is off the root keeps its last height. Our sampled camera is the rig's child
+ * (MvSample.cs), so the offset is added on top.
+ */
+export class CameraAdjustment {
+  private groups = new Map<string, Track[][]>();
+  /** [start, end) spans the component is on */
+  private on: [number, number][] = [];
+
+  constructor(tracks: Track[], rig: "MainCameraAdjustment" | "SubCameraAdjustment") {
+    for (const g of groupTracks(tracks.filter((tr) => tr.target === rig))) {
+      const key = g[0].property;
+      if (!this.groups.has(key)) this.groups.set(key, []);
+      this.groups.get(key)!.push(g);
+    }
+    let end = 0;
+    for (const gs of this.groups.values()) for (const g of gs) for (const tr of g) end = Math.max(end, (tr.start ?? 0) + (tr.duration ?? 0));
+    let open: number | null = null;
+    for (let i = 0, n = Math.ceil(end / STEP); i <= n; i++) {
+      const t = i * STEP;
+      const live = this.field("enabled", t, 1) > 0.5;
+      if (live && open === null) open = t;
+      else if (!live && open !== null) (this.on.push([open, t]), (open = null));
+    }
+    if (open !== null) this.on.push([open, Infinity]);
+  }
+
+  /** whether the MV has the component at all */
+  get present(): boolean {
+    return this.groups.size > 0;
+  }
+
+  private field(name: string, t: number, fallback: number): number {
+    let v = fallback;
+    for (const g of this.groups.get(name) ?? []) {
+      const r = sampleGroup(g, t);
+      if (r && typeof r.value === "number") v = r.value;
+    }
+    return v;
+  }
+
+  /**
+   * The rig's y offset at t. `height(n)`: position n's dancer's height in metres (null without one: no offset);
+   * `heel(n)`: her heel offset; `defaultHeel(n)`: the position's.
+   */
+  offset(t: number, height: (n: number) => number | null, heel: (n: number) => number, defaultHeel: (n: number) => number): number {
+    if (!this.present) return 0;
+    // off: the height it was left at (the last moment it was on)
+    let at: number | null = null;
+    for (const [a, b] of this.on) {
+      if (a > t) break;
+      at = Math.min(t, b - STEP / 2);
+    }
+    if (at === null) return 0;
+    const target = Math.round(this.field("target", at, -1));
+    const second = Math.round(this.field("secondTarget", at, -1));
+    const lerp = this.field("targetLerp", at, 0);
+    const dflt = this.field("defaultHeight", at, 0);
+    const dflt2 = this.field("secondDefaultHeight", at, 0);
+    const off = (n: number) => {
+      if (n < 0) return 0;
+      const h = height(n);
+      if (h === null) return 0;
+      const d = second === n && dflt2 !== 0 ? dflt2 : dflt;
+      return h * (heel(n) + ADJUSTMENT_HEIGHT) - d * (defaultHeel(n) + ADJUSTMENT_HEIGHT);
+    };
+    const a = off(target), b = off(second);
+    return a + (b - a) * Math.max(0, lerp >= 0 ? Math.min(lerp, 1) : 0);
+  }
 }

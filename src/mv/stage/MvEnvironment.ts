@@ -58,6 +58,8 @@ interface StageJson {
   format: "pjsk-3d-stage/1";
   /** the props' export (export_pjsk_mv_items.py): which prop each root is (MusicItems.ts's ItemInfo) */
   items?: unknown[];
+  /** the camera rigs' CameraAdjustment tracks (targets MainCameraAdjustment / SubCameraAdjustment; mvCamera.ts) */
+  cameraAdjustment?: Track[];
   materials: Record<string, MaterialDef>;
   nodes: { id: string; active?: boolean | number; rendererEnabled?: boolean | number }[];
   tracks?: Track[];
@@ -350,6 +352,9 @@ function stageMaterial(def: MaterialDef, caustics = false): THREE.MeshBasicMater
     m.blendDst = THREE.OneFactor;
   }
   const caustic = caustics && CAUSTIC_SHADERS.test(def.shader);
+  // Brightness/Add's program premultiplies its texture's alpha (as the effects' copy of it, MvEffects): a light shaft's
+  // texture is its colour everywhere and the shaft in its alpha (0344's tex_BG_A_stage_03), a solid panel without it
+  const premultiply = /\/Brightness\/Add$/.test(def.shader);
   m.onBeforeCompile = function (this: THREE.Material, shader) {
     Object.assign(shader.uniforms, stageLight, { sekaiIntensity: this.userData.intensity });
     if (caustic) {
@@ -367,6 +372,7 @@ function stageMaterial(def: MaterialDef, caustics = false): THREE.MeshBasicMater
       .replace("#include <colorspace_fragment>", "");
     // the caustics onto the lit colour (the program adds them after its light and fog; not into the bloom target)
     if (caustic) shader.fragmentShader = shader.fragmentShader.replace("if (sekaiBright > 0.5)", `${CAUSTIC_FRAGMENT}\nif (sekaiBright > 0.5)`);
+    if (premultiply) shader.fragmentShader = shader.fragmentShader.replace("#include <map_fragment>", "#include <map_fragment>\ndiffuseColor.rgb *= diffuseColor.a;");
     if (billboard) {
       Object.assign(shader.uniforms, this.userData.billboard);
       shader.vertexShader = shader.vertexShader
@@ -388,7 +394,7 @@ function stageMaterial(def: MaterialDef, caustics = false): THREE.MeshBasicMater
         );
     }
   };
-  m.customProgramCacheKey = () => `pjsk-stage-gamma-${kind}-bright${+bs.intensity}${+bs.half}${billboard ? `-bb-${billboard}-${bbDefines}` : ""}${rim ? `-rim-${rim}-${rimDefines}` : ""}${caustic ? "-caustics" : ""}`;
+  m.customProgramCacheKey = () => `pjsk-stage-gamma-${kind}-bright${+bs.intensity}${+bs.half}${billboard ? `-bb-${billboard}-${bbDefines}` : ""}${rim ? `-rim-${rim}-${rimDefines}` : ""}${caustic ? "-caustics" : ""}${premultiply ? "-premultiply" : ""}`;
   return m;
 }
 
@@ -462,6 +468,8 @@ export interface MvEnvironment {
   setMainFeed(texture: THREE.Texture | null): void;
   /** the props' export's list of props (an items/ export only) */
   items: unknown[] | null;
+  /** the camera rigs' CameraAdjustment tracks (empty in stages exported before 2026-12-21) */
+  cameraAdjustment: Track[];
   dispose(): void;
 }
 
@@ -1006,6 +1014,7 @@ export async function loadMvEnvironment(base: string, signal?: AbortSignal): Pro
 
   return {
     items: data.items ?? null,
+    cameraAdjustment: data.cameraAdjustment ?? [],
     root,
     hasSubMonitors: monitors.some((m) => m.modes.has(1)),
     get wantsMainFeed() {
@@ -1073,9 +1082,14 @@ export async function loadMvEnvironment(base: string, signal?: AbortSignal): Pro
       }
       // material properties, from each renderer's own values
       for (const list of animated.values()) for (const a of list) a.state = baseState(a.def);
+      // the nodes whose own clips set _Color now: Unity writes an animated material property through the renderer's
+      // property block, over the material's value that a ShaderProperty sets (Material.SetColor in its OnUpdate,
+      // 0x56194AC), so the clip wins (0091's spotlights: white controller, coloured clip)
+      const clipColor = new Set<string>();
       for (const g of matPlans) {
         const r = sampleGroup(g, t);
         if (!r || Array.isArray(r.value)) continue;
+        if (g[0].property.startsWith("material._Color.")) clipColor.add(String(g[0].target));
         for (const a of animated.get(String(g[0].target)) ?? []) {
           const before = { ...a.state.floats };
           applyChannel(a.state, g[0].property, r.value);
@@ -1087,7 +1101,7 @@ export async function loadMvEnvironment(base: string, signal?: AbortSignal): Pro
       }
       for (const id of controllers.propertyIds) {
         const c = controllers.colorOf(id);
-        if (c) for (const a of animated.get(id) ?? []) a.state.colors._Color = [...c];
+        if (c && !clipColor.has(id)) for (const a of animated.get(id) ?? []) a.state.colors._Color = [...c];
       }
       for (const list of animated.values()) for (const a of list) writeMaterial(a);
       // which cameras draw the StageObjDrawCameraSelect nodes now

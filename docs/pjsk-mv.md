@@ -119,9 +119,13 @@ its names are known only as hashes:
 - **Sampling without the rig**: `tools/unity-retarget/Assets/Editor/MvSample.cs` plays a clip onto direct children
   whose names have the binding's CRC32 (`scripts/pjsk_forge_names.py`, solved exactly since CRC32 is linear). Unity
   evaluates the curves, at 60 fps for the camera (MV 0002: 7204 frames).
-- **Height adjustment** (`camera_abjustment_<id>` → `Sekai.Core.CameraAdjustment` on the rig). The clip animates
-  `m_Enabled`, `target` (`Character0`–`4`, or −1 none) and `defaultHeight` (attribute hashes = CRC32 of the field
-  names). `secondTarget` and `targetLerp` keep the prefab's values, presumably none and 0. `LateUpdate` (0x561C3C0)
+- **Height adjustment** (`camera_adjustment_<id>` → `Sekai.Core.CameraAdjustment` on the rig's root; in 232 of the
+  245 MVs, 2026-12-21, on the main camera's track and in 10 on the sub camera's). The clip animates `m_Enabled`,
+  `defaultHeight` (the original dancer's height, changing shot by shot: 1.58 m where 0340 frames Character0),
+  `targetLerp`, and the int fields `target` / `secondTarget` (`Character0`–`4`, or −1 none; attribute hashes = CRC32 of
+  the field names). Int curves are the streamed clip's last `discreteCurveCount` curves, each key's value an int32 in
+  its last word (`curve_channels` in `export_pjsk_mv_stage.py`; before 2026-12-21 every int field's track came out
+  empty). `LateUpdate` (0x561C3C0)
   sets the rig node's local y to `lerp(offset(target), offset(secondTarget), clamp01(targetLerp))`, where
   `GetHeightOffset` (0x561C46C) gives
   `offset(i) = height[i] · (heelOffset[i] + 0.883) − defaultHeight · (defaultHeelOffset[i] + 0.883)`.
@@ -133,7 +137,16 @@ its names are known only as hashes:
   - `defaultHeelOffset` is the MV's `CharacterInfo.defaultHeelOffset`.
 
   So the camera follows how much higher or lower the targeted dancer's reference point (0.883 of her height, plus her
-  heel) sits than the one the MV was authored for.
+  heel) sits than the one the MV was authored for. `SetCharacterHeight` (0x561C36C) also resets `target` and
+  `secondTarget` to −1 and `targetLerp` to 0, so only the clip sets them.
+  - **In the player** (2026-12-21, `CameraAdjustment` in `src/mv/mvCamera.ts`): the tracks are stage.json's
+    `cameraAdjustment` (the stage exporter reads the camera timeline for them; MvSample samples the rig's child, so the
+    root's offset is added on top). A member's height is her rest head height ÷ 0.833 (every PJSK Avatar's head bone
+    at one-unit height), so a shot framed for a PJSK face keeps hers in frame; her heel offset is the position's
+    default (our costumes have no `HeelOffset`). While the component is off the rig keeps its last height. Checked on
+    12 MVs against the official videos (`.inspect-tmp/mv-compare/fix3/`): close-ups that cut off the forehead or chin
+    (0052, 0069, 0095, 0098, 0300, 0324, 0340, 0367, 0383, 0402, 0472, 0490) now frame the face; where one is still off
+    the camera mostly sits a little high (0383 row 3, 0098 row 1 by a lot).
 - **Character height** (`ModelUtility.CreateCharacterModel` → `CharacterModel.Setup`, 0x5622710): `Height` is
   `MasterGameCharacter.height × 0.01` (cm to m, e.g. Ichika 1.61), times the call's `heightRate`. `Setup` scales the
   whole model by it, so the model is one unit tall. **The formation does not scale with it**, though: `Position` is
@@ -367,11 +380,44 @@ The exporter writes `pjsk/mv/<id>/stage/` in the shape pjsk-hasu's stage player 
   `stage_model_C_02` / `C_03` (atlas `tex_BG_C_stage_02`) are the "#more" heart frame behind the dancers and the big
   pink-and-yellow heart that sweeps past the camera at 95 s, both missing before
   (`.inspect-tmp/pjsk-mv/align0474/v7/grid.jpg`).
+- **Renderer base class** (typeID 25): a binding on `Renderer` rather than `MeshRenderer` / `SkinnedMeshRenderer`
+  resolves to whichever the GameObject has (0475's "Now Loading" and "Guitar Solo" signs, 0550, 0641, 0662, 0681;
+  left out before 2026-12-21, so those signs never switched off).
+- **Light controllers** (2026-12-21, `MvStageExporter.controllers` → stage.json `controllers`, played by
+  `src/mv/stage/controllers.ts`): each `ShaderProperty` (color, intensity, autoDisableRenderer), `ShaderPropertyGroup`
+  (properties, color, intensity, overrideColor, overrideIntensity) and `LookAtAxis` (axis) with its serialized fields;
+  161 of 245 stages have them (7,519 ShaderProperty, 1,642 groups, 3,035 LookAtAxis). The player already read them
+  (pjsk-hasu had them from Cleista), but the exporter didn't write them, so every spotlight and beam they drive drew
+  at its material's white, full intensity: the commonest fault of the 147-MV comparison (0287's white "lasers", the
+  white shafts of 0282, 0340, 0345, 0490). `ShaderProperty.OnUpdate` (0x56194AC) sets its renderer's material
+  `_Color` = color × intensity and `enabled` = !autoDisableRenderer || alpha × intensity > .01, only when the colour,
+  intensity or its transform's up changed (`IsUpdate`, 0x56196E4). A clip that animates the node's own `_Color` wins
+  over it (Unity writes an animated material property through the renderer's property block): 0091's spotlights
+  have a white controller and a coloured clip.
+- **Brightness/Add** premultiplies its texture's alpha, on the stage as in the effects: 0344's light shafts are an
+  orange texture whose alpha is the shaft, a solid panel without it.
+- **`--keep-textures`** reuses the texture files an earlier export of the MV wrote: stage.json and stage.glb only, 1.4 s
+  an MV instead of minutes (used for the controller and camera-adjustment re-export of all 245 stages, 2026-12-21).
 - **Not yet:**
-  - The light controllers, particle effects, height fog, lens flares, post effects and props, and the effect and
-    penlight timelines.
+  - Height fog and lens flares (the player reads `heightFog` / `lensFlares`, the exporter doesn't write them), water
+    caustics, and the effect and penlight timelines.
   - The light components' authored values: the scene that holds them isn't in any bundle, so a field without a track
     keeps the player's default.
+
+## Hidden dancers and props (2026-12-21)
+
+- **`CharacterMeshOffTrack`** (in 75 of 245 MVs' character timelines): the game binds `Character{n}_MeshOff` by its name
+  (string literals of the 7.2.0 client) and hides that dancer while a clip plays (`CharacterMeshOffMixerBehaviour`).
+  Every clip in the MVs (1,414, 2026-12-21) has `state` AllHide (the enum also has BodyHide, FaceHide, HairHide).
+  `pjsk_mv_package.py` writes the spans as mv.json `meshOff` (`--mesh-off-only` rewrites just that); MvStage hides her
+  and her props then. 0323's solo at 93 s and 0490's one dancer at 20 s match the official videos.
+- **The props' `MusicItem<n>_<k>_MV` tracks** play `MeshEnable_<mv>_<nn>_<kk>` clips on the same prop (its `item/Item`
+  GameObject's `m_IsActive` and SkinnedMeshRenderer `m_Enabled`), switched off with its dancer;
+  `export_pjsk_mv_items.py` resolves them as the prop's own (they were skipped before).
+- **Not played:** `CharacterOverrideTrack` (26 MVs: a track plays on another position's model, `characterIndex`,
+  `characterUnitId`, `characterPosition`, `hideCharacter`), `AccessoryActiveTrack` (27 MVs: a PJSK costume's head
+  accessories), `MeshEnable_<mv>_<nn>` on `Character<n>_MV` (the PJSK body's own MeshRenderers), `CharacterShadowTrack`,
+  `CharacterReflectionOffTrack`, `CharacterHeightOverrideTrack`.
 
 ## Props (`scripts/export_pjsk_mv_items.py`, `src/mv/stage/MusicItems.ts`, 2026-12-20)
 
@@ -470,6 +516,12 @@ from the effect timeline bundle (`live_pv/timeline/<mv>/effect`), whose prefabs 
   strength above 0.3, in 86 MVs: 0489, 0585, 0457 the most), Trails 1,078, Collision 565, Force over Lifetime 256,
   Inherit Velocity 53 (26 in world space; Unity applies none in local space). KILLER's are mild: Noise 0.05 with
   damping at frequency 0.5 (a centimetre or two of drift over a 1 s life), Inherit Velocity only in local space.
+- **Smoke shaders** (2026-12-21; `Sekai/Live/Default/ColorMap-Smoke` in `shader/extend_live`, `ColorMap-Add-Smoke` in
+  `shader/live`; 52 MVs): the GLES program multiplies `_MainTex` (uv 0 × its ST), `_ColorTex` (uv 1) and `_SubTex`
+  (uv 0 × its ST, scrolled by `_PerformanceElapsedTime × _MoveVector.xy × .05`), then the vertex colour and the glow and
+  all-light intensities, rgb × the vertex alpha. An unset slot is the shader's default, white. The player drew them as
+  white quads before (0345's window light at 40 s). Ours read `_ColorTex` from uv 0 (the meshes carry one uv set).
+  Programs dumped with `.inspect-tmp/pjsk-mv/tools/dump_shader.py` into `.inspect-tmp/pjsk-mv/shaders/`.
 - **Not yet:** the effect timeline's own AnimationTrack (KILLER's `ground_EF` group plays `ani_eff_0474_gr` on a
   track as well as in its LiveEffectClip) and the modules above.
 

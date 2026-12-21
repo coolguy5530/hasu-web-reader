@@ -126,8 +126,10 @@ def main() -> None:
     tracks: list[dict] = []
     p = a.bundles / f"live_pv/timeline/{mv}/character"
     if p.exists():
-        # only the MusicItem tracks resolve (resolve_stage finds their binding); the Character tracks are skipped
-        tracks = timeline_tracks(p, lambda track, b, cls: ex.resolve_stage(track, b, cls) if track.startswith("MusicItem") else "a dancer's track", ex.notes, "character")
+        # only the MusicItem tracks resolve (resolve_stage finds their binding); the Character tracks are skipped.
+        # `MusicItem<n>_<k>_MV` is bound to the same prop: its MeshEnable clips switch it off while its dancer's
+        # CharacterMeshOffTrack hides her (0323's solo at 93 s)
+        tracks = timeline_tracks(p, lambda track, b, cls: ex.resolve_stage(track.removesuffix("_MV"), b, cls) if track.startswith("MusicItem") else "a dancer's track", ex.notes, "character")
     else:
         raise SystemExit(f"MV {mv}: live_pv/timeline/{mv}/character didn't fetch; props not exported")
     report = {"mv": mv, "items": [(i["binding"], i["item"]) for i in items], "nodes": len(nodes), "materials": len(ex.mat_defs),
