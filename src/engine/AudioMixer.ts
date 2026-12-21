@@ -155,8 +155,12 @@ export class AudioMixer {
   private bgmToken = 0;
   private currentBgmUrl: string | null = null;
   private scriptBgmVol = 1.0;
-  /** [BGMボリューム変更]: scriptBgmVol fading to a new level */
+  /** [BGMボリューム変更]: scriptBgmVol fading to a new level; [BGM停止]'s fade-out (to 0, then the track stops: onDone) */
   private bgmFade: Fade | null = null;
+  /** bgmFade is a [BGM停止]'s fade-out */
+  private get bgmStopping() {
+    return Boolean(this.bgmFade?.onDone);
+  }
   /** every live SE element, including ones that are fading out */
   private tracks = new Set<SeTrack>();
   /** active ambience beds by id */
@@ -720,13 +724,17 @@ export class AudioMixer {
      * outlasts a tap to the next message); a jump lands on the line's own level */
     keepFade = false
   ) {
-    if (!(keepFade && this.bgmFade && url === this.currentBgmUrl && this.bgmFade.to === scriptVolume)) {
+    // reading on past a [BGM停止] still fading out: it runs on (the game's fade outlasts a tap), then stops the track
+    if (keepFade && url === null && this.bgmStopping) return;
+    // (the track being stopped, played again: a new playback from its start, not the old one brought back)
+    const restart = this.bgmStopping && url !== null;
+    if (!(keepFade && this.bgmFade && !this.bgmStopping && url === this.currentBgmUrl && this.bgmFade.to === scriptVolume)) {
       this.bgmFade = null;
       this.bgmPausedAt = null;
       this.scriptBgmVol = scriptVolume;
     }
     this.applyVolumes();
-    if (url === this.currentBgmUrl) {
+    if (url === this.currentBgmUrl && !restart) {
       if (url && !this.bgmUserPaused && !this.hiddenPausedState) this.startBgm();
       return;
     }
@@ -751,6 +759,25 @@ export class AudioMixer {
       this.scriptBgmVol = to;
       this.applyBgmVolume();
     }
+  }
+
+  /**
+   * [BGM停止 <acb> <cue> <sec>]: BgmStopCommand.DoExecute (5.1.0 RVA 0x412F788) passes its number to
+   * StorySoundManager.StopBgm -> SoundManager.FadeOut (0x4191974), which runs the volume change's DOFade (linear, from
+   * where the volume is) to 0 over `durSec` and then stops the playback (CriAtomExPlayback.Stop in its onFinish,
+   * 0x4196738); at once for 0 s. Until 2026-12-21 the reader stopped it at once whatever the time (#325).
+   */
+  public stopBgm(durSec: number) {
+    if (!this.currentBgmUrl || this.bgmStopping) return; // (a stop already fading runs on)
+    const fade = makeFade(this.scriptBgmVol, 0, durSec, this.fadeNow, () => this.syncBgm(null));
+    // (paused by the reader, a fade would hold until the music is played again: the script's stop wins)
+    if (!fade || this.bgmUserPaused) {
+      this.syncBgm(null);
+      return;
+    }
+    this.bgmFade = fade;
+    this.bgmPausedAt = null;
+    this.ensureFadeTimer();
   }
 
   /** when the reader paused the BGM, while a volume fade runs: the fade holds (DOFade waits while its source is paused) */
@@ -1120,7 +1147,11 @@ export class AudioMixer {
         this.scriptBgmVol = v;
         this.applyBgmVolume();
         if (running) active++;
-        else this.bgmFade = null;
+        else {
+          const done = this.bgmFade.onDone;
+          this.bgmFade = null;
+          done?.(); // (a [BGM停止]: the track stops)
+        }
       }
       if (!active && this.fadeTimer !== null) {
         window.clearInterval(this.fadeTimer);

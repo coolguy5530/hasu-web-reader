@@ -790,17 +790,27 @@ export default function App() {
   );
 
   /** The line's BGM and ambience beds, as its snapshot has them. */
-  const syncTurnAudio = useCallback((turn: DialogueTurn, kind: string) => {
+  const syncTurnAudio = useCallback((turn: DialogueTurn, kind: string, prev?: DialogueTurn) => {
     const snap = turn.stateBefore;
     // reading on, a volume fade still running from the line before runs on; a jump lands on the line's levels
     const readingOn = kind === "advance";
-    AudioMixer.syncBgm(
-      snap.audio.bgmUrl,
-      snap.audio.bgmVolume,
-      snap.audio.bgmLoop ?? null,
-      snap.audio.bgmFallbackUrl ?? null,
-      readingOn
-    );
+    // (reading in order, a [BGM停止] with the line's message fades the music out with it, scheduled at offset 0)
+    const openingStop =
+      readingOn && !snap.audio.bgmUrl && turn.intraEvents.some((e) => e.turnOffsetSec === 0 && e.type === "bgm_stop");
+    // a stop the line before hadn't reached when it was left: the game's tap still runs it (BgmStopCommand fades out
+    // whether skipped or not), so it fades now (and runs on if it had started)
+    const passedStop =
+      readingOn && !snap.audio.bgmUrl ? [...(prev?.intraEvents ?? [])].reverse().find((e) => e.type === "bgm_stop") : undefined;
+    if (passedStop) AudioMixer.stopBgm(Number(passedStop.fadeSec || 0));
+    else if (!openingStop) {
+      AudioMixer.syncBgm(
+        snap.audio.bgmUrl,
+        snap.audio.bgmVolume,
+        snap.audio.bgmLoop ?? null,
+        snap.audio.bgmFallbackUrl ?? null,
+        readingOn
+      );
+    }
     // Reading in order, beds the line's opening starts or stops are left to those SE commands
     // (scheduled at offset 0), which carry the script's fade times.
     const openingBeds =
@@ -859,7 +869,7 @@ export default function App() {
       return;
     }
     openingRequestRef.current = false;
-    syncTurnAudio(currentTurn, kind);
+    syncTurnAudio(currentTurn, kind, scenario?.turns[currentTurn.index - 1]);
   }, [currentTurn, scenario, sharesVoiceWithNext, syncTurnAudio]);
 
   /** The opening ended: cut short, the stage jumped to line 1, so its sound jumps there too. */

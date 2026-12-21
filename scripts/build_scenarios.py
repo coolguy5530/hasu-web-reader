@@ -816,8 +816,14 @@ def compile_script(
                 turn["intraEvents"].remove(timed)
         # (a novel frame captured as the line opens is drawn then: the reader holds the old one until it runs; a bus
         # snapshot switches with the line's message and its sounds, not before the stage is in)
+        if ev["type"] == "bgm_play":
+            # (a [BGM停止] before it in the moment is superseded: the snapshot has the new track)
+            turn["intraEvents"][:] = [e for e in turn["intraEvents"] if e["type"] != "bgm_stop" or e["turnOffsetSec"]]
         if ev["type"] in ("se_play", "se_stop", "char_lip", "voice_play", "bus_snapshot",
                           "novel_begin", "novel_end", "novel_bg", "novel_clear"):
+            turn["intraEvents"].append(ev)
+        elif ev["type"] == "bgm_stop" and ev.get("fadeSec"):
+            # a [BGM停止] with a fade-out time: the music fades out with the message (SoundManager.FadeOut; #325)
             turn["intraEvents"].append(ev)
 
     def refresh_opening(turn: dict[str, Any]) -> None:
@@ -1592,7 +1598,9 @@ def compile_script(
             continue
 
         if cmd == "BGM停止":
-            fade_sec = float(args[2]) if len(args) > 2 and re.match(r"^[\d.]+$", args[2]) else 0.0
+            # the fade-out is GetRValue(0) (BgmStopCommand.DoExecute, 5.1.0 RVA 0x412F788): the short form
+            # `[BGM停止 <cue> <sec>]` (12 uses, 10300402) has it too
+            fade_sec = rvalue(sound_operands(args)[1], 0)
             state["audio"]["bgmId"] = None
             state["audio"]["bgmUrl"] = None
             state["audio"]["bgmLoop"] = None
