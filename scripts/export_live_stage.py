@@ -64,7 +64,8 @@ BASE_SLOTS = ("_Base_color", "_BaseMap", "_MainTex", "_Base", "_BaseColorMap", "
 # RS_Glow's emission map.
 LIGHTBAKE_SLOTS = ("_Default_LightMap", "_A_Lightmap", "_Mask", "_NormalMap", "_MetallicMap", "_LightMap",
                    "_Nornal", "_Sub_Normal", "_EnvironmentTexture", "_SubTex", "_EmitionMap")
-ADDITIVE_SHADERS = ("Inspix/InGame/Light/", "Densyoku", "rs_penlight", "RS_Fixture2504")
+# (RS_Fixture2504, the fixtures' bodies, was listed here until 2026-12-20: its forward pass is opaque, One Zero)
+ADDITIVE_SHADERS = ("Inspix/InGame/Light/", "Densyoku", "rs_penlight")
 # Shaders whose programs read the mesh tangents (RS_Ocean builds its normal from them)
 TANGENT_SHADERS = ("RS_Ocean",)
 
