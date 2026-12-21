@@ -1187,9 +1187,7 @@ export class AudioMixer {
       this.ambience.delete(id); // a restart during the fade-out gets a fresh element
       this.fadeTrack(bed, 0, fadeSec, () => this.disposeTrack(bed));
     }
-    for (const t of Array.from(this.tracks)) {
-      if (t.kind === "oneshot" && t.id === id) this.fadeTrack(t, 0, fadeSec, () => this.disposeTrack(t));
-    }
+    this.stopOneShotSe(id, fadeSec);
   }
 
   /** Make the playing ambience beds match a line's snapshot (seek / new line), except `skipIds`. */

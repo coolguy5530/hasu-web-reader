@@ -96,10 +96,13 @@ def commands(b: bytes):
         i += 3 + size
 
 
-def read_cue(h: dict, cue: str) -> dict:
+def read_cue(h: dict, cue: str) -> dict | None:
     """A cue's waves (memory-AWB ids, track by track: cue -> sequence -> track -> note-on synth -> waveform) and the
-    sequence's level and pitch commands."""
-    (row,) = [n for n in h["CueNameTable"] if n["CueName"] == cue]
+    sequence's level and pitch commands; None if the sheet hasn't the cue (the game's IsExistCue: nothing plays)."""
+    rows = [n for n in h["CueNameTable"] if n["CueName"] == cue]
+    if not rows:
+        return None
+    (row,) = rows
     c = h["CueTable"][row["CueIndex"]]
     if c["ReferenceType"] != 3:
         raise ValueError(f"{cue}: not a sequence ({c['ReferenceType']})")
@@ -190,6 +193,9 @@ def main() -> None:
     with tempfile.TemporaryDirectory() as tmp:
         for cue in sorted(cue_names):
             spec = read_cue(h, cue)
+            if spec is None:
+                print(f"  [skip] {cue}: not in the adv cue sheet (the game plays nothing)")
+                continue
             for awb_id, name in zip(spec["awb"], wave_files(cue, len(spec["awb"]))):
                 dest = SE_DIR / f"{name}.webm"
                 if not args.force and (dest.exists() or (STORE_SE_DIR / dest.name).exists()):

@@ -793,17 +793,19 @@ above; `pickCuePlay` the random-no-repeat wave (per cue, across characters, like
 on the SE bus (`AudioMixer.playOneShotSe` with a `rate`, `stopOneShotSe`), from decoded buffers on every browser
 (`buffered`, BufferedAudio): played on `<audio>` elements in desktop Chrome they started up to 0.15 s late, two footsteps
 0.4 s apart sounding together. A motion's waves are decoded as it starts (its first event comes 0.07 s in at the
-earliest) and downloaded with it by the preloader; a jump's `stopOneShotSes` stops them with the other one-shots.
+earliest) and downloaded with it by the preloader (with the line's `[SE環境設定]` swap); a jump's `stopOneShotSes` stops them with
+the other one-shots, and a jump or a part's opening drops the old motion's blend (`resetMotionSe`; under the opening the
+members aren't on stage yet, so their snapshot motions are silent until the opening starts theirs).
 
 **Checked against the official recordings** (2026-12-20): the reader's SE times, logged in headless Chrome on the
 dev server (the line before, then Next), against the video's audio around the same line (`compare_story_youtube.py`'s
 line alignment; each cue's waves at its pitch matched over the line, as z-scores; the best common shift of the line's SEs
 against the score at other shifts):
-- the boat (104 Episode 1 Part 8, lines 56 and 61): z 104, 68 and 13 at +0.075 / +0.065 s (other shifts: 95th
-  percentile 6);
-- door knocks (103 Episode 15 Part 3, line 3): all three at +0.005 s, z 19-32 (95th percentile 6.2);
-- claps (104 Episode 8 Part 7, line 90, 25 claps): best shift 0.000 s, mean z 5.3, single claps up to z 10.5 (95th
-  percentile 3.5); 104 Episode 7 Part 8 line 76 +0.020 s (mean z 4.6 against 2.8); 105 Episode 2 Part 5 line 29's
+- the boat (104 Episode 1 Part 8, lines 56 and 61): z 106, 69 and 13 at +0.085 / +0.075 s (other shifts: 95th
+  percentile 6.1);
+- door knocks (103 Episode 15 Part 3, line 3): all three at +0.015 s, z 21-34 (95th percentile 6.8);
+- claps (104 Episode 8 Part 7, line 90, 25 claps): best shift +0.020 s, mean z 5.0, single claps up to z 10.6 (95th
+  percentile 3.5); 104 Episode 7 Part 8 line 76 +0.020 s (mean z 4.2 against 2.9); 105 Episode 2 Part 5 line 29's
   are lost under the music (17-21 ms waves);
 - footsteps are faint (−6.9 dB, under music): 103 Episode 1 Part 5 line 99, Kaho running after `[SE環境設定 dirt_step
   concrete_step]`, best shift +0.045 s with the concrete waves, mean z 4.4 against a 95th percentile of 3.8. The dirt

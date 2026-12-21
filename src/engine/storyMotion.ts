@@ -78,13 +78,18 @@ interface PendingMotion {
   atStepTime: number;
 }
 
-/** Where a motion is in its clips, for its sound events (the old motion's, while the new one blends in). */
+/**
+ * Where a motion is in its clips, for its sound events: the current motion's, and the old one's while the new one blends
+ * in. It steps through the clips by the same rules as the steps (updateStoryMotion), in lockstep with them.
+ */
 interface Timeline {
   motionId: string;
   clips: THREE.AnimationClip[];
   loops: boolean[];
   index: number;
   time: number;
+  /** the clip has just started from its beginning: an event at 0 is due (Unity fires it as the state starts) */
+  fresh: boolean;
 }
 
 interface PlaybackState {
@@ -103,9 +108,11 @@ interface PlaybackState {
   breathing: THREE.AnimationAction | null;
   /** the motion the steps belong to (the @o step's: the one it ends) */
   motionId: string | null;
+  /** its sound-event timeline (null: it has none, or silenced until the next motion) */
+  cursor: Timeline | null;
   /** the old motion during the switch blend, still firing its sound events (MotionHandler.DoBlend) */
   outgoing: Timeline | null;
-  /** seconds of that blend left */
+  /** seconds of that blend left (0: none) */
   outgoingLeft: number;
 }
 
@@ -249,15 +256,28 @@ function setBreathing(host: MotionHost, state: PlaybackState, clip: THREE.Animat
   action.setEffectiveWeight(weight);
 }
 
-function timelineOf(state: PlaybackState): Timeline | null {
-  if (!state.motionId || !state.steps.length) return null;
+/** A sound-event timeline over the steps as they are now set (null: the motion has no sound events). */
+function makeCursor(state: PlaybackState, motionId: string, fresh: boolean): Timeline | null {
+  if (!motionHasSe(motionId) || !state.steps.length) return null;
   return {
-    motionId: state.motionId,
+    motionId,
     clips: state.steps.map((a) => a.getClip()),
     loops: state.steps.map((a) => a.loop === THREE.LoopRepeat),
     index: state.index,
     time: state.stepTime,
+    fresh,
   };
+}
+
+/** Stop a character's motion sounds: the dispatcher starts clean, the old motion's blend timeline goes, and with
+ * `silence` the current motion's too until the next one starts (a member not on stage yet: under a part's opening). */
+export function resetMotionSe(host: MotionHost, silence = false): void {
+  host.motionSe?.reset();
+  const state = host.storyMotion;
+  if (!state) return;
+  state.outgoing = null;
+  state.outgoingLeft = 0;
+  if (silence) state.cursor = null;
 }
 
 /**
@@ -272,27 +292,33 @@ function scanTimeline(tl: Timeline, dt: number, fire: (ev: MotionSeEvent) => voi
     const dur = clip.duration;
     const events = motionSeEvents(tl.motionId, clip.name, dur);
     const last = tl.index === tl.clips.length - 1;
-    const from = tl.time;
+    const start = tl.time;
+    // (an event at 0 is due when the clip has just started from its beginning)
+    const after = tl.fresh && start === 0 ? -1 : start;
+    tl.fresh = false;
     if (last && tl.loops[tl.index] && dur > 0) {
-      const to = from + left;
-      const due: [number, MotionSeEvent][] = [];
-      for (const ev of events) {
-        for (let k = Math.max(0, Math.floor((from - ev.t) / dur) + 1); ev.t + k * dur <= to; k++) due.push([ev.t + k * dur, ev]);
+      const to = start + left;
+      if (events.length) {
+        const due: [number, MotionSeEvent][] = [];
+        for (const ev of events) {
+          for (let k = Math.max(0, Math.floor((after - ev.t) / dur) + 1); ev.t + k * dur <= to; k++) due.push([ev.t + k * dur, ev]);
+        }
+        due.sort((a, b) => a[0] - b[0]);
+        for (const [, ev] of due) fire(ev);
       }
-      due.sort((a, b) => a[0] - b[0]);
-      for (const [, ev] of due) fire(ev);
       tl.time = to;
       return;
     }
-    const to = last ? from + left : Math.min(dur, from + left);
-    for (const ev of events) if (ev.t > from && ev.t <= to) fire(ev);
-    if (last || from + left < dur) {
-      tl.time = from + left;
+    const to = last ? start + left : Math.min(dur, start + left);
+    for (const ev of events) if (ev.t > after && ev.t <= to) fire(ev);
+    if (last || start + left < dur) {
+      tl.time = start + left;
       return;
     }
-    left -= dur - from;
+    left -= dur - start;
     tl.index += 1;
     tl.time = 0;
+    tl.fresh = true;
   }
 }
 
@@ -312,7 +338,7 @@ export function playStoryMotion(
   if (!c.loop) return;
   const state = (host.storyMotion ??= {
     steps: [], index: 0, stepTime: 0, clock: 0, blend: null, outClip: null, pending: null, breathing: null,
-    motionId: null, outgoing: null, outgoingLeft: 0,
+    motionId: null, cursor: null, outgoing: null, outgoingLeft: 0,
   });
   const root = host.mixer.getRoot() as THREE.Object3D;
   state.pending = null;
@@ -323,6 +349,7 @@ export function playStoryMotion(
   if (start.state === "in" && start.blend && state.outClip && state.steps.length && !seek) {
     host.motionSe?.changeStart(); // (MotionHandler.Blend; the crossfade comes after the @o)
     state.outgoing = null;
+    state.outgoingLeft = 0;
     const outClip = state.outClip;
     const outAction = host.mixer.clipAction(outClip);
     const previous = state.steps;
@@ -332,6 +359,7 @@ export function playStoryMotion(
     startStep(outAction, false);
     for (const action of previous) if (action !== outAction) action.stop();
     state.outClip = null;
+    state.cursor = state.motionId ? makeCursor(state, state.motionId, true) : null;
     state.pending = {
       clips,
       motionId,
@@ -370,13 +398,15 @@ export function playStoryMotion(
   // (SetMotionImmediately: the blend under way stops without its end, so its ban stays); a played command is the game's
   // Blend: MotionChangeStart, then, from a motion that was playing, the crossfade with the old one firing on.
   if (start.jump) host.motionSe?.reset();
-  if (start.jump || seek || !start.blend) {
-    state.outgoing = null;
-  } else {
+  state.outgoing = null;
+  state.outgoingLeft = 0;
+  if (!start.jump && !seek && start.blend) {
     if (!afterOut) host.motionSe?.changeStart();
-    state.outgoing = host.motionSe ? timelineOf(state) : null;
-    state.outgoingLeft = MOTION_SWITCH_BLEND_SEC;
-    if (state.outgoing) host.motionSe?.blendStart();
+    if (state.steps.length && host.motionSe) {
+      host.motionSe.blendStart();
+      state.outgoing = state.cursor;
+      state.outgoingLeft = MOTION_SWITCH_BLEND_SEC;
+    }
   }
 
   const previous = state.steps;
@@ -389,6 +419,7 @@ export function playStoryMotion(
   for (const action of previous) if (action !== state.steps[index]) action.stop();
   state.outClip = c.out;
   state.motionId = motionId;
+  state.cursor = makeCursor(state, motionId, startTime === 0);
   setBreathing(host, state, c.breathing, start.breathing ?? DEFAULT_BREATHING_WEIGHT);
 }
 
@@ -407,16 +438,15 @@ export function updateStoryMotion(host: MotionHost, dt: number): void {
   const se = host.motionSe;
   if (se && dt > 0) {
     const fire = (ev: MotionSeEvent) => se.dispatch(ev);
-    if (state.outgoing) {
-      if (motionHasSe(state.outgoing.motionId)) scanTimeline(state.outgoing, dt, fire);
+    if (state.outgoingLeft > 0) {
+      if (state.outgoing) scanTimeline(state.outgoing, dt, fire);
       state.outgoingLeft -= dt;
       if (state.outgoingLeft <= 0) {
         state.outgoing = null;
         se.blendEnd(); // (EndBlend)
       }
     }
-    const current = state.motionId && motionHasSe(state.motionId) ? timelineOf(state) : null;
-    if (current) scanTimeline(current, dt, fire);
+    if (state.cursor) scanTimeline(state.cursor, dt, fire);
   }
 
   if (state.steps.length) {

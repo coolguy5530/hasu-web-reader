@@ -56,6 +56,7 @@ import {
   MotionHost,
   playStoryMotion,
   playTypeToState,
+  resetMotionSe,
   storyMotionClipList,
   StoryMotionStart,
   updateStoryMotion,
@@ -1235,10 +1236,11 @@ export function startTieredEpisodePreloader(
 ): () => void {
   const prewarmClip = (url: string) => prefetchClip(url) ?? prewarmAudioAsync(url);
   // a motion's sound events' waves (motionSe.ts), with the motion
-  const enqueueMotionSe = (motionUrl: string, tier: "lookahead" | "episode") =>
-    enqueue(`mse:${motionUrl}`, tier, async () => {
+  // (`seEnv`: the line's [SE環境設定], whose footsteps those are)
+  const enqueueMotionSe = (motionUrl: string, tier: "lookahead" | "episode", seEnv: Record<string, string> = {}) =>
+    enqueue(`mse:${motionUrl}:${JSON.stringify(seEnv)}`, tier, async () => {
       await loadMotionSe();
-      await Promise.all(motionSeUrlsFor(motionUrl).map((url) => prewarmClip(url)));
+      await Promise.all(motionSeUrlsFor(motionUrl, (cue) => seEnv[cue] ?? cue).map((url) => prewarmClip(url)));
     });
   const manifest: AssetManifest | undefined = scenario.assetManifest;
   if (!manifest || mode === "off") {
@@ -1393,7 +1395,7 @@ export function startTieredEpisodePreloader(
           enqueue(`mot:${c.motionUrl}`, "lookahead", async () => {
             await loadGltfCached(sharedGltfLoader, c.motionUrl).catch(() => null);
           });
-          enqueueMotionSe(c.motionUrl, "lookahead");
+          enqueueMotionSe(c.motionUrl, "lookahead", t.stateBefore.audio.seEnv);
         }
       }
       for (const ev of [...t.preEvents, ...t.intraEvents]) {
@@ -1402,7 +1404,7 @@ export function startTieredEpisodePreloader(
           enqueue(`mot:${mUrl}`, "lookahead", async () => {
             await loadGltfCached(sharedGltfLoader, mUrl).catch(() => null);
           });
-          enqueueMotionSe(mUrl, "lookahead");
+          enqueueMotionSe(mUrl, "lookahead", t.stateBefore.audio.seEnv);
         }
       }
     }
@@ -1451,7 +1453,7 @@ export function startTieredEpisodePreloader(
       ...events.map((ev) => `bgm:${ev.audio?.bgmUrl}`),
       ...events.map((ev) => `se:${ev.seUrl}`),
       ...events.map((ev) => `mot:${ev.motionUrl}`),
-      ...events.map((ev) => `mse:${ev.motionUrl}`),
+      ...events.map((ev) => `mse:${ev.motionUrl}:${JSON.stringify(t?.stateBefore.audio.seEnv ?? {})}`),
     ]);
     tasks.splice(0, tasks.length, ...tasks.filter((task) => keep.has(task.key)));
   }
@@ -3169,6 +3171,8 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
 
     // 2. Camera & Fade
     const arrivedInOrder = prevTurnIndexRef.current === turn.index - 1;
+    // a jump: the motions' sounds start clean (a blend under way at the old line fires no more of its old motion's)
+    if (!arrivedInOrder) for (const c of charactersRef.current.values()) resetMotionSe(c);
     // a new line (not the same one again: the 3D view back on): line 1's opening motions seek to its message
     let seekMotions = prevTurnIndexRef.current !== turn.index;
     prevTurnIndexRef.current = turn.index;
@@ -3880,7 +3884,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
         seEnvRef.current = {}; // (the opening's own [SE環境設定] sets it)
         for (const loaded of charactersRef.current.values()) {
           loaded.rootGroup.visible = false;
-          loaded.motionSe?.reset();
+          resetMotionSe(loaded, true); // (not on stage yet: silent until the opening starts her motion)
           // the snapshot's motions (started under the cover) start again where the game starts them: in the opening,
           // or with line 1 at its end (a motion requested again with the same key would otherwise run on from now)
           loaded.requestedMotion = null;

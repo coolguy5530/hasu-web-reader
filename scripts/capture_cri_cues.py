@@ -135,7 +135,11 @@ def analyze(args) -> None:
             if not path.exists():
                 print(f"{cue}: not captured")
                 continue
-            ids = MS.read_cue(sheet, cue)["awb"]
+            spec = MS.read_cue(sheet, cue)
+            if spec is None:
+                print(f"{cue}: not in the adv cue sheet")
+                continue
+            ids = spec["awb"]
             waves = decode_waves(acb, ids, Path(tmp))
             by_len: dict[int, list[int]] = {}
             for i, w in waves.items():

@@ -46,9 +46,13 @@ const SE_DIR = "/assets/sound/effects";
 
 let data: MotionSeData | null = null;
 let loading: Promise<void> | null = null;
+/** when the last load failed: no new request for a minute (every line gate and preloader task asks) */
+let failedAt = -Infinity;
+const RETRY_MS = 60_000;
 
 /** Fetch the events once (26 KB); motions started before they're in play without sound. */
 export function loadMotionSe(): Promise<void> {
+  if (!loading && performance.now() - failedAt < RETRY_MS) return Promise.resolve();
   loading ??= fetch(assetUrl(DATA_URL))
     .then((r) => {
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
@@ -60,7 +64,8 @@ export function loadMotionSe(): Promise<void> {
       },
       (e: unknown) => {
         console.warn("[motionSe] events didn't load:", e);
-        loading = null; // try again with the next part
+        loading = null; // (try again in a while)
+        failedAt = performance.now();
       }
     );
   return loading;
@@ -77,7 +82,7 @@ const eventsByClip = new Map<string, MotionSeEvent[]>();
 export function motionSeEvents(motionId: string, clipName: string, duration: number): MotionSeEvent[] {
   const clip = data?.motions[motionId]?.[clipName];
   if (!clip) return [];
-  const key = `${motionId}/${clipName}`;
+  const key = `${motionId}/${clipName}/${duration}`;
   let events = eventsByClip.get(key);
   if (!events) {
     const scale = clip.length > 0 ? duration / clip.length : 1;
