@@ -29,7 +29,7 @@ done
 # events (jsonPayload.event="load-report" / "read-report" / "viewer-report" / "karaoke-fix", stdout lines) aren't
 # request logs and stay.
 EXCLUSION="hasu-load-report-requests"
-EXCLUSION_FILTER="resource.type=\"cloud_run_revision\" AND resource.labels.service_name=\"hasu-asset-signer\" AND logName=\"projects/${PROJECT}/logs/run.googleapis.com%2Frequests\" AND httpRequest.requestMethod=\"POST\" AND httpRequest.requestUrl=~\"/((load|read|viewer)-report|karaoke-fix)\""
+EXCLUSION_FILTER="resource.type=\"cloud_run_revision\" AND resource.labels.service_name=\"hasu-asset-signer\" AND logName=\"projects/${PROJECT}/logs/run.googleapis.com%2Frequests\" AND httpRequest.requestMethod=\"POST\" AND httpRequest.requestUrl=~\"/((load|read|viewer|gacha)-report|karaoke-fix)\""
 if gcloud logging sinks describe _Default --project="$PROJECT" --format='value(exclusions[].name)' | tr ';' '\n' | grep -qx "$EXCLUSION"; then
   gcloud logging sinks update _Default --project="$PROJECT" --update-exclusion="name=${EXCLUSION},filter=${EXCLUSION_FILTER}" >/dev/null
 else
