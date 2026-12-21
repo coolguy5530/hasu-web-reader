@@ -12,8 +12,11 @@ import { assetUrl } from "../remoteAssets";
  * language and dancers' names. The filter is the caller's (the front page keeps it in the link, the modal on the device).
  */
 
-/** [id, Japanese name, English title or null when the same, seconds, dancers as [character, unit], units] */
-export type MvRow = [number, string, string | null, number, [number, number][], number[]];
+/**
+ * [id, Japanese name, English title or null when the same, seconds, dancers as [character, unit], units, and from format
+ * /3: published (YYYY-MM-DD), lyricist, composer, arranger]
+ */
+export type MvRow = [number, string, string | null, number, [number, number][], number[], (string | null)?, (string | null)?, (string | null)?, (string | null)?];
 export interface MvIndex {
   /** [key, name, colour or null], the game's unit order, then "other" */
   units: [string, string, string | null][];

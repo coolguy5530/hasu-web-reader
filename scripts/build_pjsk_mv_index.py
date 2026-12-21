@@ -6,8 +6,10 @@ store (the main checkout's public/assets, the bucket's layout) and keeps the son
 cut-ins (ids 1xxxxx and 2048xx, one dancer, no vocal) play inside their parent MV, so they aren't listed on their own,
 as in the player.
 
-Each entry: [id, Japanese name, English title or null when it's the same, seconds, dancers, units], by id (the
-game's order). dancers are the MV's own, one [character id, unit] per position in the MV's order, each once (9 MVs repeat
+Each entry: [id, Japanese name, English title or null when it's the same, seconds, dancers, units, published,
+lyricist, composer, arranger], by id (the game's order). published is the song's publishedAt (the day it was added to
+the game, YYYY-MM-DD UTC: the music select's release-date sort), the creators as the musics master gives them (format
+/3, 2026-12-21; /2 stopped at units). dancers are the MV's own, one [character id, unit] per position in the MV's order, each once (9 MVs repeat
 the set: Dramaturgy's 10 positions are Leo/need and Miku twice; Pentatonic has all 26 characters): an mv.json position's
 id is a gameCharacterUnits id (ロキ: 1-4 and 27, Miku in Leo/need's version; 169 of 170 songs give musicDanceMembers'
 characters, and 0153 has the sixth, Miku, that its row leaves out). units are the song's music tags as the game's music
@@ -17,7 +19,7 @@ game's order, then other), and characters gives each dancer's English name (game
 own unit.
 
 The master tables come from the local copy pjsk_fetch.py writes:
-  uv run --group pjsk python -I scripts/pjsk_fetch.py master --out data-inspect/pjsk musicTags gameCharacters \\
+  uv run --group pjsk python -I scripts/pjsk_fetch.py master --out data-inspect/pjsk musics musicTags gameCharacters \\
       gameCharacterUnits unitProfiles
 
 Usage:
@@ -28,6 +30,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import datetime
 import json
 from pathlib import Path
 
@@ -55,6 +58,8 @@ def main() -> None:
         if t["musicTag"] != "all":
             tags.setdefault(t["musicId"], []).append(unit_index[tag_unit[t["musicTag"]]])
     character_units = {c["id"]: c for c in master("gameCharacterUnits")}
+    musics = {m["id"]: m for m in master("musics")}
+    day = lambda ms: datetime.datetime.fromtimestamp(ms / 1000, datetime.timezone.utc).strftime("%Y-%m-%d") if ms else None
     names = {c["id"]: [f"{c['givenName']} {c.get('firstName', '')}".strip(), unit_index[c["unit"]]] for c in master("gameCharacters")}
     files = sorted((args.store / "pjsk" / "mv").glob("*/mv.json"))
     if not files:
@@ -72,10 +77,12 @@ def main() -> None:
             d = [character_units[p["id"]]["gameCharacterId"], unit_index[character_units[p["id"]]["unit"]]]
             if d not in dancers:
                 dancers.append(d)
-        mvs.append([mv["id"], name, title if title and title != name else None, round(mv["duration"]), dancers, tags.get(mv["id"], [])])
+        m = musics.get(mv["id"], {})
+        mvs.append([mv["id"], name, title if title and title != name else None, round(mv["duration"]), dancers, tags.get(mv["id"], []),
+                    day(m.get("publishedAt")), m.get("lyricist") or None, m.get("composer") or None, m.get("arranger") or None])
     mvs.sort(key=lambda m: m[0])
     characters = {c: names[c] for c in sorted({d[0] for m in mvs for d in m[4]})}
-    index = {"format": "pjsk-mv-index/2", "units": units, "characters": characters, "mvs": mvs}
+    index = {"format": "pjsk-mv-index/3", "units": units, "characters": characters, "mvs": mvs}
     out = args.out or args.store / "pjsk" / "mv" / "index.json"
     out.write_text(json.dumps(index, ensure_ascii=False, separators=(",", ":")) + "\n", encoding="utf-8")
     print(f"{out}: {len(mvs)} MVs ({cutins} cut-ins left out)")
