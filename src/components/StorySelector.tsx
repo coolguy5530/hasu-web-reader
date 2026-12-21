@@ -1,9 +1,11 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { BookOpen, ChevronUp, ChevronsLeft, ChevronsRight, Lock, Play } from "lucide-react";
-import { assetUrl, dataUrl } from "../remoteAssets";
-import { StoryIndex, StoryIndexSeries } from "../types/storyIndex";
+import { assetUrl } from "../remoteAssets";
+import type { StoryIndex, StoryIndexPart, StoryIndexSeries } from "../types/storyIndex";
 import type { EpisodeSummary } from "../types/scenario";
 import type { LibraryV1 } from "../readerLibrary";
+import { cachedStoryIndex, cachedStoryLives, livesByPart, loadStoryIndex, loadStoryLives, type StoryLive } from "../storyTimeline";
+import { jstDate, liveLink } from "../live/format";
 import { EpisodeTimeline, PartTimeline } from "./EpisodeTimeline";
 import { FOCUS, FOCUS_INSET } from "./readerFocus";
 import { scrollCarouselTo } from "./scrollCarousel";
@@ -17,49 +19,45 @@ import { scrollCarouselTo } from "./scrollCarousel";
  *    selected series' parts as a horizontal timeline (PartTimeline: thumbnail above each node,
  *    PART n below, locked overlay)
  *  - chapters: a grid of wide chapter cards, then their parts
- * Data: public/data/story_index.json (scripts/build_story_index.py). A part is readable when the
- * reader's catalog has it; the others are shown locked, the way the game shows parts that aren't
- * released yet. If the index can't be loaded, the catalog's episodes are listed instead.
+ *  - the Fes×LIVEs among them, in the order they happened (src/storyTimeline.ts: each after the last
+ *    part that had opened before it was streamed): a card of its own in the monthly carousel after
+ *    the chapter it fell in, and a stop on that chapter's timeline between the parts it came between
+ * Data: public/data/story_index.json (scripts/build_story_index.py) and story_lives.json
+ * (scripts/build_story_lives.py). A part is readable when the reader's catalog has it (or, without a
+ * catalog, when the index says it's compiled); the others are shown locked, the way the game shows
+ * parts that aren't released yet. If the index can't be loaded, the catalog's episodes are listed instead.
  * Its colours and fonts stay the reader's own, closer to the game's (the user, 2026-12-16; docs/ui.md).
+ *
+ * Two variants, one design: `drawer` (the reader's, sliding down under its header) and `inline` (the front page's
+ * Story tab: the same panel in the page, full width, each part a link to the reader; the user, 2026-12-20).
  */
 
-let cachedIndex: StoryIndex | null = null;
-let indexPromise: Promise<StoryIndex> | null = null;
-function loadStoryIndex(): Promise<StoryIndex> {
-  if (cachedIndex) return Promise.resolve(cachedIndex);
-  if (!indexPromise) {
-    indexPromise = fetch(dataUrl("story_index.json"))
-      .then((r) => {
-        if (!r.ok) throw new Error(`story_index.json: HTTP ${r.status}`);
-        return r.json() as Promise<StoryIndex>;
-      })
-      .then((d) => {
-        cachedIndex = d;
-        return d;
-      });
-    indexPromise.catch(() => {
-      indexPromise = null;
-    });
-  }
-  return indexPromise;
-}
-
 interface StorySelectorProps {
-  open: boolean;
+  /** "drawer": the reader's slide-down menu; "inline": in the page (the front page's Story tab) */
+  variant?: "drawer" | "inline";
+  /** the drawer's open state (an inline panel is always open) */
+  open?: boolean;
   /** the story being read, focused when the selector opens */
   currentScriptId: string | null;
-  onSelect: (scriptId: string) => void;
-  onClose: () => void;
+  onSelect?: (scriptId: string) => void;
+  onClose?: () => void;
   /** e.g. prewarm a readable part's assets on hover */
   onHoverPart?: (scriptId: string) => void;
-  /** the reader's compiled episodes: what's readable, and each part's length */
-  catalog: EpisodeSummary[];
+  /** the reader's compiled episodes: what's readable, and each part's length (the front page has none) */
+  catalog?: EpisodeSummary[];
+  /** story_index.json from the page, which loads it (null while it's coming) and says if it fails: one request, one
+   * message. Left out (the reader), the selector loads it itself */
+  index?: StoryIndex | null;
+  /** links instead of buttons for the parts (inline: the reader's link for each part) */
+  partHref?: (part: StoryIndexPart) => string;
   /** bookmarks and reading progress, marked on each part */
   library: LibraryV1;
-  formatDuration: (sec: number) => string;
+  formatDuration?: (sec: number) => string;
   /** extra links for the top bar (credits, watch order) */
   headerExtras?: React.ReactNode;
 }
+
+const NO_CATALOG: EpisodeSummary[] = [];
 
 const readableCount = (s: StoryIndexSeries, readable: Set<string>) =>
   s.parts.filter((p) => readable.has(p.scriptId)).length;
@@ -83,34 +81,63 @@ function StateMark({ series, readable }: { series: StoryIndexSeries; readable: S
 }
 
 export const StorySelector: React.FC<StorySelectorProps> = ({
-  open,
+  variant = "drawer",
+  open: openProp = false,
   currentScriptId,
   onSelect,
-  onClose,
+  onClose = () => {},
   onHoverPart,
   catalog,
+  index: indexProp,
+  partHref,
   library,
   formatDuration,
   headerExtras,
 }) => {
-  const byScript = useMemo(() => new Map(catalog.map((ep) => [ep.scriptId, ep])), [catalog]);
-  const readable = useMemo(() => new Set(byScript.keys()), [byScript]);
-  const [index, setIndex] = useState<StoryIndex | null>(() => cachedIndex);
+  const inline = variant === "inline";
+  const open = inline || openProp;
+  const byScript = useMemo(() => new Map((catalog ?? NO_CATALOG).map((ep) => [ep.scriptId, ep])), [catalog]);
+  const [loadedIndex, setIndex] = useState<StoryIndex | null>(() => cachedStoryIndex());
+  const pageLoadsIndex = indexProp !== undefined;
+  const index = pageLoadsIndex ? indexProp : loadedIndex;
+  // what opens: the catalog's parts in the reader; on the front page (no catalog), the parts the index says are compiled
+  const readable = useMemo(
+    () =>
+      catalog
+        ? new Set(byScript.keys())
+        : new Set(index?.series.flatMap((s) => s.parts.filter((p) => p.available).map((p) => p.scriptId)) ?? []),
+    [catalog, byScript, index]
+  );
+  // the Fes×LIVEs in the timeline (story_lives.json; without it the menu shows the chapters only)
+  const [lives, setLives] = useState<StoryLive[] | null>(() => cachedStoryLives());
+  const livesAfter = useMemo(() => livesByPart(lives), [lives]);
+  useEffect(() => {
+    if (lives || !open) return;
+    let live = true;
+    loadStoryLives().then(
+      (d) => live && setLives(d),
+      (e) => console.warn(e)
+    );
+    return () => {
+      live = false;
+    };
+  }, [lives, open]);
   const [error, setError] = useState<string | null>(null);
   const [segment, setSegment] = useState(0);
   const [year, setYear] = useState<number | null>(null);
   const [seriesId, setSeriesId] = useState<number | null>(null);
-  const cardRefs = useRef(new Map<number, HTMLButtonElement>());
+  const cardRefs = useRef(new Map<number, HTMLElement>());
   const carouselRef = useRef<HTMLDivElement>(null);
 
   // Keep mounted through the slide-up exit transition so closing animates smoothly instead of snapping out.
   const [mounted, setMounted] = useState(open);
-  const [entered, setEntered] = useState(false);
+  const [entered, setEntered] = useState(inline);
   if (open && !mounted) {
     setMounted(true);
   }
 
   useEffect(() => {
+    if (inline) return;
     if (open) {
       let raf2 = 0;
       const raf1 = window.requestAnimationFrame(() => {
@@ -126,11 +153,11 @@ export const StorySelector: React.FC<StorySelectorProps> = ({
     setEntered(false);
     const timer = window.setTimeout(() => setMounted(false), 280);
     return () => window.clearTimeout(timer);
-  }, [open]);
+  }, [open, inline]);
 
   // Warm story_index.json in the background so the first slide-down already has its full height.
   useEffect(() => {
-    if (index) return;
+    if (index || pageLoadsIndex) return;
     const timer = window.setTimeout(() => {
       loadStoryIndex().then(
         (d) => setIndex(d),
@@ -138,10 +165,10 @@ export const StorySelector: React.FC<StorySelectorProps> = ({
       );
     }, 300);
     return () => window.clearTimeout(timer);
-  }, [index]);
+  }, [index, pageLoadsIndex]);
 
   useEffect(() => {
-    if (!open || index) return;
+    if (!open || index || pageLoadsIndex) return;
     setError(null); // a retry (reopening after a failed load) starts clean
     loadStoryIndex().then(
       (d) => {
@@ -150,7 +177,7 @@ export const StorySelector: React.FC<StorySelectorProps> = ({
       },
       (e) => setError(String(e))
     );
-  }, [open, index]);
+  }, [open, index, pageLoadsIndex]);
 
   const currentSeries = useMemo(
     () => index?.series.find((s) => s.parts.some((p) => p.scriptId === currentScriptId)) ?? null,
@@ -168,7 +195,7 @@ export const StorySelector: React.FC<StorySelectorProps> = ({
     if (!open || !index) return;
     focusSeries(currentSeries ?? index.series.find((s) => readableCount(s, readable) > 0) ?? index.series[0]);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, index]);
+  }, [open, index, inline && currentSeries?.id]);
 
   const shown = useMemo(
     () => (index ? index.series.filter((s) => s.segment === segment && (segment !== 0 || s.fiscalYear === year)) : []),
@@ -179,15 +206,18 @@ export const StorySelector: React.FC<StorySelectorProps> = ({
   // Center the selected monthly card inside the horizontal carousel only (never scrolling the page).
   // While the drawer is still sliding in, jump there; once it's in view, scroll smoothly. The
   // cards' widths animate when the selection changes, so centre again once they've settled.
+  // (inline, there's no slide: the first centring jumps, so the page doesn't load with the row gliding)
   const enteredRef = useRef(entered);
   enteredRef.current = entered;
+  const centred = useRef(false);
   useLayoutEffect(() => {
     if (!open || !selected) return;
     const carousel = carouselRef.current;
     const card = cardRefs.current.get(selected.id);
     if (!carousel || !card) return;
-    const center = () => scrollCarouselTo(carousel, card, "center", enteredRef.current);
+    const center = () => scrollCarouselTo(carousel, card, "center", enteredRef.current && centred.current);
     center();
+    centred.current = true;
     const onTransitionEnd = (e: TransitionEvent) => {
       if (e.target === card && e.propertyName === "width") center();
     };
@@ -204,6 +234,7 @@ export const StorySelector: React.FC<StorySelectorProps> = ({
   const dialogRef = useRef<HTMLDivElement>(null);
   const openerRef = useRef<HTMLElement | null>(null);
   useLayoutEffect(() => {
+    if (inline) return;
     const dialogEl = dialogRef.current;
     if (open) {
       openerRef.current = document.activeElement as HTMLElement | null;
@@ -231,12 +262,12 @@ export const StorySelector: React.FC<StorySelectorProps> = ({
       if (dialogEl.contains(document.activeElement)) (document.activeElement as HTMLElement).blur();
     }
     if (wrapperRef.current) wrapperRef.current.inert = true;
-  }, [open]);
+  }, [open, inline]);
 
   // The page behind the drawer doesn't scroll while it's open. Where scrollbars take up space,
   // pad for the hidden one so the reader (and the stage) don't shift sideways.
   useEffect(() => {
-    if (!open) return;
+    if (!open || inline) return;
     const { overflow, paddingRight } = document.body.style;
     const scrollbar = window.innerWidth - document.documentElement.clientWidth;
     document.body.style.overflow = "hidden";
@@ -245,14 +276,14 @@ export const StorySelector: React.FC<StorySelectorProps> = ({
       document.body.style.overflow = overflow;
       document.body.style.paddingRight = paddingRight;
     };
-  }, [open]);
+  }, [open, inline]);
 
   // Esc closes; ←/→ move between series; Tab cycles within the drawer. Handled in capture phase so
   // the reader behind the sheet doesn't also advance its lines.
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
   useEffect(() => {
-    if (!open) return;
+    if (!open || inline) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Tab" && dialogRef.current) {
         const focusables = Array.from(
@@ -299,7 +330,7 @@ export const StorySelector: React.FC<StorySelectorProps> = ({
     };
     window.addEventListener("keydown", onKey, { capture: true });
     return () => window.removeEventListener("keydown", onKey, { capture: true });
-  }, [open, shown, selected]);
+  }, [open, inline, shown, selected]);
 
   if (!mounted) return null;
 
@@ -314,6 +345,300 @@ export const StorySelector: React.FC<StorySelectorProps> = ({
   const selectedTitleEn =
     selected?.titleEn ?? selected?.parts.map((p) => byScript.get(p.scriptId)?.seriesTitleEn).find(Boolean) ?? null;
   const readableParts = index?.series.reduce((n, s) => n + readableCount(s, readable), 0) ?? 0;
+
+  // header: 活動記録, the segments, the count
+  const header = (
+    <div className={`shrink-0 border-b border-slate-800/80 bg-[#0c1422]/90 px-3 py-2.5 lg:px-6 ${inline ? "rounded-t-2xl" : ""}`}>
+      <div className="mx-auto flex w-full max-w-5xl flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-3">
+          <BookOpen className="h-4 w-4 text-action" />
+          <div className="flex items-baseline gap-2">
+            <span className="text-sm font-medium text-white">活動記録</span>
+            <span className="text-[10px] uppercase tracking-wider text-slate-400">Activity Records</span>
+          </div>
+          <div className="inline-flex rounded-full border border-slate-700 p-0.5" role="tablist">
+            {(index?.segments ?? []).map((seg) => (
+              <button
+                key={seg.id}
+                type="button"
+                role="tab"
+                aria-selected={segment === seg.id}
+                onClick={() => {
+                  setSegment(seg.id);
+                  const first = index?.series.find(
+                    (s) => s.segment === seg.id && (seg.id !== 0 || s.fiscalYear === year)
+                  );
+                  setSeriesId(first?.id ?? null);
+                }}
+                className={`rounded-full px-3 py-1 text-xs font-medium transition ${FOCUS} ${
+                  segment === seg.id ? "bg-action-gradient text-white" : "text-slate-300 hover:text-white"
+                }`}
+              >
+                {seg.label}
+              </button>
+            ))}
+          </div>
+          {index && (
+            <span className="hidden md:inline text-[11px] text-slate-500">
+              {readableParts} of {totalParts} parts in the reader
+            </span>
+          )}
+        </div>
+        {headerExtras && <div className="flex items-center gap-3.5">{headerExtras}</div>}
+      </div>
+    </div>
+  );
+  // the body (the drawer scrolls it)
+  const body = (
+    <div className={inline ? "" : "flex-1 overflow-y-auto overscroll-contain"}>
+      {error && (
+        <div className="mx-auto w-full max-w-5xl px-4 py-3.5 sm:px-6">
+          <div className="mb-3 text-sm text-rose-300">
+            Couldn't load the story list ({error}){catalog ? "; showing the episodes in the reader." : "."}
+          </div>
+          {catalog && (
+            <EpisodeTimeline
+              series={[]}
+              catalog={catalog}
+              activeScriptId={currentScriptId}
+              library={library}
+              onSelect={(ep) => onSelect?.(ep.scriptId)}
+              onPrewarm={(ep) => onHoverPart?.(ep.scriptId)}
+              formatDuration={formatDuration ?? (() => "")}
+            />
+          )}
+        </div>
+      )}
+      {!index && !error && (
+        <div className="mx-auto w-full max-w-5xl px-4 py-6 text-sm text-slate-400 sm:px-6">Loading chapters…</div>
+      )}
+
+      {index && (
+        <div className="mx-auto flex w-full max-w-5xl flex-col gap-3.5 px-4 py-3.5 sm:px-6">
+          {segment === 0 && (
+            <>
+              {/* year carousel */}
+              <div className="flex flex-wrap items-center justify-center gap-2">
+                {/* « years » stay on one row (Now reading may wrap below): below 375 px the years are tighter
+                    and the lines between them give way, so the row fits a 320 px phone */}
+                <div className="flex min-w-0 max-w-full items-center gap-2">
+                  <button
+                    type="button"
+                    aria-label="Oldest year"
+                    disabled={yearIdx <= 0}
+                    onClick={() => selectYear(years[0].fiscalYear)}
+                    className={`shrink-0 rounded-full p-1 text-slate-400 transition hover:text-white disabled:opacity-30 ${FOCUS}`}
+                  >
+                    <ChevronsLeft className="h-4 w-4" />
+                  </button>
+                  <div className="flex min-w-0 items-center">
+                    {years.map((y, i) => (
+                      <React.Fragment key={y.fiscalYear}>
+                        {i > 0 && <span aria-hidden="true" className="h-px w-3 min-w-0.5 shrink sm:w-6 bg-slate-700" />}
+                        <button
+                          type="button"
+                          onClick={() => selectYear(y.fiscalYear)}
+                          aria-pressed={y.fiscalYear === year}
+                          className={`shrink-0 whitespace-nowrap rounded-full px-2 py-1 text-xs font-medium transition xs:px-3 sm:text-sm ${FOCUS} ${
+                            y.fiscalYear === year
+                              ? "bg-action-gradient text-white shadow-[0_0_12px_var(--tw-shadow-color)] shadow-action/35"
+                              : "border border-slate-700 text-slate-300 hover:border-slate-500 hover:text-white"
+                          }`}
+                        >
+                          {y.yearText}
+                        </button>
+                      </React.Fragment>
+                    ))}
+                  </div>
+                  <button
+                    type="button"
+                    aria-label="Latest year"
+                    disabled={yearIdx === years.length - 1}
+                    onClick={() => selectYear(years[years.length - 1].fiscalYear)}
+                    className={`shrink-0 rounded-full p-1 text-slate-400 transition hover:text-white disabled:opacity-30 ${FOCUS}`}
+                  >
+                    <ChevronsRight className="h-4 w-4" />
+                  </button>
+                </div>
+                {currentSeries && (
+                  <button
+                    type="button"
+                    onClick={() => focusSeries(currentSeries)}
+                    className={`ml-1 rounded-full border border-slate-700 px-2.5 py-1 text-[11px] font-medium text-slate-300 transition hover:border-action hover:text-white ${FOCUS}`}
+                  >
+                    Now reading
+                  </button>
+                )}
+              </div>
+
+              {/* monthly series carousel */}
+              <div
+                ref={carouselRef}
+                className="relative -mx-4 flex snap-x snap-mandatory items-end gap-2.5 overflow-x-auto px-4 pb-1.5 sm:-mx-6 sm:px-6"
+              >
+                {shown.map((s) => {
+                  const isSel = s.id === selected?.id;
+                  // the Fes×LIVEs streamed while this chapter was coming out (or just after it), after its card
+                  const livesHere = s.parts.flatMap((p) => livesAfter.get(p.scriptId) ?? []);
+                  return (
+                    <React.Fragment key={s.id}>
+                    <button
+                      ref={(el) => {
+                        if (el) cardRefs.current.set(s.id, el);
+                        else cardRefs.current.delete(s.id);
+                      }}
+                      type="button"
+                      onClick={() => setSeriesId(s.id)}
+                      aria-pressed={isSel}
+                      // only width, opacity and colours animate (the width settles the centring), not the focus ring
+                      className={`relative shrink-0 snap-center overflow-hidden rounded-2xl border text-left transition-[width,opacity,border-color,box-shadow] duration-300 ${FOCUS_INSET} ${
+                        isSel
+                          ? "w-32 sm:w-36 border-action shadow-[0_0_0_2px_var(--tw-shadow-color)] shadow-action/30"
+                          : "w-24 sm:w-28 border-slate-700/70 opacity-70 hover:opacity-100"
+                      }`}
+                      style={{ aspectRatio: "657 / 1115" }}
+                    >
+                      {s.card && (
+                        <img
+                          src={assetUrl(s.card)}
+                          alt=""
+                          loading="lazy"
+                          className="absolute inset-0 h-full w-full object-cover"
+                        />
+                      )}
+                      <div className="absolute inset-x-0 top-0 flex items-start justify-between bg-gradient-to-b from-black/65 to-transparent p-1.5 sm:p-2">
+                        <div className="leading-tight">
+                          <div className="text-[10px] font-medium tracking-wider text-white/80">{s.yearText}</div>
+                          <div className="text-xs sm:text-sm font-medium text-white">{s.monthText}</div>
+                        </div>
+                        <StateMark series={s} readable={readable} />
+                      </div>
+                      <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 via-black/60 to-transparent p-1.5 pt-5 sm:p-2 sm:pt-6">
+                        <div
+                          className={`font-medium leading-snug text-white line-clamp-2 ${
+                            isSel ? "text-xs" : "text-[10px] sm:text-[11px]"
+                          }`}
+                        >
+                          {s.title}
+                        </div>
+                        <div className="mt-0.5 text-[10px] text-slate-300">{s.parts.length} parts</div>
+                      </div>
+                    </button>
+                    {livesHere.map((l) => (
+                      <LiveCard key={l.archiveId} live={l} />
+                    ))}
+                    </React.Fragment>
+                  );
+                })}
+              </div>
+            </>
+          )}
+
+          {segment !== 0 && (
+            /* chapter list (the game's second segment): wide chapter cards */
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 md:grid-cols-3">
+              {shown.map((s) => {
+                const isSel = s.id === selected?.id;
+                return (
+                  <button
+                    key={s.id}
+                    type="button"
+                    onClick={() => setSeriesId(s.id)}
+                    aria-pressed={isSel}
+                    className={`relative overflow-hidden rounded-2xl border text-left transition ${FOCUS_INSET} ${
+                      isSel
+                        ? "border-action shadow-[0_0_0_2px_var(--tw-shadow-color)] shadow-action/30"
+                        : "border-slate-700/70 opacity-80 hover:opacity-100"
+                    }`}
+                    style={{ aspectRatio: "1000 / 380" }}
+                  >
+                    {s.card && (
+                      <img
+                        src={assetUrl(s.card)}
+                        alt=""
+                        loading="lazy"
+                        className="absolute inset-0 h-full w-full object-cover"
+                      />
+                    )}
+                    <div className="absolute inset-x-0 bottom-0 flex items-end justify-between gap-2 bg-gradient-to-t from-black/85 to-transparent p-2.5 pt-7">
+                      <div className="leading-tight">
+                        <div className="text-[10px] font-medium tracking-wider text-white/80">{s.monthText}</div>
+                        <div className="text-xs sm:text-sm font-medium text-white">{s.title}</div>
+                      </div>
+                      <StateMark series={s} readable={readable} />
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          {/* selected series: synopsis, then its parts as a timeline */}
+          {selected && (
+            <section className="flex flex-col gap-3">
+              <div>
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5">
+                  <span className="text-xs font-medium text-action">
+                    {[selected.yearText, selected.monthText].filter(Boolean).join(" · ")}
+                  </span>
+                  <span className="text-[11px] text-slate-500">
+                    {readableCount(selected, readable)} of {selected.parts.length} parts in the reader
+                  </span>
+                </div>
+                <h3 className="mt-0.5 text-base sm:text-lg font-medium text-white">
+                  {selected.title}
+                  {selectedTitleEn && (
+                    <span className="ml-2 text-xs sm:text-sm font-medium text-slate-300">{selectedTitleEn}</span>
+                  )}
+                </h3>
+                <p className="mt-1 text-xs sm:text-[13px] leading-relaxed text-slate-300">{selected.description}</p>
+                {selected.descriptionEn && (
+                  <p className="mt-0.5 text-xs leading-relaxed text-slate-400">{selected.descriptionEn}</p>
+                )}
+              </div>
+              <PartTimeline
+                series={selected}
+                readable={readable}
+                catalogByScript={catalog ? byScript : undefined}
+                activeScriptId={currentScriptId}
+                library={library}
+                onSelect={onSelect}
+                onPrewarm={onHoverPart}
+                hrefFor={partHref}
+                formatDuration={formatDuration}
+                lives={segment === 0 ? livesAfter : undefined}
+              />
+            </section>
+          )}
+        </div>
+      )}
+    </div>
+  );
+
+  if (inline)
+    return (
+      // the reader's own colours on the front page in either of its modes (data-theme="dark" brings the dark tokens back
+      // inside its light mode); ←/→ step through the chapters while focus is in it
+      <section
+        data-theme="dark"
+        aria-label="Activity records"
+        onKeyDown={(e) => {
+          if (e.metaKey || e.ctrlKey || e.altKey || (e.key !== "ArrowLeft" && e.key !== "ArrowRight")) return;
+          const t = e.target as HTMLElement;
+          if (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)) return;
+          const i = shown.findIndex((x) => x.id === selected?.id);
+          const next = shown[i + (e.key === "ArrowRight" ? 1 : -1)];
+          if (next) {
+            e.preventDefault();
+            setSeriesId(next.id);
+          }
+        }}
+        className="flex flex-col border-y border-slate-700/80 bg-[#0a1019] text-slate-100 md:rounded-2xl md:border"
+      >
+        {header}
+        {body}
+      </section>
+    );
 
   return (
     <div
@@ -344,260 +669,8 @@ export const StorySelector: React.FC<StorySelectorProps> = ({
             : "-translate-y-full duration-[240ms] ease-[cubic-bezier(0.4,0,0.2,1)]"
         }`}
       >
-        {/* Drawer header */}
-        <div className="shrink-0 border-b border-slate-800/80 bg-[#0c1422]/90 px-3 py-2.5 lg:px-6">
-          <div className="mx-auto flex w-full max-w-5xl flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-3">
-              <BookOpen className="h-4 w-4 text-action" />
-              <div className="flex items-baseline gap-2">
-                <span className="text-sm font-medium text-white">活動記録</span>
-                <span className="text-[10px] uppercase tracking-wider text-slate-400">Activity Records</span>
-              </div>
-              <div className="inline-flex rounded-full border border-slate-700 p-0.5" role="tablist">
-                {(index?.segments ?? []).map((seg) => (
-                  <button
-                    key={seg.id}
-                    type="button"
-                    role="tab"
-                    aria-selected={segment === seg.id}
-                    onClick={() => {
-                      setSegment(seg.id);
-                      const first = index?.series.find(
-                        (s) => s.segment === seg.id && (seg.id !== 0 || s.fiscalYear === year)
-                      );
-                      setSeriesId(first?.id ?? null);
-                    }}
-                    className={`rounded-full px-3 py-1 text-xs font-medium transition ${FOCUS} ${
-                      segment === seg.id ? "bg-action-gradient text-white" : "text-slate-300 hover:text-white"
-                    }`}
-                  >
-                    {seg.label}
-                  </button>
-                ))}
-              </div>
-              {index && (
-                <span className="hidden md:inline text-[11px] text-slate-500">
-                  {readableParts} of {totalParts} parts in the reader
-                </span>
-              )}
-            </div>
-            {headerExtras && <div className="flex items-center gap-3.5">{headerExtras}</div>}
-          </div>
-        </div>
-
-        {/* Scrollable drawer body */}
-        <div className="flex-1 overflow-y-auto overscroll-contain">
-          {error && (
-            <div className="mx-auto w-full max-w-5xl px-4 py-3.5 sm:px-6">
-              <div className="mb-3 text-sm text-rose-300">
-                Couldn't load the story list ({error}); showing the episodes in the reader.
-              </div>
-              <EpisodeTimeline
-                series={[]}
-                catalog={catalog}
-                activeScriptId={currentScriptId}
-                library={library}
-                onSelect={(ep) => onSelect(ep.scriptId)}
-                onPrewarm={(ep) => onHoverPart?.(ep.scriptId)}
-                formatDuration={formatDuration}
-              />
-            </div>
-          )}
-          {!index && !error && (
-            <div className="mx-auto w-full max-w-5xl px-4 py-6 text-sm text-slate-400 sm:px-6">Loading chapters…</div>
-          )}
-
-          {index && (
-            <div className="mx-auto flex w-full max-w-5xl flex-col gap-3.5 px-4 py-3.5 sm:px-6">
-              {segment === 0 && (
-                <>
-                  {/* year carousel */}
-                  <div className="flex flex-wrap items-center justify-center gap-2">
-                    {/* « years » stay on one row (Now reading may wrap below): below 375 px the years are tighter
-                        and the lines between them give way, so the row fits a 320 px phone */}
-                    <div className="flex min-w-0 max-w-full items-center gap-2">
-                      <button
-                        type="button"
-                        aria-label="Oldest year"
-                        disabled={yearIdx <= 0}
-                        onClick={() => selectYear(years[0].fiscalYear)}
-                        className={`shrink-0 rounded-full p-1 text-slate-400 transition hover:text-white disabled:opacity-30 ${FOCUS}`}
-                      >
-                        <ChevronsLeft className="h-4 w-4" />
-                      </button>
-                      <div className="flex min-w-0 items-center">
-                        {years.map((y, i) => (
-                          <React.Fragment key={y.fiscalYear}>
-                            {i > 0 && <span aria-hidden="true" className="h-px w-3 min-w-0.5 shrink sm:w-6 bg-slate-700" />}
-                            <button
-                              type="button"
-                              onClick={() => selectYear(y.fiscalYear)}
-                              aria-pressed={y.fiscalYear === year}
-                              className={`shrink-0 whitespace-nowrap rounded-full px-2 py-1 text-xs font-medium transition xs:px-3 sm:text-sm ${FOCUS} ${
-                                y.fiscalYear === year
-                                  ? "bg-action-gradient text-white shadow-[0_0_12px_var(--tw-shadow-color)] shadow-action/35"
-                                  : "border border-slate-700 text-slate-300 hover:border-slate-500 hover:text-white"
-                              }`}
-                            >
-                              {y.yearText}
-                            </button>
-                          </React.Fragment>
-                        ))}
-                      </div>
-                      <button
-                        type="button"
-                        aria-label="Latest year"
-                        disabled={yearIdx === years.length - 1}
-                        onClick={() => selectYear(years[years.length - 1].fiscalYear)}
-                        className={`shrink-0 rounded-full p-1 text-slate-400 transition hover:text-white disabled:opacity-30 ${FOCUS}`}
-                      >
-                        <ChevronsRight className="h-4 w-4" />
-                      </button>
-                    </div>
-                    {currentSeries && (
-                      <button
-                        type="button"
-                        onClick={() => focusSeries(currentSeries)}
-                        className={`ml-1 rounded-full border border-slate-700 px-2.5 py-1 text-[11px] font-medium text-slate-300 transition hover:border-action hover:text-white ${FOCUS}`}
-                      >
-                        Now reading
-                      </button>
-                    )}
-                  </div>
-
-                  {/* monthly series carousel */}
-                  <div
-                    ref={carouselRef}
-                    className="relative -mx-4 flex snap-x snap-mandatory items-end gap-2.5 overflow-x-auto px-4 pb-1.5 sm:-mx-6 sm:px-6"
-                  >
-                    {shown.map((s) => {
-                      const isSel = s.id === selected?.id;
-                      return (
-                        <button
-                          key={s.id}
-                          ref={(el) => {
-                            if (el) cardRefs.current.set(s.id, el);
-                            else cardRefs.current.delete(s.id);
-                          }}
-                          type="button"
-                          onClick={() => setSeriesId(s.id)}
-                          aria-pressed={isSel}
-                          // only width, opacity and colours animate (the width settles the centring), not the focus ring
-                          className={`relative shrink-0 snap-center overflow-hidden rounded-2xl border text-left transition-[width,opacity,border-color,box-shadow] duration-300 ${FOCUS_INSET} ${
-                            isSel
-                              ? "w-32 sm:w-36 border-action shadow-[0_0_0_2px_var(--tw-shadow-color)] shadow-action/30"
-                              : "w-24 sm:w-28 border-slate-700/70 opacity-70 hover:opacity-100"
-                          }`}
-                          style={{ aspectRatio: "657 / 1115" }}
-                        >
-                          {s.card && (
-                            <img
-                              src={assetUrl(s.card)}
-                              alt=""
-                              loading="lazy"
-                              className="absolute inset-0 h-full w-full object-cover"
-                            />
-                          )}
-                          <div className="absolute inset-x-0 top-0 flex items-start justify-between bg-gradient-to-b from-black/65 to-transparent p-1.5 sm:p-2">
-                            <div className="leading-tight">
-                              <div className="text-[10px] font-medium tracking-wider text-white/80">{s.yearText}</div>
-                              <div className="text-xs sm:text-sm font-medium text-white">{s.monthText}</div>
-                            </div>
-                            <StateMark series={s} readable={readable} />
-                          </div>
-                          <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 via-black/60 to-transparent p-1.5 pt-5 sm:p-2 sm:pt-6">
-                            <div
-                              className={`font-medium leading-snug text-white line-clamp-2 ${
-                                isSel ? "text-xs" : "text-[10px] sm:text-[11px]"
-                              }`}
-                            >
-                              {s.title}
-                            </div>
-                            <div className="mt-0.5 text-[10px] text-slate-300">{s.parts.length} parts</div>
-                          </div>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </>
-              )}
-
-              {segment !== 0 && (
-                /* chapter list (the game's second segment): wide chapter cards */
-                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 md:grid-cols-3">
-                  {shown.map((s) => {
-                    const isSel = s.id === selected?.id;
-                    return (
-                      <button
-                        key={s.id}
-                        type="button"
-                        onClick={() => setSeriesId(s.id)}
-                        aria-pressed={isSel}
-                        className={`relative overflow-hidden rounded-2xl border text-left transition ${FOCUS_INSET} ${
-                          isSel
-                            ? "border-action shadow-[0_0_0_2px_var(--tw-shadow-color)] shadow-action/30"
-                            : "border-slate-700/70 opacity-80 hover:opacity-100"
-                        }`}
-                        style={{ aspectRatio: "1000 / 380" }}
-                      >
-                        {s.card && (
-                          <img
-                            src={assetUrl(s.card)}
-                            alt=""
-                            loading="lazy"
-                            className="absolute inset-0 h-full w-full object-cover"
-                          />
-                        )}
-                        <div className="absolute inset-x-0 bottom-0 flex items-end justify-between gap-2 bg-gradient-to-t from-black/85 to-transparent p-2.5 pt-7">
-                          <div className="leading-tight">
-                            <div className="text-[10px] font-medium tracking-wider text-white/80">{s.monthText}</div>
-                            <div className="text-xs sm:text-sm font-medium text-white">{s.title}</div>
-                          </div>
-                          <StateMark series={s} readable={readable} />
-                        </div>
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-
-              {/* selected series: synopsis, then its parts as a timeline */}
-              {selected && (
-                <section className="flex flex-col gap-3">
-                  <div>
-                    <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5">
-                      <span className="text-xs font-medium text-action">
-                        {[selected.yearText, selected.monthText].filter(Boolean).join(" · ")}
-                      </span>
-                      <span className="text-[11px] text-slate-500">
-                        {readableCount(selected, readable)} of {selected.parts.length} parts in the reader
-                      </span>
-                    </div>
-                    <h3 className="mt-0.5 text-base sm:text-lg font-medium text-white">
-                      {selected.title}
-                      {selectedTitleEn && (
-                        <span className="ml-2 text-xs sm:text-sm font-medium text-slate-300">{selectedTitleEn}</span>
-                      )}
-                    </h3>
-                    <p className="mt-1 text-xs sm:text-[13px] leading-relaxed text-slate-300">{selected.description}</p>
-                    {selected.descriptionEn && (
-                      <p className="mt-0.5 text-xs leading-relaxed text-slate-400">{selected.descriptionEn}</p>
-                    )}
-                  </div>
-                  <PartTimeline
-                    series={selected}
-                    catalogByScript={byScript}
-                    activeScriptId={currentScriptId}
-                    library={library}
-                    onSelect={(ep) => onSelect(ep.scriptId)}
-                    onPrewarm={(ep) => onHoverPart?.(ep.scriptId)}
-                    formatDuration={formatDuration}
-                  />
-                </section>
-              )}
-            </div>
-          )}
-        </div>
+        {header}
+        {body}
 
         {/* Bottom drawer collapse handle */}
         <button
@@ -614,3 +687,41 @@ export const StorySelector: React.FC<StorySelectorProps> = ({
     </div>
   );
 };
+
+/**
+ * A Fes×LIVE in the monthly carousel, after the chapter it was streamed in: as tall as a chapter's card, the archive's
+ * thumbnail (16:9, its date in the frame), "Fes×LIVE" and its name. Opens the live in the 3D viewer; the lives the
+ * viewer doesn't have are shown locked, as the parts the reader doesn't have are.
+ */
+function LiveCard({ live }: { live: StoryLive }) {
+  const open = !!live.viewer;
+  const Tag = open ? "a" : "div";
+  return (
+    <Tag
+      {...(open ? { href: liveLink(live.viewer!) } : { "aria-disabled": true })}
+      title={open ? `${live.name}: watch in the 3D viewer` : `${live.name}: not in the 3D viewer`}
+      className={`relative flex h-[163px] w-32 shrink-0 snap-center flex-col gap-1.5 overflow-hidden rounded-2xl border p-1.5 text-left transition sm:h-[190px] sm:w-36 sm:p-2 ${FOCUS_INSET} ${
+        open ? "border-action/40 bg-[#101a2b] hover:border-action" : "cursor-not-allowed border-slate-800 bg-[#0c131f]"
+      }`}
+    >
+      <span className={`flex items-center gap-1 text-[10px] font-medium uppercase tracking-wider ${open ? "text-action" : "text-slate-500"}`}>
+        {open ? <Play className="h-2.5 w-2.5 fill-current" /> : <Lock className="h-2.5 w-2.5" />}
+        Fes×LIVE
+      </span>
+      <span className="relative block aspect-video w-full overflow-hidden rounded-lg bg-slate-900">
+        {live.thumbnail && (
+          <img
+            src={assetUrl(`/assets/${live.thumbnail}`)}
+            alt=""
+            loading="lazy"
+            className={`h-full w-full object-cover ${open ? "" : "opacity-40 grayscale"}`}
+          />
+        )}
+      </span>
+      <span lang="ja" className={`line-clamp-3 font-jp text-[10px] font-medium leading-snug sm:text-[11px] ${open ? "text-white" : "text-slate-400"}`}>
+        {live.name}
+      </span>
+      <span className="mt-auto text-[10px] text-slate-400">{open ? jstDate(live.liveStart) : "Not in the 3D viewer"}</span>
+    </Tag>
+  );
+}

@@ -47,6 +47,10 @@ import { NovelPage } from "./components/NovelPage";
 import { CreditsPanel } from "./components/CreditsPanel";
 import { BookmarksPanel } from "./components/BookmarksPanel";
 import { StorySelector } from "./components/StorySelector";
+import { UpNextCard } from "./components/UpNext";
+import { loadStoryIndex, loadStoryLives, nextItem, type StoryLive } from "./storyTimeline";
+import { liveLink } from "./live/format";
+import type { StoryIndex } from "./types/storyIndex";
 import { CastPanel, CastStrip } from "./components/CastStrip";
 import { castParam, useCastState } from "./castSwapStore";
 import { setParam } from "./live/wardrobe";
@@ -147,6 +151,8 @@ const LINE_START_TIMEOUT_MS = 2000;
 // auto mode reading on into the next part of the same recording: the voice plays on into the line while its stage comes
 // in for this long, then holds until it's ready (a cached line's gate settles well within it)
 const VOICE_HOLD_MS = 150;
+/** Up next shows in a part's last this many lines. */
+const UP_NEXT_LINES = 3;
 
 // the stage subtitles' languages, picked in the drawer, the full-screen settings and the panel under the progress bar
 const SUBTITLE_LANGUAGE_OPTIONS = (
@@ -160,8 +166,14 @@ const SUBTITLE_LANGUAGE_OPTIONS = (
 export default function App() {
   const [catalog, setCatalog] = useState<EpisodeSummary[]>([]);
   const library = useReaderLibrary();
-  // Opened without a `?story=` link: go back to the part last left mid-way.
-  const [initialResume] = useState(() => (scriptIdFromUrl() ? null : lastRead()));
+  // Opened without a `?story=` link: go back to the part last left mid-way. With `?story=<slug>&resume=1` (a part in the
+  // front page's Story tab left mid-way): that part at its saved line, found by its text like the rest (resolveLine).
+  const [initialResume] = useState(() => {
+    const linked = scriptIdFromUrl();
+    if (!linked) return lastRead();
+    const saved = library.progress[linked];
+    return new URLSearchParams(window.location.search).get("resume") === "1" && isMidPart(saved) ? saved : null;
+  });
   const [activeScriptId, setActiveScriptId] = useState<string>(
     () => scriptIdFromUrl() ?? initialResume?.scriptId ?? DEFAULT_SCRIPT_ID
   );
@@ -734,6 +746,44 @@ export default function App() {
       setAutoPlay(false);
     }
   }, [scenario, currentTurnIndex, stageReady, openingPlaying]);
+
+  // "Up next" (src/components/UpNext.tsx): in a part's last UP_NEXT_LINES lines, what follows it in the story's timeline
+  // (src/storyTimeline.ts: the next part, the next chapter, or a Fes×LIVE streamed in between), as the live viewer and the
+  // MV player offer what follows in their last seconds. The reader steps by lines, not a clock: three lines are about the
+  // live viewer's 20 s. The script's foot offers the same. The timeline's files (story_index, the chapter menu's too,
+  // story_lives and live_index) load with the first part; after a failure they're tried again with the next part and
+  // once the end is near, as the chapter menu tries again when it reopens
+  const [timelineData, setTimelineData] = useState<{ index: StoryIndex; lives: StoryLive[] | null } | null>(null);
+  const scenarioScriptId = scenario?.scriptId ?? null;
+  const nearEnd = !!scenario && currentTurnIndex >= scenario.turns.length - UP_NEXT_LINES;
+  const timelineComplete = !!timelineData?.lives;
+  useEffect(() => {
+    if (!scenarioScriptId || timelineComplete) return;
+    let live = true;
+    Promise.all([loadStoryIndex(), loadStoryLives().catch(() => null)]).then(
+      ([index, lives]) => live && setTimelineData({ index, lives }),
+      (e) => console.warn("Up next:", e)
+    );
+    return () => {
+      live = false;
+    };
+  }, [scenarioScriptId, nearEnd, timelineComplete]);
+  // what the reader opens is its catalog: a part the index lists but the catalog lacks isn't offered
+  const catalogIds = useMemo(() => new Set(catalog.map((e) => e.scriptId)), [catalog]);
+  const upNextFound = useMemo(
+    () =>
+      timelineData && scenarioScriptId && catalogIds.size
+        ? nextItem(timelineData.index, timelineData.lives, scenarioScriptId, (id) => catalogIds.has(id))
+        : null,
+    [timelineData, scenarioScriptId, catalogIds]
+  );
+  const upNext = upNextFound?.item ?? null;
+  const currentSeriesId = useMemo(
+    () => timelineData?.index.series.find((s) => s.parts.some((p) => p.scriptId === scenarioScriptId))?.id ?? null,
+    [timelineData, scenarioScriptId]
+  );
+  // the part whose Up next was hidden with its X (it comes back in the next part)
+  const [upNextHiddenFor, setUpNextHiddenFor] = useState<string | null>(null);
 
   const toggleSubtitles = useCallback(() => {
     setSettings((s) => ({ ...s, showSubtitles: !s.showSubtitles }));
@@ -1381,6 +1431,45 @@ export default function App() {
       ? catalog[currentEpisodeIdx + 1]
       : null;
 
+  /** A part picked in the chapter menu or Up next. */
+  const openPart = (scriptId: string) => {
+    // Picking a part is the gesture that starts it: release the start hold, but don't start
+    // the held line first when it belongs to the part being left.
+    if (awaitingStartRef.current) {
+      awaitingStartRef.current = false;
+      setAwaitingStart(false);
+      if (scriptId === activeScriptId) runDeferredLineStart();
+      else deferredLineStartRef.current = null;
+    }
+    // a part left mid-way opens at its saved line
+    const saved = library.progress[scriptId];
+    if (scriptId !== activeScriptId) pendingLineRef.current = isMidPart(saved) ? saved : null;
+    setActiveScriptId(scriptId);
+    setSidebarOpen(false);
+  };
+  // the script's foot: the timeline's next part (after a live too: the live gets its own link beside it), else the
+  // catalog's next
+  const footerNext = (upNextFound?.part && catalog.find((e) => e.scriptId === upNextFound.part!.part.scriptId)) || nextEpisode;
+  const showUpNext =
+    !!upNext &&
+    currentTurnIndex >= scenario.turns.length - UP_NEXT_LINES &&
+    upNextHiddenFor !== scenario.scriptId &&
+    firstTurnReady &&
+    !openingPlaying &&
+    scenario.scriptId === activeScriptId;
+  const upNextCard = (className: string) =>
+    upNext && (
+      <UpNextCard
+        item={upNext}
+        passed={upNextFound?.passed ?? []}
+        partAfterLive={upNext?.kind === "live" ? upNextFound?.part ?? null : null}
+        currentSeriesId={currentSeriesId}
+        onOpenPart={openPart}
+        onDismiss={() => setUpNextHiddenFor(scenario.scriptId)}
+        className={className}
+      />
+    );
+
   const activeCast = Object.values(currentTurn.stateBefore.characters).filter((c) => c.visible);
   // the stage's camera button, which phones don't show (sm:), in both settings panels
   const freeCameraToggle = (
@@ -1897,21 +1986,7 @@ export default function App() {
         library={library}
         formatDuration={formatMmSs}
         onClose={() => setSidebarOpen(false)}
-        onSelect={(scriptId) => {
-          // Picking a part is the gesture that starts it: release the start hold, but don't start
-          // the held line first when it belongs to the part being left.
-          if (awaitingStartRef.current) {
-            awaitingStartRef.current = false;
-            setAwaitingStart(false);
-            if (scriptId === activeScriptId) runDeferredLineStart();
-            else deferredLineStartRef.current = null;
-          }
-          // a part left mid-way opens at its saved line
-          const saved = library.progress[scriptId];
-          if (scriptId !== activeScriptId) pendingLineRef.current = isMidPart(saved) ? saved : null;
-          setActiveScriptId(scriptId);
-          setSidebarOpen(false);
-        }}
+        onSelect={openPart}
         onHoverPart={(scriptId) => {
           const ep = catalog.find((e) => e.scriptId === scriptId);
           if (ep && settings.prefetchMode === "all") {
@@ -2563,6 +2638,18 @@ export default function App() {
                   ))}
                 </div>
               )}
+
+              {/* Up next over the picture, under its buttons, everywhere (a phone, a wide screen, full screen), as the MV player
+                  shows its next song (the user, 2026-12-20) */}
+              {showUpNext &&
+                !stageSettingsOpen &&
+                upNextCard(
+                  `absolute z-30 max-w-[min(22rem,calc(100%-1.5rem))] ${
+                    isFullscreen
+                      ? "flex left-[max(0.75rem,env(safe-area-inset-left))] top-[calc(max(0.75rem,env(safe-area-inset-top))+3.25rem)]"
+                      : "flex left-3 sm:left-4 top-14"
+                  }`
+                )}
 
               {/* Frameless Text-Stroke Bilingual Subtitle Overlay on Stage (exact pjsk.cleista.cc container-query scaling) */}
               {settings.showSubtitles && (
@@ -3261,7 +3348,7 @@ export default function App() {
               })}
 
               {/* Episode Navigation Footer inside Script Listbox */}
-              {(prevEpisode || nextEpisode) && (
+              {(prevEpisode || footerNext || upNext) && (
                 <div className="bg-[#0e1726] p-4 flex flex-wrap items-center justify-between gap-3">
                   {prevEpisode ? (
                     <button
@@ -3277,17 +3364,36 @@ export default function App() {
                   ) : (
                     <div />
                   )}
-                  {nextEpisode && (
-                    <button
-                      type="button"
-                      onClick={() => setActiveScriptId(nextEpisode.scriptId)}
-                      className="rounded-xl border border-action/50 bg-action/15 hover:bg-action/25 px-4 py-2.5 text-right text-xs transition ml-auto"
-                    >
-                      <div className="text-action">Next Part →</div>
-                      <div className="font-medium text-white mt-0.5">
-                        {nextEpisode.seriesTitleEn} · {nextEpisode.partTitleEn}
-                      </div>
-                    </button>
+                  {/* what Up next offers (the story's timeline): a Fes×LIVE streamed in between and the next part beside it,
+                      so the reader can step on either way; else the catalog's next part */}
+                  {(upNext?.kind === "live" || footerNext) && (
+                    <div className="ml-auto flex flex-wrap justify-end gap-3">
+                      {upNext?.kind === "live" && (
+                        <a
+                          href={liveLink(upNext.live.viewer!)}
+                          className="rounded-xl border border-action/50 bg-action/15 hover:bg-action/25 px-4 py-2.5 text-right text-xs transition"
+                        >
+                          <div className="text-action">Fes×LIVE →</div>
+                          <div lang="ja" className="font-jp font-medium text-white mt-0.5">{upNext.live.name}</div>
+                        </a>
+                      )}
+                      {footerNext && (
+                        <button
+                          type="button"
+                          onClick={() => openPart(footerNext.scriptId)}
+                          className={`rounded-xl border px-4 py-2.5 text-right text-xs transition ${
+                            upNext?.kind === "live"
+                              ? "border-slate-700/80 bg-[#131f33] hover:bg-[#1a2942]"
+                              : "border-action/50 bg-action/15 hover:bg-action/25"
+                          }`}
+                        >
+                          <div className={upNext?.kind === "live" ? "text-slate-400" : "text-action"}>Next Part →</div>
+                          <div className="font-medium text-white mt-0.5">
+                            {footerNext.seriesTitleEn} · {footerNext.partTitleEn}
+                          </div>
+                        </button>
+                      )}
+                    </div>
                   )}
                 </div>
               )}

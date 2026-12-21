@@ -14,9 +14,8 @@ behind menus with nothing moving under them. No colour tokens: hex values copied
 
 ## Direction
 
-- **Dials: energy 2, rhythm 2, motion 2.** The clips are the motion (`src/home/clips.tsx`), and the Story row moves on
-  to the next chapter every 6 s like them (the user asked, 2026-12-18; a pause button, still under reduced motion);
-  nothing else moves while idle. The entrance (at most once a day, skippable; the user asked to keep it, 2026-12-17: the game's home wallpaper
+- **Dials: energy 2, rhythm 2, motion 2.** The clips are the motion (`src/home/clips.tsx`); nothing else moves while idle
+  (the Story row that moved on by itself every 6 s went with it on 2026-12-20). The entrance (at most once a day, skippable; the user asked to keep it, 2026-12-17: the game's home wallpaper
   full screen, drifting in with the title rising over it, then settling into the montage's frame) is the one
   page-wide animation, and only under `motion-safe`.
 - **The game is the identity.** Only the game's own pictures and colours: member colours
@@ -104,7 +103,7 @@ in the fallback are redrawn; the MP4 export waits for the face (and kana's glyph
 Ideas taken from K-STAGE (utau.link/karaoke), not its look: the stage turns into what the list points at (hover or
 focus a Fes×LIVE row with a clip), and small true facts are drawn as instruments (the live's setlist as a ribbon with
 the moment marked; the members on stage as their badges). Order on a phone: title, the Fes×LIVE montage, Continue
-reading, Story (a carousel of the main story's 44 chapters as the game's monthly cards, each with its term, month and
+reading, Story (until 2026-12-20, when the tab became the reader's own chapter menu: "The Story tab" below; a carousel of the main story's 44 chapters as the game's monthly cards, each with its term, month and
 title in Japanese and English, opening its first part; it starts at the chapter being read; 2026-12-17, replacing a fan of 5
 untitled cards the user found gave no context; 2026-12-18, redone as the game's own 活動記録 screen at
 the user's request ("more interesting", then "like the original game"). Its layout comes from the 5.1.0 APK's
@@ -157,12 +156,12 @@ your way around: **Lives**, **Story**, **3D Viewer** (first "Characters"; rename
 ask the same day) **SEKAI**, Project SEKAI's MVs, which no page linked to before. They switch the page in place (the user's
 pick over tabs that link straight to the viewers) and on the front page only (the viewers keep their full screen). What
 each holds: Lives the montage, the featured With×MEETS, This week and the Fes×LIVE list; Story Continue reading and the
-活動記録 row; 3D Viewer the viewer's demo (below) and the Members row; Gacha this day's gacha buttons and links to the
+reader's chapter menu; 3D Viewer the viewer's demo (below) and the Members row; Gacha this day's gacha buttons and links to the
 simulator and the cards; SEKAI the 170 song MVs the MV player plays (`live.html?mv=<id>`), by id, with a box that finds a
 title in English or Japanese (katakana and hiragana alike), from `public/data/pjsk_mv_index.json`
 (`scripts/build_pjsk_mv_index.py` over each MV's `mv.json`; the 58 cut-ins play inside their parent MV and aren't listed).
 No covers: the bucket has none of the songs' jackets. Each tab's way into its viewer is the game home menu's own button:
-the lives' スクールアイドルコネクト (`launcher_1_0`) and the story's 活動記録 (`launcher_2_0`) pictures, drawn with their glow
+the lives' スクールアイドルコネクト (`launcher_1_0`) and (until 2026-12-20, when the menu itself took the tab) the story's 活動記録 (`launcher_2_0`) pictures, drawn with their glow
 spilling past the column so the button's body lines up with it, and the gacha's own launcher pictures. The character
 viewer's way in is its demo (below), with a plain button in the game's gradient as the fallback when the demo's data
 doesn't load.
@@ -274,12 +273,20 @@ lines switch without moving.
   and from there on into the page, which closes the menu. Not `aria-modal`: MENU stays outside it and reachable. The page
   doesn't scroll while it's open.
 
-The Story tab's heading is the game's own on its 活動記録 screen (`level24`'s SceneTitle): its title bar `ui_common_title_bg`
-(the gradient with diamonds in its right 200 units, kept at their size as the game 9-slices it) with 活動記録 in white Noto
-Sans JP Medium on the left, full width on a phone; the count line under it. "Story" went: the tab says it (the user asked for
-the heading to look like the game's, 2026-12-20). On a wide screen the Story tab keeps the 活動記録 row at a phone's width
-(440 px at most) with the button and Continue reading beside it: the row is the game's phone screen in `cqw`, and across the
-whole panel its years and cards grew huge and the year labels ran into their diamonds (the user, 2026-12-20). Only the open
+**The Story tab** (2026-12-20; the user: "the story tab alone looks really ugly; design it wider like the story
+reader's menu itself, with Continue at the top above it"): a count line ("398 parts, 102期–105期, voiced and in 3D, with the
+Fes×LIVEs where they happened"), Continue reading (the part left mid-way: its thumbnail, the chapter, the part and line;
+`?resume=1`), then the reader's chapter menu itself, `StorySelector`'s inline variant, the width of the page's column
+(edge to edge on a phone): its 活動記録 header with the segments, the years, the monthly cards with the Fes×LIVEs among
+them, the chosen chapter's synopsis and its parts on their line. One component, so the two stay one design. Each part is a
+link to the reader (`?story=<slug>`, with `&resume=1` for a part left mid-way so the reader finds its saved line by its
+text, as Continue reading's `?resume=1` does). The tab loads `story_index.json` once and hands it to the menu (one
+request, and one note if it fails). The 440 px
+活動記録 carousel (the game's phone screen, `src/home/story.tsx`, 2026-12-18) and the 活動記録 launcher button went, and so
+did the game's title bar `ui_common_title_bg` above it: with the menu's own 活動記録 header under it, it said the same
+thing twice. The menu keeps the reader's colours in the page's light mode too (it's wrapped in `data-theme="dark"`): the
+user's rule that the picker keeps its look (below), and a light copy would have been a third look of the same screen.
+Continue reading is the page's own (`surface`, `action` label, `light:` variants). Only the open
 tab's panel is mounted, so the montage's videos and the members' cards load when their tab opens. The entrance plays onto
 Lives only (its wallpaper settles into the montage).
 
@@ -350,7 +357,7 @@ Adjusted for contrast (WCAG AA, 4.5:1 for text): the game's slate `#9cacb4` (2.2
 used for text, so secondary text is the game's body colour `#5e6c75`, and primary text one step darker, the game's
 `#323232`, to keep two levels. No common blue among the game's text colours passes on white (`#73a1ff` 2.5:1 in 295 texts, `#0084ff` 3.7:1 in 2;
 tallied over the 11,159 `Text` and TextMeshPro objects of its `data.unity3d`, `.inspect-tmp/home-light/tools/text_colours.py`), so in light mode text that's `action` in the dark look takes
-`fg` (`light:text-fg`: the Story row's months, More, → NOW, the read ✓) or `muted` (the beta tab); `action` stays for
+`fg` (`light:text-fg`: Continue reading's label) or `muted` (the beta tab); `action` stays for
 marks, outlines and fills. The navigation (`src/home/HomeNav.tsx`) is the game's white: the wide header and the phone's
 bar are `surface` (#ffffff) on a `line` (#e7e9ea) edge, the header's chosen tab keeps its `#7cb5fd` foot, the bar's
 unchosen icons are the `_gray` twins' `#9cacb4`, and its labels are `muted`, and `fg` on the chosen tab, not the game's
@@ -361,12 +368,7 @@ each way for its soft shadow, over the game's backdrop, black at 14.9 % (the dar
 black at 60 %, the user's "blend in with dark mode"). On the white window the icon grid's white tiles stand off it by the
 game's own ButtonShadow (black at 11.76 %, as in dark), and SubMenu's tile is the game's again: its base white at 60 %
 over a 20 % shadow (`HomeMenuPanel/Icons/SubMenu` in `resources.assets`; dark keeps it solid). The "Not archived"
-overlay and band and the gacha box's "On this day" pill read on white as they are. The Story row is the 活動記録 screen's own colours again (band `#bccffc` with its white line and
-white diamonds bordered `#bccffc`, month lines `#73a1fc` (`LineLeft` / `LineRight`), card shadow black at 6%, all from
-`level24`), with the years in `fg`, not the game's white (1.5:1 on the band). The game marks the chosen year by scale
-alone (its years and diamonds are white either way); here its diamond also keeps the accent, as in the dark look, the
-others white (their text stays `fg`: `muted` is 3.5:1 on the band), and "Reading" in the game's selected-tab slate `#5d6c75` with white text
-(`quality_setting_tab_on`). Image placeholders (a live without a thumbnail) are `line`, not `surface`: white vanished on the pale page. The Members row's boxes are white with a `line` ring, fading to white rather than black,
+overlay and band and the gacha box's "On this day" pill read on white as they are. The Story tab's chapter menu stays dark (the reader's own; "The Story tab" above). Image placeholders (a live without a thumbnail) are `line`, not `surface`: white vanished on the pale page. The Members row's boxes are white with a `line` ring, fading to white rather than black,
 and DOLLCHESTRA has its own unit logo again (the white gacha one vanished on white). Kept as the game has them, below 3:1:
 the focus outline and the state marks in `#73a1ff` (2.4:1), the filled controls' white on the gradient. The pictures
 (home-menu buttons, gacha launchers with their glow, unit logos, the SEKAI stamp) and the montage's video controls are
@@ -406,7 +408,7 @@ the game's other sort (With Stars, each player's own).
 
 ## Story picker and the reader (`src/components/StorySelector.tsx`, `src/App.tsx`)
 
-The story picker (the reader's 活動記録 drawer) and the reader's own chrome keep their look: the periwinkle accent
+The story picker (the reader's 活動記録 drawer, and since 2026-12-20 the same panel inline on the front page's Story tab) and the reader's own chrome keep their look: the periwinkle accent
 (now the one `action` shade; see below), the fonts, the pills. A redo in the site's tokens (#179's first version, 2026-12-16) was
 rejected: the old styling is closer to the game's own assets, colour and font. So the reader got fixes only
 (`src/components/readerFocus.ts`), shown to the user before anything visible changed; the one change of colour since
