@@ -24,6 +24,10 @@ Sets (`--set`, all by default), each one sprite per bundle written at its own re
            ui_gacha_icon_giftbonus_<rank> (1等–6等) -> gacha/item/<id>.webp, frame_<rarity>.webp, grade_<rank>.webp
   cardview CardView's corner: icon_skill_<sk:D8> -> gacha/skill/<sk>.webp (128 px of the 320) for every gacha card, and
            the AP digits from the spriteasset_card_view_num_card_ap_<mood> TMP sprite sheets -> gacha/skill/ap_<mood>_<d>.webp
+  apsheet  the same AP digits as the game keeps them, each mood's whole sheet (480 x 48, digit d at x = 48 d) ->
+           gacha/skill/ap_<mood>.webp, what CardCorner draws from (one file per mood instead of ten)
+  giftsheet the gift bonus's four rarity frames (256 x 256, top row) and six rank badges (140 x 104, under them) in one
+           sheet, 4 px apart -> gacha/item/gift_sheet.webp (1036 x 364), what the result's gift cells draw from
   card     image_card_middle_vertical_<card id> -> gacha/card/<series>.webp   every card series (549), the
                                                                       series' first card (the catalog's `c`): the art the
                                                                       game's top, pickup and exchange lists show
@@ -181,6 +185,74 @@ def export_gift(index: "UA.BundleIndex", catalog_dir: Path, out: Path, quality: 
     return total
 
 
+# The result screen's small sprites in as few files as the game keeps them (#156, 2026-12-20: fewer requests per pull).
+# AP digits: each mood's TMP sprite sheet whole (spriteasset_card_view_num_card_ap_<mood>, 480 x 48: digit d's glyph at
+# x = 48 d, checked against its glyph table) -> skill/ap_<mood>.webp. Gift bonus: the four item rarity frames
+# (icon_itemframe_item_<r>, 256 x 256) along the top and the six rank badges (ui_gacha_icon_giftbonus_<g>, 140 x 104)
+# under them, 4 px of clear between every cell so a scaled sprite can't pick up its neighbour's edge -> item/gift_sheet.webp,
+# 1036 x 364 (src/gacha/sheets.ts draws from these positions).
+AP_GLYPH = 48
+GIFT_FRAME, GIFT_GRADE, GIFT_GAP = (256, 256), (140, 104), 4
+
+
+def export_ap_sheets(index: "UA.BundleIndex", out: Path) -> int:
+    total = 0
+    (out / "skill").mkdir(parents=True, exist_ok=True)
+    for mood in (1, 2, 3):
+        env = index.load_env(f"spriteasset_card_view_num_card_ap_{mood}")
+        mb = next(o for o in env.objects if o.type.name == "MonoBehaviour").read_typetree()
+        sheet = next(o for o in env.objects if o.type.name == "Texture2D").read().image.convert("RGBA")
+        assert sheet.size == (10 * AP_GLYPH, AP_GLYPH), (mood, sheet.size)
+        for ch in mb["m_SpriteCharacterTable"]:
+            d = ch["m_Name"].rsplit("_", 1)[-1]
+            if not d.isdigit():
+                continue
+            r = mb["m_SpriteGlyphTable"][ch["m_GlyphIndex"]]["m_GlyphRect"]
+            assert (r["m_X"], r["m_Y"], r["m_Width"], r["m_Height"]) == (int(d) * AP_GLYPH, 0, AP_GLYPH, AP_GLYPH), (mood, d, r)
+        dest = out / "skill" / f"ap_{mood}.webp"
+        sheet.save(dest, "WEBP", lossless=True)
+        total += dest.stat().st_size
+        print(f"{dest.relative_to(out)}: {sheet.size[0]}x{sheet.size[1]}")
+    return total
+
+
+def export_gift_sheet(index: "UA.BundleIndex", out: Path, quality: int) -> int:
+    fw, gw = GIFT_FRAME[0] + GIFT_GAP, GIFT_GRADE[0] + GIFT_GAP
+    names = {f"icon_itemframe_item_{r:02d}": (fw * (r - 1), 0, GIFT_FRAME) for r in range(1, 5)}
+    names |= {f"ui_gacha_icon_giftbonus_{g}": (gw * (g - 1), GIFT_FRAME[1] + GIFT_GAP, GIFT_GRADE) for g in range(1, 7)}
+    sheet = Image.new("RGBA", (4 * fw - GIFT_GAP, GIFT_FRAME[1] + GIFT_GAP + GIFT_GRADE[1]))
+    bundles = [GIFT_ITEM_ATLAS]
+    done: set[str] = set()
+    for path in bundles:
+        env = UnityPy.Environment()
+        env.load_file(index.read_bundle(path), name=path.name)
+        for o in env.objects:
+            if o.type.name != "Sprite":
+                continue
+            sp = o.read()
+            if sp.m_Name not in names or sp.m_Name in done:
+                continue
+            x, y, size = names[sp.m_Name]
+            img = sp.image.convert("RGBA")
+            w, h = round(sp.m_Rect.width), round(sp.m_Rect.height)
+            if img.size != (w, h):
+                off = sp.m_RD.textureRectOffset
+                full = Image.new("RGBA", (w, h))
+                full.paste(img, (round(off.x), h - img.height - round(off.y)))
+                img = full
+            assert img.size == size, (sp.m_Name, img.size)
+            sheet.paste(img, (x, y))
+            done.add(sp.m_Name)
+        if path == GIFT_ITEM_ATLAS:  # the rest from their own bundles, as export_gift does
+            bundles += sorted({p for p in (index.bundle_path(n) for n in names.keys() - done) if p})
+    assert done == set(names), sorted(set(names) - done)
+    dest = out / "item" / "gift_sheet.webp"
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    sheet.save(dest, "WEBP", quality=quality, method=6)
+    print(f"{dest.relative_to(out)}: {sheet.size[0]}x{sheet.size[1]} ({dest.stat().st_size // 1024} KB)")
+    return dest.stat().st_size
+
+
 SKILL_PX = 128
 
 
@@ -239,6 +311,10 @@ def main() -> None:
         total += export_cardview(index, catalog, out, args.quality)
     if not args.sets or "gift" in args.sets:
         total += export_gift(index, CATALOG.parent, out, args.quality)
+    if not args.sets or "apsheet" in args.sets:
+        total += export_ap_sheets(index, out)
+    if not args.sets or "giftsheet" in args.sets:
+        total += export_gift_sheet(index, out, args.quality)
     for name, items in sets(catalog, cards).items():
         if args.sets and name not in args.sets:
             continue

@@ -13,6 +13,7 @@ import {
 import {
   EMPTY, filterAndSort, fromUrl, isFiltering, KINDS, LIMITED, popupFiltering, searchText, toSearch, TOPS, type ListState, type MemberWant, type Tri,
 } from "./listState";
+import { useEscape } from "./escape";
 import { cryptoInt, drawPurchase } from "./rng";
 
 /** the rarities UR-or-better mode guarantees */
@@ -283,16 +284,13 @@ export default function GachaPage() {
     [banner, shown],
   );
 
+  // Escape closes the dialog (a ticket's card reveal goes back to the exchange), below every popup over it (escape.ts)
+  useEscape(() => setDialog((d) => (d?.kind === "selectExchanging" ? { kind: "select" } : null)), !!dialog, { base: true });
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return;
-      // a card viewer on top handles its own Escape (closing just itself, not the result under it)
-      if (viewCard) return;
-      if (dialog) {
-        // a ticket's card reveal goes back to the exchange
-        if (e.key === "Escape") setDialog(dialog.kind === "selectExchanging" ? { kind: "select" } : null);
-        return;
-      }
+      // a card viewer on top takes the arrows; a dialog's Escape is below (useEscape)
+      if (viewCard || dialog) return;
       if (e.key === "ArrowUp" || e.key === "ArrowLeft") step(-1);
       else if (e.key === "ArrowDown" || e.key === "ArrowRight") step(1);
       else return;

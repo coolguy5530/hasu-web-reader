@@ -232,9 +232,14 @@ export function GachaAnimation({ bannerId, cards, index, ownedBefore, t: s, onDo
           // PlayInternalAsync: the card back on the back, the full art on the front; SetMaskSprite(the card back) on
           // CardFullFocusView3d (its mask and black fill), then SetFocus(the coordinates) or SetFocusDefault
           const back = art("image_gacha_card_back");
-          const face = { url: cardFace(c.c), ...CARD_FULL };
-          const f = cardFocus(face, back, c.fc, focusEuler);
           const mine = ++faceSet;
+          // a card that plays its get movie (cardgetmoviesettings: `ebg`) never turns its face up (In → Out → the
+          // movie), so its full art isn't loaded at all; the front gets the card back, so a movie that fails to load
+          // leaves the back on screen rather than the last card's face
+          const movie = c.ebg !== undefined;
+          const face = movie ? back : { url: cardFace(c.c), ...CARD_FULL };
+          // (the back at the default focus, SetFocusDefault, so it isn't framed by the last face's crop)
+          const f = cardFocus(face, back, movie ? undefined : c.fc, focusEuler);
           return Promise.all([
             scene!.setSprite(CARD_BACK, back),
             scene!.setMaskSprite(CARD_FOCUS, back),
