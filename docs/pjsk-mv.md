@@ -274,8 +274,7 @@ position.
   node, the packager writes NaN for the FOV and focus, and the player falls back to the rig prefab's own parameter
   node (`CamParam` at z 0.5: 50°; "The game's camera rigs"). MVs exported before 2026-12-18 have no sub camera samples; it matters only where the main camera is parked
   (these two).
-- Not yet: props (the guitar positions hold nothing, the sitting one sits on air), most of the stage's effects and
-  post effects (phase 4, "The stage"); the camera's height adjustment (`CameraAdjustment`, whose clip animates MonoBehaviour fields
+- Not yet: the camera's height adjustment (`CameraAdjustment`, whose clip animates MonoBehaviour fields
   the export doesn't sample yet); cut-ins inside their parent MV; heel offsets.
 - Checked on 2026-12-18: all five of MV 0002's positions dance, with faces and cloth, under the MV camera and in free
   view; the costume picker's preview and Wear; a phone at 390 × 844 (headless Chrome, as the VS Code browser drops the
@@ -371,6 +370,35 @@ The exporter writes `pjsk/mv/<id>/stage/` in the shape pjsk-hasu's stage player 
   - The light components' authored values: the scene that holds them isn't in any bundle, so a field without a track
     keeps the player's default.
 
+## Props (`scripts/export_pjsk_mv_items.py`, `src/mv/stage/MusicItems.ts`, 2026-12-20)
+
+- **Which props:** `MusicVideoData.characterInfos[n].musicItemInfos[k].id` names position n's k-th prop, the prefab
+  `live_pv/model/music_item/<id>` (48 on the CDN: guitars, a bass, drums, a keyboard, mics, chairs …; e.g. 0063
+  needLe: items 2, 5, 4, 3, 1). A prefab's root `item` holds `Position/PositionOffset/OffsetValue/Root/<parts>`.
+- **Their motion:** the character timeline's AnimationTracks `MusicItem<n>_<k>` (clips `prop_<mv>_<nn>`), bound to the
+  prefab root like the stage's tracks: they move the prop's Position and PositionOffset (the dancer's formation) and
+  its parts (a guitar's Guitar and Pick, the drums' cymbals and sticks).
+- **Their size:** `MusicItemModel.SetScaleAdjust(height)` (RVA 0x562E31C) sets the `Position` node's localScale to
+  one × height: the original dancer's height in metres (her gameCharacters height, cm × 0.01; the prop meshes are made
+  for the game's one-unit body, a guitar 0.59 tall). `SetPositionAdjust(offset)` (the heel) isn't applied. No direct
+  caller of `Setup` turned up in the binary (cross-references at 0x3000000–0xB000000); pjsk-hasu (from Cleista)
+  documents the same height scale.
+- **The export:** the stage's own format (`items/stage.json` + `stage.glb` + `tex/`), one root per prop named after its
+  track, plus `items` (binding, position, item id, character id, height); loaded by `loadMvEnvironment` as a second
+  environment. The props draw with `Sekai/Live/Character/Toon`, whose main pass the stage exporter doesn't pick out:
+  the props exporter sets depth write from the material's `_ZWrite`, depth test on and back faces culled (without
+  depth a guitar went behind her skirt), and the player ignores those shaders' vertex colours (masks, not a tint: a
+  blue guitar came out green). Drawn unlit like the stage, not with the toon shader.
+- **Contact** (ported from pjsk-hasu, after uma.cleista.cc): a held part (by node name: Guitar, Pick, the sticks, mic,
+  flag, hat …) authored within 0.35 m of a PJSK hand moves rigidly from that hand onto the member's, turned by the
+  hand's own turn; a guitar anchors on the fretting hand, turns up to 12° towards her strumming hand, and is pushed
+  (up to 9 cm) out of her chest; its body becomes two capsule colliders for her cloth. The PJSK hands come from a
+  reference skeleton per position: her character's Avatar (`pjsk/3d/model/<id>/<id>_avatar.json`, the game's one-unit
+  body) scaled to her height, posed by the same muscles and formation (MvStage `referenceRig`). On 0063 at 20 s its
+  hands land 1–4 cm from a Hasu member's. Not ported: pjsk-hasu's arm IK onto the strings.
+- **Checked** 2026-12-20 on 0063 against the official video at 20, 38, 55, 72 and 96 s: the guitar, drums, keyboard
+  and bass where the video has them, her picking hand on the strings at 20 s (`.inspect-tmp/pjsk-mv/spot/0063-props/`).
+
 ## The game's camera rigs (2026-12-19)
 
 The MV camera rigs are prefabs in the app's own data, not the CDN: the XAPK's `UnityDataAssetPack.apk`
@@ -460,7 +488,10 @@ SaturationBlur, Saturation, Lut, FadeOut, SekaiDof, DirectionalBlur, Vignette, S
   (`AnimationCurve.Evaluate`, 0 for a curve without keys) and lerps to `endValue`. A `ParamBase<T>` is its `param`.
   Written per frame at 30 fps, null where no clip plays, with the clips' weights; the player keeps its defaults between
   clips (pjsk-hasu's, e.g. bloom intensity .5).
-- **LUTs:** the `LutClip`s' `Texture3D`s (16³ RGBA8) as raw files, front and back by the playing clips.
+- **LUTs:** the `LutClip`s' `Texture3D`s as raw files, front and back by the playing clips: 16³ RGBA8, or in 10 MVs
+  (0344, 0357, 0402, 0410, 0422, 0424, 0442, 0451, 0484, 2048) 32³ RGBA16F half floats (graphics format 48, 262,144
+  bytes). `MvPost.ts` tells them apart by size and samples each at its own texel centres; until 2026-12-20 it read the
+  half floats as bytes at 16³, and those MVs' grading came out garbled (the official-video spot check, below).
 - **Mesh flares:** `MeshFlareParaTrack._meshFlareParaOrder` (0–2) picks the slot; the textures are
   `MeshFlareParaTexData._texture2Ds` from `live_pv/model/mesh_flare_para/textures/<mv>` (KILLER: `common_texture` in all
   three).
