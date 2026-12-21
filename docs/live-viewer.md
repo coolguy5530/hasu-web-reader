@@ -2200,8 +2200,9 @@ copy a link. Linked from the front page's footer.
   never uploaded. Links say `bg=own`, which opens on the default background where there's no picture of one's own
   (`src/characters/ownPicture.ts`).
 - **Unshaded members** (2026-12-18, the user's pick): the character viewer draws members without the toon shader's
-  shadow steps (`_1stShadowStep` and `_2ndShadowStep` −1, their `ShadowFather`s 0, set when a costume is built: `unshaded`
-  in characterStage.ts), so they're lit all over at any light angle. Why: in Trick & Cute (fes-20231030, song 1) Kozue
+  shadow steps (`_1stShadowStep` and `_2ndShadowStep` −1, their `ShadowFather`s 0, set when a costume is built:
+  `shadeMaterials` in `src/characters/lightPresets.ts`, "none"), so they're lit all over at any light angle. Since
+  2026-12-21 it's the default of View → Light, which also offers the game's own lights ("Light presets", below). Why: in Trick & Cute (fes-20231030, song 1) Kozue
   holds the mic over her head and her face's own shadow step (−0.8) drew a hard painted shadow across her mouth and
   under her bangs; the live viewer shows it too. Checked that day: face shapes, the face material, the face skeleton
   and `_SphericalNormalCorrect` (0 on faces) were all as in a story pose; the band followed the key light's angle to
@@ -2466,6 +2467,71 @@ copy a link. Linked from the front page's footer.
   a picture of her face rendered from the costume on stage (`CharacterStage.renderFaces`: front on, eyes open, drawn
   in one go on the stage's canvas when the Face section opens), the auto blink on the motion's clock (so a paused
   frame doesn't blink), the mouth at rest.
+- **Light presets** (View → Light, 2026-12-21, part of #161's remaining work; `src/characters/lightPresets.ts`): Photo
+  Studio has no light presets (`src/live/photo.ts` is picture shapes and the lens), so they're the lights the game
+  itself puts on the members, through the toon shader's own shadow steps (each material's stored `_1stShadowStep`,
+  `_2ndShadowStep` and their `ShadowFather`s, kept on the material when a preset first touches it, put back when it's
+  lit) and `setToonLighting`, the same globals the story reader and the live viewer set. **Unshaded** stays the
+  default (above). **Story**: the story scene's light (level9 `StoryScene.directionalLight`: white, intensity 1,
+  rotation (0, 0, 0), from the camera's side) with the story scene's ambient probe, as StageCanvas's `STORY_LIGHTING`;
+  (0, 0, 0) is also the scripts' most common `[ライト回転]` (850 of the 2,131 in the compiled scenarios, counted
+  2026-12-21). **Side light**: `[ライト回転]` (0, 90, 0), the commonest side one (41; (0, 270, 0) 35). **Backlit**:
+  (0, 180, 0), the scripts' second most common (229). **Concert**: a venue's `ChLight` (white, intensity 1, world
+  (45, 180, 0), no ambient: `LIVE_LIGHTING`) with the faces as every concert timeline in the dump sets them
+  (`concertFaceShadow`'s values: the face's own step off) and the shading elsewhere. **Room**: the same ChLight, as
+  the live viewer lights members in a With×MEETS room, with the shading on the faces too (a room has no timelines, so
+  nothing takes the face's step away). The viewer's world is the live viewer's (Unity's mirrored in x, she faces +z
+  and the front camera looks back at her), while the story's camera looks along +z at characters facing it, so a
+  story rotation turns 180° about y to light her from the same side (`storyLight`). The light is the toon shaders'
+  global, so the story sets around her (lit through `storyPropLighting` by the same light) follow it, as they follow
+  `[ライト回転]` in the story reader. `[ライト光源色変更]`'s colours are left out: the scripts use it 6 times (a warm
+  (1, 0.926, 0.882) in 104期 Episode 13, a 0.6 grey once). Links say `li=story` (`side`, `back`, `concert`, `room`).
+  Checked 2026-12-21 in the viewer (headless Chrome, Metal, Kaho's live costume 01): each preset puts the materials'
+  own steps back (her costume's `_1stShadowStep` 0.3, her brows' 0.062 / ShadowFather 0.227 / `_2ndShadowStep` 0.5),
+  Unshaded and Concert take them away (all, or the Face slots' only), and the pictures show the side and back light's
+  shadow colour on the side away from the light.
+- **Voice lines** (Face → Voice, 2026-12-21; `src/characters/voiceLines.ts`, `LightVoicePose.tsx`): her story lines
+  with their voices, in the story's order, the Japanese, the reader's English and the part's name, a search over all
+  three, 80 rows at first and More; a tap plays one, another tap stops it, and one line plays at a time (another
+  member chosen stops it). The lines are `public/data/story_lines/<characterId>.json` (`scripts/make_story_lines.py`,
+  shared with Save's "With a line"), which since this change also carry each line's voice: the clip's id less
+  `vo_adv_` and, where the clip holds several lines (`voiceTotalParts` > 1), the line's stretch of it (12 files,
+  5.8 MB, Kaho's 1.09 MB, 331 kB gzipped). Every one of the 32,249 voices the lines name is in the bucket's
+  `story/voice/` except 2 (`vo_adv_10400603_0200_m1043_01@hime`, `vo_adv_10500608_0759_m1041_01@ginko`, not in the
+  bucket either: those lines are listed without a voice and left out of the list); nothing needed uploading. Maika
+  and Aoi aren't in the story, so they have none. Played through Web Audio (fetched, decoded, a buffer source), as
+  the story reader plays its voices. Her mouth moves as story mode moves it (`Tecotec.EmotionHandler.PlayABLip`,
+  docs/story-reader.md "Expressions, blinking, lip-sync"): while the voice is audible, every `LipInterval` (0.125 s)
+  the `LipVowel` shape (`Face_.Mouth_A` for most) is set to a random entry of `LipWeights` (never the same twice
+  running) over her expression's mouth, and it goes back 0.2 s after the last flap; her `Base` LipABData from
+  `3d/emotions/emotion_<name>.json` (Kaho [0, 40, 70]), "audible" being the reader's own gate (the voice's RMS
+  over 0.08, StageCanvas `VOICE_AUDIBLE_LEVEL`). The live costumes' faces have the same blend shapes, so the flap
+  goes on top of the live face rig's expression. While she dances a live the voice plays without the flap (her face
+  is the recording's). Checked 2026-12-21 (390 x 720, headless Chrome): Kaho's list showed 6,609 lines, 80 rows; a
+  tap on the first played it and `Face_.Mouth_A` took 0, 0.4 and 0.7 over 2 s. Left out: the card voices (`gacha/card-voice/`, on the gacha branch; the masterdata has no text
+  for them) and the game's home and system voices (not exported).
+- **Edit pose** (the bone button over the stage, 2026-12-21; `src/characters/poseEdit.ts`): bend her joints by hand
+  on top of what she plays. Dots on her joints (the avatars' humanoid bones: head, neck, upper chest, chest, spine,
+  hips, shoulders, arms, elbows, hands, legs, knees, feet; the avatars map no fingers), the picked one bigger, bent
+  ones in the accent colour; tap or click one, or pick it in the window's list, and three's `TransformControls`
+  rotate gizmo (as Unity's and Blender's) sits on it in its own axes (1.5× on touch screens). The window also has the
+  picked joint's turn about its X, Y and Z as sliders (the gizmo's red, green and blue), Reset joint and Reset pose.
+  While it's open a press on the stage never grabs a member (a dot picks, the rings turn, the rest turns the view)
+  and taps don't hide the controls. A bend is a rotation in the joint's own frame after the motion's: an additive
+  action on her AnimationMixer (`PoseLayer`: one QuaternionKeyframeTrack per bent joint holding the bend, as
+  `makeClipAdditive`'s output holds a delta), so the mixer writes motion × bend and a story motion goes on playing
+  under the bends. A performance is written by the humanoid solver outside the mixer, so the action is stopped before
+  the solver and started after it, which makes the mixer take the solver's pose as the one it bends (an action that
+  starts saves its bones' values: `saveOriginalState`). The gizmo's turn (world) goes onto the joint conjugated by
+  its parent's world rotation, so a mirrored parent stays right. Bends are per member and stay on whatever outfit
+  she wears; undo, saved scenes and links keep them, only the bent joints: `po=hd10,0,-5_ra0,0,45` (a code per joint,
+  degrees, one decimal at most; a `w` member's as its 7th field). Checked 2026-12-21 in the viewer (headless Chrome,
+  Metal, 1280 x 800 and 390 x 720): a 30° gizmo turn about four axes on the right arm, the head, the left knee and the
+  hips left the joint's world rotation within 0.07° of the gizmo's; with a story motion playing, the bent head's
+  rotation was the motion's times the bend within 0.04° at five moments; a performance (fes-20231030, Kaho's part) with
+  `po=hd0,30,0` turned the head 30.00° from the solver's pose and came back to the same rotation (0.03°) after the
+  bend was taken off and put on again; a click 5 px from the left knee's dot picked it; a slider set the arm's X; the
+  link opened with the same four bends.
 - **View**: Full body / Upper body / Face fit a box measured from her bones (feet or the floor to the top of the
   head or a raised hand; hips up; neck up), in the part of the stage the header, window, rail, play bar and tabs
   leave open. Angles are relative to the way her shoulders face; ¾ right and Side put the camera to the viewer's
@@ -2512,7 +2578,7 @@ copy a link. Linked from the front page's footer.
   message cut is in the bucket since 2026-12-21 (`story/novel/KleeOne-SemiBold-message.woff2`, uploaded with the user's
   go-ahead). Her lines: `public/data/story_lines/<characterId>.json`
   (`scripts/make_story_lines.py`, from the scenarios: every dialogue line she speaks alone, in the story's order, with
-  the reader's English where there is one; 12 files, 4.7 MB, Kaho's 6,609 lines 883 kB, 290 kB gzipped; Maika and
+  the reader's English where there is one; 12 files, 5.8 MB with the voices ("Voice lines"), Kaho's 6,609 lines 1.09 MB, 331 kB gzipped; Maika and
   Aoi have none), searchable, in Japanese or English (her English given name with it). The line shows over the stage
   where the picture will be while Save is open, and as a small picture in the window on a phone (the window covers
   the stage's foot, where the line goes).

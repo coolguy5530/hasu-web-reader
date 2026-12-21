@@ -1,11 +1,13 @@
 import { useEffect } from "react";
 import { buildLink, type LinkState } from "./link";
 import type { Floor, Place } from "./characterStage";
+import type { Pose } from "./poseEdit";
+import type { LightId } from "./lightPresets";
 
 /**
  * Undo and redo for the character viewer's stage: a list of scene states, not of operations. A state is what the link
- * says about the stage (link.ts, LinkState: each member's outfit, motion, expression, blink and place, the background,
- * room and floor, a performance), with the stage's id for each member so a member put back by an undo is the one that
+ * says about the stage (link.ts, LinkState: each member's outfit, motion, expression, blink, place and bent joints,
+ * the background, room, floor and light, a performance), with the stage's id for each member so a member put back by an undo is the one that
  * was there. The page takes a state whenever the stage has been still a moment (CharacterViewer's poll); undo puts an
  * earlier one back as it was. The clock, the speed and the view aren't part of it (a view moves on every drag; the
  * motions play on), nor is which member is chosen (choosing isn't an edit).
@@ -21,6 +23,8 @@ export interface SceneMember {
   place: Place;
   /** The part she dances in the state's live (a performer's character id), if she dances. */
   by: number | null;
+  /** Her joints bent by hand (Edit pose). */
+  pose: Pose;
 }
 
 export interface SceneState {
@@ -35,6 +39,7 @@ export interface SceneState {
   background: string | null;
   room: string | null;
   floor: Floor;
+  light: LightId;
 }
 
 /** The most states kept: each is a few hundred bytes. */
@@ -51,20 +56,20 @@ export function sceneState(state: LinkState, ids: string[], sel: string): SceneS
   let other = 0;
   ids.forEach((id, i) => {
     if (i === state.selIndex) {
-      members.push({ id, worn: state.worn!, motion: state.motion, expression: state.expression, blink: state.blink, place: state.place ?? origin, by: state.performance?.by ?? null });
+      members.push({ id, worn: state.worn!, motion: state.motion, expression: state.expression, blink: state.blink, place: state.place ?? origin, by: state.performance?.by ?? null, pose: state.pose });
     } else {
       const o = state.others[other++];
-      members.push({ id, worn: o.worn, motion: o.motion, expression: o.expression, blink: o.blink, place: o.place, by: o.by });
+      members.push({ id, worn: o.worn, motion: o.motion, expression: o.expression, blink: o.blink, place: o.place, by: o.by, pose: o.pose });
     }
   });
   // the key: every member written as the link writes another member (w), so which one is chosen doesn't count
   const all = members.map((m) => ({ ...m, time: null }));
   const key = new URL(buildLink({
-    ...state, worn: null, motion: null, expression: null, place: null, blink: true, others: all, selIndex: 0,
+    ...state, worn: null, motion: null, expression: null, place: null, blink: true, pose: {}, others: all, selIndex: 0,
     time: null, paused: false, speed: 1, repeat: true, shot: null, view: null, fanCam: false,
   }, true)).search;
   const live = state.live ?? (state.performance ? { live: state.performance.live, song: state.performance.song } : null);
-  return { key, members, sel, live, background: state.background, room: state.room, floor: { ...state.floor } };
+  return { key, members, sel, live, background: state.background, room: state.room, floor: { ...state.floor }, light: state.light };
 }
 
 /** The states, and where the stage is among them. */

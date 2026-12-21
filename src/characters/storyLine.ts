@@ -165,8 +165,11 @@ export function drawStoryLine(ctx: CanvasRenderingContext2D, width: number, heig
 export interface StoryLines {
   /** Each part's slug and its label ("103期 April · PART 1"). */
   parts: [slug: string, label: string][];
-  /** The part (an index into parts), the Japanese and the reader's English, in the story's order. */
-  lines: [part: number, ja: string, en: string | null][];
+  /**
+   * The part (an index into parts), the Japanese and the reader's English, in the story's order; then its voice (the
+   * clip's id less `vo_adv_`) and, where the clip holds several lines, its stretch (s): voiceLines.ts.
+   */
+  lines: [part: number, ja: string, en: string | null, voice?: string, from?: number, to?: number][];
 }
 
 const linesCache = new Map<number, Promise<StoryLines | null>>();
