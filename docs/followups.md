@@ -17,6 +17,22 @@ Other sessions have these. Check before starting something that overlaps.
 
 ## Choreo viewer (`live.html`)
 
+- **Cry eyes** (#324) (2026-12-20, found checking #125): the game turns a member's cry eyes on from the stream
+  (`ExpressionReceiver.cryEyeDataProp`, ALST RPC 2; `docs/alst-live-stream.md`): the highlight shader's `_CryTexture`
+  and `_Cry_*` jitter (`docs/story-reader.md`, "Tears"). The viewer doesn't read RPC 2; check first whether any
+  recording carries it (graduation lives), then read `CryEyeManager.SetupCryEyeAnimation` / `UpdateCryEye`.
+- **Viewers' fixes for subtitle speakers** (2026-12-20, #301). The karaoke's fix flow (#113: ⚑ sheet, signer, admin
+  review, `scripts/karaoke_fixes.py`) could take the With×MEETS and MC subtitles' speaker colours (`subs.json`), which
+  have the same machine-made speaker errors. Once the karaoke flow is live (`docs/live-viewer.md`, "Fixes from viewers").
+
+- **A grafted head's hair cloth misses the game's proxy topology** (2026-12-19, #282). The donor's cloth node is
+  carried under the outfit's hips, so its proxy vertices miss the hair bones (which hang from the outfit's head) and
+  the hair takes the fallback topology; on `main` since #198. Place the carried host by its relation to the hair
+  (`docs/live-viewer.md`, Cast editor). `headGraft.ts` is shared with the story reader.
+- **Head & hair graft: a donor's rigid hair pieces, and slots linked to looks** (2026-12-19, #273). `graftHead` drops
+  every hair mesh of the outfit but takes only the donor's skinned ones, so a non-skinned hair piece outside the
+  donor's `3d_face_*` would be lost (check first that one exists). And since #272 a slot follows the look whose
+  materials it holds; storing the slot on its `GameMesh` (memberToon.ts) would make that exact by construction.
 - **The first skip back on a shared link waits for the network** (2026-12-18). The audio element downloads from
   the link's `t` on, so the first ← behind `t` makes a range request, and the picture holds until the sound comes
   (`docs/live-viewer.md`, "After a seek or Play"): ~200 ms on a 10 Mbps / 150 ms link, 1.5 s in the user's
@@ -32,7 +48,7 @@ Other sessions have these. Check before starting something that overlaps.
 - **Karaoke lines nobody has checked by ear** (#139) (2026-12-16; machine-checkable part done 2026-12-16: readings
   from the wiki's romaji, morae off the vocal stem's silences, `SONG_FIXES`; singers, Fanfare!!!'s skit, Natsumeki
   Pain's "Let's enjoy summer time!" and 浮世 from ZuraMaru's lyric videos 2026-12-17, singers for all 70
-  lineup-matched performances 2026-12-18; `docs/live-viewer.md`, "Fes×LIVE karaoke"). What only an ear can settle, with `live.html?live=<id>&t=<s>` (lyrics on with `K`): Retrofuture's
+  lineup-matched performances 2026-12-18, Icy and its B.G.P. spoken part 2026-12-19; `docs/live-viewer.md`, "Fes×LIVE karaoke"). What only an ear can settle, with `live.html?live=<id>&t=<s>` (lyrics on with `K`): Retrofuture's
   切り拓く (fes-20250430 1830, fes-20251031 4500: ZuraMaru's video has the studio sing the whole line in the 4 s
   before the 6 s break, but the aligner still squeezes ひらく into its last 0.3 s; what does the live hold?);
   Fanfare!!!'s skit in fes-20241028, where all three react with their mouths open, so Rurino's 「ひーひめっち！…」
@@ -42,29 +58,40 @@ Other sessions have these. Check before starting something that overlaps.
   fixed by `READING_FIXES`, 3 by kana fixes: デュ, a split りゃ, っ before a pause): On your mark's いこう/いく, which the
   wiki romanizes yukou/yuku (which is sung?); 〇 and ✕ with no reading (Pleasure Feather, WAWO!); the wiki's own slips
   (Retrofuture's 讃頌, Sparkly Spot's shifted romaji lines); and long vowels and っ that make no audible difference.
-  The 81 lines where `lip/` overrules ZuraMaru's video (the QC pages' "lip/ over video"; listed in #139). The 21
+  The 82 lines where `lip/` overrules ZuraMaru's video (the QC pages' "lip/ over video"; listed in #139). The 20
   performances no lineup-matched video covers stay `lip/`-only: the 2023 lives' songs ZuraMaru only has as 104th
-  versions (KNOT, Identity, Do! Do! Do!, Trick & Cute and others), Yup! Yup! Yup!, Legato and Aishii (no video),
+  versions (KNOT, Identity, Do! Do! Do!, Trick & Cute and others), Yup! Yup! Yup! and Legato (no video),
   Runway (a solo) and the 105th Natsumeki Pain (only ZuraMaru's 104th video, used for timing).
 
-- **Stage 30's screen movies from the broadcast** (#141) (scoped 2026-12-16; the off screens went in first, `docs/live-viewer.md`,
-  "Venue screens"). Every song, the opening and the results play a movie on the 12 LED screens, none in any dump. Two ways
-  to bring them back from the archive video, both needing the user's go-ahead (pixels off the broadcast, not only timing):
-  stills of the best wide shots warped onto the 1280 × 720 screen layout (`Sc_bg030_displayAO` shows it) and faded on the
-  broadcast's timing (good for the opening's names and the results' logo, a slideshow for songs; days); or every frame,
-  which needs the broadcast camera solved against the stage (no MRS camera, no song timelines; ~500 shots), members masked
-  from the viewer's own render, the AO and dot mask divided out, and the gaps the camera never shows filled (weeks; the
-  solved cameras would also give both lives an On air view). 7 songs, about 33 min.
+- **Stage 30's screen movies from the broadcast** (#141) (2026-12-16; `docs/live-viewer.md`, "Venue screens"). In the beta
+  lane since 2026-12-20 (the user's call; the site shows them off): the circle and stairs for the exhibition's KEY of Like,
+  ジョーショーキリュー, バアドケージ and MC and the play-off's AURORA FLOWER; the three besides ジョーショーキリュー and the MC are
+  dark 61–81% of the song. To everyone: the user's go once testers have seen them (take `venueAt`'s `__BETA__` check out).
+  Left: the other segments (checked camera coverage on 2026-12-19: Edelied 5%, ハナムスビ 2%, Dream Believers 2%; the play-off's opening
+  and results have no members on stage and need hand anchors, `screen_recon.py anchor`), and the side walls (a patchwork).
+  Finding the camera after a cut is the limit; the members' formations being off where the game carried them (next
+  item) also weaken the members search. Work files in `<main checkout>/.inspect-tmp/screen-recon/` (shots, anchors,
+  poses, keyframes, observations); `run_all.sh` there runs one server and one tracker at a time (the heavy lock).
+
+- **Stage 30: members carried by the stage's lifts and gondolas** (#304) (2026-12-20, needs a decision). In the play-offs
+  the game moves members with a timeline `CharacterMove` track onto `Animation_gimmick`'s gondolas and lifts; those
+  timelines are in no dump, so the viewer keeps them where the recording puts them (`docs/live-viewer.md`, "Venue
+  screens"). Off in the viewer: Dream Believers 1924–2094 s (gondolas out over the crowd), 2098–2110 s (the centre stage,
+  ~26 m off), Edelied's raised platform (~2.7 m low). Fixes read off the video would be approved exceptions: the centre
+  stage (the lift's pose is in the dump; the window from the video), Edelied's lift (the game's own `Naraku_main_*_up`
+  clips, start times from the video), the gondolas (motion tracked from the video: invented, the biggest departure).
+  KEY of Like ~500 s spacing differs too, unexplained. Evidence and scripts: `<main checkout>/.inspect-tmp/formation-check/`.
 
 - **はじまりの羽音's lasers** (#146) (竜胆祭, `fes-20251031`, around 5925–5941 s): the user doesn't remember them
   being that intense (2026-12-14). Crowded moments looked washed out partly because the viewer had no
   crowd; compare again with `scripts/compare_archive.py` now that #7 adds it.
-- **Cache API layer for live chunks and costumes** (#165) (left over from #137's plan, 2026-12-16): the data saver itself is
-  built (Practice on mobile data, `docs/choreo-viewer-performance.md` section 3); still open is caching motion,
-  sub-bones, lip-sync and GLBs by path, since signed URLs change on every request and loops re-download them.
-  Since 2026-12-17 the story reader's files (costumes, motions, props, BGM and their JSON) are kept in the Cache API
-  (`src/assetCache.ts`; `docs/asset-server.md`, "Asset versions and caching"); the live viewer's per-stream chunks
-  (motion, sub-bones, lip-sync, camera) and `<audio>` voices aren't yet.
+- **With×MEETS subtitles: the check on 46 more streams, and the 61 MRS streams** (#312) (2026-12-20, after #311;
+  `docs/live-viewer.md`, "Flash also invents dialogue over speech"). The `check` stage flagged 79 chunks in 47 ALST
+  streams; only wm-20251218 is rerun and uploaded. The 61 MRS With×MEETS (2023-11 to 2025-05-19) have no subtitles: 23
+  are transcribed (`.inspect-tmp/withmeets-subs/mrs-done.txt`), the other 38 stopped when the Gemini key's prepaid credit
+  ran out (402). Needs about $9 of credit **(ask)**, one translation run from a terminal, then the `subs.json` that changed
+  uploaded. The audit's scores date from SenseVoice hearing only a long run's first 15 s (fixed in #311; real chunks
+  score the same or higher since).
 - **Back spots' floor pools too strong at the stage front (check)** (#142) (2026-12-15/16): in アイシイ's wide shot (1476.3–1480.2 s)
   the viewer floods the flowerbed foam and the front of the stage with spots 24–27's pools, where the archive's pool fades out
   over the flowerbed. Spots 24–27 stand on the back riser (y 0.3 m, z −6.9 m) and point horizontally at the audience
@@ -212,7 +239,7 @@ Other sessions have these. Check before starting something that overlaps.
   `…/issue144-flare-2300.png`.
 - **Game behaviour that isn't played yet** (#147) (from the recordings and timelines; details in
   `docs/live-viewer.md`): the switcher's zoom commands (`CameraSwitchCommandReceiver.ZoomCommand`) and
-  `CharacterFocusableReceiver`; `BeamRootBoostTrack`; Densyoku/blinder renderers not on fixtures (and Densyoku
+  `CharacterFocusableReceiver`; Densyoku/blinder renderers not on fixtures (and Densyoku
   fixtures the viewer finds no mesh for: of the `RS_DensyokuLight_2506` bulbs, 8 of 31 on stage 35 are drawn and
   none of 37's 23 or 39's 19, `Fixtures/Baloon` and `Fixtures/demsyoku`; not looked into, 2026-12-18); the
   hall lives' activation tracks on venue objects (snow and cloud particles, the mirror ball, shadow
@@ -273,7 +300,7 @@ Other sessions have these. Check before starting something that overlaps.
   and WebKit ignores `latencyHint`. Next: the user's screen recording with sound, and whether turning the 3D stage off
   makes it go away (load on the phone vs. the audio path).
 - **The slow-link test for the BGM-first hold, on a phone** (#213) (2026-12-18; docs/story-reader.md "Slow networks"):
-  `StageCanvas.slowLink` reads the link's speed from the fastest same-origin file's first-to-last-byte time; the local
+  `slowLink` (src/engine/slowLink.ts) reads the link's speed from the fastest same-origin file's first-to-last-byte time; the local
   link has no TCP slow start or loss, so whether a fast phone link with long round trips reads as slow (and pays about
   two round trips on line 1) isn't known. Check on a real iPhone (Safari's Resource Timing) on Wi-Fi and cellular.
 
@@ -281,12 +308,8 @@ Other sessions have these. Check before starting something that overlaps.
   capture had drawn her without its mask), the recording's hair is still a little more golden ((92, 82, 78) against
   (95, 86, 83) under the novel overlay) and her white collar a little brighter ((88, 91, 84) against (70, 78, 65)).
   105-ep6-part2's 屋外夕方 matches within 3 levels, so it's specific to this scene; not looked into further.
-- **Novel mode, what's left** (#128, #129) ("Novel mode" in `docs/story-reader.md`, #98): no English for 102期 *Shades of Stars*
-  (`10250101`–`10250108`: Hasu-KO 404s, Idol Story and Riimuda don't cover it); the game fades each character in where
-  the reader types them; the commands after a part's last text (closing fade, BGM stop) are dropped, having no line to
-  hold them; two lead-ins (in `10250102` and `10250104`) capture two pictures and the reader shows the second both
-  times; `vo_adv_10250105_0916_m1022_01@megumi` isn't in the store (it has `@tsuzuri` for that number), so that line is
-  timed by its characters.
+- **Novel mode: no English for 102期** (#129) ("Novel mode" in `docs/story-reader.md`, #98, #128): no translation of *Shades
+  of Stars* (`10250101`–`10250108`: Hasu-KO 404s, Idol Story and Riimuda don't cover it).
 - **Fades on a portrait phone cover the subtitle band (ask)** (#130) (#112, 2026-12-17): the fade layer covers the whole stage.
   Since #194 (2026-12-17) a portrait phone's stage outside full screen is the 16:9 picture with no band under it, so only full
   screen's letterbox bars are covered, which is intended; #130 can likely be closed (the user's call). #124 (2026-12-17)
@@ -309,17 +332,9 @@ Other sessions have these. Check before starting something that overlaps.
   them on `main` before digging in.
 - **`ブラックアウトフロムレフト_…`'s wipe** (#123) (15 uses): drawn as a black fade since 2026-12-16; the game plays a wipe from
   the left (`TransitionAnimationManager`, its animation resource not exported yet).
-- **Motion sound effects and `SE環境設定`** (#122) (scoped 2026-12-16): 45 of the 2,539 story motions carry `PlaySe$<cue>[:a:b]`
-  animation events (claps, footsteps, a boat, cloth shakes: 170 `se_adv_clap_0001`, 280 footsteps), which the game plays
-  through `MotionEventDispatcher.PlaySe` (`CharaShowCommand.SetupPlaySEEvent`); the reader plays none of them, and the
-  motion GLBs don't carry the events. `[SE環境設定 <group> <cue>]` (15 parts) only swaps which footstep cue those events
-  play (`docs/story-reader.md`, "Audio commands"), so it waits on them: export the events (a small JSON for the 45
-  motions), play them on the motion's clip time, then the `SoundEnvironment` asset (`GameDefine.GetAdvSettingFileAddress`).
-- **Tears, what's left** (#125) (2026-12-16, "Tears" in `docs/story-reader.md`): the chin splashes' Inherit Velocity module
-  isn't ported; tear particles take their emitter's pose when they start. The game keeps a model per costume, and a
-  hidden one's Animator may keep or reset its state; the reader keeps the cry levels per character. Ceras's eyes in
-  the 105 Episode 12 Part 8 recording (line 55) look tinted like `CryEyeController.SetCryEyeActive` (5.1.0 RVA
-  0x453F3D4, `_UseCryParameters` on the eye materials); the tears code never calls it, and who does is unchecked.
+- **Tears: per-costume model state** (#323) (2026-12-20, left over from #125; "Tears" in `docs/story-reader.md`): the game
+  keeps a model per costume, and a hidden one's Animator may keep or reset its state; the reader keeps the cry levels
+  per character.
 - **Motions on a jump to a later line** start at `@l` when an earlier line started them (`motionStartFor`); the game
   seeks them to the line's message like line 1's (`OnSkipAnimationCorrector`, "Story motions" in `docs/story-reader.md`;
   line 1 does since #126, and Next before the line before has played out since #182), and a jump that keeps the same
@@ -407,6 +422,9 @@ Other sessions have these. Check before starting something that overlaps.
 
 ## Repo and infrastructure
 
+- **`render_costume_thumbs.mjs` on the heavy-browser lock** (#274) (2026-12-19): #271 put the headless Chrome scripts on
+  `scripts/heavy_lock.mjs` and `headless_live.mjs` on a DevTools pipe, but not the thumbnail runner: changing it flags all
+  467 thumbnails (#148). Switch it to `launchChrome()` with the next re-render the thumbnails need anyway.
 - **`story_capture.mjs` varies run to run** (#159) (2026-12-16): a line's motion starts at a slightly different moment each
   capture (105 Episode 4 Part 3 line 1's Kosuzu pose; 103 Episode 4 Part 2 line 24's えだまめ motion about 1 s off in one
   run, not in another), on `main` as on a branch. Compare a motion's timing over two or three captures before calling it

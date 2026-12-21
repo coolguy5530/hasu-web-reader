@@ -13,7 +13,8 @@ to download and upload, and how the app loads them. Checked against the live buc
 | GitHub Pages site | `https://coolguy5530.github.io/hasu-web-reader/`, built by `.github/workflows/deploy-pages.yml`. Contains only the app and `public/data/` (scenario JSON); every `/assets/…` URL goes to the signer. |
 | Cloud CDN (`hasu-assets-cdn`) | A global external Application Load Balancer with Cloud CDN in front of the same bucket, at `https://249.242.233.8.bc.googleusercontent.com`. Since 2026-12-18 01:15 UTC (`SIGNING_MODE=cdn`) the signer sends versioned requests here instead of `storage.googleapis.com`. See "Cloud CDN" below. |
 | `gs://hasu-archive-docs` | A separate **public** bucket for images/videos used in docs (renders of game models). Not involved in the app. |
-| `hasu-admin` | The private monitoring site (`services/admin/`, `https://hasu-admin-396219585185.us-central1.run.app`, Google sign-in with an email allowlist): the signer's traffic logs, which lives get opened, real visits' load times (load reports), and bucket sizes, plus the beta's testers and feedback. Its service account reads logs and metrics and reads/writes objects in `gs://hasu-archive-beta`; it has no access to this bucket. See `docs/monitoring.md`. |
+| `hasu-admin` | The private monitoring site (`services/admin/`, `https://hasu-admin-396219585185.us-central1.run.app`, Google sign-in with an email allowlist): the signer's traffic logs, which lives get opened, real visits' load times (load reports), and bucket sizes, plus the beta's testers and feedback and the review of viewers' karaoke fixes. Its service account reads logs and metrics and reads/writes objects in `gs://hasu-archive-beta` and `gs://hasu-archive-fixes`; it has no access to this bucket. See `docs/monitoring.md`. |
+| `gs://hasu-archive-fixes` | Viewers' karaoke fixes waiting for review (#113; `docs/live-viewer.md`, "Fixes from viewers"): private (public access prevention, uniform access), `us-central1`, `karaoke/<id>.json` (`services/shared/fixStore.mjs`). Made by `services/fixes/setup.sh` (needs the user's OK). The signer's account may only create objects in it (`storage.objectCreator`), hasu-admin's reads and updates them (`storage.objectUser`), and `scripts/karaoke_fixes.py` uses the user's own account. |
 | `hasu-beta` and `gs://hasu-archive-beta` | The beta lane (`docs/beta.md`): a Cloud Run service (`services/beta/`, `https://hasu-beta-396219585185.us-central1.run.app`) serving the built `beta` branch to signed-in testers, from a private bucket that also holds the tester list and feedback reports. Its pages load assets through the signer like the main site (its hosts are in `ALLOWED_HOSTS`); it never touches this bucket. |
 
 ```
@@ -25,6 +26,16 @@ Cloud Run hasu-asset-signer ── checks origin + prefix, signs with IAM signBl
    │               unversioned requests: https://storage.googleapis.com/hasu-archive-assets/…?X-Goog-Signature=…)
    ▼
 the CDN (or GCS) serves the bytes (CORS GET/HEAD from *, Content-Encoding br for GLBs, gzip for JSON)
+```
+
+Since the prefix signatures (2026-12-20, "Prefix signatures" below) a page that has them skips the signer for
+versioned files and asks the CDN directly:
+
+```
+browser ── GET signer/sign-prefixes (once a page load; HTTP-cached ≤ 1 h) ──▶ { base, expires, prefixes }
+browser ── GET https://249.242.233.8.bc.googleusercontent.com/3d/costume/x/x.glb?v=…&URLPrefix=…&Expires=…&KeyName=…&Signature=…
+   ▼
+the CDN serves the bytes (the same cache entry as a per-file link: its cache key is path + v)
 ```
 
 **The old project.** Until 2026-12-15 all of this lived in the shared project `future-name-201021`
@@ -75,7 +86,10 @@ Counts and sizes as of 2026-12-15 (about 593 GB in total, almost all of it `arch
 
 The served prefixes are `ALLOWED_PREFIXES` in `services/asset-signer/env.yaml`; anything else
 returns 403 from the signer even if the object exists. A new top-level folder the app should load
-has to be added there and redeployed.
+has to be added there and redeployed. Deploy the signer only from a checkout whose `env.yaml` has every prefix the
+live site and the beta lane load: on 2026-12-21 a deploy from `main` (revision 00017, for #317) dropped `gacha/` and
+`PUBLIC_PREFIXES` (`gacha/og/`, the gacha's link previews, served without an Origin), which until then were only on the
+beta lane's branch, and the beta's gacha got 403s until both were added back (00018, then this file).
 
 ### Story reader assets
 
@@ -90,6 +104,9 @@ has to be added there and redeployed.
                                     (export_astc.py), loaded where WebGL has ASTC
     <costumeId>_astc_lo.glb         _astc.glb without its textures' top mip level, loaded first
     <costumeId>_astc_mip0.glb       that level, fetched after (export_astc_split.py, #196)
+    <costumeId>_astc_lo256.glb      _astc.glb with its textures cut to 256 px, loaded first instead on
+                                    a slow connection (slowLink.ts)
+    <costumeId>_astc_top256.glb     the levels lo256 leaves out, fetched after it
     <costumeId>_materials.json      UberToon material values (export_costume.py)
     <costumeId>_avatar.json         the humanoid Avatar, for the choreo viewer (export_live_avatar.py;
                                     467: not the NPCs')
@@ -144,12 +161,14 @@ live/
     lip/chunk_NNNN.bin       lip sync           ┘
     expressions.json, items.json (some lives also have moves.json, unread since the spin & walk cues went)
     Fes×LIVE only, when the venue's timeline bundles exist:
-      renderers.json + renderers/ (lightmaps), dmx.json + dmx/ (per-timeline lighting, textures, the 3D noise textures `vlb_noise3d.bin` and
+      renderers.json + renderers/ (lightmaps), dmx.json + dmx/ (per-timeline lighting, textures (the venues' texture files
+      in renderers/, dmx/, screens/, effects/, crowd/ and stage-fx/ are lossless WebP since 2026-12-21, the same pixels 36% smaller,
+      `scripts/webp_live_textures.py`; the PNGs before stay for older pages and JSON), the 3D noise textures `vlb_noise3d.bin` and
       `Laser3Dtex2510.bin`),
       camera/<timeline>.json (each song's own camera work, export_live_timeline_camera.py; listed in
       index.json timelineCameras; so far fes-20260330)
       effects.json + effects/ (the timelines' particle effects and light patterns on the members:
-      <timeline>.json and their .png textures,
+      <timeline>.json and their .webp textures (lossless; .png before 2026-12-21, kept),
       export_live_effects.py; fes-20260330, fes-20251031, fes-20251228, fes-20250629)
       screens.json + screens/ (the video the timelines play on the venue's screens: clip windows, the screen
       meshes and materials, their textures; export_live_screens.py; fes-20251031, fes-20251228, fes-20260330,
@@ -194,7 +213,7 @@ live/
   stage/3d_stage_NN.glb (+ _report.json)   venue models and With×MEETS rooms (export_live_stage.py)
   stage/probe-decode.json  how each venue's probe cubemaps decode (RGBM, double-LDR), for the GLBs exported before
                            their probes carried it (scripts/export_probe_decode.py; 2026-12-15, ~2 KB)
-  stage-fx/3d_stage_NN.json + 3d_stage_NN/<texture>.png   the venue scene's own particles, the ones that run from the
+  stage-fx/3d_stage_NN.json + 3d_stage_NN/<texture>.webp   the venue scene's own particles, the ones that run from the
                            moment the venue loads (pale-light motes, clouds, snow, sakura, fountain splashes;
                            export_live_effects.py --venue; 17 of the 34 venues as of 2026-12-13; since
                            2026-12-15 also the ones stored inactive that timelines switch on, e.g. 3d_stage_38's
@@ -203,7 +222,7 @@ live/
   screen/<clip>.mp4        the venue screens' video clips (export_live_screens.py): 15 clips, H.264 1280 × 720,
                            297 MB as of 2026-12-15, shared between lives (BGP's EdelinieN names 竜胆祭's
                            Retrofuture clip); stream-copied with +faststart, so a browser starts before the file is down
-  crowd/3d_stage_NN_audience.glb + .json + _*.png   the venue's crowd (export_live_audience.py): the base
+  crowd/3d_stage_NN_audience.glb + .json + _*.webp   the venue's crowd (export_live_audience.py): the base
                            characters' rigs, LOD meshes and clips, the seats per area, the penlight meshes and
                            materials, the body atlas; the 8 concert venues (26, 30, 33, 35–39). Their own folder,
                            so uploading them doesn't re-version stage/'s GLBs
@@ -245,9 +264,15 @@ Apple Silicon Macs) both viewers load `<costumeId>_astc.glb` (~22 MB of GPU text
 100-200 MB decoded) and fall back to `<costumeId>.glb` on a 404; `?astc=0` forces the plain one
 (astcSupport.ts). Of the ASTC model they load `<costumeId>_astc_lo.glb` first (its textures from mip level 1, about
 40% of the download) and put level 0 back from `<costumeId>_astc_mip0.glb` afterwards (deferredMip0.ts): the story
-reader for a line's members once its stage is in, the choreo viewer once no costume is loading; a 404 falls back to
-`_astc.glb`. `export_costume.py` writes the `_astc.glb` and its split next to each costume it exports (`--no-astc`
-skips them and removes older ones), so upload all four files; for a `.glb` exported some other way, run
+reader for a line's members once its stage is in, the choreo viewer once no costume is loading (members on stage
+first); a 404 falls back to `_astc.glb`. On a slow connection (under 2 MB/s measured from the page's own downloads, or
+data saver / 2g / 3g where the browser says so; `src/engine/slowLink.ts`) they load `<costumeId>_astc_lo256.glb`
+instead (textures cut to 256 px, about 31% of the download under Brotli) and its left-out levels from
+`<costumeId>_astc_top256.glb`; a copy the site kept (`assetCache.ts`) wins over the connection's pick, and a 404 falls
+back to `_astc_lo.glb`. Either pair adds up to `_astc.glb`, so a visitor downloads a costume's bytes once; the bucket
+holds both pairs (about 1.7 GB more as Brotli for the 475 ASTC costumes). A freed costume (a part change, a costume
+unloaded while seeking) aborts its top levels' download. `export_costume.py` writes the `_astc.glb` and both splits
+next to each costume it exports (`--no-astc` skips them and removes older ones), so upload all six files; for a `.glb` exported some other way, run
 `export_astc.py <costumeId> --src <dir with <id>/<id>.glb>` (it writes the split too).
 The cast editor (pick any costume or character for a member) lists costumes from the committed
 `public/data/live_costumes.json` (`scripts/build_live_costume_catalog.py`, which reads which costumes
@@ -375,8 +400,17 @@ gcloud storage cp gs://hasu-archive-assets/dump/llll-assets-ios.7z data-inspect/
 ```
 
 GLBs are uploaded with `Content-Encoding: br` (Brotli, since 2026-12-18, #196; every `3d/costume` GLB since
-2026-12-19, uploaded from the owner's Terminal with the split files: 1,900 files, 4.69 GB; other folders' GLBs switch
-as they're next uploaded, so the bucket holds both) and JSON with `Content-Encoding: gzip`. Browsers decompress both. `gcloud storage cp` decompresses
+2026-12-19, uploaded from the owner's Terminal with the split files: 1,900 files, 4.69 GB; `3d/motions` (2,533, 0.95 →
+0.38 GB) and the venues `live/stage` (35, 0.54 → 0.35 GB with their textures as lossless WebP) since 2026-12-21, both
+checked against the store first by the CRC-32 and length in each gzip object's last 8 bytes; other folders' GLBs switch
+as they're next uploaded, so the bucket holds both), and JSON and a live's motion, lip and sub-bone `.bin` chunks with
+`Content-Encoding: gzip` (the chunks since 2026-12-20, #302: all 16,902 re-uploaded by `scripts/gzip_live_chunks.py`, 15.56 GB
+raw, 6.74 GB stored; gzip -9 is 0.41 of a chunk and Brotli 11 0.31, but gzip keeps `gcloud storage cp` handing the
+Python tools plain chunks). Chunks are gzipped the same way every time (`glb_brotli.py gzip_chunk`: level 9, no timestamp
+or name), so the bucket's MD5 of a chunk is the MD5 of `gzip_chunk` of the store's file, not of the file itself: check a
+live's chunks in the store against the bucket with `uv run scripts/gzip_live_chunks.py --only live/<id> --dry-run` (it
+lists any that differ as "left alone"), not with `gcloud storage ls -L` MD5s, and don't `gcloud storage rsync` chunk
+folders down (it can't match them and downloads them all again; `cp` the files you need). Browsers decompress all of it. `gcloud storage cp` decompresses
 only gzip: a GLB comes down as Brotli bytes, so run `uv run scripts/glb_brotli.py decode <files>` on it
 (`cache_episode_assets.py` does). The costumes were checked before the switch on GCS, the CDN, Chrome and iPhone Safari
 (iOS 27 simulator): a Brotli test object came back with `Content-Encoding: br` and decoded to the exact GLB on all of
@@ -390,7 +424,7 @@ The bucket is the source of truth for exported assets. Export into `public/asset
 scripts/upload_assets_gcs.sh 3d/costume/3d_costume_1001103101   # any path under public/assets/
 scripts/upload_assets_gcs.sh live/fes-20251228
 scripts/update_store_manifest.sh
-# then commit data_cache/asset_store_manifest.txt and src/assetVersions.ts, and deploy
+# then commit data_cache/asset_store_manifest.txt, src/assetVersions.ts and src/assetVersionsBeta.ts, and deploy
 ```
 
 `upload_assets_gcs.sh`:
@@ -398,7 +432,8 @@ scripts/update_store_manifest.sh
   --recursive`);
 - Brotli-encodes `.glb` (`scripts/glb_brotli.py stage` writes quality 11 copies, checked by decoding them, uploaded with
   `--content-encoding=br`, `Content-Type: model/gltf-binary` and `no-transform`; an ASTC costume is about 21% smaller
-  than as gzip, a plain one 8%) and gzip-encodes `.json` (`--gzip-local=json`);
+  than as gzip, a plain one 8%), gzip-encodes a live's chunks (`glb_brotli.py gzip_chunk`, the same bytes every time, sent
+  with `gcloud storage rsync --checksums-only` so unchanged ones aren't; #302) and `.json` (`--gzip-local=json`);
 - removes a costume's `_astc_lo.glb` / `_astc_mip0.glb` from the bucket when the folder it uploads no longer has them
   (the viewers load them before `_astc.glb`, so a stale pair would show the old model);
 - sets `Cache-Control: public, max-age=604800`, 7 days (`HASU_ASSET_CACHE_CONTROL` to override). Safe
@@ -419,7 +454,8 @@ scripts/update_store_manifest.sh
 `npm run build-scenarios` checks references against the manifest, not against your local cache, so
 **re-run it after every upload** or the build will report assets as missing.
 
-**After any write to the bucket, commit `src/assetVersions.ts` and deploy the site**, or viewers
+**After any write to the bucket, commit `src/assetVersions.ts` (and `src/assetVersionsBeta.ts` for the beta lane's
+folders) and deploy the site**, or viewers
 can keep getting the old files for up to 7 days (the CDN's copy for that version, which every viewer shares; or
 purge it, "Cloud CDN" below). Upload only what changed:
 re-uploading unchanged JSON still bumps its directory's version (gcloud's gzip header holds a
@@ -457,6 +493,13 @@ of these, so that code calls `assetUrl` itself (the live viewer's audio, the mem
 On top of them, `src/loadReport.ts` (story reader and live pages only, not localhost) adds a fetch wrapper that only
 reads each bucket response's `Content-Length` for the load report (docs/monitoring.md, "Load reports").
 
+**Direct CDN links** (`src/assetSigning.ts`, the client side of "Prefix signatures" below): `assetUrl` turns a
+versioned signer URL into a direct, prefix-signed CDN link once the page has the signatures, and the fetch wrapper
+does the same at the bottom of its stack, so the site's own copies (`assetCache.ts`) keep being keyed by the signer
+URL (`canonicalUrl`) and survive a new window's signatures. A URL resolved against a direct link (a GLB's textures)
+comes back through `assetUrl` as the signer URL it stands for and is signed again. Unversioned files and
+`live/<id>/index.json` (the admin's live-open count reads the signer's log of it) keep going through the signer.
+
 Under those wrappers, a GET or HEAD that fails at the network level is retried after about 1 s and 3 s
 (±25%; not when offline or aborted). An HTTP error status isn't retried, and the bucket's 404s for files a
 live lacks (`dmx.json`, `renderers.json`) do reach the page as 404s. A dropped connection fails every download riding on it at once: on 2026-12-14
@@ -478,14 +521,15 @@ Paths in the bucket aren't versioned, so the URLs are:
   an upload changes a directory, its hash changes, so browsers request URLs they've never cached.
   Only file paths are versioned (the last segment has an extension). Code that derives a sibling URL
   from an asset URL must keep the query (`x.glb?v=…` → `x_materials.json?v=…`). The module
-  covers the signer's public prefixes (`pjsk/` too since 2026-12-13, when the cast swap joined the main
-  reader; `gacha/` since 2026-12-18), not the private dumps.
+  puts the beta lane's folders (`gacha/`, `pjsk/mv/`, `pjsk/ui/`, `live/sifas-*`, `3d/room_thumbs/`, `assets/official/`) in
+  `src/assetVersionsBeta.ts` instead, which only the beta build and dev servers read (docs/beta.md, #310). It covers the signer's public prefixes (`pjsk/` too since 2026-12-13, when the cast swap joined the main
+  reader), not the private dumps.
 - **Scenario data:** `dataUrl` adds `?b=<build id>` (`__BUILD_ID__`, a Vite `define`) to
   `public/data/` URLs, so a new deploy never reads the previous deploy's JSON from the Pages cache
   (10 minutes).
 
 Re-uploading JSON that didn't change still changes its directory's hash, because gzip writes a
-timestamp into the file (Brotli GLBs come out the same). That only costs one extra download.
+timestamp into the file (Brotli GLBs and gzipped chunks come out the same). That only costs one extra download.
 
 How long browsers keep a file:
 - **Versioned requests** (`?v=`, everything under the public prefixes): the signer signs `v` into the
@@ -500,26 +544,41 @@ How long browsers keep a file:
   changes a link mid-window (one extra download).
 - **Unversioned requests** (pages from before versioning): 1-hour links re-signed every 45
   minutes and a 15-minute 302, so at most about an hour.
-- **The site's own copies** (`src/assetCache.ts`, #165, 2026-12-17): versioned fetches of costumes, motions, emotions,
-  props, tears, cloth JSON, reverbs and BGM (`3d/{costume,motions,emotions,ppadv,tears}/`, `live/cloth/`,
-  `story/reverb/`, `bgm/`) are kept in the Cache API (`hasu-assets-v1`), keyed by the URL the page asks for
-  (`<signer>/<path>?v=…`, before the redirect), and served from there next time. Unlike the HTTP cache they
-  survive the 6-day window's new links and the browser's own eviction (iPhone Safari keeps little; Safari does
-  still delete a site's storage after 7 days without a visit). **A copy is used for as long as its directory's `v`
-  stays the same**, so a file overwritten without new versions stays stale in these copies indefinitely, not 7 days;
-  regenerating `src/assetVersions.ts` after every upload is what moves them on. GLBs and JSON are stored gzipped again
-  (`CompressionStream`; fetch hands the page the decoded body, and an ASTC costume decoded is 4–5× its download) and
-  decompressed as they're read; BGM and reverbs, compressed already, are stored as they are; a browser without
-  `CompressionStream` keeps nothing. Once the origin's storage passes 200 MB (three to six parts; or half its quota if
-  that's less; `navigator.storage.estimate`, checked 30 s after the first kept file and
-  after new copies), the least recently used copies go until it's a fifth under. When each was last used is in
-  localStorage (`hasu-assets-v1.lastUsed`, merged across tabs), with the time it was stored in a header to fall back
-  on. A copy isn't deleted just for being another version: a tab still on the previous deploy would delete the new
-  deploy's copies and the two would trade downloads. `<audio>` (voices, SEs, and
-  the BGM where there's no Web Audio, which then downloads twice), `TextureLoader` images and the live viewer's
-  chunks aren't kept; the live viewer keeps nothing (only the reader's entry point, `src/main.tsx`, asks for copies:
-  `installRemoteAssets(true)`). A copy that won't read is dropped and fetched again. Files served from the copies make
-  no network request, so the load reports (#197) don't count them. Reload latest files empties the cache.
+- **The site's own copies** (`src/assetCache.ts`, #165; the story reader since 2026-12-17, the choreo viewer since
+  2026-12-19): versioned fetches of costumes, motions, emotions, props, tears, cloth JSON, reverbs and BGM
+  (`3d/{costume,motions,emotions,ppadv,tears}/`, `story/reverb/`, `bgm/`) and everything the choreo viewer fetches under
+  `live/` (motion, lip and sub-bone chunks, venues and their textures, props, items, the live's JSON; not `.m4a`, `.mp4`
+  or `.m3u8`) are kept in the Cache API (`hasu-assets-v1`), keyed by the URL the page asks for (`<signer>/<path>?v=…`,
+  before the redirect), and served from there next time. Unlike the HTTP cache they survive the 6-day window's new links
+  and the browser's own eviction (iPhone Safari keeps little; Safari does still delete a site's storage after 7 days
+  without a visit). **A copy is used for as long as its directory's `v` stays the same**, so a file overwritten without
+  new versions stays stale in these copies indefinitely, not 7 days; regenerating `src/assetVersions.ts` after every
+  upload is what moves them on. GLBs, JSON and chunks are stored gzipped (`CompressionStream`; fetch hands the page the
+  decoded body, an ASTC costume decoded is 4–5× its download, and a live's `.bin` chunks, gzip-encoded in the bucket since
+  #302, decode to 2.3×) and decompressed as they're read; BGM, reverbs and images, compressed already, are stored as they are; a browser
+  without `CompressionStream` keeps nothing. The choreo viewer's `TextureLoader` images (under `live/`: a venue's
+  lightmaps, gobos and crowd atlas, and a GLB's own images on iPhone Safari, where GLTFLoader loads them with an `<img>`)
+  are fetched and shown from a blob URL so they're kept too, and a copy that won't decode is dropped (`installImageCopies`
+  in `remoteAssets.ts`); the reader's still load as `<img>`. **Two budgets**, least recently used first,
+  checked 30 s after the first kept file and after new copies: a live's chunks get 150 MB (about an hour of a live,
+  1.7–2.4 MB a minute stored), by sizes recorded as they're stored (`hasu-assets-v1.size`); everything else 200 MB of the
+  origin's storage less the chunks (`navigator.storage.estimate`; three to six story parts, or about three lives' venues
+  and costumes, 50–60 MB a live); and the whole stays under half the origin's quota. Each is trimmed to a fifth under.
+  Files the page has used are never deleted; chunks go by when they were played, the page's too. Once a copy fails with
+  `QuotaExceededError` nothing more is stored (or compressed) until the next tidying, 30 s on; reads go on. Without
+  `navigator.storage.estimate` (Safari before 17) the chunks' budget still holds, by their recorded sizes. When each
+  copy was last used is in localStorage (`hasu-assets-v1.lastUsed`, merged across tabs), with the time it was stored in a
+  header to fall back on. A copy isn't deleted just for being another version: a tab still on the previous deploy would
+  delete the new deploy's copies and the two would trade downloads. Why one store with two budgets rather than one per
+  viewer: costumes are the same files in both viewers (#121), and a live's chunks are what would otherwise push a
+  reader's parts out (fes-20251031's two hours are 200 MB of chunks stored). `<audio>` (voices, SEs, a live's `audio.m4a`, and the
+  BGM where there's no Web Audio, which then downloads twice) and the reader's backgrounds and stills aren't kept. Both
+  entry points ask for copies (`installRemoteAssets(true)` in `src/main.tsx` and `src/live/main.tsx`). A copy that won't
+  read is dropped and fetched again. Private windows: without the Cache API, or where `caches.open` refuses (Firefox),
+  everything comes from the network; a private window's small quota caps the copies at half of it. Files served from the
+  copies make no network request, so the load reports (#197) don't count them. Reload latest files empties the cache.
+  Measured in docs/choreo-viewer-performance.md, "Kept between visits" (`scripts/live_cache.mjs`); the checks of the
+  budgets and fallbacks are `scripts/asset_cache_check.mjs`.
 
 **Reload latest files** (`ReloadLatestFilesButton`, `refreshAssets()` in `remoteAssets.ts`) reloads
 the page and sends each fetch to the network once (`cache: "reload"`), replacing the cached copies, and
@@ -544,15 +603,28 @@ A `/_k/<key>/` URL for a public path is served as the plain path. The app no lon
 ## The signer in detail (`services/asset-signer/server.mjs`)
 
 Per request:
-0. `POST /load-report`, `POST /read-report` and `POST /gacha-report` (since revision 00014, 2026-12-19): a browser's load, reading or gacha report (docs/monitoring.md, "Load
-   reports", "Read reports", the Gacha tab; `loadReport.mjs`), logged as a `load-report` / `read-report` / `gacha-report` event and answered 204. Needs an allowed `Origin`; localhost origins
+0. `POST /load-report`, `POST /read-report`, `POST /viewer-report` and `POST /gacha-report`: a browser's load or reading
+   report, a visit to the character viewer, or the gacha page's loads and waits (docs/monitoring.md, "Load reports",
+   "Read reports", "Viewer reports", "Gacha"; `loadReport.mjs`), logged as a `load-report` / `read-report` /
+   `viewer-report` / `gacha-report` event and answered 204; their Cloud Run request lines (which carry the visitor's IP
+   and user agent) are kept out of the logs by `services/monitoring/setup.sh`'s exclusion. Needs an allowed `Origin`; localhost origins
    (`LOAD_REPORT_IGNORED_HOSTS`, default `localhost,127.0.0.1`) are answered but not logged; bodies over 4 KB get
    413; at most 120 are logged per instance per minute.
+   `POST /karaoke-fix` (since #113, 2026-12-19): a viewer's fix to a karaoke line (`karaokeFix.mjs`; `docs/live-viewer.md`,
+   "Fixes from viewers"). Needs an allowed `Origin`, a body of 2 KB at most, and passes 20 an hour per sender and 500 a
+   day per instance; checked against the live's `karaoke.json` and `index.json`, which the signer reads from this
+   bucket with its own token (its `objectViewer` already covers it; cached 10 minutes), then written to
+   `FIXES_BUCKET` (`env.yaml`, `gs://hasu-archive-fixes`) and logged as a `karaoke-fix` NOTICE (no note, no sender).
+   Pages on localhost get 403 and nothing is stored, unless the signer itself runs locally with `FIXES_LOCAL_DIR`.
+   Answers 201 `{ id }`, or 400, 403, 404, 409 (the line isn't there any more), 413, 429, 502, or 503 when
+   `FIXES_BUCKET` isn't set.
 1. `OPTIONS` → 204 with CORS headers if the origin is allowed.
 2. Only `GET`/`HEAD`.
 3. **Origin check**: the `Origin` (or else `Referer`) host must be in `ALLOWED_HOSTS`
    (`coolguy5530.github.io,localhost,127.0.0.1`, plus the beta site `hasu-beta` under both of its Cloud Run URLs, added
-   2026-12-17, `docs/beta.md`). No header → 403. So `curl` without
+   2026-12-17, `docs/beta.md`). No header → 403, except under `PUBLIC_PREFIXES` (`gacha/og/`, the gacha's link-preview
+   pictures, which chat apps' crawlers fetch with no Origin or Referer; checked after the path is validated, so a
+   traversal can't reach past it; none unless `env.yaml` lists them). So `curl` without
    `-H "Origin: http://localhost"` gets `Forbidden: origin not allowed`. This only stops casual
    hotlinking: headers are easy to forge. The exception is `PUBLIC_PREFIXES` (`gacha/og/`, added for the card pages'
    link previews, docs/card-viewer.md): chat apps' crawlers fetch an `og:image` with neither header, so a valid path
@@ -579,6 +651,14 @@ Per request:
 Signing errors return 502 `Signing unavailable` and are logged as `[asset-signer] failed to sign`
 (Cloud Run logs). For how long things are cached, see "Asset versions and caching" above.
 
+`GET /sign-prefixes` (origin-checked like the files; CORS the same) answers, in `cdn` mode, one Cloud CDN URL-prefix
+signature per allowed prefix: `{ v: 1, base, expires, prefixes: { "3d/": "URLPrefix=…&Expires=…&KeyName=…&Signature=…", … } }`
+("Prefix signatures" below). `Cache-Control: private, max-age` an hour at most and never past the window's end. In
+`gcs` mode, or with `PREFIX_SIGNING=off` (`false`, `0`, `no`, any case), it answers 404 and pages go back to asking
+for each file. With it on, a versioned request under a signed prefix is redirected to the prefix-signed link itself
+(`<cdn>/<path encoded as encodeGcsPath>?v=…&URLPrefix=…`), the very URL a page with the signatures builds, so the
+browser's HTTP cache holds one copy whichever way the page asked; other requests keep their per-file links.
+
 ### Local capture & offline MP4 export (browser-only)
 
 The choreo viewer's former server-side shared clip upload routes (`services/asset-signer/share.mjs`,
@@ -597,15 +677,37 @@ audio muxing) were removed and replaced with client-only capture tools modeled a
   test the streamed path there with `showSaveFilePicker` stubbed to an OPFS handle (same stream class), or the
   same stub in headless Chrome launched with the session's proxy as `scripts/headless_live.mjs` does (it has the
   AAC decoder the VS Code browser lacks, so the export gets its audio).
+- **Under 20 MB (Discord)** (2026-12-19): a checkbox in the export dialog that keeps the file under
+  `SIZE_TARGET_MB` (`videoExport.ts`; Discord's upload limit, 20 MB as of 2026-12-19, up from 10 MB), so a
+  clip posts without re-encoding. The video bitrate is `(limit × 0.9 − 64 KB) × 8 / duration − the audio's 192 kbps`
+  (`targetVideoBitrate`), never above the Quality setting's. With it off, an estimate over that budget ("Over" or
+  "Close to 20 MB for Discord") gets a hint: the largest smaller size and frame rate that fits, or "Lower bitrate"
+  (turns the option on). A finished export still over the limit says so in the status line.
+  - Why 0.9: the browser's encoder is one-pass. Asked for the whole 20 MB (headless Chrome on this Mac, VideoToolbox,
+    fes-20251031), H.264 came out 0.9–4% over at 2.5–16 Mbps (10 s, 19 s, 30 s 1080p60; 60 s 720p60; Dream Believers
+    and BLAST!!), HEVC 1.9% (19 s 1080p60). The MP4's own overhead was 11–29 KB; AAC came in at ~189 kbps.
+    `bitrateMode: "constant"` gave the same bitrates to 0.1% (19 s, 120 s, 180 s), floor included, so it isn't used.
+  - The encoder has a floor: asked for 1.14 Mbps at 720p30 it gave 1.26 (+10%), asked for 0.69 it gave 1.13 (+63%,
+    a 29.8 MB file). So under the target, `FLOOR_SHARE` (0.28 of a size's High bitrate; the overshoot was ≤ 4% at
+    ≥ 0.29 and 10% at 0.21) is the lowest the dialog allows: below it, "Too long for 20 MB at this size" and a
+    smaller size, or "Pick a shorter range". That caps a 20 MB clip with audio at ~82 s (720p30), ~60 s (720p60),
+    ~39 s (1080p30), ~28 s (1080p60). Below `SOFT_SHARE` (0.35) it says "Soft at 20 MB" and suggests a smaller
+    size: 720p60 at 2.5 Mbps smeared the faces; 1080p60 at 5.2 Mbps showed blocking on the stage floor next to
+    8.3 Mbps.
+  - The floor was measured at 720p30 only and assumed to scale with `defaultBitrate`'s High (pixels, and the frame
+    rate up to 30 then its square root). Check it with `scripts/export_size_check.mjs` (an export in headless system
+    Chrome with the session's proxy, the file saved and ffprobed) on other machines and encoders.
 
 **Deploy / change config**: edit `env.yaml` or `server.mjs`, then
 `services/asset-signer/deploy.sh`. Traffic follows the latest revision; if it was ever pinned (`gcloud run
 services update-traffic --to-revisions=…`, e.g. after testing a `--no-traffic --tag` revision), a deploy
 leaves it on the old one until `gcloud run services update-traffic hasu-asset-signer --region=us-central1
 --to-latest`. It creates the service account if missing, (re)applies the
-four IAM bindings, and runs `gcloud run deploy --source` (1 CPU, 512 MiB, concurrency 250,
+IAM bindings (four, and `objectCreator` on `gs://hasu-archive-fixes` once that exists), and runs `gcloud run deploy
+--source` on a staging folder holding `asset-signer/` and `shared/` (since 2026-12-19: the fixes store and GCS helper
+in `services/shared/`, as hasu-admin's image has them; 1 CPU, 512 MiB, concurrency 250,
 max 5 instances, unauthenticated invocations allowed). Overrides: `GCP_PROJECT`, `GCP_REGION`,
-`CLOUD_RUN_SERVICE`, `HASU_ASSET_BUCKET`, `DEV_KEY_SECRET`, `CDN_KEY_SECRET`, and `EXTRA_ALLOWED_HOSTS` (comma-separated hosts
+`CLOUD_RUN_SERVICE`, `HASU_ASSET_BUCKET`, `DEV_KEY_SECRET`, `CDN_KEY_SECRET`, `FIXES_BUCKET`, and `EXTRA_ALLOWED_HOSTS` (comma-separated hosts
 appended to `ALLOWED_HOSTS` for that deploy only, for an origin that must keep working but isn't in the
 repo). To serve a new site origin for good, add its host to `ALLOWED_HOSTS`; for a new top-level folder, add it to `ALLOWED_PREFIXES`.
 
@@ -710,6 +812,52 @@ proxy:
 - 109 MB `audio.m4a`: CDN 14–20 MB/s (first byte 0.2–0.4 s), GCS link 9.5–15 MB/s; the proxy limits both, and
   the gain is for viewers far from `us-central1`, which this Mac isn't.
 
+**Prefix signatures** (2026-12-20, the user's go-ahead: "one signature per folder"). Every bucket file used to cost a
+round trip to the signer in us-central1 before its download, about 80 for a first-time 10-pull from Japan at ~150 ms
+each (the browser keeps each 302 a day, so it was first visits and new files that paid). Cloud CDN also accepts a
+signature over a URL prefix (cloud.google.com/cdn/docs/using-signed-urls, "Use URL prefixes for signed URLs"):
+HMAC-SHA1 with the same raw key over `URLPrefix=<base64url of e.g. https://<cdn>/3d/, padding kept>&Expires=<unix s>&KeyName=<name>`,
+base64url, appended as `&Signature=`; the four parameters added to any URL under the prefix make a valid request,
+and other query parameters (`v`) may come before them unsigned. The signer signs each prefix it serves
+(`signablePrefixes`: `ALLOWED_PREFIXES` that end in `/`, none overlapping a protected prefix; `gacha/og/`, public,
+is under `gacha/` anyway), dated at the 6-day window's start with the 7-day expiry, exactly like the per-file
+versioned links, so the answer is the same from every instance all window and the URLs, and the browser's HTTP cache
+under them, change once a window as before (`signCdnPrefix`, tested against Google's `sign_url_prefix` sample).
+
+- **The CDN's cache doesn't split**: its cache key is path + `v` (`--cache-key-query-string-whitelist=v`), so a
+  per-file link and a prefix-signed one share one entry (checked 2026-12-20: a prefix-signed request right after a
+  per-file one for `3d/metadata/motions.json` carried the same `Age`).
+- **Checked against the CDN** (2026-12-20, local signer in `cdn` mode with the real key): a prefix-signed request →
+  200; the `3d/` signature on a `live/` path, on `dump/`, and a tampered signature → 403.
+- **Headers**: the CDN's direct responses carry `Access-Control-Allow-Origin: *` (the bucket's CORS rule, with or
+  without an `Origin`), answer preflights (`Range`), and send `Timing-Allow-Origin: *` (the backend bucket's custom
+  header), so crossorigin loads and the load reports' sizes work without the signer's hop. No infra change.
+- **The client** (`src/assetSigning.ts`, pure helpers in `assetSigningCore.ts`, tests `src/assetSigning.test.mjs`):
+  every page load asks for the answer in the background and keeps it in localStorage (`hasu-asset-sigs-v1`) for the
+  next one. A page builds its links on the set kept when it loaded and never switches while open (a link it made must
+  stay the link it gets again: an `<audio>` given a new `src` reloads, in-memory caches are keyed by URL), so a first
+  visit goes through the signer, and the next window's set starts with the next page load. It never starts on a set
+  with under 6 h left. A 404 forgets the kept set (within the hour, the answer's HTTP cache). A refused direct fetch
+  is retried through the signer and the page's later links and fetches go that way too; the set isn't kept or stored
+  again. The CDN's own refusal of a signature (403) carries no CORS headers, so a crossorigin fetch sees it as a
+  network error: a direct fetch that fails is tried once through the signer, and a success there counts as a refusal
+  (checked 2026-12-20 with a tampered set and the copies cleared). Links already in `<img>`/`<audio>` stay until the next page load (a refused signature means a revoked key:
+  rotate keys as below, the old one kept until its links expire).
+- **One URL per file**: the signer's redirect for a versioned file goes to the same prefix-signed link a page builds
+  (above), and the page writes paths the way the signer does (`encodeAssetPath`: RFC 3986 per segment, so `@`, `(`,
+  `!` and non-ASCII are percent-encoded), so the browser's HTTP cache is shared between a first visit through the
+  signer and later direct ones. Once, at the deploy, files cached under the old per-file links download again (as a
+  window change already did), and the site's own copies of files whose paths the new encoding writes differently
+  (non-ASCII or `@()!*'` in a path) are fetched again once.
+- **Exposure**: a prefix signature opens every object under one served prefix until it expires, where a per-file link
+  opened one. The signer still only signs its served prefixes (never the bucket root, `dump/` or `archive/`), and
+  `/sign-prefixes` checks Origin like the files, but that check is a header anyone can forge: one forged request now
+  gets a week's links to whole folders, where minting per-file links took one forged request per file (each cheap
+  too). Hotlinking cost is what's at stake (the bucket holds nothing that isn't served); the 500 GiB/day alert
+  watches it.
+- **Rollback**, fastest first: `--update-env-vars=PREFIX_SIGNING=off` (pages drop their sets within the hour; the
+  per-file CDN links stay), or `SIGNING_MODE=gcs` (does that and moves the per-file links back to GCS).
+
 **Cutover and rollback** are one environment variable (a new revision with the same image, no rebuild; browsers
 keep 302s they already have for up to a day, and both kinds of link keep working):
 
@@ -752,6 +900,17 @@ it with `VITE_BETA=1 VITE_BASE_PATH=/` and the same signer, and uploads `dist/` 
   overwritten good exports in the bucket before (see `docs/live-viewer.md`, "Which lives we have").
 - `public/assets/` is git-ignored. Never commit assets, and don't put game renders in the public
   docs bucket beyond what the docs link.
+- **Deploy the signer only from a checkout with every route and prefix the site and the beta use.** Since #328
+  (2026-12-21) `main`'s signer has the gacha's (`gacha/`, `PUBLIC_PREFIXES`, `/gacha-report`) next to its own viewer
+  reports (#317); `beta` gets the viewer reports when it next merges `main`. `deploy.sh` refuses an `env.yaml` that would
+  drop an `ALLOWED_PREFIXES` / `PUBLIC_PREFIXES` entry the live revision has (`ALLOW_PREFIX_DROP=1` to drop one on
+  purpose); routes it can't check, so compare `server.mjs` too. hasu-admin is still built from `beta` (`main`'s has no
+  Gacha tab yet). On 2026-12-21 a signer deployed from `main` for #317 (`00017-56c`) dropped `gacha/` and
+  `PUBLIC_PREFIXES` again: the beta's gacha got 403s until `gacha/` was added back (`00018-mk6`) and #328 deployed.
+  On 2026-12-20 a signer deployed from `main` + #113 (`00015-t2l`) dropped `gacha/` (403 for about 6 minutes, until
+  traffic went back to `00014-bm9`), and its admin dropped the Gacha tab; both were redeployed from the merged `beta`
+  (`00016-spr`, `hasu-admin-00009-kgd`). A traffic move with `--to-revisions` pins it: the next deploy then needs
+  `gcloud run services update-traffic … --to-latest`.
 
 ## Keeping this doc current
 

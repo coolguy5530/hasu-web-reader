@@ -58,8 +58,11 @@ export interface ScreensJson {
   clips: Record<string, { file: string; duration: number; width: number; height: number }>;
   textures: Record<string, { file: string; wrap: number[] }>;
   timelines: Record<string, TimelineJson>;
-  /** the stage scene's own screens, drawn with the venue */
-  venue?: { source?: string; screens: ScreenJson[] };
+  /**
+   * the stage scene's own screens, drawn with the venue; clips: movies on them by live time (stage 30's rebuilt from the
+   * broadcast, scripts/screen_recon.py), on the materials' movie slots, each held at its last frame to its end
+   */
+  venue?: { source?: string; screens: ScreenJson[]; clips?: { clip: string; start: number; end: number }[] };
 }
 
 /** Shader Graph's linear-to-sRGB conversion of a colour property, as the programs compute it. */
@@ -239,6 +242,8 @@ export class VenueScreens {
   /** the venue's own screens (screens.json "venue"); LiveStage shows them with the venue */
   readonly venueGroup = new THREE.Group();
   private venue: Built | null = null;
+  /** the clip on the venue's own screens now */
+  private venueClip: string | null = null;
   private built = new Map<string, Built>();
   private players = new Map<string, ClipPlayer>();
   private textures = new Map<string, THREE.Texture>();
@@ -270,11 +275,43 @@ export class VenueScreens {
     }
   }
 
-  /** The venue's own screens: shown with the venue, each where `shows` says its top-level object is (venueSets.ts). */
-  showVenue(venueShown: boolean, shows: (name: string) => boolean) {
+  /**
+   * The venue's own screens: shown with the venue, each where `shows` says its top-level object is (venueSets.ts), with
+   * the clip for time t on them, `playing` at `rate`.
+   */
+  showVenue(venueShown: boolean, shows: (name: string) => boolean, t = 0, playing = false, rate = 1) {
     this.venueGroup.visible = venueShown && !!this.venue;
-    if (!this.venue || !venueShown) return;
-    for (const { json, mesh } of this.venue.screens) mesh.visible = shows(json.path.split("/")[0]);
+    if (!this.venue) return;
+    let anyShown = false;
+    if (venueShown) {
+      for (const { json, mesh } of this.venue.screens) anyShown = (mesh.visible = shows(json.path.split("/")[0])) || anyShown;
+    }
+    // no video decoding for screens nobody sees (the other stage dressing): a phone has few decoders
+    const now = anyShown ? this.venueAt(t) : null;
+    if (this.venueClip && this.venueClip !== now?.clip) {
+      this.players.get(this.venueClip)?.dispose();
+      this.players.delete(this.venueClip);
+    }
+    this.venueClip = now?.clip ?? null;
+    if (!anyShown) return;
+    let tex: THREE.Texture = this.black; // the material's own _MainTex is black too (off)
+    if (now) {
+      const p = this.player(now.clip);
+      p.sync(now.time, playing && now.running, rate);
+      if (p.ready) tex = p.texture;
+    }
+    for (const u of this.venue.movieUniforms) u.value = tex;
+  }
+
+  /** The venue clip at live time t and the time in it (held at its last frame). */
+  private venueAt(t: number) {
+    // venue clips are only the movies rebuilt from the broadcast (screen_recon.py; 蓮華祭's and 撫子祭's play through the
+    // timelines), in the beta lane only (user, 2026-12-20; docs/beta.md): the site shows those screens off
+    if (!__BETA__ && !import.meta.env.DEV) return null;
+    const c = this.data.venue?.clips?.find((x) => x.start <= t && t < x.end);
+    if (!c) return null;
+    const last = Math.max(0, this.data.clips[c.clip].duration - 1 / 30);
+    return { clip: c.clip, time: Math.min(t - c.start, last), running: t - c.start < last };
   }
 
   /**
@@ -305,6 +342,7 @@ export class VenueScreens {
       if (this.shown) this.built.get(this.shown)!.root.visible = false;
       // the clips another segment plays: let them go (a phone keeps only so many video decoders and buffers)
       const keep = new Set(now ? now.tl.videos.map((v) => v.clip) : []);
+      if (this.venueClip) keep.add(this.venueClip);
       for (const [clip, p] of this.players) {
         if (keep.has(clip)) continue;
         p.dispose();
@@ -312,7 +350,7 @@ export class VenueScreens {
       }
       this.shown = key;
     }
-    for (const [clip, p] of this.players) if (clip !== now?.clip) p.pause(); // only the clip on the player plays
+    for (const [clip, p] of this.players) if (clip !== now?.clip && clip !== this.venueClip) p.pause(); // only the clip on the player plays
     if (!now) return;
     const b = this.build(now.key, now.tl);
     b.root.visible = true;
@@ -330,8 +368,15 @@ export class VenueScreens {
     for (const u of b.movieUniforms) u.value = tex;
   }
 
-  /** Offline export: put the clip on the frame for t (paused) and say whether it's up. */
-  readyAt(t: number): boolean {
+  /** Offline export: put the clips on the frame for t (paused) and say whether they're up; `timelines` false: the venue's own only. */
+  readyAt(t: number, timelines = true): boolean {
+    const v = this.venueAt(t);
+    if (v) {
+      const p = this.player(v.clip);
+      p.sync(v.time, false, 1);
+      if (!p.at(v.time)) return false;
+    }
+    if (!timelines) return true; // the plain look: the timelines' screens aren't drawn
     const now = this.at(t);
     if (!now?.clip) return true;
     const p = this.player(now.clip);
@@ -341,7 +386,7 @@ export class VenueScreens {
 
   hide() {
     for (const b of this.built.values()) b.root.visible = false;
-    for (const p of this.players.values()) p.pause();
+    for (const [clip, p] of this.players) if (clip !== this.venueClip) p.pause(); // the venue's own screens go on
     this.shown = null;
   }
 

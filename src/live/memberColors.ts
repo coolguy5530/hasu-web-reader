@@ -9,6 +9,9 @@ export const MEMBER_COLORS: Record<number, string> = {
   // the 106th term, by their costumes' character ids (9012 = masterdata 1054, 9013 = 1055); the masterdata has
   // only a placeholder grey, these are the official site's member icons' (its Izumi icon is 1051's colour exactly)
   9012: "#ff9300", 9013: "#cfed7d",
+  // Sachi (costumes filed under NPC 9007) is masterdata character 1011, Ogami Sachi, with this colour; Hiromi (9011)
+  // is only a sub-character, with none: she takes the grey fallbacks
+  9007: "#77805e",
 };
 
 /** Each member's name in English (the Fes×LIVE browser, the cast editor). */
@@ -19,6 +22,7 @@ export const MEMBER_NAMES_EN: Record<number, string> = {
 
 /**
  * Everyone the cast editor can put on stage: the members, then the 106th term, who joined after the last
- * recorded live (one costume each, the winter uniform, filed under NPC ids: 9012 Maika, 9013 Aoi).
+ * recorded live (one costume each, the winter uniform, filed under NPC ids: 9012 Maika, 9013 Aoi), and two story
+ * characters with 3D costumes: Sachi (9007, six) and Hiromi (9011, one).
  */
-export const CAST_NAMES_EN: Record<number, string> = { ...MEMBER_NAMES_EN, 9012: "Maika", 9013: "Aoi" };
+export const CAST_NAMES_EN: Record<number, string> = { ...MEMBER_NAMES_EN, 9012: "Maika", 9013: "Aoi", 9007: "Sachi", 9011: "Hiromi" };

@@ -10,7 +10,7 @@ import {
   signSession,
   verifyGoogleIdToken,
 } from "../shared/auth.mjs";
-import { countLiveOpens, createAdminHandler, createGithubPrs, dayRange, histPercentile, loadBucketMs, percentile, summarizeGacha, summarizeLoads, summarizeReading, summarizeTabEnds } from "./server.mjs";
+import { countLiveOpens, createAdminHandler, createGithubPrs, dayRange, histPercentile, loadBucketMs, percentile, summarizeGacha, summarizeLoads, summarizeReading, summarizeTabEnds, summarizeViewer } from "./server.mjs";
 
 const NOW = Date.UTC(2026, 11, 10, 12);
 const clock = () => NOW;
@@ -180,6 +180,39 @@ assert.deepEqual(p1.curve.slice(0, 5), [1, 1, 1, 1, 0.5]);
 assert.equal(p1.curve[10], 0.5);
 assert.deepEqual(reading.devices.desktop, { readers: 1, finished: 0, reach: 0.3 });
 
+// viewer reports: visits are the reports without a crash; a crash report goes to the crash list only; localhost is left out
+const zeros = (keys) => Object.fromEntries(keys.map((k) => [k, 0]));
+const vr = (over, t = "2026-12-10T05:00:00Z") => ({
+  timestamp: t,
+  jsonPayload: {
+    event: "viewer-report", site: "hasu-beta-57nolsptda-uc.a.run.app", page: "characters", device: "phone", secs: 100,
+    bg: zeros(["story", "room", "transparent", "none", "own"]), ownUploads: 0,
+    fails: zeros(["background", "room", "ownOpen", "ownStore", "sceneSave", "sceneLoad"]), crash: null, ...over,
+  },
+});
+const vw = summarizeViewer([
+  vr({ bg: { story: 3, room: 1, transparent: 0, none: 0, own: 1 }, ownUploads: 2, secs: 300 }),
+  vr({ bg: { story: 1, room: 0, transparent: 2, none: 0, own: 0 }, fails: { background: 1, room: 0, ownOpen: 0, ownStore: 0, sceneSave: 0, sceneLoad: 0 }, device: "desktop", secs: 60 }),
+  vr({ secs: 20, site: "coolguy5530.github.io" }),
+  vr({ crash: "TypeError: boom", secs: 40 }, "2026-12-10T05:10:00Z"),
+  vr({ crash: "RangeError: older" }, "2026-12-10T04:00:00Z"),
+  vr({ bg: { story: 50 } , site: "localhost" }),
+  { timestamp: "2026-12-10T05:00:00Z", jsonPayload: { event: "read-report" } },
+]);
+assert.equal(vw.visits, 3);
+assert.deepEqual(vw.devices, { phone: 2, desktop: 1 });
+assert.deepEqual(vw.sites, { "hasu-beta-57nolsptda-uc.a.run.app": 2, "coolguy5530.github.io": 1 });
+assert.equal(vw.secs, 60);
+assert.deepEqual(vw.bg.story, { picks: 4, visits: 2 });
+assert.deepEqual(vw.bg.transparent, { picks: 2, visits: 1 });
+assert.deepEqual(vw.bg.none, { picks: 0, visits: 0 });
+assert.deepEqual([vw.uploads, vw.uploaders], [2, 1]);
+assert.deepEqual(vw.fails.background, { count: 1, visits: 1 });
+assert.deepEqual(vw.fails.sceneLoad, { count: 0, visits: 0 });
+assert.equal(vw.crashCount, 2);
+assert.deepEqual(vw.crashes.map((c) => c.message), ["TypeError: boom", "RangeError: older"]); // newest first
+assert.equal(vw.crashes[0].secs, 40);
+
 // merged PRs from GitHub: the window's merged ones, newest first; paging stops once a page ends before the window
 let ghCalls = 0;
 const ghPage = (prs) => ({ ok: true, json: async () => prs });
@@ -262,7 +295,7 @@ assert.match(page.headers["content-security-policy"], /frame-ancestors 'none'/);
 assert.equal(page.headers["x-robots-tag"], "noindex, nofollow");
 
 // everything under /api needs a session
-for (const url of ["/api/me", "/api/overview", "/api/loads", "/api/reading", "/api/gacha", "/api/events"]) assert.equal((await invoke({ url })).status, 401, url);
+for (const url of ["/api/me", "/api/overview", "/api/loads", "/api/reading", "/api/gacha", "/api/viewer", "/api/events"]) assert.equal((await invoke({ url })).status, 401, url);
 
 // sign-in: a good token for an allowed address sets a Secure, HttpOnly, SameSite=Strict cookie
 const bad = await invoke({ method: "POST", url: "/auth/google", headers: json, body: { credential: idToken({ email: "intruder@example.com" }) } });
@@ -294,6 +327,8 @@ assert.equal(gc.days, 3);
 assert.deepEqual(gc.sites, {});
 const rd = (await invoke({ url: "/api/reading?days=3", headers: session })).json();
 assert.equal(rd.readers, 0);
+const vwApi = (await invoke({ url: "/api/viewer?days=60", headers: session })).json();
+assert.deepEqual([vwApi.days, vwApi.visits, vwApi.crashCount], [30, 0, 0]);
 const ev = (await invoke({ url: "/api/events?hours=24&severity=WARNING", headers: session })).json();
 assert.deepEqual(ev.events, []);
 
@@ -342,6 +377,31 @@ assert.equal((await invoke({ url: "/api/beta/testers" })).status, 401);
   assert.equal((await call({ url: "/api/beta/feedback/nope.jpg", headers: session })).status, 404);
   assert.equal((await call({ method: "POST", url: "/api/beta/feedback/20261217T120000Z-0123abcd", headers: write, body: { blocker: true } })).json().blocker, true);
   assert.equal((await call({ method: "POST", url: "/api/beta/feedback/nope", headers: write, body: { blocker: true } })).status, 404);
+}
+
+// viewers' karaoke fixes: 503 without a bucket; with one, the reports and the review (../shared/fixStore.mjs, tested with
+// the signer)
+assert.equal((await invoke({ url: "/api/fixes", headers: session })).status, 503);
+{
+  const reviews = [];
+  const report = { id: "20261219T120000Z-0123abcd", status: "new", kind: "time", to: 1.2, line: { t0: 1.4 } };
+  const fixHandler = createAdminHandler({
+    project: "p", clientId: CLIENT_ID, allowlist, sessionSecret: SECRET, logEntries: async () => [], series: async () => [], getKey, clock,
+    previewUrl: "https://beta.run.app",
+    fixes: {
+      reports: async () => ({ reports: [report], total: 1 }),
+      review: async (id, r) => (reviews.push([id, r]), id === report.id ? { ...report, status: "accepted" } : null),
+    },
+  });
+  const call = (opts) => invokeWith(fixHandler, opts);
+  const write = { ...session, ...json, origin: "https://admin.run.app" };
+  assert.deepEqual((await call({ url: "/api/fixes", headers: session })).json(), { reports: [report], total: 1, previewUrl: "https://beta.run.app" });
+  assert.equal((await call({ url: "/api/fixes" })).status, 401);
+  const accepted = await call({ method: "POST", url: `/api/fixes/${report.id}`, headers: write, body: { action: "accept", to: 1.25 } });
+  assert.equal(accepted.json().status, "accepted");
+  assert.deepEqual(reviews[0], [report.id, { action: "accept", to: 1.25, by: "me@example.com", group: null }]);
+  assert.equal((await call({ method: "POST", url: `/api/fixes/${report.id}`, headers: { ...write, origin: "https://evil.example.com" }, body: { action: "accept" } })).status, 403);
+  assert.equal((await call({ method: "POST", url: "/api/fixes/nope", headers: write, body: { action: "reject" } })).status, 404);
 }
 
 // sign-out clears the cookie

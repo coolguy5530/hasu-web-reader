@@ -14,6 +14,13 @@
 //                <capture bus> <signal: impulse|impulse2|noise> <seconds> [output sampling rate, 0 = CRI's default]
 // out.f32: header int32[4] = {sampling rate, channels, frames, frame of the signal's first sample}, then
 // float32 interleaved frames from one block before the signal.
+//
+// cue mode (scripts/capture_cri_cues.py): plays cues from an ACB (memory waves) one at a time, the way the game's
+// SoundManager.Play does (criAtomExPlayer_SetCueName + Start), and records a bus's input (pre-filter: the voices x
+// their send level, before the bus's effects and volume):
+// usage: harness <lib> <acf> <out.f32> cue <acb> <record bus> <seconds per play> <plays> <cue> [<cue> ...]
+// out.f32: header int32[4] = {sampling rate, channels, frames per play, records}, then per record int64 the
+// playback's wave length in samples (criAtomExPlayback_GetFormatInfo) and its float32 interleaved frames.
 
 #include <dlfcn.h>
 #include <stdint.h>
@@ -167,6 +174,101 @@ static void sleep_ms(int ms) {
   nanosleep(&ts, NULL);
 }
 
+// cue mode: the pre-filter callback records the bus's input into rec (from the block where state turns RUNNING)
+static void on_pre_rec(void *obj, int format, int nch, int n, void *data[]) {
+  (void)obj;
+  int s = atomic_load(&state);
+  if (s == ARMED) {
+    atomic_store(&state, RUNNING);
+    s = RUNNING;
+  }
+  if (s != RUNNING) return;
+  if (!rec) {
+    rec_channels = nch;
+    rec = calloc((size_t)rec_frames * nch, sizeof(float));
+  }
+  for (int i = 0; i < n && rec_pos < rec_frames; i++, rec_pos++)
+    for (int c = 0; c < nch && c < rec_channels; c++)
+      rec[(size_t)rec_pos * rec_channels + c] = sample_of(data[c], format, i);
+  if (rec_pos >= rec_frames) atomic_store(&state, DONE);
+}
+
+typedef void *(*fn_load_acb)(void *data, int size, void *binder, const char *awb_path, void *work, int work_size);
+typedef void *(*fn_player_create)(const void *config, void *work, int work_size);
+typedef void (*fn_set_cue_name)(void *player, void *acb, const char *name);
+typedef uint32_t (*fn_start)(void *player);
+typedef int (*fn_format_info)(uint32_t id, void *info);
+
+static int cue_main(int argc, char **argv, int rate) {
+  if (argc < 10) {
+    LOG("usage: harness lib acf out cue acb bus seconds plays cue...\n");
+    return 1;
+  }
+  int bus = atoi(argv[6]);
+  double seconds = atof(argv[7]);
+  int plays = atoi(argv[8]);
+  FILE *f = fopen(argv[5], "rb");
+  if (!f) {
+    perror("acb");
+    return 3;
+  }
+  fseek(f, 0, SEEK_END);
+  long size = ftell(f);
+  fseek(f, 0, SEEK_SET);
+  void *acb_data = malloc(size);
+  if (fread(acb_data, 1, size, f) != (size_t)size) return 3;
+  fclose(f);
+  void *acb = ((fn_load_acb)sym("criAtomExAcb_LoadAcbData"))(acb_data, (int)size, NULL, NULL, NULL, 0);
+  if (!acb) {
+    LOG("LoadAcbData failed\n");
+    return 3;
+  }
+  void *player = ((fn_player_create)sym("criAtomExPlayer_Create"))(NULL, NULL, 0);
+  fn_set_cue_name set_cue = (fn_set_cue_name)sym("criAtomExPlayer_SetCueName");
+  fn_start start = (fn_start)sym("criAtomExPlayer_Start");
+  fn_format_info format_info = (fn_format_info)sym("criAtomExPlayback_GetFormatInfo");
+  fn_set_filter set_filter = (fn_set_filter)sym("criAtomExAsr_SetBusFilterCallback");
+  rec_frames = (int)(seconds * rate);
+  int ncues = argc - 9, records = ncues * plays;
+  FILE *o = fopen(argv[3], "wb");
+  if (!o) return 6;
+  int32_t hdr[4] = {rate, 2, rec_frames, records};
+  fwrite(hdr, sizeof hdr, 1, o);
+  set_filter(bus, on_pre_rec, NULL, NULL);
+  sleep_ms(1000);  // let the output start
+  for (int c = 0; c < ncues; c++) {
+    for (int p = 0; p < plays; p++) {
+      rec_pos = 0;
+      if (rec) memset(rec, 0, (size_t)rec_frames * rec_channels * sizeof(float));
+      atomic_store(&state, ARMED);
+      while (atomic_load(&state) == ARMED) sleep_ms(1);
+      set_cue(player, acb, argv[9 + c]);
+      uint32_t id = start(player);
+      int64_t info[8] = {0};
+      for (int t = 0; t < 200 && !format_info(id, info); t++) sleep_ms(1);
+      // CriAtomExFormatInfo: format, sampling_rate (int32 each), then num_samples (int64)
+      int64_t samples = info[1];
+      for (int t = 0; atomic_load(&state) != DONE; t++) {
+        sleep_ms(10);
+        if (t > (int)(seconds * 100) + 500) {
+          LOG("timed out recording %s\n", argv[9 + c]);
+          return 4;
+        }
+      }
+      if (!rec || rec_channels != 2) {
+        LOG("bus %d: %d channels, expected 2\n", bus, rec_channels);
+        return 5;
+      }
+      fwrite(&samples, sizeof samples, 1, o);
+      fwrite(rec, sizeof(float), (size_t)rec_frames * 2, o);
+      LOG("%s play %d: wave of %lld samples\n", argv[9 + c], p, (long long)samples);
+    }
+  }
+  set_filter(bus, NULL, NULL, NULL);
+  fclose(o);
+  return 0;
+}
+
 int harness_main(int argc, char **argv) {
   if (argc < 10) {
     LOG("usage: %s lib acf out snapshot inject_bus inject_mask capture_bus signal seconds [rate]\n",
@@ -227,6 +329,7 @@ int harness_main(int argc, char **argv) {
   int ok = ((fn_reg_acf)sym("criAtomEx_RegisterAcfData"))(acf, (int)acf_size, NULL, 0);
   LOG("RegisterAcfData: %d\n", ok);
   ((fn_attach)sym("criAtomEx_AttachDspBusSetting"))("main", NULL, 0);
+  if (!strcmp(snapshot, "cue")) return cue_main(argc, argv, rate);
   if (strcmp(snapshot, "-") != 0) ((fn_snapshot)sym("criAtomEx_ApplyDspBusSnapshot"))(snapshot, 0);
 
   // the signal

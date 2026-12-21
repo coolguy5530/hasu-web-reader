@@ -13,7 +13,7 @@ RS_YaezakiDisplay (an LED dot grid). The prefab sits at the world origin (see ex
 Writes, under <live dir>:
   screens.json   {"format": "live-screens/1",
                   "clips": {name: {"file": "screen/<name>.mp4", "duration", "width", "height"}},
-                  "textures": {name: {"file": "screens/<name>.png", "wrap": [u, v] (0 repeat, 1 clamp, 2 mirror)}},
+                  "textures": {name: {"file": "screens/<name>.webp", "wrap": [u, v] (0 repeat, 1 clamp, 2 mirror)}},
                   "timelines": {timeline: {
                      "videos": [{"clip", "start", "end", "clipIn"}]      seconds from the segment start
                      "source": "broadcast" (BROADCAST: timed from the archive video, the timeline lost)
@@ -24,7 +24,8 @@ Writes, under <live dir>:
                                   sample the video], "tex": {slot: [texture name, [sx, sy, ox, oy]]}} per submesh]}]}},
                   "venue": {"source": "broadcast", "screens": [...]}   (SCENE_SCREENS: the stage scene's own screens,
                                   drawn with the venue; path = the scene path, windows [[0, null]])}
-  screens/<texture>.png  the screen materials' other textures (as stored: the project renders in gamma space)
+  screens/<texture>.webp the screen materials' other textures (as stored: the project renders in gamma space; lossless WebP,
+                         PNG before 2026-12-21)
 and the clips to <clips dir> (default: the live folder's sibling `screen/`, live/screen/ in the bucket, shared
 between lives: BGP's EdelinieN plays 竜胆祭's RC2510_Retrofuture_lyric), remuxed with ffmpeg (stream copy,
 +faststart) so a browser can start playing before the file is down. They're H.264 Main, 1280 × 720, 30 fps,
@@ -49,6 +50,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))  # python -I leaves the
 import unity_assets as UA  # noqa: E402
 from export_live_effects import Prefab, activation_windows, mesh_ref, r6, windows_of  # noqa: E402
 from export_live_lighting import TimelineReader  # noqa: E402
+from glb_webp_textures import save_webp  # noqa: E402  (the textures as lossless WebP: the same pixels as PNG, 36% smaller)
 
 MOVIE_SHADERS = {"Shader Graphs/RS_LyricAdd", "Shader Graphs/RS_YaezakiDisplay", "Shader Graphs/RS_DomeDisplay"}
 
@@ -305,6 +307,26 @@ def scene_screens(index, stage: str, root_name: str, textures: dict) -> list[dic
     return screens
 
 
+def recon_clips(live_name: str, live: dict, clips_dir: Path) -> list[dict]:
+    """The movies screen_recon.py rebuilt from the broadcast for this live's segments: <clips dir>/recon-<live>-<NN>.mp4,
+    NN the segment's index in index.json timelines, played from its start to its end on the venue's own screens."""
+    segs = live["timelines"]
+    out = []
+    for i, seg in enumerate(segs):
+        name = f"recon-{live_name}-{i:02d}"
+        f = clips_dir / f"{name}.mp4"
+        if not f.exists():
+            continue
+        probe = json.loads(subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
+                                           "stream=width,height:format=duration", "-of", "json", str(f)],
+                                          capture_output=True, text=True, check=True).stdout)
+        st = probe["streams"][0]
+        end = segs[i + 1]["start"] if i + 1 < len(segs) else live["duration"]
+        out.append({"clip": name, "start": r6(seg["start"]), "end": r6(end),
+                    "info": {"duration": r6(float(probe["format"]["duration"])), "width": st["width"], "height": st["height"]}})
+    return out
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("live_dir", type=Path, help="live folder with index.json (screens.json is written here)")
@@ -341,15 +363,29 @@ def main():
         root = SCENE_SCREENS[live["stage"]]
         out["venue"] = {"source": "broadcast", "screens": scene_screens(index, live["stage"], root, textures)}
         print(f"  {root}: {len(out['venue']['screens'])} screens drawn with the venue (SCENE_SCREENS)")
+        recon = recon_clips(a.live_dir.name, live, clips_dir)
+        if recon:
+            out["venue"]["clips"] = [{"clip": c["clip"], "start": c["start"], "end": c["end"]} for c in recon]
+            for c in recon:
+                out["clips"][c["clip"]] = {"file": f"screen/{c['clip']}.mp4", **c["info"]}
+            for sc in out["venue"]["screens"]:
+                for m in sc["materials"]:
+                    if m:
+                        m["movie"] = ["_MainTex"]
+                        m["tex"].pop("_MainTex", None)
+            print(f"  {len(recon)} movies rebuilt from the broadcast on them (screen_recon.py)")
     for name, clip in sorted(clip_objs.items()):
         out["clips"][name] = {"file": f"screen/{name}.mp4", **write_clip(clip, clips_dir / f"{name}.mp4")}
+    used = {name for scs in [*(d["screens"] for d in out["timelines"].values()), out.get("venue", {}).get("screens", [])]
+            for sc in scs for m in sc["materials"] if m for name, _ in m["tex"].values()}
+    textures = {k: v for k, v in textures.items() if k in used}  # e.g. a placeholder a movie now stands in for
     tex_dir = a.live_dir / "screens"
     if textures:
         tex_dir.mkdir(parents=True, exist_ok=True)
     for name, t in sorted(textures.items()):
-        t.image.save(tex_dir / f"{name}.png")
+        save_webp(t.image, tex_dir / f"{name}.webp")
         ts = t.m_TextureSettings
-        out["textures"][name] = {"file": f"screens/{name}.png", "wrap": [ts.m_WrapU, ts.m_WrapV]}
+        out["textures"][name] = {"file": f"screens/{name}.webp", "wrap": [ts.m_WrapU, ts.m_WrapV]}
     path = a.live_dir / "screens.json"
     if not out["timelines"] and not out.get("venue"):
         print(f"{a.live_dir.name}: no segment plays a video and the venue has no screens")

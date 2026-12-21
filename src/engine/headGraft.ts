@@ -1,7 +1,9 @@
 import * as THREE from "three";
 import { bindObjectSpace } from "./gameToonMaterial";
 import { recordedPairs, type FaceBonePairs } from "./faceBonesCopier";
+import { restHipsHeight } from "./hipsHeight";
 import {
+  bodyScaleAt,
   buildCostumePathResolver,
   createCostumeCloth,
   type CostumeCloth,
@@ -19,6 +21,10 @@ export interface GraftAvatar {
   hips: number;
   nodes: { name: string }[];
   subBones?: { move: string[]; rotate: string[] };
+  /** The Avatar's humanScale (scaleGraftedBody). */
+  scale: number;
+  /** Humanoid bone -> node index (scaleGraftedBody finds the Head by it). */
+  bones: Record<string, number>;
 }
 
 export interface HeadGraft {
@@ -26,6 +32,8 @@ export interface HeadGraft {
   faceRoot: THREE.Object3D;
   /** FaceBonesCopier for the grafted face: the donor's face bones, the outfit's body bones (GLTFLoader's names). */
   pairs: FaceBonePairs;
+  /** The donor's hair bones that now hang from the outfit's driven bones (the top of each run; the face rig aside). */
+  hairTops: THREE.Object3D[];
   /**
    * The outfit's cloth without the parts on its own hair, and the donor's cloth parts on the hair it brought (their
    * colliders and cloth nodes follow onto the outfit at their rest offsets). Build it at rest, as createCostumeCloth.
@@ -234,6 +242,7 @@ export function graftHead(o: {
   return {
     faceRoot,
     pairs,
+    hairTops: tops.filter((n) => n !== faceRoot),
     cloth(outfitJson, donorJson) {
       // the outfit's bones only its dropped hair is weighted to (and their parents below a driven bone)
       const ownDriven = new Set(
@@ -260,6 +269,56 @@ export function graftHead(o: {
       return combineCloths(parts.filter((c): c is CostumeCloth => !!c));
     },
   };
+}
+
+/**
+ * How much an outfit body is scaled to stand at a grafted head's height: the head's humanScale over the outfit's
+ * (Ceras's head 0.870 on Tsuzuri's outfit 0.978: 0.89), 1 within 0.1%.
+ */
+export function graftBodyScale(outfit: GraftAvatar, head: GraftAvatar): number {
+  const s = head.scale / outfit.scale;
+  return Math.abs(s - 1) > 1e-3 ? s : 1;
+}
+
+/**
+ * Stand a grafted model at its head's height (`s`, graftBodyScale; both viewers, docs/live-viewer.md "She stands at
+ * the head's height"): the hips bone scales the outfit body (its recorded or retargeted positions stay put: the hips
+ * are placed in the root's space and their scale moves only what hangs from them), the body's Head bone undoes it (the
+ * head and the hair hung from it at their own size), and so does each grafted hair bone hung from another scaled bone.
+ * The face rig (put at UpperChest at its own scale by FaceBonesCopier) takes the scaled neck and head lengths. Each
+ * scaled node carries its factor in `userData.bodyScale`, which the cloth reads (createCostumeCloth: build it after)
+ * and so does whatever hangs things from the bones (bodyScaleAt). The hips' rest position is scaled too, so the
+ * scaled legs reach the floor at rest, and the rest hips height the story motions retarget by (restHipsHeight) is
+ * measured again from it. `pairs`: the face rig's FaceBonesCopier pairs (none if no copier drives it). Call it once,
+ * at rest, before any motion.
+ */
+export function scaleGraftedBody(
+  model: THREE.Object3D, av: GraftAvatar, graft: HeadGraft, s: number, pairs: FaceBonePairs = graft.pairs,
+): void {
+  if (s === 1) return;
+  const byName = (n: string) => model.getObjectByName(name(n));
+  const hipsNode = byName(av.nodes[av.hips].name);
+  const headNode = av.bones.Head !== undefined ? byName(av.nodes[av.bones.Head].name) : undefined;
+  const scaleBy = (n: THREE.Object3D, k: number) => {
+    n.scale.multiplyScalar(k);
+    n.userData.bodyScale = (n.userData.bodyScale ?? 1) * k;
+  };
+  if (hipsNode) {
+    scaleBy(hipsNode, s);
+    hipsNode.position.multiplyScalar(s); // (under the Reference, at the root)
+  }
+  if (headNode) scaleBy(headNode, 1 / s);
+  for (const k of ["neck", "head"] as const) {
+    const face = pairs[k] && model.getObjectByName(pairs[k][0]);
+    if (face) face.position.multiplyScalar(s);
+  }
+  for (const n of graft.hairTops) {
+    const ws = bodyScaleAt(n.parent, model); // the scale this gave the bone it hangs from
+    if (Math.abs(ws - 1) > 1e-3) scaleBy(n, 1 / ws);
+  }
+  model.updateMatrixWorld(true);
+  delete model.userData.restHipsHeight;
+  restHipsHeight(model);
 }
 
 /**
@@ -329,5 +388,6 @@ export function combineCloths(cloths: CostumeCloth[]): CostumeCloth | null {
     pose: () => cloths.forEach((c) => c.pose()),
     dispose: () => cloths.forEach((c) => c.dispose()),
     particles: () => cloths.flatMap((c) => c.particles?.() ?? []),
+    restPose: () => new Map(cloths.flatMap((c) => [...c.restPose()])),
   };
 }

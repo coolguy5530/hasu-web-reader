@@ -109,6 +109,27 @@ SONG_FIXES: dict[tuple[str, int, int], dict[str, Any]] = {
     ("fes-20250829", 588, 2564): {
         "windows": {3: (2581.3, 2583.9), 19: (2646.8, 2649.4), 45: (2754.0, 2756.0)}, "spread": {3, 19, 45},
     },
+    # The B.G.P. version's spoken part isn't the original's, which is all the wiki has (its lines 32-36, 「これまで何を
+    # 捨てて…」 to 「今を生きよう」): the live speaks the seven lines ZuraMaru's Icy (B.G.P. Ver.) video yY2I8LHxNZY
+    # shows at 123.5-142.5 s (this live at +1400.5 s), in their words; the aligner's transcription of the live hears
+    # them ("…jibun no kokoro ni sunao ni", "…erabanakatta michi wa ano hi no jibun ga…", "jikan wa matte kurenai").
+    # One window for all seven, the whole spoken part, so the aligner places the lines in it: the video's display times
+    # start a line before it's spoken, and windows cut from them crushed 悩んでも into 0.16 s (27 of 124 morae at the
+    # 0.04 s floor, 21 with one window, most of those devoiced vowels, ん, っ and repeats like 心's ko-ko).
+    ("fes-20260330", 881, 1398): {
+        "lines": [*range(0, 32), *range(37, 48)],
+        "insert": {31: [
+            ("「何も捨てなくて良い。いつだって自分の心に、素直に。」",
+             "Nani mo sutenakute ii. Itsudatte jibun no kokoro ni, sunao ni.", (1523.6, 1543.4)),
+            ("「でも…　それで選んだ道が間違いなら？」", "Demo... sore de eranda michi ga machigai nara?", (1523.6, 1543.4)),
+            ("「ねぇ、その時、選ばなかった道は正解？」", "Nee, sono toki, erabanakatta michi wa seikai?", (1523.6, 1543.4)),
+            ("「違う。選ばなかった道は、あの日の自分が選べなかった道」",
+             "Chigau. Erabanakatta michi wa, ano hi no jibun ga erabenakatta michi", (1523.6, 1543.4)),
+            ("「悩んでも、きっと意味は無い」", "Nayande mo, kitto imi wa nai", (1523.6, 1543.4)),
+            ("「そう、意味は無い。行こう」", "Sou, imi wa nai. Ikou", (1523.6, 1543.4)),
+            ("「時間は待ってくれない」", "Jikan wa matte kurenai", (1523.6, 1543.4)),
+        ]},
+    },
     # 欲張っていこう ends at the vocal dip at 849.7 s and the shouted 行こう！ follows (it was packed 2 s later).
     ("fes-20250126-2", 697, 597): {"windows": {61: (844.3, 849.8), 62: (849.6, 852.3)}},
 }
@@ -1332,6 +1353,10 @@ def main() -> None:
         },
         "songs": all_songs,
     }
+    # viewers' reviewed fixes (scripts/karaoke_fixes.json) on top of the alignment, so a re-run doesn't undo them
+    from karaoke_fixes import apply_fixes, load_log
+    for res in apply_fixes(karaoke_doc, load_log().get(args.live, [])):
+        print(f"  [fix]   {res['note']}")
     out_path.write_text(json.dumps(karaoke_doc, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
     print(f"\nWrote {out_path} ({len(all_songs)} song(s), {out_path.stat().st_size / 1024:.1f} KB)")
 

@@ -361,7 +361,7 @@ Mb/s cap and 2 s keyframes. Top movies 874 → 453 MB (151), UR get movies 579 �
 6.52 → 2.90 MB, 1052509's intro 1.6 → 0.77 MB. `src/gacha/movieVariant.ts` picks the copy once per browser tab (sessionStorage, so the gacha and card pages
 ask for the same file): the live viewer's data-saver answer where the visitor gave one ("1" small, "0" large); mobile data
 or the browser's data saver where the browser says (`meteredConnection`: small; Wi-Fi or Ethernet: large); downloads
-measured under 2 MB/s (16 Mbps, the story reader's slow link, `src/linkSpeed.ts`, shared with StageCanvas): small; and
+measured under 2 MB/s (16 Mbps, the story reader's slow link, `src/engine/slowLink.ts`): small; and
 where the connection can't be read (Safari never says), a phone (`isMobilePhone`): small. A computer or tablet on a fast
 or unmeasured link gets the 720 px copy. The top screen, the pull (its whole-pull prefetch unchanged) and the card
 viewer and page's Get movie all ask it.

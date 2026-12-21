@@ -1150,12 +1150,18 @@ export class DmxRenderer {
         for (const c of o.children) if (c.userData.pid === undefined) ignored.add(c); // primitives of a multi-material mesh
       }
     });
+    // the heads' bodies under their pan / tilt transforms (RS_Fixture2504) move with the cues, and the receivers'
+    // depth is drawn again only when the view changes: drawn with the occluders (every frame) instead, so pools,
+    // flares and VLBs never meet a body where it was. Pools then don't land on a moving head's own body.
+    const turning = new Set<THREE.Object3D>();
+    for (const b of this.bound) for (const t of [b.pan?.node, b.tilt?.node]) if (t) turning.add(t);
+    const moves = (o: THREE.Object3D) => { for (let x: THREE.Object3D | null = o; x; x = x.parent) if (turning.has(x)) return true; return false; };
     venue.traverse((o) => {
       const m = o as THREE.Mesh;
       if (!m.isMesh || o.layers.isEnabled(DMX_LAYER)) return;
       const mats = Array.isArray(m.material) ? m.material : [m.material];
       if (mats.some((x) => x.transparent || !x.visible)) return;
-      if (ignored.has(o)) {
+      if (ignored.has(o) || moves(o)) {
         o.layers.enable(OCCLUDER_LAYER); // no pools on it, but it's in the camera's depth
         return;
       }

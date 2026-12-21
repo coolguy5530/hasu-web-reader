@@ -628,8 +628,14 @@ export interface UtjSpringBones {
   update(dt: number): void;
   /** Put every tip back on the pose on screen (no momentum). */
   reset(): void;
+  /** Each spring bone's local rotation at rest (as built), into `out` (copies). */
+  addRest(out: Map<THREE.Object3D, { quaternion: THREE.Quaternion }>): void;
   managers: number;
   bones: number;
+}
+
+function addRestOf(managers: SpringManager[], out: Map<THREE.Object3D, { quaternion: THREE.Quaternion }>) {
+  for (const m of managers) for (const b of m.bones) out.set(b.node, { quaternion: b.initialLocalRotation.clone() });
 }
 
 function depth(n: THREE.Object3D): number {
@@ -728,6 +734,7 @@ export function createUtjSpringBones(model: THREE.Object3D, opts: { readerCollis
   return {
     managers: managers.length,
     bones: managers.reduce((s, m) => s + m.bones.length, 0),
+    addRest: (out) => addRestOf(managers, out),
     reset() {
       needsReset = true;
     },
@@ -901,6 +908,7 @@ export function createUtjSpringBonesFromJson(
   return {
     managers: managers.length,
     bones: managers.reduce((s, m) => s + m.bones.length, 0),
+    addRest: (out) => addRestOf(managers, out),
     reset() {
       needsReset = true;
     },

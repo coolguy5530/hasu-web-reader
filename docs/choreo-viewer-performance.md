@@ -340,13 +340,83 @@ go-ahead (a worker architecture).
      (members off screen, under a cover, or too small for level 0) checks nothing: the first tries were such frames. On the throttled phone (a local build, costumes
      served as Brotli lo + level 0) 104-ep3-part3 was ready at 16.6 s with its opening played, and its three members'
      level 0 came 9–10 s after the stage, by the opening's end; 103-ep17-part1 was ready at 11.0 s.
+     **On a slow connection, 256 px first (2026-12-19, the user's choice: "only on a slow connection").** Lower cuts of
+     the first download, five costumes under Brotli (3.69 MB a costume whole): half size (`_astc_lo.glb`) 1.88 MB (51%),
+     512 px 1.62 MB (44%), 256 px 1.15 MB (31%), 128 px 0.98 MB (27%); the costume without any texture data is 0.85 MB
+     (23%), the floor. The same close-up with only the first download: half size and 512 px look like the full textures,
+     at 256 px the costume's flower print and lace go blurry, at 128 px they smear (the face holds up: the eyes have their
+     own small textures and the outlines are geometry). So `export_astc_split.py` writes a second pair,
+     `<id>_astc_lo256.glb` (levels of 256 px and less) and `<id>_astc_top256.glb` (the rest, several levels a texture,
+     `bufferViews` in its entries), and the viewers take it when `slowConnection()` (`src/engine/slowLink.ts`: under
+     2 MB/s by the page's own downloads, the reader's existing `slowLink`, or data saver / 2g / 3g) says so, unless the
+     site kept a copy of the other pair (`assetCache.ts storedCopy`, so a revisit doesn't download the costume again).
+     Either pair is the whole costume's bytes; the bucket holds both (uploaded 2026-12-19: 475 costumes, both pairs; one
+     `_astc_top256.glb` didn't arrive in the first transfer and was uploaded again). A lo GLB whose top-levels file 404s
+     stays at its cut-down levels, so that costume's next loads take the half-size pair instead. A top-level download in flight is aborted when its
+     costume is freed (a part change, a costume unloaded while seeking: checked with "Next part" mid-download, which
+     plain #257 left downloading). BGP 47:32 on the throttled phone (`scripts/live_load.mjs`, production builds, two
+     runs each, identical to 0.03 s): all 11 members drawn at 45.0 s with the half-size files, 31.1 s with 256 px (81 s
+     with the whole `_astc.glb`), everything sharp at 85.3 s either way, 87.3 MB in all either way. Unthrottled, the
+     viewer takes the half-size pair. The 256 px path's last frame (on-air close-up, after its top levels) is 0 px off the
+     half-size path's. The reader, same phone (`story_load.mjs`), stage ready with the half-size files → 256 px:
+     103-ep17-part1 12.3 → 11.6 s, 105-ep6-part5 9.3 → 8.9 s; 104-ep3-part3 timed out (15 s gate, opening skipped) in all
+     three half-size runs and was in at 16.4 and 17.6 s with its opening played in two of three 256 px runs. In the third
+     the music hold (`holdGlbs`) let the GLBs go only at its 10 s limit, though the music was in by 8.6 s (seen once in
+     six runs, not explained). The reader gains less than the choreo viewer: a line shows one to three members, and
+     104-ep3-part3 waits on its set (`ppadv106_clubroom.glb`, 3.2 MB) too.
   3. **The prefab's inactive meshes** (hidden by every viewer; `Hair_Ponytail_FesOnly`, `Loafer`, `EyeLens`): −0.1 to −7%
      under gzip, but only −0.1 to −1.7% under Brotli, whose window already finds the FesOnly ponytail in the normal one.
   4. **TEXCOORD_1** (the costume shaders feed `in_TEXCOORD1` zeros): −1.3 to −2.4% (gzip), −1.5 to −2% (Brotli).
   5. zstd-supercompressed KTX2 (−6% under gzip, above) and lossless meshopt (bigger) lose to Brotli on the same bytes.
-- **Prefetch around the playhead and the loop region**, and keep motion chunks and GLBs in the
-  Cache API / IndexedDB so revisits and loop jumps never hit the network (signed URLs change, so key
-  the cache by asset path, not URL).
+- **Prefetch around the playhead and the loop region**: not done; the chunk loader keeps the chunks within 3 minutes
+  of the playhead (`chunkCache.ts`).
+- **Kept between visits** (#165, built 2026-12-19): the choreo viewer keeps what it fetches under `live/` (chunks,
+  venues and their textures, props, items, the live's JSON) and the costumes in the Cache API, as the reader has since
+  #216 (`src/assetCache.ts`; asset-server.md, "Asset versions and caching", for the budgets and what isn't kept). The
+  issue's premise was half right: a versioned signer link is the same for a whole 6-day window (asset-server.md),
+  so a desktop Chrome whose disk cache holds the files already didn't download them again; what re-downloaded was every
+  browser whose HTTP cache doesn't keep them (iPhone Safari keeps little, and phones' caches are small) and everyone
+  after the window rolls over. Measured with `scripts/live_cache.mjs` (production builds of main and of the change,
+  served from the local store by `scripts/slow_network_serve.mjs --kbps 9000 --rtt 170`, the signer's redirects and the
+  bucket's headers; iPhone viewport, CPU 4×, 3D stage on; fes-20260330 at 1100 s, B = fes-20251031; playback at 2×).
+  "HTTP cache off" is `Network.setCacheDisabled`, the stand-in for a phone or a new link window; "on" is a profile on
+  disk, a desktop Chrome. MB over the network, and when every member on stage had her model:
+
+  | | HTTP cache off: main | with the copies | HTTP cache on: main | with the copies |
+  | --- | --- | --- | --- | --- |
+  | (a) 友達になれる場所 (1100–1358 s) as an A–B loop, passes 2 and 3 | 40.7, 43.9 MB | **3.1, 2.4 MB** | 3.1, 2.4 MB | 3.1, 2.4 MB |
+  | (b) seek back 30 s after a minute, play 30 s | 0 MB | 0 MB | 0 MB | 0 MB |
+  | (c) the same link again | 65.7 MB, 21.6 s | **2.0 MB, 4.7 s** | 16.1 MB, 8.2 s | **0.6 MB, 3.1 s** |
+  | (d) A, B, then A again (the second A) | 65.7 MB, 22.3 s | **2.0 MB, 4.3 s** | 16.0 MB, 8.0 s | **0.4 MB, 3.1 s** |
+  | first visit (4 runs each, a fresh profile) | 65.7 MB, 21.8–22.4 s (sharp 43.5–44.2 s) | 65.7 MB, 21.8–22.4 s (sharp 42.7–44.2 s) | 65.7 MB, 21.9–22.7 s (sharp 43.9–44.8 s) | 65.7 MB, 22.0–22.3 s (sharp 43.8–44.6 s) |
+
+  - (a): main downloads each pass's chunks (22 MB) again and the costumes a phone freed 30 s after they left the stage
+    (`RIG_IDLE_MS`); with the copies passes 2 and 3 are the audio alone. (When pass 1 hasn't finished its downloads by the
+    wrap, at 2× on 9 Mbps, pass 2 finishes them: 23.4 MB in one earlier run, nothing downloaded twice.)
+  - (b): nothing either way; the chunks within 3 minutes are still in memory and the costumes on stage stay loaded.
+  - (c), (d): what's left is `audio.m4a` (`<audio>`, not kept) and the page's code; with the HTTP cache on, main
+    downloads the costumes again because the revisit is fast enough that `slowConnection()` picks the half-size pair
+    over the 256 px one it has (the copies' `storedCopy` keeps the first pick; it never matched the choreo viewer's
+    unversioned costume URLs until this change).
+  - What a visit stores: fes-20260330's first load 57.7 MB in 90 copies, the loop's song 86.9 MB, A and B 118.8 MB.
+  - **Venue textures as lossless WebP** (2026-12-21; live-viewer.md, "Live venue"): the 35 venues' 826 embedded PNGs as
+    lossless WebP and the GLBs Brotli-encoded, 543 → 352 MB over the wire; fes-20260330's venue 24.4 → 15.3 MB, fes-20251031's
+    18.8 → 12.0. Every texture decodes to the PNG's pixels; frames from both builds' paths (iPhone: TextureLoader's <img>,
+    desktop: ImageBitmapLoader) at 1100 and 2852 s differ by 1–12 px of 0.9–3 M, as two runs of the same files do, and iPhone
+    Safari's WebKit decodes all 94 textures of stages 39 and 23 to the same pixels (WebGL readback, iOS 27 simulator).
+  - **The venues' texture files as lossless WebP too** (2026-12-21): the 480 PNGs that JSON or code names (dmx, renderers,
+    screens, effects, crowd, stage-fx), 41.0 → 26.1 MB; fes-20260330's first visit loads about 4 MB of them, so about 1.5 MB
+    less. The exporters write WebP (`glb_webp_textures.save_webp`), `scripts/webp_live_textures.py` converted what the bucket
+    had; the PNGs stay for older pages.
+  - **Chunks gzip-encoded in the bucket** (#302, 2026-12-20; asset-server.md, "Downloading"): the same first visit
+    downloads 6.9 MB of chunks instead of 16.5 (55.9 MB in all instead of 65.7), the song's first pass 9.2 MB of chunks
+    instead of 21.9; what's stored doesn't change (the copies were gzipped already).
+  - The frame after a load (paused at 1100 s, members, venue and crowd in view), same Chrome set-up: main's and the
+    change's first loads, and the change's load from the copies, differ by 4–11 px of 2.96 M, 4 of them in the 3D view, as
+    two runs of main do.
+  - Two things on the test server that look like a slower first load and aren't (both noted in `live_cache.mjs`): a server that hasn't served the files yet compresses each on its first request (Brotli 11) and holds
+    every request meanwhile; and the shaper's first burst can make `slowConnection()` pick the half-size costumes (members
+    ~48 s instead of ~22 s), which main did in 5 of 29 loads too.
 
 ### J. Smaller things
 
@@ -449,7 +519,8 @@ Decisions:
   - Whenever the viewer switches by itself, show a dismissible notice ("Data saver on (mobile
     data) · Turn off") so nothing changes silently.
 - **Separately, for everyone:** a path-keyed Cache API layer for motion, sub-bones, lip-sync and
-  GLBs (signed URLs change on every request, so the HTTP cache never hits and loops re-download).
+  GLBs (signed URLs change on every request, so the HTTP cache never hits and loops re-download). Built 2026-12-19
+  (#165; section 2.I, "Kept between visits", where the premise is corrected: versioned links are stable for 6 days).
 
 What was built (2026-12-16, #137; `src/live/dataSaver.ts`, `LiveViewer.tsx`). The preset called Minimal above is
 Practice in the Quality menu:
@@ -473,7 +544,8 @@ Practice in the Quality menu:
 - Measured on fes-20231030 (Android layout, 60 s playing from 600 s, local assets): 14.9 MB on Light (phones' Auto
   default) vs 8.3 MB with the data saver; the difference is the sub-bones (6.6 MB/min there). The plan's 200 MB vs
   35–40 MB compared a computer's background preload, which phones haven't done since lowMemory.
-- Not done: With×MEETS (no Practice there; phones open it on Light) and the Cache API layer (the last decision above, #165).
+- Not done: With×MEETS (no Practice there; phones open it on Light). The Cache API layer (the last decision above) was built
+  on 2026-12-19 (#165).
 
 Effort: detection + defaults + prompt + notice ~half a day; lazy costumes / no sub-bones / no venue
 autoload small; Cache API layer medium. Depends on the Quality presets (PR #30).

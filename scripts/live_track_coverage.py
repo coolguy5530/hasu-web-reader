@@ -32,11 +32,13 @@ READ_BY = {
     "FixtureSequenceTrack": "export_live_dmx.py",
     "LightLookAtTrack": "export_live_dmx.py",
     "VolumetricLightBeamSwitchingTrack": "export_live_dmx.py",
+    "BeamRootBoostTrack": "export_live_dmx.py",
     "RendererTrack": "export_live_lighting.py",
     "AvatarRendererTrack": "export_live_lighting.py",
     "ActiveCameraTrack": "export_live_timeline_camera.py",
     "AnimationTrack": "export_live_timeline_camera.py (camera rigs), export_live_timed.py (timed props), "
-                      "export_live_lighting.py (reflection probe intensity), export_live_dmx.py (laser materials); "
+                      "export_live_lighting.py (reflection probe intensity, venue particle modules), "
+                      "export_live_dmx.py (laser materials); "
                       "not every target (BGP's monita)",
     "ActivationTrack": "export_live_dmx.py (fixture parts); not the venue's other objects (particles, mirror ball, "
                        "shadow walls: export_live_dmx.py counts them as 'on no fixture part')",

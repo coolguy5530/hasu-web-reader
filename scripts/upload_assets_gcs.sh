@@ -21,8 +21,11 @@
 #
 # GLBs are stored Brotli-encoded (Content-Encoding: br, quality 11; scripts/glb_brotli.py stages them,
 # #196): an ASTC costume downloads ~21% smaller than as gzip, and Brotli has no timestamp, so an unchanged
-# GLB keeps its MD5. JSON is stored gzip-encoded. Browsers decompress both transparently; `gcloud storage cp`
-# only gzip, so run `uv run scripts/glb_brotli.py decode <files>` on GLBs downloaded from the bucket.
+# GLB keeps its MD5. A live's motion, lip and sub-bone chunks are stored gzip-encoded (#302, 2026-12-20: 57% smaller;
+# glb_brotli.py stages them the same way every time, so unchanged chunks keep their MD5 and aren't sent again; gzip rather
+# than Brotli so `gcloud storage cp` still hands the Python tools plain chunks). JSON is stored gzip-encoded too (by gcloud,
+# with a timestamp). Browsers decompress all of it transparently; `gcloud storage cp` only gzip, so run `uv run scripts/glb_brotli.py decode <files>` on GLBs
+# downloaded from the bucket.
 # The bucket is private (the signer hands out signed URLs) with CORS for GET/HEAD from any origin.
 set -euo pipefail
 
@@ -34,7 +37,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)/public/assets"
 MAIN="$(git -C "$(dirname "$0")" worktree list --porcelain | sed -n '1s/^worktree //p' || true)"
 STORE="$MAIN/public/assets"
 
-# Brotli copies of the GLBs and links to the other files, uploaded with their own metadata (gcloud storage cp
+# Brotli copies of the GLBs, gzip copies of a live's chunks and links to the other files, uploaded with their own metadata (gcloud storage cp
 # can't filter a recursive copy by extension)
 STAGE="$(mktemp -d "${TMPDIR:-/tmp}/hasu-upload.XXXXXX")"
 trap 'rm -rf "$STAGE"' EXIT
@@ -55,8 +58,8 @@ for rel in "$@"; do
   dest="$BUCKET"
   [ "$parent" != "." ] && dest="$BUCKET/$parent"
   echo "==> $rel  ->  $BUCKET/$rel"
-  rm -rf "$STAGE/glb" "$STAGE/rest"
-  uv run "$(dirname "$0")/glb_brotli.py" stage "$src" "$STAGE/glb" "$STAGE/rest"
+  rm -rf "$STAGE/glb" "$STAGE/rest" "$STAGE/gz"
+  uv run "$(dirname "$0")/glb_brotli.py" stage "$src" "$STAGE/glb" "$STAGE/rest" "$STAGE/gz"
   name="$(basename "$src")"
   # (rsync --checksums-only for a folder: Brotli output is deterministic, so unchanged GLBs match the bucket's MD5
   # and aren't sent again)
@@ -66,13 +69,21 @@ for rel in "$@"; do
   elif [ -e "$STAGE/glb/$name" ]; then
     gcloud storage cp "$STAGE/glb/$name" "$dest/" "${glb_meta[@]}"
   fi
+  # a live's chunks, gzipped the same way every time (glb_brotli.py gzip_chunk): unchanged ones match and aren't sent
+  gz_meta=(--content-encoding=gzip --cache-control="$CACHE_CONTROL")
+  if [ -d "$STAGE/gz/$name" ]; then
+    gcloud storage rsync --recursive --checksums-only "$STAGE/gz/$name" "$dest/$name" "${gz_meta[@]}"
+  elif [ -e "$STAGE/gz/$name" ]; then
+    gcloud storage cp "$STAGE/gz/$name" "$dest/" "${gz_meta[@]}"
+  fi
   # a costume's split (export_astc_split.py) that the export no longer has: the viewers load it before _astc.glb, so
   # a stale one in the bucket would show the old model
   # (a folder: every split under it; an _astc.glb on its own: its split)
   if [ -d "$src" ]; then
-    split_patterns=("$BUCKET/$rel/**_astc_lo.glb" "$BUCKET/$rel/**_astc_mip0.glb")
+    split_patterns=("$BUCKET/$rel/**_astc_lo.glb" "$BUCKET/$rel/**_astc_mip0.glb" "$BUCKET/$rel/**_astc_lo256.glb" "$BUCKET/$rel/**_astc_top256.glb")
   elif [[ "$rel" == *_astc.glb ]]; then
-    split_patterns=("$BUCKET/${rel%_astc.glb}_astc_lo.glb" "$BUCKET/${rel%_astc.glb}_astc_mip0.glb")
+    split_patterns=("$BUCKET/${rel%_astc.glb}_astc_lo.glb" "$BUCKET/${rel%_astc.glb}_astc_mip0.glb"
+      "$BUCKET/${rel%_astc.glb}_astc_lo256.glb" "$BUCKET/${rel%_astc.glb}_astc_top256.glb")
   else
     split_patterns=()
   fi
@@ -109,4 +120,4 @@ for rel in "$@"; do
 done
 
 uv run "$(dirname "$0")/update_asset_versions.py"
-echo "Commit src/assetVersions.ts and deploy, so browsers fetch the new files instead of cached ones."
+echo "Commit src/assetVersions.ts and src/assetVersionsBeta.ts (the folders you changed) and deploy, so browsers fetch the new files instead of cached ones."
