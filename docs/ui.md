@@ -135,7 +135,15 @@ the row (the section is a CSS container: 96 px, narrower where a box of three wo
 360 px phone and in the wide layout's 320 px sidebar, where a 336 px box was cut off. Titled "Member 3D viewer" so it
 reads as a viewer (the user's ask, 2026-12-18); paged
 with `useCarouselPaging` (the arrows a mouse needs; the Story row has its own, over its edges); a card opens `characters.html?who=<her letter>`, the heading the viewer as
-it starts. DOLLCHESTRA's unit logo is black and vanished on the dark page, so it's the game's white one from its gacha
+it starts. Her name under the card, with a small chevron, opens a menu of her outfits (2026-12-21, #161: a card that
+opens her in a particular outfit; `src/home/memberOutfits.tsx`): a `surface` window under the name (over it where
+there's no room below) with the outfits she wore in her 8 latest lives, a series once, as the costume picker's
+pictures in two rows of four, without names (most are "Live costume NN", which truncated said nothing), each opening
+the viewer on her in it (`?c=<costume code>`), and "All her outfits", which opens it with the Outfit window up
+(`?who=<letter>&open=outfit`). A tap outside, Esc or a scroll closes it. Chosen as the least clutter: no extra button
+per card (13 of them), the card's own tap unchanged, and the name, already there, reads as a menu with its chevron;
+outfits rather than motions, as pictures say which at a glance and the catalog is 100 KB (fetched on the first open)
+where the motion list is 450 KB. The name's tap area is 44 px tall on touch screens (`TAP_MIN_44`). DOLLCHESTRA's unit logo is black and vanished on the dark page, so it's the game's white one from its gacha
 banners (`image_gacha_unit_logo_102`, the user's ask on 2026-12-18; the game has white ones for 101, 103 and 105 too,
 unused: their colour logos read). The sprites'
 transparent margin is cropped so the frame lines up with the name under it; `src/home/members.tsx`), the featured With×MEETS (the one whose anniversary is nearest,

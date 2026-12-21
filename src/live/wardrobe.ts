@@ -16,7 +16,7 @@
  */
 import { dataUrl } from "../remoteAssets";
 import { RETIRED_SLOTS, type FaceJson } from "./face";
-import { LETTERS, cidOf, letterOf } from "./castLetters";
+import { LETTERS, cidOf, costumeCode, costumeFromCode, letterOf } from "./castLetters";
 
 export interface CastOverride {
   /** Costume id (`3d_costume_…`) worn for the whole live instead of the recorded periods. */
@@ -78,11 +78,10 @@ export function loadCostumeCatalog(): Promise<CostumeCatalog> {
   return catalogPromise;
 }
 
-// the characters' letters (castLetters.ts)
-export { letterOf, cidOf };
+// the characters' letters and the costume codes (castLetters.ts)
+export { letterOf, cidOf, costumeCode, costumeFromCode };
 /** Everyone the cast editor offers, in its order: the letter order (CAST_NAMES_EN's keys would sort numerically). */
 export const CAST_ORDER: readonly number[] = LETTERS;
-const CODE_RE = new RegExp(`^(\\d)(\\d\\d)([a-${String.fromCharCode(96 + LETTERS.length)}])(\\d{1,2})$`);
 
 /**
  * Set (or with an empty value, drop) a query parameter in the address bar, keeping `cast` readable in a shared link
@@ -97,21 +96,6 @@ export function setParam(name: string, value: string) {
   url.search = url.search.replace(/([?&]cast=)([^&]*)/, (_, key: string, v: string) =>
     key + v.replace(/%40/g, "@").replace(/%21/g, "!").replace(/%2B/gi, "+").replace(/%3A/gi, ":").replace(/%2C/gi, ","));
   if (url.href !== window.location.href) window.history.replaceState(window.history.state, "", url);
-}
-
-/** A costume id's URL code (319g1), see the top of the file. */
-export function costumeCode(costume: string): string {
-  const d = costume.slice(PREFIX.length);
-  const letter = letterOf(Number(d.slice(4, 8)));
-  return d[1] === "0" && letter ? `${d[0]}${d.slice(2, 4)}${letter}${Number(d.slice(8))}` : `!${d}`;
-}
-
-/** The costume id of a URL code, or null if it isn't one. */
-export function costumeFromCode(code: string): string | null {
-  const m = CODE_RE.exec(code);
-  if (m) return `${PREFIX}${m[1]}0${m[2]}${cidOf(m[3])}${m[4].padStart(2, "0")}`;
-  const whole = /^!(\d{10})$/.exec(code);
-  return whole ? PREFIX + whole[1] : null;
 }
 
 /** The cast in the URL's `cast` parameter, for a live whose members are `members` (in index.json order). */

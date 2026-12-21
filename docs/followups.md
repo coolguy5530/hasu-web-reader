@@ -275,11 +275,10 @@ Other sessions have these. Check before starting something that overlaps.
   built 2026-12-18 (faces bar, add / choose / remove, each her own outfit, motion, face and place); phase 3: links that
   carry the group, coming back to the scene left and saved scenes built 2026-12-18, each member on her own clock
   2026-12-19; left: line up, frame everyone, lock places; then phase 4, lives with
-  several members (each dancing her part to one audio; the user put it after phase 3). Scoped, not built: members in
-  each other's costumes (the head & hair graft, `outfit+head`, already renders in this viewer and its links: the Outfit
-  window needs an "anyone's" filter; she stands at the head's height since 2026-12-20, her build stays the costume
-  owner's, and anything modelled onto the costume, hats, ornaments, comes with it). Not built yet: light presets (Photo Studio's); a turnaround sheet; recording a video
-  or GIF (a loop or a full turn); voice lines where we have them; saved looks and favourites; undo / redo; Edit pose
+  several members (each dancing her part to one audio; the user put it after phase 3). Built 2026-12-21: members in
+  each other's outfits (the Outfit window's "whose" filter), favourites and saved looks, undo / redo of the stage's
+  states (not of the view). Not built yet: light presets (Photo Studio's); a turnaround sheet; recording a video
+  or GIF (a loop or a full turn); voice lines where we have them; Edit pose
   (inside the AnimationMixer); "keep the size" when changing the lens; framing to the picture's shape in Save. #151
   (Photo Studio) shares the shot and angle ideas: whichever comes next should reuse `CharacterStage.frame`'s box.
 - **Any motion on anyone, what's left** (#161; built 2026-12-17: story motions (no props: none is linked to a motion), Fes×LIVE / With×MEETS
@@ -304,8 +303,8 @@ Other sessions have these. Check before starting something that overlaps.
   layout the game's own message window uses should come from the game's UI data, not from llll-view. Not built.
 - **Front-page entry** (#161, 2026-12-18): the Members row after Story (`src/home/members.tsx`, docs/ui.md "Front
   page"), each select card opening the viewer on her (`?who=<letter>`); it replaced the footer's "The cast in 3D"
-  link. On `agents/p2-161` with the viewer, so it reaches `main` with it. Not done: a card that opens her in a
-  particular outfit or motion (the viewer picks her latest live's outfit and her standing pose).
+  link. On `agents/p2-161` with the viewer, so it reaches `main` with it. Her name under the card opens a menu of her
+  outfits since 2026-12-21 (`src/home/memberOutfits.tsx`). Not done: opening her in a particular motion from there.
 
 ## Story reader (`index.html`)
 
