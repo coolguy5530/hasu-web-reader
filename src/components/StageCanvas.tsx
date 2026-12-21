@@ -2793,6 +2793,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
     if (!char.tears) return; // still loading: tearsLatest holds this line's state for when it's in
     if (arrivedInOrder) char.tears.setLevels(t);
     else if (!char.tears.hasLevels(t)) char.tears.restart(t, t.emotions ?? []);
+    else char.tears.jumped();
   };
 
   // Hand props ([キャラ小物直接表示] / [キャラ小物表示] / [キャラ小物非表示]): parented to the
