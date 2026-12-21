@@ -60,8 +60,8 @@ const t0 = Date.now();
 const brotli = promisify(brotliCompress);
 const gzipBuf = promisify(gzipAsync);
 const bodies = new Map();
-/** A live's motion, lip and sub-bone chunks (glb_brotli.py is_chunk). */
-const CHUNK = /\/live\/[^/]+\/(motion|lip|sub)\/chunk_[^/]*\.bin$/;
+/** A live's motion, lip and sub-bone chunks and the MV data (glb_brotli.py stored_gzipped). */
+const CHUNK = /\/live\/[^/]+\/(motion|lip|sub)\/chunk_[^/]*\.bin$|\/pjsk\/mv\/.*\.bin$/;
 /**
  * A file's body as served, compressed once and kept. Off the event loop (zlib's thread pool): Brotli at quality 11 takes
  * seconds a costume, and done synchronously it held every response on the link (105-ep6-part6's eleven costumes: 25 s

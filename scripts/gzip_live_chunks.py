@@ -8,6 +8,7 @@ gzip_chunk: level 9, no timestamp, so the same bytes every time), with `Content-
 unencoded: a minute of a live downloaded 4.0-5.4 MB where gzip makes it 1.7-2.4.
 
     uv run scripts/gzip_live_chunks.py [--only live/fes-20251031] [--ours-between <ISO time> <ISO time>] [--dry-run]
+    uv run scripts/gzip_live_chunks.py --only pjsk/mv     # the MV player's .bin data (beta lane), the same way (2026-12-21)
 
 Per object, against the store's file:
 - already stored as gzip_chunk makes it (same MD5): left alone (so a run that stopped can be run again);
@@ -37,7 +38,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from glb_brotli import gzip_chunk, is_chunk  # noqa: E402  (the one definition of a chunk and how it's stored)
+from glb_brotli import gzip_chunk, stored_gzipped  # noqa: E402  (the one definition of a chunk and how it's stored)
 
 BUCKET = "gs://hasu-archive-assets"
 CACHE_CONTROL = "public, max-age=604800"  # upload_assets_gcs.sh's
@@ -57,7 +58,7 @@ def list_chunks(prefix: str) -> list[dict]:
          "--format=json(name,size,md5_hash,content_encoding,update_time)"],
         capture_output=True, text=True, check=True,
     )
-    return [o for o in json.loads(out.stdout or "[]") if is_chunk(Path(o["name"]))]
+    return [o for o in json.loads(out.stdout or "[]") if stored_gzipped(Path(o["name"]))]
 
 
 def md5_b64(data: bytes) -> str:
