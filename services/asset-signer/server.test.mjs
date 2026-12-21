@@ -20,6 +20,7 @@ import {
   createReadReportHandler,
   createReportLimit,
   createViewerReportHandler,
+  sanitizeGachaReport,
   sanitizeLoadReport,
   sanitizeReadReport,
   sanitizeViewerReport,
@@ -169,6 +170,17 @@ const pjskValidKey = await invoke(keyedHandler, {
 });
 assert.equal(pjskValidKey.status, 302);
 assert.match(pjskValidKey.headers["location"], /^https:\/\/storage\.googleapis\.com\/hasu-archive-assets\/pjsk\/models\.json\?method=GET&call=\d+$/);
+
+// gacha/og/ (the card pages' link previews) is served to a crawler that sends no Origin or Referer, or a foreign one;
+// the rest of gacha/ still needs an allowed origin, and a traversal can't reach it through og/
+for (const headers of [{}, { referer: "https://www.facebook.com/" }]) {
+  const og = await invoke(handler, { url: "/gacha/og/1032501.jpg", headers });
+  assert.equal(og.status, 302);
+  assert.match(og.headers["location"], /\/hasu-archive-assets\/gacha\/og\/1032501\.jpg\?method=GET/);
+}
+assert.equal((await invoke(handler, { url: "/gacha/card-full/10325010.webp" })).status, 403);
+assert.equal((await invoke(handler, { url: "/gacha/og/../card-full/10325010.webp" })).status, 403);
+assert.equal((await invoke(handler, { url: "/gacha/og%2F..%2Fcard-full/10325010.webp" })).status, 403);
 
 // Disallowed prefix still blocked even with valid dev key
 const dumpWithKey = await invoke(handler, {
@@ -434,6 +446,21 @@ assert.equal(sanitizeReadReport({ ...read, max: 500 }).max, 120);
 assert.equal(sanitizeReadReport({ ...read, s: "persistent-user-id" }), null);
 assert.equal(sanitizeReadReport({ ...read, part: "../x" }), null);
 assert.equal(sanitizeReadReport({ ...read, lines: 0 }), null);
+
+// gacha reports (#156): loads and waits by kind, unknown kinds and fields dropped, histograms of the right length only
+const gacha = {
+  v: 1, page: "gacha", s: "z9y8x7w6", n: 1, secs: 95, pulls: 2, cards: 11, device: "phone", os: "android", browser: "chrome", net: "4g", ua: "dropped",
+  loads: { bgm: { n: 3, ok: 3, bytes: 2_500_000, h: [0, 1, 1, 1, 0, 0, 0, 0] }, card: { n: 11, ok: 10, err: 1, h: [1, 2] }, bogus: { n: 9 } },
+  waits: { pull: { n: 2, shown: 1, h: [1, 0, 0, 0, 1, 0, 0, 0] }, nope: { n: 1 } },
+};
+assert.deepEqual(sanitizeGachaReport(gacha), {
+  page: "gacha", s: "z9y8x7w6", n: 1, secs: 95, pulls: 2, cards: 11,
+  loads: { bgm: { n: 3, ok: 3, bytes: 2_500_000, h: [0, 1, 1, 1, 0, 0, 0, 0] }, card: { n: 11, ok: 10, err: 1 } },
+  waits: { pull: { n: 2, shown: 1, h: [1, 0, 0, 0, 1, 0, 0, 0] } },
+  device: "phone", os: "android", browser: "chrome", net: "4g",
+});
+assert.equal(sanitizeGachaReport({ ...gacha, s: "not-a-tag" }), null);
+assert.equal(sanitizeGachaReport({ ...gacha, page: "story" }), null);
 const readLogged = [];
 const readHandler = createSignerHandler({
   signUrl,

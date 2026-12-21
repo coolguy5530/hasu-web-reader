@@ -75,7 +75,10 @@ Counts and sizes as of 2026-12-15 (about 593 GB in total, almost all of it `arch
 
 The served prefixes are `ALLOWED_PREFIXES` in `services/asset-signer/env.yaml`; anything else
 returns 403 from the signer even if the object exists. A new top-level folder the app should load
-has to be added there and redeployed.
+has to be added there and redeployed. Deploy the signer only from a checkout whose `env.yaml` has every prefix the
+live site and the beta lane load: on 2026-12-21 a deploy from `main` (revision 00017, for #317) dropped `gacha/` and
+`PUBLIC_PREFIXES` (`gacha/og/`, the gacha's link previews, served without an Origin), which until then were only on the
+beta lane's branch, and the beta's gacha got 403s until both were added back (00018, then this file).
 
 ### Story reader assets
 

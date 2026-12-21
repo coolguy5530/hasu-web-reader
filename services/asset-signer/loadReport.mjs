@@ -8,6 +8,8 @@
  *   the Reading tab;
  * - `POST /viewer-report`: one visit to the character viewer (backgrounds picked, what failed, a crash), a
  *   `viewer-report` event for the Viewer tab, WARNING when something failed.
+ * - `POST /gacha-report`: the gacha page's loads and waits (src/gacha/telemetry.ts), a `gacha-report` event for the
+ *   Gacha tab.
  *
  * Only whitelisted fields of known shapes are kept (sanitizeLoadReport): no IP, user agent, URL or id
  * of the visitor reaches the event. Reports from localhost pages are dropped, and each instance logs
@@ -19,6 +21,7 @@ import { VIEWER_BGS, VIEWER_FAILS } from "../shared/viewerReport.mjs";
 export const LOAD_REPORT_PATH = "/load-report";
 export const READ_REPORT_PATH = "/read-report";
 export const VIEWER_REPORT_PATH = "/viewer-report";
+export const GACHA_REPORT_PATH = "/gacha-report";
 const MAX_BODY = 4096;
 const MAX_MS = 600_000;
 
@@ -172,6 +175,55 @@ export function sanitizeViewerReport(raw) {
 
 const viewerFailed = (r) => Object.values(r.fails).some((n) => n > 0);
 
+/**
+ * A gacha report (#156, src/gacha/telemetry.ts): the gacha page's loads and waits in one page load, sent again
+ * (cumulative, `n` counting up) each time the page is hidden or closed; `s` is a random tag made per page load (the
+ * admin keeps each tag's last). Loads by kind: count, finished, failed, aborted, bytes and a duration histogram over
+ * GACHA_BUCKETS; waits (what the loading pill covered): count, how many it showed for, aborted, and a histogram.
+ */
+export const GACHA_LOADS = ["code", "data", "anim", "tex", "pack", "card", "item", "banner", "top", "movie-top", "movie-ur", "bgm", "se", "voice", "ui", "other"];
+export const GACHA_WAITS = ["pull", "card", "bgm", "top", "result"];
+/** the histograms' upper bounds (ms); one more bin past the last */
+export const GACHA_BUCKETS = [100, 250, 500, 1000, 2000, 5000, 10000];
+const hist = (h) =>
+  Array.isArray(h) && h.length === GACHA_BUCKETS.length + 1 ? h.map((v) => int(v, 100_000) ?? 0) : undefined;
+
+export function sanitizeGachaReport(raw) {
+  if (!raw || typeof raw !== "object" || raw.v !== 1 || raw.page !== "gacha") return null;
+  const s = typeof raw.s === "string" && /^[a-z0-9]{8}$/.test(raw.s) ? raw.s : undefined;
+  if (!s) return null;
+  const loads = {};
+  for (const k of GACHA_LOADS) {
+    const l = raw.loads?.[k];
+    if (!l || typeof l !== "object") continue;
+    const n = int(l.n, 100_000);
+    if (!n) continue;
+    loads[k] = drop({ n, ok: int(l.ok, 100_000), err: int(l.err, 100_000), ab: int(l.ab, 100_000), bytes: int(l.bytes, 4e10), h: hist(l.h) });
+  }
+  const waits = {};
+  for (const w of GACHA_WAITS) {
+    const x = raw.waits?.[w];
+    if (!x || typeof x !== "object") continue;
+    const n = int(x.n, 100_000);
+    if (!n) continue;
+    waits[w] = drop({ n, shown: int(x.shown, 100_000), ab: int(x.ab, 100_000), h: hist(x.h) });
+  }
+  return drop({
+    page: "gacha",
+    s,
+    n: int(raw.n, 10_000) ?? 0,
+    secs: int(raw.secs, 86_400),
+    pulls: int(raw.pulls, 100_000),
+    cards: int(raw.cards, 1_000_000),
+    loads,
+    waits,
+    device: oneOf(raw.device, DEVICES) ?? "desktop",
+    os: oneOf(raw.os, OSES) ?? "other",
+    browser: oneOf(raw.browser, BROWSERS),
+    net: oneOf(raw.net, NETS) ?? "unknown",
+  });
+}
+
 const REPORTS = {
   "load-report": {
     sanitize: sanitizeLoadReport,
@@ -203,6 +255,10 @@ const REPORTS = {
     },
     // a failure or a crash shows on the Events tab (WARNING and up) too, within the handler's maxWarnPerMin
     severity: (r) => (r.crash || viewerFailed(r) ? "WARNING" : "INFO"),
+  },
+  "gacha-report": {
+    sanitize: sanitizeGachaReport,
+    message: (r) => `gacha-report ${r.pulls ?? 0} pulls, ${Object.values(r.loads).reduce((a, l) => a + l.n, 0)} loads, ${r.secs ?? "?"} s`,
   },
 };
 
@@ -303,3 +359,4 @@ export function createReportHandler({
 export const createLoadReportHandler = (opts) => createReportHandler({ ...opts, event: "load-report" });
 export const createReadReportHandler = (opts) => createReportHandler({ ...opts, event: "read-report" });
 export const createViewerReportHandler = (opts) => createReportHandler({ ...opts, event: "viewer-report" });
+export const createGachaReportHandler = (opts) => createReportHandler({ ...opts, event: "gacha-report" });
