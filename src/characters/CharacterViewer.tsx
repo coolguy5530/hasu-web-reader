@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import {
-  Aperture, Bookmark, Check, ChevronDown, Copy, Download, Focus, ImagePlus, Keyboard, Link2, Loader2, Lock, Move, Pause, Pencil, PersonStanding, Play, Plus, Repeat,
+  Aperture, Bone, Bookmark, Check, ChevronDown, Copy, Download, Focus, ImagePlus, Keyboard, Link2, Loader2, Lock, Move, Pause, Pencil, PersonStanding, Play, Plus, Repeat,
   RotateCcw, Search, Share2, Shirt, Smile, Star, Trash2, Users, X,
 } from "lucide-react";
 import { HomeLink } from "../components/HomeLink";
@@ -32,6 +32,11 @@ import { deleteLook, saveLook, useFavourites, useLooks, type SavedLook } from ".
 import { SceneHistory, sceneState, useUndoKeys, type SceneMember, type SceneState } from "./sceneHistory";
 import { LooksRow, StarButton, UndoButtons } from "./LookParts";
 import { LineOptions, LinePreview, LineThumb, MoreSaves, decorateWithLine, lineToDraw, useLineState } from "./SaveTools";
+import { LightPicker, PosePanel, VoiceList } from "./LightVoicePose";
+import type { LightId } from "./lightPresets";
+import { samePose, type Pose } from "./poseEdit";
+import { VoicePlayer, voiceLip } from "./voiceLines";
+import type { StoryLines } from "./storyLine";
 
 /**
  * The character viewer (characters.html): one character in 3D, outside a story or a live. Pick her and an outfit
@@ -46,7 +51,8 @@ import { LineOptions, LinePreview, LineThumb, MoreSaves, decorateWithLine, lineT
  * a rail of tabs. Shots fit the part of the stage the controls leave open.
  */
 
-type Panel = "character" | "outfit" | "motion" | "face" | "view" | "save";
+/** The sections (the tabs), and Edit pose's window (opened from its button over the stage). */
+type Panel = "character" | "outfit" | "motion" | "face" | "view" | "save" | "pose";
 
 const PANELS: { id: Panel; label: string; icon: typeof Users }[] = [
   { id: "character", label: "Member", icon: Users },
@@ -65,7 +71,9 @@ const PANEL_WIDTH: Record<Panel, string> = {
   face: "min(34rem, 46vw)",
   view: "min(30rem, 40vw)",
   save: "24rem",
+  pose: "24rem",
 };
+const panelLabel = (p: Panel) => (p === "pose" ? "Edit pose" : PANELS.find((x) => x.id === p)?.label);
 
 const SPEEDS = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 2];
 const SHOTS: { id: Shot; label: string }[] = [
@@ -347,6 +355,15 @@ export default function CharacterViewer() {
   /** Matching the floor to the picture (FloorMatch): the floor and lens before, for Cancel. */
   const [matching, setMatching] = useState<{ floor: Floor; fov: number } | null>(null);
   const [blink, setBlink] = useState(initial.blink);
+  /** The light the members are drawn in (lightPresets.ts). */
+  const [light, setLight] = useState<LightId>(initial.light);
+  /** Counts changes to the members' bent joints (the stage keeps them, as their places): the address bar follows. */
+  const [poseRev, setPoseRev] = useState(0);
+  /** The joint Edit pose's gizmo is on. */
+  const [poseJoint, setPoseJoint] = useState<string | null>(null);
+  /** Her voice line playing (its index in her story lines) and the one loading (VoiceList). */
+  const voicePlayer = useRef<VoicePlayer | null>(null);
+  const [voiceOn, setVoiceOn] = useState<{ playing: number | null; loading: number | null }>({ playing: null, loading: null });
   const [status, setStatus] = useState<StageStatus>("loading");
   const [expressions, setExpressions] = useState<{ key: string; label: string }[]>([]);
   // `open=outfit` (the front page's "All her outfits") opens on a window
@@ -540,6 +557,8 @@ export default function CharacterViewer() {
     s.onAbsent = (away) => away && setToast("She's not on stage here");
     s.onPick = (id) => selectRef.current(id);
     s.onBackgroundFailed = (own) => countFail(own ? "ownOpen" : "background");
+    s.onPose = () => setPoseRev((n) => n + 1);
+    s.onPoseJoint = setPoseJoint;
     s.onMoveTap = () => {
       setToast(MOVE_HINT);
       setMoveMode(true);
@@ -576,10 +595,13 @@ export default function CharacterViewer() {
       s.setExpression(o.expression);
       s.setBlink(o.blink);
       s.setPlace(o.place);
+      s.setEditedPose(o.pose);
       records.current.set(id, r);
       list.push({ id, worn: o.worn });
     }
     s.select(chosen);
+    s.setEditedPose(initial.pose);
+    s.setLight(initial.light);
     if (initial.place) s.setPlace(initial.place);
     else if (initial.performance && Object.keys(parts).length > 1) {
       // dancing with others, her place left out (the address bar's link): the formation's stand, theirs
@@ -874,6 +896,52 @@ export default function CharacterViewer() {
 
   useEffect(() => stage?.setExpression(expression), [stage, expression]);
   useEffect(() => stage?.setBlink(blink), [stage, blink]);
+  useEffect(() => stage?.setLight(light), [stage, light]);
+
+  // ---- Edit pose (poseEdit.ts): on while its window is open, on the chosen member
+  const posing = panel === "pose";
+  useEffect(() => {
+    if (!stage) return;
+    stage.setPoseMode(posing);
+    if (posing && !stage.poseJoint) {
+      // the first time: her right arm, the joint most poses start from
+      stage.setPoseJoint("RightUpperArm");
+      setPoseJoint("RightUpperArm");
+    }
+  }, [stage, posing]);
+  const editPose = (pose: Pose) => {
+    stage?.setEditedPose(pose);
+    setPoseRev((n) => n + 1);
+  };
+
+  // ---- her voice lines (voiceLines.ts): one plays at a time, with her mouth moving; it stops when another member is chosen
+  const stopVoice = useCallback(() => {
+    voicePlayer.current?.stop();
+    stage?.setVoiceLip(null);
+    setVoiceOn({ playing: null, loading: null });
+  }, [stage]);
+  const playLine = async (index: number, line: StoryLines["lines"][number]) => {
+    if (!stage || !line[3]) return;
+    const player = (voicePlayer.current ??= new VoicePlayer());
+    stage.setVoiceLip(null);
+    setVoiceOn({ playing: index, loading: index });
+    const lipCid = stage.voiceCid;
+    player.onEnd = () => {
+      stage.setVoiceLip(null);
+      setVoiceOn((v) => (v.playing === index ? { playing: null, loading: null } : v));
+    };
+    const started = player.play(line[3], line[4], line[5]);
+    const lip = lipCid !== null ? await voiceLip(lipCid, player) : null;
+    if (!(await started)) {
+      setToast("Couldn't play this line");
+      return;
+    }
+    if (!player.playing) return; // stopped, or another line asked for meanwhile
+    stage.setVoiceLip(lip);
+    setVoiceOn((v) => (v.playing === index ? { playing: index, loading: null } : v));
+  };
+  useEffect(() => stopVoice, [selId, cid, stopVoice]);
+  useEffect(() => () => voicePlayer.current?.dispose(), []);
 
   const linkState = (): LinkState => ({
     worn,
@@ -894,6 +962,8 @@ export default function CharacterViewer() {
     shot: stage?.shot ?? null,
     fanCam,
     view: stage?.getView() ?? null,
+    pose: stage?.editedPose ?? {},
+    light,
     ...othersState(),
   });
 
@@ -917,6 +987,7 @@ export default function CharacterViewer() {
         place: onStage.get(m.id)?.place ?? { x: 0, z: 0, yaw: 0, y: 0 },
         time: onStage.get(m.id)?.time ?? null,
         by: group?.parts[m.id] ?? null,
+        pose: onStage.get(m.id)?.pose ?? {},
       });
     }
     return { others, selIndex };
@@ -1003,6 +1074,7 @@ export default function CharacterViewer() {
     smileNext.current = false; // a member added just now and undone: the state says her face (or the next one's)
     const before = new Set(members.map((m) => m.id));
     const placeOf = new Map(stage.members.map((m) => [m.id, m.place]));
+    const poseOf = new Map(stage.members.map((m) => [m.id, m.pose]));
     const now = (id: string): MemberRecord | undefined => (id === selId ? record() : records.current.get(id));
     const motionOf = (m: SceneMember) => m.motion ?? signatureOf(characterOf(faceOf(m.worn)));
     const asRecord = (m: SceneMember): MemberRecord => {
@@ -1019,6 +1091,7 @@ export default function CharacterViewer() {
       if (was?.expression !== r.expression) stage.setExpression(r.expression);
       if (was?.blink !== r.blink) stage.setBlink(r.blink);
       if (!samePlace(placeOf.get(m.id), m.place)) stage.setPlace(m.place);
+      if (!samePose(poseOf.get(m.id) ?? {}, m.pose)) stage.setEditedPose(m.pose);
     };
     // a live the state hasn't goes first (a story motion set under a performance would be left); one it has comes on
     // once its members are back on the stage, with their stage ids
@@ -1052,7 +1125,8 @@ export default function CharacterViewer() {
       const was = now(m.id);
       const r = asRecord(m);
       const differs = was?.worn !== r.worn || was?.motion?.id !== r.motion!.id || was?.motion?.intro !== r.motion!.intro ||
-        was?.expression !== r.expression || was?.blink !== r.blink || !samePlace(placeOf.get(m.id), m.place);
+        was?.expression !== r.expression || was?.blink !== r.blink || !samePlace(placeOf.get(m.id), m.place) ||
+        !samePose(poseOf.get(m.id) ?? {}, m.pose);
       if (differs) {
         stage.select(m.id);
         put(m, was);
@@ -1088,6 +1162,8 @@ export default function CharacterViewer() {
     if (blink !== r.blink) setBlink(r.blink);
     if (background !== t.background) setBackground(t.background === OWN_BACKGROUND && !own ? DEFAULT_BACKGROUND : t.background);
     if (room !== t.room) setRoom(t.room);
+    if (light !== t.light) setLight(t.light);
+    setPoseRev((n) => n + 1); // (the window's sliders and the address bar read the bends back)
     if (floor.height !== t.floor.height || floor.pitch !== t.floor.pitch || floor.roll !== t.floor.roll) setFloor({ ...t.floor });
   };
   /** Undo or redo: what's on now is taken first (a change made within the last moment isn't lost to the poll). */
@@ -1151,7 +1227,7 @@ export default function CharacterViewer() {
     // (a performance's link has no story motion: the standing pose put in under it doesn't change the link)
     if (url === buildLink(initial, false)) return;
     if (url !== window.location.href) window.history.replaceState(window.history.state, "", url);
-  }, [stage, worn, motion, expression, background, room, floor, group, locked, placed, members, selId]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [stage, worn, motion, expression, background, room, floor, group, locked, placed, members, selId, light, poseRev]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // (the window it opened on isn't part of the scene: a reload or a shared link doesn't open it again)
   useEffect(() => {
@@ -1259,7 +1335,7 @@ export default function CharacterViewer() {
     tap.current = null;
     // (the stage hears the same tap after the page: one that chose a member doesn't also hide the controls)
     if (t && Math.hypot(e.clientX - t.x, e.clientY - t.y) < 8 && performance.now() - t.t < 350) {
-      setTimeout(() => !stage?.justPicked && setChrome((c) => !c), 0);
+      setTimeout(() => !stage?.justPicked && !stage?.editingPose && setChrome((c) => !c), 0); // (Edit pose: taps pick joints)
     }
   };
 
@@ -1372,6 +1448,19 @@ export default function CharacterViewer() {
         >
           {locked ? <Lock size={18} /> : <Move size={18} />}
         </button>
+        {/* Edit pose: bend her joints by hand (its window, the dots on her joints and the gizmo) */}
+        <button
+          onClick={() => {
+            setPanel((p) => (p === "pose" ? null : "pose"));
+            setAdding(false);
+          }}
+          className={`${roundBtn} ${posing ? "!bg-game-accent text-white" : ""}`}
+          aria-pressed={posing}
+          aria-label="Edit pose"
+          title="Edit pose"
+        >
+          <Bone size={18} />
+        </button>
         {/* keyboard shortcuts (?), where there's a keyboard to use them */}
         <button
           onClick={(e) => {
@@ -1447,13 +1536,13 @@ export default function CharacterViewer() {
       {panel && (
         <section
           ref={panelRef}
-          aria-label={PANELS.find((p) => p.id === panel)?.label}
-          className={`absolute inset-x-0 bottom-[calc(56px+env(safe-area-inset-bottom))] flex max-h-[50dvh] flex-col rounded-t-xl ${WINDOW} md:bottom-3 md:left-auto md:right-[92px] md:top-[68px] md:max-h-none md:w-[var(--panel-w)] md:rounded-xl`}
+          aria-label={panelLabel(panel)}
+          className={`absolute inset-x-0 bottom-[calc(56px+env(safe-area-inset-bottom))] flex ${panel === "pose" ? "max-h-[40dvh]" : "max-h-[50dvh]"} flex-col rounded-t-xl ${WINDOW} md:bottom-3 md:left-auto md:right-[92px] md:top-[68px] md:max-h-none md:w-[var(--panel-w)] md:rounded-xl`}
           style={{ "--panel-w": PANEL_WIDTH[panel] } as React.CSSProperties}
         >
           <div className={`flex items-center gap-2 border-b ${RULE} pl-4 pr-1`}>
             <span className="h-4 w-1 rounded-sm bg-[var(--mc)]" aria-hidden />
-            <h2 className="flex-1 py-2.5 text-sm font-semibold">{panel === "character" && adding ? "Add a member" : PANELS.find((p) => p.id === panel)?.label}</h2>
+            <h2 className="flex-1 py-2.5 text-sm font-semibold">{panel === "character" && adding ? "Add a member" : panelLabel(panel)}</h2>
             <button onClick={() => { setPanel(null); setAdding(false); }} className={`flex h-11 w-11 items-center justify-center ${SOFT_TEXT} hover:text-[#1b2230]`} aria-label="Close">
               <X size={18} />
             </button>
@@ -1484,10 +1573,15 @@ export default function CharacterViewer() {
               />
             )}
             {panel === "face" && stage && (
-              <FacePanel stage={stage} ready={status === "ready"} worn={worn} expressions={expressions} current={expression} blink={blink} recorded={!!perfChoice} onPick={setExpression} onBlink={setBlink} />
+              <FacePanel
+                stage={stage} ready={status === "ready"} worn={worn} expressions={expressions} current={expression} blink={blink} recorded={!!perfChoice}
+                onPick={setExpression} onBlink={setBlink}
+                voice={<VoiceList cid={cid} playing={voiceOn.playing} loading={voiceOn.loading} onPlay={(i, l) => void playLine(i, l)} onStop={stopVoice} />}
+              />
             )}
             {panel === "view" && (
               <ViewPanel
+                light={light} onLight={setLight}
                 framing={framing} fov={fov} background={background} floorGrid={floorGrid} floor={floor}
                 room={room} roomLoading={roomLoading}
                 onRoom={(id) => {
@@ -1533,6 +1627,19 @@ export default function CharacterViewer() {
                   stage?.lineUp();
                   setPlaced((n) => n + 1);
                 }}
+              />
+            )}
+            {panel === "pose" && stage && (
+              <PosePanel
+                pose={stage.editedPose}
+                joint={poseJoint}
+                available={stage.poseJoints}
+                recorded={!!perfChoice}
+                onJoint={(h) => {
+                  stage.setPoseJoint(h);
+                  setPoseJoint(h);
+                }}
+                onPose={editPose}
               />
             )}
             {panel === "save" && stage && (
@@ -2465,8 +2572,10 @@ function MotionRow({ m, note, thumb, active, onPick, starred, onStar }: {
 }
 
 /** Her face in each of her expressions, rendered from the costume on stage. */
-function FacePanel({ stage, ready, worn, expressions, current, blink, recorded, onPick, onBlink }: {
+function FacePanel({ stage, ready, worn, expressions, current, blink, recorded, onPick, onBlink, voice }: {
   stage: CharacterStage;
+  /** Her voice lines (VoiceList), the window's second tab. */
+  voice: React.ReactNode;
   ready: boolean;
   worn: string | null;
   expressions: { key: string; label: string }[];
@@ -2478,17 +2587,25 @@ function FacePanel({ stage, ready, worn, expressions, current, blink, recorded, 
   onBlink: (on: boolean) => void;
 }) {
   const [faces, setFaces] = useState<Map<string, string>>(new Map());
+  const [tab, setTab] = useState<"face" | "voice">("face");
   // drawn once the panel is up and the costume is on (and again for another costume)
   useEffect(() => {
-    if (!ready || !expressions.length) return;
+    if (!ready || !expressions.length || tab !== "face") return;
     setFaces(new Map());
     const id = requestAnimationFrame(() => setFaces(new Map(stage.renderFaces(expressions.map((e) => e.key)).map((f) => [f.key, f.url]))));
     return () => cancelAnimationFrame(id);
-  }, [stage, ready, worn, expressions]);
-  if (!expressions.length) return <p className={`text-sm ${SOFT_TEXT}`}>{ready ? "This costume has no expressions." : "Loading…"}</p>;
+  }, [stage, ready, worn, expressions, tab]);
+  const tabs = (
+    <div className="-mt-1 mb-3">
+      <Tabs options={[{ id: "face", label: "Expressions" }, { id: "voice", label: "Voice" }]} value={tab} onChange={setTab} />
+    </div>
+  );
+  if (tab === "voice") return <div>{tabs}{voice}</div>;
+  if (!expressions.length) return <div>{tabs}<p className={`text-sm ${SOFT_TEXT}`}>{ready ? "This costume has no expressions." : "Loading…"}</p></div>;
   const active = current ?? "expression_normal";
   return (
     <div>
+      {tabs}
       {recorded ? (
         <p className={`mb-3 text-sm ${SOFT_TEXT}`}>While she dances a live, her face is the recording&apos;s.</p>
       ) : (
@@ -2521,13 +2638,15 @@ function FacePanel({ stage, ready, worn, expressions, current, blink, recorded, 
   );
 }
 
-function ViewPanel({ framing, fov, keepSize, onKeepSize, background, own, floorGrid, floor, room, roomLoading, onFrame, onFov, onBackground, onOwnPicture, onReset, onFloorGrid, onResetPlace, onFloor, onRoom, onMatchPicture, many, locked, onLock, dancing, onLineUp }: {
+function ViewPanel({ light, onLight, framing, fov, keepSize, onKeepSize, background, own, floorGrid, floor, room, roomLoading, onFrame, onFov, onBackground, onOwnPicture, onReset, onFloorGrid, onResetPlace, onFloor, onRoom, onMatchPicture, many, locked, onLock, dancing, onLineUp }: {
   /** Others on the stage (a shot of everyone, Line up), places locked, several dancing a live (its formation places them). */
   many: boolean;
   locked: boolean;
   onLock: (on: boolean) => void;
   dancing: boolean;
   onLineUp: () => void;
+  light: LightId;
+  onLight: (id: LightId) => void;
   framing: { shot: Shot | null; angle: Angle | null };
   fov: number;
   /** The lens keeps her size (a dolly zoom) rather than zooming. */
@@ -2653,6 +2772,7 @@ function ViewPanel({ framing, fov, keepSize, onKeepSize, background, own, floorG
           Keep her size
         </label>
       </div>
+      <LightPicker value={light} onChange={onLight} />
       <div>
         <GroupPlaces many={many} locked={locked} dancing={dancing} onResetPlace={onResetPlace} onLineUp={onLineUp} onLock={onLock} />
         <label className="flex min-h-[44px] items-center gap-3 text-sm">

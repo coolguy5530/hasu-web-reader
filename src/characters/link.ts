@@ -2,6 +2,8 @@ import { cidOf, costumeCode, costumeFromCode, faceOf, letterOf, outfitOf, rigKey
 import { FLOOR_LIMITS, LEVEL_FLOOR, type Angle, type CameraView, type Floor, type Place, type Shot } from "./characterStage";
 import { DEFAULT_BACKGROUND, TRANSPARENT_BACKGROUND } from "./cast";
 import { OWN_BACKGROUND } from "./ownPicture";
+import { encodePose, parsePose, type Pose } from "./poseEdit";
+import { DEFAULT_LIGHT, LIGHTS, type LightId } from "./lightPresets";
 
 /**
  * The character viewer's links: characters.html?c=331d1&m=00_30030&x=laugh&t=1.25&p=1&cam=…
@@ -28,13 +30,17 @@ import { OWN_BACKGROUND } from "./ownPicture";
  *  cam  the view: target x,y,z, camera x,y,z, vertical field of view
  *  at   where she stands: x, z (m) and facing (degrees), and how high she's lifted (m) when she is
  *  fan=1  the fan cam (the game's idol camera on her) instead of a shot or view
- *  w    another member on the stage, one w each in the order they stand in the bar of faces: c~m~x~at~flags~t, her
+ *  po   her joints bent by hand (Edit pose): each bent joint's code and rotation in degrees, joined by _
+ *       (hd10,0,-5_la0,0,45; poseEdit.ts); unbent without it
+ *  li   the light (story, side, back, concert or room: lightPresets.ts); unshaded without it
+ *  w    another member on the stage, one w each in the order they stand in the bar of faces: c~m~x~at~flags~t~po, her
  *       costume, story motion, expression and place as above (empty where she has none), flags "i" for i=0 and "b"
- *       for b=0, and her own motion clock (s) where p=1 (each member's runs on its own); the parameters above are the
- *       chosen member's. Her m is @ and a performer's letter where she dances that part of the link's live and song
+ *       for b=0, her own motion clock (s) where p=1 (each member's runs on its own), and her bent joints; the
+ *       parameters above are the chosen member's. Her m is @ and a performer's letter where she dances that part of
+ *       the link's live and song
  *  si   where the chosen member comes in that order (0 first; without it, first)
  *  lk=1 places locked (drags, keys and handles don't move anyone)
- * The address bar keeps c, m, i, live, song, by, x, bg, room, fl, w and si as they change; Copy link adds the rest. The whole
+ * The address bar keeps c, m, i, live, song, by, x, bg, room, fl, po, li, w and si as they change; Copy link adds the rest. The whole
  * link is also what the page keeps in the browser to come back to, and what a saved scene is (scenes.ts).
  */
 /** Another member on the stage (`w`): what the page keeps of her while she isn't the one chosen. */
@@ -48,6 +54,8 @@ export interface OtherMember {
   time: number | null;
   /** The part she dances in the link's live and song (a performer's character id), if she dances. */
   by: number | null;
+  /** Her joints bent by hand. */
+  pose: Pose;
 }
 
 export interface LinkState {
@@ -81,6 +89,9 @@ export interface LinkState {
   /** The other members on the stage, in order, and where the chosen one comes among them. */
   others: OtherMember[];
   selIndex: number;
+  /** The chosen member's joints bent by hand. */
+  pose: Pose;
+  light: LightId;
 }
 
 export function parseLink(params: URLSearchParams): LinkState {
@@ -125,6 +136,8 @@ export function parseLink(params: URLSearchParams): LinkState {
       : null,
     others,
     selIndex: Number.isInteger(si) && si > 0 ? Math.min(si, others.length) : 0,
+    pose: parsePose(params.get("po")),
+    light: LIGHTS.find((l) => l.id === params.get("li"))?.id ?? DEFAULT_LIGHT,
   };
 }
 
@@ -153,9 +166,9 @@ function parsePlace(v: string | null): Place | null {
   return (at.length === 3 || at.length === 4) && at.every(Number.isFinite) ? { x: at[0], z: at[1], yaw: at[2], y: at[3] ?? 0 } : null;
 }
 
-/** One `w`: c~m~x~at~flags~t. */
+/** One `w`: c~m~x~at~flags~t~po. */
 function parseOther(v: string): OtherMember | null {
-  const [c, m, x, at, flags = "", t] = v.split("~");
+  const [c, m, x, at, flags = "", t, po] = v.split("~");
   const worn = parseWorn(c);
   if (!worn) return null;
   const by = /^@[a-z]$/.test(m ?? "") ? cidOf(m!.slice(1)) ?? null : null;
@@ -168,6 +181,7 @@ function parseOther(v: string): OtherMember | null {
     blink: !flags.includes("b"),
     place: parsePlace(at ?? null) ?? { x: 0, z: 0, yaw: 0, y: 0 },
     time: t && Number.isFinite(Number(t)) ? Math.max(0, Number(t)) : null,
+    pose: parsePose(po),
   };
 }
 
@@ -210,13 +224,16 @@ export function buildLink(s: LinkState, full: boolean): string {
   if (s.expression) q.push(["x", s.expression.replace(/^expression_/, "")]);
   if (s.background !== DEFAULT_BACKGROUND) q.push(["bg", s.background?.replace("story_bg_image_", "") ?? "none"]);
   if (s.room) q.push(["room", s.room]);
+  const pose = encodePose(s.pose);
+  if (pose) q.push(["po", pose]);
+  if (s.light !== DEFAULT_LIGHT) q.push(["li", s.light]);
   if (s.floor.height || s.floor.pitch || s.floor.roll) q.push(["fl", [s.floor.height, s.floor.pitch, s.floor.roll].map((v) => round(v, 2)).join(",")]);
   for (const o of s.others) {
     // a part in the live: written as @ and the performer's letter (her clock is the song's)
     const part = o.by !== null && (s.performance || s.live) ? letterOf(o.by) : undefined;
     const flags = (!part && o.motion && !o.motion.intro ? "i" : "") + (o.blink ? "" : "b");
     const fields = [wornCode(o.worn), part ? `@${part}` : (o.motion?.id.replace(/^mot_/, "") ?? ""), o.expression?.replace(/^expression_/, "") ?? "", placeCode(o.place), flags,
-      full && s.paused && o.time !== null && !part ? round(o.time, 2) : ""];
+      full && s.paused && o.time !== null && !part ? round(o.time, 2) : "", encodePose(o.pose)];
     while (fields.length > 1 && !fields[fields.length - 1]) fields.pop();
     q.push(["w", fields.join("~")]);
   }

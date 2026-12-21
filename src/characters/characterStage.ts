@@ -23,6 +23,9 @@ import { SelectionOutline } from "./selectionOutline";
 import { disposeRoom, loadRoom, loadStorySet, storySet } from "./room";
 import { groupBox, lineUpPlaces } from "./group";
 import type { LiveSong } from "../live/setlist";
+import { DEFAULT_LIGHT, applyLight, lightPreset, shadeMaterials, type LightId } from "./lightPresets";
+import { JOINTS, PoseHandles, PoseLayer, cleanPose, type Pose } from "./poseEdit";
+import type { VoiceLip } from "./voiceLines";
 
 /**
  * The character viewer's 3D stage: one costume (a worn key, wardrobe.rigKey) built by CostumeKit like a choreo
@@ -112,6 +115,10 @@ interface Shown {
   rest: { q: THREE.Quaternion; p: THREE.Vector3 }[];
   /** She has been posed (not in her bind pose) since she was built. */
   posed: boolean;
+  /** Her Face-slot materials (CharacterMeshCategory 0), which the Concert light draws without their own shadow step. */
+  faces: Set<THREE.Material>;
+  /** Her joints bent by hand (Edit pose), an additive action on her mixer (poseEdit.ts); made when first needed. */
+  poseLayer: PoseLayer | null;
   free: () => void;
 }
 
@@ -136,24 +143,6 @@ const STEP = { move: 0.05, moveBig: 0.25, turn: 5, turnBig: 15 };
 export const MAX_LIFT = 3;
 /** The bones her body's box for grabbing her is drawn round (bodyBox; the motion thumbnails pass their own). */
 const BODY_BONES = ["Hips", "Spine", "Chest", "Head", "LeftHand", "RightHand", "LeftFoot", "RightFoot", "LeftLowerLeg", "RightLowerLeg"];
-/**
- * The members drawn without the toon shader's shadow steps: lit all over at any light angle (both steps below what
- * the lighting reaches, as the live timelines' ShadowFather_Face track does to faces). The user's pick on 2026-12-18
- * over the game's shading: with it, a dance that tips her head under raised arms drew a hard painted shadow across
- * her face (Trick & Cute, fes-20231030, whose lighting isn't in the dump; the live viewer shows it too), and over
- * switching off the face's alone. The character viewer only; the live viewer and the story reader keep the shading.
- */
-function unshaded(material: THREE.Material | THREE.Material[]) {
-  for (const m of Array.isArray(material) ? material : [material]) {
-    const u = (m as THREE.ShaderMaterial).uniforms;
-    if (!u?._1stShadowStep) continue;
-    u._1stShadowStep.value = -1;
-    if (u._1stShadowFather) u._1stShadowFather.value = 0;
-    if (u._2ndShadowStep) u._2ndShadowStep.value = -1;
-    if (u._2ndShadowFather) u._2ndShadowFather.value = 0;
-  }
-}
-
 /**
  * The mouse's cursor over the ring, which turns her: a flat loop with an arrowhead, as turntables are drawn turning
  * (the user's pick: the level loop of Lucide's rotate-3d icon, the set the page's buttons use; CSS has no turning
@@ -261,6 +250,10 @@ class Actor {
   /** A jump in her clock: the cloth is run up to the new time once the play bar has been still SCRUB_HOLD_MS. */
   seeked = true;
   seekedAt = 0;
+  /** Her joints bent by hand (Edit pose, poseEdit.ts), on whichever costume she wears. */
+  pose: Pose = {};
+  /** Her mouth while one of her voice lines plays (voiceLines.ts). */
+  lip: VoiceLip | null = null;
 
   constructor(readonly id: string) {}
 }
@@ -484,6 +477,7 @@ export class CharacterStage {
     window.removeEventListener("pointercancel", this.up);
     this.controls.dispose();
     this.idolInput.dispose();
+    this.handles?.dispose();
     this.checker?.dispose();
     for (const a of this.actors) this.dropActor(a, true);
     this.showBackdrop(null);
@@ -583,6 +577,8 @@ export class CharacterStage {
     }
     a.current = shown;
     a.stand.add(shown.model);
+    this.applyPose(a);
+    if (a === this.sel && this.poseMode) this.handles?.show(this.poseTarget());
     if (want?.kind === "live") a.source = { kind: "live", perf: want.perf };
     else {
       if (a.source?.kind === "story") a.source = null;
@@ -1253,6 +1249,135 @@ export class CharacterStage {
     return { ...this.floorSet };
   }
 
+  // ---------------------------------------------------------------- light, voice lines and Edit pose
+
+  private light: LightId = DEFAULT_LIGHT;
+
+  get lightId(): LightId {
+    return this.light;
+  }
+
+  /** The light the members are drawn in (lightPresets.ts): its light on the toon shaders, its shading on every costume. */
+  setLight(id: LightId) {
+    this.light = id;
+    applyLight(id);
+    const shading = lightPreset(id).shading;
+    for (const s of this.loaded) shadeMaterials(s.model, shading, s.faces);
+    this.dirty = true;
+  }
+
+  /** The chosen member's mouth while her voice line plays (one at a time: anyone else's stops), or null for none. */
+  setVoiceLip(lip: VoiceLip | null) {
+    for (const a of this.actors) a.lip = null;
+    this.sel.lip = lip;
+    this.dirty = true;
+  }
+
+  /** The member a voice line is hers: the selected member's character (null while her costume loads). */
+  get voiceCid(): number | null {
+    return this.current?.cid ?? null;
+  }
+
+  /** The selected member's bent joints (Edit pose). */
+  get editedPose(): Pose {
+    return { ...this.sel.pose };
+  }
+
+  /** A member's bent joints (the selected one's without an id), on every costume she wears from now. */
+  setEditedPose(pose: Pose, actorId?: string) {
+    const a = this.actorOf(actorId);
+    a.pose = cleanPose(pose);
+    this.applyPose(a);
+    if (a === this.sel) this.handles?.show(this.poseMode ? this.poseTarget() : null);
+  }
+
+  private applyPose(a: Actor) {
+    const s = a.current;
+    if (!s) return;
+    if (!s.poseLayer && !Object.keys(a.pose).length) return;
+    s.poseLayer ??= new PoseLayer(s.mixer, (h) => boneNode(s, h));
+    s.poseLayer.set(a.pose);
+    this.dirty = true;
+  }
+
+  /** Edit pose's dots and gizmo, made when it's first turned on. */
+  private handles: PoseHandles | null = null;
+  private poseMode = false;
+  /** A joint was picked on the stage (a dot tapped), or the gizmo turned one: the page's window follows. */
+  onPoseJoint: ((human: string | null) => void) | null = null;
+  onPose: ((pose: Pose) => void) | null = null;
+
+  private poseTarget() {
+    const a = this.sel;
+    const s = a.current;
+    return s ? { bone: (h: string) => boneNode(s, h), pose: a.pose } : null;
+  }
+
+  /** Edit pose on the selected member, or off. The joint picked stays for the next time. */
+  setPoseMode(on: boolean) {
+    this.poseMode = on;
+    if (on && !this.handles) {
+      const h = new PoseHandles(this.scene, this.camera, this.renderer.domElement, this.lowMemory, () => this.renderer.getPixelRatio());
+      h.onDragging = (dragging) => {
+        this.controls.enabled = !dragging;
+        this.dirty = true;
+      };
+      h.onBend = (human, rotation) => {
+        const a = this.sel;
+        this.setEditedPose({ ...a.pose, [human]: rotation }, a.id);
+        this.onPose?.(this.editedPose);
+      };
+      h.gizmo.addEventListener("change", () => (this.dirty = true));
+      this.handles = h;
+    }
+    this.handles?.show(on ? this.poseTarget() : null);
+    this.dirty = true;
+  }
+
+  get editingPose(): boolean {
+    return this.poseMode;
+  }
+
+  /** The joints Edit pose can bend on the chosen member's costume (humanoid names her avatar maps). */
+  get poseJoints(): Set<string> {
+    const s = this.current;
+    return new Set(s ? JOINTS.map((j) => j.human).filter((h) => boneNode(s, h)) : []);
+  }
+
+  /** The joint Edit pose's gizmo is on (a humanoid bone name), or none. */
+  get poseJoint(): string | null {
+    return this.handles?.joint ?? null;
+  }
+
+  setPoseJoint(human: string | null) {
+    if (!this.handles) return;
+    this.handles.pick(human);
+    this.dirty = true;
+  }
+
+  /**
+   * A press with Edit pose on: on a joint's dot, that joint is picked (unless the gizmo's rings are there: they turn
+   * it). True where it was taken.
+   */
+  private downInPose(e: PointerEvent): boolean {
+    const h = this.handles;
+    if (!h || !this.poseMode) return false;
+    const r = this.renderer.domElement.getBoundingClientRect();
+    const x = e.clientX - r.left;
+    const y = e.clientY - r.top;
+    if (h.overGizmo({ x: (x / r.width) * 2 - 1, y: -(y / r.height) * 2 + 1 })) return false; // the gizmo's own drag
+    const joint = h.jointAt(x, y, e.pointerType !== "mouse");
+    if (!joint) return false;
+    e.stopPropagation(); // not a drag of the view
+    e.preventDefault();
+    this.pickedAt = performance.now(); // (nor a tap that hides the controls)
+    if (joint !== h.joint) {
+      this.setPoseJoint(joint);
+      this.onPoseJoint?.(joint);
+    }
+    return true;
+  }
+
   /**
    * A With×MEETS room or a story set around the members (room.ts: "03" for 部室, "139_courtyard" for the story's
    * courtyard), or null for none; the last call wins while one loads. Resolves false where it couldn't load (or another was asked for meanwhile).
@@ -1630,6 +1755,11 @@ export class CharacterStage {
   private down = (e: PointerEvent) => {
     this.tapping = null;
     if (this.dragging || e.button > 0 || !e.isPrimary) return;
+    // Edit pose: a dot picks a joint, the gizmo turns it, anything else turns the view (nobody is grabbed)
+    if (this.poseMode) {
+      this.downInPose(e);
+      return;
+    }
     const ray = this.ray(e);
     if (!ray) return;
     if (!this.current) return;
@@ -1708,7 +1838,7 @@ export class CharacterStage {
       // on the ring
       if (e.pointerType !== "mouse" || e.target !== this.renderer.domElement) return;
       let cursor = "";
-      if (this.draggable && this.current) {
+      if (this.draggable && this.current && !this.poseMode) {
         const knob = this.overKnob(e);
         const ray = knob ? null : this.ray(e);
         if (knob) cursor = knob === "lift" ? "ns-resize" : knob === "spin" ? ROTATE_CURSOR : "move";
@@ -1815,8 +1945,8 @@ export class CharacterStage {
   // ---------------------------------------------------------------- the members
 
   /** The members on the stage, in the order they came on: each one's id, the costume she wears (null while loading), her place and her clock. */
-  get members(): { id: string; key: string | null; place: Place; time: number }[] {
-    return this.actors.map((a) => ({ id: a.id, key: a.current?.key ?? null, place: { ...a.place }, time: a.time }));
+  get members(): { id: string; key: string | null; place: Place; time: number; pose: Pose }[] {
+    return this.actors.map((a) => ({ id: a.id, key: a.current?.key ?? null, place: { ...a.place }, time: a.time, pose: { ...a.pose } }));
   }
 
   get selected(): string {
@@ -1856,6 +1986,7 @@ export class CharacterStage {
     this.sel = a;
     a.stand.add(this.ring);
     this.dragging = null;
+    if (this.poseMode) this.handles?.show(this.poseTarget());
     this.onStatus?.(a.status);
     if (this.framed && a.current) this.frame(this.framed.shot, this.framed.angle);
     this.dirty = true;
@@ -1923,8 +2054,10 @@ export class CharacterStage {
         model.traverse((o) => {
           if (!(o as THREE.Mesh).isMesh) return;
           o.frustumCulled = false; // skinned bounds don't follow the motion
-          unshaded((o as THREE.Mesh).material);
         });
+        // the light preset's shading (lightPresets.ts): unshaded by default, the user's pick on 2026-12-18
+        const faces = new Set<THREE.Material>(built.slots.filter((x) => x.category === 0).flatMap((x) => x.materials));
+        shadeMaterials(model, lightPreset(this.light).shading, faces);
         // the avatar's nodes and helper bones by name (as LiveStage.loadRig), at rest
         const byName = (n: string) => model.getObjectByName(THREE.PropertyBinding.sanitizeNodeName(n)) ?? null;
         const nodes = av.nodes.map((n) => byName(n.name));
@@ -1941,6 +2074,8 @@ export class CharacterStage {
           solver: null,
           rest: nodes.map((n) => ({ q: n?.quaternion.clone() ?? new THREE.Quaternion(), p: n?.position.clone() ?? new THREE.Vector3() })),
           posed: false,
+          faces,
+          poseLayer: null,
           free: () => {
             built.cloth?.dispose();
             this.kit.freeParts([model], built.looks);
@@ -2048,6 +2183,7 @@ export class CharacterStage {
       // the cloth's run-up poses earlier times: only its last pose moves the chunk caches' playhead (asking for an
       // earlier chunk would abort the look-ahead download)
       const prefetch = !this.clothRunning || t >= this.clothTarget;
+      s.poseLayer?.beforeSolver(); // (her bends go on over the solver's pose: overSolver)
       let posed = src.perf.pose(s as Shown & { solver: HumanoidSolver }, t, prefetch);
       if (posed && a.mixerPending === s) {
         // the story motion's actions stop now (their bones go to the bind pose), and the pose goes on again
@@ -2055,6 +2191,7 @@ export class CharacterStage {
         s.mixer.stopAllAction();
         posed = src.perf.pose(s as Shown & { solver: HumanoidSolver }, t, prefetch);
       }
+      s.poseLayer?.overSolver();
       const absent = !posed && !src.perf.waiting;
       a.livePending = !posed && !absent; // drawn again next frame, until its chunks are in
       a.absent = absent;
@@ -2090,6 +2227,7 @@ export class CharacterStage {
       this.status(a, "ready");
     }
     s.posed = true;
+    s.poseLayer?.replay(); // her bends, on the mixer with the motion (a motion starting stopped every action)
     src?.clock.pose(t);
     s.subBones?.();
     s.copyFaceBones?.();
@@ -2119,6 +2257,12 @@ export class CharacterStage {
       if (steps.has(this.clockActor) || this.paused) this.emitTime();
     }
     if (this.actors.some((a) => a.livePending && a.source?.kind === "live")) this.dirty = true; // a pose waited for a chunk: again
+    for (const a of this.actors) {
+      // a voice line playing: her mouth moves on the frame's clock, paused or not
+      if (!a.lip) continue;
+      a.lip.update(dt);
+      this.dirty = true;
+    }
     const dancing = this.framed?.shot === "all" ? this.actors.some((a) => a.source?.kind === "live") : this.source?.kind === "live";
     if (dancing && s && this.framed) this.followHer(dt);
     if (this.fanCamOn && s && !this.paused) this.dirty = true; // a camera that trails her moves each frame
@@ -2231,6 +2375,7 @@ export class CharacterStage {
         const e = m.faceJson?.expressions.find((x) => x.key === (a.expression ?? "expression_normal") && x.enable);
         const index = e?.index ?? 0;
         m.face.apply({ next: index, last: index, w: 1 }, REST_MOUTH, a.blink ? blinkAt(m.cid, a.run) : 0);
+        a.lip?.apply(m.model); // a voice line's flap over her expression's mouth
       }
       // the contact shadow under her hips
       const hips = boneNode(m, "Hips");
@@ -2248,6 +2393,7 @@ export class CharacterStage {
     this.floor.visible = !this.picture && !!s && ((this.lifter.visible && this.floorGrid) || performance.now() < this.floorShownUntil);
     if (this.floor.visible) this.floor.position.set(this.placeAt.x, 0.001, this.placeAt.z);
     if (this.lifter.visible) this.placeLifter();
+    this.handles?.update(this.picture || !s?.model.visible);
     const backdrop = this.backdrop.visible;
     if (this.matte) {
       // a see-through picture is of the members alone: no picture, no room
@@ -2269,7 +2415,7 @@ export class CharacterStage {
   /** Outline the selected member: everything else on the stage hidden while her silhouette is drawn (SelectionOutline). */
   private drawOutline() {
     this.outline ??= new SelectionOutline();
-    const hidden: THREE.Object3D[] = [this.backdrop, this.lifter, this.floor, this.ring, ...(this.room ? [this.room.scene] : [])];
+    const hidden: THREE.Object3D[] = [this.backdrop, this.lifter, this.floor, this.ring, ...(this.room ? [this.room.scene] : []), ...(this.handles?.objects ?? [])];
     for (const a of this.actors) {
       hidden.push(a.shadow);
       if (a !== this.sel) hidden.push(a.stand);
