@@ -1124,7 +1124,10 @@ export async function loadMvEnvironment(base: string, signal?: AbortSignal): Pro
       viewer = camera ?? null;
       for (const m of monitors) {
         const v = monitorAt(m, t);
-        const type = Math.round(v.imageType);
+        // a sub-camera monitor in an MV without a sub camera clip (0070, 0071: the official shows a live close-up we
+        // can't trace) shows the main camera's picture, ours, not black
+        const asked = Math.round(v.imageType);
+        const type = asked === 1 && !feeds.sub ? 0 : asked;
         if (type === 0) mainMonitors.push(m);
         else if (type === 1) subMonitors.push(m);
         for (const { a, sheet, u } of m.mats) {
