@@ -525,6 +525,63 @@ export function copyGlassMaterial(m: THREE.ShaderMaterial, probe: ReflectionProb
   return c;
 }
 
+export const FIXTURE_HOUSING_SHADER = "Shader Graphs/RS_Fixture2504";
+/** Is this exported venue material RS_Fixture2504 (the light fixtures' bodies on stages 33 and 35–39)? */
+export function isFixtureHousing(src: THREE.Material): boolean {
+  return (src.userData.unityShader ?? "") === FIXTURE_HOUSING_SHADER && hasSlots(src, ["_Texture2D"]);
+}
+
+const FIXTURE_HOUSING_FRAG = /* glsl */ `
+uniform sampler2D uTex;
+uniform vec4 uBaseColor;
+uniform vec3 uRimColor;
+uniform float uFresnelPower;
+varying vec2 vUv0;
+varying vec3 vWorldPos;
+varying vec3 vWorldNormal;
+void main() {
+  // V towards the camera (its forward axis for an orthographic one, as the program's unity_OrthoParams test)
+  vec3 v = isOrthographic ? normalize(vec3(viewMatrix[0][2], viewMatrix[1][2], viewMatrix[2][2])) : normalize(cameraPosition - vWorldPos);
+  float rim = exp2(log2(max(1.0 - clamp(dot(normalize(vWorldNormal), v), 0.0, 1.0), 1e-6)) * uFresnelPower); // log2(0) is undefined in GLSL ES
+  gl_FragColor = vec4(uBaseColor.rgb * texture2D(uTex, vUv0).rgb + uRimColor * rim, 1.0);
+}`;
+
+/**
+ * RS_Fixture2504, from its forward program (5.1.0 iOS bundle, 2026-12-20): the moving heads' and blinders' bodies
+ * (`Base`, `BlinderX8_Tilt`, the Densyoku spheres' shells), unlit, opaque (One Zero, ZWrite On, Cull Back):
+ * _BaseColor × _Texture2D(uv0) + sRGB(_RimColor) × (1 - saturate(N·V))^_FresnelPower. export_live_stage.py listed it
+ * with the additive show lights until 2026-12-20, so venue exports from before then flag it additive and blended;
+ * the program says otherwise. The Buds' timelines set one blinder's _BaseColor (Mole_SUS_5_305).
+ */
+export async function createFixtureHousingMaterial(
+  src: THREE.Material,
+  texture: (index: number) => Promise<THREE.Texture>,
+): Promise<THREE.ShaderMaterial> {
+  const u = src.userData.unity as UnityMaterial;
+  const i = (u.textures ?? {})._Texture2D;
+  let tex: THREE.Texture = WHITE;
+  if (i !== undefined) {
+    tex = (await texture(i)).clone();
+    tex.colorSpace = THREE.NoColorSpace; // gamma-space project: sample as stored
+    tex.needsUpdate = true;
+  }
+  const rim = vec3Of(u.colors?._RimColor, 0);
+  const m = new THREE.ShaderMaterial({
+    name: src.name,
+    vertexShader: VERT,
+    fragmentShader: FIXTURE_HOUSING_FRAG,
+    uniforms: {
+      uTex: { value: tex },
+      uBaseColor: { value: new THREE.Vector4(...((u.colors?._BaseColor ?? [1, 1, 1, 1]) as [number, number, number, number])) },
+      uRimColor: { value: new THREE.Vector3(linearToSrgb(rim.x), linearToSrgb(rim.y), linearToSrgb(rim.z)) },
+      uFresnelPower: { value: u.floats._FresnelPower ?? 1 },
+    },
+    side: THREE.FrontSide,
+  });
+  m.userData = { ...src.userData, additive: false, fixtureHousing: true, ownUniforms: true };
+  return m;
+}
+
 export const OCEAN_SHADER = "Shader Graphs/RS_Ocean";
 /** Is this exported venue material RS_Ocean (the beach's sea, 3d_stage_36)? */
 export function isOcean(src: THREE.Material): boolean {
@@ -922,6 +979,7 @@ export function createVenueShaderMaterial(
   texture: (index: number) => Promise<THREE.Texture>,
 ): Promise<THREE.ShaderMaterial> | null {
   if (isShadowAlpha(src)) return createShadowAlphaMaterial(src, texture);
+  if (isFixtureHousing(src)) return createFixtureHousingMaterial(src, texture);
   return null;
 }
 
@@ -1186,7 +1244,7 @@ interface Slot {
 /** Bind a Unity property name on a converted venue material (lightbake shader or basic material). */
 function bindProperty(m: THREE.Material, prop: string): Slot | null {
   const sm = m as THREE.ShaderMaterial;
-  if (sm.isShaderMaterial && (m.userData.lightbake || m.userData.shadowAlpha) && prop === "_BaseColor") {
+  if (sm.isShaderMaterial && (m.userData.lightbake || m.userData.shadowAlpha || m.userData.fixtureHousing) && prop === "_BaseColor") {
     const un = sm.uniforms;
     const d = (un.uBaseColor.value as THREE.Vector4).clone();
     return { reset: () => un.uBaseColor.value.copy(d), color: (v) => un.uBaseColor.value.set(v[0], v[1], v[2], v[3]), float: () => {}, texture: () => {} };
