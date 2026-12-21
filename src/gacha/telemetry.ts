@@ -43,7 +43,7 @@ export function loadKind(url: string): LoadKind | null {
   if (/\/gacha\/anim\/(scene|particles)\.json|\/gacha\/anim-art\/anim-art\.json|\/gacha\/sound\.json/.test(p)) return "anim";
   if (/\/gacha\/(anim|anim-art)\//.test(p)) return "tex";
   if (/\/gacha\/pack\//.test(p)) return "pack";
-  if (/\/gacha\/(card|card-full|frame|skill|icon)\//.test(p)) return "card";
+  if (/\/gacha\/(card|card-full|card-face|frame|skill|icon)\//.test(p)) return "card";
   if (/\/gacha\/item\//.test(p)) return "item";
   if (/\/gacha\/(banner|launcher)\//.test(p)) return "banner";
   if (/\/gacha\/(ui|pop)\//.test(p)) return "ui";

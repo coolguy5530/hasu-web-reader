@@ -1,5 +1,5 @@
 import { assetUrl } from "../../remoteAssets";
-import { cardArt, cardFrame, type GachaIndex } from "../catalog";
+import { cardArt, cardFrame, type GachaCard, type GachaIndex } from "../catalog";
 import { skillIcon } from "../cardDetail";
 import { apSheet, GIFT_SHEET } from "../sheets";
 import { fullArt } from "../cards";
@@ -60,12 +60,26 @@ export function loadPackGeo(bannerId: number): Promise<Geo | null> {
 }
 
 export const animArt = (name: string) => `/assets/gacha/anim-art/${name}.webp`;
-/** the card's face in the pull: its first card's full art (image_card_full), which CardFullFocusView3d crops
- * (cardFocus.ts) */
-export const cardFace = fullArt;
-/** that art's sprite: 1728 × 1120 px at 100 a unit for every gacha card's first card (5.1.0, checked 2026-12-19; the
- * bucket's copies are 1280 × 830), which the crop's fit and offset are worked out from */
+/** that art's sprite: 1728 × 1120 px at 100 a unit for all but 15 gacha cards' first cards (5.1.0; the catalog's `fs`
+ * gives the others' for the cards whose face the pull shows), which the crop's fit and offset are worked out from */
 export const CARD_FULL = { w: 1728, h: 1120, ppu: 100 };
+/** The art the crop's fit and offset are worked out from (cardFocus.ts): the card's own full-art sprite size. */
+export const cardArtSize = (card: Pick<GachaCard, "fs">) => (card.fs ? { w: card.fs[0], h: card.fs[1], ppu: 100 } : CARD_FULL);
+/**
+ * The card's face in the pull: its first card's full art (image_card_full), which CardFullFocusView3d crops
+ * (cardFocus.ts). Where the catalog has the part the card shape shows (`fb`: the R and SR cards, whose face the pull
+ * shows), that part alone at the game's resolution (card-face/<card id>.webp, about the bytes of the 1280-wide whole
+ * art), its pivot moved to the whole art's centre so it lands where the whole art would; else the whole art (1280 wide).
+ */
+export function cardFace(card: Pick<GachaCard, "c" | "fb" | "fs">): { url: string; w: number; h: number; pivot: [number, number]; ppu: number } {
+  if (!card.fb) return { url: fullArt(card.c), ...cardArtSize(card), pivot: [0.5, 0.5] };
+  const [x0, y0, x1, y1] = card.fb;
+  const { w: W, h: H } = cardArtSize(card);
+  const w = x1 - x0;
+  const h = y1 - y0;
+  // (Unity's pivot: from the bottom left; the box: from the top left)
+  return { url: `/assets/gacha/card-face/${card.c}.webp`, w, h, pivot: [(W / 2 - x0) / w, (y1 - H / 2) / h], ppu: 100 };
+}
 export const effectBgName = (ebg: number) => `image_gacha_effect_bg_${String(ebg).padStart(5, "0")}`;
 export const cardInfoName = (chara: number, frame: string) => `image_gacha_cardinfo_${chara}_${frame.slice(0, 2)}`;
 /** in the copy this visitor gets (movieVariant.ts) */
@@ -156,7 +170,7 @@ export async function loadPull(cards: PulledCard[], index: GachaIndex, onProgres
     images.add(animArt(cardInfoName(card.ch, card.f)));
     // the face only for a card that turns it up: one that plays its get movie never does (GachaAnimation setupCard)
     if (card.ebg === undefined) {
-      textures.add(cardFace(card.c));
+      textures.add(cardFace(card).url);
       continue;
     }
     if (card.ebg) textures.add(animArt(effectBgName(card.ebg)));
