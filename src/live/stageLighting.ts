@@ -1128,7 +1128,8 @@ export async function createLightbakeMaterial(
   const dlmColor = vec3Of(c._DefaultLightMap_Color, 1);
   if (lmUnlit) dlmColor.set(linearToSrgb(dlmColor.x), linearToSrgb(dlmColor.y), linearToSrgb(dlmColor.z));
   // URP Lit variants: metallic/smoothness from _MetallicMap (uv2, × _Metallic/_Glossiness) on the
-  // floor, from _Mask (uv1, × _Metallic/_Smoothness) on the seal; the seal reflects its own probe
+  // floor, from _Mask (uv1, × _Metallic/_Smoothness) on the seal, from _Mask (uv0) on 竜胆祭's folding screens (FRAG's
+  // BYOUBU); the seal and the screens reflect their own probes
   const seal = shader.includes("RS_FlowerSeal");
   const byoubu = shader === BYOUBU_SHADER;
   const pbr = seal || byoubu || shader.includes("RS_LightBake_Ref");
@@ -1151,7 +1152,7 @@ export async function createLightbakeMaterial(
       uEnvIntensity: { value: probe?.intensity ?? 0 },
       uEnvFlip: { value: probe?.flip ?? -1 },
       uMetalMap: { value: await raw(seal || byoubu ? "_Mask" : "_MetallicMap", WHITE) },
-      uMetalUv2: { value: seal || byoubu ? 0 : 1 },
+      uMetalUv2: { value: seal ? 0 : 1 }, // BYOUBU samples _Mask on uv0 itself
       uMetallic: { value: f._Metallic ?? (byoubu ? 1 : 0) },
       uSmoothness: { value: (seal || byoubu ? f._Smoothness : f._Glossiness) ?? (byoubu ? 1 : 0.5) },
       // the screens' normal map (its shader default: white), the only lightbake shader with one
