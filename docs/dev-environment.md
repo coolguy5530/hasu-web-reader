@@ -178,7 +178,7 @@ uv run --with numpy --with pillow --with yt-dlp python -I scripts/compare_story_
   after that on the page's clock it freezes the stage with the reader's hidden-tab pause (a screenshot takes 0.25–0.45 s
   in headless Chrome, during which the canvas used to keep moving), hides the HTML over
   the canvas (controls, subtitles; not the fade layer) and captures the canvas. A frame that fails or comes out
-  nearly empty (under 0.025 bytes per pixel: the stage still loading on a cold load, 2026-12-16) is captured once
+  nearly empty (under 0.025 bytes per device pixel of the viewport: the stage still loading on a cold load, 2026-12-16) is captured once
   more; one still nearly empty is a warning (a black fade, or a stage that never loaded). The video frame is the line's video
   time plus the same delay. The game's text box stays in the video's frames.
 - The 103期 videos are a 2023 game version: some shading differs from the dump the reader is built from.
@@ -193,7 +193,7 @@ uv run --with numpy --with pillow --with yt-dlp python -I scripts/compare_story_
   at +1.0 s was the game at +1.4 s) and repeated captures differed. Since #117 the frame is at the delay ±0.02 s of
   stage time after the voice, line 28 at +1.0 s matches the recording's pose, and four captures of it differ by a mean
   absolute 5.0 per pixel (the reader before #117, captured the same way: 9.7; line 12's 9.2 is a blink and a smile,
-  which are random).
+  which are random). Those figures are at `--scale 1`, the default then.
 
 ## A slow phone network
 

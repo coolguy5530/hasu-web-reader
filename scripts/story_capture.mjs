@@ -37,6 +37,7 @@ const height = Number(args.height ?? 1000);
 // game's recordings are smooth (105-ep12-part8 line 44, 2026-12-20), and URP's Bokeh blur, at most 14 px of the
 // drawing buffer's height at any size, covers twice the share of the frame it does on a 1080p screen.
 const scale = Number(args.scale ?? 2);
+if (scale > 2) console.warn(`--scale ${scale}: the reader draws at most 2, so the frame is an upscale of a 2× canvas`);
 if (!args.url || !lines.length || !(scale > 0) || lines.some((n) => !Number.isInteger(n) || n < 1) || delaysMs.length !== lines.length
     || delaysMs.some((d) => !Number.isFinite(d) || d < 0)) {
   console.error("usage: story_capture.mjs --url <reader ?story=…> --lines 3,20 [--delay s | --delays s1,s2] [--out dir] [--width 1600 --height 1000] [--scale 1]");
@@ -240,7 +241,7 @@ async function captureLine(i, line) {
 // An almost empty frame (the stage still loading when the reader's first-load wait ran out: a cold load over a slow
 // network, seen 2026-12-16) compresses to a few kB at 1600×1000, a real one to hundreds: capture it once more, the
 // assets now cached; a capture that failed outright too. A black fade frame costs one retry.
-const EMPTY_BYTES = 0.025 * width * height; // 40 kB at 1600×1000
+const EMPTY_BYTES = 0.025 * width * height * scale * scale; // 40 kB at 1600×1000 and scale 1, 160 kB at 2
 for (const [i, line] of lines.entries()) {
   let bytes = await captureLine(i, line);
   if (bytes < EMPTY_BYTES) {
