@@ -13,7 +13,7 @@ RS_YaezakiDisplay (an LED dot grid). The prefab sits at the world origin (see ex
 Writes, under <live dir>:
   screens.json   {"format": "live-screens/1",
                   "clips": {name: {"file": "screen/<name>.mp4", "duration", "width", "height"}},
-                  "textures": {name: {"file": "screens/<name>.png", "wrap": [u, v] (0 repeat, 1 clamp, 2 mirror)}},
+                  "textures": {name: {"file": "screens/<name>.webp", "wrap": [u, v] (0 repeat, 1 clamp, 2 mirror)}},
                   "timelines": {timeline: {
                      "videos": [{"clip", "start", "end", "clipIn"}]      seconds from the segment start
                      "source": "broadcast" (BROADCAST: timed from the archive video, the timeline lost)
@@ -24,7 +24,8 @@ Writes, under <live dir>:
                                   sample the video], "tex": {slot: [texture name, [sx, sy, ox, oy]]}} per submesh]}]}},
                   "venue": {"source": "broadcast", "screens": [...]}   (SCENE_SCREENS: the stage scene's own screens,
                                   drawn with the venue; path = the scene path, windows [[0, null]])}
-  screens/<texture>.png  the screen materials' other textures (as stored: the project renders in gamma space)
+  screens/<texture>.webp the screen materials' other textures (as stored: the project renders in gamma space; lossless WebP,
+                         PNG before 2026-12-21)
 and the clips to <clips dir> (default: the live folder's sibling `screen/`, live/screen/ in the bucket, shared
 between lives: BGP's EdelinieN plays 竜胆祭's RC2510_Retrofuture_lyric), remuxed with ffmpeg (stream copy,
 +faststart) so a browser can start playing before the file is down. They're H.264 Main, 1280 × 720, 30 fps,
@@ -49,6 +50,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))  # python -I leaves the
 import unity_assets as UA  # noqa: E402
 from export_live_effects import Prefab, activation_windows, mesh_ref, r6, windows_of  # noqa: E402
 from export_live_lighting import TimelineReader  # noqa: E402
+from glb_webp_textures import save_webp  # noqa: E402  (the textures as lossless WebP: the same pixels as PNG, 36% smaller)
 
 MOVIE_SHADERS = {"Shader Graphs/RS_LyricAdd", "Shader Graphs/RS_YaezakiDisplay", "Shader Graphs/RS_DomeDisplay"}
 
@@ -381,9 +383,9 @@ def main():
     if textures:
         tex_dir.mkdir(parents=True, exist_ok=True)
     for name, t in sorted(textures.items()):
-        t.image.save(tex_dir / f"{name}.png")
+        save_webp(t.image, tex_dir / f"{name}.webp")
         ts = t.m_TextureSettings
-        out["textures"][name] = {"file": f"screens/{name}.png", "wrap": [ts.m_WrapU, ts.m_WrapV]}
+        out["textures"][name] = {"file": f"screens/{name}.webp", "wrap": [ts.m_WrapU, ts.m_WrapV]}
     path = a.live_dir / "screens.json"
     if not out["timelines"] and not out.get("venue"):
         print(f"{a.live_dir.name}: no segment plays a video and the venue has no screens")

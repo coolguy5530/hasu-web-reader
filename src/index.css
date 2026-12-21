@@ -295,10 +295,6 @@ ruby > rt {
   color: #808080;
 }
 
-.novel-page .novel-unseen {
-  visibility: hidden;
-}
-
 /* full screen on an upright screen: the buttons sit in the bar above the letterboxed picture, not on it */
 @container reader-stage (max-aspect-ratio: 1 / 1) {
   .cleista-stage-picture.is-fullscreen .novel-page {

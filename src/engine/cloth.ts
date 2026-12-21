@@ -3448,6 +3448,16 @@ class RotationConstraints {
 }
 
 /**
+ * The scale a grafted head's body scaling (headGraft.ts scaleGraftedBody) gives `o`: the product of the
+ * `userData.bodyScale` tags on it and its ancestors below `model`. 1 on any other costume.
+ */
+export function bodyScaleAt(o: THREE.Object3D | null | undefined, model: THREE.Object3D): number {
+  let r = 1;
+  for (let n = o ?? null; n && n !== model; n = n.parent) r *= n.userData.bodyScale ?? 1;
+  return r;
+}
+
+/**
  * Create a costume physics controller (live viewer, story reader) from a freshly loaded/cloned costume at rest pose
  * and its exported `_cloth.json` (`system: "utj"` or `system: "magica2"`). `resolve` finds the nodes the file names
  * (a grafted head's cloth names the donor's: headGraft.ts).
@@ -3529,16 +3539,11 @@ export function createCostumeCloth(
 
   if (boneSims.length === 0 && meshSims.length === 0 && !constraints) return null;
   // A cloth at the scale the choreo viewer's Head & hair gave its part of the body: the outfit body scaled at the hips,
-  // the grafted head and hair scaled back (LiveStage.buildModel tags each node it scales with userData.bodyScale). A
+  // the grafted head and hair scaled back (headGraft.ts scaleGraftedBody tags each node it scales with userData.bodyScale). A
   // chain takes the product of the tags above its root, a mesh cloth those above its host; 1 for any other costume.
   const buildScale = _vE.setFromMatrixScale(model.matrixWorld).x || 1;
-  const ratio = (o: THREE.Object3D | null | undefined) => {
-    let r = 1;
-    for (let n = o ?? null; n && n !== model; n = n.parent) r *= n.userData.bodyScale ?? 1;
-    return r;
-  };
-  const boneRatio = boneSims.map((b) => ratio(b.entries[0]?.node));
-  const meshRatio = meshSims.map((m) => ratio(m.sys.hostNode));
+  const boneRatio = boneSims.map((b) => bodyScaleAt(b.entries[0]?.node, model));
+  const meshRatio = meshSims.map((m) => bodyScaleAt(m.sys.hostNode, model));
   // The pose the costume was built in is the cloth's initial pose, at its scale then
   boneSims.forEach((b, i) => { b.captureAnim(); b.sys.setInitialPose(buildScale * boneRatio[i]); });
   meshSims.forEach((m, i) => { m.captureAnim(); m.sys.setInitialPose(buildScale * meshRatio[i]); m.afterBones = boneSims.length > 0; });

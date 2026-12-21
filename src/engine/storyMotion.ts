@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { motionHasSe, motionSeEvents, type MotionSeDispatcher, type MotionSeEvent } from "./motionSe";
 
 /**
  * Story motions, played the way the game plays them (CLAUDE.md, "Story motions", read from the
@@ -26,6 +27,10 @@ import * as THREE from "three";
  * A skip to a line never plays the command: the game seeks the motion to the line's message instead
  * (OnSkipAnimationCorrector), `elapsedSec` here.
  *
+ * Sound: 45 motions' clips carry PlaySe events (claps, footsteps; motionSe.ts). They fire as each clip's time passes
+ * them, the old motion's too while the new one blends in (the game keeps it playing for those 0.5 s, its pose aside),
+ * none that a skip or a jump passes over.
+ *
  * Not reproduced: the hand-grip layers (weight 0 in every controller).
  */
 
@@ -50,6 +55,8 @@ export interface StoryMotionStart {
   breathing?: number;
   /** a jump or skip into a motion already running: seconds since its command (a part's opening, before line 1) */
   elapsedSec?: number;
+  /** a jump to another line, the motion already running there: no motion change in the game (its sounds start clean) */
+  jump?: boolean;
 }
 
 interface FrozenPose {
@@ -71,6 +78,20 @@ interface PendingMotion {
   atStepTime: number;
 }
 
+/**
+ * Where a motion is in its clips, for its sound events: the current motion's, and the old one's while the new one blends
+ * in. It steps through the clips by the same rules as the steps (updateStoryMotion), in lockstep with them.
+ */
+interface Timeline {
+  motionId: string;
+  clips: THREE.AnimationClip[];
+  loops: boolean[];
+  index: number;
+  time: number;
+  /** the clip has just started from its beginning: an event at 0 is due (Unity fires it as the state starts) */
+  fresh: boolean;
+}
+
 interface PlaybackState {
   /** in/action/loop actions of the current motion (only the current one is playing) */
   steps: THREE.AnimationAction[];
@@ -85,11 +106,21 @@ interface PlaybackState {
   /** a playType 0 motion waiting for the current @o to play out */
   pending: PendingMotion | null;
   breathing: THREE.AnimationAction | null;
+  /** the motion the steps belong to (the @o step's: the one it ends) */
+  motionId: string | null;
+  /** its sound-event timeline (null: it has none, or silenced until the next motion) */
+  cursor: Timeline | null;
+  /** the old motion during the switch blend, still firing its sound events (MotionHandler.DoBlend) */
+  outgoing: Timeline | null;
+  /** seconds of that blend left (0: none) */
+  outgoingLeft: number;
 }
 
 export interface MotionHost {
   mixer: THREE.AnimationMixer;
   storyMotion?: PlaybackState;
+  /** plays the motions' sound events (absent: silent) */
+  motionSe?: MotionSeDispatcher;
 }
 
 export interface StoryMotionClips {
@@ -225,6 +256,72 @@ function setBreathing(host: MotionHost, state: PlaybackState, clip: THREE.Animat
   action.setEffectiveWeight(weight);
 }
 
+/** A sound-event timeline over the steps as they are now set (null: the motion has no sound events). */
+function makeCursor(state: PlaybackState, motionId: string, fresh: boolean): Timeline | null {
+  if (!motionHasSe(motionId) || !state.steps.length) return null;
+  return {
+    motionId,
+    clips: state.steps.map((a) => a.getClip()),
+    loops: state.steps.map((a) => a.loop === THREE.LoopRepeat),
+    index: state.index,
+    time: state.stepTime,
+    fresh,
+  };
+}
+
+/** Stop a character's motion sounds: the dispatcher starts clean, the old motion's blend timeline goes, and with
+ * `silence` the current motion's too until the next one starts (a member not on stage yet: under a part's opening). */
+export function resetMotionSe(host: MotionHost, silence = false): void {
+  host.motionSe?.reset();
+  const state = host.storyMotion;
+  if (!state) return;
+  state.outgoing = null;
+  state.outgoingLeft = 0;
+  if (silence) state.cursor = null;
+}
+
+/**
+ * Advance a timeline by `dt` and fire the sound events its clips pass, in (time, time + dt]: through the clips that play
+ * once (each ending at its duration, the next starting from the time left over), round a loop as often as it wraps, and
+ * once to the end of a last clip that doesn't loop (@o).
+ */
+function scanTimeline(tl: Timeline, dt: number, fire: (ev: MotionSeEvent) => void): void {
+  let left = dt;
+  while (left > 0) {
+    const clip = tl.clips[tl.index];
+    const dur = clip.duration;
+    const events = motionSeEvents(tl.motionId, clip.name, dur);
+    const last = tl.index === tl.clips.length - 1;
+    const start = tl.time;
+    // (an event at 0 is due when the clip has just started from its beginning)
+    const after = tl.fresh && start === 0 ? -1 : start;
+    tl.fresh = false;
+    if (last && tl.loops[tl.index] && dur > 0) {
+      const to = start + left;
+      if (events.length) {
+        const due: [number, MotionSeEvent][] = [];
+        for (const ev of events) {
+          for (let k = Math.max(0, Math.floor((after - ev.t) / dur) + 1); ev.t + k * dur <= to; k++) due.push([ev.t + k * dur, ev]);
+        }
+        due.sort((a, b) => a[0] - b[0]);
+        for (const [, ev] of due) fire(ev);
+      }
+      tl.time = to;
+      return;
+    }
+    const to = last ? start + left : Math.min(dur, start + left);
+    for (const ev of events) if (ev.t > after && ev.t <= to) fire(ev);
+    if (last || start + left < dur) {
+      tl.time = start + left;
+      return;
+    }
+    left -= dur - start;
+    tl.index += 1;
+    tl.time = 0;
+    tl.fresh = true;
+  }
+}
+
 /**
  * Start a story motion on a character. Pass the same clip objects for the same motion each time,
  * so the mixer reuses its actions.
@@ -233,12 +330,15 @@ export function playStoryMotion(
   host: MotionHost,
   clips: THREE.AnimationClip[],
   motionId: string,
-  start: StoryMotionStart
+  start: StoryMotionStart,
+  /** (internal) the playType 0 motion starting after the @o it waited for: its motion change came with its command */
+  afterOut = false
 ): void {
   const c = pickStoryMotionClips(clips, motionId);
   if (!c.loop) return;
   const state = (host.storyMotion ??= {
     steps: [], index: 0, stepTime: 0, clock: 0, blend: null, outClip: null, pending: null, breathing: null,
+    motionId: null, cursor: null, outgoing: null, outgoingLeft: 0,
   });
   const root = host.mixer.getRoot() as THREE.Object3D;
   state.pending = null;
@@ -247,6 +347,9 @@ export function playStoryMotion(
   // playType 0 after a motion with an @o: play that out first (MotionHandler.Blend). (A skip seeks the new motion
   // alone: the game's skip never plays the command.)
   if (start.state === "in" && start.blend && state.outClip && state.steps.length && !seek) {
+    host.motionSe?.changeStart(); // (MotionHandler.Blend; the crossfade comes after the @o)
+    state.outgoing = null;
+    state.outgoingLeft = 0;
     const outClip = state.outClip;
     const outAction = host.mixer.clipAction(outClip);
     const previous = state.steps;
@@ -256,6 +359,7 @@ export function playStoryMotion(
     startStep(outAction, false);
     for (const action of previous) if (action !== outAction) action.stop();
     state.outClip = null;
+    state.cursor = state.motionId ? makeCursor(state, state.motionId, true) : null;
     state.pending = {
       clips,
       motionId,
@@ -290,6 +394,21 @@ export function playStoryMotion(
   if (state.blend) unblend(state.blend);
   state.blend = frozen;
 
+  // Sound events. A jump starts them clean; a skip (a seek) or 即時再生 jumps the motion with no motion change
+  // (SetMotionImmediately: the blend under way stops without its end, so its ban stays); a played command is the game's
+  // Blend: MotionChangeStart, then, from a motion that was playing, the crossfade with the old one firing on.
+  if (start.jump) host.motionSe?.reset();
+  state.outgoing = null;
+  state.outgoingLeft = 0;
+  if (!start.jump && !seek && start.blend) {
+    if (!afterOut) host.motionSe?.changeStart();
+    if (state.steps.length && host.motionSe) {
+      host.motionSe.blendStart();
+      state.outgoing = state.cursor;
+      state.outgoingLeft = MOTION_SWITCH_BLEND_SEC;
+    }
+  }
+
   const previous = state.steps;
   state.steps = toPlay.map((clip) => host.mixer.clipAction(clip));
   state.index = index;
@@ -299,6 +418,8 @@ export function playStoryMotion(
   startStep(state.steps[index], index === state.steps.length - 1, startTime);
   for (const action of previous) if (action !== state.steps[index]) action.stop();
   state.outClip = c.out;
+  state.motionId = motionId;
+  state.cursor = makeCursor(state, motionId, startTime === 0);
   setBreathing(host, state, c.breathing, start.breathing ?? DEFAULT_BREATHING_WEIGHT);
 }
 
@@ -313,13 +434,28 @@ export function updateStoryMotion(host: MotionHost, dt: number): void {
   if (!state) return;
   state.clock += dt;
 
+  // the sound events this frame passes, before the steps below move on (the old motion's first, during the blend)
+  const se = host.motionSe;
+  if (se && dt > 0) {
+    const fire = (ev: MotionSeEvent) => se.dispatch(ev);
+    if (state.outgoingLeft > 0) {
+      if (state.outgoing) scanTimeline(state.outgoing, dt, fire);
+      state.outgoingLeft -= dt;
+      if (state.outgoingLeft <= 0) {
+        state.outgoing = null;
+        se.blendEnd(); // (EndBlend)
+      }
+    }
+    if (state.cursor) scanTimeline(state.cursor, dt, fire);
+  }
+
   if (state.steps.length) {
     state.stepTime += dt;
     // A playType 0 motion waiting for @o: start it 0.5 s before @o ends.
     const pending = state.pending;
     if (pending && state.stepTime >= pending.atStepTime) {
       state.pending = null;
-      playStoryMotion(host, pending.clips, pending.motionId, { ...pending.start, state: "in" });
+      playStoryMotion(host, pending.clips, pending.motionId, { ...pending.start, state: "in" }, true);
       // playStoryMotion skips the @o path now (outClip was cleared); pose this frame from it
       host.mixer.update(0);
     } else {

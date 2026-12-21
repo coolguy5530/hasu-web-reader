@@ -1,7 +1,17 @@
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import http from "node:http";
-import { GACHA_REPORT_PATH, LOAD_REPORT_PATH, READ_REPORT_PATH, createGachaReportHandler, createLoadReportHandler, createReadReportHandler, createReportLimit } from "./loadReport.mjs";
 import { KARAOKE_FIX_PATH, createKaraokeFixHandler, createLiveLines } from "./karaokeFix.mjs";
+import {
+  GACHA_REPORT_PATH,
+  LOAD_REPORT_PATH,
+  READ_REPORT_PATH,
+  VIEWER_REPORT_PATH,
+  createGachaReportHandler,
+  createLoadReportHandler,
+  createReadReportHandler,
+  createReportLimit,
+  createViewerReportHandler,
+} from "./loadReport.mjs";
 import { createFixStore } from "../shared/fixStore.mjs";
 import { createStorage } from "../shared/gcp.mjs";
 
@@ -16,6 +26,9 @@ import { createStorage } from "../shared/gcp.mjs";
  * - `cdn`: a Cloud CDN signed URL on the load balancer in front of the same bucket,
  *   `<CDN_BASE_URL>/<path>?v=...&Expires=...&KeyName=...&Signature=...` (docs/asset-server.md).
  *   Switching back to `gcs` is the rollback.
+ * In `cdn` mode `GET /sign-prefixes` also hands out one Cloud CDN URL-prefix signature per allowed prefix
+ * (`URLPrefix=...&Expires=...&KeyName=...&Signature=...`), so a page can build its versioned links to the CDN itself
+ * instead of asking here for each file (src/assetSigning.ts).
  */
 
 const PORT = Number(process.env.PORT || 8080);
@@ -46,8 +59,10 @@ const DEFAULT_PREFIXES = ["3d/", "assets/", "bgm/", "gacha/", "live/", "pjsk/", 
 const DEFAULT_PROTECTED_PREFIXES = [];
 const DEFAULT_HOSTS = ["coolguy5530.github.io", "localhost", "127.0.0.1"];
 // prefixes served without an allowed Origin/Referer: the card pages' link-preview images (gacha/og/, one 1200 × 630
-// JPEG per card, docs/card-viewer.md), which chat apps' crawlers fetch with neither header
-const DEFAULT_PUBLIC_PREFIXES = ["gacha/og/"];
+// JPEG per card, docs/card-viewer.md on the beta lane), which chat apps' crawlers fetch with neither header
+// served without an allowed Origin/Referer, only what env.yaml lists (none by default: a missing or blank PUBLIC_PREFIXES
+// serves nothing publicly)
+const DEFAULT_PUBLIC_PREFIXES = [];
 
 export function parseCsv(raw, fallback) {
   if (raw === undefined || raw === null || !String(raw).trim()) return fallback;
@@ -363,8 +378,24 @@ export function createIamBlobSigner({
  */
 export function signCdnUrl(url, keyName, keyBytes, expiresUnix) {
   const toSign = `${url}${url.includes("?") ? "&" : "?"}Expires=${expiresUnix}&KeyName=${keyName}`;
-  const sig = createHmac("sha1", keyBytes).update(toSign, "utf8").digest("base64").replace(/\+/g, "-").replace(/\//g, "_");
-  return `${toSign}&Signature=${sig}`;
+  return `${toSign}&Signature=${base64UrlPadded(createHmac("sha1", keyBytes).update(toSign, "utf8").digest())}`;
+}
+
+/** base64url with its padding kept, as Cloud CDN's signatures and URL prefixes are written */
+function base64UrlPadded(buf) {
+  return buf.toString("base64").replace(/\+/g, "-").replace(/\//g, "_");
+}
+
+/**
+ * Cloud CDN's signed URL prefix (cloud.google.com/cdn/docs/using-signed-urls, "Use URL prefixes for signed URLs"):
+ * HMAC-SHA1 with the raw key over `URLPrefix=<base64url of the prefix URL, padding kept>&Expires=<unix s>&KeyName=<name>`,
+ * base64url (padding kept). The four parameters, appended to any URL under the prefix (other query parameters, `v`
+ * here, may come before them and aren't signed), make a valid signed request. The CDN keys its cache on path + `v`
+ * only (--cache-key-query-string-whitelist=v), so these never split it.
+ */
+export function signCdnPrefix(prefixUrl, keyName, keyBytes, expiresUnix) {
+  const policy = `URLPrefix=${base64UrlPadded(Buffer.from(prefixUrl, "utf8"))}&Expires=${expiresUnix}&KeyName=${keyName}`;
+  return `${policy}&Signature=${base64UrlPadded(createHmac("sha1", keyBytes).update(policy, "utf8").digest())}`;
 }
 
 /**
@@ -378,11 +409,18 @@ export function createCdnSigner({ baseUrl, keyName, key }) {
   if (!/^[A-Za-z0-9_-]{1,63}$/.test(String(keyName || ""))) throw new Error("CDN_KEY_NAME is missing or invalid");
   const keyBytes = Buffer.from(String(key || "").trim(), "base64url");
   if (keyBytes.length !== 16) throw new Error("CDN_SIGNING_KEY must be 16 bytes, base64url");
-  return async function signUrl({ objectKey, now = new Date(), expiresSec = SIGN_EXPIRES_SEC, extraQuery = [] }) {
+  const signUrl = async function signUrl({ objectKey, now = new Date(), expiresSec = SIGN_EXPIRES_SEC, extraQuery = [] }) {
     const query = extraQuery.map(([k, v]) => `${encodeRfc3986(k)}=${encodeRfc3986(v)}`).join("&");
     const url = `${base}/${encodeGcsPath(objectKey)}${query ? `?${query}` : ""}`;
     return signCdnUrl(url, keyName, keyBytes, Math.floor(now.getTime() / 1000) + expiresSec);
   };
+  // one signature for every object under `prefix` ("3d/"): the query to append to `<base>/<prefix>...`
+  signUrl.prefixes = {
+    base,
+    sign: (prefix, now, expiresSec) =>
+      signCdnPrefix(`${base}/${encodeGcsPath(prefix.replace(/\/$/, ""))}/`, keyName, keyBytes, Math.floor(now.getTime() / 1000) + expiresSec),
+  };
+  return signUrl;
 }
 
 /**
@@ -398,7 +436,20 @@ export function createUrlSigner(
   if (mode !== "gcs" && mode !== "cdn") throw new Error(`SIGNING_MODE must be gcs or cdn, not ${mode}`);
   if (mode === "gcs") return gcs;
   const cdn = createCdnSigner({ baseUrl: env.CDN_BASE_URL, keyName: env.CDN_KEY_NAME, key: env.CDN_SIGNING_KEY });
-  return (request) => (request.extraQuery?.some(([k]) => k === "v") ? cdn : gcs)(request);
+  const signUrl = (request) => (request.extraQuery?.some(([k]) => k === "v") ? cdn : gcs)(request);
+  signUrl.prefixes = cdn.prefixes;
+  return signUrl;
+}
+
+/**
+ * The prefixes GET /sign-prefixes signs: the allowed ones that end with "/" (a prefix is matched as text, so "3d"
+ * would also open "3dx/"), and none that overlaps a protected (dev-key) prefix, which must keep going through the key
+ * check here.
+ */
+export function signablePrefixes(allowedPrefixes, protectedPrefixes) {
+  return allowedPrefixes.filter(
+    (a) => a.endsWith("/") && a.length > 1 && !protectedPrefixes.some((p) => p.startsWith(a) || a.startsWith(p))
+  );
 }
 
 /** The epoch-aligned window a versioned link belongs to (its signing date is `start`). */
@@ -407,6 +458,11 @@ export function stableWindow(nowMs, windowSec = STABLE_WINDOW_SEC) {
   const start = Math.floor(nowMs / w) * w;
   return { start, end: start + w };
 }
+
+export const SIGN_PREFIXES_PATH = "/sign-prefixes";
+/** PREFIX_SIGNING's off switch, however it's written in a hurry: off, false, 0, no (any case) */
+export const prefixSigningOff = (raw) => /^(off|false|0|no)$/i.test(String(raw ?? "").trim());
+const PREFIX_ANSWER_MAX_AGE_SEC = 3600;
 
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
@@ -430,34 +486,43 @@ export function createSignerHandler({
   browserMaxAgeSec = BROWSER_MAX_AGE_SEC,
   stableWindowSec = STABLE_WINDOW_SEC,
   clock = () => Date.now(),
-  // the load and read reports share one cap: 120 logged a minute per instance between them
+  // the load, read, viewer and gacha reports share one cap: 120 logged a minute per instance between them
   reportLimit = createReportLimit(120, clock),
-  loadReport = createLoadReportHandler({
+  reportOpts = {
     allowedHosts,
     ignoredHosts: parseCsv(process.env.LOAD_REPORT_IGNORED_HOSTS, ["localhost", "127.0.0.1"]),
     clock,
     allow: reportLimit,
     cors: CORS_HEADERS,
-  }),
-  readReport = createReadReportHandler({
-    allowedHosts,
-    ignoredHosts: parseCsv(process.env.LOAD_REPORT_IGNORED_HOSTS, ["localhost", "127.0.0.1"]),
-    clock,
-    allow: reportLimit,
-    cors: CORS_HEADERS,
-  }),
-  gachaReport = createGachaReportHandler({
-    allowedHosts,
-    ignoredHosts: parseCsv(process.env.LOAD_REPORT_IGNORED_HOSTS, ["localhost", "127.0.0.1"]),
-    clock,
-    allow: reportLimit,
-    cors: CORS_HEADERS,
-  }),
+  },
+  loadReport = createLoadReportHandler(reportOpts),
+  readReport = createReadReportHandler(reportOpts),
+  viewerReport = createViewerReportHandler(reportOpts),
+  gachaReport = createGachaReportHandler(reportOpts),
   // POST /karaoke-fix (karaokeFix.mjs): a handler, or null where no fixes store is configured (answered 503)
   karaokeFix = null,
+  prefixSigning = process.env.PREFIX_SIGNING || "on",
 } = {}) {
   const cache = new Map();
   const inflight = new Map();
+  // GET /sign-prefixes: the window's answer, the same from every instance for the whole window (dated at its start,
+  // like the per-file versioned links), so browsers keep one set of URLs, and the HTTP cache with them, for a window
+  // PREFIX_SIGNING=off answers 404, which makes pages drop the signatures they kept within the hour (the rollback
+  // that keeps SIGNING_MODE=cdn for the per-file links)
+  const prefixSigner = prefixSigningOff(prefixSigning) ? null : (signUrl.prefixes ?? null);
+  const signable = signablePrefixes(allowedPrefixes, protectedPrefixes);
+  let prefixAnswer = null; // { start, end, expiresMs, prefixes, body }
+  function prefixSignatures(nowMs) {
+    const win = stableWindow(nowMs, stableWindowSec);
+    if (prefixAnswer?.start !== win.start) {
+      const now = new Date(win.start);
+      const prefixes = Object.fromEntries(signable.map((p) => [p, prefixSigner.sign(p, now, STABLE_EXPIRES_SEC)]));
+      // expires: unix s, when the signatures stop working (a day past the window's end)
+      const body = JSON.stringify({ v: 1, base: prefixSigner.base, expires: win.start / 1000 + STABLE_EXPIRES_SEC, prefixes });
+      prefixAnswer = { start: win.start, end: win.end, expiresMs: win.start + STABLE_EXPIRES_SEC * 1000, prefixes, body };
+    }
+    return prefixAnswer;
+  }
 
   // Per object, the signed links of its last few versions (VERSIONS_PER_OBJECT): clients on two versions
   // don't evict each other, and made-up ?v= values only churn their own object's slot, never other
@@ -518,11 +583,34 @@ export function createSignerHandler({
 
     if (rawPathname === LOAD_REPORT_PATH && req.method === "POST") return loadReport(req, res);
     if (rawPathname === READ_REPORT_PATH && req.method === "POST") return readReport(req, res);
-    if (rawPathname === GACHA_REPORT_PATH && req.method === "POST") return gachaReport(req, res);
+    if (rawPathname === VIEWER_REPORT_PATH && req.method === "POST") return viewerReport(req, res);
     if (rawPathname === KARAOKE_FIX_PATH && req.method === "POST") {
       if (karaokeFix) return karaokeFix(req, res);
       res.writeHead(503, { ...CORS_HEADERS, "Content-Type": "application/json; charset=utf-8" });
       res.end('{"error":"fixes aren\'t being taken right now"}');
+      return;
+    }
+    if (rawPathname === GACHA_REPORT_PATH && req.method === "POST") return gachaReport(req, res);
+
+    if (rawPathname === SIGN_PREFIXES_PATH && (req.method === "GET" || req.method === "HEAD")) {
+      if (!checkRequestOrigin(req.headers, allowedHosts)) {
+        res.writeHead(403, { "Content-Type": "text/plain; charset=utf-8" });
+        res.end("Forbidden: origin not allowed");
+        return;
+      }
+      if (!prefixSigner) {
+        // gcs mode or PREFIX_SIGNING=off: pages drop what they kept and ask here for each file
+        res.writeHead(404, { ...CORS_HEADERS, "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
+        res.end('{"error":"prefix signatures are off"}');
+        return;
+      }
+      const nowMs = clock();
+      const answer = prefixSignatures(nowMs);
+      // pages ask on every load (src/assetSigning.ts): an hour at most, so PREFIX_SIGNING=off reaches them within it,
+      // and never past the window's end (the next window's signatures)
+      const maxAge = Math.max(0, Math.min(PREFIX_ANSWER_MAX_AGE_SEC, Math.floor((answer.end - nowMs) / 1000)));
+      res.writeHead(200, { ...CORS_HEADERS, "Content-Type": "application/json; charset=utf-8", "Cache-Control": `private, max-age=${maxAge}` });
+      res.end(req.method === "HEAD" ? "" : answer.body);
       return;
     }
 
@@ -569,8 +657,24 @@ export function createSignerHandler({
       return;
     }
 
+    const version = parseVersion(rawUrl);
+    // a versioned file under a signed prefix: the redirect goes to the very link a page with the prefix signatures
+    // builds itself (src/assetSigningCore.ts toDirect, the same path encoding), so the browser's HTTP cache holds one
+    // copy whichever way the page asked
+    const prefix = version && prefixSigner && !validated.protected ? signable.find((p) => validated.key.startsWith(p)) : undefined;
+    if (prefix) {
+      const nowMs = clock();
+      const answer = prefixSignatures(nowMs);
+      res.writeHead(302, {
+        ...CORS_HEADERS,
+        Location: `${prefixSigner.base}/${encodeGcsPath(validated.key)}?v=${version}&${answer.prefixes[prefix]}`,
+        "Cache-Control": `private, max-age=${Math.max(0, Math.min(STABLE_REDIRECT_MAX_AGE_SEC, Math.floor((answer.expiresMs - nowMs) / 1000) - 3600))}`,
+      });
+      res.end();
+      return;
+    }
+
     try {
-      const version = parseVersion(rawUrl);
       const signed = await getCachedSignedUrl(req.method, validated.key, version);
       const maxAge = version
         ? Math.max(0, Math.min(STABLE_REDIRECT_MAX_AGE_SEC, Math.floor((signed.linkExpiresAt - clock()) / 1000) - 3600))

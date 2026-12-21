@@ -74,12 +74,18 @@ const context = await chromium.launchPersistentContext(profile, {
     args.spki ? `--ignore-certificate-errors-spki-list=${args.spki}` : "--ignore-certificate-errors",
     ...(proxy ? [`--proxy-server=${proxy}`, "--proxy-bypass-list=localhost;127.0.0.1;[::1]"] : []),
   ],
-  viewport: { width: 390, height: 844 },
-  deviceScaleFactor: 3,
-  isMobile: true,
-  hasTouch: true,
-  userAgent:
-    "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1",
+  // (`--desktop 1`: a 1280×720 desktop Chrome, whose GLTFLoader decodes a GLB's images with ImageBitmapLoader; the iPhone
+  // profile takes TextureLoader's <img>, as iPhone Safari does)
+  ...(args.desktop === "1"
+    ? { viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1 }
+    : {
+      viewport: { width: 390, height: 844 },
+      deviceScaleFactor: 3,
+      isMobile: true,
+      hasTouch: true,
+      userAgent:
+        "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1",
+    }),
 });
 try {
   await context.addInitScript(() => {

@@ -8,7 +8,7 @@
  */
 import * as THREE from "three";
 import type { ProjectorJson } from "./avatarGobos";
-import { STEP, SystemSim, frameRect, hash, mm, mmc, particleMesh, particleQuad, type CameraBasis, type MinMax, type SystemJson } from "./particles";
+import { STEP, SystemSim, frameRect, hash, mm, mmc, particleMesh, particleQuad, type CameraBasis, type MinMax, type SimMods, type SystemJson } from "./particles";
 
 export interface EffectsJson {
   format: string;
@@ -263,7 +263,8 @@ export class TimelineEffects {
   }
 
   private texture(name: string): THREE.Texture {
-    return cachedTexture(this.textures, this.loader, `${this.base}/effects/${encodeURIComponent(name)}.png`, name, this.invalidate);
+    // (lossless WebP since 2026-12-21, the same pixels as the PNGs before: export_live_effects.py)
+    return cachedTexture(this.textures, this.loader, `${this.base}/effects/${encodeURIComponent(name)}.webp`, name, this.invalidate);
   }
 
   /** Play the effects to video time t (the simulation; draw() builds what the camera sees). */
@@ -346,9 +347,17 @@ export class TimelineEffects {
 export function cachedTexture(cache: Map<string, THREE.Texture>, loader: THREE.TextureLoader, url: string, name: string, onLoad: () => void): THREE.Texture {
   let t = cache.get(name);
   if (!t) {
-    t = loader.load(url, () => onLoad());
-    t.colorSpace = THREE.NoColorSpace;
-    cache.set(name, t);
+    const tex: THREE.Texture = loader.load(url, () => onLoad(), undefined, () => {
+      // (no .webp: a live exported before 2026-12-21, whose textures are only PNG; the same name as .png)
+      if (!url.endsWith(".webp")) return;
+      loader.load(`${url.slice(0, -5)}.png`, (png) => {
+        tex.image = png.image;
+        tex.needsUpdate = true;
+        onLoad();
+      });
+    });
+    tex.colorSpace = THREE.NoColorSpace;
+    cache.set(name, (t = tex));
   }
   return t;
 }
@@ -370,7 +379,7 @@ function maxOf(c: MinMax): number {
 }
 
 /**
- * The venue scene's own particles (live/stage-fx/<stage>.json + <stage>/<texture>.png, export_live_effects.py
+ * The venue scene's own particles (live/stage-fx/<stage>.json + <stage>/<texture>.webp, export_live_effects.py
  * --venue): the hall's drifting pale-light motes, The Buds' clouds and snow. They start when the venue loads and
  * loop for as long as it's shown, through the whole live, so a moment isn't replayed from the start: a looping
  * system runs from a loop boundary at least one particle lifetime before it, stepping on from there while it plays
@@ -391,6 +400,9 @@ export class VenueEffects {
     paths: { path: string; initial: boolean }[]; since: number; off: boolean; never: boolean;
   }[];
   private activation: ((path: string, t: number, initial: boolean) => { on: boolean; since: number }) | null = null;
+  /** The timelines' module values on a system at a time (setParticleTracks), and the systems they name. */
+  private values: ((path: string, t: number) => SimMods | null) | null = null;
+  private tracked = new Set<string>();
   /** Every system has caught up to the time asked for. */
   ready = true;
 
@@ -427,8 +439,22 @@ export class VenueEffects {
     }
   }
 
+  /**
+   * The timelines' AnimationTracks on venue systems' module values (renderers.json "particles"; stageLighting.ts
+   * particleValues): The Buds' snow, whose emission rate, lifetime, gravity and noise each segment sets. Such a system
+   * runs through the live with those values changing, so after a seek it's played in from a lifetime before (all it
+   * shows then was born in that time), not carried on like the other prewarmed ones.
+   */
+  setParticleTracks(paths: Set<string>, values: (path: string, t: number) => SimMods | null) {
+    const first = !this.values;
+    this.tracked = paths;
+    this.values = values;
+    // the first time: played in again with the values (they may come after the system started without them)
+    if (first) for (const p of this.playing) if (paths.has(p.sys.path)) p.base = NaN;
+  }
+
   private texture(name: string): THREE.Texture {
-    return cachedTexture(this.textures, this.loader, `${this.base}/${encodeURIComponent(name)}.png`, name, this.invalidate);
+    return cachedTexture(this.textures, this.loader, `${this.base}/${encodeURIComponent(name)}.webp`, name, this.invalidate);
   }
 
   update(t: number) {
@@ -456,7 +482,14 @@ export class VenueEffects {
       const origin = Number.isFinite(p.since) ? p.since : 0;
       const at = p.base + p.steps * STEP;
       const seek = Number.isNaN(at) || t < at - 1e-6 || (p.caught && t - at > Math.max(p.warm, 1));
-      if (seek && p.prewarmed) {
+      const tracked = this.values && this.tracked.has(p.sys.path) ? this.values : null;
+      if (seek && tracked && p.prewarmed) {
+        // its state depends on the values of the last lifetime: from there, prewarmed with the values then
+        p.base = Math.max(origin, t - p.warm);
+        p.sim.mods = tracked(p.sys.path, p.base);
+        p.sim.reset(false); // the play-in covers a whole lifetime: a prewarm would be gone by t
+        p.steps = 0;
+      } else if (seek && p.prewarmed) {
         // steady from its first frame: carry on from here (re-prewarming would stall a frame on every seek)
         p.base = t;
         p.steps = 0;
@@ -471,6 +504,7 @@ export class VenueEffects {
       }
       const target = Math.floor((t - p.base) / STEP + 1e-6);
       while (p.steps < target && (target - p.steps < 3 || performance.now() < deadline)) {
+        if (tracked) p.sim.mods = tracked(p.sys.path, p.base + p.steps * STEP);
         p.sim.step(STEP);
         p.steps++;
       }

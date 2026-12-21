@@ -19,12 +19,14 @@ import { cryptoInt, drawPurchase } from "./rng";
 /** the rarities UR-or-better mode guarantees */
 const URISH_R = new Set(["UR", "BR", "LR"]);
 import { bannerFromPath, sharePath } from "./share";
-import { addItems, applyExchange, applyPull, applySelectTicket, emptySave, HISTORY_MAX, loadSave, pointsOf, receivePrize, storeSave, type GachaSave, type HistoryEntry, type PulledCard } from "./state";
+import { addItems, applyExchange, applyPetalExchange, applyPull, applySelectTicket, emptySave, HISTORY_MAX, loadSave, pointsOf, receivePrize, storeSave, type GachaSave, type HistoryEntry, type PulledCard } from "./state";
 import { loadLang, storeLang, STRINGS, type Lang, type Strings } from "./strings";
 import { GameResult } from "./GameResult";
 import { ExchangeList } from "./GameExchange";
 import { PrizeList, PrizeReceived } from "./GamePrize";
 import { SelectTicketShop } from "./GameSelectTicket";
+import { PetalShop, ShopList } from "./GamePetalExchange";
+import { GameMenu, type MenuEntry } from "./GameMenu";
 import { ShopButton, TicketDescription } from "./GameTicketEntry";
 import { PullConfirm } from "./GameConfirm";
 import { PhoneTop } from "./PhoneTop";
@@ -85,11 +87,14 @@ type Dialog =
   | { kind: "exchanged"; card: PulledCard }
   | { kind: "collection" }
   | { kind: "menu" }
+  // the shop list and the petal coin exchange (GamePetalExchange.tsx)
+  | { kind: "shops" }
+  | { kind: "petal" }
   // the select-ticket exchange (GameSelectTicket.tsx), with the simulator's own ticket list over it (`get`)
-  | { kind: "select" }
+  | { kind: "select"; fromShops?: true }
   /** a select ticket's 説明 (its entry on the top screen) */
   | { kind: "ticketDesc" }
-  | { kind: "selectExchanging"; card: PulledCard; ownedBefore: Set<number> };
+  | { kind: "selectExchanging"; card: PulledCard; ownedBefore: Set<number>; fromShops?: true };
 
 interface PullButton {
   key: "one" | "ten" | "paid" | "ticket";
@@ -295,7 +300,7 @@ export default function GachaPage() {
   );
 
   // Escape closes the dialog (a ticket's card reveal goes back to the exchange), below every popup over it (escape.ts)
-  useEscape(() => setDialog((d) => (d?.kind === "selectExchanging" ? { kind: "select" } : null)), !!dialog, { base: true });
+  useEscape(() => setDialog((d) => (d?.kind === "selectExchanging" ? { kind: "select", fromShops: d.fromShops } : null)), !!dialog, { base: true });
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return;
@@ -357,7 +362,7 @@ export default function GachaPage() {
     else if (!k || k === "exchange") bgmRef.current = "bgm_gacha_home_0001";
     // the select-ticket exchange: the shop's, which is the home screen's (BgmPlayManager.PlaySceneChange → PlayHome:
     // the homebgms row of the time, day or night); its reveal plays the card's own, then back to it
-    else if (k === "select") bgmRef.current = homeBgmNow(index?.homeBgm) ?? "bgm_gacha_home_0001";
+    else if (k === "select" || k === "shops" || k === "petal") bgmRef.current = homeBgmNow(index?.homeBgm) ?? "bgm_gacha_home_0001";
     // (the gacha's top BGM where a home BGM's file doesn't load, as PlayGachaStart falls back)
     gachaSound.playBgm(bgmRef.current, "bgm_gacha_home_0001");
   }, [dialog?.kind, index]);
@@ -640,7 +645,8 @@ export default function GachaPage() {
       {dialog?.kind === "exchanged" && index && (
         <GameResult cards={[dialog.card]} index={index} t={t} points={null} reached={null} onTop={() => setDialog(null)} onCard={setViewCard} />
       )}
-      {dialog?.kind === "collection" && index && <CollectionDialog save={save} index={index} t={t} onClose={() => setDialog(null)} />}
+      {/* the cards you have: the collection page (collection.html), as the game's カード一覧 */}
+      {dialog?.kind === "collection" && <GoTo href={`${import.meta.env.BASE_URL}collection.html`} onGo={() => setDialog(null)} />}
       {dialog?.kind === "select" && index && tickets && (
         <SelectTicketShop
           tickets={tickets}
@@ -648,6 +654,7 @@ export default function GachaPage() {
           save={save}
           t={t}
           onClose={() => setDialog(null)}
+          onBack={dialog.fromShops ? () => setDialog({ kind: "shops" }) : undefined}
           gachaTitle={(g) => titles.get(g) ?? String(g)}
           onTake={(tk) => setSave((s) => addItems(s, [[tk.item, 1]]))}
           viewer={(p) => <CardViewer {...p} lang={lang} save={save} titles={titles} gachaHref={(g) => `?g=${g}`} />}
@@ -655,12 +662,25 @@ export default function GachaPage() {
             const r = applySelectTicket(save, index.cards[series], ticket, series);
             if (r) {
               setSave(r.save);
-              setDialog({ kind: "selectExchanging", card: r.card, ownedBefore: new Set(Object.keys(save.owned).map(Number)) });
+              setDialog({ kind: "selectExchanging", card: r.card, ownedBefore: new Set(Object.keys(save.owned).map(Number)), fromShops: dialog.fromShops });
             }
           }}
         />
       )}
       {dialog?.kind === "select" && !tickets && <TicketsLoading />}
+      {dialog?.kind === "shops" && (
+        <ShopList t={t} onOpen={(shop) => setDialog(shop === 3001 ? { kind: "petal" } : { kind: "select", fromShops: true })} onBack={() => setDialog({ kind: "menu" })} onClose={() => setDialog(null)} />
+      )}
+      {dialog?.kind === "petal" && index && (
+        <PetalShop
+          index={index}
+          save={save}
+          t={t}
+          onBack={() => setDialog({ kind: "shops" })}
+          onClose={() => setDialog(null)}
+          onExchange={(series, count) => setSave((s) => applyPetalExchange(s, index.cards[series], index.petalRates[index.cards[series].r], series, count) ?? s)}
+        />
+      )}
       {dialog?.kind === "ticketDesc" && banner?.select && <TicketDescription ticket={banner.select} t={t} onClose={() => setDialog(null)} />}
       {dialog?.kind === "selectExchanging" && banner && index && (
         // CardExchangAsync: the card's reveal alone (PlayCardAnimation), then both popups close: back to the tickets
@@ -672,7 +692,7 @@ export default function GachaPage() {
             ownedBefore={dialog.ownedBefore}
             t={t}
             cardOnly
-            onDone={() => setDialog({ kind: "select" })}
+            onDone={() => setDialog({ kind: "select", fromShops: dialog.fromShops })}
           />
         </Suspense>
       )}
@@ -687,39 +707,15 @@ export default function GachaPage() {
           gachaHref={(g) => `?g=${g}`}
         />
       )}
-      {dialog?.kind === "menu" && (
-        <GameDialog title={t.menu} onClose={() => setDialog(null)} t={t} footer={<GameButton onClick={() => setDialog(null)}>{t.close}</GameButton>}>
-          <div className="space-y-1 py-2 font-jp text-sm">
-            <div className="flex justify-between py-1"><span className="text-white/70">{t.spent}</span><span className="tabular-nums">{save.sisca.toLocaleString()}</span></div>
-            <div className="flex justify-between py-1"><span className="text-white/70">{t.petal}</span><span className="tabular-nums">{save.petal.toLocaleString()}</span></div>
-            <MenuItem onClick={() => setDialog({ kind: "collection" })}>{t.collection}</MenuItem>
-            <MenuItem onClick={() => setDialog({ kind: "history" })}>{t.history}</MenuItem>
-            <MenuItem onClick={() => setDialog({ kind: "select" })}>{t.selectShop}</MenuItem>
-            <MenuItem onClick={toggleLang}>{t.switchLang}</MenuItem>
-            <MenuItem onClick={() => setGuarantee(!guarantee)}>
-              <span className="flex items-center justify-between gap-3">
-                <span>
-                  {t.guaranteeMode}
-                  <span className="block text-[11px] text-white/55">{t.guaranteeNote}</span>
-                </span>
-                <span role="switch" aria-checked={guarantee} className={`relative h-5 w-9 shrink-0 rounded-full transition ${guarantee ? "bg-action-gradient" : "bg-white/20"}`}>
-                  <span className={`absolute top-0.5 h-4 w-4 rounded-full bg-white transition-all ${guarantee ? "left-[18px]" : "left-0.5"}`} />
-                </span>
-              </span>
-            </MenuItem>
-            <MenuItem
-              onClick={() => {
-                if (confirm(t.resetConfirm)) {
-                  setSave(emptySave());
-                  setDialog(null);
-                }
-              }}
-            >
-              <span className="text-rose-300">{t.resetSave}</span>
-            </MenuItem>
-          </div>
-        </GameDialog>
-      )}
+      {dialog?.kind === "menu" && <MenuDialog t={t} save={save} guarantee={guarantee} setGuarantee={setGuarantee} toggleLang={toggleLang}
+        onOpen={(kind) => setDialog({ kind })}
+        onReset={() => {
+          if (confirm(t.resetConfirm)) {
+            setSave(emptySave());
+            setDialog(null);
+          }
+        }}
+        onClose={() => setDialog(null)} />}
 
     </div>
     </LoadingHub>
@@ -881,11 +877,11 @@ function GameTopScreen({ banner, detail, save, t, onButton, onOpen, onStep, u }:
       <div className="pointer-events-auto absolute flex flex-col items-end" style={{ top: `calc(env(safe-area-inset-top) + ${160 * u}px)`, right: 30 * u, gap: 14 * u }}>
         <div className="flex" style={{ gap: 4 * u }}>
           {banner.select ? (
-            <TopButton u={u} w={216} onClick={() => onOpen("ticketDesc")}>{t.ticketDesc}</TopButton>
+            <TopButton u={u} w={216} kind="description" onClick={() => onOpen("ticketDesc")}>{t.ticketDesc}</TopButton>
           ) : (
             <>
-              <TopButton u={u} onClick={() => onOpen("rates")} disabled={!detail}>{t.ratesGame}</TopButton>
-              <TopButton u={u} onClick={() => onOpen("history")}>{t.history}</TopButton>
+              <TopButton u={u} kind="ratio" onClick={() => onOpen("rates")} disabled={!detail}>{t.ratesGame}</TopButton>
+              <TopButton u={u} kind="history" onClick={() => onOpen("history")}>{t.history}</TopButton>
             </>
           )}
         </div>
@@ -978,11 +974,41 @@ function Chip({ onClick, disabled, children }: { onClick: () => void; disabled?:
   );
 }
 
-function MenuItem({ onClick, children }: { onClick: () => void; children: ReactNode }) {
+/** The menu (GameMenu.tsx, the game's MENU): the site's entries in the game's look. */
+function MenuDialog({ t, save, guarantee, setGuarantee, toggleLang, onOpen, onReset, onClose }: {
+  t: Strings;
+  save: GachaSave;
+  guarantee: boolean;
+  setGuarantee: (on: boolean) => void;
+  toggleLang: () => void;
+  onOpen: (kind: "history" | "shops") => void;
+  onReset: () => void;
+  onClose: () => void;
+}) {
+  const soundOn = useSoundOn();
+  const entries: MenuEntry[] = [
+    // the game's コレクション: the cards you have (collection.html, beta only like the gacha)
+    { key: "collection", name: t.collection, icon: "ui_homemenu_collection", href: `${import.meta.env.BASE_URL}collection.html` },
+    // the game's ショップ: its list of shops (the select-ticket and petal coin exchanges)
+    { key: "shop", name: t.shopList, icon: "ui_homemenu_shopicon", onClick: () => onOpen("shops") },
+    { key: "history", name: t.history, mini: "ui_homemenu_etcicon_mini", label: t.history, onClick: () => onOpen("history") },
+    { key: "sound", name: t.menuSound, mini: "ui_homemenu_soundsettingicon_mini", label: t.menuSound, state: soundOn, onClick: () => gachaSound.setOn(!soundOn) },
+    { key: "guarantee", name: `${t.guaranteeMode}: ${t.guaranteeNote}`, mini: "ui_homemenu_settingicon_mini", label: t.menuGuarantee, state: guarantee, onClick: () => setGuarantee(!guarantee) },
+    { key: "lang", name: t.switchLang, label: t.switchLang, onClick: toggleLang },
+    { key: "reset", name: t.resetSave, label: t.resetSave, danger: true, onClick: onReset },
+  ];
   return (
-    <button type="button" onClick={onClick} className={`block w-full rounded-md px-2 py-2.5 text-left hover:bg-white/10 ${FOCUS}`}>
-      {children}
-    </button>
+    <GameMenu
+      t={t}
+      stats={[
+        { label: t.spent, value: save.sisca.toLocaleString() },
+        { label: t.petal, value: save.petal.toLocaleString() },
+      ]}
+      entries={entries}
+      note={t.guaranteeNote}
+      homeHref={import.meta.env.BASE_URL}
+      onClose={onClose}
+    />
   );
 }
 
@@ -1158,17 +1184,13 @@ function HistoryDialog({ save, index, tickets, t, onClose }: { save: GachaSave; 
   );
 }
 
-function CollectionDialog({ save, index, t, onClose }: { save: GachaSave; index: GachaIndex; t: Strings; onClose: () => void }) {
-  const owned = Object.keys(save.owned).filter((s) => index.cards[s]);
-  const order = ["LR", "BR", "mBR", "UR", "mUR", "DR", "SR", "mSR", "R", "mR"];
-  owned.sort((a, b) => order.indexOf(index.cards[a].r) - order.indexOf(index.cards[b].r) || save.owned[a] - save.owned[b]);
-  return (
-    <GameDialog title={t.collection} onClose={onClose} t={t} wide footer={<GameButton onClick={onClose}>{t.close}</GameButton>}>
-      <p className="py-1 font-jp text-xs text-white/60">{t.collectionCount(owned.length, Object.keys(index.cards).length)}</p>
-      {owned.map((s) => (
-        <CardLine key={s} series={Number(s)} index={index} t={t} extra={save.lb[s] ? <span className="shrink-0 text-[10px] tabular-nums text-white/60">{t.lb(save.lb[s])}</span> : null} />
-      ))}
-    </GameDialog>
-  );
+/** Opens another page of the site (a menu entry that leads off the gacha page), clearing the entry's dialog state first,
+ * so the page Back returns to (from the back-forward cache) has no dialog open. */
+function GoTo({ href, onGo }: { href: string; onGo: () => void }) {
+  useEffect(() => {
+    onGo();
+    location.assign(href);
+  }, [href, onGo]);
+  return null;
 }
 

@@ -8,7 +8,7 @@ import { styleIcon, styleOf } from "./GameExchange";
 import { useEscape } from "./escape";
 import type { GachaSave } from "./state";
 import type { Strings } from "./strings";
-import { BigButton, FOCUS, fit, JP, Label, NUM, rect, sliced, TPopup, ui, useCanvasUnit } from "./TPopup";
+import { BigButton, FOCUS, fit, JP, Label, NUM, rect, sliced, stretchedInsets, TPopup, ui, useCanvasUnit, type StretchedRect } from "./TPopup";
 
 /**
  * The game's select-ticket exchange (docs/gacha.md, "Select tickets"): the shop's セレクトチケット交換所 (shop 7001,
@@ -62,7 +62,9 @@ function CardArt({ u, series, card, x, y, w, h }: { u: number; series: number; c
 }
 
 /** ui_common_btn_160x70_positive, 186 × 96, its text 30 px white (TextTemp / TextDetailsView / TextExchange). */
-function ShopButton({ u, x, y, disabled, onClick, children }: { u: number; x: number; y: number; disabled?: boolean; onClick: () => void; children: ReactNode }) {
+/** ui_common_btn_160x70_positive (186 × 96), its label TMP Center / Middle in its prefab's rect (`rt`; filling the button by
+ * default, as CardExchangeScrollCell's 詳細 / 引き換え do). */
+function ShopButton({ u, x, y, rt = [0, 0, 0, 0], disabled, onClick, children }: { u: number; x: number; y: number; rt?: StretchedRect; disabled?: boolean; onClick: () => void; children: ReactNode }) {
   return (
     <button
       type="button"
@@ -71,7 +73,7 @@ function ShopButton({ u, x, y, disabled, onClick, children }: { u: number; x: nu
       className={`transition enabled:active:scale-95 disabled:opacity-50 ${FOCUS}`}
       style={{ ...rect(u, x, y, 186, 96), background: `url("${ui("ui_common_btn_160x70_positive")}") center / 100% 100% no-repeat` }}
     >
-      <Label style={{ ...JP, position: "absolute", inset: 0, color: "#F7F8F8", fontSize: 30 * u }}>{children}</Label>
+      <Label style={{ ...JP, ...stretchedInsets(u, rt), color: "#F7F8F8", fontSize: 30 * u }}>{children}</Label>
     </button>
   );
 }
@@ -124,7 +126,8 @@ function TicketCell({ u, ticket, held, from, t, onChoose, onTake }: {
         </button>
       )}
       {/* ButtonExchange: 186 × 96, right 40, its top 40 above the ShopItem panel's middle */}
-      <ShopButton u={u} x={1024 - 40 - 186} y={81.5} disabled={held < 1} onClick={onChoose}>{t.selectChoose}</ShopButton>
+      {/* ExchangeSelecTicketScrollCell's TextTemp: pos (2.5, 0), size (−5, 0), 2.5 units right of the centre */}
+      <ShopButton u={u} x={1024 - 40 - 186} y={81.5} rt={[2.5, 0, -5, 0]} disabled={held < 1} onClick={onChoose}>{t.selectChoose}</ShopButton>
       <span className="absolute truncate" style={{ ...JP, left: 52 * u, right: 52 * u, top: 248 * u, fontSize: Math.max(10, 24 * u), lineHeight: `${36 * u}px`, color: "#8A969D" }}>
         {from}
       </span>
@@ -167,7 +170,7 @@ function CardCell({ u, series, card, owned, index, t, onDetail, onExchange }: {
 
 /* Escape closes the top screen only (the game's Back): the card list over the ticket list, or the shop; a TPopup or the
    card viewer over them takes it first (escape.ts). */
-export function SelectTicketShop({ tickets, index, save, t, gachaTitle, onClose, onTake, viewer, onExchange }: {
+export function SelectTicketShop({ tickets, index, save, t, gachaTitle, onClose, onBack = onClose, onTake, viewer, onExchange }: {
   tickets: SelectTicket[];
   index: GachaIndex;
   save: GachaSave;
@@ -175,6 +178,8 @@ export function SelectTicketShop({ tickets, index, save, t, gachaTitle, onClose,
   /** a gacha's title, for a ticket that was a pull-count prize */
   gachaTitle: (id: number) => string;
   onClose: () => void;
+  /** the back arrow and Escape at the ticket list: back to the shop list when it was opened from there (else onClose) */
+  onBack?: () => void;
   /** the simulator's own: take one of a ticket (the game gave them out) */
   onTake: (ticket: SelectTicket) => void;
   /** the card viewer, with the list's ‹ › and 引き換え (TPopupGpExchangeCardDetailUI in the game) */
@@ -188,7 +193,7 @@ export function SelectTicketShop({ tickets, index, save, t, gachaTitle, onClose,
   // the game listed the tickets you held (SelectTicketExchangeGetList), in the server's order: here all of them, in the
   // masterdata's
   const cards = open ? open.cards.filter((s) => index.cards[s]) : [];
-  useEscape(() => (open ? setOpen(null) : onClose()), detailAt === null && !confirm);
+  useEscape(() => (open ? setOpen(null) : onBack()), detailAt === null && !confirm);
   useEffect(() => hideCardHover, [open]);
 
   const column: CSSProperties = { width: 1080 * u, background: LIST_BG, translate: "calc(var(--gacha-popup-x, 50vw) - 50vw) 0" };
@@ -202,11 +207,23 @@ export function SelectTicketShop({ tickets, index, save, t, gachaTitle, onClose,
           className="absolute inset-x-0 top-0 flex items-center"
           style={{ height: 100 * u, borderStyle: "solid", borderWidth: `0 ${200 * u}px 0 0`, borderImage: `url("${ui("ui_common_title_bg")}") 0 200 0 0 fill / 0 ${200 * u}px 0 0 stretch` }}
         >
-          <button type="button" onClick={() => (open ? setOpen(null) : onClose())} aria-label={t.close} title={t.close} className={`flex items-center justify-center text-white ${FOCUS}`} style={{ width: 90 * u, height: 100 * u }}>
+          <button type="button" onClick={() => (open ? setOpen(null) : onBack())} aria-label={open || onBack !== onClose ? t.menuBack : t.close} title={open || onBack !== onClose ? t.menuBack : t.close} className={`flex items-center justify-center text-white ${FOCUS}`} style={{ width: 90 * u, height: 100 * u }}>
             <ChevronLeft size={Math.max(18, 48 * u)} />
           </button>
           <span className="font-jp text-white" style={{ fontSize: 42 * u, fontWeight: 500 }}>{t.selectShop}</span>
         </div>
+        {/* the site's: close the whole exchange (the back arrow steps back a level), the game's close disc
+            (ui_profile_btn_close, 100 × 100) at 84 units in the title bar's right end */}
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label={t.close}
+          title={t.close}
+          className={`absolute flex items-center justify-center rounded-full transition active:scale-95 ${FOCUS}`}
+          style={{ right: 14 * u, top: 8 * u, width: 84 * u, height: 84 * u, filter: "drop-shadow(0 2px 6px rgba(0,0,0,0.2))" }}
+        >
+          <img src={ui("ui_profile_btn_close")} alt="" style={{ width: 84 * u, height: 84 * u }} />
+        </button>
         {/* Btns: selectticketbanner (the list) or selectticketNamebanner (a ticket's cards), #73A1FF, 88 high, 480 down */}
         <div className="absolute inset-x-0 flex items-center justify-center" style={{ top: 480 * u, height: 88 * u, background: BLUE }}>
           <span className="truncate text-center" style={{ ...JP, color: "#fff", fontSize: (open ? fit(open.name, 32, 20, 960) : 32) * u, padding: `0 ${60 * u}px` }}>

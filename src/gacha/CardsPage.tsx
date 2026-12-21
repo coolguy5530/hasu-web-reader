@@ -3,14 +3,16 @@ import { ArrowDownWideNarrow, ArrowUpNarrowWide, Search, SlidersHorizontal, X } 
 import { assetUrl } from "../remoteAssets";
 import { HomeLink } from "../components/HomeLink";
 import { MemberBadge } from "../components/MemberBadge";
-import { Popup, RadioRow, SectionLabel } from "../components/GamePopup";
-import { MEMBER_ORDER, loadGachaIndex, type GachaIndex, type LimitedType } from "./catalog";
-import { NAMES_EN, LIMITED } from "./listState";
+import { Popup } from "../components/GamePopup";
+import { MEMBER_ORDER, loadGachaIndex, type GachaIndex } from "./catalog";
+import { NAMES_EN } from "./listState";
 import { CardCorner } from "./CardCorner";
 import { frameOf, loadCards, RARITY_ORDER, listThumb, type CardEntry, type CardsFile } from "./cards";
 import { CardHoverLayer, cardHover, hideCardHover } from "./CardViewer";
-import { CardPage, PAGE_TEXT } from "./CardPage";
+import { CardPage } from "./CardPage";
+import { CardFilterRows } from "./CardFilterRows";
 import { loadSave } from "./state";
+import { EMPTY, LIST_TEXT, RARITIES, SORTS, SORT_KEY, filtersFromParams, filtersToParams, matchesFilters, sortValue, type Filters, type Sort } from "./cardList";
 import { loadLang, storeLang, STRINGS, type Lang } from "./strings";
 
 /**
@@ -24,108 +26,19 @@ import { loadLang, storeLang, STRINGS, type Lang } from "./strings";
 
 const FOCUS = "focus-visible:outline focus-visible:outline-2 focus-visible:outline-action";
 
-type Source = "" | "gacha" | "gp" | "ticket" | "other";
-type Sort = "" | "date" | "rarity" | "smile" | "pure" | "cool" | "mental" | "ap";
-const SORTS: Sort[] = ["", "date", "rarity", "smile", "pure", "cool", "mental", "ap"];
-const SOURCES: Source[] = ["", "gacha", "gp", "ticket", "other"];
-const RARITIES = ["UR", "BR", "LR", "DR", "SR", "R", "mUR", "mSR"];
-const APS = [0, 1, 2, 3, 4, 5, 6, 7, 8];
-
-interface Filters {
-  q: string;
-  member: number | null;
-  rarity: string;
-  limited: LimitedType | "";
-  style: number;
-  mood: number;
-  /** the skill's AP; 8 is 8 and up (FilterListSkillAP.AP8Plus) */
-  ap: number;
-  source: Source;
-  own: boolean;
-  sort: Sort;
-  asc: boolean;
-}
-
-const EMPTY: Filters = { q: "", member: null, rarity: "", limited: "", style: 0, mood: 0, ap: 0, source: "", own: false, sort: "", asc: false };
-
 const BASE = import.meta.env.BASE_URL;
 
 /** The list's state and the card from the address: a card is card/<series>.html (its own page, with its link preview;
  * cards.html?c=<series>, the first version's links, still opens it), the list's state rides in the query. */
 function fromUrl(pathname: string, search: string): { f: Filters; card: number | null } {
   const p = new URLSearchParams(search);
-  const num = (k: string, ok: (n: number) => boolean) => (ok(Number(p.get(k))) ? Number(p.get(k)) : 0);
-  const sort = p.get("sort") as Sort;
-  const source = p.get("src") as Source;
-  const limited = p.get("lt") as LimitedType;
-  return {
-    card: Number(/\/card\/(\d{7})\.html$/.exec(pathname)?.[1]) || Number(p.get("c")) || null,
-    f: {
-      q: p.get("q") ?? "",
-      member: MEMBER_ORDER.includes(Number(p.get("m"))) ? Number(p.get("m")) : null,
-      rarity: RARITIES.includes(p.get("r") ?? "") ? p.get("r")! : "",
-      limited: [...LIMITED, "gp"].includes(limited) ? limited : "",
-      style: num("st", (n) => n >= 1 && n <= 4),
-      mood: num("mo", (n) => n >= 1 && n <= 3),
-      ap: num("ap", (n) => n >= 1 && n <= 8),
-      source: SOURCES.includes(source) ? source : "",
-      own: p.get("own") === "1",
-      sort: SORTS.includes(sort) ? sort : "",
-      asc: p.get("dir") === "asc",
-    },
-  };
+  return { card: Number(/\/card\/(\d{7})\.html$/.exec(pathname)?.[1]) || Number(p.get("c")) || null, f: filtersFromParams(p) };
 }
 
 function toUrl(f: Filters, card: number | null): string {
-  const s = new URLSearchParams();
-  if (f.q) s.set("q", f.q);
-  if (f.member) s.set("m", String(f.member));
-  if (f.rarity) s.set("r", f.rarity);
-  if (f.limited) s.set("lt", f.limited);
-  if (f.style) s.set("st", String(f.style));
-  if (f.mood) s.set("mo", String(f.mood));
-  if (f.ap) s.set("ap", String(f.ap));
-  if (f.source) s.set("src", f.source);
-  if (f.own) s.set("own", "1");
-  if (f.sort) s.set("sort", f.sort);
-  if (f.sort && f.asc) s.set("dir", "asc");
+  const s = filtersToParams(f);
   return `${BASE}${card ? `card/${card}.html` : "cards.html"}${s.toString() ? `?${s}` : ""}`;
 }
-
-const LIST_TEXT = {
-  ja: {
-    title: "カード", search: "カード名・メンバー・スキル", count: (n: number) => `${n}枚`, empty: "該当するカードはありません", clear: "絞り込みを解除", loading: "読み込み中…", gacha: "ガチャ",
-    filter: "絞り込み", sort: "並び替え", any: "すべて", rarity: "レアリティ", limited: "限定", style: "スタイル", mood: "ムード", ap: "スキルAP", source: "入手", own: "ガチャ", owned: "引いたカード",
-    sorts: { "": "メンバー順", date: "初登場", rarity: "レアリティ", smile: "スマイル", pure: "ピュア", cool: "クール", mental: "メンタル", ap: "消費AP" } as Record<Sort, string>,
-    sources: { "": "すべて", gacha: "ガチャ", gp: "GP PRIZE", ticket: "セレクトチケット", other: "その他" } as Record<Source, string>,
-    cardSection: "カード", obtainSection: "入手", asc: "昇順", desc: "降順",
-  },
-  en: {
-    title: "Cards", search: "Card, member or skill", count: (n: number) => `${n} cards`, empty: "No cards match", clear: "Clear the filter", loading: "Loading…", gacha: "Gacha",
-    filter: "Filter", sort: "Sort", any: "Any", rarity: "Rarity", limited: "Limited", style: "Style", mood: "Mood", ap: "Skill AP", source: "Given out", own: "Gacha", owned: "Pulled",
-    sorts: { "": "By member", date: "First out", rarity: "Rarity", smile: "Smile", pure: "Pure", cool: "Cool", mental: "Mental", ap: "AP" } as Record<Sort, string>,
-    sources: { "": "Any", gacha: "Gacha", gp: "GP PRIZE", ticket: "Select ticket", other: "Other" } as Record<Source, string>,
-    cardSection: "Card", obtainSection: "Given out", asc: "Ascending", desc: "Descending",
-  },
-};
-
-const sourceOf = (c: CardEntry): Source[] => {
-  const s: Source[] = [];
-  if (c.fb?.length || c.pool?.length) s.push("gacha");
-  if (c.gp) s.push("gp");
-  if (c.tk) s.push("ticket");
-  return s.length ? s : ["other"];
-};
-
-const SORT_KEY: Record<Exclude<Sort, "">, (c: CardEntry) => number> = {
-  date: (c) => (c.d ? Date.parse(c.d) : -Infinity),
-  rarity: (c) => -RARITY_ORDER.indexOf(c.r),
-  smile: (c) => c.x?.[0] ?? 0,
-  pure: (c) => c.x?.[1] ?? 0,
-  cool: (c) => c.x?.[2] ?? 0,
-  mental: (c) => c.x?.[3] ?? 0,
-  ap: (c) => c.ap ?? -1,
-};
 
 export default function CardsPage() {
   const initial = useMemo(() => fromUrl(location.pathname, location.search), []);
@@ -197,13 +110,7 @@ export default function CardsPage() {
     const list = Object.entries(cards.cards)
       .map(([k, c]) => [Number(k), c] as const)
       .filter(([k, c]) => {
-        if (f.member && !c.m.includes(f.member)) return false;
-        if (f.rarity && c.r !== f.rarity) return false;
-        if (f.limited && c.lt !== f.limited) return false;
-        if (f.style && c.st !== f.style) return false;
-        if (f.mood && c.mo !== f.mood) return false;
-        if (f.ap && (f.ap === 8 ? (c.ap ?? 0) < 8 : c.ap !== f.ap)) return false;
-        if (f.source && !sourceOf(c).includes(f.source)) return false;
+        if (!matchesFilters(c, f)) return false;
         if (f.own && !(k in save.owned)) return false;
         if (!words.length) return true;
         const hay = fold([c.name, ...c.m.flatMap((m) => [cards.members[m] ?? "", NAMES_EN[m] ?? ""]), ...(c.sn ?? [])].join("\u0000"));
@@ -397,39 +304,10 @@ export default function CardsPage() {
               setDraft(null);
             }}
           >
-            <SectionLabel>{t.cardSection}</SectionLabel>
-            <RadioRow label={t.rarity} value={draft.rarity} onChange={(rarity) => setDraft({ ...draft, rarity })} options={["", ...RARITIES].map((v) => ({ value: v, label: v || t.any }))} />
-            <RadioRow label={t.style} value={draft.style} onChange={(style) => setDraft({ ...draft, style })} options={[0, 1, 2, 3, 4].map((v) => ({ value: v, label: v ? PAGE_TEXT[lang].styles[v] : t.any }))} />
-            <RadioRow label={t.mood} value={draft.mood} onChange={(mood) => setDraft({ ...draft, mood })} options={[0, 1, 2, 3].map((v) => ({ value: v, label: v ? PAGE_TEXT[lang].moods[v] : t.any }))} />
-            <RadioRow label={t.ap} value={draft.ap} onChange={(ap) => setDraft({ ...draft, ap })} options={APS.map((v) => ({ value: v, label: v ? (v === 8 ? "8+" : String(v)) : t.any }))} />
-            <RadioRow
-              label={t.limited}
-              value={draft.limited}
-              onChange={(limited) => setDraft({ ...draft, limited })}
-              options={(["", ...LIMITED, "gp"] as (LimitedType | "")[]).map((v) => ({ value: v, label: v ? s.limiteds[v] : t.any }))}
-            />
-            <SectionLabel>{t.obtainSection}</SectionLabel>
-            <RadioRow label={t.source} value={draft.source} onChange={(source) => setDraft({ ...draft, source })} options={SOURCES.map((v) => ({ value: v, label: t.sources[v] }))} />
-            <RadioRow label={t.own} value={draft.own ? 1 : 0} onChange={(v) => setDraft({ ...draft, own: v === 1 })} options={[{ value: 0, label: t.any }, { value: 1, label: t.owned }]} />
+            <CardFilterRows draft={draft} setDraft={setDraft} lang={lang} showOwn />
           </Popup>
         </div>
       )}
     </div>
   );
-}
-
-function sortValue(sort: Sort, c: CardEntry, lang: Lang): string {
-  switch (sort) {
-    case "date":
-      return c.d ? (lang === "en" ? c.d : c.d.replace(/-0?/g, "/")) : "–";
-    case "ap":
-      return c.ap !== undefined ? `AP ${c.ap}` : "–";
-    case "smile":
-    case "pure":
-    case "cool":
-    case "mental":
-      return (c.x?.[["smile", "pure", "cool", "mental"].indexOf(sort)] ?? 0).toLocaleString();
-    default:
-      return "";
-  }
 }

@@ -113,11 +113,21 @@ services/beta/deploy-site.sh     # build and upload; refuses unless HEAD is orig
 A page in the feature that has its own entry (like `characters.html`) needs the beta lines its siblings have at the top
 of their entry module (`src/main.tsx`): `if (__BETA__) { betaEarly(); void import("./beta")… }`.
 
+**Asset versions on `beta`.** The lane's own bucket folders (#310, 2026-12-20): gacha (`gacha/`), the MVs (`pjsk/mv/`, `pjsk/ui/`),
+SIFAS dances (`live/sifas-*`) and the character viewer's and front page's (`3d/room_thumbs/`, `assets/official/`):
+`BETA_PREFIXES` / `BETA_FOLDERS` in `scripts/update_asset_versions.py`. They're versioned in `src/assetVersionsBeta.ts`, which
+only the beta build and dev servers read (`assetPaths.ts`; `main`'s production build leaves it out, checked: 0 of its entries
+in `main`'s bundle). A feature branch's own production build (CI, preview) without `VITE_BETA=1` loads them unversioned. Every branch's regeneration writes both files the same way, so nothing needs a flag. A new
+beta feature with its own bucket folders adds them to those lists; when a feature goes to everyone, take its folders off them
+so `main`'s file versions them. (The first merge of this into `beta` may conflict on the generator's `PREFIXES` line, where
+`beta` had added `gacha`, and in `src/assetVersions.ts`: keep `main`'s and regenerate.)
+
 **Fixes from feedback** go on the feature branch (then merge it into `beta` again and deploy), so the PR to `main` has
 them.
 
 **Going to everyone.** When the user says go and the Feedback tab shows no open blocker: merge the feature's PR into
-`main` the usual way (CLAUDE.md, "Workflow"), then merge `main` back into `beta`.
+`main` the usual way (CLAUDE.md, "Workflow"), with its bucket folders taken off `update_asset_versions.py`'s beta lists
+("Asset versions on `beta`" above), then merge `main` back into `beta`.
 
 **Nothing in beta** is fine: `beta` then equals `main`, and testers see the current site.
 
@@ -133,6 +143,11 @@ All 228 MVs play their dances, camera, faces, vocals, stage, effects and post ef
 picker (no head tab) and `writePose`.
 **Front-page tabs** (`agents/home-tabs`, 2026-12-20, only in `beta` for now: it holds beta-only rows): Lives, Story,
 Characters, Gacha and SEKAI across the top of the front page (docs/ui.md, "Tabs").
+
+**Stage 30's screen movies** (#141) went in on 2026-12-20, from `main`: the play-off arena's circle and stairs rebuilt from
+the broadcast (`fes-20250126-2`: KEY of Like 303 s, ジョーショーキリュー 597 s, バアドケージ 916 s, the MC 1481 s;
+`fes-20250126`: AURORA FLOWER 954 s). The code is on `main` behind `__BETA__` (`venueAt` in `venueScreens.ts`), so the
+site shows those screens off; going to everyone is taking that check out.
 
 ## Deploying the service
 

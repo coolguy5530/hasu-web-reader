@@ -1,6 +1,11 @@
 import { ASSET_VERSIONS } from "./assetVersions";
+import { BETA_ASSET_VERSIONS } from "./assetVersionsBeta";
 
-/** The version of a bucket file's directory (src/assetVersions.ts), from the file's path; undefined for none. */
+/**
+ * The version of a bucket file's directory (src/assetVersions.ts), from the file's path; undefined for none. The beta
+ * lane's folders are in src/assetVersionsBeta.ts, read only by the beta build and dev servers (a beta feature's branch):
+ * main's build leaves them out (#310).
+ */
 export function dirVersion(file: string): string | undefined {
   let dir = file.slice(0, file.lastIndexOf("/"));
   try {
@@ -8,7 +13,7 @@ export function dirVersion(file: string): string | undefined {
   } catch {
     // keep it encoded
   }
-  return ASSET_VERSIONS[dir];
+  return ASSET_VERSIONS[dir] ?? (__BETA__ || import.meta.env.DEV ? BETA_ASSET_VERSIONS[dir] : undefined);
 }
 
 /** A fetch's method, from its init or its Request. */

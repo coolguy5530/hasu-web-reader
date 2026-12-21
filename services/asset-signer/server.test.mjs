@@ -11,10 +11,23 @@ import {
   verifyDevKey,
   parseVersion,
   parseStableWindowSec,
+  signCdnPrefix,
   signCdnUrl,
+  prefixSigningOff,
+  signablePrefixes,
   stableWindow,
 } from "./server.mjs";
-import { createLoadReportHandler, createReadReportHandler, createReportLimit, sanitizeGachaReport, sanitizeLoadReport, sanitizeReadReport } from "./loadReport.mjs";
+import {
+  cleanCrash,
+  createLoadReportHandler,
+  createReadReportHandler,
+  createReportLimit,
+  createViewerReportHandler,
+  sanitizeGachaReport,
+  sanitizeLoadReport,
+  sanitizeReadReport,
+  sanitizeViewerReport,
+} from "./loadReport.mjs";
 import { cleanNote, clientIp, createFixLimits, createKaraokeFixHandler, createLiveLines, parseFix } from "./karaokeFix.mjs";
 import { createFixStore } from "../shared/fixStore.mjs";
 
@@ -163,14 +176,17 @@ assert.match(pjskValidKey.headers["location"], /^https:\/\/storage\.googleapis\.
 
 // gacha/og/ (the card pages' link previews) is served to a crawler that sends no Origin or Referer, or a foreign one;
 // the rest of gacha/ still needs an allowed origin, and a traversal can't reach it through og/
+const ogHandler = createSignerHandler({ devAccessKey: "super-secret-dev-key", signUrl, publicPrefixes: ["gacha/og/"] });
+// none by default: a signer without PUBLIC_PREFIXES serves nothing without an allowed origin
+assert.equal((await invoke(handler, { url: "/gacha/og/1032501.jpg" })).status, 403);
 for (const headers of [{}, { referer: "https://www.facebook.com/" }]) {
-  const og = await invoke(handler, { url: "/gacha/og/1032501.jpg", headers });
+  const og = await invoke(ogHandler, { url: "/gacha/og/1032501.jpg", headers });
   assert.equal(og.status, 302);
   assert.match(og.headers["location"], /\/hasu-archive-assets\/gacha\/og\/1032501\.jpg\?method=GET/);
 }
-assert.equal((await invoke(handler, { url: "/gacha/card-full/10325010.webp" })).status, 403);
-assert.equal((await invoke(handler, { url: "/gacha/og/../card-full/10325010.webp" })).status, 403);
-assert.equal((await invoke(handler, { url: "/gacha/og%2F..%2Fcard-full/10325010.webp" })).status, 403);
+assert.equal((await invoke(ogHandler, { url: "/gacha/card-full/10325010.webp" })).status, 403);
+assert.equal((await invoke(ogHandler, { url: "/gacha/og/../card-full/10325010.webp" })).status, 403);
+assert.equal((await invoke(ogHandler, { url: "/gacha/og%2F..%2Fcard-full/10325010.webp" })).status, 403);
 
 // Disallowed prefix still blocked even with valid dev key
 const dumpWithKey = await invoke(handler, {
@@ -331,6 +347,67 @@ const mixed = createUrlSigner(
 assert.match(await mixed({ objectKey: "3d/a.glb", now: new Date(w.start), expiresSec: 604800, extraQuery: [["v", "ab12cd34"]] }), /^https:\/\/cdn\.example\.com\/3d\/a\.glb\?v=ab12cd34&Expires=/);
 assert.match(await mixed({ objectKey: "3d/a.glb", method: "GET" }), /^https:\/\/storage\.googleapis\.com\//);
 
+// 6b. URL-prefix signatures (GET /sign-prefixes). Vectors from Google's sign_url_prefix sample (same page, 2026-12-20) with
+// the key and expiry above (.inspect-tmp/prefix-sign/google_sample.py, not committed)
+const exampleKeyBytes = Buffer.from(exampleKey, "base64url");
+assert.equal(
+  signCdnPrefix("https://cdn.example.com/3d/", "test-key", exampleKeyBytes, exampleExpires),
+  "URLPrefix=aHR0cHM6Ly9jZG4uZXhhbXBsZS5jb20vM2Qv&Expires=1797292800&KeyName=test-key&Signature=wWTk5-D5NMfVgfSDFkGndx5PAV8="
+);
+assert.equal(
+  signCdnPrefix("https://cdn.example.com/live/", "test-key", exampleKeyBytes, exampleExpires),
+  "URLPrefix=aHR0cHM6Ly9jZG4uZXhhbXBsZS5jb20vbGl2ZS8=&Expires=1797292800&KeyName=test-key&Signature=O4EC7zrz0_sY7En9JTueULYxsxw="
+);
+assert.equal(
+  cdnSign.prefixes.sign("3d/", new Date((exampleExpires - 3600) * 1000), 3600),
+  signCdnPrefix("https://cdn.example.com/3d/", "test-key", exampleKeyBytes, exampleExpires)
+);
+assert.equal(mixed.prefixes.base, "https://cdn.example.com");
+assert.equal(createUrlSigner({}, { gcs: fakeGcs }).prefixes, undefined);
+// only "/"-ended prefixes, none overlapping a protected one
+assert.deepEqual(signablePrefixes(["3d/", "assets/", "pjsk", "story/"], ["story/x/"]), ["3d/", "assets/"]);
+assert.deepEqual(signablePrefixes(["3d/", "/"], []), ["3d/"]);
+// the endpoint: one answer per window (dated at its start, like the versioned links), cached until the window ends
+let pClock = w.start + 3 * day;
+const prefixHandler = createSignerHandler({ signUrl: mixed, clock: () => pClock, protectedPrefixes: ["pjsk/"] });
+const askPrefixes = (headers = { origin: "https://coolguy5530.github.io" }, method = "GET") =>
+  invoke(prefixHandler, { method, url: "/sign-prefixes", headers });
+const p1 = await askPrefixes();
+assert.equal(p1.status, 200);
+assert.equal(p1.headers["access-control-allow-origin"], "*");
+const p1body = JSON.parse(p1.body);
+assert.equal(p1body.base, "https://cdn.example.com");
+assert.equal(p1body.expires, w.start / 1000 + 604800);
+assert.equal("renew" in p1body, false);
+assert.deepEqual(Object.keys(p1body.prefixes), ["3d/", "assets/", "bgm/", "gacha/", "live/", "sound/", "story/"]); // not pjsk/ (protected)
+assert.equal(p1body.prefixes["3d/"], signCdnPrefix("https://cdn.example.com/3d/", "test-key", exampleKeyBytes, p1body.expires));
+assert.equal(p1.headers["cache-control"], "private, max-age=3600"); // pages ask on every load: an hour at most
+pClock += 3600_000;
+assert.equal((await askPrefixes()).body, p1.body); // the same all window
+pClock = w.end - 600_000;
+assert.equal((await askPrefixes()).headers["cache-control"], "private, max-age=600"); // never past the window
+pClock = w.end + 1000;
+assert.notEqual(JSON.parse((await askPrefixes()).body).prefixes["3d/"], p1body.prefixes["3d/"]);
+assert.equal((await askPrefixes({}, "GET")).status, 403); // no Origin
+assert.equal((await askPrefixes(undefined, "HEAD")).body, "");
+const gcsOnly = createSignerHandler({ signUrl: fakeGcs });
+assert.equal((await invoke(gcsOnly, { url: "/sign-prefixes", headers: { origin: "http://localhost" } })).status, 404);
+// a versioned redirect under a signed prefix goes to the page's own direct link (one HTTP cache entry either way);
+// unversioned and unsigned-prefix ones keep their links
+pClock = w.start + 3 * day;
+const viaPrefix = await invoke(prefixHandler, { url: "/story/voice/vo_adv_1@kaho.webm?v=ab12cd34", headers: { origin: "https://coolguy5530.github.io" } });
+assert.equal(viaPrefix.status, 302);
+assert.equal(viaPrefix.headers.location, `https://cdn.example.com/story/voice/vo_adv_1%40kaho.webm?v=ab12cd34&${p1body.prefixes["story/"]}`);
+assert.equal(viaPrefix.headers["cache-control"], "private, max-age=86400");
+assert.match((await invoke(prefixHandler, { url: "/3d/a.glb", headers: { origin: "http://localhost" } })).headers.location, /^https:\/\/storage\.googleapis\.com\//);
+// PREFIX_SIGNING=off: 404 (pages drop their signatures), per-file links unchanged
+assert.deepEqual(["off", "OFF", "false", "0", "no", " Off "].map(prefixSigningOff), [true, true, true, true, true, true]);
+assert.deepEqual(["on", "", undefined, "yes"].map(prefixSigningOff), [false, false, false, false]);
+const prefixOff = createSignerHandler({ signUrl: mixed, prefixSigning: "False" });
+assert.equal((await invoke(prefixOff, { url: "/sign-prefixes", headers: { origin: "http://localhost" } })).status, 404);
+const offLink = await invoke(prefixOff, { url: "/3d/a.glb?v=ab12cd34", headers: { origin: "http://localhost" } });
+assert.match(offLink.headers.location, /^https:\/\/cdn\.example\.com\/3d\/a\.glb\?v=ab12cd34&Expires=/); // the per-file link
+
 // 7. Load reports (#197): known fields only, clamped; localhost and foreign origins dropped; a cap per minute
 const report = {
   v: 1, page: "story", id: "103-ep1-part1", outcome: "shown", ms: 4321.6, ttfb: 180,
@@ -460,18 +537,83 @@ const readRes = await invoke(readHandler, { method: "POST", url: "/read-report",
 assert.equal(readRes.status, 204);
 assert.equal(readLogged[0].event, "read-report");
 assert.equal(readLogged[0].message, "read-report 103-ep1-part1 80/120 lines, 412 s");
-// the two routes share one cap
+// the report routes share one cap
 const both = [];
 const shared = createReportLimit(2, () => 0);
 const bothHandler = createSignerHandler({
   signUrl,
   loadReport: createLoadReportHandler({ allowedHosts: ["coolguy5530.github.io"], log: (e) => both.push(e), allow: shared }),
   readReport: createReadReportHandler({ allowedHosts: ["coolguy5530.github.io"], log: (e) => both.push(e), allow: shared }),
+  viewerReport: createViewerReportHandler({ allowedHosts: ["coolguy5530.github.io"], log: (e) => both.push(e), allow: shared }),
 });
-for (const [url, body] of [["/load-report", report], ["/read-report", read], ["/read-report", read]]) {
+for (const [url, body] of [["/load-report", report], ["/read-report", read], ["/viewer-report", { page: "characters" }]]) {
   await invoke(bothHandler, { method: "POST", url, headers: { origin: "https://coolguy5530.github.io" }, body: JSON.stringify(body) });
 }
 assert.deepEqual(both.map((e) => e.event), ["load-report", "read-report"]);
+
+// 8b. Viewer reports: one visit to the character viewer; counts clamped to 0..1000, unknown keys dropped, WARNING when
+// something failed or crashed
+const viewer = {
+  page: "characters", device: "phone", secs: 312.4,
+  bg: { story: 3, room: 1, transparent: 0, none: 0, own: 2, sparkles: 9 },
+  ownUploads: 2,
+  fails: { background: 0, room: 0, ownOpen: 0, ownStore: 0, sceneSave: 0, sceneLoad: 0 },
+  crash: null, url: "https://x.example/?id=1", ua: "Safari",
+};
+const cleanViewer = {
+  page: "characters", device: "phone", secs: 312,
+  bg: { story: 3, room: 1, transparent: 0, none: 0, own: 2 },
+  ownUploads: 2,
+  fails: { background: 0, room: 0, ownOpen: 0, ownStore: 0, sceneSave: 0, sceneLoad: 0 },
+  crash: null,
+};
+assert.deepEqual(sanitizeViewerReport(viewer), cleanViewer);
+assert.equal(sanitizeViewerReport({ ...viewer, page: "story" }), null);
+assert.equal(sanitizeViewerReport("x"), null);
+const odd = sanitizeViewerReport({ page: "characters", device: "fridge", bg: { story: -4, room: 1e9, own: "5" }, fails: { room: 2.6 }, ownUploads: Infinity, crash: 42 });
+assert.equal(odd.device, "desktop");
+assert.equal(odd.secs, undefined);
+assert.deepEqual(odd.bg, { story: 0, room: 1000, transparent: 0, none: 0, own: 0 });
+assert.equal(odd.fails.room, 3);
+assert.equal(odd.ownUploads, 0);
+assert.equal(odd.crash, null);
+assert.equal(cleanCrash("TypeError: x is undefined\n    at https://h.example/a.js:1:2"), "TypeError: x is undefined");
+assert.equal(cleanCrash("Failed to load https://h.example/a.png?token=s3cret now"), "Failed to load <url> now");
+assert.equal(cleanCrash("  "), null);
+assert.equal(cleanCrash("e".repeat(500)).length, 200);
+assert.equal(cleanCrash("Error: boom\r    at <anonymous>:1:2"), "Error: boom");
+assert.equal(cleanCrash("Error: boom\u2028at x"), "Error: boom");
+assert.equal(cleanCrash("Failed to fetch /_k/abcd1234/3d/costume/x.glb (404)"), "Failed to fetch <path> (404)");
+assert.equal(cleanCrash('Could not decode "IMG_0420 Jane.HEIC"'), 'Could not decode "IMG_0420 <file>"');
+assert.equal(cleanCrash("Unexpected data: x, 1 / 2"), "Unexpected data: x, 1 / 2");
+assert.equal(cleanCrash("bad data:image/png;base64,AAAA"), "bad <url>");
+const viewerLogged = [];
+const viewerHandler = createSignerHandler({
+  signUrl,
+  viewerReport: createViewerReportHandler({ allowedHosts: ["coolguy5530.github.io", "hasu-beta-57nolsptda-uc.a.run.app", "localhost"], log: (e) => viewerLogged.push(e) }),
+});
+const postViewer = (body, origin = "https://hasu-beta-57nolsptda-uc.a.run.app") =>
+  invoke(viewerHandler, { method: "POST", url: "/viewer-report", headers: { origin }, body: typeof body === "string" ? body : JSON.stringify(body) });
+assert.equal((await postViewer(viewer)).status, 204);
+assert.deepEqual(viewerLogged[0], { severity: "INFO", message: "viewer-report phone 312 s", event: "viewer-report", site: "hasu-beta-57nolsptda-uc.a.run.app", ...cleanViewer });
+await postViewer({ ...viewer, fails: { ...viewer.fails, room: 1, sceneSave: 2 } });
+assert.equal(viewerLogged[1].severity, "WARNING");
+assert.equal(viewerLogged[1].message, "viewer-report phone 312 s, failed: room 1, sceneSave 2");
+await postViewer({ ...viewer, crash: "RangeError: Invalid array length" });
+assert.equal(viewerLogged[2].severity, "WARNING");
+assert.equal(viewerLogged[2].crash, "RangeError: Invalid array length");
+assert.equal((await postViewer(viewer, "http://localhost:5173")).status, 204); // ignored
+assert.equal((await postViewer(viewer, "https://evil.example.com")).status, 403);
+assert.equal((await postViewer(JSON.stringify(viewer) + " ".repeat(5000))).status, 413);
+assert.equal(viewerLogged.length, 3);
+// past maxWarnPerMin a minute, failure reports are logged as INFO (still counted on the Viewer tab, kept off Events)
+const warnLogged = [];
+const warnHandler = createViewerReportHandler({ allowedHosts: ["coolguy5530.github.io"], maxWarnPerMin: 2, log: (e) => warnLogged.push(e), clock: () => 0 });
+for (let i = 0; i < 3; i++) {
+  await invoke(warnHandler, { method: "POST", url: "/viewer-report", headers: { origin: "https://coolguy5530.github.io" }, body: JSON.stringify({ ...viewer, crash: "x" }) });
+}
+assert.deepEqual(warnLogged.map((e) => e.severity), ["WARNING", "WARNING", "INFO"]);
+assert.equal(warnLogged[2].crash, "x");
 
 // 9. Karaoke fixes (#113): checked against the live's own karaoke.json and members, stored for review, nothing about
 // the sender kept

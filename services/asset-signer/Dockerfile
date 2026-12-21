@@ -1,5 +1,5 @@
-# Built by deploy.sh from a staging folder holding asset-signer/ and shared/ (../shared: the fixes store and the GCS
-# helper, also used by services/admin/ and services/beta/)
+# Built by deploy.sh from a staging folder holding asset-signer/ and shared/ (../shared: the fixes store, the GCS
+# helper and the viewer report's kinds, also used by services/admin/ and services/beta/)
 FROM node:22-slim
 WORKDIR /app/asset-signer
 ENV NODE_ENV=production

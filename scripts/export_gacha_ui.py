@@ -92,6 +92,47 @@ SPRITES = {
     "ui_common_popup_gray_obi": "the received dialog's list band (sliced)",
     # the select-ticket exchange (the shop's セレクトチケット交換所: ExchangeSelecTicketScrollCell, CardExchangeScrollCell)
     "ui_common_btn_160x70_positive": "選択 / 詳細 / 引き換え (186 × 96)",
+    # the card collection (collection.html): the Training scene's カード一覧 (TrainingCardListPanel, level37)
+    "ui_sukusute_obi_title": "the title band (カード一覧)",
+    "ui_sukusute_window_03_re": "the card grid's window (sliced)",
+    "ui_sukusute_window_03": "the side menu's window (sliced)",
+    "ui_sukusute_btn_filter": "絞り込み, a filter on",
+    "ui_sukusute_btn_filter_off": "絞り込み, no filter",
+    "ui_sukusute_btn_07_on": "the sort button (sliced)",
+    "ui_sukusute_icon_sort_01": "ascending",
+    "ui_sukusute_icon_sort_02": "descending",
+    "ui_sukusute_obi_card_num": "所持数",
+    "ui_sukusute_icon_frame_01_on": "the picked member's frame",
+    "ui_sukusute_base_07": "全員's check box",
+    "ui_sukusute_icon_check": "全員's tick",
+    "ui_sukusute_line_01": "the side menu's line under 全員",
+    # the close button the site's full-screen panels share (the select-ticket exchange): the profile's white disc with
+    # the gradient X, 100 × 100
+    "ui_profile_btn_close": "close (white disc, gradient X)",
+    # the game's MENU (HeadFootCanvas: HomeMenu, CommonFooter), for the gacha page's menu
+    "ui_homemenu_contentwindow_kado60": "the menu's window (sliced 80)",
+    "ui_homemenu_collection": "コレクション icon (its label drawn in)",
+    "ui_homemenu_shopicon": "ショップ icon (its label drawn in)",
+    "ui_homemenu_soundsettingicon_mini": "SubMenu: sound settings",
+    "ui_homemenu_settingicon_mini": "SubMenu: settings",
+    "ui_homemenu_etcicon_mini": "SubMenu: other (a list)",
+    "ui_footer_bg": "the footer bar (sliced: left/right 60, top 80)",
+    "ui_footer_menubtn_line": "the MENU button's lines (an X while the menu is open)",
+    "ui_footer_returnbtn": "the footer's back button",
+    "ui_footer_homebtn": "the footer's home button",
+    # the petal coin exchange (the shop's ペタルコイン交換所: PetalCoinExchangeItemScrollCell, PetalCoinExchangeLeftSectionCell,
+    # TPopupPetalExchangeItemConfirm, TPopupPetalExchangeCostHelp)
+    "ui_shop_list_obi_blue_h38": "a card's 解放Pt. band (×n, sliced)",
+    "ui_common_obi_pink_h50": "単価 band (sliced)",
+    "ui_shop_frame_choice": "the chosen member's frame",
+    "ui_common_obi_gray_h48": "解放Pt.所持数 band (sliced)",
+    "ui_common_btn_170x100_positive": "MIN / MAX",
+    "ui_common_btn_100x100_white": "− / + base",
+    "ui_common_btn_plus": "+",
+    "ui_common_btn_minus": "−",
+    "ui_profile_btn_detail": "the cost help button (?)",
+    "ui_common_icon_attention": "the limit message's icon",
+    "ui_sukusute_icon_onpu_white": "the cost help's 解放Pt.購入数 band icon (a white note)",
 }
 WITH_GRAY = {
     "ui_gacha_main_card_sphere_base", "ui_gacha_main_money_card_base", "ui_gacha_main_money_card_icon",
@@ -134,7 +175,11 @@ def main() -> None:
         manifest[name] = [w, h, b.x, b.y, b.z, b.w]
         total += len(buf.getvalue())
         print(f"{name}.webp {w}x{h}, border L{b.x:g} B{b.y:g} R{b.z:g} T{b.w:g}, {len(buf.getvalue())} bytes")
-    (args.out / "ui.json").write_text(json.dumps(dict(sorted(manifest.items())), indent=0) + "\n")
+    # merged into the ui.json already there: other branches export their own sprites into the same folder (2026-12-21: a
+    # rewrite from one SPRITES list dropped another's entries from the shared store)
+    path = args.out / "ui.json"
+    old = json.loads(path.read_text()) if path.exists() else {}
+    path.write_text(json.dumps(dict(sorted({**old, **manifest}.items())), indent=0) + "\n")
     print(f"{len(manifest)} sprites, {total / 1e3:.0f} KB -> {args.out}")
     missing = wanted - manifest.keys()
     if missing:
