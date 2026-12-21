@@ -4,7 +4,8 @@ import { assetUrl } from "../remoteAssets";
 import { cardArt, cardFrame, itemFrame, itemIcon, type GachaCard, type GachaIndex, type SelectTicket } from "./catalog";
 import { cardHover, hideCardHover } from "./CardViewer";
 import { CardCorner } from "./CardCorner";
-import { DetailEscape, styleIcon, styleOf } from "./GameExchange";
+import { styleIcon, styleOf } from "./GameExchange";
+import { useEscape } from "./escape";
 import type { GachaSave } from "./state";
 import type { Strings } from "./strings";
 import { BigButton, FOCUS, fit, JP, Label, NUM, rect, sliced, TPopup, ui, useCanvasUnit } from "./TPopup";
@@ -164,28 +165,8 @@ function CardCell({ u, series, card, owned, index, t, onDetail, onExchange }: {
   );
 }
 
-/**
- * Escape closes the top screen only (the game's Back): the card list over the ticket list, or the shop. A TPopup over
- * them (the confirm) takes its own Escape first.
- */
-function useEscape(onBack: () => void, active: boolean) {
-  const back = useRef(onBack);
-  back.current = onBack;
-  useEffect(() => {
-    if (!active) return;
-    const on = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return;
-      const dialogs = document.querySelectorAll('[role="dialog"]');
-      const top = dialogs[dialogs.length - 1];
-      if (top && !top.hasAttribute("data-select-shop")) return;
-      e.stopPropagation();
-      back.current();
-    };
-    addEventListener("keydown", on, true);
-    return () => removeEventListener("keydown", on, true);
-  }, [active]);
-}
-
+/* Escape closes the top screen only (the game's Back): the card list over the ticket list, or the shop; a TPopup or the
+   card viewer over them takes it first (escape.ts). */
 export function SelectTicketShop({ tickets, index, save, t, gachaTitle, onClose, onTake, viewer, onExchange }: {
   tickets: SelectTicket[];
   index: GachaIndex;
@@ -270,8 +251,6 @@ export function SelectTicketShop({ tickets, index, save, t, gachaTitle, onClose,
               ))}
         </div>
       </div>
-      {/* the card viewer from 詳細 closes alone (the page's Escape would close the shop under it) */}
-      {open && detailAt !== null && cards[detailAt] !== undefined && <DetailEscape onClose={() => setDetailAt(null)} />}
       {open && detailAt !== null && cards[detailAt] !== undefined &&
         viewer({
           series: cards[detailAt],

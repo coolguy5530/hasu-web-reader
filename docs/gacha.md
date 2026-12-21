@@ -70,7 +70,7 @@ which fills the screen; `backgroundClickAreaLeft/Right` switch gachas). `src/gac
   280 × 280 sphere or money-card base, the pack picture, the 「1回引く!」 title sprite, the price pill) with their pops
   (`PopId` in the price tables: 101 「毎日4時にリセット」, 201 「SR以上1枚確定」, 301 「UR1枚確定」), the paid-only
   banners' own button picture (`LimitedPaidButtonDesignType`: `image_limited_paid_gacha_button_00n`), ガチャ詳細 /
-  ガチャ履歴, the time pill (the end, Japan time; the game's exact format wasn't traced), the points row. The result: the cards in two staggered rows of five (or one at (0, 155)), each its
+  ガチャ履歴, the time pill (「{start} 〜 {end}」 and 「まで」, local time, since 2026-12-20: `GachaTopUI.SetGachaTimeText`), the points row. The result: the cards in two staggered rows of five (or one at (0, 155)), each its
   middle-vertical art in its rarity frame (`image_card_frame_small_<rarity>_<style>`: carddatas `Style`, column 8,
   picks it, as BR has only frames 02/04 and styles 2/4), NEW, the 解放Pt. and coin strips, the points before → after,
   次へ to the gift bonus, and OK / もう1回引く. The gift bonus (2026-12-19) is the game's: one icon per card where its card was (GroupGachaBonusItemMultiple, 180-unit cells, x −390 … 390, y +300 / −100; a single pull's 188 cell at the centre), each the item's `icon_item_<id>` inset 6.25 % in its rarity's `icon_itemframe_item_<r>`, its rank's `ui_gacha_icon_giftbonus_<1–6>` badge (1等–6等) over the top edge and its ×N in the sliced `ui_itemlist_base_blue` pill (GachaGiftBonusIcon.Initialize 0x4BBF68C). The items are `items.tsv` rows matched by name (47); the rank comes from the rates. The icons are read by name from the newer of the dump's two `item` atlases (the bundle index keeps the older). The screen comes
@@ -79,7 +79,9 @@ which fills the screen; `backgroundClickAreaLeft/Right` switch gachas). `src/gac
   2026-12-18 after the strip over the full-screen banner "looks terrible" there. In canvas units, scaled by height:
   the header (`title_bg` sliced, home, 「ガチャ」, the SIsCa pill, then the list and menu buttons), the time pill
   (shrunk to fit beside ガチャ詳細 / ガチャ履歴 at top 130, right 30 on a narrow screen), the 1440 × 2020 background
-  centred 70 lower, the select buttons at bottom 447, the points row (scaled down to fit a 320 px screen), and the
+  centred 70 lower, the select buttons at bottom 447, the points row (scaled down to fit a 320 px screen; with both rows, 1050318's
+exchange and prizes, the game's 170 units centred at 375 ran 13 over the buttons and 6 over the carousel on a phone, so
+since 2026-12-20 the pair is scaled into the gap between them, 6 clear of each), and the
   banner carousel (`GachaBannerCarouselView`) in its 280-high footer at bottom 16. The carousel follows the prefab:
   `cellInterval` 0.37, `scrollOffset` 0.5, a 0.3 s snap, and each cell (576 × 202) on `GachaBannerCell`'s clip at its
   place p across the view: scale 0.8 + 0.2·w, alpha 0.5 + 0.5·w with w = (1 − cos 2πp) / 2, anchored at x = p with
@@ -251,8 +253,39 @@ their prefabs (`resources.assets`; trees and tables in `.inspect-tmp/gacha156/se
   card list): the card's reveal alone (`GachaAnimation`'s `cardOnly`), then back to the ticket list. The history keeps
   it as the ticket's.
 - Texts are the client's (`TextManager..cctor`; all 1,529 `Add(key, text)` pairs resolved by
-  `.inspect-tmp/gacha156/select/texts.py`). Left out (#299): the shop scene's own footer and BGM (the gacha's top BGM
-  keeps playing), the time left, and the ticket entries in the gacha list.
+  `.inspect-tmp/gacha156/select/texts.py`). Left out: the time left (no clock here).
+
+**On the gacha screen** (#299, 2026-12-21). `GachaSceneController.SetGachaInfoList` (0x4BC5C4C) turns each
+`SelectTicketSeries` the server sent (`SelectTicketSeriesId`, `UserExchangeTicketNum`, `IsSaleSelectTicket`; dump.cs
+159771) into a `GachaInfoData` of `InfoType` 1 beside the gachas, sorted by `OrderId` with a gacha before a ticket at
+the same `OrderId` (the comparison 0x4BCC380); `InitGachaBannerCarouselView` (0x4BD9B4C) shows each entry while the time
+is between its `StartTime` and `EndTime`, a ticket with `image_selectticket_banner_<id:D7>`. For a ticket,
+`SetGachaInfoUI` (0x4BDB428) hides ガチャ詳細, ガチャ履歴, 特定商取引法, カード詳細, the points and the prize row, shows 説明
+(`ButtonGachaDescription`, 216 × 72 at (−30, −30) from the top right), and the background is
+`picture_selectticket_top_<id:D7>.usm` where `BgType` is 0 (one ticket, 4030013) or `image_selectticket_top_<id:D7>`
+(the other 52); `SetGachaTimeText` (0x4BDA2B4) returns at once for `InfoType` 1, so no time; `SetGachaButton`
+(0x4BDB724) hides the pull buttons and, while `IsSaleSelectTicket`, shows `GroupSelectGachaSalesPeriodButtons`: one
+290 × 320 `GachaSelectButtonShop` (`ui_gacha_main_money_card_base` and its title `ui_gacha_main_money_text04`,
+「セレクトチケットを購入」), which went to the shop (`OnButtonBuySelectTicket` → `ChangeScene(18)`). 説明 opened a web page
+(`OnButtonDescription`: `TPopupWebView` on `GameDefine.URL_GACHA_DESCRIPTION`). The simulator
+(`build_gacha_catalog.py` `ticket_entries` → `gacha_index.json` `tickets`; `catalog.ts` `ticketBanner`;
+`GameTicketEntry.tsx`): which tickets the server sent, and `IsSaleSelectTicket`, aren't in the dump, so all 53 are in
+the list at their masterdata dates (sorted by date like the gachas, the strip's own order; an end past 2035 counts as
+none), the filter's kind 「セレクトチケット」 picks them, and the shop button always shows and opens the exchange (where
+受け取る hands the ticket out) rather than a shop; 説明 shows the ticket's masterdata `Description` (a line or two, at
+most 67 characters; its `\n` a line break) in the game's white popup, as the rates are drawn from the data. A ticket's entry has no page of its
+own (the share pages are the gachas'): its address is `gacha.html?g=<id>`.
+
+**The exchange's sound and footer.** The shop (scene 18) isn't one of `BgmPlayManager.PlaySceneChange`'s (0x4CA423C)
+keep or Grand Prix scenes, so it plays `PlayHome`: `GameDefine.GetHomeBGM` (0x3F1B230) takes the `homebgms` row whose
+period holds the time (24 rows to 2029, four seasons; where a season's row starts at 15:00 UTC and the one before it
+ends at 20:59:59 the first in the table's order wins, as LINQ's FirstOrDefault takes it: 3010011/12 spring, 21/22 summer, 31/32 autumn, 41/42 winter) and
+its daytime cue from 06:00 to 17:59 local time, else its nighttime one (`bgm_home_<id:D7>`; `HomeBgmsRecord`). The
+exchange plays the same (`catalog.ts` `homeBgmNow` on `gacha_index.json`'s `homeBgm`; the eight cues exported by
+`export_gacha_sound.py` at their sheets' AcbVolume 0.25 with their loops). Its footer: the shop's `FooterBanner` is a
+`ShopMenuBannerCell` (1600 × 200) that `TPopupShopItemLayer.SetShopFooterBannerImage` (0x4108538) fills from
+`shopbanners` rows of the shop's id in their period; shop 7001 has none (the table's four rows are shops 1001 and 4001),
+so the game hid it, and so does the simulator.
 
 ## Art
 
@@ -265,6 +298,21 @@ cards in the rates, 24.9 MB). The card id is the series' first card (catalog `c`
 card list, the card page's strip and the viewer's thumbnail show it, as the game's list shows a card at its training
 stage (and the corner's AP is the last stage's); the result, the top screen and the exchange keep the untrained art,
 which is what a pull gives. 549, 48 MB, uploaded 2026-12-19. A few are the game's own sideways crops of a landscape art (1011501).
+
+**Sheets for the result's small sprites** (2026-12-20, fewer requests a pull): the CardView corner's AP digits come
+from each mood's whole TMP sprite sheet, as the game keeps them (`skill/ap_<mood>.webp`, 480 × 48: digit d at x = 48 d,
+checked against `spriteasset_card_view_num_card_ap_<mood>`'s glyph table; `export_gacha_art.py --set apsheet`), and the
+gift bonus's four rarity frames and six rank badges from one sheet (`item/gift_sheet.webp`, 1036 × 364, frames 256 × 256
+along the top, badges 140 × 104 under them, 4 px of clear between cells; `--set giftsheet`); `src/gacha/sheets.ts` draws each as a CSS background at
+its place. The single files (`skill/ap_<mood>_<d>.webp`, `item/frame_<r>.webp`, `item/grade_<g>.webp`) stay for pages
+that haven't updated and the select tickets' list. The same seeded 10-pull on banner 1050401 (dev server, 390 × 844,
+PR #345): 220 requests and 8.08 MB before, 195 and 7.94 MB after; the result's small files 15 → 4 (the sheets weigh 85 KB
+against the singles' 62 KB, as they hold every digit, frame and badge), and one full art fewer for its one movie card.
+
+**Escape** (the game's Back) goes through one stack for every gacha popup and screen (`src/gacha/escape.ts`,
+2026-12-20; three ways before): a press closes only the most recently opened popup, the card viewer over a list or a
+result included, and the page's own "close the dialog" is a base entry below every popup; a dialog outside the app's
+root (the beta's feedback form) keeps its own Escape.
 
 ## Shared links
 
@@ -391,7 +439,16 @@ column, inside the safe area; the UR movie (720 × 1280) takes the column's widt
 background (`image_gacha_effect_bg`, black where it has none) filling the rest. The result's sky fills the screen,
 the cards centred in a 1080-unit column (fitted by width on a phone, by height on a wider screen) and the ten-pull's
 buttons at the bottom of the screen. The card face is the game's `CardFullFocusView3d` (2026-12-19; `src/gacha/anim/cardFocus.ts`): the
-card's first card's full art (`card-full/<card id>`, the 1728 × 1120 `image_card_full` written 1280 wide) under a
+card's first card's full art (`image_card_full`, 1728 × 1120 for all but 15 gacha cards; since 2026-12-20 the R and SR
+cards, the 193 whose face the pull shows, load only the part the card shape can show, `card-face/<card id>.webp` at the
+game's resolution, about 741 × 1012 px: the catalog's `fb`, from `build_gacha_catalog.py face_box`, which maps the card
+back's rectangle through the card's focus, plus 8 px; the clips move `card_open_front`, which carries the mask and the
+art together, and only switch the art on and off, so that region is all the pull ever shows. Drawn with its pivot at
+the whole art's centre, it lands where the whole art would. 106 KB a card on average against 102 KB for the 1280-wide
+whole art the pull loaded before (21.0 MB for the 193), at 1.35 × its pixels across, which a phone at 3 × and a
+desktop at 2 × had been upscaling; a 1728-wide whole art would be about 157 KB. Three face cards' art isn't 1728 × 1120
+(SR 1033411: 1724 × 1120; SR 1042405, 1043406: 1730 × 1122; `scripts/gacha_face_rects.json`, the catalog's `fs`), and
+their fit and box use their own size, as Apply does; a crop that fails to load falls back to the whole art; the other cards keep `card-full/<card id>`, written 1280 wide) under a
 SpriteMask of the card back (`image_gacha_card_back`, alpha cutoff 0.2; a stencil in three.js), over a black fill of
 the same shape. `CardAnimationPlayer`'s PlayInternalAsync (0x4BF45B8) sets the card back, the front, `SetMaskSprite`
 (0x4B14C64) with the card back, then `SetFocus` (0x4B14FDC) with the card's `CardCoordinatesRecord` (13,477 rows: per
@@ -432,6 +489,23 @@ SR's 18; LR streamers, pattern and backdrop textures), their own card-open burst
 `out_lr`), card back in the pack's ring (`card_set_back_sprite_lr`) and frames (`image_card_frame_small_07_*`), and get
 movies for all 9.
 
+An LR pull checked against footage on 2026-12-20 (`youtube.com/watch?v=mq9a6MjE15s` at 19:42, found by the user: a 10-pull
+on 1050320 102ND LEGENDARY COLLECTION -Shades of Stars- whose first card is the LR 1022702 Sparkly Spot/102, 夕霧綴理,
+DOLLCHESTRA). The same pull forced in the simulator (the slot draws pinned through `crypto.getRandomValues`; the
+scripts and frames are local scratch in `.inspect-tmp/gacha156/lr-verify/`, not committed) plays the same sequence: the
+pack tears into a cyan flash, the LR card-open burst (cyan and yellow panels in a ring on white), the card back on dark
+with pink petals, the black screen with the DOLLCHESTRA logo, then the get movie, its frames matching ours at
+real-time speed, and no card info over it (1022702's `CardInfoDisplayStartTimeSeconds` is 70.5 s into the movie; the
+footage taps on about 30 s into it); then R cards on pale blue, SR on warm orange, and the result. Timed from the
+cyan flash, game / ours: the formed burst ring ≤ +1.6 s / +2.4 s, the card back +3.7 / +3.4, the logo fully on
+≤ +6.6 / +7.0 (ours after a black stretch the footage's held frame can't show or rule out), the movie about +10.8 by
+frame matching / +11.3 (the start voice, 5.0 s from the marker at 2.833 s, ends the cut-in). The footage holds each
+frame for 1.5–3 s and two of its times are only upper bounds, so the check can't rule out ours being up to about a
+second late around the burst and the logo; but the card back comes earlier in ours, and our cut-in plays the game's
+own timeline clips with the voice timing the BR check confirmed, so no cause for a lag was found. Its card back and
+burst look larger only because its phone is taller than the cropped recording (at 390 × 844, about 9:19.5, ours
+matches their size and place). Its soundtrack doesn't carry the card's voices clearly enough to time them.
+
 **The home menu's gacha button** (researched 2026-12-19; the front page's "Gacha" section, `src/home/gacha.tsx`, beta
 only for now). The game's gacha entry wasn't on the home screen itself (level16's `HomeTopPanel` has an inactive
 `Banners` carousel no code points at) but in the menu that opens from the footer (`HeadFootCanvas > SafeArea > Footer
@@ -462,10 +536,12 @@ times, unlike the strip's April-to-March dividers).
 `.inspect-tmp/gacha156/pjsk-loading.md`), which never downloads during a pull, and Link! Like!'s, which fetches the
 result cards' art after the purchase, before the animation: the animation's code and shared files (the scene, its
 particles, the sprites' sizes, the sound list, the card back) load when the browser is idle once the page is up; the
-banner's pack sprites when its confirm opens; every pulled card's art and info plate, and a UR / LR card's cut-in
+banner's pack sprites when its confirm opens; every pulled card's info plate and, for a card that turns its face up
+(one without a get movie; since 2026-12-20 a movie card's full art isn't loaded at all, its front gets the card back),
+its full art, and a UR / LR card's cut-in
 background, unit logo and get movies (intro and loop, downloaded whole and played from memory as blob URLs), plus the SEs, the cards' voices and the start and result BGMs when the sound is on, and (since 2026-12-20: the result
 sat on its loading pill while it fetched them) the result screen's files: each card's portrait art, frame, skill icon
-and AP digits, its gift's icon, frame and rank badge, and the screen's sprites, all before the pull starts (`loadPull`, since 2026-12-19 at the user's request: as Link! Like! downloads the result's files right after the purchase, before the animation), behind the white loading screen and its pill. Measured on a production build at 4 Mbps: a single pull ready in 3.5 s, a 10-pull with a UR in 12.8 s, and no wait during the pull after that. The SEs and the pulled cards' voices are fetched at the same time. A movie that won't load
+and its mood's AP digit sheet, its gift's icon and the gift sheet (frames and rank badges), and the screen's sprites, all before the pull starts (`loadPull`, since 2026-12-19 at the user's request: as Link! Like! downloads the result's files right after the purchase, before the animation), behind the white loading screen and its pill. Measured on a production build at 4 Mbps: a single pull ready in 3.5 s, a 10-pull with a UR in 12.8 s, and no wait during the pull after that. The SEs and the pulled cards' voices are fetched at the same time. A movie that won't load
 doesn't stall the pull: a failed intro counts as ended, a failed loop leaves the scene showing; a missing voice is
 silence on the same timing. Measured 2026-12-18 on the dev server: the pack's 22 files before the pull, the ten cards'
 files 35 ms after it, a UR intro 53 ms after it.

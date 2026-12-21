@@ -53,7 +53,10 @@ def labels(set_name: str) -> list[tuple[str, str]]:
     """(raw label, output path under gacha/ without the extension)."""
     if set_name == "top":
         index = json.loads(INDEX.read_text())
-        return [(f"picture_gacha_top_{b['id']}.usm", f"top-movie/{b['id']}") for b in index["banners"] if b["bg"] == 0]
+        # and the select tickets' entries whose BgType is 0 (SelectTicketSeriesRecord.GetSelectTicketTopAnimeAddress,
+        # picture_selectticket_top_<id:D7>.usm; 4030013), in the same folder: no ticket id is a gacha id
+        return [(f"picture_gacha_top_{b['id']}.usm", f"top-movie/{b['id']}") for b in index["banners"] if b["bg"] == 0] + [
+            (f"picture_selectticket_top_{t['id']:07d}.usm", f"top-movie/{t['id']}") for t in index.get("tickets", []) if t["bg"] == 0]
     if set_name == "urhome":
         # picture_ur_home_<card id>.usm: a card's art animated as the game's home screen shows it, a 4 s loop, for its
         # first card (before training) and the one after (…1); every one in the catalog

@@ -3,6 +3,7 @@ import { ArrowLeft, ChevronLeft, ChevronRight, Expand, Pause, Play, RotateCw, Sp
 import { assetUrl } from "../remoteAssets";
 import { GameRange } from "../components/GameRange";
 import { MemberBadge } from "../components/MemberBadge";
+import { useEscape } from "./escape";
 import type { GachaIndex } from "./catalog";
 import { NAMES_EN } from "./listState";
 import { CardCorner } from "./CardCorner";
@@ -116,6 +117,7 @@ export function CardPage({ series, cards, index, lang, save, list, onBack, onOpe
   const [after, setAfter] = useState(false);
   const [media, setMedia] = useState<MediaKind>("art");
   const [zoom, setZoom] = useState(false);
+  useEscape(() => setZoom(false), zoom);
   const [stageIdx, setStageIdx] = useState(-1);
   const [level, setLevel] = useState(0);
   const [mode, setMode] = useState<"sis" | "rg">("sis");
@@ -158,10 +160,7 @@ export function CardPage({ series, cards, index, lang, save, list, onBack, onOpe
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.altKey || e.metaKey || e.ctrlKey || (e.target as HTMLElement)?.closest("input, textarea, [role=slider]")) return;
-      if (zoom) {
-        if (e.key === "Escape") setZoom(false);
-        return;
-      }
+      if (zoom) return;
       if (e.key === "ArrowLeft" && prev) onOpen(prev);
       else if (e.key === "ArrowRight" && next) onOpen(next);
     };

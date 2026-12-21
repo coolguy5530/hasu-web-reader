@@ -40,10 +40,13 @@ export function loadKind(url: string): LoadKind | null {
   if (/\/gacha\/ur-get(-sm)?\//.test(p)) return "movie-ur";
   if (/\/gacha\/top-movie(-sm)?\//.test(p)) return "movie-top";
   if (/\/gacha\/top\//.test(p)) return "top";
+  // the select tickets' entries on the top screen: their banners and stills
+  if (/\/gacha\/ticket\/top\//.test(p)) return "top";
+  if (/\/gacha\/ticket\/banner\//.test(p)) return "banner";
   if (/\/gacha\/anim\/(scene|particles)\.json|\/gacha\/anim-art\/anim-art\.json|\/gacha\/sound\.json/.test(p)) return "anim";
   if (/\/gacha\/(anim|anim-art)\//.test(p)) return "tex";
   if (/\/gacha\/pack\//.test(p)) return "pack";
-  if (/\/gacha\/(card|card-full|frame|skill|icon)\//.test(p)) return "card";
+  if (/\/gacha\/(card|card-full|card-face|frame|skill|icon)\//.test(p)) return "card";
   if (/\/gacha\/item\//.test(p)) return "item";
   if (/\/gacha\/(banner|launcher)\//.test(p)) return "banner";
   if (/\/gacha\/(ui|pop)\//.test(p)) return "ui";

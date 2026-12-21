@@ -4,6 +4,7 @@ import { assetUrl } from "../remoteAssets";
 import { bannerArt, type GachaBanner, type GachaDetail } from "./catalog";
 import { topMedia } from "./movieVariant";
 import { HeaderPill, PointsRoot, pointsRootHeight, SelectButton, TimePill, TopButton, type SelectButtonProps } from "./GameTop";
+import { ShopButton } from "./GameTicketEntry";
 import { gachaSound, useSoundOn } from "./sound";
 import { NOW_LOADING, useLoadingTask } from "./loading";
 import { trackMedia } from "./telemetry";
@@ -42,7 +43,7 @@ export interface PhoneTopProps {
   buttons: { props: SelectButtonProps; cost: HistoryEntry["cost"] }[];
   onSelect: (id: number) => void;
   onButton: (i: number) => void;
-  onOpen: (kind: "rates" | "history" | "exchange" | "prizes" | "menu") => void;
+  onOpen: (kind: "rates" | "history" | "exchange" | "prizes" | "menu" | "select" | "ticketDesc") => void;
   onList: () => void;
 }
 
@@ -62,7 +63,7 @@ export function PhoneTop({ banners, banner, detail, save, t, u, buttons, onSelec
     // its own stacking context: the carousel's cells order themselves with z-index, under the list drawer
     <div className="absolute inset-0 isolate overflow-hidden bg-black">
       {/* GachaTopBackground: the movie (the featured cards' art in turn) or the still */}
-      <img src={assetUrl(bannerArt(banner.id))} alt="" aria-hidden className="absolute inset-0 h-full w-full scale-110 object-cover opacity-50 blur-2xl" />
+      <img src={assetUrl(bannerArt(banner.id, !!banner.select))} alt="" aria-hidden className="absolute inset-0 h-full w-full scale-110 object-cover opacity-50 blur-2xl" />
       {media.kind === "movie" ? (
         <video key={src} src={src} muted autoPlay loop playsInline onCanPlay={() => (track.shown(), setReady(src))} onError={track.failed} className={bg} style={bgBox} />
       ) : (
@@ -97,13 +98,22 @@ export function PhoneTop({ banners, banner, detail, save, t, u, buttons, onSelec
         </div>
 
         {/* Body/Top: the time pill, ガチャ詳細 / ガチャ履歴 */}
-        <div className="absolute" style={{ left: 30 * u, top: `calc(env(safe-area-inset-top) + ${139 * u}px)` }}>
-          {/* 495 wide in the game's 1080-unit canvas; a phone narrower than 9:16 has less room before the buttons */}
-          <TimePill u={u} banner={banner} t={t} width={Math.min(495, canvasW - 30 - 464 - 20)} />
-        </div>
+        {/* a select ticket's entry: no time (SetGachaTimeText returns for InfoType 1) and 説明 alone (SetGachaInfoUI) */}
+        {!banner.select && (
+          <div className="absolute" style={{ left: 30 * u, top: `calc(env(safe-area-inset-top) + ${139 * u}px)` }}>
+            {/* 495 wide in the game's 1080-unit canvas; a phone narrower than 9:16 has less room before the buttons */}
+            <TimePill u={u} banner={banner} t={t} width={Math.min(495, canvasW - 30 - 464 - 20)} />
+          </div>
+        )}
         <div className="absolute flex" style={{ right: 30 * u, top: `calc(env(safe-area-inset-top) + ${130 * u}px)`, gap: 4 * u }}>
-          <TopButton u={u} onClick={() => onOpen("rates")} disabled={!detail}>{t.ratesGame}</TopButton>
-          <TopButton u={u} onClick={() => onOpen("history")}>{t.history}</TopButton>
+          {banner.select ? (
+            <TopButton u={u} w={216} onClick={() => onOpen("ticketDesc")}>{t.ticketDesc}</TopButton>
+          ) : (
+            <>
+              <TopButton u={u} onClick={() => onOpen("rates")} disabled={!detail}>{t.ratesGame}</TopButton>
+              <TopButton u={u} onClick={() => onOpen("history")}>{t.history}</TopButton>
+            </>
+          )}
         </div>
       </div>
 
@@ -111,9 +121,12 @@ export function PhoneTop({ banners, banner, detail, save, t, u, buttons, onSelec
         <div className="relative" style={{ height: 1000 * u }}>
           {/* GroupNormalGachaButtons: 880 × 320, bottom at 447 */}
           <div className="absolute inset-x-0 flex justify-center" style={{ bottom: 447 * u }}>
-            {buttons.map((b, i) => (
-              <SelectButton key={b.props.kind} u={u} b={b.props} t={t} disabled={!detail} onClick={() => onButton(i)} />
-            ))}
+            {banner.select ? (
+              // GroupSelectGachaSalesPeriodButtons in place of the pull buttons (GameTicketEntry.tsx)
+              <ShopButton u={u} t={t} onClick={() => onOpen("select")} />
+            ) : (
+              buttons.map((b, i) => <SelectButton key={b.props.kind} u={u} b={b.props} t={t} disabled={!detail} onClick={() => onButton(i)} />)
+            )}
           </div>
           {/* PointsRoot: centred at 375 (320 + 55) with 150 of padding on the right, so the 600-wide row's centre is at
               (width − 150) / 2 and its button (371) is centred 150 past its right end. A canvas narrower than the game's
@@ -122,10 +135,17 @@ export function PhoneTop({ banners, banner, detail, save, t, u, buttons, onSelec
             // the rows and their buttons as PointsRow draws them: 600 + 371, the button overlapping by 2%; with both an
             // exchange and prizes, two rows (PointsRoot), still centred at 375
             const total = 600 + 371 - 19;
-            const k = Math.min(1, (canvasW - 20) / total);
+            const h = pointsRootHeight(banner);
+            // between the pull buttons (bottom at 447) and the carousel (top at 296), 6 clear of each: two rows (170)
+            // centred at 375, as the game has them, ran over both on a phone (1050318, 2026-12-20), so where the pair
+            // doesn't fit it's scaled to the gap and kept inside it; one row fits as the game places it
+            const ceil = 447 - 6;
+            const floor = 296 + 6;
+            const k = Math.min(1, (canvasW - 20) / total, (ceil - floor) / h);
+            const centre = Math.min(Math.max(375, floor + (h * k) / 2), ceil - (h * k) / 2);
             const left = Math.min(Math.max(10, (canvasW - 150) / 2 - 300 * k), canvasW - 10 - total * k);
             return (
-              <div className="absolute" style={{ bottom: (375 - (pointsRootHeight(banner) / 2) * k) * u, left: left * u, transform: `scale(${k})`, transformOrigin: "0 100%" }}>
+              <div className="absolute" style={{ bottom: (centre - (h / 2) * k) * u, left: left * u, transform: `scale(${k})`, transformOrigin: "0 100%" }}>
                 <PointsRoot u={u} banner={banner} detail={detail} save={save} t={t} onOpen={onOpen} />
               </div>
             );
@@ -248,7 +268,7 @@ function Carousel({ banners, banner, u, onSelect, t }: { banners: GachaBanner[];
                 zIndex: Math.round(100 - Math.abs(i - pos) * 10),
               }}
             >
-              <img src={assetUrl(bannerArt(b.id))} alt="" draggable={false} className="h-full w-full" />
+              <img src={assetUrl(bannerArt(b.id, !!b.select))} alt="" draggable={false} className="h-full w-full" />
             </button>
           );
         })}
