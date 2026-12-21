@@ -270,7 +270,7 @@ export class SystemSim {
   /** The timeline's values for this step (VenueEffects sets them before each step), or null. */
   mods: SimMods | null = null;
   /** This step's curves with the mods in (step() works them out once). */
-  private cur!: { rate: MinMax; life: MinMax; gravity: MinMax; noise: MinMax | null; shapePos: V3 | null };
+  private cur!: { base: boolean; rate: MinMax; life: MinMax; gravity: MinMax; noise: MinMax | null; shapePos: V3 | null };
   /** seconds since Play() */
   time = 0;
   private rand: () => number;
@@ -325,7 +325,8 @@ export class SystemSim {
     this.reset();
   }
 
-  reset() {
+  /** Back to Play(); `prewarm` false skips the prewarm (a caller about to play a whole lifetime in anyway). */
+  reset(prewarm = true) {
     this.particles = [];
     this.time = 0;
     this.rand = rng(this.seed);
@@ -333,7 +334,7 @@ export class SystemSim {
     this.rateAcc = 0;
     this.bursts = this.sys.emission.bursts.map(() => 0);
     this.loops = 0;
-    if (this.sys.prewarm && this.sys.looping) {
+    if (prewarm && this.sys.prewarm && this.sys.looping) {
       // Prewarm: start as if a whole cycle had already played
       const d = this.delay;
       this.delay = 0;
@@ -379,7 +380,9 @@ export class SystemSim {
 
   private applyMods() {
     const s = this.sys, m = this.mods;
+    if (!m && this.cur?.base) return; // no track values: the system's own curves, worked out once
     this.cur = {
+      base: !m,
       rate: modded(s.emission.rate, m, "EmissionModule.rateOverTime"),
       life: modded(s.life, m, "InitialModule.startLifetime"),
       gravity: modded(s.gravity, m, "InitialModule.gravityModifier"),

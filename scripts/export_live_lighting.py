@@ -323,7 +323,10 @@ class TimelineReader:
             ct = clip.read_typetree()
             bindings = ct["m_ClipBindingConstant"]["genericBindings"]
             if not any(b["typeID"] == PARTICLE_TYPE_ID for b in bindings):
-                return None
+                continue
+            if any(b["typeID"] == 4 for b in bindings):  # a Transform binding takes several curves: values[k] would slip
+                self.notes.append(f"{tt.get('m_Name')}: a particle clip also binds a Transform, skipped")
+                continue
             times, values, _ = UA.decode_clip(ct)
             props = {}
             for k, b in enumerate(bindings):
@@ -354,6 +357,12 @@ class TimelineReader:
                 "mixIn": blend_in if blend_in > 0 else max(c.get("m_EaseInDuration", 0.0), 0.0),
                 "mixOut": blend_out if blend_out > 0 else max(c.get("m_EaseOutDuration", 0.0), 0.0),
                 "pre": c.get("m_PreExtrapolationMode", 0), "post": c.get("m_PostExtrapolationMode", 0)})
+        if not clips:
+            inf = self.get(tt.get("m_InfiniteClip") or {})
+            if inf is not None and any(b["typeID"] == PARTICLE_TYPE_ID for b in
+                                       inf.read_typetree()["m_ClipBindingConstant"]["genericBindings"]):
+                self.notes.append(f"{tt.get('m_Name')}: particle keys recorded on the track (infinite clip), not read")
+            return None
         out = [[s0, s1, mi, mo, h0, h1, v] for (s0, s1, mi, mo, h0, h1), v in hold_spans(clips, offset, begin, end)]
         return {"path": tt.get("m_Name"), "clips": out} if out else None
 
@@ -406,13 +415,12 @@ def hold_spans(clips: list[dict], offset: float, begin: float, end: float) -> li
 
 
 PARTICLE_TYPE_ID = 198  # ParticleSystem
-# the module values the snow's tracks animate, by the generic binding's attribute (CRC32 of the property path)
+# the module values the snow's tracks animate, by the generic binding's attribute (CRC32 of the property path).
+# VelocityModule.speedModifier is exported but not played (particles.ts has no speed modifier yet).
 PARTICLE_PROPS = {zlib.crc32(n.encode()): n for n in (
     "EmissionModule.rateOverTime.scalar", "InitialModule.startLifetime.scalar", "InitialModule.startLifetime.minScalar",
-    "InitialModule.gravityModifier.scalar", "InitialModule.gravityModifier.minScalar", "InitialModule.startSpeed.scalar",
-    "InitialModule.startSpeed.minScalar", "InitialModule.startSize.scalar", "InitialModule.startSize.minScalar",
-    "NoiseModule.strength.scalar", "VelocityModule.speedModifier.scalar", "ShapeModule.m_Position.x", "ShapeModule.m_Position.y",
-    "ShapeModule.m_Position.z")}
+    "InitialModule.gravityModifier.scalar", "InitialModule.gravityModifier.minScalar", "NoiseModule.strength.scalar",
+    "VelocityModule.speedModifier.scalar", "ShapeModule.m_Position.x", "ShapeModule.m_Position.y", "ShapeModule.m_Position.z")}
 PROBE_TYPE_ID = 215  # ReflectionProbe
 PROBE_RATE = 30.0  # samples per second of a probe clip that fades within itself
 PROBE_INTENSITY = zlib.crc32(b"m_IntensityMultiplier")  # generic binding attribute = CRC32 of the property path

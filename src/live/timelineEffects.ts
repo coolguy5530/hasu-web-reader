@@ -446,10 +446,11 @@ export class VenueEffects {
    * shows then was born in that time), not carried on like the other prewarmed ones.
    */
   setParticleTracks(paths: Set<string>, values: (path: string, t: number) => SimMods | null) {
+    const first = !this.values;
     this.tracked = paths;
     this.values = values;
-    // played in again with the values (they may come after the system started without them)
-    for (const p of this.playing) if (paths.has(p.sys.path)) p.base = NaN;
+    // the first time: played in again with the values (they may come after the system started without them)
+    if (first) for (const p of this.playing) if (paths.has(p.sys.path)) p.base = NaN;
   }
 
   private texture(name: string): THREE.Texture {
@@ -486,7 +487,7 @@ export class VenueEffects {
         // its state depends on the values of the last lifetime: from there, prewarmed with the values then
         p.base = Math.max(origin, t - p.warm);
         p.sim.mods = tracked(p.sys.path, p.base);
-        p.sim.reset();
+        p.sim.reset(false); // the play-in covers a whole lifetime: a prewarm would be gone by t
         p.steps = 0;
       } else if (seek && p.prewarmed) {
         // steady from its first frame: carry on from here (re-prewarming would stall a frame on every seek)
