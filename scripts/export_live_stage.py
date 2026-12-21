@@ -376,8 +376,11 @@ class StageExporter:
         self.out.save(glb)
         # the textures as lossless WebP, the same pixels 36% smaller (glb_webp_textures.py, checked pixel for pixel)
         from glb_webp_textures import convert
-        _, before, after, n = convert(str(glb), str(glb))
-        self.notes.append(f"{n} textures as lossless WebP: {before / 1e6:.1f} -> {after / 1e6:.1f} MB")
+        try:
+            _, before, after, n = convert(str(glb), str(glb))
+            self.notes.append(f"{n} textures as lossless WebP: {before / 1e6:.1f} -> {after / 1e6:.1f} MB")
+        except Exception as ex:  # noqa: BLE001  (the PNG GLB stays; the export goes on)
+            self.notes.append(f"textures left as PNG: the WebP conversion failed ({ex})")
         report = {"stage": self.stage, "nodes": len(nodes), "materials": len(g.materials), "textures": len(g.textures),
                   "stats": dict(self.stats), "notes": self.notes}
         rep = out_dir / f"{self.stage}_report.json"

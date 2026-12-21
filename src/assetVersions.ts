@@ -1785,7 +1785,7 @@ export const ASSET_VERSIONS: Record<string, string> = {
   "live/prop/3d_prop_106": "46bdc5b1",
   "live/screen": "bde98f18",
   "live/shadow": "24f48f43",
-  "live/stage": "ee1a5c7d",
+  "live/stage": "455ca4dc",
   "live/stage-fx": "281277dd",
   "live/stage-fx/3d_stage_01": "ea6480a9",
   "live/stage-fx/3d_stage_02": "7c148fd9",

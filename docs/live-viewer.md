@@ -867,7 +867,11 @@ at the ±0.35 rad clamp and the eyes looked to one side). The live timelines fro
   the props; `scripts/glb_webp_textures.py`, which the exporter runs on its output and which checks every texture's
   pixels against the PNG): the same pixels 36% smaller. The 35 venues were converted on 2026-12-21 (826 textures, all
   8-bit RGBA without colour or gamma chunks; 543 → 352 MB over the wire, stage 39 24.4 → 15.3 MB). The reflection probes'
-  faces stay images loaded by index (`loadImageSource`), whatever their format.
+  faces stay images loaded by index (`loadImageSource`), whatever their format. `EXT_texture_webp` is required (no PNG
+  fallback); a 16-bit PNG or one with gAMA/iCCP/sRGB/cHRM would stay PNG. `export_live_timed.py` converts its timed props'
+  GLB the same way. Checked in iPhone Safari (iOS 27 simulator): stage 39's and 23's 94 textures uploaded to WebGL from
+  an `<img>` as three does, PNG against WebP, 297.7 MB of pixels read back in both colour-conversion modes, 0 bytes differ
+  (5.86 M partly transparent pixels among them).
 - **Two stage dressings in one scene** (`src/live/venueSets.ts`). `3d_stage_30` (the dome: 決勝大会プレーオフ
   and its エキシビション) holds `Sc_bg030_AkibaDome` (the show) and `Sc_bg030_AkibaDome_AfterMC` (the post-show
   talk: bare truss, metal stairs, flight cases, a plain floor), both active in the prefab with only a Transform.

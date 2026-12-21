@@ -402,7 +402,8 @@ go-ahead (a worker architecture).
   - **Venue textures as lossless WebP** (2026-12-21; live-viewer.md, "Live venue"): the 35 venues' 826 embedded PNGs as
     lossless WebP and the GLBs Brotli-encoded, 543 → 352 MB over the wire; fes-20260330's venue 24.4 → 15.3 MB, fes-20251031's
     18.8 → 12.0. Every texture decodes to the PNG's pixels; frames from both builds' paths (iPhone: TextureLoader's <img>,
-    desktop: ImageBitmapLoader) at 1100 and 2852 s differ by 1–12 px of 0.9–3 M, as two runs of the same files do.
+    desktop: ImageBitmapLoader) at 1100 and 2852 s differ by 1–12 px of 0.9–3 M, as two runs of the same files do, and iPhone
+    Safari's WebKit decodes all 94 textures of stages 39 and 23 to the same pixels (WebGL readback, iOS 27 simulator).
   - **Chunks gzip-encoded in the bucket** (#302, 2026-12-20; asset-server.md, "Downloading"): the same first visit
     downloads 6.9 MB of chunks instead of 16.5 (55.9 MB in all instead of 65.7), the song's first pass 9.2 MB of chunks
     instead of 21.9; what's stored doesn't change (the copies were gzipped already).

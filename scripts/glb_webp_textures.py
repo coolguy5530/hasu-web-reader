@@ -1,6 +1,6 @@
 # /// script
 # requires-python = ">=3.11"
-# dependencies = ["pygltflib", "pillow", "numpy", "brotli"]
+# dependencies = ["pygltflib", "pillow", "numpy", "brotli"]  # (brotli: glb_brotli.decode_glb)
 # ///
 """A venue GLB's PNG textures as lossless WebP (EXT_texture_webp), the same pixels in a smaller file.
 
@@ -12,15 +12,15 @@ chunks, about 60% of each GLB (stage 39: 19.4 of 32.9 MB), and PNG barely compre
 (stage 39, 2026-12-21). The props and items already embed WebP this way (export_costume.py), and three's GLTFLoader reads it.
 
 Each converted texture is decoded again and compared with the PNG, pixel for pixel (RGBA), before it's kept; a texture
-WebP doesn't make smaller stays PNG. Every other buffer view comes through byte for byte, and image indices don't move (the
+WebP doesn't make smaller stays PNG, and so does one that isn't a plain 8-bit PNG (16-bit, or with gAMA/iCCP/sRGB/cHRM, which
+a browser would colour-manage). Every other buffer view comes through byte for byte, and image indices don't move (the
 reflection probes' faces load images by index: LiveStage.ts). A texture whose image became WebP names it under
-`extensions.EXT_texture_webp.source`, as the props do. Input may be stored Brotli- or gzip-encoded (the bucket's encodings);
+`extensions.EXT_texture_webp.source`, as the props do, and the extension is required (no PNG fallback). Input may be stored Brotli- or gzip-encoded (the bucket's encodings);
 the output is a plain GLB (upload_assets_gcs.sh Brotli-encodes it).
 """
 
 from __future__ import annotations
 
-import gzip
 import io
 import json
 import struct
@@ -28,25 +28,40 @@ import sys
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
-import brotli
 import numpy as np
 from PIL import Image
 from pygltflib import GLTF2
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from glb_brotli import decode_glb as plain_glb  # noqa: E402  (the bucket's encodings, one definition)
+
 EXT = "EXT_texture_webp"
+# chunks that make a browser colour-manage a PNG (the iPhone path decodes it through an <img>): a WebP without them would
+# be shown differently, so such a PNG stays PNG
+COLOUR_CHUNKS = (b"gAMA", b"iCCP", b"sRGB", b"cHRM")
 
 
-def plain_glb(data: bytes) -> bytes:
-    if data[:4] == b"glTF":
-        return data
-    return gzip.decompress(data) if data[:2] == b"\x1f\x8b" else brotli.decompress(data)
+def plain_png(png: bytes) -> bool:
+    """An 8-bit RGB or RGBA PNG without colour chunks: what WebP holds exactly and every browser shows the same."""
+    if png[:8] != b"\x89PNG\r\n\x1a\n" or png[24] != 8 or png[25] not in (2, 6):  # IHDR bit depth, colour type
+        return False
+    p = 8
+    while p + 8 <= len(png):
+        n, kind = struct.unpack(">I", png[p:p + 4])[0], png[p + 4:p + 8]
+        if kind in COLOUR_CHUNKS:
+            return False
+        if kind == b"IDAT":  # (colour chunks come before the image data)
+            return True
+        p += 12 + n
+    return False
 
 
 def to_webp(png: bytes) -> bytes | None:
-    """Lossless WebP with exactly the PNG's RGBA pixels, or None when it isn't smaller (or isn't 8-bit RGBA/RGB)."""
-    im = Image.open(io.BytesIO(png))
-    if im.mode not in ("RGBA", "RGB"):
+    """Lossless WebP with exactly the PNG's RGBA pixels, or None when it isn't smaller or isn't a plain 8-bit PNG
+    (16-bit ones Pillow would read as 8-bit, so a comparison couldn't catch the loss)."""
+    if not plain_png(png):
         return None
+    im = Image.open(io.BytesIO(png))
     out = io.BytesIO()
     im.save(out, format="WEBP", lossless=True, quality=100, method=6, exact=True)
     webp = out.getvalue()
@@ -60,6 +75,10 @@ def to_webp(png: bytes) -> bytes | None:
 def convert(src: str, dst: str) -> tuple[str, int, int, int]:
     raw = plain_glb(Path(src).read_bytes())
     g = GLTF2.load_from_bytes(raw)
+    # (one embedded buffer, as the exporters write: a GLB with others or with images by URI is left as it is)
+    if len(g.buffers) != 1 or g.buffers[0].uri or any(v.buffer != 0 for v in g.bufferViews):
+        Path(dst).write_bytes(raw)
+        return src, len(raw), len(raw), 0
     blob = g.binary_blob()
     views = g.bufferViews
     view_bytes = [blob[(v.byteOffset or 0):(v.byteOffset or 0) + v.byteLength] for v in views]
@@ -89,8 +108,10 @@ def convert(src: str, dst: str) -> tuple[str, int, int, int]:
         if t.source in converted:
             t.extensions = {**(t.extensions or {}), EXT: {"source": t.source}}
             t.source = None
-    if EXT not in (g.extensionsUsed or []):
-        g.extensionsUsed = [*(g.extensionsUsed or []), EXT]
+    # required too: these textures have no PNG fallback (a browser without WebP is told so rather than failing on them)
+    for k in ("extensionsUsed", "extensionsRequired"):
+        if EXT not in (getattr(g, k) or []):
+            setattr(g, k, [*(getattr(g, k) or []), EXT])
     data = b"".join(g.save_to_bytes())
     check(raw, data, converted)
     Path(dst).write_bytes(data)
@@ -103,8 +124,8 @@ def glb_json(data: bytes) -> dict:
 
 
 def check(old: bytes, new: bytes, converted: set[int]) -> None:
-    """Every image the same pixels, every other buffer view the same bytes, and the glTF JSON the same but for what the
-    conversion changes (pygltflib would drop a key outside the schema silently)."""
+    """Every buffer view but the converted images' the same bytes (to_webp compared their pixels), and the glTF JSON the
+    same but for what the conversion changes (pygltflib would drop a key outside the schema silently)."""
     ja, jb = glb_json(old), glb_json(new)
     for j in (ja, jb):
         # (pygltflib writes accessors' default `normalized: false`; the same meaning, and its only addition in a round trip)
@@ -124,9 +145,10 @@ def check(old: bytes, new: bytes, converted: set[int]) -> None:
             if not t.get("extensions"):
                 t.pop("extensions", None)
             t["_source"] = src if src is not None else (ext or {}).get("source")
-        j["extensionsUsed"] = sorted(set(j.get("extensionsUsed", [])) - {EXT})
-        if not j["extensionsUsed"]:
-            j.pop("extensionsUsed")
+        for k in ("extensionsUsed", "extensionsRequired"):
+            j[k] = sorted(set(j.get(k, [])) - {EXT})
+            if not j[k]:
+                j.pop(k)
     if ja != jb:
         raise RuntimeError("the glTF JSON changed beyond the textures' images")
     a, b = GLTF2.load_from_bytes(old), GLTF2.load_from_bytes(new)
@@ -134,15 +156,11 @@ def check(old: bytes, new: bytes, converted: set[int]) -> None:
     view = lambda g, blob, i: blob[(g.bufferViews[i].byteOffset or 0):(g.bufferViews[i].byteOffset or 0) + g.bufferViews[i].byteLength]
     if len(a.bufferViews) != len(b.bufferViews) or len(a.images) != len(b.images) or len(a.textures) != len(b.textures):
         raise RuntimeError("the GLB's structure changed")
-    image_views = {im.bufferView for im in a.images if im.bufferView is not None}
+    converted_views = {a.images[i].bufferView for i in converted}
     for i in range(len(a.bufferViews)):
-        if i not in image_views and view(a, ab, i) != view(b, bb, i):
+        if i not in converted_views and view(a, ab, i) != view(b, bb, i):
             raise RuntimeError(f"buffer view {i} changed")
     for i, (ia, ib) in enumerate(zip(a.images, b.images)):
-        pa = np.asarray(Image.open(io.BytesIO(view(a, ab, ia.bufferView))).convert("RGBA"))
-        pb = np.asarray(Image.open(io.BytesIO(view(b, bb, ib.bufferView))).convert("RGBA"))
-        if pa.shape != pb.shape or (pa != pb).any():
-            raise RuntimeError(f"image {i} decodes differently")
         if (ib.mimeType == "image/webp") != (i in converted):
             raise RuntimeError(f"image {i}: unexpected mime type {ib.mimeType}")
     for ta, tb in zip(a.textures, b.textures):
