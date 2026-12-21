@@ -641,12 +641,19 @@ export default function App() {
   // under the message window, docs/story-reader.md)
   const [movieShown, setMovieShown] = useState(false);
   const openingSkipRef = useRef<(() => void) | null>(null);
+  // A part's closing (its last novel text's postEvents: the page cleared, the BGM stopped, the fade to black), which the
+  // game runs after that text's tap: Next on the last line plays it (StageCanvas sets closingRef once the line starts,
+  // and says when it has played it)
+  const closingRef = useRef<(() => void) | null>(null);
+  const [closingPlayed, setClosingPlayed] = useState(false);
   // the line whose voice (or reading timer) has started, which tells the stage to start its motions and timed events
   const lineStartSignalRef = useRef<LineStart>({ turn: null, onStart: null });
   // the line came on by auto mode, not a tap (the stage seeks a cut-short line's motions only on a tap, as the game's)
   const autoAdvanceRef = useRef(false);
   const storyFadeRef = useRef<HTMLDivElement>(null);
   const stageReady = !settings.enable3DStage || (currentTurn !== null && stageReadyTurn === currentTurn);
+  // the last line's closing is still to play (the 3D stage plays it)
+  const closingAhead = settings.enable3DStage && Boolean(currentTurn?.postEvents?.length) && !closingPlayed;
   // Tiered Priority Preloader driven by compile-time scenario.assetManifest:
   // Tier 1: Episode cast costumes (.glb + toon shaders + expressions), 2D backgrounds (.webp), 3D props (.glb)
   // Tier 2: Immediate sliding lookahead window (N..N+8) for 3D motion clips (mot_*.glb), voices, BGM & SE
@@ -731,6 +738,7 @@ export default function App() {
       navKindRef.current = "advance";
       setCurrentTurnIndex((i) => Math.min(i + 1, scenario.turns.length - 1));
     } else {
+      closingRef.current?.();
       setAutoPlay(false);
     }
   }, [scenario, currentTurnIndex, stageReady, openingPlaying]);
@@ -968,7 +976,8 @@ export default function App() {
   // Auto mode: advance once the line is finished.
   useEffect(() => {
     if (!autoPlay || !lineFinished || !scenario || !currentTurn || !stageReady) return;
-    if (currentTurn.index >= scenario.turns.length - 1) {
+    const last = currentTurn.index >= scenario.turns.length - 1;
+    if (last && !closingAhead) {
       setAutoPlay(false);
       return;
     }
@@ -984,12 +993,18 @@ export default function App() {
     }
     autoJustEnabledRef.current = false;
     const timer = window.setTimeout(() => {
+      if (last) {
+        // (the last text's auto wait, then its closing, as the game's auto mode taps on)
+        closingRef.current?.();
+        setAutoPlay(false);
+        return;
+      }
       navKindRef.current = "advance";
       autoAdvanceRef.current = true;
       setCurrentTurnIndex((i) => Math.min(i + 1, scenario.turns.length - 1));
     }, waitMs);
     return () => window.clearTimeout(timer);
-  }, [autoPlay, lineFinished, currentTurn, scenario, settings.autoPlayDelaySec, sharesVoiceWithNext, stageReady]);
+  }, [autoPlay, lineFinished, currentTurn, scenario, settings.autoPlayDelaySec, sharesVoiceWithNext, stageReady, closingAhead]);
 
   // Keep a shared multi-line recording running past the split point only in auto mode
   useEffect(() => {
@@ -1007,6 +1022,7 @@ export default function App() {
   useLayoutEffect(() => {
     if (!currentTurn) return;
     setRevealedChars(0);
+    setClosingPlayed(false); // (StageCanvas says so too as it leaves the line, a frame later)
   }, [currentTurn]);
 
   useEffect(() => {
@@ -1464,8 +1480,10 @@ export default function App() {
   const novelLine = currentTurn.type === "novel";
   const showTranslationSubtitle = settings.subtitleLanguages !== "jp";
   const showJapaneseSubtitle = settings.subtitleLanguages !== "en" && !novelLine;
+  // (and none once the part's closing has started: every closing with a translation empties the page at once,
+  // 105-ep5-part7's)
   const showSubtitleOverlay =
-    !novelLine || (showTranslationSubtitle && Object.keys(currentTurn.translations).length > 0);
+    (!novelLine || (showTranslationSubtitle && Object.keys(currentTurn.translations).length > 0)) && !closingPlayed;
   const novelPageLines = (turn: DialogueTurn | undefined) =>
     turn?.novel ? scenario.turns.slice(turn.novel.pageStart, turn.index + 1) : [];
   // (the page is the game's picture, not a subtitle: the subtitle toggle leaves it)
@@ -1476,12 +1494,14 @@ export default function App() {
       !stageReady && lastTurnNavKindRef.current === "advance" && openingSeconds(currentTurn) > 0;
     if ((openingPlaying || leadInPending) && currentTurn.index > 0) {
       const lines = cleared ? [] : novelPageLines(scenario.turns[currentTurn.index - 1]);
-      return lines.length ? <NovelPage lines={lines} revealedChars={9999} /> : null;
+      return lines.length ? <NovelPage lines={lines} progress={1} /> : null;
     }
     if (!currentTurn.novel || (!stageReady && lastTurnNavKindRef.current === "seek")) return null;
-    // (the typewriter counts the longer of the line and its translation: the page's share of it)
-    const jpChars = isTypewriterDone ? 9999 : Math.floor((revealedChars * currentTurn.textJp.length) / targetCharCount);
-    return <NovelPage lines={novelPageLines(currentTurn)} revealedChars={jpChars} />;
+    // (the part's closing has emptied the page)
+    if (closingPlayed && cleared) return null;
+    // (the typewriter counts the longer of the line and its translation, over the text's display time either way)
+    const progress = isTypewriterDone ? 1 : revealedChars / targetCharCount;
+    return <NovelPage lines={novelPageLines(currentTurn)} progress={progress} />;
   };
 
   const lineBookmarked = turnBookmarks.has(currentTurn.index);
@@ -2036,6 +2056,8 @@ export default function App() {
                 playOpening={playOpening}
                 onOpeningChange={handleOpeningChange}
                 openingSkipRef={openingSkipRef}
+                closingRef={closingRef}
+                onClosingChange={setClosingPlayed}
                 fadeRef={storyFadeRef}
                 onMovieChange={setMovieShown}
                 diagnosticsRef={stageDiagnosticsRef}
@@ -2341,7 +2363,7 @@ export default function App() {
                     id="stageNext"
                     type="button"
                     aria-label="Next line"
-                    disabled={!openingPlaying && (!stageReady || currentTurnIndex >= scenario.turns.length - 1)}
+                    disabled={!openingPlaying && (!stageReady || (currentTurnIndex >= scenario.turns.length - 1 && !closingAhead))}
                     aria-busy={!stageReady && !openingPlaying}
                     data-opening={openingPlaying || undefined}
                     onClick={(e) => {
@@ -2620,7 +2642,7 @@ export default function App() {
                   type="button"
                   aria-label="Next line"
                   onClick={handleNext}
-                  disabled={!openingPlaying && (!stageReady || currentTurnIndex >= scenario.turns.length - 1)}
+                  disabled={!openingPlaying && (!stageReady || (currentTurnIndex >= scenario.turns.length - 1 && !closingAhead))}
                   aria-busy={!stageReady && !openingPlaying}
                   data-opening={openingPlaying || undefined}
                   title={openingPlaying ? (currentTurnIndex === 0 ? "Skip the opening" : "Skip to the text") : stageReady ? undefined : "Loading this line's stage…"}

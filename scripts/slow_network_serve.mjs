@@ -29,6 +29,8 @@ const args = Object.fromEntries(
 );
 const dist = args.dist;
 const assets = args.assets ?? join(homedir(), "github/hasu-web-reader/public/assets");
+// `--overlay <dir>`: a file at the same path under it is served instead of the store's (a re-export tried before uploading)
+const overlay = args.overlay ? resolve(args.overlay) : null;
 const port = Number(args.port ?? 5293);
 const out = args.out ?? ".inspect-tmp/slow-network";
 const RATE = (Number(args.kbps ?? 0) * 1000) / 8; // bytes/s; 0 = not shaped
@@ -181,8 +183,10 @@ server.on("request", async (req, res) => {
   }
   const isAsset = u.pathname.startsWith("/s/");
   let file = isAsset ? join(assets, normalize(decodeURIComponent(u.pathname.slice(3)))) : join(dist, normalize(decodeURIComponent(u.pathname)));
+  const over = isAsset && overlay ? join(overlay, normalize(decodeURIComponent(u.pathname.slice(3)))) : null;
+  if (over && resolve(over).startsWith(overlay + sep) && existsSync(over)) file = over;
   // only files under the two roots (it answers any page with CORS *)
-  const root = resolve(isAsset ? assets : dist);
+  const root = over && file === over ? overlay : resolve(isAsset ? assets : dist);
   if (resolve(file) !== root && !resolve(file).startsWith(root + sep)) return send(res, 404, cors, Buffer.alloc(0), meta);
   if (!isAsset && (!existsSync(file) || statSync(file).isDirectory())) file = join(dist, "index.html");
   if (!existsSync(file) || statSync(file).isDirectory()) return send(res, 404, cors, Buffer.alloc(0), meta);

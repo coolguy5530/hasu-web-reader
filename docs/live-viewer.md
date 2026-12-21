@@ -863,7 +863,15 @@ at the ±0.35 rad clamp and the eyes looked to one side). The live timelines fro
   renderers cut out of their combined mesh into `<name> (batched)` nodes with `extras.renderer`,
   LOD 1+ skipped, disabled renderers flagged, blending read from the shader's forward-pass `m_State`,
   every material property in `extras.unity`. (The first `3d_stage_39.glb` came from an uncommitted
-  exporter; `--compare` checks a new export against it.)
+  exporter; `--compare` checks a new export against it.) Textures are embedded as lossless WebP (`EXT_texture_webp`, as
+  the props; `scripts/glb_webp_textures.py`, which the exporter runs on its output and which checks every texture's
+  pixels against the PNG): the same pixels 36% smaller. The 35 venues were converted on 2026-12-21 (826 textures, all
+  8-bit RGBA without colour or gamma chunks; 543 → 352 MB over the wire, stage 39 24.4 → 15.3 MB). The reflection probes'
+  faces stay images loaded by index (`loadImageSource`), whatever their format. `EXT_texture_webp` is required (no PNG
+  fallback); a 16-bit PNG or one with gAMA/iCCP/sRGB/cHRM would stay PNG. `export_live_timed.py` converts its timed props'
+  GLB the same way. Checked in iPhone Safari (iOS 27 simulator): stage 39's and 23's 94 textures uploaded to WebGL from
+  an `<img>` as three does, PNG against WebP, 297.7 MB of pixels read back in both colour-conversion modes, 0 bytes differ
+  (5.86 M partly transparent pixels among them).
 - **Two stage dressings in one scene** (`src/live/venueSets.ts`). `3d_stage_30` (the dome: 決勝大会プレーオフ
   and its エキシビション) holds `Sc_bg030_AkibaDome` (the show) and `Sc_bg030_AkibaDome_AfterMC` (the post-show
   talk: bare truss, metal stairs, flight cases, a plain floor), both active in the prefab with only a Transform.
@@ -1100,8 +1108,27 @@ at the ±0.35 rad clamp and the eyes looked to one side). The live timelines fro
   diagnostics list them as "venue parts not drawn"). `uv run python -I scripts/audit_live_shaders.py
   <dir with stage/ prop/ item/> --unported` lists what still needs a port. As of 2026-12-10: URP Lit
   (s32's floor, the hall's front tables on 01/18, penlight holders; items' glasses lenses and props
-  still draw it flat), `RS_Shadow_Alpha` (38/39 curtain shadows), `RS_Kirakira_Byoubu_2510` (37's
-  folding screens), URP Particles/Unlit, `RS_VertexWind` (02's tanzaku) and `RS_Cutout*` (04).
+  still draw it flat), `RS_Kirakira_Byoubu_2510` (37's folding screens), URP Particles/Unlit, `RS_VertexWind`
+  (02's tanzaku) and `RS_Cutout*` (04).
+- **Painted shadows** (`RS_Shadow_Alpha`, `stageLighting.ts` createShadowAlphaMaterial, 2026-12-20; left out as unported
+  before): The Buds' curtain, pillar and school-building shadows (`Sc_bg038_CurtainShadow/curtain_L/R`,
+  `Sc_bg038_PillarShadow`, `Sc_bg038_kousyaShadow`) and BGP's curtain shadows (`Sc_bg039_CurtainShadow`). From the
+  forward program (5.1.0 iOS bundle): unlit, `_BaseMap`(uv0) × `_BaseColor`, the colour × `_Multiply` (2 on all
+  three materials); its m_State is Blend SrcAlpha OneMinusSrcAlpha, ZWrite Off, Cull Back whatever the materials'
+  leftover `_SrcBlend` / `_ZWrite` say, render queue 2999 / 3000 (the materials' `m_CustomRenderQueue`). The Buds' renderer tracks set `_BaseColor` in all 13 timelines (and
+  `_BaseColor_intensity`, which the program doesn't read); BGP's have none. Drawn with the transparents, so after the
+  DMX pools, as the game's BeforeRenderingTransparents pools come before its transparent queue.
+- **The light fixtures' bodies** (`RS_Fixture2504`: the moving heads' `Base`, the blinders' `BlinderX8_Tilt`, the
+  Densyoku spheres' shells on stage 33; 8 to 522 renderers on stages 33 and 35–39; `stageLighting.ts`
+  createFixtureHousingMaterial, 2026-12-20). `export_live_stage.py` listed the shader with the additive show lights, so
+  the viewer hid them as lights at rest; its forward pass is opaque (One Zero, ZWrite On, Cull Back), unlit:
+  `_BaseColor` × `_Texture2D`(uv0) + sRGB(`_RimColor`) × (1 − saturate(N·V))^`_FresnelPower` (dark grey-blue
+  bodies, 0.118 on stage 38's material, with a faint blue rim). Exports from before 2026-12-20 still flag it additive;
+  the viewer goes by the shader. The Buds' timelines set the material's `_BaseColor` through one blinder
+  (`Mole_SUS_5_305`, a shared-material track: every body on the stage follows it once renderers.json has the `shared`
+  flag). The bodies under a head's pan / tilt transforms move with the cues, so the DMX renderer draws them in its
+  per-frame occluder depth rather than the receivers' (redrawn only when the view changes): pools don't land on a
+  moving head's own body, which the game's would.
 - **The beach's sea, its reflection and the moons** (`stageLighting.ts` `createOceanMaterial`,
   `createUnlitGraphMaterial`): `RS_Ocean` builds its normal from the tangent frame alone (tangent-space z
   dropped) and `Kaigan_Sea` has no tangents. A mesh without them gets **TANGENT (1, 0, 0, 1)** (and NORMAL
@@ -1274,7 +1301,8 @@ at the ±0.35 rad clamp and the eyes looked to one side). The live timelines fro
     pan/tilt transforms, at once (`SetPan` 0x4FADA04), and its inner `FixturePropertySetter` has none:
     exports before 2026-12-09 read them from the inner one, so those 93 never moved); 41 Densyoku/Mole lights drive
     their mesh's `_BaseColor`; 24 lasers use `Noriben/noribenLaserLightSc` (see Lasers below). HASU, MB, truss, the 16
-    `demsyoku` and Baloon fixtures sit on inactive objects (not in the GLB, not drawn by the game).
+    `demsyoku` and Baloon fixtures sit on inactive objects (not in the GLB, not drawn by the game; on stages 35, 37 and 39
+    no timeline track switches `Fixtures/demsyoku`, `Fixtures/Baloon` or `Fixtures/MB` on, checked 2026-12-20).
   - `FixtureProperty` codes: 101 Dim; 201 Pan, 202 Tilt, 203 Roll (degrees); 301-303 Color R/G/B;
     401 BeamZoom (cone angle, degrees), 402 BeamRange (m), 403 SourceDiameterWS, 404/405 ShaperX/Y;
     501 BeamBaseTexture, 502 StrobeSwitch, 503 StrobeSpeed, 504 BeamRotateSpeed, 505 BeamFresnel,
@@ -1399,7 +1427,14 @@ at the ±0.35 rad clamp and the eyes looked to one side). The live timelines fro
     segments; Cull Front) and the camera term `_CameraParams` (`GetInsideBeamFactorFromObjectSpacePos`,
     0x4E71994) is worked out per view. 今、過去、未来の三原色's 3081.5–3088.9 s clip on washes 116/119/123/124
     (`intensityInside` 3) and 146–150 is the pink veil over the whole broadcast frame there. Overlapping clips
-    blend in the game (`VolumetricLightBeamClipData.Blend`); the viewer takes the later one. The depth blend
+    blend (`dmx.ts` vlbMix, 2026-12-20; the later one won before): ProcessFrame folds the clips with Timeline weight ≥
+    0.001 in track order, `Blend(this, other)` (0x4F8D6A4 / 0x4F8D6C8) giving numbers w₁·a + w₂·b (not normalized),
+    modes and flags from the heavier clip (the first on a tie), an overridable value the weighted sum where both
+    override, the overriding one's where one does, the first's where neither. The blend it returns has weight −1, so
+    a third clip would change nothing (no instant in the dump has three). The weights are Timeline's: where two clips partly overlap,
+    the later blends in and the earlier out over the overlap with the default EaseInOut (all 156 such pairs in the
+    four lives; no VLB clip has an ease or a custom curve); the 5 pairs that start together have no blend, so both
+    weigh 1 and their intensities add. The depth blend
     reads `_CameraDepthTexture` too, so it uses the flares' two depth passes (members included).
   - Lasers (`dmx.json` fixtures of kind `laser`, `textures3d`, `dmx/Laser3Dtex2510.bin`; drawn in `dmxRender.ts`):
     the hall stages (26, 35, 37, 39) have 24 (601–624; 601 sits on an inactive object), but only 竜胆祭's

@@ -13,6 +13,7 @@ import copy
 import difflib
 import html
 import json
+import math
 import re
 import shutil
 import subprocess
@@ -40,6 +41,8 @@ JMDICT_RELEASE_URL = (
     "3.6.2%2B20261123231529/jmdict-eng-3.6.2%2B20261123231529.json.zip"
 )
 SE_DURATIONS_CACHE = DATA_CACHE_DIR / "se_durations.json"
+# the story_seenvironment asset ([SE環境設定]'s groups and cues; scripts/export_motion_se.py)
+SE_ENVIRONMENT = DATA_CACHE_DIR / "story_seenvironment.json"
 # Some exported "ambience" cues are a single sub-second fragment (e.g. one footstep);
 # looping those turns into an endless tapping sound, so only real beds loop.
 MIN_LOOP_SE_SEC = 3.0
@@ -143,6 +146,17 @@ BGM_ALIASES = {
     "BgmAdvSerious0001": "bgm_adv_serious_0001",
     "Serious_0001": "bgm_adv_serious_0001",
 }
+
+
+_se_environment: dict[str, dict] | None = None
+
+
+def se_environment() -> dict[str, dict]:
+    """[SE環境設定]'s groups: name -> {seName, cues: {name: cueName}}."""
+    global _se_environment
+    if _se_environment is None:
+        _se_environment = json.loads(SE_ENVIRONMENT.read_text(encoding="utf-8"))
+    return _se_environment
 
 
 def normalize_bgm_id(raw_bgm: str) -> str:
@@ -399,6 +413,8 @@ NOVEL_SEC_PER_CHAR = 0.06
 NOVEL_AUTO_WAIT_SEC = 1.0
 # BeginNovelCommand / FinishNovelCommand.DEFAULT_FADE_TIME (float at 0x1AFF81C): the novel view's fade in and out
 NOVEL_FADE_SEC = 0.2
+# ModelHandler.LookAtMaxAngle: [キャラ視線変更 向き指定 r] looks r * 90° off her facing (CharaLookCommand.DoExecute)
+LOOK_AT_MAX_ANGLE = 90.0
 VOICE_DURATIONS_PATH = DATA_CACHE_DIR / "voice_durations.json"
 VOICE_DURATIONS: dict[str, float] = (
     json.loads(VOICE_DURATIONS_PATH.read_text(encoding="utf-8")) if VOICE_DURATIONS_PATH.exists() else {}
@@ -617,6 +633,36 @@ def compile_script(
             if started == clock_sec and name in frame["characters"]:
                 frame["characters"][name].update(copy.deepcopy(before))
         return frame
+
+    # Where each character stood when an angle last set her gaze ([キャラ視線変更 向き指定 / 角度指定]). The game fixes the
+    # point she looks at then: ModelHandler.SetLookAtAngle (5.1.0 RVA 0x497DF88) stores CalculateLookAtPostionByAngle's
+    # world position, OnIKPass (0x497F184) aims her eyes at it, and nothing else recomputes it (only SetLookAtTarget and
+    # Dismiss call it), so a turn or move after the command leaves her eyes on the old point.
+    look_basis: dict[str, tuple[list[float], list[float]]] = {}
+
+    def capture_poses(frame: dict[str, Any]) -> dict[str, dict[str, Any]]:
+        """Each character's place, turn and gaze as a novel capture draws them, the gaze as an angle from where she
+        stands now when she has turned or moved since it was set (the reader's look-at recomputes an angle's point from
+        her current place every frame). For a lead-in's earlier captures: a novel_bg's `frame`."""
+        poses = {}
+        for name, c in frame["characters"].items():
+            if not c.get("visible", True):
+                continue
+            look = c.get("lookAt")
+            basis = look_basis.get(name)
+            if look and look.get("mode") in ("向き指定", "角度指定") and basis and basis != (c["position"], c["rotation"]):
+                (bx, _, bz), (brx, bry, brz) = basis
+                x, _, z = c["position"]
+                rx, ry, rz = c["rotation"]
+                if brx == brz == rx == rz == 0:
+                    deg = float(look["value"]) * (LOOK_AT_MAX_ANGLE if look["mode"] == "向き指定" else 1.0)
+                    # Quaternion.AngleAxis(rotY + degree, up) * forward, 1 m from where she stood then
+                    yaw = math.radians(bry + deg)
+                    px, pz = bx + math.sin(yaw), bz + math.cos(yaw)
+                    rel = math.degrees(math.atan2(px - x, pz - z)) - ry
+                    look = {"mode": "角度指定", "value": round((rel + 180) % 360 - 180, 3)}
+            poses[name] = {"position": c["position"], "rotation": c["rotation"], **({"lookAt": look} if look else {})}
+        return poses
 
     def event_state(ev: dict[str, Any]) -> dict[str, Any]:
         """The part of the stage an event leaves behind, so the player can apply a mid-line event
@@ -1064,6 +1110,9 @@ def compile_script(
                 look_obj["duration"] = dur
             if char_name in state["characters"]:
                 state["characters"][char_name]["lookAt"] = look_obj
+                c = state["characters"][char_name]
+                if mode in ("向き指定", "角度指定"):
+                    look_basis[char_name] = (copy.deepcopy(c["position"]), copy.deepcopy(c["rotation"]))
             attach_event(
                 {
                     "type": "char_lookat",
@@ -1640,7 +1689,7 @@ def compile_script(
             # NovelBackgroundCommand (DoExecute RVA 0x413CF80): on the next frame NovelView.UpdateBackground renders the
             # story camera once (Camera.Render), so the stage changed behind the frozen picture shows from here
             novel_frame = novel_capture()
-            attach_event({"type": "novel_bg"})
+            attach_event({"type": "novel_bg", "_poses": capture_poses(novel_frame)})
             continue
 
         if cmd == "ノベルテキスト削除":
@@ -1667,6 +1716,21 @@ def compile_script(
                 else:
                     state["audio"].pop("busSnapshot", None)  # absent = none, so parts without one don't change
                 attach_event({"type": "bus_snapshot", "snapshot": name})
+            continue
+
+        # [SE環境設定 <group> <cue>] (SeEnvCommand.DoExecute 0x413FB54, skip or not): StorySoundManager.SetSeEnvironment
+        # (0x4166694) finds the story_seenvironment asset's group named <group> and its cue named <cue>, and maps the
+        # group's SeName to the cue's CueName, which the motions' PlaySe events then play instead (which footsteps a walk
+        # plays, src/engine/motionSe.ts). A name not in the asset changes nothing (`sand_step`, in 2 parts). It takes
+        # no time and holds for the rest of the part, so it's part of the line's state.
+        if cmd == "SE環境設定" and len(args) >= 2:
+            group = se_environment().get(args[0])
+            cue = group["cues"].get(args[1]) if group else None
+            if cue is None:
+                print(f"[WARN] {script_id}:{line_num} {cmd} {args[0]} {args[1]}: not in story_seenvironment, no change")
+            elif state["audio"].get("seEnv", {}).get(group["seName"]) != cue:
+                state["audio"]["seEnv"] = {**state["audio"].get("seEnv", {}), group["seName"]: cue}
+                attach_event({"type": "se_env", "seEnv": state["audio"]["seEnv"]})
             continue
 
         # 8. Wait
@@ -1802,6 +1866,20 @@ def compile_script(
             for ev in opening:
                 add_line_start_event(turn_obj, ev)
             refresh_opening(turn_obj)
+            # A lead-in that captures more than once (10250102 line 143, 10250104 line 333: two each) shows each picture
+            # in turn; the line's snapshot is its last. An earlier capture's novel_bg carries what it drew differently
+            # (`frame`: the characters' place, turn and gaze), which the reader poses for that capture and puts back.
+            captures = [ev for ev in line_lead_in if ev["type"] == "novel_bg"]
+            for ev in captures[:-1]:
+                last = captures[-1]["_poses"]
+                if set(ev["_poses"]) != set(last):
+                    # (none of the nine novel parts shows or hides anyone between two captures: not posed)
+                    print(f"[WARN] {script_id}:{line_num} a lead-in's captures show different characters; "
+                          "the earlier picture draws the later one's")
+                diff = {name: {k: v for k, v in pose.items() if v != last[name].get(k)}
+                        for name, pose in ev["_poses"].items() if name in last}
+                if any(diff.values()):
+                    ev["frame"] = {"characters": {name: d for name, d in diff.items() if d}}
             if view_sec > 0:
                 advance_time(view_sec)
             if turn_type == "novel":
@@ -1814,11 +1892,15 @@ def compile_script(
         UNHANDLED_COMMANDS.setdefault(cmd, set()).add(script_id)
 
     flush_tail()  # commands after the last line's final wait
-    # (after a part's last novel text, its closing commands, e.g. 10250101's BGM stop and fade to black, wait for a tap
-    # the reader has no line to hold: they're left out rather than covering the last page while it's read)
+    # After a part's last novel text, its closing commands (all nine novel parts: the page cleared, the BGM stopped, a
+    # wait and a fade to black, [ノベル終了]) run after that text's tap, as any lead-in does: the last line's postEvents,
+    # timed from the tap, which the reader plays when it's moved on from the last line (Next, auto mode).
+    if novel_stop and lead_in and turns:
+        turns[-1]["postEvents"] = lead_in
     for t in turns:
-        for ev in t["preEvents"] + t["intraEvents"]:
+        for ev in t["preEvents"] + t["intraEvents"] + t.get("postEvents", []):
             ev.pop("_animFrom", None)
+            ev.pop("_poses", None)
             for key in ("still", "video"):
                 if ev.get(key, 0) is None:
                     ev.pop(key)
@@ -2071,7 +2153,7 @@ def build_asset_manifest(turns: list[dict[str, Any]], after: list[dict[str, Any]
                         "firstTurnIndex": idx,
                     }
 
-        for ev in (turn.get("preEvents") or []) + (turn.get("intraEvents") or []):
+        for ev in (turn.get("preEvents") or []) + (turn.get("intraEvents") or []) + (turn.get("postEvents") or []):
             m_url = ev.get("motionUrl")
             if m_url and m_url not in motions:
                 motions[m_url] = {

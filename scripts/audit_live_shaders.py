@@ -8,7 +8,8 @@ the files that use it, materials, triangles drawn, and the viewer's treatment, m
 LiveStage.prepareVenue (venues), props.ts prepareProp and items.ts (props and items):
 
   ported     the viewer runs a port of the shader's program (lightbake family, room background, RS_Glass,
-             RS_SkyDomeRepeat_MultiTex, RS_Ocean, RS_Glow, RS_VertexWind_Alpha, URP Unlit, built-in
+             RS_SkyDomeRepeat_MultiTex, RS_Ocean, RS_Glow, RS_VertexWind_Alpha, RS_Shadow_Alpha, RS_Fixture2504 (the
+             fixtures' bodies), URP Unlit, built-in
              Unlit/Texture and Unlit/Color)
   dmx        additive show lights the DMX renderer draws on fixtures (BeamCylinder, BeamDecal, Densyoku)
   hidden     venue materials the viewer leaves out: additive show lights it doesn't play, and every shader
@@ -36,7 +37,7 @@ LIGHTBAKE = re.compile(r"(^|/)(RS_LightBake_|RS_LightMap_Unlit|RS_FlowerSeal)")
 VENUE_PORTED = {"Ip0013/BG/unlit_lightmap_uv2_cull": "room background", "Shader Graphs/RS_Glass": "glass",
                 "Shader Graphs/RS_SkyDomeRepeat_MultiTex": "sky dome", "Shader Graphs/RS_Ocean": "ocean",
                 "Effect/RS_Glow": "glow", "Shader Graphs/RS_VertexWind_Alpha": "vertex wind (alpha)",
-                "Universal Render Pipeline/Unlit": "URP Unlit",
+                "Universal Render Pipeline/Unlit": "URP Unlit", "Shader Graphs/RS_Shadow_Alpha": "shadow (alpha)",
                 "unity_builtin_extra:10752": "built-in Unlit/Texture", "Unlit/Color": "built-in Unlit/Color"}
 DMX = ("Inspix/InGame/Light/BeamCylinder", "Inspix/InGame/Light/BeamDecal", "RS_DensyokuLight_2508")
 PROP_PORTED = ("Ip0013/BG/unlit_lightmap_uv2_cull", "Universal Render Pipeline/Unlit", "unity_builtin_extra:10752")
@@ -51,6 +52,8 @@ def load(p: Path) -> dict:
 def venue_class(m: dict) -> str:
     e = m.get("extras") or {}
     s = e.get("unityShader", "") or ""
+    if s == "Shader Graphs/RS_Fixture2504" and (e.get("unity") or {}).get("floats"):
+        return "ported (fixture body)"  # opaque, though exports before 2026-12-20 flag it additive
     if e.get("additive"):
         return "dmx" if any(d in s for d in DMX) else "hidden (show light)"
     if LIGHTBAKE.search(s) and (e.get("unity") or {}).get("floats"):

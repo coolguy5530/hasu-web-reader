@@ -17,6 +17,10 @@ Other sessions have these. Check before starting something that overlaps.
 
 ## Choreo viewer (`live.html`)
 
+- **Cry eyes** (#324) (2026-12-20, found checking #125): the game turns a member's cry eyes on from the stream
+  (`ExpressionReceiver.cryEyeDataProp`, ALST RPC 2; `docs/alst-live-stream.md`): the highlight shader's `_CryTexture`
+  and `_Cry_*` jitter (`docs/story-reader.md`, "Tears"). The viewer doesn't read RPC 2; check first whether any
+  recording carries it (graduation lives), then read `CryEyeManager.SetupCryEyeAnimation` / `UpdateCryEye`.
 - **Viewers' fixes for subtitle speakers** (2026-12-20, #301). The karaoke's fix flow (#113: ⚑ sheet, signer, admin
   review, `scripts/karaoke_fixes.py`) could take the With×MEETS and MC subtitles' speaker colours (`subs.json`), which
   have the same machine-made speaker errors. Once the karaoke flow is live (`docs/live-viewer.md`, "Fixes from viewers").
@@ -302,12 +306,16 @@ Other sessions have these. Check before starting something that overlaps.
   capture had drawn her without its mask), the recording's hair is still a little more golden ((92, 82, 78) against
   (95, 86, 83) under the novel overlay) and her white collar a little brighter ((88, 91, 84) against (70, 78, 65)).
   105-ep6-part2's 屋外夕方 matches within 3 levels, so it's specific to this scene; not looked into further.
-- **Novel mode, what's left** (#128, #129) ("Novel mode" in `docs/story-reader.md`, #98): no English for 102期 *Shades of Stars*
-  (`10250101`–`10250108`: Hasu-KO 404s, Idol Story and Riimuda don't cover it); the game fades each character in where
-  the reader types them; the commands after a part's last text (closing fade, BGM stop) are dropped, having no line to
-  hold them; two lead-ins (in `10250102` and `10250104`) capture two pictures and the reader shows the second both
-  times; `vo_adv_10250105_0916_m1022_01@megumi` isn't in the store (it has `@tsuzuri` for that number), so that line is
-  timed by its characters.
+- **Novel mode: no English for 102期** (#129) ("Novel mode" in `docs/story-reader.md`, #98, #128): no translation of *Shades
+  of Stars* (`10250101`–`10250108`: Hasu-KO 404s, Idol Story and Riimuda don't cover it).
+- **[BGM停止]'s fade-out isn't played** (#325) (2026-12-20, found with #128): 1,055 of the 1,069 `BGM停止` give a fade time
+  (2–3 s at most part ends, the novel parts' closings too); the build keeps it (`fadeSec`), but `AudioMixer.syncBgm(null)`
+  stops the music at once. Read the game's BGM stop for the curve, then fade it out.
+- **A gaze set by an angle should stay on the game's point** (#326) (2026-12-20, found with #128; "Novel mode" in
+  `docs/story-reader.md`): `SetLookAtAngle` fixes a world point and nothing recomputes it, but `storyLookAt.ts` recomputes it
+  from her current place every frame, so after a turn or move her eyes keep their angle to her body (7,279 turns or moves
+  after an angle gaze in 389 parts). Only a novel lead-in's earlier capture accounts for it (`frame`). Check against the
+  recordings before changing it everywhere.
 - **Fades on a portrait phone cover the subtitle band (ask)** (#130) (#112, 2026-12-17): the fade layer covers the whole stage.
   Since #194 (2026-12-17) a portrait phone's stage outside full screen is the 16:9 picture with no band under it, so only full
   screen's letterbox bars are covered, which is intended; #130 can likely be closed (the user's call). #124 (2026-12-17)
@@ -330,17 +338,15 @@ Other sessions have these. Check before starting something that overlaps.
   them on `main` before digging in.
 - **`ブラックアウトフロムレフト_…`'s wipe** (#123) (15 uses): drawn as a black fade since 2026-12-16; the game plays a wipe from
   the left (`TransitionAnimationManager`, its animation resource not exported yet).
-- **Motion sound effects and `SE環境設定`** (#122) (scoped 2026-12-16): 45 of the 2,539 story motions carry `PlaySe$<cue>[:a:b]`
-  animation events (claps, footsteps, a boat, cloth shakes: 170 `se_adv_clap_0001`, 280 footsteps), which the game plays
-  through `MotionEventDispatcher.PlaySe` (`CharaShowCommand.SetupPlaySEEvent`); the reader plays none of them, and the
-  motion GLBs don't carry the events. `[SE環境設定 <group> <cue>]` (15 parts) only swaps which footstep cue those events
-  play (`docs/story-reader.md`, "Audio commands"), so it waits on them: export the events (a small JSON for the 45
-  motions), play them on the motion's clip time, then the `SoundEnvironment` asset (`GameDefine.GetAdvSettingFileAddress`).
-- **Tears, what's left** (#125) (2026-12-16, "Tears" in `docs/story-reader.md`): the chin splashes' Inherit Velocity module
-  isn't ported; tear particles take their emitter's pose when they start. The game keeps a model per costume, and a
-  hidden one's Animator may keep or reset its state; the reader keeps the cry levels per character. Ceras's eyes in
-  the 105 Episode 12 Part 8 recording (line 55) look tinted like `CryEyeController.SetCryEyeActive` (5.1.0 RVA
-  0x453F3D4, `_UseCryParameters` on the eye materials); the tears code never calls it, and who does is unchecked.
+- **`SE再生` cues' own level, pitch and variants** (#331) (2026-12-20): `[SE再生]` plays one wave per cue at the wave's
+  level, but a CRI cue can be a random-no-repeat sequence of up to 5 tracks with its own volume (0x57), pitch (0x05) and
+  random pitch (0x08), measured from the game's runtime for the 12 cues motions play (`docs/story-reader.md`, "Motion
+  sound effects"). `[SE再生 se_adv_clap_0001]` (220 uses) is 3.1 dB louder than the game's and always the same wave, so
+  it no longer matches a motion's clap. Export every `adv` cue's waves and commands and play `SE再生` the same way
+  (bucket upload: the user's call; check looping beds of a random sequence).
+- **Tears: per-costume model state** (#323) (2026-12-20, left over from #125; "Tears" in `docs/story-reader.md`): the game
+  keeps a model per costume, and a hidden one's Animator may keep or reset its state; the reader keeps the cry levels
+  per character.
 - **Motions on a jump to a later line** start at `@l` when an earlier line started them (`motionStartFor`); the game
   seeks them to the line's message like line 1's (`OnSkipAnimationCorrector`, "Story motions" in `docs/story-reader.md`;
   line 1 does since #126, and Next before the line before has played out since #182), and a jump that keeps the same
