@@ -436,27 +436,16 @@ export function createSignerHandler({
   clock = () => Date.now(),
   // the load, read and viewer reports share one cap: 120 logged a minute per instance between them
   reportLimit = createReportLimit(120, clock),
-  loadReport = createLoadReportHandler({
+  reportOpts = {
     allowedHosts,
     ignoredHosts: parseCsv(process.env.LOAD_REPORT_IGNORED_HOSTS, ["localhost", "127.0.0.1"]),
     clock,
     allow: reportLimit,
     cors: CORS_HEADERS,
-  }),
-  readReport = createReadReportHandler({
-    allowedHosts,
-    ignoredHosts: parseCsv(process.env.LOAD_REPORT_IGNORED_HOSTS, ["localhost", "127.0.0.1"]),
-    clock,
-    allow: reportLimit,
-    cors: CORS_HEADERS,
-  }),
-  viewerReport = createViewerReportHandler({
-    allowedHosts,
-    ignoredHosts: parseCsv(process.env.LOAD_REPORT_IGNORED_HOSTS, ["localhost", "127.0.0.1"]),
-    clock,
-    allow: reportLimit,
-    cors: CORS_HEADERS,
-  }),
+  },
+  loadReport = createLoadReportHandler(reportOpts),
+  readReport = createReadReportHandler(reportOpts),
+  viewerReport = createViewerReportHandler(reportOpts),
   // POST /karaoke-fix (karaokeFix.mjs): a handler, or null where no fixes store is configured (answered 503)
   karaokeFix = null,
 } = {}) {

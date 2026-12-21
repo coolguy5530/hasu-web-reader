@@ -207,7 +207,9 @@ hidden or closed, plus one at once when the page crashes, to the signer's `POST 
 instance shared with the load and read reports). Both of the beta's hosts are on the signer's `ALLOWED_HOSTS`. The
 signer keeps only these fields (unknown keys dropped, every count a whole number from 0 to 1000) and logs a
 `viewer-report` event, INFO, or WARNING when any failure count is above 0 or `crash` is set (so those show on the
-Events tab too):
+Events tab too; at most 20 WARNINGs a minute per instance, past that INFO, so a flood of forged failure reports can't
+push the signer's own warnings out of the Events tab's newest 300). The kinds are listed once in
+`services/shared/viewerReport.mjs`, for the signer and the admin site:
 
 | Field | What |
 | --- | --- |
@@ -218,10 +220,13 @@ Events tab too):
 | `bg.story`, `bg.room`, `bg.transparent`, `bg.none`, `bg.own` | background changes the user made, by kind (`own`: "Your picture") |
 | `ownUploads` | "Your picture" files picked |
 | `fails.background`, `fails.room`, `fails.ownOpen`, `fails.ownStore`, `fails.sceneSave`, `fails.sceneLoad` | a background or a room that didn't load; their own picture that couldn't be opened or kept; a scene that couldn't be saved or opened |
-| `crash` | the error's message, or null: the client sends no URL or stack; the signer keeps the first line, replaces anything URL-like with `<url>` and cuts it to 200 characters |
+| `crash` | the error's message, or null: the client sends no URL or stack; the signer keeps the first line, replaces anything URL-like with `<url>`, a path with `<path>` and a picture's file name with `<file>`, and cuts it to 200 characters |
 
 The Viewer tab counts a report with `crash: null` as a visit and one with a crash as a crash only (the extra report),
-so a page that crashes and is then closed counts once in each. A page killed before it could report counts nothing.
+so a page that crashes and is then closed counts once in each; a crash report's counts aren't added (the closing
+report has them), so a page killed right after a crash loses its picks and failures. A page killed before it could
+report counts nothing. The report has no per-page tag (as the read reports' `s`), so a client that sent one at every
+hide would count one visit several times: the viewer sends one per visit.
 The test report from the rollout has `crash: "deploy-check: a test report, not a crash"`.
 
 ## Cloud Monitoring (`services/monitoring/`)

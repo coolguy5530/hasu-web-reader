@@ -22,6 +22,7 @@ import {
 import { createLogging, createMetadataAuth, createMonitoring, createStorage } from "../shared/gcp.mjs";
 import { cleanName, createBetaStore } from "../shared/betaStore.mjs";
 import { createFixStore } from "../shared/fixStore.mjs";
+import { VIEWER_BGS, VIEWER_FAILS } from "../shared/viewerReport.mjs";
 import { SIGNIN_PAGE_HEADERS, isLocal, log, readJsonBody, sameOriginJson, send } from "../shared/http.mjs";
 
 const PUBLIC_DIR = join(dirname(fileURLToPath(import.meta.url)), "public");
@@ -238,8 +239,6 @@ export function summarizeReading(entries) {
   };
 }
 
-export const VIEWER_BGS = ["story", "room", "transparent", "none", "own"];
-export const VIEWER_FAILS = ["background", "room", "ownOpen", "ownStore", "sceneSave", "sceneLoad"];
 const LOCAL_SITE = /^(localhost|127\.0\.0\.1)$/;
 
 /**

@@ -487,6 +487,12 @@ assert.equal(cleanCrash("TypeError: x is undefined\n    at https://h.example/a.j
 assert.equal(cleanCrash("Failed to load https://h.example/a.png?token=s3cret now"), "Failed to load <url> now");
 assert.equal(cleanCrash("  "), null);
 assert.equal(cleanCrash("e".repeat(500)).length, 200);
+assert.equal(cleanCrash("Error: boom\r    at <anonymous>:1:2"), "Error: boom");
+assert.equal(cleanCrash("Error: boom\u2028at x"), "Error: boom");
+assert.equal(cleanCrash("Failed to fetch /_k/abcd1234/3d/costume/x.glb (404)"), "Failed to fetch <path> (404)");
+assert.equal(cleanCrash('Could not decode "IMG_0420 Jane.HEIC"'), 'Could not decode "IMG_0420 <file>"');
+assert.equal(cleanCrash("Unexpected data: x, 1 / 2"), "Unexpected data: x, 1 / 2");
+assert.equal(cleanCrash("bad data:image/png;base64,AAAA"), "bad <url>");
 const viewerLogged = [];
 const viewerHandler = createSignerHandler({
   signUrl,
@@ -506,6 +512,14 @@ assert.equal((await postViewer(viewer, "http://localhost:5173")).status, 204); /
 assert.equal((await postViewer(viewer, "https://evil.example.com")).status, 403);
 assert.equal((await postViewer(JSON.stringify(viewer) + " ".repeat(5000))).status, 413);
 assert.equal(viewerLogged.length, 3);
+// past maxWarnPerMin a minute, failure reports are logged as INFO (still counted on the Viewer tab, kept off Events)
+const warnLogged = [];
+const warnHandler = createViewerReportHandler({ allowedHosts: ["coolguy5530.github.io"], maxWarnPerMin: 2, log: (e) => warnLogged.push(e), clock: () => 0 });
+for (let i = 0; i < 3; i++) {
+  await invoke(warnHandler, { method: "POST", url: "/viewer-report", headers: { origin: "https://coolguy5530.github.io" }, body: JSON.stringify({ ...viewer, crash: "x" }) });
+}
+assert.deepEqual(warnLogged.map((e) => e.severity), ["WARNING", "WARNING", "INFO"]);
+assert.equal(warnLogged[2].crash, "x");
 
 // 9. Karaoke fixes (#113): checked against the live's own karaoke.json and members, stored for review, nothing about
 // the sender kept

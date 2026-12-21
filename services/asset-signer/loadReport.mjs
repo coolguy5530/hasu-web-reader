@@ -14,6 +14,8 @@
  * at most `maxPerMin` a minute so a flood can't run up the log bill.
  */
 
+import { VIEWER_BGS, VIEWER_FAILS } from "../shared/viewerReport.mjs";
+
 export const LOAD_REPORT_PATH = "/load-report";
 export const READ_REPORT_PATH = "/read-report";
 export const VIEWER_REPORT_PATH = "/viewer-report";
@@ -129,22 +131,23 @@ export function sanitizeReadReport(raw) {
   });
 }
 
-const VIEWER_BGS = ["story", "room", "transparent", "none", "own"];
-const VIEWER_FAILS = ["background", "room", "ownOpen", "ownStore", "sceneSave", "sceneLoad"];
 const MAX_COUNT = 1000;
 const MAX_CRASH = 200;
 const counts = (raw, keys) => Object.fromEntries(keys.map((k) => [k, int(raw?.[k], MAX_COUNT) ?? 0]));
 
 /**
- * A crash's message: its first line, any URL (a page or a script's address could carry a link's query) replaced by
- * `<url>`, control characters dropped, at most MAX_CRASH characters; null for none. The client sends no URL or stack
- * already (the character viewer, on the agents/p2-161 branch); this holds the line if one slips through.
+ * A crash's message: its first line; any URL (a page or a script's address could carry a link's query) replaced by
+ * `<url>`, a path by `<path>`, a picture's file name (the user's own upload) by `<file>`; control characters dropped;
+ * at most MAX_CRASH characters; null for none. The client sends no URL or stack already (the character viewer, on the
+ * agents/p2-161 branch); this holds the line if one slips through.
  */
 export function cleanCrash(v) {
   if (typeof v !== "string") return null;
   const line = v
-    .split(/\r?\n/)[0]
-    .replace(/\b(?:[a-z][a-z0-9+.-]*:\/\/|blob:|data:|www\.)\S*/gi, "<url>")
+    .split(/\r\n|[\r\n\u2028\u2029]/)[0]
+    .replace(/\b(?:[a-z][a-z0-9+.-]*:\/\/|blob:|data:[a-z]+\/|www\.)\S*/gi, "<url>")
+    .replace(/(^|[\s"'(=])\.{0,2}\/[^\s"')]+/g, "$1<path>")
+    .replace(/[^\s"'(<>]+\.(?:jpe?g|png|gif|webp|avif|heic|heif|bmp|tiff?|svg)\b/gi, "<file>")
     .replace(/[\u0000-\u001f\u007f]/g, "")
     .trim();
   return line ? line.slice(0, MAX_CRASH) : null;
@@ -198,7 +201,7 @@ const REPORTS = {
       const fails = Object.entries(r.fails).filter(([, n]) => n > 0).map(([k, n]) => `${k} ${n}`).join(", ");
       return `viewer-report ${r.device} ${r.secs ?? "?"} s${fails ? `, failed: ${fails}` : ""}${r.crash ? `, crash: ${r.crash}` : ""}`;
     },
-    // a failure or a crash shows on the Events tab (WARNING and up) too
+    // a failure or a crash shows on the Events tab (WARNING and up) too, within the handler's maxWarnPerMin
     severity: (r) => (r.crash || viewerFailed(r) ? "WARNING" : "INFO"),
   },
 };
@@ -244,19 +247,23 @@ export async function readCappedBody(req, max) {
 
 /**
  * A report route's handler (`event`: a key of REPORTS). Answers 204 to everything it accepts or ignores (a beacon
- * never reads the reply), 403 to a foreign origin, 413 to an oversized body.
+ * never reads the reply), 403 to a foreign origin, 413 to an oversized body. At most `maxWarnPerMin` of its reports a
+ * minute are logged as WARNING; past that they're INFO, so a flood of forged (or crash-looping) failure reports can't
+ * push the signer's own warnings out of the admin's Events tab.
  */
 export function createReportHandler({
   event,
   allowedHosts,
   ignoredHosts = ["localhost", "127.0.0.1"],
   maxPerMin = 120,
+  maxWarnPerMin = 20,
   log = (entry) => console.log(JSON.stringify(entry)),
   clock = () => Date.now(),
   allow = createReportLimit(maxPerMin, clock),
   cors = {},
 }) {
   const { sanitize, message, severity = () => "INFO", split = (r) => ({ report: r, extra: [] }) } = REPORTS[event];
+  const warnAllow = createReportLimit(maxWarnPerMin, clock);
   const allowed = new Set(allowedHosts.map((h) => h.toLowerCase()));
   const ignored = new Set(ignoredHosts.map((h) => h.toLowerCase()));
   return async function handleReport(req, res) {
@@ -280,8 +287,9 @@ export function createReportHandler({
     if (!report) return done(204);
     if (!allow()) return done(204);
     const { report: main, extra } = split(report);
+    const level = severity(main);
     log({
-      severity: severity(main),
+      severity: level === "WARNING" && !warnAllow() ? "INFO" : level,
       message: message(main),
       event,
       site: host,
