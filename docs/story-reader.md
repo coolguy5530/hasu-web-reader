@@ -612,13 +612,14 @@ and 3.9 s on a cold load (the stage gate's wait). A voice that hasn't started af
   old volume and fades at offset 0. `AudioMixer.fadeBgmVolume` / `fadeSeVolume` step them linearly on the fade timer;
   reading on, a fade still running into the next line runs on (a jump lands on the line's level), and the BGM's holds
   while the reader pauses the BGM.
-- `[SE環境設定 <group> <cue>]` (`SeEnvCommand.DoExecute` 0x413FB54; 15 parts, e.g. `dirt_step wood_step`):
-  `StorySoundManager.SetSeEnvironment` (0x4166694) finds the `SoundEnvironment` asset's group named `<group>` and its cue
-  named `<cue>`, and maps the group's `SeName` to that cue's `CueName` in `SeEnvironmentDictionary`. Only motion
-  animation events read it (`CharaShowCommand.<SetupPlaySEEvent>b__0`, 0x4136A3C: a `PlaySe$<cue>` event plays the
-  mapped cue instead), i.e. which footsteps a walk plays. The reader plays no motion sound effects yet, so it's still
-  dropped (`docs/followups.md`). `SE再生` doesn't read it (`PlaySe` 0x4165B3C only turns a numeric cue into a name,
-  `ConvertSeCueName` 0x4165CAC).
+- `[SE環境設定 <group> <cue>]` (`SeEnvCommand.DoExecute` 0x413FB54, skip or not; 17 uses in 15 parts, e.g. `dirt_step
+  wood_step`): `StorySoundManager.SetSeEnvironment` (0x4166694) finds the `story_seenvironment` asset's group named
+  `<group>` and its cue named `<cue>`, and maps the group's `SeName` to that cue's `CueName` in `SeEnvironmentDictionary`.
+  Only motion animation events read it (`CharaShowCommand.<SetupPlaySEEvent>b__0`, 0x4136A3C: a `PlaySe$<cue>` event plays
+  the mapped cue instead), i.e. which footsteps a walk plays ("Motion sound effects" below). The build keeps the map as
+  the line's `audio.seEnv` (and an `se_env` event mid-line); the two `sand_step` uses in 105 Episode 5 Part 2 name a cue
+  the asset doesn't have, so they change nothing. `SE再生` doesn't read it (`PlaySe` 0x4165B3C only turns a numeric cue
+  into a name, `ConvertSeCueName` 0x4165CAC).
 
 The compiled `public/data/scenarios/<slug>.json` has, per line, a full `stateBefore` stage
 snapshot (so any line can be jumped to), timed `intraEvents`, aligned translations, `tokensJp`
@@ -735,7 +736,84 @@ that state to jump to**, with no blend. E.g. `2 1` = the end of `@a`.
 `ModelConstants` (static ctor RVA 0x497ADEC): `SecondsToEndLipSync = 0.2`,
 `LookRatioSpeedMultiplier = 4.0`, `MagicaBoneClothBlendWeight = 0.2`, `LookAtMaxAngle = 90°`.
 Animation-event keys use `#` between events, `$` before params and `:` between a param and
-its value (keys `PlaySe`, `StopSe`, `OnLoopEnd`, `OnOutEnd`).
+its value (keys `PlaySe`, `StopSe`, `OnLoopEnd`, `OnOutEnd`; "Motion sound effects" below).
+
+
+## Motion sound effects (claps, footsteps; `src/engine/motionSe.ts`, #122)
+
+45 of the story's 2,539 motions carry sound on their clips: 515 Unity animation events `PlaySe$<cue>[:stop[:fade]]` (170
+claps, 280 footsteps, a boat, cloth shakes, stomps, door knocks, brushing off). `scripts/export_motion_se.py` reads them
+from the motion bundles into `3d/metadata/motion_se.json` (26 KB; the GLBs don't carry events), with the cues' waves and
+parameters, and `story_seenvironment` into `data_cache/story_seenvironment.json` for the build.
+
+What the game does (5.1.0 RVAs):
+- The events call `MotionEventDispatcher.Dispatch(string)` (0x4981294) as the clip's time passes them, on every clip the
+  motion's controller plays and every time round a loop. Dispatch splits the string on `#`; `100` and `200` are the loop
+  and out ends' callbacks; `PlaySe` / `StopSe` go to the callbacks `CharaShowCommand.SetupPlaySEEvent` (0x41366BC)
+  registers. No story motion has a `StopSe`.
+- `<SetupPlaySEEvent>b__0` (0x4136A3C) splits the arguments on `:`, swaps the cue through `[SE環境設定]`'s map, and if the
+  cue sheet has it (`SoundManager.IsExistCue`) calls `MotionEventDispatcher.PlaySe` (0x4980E14): `stop` is the second
+  value not being `"0"`, `fade` the third (both default `"0"`). During a blend a cue played since the last motion change
+  isn't played again; otherwise the cue is noted (`playingSeInfoList`) and played with `SoundManager.Play(SE, cue, 1)`
+  once, on the cue's own bus (`SE_Design_Other`), so it takes the bus snapshot's reverb.
+- A motion change (`MotionHandler.Blend` 0x497E1E8, from `[キャラモーション再生]`) calls `MotionChangeStart` (0x49809F0)
+  first: every cue played since the last change goes on the ban list for the coming blend, and one whose event said
+  `stop` gets `SoundManager.SetVolume(SE, cue, 0, fade)` (`PlaySeInfo.Stop`, 0x4980CC0): every playback of that cue
+  fades out, whoever played it (claps say `stop` with fade 0, so a clapping motion cut short goes quiet at once).
+  `DoBlend` (0x49818DC) keeps the old motion playing in its own `AnimatorControllerPlayable` for the 0.5 s crossfade,
+  firing its events too; `EndBlend` (0x4981ED8, `MotionBlendEnd`) lifts the ban. A playType 0 motion's `@o` plays
+  between the change and the blend.
+- `SetMotionImmediately` (0x497E060: `[キャラモーション即時再生]`, a skip, a tap) jumps the Animator (`Animator.Play` +
+  `Update(0)`) with no motion change and fires none of the events it jumps over. Its `ResetTransition` stops a blend
+  without `MotionBlendEnd`, so that blend's ban stays until the next change.
+- A hidden character keeps animating (`CharaHideCommand` -> `ModelHandler.Dismiss` 0x497C5FC moves the model away; the
+  costumes' Animators are `AlwaysAnimate`), so her motion's sounds go on.
+
+**The cues play the way CRI plays them.** These cues aren't one wave: each is a sequence of 1-5 tracks with level and
+pitch commands no public ACB tool names. `scripts/capture_cri_cues.py` played every one 24 times through the game's own
+`libcri_ware_unity.so` (the reverb harness, `scripts/cri_reverb/harness.c`, in its "cue" mode, on the `LLLL_alfa`
+emulator, 2026-12-20), recorded the input of `SE_Design_Other` and matched each play against the cue's waves (residual
+−12 to −70 dB):
+- sequence type 4 picks one track per play, never the one before (0 repeats in 24 plays of each 3-5 track cue; the
+  2-track stomp alternates); type 0 plays its one track;
+- sequence command 0x57 is the cue's volume × 0.01: claps 70 → −3.10 dB, footsteps 45 → −6.94 dB, cloth 60 → −4.45 dB,
+  the concrete stomp 80 → −1.94 dB (each measured within 0.02 dB);
+- 0x05 is a pitch offset in cents (the boat +50, cloth +100) and 0x08 a random pitch within ± that many cents (25: plays
+  from −25 to +24 cents), applied by resampling (the clip gets shorter as it gets higher);
+- 0x5A (80, on the footsteps) and the synths' 0x79 (50) changed neither level nor pitch.
+
+So `sound/effects/` has each track of these 12 cues as its own file (`<cue>-<n>.webm`, or `<cue>.webm` for a one-track
+cue: 42 waves, 185 KB with the JSON), and `motion_se.json` the cue's waves, volume, pitch and random pitch.
+
+**In the reader.** `storyMotion.ts` follows each motion's clip time (in, action, loop as often as it wraps, an `@o`) and
+fires the events in (time, time + dt] each frame, the old motion's as well for the 0.5 s after a switch; a seek (a part's
+opening, a tap's `skipSeeks`), 即時再生 or a jump fires nothing it passes over, and a jump starts the dispatcher clean
+(`StoryMotionStart.jump`). Each character's `MotionSeDispatcher` (motionSe.ts) does the map, the ban and the stop as
+above; `pickCuePlay` the random-no-repeat wave (per cue, across characters, like CRI's) and pitch. They play as one-shots
+on the SE bus (`AudioMixer.playOneShotSe` with a `rate`, `stopOneShotSe`), from decoded buffers on every browser
+(`buffered`, BufferedAudio): played on `<audio>` elements in desktop Chrome they started up to 0.15 s late, two footsteps
+0.4 s apart sounding together. A motion's waves are decoded as it starts (its first event comes 0.07 s in at the
+earliest) and downloaded with it by the preloader (with the line's `[SE環境設定]` swap); a jump's `stopOneShotSes` stops them with
+the other one-shots, and a jump or a part's opening drops the old motion's blend (`resetMotionSe`; under the opening the
+members aren't on stage yet, so their snapshot motions are silent until the opening starts theirs).
+
+**Checked against the official recordings** (2026-12-20): the reader's SE times, logged in headless Chrome on the
+dev server (the line before, then Next), against the video's audio around the same line (`compare_story_youtube.py`'s
+line alignment; each cue's waves at its pitch matched over the line, as z-scores; the best common shift of the line's SEs
+against the score at other shifts):
+- the boat (104 Episode 1 Part 8, lines 56 and 61): z 106, 69 and 13 at +0.085 / +0.075 s (other shifts: 95th
+  percentile 6.1);
+- door knocks (103 Episode 15 Part 3, line 3): all three at +0.015 s, z 21-34 (95th percentile 6.8);
+- claps (104 Episode 8 Part 7, line 90, 25 claps): best shift +0.020 s, mean z 5.0, single claps up to z 10.6 (95th
+  percentile 3.5); 104 Episode 7 Part 8 line 76 +0.020 s (mean z 4.2 against 2.9); 105 Episode 2 Part 5 line 29's
+  are lost under the music (17-21 ms waves);
+- footsteps are faint (−6.9 dB, under music): 103 Episode 1 Part 5 line 99, Kaho running after `[SE環境設定 dirt_step
+  concrete_step]`, best shift +0.045 s with the concrete waves, mean z 4.4 against a 95th percentile of 3.8. The dirt
+  waves score higher at −0.75 s (a few steps at z 23-39, the rest under 6), so which footstep set the recording has isn't
+  settled by the audio; the game's code maps it to concrete.
+In the reader, `[SE環境設定 concrete_step wood_step]` in 105 Episode 7 Part 4 line 96 turns the concrete steps of
+`mot_00_01284` into wood ones; a jump into 105 Episode 8 Part 5 line 11 (three members clapping since line 10) and a tap
+through line 10 both start the claps at the loop's own times, with no burst at the line's start.
 
 ## Expressions, blinking, lip-sync in story mode (`Tecotec.EmotionHandler`)
 

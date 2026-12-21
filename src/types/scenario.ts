@@ -257,6 +257,9 @@ export interface AudioState {
   /** The CRI DSP bus snapshot in effect ([スナップショット設定 bathroom|smallhall|largehall]: reverb on voices and
    * SEs; src/engine/busSnapshot.ts). Absent: none. */
   busSnapshot?: string | null;
+  /** [SE環境設定 <group> <cue>]: the cue a motion's sound event plays instead of its own (src/engine/motionSe.ts).
+   * Absent: none. */
+  seEnv?: Record<string, string>;
 }
 
 export interface StageSnapshot {

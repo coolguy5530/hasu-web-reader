@@ -35,6 +35,13 @@ interface Fade {
 
 /** One player (an <audio> element, or BufferedAudio on WebKit) playing a sound effect (a looping ambience bed or a
  * one-shot), or a voice the script plays outside a message line ([ボイス再生]). */
+export interface SeOptions {
+  /** playback rate: resampled, as CRI plays a pitch (a motion SE's cue) */
+  rate?: number;
+  /** from a decoded buffer wherever WebM decodes, so it starts on time (BufferedAudio) */
+  buffered?: boolean;
+}
+
 interface SeTrack {
   el: AudioPlayer;
   id: string;
@@ -628,12 +635,18 @@ export class AudioMixer {
    * (BufferedAudio plays a clip once it's all in), while the cache has room (the lookahead runs from the next line on, so
    * a full cache keeps the nearest); null elsewhere, or once it's full (just download it).
    */
-  public prefetchClip(url: string): Promise<void> | null {
-    if (!this.useBuffers || (!this.clipCache.has(url) && this.clipCacheBytes() >= CLIP_CACHE_BYTES)) return null;
+  public prefetchClip(url: string, buffered = false): Promise<void> | null {
+    if (!this.buffersFor(buffered) || !this.ctx || (!this.clipCache.has(url) && this.clipCacheBytes() >= CLIP_CACHE_BYTES))
+      return null;
     return this.loadClip(url).then(
       () => {},
       () => {}
     );
+  }
+
+  /** Whether a clip plays on BufferedAudio: always on WebKit (while WebM decodes), elsewhere when asked (`buffered`). */
+  private buffersFor(buffered = false): boolean {
+    return this.useBuffers || (buffered && !this.elementSourceSilent);
   }
 
   /** Loudness + vowel estimate of the voice for 3D lip-sync (call once per frame). */
@@ -976,9 +989,18 @@ export class AudioMixer {
   // Sound effects
   // -------------------------------------------------------------------------
 
-  private createTrack(id: string, url: string, kind: SeTrack["kind"], scriptVol: number, startGain: number): SeTrack {
-    // WebKit: on BufferedAudio, as the element's source node would be silent (webmSourceIsSilent)
-    const buffered = this.useBuffers && this.ctx ? new BufferedAudio(this.ctx, this.clips) : null;
+  private createTrack(
+    id: string,
+    url: string,
+    kind: SeTrack["kind"],
+    scriptVol: number,
+    startGain: number,
+    opts: SeOptions = {}
+  ): SeTrack {
+    const rate = opts.rate ?? 1;
+    // WebKit: on BufferedAudio, as the element's source node would be silent (webmSourceIsSilent); `buffered` asks for it
+    // wherever WebM decodes (a motion's footstep on time: an element can start 0.1-0.15 s late)
+    const buffered = this.buffersFor(opts.buffered) && this.ctx ? new BufferedAudio(this.ctx, this.clips) : null;
     let element: HTMLAudioElement | null = null;
     if (!buffered) {
       element = new Audio();
@@ -987,6 +1009,11 @@ export class AudioMixer {
     }
     const el: AudioPlayer = buffered ?? element!;
     el.loop = kind === "bed";
+    if (element && rate !== 1) {
+      element.preservesPitch = false; // a pitch, as CRI resamples
+      element.defaultPlaybackRate = rate; // (setting src loads, which resets playbackRate to this)
+    }
+    el.playbackRate = rate;
     el.src = url;
     const track: SeTrack = { el, id, kind, scriptVol, gain: startGain, fade: null, volFade: null, out: null, source: null, onEnded: null };
     const sourceOf = (ctx: AudioContext): AudioNode => buffered?.output ?? ctx.createMediaElementSource(element!);
@@ -1120,9 +1147,16 @@ export class AudioMixer {
   }
 
   /** Play a non-looping effect. `id` lets a later SE停止 stop it. */
-  public playOneShotSe(id: string, url: string, scriptVol = 1.0, fadeSec = 0) {
-    const t = this.createTrack(id, url, "oneshot", scriptVol, fadeSec > 0 ? 0 : 1);
+  public playOneShotSe(id: string, url: string, scriptVol = 1.0, fadeSec = 0, opts: SeOptions = {}) {
+    const t = this.createTrack(id, url, "oneshot", scriptVol, fadeSec > 0 ? 0 : 1, opts);
     if (fadeSec > 0) this.fadeTrack(t, 1, fadeSec);
+  }
+
+  /** Fade out the one-shots playing as `id` (a motion change's SoundManager.SetVolume(SE, cue, 0, fade)). */
+  public stopOneShotSe(id: string, fadeSec = 0) {
+    for (const t of Array.from(this.tracks)) {
+      if (t.kind === "oneshot" && t.id === id) this.fadeTrack(t, 0, fadeSec, () => this.disposeTrack(t));
+    }
   }
 
   /** Stop every one-shot effect (used when jumping to another line). */
@@ -1153,9 +1187,7 @@ export class AudioMixer {
       this.ambience.delete(id); // a restart during the fade-out gets a fresh element
       this.fadeTrack(bed, 0, fadeSec, () => this.disposeTrack(bed));
     }
-    for (const t of Array.from(this.tracks)) {
-      if (t.kind === "oneshot" && t.id === id) this.fadeTrack(t, 0, fadeSec, () => this.disposeTrack(t));
-    }
+    this.stopOneShotSe(id, fadeSec);
   }
 
   /** Make the playing ambience beds match a line's snapshot (seek / new line), except `skipIds`. */
