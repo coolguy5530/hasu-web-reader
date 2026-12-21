@@ -10,7 +10,7 @@ import {
   ToonMaterialParams,
 } from "../engine/UberToonMaterial";
 import { isGameCostume, prepareGameCostume, setToonLighting, setToonTime, toonGlobals } from "../engine/gameToonMaterial";
-import { hasDeferredMip0, loGlbUrls, noLoGlb, upgradeDeferredMip0 } from "../engine/deferredMip0";
+import { catchUpDeferredMip0, hasDeferredMip0, loGlbUrls, noLoGlb, upgradeDeferredMip0 } from "../engine/deferredMip0";
 import { slowLink } from "../engine/slowLink";
 import { astcSupported, costumeKtx2Loader } from "../engine/astcSupport";
 import { FrameStats, deviceInfo, materialTextures, objectMaterials, texturesBytes, type DeviceInfo, type FrameSummary } from "../engine/perfInfo";
@@ -549,7 +549,7 @@ const plainGlbUrl = (url: string) => url.replace(/_astc(_lo|_lo256)?\.glb(\?|$)/
  * where WebGL takes ASTC, else, or if that fails (not exported, a texture that won't load), the plain one. Of the ASTC
  * version, a lo GLB first (`<id>_astc_lo.glb`, or `<id>_astc_lo256.glb` on a slow connection; its textures' top levels
  * after: deferredMip0.ts), where there is one. Props have ASTC versions where the reader draws all their shaders with
- * Unity's bottom-up rows (export_astc.py, prop_astc_ok).
+ * Unity's bottom-up rows (export_astc.py, why_not_astc).
  * `instance`: a copy of its own (storyWardrobe.costumeInstance), not the scene another character may be wearing.
  */
 function loadAstcGltfCached(loader: GLTFLoader, glbUrl: string, instance = ""): Promise<any> {
@@ -2943,7 +2943,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
     for (const g of gltfs) {
       if (!g?.scene) continue;
       // an ASTC version keeps Unity's bottom-up texture rows (export_astc.py)
-      const unityRows = g.parser.json.scenes?.[0]?.extras?.textureRows === "unity";
+      const unityRows = g.scene.userData.textureRows === "unity";
       // SkeletonUtils.clone rebinds skinned meshes to the clone's own bones (a plain clone
       // keeps the cached original's, so skinned props would ignore their transform)
       const clone = SkeletonUtils.clone(g.scene);
@@ -3037,14 +3037,11 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
       // its textures are loaded: a later copy of the prop takes them from the parser's cache
       releaseGlbBinary(g);
       group.add(clone);
-      if (hasDeferredMip0(g)) {
-        // a lo GLB: its textures' top levels after the line's stage is in, put in the copies this prop's materials made
-        // of them too (they're on the clones, not on the GLB's own scene)
-        const clones: Set<THREE.Object3D> = (g.userData.__propClones ??= new Set());
-        clones.add(clone);
-        const scene = { traverse: (fn: (o: THREE.Object3D) => void) => [g.scene, ...clones].forEach((s) => s.traverse(fn)) };
-        upgrades.push(() => upgradeDeferredMip0({ scene, parser: g.parser, userData: g.userData }, g.userData.__loUrl,
-          { alive: () => !g.userData.__disposed, signal: mip0Signal(g) }));
+      const upgrade = g.scene.userData.__upgradeMip0 as (() => Promise<void>) | undefined;
+      if (upgrade) {
+        // a lo GLB (loadAstcGltfCached): its textures' top levels after the line's stage is in, then into the copies this
+        // clone's materials made of them (once per GLB, so a later copy of the prop catches up from the first's)
+        upgrades.push(() => upgrade().then(() => catchUpDeferredMip0(g, clone, () => !g.userData.__disposed)));
       }
     }
     await Promise.all(textureLoads);
@@ -3493,7 +3490,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
         } else if (ev.type === "prop_show") {
           for (const p of Object.values((ev.props ?? {}) as Record<string, PropState>)) {
             for (const url of [p.glbUrl, ...(p.extraGlbUrls ?? [])]) {
-              if (url) addLoad(assetBasename(url, "props"), loadGltfCached(gltfLoaderRef.current, url).catch(() => null));
+              if (url) addLoad(assetBasename(url, "props"), loadAstcGltfCached(gltfLoaderRef.current, url).catch(() => null)); // (as loadPropModel)
             }
           }
         }
@@ -3980,9 +3977,9 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
         void charactersRef.current.get(name)?.modelScene.userData.__upgradeMip0?.().catch(() => {});
       }
       // and the props on stage, set pieces and held ones (loadPropModel; a prop loaded later gets its own as it comes)
-      sceneRef.current?.traverse((o) => {
-        if (o.name.startsWith("prop_")) void o.userData.__upgradeMip0?.().catch(() => {});
-      });
+      const propGroups = [...propsRef.current.values()].map((p) => p.group);
+      for (const c of charactersRef.current.values()) for (const held of c.items.values()) propGroups.push(held.group);
+      for (const group of propGroups) group.traverse((o) => void o.userData.__upgradeMip0?.().catch(() => {}));
       onLoadProgressRef.current?.(null);
       if (playsOpening && !timedOut) {
         setLineHeld(false);

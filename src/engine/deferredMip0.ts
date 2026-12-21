@@ -66,8 +66,6 @@ interface Mip0Entry {
 }
 
 type Gltf = { scene: THREE.Object3D; parser: any; userData: Record<string, any> };
-/** What upgradeDeferredMip0 takes: `scene` whatever holds the meshes using its textures (a story prop passes its clones too). */
-type UpgradeTarget = Omit<Gltf, "scene"> & { scene: Pick<THREE.Object3D, "traverse"> };
 
 /** What upgradeDeferredMip0 reads of a loaded GLB. */
 export type UpgradableGltf = Gltf;
@@ -119,7 +117,7 @@ export const mip0Pending = () => running;
  * (the model was freed: skipping around doesn't leave them downloading); an aborted one can be asked for again.
  */
 export function upgradeDeferredMip0(
-  gltf: UpgradeTarget,
+  gltf: Gltf,
   url: string,
   { alive = () => true, signal }: { alive?: () => boolean; signal?: AbortSignal } = {}
 ): Promise<void> {
@@ -183,6 +181,9 @@ export function upgradeDeferredMip0(
       const left = level0s[k].map((data, l) => ({ data, width: Math.max(1, e.width >> l), height: Math.max(1, e.height >> l) }));
       const mipmaps = [...left, ...lower] as THREE.CompressedTexture["mipmaps"];
       const source = new THREE.Source({ width: e.width, height: e.height });
+      // for copies made elsewhere of these textures (catchUpDeferredMip0)
+      const replaced: Map<THREE.Source, Replacement> = (gltf.userData.__mip0Replaced ??= new Map());
+      for (const own of owns) if (own.mipmaps![0].width < e.width) replaced.set(own.source, { source, mipmaps });
       for (const t of all as Set<THREE.CompressedTexture>) {
         if (t.mipmaps?.[0]?.width === e.width) continue;
         t.dispose();
@@ -200,4 +201,35 @@ export function upgradeDeferredMip0(
     if (!(e instanceof NoMip0) && gltf.userData.__mip0 === p) delete gltf.userData.__mip0;
   });
   return p;
+}
+
+type Replacement = { source: THREE.Source; mipmaps: THREE.CompressedTexture["mipmaps"] };
+
+/**
+ * Give the copies of a GLB's textures that upgradeDeferredMip0 didn't reach (they're on meshes outside the GLB's scene:
+ * a story prop's clones, whose materials copy its textures, made before or while it ran) the full level chains it put
+ * in the GLB's own textures, one texture per animation frame. Call once the upgrade has resolved.
+ */
+export async function catchUpDeferredMip0(
+  gltf: { userData: Record<string, any> },
+  scene: THREE.Object3D,
+  alive: () => boolean = () => true
+): Promise<void> {
+  const replaced = gltf.userData.__mip0Replaced as Map<THREE.Source, Replacement> | undefined;
+  if (!replaced?.size) return;
+  const stale = new Set<THREE.CompressedTexture>();
+  scene.traverse((o) =>
+    objectMaterials(o).forEach((m) =>
+      materialTextures(m).forEach((t) => replaced.has(t.source) && stale.add(t as THREE.CompressedTexture))
+    )
+  );
+  for (const t of stale) {
+    const r = replaced.get(t.source);
+    if (!r || !alive()) return;
+    t.dispose();
+    t.source = r.source;
+    t.mipmaps = r.mipmaps;
+    t.needsUpdate = true;
+    await nextFrame();
+  }
 }

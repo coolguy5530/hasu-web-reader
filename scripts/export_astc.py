@@ -24,7 +24,7 @@ Apple Silicon Macs). Elsewhere the readers keep loading <id>.glb. Written for ev
   RGBA on the GPU like <id>.glb, but a small download (raw RGBA8 in a KTX2 made those files ~67 MB).
 - Single-level textures get a sampler without mipmap filtering (a mip filter on one level samples black).
 - Story props (3d/ppadv/<id>/<id>.glb, the same layout; their textures are ASTC 6x6 too) get one where the story reader
-  draws every material's shader with Unity's rows (gamePropMaterial.ts, roomBgMaterial.ts: prop_astc_ok); the four sets
+  draws every material's shader with Unity's rows (gamePropMaterial.ts, roomBgMaterial.ts: why_not_astc); the four sets
   with the venues' lightbake shaders keep their plain GLB. 2026-12-21: ppadv139_courtyard's 22 textures, 425 MB as RGBA,
   are 47.5 MB as ASTC (the character viewer's 2026-12-21 out-of-memory crash on the beta, its rooms being story sets).
 
@@ -68,12 +68,16 @@ class NotForAstc(Exception):
     """A prop the readers can't draw with Unity's rows: it keeps its plain GLB."""
 
 
-def prop_astc_ok(g: G.GLTF2) -> str | None:
-    """None if the story reader draws every material of this prop GLB with bottom-up rows, else the shader it can't."""
+def why_not_astc(g: G.GLTF2) -> str | None:
+    """Why the story reader can't draw this prop GLB with bottom-up rows (None: it can draw every material so)."""
     for m in g.materials:
-        shader = ((m.extras or {}).get("unity") or {}).get("shader") or ""
+        unity = (m.extras or {}).get("unity")
+        if not unity:
+            # (the reader's guessed materials for GLBs not exported from the raw data don't flip rows)
+            return f"material {m.name} isn't a raw-data export"
+        shader = unity.get("shader") or ""
         if LIGHTBAKE_SHADER.search(shader):
-            return shader
+            return f"{shader} has no bottom-up rows in the reader"
     return None
 
 
@@ -108,8 +112,8 @@ def convert(cid: str, index, src: Path, out: Path, check: bool, env=None) -> dic
     caller has it loaded already (the exporters), else it's loaded from index."""
     glb_path = src / cid / f"{cid}.glb"
     g = G.GLTF2().load_binary(str(glb_path))
-    if cid.startswith("ppadv") and (shader := prop_astc_ok(g)):
-        raise NotForAstc(f"{shader} has no bottom-up rows in the reader")
+    if cid.startswith("ppadv") and (why := why_not_astc(g)):
+        raise NotForAstc(why)
     blob = g.binary_blob()
     missing: set = set()
     if env is None:
@@ -263,7 +267,11 @@ def main():
         try:
             r = convert(cid, index, args.src, args.out or args.src, args.check)
         except NotForAstc as ex:
-            print(f"{cid}: left out, {ex}")
+            # an older ASTC version would still be preferred by the readers
+            out = (args.out or args.src) / cid
+            old = [p for p in [out / f"{cid}_astc.glb"] if p.exists()] + export_astc_split.remove_split(out, cid)
+            (out / f"{cid}_astc.glb").unlink(missing_ok=True)
+            print(f"{cid}: left out, {ex}" + (f"; removed {', '.join(p.name for p in old)}" if old else ""))
             continue
         except Exception as ex:  # noqa: BLE001  (report and go on with the rest)
             print(f"{cid}: FAILED {ex}")
