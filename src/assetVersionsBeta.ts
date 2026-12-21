@@ -784,7 +784,7 @@ export const BETA_ASSET_VERSIONS: Record<string, string> = {
   "gacha/top": "480f9a7b",
   "gacha/top-movie": "d9632e3b",
   "gacha/top-movie-sm": "515c3134",
-  "gacha/ui": "0a7b431f",
+  "gacha/ui": "e837906b",
   "gacha/ur-get": "f60750d3",
   "gacha/ur-get-sm": "a5decc48",
   "gacha/ur-home": "64c6cb9c",
