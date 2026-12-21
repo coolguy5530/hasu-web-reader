@@ -200,6 +200,10 @@ has already sent at the hide.
 
 ## Viewer reports
 
+Live since 2026-12-21 00:13 UTC (#317: signer `hasu-asset-signer-00017-56c`, admin `hasu-admin-00011-k7t`); the
+request-log exclusion was widened to `/viewer-report` at 00:06, and the rollout's test POST at 00:14:20 left no request
+line in the log bucket.
+
 How people use the character viewer's backgrounds and what fails there (asked for 2026-12-20). The viewer (on the
 `agents/p2-161` branch, deployed to the beta, `docs/beta.md`) sends one JSON beacon per page visit, when the page is
 hidden or closed, plus one at once when the page crashes, to the signer's `POST /viewer-report`
