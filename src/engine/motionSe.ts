@@ -15,7 +15,9 @@ import { assetUrl } from "../remoteAssets";
  *    fade): every playback of that cue, whoever played it); the blend's end (EndBlend) lifts the ban. A skip
  *    (SetMotionImmediately) jumps the motion without any of it, and fires no event it jumps over.
  * The cue plays the way CRI plays it (measured from the game's runtime, scripts/capture_cri_cues.py): one of its waves
- * at random but never the one before, at the cue's volume and pitch, plus a random pitch within ±pitchRandomCents.
+ * at random but never the one before, at the cue's volume and pitch, plus a random pitch within ±pitchRandomCents. The
+ * scripts' [SE再生] plays the same cues (#331): its one-shots pick their wave and pitch here too, and AudioMixer gives
+ * every SE track its cue's volume.
  */
 
 /** A clip's events: [time in the Unity clip (s), cue, stop on a motion change (0/1), its fade-out (s)] */
