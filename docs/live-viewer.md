@@ -2228,12 +2228,27 @@ copy a link. Linked from the front page's footer.
   the centre front tip 0.584 m high and 0.574 m ahead, ours 0.594 / 0.575, her knee at 0.455 / 0.334; no story camera
   frames a seated coat's lap (26 lines checked against the recordings: 103-ep14-part5/6/7, 103-ep16-part2,
   104-ep10-part4). The character viewer builds its cloth with `seatedDrape` (`createUtjSpringBonesFromJson`; the story
-  reader and the live viewer keep the game's): as a thigh comes up (65° to 80° off its rest direction in the model's
-  frame), the `_SP_*Skirt*` bones on that side aim their spring at their rest direction in the hips' frame, lose their z
-  limits below each chain's first joint (the y limits stay: without them the centre panel slid 22 cm sideways), keep
-  their whole length out of their colliders (collideSegment) and see their thigh capsules end at the knee joint. The
-  centre front tip then sits at 0.472 / 0.527. Standing, walking and running give weight 0, the game's springs exactly (measured in the hips' frame, which a run pitches forward, a run's knee drive passed 65° and changed Megumi's coat by up to 6 cm).
-  MagicaCloth coats (Izumi's, Ceras's) aren't touched. Before/after pictures: `.inspect-tmp/coat-cloth/fix/`.
+  reader and the live viewer keep the game's). It drapes the chains that would lie on a seated lap, picked by shape, not
+  name: spring chains that hang down at rest, start above the knees and collide with a thigh or shin collider (skirts,
+  and the coats, hems, jackets and hoodies that hang from the spine: `_SP_*Coat*`, `*Hem*`, `*Jacket*`, `*Hoodie*`,
+  `*Trenchcoat*`), back chains included (on Megumi's seated School coat the back tip moves under 7 mm: it hangs behind
+  the seat either way, with no seat collider in the game or here). As the thigh on a chain's side comes up (on past 75°
+  off its rest direction in the model's frame, off under 60°, eased over 0.4 s of simulated time; seated thighs are about
+  84°, a run's knee drive about 45°: measured in the hips' frame, which a run pitches forward, it passed 65° and moved the
+  coat 6 cm), its bones aim their spring at their rest direction in the hips' frame at a fifth of the game's stiffness
+  (at full stiffness a 1/30 s step covers 10–40% of the way to that aim, which runs through the legs, so a contact letting
+  go for a step dropped the tip into the leg and the next threw it out: Megumi's seated right front snapped 5–8 cm every
+  second or so with her body still; softened, it moves under 1 mm a step), lose their z limits below the chain's first
+  joint (the y limits stay: without them the centre panel slid 22 cm sideways), keep their whole length out of their
+  colliders (collideSegment, with three changes for draped bones: the pushes of every collider touched averaged from the
+  same tip, as MagicaCloth's point constraint does, and the velocity stopped on contact, as UTJ's own tip response does
+  with these managers' friction 1 and bounce 0, or the centre front's last bone, drag 0.1, went 3 cm into a knee and
+  back every step; and contacts in the first 30% of the bone left to its parent's far end, or a contact moving off the
+  head cleared 3 cm at once each loop), and see their thigh capsules end at the knee joint. Seated, every draped bone of
+  Megumi's coat then moves under 6 mm a step (1/30 s), following her. A restart (a jump, the play bar scrubbed) lays the tips along the draped aim, so a
+  scrubbed seated coat stays draped. The centre front tip then sits at 0.460 / 0.514. Standing, walking, running, a dance
+  and a jump are the game's springs exactly (0 bone change). MagicaCloth coats (Izumi's, Ceras's) aren't touched.
+  Before/after pictures: `.inspect-tmp/coat-cloth/fix/` and `motion/` (scrub, stand-up).
 - **Rooms** (View → Room, 2026-12-18 at the user's ask): the With×MEETS rooms in 3D around the members instead of a
   picture, the masterdata's livelocations names (`部室`, `梢自室`, `撮影スタジオ`…), the 14 with a room-shader export
   (`live/stage/3d_stage_NN.glb`, 2–18 MB, loaded when picked, about 1.5 s from the local store). `src/characters/room.ts`

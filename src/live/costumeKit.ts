@@ -15,7 +15,7 @@ import { createFaceBonesCopier, type FaceBonePairs } from "../engine/faceBonesCo
 import { graftHead, inSubtree, isFaceRoot, isHairMesh, sanitizedPairs, type HeadGraft } from "../engine/headGraft";
 import { assetUrl } from "../remoteAssets";
 import {
-  createCostumeCloth, fetchCostumeClothJson, tagGltfOrigNames, type CostumeCloth, type CostumeClothJson, type CostumeClothOptions,
+  buildCostumePathResolver, createCostumeCloth, fetchCostumeClothJson, tagGltfOrigNames, type CostumeCloth, type CostumeClothJson, type CostumeClothOptions,
 } from "../engine/cloth";
 import { AvatarGobos } from "./avatarGobos";
 import { MEMBER_COLORS } from "./memberColors";
@@ -430,7 +430,7 @@ export class CostumeKit {
     // a grafted head brings its hair's cloth, and the outfit's own hair goes from its cloth
     built.cloth = graft
       ? graft.cloth(outfitCloth, donorCloth, cloth)
-      : outfitCloth ? createCostumeCloth(model, outfitCloth, undefined, cloth) : null;
+      : outfitCloth ? createCostumeCloth(model, outfitCloth, buildCostumePathResolver(model), cloth) : null;
     return built;
   }
 

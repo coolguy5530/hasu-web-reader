@@ -3472,7 +3472,7 @@ export function createCostumeCloth(
   const constraints = rc && rc.count > 0 ? rc : null;
 
   if (json.system === "utj") {
-    const utj: UtjSpringBones | null = createUtjSpringBonesFromJson(model, json, resolve, { seatedDrape: opts.seatedDrape });
+    const utj: UtjSpringBones | null = createUtjSpringBonesFromJson(model, json, resolve, opts);
     if (!utj) return null;
     return {
       system: "utj",

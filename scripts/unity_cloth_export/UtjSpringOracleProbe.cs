@@ -92,79 +92,87 @@ public class UtjSpringOracleProbe
         animator.runtimeAnimatorController = null;
         Probe.Log($"animator on {animator.name}, avatar {animator.avatar.name}");
 
+        GameObject camGo = null, lightGo = null;
         var graph = PlayableGraph.Create("utj-oracle");
-        graph.SetTimeUpdateMode(DirectorUpdateMode.Manual);
-        var output = AnimationPlayableOutput.Create(graph, "out", animator);
-        var mixer = AnimationMixerPlayable.Create(graph, 2);
-        var pa = AnimationClipPlayable.Create(graph, clipA);
-        var pl = AnimationClipPlayable.Create(graph, clipL);
-        graph.Connect(pa, 0, mixer, 0);
-        graph.Connect(pl, 0, mixer, 1);
-        output.SetSourcePlayable(mixer);
-        pa.SetApplyFootIK(false);
-        pl.SetApplyFootIK(false);
-
-        string[] keys = { "_Hips", "_LUpLeg", "_LLeg", "_LFoot", "_RLeg", "_SkirtRoot",
-            "_SP_SkirtFront01_01", "_SP_SkirtFront01_02", "_SP_SkirtFront01_03", "_SP_SkirtFront01_04", "_SP_SkirtFront01_End",
-            "_SP_LSkirtFront01_01", "_SP_LSkirtFront01_02", "_SP_LSkirtFront01_03", "_SP_LSkirtFront01_04", "_SP_LSkirtFront01_End",
-            "_SP_RSkirtFront01_End", "_SP_LSkirtSide01_End", "_SP_SkirtBack01_End" };
-        var keyT = keys.Select(k => all.FirstOrDefault(t => t.name.EndsWith(k))).ToArray();
-        Probe.Log("keys: " + string.Join(",", keyT.Select((t, i) => t ? t.name : "MISSING " + keys[i])));
-
-        // cameras: the character faces +z (Unity); front from +z, side from her left (-x in Unity = +x in glTF)
-        var camGo = new GameObject("Main Camera");
-        camGo.tag = "MainCamera";
-        var cam = camGo.AddComponent<Camera>();
-        cam.fieldOfView = 30f;
-        cam.backgroundColor = new Color(0.85f, 0.85f, 0.85f);
-        cam.clearFlags = CameraClearFlags.SolidColor;
-        var lightGo = new GameObject("light");
-        var light = lightGo.AddComponent<Light>();
-        light.type = LightType.Directional;
-        lightGo.transform.rotation = Quaternion.Euler(30f, 160f, 0f);
-
-        int total = Mathf.RoundToInt(seconds * fps);
-        float shotAt = float.TryParse(Environment.GetEnvironmentVariable("HASU_ORACLE_SHOT_AT"), NumberStyles.Float, Inv, out var sa) ? sa : seconds;
-        int shotFrame = Mathf.Clamp(Mathf.RoundToInt(shotAt * fps), 1, total) - 1;
-        var bones = go.GetComponentsInChildren<SpringBone>(true);
-        var initTip = typeof(SpringBone).GetMethod("InitializeSpringLengthAndTipPosition", BindingFlags.NonPublic | BindingFlags.Instance);
-        var sb = new StringBuilder(1 << 20);
-        sb.Append("{\"costume\":\"").Append(g.name).Append("\",\"motion\":\"").Append(motionName).Append("\",\"fps\":").Append(fps)
-          .Append(",\"reset\":").Append(reset ? "true" : "false").Append(",\"clipA\":").Append(F(clipA.length)).Append(",\"clipL\":").Append(F(clipL.length))
-          .Append(",\"keys\":[").Append(string.Join(",", keyT.Select(t => "\"" + (t ? t.name : "") + "\""))).Append("],\"frames\":[");
-        string suffix = (reset ? "_reset" : "") + $"_{fps}fps";
-        for (int f = 0; f < total; f++)
+        try
         {
-            float t = f / (float)fps;
-            bool inA = t < clipA.length;
-            pa.SetTime(inA ? t : clipA.length);
-            pl.SetTime(inA ? 0 : (t - clipA.length) % clipL.length);
-            mixer.SetInputWeight(0, inA ? 1f : 0f);
-            mixer.SetInputWeight(1, inA ? 0f : 1f);
-            graph.Evaluate(0f);
-            if (f == 0 && reset)
-                foreach (var b in bones) initTip.Invoke(b, null);
-            // (WaitForEndOfFrame never fires in batchmode) resumes next frame before its LateUpdate: the transforms still
-            // hold this frame's constraints and SpringManager.UpdateDynamics result (the manual graph doesn't re-evaluate)
-            yield return null;
-            if (f > 0) sb.Append(',');
-            sb.Append("{\"t\":").Append(F(t)).Append(",\"p\":[").Append(string.Join(",", keyT.Select(k => k ? V3Gltf(k.position) : "null"))).Append("]}");
-            if (f == shotFrame)
+            graph.SetTimeUpdateMode(DirectorUpdateMode.Manual);
+            var output = AnimationPlayableOutput.Create(graph, "out", animator);
+            var mixer = AnimationMixerPlayable.Create(graph, 2);
+            var pa = AnimationClipPlayable.Create(graph, clipA);
+            var pl = AnimationClipPlayable.Create(graph, clipL);
+            graph.Connect(pa, 0, mixer, 0);
+            graph.Connect(pl, 0, mixer, 1);
+            output.SetSourcePlayable(mixer);
+            pa.SetApplyFootIK(false);
+            pl.SetApplyFootIK(false);
+
+            string[] keys = { "_Hips", "_LUpLeg", "_LLeg", "_LFoot", "_RLeg", "_SkirtRoot",
+                "_SP_SkirtFront01_01", "_SP_SkirtFront01_02", "_SP_SkirtFront01_03", "_SP_SkirtFront01_04", "_SP_SkirtFront01_End",
+                "_SP_LSkirtFront01_01", "_SP_LSkirtFront01_02", "_SP_LSkirtFront01_03", "_SP_LSkirtFront01_04", "_SP_LSkirtFront01_End",
+                "_SP_RSkirtFront01_End", "_SP_LSkirtSide01_End", "_SP_SkirtBack01_End" };
+            var keyT = keys.Select(k => all.FirstOrDefault(t => t.name.EndsWith(k))).ToArray();
+            Probe.Log("keys: " + string.Join(",", keyT.Select((t, i) => t ? t.name : "MISSING " + keys[i])));
+            Assert.IsNotNull(keyT[0], "no _Hips bone (the cameras frame her by it)");
+
+            // cameras: the character faces +z (Unity); front from +z, side from her left (-x in Unity = +x in glTF)
+            camGo = new GameObject("Main Camera");
+            camGo.tag = "MainCamera";
+            var cam = camGo.AddComponent<Camera>();
+            cam.fieldOfView = 30f;
+            cam.backgroundColor = new Color(0.85f, 0.85f, 0.85f);
+            cam.clearFlags = CameraClearFlags.SolidColor;
+            lightGo = new GameObject("light");
+            var light = lightGo.AddComponent<Light>();
+            light.type = LightType.Directional;
+            lightGo.transform.rotation = Quaternion.Euler(30f, 160f, 0f);
+
+            int total = Mathf.RoundToInt(seconds * fps);
+            float shotAt = float.TryParse(Environment.GetEnvironmentVariable("HASU_ORACLE_SHOT_AT"), NumberStyles.Float, Inv, out var sa) ? sa : seconds;
+            int shotFrame = Mathf.Clamp(Mathf.RoundToInt(shotAt * fps), 1, total) - 1;
+            var bones = go.GetComponentsInChildren<SpringBone>(true);
+            var initTip = typeof(SpringBone).GetMethod("InitializeSpringLengthAndTipPosition", BindingFlags.NonPublic | BindingFlags.Instance);
+            var sb = new StringBuilder(1 << 20);
+            sb.Append("{\"costume\":\"").Append(g.name).Append("\",\"motion\":\"").Append(motionName).Append("\",\"fps\":").Append(fps)
+              .Append(",\"reset\":").Append(reset ? "true" : "false").Append(",\"clipA\":").Append(F(clipA.length)).Append(",\"clipL\":").Append(F(clipL.length))
+              .Append(",\"keys\":[").Append(string.Join(",", keyT.Select(t => "\"" + (t ? t.name : "") + "\""))).Append("],\"frames\":[");
+            string suffix = (reset ? "_reset" : "") + $"_{fps}fps";
+            for (int f = 0; f < total; f++)
             {
-                var hips = keyT[0].position;
-                camGo.transform.SetPositionAndRotation(new Vector3(hips.x, hips.y + 0.1f, hips.z + 3.2f), Quaternion.Euler(0f, 180f, 0f));
-                Probe.Shot(cam, Path.Combine(man.outDir, $"{g.name}_{motionName}{suffix}_front.png"), 700, 900);
-                camGo.transform.SetPositionAndRotation(new Vector3(hips.x - 3.2f, hips.y + 0.1f, hips.z + 0.25f), Quaternion.Euler(0f, 90f, 0f));
-                Probe.Shot(cam, Path.Combine(man.outDir, $"{g.name}_{motionName}{suffix}_side.png"), 700, 900);
+                float t = f / (float)fps;
+                bool inA = t < clipA.length;
+                pa.SetTime(inA ? t : clipA.length);
+                pl.SetTime(inA ? 0 : (t - clipA.length) % clipL.length);
+                mixer.SetInputWeight(0, inA ? 1f : 0f);
+                mixer.SetInputWeight(1, inA ? 0f : 1f);
+                graph.Evaluate(0f);
+                if (f == 0 && reset)
+                    foreach (var b in bones) initTip.Invoke(b, null);
+                // (WaitForEndOfFrame never fires in batchmode) resumes next frame before its LateUpdate: the transforms still
+                // hold this frame's constraints and SpringManager.UpdateDynamics result (the manual graph doesn't re-evaluate)
+                yield return null;
+                if (f > 0) sb.Append(',');
+                sb.Append("{\"t\":").Append(F(t)).Append(",\"p\":[").Append(string.Join(",", keyT.Select(k => k ? V3Gltf(k.position) : "null"))).Append("]}");
+                if (f == shotFrame)
+                {
+                    var hips = keyT[0].position;
+                    camGo.transform.SetPositionAndRotation(new Vector3(hips.x, hips.y + 0.1f, hips.z + 3.2f), Quaternion.Euler(0f, 180f, 0f));
+                    Probe.Shot(cam, Path.Combine(man.outDir, $"{g.name}_{motionName}{suffix}_front.png"), 700, 900);
+                    camGo.transform.SetPositionAndRotation(new Vector3(hips.x - 3.2f, hips.y + 0.1f, hips.z + 0.25f), Quaternion.Euler(0f, 90f, 0f));
+                    Probe.Shot(cam, Path.Combine(man.outDir, $"{g.name}_{motionName}{suffix}_side.png"), 700, 900);
+                }
             }
+            sb.Append("]}");
+            var outFile = Path.Combine(man.outDir, $"{g.name}_{motionName}_utj{suffix}.json");
+            File.WriteAllText(outFile, sb.ToString());
+            Probe.Log($"utj oracle {g.name} {motionName}: {total} frames at {fps} fps -> {outFile}");
         }
-        sb.Append("]}");
-        var outFile = Path.Combine(man.outDir, $"{g.name}_{motionName}_utj{suffix}.json");
-        File.WriteAllText(outFile, sb.ToString());
-        Probe.Log($"utj oracle {g.name} {motionName}: {total} frames at {fps} fps -> {outFile}");
-        graph.Destroy();
-        UnityEngine.Object.DestroyImmediate(go);
-        UnityEngine.Object.DestroyImmediate(camGo);
-        UnityEngine.Object.DestroyImmediate(lightGo);
+        finally
+        {
+            graph.Destroy();
+            UnityEngine.Object.DestroyImmediate(go);
+            if (camGo != null) UnityEngine.Object.DestroyImmediate(camGo);
+            if (lightGo != null) UnityEngine.Object.DestroyImmediate(lightGo);
+        }
     }
 }
