@@ -404,6 +404,10 @@ go-ahead (a worker architecture).
     18.8 → 12.0. Every texture decodes to the PNG's pixels; frames from both builds' paths (iPhone: TextureLoader's <img>,
     desktop: ImageBitmapLoader) at 1100 and 2852 s differ by 1–12 px of 0.9–3 M, as two runs of the same files do, and iPhone
     Safari's WebKit decodes all 94 textures of stages 39 and 23 to the same pixels (WebGL readback, iOS 27 simulator).
+  - **The venues' texture files as lossless WebP too** (2026-12-21): the 480 PNGs that JSON or code names (dmx, renderers,
+    screens, effects, crowd, stage-fx), 41.0 → 26.1 MB; fes-20260330's first visit loads about 4 MB of them, so about 1.5 MB
+    less. The exporters write WebP (`glb_webp_textures.save_webp`), `scripts/webp_live_textures.py` converted what the bucket
+    had; the PNGs stay for older pages.
   - **Chunks gzip-encoded in the bucket** (#302, 2026-12-20; asset-server.md, "Downloading"): the same first visit
     downloads 6.9 MB of chunks instead of 16.5 (55.9 MB in all instead of 65.7), the song's first pass 9.2 MB of chunks
     instead of 21.9; what's stored doesn't change (the copies were gzipped already).

@@ -263,7 +263,8 @@ export class TimelineEffects {
   }
 
   private texture(name: string): THREE.Texture {
-    return cachedTexture(this.textures, this.loader, `${this.base}/effects/${encodeURIComponent(name)}.png`, name, this.invalidate);
+    // (lossless WebP since 2026-12-21, the same pixels as the PNGs before: export_live_effects.py)
+    return cachedTexture(this.textures, this.loader, `${this.base}/effects/${encodeURIComponent(name)}.webp`, name, this.invalidate);
   }
 
   /** Play the effects to video time t (the simulation; draw() builds what the camera sees). */
@@ -346,9 +347,17 @@ export class TimelineEffects {
 export function cachedTexture(cache: Map<string, THREE.Texture>, loader: THREE.TextureLoader, url: string, name: string, onLoad: () => void): THREE.Texture {
   let t = cache.get(name);
   if (!t) {
-    t = loader.load(url, () => onLoad());
-    t.colorSpace = THREE.NoColorSpace;
-    cache.set(name, t);
+    const tex: THREE.Texture = loader.load(url, () => onLoad(), undefined, () => {
+      // (no .webp: a live exported before 2026-12-21, whose textures are only PNG; the same name as .png)
+      if (!url.endsWith(".webp")) return;
+      loader.load(`${url.slice(0, -5)}.png`, (png) => {
+        tex.image = png.image;
+        tex.needsUpdate = true;
+        onLoad();
+      });
+    });
+    tex.colorSpace = THREE.NoColorSpace;
+    cache.set(name, (t = tex));
   }
   return t;
 }
@@ -370,7 +379,7 @@ function maxOf(c: MinMax): number {
 }
 
 /**
- * The venue scene's own particles (live/stage-fx/<stage>.json + <stage>/<texture>.png, export_live_effects.py
+ * The venue scene's own particles (live/stage-fx/<stage>.json + <stage>/<texture>.webp, export_live_effects.py
  * --venue): the hall's drifting pale-light motes, The Buds' clouds and snow. They start when the venue loads and
  * loop for as long as it's shown, through the whole live, so a moment isn't replayed from the start: a looping
  * system runs from a loop boundary at least one particle lifetime before it, stepping on from there while it plays
@@ -428,7 +437,7 @@ export class VenueEffects {
   }
 
   private texture(name: string): THREE.Texture {
-    return cachedTexture(this.textures, this.loader, `${this.base}/${encodeURIComponent(name)}.png`, name, this.invalidate);
+    return cachedTexture(this.textures, this.loader, `${this.base}/${encodeURIComponent(name)}.webp`, name, this.invalidate);
   }
 
   update(t: number) {

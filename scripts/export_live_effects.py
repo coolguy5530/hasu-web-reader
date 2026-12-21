@@ -17,7 +17,8 @@ Writes, under <live dir> (or --out):
                             "timelines": {name: "effects/<name>.json" | null (no effects)},
                             "standIns": {name: source timeline} (--stand-in-stages, when used)}
   effects/<timeline>.json  {"systems": [system, ...], "meshes": {name: {"position", "uv", "index"}}}
-  effects/<texture>.png    particle textures (as stored: the project renders in gamma space)
+  effects/<texture>.webp   particle textures (as stored: the project renders in gamma space; lossless WebP, PNG before
+                           2026-12-21)
 
 A system: {"path" (under the timeline prefab), "windows": [[start, end], ...] (seconds from the segment
 start), "pos" / "rot" / "scale" (the simulation space: world position, rotation as x, y, z, w, and the
@@ -33,7 +34,7 @@ venue loads (active in the scene, renderer enabled, playOnAwake): the hall's dri
 Buds' clouds and snow. They loop for as long as the venue is shown (window [0, null]). Systems under an object the
 scene stores inactive (The Buds' per-song pt_Snow) come with "inactive": [paths of those objects], for the timelines'
 ActivationTracks to switch on. Written to
-<out>/<stage>.json + <out>/<stage>/<texture>.png (live/stage-fx/ in the bucket: its own folder, so an upload doesn't
+<out>/<stage>.json + <out>/<stage>/<texture>.webp (live/stage-fx/ in the bucket: its own folder, so an upload doesn't
 re-version the stage GLBs; textures in <out>/<stage>/); src/live/timelineEffects.ts VenueEffects plays them.
 
 Usage (main checkout's uv environment):
@@ -55,6 +56,7 @@ import numpy as np  # noqa: E402
 
 import unity_assets as UA  # noqa: E402
 from export_live_lighting import STAND_IN_HELP, TimelineReader, stand_in, stand_in_stages  # noqa: E402
+from glb_webp_textures import save_webp  # noqa: E402  (the textures as lossless WebP: the same pixels as PNG, 36% smaller)
 
 # ParticleSystem modules the viewer plays; any other enabled one is reported
 PORTED = {"InitialModule", "EmissionModule", "ShapeModule", "VelocityModule", "ClampVelocityModule", "ForceModule",
@@ -614,7 +616,7 @@ def main_venue(index, stage: str, out_dir: Path):
         return
     path.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")))
     for name, t in textures.items():
-        t.image.save(tex_dir / f"{name}.png")
+        save_webp(t.image, tex_dir / f"{name}.webp")
     un = sorted({u for sy in data["systems"] for u in sy.get("unported", [])})
     print(f"wrote {path}: {len(data['systems'])} systems ({', '.join(sy['path'] for sy in data['systems'])}), "
           f"{len(textures)} textures" + (f", unported modules {un}" if un else ""))
@@ -669,7 +671,7 @@ def main():
     if stand_ins:
         out["standIns"] = stand_ins
     for name, t in textures.items():
-        t.image.save(out_dir / "effects" / f"{name}.png")
+        save_webp(t.image, out_dir / "effects" / f"{name}.webp")
     (out_dir / "effects.json").write_text(json.dumps(out, ensure_ascii=False, indent=1))
     print(f"wrote {out_dir / 'effects.json'}: {sum(1 for v in out['timelines'].values() if v)} timelines with effects, "
           f"{len(textures)} textures")

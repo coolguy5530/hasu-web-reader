@@ -160,12 +160,14 @@ live/
     lip/chunk_NNNN.bin       lip sync           ┘
     expressions.json, items.json (some lives also have moves.json, unread since the spin & walk cues went)
     Fes×LIVE only, when the venue's timeline bundles exist:
-      renderers.json + renderers/ (lightmaps), dmx.json + dmx/ (per-timeline lighting, textures, the 3D noise textures `vlb_noise3d.bin` and
+      renderers.json + renderers/ (lightmaps), dmx.json + dmx/ (per-timeline lighting, textures (the venues' texture files
+      in renderers/, dmx/, screens/, effects/, crowd/ and stage-fx/ are lossless WebP since 2026-12-21, the same pixels 36% smaller,
+      `scripts/webp_live_textures.py`; the PNGs before stay for older pages and JSON), the 3D noise textures `vlb_noise3d.bin` and
       `Laser3Dtex2510.bin`),
       camera/<timeline>.json (each song's own camera work, export_live_timeline_camera.py; listed in
       index.json timelineCameras; so far fes-20260330)
       effects.json + effects/ (the timelines' particle effects and light patterns on the members:
-      <timeline>.json and their .png textures,
+      <timeline>.json and their .webp textures (lossless; .png before 2026-12-21, kept),
       export_live_effects.py; fes-20260330, fes-20251031, fes-20251228, fes-20250629)
       screens.json + screens/ (the video the timelines play on the venue's screens: clip windows, the screen
       meshes and materials, their textures; export_live_screens.py; fes-20251031, fes-20251228, fes-20260330,
@@ -210,7 +212,7 @@ live/
   stage/3d_stage_NN.glb (+ _report.json)   venue models and With×MEETS rooms (export_live_stage.py)
   stage/probe-decode.json  how each venue's probe cubemaps decode (RGBM, double-LDR), for the GLBs exported before
                            their probes carried it (scripts/export_probe_decode.py; 2026-12-15, ~2 KB)
-  stage-fx/3d_stage_NN.json + 3d_stage_NN/<texture>.png   the venue scene's own particles, the ones that run from the
+  stage-fx/3d_stage_NN.json + 3d_stage_NN/<texture>.webp   the venue scene's own particles, the ones that run from the
                            moment the venue loads (pale-light motes, clouds, snow, sakura, fountain splashes;
                            export_live_effects.py --venue; 17 of the 34 venues as of 2026-12-13; since
                            2026-12-15 also the ones stored inactive that timelines switch on, e.g. 3d_stage_38's
@@ -219,7 +221,7 @@ live/
   screen/<clip>.mp4        the venue screens' video clips (export_live_screens.py): 15 clips, H.264 1280 × 720,
                            297 MB as of 2026-12-15, shared between lives (BGP's EdelinieN names 竜胆祭's
                            Retrofuture clip); stream-copied with +faststart, so a browser starts before the file is down
-  crowd/3d_stage_NN_audience.glb + .json + _*.png   the venue's crowd (export_live_audience.py): the base
+  crowd/3d_stage_NN_audience.glb + .json + _*.webp   the venue's crowd (export_live_audience.py): the base
                            characters' rigs, LOD meshes and clips, the seats per area, the penlight meshes and
                            materials, the body atlas; the 8 concert venues (26, 30, 33, 35–39). Their own folder,
                            so uploading them doesn't re-version stage/'s GLBs
