@@ -46,6 +46,7 @@ from unity_gltf import ref_key, try_deref  # noqa: E402
 FORMAT = "pjsk-3d-effects/1"
 FPS = 30
 TRANSFORM, GAMEOBJECT, RENDERER, PS_RENDERER = 4, 1, 23, 199
+ANY_RENDERER = 25  # a binding on the Renderer base class (export_pjsk_mv_stage.py)
 M_ISACTIVE, M_ENABLED = zlib.crc32(b"m_IsActive"), zlib.crc32(b"m_Enabled")
 
 
@@ -332,9 +333,9 @@ class EffectsExporter(MvStageExporter):
                                  "values": collapsed([[r6(vals[r + k, f]) for k in range(3)] for f in range(len(times))])})
             elif ty == GAMEOBJECT and at == M_ISACTIVE:
                 channels.append({"node": node, "property": "m_IsActive", "values": collapsed([int(v > 0.5) for v in vals[r]])})
-            elif ty == RENDERER and at == M_ENABLED:
+            elif ty in (RENDERER, ANY_RENDERER) and at == M_ENABLED:
                 channels.append({"node": node, "property": "m_Enabled", "values": collapsed([int(v > 0.5) for v in vals[r]])})
-            elif ty == RENDERER:
+            elif ty in (RENDERER, ANY_RENDERER):
                 prop = names.get(at & 0x0FFFFFFF)
                 comp = at >> 28
                 if prop is None or comp > 7:

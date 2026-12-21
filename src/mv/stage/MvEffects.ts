@@ -1104,7 +1104,8 @@ void main() {
   c *= texture2D(subMap, vec2(sm.x, 1.0 - sm.y));
   #endif
   c.rgb *= vColor.rgb;
-  c *= sekaiGlow * sekaiAll;
+  c *= sekaiGlow * sekaiAll; // alpha too, as the program does
+
   c.rgb *= vColor.a;
   if (sekaiBright > 0.5) c.rgb = vec3(0.0);
   gl_FragColor = c;
@@ -1334,13 +1335,16 @@ export async function loadMvEffects(base: string, signal?: AbortSignal): Promise
   }
   for (const n of data.nodes) for (const rm of n.rendererMaterials ?? []) for (const m of rm.materials ?? []) usedMaterials.add(m);
   const texOf = new Map<string, THREE.Texture | null>();
-  await Promise.all([...usedMaterials].map(async (name) => texOf.set(name, await loadTexture(data.materials[name] ? mainTexture(data.materials[name]) : undefined))));
-  // the smoke shaders' mask and colour strip
+  // the smoke shaders' mask and colour strip, loaded with the main textures
   const smokeOf = new Map<string, { sub: THREE.Texture | null; color: THREE.Texture | null }>();
-  await Promise.all([...usedMaterials].filter((n) => SMOKE.test(data.materials[n]?.shader ?? "")).map(async (name) => {
-    const t = data.materials[name].textures;
-    smokeOf.set(name, { sub: await loadTexture(t?._SubTex), color: await loadTexture(t?._ColorTex) });
-  }));
+  await Promise.all([
+    ...[...usedMaterials].map(async (name) => texOf.set(name, await loadTexture(data.materials[name] ? mainTexture(data.materials[name]) : undefined))),
+    ...[...usedMaterials].filter((n) => SMOKE.test(data.materials[n]?.shader ?? "")).map(async (name) => {
+      const t = data.materials[name].textures;
+      const [sub, color] = await Promise.all([loadTexture(t?._SubTex), loadTexture(t?._ColorTex)]);
+      smokeOf.set(name, { sub, color });
+    }),
+  ]);
   if (signal?.aborted) throw new DOMException("aborted", "AbortError");
 
   const nodeDefs = new Map(data.nodes.map((n) => [n.id, n]));
