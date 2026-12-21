@@ -20,7 +20,8 @@ Sets (`--set`, all by default), each one sprite per bundle written at its own re
            resolution, for the cards whose face the pull shows (R, SR: no get movie)
   launcher launcher_<image id:D4> -> gacha/launcher/<image id>.webp   the home menu's gacha button pictures (942 × 278:
            the 882 × 218 button and its glow), one per row of the catalog's `launcher` (launcherbanners.tsv)
-  shop     image_shop_banner_7001 -> gacha/shop/7001.webp   the select-ticket exchange's banner (セレクトチケット交換所)
+  shop     image_shop_banner_<n> -> gacha/shop/<n>.webp, image_shop_tab_<n> -> gacha/shop/tab_<n>.webp   the shops'
+           banners and their shop-list pictures: 7001 セレクトチケット交換所, 3001 ペタルコイン交換所
   ticket   image_selectticket_banner_<id:D7>, image_selectticket_top_<id:D7> -> gacha/ticket/banner/<id>.webp,
            gacha/ticket/top/<id>.webp   the select tickets' entries on the gacha screen (the top still where BgType is 1)
   gift     the gift bonus's, the pull-count prizes' and the select tickets' pictures, by sprite name from their atlases: icon_item_<id:D7>
@@ -111,7 +112,10 @@ def sets(catalog: dict, cards: dict) -> dict[str, list[tuple[str, str]]]:
         + [(f"image_limited_paid_gacha_button_{n:03d}", f"pop/paid_button_{n}.webp") for n in (1, 2)],
         # the select-ticket exchange's banner (ShopHeaderView.SetShopBannerImage(8) for TPopupShopSelectCardLayer: shop
         # 7001, セレクトチケット交換所, ShopType 8)
-        "shop": [("image_shop_banner_7001", "shop/7001.webp")],
+        # the shops the simulator has (shops.tsv): the select-ticket exchange (7001) and the petal coin exchange (3001);
+        # each shop's banner (ShopHeader) and its picture in the shop list (ShopMenuScrollCell's shopTabImage)
+        "shop": [(f"image_shop_banner_{n}", f"shop/{n}.webp") for n in (3001, 7001)]
+        + [(f"image_shop_tab_{n}", f"shop/tab_{n}.webp") for n in (3001, 7001)],
         # the select tickets' entries on the gacha screen (InfoType 1): the carousel's banner
         # (SelectTicketSeriesRecord.GetSelectTicketBannerImageAddress, image_selectticket_banner_<id:D7>) and the top
         # screen's still where BgType is 1 (GetSelectticketTopImageAddress, image_selectticket_top_<id:D7>)
@@ -167,6 +171,8 @@ def export_gift(index: "UA.BundleIndex", catalog_dir: Path, out: Path, quality: 
         for t in json.loads(tickets.read_text())["tickets"]:
             items[t["item"]] = t["r"]
     wanted = {f"icon_item_{i:07d}": f"item/{i}.webp" for i in items}
+    # the petal coin (3007001): the petal exchange's header, cost and confirm (PetalCoinContents, PetalIcomImage)
+    wanted["icon_item_3007001"] = "item/3007001.webp"
     wanted |= {f"icon_itemframe_item_{r:02d}": f"item/frame_{r}.webp" for r in sorted(set(items.values()))}
     wanted |= {f"ui_gacha_icon_giftbonus_{g}": f"item/grade_{g}.webp" for g in range(1, 7)}
     # the newer item atlas first (the bundle index keeps the older copy of the gift icons), then the index's bundles for

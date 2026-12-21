@@ -120,6 +120,18 @@ SPRITES = {
     "ui_footer_menubtn_line": "the MENU button's lines (an X while the menu is open)",
     "ui_footer_returnbtn": "the footer's back button",
     "ui_footer_homebtn": "the footer's home button",
+    # the petal coin exchange (the shop's ペタルコイン交換所: PetalCoinExchangeItemScrollCell, PetalCoinExchangeLeftSectionCell,
+    # TPopupPetalExchangeItemConfirm, TPopupPetalExchangeCostHelp)
+    "ui_shop_list_obi_blue_h38": "a card's 解放Pt. band (×n, sliced)",
+    "ui_common_obi_pink_h50": "単価 band (sliced)",
+    "ui_shop_frame_choice": "the chosen member's frame",
+    "ui_common_obi_gray_h48": "解放Pt.所持数 band (sliced)",
+    "ui_common_btn_170x100_positive": "MIN / MAX",
+    "ui_common_btn_100x100_white": "− / + base",
+    "ui_common_btn_plus": "+",
+    "ui_common_btn_minus": "−",
+    "ui_profile_btn_detail": "the cost help button (?)",
+    "ui_common_icon_attention": "the limit message's icon",
 }
 WITH_GRAY = {
     "ui_gacha_main_card_sphere_base", "ui_gacha_main_money_card_base", "ui_gacha_main_money_card_icon",

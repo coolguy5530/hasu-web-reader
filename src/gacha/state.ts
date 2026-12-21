@@ -1,6 +1,7 @@
 import type { GiftItem } from "./rng";
 import type { GachaBanner, GachaDetail, GachaIndex, GachaPrize } from "./catalog";
 import type { Drawn } from "./rng";
+import { costOf, roomFor, type Rates } from "./petal.ts";
 
 /**
  * What the simulator keeps on this device (#156, docs/gacha.md): the game kept it on its server. One record in
@@ -12,6 +13,8 @@ import type { Drawn } from "./rng";
  *  - on a banner with pull-count prizes, the cards drawn there (GachaSeries.UserSeriesExecCount, 引いた回数) and the
  *    prizes received (ReceivedGachaPrizeList). The game's notices say the prizes could be received until the banner
  *    closed; here, as the points, they stay
+ *  - the 解放Pt. each card has had from the petal coin exchange (LimitBreakExchangeInfo.TotalNum: it sets the price of
+ *    the next; src/gacha/petal.ts)
  *  - the SIsCa spent, and the pulls, newest first (the game's history came from its server; this keeps the last
  *    HISTORY_MAX)
  */
@@ -51,6 +54,8 @@ export interface GachaSave {
   petal: number;
   /** 解放Pt. per series */
   lb: Record<string, number>;
+  /** 解放Pt. per series bought with petal coins (the game's LimitBreakExchangeInfo.TotalNum: the next one's price tier) */
+  petalLb: Record<string, number>;
   /** 引き換えPt. per GachaExchangePointId */
   points: Record<string, number>;
   /** exchanged cards: `${exchangeId}:${series}` → times */
@@ -68,7 +73,7 @@ export interface GachaSave {
 }
 
 export function emptySave(): GachaSave {
-  return { v: 1, sisca: 0, paid: 0, tickets: {}, owned: {}, petal: 0, lb: {}, points: {}, exchanged: {}, plays: {}, prizes: {}, items: {}, prizeItems: 1, history: [] };
+  return { v: 1, sisca: 0, paid: 0, tickets: {}, owned: {}, petal: 0, lb: {}, petalLb: {}, points: {}, exchanged: {}, plays: {}, prizes: {}, items: {}, prizeItems: 1, history: [] };
 }
 
 const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : 0);
@@ -88,6 +93,7 @@ export function loadSave(): GachaSave {
       owned: record(s.owned),
       petal: num(s.petal),
       lb: record(s.lb),
+      petalLb: record(s.petalLb),
       points: record(s.points),
       exchanged: record(s.exchanged),
       plays: record(s.plays),
@@ -266,4 +272,32 @@ export function applySelectTicket(
   const entry: HistoryEntry = { at: now, g: 0, st: ticket.id, cost: ["select", 1, ticket.item], cards: [isNew ? [series, 1] : [series]] };
   next.history = [entry, ...save.history].slice(0, HISTORY_MAX);
   return { save: next, card: { series, isNew, petal: 0, limitBreak, item: null } };
+}
+
+/**
+ * 解放Pt. bought with petal coins (the shop's ペタルコイン交換所: TPopupPetalExchangeItemConfirm → PetalExchangeSetPurchase,
+ * a card series and a count): the coins go at the exchange's unit prices, the card gets the Pt. and the count it's had
+ * from the exchange goes up. null if the card isn't yours, there's no room (its last limit break's Pt. reached) or
+ * the coins don't cover it.
+ */
+export function applyPetalExchange(
+  save: GachaSave,
+  card: { lbMax?: number },
+  rates: Rates,
+  series: number,
+  count: number,
+): GachaSave | null {
+  const key = String(series);
+  if (!(key in save.owned) || count < 1) return null;
+  const held = save.lb[key] ?? 0;
+  if (count > roomFor(card.lbMax, held) || held + count > LIMIT_BREAK_CAP) return null;
+  const bought = save.petalLb[key] ?? 0;
+  const cost = costOf(rates, bought, count);
+  if (cost > save.petal) return null;
+  return {
+    ...save,
+    petal: save.petal - cost,
+    lb: { ...save.lb, [key]: held + count },
+    petalLb: { ...save.petalLb, [key]: bought + count },
+  };
 }
