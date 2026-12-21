@@ -37,8 +37,8 @@ export function loadKind(url: string): LoadKind | null {
   if (/\/gacha\/sound\/bgm_/.test(p)) return "bgm";
   if (/\/gacha\/sound\/se_/.test(p)) return "se";
   if (/\/gacha\/(voice|card-voice)\//.test(p)) return "voice";
-  if (/\/gacha\/ur-get\//.test(p)) return "movie-ur";
-  if (/\/gacha\/top-movie\//.test(p)) return "movie-top";
+  if (/\/gacha\/ur-get(-sm)?\//.test(p)) return "movie-ur";
+  if (/\/gacha\/top-movie(-sm)?\//.test(p)) return "movie-top";
   if (/\/gacha\/top\//.test(p)) return "top";
   if (/\/gacha\/anim\/(scene|particles)\.json|\/gacha\/anim-art\/anim-art\.json|\/gacha\/sound\.json/.test(p)) return "anim";
   if (/\/gacha\/(anim|anim-art)\//.test(p)) return "tex";
