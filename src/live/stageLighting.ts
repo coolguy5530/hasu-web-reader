@@ -862,14 +862,16 @@ export async function createUnlitGraphMaterial(
 export const SHADOW_ALPHA_SHADER = "Shader Graphs/RS_Shadow_Alpha";
 /** Is this exported venue material RS_Shadow_Alpha (the painted shadows of stages 38 and 39)? */
 export function isShadowAlpha(src: THREE.Material): boolean {
-  return (src.userData.unityShader ?? "") === SHADOW_ALPHA_SHADER && !!(src.userData.unity as UnityMaterial | undefined)?.floats;
+  return (src.userData.unityShader ?? "") === SHADOW_ALPHA_SHADER && hasSlots(src, ["_BaseMap"]);
 }
 
 /**
  * RS_Shadow_Alpha, from its forward program (5.1.0 iOS bundle, 2026-12-20): unlit, _BaseMap(uv0) × _BaseColor with the
  * colour × _Multiply, Blend SrcAlpha OneMinusSrcAlpha, ZWrite Off, Cull Back (its m_State, whatever the materials'
- * leftover _SrcBlend / _ZWrite say). The Buds' curtain, pillar and school-building shadows and BGP's curtain
+ * leftover _SrcBlend / _ZWrite say), render queue 2999 or 3000 (URP's transparent range, so after the DMX pools, which
+ * the game draws before the transparents). The Buds' curtain, pillar and school-building shadows and BGP's curtain
  * shadows; the timelines' renderer tracks set _BaseColor (and _BaseColor_intensity, which the program doesn't read).
+ * Exports without the _BaseMap texture leave them out (hasSlots).
  */
 const SHADOW_ALPHA_FRAG = /* glsl */ `
 uniform sampler2D uBase;
@@ -1170,13 +1172,15 @@ interface Slot {
 
 /** Bind a Unity property name on a converted venue material (lightbake shader or basic material). */
 function bindProperty(m: THREE.Material, prop: string): Slot | null {
-  if ((m as THREE.ShaderMaterial).isShaderMaterial && m.userData.lightbake) {
-    const un = (m as THREE.ShaderMaterial).uniforms;
+  const sm = m as THREE.ShaderMaterial;
+  if (sm.isShaderMaterial && (m.userData.lightbake || m.userData.shadowAlpha) && prop === "_BaseColor") {
+    const un = sm.uniforms;
+    const d = (un.uBaseColor.value as THREE.Vector4).clone();
+    return { reset: () => un.uBaseColor.value.copy(d), color: (v) => un.uBaseColor.value.set(v[0], v[1], v[2], v[3]), float: () => {}, texture: () => {} };
+  }
+  if (sm.isShaderMaterial && m.userData.lightbake) {
+    const un = sm.uniforms;
     const ch = /^_A_Lightmap_([RGBA])(_Intensity)?$/.exec(prop);
-    if (prop === "_BaseColor") {
-      const d = (un.uBaseColor.value as THREE.Vector4).clone();
-      return { reset: () => un.uBaseColor.value.copy(d), color: (v) => un.uBaseColor.value.set(v[0], v[1], v[2], v[3]), float: () => {}, texture: () => {} };
-    }
     if (prop === "_BaseColor_intensity") {
       const d = un.uBaseIntensity.value as number;
       return { reset: () => (un.uBaseIntensity.value = d), color: () => {}, float: (v) => (un.uBaseIntensity.value = v), texture: () => {} };
@@ -1209,11 +1213,6 @@ function bindProperty(m: THREE.Material, prop: string): Slot | null {
       return { reset: () => (un.uMetalMap.value = d), color: () => {}, float: () => {}, texture: (t) => (un.uMetalMap.value = t ?? d) };
     }
     return null;
-  }
-  if ((m as THREE.ShaderMaterial).isShaderMaterial && m.userData.shadowAlpha && prop === "_BaseColor") {
-    const un = (m as THREE.ShaderMaterial).uniforms;
-    const d = (un.uBaseColor.value as THREE.Vector4).clone();
-    return { reset: () => un.uBaseColor.value.copy(d), color: (v) => un.uBaseColor.value.set(v[0], v[1], v[2], v[3]), float: () => {}, texture: () => {} };
   }
   const b = m as THREE.MeshBasicMaterial;
   if (b.isMeshBasicMaterial && prop === "_BaseColor") {

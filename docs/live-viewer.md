@@ -1115,7 +1115,7 @@ at the ±0.35 rad clamp and the eyes looked to one side). The live timelines fro
   `Sc_bg038_PillarShadow`, `Sc_bg038_kousyaShadow`) and BGP's curtain shadows (`Sc_bg039_CurtainShadow`). From the
   forward program (5.1.0 iOS bundle): unlit, `_BaseMap`(uv0) × `_BaseColor`, the colour × `_Multiply` (2 on all
   three materials); its m_State is Blend SrcAlpha OneMinusSrcAlpha, ZWrite Off, Cull Back whatever the materials'
-  leftover `_SrcBlend` / `_ZWrite` say. The Buds' renderer tracks set `_BaseColor` in all 13 timelines (and
+  leftover `_SrcBlend` / `_ZWrite` say, render queue 2999 / 3000 (the materials' `m_CustomRenderQueue`). The Buds' renderer tracks set `_BaseColor` in all 13 timelines (and
   `_BaseColor_intensity`, which the program doesn't read); BGP's have none. Drawn with the transparents, so after the
   DMX pools, as the game's BeforeRenderingTransparents pools come before its transparent queue.
 - **The beach's sea, its reflection and the moons** (`stageLighting.ts` `createOceanMaterial`,
