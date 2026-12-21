@@ -629,8 +629,12 @@ lockfile moved, then the steps above; one run at a time. State (earlier failures
 notification when an MV arrives or fails. The MV list lives in the bucket (`pjsk/mv/index.json`, uploaded
 `no-cache`; the signer's redirect is cached 15 min), read by the player (`src/mv/mvIndex.ts`) and the front page's
 Project SEKAI tab, the site's copy as the fallback, so new MVs need no deploy. Without `--publish` it stops before the
-bucket (a dry run). Not yet: re-exporting an MV whose bundles were re-issued (an EN release of a JP-only one);
-compare_mv.py checks (they need the shared browser). GitHub Actions was the other option: no purchase (Unity Personal
+bucket (a dry run). **EN releases of JP-only MVs:** `pjsk_fetch.py` records each bundle it takes from the JP CDN
+(`bundles/.jp-sourced.json`; 238 on 2026-12-20, the 17 MVs' less the 23 shared ones EN already had); each run asks EN
+for every JP-sourced MV's data bundle (`--recheck-jp`), and one EN serves has all its bundles swapped for EN's and goes
+through every step again (`pjsk_mv_export.py --force`), its title then EN's (checked 2026-12-20 by marking 0002: found
+on EN, re-exported in 10.5 min, unmarked). Not covered: an EN bundle re-issued in place (the CDN's index needs a game
+login, so there's no hash to compare); compare_mv.py checks (they need the shared browser). GitHub Actions was the other option: no purchase (Unity Personal
 through GameCI; Actions minutes free on this public repo), but the Unity login and a bucket-write key in GitHub secrets
 and the bundles fetched every run.
 
