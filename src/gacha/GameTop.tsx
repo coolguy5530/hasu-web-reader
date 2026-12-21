@@ -139,8 +139,12 @@ function Pill({ u, y, w, children }: { u: number; y: number; w: number; children
   );
 }
 
-/** ui_gacha_main_button_base (sliced) with a 26 px label: ガチャ詳細, ガチャ履歴, カード詳細. */
-export function TopButton({ u, w = 214, onClick, disabled, children }: { u: number; w?: number; onClick: () => void; disabled?: boolean; children: ReactNode }) {
+/**
+ * ui_gacha_main_button_base (sliced) with a 26 px label: ガチャ詳細, ガチャ履歴, 説明, カード詳細. The label is stretched over
+ * the button, TMP Center / Middle (2 / 512), no margins; ガチャ履歴's and 説明's rects sit 1 unit higher (pos (0, 1),
+ * size (0, −2)) and ガチャ詳細's / カード詳細's at 0 (`lift`, units).
+ */
+export function TopButton({ u, w = 214, lift = 0, onClick, disabled, children }: { u: number; w?: number; lift?: number; onClick: () => void; disabled?: boolean; children: ReactNode }) {
   return (
     <button
       type="button"
@@ -149,7 +153,7 @@ export function TopButton({ u, w = 214, onClick, disabled, children }: { u: numb
       className="relative flex shrink-0 items-center justify-center transition active:scale-95 disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white"
       style={{ ...sliced("ui_gacha_main_button_base", u), width: w * u, height: 72 * u }}
     >
-      <span style={{ ...JP, fontSize: 26 * u, whiteSpace: "nowrap", lineHeight: 1 }}>{children}</span>
+      <span style={{ ...JP, fontSize: 26 * u, whiteSpace: "nowrap", lineHeight: 1, position: "relative", top: -lift * u }}>{children}</span>
     </button>
   );
 }
@@ -232,7 +236,8 @@ export function PointsRow({ u, points, onExchange, t, label = t.exchangePoints, 
         className="relative -ml-[2%] flex items-center justify-center transition enabled:active:scale-95 disabled:opacity-60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white"
         style={{ ...sliced("ui_gacha_main_change_point_base", u), width: 371 * u, height: 92 * u }}
       >
-        <span style={{ ...JP, fontSize: 26 * u, whiteSpace: "nowrap", lineHeight: 1 }}>{button}</span>
+        {/* TextExchangeByPoint: stretched over the button, 1 unit higher (pos (0, 1), size (0, 2)), Center / Middle */}
+        <span style={{ ...JP, fontSize: 26 * u, whiteSpace: "nowrap", lineHeight: 1, position: "relative", top: -1 * u }}>{button}</span>
         {/* inside the button's 48-unit side slices: 11 from its outer edge */}
         {badge && <img src={ui("ui_common_badgeicone")} alt="" className="absolute" style={{ right: (11 - SLICE.ui_gacha_main_change_point_base) * u, top: 11 * u, width: 32 * u, height: 32 * u }} />}
       </button>

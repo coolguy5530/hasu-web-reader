@@ -877,11 +877,11 @@ function GameTopScreen({ banner, detail, save, t, onButton, onOpen, onStep, u }:
       <div className="pointer-events-auto absolute flex flex-col items-end" style={{ top: `calc(env(safe-area-inset-top) + ${160 * u}px)`, right: 30 * u, gap: 14 * u }}>
         <div className="flex" style={{ gap: 4 * u }}>
           {banner.select ? (
-            <TopButton u={u} w={216} onClick={() => onOpen("ticketDesc")}>{t.ticketDesc}</TopButton>
+            <TopButton u={u} w={216} lift={1} onClick={() => onOpen("ticketDesc")}>{t.ticketDesc}</TopButton>
           ) : (
             <>
               <TopButton u={u} onClick={() => onOpen("rates")} disabled={!detail}>{t.ratesGame}</TopButton>
-              <TopButton u={u} onClick={() => onOpen("history")}>{t.history}</TopButton>
+              <TopButton u={u} lift={1} onClick={() => onOpen("history")}>{t.history}</TopButton>
             </>
           )}
         </div>
