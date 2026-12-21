@@ -7,7 +7,7 @@ import { MEMBER_ORDER, type GachaBanner, type GachaIndex, type LimitedType } fro
  * `gacha/<id>.html`: src/gacha/share.ts), so a link opens the same screen.
  */
 
-export type Kind = "" | "normal" | "standard" | "paid" | "ticket";
+export type Kind = "" | "normal" | "standard" | "paid" | "ticket" | "select";
 export type Tri = 0 | 1 | 2;
 /** per member: 1 featured, 2 anywhere in the pool */
 export type MemberWant = 0 | 1 | 2;
@@ -26,6 +26,8 @@ export const EMPTY: ListState = { q: "", members: {}, kind: "", limited: "", top
 export const LIMITED: LimitedType[] = ["spring", "summer", "autumn", "winter", "graduation", "birthday", "party", "collab"];
 export const TOPS = ["UR", "BR", "LR", "mUR"];
 export const KINDS: Kind[] = ["", "normal", "standard", "paid", "ticket"];
+/** the gacha page's, which lists the select tickets too (the calendar, sharing KINDS, has only gachas) */
+export const LIST_KINDS: Kind[] = [...KINDS, "select"];
 
 export const NAMES_EN: Record<number, string> = { ...MEMBER_NAMES_EN, 1011: "Sachi" };
 
@@ -43,7 +45,7 @@ export function fromUrl(search: string): { state: ListState; g: number | null } 
     state: {
       q: p.get("q") ?? "",
       members,
-      kind: KINDS.includes(kind) ? kind : "",
+      kind: LIST_KINDS.includes(kind) ? kind : "",
       limited: LIMITED.includes(limited) ? limited : "",
       top: TOPS.includes(p.get("top") ?? "") ? p.get("top")! : "",
       guaranteed: p.get("g10") === "1" ? 1 : p.get("g10") === "0" ? 2 : 0,
@@ -73,6 +75,8 @@ export function toSearch(s: ListState, g: number | null): string {
 const fold = (s: string) => s.normalize("NFKC").toLowerCase().replace(/\s+/g, "");
 
 export function kindOf(b: Pick<GachaBanner, "kinds">): Exclude<Kind, ""> {
+  // a select ticket's entry (GachaInfoData InfoType 1)
+  if (b.kinds.includes("select")) return "select";
   if (b.kinds.includes("ticket")) return "ticket";
   if (b.kinds.includes("paid")) return "paid";
   if (b.kinds.includes("standard")) return "standard";
@@ -103,7 +107,8 @@ export function matches(b: FilterableBanner, s: ListState, haystack: string): bo
   if (s.kind && kindOf(b) !== s.kind) return false;
   if (s.limited && !b.limited.includes(s.limited)) return false;
   if (s.top && !b.rarities.includes(s.top)) return false;
-  if (s.guaranteed && !!b.guaranteed !== (s.guaranteed === 1)) return false;
+  // (a select ticket's entry has no pulls: the guarantee filter leaves it out either way)
+  if (s.guaranteed && (b.kinds.includes("select") || !!b.guaranteed !== (s.guaranteed === 1))) return false;
   for (const [id, want] of Object.entries(s.members)) {
     if (want === 1 && !b.fm.includes(Number(id))) return false;
     if (want === 2 && !b.members.includes(Number(id))) return false;
@@ -114,9 +119,10 @@ export function matches(b: FilterableBanner, s: ListState, haystack: string): bo
   return true;
 }
 
-/** The banners that match, sorted by start date (the two without dates after the banner before them by id). */
-export function filterAndSort(index: GachaIndex, s: ListState, haystacks: Map<number, string>): GachaBanner[] {
-  const list = index.banners.filter((b) => matches(b, s, haystacks.get(b.id) ?? ""));
+/** The banners (and select tickets' entries) that match, sorted by start date (the two without dates after the banner
+ * before them by id). */
+export function filterAndSort(banners: GachaBanner[], s: ListState, haystacks: Map<number, string>): GachaBanner[] {
+  const list = banners.filter((b) => matches(b, s, haystacks.get(b.id) ?? ""));
   const time = (b: GachaBanner) => Date.parse(b.sort);
   return list.sort((a, b) => (s.descending ? time(b) - time(a) || b.id - a.id : time(a) - time(b) || a.id - b.id));
 }

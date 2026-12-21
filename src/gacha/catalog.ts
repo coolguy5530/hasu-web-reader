@@ -86,7 +86,7 @@ export interface GachaBanner {
   /** every rarity it gives, rarest first */
   rarities: string[];
   price: GachaPrice;
-  kinds: ("ticket" | "paid" | "guaranteed" | "standard")[];
+  kinds: ("ticket" | "paid" | "guaranteed" | "standard" | "select")[];
   limited: LimitedType[];
   /** the featured cards (PickUpCardSeriesId_1..6), in the game's order */
   featured: number[];
@@ -102,6 +102,39 @@ export interface GachaBanner {
   startBgm?: number;
   /** IsGachaPrize: it has pull-count prizes (the detail's `prizes`; 1050318 and 1050408) */
   prize?: 1;
+  /** a select ticket's entry in the list (GachaInfoData InfoType 1; ticketBanner), not a gacha: no prices or rates */
+  select?: SelectTicketEntry;
+}
+
+/** A select ticket as the gacha screen lists it (build_gacha_catalog.py ticket_entries; docs/gacha.md "Select tickets"). */
+export interface SelectTicketEntry {
+  id: number;
+  title: string;
+  /** SelectTicketSeriesRecord.Description: what the 説明 button's page (a web page in the game) said */
+  desc: string;
+  /** UTC; null for the tickets that never closed */
+  start: string;
+  end: string | null;
+  sort: string;
+  term: number;
+  order: number;
+  /** BgType: 0 the top screen plays a movie (4030013), 1 a still */
+  bg: number;
+  top: string;
+  rarities: string[];
+  featured: number[];
+  fm: number[];
+  members: number[];
+  limited: LimitedType[];
+}
+
+/** A select ticket's entry shaped as a banner, so the strip, the carousel, the filters and prev / next take it as one. */
+export function ticketBanner(t: SelectTicketEntry): GachaBanner {
+  return {
+    id: t.id, title: t.title, short: t.desc, start: t.start, end: t.end, sort: t.sort, term: t.term, order: t.order, bg: t.bg,
+    top: t.top, rarities: t.rarities, price: { gift: false }, kinds: ["select"], limited: t.limited, featured: t.featured,
+    fm: t.fm, members: t.members, select: t,
+  };
 }
 
 export interface GachaIndex {
@@ -111,6 +144,10 @@ export interface GachaIndex {
   petal: Record<string, number>;
   cards: Record<string, GachaCard>;
   banners: GachaBanner[];
+  /** the select tickets' entries in the list (InfoType 1) */
+  tickets?: SelectTicketEntry[];
+  /** the home screen's BGM by period, which the select-ticket exchange plays (homebgms): [start, end (UTC), day, night] */
+  homeBgm?: [string, string, number, number][];
 }
 
 export interface GachaTier {
@@ -211,7 +248,18 @@ export function loadGachaDetail(id: number): Promise<GachaDetail> {
   return details.get(id)!();
 }
 
-export const bannerArt = (id: number) => `/assets/gacha/banner/${id}.webp`;
+/** The carousel's banner: a gacha's (image_gacha_banner_<id>) or a select ticket's (image_selectticket_banner_<id:D7>). */
+export const bannerArt = (id: number, ticket?: boolean) => `/assets/gacha/${ticket ? "ticket/banner" : "banner"}/${id}.webp`;
+
+/** The home BGM the shop plays now (GameDefine.GetHomeBGM: the homebgms row whose period holds the time, its daytime cue
+ * from 06:00 to 17:59 local time, else its nighttime one; bgm_home_<id:D7>), or null outside every period. */
+export function homeBgmNow(rows: GachaIndex["homeBgm"], now = new Date()): string | null {
+  const t = now.getTime();
+  const row = rows?.find(([start, end]) => Date.parse(start) <= t && t <= Date.parse(end));
+  if (!row) return null;
+  const h = now.getHours();
+  return `bgm_home_${String(h >= 6 && h <= 17 ? row[2] : row[3]).padStart(7, "0")}`;
+}
 
 /** The members the site lists, in the club's order (the 101st term's Sachi only appears on one card). */
 export const MEMBER_ORDER = [1021, 1022, 1023, 1031, 1032, 1033, 1041, 1042, 1043, 1051, 1052, 1011];

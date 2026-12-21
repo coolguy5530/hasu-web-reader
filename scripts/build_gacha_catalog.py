@@ -144,6 +144,45 @@ def term(d: datetime) -> int:
     return j.year - 1920 - (1 if j.month < 4 else 0)
 
 
+def ticket_entries(cards: dict, tickets: list[dict]) -> list[dict]:
+    """The select tickets as the gacha screen lists them (GachaSceneController.SetGachaInfoList 0x4BC5C4C: each
+    SelectTicketSeries the server sent becomes a GachaInfoData of InfoType 1; GachaTopUI.InitGachaBannerCarouselView
+    0x4BD9B4C shows it while the time is between its StartTime and EndTime, `image_selectticket_banner_<id:D7>`; the list
+    is sorted by OrderId, a gacha before a ticket at the same OrderId, 0x4BCC380). Which tickets the server sent (and
+    whether `IsSaleSelectTicket`, the shop button) isn't in the dump: every ticket is listed, at its masterdata dates.
+    The fields the banner strip, its filters and the top screen read: the dates (UTC; an end past FAR_FUTURE is none),
+    the school year, OrderId, BgType (0 the top screen plays picture_selectticket_top_<id:D7>.usm, 1 shows
+    image_selectticket_top_<id:D7>), the pickups (PickUpCardSeriesId_1..6) and their members, every member and rarity it
+    offers, and the Description the 説明 button's page showed (a web page in the game, URL_GACHA_DESCRIPTION, which no
+    dump has)."""
+    choices = {t["id"]: t["cards"] for t in tickets}  # select_tickets' card lists (checked there: one card a row)
+    out = []
+    for r in tsv("selectticketseries.tsv"):
+        tid = int(r[0])
+        start, end = utc(r[12]), utc(r[13])
+        featured = [int(x) for x in r[5:11] if x not in ("", "0")]
+        pool = choices[tid]
+        rarities = sorted({cards[c]["r"] for c in pool}, key=RARITY_RANK.index)
+        out.append({
+            # (the masterdata writes a line break as the two characters \\n: 4030002–4030004)
+            "id": tid, "title": r[1], "desc": r[2].replace("\\n", "\n"), "start": iso(start), "end": iso(end) if end.year < FAR_FUTURE else None,
+            "sort": iso(start), "term": term(start), "order": int(r[4]), "bg": int(r[11]),
+            "top": rarities[0], "rarities": rarities, "featured": featured,
+            "fm": sorted({m for c in featured if c in cards for m in cards[c]["m"]}),
+            "members": sorted({m for c in pool for m in cards[c]["m"]}),
+            "limited": sorted({cards[c]["lt"] for c in featured if c in cards and cards[c]["lt"]}),
+        })
+    return out
+
+
+def home_bgms() -> list[list]:
+    """The home screen's BGM by period (HomeBgmsRecord: Id, DaytimeBgmId, NighttimeBgmId, StartTime, EndTime; UTC), which
+    the shop plays too: SceneChanger scene 18 (the shop) isn't one of BgmPlayManager.PlaySceneChange's (0x4CA423C) keep or
+    Grand Prix scenes, so it calls PlayHome, GameDefine.GetHomeBGM (0x3F1B230): the row whose period holds the time, its
+    daytime cue from 06:00 to 17:59 local time, else its nighttime one (bgm_home_<id:D7>). [start, end, day, night]."""
+    return [[iso(utc(r[3])), iso(utc(r[4])), int(r[1]), int(r[2])] for r in tsv("homebgms.tsv")]
+
+
 def select_tickets(add_card) -> list[dict]:
     """The select tickets (docs/gacha.md, "Select tickets"): SelectTicketSeriesRecord (Id, ExchangeTicketName,
     Description, ExchangeTicketId (its item), OrderId, PickUpCardSeriesId_1..6, BgType, StartTime, EndTime,
@@ -580,6 +619,8 @@ def main() -> None:
         "petal": petal,
         "cards": {str(s): c for s, c in sorted(cards.items())},
         "banners": banners,
+        "tickets": ticket_entries(cards, tickets),
+        "homeBgm": home_bgms(),
         "launcher": launchers(banners),
     }
     OUT_INDEX.write_text(json.dumps(index, ensure_ascii=False, separators=(",", ":")) + "\n")

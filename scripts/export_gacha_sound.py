@@ -7,8 +7,9 @@ gacha scene plays:
   - se:    the `se_gacha_*` cues (one sheet: start_0001..0003, turn, rget, srget, rareeffect, urturn, urstart, urget)
            -> gacha/sound/<cue>.webm (64 kbps)
   - bgm:   bgm_gacha_home_0001 (the top screen), bgm_gacha_start_0001 (the animation), bgm_gacha_result_0001,
-           and the banners' own animation BGMs (GachaStartBgm: bgm_gacha_start_<id:D7>, whose cues carry an
-           @suffix), with their loop points -> gacha/sound/<id>.webm (export_bgm's encoder)
+           the banners' own animation BGMs (GachaStartBgm: bgm_gacha_start_<id:D7>, whose cues carry an
+           @suffix), and the home screen's (bgm_home_<id:D7>, the select-ticket exchange's, as the shop plays
+           them), with their loop points -> gacha/sound/<id>.webm (export_bgm's encoder)
   - voice: each card series' `vo_card_<series>_gacha_0001` (Start) and `_0002` (Get), one sheet per series
            -> gacha/voice/<series>_<1|2>.webm (mono, 96 kbps)
 and gacha/sound.json: the SEs' and voices' durations (the cut-in ends when the start voice does, so the player needs
@@ -50,6 +51,13 @@ def banner_bgms() -> list[str]:
     """The pull BGMs banners set (GachaStartBgm -> bgm_gacha_start_<id:D7>, GachaSeriesRecord.GetCueBGMGachaStartNameAddress)."""
     banners = json.loads(INDEX.read_text(encoding="utf-8"))["banners"]
     return sorted({f"bgm_gacha_start_{b['startBgm']:07d}" for b in banners if b.get("startBgm")})
+
+
+def home_bgms() -> list[str]:
+    """The home screen's BGMs (homebgms: the daytime and nighttime cue of each period, bgm_home_<id:D7>), which the
+    select-ticket exchange plays as the game's shop does (BgmPlayManager.PlayHome; the catalog's `homeBgm`)."""
+    rows = json.loads(INDEX.read_text(encoding="utf-8")).get("homeBgm", [])
+    return sorted({f"bgm_home_{i:07d}" for r in rows for i in r[2:4]})
 
 
 def cue_names(acbs: list[Path], bgms: list[str]) -> dict[str, str]:
@@ -118,7 +126,7 @@ def main() -> None:
             save()
 
     if "bgm" in args.sets:
-        bgms = BGMS + banner_bgms()
+        bgms = BGMS + banner_bgms() + home_bgms()
         cues = cue_names(acbs, bgms)
         for bgm in bgms:
             dest = OUT / "sound" / f"{bgm}.webm"

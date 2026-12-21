@@ -49,7 +49,7 @@ export const STRINGS = {
     no: "なし",
     kindSection: "ガチャ",
     kind: "種類",
-    kinds: { normal: "通常", standard: "恒常", paid: "有償限定", ticket: "チケット" } as Record<Exclude<Kind, "">, string>,
+    kinds: { normal: "通常", standard: "恒常", paid: "有償限定", ticket: "チケット", select: "セレクトチケット" } as Record<Exclude<Kind, "">, string>,
     limited: "限定",
     limiteds: {
       spring: "春", summer: "夏", autumn: "秋", winter: "冬", graduation: "卒業", birthday: "誕生日", party: "PARTY!", gp: "GP", collab: "コラボ",
@@ -145,6 +145,10 @@ export const STRINGS = {
     memberTip: (name: string, on: boolean) => (on ? `${name}の絞り込みを解除` : `${name}がピックアップのガチャ`),
     // the select-ticket exchange (the shop's セレクトチケット交換所; the game's own texts: TextManager and the prefabs)
     selectShop: "セレクトチケット交換所",
+    // a select ticket's entry on the top screen: ButtonGachaDescription (TextManager none: the prefab's own 「説明」) and
+    // GachaSelectButtonShop's title sprite (ui_gacha_main_money_text04)
+    ticketDesc: "説明",
+    ticketShop: "セレクトチケットを購入",
     selectHistory: (ticket: string) => `セレクトチケット交換所：${ticket}`,
     selectPick: "使用したいセレクトチケットを選択してください。",
     selectHeld: "所持数 ",
@@ -192,7 +196,7 @@ export const STRINGS = {
     no: "No",
     kindSection: "Banner",
     kind: "Kind",
-    kinds: { normal: "Normal", standard: "Standard", paid: "Paid only", ticket: "Ticket" } as Record<Exclude<Kind, "">, string>,
+    kinds: { normal: "Normal", standard: "Standard", paid: "Paid only", ticket: "Ticket", select: "Select ticket" } as Record<Exclude<Kind, "">, string>,
     limited: "Limited",
     limiteds: {
       spring: "Spring", summer: "Summer", autumn: "Autumn", winter: "Winter", graduation: "Graduation", birthday: "Birthday",
@@ -281,6 +285,8 @@ export const STRINGS = {
     memberName: (id: number, ja: string) => NAMES_EN[id] ?? ja,
     memberTip: (name: string, on: boolean) => (on ? `Stop filtering by ${name}` : `Banners featuring ${name}`),
     selectShop: "Select ticket exchange",
+    ticketDesc: "About",
+    ticketShop: "Get a select ticket",
     selectHistory: (ticket: string) => `Select ticket exchange: ${ticket}`,
     selectPick: "Pick the select ticket to use.",
     selectHeld: "Held ",
