@@ -278,9 +278,11 @@ Other sessions have these. Check before starting something that overlaps.
   several members (each dancing her part to one audio; the user put it after phase 3). Scoped, not built: members in
   each other's costumes (the head & hair graft, `outfit+head`, already renders in this viewer and its links: the Outfit
   window needs an "anyone's" filter; she stands at the head's height since 2026-12-20, her build stays the costume
-  owner's, and anything modelled onto the costume, hats, ornaments, comes with it). Not built yet: light presets (Photo Studio's); a turnaround sheet; recording a video
-  or GIF (a loop or a full turn); voice lines where we have them; saved looks and favourites; undo / redo; Edit pose
-  (inside the AnimationMixer); "keep the size" when changing the lens; framing to the picture's shape in Save. #151
+  owner's, and anything modelled onto the costume, hats, ornaments, comes with it). Built 2026-12-21 on
+  `agents/p2-161-export`: Save PNG with a line, a turnaround sheet, MP4 / GIF clips (a loop, a song stretch, a full
+  turn), Keep her size for the lens. Not built yet: light presets (Photo Studio's); voice lines where we have them;
+  saved looks and favourites; undo / redo; Edit pose (inside the AnimationMixer); framing to the picture's shape in
+  Save. #151
   (Photo Studio) shares the shot and angle ideas: whichever comes next should reuse `CharacterStage.frame`'s box.
 - **Any motion on anyone, what's left** (#161; built 2026-12-17: story motions (no props: none is linked to a motion), Fes×LIVE / With×MEETS
   performances on any body with hand IK, moving and turning her; Fes×LIVE / With×MEETS tabs, a slider per song, a
@@ -297,11 +299,11 @@ Other sessions have these. Check before starting something that overlaps.
   pieces (152, 222, 295, 123, 156, 117, 118, 260, 232, 234): the nearest-open-floor search (`openFloor`, 2026-12-20)
   might bring the first four back. 31 (八重咲ステージ_with用) and the concert stages need the live viewer's lightbake
   materials and stage lighting (`LiveStage`, stageLighting.ts), not the room loader. Not built.
-- **Save PNG "with a line"** (#161, asked 2026-12-18; idea from AkaakuHub/llll-view, read that day): an option to draw a
-  story line and the speaker's name over the saved picture, in outlined text as llll-view's
-  `frontend/src/components/page/StoryViewerPage/StoryBackgroundCanvas.tsx` draws its story frames (1920 x 1080, the line
-  in Klee One 52 px and the name 38 px, a dark outline of 16 shadow directions at radii 3 to 0.5 px). Which font and
-  layout the game's own message window uses should come from the game's UI data, not from llll-view. Not built.
+- **The message window's font cut** (#161, 2026-12-21): Save PNG "With a line" loads
+  `story/novel/KleeOne-SemiBold-message.woff2` (`uv run --with fonttools --with brotli python -I
+  scripts/export_novel_font.py --cut message`: 3,688 characters, 1.41 MB), which isn't in the bucket: a bucket write,
+  the user's call. Until it's uploaded the novel page's cut draws, and the 617 dialogue characters it lacks (帆,
+  瑠璃乃, 吟子 among them) come in the system's Japanese face. `docs/live-viewer.md`, "With a line".
 - **Front-page entry** (#161, 2026-12-18): the Members row after Story (`src/home/members.tsx`, docs/ui.md "Front
   page"), each select card opening the viewer on her (`?who=<letter>`); it replaced the footer's "The cast in 3D"
   link. On `agents/p2-161` with the viewer, so it reaches `main` with it. Not done: a card that opens her in a

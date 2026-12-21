@@ -135,7 +135,7 @@ function shrink(src: ImageData, w: number, h: number, ss: number): ImageData {
  * The picture with its background taken out, from the same frame drawn over black and over white: a pixel of
  * colour C and alpha a shows as aC over black and aC + (1 - a) over white, so a = 1 - (white - black) and C = black / a.
  */
-function unmatte(black: ImageData, white: ImageData): ImageData {
+export function unmatte(black: ImageData, white: ImageData): ImageData {
   const out = new ImageData(black.width, black.height);
   const b = black.data;
   const w = white.data;
@@ -168,6 +168,8 @@ export async function captureStagePng(
     transparent?: boolean;
     fileName: string;
     onStatus?: (msg: string, isError?: boolean) => void;
+    /** Drawn over the finished picture before it's saved (the character viewer's story line). */
+    decorate?: (pen: CanvasRenderingContext2D, width: number, height: number) => void | Promise<void>;
   },
 ): Promise<boolean> {
   const { renderer, camera } = stage;
@@ -266,6 +268,13 @@ export async function captureStagePng(
     stage.renderOnce();
   }
 
+  if (!failed && opts.decorate) {
+    try {
+      await opts.decorate(pen, p.width, p.height);
+    } catch (err) {
+      failed = err;
+    }
+  }
   if (failed) {
     copyHandle?.reject(failed);
     opts.onStatus?.(`Capture failed: ${failed instanceof Error ? failed.message : String(failed)}`, true);

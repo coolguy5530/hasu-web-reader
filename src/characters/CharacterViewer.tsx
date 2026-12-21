@@ -26,6 +26,7 @@ import { OWN_BACKGROUND, keepOwnPicture, ownPicture } from "./ownPicture";
 import { countBackground, countFail, countOwnUpload } from "./viewerReport";
 import type { StoryIndex, StoryIndexSeries } from "../types/storyIndex";
 import { MAX_SCENES, forgetLastScene, keepLastScene, lastScene, savedScenes, storeScenes, type SavedScene } from "./scenes";
+import { LineOptions, LinePreview, LineThumb, MoreSaves, decorateWithLine, lineToDraw, useLineState } from "./SaveTools";
 
 /**
  * The character viewer (characters.html): one character in 3D, outside a story or a live. Pick her and an outfit
@@ -299,6 +300,8 @@ export default function CharacterViewer() {
   const [moveMode, setMoveMode] = useState(false);
   /** The floor grid while moving her, on unless turned off (kept for the next visit). */
   const [floorGrid, setFloorGrid] = useState(() => localStorage.getItem("characters:floor-grid") !== "0");
+  /** The lens keeps her size on the screen (a dolly zoom: CharacterStage.setLens), unless turned off (View). */
+  const [keepSize, setKeepSize] = useState(() => localStorage.getItem("characters:keep-size") !== "0");
   const [fanCam, setFanCam] = useState(initial.fanCam);
   /** Where a picked performance starts (song seconds): a row's slider, or the playhead for another performer. */
   const perfAt = useRef<number | null>(null);
@@ -669,6 +672,7 @@ export default function CharacterViewer() {
     stage?.setFloorGrid(floorGrid);
     localStorage.setItem("characters:floor-grid", floorGrid ? "1" : "0");
   }, [stage, floorGrid]);
+  useEffect(() => localStorage.setItem("characters:keep-size", keepSize ? "1" : "0"), [keepSize]);
 
   useEffect(() => {
     if (stage && worn) void stage.show(worn);
@@ -871,14 +875,15 @@ export default function CharacterViewer() {
     stage?.frame(s, angle);
   };
 
-  const applyFov = (next: number) => {
+  /** `keep`: the camera moves to keep her size (View's "Keep her size"); matching a picture's floor only sets the lens. */
+  const applyFov = (next: number, keep = keepSize) => {
     setFov(next);
     stage?.setFanCam(false); // a lens of your own leaves the fan cam, as a shot or an angle does
-    stage?.setFov(next);
+    stage?.setLens(next, keep);
   };
 
   const resetView = () => {
-    applyFov(DEFAULT_FOV);
+    applyFov(DEFAULT_FOV, false);
     frame("full", "front");
   };
 
@@ -1030,7 +1035,7 @@ export default function CharacterViewer() {
           box={boxRef}
           onMatch={(m, lens) => {
             setFloor(m.floor);
-            if (lens) applyFov(m.fov);
+            if (lens) applyFov(m.fov, false);
           }}
           onDone={() => {
             setMatching(null);
@@ -1039,7 +1044,7 @@ export default function CharacterViewer() {
           }}
           onCancel={() => {
             setFloor(matching.floor);
-            applyFov(matching.fov);
+            applyFov(matching.fov, false);
             setMatching(null);
             setChrome(true);
             setPanel("view");
@@ -1117,7 +1122,8 @@ export default function CharacterViewer() {
                   setPanel(null);
                   setChrome(false); // the whole picture to draw on: the controls over it hide meanwhile
                 } : undefined}
-                onFrame={frame} onFov={applyFov} onReset={resetView} onFloor={setFloor}
+                onFrame={frame} onFov={(f) => applyFov(f)} onReset={resetView} onFloor={setFloor}
+                keepSize={keepSize} onKeepSize={setKeepSize}
                 onBackground={(id) => {
                   countBackground(id === null ? "none" : id === TRANSPARENT_BACKGROUND ? "transparent" : id === OWN_BACKGROUND ? "own" : "story");
                   setRoom(null);
@@ -1154,6 +1160,8 @@ export default function CharacterViewer() {
                 onShare={() => void share()}
                 onStatus={setToast}
                 transparent={background === TRANSPARENT_BACKGROUND && !room}
+                member={member ?? null}
+                live={!!perf}
                 scene={() => new URL(buildLink(linkState(), true)).search}
                 sceneName={sceneName}
                 onStartOver={startOver}
@@ -2022,9 +2030,12 @@ function FacePanel({ stage, ready, worn, expressions, current, blink, recorded, 
   );
 }
 
-function ViewPanel({ framing, fov, background, own, floorGrid, floor, room, roomLoading, onFrame, onFov, onBackground, onOwnPicture, onReset, onFloorGrid, onResetPlace, onFloor, onRoom, onMatchPicture }: {
+function ViewPanel({ framing, fov, keepSize, onKeepSize, background, own, floorGrid, floor, room, roomLoading, onFrame, onFov, onBackground, onOwnPicture, onReset, onFloorGrid, onResetPlace, onFloor, onRoom, onMatchPicture }: {
   framing: { shot: Shot | null; angle: Angle | null };
   fov: number;
+  /** The lens keeps her size (a dolly zoom) rather than zooming. */
+  keepSize: boolean;
+  onKeepSize: (on: boolean) => void;
   background: string | null;
   /** The viewer's own picture (a data URL), if she's given one, and a new one picked. */
   own: string | null;
@@ -2111,6 +2122,10 @@ function ViewPanel({ framing, fov, background, own, floorGrid, floor, room, room
           className="h-11 w-full accent-game-accent"
         />
         <Segmented options={LENS_STOPS.map((s) => ({ id: s, label: s }))} value={LENS_STOPS.find((s) => Math.abs(mm - s) < 0.5) ?? null} onChange={(s) => onFov(mmToFov(s))} />
+        <label className="flex min-h-[44px] items-center gap-3 text-sm">
+          <input type="checkbox" checked={keepSize} onChange={(e) => onKeepSize(e.target.checked)} className="h-5 w-5 accent-game-accent" />
+          Keep her size
+        </label>
       </div>
       <div>
         <h3 className="mb-1.5 text-xs font-semibold">Where she stands</h3>
@@ -2412,7 +2427,7 @@ function ShapeGlyph({ ratio }: { ratio: number }) {
   return <span className="inline-block shrink-0 rounded-[3px] border-2 border-current" style={{ width: w, height: h }} aria-hidden />;
 }
 
-function SavePanel({ stage, box, ratio, onRatio, fileName, onShare, onStatus, transparent, scene, sceneName, onStartOver }: {
+function SavePanel({ stage, box, ratio, onRatio, fileName, onShare, onStatus, transparent, member, live, scene, sceneName, onStartOver }: {
   stage: CharacterStage;
   box: React.RefObject<HTMLDivElement | null>;
   ratio: number;
@@ -2422,6 +2437,9 @@ function SavePanel({ stage, box, ratio, onRatio, fileName, onShare, onStatus, tr
   onStatus: (msg: string) => void;
   /** View's Transparent background is on: the PNG is see-through (the members alone). */
   transparent: boolean;
+  /** The chosen member (her name and story lines for the line over the picture), and whether she dances a performance. */
+  member: CastMember | null;
+  live: boolean;
   /** The scene as it is now (its link's query string), its first name, and a fresh start. */
   scene: () => string;
   sceneName: () => string;
@@ -2429,6 +2447,7 @@ function SavePanel({ stage, box, ratio, onRatio, fileName, onShare, onStatus, tr
 }) {
   const [scale, setScale] = useState(2);
   const [busy, setBusy] = useState(false);
+  const [line, setLine] = useLineState(member);
   const save = async (copy: boolean) => {
     if (busy) return;
     const el = box.current;
@@ -2443,6 +2462,7 @@ function SavePanel({ stage, box, ratio, onRatio, fileName, onShare, onStatus, tr
         transparent,
         fileName: fileName(),
         onStatus: (msg, isError) => (isError || /^(Saved|Shared|Copied|Not saved)/.test(msg)) && onStatus(msg),
+        decorate: decorateWithLine(line),
       });
     } finally {
       setBusy(false);
@@ -2465,9 +2485,13 @@ function SavePanel({ stage, box, ratio, onRatio, fileName, onShare, onStatus, tr
         )}
       </div>
       {transparent && <p className={`-mt-3 text-xs ${SOFT_TEXT}`}>Transparent background: the PNG is see-through.</p>}
+      <LineOptions member={member} line={line} onLine={setLine} wide={Math.abs(ratio - 16 / 9) < 1e-3} onWide={() => onRatio(16 / 9)} />
+      <LinePreview box={box} ratio={ratio} line={lineToDraw(line)} />
+      <LineThumb stage={stage} box={box} ratio={ratio} line={lineToDraw(line)} />
       <button onClick={onShare} className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg bg-[#f0f2f5] text-sm hover:bg-game-pale">
         <Link2 size={16} /> Copy link
       </button>
+      <MoreSaves stage={stage} box={box} ratio={ratio} scale={scale} transparent={transparent} live={live} fileName={fileName} onStatus={onStatus} />
       <SavedScenesList stage={stage} scene={scene} sceneName={sceneName} onStatus={onStatus} onStartOver={onStartOver} />
       <div>
         <h3 className="mb-1.5 text-xs font-semibold">Shape</h3>

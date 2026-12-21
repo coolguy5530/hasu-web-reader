@@ -282,7 +282,14 @@ export interface VideoExportResult {
   totalMs: number;
 }
 
-export async function exportLiveVideo(stage: LiveStage, opts: VideoExportOptions): Promise<VideoExportResult> {
+/** What exportLiveVideo draws from: the live viewer's stage, or the character viewer's clip recorder (recordClip.ts). */
+export type VideoExportStage = Pick<LiveStage, "renderer" | "camera" | "resize"> & {
+  /** Pose and draw the frame at `t`, `stepDt` after the last. */
+  update(t: number, stepDt?: number): void;
+  getCameraSnapshot(): { fov: number };
+};
+
+export async function exportLiveVideo(stage: VideoExportStage, opts: VideoExportOptions): Promise<VideoExportResult> {
   const support = videoExportSupport();
   if (!support.ok) throw new Error(`This browser lacks ${support.missing.join(", ")}`);
 
