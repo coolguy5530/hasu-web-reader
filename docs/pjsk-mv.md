@@ -525,6 +525,48 @@ node scripts/render_mv.mjs --mv 474 [--vocal sekai|<assetbundle>] [--cast <token
 - The upload predates later MV updates in the game. The camera and dance agree with today's bundles here; other MVs'
   uploads may not.
 
+## Comparing with the official videos (`scripts/compare_mv.py`, 2026-12-20)
+
+The MV counterpart of `compare_archive.py` (dev-environment.md, "The MV player next to the official videos"): the
+official video's frame on the left, the player's on the right, at the same timeline times, in
+`.inspect-tmp/mv-compare/<id>/grid.png` (each pair also as `<t>_official.png` / `<t>_ours.png`, the numbers in
+`info.json`).
+
+```
+uv run --with pygltflib --with numpy --with pillow python -I scripts/compare_mv.py 0474 \
+    (--times 30,41.5 | --auto 6) [--vocal <ab>|sekai] [--offset -7.0] [--site http://127.0.0.1:5330/] [--params "cast=…"]
+```
+
+- **The videos:** the 148 official uploads the user downloaded (2026-12-20) into the main checkout's
+  `.inspect-tmp/pjsk-mv/official/<id>_<youtube id>.mp4`, listed in `videos.tsv` (0002's is `PD8PHqWuSUI.mp4`). They're
+  the reference picture only; never upload them.
+- **The offset**, video time = timeline time + offset, comes from the audio: the MV's vocals against the video's, as
+  10 ms loudness envelopes. All of an MV's vocals share the backing track, so over the whole song they all match at
+  0.92–0.99; six 20 s windows tell them apart (the video's own vocal 0.85–0.99 on average, the next best 0.03–0.28 lower),
+  and the best one is the vocal the player is rendered with (and so the default cast). In 24 MVs checked on 2026-12-20
+  the video played the `sekai` vocal in 20; 0054's played `vs_0054_01`, and 0001, 0153 and 0325 have one vocal. Offsets
+  ran from −9.9 s (0226) to +0.03 s (0181). **19 of the 24 uploads run 57–72 ms a minute slow** against the game's
+  audio (about 0.1 %: 0.1 s by a song's end; 0423, 0431, 0450, 0473 and 0474 don't), so the script fits
+  offset(t) = a + b·t through the windows and takes each frame at its own offset. 0002's "−3.12 s" below is that line
+  at about 20 s.
+- **The player's frames:** `scripts/mv_frames.mjs` (headless system Chrome, the heavy lock) loads `live.html?mv=` on a
+  dev server, waits for the loading gate to go, makes the stage itself `--size` (the header, play bar and side panel
+  added to the window: on a wide window the side panel takes 288 px, so sizing only the height gives a 992 × 720 stage
+  whose frames come out squeezed) and steps `window.__mvStage` from `--preroll` (0.5 s) before each time. `--eval`
+  runs JavaScript in the page first, for an ablation (`window.__mvStage.showPost = false`, `showEffects = false`).
+- **First spot check (2026-12-20, 24 MVs, 6 times each; grids and per-MV notes in the main checkout's
+  `.inspect-tmp/mv-compare/`; short notes in `dev/notes.md`).** The dance, the camera's cuts and framing and the stage's layout matched
+  in all 24 (one cut in 0450 0.1 s later than the video's). Off, most common first: instruments and hand props are
+  missing (0002, 0063, 0226, 0423, 0141's paper plane); hands that touch the face in the video stop short of it
+  (0474, 0423, 0088, 0366: at the chin instead of the cheek, lips or eye); crowds and penlights are missing (0001,
+  0010, 0366); **the 10 MVs with 32³ LUTs (0344, 0357, 0402, 0410, 0422, 0424, 0442, 0451, 0484, 2048) store them as
+  RGBA half floats (8 bytes a texel, 262,144 bytes), which `MvPost.ts` uploads as RGBA8**, so their colour grading
+  comes out as garish banding (0402 throughout, 0410 from 60 s; with post effects off both look right); backgrounds
+  missing or wrong (0450's starry sky white, 0212's sunset behind the practice board black, 0366's white floor dark,
+  0410's hexagon wall black); 0287's stage throws laser beams the video doesn't have (they stay with the effects
+  off); single effects missing (0423's shooting star, 0307's wall of lyrics, 0153's wireframe notes, 0474's
+  sparkles); 0063's faces shade in white blotches (post effects off too).
+
 ## Ingesting new MVs (a requirement, user 2026-12-16)
 
 New MVs have to keep arriving on their own, as they do on Cleista: Project Sekai adds songs, and their 3D MVs,
