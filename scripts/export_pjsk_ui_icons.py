@@ -9,6 +9,10 @@ docs/pjsk-mv.md, "The game's camera rigs"). Each sprite is in its own file, foun
   variant is the same face at rest.
 - unit_<unit>.webp: the unit's square icon (icon_unit_square_<ln|mmj|vbs|ws|25|vs>, 64 px), named by the master
   data's unit keys (light_sound, idol, street, theme_park, school_refusal, piapro).
+- tab_<unit>_<on|off>.webp: the music select's unit tabs (MusicSelectUnitTab: icon_tab_unit_<ln|mj|vb|ws|25|vs>_<on|off>,
+  112 px; white when off, in the unit's colour when on), and jacket_empty.webp, the grid's empty jacket (jacket_empty_s,
+  240 px). These are packed in the CommonAtlas SpriteAtlas, so they're cut from its texture by each sprite's render
+  data (the atlas file is found by name).
 
 Usage:
   uv run --group pjsk python -I scripts/export_pjsk_ui_icons.py \\
@@ -58,11 +62,63 @@ def main() -> None:
                 continue
             sprite.image.save(args.out / f"{name}.webp", "WEBP", quality=90, method=6)
             written.add(name)
+    written |= atlas_sprites(args.data, args.out)
     missing = [f"chr_ts_{i}_g2" for i in range(1, 27)] + [f"unit_{u}" for u in UNITS.values()]
+    missing += [f"tab_{u}_{s}" for u in UNITS.values() for s in ("on", "off")] + ["jacket_empty"]
     missing = [n for n in missing if n not in written]
     print(f"{args.out}: {len(written)} icons" + (f"; missing {', '.join(missing)}" if missing else ""))
     if missing:
         raise SystemExit(1)
+
+
+TAB_UNITS = {"ln": "light_sound", "mj": "idol", "vb": "street", "ws": "theme_park", "25": "school_refusal", "vs": "piapro"}
+ATLAS_WANTED = re.compile(r"icon_tab_unit_(ln|mj|vb|ws|25|vs)_(on|off)|jacket_empty_s")
+
+
+def atlas_sprites(data: Path, out: Path) -> set[str]:
+    """The CommonAtlas sprites (ATLAS_WANTED), cut from the atlas texture by the SpriteAtlas's render data."""
+    from PIL import Image  # noqa: PLC0415
+    for f in sorted(data.iterdir()):
+        if not f.is_file() or b"icon_tab_unit_ln_on" not in f.read_bytes():
+            continue
+        first = UnityPy.load(str(f))
+        if any(o.type.name == "SpriteAtlas" and o.read().m_Name == "CommonAtlas" for o in first.objects):
+            break
+    else:
+        return set()
+    sf = next(iter(first.files.values()))
+    env = UnityPy.load(str(f), *[str(data / e.path) for e in sf.externals if (data / e.path).exists()])
+    files = {Path(k).name: v for k, v in env.files.items()}
+    own = files[f.name]
+
+    def deref(ptr):
+        fid, pid = ptr["m_FileID"], ptr["m_PathID"]
+        target = own if fid == 0 else files.get(Path(own.externals[fid - 1].path).name)
+        return target.objects.get(pid) if target else None
+
+    atlas = next(o for o in env.objects if o.type.name == "SpriteAtlas").read_typetree()
+    images, written = {}, set()
+    for i, name in enumerate(atlas["m_PackedSpriteNamesToIndex"]):
+        m = ATLAS_WANTED.fullmatch(name)
+        if not m:
+            continue
+        sprite = deref(atlas["m_PackedSprites"][i])
+        key = sprite.read_typetree()["m_RenderDataKey"] if sprite else None
+        rd = next((v for k, v in atlas["m_RenderDataMap"] if k == key), None)
+        tex = deref(rd["texture"]) if rd else None
+        if tex is None:
+            continue
+        if tex.path_id not in images:
+            images[tex.path_id] = tex.read().image
+        img, r = images[tex.path_id], rd["textureRect"]
+        x, y, w, h = r["x"], r["y"], r["width"], r["height"]
+        crop = img.crop((round(x), round(img.height - y - h), round(x + w), round(img.height - y)))
+        if (rd["settingsRaw"] >> 2) & 0xF:  # packed rotated or flipped: none of these are (2026-12-21)
+            raise SystemExit(f"{name}: packed rotated, not handled")
+        out_name = f"tab_{TAB_UNITS[m[1]]}_{m[2]}" if m[1] else "jacket_empty"
+        crop.save(out / f"{out_name}.webp", "WEBP", quality=90, method=6)
+        written.add(out_name)
+    return written
 
 
 if __name__ == "__main__":
