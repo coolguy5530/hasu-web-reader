@@ -29,7 +29,10 @@ browsers send it (below), and Cloud Monitoring metrics.
 | Testers | who's let in to the beta: add someone by name, **Copy link** for their invite link (to the site's root, or to a page pasted in the box above), remove them; takes effect within a minute | `testers.json` in `gs://hasu-archive-beta`; the links point at `BETA_SITE_URL` (`services/admin/env.yaml`) |
 
 The overview, Loads, Reading and Viewer are cached for 2 minutes. Lives opened counts the signer's requests for
-`live/<id>/index.json`, i.e. viewer loads, split by the page's host. Loads reads up to the newest 5,000
+`live/<id>/index.json`, i.e. viewer loads, split by the page's host (that file stays on the signer when pages load
+everything else straight from the CDN with prefix signatures, docs/asset-server.md, so this count and
+`hasu_live_opens` don't change; the signer's request count and instances on the dashboard drop instead, to about one
+`/sign-prefixes` an hour per visitor plus unversioned files and live opens). Loads reads up to the newest 5,000
 reports in the window (it says so when it hits that; a few `entries.list` pages, as the Logging API allows 60
 reads a minute per project). Past that, `hasu_load_time` on the dashboard still has every visit's time.
 

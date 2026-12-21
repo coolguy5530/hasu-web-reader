@@ -1,6 +1,8 @@
 import * as THREE from "three";
 import { cachingFetch, dropCopy, keepsImage } from "./assetCache";
 import { requestMethod, requestSignal, requestUrl, versioned } from "./assetPaths";
+import { canonicalUrl, directLinkRefused, directUrl, startAssetSigning } from "./assetSigning";
+import { encodeAssetPath } from "./assetSigningCore";
 
 /**
  * Optional remote asset hosting (the hasu-archive-assets GCS bucket / Cloud Run signer)
@@ -57,14 +59,26 @@ function matchesPrefix(relPath: string): boolean {
   return matchesPrefixList(relPath, PREFIXES);
 }
 
+/**
+ * A file's URL: a bucket file's as a direct, prefix-signed CDN link where there's a signature for it
+ * (assetSigning.ts), else the signer's (`<signer>/<path>?v=…`, which redirects to a signed link); others as they are.
+ */
 export function assetUrl(url: string): string {
+  return directUrl(signerUrl(url));
+}
+
+/** The signer URL a file's URL stands for (what the site's own copies are keyed by), before assetSigning.ts makes it direct. */
+function signerUrl(url: string): string {
+  // a link to the CDN (a texture resolved against a GLB's direct link) as the signer URL it stands for
+  url = canonicalUrl(url);
   // a bucket URL built from an unversioned base (textureDir + file, a GLB's external textures)
+  // (paths encoded as the signer writes them, so its redirect and a direct link are one URL: encodeAssetPath)
   if (BASE && url.startsWith(`${BASE}/`)) {
-    return `${BASE}/${versioned(url.slice(BASE.length + 1))}`;
+    return `${BASE}/${encodeAssetPath(versioned(url.slice(BASE.length + 1)))}`;
   }
   const path = extractAssetRelPath(url);
   if (path === null) return url;
-  if (BASE && matchesPrefix(path)) return `${BASE}/${versioned(path)}`;
+  if (BASE && matchesPrefix(path)) return `${BASE}/${encodeAssetPath(versioned(path))}`;
   if (APP_BASE !== "/" && url.startsWith("/assets/")) {
     return `${APP_BASE}assets/${path}`;
   }
@@ -250,17 +264,55 @@ function installImageCopies() {
   };
 }
 
+/** `input` with its URL mapped by `map`: the same object when the URL doesn't change, and a Request only when it's a
+ * GET or HEAD (rebuilt with its init; a body can't be carried over). */
+function withUrl(input: RequestInfo | URL, map: (url: string) => string): RequestInfo | URL {
+  if (input instanceof Request && input.method !== "GET" && input.method !== "HEAD") return input;
+  const url = requestUrl(input);
+  const next = map(url);
+  if (next === url) return input;
+  return typeof input === "string" || input instanceof URL ? next : new Request(next, input);
+}
+
 /** `keepCopies`: keep the files the viewers load again in the Cache API (assetCache.ts); the story reader's and the choreo
  * viewer's entry points ask for it. */
 export function installRemoteAssets(keepCopies = false) {
   installFetchRetry(); // underneath everything below
   if (refreshing) installRefreshFetch(); // underneath the rewrite below, which hands it final URLs
   if (!BASE && APP_BASE === "/") return;
+  if (BASE) startAssetSigning();
   THREE.DefaultLoadingManager.setURLModifier(assetUrl);
-  // the site's own copies of the files it keeps (assetCache.ts), under the rewrite: they're keyed by final URLs
-  const nativeFetch = keepCopies ? cachingFetch(BASE, window.fetch.bind(window), refreshing) : window.fetch.bind(window);
-  window.fetch = (input: RequestInfo | URL, init?: RequestInit) =>
-    nativeFetch(typeof input === "string" ? assetUrl(input) : input, init);
+  // fetches go out as direct CDN links where there's a signature (assetSigning.ts), at the bottom, so everything above
+  // sees signer URLs: the site's own copies of the files it keeps (assetCache.ts) are keyed by those, and stay put when
+  // a new window brings new signatures
+  const network = window.fetch.bind(window);
+  const direct = async (input: RequestInfo | URL, init?: RequestInit) => {
+    const sent = withUrl(input, directUrl);
+    if (sent === input) return network(input, init);
+    let res: Response;
+    try {
+      res = await network(sent, init);
+    } catch (e) {
+      // the CDN's own refusal of a signature carries no CORS headers, so a crossorigin fetch sees it as a network error:
+      // try the signer once, and if that works, take it as a refusal (a network fault fails both, and is rethrown)
+      if (requestSignal(input, init)?.aborted) throw e;
+      const viaSigner = await network(input, init).catch(() => null);
+      if (!viaSigner) throw e;
+      if (viaSigner.ok) directLinkRefused();
+      return viaSigner;
+    }
+    // a refusal that does reach the page (CORS headers on it): through the signer, and the page's later fetches too
+    if (res.status === 403) {
+      directLinkRefused();
+      void res.body?.cancel().catch(() => {});
+      return network(input, init);
+    }
+    return res;
+  };
+  const nativeFetch = keepCopies ? cachingFetch(BASE, direct, refreshing) : direct;
+  // every input (a string, a URL, a Request: three.js's FileLoader sends Requests) as its signer URL, so the copies and
+  // the 403 fallback see one form of each file's URL whatever the caller was handed
+  window.fetch = (input: RequestInfo | URL, init?: RequestInit) => nativeFetch(withUrl(input, signerUrl), init);
   if (keepCopies) installImageCopies();
   if (BASE) {
     console.info(
