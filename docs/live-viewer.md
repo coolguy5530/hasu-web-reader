@@ -1117,10 +1117,9 @@ at the ±0.35 rad clamp and the eyes looked to one side). The live timelines fro
   diagnostics list them as "venue parts not drawn"). `uv run python -I scripts/audit_live_shaders.py
   <dir with stage/ prop/ item/> --unported` lists what still needs a port. As of 2026-12-10: URP Lit
   (s32's floor, the hall's front tables on 01/18, penlight holders; items' glasses lenses and props
-  still draw it flat), URP Particles/Unlit where it's additive (stage 30's and the beach's show lights), `RS_VertexWind`
-  (02's tanzaku: its sway weight is uv2.y and its colour reads the vertex colour, and the tanzaku meshes have neither,
-  so it waits for a measurement of what Unity feeds a missing TEXCOORD2) and URP Lit (2 penlight holders per hall,
-  金沢's background hair, 01/18's front tables, 32's net and floor: a full PBR port for a few small objects).
+  still draw it flat), URP Particles/Unlit where it's additive (stage 30's and the beach's show lights) and URP Lit (2
+  penlight holders per hall, 金沢's background hair, 01/18's front tables, 32's net and floor: a full PBR port for a few
+  small objects).
 - **Plain unlit venue shaders** (`stageLighting.ts` createVenueUnlitMaterial, 2026-12-20): `Effect/RS_Cutout` (104期OPENING's
   far cherry trees) = `_MainTexture`(uv0) × `_BaseColor` × vertex colour, discarded below alpha 0.5 (AlphaToMask without
   MSAA); `RS_Cutout_AddMap` adds sRGB(`_LightColor`) × `_LightTexture`(uv1), black on its one material (the export
@@ -1129,7 +1128,10 @@ at the ±0.35 rad clamp and the eyes looked to one side). The live timelines fro
   colour, alpha only with `_Surface` 1, blending, depth writes and culling from the material. None of these meshes has
   a COLOR channel, and Unity feeds a missing one as white: the Unity oracle (2022.3.62f2, the game's shaders from the
   viewer's camera) draws stage 04's trees and stage 02's walls as the viewer does (|Δ| 2.2 and 0.6/255, the same
-  pixels covered).
+  pixels covered). `Shader Graphs/RS_VertexWind` (金沢's tanzaku) = sRGB(`_BaseColor`) × `_MainTexture` × (`_EmitionMap` ×
+  `_EmissionPower` × (`_BaseColor.a` + (0.725, 0.739, 0.8))² × vertex colour), opaque; its vertex stage sways by gradient
+  noise × `_Wind_Strength` × uv2.y like RS_VertexWind_Alpha's, but the tanzaku meshes have no TEXCOORD2, so they hang
+  still (the oracle draws them at rest: 99.8% of the pixels shared, |Δ| 2.1/255).
 - **Painted shadows** (`RS_Shadow_Alpha`, `stageLighting.ts` createShadowAlphaMaterial, 2026-12-20; left out as unported
   before): The Buds' curtain, pillar and school-building shadows (`Sc_bg038_CurtainShadow/curtain_L/R`,
   `Sc_bg038_PillarShadow`, `Sc_bg038_kousyaShadow`) and BGP's curtain shadows (`Sc_bg039_CurtainShadow`). From the
