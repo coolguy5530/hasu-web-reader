@@ -290,7 +290,7 @@ export function applyPetalExchange(
   const key = String(series);
   if (!(key in save.owned) || count < 1) return null;
   const held = save.lb[key] ?? 0;
-  if (count > roomFor(card.lbMax, held) || held + count > LIMIT_BREAK_CAP) return null;
+  if (count > roomFor(card.lbMax, held)) return null;
   const bought = save.petalLb[key] ?? 0;
   const cost = costOf(rates, bought, count);
   if (cost > save.petal) return null;

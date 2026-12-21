@@ -91,10 +91,10 @@ type Dialog =
   | { kind: "shops" }
   | { kind: "petal" }
   // the select-ticket exchange (GameSelectTicket.tsx), with the simulator's own ticket list over it (`get`)
-  | { kind: "select" }
+  | { kind: "select"; fromShops?: true }
   /** a select ticket's 説明 (its entry on the top screen) */
   | { kind: "ticketDesc" }
-  | { kind: "selectExchanging"; card: PulledCard; ownedBefore: Set<number> };
+  | { kind: "selectExchanging"; card: PulledCard; ownedBefore: Set<number>; fromShops?: true };
 
 interface PullButton {
   key: "one" | "ten" | "paid" | "ticket";
@@ -181,7 +181,7 @@ export default function GachaPage() {
   // only looks at a banner doesn't fetch them; a failed load is tried again the next time
   const [tickets, setTickets] = useState<SelectTicket[] | null>(null);
   const [ticketTry, setTicketTry] = useState(0);
-  const wantTickets = dialog?.kind === "menu" || dialog?.kind === "history" || dialog?.kind === "select" || dialog?.kind === "shops";
+  const wantTickets = dialog?.kind === "menu" || dialog?.kind === "history" || dialog?.kind === "select";
   useEffect(() => {
     if (!wantTickets || tickets) return;
     let live = true;
@@ -300,7 +300,7 @@ export default function GachaPage() {
   );
 
   // Escape closes the dialog (a ticket's card reveal goes back to the exchange), below every popup over it (escape.ts)
-  useEscape(() => setDialog((d) => (d?.kind === "selectExchanging" ? { kind: "select" } : null)), !!dialog, { base: true });
+  useEscape(() => setDialog((d) => (d?.kind === "selectExchanging" ? { kind: "select", fromShops: d.fromShops } : null)), !!dialog, { base: true });
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return;
@@ -654,6 +654,7 @@ export default function GachaPage() {
           save={save}
           t={t}
           onClose={() => setDialog(null)}
+          onBack={dialog.fromShops ? () => setDialog({ kind: "shops" }) : undefined}
           gachaTitle={(g) => titles.get(g) ?? String(g)}
           onTake={(tk) => setSave((s) => addItems(s, [[tk.item, 1]]))}
           viewer={(p) => <CardViewer {...p} lang={lang} save={save} titles={titles} gachaHref={(g) => `?g=${g}`} />}
@@ -661,13 +662,15 @@ export default function GachaPage() {
             const r = applySelectTicket(save, index.cards[series], ticket, series);
             if (r) {
               setSave(r.save);
-              setDialog({ kind: "selectExchanging", card: r.card, ownedBefore: new Set(Object.keys(save.owned).map(Number)) });
+              setDialog({ kind: "selectExchanging", card: r.card, ownedBefore: new Set(Object.keys(save.owned).map(Number)), fromShops: dialog.fromShops });
             }
           }}
         />
       )}
       {dialog?.kind === "select" && !tickets && <TicketsLoading />}
-      {dialog?.kind === "shops" && <ShopList t={t} onOpen={(shop) => setDialog({ kind: shop === 3001 ? "petal" : "select" })} onClose={() => setDialog(null)} />}
+      {dialog?.kind === "shops" && (
+        <ShopList t={t} onOpen={(shop) => setDialog(shop === 3001 ? { kind: "petal" } : { kind: "select", fromShops: true })} onBack={() => setDialog({ kind: "menu" })} onClose={() => setDialog(null)} />
+      )}
       {dialog?.kind === "petal" && index && (
         <PetalShop
           index={index}
@@ -689,7 +692,7 @@ export default function GachaPage() {
             ownedBefore={dialog.ownedBefore}
             t={t}
             cardOnly
-            onDone={() => setDialog({ kind: "select" })}
+            onDone={() => setDialog({ kind: "select", fromShops: dialog.fromShops })}
           />
         </Suspense>
       )}

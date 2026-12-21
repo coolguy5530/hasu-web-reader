@@ -47,7 +47,7 @@ export function maxCount(rates: Rates, bought: number, room: number, coins: numb
   return count;
 }
 
-/** A card's row is open (PetalCoinExchangeInfo.isEnable): there's room and the coins cover the next Pt. */
+/** A card's row is open (PetalCoinExchangeInfo.isEnable): at least one Pt. fits the room and the coins. */
 export function canExchange(rates: Rates, bought: number, room: number, coins: number): boolean {
-  return room > 0 && coins >= 1 && unitPrice(rates, bought + 1) <= coins;
+  return maxCount(rates, bought, room, coins) > 0;
 }

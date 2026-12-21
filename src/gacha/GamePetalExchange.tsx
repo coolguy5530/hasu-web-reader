@@ -7,7 +7,7 @@ import { cardHover, hideCardHover } from "./CardViewer";
 import { CardCorner } from "./CardCorner";
 import { styleIcon, styleOf } from "./GameExchange";
 import { useEscape } from "./escape";
-import { canExchange, maxCount, roomFor, unitPrice, type Rates } from "./petal";
+import { canExchange, costOf, maxCount, roomFor, unitPrice, type Rates } from "./petal";
 import type { GachaSave } from "./state";
 import type { Strings } from "./strings";
 import { BigButton, FOCUS, fit, JP, Label, NUM, rect, sliced, TPopup, ui, useCanvasUnit } from "./TPopup";
@@ -26,7 +26,7 @@ import { BigButton, FOCUS, fit, JP, Label, NUM, rect, sliced, TPopup, ui, useCan
  *    count / + / MAX, the coins before → after, the 単価 band with its help (TPopupPetalExchangeCostHelp), and
  *    「解放Lv.最大に必要なPt.数まで指定できます。」 at the room's end; OK buys (PetalExchangeSetPurchase).
  * The rules (prices, room, coins) are src/gacha/petal.ts. The game listed the cards the server sent (the player's own);
- * here every card you have, grouped by its member (CardDatasRecord.CharactersId), the site's member badges standing in
+ * here every card you have, grouped by its members, the site's member badges standing in
  * for the game's character icons.
  */
 
@@ -85,13 +85,13 @@ function ShopColumn({ u, label, title, onBack, backLabel, onClose, closeLabel, r
  * The shop scene's list (ShopMenuScrollView → ShopMenuScrollCell: ProceduralImage #00000014 shadow, the white cell, the
  * shop's name 35 px at x 40, its image_shop_tab_<id> 190 × 180 at the right; UpdateContent / ShowShopByType open it).
  */
-export function ShopList({ t, onOpen, onClose }: { t: Strings; onOpen: (shop: ShopId) => void; onClose: () => void }) {
+export function ShopList({ t, onOpen, onBack, onClose }: { t: Strings; onOpen: (shop: ShopId) => void; onBack: () => void; onClose: () => void }) {
   const u = useCanvasUnit();
-  useEscape(onClose);
+  useEscape(onBack);
   // shops.tsv's DisplayOrder: ペタルコイン交換所 2, セレクトチケット交換所 5
   const shops: [ShopId, string][] = [[3001, t.petalShop], [7001, t.selectShop]];
   return (
-    <ShopColumn u={u} label={t.shopList} title={t.shopList} onBack={onClose} backLabel={t.close} onClose={onClose} closeLabel={t.close}>
+    <ShopColumn u={u} label={t.shopList} title={t.shopList} onBack={onBack} backLabel={t.menuBack} onClose={onClose} closeLabel={t.close}>
       <div className="absolute inset-x-0 bottom-0 flex flex-col items-center overflow-y-auto overscroll-contain" style={{ top: 100 * u, padding: `${30 * u}px 0` }}>
         {shops.map(([id, name]) => (
           <button
@@ -211,16 +211,19 @@ export function PetalShop({ index, save, t, onBack, onClose, onExchange }: {
   onExchange: (series: number, count: number) => void;
 }) {
   const u = useCanvasUnit();
-  // the cards you have, by member (CharactersId), members in the site's order, newest card first within one
+  // the cards you have, by member (a duo or trio card, whose CharactersId is its unit's, under each of its members),
+  // members in the site's order, newest card first within one
   const byMember = useMemo(() => {
     const out = new Map<number, number[]>();
     const owned = Object.entries(save.owned).sort((a, b) => b[1] - a[1]).map(([s]) => Number(s));
     for (const s of owned) {
       const card = index.cards[s];
       if (!card || !index.petalRates[card.r] || !card.lbMax) continue;
-      const list = out.get(card.ch) ?? [];
-      list.push(s);
-      out.set(card.ch, list);
+      for (const m of card.m) {
+        const list = out.get(m) ?? [];
+        list.push(s);
+        out.set(m, list);
+      }
     }
     const order = [...MEMBER_ORDER, ...[...out.keys()].filter((m) => !MEMBER_ORDER.includes(m)).sort((a, b) => a - b)];
     return order.filter((m) => out.has(m)).map((m) => [m, out.get(m)!] as const);
@@ -372,8 +375,7 @@ function PetalConfirm({ series, card, held, bought, coins, rates, index, t, onCa
   const room = roomFor(card.lbMax, held);
   const most = maxCount(rates, bought, room, coins);
   const [count, setCount] = useState(Math.min(1, most));
-  let cost = 0;
-  for (let i = 1; i <= count; i++) cost += unitPrice(rates, bought + i);
+  const cost = costOf(rates, bought, count);
   const atRoom = count >= room;
   const style = styleOf(card);
   const chara = card.m.map((m) => t.memberName(m, index.members[m] ?? "")).join("＆");
@@ -415,9 +417,10 @@ function PetalConfirm({ series, card, held, bought, coins, rates, index, t, onCa
             <span>{(coins - cost).toLocaleString()}</span>
           </Label>
         </div>
-        {/* CostAndHelp: 300 × 50 from (601, 664): the 単価 band (the next Pt.'s price) and the help button
+        {/* CostAndHelp: 300 × 50 from (601, 664): the 単価 band (the last chosen Pt.'s price: the cell's 単価 at a count of
+            1, the top tier's reached as the count climbs) and the help button
             (ui_profile_btn_detail, 70 × 70, 26 in from its right end) */}
-        <UnitBand u={u} x={601} y={664} price={unitPrice(rates, bought + count + (count < most ? 1 : 0))} t={t} />
+        <UnitBand u={u} x={601} y={664} price={unitPrice(rates, bought + Math.max(1, count))} t={t} />
         <button type="button" onClick={() => setHelp(true)} aria-label={t.petalHelp} title={t.petalHelp} className={`absolute transition active:scale-95 ${FOCUS}`} style={rect(u, 601 + 300 - 26 - 35, 654, 70, 70)}>
           <img src={ui("ui_profile_btn_detail")} alt="" style={{ width: 70 * u, height: 70 * u }} />
         </button>
