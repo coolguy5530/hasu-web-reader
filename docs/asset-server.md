@@ -787,13 +787,23 @@ under them, change once a window as before (`signCdnPrefix`, tested against Goog
   without an `Origin`), answer preflights (`Range`), and send `Timing-Allow-Origin: *` (the backend bucket's custom
   header), so crossorigin loads and the load reports' sizes work without the signer's hop. No infra change.
 - **The client** (`src/assetSigning.ts`, pure helpers in `assetSigningCore.ts`, tests `src/assetSigning.test.mjs`):
-  keeps the answer in localStorage (`hasu-asset-sigs-v1`) and uses it at once on the next visit; asks again on every
-  page load in the background (so the next window's set comes after a window ends, and a 404 drops the kept set
-  within the hour); never builds a link on a set with under 6 h left; on a 403 from a direct fetch it drops the set
-  and retries through the signer. Until a set is in (a first visit's first files) links go through the signer.
-- **Same exposure as before**: a prefix signature opens every object under one served prefix until it expires, as a
-  per-file link opens one; the signer still only signs its served prefixes, never the bucket root, `dump/` or
-  `archive/`.
+  every page load asks for the answer in the background and keeps it in localStorage (`hasu-asset-sigs-v1`) for the
+  next one. A page builds its links on the set kept when it loaded and never switches while open (a link it made must
+  stay the link it gets again: an `<audio>` given a new `src` reloads, in-memory caches are keyed by URL), so a first
+  visit goes through the signer, and the next window's set starts with the next page load. It never starts on a set
+  with under 6 h left. A 404 forgets the kept set (within the hour, the answer's HTTP cache). A 403 from a direct
+  fetch is retried through the signer and the page's later fetches go that way too; the set isn't kept or stored
+  again. Links already in `<img>`/`<audio>` stay until the next page load (a refused signature means a revoked key:
+  rotate keys as below, the old one kept until its links expire).
+- **The browser's HTTP cache is keyed by the whole URL**, so a returning visitor's first page with a set downloads the
+  files the site doesn't keep in its own copies (voices, stills, `audio.m4a`, images) once more, as a window change
+  already did. GLBs, motions, chunks and BGM come from the copies either way.
+- **Exposure**: a prefix signature opens every object under one served prefix until it expires, where a per-file link
+  opened one. The signer still only signs its served prefixes (never the bucket root, `dump/` or `archive/`), and
+  `/sign-prefixes` checks Origin like the files, but that check is a header anyone can forge: one forged request now
+  gets a week's links to whole folders, where minting per-file links took one forged request per file (each cheap
+  too). Hotlinking cost is what's at stake (the bucket holds nothing that isn't served); the 500 GiB/day alert
+  watches it.
 - **Rollback**, fastest first: `--update-env-vars=PREFIX_SIGNING=off` (pages drop their sets within the hour; the
   per-file CDN links stay), or `SIGNING_MODE=gcs` (does that and moves the per-file links back to GCS).
 

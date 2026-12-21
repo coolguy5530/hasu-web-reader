@@ -378,8 +378,12 @@ export function createIamBlobSigner({
  */
 export function signCdnUrl(url, keyName, keyBytes, expiresUnix) {
   const toSign = `${url}${url.includes("?") ? "&" : "?"}Expires=${expiresUnix}&KeyName=${keyName}`;
-  const sig = createHmac("sha1", keyBytes).update(toSign, "utf8").digest("base64").replace(/\+/g, "-").replace(/\//g, "_");
-  return `${toSign}&Signature=${sig}`;
+  return `${toSign}&Signature=${base64UrlPadded(createHmac("sha1", keyBytes).update(toSign, "utf8").digest())}`;
+}
+
+/** base64url with its padding kept, as Cloud CDN's signatures and URL prefixes are written */
+function base64UrlPadded(buf) {
+  return buf.toString("base64").replace(/\+/g, "-").replace(/\//g, "_");
 }
 
 /**
@@ -390,10 +394,8 @@ export function signCdnUrl(url, keyName, keyBytes, expiresUnix) {
  * only (--cache-key-query-string-whitelist=v), so these never split it.
  */
 export function signCdnPrefix(prefixUrl, keyName, keyBytes, expiresUnix) {
-  const b64url = (buf) => buf.toString("base64").replace(/\+/g, "-").replace(/\//g, "_");
-  const policy = `URLPrefix=${b64url(Buffer.from(prefixUrl, "utf8"))}&Expires=${expiresUnix}&KeyName=${keyName}`;
-  const sig = b64url(createHmac("sha1", keyBytes).update(policy, "utf8").digest());
-  return `${policy}&Signature=${sig}`;
+  const policy = `URLPrefix=${base64UrlPadded(Buffer.from(prefixUrl, "utf8"))}&Expires=${expiresUnix}&KeyName=${keyName}`;
+  return `${policy}&Signature=${base64UrlPadded(createHmac("sha1", keyBytes).update(policy, "utf8").digest())}`;
 }
 
 /**
@@ -458,6 +460,8 @@ export function stableWindow(nowMs, windowSec = STABLE_WINDOW_SEC) {
 }
 
 export const SIGN_PREFIXES_PATH = "/sign-prefixes";
+/** PREFIX_SIGNING's off switch, however it's written in a hurry: off, false, 0, no (any case) */
+export const prefixSigningOff = (raw) => /^(off|false|0|no)$/i.test(String(raw ?? "").trim());
 const PREFIX_ANSWER_MAX_AGE_SEC = 3600;
 
 const CORS_HEADERS = {
@@ -505,7 +509,7 @@ export function createSignerHandler({
   // like the per-file versioned links), so browsers keep one set of URLs, and the HTTP cache with them, for a window
   // PREFIX_SIGNING=off answers 404, which makes pages drop the signatures they kept within the hour (the rollback
   // that keeps SIGNING_MODE=cdn for the per-file links)
-  const prefixSigner = prefixSigning === "off" ? null : (signUrl.prefixes ?? null);
+  const prefixSigner = prefixSigningOff(prefixSigning) ? null : (signUrl.prefixes ?? null);
   const signable = signablePrefixes(allowedPrefixes, protectedPrefixes);
   let prefixAnswer = null; // { start, body }
   function prefixSignatures(nowMs) {

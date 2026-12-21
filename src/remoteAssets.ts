@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { cachingFetch, dropCopy, keepsImage } from "./assetCache";
 import { requestMethod, requestSignal, requestUrl, versioned } from "./assetPaths";
-import { canonicalUrl, directUrl, dropSignatures, startAssetSigning } from "./assetSigning";
+import { canonicalUrl, directFetchUrl, directLinkRefused, directUrl, startAssetSigning } from "./assetSigning";
 
 /**
  * Optional remote asset hosting (the hasu-archive-assets GCS bucket / Cloud Run signer)
@@ -262,6 +262,14 @@ function installImageCopies() {
   };
 }
 
+/** `input` with its URL mapped by `map`: the same object when the URL doesn't change. */
+function withUrl(input: RequestInfo | URL, map: (url: string) => string): RequestInfo | URL {
+  const url = requestUrl(input);
+  const next = map(url);
+  if (next === url) return input;
+  return typeof input === "string" || input instanceof URL ? next : new Request(next, input);
+}
+
 /** `keepCopies`: keep the files the viewers load again in the Cache API (assetCache.ts); the story reader's and the choreo
  * viewer's entry points ask for it. */
 export function installRemoteAssets(keepCopies = false) {
@@ -275,18 +283,20 @@ export function installRemoteAssets(keepCopies = false) {
   // a new window brings new signatures
   const network = window.fetch.bind(window);
   const direct = async (input: RequestInfo | URL, init?: RequestInit) => {
-    const url = typeof input === "string" ? directUrl(input) : input;
-    const res = await network(url, init);
-    // the CDN refused a direct link (a bad or revoked signature): forget the signatures, go through the signer
-    if (res.status === 403 && url !== input) {
-      dropSignatures();
+    const sent = withUrl(input, directFetchUrl);
+    const res = await network(sent, init);
+    // the CDN refused a direct link (a revoked key, a clock far off): through the signer, and the page's later fetches too
+    if (res.status === 403 && sent !== input) {
+      directLinkRefused();
+      void res.body?.cancel().catch(() => {});
       return network(input, init);
     }
     return res;
   };
   const nativeFetch = keepCopies ? cachingFetch(BASE, direct, refreshing) : direct;
-  window.fetch = (input: RequestInfo | URL, init?: RequestInit) =>
-    nativeFetch(typeof input === "string" ? signerUrl(input) : input, init);
+  // every input (a string, a URL, a Request: three.js's FileLoader sends Requests) as its signer URL, so the copies and
+  // the 403 fallback see one form of each file's URL whatever the caller was handed
+  window.fetch = (input: RequestInfo | URL, init?: RequestInit) => nativeFetch(withUrl(input, signerUrl), init);
   if (keepCopies) installImageCopies();
   if (BASE) {
     console.info(

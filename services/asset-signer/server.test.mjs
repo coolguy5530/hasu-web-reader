@@ -13,6 +13,7 @@ import {
   parseStableWindowSec,
   signCdnPrefix,
   signCdnUrl,
+  prefixSigningOff,
   signablePrefixes,
   stableWindow,
 } from "./server.mjs";
@@ -392,7 +393,9 @@ assert.equal((await askPrefixes(undefined, "HEAD")).body, "");
 const gcsOnly = createSignerHandler({ signUrl: fakeGcs });
 assert.equal((await invoke(gcsOnly, { url: "/sign-prefixes", headers: { origin: "http://localhost" } })).status, 404);
 // PREFIX_SIGNING=off: 404 (pages drop their signatures), per-file links unchanged
-const prefixOff = createSignerHandler({ signUrl: mixed, prefixSigning: "off" });
+assert.deepEqual(["off", "OFF", "false", "0", "no", " Off "].map(prefixSigningOff), [true, true, true, true, true, true]);
+assert.deepEqual(["on", "", undefined, "yes"].map(prefixSigningOff), [false, false, false, false]);
+const prefixOff = createSignerHandler({ signUrl: mixed, prefixSigning: "False" });
 assert.equal((await invoke(prefixOff, { url: "/sign-prefixes", headers: { origin: "http://localhost" } })).status, 404);
 assert.equal((await invoke(prefixOff, { url: "/3d/a.glb?v=ab12cd34", headers: { origin: "http://localhost" } })).status, 302);
 
