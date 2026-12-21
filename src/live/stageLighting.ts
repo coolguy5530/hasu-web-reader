@@ -1026,6 +1026,74 @@ export async function createShadowAlphaMaterial(
   return m;
 }
 
+export const CUTOUT_SHADERS = ["Effect/RS_Cutout", "Effect/RS_Cutout_AddMap"];
+export const PARTICLES_UNLIT_SHADER = "Universal Render Pipeline/Particles/Unlit";
+
+/**
+ * Venue materials drawn by plain unlit programs (5.1.0 iOS bundle, 2026-12-20):
+ * - `Effect/RS_Cutout` (104期OPENING's far cherry trees): _MainTexture(uv0) × _BaseColor × vertex colour, discarded below
+ *   alpha 0.5 (its AlphaToMask pass without MSAA), opaque. `RS_Cutout_AddMap` adds sRGB(_LightColor) × _LightTexture(uv1),
+ *   which the one material leaves black (and the export doesn't carry that texture: any other colour leaves it out).
+ * - URP `Particles/Unlit` on plain meshes (金沢's shadow walls, the With×MEETS rooms' glass, 12's trophy, the beach's
+ *   star patches): _BaseMap(uv0, its _ST unused) × _BaseColor × vertex colour, alpha only with _Surface 1; blending,
+ *   depth writes and culling from the material (export_live_stage.py reads them from the pass's bound properties).
+ * None of their meshes has a COLOR channel, and Unity feeds a missing one as white (the Unity oracle, 2026-12-20), so
+ * the vertex colour drops out.
+ */
+const VENUE_UNLIT_FRAG = /* glsl */ `
+uniform sampler2D uBase;
+uniform vec4 uBaseColor;
+uniform float uCutoff;
+uniform float uAlpha;
+varying vec2 vUv0;
+void main() {
+  vec4 t = texture2D(uBase, vUv0);
+  if (uCutoff > 0.0 && t.a < uCutoff) discard; // the cutout tests the texture's alpha alone
+  vec4 c = t * uBaseColor;
+  gl_FragColor = vec4(c.rgb, uAlpha > 0.5 ? c.a : 1.0);
+}`;
+
+function isVenueUnlit(src: THREE.Material): "cutout" | "particles" | null {
+  const shader: string = src.userData.unityShader ?? "";
+  const u = src.userData.unity as UnityMaterial | undefined;
+  if (!u?.floats) return null;
+  if (CUTOUT_SHADERS.includes(shader) && hasSlots(src, ["_MainTexture"])) {
+    const light = u.colors?._LightColor;
+    if (shader.endsWith("_AddMap") && light && (light[0] || light[1] || light[2])) return null;
+    return "cutout";
+  }
+  if (shader === PARTICLES_UNLIT_SHADER && !src.userData.additive && hasSlots(src, ["_BaseMap"])) return "particles";
+  return null;
+}
+
+async function createVenueUnlitMaterial(src: THREE.Material, kind: "cutout" | "particles", texture: (index: number) => Promise<THREE.Texture>) {
+  const u = src.userData.unity as UnityMaterial;
+  const i = (u.textures ?? {})[kind === "cutout" ? "_MainTexture" : "_BaseMap"];
+  let base: THREE.Texture = WHITE;
+  if (i !== undefined) {
+    base = (await texture(i)).clone();
+    base.colorSpace = THREE.NoColorSpace; // gamma-space project: sample as stored
+    base.needsUpdate = true;
+  }
+  const blend = kind === "particles" && (u.floats._Surface ?? 0) === 1;
+  const m = new THREE.ShaderMaterial({
+    name: src.name,
+    vertexShader: VERT,
+    fragmentShader: VENUE_UNLIT_FRAG,
+    uniforms: {
+      uBase: { value: base },
+      uBaseColor: { value: new THREE.Vector4(...((u.colors?._BaseColor ?? [1, 1, 1, 1]) as [number, number, number, number])) },
+      uCutoff: { value: kind === "cutout" ? 0.5 : 0 },
+      uAlpha: { value: blend ? 1 : 0 },
+    },
+    transparent: kind === "particles" ? src.transparent : false,
+    depthWrite: kind === "particles" ? src.depthWrite : true,
+    side: src.side,
+  });
+  m.userData = { ...src.userData, venueUnlit: kind, ownUniforms: true };
+  return m;
+}
+
 /**
  * A venue material for the shaders ported here that need nothing but the material and its textures, or null for any
  * other (LiveStage.prepareVenue tries this first). Their materials carry userData.ownUniforms: prepareVenue gives each
@@ -1036,6 +1104,8 @@ export function createVenueShaderMaterial(
   texture: (index: number) => Promise<THREE.Texture>,
 ): Promise<THREE.ShaderMaterial> | null {
   if (isShadowAlpha(src)) return createShadowAlphaMaterial(src, texture);
+  const unlit = isVenueUnlit(src);
+  if (unlit) return createVenueUnlitMaterial(src, unlit, texture);
   if (isFixtureHousing(src)) return createFixtureHousingMaterial(src, texture);
   return null;
 }

@@ -9,7 +9,7 @@ LiveStage.prepareVenue (venues), props.ts prepareProp and items.ts (props and it
 
   ported     the viewer runs a port of the shader's program (lightbake family, room background, RS_Glass,
              RS_SkyDomeRepeat_MultiTex, RS_Ocean, RS_Glow, RS_VertexWind_Alpha, RS_Shadow_Alpha, RS_Fixture2504 (the
-             fixtures' bodies), URP Unlit, built-in
+             fixtures' bodies), RS_Cutout(_AddMap), URP Particles/Unlit (not additive), URP Unlit, built-in
              Unlit/Texture and Unlit/Color)
   dmx        additive show lights the DMX renderer draws on fixtures (BeamCylinder, BeamDecal, Densyoku)
   hidden     venue materials the viewer leaves out: additive show lights it doesn't play, and every shader
@@ -52,6 +52,11 @@ def load(p: Path) -> dict:
 def venue_class(m: dict) -> str:
     e = m.get("extras") or {}
     s = e.get("unityShader", "") or ""
+    unity = e.get("unity") or {}
+    if s in ("Effect/RS_Cutout", "Effect/RS_Cutout_AddMap") and unity.get("floats"):
+        return "ported (cutout)"
+    if s == "Universal Render Pipeline/Particles/Unlit" and not e.get("additive") and unity.get("floats"):
+        return "ported (particles unlit)"
     if s == "Shader Graphs/RS_Fixture2504" and (e.get("unity") or {}).get("floats"):
         return "ported (fixture body)"  # opaque, though exports before 2026-12-20 flag it additive
     if e.get("additive"):
