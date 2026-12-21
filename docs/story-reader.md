@@ -1588,8 +1588,8 @@ offer what comes next, a live included, with a thumbnail.
   Fes×ReC：LIVE streams aren't in the 3D viewer. Where a live has an archive upload on YouTube (`public/data/live_youtube.json`,
   links the user supplied on 2026-12-21: 103期4月度–9月度, June's and August's with the offset where the live starts in a
   longer stream) its card, its stop, Up next and the script's foot open that video in a new tab ("YouTube" with an external
-  mark); the three Fes×ReC：LIVE have none and stay locked with "Not in the 3D viewer" (the stream video in the old bucket's
-  `archive/hls/` could play there instead: a cost and infrastructure choice for the user).
+  mark); the three Fes×ReC：LIVE have none and stay locked with "Not in the 3D viewer" (the user, 2026-12-21: they have no
+  archive to link).
 - **In the menu** (`StorySelector`): a live is a card of its own in the monthly carousel after the chapter it fell in
   (its archive thumbnail, which has its date in a red frame, "Fes×LIVE", its name), and a stop on that chapter's line
   between the parts (the thumbnail in the parts' row, a square play node, its date), each a link to

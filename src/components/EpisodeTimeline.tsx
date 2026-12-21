@@ -2,8 +2,7 @@ import React, { useState } from "react";
 import { Bookmark, Check, ExternalLink, Lock, Play } from "lucide-react";
 import { assetUrl } from "../remoteAssets";
 import type { StoryIndexPart, StoryIndexSeries } from "../types/storyIndex";
-import { liveTarget, targetAttrs, type StoryLive } from "../storyTimeline";
-import { jstDate } from "../live/format";
+import { liveLabels, liveTarget, targetAttrs, type StoryLive } from "../storyTimeline";
 import type { EpisodeSummary } from "../types/scenario";
 import { isMidPart, type LibraryV1 } from "../readerLibrary";
 import { FOCUS_INSET } from "./readerFocus";
@@ -300,12 +299,13 @@ export const PartTimeline: React.FC<{
 function LiveStop({ live, line }: { live: StoryLive; line: React.ReactNode }) {
   // as wide as a part's column, so its thumbnail row is as tall and the line runs straight through
   const target = liveTarget(live);
+  const labels = liveLabels(live);
   const open = !!target;
   const Tag = open ? "a" : "div";
   return (
     <Tag
       {...(target ? targetAttrs(target) : { "aria-disabled": true })}
-      title={!target ? `${live.name}: not in the 3D viewer` : target.external ? `${live.name}: watch on YouTube` : `${live.name}: watch in the 3D viewer`}
+      title={labels.title}
       className={`group relative flex min-w-[9.5rem] flex-1 basis-0 flex-col items-center rounded-xl text-center ${
         open ? "" : "cursor-not-allowed"
       } ${FOCUS_INSET}`}
@@ -341,7 +341,8 @@ function LiveStop({ live, line }: { live: StoryLive; line: React.ReactNode }) {
       </span>
       <span className={`mt-1 text-xs font-medium ${open ? "text-action" : "text-slate-500"}`}>Fes×LIVE</span>
       <span className="mt-0.5 flex items-center gap-1 text-[11px] text-slate-400">
-        {!target ? "Not in the 3D viewer" : target.external ? <>{jstDate(live.liveStart)} · YouTube<ExternalLink className="h-2.5 w-2.5" aria-hidden /></> : jstDate(live.liveStart)}
+        {labels.note}
+        {labels.external && <ExternalLink className="h-2.5 w-2.5 shrink-0" aria-hidden />}
       </span>
     </Tag>
   );

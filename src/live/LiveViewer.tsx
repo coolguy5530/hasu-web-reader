@@ -36,7 +36,7 @@ import {
   LabeledSelect,
 } from "./playerChrome";
 import { assetUrl } from "../remoteAssets";
-import { loadStoryIndex, loadStoryPlacements, partAfterLive, type TimelineItem } from "../storyTimeline";
+import { loadStoryIndex, loadStoryLives, partAfterLive, type TimelineItem } from "../storyTimeline";
 import { getLibrary, isMidPart } from "../readerLibrary";
 import { ReloadLatestFilesButton } from "../components/ReloadLatestFilesButton";
 import { HomeLink } from "../components/HomeLink";
@@ -949,8 +949,10 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
           // the story part right after this live in the story's timeline (src/storyTimeline.ts), if any
           const archiveId = own?.archiveId;
           if (archiveId)
-            Promise.all([loadStoryIndex(), loadStoryPlacements()])
-              .then(([story, placed]) => live && setStoryNext(partAfterLive(story, placed, archiveId)))
+            // the placed lives with what they open (a locked live in between doesn't stand in the way; the browser has the
+            // live index cached by now)
+            Promise.all([loadStoryIndex(), loadStoryLives()])
+              .then(([story, lives]) => live && setStoryNext(partAfterLive(story, lives, archiveId)))
               .catch(() => {}); // no story Up next without them
         })
         .catch(() => {}); // no parts list without the index

@@ -759,8 +759,9 @@ export default function App() {
   const readOnWouldContinueRef = useRef(false);
   // the part already left by Read on (a second tap or Auto's next tick while the next part loads mustn't skip another)
   const continuedFromRef = useRef<string | null>(null);
-  // Auto mode was on when Read on moved on: it comes back on once the next part's first line is up (Cleista keeps it)
-  const resumeAutoRef = useRef(false);
+  // the part Read on opened with Auto mode on: Auto comes back on there once its first line is up (Cleista keeps it);
+  // any other part on screen (picked by hand, or the load failed) drops it
+  const resumeAutoForRef = useRef<string | null>(null);
 
   /** Step to the next line immediately (Next button, auto mode); past the last line, Read on. */
   const handleNext = useCallback(() => {
@@ -820,9 +821,16 @@ export default function App() {
     continuedFromRef.current = null;
   }, [scenarioScriptId]);
   useEffect(() => {
-    if (!resumeAutoRef.current || !firstTurnReady || openingPlaying || scenarioScriptId !== activeScriptId) return;
-    resumeAutoRef.current = false;
-    setAutoPlay(true);
+    if (resumeAutoForRef.current && resumeAutoForRef.current !== activeScriptId) resumeAutoForRef.current = null;
+    if (!resumeAutoForRef.current || resumeAutoForRef.current !== scenarioScriptId || scenarioScriptId !== activeScriptId) return;
+    if (!firstTurnReady || openingPlaying) return;
+    // the first line can be ready a moment before the part's opening reports that it started: Auto waits until the
+    // stage has stayed opening-free for a beat (an opening starting meanwhile cancels this, and it waits for its end)
+    const t = window.setTimeout(() => {
+      resumeAutoForRef.current = null;
+      setAutoPlay(true);
+    }, 700);
+    return () => window.clearTimeout(t);
   }, [firstTurnReady, openingPlaying, scenarioScriptId, activeScriptId]);
 
   const toggleSubtitles = useCallback(() => {
@@ -1059,8 +1067,10 @@ export default function App() {
   useEffect(() => {
     if (!autoPlay || !lineFinished || !scenario || !currentTurn || !stageReady) return;
     const last = currentTurn.index >= scenario.turns.length - 1;
-    // the last line: Read on after the usual pause, else Auto stops
+    // the last line: Read on after the usual pause, else Auto stops (but while Read on is on and the timeline is still
+    // loading, it waits for it: this effect runs again when it arrives)
     if (last && !readOnWouldContinueRef.current) {
+      if (readOn && !timelineData) return;
       setAutoPlay(false);
       return;
     }
@@ -1085,7 +1095,7 @@ export default function App() {
       setCurrentTurnIndex((i) => Math.min(i + 1, scenario.turns.length - 1));
     }, waitMs);
     return () => window.clearTimeout(timer);
-  }, [autoPlay, lineFinished, currentTurn, scenario, settings.autoPlayDelaySec, sharesVoiceWithNext, stageReady]);
+  }, [autoPlay, lineFinished, currentTurn, scenario, settings.autoPlayDelaySec, sharesVoiceWithNext, stageReady, readOn, timelineData]);
 
   // Keep a shared multi-line recording running past the split point only in auto mode
   useEffect(() => {
@@ -1478,7 +1488,7 @@ export default function App() {
       : null;
 
   /** A part picked in the chapter menu or Up next. */
-  const openPart = (scriptId: string) => {
+  const openPart = (scriptId: string, fromStart = false) => {
     // Picking a part is the gesture that starts it: release the start hold, but don't start
     // the held line first when it belongs to the part being left.
     if (awaitingStartRef.current) {
@@ -1487,9 +1497,10 @@ export default function App() {
       if (scriptId === activeScriptId) runDeferredLineStart();
       else deferredLineStartRef.current = null;
     }
-    // a part left mid-way opens at its saved line
+    // a part left mid-way opens at its saved line (not for Read on, which reads the next part from its start, as Cleista's
+    // auto-continue does)
     const saved = library.progress[scriptId];
-    if (scriptId !== activeScriptId) pendingLineRef.current = isMidPart(saved) ? saved : null;
+    if (scriptId !== activeScriptId) pendingLineRef.current = !fromStart && isMidPart(saved) ? saved : null;
     setActiveScriptId(scriptId);
     setSidebarOpen(false);
   };
@@ -1515,8 +1526,8 @@ export default function App() {
   continueAtEndRef.current = () => {
     if (!readOnWouldContinue || upNext?.kind !== "part") return false;
     continuedFromRef.current = scenario.scriptId;
-    resumeAutoRef.current = autoPlay;
-    openPart(upNext.part.scriptId);
+    resumeAutoForRef.current = autoPlay ? upNext.part.scriptId : null;
+    openPart(upNext.part.scriptId, true);
     return true;
   };
   const upNextCard = (className: string) =>
@@ -3446,7 +3457,9 @@ export default function App() {
                           {...targetAttrs(liveTarget(upNext.live)!)}
                           className="rounded-xl border border-action/50 bg-action/15 hover:bg-action/25 px-4 py-2.5 text-right text-xs transition"
                         >
-                          <div className="text-action">Fes×LIVE →</div>
+                          <div className="flex items-center justify-end gap-1 text-action">
+                            Fes×LIVE{liveTarget(upNext.live)?.external ? <> · YouTube<ExternalLink className="h-3 w-3" aria-hidden /></> : " →"}
+                          </div>
                           <div lang="ja" className="font-jp font-medium text-white mt-0.5">{upNext.live.name}</div>
                         </a>
                       )}

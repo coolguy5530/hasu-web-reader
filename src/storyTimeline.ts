@@ -1,7 +1,7 @@
 import { dataUrl } from "./remoteAssets";
 import type { StoryIndex, StoryIndexPart, StoryIndexSeries } from "./types/storyIndex";
 import type { LiveIndexEntry } from "./live/LiveBrowser";
-import { liveLink } from "./live/format";
+import { jstDate, liveLink } from "./live/format";
 
 /**
  * The story and the Fes×LIVEs in the order they happened. The game released each chapter a few parts at a time and
@@ -97,6 +97,14 @@ export function liveTarget(live: StoryLive): { href: string; external: boolean }
   if (live.youtube) return { href: live.youtube, external: true };
   return null;
 }
+/** A live's link title and its short label under it (the card, the line's stop): the date, "· YouTube", or locked. */
+export function liveLabels(live: StoryLive): { title: string; note: string; external: boolean } {
+  const t = liveTarget(live);
+  if (!t) return { title: `${live.name}: not in the 3D viewer`, note: "Not in the 3D viewer", external: false };
+  return t.external
+    ? { title: `${live.name}: watch on YouTube`, note: `${jstDate(live.liveStart)} · YouTube`, external: true }
+    : { title: `${live.name}: watch in the 3D viewer`, note: jstDate(live.liveStart), external: false };
+}
 /** The attributes a link to `liveTarget` needs (a new tab for YouTube). */
 export const targetAttrs = (t: { href: string; external: boolean }) =>
   t.external ? { href: t.href, target: "_blank", rel: "noopener noreferrer" } : { href: t.href };
@@ -152,29 +160,18 @@ export function nextItem(
   return null;
 }
 
-/** story_lives.json's placements alone (archiveId, after), for a page that has its own live index (the live viewer). */
-export const loadStoryPlacements = () => storyLives.load().then((d) => d.lives);
-
-/**
- * The story part that comes right after a placed live (the live viewer's Up next back to the story): the next thing in the
- * timeline when it's a part the reader has (index `available`: the viewer has no reader catalog). Null when another live
- * comes first (a live's second part: the viewer's own Up next goes there) or the live isn't in the timeline (With×MEETS,
- * Fes×ReC, ...).
- */
-export function partAfterLive(
-  index: StoryIndex,
-  placements: { archiveId: string; after: string }[],
-  archiveId: string
-): Extract<TimelineItem, { kind: "part" }> | null {
-  const after = new Map<string, string[]>();
-  for (const p of placements) after.set(p.after, [...(after.get(p.after) ?? []), p.archiveId]);
+export function partAfterLive(index: StoryIndex, lives: StoryLive[], archiveId: string): Extract<TimelineItem, { kind: "part" }> | null {
+  // the lives that can be watched block the way (the viewer's own Up next goes to a second part); a locked live doesn't
+  const after = new Map<string, StoryLive[]>();
+  for (const l of lives) after.set(l.after, [...(after.get(l.after) ?? []), l]);
   let found = false;
   for (const series of index.series)
     for (const part of series.parts) {
+      // `available` is the scenario's file being built (build_story_index.py), which is what the reader's catalog lists
       if (found && part.available) return { kind: "part", series, part };
-      for (const id of after.get(part.scriptId) ?? []) {
-        if (found) return null; // another live first
-        if (id === archiveId) found = true;
+      for (const l of after.get(part.scriptId) ?? []) {
+        if (found && liveTarget(l)) return null; // another live to watch first
+        if (l.archiveId === archiveId) found = true;
       }
     }
   return null;

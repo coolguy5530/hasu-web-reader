@@ -1,11 +1,10 @@
-import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { BookOpen, ChevronUp, ChevronsLeft, ChevronsRight, ExternalLink, Lock, Play } from "lucide-react";
 import { assetUrl } from "../remoteAssets";
 import type { StoryIndex, StoryIndexPart, StoryIndexSeries } from "../types/storyIndex";
 import type { EpisodeSummary } from "../types/scenario";
 import type { LibraryV1 } from "../readerLibrary";
-import { cachedStoryIndex, cachedStoryLives, livesByPart, liveTarget, loadStoryIndex, loadStoryLives, targetAttrs, type StoryLive } from "../storyTimeline";
-import { jstDate } from "../live/format";
+import { cachedStoryIndex, cachedStoryLives, liveLabels, livesByPart, liveTarget, loadStoryIndex, loadStoryLives, targetAttrs, type StoryLive } from "../storyTimeline";
 import { EpisodeTimeline, PartTimeline } from "./EpisodeTimeline";
 import { EdgeArrows, useEdgeEnds } from "./EdgeArrows";
 import { FOCUS, FOCUS_INSET } from "./readerFocus";
@@ -132,6 +131,11 @@ export const StorySelector: React.FC<StorySelectorProps> = ({
   // the monthly row's element, for its paging arrows (it mounts with the index)
   const [carouselEl, setCarouselEl] = useState<HTMLDivElement | null>(null);
   const carouselPaging = useEdgeEnds(carouselEl);
+  // one stable callback ref for the row (an inline one would run with null and the element on every render)
+  const carouselRefCb = useCallback((el: HTMLDivElement | null) => {
+    carouselRef.current = el;
+    setCarouselEl(el);
+  }, []);
 
   // Keep mounted through the slide-up exit transition so closing animates smoothly instead of snapping out.
   const [mounted, setMounted] = useState(open);
@@ -479,10 +483,7 @@ export const StorySelector: React.FC<StorySelectorProps> = ({
               <div className="relative -mx-4 sm:-mx-6">
                 <EdgeArrows ends={carouselPaging.ends} page={carouselPaging.page} labels={["Earlier chapters", "Later chapters"]} />
                 <div
-                  ref={(el) => {
-                    carouselRef.current = el;
-                    setCarouselEl(el);
-                  }}
+                  ref={carouselRefCb}
                   className="relative flex snap-x snap-mandatory items-end gap-2.5 overflow-x-auto px-4 pb-1.5 sm:px-6"
                 >
                   {shown.map((s) => {
@@ -706,12 +707,13 @@ export const StorySelector: React.FC<StorySelectorProps> = ({
  */
 function LiveCard({ live }: { live: StoryLive }) {
   const target = liveTarget(live);
+  const labels = liveLabels(live);
   const open = !!target;
   const Tag = open ? "a" : "div";
   return (
     <Tag
       {...(target ? targetAttrs(target) : { "aria-disabled": true })}
-      title={!target ? `${live.name}: not in the 3D viewer` : target.external ? `${live.name}: watch on YouTube` : `${live.name}: watch in the 3D viewer`}
+      title={labels.title}
       className={`relative flex h-[163px] w-32 shrink-0 snap-center flex-col gap-1.5 overflow-hidden rounded-2xl border p-1.5 text-left transition sm:h-[190px] sm:w-36 sm:p-2 ${FOCUS_INSET} ${
         open ? "border-action/40 bg-[#101a2b] hover:border-action" : "cursor-not-allowed border-slate-800 bg-[#0c131f]"
       }`}
@@ -734,7 +736,8 @@ function LiveCard({ live }: { live: StoryLive }) {
         {live.name}
       </span>
       <span className="mt-auto flex items-center gap-1 text-[10px] text-slate-400">
-        {!target ? "Not in the 3D viewer" : target.external ? <>YouTube<ExternalLink className="h-2.5 w-2.5" aria-hidden /></> : jstDate(live.liveStart)}
+        {labels.note}
+        {labels.external && <ExternalLink className="h-2.5 w-2.5 shrink-0" aria-hidden />}
       </span>
     </Tag>
   );

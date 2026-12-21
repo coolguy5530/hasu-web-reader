@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useState } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { FOCUS } from "./readerFocus";
+import { pageRow, rowEnds } from "./scrollCarousel";
 
 /**
  * Paging arrows over a sideways-scrolling row's edges, for a mouse, which can't swipe (the story menu's monthly cards and
  * a chapter's parts, in the reader and on the front page's Story tab; the user, 2026-12-21: "need an arrow"). Shown only
  * where the pointer is a mouse that hovers, and only on a side with more to scroll; a click pages most of a width
- * (useCarouselPaging's step, src/components/scrollCarousel.ts). `useEdgeEnds` tracks the row's ends as it scrolls, resizes
+ * (rowEnds / pageRow, shared with useCarouselPaging in src/components/scrollCarousel.ts; this one also watches the row
+ * resize and its cards change, as the story menu swaps years and chapters). `useEdgeEnds` tracks the row's ends as it scrolls, resizes
  * or gets new content; give it the row element (a callback ref's state: the row may mount later, with the data); the
  * row's parent must be `relative`.
  */
@@ -14,8 +16,7 @@ export function useEdgeEnds(el: HTMLElement | null) {
   const [ends, setEnds] = useState({ start: true, end: true });
   const measure = useCallback(() => {
     if (!el) return;
-    const start = el.scrollLeft <= 1;
-    const end = el.scrollLeft >= el.scrollWidth - el.clientWidth - 1;
+    const { start, end } = rowEnds(el);
     setEnds((e) => (e.start === start && e.end === end ? e : { start, end }));
   }, [el]);
   useEffect(() => {
@@ -37,7 +38,7 @@ export function useEdgeEnds(el: HTMLElement | null) {
   }, [el, measure]);
   const page = useCallback(
     (d: number) => {
-      if (el) el.scrollBy({ left: d * el.clientWidth * 0.8, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+      if (el) pageRow(el, d);
     },
     [el]
   );
