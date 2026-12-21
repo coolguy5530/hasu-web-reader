@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { cachingFetch, dropCopy, keepsImage } from "./assetCache";
 import { requestMethod, requestSignal, requestUrl, versioned } from "./assetPaths";
+import { canonicalUrl, directUrl, dropSignatures, startAssetSigning } from "./assetSigning";
 
 /**
  * Optional remote asset hosting (the hasu-archive-assets GCS bucket / Cloud Run signer)
@@ -57,7 +58,18 @@ function matchesPrefix(relPath: string): boolean {
   return matchesPrefixList(relPath, PREFIXES);
 }
 
+/**
+ * A file's URL: a bucket file's as a direct, prefix-signed CDN link where there's a signature for it
+ * (assetSigning.ts), else the signer's (`<signer>/<path>?v=…`, which redirects to a signed link); others as they are.
+ */
 export function assetUrl(url: string): string {
+  return directUrl(signerUrl(url));
+}
+
+/** The signer URL a file's URL stands for (what the site's own copies are keyed by), before assetSigning.ts makes it direct. */
+function signerUrl(url: string): string {
+  // a link to the CDN (a texture resolved against a GLB's direct link) as the signer URL it stands for
+  url = canonicalUrl(url);
   // a bucket URL built from an unversioned base (textureDir + file, a GLB's external textures)
   if (BASE && url.startsWith(`${BASE}/`)) {
     return `${BASE}/${versioned(url.slice(BASE.length + 1))}`;
@@ -256,11 +268,25 @@ export function installRemoteAssets(keepCopies = false) {
   installFetchRetry(); // underneath everything below
   if (refreshing) installRefreshFetch(); // underneath the rewrite below, which hands it final URLs
   if (!BASE && APP_BASE === "/") return;
+  if (BASE) startAssetSigning();
   THREE.DefaultLoadingManager.setURLModifier(assetUrl);
-  // the site's own copies of the files it keeps (assetCache.ts), under the rewrite: they're keyed by final URLs
-  const nativeFetch = keepCopies ? cachingFetch(BASE, window.fetch.bind(window), refreshing) : window.fetch.bind(window);
+  // fetches go out as direct CDN links where there's a signature (assetSigning.ts), at the bottom, so everything above
+  // sees signer URLs: the site's own copies of the files it keeps (assetCache.ts) are keyed by those, and stay put when
+  // a new window brings new signatures
+  const network = window.fetch.bind(window);
+  const direct = async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = typeof input === "string" ? directUrl(input) : input;
+    const res = await network(url, init);
+    // the CDN refused a direct link (a bad or revoked signature): forget the signatures, go through the signer
+    if (res.status === 403 && url !== input) {
+      dropSignatures();
+      return network(input, init);
+    }
+    return res;
+  };
+  const nativeFetch = keepCopies ? cachingFetch(BASE, direct, refreshing) : direct;
   window.fetch = (input: RequestInfo | URL, init?: RequestInit) =>
-    nativeFetch(typeof input === "string" ? assetUrl(input) : input, init);
+    nativeFetch(typeof input === "string" ? signerUrl(input) : input, init);
   if (keepCopies) installImageCopies();
   if (BASE) {
     console.info(

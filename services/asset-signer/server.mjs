@@ -24,6 +24,9 @@ import { createStorage } from "../shared/gcp.mjs";
  * - `cdn`: a Cloud CDN signed URL on the load balancer in front of the same bucket,
  *   `<CDN_BASE_URL>/<path>?v=...&Expires=...&KeyName=...&Signature=...` (docs/asset-server.md).
  *   Switching back to `gcs` is the rollback.
+ * In `cdn` mode `GET /sign-prefixes` also hands out one Cloud CDN URL-prefix signature per allowed prefix
+ * (`URLPrefix=...&Expires=...&KeyName=...&Signature=...`), so a page can build its versioned links to the CDN itself
+ * instead of asking here for each file (src/assetSigning.ts).
  */
 
 const PORT = Number(process.env.PORT || 8080);
@@ -373,6 +376,20 @@ export function signCdnUrl(url, keyName, keyBytes, expiresUnix) {
 }
 
 /**
+ * Cloud CDN's signed URL prefix (cloud.google.com/cdn/docs/using-signed-urls, "Use URL prefixes for signed URLs"):
+ * HMAC-SHA1 with the raw key over `URLPrefix=<base64url of the prefix URL, padding kept>&Expires=<unix s>&KeyName=<name>`,
+ * base64url (padding kept). The four parameters, appended to any URL under the prefix (other query parameters, `v`
+ * here, may come before them and aren't signed), make a valid signed request. The CDN keys its cache on path + `v`
+ * only (--cache-key-query-string-whitelist=v), so these never split it.
+ */
+export function signCdnPrefix(prefixUrl, keyName, keyBytes, expiresUnix) {
+  const b64url = (buf) => buf.toString("base64").replace(/\+/g, "-").replace(/\//g, "_");
+  const policy = `URLPrefix=${b64url(Buffer.from(prefixUrl, "utf8"))}&Expires=${expiresUnix}&KeyName=${keyName}`;
+  const sig = b64url(createHmac("sha1", keyBytes).update(policy, "utf8").digest());
+  return `${policy}&Signature=${sig}`;
+}
+
+/**
  * Signs links to the CDN (SIGNING_MODE=cdn) with the same contract as createIamBlobSigner. `key` is the
  * base64url signed request key on the backend bucket (secret hasu-cdn-signing-key). Throws on a missing
  * or malformed setting, so a bad deploy fails to start instead of serving broken links.
@@ -383,11 +400,18 @@ export function createCdnSigner({ baseUrl, keyName, key }) {
   if (!/^[A-Za-z0-9_-]{1,63}$/.test(String(keyName || ""))) throw new Error("CDN_KEY_NAME is missing or invalid");
   const keyBytes = Buffer.from(String(key || "").trim(), "base64url");
   if (keyBytes.length !== 16) throw new Error("CDN_SIGNING_KEY must be 16 bytes, base64url");
-  return async function signUrl({ objectKey, now = new Date(), expiresSec = SIGN_EXPIRES_SEC, extraQuery = [] }) {
+  const signUrl = async function signUrl({ objectKey, now = new Date(), expiresSec = SIGN_EXPIRES_SEC, extraQuery = [] }) {
     const query = extraQuery.map(([k, v]) => `${encodeRfc3986(k)}=${encodeRfc3986(v)}`).join("&");
     const url = `${base}/${encodeGcsPath(objectKey)}${query ? `?${query}` : ""}`;
     return signCdnUrl(url, keyName, keyBytes, Math.floor(now.getTime() / 1000) + expiresSec);
   };
+  // one signature for every object under `prefix` ("3d/"): the query to append to `<base>/<prefix>...`
+  signUrl.prefixes = {
+    base,
+    sign: (prefix, now, expiresSec) =>
+      signCdnPrefix(`${base}/${encodeGcsPath(prefix.replace(/\/$/, ""))}/`, keyName, keyBytes, Math.floor(now.getTime() / 1000) + expiresSec),
+  };
+  return signUrl;
 }
 
 /**
@@ -403,7 +427,20 @@ export function createUrlSigner(
   if (mode !== "gcs" && mode !== "cdn") throw new Error(`SIGNING_MODE must be gcs or cdn, not ${mode}`);
   if (mode === "gcs") return gcs;
   const cdn = createCdnSigner({ baseUrl: env.CDN_BASE_URL, keyName: env.CDN_KEY_NAME, key: env.CDN_SIGNING_KEY });
-  return (request) => (request.extraQuery?.some(([k]) => k === "v") ? cdn : gcs)(request);
+  const signUrl = (request) => (request.extraQuery?.some(([k]) => k === "v") ? cdn : gcs)(request);
+  signUrl.prefixes = cdn.prefixes;
+  return signUrl;
+}
+
+/**
+ * The prefixes GET /sign-prefixes signs: the allowed ones that end with "/" (a prefix is matched as text, so "3d"
+ * would also open "3dx/"), and none that overlaps a protected (dev-key) prefix, which must keep going through the key
+ * check here.
+ */
+export function signablePrefixes(allowedPrefixes, protectedPrefixes) {
+  return allowedPrefixes.filter(
+    (a) => a.endsWith("/") && a.length > 1 && !protectedPrefixes.some((p) => p.startsWith(a) || a.startsWith(p))
+  );
 }
 
 /** The epoch-aligned window a versioned link belongs to (its signing date is `start`). */
@@ -412,6 +449,9 @@ export function stableWindow(nowMs, windowSec = STABLE_WINDOW_SEC) {
   const start = Math.floor(nowMs / w) * w;
   return { start, end: start + w };
 }
+
+export const SIGN_PREFIXES_PATH = "/sign-prefixes";
+const PREFIX_ANSWER_MAX_AGE_SEC = 3600;
 
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
@@ -448,9 +488,33 @@ export function createSignerHandler({
   viewerReport = createViewerReportHandler(reportOpts),
   // POST /karaoke-fix (karaokeFix.mjs): a handler, or null where no fixes store is configured (answered 503)
   karaokeFix = null,
+  prefixSigning = process.env.PREFIX_SIGNING || "on",
 } = {}) {
   const cache = new Map();
   const inflight = new Map();
+  // GET /sign-prefixes: the window's answer, the same from every instance for the whole window (dated at its start,
+  // like the per-file versioned links), so browsers keep one set of URLs, and the HTTP cache with them, for a window
+  // PREFIX_SIGNING=off answers 404, which makes pages drop the signatures they kept within the hour (the rollback
+  // that keeps SIGNING_MODE=cdn for the per-file links)
+  const prefixSigner = prefixSigning === "off" ? null : (signUrl.prefixes ?? null);
+  const signable = signablePrefixes(allowedPrefixes, protectedPrefixes);
+  let prefixAnswer = null; // { start, body }
+  function prefixSignatures(nowMs) {
+    const win = stableWindow(nowMs, stableWindowSec);
+    if (prefixAnswer?.start !== win.start) {
+      const now = new Date(win.start);
+      const body = JSON.stringify({
+        v: 1,
+        base: prefixSigner.base,
+        // unix s: when the signatures stop working, and when to ask for the next window's (a day before)
+        expires: win.start / 1000 + STABLE_EXPIRES_SEC,
+        renew: win.end / 1000,
+        prefixes: Object.fromEntries(signable.map((p) => [p, prefixSigner.sign(p, now, STABLE_EXPIRES_SEC)])),
+      });
+      prefixAnswer = { start: win.start, end: win.end, body };
+    }
+    return prefixAnswer;
+  }
 
   // Per object, the signed links of its last few versions (VERSIONS_PER_OBJECT): clients on two versions
   // don't evict each other, and made-up ?v= values only churn their own object's slot, never other
@@ -516,6 +580,28 @@ export function createSignerHandler({
       if (karaokeFix) return karaokeFix(req, res);
       res.writeHead(503, { ...CORS_HEADERS, "Content-Type": "application/json; charset=utf-8" });
       res.end('{"error":"fixes aren\'t being taken right now"}');
+      return;
+    }
+
+    if (rawPathname === SIGN_PREFIXES_PATH && (req.method === "GET" || req.method === "HEAD")) {
+      if (!checkRequestOrigin(req.headers, allowedHosts)) {
+        res.writeHead(403, { "Content-Type": "text/plain; charset=utf-8" });
+        res.end("Forbidden: origin not allowed");
+        return;
+      }
+      if (!prefixSigner) {
+        // gcs mode or PREFIX_SIGNING=off: pages drop what they kept and ask here for each file
+        res.writeHead(404, { ...CORS_HEADERS, "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
+        res.end('{"error":"prefix signatures are off"}');
+        return;
+      }
+      const nowMs = clock();
+      const answer = prefixSignatures(nowMs);
+      // pages ask on every load (src/assetSigning.ts): an hour at most, so PREFIX_SIGNING=off reaches them within it,
+      // and never past the window's end (the next window's signatures)
+      const maxAge = Math.max(0, Math.min(PREFIX_ANSWER_MAX_AGE_SEC, Math.floor((answer.end - nowMs) / 1000)));
+      res.writeHead(200, { ...CORS_HEADERS, "Content-Type": "application/json; charset=utf-8", "Cache-Control": `private, max-age=${maxAge}` });
+      res.end(req.method === "HEAD" ? "" : answer.body);
       return;
     }
 

@@ -11,7 +11,9 @@ import {
   verifyDevKey,
   parseVersion,
   parseStableWindowSec,
+  signCdnPrefix,
   signCdnUrl,
+  signablePrefixes,
   stableWindow,
 } from "./server.mjs";
 import {
@@ -328,6 +330,56 @@ const mixed = createUrlSigner(
 );
 assert.match(await mixed({ objectKey: "3d/a.glb", now: new Date(w.start), expiresSec: 604800, extraQuery: [["v", "ab12cd34"]] }), /^https:\/\/cdn\.example\.com\/3d\/a\.glb\?v=ab12cd34&Expires=/);
 assert.match(await mixed({ objectKey: "3d/a.glb", method: "GET" }), /^https:\/\/storage\.googleapis\.com\//);
+
+// 6b. URL-prefix signatures (GET /sign-prefixes). Vectors from Google's sign_url_prefix sample (same page, 2026-12-20) with
+// the key and expiry above (.inspect-tmp/prefix-sign/google_sample.py, not committed)
+const exampleKeyBytes = Buffer.from(exampleKey, "base64url");
+assert.equal(
+  signCdnPrefix("https://cdn.example.com/3d/", "test-key", exampleKeyBytes, exampleExpires),
+  "URLPrefix=aHR0cHM6Ly9jZG4uZXhhbXBsZS5jb20vM2Qv&Expires=1797292800&KeyName=test-key&Signature=wWTk5-D5NMfVgfSDFkGndx5PAV8="
+);
+assert.equal(
+  signCdnPrefix("https://cdn.example.com/live/", "test-key", exampleKeyBytes, exampleExpires),
+  "URLPrefix=aHR0cHM6Ly9jZG4uZXhhbXBsZS5jb20vbGl2ZS8=&Expires=1797292800&KeyName=test-key&Signature=O4EC7zrz0_sY7En9JTueULYxsxw="
+);
+assert.equal(
+  cdnSign.prefixes.sign("3d/", new Date((exampleExpires - 3600) * 1000), 3600),
+  signCdnPrefix("https://cdn.example.com/3d/", "test-key", exampleKeyBytes, exampleExpires)
+);
+assert.equal(mixed.prefixes.base, "https://cdn.example.com");
+assert.equal(createUrlSigner({}, { gcs: fakeGcs }).prefixes, undefined);
+// only "/"-ended prefixes, none overlapping a protected one
+assert.deepEqual(signablePrefixes(["3d/", "assets/", "pjsk", "story/"], ["story/x/"]), ["3d/", "assets/"]);
+assert.deepEqual(signablePrefixes(["3d/", "/"], []), ["3d/"]);
+// the endpoint: one answer per window (dated at its start, like the versioned links), cached until the window ends
+let pClock = w.start + 3 * day;
+const prefixHandler = createSignerHandler({ signUrl: mixed, clock: () => pClock, protectedPrefixes: ["pjsk/"] });
+const askPrefixes = (headers = { origin: "https://coolguy5530.github.io" }, method = "GET") =>
+  invoke(prefixHandler, { method, url: "/sign-prefixes", headers });
+const p1 = await askPrefixes();
+assert.equal(p1.status, 200);
+assert.equal(p1.headers["access-control-allow-origin"], "*");
+const p1body = JSON.parse(p1.body);
+assert.equal(p1body.base, "https://cdn.example.com");
+assert.equal(p1body.expires, w.start / 1000 + 604800);
+assert.equal(p1body.renew, w.end / 1000);
+assert.deepEqual(Object.keys(p1body.prefixes), ["3d/", "assets/", "bgm/", "live/", "sound/", "story/"]); // not pjsk/ (protected)
+assert.equal(p1body.prefixes["3d/"], signCdnPrefix("https://cdn.example.com/3d/", "test-key", exampleKeyBytes, p1body.expires));
+assert.equal(p1.headers["cache-control"], "private, max-age=3600"); // pages ask on every load: an hour at most
+pClock += 3600_000;
+assert.equal((await askPrefixes()).body, p1.body); // the same all window
+pClock = w.end - 600_000;
+assert.equal((await askPrefixes()).headers["cache-control"], "private, max-age=600"); // never past the window
+pClock = w.end + 1000;
+assert.notEqual(JSON.parse((await askPrefixes()).body).prefixes["3d/"], p1body.prefixes["3d/"]);
+assert.equal((await askPrefixes({}, "GET")).status, 403); // no Origin
+assert.equal((await askPrefixes(undefined, "HEAD")).body, "");
+const gcsOnly = createSignerHandler({ signUrl: fakeGcs });
+assert.equal((await invoke(gcsOnly, { url: "/sign-prefixes", headers: { origin: "http://localhost" } })).status, 404);
+// PREFIX_SIGNING=off: 404 (pages drop their signatures), per-file links unchanged
+const prefixOff = createSignerHandler({ signUrl: mixed, prefixSigning: "off" });
+assert.equal((await invoke(prefixOff, { url: "/sign-prefixes", headers: { origin: "http://localhost" } })).status, 404);
+assert.equal((await invoke(prefixOff, { url: "/3d/a.glb?v=ab12cd34", headers: { origin: "http://localhost" } })).status, 302);
 
 // 7. Load reports (#197): known fields only, clamped; localhost and foreign origins dropped; a cap per minute
 const report = {
