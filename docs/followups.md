@@ -274,8 +274,9 @@ Other sessions have these. Check before starting something that overlaps.
   see-through option, Copy link; `docs/live-viewer.md`, "Character viewer"). Several members on stage: phases 1–2
   built 2026-12-18 (faces bar, add / choose / remove, each her own outfit, motion, face and place); phase 3: links that
   carry the group, coming back to the scene left and saved scenes built 2026-12-18, each member on her own clock
-  2026-12-19; left: line up, frame everyone, lock places; then phase 4, lives with
-  several members (each dancing her part to one audio; the user put it after phase 3). Scoped, not built: members in
+  2026-12-19; line up, Everyone shot, lock places and lives danced by several (each her own part in the recording's
+  formation, one audio) built 2026-12-21 on `agents/p2-161-members`. Open: which part a member who didn't perform in
+  the live takes by default (the first free one, our pick: docs/data-not-from-the-dump.md). Scoped, not built: members in
   each other's costumes (the head & hair graft, `outfit+head`, already renders in this viewer and its links: the Outfit
   window needs an "anyone's" filter; she stands at the head's height since 2026-12-20, her build stays the costume
   owner's, and anything modelled onto the costume, hats, ornaments, comes with it). Not built yet: light presets (Photo Studio's); a turnaround sheet; recording a video
