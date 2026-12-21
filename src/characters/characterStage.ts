@@ -1811,7 +1811,9 @@ export class CharacterStage {
         const outfit = outfitOf(key);
         const outfitAv = await this.kit.avatar(outfit);
         // a grafted head's body stands at the head's height, as in the live viewer (CostumeKit.bodyScale, #280)
-        const built = await this.kit.buildModel(key, outfitAv, "viewer", "#ffffff", await this.kit.bodyScale(key, outfitAv));
+        // a seated coat or skirt drapes over her knees, where the game's stands out (it never framed it): an approved
+        // exception for this viewer only (createUtjSpringBonesFromJson, docs/data-not-from-the-dump.md)
+        const built = await this.kit.buildModel(key, outfitAv, "viewer", "#ffffff", await this.kit.bodyScale(key, outfitAv), { seatedDrape: true });
         if (!built) return null;
         if (this.disposed) {
           built.cloth?.dispose();

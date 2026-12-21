@@ -2019,6 +2019,16 @@ is copied: it's a paid asset and this repo is public) and checked against Unity 
   camera culling is `AnimatorLinkage` (91 of 91 in 41 sampled costumes), which follows the nearest parent Animator, and
   `Inspix.AvatarSettings.Start` sets the body and face Animators to `AlwaysAnimate` (culling off), including the 9 of 24
   sampled bodies the prefab has at `CullUpdateTransforms`.
+- **UTJ SpringBone oracle** (2026-12-21): the game's springs are `Unity.Animations.SpringBones` in assembly
+  `com.unity.animations.springbone`, upstream UnityChanSpringBone release/1.2 (MIT) plus fields the 5.1.0 build adds
+  (`springType`, `index`, `enabledJobSystem`, `jobColliders`, `PrioritizePhysics`, `explicitlyChild`; the job path is off on
+  the costumes read). Its `UpdateDynamics` (0x4E24178) steps once a LateUpdate by 1/`simulationFrameRate`,
+  `SatisfyConstraintsAndComputeRotation` (0x4E2202C) runs length limits, ground, collision, then angle limits unless
+  `PrioritizePhysics`, and `ApplyAngleLimits` uses the negated pivot axes, all as upstream and our port. A local Unity
+  copy (`.inspect-tmp/unity-bundles/BundleProbe-utjspring`, the package embedded with those fields, test
+  `scripts/unity_cloth_export/UtjSpringOracleProbe.cs`) binds the game's prefabs (Megumi's School coat: 84 SpringBones, 31 colliders, 100 pivots, 5
+  RotationConstraints) and plays a story motion: seated (`mot_00_20911`, 60 and 30 fps alike) the coat's front tips land
+  within 1 cm of ours. The upstream source (MIT) lives in that local copy only, not in this repo.
 - **The game's topology** (`proxy` in each cloth's JSON): `scripts/unity_cloth_export/ClothTopologyProbe.cs` dumps what
   MagicaCloth builds from the prebuilt data: proxy vertices, fixed / simulated, parents, depths (path length to the
   nearest fixed ancestor over the cloth's longest), roots, base lines, distance links and triangle-bending pairs.
@@ -2209,6 +2219,21 @@ copy a link. Linked from the front page's footer.
   (23 songs, 42 talks) has a `ShadowFather_Face` track setting the faces' `_1stShadowStep` −1 and `_1stShadowFather`
   0 for the whole segment, which removes it; fes-20231030 is among the 14 without lighting. Offered the face's step
   alone or no shading at all, the user chose none. The live viewer and the story reader keep the game's shading.
+- **Seated coats drape** (2026-12-21, the user's call, an approved exception: `docs/data-not-from-the-dump.md`): a tester
+  saw Megumi's School coat (`3d_costume_1007102301`) seated with its front standing out straight from her lap over her
+  knees. That is the game's: its front chains (UTJ SpringBone) have stiffness 200–800 below the first joint, which keeps
+  each bone in line with its parent against gravity 10, z limits from 0 (they may only bend away from the body), and
+  thigh capsules of radius 0.12 and height 0.5 that reach about 10 cm past the knee; the RotationConstraints turn the
+  chains' roots half way with the thighs. Unity running the game's own SpringBone (below, "UTJ SpringBone oracle") puts
+  the centre front tip 0.584 m high and 0.574 m ahead, ours 0.594 / 0.575, her knee at 0.455 / 0.334; no story camera
+  frames a seated coat's lap (26 lines checked against the recordings: 103-ep14-part5/6/7, 103-ep16-part2,
+  104-ep10-part4). The character viewer builds its cloth with `seatedDrape` (`createUtjSpringBonesFromJson`; the story
+  reader and the live viewer keep the game's): as a thigh comes up (65° to 80° off its rest direction in the model's
+  frame), the `_SP_*Skirt*` bones on that side aim their spring at their rest direction in the hips' frame, lose their z
+  limits below each chain's first joint (the y limits stay: without them the centre panel slid 22 cm sideways), keep
+  their whole length out of their colliders (collideSegment) and see their thigh capsules end at the knee joint. The
+  centre front tip then sits at 0.472 / 0.527. Standing, walking and running give weight 0, the game's springs exactly (measured in the hips' frame, which a run pitches forward, a run's knee drive passed 65° and changed Megumi's coat by up to 6 cm).
+  MagicaCloth coats (Izumi's, Ceras's) aren't touched. Before/after pictures: `.inspect-tmp/coat-cloth/fix/`.
 - **Rooms** (View → Room, 2026-12-18 at the user's ask): the With×MEETS rooms in 3D around the members instead of a
   picture, the masterdata's livelocations names (`部室`, `梢自室`, `撮影スタジオ`…), the 14 with a room-shader export
   (`live/stage/3d_stage_NN.glb`, 2–18 MB, loaded when picked, about 1.5 s from the local store). `src/characters/room.ts`

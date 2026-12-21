@@ -140,16 +140,18 @@ class Collider {
   readonly inverse = new THREE.Matrix4();
   /** |worldToLocal * (1, 0, 0)|: world -> local length */
   radiusScale = 1;
+  /** seatedDrape: a thigh capsule's height when it stops at the knee (it reaches past it in the game), else null */
+  drapeHeight: number | null = null;
   constructor(
     readonly node: THREE.Object3D,
     readonly data: ColliderData
   ) {}
   /** Reader addition: the collider as a world segment a-b (a point for a sphere) and its world
    * radius, for the whole-bone tests (collideSegment, the rest-overlap check). */
-  worldAxis(a: THREE.Vector3, b: THREE.Vector3): number {
+  worldAxis(a: THREE.Vector3, b: THREE.Vector3, height = this.data.height): number {
     const m = this.node.matrixWorld;
     a.setFromMatrixPosition(m);
-    if (this.data.type === "capsule") b.set(0, this.data.height, 0).applyMatrix4(m);
+    if (this.data.type === "capsule") b.set(0, height, 0).applyMatrix4(m);
     else b.copy(a);
     return this.data.radius * _v3.setFromMatrixColumn(m, 0).length();
   }
@@ -241,8 +243,10 @@ function sphereCheck(c: Collider, head: THREE.Vector3, tail: THREE.Vector3, tail
 }
 
 /** SpringCapsuleCollider.CheckForCollisionAndReact: a capsule along local +Y from 0 to height. */
-function capsuleCheck(c: Collider, moverHead: THREE.Vector3, mover: THREE.Vector3, moverRadius: number, hitNormal: THREE.Vector3) {
-  const { radius, height } = c.data;
+function capsuleCheck(
+  c: Collider, moverHead: THREE.Vector3, mover: THREE.Vector3, moverRadius: number, hitNormal: THREE.Vector3, height = c.data.height,
+) {
+  const { radius } = c.data;
   if (radius <= 0.0001) return CollisionStatus.NoCollision;
   const localHead = _localHead.copy(moverHead).applyMatrix4(c.inverse);
   const localMover = _localTail.copy(mover).applyMatrix4(c.inverse);
@@ -314,6 +318,8 @@ class SpringBone {
   lengthsToLimitTargets: number[] = [];
   /** reader addition: also keep the bone's whole length out of its colliders (collideSegment) */
   segmentCollision = false;
+  /** character viewer addition (`seatedDrape`, off in the game's behaviour): see createUtjSpringBonesFromJson */
+  drape: DrapeBone | null = null;
 
   /** capsules then spheres, as CheckForCollision walks them */
   readonly allColliders: Collider[];
@@ -380,7 +386,13 @@ class SpringBone {
     const baseWorldRotation = worldRotation(this.node.parent!, _q1).multiply(this.initialLocalRotation);
     const head = worldPosition(this.node, _v2);
     const springLength = this.springLength * scale;
-    const orientedInitialPosition = _v1.copy(this.boneAxis).applyQuaternion(baseWorldRotation).multiplyScalar(springLength).add(head);
+    const restDir = _v1.copy(this.boneAxis).applyQuaternion(baseWorldRotation);
+    const d = this.drape;
+    if (d && d.weight > 0) {
+      // seatedDrape: the spring aims at the bone's rest direction in the hips' frame (hanging), not in its parent's
+      restDir.lerp(_v3.copy(d.hipsDir).applyQuaternion(d.hipsRotation), d.weight).normalize();
+    }
+    const orientedInitialPosition = restDir.multiplyScalar(springLength).add(head);
 
     // Hooke's law: force to push us to equilibrium
     const force = orientedInitialPosition.sub(this.currTipPos).multiplyScalar(this.data.stiffnessForce);
@@ -405,13 +417,14 @@ class SpringBone {
 
   satisfyConstraintsAndComputeRotation(m: SpringManager, deltaTime: number, scale: number) {
     if (m.data.enableLengthLimits) this.applyLengthLimits(deltaTime, scale);
+    const segment = this.segmentCollision || (this.drape !== null && this.drape.weight > 0);
     if (m.data.enableCollision) {
       this.checkForCollision(m, scale);
-      if (this.segmentCollision) this.collideSegment(scale);
+      if (segment) this.collideSegment(scale);
     }
-    if (m.data.enableAngleLimits) this.applyAngleLimits(deltaTime);
+    if (m.data.enableAngleLimits) this.applyAngleLimits(deltaTime, scale);
     // reader addition: the body wins over the angle limits (which UTJ applies last)
-    if (m.data.enableCollision && this.segmentCollision) this.collideSegment(scale);
+    if (m.data.enableCollision && segment) this.collideSegment(scale);
 
     const tip = this.currTipPos;
     if (Number.isNaN(tip.x) || Number.isNaN(tip.y) || Number.isNaN(tip.z)) this.reset(scale);
@@ -434,9 +447,13 @@ class SpringBone {
     out.copy(this.initialLocalRotation).multiply(aimRotation);
   }
 
-  private applyAngleLimits(deltaTime: number) {
+  private applyAngleLimits(deltaTime: number, scale: number) {
     const { yAngleLimits, zAngleLimits, angularStiffness } = this.data;
     if ((!yAngleLimits.active && !zAngleLimits.active) || !this.pivotNode) return;
+    const d = this.drape;
+    // seatedDrape: below a chain's first joint the z limits (which only let it bend away from the body) fade out;
+    // the y limits (sideways) stay
+    const free = d && !d.chainRoot ? d.weight : 0;
     const origin = worldPosition(this.node, _head);
     const vector = _desired.copy(this.currTipPos).sub(origin);
     const pm = this.pivotNode.matrixWorld;
@@ -444,8 +461,18 @@ class SpringBone {
     const down = _down.setFromMatrixColumn(pm, 1).normalize().negate(); // -pivot.up
     const back = _back.setFromMatrixColumn(pm, 2).normalize().negate(); // -pivot.forward
     if (yAngleLimits.active) constrainVector(yAngleLimits, down, back, forward, angularStiffness, deltaTime, vector);
-    if (zAngleLimits.active) constrainVector(zAngleLimits, back, down, forward, angularStiffness, deltaTime, vector);
+    if (zAngleLimits.active) {
+      if (free > 0) _unlimited.copy(vector);
+      constrainVector(zAngleLimits, back, down, forward, angularStiffness, deltaTime, vector);
+      if (free > 0 && vector.lerp(_unlimited, free).lengthSq() > 1e-12) vector.setLength(this.springLength * scale);
+    }
     this.currTipPos.copy(origin).add(vector);
+  }
+
+  /** A capsule's height for this bone: the game's, or towards the knee as seatedDrape comes in. */
+  private capsuleHeight(c: Collider): number {
+    const d = this.drape;
+    return d && d.weight > 0 && c.drapeHeight !== null ? THREE.MathUtils.lerp(c.data.height, c.drapeHeight, d.weight) : c.data.height;
   }
 
   private checkForCollision(m: SpringManager, scale: number) {
@@ -455,7 +482,7 @@ class SpringBone {
     const hitNormal = _hitNormal.set(0, 0, 1);
     let hadCollision = false;
     for (const c of this.capsuleColliders) {
-      hadCollision = capsuleCheck(c, head, this.currTipPos, scaledRadius, hitNormal) !== CollisionStatus.NoCollision || hadCollision;
+      hadCollision = capsuleCheck(c, head, this.currTipPos, scaledRadius, hitNormal, this.capsuleHeight(c)) !== CollisionStatus.NoCollision || hadCollision;
     }
     for (const c of this.sphereColliders) {
       hadCollision = sphereCheck(c, head, this.currTipPos, scaledRadius, hitNormal) !== CollisionStatus.NoCollision || hadCollision;
@@ -491,7 +518,7 @@ class SpringBone {
     const length = this.springLength * scale;
     for (let pass = 0; pass < SEGMENT_PASSES; pass++) {
       for (const c of this.allColliders) {
-        const combined = c.worldAxis(_axisA, _axisB) + boneRadius;
+        const combined = c.worldAxis(_axisA, _axisB, this.capsuleHeight(c)) + boneRadius;
         // A head inside the collider can't be cleared by turning the bone: push only the tip out
         // (UTJ's HeadIsEmbedded response); otherwise clear the deepest point of the bone.
         closestPointsOnSegments(head, head, _axisA, _axisB, _p, _q);
@@ -526,6 +553,21 @@ class SpringBone {
   }
 }
 
+/** A skirt bone's seatedDrape state (createUtjSpringBonesFromJson). */
+interface DrapeBone {
+  /** The bone's rest direction (head to tip) in the hips' frame. */
+  readonly hipsDir: THREE.Vector3;
+  /** The hips' world rotation this step (shared by a costume's bones). */
+  readonly hipsRotation: THREE.Quaternion;
+  /** Its chain's first spring bone (whose parent isn't one): its angle limits stay. */
+  readonly chainRoot: boolean;
+  /** Which thigh lifts it: 0 left, 1 right, 2 either. */
+  readonly side: 0 | 1 | 2;
+  /** 0 standing (the game's springs exactly) to 1 seated, set each frame from the thighs. */
+  weight: number;
+}
+
+const _unlimited = new THREE.Vector3();
 const _desired = new THREE.Vector3();
 const _head = new THREE.Vector3();
 const _hitNormal = new THREE.Vector3();
@@ -821,11 +863,26 @@ export interface UtjClothJson {
  * Reuses the exact same SpringManager / SpringBone / Collider classes as the PJSK cast swap, resolving
  * nodes by prefab-relative hierarchy path and using the exported `validChildren` (excluding pivot and
  * collider siblings).
+ *
+ * `seatedDrape` (the character viewer's, off everywhere else; an approved exception, docs/data-not-from-the-dump.md):
+ * the game's skirt and coat chains are stiff (stiffness 200–800 on all but the first joint, which turn each bone back
+ * in line with its parent; gravity is 10) and may only bend away from the body (z limits from 0), and UTJ collides
+ * only their tips with leg colliders bigger than the legs, so a seated long coat's front stands out over the knees as
+ * a straight board. The game does exactly that (Unity running the game's own SpringBone on 3d_costume_1007102301 seated,
+ * 2026-12-21: front tips within 1 cm of ours) and never frames it. With the option, as a thigh comes up (from 65° off its
+ * rest direction in the model's frame to 80°, smoothstepped; seated thighs are about 84°; 0 standing, walking or running, so those are the game's), the
+ * `_SP_*Skirt*` bones on its side: aim their spring at their rest direction in the hips' frame instead of their parent's
+ * (they hang), lose their z angle limits (bending towards the body) below the chain's first joint (the y limits, sideways,
+ * stay), keep their whole length out of their own colliders (collideSegment), and see their thigh capsules end at the
+ * knee joint (the game's reach about 10 cm past it, with a 12 cm cap, more than a coat's length beyond the lap), so the
+ * coat lies on the thighs and falls at the knees. Megumi's centre front tip, seated (mot_00_20911): 0.594 m high and
+ * 0.575 m ahead with the game's springs (Unity: 0.584 / 0.574), 0.472 / 0.527 with the drape; her knee 0.458 / 0.336.
  */
 export function createUtjSpringBonesFromJson(
   model: THREE.Object3D,
   json: UtjClothJson,
-  resolvePath: (path: string) => THREE.Object3D | null
+  resolvePath: (path: string) => THREE.Object3D | null,
+  opts: { seatedDrape?: boolean } = {}
 ): UtjSpringBones | null {
   const colliders: (Collider | null)[] = json.colliders.map((c) => {
     const node = resolvePath(c.path);
@@ -904,6 +961,7 @@ export function createUtjSpringBonesFromJson(
   });
   const lastHipsPos = new THREE.Vector3(NaN, NaN, NaN);
   const lastHipsRot = new THREE.Quaternion();
+  const drape = opts.seatedDrape && hipsNode ? setUpDrape(model, hipsNode, managers) : null;
 
   return {
     managers: managers.length,
@@ -937,6 +995,7 @@ export function createUtjSpringBonesFromJson(
         for (const m of managers) for (const b of m.bones) b.reset(scale);
       }
       if (dt <= 0) return;
+      drape?.();
       accumulator += dt;
       let steps = Math.floor(accumulator / timeStep);
       if (steps > MAX_STEPS) {
@@ -950,5 +1009,78 @@ export function createUtjSpringBonesFromJson(
         for (const m of managers) m.updateDynamics(timeStep, scale);
       }
     },
+  };
+}
+
+/**
+ * seatedDrape: a thigh this far (degrees) off its rest direction in the model's frame (down) starts the drape, full by
+ * DRAPE_FULL. Seated thighs are about 84°, a run's knee drive about 45° (in the hips' frame, which a run pitches forward,
+ * it passed 65°: hence the model's frame).
+ */
+const DRAPE_START = 65;
+const DRAPE_FULL = 80;
+
+/**
+ * Give every `_SP_*Skirt*` spring bone its seatedDrape state (at rest) and return what sets their weights from the
+ * thighs each frame, or null when the model has no skirt springs or no thighs to read.
+ */
+function setUpDrape(model: THREE.Object3D, hips: THREE.Object3D, managers: SpringManager[]): (() => void) | null {
+  const find = (re: RegExp) => {
+    let found: THREE.Object3D | null = null;
+    model.traverse((o) => {
+      if (!found && re.test(o.name)) found = o;
+    });
+    return found as THREE.Object3D | null;
+  };
+  const legs = (["L", "R"] as const).map((s) => ({ up: find(new RegExp(`_${s}UpLeg$`)), knee: find(new RegExp(`_${s}Leg$`)) }));
+  if (legs.some((l) => !l.up || !l.knee)) return null;
+  model.updateMatrixWorld(true);
+  const hipsInv = new THREE.Quaternion();
+  const modelInv = new THREE.Quaternion();
+  const thighInModel = (l: { up: THREE.Object3D | null; knee: THREE.Object3D | null }, out: THREE.Vector3) =>
+    out.setFromMatrixPosition(l.knee!.matrixWorld).sub(_v2.setFromMatrixPosition(l.up!.matrixWorld)).applyQuaternion(modelInv).normalize();
+  hipsInv.copy(worldRotation(hips, _q1)).invert();
+  modelInv.copy(worldRotation(model, _q1)).invert();
+  const restThigh = legs.map((l) => thighInModel(l, new THREE.Vector3()));
+  const hipsRotation = new THREE.Quaternion();
+  const bones: DrapeBone[] = [];
+  for (const m of managers) {
+    const springs = new Set(m.bones.map((b) => b.node));
+    for (const b of m.bones) {
+      if (!/_SP_\w*Skirt/.test(b.node.name)) continue;
+      const tip = b.computeChildPosition(new THREE.Vector3());
+      const hipsDir = tip.sub(worldPosition(b.node, _v2)).applyQuaternion(hipsInv).normalize();
+      const side = /_SP_L/.test(b.node.name) ? 0 : /_SP_R/.test(b.node.name) ? 1 : 2;
+      b.drape = { hipsDir, hipsRotation, chainRoot: !springs.has(b.node.parent!), side, weight: 0 };
+      bones.push(b.drape);
+    }
+  }
+  if (bones.length === 0) return null;
+  // the drape bones' thigh capsules stop at the knee: their axis (local +Y) reaches past the knee joint in the game
+  const under = (n: THREE.Object3D, top: THREE.Object3D) => {
+    for (let p: THREE.Object3D | null = n; p; p = p.parent) if (p === top) return true;
+    return false;
+  };
+  const inv = new THREE.Matrix4();
+  for (const m of managers) for (const b of m.bones) {
+    if (!b.drape) continue;
+    for (const c of b.capsuleColliders) {
+      const leg = legs.find((l) => under(c.node, l.up!) && !under(c.node, l.knee!));
+      if (!leg) continue;
+      const knee = _v2.setFromMatrixPosition(leg.knee!.matrixWorld).applyMatrix4(inv.copy(c.node.matrixWorld).invert());
+      if (knee.y > 0 && knee.y < c.data.height) c.drapeHeight = knee.y;
+    }
+  }
+  const now = new THREE.Vector3();
+  return () => {
+    hips.updateWorldMatrix(true, false);
+    hipsRotation.copy(worldRotation(hips, _q1));
+    model.updateWorldMatrix(true, false);
+    modelInv.copy(worldRotation(model, _q1)).invert();
+    const w = legs.map((l, i) => {
+      const deg = THREE.MathUtils.RAD2DEG * Math.acos(THREE.MathUtils.clamp(thighInModel(l, now).dot(restThigh[i]), -1, 1));
+      return THREE.MathUtils.smoothstep(deg, DRAPE_START, DRAPE_FULL);
+    });
+    for (const d of bones) d.weight = d.side === 2 ? Math.max(w[0], w[1]) : w[d.side];
   };
 }

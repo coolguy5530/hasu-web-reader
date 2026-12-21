@@ -6,6 +6,7 @@ import {
   createCostumeCloth,
   type CostumeCloth,
   type CostumeClothJson,
+  type CostumeClothOptions,
   type ExternalCapsuleCollider,
 } from "./cloth";
 
@@ -32,7 +33,7 @@ export interface HeadGraft {
    * The outfit's cloth without the parts on its own hair, and the donor's cloth parts on the hair it brought (their
    * colliders and cloth nodes follow onto the outfit at their rest offsets). Build it at rest, as createCostumeCloth.
    */
-  cloth(outfit: CostumeClothJson | null, donor: CostumeClothJson | null): CostumeCloth | null;
+  cloth(outfit: CostumeClothJson | null, donor: CostumeClothJson | null, opts?: CostumeClothOptions): CostumeCloth | null;
 }
 
 const name = THREE.PropertyBinding.sanitizeNodeName;
@@ -237,7 +238,7 @@ export function graftHead(o: {
     faceRoot,
     pairs,
     hairTops: tops.filter((n) => n !== faceRoot),
-    cloth(outfitJson, donorJson) {
+    cloth(outfitJson, donorJson, opts = {}) {
       // the outfit's bones only its dropped hair is weighted to (and their parents below a driven bone)
       const ownDriven = new Set(
         [...av.nodes.map((n) => n.name), ...(av.subBones?.move ?? []), ...(av.subBones?.rotate ?? [])].map(name),
@@ -257,8 +258,8 @@ export function graftHead(o: {
       const hairOnly = new Set([...upTo(hairBones)].filter((b) => !kept.has(b)));
       const dropped = new Set(drop);
       const parts = [
-        outfitJson && headCloth(model, outfitJson, outfitResolve, (n) => !!n && !hairOnly.has(n) && !inSubtree(n, dropped)),
-        donorJson && headCloth(model, donorJson, (p) => carry(donorResolve(p)), isMoved, (p) => isMoved(donorResolve(p))),
+        outfitJson && headCloth(model, outfitJson, outfitResolve, (n) => !!n && !hairOnly.has(n) && !inSubtree(n, dropped), undefined, opts),
+        donorJson && headCloth(model, donorJson, (p) => carry(donorResolve(p)), isMoved, (p) => isMoved(donorResolve(p)), opts),
       ];
       return combineCloths(parts.filter((c): c is CostumeCloth => !!c));
     },
@@ -276,6 +277,7 @@ function headCloth(
   resolve: (path: string) => THREE.Object3D | null,
   keep: (n: THREE.Object3D | null) => boolean,
   keepPath: (path: string) => boolean = (p) => keep(resolve(p)),
+  opts: CostumeClothOptions = {},
 ): CostumeCloth | null {
   const used = new Set<number>();
   const remap = (ids: number[] | undefined, map: Map<number, number>) => ids?.map((i) => map.get(i)!).filter((i) => i !== undefined);
@@ -317,7 +319,7 @@ function headCloth(
     };
     if (!cloths.length && !rotationConstraints?.length) return null;
   }
-  return createCostumeCloth(model, filtered, resolve);
+  return createCostumeCloth(model, filtered, resolve, opts);
 }
 
 /** Several cloths stepped as one (each is its own MagicaCloth / SpringManager set in the game too). */
