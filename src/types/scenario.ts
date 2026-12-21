@@ -372,6 +372,11 @@ export interface DialogueTurn {
    */
   preEvents: IntraEvent[];
   intraEvents: IntraEvent[];
+  /**
+   * A part's last line only, when it's a novel text: the part's closing commands, which run after its tap (the page
+   * cleared, the BGM stopped, the fade to black), timed from it; played when the reader moves on from the line.
+   */
+  postEvents?: IntraEvent[];
   stateBefore: StageSnapshot;
   /**
    * A novel-mode line ([ノベルテキスト追加]): the page shows lines pageStart..this one (src/components/NovelPage.tsx),

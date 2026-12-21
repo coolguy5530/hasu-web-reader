@@ -22,19 +22,44 @@ function loadNovelFont() {
   });
 }
 
-export function NovelPage({ lines, revealedChars }: { lines: DialogueTurn[]; revealedChars: number }) {
+// TextMeshPro draws no quad for white space (TMP_CharacterInfo.isVisible false: char.IsWhiteSpace, zero-width space)
+const INVISIBLE = /[\s\u200B]/;
+
+/**
+ * The newest text fading in, as NovelText.SetColorTween does (5.1.0 RVA 0x43EF3B8): a linear DOTween of the rate from
+ * 0 to 1 over the text's display time, each step AnimatableText.UpdateAlpha (0x43EE634), which takes the n visible
+ * characters in text order and sets the k-th one's alpha to clamp(rate * n - k, 0, 1): one after another, each over
+ * its 1/n of the time. The whole text is laid out from the start, so the lines don't re-wrap as it comes in.
+ */
+function FadingText({ text, progress }: { text: string; progress: number }) {
+  const chars = Array.from(text);
+  const n = chars.filter((ch) => !INVISIBLE.test(ch)).length;
+  let k = 0;
+  return (
+    <>
+      {chars.map((ch, i) => {
+        if (INVISIBLE.test(ch)) return ch;
+        const alpha = Math.min(1, Math.max(0, progress * n - k++));
+        return (
+          <span key={i} style={{ opacity: alpha }}>
+            {ch}
+          </span>
+        );
+      })}
+    </>
+  );
+}
+
+/** `progress`: how far the newest text has come in, 0 to 1 (its rate) */
+export function NovelPage({ lines, progress }: { lines: DialogueTurn[]; progress: number }) {
   useEffect(loadNovelFont, []);
   return (
     <div className="novel-page" lang="ja">
       {lines.map((line, i) => {
         const newest = i === lines.length - 1;
-        // the newest types out; the rest of it is laid out but unseen, so the lines don't re-wrap as it types
-        // (AnimatableText keeps the whole text and raises each character's alpha)
-        const shown = newest ? line.textJp.slice(0, revealedChars) : line.textJp;
         return (
           <p key={line.index} className={newest ? undefined : "is-old"}>
-            {shown}
-            {shown.length < line.textJp.length && <span className="novel-unseen">{line.textJp.slice(shown.length)}</span>}
+            {newest && progress < 1 ? <FadingText text={line.textJp} progress={progress} /> : line.textJp}
           </p>
         );
       })}

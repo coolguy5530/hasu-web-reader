@@ -989,8 +989,13 @@ From the 5.1.0 code (2026-12-16):
   behind it (cuts, costumes, expressions, under a fade or not) shows only at the next `ノベル背景更新`.
 - **`ノベルテキスト追加 <text> [voice]`** (`AddNovelTextCommand`, 0x413C428): `AddTextAsync` (0x43F0384) turns the text in
   the last slot to `oldTextColor` and puts this one in the next slot, revealed over `GetDisplayTime` (0x413C2A4: the
-  command's number if any, else the voice's length, else 0.06 s a character, `SHOW_CHAR_SECOND`), each character fading in
-  over 1/n of it (`AnimatableText.UpdateAlpha`, 0x43EE634; the whole text is laid out from the start). **It waits for a tap**
+  command's number if any, else the voice's length, else 0.06 s a character, `SHOW_CHAR_SECOND`; a voice whose cue the
+  bank doesn't have has length 0, so it falls back to the characters too: `SoundManager.DoGetAudioLength` 0x4191C50 returns
+  0 when `CriAtomExAcb.GetCueInfo` fails). The characters **fade in one after another** (2026-12-20): `NovelText.SetColorTween`
+  (0x43EF3B8) is `DOTween.To(() => 0, UpdateAlpha, 1, displaySec).SetEase(Linear)`, and `AnimatableText.UpdateAlpha(rate)`
+  (0x43EE634) takes the n visible characters (`TMP_CharacterInfo.isVisible`: not white space) sorted by text index and sets
+  the k-th one's vertex alpha to `(int)(clamp(rate · n − k, 0, 1) · 255)`: each fades in linearly over its own 1/n of the
+  time, the next starting as it finishes (the whole text is laid out from the start). **It waits for a tap**
   (`IsWaitPlayEnd` true; `StoryUIWindow.OnClickNovelTapArea`, 0x417354C, completes the text, then releases the wait, so the
   commands after it, fades included, play out after the tap). Auto mode moves on after the text plus `NovelView`'s
   `WaitInterval` (table at 0x1B0278C: Normal 1 s, HighSpeed 0.5, Immediate 0.1; `GetDisplayTime` 0x43F07C0).
@@ -1001,16 +1006,29 @@ From the 5.1.0 code (2026-12-16):
 
 **In the build** (`build_scenarios.py`): each text is a line (`type: "novel"`) with `novel.pageStart` (the first line on
 its page) and `novel.revealSec`; its `durationSec` is the auto wait (`revealSec` + 1 s), and the clock moves on by it. The
-voice lengths come from `data_cache/voice_durations.json` (`scripts/voice_durations.py`, ffprobe on the store's clips;
-one clip the script names, `vo_adv_10250105_0916_m1022_01@megumi`, isn't in the store). The commands between a text and
+voice lengths come from `data_cache/voice_durations.json` (`scripts/voice_durations.py`, ffprobe on the store's clips).
+One voice the script names, `vo_adv_10250105_0916_m1022_01@megumi` (10250105 line 198, 『めぐ』), isn't in the game's bank:
+`vo_adv_10250105.acb` (the raw dump's only copy, the final R2606002 catalog's; the raw folder is shared by iOS and Android)
+has `vo_adv_10250105_0916_m1022_01@tsuzuri` for that number and no `@megumi`. The game looks the cue up by that exact name
+(`SoundManager.GetCueNameOffset`, 0x4190634, passes a name with an `@` through unchanged), finds nothing, plays no voice and
+times the text by its 4 characters (0.24 s; above). The reader does the same: the line has no voice and the build's
+missing-asset warning for it is expected (checked 2026-12-20; `@tsuzuri`'s clip isn't used in its place). The commands between a text and
 the next are that line's **lead-in** (they run after the tap): with time in it (a fade, a wait) it becomes the next
 line's `preEvents`, timed from the tap; without, the commands open the line as usual. A novel line's snapshot carries the
 frozen picture: background, camera, lighting, cast and props as of the last capture (`ノベル開始` / `ノベル背景更新`), not
 the stage changed behind it since, except a character whose motion was started with a blend (`キャラモーション再生`) with
 no time before the capture: the capture renders the next frame, 1/60 s into the 0.5 s switch blend, so the picture keeps
 her previous motion (105-ep5-part7 lines 134–146: Ceras facing front, as in the recording, not turned by `通常喋り＞体右向き`;
-the build had her turned until 2026-12-16). A part's commands after its last text (102-ep501-part1's BGM stop and fade to black)
-wait for a tap the reader has no line to hold, so they're left out. Until 2026-12-16 the build kept the texts as
+the build had her turned until 2026-12-16). A lead-in that captures twice (10250102 line 143, 10250104 line 333) shows each
+picture in turn; the line's snapshot is the last, and the earlier capture's `novel_bg` carries what it drew differently as
+`frame` (each character's place, turn and gaze). A gaze set by an angle is the game's fixed point: `SetLookAtAngle` (0x497DF88)
+stores `CalculateLookAtPostionByAngle`'s world position, 1 m along her facing then, and `OnIKPass` (0x497F184) aims at it;
+nothing else recomputes it (only `SetLookAtTarget` and `Dismiss` call it). In 10250102 line 143's lead-in Kozue's gaze is
+set before she turns from 150° to 210°, so the first capture has her eyes on that old point (-37.5° from her new facing; the
+`frame` gives the angle from where she then stands, as the reader's look-at measures it), and the script sets it again
+before the second. A part's commands after its last text (all nine novel parts: the page cleared, the BGM stopped, a wait and
+the fade to black, `ノベル終了`) run after that text's tap, as a lead-in does; they're the last line's `postEvents`, timed from
+the tap (left out until 2026-12-20, having no line to hold them). Until 2026-12-16 the build kept the texts as
 narration lines with no time between them (every line of a part at one timestamp, so `compare_story_youtube.py` couldn't
 place 105-ep5-part7) and ran each line's lead-in at its start (a white flash and a scene change while the text was up).
 
@@ -1022,17 +1040,25 @@ capture, when the stage behind is already the next picture. Cloth isn't stepped 
 lead-in's characters whose motion, expression or gaze its commands change stand still from the snapshot's load until
 those commands' time in it (`charHoldUntilRef`), so a capture shows them as far in as the game's does (until 2026-12-16
 they ran from the snapshot's load, through the lead-in's fade, so 105-ep5-part7's `キャラモーション即時再生` poses were
-captured a second past their normalized time).
-`src/components/NovelPage.tsx` draws the page: the lines `pageStart`..current, the newest white and typing out over
-`revealSec` (the reader's typewriter, character by character, not the game's per-character fade; "instant" text speed
-shows it at once), the rest grey, in the game's font (`story/novel/KleeOne-SemiBold-novel.woff2`, `scripts/export_novel_font.py`),
+captured a second past their normalized time). A gaze set by an angle doesn't count (since 2026-12-20): it turns at once
+(`OnIKPass` aims straight at its point), so there's nothing to catch part way, and in 10250102 line 143 Kozue's gaze given
+again 1.5 s in held her idle motion, started 1.5 s before, until then. A lead-in's earlier capture poses the characters its
+`frame` names (place, turn, gaze) for that drawing and puts them back to the snapshot.
+`src/components/NovelPage.tsx` draws the page: the lines `pageStart`..current, the newest white and fading in over
+`revealSec` as the game's does (character k of n at opacity `clamp(rate · n − k, 0, 1)`, the rate App's typewriter's share
+of the line, so linear in time; white space doesn't count; the reader typed the characters out until 2026-12-20; "instant"
+text speed shows it at once), the rest grey, in the game's font (`story/novel/KleeOne-SemiBold-novel.woff2`, `scripts/export_novel_font.py`),
 in units of the picture's height; on a small picture the page starts below the stage's top buttons (54 px) and is drawn
 small enough for a 10-row page to stay on the picture (a portrait phone's: 11 px instead of 12.6). The page is the game's
-picture, not a subtitle: the subtitle toggle leaves it, and a tap completes its typing either way. A lead-in
+picture, not a subtitle: the subtitle toggle leaves it, and a tap completes its fade either way. A lead-in
 plays like a part's opening when the line is reached in order (Next, auto mode): its fades, sounds, page clear and
 capture on the stage clock, the stage commands left to the line's snapshot (loaded behind the frozen picture and shown by
-the capture; the two lead-ins with two captures, in 10250102 and 10250104, show the second picture at both, the first
-under a fade-out for 1 s), then the text and voice; Next skips it to the text. The subtitles under a novel line carry
+the capture; an earlier capture of the two lead-ins that capture twice is posed by its `frame`: in 10250102 line 143 the
+fade up from black shows Kozue's eyes on the old point for 0.5 s, then the second capture turns them; 10250104 line 333's
+first is under black), then the text and voice; Next skips it to the text. On a part's last line, Next (enabled while its
+closing is to come) and auto mode (after the line's auto wait) play its `postEvents` the same way: the page cleared, the
+subtitles gone with it, the BGM stopped (at once: no `BGM停止` fade-out is played yet, #325) and the fade to black; then the part has ended (Next is off again; Prev and the
+slider still work). The subtitles under a novel line carry
 only its translation (the Japanese is on the page), and nothing for 102-ep501, which has no translation (Hasu-KO has no
 page for it, 404 on 2026-12-16, and Idol Story and Riimuda don't cover 102期); 105-ep5-part7 has Riimuda's English. An
 unvoiced novel line's reading time is the game's 0.06 s a character.

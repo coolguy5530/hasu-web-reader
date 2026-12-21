@@ -306,12 +306,16 @@ Other sessions have these. Check before starting something that overlaps.
   capture had drawn her without its mask), the recording's hair is still a little more golden ((92, 82, 78) against
   (95, 86, 83) under the novel overlay) and her white collar a little brighter ((88, 91, 84) against (70, 78, 65)).
   105-ep6-part2's 屋外夕方 matches within 3 levels, so it's specific to this scene; not looked into further.
-- **Novel mode, what's left** (#128, #129) ("Novel mode" in `docs/story-reader.md`, #98): no English for 102期 *Shades of Stars*
-  (`10250101`–`10250108`: Hasu-KO 404s, Idol Story and Riimuda don't cover it); the game fades each character in where
-  the reader types them; the commands after a part's last text (closing fade, BGM stop) are dropped, having no line to
-  hold them; two lead-ins (in `10250102` and `10250104`) capture two pictures and the reader shows the second both
-  times; `vo_adv_10250105_0916_m1022_01@megumi` isn't in the store (it has `@tsuzuri` for that number), so that line is
-  timed by its characters.
+- **Novel mode: no English for 102期** (#129) ("Novel mode" in `docs/story-reader.md`, #98, #128): no translation of *Shades
+  of Stars* (`10250101`–`10250108`: Hasu-KO 404s, Idol Story and Riimuda don't cover it).
+- **[BGM停止]'s fade-out isn't played** (#325) (2026-12-20, found with #128): 1,055 of the 1,069 `BGM停止` give a fade time
+  (2–3 s at most part ends, the novel parts' closings too); the build keeps it (`fadeSec`), but `AudioMixer.syncBgm(null)`
+  stops the music at once. Read the game's BGM stop for the curve, then fade it out.
+- **A gaze set by an angle should stay on the game's point** (#326) (2026-12-20, found with #128; "Novel mode" in
+  `docs/story-reader.md`): `SetLookAtAngle` fixes a world point and nothing recomputes it, but `storyLookAt.ts` recomputes it
+  from her current place every frame, so after a turn or move her eyes keep their angle to her body (7,279 turns or moves
+  after an angle gaze in 389 parts). Only a novel lead-in's earlier capture accounts for it (`frame`). Check against the
+  recordings before changing it everywhere.
 - **Fades on a portrait phone cover the subtitle band (ask)** (#130) (#112, 2026-12-17): the fade layer covers the whole stage.
   Since #194 (2026-12-17) a portrait phone's stage outside full screen is the 16:9 picture with no band under it, so only full
   screen's letterbox bars are covered, which is intended; #130 can likely be closed (the user's call). #124 (2026-12-17)
