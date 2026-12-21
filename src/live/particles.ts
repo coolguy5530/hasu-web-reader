@@ -244,10 +244,33 @@ export interface Particle {
   r: Float32Array; row: number;
 }
 
+/**
+ * Module values a timeline's AnimationTrack sets on a system (stageLighting.ts particleValues), by Unity's property path:
+ * [value, weight], what the weight leaves being the system's own.
+ */
+export type SimMods = Map<string, [number, number]>;
+
+/**
+ * A MinMaxCurve with the track's values in: `<prefix>.scalar` is a constant's value or the upper of two random constants,
+ * `<prefix>.minScalar` the lower (Unity's animation bindings). Curves (whose scalar multiplies them) are left as they are:
+ * none of the animated systems has one.
+ */
+function modded(c: MinMax, mods: SimMods | null, prefix: string): MinMax {
+  if (!mods || typeof c === "number" || (c.s !== 0 && c.s !== 3)) return c;
+  const hi = mods.get(`${prefix}.scalar`), lo = mods.get(`${prefix}.minScalar`);
+  if (!hi && !lo) return c;
+  const mix = (m: [number, number] | undefined, own: number) => (m ? m[0] * m[1] + own * (1 - m[1]) : own);
+  return { ...c, k: mix(hi, c.k), kmin: mix(lo, c.kmin) };
+}
+
 /** One ParticleSystem, simulated in its own space from Play() on. */
 export class SystemSim {
   readonly sys: SystemJson;
   particles: Particle[] = [];
+  /** The timeline's values for this step (VenueEffects sets them before each step), or null. */
+  mods: SimMods | null = null;
+  /** This step's curves with the mods in (step() works them out once). */
+  private cur!: { base: boolean; rate: MinMax; life: MinMax; gravity: MinMax; noise: MinMax | null; shapePos: V3 | null };
   /** seconds since Play() */
   time = 0;
   private rand: () => number;
@@ -302,7 +325,8 @@ export class SystemSim {
     this.reset();
   }
 
-  reset() {
+  /** Back to Play(); `prewarm` false skips the prewarm (a caller about to play a whole lifetime in anyway). */
+  reset(prewarm = true) {
     this.particles = [];
     this.time = 0;
     this.rand = rng(this.seed);
@@ -310,7 +334,7 @@ export class SystemSim {
     this.rateAcc = 0;
     this.bursts = this.sys.emission.bursts.map(() => 0);
     this.loops = 0;
-    if (this.sys.prewarm && this.sys.looping) {
+    if (prewarm && this.sys.prewarm && this.sys.looping) {
       // Prewarm: start as if a whole cycle had already played
       const d = this.delay;
       this.delay = 0;
@@ -354,8 +378,25 @@ export class SystemSim {
     return this.sys.looping ? frac(tau / d) : Math.min(1, tau / d);
   }
 
+  private applyMods() {
+    const s = this.sys, m = this.mods;
+    if (!m && this.cur?.base) return; // no track values: the system's own curves, worked out once
+    this.cur = {
+      base: !m,
+      rate: modded(s.emission.rate, m, "EmissionModule.rateOverTime"),
+      life: modded(s.life, m, "InitialModule.startLifetime"),
+      gravity: modded(s.gravity, m, "InitialModule.gravityModifier"),
+      noise: s.noise ? modded(s.noise.x, m, "NoiseModule.strength") : null,
+      shapePos: s.shape && m ? s.shape.pos.map((v, k) => {
+        const x = m.get(`ShapeModule.m_Position.${"xyz"[k]}`);
+        return x ? x[0] * x[1] + v * (1 - x[1]) : v;
+      }) as V3 : s.shape?.pos ?? null,
+    };
+  }
+
   step(dt: number) {
     const s = this.sys;
+    this.applyMods();
     const t0 = this.time - this.delay, t1 = t0 + dt;
     this.time += dt;
     // step and drop the dead in place (no new array per step: catching up after a seek runs thousands)
@@ -394,7 +435,7 @@ export class SystemSim {
       this.bursts = this.bursts.map(() => 0);
     }
     // rate: births where the running count crosses a whole number
-    const rate = mm(s.emission.rate, this.norm(a), this.rand());
+    const rate = mm(this.cur.rate, this.norm(a), this.rand());
     if (rate > 0) {
       const acc0 = this.rateAcc, acc1 = acc0 + rate * (end - a);
       for (let k = Math.floor(acc0) + 1; k <= acc1; k++) this.spawn(a + (k - acc0) / rate, t1);
@@ -465,7 +506,8 @@ export class SystemSim {
       // the shape's own transform, T(pos) · R(rot) · S(scale), on the position and the direction alike (a
       // flattened cone fans out wider); a box's scale is its size
       lp = mulV(this.shapeR!, [lp[0] * sh.scale[0], lp[1] * sh.scale[1], lp[2] * sh.scale[2]]);
-      lp = [lp[0] + sh.pos[0], lp[1] + sh.pos[1], lp[2] + sh.pos[2]];
+      const pos = this.cur.shapePos ?? sh.pos;
+      lp = [lp[0] + pos[0], lp[1] + pos[1], lp[2] + pos[2]];
       ld = mulV(this.shapeR!, [ld[0] * sh.scale[0], ld[1] * sh.scale[1], ld[2] * sh.scale[2]]);
     }
     const dl = Math.hypot(ld[0], ld[1], ld[2]) || 1;
@@ -496,7 +538,7 @@ export class SystemSim {
     }
     const p: Particle = {
       pos: lp, vel, anim: [0, 0, 0], total: [0, 0, 0],
-      age: 0, life: mm(s.life, t, R()), rot, angVel: ro && constant(ro.z) ? mm(ro.z, 0, r[9]) * spin : 0, spin,
+      age: 0, life: mm(this.cur.life, t, R()), rot, angVel: ro && constant(ro.z) ? mm(ro.z, 0, r[9]) * spin : 0, spin,
       size0: [size, sizeY, sizeZ], color0: color, force, r,
       row: s.uv && s.uv.anim === 1 ? (s.uv.rowMode === 1 ? Math.floor(R() * s.uv.tilesY) : s.uv.row) : 0,
     };
@@ -518,7 +560,7 @@ export class SystemSim {
     p.age += dt;
     if (p.age >= p.life - 1e-6) return;
     const a = p.age / p.life;
-    const g = mm(s.gravity, this.norm(Math.max(0, this.time - this.delay)), p.r[4]);
+    const g = mm(this.cur.gravity, this.norm(Math.max(0, this.time - this.delay)), p.r[4]);
     let fx = 0, fy = 0, fz = 0;
     if (s.force) {
       const f = s.force;
@@ -598,7 +640,7 @@ export class SystemSim {
       // shift every later draw of every system)
       const rs = frac(p.r[7] * 7919.123), ra = frac(p.r[8] * 104729.71);
       const amt = mm(nz.pos, a, ra);
-      const kx = mm(nz.x, a, rs);
+      const kx = mm(this.cur.noise ?? nz.x, a, rs);
       const ky = nz.sep ? mm(nz.y, a, rs) : kx, kz = nz.sep ? mm(nz.z, a, rs) : kx;
       const sc = mm(nz.scroll, a, 0) * this.time;
       const n = turbulence(p.pos[0] * nz.freq + sc, p.pos[1] * nz.freq, p.pos[2] * nz.freq, nz.octaves, nz.octaveMul, nz.octaveScale, NOISE_OUT);

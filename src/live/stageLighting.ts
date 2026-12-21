@@ -71,10 +71,22 @@ export interface ProbeTrack {
   clips: [number, number, number | number[], number, number, number, number][];
 }
 
+/**
+ * A timeline AnimationTrack on a venue ParticleSystem's module values (export_live_lighting.py "particles"; The Buds'
+ * `pt_Snow/Particle Snow`). Clips: [start, end, mixIn, mixOut, holdFrom, holdTo, {property path: value or samples
+ * every 1/30 s from start}], seconds.
+ */
+export interface ParticleTrack {
+  path: string;
+  clips: [number, number, number, number, number, number, Record<string, number | number[]>][];
+}
+
 export interface RenderersJson {
   format: string;
   textures: Record<string, string>;
-  timelines: Record<string, { tracks: RendererTrack[]; probes?: ProbeTrack[]; activations?: ActivationJson[]; standIn?: string }>;
+  timelines: Record<string, {
+    tracks: RendererTrack[]; probes?: ProbeTrack[]; activations?: ActivationJson[]; particles?: ParticleTrack[]; standIn?: string;
+  }>;
   /** The timeline whose venue lighting segments without their own use (export_live_lighting.py --fallback). */
   fallback?: string;
 }
@@ -1527,6 +1539,51 @@ export class StageLighting {
     return out;
   }
 
+  private particleTracks = new Map<string, { path: string; props: Map<string, ProbeTrack> }[]>();
+
+  /** The venue particle systems some timeline's tracks animate, below the scene's root object (see particleValues). */
+  particlePaths(): Set<string> {
+    const out = new Set<string>();
+    for (const { particles } of Object.values(this.data.timelines)) {
+      for (const tr of particles ?? []) out.add(tr.path.slice(tr.path.indexOf("/") + 1));
+    }
+    return out;
+  }
+
+  /**
+   * The module values the active segment's tracks set on a venue particle system at video time t, by Unity's property
+   * path ("EmissionModule.rateOverTime.scalar", ...): [value, weight] (what the weight leaves is the system's own
+   * value), or null where none does. `path` is below the scene's root object, as the venue particles name their
+   * systems (export_live_effects.py --venue); a fallback segment's tracks apply, being the venue's.
+   */
+  particleValues(path: string, t: number): Map<string, [number, number]> | null {
+    const src = this.source(t);
+    if (!src) return null;
+    let tracks = this.particleTracks.get(src.timeline);
+    if (!tracks) {
+      tracks = (this.data.timelines[src.timeline]?.particles ?? []).map((tr) => {
+        const props = new Map<string, ProbeTrack>();
+        for (const c of tr.clips) {
+          for (const [k, v] of Object.entries(c[6])) {
+            if (!props.has(k)) props.set(k, { path: tr.path, clips: [] });
+            props.get(k)!.clips.push([c[0], c[1], v, c[2], c[3], c[4], c[5]]);
+          }
+        }
+        return { path: tr.path.slice(tr.path.indexOf("/") + 1), props };
+      });
+      this.particleTracks.set(src.timeline, tracks);
+    }
+    let out: Map<string, [number, number]> | null = null;
+    for (const tr of tracks) {
+      if (tr.path !== path) continue;
+      for (const [k, track] of tr.props) {
+        const m = clipMix(track, src.local);
+        if (m) (out ??= new Map()).set(k, m);
+      }
+    }
+    return out;
+  }
+
   /**
    * The file (under the live folder) of the texture the active segment's renderer tracks put in `property` on the
    * object at `path` at video time t, or null where none does (venueScreens.ts' stop-movie image).
@@ -1679,6 +1736,15 @@ function mixFloat(va: number | undefined, vb: number | undefined, w: number): nu
  * probe's own value. null = no clip in force.
  */
 export function probeIntensity(track: ProbeTrack, t: number, own: number): number | null {
+  const m = clipMix(track, t);
+  return m && m[0] * m[1] + own * (1 - m[1]);
+}
+
+/**
+ * An AnimationTrack's value at segment time t mixed from its clips in force, with how much of it the clips give (the
+ * rest stays the object's own value), or null where no clip is in force (see probeIntensity).
+ */
+function clipMix(track: ProbeTrack, t: number): [number, number] | null {
   let wSum = 0, vSum = 0;
   for (const [s, e, value, inSpan, outSpan, holdFrom, holdTo] of track.clips) {
     if (t < holdFrom || t >= holdTo) continue; // IntervalTree: start <= t < end
@@ -1699,8 +1765,7 @@ export function probeIntensity(track: ProbeTrack, t: number, own: number): numbe
   if (wSum <= 1e-5) return null;
   // NormalizeMixer leaves a total above 1 as it is; in these lives that's only abutting clips a few
   // microseconds apart (float noise in the clip times), where the weighted mean is the sensible value
-  const out = Math.min(1, wSum);
-  return (vSum / wSum) * out + own * (1 - out);
+  return [vSum / wSum, Math.min(1, wSum)];
 }
 
 const PROBE_RATE = 30; // export_live_lighting.py PROBE_RATE

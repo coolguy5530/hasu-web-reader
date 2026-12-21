@@ -1630,7 +1630,7 @@ export const ASSET_VERSIONS: Record<string, string> = {
   "live/fes-20251031/renderers": "4fbb413c",
   "live/fes-20251031/screens": "e14f431d",
   "live/fes-20251031/sub": "fd68184a",
-  "live/fes-20251228": "a42e57e6",
+  "live/fes-20251228": "88a62839",
   "live/fes-20251228/audience": "ba04315b",
   "live/fes-20251228/dmx": "6cbc6713",
   "live/fes-20251228/effects": "07a8fdc3",

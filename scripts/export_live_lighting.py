@@ -62,6 +62,13 @@ BGP's Curtain_Yaezaki/Sc_bg038_ShadowWall and Sc_bg039_props/Densyoku_Flower, Th
                    3 LeaveAsIs), "window": [start, end | null] (the span the sub-timeline plays in)}]
 The DMX fixtures' parts under such a path are also in dmx.json's activations (export_live_dmx.py).
 
+A timeline's "particles" are its plain AnimationTracks on a venue ParticleSystem's module values, bound by name (The
+Buds' `pt_Snow/Particle Snow`: its emission rate, start lifetime, gravity, noise strength and speed modifier per song):
+  "particles": [{"path", "clips": [[start, end, mixIn, mixOut, holdFrom, holdTo, {property path: value or samples
+                 every 1/30 s from start}]]}]
+with the probes' timing (mixes, holds), properties named as Unity's animation bindings name them
+("EmissionModule.rateOverTime.scalar", ...; "minScalar" the lower of two random constants).
+
 Usage (main checkout's uv environment):
   uv run python -I scripts/export_live_lighting.py public/assets/live/fes-20260330
 The dump is untrusted input: always run with `python -I`.
@@ -296,51 +303,124 @@ class TimelineReader:
                                        inf.read_typetree()["m_ClipBindingConstant"]["genericBindings"]):
                 self.notes.append(f"{tt.get('m_Name')}: probe keys recorded on the track (infinite clip), not read")
             return None
-        clips.sort(key=lambda k: k["start"])
-        # Extrapolation.CalculateExtrapolationTimes: a clip holds after itself up to the nearest later start
-        # (0 if another clip overlaps its end; the last holds on); the first holds back to 0, a later one back
-        # to the nearest earlier end unless that clip holds forward (or it overlaps an earlier clip)
-        time_eps = 1e-14  # TimeUtility.kTimeEpsilon
-        eps = time_eps * 1000  # Extrapolation.kMinExtrapolationTime
-        for i, a in enumerate(clips):
-            post = math.inf
-            for j, b in enumerate(clips):
-                if i == j:
-                    continue
-                d = b["start"] - a["end"]
-                if d >= -time_eps and d < post:
-                    post = d
-                if b["start"] <= a["end"] < b["end"]:
-                    post = 0.0
-            a["postTime"] = 0.0 if post <= eps else post
-        clips[0]["preTime"] = max(0.0, clips[0]["start"])
-        for i in range(1, len(clips)):
-            pre, prev = 0.0, -1
-            for j in range(i):
-                if clips[j]["end"] > clips[i]["start"]:
-                    pre, prev = 0.0, -1
-                    break
-                gap = clips[i]["start"] - clips[j]["end"]
-                if prev == -1 or gap < pre:
-                    pre, prev = gap, j
-            if prev >= 0 and clips[prev]["post"] != 0:
-                pre = 0.0
-            clips[i]["preTime"] = 0.0 if pre <= eps else pre
-        out = []
-        for k in clips:
-            # e stays the clip's own end (its mix-out is measured from it); the sub-timeline's window
-            # [begin, end] cuts the clip through holdFrom / holdTo
-            s, e = offset + k["start"], offset + k["end"]
-            # any extrapolation mode holds a constant clip's value; mode None = no hold
-            hold_from = max(begin, s - k["preTime"] if k["pre"] else s)
-            hold_to = min(e + k["postTime"] if k["post"] else e, end)
-            if hold_from >= hold_to:
-                continue  # not in force anywhere in the sub-timeline's window
-            value = k["value"] if isinstance(k["value"], list) else r6(k["value"])
-            out.append([r6(s), r6(e), value, r6(k["mixIn"]), r6(k["mixOut"]), r6(hold_from), r6(hold_to)])
+        out = [[s0, s1, v if isinstance(v, list) else r6(v), mi, mo, h0, h1]
+               for (s0, s1, mi, mo, h0, h1), v in hold_spans(clips, offset, begin, end)]
         return {"path": tt.get("m_Name"), "clips": out} if out else None
 
 
+    def export_particle_track(self, o, tt: dict, offset: float, begin: float, end: float) -> dict | None:
+        """A plain AnimationTrack on a venue ParticleSystem's module values (The Buds' `pt_Snow/Particle Snow`, see
+        "particles" in the module doc), bound by name like the probe tracks. Bindings on the object's other
+        components (its MagicaWindTargetParticle) are reported, not read."""
+        if self.script(o) != "AnimationTrack" or tt.get("m_Name", "").startswith("Root/"):
+            return None
+        clips = []
+        for c in tt.get("m_Clips", []):
+            asset = self.get(c["m_Asset"])
+            clip = self.get(asset.read_typetree().get("m_Clip")) if asset else None
+            if clip is None:
+                continue
+            ct = clip.read_typetree()
+            bindings = ct["m_ClipBindingConstant"]["genericBindings"]
+            if not any(b["typeID"] == PARTICLE_TYPE_ID for b in bindings):
+                continue
+            if any(b["typeID"] == 4 for b in bindings):  # a Transform binding takes several curves: values[k] would slip
+                self.notes.append(f"{tt.get('m_Name')}: a particle clip also binds a Transform, skipped")
+                continue
+            times, values, _ = UA.decode_clip(ct)
+            props = {}
+            for k, b in enumerate(bindings):
+                name = PARTICLE_PROPS.get(b["attribute"])
+                if b["typeID"] != PARTICLE_TYPE_ID or b["path"] != 0 or name is None:
+                    self.notes.append(f"{tt.get('m_Name')}: binding typeID {b['typeID']} attribute {b['attribute']} not read")
+                    continue
+                v = values[k]
+                if float(v.max() - v.min()) <= 1e-6:
+                    props[name] = r6(v[0])
+                    continue
+                # sampled every 1/30 s of timeline time from the clip's start to its end, as the probes' fades
+                n = max(2, int(math.ceil(c["m_Duration"] * PROBE_RATE)) + 1)
+                local = np.minimum(np.arange(n) / PROBE_RATE, c["m_Duration"]) * c.get("m_TimeScale", 1.0) + c.get("m_ClipIn", 0.0)
+                t0, t1 = float(times[0]), float(times[-1])
+                if ct["m_MuscleClip"].get("m_LoopTime") and t1 > t0:
+                    local = t0 + np.mod(local - t0, t1 - t0)
+                props[name] = [r6(x) for x in np.interp(local, times, v)]
+            if {c.get("m_PreExtrapolationMode", 0), c.get("m_PostExtrapolationMode", 0)} - {0, 1}:
+                self.notes.append(f"{tt.get('m_Name')}: a particle clip loops outside itself; held instead")
+            for side in ("m_MixInCurve", "m_MixOutCurve"):
+                keys = (c.get(side) or {}).get("m_Curve") or []
+                if len(keys) >= 2 and not default_mix_curve(keys, side == "m_MixInCurve"):
+                    self.notes.append(f"{tt.get('m_Name')}: custom {side[2:]}, mixed with the default EaseInOut")
+            blend_in, blend_out = c.get("m_BlendInDuration", -1.0), c.get("m_BlendOutDuration", -1.0)
+            clips.append({
+                "start": c["m_Start"], "end": c["m_Start"] + c["m_Duration"], "value": props,
+                "mixIn": blend_in if blend_in > 0 else max(c.get("m_EaseInDuration", 0.0), 0.0),
+                "mixOut": blend_out if blend_out > 0 else max(c.get("m_EaseOutDuration", 0.0), 0.0),
+                "pre": c.get("m_PreExtrapolationMode", 0), "post": c.get("m_PostExtrapolationMode", 0)})
+        if not clips:
+            inf = self.get(tt.get("m_InfiniteClip") or {})
+            if inf is not None and any(b["typeID"] == PARTICLE_TYPE_ID for b in
+                                       inf.read_typetree()["m_ClipBindingConstant"]["genericBindings"]):
+                self.notes.append(f"{tt.get('m_Name')}: particle keys recorded on the track (infinite clip), not read")
+            return None
+        out = [[s0, s1, mi, mo, h0, h1, v] for (s0, s1, mi, mo, h0, h1), v in hold_spans(clips, offset, begin, end)]
+        return {"path": tt.get("m_Name"), "clips": out} if out else None
+
+def hold_spans(clips: list[dict], offset: float, begin: float, end: float) -> list[tuple[list[float], object]]:
+    """Each clip's [start, end, mixIn, mixOut, holdFrom, holdTo] in segment time, with its "value", for AnimationTrack
+    clips given as {"start", "end", "value", "mixIn", "mixOut", "pre", "post"} in track time. Extrapolation as
+    Timeline 1.7.7's Extrapolation.CalculateExtrapolationTimes: a clip holds after itself up to the nearest later start
+    (0 if another clip overlaps its end; the last holds on); the first holds back to 0, a later one back to the
+    nearest earlier end unless that clip holds forward (or it overlaps an earlier clip). The sub-timeline's window
+    [begin, end] cuts the holds; a clip in force nowhere in it is dropped."""
+    clips = sorted(clips, key=lambda k: k["start"])
+    time_eps = 1e-14  # TimeUtility.kTimeEpsilon
+    eps = time_eps * 1000  # Extrapolation.kMinExtrapolationTime
+    for i, a in enumerate(clips):
+        post = math.inf
+        for j, b in enumerate(clips):
+            if i == j:
+                continue
+            d = b["start"] - a["end"]
+            if d >= -time_eps and d < post:
+                post = d
+            if b["start"] <= a["end"] < b["end"]:
+                post = 0.0
+        a["postTime"] = 0.0 if post <= eps else post
+    if clips:
+        clips[0]["preTime"] = max(0.0, clips[0]["start"])
+    for i in range(1, len(clips)):
+        pre, prev = 0.0, -1
+        for j in range(i):
+            if clips[j]["end"] > clips[i]["start"]:
+                pre, prev = 0.0, -1
+                break
+            gap = clips[i]["start"] - clips[j]["end"]
+            if prev == -1 or gap < pre:
+                pre, prev = gap, j
+        if prev >= 0 and clips[prev]["post"] != 0:
+            pre = 0.0
+        clips[i]["preTime"] = 0.0 if pre <= eps else pre
+    out = []
+    for k in clips:
+        # e stays the clip's own end (its mix-out is measured from it); the window cuts the clip through the holds
+        s0, e = offset + k["start"], offset + k["end"]
+        # any extrapolation mode holds a constant clip's value; mode None = no hold
+        hold_from = max(begin, s0 - k["preTime"] if k["pre"] else s0)
+        hold_to = min(e + k["postTime"] if k["post"] else e, end)
+        if hold_from >= hold_to:
+            continue  # not in force anywhere in the sub-timeline's window
+        out.append(([r6(s0), r6(e), r6(k["mixIn"]), r6(k["mixOut"]), r6(hold_from), r6(hold_to)], k["value"]))
+    return out
+
+
+PARTICLE_TYPE_ID = 198  # ParticleSystem
+# the module values the snow's tracks animate, by the generic binding's attribute (CRC32 of the property path).
+# VelocityModule.speedModifier is exported but not played (particles.ts has no speed modifier yet).
+PARTICLE_PROPS = {zlib.crc32(n.encode()): n for n in (
+    "EmissionModule.rateOverTime.scalar", "InitialModule.startLifetime.scalar", "InitialModule.startLifetime.minScalar",
+    "InitialModule.gravityModifier.scalar", "InitialModule.gravityModifier.minScalar", "NoiseModule.strength.scalar",
+    "VelocityModule.speedModifier.scalar", "ShapeModule.m_Position.x", "ShapeModule.m_Position.y", "ShapeModule.m_Position.z")}
 PROBE_TYPE_ID = 215  # ReflectionProbe
 PROBE_RATE = 30.0  # samples per second of a probe clip that fades within itself
 PROBE_INTENSITY = zlib.crc32(b"m_IntensityMultiplier")  # generic binding attribute = CRC32 of the property path
@@ -380,7 +460,7 @@ def export_activation(tt: dict, offset: float, begin: float, end: float) -> dict
 def export_timeline(index: UA.BundleIndex, container: str, textures: dict) -> dict:
     env, _ = index.load_closure(container)
     rd = TimelineReader(env)
-    tracks, probes, activations = [], [], []
+    tracks, probes, activations, particles = [], [], [], []
     bound = prefab_bound(env, rd)
     for (tl_tt, offset, end), begin in zip(rd.sub_timelines(), rd.begins):
         for o, tt in rd.tracks(tl_tt):
@@ -394,6 +474,9 @@ def export_timeline(index: UA.BundleIndex, container: str, textures: dict) -> di
             p = rd.export_probe_track(o, tt, offset, begin, end)
             if p:
                 probes.append(p)
+            q = rd.export_particle_track(o, tt, offset, begin, end)
+            if q:
+                particles.append(q)
     textures.update(rd.textures)
     for n in dict.fromkeys(rd.notes):
         print(f"  {container}: {n}")
@@ -402,6 +485,8 @@ def export_timeline(index: UA.BundleIndex, container: str, textures: dict) -> di
         out["probes"] = probes
     if activations:
         out["activations"] = activations
+    if particles:
+        out["particles"] = particles
     return out
 
 
