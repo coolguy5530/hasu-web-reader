@@ -355,6 +355,12 @@ function stageMaterial(def: MaterialDef, caustics = false): THREE.MeshBasicMater
   // Brightness/Add's program premultiplies its texture's alpha (as the effects' copy of it, MvEffects): a light shaft's
   // texture is its colour everywhere and the shaft in its alpha (0344's tex_BG_A_stage_03), a solid panel without it
   const premultiply = /\/Brightness\/Add$/.test(def.shader);
+  if (premultiply && !custom) {
+    // the premultiplied colour adds One / One (three's AdditiveBlending would weigh it by alpha again)
+    m.blending = THREE.CustomBlending;
+    m.blendSrc = THREE.OneFactor;
+    m.blendDst = THREE.OneFactor;
+  }
   m.onBeforeCompile = function (this: THREE.Material, shader) {
     Object.assign(shader.uniforms, stageLight, { sekaiIntensity: this.userData.intensity });
     if (caustic) {

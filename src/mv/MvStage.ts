@@ -493,7 +493,9 @@ export class MvStage implements PreviewSource {
   private dancerAnchor(position: number, name: string): THREE.Object3D | null {
     const s = this.slots.find((x) => x.position === position);
     const p = s?.performer, rig = s?.rig;
-    if (!s || !p || !rig || !p.model.visible) return null;
+    // hidden by the viewer: no effects on her; hidden by the MV (meshOff) her effects play on, as the game's
+    // CharacterMeshOff turns off only her renderers
+    if (!s || !p || !rig || this.hidden.has(position)) return null;
     if (!name) return p.model;
     if (name === "Position" || name === "PositionOffset") return s.frames ? (name === "Position" ? s.frames.position : s.frames.offset) : null;
     const node = name.split("/").reverse().map((n) => PJSK_NODE[n]).find(Boolean);
@@ -604,7 +606,8 @@ export class MvStage implements PreviewSource {
       // the focus distance, for the depth of field (none where the clip has none)
       const track = this.cameraTrack(t);
       const focus = applyMvCamera(this.camera, track, this.cameras, t);
-      this.camera.position.y += this.rigOffset(track === this.meta.camera.track ? "main" : "sub", t);
+      // (no clip at t leaves the camera as it was: its offset is in it already)
+      if (focus !== null) this.camera.position.y += this.rigOffset(track === this.meta.camera.track ? "main" : "sub", t);
       if (focus !== null && Number.isFinite(focus)) this.camera.userData.focusM = focus;
       else delete this.camera.userData.focusM;
     } else {

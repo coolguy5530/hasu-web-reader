@@ -150,6 +150,7 @@ export class CameraAdjustment {
       if (n < 0) return 0;
       const h = height(n);
       if (h === null) return 0;
+      // (by index, as the game's: with target == secondTarget both take secondDefaultHeight)
       const d = second === n && dflt2 !== 0 ? dflt2 : dflt;
       return h * (heel(n) + ADJUSTMENT_HEIGHT) - d * (defaultHeel(n) + ADJUSTMENT_HEIGHT);
     };

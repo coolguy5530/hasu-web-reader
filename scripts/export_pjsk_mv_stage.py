@@ -183,10 +183,12 @@ def curve_channels(ct: dict) -> list[dict]:
             for _ in range(n):
                 idx, v = struct.unpack_from("<i", raw, off)[0], struct.unpack_from("<i", raw, off + 16)[0]
                 off += 20
-                if sc["curveCount"] <= idx < sc["curveCount"] + nd and t > -1e30:
+                if sc["curveCount"] <= idx < sc["curveCount"] + nd:
                     disc.setdefault(idx - sc["curveCount"], []).append((t, v))
         for k in range(nd):
+            # the leading -FLT_MAX key dropped, as for the floats, unless it's the only one (an int held throughout)
             keys = sorted(disc.get(k, [(0.0, 0)]))
+            keys = [(max(t, 0.0), v) for t, v in keys if t > -1e30] or [(0.0, keys[-1][1])]
             out.append({"times": [r6(t) for t, _ in keys], "values": [v for _, v in keys], "interpolation": "step"})
     return out
 
@@ -593,9 +595,19 @@ class MvStageExporter(StageExporter):
                         return sid, f"material.{name}_ST.{'xyzw'[comp]}"
             return f"{track}: a material property not on the renderer's materials"
         if ty == BEHAVIOUR:
+            # the component the binding names (its script class): a node can carry several (LookAtAxis beside a
+            # ShaderProperty), and only the controllers' and monitors' own switches are `behaviourEnabled`
             if a == M_ENABLED:
+                if cls and cls not in ("ShaderProperty", "ShaderPropertyGroup", "LiveMonitor"):
+                    return sid, f"{cls}.enabled"
                 return sid, "behaviourEnabled"
             for mb in self.node_behaviours.get(sid, []):
+                if cls:
+                    try:
+                        if mb.read().m_Script.read().m_ClassName != cls:
+                            continue
+                    except Exception:  # noqa: BLE001
+                        pass
                 tt = mb.read_typetree()
                 name = typetree_field_names(tt).get(a)
                 if name:
