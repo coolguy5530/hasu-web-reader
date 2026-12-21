@@ -51,6 +51,8 @@ def load(p: Path) -> dict:
 def venue_class(m: dict) -> str:
     e = m.get("extras") or {}
     s = e.get("unityShader", "") or ""
+    if s == "Shader Graphs/RS_Fixture2504":  # opaque fixture bodies, flagged additive by exports before 2026-12-20
+        return "ported (fixture body)"
     if e.get("additive"):
         return "dmx" if any(d in s for d in DMX) else "hidden (show light)"
     if LIGHTBAKE.search(s) and (e.get("unity") or {}).get("floats"):
