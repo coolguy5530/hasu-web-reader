@@ -2753,11 +2753,19 @@ copy a link. Linked from the front page's footer.
   same day): Page Up / Page Down (5 cm, Shift 25 cm) or, with Move on, the lift handle, a round
   knob with up and down chevrons on a rod standing on a disc on the floor beside her (the camera's right of her, 0.6 m out, pulled
   in to stay on a phone's screen, 40 px on screen, and along its rod to stay between 90 px from the top and 120 px from
-  the bottom; a mouse gets an up-and-down cursor over it). At the rod's foot a second knob, four arrows, slides her
+  the bottom (or the turning ring's radius above the play bar and tabs, if that's more); a mouse gets an up-and-down cursor over it). At the rod's foot a second knob, four arrows, slides her
   over the floor as dragging her does (added 2026-12-18 at the user's ask, for when she's hard to grab: a close shot,
   behind someone; Unity's and Blender's move gizmos have the same, a handle for the floor's plane beside the axis arrows,
   where Cleista only drags the body); it climbs the rod where the floor is off the bottom of the screen, with the lift
-  knob kept 56 px above it, and a mouse gets a four-way cursor (on her too, and a flat looped arrow over the ring, the
+  knob kept 72 px above it. Round it a turning ring (added 2026-12-20 at the user's ask: lifted onto a staircase with
+  the camera level with her feet, the floor ring went edge-on and couldn't be caught): it faces the camera, so it's
+  always a full circle (96 px across, caught 32–56 px from the knob's middle), and a drag round it turns her by the
+  angle it sweeps on screen round the knob, clockwise on screen turning her clockwise as seen from above. That's the
+  view-facing rotate ring Unity's and Blender's gizmos have and Blender's R, which measures the turn on screen round
+  the pivot (from memory: the docs couldn't be read that day; Cleista, read in its `cast-pointer.js`, only has the
+  floor ring, its camera mostly looking down and its people never lifted). Checked at phone size with her lifted 1 m:
+  a quarter turn round it turned her −90.0° without moving her, and the knob inside still slides her. The 72 px leave
+  room for the ring under the lift knob, and a mouse gets a four-way cursor (on her too, and a flat looped arrow over the ring, the
   level loop of Lucide's `rotate-3d` icon, the user's pick over Material's "360", as an SVG cursor since CSS has no
   turning one; added 2026-12-18 at the user's ask). The rod keeps clear of what covers the stage's right
   (the rail, an open window) and comes in over her where outside the ring would be off the screen. A chevron fades where she can't go on (down at the floor, the
