@@ -20,7 +20,10 @@ import { qrot, scaleBody, toGltfT, type HumanoidSolver } from "../live/humanoid"
 import { IdolCamera, IdolCameraInput } from "../live/idolCamera";
 import { Performance, releaseLive, type LiveInfo } from "./performance";
 import { SelectionOutline } from "./selectionOutline";
-import { disposeRoom, loadRoom, loadStorySet, storySet } from "./room";
+import { concertStage, disposeRoom, loadConcertStage, loadRoom, loadStorySet, storySet } from "./room";
+import { LiveSetting, type Dancer, type LiveCamera } from "./liveSetting";
+import type { LiveVenue } from "../live/liveVenue";
+import type { MemberMaterialSlot } from "../live/memberToon";
 import { groupBox, lineUpPlaces } from "./group";
 import type { LiveSong } from "../live/setlist";
 import { DEFAULT_LIGHT, applyLight, lightPreset, shadeMaterials, type LightId } from "./lightPresets";
@@ -58,6 +61,8 @@ const CLOTH_STEP_S = 1 / 60;
 const SCRUB_HOLD_MS = 200;
 const MATTE_BLACK = new THREE.Color("#000000");
 const MATTE_WHITE = new THREE.Color("#ffffff");
+/** Behind the live's venue: the choreo viewer's background (LiveStage). */
+const VENUE_BACKGROUND = new THREE.Color("#10131b");
 /** The transparent background's checkerboard (as image editors show see-through): squares this many CSS px, these shades. */
 const CHECKER_PX = 10;
 const CHECKER = ["#ffffff", "#d9dde3"];
@@ -93,6 +98,8 @@ interface Shown {
   model: THREE.Object3D;
   av: AvatarJson;
   looks: LookMesh[];
+  /** The game materials' Unity slots, for the live venue's avatar tracks (liveSetting.ts). */
+  slots: MemberMaterialSlot[];
   face: FaceRig | null;
   faceJson: FaceJson | null;
   copyFaceBones: (() => void) | null;
@@ -359,8 +366,25 @@ export class CharacterStage {
    * and drags' sums are done in it (toGround).
    */
   private ground = new THREE.Group();
-  /** A With×MEETS room around the members (setRoom), on the ground with them; the page drops the picture meanwhile. */
-  private room: { id: string; scene: THREE.Object3D } | null = null;
+  /**
+   * A With×MEETS room around the members (setRoom), on the ground with them; the page drops the picture meanwhile. A
+   * concert stage's (concertStage) is a still LiveVenue (`venue`).
+   */
+  private room: { id: string; scene: THREE.Object3D; venue: LiveVenue | null } | null = null;
+  /**
+   * A performance's own setting (liveSetting.ts): the live's venue behind it (setLiveStage, while one plays) and the
+   * stream's camera as the view (setLiveCamera).
+   */
+  private setting: LiveSetting;
+  private liveStageWanted = false;
+  private liveCam: LiveCamera | null = null;
+  private fovBeforeLiveCam = 0;
+  /** A performance played at the last step (its end leaves the live camera). */
+  private hadPerf = false;
+  /** This frame's members dancing the live, for the setting's lookups (made once per frame). */
+  private dancerList: Dancer[] | null = null;
+  /** The live camera was turned off (a shot, an angle, the fan cam, the performance over) or on. */
+  onLiveCamera: ((mode: LiveCamera | null) => void) | null = null;
   private roomToken = 0;
   private floorSet: Floor = { ...LEVEL_FLOOR };
   /** The grid shows for a moment after the floor is moved, to set it by (ms, performance.now()). */
@@ -436,6 +460,12 @@ export class CharacterStage {
     this.scene.background = this.plainColor;
     this.setTint(null);
 
+    this.setting = new LiveSetting({
+      renderer: this.renderer, scene: this.scene, ground: this.ground, loader: this.loader, camera: this.camera,
+      invalidate: () => (this.dirty = true),
+      dancers: () => (this.dancerList ??= this.dancers()),
+    });
+
     this.controls = new OrbitControls(this.camera, canvas);
     this.idolInput = new IdolCameraInput(canvas, () => (this.fanCamOn ? this.idolCam : null), () => (this.dirty = true));
     this.controls.enableDamping = true;
@@ -485,6 +515,7 @@ export class CharacterStage {
     (this.backdrop.material as THREE.Material).dispose();
     this.outline?.dispose();
     if (this.room) disposeRoom(this.room.scene);
+    this.setting.dispose();
     this.kit.dispose();
     this.ktx2.dispose();
     this.renderer.dispose();
@@ -910,6 +941,7 @@ export class CharacterStage {
     const bg = this.scene.background;
     try {
       this.ring.visible = false;
+      this.setting.root.visible = false;
       r.setPixelRatio(1);
       r.setSize(size, size, false);
       this.backdrop.visible = false;
@@ -926,6 +958,7 @@ export class CharacterStage {
     } finally {
       this.backdrop.visible = backdrop;
       this.ring.visible = ring;
+      this.setting.root.visible = true;
       this.scene.background = bg;
       r.setPixelRatio(prevRatio);
       r.setSize(prevSize.x, prevSize.y, false);
@@ -948,6 +981,7 @@ export class CharacterStage {
    */
   frame(shot: Shot, angle: Angle | null = null) {
     if (this.fanCamOn) this.setFanCam(false);
+    if (this.liveCam) this.setLiveCamera(null);
     this.framed = { shot, angle };
     const s = this.current;
     if (!s) return;
@@ -1053,6 +1087,7 @@ export class CharacterStage {
    */
   setFanCam(on: boolean) {
     if (on === this.fanCamOn) return;
+    if (on && this.liveCam) this.setLiveCamera(null);
     this.fanCamOn = on;
     this.idolCam.reset(); // SetTargetIdol: the default framing
     this.idolInput.enabled = on;
@@ -1144,6 +1179,7 @@ export class CharacterStage {
   }
 
   setView(v: CameraView) {
+    if (this.liveCam) this.setLiveCamera(null);
     this.framed = null;
     this.controls.target.fromArray(v.target);
     this.camera.position.fromArray(v.position);
@@ -1224,8 +1260,9 @@ export class CharacterStage {
   }
 
   /** Draw the frame as it is, without moving the clock (pictures). `matte`: over plain black or white. */
-  renderOnce(opts?: { matte?: "black" | "white" }) {
+  renderOnce(opts?: { matte?: "black" | "white"; suppressBloom?: boolean }) {
     this.matte = opts?.matte ?? null;
+    this.noBloom = !!opts?.suppressBloom;
     const ring = this.ring.visible;
     this.ring.visible = false; // pictures are of her, not the controls
     this.picture = true;
@@ -1233,10 +1270,13 @@ export class CharacterStage {
       this.draw();
     } finally {
       this.matte = null;
+      this.noBloom = false;
       this.picture = false;
       this.ring.visible = ring;
     }
   }
+  /** A picture drawn in tiles: no bloom, whose edges would seam (captureStagePng's suppressBloom). */
+  private noBloom = false;
 
   // ---------------------------------------------------------------- where she stands
 
@@ -1393,12 +1433,14 @@ export class CharacterStage {
     if (!id || this.room) return true;
     try {
       const set = storySet(id);
-      const scene = set ? await loadStorySet(this.loader, set) : await loadRoom(this.loader, id);
+      const scene = set ? await loadStorySet(this.loader, set)
+        : concertStage(id) ? await loadConcertStage(id, (parent, index, hooks) => this.setting.makeVenue(index, null, parent, hooks))
+        : await loadRoom(this.loader, id);
       if (token !== this.roomToken || this.disposed) {
         disposeRoom(scene);
         return false;
       }
-      this.room = { id, scene };
+      this.room = { id, scene, venue: (scene.userData.venue as LiveVenue | undefined) ?? null };
       this.ground.add(scene);
       this.dirty = true;
       return true;
@@ -2063,7 +2105,7 @@ export class CharacterStage {
         const nodes = av.nodes.map((n) => byName(n.name));
         const sub = { move: (av.subBones?.move ?? []).map(byName), rotate: (av.subBones?.rotate ?? []).map(byName) };
         const shown: Shown = {
-          key, cid: characterOf(built.faceCostume), model, av, looks: built.looks,
+          key, cid: characterOf(built.faceCostume), model, av, looks: built.looks, slots: built.slots,
           face: built.face ? new FaceRig(built.face, model) : null, faceJson: built.face,
           copyFaceBones: built.copyFaceBones,
           // set up at rest, before any motion (it records the rest pose)
@@ -2242,7 +2284,7 @@ export class CharacterStage {
     const frameS = (now - this.last) / 1000;
     const dt = Math.min(0.1, frameS);
     this.last = now;
-    if (!this.fanCamOn && this.controls.update()) this.dirty = true;
+    if (!this.fanCamOn && !this.liveCam && this.controls.update()) this.dirty = true;
     const s = this.current;
     // each member's clock runs on its own (a performance's on the live's audio); the play bar shows the clock member's
     const steps = new Map<Actor, number>();
@@ -2285,7 +2327,9 @@ export class CharacterStage {
       if (!scrubbing) a.seeked = false;
     }
     if (this.fanCamOn && s) this.fanCamStep(s, dt); // on this frame's pose
+    const again = this.stepSetting(dt);
     this.draw();
+    if (again) this.dirty = true; // a catch-up after a seek, sparkles, a probe capture held back
     const a = this.sel;
     if (a.absent !== a.absentReported) {
       a.absentReported = a.absent;
@@ -2395,19 +2439,31 @@ export class CharacterStage {
     if (this.lifter.visible) this.placeLifter();
     this.handles?.update(this.picture || !s?.model.visible);
     const backdrop = this.backdrop.visible;
+    // the live's venue (or a concert stage's room) is drawn as the choreo viewer draws it, over its background colour
+    const venue = this.setting.venueShown ? null : this.room?.venue ?? null;
+    const live = this.setting.venueShown || !!venue;
     if (this.matte) {
-      // a see-through picture is of the members alone: no picture, no room
+      // a see-through picture is of the members alone: no picture, no room, no venue
       this.scene.background = this.matte === "black" ? MATTE_BLACK : MATTE_WHITE;
       this.backdrop.visible = false;
       if (this.room) this.room.scene.visible = false;
+      this.setting.root.visible = false;
+    } else if (this.setting.venueShown) {
+      this.backdrop.visible = false;
+      this.scene.background = VENUE_BACKGROUND;
     } else if (backdrop) this.placeBackdrop();
     else if (this.checkered) this.scene.background = this.checkerboard();
     try {
-      this.renderer.render(this.scene, this.camera);
+      if (live && !this.matte) this.setting.render(this.camera, !this.noBloom, venue);
+      else {
+        if (!live) this.setting.releaseBloom();
+        this.renderer.render(this.scene, this.camera);
+      }
     } finally {
       this.scene.background = this.plainColor;
       this.backdrop.visible = backdrop;
       if (this.room) this.room.scene.visible = true;
+      this.setting.root.visible = true;
     }
     if (!this.picture && this.actors.length > 1 && s?.model.visible) this.drawOutline();
   }
@@ -2415,7 +2471,7 @@ export class CharacterStage {
   /** Outline the selected member: everything else on the stage hidden while her silhouette is drawn (SelectionOutline). */
   private drawOutline() {
     this.outline ??= new SelectionOutline();
-    const hidden: THREE.Object3D[] = [this.backdrop, this.lifter, this.floor, this.ring, ...(this.room ? [this.room.scene] : []), ...(this.handles?.objects ?? [])];
+    const hidden: THREE.Object3D[] = [this.backdrop, this.lifter, this.floor, this.ring, this.setting.root, ...(this.room ? [this.room.scene] : []), ...(this.handles?.objects ?? [])];
     for (const a of this.actors) {
       hidden.push(a.shadow);
       if (a !== this.sel) hidden.push(a.stand);
@@ -2427,6 +2483,115 @@ export class CharacterStage {
     } finally {
       hidden.forEach((o, i) => (o.visible = was[i]));
     }
+  }
+
+  // ---------------------------------------------------------------- a performance's setting (liveSetting.ts)
+
+  /** The performance playing on the stage (the play bar's clock is its song's), if any. */
+  private get livePerf(): Performance | null {
+    const a = this.clockActor;
+    return a.source?.kind === "live" ? a.source.perf : null;
+  }
+
+  /**
+   * The live's own stage behind a performance, as the choreo viewer draws it (on only while one plays: the page leaves
+   * the room and the picture waits). Freed whole when it's turned off or the performance ends.
+   */
+  setLiveStage(on: boolean) {
+    this.liveStageWanted = on;
+    this.dirty = true;
+  }
+
+  /** The live's stage is wanted but still loading. */
+  get liveStageLoading(): boolean {
+    return this.liveStageWanted && !!this.livePerf && (this.setting.venueLoading || !this.setting.venueShown);
+  }
+
+  /** Which live cameras the performance playing has (null: none plays). */
+  get liveCameras(): { stream: boolean; song: boolean } | null {
+    const p = this.livePerf;
+    return p ? LiveSetting.cameras(p.live.index) : null;
+  }
+
+  get liveCamera(): LiveCamera | null {
+    return this.liveCam;
+  }
+
+  /**
+   * The stream's own camera as the view (`stream`: the broadcast's switcher; `song`: the song's own camera), or the
+   * free view back (null). Orbiting is off meanwhile, as the choreo viewer's On air; a shot, an angle, the fan cam or a
+   * view of one's own leaves it, and so does the performance's end.
+   */
+  setLiveCamera(mode: LiveCamera | null) {
+    if (mode === this.liveCam) return;
+    const was = this.liveCam;
+    this.liveCam = mode;
+    this.controls.enabled = !mode && !this.fanCamOn;
+    if (mode && !was) {
+      if (this.fanCamOn) this.setFanCam(false);
+      this.fovBeforeLiveCam = this.camera.fov;
+      this.framed = null;
+      this.follow = null;
+      this.camera.clearViewOffset();
+    } else if (!mode) {
+      this.camera.fov = this.fovBeforeLiveCam || DEFAULT_FOV; // the lens slider's
+      this.camera.up.set(0, 1, 0);
+      this.camera.updateProjectionMatrix();
+      this.controls.update();
+    }
+    this.dirty = true;
+    this.onLiveCamera?.(mode);
+  }
+
+  /** The members dancing the live, as the setting reads them (liveSetting.ts Dancer). */
+  private dancers(): Dancer[] {
+    const out: Dancer[] = [];
+    for (const a of this.actors) {
+      const s = a.current;
+      if (a.source?.kind !== "live" || !s?.model.visible) continue;
+      const perf = a.source.perf;
+      out.push({
+        performer: perf.performer, model: s.model, slots: s.slots, meshes: s.looks.map((l) => l.mesh), stand: a.stand,
+        boneNow: (h) => boneNode(s, h)?.getWorldPosition(new THREE.Vector3()) ?? null,
+        boneAt: (v, h) => (s.solver ? perf.boneAt(s as Shown & { solver: HumanoidSolver }, v, h) : null),
+      });
+    }
+    return out;
+  }
+
+  /**
+   * The setting at this frame, once the members are posed: the live's venue on or off (freed when it goes), stepped
+   * at the song's video time, and the camera put where the stream's camera is. A concert stage's room steps too (its
+   * probes). True where another frame is needed.
+   */
+  private stepSetting(dt: number): boolean {
+    this.dancerList = null;
+    const perf = this.livePerf;
+    this.setting.setVenue(this.liveStageWanted && perf ? perf.live : null);
+    if (this.room?.venue) this.room.scene.visible = !this.setting.venueShown;
+    let again = this.room?.venue && !this.setting.venueShown
+      ? this.room.venue.update(0, { playing: false, rate: 1, dt, camera: this.camera }) : false;
+    const had = this.hadPerf;
+    this.hadPerf = !!perf;
+    if (!perf) {
+      // (a link's camera waits for its performance; one that ended leaves it)
+      if (this.liveCam && had) this.setLiveCamera(null);
+      return again;
+    }
+    const v = perf.song.start + this.clockActor.run;
+    again = this.setting.update(v, { playing: !this.paused, rate: this.speed, dt }) || again;
+    if (this.liveCam) {
+      this.setting.setCameraLive(perf.live);
+      const pose = this.setting.cameraPose(v, this.liveCam === "song");
+      if (pose) {
+        this.setting.applyPose(pose, this.camera);
+        // the orbit target ahead of the camera, so handing the view back doesn't jump (LiveStage.applyCameraPose)
+        this.controls.target.copy(this.camera.position).addScaledVector(this.camera.getWorldDirection(new THREE.Vector3()), 3);
+      }
+    }
+    this.setting.afterCamera(v);
+    this.dancerList = null;
+    return again;
   }
 
   // ---------------------------------------------------------------- the lens, turnarounds and clips (saveTools.tsx)
@@ -2609,6 +2774,8 @@ export class CharacterStage {
       this.camera.position.copy(round(c.camera.position));
       this.camera.lookAt(this.controls.target);
     } else if (s && this.framed && (this.framed.shot === "all" ? this.actors.some((a) => a.source?.kind === "live") : this.source?.kind === "live")) this.followHer(dt);
+    // the live's venue at this frame's time (its screens seek, as the choreo viewer's offline export's), and its camera
+    this.stepSetting(first ? 0 : dt);
     this.clipRegion(region);
     this.renderOnce();
   }
@@ -2619,7 +2786,7 @@ export class CharacterStage {
     const m = a.current;
     if (a.source?.kind !== "live" || !m) return true;
     this.pose(a, m, t);
-    return !a.livePending;
+    return !a.livePending && this.setting.screensReady(a.source.perf.song.start + t);
   }
 
   /** The camera's picture narrowed to `region` of the canvas (CSS px), the fan cam's window onto its frame kept. */

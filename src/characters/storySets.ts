@@ -7,7 +7,7 @@
  */
 export interface StorySet { id: string; name: string; group: string; at: number[]; turn: number[]; scale: number[]; stand: number[]; view?: number }
 
-/** The story's 3D sets (77), by group then number. */
+/** The story's 3D sets (78), by group then number. */
 export const STORY_SETS: StorySet[] = [
   { id: "ppadv101_clubroom", name: "Club room \u00b7 101", group: "Club", at: [0.0, -1.0, -1.75], turn: [0.0, 180.0, 0.0], scale: [1.0, 1.0, 1.0], stand: [0.0, -1.15, -3.5] },
   { id: "ppadv102_clubroom", name: "Club room \u00b7 102", group: "Club", at: [0.0, -1.0, -1.75], turn: [0.0, 180.0, 0.0], scale: [1.0, 1.0, 1.0], stand: [0.0, -1.25, -2.0] },
@@ -32,7 +32,8 @@ export const STORY_SETS: StorySet[] = [
   { id: "ppadv142_hall2", name: "Hall 2", group: "School", at: [0.0, -1.25, -1.344], turn: [0.0, 180.0, 0.0], scale: [1.0, 1.0, 1.0], stand: [0.2, -1.25, -2.35] },
   { id: "ppadv143_hall3", name: "Hall 3", group: "School", at: [0.0, -1.25, -1.0], turn: [0.0, 180.0, 0.0], scale: [1.0, 1.0, 1.0], stand: [0.0, -1.25, -1.0] },
   { id: "ppadv148_schoolhouse_hallway2f", name: "School building, 2F hallway", group: "School", at: [3.75, -1.25, -3.4], turn: [0.0, 0.0, 0.0], scale: [1.0, 1.0, 1.0], stand: [2.6, -1.25, -2.45] },
-  { id: "ppadv151_corridor", name: "Corridor", group: "School", at: [0.0, -1.25, 18.2], turn: [0.0, 90.0, 0.0], scale: [1.0, 1.0, 1.0], stand: [-0.07, -1.25, -2.0] },
+  { id: "ppadv151_corridor", name: "Corridor \u00b7 151", group: "School", at: [0.0, -1.25, 18.2], turn: [0.0, 90.0, 0.0], scale: [1.0, 1.0, 1.0], stand: [-0.07, -1.25, -2.0] },
+  { id: "ppadv152_corridor", name: "Corridor \u00b7 152", group: "School", at: [-24.93, -1.25, -12.11], turn: [0.0, -21.812, 0.0], scale: [1.0, 1.0, 1.0], stand: [-0.1, -1.25, -1.39], view: 270 },
   { id: "ppadv153_courtyard_evening", name: "Courtyard, evening", group: "School", at: [0.0, -0.47, -1.08], turn: [0.0, 180.0, 0.0], scale: [1.0, 1.0, 1.0], stand: [6.84, -1.25, -4.87] },
   { id: "ppadv154_courtyard_night", name: "Courtyard, night", group: "School", at: [0.0, -1.25, -0.0], turn: [0.0, 180.0, 0.0], scale: [1.0, 1.0, 1.0], stand: [-6.37, -1.25, 0.0] },
   { id: "ppadv157_courtyard_snow", name: "Courtyard, snow", group: "School", at: [0.0, -1.25, -0.0], turn: [0.0, 180.0, 0.0], scale: [1.0, 1.0, 1.0], stand: [-0.365, -1.25, -1.49] },

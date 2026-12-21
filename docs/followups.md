@@ -288,19 +288,23 @@ Other sessions have these. Check before starting something that overlaps.
   (Photo Studio) shares the shot and angle ideas: whichever comes next should reuse `CharacterStage.frame`'s box.
 - **Any motion on anyone, what's left** (#161; built 2026-12-17: story motions (no props: none is linked to a motion), Fes×LIVE / With×MEETS
   performances on any body with hand IK, moving and turning her; Fes×LIVE / With×MEETS tabs, a slider per song, a
-  seamless switch of performer and the fan cam on 2026-12-17). Not done: a performance's camera (the stream's own
-  switcher, or the song's timeline camera) as a view; the venue behind a performance instead of a story background.
-  Props inferred for story motions from the scripts were removed on 2026-12-18 (the user's decision: only props the
-  game's data names directly).
+  seamless switch of performer and the fan cam on 2026-12-17). The live's own stage behind a performance and its
+  cameras (Stream: the broadcast's switcher; Song: the song's timeline camera) as a view were built on 2026-12-21
+  (`agents/p2-161-stages`, docs/live-viewer.md "The live's stage", "Live camera"). Left: the venues' textures are
+  WebP, decoded to plain RGBA on the GPU (no ASTC or smaller set for venues in the choreo viewer either), which is most
+  of what the live's stage costs on a phone; a venue export with the game's ASTC textures (as the costumes have) would
+  cut it. Props inferred for story motions from the scripts were removed on 2026-12-18 (the user's decision: only
+  props the game's data names directly).
 - **Blank page after Your picture** (#320, 2026-12-20): the user's Mac Chrome went blank after picking a picture of
   their own as the character viewer's background; not reproduced in headless Chrome (`docs/live-viewer.md`, "Reports
   and crashes"). A crash now shows a Reload screen and comes back as a `viewer-report` with its message: fix it from
   that.
 - **More 3D sets for the character viewer** (#161, after the With×MEETS rooms, 2026-12-18): the story's sets are in
-  (77, 2026-12-20, `docs/live-viewer.md` "Rooms"); 10 are left out for want of a spot with a backdrop or for being
-  pieces (152, 222, 295, 123, 156, 117, 118, 260, 232, 234): the nearest-open-floor search (`openFloor`, 2026-12-20)
-  might bring the first four back. 31 (八重咲ステージ_with用) and the concert stages need the live viewer's lightbake
-  materials and stage lighting (`LiveStage`, stageLighting.ts), not the room loader. Not built.
+  (77, 2026-12-20, `docs/live-viewer.md` "Rooms"), 152 since 2026-12-21 (with the open-floor search, seen from 270°);
+  9 are left out for want of a room round her or for being pieces (222, 295, 123, retried 2026-12-21; 156, 117, 118,
+  260, 232, 234). 31 (八重咲ステージ_with用) and the 17 concert stages are rooms since 2026-12-21 (still venues through
+  `LiveVenue`, `agents/p2-161-stages`). Their tiles' thumbnails (18 new and 152's, rendered locally into
+  `.inspect-tmp/stages/room_thumbs/` of that worktree) wait for the user's go-ahead to go to `3d/room_thumbs/`.
 - **Front-page entry** (#161, 2026-12-18): the Members row after Story (`src/home/members.tsx`, docs/ui.md "Front
   page"), each select card opening the viewer on her (`?who=<letter>`); it replaced the footer's "The cast in 3D"
   link. On `agents/p2-161` with the viewer, so it reaches `main` with it. Her name under the card opens a menu of her
