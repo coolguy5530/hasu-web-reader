@@ -1,0 +1,1013 @@
+/**
+ * A live's venue as the choreo viewer draws it, out of LiveStage so the character viewer can stand members in it too
+ * (2026-12-21, #161): the stage GLB (live/stage/<index.stage>.glb, export_live_stage.py) with its materials converted
+ * as the game draws them (prepareVenue: the lightbake, room, glass, ocean and unlit shaders, the reflection probes),
+ * the timelines' material lighting (renderers.json, stageLighting.ts), the moving lights (dmx.json), the screens'
+ * video, the timeline props and particle effects, the venue's own particles, the crowd and the stream's room props,
+ * and the stage dressings the timelines switch. Everything goes under `host.parent` in the game's space, where the
+ * members stand (LiveStage: its scene, at the origin).
+ *
+ * The host (LiveStage, or the character viewer's stage) owns the renderer, the camera and the members: it calls
+ * update(t) each frame after posing them (the avatar tracks write to their materials through host.applyAvatarTrack),
+ * updateCrowd once its camera has moved, drawParticles / beforeRender before drawing, and asks `bloom` whether to draw
+ * through the venue's bloom.
+ */
+import * as THREE from "three";
+import type { GLTF, GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { InspixBloom } from "./bloom";
+import {
+  StageLighting, copyGlassMaterial, copyLightbakeMaterial, createGlassMaterial, createLightbakeMaterial, createRoomBgMaterial,
+  bindProbe, decodeProbeCube, readsProbe, copyOceanMaterial, createOceanMaterial, createSkyDomeMaterial, createUnlitGraphMaterial, RealtimeProbe, type RealtimeProbeJson, isGlass, isGlow, isLightbake, isOcean, isRoomBg,
+  isSkyDome, isVertexWindAlpha, lightReaches, probeFor, UNITY_PROBES, type MainLight, type ReflectionProbe, type RendererTrack,
+  type RenderersJson, type AvatarValues,
+} from "./stageLighting";
+import { DmxEngine, type DmxJson, type DmxTimelineJson } from "./dmx";
+import { createMirrorBallDecalMaterial, DMX_LAYER, DmxRenderer } from "./dmxRender";
+import type { LookAtEnv } from "./lightLookAt";
+import { batchVenue } from "./venueBatch";
+import { VenueSetSwitch } from "./venueSets";
+import { VenueScreens, type ScreensJson } from "./venueScreens";
+import { VenueActivations } from "./venueActivations";
+import { BUILTIN_UNLIT_TEXTURE, TvScreens, imagesAt, placeProp, prepareProp, propAssetId, venueHasProp, type PropEntry, type PropsJson } from "./props";
+import { TimedAssets, wallSecondsAt, type TimedJson } from "./timedAssets";
+import { TimelineProps, type TimelinePropsJson } from "./timelineProps";
+import { TimelineEffects, VenueEffects, type EffectsJson, type EffectsTimelineJson } from "./timelineEffects";
+import { Audience, AudienceTimeline, type AudienceJson, type AudienceStageJson } from "./audience";
+import { AvatarGobos } from "./avatarGobos";
+import type { LiveIndex } from "./motion";
+import type { Vec3 } from "./humanoid";
+
+/**
+ * Materials (one per submesh) of each renderer in a venue GLB, by scene path (export_live_stage.py):
+ * paths from the glTF node names (GLTFLoader renames duplicates, so they come from parser.json),
+ * static-batched renderers from their extras.renderer. `nodes`, if given, gets each renderer node's path.
+ */
+function venuePaths(gltf: GLTF, nodes?: Map<THREE.Object3D, string>): Map<string, THREE.Material[]> {
+  const json = gltf.parser.json as { nodes: { name?: string }[] };
+  const assoc = gltf.parser.associations;
+  const nodeName = (o: THREE.Object3D): string | null => {
+    const a = assoc.get(o) as { nodes?: number } | undefined;
+    return a?.nodes !== undefined ? (json.nodes[a.nodes].name ?? "") : null;
+  };
+  const materials = (o: THREE.Object3D): THREE.Material[] =>
+    (o as THREE.Mesh).isMesh
+      ? [(o as THREE.Mesh).material as THREE.Material]
+      : o.children // a multi-primitive mesh: one child Mesh per primitive
+          .filter((c) => (c as THREE.Mesh).isMesh && nodeName(c) === null)
+          .map((c) => (c as THREE.Mesh).material as THREE.Material);
+  const out = new Map<string, THREE.Material[]>();
+  const visit = (o: THREE.Object3D, path: string) => {
+    for (const c of o.children) {
+      const n = nodeName(c);
+      if (n === null) continue;
+      const p = path ? `${path}/${n}` : n;
+      const m = materials(c);
+      if (c.userData.renderer) out.set(c.userData.renderer, m);
+      else if (m.length) out.set(p, m);
+      nodes?.set(c, c.userData.renderer ? c.userData.renderer : p);
+      visit(c, p);
+    }
+  };
+  for (const root of gltf.scene.children) visit(root, ""); // the root node (the stage id) isn't in the paths
+  return out;
+}
+
+/** What the venue needs from the stage it's drawn on. */
+export interface VenueHost {
+  readonly renderer: THREE.WebGLRenderer;
+  /** Where the venue and its parts go, in the game's space (LiveStage: its scene). */
+  readonly parent: THREE.Object3D;
+  /** The scene drawn: the realtime probes render it with only the venue's top-level object shown (`probeRoot`). */
+  readonly scene: THREE.Scene;
+  readonly loader: GLTFLoader;
+  /** The cameras that draw the moving lights (their layer is turned on). */
+  readonly cameras: THREE.Camera[];
+  invalidate(): void;
+  /** Compile and upload a model before it's first drawn (gpuWarmup.ts). */
+  warm(root: THREE.Object3D): Promise<void>;
+  /** The timelines' avatar tracks (CharacterLighting) onto the members' materials. */
+  applyAvatarTrack(track: RendererTrack, values: AvatarValues): void;
+  /** The members' drawn meshes, for the timelines' light patterns on them (avatarGobos.ts). */
+  memberMeshes(): Iterable<THREE.Mesh>;
+  /** A member's HumanBodyBones bone in Unity world space at video time t (the aimed lights' targets), or null. */
+  bone(cid: number, bone: number, t: number): Vec3 | null;
+  /** The venue model is in (before its lighting): a room's bounds, a reframe. */
+  loaded?(venue: THREE.Object3D): void;
+  /** Loading ended (in or failed): the stage shows or hides its own floor. */
+  settled?(): void;
+}
+
+/** Which of the venue's parts to load (all by default; a still room in the character viewer takes the model alone). */
+export interface VenueParts {
+  lighting: boolean;
+  dmx: boolean;
+  screens: boolean;
+  effects: boolean;
+  timelineProps: boolean;
+  venueFx: boolean;
+  crowd: boolean;
+  timed: boolean;
+  props: boolean;
+}
+export const ALL_PARTS: VenueParts = {
+  lighting: true, dmx: true, screens: true, effects: true, timelineProps: true, venueFx: true, crowd: true, timed: true, props: true,
+};
+
+export class LiveVenue {
+  /** The venue model (index.stage), downloaded on first show. */
+  private venue: THREE.Object3D | null = null;
+  private venueRequested = false;
+  /** The venue GLB's meshes, and the shared material each per-renderer copy was made from (venueBatch.ts). */
+  private venueMeshes: THREE.Mesh[] = [];
+  /** The host's last world update skipped the hidden venue: its world matrices may be older than that frame. */
+  private venueWorldStale = false;
+  private venueSources = new WeakMap<THREE.Material, THREE.Material>();
+  /** The venue's per-renderer copies by glTF material (one per Unity material: GLTFLoader may clone one for meshes
+   *  with other attributes), for the timelines' shared tracks (stageLighting.ts RendererTrack.shared). */
+  private venueByGltfMaterial = new Map<number, THREE.Material[]>();
+  private venueGltfMaterial = new WeakMap<THREE.Material, number>();
+  /** Venue renderers drawn by batches, and how many batches. */
+  private venueBatched = { batched: 0, batches: 0 };
+  /** Which of the venue's stage dressings the playing timeline shows (venueSets.ts), for venues with two. */
+  private venueSets: VenueSetSwitch | null = null;
+  /** The venue shaders' time (Unity's _TimeParameters.x): the playback time, so a paused frame stays put. */
+  private venueClock: THREE.IUniform<number> = { value: 0 };
+  /** The venue's realtime reflection probes (stages 01, 18), rendered by the viewer. */
+  private realtimeProbes: RealtimeProbe[] = [];
+  /** The decoded probe cubes (decodeProbeCube), freed with the stage. */
+  private probeTargets: THREE.WebGLCubeRenderTarget[] = [];
+  private probeDecodeTable: Promise<Record<string, Record<string, [number, number]>>> | null = null;
+
+  /** live/stage/probe-decode.json (scripts/export_probe_decode.py): stage -> cubemap -> decode, for older GLBs. */
+  private probeDecode(): Promise<Record<string, Record<string, [number, number]>>> {
+    return (this.probeDecodeTable ??= fetch(`${this.assetBase}/stage/probe-decode.json`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j: { stages?: Record<string, Record<string, [number, number]>> } | null) => j?.stages ?? {})
+      .catch(() => ({})));
+  }
+  /** Re-render the realtime probes before the next frame (venue loaded, lighting changed). */
+  private probesDirty = false;
+  private probesRenderedAt = 0;
+  private probesCapturedAt = NaN;
+  /** Venue materials left out because the viewer doesn't port their shader: shader -> material count. */
+  private venueHidden: Record<string, number> = {};
+  /** The venue's renderer materials by scene path, and the timelines' material lighting on them. */
+  private venuePaths = new Map<string, THREE.Material[]>();
+  /** The venue's reflection probes, whose intensity the timelines' probe tracks set (stageLighting.ts
+   *  probeIntensity). Names can repeat (3d_stage_18). */
+  private venueProbes: ReflectionProbe[] = [];
+  private lighting: StageLighting | null = null;
+  /** The venue's moving lights (dmx.json): cue playback and its drawing on the venue's nodes. */
+  private dmx: DmxEngine | null = null;
+  private dmxRender: DmxRenderer | null = null;
+  private venueSettled = false;
+  /** Its lighting (renderers.json, dmx.json) has settled too and the venue is batched: it looks as it will. */
+  private venueLit = false;
+  private showStage = false;
+  private disposed = false;
+  /** Does the venue scene have a bloom volume (stage GLB scenes[0].extras.bloom, false if not)? The With×MEETS rooms don't. */
+  private venueBloom = true;
+  /** The venue's time-driven objects (loadTimed), once loaded. */
+  private timed: TimedAssets | null = null;
+  /** The timelines' particle effects (effects.json: confetti, ribbons, sparks, floor gobos), once loaded. */
+  private effects: TimelineEffects | null = null;
+  /** The video the timelines play on the venue's screens (venueScreens.ts), once loaded. */
+  private screens: VenueScreens | null = null;
+  /** The venue scene's own particles (live/stage-fx/<stage>.json: motes, clouds, snow), once loaded. */
+  private venueFx: VenueEffects | null = null;
+  /** The timelines' ActivationTracks on venue objects (venueActivations.ts), once the venue and its lighting are in. */
+  private venueActs: VenueActivations | null = null;
+  /** The DMX fixtures' scene paths (dmx.json): their parts' activations are dmx.ts's. */
+  private dmxFixturePaths: string[] = [];
+  /** The timeline prefabs' own meshes and the venue objects stored inactive (timelineProps.ts), once loaded. */
+  private timelineProps: TimelineProps | null = null;
+  /** renderers.json, kept for the activations (built after batching). */
+  private renderersData: RenderersJson | null = null;
+  /** The venue's crowd (audience.ts), once loaded, and its timeline tracks (the live's audience.json). */
+  private crowdModel: Audience | null = null;
+  private crowdTracks: AudienceTimeline | null = null;
+  /** The timelines' light patterns on the members (avatarGobos.ts), with the effects. */
+  private gobosModel: AvatarGobos | null = null;
+  /** A With×MEETS room's props (props.json): each spawn's prefab root, placed under the venue. */
+  private roomProps: {
+    entry: PropEntry; root: THREE.Object3D; rest: { position: THREE.Vector3; quaternion: THREE.Quaternion }; screens: TvScreens | null;
+  }[] = [];
+  /** What the aimed lights read from the stage (DmxEngine.aim). */
+  private lookAtEnv: LookAtEnv = {
+    bone: (cid, bone, t) => this.host.bone(cid, bone, t),
+    node: (pid) => this.dmxRender?.nodePose(pid) ?? null,
+  };
+  /** The viewer's choices (LiveViewer's quality): the moving lights in full, without their floor pools, or off. */
+  movingLights: "full" | "beams" | "off" = "full";
+  /** Draw the crowd where the venue has one. */
+  crowd = true;
+  /** Practice's plain look: no effects, screens or crowd. */
+  plain = false;
+  /** update() asked for another frame (a capture or a catch-up under way). */
+  private again = false;
+
+  constructor(
+    private host: VenueHost,
+    private index: LiveIndex,
+    /** .../assets/live */
+    private assetBase: string,
+    /** The live's own folder (renderers.json, dmx.json...); null for a venue without a live (a still room). */
+    private liveBase: string | null,
+    private parts: VenueParts = ALL_PARTS,
+  ) {}
+
+  private get renderer() {
+    return this.host.renderer;
+  }
+
+  private invalidate() {
+    this.host.invalidate();
+  }
+
+  private warm(root: THREE.Object3D) {
+    return this.host.warm(root);
+  }
+
+  /** A file of the live's (null without a live). */
+  private liveFile<T>(name: string): Promise<{ status: number; json: T | null }> {
+    if (!this.liveBase) return Promise.resolve({ status: 404, json: null });
+    return fetch(`${this.liveBase}/${name}`)
+      .then(async (r) => ({ status: r.status, json: r.ok ? ((await r.json()) as T) : null }))
+      .catch(() => ({ status: 0, json: null }));
+  }
+
+  /** The venue model once it's in (in the host's parent), or null. */
+  get object(): THREE.Object3D | null {
+    return this.venue;
+  }
+
+  /** The scene's child the venue is under (itself in LiveStage), which a realtime probe's capture leaves shown. */
+  private probeRoot(): THREE.Object3D {
+    let o: THREE.Object3D = this.venue!;
+    while (o.parent && o.parent !== this.host.scene) o = o.parent;
+    return o;
+  }
+
+  /** It's on and in: drawn this frame. */
+  get visible(): boolean {
+    return !!this.venue?.visible;
+  }
+
+  /** The venue's bloom applies (its scene has an InspixBloomVolume) and it's shown. */
+  get bloom(): boolean {
+    return this.venueBloom && this.visible;
+  }
+
+  /** Nothing of the venue left to wait for: it's off, the live has none, or it and its lighting have loaded (or failed). */
+  get ready(): boolean {
+    return !this.showStage || !this.index.stage || (this.venueSettled && this.venueLit);
+  }
+
+  /** The venue model is shown but still downloading. */
+  get loading(): boolean {
+    return this.showStage && this.venueRequested && !this.venueSettled;
+  }
+
+  get shown(): boolean {
+    return this.showStage;
+  }
+
+  /** Venue renderers drawn by batches (venueBatch.ts), and how many batches. */
+  get batched() {
+    return this.venueBatched;
+  }
+
+  /** Venue materials not drawn because their shader isn't ported: shader -> material count. */
+  get hidden() {
+    return this.venueHidden;
+  }
+
+  /** The timelines' light patterns on the members (a preview copy of a rig leaves them out). */
+  get gobos(): AvatarGobos | null {
+    return this.gobosModel;
+  }
+
+  /**
+   * Show or hide the venue model (live/stage/<index.stage>.glb), downloading it on first show. It is exported in the
+   * same game space as the members, so it goes in at the origin of the host's parent.
+   */
+  show(show: boolean) {
+    this.showStage = show;
+    const id = this.index.stage;
+    if (show && id && !this.venueRequested) {
+      this.venueRequested = true;
+      this.host.loader
+        .loadAsync(`${this.assetBase}/stage/${id}.glb`)
+        .then(async (gltf) => {
+          await this.prepareVenue(gltf);
+          await this.warm(gltf.scene); // with every set shown, so switching one in later doesn't stall
+          if (this.disposed) return;
+          this.venueSets = VenueSetSwitch.create(id, gltf.scene, this.index.timelines ?? []);
+          this.venue = gltf.scene;
+          this.host.parent.add(gltf.scene);
+          this.applyVisible();
+          this.host.loaded?.(gltf.scene);
+          // batch once the lighting tracks (which materials stay apart) and DMX setup (layers) are in
+          void Promise.allSettled([this.loadStageLighting(), this.loadDmx(gltf.scene)]).then(async (loads) => {
+            for (const l of loads) if (l.status === "rejected") console.warn(`[live] stage ${id}:`, l.reason);
+            if (this.disposed) return;
+            // every set goes into the batches (they leave hidden renderers out), which then follow the switch
+            if (this.venueSets) this.venueSets.withAllShown(() => this.batchVenue(gltf.scene));
+            else this.batchVenue(gltf.scene);
+            this.setupActivations(gltf.scene);
+            await this.warm(gltf.scene); // the batches' programs are another variant (USE_BATCHING)
+            this.venueLit = true;
+            this.invalidate();
+          });
+          void this.loadProps(gltf.scene);
+          void this.loadTimed(id);
+          void this.loadEffects();
+          void this.loadScreens();
+          void this.loadTimelineProps();
+          void this.loadVenueEffects(id);
+          void this.loadAudience(id);
+        })
+        .catch((e) => {
+          console.warn(`[live] stage ${id}:`, e);
+          this.venueLit = true; // nothing more is coming
+        })
+        .finally(() => {
+          this.venueSettled = true;
+          this.applyVisible();
+          this.host.settled?.();
+        });
+    }
+    this.applyVisible();
+  }
+
+  private applyVisible() {
+    this.invalidate();
+    if (this.venue) this.venue.visible = this.showStage;
+  }
+
+  /**
+   * The host worked out the world matrices; `all`: hidden objects' too. A world update that skipped the hidden venue
+   * leaves its matrices older than that frame (captureProbes refreshes them).
+   */
+  worldUpdated(all: boolean) {
+    if (this.venue) this.venueWorldStale = !all && !this.venue.visible;
+  }
+
+  dispose() {
+    this.disposed = true;
+    for (const r of this.realtimeProbes) r.dispose();
+    this.realtimeProbes = [];
+    for (const t of this.probeTargets) t.dispose();
+    this.probeTargets = [];
+    this.timed?.dispose();
+    this.timelineProps?.dispose();
+    this.effects?.dispose();
+    this.screens?.dispose();
+    this.venueFx?.dispose();
+    this.crowdModel?.dispose();
+    this.gobosModel?.dispose();
+  }
+
+  /**
+   * Free everything the venue holds on the GPU and take it out of the host (dispose leaves the model, as LiveStage's
+   * renderer goes with it; a host that stays, as the character viewer's, drops a venue it's done with).
+   */
+  release() {
+    this.dispose();
+    const roots = [this.venue, this.timed?.group, this.timelineProps?.group, this.effects?.group, this.screens?.group,
+      this.screens?.venueGroup, this.venueFx?.group, this.crowdModel?.group];
+    for (const r of roots) {
+      if (!r) continue;
+      r.removeFromParent();
+      r.traverse((o) => {
+        const mesh = o as THREE.Mesh;
+        if (!mesh.isMesh) return;
+        mesh.geometry?.dispose();
+        for (const m of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
+          if (!m) continue;
+          for (const v of Object.values((m as THREE.ShaderMaterial).uniforms ?? {})) {
+            const tex = v?.value as THREE.Texture | null;
+            if (tex?.isTexture) tex.dispose();
+          }
+          for (const v of Object.values(m)) if ((v as THREE.Texture | null)?.isTexture) (v as THREE.Texture).dispose();
+          m.dispose();
+        }
+      });
+    }
+    this.venue = null;
+  }
+
+  /** Offline export: the screens show the frame for t (true without screens). */
+  screensReady(t: number): boolean {
+    return !this.screens || !this.effectsShown || this.screens.readyAt(t);
+  }
+
+  private get effectsShown() {
+    return !!this.venue?.visible && !this.plain;
+  }
+
+  /**
+   * The venue at video time t, after the members are posed (the avatar tracks write to their materials): the
+   * timelines' lighting and switches, the moving lights, screens, effects and time-driven objects. `playing`: the
+   * screens' video plays along (an offline export steps it frame by frame); `dt`: the frame's step for the sparkles;
+   * `camera`: the view drawn (the sparkles are world-sized). True where another frame is needed (a catch-up after a
+   * seek, a probe capture held back, sparkles moving).
+   */
+  update(t: number, opts: { playing: boolean; rate: number; dt: number; camera: THREE.PerspectiveCamera }): boolean {
+    this.again = false;
+    if (this.timelineProps) this.timelineProps.group.visible = !!this.venue?.visible; // part of the venue
+    if (!this.venue?.visible) this.screens?.showVenue(false, () => false); // so are the scene's own screens
+    if (this.venue?.visible) {
+      this.venueClock.value = t;
+      // switched objects change what the DMX pools land on and what the realtime probes see, like the sets
+      const switched = this.venueActs?.update(t) ?? false;
+      if ((this.venueSets?.update(t) ?? false) || switched) {
+        this.dmxRender?.venueChanged();
+        this.probesDirty = true;
+      }
+      this.screens?.showVenue(true, (name) => this.venueSets?.shows(name) ?? true); // the scene's own screens
+      this.timelineProps?.update(t);
+      for (const p of this.roomProps) {
+        p.root.visible = placeProp(p.root, p.rest, p.entry, t);
+        p.screens?.show(imagesAt(p.entry, t));
+      }
+      this.lighting?.update(t);
+      this.captureProbes(t);
+      if (this.dmxRender) this.dmxRender.pools = this.movingLights === "full";
+      this.dmxRender?.setTime(t); // the mirror ball's dots (timeline props) run on it with the lights off too
+      if (this.movingLights === "off") this.dmxRender?.hide();
+      else {
+        this.dmx?.update(t);
+        this.dmxRender?.update(t, this.dmx?.aim(this.lookAtEnv));
+        // after a seek the engine catches up in budgeted slices: keep drawing until it's there
+        if (this.dmx && !this.dmx.ready) this.again = true;
+      }
+    }
+    if (this.venueFx) {
+      if (this.effectsShown) {
+        this.venueFx.update(t);
+        if (!this.venueFx.ready) this.again = true; // catching up after a seek
+      } else this.venueFx.hide();
+    }
+    if (this.screens) {
+      if (this.effectsShown) {
+        const lighting = this.lighting;
+        this.screens.update(t, opts.playing, opts.rate, lighting ? {
+          value: (path, prop) => lighting.rendererValue(path, prop, t),
+          texture: (path, prop) => lighting.rendererTexture(path, prop, t),
+        } : undefined);
+      }
+      else this.screens.hide();
+    }
+    if (this.effects) {
+      if (this.effectsShown) {
+        this.effects.update(t); // drawn in drawParticles(), once the camera has moved for this frame
+        if (!this.effects.ready) this.again = true; // catching up after a seek
+        const active = this.effects.projectors.map(({ p, map }) => ({
+          p, map,
+          color: (this.lighting?.rendererValue(p.path, "_Color", t) as number[] | null) ?? p.color,
+          baseScroll: (this.lighting?.rendererValue(p.path, "_BaseScroll", t) as number | null) ?? p.baseScroll,
+        }));
+        // global_GoboIntensity is the moving lights' cue value: only kept current while they play (0 when off)
+        const gobo = this.movingLights === "off" ? 0 : (this.dmx?.goboIntensity ?? 0);
+        if (active.length) this.gobosModel?.update(active, t, gobo, this.host.memberMeshes());
+        else this.gobosModel?.hide();
+      } else {
+        this.effects.hide();
+        this.gobosModel?.hide();
+      }
+    }
+    if (this.timed && this.index.dateTime) {
+      this.timed.group.visible = !!this.venue?.visible; // part of the venue
+      if (this.timed.group.visible) {
+        this.timed.resize(this.renderer.domElement.height, opts.camera.fov); // sparkles are world-sized
+        this.timed.update(wallSecondsAt(this.index.dateTime, t), opts.dt);
+        if (this.timed.animating) this.again = true; // the sparkles keep moving
+      }
+    }
+    return this.again;
+  }
+
+  /** The crowd at video time t, once this frame's camera has moved (its LODs follow it). */
+  updateCrowd(t: number, camera: THREE.PerspectiveCamera) {
+    if (!this.crowdModel) return;
+    const show = !!this.venue?.visible && this.crowd && !this.plain;
+    this.crowdModel.group.visible = show;
+    // the crowd's pose follows the show's clock (still while paused, the same after a seek)
+    if (show) this.crowdModel.update(t, camera, this.crowdTracks?.at(t) ?? { body: null, penlight: null, animation: null });
+  }
+
+  /** The particles face the camera as it is now: before the frame is drawn. */
+  drawParticles(camera: THREE.Camera) {
+    if (!this.effectsShown) return;
+    this.effects?.draw(camera);
+    this.venueFx?.draw(camera);
+  }
+
+  /** The moving lights' depth and pools for this view, before it's drawn (DmxRenderer.beforeRender). */
+  beforeRender(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera, viewport: THREE.Vector4) {
+    if (this.venue?.visible) this.dmxRender?.beforeRender(renderer, scene, camera, viewport);
+  }
+
+  /**
+   * Swap the venue's exported PBR materials (the Unity shader is in their extras) for unlit ones:
+   * the hall is lit by its baked lightmaps, not by the scene lights that shade the members. The
+   * game renders in gamma space, so colour factors are read as sRGB like the textures, and three's
+   * linear-space product then encodes back to the game's plain product.
+   */
+  private async prepareVenue(gltf: GLTF, timed = false) {
+    // false = the scene has no InspixBloomVolume; older exports don't say (the concert stages all have one)
+    if (!timed) this.venueBloom = gltf.scene.userData.bloom !== false;
+    const off = new THREE.MeshBasicMaterial({ visible: false });
+    const texture = (i: number) => gltf.parser.getDependency("texture", i) as Promise<THREE.Texture>;
+    // Reflection probes (export_live_stage.py): six face images each, reflected by the URP Lit variants
+    const parser = gltf.parser as unknown as {
+      loadImageSource(i: number, loader: THREE.Loader): Promise<THREE.Texture>;
+      textureLoader: THREE.Loader;
+    };
+    type ProbeJson = {
+      name: string; intensity: number; faces?: number[]; position?: number[]; boxSize?: number[]; importance?: number;
+      realtime?: RealtimeProbeJson; cubemap?: string; decode?: [number, number];
+    };
+    const halfFloat = InspixBloom.supported(this.renderer);
+    // how URP decodes each cubemap: the export's "decode", else (GLBs from before 2026-12-15) live/stage/probe-decode.json
+    const table = (gltf.scene.userData.reflectionProbes ?? []).some((p: ProbeJson) => p.faces && !p.decode) ||
+      (gltf.scene.userData.skyboxReflection && !gltf.scene.userData.skyboxReflection.decode)
+      ? (await this.probeDecode())[this.index.stage ?? ""] ?? {} : {};
+    /** A probe's cube (decoded into a half-float target, three's axes, where it isn't read as stored) and its flip. */
+    const cubeOf = async (faces: number[], cubemap?: string, decode?: [number, number]) => {
+      const images = await Promise.all(faces.map((i) => parser.loadImageSource(i, parser.textureLoader)));
+      const cube = new THREE.CubeTexture(images.map((t) => t.image));
+      cube.colorSpace = THREE.NoColorSpace;
+      cube.needsUpdate = true;
+      const d = decode ?? (cubemap !== undefined ? table[cubemap] : undefined);
+      if (!d || (d[0] === 1 && d[1] === 0)) return { cube: cube as THREE.Texture, flip: -1 };
+      const target = decodeProbeCube(this.renderer, cube, d, halfFloat);
+      cube.dispose();
+      this.probeTargets.push(target);
+      return { cube: target.texture as THREE.Texture, flip: 1 };
+    };
+    const realtime: RealtimeProbe[] = [];
+    const probes: ReflectionProbe[] = (await Promise.all(
+      ((gltf.scene.userData.reflectionProbes ?? []) as ProbeJson[]).map(async (p): Promise<ReflectionProbe | null> => {
+        if (p.realtime) {
+          // rendered by the viewer (RealtimeProbe), like the engine does each frame
+          const rt = new RealtimeProbe(p.name, p.realtime, p.intensity, p.position, p.boxSize, p.importance, halfFloat);
+          realtime.push(rt);
+          return rt.probe;
+        }
+        if (!p.faces) return null;
+        return {
+          name: p.name, intensity: p.intensity, ...(await cubeOf(p.faces, p.cubemap, p.decode)), position: p.position, boxSize: p.boxSize,
+          importance: p.importance, users: new Set(),
+        };
+      }),
+    )).filter((p): p is ReflectionProbe => !!p);
+    // what URP reflects where no probe covers a renderer: the scene's generated skybox reflection, or
+    // (false: 02 and 04 have no skybox) nothing, the engine's default cube, taken to be black
+    const skyJson = gltf.scene.userData.skyboxReflection as { faces: number[]; intensity: number; cubemap?: string; decode?: [number, number] } | false | undefined;
+    const sky: ReflectionProbe | undefined = skyJson
+      ? { name: "skybox", intensity: skyJson.intensity, ...(await cubeOf(skyJson.faces, skyJson.cubemap, skyJson.decode)), users: new Set() }
+      : skyJson === false ? { name: "skybox (none)", intensity: 0, cube: null, flip: -1, users: new Set() } : undefined;
+    if (!timed) {
+      this.venueProbes = probes;
+      for (const r of this.realtimeProbes) r.dispose();
+      this.realtimeProbes = realtime;
+      this.probesDirty = true;
+    } else for (const r of realtime) r.dispose(); // only the main venue's probes are rendered
+    // the venue's own renderers only: UNITY_PROBES comes from the stage scenes, not the timed objects or props
+    const unityProbes = timed ? undefined : UNITY_PROBES[this.index.stage ?? ""];
+    const nodePaths = new Map<THREE.Object3D, string>();
+    if (unityProbes) venuePaths(gltf, nodePaths);
+    const unityMatched = new Set<string>();
+    const meshes: THREE.Mesh[] = [];
+    gltf.scene.traverse((o) => {
+      if ((o as THREE.Mesh).isMesh) meshes.push(o as THREE.Mesh);
+    });
+    // a renderer's world bounds (its own geometry), to pick its reflection probe the way Unity does
+    gltf.scene.updateMatrixWorld(true);
+    const bounds = (mesh: THREE.Mesh) => {
+      if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
+      return mesh.geometry.boundingBox!.clone().applyMatrix4(mesh.matrixWorld);
+    };
+    // ChLight (export_live_stage.py): URP Lit surfaces on a layer its culling mask has are lit by it
+    const light = gltf.scene.userData.mainLight as MainLight | undefined;
+    const hidden = timed ? this.venueHidden : (this.venueHidden = {});
+    const convert = async (src: THREE.MeshStandardMaterial, lit: boolean, probe: ReflectionProbe | undefined): Promise<THREE.Material> => {
+      src.dispose();
+      const shader: string = src.userData.unityShader ?? "";
+      // Every additive material here is a light the show's cues drive (DMX beams and their floor
+      // decals, Densyoku string and flower lights, blinders, penlights). At rest they're dimmed to
+      // nothing, so the static stage leaves them out; the DMX fixtures' own meshes get their
+      // materials back from DmxRenderer (loadDmx).
+      // 竜胆祭's mirror ball dots (timeline props): a projector the DmxRenderer gives its depth (adoptDecals)
+      if (shader === "Inspix/InGame/Light/MirrorBallDecal") {
+        const u = (src.userData.unity ?? {}) as { floats?: Record<string, number>; colors?: Record<string, number[]>; textures?: Record<string, number>; textureST?: Record<string, number[]> };
+        const i = u.textures?._MainTex;
+        const tex = i !== undefined ? await texture(i).catch(() => null) : null;
+        return createMirrorBallDecalMaterial({ name: src.name, floats: u.floats ?? {}, colors: u.colors ?? {}, st: u.textureST?._MainTex }, tex);
+      }
+      if (src.userData.additive) return off;
+      // Venue exports with the full Unity material (export_live_stage.py): the game's lightbake
+      // shading, which the timelines' renderer tracks drive (stageLighting.ts).
+      if (isLightbake(src)) return createLightbakeMaterial(src, texture, probe, lit ? light : undefined);
+      // With×MEETS rooms: their own background shader (an unlit base × lightmap on uv1)
+      if (isRoomBg(src)) return createRoomBgMaterial(src.name, src.userData.unity, texture);
+      // RS_Glass (3d_stage_02's dome): its probe's reflection at the glass colour's alpha (the probe is
+      // per renderer, below)
+      if (isGlass(src) && (probes.length || sky)) return createGlassMaterial(src);
+      if (isSkyDome(src)) return createSkyDomeMaterial(src, texture);
+      // RS_Ocean (the beach's sea): its probe and tangents are per renderer, below
+      if (isOcean(src)) return createOceanMaterial(src, texture, this.venueClock, lit ? light : undefined);
+      // RS_Glow (moons, glow balls) and RS_VertexWind_Alpha (the sea's reflection band): unlit, alpha-blended
+      if (isGlow(src) || isVertexWindAlpha(src)) return createUnlitGraphMaterial(src, texture, this.venueClock);
+      // URP Unlit (texture × _BaseColor), Unity's built-in Unlit/Texture (its texture alone) and
+      // Unlit/Color (_Color alone): what three's basic material draws
+      const builtin = BUILTIN_UNLIT_TEXTURE.test(shader);
+      const unlitColor = shader === "Unlit/Color";
+      if (shader === "Universal Render Pipeline/Unlit" || builtin || unlitColor) {
+        const c = unlitColor ? (src.userData.unity?.colors?._Color ?? [1, 1, 1, 1]) : builtin ? [1, 1, 1] : src.color.toArray();
+        const m = new THREE.MeshBasicMaterial({
+          name: src.name, map: unlitColor ? null : src.map, color: new THREE.Color().setRGB(c[0], c[1], c[2], THREE.SRGBColorSpace),
+          // the built-in Unlit/Texture is opaque and culls back faces whatever its material kept from other shaders
+          transparent: builtin ? false : src.transparent, opacity: builtin ? 1 : src.opacity,
+          alphaTest: builtin ? 0 : src.alphaTest, side: builtin ? THREE.FrontSide : src.side,
+          depthWrite: builtin ? true : src.depthWrite,
+        });
+        // Unity alpha-tests the texture alone; the factor's alpha would cut it all.
+        if (src.alphaTest > 0) m.opacity = 1;
+        return m;
+      }
+      // Anything else is a shader the viewer hasn't ported (RS_Ocean, RS_Glow, URP Lit, ...): left out
+      // rather than drawn as a flat texture, like the story reader's prepareGameCostume. Listed in the
+      // diagnostics (scripts/audit_live_shaders.py lists them for every venue).
+      hidden[shader || "(no shader)"] = (hidden[shader || "(no shader)"] ?? 0) + 1;
+      return off;
+    };
+    // a renderer's layer (export_live_stage.py node extras.layer; a multi-primitive node's meshes sit
+    // under it), for the main light's culling mask
+    const layerOf = (mesh: THREE.Mesh): number =>
+      (mesh.userData.layer ?? (mesh.userData.pid === undefined && mesh.userData.renderer === undefined ? mesh.parent?.userData.layer : 0)) ?? 0;
+    const converted = new Map<string, Promise<THREE.Material>>();
+    const probeIds = new Map<ReflectionProbe, number>();
+    await Promise.all(
+      meshes.map(async (mesh) => {
+        const srcs = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+        const lit = lightReaches(light, layerOf(mesh));
+        // the reflection URP gives this renderer (the URP Lit variants read it): Unity's own pick where
+        // it sits in two probes (UNITY_PROBES), else probeFor's rule
+        const path = unityProbes && (nodePaths.get(mesh) ?? (mesh.parent ? nodePaths.get(mesh.parent) : undefined));
+        const named = path ? unityProbes[path] : undefined;
+        const unityProbe = named !== undefined ? probes.find((p) => p.name === named) : undefined;
+        if (unityProbe) unityMatched.add(path!);
+        const probe = unityProbe ?? probeFor(probes, bounds(mesh), sky);
+        const mats = await Promise.all(
+          srcs.map(async (s) => {
+            // one conversion per material, light state and (for the materials that reflect one) probe:
+            // batches group renderers by it (batchVenue). By probe object, not name: stage 18 has two
+            // probes called "Reflection Probe"
+            const own = readsProbe(s) ? probe : undefined;
+            const key = `${s.uuid}|${lit}|${own ? (probeIds.get(own) ?? probeIds.set(own, probeIds.size).get(own)) : ""}`;
+            if (!converted.has(key)) converted.set(key, convert(s as THREE.MeshStandardMaterial, lit, own));
+            const m = await converted.get(key)!;
+            // one instance per renderer: the timelines set properties per renderer, like Unity's
+            // material instances
+            if (m === off) return m;
+            if (m.userData.glass) return copyGlassMaterial(m as THREE.ShaderMaterial, own);
+            if (m.userData.ocean) return copyOceanMaterial(m as THREE.ShaderMaterial, own, !!mesh.geometry.attributes.tangent);
+            const copy = m.userData.lightbake || m.userData.roomBg || m.userData.skyDome || m.userData.unlitGraph
+              ? copyLightbakeMaterial(m as THREE.ShaderMaterial) : m.clone();
+            // the copy's uniforms are its own: give the swaying ones the stage's clock back, and register
+            // the reflecting ones with their probe (a realtime probe hands its users each new render)
+            if (m.userData.unlitGraph) (copy as THREE.ShaderMaterial).uniforms.uTime = this.venueClock;
+            if (m.userData.lightbake && own) bindProbe(copy as THREE.ShaderMaterial, own);
+            this.venueSources.set(copy, m);
+            return copy;
+          }),
+        );
+        mesh.material = Array.isArray(mesh.material) ? mats : mats[0];
+        if (!timed) {
+          srcs.forEach((s, i) => {
+            const gi = (gltf.parser.associations.get(s) as { materials?: number } | undefined)?.materials;
+            if (gi !== undefined && mats[i] !== off) this.venueGltfMaterial.set(mats[i], gi);
+          });
+        }
+      }),
+    );
+    // a re-export that renames a listed renderer or drops its probe would quietly fall back to probeFor
+    for (const path of Object.keys(unityProbes ?? {})) {
+      if (!unityMatched.has(path)) console.warn(`UNITY_PROBES: ${this.index.stage} has no renderer ${path} or no probe ${unityProbes![path]}`);
+    }
+    if (!timed) {
+      this.venueMeshes = meshes;
+      this.venueByGltfMaterial.clear();
+      for (const mesh of meshes) {
+        for (const c of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
+          const gi = this.venueGltfMaterial.get(c);
+          if (gi === undefined) continue;
+          const list = this.venueByGltfMaterial.get(gi);
+          if (list) list.push(c);
+          else this.venueByGltfMaterial.set(gi, [c]);
+        }
+      }
+    }
+    // Renderers the game starts disabled (DMX beams, effects) stay hidden.
+    gltf.scene.traverse((o) => {
+      if (o.userData.rendererEnabled === false) o.visible = false;
+    });
+    if (!timed) this.venuePaths = venuePaths(gltf); // the timed objects' GLB (loadTimed) borrows only the materials
+  }
+
+  /**
+   * The venue's time-driven objects (timedAssets.ts: 3d_stage_02's fountain clocks and Shinkansen), for
+   * lives whose index has the stream's wall clock (dateTime). They go in with the venue and show with it.
+   */
+  private async loadTimed(stage: string) {
+    if (!this.parts.timed || !this.index.dateTime) return;
+    const json: TimedJson | null = await fetch(`${this.assetBase}/stage/${stage}_timed.json`)
+      .then((r) => (r.ok ? r.json() : null))
+      .catch(() => null);
+    if (!json || this.disposed) return;
+    const glb = json.triggers.length
+      ? await this.host.loader.loadAsync(`${this.assetBase}/stage/${stage}_timed.glb`).catch(() => null)
+      : null;
+    if (glb) await this.prepareVenue(glb, true);
+    const file = json.clocks[0]?.particles.texture;
+    const texture = file
+      ? await new THREE.TextureLoader().loadAsync(`${this.assetBase}/stage/${file}`).catch(() => null)
+      : null;
+    if (texture) texture.colorSpace = THREE.NoColorSpace; // gamma-space project: sample as stored
+    if (this.disposed) return texture?.dispose();
+    this.timed = new TimedAssets(json, glb, this.renderer, texture);
+    this.host.parent.add(this.timed.group);
+    this.invalidate();
+  }
+
+  /**
+   * The room props the recording spawns (props.json, scripts/alst_export.py; With×MEETS only), from
+   * live/prop/<3d_prop_NNN>/ (export_costume.py), only those the venue lists, as in the game. They go under
+   * the venue, so they show with it.
+   */
+  private async loadProps(venue: THREE.Object3D) {
+    if (!this.parts.props || !this.index.props) return;
+    const { json: data } = await this.liveFile<PropsJson>("props.json");
+    if (!data || this.disposed) return;
+    const entries = data.props.filter((e) => venueHasProp(this.index.stage, e.prop));
+    const models = new Map<number, Promise<THREE.Object3D | null>>();
+    for (const entry of entries) {
+      if (!models.has(entry.prop)) {
+        const id = propAssetId(entry.prop);
+        models.set(entry.prop, this.host.loader.loadAsync(`${this.assetBase}/prop/${id}/${id}.glb`).then(prepareProp)
+          .then(async (model) => (await this.warm(model), model)) // its copies share its materials and textures
+          .catch((e) => (console.warn(`[live] prop ${id}:`, e), null)));
+      }
+    }
+    for (const entry of entries) {
+      const model = await models.get(entry.prop)!;
+      if (!model || this.disposed) continue;
+      // every spawn is a copy of the untouched model (one shown already may have a picture on its screen)
+      const scene = model.clone();
+      const root = scene.children[0] ?? scene; // the prefab root: what WorldPosition/WorldRotation move
+      venue.add(scene);
+      const screens = entry.images?.length ? new TvScreens(scene, this.assetBase, () => this.invalidate()) : null;
+      this.roomProps.push({ entry, root, rest: { position: root.position.clone(), quaternion: root.quaternion.clone() }, screens });
+    }
+    this.invalidate();
+  }
+
+  /**
+   * The realtime reflection probes (stages 01, 18), after this frame's venue lighting: the engine
+   * re-renders them every frame, and the venue changes only with the timelines' lighting (a function of
+   * t), so recapture after loading and whenever the lighting's time moved, at most 10 times a second. A
+   * skipped capture asks for another frame, so a paused seek still ends with a current one.
+   */
+  private captureProbes(t: number) {
+    if (!this.realtimeProbes.length || !this.venue) return;
+    const moved = !!this.lighting && t !== this.probesCapturedAt;
+    if (!this.probesDirty && !moved) return;
+    const now = performance.now();
+    if (!this.probesDirty && now - this.probesRenderedAt < 100) {
+      this.again = true;
+      return;
+    }
+    // world matrices are current after posing (the venue's unless it was hidden in the last frame, which updateWorld
+    // skips); don't let each of the six renders recompute them
+    if (this.venueWorldStale) {
+      this.venue.updateMatrixWorld(true);
+      this.venueWorldStale = false;
+    }
+    const scene = this.host.scene;
+    const auto = scene.matrixWorldAutoUpdate;
+    scene.matrixWorldAutoUpdate = false;
+    for (const r of this.realtimeProbes) r.capture(this.renderer, scene, this.probeRoot());
+    scene.matrixWorldAutoUpdate = auto;
+    this.probesDirty = false;
+    this.probesRenderedAt = now;
+    this.probesCapturedAt = t;
+  }
+
+  /**
+   * A concert whose song and MC timelines aren't in any dump (it lists timelines, but no renderers.json exists): the
+   * venue keeps its materials' own values. Not set for rooms (With×MEETS lists no timelines: the game lit them with
+   * their lightmaps alone) or when the download failed for another reason.
+   */
+  lightingMissing = false;
+  /**
+   * The concert has lighting, but some segments' timelines aren't in any dump: they play another hall stage's
+   * version (`standIn`) or the export's `fallback` house lights, or stay unlit.
+   */
+  lightingPartial = false;
+
+  /** Per-segment material lighting of the live (renderers.json), once the venue is in. */
+  private async loadStageLighting() {
+    if (!this.parts.lighting || !this.liveBase) return;
+    const { status, json: data } = await this.liveFile<RenderersJson>("renderers.json");
+    this.lightingMissing = !data && status === 404 && !!this.index.timelines?.length;
+    this.lightingPartial = !!data && (this.index.timelines ?? []).some((s) => !data.timelines[s.timeline] || !!data.timelines[s.timeline].standIn);
+    if (!data || this.disposed) return;
+    this.renderersData = data;
+    const paths = this.venuePaths;
+    this.lighting = new StageLighting(
+      data, this.index.timelines, (p, tl) => paths.get(p) ?? this.timelineProps?.materialsAt(p, tl) ?? [], this.liveBase,
+      (track, values) => this.host.applyAvatarTrack(track, values),
+      () => this.invalidate(),
+    );
+    this.probesDirty = true; // the venue's look changed
+    // venue renderers only: timeline props (timeline-props.glb) aren't grouped, nor with the venue's (BGP's `Wire_Densyoku (1)`
+    // names the prop Densyoku_2603_merge, alone on its material there)
+    this.lighting.sharedWith = (m) => this.venueByGltfMaterial.get(this.venueGltfMaterial.get(m) ?? -1) ?? [m];
+    this.lighting.probeTarget = {
+      own: (name) => this.venueProbes.find((p) => p.name === name)?.intensity,
+      // a track binds by name: every probe of that name (Unity's path binding can't tell them apart either)
+      set: (name, intensity) => {
+        for (const p of this.venueProbes) {
+          if (p.name !== name) continue;
+          for (const m of p.users) m.uniforms.uEnvIntensity.value = intensity ?? p.intensity;
+        }
+      },
+    };
+    this.invalidate();
+  }
+
+  /**
+   * The venue's moving lights (dmx.json, scripts/export_live_dmx.py): the cues the timelines play on
+   * the fixtures (dmx.ts), drawn as beam cones, floor pools and string lights on the venue's own
+   * nodes (dmxRender.ts). Absent for lives exported before it.
+   */
+  private async loadDmx(venue: THREE.Object3D) {
+    const base = this.liveBase;
+    if (!this.parts.dmx || !base) return;
+    const { json: data } = await this.liveFile<DmxJson>("dmx.json");
+    if (!data || this.disposed) return;
+    // a segment's cues load when it's first reached: redraw when they arrive (it may be paused there)
+    const load = (path: string): Promise<DmxTimelineJson | null> =>
+      fetch(`${base}/${path}`)
+        .then((r) => (r.ok ? r.json() : null))
+        .finally(() => this.invalidate());
+    this.dmxFixturePaths = data.fixtures.map((f) => f.path);
+    this.dmx = new DmxEngine(data, this.index.timelines, load);
+    this.dmxRender = new DmxRenderer(this.dmx, venue, base, () => this.invalidate());
+    if (this.timelineProps) this.dmxRender.adoptDecals(this.timelineProps.decals); // whichever loads last
+    this.invalidate();
+    for (const cam of this.host.cameras) cam.layers.enable(DMX_LAYER);
+  }
+
+  /** The video on the venue's screens (screens.json, scripts/export_live_screens.py; venueScreens.ts). */
+  private async loadScreens() {
+    if (!this.parts.screens || !this.liveBase || !this.index.timelines?.length) return; // only the concerts' timelines play any
+    const { json: data } = await this.liveFile<ScreensJson>("screens.json");
+    if (!data || this.disposed) return;
+    const screens = new VenueScreens(data, this.index.timelines, this.liveBase, this.assetBase, () => this.invalidate());
+    this.host.parent.add(screens.group, screens.venueGroup);
+    screens.buildAll();
+    await this.warm(screens.group); // their programs compile now, not on a song's first frame
+    await this.warm(screens.venueGroup);
+    screens.hide();
+    screens.showVenue(false, () => false); // until the frame loop shows them with the venue
+    if (this.disposed) return screens.dispose();
+    this.screens = screens;
+    this.invalidate();
+  }
+
+  /**
+   * The timeline prefabs' own meshes (timeline-props.json + .glb, scripts/export_live_timeline_props.py), drawn
+   * with the venue's materials; part of the venue, shown with it.
+   */
+  private async loadTimelineProps() {
+    if (!this.parts.timelineProps || !this.liveBase || !this.index.timelines?.length) return;
+    const { json } = await this.liveFile<TimelinePropsJson>("timeline-props.json");
+    if (!json || this.disposed) return;
+    const glb = await this.host.loader.loadAsync(`${this.liveBase}/timeline-props.glb`).catch(() => null);
+    if (!glb || this.disposed) return;
+    await this.prepareVenue(glb, true);
+    // a venue object is on while renderers.json's activations have it on, from its inactive scene state
+    const props = new TimelineProps(json, glb, this.index.timelines, (p, t) => this.venueActs?.stateAt(p, t, false).on ?? false);
+    if (this.disposed) return props.dispose();
+    this.host.parent.add(props.group);
+    this.timelineProps = props;
+    this.dmxRender?.adoptDecals(props.decals); // the mirror ball's dots read the moving lights' depth
+    this.lighting?.rebind(); // their renderer tracks find their materials now
+    this.invalidate();
+  }
+
+  /**
+   * The particle effects the timelines switch on (effects.json, scripts/export_live_effects.py; timelineEffects.ts).
+   * They go in with the venue and show with it. Absent for lives exported without them.
+   */
+  private async loadEffects() {
+    if (!this.parts.effects || !this.liveBase || !this.index.timelines?.length) return; // only the concerts' timelines have any
+    const { json: data } = await this.liveFile<EffectsJson>("effects.json");
+    if (!data || this.disposed) return;
+    this.effects = new TimelineEffects(data, this.index.timelines, this.liveBase, () => this.invalidate());
+    this.host.parent.add(this.effects.group);
+    this.gobosModel = new AvatarGobos();
+    this.invalidate();
+  }
+
+  /**
+   * The venue's crowd (export_live_audience.py: live/crowd/<id>_audience.json + .glb; audience.ts) and the live's
+   * audience tracks (audience.json). Absent for venues without one (the rooms) and lives exported before it.
+   */
+  private async loadAudience(id: string) {
+    if (!this.parts.crowd) return;
+    const base = `${this.assetBase}/crowd`;
+    const data: AudienceStageJson | null = await fetch(`${base}/${id}_audience.json`)
+      .then((r) => (r.ok ? r.json() : null))
+      .catch(() => null);
+    if (!data || this.disposed) return;
+    const [gltf, tracks] = await Promise.all([
+      this.host.loader.loadAsync(`${base}/${id}_audience.glb`).catch((e) => (console.warn(`[live] audience ${id}:`, e), null)),
+      this.index.timelines?.length ? this.liveFile<AudienceJson>("audience.json").then((r) => r.json) : Promise.resolve(null),
+    ]);
+    if (!gltf || this.disposed) return;
+    this.crowdModel = new Audience(gltf.scene, data, base, () => this.invalidate(), tracks?.penlights);
+    // a live without audience tracks (no timeline bundles) still has the operator's reactions
+    const reactions = this.index.audienceReactions ?? [];
+    if (tracks || (reactions.length && this.index.timelines?.length)) {
+      const data: AudienceJson = tracks ?? { stage: this.index.stage ?? null, timelines: {} };
+      this.crowdTracks = new AudienceTimeline(data, this.index.timelines, this.liveBase ?? "", () => this.invalidate(), reactions);
+    }
+    this.host.parent.add(this.crowdModel.group);
+    this.invalidate();
+  }
+
+  /** The venue's own particles (export_live_effects.py --venue; timelineEffects.ts VenueEffects); absent for most venues. */
+  private async loadVenueEffects(id: string) {
+    if (!this.parts.venueFx) return;
+    const base = `${this.assetBase}/stage-fx`;
+    const data: EffectsTimelineJson | null = await fetch(`${base}/${id}.json`)
+      .then((r) => (r.ok ? r.json() : null))
+      .catch(() => null);
+    if (!data || this.disposed) return;
+    this.venueFx = new VenueEffects(data, `${base}/${id}`, () => this.invalidate());
+    this.host.parent.add(this.venueFx.group);
+    this.wireActivations();
+    this.invalidate();
+  }
+
+  /**
+   * The venue objects the timelines switch (renderers.json activations; venueActivations.ts). Built after batchVenue,
+   * whose batches leave hidden renderers out and then follow their visibility.
+   */
+  private setupActivations(venue: THREE.Object3D) {
+    const tls = this.renderersData?.timelines ?? {};
+    // the fixtures' own parts (竜胆祭's laser BeamRoots) are switched by DmxEngine.inactiveParts, from dmx.json
+    const fixture = (p: string) => this.dmxFixturePaths.some((f) => p === f || p.startsWith(`${f}/`));
+    const acts = Object.fromEntries(Object.entries(tls).map(([k, v]) => [k, v.activations?.filter((a) => !fixture(a.path))]));
+    if (!Object.values(acts).some((a) => a?.length)) return;
+    this.venueActs = new VenueActivations(venue, this.index.timelines ?? [], acts);
+    const missing = this.venueActs.missing;
+    if (missing.length) console.info(`[live] activations on objects the venue export doesn't have: ${missing.join(", ")}`);
+    this.wireActivations();
+  }
+
+  /** The venue's particle systems follow the activations too, whichever of the two loads last. */
+  private wireActivations() {
+    const acts = this.venueActs;
+    if (acts && this.venueFx) this.venueFx.setActivations(acts.trackedPaths, (p, t, initial) => acts.stateAt(p, t, initial));
+  }
+
+  /** Draw the venue's like renderers as batches (venueBatch.ts). */
+  private batchVenue(venue: THREE.Object3D) {
+    if (this.disposed) return;
+    try {
+      batchVenue(venue, this.venueMeshes, {
+        sourceOf: (m) => this.venueSources.get(m),
+        driven: this.lighting?.drivenMaterials() ?? new Set(),
+        skipLayer: DMX_LAYER,
+        onBatch: (batch, meshes) => {
+          this.dmxRender?.replaceReceivers(batch, meshes);
+          this.venueBatched = { batched: this.venueBatched.batched + meshes.length, batches: this.venueBatched.batches + 1 };
+        },
+      });
+    } catch (e) {
+      console.warn("[live] venue batching:", e); // the batches made so far stand; the rest draw as before
+    }
+    this.invalidate();
+  }
+
+  /** The DMX engine and renderer, for debugging in devtools (window.__liveStage.lights). */
+  get lights() {
+    return this.dmx ? { engine: this.dmx, renderer: this.dmxRender } : null;
+  }
+}
