@@ -48,6 +48,7 @@ import { LIGHTBAKE_SHADER, gamePropMaterial } from "../engine/gamePropMaterial";
 import { propRoomBgMaterial } from "../engine/roomBgMaterial";
 import type { StoryPropLighting } from "../live/stageLighting";
 import { AudioMixer } from "../engine/AudioMixer";
+import { MotionSeDispatcher, loadMotionSe, motionSeUrlsFor, pickCuePlay } from "../engine/motionSe";
 import * as SkeletonUtils from "three/examples/jsm/utils/SkeletonUtils.js";
 
 import {
@@ -1233,6 +1234,12 @@ export function startTieredEpisodePreloader(
   prefetchClip: (url: string) => Promise<void> | null = () => null
 ): () => void {
   const prewarmClip = (url: string) => prefetchClip(url) ?? prewarmAudioAsync(url);
+  // a motion's sound events' waves (motionSe.ts), with the motion
+  const enqueueMotionSe = (motionUrl: string, tier: "lookahead" | "episode") =>
+    enqueue(`mse:${motionUrl}`, tier, async () => {
+      await loadMotionSe();
+      await Promise.all(motionSeUrlsFor(motionUrl).map((url) => prewarmClip(url)));
+    });
   const manifest: AssetManifest | undefined = scenario.assetManifest;
   if (!manifest || mode === "off") {
     onProgress?.({ loaded: 0, total: 0, tier: "idle" });
@@ -1353,6 +1360,7 @@ export function startTieredEpisodePreloader(
         enqueue(`mot:${m.url}`, "lookahead", async () => {
           await loadGltfCached(sharedGltfLoader, m.url).catch(() => null);
         });
+        enqueueMotionSe(m.url, "lookahead");
       }
     }
   }
@@ -1385,6 +1393,7 @@ export function startTieredEpisodePreloader(
           enqueue(`mot:${c.motionUrl}`, "lookahead", async () => {
             await loadGltfCached(sharedGltfLoader, c.motionUrl).catch(() => null);
           });
+          enqueueMotionSe(c.motionUrl, "lookahead");
         }
       }
       for (const ev of [...t.preEvents, ...t.intraEvents]) {
@@ -1393,6 +1402,7 @@ export function startTieredEpisodePreloader(
           enqueue(`mot:${mUrl}`, "lookahead", async () => {
             await loadGltfCached(sharedGltfLoader, mUrl).catch(() => null);
           });
+          enqueueMotionSe(mUrl, "lookahead");
         }
       }
     }
@@ -1441,6 +1451,7 @@ export function startTieredEpisodePreloader(
       ...events.map((ev) => `bgm:${ev.audio?.bgmUrl}`),
       ...events.map((ev) => `se:${ev.seUrl}`),
       ...events.map((ev) => `mot:${ev.motionUrl}`),
+      ...events.map((ev) => `mse:${ev.motionUrl}`),
     ]);
     tasks.splice(0, tasks.length, ...tasks.filter((task) => keep.has(task.key)));
   }
@@ -1667,6 +1678,18 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
     new Map<string, { from: THREE.Vector3; to: THREE.Vector3; start: number; dur: number }>()
   );
   const propsRef = useRef<Map<string, LoadedProp>>(new Map());
+  // [SE環境設定]: the cue a motion's sound event plays instead (StorySoundManager.SeEnvironmentDictionary)
+  const seEnvRef = useRef<Record<string, string>>({});
+  // each character's MotionEventDispatcher: her motions' claps and footsteps (motionSe.ts), on the SE bus
+  const makeMotionSe = () =>
+    new MotionSeDispatcher({
+      mapCue: (cue) => seEnvRef.current[cue] ?? cue,
+      play: (cue) => {
+        const p = pickCuePlay(cue);
+        if (p) audioMixer.playOneShotSe(cue, p.url, p.volume, 0, { rate: p.rate, buffered: true });
+      },
+      stop: (cue, fadeSec) => audioMixer.stopOneShotSe(cue, fadeSec),
+    });
   const gltfLoaderRef = useRef(new GLTFLoader());
   const texLoaderRef = useRef(new THREE.TextureLoader());
 
@@ -2262,7 +2285,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
   // screen now; otherwise the motion was already running (a jump) and resumes in its loop.
   const motionStartFor = (src: MotionStartSource, startsNow: boolean): StoryMotionStart => {
     const breathing = src.motionBreathing ?? DEFAULT_BREATHING_WEIGHT;
-    if (!startsNow) return { state: "loop", blend: true, breathing };
+    if (!startsNow) return { state: "loop", blend: true, breathing, jump: true };
     const immediate = Boolean(src.motionImmediate ?? src.immediate);
     return {
       state: playTypeToState(src.motionPlayType ?? 2),
@@ -2297,6 +2320,8 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
       }
       const clips = await clipsPromise;
       if (char.requestedMotion !== startKey) return false; // a newer motion was requested meanwhile
+      // its sound events' waves decoded before they're due (the first comes 0.07 s in at the earliest)
+      for (const url of motionSeUrlsFor(motionUrl, (cue) => seEnvRef.current[cue] ?? cue)) void audioMixer.prefetchClip(url, true);
       // The bones still carry last frame's look-at; freeze the animated pose, not that.
       char.lookAt.restore();
       playStoryMotion(char, clips, motionId, start);
@@ -2679,6 +2704,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
           appliedMotion: null,
           currentEmotion: null,
           motionClips: new Map(),
+          motionSe: makeMotionSe(),
           copyFaceBones: createFaceBonesCopier(modelScene),
           subBones: createSubBoneController(modelScene),
           cloth: null,
@@ -3261,6 +3287,8 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
     const reverbs = [snap.audio.busSnapshot, ...turn.intraEvents.map((ev) => (ev.type === "bus_snapshot" ? ev.snapshot : null))]
       .filter((n): n is string => Boolean(n));
     if (reverbs.length) addLoad("reverb", audioMixer.busSnapshotsReady(reverbs));
+    // the motions' sound events (one small file for every part, fetched once)
+    addLoad("motion sounds", loadMotionSe());
     // the line's music, decoded (it plays from a whole file): on a slow network it came in tens of seconds into the
     // scene (40 s at 1.6 Mbps, sharing the link with the cast's GLBs, #193)
     const bgmUrls = new Set(
@@ -3282,6 +3310,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
       deferHidden = false
     ) => {
       const inOrder = arrivedInOrder || afterOpening;
+      seEnvRef.current = snap.audio.seEnv ?? {};
       // After the opening, only what line 1's own moment changed from where the opening's commands left the camera,
       // background and depth of field: a zoom, DOF change or pan the opening left running goes on (a camera or
       // background move still running at the message is re-sought by the line's events, resumed_moves)
@@ -3707,6 +3736,9 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
         case "bus_snapshot":
           audioMixer.setBusSnapshot(ev.snapshot ?? null);
           break;
+        case "se_env":
+          seEnvRef.current = ev.seEnv ?? {};
+          break;
         case "char_lookat":
           if (c) {
             c.lookAt.applyCommand(
@@ -3845,8 +3877,10 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
         applyBackgroundState(null, [0, 0, 50], [1, 1], [0, 0, 0], 0, snap.background.size);
         applyCameraFov(STORY_CAMERA_FOV, 0);
         setCameraTarget([0, 0, -10], [0, 0, 0], 0);
+        seEnvRef.current = {}; // (the opening's own [SE環境設定] sets it)
         for (const loaded of charactersRef.current.values()) {
           loaded.rootGroup.visible = false;
+          loaded.motionSe?.reset();
           // the snapshot's motions (started under the cover) start again where the game starts them: in the opening,
           // or with line 1 at its end (a motion requested again with the same key would otherwise run on from now)
           loaded.requestedMotion = null;

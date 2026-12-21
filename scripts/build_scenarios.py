@@ -41,6 +41,8 @@ JMDICT_RELEASE_URL = (
     "3.6.2%2B20261123231529/jmdict-eng-3.6.2%2B20261123231529.json.zip"
 )
 SE_DURATIONS_CACHE = DATA_CACHE_DIR / "se_durations.json"
+# the story_seenvironment asset ([SE環境設定]'s groups and cues; scripts/export_motion_se.py)
+SE_ENVIRONMENT = DATA_CACHE_DIR / "story_seenvironment.json"
 # Some exported "ambience" cues are a single sub-second fragment (e.g. one footstep);
 # looping those turns into an endless tapping sound, so only real beds loop.
 MIN_LOOP_SE_SEC = 3.0
@@ -144,6 +146,17 @@ BGM_ALIASES = {
     "BgmAdvSerious0001": "bgm_adv_serious_0001",
     "Serious_0001": "bgm_adv_serious_0001",
 }
+
+
+_se_environment: dict[str, dict] | None = None
+
+
+def se_environment() -> dict[str, dict]:
+    """[SE環境設定]'s groups: name -> {seName, cues: {name: cueName}}."""
+    global _se_environment
+    if _se_environment is None:
+        _se_environment = json.loads(SE_ENVIRONMENT.read_text(encoding="utf-8"))
+    return _se_environment
 
 
 def normalize_bgm_id(raw_bgm: str) -> str:
@@ -1703,6 +1716,21 @@ def compile_script(
                 else:
                     state["audio"].pop("busSnapshot", None)  # absent = none, so parts without one don't change
                 attach_event({"type": "bus_snapshot", "snapshot": name})
+            continue
+
+        # [SE環境設定 <group> <cue>] (SeEnvCommand.DoExecute 0x413FB54, skip or not): StorySoundManager.SetSeEnvironment
+        # (0x4166694) finds the story_seenvironment asset's group named <group> and its cue named <cue>, and maps the
+        # group's SeName to the cue's CueName, which the motions' PlaySe events then play instead (which footsteps a walk
+        # plays, src/engine/motionSe.ts). A name not in the asset changes nothing (`sand_step`, in 2 parts). It takes
+        # no time and holds for the rest of the part, so it's part of the line's state.
+        if cmd == "SE環境設定" and len(args) >= 2:
+            group = se_environment().get(args[0])
+            cue = group["cues"].get(args[1]) if group else None
+            if cue is None:
+                print(f"[WARN] {script_id}:{line_num} {cmd} {args[0]} {args[1]}: not in story_seenvironment, no change")
+            elif state["audio"].get("seEnv", {}).get(group["seName"]) != cue:
+                state["audio"]["seEnv"] = {**state["audio"].get("seEnv", {}), group["seName"]: cue}
+                attach_event({"type": "se_env", "seEnv": state["audio"]["seEnv"]})
             continue
 
         # 8. Wait
