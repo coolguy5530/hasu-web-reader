@@ -15,6 +15,9 @@ Sets (`--set`, all by default), each one sprite per bundle written at its own re
   frame    image_card_frame_small_<rarity>_<style> -> gacha/frame/   the cards' rarity frames
   full     image_card_full_<card id> -> gacha/card-full/<card id>.webp (1280 wide)   every card series' first and last
            art (public/data/cards.json), for the card viewer and the hover preview
+  face     image_card_full_<card id> cropped to the catalog's `fb` -> gacha/card-face/<card id>.webp   the part of a card's
+           full art the pull's card shape shows (build_gacha_catalog.py face_box), at the game's 1728 × 1120
+           resolution, for the cards whose face the pull shows (R, SR: no get movie)
   launcher launcher_<image id:D4> -> gacha/launcher/<image id>.webp   the home menu's gacha button pictures (942 × 278:
            the 882 × 218 button and its glow), one per row of the catalog's `launcher` (launcherbanners.tsv)
   shop     image_shop_banner_7001 -> gacha/shop/7001.webp   the select-ticket exchange's banner (セレクトチケット交換所)
@@ -184,6 +187,56 @@ def export_gift(index: "UA.BundleIndex", catalog_dir: Path, out: Path, quality: 
 SKILL_PX = 128
 
 
+def export_face(index: "UA.BundleIndex", catalog: dict, out: Path, quality: int) -> int:
+    """The pull's card faces: each card's full art (image_card_full of its first card) cropped to the box the catalog
+    gives (`fb`, build_gacha_catalog.py face_box), unscaled: the pull draws it at the game's resolution. The few whose art
+    isn't 1728 × 1120 go to build_gacha_catalog.FACE_RECTS, which the catalog's box and the pull's fit read; when that
+    table changes, rebuild the catalog and run this again."""
+    from build_gacha_catalog import FACE_RECTS, face_box
+
+    faces = sorted((c for c in catalog["cards"].values() if c.get("fb")), key=lambda c: c["c"])
+    sprites, rects = {}, {}
+    for c in faces:
+        env = index.load_env(f"image_card_full_{c['c']}")
+        sp = next(o.read() for o in env.objects if o.type.name == "Sprite")
+        w, h = round(sp.m_Rect.width), round(sp.m_Rect.height)
+        if sp.m_PixelsToUnits != 100 or (round(sp.m_Pivot.x, 3), round(sp.m_Pivot.y, 3)) != (0.5, 0.5):
+            raise SystemExit(f"image_card_full_{c['c']}: {sp.m_PixelsToUnits} px a unit, pivot {sp.m_Pivot}: not what the crop assumes")
+        if (w, h) != (1728, 1120):
+            rects[str(c["c"])] = [w, h]
+        sprites[c["c"]] = sp
+    old = json.loads(FACE_RECTS.read_text()) if FACE_RECTS.exists() else {}
+    if rects != old:
+        FACE_RECTS.write_text(json.dumps(rects, indent=1, sort_keys=True) + "\n")
+    stale = [c["c"] for c in faces if c["fb"] != face_box(c.get("fc"), *rects.get(str(c["c"]), [1728, 1120]))]
+    if stale:
+        raise SystemExit(f"{len(stale)} faces' boxes don't match their art's size ({FACE_RECTS.name} written): rebuild the catalog "
+                         "(build_gacha_catalog.py), then run --set face again")
+    total = 0
+    (out / "card-face").mkdir(parents=True, exist_ok=True)
+    for c in faces:
+        sp = sprites[c["c"]]
+        w, h = round(sp.m_Rect.width), round(sp.m_Rect.height)
+        img = sp.image
+        if img.size != (w, h):
+            # a tightly packed sprite: back to its rect (textureRectOffset from the rect's bottom left), as the full set
+            off = sp.m_RD.textureRectOffset
+            full = Image.new("RGBA", (w, h))
+            full.paste(img.convert("RGBA"), (round(off.x), h - img.height - round(off.y)))
+            img = full
+        crop = img.crop(tuple(c["fb"]))
+        # opaque art stays RGB (no alpha plane); a padded one keeps its transparent edge
+        if crop.mode == "RGBA" and crop.getchannel("A").getextrema() == (255, 255):
+            crop = crop.convert("RGB")
+        elif crop.mode not in ("RGB", "RGBA"):
+            crop = crop.convert("RGBA" if "A" in crop.getbands() else "RGB")
+        dest = out / "card-face" / f"{c['c']}.webp"
+        crop.save(dest, "WEBP", quality=quality, method=6)
+        total += dest.stat().st_size
+    print(f"{len(faces)} card faces -> card-face/ ({total / 1e6:.1f} MB)")
+    return total
+
+
 def export_cardview(index: "UA.BundleIndex", catalog: dict, out: Path, quality: int) -> int:
     """CardView's corner (GachaCardResultCell -> CardView.Initialize): each gacha card's skill icon (one sprite per
     bundle) and the three moods' AP digit glyphs (each sheet's m_SpriteCharacterTable names them num_card_ap_<mood>_<d>;
@@ -239,6 +292,8 @@ def main() -> None:
         total += export_cardview(index, catalog, out, args.quality)
     if not args.sets or "gift" in args.sets:
         total += export_gift(index, CATALOG.parent, out, args.quality)
+    if not args.sets or "face" in args.sets:
+        total += export_face(index, catalog, out, args.quality)
     for name, items in sets(catalog, cards).items():
         if args.sets and name not in args.sets:
             continue

@@ -5,7 +5,7 @@ import type { PulledCard } from "../state";
 import type { Strings } from "../strings";
 import { animGroup } from "../rng";
 import { bgmPath, gachaSound, loadSoundJson, sePath, startBgm, voicePath } from "../sound";
-import { animArt, CARD_FULL, cardFace, cardInfoName, effectBgName, loadArtGeo, loadPackGeo, loadParticles, loadPull, loadScene, movieSrc, releasePull, urMovie } from "./assets";
+import { animArt, cardArtSize, cardFace, cardInfoName, effectBgName, loadArtGeo, loadPackGeo, loadParticles, loadPull, loadScene, movieSrc, releasePull, urMovie } from "./assets";
 import { cardFocus } from "./cardFocus";
 import { GachaScene } from "./scene";
 import { MuteButton } from "../MuteButton";
@@ -232,8 +232,8 @@ export function GachaAnimation({ bannerId, cards, index, ownedBefore, t: s, onDo
           // PlayInternalAsync: the card back on the back, the full art on the front; SetMaskSprite(the card back) on
           // CardFullFocusView3d (its mask and black fill), then SetFocus(the coordinates) or SetFocusDefault
           const back = art("image_gacha_card_back");
-          const face = { url: cardFace(c.c), ...CARD_FULL };
-          const f = cardFocus(face, back, c.fc, focusEuler);
+          const face = cardFace(c);
+          const f = cardFocus(cardArtSize(c), back, c.fc, focusEuler);
           const mine = ++faceSet;
           return Promise.all([
             scene!.setSprite(CARD_BACK, back),
