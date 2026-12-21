@@ -4,7 +4,8 @@ layout under pjsk/mv/<id>/, written to the main checkout's public/assets/ (the s
 
   mv.json             format "pjsk-mv/1": the MV's positions, its dancers' tracks (motion and face clips per Character
                       track, with start, clipIn, timeScale, duration and extrapolation), each clip's frames and fps, the
-                      camera's schedule and clips, the vocals, cut-ins
+                      camera's schedule and clips, the vocals, cut-ins, and the spans each position's dancer is hidden
+                      (`meshOff`, the CharacterMeshOffTracks; --mesh-off-only rewrites just that)
   motion/<clip>.bin   30 fps; per frame 21 float32 (bodyPosition xyz per unit of humanScale, bodyRotation xyzw, Position
                       pos xyz + rot xyzw, PositionOffset pos xyz + rot xyzw), all frames, then 95 int16 muscles × 1/8192
                       (HumanTrait order) for all frames. Unity axes.
@@ -178,6 +179,25 @@ def sub_target(data: dict) -> list[int]:
     return [256, 128]
 
 
+MESH_OFF_TRACK = re.compile(r"^Character(\d+)_MeshOff$")
+
+
+def mesh_off(m: dict) -> dict[str, list[list[float]]]:
+    """mv.json `meshOff`: per position, the [start, end] spans its dancer isn't drawn. The game binds a
+    CharacterMeshOffTrack by its name (`Character{n}` + "_MeshOff", string literals of the 7.2.0 client) and hides the
+    character while a clip plays (CharacterMeshOffMixerBehaviour.EnableProcess); every clip in the MVs (1,414 in 75 MVs,
+    2026-12-21) has state AllHide, the whole body."""
+    out: dict[str, list[list[float]]] = {}
+    for t in m["tracks"]["character"]:
+        g = MESH_OFF_TRACK.match(t["name"])
+        if not g or t["type"] != "CharacterMeshOffTrack" or t["muted"]:
+            continue
+        spans = out.setdefault(g.group(1), [])
+        spans += [[round(c["start"], 4), round(c["start"] + c["duration"], 4)] for c in t["clips"] if c["duration"] > 0]
+        spans.sort()
+    return out
+
+
 def package(src: Path, dest: Path, vocals: Vocals) -> dict:
     m = json.loads((src / "mv.json").read_text())
     if not m.get("complete"):
@@ -274,6 +294,7 @@ def package(src: Path, dest: Path, vocals: Vocals) -> dict:
                       | {"motionType": ci["motionInfo"]["motionType"], "uniqueCharacterIds": ci["motionInfo"]["uniqueCharacterIds"]}
                       for ci in data["characterInfos"]],
         "tracks": tracks,
+        "meshOff": mesh_off(m),
         "camera": {"track": cam_track, "subTrack": sub_track, "clips": cameras, "subTarget": sub_target(data)},
         "motions": motions,
         "faces": faces,
@@ -293,14 +314,22 @@ def main() -> None:
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--master", type=Path, default=DEFAULT_MASTER)
     ap.add_argument("--vocals-only", action="store_true", help="rewrite only the vocals of the packaged mv.json files")
+    ap.add_argument("--mesh-off-only", action="store_true", help="rewrite only meshOff of the packaged mv.json files (from --export)")
     a = ap.parse_args()
     if not a.vocals_only and not a.export:
         ap.error("--export is needed unless --vocals-only")
-    ids = sorted(p.parent.name for p in (a.out if a.vocals_only else a.export).glob("*/mv.json")) if a.all else a.ids
+    ids = sorted(p.parent.name for p in (a.out if a.vocals_only or a.mesh_off_only else a.export).glob("*/mv.json")) if a.all else a.ids
     vocals = Vocals(a.master)
     failed = []
     for n, mv in enumerate(ids, 1):
         try:
+            if a.mesh_off_only:
+                f = a.out / mv / "mv.json"
+                out = json.loads(f.read_text(encoding="utf-8"))
+                out["meshOff"] = mesh_off(json.loads((a.export / mv / "mv.json").read_text()))
+                f.write_text(json.dumps(out, ensure_ascii=False, separators=(",", ":")))
+                print(f"[{mv}] {n}/{len(ids)} meshOff: {sum(map(len, out['meshOff'].values()))} spans", flush=True)
+                continue
             if a.vocals_only:
                 f = a.out / mv / "mv.json"
                 out = json.loads(f.read_text(encoding="utf-8"))

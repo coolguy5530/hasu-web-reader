@@ -968,6 +968,9 @@ uniform vec2 scaleSign;
 varying vec4 vColor;
 varying vec2 vUv;
 varying float vWorldY;
+#ifdef SMOKE
+varying vec2 vSmokeUv;
+#endif
 
 // rotate by z, then x, then y (glTF axes)
 vec3 turn(vec3 p, vec3 r) {
@@ -1030,6 +1033,9 @@ void main() {
   gl_Position = projectionMatrix * mv;
   // the sheet cell (Unity uv, v up), then the material's _MainTex_ST, sampled from an unflipped texture
   vec2 su = iUv.zw + uv0 * iUv.xy;
+#ifdef SMOKE
+  vSmokeUv = su;
+#endif
   su = su * texST.xy + texST.zw;
   vUv = vec2(su.x, 1.0 - su.y);
   vColor = iColor;
@@ -1043,9 +1049,15 @@ uniform vec4 texST;
 varying vec4 vColor;
 varying vec2 vUv;
 varying float vWorldY;
+#ifdef SMOKE
+varying vec2 vSmokeUv;
+#endif
 void main() {
   vec4 world = modelMatrix * vec4(position, 1.0);
   gl_Position = projectionMatrix * viewMatrix * world;
+#ifdef SMOKE
+  vSmokeUv = vec2(uv.x, 1.0 - uv.y);
+#endif
   vec2 su = vec2(uv.x, 1.0 - uv.y) * texST.xy + texST.zw;
   vUv = vec2(su.x, 1.0 - su.y);
 #if defined(USE_COLOR_ALPHA)
@@ -1067,7 +1079,37 @@ uniform float sekaiGlow, sekaiAll, sekaiBright, sekaiIntensity;
 varying vec4 vColor;
 varying vec2 vUv;
 varying float vWorldY;
+#ifdef SMOKE
+uniform sampler2D subMap, colorMap;
+uniform vec4 subST, colorST;
+uniform vec2 moveVector;
+uniform float smokeTime;
+varying vec2 vSmokeUv;
+#endif
 void main() {
+#ifdef SMOKE
+  // Default/ColorMap(-Add)-Smoke (shader/live, extend_live GLES programs): _MainTex × _ColorTex × _SubTex (its uv
+  // scrolled by time × _MoveVector × .05), × the vertex colour, × glow × all-light; rgb × the vertex alpha. Unset
+  // slots are the shader's default white. (_ColorTex reads the second uv set; ours have one: the first.)
+  vec4 c = vec4(1.0);
+  #ifdef USE_MAP
+  c *= texture2D(map, vUv);
+  #endif
+  #ifdef USE_COLOR_MAP
+  vec2 cu = vSmokeUv * colorST.xy + colorST.zw;
+  c *= texture2D(colorMap, vec2(cu.x, 1.0 - cu.y));
+  #endif
+  #ifdef USE_SUB_MAP
+  vec2 sm = vSmokeUv * subST.xy + subST.zw + smokeTime * moveVector * 0.05;
+  c *= texture2D(subMap, vec2(sm.x, 1.0 - sm.y));
+  #endif
+  c.rgb *= vColor.rgb;
+  c *= sekaiGlow * sekaiAll;
+  c.rgb *= vColor.a;
+  if (sekaiBright > 0.5) c.rgb = vec3(0.0);
+  gl_FragColor = c;
+  return;
+#endif
   vec4 c = tint;
 #ifdef PARTICLE_COLOR
   c *= vColor;
@@ -1112,12 +1154,23 @@ function mainTexture(def: MaterialDef): TextureSpec | undefined {
   return def.textures?._MainTex ?? def.textures?._BaseMap;
 }
 
+/** the smoke shaders: three textures, the mask scrolled by `_MoveVector` (effectMaterial) */
+const SMOKE = /\/Default\/ColorMap(-Add)?-Smoke$/;
+/** song time for the smoke shaders' scroll (_PerformanceElapsedTime), shared by their materials */
+const smokeTime = { value: 0 };
+
 /** The game's effect shader as a gamma-space ShaderMaterial for a particle draw or an effect mesh. */
-function effectMaterial(def: MaterialDef, state: RenderState | undefined, kind: DrawKind, map: THREE.Texture | null, rd?: RendererDef, vertexColors = false): THREE.ShaderMaterial {
+function effectMaterial(def: MaterialDef, state: RenderState | undefined, kind: DrawKind, map: THREE.Texture | null, rd?: RendererDef, vertexColors = false, smoke?: { sub: THREE.Texture | null; color: THREE.Texture | null }): THREE.ShaderMaterial {
   const shader = def.shader ?? "";
   const defines: Record<string, string> = {};
   if (map) defines.USE_MAP = "";
-  if (VERTEX_COLOR.test(shader) && (kind !== "mesh" || vertexColors)) defines.PARTICLE_COLOR = "";
+  const isSmoke = SMOKE.test(shader);
+  if (isSmoke) {
+    defines.SMOKE = "";
+    if (smoke?.sub) defines.USE_SUB_MAP = "";
+    if (smoke?.color) defines.USE_COLOR_MAP = "";
+  }
+  if ((VERTEX_COLOR.test(shader) || isSmoke) && (kind !== "mesh" || vertexColors)) defines.PARTICLE_COLOR = "";
   if (/Brightness\/Add$/.test(shader)) defines.PREMULTIPLY = "";
   if (/Soft-Transparent$/.test(shader)) defines.SOFT_FLOOR = "";
   if (/Uber-Opaque$/.test(shader)) defines.ALPHA_CLIP = "";
@@ -1152,6 +1205,15 @@ function effectMaterial(def: MaterialDef, state: RenderState | undefined, kind: 
       sekaiAll: stageLight.sekaiAll,
       sekaiBright: stageLight.sekaiBright,
       sekaiIntensity: { value: (({ intensity, half }) => (intensity ? def.floats?._Intensity ?? 1 : 1) * (half ? 0.5 : 1))(brightnessScale(shader)) },
+      ...(isSmoke
+        ? {
+          subMap: { value: smoke?.sub ?? null }, colorMap: { value: smoke?.color ?? null },
+          subST: { value: new THREE.Vector4(...(def.textures?._SubTex?.scale ?? [1, 1]), ...(def.textures?._SubTex?.offset ?? [0, 0])) },
+          colorST: { value: new THREE.Vector4(...(def.textures?._ColorTex?.scale ?? [1, 1]), ...(def.textures?._ColorTex?.offset ?? [0, 0])) },
+          moveVector: { value: new THREE.Vector2(def.colors?._MoveVector?.[0] ?? 0, def.colors?._MoveVector?.[1] ?? 0) },
+          smokeTime,
+        }
+        : {}),
     },
     vertexShader: kind === "mesh" ? MESH_VERTEX : PARTICLE_VERTEX,
     fragmentShader: FRAGMENT,
@@ -1273,6 +1335,12 @@ export async function loadMvEffects(base: string, signal?: AbortSignal): Promise
   for (const n of data.nodes) for (const rm of n.rendererMaterials ?? []) for (const m of rm.materials ?? []) usedMaterials.add(m);
   const texOf = new Map<string, THREE.Texture | null>();
   await Promise.all([...usedMaterials].map(async (name) => texOf.set(name, await loadTexture(data.materials[name] ? mainTexture(data.materials[name]) : undefined))));
+  // the smoke shaders' mask and colour strip
+  const smokeOf = new Map<string, { sub: THREE.Texture | null; color: THREE.Texture | null }>();
+  await Promise.all([...usedMaterials].filter((n) => SMOKE.test(data.materials[n]?.shader ?? "")).map(async (name) => {
+    const t = data.materials[name].textures;
+    smokeOf.set(name, { sub: await loadTexture(t?._SubTex), color: await loadTexture(t?._ColorTex) });
+  }));
   if (signal?.aborted) throw new DOMException("aborted", "AbortError");
 
   const nodeDefs = new Map(data.nodes.map((n) => [n.id, n]));
@@ -1338,7 +1406,7 @@ export async function loadMvEffects(base: string, signal?: AbortSignal): Promise
         const def = data.materials[src.name];
         if (!def) return src;
         const slot = renderer?.materialSlots?.find((x) => x.material === src.name);
-        const m = effectMaterial(def, slot?.renderState, "mesh", texOf.get(src.name) ?? null, undefined, !!mesh.geometry.getAttribute("color"));
+        const m = effectMaterial(def, slot?.renderState, "mesh", texOf.get(src.name) ?? null, undefined, !!mesh.geometry.getAttribute("color"), smokeOf.get(src.name));
         ownedMaterials.add(m);
         materials.push({ node: ownerId, name: src.name, mesh, state: { material: m, def, color: tintOf(def), st: [...(m.uniforms.texST.value as THREE.Vector4).toArray()] } });
         mesh.renderOrder = (slot?.renderQueue ?? def.renderQueue ?? 3000) + (renderer?.sorting?.m_SortingOrder ?? 0) / 65536;
@@ -1388,7 +1456,7 @@ export async function loadMvEffects(base: string, signal?: AbortSignal): Promise
           geometry.instanceCount = 0;
           geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e6);
           ownedGeometries.add(geometry);
-          const material = effectMaterial(mdef, slot?.renderState, rd.renderMode === 4 ? "mesh-particle" : "billboard", texOf.get(matName) ?? null, rd);
+          const material = effectMaterial(mdef, slot?.renderState, rd.renderMode === 4 ? "mesh-particle" : "billboard", texOf.get(matName) ?? null, rd, false, smokeOf.get(matName));
           ownedMaterials.add(material);
           const mesh = new THREE.Mesh(geometry, material);
           mesh.name = `mv-particles ${def.name ?? def.id}`;
@@ -1691,6 +1759,7 @@ export async function loadMvEffects(base: string, signal?: AbortSignal): Promise
     root,
     update(t, camera, resolveParent) {
       if (disposed) return;
+      smokeTime.value = t;
       camera.updateMatrixWorld();
       root.updateWorldMatrix(true, false);
       rootInv.copy(root.matrixWorld).invert();

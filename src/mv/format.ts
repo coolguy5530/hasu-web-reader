@@ -63,6 +63,9 @@ export interface MvJson {
   duration: number;
   positions: MvPosition[];
   tracks: MvTrack[];
+  /** per position (key: its index), the [start, end] spans its dancer isn't drawn (the CharacterMeshOffTracks; files
+   * packaged before 2026-12-21 lack it) */
+  meshOff?: Record<string, [number, number][]>;
   /**
    * track: the MainCamera's clips; subTrack: the SubCamera's (what the stage's monitors show; the picture itself in MVs
    * whose main camera is one parked frame, 0212 and 0325). Both clips' files have the same layout.

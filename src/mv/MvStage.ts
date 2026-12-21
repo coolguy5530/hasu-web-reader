@@ -22,7 +22,7 @@ import type { PreviewModel } from "../live/LiveStage";
 import { outfitOf } from "../live/wardrobe";
 import { clonePerformer, loadHasuPerformer, type HasuPerformer } from "./hasuPerformer";
 import { FaceDriver } from "./faceTransfer";
-import { applyMvCamera } from "./mvCamera";
+import { applyMvCamera, CameraAdjustment } from "./mvCamera";
 import { loadMvEnvironment, setToonLightDirection, type MvEnvironment } from "./stage/MvEnvironment";
 import { loadMvEffects, type MvEffects } from "./stage/MvEffects";
 import { loadMvPost, type MvPost } from "./stage/MvPost";
@@ -69,6 +69,11 @@ interface Slot {
    * dancer's height below PositionOffset, so a bone's effects grow with her; ours, her rest hip height / 0.592
    */
   effectScale?: number;
+  /**
+   * her height for the camera rig's CameraAdjustment, as a PJSK dancer's: her rest head height / .833 (every PJSK
+   * Avatar's head bone at one-unit height), so a shot framed for a PJSK face keeps hers in frame
+   */
+  heightM?: number;
   /**
    * the original PJSK dancer as an invisible skeleton (her character's Avatar at her height, the MV's muscles solved
    * on it), for the props' contact: where her hands were when the clip put the prop there (MusicItems.ts)
@@ -133,6 +138,8 @@ export class MvStage implements PreviewSource {
   private effectParents = new Map<string, THREE.Object3D | null>();
   /** the sub camera and its target, when a monitor shows it (LiveMonitor imageType 1) */
   private sub: { camera: THREE.PerspectiveCamera; target: THREE.WebGLRenderTarget } | null = null;
+  /** the camera rigs' height adjustment for the framed dancers (from the stage export) */
+  private adjust: { main: CameraAdjustment; sub: CameraAdjustment } | null = null;
   /** the last finished frame, for the monitors showing the main camera (imageType 0) */
   private mainFeed: THREE.FramebufferTexture | null = null;
   /** the plain floor and grid, hidden while the MV's stage shows */
@@ -252,7 +259,14 @@ export class MvStage implements PreviewSource {
   /** Hide the positions in `hidden`, show the rest. */
   setHidden(hidden: Iterable<number>) {
     this.hidden = new Set(hidden);
-    for (const s of this.slots) if (s.performer) s.performer.model.visible = !this.hidden.has(s.position);
+    for (const s of this.slots) if (s.performer) s.performer.model.visible = this.shown(s.position, this.time);
+  }
+
+  /** Whether position n's dancer is drawn at t: not hidden by the viewer, nor by the MV (its CharacterMeshOffTrack). */
+  private shown(n: number, t: number): boolean {
+    if (this.hidden.has(n)) return false;
+    const off = this.meta?.meshOff?.[n];
+    return !off?.some(([a, b]) => t >= a && t < b);
   }
 
   /** Render at `scale` of the screen's resolution (1, 0.75, 0.5). */
@@ -363,6 +377,7 @@ export class MvStage implements PreviewSource {
       this.post = post;
       env.update(this.time);
       this.env = env;
+      this.adjust = { main: new CameraAdjustment(env.cameraAdjustment, "MainCameraAdjustment"), sub: new CameraAdjustment(env.cameraAdjustment, "SubCameraAdjustment") };
       this.scene.add(env.root);
       if (env.hasSubMonitors && this.meta?.camera.subTrack?.length) {
         // the game's target (pjsk_mv_package.py's subTarget: cameraInfo's custom size, else 256 x 128)
@@ -546,9 +561,11 @@ export class MvStage implements PreviewSource {
       const hips = byName(av.nodes[av.hips].name);
       const modelY = p.model.getWorldPosition(new THREE.Vector3()).y;
       s.effectScale = hips ? Math.max(0.1, (hips.getWorldPosition(new THREE.Vector3()).y - modelY) / 0.592) : 1;
+      const head = av.bones.Head !== undefined ? byName(av.nodes[av.bones.Head].name) : null;
+      s.heightM = head ? (head.getWorldPosition(new THREE.Vector3()).y - modelY) / 0.833 : undefined;
       s.face = new FaceDriver(p);
       p.setLight(null);
-      p.model.visible = !this.hidden.has(s.position);
+      p.model.visible = this.shown(s.position, this.time);
       this.scene.add(p.model);
       this.onSlotChange(s.position, "ready");
     } catch (e) {
@@ -568,6 +585,7 @@ export class MvStage implements PreviewSource {
     if (this.disposed || this.lent) return;
     this.renderer.info.reset();
     const t = this.time;
+    for (const s of this.slots) if (s.performer) s.performer.model.visible = this.shown(s.position, t);
     const posed = this.slots.map((s) => this.pose(s, t));
     // the props, after the dancers (their held parts onto her hands), before her helper bones and cloth step (a guitar's
     // body is a collider for her tie and skirt)
@@ -577,14 +595,16 @@ export class MvStage implements PreviewSource {
       for (const s of this.slots) if (s.reference && posed[s.position]) s.performer?.model.updateMatrixWorld(true);
       propColliders = this.items.update(
         t,
-        (n) => !!this.slots[n]?.performer && !this.hidden.has(n),
+        (n) => !!this.slots[n]?.performer && this.shown(n, t),
         (n) => (this.slots[n] ? this.contactOf(this.slots[n]) : null),
       );
     }
     for (const s of this.slots) if (posed[s.position]) s.performer!.afterPose(t, this.cloth, propColliders?.get(s.position));
     if (this.cameraMode === "mv" && this.meta) {
       // the focus distance, for the depth of field (none where the clip has none)
-      const focus = applyMvCamera(this.camera, this.cameraTrack(t), this.cameras, t);
+      const track = this.cameraTrack(t);
+      const focus = applyMvCamera(this.camera, track, this.cameras, t);
+      this.camera.position.y += this.rigOffset(track === this.meta.camera.track ? "main" : "sub", t);
       if (focus !== null && Number.isFinite(focus)) this.camera.userData.focusM = focus;
       else delete this.camera.userData.focusM;
     } else {
@@ -636,6 +656,7 @@ export class MvStage implements PreviewSource {
     const f = Math.round(clipTimeOf(entry, (info.frames - 1) / info.fps, t) * info.fps);
     if (info.off?.some(([a, b]) => f >= a && f <= b)) return;
     if (applyMvCamera(camera, track, this.cameras, t, false) === null) return;
+    camera.position.y += this.rigOffset("sub", t);
     const background = this.scene.background;
     const clear = this.renderer.getClearColor(new THREE.Color());
     const alpha = this.renderer.getClearAlpha();
@@ -647,6 +668,16 @@ export class MvStage implements PreviewSource {
     this.renderer.setRenderTarget(null);
     this.renderer.setClearColor(clear, alpha);
     this.scene.background = background;
+  }
+
+  /** The main or sub camera rig's CameraAdjustment height at t, for the dancers in their positions now. */
+  private rigOffset(rig: "main" | "sub", t: number): number {
+    const a = this.adjust?.[rig];
+    if (!a?.present || !this.meta) return 0;
+    const positions = this.meta.positions;
+    const heel = (n: number) => positions[n]?.defaultHeelOffset ?? 0;
+    // her heel offset: the position's default (our costumes carry no CharacterModel.HeelOffset)
+    return a.offset(t, (n) => this.slots[n]?.performer && this.slots[n].heightM ? this.slots[n].heightM! : null, heel, heel);
   }
 
   /** The finished frame, copied for the monitors showing the main camera: they show it next frame (pjsk-hasu's). */

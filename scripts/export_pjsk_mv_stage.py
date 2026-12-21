@@ -18,9 +18,13 @@ stage player reads (`pjsk-3d-stage/1`: stage.json + stage.glb, src/mv/stage/MvEn
                      (stage_override_texture/<mv>, when MusicVideoData.stageInfo.overrideTexture) replace the stage's
                      by name.
 
+  stage.json also has the LiveMonitor screens (`monitors`), the light controllers (`controllers`: ShaderProperty,
+  ShaderPropertyGroup, LookAtAxis: MvStageExporter.controllers) and the camera rigs' CameraAdjustment tracks
+  (`cameraAdjustment`, from live_pv/timeline/<mv>/camera: resolve_camera_adjustment).
+
 Reuses export_live_stage.py's StageExporter for the meshes (primitive_set: Unity -> glTF axes, winding, UV v' = 1 - v)
-and texture decoding. Not exported yet: SkinnedMeshRenderers (and their tracks), particle systems, the LiveMonitor
-screens' settings, the light controllers, lens flares, height fog, the other timelines (effect, penlight).
+and texture decoding. Not exported yet: SkinnedMeshRenderers (and their tracks), particle systems, lens flares, height
+fog, the other timelines (effect, penlight).
 
   uv run --group pjsk --with pygltflib python -I scripts/export_pjsk_mv_stage.py --bundles <data-inspect/pjsk/bundles> \\
       --mv 474 --out <public/assets/pjsk/mv/0474/stage>
@@ -32,6 +36,7 @@ import collections
 import io
 import json
 import math
+import struct
 import sys
 import warnings
 import zlib
@@ -54,6 +59,9 @@ FORMAT = "pjsk-3d-stage/1"
 
 # generic binding typeIDs; a Transform attribute's curves (1 localPosition, 2 localRotation, 3 localScale, 4 Euler)
 GAMEOBJECT, TRANSFORM, RENDERER, BEHAVIOUR, SKINNED = 1, 4, 23, 114, 137
+# a binding on the Renderer base class (Unity class ID 25): the MeshRenderer or SkinnedMeshRenderer on that GameObject,
+# whichever it has (0475's "Now Loading" and "Guitar Solo" signs, switched on and off by `m_Enabled`)
+ANY_RENDERER = 25
 TRANSFORM_CURVES = {1: 3, 2: 4, 3: 3, 4: 3}
 TRANSFORM_PROPS = {1: "position", 2: "quaternion", 3: "scale", 4: "quaternion"}
 EULER_ZXY = 4  # Unity's RotationOrder.OrderZXY, Quaternion.Euler's (src/mv/stage/tracks.ts EULER_ORDERS)
@@ -158,6 +166,24 @@ def curve_channels(ct: dict) -> list[dict]:
             out.append({"times": [r6(t) for t in ft], "values": [r6(v) for v in samples[:, k]], "interpolation": "linear"})
     for v in cc["data"]:
         out.append({"times": [0.0], "values": [r6(v)]})
+    # the int (discrete) curves, after every float curve as the bindings list them (Unity 2022 StreamedClip
+    # `discreteCurveCount`): streamed keys whose last word is the int value, stepped (CameraAdjustment.target, …)
+    nd = sc.get("discreteCurveCount", 0)
+    if nd:
+        raw = np.asarray(sc["data"], dtype=np.uint32).tobytes()
+        disc: dict[int, list[tuple[float, int]]] = {}
+        off = 0
+        while off < len(raw):
+            t, n = struct.unpack_from("<fi", raw, off)
+            off += 8
+            for _ in range(n):
+                idx, v = struct.unpack_from("<i", raw, off)[0], struct.unpack_from("<i", raw, off + 16)[0]
+                off += 20
+                if sc["curveCount"] <= idx < sc["curveCount"] + nd and t > -1e30:
+                    disc.setdefault(idx - sc["curveCount"], []).append((t, v))
+        for k in range(nd):
+            keys = sorted(disc.get(k, [(0.0, 0)]))
+            out.append({"times": [r6(t) for t, _ in keys], "values": [v for _, v in keys], "interpolation": "step"})
     return out
 
 
@@ -266,6 +292,7 @@ class MvStageExporter(StageExporter):
         self.overrides = overrides  # texture name -> override Texture2D reader
         self.tex_files: dict[tuple, str] = {}
         self.ktx2 = True  # the stage writes KTX2 for its ASTC textures; the effects (subclass) don't
+        self.keep_textures = False  # --keep-textures: texture files already written stand (texture_file)
         self.ktx2_jobs: list = []
         self.ktx2_of: dict[str, str] = {}
         self.mat_defs: dict[str, dict] = {}
@@ -294,15 +321,23 @@ class MvStageExporter(StageExporter):
             tex_reader, tex = over, over.read()
         key = ref_key(tex_reader)
         if key not in self.tex_files:
+            stem, n = tex.m_Name, 1
+            while f"{stem}.webp" in self.tex_files.values():
+                n += 1
+                stem = f"{tex.m_Name}_{n}"
+            astc = self.ktx2 and int(tex.m_TextureFormat) == 50
+            webp, ktx2 = self.out_dir / "tex" / f"{stem}.webp", self.out_dir / "tex" / f"{stem}.ktx2"
+            if self.keep_textures and webp.exists() and (not astc or ktx2.exists()):
+                # --keep-textures: the files of an earlier export of the same MV stand (names are given in the same order)
+                self.tex_files[key] = webp.name
+                if astc:
+                    self.ktx2_of[f"tex/{stem}.webp"] = f"tex/{stem}.ktx2"
+                return f"tex/{webp.name}"
             try:
                 img = tex.image
             except Exception as ex:  # noqa: BLE001
                 self.notes.append(f"texture {tex.m_Name}: decode failed ({ex})")
                 return None
-            stem, n = tex.m_Name, 1
-            while f"{stem}.webp" in self.tex_files.values():
-                n += 1
-                stem = f"{tex.m_Name}_{n}"
             (self.out_dir / "tex").mkdir(parents=True, exist_ok=True)
             if any(h in tex.m_Name.lower() for h in self.DATA_HINTS):
                 img.save(self.out_dir / "tex" / f"{stem}.webp", "WEBP", lossless=True, exact=True, method=4)
@@ -524,9 +559,9 @@ class MvStageExporter(StageExporter):
             return sid, "active"
         if ty == TRANSFORM and a in TRANSFORM_PROPS:
             return sid, TRANSFORM_PROPS[a]
-        if ty in (RENDERER, SKINNED) and a == M_ENABLED:
+        if ty in (RENDERER, SKINNED, ANY_RENDERER) and a == M_ENABLED:
             return sid, "rendererEnabled"
-        if ty in (RENDERER, SKINNED):
+        if ty in (RENDERER, SKINNED, ANY_RENDERER):
             # a material property: (CRC32(name) & 0x0FFFFFFF) | component << 28, r..a = 4..7, x..w = 0..3
             h, comp = a & 0x0FFFFFFF, a >> 28
             for m in self.node_materials.get(sid, []):
@@ -575,6 +610,41 @@ class MvStageExporter(StageExporter):
                             "controlTracks": [i for i, t in enumerate(tracks) if t["target"] == sid and t["property"] in fields]})
         return out
 
+    CONTROLLER_CLASSES = ("ShaderProperty", "ShaderPropertyGroup", "LookAtAxis")
+
+    def controllers(self) -> list[dict]:
+        """stage.json `controllers` (src/mv/stage/controllers.ts): the light components on stage nodes (Sekai.Core, 7.2.0
+        dump.cs) with their serialized fields: ShaderProperty's color, intensity and autoDisableRenderer (it sets its
+        renderer's `_Color` to color × intensity), ShaderPropertyGroup's properties (the ShaderProperty components it
+        drives, as their nodes), color, intensity, overrideColor and overrideIntensity, and LookAtAxis's axis. Their
+        timeline tracks are among `tracks` (target the node, property the field: `color.r`, `intensity`, …)."""
+        by_ref: dict[tuple, str] = {}
+        found: list[tuple[str, str, object]] = []
+        for sid, mbs in self.node_behaviours.items():
+            for mb in mbs:
+                try:
+                    cls = mb.read().m_Script.read().m_ClassName
+                except Exception:  # noqa: BLE001
+                    continue
+                by_ref[(mb.assets_file.name, mb.path_id)] = sid
+                if cls in self.CONTROLLER_CLASSES:
+                    found.append((sid, cls, mb))
+        out = []
+        for sid, cls, mb in found:
+            tt = mb.read_typetree()
+            p: dict = {}
+            if "color" in tt:
+                p["color"] = {k: tt["color"][k] for k in "rgba"}
+            for k in ("intensity", "autoDisableRenderer", "overrideColor", "overrideIntensity", "axis"):
+                if k in tt:
+                    p[k] = tt[k]
+            entry = {"node": sid, "name": cls, "class": cls, "enabled": bool(tt.get("m_Enabled", 1)), "parameters": p}
+            if cls == "ShaderPropertyGroup":
+                props = [by_ref.get((mb.assets_file.name, r["m_PathID"])) for r in tt.get("properties") or [] if not r.get("m_FileID")]
+                entry["references"] = {"properties": [x for x in props if x]}
+            out.append(entry)
+        return out
+
     @staticmethod
     def shader_of(mat_reader) -> str | None:
         sh = try_deref(mat_reader.read().m_Shader)
@@ -597,11 +667,29 @@ def resolve_light(track: str, b: dict, cls: str):
     return f"{track}: typeID {ty}"
 
 
+ADJUSTMENT_FIELDS = {crc(n): n for n in ("target", "secondTarget", "targetLerp", "defaultHeight", "secondDefaultHeight")}
+
+
+def resolve_camera_adjustment(track: str, b: dict, cls: str):
+    """(target, property) of a camera timeline binding on the camera rig's CameraAdjustment (Sekai.Core, 7.2.0
+    dump.cs): target `MainCameraAdjustment` or, on the SubCamera track, `SubCameraAdjustment`; property its field
+    (target, secondTarget, targetLerp, defaultHeight, secondDefaultHeight) or `enabled`. The camera clips themselves are
+    sampled in Unity (pjsk_mv_export.py); these aren't."""
+    if b["typeID"] != BEHAVIOUR or cls != "CameraAdjustment" or b["path"] != 0:
+        return "camera: not a CameraAdjustment field"
+    name = "enabled" if b["attribute"] == M_ENABLED else ADJUSTMENT_FIELDS.get(b["attribute"])
+    if not name:
+        return "camera: a CameraAdjustment field not in ADJUSTMENT_FIELDS"
+    return ("SubCameraAdjustment" if track == "SubCamera" else "MainCameraAdjustment"), name
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--bundles", type=Path, required=True)
     ap.add_argument("--mv", required=True)
     ap.add_argument("--out", type=Path, required=True)
+    ap.add_argument("--keep-textures", action="store_true",
+                    help="keep texture files an earlier export of this MV wrote (stage.json and stage.glb only)")
     a = ap.parse_args()
     mv = f"{int(a.mv):04d}"
     data = None
@@ -640,6 +728,7 @@ def main() -> None:
                 overrides[o.read().m_Name] = o
     a.out.mkdir(parents=True, exist_ok=True)
     ex = MvStageExporter(env, a.out, overrides)
+    ex.keep_textures = a.keep_textures
     g = ex.out.g
     g.samplers = [G.Sampler(magFilter=9729, minFilter=9987, wrapS=10497, wrapT=10497)]
     nodes = [G.Node(name="stage", children=[])]
@@ -682,14 +771,19 @@ def main() -> None:
             dest += timeline_tracks(p, resolve, ex.notes, part)
         else:
             ex.notes.append(f"no {part} timeline (live_pv/timeline/{mv}/{part} not fetched)")
+    # the camera rig's height adjustment for the dancer it frames (CameraAdjustment; the player's mvCamera.ts)
+    p = a.bundles / f"live_pv/timeline/{mv}/camera"
+    adjustment = timeline_tracks(p, resolve_camera_adjustment, [], "camera") if p.exists() else []
     report = {"mv": mv, "stage": info["id"], "decorations": [d["id"] for d in info.get("stageDecorationInfos", [])],
               "cameraDecoration": bool(camera_deco), "nodes": len(nodes), "materials": len(ex.mat_defs),
               "textures": len(ex.tex_files), "tracks": len(tracks), "lightTracks": len(light_tracks),
               "overrideTextures": sorted(overrides), "stats": dict(ex.stats), "notes": ex.notes}
     monitors = ex.monitors(tracks)
     report["monitors"] = len(monitors)
+    controllers = ex.controllers()
+    report["controllers"] = dict(collections.Counter(c["class"] for c in controllers))
     stage = {"format": FORMAT, "materials": ex.mat_defs, "nodes": node_defs, "roots": ex.roots, "tracks": tracks,
-             "monitors": monitors,
+             "monitors": monitors, "controllers": controllers, "cameraAdjustment": adjustment,
              "lightTracks": light_tracks, "stageInfo": info, "report": report}
     (a.out / "stage.json").write_text(json.dumps(stage, ensure_ascii=False, separators=(",", ":")))
     print(json.dumps(report, ensure_ascii=False, indent=1))
