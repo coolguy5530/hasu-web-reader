@@ -1415,7 +1415,14 @@ at the ±0.35 rad clamp and the eyes looked to one side). The live timelines fro
     segments; Cull Front) and the camera term `_CameraParams` (`GetInsideBeamFactorFromObjectSpacePos`,
     0x4E71994) is worked out per view. 今、過去、未来の三原色's 3081.5–3088.9 s clip on washes 116/119/123/124
     (`intensityInside` 3) and 146–150 is the pink veil over the whole broadcast frame there. Overlapping clips
-    blend in the game (`VolumetricLightBeamClipData.Blend`); the viewer takes the later one. The depth blend
+    blend (`dmx.ts` vlbMix, 2026-12-20; the later one won before): ProcessFrame folds the clips with Timeline weight ≥
+    0.001 in track order, `Blend(this, other)` (0x4F8D6A4 / 0x4F8D6C8) giving numbers w₁·a + w₂·b (not normalized),
+    modes and flags from the heavier clip (the first on a tie), an overridable value the weighted sum where both
+    override, the overriding one's where one does, the first's where neither. The blend it returns has weight −1, so
+    a third clip changes nothing (one place, The Buds). The weights are Timeline's: where two clips partly overlap,
+    the later blends in and the earlier out over the overlap with the default EaseInOut (all 156 such pairs in the
+    four lives; no VLB clip has an ease or a custom curve); the 5 pairs that start together have no blend, so both
+    weigh 1 and their intensities add. The depth blend
     reads `_CameraDepthTexture` too, so it uses the flares' two depth passes (members included).
   - Lasers (`dmx.json` fixtures of kind `laser`, `textures3d`, `dmx/Laser3Dtex2510.bin`; drawn in `dmxRender.ts`):
     the hall stages (26, 35, 37, 39) have 24 (601–624; 601 sits on an inactive object), but only 竜胆祭's

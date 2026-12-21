@@ -241,7 +241,7 @@ Other sessions have these. Check before starting something that overlaps.
   fixtures the viewer finds no mesh for: of the `RS_DensyokuLight_2506` bulbs, 8 of 31 on stage 35 are drawn and
   none of 37's 23 or 39's 19, `Fixtures/Baloon` and `Fixtures/demsyoku`; not looked into, 2026-12-18); the
   hall lives' activation tracks on venue objects (snow and cloud particles, the mirror ball, shadow
-  walls); VLB clips blending where they overlap (157 pairs); `FootShadowActivationTrack` (one clip, in
+  walls); `FootShadowActivationTrack` (one clip, in
   `3d_timeline_0031098391` at 99.5–164.2 s) and `FootShadowColorTrack` (no exporter: the viewer assumes the
   black every timeline in the dump has, which is also the Fes×LIVE shadow's own colour, `src/live/footShadow.ts`). Unported venue shaders are left out:
   `scripts/audit_live_shaders.py … --unported` lists them.
