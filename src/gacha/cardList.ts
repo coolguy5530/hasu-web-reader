@@ -1,4 +1,5 @@
-import type { LimitedType } from "./catalog";
+import { MEMBER_ORDER, type LimitedType } from "./catalog";
+import { LIMITED } from "./listState";
 import { RARITY_ORDER, type CardEntry } from "./cards";
 import type { Lang } from "./strings";
 
@@ -31,6 +32,44 @@ export interface Filters {
 }
 
 export const EMPTY: Filters = { q: "", member: null, rarity: "", limited: "", style: 0, mood: 0, ap: 0, source: "", own: false, sort: "", asc: false };
+
+/** A list's filters and sort from the address's query (`q`, `m`, `r`, `lt`, `st`, `mo`, `ap`, `src`, `own`, `sort`,
+ * `dir=asc`), for cards.html and collection.html alike (collection.html keeps its own sort values under `sort`). */
+export function filtersFromParams(p: URLSearchParams): Filters {
+  const num = (k: string, lo: number, hi: number) => (Number(p.get(k)) >= lo && Number(p.get(k)) <= hi ? Number(p.get(k)) : 0);
+  const sort = p.get("sort") as Sort;
+  const source = p.get("src") as Source;
+  const limited = p.get("lt") as LimitedType;
+  return {
+    q: p.get("q") ?? "",
+    member: MEMBER_ORDER.includes(Number(p.get("m"))) ? Number(p.get("m")) : null,
+    rarity: RARITIES.includes(p.get("r") ?? "") ? p.get("r")! : "",
+    limited: [...LIMITED, "gp"].includes(limited) ? limited : "",
+    style: num("st", 1, 4),
+    mood: num("mo", 1, 3),
+    ap: num("ap", 1, 8),
+    source: SOURCES.includes(source) ? source : "",
+    own: p.get("own") === "1",
+    sort: SORTS.includes(sort) ? sort : "",
+    asc: p.get("dir") === "asc",
+  };
+}
+
+/** The filters (and cards.html's sort) into a query, the other way. */
+export function filtersToParams(f: Filters, s = new URLSearchParams()): URLSearchParams {
+  if (f.q) s.set("q", f.q);
+  if (f.member) s.set("m", String(f.member));
+  if (f.rarity) s.set("r", f.rarity);
+  if (f.limited) s.set("lt", f.limited);
+  if (f.style) s.set("st", String(f.style));
+  if (f.mood) s.set("mo", String(f.mood));
+  if (f.ap) s.set("ap", String(f.ap));
+  if (f.source) s.set("src", f.source);
+  if (f.own) s.set("own", "1");
+  if (f.sort) s.set("sort", f.sort);
+  if (f.sort && f.asc) s.set("dir", "asc");
+  return s;
+}
 
 export const LIST_TEXT = {
   ja: {

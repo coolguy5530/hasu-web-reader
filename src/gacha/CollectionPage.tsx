@@ -10,8 +10,9 @@ import { frameOf, loadCards, RARITY_ORDER, thumb, type CardEntry, type CardsFile
 import { CardHoverLayer, cardHover, hideCardHover } from "./CardViewer";
 import { CardPage } from "./CardPage";
 import { CardFilterRows } from "./CardFilterRows";
-import { EMPTY, LIST_TEXT, RARITIES, SORT_KEY, SOURCES, sourceOf, type Filters, type Source } from "./cardList";
+import { EMPTY, LIST_TEXT, SORT_KEY, filtersFromParams, filtersToParams, sourceOf, type Filters } from "./cardList";
 import { loadSave, type GachaSave } from "./state";
+import { ui } from "./TPopup";
 import { loadLang, storeLang, STRINGS, type Lang } from "./strings";
 
 /**
@@ -27,7 +28,6 @@ import { loadLang, storeLang, STRINGS, type Lang } from "./strings";
 const FOCUS = "focus-visible:outline focus-visible:outline-2 focus-visible:outline-action";
 const BASE = import.meta.env.BASE_URL;
 const INK = "#312933";
-const ui = (name: string) => assetUrl(`/assets/gacha/ui/${name}.webp`);
 
 /** CardSortModel.SortType, the ones the simulator has the data for: Time (入手順: when first drawn), Rarity,
  * LimitBreak (here the card's 解放Pt.), the four stats (the card's at the top of its last stage, cards.json), ConsumeAP */
@@ -43,7 +43,7 @@ const TEXT = {
   en: {
     title: "Your cards", all: "All", having: "Owned", empty: "No cards yet.", filterEmpty: "You have no cards\nthat match.",
     toGacha: "To the gacha", filter: "Filter", sort: "Sort", asc: "Ascending", desc: "Descending", lb: (n: number) => `${n.toLocaleString()} pt`,
-    sorts: { time: "Newest", rarity: "Rarity", lb: "解放Pt.", smile: "Smile", pure: "Pure", cool: "Cool", mental: "Mental", ap: "AP" } as Record<CSort, string>,
+    sorts: { time: "Newest", rarity: "Rarity", lb: "Points", smile: "Smile", pure: "Pure", cool: "Cool", mental: "Mental", ap: "AP" } as Record<CSort, string>,
   },
 };
 
@@ -56,33 +56,13 @@ interface State {
 
 function fromUrl(search: string): State {
   const p = new URLSearchParams(search);
-  const num = (k: string, lo: number, hi: number) => (Number(p.get(k)) >= lo && Number(p.get(k)) <= hi ? Number(p.get(k)) : 0);
   const sort = p.get("sort") as CSort;
-  const source = p.get("src") as Source;
-  return {
-    f: {
-      ...EMPTY,
-      member: MEMBER_ORDER.includes(Number(p.get("m"))) ? Number(p.get("m")) : null,
-      rarity: RARITIES.includes(p.get("r") ?? "") ? p.get("r")! : "",
-      style: num("st", 1, 4),
-      mood: num("mo", 1, 3),
-      ap: num("ap", 1, 8),
-      source: SOURCES.includes(source) ? source : "",
-    },
-    sort: CSORTS.includes(sort) ? sort : "time",
-    asc: p.get("dir") === "asc",
-    card: Number(p.get("c")) || null,
-  };
+  // (cards.html's q, own and sort don't apply here)
+  return { f: { ...filtersFromParams(p), q: "", own: false, sort: "", asc: false }, sort: CSORTS.includes(sort) ? sort : "time", asc: p.get("dir") === "asc", card: Number(p.get("c")) || null };
 }
 
 function toUrl(s: State): string {
-  const q = new URLSearchParams();
-  if (s.f.member) q.set("m", String(s.f.member));
-  if (s.f.rarity) q.set("r", s.f.rarity);
-  if (s.f.style) q.set("st", String(s.f.style));
-  if (s.f.mood) q.set("mo", String(s.f.mood));
-  if (s.f.ap) q.set("ap", String(s.f.ap));
-  if (s.f.source) q.set("src", s.f.source);
+  const q = filtersToParams({ ...s.f, q: "", own: false, sort: "", asc: false });
   if (s.sort !== "time") q.set("sort", s.sort);
   if (s.asc) q.set("dir", "asc");
   if (s.card) q.set("c", String(s.card));
@@ -98,7 +78,9 @@ function sortView(sort: CSort, series: number, c: CardEntry, save: GachaSave, la
   switch (sort) {
     case "time": {
       const d = new Date(save.owned[series] ?? 0);
-      return `${d.getMonth() + 1}/${d.getDate()} ${d.getHours()}:${String(d.getMinutes()).padStart(2, "0")}`;
+      return d.getFullYear() === new Date().getFullYear()
+        ? `${d.getMonth() + 1}/${d.getDate()} ${d.getHours()}:${String(d.getMinutes()).padStart(2, "0")}`
+        : `${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()}`;
     }
     case "rarity":
       return c.r;
@@ -129,7 +111,7 @@ export default function CollectionPage() {
   const [index, setIndex] = useState<GachaIndex | null>(null);
   const [st, setSt] = useState<State>(() => fromUrl(location.search));
   const [draft, setDraft] = useState<Filters | null>(null);
-  const [sorting, setSorting] = useState(false);
+  const [sorting, setSorting] = useState<{ sort: CSort; asc: boolean } | null>(null);
   const [save, setSave] = useState(loadSave);
   const [listScroll, setListScroll] = useState(0);
   const [vw, setVw] = useState(() => innerWidth);
@@ -162,6 +144,10 @@ export default function CollectionPage() {
   useLayoutEffect(() => {
     if (!st.card) scrollTo({ top: listScroll });
   }, [st.card, listScroll]);
+  // a card the catalog doesn't have (an old or mistyped link): the list, without it in the address
+  useEffect(() => {
+    if (cards && st.card && !cards.cards[st.card]) setSt((x) => ({ ...x, card: null }));
+  }, [cards, st.card]);
 
   const order = useMemo(() => {
     if (!cards) return [] as number[];
@@ -369,7 +355,7 @@ export default function CollectionPage() {
             <img src={ui(filterCount ? "ui_sukusute_btn_filter" : "ui_sukusute_btn_filter_off")} alt="" style={{ width: 93 * u, height: 99 * u }} />
           </button>
           <div className="relative flex shrink-0 items-center" style={{ ...sliced("ui_sukusute_btn_07_on", u, [40, 0, 40, 0]), height: 80 * u, width: 290 * u }}>
-            <button type="button" onClick={() => setSorting(true)} className={`h-full flex-1 truncate text-left text-white ${FOCUS}`} style={{ ...jp, fontSize: 32 * u, marginLeft: -15 * u }}>
+            <button type="button" onClick={() => setSorting({ sort: st.sort, asc: st.asc })} className={`h-full flex-1 truncate text-left text-white ${FOCUS}`} style={{ ...jp, fontSize: 32 * u, marginLeft: -15 * u }}>
               {t.sorts[st.sort]}
             </button>
             <button
@@ -405,12 +391,21 @@ export default function CollectionPage() {
       )}
       {sorting && (
         <div className="fixed inset-0 z-40">
-          <Popup title={t.sort} labels={s} onCancel={() => setSorting(false)} onReset={() => setSt({ ...st, sort: "time", asc: false })} onOk={() => setSorting(false)}>
-            <RadioRow label={t.sort} value={st.sort} onChange={(sort) => setSt({ ...st, sort })} options={CSORTS.map((v) => ({ value: v, label: t.sorts[v] }))} />
+          <Popup
+            title={t.sort}
+            labels={s}
+            onCancel={() => setSorting(null)}
+            onReset={() => setSorting({ sort: "time", asc: false })}
+            onOk={() => {
+              setSt({ ...st, ...sorting });
+              setSorting(null);
+            }}
+          >
+            <RadioRow label={t.sort} value={sorting.sort} onChange={(sort) => setSorting({ ...sorting, sort })} options={CSORTS.map((v) => ({ value: v, label: t.sorts[v] }))} />
             <RadioRow
               label={`${t.asc} / ${t.desc}`}
-              value={st.asc ? 1 : 0}
-              onChange={(v) => setSt({ ...st, asc: v === 1 })}
+              value={sorting.asc ? 1 : 0}
+              onChange={(v) => setSorting({ ...sorting, asc: v === 1 })}
               options={[
                 { value: 0, label: t.desc },
                 { value: 1, label: t.asc },

@@ -4,15 +4,15 @@ import { assetUrl } from "../remoteAssets";
 import { HomeLink } from "../components/HomeLink";
 import { MemberBadge } from "../components/MemberBadge";
 import { Popup } from "../components/GamePopup";
-import { MEMBER_ORDER, loadGachaIndex, type GachaIndex, type LimitedType } from "./catalog";
-import { NAMES_EN, LIMITED } from "./listState";
+import { MEMBER_ORDER, loadGachaIndex, type GachaIndex } from "./catalog";
+import { NAMES_EN } from "./listState";
 import { CardCorner } from "./CardCorner";
 import { frameOf, loadCards, RARITY_ORDER, listThumb, type CardEntry, type CardsFile } from "./cards";
 import { CardHoverLayer, cardHover, hideCardHover } from "./CardViewer";
 import { CardPage } from "./CardPage";
 import { CardFilterRows } from "./CardFilterRows";
 import { loadSave } from "./state";
-import { EMPTY, LIST_TEXT, RARITIES, SORTS, SORT_KEY, SOURCES, sortValue, sourceOf, type Filters, type Sort, type Source } from "./cardList";
+import { EMPTY, LIST_TEXT, RARITIES, SORTS, SORT_KEY, filtersFromParams, filtersToParams, sortValue, sourceOf, type Filters, type Sort } from "./cardList";
 import { loadLang, storeLang, STRINGS, type Lang } from "./strings";
 
 /**
@@ -32,41 +32,11 @@ const BASE = import.meta.env.BASE_URL;
  * cards.html?c=<series>, the first version's links, still opens it), the list's state rides in the query. */
 function fromUrl(pathname: string, search: string): { f: Filters; card: number | null } {
   const p = new URLSearchParams(search);
-  const num = (k: string, ok: (n: number) => boolean) => (ok(Number(p.get(k))) ? Number(p.get(k)) : 0);
-  const sort = p.get("sort") as Sort;
-  const source = p.get("src") as Source;
-  const limited = p.get("lt") as LimitedType;
-  return {
-    card: Number(/\/card\/(\d{7})\.html$/.exec(pathname)?.[1]) || Number(p.get("c")) || null,
-    f: {
-      q: p.get("q") ?? "",
-      member: MEMBER_ORDER.includes(Number(p.get("m"))) ? Number(p.get("m")) : null,
-      rarity: RARITIES.includes(p.get("r") ?? "") ? p.get("r")! : "",
-      limited: [...LIMITED, "gp"].includes(limited) ? limited : "",
-      style: num("st", (n) => n >= 1 && n <= 4),
-      mood: num("mo", (n) => n >= 1 && n <= 3),
-      ap: num("ap", (n) => n >= 1 && n <= 8),
-      source: SOURCES.includes(source) ? source : "",
-      own: p.get("own") === "1",
-      sort: SORTS.includes(sort) ? sort : "",
-      asc: p.get("dir") === "asc",
-    },
-  };
+  return { card: Number(/\/card\/(\d{7})\.html$/.exec(pathname)?.[1]) || Number(p.get("c")) || null, f: filtersFromParams(p) };
 }
 
 function toUrl(f: Filters, card: number | null): string {
-  const s = new URLSearchParams();
-  if (f.q) s.set("q", f.q);
-  if (f.member) s.set("m", String(f.member));
-  if (f.rarity) s.set("r", f.rarity);
-  if (f.limited) s.set("lt", f.limited);
-  if (f.style) s.set("st", String(f.style));
-  if (f.mood) s.set("mo", String(f.mood));
-  if (f.ap) s.set("ap", String(f.ap));
-  if (f.source) s.set("src", f.source);
-  if (f.own) s.set("own", "1");
-  if (f.sort) s.set("sort", f.sort);
-  if (f.sort && f.asc) s.set("dir", "asc");
+  const s = filtersToParams(f);
   return `${BASE}${card ? `card/${card}.html` : "cards.html"}${s.toString() ? `?${s}` : ""}`;
 }
 

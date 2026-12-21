@@ -641,7 +641,7 @@ export default function GachaPage() {
         <GameResult cards={[dialog.card]} index={index} t={t} points={null} reached={null} onTop={() => setDialog(null)} onCard={setViewCard} />
       )}
       {/* the cards you have: the collection page (collection.html), as the game's カード一覧 */}
-      {dialog?.kind === "collection" && <GoTo href={`${import.meta.env.BASE_URL}collection.html`} />}
+      {dialog?.kind === "collection" && <GoTo href={`${import.meta.env.BASE_URL}collection.html`} onGo={() => setDialog(null)} />}
       {dialog?.kind === "select" && index && tickets && (
         <SelectTicketShop
           tickets={tickets}
@@ -1159,11 +1159,13 @@ function HistoryDialog({ save, index, tickets, t, onClose }: { save: GachaSave; 
   );
 }
 
-/** Opens another page of the site (a menu entry that leads off the gacha page). */
-function GoTo({ href }: { href: string }) {
+/** Opens another page of the site (a menu entry that leads off the gacha page), clearing the entry's dialog state first,
+ * so the page Back returns to (from the back-forward cache) has no dialog open. */
+function GoTo({ href, onGo }: { href: string; onGo: () => void }) {
   useEffect(() => {
+    onGo();
     location.assign(href);
-  }, [href]);
+  }, [href, onGo]);
   return null;
 }
 
