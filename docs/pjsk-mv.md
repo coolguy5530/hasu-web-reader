@@ -358,6 +358,11 @@ The exporter writes `pjsk/mv/<id>/stage/` in the shape pjsk-hasu's stage player 
   settings as serialized (`imageType` 0 the main camera's picture, 1 the sub camera's, 2 its own texture as a sheet;
   brightness, fade, colours, intensity), the renderer's material slots on a Monitor shader, and the indices of the
   tracks that animate its fields (KILLER's `main_monitor_01`: `brightness`).
+  `imageType` is an int field: its constant and dense curves hold the int's bits, so until 2026-12-21 it read as ~0
+  and most screens showed the main camera's picture (live feeds and ghost copies of the dancers in 0160, 0169, 0178,
+  0213, 0225, 0253, 0195, 0174, 0141, 0036, 0489) where the official videos show the MV's own artwork. A monitor set to
+  the sub camera in an MV without a sub camera clip (0070, 0071) shows the main camera's picture (ours, a stand-in: the
+  official shows a close-up we haven't traced).
 - **The sub camera's picture** (`MvStage.renderSubFeed`): while a monitor shows it on screen (`wantsSubFeed`), the sub
   camera renders into the game's target at its clip's own FOV, before the main pass, and holds
   its last frame while it's off, with the rig prefab's clear colour and near / far planes ("The game's camera rigs").
