@@ -1,7 +1,7 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 import {
-  ChevronRight, Crosshair, Download, Eye, EyeOff, Film, FlipHorizontal2, Gauge, Keyboard, LayoutGrid, Maximize2, Minimize2, Music, Pause, Play, Repeat,
-  Settings, Shirt, StepBack, StepForward, TriangleAlert, Users, Video, Volume2, VolumeX, X,
+  ChevronLeft, ChevronRight, Crosshair, Download, Eye, EyeOff, Film, Flag, FlipHorizontal2, Gauge, Info, Keyboard, LayoutGrid, Maximize2, Minimize2, Minus, Music, Pause, Play, Plus, Repeat,
+  RotateCcw, RotateCw, Settings, Shirt, StepBack, StepForward, TriangleAlert, Users, Video, Volume2, VolumeX, X,
 } from "lucide-react";
 import { ChunkStore, type LiveIndex } from "./motion";
 import { LiveStage, MEMBER_COLORS, isTouch, type CameraPreset } from "./LiveStage";
@@ -45,6 +45,8 @@ import {
   type SubMode, type SubStyle, type Subtitles,
 } from "./subtitles";
 import { LiveKaraoke, type KaraokeHandle } from "./LiveKaraoke";
+import { KARAOKE_FIXES_ON, KaraokeFixSheet } from "./KaraokeFixSheet";
+import { applyKaraokeFixes, parseKfix, type KaraokeFix } from "./karaokeFix";
 import {
   KARAOKE_LAST_STORAGE_KEY, KARAOKE_MODES, KARAOKE_MODE_STORAGE_KEY, lastKaraokeMode, loadKaraoke,
   type KaraokeFile, type KaraokeMode,
@@ -978,6 +980,24 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     };
   }, [base, index]);
 
+  // fixes drawn over the file as it is (karaokeFix.ts): a review link's (`kfix`, for the live it opened) and the one
+  // being drafted in the fix sheet (KaraokeFixSheet.tsx), which nobody else sees until it's reviewed and applied
+  const linkFixes = useMemo(() => (params.get("live") === liveId ? parseKfix(params.get("kfix")) : []), [params, liveId]);
+  const [fixSheetAt, setFixSheetAt] = useState<number | null>(null);
+  const spanTimer = useRef(0);
+  const [draftFix, setDraftFix] = useState<KaraokeFix | null>(null);
+  const shownKaraoke = useMemo(
+    () => karaoke && applyKaraokeFixes(karaoke, draftFix ? [...linkFixes, draftFix] : linkFixes),
+    [karaoke, linkFixes, draftFix],
+  );
+  useEffect(() => {
+    if (karaokeMode === "off") setFixSheetAt(null);
+  }, [karaokeMode]);
+  // the sheet's Play pauses after its line only while the sheet is open
+  useEffect(() => {
+    if (fixSheetAt === null) window.clearInterval(spanTimer.current);
+  }, [fixSheetAt]);
+
   // subtitles or lyrics at the bottom of the picture: the motion-gap box goes up with the other notices
   const textAtBottom = (!!subs && subMode !== "off") || (!!karaoke && karaokeMode !== "off");
 
@@ -1417,6 +1437,34 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     } else clock.pause();
     setPlaying(!clock.paused);
   }, [loopOn, loopA, loopB]);
+
+  // the karaoke fix sheet (KaraokeFixSheet.tsx): it opens paused on the line just sung, and its Play plays the line
+  // and pauses after it (unless playback is moved away meanwhile)
+  useEffect(() => () => window.clearInterval(spanTimer.current), []);
+  const openFixSheet = () => {
+    const clock = clockRef.current;
+    if (clock && !clock.paused) clock.pause();
+    setPlaying(false);
+    setGearOpen(false);
+    setFixSheetAt(clock?.time ?? time);
+  };
+  const playSpan = (from: number, until: number) => {
+    const clock = clockRef.current;
+    if (!clock || gateRef.current.open) return;
+    seek(from);
+    clock.play();
+    setPlaying(true);
+    window.clearInterval(spanTimer.current);
+    spanTimer.current = window.setInterval(() => {
+      const c = clockRef.current;
+      if (!c || c.paused || c.time < from - 0.5 || c.time > until + 1) return window.clearInterval(spanTimer.current);
+      if (c.time >= until) {
+        c.pause();
+        setPlaying(false);
+        window.clearInterval(spanTimer.current);
+      }
+    }, 50);
+  };
 
   /**
    * Hold-to-slow: Z plays at 0.5× (Shift+Z 0.25×) while held, starting playback if it was paused; letting
@@ -2019,10 +2067,10 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
               />
             )}
             {subs && <LiveSubtitles cues={subCues} mode={subMode} lift={subLift} style={subStyle} />}
-            {karaoke && (
+            {shownKaraoke && (
               <LiveKaraoke
                 ref={karaokeRef}
-                karaoke={karaoke}
+                karaoke={shownKaraoke}
                 mode={karaokeMode}
                 lift={subLift + (subCues.length > 0 && subMode !== "off" ? 56 : 0)}
               />
@@ -2069,6 +2117,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
               </span>
             )}
             {mirror && <span className="rounded bg-black/70 px-1.5 py-0.5 text-action">Mirrored</span>}
+            {linkFixes.length > 0 && karaoke && karaokeMode !== "off" && <span className="rounded bg-black/70 px-1.5 py-0.5 text-action">Fix preview</span>}
             {loopOn && <span className="rounded bg-black/70 px-1.5 py-0.5 text-emerald-300">Loop</span>}
             {follow !== null && (
               <span className="rounded bg-black/70 px-1.5 py-0.5" style={{ color: MEMBER_COLORS[follow] }}>
@@ -2514,6 +2563,18 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
                   )}
                 </button>
               )}
+              {KARAOKE_FIXES_ON && karaoke && karaokeMode !== "off" && (
+                // a viewer's fix to the line just sung (KaraokeFixSheet.tsx), while the lyrics are on
+                <button
+                  onClick={() => (fixSheetAt === null ? openFixSheet() : setFixSheetAt(null))}
+                  className={`relative ${phone ? "p-2" : "touch:p-2.5"} ${TAP_MIN_44} ${fixSheetAt !== null ? "text-action" : `${phone ? "text-slate-300" : "text-slate-400"} hover:text-white`}`}
+                  title="Fix a lyric line"
+                  aria-label="Fix a lyric line"
+                  aria-expanded={fixSheetAt !== null}
+                >
+                  <Flag size={16} />
+                </button>
+              )}
               {subs && (
                 // where YouTube has it: the play bar's right end, next to the volume
                 <button
@@ -2895,6 +2956,20 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
             <X size={12} />
           </button>
         </div>
+      )}
+
+      {fixSheetAt !== null && karaoke && index && (
+        <KaraokeFixSheet
+          karaoke={karaoke}
+          mode={karaokeMode}
+          liveId={liveId}
+          members={index.members}
+          time={fixSheetAt}
+          stage={stageBoxRef.current}
+          onPreview={setDraftFix}
+          onPlaySpan={playSpan}
+          onClose={() => setFixSheetAt(null)}
+        />
       )}
 
       <VideoExportDialog

@@ -34,7 +34,7 @@ Writes, for a stage (positional argument):
                                 {"clip", "speed"}}, "triggers": {name: {"state", "duration", "offset", "fixed"}}}}
                                 (Unity space: the viewer converts; clips as {"rate", "frames", "loop", "tracks":
                                 {relative path: {"p"|"q"|"s": flat frames, or one frame when constant}}}, glTF axes)
-  <out>/<stage>_audience_*.png  the body atlas and the penlight textures
+  <out>/<stage>_audience_*.webp  the body atlas and the penlight textures (lossless; PNG before 2026-12-21)
 And with --live <live dir> (the stage from its index.json):
   <live>/audience.json          {"format": "live-audience/1", "stage", "timelines": {name: "audience/<name>.json" |
                                 null}, "standIns": {name: source}, "penlights": [[r, g, b, a, weight], ...] (every
@@ -71,6 +71,7 @@ from unity_gltf import load_closure  # noqa: E402
 from export_live_dmx import find_main  # noqa: E402
 from export_live_effects import mesh_data  # noqa: E402
 from export_live_lighting import STAND_IN_HELP, TimelineReader, stand_in, stand_in_stages  # noqa: E402
+from glb_webp_textures import save_webp  # noqa: E402  (the textures as lossless WebP: the same pixels as PNG, 36% smaller)
 
 TRANSFORM = 4  # Unity ClassID
 CURVES = {1: 3, 2: 4, 3: 3, 4: 3}  # Transform binding attribute -> curves: position, rotation, scale, euler
@@ -333,7 +334,7 @@ class StageAudience:
                 "penlightColors": penlight_list(tt["defaultPenlightColorWithWeights"]),
                 "lookAt": bool(tt["lookAt"].get("enableLookAt"))})
         for name, tex in self.textures.items():
-            tex.read().image.save(out_dir / f"{name}.png")
+            save_webp(tex.read().image, out_dir / f"{name}.webp")
         data = {"format": "live-audience-stage/1", "stage": stage, "areas": areas,
                 "lod": [r5(l["screenProjectedSize"]) for l in cfg["lodData"]], "bases": bases,
                 "body": body, "card": card, "penlightL": pen_l, "penlightR": pen_r,

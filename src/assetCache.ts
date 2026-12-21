@@ -13,7 +13,7 @@
  *
  * Copies take about what they cost to download: GLBs, JSON and chunks are stored gzip-compressed (CompressionStream;
  * the browser hands fetch() the decoded body, and an ASTC costume decoded is 4-5x its download: 103-ep17-part1 then
- * 105-ep6-part5 stored 230 MB for 65 MB downloaded, 2026-12-17; the bucket serves chunks unencoded, 2.3x their gzip) and
+ * 105-ep6-part5 stored 230 MB for 65 MB downloaded, 2026-12-17; a live's chunks, gzip-encoded in the bucket, decode to 2.3x) and
  * decompressed as they're read; BGM (Opus), reverbs (FLAC) and images are compressed already and stored as they are.
  * Without CompressionStream nothing is kept.
  *
@@ -26,6 +26,7 @@
  * delete the new deploy's copies.
  */
 import { requestMethod, requestSignal, requestUrl, versioned } from "./assetPaths";
+import { canonicalUrl } from "./assetSigning";
 
 const CACHE_NAME = "hasu-assets-v1";
 const INDEX_KEY = "hasu-assets-v1.lastUsed";
@@ -61,6 +62,7 @@ let storeBase = "";
  * (deferredMip0.ts loGlbUrls), so a revisit doesn't download the other one.
  */
 export function storedCopy(url: string): boolean {
+  url = canonicalUrl(url); // (a direct CDN link, assetSigning.ts, is kept under the signer URL it stands for)
   if (!storeBase || !url.startsWith(`${storeBase}/`)) return false;
   // (read once a page: the copies this page stores aren't what a costume's first pick goes by; a copy evicted since the
   // index was written is downloaded again, with the same bytes)
@@ -84,12 +86,13 @@ function keepsCopy(url: string): boolean {
  * reaches them (remoteAssets.ts installImageCopies): the choreo viewer's, under `live/` (its venues' textures).
  */
 export function keepsImage(url: string): boolean {
+  url = canonicalUrl(url);
   return keepsCopy(url) && url.startsWith(`${storeBase}/live/`);
 }
 
 /** Drop the copy of `url` (an image that wouldn't decode), so the next visit downloads it again. */
 export function dropCopy(url: string): void {
-  dropper?.(url);
+  dropper?.(canonicalUrl(url));
 }
 let dropper: ((url: string) => void) | null = null;
 

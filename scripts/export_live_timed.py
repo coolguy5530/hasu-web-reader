@@ -321,6 +321,12 @@ def main() -> None:
     g.scene = 0
     a.out.mkdir(parents=True, exist_ok=True)
     exporter.out.save(a.out / f"{a.stage}_timed.glb")
+    # its textures as lossless WebP, as the venue's (glb_webp_textures.py; a failure keeps the PNG GLB)
+    from glb_webp_textures import convert
+    try:
+        convert(str(a.out / f"{a.stage}_timed.glb"), str(a.out / f"{a.stage}_timed.glb"))
+    except Exception as ex:  # noqa: BLE001
+        print(f"textures left as PNG: the WebP conversion failed ({ex})", file=sys.stderr)
     (a.out / f"{a.stage}_timed.json").write_text(json.dumps(out, separators=(",", ":")))
     print(f"{a.stage}: {len(out['clocks'])} clocks ({', '.join(c['name'] for c in out['clocks'])}), "
           f"{len(out['triggers'])} timed timelines ({', '.join(x['name'] for x in out['triggers'])}) -> "

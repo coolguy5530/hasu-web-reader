@@ -177,8 +177,8 @@ class Renderer:
     def joints(self, t):
         return json.loads(self._post("/joints", json.dumps({"t": float(t)}).encode()))
 
-    def uv(self, t, pose):
-        a = self.render(t, pose, "uv").astype(np.int32)
+    def uv(self, t, pose, static=False):
+        a = self.render(t, pose, "uv", static=static).astype(np.int32)
         u, v = a[..., 0] * 256 + a[..., 1], a[..., 2] * 256 + a[..., 3]
         ok = (u > 0) & (v > 0)
         return (u - 1) / 65534.0, (v - 1) / 65534.0, ok
@@ -272,6 +272,13 @@ def members_mask(frame):
     if _seg is None:
         _seg = new_session("isnet-anime")
     return np.asarray(remove(Image.fromarray(frame), session=_seg, only_mask=True), np.float32) / 255
+
+
+def members_cut(frame, grow=8):
+    """The members' silhouettes in a broadcast frame, grown by `grow` pixels (hair edges, motion blur): what observe
+    skips."""
+    m = (members_mask(frame) > 0.3).astype(np.uint8)
+    return cv2.dilate(m, np.ones((2 * grow + 1, 2 * grow + 1), np.uint8)) > 0
 
 
 # body parts as capsules between humanoid joints (radius in metres); the skirt as a wide one from the hips
@@ -843,11 +850,14 @@ class Canvas:
         uv1map[y0:y1, x0:x1][inside] = uvi[inside]
 
 
-def observe_frame(cv: Canvas, frame, pose, uvpass, margin=6):
+def observe_frame(cv: Canvas, frame, pose, uvpass, margin=6, cut=None):
     """What a frame (1920 x 1080 RGB) shows of the movie: canvas RGB (0-1, the screens' shading divided out) and a
     weight (0 where not seen; more video pixels per texel weigh more). uvpass: the render's (u, v, ok) at the pose
-    (W x H): a texel counts where the render shows that very texel there, `margin` render pixels clear of anything in
-    front (members, truss: their recorded or modelled outline can be a little off the broadcast's)."""
+    (W x H), without the members: a texel counts where the render shows that very texel there, `margin` render pixels
+    clear of anything in front (truss, lights: their modelled outline can be a little off the broadcast's). cut: the
+    members as the frame itself shows them (FW x FH bool, members_cut), skipped too: the viewer's members stand where
+    the recording puts them, which isn't always where the broadcast shows them (#304), and masking by theirs painted
+    the real ones onto the screen and left holes where the viewer had one."""
     u_r, v_r, ok_r = uvpass
     clear = cv2.erode(ok_r.astype(np.uint8), np.ones((2 * margin + 1, 2 * margin + 1), np.uint8)) > 0
     best_w = np.zeros((CH, CW), np.float32)
@@ -862,6 +872,8 @@ def observe_frame(cv: Canvas, frame, pose, uvpass, margin=6):
         dy = np.clip((xy[:, 1] * H / FH).astype(int), 0, H - 1)
         same = (np.abs(u_r[dy, dx] - tu[m]) < 3.0 / CW) & (np.abs(v_r[dy, dx] - tv[m]) < 3.0 / CH)
         vis = inframe & clear[dy, dx] & same
+        if cut is not None:
+            vis &= ~cut[np.clip(xy[:, 1].astype(int), 0, FH - 1), np.clip(xy[:, 0].astype(int), 0, FW - 1)]
         mapx = np.full((CH, CW), -1, np.float32)
         mapy = np.full((CH, CW), -1, np.float32)
         mapx[m], mapy[m] = xy[:, 0], xy[:, 1]
@@ -950,7 +962,8 @@ def cmd_observe(a):
             for i in range(c0, c1):
                 k = i - c0
                 if status[i] > 0 and k < len(frames):
-                    movie, w = observe_frame(cv, frames[k], poses[i], r.uv(vt[i] + lead, poses[i]))
+                    movie, w = observe_frame(cv, frames[k], poses[i], r.uv(vt[i] + lead, poses[i], static=True),
+                                             cut=members_cut(frames[k]))
                     wr.write((movie * 255 + 0.5).astype(np.uint8))
                     ww.write(np.clip(w * 254 + 1, 0, 255).astype(np.uint8) * (w > 0))
                 else:

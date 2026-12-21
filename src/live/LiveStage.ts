@@ -21,7 +21,7 @@ import { SubBoneStore } from "./subbones";
 import { InspixBloom } from "./bloom";
 import {
   StageLighting, copyGlassMaterial, copyLightbakeMaterial, createGlassMaterial, createLightbakeMaterial, createRoomBgMaterial,
-  bindProbe, decodeProbeCube, readsProbe, copyOceanMaterial, createOceanMaterial, createSkyDomeMaterial, createUnlitGraphMaterial, RealtimeProbe, type RealtimeProbeJson, isGlass, isGlow, isLightbake, isOcean, isRoomBg,
+  bindProbe, decodeProbeCube, readsProbe, copyOceanMaterial, createOceanMaterial, createSkyDomeMaterial, createVenueShaderMaterial, createUnlitGraphMaterial, RealtimeProbe, type RealtimeProbeJson, isGlass, isGlow, isLightbake, isOcean, isRoomBg,
   isSkyDome, isVertexWindAlpha, lightReaches, probeFor, UNITY_PROBES, type MainLight, type ReflectionProbe, type RendererTrack,
   type RenderersJson, type AvatarValues,
 } from "./stageLighting";
@@ -33,7 +33,7 @@ import {
 import { bindObjectSpace, objectSpaceOf, setToonTime, toonGlobals } from "../engine/gameToonMaterial";
 import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js";
 import { createFaceBonesCopier, type FaceBonePairs } from "../engine/faceBonesCopier";
-import { graftHead, inSubtree, isFaceRoot, isHairMesh, sanitizedPairs, type HeadGraft } from "../engine/headGraft";
+import { graftBodyScale, graftHead, inSubtree, isFaceRoot, isHairMesh, sanitizedPairs, scaleGraftedBody, type HeadGraft } from "../engine/headGraft";
 import { assetUrl } from "../remoteAssets";
 import {
   createCostumeCloth, fetchCostumeClothJson, tagGltfOrigNames,
@@ -1773,8 +1773,7 @@ export class LiveStage {
     const head = faceOf(key);
     if (head === outfitOf(key)) return 1;
     const headAv = await this.avatar(head).catch(() => null);
-    const s = headAv ? headAv.scale / av.scale : 1;
-    return Math.abs(s - 1) > 1e-3 ? s : 1;
+    return headAv ? graftBodyScale(av, headAv) : 1;
   }
 
   /**
@@ -1829,34 +1828,12 @@ export class LiveStage {
         graft = grafted.graft;
       }
     }
-    // A grafted head's body stands at the head's height (bodyScale; a head that doesn't graft leaves it as it is): the hips bone scales the outfit body (the recorded
-    // positions stay put: applyPose places the hips in the root's space and leaves their scale), the body's Head bone
-    // undoes it (the head and the hair hung from it at their own size), and so does each grafted hair bone hung from
-    // another scaled bone. The face rig (put at UpperChest at its own scale by the copier) takes the scaled neck and
-    // head lengths. The solver poses the same scaled body (scaleBody), and the cloth is built after, at each chain's
-    // world scale (cloth.ts).
+    // A grafted head's body stands at the head's height (bodyScale, scaleGraftedBody; a head that doesn't graft leaves
+    // it as it is): applyPose places the hips in the root's space and leaves their scale. The solver poses the same
+    // scaled body (scaleBody), and the cloth is built after, at each chain's scale (cloth.ts).
     if (s !== 1 && graft) {
       built.bodyScale = s;
-      const byName = (n: string) => model.getObjectByName(THREE.PropertyBinding.sanitizeNodeName(n));
-      const hipsNode = byName(av.nodes[av.hips].name);
-      const headNode = av.bones.Head !== undefined ? byName(av.nodes[av.bones.Head].name) : undefined;
-      const scaleBy = (n: THREE.Object3D, k: number) => {
-        n.scale.multiplyScalar(k);
-        n.userData.bodyScale = (n.userData.bodyScale ?? 1) * k; // the cloth's scale follows (cloth.ts)
-      };
-      if (hipsNode) scaleBy(hipsNode, s);
-      if (headNode) scaleBy(headNode, 1 / s);
-      for (const k of ["neck", "head"] as const) {
-        const face = built.facePairs?.[k] && model.getObjectByName(built.facePairs[k][0]);
-        if (face) face.position.multiplyScalar(s);
-      }
-      model.updateMatrixWorld(true);
-      for (const n of graft.hairTops) {
-        let ws = 1; // the scale this block gave the bone it hangs from
-        for (let p: THREE.Object3D | null = n.parent; p && p !== model; p = p.parent) ws *= p.userData.bodyScale ?? 1;
-        if (Math.abs(ws - 1) > 1e-3) scaleBy(n, 1 / ws);
-      }
-      model.updateMatrixWorld(true);
+      scaleGraftedBody(model, av, graft, s, built.facePairs ?? {});
     }
     built.face = built.faceCostume === head ? donorFace : await (ownFace ?? this.faceJson(outfit));
     // a grafted head brings its hair's cloth, and the outfit's own hair goes from its cloth
@@ -2354,6 +2331,10 @@ export class LiveStage {
         const tex = i !== undefined ? await texture(i).catch(() => null) : null;
         return createMirrorBallDecalMaterial({ name: src.name, floats: u.floats ?? {}, colors: u.colors ?? {}, st: u.textureST?._MainTex }, tex);
       }
+      // shaders ported in stageLighting.ts that take only the material (RS_Shadow_Alpha, ...); before the additive
+      // test, as some exports flag a ported shader additive
+      const ported = createVenueShaderMaterial(src, texture);
+      if (ported) return ported;
       if (src.userData.additive) return off;
       // Venue exports with the full Unity material (export_live_stage.py): the game's lightbake
       // shading, which the timelines' renderer tracks drive (stageLighting.ts).
@@ -2422,7 +2403,7 @@ export class LiveStage {
             if (m === off) return m;
             if (m.userData.glass) return copyGlassMaterial(m as THREE.ShaderMaterial, own);
             if (m.userData.ocean) return copyOceanMaterial(m as THREE.ShaderMaterial, own, !!mesh.geometry.attributes.tangent);
-            const copy = m.userData.lightbake || m.userData.roomBg || m.userData.skyDome || m.userData.unlitGraph
+            const copy = m.userData.lightbake || m.userData.roomBg || m.userData.skyDome || m.userData.unlitGraph || m.userData.ownUniforms
               ? copyLightbakeMaterial(m as THREE.ShaderMaterial) : m.clone();
             // the copy's uniforms are its own: give the swaying ones the stage's clock back, and register
             // the reflecting ones with their probe (a realtime probe hands its users each new render)
@@ -2596,6 +2577,7 @@ export class LiveStage {
         }
       },
     };
+    this.wireActivations(); // the snow's module tracks
     this.invalidate();
   }
 
@@ -2763,10 +2745,12 @@ export class LiveStage {
     this.wireActivations();
   }
 
-  /** The venue's particle systems follow the activations too, whichever of the two loads last. */
+  /** The venue's particle systems follow the activations and the module tracks too, whichever loads last. */
   private wireActivations() {
     const acts = this.venueActs;
     if (acts && this.venueFx) this.venueFx.setActivations(acts.trackedPaths, (p, t, initial) => acts.stateAt(p, t, initial));
+    const lighting = this.lighting;
+    if (lighting && this.venueFx) this.venueFx.setParticleTracks(lighting.particlePaths(), (p, t) => lighting.particleValues(p, t));
   }
 
   /** Draw the venue's like renderers as batches (venueBatch.ts). */
