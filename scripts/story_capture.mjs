@@ -2,7 +2,7 @@
 // Frames of the story reader a fixed time into given lines, for comparing against the YouTube recordings
 // (scripts/compare_story_youtube.py runs it; docs/dev-environment.md):
 //   node scripts/story_capture.mjs --url "https://coolguy5530.github.io/hasu-web-reader/?story=105-ep4-part3" \
-//     --lines 3,20 --delay 1.5 --out /tmp/frames [--width 1600 --height 1000] [--scale 2]
+//     --lines 3,20 --delay 1.5 --out /tmp/frames [--width 1600 --height 1000] [--scale 1]
 // Headless Chrome through Playwright (--no-sandbox: the Claude session's sandbox stops Chrome's own; the GPU
 // through ANGLE/Metal; the session's HTTPS_PROXY). For each line it opens the line before, waits for its stage (the
 // Next button's aria-busy, App's stageReady) and 2 s more, clicks Next (reading in order, as the game plays: motions
@@ -14,6 +14,7 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { chromium } from "playwright";
+import { holdHeavyLock } from "./heavy_lock.mjs";
 
 const args = {};
 const argv = process.argv.slice(2);
@@ -31,18 +32,21 @@ const delaysMs = args.delays ? args.delays.split(",").map((d) => Number(d) * 100
 const out = args.out ?? "/tmp/story-frames";
 const width = Number(args.width ?? 1600);
 const height = Number(args.height ?? 1000);
-// device pixels per CSS pixel: 2 draws the canvas like a phone or a Retina screen (the reader caps its pixel ratio at 2).
-// URP's Bokeh blur is at most 14 px of the drawing buffer's height at any size, so at 1 (552 px tall) it covers twice
-// the share of the frame it does on a 1080p screen.
-const scale = Number(args.scale ?? 1);
+// device pixels per CSS pixel: 2 (the default) draws the canvas like a phone or a Retina screen (the reader caps its
+// pixel ratio at 2), the 1964×1104 drawing buffer the recordings are closest to. At 1 (982×552) edges alias where the
+// game's recordings are smooth (105-ep12-part8 line 44, 2026-12-20), and URP's Bokeh blur, at most 14 px of the
+// drawing buffer's height at any size, covers twice the share of the frame it does on a 1080p screen.
+const scale = Number(args.scale ?? 2);
+if (scale > 2) console.warn(`--scale ${scale}: the reader draws at most 2, so the frame is an upscale of a 2× canvas`);
 if (!args.url || !lines.length || !(scale > 0) || lines.some((n) => !Number.isInteger(n) || n < 1) || delaysMs.length !== lines.length
     || delaysMs.some((d) => !Number.isFinite(d) || d < 0)) {
-  console.error("usage: story_capture.mjs --url <reader ?story=…> --lines 3,20 [--delay s | --delays s1,s2] [--out dir] [--width 1600 --height 1000] [--scale 2]");
+  console.error("usage: story_capture.mjs --url <reader ?story=…> --lines 3,20 [--delay s | --delays s1,s2] [--out dir] [--width 1600 --height 1000] [--scale 1]");
   process.exit(1);
 }
 mkdirSync(out, { recursive: true });
 
 const proxy = process.env.HTTPS_PROXY || process.env.https_proxy;
+await holdHeavyLock("story_capture.mjs"); // one heavy browser at a time on the Mac
 const browser = await chromium.launch({
   executablePath: args.chrome ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
   args: [
@@ -72,13 +76,28 @@ let failed = false;
 
 const next = (page) => page.getByRole("button", { name: "Next line" }).first();
 
-/** the line's stage in: the Next button no longer aria-busy (App's stageReady), polled every 50 ms (90 s at most) */
+/**
+ * the line's stage in: the Next button no longer aria-busy (App's stageReady), polled every 50 ms (90 s at most), and
+ * its members' textures at full size (their top mip levels, src/engine/deferredMip0.ts, asked for as the stage settles:
+ * none running for a second; 60 s at most, then a warning)
+ */
 async function waitForStage(page) {
-  for (let i = 0; i < 1800; i++) {
-    if ((await next(page).getAttribute("aria-busy").catch(() => "true")) === "false") return true;
+  for (let i = 0; ; i++) {
+    if ((await next(page).getAttribute("aria-busy").catch(() => "true")) === "false") break;
+    if (i >= 1800) return false;
     await page.waitForTimeout(50);
   }
-  return false;
+  // none running for a whole second (a member loaded after the gate starts hers a little later), 60 s at most
+  let quiet = 0;
+  for (let i = 0; quiet < 20; i++) {
+    if (i >= 1200) {
+      console.warn("  the members' full-size textures didn't all arrive within 60 s: capturing anyway");
+      break;
+    }
+    quiet = (await page.evaluate(() => window.__topMips?.pending() ?? 0).catch(() => 0)) === 0 ? quiet + 1 : 0;
+    await page.waitForTimeout(50);
+  }
+  return true;
 }
 
 const pageNow = (page) => page.evaluate(() => performance.now());
@@ -222,7 +241,7 @@ async function captureLine(i, line) {
 // An almost empty frame (the stage still loading when the reader's first-load wait ran out: a cold load over a slow
 // network, seen 2026-12-16) compresses to a few kB at 1600×1000, a real one to hundreds: capture it once more, the
 // assets now cached; a capture that failed outright too. A black fade frame costs one retry.
-const EMPTY_BYTES = 0.025 * width * height; // 40 kB at 1600×1000
+const EMPTY_BYTES = 0.025 * width * height * scale * scale; // 40 kB at 1600×1000 and scale 1, 160 kB at 2
 for (const [i, line] of lines.entries()) {
   let bytes = await captureLine(i, line);
   if (bytes < EMPTY_BYTES) {

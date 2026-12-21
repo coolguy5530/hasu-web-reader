@@ -1,6 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
-import { linkBytesPerSec, SLOW_LINK_BYTES_PER_SEC } from "../linkSpeed";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import {
@@ -11,13 +10,15 @@ import {
   ToonMaterialParams,
 } from "../engine/UberToonMaterial";
 import { isGameCostume, prepareGameCostume, setToonLighting, setToonTime, toonGlobals } from "../engine/gameToonMaterial";
-import { hasDeferredMip0, loAstcGlbUrl, upgradeDeferredMip0 } from "../engine/deferredMip0";
+import { hasDeferredMip0, loGlbUrls, noLoGlb, upgradeDeferredMip0 } from "../engine/deferredMip0";
+import { slowLink } from "../engine/slowLink";
 import { astcSupported, costumeKtx2Loader } from "../engine/astcSupport";
 import { FrameStats, deviceInfo, materialTextures, objectMaterials, texturesBytes, type DeviceInfo, type FrameSummary } from "../engine/perfInfo";
 import { createFaceBonesCopier } from "../engine/faceBonesCopier";
-import { graftHead, isFaceRoot, isHairMesh, type GraftAvatar, type HeadGraft } from "../engine/headGraft";
+import { graftBodyScale, graftHead, isFaceRoot, isHairMesh, scaleGraftedBody, type GraftAvatar, type HeadGraft } from "../engine/headGraft";
 import { createSubBoneController } from "../engine/subBoneController";
 import {
+  bodyScaleAt,
   createCostumeCloth,
   fetchCostumeClothJson,
   tagGltfOrigNames,
@@ -47,6 +48,9 @@ import { LIGHTBAKE_SHADER, gamePropMaterial } from "../engine/gamePropMaterial";
 import { propRoomBgMaterial } from "../engine/roomBgMaterial";
 import type { StoryPropLighting } from "../live/stageLighting";
 import { AudioMixer } from "../engine/AudioMixer";
+import {
+  MotionSeDispatcher, cueVaries, cueVolume, cueWaveUrls, loadMotionSe, motionSeUrlsFor, onCueTable, pickCuePlay,
+} from "../engine/motionSe";
 import * as SkeletonUtils from "three/examples/jsm/utils/SkeletonUtils.js";
 
 import {
@@ -54,6 +58,7 @@ import {
   MotionHost,
   playStoryMotion,
   playTypeToState,
+  resetMotionSe,
   storyMotionClipList,
   StoryMotionStart,
   updateStoryMotion,
@@ -151,6 +156,13 @@ interface StageCanvasProps {
   onOpeningChange?: (playing: boolean, skipped: boolean) => void;
   /** Set while the opening plays to a function that cuts it short to line 1 (a tap, like the game's). */
   openingSkipRef?: React.MutableRefObject<(() => void) | null>;
+  /**
+   * Set once the line has started, when it has a closing (its postEvents: a part's commands after its last novel text,
+   * which run after that text's tap), to a function that plays it.
+   */
+  closingRef?: React.MutableRefObject<(() => void) | null>;
+  /** The line's closing started playing (true), or the stage left it (false: another line, or the stage set up again). */
+  onClosingChange?: (played: boolean) => void;
   /** True while a turn change came from auto mode (App), which plays the line before out rather than skipping it. */
   autoAdvanceRef?: React.MutableRefObject<boolean>;
   /** 暗転 / ブラックアウト / 円 fades: App's full-stage colour layer (over the picture, letterbox bars included) */
@@ -166,8 +178,14 @@ interface StageCanvasProps {
 
 /** Stage commands a novel lead-in leaves to the line's snapshot: they change only what the frozen picture shows. */
 const STAGE_EVENT = /^(char_|camera_|bg_|prop_|light_|post_effect)/;
-/** A lead-in's commands that start a character's motion, expression or gaze change (held until the last of them runs). */
+/**
+ * A lead-in's commands that start a character's motion, expression or gaze change (held until the last of them runs). Not
+ * a gaze set by an angle: that one turns at once (OnIKPass, 5.1.0 RVA 0x497F184, aims straight at the point
+ * SetLookAtAngle stored), so there's nothing for a capture to catch part way (10250102 line 143: Kozue's gaze given
+ * again 1.5 s in held her idle motion, started 1.5 s before, still until then).
+ */
 const LEAD_IN_CHAR_START = new Set(["char_motion", "char_emotion", "char_lookat"]);
+const ANGLE_GAZE = new Set(["向き指定", "角度指定"]);
 
 /** What the story stage is holding and how fast it draws, for the diagnostics panel. */
 export interface StoryStageDiagnostics {
@@ -520,13 +538,14 @@ function skipSeeks(prev: DialogueTurn, next: DialogueTurn): Map<string, SkipSeek
 /**
  * A costume GLB: its ASTC version (`<id>_astc.glb`, the game's own compressed textures; astcSupport.ts)
  * where WebGL takes ASTC, else, or if that fails (not exported, a texture that won't load), the plain one. Of the ASTC
- * version, its lo GLB first (`<id>_astc_lo.glb`, its textures' top level after: deferredMip0.ts), where there is one.
+ * version, a lo GLB first (`<id>_astc_lo.glb`, or `<id>_astc_lo256.glb` on a slow connection; its textures' top levels
+ * after: deferredMip0.ts), where there is one.
  * `instance`: a copy of its own (storyWardrobe.costumeInstance), not the scene another character may be wearing.
  */
 /** A costume GLB's ASTC version: same directory, so the same ?v= */
 const astcGlbUrl = (glbUrl: string) => glbUrl.replace(/\.glb(\?|$)/, "_astc.glb$1");
-/** The plain GLB an ASTC version (or its lo GLB) is of (itself for any other URL). */
-const plainGlbUrl = (url: string) => url.replace(/_astc(_lo)?\.glb(\?|$)/, ".glb$2");
+/** The plain GLB an ASTC version (or one of its lo GLBs) is of (itself for any other URL). */
+const plainGlbUrl = (url: string) => url.replace(/_astc(_lo|_lo256)?\.glb(\?|$)/, ".glb$2");
 
 function loadCostumeGltfCached(loader: GLTFLoader, glbUrl: string, instance = ""): Promise<any> {
   if (!astcSupported() || noAstcVersion.has(glbUrl)) return loadGltfCached(loader, glbUrl, instance);
@@ -538,28 +557,35 @@ function loadCostumeGltfCached(loader: GLTFLoader, glbUrl: string, instance = ""
       if (!String(e).includes("404")) console.warn(`[stage] ${astcUrl} failed, using the plain GLB`, e);
       return loadGltfCached(loader, glbUrl, instance);
     });
-  if (noLoVersion.has(glbUrl)) return astc();
-  // the lo GLB first (deferredMip0.ts): its textures' top level comes once the line's stage is in (onGateReady)
-  const loUrl = loAstcGlbUrl(astcUrl);
-  return loadGltfCached(loader, loUrl, instance).then(
-    (gltf) => {
-      if (hasDeferredMip0(gltf)) {
-        gltf.userData.__loUrl = loUrl;
-        gltf.scene.userData.__upgradeMip0 ??= () => upgradeDeferredMip0(gltf, loUrl, { alive: () => !gltf.userData.__disposed });
+  // a lo GLB first (deferredMip0.ts; the 256 px one on a slow connection): its textures' top levels come once the line's
+  // stage is in (onGateReady)
+  const lo = (urls: string[]): Promise<any> => {
+    const [loUrl, ...rest] = urls;
+    if (!loUrl) return astc();
+    return loadGltfCached(loader, loUrl, instance).then(
+      (gltf) => {
+        if (hasDeferredMip0(gltf)) {
+          gltf.userData.__loUrl = loUrl;
+          gltf.scene.userData.__upgradeMip0 ??= () =>
+            upgradeDeferredMip0(gltf, loUrl, { alive: () => !gltf.userData.__disposed, signal: mip0Signal(gltf) });
+        }
+        return gltf;
+      },
+      (e) => {
+        noLoGlb(loUrl);
+        if (!String(e).includes("404")) console.warn(`[stage] ${loUrl} failed, trying the next GLB`, e);
+        return lo(rest);
       }
-      return gltf;
-    },
-    (e) => {
-      noLoVersion.add(glbUrl);
-      if (!String(e).includes("404")) console.warn(`[stage] ${loUrl} failed, using the whole ASTC GLB`, e);
-      return astc();
-    }
-  );
+    );
+  };
+  return lo(loGlbUrls(astcUrl));
 }
 /** Costume GLBs whose ASTC version is missing or failed. */
 const noAstcVersion = new Set<string>();
-/** Costume GLBs without a lo GLB (or whose lo GLB failed). */
-const noLoVersion = new Set<string>();
+/** Aborts a loaded GLB's top-mip downloads (its own, and a grafted head's) when it's freed (disposeGltf). */
+function mip0Signal(gltf: any): AbortSignal {
+  return ((gltf.userData.__mip0Abort as AbortController | undefined) ??= new AbortController()).signal;
+}
 
 let previewSeq = 0;
 /** A costume GLB loaded as a copy of its own and not kept: the costume picker's preview frees it when it's done. */
@@ -673,9 +699,15 @@ function graftHeadOnce(
         const donor = donorGltf;
         const outfitUpgrade = scene.userData.__upgradeMip0 as (() => Promise<void>) | undefined;
         scene.userData.__upgradeMip0 = () =>
-          Promise.all([outfitUpgrade?.(), upgradeDeferredMip0(donor, donorLo, { alive: () => !gltf.userData.__disposed })]).then(() => {});
+          Promise.all([
+            outfitUpgrade?.(),
+            upgradeDeferredMip0(donor, donorLo, { alive: () => !gltf.userData.__disposed, signal: mip0Signal(gltf) }),
+          ]).then(() => {});
       }
       void disposeGltf(donorGltf, textures as Set<unknown>);
+      // she stands at the head's height, as in the choreo viewer (her motions' hips retarget by the scaled body's), and
+      // that's her rest pose
+      scaleGraftedBody(scene, av, graft, graftBodyScale(av, donorAv));
       scene.userData.__restPose = snapshotPose(scene);
       scene.userData.__graftCloth = graft.cloth;
       return true;
@@ -695,6 +727,7 @@ function graftHeadOnce(
  */
 async function disposeGltf(gltf: any, inUse: Set<unknown> = new Set()) {
   gltf.userData.__disposed = true; // (a top mip level still downloading for it is dropped: deferredMip0.ts)
+  (gltf.userData.__mip0Abort as AbortController | undefined)?.abort(); // (and its download stopped)
   for (const t of (gltf.scene.userData.__graftTextures as Set<THREE.Texture> | undefined) ?? []) if (!inUse.has(t)) t.dispose();
   const skeletons = new Set<THREE.Skeleton>();
   gltf.scene.traverse((o: THREE.Object3D) => {
@@ -985,15 +1018,6 @@ function buildClothAtRest(model: THREE.Object3D, rest: PoseSnapshot, build: () =
  */
 let glbHold: Promise<void> | null = null;
 const GLB_HOLD_MAX_MS = 10_000;
-/**
- * Whether the page's downloads so far came slower than SLOW_LINK_BYTES_PER_SEC (linkBytesPerSec). Not known (all from
- * the HTTP cache: the same part opened again within Pages' 10 minutes, whose BGM and GLBs are in assetCache's copies by
- * then): slow, as a phone may be.
- */
-function slowLink(): boolean {
-  const speed = linkBytesPerSec();
-  return speed === null || speed < SLOW_LINK_BYTES_PER_SEC;
-}
 /** Hold new GLB loads until `until` settles (or GLB_HOLD_MAX_MS, or the returned release). */
 function holdGlbs(until: Promise<unknown>): () => void {
   let release!: () => void;
@@ -1210,9 +1234,18 @@ export function startTieredEpisodePreloader(
   lineOnly = false,
   /** a voice or SE in the lookahead window, decoded where they play from decoded audio (AudioMixer.prefetchClip; null:
    * just download it) */
-  prefetchClip: (url: string) => Promise<void> | null = () => null
+  prefetchClip: (url: string, buffered?: boolean) => Promise<void> | null = () => null
 ): () => void {
   const prewarmClip = (url: string) => prefetchClip(url) ?? prewarmAudioAsync(url);
+  // a cue's waves that play from decoded buffers everywhere (motionSe.ts: on time), decoded ahead where there's a context
+  const prewarmCueWave = (url: string) => prefetchClip(url, true) ?? prewarmAudioAsync(url);
+  // a motion's sound events' waves (motionSe.ts), with the motion
+  // (`seEnv`: the line's [SE環境設定], whose footsteps those are)
+  const enqueueMotionSe = (motionUrl: string, tier: "lookahead" | "episode", seEnv: Record<string, string> = {}) =>
+    enqueue(`mse:${motionUrl}:${JSON.stringify(seEnv)}`, tier, async () => {
+      await loadMotionSe();
+      await Promise.all(motionSeUrlsFor(motionUrl, (cue) => seEnv[cue] ?? cue).map((url) => prewarmCueWave(url)));
+    });
   const manifest: AssetManifest | undefined = scenario.assetManifest;
   if (!manifest || mode === "off") {
     onProgress?.({ loaded: 0, total: 0, tier: "idle" });
@@ -1333,6 +1366,7 @@ export function startTieredEpisodePreloader(
         enqueue(`mot:${m.url}`, "lookahead", async () => {
           await loadGltfCached(sharedGltfLoader, m.url).catch(() => null);
         });
+        enqueueMotionSe(m.url, "lookahead");
       }
     }
   }
@@ -1365,6 +1399,7 @@ export function startTieredEpisodePreloader(
           enqueue(`mot:${c.motionUrl}`, "lookahead", async () => {
             await loadGltfCached(sharedGltfLoader, c.motionUrl).catch(() => null);
           });
+          enqueueMotionSe(c.motionUrl, "lookahead", t.stateBefore.audio.seEnv);
         }
       }
       for (const ev of [...t.preEvents, ...t.intraEvents]) {
@@ -1373,13 +1408,20 @@ export function startTieredEpisodePreloader(
           enqueue(`mot:${mUrl}`, "lookahead", async () => {
             await loadGltfCached(sharedGltfLoader, mUrl).catch(() => null);
           });
+          enqueueMotionSe(mUrl, "lookahead", t.stateBefore.audio.seEnv);
         }
       }
     }
     for (const ev of [...t.preEvents, ...t.intraEvents]) {
       if (ev.seUrl) {
+        // (a cue of several waves plays any of them, not this file: motionSe.pickCuePlay)
         const sUrl = String(ev.seUrl);
-        enqueue(`se:${sUrl}`, "lookahead", () => prewarmClip(sUrl));
+        const cue = String(ev.seId);
+        enqueue(`se:${sUrl}`, "lookahead", async () => {
+          await loadMotionSe();
+          const waves = cueWaveUrls(cue);
+          await Promise.all(waves.length ? waves.map((url) => prewarmCueWave(url)) : [prewarmClip(sUrl)]);
+        });
       }
     }
   }
@@ -1421,6 +1463,7 @@ export function startTieredEpisodePreloader(
       ...events.map((ev) => `bgm:${ev.audio?.bgmUrl}`),
       ...events.map((ev) => `se:${ev.seUrl}`),
       ...events.map((ev) => `mot:${ev.motionUrl}`),
+      ...events.map((ev) => `mse:${ev.motionUrl}:${JSON.stringify(t?.stateBefore.audio.seEnv ?? {})}`),
     ]);
     tasks.splice(0, tasks.length, ...tasks.filter((task) => keep.has(task.key)));
   }
@@ -1547,6 +1590,8 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
   playOpening = false,
   onOpeningChange,
   openingSkipRef,
+  closingRef,
+  onClosingChange,
   autoAdvanceRef,
   fadeRef,
   onMovieChange,
@@ -1558,6 +1603,8 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
   playOpeningRef.current = playOpening;
   const onOpeningChangeRef = useRef(onOpeningChange);
   onOpeningChangeRef.current = onOpeningChange;
+  const onClosingChangeRef = useRef(onClosingChange);
+  onClosingChangeRef.current = onClosingChange;
   const onMovieChangeRef = useRef(onMovieChange);
   onMovieChangeRef.current = onMovieChange;
   const onLoadProgressRef = useRef(onLoadProgress);
@@ -1585,7 +1632,10 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
   // blends and pans start with its voice, not while its loads settle or its voice file opens (#117)
   const lineHoldRef = useRef(false);
   const wakeLoopRef = useRef<(() => void) | null>(null);
-  const renderOnceRef = useRef<(() => void) | null>(null);
+  // draws the stage once now; false when it couldn't (covered, scrolled away: a novel capture is then drawn when it shows)
+  const renderOnceRef = useRef<(() => boolean) | null>(null);
+  // a lead-in's earlier capture whose drawing was put off: puts its characters back once it's drawn (poseForCapture)
+  const capturePoseUndoRef = useRef<(() => void) | null>(null);
   const intraTimersRef = useRef<PausableTimer[]>([]);
   // Why the line's timers are on hold: the stage is paused ("stage"), a movie is buffering ("movie")
   const timerHoldsRef = useRef(new Set<string>());
@@ -1640,6 +1690,18 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
     new Map<string, { from: THREE.Vector3; to: THREE.Vector3; start: number; dur: number }>()
   );
   const propsRef = useRef<Map<string, LoadedProp>>(new Map());
+  // [SE環境設定]: the cue a motion's sound event plays instead (StorySoundManager.SeEnvironmentDictionary)
+  const seEnvRef = useRef<Record<string, string>>({});
+  // each character's MotionEventDispatcher: her motions' claps and footsteps (motionSe.ts), on the SE bus
+  const makeMotionSe = () =>
+    new MotionSeDispatcher({
+      mapCue: (cue) => seEnvRef.current[cue] ?? cue,
+      play: (cue) => {
+        const p = pickCuePlay(cue);
+        if (p) audioMixer.playOneShotSe(cue, p.url, 1, 0, { rate: p.rate, buffered: true });
+      },
+      stop: (cue, fadeSec) => audioMixer.stopOneShotSe(cue, fadeSec),
+    });
   const gltfLoaderRef = useRef(new GLTFLoader());
   const texLoaderRef = useRef(new THREE.TextureLoader());
 
@@ -1901,6 +1963,8 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
         if (!storyPostRef.current?.render(renderer, scene, camera, now, dof, castRoots(), frozen)) renderer.render(scene, camera);
         effect?.finish();
         storyStillRef.current?.render(renderer, camera.aspect, now);
+        capturePoseUndoRef.current?.();
+        capturePoseUndoRef.current = null;
       }
       return draw;
     };
@@ -1979,9 +2043,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
         frameId = requestAnimationFrame(animate);
       }
     };
-    renderOnceRef.current = () => {
-      renderFrame(0, true);
-    };
+    renderOnceRef.current = () => renderFrame(0, true);
     redrawRef.current = () => {
       if (!(novelFrozenRef.current && novelStaleRef.current)) renderFrame(0, true);
     };
@@ -2124,6 +2186,10 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
     };
   }, [audioMixer]);
 
+  // SE cues' own volumes (CRI's, motionSe.ts) on every SE track, [SE再生]'s beds and one-shots and the motions'; again
+  // once the cue table is in, for the beds already playing
+  useEffect(() => onCueTable(() => audioMixer.setCueVolume(cueVolume)), [audioMixer]);
+
   // Pause / resume virtual stage clock, active mid-line timers, and fade animations
   // when the tab is hidden (the audio pauses with them).
   useEffect(() => {
@@ -2235,7 +2301,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
   // screen now; otherwise the motion was already running (a jump) and resumes in its loop.
   const motionStartFor = (src: MotionStartSource, startsNow: boolean): StoryMotionStart => {
     const breathing = src.motionBreathing ?? DEFAULT_BREATHING_WEIGHT;
-    if (!startsNow) return { state: "loop", blend: true, breathing };
+    if (!startsNow) return { state: "loop", blend: true, breathing, jump: true };
     const immediate = Boolean(src.motionImmediate ?? src.immediate);
     return {
       state: playTypeToState(src.motionPlayType ?? 2),
@@ -2270,6 +2336,8 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
       }
       const clips = await clipsPromise;
       if (char.requestedMotion !== startKey) return false; // a newer motion was requested meanwhile
+      // its sound events' waves decoded before they're due (the first comes 0.07 s in at the earliest)
+      for (const url of motionSeUrlsFor(motionUrl, (cue) => seEnvRef.current[cue] ?? cue)) void audioMixer.prefetchClip(url, true);
       // The bones still carry last frame's look-at; freeze the animated pose, not that.
       char.lookAt.restore();
       playStoryMotion(char, clips, motionId, start);
@@ -2652,6 +2720,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
           appliedMotion: null,
           currentEmotion: null,
           motionClips: new Map(),
+          motionSe: makeMotionSe(),
           copyFaceBones: createFaceBonesCopier(modelScene),
           subBones: createSubBoneController(modelScene),
           cloth: null,
@@ -2786,6 +2855,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
     if (!char.tears) return; // still loading: tearsLatest holds this line's state for when it's in
     if (arrivedInOrder) char.tears.setLevels(t);
     else if (!char.tears.hasLevels(t)) char.tears.restart(t, t.emotions ?? []);
+    else char.tears.jumped();
   };
 
   // Hand props ([キャラ小物直接表示] / [キャラ小物表示] / [キャラ小物非表示]): parented to the
@@ -2795,6 +2865,15 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
     const itemParent = (item: CharacterItemState) => {
       const bone = findItemParent(loaded.modelScene, item);
       return bone && (loaded.swap?.socket(bone) ?? bone);
+    };
+    // its transform under the bone; on a body scaled to a grafted head's height (scaleGraftedBody), at its own size
+    const place = (group: THREE.Object3D, parent: THREE.Object3D, item: CharacterItemState) => {
+      setUnityLocalTransform(group, item.position, item.rotation, item.scale);
+      const k = bodyScaleAt(parent, loaded.modelScene);
+      if (Math.abs(k - 1) > 1e-3) {
+        group.position.divideScalar(k);
+        group.scale.divideScalar(k);
+      }
     };
     for (const [key, held] of loaded.items) {
       if (items[key]?.id !== held.id) {
@@ -2808,7 +2887,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
         // same prop under the same key: a later command can still move it
         const parent = itemParent(item);
         if (parent && held.group.parent !== parent) parent.add(held.group);
-        setUnityLocalTransform(held.group, item.position, item.rotation, item.scale);
+        place(held.group, held.group.parent ?? loaded.modelScene, item);
         continue;
       }
       const parent = itemParent(item);
@@ -2820,7 +2899,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
       const group = new THREE.Group();
       group.name = `item_${key}`;
       group.userData.charItem = true;
-      setUnityLocalTransform(group, item.position, item.rotation, item.scale);
+      place(group, parent, item);
       parent.add(group);
       loaded.items.set(key, { id: item.id, group });
       loads.push(
@@ -3106,6 +3185,8 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
 
     // 2. Camera & Fade
     const arrivedInOrder = prevTurnIndexRef.current === turn.index - 1;
+    // a jump: the motions' sounds start clean (a blend under way at the old line fires no more of its old motion's)
+    if (!arrivedInOrder) for (const c of charactersRef.current.values()) resetMotionSe(c);
     // a new line (not the same one again: the 3D view back on): line 1's opening motions seek to its message
     let seekMotions = prevTurnIndexRef.current !== turn.index;
     prevTurnIndexRef.current = turn.index;
@@ -3169,7 +3250,9 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
     if (leadIn) {
       for (const { atSec, events } of groupMoments(opening)) {
         for (const ev of events) {
-          if (ev.character && LEAD_IN_CHAR_START.has(ev.type)) leadInCharStart.set(ev.character, atSec);
+          if (!ev.character || !LEAD_IN_CHAR_START.has(ev.type)) continue;
+          if (ev.type === "char_lookat" && ANGLE_GAZE.has(ev.mode)) continue;
+          leadInCharStart.set(ev.character, atSec);
         }
       }
     }
@@ -3187,6 +3270,29 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
     // (UpdateBackground renders on the next frame, NovelBackgroundCommand waiting UniTask.NextFrame; drawn at once here,
     // so a hidden tab, which runs no animation frames, doesn't put it off until a later line's stage)
     const captureNovelFrame = () => renderOnceRef.current?.();
+    // A lead-in that captures twice (build_scenarios.py, a novel_bg's `frame`): its earlier picture's place, turn and gaze
+    // for each character that differs from the line's snapshot, which the stage holds; returns what puts them back.
+    const poseForCapture = (poses: Record<string, Partial<Pick<CharacterState, "position" | "rotation" | "lookAt">>>) => {
+      const undo: Array<() => void> = [];
+      for (const [name, pose] of Object.entries(poses)) {
+        const c = charactersRef.current.get(name);
+        const own = snap.characters[name];
+        if (!c || !own) continue;
+        const { position, quaternion } = c.rootGroup;
+        const [p, q] = [position.clone(), quaternion.clone()];
+        if (pose.position) position.set(pose.position[0], pose.position[1], -pose.position[2]);
+        if (pose.rotation) setUnityEuler(c.rootGroup, pose.rotation);
+        // (an angle's gaze turns at once, OnIKPass aiming straight at its point)
+        const look = pose.lookAt && own.lookAt;
+        if (look) c.lookAt.applyCommand(pose.lookAt, false, resolveCharEye);
+        undo.push(() => {
+          position.copy(p);
+          quaternion.copy(q);
+          if (look) c.lookAt.applyCommand(own.lookAt, false, resolveCharEye);
+        });
+      }
+      return () => undo.forEach((f) => f());
+    };
 
     // 3. Characters & Props. Collect everything the line's first frame needs so the reader
     // holds the line (voice, typewriter, timeline, Next) until the stage is ready.
@@ -3199,6 +3305,8 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
     const reverbs = [snap.audio.busSnapshot, ...turn.intraEvents.map((ev) => (ev.type === "bus_snapshot" ? ev.snapshot : null))]
       .filter((n): n is string => Boolean(n));
     if (reverbs.length) addLoad("reverb", audioMixer.busSnapshotsReady(reverbs));
+    // the motions' sound events (one small file for every part, fetched once)
+    addLoad("motion sounds", loadMotionSe());
     // the line's music, decoded (it plays from a whole file): on a slow network it came in tens of seconds into the
     // scene (40 s at 1.6 Mbps, sharing the link with the cast's GLBs, #193)
     const bgmUrls = new Set(
@@ -3220,6 +3328,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
       deferHidden = false
     ) => {
       const inOrder = arrivedInOrder || afterOpening;
+      seEnvRef.current = snap.audio.seEnv ?? {};
       // After the opening, only what line 1's own moment changed from where the opening's commands left the camera,
       // background and depth of field: a zoom, DOF change or pan the opening left running goes on (a camera or
       // background move still running at the message is re-sought by the line's events, resumed_moves)
@@ -3594,13 +3703,24 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
           setNovelView({ shown: false, fadeSec: Number(ev.fadeSec ?? 0), cleared: true });
           break;
         case "novel_bg":
-          if (novelFrozenRef.current) captureNovelFrame();
+          if (novelFrozenRef.current) {
+            // a lead-in's earlier capture: the characters as they stood then, put back to the line's snapshot once it's
+            // drawn (at once, or when a covered stage shows again)
+            capturePoseUndoRef.current?.();
+            capturePoseUndoRef.current = ev.frame ? poseForCapture(ev.frame.characters) : null;
+            if (captureNovelFrame()) {
+              capturePoseUndoRef.current?.();
+              capturePoseUndoRef.current = null;
+            }
+          }
           break;
         case "novel_clear":
           setNovelView((v) => (v.cleared ? v : { ...v, cleared: true }));
           break;
-        case "bgm_play":
         case "bgm_stop":
+          audioMixer.stopBgm(Number(ev.fadeSec || 0));
+          break;
+        case "bgm_play":
           if (ev.audio)
             audioMixer.syncBgm(
               ev.audio.bgmUrl,
@@ -3617,7 +3737,9 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
               ev.fadeSec ?? 0
             );
           } else {
-            audioMixer.playOneShotSe(ev.seId, ev.seUrl, ev.volume ?? 1.0, ev.fadeSec ?? 0);
+            // the cue's wave and pitch the way CRI plays it, where it isn't one wave as it is (#331; its volume: setCueVolume)
+            const cue = cueVaries(ev.seId) ? pickCuePlay(ev.seId) : null;
+            audioMixer.playOneShotSe(ev.seId, cue?.url ?? ev.seUrl, ev.volume ?? 1.0, ev.fadeSec ?? 0, cue ? { rate: cue.rate, buffered: true } : {});
           }
           break;
         case "se_stop":
@@ -3635,6 +3757,9 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
           break;
         case "bus_snapshot":
           audioMixer.setBusSnapshot(ev.snapshot ?? null);
+          break;
+        case "se_env":
+          seEnvRef.current = ev.seEnv ?? {};
           break;
         case "char_lookat":
           if (c) {
@@ -3676,6 +3801,20 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
 
     const moments = groupMoments(turn.intraEvents);
 
+    // The part's closing, after its last novel text's tap: on the stage clock from the tap, as a lead-in plays
+    let closingPlayed = false;
+    const playClosing = () => {
+      if (cancelled || closingPlayed) return;
+      closingPlayed = true;
+      if (closingRef) closingRef.current = null;
+      onClosingChangeRef.current?.(true);
+      // (the page on screen is this line's, whatever a skipped lead-in left: its [ノベルテキスト削除] empties it)
+      setNovelView((v) => (v.cleared ? { ...v, cleared: false } : v));
+      for (const { atSec, events } of groupMoments(turn.postEvents ?? [])) {
+        scheduleIntraTimer(() => events.forEach((ev) => applyEvent(ev)), atSec * 1000);
+      }
+    };
+
     // The line's beat: its voice and text (App, on onStageReady) and its timed events, which with the stage and a
     // line-start fade wait until the voice plays (lineStartSignal): they started at the gate, ahead of the voice by the
     // time its file takes to open (0.06–0.09 s on a laptop, 0.7 s with the CPU slowed 6×, 2026-12-16) and, on a cold
@@ -3706,6 +3845,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
       // (already started when App's line didn't wait for ours: the 3D stage off, or switched back on)
       if (!lineStartSignal || lineStartSignal.current.turn === turn) beginLine();
       else lineStartSignal.current.onStart = beginLine;
+      if (closingRef && turn.postEvents?.length) closingRef.current = playClosing;
     };
 
     // The part's opening: from where the part starts (the builder's initial stage: nothing shown, the camera at
@@ -3759,8 +3899,10 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
         applyBackgroundState(null, [0, 0, 50], [1, 1], [0, 0, 0], 0, snap.background.size);
         applyCameraFov(STORY_CAMERA_FOV, 0);
         setCameraTarget([0, 0, -10], [0, 0, 0], 0);
+        seEnvRef.current = {}; // (the opening's own [SE環境設定] sets it)
         for (const loaded of charactersRef.current.values()) {
           loaded.rootGroup.visible = false;
+          resetMotionSe(loaded, true); // (not on stage yet: silent until the opening starts her motion)
           // the snapshot's motions (started under the cover) start again where the game starts them: in the opening,
           // or with line 1 at its end (a motion requested again with the same key would otherwise run on from now)
           loaded.requestedMotion = null;
@@ -3830,6 +3972,10 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
       cancelled = true;
       releaseGlbs?.(); // (another line's stage doesn't wait for this one's music)
       if (lineStartSignal?.current.onStart === beginLine) lineStartSignal.current.onStart = null;
+      if (closingRef?.current === playClosing) closingRef.current = null;
+      if (closingPlayed) onClosingChangeRef.current?.(false);
+      capturePoseUndoRef.current?.();
+      capturePoseUndoRef.current = null;
       charHoldUntilRef.current.clear();
       // a turn change or 3D toggle mid-opening: App learns it ended (its turn effect syncs the next turn's sound)
       if (openingStarted && !openingDone) {

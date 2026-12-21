@@ -191,7 +191,7 @@ def _convert(cid, g, blob, by_name, tmp: Path, out: Path, check: bool, glb_path:
         split = export_astc_split.split(cid, out, out)
     except Exception as ex:  # noqa: BLE001
         export_astc_split.remove_split(dest.parent, cid)
-        print(f"  {cid}_astc_lo.glb / _astc_mip0.glb FAILED: {ex} (the viewers load {dest.name} instead)")
+        print(f"  {cid}_astc_lo.glb / _astc_mip0.glb / _astc_lo256.glb / _astc_top256.glb FAILED: {ex} (the viewers load {dest.name} instead)")
         split = None
     rgba = sum(int(r["size"].split("x")[0]) * int(r["size"].split("x")[1]) * 4 * 4 // 3 for r in report)
     return {"costume": cid, "out": str(dest), "bytes": dest.stat().st_size, "was_bytes": glb_path.stat().st_size,
@@ -200,8 +200,8 @@ def _convert(cid, g, blob, by_name, tmp: Path, out: Path, check: bool, glb_path:
 
 
 def after_export(cid: str, index, out: Path, env, skip: bool = False) -> None:
-    """For the costume exporters, after they write <out>/<cid>/<cid>.glb: write its _astc.glb (and its split,
-    _astc_lo.glb + _astc_mip0.glb). If that's skipped (--no-astc) or fails, remove the older ones instead: the
+    """For the costume exporters, after they write <out>/<cid>/<cid>.glb: write its _astc.glb (and its splits,
+    _astc_lo.glb + _astc_mip0.glb and the slow-link _astc_lo256.glb + _astc_top256.glb). If that's skipped (--no-astc) or fails, remove the older ones instead: the
     readers prefer them, so they would keep the previous model on ASTC devices."""
     stale = out / cid / f"{cid}_astc.glb"
     if not skip:
@@ -211,9 +211,9 @@ def after_export(cid: str, index, out: Path, env, skip: bool = False) -> None:
             return
         except Exception as ex:  # noqa: BLE001  (the .glb is written; report and go on)
             print(f"  {stale.name} FAILED: {ex} (it needs node and this checkout's node_modules: npm install)")
-    old = [p for p in (stale, out / cid / f"{cid}_astc_lo.glb", out / cid / f"{cid}_astc_mip0.glb") if p.exists()]
-    for p in old:
-        p.unlink()
+    old = [stale] if stale.exists() else []
+    stale.unlink(missing_ok=True)
+    old += export_astc_split.remove_split(out / cid, cid)
     if old:
         names = ", ".join(p.name for p in old)
         print(f"  removed the old {names}; delete them from the bucket too, or ASTC devices keep the old model")

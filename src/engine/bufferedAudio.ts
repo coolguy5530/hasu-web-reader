@@ -9,6 +9,7 @@ export interface AudioPlayer {
   readonly readyState: number;
   volume: number;
   loop: boolean;
+  playbackRate: number;
   play(): Promise<void>;
   pause(): void;
   load(): void;
@@ -47,6 +48,8 @@ const RESUME_WAIT_MS = 1500;
 export class BufferedAudio extends EventTarget implements AudioPlayer {
   readonly output: GainNode;
   loop = false;
+  /** set before play() (the motions' SEs, at their cue's pitch: resampled, so pitch and length change together) */
+  playbackRate = 1;
   private url = "";
   private buffer: AudioBuffer | null = null;
   /** bumped on every new `src`, so a load for an earlier one is dropped */
@@ -111,7 +114,7 @@ export class BufferedAudio extends EventTarget implements AudioPlayer {
 
   get currentTime(): number {
     if (!this.source) return this.offset;
-    const t = this.offset + (this.ctx.currentTime - this.startedAt);
+    const t = this.offset + (this.ctx.currentTime - this.startedAt) * this.playbackRate;
     const dur = this.buffer?.duration ?? Infinity;
     return this.loop && dur > 0 ? t % dur : Math.min(t, dur);
   }
@@ -197,6 +200,7 @@ export class BufferedAudio extends EventTarget implements AudioPlayer {
     const src = this.ctx.createBufferSource();
     src.buffer = buf;
     src.loop = this.loop;
+    src.playbackRate.value = this.playbackRate;
     src.connect(this.output);
     src.onended = () => {
       if (src !== this.source) return; // stopped by pause, a seek or a new src
