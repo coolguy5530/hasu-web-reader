@@ -81,7 +81,7 @@ which fills the screen; `backgroundClickAreaLeft/Right` switch gachas). `src/gac
   (shrunk to fit beside ガチャ詳細 / ガチャ履歴 at top 130, right 30 on a narrow screen), the 1440 × 2020 background
   centred 70 lower, the select buttons at bottom 447, the points row (scaled down to fit a 320 px screen; with both rows, 1050318's
 exchange and prizes, the game's 170 units centred at 375 ran 13 over the buttons and 6 over the carousel on a phone, so
-since 2026-12-21 the pair is scaled into the gap between them, 6 clear of each), and the
+since 2026-12-20 the pair is scaled into the gap between them, 6 clear of each), and the
   banner carousel (`GachaBannerCarouselView`) in its 280-high footer at bottom 16. The carousel follows the prefab:
   `cellInterval` 0.37, `scrollOffset` 0.5, a 0.3 s snap, and each cell (576 × 202) on `GachaBannerCell`'s clip at its
   place p across the view: scale 0.8 + 0.2·w, alpha 0.5 + 0.5·w with w = (1 − cos 2πp) / 2, anchored at x = p with
@@ -268,18 +268,20 @@ card list, the card page's strip and the viewer's thumbnail show it, as the game
 stage (and the corner's AP is the last stage's); the result, the top screen and the exchange keep the untrained art,
 which is what a pull gives. 549, 48 MB, uploaded 2026-12-19. A few are the game's own sideways crops of a landscape art (1011501).
 
-**Sheets for the result's small sprites** (2026-12-21, fewer requests a pull): the CardView corner's AP digits come
+**Sheets for the result's small sprites** (2026-12-20, fewer requests a pull): the CardView corner's AP digits come
 from each mood's whole TMP sprite sheet, as the game keeps them (`skill/ap_<mood>.webp`, 480 × 48: digit d at x = 48 d,
 checked against `spriteasset_card_view_num_card_ap_<mood>`'s glyph table; `export_gacha_art.py --set apsheet`), and the
-gift bonus's four rarity frames and six rank badges from one sheet (`item/gift_sheet.webp`, 1024 × 360, frames 256 × 256
-along the top, badges 140 × 104 under them; `--set giftsheet`); `src/gacha/sheets.ts` draws each as a CSS background at
+gift bonus's four rarity frames and six rank badges from one sheet (`item/gift_sheet.webp`, 1036 × 364, frames 256 × 256
+along the top, badges 140 × 104 under them, 4 px of clear between cells; `--set giftsheet`); `src/gacha/sheets.ts` draws each as a CSS background at
 its place. The single files (`skill/ap_<mood>_<d>.webp`, `item/frame_<r>.webp`, `item/grade_<g>.webp`) stay for pages
-that haven't updated and the select tickets' list. A seeded 10-pull on banner 1050401 fetched the numbers in the PR
-(#156; requests and bytes before / after).
+that haven't updated and the select tickets' list. The same seeded 10-pull on banner 1050401 (dev server, 390 × 844,
+PR #345): 220 requests and 8.08 MB before, 195 and 7.94 MB after; the result's small files 15 → 4 (the sheets weigh 85 KB
+against the singles' 62 KB, as they hold every digit, frame and badge), and one full art fewer for its one movie card.
 
 **Escape** (the game's Back) goes through one stack for every gacha popup and screen (`src/gacha/escape.ts`,
-2026-12-21; three ways before): a press closes only the most recently opened popup, the card viewer over a list or a
-result included, and the page's own "close the dialog" is a base entry below every popup.
+2026-12-20; three ways before): a press closes only the most recently opened popup, the card viewer over a list or a
+result included, and the page's own "close the dialog" is a base entry below every popup; a dialog outside the app's
+root (the beta's feedback form) keeps its own Escape.
 
 ## Shared links
 
@@ -478,7 +480,7 @@ times, unlike the strip's April-to-March dividers).
 result cards' art after the purchase, before the animation: the animation's code and shared files (the scene, its
 particles, the sprites' sizes, the sound list, the card back) load when the browser is idle once the page is up; the
 banner's pack sprites when its confirm opens; every pulled card's info plate and, for a card that turns its face up
-(one without a get movie; since 2026-12-21 a movie card's full art isn't loaded at all, its front gets the card back),
+(one without a get movie; since 2026-12-20 a movie card's full art isn't loaded at all, its front gets the card back),
 its full art, and a UR / LR card's cut-in
 background, unit logo and get movies (intro and loop, downloaded whole and played from memory as blob URLs), plus the SEs, the cards' voices and the start and result BGMs when the sound is on, and (since 2026-12-20: the result
 sat on its loading pill while it fetched them) the result screen's files: each card's portrait art, frame, skill icon

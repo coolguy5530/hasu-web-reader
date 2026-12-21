@@ -124,7 +124,7 @@ export function PhoneTop({ banners, banner, detail, save, t, u, buttons, onSelec
             const total = 600 + 371 - 19;
             const h = pointsRootHeight(banner);
             // between the pull buttons (bottom at 447) and the carousel (top at 296), 6 clear of each: two rows (170)
-            // centred at 375, as the game has them, ran over both on a phone (1050318, 2026-12-21), so where the pair
+            // centred at 375, as the game has them, ran over both on a phone (1050318, 2026-12-20), so where the pair
             // doesn't fit it's scaled to the gap and kept inside it; one row fits as the game places it
             const ceil = 447 - 6;
             const floor = 296 + 6;

@@ -238,13 +238,14 @@ export function GachaAnimation({ bannerId, cards, index, ownedBefore, t: s, onDo
           // leaves the back on screen rather than the last card's face
           const movie = c.ebg !== undefined;
           const face = movie ? back : { url: cardFace(c.c), ...CARD_FULL };
-          const f = movie ? null : cardFocus(face, back, c.fc, focusEuler);
+          // (the back at the default focus, SetFocusDefault, so it isn't framed by the last face's crop)
+          const f = cardFocus(face, back, movie ? undefined : c.fc, focusEuler);
           return Promise.all([
             scene!.setSprite(CARD_BACK, back),
             scene!.setMaskSprite(CARD_FOCUS, back),
             scene!.setSprite(CARD_FOCUS_BG, back),
             // the crop moves with the art it's for, once that's on
-            scene!.setSprite(CARD_FRONT, face).then(() => f && mine === faceSet && scene!.setTransform(CARD_FRONT, f.pos, f.scale)),
+            scene!.setSprite(CARD_FRONT, face).then(() => mine === faceSet && scene!.setTransform(CARD_FRONT, f.pos, f.scale)),
             c.ebg ? scene!.setSprite(UR_CUT_IN, art(effectBgName(c.ebg))) : null,
             c.unit ? scene!.setSprite(UR_LOGO, art(`image_gacha_unit_logo_${c.unit}`)) : null,
           ]);

@@ -13,6 +13,10 @@ const stack: Entry[] = [];
 
 function onKey(e: KeyboardEvent) {
   if (e.key !== "Escape" || e.isComposing) return;
+  // a dialog outside the app's root on top (the beta's feedback form, its own React root) takes its own Escape
+  const dialogs = document.querySelectorAll('[role="dialog"]');
+  const last = dialogs[dialogs.length - 1];
+  if (last && !last.closest("#root")) return;
   const top = [...stack].reverse().find((x) => !x.base) ?? stack[stack.length - 1];
   if (!top) return;
   e.preventDefault();
