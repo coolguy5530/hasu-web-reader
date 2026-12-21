@@ -286,7 +286,7 @@ def main() -> None:
     ap.add_argument("--delay", type=float, default=1.5, help="seconds after the line starts to take both frames")
     ap.add_argument("--site", default=SITE, help="reader base URL (a dev server to check a branch)")
     ap.add_argument("--params", default="", help="extra query, e.g. cast=…")
-    ap.add_argument("--scale", type=float, default=1, help="device pixel ratio for the reader (2: a phone's or Retina canvas)")
+    ap.add_argument("--scale", type=float, default=2, help="device pixel ratio for the reader (2: a phone's or Retina canvas; 1 aliases)")
     ap.add_argument("--out", type=Path, default=None)
     ap.add_argument("--sync-only", action="store_true", help="measure the offsets, no frames")
     a = ap.parse_args()
