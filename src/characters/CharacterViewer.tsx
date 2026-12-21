@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import {
-  Aperture, Bookmark, Check, ChevronDown, Copy, Download, Focus, ImagePlus, Keyboard, Link2, Loader2, Move, Pause, Pencil, PersonStanding, Play, Plus, Repeat,
+  Aperture, Bookmark, Check, ChevronDown, Copy, Download, Focus, ImagePlus, Keyboard, Link2, Loader2, Lock, Move, Pause, Pencil, PersonStanding, Play, Plus, Repeat,
   RotateCcw, Search, Share2, Shirt, Smile, Star, Trash2, Users, X,
 } from "lucide-react";
 import { HomeLink } from "../components/HomeLink";
@@ -15,7 +15,9 @@ import { LENS_STEPS, RATIOS, formatMm, fovToMm, lensStepToMm, mmToFov, mmToLensS
 import { canCopyPng, captureStagePng, frameCrop, type ShotRegion } from "../live/screenshot";
 import { characterOf, faceOf, loadCostumeCatalog, outfitOf, rigKey, type CatalogCostume, type CostumeCatalog } from "../live/wardrobe";
 import { CharacterStage, DEFAULT_FOV, FLOOR_LIMITS, LEVEL_FLOOR, type Angle, type CanvasLine, type Floor, type Place, type Shot, type StageStatus } from "./characterStage";
-import { loadLive, type LiveInfo, type Performance } from "./performance";
+import { liveAudioUrl, loadLive, type LiveInfo } from "./performance";
+import { assignParts, joinPart, switchPart } from "./group";
+import { GroupPlaces } from "./groupControls";
 import { liveByChapter, type LiveSong } from "../live/setlist";
 import { dataUrl } from "../remoteAssets";
 import { BACKGROUNDS, DEFAULT_BACKGROUND, TOP_BACKGROUNDS, TRANSPARENT_BACKGROUND, UNITS, cardUrl, castMember, plateUrl, signatureOf, unitLogoUrl, type CastMember } from "./cast";
@@ -70,6 +72,8 @@ const SHOTS: { id: Shot; label: string }[] = [
   { id: "upper", label: "Upper body" },
   { id: "face", label: "Face" },
 ];
+/** With others on the stage: a shot of all of them. */
+const EVERYONE: { id: Shot; label: string } = { id: "all", label: "Everyone" };
 const ANGLE_LABELS: { id: Angle; label: string }[] = [
   { id: "front", label: "Front" },
   { id: "left", label: "¾ left" },
@@ -84,6 +88,12 @@ const LENS_STOPS = [14, 24, 35, 50, 85, 135, 200];
 const MOTIONS_SHOWN = 120;
 /** A recorded performance: the live, the song's place in its setlist, the performer. */
 type PerfChoice = { live: string; song: number; by: number };
+/**
+ * A live's song on the stage, danced by several: each member's part (her actor id: the performer whose recording she
+ * dances), all on the song's one audio and clock. `at`: everyone (re)starts there (a song picked); null: only who
+ * joined or changed part comes on, at the song's clock.
+ */
+type GroupLive = { live: string; song: number; parts: Record<string, number>; at: number | null };
 /** Arrow keys: a step right and forward as the camera sees the floor. */
 /** A member on the stage who isn't selected: what the page shows of her when she is (MemberRecord, the selected's state). */
 interface MemberRecord {
@@ -145,6 +155,8 @@ const MOUSE_HINTS: MouseHint[] = [
 ];
 /** Shown when Move comes on (its button, or a click on a member). */
 const MOVE_HINT = "Drag her or the four arrows to move her, either ring to turn her, the up and down arrows to lift her";
+/** Shown when something would move a member with places locked. */
+const LOCKED_HINT = "Places are locked: unlock them in View";
 
 const ARROWS: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] };
 const thumbUrl = (id: string) => assetUrl(`/assets/live/costume-thumb/${id}.webp`);
@@ -301,15 +313,23 @@ export default function CharacterViewer() {
   const [motion, setMotion] = useState<{ id: string; intro: boolean; signature: boolean } | null>(
     initial.motion ? { ...initial.motion, signature: false } : null,
   );
-  /** A recorded performance chosen instead of the story motion (the motion stays for when it's left). */
-  const [perfChoice, setPerfChoice] = useState<PerfChoice | null>(initial.performance);
-  const [perf, setPerf] = useState<{ info: LiveInfo; perf: Performance } | null>(null);
+  /**
+   * The live's song on the stage and who dances which part (the story motions stay for when they leave it); set up
+   * with the stage (a link's parts are by its members' places in the bar).
+   */
+  const [group, setGroup] = useState<GroupLive | null>(null);
+  /** The song's live and setlist entry once its performances are on (the audio, the play bar's title). */
+  const [liveOn, setLiveOn] = useState<{ info: LiveInfo; song: LiveSong } | null>(null);
+  const liveOnRef = useRef(liveOn);
+  liveOnRef.current = liveOn;
   const [moveMode, setMoveMode] = useState(false);
+  /** Lock places: drags, keys and the handles leave everyone where she is. */
+  const [locked, setLocked] = useState(initial.locked);
+  /** Counts the page's own placings (a live's formation, Line up), for the address bar to write the places again. */
+  const [placed, setPlaced] = useState(0);
   /** The floor grid while moving her, on unless turned off (kept for the next visit). */
   const [floorGrid, setFloorGrid] = useState(() => localStorage.getItem("characters:floor-grid") !== "0");
   const [fanCam, setFanCam] = useState(initial.fanCam);
-  /** Where a picked performance starts (song seconds): a row's slider, or the playhead for another performer. */
-  const perfAt = useRef<number | null>(null);
   const [motionLabel, setMotionLabel] = useState("");
   const audioRef = useRef<HTMLAudioElement>(null);
   const [expression, setExpression] = useState<string | null>(initial.expression);
@@ -389,13 +409,27 @@ export default function CharacterViewer() {
     setExpression(r.expression);
     setBlink(r.blink);
   };
-  // a performance stays with one member on stage (lives with several come later): she goes back to her story motion
-  const leaveLive = () => {
-    if (!perfChoice) return;
-    setPerfChoice(null);
-    setPerf(null);
-    if (stage && motion) void stage.setMotion(motion.id, { intro: motion.intro });
-  };
+  /** The chosen member's part in the live on the stage, if she dances it. */
+  const perfChoice = useMemo<PerfChoice | null>(
+    () => (group && group.parts[selId] !== undefined ? { live: group.live, song: group.song, by: group.parts[selId] } : null),
+    [group, selId],
+  );
+  const membersRef = useRef(members);
+  membersRef.current = members;
+  /** Each member on the stage and her character (the face shown), in the bar's order. */
+  const memberCids = (list = membersRef.current) =>
+    list.map((m) => {
+      const w = m.id === selRef.current ? selWorn.current : m.worn;
+      return { id: m.id, cid: w ? characterOf(faceOf(w)) : null };
+    });
+  /** A member leaves the live (picked a story motion, or left the stage); the last one out ends it. */
+  const dropPart = (id: string) =>
+    setGroup((g) => {
+      if (!g || g.parts[id] === undefined) return g;
+      const parts = { ...g.parts };
+      delete parts[id];
+      return Object.keys(parts).length ? { ...g, parts, at: null } : null;
+    });
   const selectMember = (id: string) => {
     if (!stage || id === selId) return;
     const next = records.current.get(id);
@@ -413,10 +447,23 @@ export default function CharacterViewer() {
     if (!stage || !catalog || members.length >= MAX_MEMBERS) return;
     const costume = defaultCostume(catalog, next);
     if (!costume) return;
-    leaveLive();
     records.current.set(selId, record());
     const id = stage.addMember();
-    setMembers((ms) => [...ms, { id, worn: costume }]);
+    const list = [...members, { id, worn: costume }];
+    setMembers(list);
+    // a live on: she dances her own part of it, else one no one dances (else her standing pose)
+    const g = group;
+    if (g) {
+      void loadLive(g.live).then((info) => {
+        const recorded = info.index.members.map((m) => m.characterId);
+        // (only she: whoever left the live stays out of it)
+        setGroup((now) => {
+          if (!now || now.live !== g.live) return now;
+          const part = joinPart(recorded, now.parts, next);
+          return part === undefined ? now : { ...now, parts: { ...now.parts, [id]: part }, at: null };
+        });
+      }, () => undefined);
+    }
     setSelId(id);
     smileNext.current = true;
     setWorn(costume);
@@ -438,8 +485,38 @@ export default function CharacterViewer() {
       records.current.delete(id);
       stage.removeMember(id);
     }
+    dropPart(id);
     setMembers((ms) => ms.filter((m) => m.id !== id));
+    // one left: a shot of everyone is hers
+    if (members.length === 2 && framing.shot === "all") frame("full", framing.angle);
   };
+
+  /**
+   * A part of a live's song picked for the chosen member (the Lives window). Another part of the song on the stage
+   * (`keepTime`, the Whose part chips) is a switch from where it is, whoever danced it taking hers; else the song
+   * starts for everyone at `at`, each dancing her own part, or one no one has (assignParts).
+   */
+  const pickPerformance = (p: PerfChoice, at = 0, keepTime = false) => {
+    loadLive(p.live).then(
+      (info) => {
+        const recorded = info.index.members.map((m) => m.characterId);
+        const me = selRef.current;
+        setGroup((g) => {
+          if (keepTime && g && g.live === p.live && g.song === p.song) {
+            return g.parts[me] === p.by ? g : { ...g, parts: switchPart(recorded, g.parts, me, p.by), at: null };
+          }
+          const previous = g && g.live === p.live ? g.parts : {};
+          return { live: p.live, song: p.song, parts: assignParts(recorded, memberCids(), { [me]: p.by }, previous), at };
+        });
+        // a song danced by several spreads them over the live's stage (4 m and more): the shot takes them all in
+        if (!keepTime && memberCids().length > 1) frame("all", framing.angle);
+      },
+      () => setToast("Couldn't load this live"),
+    );
+  };
+
+  /** The group a link brings keeps the link's places (the formation doesn't move them when it first comes on). */
+  const keepPlaces = useRef(false);
 
   // the stage, made once
   useEffect(() => {
@@ -475,17 +552,24 @@ export default function CharacterViewer() {
     const at = Math.min(initial.selIndex, others.length);
     const list: { id: string; worn: string | null }[] = [];
     let chosen = s.selected;
+    /** Who dances which part of the link's live and song. */
+    const parts: Record<string, number> = {};
     for (let i = 0; i <= others.length; i++) {
       const id = i === 0 ? s.selected : s.addMember();
       if (i === at) {
         chosen = id;
         list.push({ id, worn: selWorn.current ?? initial.worn });
+        if (initial.performance) parts[id] = initial.performance.by;
         continue;
       }
       const o = others[i < at ? i : i - 1];
       const r = otherRecord(o);
       void s.show(o.worn);
-      if (r.motion) void s.setMotion(r.motion.id, { intro: r.motion.intro, at: o.time ?? 0 });
+      if (o.by !== null && initial.live) {
+        // her part of the live: a costume shown meanwhile waits hidden
+        parts[id] = o.by;
+        s.awaitPerformance();
+      } else if (r.motion) void s.setMotion(r.motion.id, { intro: r.motion.intro, at: o.time ?? 0 });
       s.setExpression(o.expression);
       s.setBlink(o.blink);
       s.setPlace(o.place);
@@ -494,6 +578,11 @@ export default function CharacterViewer() {
     }
     s.select(chosen);
     if (initial.place) s.setPlace(initial.place);
+    else if (initial.performance && Object.keys(parts).length > 1) {
+      // dancing with others, her place left out (the address bar's link): the formation's stand, theirs
+      const other = Object.keys(parts).find((id) => id !== chosen);
+      s.setPlace((other && s.placeOf(other)) || { x: 0, z: 0, yaw: 0, y: 0 });
+    }
     if (initial.fanCam) s.setFanCam(true);
     if (initial.performance) s.awaitPerformance();
     // a shot is fitted once she's on, to this screen; an exact view goes in as it is
@@ -501,6 +590,10 @@ export default function CharacterViewer() {
     else if (initial.view) s.setView(initial.view);
     setMembers(list);
     setSelId(chosen);
+    // (the places are the link's: the group's formation doesn't move them the first time)
+    const linked = initial.live && Object.keys(parts).length ? { ...initial.live, parts, at: null } : null;
+    keepPlaces.current = !!linked;
+    setGroup(linked);
     // the address bar says what's on: the scene come back to, as its link
     if (resumed) window.history.replaceState(window.history.state, "", window.location.pathname + resumed);
     setStage(s);
@@ -542,52 +635,94 @@ export default function CharacterViewer() {
     restoring.current = false;
     // a member chosen again: the stage still plays her motion
     if (back && stage.wanted?.id === motion.id && stage.wanted.intro === motion.intro) return;
-    setPerf(null);
-    void stage.setMotion(motion.id, { intro: motion.intro, at: takeLinkTime() });
-  }, [stage, motion, perfChoice, initial]);
+    // (with others dancing a live, a link's clock is the song's)
+    void stage.setMotion(motion.id, { intro: motion.intro, at: group ? 0 : takeLinkTime() });
+  }, [stage, motion, perfChoice, initial]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // a recorded performance: its live's index and setlist, then the performance on the stage
+  // a live's song on the stage: its index and setlist, then each member's part as a performance, all on one clock
   useEffect(() => {
-    if (!stage || !perfChoice) return;
+    if (!stage) return;
+    const g = group;
+    /** Members not (or no longer) dancing go back to their story motions (the chosen one's is the motion effect's). */
+    const backToStory = (dancing: Set<string>) => {
+      for (const m of membersRef.current) {
+        if (m.id === selRef.current || dancing.has(m.id) || stage.wantOf(m.id) === "story") continue;
+        stage.awaitPerformance(false, m.id);
+        const r = records.current.get(m.id);
+        if (r?.motion) void stage.setMotion(r.motion.id, { intro: r.motion.intro }, m.id);
+      }
+    };
+    if (!g) {
+      backToStory(new Set());
+      // an undo that ends the live puts its own places back: not where they were dancing
+      if (keepPlaces.current) stage.forgetDancingPlaces();
+      keepPlaces.current = false;
+      setLiveOn(null);
+      return;
+    }
     let live = true;
-    // one that can't be played: the story motion instead, from its start (a link's clock was the song's)
-    const giveUpPerformance = () => {
+    // one that can't be played: the story motions instead, from their start (a link's clock was the song's)
+    const giveUp = (message: string) => {
+      setToast(message);
       stage.awaitPerformance(false);
       linkTime.current = null;
-      perfAt.current = null;
-      setPerfChoice(null);
+      setGroup(null);
     };
-    loadLive(perfChoice.live)
-      .then((info) => {
+    loadLive(g.live).then(
+      (info) => {
         if (!live) return;
-        const song = info.songs[perfChoice.song];
-        if (!song || !info.index.members.some((m) => m.characterId === perfChoice.by)) {
-          setToast("That song or member isn't in this live");
-          giveUpPerformance();
+        const song = info.songs[g.song];
+        const recorded = new Set(info.index.members.map((m) => m.characterId));
+        const ids = Object.keys(g.parts).filter((id) => recorded.has(g.parts[id]) && membersRef.current.some((m) => m.id === id));
+        if (!song || !ids.length) {
+          giveUp("That song or member isn't in this live");
           return;
         }
-        const p = stage.createPerformance(info, song, perfChoice.by);
-        const at = perfAt.current ?? takeLinkTime();
-        perfAt.current = null;
-        stage.setPerformance(p, at);
-        setPerf({ info, perf: p });
-      })
-      .catch(() => {
-        if (!live) return;
-        setToast("Couldn't load this live");
-        giveUpPerformance();
-      });
+        const sameSong = (id: string) => {
+          const p = stage.performanceOf(id);
+          return !!p && p.live === info && p.song === song;
+        };
+        // a song picked starts there for everyone; else who comes on joins the song where it is (a link: its clock)
+        const at = g.at ?? (ids.some(sameSong) ? stage.time : takeLinkTime());
+        // several: each where her recording puts her on the stage, round the stand of one already in the formation
+        // (else the stage's middle), as LiveStage places them; alone: round her own spot, as before
+        const centred = ids.length > 1;
+        const inFormation = ids.find((id) => stage.performanceOf(id)?.live === info && stage.performanceOf(id)!.centred);
+        const stand = (inFormation && stage.placeOf(inFormation)) || { x: 0, z: 0, yaw: 0, y: 0 };
+        const keep = keepPlaces.current;
+        keepPlaces.current = false;
+        for (const id of ids) {
+          const by = g.parts[id];
+          const cur = stage.performanceOf(id);
+          const wasCentred = !!cur && cur.live === info && cur.centred;
+          if (centred && !wasCentred && !keep) stage.setPlaceOf(id, stand);
+          if (g.at === null && cur && sameSong(id) && cur.performer === by) {
+            if (centred) cur.centred = true;
+            continue;
+          }
+          const p = stage.createPerformance(info, song, by, id);
+          p.centred = centred || (wasCentred && g.at === null);
+          stage.setPerformance(p, at, id);
+        }
+        backToStory(new Set(ids));
+        // the same song started again: its sound goes back there too (another song's moves when it comes on)
+        if (g.at !== null && liveOnRef.current?.song === song) stage.onSeek?.(at);
+        setLiveOn((o) => (o?.info === info && o.song === song ? o : { info, song }));
+        setPlaced((n) => n + 1); // the address bar's places
+      },
+      () => live && giveUp("Couldn't load this live"),
+    );
     return () => {
       live = false;
     };
-  }, [stage, perfChoice, initial]);
+  }, [stage, group]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // the live's audio is the performance's clock: played, paused, moved and looped with the play bar. A browser that
+  // the live's audio is the performances' clock: played, paused, moved and looped with the play bar. A browser that
   // won't play sound before a tap gets the clock counting frames, and the sound from the next tap on.
   useEffect(() => {
     const a = audioRef.current;
-    if (!stage || !perf || !a) return;
-    const { song } = perf.perf;
+    if (!stage || !liveOn || !a) return;
+    const { song } = liveOn;
     let silent = false;
     let pending = false;
     const clock = () => (a.paused || a.seeking || a.readyState < 3 ? null : a.currentTime - song.start);
@@ -647,21 +782,21 @@ export default function CharacterViewer() {
       stage.setClock(null);
       stage.onSeek = null;
     };
-  }, [stage, perf]);
+  }, [stage, liveOn]);
 
   // the audio stops only when it's another live's or none (another performer of the same live carries on with it)
-  const audioUrl = perf?.perf.audioUrl;
+  const audioUrl = liveOn ? liveAudioUrl(liveOn.info) : undefined;
   useEffect(() => {
     const a = audioRef.current;
     return () => a?.pause();
   }, [audioUrl]);
 
-  // the play bar's title: the story motion's name, or the song and who's dancing it
+  // the play bar's title: the story motion's name, or the song and whose part the chosen member dances
+  const performer = perfChoice?.by;
   useEffect(() => {
-    if (perf) {
-      const { song, performer } = perf.perf;
-      const who = castMember(performer);
-      setMotionLabel(`${song.sub || song.label}${who ? ` · ${who.ja}` : ""}`);
+    if (liveOn) {
+      const who = performer !== undefined ? castMember(performer) : undefined;
+      setMotionLabel(`${liveOn.song.sub || liveOn.song.label}${who ? ` · ${who.ja}` : ""}`);
       return;
     }
     const id = motion?.id;
@@ -674,9 +809,13 @@ export default function CharacterViewer() {
     return () => {
       live = false;
     };
-  }, [motion, perf]);
+  }, [motion, liveOn, performer]);
 
   useEffect(() => stage?.setMoveMode(moveMode), [stage, moveMode]);
+  useEffect(() => {
+    stage?.setLocked(locked);
+    if (locked) setMoveMode(false);
+  }, [stage, locked]);
   useEffect(() => {
     stage?.setFloorGrid(floorGrid);
     localStorage.setItem("characters:floor-grid", floorGrid ? "1" : "0");
@@ -736,6 +875,8 @@ export default function CharacterViewer() {
     worn,
     motion: motion ? { id: motion.id, intro: motion.intro } : null,
     performance: perfChoice,
+    live: group ? { live: group.live, song: group.song } : null,
+    locked,
     place: stage?.place ?? null,
     expression,
     background,
@@ -771,6 +912,7 @@ export default function CharacterViewer() {
         blink: r.blink,
         place: onStage.get(m.id)?.place ?? { x: 0, z: 0, yaw: 0, y: 0 },
         time: onStage.get(m.id)?.time ?? null,
+        by: group?.parts[m.id] ?? null,
       });
     }
     return { others, selIndex };
@@ -866,16 +1008,11 @@ export default function CharacterViewer() {
       if (was?.blink !== r.blink) stage.setBlink(r.blink);
       if (!samePlace(placeOf.get(m.id), m.place)) stage.setPlace(m.place);
     };
-    // the live goes first: a story motion set under a performance would be left
-    const perfSame = (a: PerfChoice | null, b: PerfChoice | null) => (a?.live ?? null) === (b?.live ?? null) && a?.song === b?.song && a?.by === b?.by;
-    if (!perfSame(t.performance, perfChoice)) {
-      if (t.performance) {
-        perfAt.current = 0;
-        setPerfChoice(t.performance);
-      } else {
-        setPerfChoice(null);
-        setPerf(null);
-      }
+    // a live the state hasn't goes first (a story motion set under a performance would be left); one it has comes on
+    // once its members are back on the stage, with their stage ids
+    if (!t.live && group) {
+      keepPlaces.current = true;
+      setGroup(null);
     }
     // back on: chosen as she comes on, set up whole
     const fresh = new Set<string>();
@@ -919,6 +1056,16 @@ export default function CharacterViewer() {
     const r = asRecord(s);
     setMembers(t.members.map((m) => ({ id: m.id, worn: m.worn })));
     setSelId(sel);
+    if (t.live) {
+      const parts: Record<string, number> = {};
+      for (const m of t.members) if (m.by !== null) parts[m.id] = m.by;
+      const same = !!group && group.live === t.live.live && group.song === t.live.song &&
+        JSON.stringify(Object.entries(group.parts).sort()) === JSON.stringify(Object.entries(parts).sort());
+      if (!same) {
+        keepPlaces.current = true; // the state's places, as a link's
+        setGroup(Object.keys(parts).length ? { ...t.live, parts, at: 0 } : null);
+      }
+    }
     setAdding(false);
     if (worn !== r.worn) setWorn(r.worn);
     if (motion?.id !== r.motion!.id || motion?.intro !== r.motion!.intro || motion?.signature !== r.motion!.signature) {
@@ -952,10 +1099,7 @@ export default function CharacterViewer() {
   const looks = useLooks();
   const currentLook = looks.find((l) => l.worn === worn && l.expression === expression && !perfChoice && l.motion?.id === motion?.id && l.motion?.intro === motion?.intro)?.id ?? null;
   const applyLook = (l: SavedLook) => {
-    if (perfChoice) {
-      setPerfChoice(null);
-      setPerf(null);
-    }
+    if (perfChoice) dropPart(selId); // she leaves the live, as a story motion picked does
     setWorn(l.worn);
     const mo = l.motion ?? signatureOf(characterOf(faceOf(l.worn)));
     // the same motion goes on playing
@@ -995,7 +1139,7 @@ export default function CharacterViewer() {
     // (a performance's link has no story motion: the standing pose put in under it doesn't change the link)
     if (url === buildLink(initial, false)) return;
     if (url !== window.location.href) window.history.replaceState(window.history.state, "", url);
-  }, [stage, worn, motion, expression, background, room, floor, perfChoice, members, selId]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [stage, worn, motion, expression, background, room, floor, group, locked, placed, members, selId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // (the window it opened on isn't part of the scene: a reload or a shared link doesn't open it again)
   useEffect(() => {
@@ -1128,7 +1272,11 @@ export default function CharacterViewer() {
         setPanel(null);
         setAdding(false);
       }
-      else if (ARROWS[e.key] && !el.closest("[role=slider], input[type=range]")) {
+      else if (locked && (ARROWS[e.key] || ["q", "e", "pageup", "pagedown"].includes(e.key.toLowerCase())) && !el.closest("[role=slider], input[type=range]")) {
+        // places locked: no step, a word why
+        e.preventDefault();
+        if (!e.repeat) setToast(LOCKED_HINT);
+      } else if (ARROWS[e.key] && !el.closest("[role=slider], input[type=range]")) {
         // the arrow keys move her across the floor as the camera sees it, Q and E turn her, Page Up/Down lift her (Shift: bigger steps)
         e.preventDefault();
         stage.nudge(ARROWS[e.key][0], ARROWS[e.key][1], e.shiftKey);
@@ -1141,7 +1289,7 @@ export default function CharacterViewer() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [stage, panel]);
+  }, [stage, panel, locked]);
 
   const closeShortcuts = useCallback(() => setShortcutsOpen(false), []);
   const costume = worn ? costumeLabel(catalog, outfitOf(worn)) : null;
@@ -1197,15 +1345,19 @@ export default function CharacterViewer() {
         {/* moving and turning her, on the stage itself (as Cleista's viewer has her draggable): also in View */}
         <button
           onClick={() => {
+            if (locked) {
+              setToast(LOCKED_HINT);
+              return;
+            }
             if (!moveMode) setToast(MOVE_HINT);
             setMoveMode(!moveMode);
           }}
           className={`${roundBtn} ${moveMode ? "!bg-game-accent text-white" : ""}`}
           aria-pressed={moveMode}
-          aria-label="Move her"
-          title="Move her (arrow keys; Q and E turn her, Page Up and Down lift her)"
+          aria-label={locked ? "Places locked" : "Move her"}
+          title={locked ? "Places are locked (View)" : "Move her (arrow keys; Q and E turn her, Page Up and Down lift her)"}
         >
-          <Move size={18} />
+          {locked ? <Lock size={18} /> : <Move size={18} />}
         </button>
         {/* keyboard shortcuts (?), where there's a keyboard to use them */}
         <button
@@ -1270,13 +1422,13 @@ export default function CharacterViewer() {
           label={motionLabel}
           fanCam={fanCam}
           onFanCam={(on) => stage.setFanCam(on)}
-          title={perf ? `${perf.info.index.title} · ${perf.perf.song.label}` : (motion?.id ?? "")}
+          title={liveOn ? `${liveOn.info.index.title} · ${liveOn.song.label}` : (motion?.id ?? "")}
           centre={barCentre}
           bottom={barBottom}
         />
       )}
 
-      {perf && <audio ref={audioRef} src={perf.perf.audioUrl} preload="auto" crossOrigin="anonymous" />}
+      {audioUrl && <audio ref={audioRef} src={audioUrl} preload="auto" crossOrigin="anonymous" />}
 
       {/* the open section: a sheet above the tabs on a phone, a window beside the rail on a wide screen */}
       {panel && (
@@ -1307,19 +1459,19 @@ export default function CharacterViewer() {
                 together={members.length > 1}
                 current={perfChoice ? null : (motion?.id ?? null)}
                 perf={perfChoice}
+                playing={group ? { live: group.live, song: group.song } : null}
+                taken={group ? Object.entries(group.parts).filter(([id]) => id !== selId).map(([, by]) => by) : []}
                 onPick={(id, intro) => {
-                  setPerfChoice(null);
+                  // only she leaves the live: the others dance on
+                  dropPart(selId);
                   setMotion({ id, intro, signature: cid !== null && id === signatureOf(cid).id });
                 }}
                 stage={stage}
-                onPickPerformance={(p, at) => {
-                  perfAt.current = at ?? null;
-                  setPerfChoice(p);
-                }}
+                onPickPerformance={pickPerformance}
               />
             )}
             {panel === "face" && stage && (
-              <FacePanel stage={stage} ready={status === "ready"} worn={worn} expressions={expressions} current={expression} blink={blink} recorded={!!perf} onPick={setExpression} onBlink={setBlink} />
+              <FacePanel stage={stage} ready={status === "ready"} worn={worn} expressions={expressions} current={expression} blink={blink} recorded={!!perfChoice} onPick={setExpression} onBlink={setBlink} />
             )}
             {panel === "view" && (
               <ViewPanel
@@ -1359,6 +1511,14 @@ export default function CharacterViewer() {
                 }}
                 onFloorGrid={setFloorGrid}
                 onResetPlace={() => stage?.setPlace({ x: 0, z: 0, yaw: 0, y: 0 })}
+                many={members.length > 1}
+                locked={locked}
+                onLock={setLocked}
+                dancing={!!group && Object.keys(group.parts).length > 1}
+                onLineUp={() => {
+                  stage?.lineUp();
+                  setPlaced((n) => n + 1);
+                }}
               />
             )}
             {panel === "save" && stage && (
@@ -1894,15 +2054,18 @@ function OutfitPanel({ cid, catalog, worn, onPick, looks }: {
 }
 
 /** The story's motions, or a live's songs danced from the recordings. */
-function MotionPanel({ cid, together, current, perf, stage, onPick, onPickPerformance }: {
+function MotionPanel({ cid, together, current, perf, playing, taken, stage, onPick, onPickPerformance }: {
   cid: number | null;
-  /** Several members on the stage: lives are danced by one at a time for now. */
+  /** Several members on the stage: a song picked is danced by all of them, each her own part. */
   together: boolean;
   current: string | null;
   perf: PerfChoice | null;
+  /** The live's song on the stage (others may dance it while she doesn't), and the parts the others dance. */
+  playing: { live: string; song: number } | null;
+  taken: number[];
   stage: CharacterStage | null;
   onPick: (id: string, intro: boolean) => void;
-  onPickPerformance: (p: PerfChoice, at?: number) => void;
+  onPickPerformance: (p: PerfChoice, at?: number, keepTime?: boolean) => void;
 }) {
   const [tab, setTab] = useState<"story" | "lives">(perf ? "lives" : "story");
   return (
@@ -1911,10 +2074,8 @@ function MotionPanel({ cid, together, current, perf, stage, onPick, onPickPerfor
       <div className="mt-3">
         {tab === "story" ? (
           <StoryMotions cid={cid} current={current} onPick={onPick} />
-        ) : together ? (
-          <p className={`text-sm ${SOFT_TEXT}`}>A live is danced with one member on the stage for now: take the others off to pick one.</p>
         ) : (
-          <LivesPanel cid={cid} current={perf} stage={stage} onPick={onPickPerformance} />
+          <LivesPanel cid={cid} current={perf} playing={playing} taken={taken} together={together} stage={stage} onPick={onPickPerformance} />
         )}
       </div>
     </div>
@@ -1949,19 +2110,29 @@ const jstDate = (iso: string) => new Date(Date.parse(iso) + 9 * 3600e3).toISOStr
  * Pick a live (the archive's, with the recording), then whose part and which song: she dances it from the
  * recording, as the choreo viewer's cast editor puts any recording on any body.
  */
-function LivesPanel({ cid, current, stage, onPick }: {
+function LivesPanel({ cid, current, playing, taken, together, stage, onPick }: {
   cid: number | null;
+  /** Her part of the song on the stage, if she dances it. */
   current: PerfChoice | null;
+  /** The song on the stage (danced by her, others, or both). */
+  playing: { live: string; song: number } | null;
+  /** The parts the other members dance. */
+  taken: number[];
+  together: boolean;
   stage: CharacterStage | null;
-  onPick: (p: PerfChoice, at?: number) => void;
+  onPick: (p: PerfChoice, at?: number, keepTime?: boolean) => void;
 }) {
   const [list, setList] = useState<LiveEntry[] | null>(null);
   const [failed, setFailed] = useState(false);
   /** Whose lives the list shows (null: everyone's); hers to start with, when she's in any. */
   const [who, setWho] = useState<number | null | undefined>(undefined);
-  const [open, setOpen] = useState<string | null>(current?.live ?? null);
+  const [open, setOpen] = useState<string | null>(current?.live ?? playing?.live ?? null);
   const [info, setInfo] = useState<LiveInfo | null>(null);
   const [by, setBy] = useState<number | null>(current?.by ?? null);
+  // another member chosen (or a part switched): her part
+  useEffect(() => {
+    if (current) setBy(current.by);
+  }, [current?.by]); // eslint-disable-line react-hooks/exhaustive-deps
   const [shown, setShown] = useState(MOTIONS_SHOWN);
   /** Fes×LIVE (liveType 1) or With×MEETS (2): the game's archive keeps them apart the same way (LiveBrowser's tabs). */
   const [kind, setKind] = useState<1 | 2>(1);
@@ -1971,8 +2142,8 @@ function LivesPanel({ cid, current, stage, onPick }: {
       .then((l) => {
         if (!live) return;
         setList(l);
-        const playing = current && l.find((x) => x.viewer?.id === current.live);
-        if (playing && (playing.liveType === 1 || playing.liveType === 2)) setKind(playing.liveType);
+        const on = l.find((x) => x.viewer?.id === (current?.live ?? playing?.live));
+        if (on && (on.liveType === 1 || on.liveType === 2)) setKind(on.liveType);
       })
       .catch(() => live && setFailed(true));
     return () => {
@@ -1987,9 +2158,10 @@ function LivesPanel({ cid, current, stage, onPick }: {
       .then((i) => {
         if (!live) return;
         setInfo(i);
-        // whose part: hers when she performed, else the one asked for or the first
+        // whose part: the one asked for, else hers when she performed, else the first no one else dances
         const members = i.index.members.map((m) => m.characterId);
-        setBy((b) => (b !== null && members.includes(b) ? b : cid !== null && members.includes(cid) ? cid : (members[0] ?? null)));
+        setBy((b) => (b !== null && members.includes(b) ? b : cid !== null && members.includes(cid) ? cid
+          : (members.find((m) => !taken.includes(m)) ?? members[0] ?? null)));
       })
       .catch(() => live && setFailed(true));
     return () => {
@@ -2005,11 +2177,12 @@ function LivesPanel({ cid, current, stage, onPick }: {
   if (!list) return <p className={`text-sm ${SOFT_TEXT}`}>Loading lives…</p>;
   if (open) {
     const entry = list.find((l) => l.viewer?.id === open);
-    const playingHere = current?.live === open ? current : null;
-    // another performer of the song playing carries on from where it is, playing or paused as it was
+    const playingHere = playing?.live === open ? playing : null;
+    // another part of the song playing carries on from where it is, playing or paused as it was (whoever danced it
+    // takes hers); she joins it so if she wasn't dancing
     const pickMember = (m: number) => {
       setBy(m);
-      if (playingHere && m !== playingHere.by) onPick({ live: open, song: playingHere.song, by: m }, stage?.time ?? 0);
+      if (playingHere && m !== current?.by) onPick({ live: open, song: playingHere.song, by: m }, stage?.time ?? 0, true);
     };
     return (
       <div>
@@ -2027,21 +2200,24 @@ function LivesPanel({ cid, current, stage, onPick }: {
             <div className="flex flex-wrap gap-1.5">
               {info.index.members.map((m) => {
                 const who = castMember(m.characterId);
+                const theirs = !!playingHere && taken.includes(m.characterId);
                 return (
-                  <Chip key={m.characterId} on={by === m.characterId} onClick={() => pickMember(m.characterId)}>
+                  <Chip key={m.characterId} on={by === m.characterId} onClick={() => pickMember(m.characterId)} label={theirs ? `${who?.en ?? m.name} (danced by another member)` : undefined}>
                     <MemberBadge characterId={m.characterId} size={18} decorative />
                     <span className="font-jp">{who?.ja.split(" ").pop() ?? m.name}</span>
+                    {theirs && <Users size={14} aria-hidden />}
                   </Chip>
                 );
               })}
             </div>
+            {together && <p className={`mt-1.5 text-xs ${SOFT_TEXT}`}>Everyone on the stage dances: each her own part, or one that&apos;s free.</p>}
             <h4 className="mb-1 mt-3 text-xs font-semibold">{liveByChapter(info.index) ? "Chapters" : "Songs"}</h4>
             <ul className={`divide-y ${RULE}`}>
               {info.songs.map((song, i) => (
                 <SongRow
                   key={i}
                   song={song}
-                  on={!!playingHere && playingHere.song === i && playingHere.by === by}
+                  on={!!playingHere && playingHere.song === i}
                   stage={stage}
                   disabled={by === null}
                   onPlay={(at) => by !== null && onPick({ live: open, song: i, by }, at)}
@@ -2329,7 +2505,13 @@ function FacePanel({ stage, ready, worn, expressions, current, blink, recorded, 
   );
 }
 
-function ViewPanel({ framing, fov, background, own, floorGrid, floor, room, roomLoading, onFrame, onFov, onBackground, onOwnPicture, onReset, onFloorGrid, onResetPlace, onFloor, onRoom, onMatchPicture }: {
+function ViewPanel({ framing, fov, background, own, floorGrid, floor, room, roomLoading, onFrame, onFov, onBackground, onOwnPicture, onReset, onFloorGrid, onResetPlace, onFloor, onRoom, onMatchPicture, many, locked, onLock, dancing, onLineUp }: {
+  /** Others on the stage (a shot of everyone, Line up), places locked, several dancing a live (its formation places them). */
+  many: boolean;
+  locked: boolean;
+  onLock: (on: boolean) => void;
+  dancing: boolean;
+  onLineUp: () => void;
   framing: { shot: Shot | null; angle: Angle | null };
   fov: number;
   background: string | null;
@@ -2424,7 +2606,7 @@ function ViewPanel({ framing, fov, background, own, floorGrid, floor, room, room
     <div className="space-y-5">
       <div>
         <h3 className="mb-1.5 text-xs font-semibold">Shot</h3>
-        <Segmented options={SHOTS} value={framing.shot} onChange={(s) => onFrame(s, framing.angle)} />
+        <Segmented options={many ? [...SHOTS, EVERYONE] : SHOTS} value={framing.shot} onChange={(s) => onFrame(s, framing.angle)} />
       </div>
       <div>
         <h3 className="mb-1.5 text-xs font-semibold">Angle</h3>
@@ -2449,10 +2631,7 @@ function ViewPanel({ framing, fov, background, own, floorGrid, floor, room, room
         <Segmented options={LENS_STOPS.map((s) => ({ id: s, label: s }))} value={LENS_STOPS.find((s) => Math.abs(mm - s) < 0.5) ?? null} onChange={(s) => onFov(mmToFov(s))} />
       </div>
       <div>
-        <h3 className="mb-1.5 text-xs font-semibold">Where she stands</h3>
-        <button onClick={onResetPlace} className="min-h-[44px] w-full rounded-lg bg-[#f0f2f5] px-3 text-sm hover:bg-game-pale">
-          Back to centre
-        </button>
+        <GroupPlaces many={many} locked={locked} dancing={dancing} onResetPlace={onResetPlace} onLineUp={onLineUp} onLock={onLock} />
         <label className="flex min-h-[44px] items-center gap-3 text-sm">
           <input type="checkbox" checked={floorGrid} onChange={(e) => onFloorGrid(e.target.checked)} className="h-5 w-5 accent-game-accent" />
           Floor grid while moving her

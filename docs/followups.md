@@ -274,11 +274,11 @@ Other sessions have these. Check before starting something that overlaps.
   see-through option, Copy link; `docs/live-viewer.md`, "Character viewer"). Several members on stage: phases 1–2
   built 2026-12-18 (faces bar, add / choose / remove, each her own outfit, motion, face and place); phase 3: links that
   carry the group, coming back to the scene left and saved scenes built 2026-12-18, each member on her own clock
-  2026-12-19; left: line up, frame everyone, lock places; then phase 4, lives with
-  several members (each dancing her part to one audio; the user put it after phase 3). Built 2026-12-21: members in
-  each other's outfits (the Outfit window's "whose" filter), favourites and saved looks, undo / redo of the stage's
-  states (not of the view). Not built yet: light presets (Photo Studio's); a turnaround sheet; recording a video
-  or GIF (a loop or a full turn); voice lines where we have them; Edit pose
+  2026-12-19; line up, Everyone shot, lock places and lives danced by several (each her own part in the recording's
+  formation, one audio) built 2026-12-21; a member who didn't perform in the live takes the first free part (the
+  user's pick, 2026-12-21). Built 2026-12-21 too: members in each other's outfits (the Outfit window's "whose" filter),
+  favourites and saved looks, undo / redo of the stage's states (not of the view). Not built yet: light presets (Photo
+  Studio's); a turnaround sheet; recording a video or GIF (a loop or a full turn); voice lines where we have them; Edit pose
   (inside the AnimationMixer); "keep the size" when changing the lens; framing to the picture's shape in Save. #151
   (Photo Studio) shares the shot and angle ideas: whichever comes next should reuse `CharacterStage.frame`'s box.
 - **Any motion on anyone, what's left** (#161; built 2026-12-17: story motions (no props: none is linked to a motion), Fes×LIVE / With×MEETS

@@ -19,6 +19,8 @@ export interface SceneMember {
   expression: string | null;
   blink: boolean;
   place: Place;
+  /** The part she dances in the state's live (a performer's character id), if she dances. */
+  by: number | null;
 }
 
 export interface SceneState {
@@ -28,7 +30,8 @@ export interface SceneState {
   members: SceneMember[];
   /** Who was chosen the last time this state was on (an undo chooses her again). */
   sel: string;
-  performance: LinkState["performance"];
+  /** The live and song on the stage (each dancer's part is her `by`). */
+  live: LinkState["live"];
   background: string | null;
   room: string | null;
   floor: Floor;
@@ -48,10 +51,10 @@ export function sceneState(state: LinkState, ids: string[], sel: string): SceneS
   let other = 0;
   ids.forEach((id, i) => {
     if (i === state.selIndex) {
-      members.push({ id, worn: state.worn!, motion: state.motion, expression: state.expression, blink: state.blink, place: state.place ?? origin });
+      members.push({ id, worn: state.worn!, motion: state.motion, expression: state.expression, blink: state.blink, place: state.place ?? origin, by: state.performance?.by ?? null });
     } else {
       const o = state.others[other++];
-      members.push({ id, worn: o.worn, motion: o.motion, expression: o.expression, blink: o.blink, place: o.place });
+      members.push({ id, worn: o.worn, motion: o.motion, expression: o.expression, blink: o.blink, place: o.place, by: o.by });
     }
   });
   // the key: every member written as the link writes another member (w), so which one is chosen doesn't count
@@ -60,7 +63,8 @@ export function sceneState(state: LinkState, ids: string[], sel: string): SceneS
     ...state, worn: null, motion: null, expression: null, place: null, blink: true, others: all, selIndex: 0,
     time: null, paused: false, speed: 1, repeat: true, shot: null, view: null, fanCam: false,
   }, true)).search;
-  return { key, members, sel, performance: state.performance, background: state.background, room: state.room, floor: { ...state.floor } };
+  const live = state.live ?? (state.performance ? { live: state.performance.live, song: state.performance.song } : null);
+  return { key, members, sel, live, background: state.background, room: state.room, floor: { ...state.floor } };
 }
 
 /** The states, and where the stage is among them. */

@@ -2381,10 +2381,41 @@ copy a link. Linked from the front page's footer.
   and the play bar shows and scrubs the chosen member's (a performance's clock is its song's). With Repeat off each
   one holds at her end and the stage pauses when all have; play then starts again whoever is at her end. The auto
   blink runs on each one's clock. At most 3 members on touch screens, 6 elsewhere (Cleista:
-  2 / 4 / 6 by its graphics setting); no height scaling (the game's models are at their own heights). A live is danced
-  with one member on stage for now (the Lives tab says so with others on; adding someone takes the dancer back to her
-  story motion). Links carry the group (`w`, `si`, below; 2026-12-18). Not yet (phase 3): line up, frame everyone, lock
-  places.
+  2 / 4 / 6 by its graphics setting); no height scaling (the game's models are at their own heights). Links carry the
+  group (`w`, `si`, below; 2026-12-18).
+  **Line up, everyone in a shot, lock places** (phase 3, 2026-12-21): View → Where they stand → Line up puts every
+  member in a row across the floor in the bar's order, 0.7 m apart (the spacing a new member comes on at), centred on
+  the stage's middle, all facing the camera's front, each at the height she was lifted to (`lineUpPlaces`,
+  `src/characters/group.ts`); it waits while several dance a live (the live places them). Shot → Everyone (with others
+  on the stage) fits all of them as Full body fits one: each member's full-body box from `shotBox`, joined as the view
+  sees them (`groupBox`: lowest foot to highest head, leftmost edge to rightmost across the view, the camera backed off
+  by how far the nearest stands in front of the middle), the angle from the way they face on the whole, refitted when
+  someone comes on, goes or lines up, and following the middle of their hips while they dance; links say `v=all`.
+  Checked at 1280 x 800 and 390 x 720 with three members (one lifted 0.5 m): every member's body box inside the part of
+  the stage the controls leave open (desktop, window closed: x 306–877 of 1180, y 169–703 of 147–732). Lock places
+  (a checkbox there; links `lk=1`) stops drags, the arrow keys, Q / E, Page Up / Down, the rings and the handles from
+  moving anyone: a click still chooses a member (without turning Move on), the view still turns, the move button over
+  the stage shows a lock and says how to unlock, and Back to centre and Line up wait. Checked: places unchanged to the
+  millimetre after keys and a drag on her, the camera turned by the same drag.
+  **Lives danced by several** (phase 4, 2026-12-21): a song picked in Motion → Lives is danced by everyone on the
+  stage, each her own recorded part where she performed in that live, else a part no one else dances (in the
+  recording's member order; with none left she keeps her story motion), all on the song's one audio and clock (the
+  play bar and a seek move them together). Whose part sets the chosen member's: whoever danced it takes hers, from
+  where the song is (a chip marks the parts others dance). A member who picks a story motion leaves the live alone,
+  standing where she was dancing, turned as she was, while the others dance on; one added mid-song comes on in her
+  own part (or a free one) at the song's clock; the last one out ends it. Each is a `Performance` of her own sharing
+  the live's chunks (releaseLive waits until no member dances it), so members in someone else's costume dance with
+  hand IK as one alone does. With two or more dancing, each stands where her recording puts her on the live's stage,
+  as `LiveStage.stageRoot` places members (the spawn root plus her body position times the recorded body's ground
+  scale; `Performance.centred`): the stage's origin goes on their shared stand, which starts at the stage's middle
+  (or the stand of one already in the formation), so the members keep the broadcast's formation; one dancing alone
+  still dances round her own spot. Checked 2026-12-21 against the choreo viewer itself on fes-20240429's first song
+  with Kaho, Sayaka and Rurino: their hips within 2–7 cm of `LiveStage.positionAt` for the same members at 12, 31.4 and
+  75 s (the body position against the hips bone), the formation 4.3 m wide with Rurino 3.4 m back at 12 s; clocks equal
+  after a seek; Izumi, who isn't in that live, added mid-song took Kozue's part on her own body. Links write a dancing
+  member's `w` motion as `@` and her part's letter (`w=301d1~@d`), and `live` and `song` without `by` when the chosen
+  member doesn't dance it; a link, the scene come back to and a saved scene bring the same parts, places and clock back
+  (checked with a 4-member scene). Which part a member who didn't perform takes is ours (docs/data-not-from-the-dump.md).
 - **Keyboard shortcuts** (added 2026-12-18 at the user's ask, as the choreo viewer has them): ? or the keyboard button
   among the stage's buttons (not on touch screens) opens the choreo viewer's `ShortcutsDialog` with the character
   viewer's keys (`SHORTCUTS` in `CharacterViewer.tsx`, its key handler the source of truth, and undo's in
@@ -2438,7 +2469,8 @@ copy a link. Linked from the front page's footer.
 - **View**: Full body / Upper body / Face fit a box measured from her bones (feet or the floor to the top of the
   head or a raised hand; hips up; neck up), in the part of the stage the header, window, rail, play bar and tabs
   leave open. Angles are relative to the way her shoulders face; ¾ right and Side put the camera to the viewer's
-  right. The lens slider is Photo Studio's (`src/live/photo.ts`).
+  right. The lens slider is Photo Studio's (`src/live/photo.ts`). With others on the stage, Everyone fits all of them
+  (above, "Several members on stage").
 - **Save PNG** is `captureStagePng` (the choreo viewer's), see-through when View → Background is **Transparent**
   (2026-12-20, the user's ask, after a tester asked for transparent screenshots: a background choice, not a Save
   option; the stage then shows a checkerboard, 10 px squares, instead of its colour; links say `bg=transparent`): each tile drawn over black
@@ -2451,7 +2483,9 @@ copy a link. Linked from the front page's footer.
   costume, motion, expression and place; flags `i` for i=0 and `b` for b=0; `t` her own clock, written with `p=1` as
   `t` is), in the order of the bar of faces, and `si`
   says where the chosen member, whom the other parameters are about, comes among them; the address bar keeps them too.
-  Old links (one member) read as before. A performance is danced alone, so a link with `live` drops any `w`.
+  Old links (one member) read as before. A member dancing the link's live has `@` and her part's letter for her `w`
+  motion (since 2026-12-21: before, a link with `live` dropped every `w`); `live` and `song` without `by` say the
+  others dance it and the chosen member doesn't; `lk=1` locks places; `v=all` is the Everyone shot.
   `src/characters/link.ts`.
 - **Coming back, and saved scenes** (2026-12-18, the user's idea; with the group links, on one format): a scene is a
   full link's query string. The page keeps it in the browser (`localStorage` `characters:last`) whenever it's hidden

@@ -103,6 +103,9 @@ export function releaseLive(live: LiveInfo) {
   d.subs.clear();
 }
 
+/** A live's audio (video time, the motion's clock), which every performance of it plays to. */
+export const liveAudioUrl = (live: LiveInfo) => assetUrl(`/assets/live/${live.id}/audio.m4a`);
+
 const lives = new Map<string, Promise<LiveInfo>>();
 /** A live's index and setlist, loaded once. */
 export function loadLive(id: string): Promise<LiveInfo> {
@@ -207,6 +210,14 @@ export class Performance {
    * and arena view are the stage's).
    */
   stageOffset: Vec3 = [0, 0, 0];
+  /**
+   * Danced with others (several members on the stage dancing the same song): she stands where her recording puts her
+   * on the live's stage, as LiveStage.stageRoot places her (the spawn's root and rotation, the ground by the recorded
+   * body), the stage's own origin on the viewer's spot, so the members keep the recording's formation (the
+   * recordings' positions are about −100 m in x and the spawn root +100 m: the stage's middle is its origin). Alone
+   * (false) she dances round the viewer's spot, less where the song began.
+   */
+  centred = false;
 
   constructor(
     readonly live: LiveInfo,
@@ -258,7 +269,7 @@ export class Performance {
 
   /** The live's audio (video time, the motion's clock). */
   get audioUrl(): string {
-    return assetUrl(`/assets/live/${this.live.id}/audio.m4a`);
+    return liveAudioUrl(this.live);
   }
 
   dispose() {
@@ -356,8 +367,9 @@ export class Performance {
     const v = this.song.start + t;
     if (prefetch) this.prefetch(t);
     this.waiting = true;
-    // where she stood when the song began, before anything (a mid-song start fetches the song's first chunk too)
-    if (!this.origin) {
+    // where she stood when the song began, before anything (a mid-song start fetches the song's first chunk too); a
+    // group's formation is the stage's, which needs none
+    if (!this.origin && !this.centred) {
       const o: Vec3 = [0, 0, 0];
       if (this.starts.samplePosition(this.performer, this.song.start, o)) this.origin = o;
       else if (!this.starts.isReady(this.song.start)) {
@@ -385,19 +397,22 @@ export class Performance {
     const height = target.av.scale;
     const ground = recordedAv?.scale ?? height;
     const rot = c?.rootRotation ?? LEGACY_ROTATION;
-    const [ox, , oz] = this.origin;
+    const root = c?.root ?? LEGACY_ROOT;
+    // alone: round where the song began; with others: where the stage puts her, the spawn's root and all (the stage's
+    // own origin on the viewer's spot)
+    const [ox, , oz] = this.centred ? [0, 0, 0] : this.origin!;
+    const shift: Vec3 = this.centred ? [root[0], 0, root[2]] : [0, 0, 0];
     // the spawn's root plus the song's start (LiveStage.stageRoot)
     const start = qrot(rot, [ox * ground, 0, oz * ground]);
-    const root = c?.root ?? LEGACY_ROOT;
-    this.stageOffset = [root[0] + start[0], root[1] + start[1], root[2] + start[2]];
-    const rootT = qrot(rot, [(s.pos[0] - ox) * ground, s.pos[1] * height, (s.pos[2] - oz) * ground]);
+    this.stageOffset = this.centred ? [0, root[1], 0] : [root[0] + start[0], root[1] + start[1], root[2] + start[2]];
+    const rootT = add(shift, qrot(rot, [(s.pos[0] - ox) * ground, s.pos[1] * height, (s.pos[2] - oz) * ground]));
     const rootQ = qmul(rot, s.rot);
     const pose = target.solver.solve(s.muscles, rootT, rootQ);
     // another character's body (a grafted head doesn't change whose body dances)
     const otherBody = !recorded || characterOf(recorded) !== characterOf(outfitOf(target.outfit));
     if (otherBody && recordedAv) {
       // her own body stands at her own height
-      const ownT = qrot(rot, [(s.pos[0] - ox) * ground, s.pos[1] * ground, (s.pos[2] - oz) * ground]);
+      const ownT = add(shift, qrot(rot, [(s.pos[0] - ox) * ground, s.pos[1] * ground, (s.pos[2] - oz) * ground]));
       this.handIk(pose, target, recordedAv, s.muscles, rootT, ownT, rootQ);
     }
     writePose(target, pose);
@@ -522,6 +537,8 @@ export class Performance {
     return h;
   }
 }
+
+const add = (a: Vec3, b: Vec3): Vec3 => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
 
 const _pos = new THREE.Vector3();
 const _quat = new THREE.Quaternion();

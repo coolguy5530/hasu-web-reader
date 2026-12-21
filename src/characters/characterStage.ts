@@ -21,6 +21,7 @@ import { IdolCamera, IdolCameraInput } from "../live/idolCamera";
 import { Performance, releaseLive, type LiveInfo } from "./performance";
 import { SelectionOutline } from "./selectionOutline";
 import { disposeRoom, loadRoom, loadStorySet, storySet } from "./room";
+import { groupBox, lineUpPlaces } from "./group";
 import type { LiveSong } from "../live/setlist";
 
 /**
@@ -60,7 +61,8 @@ const CHECKER = ["#ffffff", "#d9dde3"];
 /** How far in front of the camera the background picture hangs (inside the camera's far plane). */
 const BACKDROP_DISTANCE = 60;
 
-export type Shot = "full" | "upper" | "face";
+/** A shot of the chosen member, or of everyone on the stage ("all": each one's full body, all in view). */
+export type Shot = "full" | "upper" | "face" | "all";
 export type Angle = "front" | "left" | "right" | "side" | "back" | "above" | "below";
 
 /** Camera angles relative to the way she faces: azimuth (degrees, towards the viewer's right) and elevation. */
@@ -246,6 +248,8 @@ class Actor {
   mixerPending: Shown | null = null;
   /** The performance whose last frame she holds while the next one's first pose loads (leavePerformance). */
   outgoing: Performance | null = null;
+  /** Leaving a group's performance: where she was dancing, her stand once the story motion takes over (startMotion). */
+  placeOnRest: Place | null = null;
   /**
    * Her motion clock (s), her own: a story motion runs from when it was picked, whatever the others play (a
    * performance's is its song's). `run` is it unwrapped, which she's posed at: Repeat folds `time` back into the
@@ -279,41 +283,11 @@ export class CharacterStage {
   private get source() {
     return this.sel.source;
   }
-  private set source(v: Source | null) {
-    this.sel.source = v;
-  }
-  private get want() {
-    return this.sel.want;
-  }
-  private set want(v: Want | null) {
-    this.sel.want = v;
-  }
   private get stand() {
     return this.sel.stand;
   }
   private get placeAt() {
     return this.sel.place;
-  }
-  private get outgoing() {
-    return this.sel.outgoing;
-  }
-  private set outgoing(v: Performance | null) {
-    this.sel.outgoing = v;
-  }
-  private get restPending() {
-    return this.sel.restPending;
-  }
-  private set restPending(v: Shown | null) {
-    this.sel.restPending = v;
-  }
-  private set mixerPending(v: Shown | null) {
-    this.sel.mixerPending = v;
-  }
-  private set awaitingPerformance(v: boolean) {
-    this.sel.awaitingPerformance = v;
-  }
-  private get absent() {
-    return this.sel.absent;
   }
   private ring = footRing();
   private lifter = liftHandle();
@@ -511,7 +485,7 @@ export class CharacterStage {
     this.controls.dispose();
     this.idolInput.dispose();
     this.checker?.dispose();
-    for (const a of this.actors) this.dropActor(a);
+    for (const a of this.actors) this.dropActor(a, true);
     this.showBackdrop(null);
     this.backdrop.geometry.dispose();
     (this.backdrop.material as THREE.Material).dispose();
@@ -523,11 +497,14 @@ export class CharacterStage {
     this.renderer.domElement.remove();
   }
 
-  /** A member leaves: her performance (and its live's chunks), her models, her stand and shadow. */
-  private dropActor(a: Actor) {
+  /**
+   * A member leaves: her performance (and its live's chunks, unless another member still dances it, or `all`: the
+   * stage is going), her models, her stand and shadow.
+   */
+  private dropActor(a: Actor, all = false) {
     for (const p of [a.outgoing, a.source?.kind === "live" ? a.source.perf : a.want?.kind === "live" ? a.want.perf : null]) {
       p?.dispose();
-      if (p) releaseLive(p.live);
+      if (p && (all || !this.liveInUse(p, a))) releaseLive(p.live);
     }
     a.outgoing = null;
     a.source = null;
@@ -565,7 +542,12 @@ export class CharacterStage {
 
   /** The member the play bar shows and moves: whoever dances a performance (its song is the clock), else the selected one. */
   private get clockActor(): Actor {
-    return this.actors.find((a) => a.source?.kind === "live") ?? this.sel;
+    return this.sel.source?.kind === "live" ? this.sel : (this.actors.find((a) => a.source?.kind === "live") ?? this.sel);
+  }
+
+  /** A member by id, or the selected one. */
+  private actorOf(id?: string): Actor {
+    return (id !== undefined ? this.actors.find((a) => a.id === id) : undefined) ?? this.sel;
   }
 
   /** The story motion playing, or null for none or a performance. */
@@ -633,11 +615,11 @@ export class CharacterStage {
    * Play story motion `id` (its name: `mot_00_30030`). `intro` false starts in its @l (a pose whose @a is a whole scene); `at` puts the
    * clock there (else at the start). onMotionFailed if it can't load.
    */
-  async setMotion(id: string, opts: { intro?: boolean; at?: number } = {}) {
-    const a = this.sel;
+  async setMotion(id: string, opts: { intro?: boolean; at?: number } = {}, actorId?: string) {
+    const a = this.actorOf(actorId);
     const token = ++a.motionToken;
     a.awaitingPerformance = false;
-    this.leavePerformance();
+    this.leavePerformance(a);
     a.want = { kind: "story", id, intro: opts.intro ?? true };
     a.time = a.run = Math.max(0, opts.at ?? 0); // her own clock starts over (the others' go on)
     const s = a.current;
@@ -659,36 +641,58 @@ export class CharacterStage {
    * Dance a recorded performance (performance.ts) instead of a story motion, from song time `at`; null goes back to
    * no motion. The page drives its clock from the live's audio (setClock).
    */
-  setPerformance(perf: Performance, at = 0) {
-    ++this.sel.motionToken;
-    this.awaitingPerformance = false;
-    this.restPending = null; // the performance poses every bone
-    this.leavePerformance(perf);
-    this.want = { kind: "live", perf };
-    const s = this.current;
+  setPerformance(perf: Performance, at = 0, actorId?: string) {
+    const a = this.actorOf(actorId);
+    ++a.motionToken;
+    a.awaitingPerformance = false;
+    a.restPending = null; // the performance poses every bone
+    a.placeOnRest = null;
+    this.leavePerformance(a, perf);
+    a.want = { kind: "live", perf };
+    const s = a.current;
     // the story motion's actions stop at the performance's first pose (pose): stopping them restores the bones they
     // animated to the bind pose, which she'd show while the chunks load
-    if (s) this.mixerPending = s;
-    this.source = { kind: "live", perf };
-    this.setClockOf(this.sel, at);
-    if (s) this.settle(this.sel);
+    if (s) a.mixerPending = s;
+    a.source = { kind: "live", perf };
+    this.setClockOf(a, at);
+    if (s) this.settle(a);
     this.emitTime();
   }
 
-  /** A performance of `live`'s `song` by `performer`, ready for setPerformance, loading what it needs through the stage. */
-  createPerformance(live: LiveInfo, song: LiveSong, performer: number): Performance {
+  /**
+   * A performance of `live`'s `song` by `performer` for a member (the selected one without `actorId`), ready for
+   * setPerformance, loading what it needs through the stage.
+   */
+  createPerformance(live: LiveInfo, song: LiveSong, performer: number, actorId?: string): Performance {
     return new Performance(live, song, performer, {
       avatar: (c) => this.kit.avatar(c),
       faceJson: (c) => this.kit.faceJson(c),
       loader: this.loader,
-      stage: this.stand,
+      stage: this.actorOf(actorId).stand,
       changed: () => (this.dirty = true),
     });
   }
 
   /** A link's performance is loading: a costume shown meanwhile waits hidden (setPerformance shows her); false: it won't come. */
-  awaitPerformance(on = true) {
-    this.awaitingPerformance = on;
+  awaitPerformance(on = true, actorId?: string) {
+    this.actorOf(actorId).awaitingPerformance = on;
+  }
+
+  /** The performance a member dances (or is about to), if any. */
+  performanceOf(id: string): Performance | null {
+    const a = this.actors.find((b) => b.id === id);
+    return a?.source?.kind === "live" ? a.source.perf : a?.want?.kind === "live" ? a.want.perf : null;
+  }
+
+  /** What a member was last asked to play: a story motion, a performance, or nothing yet. */
+  wantOf(id: string): "story" | "live" | null {
+    return this.actors.find((b) => b.id === id)?.want?.kind ?? null;
+  }
+
+  /** Whether a performance of the same live as `p` is on the stage (or held) for anyone but `except`. */
+  private liveInUse(p: Performance, except?: Actor): boolean {
+    return this.actors.some((b) => b !== except && [b.outgoing, b.source?.kind === "live" ? b.source.perf : null, b.want?.kind === "live" ? b.want.perf : null]
+      .some((q) => q && q !== p && q.live === p.live));
   }
   /** The performer went off stage at the clock, or came back (absent false). */
   onAbsent: ((absent: boolean) => void) | null = null;
@@ -702,23 +706,34 @@ export class CharacterStage {
    * Done with a performance (another motion, or `keep`'s successor): its props go, her bones go back to rest. For
    * another performance she holds her last frame, props and all, until it first poses her (pose: dropOutgoing).
    */
-  private leavePerformance(keep?: Performance) {
-    const old = this.source?.kind === "live" ? this.source.perf : this.want?.kind === "live" ? this.want.perf : null;
-    if (!keep) this.dropOutgoing(this.sel, null);
+  private leavePerformance(a: Actor, keep?: Performance) {
+    const old = a.source?.kind === "live" ? a.source.perf : a.want?.kind === "live" ? a.want.perf : null;
+    if (!keep) this.dropOutgoing(a, null);
     if (!old || old === keep) return;
-    if (this.source?.kind === "live") this.source = null;
-    const s = this.current;
+    // out of a group's formation: she stays where she was dancing, turned as she was (once the story motion is on)
+    if (!keep && old.centred) a.placeOnRest = this.whereDancing(a);
+    if (a.source?.kind === "live") a.source = null;
+    const s = a.current;
     if (keep && s?.posed) {
       // a third pick before the second came on: the frame held stays the one she was last posed in
-      if (this.outgoing && !old.everPosed) this.retire(this.sel, old, keep);
+      if (a.outgoing && !old.everPosed) this.retire(a, old, keep);
       else {
-        if (this.outgoing) this.retire(this.sel, this.outgoing, keep, old);
-        this.outgoing = old;
+        if (a.outgoing) this.retire(a, a.outgoing, keep, old);
+        a.outgoing = old;
       }
-    } else this.retire(this.sel, old, keep ?? null);
+    } else this.retire(a, old, keep ?? null);
     // her bones go back to rest when the story motion starts (startMotion): until its clips are in (or if they can't
     // load) she holds the performance's last pose rather than her bind pose
-    if (s && !keep) this.restPending = s;
+    if (s && !keep) a.restPending = s;
+  }
+
+  /** Where a dancing member is on the floor now (her hips), facing the way her shoulders do; null if she isn't shown. */
+  private whereDancing(a: Actor): Place | null {
+    const s = a.current;
+    const hips = s?.model.visible ? this.bonePoint(s, "Hips", true) : null;
+    if (!s || !hips) return null;
+    const f = this.facing(s, true);
+    return { x: hips.x, z: hips.z, yaw: THREE.MathUtils.radToDeg(Math.atan2(f.x, f.z)), y: a.place.y };
   }
 
 
@@ -736,7 +751,8 @@ export class CharacterStage {
    */
   private retire(a: Actor, p: Performance, next: Performance | null, also: Performance | null = null) {
     p.dispose();
-    const inUse = [next, also, a.outgoing].some((q) => q && q !== p && q.live === p.live);
+    // (another member dancing the same live keeps it too)
+    const inUse = [next, also, a.outgoing].some((q) => q && q !== p && q.live === p.live) || this.liveInUse(p, a);
     if (!inUse) releaseLive(p.live);
   }
 
@@ -752,13 +768,17 @@ export class CharacterStage {
   private settle(a: Actor) {
     if (a.current) this.runClothUpTo(a, a.current, a.run);
     a.seeked = false;
-    if (a === this.sel && this.framed) this.frame(this.framed.shot, this.framed.angle);
+    if ((a === this.sel || this.framed?.shot === "all") && this.framed) this.frame(this.framed.shot, this.framed.angle);
     this.dirty = true;
   }
 
-  /** Move the play bar's clock (the clock member's; the others' clocks go on as they are). */
+  /**
+   * Move the play bar's clock: the clock member's (the others' story motions go on as they are); a song's moves
+   * everyone dancing it, as they share its audio.
+   */
   seek(t: number) {
-    this.seekActor(this.clockActor, t);
+    const c = this.clockActor;
+    for (const a of c.source?.kind === "live" ? this.actors.filter((b) => b.source?.kind === "live") : [c]) this.seekActor(a, t);
     this.emitTime();
     this.onSeek?.(this.time);
   }
@@ -935,13 +955,15 @@ export class CharacterStage {
     this.framed = { shot, angle };
     const s = this.current;
     if (!s) return;
+    // everyone: each member shown's full body, the angle from the way they face on the whole
+    const group = shot === "all" ? this.actors.filter((a) => a.current?.model.visible).map((a) => a.current!) : [];
+    if (!group.length) group.push(s);
     // worked out in the floor's frame and used as it is: the view is the one a level floor would have, and the
     // floor's height and tilt move her in it, against the background picture
-    const box = this.shotBox(s, shot, true);
     let dir: THREE.Vector3;
     if (angle) {
       const { az, el } = ANGLES[angle];
-      const facing = this.facing(s, true);
+      const facing = shot === "all" ? this.groupFacing(group) : this.facing(s, true);
       // the viewer's right as she faces them: her left
       const right = new THREE.Vector3().crossVectors(new THREE.Vector3(0, 1, 0), facing).normalize();
       const a = THREE.MathUtils.degToRad(az);
@@ -951,6 +973,9 @@ export class CharacterStage {
     } else {
       dir = this.camera.position.clone().sub(this.controls.target).normalize();
     }
+    // a box round all of them as this view sees them, the camera backed off so the nearest fits too
+    const all = shot === "all" ? groupBox(group.map((m) => this.shotBox(m, "full", true)), dir) : null;
+    const box = all ?? this.shotBox(s, shot, true);
     const halfV = THREE.MathUtils.degToRad(this.camera.fov / 2);
     const aspect = this.camera.aspect || 1;
     const w = this.container.clientWidth || 1;
@@ -959,7 +984,8 @@ export class CharacterStage {
     // the share of the height and width not under the page's controls
     const openV = Math.max(0.3, (h - top - bottom) / h);
     const openH = Math.max(0.3, (w - left - right) / w);
-    const dist = Math.max(box.height / 2 / (Math.tan(halfV) * openV), box.width / 2 / (Math.tan(halfV) * aspect * openH));
+    const fit = Math.max(box.height / 2 / (Math.tan(halfV) * openV), box.width / 2 / (Math.tan(halfV) * aspect * openH));
+    const dist = fit + (all?.depth ?? 0);
     this.controls.target.copy(box.center);
     this.camera.position.copy(box.center).addScaledVector(dir, dist);
     this.camera.lookAt(box.center);
@@ -971,14 +997,35 @@ export class CharacterStage {
     this.controls.target.add(shift);
     this.camera.position.add(shift);
     this.controls.update();
-    const hips = this.bonePoint(s, "Hips", true);
+    const hips = this.followPoint();
     this.follow = hips ? new THREE.Vector2(this.controls.target.x - hips.x, this.controls.target.z - hips.z) : null;
     this.dirty = true;
   }
 
-  /** A shot on a dancing performer keeps her in it: the view slides across the floor after her hips. */
-  private followHer(s: Shown, dt: number) {
-    const hips = this.bonePoint(s, "Hips", true);
+  /** The way a group faces on the whole (their facings summed), else the selected member's. */
+  private groupFacing(group: Shown[]): THREE.Vector3 {
+    const sum = new THREE.Vector3();
+    for (const m of group) sum.add(this.facing(m, true));
+    return sum.lengthSq() > 1e-4 ? sum.normalize() : this.current ? this.facing(this.current, true) : new THREE.Vector3(0, 0, 1);
+  }
+
+  /** What a shot follows across the floor: the selected member's hips, or for everyone the middle of all theirs (ground frame). */
+  private followPoint(): THREE.Vector3 | null {
+    if (this.framed?.shot !== "all") return this.current ? this.bonePoint(this.current, "Hips", true) : null;
+    const sum = new THREE.Vector3();
+    let n = 0;
+    for (const a of this.actors) {
+      const p = a.current?.model.visible ? this.bonePoint(a.current, "Hips", true) : null;
+      if (!p) continue;
+      sum.add(p);
+      n++;
+    }
+    return n ? sum.divideScalar(n) : null;
+  }
+
+  /** A shot on a dancing performer (or a dancing group) keeps them in it: the view slides across the floor after her hips. */
+  private followHer(dt: number) {
+    const hips = this.followPoint();
     if (!hips || !this.follow) return;
     const k = 1 - Math.exp(-dt / 0.3);
     const dx = (hips.x + this.follow.x - this.controls.target.x) * k;
@@ -1358,6 +1405,46 @@ export class CharacterStage {
     this.placeActor(this.sel, p);
   }
 
+  /** Members leaving a group's performance keep the places they have, not where they were dancing (an undo's). */
+  forgetDancingPlaces() {
+    for (const a of this.actors) a.placeOnRest = null;
+  }
+
+  /** Where a member stands, and put her there (a group's formation, a link's others). */
+  placeOf(id: string): Place | null {
+    const a = this.actors.find((b) => b.id === id);
+    return a ? { ...a.place } : null;
+  }
+  setPlaceOf(id: string, p: Place) {
+    const a = this.actors.find((b) => b.id === id);
+    if (a) this.placeActor(a, p);
+  }
+
+  /**
+   * Line up: every member in a row across the floor in the bar's order, evenly spaced, centred on the stage's middle,
+   * facing the camera's front, each at the height she's lifted to. A shot of everyone refits to the row.
+   */
+  lineUp() {
+    const places = lineUpPlaces(this.actors.map((a) => a.place.y));
+    this.actors.forEach((a, i) => this.placeActor(a, places[i]));
+    if (this.framed) this.frame(this.framed.shot, this.framed.angle);
+    this.onPlace?.(this.place);
+  }
+
+  /**
+   * Lock places: drags, keys, the ring and the handles leave every member where she is (a tap still chooses one, and
+   * the view still turns); the page's own moves (a group's formation, a link) still place them.
+   */
+  setLocked(on: boolean) {
+    this.locked = on;
+    if (on) {
+      this.dragging = null;
+      this.renderer.domElement.style.cursor = "";
+    }
+    this.dirty = true;
+  }
+  private locked = false;
+
   private placeActor(a: Actor, p: Place) {
     a.place = { x: p.x, z: p.z, yaw: ((p.yaw % 360) + 540) % 360 - 180, y: THREE.MathUtils.clamp(p.y, 0, MAX_LIFT) };
     a.stand.position.set(a.place.x, a.place.y, a.place.z);
@@ -1381,6 +1468,7 @@ export class CharacterStage {
    * and a close shot, which she fills, keeps its drags for turning the view.
    */
   private get draggable(): boolean {
+    if (this.locked) return false;
     if (this.moveMode) return true;
     if (!this.current) return false;
     const at = this.placeAt;
@@ -1400,6 +1488,7 @@ export class CharacterStage {
 
   /** A step across the floor as the camera sees it (right, forward: -1, 0 or 1), as the arrow keys move her. */
   nudge(right: number, forward: number, big = false) {
+    if (this.locked) return;
     const look = this.toGround(this.camera.getWorldDirection(new THREE.Vector3()), true);
     let fx = look.x, fz = look.z;
     const n = Math.hypot(fx, fz) || 1;
@@ -1413,12 +1502,14 @@ export class CharacterStage {
 
   /** A turn (dir -1 or 1), as Q and E turn her. */
   turn(dir: number, big = false) {
+    if (this.locked) return;
     this.setPlace({ ...this.placeAt, yaw: this.placeAt.yaw + dir * (big ? STEP.turnBig : STEP.turn) });
     this.onPlace?.(this.place);
   }
 
   /** A step up or down (dir 1 or -1), as Page Up and Page Down lift her. */
   lift(dir: number, big = false) {
+    if (this.locked) return;
     this.setPlace({ ...this.placeAt, y: this.placeAt.y + dir * (big ? STEP.moveBig : STEP.move) });
     this.onPlace?.(this.place);
   }
@@ -1678,7 +1769,7 @@ export class CharacterStage {
   private tapped(a: Actor) {
     if (a !== this.sel) this.pick(a);
     else this.pickedAt = performance.now(); // nor does it hide the controls
-    if (!this.moveMode) this.onMoveTap?.();
+    if (!this.moveMode && !this.locked) this.onMoveTap?.();
   }
 
   /** Whether a ray meets the ring round her feet (shown with Move on only), and where it meets the floor she's on. */
@@ -1754,6 +1845,7 @@ export class CharacterStage {
     if (a === this.sel) this.select(next && next !== id ? next : this.actors[i === 0 ? 1 : i - 1].id);
     this.actors.splice(i, 1);
     this.dropActor(a);
+    if (this.framed?.shot === "all") this.frame("all", this.framed.angle);
     this.dirty = true;
   }
 
@@ -1936,6 +2028,12 @@ export class CharacterStage {
       }
       a.restPending = null;
     }
+    if (a.placeOnRest) {
+      // out of a group's formation: she stands where she was dancing (her bones went back to rest with it)
+      this.placeActor(a, a.placeOnRest);
+      a.placeOnRest = null;
+      if (a === this.sel) this.onPlace?.(this.place);
+    }
     const clock = storyMotionClock(s.mixer, clips, id, { intro, breathing: BREATHING });
     a.source = clock ? { kind: "story", id, clock } : null;
     if (!clock && a === this.sel) this.onMotionFailed?.(); // it loaded, but has no @l to play
@@ -1973,6 +2071,8 @@ export class CharacterStage {
       if (posed && !s.model.visible) {
         s.model.visible = true;
         this.status(a, "ready");
+        // a dancer coming on joins a shot of everyone (not from inside the cloth's run-up)
+        if (this.framed?.shot === "all" && !this.clothRunning) this.frame("all", this.framed.angle);
       } else if (absent && (s.model.visible || !a.absentShown)) {
         s.model.visible = false;
         this.status(a, "ready");
@@ -2015,7 +2115,8 @@ export class CharacterStage {
       if (steps.has(this.clockActor) || this.paused) this.emitTime();
     }
     if (this.actors.some((a) => a.livePending && a.source?.kind === "live")) this.dirty = true; // a pose waited for a chunk: again
-    if (this.source?.kind === "live" && s && this.framed) this.followHer(s, dt);
+    const dancing = this.framed?.shot === "all" ? this.actors.some((a) => a.source?.kind === "live") : this.source?.kind === "live";
+    if (dancing && s && this.framed) this.followHer(dt);
     if (this.fanCamOn && s && !this.paused) this.dirty = true; // a camera that trails her moves each frame
     if (!this.dirty) return;
     this.dirty = false;
@@ -2137,7 +2238,7 @@ export class CharacterStage {
       (a.shadow.material as THREE.MeshBasicMaterial).opacity = Math.max(0.15, 1 - a.place.y / 2);
     }
     // the ring at her feet and the handle with Move on (pictures hide both)
-    this.ring.visible = this.moveMode && !this.picture;
+    this.ring.visible = this.moveMode && !this.locked && !this.picture;
     this.lifter.visible = this.moveMode && this.ring.visible && !!s;
     // the grid: with the handle (unless turned off), and for a moment after the floor is moved
     this.floor.visible = !this.picture && !!s && ((this.lifter.visible && this.floorGrid) || performance.now() < this.floorShownUntil);
