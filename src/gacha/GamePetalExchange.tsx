@@ -426,43 +426,56 @@ function PetalConfirm({ series, card, held, bought, coins, rates, index, t, onCa
         </button>
         {/* LimitMessage: at the room's end, the attention icon and the message */}
         {atRoom && (
-          <div className="absolute flex items-center justify-center" style={{ left: 40 * u, right: 40 * u, top: 716 * u, height: 50 * u, gap: 10 * u }}>
+          // LimitMessage: the attention icon (40 × 40, its centre −332, −248 from the popup's centre) and MessageText
+          // (678.93 × 50, centred on 30, −244.71): 720.7–770.7 from the top, over the Footer's padding, above the buttons
+          <div className="absolute flex items-center" style={{ left: 149 * u, width: (40 + 2.5 + 678.93) * u, top: 720.7 * u, height: 50 * u, gap: 2.5 * u }}>
             <img src={ui("ui_common_icon_attention")} alt="" style={{ width: 40 * u, height: 40 * u }} />
-            <span style={{ ...JP, color: PINK, fontSize: fit(t.petalLimit, 30, 18, 860) * u }}>{t.petalLimit}</span>
+            <span style={{ ...JP, color: PINK, fontSize: fit(t.petalLimit, 30, 16, 678.93) * u, whiteSpace: "nowrap" }}>{t.petalLimit}</span>
           </div>
         )}
-        <BigButton u={u} x={74} y={1002 - 76 - 158} onClick={onCancel}>{t.cancel}</BigButton>
-        <BigButton u={u} x={500} y={1002 - 76 - 158} positive disabled={count < 1 || cost > coins} onClick={() => onOk(count)}>OK</BigButton>
+        {/* Footer: 954 wide at the bottom, 304 high, a row (padding 32 / 64, expanded) of two 428 × 158 buttons */}
+        <BigButton u={u} x={24 + 32 + (445 - 428) / 2} y={762} onClick={onCancel}>{t.cancel}</BigButton>
+        <BigButton u={u} x={24 + 32 + 445 + (445 - 428) / 2} y={762} positive disabled={count < 1 || cost > coins} onClick={() => onOk(count)}>OK</BigButton>
       </TPopup>
       {help && <CostHelp rates={rates} t={t} onClose={() => setHelp(false)} />}
     </>
   );
 }
 
-/** TPopupPetalExchangeCostHelp: 解放Pt.単価, the rule, and the rarity's tiers (解放Pt.購入数 → 単価). */
+/**
+ * TPopupPetalExchangeCostHelp (1002 × 982, ui_common_popup_m): 解放Pt.単価, TextBody (840 × 120, ending 271 down: the rule),
+ * ItemBody (ui_common_base_gray, 900 × 410, centred) with five rows (ReleasePoint1–5, 900 × 50, 40 + 70·i down): the pink
+ * 解放Pt.購入数 band (240 × 50 at 40, a white note and the label), the range (36 px at 300), the pink 単価 band (130 × 50
+ * at 550, the coin), the price (36 px at 690); and OK (ui_common_btn_negative, 598 × 158) in the Footer at the bottom.
+ */
 function CostHelp({ rates, t, onClose }: { rates: Rates; t: Strings; onClose: () => void }) {
   const u = useCanvasUnit();
-  const tableEnd = 270 + 60 + rates.length * 76;
-  const h = tableEnd + 40 + 158 + 60;
+  const W = 1002;
+  const H = 982;
+  const body = { x: (W - 900) / 2, y: (H - 410) / 2 };
   return (
-    <TPopup u={u} w={1002} h={h} sprite="m" title={t.petalHelpTitle} titleY={68} animate label={t.petalHelpTitle} onBack={onClose}>
-      <span className="absolute whitespace-pre-line text-center" style={{ ...JP, left: 40 * u, right: 40 * u, top: 150 * u, fontSize: 30 * u, lineHeight: 1.5 }}>{t.petalHelpText}</span>
-      <div className="absolute" style={{ left: 151 * u, width: 700 * u, top: 270 * u }}>
-        <div className="flex" style={{ height: 60 * u, background: PINK, borderRadius: 10 * u }}>
-          <Label style={{ ...JP, flex: 1, color: "#fff", fontSize: 26 * u }}>{t.petalHelpCount}</Label>
-          <Label style={{ ...JP, flex: 1, color: "#fff", fontSize: 26 * u }}>{t.petalUnit}</Label>
-        </div>
-        {rates.map(([lo, hi, price]) => (
-          <div key={lo} className="flex" style={{ height: 76 * u, borderBottom: `${Math.max(1, 2 * u)}px solid #E3E8EB` }}>
-            <Label style={{ ...NUM, flex: 1, fontSize: 30 * u }}>{t.petalRange(lo, hi)}</Label>
-            <Label style={{ ...NUM, flex: 1, fontSize: 30 * u, gap: 8 * u }}>
-              <img src={assetUrl(itemIcon(3007001))} alt="" style={{ width: 36 * u, height: 36 * u }} />
-              {price}
-            </Label>
+    <TPopup u={u} w={W} h={H} sprite="m" title={t.petalHelpTitle} titleY={68} animate label={t.petalHelpTitle} onBack={onClose}>
+      <span className="absolute flex items-center justify-center whitespace-pre-line text-center" style={{ ...JP, ...rect(u, (W - 840) / 2, 271 - 120, 840, 120), fontSize: 30 * u, lineHeight: 1.5 }}>
+        {t.petalHelpText}
+      </span>
+      <div style={{ ...rect(u, body.x, body.y, 900, 410), ...sliced(u, "ui_common_base_gray", 28, 28, 28, 28), boxSizing: "border-box" }}>
+        {rates.slice(0, 5).map(([lo, hi, price], i) => (
+          <div key={lo} className="absolute" style={{ left: -28 * u, top: (40 + 70 * i - 28) * u, width: 900 * u, height: 50 * u }}>
+            <div style={{ ...rect(u, 40, 0, 240, 50), ...sliced(u, "ui_common_obi_pink_h50", 30, 0, 30, 0), boxSizing: "border-box" }}>
+              <img src={ui("ui_sukusute_icon_onpu_white")} alt="" className="absolute" style={{ left: (10 - 30) * u, top: 5 * u, width: 33 * u, height: 40 * u }} />
+              <Label align="left" style={{ ...JP, position: "absolute", left: (54 - 30) * u, top: 4 * u, width: 180 * u, height: 42 * u, color: "#fff", fontSize: fit(t.petalHelpCount, 26, 16, 180) * u }}>{t.petalHelpCount}</Label>
+            </div>
+            <Label align="left" style={{ ...NUM, ...rect(u, 300, 0, 200, 50), fontSize: 36 * u }}>{t.petalRange(lo, hi)}</Label>
+            <div style={{ ...rect(u, 550, 0, 130, 50), ...sliced(u, "ui_common_obi_pink_h50", 30, 0, 30, 0), boxSizing: "border-box" }}>
+              <img src={assetUrl(itemIcon(3007001))} alt="" className="absolute" style={{ left: (10 - 30) * u, top: 5 * u, width: 40 * u, height: 40 * u }} />
+              <Label style={{ ...JP, position: "absolute", left: (56 - 30) * u, top: 4 * u, width: 60 * u, height: 42 * u, color: "#fff", fontSize: 26 * u }}>{t.petalUnit}</Label>
+            </div>
+            <Label align="left" style={{ ...NUM, ...rect(u, 690, 0, 120, 50), fontSize: 36 * u }}>{price}</Label>
           </div>
         ))}
       </div>
-      <BigButton u={u} x={287} y={tableEnd + 40} positive onClick={onClose}>OK</BigButton>
+      {/* Footer: its bottom 9 up (pos 0, −482 from the centre), padding top 64: OK from 743 down */}
+      <BigButton u={u} x={(W - 598) / 2} y={H - 9 - 304 + 64} w={598} onClick={onClose}>OK</BigButton>
     </TPopup>
   );
 }

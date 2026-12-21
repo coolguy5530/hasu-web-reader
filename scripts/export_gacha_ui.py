@@ -132,6 +132,7 @@ SPRITES = {
     "ui_common_btn_minus": "−",
     "ui_profile_btn_detail": "the cost help button (?)",
     "ui_common_icon_attention": "the limit message's icon",
+    "ui_sukusute_icon_onpu_white": "the cost help's 解放Pt.購入数 band icon (a white note)",
 }
 WITH_GRAY = {
     "ui_gacha_main_card_sphere_base", "ui_gacha_main_money_card_base", "ui_gacha_main_money_card_icon",
