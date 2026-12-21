@@ -157,6 +157,8 @@ interface StageCanvasProps {
    * which run after that text's tap), to a function that plays it.
    */
   closingRef?: React.MutableRefObject<(() => void) | null>;
+  /** The line's closing started playing (true), or the stage left it (false: another line, or the stage set up again). */
+  onClosingChange?: (played: boolean) => void;
   /** True while a turn change came from auto mode (App), which plays the line before out rather than skipping it. */
   autoAdvanceRef?: React.MutableRefObject<boolean>;
   /** 暗転 / ブラックアウト / 円 fades: App's full-stage colour layer (over the picture, letterbox bars included) */
@@ -1566,6 +1568,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
   onOpeningChange,
   openingSkipRef,
   closingRef,
+  onClosingChange,
   autoAdvanceRef,
   fadeRef,
   onMovieChange,
@@ -1577,6 +1580,8 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
   playOpeningRef.current = playOpening;
   const onOpeningChangeRef = useRef(onOpeningChange);
   onOpeningChangeRef.current = onOpeningChange;
+  const onClosingChangeRef = useRef(onClosingChange);
+  onClosingChangeRef.current = onClosingChange;
   const onMovieChangeRef = useRef(onMovieChange);
   onMovieChangeRef.current = onMovieChange;
   const onLoadProgressRef = useRef(onLoadProgress);
@@ -1604,7 +1609,10 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
   // blends and pans start with its voice, not while its loads settle or its voice file opens (#117)
   const lineHoldRef = useRef(false);
   const wakeLoopRef = useRef<(() => void) | null>(null);
-  const renderOnceRef = useRef<(() => void) | null>(null);
+  // draws the stage once now; false when it couldn't (covered, scrolled away: a novel capture is then drawn when it shows)
+  const renderOnceRef = useRef<(() => boolean) | null>(null);
+  // a lead-in's earlier capture whose drawing was put off: puts its characters back once it's drawn (poseForCapture)
+  const capturePoseUndoRef = useRef<(() => void) | null>(null);
   const intraTimersRef = useRef<PausableTimer[]>([]);
   // Why the line's timers are on hold: the stage is paused ("stage"), a movie is buffering ("movie")
   const timerHoldsRef = useRef(new Set<string>());
@@ -1920,6 +1928,8 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
         if (!storyPostRef.current?.render(renderer, scene, camera, now, dof, castRoots(), frozen)) renderer.render(scene, camera);
         effect?.finish();
         storyStillRef.current?.render(renderer, camera.aspect, now);
+        capturePoseUndoRef.current?.();
+        capturePoseUndoRef.current = null;
       }
       return draw;
     };
@@ -1998,9 +2008,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
         frameId = requestAnimationFrame(animate);
       }
     };
-    renderOnceRef.current = () => {
-      renderFrame(0, true);
-    };
+    renderOnceRef.current = () => renderFrame(0, true);
     redrawRef.current = () => {
       if (!(novelFrozenRef.current && novelStaleRef.current)) renderFrame(0, true);
     };
@@ -3230,11 +3238,12 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
         if (pose.position) position.set(pose.position[0], pose.position[1], -pose.position[2]);
         if (pose.rotation) setUnityEuler(c.rootGroup, pose.rotation);
         // (an angle's gaze turns at once, OnIKPass aiming straight at its point)
-        if (pose.lookAt) c.lookAt.applyCommand(pose.lookAt, false, resolveCharEye);
+        const look = pose.lookAt && own.lookAt;
+        if (look) c.lookAt.applyCommand(pose.lookAt, false, resolveCharEye);
         undo.push(() => {
           position.copy(p);
           quaternion.copy(q);
-          if (pose.lookAt) c.lookAt.applyCommand(own.lookAt, false, resolveCharEye);
+          if (look) c.lookAt.applyCommand(own.lookAt, false, resolveCharEye);
         });
       }
       return () => undo.forEach((f) => f());
@@ -3647,10 +3656,14 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
           break;
         case "novel_bg":
           if (novelFrozenRef.current) {
-            // a lead-in's earlier capture: the characters as they stood then, put back to the line's snapshot after
-            const undo = ev.frame ? poseForCapture(ev.frame.characters) : null;
-            captureNovelFrame();
-            undo?.();
+            // a lead-in's earlier capture: the characters as they stood then, put back to the line's snapshot once it's
+            // drawn (at once, or when a covered stage shows again)
+            capturePoseUndoRef.current?.();
+            capturePoseUndoRef.current = ev.frame ? poseForCapture(ev.frame.characters) : null;
+            if (captureNovelFrame()) {
+              capturePoseUndoRef.current?.();
+              capturePoseUndoRef.current = null;
+            }
           }
           break;
         case "novel_clear":
@@ -3739,6 +3752,9 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
       if (cancelled || closingPlayed) return;
       closingPlayed = true;
       if (closingRef) closingRef.current = null;
+      onClosingChangeRef.current?.(true);
+      // (the page on screen is this line's, whatever a skipped lead-in left: its [ノベルテキスト削除] empties it)
+      setNovelView((v) => (v.cleared ? { ...v, cleared: false } : v));
       for (const { atSec, events } of groupMoments(turn.postEvents ?? [])) {
         scheduleIntraTimer(() => events.forEach((ev) => applyEvent(ev)), atSec * 1000);
       }
@@ -3900,6 +3916,9 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
       releaseGlbs?.(); // (another line's stage doesn't wait for this one's music)
       if (lineStartSignal?.current.onStart === beginLine) lineStartSignal.current.onStart = null;
       if (closingRef?.current === playClosing) closingRef.current = null;
+      if (closingPlayed) onClosingChangeRef.current?.(false);
+      capturePoseUndoRef.current?.();
+      capturePoseUndoRef.current = null;
       charHoldUntilRef.current.clear();
       // a turn change or 3D toggle mid-opening: App learns it ended (its turn effect syncs the next turn's sound)
       if (openingStarted && !openingDone) {

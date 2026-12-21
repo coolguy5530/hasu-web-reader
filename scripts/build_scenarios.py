@@ -627,12 +627,12 @@ def compile_script(
     # Dismiss call it), so a turn or move after the command leaves her eyes on the old point.
     look_basis: dict[str, tuple[list[float], list[float]]] = {}
 
-    def capture_poses() -> dict[str, dict[str, Any]]:
+    def capture_poses(frame: dict[str, Any]) -> dict[str, dict[str, Any]]:
         """Each character's place, turn and gaze as a novel capture draws them, the gaze as an angle from where she
         stands now when she has turned or moved since it was set (the reader's look-at recomputes an angle's point from
         her current place every frame). For a lead-in's earlier captures: a novel_bg's `frame`."""
         poses = {}
-        for name, c in novel_capture()["characters"].items():
+        for name, c in frame["characters"].items():
             if not c.get("visible", True):
                 continue
             look = c.get("lookAt")
@@ -648,7 +648,7 @@ def compile_script(
                     px, pz = bx + math.sin(yaw), bz + math.cos(yaw)
                     rel = math.degrees(math.atan2(px - x, pz - z)) - ry
                     look = {"mode": "角度指定", "value": round((rel + 180) % 360 - 180, 3)}
-            poses[name] = {"position": c["position"], "rotation": c["rotation"], "lookAt": look}
+            poses[name] = {"position": c["position"], "rotation": c["rotation"], **({"lookAt": look} if look else {})}
         return poses
 
     def event_state(ev: dict[str, Any]) -> dict[str, Any]:
@@ -1676,7 +1676,7 @@ def compile_script(
             # NovelBackgroundCommand (DoExecute RVA 0x413CF80): on the next frame NovelView.UpdateBackground renders the
             # story camera once (Camera.Render), so the stage changed behind the frozen picture shows from here
             novel_frame = novel_capture()
-            attach_event({"type": "novel_bg", "_poses": capture_poses()})
+            attach_event({"type": "novel_bg", "_poses": capture_poses(novel_frame)})
             continue
 
         if cmd == "ノベルテキスト削除":
@@ -1844,7 +1844,11 @@ def compile_script(
             captures = [ev for ev in line_lead_in if ev["type"] == "novel_bg"]
             for ev in captures[:-1]:
                 last = captures[-1]["_poses"]
-                diff = {name: {k: v for k, v in pose.items() if v != last[name][k]}
+                if set(ev["_poses"]) != set(last):
+                    # (none of the nine novel parts shows or hides anyone between two captures: not posed)
+                    print(f"[WARN] {script_id}:{line_num} a lead-in's captures show different characters; "
+                          "the earlier picture draws the later one's")
+                diff = {name: {k: v for k, v in pose.items() if v != last[name].get(k)}
                         for name, pose in ev["_poses"].items() if name in last}
                 if any(diff.values()):
                     ev["frame"] = {"characters": {name: d for name, d in diff.items() if d}}

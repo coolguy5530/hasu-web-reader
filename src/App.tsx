@@ -642,7 +642,8 @@ export default function App() {
   const [movieShown, setMovieShown] = useState(false);
   const openingSkipRef = useRef<(() => void) | null>(null);
   // A part's closing (its last novel text's postEvents: the page cleared, the BGM stopped, the fade to black), which the
-  // game runs after that text's tap: Next on the last line plays it (StageCanvas sets closingRef once the line starts)
+  // game runs after that text's tap: Next on the last line plays it (StageCanvas sets closingRef once the line starts,
+  // and says when it has played it)
   const closingRef = useRef<(() => void) | null>(null);
   const [closingPlayed, setClosingPlayed] = useState(false);
   // the line whose voice (or reading timer) has started, which tells the stage to start its motions and timed events
@@ -737,10 +738,7 @@ export default function App() {
       navKindRef.current = "advance";
       setCurrentTurnIndex((i) => Math.min(i + 1, scenario.turns.length - 1));
     } else {
-      if (closingRef.current) {
-        closingRef.current();
-        setClosingPlayed(true);
-      }
+      closingRef.current?.();
       setAutoPlay(false);
     }
   }, [scenario, currentTurnIndex, stageReady, openingPlaying]);
@@ -998,7 +996,6 @@ export default function App() {
       if (last) {
         // (the last text's auto wait, then its closing, as the game's auto mode taps on)
         closingRef.current?.();
-        setClosingPlayed(true);
         setAutoPlay(false);
         return;
       }
@@ -1025,7 +1022,7 @@ export default function App() {
   useLayoutEffect(() => {
     if (!currentTurn) return;
     setRevealedChars(0);
-    setClosingPlayed(false);
+    setClosingPlayed(false); // (StageCanvas says so too as it leaves the line, a frame later)
   }, [currentTurn]);
 
   useEffect(() => {
@@ -1483,7 +1480,8 @@ export default function App() {
   const novelLine = currentTurn.type === "novel";
   const showTranslationSubtitle = settings.subtitleLanguages !== "jp";
   const showJapaneseSubtitle = settings.subtitleLanguages !== "en" && !novelLine;
-  // (and none once the part's closing has cleared the page)
+  // (and none once the part's closing has started: every closing with a translation empties the page at once,
+  // 105-ep5-part7's)
   const showSubtitleOverlay =
     (!novelLine || (showTranslationSubtitle && Object.keys(currentTurn.translations).length > 0)) && !closingPlayed;
   const novelPageLines = (turn: DialogueTurn | undefined) =>
@@ -1499,6 +1497,8 @@ export default function App() {
       return lines.length ? <NovelPage lines={lines} progress={1} /> : null;
     }
     if (!currentTurn.novel || (!stageReady && lastTurnNavKindRef.current === "seek")) return null;
+    // (the part's closing has emptied the page)
+    if (closingPlayed && cleared) return null;
     // (the typewriter counts the longer of the line and its translation, over the text's display time either way)
     const progress = isTypewriterDone ? 1 : revealedChars / targetCharCount;
     return <NovelPage lines={novelPageLines(currentTurn)} progress={progress} />;
@@ -2057,6 +2057,7 @@ export default function App() {
                 onOpeningChange={handleOpeningChange}
                 openingSkipRef={openingSkipRef}
                 closingRef={closingRef}
+                onClosingChange={setClosingPlayed}
                 fadeRef={storyFadeRef}
                 onMovieChange={setMovieShown}
                 diagnosticsRef={stageDiagnosticsRef}
