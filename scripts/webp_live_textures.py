@@ -13,7 +13,9 @@ crowd names with `.webp` (timelineEffects.ts, audience.ts). The PNGs stay in the
 Writes into <stage dir> the bucket's layout (`live/…`) with only the new and changed files, for
 `gcloud storage cp -r <stage dir>/live gs://hasu-archive-assets/ --gzip-local=json --cache-control=…` and for the store.
 A file is converted only if the store's copy is the bucket's (a PNG by MD5; a JSON, stored gzip-encoded, by the CRC-32
-and length in its last 8 bytes): a stale store must never overwrite a newer export.
+and length in its last 8 bytes): a stale store must never overwrite a newer export. That holds when it runs, so upload
+right after, and run it again (`--dry-run`) if anything else may have been uploaded meanwhile: on 2026-12-21 a session's
+upload landed between this check and the upload an hour later (it touched no file this writes, by luck).
 """
 
 from __future__ import annotations
