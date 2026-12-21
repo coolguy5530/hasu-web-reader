@@ -47,6 +47,14 @@ const DATA_URL = "/assets/3d/metadata/motion_se.json";
 const SE_DIR = "/assets/sound/effects";
 
 let data: MotionSeData | null = null;
+const tableListeners = new Set<() => void>();
+
+/** Call `cb` once the cue table is in (at once if it is, and after a later load that succeeds); returns the unsubscribe. */
+export function onCueTable(cb: () => void): () => void {
+  tableListeners.add(cb);
+  if (data) cb();
+  return () => tableListeners.delete(cb);
+}
 let loading: Promise<void> | null = null;
 /** when the last load failed: no new request for a minute (every line gate and preloader task asks) */
 let failedAt = -Infinity;
@@ -63,6 +71,7 @@ export function loadMotionSe(): Promise<void> {
     .then(
       (d) => {
         data = d;
+        for (const cb of tableListeners) cb();
       },
       (e: unknown) => {
         console.warn("[motionSe] events didn't load:", e);
@@ -110,6 +119,12 @@ export function motionSeUrlsFor(motionUrl: string, mapCue: (cue: string) => stri
   if (!clips) return [];
   const cues = new Set(Object.values(clips).flatMap((c) => c.events.map((e) => mapCue(e[1]))));
   return [...cues].flatMap((cue) => motionSeUrls(cue).map((u) => assetUrl(u)));
+}
+
+/** Whether a cue doesn't play as its one wave at rate 1 (several waves or a pitch): pickCuePlay picks how. */
+export function cueVaries(cue: string): boolean {
+  const spec = data?.cues[cue];
+  return Boolean(spec && (spec.waves > 1 || spec.pitchCents || spec.pitchRandomCents));
 }
 
 /** A cue's waves when it has several (an [SE再生] of it plays any of them), to prefetch. */

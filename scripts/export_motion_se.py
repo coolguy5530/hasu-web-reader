@@ -63,7 +63,7 @@ SE_DIR = ROOT / "public" / "assets" / "sound" / "effects"
 STORE_SE_DIR = MAIN / "public" / "assets" / "sound" / "effects"  # the shared local store (CLAUDE.md, "Workflow")
 
 SEQ_POLYPHONIC, SEQ_RANDOM_NO_REPEAT = 0, 4
-LOOP_MIN_SEC = 3.0  # build_scenarios.py's MIN_LOOP_SE_SEC: an [SE再生] this long loops (an ambience bed)
+LOOP_MIN_SEC = 3.0  # build_scenarios.py's MIN_LOOP_SE_SEC: an ambience [SE再生] this long loops (a bed)
 CMD_NOTE_ON, CMD_VOLUME, CMD_PITCH, CMD_PITCH_RANDOM = 2000, 0x57, 0x05, 0x08
 
 
@@ -209,7 +209,9 @@ def main() -> None:
             plain = len(spec["awb"]) == 1 and spec["volume"] == 1 and not spec["pitchCents"] and not spec["pitchRandomCents"]
             if cue not in cue_names and plain:
                 continue
-            if durations.get(cue, 0) >= LOOP_MIN_SEC and (len(spec["awb"]) > 1 or spec["pitchCents"] or spec["pitchRandomCents"]):
+            dur = durations.get(cue)
+            loops = "ambience" in cue and (dur is None or dur >= LOOP_MIN_SEC)  # build_scenarios.is_looping_se
+            if loops and (len(spec["awb"]) > 1 or spec["pitchCents"] or spec["pitchRandomCents"]):
                 # (an ambience bed: the reader loops one file and applies the cue's volume only)
                 raise ValueError(f"{cue}: a bed with {len(spec['awb'])} waves / a pitch: not handled")
             for awb_id, name in zip(spec["awb"], wave_files(cue, len(spec["awb"]))):
