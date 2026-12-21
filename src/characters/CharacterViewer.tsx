@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import {
   Aperture, Bookmark, Check, ChevronDown, Copy, Download, Focus, ImagePlus, Keyboard, Link2, Loader2, Move, Pause, Pencil, PersonStanding, Play, Plus, Repeat,
-  RotateCcw, Search, Share2, Shirt, Smile, Trash2, Users, X,
+  RotateCcw, Search, Share2, Shirt, Smile, Star, Trash2, Users, X,
 } from "lucide-react";
 import { HomeLink } from "../components/HomeLink";
 import { useSideScrollRow } from "../components/scrollCarousel";
@@ -13,7 +13,7 @@ import { MEMBER_COLORS } from "../live/memberColors";
 import { isTouch } from "../live/touch";
 import { LENS_STEPS, RATIOS, formatMm, fovToMm, lensStepToMm, mmToFov, mmToLensStep } from "../live/photo";
 import { canCopyPng, captureStagePng, frameCrop, type ShotRegion } from "../live/screenshot";
-import { characterOf, faceOf, loadCostumeCatalog, outfitOf, type CatalogCostume, type CostumeCatalog } from "../live/wardrobe";
+import { characterOf, faceOf, loadCostumeCatalog, outfitOf, rigKey, type CatalogCostume, type CostumeCatalog } from "../live/wardrobe";
 import { CharacterStage, DEFAULT_FOV, FLOOR_LIMITS, LEVEL_FLOOR, type Angle, type CanvasLine, type Floor, type Place, type Shot, type StageStatus } from "./characterStage";
 import { loadLive, type LiveInfo, type Performance } from "./performance";
 import { liveByChapter, type LiveSong } from "../live/setlist";
@@ -26,6 +26,9 @@ import { OWN_BACKGROUND, keepOwnPicture, ownPicture } from "./ownPicture";
 import { countBackground, countFail, countOwnUpload } from "./viewerReport";
 import type { StoryIndex, StoryIndexSeries } from "../types/storyIndex";
 import { MAX_SCENES, forgetLastScene, keepLastScene, lastScene, savedScenes, storeScenes, type SavedScene } from "./scenes";
+import { deleteLook, saveLook, useFavourites, useLooks, type SavedLook } from "./favourites";
+import { SceneHistory, sceneState, useUndoKeys, type SceneMember, type SceneState } from "./sceneHistory";
+import { LooksRow, StarButton, UndoButtons } from "./LookParts";
 
 /**
  * The character viewer (characters.html): one character in 3D, outside a story or a live. Pick her and an outfit
@@ -104,6 +107,8 @@ function otherRecord(o: OtherMember): MemberRecord {
 /** The most members on the stage at once: each is a costume, its cloth and its motion (Cleista's viewer allows 2, 4 or 6 by its graphics setting). */
 const MAX_MEMBERS = isTouch() ? 3 : 6;
 
+/** Undo's modifier as this keyboard writes it. */
+const MOD_KEY = /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl";
 /** The keyboard shortcuts dialog's rows: the key handler in CharacterViewer is the source of truth. */
 const SHORTCUTS: ShortcutGroup[] = [
   {
@@ -125,6 +130,9 @@ const SHORTCUTS: ShortcutGroup[] = [
   {
     title: "General",
     rows: [
+      // (useUndoKeys in sceneHistory.ts)
+      { what: "Undo", keys: [[MOD_KEY, "Z"]] },
+      { what: "Redo", keys: [["Shift", MOD_KEY, "Z"]] },
       { what: "Close the window", keys: [["Esc"]] },
       { what: "Keyboard shortcuts", keys: [["?"]] },
     ],
@@ -318,7 +326,11 @@ export default function CharacterViewer() {
   const [blink, setBlink] = useState(initial.blink);
   const [status, setStatus] = useState<StageStatus>("loading");
   const [expressions, setExpressions] = useState<{ key: string; label: string }[]>([]);
-  const [panel, setPanel] = useState<Panel | null>(null);
+  // `open=outfit` (the front page's "All her outfits") opens on a window
+  const [panel, setPanel] = useState<Panel | null>(() => {
+    const open = new URLSearchParams(window.location.search).get("open");
+    return PANELS.find((p) => p.id === open)?.id ?? null;
+  });
   /** The keyboard shortcuts dialog (? or the keyboard button, as the choreo viewer has it). */
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [chrome, setChrome] = useState(true);
@@ -774,6 +786,196 @@ export default function CharacterViewer() {
     return () => void delete w.__characterLink;
   }, [stage]);
 
+  // ---- undo and redo (sceneHistory.ts): the stage's states as the link describes them, taken once it's been still
+  const history = useRef(new SceneHistory());
+  const [undoable, setUndoable] = useState({ undo: false, redo: false });
+  const syncUndo = () => setUndoable({ undo: history.current.canUndo, redo: history.current.canRedo });
+  /** An undo's changes are still settling (until then the poll takes nothing). */
+  const settleUntil = useRef(0);
+  /** The stage as a state now (null while the chosen member has no outfit). */
+  const takeScene = (): SceneState | null => {
+    const ids = members.filter((m) => m.id === selId || records.current.get(m.id)?.worn).map((m) => m.id);
+    return sceneState(linkState(), ids, selId);
+  };
+  const takeSceneRef = useRef(takeScene);
+  takeSceneRef.current = takeScene;
+  // from the first costume on (what a link or the scene come back to set up is the first state)
+  const [historyOn, setHistoryOn] = useState(false);
+  const statusRef = useRef(status);
+  statusRef.current = status;
+  useEffect(() => {
+    if (status === "ready") setHistoryOn(true);
+  }, [status]);
+  useEffect(() => {
+    if (!stage || !historyOn) return;
+    // a state is taken when it's been the same for a tick and nothing is held down (a drag, a slider)
+    const down = new Set<number>();
+    const press = (e: PointerEvent) => down.add(e.pointerId);
+    const release = (e: PointerEvent) => down.delete(e.pointerId);
+    const away = () => down.clear();
+    window.addEventListener("pointerdown", press, true);
+    window.addEventListener("pointerup", release, true);
+    window.addEventListener("pointercancel", release, true);
+    window.addEventListener("blur", away);
+    let last: string | null = null;
+    // the first state at once: a change made in the next moment is then a step from it
+    if (!history.current.current) {
+      const first = takeSceneRef.current();
+      if (first) {
+        history.current.take(first);
+        last = first.key;
+      }
+    }
+    const id = setInterval(() => {
+      // (nor while her costume loads: a member just added gets her smile once it's on)
+      if (down.size || performance.now() < settleUntil.current || statusRef.current === "loading") return;
+      const s = takeSceneRef.current();
+      if (!s) return;
+      if (s.key !== last) {
+        last = s.key;
+        return;
+      }
+      if (history.current.take(s)) syncUndo();
+    }, 350);
+    return () => {
+      clearInterval(id);
+      window.removeEventListener("pointerdown", press, true);
+      window.removeEventListener("pointerup", release, true);
+      window.removeEventListener("pointercancel", release, true);
+      window.removeEventListener("blur", away);
+    };
+  }, [stage, historyOn]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  /**
+   * Put a state back: members it has that aren't on the stage come back on (a new stage id, which the states take),
+   * members it hasn't go off, and each one's outfit, motion, face and place, the background, room, floor and a
+   * performance are set where they differ (a motion that's the same goes on playing).
+   */
+  const applyScene = (t: SceneState) => {
+    if (!stage) return;
+    settleUntil.current = performance.now() + 900;
+    smileNext.current = false; // a member added just now and undone: the state says her face (or the next one's)
+    const before = new Set(members.map((m) => m.id));
+    const placeOf = new Map(stage.members.map((m) => [m.id, m.place]));
+    const now = (id: string): MemberRecord | undefined => (id === selId ? record() : records.current.get(id));
+    const motionOf = (m: SceneMember) => m.motion ?? signatureOf(characterOf(faceOf(m.worn)));
+    const asRecord = (m: SceneMember): MemberRecord => {
+      const mo = motionOf(m);
+      return { worn: m.worn, motion: { ...mo, signature: mo.id === signatureOf(characterOf(faceOf(m.worn))).id }, expression: m.expression, blink: m.blink };
+    };
+    const samePlace = (a: Place | undefined, b: Place) =>
+      !!a && Math.abs(a.x - b.x) < 1e-3 && Math.abs(a.z - b.z) < 1e-3 && Math.abs(a.yaw - b.yaw) < 0.05 && Math.abs(a.y - b.y) < 1e-3;
+    /** Sets on the stage's chosen member what differs from `was` (all of it for one just put back). */
+    const put = (m: SceneMember, was: MemberRecord | undefined) => {
+      const r = asRecord(m);
+      if (was?.worn !== r.worn) void stage.show(r.worn!);
+      if (was?.motion?.id !== r.motion!.id || was?.motion?.intro !== r.motion!.intro) void stage.setMotion(r.motion!.id, { intro: r.motion!.intro });
+      if (was?.expression !== r.expression) stage.setExpression(r.expression);
+      if (was?.blink !== r.blink) stage.setBlink(r.blink);
+      if (!samePlace(placeOf.get(m.id), m.place)) stage.setPlace(m.place);
+    };
+    // the live goes first: a story motion set under a performance would be left
+    const perfSame = (a: PerfChoice | null, b: PerfChoice | null) => (a?.live ?? null) === (b?.live ?? null) && a?.song === b?.song && a?.by === b?.by;
+    if (!perfSame(t.performance, perfChoice)) {
+      if (t.performance) {
+        perfAt.current = 0;
+        setPerfChoice(t.performance);
+      } else {
+        setPerfChoice(null);
+        setPerf(null);
+      }
+    }
+    // back on: chosen as she comes on, set up whole
+    const fresh = new Set<string>();
+    for (const m of [...t.members]) {
+      if (before.has(m.id)) continue;
+      const id = stage.addMember();
+      history.current.rename(m.id, id); // (t's own members too)
+      fresh.add(id);
+      put(m, undefined);
+    }
+    const sel = t.members.some((m) => m.id === t.sel) ? t.sel : t.members[0].id;
+    stage.select(sel);
+    for (const id of before) {
+      if (t.members.some((m) => m.id === id)) continue;
+      stage.removeMember(id);
+      records.current.delete(id);
+    }
+    // the others: each chosen on the stage for a moment while hers is set
+    for (const m of t.members) {
+      if (m.id === sel) continue;
+      if (fresh.has(m.id)) {
+        records.current.set(m.id, asRecord(m));
+        continue;
+      }
+      const was = now(m.id);
+      const r = asRecord(m);
+      const differs = was?.worn !== r.worn || was?.motion?.id !== r.motion!.id || was?.motion?.intro !== r.motion!.intro ||
+        was?.expression !== r.expression || was?.blink !== r.blink || !samePlace(placeOf.get(m.id), m.place);
+      if (differs) {
+        stage.select(m.id);
+        put(m, was);
+      }
+      records.current.set(m.id, r);
+    }
+    stage.select(sel);
+    // the chosen one: set on the stage here too (the page's state, set below, may already say it: another member's
+    // that was chosen), then the page's own state, whose effects find the stage as it says
+    const s = t.members.find((m) => m.id === sel)!;
+    if (!fresh.has(sel)) put(s, now(sel));
+    records.current.delete(sel);
+    const r = asRecord(s);
+    setMembers(t.members.map((m) => ({ id: m.id, worn: m.worn })));
+    setSelId(sel);
+    setAdding(false);
+    if (worn !== r.worn) setWorn(r.worn);
+    if (motion?.id !== r.motion!.id || motion?.intro !== r.motion!.intro || motion?.signature !== r.motion!.signature) {
+      restoring.current = true; // the stage plays it already if she was the one who had it
+      setMotion(r.motion);
+    }
+    if (expression !== r.expression) setExpression(r.expression);
+    if (blink !== r.blink) setBlink(r.blink);
+    if (background !== t.background) setBackground(t.background === OWN_BACKGROUND && !own ? DEFAULT_BACKGROUND : t.background);
+    if (room !== t.room) setRoom(t.room);
+    if (floor.height !== t.floor.height || floor.pitch !== t.floor.pitch || floor.roll !== t.floor.roll) setFloor({ ...t.floor });
+  };
+  /** Undo or redo: what's on now is taken first (a change made within the last moment isn't lost to the poll). */
+  const step = (dir: -1 | 1) => {
+    if (!stage || !historyOn) return;
+    if (performance.now() >= settleUntil.current) {
+      const s = takeScene();
+      if (s) history.current.take(s);
+    }
+    const t = dir < 0 ? history.current.undo() : history.current.redo();
+    if (t) applyScene(t);
+    syncUndo();
+  };
+  const undo = useCallback(() => stepRef.current(-1), []);
+  const redo = useCallback(() => stepRef.current(1), []);
+  const stepRef = useRef(step);
+  stepRef.current = step;
+  useUndoKeys(undo, redo, historyOn);
+
+  // ---- favourites and looks (favourites.ts)
+  const looks = useLooks();
+  const currentLook = looks.find((l) => l.worn === worn && l.expression === expression && !perfChoice && l.motion?.id === motion?.id && l.motion?.intro === motion?.intro)?.id ?? null;
+  const applyLook = (l: SavedLook) => {
+    if (perfChoice) {
+      setPerfChoice(null);
+      setPerf(null);
+    }
+    setWorn(l.worn);
+    const mo = l.motion ?? signatureOf(characterOf(faceOf(l.worn)));
+    // the same motion goes on playing
+    if (perfChoice || motion?.id !== mo.id || motion?.intro !== mo.intro) setMotion({ ...mo, signature: mo.id === signatureOf(characterOf(faceOf(l.worn))).id });
+    setExpression(l.expression);
+  };
+  const keepLook = () => {
+    if (!worn) return;
+    if (saveLook({ worn, expression, motion: motion ? { id: motion.id, intro: motion.intro } : null })) setToast("Look saved");
+    else setToast("Couldn't save: this browser's storage is full or off");
+  };
+
   // the scene is kept in the browser whenever the page is left or hidden (a phone's tab may be closed while hidden),
   // to come back to; a fresh start keeps nothing
   useEffect(() => {
@@ -802,6 +1004,14 @@ export default function CharacterViewer() {
     if (url === buildLink(initial, false)) return;
     if (url !== window.location.href) window.history.replaceState(window.history.state, "", url);
   }, [stage, worn, motion, expression, background, room, floor, perfChoice, members, selId]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // (the window it opened on isn't part of the scene: a reload or a shared link doesn't open it again)
+  useEffect(() => {
+    const { search } = window.location;
+    // by hand: URLSearchParams would escape the rest of the link's "+" and commas
+    const next = search.replace(/([?&])open=[^&]*(&|$)/, (_, before: string, after: string) => (after ? before : "")).replace(/^\?$/, "");
+    if (next !== search) window.history.replaceState(window.history.state, "", window.location.pathname + next + window.location.hash);
+  }, []);
 
   useEffect(() => {
     if (!toast) return;
@@ -959,7 +1169,7 @@ export default function CharacterViewer() {
       {/* who she is: the game's name plate, and what she's wearing */}
       <header
         ref={headerRef}
-        className={`pointer-events-none absolute left-0 top-0 flex max-w-[calc(100%-10.75rem)] flex-col [@media(pointer:fine)]:max-w-[calc(100%-13.75rem)] items-start gap-1.5 pl-3 pt-[max(0.75rem,env(safe-area-inset-top))] transition-opacity duration-200 motion-reduce:transition-none ${shown}`}
+        className={`pointer-events-none absolute left-0 top-0 flex max-w-[calc(100%-10.75rem)] flex-col [@media(pointer:fine)]:max-w-[calc(100%-20rem)] items-start gap-1.5 pl-3 pt-[max(0.75rem,env(safe-area-inset-top))] transition-opacity duration-200 motion-reduce:transition-none ${shown}`}
       >
         {member && <NamePlate member={member} />}
         {costume && (
@@ -987,7 +1197,11 @@ export default function CharacterViewer() {
           }}
         />
       </header>
-      <div className={`absolute right-3 top-[max(0.75rem,env(safe-area-inset-top))] flex gap-2 transition-opacity duration-200 motion-reduce:transition-none ${shown}`}>
+      <div className={`absolute right-3 top-[max(0.75rem,env(safe-area-inset-top))] flex flex-wrap justify-end gap-2 transition-opacity duration-200 motion-reduce:transition-none ${shown}`}>
+        {/* undo and redo: in this row where there's a mouse; on a touch screen, under it (the row is full there) */}
+        {(undoable.undo || undoable.redo) && (
+          <UndoButtons canUndo={undoable.undo} canRedo={undoable.redo} onUndo={undo} onRedo={redo} className="flex touch:order-last touch:basis-full touch:justify-end" />
+        )}
         {/* moving and turning her, on the stage itself (as Cleista's viewer has her draggable): also in View */}
         <button
           onClick={() => {
@@ -1090,7 +1304,10 @@ export default function CharacterViewer() {
           <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-3">
             {panel === "character" && <CharacterPanel current={adding ? null : cid} catalog={catalog} onPick={adding ? addMember : pickCharacter} />}
             {panel === "outfit" && cid !== null && (
-              <OutfitPanel cid={cid} catalog={catalog} worn={worn ? outfitOf(worn) : null} onPick={setWorn} />
+              <OutfitPanel
+                cid={cid} catalog={catalog} worn={worn} onPick={setWorn}
+                looks={<LooksRow looks={looks} catalog={catalog} current={currentLook} onApply={applyLook} onSave={keepLook} onDelete={deleteLook} canSave={!!worn} />}
+              />
             )}
             {panel === "motion" && (
               <MotionPanel
@@ -1474,7 +1691,13 @@ function Chip({ on, onClick, children, label }: { on: boolean; onClick: () => vo
  * Whose motions or lives a list shows: everyone, or one member (her badge and name). A dropdown of the chips (a row
  * that scrolled sideways couldn't be scrolled with a mouse): it closes on a pick, a click outside or Escape.
  */
-function MemberFilter({ members, value, onChange }: { members: number[]; value: number | null; onChange: (cid: number | null) => void }) {
+function MemberFilter({ members, value, onChange, all = true }: {
+  members: number[];
+  value: number | null;
+  onChange: (cid: number | null) => void;
+  /** Offer "All" (everyone's); without it the button says "Whose" while none is picked. */
+  all?: boolean;
+}) {
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -1511,12 +1734,12 @@ function MemberFilter({ members, value, onChange }: { members: number[]; value: 
         aria-label={`Whose: ${value === null ? "everyone" : castMember(value)?.en ?? ""}`}
         className="flex min-h-[40px] items-center gap-1.5 rounded-full bg-game-pale pl-3 pr-2 text-sm font-semibold text-game-accent hover:bg-[#e3f0ff] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-game-accent"
       >
-        {value === null ? "All" : label(value)}
+        {value === null ? (all ? "All" : "Whose") : label(value)}
         <ChevronDown size={16} className={`transition-transform motion-reduce:transition-none ${open ? "rotate-180" : ""}`} aria-hidden />
       </button>
       {open && (
         <div className="absolute left-0 top-full z-20 mt-1.5 flex w-max max-w-[min(22rem,calc(100vw-2rem))] flex-wrap gap-1.5 rounded-2xl bg-white p-2 shadow-lg ring-1 ring-black/5" role="group" aria-label="Whose">
-          <Chip on={value === null} onClick={() => pick(null)}>All</Chip>
+          {all && <Chip on={value === null} onClick={() => pick(null)}>All</Chip>}
           {members.map((cid) => (
             <Chip key={cid} on={value === cid} onClick={() => pick(cid)} label={castMember(cid)?.en}>{label(cid)}</Chip>
           ))}
@@ -1565,52 +1788,115 @@ function CharacterPanel({ current, catalog, onPick }: { current: number | null; 
   );
 }
 
-function OutfitPanel({ cid, catalog, worn, onPick }: { cid: number; catalog: CostumeCatalog | null; worn: string | null; onPick: (id: string) => void }) {
+/**
+ * Her outfits, or (the filter) another member's worn with her head and hair (the head & hair graft, `outfit+head`, as
+ * the choreo viewer's cast editor offers it), or the starred ones; her saved looks above them.
+ */
+function OutfitPanel({ cid, catalog, worn, onPick, looks }: {
+  /** Who she is: her head's character. */
+  cid: number;
+  catalog: CostumeCatalog | null;
+  /** What she wears (a worn key: an outfit, or "outfit+head"). */
+  worn: string | null;
+  onPick: (worn: string) => void;
+  looks: React.ReactNode;
+}) {
+  /** Whose outfits the grid shows: hers to start with, anyone's by the filter. */
+  const [whose, setWhose] = useState(cid);
+  const [favsOnly, setFavsOnly] = useState(false);
+  const [favs, toggleFav] = useFavourites("outfit");
+  useEffect(() => setWhose(cid), [cid]);
+  /** Her head and hair as she has them now: the costume her face comes from. */
+  const head = worn ? faceOf(worn) : null;
+  const outfit = worn ? outfitOf(worn) : null;
+  /** What wearing a costume means here: hers whole, another's with her head. */
+  const wear = (id: string) => (characterOf(id) === cid || !head ? id : rigKey(id, head));
   const costumes = useMemo(() => {
-    const out = (catalog?.costumes ?? []).filter((c) => c.characterId === cid);
+    const all = catalog?.costumes ?? [];
+    if (favsOnly) return favs.map((id) => all.find((c) => c.id === id)).filter((c): c is CatalogCostume => !!c);
+    const out = all.filter((c) => c.characterId === whose);
     return out.sort((a, b) => Number(b.exported) - Number(a.exported) || a.seriesId - b.seriesId || a.hair - b.hair);
-  }, [catalog, cid]);
-  // her usual hairstyle (most of her costumes'): other ones are tagged
+  }, [catalog, whose, favsOnly, favs]);
+  // each member's usual hairstyle (most of her costumes'): other ones are tagged
   const usualHair = useMemo(() => {
-    const count = new Map<number, number>();
-    for (const c of costumes) count.set(c.hair, (count.get(c.hair) ?? 0) + 1);
-    return [...count.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? 1;
-  }, [costumes]);
+    const count = new Map<number, Map<number, number>>();
+    for (const c of catalog?.costumes ?? []) {
+      const hers = count.get(c.characterId) ?? new Map<number, number>();
+      hers.set(c.hair, (hers.get(c.hair) ?? 0) + 1);
+      count.set(c.characterId, hers);
+    }
+    return new Map([...count].map(([who, hairs]) => [who, [...hairs].sort((a, b) => b[1] - a[1])[0][0]]));
+  }, [catalog]);
   if (!catalog) return <p className={`text-sm ${SOFT_TEXT}`}>Loading costumes…</p>;
+  const wearers = STORY_MEMBERS.filter((c) => catalog.costumes.some((x) => x.characterId === c && x.exported));
+  const herName = castMember(cid)?.ja.split(" ").pop() ?? "";
   return (
-    <div className="grid grid-cols-[repeat(auto-fill,minmax(108px,1fr))] gap-3 md:grid-cols-[repeat(auto-fill,minmax(150px,1fr))]">
-      {costumes.map((c) => {
-        const { en, ja } = costumeLabel(catalog, c.id);
-        const on = c.id === worn;
-        return (
-          <button
-            key={c.id}
-            onClick={() => onPick(c.id)}
-            disabled={!c.exported}
-            aria-pressed={on}
-            title={`${ja || c.nameJa} (${c.id})`}
-            className={`flex flex-col overflow-hidden rounded-lg bg-[var(--mc-soft)] text-left disabled:cursor-not-allowed focus-visible:outline focus-visible:outline-[3px] focus-visible:outline-offset-2 focus-visible:outline-game-accent ${pickedRing(on)}`}
-          >
-            <div className="relative aspect-[3/4] w-full">
-              {c.thumb ? (
-                <img src={thumbUrl(c.id)} alt="" loading="lazy" className={`h-full w-full object-cover ${c.exported ? "" : "opacity-30 grayscale"}`} />
-              ) : (
-                <div className="flex h-full items-center justify-center text-[#c9ced8]"><Shirt size={36} /></div>
-              )}
-              {on && (
-                <span className="absolute right-1.5 top-1.5 flex h-6 w-6 items-center justify-center rounded-full bg-game-accent text-white">
-                  <Check size={14} strokeWidth={3} />
-                </span>
-              )}
-              {c.hair !== usualHair && <span className="absolute bottom-1.5 left-1.5 rounded bg-white/90 px-1.5 text-[11px]">Hair {c.hair}</span>}
+    <div className="space-y-4">
+      {looks}
+      <div>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <MemberFilter
+            members={wearers}
+            value={favsOnly ? null : whose}
+            all={false}
+            onChange={(c) => {
+              setFavsOnly(false);
+              if (c !== null) setWhose(c);
+            }}
+          />
+          <Chip on={favsOnly} onClick={() => setFavsOnly((f) => !f)}>
+            <Star size={15} className={favsOnly ? "fill-white" : ""} aria-hidden /> Favourites
+          </Chip>
+        </div>
+        {(favsOnly || whose !== cid) && (
+          <p className={`mt-1.5 text-xs ${SOFT_TEXT}`}>
+            {favsOnly && !costumes.length
+              ? "Star an outfit to keep it here."
+              : <>Another member&apos;s outfit goes on with <span className="font-jp">{herName}</span>&apos;s own head and hair.</>}
+          </p>
+        )}
+      </div>
+      <div className="grid grid-cols-[repeat(auto-fill,minmax(108px,1fr))] gap-3 md:grid-cols-[repeat(auto-fill,minmax(150px,1fr))]">
+        {costumes.map((c) => {
+          const { en, ja } = costumeLabel(catalog, c.id);
+          const on = c.id === outfit;
+          const theirs = c.characterId !== cid;
+          return (
+            <div key={c.id} className="group relative">
+              <button
+                onClick={() => onPick(wear(c.id))}
+                disabled={!c.exported}
+                aria-pressed={on}
+                title={`${ja || c.nameJa} (${c.id})`}
+                className={`flex w-full flex-col overflow-hidden rounded-lg bg-[var(--mc-soft)] text-left disabled:cursor-not-allowed focus-visible:outline focus-visible:outline-[3px] focus-visible:outline-offset-2 focus-visible:outline-game-accent ${pickedRing(on)}`}
+              >
+                <div className="relative aspect-[3/4] w-full">
+                  {c.thumb ? (
+                    <img src={thumbUrl(c.id)} alt="" loading="lazy" className={`h-full w-full object-cover ${c.exported ? "" : "opacity-30 grayscale"}`} />
+                  ) : (
+                    <div className="flex h-full items-center justify-center text-[#c9ced8]"><Shirt size={36} /></div>
+                  )}
+                  {on && (
+                    <span className="absolute right-1.5 top-1.5 flex h-6 w-6 items-center justify-center rounded-full bg-game-accent text-white">
+                      <Check size={14} strokeWidth={3} />
+                    </span>
+                  )}
+                  <span className="absolute bottom-1.5 left-1.5 flex items-center gap-1">
+                    {/* whose outfit, where it isn't hers */}
+                    {theirs && <MemberBadge characterId={c.characterId} size={18} className="ring-2 ring-white" />}
+                    {c.hair !== usualHair.get(c.characterId) && <span className="rounded bg-white/90 px-1.5 text-[11px]">Hair {c.hair}</span>}
+                  </span>
+                </div>
+                <div className="bg-white px-2 py-1.5">
+                  <div className={`truncate text-sm ${c.exported ? "" : SOFT_TEXT}`}>{en}</div>
+                  <div className={`truncate font-jp text-[11px] ${SOFT_TEXT}`}>{c.exported ? ja : "Not available"}</div>
+                </div>
+              </button>
+              {c.exported && <StarButton on={favs.includes(c.id)} onToggle={() => toggleFav(c.id)} label={en} />}
             </div>
-            <div className="bg-white px-2 py-1.5">
-              <div className={`truncate text-sm ${c.exported ? "" : SOFT_TEXT}`}>{en}</div>
-              <div className={`truncate font-jp text-[11px] ${SOFT_TEXT}`}>{c.exported ? ja : "Not available"}</div>
-            </div>
-          </button>
-        );
-      })}
+          );
+        })}
+      </div>
     </div>
   );
 }
@@ -1881,6 +2167,9 @@ function StoryMotions({ cid, current, onPick }: { cid: number | null; current: s
   const [by, setBy] = useState<number | null>(cid);
   const [shown, setShown] = useState(MOTIONS_SHOWN);
   const [thumbs, setThumbs] = useState<Record<string, MotionThumb>>({});
+  /** The starred motions only (anyone's, in the order they were starred). */
+  const [favsOnly, setFavsOnly] = useState(false);
+  const [favs, toggleFav] = useFavourites("motion");
   useEffect(() => {
     let live = true;
     loadMotionList()
@@ -1895,13 +2184,14 @@ function StoryMotions({ cid, current, onPick }: { cid: number | null; current: s
   useEffect(() => setShown(MOTIONS_SHOWN), [query, by, cid]);
   const whose = by !== null ? castMember(by)?.motionName : undefined;
   // her own pose pinned on top while the list is hers (or everyone's) and not searched
-  const signature = cid !== null && (by === null || by === cid) && !query.trim() ? signatureOf(cid) : null;
+  const signature = cid !== null && (by === null || by === cid) && !query.trim() && !favsOnly ? signatureOf(cid) : null;
   const matches = useMemo(() => {
     if (!list) return [];
     const q = query.trim();
-    return list.filter((m) =>
-      m.id !== signature?.id && (!whose || m.characters.includes(whose)) && (!q || m.description?.includes(q) || m.id.includes(q)));
-  }, [list, query, whose, signature?.id]);
+    const found = (m: MotionInfo) => !q || m.description?.includes(q) || m.id.includes(q);
+    if (favsOnly) return favs.map((id) => list.find((m) => m.id === id)).filter((m): m is MotionInfo => !!m && found(m));
+    return list.filter((m) => m.id !== signature?.id && (!whose || m.characters.includes(whose)) && found(m));
+  }, [list, query, whose, signature?.id, favsOnly, favs]);
   if (failed) return <p className={`text-sm ${SOFT_TEXT}`}>Couldn&apos;t load the motions.</p>;
   if (!list) return <p className={`text-sm ${SOFT_TEXT}`}>Loading motions…</p>;
   const signatureInfo = signature ? list.find((m) => m.id === signature.id) : undefined;
@@ -1917,16 +2207,24 @@ function StoryMotions({ cid, current, onPick }: { cid: number | null; current: s
           aria-label="Search motions"
         />
       </label>
-      <div className="mt-2">
-        <MemberFilter members={STORY_MEMBERS} value={by} onChange={setBy} />
+      <div className="mt-2 flex flex-wrap items-center gap-1.5">
+        {!favsOnly && <MemberFilter members={STORY_MEMBERS} value={by} onChange={setBy} />}
+        <Chip on={favsOnly} onClick={() => setFavsOnly((f) => !f)}>
+          <Star size={15} className={favsOnly ? "fill-white" : ""} aria-hidden /> Favourites
+        </Chip>
       </div>
-      <p className={`mt-1 text-xs ${SOFT_TEXT}`}>The story&apos;s motions, most used first: {matches.length + (signatureInfo ? 1 : 0)} of {list.length}.</p>
+      <p className={`mt-1 text-xs ${SOFT_TEXT}`}>
+        {favsOnly
+          ? (favs.length ? `Your favourites: ${matches.length}.` : "Star a motion to keep it here.")
+          : <>The story&apos;s motions, most used first: {matches.length + (signatureInfo ? 1 : 0)} of {list.length}.</>}
+      </p>
       <ul className={`mt-1 divide-y ${RULE}`}>
         {signature && signatureInfo && (
-          <MotionRow m={signatureInfo} note="Her pose" thumb={thumbs[signature.id]} active={current === signature.id} onPick={() => onPick(signature.id, signature.intro)} />
+          <MotionRow m={signatureInfo} note="Her pose" thumb={thumbs[signature.id]} active={current === signature.id} onPick={() => onPick(signature.id, signature.intro)}
+            starred={favs.includes(signature.id)} onStar={() => toggleFav(signature.id)} />
         )}
         {matches.slice(0, shown).map((m) => (
-          <MotionRow key={m.id} m={m} thumb={thumbs[m.id]} active={current === m.id} onPick={() => onPick(m.id, true)} />
+          <MotionRow key={m.id} m={m} thumb={thumbs[m.id]} active={current === m.id} onPick={() => onPick(m.id, true)} starred={favs.includes(m.id)} onStar={() => toggleFav(m.id)} />
         ))}
       </ul>
       {matches.length > shown && (
@@ -1941,13 +2239,21 @@ function StoryMotions({ cid, current, onPick }: { cid: number | null; current: s
 /** A thumbnail's loop takes the motion's own length, kept between these (s) so a long one still reads as moving. */
 const THUMB_LOOP = { min: 1, max: 4 };
 
-function MotionRow({ m, note, thumb, active, onPick }: { m: MotionInfo; note?: string; thumb?: MotionThumb; active: boolean; onPick: () => void }) {
+function MotionRow({ m, note, thumb, active, onPick, starred, onStar }: {
+  m: MotionInfo;
+  note?: string;
+  thumb?: MotionThumb;
+  active: boolean;
+  onPick: () => void;
+  starred: boolean;
+  onStar: () => void;
+}) {
   return (
-    <li>
+    <li className={`flex items-center rounded-md ${active ? "bg-game-pale" : ""}`}>
       <button
         onClick={onPick}
         aria-pressed={active}
-        className={`relative flex min-h-[48px] w-full items-center gap-2 rounded-md px-2 py-1.5 text-left ${active ? "bg-game-pale" : "hover:bg-[#f5f6f8]"}`}
+        className={`relative flex min-h-[48px] min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-1.5 text-left ${active ? "" : "hover:bg-[#f5f6f8]"}`}
       >
         {active && <span className="absolute inset-y-1.5 left-0 w-1 rounded-sm bg-game-grad" aria-hidden />}
         {thumb && (
@@ -1969,6 +2275,7 @@ function MotionRow({ m, note, thumb, active, onPick }: { m: MotionInfo; note?: s
           <span className={`block text-[11px] ${SOFT_TEXT}`}>{note ? `${note} · ` : ""}{m.id.replace(/^mot_/, "")}</span>
         </span>
       </button>
+      <StarButton kind="row" on={starred} onToggle={onStar} label={m.description ?? m.id} />
     </li>
   );
 }
@@ -2080,18 +2387,47 @@ function ViewPanel({ framing, fov, background, own, floorGrid, floor, room, room
     }
     return out;
   }, [stories]);
+  // starred backgrounds and rooms (a room as room:<id>), shown together over the Room section
+  const [favs, toggleFav] = useFavourites("background");
   const tile = (id: string) => (
-    <button
-      key={id}
-      onClick={() => onBackground(id)}
-      aria-pressed={background === id && !room}
-      aria-label={`Background ${id.replace("story_bg_image_", "")}`}
-      title={id}
-      className={`aspect-video overflow-hidden rounded-md bg-[#f0f2f5] ${pickedRing(background === id && !room)}`}
-    >
-      <img src={bgThumbUrl(id)} alt="" loading="lazy" className="h-full w-full object-cover" />
-    </button>
+    <div key={id} className="group relative">
+      <button
+        onClick={() => onBackground(id)}
+        aria-pressed={background === id && !room}
+        aria-label={`Background ${id.replace("story_bg_image_", "")}`}
+        title={id}
+        className={`block aspect-video w-full overflow-hidden rounded-md bg-[#f0f2f5] ${pickedRing(background === id && !room)}`}
+      >
+        <img src={bgThumbUrl(id)} alt="" loading="lazy" className="h-full w-full object-cover" />
+      </button>
+      <StarButton on={favs.includes(id)} onToggle={() => toggleFav(id)} label={`background ${id.replace("story_bg_image_", "")}`} />
+    </div>
   );
+  const roomTile = (r: { id: string; name: string }) => (
+    <div key={r.id} className="group relative">
+      <button
+        onClick={() => onRoom(room === r.id ? null : r.id)}
+        aria-pressed={room === r.id}
+        title={r.name}
+        className={`relative block aspect-video w-full overflow-hidden rounded-md bg-[#f0f2f5] ${pickedRing(room === r.id)}`}
+      >
+        <img src={roomThumbUrl(r.id)} alt="" loading="lazy" className="h-full w-full object-cover" onError={(e) => (e.currentTarget.style.visibility = "hidden")} />
+        <span className="absolute inset-x-0 bottom-0 flex items-center gap-1 truncate bg-gradient-to-t from-black/70 to-transparent px-1.5 pb-0.5 pt-2 text-left font-jp text-[10px] leading-tight text-white">
+          {roomLoading === r.id && <Loader2 size={10} className="shrink-0 animate-spin motion-reduce:animate-none" aria-label="Loading" />}
+          <span className="truncate">{r.name}</span>
+        </span>
+      </button>
+      <StarButton on={favs.includes(`room:${r.id}`)} onToggle={() => toggleFav(`room:${r.id}`)} label={r.name} />
+    </div>
+  );
+  const roomsById = useMemo(() => new Map(ROOM_GROUPS.flatMap((g) => g.rooms.map((r) => [r.id, r] as const))), []);
+  const favTiles = favs.map((f) => {
+    if (f.startsWith("room:")) {
+      const r = roomsById.get(f.slice(5));
+      return r ? roomTile(r) : null;
+    }
+    return BACKGROUNDS.includes(f) ? tile(f) : null;
+  }).filter(Boolean);
   return (
     <div className="space-y-5">
       <div>
@@ -2131,6 +2467,14 @@ function ViewPanel({ framing, fov, background, own, floorGrid, floor, room, room
         </label>
         <p className={`mt-1.5 hidden text-xs md:block ${SOFT_TEXT}`}>Arrow keys move her, Q and E turn her, Page Up and Down lift her (Shift: bigger steps).</p>
       </div>
+      {favTiles.length > 0 && (
+        <div>
+          <h3 className="mb-1.5 flex items-center gap-1 text-xs font-semibold">
+            <Star size={13} className="fill-game-accent text-game-accent" aria-hidden /> Favourites
+          </h3>
+          <div className="grid grid-cols-[repeat(auto-fill,minmax(96px,1fr))] gap-2">{favTiles}</div>
+        </div>
+      )}
       <div>
         <h3 className="mb-1.5 text-xs font-semibold">Room</h3>
         <p className={`mb-1.5 text-xs ${SOFT_TEXT}`}>The With×MEETS rooms and the story's sets, in 3D around her.</p>
@@ -2139,21 +2483,7 @@ function ViewPanel({ framing, fov, background, own, floorGrid, floor, room, room
             <div key={g.label}>
               <h4 className={`mb-1 text-xs ${SOFT_TEXT}`}>{g.label}</h4>
               <div className="grid grid-cols-[repeat(auto-fill,minmax(96px,1fr))] gap-2">
-                {g.rooms.map((r) => (
-                  <button
-                    key={r.id}
-                    onClick={() => onRoom(room === r.id ? null : r.id)}
-                    aria-pressed={room === r.id}
-                    title={r.name}
-                    className={`relative aspect-video overflow-hidden rounded-md bg-[#f0f2f5] ${pickedRing(room === r.id)}`}
-                  >
-                    <img src={roomThumbUrl(r.id)} alt="" loading="lazy" className="h-full w-full object-cover" onError={(e) => (e.currentTarget.style.visibility = "hidden")} />
-                    <span className="absolute inset-x-0 bottom-0 flex items-center gap-1 truncate bg-gradient-to-t from-black/70 to-transparent px-1.5 pb-0.5 pt-2 text-left font-jp text-[10px] leading-tight text-white">
-                      {roomLoading === r.id && <Loader2 size={10} className="shrink-0 animate-spin motion-reduce:animate-none" aria-label="Loading" />}
-                      <span className="truncate">{r.name}</span>
-                    </span>
-                  </button>
-                ))}
+                {g.rooms.map(roomTile)}
               </div>
             </div>
           ))}

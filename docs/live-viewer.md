@@ -2663,6 +2663,14 @@ copy a link. Linked from the front page's footer.
   motion: Ceras's head on Tsuzuri's outfit 1.296 m (her own 1.308 m, before 1.457 m), Hiromi's on Sayaka's 1.464 m (own
   1.451 m, before 1.351 m), feet 6 to 9 cm as each body's own; a performance (fes-20260330, 40 s) Hiromi's head 1.161 m
   against her own 1.146 m.
+  **Anyone's outfit** (2026-12-21, part of #161's remaining work): the Outfit window's "whose" filter (the Motion
+  window's dropdown of members, without All) lists another member's outfits, and picking one puts it on with the chosen
+  member's own head and hair: the choreo viewer's cast editor's Head & hair the other way round (there the outfit
+  stays and the head is picked; here the member is her head, so the page's colour, name plate and face pictures stay
+  hers). The head is the costume her face comes from now (`faceOf` of what she wears, so the hairstyle of the last of
+  her own outfits she wore), and the worn key is `rigKey(outfit, head)`, a link's `c=101a1+301d1`; one of her own
+  outfits is worn whole. Another member's tiles carry that member's badge. Her build stays the outfit owner's, and
+  anything modelled onto the outfit (hats, ornaments) comes with it.
 - **Motions** are the 2522 story motions in `3d/metadata/motions.json` (`mot_00_*` 2090, `mot_01_*` 411,
   `mot_02_*` 21; 29 have no name there and show their id), most used first, filtered to the ones the story gives
   her. Each row has a thumbnail, the motion as a loop (2026-12-18, the user's pick over stills): 12 frames a second of
@@ -2745,7 +2753,8 @@ copy a link. Linked from the front page's footer.
   places.
 - **Keyboard shortcuts** (added 2026-12-18 at the user's ask, as the choreo viewer has them): ? or the keyboard button
   among the stage's buttons (not on touch screens) opens the choreo viewer's `ShortcutsDialog` with the character
-  viewer's keys (`SHORTCUTS` in `CharacterViewer.tsx`, its key handler the source of truth) and mouse gestures.
+  viewer's keys (`SHORTCUTS` in `CharacterViewer.tsx`, its key handler the source of truth, and undo's in
+  `sceneHistory.ts`) and mouse gestures.
 - **Where she stands** (the move button on the stage, as Cleista's viewer has it; View keeps Back to centre and the
   floor grid, its Move her button and Height slider removed at the user's ask on 2026-12-18; read from its `cast-keys.js` / `cast-pointer.js`
   on 2026-12-17): the arrow keys step her across the floor as the camera sees it (5 cm, Shift 25 cm) and Q / E turn
@@ -2818,7 +2827,33 @@ copy a link. Linked from the front page's footer.
   drawn as Save draws, no ring or handles), up to 40 (`characters:scenes`); rename, delete, and a tap opens one as its
   link. New scene starts over with Kaho alone and forgets the scene left (saved ones stay). Cleista's viewer keeps its
   settings and "Saved views" (the camera and lens only) in the browser but not who's on the stage, read in its
-  `page.js` the same day. `src/characters/scenes.ts`.
+  `page.js` the same day. `src/characters/scenes.ts`. `open=outfit` (any window's id) opens the page on that window and
+  is taken out of the address bar (the front page's "All her outfits").
+- **Favourites and looks** (2026-12-21, #161): a star on the outfit, motion, background and room tiles (over a tile's
+  top left corner, shown with a mouse on hover or once starred, always on a touch screen; a motion row's at its end),
+  in the game's accent `#73a1ff` rather than gold (amber is the site's warning colour, docs/ui.md). The Outfit and
+  Motion windows get a Favourites filter beside "whose" (the starred ones, anyone's, newest first: another member's
+  outfit goes on with her head as above), and View shows the starred backgrounds and rooms together over Room. A
+  **look** is one member's outfit (with a grafted head), expression and story motion: Save look in the Outfit window
+  keeps what the chosen member has on, and a tap on its tile puts it on her again (leaving a performance; the motion
+  carries on where it's the same). Both live in localStorage next to the saved scenes (`src/characters/favourites.ts`):
+  `characters:favourites` holds ids only (about 30 bytes each, at most 200 of a kind), `characters:looks` up to 30
+  looks of about 150 bytes, with no picture (a look's tile is the outfit's own thumbnail, `live/costume-thumb/`, and
+  the member's badge), where a saved scene with its picture is about 10 KB. Measured 2026-12-21 after a check run: one
+  starred outfit, motion, background and room took 108 bytes, one look 174.
+- **Undo and redo** (2026-12-21, #161): Ctrl/⌘+Z and Shift+Ctrl/⌘+Z (Ctrl+Y too), or the two round buttons that show
+  once there's something to undo (in the top row with a mouse; under it on a touch screen, where the row is full).
+  Based on the link, not on operations (`src/characters/sceneHistory.ts`): a state is the link's description of the
+  stage (`LinkState`: each member's outfit, motion, expression, blink and place, background, room, floor, a
+  performance) with the stage's id for each member; the page takes one when the stage has been the same for a 350 ms
+  tick with nothing held down (a drag or a slider is one step) and her costume isn't loading, and undo puts an earlier
+  one back where it differs: members it lacks come back on (a new stage id, which every state then takes), members
+  it hasn't go off, each one's outfit, motion, face and place are set where they differ (a motion that's the same goes
+  on playing), and the chosen member is the one chosen when that state was last on. Not part of a state: the clock,
+  speed and repeat, the view (it moves on every drag) and which member is chosen (choosing isn't an edit). Up to 100
+  states, for the visit only (a reload or a saved scene starts a new list). Checked 2026-12-21 in headless Chrome at
+  1280 x 800 and 390 x 720: an outfit, a grafted outfit and a look undone and redone, a member removed and put back (in
+  her outfit, at 0.7 m), her add undone and redone, a 1.5 m move by the arrow keys undone to her place before.
 - Units and full names come from the masterdata (`units.tsv`, `unitcharacters.tsv`, `characters.tsv`) in
   `src/characters/cast.ts`.
 

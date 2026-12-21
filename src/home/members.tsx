@@ -5,6 +5,7 @@ import { CAROUSEL_ARROW, useCarouselPaging } from "../components/scrollCarousel"
 import { UNITS, cardUrl, unitLogoUrl } from "../characters/cast";
 import { letterOf } from "../live/castLetters";
 import { MEMBER_COLORS } from "../live/memberColors";
+import { MemberOutfitsButton } from "./memberOutfits";
 
 const BASE = import.meta.env.BASE_URL;
 
@@ -12,7 +13,8 @@ const BASE = import.meta.env.BASE_URL;
  * The front page's Members row: the members as the game's own select cards (the sprites the character viewer's
  * member picker shows, live/ui/chara/; the 106th term's from the official site, OFFICIAL_FACES), by unit in the game's order with the unit's name over each group, swiped
  * sideways like the Story row (arrows where the pointer is a mouse). A card opens the character viewer on her
- * (characters.html?who=<her letter>, in the outfit the viewer gives her); the heading opens it as it starts.
+ * (characters.html?who=<her letter>, in the outfit the viewer gives her), her name under it a menu of her outfits
+ * (memberOutfits.tsx); the heading opens it as it starts.
  */
 
 /**
@@ -153,8 +155,9 @@ export function MembersRow({ className, style }: { className?: string; style?: C
                         <img src={assetUrl(cardUrl(m))} alt="" loading="lazy" width={263} height={323} className="-ml-[9%] h-auto w-[118%] max-w-none" />
                       </span>
                     )}
-                    <span className="mt-1 block truncate text-xs text-muted group-hover:text-fg group-hover:underline group-hover:underline-offset-4">{m.en.split(" ")[0]}</span>
                   </a>
+                  {/* her name opens a menu of her outfits (memberOutfits.tsx) */}
+                  <MemberOutfitsButton cid={m.cid} name={m.en.split(" ")[0]} ja={m.ja} />
                 </li>
               ))}
               {NOT_IN_GAME[u.en]?.map((m) => (
