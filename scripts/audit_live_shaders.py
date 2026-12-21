@@ -53,11 +53,16 @@ def venue_class(m: dict) -> str:
     e = m.get("extras") or {}
     s = e.get("unityShader", "") or ""
     unity = e.get("unity") or {}
-    if s in ("Effect/RS_Cutout", "Effect/RS_Cutout_AddMap") and unity.get("floats"):
+    tex = unity.get("textures") or {}
+    light = (unity.get("colors") or {}).get("_LightColor") or [0, 0, 0]
+    if s in ("Effect/RS_Cutout", "Effect/RS_Cutout_AddMap") and "_MainTexture" in tex and \
+            (s.endswith("Cutout") or not any(light[:3])):
         return "ported (cutout)"
-    if s == "Universal Render Pipeline/Particles/Unlit" and not e.get("additive") and unity.get("floats"):
+    floats = unity.get("floats") or {}
+    if s == "Universal Render Pipeline/Particles/Unlit" and not e.get("additive") and "_BaseMap" in tex and \
+            (floats.get("_Surface", 0) != 1 or floats.get("_Blend", 0) == 0):
         return "ported (particles unlit)"
-    if s == "Shader Graphs/RS_VertexWind" and unity.get("floats"):
+    if s == "Shader Graphs/RS_VertexWind" and "_MainTexture" in tex and "_EmitionMap" in tex:
         return "ported (vertex wind)"
     if s == "Shader Graphs/RS_Fixture2504" and (e.get("unity") or {}).get("floats"):
         return "ported (fixture body)"  # opaque, though exports before 2026-12-20 flag it additive

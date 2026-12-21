@@ -1115,11 +1115,10 @@ at the ±0.35 rad clamp and the eyes looked to one side). The live timelines fro
   albedo, which is why ChLight didn't reach 01/18's floors in #104.
 - **Unported shaders are left out**, not drawn as a flat texture (`LiveStage.prepareVenue`; the
   diagnostics list them as "venue parts not drawn"). `uv run python -I scripts/audit_live_shaders.py
-  <dir with stage/ prop/ item/> --unported` lists what still needs a port. As of 2026-12-10: URP Lit
-  (s32's floor, the hall's front tables on 01/18, penlight holders; items' glasses lenses and props
-  still draw it flat), URP Particles/Unlit where it's additive (stage 30's and the beach's show lights) and URP Lit (2
-  penlight holders per hall, 金沢's background hair, 01/18's front tables, 32's net and floor: a full PBR port for a few
-  small objects).
+  <dir with stage/ prop/ item/> --unported` lists what still needs a port. As of 2026-12-21, on venues only URP
+  Lit: 2 penlight holders per hall, 金沢's background hair, 01/18's front tables, 32's net and floor (a full PBR port for a
+  few small objects; items' glasses lenses and props still draw it flat). URP Particles/Unlit where it's additive (stage
+  30's and the beach's) counts as a show light.
 - **Plain unlit venue shaders** (`stageLighting.ts` createVenueUnlitMaterial, 2026-12-20): `Effect/RS_Cutout` (104期OPENING's
   far cherry trees) = `_MainTexture`(uv0) × `_BaseColor` × vertex colour, discarded below alpha 0.5 (AlphaToMask without
   MSAA); `RS_Cutout_AddMap` adds sRGB(`_LightColor`) × `_LightTexture`(uv1), black on its one material (the export

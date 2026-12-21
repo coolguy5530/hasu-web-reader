@@ -1036,8 +1036,9 @@ export const VERTEX_WIND_SHADER = "Shader Graphs/RS_VertexWind";
  *   alpha 0.5 (its AlphaToMask pass without MSAA), opaque. `RS_Cutout_AddMap` adds sRGB(_LightColor) × _LightTexture(uv1),
  *   which the one material leaves black (and the export doesn't carry that texture: any other colour leaves it out).
  * - URP `Particles/Unlit` on plain meshes (金沢's shadow walls, the With×MEETS rooms' glass, 12's trophy, the beach's
- *   star patches): _BaseMap(uv0, its _ST unused) × _BaseColor × vertex colour, alpha only with _Surface 1; blending,
- *   depth writes and culling from the material (export_live_stage.py reads them from the pass's bound properties).
+ *   star patches): _BaseMap(uv0, its _ST unused) × _BaseColor × vertex colour, alpha only with _Surface 1 (alpha
+ *   blending; its premultiply / multiply modes are left out), depth writes and culling from the material's _ZWrite / _Cull,
+ *   clipped at _Cutoff with _AlphaClip.
  * - `Shader Graphs/RS_VertexWind` (金沢's tanzaku): see VENUE_UNLIT_FRAG; its vertex stage sways vertices by gradient
  *   noise × _Wind_Strength × uv2.y (as RS_VertexWind_Alpha's), and the tanzaku meshes have no TEXCOORD2, which Unity feeds
  *   as 0 (the oracle draws them still), so they don't sway.
@@ -1048,6 +1049,7 @@ const VENUE_UNLIT_FRAG = /* glsl */ `
 uniform sampler2D uBase;
 uniform vec4 uBaseColor;
 uniform float uCutoff;
+uniform float uClipAll;
 uniform float uAlpha;
 varying vec2 vUv0;
 #ifdef VERTEX_WIND
@@ -1066,8 +1068,8 @@ void main() {
   vec3 k = uBaseColor.a + vec3(0.725490212, 0.739150286, 0.8);
   gl_FragColor = vec4(toSrgb(uBaseColor.rgb) * t.rgb * texture2D(uEmit, vUv0).rgb * uEmitPower * k * k, 1.0);
 #else
-  if (uCutoff > 0.0 && t.a < uCutoff) discard; // the cutout tests the texture's alpha alone
   vec4 c = t * uBaseColor;
+  if (uCutoff > 0.0 && (uClipAll > 0.5 ? c.a : t.a) < uCutoff) discard;
   gl_FragColor = vec4(c.rgb, uAlpha > 0.5 ? c.a : 1.0);
 #endif
 }`;
@@ -1081,7 +1083,9 @@ function isVenueUnlit(src: THREE.Material): "cutout" | "particles" | "vertexWind
     if (shader.endsWith("_AddMap") && light && (light[0] || light[1] || light[2])) return null;
     return "cutout";
   }
-  if (shader === PARTICLES_UNLIT_SHADER && !src.userData.additive && hasSlots(src, ["_BaseMap"])) return "particles";
+  // Particles/Unlit: alpha (_Blend 0) when transparent; its premultiply / multiply modes aren't ported
+  if (shader === PARTICLES_UNLIT_SHADER && !src.userData.additive && hasSlots(src, ["_BaseMap"])
+      && ((u.floats._Surface ?? 0) !== 1 || (u.floats._Blend ?? 0) === 0)) return "particles";
   if (shader === VERTEX_WIND_SHADER && hasSlots(src, ["_MainTexture", "_EmitionMap"])) return "vertexWind";
   return null;
 }
@@ -1102,6 +1106,11 @@ async function createVenueUnlitMaterial(
   };
   const base = await raw(kind === "particles" ? "_BaseMap" : "_MainTexture");
   const blend = kind === "particles" && (u.floats._Surface ?? 0) === 1;
+  // URP's culling (_Cull: 0 off, 1 front, 2 back) and depth writes, as the particle pass binds them
+  const cull = u.floats._Cull ?? 2;
+  const side = kind === "particles" ? (cull === 0 ? THREE.DoubleSide : cull === 1 ? THREE.BackSide : THREE.FrontSide) : src.side;
+  // the cutout's threshold (the export's alphaCutoff), and Particles/Unlit's _AlphaClip
+  const cutoff = kind === "cutout" ? (src.alphaTest || 0.5) : kind === "particles" && u.floats._AlphaClip ? (u.floats._Cutoff ?? 0.5) : 0;
   const m = new THREE.ShaderMaterial({
     name: src.name,
     vertexShader: VERT,
@@ -1109,14 +1118,15 @@ async function createVenueUnlitMaterial(
     uniforms: {
       uBase: { value: base },
       uBaseColor: { value: new THREE.Vector4(...((u.colors?._BaseColor ?? [1, 1, 1, 1]) as [number, number, number, number])) },
-      uCutoff: { value: kind === "cutout" ? 0.5 : 0 },
+      uCutoff: { value: cutoff },
+      uClipAll: { value: kind === "particles" ? 1 : 0 }, // Particles/Unlit clips the coloured alpha, the cutout the texture's
       uAlpha: { value: blend ? 1 : 0 },
       ...(kind === "vertexWind" ? { uEmit: { value: await raw("_EmitionMap") }, uEmitPower: { value: u.floats._EmissionPower ?? 0 } } : {}),
     },
     defines: kind === "vertexWind" ? { VERTEX_WIND: "" } : {},
-    transparent: kind === "particles" ? src.transparent : false,
-    depthWrite: kind === "particles" ? src.depthWrite : true,
-    side: src.side,
+    transparent: blend,
+    depthWrite: kind === "particles" ? (u.floats._ZWrite ?? (blend ? 0 : 1)) > 0.5 : true,
+    side,
   });
   m.userData = { ...src.userData, venueUnlit: kind, ownUniforms: true };
   return m;
@@ -1403,7 +1413,7 @@ interface Slot {
 /** Bind a Unity property name on a converted venue material (lightbake shader or basic material). */
 function bindProperty(m: THREE.Material, prop: string): Slot | null {
   const sm = m as THREE.ShaderMaterial;
-  if (sm.isShaderMaterial && (m.userData.lightbake || m.userData.shadowAlpha || m.userData.fixtureHousing) && prop === "_BaseColor") {
+  if (sm.isShaderMaterial && (m.userData.lightbake || m.userData.shadowAlpha || m.userData.fixtureHousing || m.userData.venueUnlit) && prop === "_BaseColor") {
     const un = sm.uniforms;
     const d = (un.uBaseColor.value as THREE.Vector4).clone();
     return { reset: () => un.uBaseColor.value.copy(d), color: (v) => un.uBaseColor.value.set(v[0], v[1], v[2], v[3]), float: () => {}, texture: () => {} };
