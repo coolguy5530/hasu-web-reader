@@ -45,6 +45,9 @@ export const topMovie = (id: number) => `/assets/gacha/${smallMovies() ? "top-mo
 export const urGetMovie = (series: number, part: "in" | "loop") => `/assets/gacha/${smallMovies() ? "ur-get-sm" : "ur-get"}/${series}_${part}.mp4`;
 
 /** The top screen's background (GachaTopUI.SetGachaInfoUI): BgType 0 plays picture_gacha_top_<id>, the featured cards'
- * art in turn; 1 shows image_gacha_top_<id>. */
+ * art in turn; 1 shows image_gacha_top_<id>. A select ticket's entry the same with picture_selectticket_top_<id:D7>
+ * (in top-movie/ too: no ticket id is a gacha id) or image_selectticket_top_<id:D7>. */
 export const topMedia = (b: GachaBanner) =>
-  b.bg === 0 ? { kind: "movie" as const, url: topMovie(b.id) } : { kind: "still" as const, url: `/assets/gacha/top/${b.id}.webp` };
+  b.bg === 0
+    ? { kind: "movie" as const, url: topMovie(b.id) }
+    : { kind: "still" as const, url: `/assets/gacha/${b.select ? "ticket/top" : "top"}/${b.id}.webp` };

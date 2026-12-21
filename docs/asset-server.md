@@ -275,6 +275,7 @@ since `gacha/` joined `ALLOWED_PREFIXES` (signer revision `hasu-asset-signer-000
 | `banner/`, `top/`, `pack/<id>/`, `pop/` | each banner's carousel image, still top screen, pack sprites (with `pack.json`) and pops | 133 MB |
 | `top-movie/` | the 151 banners' top movies (H.264, CRF 30, 720 wide) | 910 MB |
 | `top-movie-sm/`, `ur-get-sm/` | the phones' copies of the top and UR get movies (540 wide, CRF 34; `export_gacha_movies.py --variant small`, `src/gacha/movieVariant.ts`), uploaded 2026-12-20 with the user's OK | 734 MB |
+| `ticket/banner/`, `ticket/top/` | the select tickets' entries on the gacha screen: their banners (`image_selectticket_banner_<id:D7>`, 53, 0.6 MB) and the top stills (`image_selectticket_top_<id:D7>`, 52, 14 MB; ticket 4030013's top movie is in `top-movie/` and `top-movie-sm/`, 6.2 / 2.7 MB) — `export_gacha_art.py --set ticket`, `export_gacha_movies.py --set top`; exported 2026-12-21, not uploaded yet | 23.5 MB |
 | `card/`, `card-full/`, `frame/` | cards' middle-vertical and full art, and the rarity frames; `card/<series>_after.webp` (549, after training, for the card list; uploaded 2026-12-19 with the user's OK, 48 MB) | 232 MB |
 | `ur-get/`, `ur-home/` | UR / LR / BR get movies (`<series>_in` / `_loop`) and home movies | 904 MB |
 | `anim/`, `anim-art/` | the pull animation's scene, particles and textures, and its run-time sprites | 36 MB |
@@ -282,7 +283,7 @@ since `gacha/` joined `ALLOWED_PREFIXES` (signer revision `hasu-asset-signer-000
 | `item/`, `skill/` | the gift bonus's item icons, frames and rank badges; the result cards' skill icons and AP digits (CardView's corner), uploaded 2026-12-19; the pull-count prizes' 77 item icons (0.76 MB, uploaded 2026-12-20 with the user's OK) | 5.3 MB |
 | `item/3003*.webp`, `shop/7001.webp`, `ui/ui_common_btn_160x70_positive.webp`, 87 `skill/`, 174 `voice/`, `sound.json` | the select tickets (docs/gacha.md "Select tickets"): 52 ticket icons (3003028 came with the prizes), the exchange's banner and button, and the 87 cards no gacha had: skill icons, gacha voices (and `sound.json` with their durations); uploaded 2026-12-20 with the user's OK | 27.8 MB |
 | `ui/` | the gacha screens' sprites (`ui.json`: their 9-slice borders); `result_anim.json`, the result screen's Animator clips (`export_gacha_result_anim.py`, 134.5 KB, uploaded 2026-12-20 with the user's OK) | 1.1 MB |
-| `sound/`, `voice/`, `sound.json` | the gacha BGMs and SEs, each card's two gacha voices, their durations | 68 MB |
+| `sound/`, `voice/`, `sound.json` | the gacha BGMs and SEs, each card's two gacha voices, their durations; the home screen's eight BGMs the select-ticket exchange plays (`bgm_home_<id>`, 9.7 MB, exported 2026-12-21, not uploaded yet) | 78 MB |
 
 The card pages (#156, docs/card-viewer.md) add four folders, exported and uploaded 2026-12-19 (`upload_assets_gcs.sh`, run by the user):
 

@@ -251,8 +251,38 @@ their prefabs (`resources.assets`; trees and tables in `.inspect-tmp/gacha156/se
   card list): the card's reveal alone (`GachaAnimation`'s `cardOnly`), then back to the ticket list. The history keeps
   it as the ticket's.
 - Texts are the client's (`TextManager..cctor`; all 1,529 `Add(key, text)` pairs resolved by
-  `.inspect-tmp/gacha156/select/texts.py`). Left out (#299): the shop scene's own footer and BGM (the gacha's top BGM
-  keeps playing), the time left, and the ticket entries in the gacha list.
+  `.inspect-tmp/gacha156/select/texts.py`). Left out: the time left (no clock here).
+
+**On the gacha screen** (#299, 2026-12-21). `GachaSceneController.SetGachaInfoList` (0x4BC5C4C) turns each
+`SelectTicketSeries` the server sent (`SelectTicketSeriesId`, `UserExchangeTicketNum`, `IsSaleSelectTicket`; dump.cs
+159771) into a `GachaInfoData` of `InfoType` 1 beside the gachas, sorted by `OrderId` with a gacha before a ticket at
+the same `OrderId` (the comparison 0x4BCC380); `InitGachaBannerCarouselView` (0x4BD9B4C) shows each entry while the time
+is between its `StartTime` and `EndTime`, a ticket with `image_selectticket_banner_<id:D7>`. For a ticket,
+`SetGachaInfoUI` (0x4BDB428) hides ガチャ詳細, ガチャ履歴, 特定商取引法, カード詳細, the points and the prize row, shows 説明
+(`ButtonGachaDescription`, 216 × 72 at (−30, −30) from the top right), and the background is
+`picture_selectticket_top_<id:D7>.usm` where `BgType` is 0 (one ticket, 4030013) or `image_selectticket_top_<id:D7>`
+(the other 52); `SetGachaTimeText` (0x4BDA2B4) returns at once for `InfoType` 1, so no time; `SetGachaButton`
+(0x4BDB724) hides the pull buttons and, while `IsSaleSelectTicket`, shows `GroupSelectGachaSalesPeriodButtons`: one
+290 × 320 `GachaSelectButtonShop` (`ui_gacha_main_money_card_base` and its title `ui_gacha_main_money_text04`,
+「セレクトチケットを購入」), which went to the shop (`OnButtonBuySelectTicket` → `ChangeScene(18)`). 説明 opened a web page
+(`OnButtonDescription`: `TPopupWebView` on `GameDefine.URL_GACHA_DESCRIPTION`). The simulator
+(`build_gacha_catalog.py` `ticket_entries` → `gacha_index.json` `tickets`; `catalog.ts` `ticketBanner`;
+`GameTicketEntry.tsx`): which tickets the server sent, and `IsSaleSelectTicket`, aren't in the dump, so all 53 are in
+the list at their masterdata dates (sorted by date like the gachas, the strip's own order; an end past 2035 counts as
+none), the filter's kind 「セレクトチケット」 picks them, and the shop button always shows and opens the exchange (where
+受け取る hands the ticket out) rather than a shop; 説明 shows the ticket's masterdata `Description` (one line, at most
+67 characters) in the game's white popup, as the rates are drawn from the data. A ticket's entry has no page of its
+own (the share pages are the gachas'): its address is `gacha.html?g=<id>`.
+
+**The exchange's sound and footer.** The shop (scene 18) isn't one of `BgmPlayManager.PlaySceneChange`'s (0x4CA423C)
+keep or Grand Prix scenes, so it plays `PlayHome`: `GameDefine.GetHomeBGM` (0x3F1B230) takes the `homebgms` row whose
+period holds the time (25 rows to 2029, four seasons: 3010011/12 spring, 21/22 summer, 31/32 autumn, 41/42 winter) and
+its daytime cue from 06:00 to 17:59 local time, else its nighttime one (`bgm_home_<id:D7>`; `HomeBgmsRecord`). The
+exchange plays the same (`catalog.ts` `homeBgmNow` on `gacha_index.json`'s `homeBgm`; the eight cues exported by
+`export_gacha_sound.py` at their sheets' AcbVolume 0.25 with their loops). Its footer: the shop's `FooterBanner` is a
+`ShopMenuBannerCell` (1600 × 200) that `TPopupShopItemLayer.SetShopFooterBannerImage` (0x4108538) fills from
+`shopbanners` rows of the shop's id in their period; shop 7001 has none (the table's four rows are shops 1001 and 4001),
+so the game hid it, and so does the simulator.
 
 ## Art
 

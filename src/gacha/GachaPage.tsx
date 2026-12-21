@@ -7,11 +7,11 @@ import { GAME_GRADIENT, Popup, RadioRow, SectionLabel } from "../components/Game
 import { formatD, jstDay, monthOfDay } from "../calendar/model";
 import { jstDate } from "../live/format";
 import {
-  bannerArt, cardArt, loadGachaDetail, loadGachaIndex, loadSelectTickets, MEMBER_ORDER, type GachaBanner, type GachaDetail,
+  bannerArt, cardArt, homeBgmNow, loadGachaDetail, loadGachaIndex, loadSelectTickets, MEMBER_ORDER, ticketBanner, type GachaBanner, type GachaDetail,
   type GachaIndex, type GachaPrize, type LimitedType, type SelectTicket,
 } from "./catalog";
 import {
-  EMPTY, filterAndSort, fromUrl, isFiltering, KINDS, LIMITED, popupFiltering, searchText, toSearch, TOPS, type ListState, type MemberWant, type Tri,
+  EMPTY, filterAndSort, fromUrl, isFiltering, LIMITED, LIST_KINDS, popupFiltering, searchText, toSearch, TOPS, type ListState, type MemberWant, type Tri,
 } from "./listState";
 import { cryptoInt, drawPurchase } from "./rng";
 
@@ -24,6 +24,7 @@ import { GameResult } from "./GameResult";
 import { ExchangeList } from "./GameExchange";
 import { PrizeList, PrizeReceived } from "./GamePrize";
 import { SelectTicketShop } from "./GameSelectTicket";
+import { ShopButton, TicketDescription } from "./GameTicketEntry";
 import { PullConfirm } from "./GameConfirm";
 import { PhoneTop } from "./PhoneTop";
 import { bgmPath, gachaSound, startBgm, useBgmLoading, useSoundOn } from "./sound";
@@ -85,6 +86,8 @@ type Dialog =
   | { kind: "menu" }
   // the select-ticket exchange (GameSelectTicket.tsx), with the simulator's own ticket list over it (`get`)
   | { kind: "select" }
+  /** a select ticket's 説明 (its entry on the top screen) */
+  | { kind: "ticketDesc" }
   | { kind: "selectExchanging"; card: PulledCard; ownedBefore: Set<number> };
 
 interface PullButton {
@@ -203,17 +206,21 @@ export default function GachaPage() {
     }
   }, [stripOpen]);
 
-  const haystacks = useMemo(() => new Map(index ? index.banners.map((b) => [b.id, searchText(b, index)]) : []), [index]);
-  const shown = useMemo(() => (index ? filterAndSort(index, state, haystacks) : []), [index, state, haystacks]);
+  // the gachas and the select tickets' entries (GachaSceneController.SetGachaInfoList: InfoType 0 and 1), one list
+  const entries = useMemo(() => (index ? [...index.banners, ...(index.tickets ?? []).map(ticketBanner)] : []), [index]);
+  const haystacks = useMemo(() => new Map(index ? entries.map((b) => [b.id, searchText(b, index)]) : []), [index, entries]);
+  const shown = useMemo(() => filterAndSort(entries, state, haystacks), [entries, state, haystacks]);
   // the banner on screen: the one picked, else the list's first (it stays on screen when a filter hides it in the list)
   const banner = useMemo(() => {
     if (!index) return null;
-    return index.banners.find((b) => b.id === selected) ?? shown[0] ?? index.banners[0];
-  }, [index, selected, shown]);
+    return entries.find((b) => b.id === selected) ?? shown[0] ?? index.banners[0];
+  }, [index, entries, selected, shown]);
 
   useEffect(() => {
     if (!banner) return;
     setDetail(null);
+    // a select ticket's entry has no rates or prices
+    if (banner.select) return;
     let live = true;
     loadGachaDetail(banner.id).then((d) => live && setDetail(d), () => {});
     return () => {
@@ -224,7 +231,10 @@ export default function GachaPage() {
   // the address follows (replaced, not pushed: Back leaves the page rather than stepping through banners), the banner
   // as its own page, gacha/<id>.html, whose link preview shows it
   useEffect(() => {
-    const url = `${sharePath(import.meta.env.BASE_URL, banner?.id ?? selected)}${toSearch(state, null)}${location.hash}`;
+    // a select ticket's entry has no page of its own (the share pages are the gachas'): gacha.html?g=<id>
+    const url = banner?.select
+      ? `${sharePath(import.meta.env.BASE_URL, null)}${toSearch(state, banner.id)}${location.hash}`
+      : `${sharePath(import.meta.env.BASE_URL, banner?.id ?? selected)}${toSearch(state, null)}${location.hash}`;
     if (url !== `${location.pathname}${location.search}${location.hash}`) history.replaceState(history.state, "", url);
   }, [state, banner, selected]);
 
@@ -347,8 +357,11 @@ export default function GachaPage() {
     if (k === "result" || k === "exchanged") bgmRef.current = "bgm_gacha_result_0001";
     // the exchange list is the top screen's, even from the result's reached popup (OnGoTopToExchange: SetPhase(Top))
     else if (!k || k === "exchange") bgmRef.current = "bgm_gacha_home_0001";
+    // the select-ticket exchange: the shop's, which is the home screen's (BgmPlayManager.PlaySceneChange → PlayHome:
+    // the homebgms row of the time, day or night); its reveal plays the card's own, then back to it
+    else if (k === "select") bgmRef.current = homeBgmNow(index?.homeBgm) ?? "bgm_gacha_home_0001";
     gachaSound.playBgm(bgmRef.current);
-  }, [dialog?.kind]);
+  }, [dialog?.kind, index]);
 
   const update = (patch: Partial<ListState>) => setState((s) => ({ ...s, ...patch }));
   // a phone: the canvas scaled to the screen's width or its height. 1000 units across: the points row and its button
@@ -361,7 +374,7 @@ export default function GachaPage() {
         onOpen: (kind) => setDialog({ kind } as Dialog),
       }
     : null;
-  const listMembers = useMemo(() => (index ? MEMBER_ORDER.filter((m) => index.banners.some((b) => b.fm.includes(m))) : []), [index]);
+  const listMembers = useMemo(() => MEMBER_ORDER.filter((m) => entries.some((b) => b.fm.includes(m))), [entries]);
 
   if (error) {
     return (
@@ -649,6 +662,7 @@ export default function GachaPage() {
         />
       )}
       {dialog?.kind === "select" && !tickets && <TicketsLoading />}
+      {dialog?.kind === "ticketDesc" && banner?.select && <TicketDescription ticket={banner.select} t={t} onClose={() => setDialog(null)} />}
       {dialog?.kind === "selectExchanging" && banner && index && (
         // CardExchangAsync: the card's reveal alone (PlayCardAnimation), then both popups close: back to the tickets
         <Suspense fallback={<AnimationLoading />}>
@@ -757,7 +771,7 @@ const BannerList = ({ banners, selected, onSelect, t, scrollRef }: {
             className={`relative mb-1.5 block w-full rounded-[4px] transition duration-150 ${FOCUS} ${on ? "scale-[1.02] opacity-100" : "opacity-75 hover:opacity-100"}`}
           >
             {/* the game's banner (image_gacha_banner_<id>, 480×168), its frame drawn in */}
-            <img src={assetUrl(bannerArt(b.id))} alt={b.title} loading="lazy" decoding="async" className="block w-full" style={{ aspectRatio: "480 / 168" }} />
+            <img src={assetUrl(bannerArt(b.id, !!b.select))} alt={b.title} loading="lazy" decoding="async" className="block w-full" style={{ aspectRatio: "480 / 168" }} />
             {on && <span aria-hidden className={`pointer-events-none absolute -inset-[2px] rounded-[6px] ring-2 ring-white/90 shadow-[0_0_12px_rgba(157,184,255,0.8)]`} />}
           </button>
         </div>
@@ -792,7 +806,7 @@ function Backdrop({ banner, live }: { banner: GachaBanner; live: boolean }) {
   const cls = "absolute inset-0 h-full w-full scale-125 object-cover opacity-70 blur-3xl";
   return (
     <div aria-hidden className="absolute inset-0">
-      <img src={assetUrl(bannerArt(banner.id))} alt="" className={cls} />
+      <img src={assetUrl(bannerArt(banner.id, !!banner.select))} alt="" className={cls} />
       {/* the movie a second time, blurred, only where it shows (a wide screen) */}
       {live && (media.kind === "movie" ? <video key={src} src={src} muted autoPlay loop playsInline className={cls} /> : <img key={src} src={src} alt="" className={cls} />)}
       <div className="absolute inset-0 bg-black/45" />
@@ -826,7 +840,7 @@ interface TopProps {
   save: GachaSave;
   t: Strings;
   onButton: (b: PullButton) => void;
-  onOpen: (kind: "rates" | "history" | "exchange" | "prizes" | "menu") => void;
+  onOpen: (kind: "rates" | "history" | "exchange" | "prizes" | "menu" | "select" | "ticketDesc") => void;
   onStep: (d: number) => void;
 }
 
@@ -862,16 +876,26 @@ function GameTopScreen({ banner, detail, save, t, onButton, onOpen, onStep, u }:
           <Menu size={18} />
         </button>
       </div>
-      {/* Body/Top: ガチャ詳細 and ガチャ履歴 (top right); the time pill (30, −39 from the top left) */}
+      {/* Body/Top: ガチャ詳細 and ガチャ履歴 (top right), or a select ticket's 説明 alone (ButtonGachaDescription, 216 wide;
+          SetGachaInfoUI); the time pill (30, −39 from the top left), which a ticket doesn't fill (SetGachaTimeText
+          0x4BDA2B4 returns at once for InfoType 1), so it isn't drawn */}
       <div className="pointer-events-auto absolute flex flex-col items-end" style={{ top: `calc(env(safe-area-inset-top) + ${160 * u}px)`, right: 30 * u, gap: 14 * u }}>
         <div className="flex" style={{ gap: 4 * u }}>
-          <TopButton u={u} onClick={() => onOpen("rates")} disabled={!detail}>{t.ratesGame}</TopButton>
-          <TopButton u={u} onClick={() => onOpen("history")}>{t.history}</TopButton>
+          {banner.select ? (
+            <TopButton u={u} w={216} onClick={() => onOpen("ticketDesc")}>{t.ticketDesc}</TopButton>
+          ) : (
+            <>
+              <TopButton u={u} onClick={() => onOpen("rates")} disabled={!detail}>{t.ratesGame}</TopButton>
+              <TopButton u={u} onClick={() => onOpen("history")}>{t.history}</TopButton>
+            </>
+          )}
         </div>
       </div>
-      <div className="absolute" style={{ top: `calc(env(safe-area-inset-top) + ${169 * u}px)`, left: 30 * u }}>
-        <TimePill u={u} banner={banner} t={t} />
-      </div>
+      {!banner.select && (
+        <div className="absolute" style={{ top: `calc(env(safe-area-inset-top) + ${169 * u}px)`, left: 30 * u }}>
+          <TimePill u={u} banner={banner} t={t} />
+        </div>
+      )}
       <div className="absolute inset-x-0 top-1/2 flex -translate-y-1/2 justify-between">
         <span className="pointer-events-auto"><SwipeButton u={u} dir="left" onClick={() => onStep(-1)} label={t.prev} /></span>
         <span className="pointer-events-auto"><SwipeButton u={u} dir="right" onClick={() => onStep(1)} label={t.next} /></span>
@@ -884,9 +908,12 @@ function GameTopScreen({ banner, detail, save, t, onButton, onOpen, onStep, u }:
           </div>
         )}
         <div className="pointer-events-auto flex justify-center">
-          {buttons.map((b, i) => (
-            <SelectButton key={b.kind} u={u} b={b} t={t} disabled={!detail} onClick={() => onButton(pull[i])} />
-          ))}
+          {banner.select ? (
+            // GroupSelectGachaSalesPeriodButtons in place of the pull buttons (GameTicketEntry.tsx)
+            <ShopButton u={u} t={t} onClick={() => onOpen("select")} />
+          ) : (
+            buttons.map((b, i) => <SelectButton key={b.kind} u={u} b={b} t={t} disabled={!detail} onClick={() => onButton(pull[i])} />)
+          )}
         </div>
       </div>
     </div>
@@ -901,7 +928,7 @@ function GameTopScreen({ banner, detail, save, t, onButton, onOpen, onStep, u }:
 function InfoPanel({ index, banner, t, onCard }: { index: GachaIndex; banner: GachaBanner; t: Strings; onCard: (series: number) => void }) {
   return (
     <div className="flex h-full w-[clamp(300px,26vw,420px)] shrink-0 flex-col justify-center gap-4 overflow-y-auto py-6 [scrollbar-width:none]">
-      <img src={assetUrl(bannerArt(banner.id))} alt="" className="w-full drop-shadow-xl" style={{ aspectRatio: "480 / 168" }} />
+      <img src={assetUrl(bannerArt(banner.id, !!banner.select))} alt="" className="w-full drop-shadow-xl" style={{ aspectRatio: "480 / 168" }} />
       <div>
         <h2 className="font-jp text-lg font-bold leading-snug text-white drop-shadow">{banner.title}</h2>
         <div className="mt-0.5 flex flex-wrap items-center gap-x-2 font-jp text-xs text-white/75">
@@ -1017,7 +1044,7 @@ function FilterPopup({ draft, setDraft, members, index, t, onCancel, onOk }: {
   return (
     <Popup title={t.filter} labels={t} onCancel={onCancel} onReset={() => setDraft({ ...EMPTY, q: draft.q, descending: draft.descending })} onOk={onOk}>
       <SectionLabel>{t.kindSection}</SectionLabel>
-      <RadioRow label={t.kind} value={draft.kind} onChange={(kind) => setDraft({ ...draft, kind })} options={KINDS.map((value) => ({ value, label: value ? t.kinds[value] : t.any }))} />
+      <RadioRow label={t.kind} value={draft.kind} onChange={(kind) => setDraft({ ...draft, kind })} options={LIST_KINDS.map((value) => ({ value, label: value ? t.kinds[value] : t.any }))} />
       <RadioRow
         label={t.limited}
         value={draft.limited}

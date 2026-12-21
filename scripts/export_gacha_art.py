@@ -18,6 +18,8 @@ Sets (`--set`, all by default), each one sprite per bundle written at its own re
   launcher launcher_<image id:D4> -> gacha/launcher/<image id>.webp   the home menu's gacha button pictures (942 × 278:
            the 882 × 218 button and its glow), one per row of the catalog's `launcher` (launcherbanners.tsv)
   shop     image_shop_banner_7001 -> gacha/shop/7001.webp   the select-ticket exchange's banner (セレクトチケット交換所)
+  ticket   image_selectticket_banner_<id:D7>, image_selectticket_top_<id:D7> -> gacha/ticket/banner/<id>.webp,
+           gacha/ticket/top/<id>.webp   the select tickets' entries on the gacha screen (the top still where BgType is 1)
   gift     the gift bonus's, the pull-count prizes' and the select tickets' pictures, by sprite name from their atlases: icon_item_<id:D7>
            (the newer `item` atlas, GIFT_ITEM_ATLAS: the bundle index keeps the older copy; then the index's bundle for
            the rest), icon_itemframe_item_<rarity:D2> and
@@ -103,6 +105,11 @@ def sets(catalog: dict, cards: dict) -> dict[str, list[tuple[str, str]]]:
         # the select-ticket exchange's banner (ShopHeaderView.SetShopBannerImage(8) for TPopupShopSelectCardLayer: shop
         # 7001, セレクトチケット交換所, ShopType 8)
         "shop": [("image_shop_banner_7001", "shop/7001.webp")],
+        # the select tickets' entries on the gacha screen (InfoType 1): the carousel's banner
+        # (SelectTicketSeriesRecord.GetSelectTicketBannerImageAddress, image_selectticket_banner_<id:D7>) and the top
+        # screen's still where BgType is 1 (GetSelectticketTopImageAddress, image_selectticket_top_<id:D7>)
+        "ticket": [(f"image_selectticket_banner_{t['id']:07d}", f"ticket/banner/{t['id']}.webp") for t in catalog.get("tickets", [])]
+        + [(f"image_selectticket_top_{t['id']:07d}", f"ticket/top/{t['id']}.webp") for t in catalog.get("tickets", []) if t["bg"] == 1],
         # the rarity frames the cards wear (CardView._imageCardFrame), each (rarity, style) the cards use
         "frame": [(f"image_card_frame_small_{f}", f"frame/{f}.webp") for f in sorted({c["f"] for c in catalog["cards"].values()})],
         # the home menu's gacha button (HomeMenu GachaButton > GachaBanner: LauncherBannersRecord.GetLauncherBannerImageAddress)
