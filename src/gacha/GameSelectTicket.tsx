@@ -8,7 +8,7 @@ import { styleIcon, styleOf } from "./GameExchange";
 import { useEscape } from "./escape";
 import type { GachaSave } from "./state";
 import type { Strings } from "./strings";
-import { BigButton, FOCUS, fit, JP, Label, NUM, rect, sliced, TPopup, ui, useCanvasUnit } from "./TPopup";
+import { BigButton, FOCUS, fit, JP, Label, NUM, rect, sliced, stretchedInsets, TPopup, ui, useCanvasUnit, type StretchedRect } from "./TPopup";
 
 /**
  * The game's select-ticket exchange (docs/gacha.md, "Select tickets"): the shop's セレクトチケット交換所 (shop 7001,
@@ -62,7 +62,9 @@ function CardArt({ u, series, card, x, y, w, h }: { u: number; series: number; c
 }
 
 /** ui_common_btn_160x70_positive, 186 × 96, its text 30 px white (TextTemp / TextDetailsView / TextExchange). */
-function ShopButton({ u, x, y, disabled, onClick, children }: { u: number; x: number; y: number; disabled?: boolean; onClick: () => void; children: ReactNode }) {
+/** ui_common_btn_160x70_positive (186 × 96), its label TMP Center / Middle in its prefab's rect (`rt`; filling the button by
+ * default, as CardExchangeScrollCell's 詳細 / 引き換え do). */
+function ShopButton({ u, x, y, rt = [0, 0, 0, 0], disabled, onClick, children }: { u: number; x: number; y: number; rt?: StretchedRect; disabled?: boolean; onClick: () => void; children: ReactNode }) {
   return (
     <button
       type="button"
@@ -71,7 +73,7 @@ function ShopButton({ u, x, y, disabled, onClick, children }: { u: number; x: nu
       className={`transition enabled:active:scale-95 disabled:opacity-50 ${FOCUS}`}
       style={{ ...rect(u, x, y, 186, 96), background: `url("${ui("ui_common_btn_160x70_positive")}") center / 100% 100% no-repeat` }}
     >
-      <Label style={{ ...JP, position: "absolute", inset: 0, color: "#F7F8F8", fontSize: 30 * u }}>{children}</Label>
+      <Label style={{ ...JP, ...stretchedInsets(u, rt), color: "#F7F8F8", fontSize: 30 * u }}>{children}</Label>
     </button>
   );
 }
@@ -124,7 +126,8 @@ function TicketCell({ u, ticket, held, from, t, onChoose, onTake }: {
         </button>
       )}
       {/* ButtonExchange: 186 × 96, right 40, its top 40 above the ShopItem panel's middle */}
-      <ShopButton u={u} x={1024 - 40 - 186} y={81.5} disabled={held < 1} onClick={onChoose}>{t.selectChoose}</ShopButton>
+      {/* ExchangeSelecTicketScrollCell's TextTemp: pos (2.5, 0), size (−5, 0), 2.5 units right of the centre */}
+      <ShopButton u={u} x={1024 - 40 - 186} y={81.5} rt={[2.5, 0, -5, 0]} disabled={held < 1} onClick={onChoose}>{t.selectChoose}</ShopButton>
       <span className="absolute truncate" style={{ ...JP, left: 52 * u, right: 52 * u, top: 248 * u, fontSize: Math.max(10, 24 * u), lineHeight: `${36 * u}px`, color: "#8A969D" }}>
         {from}
       </span>
