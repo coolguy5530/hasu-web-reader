@@ -52,7 +52,8 @@ interface PostJson {
   format: "pjsk-mv-post/1";
   fps: number;
   tracks: PostTrack[];
-  luts?: { id: string; width: number; height: number; depth: number; raw: string }[];
+  /** format: "rgba8" or "rgba16f" (exports before 2026-12-20 have none: told apart by size) */
+  luts?: { id: string; width: number; height: number; depth: number; format?: "rgba8" | "rgba16f"; raw: string }[];
   meshFlareTextures?: { id: string; order: number; uri: string }[];
   /** ScreenDistortionTrack noise textures (wrapU / wrapV: 0 repeat, 1 clamp, 2 mirror; filterMode 0 point) */
   distortionTextures?: { id: string; uri: string; wrapU?: number; wrapV?: number; filterMode?: number }[];
@@ -317,7 +318,7 @@ export async function loadMvPost(base: string, signal?: AbortSignal): Promise<Mv
       // RGBA8 (16 a side), or RGBA16F half floats (32 a side: 0344, 0357, 0402, 0410, 0422, 0424, 0442, 0451, 0484,
       // 2048; the Texture3D's graphics format 48), by the file's size
       const buf = await res.arrayBuffer();
-      const half = buf.byteLength === l.width * l.height * l.depth * 8;
+      const half = l.format ? l.format === "rgba16f" : buf.byteLength === l.width * l.height * l.depth * 8;
       const tex = new THREE.Data3DTexture(half ? new Uint16Array(buf) : new Uint8Array(buf), l.width, l.height, l.depth);
       tex.format = THREE.RGBAFormat;
       if (half) tex.type = THREE.HalfFloatType;

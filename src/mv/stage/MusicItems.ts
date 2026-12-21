@@ -29,6 +29,8 @@ const HELD: Record<string, "hand" | "guitar" | "head"> = {
 };
 /** a held part further than this from the hand it would follow is lying about, not held */
 const HOLD_REACH = 0.35;
+/** a guitar further than this from her fretting hand (its axis) is set down or slung away, not played (ours) */
+const GUITAR_REACH = 0.6;
 /** maximum guitar twist (radians) from the PJSK → Hasu two-hand alignment */
 const MAX_GUITAR_TWIST = (12 * Math.PI) / 180;
 /** maximum forward chest-clearance push for a guitar (metres) */
@@ -185,24 +187,25 @@ export class MvItems {
       if (!root) continue;
       let position: THREE.Object3D | null = null;
       const held: Instance["held"] = [];
-      // by the node's own GameObject name, its stageId's last part: the loader renames repeats (a second prop's
-      // Position is Position_1)
-      const nameOf = (o: THREE.Object3D) => (o.userData.stageId !== undefined ? String(o.userData.stageId).split("/").pop()! : o.name);
+      // by each GameObject's own name, its stageId's last part (the loader renames repeats: a second prop's Position is
+      // Position_1); nodes without a stageId are the loader's mesh wrappers' meshes, not GameObjects
       root.traverse((o) => {
-        const name = nameOf(o);
+        if (o.userData.stageId === undefined) return;
+        const name = String(o.userData.stageId).split("/").pop()!;
         if (!position && name === "Position") position = o;
         const mode = HELD[name];
-        if (mode && !held.some((h) => nameOf(h.node) === name)) held.push({ node: o, mode, guitar: mode === "guitar" ? measureGuitar(o, root) : null });
+        if (mode) held.push({ node: o, mode, guitar: mode === "guitar" ? measureGuitar(o, root) : null });
       });
       this.instances.push({ info, root, position, held });
     }
   }
 
-  /** The characters whose reference rigs the contact needs (game character id, height in metres), by position. */
+  /** The characters whose reference rigs the contact needs (game character id, height in metres), by position: those
+   * whose props have held parts. */
   references(): Map<number, { characterId: number; heightM: number }> {
     const out = new Map<number, { characterId: number; heightM: number }>();
-    for (const { info } of this.instances) {
-      if (info.characterId && info.heightM) out.set(info.position, { characterId: info.characterId, heightM: info.heightM });
+    for (const { info, held } of this.instances) {
+      if (held.length && info.characterId && info.heightM) out.set(info.position, { characterId: info.characterId, heightM: info.heightM });
     }
     return out;
   }
@@ -302,6 +305,10 @@ function holdOn(it: Instance, c: Contact, outColliders: ExternalCapsuleCollider[
     pair.source.getWorldPosition(m.from);
     pair.target.getWorldPosition(m.to);
     if (mode !== "guitar" && m.p.distanceTo(m.from) > HOLD_REACH) continue;
+    if (mode === "guitar") {
+      const reach = guitar ? m.seg.closestPointToPoint(m.from, true, m.closest).distanceTo(m.from) : m.p.distanceTo(m.from);
+      if (reach > GUITAR_REACH) continue;
+    }
     if (mode !== "guitar") {
       // the hand's own turn: target rotation · correction⁻¹ · source rotation⁻¹
       pair.target.getWorldQuaternion(m.q);

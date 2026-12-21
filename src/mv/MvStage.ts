@@ -29,6 +29,7 @@ import { loadMvPost, type MvPost } from "./stage/MvPost";
 import { MvItems, type BonePair, type Contact, type ItemInfo } from "./stage/MusicItems";
 import type { ExternalCapsuleCollider } from "../engine/cloth";
 import { assetUrl } from "../remoteAssets";
+import { loadPjskCatalog } from "../castSwapStore";
 import { materialTextures, objectMaterials, texturesBytes } from "../engine/perfInfo";
 import { activeClip, clipTimeOf, sampleSpan, trackFor } from "./schedule";
 import type { CameraClip, FaceClip, MotionClip, MvJson, MvTrack } from "./format";
@@ -387,13 +388,18 @@ export class MvStage implements PreviewSource {
       if (!env || this.disposed) return env?.dispose();
       const infos = (env.items ?? []) as ItemInfo[];
       const items = new MvItems(env, infos);
-      const models = (await fetch(assetUrl("/assets/pjsk/models.json")).then((r) => (r.ok ? r.json() : []))) as { id: string; characterId: number }[];
+      const models = await loadPjskCatalog();
+      // one failed avatar leaves her props where the MV put them; the others still get contact
       await Promise.all([...items.references()].map(async ([position, ref]) => {
         const model = models.find((x) => x.characterId === ref.characterId);
         const s = this.slots[position];
         if (!model || !s) return;
-        const r = await fetch(assetUrl(`/assets/pjsk/3d/model/${model.id}/${model.id}_avatar.json`));
-        if (r.ok) s.reference = referenceRig((await r.json()) as AvatarJson, ref.heightM);
+        try {
+          const r = await fetch(assetUrl(`/assets/pjsk/3d/model/${model.id}/${model.id}_avatar.json`));
+          if (r.ok) s.reference = referenceRig((await r.json()) as AvatarJson, ref.heightM);
+        } catch (e) {
+          console.warn(`[mv] props: position ${position}'s reference avatar:`, e);
+        }
       }));
       if (this.disposed) return items.dispose();
       this.items = items;
@@ -562,19 +568,20 @@ export class MvStage implements PreviewSource {
     if (this.disposed || this.lent) return;
     this.renderer.info.reset();
     const t = this.time;
-    for (const s of this.slots) this.pose(s, t);
+    const posed = this.slots.map((s) => this.pose(s, t));
     // the props, after the dancers (their held parts onto her hands), before her helper bones and cloth step (a guitar's
     // body is a collider for her tie and skirt)
     let propColliders: Map<number, ExternalCapsuleCollider[]> | null = null;
     if (this.items) {
-      for (const s of this.slots) s.performer?.model.updateMatrixWorld(true);
+      // the bones the contact reads: only hers whose props have held parts (a reference)
+      for (const s of this.slots) if (s.reference && posed[s.position]) s.performer?.model.updateMatrixWorld(true);
       propColliders = this.items.update(
         t,
         (n) => !!this.slots[n]?.performer && !this.hidden.has(n),
         (n) => (this.slots[n] ? this.contactOf(this.slots[n]) : null),
       );
     }
-    for (const s of this.slots) if (s.performer && s.rig && s.motionTrack) s.performer.afterPose(t, this.cloth, propColliders?.get(s.position));
+    for (const s of this.slots) if (posed[s.position]) s.performer!.afterPose(t, this.cloth, propColliders?.get(s.position));
     if (this.cameraMode === "mv" && this.meta) {
       // the focus distance, for the depth of field (none where the clip has none)
       const focus = applyMvCamera(this.camera, this.cameraTrack(t), this.cameras, t);
@@ -668,12 +675,13 @@ export class MvStage implements PreviewSource {
     return parked && subTrack?.length && !screen ? subTrack : track;
   }
 
-  private pose(s: Slot, t: number) {
+  /** Pose position s for time t; false when she has no dance to play now (her helper bones and cloth then wait). */
+  private pose(s: Slot, t: number): boolean {
     const p = s.performer, rig = s.rig;
-    if (!p || !rig || !s.motionTrack) return;
+    if (!p || !rig || !s.motionTrack) return false;
     const entry = activeClip(s.motionTrack.clips, t);
     const clip = entry ? this.motions.get(entry.clip) : undefined;
-    if (!entry || !clip) return;
+    if (!entry || !clip) return false;
     const ct = clipTimeOf(entry, (clip.frames - 1) / clip.fps, t);
     const { i, j, w } = sampleSpan(clip.frames, ct, clip.fps);
     for (let k = 0; k < 95; k++) {
@@ -709,7 +717,7 @@ export class MvStage implements PreviewSource {
     O.updateMatrixWorld(true);
     const pose = rig.solver.solve(_m, rootT, rootQ);
     applyHumanoidPose(rig, pose);
-    if (s.reference) {
+    if (s.reference && !this.hidden.has(s.position)) {
       // the reference: the same muscles and formation, its own humanScale (her character's at her height)
       const ref = s.reference.rig, s_r = ref.solver.av.scale;
       const innerR = qrot(offR, [bodyPos[0] * s_r, bodyPos[1] * s_r, bodyPos[2] * s_r]);
@@ -720,6 +728,7 @@ export class MvStage implements PreviewSource {
     const fe = s.faceTrack ? activeClip(s.faceTrack.clips, t) : null;
     const fc = fe ? this.faces.get(fe.clip) ?? null : null;
     s.face?.update(fc, fe && fc ? clipTimeOf(fe, (fc.frames - 1) / fc.fps, t) : 0, t);
+    return true;
   }
 
   /** PreviewSource: the renderer for the costume picker's preview, drawing into `container` until release(). */

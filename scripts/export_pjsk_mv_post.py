@@ -189,16 +189,19 @@ def main() -> None:
                         ttx = tex.read_typetree()
                         raw = ttx.get("image data") or b""
                         raw = raw.encode("latin-1") if isinstance(raw, str) else bytes(raw)
-                        if len(raw) not in (ttx["m_Width"] * ttx["m_Height"] * ttx["m_Depth"] * k for k in (4, 8)):
+                        texels = ttx["m_Width"] * ttx["m_Height"] * ttx["m_Depth"]
+                        # GraphicsFormat 48 R16G16B16A16_SFloat (32³ LUTs), else RGBA8 by size
+                        lut_format = "rgba16f" if ttx.get("m_Format") == 48 and len(raw) == texels * 8 else "rgba8" if len(raw) == texels * 4 else None
+                        if lut_format is None:
                             # streamed (m_StreamData), or neither RGBA8 nor RGBA16F: noted once, left out
-                            why = "streamed data" if ttx.get("m_StreamData", {}).get("path") else f"{len(raw)} bytes, not RGBA8 or RGBA16F"
+                            why = "streamed data" if ttx.get("m_StreamData", {}).get("path") else f"{len(raw)} bytes, format {ttx.get('m_Format')}"
                             notes.append(f"LUT {ttx['m_Name']}: {why}, not exported")
                             bad_luts.add(key)
                             continue
                         name = f"post/lut_{ttx['m_Name']}.bin"
                         (a.out / name).write_bytes(raw)
                         luts[key] = {"id": key, "width": ttx["m_Width"], "height": ttx["m_Height"], "depth": ttx["m_Depth"],
-                                     "raw": name}
+                                     "format": lut_format, "raw": name}
                     entries.append({"textureId": key, "isWholeLut": bool(tpl.get("isWholeLut", 1)),
                                     "lutPosition": as_list(tpl.get("lutPosition", {"x": 0, "y": 0})),
                                     "nonLutPosition": as_list(tpl.get("nonLutPosition", {"x": 0, "y": 0})),

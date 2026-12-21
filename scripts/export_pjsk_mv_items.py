@@ -69,7 +69,8 @@ def main() -> None:
         return (c["id"] if c else None), (round(c["height"] / 100, 4) if c and c.get("height") else None)
 
     bundles = sorted({f"live_pv/model/music_item/{i:04d}" for _, _, i in props})
-    missing = [b for b in bundles if not (a.bundles / b).exists()]
+    # the props' motion is in the character timeline: fetched with the prop bundles (without it they'd stand at rest)
+    missing = [b for b in [*bundles, f"live_pv/timeline/{mv}/character"] if not (a.bundles / b).exists()]
     if missing:
         subprocess.run([sys.executable, "-I", str(Path(__file__).with_name("pjsk_fetch.py")), "--out", str(a.bundles.parent), "get", *missing], check=True)
     files = closure(a.bundles, bundles)
@@ -128,7 +129,7 @@ def main() -> None:
         # only the MusicItem tracks resolve (resolve_stage finds their binding); the Character tracks are skipped
         tracks = timeline_tracks(p, lambda track, b, cls: ex.resolve_stage(track, b, cls) if track.startswith("MusicItem") else "a dancer's track", ex.notes, "character")
     else:
-        ex.notes.append(f"no character timeline (live_pv/timeline/{mv}/character not fetched)")
+        raise SystemExit(f"MV {mv}: live_pv/timeline/{mv}/character didn't fetch; props not exported")
     report = {"mv": mv, "items": [(i["binding"], i["item"]) for i in items], "nodes": len(nodes), "materials": len(ex.mat_defs),
               "textures": len(ex.tex_files), "tracks": len(tracks), "stats": dict(ex.stats),
               "notes": [x for x in ex.notes if "a dancer's track" not in x]}
