@@ -372,7 +372,7 @@ The bucket is the source of truth for exported assets. Export into `public/asset
 scripts/upload_assets_gcs.sh 3d/costume/3d_costume_1001103101   # any path under public/assets/
 scripts/upload_assets_gcs.sh live/fes-20251228
 scripts/update_store_manifest.sh
-# then commit data_cache/asset_store_manifest.txt and src/assetVersions.ts, and deploy
+# then commit data_cache/asset_store_manifest.txt, src/assetVersions.ts and src/assetVersionsBeta.ts, and deploy
 ```
 
 `upload_assets_gcs.sh`:
@@ -402,7 +402,8 @@ scripts/update_store_manifest.sh
 `npm run build-scenarios` checks references against the manifest, not against your local cache, so
 **re-run it after every upload** or the build will report assets as missing.
 
-**After any write to the bucket, commit `src/assetVersions.ts` and deploy the site**, or viewers
+**After any write to the bucket, commit `src/assetVersions.ts` (and `src/assetVersionsBeta.ts` for the beta lane's
+folders) and deploy the site**, or viewers
 can keep getting the old files for up to 7 days (the CDN's copy for that version, which every viewer shares; or
 purge it, "Cloud CDN" below). Upload only what changed:
 re-uploading unchanged JSON still bumps its directory's version (gcloud's gzip header holds a
@@ -461,7 +462,8 @@ Paths in the bucket aren't versioned, so the URLs are:
   an upload changes a directory, its hash changes, so browsers request URLs they've never cached.
   Only file paths are versioned (the last segment has an extension). Code that derives a sibling URL
   from an asset URL must keep the query (`x.glb?v=…` → `x_materials.json?v=…`). The module
-  covers the signer's public prefixes (`pjsk/` too since 2026-12-13, when the cast swap joined the main
+  puts the beta lane's folders (`gacha/`, `pjsk/mv/`, `pjsk/ui/`, `live/sifas-*`, `3d/room_thumbs/`, `assets/official/`) in
+  `src/assetVersionsBeta.ts` instead, which only the beta build and dev servers read (docs/beta.md, #310). It covers the signer's public prefixes (`pjsk/` too since 2026-12-13, when the cast swap joined the main
   reader), not the private dumps.
 - **Scenario data:** `dataUrl` adds `?b=<build id>` (`__BUILD_ID__`, a Vite `define`) to
   `public/data/` URLs, so a new deploy never reads the previous deploy's JSON from the Pages cache

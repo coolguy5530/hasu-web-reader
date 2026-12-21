@@ -120,4 +120,4 @@ for rel in "$@"; do
 done
 
 uv run "$(dirname "$0")/update_asset_versions.py"
-echo "Commit src/assetVersions.ts and deploy, so browsers fetch the new files instead of cached ones."
+echo "Commit src/assetVersions.ts and src/assetVersionsBeta.ts (the folders you changed) and deploy, so browsers fetch the new files instead of cached ones."

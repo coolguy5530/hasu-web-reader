@@ -86,11 +86,6 @@ Other sessions have these. Check before starting something that overlaps.
   ran out (402). Needs about $9 of credit **(ask)**, one translation run from a terminal, then the `subs.json` that changed
   uploaded. The audit's scores date from SenseVoice hearing only a long run's first 15 s (fixed in #311; real chunks
   score the same or higher since).
-- **assetVersions.ts and the beta lane's folders** (#310) (2026-12-20, found in #309): `update_asset_versions.py` versions every
-  folder under the public prefixes, now including the beta lane's `pjsk/mv/` (2,187 folders) and `live/sifas-so1060`, so a
-  regeneration on `main` grows the bundle every page loads with folders main never uses. #309 committed only its chunk
-  folders' lines; until this is decided, trim those folders from `src/assetVersions.ts` by hand on main. Excluding them in
-  the shared script would drop them from the beta branch too **(ask)**.
 - **Back spots' floor pools too strong at the stage front (check)** (#142) (2026-12-15/16): in アイシイ's wide shot (1476.3–1480.2 s)
   the viewer floods the flowerbed foam and the front of the stage with spots 24–27's pools, where the archive's pool fades out
   over the flowerbed. Spots 24–27 stand on the back riser (y 0.3 m, z −6.9 m) and point horizontally at the audience
