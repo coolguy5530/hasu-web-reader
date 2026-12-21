@@ -2619,15 +2619,15 @@ export default function App() {
                 </div>
               )}
 
-              {/* Up next over the picture, under its buttons, where there's room (a wide screen, full screen); on a phone it's
-                  under the buttons below the picture instead */}
+              {/* Up next over the picture, under its buttons, everywhere (a phone, a wide screen, full screen), as the MV player
+                  shows its next song (the user, 2026-12-21) */}
               {showUpNext &&
                 !stageSettingsOpen &&
                 upNextCard(
                   `absolute z-30 max-w-[min(22rem,calc(100%-1.5rem))] ${
                     isFullscreen
                       ? "flex left-[max(0.75rem,env(safe-area-inset-left))] top-[calc(max(0.75rem,env(safe-area-inset-top))+3.25rem)]"
-                      : "hidden sm:flex left-3 sm:left-4 top-14"
+                      : "flex left-3 sm:left-4 top-14"
                   }`
                 )}
 
@@ -2815,8 +2815,6 @@ export default function App() {
                 </button>
               </div>
             </div>
-
-            {showUpNext && !isFullscreen && upNextCard("flex sm:hidden")}
 
             {/* 3. Inline Collapsible Reading Settings Panel (exact pjsk.cleista.cc drawer style) */}
             {settingsOpen && (

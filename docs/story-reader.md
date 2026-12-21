@@ -1561,8 +1561,8 @@ offer what comes next, a live included, with a thumbnail.
   between when the viewer has it (one it doesn't have is passed over, and the card says the next part comes "After 103期6月度Fes×LIVE
   (not in the 3D viewer)"). Its look is the MV player's card: the thumbnail
   (a part's 828 × 238 strip, a live's 16:9), "Up next", the title, an X that hides it for this part. Over the picture under
-  its buttons on a wide screen and in full screen; on a phone, under the buttons below the picture (the 16:9 stage is too
-  short to cover). A part opens in place (as the chapter menu opens one: a part left mid-way at its saved line); a live
+  its buttons everywhere, a phone included and in full screen (with the safe areas), as the MV player shows its next song
+  (the user, 2026-12-21: "show over the viewer itself"). A part opens in place (as the chapter menu opens one: a part left mid-way at its saved line); a live
   opens the viewer. The script's foot ("Next Part →") follows the same timeline, with "Fes×LIVE →" for a live.
 - **Cleista** (checked 2026-12-20 in headless Chrome; screenshots in `.inspect-tmp/story-timeline/cleista/`): no card
   before the end. Next past the last line plays the episode's ending (fade to black, the game's exit effects), then goes
