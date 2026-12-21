@@ -71,7 +71,7 @@ export const cardArtSize = (card: Pick<GachaCard, "fs">) => (card.fs ? { w: card
  * art), its pivot moved to the whole art's centre so it lands where the whole art would; else the whole art (1280 wide).
  */
 export function cardFace(card: Pick<GachaCard, "c" | "fb" | "fs">): { url: string; w: number; h: number; pivot: [number, number]; ppu: number } {
-  if (!card.fb) return { url: fullArt(card.c), ...CARD_FULL, pivot: [0.5, 0.5] };
+  if (!card.fb) return { url: fullArt(card.c), ...cardArtSize(card), pivot: [0.5, 0.5] };
   const [x0, y0, x1, y1] = card.fb;
   const { w: W, h: H } = cardArtSize(card);
   const w = x1 - x0;

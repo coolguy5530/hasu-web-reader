@@ -391,7 +391,7 @@ column, inside the safe area; the UR movie (720 × 1280) takes the column's widt
 background (`image_gacha_effect_bg`, black where it has none) filling the rest. The result's sky fills the screen,
 the cards centred in a 1080-unit column (fitted by width on a phone, by height on a wider screen) and the ten-pull's
 buttons at the bottom of the screen. The card face is the game's `CardFullFocusView3d` (2026-12-19; `src/gacha/anim/cardFocus.ts`): the
-card's first card's full art (`image_card_full`, 1728 × 1120 for all but 15 gacha cards; since 2026-12-21 the R and SR
+card's first card's full art (`image_card_full`, 1728 × 1120 for all but 15 gacha cards; since 2026-12-20 the R and SR
 cards, the 193 whose face the pull shows, load only the part the card shape can show, `card-face/<card id>.webp` at the
 game's resolution, about 741 × 1012 px: the catalog's `fb`, from `build_gacha_catalog.py face_box`, which maps the card
 back's rectangle through the card's focus, plus 8 px; the clips move `card_open_front`, which carries the mask and the
@@ -400,7 +400,7 @@ the whole art's centre, it lands where the whole art would. 106 KB a card on ave
 whole art the pull loaded before (21.0 MB for the 193), at 1.35 × its pixels across, which a phone at 3 × and a
 desktop at 2 × had been upscaling; a 1728-wide whole art would be about 157 KB. Three face cards' art isn't 1728 × 1120
 (SR 1033411: 1724 × 1120; SR 1042405, 1043406: 1730 × 1122; `scripts/gacha_face_rects.json`, the catalog's `fs`), and
-their fit and box use their own size, as Apply does; the other cards keep `card-full/<card id>`, written 1280 wide) under a
+their fit and box use their own size, as Apply does; a crop that fails to load falls back to the whole art; the other cards keep `card-full/<card id>`, written 1280 wide) under a
 SpriteMask of the card back (`image_gacha_card_back`, alpha cutoff 0.2; a stencil in three.js), over a black fill of
 the same shape. `CardAnimationPlayer`'s PlayInternalAsync (0x4BF45B8) sets the card back, the front, `SetMaskSprite`
 (0x4B14C64) with the card back, then `SetFocus` (0x4B14FDC) with the card's `CardCoordinatesRecord` (13,477 rows: per

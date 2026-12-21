@@ -123,6 +123,19 @@ def sets(catalog: dict, cards: dict) -> dict[str, list[tuple[str, str]]]:
 GIFT_ITEM_ATLAS = DATA / "data-inspect" / "ios-full" / "ios" / "6s" / "6sp6lrcjax5rbh3q4ipxpvp75e"
 
 
+def sprite_rgba(sprite) -> Image.Image:
+    """A sprite's pixels at its own rect: a tightly packed one padded back (textureRectOffset is from the rect's bottom
+    left, the rest transparent), so a pivot normalized over the rect places it as Unity does."""
+    img = sprite.image.convert("RGBA")
+    w, h = round(sprite.m_Rect.width), round(sprite.m_Rect.height)
+    if img.size != (w, h):
+        off = sprite.m_RD.textureRectOffset
+        full = Image.new("RGBA", (w, h))
+        full.paste(img, (round(off.x), h - img.height - round(off.y)))
+        img = full
+    return img
+
+
 def export_gift(index: "UA.BundleIndex", catalog_dir: Path, out: Path, quality: int) -> int:
     """The gift bonus items' icons, frames and rank badges (GachaGiftBonusIcon: GameDefine.GetGachaGradeImageAddress,
     ItemsRecord.GetItemIconAddress / GetFrameItemAddress), picked by name from their atlases."""
@@ -161,13 +174,7 @@ def export_gift(index: "UA.BundleIndex", catalog_dir: Path, out: Path, quality: 
             if not rel or sp.m_Name in done:
                 continue
             done.add(sp.m_Name)
-            img = sp.image.convert("RGBA")
-            w, h = round(sp.m_Rect.width), round(sp.m_Rect.height)
-            if img.size != (w, h):  # a tightly packed sprite back to its rect, as the main loop does
-                off = sp.m_RD.textureRectOffset
-                full = Image.new("RGBA", (w, h))
-                full.paste(img, (round(off.x), h - img.height - round(off.y)))
-                img = full
+            img = sprite_rgba(sp)
             dest = out / rel
             dest.parent.mkdir(parents=True, exist_ok=True)
             img.save(dest, "WEBP", quality=quality, method=6)
@@ -187,53 +194,65 @@ def export_gift(index: "UA.BundleIndex", catalog_dir: Path, out: Path, quality: 
 SKILL_PX = 128
 
 
-def export_face(index: "UA.BundleIndex", catalog: dict, out: Path, quality: int) -> int:
+def export_face(index: "UA.BundleIndex", catalog: dict, out: Path, quality: int, only: list[str] | None, failed: list[str]) -> int:
     """The pull's card faces: each card's full art (image_card_full of its first card) cropped to the box the catalog
     gives (`fb`, build_gacha_catalog.py face_box), unscaled: the pull draws it at the game's resolution. The few whose art
     isn't 1728 × 1120 go to build_gacha_catalog.FACE_RECTS, which the catalog's box and the pull's fit read; when that
-    table changes, rebuild the catalog and run this again."""
-    from build_gacha_catalog import FACE_RECTS, face_box
+    table changes, rebuild the catalog and run this again. A card that fails goes to `failed`; a catalog whose boxes no
+    longer match the art writes nothing and says so (the other sets still run). One card in memory at a time."""
+    from build_gacha_catalog import CARD_BACK_UNITS, FACE_RECTS, FACE_TILT_DEG, face_box
 
-    faces = sorted((c for c in catalog["cards"].values() if c.get("fb")), key=lambda c: c["c"])
-    sprites, rects = {}, {}
-    for c in faces:
-        env = index.load_env(f"image_card_full_{c['c']}")
-        sp = next(o.read() for o in env.objects if o.type.name == "Sprite")
-        w, h = round(sp.m_Rect.width), round(sp.m_Rect.height)
-        if sp.m_PixelsToUnits != 100 or (round(sp.m_Pivot.x, 3), round(sp.m_Pivot.y, 3)) != (0.5, 0.5):
-            raise SystemExit(f"image_card_full_{c['c']}: {sp.m_PixelsToUnits} px a unit, pivot {sp.m_Pivot}: not what the crop assumes")
-        if (w, h) != (1728, 1120):
-            rects[str(c["c"])] = [w, h]
-        sprites[c["c"]] = sp
+    # the scene face_box assumes (its tilt and mask), as exported: a re-export that changed them would move the crop
+    scene = json.loads((out / "anim" / "scene.json").read_text())
+    tilt = next(n["euler"][2] for n in scene["nodes"] if n["path"].endswith("/card_open_front"))
+    bw, bh, px, py, ppu = json.loads((out / "anim-art" / "anim-art.json").read_text())["image_gacha_card_back"]
+    if abs(tilt - FACE_TILT_DEG) > 1e-4 or (bw / ppu, bh / ppu) != CARD_BACK_UNITS or (px, py) != (0.5, 0.5):
+        print(f"[fail] face: the scene's card_open_front tilt {tilt} / card back {bw}×{bh}@{ppu} pivot ({px}, {py}) isn't what "
+              "build_gacha_catalog.face_box uses: update FACE_TILT_DEG / CARD_BACK_UNITS, rebuild the catalog, then export")
+        failed.append("card-face")
+        return 0
+
+    faces = [c for c in sorted((c for c in catalog["cards"].values() if c.get("fb")), key=lambda c: c["c"])
+             if not only or any(o in f"card-face/{c['c']}.webp" for o in only)]
     old = json.loads(FACE_RECTS.read_text()) if FACE_RECTS.exists() else {}
-    if rects != old:
-        FACE_RECTS.write_text(json.dumps(rects, indent=1, sort_keys=True) + "\n")
-    stale = [c["c"] for c in faces if c["fb"] != face_box(c.get("fc"), *rects.get(str(c["c"]), [1728, 1120]))]
-    if stale:
-        raise SystemExit(f"{len(stale)} faces' boxes don't match their art's size ({FACE_RECTS.name} written): rebuild the catalog "
-                         "(build_gacha_catalog.py), then run --set face again")
-    total = 0
+    rects = dict(old) if only else {}  # a partial run keeps the rest of the table; a full one rebuilds it
+    total, n, stale = 0, 0, []
     (out / "card-face").mkdir(parents=True, exist_ok=True)
     for c in faces:
-        sp = sprites[c["c"]]
-        w, h = round(sp.m_Rect.width), round(sp.m_Rect.height)
-        img = sp.image
-        if img.size != (w, h):
-            # a tightly packed sprite: back to its rect (textureRectOffset from the rect's bottom left), as the full set
-            off = sp.m_RD.textureRectOffset
-            full = Image.new("RGBA", (w, h))
-            full.paste(img.convert("RGBA"), (round(off.x), h - img.height - round(off.y)))
-            img = full
-        crop = img.crop(tuple(c["fb"]))
-        # opaque art stays RGB (no alpha plane); a padded one keeps its transparent edge
-        if crop.mode == "RGBA" and crop.getchannel("A").getextrema() == (255, 255):
-            crop = crop.convert("RGB")
-        elif crop.mode not in ("RGB", "RGBA"):
-            crop = crop.convert("RGBA" if "A" in crop.getbands() else "RGB")
-        dest = out / "card-face" / f"{c['c']}.webp"
-        crop.save(dest, "WEBP", quality=quality, method=6)
-        total += dest.stat().st_size
-    print(f"{len(faces)} card faces -> card-face/ ({total / 1e6:.1f} MB)")
+        name = f"image_card_full_{c['c']}"
+        try:
+            sp = next((o.read() for o in index.load_env(name).objects if o.type.name == "Sprite"), None)
+            if sp is None:
+                raise ValueError("no Sprite in the bundle")
+            if sp.m_PixelsToUnits != 100 or (round(sp.m_Pivot.x, 3), round(sp.m_Pivot.y, 3)) != (0.5, 0.5):
+                raise ValueError(f"{sp.m_PixelsToUnits} px a unit, pivot {sp.m_Pivot}: not what the crop assumes")
+            w, h = round(sp.m_Rect.width), round(sp.m_Rect.height)
+            if (w, h) != (1728, 1120):
+                rects[str(c["c"])] = [w, h]
+            else:
+                rects.pop(str(c["c"]), None)
+            if c["fb"] != face_box(c.get("fc"), w, h):
+                stale.append(c["c"])
+                continue
+            crop = sprite_rgba(sp).crop(tuple(c["fb"]))
+            # opaque art stays RGB (no alpha plane); a padded one keeps its transparent edge
+            if crop.getchannel("A").getextrema() == (255, 255):
+                crop = crop.convert("RGB")
+            dest = out / "card-face" / f"{c['c']}.webp"
+            crop.save(dest, "WEBP", quality=quality, method=6)
+            total += dest.stat().st_size
+            n += 1
+        except Exception as e:  # noqa: BLE001 — reported, the rest carry on (as the main loop)
+            print(f"[fail] {name}: {e}")
+            failed.append(name)
+    if rects != old:
+        FACE_RECTS.write_text(json.dumps(rects, indent=1, sort_keys=True) + "\n")
+        print(f"{FACE_RECTS.name} updated: {len(rects)} face arts not 1728 × 1120")
+    if stale:
+        print(f"[stale] {len(stale)} faces' boxes don't match their art's size: rebuild the catalog (build_gacha_catalog.py), "
+              f"then run --set face again ({' '.join(map(str, stale[:10]))})")
+        failed.extend(f"card-face/{s}" for s in stale)
+    print(f"{n} card faces -> card-face/ ({total / 1e6:.1f} MB)")
     return total
 
 
@@ -293,7 +312,7 @@ def main() -> None:
     if not args.sets or "gift" in args.sets:
         total += export_gift(index, CATALOG.parent, out, args.quality)
     if not args.sets or "face" in args.sets:
-        total += export_face(index, catalog, out, args.quality)
+        total += export_face(index, catalog, out, args.quality, args.only, failed)
     for name, items in sets(catalog, cards).items():
         if args.sets and name not in args.sets:
             continue
@@ -308,15 +327,8 @@ def main() -> None:
                     # texture whole, at a centred pivot and 100 px per unit like its siblings
                     tex = next(o.read() for o in env.objects if o.type.name == "Texture2D")
                     sprite = _TextureAsSprite(tex)
-                img = sprite.image.convert("RGBA")
-                # pad a tightly packed sprite back to its rect (textureRectOffset is from the rect's bottom left), so the
-                # pivot (normalized over the rect) places it as Unity does
+                img = sprite_rgba(sprite)
                 w, h = round(sprite.m_Rect.width), round(sprite.m_Rect.height)
-                if img.size != (w, h):
-                    off = sprite.m_RD.textureRectOffset
-                    full = Image.new("RGBA", (w, h))
-                    full.paste(img, (round(off.x), h - img.height - round(off.y)))
-                    img = full
                 if name == "full" and img.width > FULL_WIDTH:
                     img = img.resize((FULL_WIDTH, round(img.height * FULL_WIDTH / img.width)), Image.LANCZOS)
                 if name == "anim":

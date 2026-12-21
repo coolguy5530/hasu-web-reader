@@ -215,6 +215,11 @@ def select_tickets(add_card) -> list[dict]:
 
 
 FACE_RECTS = ROOT / "scripts" / "gacha_face_rects.json"
+# what face_box takes from the pull's scene (5.1.0): card_open_front's tilt (scene.json, its euler z, where every clip
+# leaves it) and the mask's sprite, image_gacha_card_back (anim-art.json: 720 × 990 px at 100, pivot centred);
+# export_gacha_art.py --set face checks them against the exported scene before it crops
+FACE_TILT_DEG = 5.000002
+CARD_BACK_UNITS = (7.2, 9.9)
 
 
 def face_box(fc: list[int] | None, w: int = 1728, h: int = 1120) -> list[int]:
@@ -229,16 +234,19 @@ def face_box(fc: list[int] | None, w: int = 1728, h: int = 1120) -> list[int]:
     whole art would."""
     x, y, s = fc or [0, 0, 0]
     scale = (s / 10000 + 100) / 100 if fc else 1
-    sin, cos = math.sin(math.radians(5.000002)), math.cos(math.radians(5.000002))
-    c = (sin * 7.2 + cos * 9.9) / (sin * w / 100 + cos * h / 100)
+    bw, bh = CARD_BACK_UNITS
+    # the cover fit along y: every face art is wider than the card's shape (cardFocus.ts picks the axis by the aspects)
+    assert w / h > bw / bh, f"a {w} × {h} art is narrower than the card: cardFocus fits it along x, which this doesn't"
+    sin, cos = math.sin(math.radians(FACE_TILT_DEG)), math.cos(math.radians(FACE_TILT_DEG))
+    c = (sin * bw + cos * bh) / (sin * w / 100 + cos * h / 100)
     k = scale * c
     ox, oy = (x / 1e6) * w / 100 * c, (y / 1e6) * h / 100 * c
     margin = 8
     return [
-        max(0, math.floor(w / 2 + (-3.6 - ox) / k * 100 - margin)),
-        max(0, math.floor(h / 2 - (4.95 - oy) / k * 100 - margin)),
-        min(w, math.ceil(w / 2 + (3.6 - ox) / k * 100 + margin)),
-        min(h, math.ceil(h / 2 - (-4.95 - oy) / k * 100 + margin)),
+        max(0, math.floor(w / 2 + (-bw / 2 - ox) / k * 100 - margin)),
+        max(0, math.floor(h / 2 - (bh / 2 - oy) / k * 100 - margin)),
+        min(w, math.ceil(w / 2 + (bw / 2 - ox) / k * 100 + margin)),
+        min(h, math.ceil(h / 2 - (-bh / 2 - oy) / k * 100 + margin)),
     ]
 
 
