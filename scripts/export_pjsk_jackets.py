@@ -33,10 +33,13 @@ def main() -> None:
     ap.add_argument("--store", type=Path, default=MAIN / "public" / "assets")
     ap.add_argument("--bundles", type=Path, default=MAIN / "data-inspect" / "pjsk" / "bundles")
     ap.add_argument("--master", type=Path, default=MAIN / "data-inspect" / "pjsk" / "master")
+    ap.add_argument("ids", nargs="*", help="only these MVs (4-digit ids; default: every packaged MV)")
     args = ap.parse_args()
     musics = {m["id"]: m for m in json.loads((args.master / "musics.json").read_text(encoding="utf-8"))}
     wanted: dict[int, str] = {}
     for f in sorted((args.store / "pjsk" / "mv").glob("*/mv.json")):
+        if args.ids and f.parent.name not in args.ids:
+            continue
         mv = json.loads(f.read_text(encoding="utf-8"))
         music = musics.get(mv["id"])
         if mv.get("vocals") and music:
