@@ -3,7 +3,7 @@
 `gacha.html`: pull on any banner the game ran, at its own odds, with its own screens. It's in the beta lane
 (`docs/beta.md`) until the user says it goes to everyone. Decided with the user on 2026-12-18: the full pull
 animation in the first beta version, the banner top videos and UR card-get movies transcoded and uploaded, and a SIsCa
-tally, exchange points, pull history and a collection kept per device.
+tally, exchange points, pull history and a collection kept per device (the collection page, collection.html: docs/card-viewer.md "The collection").
 
 ## The data
 

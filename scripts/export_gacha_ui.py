@@ -92,6 +92,20 @@ SPRITES = {
     "ui_common_popup_gray_obi": "the received dialog's list band (sliced)",
     # the select-ticket exchange (the shop's セレクトチケット交換所: ExchangeSelecTicketScrollCell, CardExchangeScrollCell)
     "ui_common_btn_160x70_positive": "選択 / 詳細 / 引き換え (186 × 96)",
+    # the card collection (collection.html): the Training scene's カード一覧 (TrainingCardListPanel, level37)
+    "ui_sukusute_obi_title": "the title band (カード一覧)",
+    "ui_sukusute_window_03_re": "the card grid's window (sliced)",
+    "ui_sukusute_window_03": "the side menu's window (sliced)",
+    "ui_sukusute_btn_filter": "絞り込み, a filter on",
+    "ui_sukusute_btn_filter_off": "絞り込み, no filter",
+    "ui_sukusute_btn_07_on": "the sort button (sliced)",
+    "ui_sukusute_icon_sort_01": "ascending",
+    "ui_sukusute_icon_sort_02": "descending",
+    "ui_sukusute_obi_card_num": "所持数",
+    "ui_sukusute_icon_frame_01_on": "the picked member's frame",
+    "ui_sukusute_base_07": "全員's check box",
+    "ui_sukusute_icon_check": "全員's tick",
+    "ui_sukusute_line_01": "the side menu's line under 全員",
     # the close button the site's full-screen panels share (the select-ticket exchange): the profile's white disc with
     # the gradient X, 100 × 100
     "ui_profile_btn_close": "close (white disc, gradient X)",
@@ -148,7 +162,11 @@ def main() -> None:
         manifest[name] = [w, h, b.x, b.y, b.z, b.w]
         total += len(buf.getvalue())
         print(f"{name}.webp {w}x{h}, border L{b.x:g} B{b.y:g} R{b.z:g} T{b.w:g}, {len(buf.getvalue())} bytes")
-    (args.out / "ui.json").write_text(json.dumps(dict(sorted(manifest.items())), indent=0) + "\n")
+    # merged into the ui.json already there: other branches export their own sprites into the same folder (2026-12-21: a
+    # rewrite from one SPRITES list dropped another's entries from the shared store)
+    path = args.out / "ui.json"
+    old = json.loads(path.read_text()) if path.exists() else {}
+    path.write_text(json.dumps(dict(sorted({**old, **manifest}.items())), indent=0) + "\n")
     print(f"{len(manifest)} sprites, {total / 1e3:.0f} KB -> {args.out}")
     missing = wanted - manifest.keys()
     if missing:
