@@ -146,7 +146,7 @@ def main() -> None:
     for n in wrong[:20]:
         print(f"  not as gzip_chunk makes it: {n}", file=sys.stderr)
     subprocess.run(["uv", "run", str(REPO / "scripts" / "update_asset_versions.py")], check=True)
-    print("Commit src/assetVersions.ts and deploy.")
+    print("Commit the lines for the folders you changed in src/assetVersions.ts (it also lists other sessions' uploads) and deploy.")
     if wrong or reported:
         sys.exit(1)
 

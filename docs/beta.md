@@ -97,20 +97,20 @@ services/beta/deploy-site.sh     # build and upload; refuses unless HEAD is orig
 A page in the feature that has its own entry (like `characters.html`) needs the beta lines its siblings have at the top
 of their entry module (`src/main.tsx`): `if (__BETA__) { betaEarly(); void import("./beta")… }`.
 
-**Asset versions on `beta`.** `src/assetVersions.ts` leaves out the lane's own bucket folders unless asked for (#310,
-2026-12-20): the MVs (`pjsk/mv/`), SIFAS dances (`live/sifas-*`) and gacha (`gacha/`; `BETA_PREFIXES` / `BETA_FOLDERS` in
-`scripts/update_asset_versions.py`), so `main`'s bundle doesn't carry 2,191+ entries it never uses. On `beta`, regenerate with
-`HASU_BETA_VERSIONS=1 uv run scripts/update_asset_versions.py` (or `--beta`), and set it for uploads too
-(`HASU_BETA_VERSIONS=1 scripts/upload_assets_gcs.sh …`, which runs the generator). Merging `main` into `beta` keeps
-`beta`'s entries (`main` never had them); a regeneration without the variable would drop them. A new beta feature with
-its own bucket folders adds them to those lists. (The first merge of this into `beta` may conflict on the generator's `PREFIXES`
-line, where `beta` had added `gacha`: keep `main`'s, as `gacha` is in `BETA_PREFIXES` now.)
+**Asset versions on `beta`.** The lane's own bucket folders (#310, 2026-12-20): gacha (`gacha/`), the MVs (`pjsk/mv/`) and
+SIFAS dances (`live/sifas-*`), `BETA_PREFIXES` / `BETA_FOLDERS` in `scripts/update_asset_versions.py`, are versioned in
+`src/assetVersionsBeta.ts`, which only the beta build reads (`assetPaths.ts`, `__BETA__`; `main`'s build leaves it out, checked:
+0 of its entries in `main`'s bundle). Every branch's regeneration writes both files the same way, so nothing needs a flag. A new
+beta feature with its own bucket folders adds them to those lists; when a feature goes to everyone, take its folders off them
+so `main`'s file versions them. (The first merge of this into `beta` may conflict on the generator's `PREFIXES` line, where
+`beta` had added `gacha`, and in `src/assetVersions.ts`: keep `main`'s and regenerate.)
 
 **Fixes from feedback** go on the feature branch (then merge it into `beta` again and deploy), so the PR to `main` has
 them.
 
 **Going to everyone.** When the user says go and the Feedback tab shows no open blocker: merge the feature's PR into
-`main` the usual way (CLAUDE.md, "Workflow"), then merge `main` back into `beta`.
+`main` the usual way (CLAUDE.md, "Workflow"), with its bucket folders taken off `update_asset_versions.py`'s beta lists
+("Asset versions on `beta`" above), then merge `main` back into `beta`.
 
 **Nothing in beta** is fine: `beta` then equals `main`, and testers see the current site.
 
