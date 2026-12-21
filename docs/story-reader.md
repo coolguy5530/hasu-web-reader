@@ -782,8 +782,16 @@ emulator, 2026-12-20), recorded the input of `SE_Design_Other` and matched each 
   from −25 to +24 cents), applied by resampling (the clip gets shorter as it gets higher);
 - 0x5A (80, on the footsteps) and the synths' 0x79 (50) changed neither level nor pitch.
 
-So `sound/effects/` has each track of these 12 cues as its own file (`<cue>-<n>.webm`, or `<cue>.webm` for a one-track
-cue: 42 waves, 185 KB with the JSON), and `motion_se.json` the cue's waves, volume, pitch and random pitch.
+So `sound/effects/` has each track of a cue of several as its own file (`<cue>-<n>.webm`; a one-track cue stays
+`<cue>.webm`), and `motion_se.json`'s `cues` the cue's waves, volume, pitch and random pitch: the 12 cues motions play,
+and since #331 (2026-12-20) the scripts' `[SE再生]` cues that aren't one wave at their own level. `SE再生` plays the same
+CRI cue (`StorySoundManager.PlaySe` -> `SoundManager.Play(SE, cue, volume)`): 18 of the 173 cues it uses (428 of its
+2,222 uses) have more to them, e.g. `se_adv_clap_0001` (220 uses: 5 waves, 0.7, ±25 cents), the doors at 0.5, ambience
+beds at 0.5-1.2 (each one wave, no pitch: the exporter stops on a bed with more). `se_adv_pencilroll_0001` isn't in the
+sheet at all (the game plays nothing; nor does the reader, which has no file). The reader multiplies every SE track by
+its cue's volume (`AudioMixer.setCueVolume`, one-shots and beds alike, so `[SE再生]`'s volume and `[SEボリューム変更]` scale
+it as the player's volume does in CRI), and an `SE再生` one-shot of a listed cue picks its wave and pitch with the motions'
+`pickCuePlay`. Before #331 a scripted clap was always one wave at full level, 3.1 dB over the game's.
 
 **In the reader.** `storyMotion.ts` follows each motion's clip time (in, action, loop as often as it wraps, an `@o`) and
 fires the events in (time, time + dt] each frame, the old motion's as well for the 0.5 s after a switch; a seek (a part's

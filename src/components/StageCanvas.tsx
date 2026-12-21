@@ -48,7 +48,7 @@ import { LIGHTBAKE_SHADER, gamePropMaterial } from "../engine/gamePropMaterial";
 import { propRoomBgMaterial } from "../engine/roomBgMaterial";
 import type { StoryPropLighting } from "../live/stageLighting";
 import { AudioMixer } from "../engine/AudioMixer";
-import { MotionSeDispatcher, loadMotionSe, motionSeUrlsFor, pickCuePlay } from "../engine/motionSe";
+import { MotionSeDispatcher, cueVolume, cueWaveUrls, loadMotionSe, motionSeUrlsFor, pickCuePlay } from "../engine/motionSe";
 import * as SkeletonUtils from "three/examples/jsm/utils/SkeletonUtils.js";
 
 import {
@@ -1412,6 +1412,12 @@ export function startTieredEpisodePreloader(
       if (ev.seUrl) {
         const sUrl = String(ev.seUrl);
         enqueue(`se:${sUrl}`, "lookahead", () => prewarmClip(sUrl));
+        // a cue of several waves plays any of them (motionSe.pickCuePlay)
+        const cue = String(ev.seId);
+        enqueue(`sew:${cue}`, "lookahead", async () => {
+          await loadMotionSe();
+          await Promise.all(cueWaveUrls(cue).map((url) => prewarmClip(url)));
+        });
       }
     }
   }
@@ -1452,6 +1458,7 @@ export function startTieredEpisodePreloader(
       `bgm:${t?.stateBefore.audio.bgmUrl}`,
       ...events.map((ev) => `bgm:${ev.audio?.bgmUrl}`),
       ...events.map((ev) => `se:${ev.seUrl}`),
+      ...events.map((ev) => `sew:${ev.seId}`),
       ...events.map((ev) => `mot:${ev.motionUrl}`),
       ...events.map((ev) => `mse:${ev.motionUrl}:${JSON.stringify(t?.stateBefore.audio.seEnv ?? {})}`),
     ]);
@@ -1688,7 +1695,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
       mapCue: (cue) => seEnvRef.current[cue] ?? cue,
       play: (cue) => {
         const p = pickCuePlay(cue);
-        if (p) audioMixer.playOneShotSe(cue, p.url, p.volume, 0, { rate: p.rate, buffered: true });
+        if (p) audioMixer.playOneShotSe(cue, p.url, 1, 0, { rate: p.rate, buffered: true });
       },
       stop: (cue, fadeSec) => audioMixer.stopOneShotSe(cue, fadeSec),
     });
@@ -2173,6 +2180,17 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
       movie.dispose();
       storyMovieRef.current = null;
       setTimerHold("movie", false);
+    };
+  }, [audioMixer]);
+
+  // SE cues' own volumes (CRI's, motionSe.ts) on every SE track, [SE再生]'s beds and one-shots and the motions'; again
+  // once the cue table is in, for the beds already playing
+  useEffect(() => {
+    audioMixer.setCueVolume(cueVolume);
+    let live = true;
+    void loadMotionSe().then(() => live && audioMixer.setCueVolume(cueVolume));
+    return () => {
+      live = false;
     };
   }, [audioMixer]);
 
@@ -3721,7 +3739,9 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
               ev.fadeSec ?? 0
             );
           } else {
-            audioMixer.playOneShotSe(ev.seId, ev.seUrl, ev.volume ?? 1.0, ev.fadeSec ?? 0);
+            // the cue's wave and pitch the way CRI plays it, where it isn't one wave as it is (#331; its volume: setCueVolume)
+            const cue = pickCuePlay(ev.seId);
+            audioMixer.playOneShotSe(ev.seId, cue?.url ?? ev.seUrl, ev.volume ?? 1.0, ev.fadeSec ?? 0, cue ? { rate: cue.rate, buffered: true } : {});
           }
           break;
         case "se_stop":

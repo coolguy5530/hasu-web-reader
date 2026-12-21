@@ -47,6 +47,8 @@ interface SeTrack {
   id: string;
   kind: "bed" | "oneshot" | "voice";
   scriptVol: number;
+  /** the SE cue's own volume (CRI's; × scriptVol: [SE再生]'s volume and [SEボリューム変更] are the player's) */
+  cueVol: number;
   /** fade multiplier 0..1 (a start's fade-in, a stop's fade-out) */
   gain: number;
   fade: Fade | null;
@@ -267,11 +269,24 @@ export class AudioMixer {
   private applySeVolume(t: SeTrack) {
     if (t.out) {
       t.el.volume = 1;
-      t.out.gain.value = t.scriptVol * t.gain; // the voice gain / SE bus after it applies master × user volume
+      t.out.gain.value = t.cueVol * t.scriptVol * t.gain; // the voice gain / SE bus after it applies master × user volume
       return;
     }
     const user = t.kind === "voice" ? this.voiceVolume : this.seVolume;
-    t.el.volume = clamp01(this.effMaster * user * t.scriptVol * t.gain);
+    t.el.volume = clamp01(this.effMaster * user * t.cueVol * t.scriptVol * t.gain);
+  }
+
+  /** An SE cue's own volume (the CRI cue's, src/engine/motionSe.ts), by id; 1 for one that has none. */
+  private cueVolume: (id: string) => number = () => 1;
+
+  /** (again once the cue table is in: the beds already playing take theirs) */
+  public setCueVolume(volumeOf: (id: string) => number) {
+    this.cueVolume = volumeOf;
+    for (const t of this.tracks) {
+      if (t.kind === "voice") continue;
+      t.cueVol = volumeOf(t.id);
+      this.applySeVolume(t);
+    }
   }
 
   /** When a fade started now begins (held at the hidden-tab pause's start while that's on). */
@@ -1015,7 +1030,10 @@ export class AudioMixer {
     }
     el.playbackRate = rate;
     el.src = url;
-    const track: SeTrack = { el, id, kind, scriptVol, gain: startGain, fade: null, volFade: null, out: null, source: null, onEnded: null };
+    const track: SeTrack = {
+      el, id, kind, scriptVol, cueVol: kind === "voice" ? 1 : this.cueVolume(id), gain: startGain,
+      fade: null, volFade: null, out: null, source: null, onEnded: null,
+    };
     const sourceOf = (ctx: AudioContext): AudioNode => buffered?.output ?? ctx.createMediaElementSource(element!);
     if (kind === "voice" && this.ctx && this.voiceGain) {
       // into the voice gain (master × voice volume), after the lip-sync analyser, so no mouth reads it

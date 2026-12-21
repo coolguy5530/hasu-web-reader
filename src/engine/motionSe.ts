@@ -110,9 +110,18 @@ export function motionSeUrlsFor(motionUrl: string, mapCue: (cue: string) => stri
   return [...cues].flatMap((cue) => motionSeUrls(cue).map((u) => assetUrl(u)));
 }
 
+/** A cue's waves when it has several (an [SE再生] of it plays any of them), to prefetch. */
+export function cueWaveUrls(cue: string): string[] {
+  return (data?.cues[cue]?.waves ?? 0) > 1 ? motionSeUrls(cue).map((u) => assetUrl(u)) : [];
+}
+
+/** A cue's own volume (1 for one not listed: one wave at its level), which AudioMixer applies to every track of that id. */
+export function cueVolume(cue: string): number {
+  return data?.cues[cue]?.volume ?? 1;
+}
+
 export interface CuePlay {
   url: string;
-  volume: number;
   /** playback rate for the cue's pitch (CRI resamples: a higher pitch plays shorter) */
   rate: number;
 }
@@ -120,7 +129,7 @@ export interface CuePlay {
 /** CRI's "random no repeat": the wave each cue played last */
 const lastWave = new Map<string, number>();
 
-/** How the cue plays this time (null: not a cue the motions play). */
+/** Which wave and pitch the cue plays this time (null: not listed, its one wave as it is); its volume is cueVolume's. */
 export function pickCuePlay(cue: string, random: () => number = Math.random): CuePlay | null {
   const spec = data?.cues[cue];
   if (!spec) return null;
@@ -132,7 +141,7 @@ export function pickCuePlay(cue: string, random: () => number = Math.random): Cu
   }
   lastWave.set(cue, k);
   const cents = spec.pitchCents + (random() * 2 - 1) * spec.pitchRandomCents;
-  return { url: assetUrl(motionSeUrls(cue)[k]), volume: spec.volume, rate: 2 ** (cents / 1200) };
+  return { url: assetUrl(motionSeUrls(cue)[k]), rate: 2 ** (cents / 1200) };
 }
 
 export interface MotionSeOutput {

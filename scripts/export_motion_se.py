@@ -22,11 +22,14 @@ cue through the game's own CRI runtime (scripts/capture_cri_cues.py, 24 plays pe
   - 0x05 is a pitch offset in cents (boat +50, cloth +100), 0x08 a random pitch within +-that many cents (25: plays
     from -25 to +24 cents);
   - 0x5A (80, the footsteps) and the synths' 0x79 (50) changed neither level nor pitch.
-So each wave is exported on its own and the cue's parameters go with the events.
+So each wave is exported on its own and the cue's parameters go with the events. The scripts' [SE再生] plays the same
+cues (StorySoundManager.PlaySe -> SoundManager.Play(SE, cue, volume)), so its cues are listed too where they aren't one
+wave at its own level (18 of the 173 it uses, 2026-12-20; #331).
 
 Writes:
   public/assets/3d/metadata/motion_se.json   {motions: motion id -> clip name -> {length, events: [[time, cue, stop,
                                              fadeSec]]}, cues: cue -> {waves, volume, pitchCents, pitchRandomCents}}
+                                             (the motions' cues, and the [SE再生] ones that aren't plain)
                                              (event times in the Unity clip's seconds; `length` is the clip's, to map
                                              them onto the GLB's clip; src/engine/motionSe.ts)
   public/assets/sound/effects/<cue>.webm     a one-wave cue, or <cue>-<n>.webm per track of a longer one
@@ -39,6 +42,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import struct
 import sys
 import tempfile
@@ -59,6 +63,7 @@ SE_DIR = ROOT / "public" / "assets" / "sound" / "effects"
 STORE_SE_DIR = MAIN / "public" / "assets" / "sound" / "effects"  # the shared local store (CLAUDE.md, "Workflow")
 
 SEQ_POLYPHONIC, SEQ_RANDOM_NO_REPEAT = 0, 4
+LOOP_MIN_SEC = 3.0  # build_scenarios.py's MIN_LOOP_SE_SEC: an [SE再生] this long loops (an ambience bed)
 CMD_NOTE_ON, CMD_VOLUME, CMD_PITCH, CMD_PITCH_RANDOM = 2000, 0x57, 0x05, 0x08
 
 
@@ -185,17 +190,28 @@ def main() -> None:
     SE_ENV_OUT.write_text(json.dumps(groups, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(f"{SE_ENV_OUT}: {len(groups)} groups")
     cue_names |= {c for g in groups.values() for c in g["cues"].values()}
+    # and the scripts' [SE再生] cues: StorySoundManager.PlaySe -> SoundManager.Play(SE, cue, volume), the same CRI cue
+    # (#331); listed only where the cue isn't one wave at its level, as the reader plays the rest as they are
+    script_cues = set().union(*(set(re.findall(r"^\[SE再生 (se_adv_[a-z0-9_]+)", EM.STORY_DIR.joinpath(f"story_main_{s}.txt")
+                                                  .read_text(encoding="utf-8-sig"), re.M)) for s in scripts))
+    durations = json.loads(EV.SE_DURATIONS.read_text(encoding="utf-8"))
 
     acb = se_acb()
     h = parse_utf(acb.read_bytes())[0]
     cues: dict[str, dict] = {}
     wrote = 0
     with tempfile.TemporaryDirectory() as tmp:
-        for cue in sorted(cue_names):
+        for cue in sorted(cue_names | script_cues):
             spec = read_cue(h, cue)
             if spec is None:
                 print(f"  [skip] {cue}: not in the adv cue sheet (the game plays nothing)")
                 continue
+            plain = len(spec["awb"]) == 1 and spec["volume"] == 1 and not spec["pitchCents"] and not spec["pitchRandomCents"]
+            if cue not in cue_names and plain:
+                continue
+            if durations.get(cue, 0) >= LOOP_MIN_SEC and (len(spec["awb"]) > 1 or spec["pitchCents"] or spec["pitchRandomCents"]):
+                # (an ambience bed: the reader loops one file and applies the cue's volume only)
+                raise ValueError(f"{cue}: a bed with {len(spec['awb'])} waves / a pitch: not handled")
             for awb_id, name in zip(spec["awb"], wave_files(cue, len(spec["awb"]))):
                 dest = SE_DIR / f"{name}.webm"
                 if not args.force and (dest.exists() or (STORE_SE_DIR / dest.name).exists()):
