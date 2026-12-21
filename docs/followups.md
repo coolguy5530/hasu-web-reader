@@ -337,8 +337,9 @@ Other sessions have these. Check before starting something that overlaps.
 - **Motions on a jump to a later line** start at `@l` when an earlier line started them (`motionStartFor`); the game
   seeks them to the line's message like line 1's (`OnSkipAnimationCorrector`, "Story motions" in `docs/story-reader.md`;
   line 1 does since #126, and Next before the line before has played out since #182), and a jump that keeps the same
-  motion running leaves it where it was. A jump back (Prev, the slider) seeks too in the game (`SetMotionImmediately`
-  with `isBackward`).
+  motion running restarts it at the snapshot pose since 2026-12-21. Jumps now restore immediately, including Prev
+  and the slider (`SetMotionImmediately` with `isBackward`); the remaining gap is seeking earlier commands to the
+  message time on later lines.
 - **One costume pipeline.** (#121) `export_costume.py` is the one costume exporter (2026-12-16: it took
   `meshCategory`, the glTF alpha hints, sparse morphs and `_materials.json` from `export_live_costume.py`,
   which is gone), and the choreo viewer loads `3d/costume/` like the story reader; the 475 re-exports were

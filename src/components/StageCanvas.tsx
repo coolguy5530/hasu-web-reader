@@ -227,6 +227,8 @@ interface LoadedCharacter extends MotionHost {
   /** Start key (`motionCmd`) of the motion last requested, and of the one actually playing */
   requestedMotion: string | null;
   appliedMotion: string | null;
+  /** Request sequence, including repeated commands: an older load cannot win an A → B → A jump. */
+  motionRequestSeq: number;
   currentEmotion: string | null;
   /** Motion clips retargeted to this character, per motion id (reused so actions are too). */
   motionClips: Map<string, Promise<THREE.AnimationClip[]>>;
@@ -1673,6 +1675,8 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
   const gpuWarmingRef = useRef(new WeakMap<THREE.Object3D, Promise<void>>());
   // syncCharacter calls per character, so a load that a newer sync overtook doesn't put its costume on stage
   const charSyncGenRef = useRef(new Map<string, number>());
+  // Invalidate pending character/motion loads as soon as this line leaves, even before the next sync starts.
+  const navigationGenRef = useRef(0);
 
   const charactersRef = useRef<Map<string, LoadedCharacter>>(new Map());
   // Each character's last synced state as the script has it (before the cast's outfit), to re-dress her on a re-cast
@@ -2299,9 +2303,9 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
 
   // How a motion starts, from its command (snapshot or event): `startsNow` = the command runs on
   // screen now; otherwise the motion was already running (a jump) and resumes in its loop.
-  const motionStartFor = (src: MotionStartSource, startsNow: boolean): StoryMotionStart => {
+  const motionStartFor = (src: MotionStartSource, startsNow: boolean, restoring = false): StoryMotionStart => {
     const breathing = src.motionBreathing ?? DEFAULT_BREATHING_WEIGHT;
-    if (!startsNow) return { state: "loop", blend: true, breathing, jump: true };
+    if (!startsNow) return { state: "loop", blend: true, breathing, jump: restoring };
     const immediate = Boolean(src.motionImmediate ?? src.immediate);
     return {
       state: playTypeToState(src.motionPlayType ?? 2),
@@ -2309,6 +2313,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
       normalizedTime: immediate ? src.motionNormalizedTime ?? undefined : undefined,
       breathing,
       elapsedSec: src.motionElapsedSec,
+      jump: restoring,
     };
   };
 
@@ -2324,7 +2329,12 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
     start: StoryMotionStart,
     poseNow = false
   ): Promise<boolean> => {
-    if (!motionUrl || char.requestedMotion === startKey) return true;
+    if (!motionUrl) return true;
+    if (!start.jump && char.requestedMotion === startKey && char.appliedMotion === startKey) return true;
+    const seq = ++char.motionRequestSeq;
+    const navigation = navigationGenRef.current;
+    const current = () => seq === char.motionRequestSeq && navigation === navigationGenRef.current &&
+      charactersRef.current.get(char.name) === char;
     char.requestedMotion = startKey;
     try {
       let clipsPromise = char.motionClips.get(motionId);
@@ -2335,23 +2345,24 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
         char.motionClips.set(motionId, clipsPromise);
       }
       const clips = await clipsPromise;
-      if (char.requestedMotion !== startKey) return false; // a newer motion was requested meanwhile
+      if (!current()) return false; // a newer request or navigation superseded this load
       // its sound events' waves decoded before they're due (the first comes 0.07 s in at the earliest)
       for (const url of motionSeUrlsFor(motionUrl, (cue) => seEnvRef.current[cue] ?? cue)) void audioMixer.prefetchClip(url, true);
       // The bones still carry last frame's look-at; freeze the animated pose, not that.
       char.lookAt.restore();
       playStoryMotion(char, clips, motionId, start);
-      if (poseNow) {
+      if (poseNow || start.jump) {
         updateStoryMotion(char, 0);
         char.lookAt.savePose(); // (the next switch's restore() would put last frame's pose back)
       }
       // the first motion snaps her out of the rest pose (nothing to blend from): the cloth starts there
-      if (char.appliedMotion === null) char.clothReset = true;
+      if (char.appliedMotion === null || start.jump) char.clothReset = true;
       char.appliedMotion = startKey;
     } catch (e) {
+      if (!current()) return false;
       // Fall back to what's actually playing, so a later request retries this motion.
       char.motionClips.delete(motionId);
-      if (char.requestedMotion === startKey) char.requestedMotion = char.appliedMotion;
+      char.requestedMotion = char.appliedMotion;
       console.warn(`[StageCanvas] Motion load failed for ${motionId}:`, e);
     }
     return true;
@@ -2611,6 +2622,8 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
     let cState = headless.has(worn.state.costumeId) ? outfitFace(scripted, worn.state) : worn.state;
     const gen = (charSyncGenRef.current.get(cState.name) ?? 0) + 1;
     charSyncGenRef.current.set(cState.name, gen);
+    const navigation = navigationGenRef.current;
+    const currentSync = () => navigation === navigationGenRef.current && charSyncGenRef.current.get(cState.name) === gen;
     let loaded = charactersRef.current.get(cState.name);
 
     if (!loaded || loaded.costumeId !== cState.costumeId) {
@@ -2698,9 +2711,9 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
         });
         for (const n of staleItems) n.removeFromParent();
 
-        if (charSyncGenRef.current.get(cState.name) !== gen) return; // (superseded: a newer sync, or a new part)
+        if (!currentSync()) return; // (superseded: a newer sync, navigation or part)
         await prepareGpu(modelScene, true);
-        if (!sceneRef.current || charSyncGenRef.current.get(cState.name) !== gen) return;
+        if (!sceneRef.current || !currentSync()) return;
         const rootGroup = new THREE.Group();
         rootGroup.name = `char_${cState.name}`;
         rootGroup.add(modelScene);
@@ -2718,6 +2731,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
           currentBlush: null,
           requestedMotion: null,
           appliedMotion: null,
+          motionRequestSeq: 0,
           currentEmotion: null,
           motionClips: new Map(),
           motionSe: makeMotionSe(),
@@ -2751,7 +2765,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
     // and this one stops here rather than overwrite it with an older line's
     const seq = ++loaded.syncSeq;
     await syncCastSwap(loaded);
-    if (seq !== loaded.syncSeq || charactersRef.current.get(cState.name) !== loaded) return;
+    if (!currentSync() || seq !== loaded.syncSeq || charactersRef.current.get(cState.name) !== loaded) return;
     loaded.rootGroup.visible = enable3D && cState.visible;
     if (!arrivedInOrder) loaded.clothReset = true; // a jump: the cloth starts from the line's pose
     // a move the opening left running into line 1 goes on (the snapshot holds its end)
@@ -2799,7 +2813,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
       const current = await applyCharacterMotion(
         loaded, skipTo.motionId, skipTo.motionUrl, skipTo.startKey, motionStartFor(skipTo.start, true), true
       );
-      if (seq !== loaded.syncSeq || charactersRef.current.get(cState.name) !== loaded) return;
+      if (!currentSync() || seq !== loaded.syncSeq || charactersRef.current.get(cState.name) !== loaded) return;
       loaded.clothReset = true;
       // (the line's timeline, started by a gate timeout, asked for a later motion meanwhile: that one stands)
       if (!current) return void (await others);
@@ -2810,7 +2824,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
         cState.motionId,
         cState.motionUrl,
         cState.motionCmd ?? cState.motionId,
-        motionStartFor(cState, startsHere)
+        motionStartFor(cState, startsHere, !arrivedInOrder)
       ),
       others,
     ]);
@@ -3970,6 +3984,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
 
     return () => {
       cancelled = true;
+      navigationGenRef.current++;
       releaseGlbs?.(); // (another line's stage doesn't wait for this one's music)
       if (lineStartSignal?.current.onStart === beginLine) lineStartSignal.current.onStart = null;
       if (closingRef?.current === playClosing) closingRef.current = null;

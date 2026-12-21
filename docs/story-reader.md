@@ -190,6 +190,13 @@ the clips that play once and then round `@l` (`AdvCharaMotionBaseLayer.CurrentSt
 before the message is caught mid-transition from the motion before (`CreateTransitionMotionState`). The reader
 does that seek for a part's first line (`StoryMotionStart.elapsedSec`, the snapshot's `motionElapsedSec`; see
 "Story script commands", the opening); a jump to a later line still starts a motion from an earlier line at `@l`.
+**Returning to a line restores its pose immediately** (2026-12-21): Prev, a script-list jump or the progress slider
+reapplies every snapshot motion, even the same command already playing. `StoryMotionStart.jump` discards the old
+blend, pending `@o` and outgoing sound timeline; the mixer evaluates the destination pose before the stage gate
+releases, and the cloth resets from that pose. In 103 Episode 15 Part 2, returning from line 9 to line 8 after Kaho
+and Kozue run away now places both in their restored poses on the first ready frame. Each motion request has a
+sequence and the line's navigation generation, so an older load (including A → B → A) cannot overwrite a newer
+restore. Forward playback still blends for 0.5 s, and the existing start-state and time selection are unchanged.
 **A tap is that skip too** (2026-12-18, #182): `StoryUIWindow.OnClickMessageArea` → `SkipLine` →
 `StorySystem.SetSkipLine` (5.1.0 RVA 0x4169098) runs the commands up to the next message in skip mode
 (`StoryCore.Execute`), then always calls `StorySystem.SetMotionImmediately(ProgramCount, isBackward)` (0x4169410), which
