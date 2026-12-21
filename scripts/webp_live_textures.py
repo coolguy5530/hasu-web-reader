@@ -8,14 +8,16 @@ files, 41.0 -> 26.1 MB), and the JSON that names them (`live/<id>/{dmx,renderers
 The exporters write WebP themselves since (glb_webp_textures.save_webp); the viewers build the effects', stage-fx and
 crowd names with `.webp` (timelineEffects.ts, audience.ts). The PNGs stay in the bucket for pages and JSON from before.
 
-    uv run scripts/webp_live_textures.py <stage dir> [--dry-run]
+    uv run scripts/webp_live_textures.py <stage dir> [--dry-run | --upload]
 
-Writes into <stage dir> the bucket's layout (`live/…`) with only the new and changed files, for
-`gcloud storage cp -r <stage dir>/live gs://hasu-archive-assets/ --gzip-local=json --cache-control=…` and for the store.
-A file is converted only if the store's copy is the bucket's (a PNG by MD5; a JSON, stored gzip-encoded, by the CRC-32
-and length in its last 8 bytes): a stale store must never overwrite a newer export. That holds when it runs, so upload
-right after, and run it again (`--dry-run`) if anything else may have been uploaded meanwhile: on 2026-12-21 a session's
-upload landed between this check and the upload an hour later (it touched no file this writes, by luck).
+Writes into <stage dir> the bucket's layout (`live/…`) with only the new and changed files (copy them into the store
+afterwards). A file is converted only if the store's copy is the bucket's (a PNG by MD5; a JSON, stored gzip-encoded, by
+the CRC-32 and length in its last 8 bytes): a stale store must never overwrite a newer export. With `--upload` it uploads
+them too, on conditions that keep that true however long it takes: a JSON only if the bucket's is still the generation
+it checked (`--if-generation-match`), a WebP only if there's none yet (`--no-clobber`). (On 2026-12-21 the first run
+uploaded an hour after checking, by hand, and a session's upload landed in between; it touched no file this writes.) A
+texture WebP wouldn't make smaller, or that isn't a plain 8-bit PNG (glb_webp_textures.to_webp), stays PNG: the JSON keeps
+naming it, and the viewers fall back to `.png` for the textures they name themselves.
 """
 
 from __future__ import annotations
@@ -33,10 +35,9 @@ import urllib.request
 import zlib
 from pathlib import Path
 
-from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from glb_webp_textures import save_webp  # noqa: E402
+from glb_webp_textures import to_webp  # noqa: E402
 
 BUCKET = "hasu-archive-assets"
 REPO = Path(__file__).resolve().parent.parent
@@ -51,7 +52,7 @@ def store_root() -> Path:
 
 def listing() -> list[dict]:
     out = subprocess.run(["gcloud", "storage", "objects", "list", f"gs://{BUCKET}/live/**",
-                          "--format=json(name,md5_hash,content_encoding)"], capture_output=True, text=True, check=True)
+                          "--format=json(name,md5_hash,content_encoding,generation)"], capture_output=True, text=True, check=True)
     return json.loads(out.stdout or "[]")
 
 
@@ -68,6 +69,7 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("stage")
     ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument("--upload", action="store_true", help="upload what it wrote, on the conditions above")
     a = ap.parse_args()
     store, out = store_root(), Path(a.stage)
     objs = listing()
@@ -82,15 +84,19 @@ def main() -> None:
         if b is None or o.get("content_encoding") or base64.b64encode(hashlib.md5(b).digest()).decode() != o["md5_hash"]:
             stale.append(o["name"])
             continue
+        webp = to_webp(b)  # (pixels compared; None: stays PNG)
+        if webp is None:
+            continue
         dst = out / o["name"][:-4]
         dst = dst.with_name(dst.name + ".webp")
         if not a.dry_run:
             dst.parent.mkdir(parents=True, exist_ok=True)
-            save_webp(Image.open(f), dst)
-            raw_webp += dst.stat().st_size
+            dst.write_bytes(webp)
         raw_png += len(b)
+        raw_webp += len(webp)
         converted.add(o["name"])
     rewritten = 0
+    checked_gen: dict[str, str] = {}  # a rewritten JSON -> the bucket generation it was checked at
     for o in jsons:
         f = store / o["name"]
         if not f.exists():
@@ -108,6 +114,7 @@ def main() -> None:
         if new == text:
             continue
         rewritten += 1
+        checked_gen[o["name"]] = o["generation"]
         if not a.dry_run:
             (out / o["name"]).parent.mkdir(parents=True, exist_ok=True)
             (out / o["name"]).write_text(new, encoding="utf-8")
@@ -115,7 +122,29 @@ def main() -> None:
           f"rewritten, {len(stale)} left alone (not the bucket's in the store)")
     for s in stale[:20]:
         print(f"  {s}", file=sys.stderr)
+    if a.upload and not a.dry_run:
+        upload(out, checked_gen)
     if stale:
+        sys.exit(1)
+
+
+def upload(out: Path, checked_gen: dict[str, str]) -> None:
+    """The WebPs where there are none yet, then each JSON only if the bucket's is still the generation checked."""
+    cache = "--cache-control=public, max-age=604800"
+    webps = sorted(out.rglob("*.webp"))
+    for folder in sorted({p.parent for p in webps}):
+        files = [str(p) for p in webps if p.parent == folder]
+        subprocess.run(["gcloud", "storage", "cp", "--no-clobber", cache, *files,
+                        f"gs://{BUCKET}/{folder.relative_to(out).as_posix()}/"], check=True, capture_output=True)
+    refused = []
+    for name, gen in sorted(checked_gen.items()):
+        r = subprocess.run(["gcloud", "storage", "cp", f"--if-generation-match={gen}", "--gzip-local=json", cache,
+                            str(out / name), f"gs://{BUCKET}/{name}"], capture_output=True, text=True)
+        if r.returncode:
+            refused.append(name)
+    print(f"uploaded {len(webps)} WebP (none replaced), {len(checked_gen) - len(refused)} JSON; refused (changed in the "
+          f"bucket since the check, run again): {refused}")
+    if refused:
         sys.exit(1)
 
 

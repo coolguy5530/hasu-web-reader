@@ -344,7 +344,14 @@ export class Audience {
     const tex = (m: AudienceMaterialJson, slot: string) => {
       const name = m.textures[slot];
       if (!name) return null;
-      const t = this.loader.load(`${this.textureBase}/${name}.webp`, () => this.onLoad()); // (lossless WebP since 2026-12-21; PNG before)
+      // (lossless WebP since 2026-12-21; a crowd exported before has only the PNG, tried when the .webp isn't there)
+      const t = this.loader.load(`${this.textureBase}/${name}.webp`, () => this.onLoad(), undefined, () => {
+        this.loader.load(`${this.textureBase}/${name}.png`, (png) => {
+          t.image = png.image;
+          t.needsUpdate = true;
+          this.onLoad();
+        });
+      });
       t.flipY = false; // glTF-convention UVs, like the venue's
       t.colorSpace = THREE.NoColorSpace; // gamma-space project: sampled as stored
       return t;

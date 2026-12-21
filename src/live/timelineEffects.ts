@@ -347,9 +347,17 @@ export class TimelineEffects {
 export function cachedTexture(cache: Map<string, THREE.Texture>, loader: THREE.TextureLoader, url: string, name: string, onLoad: () => void): THREE.Texture {
   let t = cache.get(name);
   if (!t) {
-    t = loader.load(url, () => onLoad());
-    t.colorSpace = THREE.NoColorSpace;
-    cache.set(name, t);
+    const tex: THREE.Texture = loader.load(url, () => onLoad(), undefined, () => {
+      // (no .webp: a live exported before 2026-12-21, whose textures are only PNG; the same name as .png)
+      if (!url.endsWith(".webp")) return;
+      loader.load(`${url.slice(0, -5)}.png`, (png) => {
+        tex.image = png.image;
+        tex.needsUpdate = true;
+        onLoad();
+      });
+    });
+    tex.colorSpace = THREE.NoColorSpace;
+    cache.set(name, (t = tex));
   }
   return t;
 }
