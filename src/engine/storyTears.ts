@@ -391,15 +391,34 @@ export class StoryTears {
     return true;
   }
 
+  /**
+   * A jump in the reader (the line's levels kept, so no restart) may have moved her: the emitters take their new place
+   * without a velocity, as if they'd always been there (the game plays in order and never jumps).
+   */
+  jumped() {
+    this.snapEmitters = true;
+  }
+
+  private snapEmitters = false;
+
   private updateParticles(dt: number, visible: boolean) {
+    const snap = this.snapEmitters;
+    this.snapEmitters = false;
+    let posed = false;
     for (const p of this.particles) {
       const on = visible && this.activeInHierarchy(p.node);
+      if ((on && !p.wasOn) || (on && p.sim)) {
+        // the emitters' world matrices, once a frame (they share the face's chain of parents)
+        if (!posed) this.root.updateWorldMatrix(true, true);
+        posed = true;
+      }
       if (on && !p.wasOn) this.startParticles(p);
       if (!on && p.wasOn) this.stopParticles(p);
       p.wasOn = on;
       if (!p.sim) continue;
       // World space: each step places new particles at the emitter's pose then (from last frame's to this one's) and
       // gives Inherit Velocity the emitter's velocity over the frame
+      if (snap) this.emitterPose(p);
       const p0 = p.pos, q0 = this.tmpQ0.copy(p.rot);
       const p1 = this.emitterPose(p);
       const vel: [number, number, number] = dt > 0 ? [(p1[0] - p0[0]) / dt, (p1[1] - p0[1]) / dt, (p1[2] - p0[2]) / dt] : [0, 0, 0];
@@ -415,9 +434,11 @@ export class StoryTears {
     }
   }
 
-  /** The emitter's world pose now, in Unity's space (the stage's world, x mirrored like the GLBs), kept on the slot. */
+  /**
+   * The emitter's world pose now (its matrixWorld, brought up to date by updateParticles), in Unity's space (the
+   * stage's world, x mirrored like the GLBs), kept on the slot.
+   */
   private emitterPose(p: ParticleSlot): [number, number, number] {
-    p.node.updateWorldMatrix(true, false);
     p.node.matrixWorld.decompose(this.tmpP, this.tmpQ, this.tmpS);
     p.pos = [-this.tmpP.x, this.tmpP.y, this.tmpP.z];
     p.rot.set(this.tmpQ.x, -this.tmpQ.y, -this.tmpQ.z, this.tmpQ.w);

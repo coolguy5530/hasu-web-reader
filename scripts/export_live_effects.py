@@ -58,7 +58,7 @@ from export_live_lighting import STAND_IN_HELP, TimelineReader, stand_in, stand_
 
 # ParticleSystem modules the viewer plays; any other enabled one is reported
 PORTED = {"InitialModule", "EmissionModule", "ShapeModule", "VelocityModule", "ClampVelocityModule", "ForceModule",
-          "ColorModule", "SizeModule", "RotationModule", "UVModule", "NoiseModule", "InheritVelocityModule"}
+          "ColorModule", "SizeModule", "RotationModule", "UVModule", "NoiseModule"}
 
 
 def r6(x: float) -> float:
@@ -422,12 +422,10 @@ def system(pf: Prefab, tp: int, ps, r, windows: list, textures: dict, meshes: di
                         "mulSize": bool(lv.get("multiplyDragByParticleSize")),
                         "mulVel": bool(lv.get("multiplyDragByParticleVelocity"))}
     iv = d.get("InheritVelocityModule", {})
-    # Unity's docs: it acts only in World space; particles.ts ports Current mode (the tears' chin splashes, #125)
-    if iv.get("enabled") and d["moveWithTransform"] == 1:
-        if iv["m_Mode"] == 1:
-            out["inherit"] = {"mode": 1, "curve": mm(iv["m_Curve"])}
-        else:
-            out["unported_inherit"] = "inherit velocity: Initial mode"
+    # Unity's docs: it acts only in World space. particles.ts ports Current mode for the World sims that move (the
+    # story's tears, #125: export_tears.py takes it off their unported list); it stays listed for everyone else
+    if iv.get("enabled") and d["moveWithTransform"] == 1 and iv["m_Mode"] == 1:
+        out["inherit"] = {"mode": 1, "curve": mm(iv["m_Curve"])}
     f = d["ForceModule"]
     if f["enabled"]:
         out["force"] = {"x": mm(f["x"]), "y": mm(f["y"]), "z": mm(f["z"]), "world": bool(f["inWorldSpace"]),
@@ -465,7 +463,7 @@ def system(pf: Prefab, tp: int, ps, r, windows: list, textures: dict, meshes: di
             out["renderer"]["mesh"] = name
     unported = [k for k, m in d.items() if isinstance(m, dict) and m.get("enabled") in (1, True) and k not in PORTED]
     unported += out["material"].pop("unported", []) if out["material"] else []
-    for k in ("unported_shape", "unported_noise", "unported_inherit"):
+    for k in ("unported_shape", "unported_noise"):
         if k in out:
             unported.append(out.pop(k))
     # renderer settings the viewer doesn't apply

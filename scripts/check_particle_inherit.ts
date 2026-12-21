@@ -10,7 +10,7 @@ import { readFileSync } from "node:fs";
 import { STEP, SystemSim, type SystemJson } from "../src/live/particles";
 
 type V3 = [number, number, number];
-interface Frame { s: number; t: number; root: V3; emitter: V3; p: { pos: V3; vel: V3; anim: V3; total: V3 }[] }
+interface Frame { s: number; t: number; root: V3; emitter: V3; p: { seed: number; pos: V3; vel: V3; anim: V3; total: V3 }[] }
 
 const [jsonPath, probeDir] = process.argv.slice(2);
 const tears = JSON.parse(readFileSync(jsonPath, "utf8"));
@@ -25,13 +25,14 @@ function run(mult: number | null, limit: boolean, path: Frame[], dt: number) {
   sys.pos = path[0].emitter.map((x, k) => x - path[0].root[k]) as V3;
   const sim = new SystemSim(sys, 7, true);
   let prev = sys.pos;
-  const out: { pos: V3; anim: V3; total: V3 }[][] = [];
+  const out: { seed: number; pos: V3; anim: V3; total: V3 }[][] = [];
+  const ids = new Map<object, number>();
   for (const f of path) {
     const vel: V3 = [(f.emitter[0] - prev[0]) / dt, (f.emitter[1] - prev[1]) / dt, (f.emitter[2] - prev[2]) / dt];
     sim.setEmitter(f.emitter, [0, 0, 0, 1], vel);
     sim.step(dt);
     prev = f.emitter;
-    out.push(sim.particles.map((p) => ({ pos: [...p.pos] as V3, anim: [...p.anim] as V3, total: [...p.total] as V3 })));
+    out.push(sim.particles.map((p) => ({ seed: ids.get(p) ?? ids.set(p, ids.size).size - 1, pos: [...p.pos] as V3, anim: [...p.anim] as V3, total: [...p.total] as V3 })));
   }
   return out;
 }
@@ -73,15 +74,19 @@ for (const [on, off, mult, dt] of [
 
 // the speed limit counts the inherited velocity: a particle's first limited speed is m + (|own + inherited| - m) x keep,
 // with m its limit (its settled speed at 0.5 s), own its velocity without the module, keep (1 - dampen)^(30 dt)
-function limitRule(label: string, big: { anim: V3; total: V3 }[][], free: { total: V3 }[][]) {
+function limitRule(label: string, big: { seed: number; anim: V3; total: V3 }[][], free: { seed: number; total: V3 }[][]) {
   const keep = Math.pow(1 - base.limit.dampen, STEP * 30);
-  let worst = 0;
-  big[0].forEach((p, i) => {
-    const m = len(big[29][i]?.total ?? [NaN, 0, 0]), f = free[0][i].total;
-    const pre = len([f[0] + p.anim[0], f[1] + p.anim[1], f[2] + p.anim[2]]);
-    if (Number.isFinite(m)) worst = Math.max(worst, Math.abs(m + (pre - m) * keep - len(p.total)));
-  });
-  check(label, worst < 0.02, `first limited speed off the rule by ${worst.toFixed(4)} at most`);
+  let worst = 0, n = 0;
+  // the same particle at each step (the list closes up as they die): Unity's by its random seed, ours by identity
+  for (const p of big[0]) {
+    const late = big[29].find((q) => q.seed === p.seed), f = free[0].find((q) => q.seed === p.seed);
+    if (!late || !f) continue;
+    const m = len(late.total);
+    const pre = len([f.total[0] + p.anim[0], f.total[1] + p.anim[1], f.total[2] + p.anim[2]]);
+    worst = Math.max(worst, Math.abs(m + (pre - m) * keep - len(p.total)));
+    n++;
+  }
+  check(label, n > 0 && worst < 0.02, `first limited speed off the rule by ${worst.toFixed(4)} at most (${n} particles)`);
 }
 const Ub = frames("big_lin");
 limitRule("Unity big_lin", Ub.map((f) => f.p), frames("offnolim_lin").map((f) => f.p));

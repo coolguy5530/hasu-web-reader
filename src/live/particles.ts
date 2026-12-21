@@ -269,7 +269,7 @@ export class SystemSim {
    * World simulation space (the story's tears): the particles live in Unity world coordinates where they were born;
    * the emitter's pose now (setEmitter) places the new ones, turns its local-space vectors, and its velocity feeds
    * Inherit Velocity. The Velocity module's orbit and radial aren't placed on the moving emitter (no World system
-   * uses them).
+   * uses them). The live viewer's World systems (stage 38's snow) still run as Local, on emitters that don't move.
    */
   private emitter: { pos: V3; R: number[]; vel: V3 } | null = null;
 
@@ -297,7 +297,7 @@ export class SystemSim {
         this.triCdf[i] = acc;
       }
     }
-    this.scaleMag = Math.abs(s[0]);
+    this.scaleMag = Math.abs(sys.scale[0]);
     this.rand = rng(seed);
     this.reset();
   }
@@ -522,7 +522,8 @@ export class SystemSim {
     let fx = 0, fy = 0, fz = 0;
     if (s.force) {
       const f = s.force;
-      const v = f.perFrame || !(constant(f.x) && constant(f.y) && constant(f.z))
+      // (a World system's local-space force turns with the emitter as it is now)
+      const v = f.perFrame || !(constant(f.x) && constant(f.y) && constant(f.z)) || (this.emitter && !f.world)
         ? this.toLocal([mm(f.x, a, f.perFrame ? this.rand() : p.r[6]), mm(f.y, a, f.perFrame ? this.rand() : p.r[7]), mm(f.z, a, f.perFrame ? this.rand() : p.r[8])], f.world)
         : p.force;
       fx = v[0]; fy = v[1]; fz = v[2];
@@ -556,7 +557,8 @@ export class SystemSim {
     if (iv?.mode === 1 && this.emitter) {
       // Inherit Velocity, Current: the emitter's velocity this step × the curve, animated velocity (gone the step the
       // emitter stops) that the speed limit counts in the total (Unity 2022.3, the tears' chin splash moved on a path)
-      const k = mm(iv.curve, a, p.r[0]), ev = this.emitter.vel;
+      // its own random, decorrelated from the velocity module's slot it's derived from (as the noise module's)
+      const k = mm(iv.curve, a, frac(p.r[0] * 15485.863)), ev = this.emitter.vel;
       ax += ev[0] * k; ay += ev[1] * k; az += ev[2] * k;
     }
     let tx = p.vel[0] + ax + ox, ty = p.vel[1] + ay + oy, tz = p.vel[2] + az + oz;
