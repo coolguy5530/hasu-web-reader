@@ -17,8 +17,11 @@ export function ownPicture(): string | null {
   }
 }
 
-/** A picture file as the own background (a data URL), kept in the browser where it fits (else for this visit only). */
-export async function keepOwnPicture(file: File): Promise<string> {
+/**
+ * A picture file as the own background (a data URL), kept in the browser where it fits (`kept`; else for this visit
+ * only). Rejects where the browser can't open the file.
+ */
+export async function keepOwnPicture(file: File): Promise<{ url: string; kept: boolean }> {
   const img = await createImageBitmap(file); // turned as its EXIF says (a phone's photo)
   const k = Math.min(1, MAX_SIDE / Math.max(img.width, img.height));
   const canvas = document.createElement("canvas");
@@ -29,8 +32,8 @@ export async function keepOwnPicture(file: File): Promise<string> {
   const url = canvas.toDataURL("image/jpeg", 0.9);
   try {
     localStorage.setItem(KEY, url);
+    return { url, kept: true };
   } catch {
-    // the browser's store is full: it stays for this visit
+    return { url, kept: false }; // the browser's store is full: it stays for this visit
   }
-  return url;
 }

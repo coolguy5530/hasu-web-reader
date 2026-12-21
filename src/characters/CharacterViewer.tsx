@@ -23,6 +23,7 @@ import { buildLink, parseLink, type LinkState, type OtherMember } from "./link";
 import { ROOMS, storySetLinkId } from "./room";
 import { STORY_SETS } from "./storySets";
 import { OWN_BACKGROUND, keepOwnPicture, ownPicture } from "./ownPicture";
+import { countBackground, countFail, countOwnUpload } from "./viewerReport";
 import type { StoryIndex, StoryIndexSeries } from "../types/storyIndex";
 import { MAX_SCENES, forgetLastScene, keepLastScene, lastScene, savedScenes, storeScenes, type SavedScene } from "./scenes";
 
@@ -446,6 +447,7 @@ export default function CharacterViewer() {
     s.onMotionFailed = () => setToast("Couldn't load this motion");
     s.onAbsent = (away) => away && setToast("She's not on stage here");
     s.onPick = (id) => selectRef.current(id);
+    s.onBackgroundFailed = (own) => countFail(own ? "ownOpen" : "background");
     s.onMoveTap = () => {
       setToast(MOVE_HINT);
       setMoveMode(true);
@@ -681,6 +683,7 @@ export default function CharacterViewer() {
       if (!live) return;
       setRoomLoading(null);
       if (!ok && room) {
+        countFail("room");
         setToast("Couldn't load this room");
         setRoom(null);
       }
@@ -1112,7 +1115,11 @@ export default function CharacterViewer() {
             {panel === "view" && (
               <ViewPanel
                 framing={framing} fov={fov} background={background} floorGrid={floorGrid} floor={floor}
-                room={room} roomLoading={roomLoading} onRoom={setRoom}
+                room={room} roomLoading={roomLoading}
+                onRoom={(id) => {
+                  if (id) countBackground("room");
+                  setRoom(id);
+                }}
                 onMatchPicture={background && background !== TRANSPARENT_BACKGROUND ? () => {
                   setMatching({ floor, fov });
                   setPanel(null);
@@ -1120,18 +1127,25 @@ export default function CharacterViewer() {
                 } : undefined}
                 onFrame={frame} onFov={applyFov} onReset={resetView} onFloor={setFloor}
                 onBackground={(id) => {
+                  countBackground(id === null ? "none" : id === TRANSPARENT_BACKGROUND ? "transparent" : id === OWN_BACKGROUND ? "own" : "story");
                   setRoom(null);
                   setBackground(id);
                 }}
                 own={own}
                 onOwnPicture={(file) => {
+                  countOwnUpload();
                   keepOwnPicture(file).then(
-                    (url) => {
+                    ({ url, kept }) => {
+                      if (!kept) countFail("ownStore");
+                      countBackground("own");
                       setOwn(url);
                       setRoom(null);
                       setBackground(OWN_BACKGROUND);
                     },
-                    () => setToast("Couldn't open that picture"),
+                    () => {
+                      countFail("ownOpen");
+                      setToast("Couldn't open that picture");
+                    },
                   );
                 }}
                 onFloorGrid={setFloorGrid}

@@ -6,6 +6,7 @@ import { assetUrl } from "../remoteAssets";
 import { prepareRawProp, releaseGlbBinary } from "../engine/storyItems";
 import { STORY_SETS, type StorySet } from "./storySets";
 import { loadStoryPropLighting } from "../engine/storyPropLighting";
+import { acceleratedRaycast, computeBoundsTree, disposeBoundsTree } from "three-mesh-bvh";
 
 /**
  * The With×MEETS rooms a member can stand in: the masterdata's livelocations (name as the game has it) whose scene is
@@ -68,9 +69,11 @@ export async function loadStorySet(loader: GLTFLoader, set: StorySet): Promise<T
   }
   // her feet on the set's floor: the story's characters stand at heights that vary from set to set (the club rooms'
   // 0 to 25 cm under their floor, the dorm corridors' up to 30 cm over it), so the set goes up or down to the floor
-  // under her spot; where there's none (she'd stand outside the room's open side, over a bed or a table, in mid-air)
-  // it moves her to the nearest open floor instead (2026-12-20)
-  const spot = floorSpot(gltf.scene);
+  // under her spot; where there's none (she'd stand outside the room's open side, over a bed or a table, in mid-air),
+  // or the front camera wouldn't see her whole (behind a table, a counter, a railing, a curtain), it moves her to the
+  // nearest open floor where it does (2026-12-20). A set with a starting view of its own was picked by eye: its spot
+  // stays wherever it has a floor.
+  const spot = floorSpot(gltf.scene, !set.view);
   if (!spot) throw new Error(`no floor to stand on in ${set.id}`);
   for (const root of gltf.scene.children) root.position.sub(spot);
   // a clearer starting view (`view`): the set turned about her, as the camera walking round her
@@ -83,22 +86,25 @@ export async function loadStorySet(loader: GLTFLoader, set: StorySet): Promise<T
 const FLOOR_SNAP = 0.31;
 /**
  * The search for open floor where there's none at her spot (m): how far from it, the grid's step, the room over a
- * floor spot that has to be clear (about her height), how far in front of her the view to her chest has to be clear
- * (not behind a door or a wall from the camera, which frames a full shot from about 10 m) and how much floor a set
- * needs for one (m²).
+ * floor spot that has to be clear (about her height) and how much floor a set needs for one (m²).
  */
-const FLOOR_SEARCH = { radius: 4, step: 0.25, headroom: 1.7, view: 8, area: 1 };
+const FLOOR_SEARCH = { radius: 4, step: 0.25, headroom: 1.7, area: 1 };
+/**
+ * How the front camera's view of her is judged: from where a full shot puts it (about 10 m in front, 1.5 m up), rays
+ * to a grid of points over her body (cols x rows over width x height, m); she's seen when at least `shows` of them
+ * meet nothing on the way (walls seen from behind, which aren't drawn, aren't met either).
+ */
+const VIEW = { distance: 10, eye: 1.5, cols: 7, rows: 32, width: 0.5, height: 1.6, shows: 0.95 };
 
 const DOWN = new THREE.Vector3(0, -1, 0);
 const UP = new THREE.Vector3(0, 1, 0);
-const BACK = new THREE.Vector3(0, 0, -1);
 
 /**
  * Where she stands in a set (its offset from her spot, the origin): the floor straight under or over her feet within
- * FLOOR_SNAP, the nearest to them; else the nearest open floor within FLOOR_SEARCH.radius (findFloor). null where
+ * FLOOR_SNAP, the nearest to them; else the nearest open floor within FLOOR_SEARCH.radius (openFloor). null where
  * the set has no floor (a few wall pieces).
  */
-function floorSpot(scene: THREE.Object3D): THREE.Vector3 | null {
+function floorSpot(scene: THREE.Object3D, checkView: boolean): THREE.Vector3 | null {
   scene.updateMatrixWorld(true);
   const shown = (o: THREE.Object3D | null): boolean => !o || (o.visible && shown(o.parent));
   const meshes: THREE.Object3D[] = [];
@@ -107,6 +113,25 @@ function floorSpot(scene: THREE.Object3D): THREE.Vector3 | null {
     const first = Array.isArray(m) ? m[0] : m;
     if (first && first.visible && first.opacity > 0 && first.colorWrite && shown(o)) meshes.push(o);
   });
+  // a bounding volume tree per mesh for the rays (three-mesh-bvh), freed once she's placed
+  const trees = new Set<THREE.BufferGeometry>();
+  for (const o of meshes) {
+    const m = o as THREE.Mesh;
+    if (!m.geometry.boundsTree) {
+      computeBoundsTree.call(m.geometry);
+      trees.add(m.geometry);
+    }
+    m.raycast = acceleratedRaycast;
+  }
+  try {
+    return placeOn(meshes, checkView);
+  } finally {
+    for (const o of meshes) delete (o as { raycast?: unknown }).raycast; // back to Mesh.prototype's
+    for (const g of trees) disposeBoundsTree.call(g);
+  }
+}
+
+function placeOn(meshes: THREE.Object3D[], checkView: boolean): THREE.Vector3 | null {
   const caster = new THREE.Raycaster();
   const normal = new THREE.Vector3();
   /** The heights of the level surfaces a ray meets, in order (a floor drawn from both sides may face either way). */
@@ -121,29 +146,42 @@ function floorSpot(scene: THREE.Object3D): THREE.Vector3 | null {
   for (const y of levels(new THREE.Vector3(0, FLOOR_SNAP + 0.01, 0), DOWN, 2 * FLOOR_SNAP + 0.02)) {
     if (near === null || Math.abs(y) < Math.abs(near)) near = y;
   }
-  const blocked = (from: THREE.Vector3, dir: THREE.Vector3, far: number) => {
-    caster.set(from, dir);
-    caster.far = far;
-    return caster.intersectObjects(meshes, false).length > 0;
+  /** Whether the front camera sees her whole, standing at `p` (VIEW). */
+  const seen = (p: THREE.Vector3) => {
+    const eye = new THREE.Vector3(p.x, p.y + VIEW.eye, p.z + VIEW.distance);
+    const dir = new THREE.Vector3();
+    let clear = 0;
+    for (let i = 0; i < VIEW.cols; i++) {
+      for (let j = 0; j < VIEW.rows; j++) {
+        const q = new THREE.Vector3(p.x + (i / (VIEW.cols - 1) - 0.5) * VIEW.width, p.y + 0.05 + (j / (VIEW.rows - 1)) * (VIEW.height - 0.05), p.z);
+        const far = dir.subVectors(q, eye).length();
+        caster.set(eye, dir.normalize());
+        caster.far = far - 0.15;
+        caster.firstHitOnly = true;
+        if (!caster.intersectObjects(meshes, false).length) clear++;
+        caster.firstHitOnly = false;
+      }
+    }
+    return clear >= VIEW.shows * VIEW.cols * VIEW.rows;
   };
-  return near !== null ? new THREE.Vector3(0, near, 0) : findFloor(meshes, levels, blocked);
+  const here = near !== null ? new THREE.Vector3(0, near, 0) : null;
+  if (here && (!checkView || seen(here))) return here;
+  // the nearest open floor she's seen whole at, else the nearest (the bath's deck, seen over its rail)
+  const open = openFloor(meshes, levels);
+  return (checkView ? open.find(seen) : undefined) ?? open[0] ?? here;
 }
 
 /**
- * The nearest open floor to her spot: on a grid within FLOOR_SEARCH.radius, each column's floor is the lowest level
- * surface with nothing over it for FLOOR_SEARCH.headroom (not a table top under a shelf, nor under the table); the
- * room's floor is the height most columns have, and she goes to the nearest column at it whose neighbours are too,
- * seen from the front view (+z).
+ * The open floor round her spot, nearest first: on a grid within FLOOR_SEARCH.radius, each column's floor is the
+ * lowest level surface with nothing over it for FLOOR_SEARCH.headroom (not a table top under a shelf, nor under the
+ * table); the room's floor is the height most columns have, and the open spots are the columns at it whose
+ * neighbours are too. None where the set has too little floor.
  */
-function findFloor(
-  meshes: THREE.Object3D[],
-  levels: (from: THREE.Vector3, dir: THREE.Vector3, far: number) => number[],
-  blocked: (from: THREE.Vector3, dir: THREE.Vector3, far: number) => boolean,
-): THREE.Vector3 | null {
+function openFloor(meshes: THREE.Object3D[], levels: (from: THREE.Vector3, dir: THREE.Vector3, far: number) => number[]): THREE.Vector3[] {
   const box = new THREE.Box3();
   for (const m of meshes) box.expandByObject(m);
-  if (box.isEmpty()) return null;
-  const { radius, step, headroom, view, area } = FLOOR_SEARCH;
+  if (box.isEmpty()) return [];
+  const { radius, step, headroom, area } = FLOOR_SEARCH;
   const n = Math.ceil(radius / step);
   const top = box.max.y + 0.1, depth = top - box.min.y + 0.1;
   const floorAt = new Map<string, number>();
@@ -163,22 +201,19 @@ function findFloor(
   }
   let bin = 0, most = 0;
   for (const [b, c] of count) if (c > most) [bin, most] = [b, c];
-  if (most * step * step < area) return null;
+  if (most * step * step < area) return [];
   const isFloor = (i: number, j: number) => {
     const y = floorAt.get(`${i},${j}`);
     return y !== undefined && Math.abs(y - bin * 0.02) <= 0.02;
   };
-  let best: THREE.Vector3 | null = null;
+  const open: THREE.Vector3[] = [];
   for (const [key, y] of floorAt) {
     const [i, j] = key.split(",").map(Number);
     if (!isFloor(i, j)) continue;
     if (![-1, 0, 1].every((di) => [-1, 0, 1].every((dj) => isFloor(i + di, j + dj)))) continue;
-    const p = new THREE.Vector3(i * step, y, j * step);
-    if (best && Math.hypot(p.x, p.z) >= Math.hypot(best.x, best.z)) continue;
-    // looking the camera's way (a wall's back, which isn't drawn, isn't met either)
-    if (!blocked(new THREE.Vector3(p.x, y + 1.2, p.z + view), BACK, view - 0.3)) best = p;
+    open.push(new THREE.Vector3(i * step, y, j * step));
   }
-  return best;
+  return open.sort((a, b) => Math.hypot(a.x, a.z) - Math.hypot(b.x, b.z));
 }
 
 /**
