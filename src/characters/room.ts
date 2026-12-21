@@ -90,11 +90,13 @@ const FLOOR_SNAP = 0.31;
  */
 const FLOOR_SEARCH = { radius: 4, step: 0.25, headroom: 1.7, area: 1 };
 /**
- * How the front camera's view of her is judged: from where a full shot puts it (about 10 m in front, 1.5 m up), rays
- * to a grid of points over her body (cols x rows over width x height, m); she's seen when at least `shows` of them
- * meet nothing on the way (walls seen from behind, which aren't drawn, aren't met either).
+ * How the front camera's view of her is judged: from where a full shot puts it (`eyes`: m in front and up; about 4.5 m
+ * on a desktop window, 10 m on a phone's tall screen), rays to a grid of points over the middle of her body (cols x
+ * rows over width x height, m); she's seen when from each at least `shows` of them meet nothing on the way (walls seen
+ * from behind, which aren't drawn, aren't met either). They run to 2 cm short of her middle: a cabinet whose front is
+ * 12 cm before it (she stood inside its footprint in Rurino's room, 251) hides her.
  */
-const VIEW = { distance: 10, eye: 1.5, cols: 7, rows: 32, width: 0.5, height: 1.6, shows: 0.95 };
+const VIEW = { eyes: [[4.5, 1.2], [10, 1.5]], cols: 7, rows: 32, width: 0.5, height: 1.6, shows: 0.95 };
 
 const DOWN = new THREE.Vector3(0, -1, 0);
 const UP = new THREE.Vector3(0, 1, 0);
@@ -147,8 +149,8 @@ function placeOn(meshes: THREE.Object3D[], checkView: boolean): THREE.Vector3 | 
     if (near === null || Math.abs(y) < Math.abs(near)) near = y;
   }
   /** Whether the front camera sees her whole, standing at `p` (VIEW). */
-  const seen = (p: THREE.Vector3) => {
-    const eye = new THREE.Vector3(p.x, p.y + VIEW.eye, p.z + VIEW.distance);
+  const seen = (p: THREE.Vector3) => VIEW.eyes.every(([distance, up]) => {
+    const eye = new THREE.Vector3(p.x, p.y + up, p.z + distance);
     const dir = new THREE.Vector3();
     let clear = 0;
     for (let i = 0; i < VIEW.cols; i++) {
@@ -156,14 +158,14 @@ function placeOn(meshes: THREE.Object3D[], checkView: boolean): THREE.Vector3 | 
         const q = new THREE.Vector3(p.x + (i / (VIEW.cols - 1) - 0.5) * VIEW.width, p.y + 0.05 + (j / (VIEW.rows - 1)) * (VIEW.height - 0.05), p.z);
         const far = dir.subVectors(q, eye).length();
         caster.set(eye, dir.normalize());
-        caster.far = far - 0.15;
+        caster.far = far - 0.02;
         caster.firstHitOnly = true;
         if (!caster.intersectObjects(meshes, false).length) clear++;
         caster.firstHitOnly = false;
       }
     }
     return clear >= VIEW.shows * VIEW.cols * VIEW.rows;
-  };
+  });
   const here = near !== null ? new THREE.Vector3(0, near, 0) : null;
   if (here && (!checkView || seen(here))) return here;
   // the nearest open floor she's seen whole at, else the nearest (the bath's deck, seen over its rail)

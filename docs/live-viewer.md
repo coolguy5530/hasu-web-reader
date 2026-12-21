@@ -2599,13 +2599,15 @@ copy a link. Linked from the front page's footer.
   user's question, 2026-12-20, whether other sets started oddly: from the front she was 0% visible behind the hall's
   (158) curtain wing, 21% behind the Ishikawa library's glass railing (168), about 68% behind a counter in Kaho's,
   Sayaka's and Megumi's rooms (201, 212, 241), 78–81% behind the club rooms' tables): the first open spot where at
-  least 95% of 7 x 32 rays from where a full shot puts the camera (10 m in front, 1.5 m up) to points over her body
-  meet nothing (they meet walls as the renderer draws them, so a wall seen from behind doesn't count), else the
+  least 95% of 7 x 32 rays from where a full shot puts the camera (4.5 m in front and 1.2 m up on a desktop window,
+  10 m and 1.5 m on a phone: both have to pass) to points over the middle of her body, ending 2 cm short of it, meet
+  nothing (they meet walls as the renderer draws them, so a wall seen from behind doesn't count), else the
   nearest open spot. The rays run on bounding volume trees (`three-mesh-bvh`, built for the search and freed after):
   without them the search took the hall 10 s. Measured 2026-12-20 on the 77 sets and the 14 With×MEETS rooms, by
-  her pixels in the starting view (painted flat, with and without the room): at least 90% of her shows in 90 of the
-  91, 95% in 85; Rurino's room (251) 87% (a low cabinet over her shins, which the rays miss); the floor at her feet
-  in all 77; each set loading under 0.7 s (local store). The user's word on the spots (2026-12-20): anywhere inside
+  her pixels in the starting view (painted flat, with and without the room): at least 90% of her shows in all 91 at
+  desktop and phone sizes, 95% in 88 and 89 (Rurino's room, 251, had stood her inside a cabinet's footprint, its front
+  12 cm before her middle, until the rays ran that far); the floor at her feet in all 77; each set loading under 0.5 s
+  (local store). The user's word on the spots (2026-12-20): anywhere inside
   the room is fine as long as the floor is right. A set can start from another side of her (`view`,
   `VIEW_TURN` in the generator: the set turned about her): 110 by 135°, where from the story's side a glazed partition
   of the club room's wall stood between the front camera and her (the user's ask, 2026-12-20); its spot isn't moved
