@@ -2062,6 +2062,7 @@ export default function App() {
                 onStageReady={setStageReadyTurn}
                 lineStartSignal={lineStartSignalRef}
                 autoAdvanceRef={autoAdvanceRef}
+                navigationKindRef={navKindRef}
                 onLoadProgress={setStageLoadProgress}
                 playOpening={playOpening}
                 onOpeningChange={handleOpeningChange}
