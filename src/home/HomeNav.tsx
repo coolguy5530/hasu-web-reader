@@ -14,6 +14,9 @@ import { launchersOnThisDay, loadLaunchers } from "./gacha";
  * The menu is the game's HomeMenu window (HeadFootCanvas/Footer/HomeMenu in the client's data.unity3d): スクールアイドル
  * コネクト (the lives), 活動記録 (the story), the gacha button with this day's picture, and the game's eight icon tiles (Collection: the 3D
  * Viewer, which has no slot in the phone's bar), with the game's open and close tweens and MENU's own clips.
+ * In the front page's light mode (src/home/theme.ts; docs/ui.md "Light mode") the bar and the header are the game's white
+ * (`surface`) on its #e7e9ea (`line`), the unchosen icons the _gray twins' #9cacb4, the labels `muted` and `fg` when chosen
+ * (the gradient and #9cacb4 are 2.3:1 and under on white), and the menu is the game's own window and backdrop.
  */
 
 const BASE = import.meta.env.BASE_URL;
@@ -254,7 +257,8 @@ function MenuToggle({
 // ---------------------------------------------------------------------------------------------------------------------
 // The tabs
 
-/** A tab's icon: the game's line icon in its gradient when chosen, else its shape in `muted` (the game's _gray twin) */
+/** A tab's icon: the game's line icon in its gradient when chosen, else its shape in `muted` (the game's _gray twin; in light
+ * mode its own #9cacb4) */
 function TabIcon({ id, on }: { id: HomeTab; on: boolean }) {
   const icon = assetUrl(`${UI}/tab_icon_${id}.png`);
   return on ? (
@@ -262,7 +266,7 @@ function TabIcon({ id, on }: { id: HomeTab; on: boolean }) {
   ) : (
     <span
       aria-hidden
-      className="h-[22px] w-7 bg-muted"
+      className="h-[22px] w-7 bg-muted light:bg-game-gray"
       style={{
         mask: `url(${icon}) center / contain no-repeat`,
         WebkitMask: `url(${icon}) center / contain no-repeat`,
@@ -295,7 +299,7 @@ export function PhoneTabBar({
   return (
     <nav
       aria-label="Sections"
-      className={`fixed inset-x-0 bottom-0 z-40 border-t border-line bg-ink pb-[env(safe-area-inset-bottom)] ${className ?? ""}`}
+      className={`fixed inset-x-0 bottom-0 z-40 border-t border-line bg-ink pb-[env(safe-area-inset-bottom)] light:bg-surface ${className ?? ""}`}
       style={style}
     >
       <div className="relative mx-auto max-w-md" style={{ height: BAR_PX }}>
@@ -319,7 +323,7 @@ export function PhoneTabBar({
               >
                 <TabIcon id={t.id} on={on} />
                 <span
-                  className={`font-poppins text-[10px] font-medium uppercase leading-none tracking-[0.02em] ${on ? "bg-game-grad bg-clip-text text-transparent" : "text-muted"}`}
+                  className={`font-poppins text-[10px] font-medium uppercase leading-none tracking-[0.02em] ${on ? "bg-game-grad bg-clip-text text-transparent light:bg-none light:text-fg" : "text-muted"}`}
                 >
                   {t.label}
                 </span>
@@ -355,7 +359,7 @@ export function WideHeader({
 }) {
   const { list, onKeyDown } = useTabKeys(HOME_TABS, tab, onChange);
   return (
-    <header className={`sticky top-0 z-40 border-b border-line bg-ink ${className ?? ""}`} style={style}>
+    <header className={`sticky top-0 z-40 border-b border-line bg-ink light:bg-surface ${className ?? ""}`} style={style}>
       <div className="mx-auto flex max-w-5xl items-stretch gap-8 px-6" style={{ height: HEADER_PX }}>
         <h1 className="flex shrink-0 items-center text-lg font-medium tracking-tight">Hasunosora Archive</h1>
         <div ref={list} role="tablist" aria-label="Sections" onKeyDown={onKeyDown} className="flex min-w-0 flex-1 items-stretch gap-1">
@@ -429,6 +433,16 @@ function takeOver(el: Element, rest: { opacity: number; transform: string }) {
 
 const u = (n: number) => `calc(${n} * var(--u))`;
 
+/** A 9-sliced sprite (Image type Sliced): `slice` is top, right, bottom, left in the sprite's pixels (= units). For the
+ * light mode's window (GameMenu). Not src/gacha/TPopup.tsx's sliced(): that one takes px units and the gacha's own UI
+ * folder, this one the menu's CSS `--u` and live/ui/home. */
+const sliced = (sprite: string, slice: number): CSSProperties => ({
+  borderStyle: "solid",
+  borderColor: "transparent",
+  borderWidth: u(slice),
+  borderImage: `url("${assetUrl(`${UI}/${sprite}.png`)}") ${slice} fill / ${u(slice)}`,
+});
+
 /**
  * The Icons grid's tiles (HomeMenuCommonIcons), each a white 168 x 168 ProceduralImage (corner 40) over a soft black
  * shadow (150 x 150 at 11.76 %, its edge falling off over 50), with its icon (its name drawn in under it) at the sprite's
@@ -468,10 +482,16 @@ function IconGrid({ top, onCollection }: { top: number; onCollection: (e: React.
         const live = t.name === "Collection";
         const face = (
           <>
-            {/* ButtonShadow: mostly under the tile, its soft edge showing round it */}
-            <span aria-hidden className="absolute rounded-[inherit]" style={{ inset: u(9), boxShadow: `0 0 ${u(50)} rgba(0,0,0,0.1176)` }} />
-            {/* ButtonBase: white; SubMenu's at 60 % in the game (over its bright home), solid here on the dark page */}
-            <span aria-hidden className="absolute inset-0 rounded-[inherit] bg-white" />
+            {/* ButtonShadow: mostly under the tile, its soft edge showing round it (SubMenu's is 20 % in the game: in light
+                mode, on the game's white window, as the game has it) */}
+            <span
+              aria-hidden
+              className={`absolute rounded-[inherit] ${t.icon ? "" : "light:[--tile-shadow:0.2]"}`}
+              style={{ inset: u(9), boxShadow: `0 0 ${u(50)} rgba(0,0,0,var(--tile-shadow,0.1176))` }}
+            />
+            {/* ButtonBase: white; SubMenu's at 60 % in the game (over its bright home), solid here on the dark page and
+                the game's 60 % again over the light mode's white window */}
+            <span aria-hidden className={`absolute inset-0 rounded-[inherit] bg-white ${t.icon ? "" : "light:bg-white/60"}`} />
             {t.icon ? (
               <img
                 src={assetUrl(`${UI}/ui_homemenu_${t.icon.sprite}.png`)}
@@ -811,8 +831,9 @@ export function GameMenu({
       }}
     >
       {/* HomeMenuBG; a tap on it closes the menu (HomeMenu.OnClickHomemenuBg). The game's is black at 14.9 % over its
-          bright 3D home; over this dark page that hardly showed, so it's darker here, to set the window off the page */}
-      <div ref={bgRef} className="absolute inset-0 touch-none bg-black/60" onClick={() => onClose(true)} />
+          bright 3D home; over this dark page that hardly showed, so it's darker here, to set the window off the page. On
+          the light page it's the game's own */}
+      <div ref={bgRef} className="absolute inset-0 touch-none bg-black/60 light:bg-black/[0.149]" onClick={() => onClose(true)} />
       <div
         ref={panelRef}
         className="pointer-events-none absolute"
@@ -843,8 +864,15 @@ export function GameMenu({
         >
           {/* HomeMenuContent: the game's window is white at 30 % over its bright 3D home; on this dark page it's the
               page's own panel (`surface` with a `line` edge, the user: "blend in with dark mode"), at the sprite's 60-unit
-              corners, the game's boxes on it as they are */}
-          <div aria-hidden className="absolute border border-line bg-surface shadow-[0_8px_32px_rgba(0,0,0,0.5)]" style={{ inset: 0, borderRadius: u(60) }} />
+              corners, the game's boxes on it as they are. In light mode it's the game's window: white, under its sprite
+              (ui_homemenu_contentwindow_kado60, 9-sliced 80, 13 units past the panel each way for its shadow) */}
+          <div
+            aria-hidden
+            className="absolute border border-line bg-surface shadow-[0_8px_32px_rgba(0,0,0,0.5)] light:border-0 light:bg-white light:shadow-none"
+            style={{ inset: 0, borderRadius: u(60) }}
+          >
+            <div aria-hidden className="pointer-events-none absolute hidden light:block" style={{ inset: u(-13), ...sliced("ui_homemenu_contentwindow_kado60", 80) }} />
+          </div>
           <MenuBox
             top={BOX.top}
             w={BOX.w}

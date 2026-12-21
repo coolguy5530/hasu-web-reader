@@ -320,6 +320,60 @@ each tap), and a tap opens the scene on screen at that moment, not just the fini
   (`docs/asset-server.md`) and commit the JSON together, as the timeline is only right for its own video. Pull frames into a
   contact sheet and watch it before uploading: a changed panel layout or a slow costume can leave a step mis-tapped.
 
+### Light mode (beta, 2026-12-20, `src/home/theme.ts`)
+
+The front page can be light, in the game's own light UI (its screens are white and pale grey; the dark page is ours).
+A sun / moon button switches it (44 px, `aria-pressed`, named "Light mode"): in the wide header just before MENU, and on a
+phone at the right of the title (the bar at the foot has no slot for it); the choice is kept in
+`localStorage` (`home:theme`) and dark stays the default. It's the front page only: `data-theme="light"` goes on the
+front page's `<html>`, set by an inline script in `index.html` before the first paint (so there's no dark flash; the
+same reader-link test as `src/main.tsx`, and not on `?credits=1`; the reader parameters, the storage key and the bar
+colours live once, in `src/frontPage.ts`, which `main.tsx` and `theme.ts` import and `vite.config.ts` writes into that
+script), and the toggle sets it in place. The colour tokens
+are CSS variables (`src/index.css`, rgb channels so `bg-ink/90` works) whose defaults are the dark values above, byte
+for byte, and which `[data-theme="light"]` overrides; `live.html`, the reader, the character viewer, gacha, cards and the
+calendar never get the attribute. A `light:` variant (`tailwind.config.js`) covers what the tokens can't; it's written
+`:where([data-theme="light"]) &:not(:where([data-theme="dark"], [data-theme="dark"] *))`, so it adds no specificity (it
+beats the plain utility it overrides but not `hover:` or `focus:`) and doesn't reach into a `data-theme="dark"` island.
+Selected text is the game's accent at 30 % under `#323232` (the body's amber selection is about 1.1:1 on light).
+
+| token | dark | light | the light value in the game (5.1.0 APK prefabs, `.inspect-tmp/game-buttons/notes.md`) | contrast on light `ink` |
+|---|---|---|---|---|
+| `ink` | `#0b0e14` | `#f7f8f8` | inset panels; the 活動記録 screen's `ImgBack` | |
+| `surface` | `#131a26` | `#ffffff` | popup cards; the tab bar (`ui_common_tab_base_on/off` are white) | |
+| `line` | `#232c3b` | `#e7e9ea` | lines; the tab bar's foot and separators (`ui_common_tab_base_off`, `ui_common_tab_line_gray`) | 1.2:1 (decorative) |
+| `fg` | `#edf0f5` | `#323232` | the chip labels (`GiftSortFilterPopup`, member chips) | 12.1:1 |
+| `muted` | `#98a2b3` | `#5e6c75` | body text and labels (2,500 text objects, the game's most used) | 5.1:1 |
+| `action` | `#9db8ff` | `#73a1ff` | the flat accent (titles, "on" labels, the 活動記録 months) | 2.4:1, not for text |
+
+Adjusted for contrast (WCAG AA, 4.5:1 for text): the game's slate `#9cacb4` (2.2:1) and inactive-tab `#d3d4d4` aren't
+used for text, so secondary text is the game's body colour `#5e6c75`, and primary text one step darker, the game's
+`#323232`, to keep two levels. No common blue among the game's text colours passes on white (`#73a1ff` 2.5:1 in 295 texts, `#0084ff` 3.7:1 in 2;
+tallied over the 11,159 `Text` and TextMeshPro objects of its `data.unity3d`, `.inspect-tmp/home-light/tools/text_colours.py`), so in light mode text that's `action` in the dark look takes
+`fg` (`light:text-fg`: the Story row's months, More, → NOW, the read ✓) or `muted` (the beta tab); `action` stays for
+marks, outlines and fills. The navigation (`src/home/HomeNav.tsx`) is the game's white: the wide header and the phone's
+bar are `surface` (#ffffff) on a `line` (#e7e9ea) edge, the header's chosen tab keeps its `#7cb5fd` foot, the bar's
+unchosen icons are the `_gray` twins' `#9cacb4`, and its labels are `muted`, and `fg` on the chosen tab, not the game's
+`#9cacb4` / gradient (2.3:1 and under); the chosen icon keeps the game's gradient and MENU its own gradient lines. The
+bar has no foot under the chosen tab, in either mode: the game's footer doesn't draw one. The home menu is the game's
+own again: the window white with its sprite `ui_homemenu_contentwindow_kado60` 9-sliced 80, 13 units past the panel
+each way for its soft shadow, over the game's backdrop, black at 14.9 % (the dark page keeps its `surface` panel on
+black at 60 %, the user's "blend in with dark mode"). On the white window the icon grid's white tiles stand off it by the
+game's own ButtonShadow (black at 11.76 %, as in dark), and SubMenu's tile is the game's again: its base white at 60 %
+over a 20 % shadow (`HomeMenuPanel/Icons/SubMenu` in `resources.assets`; dark keeps it solid). The "Not archived"
+overlay and band and the gacha box's "On this day" pill read on white as they are. The Story row is the 活動記録 screen's own colours again (band `#bccffc` with its white line and
+white diamonds bordered `#bccffc`, month lines `#73a1fc` (`LineLeft` / `LineRight`), card shadow black at 6%, all from
+`level24`), with the years in `fg`, not the game's white (1.5:1 on the band). The game marks the chosen year by scale
+alone (its years and diamonds are white either way); here its diamond also keeps the accent, as in the dark look, the
+others white (their text stays `fg`: `muted` is 3.5:1 on the band), and "Reading" in the game's selected-tab slate `#5d6c75` with white text
+(`quality_setting_tab_on`). Image placeholders (a live without a thumbnail) are `line`, not `surface`: white vanished on the pale page. The Members row's boxes are white with a `line` ring, fading to white rather than black,
+and DOLLCHESTRA has its own unit logo again (the white gacha one vanished on white). Kept as the game has them, below 3:1:
+the focus outline and the state marks in `#73a1ff` (2.4:1), the filled controls' white on the gradient. The pictures
+(home-menu buttons, gacha launchers with their glow, unit logos, the SEKAI stamp) and the montage's video controls are
+unchanged; the entrance stays dark, its curtain until the wallpaper arrives and its scrim under the white title
+(`data-theme="dark"` on it brings the dark tokens back). The sun / moon and MENU are one group at the wide header's right,
+so the five tabs still fit at 768 px.
+
 ## Archive list (`src/live/LiveBrowser.tsx`)
 
 The game's archive screen (`live.html` with no live, or over a live from the viewer's header), redone 2026-12-16

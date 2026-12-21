@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
-import { ChevronRight } from "lucide-react";
+import { ChevronRight, Moon, Sun } from "lucide-react";
 import { assetUrl } from "./remoteAssets";
 import { lastRead, type PartProgress } from "./readerLibrary";
 import type { StoryIndex, StoryIndexSeries } from "./types/storyIndex";
@@ -14,6 +14,7 @@ import { BAR_PX, HEADER_PX, PhoneTabBar, WideHeader, hasTabButton, panelId, tabI
 import { SekaiMvs } from "./home/sekai";
 import { ViewerDemoStage, type ViewerDemo } from "./home/viewerDemo";
 import { loaded, useData } from "./home/useData";
+import { useHomeTheme } from "./home/theme";
 
 /**
  * The site's front page: what it is, then its sections as tabs (src/home/HomeNav.tsx: in the header on a wide screen,
@@ -24,7 +25,8 @@ import { loaded, useData } from "./home/useData";
  * the character viewer that opens the scene it shows (src/home/viewerDemo.tsx), and the members (src/home/members.tsx). Gacha: the gacha buttons of this day (src/home/gacha.tsx). Project SEKAI: its
  * MVs (src/home/sekai.tsx). Numbers come from
  * public/data (story_index.json, live_index.json, home_clips.json, home_calendar.json, home_viewer_demo.json), so they follow the exports.
- * docs/ui.md has the reasons for the layout.
+ * docs/ui.md has the reasons for the layout. The sun / moon (in the header on a wide screen, by the title on a phone) turns
+ * the page light, in the game's own light colours (src/home/theme.ts; docs/ui.md "Light mode").
  */
 const BASE = import.meta.env.BASE_URL;
 /** The front page's pictures from the game (and the easter egg's stamp). */
@@ -116,6 +118,7 @@ const INTRO_MS = RISE_FROM_MS + (RISES - 1) * RISE_STEP_MS + 550;
 export default function Home() {
   const [resume] = useState<PartProgress | null>(() => lastRead());
   const [tab, setTab] = useHomeTab();
+  const [light, toggleLight] = useHomeTheme();
   // each file once its tab is first opened (useData)
   const storyData = useData<StoryIndex>("story_index.json", tab === "story");
   const liveData = useData<{ lives: LiveIndexEntry[] }>("live_index.json", tab === "lives");
@@ -242,6 +245,20 @@ export default function Home() {
   // about the open tab's own lists only
   const missing = (tab === "story" && storyData === "failed") || (tab === "lives" && liveData === "failed");
 
+  // light or dark (src/home/theme.ts): the sun to go light, the moon to go back. In the wide header before MENU; on a phone
+  // at the right of the title (the bar at the foot has no slot for it)
+  const themeButton = (
+    <button
+      type="button"
+      onClick={toggleLight}
+      aria-pressed={light}
+      aria-label="Light mode"
+      className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-muted hover:text-fg focus-visible:outline focus-visible:outline-2 focus-visible:outline-action ${wide ? "self-center" : "-mr-2.5 -mt-1.5"}`}
+    >
+      {light ? <Moon size={20} aria-hidden /> : <Sun size={20} aria-hidden />}
+    </button>
+  );
+
   return (
     // on a phone, room at the foot for the bar (BAR_PX and its 1 px top border), so nothing ends under it
     <div
@@ -251,7 +268,8 @@ export default function Home() {
       {curtain && (
         // the entrance (a tap skips it): the game's home wallpaper, full screen, settling into the montage's frame
         // (dark until the wallpaper arrives, which then fades in: the page mustn't show through)
-        <div ref={curtainRef} className="fixed inset-0 z-50 overflow-hidden bg-ink motion-reduce:hidden" aria-hidden>
+        // data-theme="dark": the entrance stays dark in light mode too (the photo, the white title on its scrim)
+        <div ref={curtainRef} data-theme="dark" className="fixed inset-0 z-50 overflow-hidden bg-ink motion-reduce:hidden" aria-hidden>
           <img
             src={assetUrl(`${HOME_UI}/image_home_wallpaper_default.webp`)}
             alt=""
@@ -270,11 +288,31 @@ export default function Home() {
         </div>
       )}
 
-      {wide && <WideHeader tab={tab} onChange={openTab} menu={menu.button} className={rise(0).className} style={rise(0).style} />}
+      {wide && (
+        <WideHeader
+          tab={tab}
+          onChange={openTab}
+          // the sun / moon and MENU as one group at the header's right (two children of its gap-8 row pushed the tabs
+          // under the toggle at 768 px)
+          menu={
+            <div className="flex shrink-0 items-stretch gap-1">
+              {themeButton}
+              {menu.button}
+            </div>
+          }
+          className={rise(0).className}
+          style={rise(0).style}
+        />
+      )}
       {/* the title on a phone (in the header on a wide screen) and the site's tagline (also every page's link-preview
           description, in index.html / live.html) */}
       <div className={`mx-auto max-w-5xl px-5 pt-6 md:px-6 ${rise(wide ? 1 : 0).className}`} style={rise(wide ? 1 : 0).style}>
-        {!wide && <h1 className="mb-1 text-2xl font-medium tracking-tight">Hasunosora Archive</h1>}
+        {!wide && (
+          <div className="mb-1 flex items-start justify-between gap-3">
+            <h1 className="text-2xl font-medium tracking-tight">Hasunosora Archive</h1>
+            {themeButton}
+          </div>
+        )}
         <p className="max-w-2xl text-[15px] leading-snug">
           If <i>Link! Like! Love Live!</i> was so good, why isn’t there a <i>Link! Like! Love Live! 2</i>?
         </p>
@@ -383,11 +421,11 @@ export default function Home() {
                                   src={clip ? clipPoster(clip) : assetUrl(`/assets/${l.thumbnail}`)}
                                   alt=""
                                   loading="lazy"
-                                  className="aspect-video w-24 shrink-0 rounded-md bg-surface object-cover md:w-28"
+                                  className="aspect-video w-24 shrink-0 rounded-md bg-surface light:bg-line object-cover md:w-28"
                                 />
                               ) : (
                                 // the archive has no thumbnail for it (the 2023 lives)
-                                <span className="aspect-video w-24 shrink-0 rounded-md bg-surface md:w-28" />
+                                <span className="aspect-video w-24 shrink-0 rounded-md bg-surface light:bg-line md:w-28" />
                               )}
                               <span className="min-w-0 flex-1">
                                 <span className="block text-xs tabular-nums text-muted">{jstDate(l.liveStart)}</span>
@@ -411,8 +449,9 @@ export default function Home() {
           {tab === "story" && (
             // the 活動記録 row is the game's phone screen in its 1080-unit canvas (src/home/story.tsx), so it keeps a phone's
             // width: blown up to a wide screen its years and cards grew huge and the year labels ran into their diamonds.
-            // On a wide screen the button and Continue reading sit beside it
-            <div className="grid gap-10 px-5 md:grid-cols-[minmax(0,440px)_minmax(0,1fr)] md:items-start md:gap-12 md:px-0">
+            // On a wide screen the button and Continue reading sit beside it. minmax(0, …) columns on a phone too, so a long
+            // chapter title in Continue reading truncates instead of widening the page
+            <div className="grid grid-cols-[minmax(0,1fr)] gap-10 px-5 md:grid-cols-[minmax(0,440px)_minmax(0,1fr)] md:items-start md:gap-12 md:px-0">
               <div className="space-y-6 md:col-start-2 md:row-start-1">
                 {/* ?menu=1: the reader on its chapter menu, as the game's 活動記録 button opened it */}
                 <MenuButton href={`${BASE}?menu=1`} src={`${HOME_UI}/launcher_2_0.webp`} label="Story: every chapter" w={978} h={314} glow={48} className="max-w-[420px]" />
@@ -420,7 +459,7 @@ export default function Home() {
                 {resume && (!story || resumedPart) && (
                   // ?resume=1: the reader's own resume, which finds the line by its text if a rebuild renumbered it
                   <a href={`${BASE}?resume=1`} className="group flex items-center gap-3">
-                    {resumedPart ? <PartThumb part={resumedPart.p} className="h-12 w-[167px] shrink-0 rounded-md" /> : <span className="h-12 w-[167px] shrink-0 rounded-md bg-surface" />}
+                    {resumedPart ? <PartThumb part={resumedPart.p} className="h-12 w-[167px] shrink-0 rounded-md" /> : <span className="h-12 w-[167px] shrink-0 rounded-md bg-surface light:bg-line" />}
                     <span className="min-w-0">
                       <span className="block text-xs text-muted">Continue reading</span>
                       <span className="block truncate font-medium group-hover:underline group-hover:underline-offset-4">{resumedPart ? seriesTitle(resumedPart.s) : " "}</span>
