@@ -85,14 +85,14 @@ for (const t of times) {
       console.log(`  VLB: ${on.join(",") || "-"}${dark.length ? ` (dark: ${dark.join(",")})` : ""}: intensity ` +
         `${fmt(c.intensityInside)}/${fmt(c.intensityOutside)} blend ${c.blendingMode} fallOffStart ${fmt(c.fallOffStart, 1)}${spot}${end}`);
     }
-    // the game blends overlapping clips (VolumetricLightBeamClipData.Blend); the viewer takes the later one
+    // overlapping clips blend (VolumetricLightBeamClipData.Blend; dmx.ts vlbMix)
     const tl = seg && data.timelines[seg.timeline] ? await load(data.timelines[seg.timeline]) : null;
     const local = t - (seg?.start ?? 0), active = new Map();
     for (const tr of tl?.vlb ?? []) {
       for (const [s0, s1] of tr.clips) if (s0 <= local && local < s1) for (const id of tr.fixtures) active.set(id, (active.get(id) ?? 0) + 1);
     }
     const overlaps = [...active].filter(([, n]) => n > 1).map(([id]) => id);
-    if (overlaps.length) console.log(`  VLB clips overlap (the game blends them, the viewer takes the later): ${overlaps.join(",")}`);
+    if (overlaps.length) console.log(`  VLB clips overlap (blended, dmx.ts vlbMix): ${overlaps.join(",")}`);
   }
   for (const id of ids) {
     const f = engine.fixtures.get(id);
