@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { X } from "lucide-react";
-import { dataUrl } from "../remoteAssets";
 import { MvList, type MvFilter, type MvIndex } from "./MvList";
+import { loadMvIndex } from "./mvIndex";
 
 /**
  * The MV player's MVs list, over the player as the Fes×LIVE viewer's Archive is over a live (LiveBrowser): a modal
@@ -35,9 +35,8 @@ export function MvBrowser({ open, current, onClose }: { open: boolean; current: 
   useEffect(() => {
     if (!open || data !== null) return; // loaded, or failed until Try again clears it
     let live = true;
-    fetch(dataUrl("pjsk_mv_index.json"))
-      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))))
-      .then((d: MvIndex) => live && setData(d.units ? d : "failed"))
+    loadMvIndex()
+      .then((d) => live && setData(d))
       .catch((e) => {
         console.warn("pjsk_mv_index.json:", e);
         if (live) setData("failed");

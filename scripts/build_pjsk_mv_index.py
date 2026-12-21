@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build public/data/pjsk_mv_index.json: the Project SEKAI MVs the front page's Project SEKAI tab lists (beta).
+"""Build pjsk/mv/index.json (the local store, uploaded to the bucket): the Project SEKAI MVs the front page's Project SEKAI tab lists (beta).
 
 Reads every pjsk/mv/<id>/mv.json the MV player loads (scripts/pjsk_mv_export.py, docs/pjsk-mv.md) from the local
 store (the main checkout's public/assets, the bucket's layout) and keeps the song MVs: the ones with a vocal. The
@@ -34,13 +34,15 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_STORE = Path.home() / "github" / "hasu-web-reader" / "public" / "assets"
 DEFAULT_MASTER = Path.home() / "github" / "hasu-web-reader" / "data-inspect" / "pjsk" / "master"
-OUT = ROOT / "public" / "data" / "pjsk_mv_index.json"
+# in the bucket's layout (the local store), uploaded with the MVs: the front page and the MV player read it from there,
+# so a new MV needs no site deploy (scripts/pjsk_mv_ingest.py)
 
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--store", type=Path, default=DEFAULT_STORE)
     ap.add_argument("--master", type=Path, default=DEFAULT_MASTER)
+    ap.add_argument("--out", type=Path, help="default: <store>/pjsk/mv/index.json")
     args = ap.parse_args()
     master = lambda name: json.loads((args.master / f"{name}.json").read_text(encoding="utf-8"))
     profiles = sorted(master("unitProfiles"), key=lambda u: u["seq"])
@@ -74,8 +76,9 @@ def main() -> None:
     mvs.sort(key=lambda m: m[0])
     characters = {c: names[c] for c in sorted({d[0] for m in mvs for d in m[4]})}
     index = {"format": "pjsk-mv-index/2", "units": units, "characters": characters, "mvs": mvs}
-    OUT.write_text(json.dumps(index, ensure_ascii=False, separators=(",", ":")) + "\n", encoding="utf-8")
-    print(f"{OUT.relative_to(ROOT)}: {len(mvs)} MVs ({cutins} cut-ins left out)")
+    out = args.out or args.store / "pjsk" / "mv" / "index.json"
+    out.write_text(json.dumps(index, ensure_ascii=False, separators=(",", ":")) + "\n", encoding="utf-8")
+    print(f"{out}: {len(mvs)} MVs ({cutins} cut-ins left out)")
 
 
 if __name__ == "__main__":

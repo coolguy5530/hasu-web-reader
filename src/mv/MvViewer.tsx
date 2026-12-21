@@ -13,7 +13,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as R
 import { Download, EyeOff, Film, FlipHorizontal2, Gauge, Keyboard, LayoutGrid, Maximize2, Minimize2, Pause, Play, Repeat, Settings, StepBack, StepForward, Volume2, VolumeX, X } from "lucide-react";
 import { Keycap } from "../components/Keycap";
 import { ReloadLatestFilesButton } from "../components/ReloadLatestFilesButton";
-import { assetUrl, dataUrl } from "../remoteAssets";
+import { assetUrl } from "../remoteAssets";
 import ScreenshotPopover from "../live/ScreenshotPopover";
 import VideoExportDialog from "../live/VideoExportDialog";
 import type { ExportStage } from "../live/captureStage";
@@ -24,6 +24,7 @@ import { isTouch } from "../live/touch";
 import { FrameStats } from "../engine/perfInfo";
 import { MvDiagnostics } from "./MvDiagnostics";
 import { MvBrowser } from "./MvBrowser";
+import { loadMvIndex } from "./mvIndex";
 import { HomeLink } from "../components/HomeLink";
 import { TAP_MIN_44 } from "../components/tapArea";
 import { GameRange } from "../components/GameRange";
@@ -643,10 +644,9 @@ export default function MvViewer({ mvId }: { mvId: string }) {
   useEffect(() => {
     if (!nearEnd || upNext) return;
     let live = true;
-    fetch(dataUrl("pjsk_mv_index.json"))
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d: { mvs?: [number, string, string | null][] } | null) => {
-        const mvs = d?.mvs ?? [];
+    loadMvIndex()
+      .then((d) => {
+        const mvs = d.mvs;
         const i = mvs.findIndex((m) => m[0] === Number(mvId));
         const next = i >= 0 ? mvs[(i + 1) % mvs.length] : null;
         if (live && next && next[0] !== Number(mvId)) setUpNext({ id: next[0], title: next[2] ?? next[1] });
