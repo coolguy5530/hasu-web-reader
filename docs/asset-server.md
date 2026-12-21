@@ -353,7 +353,9 @@ gcloud storage cp gs://hasu-archive-assets/dump/llll-assets-ios.7z data-inspect/
 ```
 
 GLBs are uploaded with `Content-Encoding: br` (Brotli, since 2026-12-18, #196; every `3d/costume` GLB since
-2026-12-19, uploaded from the owner's Terminal with the split files: 1,900 files, 4.69 GB; other folders' GLBs switch
+2026-12-19, uploaded from the owner's Terminal with the split files: 1,900 files, 4.69 GB; `3d/motions` (2,533, 0.95 →
+0.38 GB) and the venues `live/stage` (35, 0.54 → 0.35 GB with their textures as lossless WebP) since 2026-12-21, both
+checked against the store first by the CRC-32 and length in each gzip object's last 8 bytes; other folders' GLBs switch
 as they're next uploaded, so the bucket holds both), and JSON and a live's motion, lip and sub-bone `.bin` chunks with
 `Content-Encoding: gzip` (the chunks since 2026-12-20, #302: all 16,902 re-uploaded by `scripts/gzip_live_chunks.py`, 15.56 GB
 raw, 6.74 GB stored; gzip -9 is 0.41 of a chunk and Brotli 11 0.31, but gzip keeps `gcloud storage cp` handing the

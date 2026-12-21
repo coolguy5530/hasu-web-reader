@@ -399,6 +399,10 @@ go-ahead (a worker architecture).
     over the 256 px one it has (the copies' `storedCopy` keeps the first pick; it never matched the choreo viewer's
     unversioned costume URLs until this change).
   - What a visit stores: fes-20260330's first load 57.7 MB in 90 copies, the loop's song 86.9 MB, A and B 118.8 MB.
+  - **Venue textures as lossless WebP** (2026-12-21; live-viewer.md, "Live venue"): the 35 venues' 826 embedded PNGs as
+    lossless WebP and the GLBs Brotli-encoded, 543 → 352 MB over the wire; fes-20260330's venue 24.4 → 15.3 MB, fes-20251031's
+    18.8 → 12.0. Every texture decodes to the PNG's pixels; frames from both builds' paths (iPhone: TextureLoader's <img>,
+    desktop: ImageBitmapLoader) at 1100 and 2852 s differ by 1–12 px of 0.9–3 M, as two runs of the same files do.
   - **Chunks gzip-encoded in the bucket** (#302, 2026-12-20; asset-server.md, "Downloading"): the same first visit
     downloads 6.9 MB of chunks instead of 16.5 (55.9 MB in all instead of 65.7), the song's first pass 9.2 MB of chunks
     instead of 21.9; what's stored doesn't change (the copies were gzipped already).

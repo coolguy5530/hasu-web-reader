@@ -2,7 +2,7 @@
 """Export a Fes×LIVE venue scene (3d_stage_<n>) from the raw iOS dump to a GLB for the choreo viewer.
 
 Loads the scene bundle (Assets/.../Live/3d/Scenes/<stage>.unity) plus its dependency closure and
-writes <out>/<stage>.glb and <out>/<stage>_report.json:
+writes <out>/<stage>.glb and <out>/<stage>_report.json (textures as lossless WebP, glb_webp_textures.py; PNG before 2026-12-21):
 
 - Nodes: one root node named <stage> holding the scene's active root GameObjects; node names are
   GameObject names, node extras.pid the Transform's path id (what <stage>_fixtures.json refers to).
@@ -374,6 +374,10 @@ class StageExporter:
         out_dir.mkdir(parents=True, exist_ok=True)
         glb = out_dir / f"{self.stage}.glb"
         self.out.save(glb)
+        # the textures as lossless WebP, the same pixels 36% smaller (glb_webp_textures.py, checked pixel for pixel)
+        from glb_webp_textures import convert
+        _, before, after, n = convert(str(glb), str(glb))
+        self.notes.append(f"{n} textures as lossless WebP: {before / 1e6:.1f} -> {after / 1e6:.1f} MB")
         report = {"stage": self.stage, "nodes": len(nodes), "materials": len(g.materials), "textures": len(g.textures),
                   "stats": dict(self.stats), "notes": self.notes}
         rep = out_dir / f"{self.stage}_report.json"
