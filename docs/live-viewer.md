@@ -1419,7 +1419,7 @@ at the ±0.35 rad clamp and the eyes looked to one side). The live timelines fro
     0.001 in track order, `Blend(this, other)` (0x4F8D6A4 / 0x4F8D6C8) giving numbers w₁·a + w₂·b (not normalized),
     modes and flags from the heavier clip (the first on a tie), an overridable value the weighted sum where both
     override, the overriding one's where one does, the first's where neither. The blend it returns has weight −1, so
-    a third clip changes nothing (one place, The Buds). The weights are Timeline's: where two clips partly overlap,
+    a third clip would change nothing (no instant in the dump has three). The weights are Timeline's: where two clips partly overlap,
     the later blends in and the earlier out over the overlap with the default EaseInOut (all 156 such pairs in the
     four lives; no VLB clip has an ease or a custom curve); the 5 pairs that start together have no blend, so both
     weigh 1 and their intensities add. The depth blend

@@ -101,9 +101,6 @@ export interface VlbClipData {
   skewingLocalForwardDirection?: number[];
 }
 
-/** Unity AnimationCurve.EaseInOut(0, 0, 1, 1): Timeline's default mix-in curve (mix-out is 1 minus it). */
-const easeInOut = (x: number) => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x));
-
 /**
  * A VolumetricLightBeamSwitchingTrack's clip data at segment time t, or null when no clip has weight.
  * Timeline weighs a clip by its mix-in × mix-out (RuntimeClip.EvaluateAt): where two clips partly overlap,
@@ -111,22 +108,25 @@ const easeInOut = (x: number) => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x))
  * with the default EaseInOut curves. Checked against the timelines (2026-12-20): of the 161 overlapping
  * pairs in the four lives' VLB tracks, the 156 partial ones have exactly that, no clip has an ease or a
  * custom mix curve, and the 5 pairs that start together have no blend, so both weigh 1.
- * ProcessFrame (0x4FCD018) then folds the clips with weight ≥ 0.001, in track order: the first as it is,
- * then Blend(this, other) (0x4F8D6A4) with each clip's weight; the blend it returns has weight -1, so a third
- * clip changes nothing (one place in the dump, The Buds).
+ * ProcessFrame (0x4FCD018) then folds the clips with weight ≥ 0.001 in its input order: the first as it is, then
+ * Blend(this, other) (0x4F8D6A4) with each clip's weight; the blend it returns has weight -1, so a third clip would
+ * change nothing (no instant in the dump has three). The inputs follow m_Clips, which the export sorts by start: the
+ * order only decides a mode or flag where the two weigh exactly the same, and the 5 pairs that start together agree
+ * on all of them.
  */
 export function vlbMix(clips: [number, number, VlbClipData][], t: number): VlbClipData | null {
   let acc: VlbClipData | null = null, accWeight = 0, blended = false;
   for (let i = 0; i < clips.length; i++) {
     const [s0, s1, data] = clips[i];
-    if (t < s0 || t >= s1) continue;
+    if (s0 > t) break; // sorted by start
+    if (t >= s1) continue;
     let w = 1;
     for (let k = 0; k < clips.length; k++) {
       if (k === i) continue;
       const [o0, o1] = clips[k];
       // blend-in: an earlier clip runs into this one's start; blend-out: a later one starts before this one ends
-      if (o0 < s0 && s0 < o1 && o1 <= s1) w *= easeInOut((t - s0) / (o1 - s0));
-      if (s0 < o0 && o0 < s1 && s1 <= o1) w *= 1 - easeInOut((t - o0) / (s1 - o0));
+      if (o0 < s0 && s0 < o1 && o1 <= s1) w *= easeIn(Math.min(1, Math.max(0, (t - s0) / (o1 - s0))));
+      if (s0 < o0 && o0 < s1 && s1 <= o1) w *= 1 - easeIn(Math.min(1, Math.max(0, (t - o0) / (s1 - o0))));
     }
     if (w < 0.001) continue;
     if (!acc) [acc, accWeight] = [data, w];
@@ -139,7 +139,8 @@ export function vlbMix(clips: [number, number, VlbClipData][], t: number): VlbCl
  * VolumetricLightBeamClipData.Blend (0x4F8D6C8): numbers are w1·a + w2·b (not normalized), modes and flags
  * come from the clip with the larger weight (the first on a tie), an overridable value is the weighted sum
  * where both override, the overriding clip's where one does, and the first's where neither (overriding if
- * either does). The skew direction isn't blended: the constructor's default, left out here (the viewer's (0, 0, 1), which every exported clip has).
+ * either does). The skew direction isn't blended: the constructor's default, left out here (the viewer's (0, 0, 1),
+ * which every exported clip has).
  */
 function blendVlb(a: VlbClipData, w1: number, b: VlbClipData, w2: number): VlbClipData {
   const f = (x: number, y: number) => x * w1 + y * w2;
