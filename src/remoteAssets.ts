@@ -226,7 +226,8 @@ function installImageCopies() {
   const imageDownloads = new Map<string, Promise<Blob>>();
   const load = THREE.ImageLoader.prototype.load;
   THREE.ImageLoader.prototype.load = function (this: THREE.ImageLoader, url, onLoad, onProgress, onError) {
-    const resolved = this.manager.resolveURL((this.path ?? "") + url);
+    // (as the signer URL it stands for: the copies are keyed by those, and a resolved URL may be a direct CDN link, #330)
+    const resolved = canonicalUrl(this.manager.resolveURL((this.path ?? "") + url));
     if (!keepsImage(resolved) || THREE.Cache.get(resolved) !== undefined) return load.call(this, url, onLoad, onProgress, onError);
     const image = document.createElementNS("http://www.w3.org/1999/xhtml", "img") as HTMLImageElement;
     const fail = (e: unknown) => {

@@ -1310,7 +1310,7 @@ at the ±0.35 rad clamp and the eyes looked to one side). The live timelines fro
   half-float target, as in the game's). Its UV shimmers (value noise over `_TimeParameters`,
   scale up to 5% and a turn up to 0.02 rad), on the show's clock (`setToonTime` in `LiveStage.update`).
 - **Moving lights** (`Inspix.Dmx`, a lighting console; `scripts/export_live_dmx.py <live dir>` ->
-  `dmx.json` + `dmx/<timeline>.json` + `dmx/*.png`; `src/live/dmx.ts` plays, `dmxRender.ts` draws;
+  `dmx.json` + `dmx/<timeline>.json` + `dmx/*.webp` (lossless; PNG before 2026-12-21); `src/live/dmx.ts` plays, `dmxRender.ts` draws;
   `node --experimental-strip-types scripts/check_live_dmx.mjs <live dir> [--cue] [--selftest] <t>...` checks
   the playback without a browser, including which fixtures show their volumetric beam; CI imports the modules
   it runs under strip-types, which needs every relative import in them to name its `.ts` file). The old `live/<live>/lighting/` files came from an uncommitted exporter
@@ -2112,7 +2112,10 @@ work, and the traps:
   and so does any new file in `live/fes-20251031/` (karaoke, effects). A folder whose version changed with the same content may have its recorded
   version updated by hand, once that's shown: on 2026-12-20 the chunks were re-uploaded gzip-encoded (#302) and fes-20251031's
   motion, lip and sub versions were updated after their recorded versions were recomputed from the raw chunks' MD5s, which
-  matched the store's files, and the new objects checked to be those files gzipped (`gzip_live_chunks.py`). A change outside the hashed files that still
+  matched the store's files, and the new objects checked to be those files gzipped (`gzip_live_chunks.py`). Likewise a folder that
+  changed only in files a thumbnail never reads: on 2026-12-21 fes-20251031's `dmx.json`, `renderers.json` and `screens.json` were
+  rewritten to the venue textures' WebP names, and thumbnails draw without the venue (`stage=0`, `setStage(false)`; those three
+  load only once a venue is in, LiveStage.ts), so `live/fes-20251031`'s recorded version was updated. A change outside the hashed files that still
   reaches the picture (a new shader chunk imported only through a skipped module, say) isn't caught.
 - **Preview** (`src/live/costumePreview.ts`), modelled on Project Sekai's costume screen as its code shows it.
   `ScreenLayerLiveCostumeSelect` and `UIParts3DCharacterViewer` were read from the 7.1.1 client's Il2Cpp dump

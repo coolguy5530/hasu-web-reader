@@ -31,7 +31,7 @@ Writes, under <live dir>:
                                             activation_track),
                             "materials": [{"name", "fixture", "clips": [{"start", "end", "post", "floats"}]}] (if any,
                                           see material_track)}
-  dmx/<texture>.png        gobo and beam textures, the Densyoku shader's noise texture
+  dmx/<texture>.webp       gobo and beam textures, the Densyoku shader's noise texture (lossless; PNG before 2026-12-21)
   dmx/<texture>.bin        3D textures (the lasers' noise), listed in "textures3d"
 
 Fixture entries: {"id", "path", "kind": "beam" | "color" | "laser" | "other", "ranges": {prop: [value, min,
@@ -85,6 +85,7 @@ import unity_assets as UA  # noqa: E402
 from unity_gltf import load_closure, trs_mat  # noqa: E402
 from export_live_lighting import STAND_IN_HELP, TimelineReader, stand_in, stand_in_stages  # noqa: E402
 from export_live_timed import gltf_matrix  # noqa: E402
+from glb_webp_textures import save_webp  # noqa: E402  (the textures as lossless WebP: the same pixels as PNG, 36% smaller)
 
 # FixtureProperty -> Fixture field (RangedFloat), as Fixture.GetDefaultProperty (RVA 0x4FAF478) reads them
 PROPERTY_FIELDS = {
@@ -949,8 +950,8 @@ def main():
             textures3d[name] = size
             continue
         img = t.read().image
-        img.save(out_dir / f"{name}.png")
-        textures[name] = f"dmx/{name}.png"
+        save_webp(img, out_dir / f"{name}.webp")
+        textures[name] = f"dmx/{name}.webp"
 
     vlb_noise = None
     if any("vlbBeam" in f for f in fixtures):

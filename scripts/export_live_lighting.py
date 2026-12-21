@@ -22,7 +22,7 @@ w = mixOut((t - b.start) / (a.end - b.start)) with mixOut = AnimationCurve.EaseI
 blended; no clip -> the track is blank and the material keeps its own value.
 
 Writes <out>/renderers.json:
-  {"format": "live-renderers/1", "textures": {name: "renderers/<name>.png"},
+  {"format": "live-renderers/1", "textures": {name: "renderers/<name>.webp"},
    "timelines": {"3d_timeline_...": {"tracks": [
      {"name", "kind": "renderer" | "avatar", "targets": [scene paths] | "characters": [ids],
       "shared": true (renderer tracks with useOriginalMaterial: they set the shared material, so every renderer
@@ -35,7 +35,7 @@ With --fallback, "fallback" names a timeline (exported under that key) whose ven
 applies to segments without their own (a house-lights state; without it the hall's stage floor, lit
 only by its timeline _BaseColor, draws black there).
 Times are seconds from the segment's start (the timeline's start in index.json), clips sorted by
-start. Textures that tracks assign are written to <out>/renderers/<name>.png.
+start. Textures that tracks assign are written to <out>/renderers/<name>.webp (lossless; PNG before 2026-12-21).
 Avatar tracks pick member materials one of two ways (AvatarRendererTrack.useAvatarPartsSelector):
 "parts" = every material slot of the character's renderers in those CharacterMeshCategory
 categories (0 Face, 1 Hair, 2 Cloth, 3 Skin, 4 Eye; AvatarModelsMaterialSlotResolver), or
@@ -80,6 +80,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # python -I leaves the script dir off sys.path
 import unity_assets as UA  # noqa: E402
+from glb_webp_textures import save_webp  # noqa: E402  (the textures as lossless WebP: the same pixels as PNG, 36% smaller)
 
 
 def r6(x: float) -> float:
@@ -484,8 +485,8 @@ def main():
     tex_dir.mkdir(parents=True, exist_ok=True)
     for name, t in sorted(textures.items()):
         img = t.read().image
-        img.save(tex_dir / f"{name}.png")
-        out["textures"][name] = f"renderers/{name}.png"
+        save_webp(img, tex_dir / f"{name}.webp")
+        out["textures"][name] = f"renderers/{name}.webp"
     path = a.live_dir / "renderers.json"
     path.write_text(json.dumps(out, separators=(",", ":"), ensure_ascii=False))
     print(f"wrote {path} ({path.stat().st_size / 1e3:.0f} kB): {stats['renderer']} renderer and {stats['avatar']} avatar "

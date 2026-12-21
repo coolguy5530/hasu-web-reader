@@ -72,6 +72,18 @@ def to_webp(png: bytes) -> bytes | None:
     return webp if len(webp) < len(png) else None
 
 
+def save_webp(img: Image.Image, path: Path | str) -> None:
+    """A texture file as lossless WebP (the venues' dmx, renderers, screens, effects, stage-fx and crowd textures, which
+    were PNG files before 2026-12-21: the same pixels 36% smaller), checked against the image it came from."""
+    rgba = img.convert("RGBA") if img.mode not in ("RGB", "RGBA") else img
+    out = io.BytesIO()
+    rgba.save(out, format="WEBP", lossless=True, quality=100, method=6, exact=True)
+    back = np.asarray(Image.open(io.BytesIO(out.getvalue())).convert("RGBA"))
+    if back.shape != np.asarray(rgba.convert("RGBA")).shape or (back != np.asarray(rgba.convert("RGBA"))).any():
+        raise RuntimeError(f"lossless WebP doesn't decode to the texture's pixels: {path}")
+    Path(path).write_bytes(out.getvalue())
+
+
 def convert(src: str, dst: str) -> tuple[str, int, int, int]:
     raw = plain_glb(Path(src).read_bytes())
     g = GLTF2.load_from_bytes(raw)

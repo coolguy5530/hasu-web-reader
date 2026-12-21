@@ -344,7 +344,7 @@ export class Audience {
     const tex = (m: AudienceMaterialJson, slot: string) => {
       const name = m.textures[slot];
       if (!name) return null;
-      const t = this.loader.load(`${this.textureBase}/${name}.png`, () => this.onLoad());
+      const t = this.loader.load(`${this.textureBase}/${name}.webp`, () => this.onLoad()); // (lossless WebP since 2026-12-21; PNG before)
       t.flipY = false; // glTF-convention UVs, like the venue's
       t.colorSpace = THREE.NoColorSpace; // gamma-space project: sampled as stored
       return t;
