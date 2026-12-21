@@ -148,7 +148,10 @@ Rotation keys (float32) are 97–99% of a motion GLB. Storing them as 16-bit nor
 worth it, and the float motions were put back the same day: the 2,533 files the bucket lists, copied from the local store
 into a worktree's `public/assets/3d/motions` and uploaded from there (the store's folder also holds a dozen leftover
 `*.tmp` files that a direct upload of it would push), then `3d/motions` re-versioned.
-Motions stay float.
+Motions stay float. Since 2026-12-21 they're stored Brotli-encoded instead of gzip, which gets them smaller than the
+rejected 16-bit version did without changing a byte: 0.95 → 0.38 GB in the bucket (Brotli's 16 MB window finds the
+repeats across a clip's float keys that gzip's 32 KB can't; gzip kept 0.48 of a motion, Brotli 0.18). 103-ep17-part1's
+motions were 3.2 of the 17.5 MB it downloads before line 1's voice (2026-12-21).
 
 What the controllers say (all 144 that episode 1 uses, dumped with UnityPy):
 - Base layer `in → action → loop`: every transition is 0 s, fires when its clip ends (exit
