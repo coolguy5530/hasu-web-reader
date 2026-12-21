@@ -15,9 +15,12 @@ spike found (phase 1, 2026-12-16).
   bundles are fetched from the EN CDN (asset version 6.1.50.50 on 2026-12-16), de-obfuscated, into the main
   checkout's `data-inspect/pjsk/bundles/` (git-ignored). PJSK bundles carry no Unity version: UnityPy needs
   `FALLBACK_UNITY_VERSION = "2022.3.52f1"`.
-- **Which MVs**: the JP mirror lists 245 under `live_pv/mv_data/`. The EN CDN serves 227. The other 18 answer 403,
-  all ids 0550 and up (0550, 0586, 0610, 0630, 0631, 0641–0643, 0661, 0662, 0679–0682, 0705, 0706, 0728, …):
-  newer songs, JP only for now. They'd need the JP CDN (other keys, not tried) or are left out with a note.
+- **Which MVs**: the JP mirror lists 245 under `live_pv/mv_data/`. The EN CDN serves 228. The other 17 answer 403
+  (0550, 0586, 0610, 0630, 0631, 0641–0643, 0661, 0662, 0679–0682, 0705, 0706, 0728): newer songs, JP only for now.
+  Since 2026-12-20 `pjsk_fetch.py get` asks the JP CDN for what EN refuses (`--region auto`, the default; JP app
+  7.2.0, asset version 7.2.0.30, from Sekai-World's `sekai-master-db-diff` versions.json, the hash checked against the
+  APK's own with `sssekai apphash`), and `master` adds the JP tables' rows for songs EN doesn't have (their vocal
+  captions in English by type; titles stay Japanese, as EN has none). The 17 go through the same pipeline.
 - **Per MV** (`<id>` = 4-digit music id):
   - `live_pv/mv_data/<id>`: `Sekai.Core.MusicVideoData`. Per position (`characterInfos`): `prefabType`,
     `isHeelOffset` / `defaultHeelOffset`, `motionInfo.motionType`, the props (`musicItemInfos`). Then `stageInfo`
