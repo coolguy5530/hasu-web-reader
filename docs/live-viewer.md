@@ -1489,8 +1489,15 @@ at the ±0.35 rad clamp and the eyes looked to one side). The live timelines fro
     5940–5951 s close-ups match the broadcast's teal and thin lines (`compare_archive.py --picture-lead 0.24`).
     Of the five hall lives only はじまりの羽音 has tracks on fixtures; every one has activation tracks on other venue
     objects (snow and cloud particles, the mirror ball, shadow walls), not played yet.
-  - Not played yet: `BeamRootBoostTrack`, Densyoku/blinder renderers not attached to fixtures, and the
-    audience penlights (`AudiencePenlightTrack`).
+  - `BeamRootBoostTrack` (`dmx/<timeline>.json` `rootBoost`, `dmx.ts` SegmentPlayer.rootBoost, 2026-12-20): one in the
+    dump, The Buds' Vital Sign (`3d_timeline_0050182381`, targetIds 39–83 and 101–118). BeamRootBoostMixerBehaviour
+    (ProcessFrame 0x4FCA4F8, SetValues 0x4FCA728) sums each clip's rootBoostPower / Range / AttenPower × its weight
+    over the clips with weight > 0 and puts the sums on the fixtures as programmer values of 509–511 at weight 1,
+    flushed; OnGraphStart and OnGraphStop set the fixtures' defaults (SetDefaultValues 0x4FCA488). Vital Sign's 13
+    clips tile the song: power 5 (most heads' own default, 0.5 of 0..10) with six ~1.1 s drops to 0 (12.9, 15.2,
+    81.5, 83.9, 184.3, 186.7 s), range 0.25, atten 2.5; the six heads whose default power is 8 get 5 for the song.
+  - Not played yet: the audience penlights (`AudiencePenlightTrack`). (The "Densyoku/blinder renderers not on fixtures" listed
+    here before were the fixtures' bodies, `RS_Fixture2504`, drawn since #336.)
 - **Time-driven objects (`Inspix.TimedAsset`).** Only `3d_stage_02` (金沢駅東広場, 104期 TWINKLE STAR
   FESTIVAL!!, `fes-20240731`) has any, out of every stage and With×MEETS room: two fountain
   `DigitalClock`s (hour % 12 and minutes, each digit a ParticleSystem emitting from its digit mesh) and

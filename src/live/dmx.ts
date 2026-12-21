@@ -212,6 +212,9 @@ export interface DmxTimelineJson {
   lookAts?: LookAtTrackJson[];
   /** VolumetricLightBeamSwitchingTracks: [start, end, data] clips per fixture group (exports before these have none). */
   vlb?: { fixtures: number[]; clips: [number, number, VlbClipData][] }[];
+  /** BeamRootBoostTracks: [start, end, mixIn, mixOut, power, range, atten] clips per fixture group (exports before
+   * 2026-12-20 have none; one in the dump, The Buds' Vital Sign). */
+  rootBoost?: { fixtures: number[]; clips: [number, number, number, number, number, number, number][] }[];
   /** ActivationTracks on a fixture's objects (bound by name): its `parts` are drawn only inside the clips while
    * the segment plays (exports before 2026-12-14 have none). */
   activations?: { name: string; fixture: number; parts: DmxPart[]; clips: [number, number][]; window?: DmxWindow }[];
@@ -773,10 +776,40 @@ class SegmentPlayer {
   goboIntensity = 0;
   private snapshots: { time: number; frame: number; beam: number; gobo: number; fx: FixtureSnapshot[] }[] = [];
 
+  /** BeamRootBoostTracks, with their fixtures. */
+  private rootBoosts: { fixtures: Fixture[]; clips: NonNullable<DmxTimelineJson["rootBoost"]>[number]["clips"] }[];
+
   constructor(data: DmxTimelineJson, fixtures: Map<number, Fixture>, forms: DmxJson["forms"]) {
     this.tracks = data.tracks.map((t) => new Track(t, fixtures));
     this.fixtures = [...fixtures.values()];
     this.forms = forms;
+    this.rootBoosts = (data.rootBoost ?? []).map((r) => ({
+      fixtures: r.fixtures.map((id) => fixtures.get(id)).filter((f): f is Fixture => !!f), clips: r.clips,
+    }));
+  }
+
+  /**
+   * BeamRootBoostMixerBehaviour.ProcessFrame (0x4FCA4F8): with any clip at weight > 0, Σ value × weight of
+   * RootBoostPower / Range / AttenPower goes on the fixtures as programmer values at weight 1, flushed (SetValues,
+   * 0x4FCA728). No cue in the dump sets these properties, so where this runs among the cue tracks doesn't matter.
+   */
+  private rootBoost(t: number) {
+    for (const r of this.rootBoosts) {
+      let any = false, power = 0, range = 0, atten = 0;
+      for (const c of r.clips) {
+        if (c[0] > t) break; // sorted by start
+        if (t >= c[1]) continue; // Timeline's intervals end before their end: back-to-back clips don't both count
+        let w = 1;
+        if (c[2] > 1e-6) w *= easeIn(Math.min(1, Math.max(0, (t - c[0]) / c[2])));
+        if (c[3] > 1e-6) w *= 1 - easeIn(Math.min(1, Math.max(0, (t - (c[1] - c[3])) / c[3])));
+        if (!(w > 0)) continue;
+        any = true;
+        power += c[4] * w;
+        range += c[5] * w;
+        atten += c[6] * w;
+      }
+      if (any) for (const f of r.fixtures) setRootBoost(f, power, range, atten);
+    }
   }
 
   /** Segment start: setters as the scene starts them, programmer values reset (Prepare). */
@@ -837,6 +870,7 @@ class SegmentPlayer {
       for (const f of track.fixtures) f.swapEffectChanges();
       this.playCues(plays);
     }
+    this.rootBoost(t);
     for (const f of this.fixtures) f.lateUpdate();
   }
 
@@ -918,10 +952,22 @@ class SegmentPlayer {
         for (let k = 0; k < cue.eD.length; k++) cue.eFx[k].eff.flush(cue.eD[k][0]);
       }
     }
+    // BeamRootBoostMixerBehaviour.OnGraphStop -> SetDefaultValues: the fixtures' own root boost again
+    for (const r of this.rootBoosts) for (const f of r.fixtures) setRootBoost(f, f.defaultValue(509), f.defaultValue(510), f.defaultValue(511));
     for (const f of this.fixtures) f.lateUpdate();
     this.beamIntensity = 0;
     this.goboIntensity = 0;
   }
+}
+
+/** BeamRootBoostMixerBehaviour.SetValues (0x4FCA728): RootBoostPower / Range / AttenPower at weight 1, then flushed. */
+function setRootBoost(f: Fixture, power: number, range: number, atten: number) {
+  f.addProgrammerValue(509, power, 1, false);
+  f.addProgrammerValue(510, range, 1, false);
+  f.addProgrammerValue(511, atten, 1, false);
+  f.prog.flush(509);
+  f.prog.flush(510);
+  f.prog.flush(511);
 }
 
 /** Snapshot of every fixture's setter state, to carry over into a segment without fixture sequences. */
