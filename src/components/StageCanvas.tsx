@@ -152,6 +152,11 @@ interface StageCanvasProps {
   onOpeningChange?: (playing: boolean, skipped: boolean) => void;
   /** Set while the opening plays to a function that cuts it short to line 1 (a tap, like the game's). */
   openingSkipRef?: React.MutableRefObject<(() => void) | null>;
+  /**
+   * Set once the line has started, when it has a closing (its postEvents: a part's commands after its last novel text,
+   * which run after that text's tap), to a function that plays it.
+   */
+  closingRef?: React.MutableRefObject<(() => void) | null>;
   /** True while a turn change came from auto mode (App), which plays the line before out rather than skipping it. */
   autoAdvanceRef?: React.MutableRefObject<boolean>;
   /** 暗転 / ブラックアウト / 円 fades: App's full-stage colour layer (over the picture, letterbox bars included) */
@@ -167,8 +172,14 @@ interface StageCanvasProps {
 
 /** Stage commands a novel lead-in leaves to the line's snapshot: they change only what the frozen picture shows. */
 const STAGE_EVENT = /^(char_|camera_|bg_|prop_|light_|post_effect)/;
-/** A lead-in's commands that start a character's motion, expression or gaze change (held until the last of them runs). */
+/**
+ * A lead-in's commands that start a character's motion, expression or gaze change (held until the last of them runs). Not
+ * a gaze set by an angle: that one turns at once (OnIKPass, 5.1.0 RVA 0x497F184, aims straight at the point
+ * SetLookAtAngle stored), so there's nothing for a capture to catch part way (10250102 line 143: Kozue's gaze given
+ * again 1.5 s in held her idle motion, started 1.5 s before, still until then).
+ */
 const LEAD_IN_CHAR_START = new Set(["char_motion", "char_emotion", "char_lookat"]);
+const ANGLE_GAZE = new Set(["向き指定", "角度指定"]);
 
 /** What the story stage is holding and how fast it draws, for the diagnostics panel. */
 export interface StoryStageDiagnostics {
@@ -1554,6 +1565,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
   playOpening = false,
   onOpeningChange,
   openingSkipRef,
+  closingRef,
   autoAdvanceRef,
   fadeRef,
   onMovieChange,
@@ -3185,7 +3197,9 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
     if (leadIn) {
       for (const { atSec, events } of groupMoments(opening)) {
         for (const ev of events) {
-          if (ev.character && LEAD_IN_CHAR_START.has(ev.type)) leadInCharStart.set(ev.character, atSec);
+          if (!ev.character || !LEAD_IN_CHAR_START.has(ev.type)) continue;
+          if (ev.type === "char_lookat" && ANGLE_GAZE.has(ev.mode)) continue;
+          leadInCharStart.set(ev.character, atSec);
         }
       }
     }
@@ -3203,6 +3217,28 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
     // (UpdateBackground renders on the next frame, NovelBackgroundCommand waiting UniTask.NextFrame; drawn at once here,
     // so a hidden tab, which runs no animation frames, doesn't put it off until a later line's stage)
     const captureNovelFrame = () => renderOnceRef.current?.();
+    // A lead-in that captures twice (build_scenarios.py, a novel_bg's `frame`): its earlier picture's place, turn and gaze
+    // for each character that differs from the line's snapshot, which the stage holds; returns what puts them back.
+    const poseForCapture = (poses: Record<string, Partial<Pick<CharacterState, "position" | "rotation" | "lookAt">>>) => {
+      const undo: Array<() => void> = [];
+      for (const [name, pose] of Object.entries(poses)) {
+        const c = charactersRef.current.get(name);
+        const own = snap.characters[name];
+        if (!c || !own) continue;
+        const { position, quaternion } = c.rootGroup;
+        const [p, q] = [position.clone(), quaternion.clone()];
+        if (pose.position) position.set(pose.position[0], pose.position[1], -pose.position[2]);
+        if (pose.rotation) setUnityEuler(c.rootGroup, pose.rotation);
+        // (an angle's gaze turns at once, OnIKPass aiming straight at its point)
+        if (pose.lookAt) c.lookAt.applyCommand(pose.lookAt, false, resolveCharEye);
+        undo.push(() => {
+          position.copy(p);
+          quaternion.copy(q);
+          if (pose.lookAt) c.lookAt.applyCommand(own.lookAt, false, resolveCharEye);
+        });
+      }
+      return () => undo.forEach((f) => f());
+    };
 
     // 3. Characters & Props. Collect everything the line's first frame needs so the reader
     // holds the line (voice, typewriter, timeline, Next) until the stage is ready.
@@ -3610,7 +3646,12 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
           setNovelView({ shown: false, fadeSec: Number(ev.fadeSec ?? 0), cleared: true });
           break;
         case "novel_bg":
-          if (novelFrozenRef.current) captureNovelFrame();
+          if (novelFrozenRef.current) {
+            // a lead-in's earlier capture: the characters as they stood then, put back to the line's snapshot after
+            const undo = ev.frame ? poseForCapture(ev.frame.characters) : null;
+            captureNovelFrame();
+            undo?.();
+          }
           break;
         case "novel_clear":
           setNovelView((v) => (v.cleared ? v : { ...v, cleared: true }));
@@ -3692,6 +3733,17 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
 
     const moments = groupMoments(turn.intraEvents);
 
+    // The part's closing, after its last novel text's tap: on the stage clock from the tap, as a lead-in plays
+    let closingPlayed = false;
+    const playClosing = () => {
+      if (cancelled || closingPlayed) return;
+      closingPlayed = true;
+      if (closingRef) closingRef.current = null;
+      for (const { atSec, events } of groupMoments(turn.postEvents ?? [])) {
+        scheduleIntraTimer(() => events.forEach((ev) => applyEvent(ev)), atSec * 1000);
+      }
+    };
+
     // The line's beat: its voice and text (App, on onStageReady) and its timed events, which with the stage and a
     // line-start fade wait until the voice plays (lineStartSignal): they started at the gate, ahead of the voice by the
     // time its file takes to open (0.06–0.09 s on a laptop, 0.7 s with the CPU slowed 6×, 2026-12-16) and, on a cold
@@ -3722,6 +3774,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
       // (already started when App's line didn't wait for ours: the 3D stage off, or switched back on)
       if (!lineStartSignal || lineStartSignal.current.turn === turn) beginLine();
       else lineStartSignal.current.onStart = beginLine;
+      if (closingRef && turn.postEvents?.length) closingRef.current = playClosing;
     };
 
     // The part's opening: from where the part starts (the builder's initial stage: nothing shown, the camera at
@@ -3846,6 +3899,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
       cancelled = true;
       releaseGlbs?.(); // (another line's stage doesn't wait for this one's music)
       if (lineStartSignal?.current.onStart === beginLine) lineStartSignal.current.onStart = null;
+      if (closingRef?.current === playClosing) closingRef.current = null;
       charHoldUntilRef.current.clear();
       // a turn change or 3D toggle mid-opening: App learns it ended (its turn effect syncs the next turn's sound)
       if (openingStarted && !openingDone) {
