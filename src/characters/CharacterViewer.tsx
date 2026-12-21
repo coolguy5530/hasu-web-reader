@@ -133,10 +133,10 @@ const SHORTCUTS: ShortcutGroup[] = [
 const MOUSE_HINTS: MouseHint[] = [
   { view: "The view", gestures: "Drag to turn round her, scroll to zoom, right-drag or Shift-drag to slide" },
   { view: "A member", gestures: "Click her to choose her and turn Move on" },
-  { view: "With Move on", gestures: "Drag her to move her, the ring at her feet to turn her, the arrows beside her to lift her" },
+  { view: "With Move on", gestures: "Drag her to move her, the ring at her feet or round the four arrows to turn her, the arrows beside her to lift her" },
 ];
 /** Shown when Move comes on (its button, or a click on a member). */
-const MOVE_HINT = "Drag her or the four arrows to move her, the ring to turn her, the up and down arrows to lift her";
+const MOVE_HINT = "Drag her or the four arrows to move her, either ring to turn her, the up and down arrows to lift her";
 
 const ARROWS: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] };
 const thumbUrl = (id: string) => assetUrl(`/assets/live/costume-thumb/${id}.webp`);

@@ -176,7 +176,16 @@ const RING = { inner: 0.32, outer: 0.38, grab: 0.5 };
  * height over her feet (m), the knobs' size on screen, how far off one can be grabbed, how far they keep from the
  * screen's top and bottom, clear of the buttons over the stage and the play bar, and from each other (CSS px).
  */
-const LIFT = { side: 0.6, height: 0.8, px: 40, grabPx: 30, topPx: 90, bottomPx: 120, gapPx: 56 };
+// (gapPx leaves room for the turning ring round the slide knob, TURN, under the lift knob)
+const LIFT = { side: 0.6, height: 0.8, px: 40, grabPx: 30, topPx: 90, bottomPx: 120, gapPx: 72 };
+/**
+ * The turning ring round the slide knob (Move on; the user's ask, 2026-12-20: the floor ring goes edge-on, and can't
+ * be caught, when the camera is level with her feet, as with her lifted onto a staircase): it faces the camera, so
+ * it's always a full circle, as Unity's and Blender's view-facing rotate rings are; a drag round it turns her by the
+ * angle it sweeps on screen round the knob, as Blender's R does. Its size on screen and where it's caught, from the
+ * knob's middle (CSS px); inside, the knob itself.
+ */
+const TURN = { px: 96, grabIn: 32, grabOut: 56 };
 /** The floor's height (m) and tilt (degrees: forward, the far side down, and to the side, the right down). */
 export interface Floor {
   height: number;
@@ -321,10 +330,14 @@ export class CharacterStage {
   private fanCamOn = false;
   /** Move on: dragging her moves her, dragging the ring turns her (else drags turn the view). */
   private moveMode = false;
-  /** `tap`: where a press on her with Move off began; she stays put until it's a drag, and a click turns Move on. */
+  /**
+   * `tap`: where a press on her with Move off began; she stays put until it's a drag, and a click turns Move on.
+   * `spin`: the turning ring's drag, round `at` (the slide knob on screen, CSS px), `angle` the pointer's last (rad).
+   */
   private dragging: {
-    id: number; kind: "move" | "turn" | "lift"; from: Place; grab: { x: number; y: number; z: number }; angle: number; plane: THREE.Plane;
+    id: number; kind: "move" | "turn" | "lift" | "spin"; from: Place; grab: { x: number; y: number; z: number }; angle: number; plane: THREE.Plane;
     tap?: { x: number; y: number } | null;
+    at?: { x: number; y: number };
   } | null = null;
   /** The live's audio as the clock while a performance plays (song seconds, null while it isn't playing). */
   private externalClock: (() => number | null) | null = null;
@@ -1419,16 +1432,16 @@ export class CharacterStage {
     return { x: (v.x + 1) / 2 * el.clientWidth, y: (1 - v.y) / 2 * el.clientHeight };
   }
 
-  /** The knob under the pointer: the top one lifts her, the one at the pole's foot slides her. */
-  private overKnob(e: PointerEvent): "lift" | "slide" | null {
+  /** The knob under the pointer: the top one lifts her, the one at the pole's foot slides her, the ring round it turns her. */
+  private overKnob(e: PointerEvent): "lift" | "slide" | "spin" | null {
     const r = this.renderer.domElement.getBoundingClientRect();
     const near = (which: "knob" | "slider") => {
       const k = this.knobOnScreen(which);
       return k ? Math.hypot(e.clientX - r.left - k.x, e.clientY - r.top - k.y) : Infinity;
     };
     const lift = near("knob"), slide = near("slider");
-    if (Math.min(lift, slide) > LIFT.grabPx) return null;
-    return lift <= slide ? "lift" : "slide";
+    if (Math.min(lift, slide) <= LIFT.grabPx) return lift <= slide ? "lift" : "slide";
+    return slide >= TURN.grabIn && slide <= TURN.grabOut ? "spin" : null;
   }
 
   /**
@@ -1460,7 +1473,8 @@ export class CharacterStage {
     };
     // clear of what covers the stage's right side (the rail, an open window: insets)
     const edge = w - this.insets.right - LIFT.grabPx;
-    const top = LIFT.topPx, bottom = h - LIFT.bottomPx;
+    // the turning ring round the slide knob whole above what covers the stage's foot (the play bar, the tabs)
+    const top = LIFT.topPx, bottom = h - Math.max(LIFT.bottomPx, this.insets.bottom + TURN.px / 2 + 4);
     let side = LIFT.side, ky = at.y + LIFT.height, sy = 0;
     // twice: the side at the knobs' heights, then the heights on the pole at that side
     for (let pass = 0; pass < 2; pass++) {
@@ -1480,9 +1494,9 @@ export class CharacterStage {
     }
     const kx = at.x + right.x * side, kz = at.z + right.z * side;
     this.lifter.position.set(kx, 0, kz);
-    const { knob, slider, pole } = this.lifter.userData as { knob: THREE.Sprite; slider: THREE.Sprite; pole: THREE.Mesh };
+    const { knob, slider, pole, turner } = this.lifter.userData as { knob: THREE.Sprite; slider: THREE.Sprite; pole: THREE.Mesh; turner: THREE.Sprite };
     knob.position.y = ky;
-    slider.position.y = sy;
+    slider.position.y = turner.position.y = sy;
     pole.scale.y = Math.max(ky, 1e-3);
     // a chevron fades where she can't go further
     const knobs = this.lifter.userData.knobs as Record<"both" | "up" | "down", THREE.Texture>;
@@ -1493,6 +1507,7 @@ export class CharacterStage {
       (LIFT.px / h) * 2 * this.camera.position.distanceTo(this.fromGround(new THREE.Vector3(kx, y, kz))) * Math.tan(THREE.MathUtils.degToRad(this.camera.fov) / 2);
     knob.scale.setScalar(size(ky));
     slider.scale.setScalar(size(sy));
+    turner.scale.setScalar((size(sy) * TURN.px) / LIFT.px);
   }
 
   private ray(e: PointerEvent): THREE.Ray | null {
@@ -1544,6 +1559,19 @@ export class CharacterStage {
       this.dragging = { id: e.pointerId, kind: "move", from: { ...at }, plane, grab: { x: grab.x - at.x, y: 0, z: grab.z - at.z }, angle: 0 };
       return;
     }
+    if (knob === "spin") {
+      // the turning ring: the angle the pointer sweeps round the slide knob on screen
+      e.stopPropagation();
+      e.preventDefault();
+      const k = this.knobOnScreen("slider")!;
+      const r = this.renderer.domElement.getBoundingClientRect();
+      const at = { x: r.left + k.x, y: r.top + k.y };
+      this.dragging = {
+        id: e.pointerId, kind: "spin", from: { ...this.placeAt }, plane: new THREE.Plane(), grab: { x: 0, y: 0, z: 0 },
+        angle: Math.atan2(e.clientY - at.y, e.clientX - at.x), at,
+      };
+      return;
+    }
     if (knob === "lift") {
       // the lift handle: up and down on an upright plane through the knob, square to the view
       e.stopPropagation();
@@ -1592,7 +1620,7 @@ export class CharacterStage {
       if (this.draggable && this.current) {
         const knob = this.overKnob(e);
         const ray = knob ? null : this.ray(e);
-        if (knob) cursor = knob === "lift" ? "ns-resize" : "move";
+        if (knob) cursor = knob === "lift" ? "ns-resize" : knob === "spin" ? ROTATE_CURSOR : "move";
         else if (ray && this.overRing(ray, this.placeAt).onRing) cursor = ROTATE_CURSOR;
         else if (ray && this.actorAt(ray, false) === this.sel) cursor = "move";
       }
@@ -1603,6 +1631,15 @@ export class CharacterStage {
     if (g.tap) {
       if (Math.hypot(e.clientX - g.tap.x, e.clientY - g.tap.y) < TAP_PX) return; // still a click
       g.tap = null;
+    }
+    if (g.kind === "spin" && g.at) {
+      // clockwise on screen turns her clockwise as seen from above (yaw down), as the floor ring does from above;
+      // each step's angle taken the short way round, so a drag can go round and round
+      const a = Math.atan2(e.clientY - g.at.y, e.clientX - g.at.x);
+      const step = Math.atan2(Math.sin(a - g.angle), Math.cos(a - g.angle));
+      g.angle = a;
+      this.setPlace({ ...this.placeAt, yaw: this.placeAt.yaw - THREE.MathUtils.radToDeg(step) });
+      return;
     }
     const ray = this.ray(e);
     if (!ray) return;
@@ -2240,9 +2277,37 @@ function liftHandle(): THREE.Group {
   base.rotation.x = -Math.PI / 2;
   base.position.y = 0.003;
   base.renderOrder = 2;
+  // the turning ring round the slide knob, facing the camera: a white band edged in dark, with an arrowhead each side
+  const ringCanvas = document.createElement("canvas");
+  ringCanvas.width = ringCanvas.height = 256;
+  const rg = ringCanvas.getContext("2d")!;
+  const R = 128 * (40 / 48); // the band's middle: TURN's 40 px of the 48 px half-size
+  rg.lineCap = rg.lineJoin = "round";
+  for (const [colour, width] of [["rgba(27,34,48,0.35)", 22], ["#ffffff", 14]] as const) {
+    rg.strokeStyle = colour;
+    rg.lineWidth = width;
+    rg.beginPath();
+    rg.arc(128, 128, R, 0, Math.PI * 2);
+    rg.stroke();
+  }
+  rg.fillStyle = "#1b2230";
+  for (const side of [-1, 1]) {
+    // at the ring's left and right, pointing round it (down on the right, up on the left: clockwise)
+    const x = 128 + side * R;
+    rg.beginPath();
+    rg.moveTo(x - 11, 128 - side * 2);
+    rg.lineTo(x + 11, 128 - side * 2);
+    rg.lineTo(x, 128 + side * 14);
+    rg.closePath();
+    rg.fill();
+  }
+  const ringTexture = new THREE.CanvasTexture(ringCanvas);
+  ringTexture.colorSpace = THREE.SRGBColorSpace;
+  const turner = new THREE.Sprite(new THREE.SpriteMaterial({ map: ringTexture, depthTest: false, depthWrite: false }));
+  turner.renderOrder = 3;
   const group = new THREE.Group();
-  group.add(pole, base, knob, slider);
-  group.userData = { knob, slider, pole, knobs };
+  group.add(pole, base, turner, knob, slider);
+  group.userData = { knob, slider, pole, knobs, turner };
   return group;
 }
 
