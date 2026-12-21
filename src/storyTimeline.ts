@@ -1,6 +1,7 @@
 import { dataUrl } from "./remoteAssets";
 import type { StoryIndex, StoryIndexPart, StoryIndexSeries } from "./types/storyIndex";
 import type { LiveIndexEntry } from "./live/LiveBrowser";
+import { jstDate, liveLink } from "./live/format";
 
 /**
  * The story and the Fes×LIVEs in the order they happened. The game released each chapter a few parts at a time and
@@ -25,6 +26,8 @@ export interface StoryLive {
   thumbnail: string | null;
   /** the 3D viewer's id (live.html?live=<id>), or null where the viewer doesn't have it */
   viewer: string | null;
+  /** an archive upload on YouTube for a live the viewer doesn't have (public/data/live_youtube.json), or null */
+  youtube: string | null;
   /** the script id of the part it comes after */
   after: string;
 }
@@ -51,6 +54,7 @@ const once = <T,>(file: string) => {
 const storyIndex = once<StoryIndex>("story_index.json");
 const storyLives = once<{ lives: { archiveId: string; after: string }[] }>("story_lives.json");
 const liveIndex = once<{ lives: LiveIndexEntry[] }>("live_index.json");
+const liveYoutube = once<{ links: Record<string, string> }>("live_youtube.json");
 
 export const cachedStoryIndex = storyIndex.get;
 export const loadStoryIndex = storyIndex.load;
@@ -60,17 +64,50 @@ export const cachedStoryLives = () => joined;
 /** The placed lives with their live_index.json details (a placement whose live the index no longer has is dropped). */
 export function loadStoryLives(): Promise<StoryLive[]> {
   if (joined) return Promise.resolve(joined);
-  return Promise.all([storyLives.load(), liveIndex.load()]).then(([placed, index]) => {
+  // the YouTube links are extras: without them the lives still show, locked where the viewer lacks them
+  const youtube = liveYoutube.load().catch(() => ({ links: {} as Record<string, string> }));
+  return Promise.all([storyLives.load(), liveIndex.load(), youtube]).then(([placed, index, yt]) => {
     const byId = new Map(index.lives.map((l) => [l.archiveId, l]));
     joined = placed.lives.flatMap(({ archiveId, after }) => {
       const l = byId.get(archiveId);
       return l?.liveStart
-        ? [{ archiveId, after, name: l.name, liveStart: l.liveStart, thumbnail: l.thumbnail ?? null, viewer: l.viewer?.id ?? null }]
+        ? [
+            {
+              archiveId,
+              after,
+              name: l.name,
+              liveStart: l.liveStart,
+              thumbnail: l.thumbnail ?? null,
+              viewer: l.viewer?.id ?? null,
+              youtube: yt.links[archiveId] ?? null,
+            },
+          ]
         : [];
     });
     return joined;
   });
 }
+
+/**
+ * Where a live opens: the 3D viewer when it has the live, else its archive upload on YouTube (in a new tab: it leaves the
+ * site), else nowhere (shown locked).
+ */
+export function liveTarget(live: StoryLive): { href: string; external: boolean } | null {
+  if (live.viewer) return { href: liveLink(live.viewer), external: false };
+  if (live.youtube) return { href: live.youtube, external: true };
+  return null;
+}
+/** A live's link title and its short label under it (the card, the line's stop): the date, "· YouTube", or locked. */
+export function liveLabels(live: StoryLive): { title: string; note: string; external: boolean } {
+  const t = liveTarget(live);
+  if (!t) return { title: `${live.name}: not in the 3D viewer`, note: "Not in the 3D viewer", external: false };
+  return t.external
+    ? { title: `${live.name}: watch on YouTube`, note: `${jstDate(live.liveStart)} · YouTube`, external: true }
+    : { title: `${live.name}: watch in the 3D viewer`, note: jstDate(live.liveStart), external: false };
+}
+/** The attributes a link to `liveTarget` needs (a new tab for YouTube). */
+export const targetAttrs = (t: { href: string; external: boolean }) =>
+  t.external ? { href: t.href, target: "_blank", rel: "noopener noreferrer" } : { href: t.href };
 
 /** The lives after each part, by its script id, in the order they were streamed. */
 export function livesByPart(lives: StoryLive[] | null): Map<string, StoryLive[]> {
@@ -97,8 +134,8 @@ export function timeline(index: StoryIndex, lives: StoryLive[] | null): Timeline
 
 /**
  * What comes after a part: the next part the reader can open (`canOpen`: the reader's catalog, which is what it opens
- * from), or the Fes×LIVE streamed before it when the 3D viewer has that live. A live the viewer doesn't have is passed
- * over (there's nothing to open) but returned in `passed`, so Up next can say it came in between. When the next thing is
+ * from), or the Fes×LIVE streamed before it when it can be watched (the 3D viewer, or YouTube). A live with neither is
+ * passed over (there's nothing to open) but returned in `passed`, so Up next can say it came in between. When the next thing is
  * a live, `part` is the part after it, so the reader can still step on. Null after the last part.
  */
 export function nextItem(
@@ -116,9 +153,26 @@ export function nextItem(
   for (const it of rest) {
     if (it === part) return { item: it, passed, part };
     if (it.kind === "live") {
-      if (it.live.viewer) return { item: it, passed, part };
+      if (liveTarget(it.live)) return { item: it, passed, part };
       passed.push(it.live);
     }
   }
+  return null;
+}
+
+export function partAfterLive(index: StoryIndex, lives: StoryLive[], archiveId: string): Extract<TimelineItem, { kind: "part" }> | null {
+  // the lives that can be watched block the way (the viewer's own Up next goes to a second part); a locked live doesn't
+  const after = new Map<string, StoryLive[]>();
+  for (const l of lives) after.set(l.after, [...(after.get(l.after) ?? []), l]);
+  let found = false;
+  for (const series of index.series)
+    for (const part of series.parts) {
+      // `available` is the scenario's file being built (build_story_index.py), which is what the reader's catalog lists
+      if (found && part.available) return { kind: "part", series, part };
+      for (const l of after.get(part.scriptId) ?? []) {
+        if (found && liveTarget(l)) return null; // another live to watch first
+        if (l.archiveId === archiveId) found = true;
+      }
+    }
   return null;
 }

@@ -1,8 +1,8 @@
 import type React from "react";
 import { X } from "lucide-react";
 import { assetUrl } from "../remoteAssets";
-import { jstDate, liveLink } from "../live/format";
-import type { StoryLive, TimelineItem } from "../storyTimeline";
+import { jstDate } from "../live/format";
+import { liveTarget, type StoryLive, type TimelineItem } from "../storyTimeline";
 import { TAP_44_SMALL } from "./readerFocus";
 
 const BASE = import.meta.env.BASE_URL;
@@ -41,6 +41,7 @@ export function UpNextCard({
   let title: string;
   let sub: string;
   let wide = true;
+  let external = false;
   if (item.kind === "part") {
     const { series, part } = item;
     href = `${BASE}?story=${part.slug}`;
@@ -55,10 +56,13 @@ export function UpNextCard({
     }
   } else {
     const { live } = item;
-    href = liveLink(live.viewer!);
+    // nextItem offers only a live that opens somewhere: the 3D viewer, or YouTube in a new tab
+    const target = liveTarget(live)!;
+    href = target.href;
+    external = target.external;
     thumb = live.thumbnail ? assetUrl(`/assets/${live.thumbnail}`) : null;
     title = live.name;
-    sub = `Fes×LIVE · ${jstDate(live.liveStart)}`;
+    sub = `Fes×LIVE · ${jstDate(live.liveStart)}${external ? " · YouTube" : ""}`;
     wide = false;
   }
   // a part opens in place (a modified click follows the link: a new tab or window)
@@ -76,6 +80,7 @@ export function UpNextCard({
     >
       <a
         href={href}
+        {...(external ? { target: "_blank", rel: "noopener noreferrer" } : {})}
         onClick={item.kind === "part" ? openInPlace(item.part.scriptId) : undefined}
         className="group flex min-w-0 flex-1 items-center gap-2.5 rounded-md pr-1 focus-visible:outline focus-visible:outline-2 focus-visible:outline-action"
       >

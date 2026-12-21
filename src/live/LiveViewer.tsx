@@ -36,6 +36,8 @@ import {
   LabeledSelect,
 } from "./playerChrome";
 import { assetUrl } from "../remoteAssets";
+import { loadStoryIndex, loadStoryLives, partAfterLive, type TimelineItem } from "../storyTimeline";
+import { getLibrary, isMidPart } from "../readerLibrary";
 import { ReloadLatestFilesButton } from "../components/ReloadLatestFilesButton";
 import { HomeLink } from "../components/HomeLink";
 import { TAP_MIN_44 } from "../components/tapArea";
@@ -931,8 +933,11 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
 
   // A Fes×LIVE held as several lives that evening (live_index.json slots): each part, linked where it's in the viewer
   const [parts, setParts] = useState<{ name: string; id: string | null; current: boolean }[]>([]);
+  // the story part that comes right after this live (a Fes×LIVE in the story's timeline), for Up next back to the story
+  const [storyNext, setStoryNext] = useState<Extract<TimelineItem, { kind: "part" }> | null>(null);
   useEffect(() => {
     let live = true;
+    setStoryNext(null);
     // the whole archive index (~175 KB) for six lives' parts: once the page is idle, not alongside the live's own loads
     const load = () =>
       loadLiveIndex()
@@ -941,6 +946,14 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
           const byArchive = new Map(ix.lives.map((l) => [l.archiveId, l]));
           const list = (own?.slots ?? []).map((a) => byArchive.get(a)).filter((l) => !!l);
           if (live) setParts(list.map((l) => ({ name: l.name, id: l.viewer?.id ?? null, current: l === own })));
+          // the story part right after this live in the story's timeline (src/storyTimeline.ts), if any
+          const archiveId = own?.archiveId;
+          if (archiveId)
+            // the placed lives with what they open (a locked live in between doesn't stand in the way; the browser has the
+            // live index cached by now)
+            Promise.all([loadStoryIndex(), loadStoryLives()])
+              .then(([story, lives]) => live && setStoryNext(partAfterLive(story, lives, archiveId)))
+              .catch(() => {}); // no story Up next without them
         })
         .catch(() => {}); // no parts list without the index
     const idle = typeof requestIdleCallback === "function" ? requestIdleCallback(load, { timeout: 15000 }) : null;
@@ -977,6 +990,32 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
       <ChevronRight size={16} className="shrink-0" />
     </a>
   );
+
+  // and back to the story: the part that came right after this live (its first part's end too where a part came between,
+  // 103期10月度 第1部 → ED1), in the same window, as a card with the part's thumbnail. A part left mid-way resumes where
+  // it was left (`&resume=1`, the reader's text-based resume)
+  const showStoryNext = !!storyNext && duration > 0 && time >= duration - 20 && !cleanView;
+  const storyNextLink = (className: string) => {
+    const { series, part } = storyNext!;
+    const resume = isMidPart(getLibrary().progress[part.scriptId]);
+    return (
+      <a
+        href={`${import.meta.env.BASE_URL}?story=${part.slug}${resume ? "&resume=1" : ""}`}
+        className={`items-center gap-2.5 px-2 py-1.5 text-sm text-white ${className}`}
+        title={`${series.title} ${part.label}`}
+      >
+        {part.thumbnail && <img src={assetUrl(part.thumbnail)} alt="" className="aspect-[828/238] h-10 shrink-0 rounded object-cover" />}
+        <span className="min-w-0 flex-1">
+          <span className="block text-xs font-medium uppercase tracking-wide text-action">Up next</span>
+          <span className="block truncate">
+            {[series.yearText, series.monthText, part.label].filter(Boolean).join(" ")}
+            <span className="ml-1.5 text-slate-400">{series.titleEn ?? series.title}</span>
+          </span>
+        </span>
+        <ChevronRight size={16} className="shrink-0" />
+      </a>
+    );
+  };
 
   const songs = useMemo(() => (index ? liveSongs(index) : []), [index]);
   const byChapter = !!index && liveByChapter(index);
@@ -2521,12 +2560,17 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
               <SkipButton large seconds={skipStep} onClick={(e) => seekBy(skipFor(e.shiftKey || shiftHeld))} />
             </div>
           )}
-          {showUpNext && !camMenuOpen && upNextLink(
+          {(showUpNext || showStoryNext) && !camMenuOpen && (
             // over the picture where the sidebar is beside it, and in full screen (below the camera row and the notch);
-            // otherwise the sidebar's first row, right under the picture
-            `absolute z-20 max-w-[min(22rem,calc(100%-1.5rem))] rounded-lg bg-black/70 shadow-lg backdrop-blur hover:bg-black/85 ${
-              fs ? "flex left-[max(0.75rem,env(safe-area-inset-left))] top-[calc(max(0.75rem,env(safe-area-inset-top))+3.25rem)]" : "hidden wide:flex left-3 top-12"
-            }`,
+            // otherwise the sidebar's first rows, right under the picture. The live's next part first, then the story's
+            <div
+              className={`absolute z-20 max-w-[min(22rem,calc(100%-1.5rem))] flex-col gap-1.5 ${
+                fs ? "flex left-[max(0.75rem,env(safe-area-inset-left))] top-[calc(max(0.75rem,env(safe-area-inset-top))+3.25rem)]" : "hidden wide:flex left-3 top-12"
+              }`}
+            >
+              {showUpNext && upNextLink("flex rounded-lg bg-black/70 shadow-lg backdrop-blur hover:bg-black/85")}
+              {showStoryNext && storyNextLink("flex rounded-lg bg-black/70 shadow-lg backdrop-blur hover:bg-black/85")}
+            </div>
           )}
           {index && !camMenuOpen && !phone && (
             // the game's View button (CameraSelectMenuButton, in its footer's right group; phones have it in the
@@ -3009,6 +3053,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
           <div className="flex items-center gap-2 border-b border-slate-800 bg-slate-900 py-1.5 pl-3 pr-1 text-xs text-slate-200">{dataNotesBody}</div>
         )}
         {showUpNext && upNextLink("flex wide:hidden border-b border-slate-800 bg-slate-900 hover:bg-slate-800")}
+        {showStoryNext && storyNextLink("flex wide:hidden border-b border-slate-800 bg-slate-900 hover:bg-slate-800")}
         {/* My camera: first in the sidebar (beside the picture on wide screens, under it on phones) */}
         {myCam && index && <div className="border-b border-slate-800 px-3 py-2">{myPanel()}</div>}
         <section className="border-b border-slate-800 px-3 py-2">

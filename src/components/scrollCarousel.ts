@@ -17,16 +17,25 @@ export function scrollCarouselTo(row: HTMLElement, card: HTMLElement, align: "st
  * scrolling element, `measure` on its scroll (and after its content changes), `ends` says whether there's more to
  * either side (for the arrows' disabled state), and `page(±1)` scrolls by most of a width.
  */
+/** A sideways row's ends: whether it's scrolled to its start and to its end (1 px of slack). */
+export function rowEnds(el: HTMLElement): { start: boolean; end: boolean } {
+  return { start: el.scrollLeft <= 1, end: el.scrollLeft >= el.scrollWidth - el.clientWidth - 1 };
+}
+/** One page of a sideways row: most of its width, smooth unless motion is reduced. */
+export function pageRow(el: HTMLElement, d: number) {
+  el.scrollBy({ left: d * el.clientWidth * 0.8, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+}
+
 export function useCarouselPaging<T extends HTMLElement>() {
   const row = useRef<T>(null);
   const [ends, setEnds] = useState({ start: true, end: false });
   const measure = useCallback(() => {
     const el = row.current;
-    if (el) setEnds({ start: el.scrollLeft <= 1, end: el.scrollLeft >= el.scrollWidth - el.clientWidth - 1 });
+    if (el) setEnds(rowEnds(el));
   }, []);
   const page = useCallback((d: number) => {
     const el = row.current;
-    if (el) el.scrollBy({ left: d * el.clientWidth * 0.8, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+    if (el) pageRow(el, d);
   }, []);
   return { row, ends, measure, page };
 }
@@ -42,8 +51,7 @@ export function useSideScrollRow<T extends HTMLElement>() {
   useEffect(() => {
     if (!el) return;
     const measure = () => {
-      const start = el.scrollLeft <= 1;
-      const end = el.scrollLeft >= el.scrollWidth - el.clientWidth - 1;
+      const { start, end } = rowEnds(el);
       setEnds((e) => (e.start === start && e.end === end ? e : { start, end }));
     };
     const wheel = (e: WheelEvent) => {

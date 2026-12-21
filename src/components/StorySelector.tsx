@@ -1,12 +1,12 @@
-import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { BookOpen, ChevronUp, ChevronsLeft, ChevronsRight, Lock, Play } from "lucide-react";
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { BookOpen, ChevronUp, ChevronsLeft, ChevronsRight, ExternalLink, Lock, Play } from "lucide-react";
 import { assetUrl } from "../remoteAssets";
 import type { StoryIndex, StoryIndexPart, StoryIndexSeries } from "../types/storyIndex";
 import type { EpisodeSummary } from "../types/scenario";
 import type { LibraryV1 } from "../readerLibrary";
-import { cachedStoryIndex, cachedStoryLives, livesByPart, loadStoryIndex, loadStoryLives, type StoryLive } from "../storyTimeline";
-import { jstDate, liveLink } from "../live/format";
+import { cachedStoryIndex, cachedStoryLives, liveLabels, livesByPart, liveTarget, loadStoryIndex, loadStoryLives, targetAttrs, type StoryLive } from "../storyTimeline";
 import { EpisodeTimeline, PartTimeline } from "./EpisodeTimeline";
+import { EdgeArrows, useEdgeEnds } from "./EdgeArrows";
 import { FOCUS, FOCUS_INSET } from "./readerFocus";
 import { scrollCarouselTo } from "./scrollCarousel";
 
@@ -127,7 +127,15 @@ export const StorySelector: React.FC<StorySelectorProps> = ({
   const [year, setYear] = useState<number | null>(null);
   const [seriesId, setSeriesId] = useState<number | null>(null);
   const cardRefs = useRef(new Map<number, HTMLElement>());
-  const carouselRef = useRef<HTMLDivElement>(null);
+  const carouselRef = useRef<HTMLDivElement | null>(null);
+  // the monthly row's element, for its paging arrows (it mounts with the index)
+  const [carouselEl, setCarouselEl] = useState<HTMLDivElement | null>(null);
+  const carouselPaging = useEdgeEnds(carouselEl);
+  // one stable callback ref for the row (an inline one would run with null and the element on every render)
+  const carouselRefCb = useCallback((el: HTMLDivElement | null) => {
+    carouselRef.current = el;
+    setCarouselEl(el);
+  }, []);
 
   // Keep mounted through the slide-up exit transition so closing animates smoothly instead of snapping out.
   const [mounted, setMounted] = useState(open);
@@ -471,65 +479,68 @@ export const StorySelector: React.FC<StorySelectorProps> = ({
                 )}
               </div>
 
-              {/* monthly series carousel */}
-              <div
-                ref={carouselRef}
-                className="relative -mx-4 flex snap-x snap-mandatory items-end gap-2.5 overflow-x-auto px-4 pb-1.5 sm:-mx-6 sm:px-6"
-              >
-                {shown.map((s) => {
-                  const isSel = s.id === selected?.id;
-                  // the Fes×LIVEs streamed while this chapter was coming out (or just after it), after its card
-                  const livesHere = s.parts.flatMap((p) => livesAfter.get(p.scriptId) ?? []);
-                  return (
-                    <React.Fragment key={s.id}>
-                    <button
-                      ref={(el) => {
-                        if (el) cardRefs.current.set(s.id, el);
-                        else cardRefs.current.delete(s.id);
-                      }}
-                      type="button"
-                      onClick={() => setSeriesId(s.id)}
-                      aria-pressed={isSel}
-                      // only width, opacity and colours animate (the width settles the centring), not the focus ring
-                      className={`relative shrink-0 snap-center overflow-hidden rounded-2xl border text-left transition-[width,opacity,border-color,box-shadow] duration-300 ${FOCUS_INSET} ${
-                        isSel
-                          ? "w-32 sm:w-36 border-action shadow-[0_0_0_2px_var(--tw-shadow-color)] shadow-action/30"
-                          : "w-24 sm:w-28 border-slate-700/70 opacity-70 hover:opacity-100"
-                      }`}
-                      style={{ aspectRatio: "657 / 1115" }}
-                    >
-                      {s.card && (
-                        <img
-                          src={assetUrl(s.card)}
-                          alt=""
-                          loading="lazy"
-                          className="absolute inset-0 h-full w-full object-cover"
-                        />
-                      )}
-                      <div className="absolute inset-x-0 top-0 flex items-start justify-between bg-gradient-to-b from-black/65 to-transparent p-1.5 sm:p-2">
-                        <div className="leading-tight">
-                          <div className="text-[10px] font-medium tracking-wider text-white/80">{s.yearText}</div>
-                          <div className="text-xs sm:text-sm font-medium text-white">{s.monthText}</div>
+              {/* monthly series carousel, with paging arrows for a mouse */}
+              <div className="relative -mx-4 sm:-mx-6">
+                <EdgeArrows ends={carouselPaging.ends} page={carouselPaging.page} labels={["Earlier chapters", "Later chapters"]} />
+                <div
+                  ref={carouselRefCb}
+                  className="relative flex snap-x snap-mandatory items-end gap-2.5 overflow-x-auto px-4 pb-1.5 sm:px-6"
+                >
+                  {shown.map((s) => {
+                    const isSel = s.id === selected?.id;
+                    // the Fes×LIVEs streamed while this chapter was coming out (or just after it), after its card
+                    const livesHere = s.parts.flatMap((p) => livesAfter.get(p.scriptId) ?? []);
+                    return (
+                      <React.Fragment key={s.id}>
+                      <button
+                        ref={(el) => {
+                          if (el) cardRefs.current.set(s.id, el);
+                          else cardRefs.current.delete(s.id);
+                        }}
+                        type="button"
+                        onClick={() => setSeriesId(s.id)}
+                        aria-pressed={isSel}
+                        // only width, opacity and colours animate (the width settles the centring), not the focus ring
+                        className={`relative shrink-0 snap-center overflow-hidden rounded-2xl border text-left transition-[width,opacity,border-color,box-shadow] duration-300 ${FOCUS_INSET} ${
+                          isSel
+                            ? "w-32 sm:w-36 border-action shadow-[0_0_0_2px_var(--tw-shadow-color)] shadow-action/30"
+                            : "w-24 sm:w-28 border-slate-700/70 opacity-70 hover:opacity-100"
+                        }`}
+                        style={{ aspectRatio: "657 / 1115" }}
+                      >
+                        {s.card && (
+                          <img
+                            src={assetUrl(s.card)}
+                            alt=""
+                            loading="lazy"
+                            className="absolute inset-0 h-full w-full object-cover"
+                          />
+                        )}
+                        <div className="absolute inset-x-0 top-0 flex items-start justify-between bg-gradient-to-b from-black/65 to-transparent p-1.5 sm:p-2">
+                          <div className="leading-tight">
+                            <div className="text-[10px] font-medium tracking-wider text-white/80">{s.yearText}</div>
+                            <div className="text-xs sm:text-sm font-medium text-white">{s.monthText}</div>
+                          </div>
+                          <StateMark series={s} readable={readable} />
                         </div>
-                        <StateMark series={s} readable={readable} />
-                      </div>
-                      <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 via-black/60 to-transparent p-1.5 pt-5 sm:p-2 sm:pt-6">
-                        <div
-                          className={`font-medium leading-snug text-white line-clamp-2 ${
-                            isSel ? "text-xs" : "text-[10px] sm:text-[11px]"
-                          }`}
-                        >
-                          {s.title}
+                        <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 via-black/60 to-transparent p-1.5 pt-5 sm:p-2 sm:pt-6">
+                          <div
+                            className={`font-medium leading-snug text-white line-clamp-2 ${
+                              isSel ? "text-xs" : "text-[10px] sm:text-[11px]"
+                            }`}
+                          >
+                            {s.title}
+                          </div>
+                          <div className="mt-0.5 text-[10px] text-slate-300">{s.parts.length} parts</div>
                         </div>
-                        <div className="mt-0.5 text-[10px] text-slate-300">{s.parts.length} parts</div>
-                      </div>
-                    </button>
-                    {livesHere.map((l) => (
-                      <LiveCard key={l.archiveId} live={l} />
-                    ))}
-                    </React.Fragment>
-                  );
-                })}
+                      </button>
+                      {livesHere.map((l) => (
+                        <LiveCard key={l.archiveId} live={l} />
+                      ))}
+                      </React.Fragment>
+                    );
+                  })}
+                </div>
               </div>
             </>
           )}
@@ -690,16 +701,19 @@ export const StorySelector: React.FC<StorySelectorProps> = ({
 
 /**
  * A Fes×LIVE in the monthly carousel, after the chapter it was streamed in: as tall as a chapter's card, the archive's
- * thumbnail (16:9, its date in the frame), "Fes×LIVE" and its name. Opens the live in the 3D viewer; the lives the
- * viewer doesn't have are shown locked, as the parts the reader doesn't have are.
+ * thumbnail (16:9, its date in the frame), "Fes×LIVE" and its name. Opens the live in the 3D viewer, or its archive upload
+ * on YouTube where the viewer doesn't have it (public/data/live_youtube.json); a live with neither is shown locked, as
+ * the parts the reader doesn't have are.
  */
 function LiveCard({ live }: { live: StoryLive }) {
-  const open = !!live.viewer;
+  const target = liveTarget(live);
+  const labels = liveLabels(live);
+  const open = !!target;
   const Tag = open ? "a" : "div";
   return (
     <Tag
-      {...(open ? { href: liveLink(live.viewer!) } : { "aria-disabled": true })}
-      title={open ? `${live.name}: watch in the 3D viewer` : `${live.name}: not in the 3D viewer`}
+      {...(target ? targetAttrs(target) : { "aria-disabled": true })}
+      title={labels.title}
       className={`relative flex h-[163px] w-32 shrink-0 snap-center flex-col gap-1.5 overflow-hidden rounded-2xl border p-1.5 text-left transition sm:h-[190px] sm:w-36 sm:p-2 ${FOCUS_INSET} ${
         open ? "border-action/40 bg-[#101a2b] hover:border-action" : "cursor-not-allowed border-slate-800 bg-[#0c131f]"
       }`}
@@ -721,7 +735,10 @@ function LiveCard({ live }: { live: StoryLive }) {
       <span lang="ja" className={`line-clamp-3 font-jp text-[10px] font-medium leading-snug sm:text-[11px] ${open ? "text-white" : "text-slate-400"}`}>
         {live.name}
       </span>
-      <span className="mt-auto text-[10px] text-slate-400">{open ? jstDate(live.liveStart) : "Not in the 3D viewer"}</span>
+      <span className="mt-auto flex items-center gap-1 text-[10px] text-slate-400">
+        {labels.note}
+        {labels.external && <ExternalLink className="h-2.5 w-2.5 shrink-0" aria-hidden />}
+      </span>
     </Tag>
   );
 }
