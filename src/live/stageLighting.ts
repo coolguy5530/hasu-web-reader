@@ -24,7 +24,7 @@
  * 1/128), spec = clamp(r² / (d² × max(L·H², 0.1) × (4r + 2)) - 6.1e-5, 0, 1000), d = N·H²(r² - 1) +
  * 1.00001. Left out in the venues: the ambient term (vertex SH × diffuse: zero, as the scenes save Skybox
  * ambient at intensity 0, which Unity applies at run time; memberToon.ts LIVE_LIGHTING); the story's sets
- * have it (AMBIENT_SH, propLightbakeMaterial). Left out everywhere: _NormalMap.
+ * have it (AMBIENT_SH, propLightbakeMaterial). Left out everywhere but 竜胆祭's folding screens (BYOUBU_SHADER): _NormalMap.
  * The project renders in gamma space, so textures are sampled raw and the result is written as is.
  *
  * Timeline mixing, as RendererMixerBehaviour / IntegratedRendererClip.FindActiveClips: one clip
@@ -89,6 +89,9 @@ varying vec2 vUv2;
 varying vec3 vColor;
 varying vec3 vWorldPos;
 varying vec3 vWorldNormal;
+#ifdef BYOUBU
+varying vec4 vWorldTangent;
+#endif
 #ifdef AMBIENT_SH
 uniform vec4 uSH[7]; // unity_SHAr, SHAg, SHAb, SHBr, SHBg, SHBb, SHC
 varying vec3 vAmbient;
@@ -107,6 +110,11 @@ void main() {
   vec4 wp = model * vec4(position, 1.0);
   vWorldPos = wp.xyz;
   vWorldNormal = normalize(mat3(model) * normal);
+#ifdef BYOUBU
+  // the folding screens' meshes have no TANGENT: Unity's default, (1, 0, 0, 1) in object space, x and w flipped in the
+  // export's axes (as OCEAN_VERT's); w × unity_WorldTransformParams.w (-1 under an odd negative scale)
+  vWorldTangent = vec4(normalize(mat3(model) * vec3(-1.0, 0.0, 0.0)), determinant(mat3(model)) < 0.0 ? 1.0 : -1.0);
+#endif
 #ifdef AMBIENT_SH
   // URP's vertex SH (L0L1 + L2, then LinearToSRGB: a gamma-space project), on the normal in Unity's axes
   vec4 n = vec4(vWorldNormal.x, vWorldNormal.y, -vWorldNormal.z, 1.0); // the story's world mirrors z
@@ -163,6 +171,11 @@ varying vec2 vUv2;
 varying vec3 vColor;
 varying vec3 vWorldPos;
 varying vec3 vWorldNormal;
+#ifdef BYOUBU
+uniform sampler2D uNormalMap;
+uniform float uNormalScale;
+varying vec4 vWorldTangent;
+#endif
 #ifdef AMBIENT_SH
 varying vec3 vAmbient;
 #endif
@@ -180,19 +193,42 @@ void main() {
   vec3 dlm = texture2D(uDlm, vUv1).rgb;
   vec4 a = texture2D(uALm, vUv2) * vec4(uAIntensity[0], uAIntensity[1], uAIntensity[2], uAIntensity[3]);
   vec3 layers = a.r * uAColor[0] + a.g * uAColor[1] + a.b * uAColor[2] + a.a * uAColor[3];
+#ifdef BYOUBU
+  // RS_Kirakira_Byoubu_2510: Shader Graph Overlay(base = the layers, blend = base × colour × intensity × DLM), no
+  // vertex colour
+  vec3 bl = base.rgb * uBaseColor.rgb * uBaseIntensity * dlm;
+  vec3 core = mix(1.0 - 2.0 * (1.0 - layers) * (1.0 - bl), 2.0 * layers * bl, step(layers, vec3(0.5)));
+#else
   vec3 core = c * vc * dlm + layers;
+#endif
 #ifdef PBR
   // URP Lit with core as the albedo: the main light where it reaches, the ambient probe in the story (see the
   // header), the probe's reflection
+#ifdef BYOUBU
+  // metallic and smoothness: _Mask(uv0) + 0.8 / + 0.6, × sRGB(saturate((v - 0.245) × 992.955)) (0 below the screens'
+  // gold leaf, v in Unity's up), × _Metallic / _Smoothness
+  float k = texture2D(uMetalMap, vUv0).r;
+  float band = clamp((1.0 - vUv0.y - 0.244998902) * 992.955017, 0.0, 1.0);
+  band = band <= 0.0031308 ? band * 12.92321 : 1.055 * pow(band, 0.4166667) - 0.055;
+  float metallic = clamp(band * (k + 0.8) * uMetallic, 0.0, 1.0);
+  float smoothness = clamp(band * (k + 0.6) * uSmoothness, 0.0, 1.0);
+  // the normal map sampled as stored (the graph doesn't unpack it): (xy × _NormalScale, 1 + saturate(_NormalScale)(z - 1))
+  vec3 nt = texture2D(uNormalMap, vUv0).xyz;
+  vec3 ts = vec3(nt.xy * uNormalScale, 1.0 + clamp(uNormalScale, 0.0, 1.0) * (nt.z - 1.0));
+  vec3 bt = cross(vWorldNormal, vWorldTangent.xyz) * (vWorldTangent.w > 0.0 ? 1.0 : -1.0);
+  vec3 n = ts.x * vWorldTangent.xyz + ts.y * bt + ts.z * vWorldNormal;
+  n = n * inversesqrt(max(dot(n, n), 1.17549435e-38));
+#else
   float k = texture2D(uMetalMap, uMetalUv2 > 0.5 ? vUv2 : vUv1).r;
   float metallic = clamp(k * uMetallic, 0.0, 1.0);
   float smoothness = clamp(k * uSmoothness, 0.0, 1.0);
+  vec3 n = normalize(vWorldNormal);
+  if (!gl_FrontFacing) n = -n;
+#endif
   float oneMinusReflectivity = 0.96 - 0.96 * metallic;
   vec3 f0 = mix(vec3(0.04), core, metallic);
   float pr = 1.0 - smoothness;
   float r = max(pr * pr, 0.0078125);
-  vec3 n = normalize(vWorldNormal);
-  if (!gl_FrontFacing) n = -n;
   vec3 v = normalize(cameraPosition - vWorldPos);
   vec3 refl = reflect(-v, n);
   vec3 env = sampleProbe(uEnv, refl, pr * (1.7 - 0.7 * pr) * 6.0) * uEnvIntensity;
@@ -247,8 +283,17 @@ const vec3Of = (c: number[] | undefined, d: number): THREE.Vector3 =>
  */
 export function isLightbake(src: THREE.Material): boolean {
   const u = src.userData.unity as UnityMaterial | undefined;
-  return !!u?.floats && LIGHTBAKE_SHADER.test(src.userData.unityShader ?? "");
+  const shader: string = src.userData.unityShader ?? "";
+  return !!u?.floats && (LIGHTBAKE_SHADER.test(shader) || shader === BYOUBU_SHADER);
 }
+
+/**
+ * 竜胆祭's gold folding screens (3d_stage_37 `Byoubu_L1/L2/R1/R2`), from the forward program (5.1.0 iOS bundle, variant
+ * _MAIN_LIGHT_SHADOWS with additional lights; 2026-12-20): the lightbake layers and colour combined by Overlay instead
+ * of added, fed to URP Lit (metallic setup) with a normal map and a metallic/smoothness mask (FRAG's BYOUBU). Despite
+ * the name nothing sparkles: the material's _CellDensity / _AngleOffset aren't in the program.
+ */
+export const BYOUBU_SHADER = "Shader Graphs/RS_Kirakira_Byoubu_2510";
 
 /** The scene's main light (export_live_stage.py scenes[0].extras.mainLight): ChLight. */
 export interface MainLight {
@@ -331,7 +376,7 @@ export const UNITY_PROBES: Record<string, Record<string, string>> = {
  */
 export function readsProbe(src: THREE.Material): boolean {
   const shader: string = src.userData.unityShader ?? "";
-  return /RS_LightBake_Ref|RS_FlowerSeal/.test(shader) ? isLightbake(src) : isGlass(src) || isOcean(src);
+  return /RS_LightBake_Ref|RS_FlowerSeal|RS_Kirakira_Byoubu/.test(shader) ? isLightbake(src) : isGlass(src) || isOcean(src);
 }
 
 /** Point a material's probe uniforms (uEnv, uEnvIntensity, uEnvFlip) at a probe, and register it. */
@@ -1085,7 +1130,8 @@ export async function createLightbakeMaterial(
   // URP Lit variants: metallic/smoothness from _MetallicMap (uv2, × _Metallic/_Glossiness) on the
   // floor, from _Mask (uv1, × _Metallic/_Smoothness) on the seal; the seal reflects its own probe
   const seal = shader.includes("RS_FlowerSeal");
-  const pbr = seal || shader.includes("RS_LightBake_Ref");
+  const byoubu = shader === BYOUBU_SHADER;
+  const pbr = seal || byoubu || shader.includes("RS_LightBake_Ref");
   // RS_LightMap_Unlit(CutOut) and RS_LightBake_Add_Both_Simple have no light layers (no _A_Lightmap
   // property; their materials can keep stale layer colours from another shader). Every other one
   // defaults an unassigned _A_Lightmap to white (the hall's stage floor and flower seal have none).
@@ -1099,15 +1145,17 @@ export async function createLightbakeMaterial(
     fragmentShader: FRAG,
     // RS_FlowerSeal_2603's alpha is the base map's alone (its forward program), and every BGP timeline
     // sets its _BaseColor alpha to 0: through base.a × _BaseColor.a the seal disappeared
-    defines: { ...(pbr && probe ? { PBR: "" } : {}), ...(seal ? { ALPHA_BASE_ONLY: "" } : {}) },
+    defines: { ...(pbr && probe ? { PBR: "" } : {}), ...(seal ? { ALPHA_BASE_ONLY: "" } : {}), ...(byoubu ? { BYOUBU: "" } : {}) },
     uniforms: {
       uEnv: { value: probe?.cube ?? null },
       uEnvIntensity: { value: probe?.intensity ?? 0 },
       uEnvFlip: { value: probe?.flip ?? -1 },
-      uMetalMap: { value: await raw(seal ? "_Mask" : "_MetallicMap", WHITE) },
-      uMetalUv2: { value: seal ? 0 : 1 },
-      uMetallic: { value: f._Metallic ?? 0 },
-      uSmoothness: { value: (seal ? f._Smoothness : f._Glossiness) ?? 0.5 },
+      uMetalMap: { value: await raw(seal || byoubu ? "_Mask" : "_MetallicMap", WHITE) },
+      uMetalUv2: { value: seal || byoubu ? 0 : 1 },
+      uMetallic: { value: f._Metallic ?? (byoubu ? 1 : 0) },
+      uSmoothness: { value: (seal || byoubu ? f._Smoothness : f._Glossiness) ?? (byoubu ? 1 : 0.5) },
+      // the screens' normal map (its shader default: white), the only lightbake shader with one
+      ...(byoubu ? { uNormalMap: { value: await raw("_NormalMap", WHITE) }, uNormalScale: { value: f._NormalScale ?? 1 } } : {}),
       uBase: { value: baseSlot ? await raw(baseSlot, WHITE) : WHITE },
       uDlm: { value: await raw("_Default_LightMap", WHITE) },
       uALm: { value: layers ? await raw("_A_Lightmap", WHITE) : BLACK },
