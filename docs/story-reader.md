@@ -1329,9 +1329,9 @@ The game's story blurs the background with URP's Bokeh DepthOfField (2026-12-15,
 - Checked against the YouTube recordings (`scripts/compare_story_youtube.py`): 105-ep4-part3 lines 45/90 (the market
   behind Kosuzu), 103-ep1-part3 15/40/70 (the classroom), 104-ep2-part6 10 (both girls sharp, the tent soft).
 - **The blur is in drawing-buffer pixels**, so how much of the frame it covers depends on the resolution, in the game
-  as in the reader. The comparison's default capture (a 982×552 canvas at device pixel ratio 1) blurs twice the share of
-  the frame a 1080p recording does: 105-ep5-part2 lines 1 and 135 and 105-ep4-part3 line 45 look blurrier than the
-  game at `--scale 1` and match it at `--scale 2` (a phone's or Retina canvas; 2026-12-16).
+  as in the reader. A 982×552 canvas at device pixel ratio 1 blurs twice the share of the frame a 1080p recording does:
+  105-ep5-part2 lines 1 and 135 and 105-ep4-part3 line 45 look blurrier than the game at `--scale 1` and match it at
+  `--scale 2` (a phone's or Retina canvas; 2026-12-16). The comparison captures at 2 by default since 2026-12-20.
 - Since 2026-12-16 the scene target belongs to `StoryPost` (post-processing below), which hands the DOF the image after
   soft focus and bloom and grades its result, as URP's post pass sits between the two in the game.
 
