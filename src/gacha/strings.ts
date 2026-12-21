@@ -140,7 +140,6 @@ export const STRINGS = {
     exchangeDo: "引き換える",
     historyEmpty: "まだガチャを引いていません",
     historyNote: (n: number) => `この端末に最新${n}件まで保存`,
-    collectionCount: (n: number, total: number) => `${total}枚中${n}枚`,
     memberName: (_id: number, ja: string) => ja.replace(/\s+/g, ""),
     memberTip: (name: string, on: boolean) => (on ? `${name}の絞り込みを解除` : `${name}がピックアップのガチャ`),
     // the select-ticket exchange (the shop's セレクトチケット交換所; the game's own texts: TextManager and the prefabs)
@@ -281,7 +280,6 @@ export const STRINGS = {
     exchangeDo: "Exchange",
     historyEmpty: "No pulls yet",
     historyNote: (n: number) => `The last ${n} are kept on this device`,
-    collectionCount: (n: number, total: number) => `${n} of ${total}`,
     memberName: (id: number, ja: string) => NAMES_EN[id] ?? ja,
     memberTip: (name: string, on: boolean) => (on ? `Stop filtering by ${name}` : `Banners featuring ${name}`),
     selectShop: "Select ticket exchange",

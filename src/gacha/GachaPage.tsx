@@ -640,7 +640,8 @@ export default function GachaPage() {
       {dialog?.kind === "exchanged" && index && (
         <GameResult cards={[dialog.card]} index={index} t={t} points={null} reached={null} onTop={() => setDialog(null)} onCard={setViewCard} />
       )}
-      {dialog?.kind === "collection" && index && <CollectionDialog save={save} index={index} t={t} onClose={() => setDialog(null)} />}
+      {/* the cards you have: the collection page (collection.html), as the game's カード一覧 */}
+      {dialog?.kind === "collection" && <GoTo href={`${import.meta.env.BASE_URL}collection.html`} />}
       {dialog?.kind === "select" && index && tickets && (
         <SelectTicketShop
           tickets={tickets}
@@ -1158,17 +1159,11 @@ function HistoryDialog({ save, index, tickets, t, onClose }: { save: GachaSave; 
   );
 }
 
-function CollectionDialog({ save, index, t, onClose }: { save: GachaSave; index: GachaIndex; t: Strings; onClose: () => void }) {
-  const owned = Object.keys(save.owned).filter((s) => index.cards[s]);
-  const order = ["LR", "BR", "mBR", "UR", "mUR", "DR", "SR", "mSR", "R", "mR"];
-  owned.sort((a, b) => order.indexOf(index.cards[a].r) - order.indexOf(index.cards[b].r) || save.owned[a] - save.owned[b]);
-  return (
-    <GameDialog title={t.collection} onClose={onClose} t={t} wide footer={<GameButton onClick={onClose}>{t.close}</GameButton>}>
-      <p className="py-1 font-jp text-xs text-white/60">{t.collectionCount(owned.length, Object.keys(index.cards).length)}</p>
-      {owned.map((s) => (
-        <CardLine key={s} series={Number(s)} index={index} t={t} extra={save.lb[s] ? <span className="shrink-0 text-[10px] tabular-nums text-white/60">{t.lb(save.lb[s])}</span> : null} />
-      ))}
-    </GameDialog>
-  );
+/** Opens another page of the site (a menu entry that leads off the gacha page). */
+function GoTo({ href }: { href: string }) {
+  useEffect(() => {
+    location.assign(href);
+  }, [href]);
+  return null;
 }
 

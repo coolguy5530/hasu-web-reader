@@ -15,6 +15,8 @@ since 2026-12-19 (`beta` ed33cb19, the user's request; `docs/beta.md`).
   830 × 1280, its art turned upright (asked for 2026-12-19). The dev server answers these paths with
   `cards.html`. `cards.html?c=<series>`, the first version's links, still opens the card.
 - The gacha's card popup (`CardViewer`, over a result) links to the card's page.
+- `collection.html`: the cards you have in the simulator ("The collection" below); its filters, sort and the card
+  open (`c`) are in the query (`m`, `r`, `st`, `mo`, `ap`, `src`, `sort`, `dir=asc`, `c`).
 
 ## What the references do (surveyed 2026-12-19)
 
@@ -104,6 +106,40 @@ Each card is drawn as the game's CardView: the art after training (`card/<series
 skill's AP in the mood's digits over its skill icon (`src/gacha/CardCorner.tsx`, cards.json `sk`, `ap`, `mo`; the
 last training stage's skill). The same corner is on the gacha result, the hover preview and the card page's strip
 (2026-12-19; until then only the result had it).
+
+The list's filters, sorts and their labels are shared with the collection (`src/gacha/cardList.ts`, the filter popup's
+rows `CardFilterRows.tsx`).
+
+## The collection
+
+`collection.html` (`src/gacha/CollectionPage.tsx`, asked for 2026-12-21: "a card collection page similar to the game",
+where the gacha menu's 所持カード led to a dialog): the cards you have in the simulator (the save's `owned`,
+docs/gacha.md "Saved on the device"), laid out as the game's own list of them.
+
+- **Which screen.** The game's コレクション scene (`Collection.unity`, level25 of the APK's data.unity3d) lists stickers,
+  music, the gallery, members and emoji, not cards. Its cards are in two lists, both of the cards you own only: the
+  Member scene's (level27, `MemberCardListScrollView`, from `GetCharacterInfoResponse`'s card list, with
+  「表示するカードがありません。」 (`member_no_card`) when there are none; `MemberDetailPanel.IsDisplayTargetCard` 0x4CE7B18
+  checks only the member) and the Training scene's grid (level37, `TrainingCardListPanel`, titled 「カード一覧」
+  (`training_title_card_choice`, also the Member screen's `member_go_to_card_list`), CardView cells, 「条件に合うカードを
+  所持していません。」 (`training_filter_card_empty`) when a filter leaves none). The page follows the Training grid: it's
+  the game's list of every card you own, with its filter and sort. Cards you don't own aren't listed, as in both.
+- **Layout** from the panel's prefab (`ui_sukusute_*` sprites, `scripts/export_gacha_ui.py`): the title band
+  (`ui_sukusute_obi_title`), the side menu's 全員 and member icons (`TrainingCharaIconListView`; on a phone, upright, a row
+  across the top; the picked member in `ui_sukusute_icon_frame_01_on`), the cards' window (`ui_sukusute_window_03_re`),
+  所持数 (`ui_sukusute_obi_card_num`; here also out of how many cards there are), 絞り込み (`ui_sukusute_btn_filter(_off)`)
+  and the sort button (`ui_sukusute_btn_07_on`, `ui_sukusute_icon_sort_01/02`). The scene is landscape in the game, so an
+  upright phone gets its chrome at about the size a phone on its side shows it. The member icons are the site's
+  (`MemberBadge`), not the game's character faces; the game's own font (FOT-RodinPro) is replaced by Noto Sans JP.
+- **Cells.** CardView: the art you have (before training: the simulator doesn't train), its frame and corner, and
+  under it the sort view (`TrainingCardListCell.SetSortView`: the value sorted by). The cell prefab wasn't found in the
+  data, so its sort view is drawn as a plain strip.
+- **Sorts** (`CardSortModel.SortType`), the ones the simulator has data for: 入手順 (Time: when first drawn; the default,
+  newest first), レアリティ, 解放Pt. (in place of LimitBreak: the simulator keeps points, not limit breaks), the four stats
+  (the card's at the top of its last stage) and 消費AP. Level, skill levels and training count have nothing to sort by
+  here. Filters: the card list's (rarity, style, mood, skill AP, limited type, how it was given out) plus the member.
+- A tap opens the card's page over the collection (prev / next through it, back to it).
+- The gacha page's menu entry 所持カード opens it (its old dialog is gone).
 
 ## Assets
 

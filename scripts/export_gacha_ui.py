@@ -92,6 +92,20 @@ SPRITES = {
     "ui_common_popup_gray_obi": "the received dialog's list band (sliced)",
     # the select-ticket exchange (the shop's セレクトチケット交換所: ExchangeSelecTicketScrollCell, CardExchangeScrollCell)
     "ui_common_btn_160x70_positive": "選択 / 詳細 / 引き換え (186 × 96)",
+    # the card collection (collection.html): the Training scene's カード一覧 (TrainingCardListPanel, level37)
+    "ui_sukusute_obi_title": "the title band (カード一覧)",
+    "ui_sukusute_window_03_re": "the card grid's window (sliced)",
+    "ui_sukusute_window_03": "the side menu's window (sliced)",
+    "ui_sukusute_btn_filter": "絞り込み, a filter on",
+    "ui_sukusute_btn_filter_off": "絞り込み, no filter",
+    "ui_sukusute_btn_07_on": "the sort button (sliced)",
+    "ui_sukusute_icon_sort_01": "ascending",
+    "ui_sukusute_icon_sort_02": "descending",
+    "ui_sukusute_obi_card_num": "所持数",
+    "ui_sukusute_icon_frame_01_on": "the picked member's frame",
+    "ui_sukusute_base_07": "全員's check box",
+    "ui_sukusute_icon_check": "全員's tick",
+    "ui_sukusute_line_10": "the sort button's underline",
 }
 WITH_GRAY = {
     "ui_gacha_main_card_sphere_base", "ui_gacha_main_money_card_base", "ui_gacha_main_money_card_icon",
