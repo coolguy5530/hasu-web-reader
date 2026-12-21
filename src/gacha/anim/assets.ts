@@ -1,5 +1,6 @@
 import { assetUrl } from "../../remoteAssets";
-import type { GachaIndex } from "../catalog";
+import { cardArt, cardFrame, type GachaIndex } from "../catalog";
+import { skillIcon } from "../cardDetail";
 import { fullArt } from "../cards";
 import { bgmPath, fetchWithProgress, gachaSound, loadSoundJson } from "../sound";
 import { loadFailed } from "../telemetry";
@@ -119,6 +120,13 @@ export function movieSrc(path: string): string {
  * blob URLs so they can't stall), plus the SEs, the cards' voices and the start BGM when the sound is on. `onProgress`
  * reports the share arrived (each file counted as its fraction downloaded, where that's known).
  */
+/** the result screen's own sprites (GameResult.tsx) */
+const RESULT_UI = [
+  "ui_gacha_result_bg_image", "ui_gacha_result_card_base", "ui_common_new_batch", "ui_gacha_limitbreak_icon", "ui_common_obi_white_h40",
+  "ui_itemlist_base_blue", "ui_gacha_result10_continue_change_box", "ui_gacha_result_10_continue_arrow", "ui_common_btn_390x120_positive",
+  "ui_common_btn_negative",
+];
+
 export async function loadPull(cards: PulledCard[], index: GachaIndex, onProgress: (fraction: number) => void, audio: string[]): Promise<void> {
   // three.js's texture cache: the animation's chunk, already loaded when a pull starts (a static import would put
   // three.js in the page's own chunk, which imports this module for its prefetches)
@@ -170,6 +178,22 @@ export async function loadPull(cards: PulledCard[], index: GachaIndex, onProgres
       );
     }
   }
+  // and the result screen's (GameResult), so it shows at once when the last card is done, as Link! Like! has the
+  // result's files before the animation: each card's portrait art, frame and CardView corner (skill icon, AP digits),
+  // its gift's icon, frame and rank badge, and the screen's own sprites
+  for (const c of cards) {
+    const card = index.cards[c.series];
+    if (card) {
+      images.add(cardArt(c.series)).add(cardFrame(card));
+      if (card.sk !== undefined) images.add(skillIcon(card.sk));
+      if (card.md && card.ap !== undefined) for (const d of String(card.ap)) images.add(`/assets/gacha/skill/ap_${card.md}_${d}.webp`);
+    }
+    const [, , rank, id, rarity] = c.item ?? [];
+    if (id) images.add(`/assets/gacha/item/${id}.webp`);
+    if (rarity) images.add(`/assets/gacha/item/frame_${rarity}.webp`);
+    if (rank && rank <= 6) images.add(`/assets/gacha/item/grade_${rank}.webp`);
+  }
+  for (const n of RESULT_UI) images.add(`/assets/gacha/ui/${n}.webp`);
   for (const t of textures) jobs.push(track(t, preloadTexture(t)));
   for (const i of images) jobs.push(track(i, new Promise((resolve) => {
     const img = new Image();
