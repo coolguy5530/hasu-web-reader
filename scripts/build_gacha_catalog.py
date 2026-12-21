@@ -143,7 +143,7 @@ def term(d: datetime) -> int:
     return j.year - 1920 - (1 if j.month < 4 else 0)
 
 
-def ticket_entries(cards: dict) -> list[dict]:
+def ticket_entries(cards: dict, tickets: list[dict]) -> list[dict]:
     """The select tickets as the gacha screen lists them (GachaSceneController.SetGachaInfoList 0x4BC5C4C: each
     SelectTicketSeries the server sent becomes a GachaInfoData of InfoType 1; GachaTopUI.InitGachaBannerCarouselView
     0x4BD9B4C shows it while the time is between its StartTime and EndTime, `image_selectticket_banner_<id:D7>`; the list
@@ -154,18 +154,17 @@ def ticket_entries(cards: dict) -> list[dict]:
     image_selectticket_top_<id:D7>), the pickups (PickUpCardSeriesId_1..6) and their members, every member and rarity it
     offers, and the Description the 説明 button's page showed (a web page in the game, URL_GACHA_DESCRIPTION, which no
     dump has)."""
-    choices: dict[int, list[int]] = defaultdict(list)
-    for r in tsv("selectticketexchangerate.tsv"):
-        choices[int(r[1])].append(int(r[3]) // 10)
+    choices = {t["id"]: t["cards"] for t in tickets}  # select_tickets' card lists (checked there: one card a row)
     out = []
     for r in tsv("selectticketseries.tsv"):
         tid = int(r[0])
         start, end = utc(r[12]), utc(r[13])
         featured = [int(x) for x in r[5:11] if x not in ("", "0")]
-        pool = [c for c in choices[tid] if c in cards]
+        pool = choices[tid]
         rarities = sorted({cards[c]["r"] for c in pool}, key=RARITY_RANK.index)
         out.append({
-            "id": tid, "title": r[1], "desc": r[2], "start": iso(start), "end": iso(end) if end.year < FAR_FUTURE else None,
+            # (the masterdata writes a line break as the two characters \\n: 4030002–4030004)
+            "id": tid, "title": r[1], "desc": r[2].replace("\\n", "\n"), "start": iso(start), "end": iso(end) if end.year < FAR_FUTURE else None,
             "sort": iso(start), "term": term(start), "order": int(r[4]), "bg": int(r[11]),
             "top": rarities[0], "rarities": rarities, "featured": featured,
             "fm": sorted({m for c in featured if c in cards for m in cards[c]["m"]}),
@@ -574,7 +573,7 @@ def main() -> None:
         "petal": petal,
         "cards": {str(s): c for s, c in sorted(cards.items())},
         "banners": banners,
-        "tickets": ticket_entries(cards),
+        "tickets": ticket_entries(cards, tickets),
         "homeBgm": home_bgms(),
         "launcher": launchers(banners),
     }

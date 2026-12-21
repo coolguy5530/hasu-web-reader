@@ -107,7 +107,8 @@ export function matches(b: FilterableBanner, s: ListState, haystack: string): bo
   if (s.kind && kindOf(b) !== s.kind) return false;
   if (s.limited && !b.limited.includes(s.limited)) return false;
   if (s.top && !b.rarities.includes(s.top)) return false;
-  if (s.guaranteed && !!b.guaranteed !== (s.guaranteed === 1)) return false;
+  // (a select ticket's entry has no pulls: the guarantee filter leaves it out either way)
+  if (s.guaranteed && (b.kinds.includes("select") || !!b.guaranteed !== (s.guaranteed === 1))) return false;
   for (const [id, want] of Object.entries(s.members)) {
     if (want === 1 && !b.fm.includes(Number(id))) return false;
     if (want === 2 && !b.members.includes(Number(id))) return false;

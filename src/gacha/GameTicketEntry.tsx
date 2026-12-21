@@ -1,8 +1,7 @@
 import type { CSSProperties } from "react";
-import { assetUrl } from "../remoteAssets";
 import type { SelectTicketEntry } from "./catalog";
 import type { Strings } from "./strings";
-import { BigButton, JP, rect, sliced, TPopup, useCanvasUnit } from "./TPopup";
+import { BigButton, JP, rect, sliced, TPopup, ui, useCanvasUnit } from "./TPopup";
 
 /**
  * A select ticket's entry on the gacha's top screen (GachaInfoData InfoType 1; docs/gacha.md "Select tickets"): where a
@@ -11,8 +10,6 @@ import { BigButton, JP, rect, sliced, TPopup, useCanvasUnit } from "./TPopup";
  * dump has: shown here always). In the game it went to the shop to buy the ticket (OnButtonBuySelectTicket 0x4BDC41C →
  * SceneChanger.ChangeScene(18)); here it opens the select-ticket exchange, where its 受け取る hands one out.
  */
-
-const ui = (name: string) => assetUrl(`/assets/gacha/ui/${name}.webp`);
 
 /** GachaSelectButtonShop: ButtonOn (ui_gacha_main_money_card_base, 280 × 280) and its ImageTitle
  * (ui_gacha_main_money_text04, 「セレクトチケットを購入」, 160 × 112 at its centre), in a 290 × 320 cell. */

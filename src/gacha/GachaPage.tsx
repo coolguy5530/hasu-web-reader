@@ -360,7 +360,8 @@ export default function GachaPage() {
     // the select-ticket exchange: the shop's, which is the home screen's (BgmPlayManager.PlaySceneChange → PlayHome:
     // the homebgms row of the time, day or night); its reveal plays the card's own, then back to it
     else if (k === "select") bgmRef.current = homeBgmNow(index?.homeBgm) ?? "bgm_gacha_home_0001";
-    gachaSound.playBgm(bgmRef.current);
+    // (the gacha's top BGM where a home BGM's file doesn't load, as PlayGachaStart falls back)
+    gachaSound.playBgm(bgmRef.current, "bgm_gacha_home_0001");
   }, [dialog?.kind, index]);
 
   const update = (patch: Partial<ListState>) => setState((s) => ({ ...s, ...patch }));
@@ -934,8 +935,8 @@ function InfoPanel({ index, banner, t, onCard }: { index: GachaIndex; banner: Ga
         <div className="mt-0.5 flex flex-wrap items-center gap-x-2 font-jp text-xs text-white/75">
           <span className="font-mono tabular-nums">{period(banner, t)}</span>
           {banner.guaranteed && <span>{t.guaranteedNote(banner.guaranteed)}</span>}
-          {banner.start && (
-            // the calendar page at the day it opened (Japan time)
+          {banner.start && !banner.select && (
+            // the calendar page at the day it opened (Japan time; it lists the gachas, not the select tickets)
             <a href={`${import.meta.env.BASE_URL}calendar.html?d=${formatD(monthOfDay(jstDay(banner.start)), jstDay(banner.start))}`} className="underline decoration-white/40 underline-offset-2 hover:decoration-white">
               {/* (not in strings.ts, which the gacha's other work edits: the calendar is English only) */}
               {t === STRINGS.ja ? "カレンダー" : "On the calendar"}

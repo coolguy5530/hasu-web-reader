@@ -270,13 +270,14 @@ is between its `StartTime` and `EndTime`, a ticket with `image_selectticket_bann
 `GameTicketEntry.tsx`): which tickets the server sent, and `IsSaleSelectTicket`, aren't in the dump, so all 53 are in
 the list at their masterdata dates (sorted by date like the gachas, the strip's own order; an end past 2035 counts as
 none), the filter's kind 「セレクトチケット」 picks them, and the shop button always shows and opens the exchange (where
-受け取る hands the ticket out) rather than a shop; 説明 shows the ticket's masterdata `Description` (one line, at most
-67 characters) in the game's white popup, as the rates are drawn from the data. A ticket's entry has no page of its
+受け取る hands the ticket out) rather than a shop; 説明 shows the ticket's masterdata `Description` (a line or two, at
+most 67 characters; its `\n` a line break) in the game's white popup, as the rates are drawn from the data. A ticket's entry has no page of its
 own (the share pages are the gachas'): its address is `gacha.html?g=<id>`.
 
 **The exchange's sound and footer.** The shop (scene 18) isn't one of `BgmPlayManager.PlaySceneChange`'s (0x4CA423C)
 keep or Grand Prix scenes, so it plays `PlayHome`: `GameDefine.GetHomeBGM` (0x3F1B230) takes the `homebgms` row whose
-period holds the time (25 rows to 2029, four seasons: 3010011/12 spring, 21/22 summer, 31/32 autumn, 41/42 winter) and
+period holds the time (24 rows to 2029, four seasons; where a season's row starts at 15:00 UTC and the one before it
+ends at 20:59:59 the first in the table's order wins, as LINQ's FirstOrDefault takes it: 3010011/12 spring, 21/22 summer, 31/32 autumn, 41/42 winter) and
 its daytime cue from 06:00 to 17:59 local time, else its nighttime one (`bgm_home_<id:D7>`; `HomeBgmsRecord`). The
 exchange plays the same (`catalog.ts` `homeBgmNow` on `gacha_index.json`'s `homeBgm`; the eight cues exported by
 `export_gacha_sound.py` at their sheets' AcbVolume 0.25 with their loops). Its footer: the shop's `FooterBanner` is a
