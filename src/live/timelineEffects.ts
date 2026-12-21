@@ -448,6 +448,8 @@ export class VenueEffects {
   setParticleTracks(paths: Set<string>, values: (path: string, t: number) => SimMods | null) {
     this.tracked = paths;
     this.values = values;
+    // played in again with the values (they may come after the system started without them)
+    for (const p of this.playing) if (paths.has(p.sys.path)) p.base = NaN;
   }
 
   private texture(name: string): THREE.Texture {
