@@ -10,7 +10,7 @@ import { frameOf, loadCards, RARITY_ORDER, thumb, type CardEntry, type CardsFile
 import { CardHoverLayer, cardHover, hideCardHover } from "./CardViewer";
 import { CardPage } from "./CardPage";
 import { CardFilterRows } from "./CardFilterRows";
-import { EMPTY, LIST_TEXT, SORT_KEY, filtersFromParams, filtersToParams, matchesFilters, obtainedAt, sortValue, type Filters } from "./cardList";
+import { EMPTY, LIST_TEXT, SORT_KEY, filtersFromParams, filtersToParams, matchesFilters, sortValue, type Filters } from "./cardList";
 import { loadSave, type GachaSave } from "./state";
 import { sliced as slice9, ui } from "./TPopup";
 
@@ -79,11 +79,9 @@ const sortKey = (sort: CSort, series: number, c: CardEntry, save: GachaSave): nu
   sort === "time" ? (save.owned[series] ?? 0) : sort === "lb" ? (save.lb[series] ?? 0) : SORT_KEY[sort](c);
 
 /** the cell's sort view (TrainingCardListCell.SetSortView: the value the list is sorted by, under the card) */
-function sortView(sort: CSort, series: number, c: CardEntry, save: GachaSave, lang: Lang): string {
+function sortView(sort: Exclude<CSort, "time">, series: number, c: CardEntry, save: GachaSave, lang: Lang): string {
   const t = TEXT[lang];
   switch (sort) {
-    case "time":
-      return obtainedAt(save.owned[series] ?? 0);
     case "rarity":
       return c.r;
     case "lb":
@@ -104,6 +102,7 @@ export default function CollectionPage() {
   const [draft, setDraft] = useState<Filters | null>(null);
   const [sorting, setSorting] = useState<{ sort: CSort; asc: boolean } | null>(null);
   const [save, setSave] = useState(loadSave);
+  const [failed, setFailed] = useState(false);
   const [listScroll, setListScroll] = useState(0);
   const [vw, setVw] = useState(() => innerWidth);
   const [vh, setVh] = useState(() => innerHeight);
@@ -111,7 +110,7 @@ export default function CollectionPage() {
   const gridRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    loadCards().then(setCards, () => {});
+    loadCards().then(setCards, () => setFailed(true));
     loadGachaIndex().then(setIndex, () => {});
     const onResize = () => {
       setVw(innerWidth);
@@ -119,11 +118,15 @@ export default function CollectionPage() {
     };
     // another tab pulling: the list follows the save
     const onStorage = () => setSave(loadSave());
+    // back from the gacha in this tab: a page from the back-forward cache gets no storage event
+    const onShow = (e: PageTransitionEvent) => e.persisted && setSave(loadSave());
     addEventListener("resize", onResize);
     addEventListener("storage", onStorage);
+    addEventListener("pageshow", onShow);
     return () => {
       removeEventListener("resize", onResize);
       removeEventListener("storage", onStorage);
+      removeEventListener("pageshow", onShow);
     };
   }, []);
   useEffect(() => {
@@ -359,6 +362,17 @@ export default function CollectionPage() {
         <div style={abs({ left: winLeft, right: 0, top: head, bottom: portrait ? bar : px(20) })}>
           <div style={abs({ inset: 0, boxSizing: "border-box", ...sliced("ui_sukusute_window_03_re", portrait ? side / 420 : u, [130, 195, 80, 195]) })} />
           <div ref={gridRef} className="overflow-y-auto overflow-x-hidden overscroll-contain [scrollbar-width:thin]" style={abs(gridInset)}>
+            {!cards && (
+              <p className="text-center font-jp text-sm text-[#312933]/70" style={{ paddingTop: portrait ? 60 : px(160) }}>
+                {failed ? (
+                  <button type="button" onClick={() => location.reload()} className={`underline underline-offset-4 ${FOCUS}`}>
+                    {s.retry}
+                  </button>
+                ) : (
+                  lt.loading
+                )}
+              </p>
+            )}
             {cards && ownedCount === 0 && (
               <div className="flex flex-col items-center gap-4 text-center" style={{ paddingTop: portrait ? 60 : px(160) }}>
                 <p style={{ ...jp, fontSize: font(40), color: INK }}>{t.empty}</p>
