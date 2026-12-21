@@ -202,11 +202,23 @@ export function SelectTicketShop({ tickets, index, save, t, gachaTitle, onClose,
           className="absolute inset-x-0 top-0 flex items-center"
           style={{ height: 100 * u, borderStyle: "solid", borderWidth: `0 ${200 * u}px 0 0`, borderImage: `url("${ui("ui_common_title_bg")}") 0 200 0 0 fill / 0 ${200 * u}px 0 0 stretch` }}
         >
-          <button type="button" onClick={() => (open ? setOpen(null) : onClose())} aria-label={t.close} title={t.close} className={`flex items-center justify-center text-white ${FOCUS}`} style={{ width: 90 * u, height: 100 * u }}>
+          <button type="button" onClick={() => (open ? setOpen(null) : onClose())} aria-label={open ? t.menuBack : t.close} title={open ? t.menuBack : t.close} className={`flex items-center justify-center text-white ${FOCUS}`} style={{ width: 90 * u, height: 100 * u }}>
             <ChevronLeft size={Math.max(18, 48 * u)} />
           </button>
           <span className="font-jp text-white" style={{ fontSize: 42 * u, fontWeight: 500 }}>{t.selectShop}</span>
         </div>
+        {/* the site's: close the whole exchange (the back arrow steps back a level), the game's close disc
+            (ui_profile_btn_close, 100 × 100) at 84 units in the title bar's right end */}
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label={t.close}
+          title={t.close}
+          className={`absolute flex items-center justify-center rounded-full transition active:scale-95 ${FOCUS}`}
+          style={{ right: 14 * u, top: 8 * u, width: 84 * u, height: 84 * u, filter: "drop-shadow(0 2px 6px rgba(0,0,0,0.2))" }}
+        >
+          <img src={ui("ui_profile_btn_close")} alt="" style={{ width: 84 * u, height: 84 * u }} />
+        </button>
         {/* Btns: selectticketbanner (the list) or selectticketNamebanner (a ticket's cards), #73A1FF, 88 high, 480 down */}
         <div className="absolute inset-x-0 flex items-center justify-center" style={{ top: 480 * u, height: 88 * u, background: BLUE }}>
           <span className="truncate text-center" style={{ ...JP, color: "#fff", fontSize: (open ? fit(open.name, 32, 20, 960) : 32) * u, padding: `0 ${60 * u}px` }}>
