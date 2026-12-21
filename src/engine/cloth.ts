@@ -3447,6 +3447,16 @@ class RotationConstraints {
   }
 }
 
+/** Departures from the game a page can ask for (off by default: the story reader and the live viewer keep the game's). */
+export interface CostumeClothOptions {
+  /**
+   * The character viewer's: a seated UTJ skirt or coat drapes over the thighs and falls at the knees instead of
+   * standing out as the game's does (createUtjSpringBonesFromJson; an approved exception, docs/data-not-from-the-dump.md).
+   * MagicaCloth costumes aren't affected.
+   */
+  seatedDrape?: boolean;
+}
+
 /**
  * Create a costume physics controller (live viewer, story reader) from a freshly loaded/cloned costume at rest pose
  * and its exported `_cloth.json` (`system: "utj"` or `system: "magica2"`). `resolve` finds the nodes the file names
@@ -3456,12 +3466,13 @@ export function createCostumeCloth(
   model: THREE.Object3D,
   json: CostumeClothJson,
   resolve: (path: string) => THREE.Object3D | null = buildCostumePathResolver(model),
+  opts: CostumeClothOptions = {},
 ): CostumeCloth | null {
   const rc = json.rotationConstraints?.length ? new RotationConstraints(json.rotationConstraints, resolve) : null;
   const constraints = rc && rc.count > 0 ? rc : null;
 
   if (json.system === "utj") {
-    const utj: UtjSpringBones | null = createUtjSpringBonesFromJson(model, json, resolve);
+    const utj: UtjSpringBones | null = createUtjSpringBonesFromJson(model, json, resolve, opts);
     if (!utj) return null;
     return {
       system: "utj",

@@ -32,6 +32,11 @@ choreo viewer, `live.html`), the way the game showed them, and look at the cast 
   And members' faces in the concerts whose lighting no dump has: without their shadow step, as every
   `ShadowFather_Face` track the dump has sets them (`concertFaceShadow`; `docs/live-viewer.md`, "Concert faces"). And stage 30's screen movies, which no dump has, rebuilt
   from the broadcast's own pixels where it shows them (`scripts/screen_recon.py`; `docs/live-viewer.md`, "Venue screens").
+  And a seated coat's front in the character viewer:
+  the game's own springs (checked in Unity, 2026-12-21) leave it sticking out over the lap, which the game never framed,
+  so there, while a thigh is raised, its long hanging spring chains (skirts, coats, hems, jackets, hoodies) aim to hang
+  from the hips, collide along each bone and are softened (`seatedDrape`, character viewer only; `docs/live-viewer.md`,
+  "Seated coats drape").
   Every such case is listed in `docs/data-not-from-the-dump.md`.)
 - **Shared links opened on phones come first.** Someone taps a link on their phone and it just
   works: loads fast, fits the screen, nothing off the edge.
