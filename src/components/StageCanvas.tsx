@@ -165,6 +165,8 @@ interface StageCanvasProps {
   onClosingChange?: (played: boolean) => void;
   /** True while a turn change came from auto mode (App), which plays the line before out rather than skipping it. */
   autoAdvanceRef?: React.MutableRefObject<boolean>;
+  /** App's navigation type, read when the turn applies, before App resets it; adjacent slider/list jumps seek too. */
+  navigationKindRef?: React.MutableRefObject<"advance" | "seek">;
   /** 暗転 / ブラックアウト / 円 fades: App's full-stage colour layer (over the picture, letterbox bars included) */
   fadeRef: React.RefObject<HTMLDivElement | null>;
   /** A movie ([動画表示]) went up over the stage (true) or came down (false): it covers the message window. */
@@ -1595,6 +1597,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
   closingRef,
   onClosingChange,
   autoAdvanceRef,
+  navigationKindRef,
   fadeRef,
   onMovieChange,
   renderNovelPage,
@@ -3198,7 +3201,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
     };
 
     // 2. Camera & Fade
-    const arrivedInOrder = prevTurnIndexRef.current === turn.index - 1;
+    const arrivedInOrder = prevTurnIndexRef.current === turn.index - 1 && navigationKindRef?.current !== "seek";
     // a jump: the motions' sounds start clean (a blend under way at the old line fires no more of its old motion's)
     if (!arrivedInOrder) for (const c of charactersRef.current.values()) resetMotionSe(c);
     // a new line (not the same one again: the 3D view back on): line 1's opening motions seek to its message

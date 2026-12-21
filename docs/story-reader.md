@@ -196,7 +196,9 @@ blend, pending `@o` and outgoing sound timeline; the mixer evaluates the destina
 releases, and the cloth resets from that pose. In 103 Episode 15 Part 2, returning from line 9 to line 8 after Kaho
 and Kozue run away now places both in their restored poses on the first ready frame. Each motion request has a
 sequence and the line's navigation generation, so an older load (including A → B → A) cannot overwrite a newer
-restore. Forward playback still blends for 0.5 s, and the existing start-state and time selection are unchanged.
+restore. The stage reads App's navigation type too: a slider/list jump to the very next line still restores,
+while Next keeps the current motion running or blends into a new one for 0.5 s. The existing start-state and time
+selection are unchanged.
 **A tap is that skip too** (2026-12-18, #182): `StoryUIWindow.OnClickMessageArea` → `SkipLine` →
 `StorySystem.SetSkipLine` (5.1.0 RVA 0x4169098) runs the commands up to the next message in skip mode
 (`StoryCore.Execute`), then always calls `StorySystem.SetMotionImmediately(ProgramCount, isBackward)` (0x4169410), which
