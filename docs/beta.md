@@ -103,7 +103,8 @@ of their entry module (`src/main.tsx`): `if (__BETA__) { betaEarly(); void impor
 `HASU_BETA_VERSIONS=1 uv run scripts/update_asset_versions.py` (or `--beta`), and set it for uploads too
 (`HASU_BETA_VERSIONS=1 scripts/upload_assets_gcs.sh …`, which runs the generator). Merging `main` into `beta` keeps
 `beta`'s entries (`main` never had them); a regeneration without the variable would drop them. A new beta feature with
-its own bucket folders adds them to those lists.
+its own bucket folders adds them to those lists. (The first merge of this into `beta` may conflict on the generator's `PREFIXES`
+line, where `beta` had added `gacha`: keep `main`'s, as `gacha` is in `BETA_PREFIXES` now.)
 
 **Fixes from feedback** go on the feature branch (then merge it into `beta` again and deploy), so the PR to `main` has
 them.
