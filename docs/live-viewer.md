@@ -1616,9 +1616,21 @@ clock colons: `export_live_timed.py` draws the clock), and a MeshRenderer-shape 
   `inactive` (the paths of those objects). They start off, and play only while a timeline's ActivationTrack has every
   one of those objects on (venueActivations.ts, from an inactive start), from the moment it's switched on. The Buds'
   23 per-song snow systems under `pt_Snow` (`Overture/O_Snow_*`, `Garand/G_Snow*`, `Yukimau/*`): e.g. 雪舞う空と二秒の
-  永遠's `Y_Snow_stage1` snows from 77 s to 87.8 s into the song (150 flakes of 3.5–6 cm at 2620 s). Not ported yet:
-  the timelines' AnimationTracks on `pt_Snow/Particle Snow` (its emission and other module values, typeID 198) and
-  `pt_Snow/Magica Wind Zone`, the snow's `MagicaWindTargetParticle`, and the snow's colour tracks (`_BaseColor`).
+  永遠's `Y_Snow_stage1` snows from 77 s to 87.8 s into the song (150 flakes of 3.5–6 cm at 2620 s).
+- **The snow's module tracks** (renderers.json `particles`, export_live_lighting.py; `stageLighting.ts` particleValues,
+  `particles.ts` SimMods; 2026-12-20). Each of The Buds' 13 timelines has an AnimationTrack on `pt_Snow/Particle Snow`
+  (the always-on snow, stored at 37.6 flakes/s, lifetime 10–15 s, gravity 0.01–0.08) setting ParticleSystem module
+  values (typeID 198; the binding attribute is CRC32 of the property path, e.g. `EmissionModule.rateOverTime.scalar`,
+  `.minScalar` the lower of two random constants): emission 20/s in the MCs and pre-show, 20–50/s in most songs, up
+  to 100/s in 雪舞う空と二秒の永遠 and 344/s in ガランドフラッシュ, 0 for stretches of Vital Sign; lifetime 7–12 s and
+  gravity 0.2–0.4 almost everywhere; noise strength 0.6 (0.3 in parts of two songs); ガランドフラッシュ also moves the
+  emitter (`ShapeModule.m_Position` x/y) and sets `VelocityModule.speedModifier` 1–1.5, which the viewer doesn't
+  port (left at 1). The system's 500-particle cap holds it at 500 above about 50/s. The viewer sets the values on the
+  simulation every step; since its state depends on the last lifetime of them, after a seek the snow is played in
+  from 15 s before (every flake shown was born in that time), not carried on as a prewarmed system. Not ported:
+  `pt_Snow/Magica Wind Zone`'s tracks (`main`, `directionAngleX/Y`) and the snow's `MagicaWindTargetParticle`
+  (MagicaCloth's wind on particles; its one track binding, a 0.5 on the snow object, is unread), and the snow's
+  colour tracks (`_BaseColor`).
 - **Playback**: they loop for the length of the live, so a moment isn't replayed from the start: a looping
   system runs from a loop boundary at least one particle lifetime (plus start delay) before the moment, steps on
   from there while playing and starts over after a seek (back, or ahead by more than a lifetime once caught up;
