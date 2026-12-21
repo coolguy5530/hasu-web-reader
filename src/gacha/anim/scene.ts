@@ -45,6 +45,14 @@ function texture(url: string): Promise<THREE.Texture> {
   return p;
 }
 
+/** Whether a run-time sprite's texture loads (from the same cache setSprite uses): false on a 404 or a decode error. */
+export function textureLoads(url: string): Promise<boolean> {
+  return texture(url).then(
+    () => true,
+    () => false,
+  );
+}
+
 /** Load a run-time sprite's texture ahead (the pull's files before it starts: assets.ts loadPull); setSprite then finds
  * it in the same cache. */
 export function preloadTexture(url: string): Promise<void> {

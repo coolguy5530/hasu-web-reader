@@ -135,10 +135,17 @@ export function PhoneTop({ banners, banner, detail, save, t, u, buttons, onSelec
             // the rows and their buttons as PointsRow draws them: 600 + 371, the button overlapping by 2%; with both an
             // exchange and prizes, two rows (PointsRoot), still centred at 375
             const total = 600 + 371 - 19;
-            const k = Math.min(1, (canvasW - 20) / total);
+            const h = pointsRootHeight(banner);
+            // between the pull buttons (bottom at 447) and the carousel (top at 296), 6 clear of each: two rows (170)
+            // centred at 375, as the game has them, ran over both on a phone (1050318, 2026-12-20), so where the pair
+            // doesn't fit it's scaled to the gap and kept inside it; one row fits as the game places it
+            const ceil = 447 - 6;
+            const floor = 296 + 6;
+            const k = Math.min(1, (canvasW - 20) / total, (ceil - floor) / h);
+            const centre = Math.min(Math.max(375, floor + (h * k) / 2), ceil - (h * k) / 2);
             const left = Math.min(Math.max(10, (canvasW - 150) / 2 - 300 * k), canvasW - 10 - total * k);
             return (
-              <div className="absolute" style={{ bottom: (375 - (pointsRootHeight(banner) / 2) * k) * u, left: left * u, transform: `scale(${k})`, transformOrigin: "0 100%" }}>
+              <div className="absolute" style={{ bottom: (centre - (h / 2) * k) * u, left: left * u, transform: `scale(${k})`, transformOrigin: "0 100%" }}>
                 <PointsRoot u={u} banner={banner} detail={detail} save={save} t={t} onOpen={onOpen} />
               </div>
             );

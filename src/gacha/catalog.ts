@@ -36,6 +36,11 @@ export interface GachaCard {
   unit?: number;
   /** where the pull crops its full art: CardCoordinatesRecord XCoord, YCoord, Scale for the CardGetAnimation scene */
   fc?: [number, number, number];
+  /** the part of its full art the pull's card shape shows, [x0, y0, x1, y1] in the art's 1728 × 1120 px (cards with no
+   * get movie, whose face the pull shows): card-face/<card id>.webp, cropped to it at the game's resolution */
+  fb?: [number, number, number, number];
+  /** its full art's size in px where that isn't 1728 × 1120 (3 of the face cards: scripts/gacha_face_rects.json) */
+  fs?: [number, number];
 }
 
 export type LimitedType = "spring" | "summer" | "autumn" | "winter" | "graduation" | "birthday" | "party" | "gp" | "collab";

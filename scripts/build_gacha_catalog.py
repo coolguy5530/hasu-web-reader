@@ -27,6 +27,7 @@ Usage:
 from __future__ import annotations
 
 import json
+import math
 import re
 import sqlite3
 import sys
@@ -252,6 +253,42 @@ def select_tickets(add_card) -> list[dict]:
     return out
 
 
+FACE_RECTS = ROOT / "scripts" / "gacha_face_rects.json"
+# what face_box takes from the pull's scene (5.1.0): card_open_front's tilt (scene.json, its euler z, where every clip
+# leaves it) and the mask's sprite, image_gacha_card_back (anim-art.json: 720 × 990 px at 100, pivot centred);
+# export_gacha_art.py --set face checks them against the exported scene before it crops
+FACE_TILT_DEG = 5.000002
+CARD_BACK_UNITS = (7.2, 9.9)
+
+
+def face_box(fc: list[int] | None, w: int = 1728, h: int = 1120) -> list[int]:
+    """The part of a card's full art (image_card_full: 1728 × 1120 px at 100 a unit, pivot centred, for all but a few
+    cards, whose sizes export_gacha_art.py --set face records in FACE_RECTS) the pull's card shape can show, in its pixels
+    from the top left: [x0, y0, x1, y1], 8 px of margin round it. The mask is the card back (image_gacha_card_back,
+    720 × 990 px, pivot centred) on card_open_front, the art its child placed by CardFullFocusView3d.Apply
+    (src/gacha/anim/cardFocus.ts: the cover fit c of the mask's and the art's world bounds along y with the card's 5°
+    tilt, the offset and the scale); the clips move card_open_front, which carries both, and only switch the art on and
+    off, so this region is all of it the pull ever shows. export_gacha_art.py --set face writes it
+    (card-face/<card id>.webp) at the game's resolution; the pull draws it with its pivot moved so it lands where the
+    whole art would."""
+    x, y, s = fc or [0, 0, 0]
+    scale = (s / 10000 + 100) / 100 if fc else 1
+    bw, bh = CARD_BACK_UNITS
+    # the cover fit along y: every face art is wider than the card's shape (cardFocus.ts picks the axis by the aspects)
+    assert w / h > bw / bh, f"a {w} × {h} art is narrower than the card: cardFocus fits it along x, which this doesn't"
+    sin, cos = math.sin(math.radians(FACE_TILT_DEG)), math.cos(math.radians(FACE_TILT_DEG))
+    c = (sin * bw + cos * bh) / (sin * w / 100 + cos * h / 100)
+    k = scale * c
+    ox, oy = (x / 1e6) * w / 100 * c, (y / 1e6) * h / 100 * c
+    margin = 8
+    return [
+        max(0, math.floor(w / 2 + (-bw / 2 - ox) / k * 100 - margin)),
+        max(0, math.floor(h / 2 - (bh / 2 - oy) / k * 100 - margin)),
+        min(w, math.ceil(w / 2 + (bw / 2 - ox) / k * 100 + margin)),
+        min(h, math.ceil(h / 2 - (-bh / 2 - oy) / k * 100 + margin)),
+    ]
+
+
 def main() -> None:
     rarity_name = {int(r[0]): r[1] for r in tsv("cardrarities.tsv")}
     petal = {rarity_name[int(r[1])]: int(r[2]) for r in tsv("petalcoinexchangerate.tsv")}
@@ -380,6 +417,9 @@ def main() -> None:
         n = int(v)
         return n - (1 << 32) if n >= 1 << 31 else n
     focus = {int(r[1]): [s32(r[3]), s32(r[4]), s32(r[5])] for r in tsv("cardcoordinates.tsv") if r[2] == "4"}
+    # the face cards whose full art isn't 1728 × 1120 (export_gacha_art.py --set face writes them)
+    face_rects = json.loads(FACE_RECTS.read_text()) if FACE_RECTS.exists() else {}
+
     unit_of: dict[int, int] = {}
     for r in tsv("unitcharacters.tsv"):
         if r[1] != "100":
@@ -417,6 +457,12 @@ def main() -> None:
             # CardFullFocusView3d.SetFocus(XCoord, YCoord, Scale); none: SetFocusDefault (every gacha card has one, 5.1.0)
             if first_card[s] in focus:
                 cards[s]["fc"] = focus[first_card[s]]
+            # the part of the art the pull shows, for the cards whose face it shows (R, SR: no get movie)
+            if first_card[s] not in effect_bg:
+                w, h = face_rects.get(str(first_card[s]), [1728, 1120])
+                cards[s]["fb"] = face_box(focus.get(first_card[s]), w, h)
+                if (w, h) != (1728, 1120):
+                    cards[s]["fs"] = [w, h]
         return s
 
     OUT_DIR.mkdir(parents=True, exist_ok=True)

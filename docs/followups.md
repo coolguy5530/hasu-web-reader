@@ -376,11 +376,11 @@ Other sessions have these. Check before starting something that overlaps.
   `.claude/worktrees/156-gacha`, for the beta lane; docs/gacha.md). Banners from jayjayli's `gacha_details.zip` and the
   masterdata, the game's top screen (a strip on desktop, the game's own carousel on a phone), the full pull animation
   with sound, the result, extras (SIsCa tally, exchange points, history, collection) and the card viewer. Its 2.2 GB of
-  files went to the bucket's `gacha/` on 2026-12-18; the signer serves that prefix since revision 00012 (2026-12-19). Left: a
-  recorded LR pull. The pull-count prizes (PR #294), the card face cropped from the full art (PR #295) and select
-  tickets (docs/gacha.md "Select tickets") went in 2026-12-20, their entries on the gacha screen and the exchange's
-  BGM 2026-12-21 (#299; the shop's footer banner has no row for shop 7001, so none; a ticket's time left isn't shown,
-  there being no clock here, docs/gacha.md).
+  files went to the bucket's `gacha/` on 2026-12-18; the signer serves that prefix since revision 00012 (2026-12-19).
+  An LR pull was checked against a recording of the game on 2026-12-20 (docs/gacha.md). The pull-count prizes (PR #294),
+  the card face cropped from the full art (PR #295) and select tickets (docs/gacha.md "Select tickets") went in
+  2026-12-20, their entries on the gacha screen and the exchange's BGM 2026-12-21 (#299; the shop's footer banner has
+  no row for shop 7001, so none; a ticket's time left isn't shown, there being no clock here, docs/gacha.md).
 - **Card pages** (#156) (asked for 2026-12-19; branch `agents/156-card-viewer`, stacked on `agents/156-gacha`;
   docs/card-viewer.md). Built: each card's page with its link preview, the list with the game's filters and sorts.
   Its files (`gacha/icon`, `card-voice`, `ur-training`, `og`, 1.1 GB) and the signer's `PUBLIC_PREFIXES` are live since

@@ -5,9 +5,9 @@ import type { PulledCard } from "../state";
 import type { Strings } from "../strings";
 import { animGroup } from "../rng";
 import { bgmPath, gachaSound, loadSoundJson, sePath, startBgm, voicePath } from "../sound";
-import { animArt, CARD_FULL, cardFace, cardInfoName, effectBgName, loadArtGeo, loadPackGeo, loadParticles, loadPull, loadScene, movieSrc, releasePull, urMovie } from "./assets";
+import { animArt, cardArtSize, cardFace, cardInfoName, effectBgName, loadArtGeo, loadPackGeo, loadParticles, loadPull, loadScene, movieSrc, releasePull, urMovie } from "./assets";
 import { cardFocus } from "./cardFocus";
-import { GachaScene } from "./scene";
+import { GachaScene, textureLoads } from "./scene";
 import { MuteButton } from "../MuteButton";
 import { NOW_LOADING, useLoadingTask } from "../loading";
 import { loadAborted, loadFailed } from "../telemetry";
@@ -232,15 +232,28 @@ export function GachaAnimation({ bannerId, cards, index, ownedBefore, t: s, onDo
           // PlayInternalAsync: the card back on the back, the full art on the front; SetMaskSprite(the card back) on
           // CardFullFocusView3d (its mask and black fill), then SetFocus(the coordinates) or SetFocusDefault
           const back = art("image_gacha_card_back");
-          const face = { url: cardFace(c.c), ...CARD_FULL };
-          const f = cardFocus(face, back, c.fc, focusEuler);
           const mine = ++faceSet;
+          // a card that plays its get movie (cardgetmoviesettings: `ebg`) never turns its face up (In → Out → the
+          // movie), so its full art isn't loaded at all; the front gets the card back, so a movie that fails to load
+          // leaves the back on screen rather than the last card's face (the back at the default focus, SetFocusDefault,
+          // so it isn't framed by the last face's crop)
+          const movie = c.ebg !== undefined;
+          const f = movie ? cardFocus(back, back, undefined, focusEuler) : cardFocus(cardArtSize(c), back, c.fc, focusEuler);
+          // the crop at the game's resolution, or the whole art (1280 wide, its own pivot) if the crop doesn't load:
+          // the crop's size and pivot only fit its own pixels
+          const crop = cardFace(c);
+          const whole = cardFace({ c: c.c, fs: c.fs });
+          const face = movie
+            ? Promise.resolve(back)
+            : crop.url === whole.url
+              ? Promise.resolve(crop)
+              : textureLoads(crop.url).then((ok) => (ok ? crop : whole));
           return Promise.all([
             scene!.setSprite(CARD_BACK, back),
             scene!.setMaskSprite(CARD_FOCUS, back),
             scene!.setSprite(CARD_FOCUS_BG, back),
             // the crop moves with the art it's for, once that's on
-            scene!.setSprite(CARD_FRONT, face).then(() => mine === faceSet && scene!.setTransform(CARD_FRONT, f.pos, f.scale)),
+            face.then((s) => scene!.setSprite(CARD_FRONT, s)).then(() => mine === faceSet && scene!.setTransform(CARD_FRONT, f.pos, f.scale)),
             c.ebg ? scene!.setSprite(UR_CUT_IN, art(effectBgName(c.ebg))) : null,
             c.unit ? scene!.setSprite(UR_LOGO, art(`image_gacha_unit_logo_${c.unit}`)) : null,
           ]);
