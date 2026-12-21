@@ -10,7 +10,7 @@ import { frameOf, loadCards, RARITY_ORDER, thumb, type CardEntry, type CardsFile
 import { CardHoverLayer, cardHover, hideCardHover } from "./CardViewer";
 import { CardPage } from "./CardPage";
 import { CardFilterRows } from "./CardFilterRows";
-import { EMPTY, LIST_TEXT, SORT_KEY, filtersFromParams, filtersToParams, matchesFilters, sortValue, type Filters } from "./cardList";
+import { EMPTY, LIST_TEXT, SORT_KEY, filtersFromParams, filtersToParams, matchesFilters, obtainedAt, sortValue, type Filters } from "./cardList";
 import { loadSave, type GachaSave } from "./state";
 import { sliced as slice9, ui } from "./TPopup";
 
@@ -82,12 +82,8 @@ const sortKey = (sort: CSort, series: number, c: CardEntry, save: GachaSave): nu
 function sortView(sort: CSort, series: number, c: CardEntry, save: GachaSave, lang: Lang): string {
   const t = TEXT[lang];
   switch (sort) {
-    case "time": {
-      const d = new Date(save.owned[series] ?? 0);
-      return d.getFullYear() === new Date().getFullYear()
-        ? `${d.getMonth() + 1}/${d.getDate()} ${d.getHours()}:${String(d.getMinutes()).padStart(2, "0")}`
-        : `${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()}`;
-    }
+    case "time":
+      return obtainedAt(save.owned[series] ?? 0);
     case "rarity":
       return c.r;
     case "lb":
@@ -218,17 +214,64 @@ export default function CollectionPage() {
     );
   }
 
-  // TrainingCardListPanel's rects, in the scene's units (the canvas is landscape, 1920 × 1080): fitted to a wide screen;
-  // an upright phone, which the landscape layout doesn't fit, gets the same layout scaled to 1000 units across, the
-  // narrowest the window's bottom row fits (所持数 to 347, 絞り込み and the sort 387 in from the right), which still holds
-  // three of its 162-unit cells
+  // TrainingCardListPanel's rects, in the scene's units (the canvas is landscape, 1920 × 1080), fitted to a wide screen.
+  // An upright phone, which the landscape scene doesn't fit, keeps its column and window (the user's pick, 2026-12-21):
+  // the side menu narrowed to 16 % of the width (its icons smaller, still one across, scrolling up and down), the card
+  // window the rest, three cells across, and the window's bottom row moved under it, so it never covers a card
   const portrait = vw < vh;
-  const u = portrait ? vw / 1000 : Math.min(vw / 1920, vh / 1080);
+  const u = portrait ? vw / 877 : Math.min(vw / 1920, vh / 1080);
   const px = (n: number) => n * u;
   const font = (n: number) => Math.max(10, n * u);
   const jp: CSSProperties = { fontFamily: '"Noto Sans JP", sans-serif', fontWeight: 500 };
   const setF = (f: Filters) => setSt({ ...st, f });
   const abs = (style: CSSProperties): CSSProperties => ({ position: "absolute", ...style });
+
+  const head = px(156);
+  // the phone's bar under the window: the bottom row's tallest control (絞り込み, 99) and a margin
+  const bar = portrait ? px(99) + 16 : 0;
+  const side = portrait ? Math.round(vw * 0.16) : px(259);
+  const icon = portrait ? side - 16 : px(140);
+  const winLeft = portrait ? side - 4 : px(241);
+  const gridInset = portrait ? { left: 12, right: 8, top: 10, bottom: 10 } : { left: px(85), right: px(37), top: px(40), bottom: px(40) };
+  const gap = portrait ? (vw < 360 ? 6 : 8) : px(14);
+  const cellW = portrait ? Math.floor((vw - winLeft - gridInset.left - gridInset.right - 2 * gap) / 3) : px(162);
+  const cellH = cellW * (220 / 162);
+
+  // the bottom row's controls (HavingNum 252 × 72, FilterButton 93 × 99, SortButton 290.7 × 80), each at its own size
+  const having = (
+    <div className="relative shrink-0" style={{ width: px(252), height: px(72) }}>
+      <div style={abs({ inset: 0, boxSizing: "border-box", ...sliced("ui_sukusute_obi_card_num", u, [140, 0, 100, 0]) })} />
+      <span className="whitespace-nowrap text-white" style={abs({ left: px(36), top: "50%", transform: "translateY(-50%)", ...jp, fontSize: font(26) })}>
+        {t.having}
+      </span>
+      <span className="flex items-baseline justify-center whitespace-nowrap tabular-nums text-white" style={abs({ left: px(140), width: px(112), top: "50%", transform: "translateY(-50%)", ...jp, fontSize: font(32), lineHeight: 1 })}>
+        {ownedCount}
+      </span>
+    </div>
+  );
+  const filterButton = (
+    <button type="button" onClick={() => setDraft(st.f)} aria-label={t.filter} title={t.filter} className={`relative shrink-0 ${HIT} ${FOCUS}`} style={{ width: px(93), height: px(99) }}>
+      <img src={ui(filterCount ? "ui_sukusute_btn_filter" : "ui_sukusute_btn_filter_off")} alt="" className="h-full w-full" />
+    </button>
+  );
+  const sortButton = (
+    <div className="relative shrink-0" style={{ width: px(290.7), height: px(80) }}>
+      <div style={abs({ inset: 0, boxSizing: "border-box", ...sliced("ui_sukusute_btn_07_on", u, [40, 0, 40, 0]) })} />
+      <button type="button" onClick={() => setSorting({ sort: st.sort, asc: st.asc })} className={`truncate text-left text-white ${FOCUS}`} style={abs({ left: px(25), top: 0, bottom: 0, width: px(290.7 - 115), ...jp, fontSize: font(32) })}>
+        {t.sorts[st.sort]}
+      </button>
+      <button
+        type="button"
+        onClick={() => setSt({ ...st, asc: !st.asc })}
+        aria-label={st.asc ? t.asc : t.desc}
+        title={st.asc ? t.asc : t.desc}
+        className={`flex items-center justify-end ${HIT} ${FOCUS}`}
+        style={abs({ right: px(4.5), top: 0, bottom: 0, width: px(76.5) })}
+      >
+        <img src={ui(st.asc ? "ui_sukusute_icon_sort_01" : "ui_sukusute_icon_sort_02")} alt="" style={{ width: px(48), height: px(40), marginRight: px(18.9) }} />
+      </button>
+    </div>
+  );
 
   return (
     <div
@@ -245,14 +288,14 @@ export default function CollectionPage() {
     >
       <div className="relative h-full w-full">
         {/* Title (429 × 156 at the top left): ui_sukusute_obi_title, sliced, 「カード一覧」 */}
-        <div className="flex items-center" style={abs({ left: 0, top: 0, height: px(156), minWidth: px(429), ...sliced("ui_sukusute_obi_title", u, [10, 0, 90, 0]), paddingLeft: px(14), paddingRight: px(30) })}>
+        <div className="flex items-center" style={abs({ left: 0, top: 0, height: head, minWidth: px(429), ...sliced("ui_sukusute_obi_title", u, [10, 0, 90, 0]), paddingLeft: px(14), paddingRight: px(30) })}>
           <HomeLink size={Math.round(Math.max(22, px(48)))} className={`mr-1 flex items-center justify-center rounded-md text-[#312933] ${FOCUS}`} />
           <h1 style={{ ...jp, fontSize: font(50), lineHeight: 1 }} className="whitespace-nowrap">
             {t.title}
           </h1>
         </div>
         {/* where the game's 期 dropdown (Generation, 266 × 156, top right) sits: the site's links */}
-        <div className="flex items-center gap-1" style={abs({ right: px(20), top: 0, height: px(156) })}>
+        <div className="flex items-center gap-1" style={abs({ right: px(20), top: 0, height: head })}>
           <a href={`${BASE}gacha.html`} className={`whitespace-nowrap rounded-md px-2 py-2 font-jp text-[#312933]/70 hover:text-[#312933] ${FOCUS}`} style={{ fontSize: Math.max(12, px(28)) }}>
             {lt.gacha}
           </a>
@@ -262,26 +305,30 @@ export default function CollectionPage() {
         </div>
 
         {/* SideMenu (259 wide, from 155 down to the bottom): ui_sukusute_window_03, 全員, the line, and the members in a
-            column that scrolls up and down (TrainingCharaIconListView: Scroller vertical, 140 cells, one across) */}
-        <div style={abs({ left: 0, top: px(155), bottom: px(-20), width: px(259) })}>
-          <div style={abs({ inset: 0, boxSizing: "border-box", ...sliced("ui_sukusute_window_03", u, [80, 195, 130, 195]) })} />
+            column that scrolls up and down (TrainingCharaIconListView: Scroller vertical, 140 cells, one across). A phone
+            gets it narrowed: 全員 over the line, then the icons */}
+        <div style={abs({ left: 0, top: head, bottom: portrait ? bar : px(-20), width: side })}>
+          <div style={abs({ inset: 0, boxSizing: "border-box", ...sliced("ui_sukusute_window_03", portrait ? side / 420 : u, [80, 195, 130, 195]) })} />
           <button
             type="button"
             aria-pressed={st.f.member === null}
             onClick={() => setF({ ...st.f, member: null })}
             className={`flex items-center rounded-md ${HIT} ${FOCUS}`}
-            style={abs({ left: px(41), top: px(80), height: px(60), gap: px(14) })}
+            style={portrait ? abs({ left: 6, right: 8, top: 10, height: 26, gap: 4, justifyContent: "center" }) : abs({ left: px(41), top: px(80), height: px(60), gap: px(14) })}
           >
-            <span className="relative shrink-0" style={{ ...sliced("ui_sukusute_base_07", u, [9, 9, 9, 9]), boxSizing: "border-box", width: px(48), height: px(48) }}>
-              {st.f.member === null && <img src={ui("ui_sukusute_icon_check")} alt="" className="absolute max-w-none" style={{ width: px(52), height: px(42), left: px(-2), top: px(-2) }} />}
+            <span className="relative shrink-0" style={{ ...sliced("ui_sukusute_base_07", portrait ? 0.8 : u, [9, 9, 9, 9]), boxSizing: "border-box", width: portrait ? 16 : px(48), height: portrait ? 16 : px(48) }}>
+              {st.f.member === null && (
+                // CheckImage on CheckBase's centre (−38, 2 against −38.3, 1.4)
+                <img src={ui("ui_sukusute_icon_check")} alt="" className="absolute left-1/2 top-1/2 max-w-none -translate-x-1/2 -translate-y-1/2" style={portrait ? { width: 18, height: 15 } : { width: px(52), height: px(42) }} />
+              )}
             </span>
-            <span className="whitespace-nowrap" style={{ ...jp, fontSize: font(30), color: INK }}>
+            <span className="whitespace-nowrap" style={{ ...jp, fontSize: portrait ? 11 : font(30), color: INK }}>
               {t.all}
             </span>
           </button>
-          <img src={ui("ui_sukusute_line_01")} alt="" style={abs({ left: 0, top: px(178), width: px(210), height: Math.max(1, px(6)) })} />
-          <div className="overflow-y-auto overflow-x-hidden [scrollbar-width:none]" style={abs({ left: px(27), right: px(67), top: px(209), bottom: px(110) })}>
-            <div className="flex flex-col items-center" style={{ width: px(160.9), paddingTop: px(10), gap: px(10), paddingBottom: px(10) }}>
+          <img src={ui("ui_sukusute_line_01")} alt="" style={portrait ? abs({ left: 0, top: 42, width: side - 8, height: 2 }) : abs({ left: 0, top: px(178), width: px(210), height: Math.max(1, px(6)) })} />
+          <div className="overflow-y-auto overflow-x-hidden [scrollbar-width:none]" style={portrait ? abs({ left: 0, right: 4, top: 48, bottom: 10 }) : abs({ left: px(27), right: px(67), top: px(209), bottom: px(110) })}>
+            <div className="flex flex-col items-center" style={{ width: portrait ? "100%" : px(160.9), paddingTop: portrait ? 4 : px(10), gap: portrait ? 6 : px(10), paddingBottom: portrait ? 6 : px(10) }}>
               {MEMBER_ORDER.map((m) => {
                 const on = st.f.member === m;
                 return (
@@ -292,12 +339,12 @@ export default function CollectionPage() {
                     onClick={() => setF({ ...st.f, member: on ? null : m })}
                     title={lang === "en" ? NAMES_EN[m] : cards?.members[m]}
                     className={`relative flex shrink-0 items-center justify-center rounded-full ${FOCUS}`}
-                    style={{ width: px(140), height: px(140) }}
+                    style={{ width: icon, height: icon }}
                   >
                     {/* IconHilite (150, 5 below) behind CommonCharaIcon (140), as the game draws them */}
-                    {on && <img src={ui("ui_sukusute_icon_frame_01_on")} alt="" className="pointer-events-none absolute max-w-none" style={{ width: px(150), height: px(150), left: px(-5), top: px(0) }} />}
+                    {on && <img src={ui("ui_sukusute_icon_frame_01_on")} alt="" className="pointer-events-none absolute max-w-none" style={{ width: (icon * 150) / 140, height: (icon * 150) / 140, left: (-icon * 5) / 140, top: 0 }} />}
                     <span className="relative">
-                      <MemberBadge characterId={m} size={Math.round(px(124))} decorative />
+                      <MemberBadge characterId={m} size={Math.round((icon * 124) / 140)} decorative />
                     </span>
                   </button>
                 );
@@ -307,13 +354,13 @@ export default function CollectionPage() {
         </div>
 
         {/* Cards (from 241 to the right edge, 155 down to 20 above the bottom): ui_sukusute_window_03_re, the grid inside
-            it (TrainingCardListView: 162 × 220 cells, 14 apart across and 10 down, as many across as fit), and its bottom
-            row: 所持数 (HavingNum) at the left, 絞り込み and the sort button at the right, 123 up */}
-        <div style={abs({ left: px(241), right: 0, top: px(155), bottom: px(20) })}>
-          <div style={abs({ inset: 0, boxSizing: "border-box", ...sliced("ui_sukusute_window_03_re", u, [130, 195, 80, 195]) })} />
-          <div ref={gridRef} className="overflow-y-auto overflow-x-hidden overscroll-contain" style={abs({ left: px(85), right: px(37), top: px(40), bottom: px(40) })}>
+            it (TrainingCardListView: 162 × 220 cells, 14 apart across and 10 down, as many across as fit; a phone's three),
+            and its bottom row: 所持数 (HavingNum) at the left, 絞り込み and the sort button at the right, 123 up */}
+        <div style={abs({ left: winLeft, right: 0, top: head, bottom: portrait ? bar : px(20) })}>
+          <div style={abs({ inset: 0, boxSizing: "border-box", ...sliced("ui_sukusute_window_03_re", portrait ? side / 420 : u, [130, 195, 80, 195]) })} />
+          <div ref={gridRef} className="overflow-y-auto overflow-x-hidden overscroll-contain [scrollbar-width:thin]" style={abs(gridInset)}>
             {cards && ownedCount === 0 && (
-              <div className="flex flex-col items-center gap-4 text-center" style={{ paddingTop: px(160) }}>
+              <div className="flex flex-col items-center gap-4 text-center" style={{ paddingTop: portrait ? 60 : px(160) }}>
                 <p style={{ ...jp, fontSize: font(40), color: INK }}>{t.empty}</p>
                 <a href={`${BASE}gacha.html`} className={`rounded-full bg-action-gradient px-5 py-2 font-jp text-sm text-white ${FOCUS}`}>
                   {t.toGacha}
@@ -321,19 +368,27 @@ export default function CollectionPage() {
               </div>
             )}
             {cards && ownedCount > 0 && order.length === 0 && (
-              <p className="whitespace-pre-line text-center" style={{ ...jp, fontSize: font(50), color: INK, paddingTop: px(160) }}>
+              <p className="whitespace-pre-line text-center" style={{ ...jp, fontSize: font(50), color: INK, paddingTop: portrait ? 60 : px(160) }}>
                 {t.filterEmpty}
               </p>
             )}
             <ul
               className="grid justify-center"
-              style={{ gridTemplateColumns: `repeat(auto-fill, ${px(162)}px)`, columnGap: px(14), rowGap: px(10), paddingTop: px(60), paddingBottom: px(125) }}
+              style={{
+                gridTemplateColumns: portrait ? `repeat(3, ${cellW}px)` : `repeat(auto-fill, ${cellW}px)`,
+                columnGap: gap,
+                rowGap: portrait ? gap : px(10),
+                paddingTop: portrait ? 2 : px(60),
+                paddingBottom: portrait ? 4 : px(125),
+              }}
             >
               {cards &&
                 order.map((k) => {
                   const c = cards.cards[k];
+                  // the sort view: the value sorted by, but not the time for 入手順 (the card's page tells when it came)
+                  const view = st.sort === "time" ? null : sortView(st.sort, k, c, save, lang);
                   return (
-                    <li key={k} className="[content-visibility:auto]" style={{ containIntrinsicSize: `auto ${px(220)}px` }}>
+                    <li key={k} className="[content-visibility:auto]" style={{ containIntrinsicSize: `auto ${cellH}px` }}>
                       <a
                         href={toUrl({ ...st, card: k })}
                         onClick={(e) => {
@@ -343,59 +398,44 @@ export default function CollectionPage() {
                         }}
                         {...cardHover(k)}
                         className={`group relative block w-full overflow-hidden rounded-md shadow-sm ${FOCUS}`}
-                        style={{ height: px(220) }}
+                        style={{ height: cellH }}
                         title={`${c.r} ${c.name}`}
                       >
                         {/* CardView: the art you have (before training: the simulator doesn't train), its frame and corner */}
                         <img src={assetUrl(thumb(k))} alt="" loading="lazy" decoding="async" className="absolute inset-0 h-full w-full object-cover" />
                         <img src={assetUrl(frameOf(c))} alt="" loading="lazy" className="absolute inset-0 h-full w-full" />
                         <CardCorner sk={c.sk} mood={c.mo} ap={c.ap} />
-                        {/* the sort view (TrainingCardListCell.SetSortView), over the cell's foot as the 220-high cell has no room under it */}
-                        <span className="absolute inset-x-[6%] bottom-[5%] truncate rounded-full bg-[#312933]/85 text-center font-sans tabular-nums text-white" style={{ fontSize: Math.max(7, px(20)), padding: `${px(2)}px ${px(6)}px` }}>
-                          {sortView(st.sort, k, c, save, lang)}
-                        </span>
+                        {view && (
+                          <span className="absolute inset-x-[6%] bottom-[5%] truncate rounded-full bg-[#312933]/85 text-center font-sans tabular-nums text-white" style={{ fontSize: Math.max(8, cellW * 0.12), padding: `${cellW * 0.012}px ${cellW * 0.04}px` }}>
+                            {view}
+                          </span>
+                        )}
                       </a>
                     </li>
                   );
                 })}
             </ul>
           </div>
-          {/* HavingNum: 252 × 72, centred 221 across and 123 up: 所持数 (36 in) on its light part, the count on its dark one
-              (from 140 to 252) */}
-          <div style={abs({ left: px(221 - 126), bottom: px(123 - 36), width: px(252), height: px(72) })}>
-            <div style={abs({ inset: 0, boxSizing: "border-box", ...sliced("ui_sukusute_obi_card_num", u, [140, 0, 100, 0]) })} />
-            <span className="whitespace-nowrap text-white" style={abs({ left: px(36), top: "50%", transform: "translateY(-50%)", ...jp, fontSize: font(26) })}>
-              {t.having}
-            </span>
-            <span className="flex items-baseline justify-center whitespace-nowrap tabular-nums text-white" style={abs({ left: px(140), width: px(112), top: "50%", transform: "translateY(-50%)", ...jp, fontSize: font(32), lineHeight: 1 })}>
-              {ownedCount}
-            </span>
-          </div>
-          {/* SortFilter: 絞り込み (93 × 99) right against the sort button (290.7 × 80), its right edge 3 in from the window's */}
-          <button type="button" onClick={() => setDraft(st.f)} aria-label={t.filter} title={t.filter} className={`${HIT} ${FOCUS}`} style={abs({ right: px(293.7), bottom: px(123 - 49.5), width: px(93), height: px(99) })}>
-            <img src={ui(filterCount ? "ui_sukusute_btn_filter" : "ui_sukusute_btn_filter_off")} alt="" className="h-full w-full" />
-          </button>
-          <div style={abs({ right: px(3), bottom: px(123 - 40), width: px(290.7), height: px(80), boxSizing: "border-box", ...sliced("ui_sukusute_btn_07_on", u, [40, 0, 40, 0]) })}>
-            <button
-              type="button"
-              onClick={() => setSorting({ sort: st.sort, asc: st.asc })}
-              className={`truncate text-left text-white ${FOCUS}`}
-              style={abs({ left: px(25 - 40), top: 0, bottom: 0, width: px(290.7 - 115), ...jp, fontSize: font(32) })}
-            >
-              {t.sorts[st.sort]}
-            </button>
-            <button
-              type="button"
-              onClick={() => setSt({ ...st, asc: !st.asc })}
-              aria-label={st.asc ? t.asc : t.desc}
-              title={st.asc ? t.asc : t.desc}
-              className={`flex items-center justify-end ${HIT} ${FOCUS}`}
-              style={abs({ right: px(4.5 - 40), top: 0, bottom: 0, width: px(76.5) })}
-            >
-              <img src={ui(st.asc ? "ui_sukusute_icon_sort_01" : "ui_sukusute_icon_sort_02")} alt="" style={{ width: px(48), height: px(40), marginRight: px(18.9) }} />
-            </button>
-          </div>
+          {!portrait && (
+            <>
+              {/* HavingNum, centred 221 across and 123 up */}
+              <div style={abs({ left: px(221 - 126), bottom: px(123 - 36) })}>{having}</div>
+              {/* SortFilter: 絞り込み right against the sort button, its right edge 3 in from the window's */}
+              <div className="flex items-center" style={abs({ right: px(3), bottom: px(123 - 49.5), height: px(99) })}>
+                {filterButton}
+                {sortButton}
+              </div>
+            </>
+          )}
         </div>
+        {portrait && (
+          <div className="flex items-center gap-2" style={abs({ left: 8, right: 8, bottom: 0, height: bar })}>
+            {having}
+            <span className="flex-1" />
+            {filterButton}
+            {sortButton}
+          </div>
+        )}
       </div>
 
       <CardHoverLayer lang={lang} />

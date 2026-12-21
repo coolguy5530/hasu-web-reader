@@ -143,14 +143,20 @@ docs/gacha.md "Saved on the device"), laid out as the game's own list of them.
     `ui_sukusute_icon_sort_01/02`). The grid scrolls under it, as the game's does.
 
   A wide screen gets the scene fitted (the smaller of width / 1920 and height / 1080: 0.75 at 1440 × 900, 1 at
-  1920 × 1080, eight cells across). An upright phone, which the landscape scene doesn't fit, gets the same layout scaled
-  to 1000 units across, the narrowest the window's bottom row fits, which still holds three cells (0.39 at 390 px,
-  0.32 at 320 px). The member icons are the site's (`MemberBadge`), not the game's character faces; the game's own font
+  1920 × 1080, eight cells across). An upright phone, which the landscape scene doesn't fit, keeps the game's column and
+  window but readable (the user's pick, 2026-12-21, after the whole scene scaled down made cards 63 px wide at 390): the
+  side menu narrowed to 16 % of the width (全員 over the line, the icons smaller, still one across, scrolling up and
+  down), the card window the rest with three cells across (98 px at 390, 80 at 320, 109 at 430), and the bottom row
+  (所持数, 絞り込み, the sort) in a bar under the window rather than over its foot, so it never covers a card. The chrome
+  is at 877 units across. The member icons are the site's (`MemberBadge`), not the game's character faces; the game's own font
   (FOT-RodinPro) is replaced by Noto Sans JP; the game's backgrounds (`DeckEditBackground`) aren't exported, so a pale
   gradient stands in.
 - **Cells.** CardView, 162 × 220: the art you have (before training: the simulator doesn't train), its frame and corner,
-  and the sort view (`TrainingCardListCell.SetSortView`: the value sorted by) over its foot, the cell having no room under
-  the card. The cell prefab wasn't found in the data, so the sort view is drawn as a plain strip.
+  and for the sorts other than 入手順 the sort view (`TrainingCardListCell.SetSortView`: the value sorted by) over its
+  foot, the cell having no room under the card. The cell prefab wasn't found in the data, so the sort view is drawn as a
+  plain strip. Sorted by 入手順 there's none (the user, 2026-12-21: no time on the cards): when a card came is on its own
+  page and in the card popup instead, as 「入手日時 2026/12/21 10:35」 / "Obtained 2026/12/21 10:35" (yyyy/M/d H:mm, local
+  time, the game's time format; only for a card you have).
 - **Sorts** (`CardSortModel.SortType`), the ones the simulator has data for: 入手順 (Time: when first drawn; the default,
   newest first), レアリティ, 解放Pt. (in place of LimitBreak: the simulator keeps points, not limit breaks), the four stats
   (the card's at the top of its last stage) and 消費AP. Level, skill levels and training count have nothing to sort by

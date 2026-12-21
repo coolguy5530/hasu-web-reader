@@ -119,6 +119,12 @@ export function matchesFilters(c: CardEntry, f: Filters): boolean {
   return true;
 }
 
+/** When a card was first obtained, as the game writes times (yyyy/M/d H:mm, local time: GachaTopUI's DateTime format) */
+export const obtainedAt = (ms: number): string => {
+  const d = new Date(ms);
+  return `${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()} ${d.getHours()}:${String(d.getMinutes()).padStart(2, "0")}`;
+};
+
 export function sortValue(sort: Sort, c: CardEntry, lang: Lang): string {
   switch (sort) {
     case "date":
