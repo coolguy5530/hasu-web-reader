@@ -1117,8 +1117,7 @@ at the ±0.35 rad clamp and the eyes looked to one side). The live timelines fro
   diagnostics list them as "venue parts not drawn"). `uv run python -I scripts/audit_live_shaders.py
   <dir with stage/ prop/ item/> --unported` lists what still needs a port. As of 2026-12-10: URP Lit
   (s32's floor, the hall's front tables on 01/18, penlight holders; items' glasses lenses and props
-  still draw it flat), `RS_Kirakira_Byoubu_2510` (37's folding screens), URP Particles/Unlit, `RS_VertexWind`
-  (02's tanzaku) and `RS_Cutout*` (04).
+  still draw it flat), URP Particles/Unlit, `RS_VertexWind` (02's tanzaku) and `RS_Cutout*` (04).
 - **Painted shadows** (`RS_Shadow_Alpha`, `stageLighting.ts` createShadowAlphaMaterial, 2026-12-20; left out as unported
   before): The Buds' curtain, pillar and school-building shadows (`Sc_bg038_CurtainShadow/curtain_L/R`,
   `Sc_bg038_PillarShadow`, `Sc_bg038_kousyaShadow`) and BGP's curtain shadows (`Sc_bg039_CurtainShadow`). From the
@@ -1138,6 +1137,21 @@ at the ±0.35 rad clamp and the eyes looked to one side). The live timelines fro
   flag). The bodies under a head's pan / tilt transforms move with the cues, so the DMX renderer draws them in its
   per-frame occluder depth rather than the receivers' (redrawn only when the view changes): pools don't land on a
   moving head's own body, which the game's would.
+- **竜胆祭's gold folding screens** (`Byoubu_L1/L2/R1/R2` on 3d_stage_37, `RS_Kirakira_Byoubu_2510`; `stageLighting.ts`
+  BYOUBU, 2026-12-20; before that they were left out as unported, so the live had no back wall). From the forward
+  program (5.1.0 iOS bundle, variant _MAIN_LIGHT_SHADOWS + _ADDITIONAL_LIGHTS): the lightbake inputs, but combined by
+  Shader Graph's Overlay (base = the `_A_Lightmap` layers, blend = `_Base` × `_BaseColor` × `_BaseColor_intensity` ×
+  `_Default_LightMap`, no vertex colour) instead of added, as the albedo of URP Lit, metallic setup: metallic =
+  saturate(band × (`_Mask` + 0.8) × `_Metallic`), smoothness = saturate(band × (`_Mask` + 0.6) × `_Smoothness`),
+  band = sRGB(saturate((v − 0.245) × 992.955)) (0 on the bottom strip of the uv layout), and a normal from
+  `_NormalMap` sampled as stored (the graph doesn't unpack it): (xy × `_NormalScale`, 1 + saturate(`_NormalScale`)(z −
+  1)). The meshes have no TANGENT channel, so Unity's default (1, 0, 0, 1) frames it (as the beach's sea). Lit like
+  the stage floor: no ambient in the hall and ChLight only on layer 21, so what shows is their own probe's reflection
+  (`Sc_bg037_props/Reflection Probe_Byoubu`, intensity 8, the only probe box they touch; no track animates it) tinted
+  by the albedo, which the renderer tracks in all 14 timelines set (`_BaseColor`, `_A_Lightmap_G`). Despite the name nothing sparkles: `_CellDensity` and `_AngleOffset` are on the
+  material but not in the program. Checked against Unity 2022.3.62f2 rendering the game's shader alone from the
+  viewer's camera with the viewer's track values (竜胆祭 720 and 4620 s): the same panels and the same hot reflection on
+  one of them (Probe_Byoubu's bright patch at intensity 8), the viewer about 6% darker on average (|Δ| 5–7/255).
 - **The beach's sea, its reflection and the moons** (`stageLighting.ts` `createOceanMaterial`,
   `createUnlitGraphMaterial`): `RS_Ocean` builds its normal from the tangent frame alone (tangent-space z
   dropped) and `Kaigan_Sea` has no tangents. A mesh without them gets **TANGENT (1, 0, 0, 1)** (and NORMAL
