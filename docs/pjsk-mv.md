@@ -211,8 +211,13 @@ timeline on the EN CDN, a 403).
   the start and falls over `out` after, the exit's round the end), a full-screen quad drawn last. The cut-in dances
   unseen for its last 2 s before showing and the MV for its last 2 s before coming back (`ContainsCutInOffScreenSimulate`,
   `ContainsMainOffScreenSimulate`), so cloth has settled. Who dances it: the cast member at the MV position whose dancer
-  is the cut-in's (the same gameCharacterUnits id), else the first one cast (the user, 2026-12-21). A free camera stays on
-  the MV. A cut-in whose scene hasn't loaded when its window comes (a seek into it) is skipped until it has. Checked on
+  is the cut-in's (the same gameCharacterUnits id), else the first one cast (the user, 2026-12-21). A free camera goes
+  along (the user, 2026-12-22): as the cut-in starts, the MV stage's world is mapped onto the cut-in's once (her stand-in's
+  place on the floor and facing onto the cut-in dancer's: `CutInScene.freeMap`), and each frame the user's camera is drawn
+  through it with its own field of view, so the angle, height and zoom around her carry over; orbiting in the cut-in moves
+  the MV's camera too, so coming back is seamless. The fades show in both modes. (No precedent was found for this in other
+  viewers: free viewports in Unity/Unreal stay put across shots, spectator and replay cameras keep their offset to a
+  followed subject, which is what this does; the web search was unavailable, so that comes unsourced.) A cut-in whose scene hasn't loaded when its window comes (a seek into it) is skipped until it has. Checked on
   0384's first (18.8–25.9 s): the white fade, the cut-in's own set and back (`.inspect-tmp/pjsk-mv/cutin-0384/sheet.jpg`).
 - **3 layers, not dances**: `motion_0060_03_scale`, `motion_0074_03_scale`, `motion_0116_03_scale`. Each is on a
   second `Character1` track over that position's dance, scaling bones (no joint moves 5 cm). They're flagged in their

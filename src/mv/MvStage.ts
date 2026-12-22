@@ -59,6 +59,11 @@ interface CutInScene {
   unit: number | null;
   /** the costume last asked of it (setCostume once per change) */
   costume: string | null;
+  /**
+   * with the free camera: the MV stage's world into the cut-in's, taken once as the cut-in starts (so the view doesn't
+   * sway with the dance): her stand-in's place and facing on the MV's stage onto the cut-in dancer's
+   */
+  freeMap: THREE.Matrix4 | null;
 }
 const SUB_NEAR = 0.01, SUB_FAR = 1000;
 
@@ -145,6 +150,7 @@ const PJSK_NODE: Record<string, [string, [number, number, number, number]]> = ((
   return out;
 })();
 const _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _v = new THREE.Vector3();
+const _m4 = new THREE.Matrix4(), _scale = new THREE.Vector3();
 
 export class MvStage implements PreviewSource {
   readonly renderer: THREE.WebGLRenderer;
@@ -191,6 +197,8 @@ export class MvStage implements PreviewSource {
   private lent = false;
   readonly lowMemory = typeof matchMedia !== "undefined" && matchMedia("(pointer: coarse)").matches;
   cameraMode: CameraMode = "mv";
+  /** a cut-in scene drawn through its host's free camera (followHost poses this camera) */
+  private externalCamera = false;
   /** secondary hair, ribbon and skirt physics (engine/cloth.ts) */
   cloth = true;
   /** the MV's effects (particles, meshes) and post effects (bloom, colour grading, depth of field), with the stage */
@@ -783,7 +791,7 @@ export class MvStage implements PreviewSource {
     if (cut) {
       // the MV itself simulated off screen for the last moments before it comes back (CutInClip.ContainsMainOffScreenSimulate)
       if (t >= cut.info.start + cut.info.duration - OFF_SCREEN_SIMULATE) this.animate(t);
-      cut.stage.followHost(this, t);
+      cut.stage.followHost(this, t, this.cameraMode !== "mv" ? cut.freeMap : null);
       // (the cut-in's stage sets the shared toon light; the MV's is put back after, for a stage whose own tracks don't)
       const light = LIGHT_GLOBALS.map((k) => (toonGlobals[k].value as THREE.Vector4).clone());
       cut.stage.render();
@@ -821,7 +829,9 @@ export class MvStage implements PreviewSource {
       );
     }
     for (const s of this.slots) if (posed[s.position]) s.performer!.afterPose(t, this.cloth, propColliders?.get(s.position));
-    if (this.cameraMode === "mv" && this.meta) {
+    if (this.externalCamera) {
+      // (a cut-in scene under its host's free camera: posed by followHost)
+    } else if (this.cameraMode === "mv" && this.meta) {
       // the focus distance, for the depth of field (none where the clip has none)
       const track = this.cameraTrack(t);
       const focus = applyMvCamera(this.camera, track, this.cameras, t);
@@ -883,7 +893,7 @@ export class MvStage implements PreviewSource {
 
   /**
    * The cut-in showing at song time t, if its scene is ready (else the MV plays on); and the cut-ins' scenes loaded ahead of
-   * their windows and let go after. Only with the MV camera (a free camera stays on the MV's own stage).
+   * their windows and let go after. With the free camera too: it goes along (freeMap).
    */
   private cutInNow(t: number): CutInScene | null {
     const list = this.meta?.cutins ?? [];
@@ -898,7 +908,7 @@ export class MvStage implements PreviewSource {
         this.cutInScenes.delete(info.index);
       }
     }
-    if (!this.cutIns || this.cameraMode !== "mv") return null;
+    if (!this.cutIns) return null;
     let showing: CutInScene | null = null;
     for (const c of this.cutInScenes.values()) {
       if (!c.ready) continue;
@@ -914,13 +924,39 @@ export class MvStage implements PreviewSource {
       c.stage.setHidden(at >= 0 && this.hidden.has(at) ? [0] : []);
       if (t >= c.info.start - OFF_SCREEN_SIMULATE && t < c.info.start) c.stage.simulate(t, this);
       if (t >= c.info.start && t < end) showing = c;
+      else c.freeMap = null;
+    }
+    // the free camera goes along into the cut-in, at the same angle, height and zoom from its dancer as from her
+    // stand-in on the MV's stage (the user's view kept rather than the cut-in's own camera)
+    if (showing && this.cameraMode !== "mv" && !showing.freeMap) {
+      const at = this.cutInPosition(showing);
+      const from = this.anchorOf(at >= 0 ? at : this.slots.find((s) => s.performer)?.position ?? 0);
+      const to = showing.stage.anchorOf(0);
+      if (from && to) {
+        showing.freeMap = new THREE.Matrix4()
+          .makeTranslation(to.p.x, to.p.y, to.p.z)
+          .multiply(new THREE.Matrix4().makeRotationY(to.yaw - from.yaw))
+          .multiply(new THREE.Matrix4().makeTranslation(-from.p.x, -from.p.y, -from.p.z));
+      } else showing.freeMap = new THREE.Matrix4();
     }
     return showing;
   }
 
+  /** A dancer's place on the floor (her hips over it) and the way she faces (yaw about up), for the free camera's cut-ins. */
+  anchorOf(position: number): { p: THREE.Vector3; yaw: number } | null {
+    const own = this.slots.filter((s) => s.position === position || s.copyOf === position);
+    const s = own.find((x) => this.drawn(x, this.time)) ?? this.slots[position];
+    const hips = s?.rig ? s.rig.nodes[s.rig.solver.av.hips] : null;
+    if (!hips) return null;
+    const p = hips.getWorldPosition(new THREE.Vector3());
+    p.y = 0;
+    const ahead = new THREE.Vector3(0, 0, 1).applyQuaternion(hips.getWorldQuaternion(new THREE.Quaternion()));
+    return { p, yaw: Math.atan2(ahead.x, ahead.z) };
+  }
+
   private loadCutIn(info: MvCutIn) {
     const stage = new MvStage(this.container, new MvSource(String(info.mv)), this);
-    const c: CutInScene = { info, stage, ready: false, unit: null, costume: null };
+    const c: CutInScene = { info, stage, ready: false, unit: null, costume: null, freeMap: null };
     this.cutInScenes.set(info.index, c);
     void (async () => {
       try {
@@ -954,15 +990,28 @@ export class MvStage implements PreviewSource {
    * or screenshot waits on this: the player's own frames skip a cut-in that isn't loaded yet).
    */
   cutInReady(t: number): boolean {
-    if (!this.cutIns || this.cameraMode !== "mv") return true;
+    if (!this.cutIns) return true;
     const info = this.meta?.cutins?.find((c) => t >= c.start - c.entry[4] - OFF_SCREEN_SIMULATE && t <= c.start + c.duration + c.exit[5]);
     if (!info) return true;
     if (!this.cutInScenes.has(info.index)) this.loadCutIn(info);
     return !!this.cutInScenes.get(info.index)?.ready;
   }
 
-  /** A cut-in scene: its host's view settings and picture size, then song time t. */
-  private followHost(host: MvStage, t: number) {
+  /**
+   * A cut-in scene: its host's view settings and picture size, then song time t; with the host's free camera, that
+   * camera carried into this scene by `freeMap` (this scene's own MV camera otherwise).
+   */
+  private followHost(host: MvStage, t: number, freeMap: THREE.Matrix4 | null = null) {
+    this.externalCamera = !!freeMap;
+    if (freeMap) {
+      host.camera.updateMatrixWorld();
+      _m4.multiplyMatrices(freeMap, host.camera.matrixWorld).decompose(this.camera.position, this.camera.quaternion, _scale);
+      if (this.camera.fov !== host.camera.fov) {
+        this.camera.fov = host.camera.fov;
+        this.camera.updateProjectionMatrix();
+      }
+      delete this.camera.userData.focusM; // (no depth of field off the MV camera)
+    }
     this.cloth = host.cloth;
     this.showEffects = host.showEffects;
     this.showPost = host.showPost;
@@ -986,7 +1035,7 @@ export class MvStage implements PreviewSource {
    * rising over `in` seconds up to its start and falling over `out` after, the exit's the same round its end.
    */
   private drawFade(t: number) {
-    if (!this.cutIns || this.cameraMode !== "mv") return;
+    if (!this.cutIns) return;
     let color: number[] | null = null, alpha = 0;
     for (const c of this.cutInScenes.values()) {
       if (!c.ready) continue;
