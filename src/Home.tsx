@@ -10,7 +10,7 @@ import { ThisWeek, anniversaryLabel, featuredStream, fromTheStart, jstToday, typ
 import { fmtClock, jstDate, liveLink } from "./live/format";
 import { PartThumb, StoryCarousel } from "./home/story";
 import { GachaOnThisDay } from "./home/gacha";
-import { BAR_PX, HEADER_PX, PhoneTabBar, WideHeader, hasTabButton, panelId, tabId, useGameMenu, useHomeTab, useWide } from "./home/HomeNav";
+import { BAR_PX, HEADER_PX, PhoneTabBar, WideHeader, hasTabButton, panelId, tabId, tabName, useGameMenu, useHomeTab, useWide } from "./home/HomeNav";
 import { loaded, useData } from "./home/useData";
 import { useHomeTheme } from "./home/theme";
 
@@ -360,8 +360,8 @@ export default function Home() {
           ref={panelRef}
           role="tabpanel"
           id={panelId(tab)}
-          // the 3D Viewer has no tab in the phone's bar (the menu's Collection tile opens it)
-          {...(hasTabButton(tab, wide) ? { "aria-labelledby": tabId(tab) } : { "aria-label": "3D Viewer" })}
+          // the beta's 3D Viewer and SEKAI have no tab in the phone's bar (the menu's Collection tile opens the viewer)
+          {...(hasTabButton(tab, wide) ? { "aria-labelledby": tabId(tab) } : { "aria-label": tabName(tab) })}
           className="pt-6 md:pt-8"
         >
           {tab === "lives" && (

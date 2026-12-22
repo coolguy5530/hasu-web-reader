@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode, type RefObject } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { assetUrl } from "../remoteAssets";
 import { sharePath } from "../gacha/share";
@@ -65,8 +65,13 @@ export function useHomeTab(): [HomeTab, (t: HomeTab) => void] {
 
 export const tabId = (t: HomeTab) => `home-tab-${t}`;
 export const panelId = (t: HomeTab) => `home-panel-${t}`;
-/** Whether a tab of that id is on screen (the phone's bar has no 3D Viewer tab) */
+/** Whether a tab of that id is on screen (the beta's phone bar has no 3D Viewer or SEKAI tab) */
 export const hasTabButton = (t: HomeTab, wide: boolean) => (wide ? HOME_TABS : BAR_TABS).some((x) => x.id === t);
+/** A tab's name, for its panel when the tab isn't on screen */
+export const tabName = (t: HomeTab) => {
+  const def = ALL_TABS.find((x) => x.id === t)!;
+  return "name" in def ? def.name : def.label;
+};
 
 /** The wide layout (Tailwind's `md`): tabs in the header, rather than the phone's bar at the foot. */
 const WIDE = "(min-width: 768px)";
@@ -208,13 +213,12 @@ function MenuToggle({
   className?: string;
 }) {
   const lines = useRef<(HTMLSpanElement | null)[]>([]);
-  const first = useRef(true);
-  // the lines play their clip on every change (not on the first render), ending where the clip ends
+  const was = useRef(open);
+  // the lines play their clip on every change (not on mount, nor on StrictMode's second run of the effect), ending where
+  // the clip ends
   useEffect(() => {
-    if (first.current) {
-      first.current = false;
-      return;
-    }
+    if (was.current === open) return;
+    was.current = open;
     lines.current.forEach((el, i) => {
       if (!el) return;
       const n = (i + 1) as 1 | 2;
@@ -735,8 +739,9 @@ export function GameMenu({
   const iconsTop = (launcher ? gachaTop + BOX.h : gachaTop - BOX.gap2) + ICONS_GAP;
   const panelH = iconsTop + ICONS_H;
 
-  // the open and close tweens (HomeMenu.PlayOpenAnimation / PlayCloseAnimation)
-  useEffect(() => {
+  // the open and close tweens (HomeMenu.PlayOpenAnimation / PlayCloseAnimation), set before the first paint so the window
+  // never shows a frame at rest before its opening pose (as src/gacha/GameMenu.tsx)
+  useLayoutEffect(() => {
     const bg = bgRef.current;
     const panel = panelRef.current;
     const box = boxRef.current;
