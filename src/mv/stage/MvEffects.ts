@@ -951,7 +951,7 @@ function evaluate(em: Emitter, birth: number, id: number, si: number, sc: number
 
 /** the game's effect shaders that multiply in the particle / vertex colour, and the ones that read `_Color` */
 // (from their GLES3 programs, 2026-12-22: not Default/Add or Default/ColorMap-Add, which read none)
-const VERTEX_COLOR = /\/(Default\/(Transparent|Soft-Transparent)|Particle\/(Uber-Transparent|ColorMap-Transparent|Uber-Brightness|Mesh\/Brightness\/Add)|Brightness\/(Add|Transparent|Billboard-Transparent)|Particles\/Unlit|Particles\/Additive(\+AlphaBlend)?|Specular\/Transparent|Stage\/LightMap(-Cutout|-Transparent|-Emission)?)$/;
+const VERTEX_COLOR = /\/(Default\/(Transparent|Soft-Transparent)|Particle\/(Uber-Transparent|ColorMap-Transparent|Uber-Brightness|Mesh\/Brightness\/Add)|Brightness\/(Add|Transparent|Billboard-Transparent)|Particles\/Unlit|Particles\/(Additive(\+AlphaBlend)?|AlphaBlended)|Specular\/Transparent|Stage\/LightMap(-Cutout|-Transparent|-Emission)?)$/;
 // (and _Color on Specular/Transparent and CameraProp/Transparent, _BaseColor on URP Lit: their albedo, no URP light here)
 const USES_COLOR = /\/(Default\/(Transparent|Soft-Transparent)|Particle\/(Uber-Transparent|ColorMap-Transparent)|Brightness\/(Transparent|Billboard-Add|Billboard-Transparent)|Particles\/Unlit|Specular\/Transparent|CameraProp\/Transparent|Render Pipeline\/Lit)$/;
 
