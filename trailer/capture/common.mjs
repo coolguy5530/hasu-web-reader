@@ -17,7 +17,7 @@ export const H = 1080;
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /** A fresh profile per take, so the viewer doesn't come back to the last take's scene (characters:last). */
-export async function launch(name, { width = W, height = H, dpr = 1, mobile = false } = {}) {
+export async function launch(name, { width = W, height = H, dpr = 1, mobile = false, cursor = true } = {}) {
   const profile = join(OUT, "profiles", name);
   rmSync(profile, { recursive: true, force: true });
   await holdHeavyLock();
@@ -44,7 +44,8 @@ export async function launch(name, { width = W, height = H, dpr = 1, mobile = fa
   page.on("console", (m) => { if (m.type() === "error") console.warn("console:", m.text().slice(0, 200)); });
   page.on("response", (r) => { if (r.status() >= 400) console.warn("http", r.status(), r.url().slice(0, 160)); });
   page.on("requestfailed", (r) => { if (!/favicon/.test(r.url())) console.warn("failed:", r.url().slice(0, 160), r.failure()?.errorText); });
-  await page.addInitScript(cursorOverlay);
+  // cursor: false (the gacha trailer) leaves the page bare; the trailer draws its own pointer from the logged input
+  if (cursor) await page.addInitScript(cursorOverlay);
   return { ctx, page };
 }
 

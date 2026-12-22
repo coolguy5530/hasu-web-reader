@@ -42,8 +42,11 @@ hook). Its captures and renders live in `~/.cache/hasu-web-reader/trailer156/`.
 
 - `capture/gacha-takes.mjs`: the takes, from a dev server of `agents/156-gacha` on port 5298 (see the file's header). It
   seeds the save (`gacha:v1`), pins the pull's card draws (`window.__force`, read by a patched `crypto.getRandomValues`
-  for drawCard's calls only), hides the beta's feedback tab and logs what the page plays when (`events.json`: voices,
-  BGMs, the get movies). Phone takes are 430 x 932 at 2x. Then `TRAILER_NAME=trailer156 node capture/encode.mjs`.
+  for drawCard's calls only), hides the beta's feedback tab, logs what the page plays when (`events.json`: voices,
+  BGMs, the get movies) and every pointer event it gets (`input.json`), and seeks each banner's top movie to its last
+  shot. Phone takes are 430 x 932 at 2x, no cursor drawn in the page. Then `TRAILER_NAME=trailer156 node
+  capture/encode.mjs` and `node capture/gacha-inputs.mjs` (the pointer events as `src/gacha/inputs.json`, which
+  `src/gacha/Touch.tsx` draws as the touch indicator on every tap and swipe).
 - `src/gacha/beats.ts`: the sections' lengths; `src/gacha/cuts.ts`: every stretch of a take each section shows, the get
   movie's files laid over the pull where the page played them (the screencast caught it at ~14 distinct frames a
   second), and the soundtrack's plan; `src/gacha/sections.tsx`: the sections and their telops.

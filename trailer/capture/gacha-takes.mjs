@@ -10,13 +10,25 @@ const { OUT, SITE, clickOn, glide, launch, sleep, startRecording, dragPath } = a
 const { join } = await import("node:path");
 const { mkdirSync, writeFileSync } = await import("node:fs");
 
-const PHONE = { width: 430, height: 932, dpr: 2, mobile: true };
+const PHONE = { width: 430, height: 932, dpr: 2, mobile: true, cursor: false };
 const PHONE_REC = { maxWidth: 860, maxHeight: 1864 };
 const DEBUG = join(OUT, "debug");
 mkdirSync(DEBUG, { recursive: true });
 
 // Hidden in every take: the beta's feedback tab (not part of the release).
 async function prep(page) {
+  // every pointer event the page gets (wall clock, CSS px), for the trailer's touch indicator (input.json); sent out as
+  // it happens, so a navigation in the middle of a take loses none
+  page.__input = [];
+  await page.exposeFunction("__logInput", (e) => page.__input.push(e));
+  await page.addInitScript(() => {
+    for (const type of ["pointerdown", "pointermove", "pointerup"]) {
+      addEventListener(type, (e) => {
+        if (e.isPrimary === false) return;
+        window.__logInput({ t: Date.now() / 1000, type: type.slice(7), x: e.clientX, y: e.clientY });
+      }, true);
+    }
+  });
   await page.addInitScript(() => {
     const css = '[aria-label="Send feedback"]{display:none!important}';
     const add = () => { const s = document.createElement("style"); s.textContent = css; document.documentElement.appendChild(s); };
@@ -126,7 +138,7 @@ const wait = async (page, fn, ms = 20000) => { const t = Date.now(); while (Date
 const TAKES = {
   // 1. The top screen on a desktop: the banner's own movie, the strip of 215 banners, prev / next, search and filters.
   async g01_top_desk() {
-    const { ctx, page } = await launch("g01", {});
+    const { ctx, page } = await launch("g01", { cursor: false });
     await prep(page);
     await tapAudio(page);
     await seed(page, null);
@@ -134,8 +146,12 @@ const TAKES = {
     await sleep(8000);
     await page.mouse.move(1700, 900);
     const rec = await startRecording(page, "g01_top_desk");
-    await sleep(2500); rec.mark("hold");
-    for (let i = 0; i < 4; i++) { await clickOn(page, btn(page, "前のガチャ"), { ms: 380 }); rec.mark("step"); await sleep(2300); }
+    // each banner's movie from 2.6 s before its end (marked when it was seeked): its last shot, the members
+    let mv = await topMovieEnding(page, ""); rec.mark("end0"); await sleep(2500); rec.mark("hold");
+    for (let i = 0; i < 4; i++) {
+      await clickOn(page, btn(page, "前のガチャ"), { ms: 380 }); rec.mark("step");
+      mv = await topMovieEnding(page, mv.src); rec.mark(`end${i + 1}`); await sleep(2500);
+    }
     await clickOn(page, btn(page, "検索"), { ms: 600 }); rec.mark("search"); await sleep(500);
     await page.keyboard.type("夕霧綴理", { delay: 120 }); rec.mark("typed"); await sleep(2200);
     await page.keyboard.press("Escape").catch(() => {}); await sleep(400);
@@ -155,9 +171,11 @@ const TAKES = {
     await page.goto(SITE + "gacha.html?g=1050409", { waitUntil: "domcontentloaded" });
     await sleep(8000);
     const rec = await startRecording(page, "g02_top_phone", PHONE_REC);
+    let mv = await topMovieEnding(page, "", 4.4); rec.mark("end0");
     await sleep(2200); rec.mark("hold");
     for (let i = 0; i < 3; i++) {
-      await dragPath(page, (k) => ({ x: 330 - 240 * k, y: 862 }), 420); rec.mark("swipe"); await sleep(2100);
+      await dragPath(page, (k) => ({ x: 330 - 240 * k, y: 862 }), 420); rec.mark("swipe");
+      mv = await topMovieEnding(page, mv.src, 2.0); rec.mark(`end${i + 1}`); await sleep(2100);
     }
     await finish(page, rec); await ctx.close();
   },
@@ -183,7 +201,8 @@ const TAKES = {
     await clickOn(page, page.getByRole("button", { name: /^(引く|ガチャを引く)$/ }), { ms: 450 }); rec.mark("draw");
     await wait(page, async () => (await page.getByRole("button", { name: "Skip" }).count()) > 0, 60000); rec.mark("anim");
     await sleep(2600);
-    await page.mouse.click(215, 420); rec.mark("packTap");
+    // the pack torn open with a swipe across its top (the page opens it on the touch; the swipe is what a player does)
+    await dragPath(page, (k) => ({ x: 95 + 240 * k, y: 300 - 12 * k }), 320); rec.mark("packTap");
     // each card waits on a tap once its info plate is up (the AwaitTapClip): tap a beat after it shows, as a player would;
     // the LR's cut-in and movie play by themselves, its loop then waits too
     const info = page.locator('img[src*="image_gacha_cardinfo_"]');
@@ -209,6 +228,7 @@ const TAKES = {
     const at = await saveAudio(page, rec.dir);
     writeFileSync(join(rec.dir, "sound.json"), JSON.stringify({ audioStartWall: at }));
     writeFileSync(join(rec.dir, "events.json"), JSON.stringify(await page.evaluate(() => window.__log), null, 1));
+    saveInput(page, rec.dir);
     const hist = await page.evaluate(() => JSON.parse(localStorage.getItem("gacha:v1") || "{}").history?.[0]);
     console.log("cards:", JSON.stringify(hist?.cards?.map?.((c) => c.series ?? c)));
     await ctx.close();
@@ -221,6 +241,30 @@ async function finish(page, rec) {
   await rec.stop();
   const at = await saveAudio(page, rec.dir);
   writeFileSync(join(rec.dir, "sound.json"), JSON.stringify({ audioStartWall: at }));
+  saveInput(page, rec.dir);
+}
+/** The take's pointer events (input.json: wall-clock t like take.json's t0, CSS px, down / move / up). */
+function saveInput(page, dir) {
+  writeFileSync(join(dir, "input.json"), JSON.stringify(page.__input ?? []));
+}
+/**
+ * Seek the top screen's movie to its ending (the members' art; it opens on a background), `left` s before its end,
+ * once a new one is up: the trailer shows each banner's last shot. Returns the movie's length, or 0 with none.
+ */
+async function topMovieEnding(page, prevSrc, left = 2.6) {
+  // the new banner's movie (a still banner has none: give up after 2 s), then every element playing it (on a desktop
+  // the column's and the blurred one behind it) seeked together
+  const ok = await wait(page, () => page.evaluate((prev) => {
+    const v = [...document.querySelectorAll("video")].find((x) => /top-movie/.test(x.currentSrc) && x.offsetWidth > 0);
+    return !!v && v.currentSrc !== prev && v.readyState >= 1 && v.duration > 0;
+  }, prevSrc), 2000);
+  if (!ok) return { src: prevSrc, dur: 0 };
+  return page.evaluate((left) => {
+    const vs = [...document.querySelectorAll("video")].filter((x) => /top-movie/.test(x.currentSrc) && x.offsetWidth > 0);
+    const src = vs[0].currentSrc;
+    for (const v of vs) if (v.currentSrc === src) v.currentTime = Math.max(0, v.duration - left);
+    return { src, dur: vs[0].duration };
+  }, left);
 }
 const shot = (page, name) => page.screenshot({ path: join(DEBUG, `${name}.png`) }).catch(() => {});
 /** Click the first visible element whose accessible name matches, gliding the cursor to it. */
@@ -254,7 +298,7 @@ async function poolOf(page, id) {
 Object.assign(TAKES, {
   // 4. Exchange points: the row, the exchange list, a card's confirm, its reveal and result.
   async g04_exchange_desk() {
-    const { ctx, page } = await launch("g04", {});
+    const { ctx, page } = await launch("g04", { cursor: false });
     await prep(page);
     await tapAudio(page);
     await seed(page, null);
@@ -276,7 +320,7 @@ Object.assign(TAKES, {
 
   // 5. Pull-count prizes: the row with its badge, the prize list, 受取, the received popup (banner 1050408).
   async g05_prize_desk() {
-    const { ctx, page } = await launch("g05", {});
+    const { ctx, page } = await launch("g05", { cursor: false });
     await prep(page);
     await tapAudio(page);
     await seed(page, ownedSave([], { plays: { "1050408": 47 } }));
@@ -294,7 +338,7 @@ Object.assign(TAKES, {
   // 6. Select tickets: a ticket's entry among the banners (4030013, its own movie), the shop button, the exchange,
   //    one tap to take a ticket, its cards, the confirm and the card's reveal.
   async g06_ticket_desk() {
-    const { ctx, page } = await launch("g06", {});
+    const { ctx, page } = await launch("g06", { cursor: false });
     await prep(page);
     await tapAudio(page);
     await seed(page, null);
@@ -314,7 +358,7 @@ Object.assign(TAKES, {
 
   // 7. The game-style menu, its shop list and the petal coin exchange: a member, a card, MAX, OK.
   async g07_menu_petal_desk() {
-    const { ctx, page } = await launch("g07", {});
+    const { ctx, page } = await launch("g07", { cursor: false });
     await prep(page);
     await tapAudio(page);
     await seed(page, null);
@@ -336,7 +380,7 @@ Object.assign(TAKES, {
 
   // 8. The card view's list: every card, the game's filters.
   async g08_cards_desk() {
-    const { ctx, page } = await launch("g08", {});
+    const { ctx, page } = await launch("g08", { cursor: false });
     await prep(page);
     await tapAudio(page);
     await seed(page, null, "cards.html");
@@ -356,7 +400,7 @@ Object.assign(TAKES, {
   // 9. A card's page: before / after training, full screen and rotate, the home movie, the Get movie, a voice, the
   //    level slider, the skills (Dream Believers, Kozue).
   async g09_card_desk() {
-    const { ctx, page } = await launch("g09", {});
+    const { ctx, page } = await launch("g09", { cursor: false });
     await prep(page);
     await tapAudio(page);
     await seed(page, null, "cards.html");

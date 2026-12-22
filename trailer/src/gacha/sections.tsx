@@ -10,6 +10,7 @@ import { OutlinedText, Telop } from "../components/Telop";
 import { FONT, GRADIENT, INK } from "../theme";
 import { CUTS, type Cut } from "./cuts";
 import { PhoneClip } from "./PhoneClip";
+import { Touches } from "./Touch";
 
 const clipSrc = (c: Cut) => `clips/${c.clip}.mp4`;
 
@@ -24,12 +25,14 @@ function Cuts({ cuts }: { cuts: Cut[] }) {
             <Backdrop src={clipSrc(c)} from={c.from} blur={26} dim={0.45} />
           </Sequence>
         ) : (
-          <Clip key={i} src={clipSrc(c)} from={c.from} at={c.at} until={c.until} keys={c.keys} punch={c.punch ?? true} />
+          <Clip key={i} src={clipSrc(c)} from={c.from} at={c.at} until={c.until} keys={c.keys} punch={c.punch ?? true}>
+            <Touches clip={c.clip} from={c.from} r={26} />
+          </Clip>
         ),
       )}
       {cuts.map((c, i) => c.phone && (
         <PhoneClip key={`p${i}`} src={clipSrc(c)} from={c.from} at={c.at} until={c.until} keys={c.keys} x={c.phone.x} height={c.phone.height}
-          tilt={c.phone.tilt} enter={c.phone.enter ?? true} movies={c.movies} />
+          tilt={c.phone.tilt} enter={c.phone.enter ?? true} movies={c.movies} touches={c.clip} />
       ))}
     </>
   );
@@ -51,7 +54,7 @@ export const Title: React.FC = () => {
   return (
     <div style={{ position: "absolute", inset: 0 }}>
       <div style={{ position: "absolute", inset: 0, transform: `scale(${1 + 0.04 * (frame / f(8)) + out * 0.25})` }}>
-        <Backdrop src="clips/g04_exchange_desk.mp4" from={21} blur={12} dim={0.45} />
+        <Backdrop src="clips/g04_exchange_desk.mp4" from={21.15} blur={12} dim={0.45} />
       </div>
       <div style={{ position: "absolute", left: 960, top: 500, transform: `translate(-50%, -50%) rotate(${interpolate(k(0, 18, 90), [0, 1], [-140, 0])}deg) scale(${interpolate(k(0, 18, 90), [0, 1], [0.2, 1]) * (1 + out)})`, opacity: 1 - out }}>
         <Diamond size={700} stroke="rgba(255,255,255,.75)" strokeWidth={2.2} />
@@ -232,7 +235,7 @@ export const EndCard: React.FC = () => {
   const a = k(0.5), b = k(1.5), c = k(3);
   return (
     <div style={{ position: "absolute", inset: 0 }}>
-      <Backdrop src="clips/g06_ticket_desk.mp4" from={25.6} blur={8} dim={0.45} />
+      <Backdrop src="clips/g06_ticket_desk.mp4" from={25.8} blur={8} dim={0.45} />
       <div style={{ position: "absolute", left: 960, top: 470, transform: `translate(-50%, -50%) rotate(${frame * 0.25}deg) scale(${a})` }}>
         <Diamond size={900} stroke="rgba(255,255,255,.35)" strokeWidth={1.6} />
       </div>

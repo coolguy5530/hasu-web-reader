@@ -8,6 +8,7 @@ import { FPS } from "../beats";
 import { useBeats } from "../components/beat";
 import { camAt, type CamKey } from "../components/Clip";
 import { CaptionsOnly } from "../components/captionsOnly";
+import { Touches } from "./Touch";
 
 export const PHONE_W = 860;
 export const PHONE_H = 1864;
@@ -21,7 +22,7 @@ export const PHONE_H = 1864;
 export type Movie = { src: string; start: number; end?: number; loop?: boolean };
 const MOVIE_H = (PHONE_W * 1920) / 1080;
 
-export function PhoneClip({ src, from, at, until, x = 960, height = 1000, keys = [], tilt = 0, enter = true, movies = [] }: {
+export function PhoneClip({ src, from, at, until, x = 960, height = 1000, keys = [], tilt = 0, enter = true, movies = [], touches }: {
   src: string;
   /** Seconds into the take. */
   from: number;
@@ -35,20 +36,22 @@ export function PhoneClip({ src, from, at, until, x = 960, height = 1000, keys =
   /** Slides up into place on its first beat. */
   enter?: boolean;
   movies?: Movie[];
+  /** The take whose logged pointer events to draw (Touch.tsx). */
+  touches?: string;
 }) {
   const { f } = useBeats();
   const start = f(at);
   if (React.useContext(CaptionsOnly)) return null;
   return (
     <Sequence from={start} durationInFrames={Math.max(1, f(until) - start)} layout="none">
-      <Phone src={src} from={from} start={start} x={x} height={height} keys={keys} tilt={tilt} enter={enter} movies={movies} dur={f(until) - start} />
+      <Phone src={src} from={from} start={start} x={x} height={height} keys={keys} tilt={tilt} enter={enter} movies={movies} dur={f(until) - start} touches={touches} />
     </Sequence>
   );
 }
 
-function Phone({ src, from, start, x, height, keys, tilt, enter, movies, dur }: {
+function Phone({ src, from, start, x, height, keys, tilt, enter, movies, dur, touches }: {
   src: string; from: number; start: number; x: number; height: number; keys: CamKey[]; tilt: number; enter: boolean;
-  movies: Movie[]; dur: number;
+  movies: Movie[]; dur: number; touches?: string;
 }) {
   const local = useCurrentFrame();
   const { f } = useBeats();
@@ -82,6 +85,7 @@ function Phone({ src, from, start, x, height, keys, tilt, enter, movies, dur }: 
               </Sequence>
             );
           })}
+          {touches && <Touches clip={touches} from={from} r={50} />}
         </div>
       </div>
     </div>
