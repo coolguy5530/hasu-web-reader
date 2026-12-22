@@ -568,7 +568,9 @@ side by side in a wide frame; at most 3 cues at once, 2 in English + 日本語 i
 (since 2026-12-15; the CC button or C turns them on). The speaker is a colour, not a label, in the default style, YouTube's (text in her colour on a dark
 box), and in the outlined one (the subtitler's: white text outlined in her colour); a third style, "Names",
 puts her name before the line. All 84 ALST streams were done 2026-12-10, and Bloom Garden Party
-(`fes-20260330`, concert profile, 476 cues) on 2026-12-15.
+(`fes-20260330`, concert profile, 476 cues) on 2026-12-15. The 61 MRS streams (in the viewer since 2026-12-15) got
+theirs on 2026-12-21: 23 transcribed by Gemini before the API key's prepaid credit ran out, 38 by Whisper (below);
+the same day 46 ALST streams with chunks the check flagged were redone (107 `subs.json`, 50,118 cues).
 - **Transcription**: Gemini 3.8 Flash (`--gemini-model`), $0.32 per audio hour on the Gemini API's paid
   tier (December 2026 promo; 44 h for $14). The free tier allows 20 requests a day per model (a stream is
   about 30), so it can't do a batch. A cost guard prices each stream from the tokens Gemini reports
@@ -598,16 +600,42 @@ puts her name before the line. All 84 ALST streams were done 2026-12-10, and Blo
   the speech; on wm-20251218 real chunks score up to 0.1 higher since, the made-up one the same): real talk 0.36–0.95, made-up chunks 0.00–0.24, about 9 of
   them over speech, almost all a stream's opening minute (60–120 s, after the opening music) or a long
   stretch of laughter, plus ~30 short greetings or sign-offs over music. Songs, chants and tongue
-  twisters also score 0.20–0.28 (SenseVoice garbles singing), so a chunk under `CHECK_MIN` (0.3: 79
-  chunks in 47 streams) is transcribed again (`retry/`, up to 2 times): kept if a retry passes, or
+  twisters also score 0.20–0.28 (SenseVoice garbles singing), so a chunk under `CHECK_MIN` (0.3: 78
+  of 2,345 chunks in 47 ALST streams and 25 of 583 in 16 of the Gemini-transcribed MRS streams, rescored
+  2026-12-21 with whole runs) is transcribed again (`retry/`, up to 2 times): kept if a retry passes, or
   repeats the first try both ways at 0.6+ (a retry that hears next to nothing passes too; made-up talk differs each time: wm-20251218's waiting music
   gave three conversations in three tries), else replaced by SenseVoice's lines, or dropped where it
   heard none (`check.json`; `transcript_gemini.json` keeps the first transcript). `--audit` only scores.
+  With no Gemini credit (2026-12-21), `--retry-source whisper` uses Whisper's lines for the flagged chunks
+  (`withmeets_whisper.py --flagged`, rerun for a stream when the audit flags chunks it didn't cover; corrected
+  like the full transcripts, `corrections_flagged.json`: 19 of 360 lines changed, 2 dropped) instead of a new
+  Gemini try, once. When Whisper fails too, Gemini's lines stay only if repetitive (`CHECK_REPETITIVE`: kana
+  compressed 3.5× or more by zlib; songs, chants, tongue twisters and laughs measured 4.5–32, made-up talk
+  2.3–2.8), else SenseVoice's. Of 100 flagged chunks in 69 streams: 54 dropped (Gemini's lines over music where
+  Whisper heard nothing), 41 Whisper's lines (e.g. wm-20260321's made-up "解散" bit became Izumi's real
+  greeting), 3 kept (wm-20251201's Happy Birthday, a chant, a laugh), 2 SenseVoice's (wm-20260124's made-up talk
+  over laughter; also wm-20260207's real AFTER chant, at 1.5 too varied to keep).
   gemini-transcribe-1 (Google's speech-to-text model, $0.18/h, tried 2026-12-20 on wm-20251218) made
   nothing up and scored higher, but merges overlapping lines (one 12 s line for two speakers and their
   うんうん) and mishears names; its `custom_vocabulary` with the profile's 210 terms swapped members' full
   names (乙宗梢 for 安養寺姫芽, 村野さやか for 徒町小鈴) where no vocabulary got them right, and 8 terms
   of the stream's own cast got every name right.
+- **Whisper, the free transcriber** (`--asr whisper`, 2026-12-21): `scripts/withmeets_whisper.py` runs mlx Whisper
+  large-v3 over the VAD's speech regions (up to 28 s each, each on its own, the stream's cast and title as the
+  prompt) to `transcript_whisper.json`; with `--gpu` from a terminal a 29-minute stream takes 5.5 minutes (Metal
+  can't build its shaders inside the Claude Code sandbox; CPU is ~1.2× real time). On wm-20251218 it made nothing up
+  over speech and scored higher than Flash per chunk (median 0.79 vs 0.69) but caught less of the speech (0.82 vs
+  0.90 of SenseVoice's text) and wrote its usual inventions: over the 38 MRS streams 166 stock sign-offs
+  (ご視聴ありがとうございました), 248 lines under avg logprob -1 (English fragments, garbage), 52 likely no speech,
+  3 echoes of its prompt, 61 loops (フフフフ…). Reading the transcript drops a suspect line unless SenseVoice
+  heard half of it within 2 s and cuts loops to 4 repeats (14,438 of 14,907 lines kept). Then
+  `corrections.json` per stream, written by Claude subagents reading the lines with the stream's cast and the
+  profile's terms (`.inspect-tmp/withmeets-subs/correction-brief.md`): names and terms written by sound
+  (勝ち町 → 徒町, 銀子 → 吟子, 明日の空 → 蓮ノ空, ホリデーホリデー → Holiday∞Holiday), slips the next lines settle
+  (ゴミを買え → 語尾を変え), and leftover inventions dropped; text only, never timing. 1,356 lines changed (9.4%)
+  and 131 dropped over the 38 streams; the self-introductions they renamed (藤島慈, 乙宗梢) match the speaker
+  lip sync gave each line. Gemini, where there's credit, is still better: it hears the audio with the cast
+  as context and misses less.
 - **Speakers: Gemini's labels are poor** (about 60% consistent with the voices). Per line, the first of:
   the recording's lip sync (`lip/` chunks, from each member's voice) when one member clearly leads; a voice
   classifier (sherpa-onnx CAM++ + ERes2NetV2, the models the subtitler uses) trained on the
