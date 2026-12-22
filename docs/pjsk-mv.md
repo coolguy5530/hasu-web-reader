@@ -688,6 +688,21 @@ from the effect timeline bundle (`live_pv/timeline/<mv>/effect`), whose prefabs 
   all-light intensities, rgb × the vertex alpha. An unset slot is the shader's default, white. The player drew them as
   white quads before (0345's window light at 40 s). Ours read `_ColorTex` from uv 0 (the meshes carry one uv set).
   Programs dumped with `.inspect-tmp/pjsk-mv/tools/dump_shader.py` into `.inspect-tmp/pjsk-mv/shaders/`.
+- **Unity's particle behaviours, measured** (2026-12-22, the field audit's leftovers, #398). A batchmode Unity
+  2022.3.62f2 project of its own (`.inspect-tmp/mv-particles/ParticleOracle`, no game bundles: ParticleSystems built
+  in an editor script, `ParticleSystem.Simulate` in 60 Hz steps, `GetParticles` and `ParticleSystemRenderer.BakeMesh`
+  read back; `Assets/Editor/Oracle.cs`, outputs in `out/`, about a minute a run) answered what the player had guessed:
+  - *Limit Velocity* (4,164 systems): the speed over the limit keeps (1 − dampen)^(30 dt) of its excess per step
+    (frame-rate independent, normalised to 30 fps; the player had taken 1 − dampen per 60 Hz frame, twice as strong);
+    Separate Axes limits each axis the same way (17 systems, flos, 告白; the module had been dropped). Drag is a
+    deceleration, not a fraction: drag · dt off the speed each step, clamped at 0, × π (size / 2)² of the particle's
+    largest axis with Multiply by Size (on in 915 of the systems with drag) and × speed² with Multiply by Velocity (the
+    player had divided the speed by 1 + drag · speed · dt).
+  - *Randomize Rotation* flips the Rotation over Lifetime spin with the start rotation (226 systems).
+  - *A start delay between two constants* (126 systems, all in 告白): the game sets randomSeed 0 before playing, and
+    with seed 0 Unity lands 58.5 % of the way from min to max, whatever the range (the player had taken the midpoint).
+  - *PerceptualBlend gradients* (81 systems, 5 MVs): blended in Oklab between the keys' linear colours, the keys
+    being sRGB (red → blue is (0.549, 0.325, 0.635) halfway, white → black 0.389).
 - **Not yet:** the effect timeline's own AnimationTrack (KILLER's `ground_EF` group plays `ani_eff_0474_gr` on a
   track as well as in its LiveEffectClip) and the modules above.
 

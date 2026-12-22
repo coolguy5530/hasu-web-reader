@@ -18,9 +18,12 @@
  * system's seed (`seedPolicy` liveEffectReset: seed 0), so sibling systems with the same settings emit the same
  * particles (the rings and glows layered on one another). Motion is analytic, in the system's own (Unity) space:
  * shape point and direction × start speed, Velocity over Lifetime integrated over the normalised age, gravity;
- * Limit Velocity (dampen and drag) is stepped at 60 Hz on the start speed. Size, rotation and colour over
- * lifetime, texture-sheet frames, Birth and Death sub-emitters (children start at the parent particle, inheriting
- * its colour / size). Unity x is negated into glTF axes as the particles are written.
+ * Limit Velocity (dampen, separate axes, drag × size / speed², as Unity 2022.3 measures) is stepped at 60 Hz on
+ * the start velocity. Size, rotation (Randomize Rotation flipping the spin too) and colour over lifetime (gradients
+ * blended, fixed or perceptual), texture-sheet frames, Birth and Death sub-emitters (children start at the parent
+ * particle, inheriting its colour / size). Unity x is negated into glTF axes as the particles are written. Where the
+ * Unity behaviour was measured in Unity 2022.3.62f2 (docs/pjsk-mv.md, "Unity's particle behaviours, measured"),
+ * the comment says so.
  *
  * Drawn per system in one instanced draw: billboards (view, facing, local- or world-aligned, horizontal,
  * vertical), mesh particles (the renderer's mesh from effects.glb), with Unity's min / max particle size (fractions
@@ -86,7 +89,10 @@ interface SystemDef {
     tilesX?: number; tilesY?: number; animationType?: number; rowIndex?: number; rowMode?: number; cycles?: number; flipU?: number; flipV?: number;
   };
   unsupportedModules?: {
-    ClampVelocityModule?: { enabled?: boolean; separateAxis?: boolean; magnitude?: Curve; dampen?: number; drag?: Curve; multiplyDragByParticleVelocity?: boolean };
+    ClampVelocityModule?: {
+      enabled?: boolean; separateAxis?: boolean; magnitude?: Curve; x?: Curve; y?: Curve; z?: Curve; dampen?: number; drag?: Curve;
+      multiplyDragByParticleSize?: boolean; multiplyDragByParticleVelocity?: boolean;
+    };
     SubModule?: { enabled?: boolean; subEmitters?: { emitter?: { m_PathID?: string }; type?: number; properties?: number; emitProbability?: number }[] };
   };
   renderer: RendererDef;
@@ -324,8 +330,8 @@ function integral(c: Curve, x: number, rand: number, fallback = 0): number {
   return a + (b - a) * rand;
 }
 
-/** a Gradient's keys (times 0–65535 → 0–1) */
-interface CompiledGradient { blend: boolean; ct: number[]; c: number[][]; at: number[]; a: number[] }
+/** a Gradient's keys (times 0–65535 → 0–1); a PerceptualBlend gradient's colour keys as Oklab */
+interface CompiledGradient { blend: boolean; perceptual: boolean; ct: number[]; c: number[][]; at: number[]; a: number[] }
 const compiledGradients = new WeakMap<Gradient, CompiledGradient>();
 
 function compileGradient(g: Gradient): CompiledGradient {
@@ -334,15 +340,43 @@ function compileGradient(g: Gradient): CompiledGradient {
   const nc = Number(g.m_NumColorKeys ?? 0);
   const na = Number(g.m_NumAlphaKeys ?? 0);
   const key = (i: number) => (g[`key${i}`] as Rgba | undefined) ?? { r: 1, g: 1, b: 1, a: 1 };
+  const perceptual = g.m_Mode === 2;
   out = {
     blend: g.m_Mode !== 1,
+    perceptual,
     ct: Array.from({ length: nc }, (_, i) => Number(g[`ctime${i}`] ?? 0) / 65535),
-    c: Array.from({ length: nc }, (_, i) => [key(i).r, key(i).g, key(i).b]),
+    c: Array.from({ length: nc }, (_, i) => (perceptual ? toOklab : (c: number[]) => c)([key(i).r, key(i).g, key(i).b])),
     at: Array.from({ length: na }, (_, i) => Number(g[`atime${i}`] ?? 0) / 65535),
     a: Array.from({ length: na }, (_, i) => key(i).a),
   };
   compiledGradients.set(g, out);
   return out;
+}
+
+const srgbToLinear = (c: number) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+const linearToSrgb = (c: number) => (c <= 0.0031308 ? 12.92 * c : 1.055 * c ** (1 / 2.4) - 0.055);
+
+/**
+ * GradientMode.PerceptualBlend (Unity 2022.2+): the keys blended in Oklab between their linear colours, the key
+ * values being sRGB. Checked against Gradient.Evaluate in Unity 2022.3.62f2 (red → blue is (0.549, 0.325, 0.635)
+ * halfway, white → black 0.389; 2026-12-22).
+ */
+function toOklab([r, g, b]: number[]): number[] {
+  const R = srgbToLinear(r), G = srgbToLinear(g), B = srgbToLinear(b);
+  const l = Math.cbrt(0.4122214708 * R + 0.5363325363 * G + 0.0514459929 * B);
+  const m = Math.cbrt(0.2119034982 * R + 0.6806995451 * G + 0.1073969566 * B);
+  const s = Math.cbrt(0.0883024619 * R + 0.2817188376 * G + 0.6299787005 * B);
+  return [0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s, 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s, 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s];
+}
+
+function fromOklab(out: number[], o: number) {
+  const L = out[o], A = out[o + 1], B = out[o + 2];
+  const l = (L + 0.3963377774 * A + 0.2158037573 * B) ** 3;
+  const m = (L - 0.1055613458 * A - 0.0638541728 * B) ** 3;
+  const s = (L - 0.0894841775 * A - 1.291485548 * B) ** 3;
+  out[o] = linearToSrgb(clamp01(4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s));
+  out[o + 1] = linearToSrgb(clamp01(-1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s));
+  out[o + 2] = linearToSrgb(clamp01(-0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s));
 }
 
 /** keys at t: blended (or the first key past t in fixed mode), held beyond the ends */
@@ -367,6 +401,7 @@ function gradientAt(g: Gradient | undefined, t: number, out: number[]) {
   if (!g) return out;
   const k = compileGradient(g);
   keysAt(k.ct, k.c, t, k.blend, out, 0);
+  if (k.perceptual && k.ct.length) fromOklab(out, 0);
   keysAt(k.at, k.a.map((a) => [a]), t, k.blend, out, 3);
   return out;
 }
@@ -508,6 +543,14 @@ function eulerMatrix(r: Vec3 | undefined): number[] {
   return out;
 }
 
+/**
+ * Where a start delay between two constants lands (minMaxState 3, 126 systems, all in 告白): the game sets every
+ * system's randomSeed to 0 (LiveEffectBehaviour.OnPlayableCreate: Play, Stop, randomSeed = 0; PlayParticle:
+ * Simulate(t, false, true) and Play), and with seed 0 Unity 2022.3.62f2 picks 58.5% of the way from min to max
+ * whatever the range or the system's other randoms (0–1 s: 0.585, 0.39–2 s: 1.331; measured 2026-12-22).
+ */
+const START_DELAY_RANDOM = 0.585;
+
 function prepareEmitter(def: SystemDef): Emitter {
   const init = def.InitialModule ?? {};
   const duration = Math.max(0.001, def.lengthInSec ?? 5);
@@ -546,7 +589,7 @@ function prepareEmitter(def: SystemDef): Emitter {
     def,
     seed: def.seedPolicy?.kind === "liveEffectReset" ? 0 : (def.seedPolicy?.value ?? hashString(def.id)) >>> 0,
     duration, looping, maxLife,
-    delay: sample(def.startDelay, 0, 0.5),
+    delay: sample(def.startDelay, 0, START_DELAY_RANDOM),
     speed: Math.max(0, def.simulation?.speed ?? def.simulationSpeed ?? 1),
     prewarm,
     floor: prewarmStart < 0 ? prewarmStart : 0,
@@ -555,7 +598,7 @@ function prepareEmitter(def: SystemDef): Emitter {
     shape, shapeRot: eulerMatrix(shape?.m_Rotation),
     velocity: on(def.VelocityModule), size: on(def.SizeModule), rotation: on(def.RotationModule),
     color: on(def.ColorModule), uv,
-    clamp: def.unsupportedModules?.ClampVelocityModule?.enabled && !def.unsupportedModules.ClampVelocityModule.separateAxis ? def.unsupportedModules.ClampVelocityModule : null,
+    clamp: def.unsupportedModules?.ClampVelocityModule?.enabled ? def.unsupportedModules.ClampVelocityModule : null,
     flipU: clamp01(flip?.x || uv?.flipU || 0),
     flipV: clamp01(flip?.y || uv?.flipV || 0),
     gravity: curveMax(init.gravityModifier) !== 0 || (typeof init.gravityModifier === "object" && init.gravityModifier?.minMaxState === 3 && (init.gravityModifier.minScalar ?? 0) !== 0),
@@ -845,27 +888,68 @@ function shapePoint(em: Emitter, id: number, si: number, sc: number, out: Float6
   out[0] = x; out[1] = y; out[2] = z; out[3] = dx; out[4] = dy; out[5] = dz;
 }
 
-/** Limit Velocity over Lifetime on the start speed (scalar limit, dampen per 60 Hz frame, drag), as distance. */
-function clampedTravel(em: Emitter, v0: number, age: number, life: number, id: number): number {
-  const cv = em.clamp!;
-  const steps = Math.min(240, Math.ceil(age * 60));
-  if (!steps) return 0;
-  const dt = age / steps;
-  const sign = v0 < 0 ? -1 : 1;
-  let s = Math.abs(v0);
-  let d = 0;
-  for (let k = 0; k < steps; k++) {
-    const n = ((k + 0.5) * dt) / life;
-    const limit = sample(cv.magnitude, n, rnd(em.seed, id, 40), Infinity);
-    if (s > limit) s -= (s - limit) * (cv.dampen ?? 0);
-    const drag = sample(cv.drag, n, rnd(em.seed, id, 41), 0) * (cv.multiplyDragByParticleVelocity ? s : 1);
-    if (drag > 0) s /= 1 + drag * dt;
-    d += s * dt;
-  }
-  return sign * d;
+const AXES = ["x", "y", "z"] as const;
+
+/** a particle's size on one axis: start size × size over lifetime at normalised age n */
+function particleSize(em: Emitter, id: number, phase: number, n: number, a: number): number {
+  const init = em.def.InitialModule ?? {};
+  const sm = em.size;
+  const start = init.size3D && a ? (a === 1 ? init.startSizeY : init.startSizeZ) : init.startSize;
+  let v = sample(start, phase, rnd(em.seed, id, 9 + (init.size3D ? a : 0)), 1);
+  if (sm) v *= sample(sm.separateAxes && a ? sm[AXES[a]] : sm.curve, n, rnd(em.seed, id, 12 + (sm.separateAxes ? a : 0)), 1);
+  return Math.max(0, v);
 }
 
-const AXES = ["x", "y", "z"] as const;
+const TRAVEL = [0, 0, 0];
+
+/**
+ * Limit Velocity over Lifetime on the start velocity (the shape direction `dir[3..5]` × v0), stepped at 60 Hz as Unity's update is
+ * (Time.maximumParticleDeltaTime 0.03 splits a 30 fps frame in two), as a displacement into `out`. Measured in Unity
+ * 2022.3.62f2 (2026-12-22): each step the speed over the limit (each axis's own with Separate Axes) keeps
+ * (1 − dampen)^(30 dt) of its excess, then drag takes drag · dt off the speed (not a fraction of it: a constant
+ * deceleration, clamped at 0), × π (size / 2)² of the particle's largest axis with Multiply by Size, × speed² with
+ * Multiply by Velocity; then the particle moves by the new velocity.
+ */
+function clampedTravel(em: Emitter, dir: Float64Array, v0: number, age: number, life: number, id: number, phase: number, out: number[]) {
+  const cv = em.clamp!;
+  out[0] = out[1] = out[2] = 0;
+  const steps = Math.min(240, Math.ceil(age * 60));
+  if (!steps) return;
+  const dt = age / steps;
+  const keep = (1 - clamp01(cv.dampen ?? 0)) ** (30 * dt);
+  const seed = em.seed;
+  let vx = dir[3] * v0, vy = dir[4] * v0, vz = dir[5] * v0;
+  for (let k = 1; k <= steps; k++) {
+    const n = Math.min(1, (k * dt) / life);
+    if (cv.separateAxis) {
+      const lx = sample(cv.x, n, rnd(seed, id, 40), Infinity);
+      const ly = sample(cv.y, n, rnd(seed, id, 44), Infinity);
+      const lz = sample(cv.z, n, rnd(seed, id, 45), Infinity);
+      if (Math.abs(vx) > lx) vx = Math.sign(vx) * (lx + (Math.abs(vx) - lx) * keep);
+      if (Math.abs(vy) > ly) vy = Math.sign(vy) * (ly + (Math.abs(vy) - ly) * keep);
+      if (Math.abs(vz) > lz) vz = Math.sign(vz) * (lz + (Math.abs(vz) - lz) * keep);
+    } else {
+      const s = Math.hypot(vx, vy, vz);
+      const limit = sample(cv.magnitude, n, rnd(seed, id, 40), Infinity);
+      if (s > limit) {
+        const f = (limit + (s - limit) * keep) / s;
+        vx *= f; vy *= f; vz *= f;
+      }
+    }
+    let drag = sample(cv.drag, n, rnd(seed, id, 41), 0);
+    if (drag > 0) {
+      const s = Math.hypot(vx, vy, vz);
+      if (cv.multiplyDragByParticleSize !== false) {
+        const size = Math.max(particleSize(em, id, phase, n, 0), em.def.InitialModule?.size3D || em.size?.separateAxes ? Math.max(particleSize(em, id, phase, n, 1), particleSize(em, id, phase, n, 2)) : 0);
+        drag *= Math.PI * (size / 2) ** 2;
+      }
+      if (cv.multiplyDragByParticleVelocity !== false) drag *= s * s;
+      const f = s > 0 ? Math.max(0, s - drag * dt) / s : 0;
+      vx *= f; vy *= f; vz *= f;
+    }
+    out[0] += vx * dt; out[1] += vy * dt; out[2] += vz * dt;
+  }
+}
 const overLife = [1, 1, 1, 1];
 
 /**
@@ -887,34 +971,31 @@ function evaluate(em: Emitter, birth: number, id: number, si: number, sc: number
   const speed = sample(init.startSpeed, phase, rnd(seed, id, 2));
   const vel = em.velocity;
   const r3 = rnd(seed, id, 3);
-  // travel along the start direction: speed × ∫ speed modifier (Velocity over Lifetime) or × age
-  const along = em.clamp ? clampedTravel(em, speed, age, life, id) : speed * (vel ? life * integral(vel.speedModifier, norm, r3, 1) : age);
+  // travel along the start direction: speed × ∫ speed modifier (Velocity over Lifetime) or × age, or as Limit Velocity leaves it
+  if (em.clamp) clampedTravel(em, SHAPE, speed, age, life, id, phase, TRAVEL);
+  else {
+    const along = speed * (vel ? life * integral(vel.speedModifier, norm, r3, 1) : age);
+    for (let a = 0; a < 3; a++) TRAVEL[a] = SHAPE[a + 3] * along;
+  }
   const modifier = vel ? sample(vel.speedModifier, norm, r3, 1) : 1;
   const g = em.gravity ? 9.81 * sample(init.gravityModifier, phase, rnd(seed, id, 8)) : 0;
   for (let a = 0; a < 3; a++) {
-    let x = SHAPE[a] + SHAPE[a + 3] * along;
+    let x = SHAPE[a] + TRAVEL[a];
     if (vel) x += life * integral(vel[AXES[a]], norm, rnd(seed, id, 5 + a)) * modifier;
     if (g) x -= (up[a] * g * age * age) / 2;
     if (sub) x += sub.origin[a];
     p.pos[a] = x;
   }
   // size: start size × size over lifetime
-  const sm = em.size;
-  for (let a = 0; a < 3; a++) {
-    const start = init.size3D && a ? (a === 1 ? init.startSizeY : init.startSizeZ) : init.startSize;
-    const curve = sm ? (sm.separateAxes && a ? sm[AXES[a]] : sm.curve) : undefined;
-    let v = sample(start, phase, rnd(seed, id, 9 + (init.size3D ? a : 0)), 1);
-    if (sm) v *= sample(curve, norm, rnd(seed, id, 12 + (sm.separateAxes ? a : 0)), 1);
-    if (sub?.size != null) v *= sub.size;
-    p.size[a] = Math.max(0, v);
-  }
+  for (let a = 0; a < 3; a++) p.size[a] = particleSize(em, id, phase, norm, a) * (sub?.size != null ? Math.max(0, sub.size) : 1);
   // rotation (radians): start rotation (z, or all three) + ∫ rotation over lifetime
   const flip = init.randomizeRotationDirection && rnd(seed, id, 63) <= init.randomizeRotationDirection ? -1 : 1;
   const rm = em.rotation;
   for (let a = 0; a < 3; a++) {
     const startCurve = a === 0 ? init.startRotationX : a === 1 ? init.startRotationY : init.startRotation;
     let r = a === 2 || init.rotation3D ? flip * sample(startCurve, phase, rnd(seed, id, 15 + a)) : 0;
-    if (rm && (a === 2 || rm.separateAxes)) r += life * integral(a === 2 ? rm.curve : a === 0 ? rm.x : rm.y, norm, rnd(seed, id, 18 + a));
+    // (Randomize Rotation flips the spin too: Unity 2022.3, 2026-12-22)
+    if (rm && (a === 2 || rm.separateAxes)) r += flip * life * integral(a === 2 ? rm.curve : a === 0 ? rm.x : rm.y, norm, rnd(seed, id, 18 + a));
     p.rot[a] = r;
   }
   // colour: start colour × colour over lifetime (× the parent's, inherited)
