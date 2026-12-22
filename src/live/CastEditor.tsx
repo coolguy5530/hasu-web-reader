@@ -243,6 +243,8 @@ interface PickerProps {
   words?: PickerWords;
   /** Project Sekai stand-ins, as another "character" in the grid (the story reader). */
   pjsk?: PjskChoice;
+  /** The Head & hair tab (default on): off where the slot can't carry a grafted head (the Project Sekai MV's cast). */
+  heads?: boolean;
 }
 
 /**
@@ -291,7 +293,7 @@ export function CostumePicker({ onOpen, ...props }: PickerProps & {
  */
 export function CostumePickerDialog({
   slot, name, override, members, recorded, recordedNow = null, liveId, catalog, stage, onChange, onClose,
-  story = false, pjsk, words: wordsProp,
+  story = false, pjsk, words: wordsProp, heads = true,
 }: PickerProps & {
   /** The costume her slot wears at the moment (LiveStage.recordedCostume), for the preview. */
   recordedNow?: string | null;
@@ -371,7 +373,7 @@ export function CostumePickerDialog({
     if (c && catalog) return `${characterOf(c.id) !== slot ? `${nameOf(characterOf(c.id))}'s ` : ""}${costumeName(c, catalog).name}`;
     return tab === "head" ? "The outfit's own" : words.asRecorded;
   })();
-  const showHeads = character !== PJSK;
+  const showHeads = heads && character !== PJSK;
   const card = "group relative flex flex-col overflow-hidden rounded-lg text-left ring-1 transition duration-150";
   const on = "ring-2 ring-action shadow-[0_0_0_4px_var(--tw-shadow-color)] shadow-action/15";
   const off = "ring-white/10 hover:ring-white/40";

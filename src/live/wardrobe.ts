@@ -14,7 +14,6 @@
  *
  * Costume names and availability: public/data/live_costumes.json (scripts/build_live_costume_catalog.py).
  */
-import { dataUrl } from "../remoteAssets";
 import { RETIRED_SLOTS, type FaceJson } from "./face";
 import { LETTERS, cidOf, costumeCode, costumeFromCode, letterOf } from "./castLetters";
 
@@ -63,16 +62,7 @@ export interface CostumeCatalog {
 /** The character a costume belongs to (castLetters.ts, importable without the wardrobe). */
 export { characterOf } from "./castLetters";
 
-let catalogPromise: Promise<CostumeCatalog> | null = null;
-
-export function loadCostumeCatalog(): Promise<CostumeCatalog> {
-  catalogPromise ??= fetch(dataUrl("live_costumes.json")).then((r) => {
-    if (!r.ok) throw new Error(`live_costumes.json: HTTP ${r.status}`);
-    return r.json() as Promise<CostumeCatalog>;
-  });
-  catalogPromise.catch(() => (catalogPromise = null)); // retry on the next call
-  return catalogPromise;
-}
+export { loadCostumeCatalog } from "./costumeCatalog";
 
 // the characters' letters and the costume codes (castLetters.ts)
 export { letterOf, cidOf, costumeCode, costumeFromCode };

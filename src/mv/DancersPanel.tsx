@@ -9,13 +9,9 @@ import { CAST_NAMES_EN } from "../live/memberColors";
 import { CostumePickerDialog, MemberIcon, costumeName, type PickerWords } from "../live/CastEditor";
 import { characterOf, type CostumeCatalog } from "../live/wardrobe";
 import type { PreviewSource } from "../live/costumePreview";
+import { MV_PICKER_WORDS } from "./cast";
 
-const WORDS: PickerWords = {
-  asRecorded: "Default",
-  here: "default",
-  one: "Who dances here unless you change it",
-  many: (n) => `${n} costumes`,
-};
+const WORDS: PickerWords = MV_PICKER_WORDS;
 
 export function DancersPanel({ dancing, cast, defaults, catalog, stage, onChange, hidden, follow, onToggleHidden, onSolo, onFollow }: {
   /** the positions that dance (cast.ts's dancingPositions): the others aren't listed */
@@ -100,6 +96,7 @@ export function DancersPanel({ dancing, cast, defaults, catalog, stage, onChange
           catalog={catalog}
           stage={stage}
           words={WORDS}
+          heads={false}
           onChange={(o) => onChange(picking, o.costume ?? defaults[picking] ?? null)}
           onClose={() => setPicking(null)}
         />

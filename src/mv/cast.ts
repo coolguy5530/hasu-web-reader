@@ -9,6 +9,14 @@ import { costumeCode, costumeFromCode } from "../live/castLetters";
 import type { CatalogCostume, CostumeCatalog } from "../live/wardrobe";
 import type { MvJson, MvVocal } from "./format";
 
+/** The costume picker's words for an MV position (DancersPanel and the front page's Project SEKAI tab). */
+export const MV_PICKER_WORDS = {
+  asRecorded: "Default",
+  here: "default",
+  one: "Who dances here unless you change it",
+  many: (n: number) => `${n} costumes`,
+};
+
 /** The Hasu members, in the site's cast order. */
 export const HASU_MEMBERS = [1031, 1032, 1033, 1021, 1022, 1023, 1041, 1042, 1043, 1051, 1052];
 

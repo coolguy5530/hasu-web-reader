@@ -1,17 +1,19 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { LayoutGrid, List, Play, RotateCcw, Search, X } from "lucide-react";
+import { createPortal } from "react-dom";
+import { LayoutGrid, List, Loader2, Play, RotateCcw, Search, X } from "lucide-react";
 import { MemberBadge } from "../components/MemberBadge";
 import { characterOf } from "../live/castLetters";
 import { CAST_NAMES_EN } from "../live/memberColors";
 import type { CostumeCatalog } from "../live/wardrobe";
-import { castToken, dancingPositions, defaultCast } from "../mv/cast";
+import { loadCostumeCatalog } from "../live/costumeCatalog";
+import { MV_PICKER_WORDS, castToken, dancingPositions, defaultCast } from "../mv/cast";
 import { fold } from "../gacha/listState";
 import { fmtClock } from "../live/format";
 import type { MvJson, MvVocal } from "../mv/format";
 import type { MvIndex, MvRow } from "../mv/MvList";
 import { vocalSingers, vocalTypeLabel } from "../mv/pjskNames";
 import { useWide } from "./HomeNav";
-import { assetUrl, dataUrl } from "../remoteAssets";
+import { assetUrl } from "../remoteAssets";
 import { useData } from "./useData";
 
 /**
@@ -47,18 +49,8 @@ const playHref = (id: number, vocal?: string | null, cast?: string | null) =>
  * The costume picker, the MV player's (CastEditor.tsx's CostumePickerDialog), loaded on the first tap: it brings
  * three.js for its 3D preview, which isn't built here (no stage: it shows each costume's picture), so the tab stays light
  */
-const CostumePickerDialog = lazy(() => import("../live/CastEditor").then((m) => ({ default: m.CostumePickerDialog })));
-const PICKER_WORDS = { asRecorded: "Default", here: "default", one: "Who dances here unless you change it", many: (n: number) => `${n} costumes` };
-/** The costume catalog (public/data/live_costumes.json, about 10 KB gzipped), fetched once a song panel wants it */
-let catalogPromise: Promise<CostumeCatalog> | null = null;
-const loadCatalog = () => {
-  catalogPromise ??= fetch(dataUrl("live_costumes.json")).then((r) => {
-    if (!r.ok) throw new Error(`live_costumes.json: HTTP ${r.status}`);
-    return r.json() as Promise<CostumeCatalog>;
-  });
-  catalogPromise.catch(() => (catalogPromise = null));
-  return catalogPromise;
-};
+const loadPicker = () => import("../live/CastEditor");
+const CostumePickerDialog = lazy(() => loadPicker().then((m) => ({ default: m.CostumePickerDialog })));
 /** For the search: the gacha list's fold, and katakana as hiragana (song titles mix them: ロキ, ろき) */
 const foldKana = (s: string) => fold(s).replace(/[ァ-ヶ]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0x60));
 
@@ -322,7 +314,7 @@ export function SekaiMvs({ linkClass }: { linkClass: string }) {
       </div>
 
       {data && sheet && selected && !wide && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 sm:items-center" onClick={() => setSheet(false)}>
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 sm:items-center" onClick={(e) => e.target === e.currentTarget && setSheet(false)}>
           <div
             role="dialog"
             aria-modal="true"
@@ -437,7 +429,7 @@ function SongPanel({ data, row, vocal: picked, onVocal, picks, onPick, onCastTok
         if (live && m?.vocals?.length) setMeta(m);
       })
       .catch(() => {});
-    loadCatalog().then((c) => live && setCatalog(c), () => {});
+    loadCostumeCatalog().then((c) => live && setCatalog(c), () => {});
     return () => {
       live = false;
     };
@@ -446,13 +438,12 @@ function SongPanel({ data, row, vocal: picked, onVocal, picks, onPick, onCastTok
   const by = creators(row);
   // as a sheet: focus on its close button, Esc closes it
   const closeRef = useRef<HTMLButtonElement>(null);
-  const pickingRef = useRef(picking);
-  pickingRef.current = picking;
+
   useEffect(() => {
     if (!onClose) return;
     closeRef.current?.focus();
-    // (not while the costume picker is open over it: Esc closes that alone)
-    const key = (e: KeyboardEvent) => e.key === "Escape" && pickingRef.current === null && onClose();
+    // (the costume picker's own Esc stops at it: CastEditor's useDismiss listens first and stops it)
+    const key = (e: KeyboardEvent) => e.key === "Escape" && onClose();
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
   }, [onClose]);
@@ -466,11 +457,21 @@ function SongPanel({ data, row, vocal: picked, onVocal, picks, onPick, onCastTok
   );
   const dancing = useMemo(() => (meta ? dancingPositions(meta) : null), [meta]);
   const cast = defaults?.map((c, i) => (dancing?.[i] ? picks?.[i] ?? c : null)) ?? null;
-  const changed = !!cast && !!picks && Object.keys(picks).length > 0;
+  // (a pick that's the default for this vocal anyway isn't a change: picks stay by position across vocals)
+  const changedAt = cast && defaults ? cast.map((c, i) => !!picks?.[i] && c !== defaults[i]) : [];
+  const changed = changedAt.some(Boolean);
   const token = cast && changed ? castToken(cast) : null;
   useEffect(() => onCastToken(id, token), [id, token, onCastToken]);
-  /** the MV's own dancer at each dancing position, in order (the index lists each once: a repeated set wraps round) */
-  const dancerAt = (k: number) => (dancers.length ? dancers[k % dancers.length][0] : null);
+  /**
+   * The MV's own dancer at position i: the index lists the dancers in the order their positions first appear, once
+   * each (build_pjsk_mv_index.py: by gameCharacterUnits id, which mv.json's positions give), so position i's is the one
+   * at its id's first appearance
+   */
+  const dancerAt = (i: number) => {
+    if (!meta) return null;
+    const firsts = [...new Set(meta.positions.map((p) => p.id))];
+    return dancers[firsts.indexOf(meta.positions[i].id)]?.[0] ?? null;
+  };
   return (
     <div className="relative isolate overflow-hidden rounded-2xl border border-line bg-surface">
       <img src={jacket(id)} alt="" aria-hidden className="absolute inset-0 -z-10 h-full w-full scale-125 object-cover opacity-30 blur-2xl" />
@@ -492,8 +493,7 @@ function SongPanel({ data, row, vocal: picked, onVocal, picks, onPick, onCastTok
             <div role="group" aria-label="Who dances" className="flex flex-wrap justify-center gap-1.5">
               {cast.map((costume, i) => {
                 if (!dancing[i]) return null;
-                const k = dancing.slice(0, i).filter(Boolean).length;
-                const pj = dancerAt(k);
+                const pj = dancerAt(i);
                 const cid = costume ? characterOf(costume) : null;
                 const who = cid ? CAST_NAMES_EN[cid] ?? `#${cid}` : "Nobody";
                 const as = pj ? data.characters[pj]?.[0] : null;
@@ -503,9 +503,11 @@ function SongPanel({ data, row, vocal: picked, onVocal, picks, onPick, onCastTok
                     key={i}
                     type="button"
                     onClick={() => setPicking(i)}
+                    onPointerEnter={() => void loadPicker()}
+                    onFocus={() => void loadPicker()}
                     aria-label={label}
                     title={label}
-                    className={`relative flex h-11 w-11 items-center justify-center rounded-full transition hover:scale-105 ${focusRing} ${picks?.[i] ? "ring-2 ring-action" : ""}`}
+                    className={`relative flex h-11 w-11 items-center justify-center rounded-full transition hover:scale-105 ${focusRing} ${changedAt[i] ? "ring-2 ring-action" : ""}`}
                   >
                     {cid ? <MemberBadge characterId={cid} size={40} decorative /> : <span className="h-10 w-10 rounded-full border border-dashed border-line" />}
                     {pj && <img src={chrIcon(pj)} alt="" width={128} height={128} className="absolute -bottom-1 -right-1 h-5 w-5 rounded-full ring-2 ring-surface" />}
@@ -513,7 +515,7 @@ function SongPanel({ data, row, vocal: picked, onVocal, picks, onPick, onCastTok
                 );
               })}
             </div>
-            <p className="mt-1.5 flex items-center justify-center gap-2 text-center text-xs text-muted">
+            <p className="mt-1.5 flex min-h-8 items-center justify-center gap-2 text-center text-xs text-muted">
               {changed ? (
                 <button type="button" onClick={() => Object.keys(picks!).forEach((p) => onPick(id, Number(p), null))} className={`inline-flex min-h-8 items-center gap-1 rounded-full px-2 hover:text-fg ${focusRing}`}>
                   <RotateCcw size={12} aria-hidden /> Default cast
@@ -524,23 +526,35 @@ function SongPanel({ data, row, vocal: picked, onVocal, picks, onPick, onCastTok
             </p>
           </div>
         ) : (
-          <div role="img" aria-label={`Dancers: ${dancers.map(([c]) => data.characters[c]?.[0]).join(", ")}`} className="mt-3 flex flex-wrap justify-center gap-1">
-            {dancers.map(([c, u], k) => (
-              <img
-                key={k}
-                src={chrIcon(c)}
-                alt=""
-                title={data.characters[c]?.[0]}
-                width={128}
-                height={128}
-                className="h-8 w-8 rounded-full"
-                style={data.units[u][2] ? { boxShadow: `0 0 0 2px ${data.units[u][2]}` } : undefined}
-              />
-            ))}
+          // (until the cast is worked out: the MV's dancers, sized as the cast's buttons, so nothing moves when it comes)
+          <div className="mt-3">
+            <div role="img" aria-label={`Dancers: ${dancers.map(([c]) => data.characters[c]?.[0]).join(", ")}`} className="flex flex-wrap justify-center gap-1.5">
+              {dancers.map(([c, u], k) => (
+                <img
+                  key={k}
+                  src={chrIcon(c)}
+                  alt=""
+                  title={data.characters[c]?.[0]}
+                  width={128}
+                  height={128}
+                  className="m-0.5 h-10 w-10 rounded-full"
+                  style={data.units[u][2] ? { boxShadow: `0 0 0 2px ${data.units[u][2]}` } : undefined}
+                />
+              ))}
+            </div>
+            <p className="mt-1.5 min-h-8" />
           </div>
         )}
-        {picking !== null && cast && defaults && (
-          <Suspense fallback={null}>
+        {picking !== null && cast && defaults && createPortal(
+          // on the page itself: inside the sticky panel it would sit under the site's header, and inside the phone sheet
+          // its clicks would reach the sheet's backdrop
+          <Suspense
+            fallback={
+              <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60" role="status" aria-label="Loading the costumes">
+                <Loader2 size={28} className="animate-spin text-white" aria-hidden />
+              </div>
+            }
+          >
             <CostumePickerDialog
               slot={(cast[picking] && characterOf(cast[picking]!)) || (defaults[picking] && characterOf(defaults[picking]!)) || 1031}
               name={`Position ${picking + 1}`}
@@ -550,11 +564,13 @@ function SongPanel({ data, row, vocal: picked, onVocal, picks, onPick, onCastTok
               liveId=""
               catalog={catalog}
               stage={null}
-              words={PICKER_WORDS}
+              words={MV_PICKER_WORDS}
+              heads={false}
               onChange={(o) => onPick(id, picking, o.costume && o.costume !== defaults[picking] ? o.costume : null)}
               onClose={() => setPicking(null)}
             />
-          </Suspense>
+          </Suspense>,
+          document.body,
         )}
         {vocals && vocals.length > 1 && (
           <fieldset className="mt-4">
