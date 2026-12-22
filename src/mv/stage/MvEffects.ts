@@ -22,7 +22,7 @@
  * Limit Velocity (dampen, separate axes, drag × size / speed², as Unity 2022.3 measures) is stepped at 60 Hz on
  * the start velocity. Size, rotation (Randomize Rotation flipping the spin too) and colour over lifetime (gradients
  * blended, fixed or perceptual), texture-sheet frames, Birth and Death sub-emitters (children start at the parent
- * particle, inheriting its colour / size). Unity x is negated into glTF axes as the particles are written. Where the
+ * particle, inheriting its colour / size / rotation / remaining lifetime). Unity x is negated into glTF axes as the particles are written. Where the
  * Unity behaviour was measured in Unity 2022.3.62f2 (docs/pjsk-mv.md, "Unity's particle behaviours, measured"),
  * the comment says so.
  *
@@ -503,6 +503,8 @@ interface Emitter {
   firstRateId: number;
   rate: Float64Array;
   rateTotal: number;
+  /** the rate at the curve's start (a looping Birth sub-emitter's, all along) */
+  rate0: number;
   bursts: Burst[];
   maxParticles: number;
   /** most particles alive at once from its own emission */
@@ -595,7 +597,7 @@ function prepareEmitter(def: SystemDef): Emitter {
     prewarm,
     floor: prewarmStart < 0 ? prewarmStart : 0,
     firstRateId: 1,
-    rate, rateTotal: rate[STEPS], bursts, maxParticles, peak, capacity,
+    rate, rateTotal: rate[STEPS], rate0: Math.max(0, sample(rateCurve, 0, 0.5)), bursts, maxParticles, peak, capacity,
     shape, shapeRot: eulerMatrix(shape?.m_Rotation),
     velocity: on(def.VelocityModule), size: on(def.SizeModule), rotation: on(def.RotationModule),
     color: on(def.ColorModule), uv,
@@ -705,8 +707,12 @@ class Births {
   }
 }
 
-/** Every birth with clock time in [first, last]: burst events per loop, then the rate's integer crossings. */
-function collectBirths(em: Emitter, first: number, last: number, out: Births, bursts = true, rate = true) {
+/**
+ * Every birth with clock time in [first, last]: burst events per loop, then the rate's integer crossings. For a Birth
+ * sub-emitter's own clock (`sub`), as Unity 2022.3 runs one (measured 2026-12-22): its bursts fire in its first cycle
+ * only, looping or not, and a looping one's rate holds the curve's value at 0 (a non-looping one's follows the curve).
+ */
+function collectBirths(em: Emitter, first: number, last: number, out: Births, bursts = true, rate = true, sub = false) {
   if (!em.looping) last = Math.min(last, em.duration - 1e-9);
   if (last < first) return;
   const { duration, seed } = em;
@@ -716,7 +722,7 @@ function collectBirths(em: Emitter, first: number, last: number, out: Births, bu
       const interval = Math.max(1 / 60, b.repeatInterval ?? 0.01);
       const cycles = (b.cycleCount ?? 0) > 0 ? b.cycleCount! : Math.ceil(duration / interval);
       const c0 = em.looping ? Math.floor(first / duration) : 0;
-      const c1 = em.looping ? Math.floor(last / duration) : 0;
+      const c1 = em.looping && !sub ? Math.floor(last / duration) : 0;
       for (let c = c0; c <= c1; c++) {
         const base = c * duration + (b.time ?? 0);
         const e0 = Math.max(0, Math.ceil((first - base) / interval - 1e-9));
@@ -731,7 +737,9 @@ function collectBirths(em: Emitter, first: number, last: number, out: Births, bu
       }
     }
   }
-  if (rate && em.rateTotal > 0) {
+  if (rate && sub && em.looping) {
+    if (em.rate0 > 0) for (let id = Math.max(1, Math.ceil(em.rate0 * first - 1e-9)), z = Math.floor(em.rate0 * last + 1e-9); id <= z; id++) out.push(id / em.rate0, id, -1, 0);
+  } else if (rate && em.rateTotal > 0) {
     if (em.gate) {
       extendGate(em, em.gate, last);
       const g = em.gate;
@@ -760,8 +768,13 @@ interface Particle {
 
 const newParticle = (): Particle => ({ pos: [0, 0, 0], size: [1, 1, 1], rot: [0, 0, 0], color: [1, 1, 1, 1], frame: 0, flipU: false, flipV: false, life: 0 });
 
-/** what a sub-emitter's particle takes from its parent: where it starts (child space) and inherited colour / size */
-interface SubStart { origin: number[]; color: number[] | null; size: number | null }
+/**
+ * What a sub-emitter's particle takes from its parent: where it starts (child space) and, by the link's properties,
+ * the parent's colour, size, rotation (added) and remaining lifetime (× its own lifetime: none left at death, so a
+ * Death sub-emitter inheriting lifetime emits nothing). Inherit Duration changed nothing in Unity 2022.3's runs
+ * (Birth and Death, looping or not, rate or bursts; 2026-12-22).
+ */
+interface SubStart { origin: number[]; color: number[] | null; size: number | null; rot: number[] | null; life: number | null }
 
 const SHAPE = new Float64Array(6);
 
@@ -975,7 +988,7 @@ function evaluate(em: Emitter, birth: number, id: number, si: number, sc: number
   const { def, seed } = em;
   const init = def.InitialModule ?? {};
   const phase = mod(birth, em.duration) / em.duration;
-  const life = Math.min(60, startLifetime(init.startLifetime, phase, rnd(seed, id, 1)));
+  const life = Math.min(60, startLifetime(init.startLifetime, phase, rnd(seed, id, 1))) * (sub?.life ?? 1);
   const age = now - birth;
   if (!(life > 0) || age < 0 || age >= life) return false;
   const norm = age / life;
@@ -1019,7 +1032,7 @@ function evaluate(em: Emitter, birth: number, id: number, si: number, sc: number
     let r = a === 2 || init.rotation3D ? flip * sample(startCurve, phase, rnd(seed, id, 15 + a)) : 0;
     // (Randomize Rotation flips the spin too: Unity 2022.3, 2026-12-22)
     if (rm && (a === 2 || rm.separateAxes)) r += flip * life * integral(a === 2 ? rm.curve : a === 0 ? rm.x : rm.y, norm, rnd(seed, id, 18 + a));
-    p.rot[a] = r;
+    p.rot[a] = r + (sub?.rot ? sub.rot[a] : 0);
   }
   // Align to Direction: the start direction (the shape's, in the system's own space whatever the simulation space)
   // turned into Euler x and y on top of the rotation, the particle's +Z then pointing along (dx, dy, −dz) (Unity
@@ -1817,7 +1830,7 @@ export async function loadMvEffects(base: string, signal?: AbortSignal): Promise
   const subBirths = new Births();
   const particle = newParticle();
   const parentState = newParticle();
-  const subStart: SubStart = { origin: [0, 0, 0], color: [1, 1, 1, 1], size: null };
+  const subStart: SubStart = { origin: [0, 0, 0], color: [1, 1, 1, 1], size: null, rot: null, life: null };
   const rootInv = new THREE.Matrix4();
   const parentWorld = new THREE.Matrix4();
   const m4 = new THREE.Matrix4();
@@ -2058,7 +2071,9 @@ export async function loadMvEffects(base: string, signal?: AbortSignal): Promise
         if (childClock < 0) continue;
         subBirths.n = 0;
         const last = link.type === 0 ? Math.min(childClock, pl) : childClock;
-        collectBirths(em, Math.max(0, childClock - em.maxLife), last, subBirths, true, link.type === 0);
+        // (an inherited lifetime is the parent's remaining one × the child's own: as long as the parent's at most)
+        const reachBack = em.maxLife * (link.inherit & 8 ? Math.max(1, pe.maxLife) : 1);
+        collectBirths(em, Math.max(0, childClock - reachBack), last, subBirths, true, link.type === 0, link.type === 0);
         const corder = subBirths.sorted();
         for (let c = 0; c < corder.length && n < em.capacity; c++) {
           const ci = corder[c];
@@ -2071,6 +2086,8 @@ export async function loadMvEffects(base: string, signal?: AbortSignal): Promise
           subStart.origin[2] = vA.z;
           subStart.color = link.inherit & 1 ? parentState.color : null;
           subStart.size = link.inherit & 2 ? parentState.size[0] : null;
+          subStart.rot = link.inherit & 4 ? parentState.rot : null;
+          subStart.life = link.inherit & 8 ? Math.max(0, pl - (Math.min(at, pb + pl) - pb)) : null;
           const cid = (Math.imul(pid | 0, 0x2c1b3c6d) ^ (subBirths.id[ci] | 0)) | 0;
           if (!evaluate(em, tb, cid, subBirths.si[ci], subBirths.sc[ci], childClock, sd, particle, subStart)) continue;
           writeParticle(sd, n++, particle);

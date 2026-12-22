@@ -761,6 +761,12 @@ from the effect timeline bundle (`live_pv/timeline/<mv>/effect`), whose prefabs 
   - *Velocity over Lifetime in world space* (178 systems, 8 MVs): the world vector, × the system's scale
     component-wise, mapped into the simulation space (a world velocity (1, 0.5, 0) under a scale of (2, 1, 0.5)
     moves a particle (2, 0.5, 0) a second).
+  - *Sub-emitter properties*: Inherit Rotation adds the parent's rotation at the trigger to the child's (22 systems);
+    Inherit Lifetime multiplies the child's lifetime by the parent's remaining lifetime in seconds (24; a Death
+    sub-emitter inheriting it emits nothing, none being left); Inherit Duration changed nothing in any run (18). A
+    Birth sub-emitter's bursts fire in its first cycle only, and a looping one's rate holds its curve's value at 0 (174
+    links with a rate curve); a Death sub-emitter emits its first burst's count once (the data's 178 Death children
+    have one burst at 0, as the player has them).
 - **Not yet:** the effect timeline's own AnimationTrack (KILLER's `ground_EF` group plays `ani_eff_0474_gr` on a
   track as well as in its LiveEffectClip) and the modules above.
 
