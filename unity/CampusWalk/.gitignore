@@ -1,0 +1,17 @@
+# Unity's generated folders
+/Library/
+/Temp/
+/Logs/
+/UserSettings/
+/obj/
+/Build/
+*.csproj
+*.sln
+# MagicaCloth 2 is a paid Asset Store package: import your own copy (README.md), never commit it
+/Assets/MagicaCloth2/
+/Assets/MagicaCloth2.meta
+# the bundle manifest names files on this machine (tools/make_manifest.py)
+/campus_manifest.json
+# probe output
+/out/
+/Local/
