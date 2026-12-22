@@ -17,6 +17,11 @@ Other sessions have these. Check before starting something that overlaps.
 
 ## Choreo viewer (`live.html`)
 
+- **MRS With×MEETS: 22 cover stills missing in 8 streams** (#395) (2026-12-22, a data audit of all 145 streams against
+  the bucket): `covers` names with no `live/cover/` file (wm-20231231, wm-20250113/0124/0129/0310: `77dkiido…`;
+  wm-20250313/0317/0320: 5 slides each), so the viewer shows black while they're up. Rebuild with
+  `withmeets_tv_images.py --covers` (7 videos to fetch from MEGA; wm-20231231's is local but was never done, check
+  why) and upload **(ask)**. The audit found nothing else missing beyond the old club-room prop ids.
 - **MRS With×MEETS whiteboards and TVs are blank** (#394) (2026-12-22, from wm-20241228 against its archive video):
   the broadcast's board shows a drawing (カラオケハスノソラ), the viewer's is blank. `mrs_export.py` reads no picture
   command, so none of the 62 MRS streams with props names one (`props.json` `images`; ALST: 30 of 79). Check the
