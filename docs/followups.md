@@ -400,7 +400,7 @@ Other sessions have these. Check before starting something that overlaps.
   docs/card-viewer.md). Built: each card's page with its link preview, the list with the game's filters and sorts.
   Its files (`gacha/icon`, `card-voice`, `ur-training`, `og`, 1.1 GB) and the signer's `PUBLIC_PREFIXES` are live since
   2026-12-19 (revision 00013). The after-training list art went in 2026-12-19; the special appeal cut-ins are skipped (the user, 2026-12-19).
-- **Gacha limit breaks (解放), to rework** (draft PR #379, branch `agents/156-limitbreak`) (2026-12-21): the game's 解放
+- **Gacha limit breaks (解放), to rework** (#381) (draft PR #379, branch `agents/156-limitbreak`) (2026-12-21): the game's 解放
   button and `TPopupTrainingLimitBreak` popup, `lbLv` in the save, the petal room less what breaks cost, the 解放Lv.
   sort with the list cell's marks. Built, then held back from #376 by the user: the game-styled popup sits oddly against
   the site's UI, so rework its look before it goes anywhere (docs/card-viewer.md, "Limit breaks").

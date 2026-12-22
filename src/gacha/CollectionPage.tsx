@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { assetUrl } from "../remoteAssets";
+import { ArrowLeft } from "lucide-react";
 import { HomeLink } from "../components/HomeLink";
 import { CharaIcon } from "./CharaIcon";
 import { Popup, RadioRow } from "../components/GamePopup";
@@ -150,7 +151,15 @@ export default function CollectionPage({ embedded }: {
     if (url !== location.pathname + location.search) history.replaceState(history.state, "", url);
   }, [st, embedded]);
   // the gacha page's copy: Escape closes a card's page, then the collection (escape.ts)
-  useEscape(() => (st.card ? setSt((x) => ({ ...x, card: null })) : embedded?.onClose()), !!embedded);
+  // (and the filter and sort popups, which don't take Escape themselves, first)
+  useEscape(
+    () => (draft ? setDraft(null) : sorting ? setSorting(null) : st.card ? setSt((x) => ({ ...x, card: null })) : embedded?.onClose()),
+    !!embedded || !!draft || !!sorting,
+  );
+  // the gacha page's copy scrolls in its overlay, not the window CardPage scrolls to the top: a new card starts at the top
+  useEffect(() => {
+    if (embedded && st.card) document.querySelector("[data-collection-overlay]")?.scrollTo({ top: 0 });
+  }, [embedded, st.card]);
   useEffect(() => {
     // the gacha page's copy leaves the address (and the title) to the gacha page
     if (embedded) return;
@@ -327,13 +336,21 @@ export default function CollectionPage({ embedded }: {
         // the scene's background (DeckEditBackground: BG_LiveTop, a 2048-unit square at the centre, untinted, over
         // ImgBack's white), which the window's translucent rim is drawn to sit on; at least covering the screen, where
         // the scene's scale would leave white at the sides of a wide phone
-        background: `#fff url(${assetUrl(BG)}) center / ${bgSize}px ${bgSize}px no-repeat`,
+        // (the old pale gradient under it, should the picture not load)
+        background: `url(${assetUrl(BG)}) center / ${bgSize}px ${bgSize}px no-repeat, linear-gradient(#eef1f7, #dfe5f0)`,
       }}
     >
       <div className="relative h-full w-full">
         {/* Title (429 × 156 at the top left): ui_sukusute_obi_title, sliced, 「カード一覧」 */}
         <div className="flex items-center" style={abs({ left: 0, top: 0, height: head, minWidth: px(429), ...sliced("ui_sukusute_obi_title", u, [10, 0, 90, 0]), paddingLeft: px(14), paddingRight: px(30) })}>
-          <HomeLink size={Math.round(Math.max(22, px(48)))} className={`mr-1 flex items-center justify-center rounded-md text-[#312933] ${FOCUS}`} />
+          {embedded ? (
+            // the gacha page's copy: back to the gacha (home would leave the page holding the only save)
+            <button type="button" onClick={embedded.onClose} aria-label={t.close} title={t.close} className={`mr-1 flex items-center justify-center rounded-md text-[#312933] ${FOCUS}`}>
+              <ArrowLeft size={Math.round(Math.max(22, px(48)))} />
+            </button>
+          ) : (
+            <HomeLink size={Math.round(Math.max(22, px(48)))} className={`mr-1 flex items-center justify-center rounded-md text-[#312933] ${FOCUS}`} />
+          )}
           <h1 style={{ ...jp, fontSize: font(50), lineHeight: 1 }} className="whitespace-nowrap">
             {t.title}
           </h1>
@@ -515,7 +532,8 @@ export default function CollectionPage({ embedded }: {
         )}
       </div>
 
-      <CardHoverLayer lang={lang} />
+      {/* the gacha page draws its own for its copy */}
+      {!embedded && <CardHoverLayer lang={lang} />}
       {draft && (
         <div className="fixed inset-0 z-40">
           <Popup

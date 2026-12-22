@@ -1,4 +1,4 @@
-import { createContext, lazy, Suspense, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Component, createContext, lazy, Suspense, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ArrowDownWideNarrow, ArrowUpNarrowWide, ChevronLeft, ChevronRight, Filter, Menu, Search, Volume2, VolumeX, X } from "lucide-react";
 import { assetUrl } from "../remoteAssets";
 import { HomeLink } from "../components/HomeLink";
@@ -207,10 +207,23 @@ export default function GachaPage() {
     const owed: [number, number][] = tickets.flatMap((tk) => (tk.from ?? []).filter((src) => src.p && src.p in save.prizes).map((): [number, number] => [tk.item, 1]));
     setSave((s) => ({ ...addItems(s, owed), prizeItems: 1 }));
   }, [tickets, save.prizeItems, save.prizes]);
-  useEffect(() => storeSave(save), [save]);
-  // a limit break on collection.html or a card page (this tab's Back, or another tab): the save follows, or the next
-  // store here would put the old one back
-  useEffect(() => (storage ? onSaveChangedElsewhere(setSave) : undefined), [storage]);
+  // a save read back from storage isn't written again (it's what's there, and writing it a render later could put it
+  // over a newer one from the other tab)
+  const reloaded = useRef<GachaSave | null>(null);
+  useEffect(() => {
+    if (save !== reloaded.current) storeSave(save);
+  }, [save]);
+  // another tab pulling: this page's copy follows, or its next store would put the other's pulls back
+  useEffect(
+    () =>
+      storage
+        ? onSaveChangedElsewhere((s) => {
+            reloaded.current = s;
+            setSave(s);
+          })
+        : undefined,
+    [storage],
+  );
   useEffect(() => {
     try {
       localStorage.setItem(STRIP_KEY, stripOpen ? "open" : "closed");
@@ -664,6 +677,7 @@ export default function GachaPage() {
           // with the save this page holds
           // (a card's page is taller than the screen: it scrolls in here)
           <div
+            data-collection-overlay
             className="fixed inset-0 z-40 overflow-y-auto overscroll-contain"
             onClickCapture={(e) => {
               // a card page's banner links (gacha.html?g=<id>): that banner on this page, not a new one without the save
@@ -676,9 +690,11 @@ export default function GachaPage() {
               setDialog(null);
             }}
           >
-            <Suspense fallback={null}>
-              <CollectionPage embedded={{ save, lang, onLang: toggleLang, onClose: () => setDialog(null) }} />
-            </Suspense>
+            <OverlayBoundary onError={() => setDialog(null)}>
+              <Suspense fallback={null}>
+                <CollectionPage embedded={{ save, lang, onLang: toggleLang, onClose: () => setDialog(null) }} />
+              </Suspense>
+            </OverlayBoundary>
           </div>
         ))}
       {dialog?.kind === "select" && index && tickets && (
@@ -1049,6 +1065,21 @@ function MenuDialog({ t, save, storage, guarantee, setGuarantee, toggleLang, onO
       onClose={onClose}
     />
   );
+}
+
+/** The embedded collection's chunk failing to load (a redeploy, the network) closes it rather than taking the page, and
+ * the only copy of the save, down with it. */
+class OverlayBoundary extends Component<{ onError: () => void; children: ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+  componentDidCatch() {
+    this.props.onError();
+  }
+  render() {
+    return this.state.failed ? null : this.props.children;
+  }
 }
 
 function GameButton({ onClick, primary, disabled, children }: { onClick: () => void; primary?: boolean; disabled?: boolean; children: ReactNode }) {
