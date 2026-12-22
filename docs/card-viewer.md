@@ -148,9 +148,20 @@ docs/gacha.md "Saved on the device"), laid out as the game's own list of them.
   side menu narrowed to 16 % of the width (全員 over the line, the icons smaller, still one across, scrolling up and
   down), the card window the rest with three cells across (98 px at 390, 80 at 320, 109 at 430), and the bottom row
   (所持数, 絞り込み, the sort) in a bar under the window rather than over its foot, so it never covers a card. The chrome
-  is at 877 units across. The game's own font
-  (FOT-RodinPro) is replaced by Noto Sans JP; the game's backgrounds (`DeckEditBackground`) aren't exported, so a pale
-  gradient stands in.
+  is at 877 units across. The game's own font (FOT-RodinPro) is replaced by Noto Sans JP.
+- **Background** (2026-12-21; until then a pale gradient stood in, against which the windows' translucent rims read as
+  a second, doubled outline): the scene's own. Its `BGs` node is a `DeckEditBackground`, whose `Initialize` (0x4B6CCAC)
+  loads the five live-select backgrounds, `top_background_{0:D9}` (`GameDefine.GetTopBackgroundAddress` 0x5063F44) for
+  each `eSelectLivePanelMove` in its `Backgrounds` (Top, Questlive, Dailylive, Dreamlive, Gradelive: 1–5), into
+  `listBackgroundImages` in that order (BG_LiveTop, BG_QuestLive_Seamless, BG_DaliyLive_Seamless,
+  BG_DreamLive_Seamless, BG_GradeLive_Seamless). They're 2048-unit squares laid out as live select's map, and only
+  BG_LiveTop sits on screen, at the canvas's centre (the others 2048 off it), untinted, over the overlay's white
+  `ImgBack`. Nothing picks among them by member, season or setting: the collection shows `top_background_000000001`
+  (2048 × 2048, `gacha/bg/top_background_1.webp`, 30 KB; `export_gacha_art.py --set bg`), centred at 2048 units and at
+  least covering the screen (a phone on its side, wider than the scene's 2048 at its scale, would otherwise show white
+  at the sides). The windows' rims (`ui_sukusute_window_03` / `_03_re`, 60 % white with a soft shadow) are drawn for
+  it: the window sprites are the game's at the game's slice scale (Sliced, pixelsPerUnitMultiplier 1, 100 px per unit
+  against the canvas's 100), with nothing layered on them.
 
   A phone held sideways (under 520 px tall, 2026-12-21, the user's pick "bigger cards") keeps the landscape scene, but
   with the cells 90 px wide and 8 apart instead of the scene's scale (which made them about 60 px at 844 × 390), and the

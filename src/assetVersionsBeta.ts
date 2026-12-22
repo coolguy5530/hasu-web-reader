@@ -552,6 +552,7 @@ export const BETA_ASSET_VERSIONS: Record<string, string> = {
   "gacha/card-voice/1942501": "6d07f608",
   "gacha/card-voice/1943401": "a4ae6c7e",
   "gacha/frame": "96bb326d",
+  "gacha/icon/face": "edf987a2",
   "gacha/icon/member": "9376f35b",
   "gacha/icon/mood": "27c4df24",
   "gacha/icon/skill": "ee1467cc",

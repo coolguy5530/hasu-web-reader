@@ -35,6 +35,8 @@ const FOCUS = "focus-visible:outline focus-visible:outline-2 focus-visible:outli
 const HIT = "before:absolute before:-inset-2 before:content-['']";
 const BASE = import.meta.env.BASE_URL;
 const INK = "#312933";
+/** the Training scene's background: top_background_000000001, live select's Top (scripts/export_gacha_art.py, bg) */
+const BG = "/assets/gacha/bg/top_background_1.webp";
 
 /** CardSortModel.SortType, the ones the simulator has the data for: Time (入手順: when first drawn), Rarity,
  * LimitBreak (here the card's 解放Pt.: the simulator keeps points, not limit breaks), the four stats (the card's at the
@@ -259,6 +261,7 @@ export default function CollectionPage({ embedded }: {
   const abs = (style: CSSProperties): CSSProperties => ({ position: "absolute", ...style });
 
   const head = px(156);
+  const bgSize = Math.ceil(Math.max(px(2048), vw, vh));
   // the phone's bar under the window: the bottom row's tallest control (絞り込み, 99) and a margin
   const bar = portrait ? px(99) + 16 : 0;
   const side = portrait ? Math.round(vw * 0.16) : px(259);
@@ -321,7 +324,10 @@ export default function CollectionPage({ embedded }: {
         paddingBottom: "env(safe-area-inset-bottom)",
         paddingLeft: "env(safe-area-inset-left)",
         paddingRight: "env(safe-area-inset-right)",
-        background: "linear-gradient(#eef1f7, #dfe5f0)",
+        // the scene's background (DeckEditBackground: BG_LiveTop, a 2048-unit square at the centre, untinted, over
+        // ImgBack's white), which the window's translucent rim is drawn to sit on; at least covering the screen, where
+        // the scene's scale would leave white at the sides of a wide phone
+        background: `#fff url(${assetUrl(BG)}) center / ${bgSize}px ${bgSize}px no-repeat`,
       }}
     >
       <div className="relative h-full w-full">
