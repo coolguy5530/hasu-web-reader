@@ -10,6 +10,7 @@ import type { GachaSave } from "./state";
 import type { Lang } from "./strings";
 import { gachaSound } from "./sound";
 import { obtainedAt } from "./cardList";
+import { LimitBreakRow } from "./LimitBreakPanel";
 import { CornerLoading, HeldLayers, useHeldView, useImageReady, ViewVideo } from "./cardMedia";
 
 /**
@@ -161,10 +162,12 @@ type Layer = { key: string; series: number; vertical: boolean; name: string; /**
  * A card, big: its art before / after training, its home movie, its UR get movie (intro, then the loop, as the pull
  * plays it), what it is and the banners it was on (links to the gacha), and whether you've pulled it here.
  */
-export function CardViewer({ series, lang, save, titles, onClose, gachaHref, nav, action }: {
+export function CardViewer({ series, lang, save, onSave, titles, onClose, gachaHref, nav, action }: {
   series: number;
   lang: Lang;
   save?: GachaSave;
+  /** the save changed here (a limit break): the owner keeps and stores it */
+  onSave?: (next: GachaSave) => void;
   /** banner titles, for its banner list */
   titles?: Map<number, string>;
   onClose: () => void;
@@ -363,9 +366,9 @@ export function CardViewer({ series, lang, save, titles, onClose, gachaHref, nav
           {save && (
             <div className="font-jp text-xs text-white/70">
               {owned ? v.owned(obtainedAt(owned)) : v.notOwned}
-              {!!save.lb[series] && <span className="ml-2">{v.lb(save.lb[series])}</span>}
             </div>
           )}
+          {save && owned && <LimitBreakRow series={series} costs={card.lbc} save={save} lang={lang} onSave={onSave} />}
           <BannerLinks label={v.featured} ids={banners.fb} titles={titles} href={gachaHref} more={v.more} />
           <BannerLinks label={v.pool} ids={banners.pool} titles={titles} href={gachaHref} more={v.more} />
           {!banners.fb.length && !banners.pool.length && <p className="font-jp text-xs text-white/50">{v.none}</p>}

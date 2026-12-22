@@ -148,21 +148,69 @@ docs/gacha.md "Saved on the device"), laid out as the game's own list of them.
   side menu narrowed to 16 % of the width (全員 over the line, the icons smaller, still one across, scrolling up and
   down), the card window the rest with three cells across (98 px at 390, 80 at 320, 109 at 430), and the bottom row
   (所持数, 絞り込み, the sort) in a bar under the window rather than over its foot, so it never covers a card. The chrome
-  is at 877 units across. The member icons are the site's (`MemberBadge`), not the game's character faces; the game's own font
+  is at 877 units across. The game's own font
   (FOT-RodinPro) is replaced by Noto Sans JP; the game's backgrounds (`DeckEditBackground`) aren't exported, so a pale
   gradient stands in.
+
+  A phone held sideways (under 520 px tall, 2026-12-21, the user's pick "bigger cards") keeps the landscape scene, but
+  with the cells 90 px wide and 8 apart instead of the scene's scale (which made them about 60 px at 844 × 390), and the
+  card window scrolling under them: five across at 844 × 390 and 932 × 430, four at 667 × 375.
+- **Member icons** (2026-12-21; until then the site's `MemberBadge`): the game's own, `CommonCharaIcon` as
+  `TrainingCharaIconListCell.UpdateContent` (0x4213740) draws it: `UpdateIconMini` (0x4B15E78) → `UpdateIcon` (0x4B15924,
+  `CharaIconType.Mini`), whose face is `CharactersRecord.GetIconFaceSdAddress` (0x4EBF9A8, `icon_face_sd_{0:0000}_{1:00}`
+  with face 1: `icon_face_sd_<chara>_01`), and whose frame is the member's colour in the characters table (parsed with
+  `ColorUtility.TryParseHtmlString`; gacha_index / cards.json `colors`). The prefab's layers (a 256-unit icon at 0.6 in
+  the 140 cell): a black shadow 2 in with a 22-unit falloff, a white back 1 in, the face masked to the circle 2 in, the
+  8-unit frame (`src/gacha/CharaIcon.tsx`). The petal exchange's member list (`PetalCoinExchangeLeftSectionCell`) uses
+  the same icon at 120 units. The faces: `gacha/icon/face/<chara>.webp` (`scripts/export_card_icons.py`), for the 11
+  members the bundles have one for; Sachi (1011) has none, so her `MemberBadge` art stands in inside the same frame.
 - **Cells.** CardView, 162 × 220: the art you have (before training: the simulator doesn't train), its frame and corner,
   and for the sorts other than 入手順 the sort view (`TrainingCardListCell.SetSortView`: the value sorted by) over its
-  foot, the cell having no room under the card. The cell prefab wasn't found in the data, so the sort view is drawn as a
-  plain strip. Sorted by 入手順 there's none (the user, 2026-12-21: no time on the cards): when a card came is on its own
+  foot, the cell having no room under the card. Sorted by 解放Lv. it's the prefab's own `LimitBreakCount` view
+  (`TrainingCardListCell`, sharedassets37): a `ui_sukusute_icon_limitbreak` mark (50 units at 1.2) per break, at x 68.6,
+  43.6, 18.6, −6.4 (and −31.4) and y −86.7 off the cell's centre, filled from the right. The other sorts' view is still
+  drawn as a plain strip. Sorted by 入手順 there's none (the user, 2026-12-21: no time on the cards): when a card came is on its own
   page and in the card popup instead, as 「入手日時 2026/12/21 10:35」 / "Obtained 2026/12/21 10:35" (yyyy/M/d H:mm, local
   time, the game's time format; only for a card you have).
 - **Sorts** (`CardSortModel.SortType`), the ones the simulator has data for: 入手順 (Time: when first drawn; the default,
-  newest first), レアリティ, 解放Pt. (in place of LimitBreak: the simulator keeps points, not limit breaks), the four stats
-  (the card's at the top of its last stage) and 消費AP. Level, skill levels and training count have nothing to sort by
-  here. Filters: the card list's (rarity, style, mood, skill AP, limited type, how it was given out) plus the member.
+  newest first), レアリティ, 解放Lv. (LimitBreak: the breaks paid for with 解放Pt., "Limit breaks" below; until
+  2026-12-21 the held 解放Pt. stood in), the four stats (the card's at the top of its last stage) and 消費AP. Level,
+  skill levels and training count have nothing to sort by: the simulator doesn't train cards, so every card would tie
+  (left out on the user's call, 2026-12-21, issue #375). Filters: the card list's (rarity, style, mood, skill AP,
+  limited type, how it was given out) plus the member.
 - A tap opens the card's page over the collection (prev / next through it, back to it).
 - The gacha page's menu entry 所持カード opens it (its old dialog is gone).
+- **Where the browser won't keep the save** (localStorage blocked or refusing writes, `storageWorks()` in
+  `src/gacha/state.ts`; some private modes), collection.html couldn't see the cards pulled on the gacha page, whose
+  save lasts only as long as the page. So there the menu entry opens the collection over the gacha page instead
+  (`CollectionPage` with `embedded`: the page's in-memory save, no URL changes, ガチャ and Escape close it), and
+  collection.html opened on its own says why it's empty (「このブラウザはこのサイトの記録を残さないため、ガチャで引いたカードは
+  ここに出ません。」). Checked 2026-12-21 with `window.localStorage` stubbed to throw: a 10-pull's 9 cards show in the
+  overlay and the address stays the gacha's.
+
+## Limit breaks
+
+The game's 解放 (2026-12-21, asked for with the collection's sorts): an owned card's page and the card popup show the
+card's limit break and a 解放 button that spends held 解放Pt. on it, one break or several at a time, in the game's
+popup (`src/gacha/LimitBreakPanel.tsx`, the rules in `src/gacha/limitBreak.ts`).
+
+- **Costs** are the `cardlimitbreakmaterials` table's (`limit_break_costs` in gacha_index.json, `lbc` per card): four
+  breaks for every rarity, each costing the same 解放Pt.: R 25, SR 50, BR 75, UR / LR / mUR 100, DR 200. They add up to
+  the card's `limit_break_max` (the petal exchange's cap, docs/gacha.md).
+- **The detail panel** (`TrainingCardDetailPanel`, level37): 解放Lv. n/4, a `LimitBreakGauge` of four notes
+  (`ui_sukusute_icon_onpu` for a break done, `_onpu_gray` to come), the held 解放Pt., and 解放 (`ui_sukusute_btn_07_on`,
+  with the `ui_sukusute_batch` accent when the next break can be paid for), MAX (`ui_sukusute_btn_01_off`) at the last.
+- **The popup** (`TPopupTrainingLimitBreak`, resources.assets path id 29975), at its prefab's rects: the window
+  (`ui_sukusute_window_01`), the title 解放 (white, outlined and underlaid #629AB4), the rows スキルLv上限 and
+  スペシャルアピールLv上限 (`ui_sukusute_obi_02` bands, before → after: the skill cap is the break plus 10,
+  `DefaultSkillLevelMax` 10 to `MaximumSkillLevelMax` 14; the special appeal row only for a card that has one), the step
+  row (back to the next break, one less, one more, to the last: `Rewind`, `Back`, `Step`, `Forward`; cost doesn't limit
+  the steps), five notes, 必要素材 (解放Pt. held / needed), and キャンセル / 解放 (`ui_sukusute_btn_02_yellow` /
+  `_blue`; `_off` and the 「素材が不足しています」 balloon when the held points don't cover it). TextManager's
+  `training_*` keys give the labels. Left out: the support-skill row (rarity 9 and 99 only, which the simulator doesn't
+  model), the material's item icon and the level-up effect.
+- **The save** keeps each card's breaks (`lbLv`, docs/gacha.md); the petal exchange's room is the cap less what's been
+  spent on breaks and what's held.
 
 ## Assets
 

@@ -11,7 +11,7 @@
  *    Pt. it holds (LimitBreakExchangeInfo.ItemNum): TPopupPetalExchangeItemConfirm.decideButtonEnable 0x4102978 lets +
  *    go while held + count + spent < total and the next Pt.'s price still fits the coins;
  *  - the count starts at 1 (defaultValue), and nothing is on offer with no coins.
- * The simulator has no limit breaks to spend 解放Pt. on, so "spent" is 0 and the Pt. held are the save's `lb`.
+ * The Pt. held are the save's `lb`; "spent" is what the card's limit breaks have cost (the save's `lbLv`, limitBreak.ts).
  */
 
 export type Rates = [lower: number, upper: number, price: number][];
@@ -29,9 +29,10 @@ export function costOf(rates: Rates, bought: number, count: number): number {
   return total;
 }
 
-/** How many 解放Pt. the card can still take: its last limit break's total, less what it holds (0 at or past it). */
-export function roomFor(lbMax: number | undefined, held: number): number {
-  return Math.max(0, (lbMax ?? 0) - held);
+/** How many 解放Pt. the card can still take: its last limit break's total, less what its breaks have cost and what it
+ * holds (0 at or past it). */
+export function roomFor(lbMax: number | undefined, held: number, spent = 0): number {
+  return Math.max(0, (lbMax ?? 0) - spent - held);
 }
 
 /** The most the coins and the room allow (SetExchangeCountMax): 0 when not even one fits. */

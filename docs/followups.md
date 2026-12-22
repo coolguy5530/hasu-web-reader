@@ -400,6 +400,9 @@ Other sessions have these. Check before starting something that overlaps.
   docs/card-viewer.md). Built: each card's page with its link preview, the list with the game's filters and sorts.
   Its files (`gacha/icon`, `card-voice`, `ur-training`, `og`, 1.1 GB) and the signer's `PUBLIC_PREFIXES` are live since
   2026-12-19 (revision 00013). The after-training list art went in 2026-12-19; the special appeal cut-ins are skipped (the user, 2026-12-19).
+- **Gacha collection: level and skill-level sorts need training** (#375) (2026-12-21): the collection (beta,
+  `collection.html`) leaves out the game's level, skill-level and training-count sorts, because the simulator doesn't
+  train cards and every card would tie. They'd need training in the save first (docs/card-viewer.md, "The collection").
 - **The game's home screen and menu, on hold** (#155) (draft PR #95, branch `home-game-menu`, worktree
   `.claude/worktrees/home-game-menu`; 2026-12-16). The front page's first screen as the game's home: the wallpaper full
   screen, the game's footer (Back, MENU, Home) and the home menu MENU opens, with スクールアイドルコネクト (lives) and

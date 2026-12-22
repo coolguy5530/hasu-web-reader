@@ -1,13 +1,14 @@
 import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from "react";
 import { ChevronLeft } from "lucide-react";
 import { assetUrl } from "../remoteAssets";
-import { MemberBadge } from "../components/MemberBadge";
+import { CharaIcon } from "./CharaIcon";
 import { cardArt, cardFrame, itemIcon, MEMBER_ORDER, type GachaCard, type GachaIndex } from "./catalog";
 import { cardHover, hideCardHover } from "./CardViewer";
 import { CardCorner } from "./CardCorner";
 import { styleIcon, styleOf } from "./GameExchange";
 import { useEscape } from "./escape";
 import { canExchange, costOf, maxCount, roomFor, unitPrice, type Rates } from "./petal";
+import { spentOn } from "./limitBreak";
 import type { GachaSave } from "./state";
 import type { Strings } from "./strings";
 import { BigButton, FOCUS, fit, JP, Label, NUM, rect, sliced, TPopup, ui, useCanvasUnit } from "./TPopup";
@@ -162,11 +163,13 @@ const CELL_W = 856;
 const CELL_H = 284;
 
 /** PetalCoinExchangeItemScrollCell (856 × 284 in the 900-wide list): CardView, name, rarity · style · member, 単価, 交換. */
-function PetalCell({ u, series, card, held, bought, coins, rates, index, t, onExchange }: {
+function PetalCell({ u, series, card, held, spent, bought, coins, rates, index, t, onExchange }: {
   u: number;
   series: number;
   card: GachaCard;
   held: number;
+  /** the 解放Pt. its limit breaks have cost (limitBreak.ts spentOn) */
+  spent: number;
   bought: number;
   coins: number;
   rates: Rates;
@@ -176,7 +179,7 @@ function PetalCell({ u, series, card, held, bought, coins, rates, index, t, onEx
 }) {
   const style = styleOf(card);
   const chara = card.m.map((m) => t.memberName(m, index.members[m] ?? "")).join("＆");
-  const open = canExchange(rates, bought, roomFor(card.lbMax, held), coins);
+  const open = canExchange(rates, bought, roomFor(card.lbMax, held, spent), coins);
   return (
     <div className="relative shrink-0" data-petal-card={series} style={{ width: CELL_W * u, height: CELL_H * u }}>
       {/* Background_Shadow (#00000014) and Background, 12 in, radius 20 */}
@@ -270,10 +273,11 @@ export function PetalShop({ index, save, t, onBack, onClose, onExchange }: {
                     aria-label={t.memberName(m, index.members[m] ?? "")}
                     title={t.memberName(m, index.members[m] ?? "")}
                     className={`relative shrink-0 transition active:scale-95 ${FOCUS}`}
-                    style={{ width: 120 * u, height: 120 * u, borderRadius: 24 * u, background: "#fff", boxShadow: `0 ${2 * u}px ${6 * u}px rgba(0,0,0,0.15)` }}
+                    style={{ width: 120 * u, height: 120 * u, borderRadius: "50%" }}
                   >
-                    <span className="absolute inset-0 flex items-center justify-center">
-                      <MemberBadge characterId={m} size={Math.round(96 * u)} decorative />
+                    {/* CommonCharaIcon (120 × 120): the member's mini face in her colour (CharaIcon) */}
+                    <span className="absolute inset-0">
+                      <CharaIcon chara={m} color={index.colors?.[m]} size={120 * u} box={120} />
                     </span>
                     {on && <img src={ui("ui_shop_frame_choice")} alt="" className="absolute max-w-none" style={{ left: -10 * u, top: -10 * u, width: 140 * u, height: 140 * u }} />}
                   </button>
@@ -289,6 +293,7 @@ export function PetalShop({ index, save, t, onBack, onClose, onExchange }: {
                   series={s}
                   card={index.cards[s]}
                   held={save.lb[s] ?? 0}
+                  spent={spentOn(index.cards[s]?.lbc, save.lbLv[s] ?? 0)}
                   bought={save.petalLb[s] ?? 0}
                   coins={save.petal}
                   rates={index.petalRates[index.cards[s].r]}
@@ -306,6 +311,7 @@ export function PetalShop({ index, save, t, onBack, onClose, onExchange }: {
           series={confirm}
           card={index.cards[confirm]}
           held={save.lb[confirm] ?? 0}
+          spent={spentOn(index.cards[confirm]?.lbc, save.lbLv[confirm] ?? 0)}
           bought={save.petalLb[confirm] ?? 0}
           coins={save.petal}
           rates={index.petalRates[index.cards[confirm].r]}
@@ -359,10 +365,12 @@ function EndButton({ u, x, y, disabled, onClick, children }: { u: number; x: num
  * (defaultValue); + and MAX stop at the room (the 解放Pt. its last limit break still needs) and at the coins
  * (decideButtonEnable 0x4102978, SetExchangeCountMax 0x4103014); − and MIN stop at 1.
  */
-function PetalConfirm({ series, card, held, bought, coins, rates, index, t, onCancel, onOk }: {
+function PetalConfirm({ series, card, held, spent, bought, coins, rates, index, t, onCancel, onOk }: {
   series: number;
   card: GachaCard;
   held: number;
+  /** the 解放Pt. its limit breaks have cost (limitBreak.ts spentOn) */
+  spent: number;
   bought: number;
   coins: number;
   rates: Rates;
@@ -373,7 +381,7 @@ function PetalConfirm({ series, card, held, bought, coins, rates, index, t, onCa
 }) {
   const u = useCanvasUnit();
   const [help, setHelp] = useState(false);
-  const room = roomFor(card.lbMax, held);
+  const room = roomFor(card.lbMax, held, spent);
   const most = maxCount(rates, bought, room, coins);
   const [count, setCount] = useState(Math.min(1, most));
   const cost = costOf(rates, bought, count);
