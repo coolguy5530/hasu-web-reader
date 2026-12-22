@@ -15,6 +15,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { chromium } from "playwright";
+import { holdHeavyLock } from "./heavy_lock.mjs";
 
 /** Frames a second of motion, and the fewest and most in a strip (a longer motion is sampled more sparsely). */
 const FPS = 12;
@@ -60,6 +61,7 @@ if (!args.flags.has("all")) todo = todo.filter((m) => !(Array.isArray(index[m.id
 if (args.limit) todo = todo.slice(0, Number(args.limit));
 console.log(`${todo.length} motions to render`);
 
+await holdHeavyLock("render_motion_thumbs.mjs"); // one heavy browser at a time on the Mac (CLAUDE.md)
 const browser = await chromium.launch({
   executablePath: args.chrome ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
   args: ["--use-angle=metal", "--enable-gpu", "--ignore-gpu-blocklist", "--mute-audio"],

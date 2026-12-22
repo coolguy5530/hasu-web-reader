@@ -410,6 +410,15 @@ export class LiveVenue {
   }
 
   /**
+   * The venue's model moved by `d` after prepareVenue (the character viewer's concert room, placed round her spot): its
+   * realtime probes' eyes move with it (which probe a renderer uses was picked before, relative to the model).
+   */
+  shiftProbes(d: THREE.Vector3) {
+    for (const p of this.realtimeProbes) p.shift(d);
+    this.probesDirty = true;
+  }
+
+  /**
    * Free everything the venue holds on the GPU and take it out of the host (dispose leaves the model, as LiveStage's
    * renderer goes with it; a host that stays, as the character viewer's, drops a venue it's done with).
    */
@@ -810,7 +819,12 @@ export class LiveVenue {
     }
     for (const entry of entries) {
       const model = await models.get(entry.prop)!;
-      if (!model || this.disposed) continue;
+      if (this.disposed) {
+        // let go of while they loaded: what the warm-up uploaded goes too (each model once its load is through)
+        for (const m of models.values()) void m.then((loaded) => loaded && freeTree(loaded));
+        return;
+      }
+      if (!model) continue;
       // every spawn is a copy of the untouched model (one shown already may have a picture on its screen)
       const scene = model.clone();
       const root = scene.children[0] ?? scene; // the prefab root: what WorldPosition/WorldRotation move

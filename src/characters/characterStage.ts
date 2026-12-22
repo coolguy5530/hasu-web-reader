@@ -1324,6 +1324,7 @@ export class CharacterStage {
   setLight(id: LightId) {
     this.light = id;
     applyLight(id);
+    this.setting.lightChanged(); // the live's stage, if on, puts this light back when it goes
     const shading = lightPreset(id).shading;
     for (const s of this.loaded) shadeMaterials(s.model, shading, s.faces);
     this.dirty = true;
