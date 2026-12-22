@@ -66,6 +66,8 @@ export interface MvJson {
   /** per position (key: its index), the [start, end] spans its dancer isn't drawn (the CharacterMeshOffTracks; files
    * packaged before 2026-12-21 lack it) */
   meshOff?: Record<string, [number, number][]>;
+  /** when the MV's cut-ins play, by start (pjsk_mv_package.py's cut_ins; files packaged before 2026-12-21 lack it) */
+  cutins?: MvCutIn[];
   /**
    * track: the MainCamera's clips; subTrack: the SubCamera's (what the stage's monitors show; the picture itself in MVs
    * whose main camera is one parked frame, 0212 and 0325). Both clips' files have the same layout.
@@ -80,6 +82,24 @@ export interface MvJson {
   faces: Record<string, { frames: number; fps: number; shapes: string[] }>;
   vocals: MvVocal[];
   cutin: { parent: number | null; children: number[] };
+}
+
+/**
+ * One of an MV's cut-ins (the game's another 3D MV cut-in): its own small MV `mv` (one dancer, its camera, stage and
+ * effects, on the song's clock) shown instead of the MV from `start` for `duration` seconds, entered and left through a
+ * colour: entry / exit = [r, g, b, a, fade to it (s), fade from it (s)].
+ */
+export interface MvCutIn {
+  index: number;
+  mv: number;
+  start: number;
+  duration: number;
+  /** the cut-in dancer's game character */
+  character: number | null;
+  /** the card that unlocks it in the game (null: Henceforth's, not in another3dmvCutIns) */
+  card: number | null;
+  entry: [number, number, number, number, number, number];
+  exit: [number, number, number, number, number, number];
 }
 
 /** A dance: per frame 21 floats (bodyPosition per humanScale, bodyRotation, Position pos+rot, PositionOffset pos+rot) and 95 muscles. */

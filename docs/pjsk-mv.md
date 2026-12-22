@@ -193,6 +193,16 @@ timeline on the EN CDN, a 403).
   still matches the parent's `MusicVideoData.name` (`ステラ_咲希` → 0064). They play inside their parent MV (the
   game's `another3dmvCutIns`), so the archive list doesn't show them on their own.
 - **6 more cut-ins** (`2048xx`, `Henceforth_単体カットイン_01`–`06`), the same kind for Henceforth.
+- **When they play** (2026-12-21): the parent's `live_pv/timeline/<mv>/cutin` bundle, in 34 MVs (the 33 that list
+  children, and 0484 Henceforth), not fetched before. Its CutInTrack's CutInClips (Sekai.Core.Live: `cutinIndex`,
+  entry and exit transition colour and fade in / out durations; `CutInFlags` turns each on for a player owning the card
+  of the master's `another3dmvCutIns` row, cutInNo = index + 1) give the windows: 0384's four at 18.8, 42.0, 49.5 and
+  55.6 s (6–7.5 s each, white fades of 0.5–1 s), 0060's one at 56.0 s (12 s), 0368's six from 102.3 s, 0484's six with
+  hard cuts (fades of 0 s; Henceforth's aren't in another3dmvCutIns). Cut-in n is MV 100000 + mv × 10 + n (200000 + … for
+  Henceforth's). The cut-ins' own timelines run on the song's clock, their dance starting a little before the window
+  (0384's 0.7–4.4 s before: the game simulates a cut-in 2 s off screen, `CutInClip.OFF_SCREEN_SIMULATE_DURATION`).
+  `pjsk_mv_package.py` writes the windows as mv.json `cutins` (`--cutins-only` rewrites just that, from `--bundles`); the
+  ingest fetches each new MV's cut-in timeline and the another3dmvCutIns table. Not played yet (the player).
 - **3 layers, not dances**: `motion_0060_03_scale`, `motion_0074_03_scale`, `motion_0116_03_scale`. Each is on a
   second `Character1` track over that position's dance, scaling bones (no joint moves 5 cm). They're flagged in their
   MV's `mv.json` (`motions.<clip>.still`) for the player to apply as bone scales.

@@ -4,7 +4,9 @@
 Each run:
   1. the master data, EN with the JP rows for songs EN lacks (pjsk_fetch.py master)
   2. the MVs the JP mirror lists (live_pv/mv_data/) that the local store doesn't have yet, plus earlier failures
-     (state: ~/Library/Application Support/hasu-web-reader/mv-ingest.json)
+     (state: ~/Library/Application Support/hasu-web-reader/mv-ingest.json); and the MVs exported from the JP CDN's
+     bundles that EN now serves (pjsk_fetch.py's bundles/.jp-sourced.json, re-asked with --recheck-jp): their bundles
+     are swapped for EN's and they go through every step again (the EN release can differ; their titles become EN's)
   3. for each: its bundles (EN, else the JP CDN), the Unity bake and export (pjsk_mv_export.py), packaging, the stage,
      effects, post effects and props (export_pjsk_mv_{stage,effects,post,items}.py), its jacket
   4. a check: every clip, camera, vocal and stage file mv.json names is there; an MV that fails is left out and retried
@@ -44,7 +46,7 @@ VGMSTREAM = MAIN / ".inspect-tmp" / "tools" / "vgmstream-wasm" / "vgmstream-cli.
 SUPPORT = Path.home() / "Library" / "Application Support" / "hasu-web-reader"
 LOGS = Path.home() / "Library" / "Logs" / "hasu-web-reader"
 TABLES = ["musics", "musicVocals", "musicTags", "musicDanceMembers", "gameCharacters", "gameCharacterUnits",
-          "outsideCharacters", "unitProfiles"]
+          "outsideCharacters", "unitProfiles", "another3dmvCutIns"]
 PY = [sys.executable, "-I"]
 
 log_file = None
@@ -118,6 +120,19 @@ def stage_bundles(mv: str) -> list[str]:
     return names
 
 
+def item_bundles(mv: str) -> list[str]:
+    """The prop prefabs an MV's positions hold (export_pjsk_mv_items.py fetches them too; listed so --recheck-jp sees them)."""
+    import UnityPy
+
+    UnityPy.config.FALLBACK_UNITY_VERSION = "2022.3.52f1"
+    for o in UnityPy.load(str(BUNDLES / f"live_pv/mv_data/{mv}")).objects:
+        if o.type.name == "MonoBehaviour":
+            tt = o.read_typetree()
+            if "characterInfos" in tt:
+                return sorted({f"live_pv/model/music_item/{it['id']:04d}" for ci in tt["characterInfos"] for it in ci.get("musicItemInfos") or []})
+    return []
+
+
 def complete(mv: str) -> str | None:
     """None when every file mv.json names is there, else what's missing."""
     d = STORE / "pjsk" / "mv" / mv
@@ -183,14 +198,30 @@ def main() -> None:
         notify("MV ingest failed", "the master data didn't fetch")
         return
     ids = a.ids or sorted((set(mirror_ids()) - stored_ids()) | set(state["failed"]))
-    ids = ids[: a.limit]
+    # JP-only MVs EN has released since: its data bundle answers on EN now
+    registry = BUNDLES / ".jp-sourced.json"
+    jp_held = set(json.loads(registry.read_text())) if registry.exists() else set()
+    reissued = []
+    if not a.ids:
+        for mv in sorted(stored_ids()):
+            if f"live_pv/mv_data/{mv}" not in jp_held:
+                continue
+            run(PY + ["scripts/pjsk_fetch.py", "--out", str(BUNDLES.parent), "--no-deps", "--recheck-jp", "get", f"live_pv/mv_data/{mv}"], f"{mv}: on EN yet?")
+            if f"live_pv/mv_data/{mv}" not in set(json.loads(registry.read_text())):
+                reissued.append(mv)
+                log(f"  {mv}: EN has it now: re-exporting from EN's bundles")
+    ids = sorted(set(ids) | set(reissued))[: a.limit]
     log(f"MVs to ingest: {' '.join(ids) or 'none'}")
     done, failed = [], {}
     if ids:
         for mv in ids:
-            run(PY + ["scripts/pjsk_fetch.py", "--out", str(BUNDLES.parent), "--no-deps", "get", *bundle_list(mv)], f"{mv}: bundles")
+            # (--recheck-jp: an MV EN has released gets EN's bundles for everything it had from JP)
+            run(PY + ["scripts/pjsk_fetch.py", "--out", str(BUNDLES.parent), "--no-deps", "--recheck-jp", "get", *bundle_list(mv)], f"{mv}: bundles")
+            # its cut-ins' timeline (pjsk_mv_package.py's cut_ins), which most MVs don't have (a 403 there is the usual answer)
+            run(PY + ["scripts/pjsk_fetch.py", "--out", str(BUNDLES.parent), "--no-deps", "get", f"live_pv/timeline/{mv}/cutin"], f"{mv}: cut-in timeline, if any")
+        # --force: a re-issued MV's export is redone even where its old one looks complete
         ok = run(PY + ["scripts/pjsk_mv_export.py", "--bundles", str(BUNDLES), "--out", str(EXPORT), "--unity", str(UNITY),
-                       "--project", str(PROJECT), "--vgmstream", str(VGMSTREAM), *ids], "Unity bake and export")
+                       "--project", str(PROJECT), "--vgmstream", str(VGMSTREAM), "--force", *ids], "Unity bake and export")
         if not ok:
             log("  (some MVs may have failed; each is checked below)")
         run(PY + ["scripts/pjsk_mv_package.py", "--export", str(EXPORT), "--out", str(STORE / "pjsk" / "mv"), *ids], "package")
@@ -199,7 +230,7 @@ def main() -> None:
             if not (dest / "mv.json").exists():
                 failed[mv] = "not exported"
                 continue
-            run(PY + ["scripts/pjsk_fetch.py", "--out", str(BUNDLES.parent), "get", *stage_bundles(mv)], f"{mv}: stage bundles")
+            run(PY + ["scripts/pjsk_fetch.py", "--out", str(BUNDLES.parent), "--recheck-jp", "get", *stage_bundles(mv), *item_bundles(mv)], f"{mv}: stage and prop bundles")
             steps = [
                 (["scripts/export_pjsk_mv_stage.py", "--bundles", str(BUNDLES), "--mv", mv, "--out", str(dest / "stage")], "stage"),
                 (["scripts/export_pjsk_mv_effects.py", "--bundles", str(BUNDLES), "--mv", mv, "--out", str(dest / "effects")], "effects"),
@@ -228,11 +259,13 @@ def main() -> None:
         # the list last, with no-cache: the front page and the player revalidate it each visit
         env_cmd = ["env", "HASU_ASSET_CACHE_CONTROL=no-cache, max-age=0", "scripts/upload_assets_gcs.sh", "pjsk/mv/index.json"]
         published = run(env_cmd, "upload the MV list") and (published or not paths)
+    re_done = [mv for mv in done if mv in reissued]
     state["failed"] = {**{k: v for k, v in state["failed"].items() if k not in done}, **failed}
-    state["runs"] = (state["runs"] + [{"at": dt.datetime.now().isoformat(timespec="seconds"), "new": done, "failed": failed,
+    state["runs"] = (state["runs"] + [{"at": dt.datetime.now().isoformat(timespec="seconds"), "new": done, "reissued": re_done, "failed": failed,
                                        "published": published, "minutes": round((time.time() - t0) / 60, 1)}])[-60:]
     state_path.write_text(json.dumps(state, ensure_ascii=False, indent=1))
-    summary = (f"{len(done)} new MV{'s' if len(done) != 1 else ''}" + (f", {len(failed)} failed" if failed else "")
+    summary = (f"{len(done) - len(re_done)} new MV{'s' if len(done) - len(re_done) != 1 else ''}"
+               + (f", {len(re_done)} re-exported from EN" if re_done else "") + (f", {len(failed)} failed" if failed else "")
                + ("" if not done else (", published" if published else ", not published (dry run)" if not a.publish else ", upload FAILED")))
     log(f"== {summary} ({(time.time() - t0) / 60:.1f} min)")
     if done or failed:
