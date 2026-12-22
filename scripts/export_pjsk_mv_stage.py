@@ -420,6 +420,13 @@ class MvStageExporter(StageExporter):
                 textures[slot] = {"uri": uri, "scale": [float(sc.x), float(sc.y)], "offset": [float(of.x), float(of.y)]}
                 if uri in self.ktx2_of:
                     textures[slot]["ktx2"] = self.ktx2_of[uri]
+                # the texture's wrap modes where they aren't Repeat (0): the light beams clamp (1), ラズベリー＊モンスター's
+                # vignette mirrors (2) (of the override texture where one stands in, as texture_file writes)
+                over = self.overrides.get(tr.read().m_Name)
+                ts = (over or tr).read_typetree().get("m_TextureSettings", {})
+                wrap = {"m_WrapU": ts.get("m_WrapU", 0), "m_WrapV": ts.get("m_WrapV", 0)}
+                if any(wrap.values()):
+                    textures[slot]["sampler"] = wrap
         # names aren't unique: KILLER's camera decoration has two camera_def materials, the pink card and a 64 × 64
         # black placeholder (the player matches materials by name)
         name, n = f"{self.binding}/{m.m_Name}", 1

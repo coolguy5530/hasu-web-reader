@@ -34,6 +34,13 @@ interface TextureSpec {
   ktx2?: string;
   scale?: number[];
   offset?: number[];
+  /** the texture's wrap modes where they aren't Repeat (export_pjsk_mv_stage.py; stages exported before 2026-12-22 lack it) */
+  sampler?: { m_WrapU?: number; m_WrapV?: number };
+}
+
+/** UnityEngine.TextureWrapMode (Repeat, Clamp, Mirror, MirrorOnce: WebGL has no mirror-once, mirrored) as three's */
+export function unityWrap(mode: number | undefined): THREE.Wrapping {
+  return [THREE.RepeatWrapping, THREE.ClampToEdgeWrapping, THREE.MirroredRepeatWrapping, THREE.MirroredRepeatWrapping][mode ?? 0] ?? THREE.RepeatWrapping;
 }
 
 interface MaterialDef {
@@ -610,7 +617,7 @@ export async function loadMvEnvironment(base: string, signal?: AbortSignal): Pro
         return { tex, defaults: wc.defaults!, curves: groupTracks(wc.curves ?? []) };
       }).catch(() => null)
     : null;
-  /** A stage texture as the game samples it: raw texels, repeat-wrapped, its _ST, glTF's v (no flip). */
+  /** A stage texture as the game samples it: raw texels, its wrap modes, its _ST, glTF's v (no flip). */
   const loadStageTexture = async (spec: TextureSpec & { uri: string }, channel = 0) => {
     // the game's ASTC blocks where the GPU takes them (a tenth of an RGBA texture's memory), else the WebP
     const tex = spec.ktx2 && astcSupported()
@@ -622,7 +629,8 @@ export async function loadMvEnvironment(base: string, signal?: AbortSignal): Pro
       : await texLoader.loadAsync(`${base}/${spec.uri}`);
     tex.flipY = false;
     tex.colorSpace = THREE.NoColorSpace; // raw: the game multiplies texels as stored
-    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+    tex.wrapS = unityWrap(spec.sampler?.m_WrapU);
+    tex.wrapT = unityWrap(spec.sampler?.m_WrapV);
     tex.channel = channel;
     applyTransform(tex, spec);
     textures.add(tex);
