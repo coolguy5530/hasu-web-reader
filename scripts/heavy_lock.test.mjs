@@ -4,7 +4,8 @@
 import { spawn } from "node:child_process";
 import { mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync, existsSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
@@ -18,13 +19,14 @@ const setup = () => {
   return { home, dir, log: join(home, "log"), cleanup: () => rmSync(home, { recursive: true, force: true }) };
 };
 
-/** A dummy run: takes the lock, notes when it held it, sleeps `ms`, exits. */
-const run = (ctx, label, ms, lockUrl = LOCK_URL) => {
+/** A dummy run: takes the lock, notes when it held it, sleeps `ms` (or, with "held", until `release(label)`), exits. */
+const run = (ctx, label, ms, { lockUrl = LOCK_URL, pre = "" } = {}) => {
   const code = `import { holdHeavyLock } from ${JSON.stringify(lockUrl)};
-import { appendFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
+${pre}
 await holdHeavyLock(${JSON.stringify(label)});
 appendFileSync(${JSON.stringify(ctx.log)}, "start ${label} " + Date.now() + "\\n");
-await new Promise((r) => setTimeout(r, ${ms}));
+${ms === "held" ? `while (!existsSync(${JSON.stringify(join(ctx.home, `release-${label}`))})) await new Promise((r) => setTimeout(r, 50));` : `await new Promise((r) => setTimeout(r, ${ms}));`}
 appendFileSync(${JSON.stringify(ctx.log)}, "end ${label} " + Date.now() + "\\n");`;
   const child = spawn(process.execPath, ["--input-type=module", "-e", code], {
     env: { ...process.env, HOME: ctx.home, CI: "", HEAVY_LOCK: "" },
@@ -35,6 +37,8 @@ appendFileSync(${JSON.stringify(ctx.log)}, "end ${label} " + Date.now() + "\\n")
   child.done = new Promise((r) => child.on("exit", r));
   return child;
 };
+
+const release = (ctx, label) => writeFileSync(join(ctx.home, `release-${label}`), "");
 
 const waitFor = async (pred, what, ms = 15000) => {
   const t0 = Date.now();
@@ -61,7 +65,7 @@ const assertOneAtATime = (ctx) => {
 test("waiters get the lock in the order they came", async () => {
   const ctx = setup();
   try {
-    const h = run(ctx, "holder", 1500);
+    const h = run(ctx, "holder", "held");
     await waitFor(() => started(ctx, "holder"), "holder");
     const waiters = [];
     for (const label of ["w1", "w2", "w3", "w4"]) {
@@ -69,7 +73,8 @@ test("waiters get the lock in the order they came", async () => {
       await waitFor(() => w.stderrText.includes("in line"), `${label} to queue`);
       waiters.push(w);
     }
-    assert.match(waiters[3].stderrText, /4th in line .*behind w1 .*; w2 .*; w3 /);
+    assert.match(waiters[3].stderrText, /#4 in line .*behind w1 .*; w2 .*; w3 /);
+    release(ctx, "holder");
     await Promise.all([h.done, ...waiters.map((w) => w.done)]);
     assert.deepEqual(order(ctx), ["holder", "w1", "w2", "w3", "w4"]);
     assertOneAtATime(ctx);
@@ -83,17 +88,18 @@ test("waiters get the lock in the order they came", async () => {
 test("a SIGKILLed waiter's ticket is cleared and the line moves on", async () => {
   const ctx = setup();
   try {
-    const h = run(ctx, "holder", 1500);
+    const h = run(ctx, "holder", "held");
     await waitFor(() => started(ctx, "holder"), "holder");
     const w1 = run(ctx, "w1", 200);
     await waitFor(() => w1.stderrText.includes("in line"), "w1 to queue");
     const w2 = run(ctx, "w2", 200);
     await waitFor(() => w2.stderrText.includes("in line"), "w2 to queue");
     const w3 = run(ctx, "w3", 200);
-    await waitFor(() => w3.stderrText.includes("3rd in line"), "w3 to queue");
+    await waitFor(() => w3.stderrText.includes("#3 in line"), "w3 to queue");
     w1.kill("SIGKILL");
     await w1.done;
-    await waitFor(() => w3.stderrText.includes("2nd in line"), "w3 to move up");
+    await waitFor(() => w3.stderrText.includes("#2 in line"), "w3 to move up");
+    release(ctx, "holder");
     await Promise.all([h.done, w2.done, w3.done]);
     assert.deepEqual(order(ctx), ["holder", "w2", "w3"]);
     assertOneAtATime(ctx);
@@ -103,10 +109,10 @@ test("a SIGKILLed waiter's ticket is cleared and the line moves on", async () =>
   }
 });
 
-test("a SIGKILLed holder's lock, an empty lock file and a reused pid's ticket are taken over", async () => {
+test("a SIGKILLed holder's lock, an empty lock file and reused pids' tickets are taken over", async () => {
   const ctx = setup();
   try {
-    const h = run(ctx, "holder", 60000);
+    const h = run(ctx, "holder", "held");
     await waitFor(() => started(ctx, "holder"), "holder");
     const w1 = run(ctx, "w1", 200);
     await waitFor(() => w1.stderrText.includes("in line"), "w1 to queue");
@@ -125,6 +131,14 @@ test("a SIGKILLed holder's lock, an empty lock file and a reused pid's ticket ar
     const w2 = run(ctx, "w2", 200);
     await w2.done;
     assert.deepEqual(order(ctx), ["holder", "w1", "w2"]);
+
+    // a ticket left by a gone process whose pid is now the new waiter's own
+    const queue = JSON.stringify(join(ctx.dir, "heavy-queue"));
+    const ghost = `mkdirSync(${queue}, { recursive: true });
+writeFileSync(${queue} + "/000007-" + process.pid + ".json", JSON.stringify({ pid: process.pid, started: "Thu Jan  1 00:00:00 1970", what: "ghost" }));`;
+    const w3 = run(ctx, "w3", 200, { pre: ghost });
+    await w3.done;
+    assert.deepEqual(order(ctx), ["holder", "w1", "w2", "w3"]);
     assert.deepEqual(readdirSync(join(ctx.dir, "heavy-queue")), []);
   } finally {
     ctx.cleanup();
@@ -135,12 +149,12 @@ test("a copy from before the queue (lock file only) never holds it at the same t
   // OLD_HEAVY_LOCK=path/to/old/heavy_lock.mjs; skipped without one (git show a7824191:scripts/heavy_lock.mjs)
   const oldPath = process.env.OLD_HEAVY_LOCK;
   if (!oldPath) return t.skip("set OLD_HEAVY_LOCK to a copy of the old heavy_lock.mjs");
-  const oldUrl = new URL(`file://${oldPath}`).href;
+  const oldUrl = pathToFileURL(resolve(oldPath)).href;
   const ctx = setup();
   try {
     const runs = [];
     for (let i = 0; i < 6; i++) {
-      runs.push(run(ctx, `new${i}`, 400), run(ctx, `old${i}`, 400, oldUrl));
+      runs.push(run(ctx, `new${i}`, 400), run(ctx, `old${i}`, 400, { lockUrl: oldUrl }));
       await sleep(150);
     }
     await Promise.all(runs.map((r) => r.done));
