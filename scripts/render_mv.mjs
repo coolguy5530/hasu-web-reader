@@ -97,6 +97,8 @@ try {
   await page.setViewportSize({ width, height: height + chrome });
   await page.waitForTimeout(1000);
   const [cw, ch] = await page.evaluate(() => { const c = window.__mvStage.renderer.domElement; return [c.clientWidth, c.clientHeight]; });
+  // dancers first on screen later than the gate covers load when needed (MvStage.ensure): dress all of the range's
+  await page.evaluate(([a, b]) => window.__mvStage.whenDressed?.(a, b), [from, to]);
   const played = await page.evaluate(() => new URLSearchParams(location.search).get("vocal"));
   const cast = await page.evaluate(() => new URLSearchParams(location.search).get("cast"));
   const frames = Math.floor((to - from) * fps);

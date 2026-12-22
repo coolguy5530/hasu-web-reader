@@ -3,10 +3,12 @@
 layout under pjsk/mv/<id>/, written to the main checkout's public/assets/ (the shared local store).
 
   mv.json             format "pjsk-mv/1": the MV's positions, its dancers' tracks (motion and face clips per Character
-                      track, with start, clipIn, timeScale, duration and extrapolation), each clip's frames and fps, the
-                      camera's schedule and clips, the vocals, cut-ins, and the spans each position's dancer is hidden
-                      (`meshOff`, the CharacterMeshOffTracks; --mesh-off-only rewrites just that), and when the MV's cut-ins
-                      play (`cutins`, from its cut-in timeline in --bundles; --cutins-only rewrites just that)
+                      track, with start, clipIn, timeScale, duration and extrapolation; the insert copies' Character<n>_insert
+                      tracks apart in `insertTracks`), the CharacterOverrideTracks (`overrides`), each clip's frames and
+                      fps, the camera's schedule and clips, the vocals, cut-ins, the spans each track's dancer is hidden
+                      (`meshOff`, the CharacterMeshOffTracks; --mesh-off-only rewrites just that, --characters-only the
+                      positions, tracks, overrides and meshOff: docs/pjsk-mv.md, "Insert copies"), and when the MV's
+                      cut-ins play (`cutins`, from its cut-in timeline in --bundles; --cutins-only rewrites just that)
   motion/<clip>.bin   30 fps; per frame 21 float32 (bodyPosition xyz per unit of humanScale, bodyRotation xyzw, Position
                       pos xyz + rot xyzw, PositionOffset pos xyz + rot xyzw), all frames, then 95 int16 muscles × 1/8192
                       (HumanTrait order) for all frames. Unity axes.
@@ -41,7 +43,7 @@ MUSCLE_SCALE = 8192  # muscles reach −3.5..+1.8 (docs), inside ±4
 MAIN_CAM = zlib.crc32(b"mainCam")
 SUB_CAM = zlib.crc32(b"subCam")
 SUB_CAM_CAMERA = zlib.crc32(b"subCam/Camera")
-CHAR_TRACK = re.compile(r"^Character(\d+)(?:_(Female|Male))?$")
+CHAR_TRACK = re.compile(r"^Character(\d+)(_insert)?(?:_(Female|Male))?$")
 DEFAULT_MASTER = Path.home() / "github" / "hasu-web-reader" / "data-inspect" / "pjsk" / "master"
 
 
@@ -180,7 +182,7 @@ def sub_target(data: dict) -> list[int]:
     return [256, 128]
 
 
-MESH_OFF_TRACK = re.compile(r"^Character(\d+)_MeshOff$")
+MESH_OFF_TRACK = re.compile(r"^Character(\d+)_MeshOff(_insert)?$")
 
 
 DEFAULT_BUNDLES = DEFAULT_MASTER.parent / "bundles"
@@ -236,19 +238,89 @@ def cut_ins(mv: int, bundles: Path, export: Path, master: Path) -> list[dict]:
 
 
 def mesh_off(m: dict) -> dict[str, list[list[float]]]:
-    """mv.json `meshOff`: per position, the [start, end] spans its dancer isn't drawn. The game binds a
-    CharacterMeshOffTrack by its name (`Character{n}` + "_MeshOff", string literals of the 7.2.0 client) and hides the
-    character while a clip plays (CharacterMeshOffMixerBehaviour.EnableProcess); every clip in the MVs (1,414 in 75 MVs,
+    """mv.json `meshOff`: per track key (`n` for Character<n>, `n_insert` for Character<n>_insert), the [start, end]
+    spans the dancer that track drives isn't drawn. The game binds a CharacterMeshOffTrack by its name (`Character{n}` +
+    "_MeshOff", `_MeshOff_insert` for an insert copy's: string literals of the 7.2.0 client) and hides the character
+    while a clip plays (CharacterMeshOffMixerBehaviour.EnableProcess); every clip in the MVs (1,414 in 75 MVs,
     2026-12-21) has state AllHide, the whole body."""
     out: dict[str, list[list[float]]] = {}
     for t in m["tracks"]["character"]:
         g = MESH_OFF_TRACK.match(t["name"])
         if not g or t["type"] != "CharacterMeshOffTrack" or t["muted"]:
             continue
-        spans = out.setdefault(g.group(1), [])
+        spans = out.setdefault(g.group(1) + (g.group(2) or ""), [])
         spans += [[round(c["start"], 4), round(c["start"] + c["duration"], 4)] for c in t["clips"] if c["duration"] > 0]
         spans.sort()
     return out
+
+
+def dancer_tracks(m: dict, insert: bool) -> list[dict]:
+    """mv.json `tracks` (Character<n>) or `insertTracks` (Character<n>_insert, the insert copies'): each track's dances or
+    faces. The copies' are apart so a player that doesn't know them (before 2026-12-22) can't take them for a position's."""
+    tracks = []
+    for t in m["tracks"]["character"]:
+        g = CHAR_TRACK.match(t["name"])
+        clips = [c for c in t["clips"] if c["clip"] and (c["clip"].startswith("motion_") or c["clip"].startswith("face_"))]
+        if not g or not clips or t["muted"] or bool(g.group(2)) != insert:
+            continue
+        kinds = {c["clip"].split("_")[0] for c in clips}
+        tracks.append({
+            "position": int(g.group(1)), "variant": (g.group(3) or "").lower() or None,
+            "kind": "motion" if kinds == {"motion"} else "face" if kinds == {"face"} else "mixed",
+            "clips": [{k: c[k] for k in ("clip", "start", "clipIn", "timeScale", "duration", "pre", "post")} for c in clips],
+        })
+    return tracks
+
+
+def overrides(m: dict, bundles: Path | None) -> list[dict]:
+    """mv.json `overrides`: the CharacterOverrideTracks the game plays (docs/pjsk-mv.md, "Insert copies").
+
+    CharacterOverrideMixerBehaviour.ProcessFrame (RVA 0x569DE44, 7.2.0) hides the model in its track's formation slot
+    every frame; while a clip plays (GetClip: the first in the track's clip list whose span holds the time) it binds the
+    track's Character<_characterIndex> (or Character<n>_insert) tracks to model `characterIndex`
+    (MusicVideoData.characterInfos), sets that model's world position to `characterPosition` (UpdatePosition) and shows
+    it unless `hideCharacter`; with none it binds the formation's own model back (Initialize: GetCharacter(_formationId)).
+    Unity builds no mixer for a muted track or one without clips, so those are left out. Positions in glTF axes (x
+    negated). Exports before the fields were recorded (pjsk_mv_export.py's timeline) read them from the bundle."""
+    tracks = m["tracks"]["character"]
+    if any(t["type"] == "CharacterOverrideTrack" and "fields" not in t for t in tracks):
+        if bundles is None:
+            raise ValueError("the export has no override fields: pass --bundles")
+        import sys  # UnityPy (uv's pjsk group), only for old exports
+        sys.path.insert(0, str(Path(__file__).parent))
+        import pjsk_mv_export
+        tracks, _ = pjsk_mv_export.timeline(bundles / f"live_pv/timeline/{m['id']:04d}/character")
+    out = []
+    for t in tracks:
+        if t["type"] != "CharacterOverrideTrack" or t.get("mutedInHierarchy", t["muted"]) or not t["clips"]:
+            continue
+        f = t["fields"]
+        out.append({
+            "track": f["_characterIndex"], "insert": bool(f["_isInsertCharacter"]), "formation": f["_formationId"],
+            "clips": [{"start": round(c["start"], 4), "end": round(c["start"] + c["duration"], 4),
+                       "model": c["fields"]["characterIndex"],
+                       "position": [round(-c["fields"]["characterPosition"]["x"], 4), round(c["fields"]["characterPosition"]["y"], 4),
+                                    round(c["fields"]["characterPosition"]["z"], 4)],
+                       "hide": bool(c["fields"].get("hideCharacter"))}
+                      for c in t["clips"]],
+        })
+    return out
+
+
+def positions(data: dict) -> list[dict]:
+    """mv.json `positions`: MusicVideoData.characterInfos, with `insert` (isInsertCharacter: a copy for some shots) and
+    `loadInactive` (isLoadInActive: not drawn until a CharacterOverrideTrack shows it; CharacterNode.SetupAndBindCharacter
+    calls UpdateMeshView(!isLoadInActive))."""
+    return [{k: ci.get(k) for k in ("id", "prefabType", "isHeelOffset", "defaultHeelOffset")}
+            | {"motionType": ci["motionInfo"]["motionType"], "uniqueCharacterIds": ci["motionInfo"]["uniqueCharacterIds"],
+               "insert": bool(ci.get("isInsertCharacter")), "loadInactive": bool(ci.get("isLoadInActive"))}
+            for ci in data["characterInfos"]]
+
+
+def characters(m: dict, bundles: Path | None) -> dict:
+    """mv.json's dancer parts, from the export (--characters-only rewrites just these)."""
+    return {"positions": positions(m["musicVideoData"]), "tracks": dancer_tracks(m, False),
+            "insertTracks": dancer_tracks(m, True), "meshOff": mesh_off(m), "overrides": overrides(m, bundles)}
 
 
 def package(src: Path, dest: Path, vocals: Vocals, bundles: Path = DEFAULT_BUNDLES, master: Path = DEFAULT_MASTER) -> dict:
@@ -315,18 +387,9 @@ def package(src: Path, dest: Path, vocals: Vocals, bundles: Path = DEFAULT_BUNDL
     for v in m["vocals"]:
         shutil.copyfile(src / "vocal" / f"{v['assetbundleName']}.m4a", dest / "vocal" / f"{v['assetbundleName']}.m4a")
 
-    tracks = []
-    for t in m["tracks"]["character"]:
-        g = CHAR_TRACK.match(t["name"])
-        clips = [c for c in t["clips"] if c["clip"] and (c["clip"].startswith("motion_") or c["clip"].startswith("face_"))]
-        if not g or not clips or t["muted"]:
-            continue
-        kinds = {c["clip"].split("_")[0] for c in clips}
-        tracks.append({
-            "position": int(g.group(1)), "variant": (g.group(2) or "").lower() or None,
-            "kind": "motion" if kinds == {"motion"} else "face" if kinds == {"face"} else "mixed",
-            "clips": [{k: c[k] for k in ("clip", "start", "clipIn", "timeScale", "duration", "pre", "post")} for c in clips],
-        })
+    dancers = characters(m, bundles)
+    tracks = dancers["tracks"]
+
     def track_of(rig: str, prefix: str) -> list[dict]:
         return [{k: c[k] for k in ("clip", "start", "clipIn", "timeScale", "duration", "pre", "post")}
                 for t in m["tracks"]["camera"] if t["name"] == rig and not t["muted"]
@@ -343,11 +406,11 @@ def package(src: Path, dest: Path, vocals: Vocals, bundles: Path = DEFAULT_BUNDL
         "title": m["title"],
         "fillerSec": m["fillerSec"],
         "duration": max(ends) if ends else 0,
-        "positions": [{k: ci.get(k) for k in ("id", "prefabType", "isHeelOffset", "defaultHeelOffset")}
-                      | {"motionType": ci["motionInfo"]["motionType"], "uniqueCharacterIds": ci["motionInfo"]["uniqueCharacterIds"]}
-                      for ci in data["characterInfos"]],
+        "positions": dancers["positions"],
         "tracks": tracks,
-        "meshOff": mesh_off(m),
+        "insertTracks": dancers["insertTracks"],
+        "meshOff": dancers["meshOff"],
+        "overrides": dancers["overrides"],
         "cutins": cut_ins(m["id"], bundles, src.parent, master),
         "camera": {"track": cam_track, "subTrack": sub_track, "clips": cameras, "subTarget": sub_target(data)},
         "motions": motions,
@@ -370,11 +433,14 @@ def main() -> None:
     ap.add_argument("--vocals-only", action="store_true", help="rewrite only the vocals of the packaged mv.json files")
     ap.add_argument("--mesh-off-only", action="store_true", help="rewrite only meshOff of the packaged mv.json files (from --export)")
     ap.add_argument("--cutins-only", action="store_true", help="rewrite only cutins of the packaged mv.json files (from --bundles and --export)")
-    ap.add_argument("--bundles", type=Path, default=DEFAULT_BUNDLES, help="pjsk_fetch.py's bundles (the cut-in timelines)")
+    ap.add_argument("--characters-only", action="store_true",
+                    help="rewrite only the dancer parts (positions, tracks, meshOff, overrides) of the packaged mv.json files (from --export)")
+    ap.add_argument("--bundles", type=Path, default=DEFAULT_BUNDLES,
+                    help="pjsk_fetch.py's bundles (the cut-in timelines; the override fields of exports made before they were recorded)")
     a = ap.parse_args()
     if not a.vocals_only and not a.export:
         ap.error("--export is needed unless --vocals-only")
-    ids = sorted(p.parent.name for p in (a.out if a.vocals_only or a.mesh_off_only or a.cutins_only else a.export).glob("*/mv.json")) if a.all else a.ids
+    ids = sorted(p.parent.name for p in (a.out if a.vocals_only or a.mesh_off_only or a.cutins_only or a.characters_only else a.export).glob("*/mv.json")) if a.all else a.ids
     vocals = Vocals(a.master)
     failed = []
     for n, mv in enumerate(ids, 1):
@@ -393,6 +459,22 @@ def main() -> None:
                 out["meshOff"] = mesh_off(json.loads((a.export / mv / "mv.json").read_text()))
                 f.write_text(json.dumps(out, ensure_ascii=False, separators=(",", ":")))
                 print(f"[{mv}] {n}/{len(ids)} meshOff: {sum(map(len, out['meshOff'].values()))} spans", flush=True)
+                continue
+            if a.characters_only:
+                f = a.out / mv / "mv.json"
+                out = json.loads(f.read_text(encoding="utf-8"))
+                m = json.loads((a.export / mv / "mv.json").read_text())
+                parts = characters(m, a.bundles)
+                missing = [c["clip"] for t in parts["tracks"] + parts["insertTracks"] for c in t["clips"]
+                           if c["clip"] not in (out["motions"] if t["kind"] == "motion" else out["faces"])]
+                if missing:
+                    raise ValueError(f"clips not packaged: {missing[:5]}")
+                out.update(parts)
+                ends = [c["start"] + c["duration"] for t in out["tracks"] for c in t["clips"]] + \
+                       [c["start"] + c["duration"] for c in out["camera"]["track"]]
+                out["duration"] = max(ends) if ends else 0
+                f.write_text(json.dumps(out, ensure_ascii=False, separators=(",", ":")))
+                print(f"[{mv}] {n}/{len(ids)} dancers: {len(parts['insertTracks'])} insert tracks, {len(parts['overrides'])} overrides", flush=True)
                 continue
             if a.vocals_only:
                 f = a.out / mv / "mv.json"

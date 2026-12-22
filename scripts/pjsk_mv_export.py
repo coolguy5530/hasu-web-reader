@@ -83,31 +83,41 @@ def timeline(path: Path) -> tuple[list[dict], dict[str, list]]:
             bindings[tt["m_Name"]] = tt["m_ClipBindingConstant"]["genericBindings"]
     tracks = []
 
-    def walk(pid: int, group: str | None):
+    def walk(pid: int, group: str | None, group_muted: bool):
         tr = objs[pid].read_typetree()
         kind = script_name(objs, tr)
+        # a CharacterOverrideTrack's own fields (_characterIndex, _isInsertCharacter, _formationId) and its clips' (the
+        # model, its world position, hideCharacter): docs/pjsk-mv.md, "Insert copies"
+        own = kind == "CharacterOverrideTrack"
         clips = []
         for c in tr.get("m_Clips", []):
             name = None
+            fields = None
             asset = objs.get(c["m_Asset"]["m_PathID"])
             if asset is not None:
                 at = asset.read_typetree()
                 clip = at.get("m_Clip")
                 if clip and clip["m_PathID"] in objs:
                     name = objs[clip["m_PathID"]].read_typetree()["m_Name"]
+                if own:
+                    fields = {k: v for k, v in at.items() if not k.startswith("m_") and k != "<Track>k__BackingField"}
             clips.append({"clip": name, "start": c["m_Start"], "clipIn": c["m_ClipIn"], "timeScale": c["m_TimeScale"],
                           "duration": c["m_Duration"], "pre": c["m_PreExtrapolationMode"],
-                          "post": c["m_PostExtrapolationMode"], "displayName": c.get("m_DisplayName")})
-        tracks.append({"name": tr["m_Name"], "type": kind, "group": group, "muted": bool(tr.get("m_Muted")), "clips": clips})
+                          "post": c["m_PostExtrapolationMode"], "displayName": c.get("m_DisplayName")}
+                         | ({"fields": fields} if fields is not None else {}))
+        muted = bool(tr.get("m_Muted"))
+        tracks.append({"name": tr["m_Name"], "type": kind, "group": group, "muted": muted,
+                       "mutedInHierarchy": muted or group_muted, "clips": clips}
+                      | ({"fields": {k: v for k, v in tr.items() if k.startswith("_")}} if own else {}))
         for child in tr.get("m_Children", []):
-            walk(child["m_PathID"], tr["m_Name"])
+            walk(child["m_PathID"], tr["m_Name"], muted or group_muted)
 
     for o in env.objects:
         if o.type.name == "MonoBehaviour":
             tt = o.read_typetree()
             if script_name(objs, tt) == "TimelineAsset":
                 for t in tt["m_Tracks"]:
-                    walk(t["m_PathID"], None)
+                    walk(t["m_PathID"], None, False)
     return tracks, bindings
 
 
