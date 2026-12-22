@@ -13,9 +13,22 @@ const BASE = import.meta.env.BASE_URL;
  * The front page's Members row: the members as the game's own select cards (the sprites the character viewer's
  * member picker shows, live/ui/chara/; the 106th term's from the official site, OFFICIAL_FACES), by unit in the game's order with the unit's name over each group, swiped
  * sideways like the Story row (arrows where the pointer is a mouse). A card opens the character viewer on her
- * (characters.html?who=<her letter>, in the outfit the viewer gives her), her name under it a menu of her outfits
- * (memberOutfits.tsx); the heading opens it as it starts.
+ * (characters.html?who=<her letter>, in the outfit the viewer gives her) in her own room (HOME_ROOM), her name under it
+ * a menu of her outfits (memberOutfits.tsx); the heading opens it as it starts.
  */
+
+/**
+ * Her room in the story, where her card opens the viewer (the user's ask, 2026-12-22): a story set's link id
+ * (src/characters/room.ts), of a room with several the one that opens with no void at the picture's edges on a desktop
+ * or a phone (Kaho's 201 is a bare corner; Sayaka's 212 and 213, Megumi's 241 and Rurino's 251 show the dark outside
+ * of the set; picked from renders of each). Kosuzu has none in the dump; Izumi's (ppadv295) has no floor to stand her
+ * on (make_story_sets.py, LEFT_OUT), so both open as the viewer starts.
+ */
+const HOME_ROOM: Partial<Record<number, string>> = {
+  1021: "221_kozueroom", 1022: "236_tuzurihouse", 1023: "242_megumiroom",
+  1031: "202_kahoroom", 1032: "211_sayakaroom", 1033: "252_rurinoroom",
+  1041: "261_ginkoroom", 1043: "281_himeroom", 1052: "290_cerasroom",
+};
 
 /**
  * Each unit's logo over its group, at the sprites' own sizes (so the row doesn't shift as they load): the game's unit
@@ -127,7 +140,7 @@ export function MembersRow({ className, style }: { className?: string; style?: C
               {u.members.map((m) => (
                 // 96 px, narrower where a box of three (3 cards, 2 gaps, its padding: 48 px) would overflow the row
                 <li key={m.cid} className="w-[min(6rem,calc((100cqw-3rem)/3))] shrink-0 [container-type:inline-size]">
-                  <a href={`${BASE}characters.html?who=${letterOf(m.cid)}`} aria-label={`${m.ja} ${m.en} in 3D`} className="group block focus-visible:outline-none">
+                  <a href={`${BASE}characters.html?who=${letterOf(m.cid)}${HOME_ROOM[m.cid] ? `&room=${HOME_ROOM[m.cid]}` : ""}`} aria-label={`${m.ja} ${m.en} in 3D`} className="group block focus-visible:outline-none">
                     {OFFICIAL_FACES[m.cid] ? (
                       <DrawnCard ja={m.ja} face={OFFICIAL_FACES[m.cid]} />
                     ) : (

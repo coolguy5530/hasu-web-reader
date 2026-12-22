@@ -134,8 +134,9 @@ of each along its top and a wash of them left to right fading downwards, each co
 the row (the section is a CSS container: 96 px, narrower where a box of three wouldn't fit), so a whole box shows on a
 360 px phone and in the wide layout's 320 px sidebar, where a 336 px box was cut off. Titled "Member 3D viewer" so it
 reads as a viewer (the user's ask, 2026-12-18); paged
-with `useCarouselPaging` (the arrows a mouse needs; the Story row has its own, over its edges); a card opens `characters.html?who=<her letter>`, the heading the viewer as
-it starts. Her name under the card, with a small chevron, opens a menu of her outfits (2026-12-21, #161: a card that
+with `useCarouselPaging` (the arrows a mouse needs; the Story row has its own, over its edges); a card opens `characters.html?who=<her letter>` in her own room from the story (`&room=`,
+`HOME_ROOM` in `src/home/members.tsx`, 2026-12-22, the user's ask; Kosuzu has no room in the dump and Izumi's no floor,
+so they open as the viewer starts), the heading the viewer as it starts. Her name under the card, with a small chevron, opens a menu of her outfits (2026-12-21, #161: a card that
 opens her in a particular outfit; `src/home/memberOutfits.tsx`): a `surface` window under the name (over it where
 there's no room below) with the outfits she wore in her 8 latest lives, a series once, as the costume picker's
 pictures in two rows of four, without names (most are "Live costume NN", which truncated said nothing), each opening
