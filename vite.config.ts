@@ -93,7 +93,9 @@ export default defineConfig(({ command, mode }) => {
         input: {
           main: fileURLToPath(new URL("./index.html", import.meta.url)),
           live: fileURLToPath(new URL("./live.html", import.meta.url)),
-          characters: fileURLToPath(new URL("./characters.html", import.meta.url)),
+          // the character viewer: the beta's only, taken back off the site on 2026-12-21 (the user: "still a lot of bugs
+          // we have to fix"); a dev server serves it either way
+          ...(process.env.VITE_BETA === "1" ? { characters: fileURLToPath(new URL("./characters.html", import.meta.url)) } : {}),
         },
       },
     },

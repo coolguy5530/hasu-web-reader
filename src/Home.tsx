@@ -275,7 +275,8 @@ export default function Home() {
               style={rise(3).style}
             />
 
-            <MembersRow className={rise(4).className} style={rise(4).style} />
+            {/* the way into the character viewer, the beta's only until it's released (2026-12-21) */}
+            {__BETA__ && <MembersRow className={rise(4).className} style={rise(4).style} />}
 
             {featured && (
               <section className={rise(5).className} style={rise(5).style}>
