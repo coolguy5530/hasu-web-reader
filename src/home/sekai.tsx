@@ -104,13 +104,30 @@ const RAIL = "bg-[#58587e]/50";
  */
 const CHOSEN_FRAME = "0 0 0 4px rgb(255 255 255 / 0.3), 0 0 0 7px #fff, 0 0 0 8.5px rgb(0 0 0 / 0.3)";
 
-export function SekaiMvs({ linkClass }: { linkClass: string }) {
+/** the unit and member picked in the MV player's MVs modal (the front page keeps them in its URL instead) */
+const EMBED_KEY = "mv-browser:music-select";
+
+function readEmbedded(current: number): { unit: string | null; chr: number | null; song: number | null } {
+  try {
+    const v = JSON.parse(localStorage.getItem(EMBED_KEY) ?? "{}");
+    return { unit: typeof v.unit === "string" ? v.unit : null, chr: typeof v.chr === "number" ? v.chr : null, song: current };
+  } catch {
+    return { unit: null, chr: null, song: current };
+  }
+}
+
+/**
+ * The Project SEKAI tab's music select. `embedded`: in the MV player's MVs modal (MvBrowser): the MV playing chosen
+ * first, the unit and member kept on the device rather than in the page's URL (the player's own link), no heading, the
+ * song panel stuck to the top of the modal's scroll.
+ */
+export function SekaiMvs({ linkClass, embedded }: { linkClass: string; embedded?: { current: number } }) {
   // the bucket's list, which the daily MV ingest (scripts/pjsk_mv_ingest.py) updates without a deploy
   const index = useData<MvIndex>("pjsk_mv_index.json", true, MV_INDEX_URL);
   const data = index === "failed" || index === null ? null : index;
   const wide = useWide(PANEL_WIDE);
   const [query, setQuery] = useState("");
-  const [params, setParamsState] = useState(readParams);
+  const [params, setParamsState] = useState(() => (embedded ? readEmbedded(embedded.current) : readParams()));
   const [view, setViewState] = useState(() => stored(VIEW_KEY, ["grid", "list"] as const, "grid"));
   const [sort, setSortState] = useState<Sort>(() => stored(SORT_KEY, Object.keys(SORTS) as Sort[], "default"));
   const [sheet, setSheet] = useState(false);
@@ -135,8 +152,16 @@ export function SekaiMvs({ linkClass }: { linkClass: string }) {
   }), []);
   const closeSheet = useCallback(() => setSheet(false), []);
   const setParams = (v: Partial<typeof params>) => {
-    setParamsState((p) => ({ ...p, ...v }));
-    writeParams(v);
+    setParamsState((p) => {
+      const next = { ...p, ...v };
+      if (embedded) {
+        try {
+          localStorage.setItem(EMBED_KEY, JSON.stringify({ unit: next.unit, chr: next.chr }));
+        } catch { /* private mode */ }
+      }
+      return next;
+    });
+    if (!embedded) writeParams(v);
   };
   const setView = (v: "grid" | "list") => {
     setViewState(v);
@@ -189,6 +214,13 @@ export function SekaiMvs({ linkClass }: { linkClass: string }) {
   const selected = shown.find((r) => r[0] === params.song) ?? shown[0] ?? null;
   const filtered = unitIdx >= 0 || query !== "";
 
+  // (embedded) the MV playing in view, once the list is there
+  const scrolled = useRef(false);
+  useEffect(() => {
+    if (!embedded || !data || scrolled.current) return;
+    scrolled.current = true;
+    requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-mv="${embedded.current}"]`)?.scrollIntoView({ block: "center" }));
+  }, [embedded, data]);
   // a sheet left open on a screen turned wide becomes the side panel
   useEffect(() => {
     if (wide) setSheet(false);
@@ -228,7 +260,7 @@ export function SekaiMvs({ linkClass }: { linkClass: string }) {
 
   return (
     <section>
-      <h2 className="text-lg font-medium">Project SEKAI MVs</h2>
+      {!embedded && <h2 className="text-lg font-medium">Project SEKAI MVs</h2>}
       <p className="mt-0.5 text-sm text-muted">
         {data ? (filtered ? `${shown.length} of ${data.mvs.length} 3D MVs` : `${data.mvs.length} 3D MVs from Project SEKAI, with their dances, cameras and vocals`) : " "}
       </p>
@@ -309,13 +341,13 @@ export function SekaiMvs({ linkClass }: { linkClass: string }) {
         </div>
         {data && wide && view === "grid" && (
           <aside className="w-[300px] shrink-0" aria-label="Chosen song">
-            <div className="sticky top-[72px]">{selected && <SongPanel key={selected[0]} data={data} row={selected} vocal={vocals[selected[0]] ?? null} onVocal={pickVocal} picks={casts[selected[0]]} onPick={pickCostume} onCastToken={onCastToken} />}</div>
+            <div className={`sticky ${embedded ? "top-3" : "top-[72px]"}`}>{selected && <SongPanel key={selected[0]} data={data} row={selected} vocal={vocals[selected[0]] ?? null} onVocal={pickVocal} picks={casts[selected[0]]} onPick={pickCostume} onCastToken={onCastToken} />}</div>
           </aside>
         )}
       </div>
 
       {data && sheet && selected && !wide && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 sm:items-center" onClick={(e) => e.target === e.currentTarget && setSheet(false)}>
+        <div className={`fixed inset-0 ${embedded ? "z-[60]" : "z-50"} flex items-end justify-center bg-black/60 sm:items-center`} onClick={(e) => e.target === e.currentTarget && setSheet(false)}>
           <div
             role="dialog"
             aria-modal="true"
@@ -382,7 +414,7 @@ function JacketCell({ row, chosen, onPick }: { row: MvRow; chosen: boolean; onPi
   const [id, name, title] = row;
   const [missing, setMissing] = useState(false);
   return (
-    <li>
+    <li data-mv={id}>
       <button type="button" onClick={onPick} aria-pressed={chosen} aria-label={title ?? name} className={`group block w-full text-left ${focusRing} rounded-md`}>
         <span className="relative block aspect-square rounded-md transition" style={chosen ? { boxShadow: CHOSEN_FRAME } : undefined}>
           <img

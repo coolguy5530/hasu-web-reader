@@ -1,51 +1,16 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 import { X } from "lucide-react";
-import { MvList, type MvFilter, type MvIndex } from "./MvList";
-import { loadMvIndex } from "./mvIndex";
+import { SekaiMvs } from "../home/sekai";
 
 /**
  * The MV player's MVs list, over the player as the Fes×LIVE viewer's Archive is over a live (LiveBrowser): a modal
- * with the front page's Project SEKAI list (MvList), the MV playing marked and scrolled to. Esc, the close button or
- * the dimmed edge closes it; Tab stays inside. The filter is kept on the device.
+ * with the front page's Project SEKAI music select (SekaiMvs: unit tabs, jacket grid, song panel with its cast and
+ * vocals), the MV playing chosen and scrolled to. Esc, the close button or the dimmed edge closes it; Tab stays inside.
+ * The unit and member picked are kept on the device.
  */
-const FILTER_KEY = "mv-browser:filter";
 const FOCUS = "focus-visible:outline focus-visible:outline-2 focus-visible:outline-action";
 
-function loadFilter(): MvFilter {
-  try {
-    const f = JSON.parse(localStorage.getItem(FILTER_KEY) ?? "{}");
-    return { unit: typeof f.unit === "string" ? f.unit : null, chr: typeof f.chr === "number" ? f.chr : null };
-  } catch {
-    return { unit: null, chr: null };
-  }
-}
-
 export function MvBrowser({ open, current, onClose }: { open: boolean; current: number; onClose: () => void }) {
-  const [data, setData] = useState<MvIndex | "failed" | null>(null);
-  const [attempt, setAttempt] = useState(0);
-  const [filter, setFilterState] = useState<MvFilter>(loadFilter);
-  const setFilter = (f: MvFilter) => {
-    setFilterState(f);
-    try {
-      localStorage.setItem(FILTER_KEY, JSON.stringify(f));
-    } catch {
-      // storage blocked: the filter lasts for this page
-    }
-  };
-  useEffect(() => {
-    if (!open || data !== null) return; // loaded, or failed until Try again clears it
-    let live = true;
-    loadMvIndex()
-      .then((d) => live && setData(d))
-      .catch((e) => {
-        console.warn("pjsk_mv_index.json:", e);
-        if (live) setData("failed");
-      });
-    return () => {
-      live = false;
-    };
-  }, [open, attempt, data]);
-
   // focus in while open, back to what opened it after
   const dialogRef = useRef<HTMLDivElement>(null);
   const openerRef = useRef<HTMLElement | null>(null);
@@ -59,13 +24,6 @@ export function MvBrowser({ open, current, onClose }: { open: boolean; current: 
     openerRef.current = null;
     if (opener && opener !== document.body && opener.isConnected) opener.focus({ preventScroll: true });
   }, [open]);
-  // the MV playing, in view once the list is there
-  const listRef = useRef<HTMLDivElement>(null);
-  const loaded = !!data && data !== "failed";
-  useLayoutEffect(() => {
-    if (!open || !loaded) return;
-    listRef.current?.querySelector<HTMLElement>(`[data-mv="${current}"]`)?.scrollIntoView({ block: "center" });
-  }, [open, loaded, current]);
   // Esc closes; Tab stays inside (the player turns its own keys off while it's open)
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
@@ -103,7 +61,7 @@ export function MvBrowser({ open, current, onClose }: { open: boolean; current: 
         aria-modal="true"
         aria-label="Project SEKAI MVs"
         onClick={(e) => e.stopPropagation()}
-        className="relative flex h-full w-full max-w-4xl flex-col bg-ink text-fg outline-none md:border-x md:border-line"
+        className="relative flex h-full w-full max-w-6xl flex-col bg-ink text-fg outline-none md:border-x md:border-line"
       >
         <header className="flex shrink-0 items-center gap-2 border-b border-line px-1.5 py-1 sm:px-2.5">
           <h2 className="pl-2.5 text-base font-medium">Project SEKAI MVs</h2>
@@ -117,33 +75,9 @@ export function MvBrowser({ open, current, onClose }: { open: boolean; current: 
             <X size={20} />
           </button>
         </header>
-        <div ref={listRef} className="flex-1 overflow-y-auto overscroll-contain px-3 pb-8 pt-1 sm:px-4">
-          {data === "failed" ? (
-            <p role="status" className="mt-4 text-sm text-muted">
-              The list didn’t load.{" "}
-              <button
-                type="button"
-                onClick={() => {
-                  setData(null);
-                  setAttempt((n) => n + 1);
-                }}
-                className="text-action underline underline-offset-4 hover:text-fg"
-              >
-                Try again
-              </button>
-            </p>
-          ) : data ? (
-            <MvList
-              data={data}
-              filter={filter}
-              onFilter={setFilter}
-              current={current}
-              bleed="-mx-3 px-3 sm:-mx-4 sm:px-4"
-              summary={(shown, total, filtered) => (filtered ? `${shown} of ${total} 3D MVs` : `${total} 3D MVs`)}
-            />
-          ) : (
-            <p className="mt-4 text-sm text-muted">Loading…</p>
-          )}
+        <div className="flex-1 overflow-y-auto overscroll-contain px-3 pb-8 pt-1 sm:px-4">
+          {/* the front page's music select (its unit tabs, jacket grid and song panel), the MV playing chosen */}
+          <SekaiMvs linkClass="text-action underline underline-offset-4 hover:text-fg" embedded={{ current }} />
         </div>
       </div>
     </div>
