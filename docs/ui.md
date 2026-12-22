@@ -206,7 +206,8 @@ the page (one set of ids for the panel's `aria-labelledby`):
 - **Wide** (`md` and up): the page's top header, 56 px, `ink` with a `line` foot, sticking to the top as the page scrolls:
   the title on the left, the sections as 14 px text tabs (two on the site, four on the beta) and then the Gacha and Cards links (the chosen one in `fg` over a 2 px foot in the game's tab
   blue, `ui_common_tab_base_on` #7cb5fd; the others `muted`), and MENU at its right. The tagline stays in the page under it.
-  At 768 px the title, the tabs and MENU fit with room to spare.
+  At 768 px they fit: the beta's four tabs and two links only with the header's gaps at 20 px below `lg` (32 px from
+  there; measured 2026-12-22, MENU's right edge at 744 px).
 
 The tab icons are the game's own line icons (the game has none for these sections, so they're its nearest in the style of
 its ARCHIVES screen's `ui_idolmeet_tab_icon_*`): the With×STATION tab's video camera (lives), the home menu's collection
