@@ -1386,7 +1386,7 @@ export default function CharacterViewer() {
   const frame = (shot: Shot | null, angle: Angle | null) => {
     const s = shot ?? framing.shot ?? "full";
     setFraming({ shot: s, angle });
-    stage?.frame(s, angle);
+    stage?.frame(s, angle, true);
   };
 
   /** `keep`: the camera moves to keep her size (View's "Keep her size"); matching a picture's floor only sets the lens. */

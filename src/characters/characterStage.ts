@@ -31,6 +31,7 @@ import type { LiveSong } from "../live/setlist";
 import { DEFAULT_LIGHT, applyLight, lightPreset, shadeMaterials, type LightId } from "./lightPresets";
 import { JOINTS, PoseHandles, PoseLayer, cleanPose, type Pose } from "./poseEdit";
 import type { VoiceLip } from "./voiceLines";
+import { REDUCED_MOTION } from "../home/visibility";
 
 /**
  * The character viewer's 3D stage: one costume (a worn key, wardrobe.rigKey) built by CostumeKit like a choreo
@@ -61,6 +62,8 @@ const CLOTH_LEAD_S = 0.6;
 const CLOTH_STEP_S = 1 / 60;
 /** While the play bar is dragged the cloth only resets; the run-up waits until the drag has been still this long (LiveStage SCRUB_HOLD_MS). */
 const SCRUB_HOLD_MS = 200;
+/** A shot or angle picked on the page: how long the camera takes to swing round to it (s). */
+const GLIDE_S = 0.6;
 const MATTE_BLACK = new THREE.Color("#000000");
 const MATTE_WHITE = new THREE.Color("#ffffff");
 /** Behind the live's venue: the choreo viewer's background (LiveStage). */
@@ -356,6 +359,8 @@ export class CharacterStage {
   private framed: { shot: Shot; angle: Angle | null } | null = { shot: "full", angle: "front" };
   /** The framed view's target less her hips (across the floor), which a performance's shot keeps as she dances. */
   private follow: THREE.Vector2 | null = null;
+  /** A shot or angle picked on the page: the camera on its way there (frame's `glide`), `t` 0 to 1. */
+  private glide: { from: THREE.Spherical; fromTarget: THREE.Vector3; to: THREE.Spherical; toTarget: THREE.Vector3; t: number } | null = null;
   private lowMemory = isTouch();
   /** The canvas's top and bottom (CSS px) the page's controls cover: shots fit between them. */
   private insets = { top: 0, bottom: 0, left: 0, right: 0 };
@@ -490,7 +495,10 @@ export class CharacterStage {
     this.controls.target.set(0, 0.8, 0);
     this.camera.position.set(0, 0.85, 5);
     // a press that doesn't move the camera (a tap to hide the controls) keeps the shot
-    this.controls.addEventListener("start", () => (this.gesture = true));
+    this.controls.addEventListener("start", () => {
+      this.gesture = true;
+      this.glide = null; // (a wheel too)
+    });
     this.controls.addEventListener("end", () => (this.gesture = false));
     this.controls.addEventListener("change", () => {
       this.dirty = true;
@@ -1016,14 +1024,24 @@ export class CharacterStage {
 
   /**
    * Frame her: full body, from the hips up, or her face, centred, from `angle` (relative to the way she faces) or
-   * from where the camera looks now. Measured on the pose on screen.
+   * from where the camera looks now. Measured on the pose on screen. `glide`: the camera swings round to it over
+   * GLIDE_S (a shot or angle picked on the page, as Cleista's do) instead of cutting; a refit on the way (the pose
+   * moved, the canvas resized) moves where it's going.
    */
-  frame(shot: Shot, angle: Angle | null = null) {
+  frame(shot: Shot, angle: Angle | null = null, glide = false) {
     if (this.fanCamOn) this.setFanCam(false);
     if (this.liveCam) this.setLiveCamera(null);
     this.framed = { shot, angle };
     const s = this.current;
     if (!s) return;
+    // worked out from where the camera's going (an angle of null keeps that one), then it's put back on its way
+    const shownPos = this.camera.position.clone();
+    const shownTarget = this.controls.target.clone();
+    const g = this.glide;
+    if (g) {
+      this.controls.target.copy(g.toTarget);
+      this.camera.position.setFromSpherical(g.to).add(g.toTarget);
+    }
     // everyone: each member shown's full body, the angle from the way they face on the whole
     const group = shot === "all" ? this.actors.filter((a) => a.current?.model.visible).map((a) => a.current!) : [];
     if (!group.length) group.push(s);
@@ -1069,6 +1087,46 @@ export class CharacterStage {
     const hips = this.followPoint();
     this.follow = hips ? new THREE.Vector2(this.controls.target.x - hips.x, this.controls.target.z - hips.z) : null;
     this.dirty = true;
+    if (g || (glide && !matchMedia(REDUCED_MOTION).matches)) {
+      const to = new THREE.Spherical().setFromVector3(this.camera.position.clone().sub(this.controls.target));
+      const toTarget = this.controls.target.clone();
+      this.glide = g
+        ? { ...g, to, toTarget }
+        : { from: new THREE.Spherical().setFromVector3(shownPos.clone().sub(shownTarget)), fromTarget: shownTarget, to, toTarget, t: 0 };
+      this.controls.target.copy(shownTarget);
+      this.camera.position.copy(shownPos);
+      this.camera.lookAt(shownTarget);
+    }
+  }
+
+  /** The camera a step further on its glide to a shot: round her (the angle the short way round), eased in and out. */
+  private stepGlide(dt: number) {
+    const g = this.glide!;
+    g.t = Math.min(1, g.t + dt / GLIDE_S);
+    const k = g.t < 0.5 ? 4 * g.t ** 3 : 1 - (-2 * g.t + 2) ** 3 / 2;
+    let turn = g.to.theta - g.from.theta;
+    turn -= Math.round(turn / (2 * Math.PI)) * 2 * Math.PI;
+    const at = new THREE.Spherical(
+      THREE.MathUtils.lerp(g.from.radius, g.to.radius, k),
+      THREE.MathUtils.lerp(g.from.phi, g.to.phi, k),
+      g.from.theta + turn * k,
+    );
+    this.controls.target.lerpVectors(g.fromTarget, g.toTarget, k);
+    this.camera.position.setFromSpherical(at).add(this.controls.target);
+    this.camera.lookAt(this.controls.target);
+    this.dirty = true;
+    if (g.t >= 1) this.glide = null;
+  }
+
+  /** A glide to a shot cut short where it's going (the camera taken over by a fan cam, a view, a clip). */
+  private landGlide() {
+    const g = this.glide;
+    if (!g) return;
+    this.glide = null;
+    this.controls.target.copy(g.toTarget);
+    this.camera.position.setFromSpherical(g.to).add(g.toTarget);
+    this.camera.lookAt(g.toTarget);
+    this.dirty = true;
   }
 
   /** The way a group faces on the whole (their facings summed), else the selected member's. */
@@ -1095,7 +1153,7 @@ export class CharacterStage {
   /** A shot on a dancing performer (or a dancing group) keeps them in it: the view slides across the floor after her hips. */
   private followHer(dt: number) {
     const hips = this.followPoint();
-    if (!hips || !this.follow) return;
+    if (!hips || !this.follow || this.glide) return;
     const k = 1 - Math.exp(-dt / 0.3);
     const dx = (hips.x + this.follow.x - this.controls.target.x) * k;
     const dz = (hips.z + this.follow.y - this.controls.target.z) * k;
@@ -1126,6 +1184,7 @@ export class CharacterStage {
    */
   setFanCam(on: boolean) {
     if (on === this.fanCamOn) return;
+    this.landGlide();
     if (on && this.liveCam) this.setLiveCamera(null);
     this.fanCamOn = on;
     this.idolCam.reset(); // SetTargetIdol: the default framing
@@ -1218,6 +1277,7 @@ export class CharacterStage {
   }
 
   setView(v: CameraView) {
+    this.glide = null;
     if (this.liveCam) this.setLiveCamera(null);
     this.framed = null;
     this.controls.target.fromArray(v.target);
@@ -1843,6 +1903,7 @@ export class CharacterStage {
 
   private down = (e: PointerEvent) => {
     this.tapping = null;
+    this.glide = null; // a press on the way to a shot keeps the view it was made on (her, a handle or the view grabbed)
     if (this.dragging || e.button > 0 || !e.isPrimary) return;
     // Edit pose: a dot picks a joint, the gizmo turns it, anything else turns the view (nobody is grabbed)
     if (this.poseMode) {
@@ -2328,6 +2389,7 @@ export class CharacterStage {
     const frameS = (now - this.last) / 1000;
     const dt = Math.min(0.1, frameS);
     this.last = now;
+    if (this.glide && !this.fanCamOn && !this.liveCam) this.stepGlide(dt);
     if (!this.fanCamOn && !this.liveCam && this.controls.update()) this.dirty = true;
     const s = this.current;
     // each member's clock runs on its own (a performance's on the live's audio); the play bar shows the clock member's
@@ -2572,6 +2634,7 @@ export class CharacterStage {
    */
   setLiveCamera(mode: LiveCamera | null) {
     if (mode === this.liveCam) return;
+    this.landGlide();
     const was = this.liveCam;
     this.liveCam = mode;
     this.controls.enabled = !mode && !this.fanCamOn;
@@ -2651,6 +2714,7 @@ export class CharacterStage {
    * past the orbit's furthest (a phone's full shot at 200 mm is 36 m out): that goes out with it, within the far plane.
    */
   setLens(fov: number, keepSize: boolean) {
+    this.landGlide();
     if (keepSize && !this.fanCamOn) {
       const offset = this.camera.position.clone().sub(this.controls.target);
       const d = offset.length();
@@ -2770,6 +2834,7 @@ export class CharacterStage {
    */
   beginClip(play: boolean) {
     if (this.clip) return;
+    this.landGlide();
     this.clip = {
       camera: { position: this.camera.position.clone(), target: this.controls.target.clone() },
       play, repeat: this.repeat, checkered: this.checkered,
