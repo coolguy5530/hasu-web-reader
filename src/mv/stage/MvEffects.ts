@@ -13,7 +13,8 @@
  *
  * Particles are evaluated statelessly from the clip time, so the page can scrub: the simulation clock is
  * (clip time − start delay) · simulation speed, plus one loop when the system prewarms; every particle is a birth
- * (rate-over-time births at the integer crossings of the cumulative emission, burst events per loop) whose
+ * (rate-over-time births at the integer crossings of the cumulative emission, rate-over-distance ones at those of
+ * the distance the emitter has moved × the rate, burst events per loop) whose
  * per-particle randoms are a hash of (seed, birth id, property). The game's LiveEffectBehaviour resets every
  * system's seed (`seedPolicy` liveEffectReset: seed 0), so sibling systems with the same settings emit the same
  * particles (the rings and glows layered on one another). Motion is analytic, in the system's own (Unity) space:
@@ -21,8 +22,9 @@
  * Lifetime integrated over the normalised age (world-space velocity mapped into the system's space), gravity;
  * Limit Velocity (dampen, separate axes, drag × size / speed², as Unity 2022.3 measures) is stepped at 60 Hz on
  * the start velocity. Size, rotation (Randomize Rotation flipping the spin too) and colour over lifetime (gradients
- * blended, fixed or perceptual), texture-sheet frames, Birth and Death sub-emitters (children start at the parent
- * particle, inheriting its colour / size / rotation / remaining lifetime). Unity x is negated into glTF axes as the particles are written. Where the
+ * blended, fixed or perceptual), texture-sheet frames, Birth and Death sub-emitters, chained (children start at the
+ * parent particle, inheriting its colour / size / rotation / remaining lifetime). World-space systems keep a particle
+ * where the prefab's animation had the emitter when it was born (the binding taken as now). Unity x is negated into glTF axes as the particles are written. Where the
  * Unity behaviour was measured in Unity 2022.3.62f2 (docs/pjsk-mv.md, "Unity's particle behaviours, measured"),
  * the comment says so.
  *
@@ -36,8 +38,9 @@
  * Soft-Transparent fades near the floor, Uber-Opaque alpha-clips; the Brightness ones × the stage's glow × all-light
  * intensity, and colour × brightnessScale (`_Intensity` × .5, the particles' .5) into the bloom's brightness target). Not played: Noise, Inherit Velocity,
  * orbital / radial velocity, collision / trigger / manual sub-emitters, trails, sprite-mode sheets, mesh emitter
- * shapes (they emit from the shape's centre), world-space simulation (simulated in local space), a stretched
- * billboard's camera velocity scale, particle-system animation channels.
+ * shapes (they emit from the shape's centre), a world-space particle's or Rate over Distance's share of a moving
+ * binding (a dancer, a stage node, the camera: its past isn't known statelessly), a stretched billboard's camera
+ * velocity scale, particle-system animation channels.
  */
 import * as THREE from "three";
 import { GLTFLoader, type GLTFParser } from "three/examples/jsm/loaders/GLTFLoader.js";
@@ -77,7 +80,7 @@ interface SystemDef {
     startRotationX?: Curve; startRotationY?: Curve; startRotation?: Curve; randomizeRotationDirection?: number;
     maxNumParticles?: number; size3D?: boolean; rotation3D?: boolean; gravityModifier?: Curve;
   };
-  EmissionModule?: { enabled?: boolean; rateOverTime?: Curve; m_Bursts?: Burst[] };
+  EmissionModule?: { enabled?: boolean; rateOverTime?: Curve; rateOverDistance?: Curve; m_Bursts?: Burst[] };
   ShapeModule?: {
     enabled?: boolean; type?: number; angle?: number; length?: number; radius?: number | Arc; arc?: Arc; radiusThickness?: number;
     donutRadius?: number; m_Position?: Vec3; m_Rotation?: Vec3; m_Scale?: Vec3;
@@ -203,6 +206,10 @@ export interface MvEffects {
 // ---------------------------------------------------------------- curves, gradients, randoms
 
 const STEPS = 64;
+/** the most particles a system's buffers hold */
+const MAX_ROOM = 4096;
+/** Rate over Distance births' ids start here (apart from the rate's and the bursts') */
+const RATE_OVER_DISTANCE_ID = 0x200000;
 const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
 const mod = (v: number, n: number) => ((v % n) + n) % n;
 
@@ -512,6 +519,8 @@ interface Emitter {
   rateTotal: number;
   /** the rate at the curve's start (a looping Birth sub-emitter's, all along) */
   rate0: number;
+  /** Rate over Distance (particles per metre the emitter moves), when it emits any */
+  rod: Curve | null;
   bursts: Burst[];
   maxParticles: number;
   /** most particles alive at once from its own emission */
@@ -604,7 +613,7 @@ function prepareEmitter(def: SystemDef): Emitter {
     prewarm,
     floor: prewarmStart < 0 ? prewarmStart : 0,
     firstRateId: 1,
-    rate, rateTotal: rate[STEPS], rate0: Math.max(0, sample(rateCurve, 0, 0.5)), bursts, maxParticles, peak, capacity,
+    rate, rateTotal: rate[STEPS], rate0: Math.max(0, sample(rateCurve, 0, 0.5)), rod: curveMax(emission?.rateOverDistance) > 0 ? emission!.rateOverDistance : null, bursts, maxParticles, peak, capacity,
     shape, shapeRot: eulerMatrix(shape?.m_Rotation),
     velocity: on(def.VelocityModule), size: on(def.SizeModule), rotation: on(def.RotationModule),
     color: on(def.ColorModule), uv,
@@ -984,8 +993,12 @@ function clampedTravel(em: Emitter, dir: Float64Array, v0: number, age: number, 
 const overLife = [1, 1, 1, 1];
 const VEL = [0, 0, 0];
 
-/** a system's simulation frame this frame: world up and the world → simulation map for world-space velocity (Unity axes) */
-interface SimFrame { up: number[]; velW: number[] }
+/**
+ * a system's simulation frame this frame: world up, the world → simulation map for world-space velocity (Unity axes),
+ * and for a world-space system that its prefab's animation moves, the map from its simulation space when a particle
+ * was born to now's (Unity axes, column-major 4 × 4; null: the same)
+ */
+interface SimFrame { up: number[]; velW: number[]; toNow?: (birth: number) => Float64Array | null }
 
 /**
  * Particle (birth, id) at clock time `now`, in the system's Unity space; false when it isn't alive then.
@@ -1024,6 +1037,12 @@ function evaluate(em: Emitter, birth: number, id: number, si: number, sc: number
     }
   }
   const up = frame.up;
+  // world-space simulation: where the particle started and its start velocity are where the emitter was at its birth
+  const d = frame.toNow?.(birth);
+  if (d) {
+    const x = SHAPE[0] + TRAVEL[0], y = SHAPE[1] + TRAVEL[1], z = SHAPE[2] + TRAVEL[2];
+    for (let a = 0; a < 3; a++) TRAVEL[a] = d[a] * x + d[a + 4] * y + d[a + 8] * z + d[a + 12] - SHAPE[a];
+  }
   for (let a = 0; a < 3; a++) {
     let x = SHAPE[a] + TRAVEL[a];
     if (vel) x += VEL[a];
@@ -1648,6 +1667,13 @@ interface SystemDraw {
   vel: boolean;
   /** each written particle's birth (clock time), for the renderer's age sorting */
   birth: Float64Array;
+  /** room for particles: its capacity, grown for a Rate over Distance system (or one fed by one) as it needs */
+  room: number;
+  /** a world-space system's birth → now maps this frame (by birth clip time, 1/240 s), and the function evaluate calls */
+  toNowCache: Map<number, Float64Array>;
+  toNow?: (birth: number) => Float64Array | null;
+  /** a Rate over Distance parent's particle paths (cumulative distance in metres every 1/60 s of its age), by id */
+  paths: Map<string, Float64Array>;
   /** simulation space → effects root, this frame */
   sim: THREE.Matrix4;
   up: number[];
@@ -1661,6 +1687,10 @@ interface SystemDraw {
 interface Instance {
   object: THREE.Object3D;
   authored: THREE.Matrix4;
+  /** its binding's world matrix this frame */
+  bind: THREE.Matrix4;
+  /** each node's rest transform */
+  restOf: Map<THREE.Object3D, Instance["rest"][number]>;
   nodes: Map<string, THREE.Object3D>;
   rest: { node: THREE.Object3D; p: THREE.Vector3; q: THREE.Quaternion; s: THREE.Vector3; visible: boolean }[];
   /** the renderers' materials, the effect meshes' and (particles) the particle systems' */
@@ -1842,7 +1872,8 @@ export async function loadMvEffects(base: string, signal?: AbortSignal): Promise
       const feeds = em.subs.length > 0;
       if (!drawn && !feeds) continue;
       const sd: SystemDraw = {
-        em, node, meshes: [], attrs: null, vel: needsVelocity(rd), birth: new Float64Array(drawn ? em.capacity : 0),
+        em, node, meshes: [], attrs: null, vel: needsVelocity(rd), birth: new Float64Array(drawn ? em.capacity : 0), room: em.capacity,
+        toNowCache: new Map(), paths: new Map(),
         sim: new THREE.Matrix4(), up: [0, 1, 0], velW: [1, 0, 0, 0, 1, 0, 0, 0, 1], live: false, parents: [],
       };
       if (drawn) {
@@ -1898,7 +1929,7 @@ export async function loadMvEffects(base: string, signal?: AbortSignal): Promise
       }
     }
     root.add(object);
-    return { object, authored, nodes, rest, materials, systems };
+    return { object, authored, bind: new THREE.Matrix4(), restOf: new Map(rest.map((r) => [r.node, r])), nodes, rest, materials, systems };
   };
 
   // clips of a prefab that never overlap share an instance
@@ -1925,7 +1956,6 @@ export async function loadMvEffects(base: string, signal?: AbortSignal): Promise
   const parentState = newParticle();
   const velScratch = newParticle();
   let sortKeys = new Float64Array(64);
-  const subStart: SubStart = { origin: [0, 0, 0], color: [1, 1, 1, 1], size: null, rot: null, life: null };
   const rootInv = new THREE.Matrix4();
   const parentWorld = new THREE.Matrix4();
   const m4 = new THREE.Matrix4();
@@ -1935,9 +1965,9 @@ export async function loadMvEffects(base: string, signal?: AbortSignal): Promise
   const scl = new THREE.Vector3();
   const sgn = new THREE.Vector3();
   const vA = new THREE.Vector3();
+  const vB = new THREE.Vector3();
   const qA = new THREE.Quaternion();
   const qB = new THREE.Quaternion();
-  const toChild = new THREE.Matrix4();
   const viewFromSim = new THREE.Matrix4();
   const simFromView = new THREE.Matrix4();
 
@@ -2055,15 +2085,219 @@ export async function loadMvEffects(base: string, signal?: AbortSignal): Promise
    * A system's simulation space: its node, with the scale its scaling mode keeps (Hierarchy: all of it;
    * Local: its own; Shape: none, the shape is scaled instead).
    */
-  const simulationMatrix = (sd: SystemDraw, out: THREE.Matrix4) => {
+  const simulationMatrix = (sd: SystemDraw, out: THREE.Matrix4) => simFromWorld(sd, sd.node.matrixWorld, sd.node.scale, out);
+
+  const simFromWorld = (sd: SystemDraw, world: THREE.Matrix4, own: THREE.Vector3, out: THREE.Matrix4) => {
     const mode = sd.em.def.simulation?.scalingMode ?? sd.em.def.scalingMode ?? 0;
-    const node = sd.node;
-    if (mode !== 1 && mode !== 2) return out.copy(node.matrixWorld);
-    m4.copy(node.matrixWorld);
-    const own = node.scale;
+    if (mode !== 1 && mode !== 2) return out.copy(world);
+    m4.copy(world);
     if (own.x * own.y * own.z < 0) m4.scale(sgn.set(Math.sign(own.x) || 1, Math.sign(own.y) || 1, Math.sign(own.z) || 1));
     m4.decompose(pos, quat, scl);
-    return out.compose(pos, quat, mode === 2 ? scl.set(1, 1, 1) : node.scale);
+    return out.compose(pos, quat, mode === 2 ? scl.set(1, 1, 1) : own);
+  };
+
+  // ---------------------------------------------------------------- the emitter's past (world space, Rate over Distance)
+
+  /** an animation's transform channels by node */
+  const animNodes = new Map<string, Map<string, Channel[]>>();
+  const channelsOf = (id: string) => {
+    let m = animNodes.get(id);
+    if (!m) {
+      m = new Map();
+      for (const ch of data.animations[id]?.channels ?? []) {
+        if (ch.property !== "position" && ch.property !== "quaternion" && ch.property !== "scale") continue;
+        if (!m.has(ch.node)) m.set(ch.node, []);
+        m.get(ch.node)!.push(ch);
+      }
+      animNodes.set(id, m);
+    }
+    return m;
+  };
+  /** the nodes from a system's node up to its prefab's root, root first */
+  const chainOf = (inst: Instance, node: THREE.Object3D) => {
+    const out: THREE.Object3D[] = [];
+    for (let n: THREE.Object3D | null = node; n; n = n.parent) {
+      out.unshift(n);
+      if (n === inst.object) break;
+    }
+    return out;
+  };
+  const moving = new Map<string, boolean>();
+  /** whether the entry's animation moves the system's node or any node above it (cached per entry and node) */
+  const chainMoves = (inst: Instance, e: Entry, node: THREE.Object3D) => {
+    const key = `${e.id}|${node.id}`;
+    let v = moving.get(key);
+    if (v === undefined) {
+      const byNode = e.animation ? channelsOf(e.animation) : null;
+      v = !!byNode && chainOf(inst, node).some((n) => byNode.get(String(n.userData.stageId))?.some((ch) => (ch.values?.length ?? 0) > 1));
+      moving.set(key, v);
+    }
+    return v;
+  };
+  const pastP = new THREE.Vector3();
+  const pastQ = new THREE.Quaternion();
+  const pastS = new THREE.Vector3();
+  const pastM = new THREE.Matrix4();
+  const pastW = new THREE.Matrix4();
+  /**
+   * A system's simulation space at clip time `local` of the entry (its prefab's animation then, the binding as now),
+   * as the animate pass would have left it.
+   */
+  const simAt = (inst: Instance, e: Entry, sd: SystemDraw, local: number, out: THREE.Matrix4) => {
+    const anim = e.animation ? data.animations[e.animation] : undefined;
+    const byNode = e.animation ? channelsOf(e.animation) : null;
+    const fps = anim?.fps ?? 30;
+    const time = anim?.loop && (anim.duration ?? 0) > 0 ? mod(local, anim.duration!) : local;
+    pastW.copy(inst.bind);
+    for (const n of chainOf(inst, sd.node)) {
+      const rest = inst.restOf.get(n);
+      pastP.copy(rest?.p ?? n.position);
+      pastQ.copy(rest?.q ?? n.quaternion);
+      pastS.copy(rest?.s ?? n.scale);
+      for (const ch of byNode?.get(String(n.userData.stageId)) ?? []) {
+        const values = ch.values;
+        if (!values?.length) continue;
+        const { i, j, w } = sampleSpan(values.length, time, fps);
+        const a = values[i] as number[];
+        const b = values[j] as number[];
+        if (ch.property === "quaternion") pastQ.copy(qA.fromArray(a).slerp(qB.fromArray(b), w));
+        else (ch.property === "position" ? pastP : pastS).set(a[0] + (b[0] - a[0]) * w, a[1] + (b[1] - a[1]) * w, a[2] + (b[2] - a[2]) * w);
+      }
+      pastW.multiply(pastM.compose(pastP, pastQ, pastS));
+    }
+    return simFromWorld(sd, pastW, pastS, out);
+  };
+  const simNowInv = new THREE.Matrix4();
+  const simThen = new THREE.Matrix4();
+  /** a particle clock time as the entry's clip time (before the clip, its start) */
+  const clipTimeOf = (em: Emitter, clock: number, local: number) =>
+    Math.min(local, Math.max(0, em.speed > 0 ? (clock - em.prewarm) / em.speed + em.delay : local));
+  /**
+   * A world-space system's birth → now map (Unity axes): Unity keeps a world-space particle where it was born, so
+   * where the prefab's animation has moved the emitter since, the particle stays behind. Only the animation's motion
+   * is known at a past time: the binding (a stage node, a dancer, the camera) is taken as now.
+   */
+  const setToNow = (inst: Instance, e: Entry, sd: SystemDraw, local: number) => {
+    sd.toNowCache.clear();
+    if (sd.em.isSub || sd.em.def.simulation?.space !== 1 || !chainMoves(inst, e, sd.node)) {
+      sd.toNow = undefined;
+      return;
+    }
+    const inv = new THREE.Matrix4().copy(sd.sim).invert();
+    sd.toNow = (birth: number) => {
+      const t = clipTimeOf(sd.em, birth, local);
+      const key = Math.round(t * 240);
+      let d = sd.toNowCache.get(key);
+      if (!d) {
+        simNowInv.multiplyMatrices(inv, simAt(inst, e, sd, key / 240, simThen));
+        const el = simNowInv.elements;
+        d = new Float64Array(16);
+        // X · M · X, X the x mirror (glTF <-> Unity)
+        for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) d[c * 4 + r] = el[c * 4 + r] * (r === 0 ? -1 : 1) * (c === 0 ? -1 : 1);
+        sd.toNowCache.set(key, d);
+      }
+      return d;
+    };
+  };
+
+  /** an own emitter's Rate over Distance births: the cumulative emission every 1/60 s of clip time (per entry and system) */
+  const rodTables = new Map<string, number[]>();
+  const rodBirths = (inst: Instance, e: Entry, sd: SystemDraw, local: number, first: number, last: number, out: Births) => {
+    const em = sd.em;
+    if (!em.rod || em.speed <= 0 || !chainMoves(inst, e, sd.node)) return;
+    const key = `${e.id}|${sd.node.id}`;
+    let table = rodTables.get(key);
+    if (!table) rodTables.set(key, (table = [0]));
+    const h = 1 / 60;
+    // extend the table to now: the emitter's world path (the simulation space's origin) x the rate at that time
+    const need = Math.ceil(local / h) + 1;
+    if (table.length <= need) {
+      simAt(inst, e, sd, (table.length - 1) * h, simThen);
+      vA.setFromMatrixPosition(simThen);
+      while (table.length <= need) {
+        const t = table.length * h;
+        simAt(inst, e, sd, t, simThen);
+        vB.setFromMatrixPosition(simThen);
+        const clock = (t - em.delay) * em.speed + em.prewarm;
+        table.push(table[table.length - 1] + vB.distanceTo(vA) * Math.max(0, sample(em.rod, mod(clock, em.duration) / em.duration, 0.5)));
+        vA.copy(vB);
+      }
+    }
+    const tAt = (clock: number) => Math.min(local, Math.max(0, (clock - em.prewarm) / em.speed + em.delay));
+    const emitted = (t: number) => {
+      const f = Math.min(table!.length - 1, t / h);
+      const i = Math.min(table!.length - 2, Math.floor(f));
+      return i < 0 ? 0 : table![i] + (table![i + 1] - table![i]) * (f - i);
+    };
+    const a = Math.max(1, Math.ceil(emitted(tAt(first)) - 1e-9));
+    const z = Math.floor(emitted(tAt(last)) + 1e-9);
+    for (let k = a, i = 0; k <= z; k++) {
+      while (i < table.length - 2 && table[i + 1] < k) i++;
+      const span = table[i + 1] - table[i];
+      const t = (i + (span > 0 ? (k - table[i]) / span : 0)) * h;
+      out.push((t - em.delay) * em.speed + em.prewarm, RATE_OVER_DISTANCE_ID + k, -1, 0);
+    }
+  };
+
+  /**
+   * A Birth sub-emitter's Rate over Distance births along one parent particle: at each multiple of 1 / rate of the
+   * world distance the parent has moved (Unity 2022.3, 2026-12-22: a parent at 3 m/s and a child at 4 per metre leave a
+   * child every 0.25 m, born when the parent passes there), its path sampled every 1/60 s of its age.
+   */
+  const pathScratch = newParticle();
+  const subRodBirths = (parent: SystemDraw, h: Handle, link: SubLink, first: number, last: number, out: Births) => {
+    const ce = link.child;
+    const hstep = 1 / 60;
+    let path = parent.paths.get(h.key);
+    if (!path) {
+      if (parent.paths.size > 4096) parent.paths.clear();
+      const pl = h.life;
+      const steps = Math.max(1, Math.ceil(pl / hstep));
+      path = new Float64Array(steps + 1);
+      m3.setFromMatrix4(parent.sim);
+      let px = 0, py = 0, pz = 0;
+      for (let k = 0; k <= steps; k++) {
+        evaluateHandle(h, h.offset + h.birth + Math.min(k * hstep, pl - 1e-6), pathScratch);
+        vB.set(-pathScratch.pos[0], pathScratch.pos[1], pathScratch.pos[2]).applyMatrix3(m3);
+        if (k) path[k] = path[k - 1] + Math.hypot(vB.x - px, vB.y - py, vB.z - pz);
+        px = vB.x; py = vB.y; pz = vB.z;
+      }
+      parent.paths.set(h.key, path);
+    }
+    // the child's emission: distance × its rate (over its own clock: the parent's age)
+    let emitted = 0;
+    let k = 1;
+    for (let i = 1; i < path.length; i++) {
+      const t0 = (i - 1) * hstep;
+      if (t0 > last) break;
+      const rate = Math.max(0, sample(ce.rod, Math.min(1, t0 / ce.duration), 0.5));
+      const next = emitted + (path[i] - path[i - 1]) * rate;
+      while (k <= next) {
+        const t = t0 + (next > emitted ? ((k - emitted) / (next - emitted)) * hstep : 0);
+        if (t > last) break;
+        if (t >= first) out.push(t, RATE_OVER_DISTANCE_ID + k, -1, 0);
+        k++;
+      }
+      emitted = next;
+    }
+  };
+
+  /** room for `need` particles: a Rate over Distance system's buffers grow (doubling, up to MAX_ROOM) */
+  const grow = (sd: SystemDraw, need: number) => {
+    const room = Math.min(MAX_ROOM, Math.max(need, sd.room * 2));
+    if (room <= sd.room || !sd.attrs) return;
+    const names = { pos: "iPos", size: "iSize", rot: "iRot", color: "iColor", uv: "iUv", vel: "iVel" } as const;
+    for (const k of Object.keys(names) as (keyof typeof names)[]) {
+      const attr = sd.attrs[k];
+      const next = new THREE.InstancedBufferAttribute(new Float32Array(room * attr.itemSize), attr.itemSize).setUsage(THREE.DynamicDrawUsage);
+      (next.array as Float32Array).set(attr.array as Float32Array);
+      sd.attrs[k] = next;
+      for (const m of sd.meshes) if (m.geometry.getAttribute(names[k])) m.geometry.setAttribute(names[k], next);
+    }
+    const birth = new Float64Array(room);
+    birth.set(sd.birth);
+    sd.birth = birth;
+    sd.room = room;
   };
 
   /**
@@ -2082,6 +2316,7 @@ export async function loadMvEffects(base: string, signal?: AbortSignal): Promise
 
   /** One instance from a particle: Unity x negated into glTF axes (and the y / z rotations with it). */
   const writeParticle = (sd: SystemDraw, k: number, p: Particle, birth: number) => {
+    if (k >= sd.room) grow(sd, k + 1);
     const a = sd.attrs!;
     sd.birth[k] = birth;
     if (sd.vel) {
@@ -2160,16 +2395,18 @@ export async function loadMvEffects(base: string, signal?: AbortSignal): Promise
   };
 
   /** Every particle of a system alive at clip time `local` (its clock: delay, speed, prewarm), oldest first, up to its capacity. */
-  const gather = (sd: SystemDraw, local: number): number => {
+  const gather = (inst: Instance, e: Entry, sd: SystemDraw, local: number): number => {
     const em = sd.em;
-    if (em.isSub) return gatherSub(sd, local);
+    if (em.isSub) return gatherSub(inst, e, sd, local);
     const clock = (local - em.delay) * em.speed + em.prewarm;
     if (clock < 0) return 0;
     births.n = 0;
     collectBirths(em, Math.max(em.floor, clock - em.maxLife), clock, births);
+    if (em.rod) rodBirths(inst, e, sd, local, Math.max(em.floor, clock - em.maxLife), clock, births);
     const order = births.sorted();
     let n = 0;
-    for (let k = 0; k < order.length && n < em.capacity; k++) {
+    const cap = em.rod ? MAX_ROOM : em.capacity;
+    for (let k = 0; k < order.length && n < cap; k++) {
       const i = order[k];
       if (!evaluate(em, births.t[i], births.id[i], births.si[i], births.sc[i], clock, sd, particle)) continue;
       if (sd.vel) velocityOf(em, births.t[i], births.id[i], births.si[i], births.sc[i], clock, sd, particle, null);
@@ -2179,29 +2416,50 @@ export async function loadMvEffects(base: string, signal?: AbortSignal): Promise
   };
 
   /**
-   * A sub-emitter's particles: for each parent particle, the child system plays from its birth (while it lives)
-   * or its death, each child particle starting where the parent particle was then.
+   * A particle somewhere in a chain of sub-emitters, to evaluate at any time: its system, its birth on its own clock
+   * (which starts at `offset` of the chain's top system's clock: its parent particle's birth or death), its id and
+   * what it took from its parent (null for a top system's).
    */
-  const gatherSub = (sd: SystemDraw, local: number): number => {
+  interface Handle { draw: SystemDraw; birth: number; id: number; si: number; sc: number; offset: number; sub: SubStart | null; life: number; key: string }
+
+  /** a handle at time `at` of its chain's clock */
+  const evaluateHandle = (h: Handle, at: number, out: Particle) => evaluate(h.draw.em, h.birth, h.id, h.si, h.sc, at - h.offset, h.draw, out, h.sub);
+
+  /**
+   * The particles of a system born at most `age` before `now` of its chain's top clock (as handles, alive or not),
+   * and that clock's now (null: not started). A sub-emitter's come from its parents' (theirs from their parents', a
+   * firework's sparks from its rocket's death and their trails from the sparks): each parent particle starts the child
+   * system's own clock at its birth (playing while it lives) or its death, each child particle starting where the
+   * parent particle was then.
+   */
+  const collectHandles = (sd: SystemDraw, inst: Instance, e: Entry, local: number, age: number, out: Handle[]): number | null => {
     const em = sd.em;
-    let n = 0;
+    if (!em.isSub) {
+      const clock = (local - em.delay) * em.speed + em.prewarm;
+      if (clock < 0) return null;
+      const list = new Births();
+      collectBirths(em, Math.max(em.floor, clock - age), clock, list);
+      if (em.rod) rodBirths(inst, e, sd, local, Math.max(em.floor, clock - age), clock, list);
+      for (let i = 0; i < list.n; i++) {
+        const id = list.id[i];
+        out.push({ draw: sd, birth: list.t[i], id, si: list.si[i], sc: list.sc[i], offset: 0, sub: null, life: lifetimeOf(em, list.t[i], id), key: String(id) });
+      }
+      return clock;
+    }
+    let now: number | null = null;
     for (const { draw: parent, link } of sd.parents) {
       const pe = parent.em;
-      // the parent's clock (the child runs on its parent's)
-      const clock = (local - pe.delay) * pe.speed + pe.prewarm;
-      if (clock < 0) continue;
+      const parents: Handle[] = [];
+      const reach = age + pe.maxLife + (link.type === 0 ? 0 : em.duration);
+      const clock = collectHandles(parent, inst, e, local, reach, parents);
+      if (clock === null) continue;
+      now = clock;
       // parent space → child space (both Unity local: mirror, map, mirror back)
-      toChild.copy(sd.sim).invert().multiply(parent.sim);
-      births.n = 0;
-      const reach = link.type === 0 ? pe.maxLife + em.maxLife : pe.maxLife + em.maxLife + em.duration;
-      collectBirths(pe, Math.max(pe.floor, clock - reach), clock, births);
-      const order = births.sorted();
-      for (let k = 0; k < order.length && n < em.capacity; k++) {
-        const pi = order[k];
-        const pb = births.t[pi];
-        const pid = births.id[pi];
-        const pl = lifetimeOf(pe, pb, pid);
-        if (link.probability < 1 && rnd(pe.seed, pid, 70) >= link.probability) continue;
+      const toChild = new THREE.Matrix4().copy(sd.sim).invert().multiply(parent.sim);
+      for (const h of parents) {
+        if (link.probability < 1 && rnd(pe.seed, h.id, 70) >= link.probability) continue;
+        const pb = h.offset + h.birth;
+        const pl = h.life;
         // the child's own clock starts at the trigger
         const trigger = link.type === 0 ? pb : pb + pl;
         const childClock = clock - trigger;
@@ -2209,28 +2467,44 @@ export async function loadMvEffects(base: string, signal?: AbortSignal): Promise
         subBirths.n = 0;
         const last = link.type === 0 ? Math.min(childClock, pl) : childClock;
         // (an inherited lifetime is the parent's remaining one × the child's own: as long as the parent's at most)
-        const reachBack = em.maxLife * (link.inherit & 8 ? Math.max(1, pe.maxLife) : 1);
+        const reachBack = age * (link.inherit & 8 ? Math.max(1, pe.maxLife) : 1);
         collectBirths(em, Math.max(0, childClock - reachBack), last, subBirths, true, link.type === 0, link.type === 0);
-        const corder = subBirths.sorted();
-        for (let c = 0; c < corder.length && n < em.capacity; c++) {
-          const ci = corder[c];
-          const tb = subBirths.t[ci];
+        if (em.rod && link.type === 0) subRodBirths(parent, h, link, Math.max(0, childClock - reachBack), last, subBirths);
+        for (let c = 0; c < subBirths.n; c++) {
+          const tb = subBirths.t[c];
           const at = trigger + tb;
-          if (!evaluate(pe, pb, pid, births.si[pi], births.sc[pi], link.type === 0 ? at : Math.min(at, pb + pl - 1e-6), parent, parentState)) continue;
+          if (!evaluateHandle(h, link.type === 0 ? at : Math.min(at, pb + pl - 1e-6), parentState)) continue;
           vA.set(-parentState.pos[0], parentState.pos[1], parentState.pos[2]).applyMatrix4(toChild);
-          subStart.origin[0] = -vA.x;
-          subStart.origin[1] = vA.y;
-          subStart.origin[2] = vA.z;
-          subStart.color = link.inherit & 1 ? parentState.color : null;
-          subStart.size = link.inherit & 2 ? parentState.size[0] : null;
-          subStart.rot = link.inherit & 4 ? parentState.rot : null;
-          subStart.life = link.inherit & 8 ? Math.max(0, pl - (Math.min(at, pb + pl) - pb)) : null;
-          const cid = (Math.imul(pid | 0, 0x2c1b3c6d) ^ (subBirths.id[ci] | 0)) | 0;
-          if (!evaluate(em, tb, cid, subBirths.si[ci], subBirths.sc[ci], childClock, sd, particle, subStart)) continue;
-          if (sd.vel) velocityOf(em, tb, cid, subBirths.si[ci], subBirths.sc[ci], childClock, sd, particle, subStart);
-          writeParticle(sd, n++, particle, at);
+          const sub: SubStart = {
+            origin: [-vA.x, vA.y, vA.z],
+            color: link.inherit & 1 ? [...parentState.color] : null,
+            size: link.inherit & 2 ? parentState.size[0] : null,
+            rot: link.inherit & 4 ? [...parentState.rot] : null,
+            life: link.inherit & 8 ? Math.max(0, pl - (Math.min(at, pb + pl) - pb)) : null,
+          };
+          const cid = (Math.imul(h.id | 0, 0x2c1b3c6d) ^ (subBirths.id[c] | 0)) | 0;
+          out.push({ draw: sd, birth: tb, id: cid, si: subBirths.si[c], sc: subBirths.sc[c], offset: trigger, sub, life: lifetimeOf(em, tb, cid) * (sub.life ?? 1), key: `${h.key}/${cid}` });
         }
       }
+    }
+    return now;
+  };
+
+  /** A sub-emitter's particles alive now, oldest first, up to its room. */
+  const gatherSub = (inst: Instance, e: Entry, sd: SystemDraw, local: number): number => {
+    const em = sd.em;
+    const handles: Handle[] = [];
+    const lifeScale = sd.parents.some((p) => p.link.inherit & 8) ? Math.max(1, ...sd.parents.map((p) => p.draw.em.maxLife)) : 1;
+    const now = collectHandles(sd, inst, e, local, em.maxLife * lifeScale, handles);
+    if (now === null) return 0;
+    handles.sort((a, b) => a.offset + a.birth - (b.offset + b.birth));
+    const cap = MAX_ROOM;
+    let n = 0;
+    for (let k = 0; k < handles.length && n < cap; k++) {
+      const h = handles[k];
+      if (!evaluateHandle(h, now, particle)) continue;
+      if (sd.vel) velocityOf(em, h.birth, h.id, h.si, h.sc, now - h.offset, sd, particle, h.sub);
+      writeParticle(sd, n++, particle, h.offset + h.birth);
     }
     return n;
   };
@@ -2293,6 +2567,7 @@ export async function loadMvEffects(base: string, signal?: AbortSignal): Promise
         animate(inst, entry, local);
         // the prefab root's own (possibly animated) transform, under its binding
         inst.authored.compose(inst.object.position, inst.object.quaternion, inst.object.scale);
+        inst.bind.copy(parent);
         inst.object.matrix.copy(rootInv).multiply(parent).multiply(inst.authored);
         inst.object.visible = true;
         inst.object.updateMatrixWorld(true);
@@ -2305,6 +2580,7 @@ export async function loadMvEffects(base: string, signal?: AbortSignal): Promise
           }
           sd.live = live;
           simulationMatrix(sd, sd.sim);
+          setToNow(inst, entry, sd, local);
           if (sd.em.gravity) {
             sd.node.getWorldQuaternion(qA);
             vA.set(0, 1, 0).applyQuaternion(qA.invert());
@@ -2316,7 +2592,7 @@ export async function loadMvEffects(base: string, signal?: AbortSignal): Promise
         }
         for (const sd of inst.systems) {
           if (!sd.meshes.length) continue;
-          const count = sd.live ? gather(sd, local) : 0;
+          const count = sd.live ? gather(inst, entry, sd, local) : 0;
           if (count) sortParticles(sd, count, camera);
           for (const m of sd.meshes) {
             m.matrix.multiplyMatrices(rootInv, sd.sim);
