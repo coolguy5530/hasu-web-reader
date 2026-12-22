@@ -116,6 +116,10 @@ export default function Home() {
   const wide = useWide();
   // the Lives tab's three columns (2xl)
   const threeCols = useWide("(min-width: 1536px)");
+  // where the montage's column sticks in three columns: under the header, or, when it's taller than the window (the
+  // setlist and the moments under it, a short window), higher, so more of its foot shows, but never so high that the
+  // header covers the montage (a 1536 x 864 laptop's window is about 730 px: there the moments' row stays below the fold)
+  const [stageTop, setStageTop] = useState(HEADER_PX + 32);
   // the panel, whose top a new tab opens at
   const panelRef = useRef<HTMLDivElement>(null);
   /**
@@ -148,9 +152,30 @@ export default function Home() {
   const [curtain, setCurtain] = useState(intro);
   // the live the Fes×LIVE list points at (fine pointers: hover or focus), which the stage then shows
   const [preview, setPreview] = useState<string | null>(null);
+  // the pointer leaving the concerts ends the preview after a moment, time to cross to the stage (its setlist, in three
+  // columns) and keep it; leaving the stage ends it
+  const leaveTimer = useRef(0);
+  const endPreviewSoon = () => {
+    window.clearTimeout(leaveTimer.current);
+    leaveTimer.current = window.setTimeout(() => setPreview(null), threeCols ? 400 : 0);
+  };
+  useEffect(() => () => window.clearTimeout(leaveTimer.current), []);
   // the entrance's wallpaper, and the montage's frame it settles into
   const curtainRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = stageRef.current;
+    if (!threeCols || !el) return;
+    const fit = () => setStageTop(Math.max(HEADER_PX + 8, Math.min(HEADER_PX + 32, window.innerHeight - el.offsetHeight - 24)));
+    fit();
+    const ro = new ResizeObserver(fit);
+    ro.observe(el);
+    window.addEventListener("resize", fit);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener("resize", fit);
+    };
+  }, [threeCols, tab]);
   useEffect(() => {
     if (!intro) return;
     try {
@@ -364,10 +389,17 @@ export default function Home() {
             // scroll by, the rest at the right (the clips are 960 px wide: over the whole width they'd blur)
             <div className="grid grid-cols-[minmax(0,1fr)] gap-10 px-5 md:grid-cols-[minmax(0,1fr)_minmax(0,320px)] md:gap-x-12 md:px-0 xl:grid-cols-[minmax(0,1fr)_minmax(0,360px)] 2xl:grid-cols-[minmax(0,5fr)_minmax(340px,3fr)_minmax(320px,2.4fr)] 2xl:gap-x-10">
               {/* not risen in the entrance: the wallpaper settles into it */}
-              <div ref={stageRef} className="-mx-5 md:col-start-1 md:row-start-1 md:mx-0 2xl:sticky 2xl:self-start" style={{ top: HEADER_PX + 32 }}>
+              <div
+                ref={stageRef}
+                className="-mx-5 md:col-start-1 md:row-start-1 md:mx-0 2xl:sticky 2xl:self-start"
+                style={{ top: stageTop }}
+                onPointerEnter={() => window.clearTimeout(leaveTimer.current)}
+                onPointerLeave={() => preview && setPreview(null)}
+              >
                 <ClipStage
                   clips={stageClips}
                   preview={preview}
+                  extras={threeCols}
                   fallback={
                     // no clips (home_clips.json missing, or still coming): the game's home wallpaper holds the place
                     <div data-frame className="relative aspect-video w-full overflow-hidden md:rounded-lg">
@@ -381,7 +413,7 @@ export default function Home() {
 
               {/* mounted from the start, so its rise keeps the page's timing when live_index.json arrives late; the list
                   only once the concerts are in */}
-              <section className={`md:col-start-1 md:row-start-2 2xl:col-start-2 2xl:row-start-1 ${rise(4).className}`} style={rise(4).style} onPointerLeave={() => setPreview(null)}>
+              <section className={`md:col-start-1 md:row-start-2 2xl:col-start-2 2xl:row-start-1 ${rise(4).className}`} style={rise(4).style} onPointerLeave={endPreviewSoon}>
                 {/* the way into the archive list, there even when live_index.json doesn't load (the game's
                     スクールアイドルコネクト button is in MENU only: the user, 2026-12-22) */}
                 <div className="flex items-baseline justify-between gap-3">
@@ -408,7 +440,11 @@ export default function Home() {
                           <li key={l.archiveId ?? l.name} className="border-b border-line first:border-t xl:[&:nth-child(2)]:border-t 2xl:[&:nth-child(2)]:border-t-0">
                             <a
                               href={liveLink(l.viewer!.id)}
-                              onPointerEnter={() => matchMedia("(pointer: fine)").matches && setPreview(id)}
+                              onPointerEnter={() => {
+                                if (!matchMedia("(pointer: fine)").matches) return;
+                                window.clearTimeout(leaveTimer.current);
+                                setPreview(id);
+                              }}
                               onFocus={(e) => e.currentTarget.matches(":focus-visible") && setPreview(id)}
                               onBlur={() => setPreview(null)}
                               className="group flex items-center gap-3 py-2.5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-action"

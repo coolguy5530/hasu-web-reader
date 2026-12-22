@@ -180,6 +180,9 @@ export function MemberRow({ ids }: { ids: number[] }) {
   );
 }
 
+/** Whether the clip's moment is in this song (the ribbon and the setlist light the same one). */
+const isCurrent = (clip: HomeClip, s: HomeClip["setlist"][number]) => clip.t >= s.start && clip.t < s.end;
+
 /** The live's songs along its length, the one playing lit and the clip's moment marked. */
 function SetlistRibbon({ clip }: { clip: HomeClip }) {
   if (!clip.setlist.length || !(clip.duration > 0)) return null;
@@ -187,7 +190,7 @@ function SetlistRibbon({ clip }: { clip: HomeClip }) {
   return (
     <div className="relative mt-3 h-1.5 w-full bg-line" aria-hidden>
       {clip.setlist.map((s) => {
-        const current = clip.t >= s.start && clip.t < s.end;
+        const current = isCurrent(clip, s);
         return (
           <span
             key={`${s.start}`}
@@ -202,11 +205,65 @@ function SetlistRibbon({ clip }: { clip: HomeClip }) {
 }
 
 /**
- * The montage at the top of the page: one Fes×LIVE moment after another, each linking to the viewer at that second.
- * `preview` (a live the list is pointing at) holds the stage on that live's clip, looping.
+ * The live's songs in words (the ribbon's), the clip's song lit, each opening the viewer at its start: the list beside
+ * points the stage at a live, and this says what's in it (docs/ui.md, "The whole width").
  */
-export function ClipStage({ clips, preview, fallback }: { clips: HomeClip[]; preview: string | null; fallback: ReactNode }) {
+function SetlistList({ clip, rows }: { clip: HomeClip; rows: number }) {
+  return (
+    <section aria-label={`Setlist of ${clip.name}`} className="mt-4">
+      {/* no count: the songs with a title only (build_home_clips.py), where the concerts' "8 songs" counts every song
+          timeline (竜胆祭 has one without a title). The section's name says it for a screen reader */}
+      <p aria-hidden className="text-sm font-medium">
+        Setlist
+      </p>
+      {/* as tall as the longest setlist among the clips (rows of 29 px), so the moments under it don't jump as the
+          montage moves on, and the stuck column keeps its height */}
+      <ol className="mt-2 border-t border-line" style={{ minHeight: rows * 29 }}>
+        {clip.setlist.map((s, i) => {
+          const current = isCurrent(clip, s);
+          return (
+            // keyed by its start: a live can play a song twice (105期 竜胆祭 opens with Dream Believers in two timelines)
+            <li key={s.start} className="border-b border-line">
+              <a
+                href={liveLink(clip.live, s.start)}
+                aria-current={current ? "true" : undefined}
+                className="group relative flex h-7 items-center gap-3 pl-3 text-sm focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-action"
+              >
+                {/* the song the clip is from, as the ribbon lights it */}
+                {current && <span aria-hidden className="absolute inset-y-1.5 left-0 w-0.5 rounded-full bg-action-gradient" />}
+                <span className="w-5 shrink-0 text-xs tabular-nums text-muted">{String(i + 1).padStart(2, "0")}</span>
+                <span className="min-w-0 flex-1 truncate">
+                  <span className={`font-jp group-hover:underline group-hover:underline-offset-4 ${current ? "font-medium" : ""}`}>{s.ja}</span>
+                  {s.en !== s.ja && <span className="ml-2 text-xs text-muted">{s.en}</span>}
+                </span>
+                <span className="shrink-0 text-xs tabular-nums text-muted">{fmtClock(s.start, clip.duration)}</span>
+              </a>
+            </li>
+          );
+        })}
+      </ol>
+    </section>
+  );
+}
+
+/**
+ * The montage at the top of the page: one Fes×LIVE moment after another, each linking to the viewer at that second.
+ * `preview` (a live the list is pointing at) holds the stage on that live's clip, looping. From 1536 px, where the stage
+ * has a column of its own, the live's setlist and the moments as a row of posters follow it.
+ */
+export function ClipStage({ clips, preview, fallback, extras = false }: {
+  clips: HomeClip[];
+  preview: string | null;
+  fallback: ReactNode;
+  /** the setlist and the moments under the stage (Home.tsx: the three-column layout) */
+  extras?: boolean;
+}) {
   const [index, setIndex] = useState(0);
+  // the pointer or keyboard focus in the setlist or the moments: the clip holds (loops), so what's under them doesn't
+  // change to another live as they're aimed at, nor a focused link go away
+  const [pointerIn, setPointerIn] = useState(false);
+  const [focusIn, setFocusIn] = useState(false);
+  const rows = Math.max(0, ...clips.map((c) => c.setlist.length));
   // the counter is announced for the user's own moves, not each time the montage moves on by itself
   const [announce, setAnnounce] = useState(false);
   const held = preview ? clips.find((c) => c.live === preview) : undefined;
@@ -233,7 +290,7 @@ export function ClipStage({ clips, preview, fallback }: { clips: HomeClip[]; pre
         e.preventDefault();
       }}
     >
-      <ClipVideo media={clipMedia(clip)} loop={!!held || clips.length < 2} onEnded={() => step(1, false)} className="aspect-video w-full md:rounded-lg" frame>
+      <ClipVideo media={clipMedia(clip)} loop={!!held || clips.length < 2 || pointerIn || focusIn} onEnded={() => step(1, false)} className="aspect-video w-full md:rounded-lg" frame>
         <a href={clipLink(clip)} className="absolute inset-0 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-action">
           <span className="sr-only">
             Open {clip.name} at {time}
@@ -270,6 +327,39 @@ export function ClipStage({ clips, preview, fallback }: { clips: HomeClip[]; pre
           <MemberRow ids={clip.members} />
         </div>
         <SetlistRibbon clip={clip} />
+        {extras && (
+          <div
+            onPointerEnter={() => setPointerIn(true)}
+            onPointerLeave={() => setPointerIn(false)}
+            onFocus={() => setFocusIn(true)}
+            onBlur={(e) => !e.currentTarget.contains(e.relatedTarget as Node | null) && setFocusIn(false)}
+          >
+            {clip.setlist.length > 0 && <SetlistList clip={clip} rows={rows} />}
+            {clips.length > 1 && (
+              <ol aria-label="Moments" className="mt-4 grid grid-cols-8 gap-2">
+                {clips.map((c, i) => {
+                  const on = c.id === clip.id;
+                  return (
+                    <li key={c.id}>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAnnounce(true);
+                          setIndex(i);
+                        }}
+                        aria-label={c.song ? `${c.song.ja}, ${c.name}` : c.name}
+                        aria-current={on ? "true" : undefined}
+                        className={`block w-full overflow-hidden rounded-md outline-offset-2 transition hover:brightness-110 focus-visible:outline focus-visible:outline-2 focus-visible:outline-action ${on ? "outline outline-2 outline-action" : ""}`}
+                      >
+                        <img src={clipPoster(c)} alt="" loading="lazy" className="aspect-video w-full bg-surface object-cover light:bg-line" />
+                      </button>
+                    </li>
+                  );
+                })}
+              </ol>
+            )}
+          </div>
+        )}
       </div>
     </section>
   );
