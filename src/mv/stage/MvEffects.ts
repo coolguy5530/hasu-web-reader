@@ -37,7 +37,7 @@ import * as THREE from "three";
 import { GLTFLoader, type GLTFParser } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js";
 import { sampleSpan } from "../schedule";
-import { brightnessScale, stageLight } from "./MvEnvironment";
+import { brightnessScale, stageLight, unityWrap } from "./MvEnvironment";
 
 // ---------------------------------------------------------------- data
 
@@ -1306,17 +1306,18 @@ export async function loadMvEffects(base: string, signal?: AbortSignal): Promise
   const texLoader = new THREE.TextureLoader();
   const loadTexture = (spec: TextureSpec | undefined): Promise<THREE.Texture | null> => {
     if (!spec?.uri) return Promise.resolve(null);
-    const clampU = spec.sampler?.m_WrapU === 1;
-    const clampV = spec.sampler?.m_WrapV === 1;
-    const key = `${spec.uri}|${clampU}|${clampV}`;
+    // Unity's wrap modes (a quarter ring tiled 2 x 2 and mirrored is a whole ring: cir_07_rap, Lens flare_03)
+    const wrapS = unityWrap(spec.sampler?.m_WrapU);
+    const wrapT = unityWrap(spec.sampler?.m_WrapV);
+    const key = `${spec.uri}|${wrapS}|${wrapT}`;
     let p = textures.get(key);
     if (!p) {
       p = texLoader.loadAsync(`${base}/${spec.uri}`).then(
         (tex) => {
           tex.flipY = false;
           tex.colorSpace = THREE.NoColorSpace;
-          tex.wrapS = clampU ? THREE.ClampToEdgeWrapping : THREE.RepeatWrapping;
-          tex.wrapT = clampV ? THREE.ClampToEdgeWrapping : THREE.RepeatWrapping;
+          tex.wrapS = wrapS;
+          tex.wrapT = wrapT;
           return tex;
         },
         (e) => {

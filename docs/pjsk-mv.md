@@ -549,6 +549,14 @@ The MV camera rigs are prefabs in the app's own data, not the CDN: the XAPK's `U
   awaited every texture, the whole stage failed to load (the MV played on the empty floor). The exporters now make names
   unique without regard to case (`tex_SpotLight_2`), and the player leaves a texture that won't load out instead of the
   stage. Those two were the only cases in the 245 stages, effects and props (survey 2026-12-22).
+- **Wrap modes** (2026-12-22): the textures' own `m_TextureSettings` wrap (Unity's TextureWrapMode: 0 Repeat, 1 Clamp,
+  2 Mirror, 3 MirrorOnce, which WebGL lacks: drawn mirrored). The effects exporter wrote them from the start, but the
+  player only honoured Clamp, so Mirror drew as Repeat: 142 effect materials in 59 MVs tile a quarter of a shape 2 × 2
+  and mirror it into the whole (`star_kr_quat`, Polar Star's opening cross flare; the quarter rings `cir_07_rap` and
+  `rev_cir`; `Lens flare_03`), and repeated they came out as four copies of the quarter in a square, with streaks where
+  the tiles met. The stage exporter now writes them too, only where they aren't Repeat (`sampler`): in the stage,
+  decoration, camera decoration and override bundles 43 textures clamp (most of them light beams, `tex_beam`,
+  `tex_spotlight`) and one mirrors (ラズベリー＊モンスター's camera decoration `vinet`), of 3,899 (survey 2026-12-22).
 
 The stage's textures are WebP (quality 92 with libwebp's `exact`, which keeps the colour under transparent texels
 that bilinear filtering at cut-out edges samples; lossless for data textures: colour strips, alpha maps, masks), and
