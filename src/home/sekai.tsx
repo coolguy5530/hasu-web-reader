@@ -46,11 +46,12 @@ const jacket = (id: number) => assetUrl(`/assets/pjsk/jacket/${id}.webp`);
 const playHref = (id: number, vocal?: string | null, cast?: string | null) =>
   `${BASE}live.html?mv=${id}${vocal ? `&vocal=${encodeURIComponent(vocal)}` : ""}${cast ? `&cast=${cast}` : ""}`;
 /**
- * The costume picker, the MV player's (CastEditor.tsx's CostumePickerDialog), loaded on the first tap: it brings
- * three.js for its 3D preview, which isn't built here (no stage: it shows each costume's picture), so the tab stays light
+ * The costume picker with a 3D preview of each costume, built as the MV player builds its dancers (SekaiCostumePicker:
+ * the files it downloads are kept, and the player reads them from there), loaded on a cast member's first hover or tap
+ * (it brings three.js and the player's costume code)
  */
-const loadPicker = () => import("../live/CastEditor");
-const CostumePickerDialog = lazy(() => loadPicker().then((m) => ({ default: m.CostumePickerDialog })));
+const loadPicker = () => import("./SekaiCostumePicker");
+const CostumePickerDialog = lazy(loadPicker);
 /** For the search: the gacha list's fold, and katakana as hiragana (song titles mix them: ロキ, ろき) */
 const foldKana = (s: string) => fold(s).replace(/[ァ-ヶ]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0x60));
 
@@ -563,7 +564,6 @@ function SongPanel({ data, row, vocal: picked, onVocal, picks, onPick, onCastTok
               recorded={defaults[picking] ? [defaults[picking]!] : []}
               liveId=""
               catalog={catalog}
-              stage={null}
               words={MV_PICKER_WORDS}
               heads={false}
               onChange={(o) => onPick(id, picking, o.costume && o.costume !== defaults[picking] ? o.costume : null)}

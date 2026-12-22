@@ -243,10 +243,15 @@ versions (from its `mv.json`; one picked is passed as `&vocal=`, from Play or th
 `publishedAt` runs ahead of today for scheduled songs and is 2019-06-10, before the game's launch, for 17 launch songs
 (2026-12-21), though the Newest sort still goes by it, as the game's release-date sort does. The panel's row of members is the cast the player would start with for the chosen vocal (`cast.ts`'s
 `defaultCast`, each member with the MV's own dancer she stands in for); tapping one opens the player's costume picker
-(`CostumePickerDialog`, no stage, so each costume's picture and no 3D preview; no Head & hair tab, which an MV position
-can't carry), and the picks go to the player as its `&cast=` link, so a swap costs no model downloads before Play (the
-user, 2026-12-21). The picker's module brings three.js and loads on the first hover or tap; the cast row itself uses only
-`castLetters.ts`, `costumeCatalog.ts` and `cast.ts`, which don't import it. Picking the chosen jacket again plays it, as
+(`CostumePickerDialog`; no Head & hair tab, which an MV position can't carry) with a 3D preview of each costume, and the
+picks go to the player as its `&cast=` link (the user, 2026-12-21: a still picture first, then "actually render the
+costume … cache it for when the user goes into the video"). `SekaiCostumePicker.tsx` gives the picker a renderer of its own
+(one WebGL context for the page's life) and builds each costume with the player's `loadHasuPerformer`, so the files are
+the player's own versioned URLs: the front page keeps copies of them (`assetCache.ts`, `installRemoteAssets(true)`), and
+the MV page reads them from there. Checked 2026-12-21 against a local stand-in for the bucket (`.inspect-tmp/sekai-musicselect/cachecheck2.mjs`):
+after a swap on the tab, the MV page fetched only the other four dancers' costumes, not the one looked at. The picker's
+module (three.js, the costume code) loads on the first hover or tap; the cast row itself uses only `castLetters.ts`,
+`costumeCatalog.ts` and `cast.ts`. Picking the chosen jacket again plays it, as
 in the game; on screens under 1024 px the panel opens as a sheet. Left out: levels, clear marks and the 3D / 2D labels
 (every MV here is 3D), and the game's light page (the site's own theme stays). Titles show under the jackets (the game's
 grid has none; English titles help find a song).
