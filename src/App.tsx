@@ -48,6 +48,7 @@ import { CreditsPanel } from "./components/CreditsPanel";
 import { BookmarksPanel } from "./components/BookmarksPanel";
 import { StorySelector } from "./components/StorySelector";
 import { UpNextCard } from "./components/UpNext";
+import { useMedia } from "./useMedia";
 import { liveTarget, loadStoryIndex, loadStoryLives, nextItem, targetAttrs, type StoryLive } from "./storyTimeline";
 import type { StoryIndex } from "./types/storyIndex";
 import { CastPanel, CastStrip } from "./components/CastStrip";
@@ -1530,6 +1531,8 @@ export default function App() {
     openPart(upNext.part.scriptId, true);
     return true;
   };
+  // a short stage (a phone either way up) outside full screen: Up next as one compact row
+  const shortStage = useMedia("(max-width: 639px), (max-height: 500px)");
   const upNextCard = (className: string, compact = false) =>
     upNext && (
       <UpNextCard
@@ -2264,7 +2267,7 @@ export default function App() {
                   role="status"
                   aria-live="polite"
                   // phones: under the button row (it's as wide as the stage there)
-                  className="pointer-events-none absolute top-[3.75rem] sm:top-3 left-1/2 -translate-x-1/2 z-30 rounded-full bg-black/55 border border-white/20 backdrop-blur-md px-3.5 py-1 text-[13px] font-medium text-[#f1f3f4] shadow-lg whitespace-nowrap"
+                  className="pointer-events-none absolute top-[3.75rem] sm:top-3 left-1/2 -translate-x-1/2 z-40 rounded-full bg-black/55 border border-white/20 backdrop-blur-md px-3.5 py-1 text-[13px] font-medium text-[#f1f3f4] shadow-lg whitespace-nowrap"
                 >
                   {visibleStatusPill}
                 </div>
@@ -2721,12 +2724,12 @@ export default function App() {
                   upNextCard(
                     "absolute z-30 max-w-[min(22rem,calc(100%-1.5rem))] flex left-[max(0.75rem,env(safe-area-inset-left))] top-[calc(max(0.75rem,env(safe-area-inset-top))+3.25rem)]"
                   )
+                ) : shortStage ? (
+                  // a phone's short stage (either way up): one compact row, so the picture stays visible; under the
+                  // buttons' tap areas, and under the loading pill (z-40)
+                  upNextCard("absolute z-30 flex left-3 right-3 top-14 max-w-[26rem]", true)
                 ) : (
-                  <>
-                    {/* a phone's short stage: one compact row, so the picture stays visible */}
-                    {upNextCard("absolute z-30 flex sm:hidden left-3 right-3 top-[3.25rem]", true)}
-                    {upNextCard("absolute z-30 max-w-[min(22rem,calc(100%-1.5rem))] hidden sm:flex left-4 top-14")}
-                  </>
+                  upNextCard("absolute z-30 max-w-[min(22rem,calc(100%-1.5rem))] flex left-3 sm:left-4 top-14")
                 ))}
 
               {/* Frameless Text-Stroke Bilingual Subtitle Overlay on Stage (exact pjsk.cleista.cc container-query scaling) */}
@@ -3457,6 +3460,12 @@ export default function App() {
                       so the reader can step on either way; else the catalog's next part */}
                   {(upNext?.kind === "live" || footerNext) && (
                     <div className="ml-auto flex flex-wrap justify-end gap-3">
+                      {/* a live streamed in between that can't be watched: said here too (the compact Up next has no room) */}
+                      {!!upNextFound?.passed.length && (
+                        <div className="basis-full text-right text-[11px] text-slate-400">
+                          After {upNextFound.passed.map((l) => l.name).join(", ")} (not in the 3D viewer)
+                        </div>
+                      )}
                       {upNext?.kind === "live" && (
                         <a
                           {...targetAttrs(liveTarget(upNext.live)!)}
