@@ -296,6 +296,8 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
   const clockRef = useRef<PlaybackClock | null>(null);
   const [silent, setSilent] = useState<string | null>(null);
   const stageRef = useRef<LiveStage | null>(null);
+  /** A loaded cover still hides the stage: the render loop draws nothing under it. */
+  const coveredRef = useRef(false);
   const storeRef = useRef<ChunkStore | null>(null);
 
   const [index, setIndex] = useState<LiveIndex | null>(null);
@@ -1192,7 +1194,9 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
         // render on demand: while paused with nothing changed (time, camera, settings, a load
         // finishing) the update and render are skipped; the cap only paces frames that change
         // offline MP4 export (videoExport.ts) owns the stage until it finishes
-        if (!clipRenderRef.current && stage.needsUpdate(t) && (!fpsCap || now - lastDraw >= interval - 1)) {
+        // a loaded cover still hides the stage (On air view with members): its chunks keep prefetching
+        // (needsUpdate) but nothing is drawn under it; the next frame after it lifts draws the current time
+        if (!clipRenderRef.current && stage.needsUpdate(t) && !coveredRef.current && (!fpsCap || now - lastDraw >= interval - 1)) {
           lastDraw = fpsCap && now - lastDraw < 2 * interval ? lastDraw + interval : now;
           stage.playback.playing = !clock.paused;
           stage.playback.rate = clock.rate;
@@ -1842,10 +1846,10 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     return name;
   }, [index, time, audioOnly, onAir]);
   const subCues = useMemo(() => (subs && subMode !== "off" ? activeCues(subs.cues, time, MAX_SUB_CUES, subs.maxDur) : []), [subs, subMode, time]);
-  // a loaded cover hides a stream's stage (On air view with members): the stage stops drawing under it
+  // a loaded cover hides a stream's stage (On air view with members): the render loop skips drawing under it
   const [coverShown, setCoverShown] = useState("");
   useEffect(() => {
-    stageRef.current?.setCovered(!audioOnly && !!currentCover && coverShown === currentCover);
+    coveredRef.current = !audioOnly && !!currentCover && coverShown === currentCover;
   }, [audioOnly, currentCover, coverShown]);
 
   if (error) {

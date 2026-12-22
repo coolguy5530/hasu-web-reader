@@ -543,7 +543,7 @@ streams too (below).
   members shows them only in the On air view, as the broadcast replaced the 3D view with them there (stand-by
   cards during outfit changes and breaks, slides of past lives; the user's call, 2026-12-22, #395), and keeps the
   room in the free views; a cover whose file is missing is hidden there, leaving the stage, and while a loaded one
-  is up the stage stops drawing under it (`LiveStage.setCovered`). The rule follows the On air view, so the two
+  is up the render loop draws nothing under it (chunks keep prefetching). The rule follows the On air view, so the two
   Fes×LIVEs that name covers (fes-20231228, fes-20240131: the waiting card for the first 61 s and the ending card,
   plus stills at 2458–2640 s in fes-20240131) show them there too. Exports and screenshots read the canvas and
   don't include a cover (#400). A data audit of all
