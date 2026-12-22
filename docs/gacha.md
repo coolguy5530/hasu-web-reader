@@ -644,6 +644,13 @@ card art.
 exported 2026-12-18 from the CRI banks (`data-inspect/raw-cri`) as export_voices / export_bgm do:
 - The BGMs, looped at their waves' loop points: `bgm_gacha_home_0001` on the top screen, `bgm_gacha_start_0001` for the
   animation, `bgm_gacha_result_0001` on the result (`BgmPlayManager.PlayGacha*`, always with 1).
+  The game, an app, starts its BGM with the screen; a browser plays sound only after a tap, unless it allows autoplay. So
+  `sound.ts` (`autoStart`, since 2026-12-21) makes the audio context as the page opens and starts the BGM if the browser
+  lets it run (measured in Chrome: arriving by a click on the site, e.g. the front page's gacha button, or a browser that
+  allows autoplay: the BGM about 1.5 s after load with no tap); otherwise the BGM is downloaded and decoded already and
+  starts, from its beginning, at the first tap, click or key anywhere on the page (decoding it took about 0.1 s after its
+  download; the "couple of seconds" before it was the wait for a tap, not silence in the files: the gacha's three BGMs
+  are at about −17 dB from their first quarter second; the shop's home BGMs open with 0.3–1.1 s of their own silence).
 - A banner's own animation BGM (added 2026-12-19, from a tester's "the BGP ones had a different song"): six banners set
   `GachaSeriesRecord.GachaStartBgm` (the index's `startBgm`), and `InitializeGachaAnimation` (0x4BE5090) then preloads
   `bgm_gacha_start_<id:D7>.acb` and passes that cue to `PlayGachaStart`, which plays it if `SoundManager.IsExistCue`
