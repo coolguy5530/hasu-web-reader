@@ -254,16 +254,43 @@ def mesh_off(m: dict) -> dict[str, list[list[float]]]:
     return out
 
 
+REFLECTION_OFF_TRACK = re.compile(r"^Character(\d+)_ReflectionOff(_insert)?$")
+
+
+def reflection_off(m: dict) -> dict[str, list[list[float]]]:
+    """mv.json `reflectionOff`: per track key (as meshOff's), the [start, end] spans the dancer's floor reflection isn't
+    drawn (a CharacterReflectionOffTrack, bound by its name, Character{n}_ReflectionOff(_insert): CharacterModel
+    .SetReflectionOff sets _CharacterReflectionOff, which zeroes her mirrored pass's positions), and under `all` the
+    spans no reflection is drawn (CharacterReflectionOffAllTrack, ReflectionOff_All: SetIsHidingAll, the mirrored
+    passes not queued). 128 + 93 tracks in the MVs (2026-12-22)."""
+    out: dict[str, list[list[float]]] = {}
+    for t in m["tracks"]["character"]:
+        if t["muted"]:
+            continue
+        if t["type"] == "CharacterReflectionOffAllTrack":
+            key = "all"
+        elif t["type"] == "CharacterReflectionOffTrack" and (g := REFLECTION_OFF_TRACK.match(t["name"])):
+            key = g.group(1) + (g.group(2) or "")
+        else:
+            continue
+        spans = out.setdefault(key, [])
+        spans += [[round(c["start"], 4), round(c["start"] + c["duration"], 4)] for c in t["clips"] if c["duration"] > 0]
+        spans.sort()
+    return out
+
+
 def dancer_tracks(m: dict, insert: bool) -> list[dict]:
     """mv.json `tracks` (Character<n>) or `insertTracks` (Character<n>_insert, the insert copies'): each track's dances or
     faces. The copies' are apart so a player that doesn't know them (before 2026-12-22) can't take them for a position's."""
     tracks = []
     for t in m["tracks"]["character"]:
         g = CHAR_TRACK.match(t["name"])
-        clips = [c for c in t["clips"] if c["clip"] and (c["clip"].startswith("motion_") or c["clip"].startswith("face_"))]
+        # (the export's lists: its faces are the blend shape clips, CRASH THE PARTY's facial_* too)
+        motion, face = set(m["clips"]["motion"]), set(m["clips"]["face"])
+        clips = [c for c in t["clips"] if c["clip"] in motion or c["clip"] in face]
         if not g or not clips or t["muted"] or bool(g.group(2)) != insert:
             continue
-        kinds = {c["clip"].split("_")[0] for c in clips}
+        kinds = {"motion" if c["clip"] in motion else "face" for c in clips}
         tracks.append({
             "position": int(g.group(1)), "variant": (g.group(3) or "").lower() or None,
             "kind": "motion" if kinds == {"motion"} else "face" if kinds == {"face"} else "mixed",
@@ -321,7 +348,7 @@ def positions(data: dict) -> list[dict]:
 def characters(m: dict, bundles: Path | None) -> dict:
     """mv.json's dancer parts, from the export (--characters-only rewrites just these)."""
     return {"positions": positions(m["musicVideoData"]), "tracks": dancer_tracks(m, False),
-            "insertTracks": dancer_tracks(m, True), "meshOff": mesh_off(m), "overrides": overrides(m, bundles)}
+            "insertTracks": dancer_tracks(m, True), "meshOff": mesh_off(m), "reflectionOff": reflection_off(m), "overrides": overrides(m, bundles)}
 
 
 def package(src: Path, dest: Path, vocals: Vocals, bundles: Path = DEFAULT_BUNDLES, master: Path = DEFAULT_MASTER) -> dict:
@@ -391,12 +418,13 @@ def package(src: Path, dest: Path, vocals: Vocals, bundles: Path = DEFAULT_BUNDL
     dancers = characters(m, bundles)
     tracks = dancers["tracks"]
 
-    def track_of(rig: str, prefix: str) -> list[dict]:
+    def track_of(rig: str, names: set[str]) -> list[dict]:
         return [{k: c[k] for k in ("clip", "start", "clipIn", "timeScale", "duration", "pre", "post")}
                 for t in m["tracks"]["camera"] if t["name"] == rig and not t["muted"]
-                for c in t["clips"] if c["clip"] in cameras and c["clip"].startswith(prefix)]
-    cam_track = track_of("MainCamera", "main_camera_")
-    sub_track = track_of("SubCamera", "sub_camera_")
+                for c in t["clips"] if c["clip"] in cameras and c["clip"] in names]
+    cam_track = track_of("MainCamera", set(m["clips"]["camera"]))
+    # (the export's: the SubCamera track's Transform clip, whatever its name)
+    sub_track = track_of("SubCamera", set(m["clips"].get("subCamera", [])))
     data = m["musicVideoData"]
     ends = [c["start"] + c["duration"] for t in tracks for c in t["clips"]] + [c["start"] + c["duration"] for c in cam_track]
     cut = data.get("cutinInfo") or {}
@@ -411,6 +439,7 @@ def package(src: Path, dest: Path, vocals: Vocals, bundles: Path = DEFAULT_BUNDL
         "tracks": tracks,
         "insertTracks": dancers["insertTracks"],
         "meshOff": dancers["meshOff"],
+        "reflectionOff": dancers["reflectionOff"],
         "overrides": dancers["overrides"],
         "cutins": cut_ins(m["id"], bundles, src.parent, master),
         "camera": {"track": cam_track, "subTrack": sub_track, "clips": cameras, "subTarget": sub_target(data)},
@@ -457,7 +486,9 @@ def main() -> None:
             if a.mesh_off_only:
                 f = a.out / mv / "mv.json"
                 out = json.loads(f.read_text(encoding="utf-8"))
-                out["meshOff"] = mesh_off(json.loads((a.export / mv / "mv.json").read_text()))
+                exp = json.loads((a.export / mv / "mv.json").read_text())
+                out["meshOff"] = mesh_off(exp)
+                out["reflectionOff"] = reflection_off(exp)
                 f.write_text(json.dumps(out, ensure_ascii=False, separators=(",", ":")))
                 print(f"[{mv}] {n}/{len(ids)} meshOff: {sum(map(len, out['meshOff'].values()))} spans", flush=True)
                 continue

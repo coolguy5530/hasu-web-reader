@@ -426,8 +426,9 @@ The exporter writes `pjsk/mv/<id>/stage/` in the shape pjsk-hasu's stage player 
   `imageType` is an int field: its constant and dense curves hold the int's bits, so until 2026-12-21 it read as ~0
   and most screens showed the main camera's picture (live feeds and ghost copies of the dancers in 0160, 0169, 0178,
   0213, 0225, 0253, 0195, 0174, 0141, 0036, 0489) where the official videos show the MV's own artwork. A monitor set to
-  the sub camera in an MV without a sub camera clip (0070, 0071) shows the main camera's picture (ours, a stand-in: the
-  official shows a close-up we haven't traced).
+  the sub camera in an MV without a sub camera clip shows the main camera's picture (ours, a stand-in). (0070 and 0071,
+  once listed here, have one: `sub_Camera_0070` / `_0071`, missed by a case-sensitive name match until 2026-12-22;
+  "Clips picked by what they drive".)
 - **The sub camera's picture** (`MvStage.renderSubFeed`): while a monitor shows it on screen (`wantsSubFeed`), the sub
   camera renders into the game's target at its clip's own FOV, before the main pass, and holds
   its last frame while it's off, with the rig prefab's clear colour and near / far planes ("The game's camera rigs").
@@ -583,6 +584,72 @@ The MV camera rigs are prefabs in the app's own data, not the CDN: the XAPK's `U
 - The same pack holds the MV post shaders (`Hidden/Sekai/V2/UberPost`, `Hidden/SekaiRP/PostEffect/BloomLegacy`,
   `Sekai/Live/MeshFlarePara`, `Hidden/CP/PostEffect/DepthOfField`, `Hidden/Sekai/PostEffect/DownSample-Prefilter`);
   the base APK's `globalgamemanagers.assets` has URP's stock UberPost and `Hidden/AfterPostProcess/FadeOutBlend`.
+
+## The field-by-field audit (2026-12-22)
+
+Mirror wrap modes had been exported but drawn as Repeat for three days, unnoticed: the player came from pjsk-hasu,
+which read Cleista's exports, and nothing checked that every value our data holds is handled. So every key path of
+the five exports, with its values across the 245 MVs, was listed (`.inspect-tmp/mv-audit/inventory.py`) and checked
+against the code that reads it, both ways: values the player mishandles, and Unity settings the exporters never write.
+Fixed from it, in this order (each from the game's programs or code, checked against the official videos):
+
+- **Fog and the show's dimming** (`SekaiGlobalSettings`, 212 MVs; `LIGHT_FIELDS`). Its `Update` (RVA 0x56176B8) sets
+  `_SekaiFogColor`, `_SekaiFogFactor` = (end / (end − start), 1 / (end − start)) when start < end, else (1, 0), and the
+  all-light intensity each frame; the defaults (constructor, `ResetFog`) are no fog and 1. The programs fog by
+  saturate(x − y · depth) per vertex (depth = (clip z + near) / (near + far) · far; we take the view depth, the same less
+  the near plane) and mix toward the fog by (1 − that) × the fog colour's alpha (up to 1.2) after the light, before the
+  brightness target. Toward the fog colour: the lit stage, ColorMap, smoke, monitor and penlight shaders and the
+  characters' and props' toon passes; toward fog colour × alpha × max(r, g, b) (a glow fades out rather than going
+  grey): every other effect and stage shader; the particle Uber / Mesh shaders only with `APPLY_FOG`; camera props
+  never (`fogKind`). The exporter files the track under `GlobalSettings` whatever it's called (one MV names it
+  `SekaiGlobalSettings`). 168 MVs reach visible fog (シャルル: grey from 5–10 m to 30–60 m; チルドレンレコード's orange haze).
+- **Foreground blur** (211 MVs): `disableForeBokeh` is a bool the tracks hold false throughout; the player had taken
+  "the track has a value" for true.
+- **Floor reflections** (177 MVs' LightMap-Reflection floors). From the renderer data and code
+  (`.inspect-tmp/mv-reflection/`): the character shaders' `Reflection` pass (LightMode `SekaiReflection`, the `Opaque
+  Reflection` feature after the opaque characters) draws body, face and hair again with world y mirrored about 0 in the
+  vertex program (normals and light unmirrored), Cull Front, opaque; the floor (queue 2999, SrcAlpha / OneMinusSrcAlpha,
+  ZWrite) is drawn over it later with alpha = `_SubTex.a` (third UV set × `_SubTex_ST`), no stencil. Ours: hasuPerformer's
+  `reflectionOf` (a mirror copy per toon mesh sharing her geometry, skeleton, weights and uniforms, its clip position ×
+  P·V·S·V⁻¹·P⁻¹ before the fog), the floor's alpha from `_SubTex` (`alphaMap`, channel 2). `CharacterReflectionOffTrack`
+  (`Character{n}_ReflectionOff(_insert)`, 128) and `CharacterReflectionOffAllTrack` (`ReflectionOff_All`, 93) as mv.json
+  `reflectionOff` spans. Not yet: the planar variant (`stageInfo.enablePlanarReflection`, 10 MVs: a mirrored camera's
+  texture on the floor, masked by stencil; the dancers' mirrored pass is skipped there, so ours draws none and the floor
+  stays opaque), and leaving out accessories / eyelashes / highlights (a Hasu costume isn't split that way).
+- **Effect light and keywords.** Every Default, Brightness, Particle and Specular effect program multiplies glow ×
+  all-light into rgba (the player had it on the Brightness shaders' rgb only); the stage's Default / Particle / camera-prop
+  Add materials likewise, Stage/Texture and Stage/ColorMap rgb × all-light. The exporters now write each material's
+  `keywords` (`m_ValidKeywords`), which Particle/Uber-Transparent and -Brightness switch on: `BRIGHTNESS` (colour ×
+  `_Intensity` × .5 into the bloom target, 162 materials), `SOFT` (the floor fade saturate(world y · `_Soft.w` +
+  `_Soft.z`), on rgb when `_BlendMode` is 1, else alpha; Soft-Transparent the same), `COLORMAP` (the vertex colour
+  looked up in `_ColorTex` at the particle colour's red and green, × `_Color`) and `APPLY_FOG`. Uber-Brightness
+  premultiplies alpha, as Brightness/Add.
+- **Post tracks whose type isn't a field index** (`export_pjsk_mv_post.py`). `PostEffectTrackBase.m_ParamType` names one
+  of a clip's fields for most classes, but not for three (7.2.0 dump): IncidentLight's is which of three lights
+  (`IncidentLightOrder`) and ChromaticAberration's a mode (FullScreen: `_offsetRGB`; Lateral: `_scaleRGB`), each driving
+  all its fields; ScreenDistortion's Texture type covers `useNoiseTexture`, `noiseTexture`, `noiseTextureScale` and
+  `noiseUVScrollSpeed`. Read as indices, the incident light lost its colour and length (it never drew, 76 MVs), the
+  fringe kept one channel's offset, and the noise distortion went to the neutral grey. Now all fields, the type as
+  `paramType`, the noise textures as `distortionTextures` (9 MVs). The player draws one incident light: no MV has two
+  orders at once (DRD's only one is Order_3; 2026-12-22).
+- **Clips picked by what they drive.** The game binds the camera timeline's tracks by name (`CameraNodeBase.BindTimeline`:
+  each `PlayableBinding.streamName` looked up in `TimelineBindingObject`, which `SetupSubCameraObject` fills with the sub
+  camera's own name), so the sub camera's clip is the Transform clip on the `SubCamera` track: 22 MVs name it
+  `sub_Camera_*`, 告白 and 星に一番近い場所 `Sub_camera_*`, ヴィラン another MV's number; ハッピーシンセサイザ's sits on
+  "Animation Track", which the game never binds, and 失敗作少女's and ロストアンブレラ's on no track. (The old prefix match
+  had also taken the `sub_camera_adjustment_*` clips, which drive the CameraAdjustment component, for camera clips in 6
+  MVs.) Faces are the clips animating the `Face` mesh's blend shapes (customType 20): CRASH THE PARTY's are `facial_*`.
+  Clip names are typed by hand and drift (`sub_Camera_` common until 2025, `CharacterEye_` → `eye_` / `eyeLight_`).
+  `pjsk_mv_export.py --sample-only` re-samples cameras and faces without re-baking the dances.
+- **Int curves in binding order.** Unity 2022's streamed discrete (int) curves come right after the streamed float
+  curves, before the dense and constant ones (`isIntCurve` on their bindings); `curve_channels` and
+  `unity_assets.decode_clip` had put them last, so every constant channel after them was read off by their count:
+  9 MVs' monitor `imageType` held float bits, 15 MVs' CameraAdjustment targets NaNs or 1.0's bits.
+
+Still open from the audit: `docs/followups.md` ("MV field audit", #398). `scripts/check_mv_coverage.py` keeps it from
+happening again: for the enum-like fields (shaders, keywords, wrap modes, light and stage track properties, post
+classes, prefab types, clip extrapolation) it lists every value present as handled, a known gap, or NEW, failing on
+NEW, and adds up the exporters' report notes across all MVs (a field dropped in 213 MVs shows as one line).
 
 ## Textures (2026-12-19)
 

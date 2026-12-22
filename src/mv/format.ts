@@ -92,6 +92,9 @@ export interface MvJson {
   /** per track key ("n" Character<n>, "n_insert" Character<n>_insert), the [start, end] spans the dancer it drives isn't
    * drawn (the CharacterMeshOffTracks; files packaged before 2026-12-21 lack it) */
   meshOff?: Record<string, [number, number][]>;
+  /** as meshOff, the spans the dancer's floor reflection isn't drawn (CharacterReflectionOffTracks), and under `all`
+   * the spans none is (CharacterReflectionOffAllTrack; files packaged before 2026-12-22 lack it) */
+  reflectionOff?: Record<string, [number, number][]>;
   /** when the MV's cut-ins play, by start (pjsk_mv_package.py's cut_ins; files packaged before 2026-12-21 lack it) */
   cutins?: MvCutIn[];
   /**

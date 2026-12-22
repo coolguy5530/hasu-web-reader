@@ -31,7 +31,7 @@ import { bindObjectSpace, objectSpaceOf, toonGlobals } from "../engine/gameToonM
 import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js";
 import { EYE_VERT, UBER_EYE_VERT } from "../engine/shaders/uberToonGame";
 
-import { stageLight, type CharacterLight } from "./stage/MvEnvironment";
+import { FOG_GLSL, stageLight, type CharacterLight } from "./stage/MvEnvironment";
 
 const loader = new GLTFLoader().setKTX2Loader(costumeKtx2Loader());
 
@@ -74,6 +74,13 @@ export interface HasuPerformer {
    * rotation in the model's space, to turn the eyes about the head's own up and right axes
    */
   eyes: { bone: THREE.Object3D; rest: THREE.Quaternion; frame: THREE.Quaternion }[];
+  /**
+   * Her floor reflection (reflectionOf), outside `model` (a clone's rest poses go by traversal order): the stage adds
+   * it beside her and turns it on with syncReflection each frame.
+   */
+  reflection: THREE.Group;
+  /** the reflection drawn where she is and her meshes are, if `on` */
+  syncReflection(on: boolean): void;
   /** run after the body is posed: helper bones, face rig, and secondary hair/skirt cloth physics */
   afterPose(t?: number, clothOn?: boolean, extraColliders?: readonly ExternalCapsuleCollider[]): void;
   /**
@@ -111,6 +118,8 @@ uniform float sekaiRimOn, sekaiRimRange, sekaiRimInfluence, sekaiRimUseShadow, s
 uniform vec4 sekaiRimColor, sekaiShadowRimColor, sekaiOutlineColor;
 uniform vec3 sekaiRimDir;
 uniform float sekaiBright, sekaiRimEmission;
+uniform vec4 sekaiFogColor;
+varying float vSekaiFog;
 #ifdef SEKAI_RIM
 varying vec3 vSekaiPos, vSekaiNormal;
 float sekaiSmooth01(float x) { x = clamp(x, 0.0, 1.0); return x * x * (3.0 - 2.0 * x); }
@@ -155,6 +164,8 @@ void main() {
 #ifdef SEKAI_OUTLINE
   if (sekaiOutlineOn > 0.5) c = sekaiOutlineColor.rgb * sekaiOutlineColor.a * (1.0 - sekaiOutlineBlending) + c * sekaiOutlineBlending;
 #endif
+  // the stage's fog (SekaiGlobalSettings; PJSK's toon base and outline passes fog toward its colour)
+  ${FOG_GLSL.fragment("plain", "c", "1.0")}
   gl_FragColor.rgb = c;
 }
 `;
@@ -174,6 +185,7 @@ function lightToonProgram(mat: THREE.ShaderMaterial, outline: boolean) {
       "#include <skinning_vertex>\n  vSekaiPos = (modelMatrix * vec4(transformed, 1.0)).xyz;\n  vSekaiNormal = normalize(mat3(modelMatrix) * objectNormal);",
     );
   }
+  mat.vertexShader = FOG_GLSL.vertexDecl + mat.vertexShader.replace(/}\s*$/, `  ${FOG_GLSL.vertex}\n}`);
   const defines = rim ? "#define SEKAI_RIM\n" : outline ? "#define SEKAI_OUTLINE\n" : "";
   mat.fragmentShader = defines + mat.fragmentShader.replace(/void main\(\)\s*\{/, "void hasuMain() {") + CHARACTER_LIGHT;
 }
@@ -194,6 +206,83 @@ function blackInBrightPass(mat: THREE.Material) {
   };
   mat.customProgramCacheKey = () => `${key()}-sekai-bright-black`;
   mat.needsUpdate = true;
+}
+
+/** the mirrored draws' clip-space mirror for the camera drawing them: P·V·S·V⁻¹·P⁻¹ (S: world y → −y), set before each */
+const MIRROR = { value: new THREE.Matrix4() };
+const FLIP_Y = new THREE.Matrix4().makeScale(1, -1, 1);
+const MIRROR_SIDE = { [THREE.FrontSide]: THREE.BackSide, [THREE.BackSide]: THREE.FrontSide, [THREE.DoubleSide]: THREE.DoubleSide };
+
+/**
+ * A dancer's floor reflection as PJSK draws it (2026-12-22; docs/pjsk-mv.md, "Floor reflections"): its character
+ * shaders' Reflection pass draws every body, face and hair mesh again in the opaque phase, after the characters, its
+ * vertices mirrored about world y = 0 in the vertex program (so the light and normals stay hers), Cull Front; the stage's
+ * LightMap-Reflection floors are drawn over it later, see-through by their _SubTex alpha. Here: each toon mesh but the
+ * outlines again, with her own geometry, skeleton, blend-shape weights and uniforms, its clip position mirrored (MIRROR)
+ * before the fog, the other faces culled. (PJSK also leaves out accessories, eyelashes and eye highlights; a Hasu
+ * costume's parts aren't split that way, so all of them.)
+ */
+function reflectionOf(model: THREE.Object3D): { group: THREE.Group; pairs: [THREE.Mesh, THREE.Mesh][]; materials: THREE.Material[] } {
+  const group = new THREE.Group();
+  group.name = "reflection";
+  const pairs: [THREE.Mesh, THREE.Mesh][] = [];
+  const materials: THREE.Material[] = [];
+  model.traverse((o) => {
+    const src = o as THREE.Mesh;
+    if (!src.isMesh || o.userData.toonOutlineOf) return;
+    const list = materialsOf(src) as THREE.ShaderMaterial[];
+    if (!list.length || !list.every((m) => m.isShaderMaterial && m.fragmentShader.includes("hasuMain"))) return;
+    const mirrored = list.map((sm) => {
+      const mm = sm.clone();
+      // (her uniforms themselves: the light, fog and textures she's set to, and the mirror)
+      sm.uniforms.sekaiMirror = MIRROR;
+      mm.uniforms = sm.uniforms;
+      mm.onBeforeCompile = sm.onBeforeCompile;
+      const key = sm.customProgramCacheKey.bind(sm);
+      mm.customProgramCacheKey = () => `${key()}-mirror`;
+      const fog = sm.vertexShader.includes(FOG_GLSL.vertex);
+      mm.vertexShader = "uniform mat4 sekaiMirror;\n" + (fog
+        ? sm.vertexShader.replace(FOG_GLSL.vertex, `gl_Position = sekaiMirror * gl_Position;\n  ${FOG_GLSL.vertex}`)
+        : sm.vertexShader.replace(/}\s*$/, "  gl_Position = sekaiMirror * gl_Position;\n}"));
+      mm.side = MIRROR_SIDE[sm.side];
+      materials.push(mm);
+      return mm;
+    });
+    const material = Array.isArray(src.material) ? mirrored : mirrored[0];
+    const skinned = (src as THREE.SkinnedMesh).isSkinnedMesh;
+    let copy: THREE.Mesh;
+    if (skinned) {
+      // at the scene's origin, bound like hers: her bones place it
+      const s = src as THREE.SkinnedMesh;
+      const c = new THREE.SkinnedMesh(s.geometry, material);
+      c.bind(s.skeleton, s.bindMatrix);
+      copy = c;
+    } else {
+      copy = new THREE.Mesh(src.geometry, material);
+      copy.matrixAutoUpdate = copy.matrixWorldAutoUpdate = false;
+    }
+    copy.morphTargetInfluences = src.morphTargetInfluences;
+    copy.morphTargetDictionary = src.morphTargetDictionary;
+    copy.frustumCulled = false; // (below the floor, where her bounds aren't)
+    copy.renderOrder = src.renderOrder;
+    copy.onBeforeRender = (_r, _scene, camera) => {
+      MIRROR.value.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse).multiply(FLIP_Y)
+        .multiply(camera.matrixWorld).multiply(camera.projectionMatrixInverse);
+      if (!skinned) copy.matrixWorld.copy(src.matrixWorld);
+    };
+    group.add(copy);
+    pairs.push([src, copy]);
+  });
+  return { group, pairs, materials };
+}
+
+/** whether an object and every parent up to `root` is visible */
+function shownUnder(o: THREE.Object3D, root: THREE.Object3D): boolean {
+  for (let n: THREE.Object3D | null = o; n; n = n.parent) {
+    if (!n.visible) return false;
+    if (n === root) return true;
+  }
+  return false;
 }
 
 function texturesOf(mat: THREE.Material, out: Set<THREE.Texture>) {
@@ -237,6 +326,8 @@ function finishPerformer(
     sekaiOutlineBlending: { value: 1 }, sekaiRimEmission: { value: 1 },
     // the stage's bright-pass switch (MvPost), shared with its materials
     sekaiBright: stageLight.sekaiBright,
+    sekaiFogColor: stageLight.sekaiFogColor,
+    sekaiFogFactor: stageLight.sekaiFogFactor,
   };
   model.traverse((o) => {
     if (!(o as THREE.Mesh).isMesh) return;
@@ -250,11 +341,18 @@ function finishPerformer(
       Object.assign(sm.uniforms, light);
     }
   });
+  const reflection = reflectionOf(model);
   let disposed = false;
   let lastClothT = NaN;
   return {
     costume,
     model,
+    reflection: reflection.group,
+    syncReflection(on: boolean) {
+      reflection.group.visible = on && model.visible && !!model.parent;
+      if (!reflection.group.visible) return;
+      for (const [src, copy] of reflection.pairs) copy.visible = shownUnder(src, model);
+    },
     avatar,
     prefix,
     face: faceJson ? new FaceRig(faceJson, model) : null,
@@ -321,6 +419,8 @@ function finishPerformer(
       disposed = true;
       cloth?.dispose();
       model.removeFromParent();
+      reflection.group.removeFromParent();
+      for (const m of reflection.materials) m.dispose();
       const skeletons = new Set<THREE.Skeleton>();
       model.traverse((o) => {
         const m = o as THREE.SkinnedMesh;

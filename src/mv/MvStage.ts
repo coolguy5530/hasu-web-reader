@@ -24,7 +24,7 @@ import { outfitOf } from "../live/wardrobe";
 import { clonePerformer, loadHasuPerformer, type HasuPerformer, performerPreviewModel } from "./hasuPerformer";
 import { FaceDriver } from "./faceTransfer";
 import { applyMvCamera, CameraAdjustment } from "./mvCamera";
-import { loadMvEnvironment, setToonLightDirection, type MvEnvironment } from "./stage/MvEnvironment";
+import { loadMvEnvironment, setToonLightDirection, stageLight, type MvEnvironment } from "./stage/MvEnvironment";
 import { loadMvEffects, type MvEffects } from "./stage/MvEffects";
 import { loadMvPost, type MvPost } from "./stage/MvPost";
 import { MvItems, type BonePair, type Contact, type ItemInfo } from "./stage/MusicItems";
@@ -328,6 +328,13 @@ export class MvStage implements PreviewSource {
   private meshOff(key: TrackKey | null, t: number): boolean {
     const off = key !== null ? this.meta?.meshOff?.[key] : undefined;
     return !!off?.some(([a, b]) => t >= a && t < b);
+  }
+
+  /** whether the dancer that track key drives has her floor reflection off at t (or every reflection is) */
+  private reflectionOff(key: TrackKey | null, t: number): boolean {
+    const r = this.meta?.reflectionOff;
+    const within = (spans?: [number, number][]) => !!spans?.some(([a, b]) => t >= a && t < b);
+    return within(r?.all) || (key !== null && within(r?.[key]));
   }
 
   /** Model s's state at t (every model's worked out once per time). */
@@ -757,6 +764,7 @@ export class MvStage implements PreviewSource {
     p.setLight(null);
     p.model.visible = this.drawn(s, this.time);
     this.scene.add(p.model);
+    this.scene.add(p.reflection);
   }
 
   /** Song time t, in seconds of the audio file (the MV timeline's 0 s is the audio's 0 s; docs/pjsk-mv.md, "Audio"). */
@@ -839,13 +847,15 @@ export class MvStage implements PreviewSource {
     if (env) {
       const toLight = env.update(t, this.camera, this.cameraMode === "mv");
       if (toLight) setToonLightDirection(toLight);
-    }
+    } else stageLight.sekaiFogColor.value.set(0, 0, 0, 0); // (no stage, no fog on the dancers)
     // each dancer under her Character<n> light (neutral without the stage)
     // (an insert copy's track under its own light where the stage has one: Character<n>AmbientLight_insert)
     for (const s of this.slots) {
       if (!s.performer) continue;
       const key = this.states[s.position]?.key ?? this.bindings?.defaultKey[s.position] ?? trackKey(s.position, false);
       s.performer.setLight(env ? env.characterLight(parseInt(key, 10), t, key.endsWith("_insert")) : null);
+      // her floor reflection, on the stage (none on the plain floor, nor with the planar reflection the game draws instead)
+      s.performer.syncReflection(!!env && !env.planarReflection && !this.reflectionOff(key as TrackKey, t));
     }
     if (this.effects) {
       this.effects.root.visible = !!env && this.showEffects;
@@ -859,7 +869,7 @@ export class MvStage implements PreviewSource {
     if (env && this.post && this.showPost) {
       this.post.noBloom = this.suppressBloom;
       // the bloom's sources: the stage, the effects, and the dancers (their rim × emission, hasuPerformer.ts)
-      const glowing = [env.root, ...(this.effects && this.showEffects ? [this.effects.root] : []), ...this.slots.flatMap((s) => (s.performer ? [s.performer.model] : []))];
+      const glowing = [env.root, ...(this.effects && this.showEffects ? [this.effects.root] : []), ...this.slots.flatMap((s) => (s.performer ? [s.performer.model, s.performer.reflection] : []))];
       this.post.render(this.renderer, this.scene, this.camera, t, glowing, env.decoration, env.heightFog, env.lensFlares);
     } else this.renderer.render(this.scene, this.camera);
     env?.cameraPass(null);

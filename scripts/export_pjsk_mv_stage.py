@@ -78,9 +78,14 @@ M_ISACTIVE, M_ENABLED = crc("m_IsActive"), crc("m_Enabled")
 
 # The light components' animated fields, from the game's code (7.2.0 JP Il2Cpp dump: SekaiAmbientLight TypeDefIndex
 # 5105, SekaiDirectionalLight 5108, SekaiCharacterDirectionalLight 5107, SekaiCharacterAmbientLight 15535,
-# SekaiCharacterRimLight 15537). The light objects are the game's own scene, in no bundle, so their typetrees aren't
-# at hand: c = Color (a curve per channel), v = Vector3, anything else one curve.
+# SekaiCharacterRimLight 15537, SekaiGlobalSettings 15541). The light objects are the game's own scene, in no bundle, so
+# their typetrees aren't at hand: c = Color (a curve per channel), v = Vector3, anything else one curve.
 LIGHT_FIELDS = {
+    # the fog and all-light intensity every live shader reads (SekaiGlobalSettings.Update sets _SekaiFogColor, the fog
+    # factor from fogStart / fogEnd, and the all-light intensity, each frame). Not `quality` (Shader.globalMaximumLOD):
+    # 31 MVs animate it to 0, no GraphicsQuality value (High 500, Middle 300, Low 100), and their official videos are
+    # drawn at full quality, so something else sets it; the report's "field not in LIGHT_FIELDS" for them is that one
+    "SekaiGlobalSettings": "fogColor:c fogStart fogEnd intensity",
     "SekaiAmbientLight": "ambientColor:c intensity glowIntensity",
     "SekaiDirectionalLight": "shadowColor:c shadowThreshold",
     "SekaiCharacterDirectionalLight": "useFaceShadowLimiter faceShadowLimitRange shadowTexWeight useShadowFade fade "
@@ -145,10 +150,12 @@ def r6(x: float) -> float:
 
 
 def curve_channels(ct: dict) -> list[dict]:
-    """Each of a clip's curves, in binding order (streamed, dense, constant, as UA.decode_clip), as a channel of
-    src/mv/stage/tracks.ts in clip seconds: a streamed curve's own cubic segments (from each key, f(dt) = ((a·dt + b)·dt
-    + c)·dt + d; null for a flat one), a dense curve's frames (linear), a constant curve's value. The streamed data's
-    leading -FLT_MAX key is dropped: the player holds the first key before it."""
+    """Each of a clip's curves, in binding order (streamed floats, streamed ints, dense, constant, as UA.decode_clip), as
+    a channel of src/mv/stage/tracks.ts in clip seconds: a streamed curve's own cubic segments (from each key, f(dt) =
+    ((a·dt + b)·dt + c)·dt + d; null for a flat one), an int curve's keys (stepped), a dense curve's frames (linear), a
+    constant curve's value. The streamed data's leading -FLT_MAX key is dropped: the player holds the first key before
+    it. (The ints went after the constants until 2026-12-22, which shifted every constant channel after them: 0585's
+    monitor imageType read a constant's float bits, and fifteen MVs' CameraAdjustment targets NaNs.)"""
     mc = ct["m_MuscleClip"]
     data = mc["m_Clip"].get("data", mc["m_Clip"])
     sc, dc, cc = data["m_StreamedClip"], data["m_DenseClip"], data["m_ConstantClip"]
@@ -161,6 +168,13 @@ def curve_channels(ct: dict) -> list[dict]:
         kt, co = kt[keep], co[keep]
         out.append({"times": [r6(t) for t in kt], "values": [r6(c[3]) for c in co],
                     "coefficients": [None if not c[:3].any() else [r6(x) for x in c] for c in co]})
+    # the int (discrete) curves (CameraAdjustment.target, LiveMonitor.imageType, …), right after the streamed floats as
+    # the bindings list them (Unity 2022 StreamedClip `discreteCurveCount`; their bindings have isIntCurve)
+    for kt, iv in UA.streamed_discrete(sc):
+        # the leading -FLT_MAX key dropped, as for the floats, unless it's the only one (an int held throughout)
+        pairs = sorted(zip(kt.tolist(), iv.tolist()))
+        pairs = [(max(t, 0.0), v) for t, v in pairs if t > -1e30] or [(0.0, pairs[-1][1])]
+        out.append({"times": [r6(t) for t, _ in pairs], "values": [int(v) for _, v in pairs], "interpolation": "step"})
     n = dc["m_CurveCount"]
     if n:
         samples = np.asarray(dc["m_SampleArray"], float).reshape(dc["m_FrameCount"], n)
@@ -170,26 +184,6 @@ def curve_channels(ct: dict) -> list[dict]:
                         "raw": samples[:, k].tolist()})
     for v in cc["data"]:
         out.append({"times": [0.0], "values": [r6(v)], "raw": [v]})
-    # the int (discrete) curves, after every float curve as the bindings list them (Unity 2022 StreamedClip
-    # `discreteCurveCount`): streamed keys whose last word is the int value, stepped (CameraAdjustment.target, …)
-    nd = sc.get("discreteCurveCount", 0)
-    if nd:
-        raw = np.asarray(sc["data"], dtype=np.uint32).tobytes()
-        disc: dict[int, list[tuple[float, int]]] = {}
-        off = 0
-        while off < len(raw):
-            t, n = struct.unpack_from("<fi", raw, off)
-            off += 8
-            for _ in range(n):
-                idx, v = struct.unpack_from("<i", raw, off)[0], struct.unpack_from("<i", raw, off + 16)[0]
-                off += 20
-                if sc["curveCount"] <= idx < sc["curveCount"] + nd:
-                    disc.setdefault(idx - sc["curveCount"], []).append((t, v))
-        for k in range(nd):
-            # the leading -FLT_MAX key dropped, as for the floats, unless it's the only one (an int held throughout)
-            keys = sorted(disc.get(k, [(0.0, 0)]))
-            keys = [(max(t, 0.0), v) for t, v in keys if t > -1e30] or [(0.0, keys[-1][1])]
-            out.append({"times": [r6(t) for t, _ in keys], "values": [v for _, v in keys], "interpolation": "step"})
     return out
 
 
@@ -434,6 +428,12 @@ class MvStageExporter(StageExporter):
             n += 1
             name = f"{self.binding}/{m.m_Name}#{n}"
         d: dict = {"name": name, "shader": shader, "floats": floats, "colors": colors, "textures": textures}
+        # the material's shader keywords (Unity 2022: m_ValidKeywords; m_ShaderKeywords before), which pick the program
+        # variant: Particle/Uber-Transparent's BRIGHTNESS / SOFT / COLORMAP / APPLY_FOG, Brightness/Monitor's
+        # _MANY_CHARACTER, LightMap-Reflection's _USE_PLANAR_REFLECTION
+        keywords = tt.get("m_ValidKeywords") or str(tt.get("m_ShaderKeywords") or "").split()
+        if keywords:
+            d["keywords"] = sorted(set(keywords))
         queue = int(tt.get("m_CustomRenderQueue", -1))
         if state is not None:
             src, dst = pass_value(state["rtBlend0"], "srcBlend", floats), pass_value(state["rtBlend0"], "destBlend", floats)
@@ -696,6 +696,9 @@ def resolve_light(track: str, b: dict, cls: str):
     Character<n>AmbientLight, Character<n>RimLight, …), the property its own Transform's or its component's field."""
     if b["path"] != 0:
         return f"{track}: a child object"
+    # one target whatever the track is called (GlobalSettings in 210 MVs, SekaiGlobalSettings in one)
+    if cls == "SekaiGlobalSettings":
+        track = "GlobalSettings"
     ty, a = b["typeID"], b["attribute"]
     if ty == TRANSFORM and a in TRANSFORM_PROPS:
         return track, TRANSFORM_PROPS[a]

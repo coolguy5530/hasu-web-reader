@@ -121,6 +121,10 @@ def timeline(path: Path) -> tuple[list[dict], dict[str, list]]:
     return tracks, bindings
 
 
+# a face clip's bindings: blend shapes (GenericBinding customType 20) of the SkinnedMeshRenderer (typeID 137) at "Face"
+FACE_BINDING = (137, 20, zlib.crc32(b"Face"))
+
+
 def prepare(mv: str, bundles: Path, out: Path, vocals: list[dict], musics: dict, force: bool) -> dict | None:
     """Stage A for one MV: mv.json, and the Unity and audio work it needs (None when it's up to date)."""
     src = {
@@ -146,11 +150,18 @@ def prepare(mv: str, bundles: Path, out: Path, vocals: list[dict], musics: dict,
     char_tracks, char_bind = timeline(src["character"])
     cam_tracks, cam_bind = timeline(src["camera"])
     motions = sorted(n for n in char_bind if n.startswith("motion_"))
-    faces = sorted(n for n in char_bind if n.startswith("face_"))
+    # the faces: the clips that animate the Face mesh's blend shapes, whatever they're called (CRASH THE PARTY's are
+    # facial_*; not ロストアンブレラ's umbrella clips, whose blend shapes are the props')
+    faces = sorted(n for n in char_bind if any((b["typeID"], b.get("customType"), b["path"]) == FACE_BINDING for b in char_bind[n]))
     cameras = sorted(n for n in cam_bind if n.startswith("main_camera_"))
     # the sub camera: what the stage's monitors show, and the whole picture in the MVs whose main camera is parked on a
-    # screen (0212, 0325: main_camera is one constant frame)
-    subs = sorted(n for n in cam_bind if n.startswith("sub_camera_"))
+    # screen (0212, 0325: main_camera is one constant frame). The game binds the camera timeline's tracks by name to the
+    # rig's objects (CameraNodeBase.BindTimeline: PlayableBinding.streamName into TimelineBindingObject, which
+    # SetupSubCameraObject fills with the sub camera's own name), so it's the Transform clip on the SubCamera track,
+    # whatever the clip is called (sub_Camera_*, Sub_camera_*); ハッピーシンセサイザ's sub_Camera_0010 sits on a track
+    # named "Animation Track", which the game never binds
+    on_sub = {c["clip"] for t in cam_tracks if t["name"] == "SubCamera" and not t["muted"] for c in t["clips"] if c["clip"]}
+    subs = sorted(n for n in on_sub if any(b["typeID"] == 4 for b in cam_bind.get(n, [])))
     sub_paths = sorted({b["path"] for n in subs for b in cam_bind[n] if b["typeID"] == 4})
     # the camera rig's nodes, only known by their path hashes (the rig is a prefab in the APK)
     cam_paths = sorted({b["path"] for n in cameras for b in cam_bind[n] if b["typeID"] == 4})
@@ -193,10 +204,10 @@ def run_unity(unity: Path, project: Path, method: str, env_var: str, job: dict, 
         raise RuntimeError(f"{method} exited {r.returncode}; see {log}")
 
 
-def bake_and_sample(work: list[dict], bundles: Path, unity: Path, project: Path, logs: Path) -> None:
+def bake_and_sample(work: list[dict], bundles: Path, unity: Path, project: Path, logs: Path, sample_only: bool = False) -> None:
     body, face = str(bundles / BODY), str(bundles / FACE)
     bakes = [{"out": str(w["dest"] / "motion"), "body": body, "prefab": "body", "clipBundle": str(w["src"]["character"]),
-              "clips": w["meta"]["clips"]["motion"]} for w in work if w["meta"]["clips"]["motion"]]
+              "clips": w["meta"]["clips"]["motion"]} for w in work if w["meta"]["clips"]["motion"] and not sample_only]
     jobs = []
     for w in work:
         m = w["meta"]
@@ -318,6 +329,8 @@ def main() -> None:
     ap.add_argument("--vgmstream", type=Path, default=ROOT / ".inspect-tmp" / "tools" / "vgmstream-wasm" / "vgmstream-cli.js")
     ap.add_argument("--batch", type=int, default=20, help="MVs per Unity run")
     ap.add_argument("--force", action="store_true")
+    ap.add_argument("--sample-only", action="store_true",
+                    help="keep the baked dances (motion/), only sample the cameras and faces again (after a clip-choice fix)")
     a = ap.parse_args()
     master = a.master or a.bundles.parent / "master"
     vocals_all = json.loads((master / "musicVocals.json").read_text())
@@ -346,7 +359,7 @@ def main() -> None:
         batch = work[i:i + a.batch]
         print(f"baking and sampling {batch[0]['mv']}-{batch[-1]['mv']} in Unity ({len(batch)} MVs)...")
         try:
-            bake_and_sample(batch, a.bundles, a.unity, a.project, logs)
+            bake_and_sample(batch, a.bundles, a.unity, a.project, logs, a.sample_only)
             done = batch
         except Exception as e:
             # one MV can sink a whole Unity run: redo the batch one MV at a time
@@ -354,7 +367,7 @@ def main() -> None:
             done = []
             for w in batch:
                 try:
-                    bake_and_sample([w], a.bundles, a.unity, a.project, logs)
+                    bake_and_sample([w], a.bundles, a.unity, a.project, logs, a.sample_only)
                     done.append(w)
                 except Exception as e2:
                     print(f"[{w['mv']}] failed: {e2}")

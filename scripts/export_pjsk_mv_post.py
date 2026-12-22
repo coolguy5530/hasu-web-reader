@@ -162,6 +162,31 @@ def main() -> None:
     post_dir = a.out / "post"
     post_dir.mkdir(parents=True, exist_ok=True)
     tracks, luts, notes, bad_luts = [], {}, [], set()
+    noise_textures: dict[str, dict] = {}
+
+    def noise_track(kind: str, clips: list, muted: bool) -> None:
+        """ScreenDistortion's noise texture: per frame the playing clip's (its id, `noiseTexture`), each texture once as
+        post/noise_<name>.webp with its wrap and filter modes (`distortionTextures`)."""
+        values = []
+        for t in times:
+            v = None
+            for c, p in clips:
+                if c["m_Start"] <= t < c["m_Start"] + c["m_Duration"]:
+                    tex = objs.get((p.get("noiseTexture") or {}).get("m_PathID"))
+                    if tex is None or tex.type.name != "Texture2D":
+                        continue
+                    key = str(tex.path_id)
+                    if key not in noise_textures:
+                        t2 = tex.read()
+                        ts = tex.read_typetree().get("m_TextureSettings", {})
+                        uri = f"post/noise_{t2.m_Name}.webp"
+                        t2.image.save(a.out / uri, "WEBP", lossless=True, exact=True, method=4)
+                        noise_textures[key] = {"id": key, "uri": uri, "wrapU": ts.get("m_WrapU", 0), "wrapV": ts.get("m_WrapV", 0),
+                                               "filterMode": ts.get("m_FilterMode", 1)}
+                    v = key
+            values.append(v)
+        tracks.append({"class": kind, "property": "noiseTexture", "muted": muted, "interpolation": "step", "values": values})
+
     for kind, tt, muted in found:
         clips = []
         for c in tt.get("m_Clips", []):
@@ -214,9 +239,21 @@ def main() -> None:
         # enum, whose values follow the clip's fields in order (LegacyBloom: NewBloomBlend, Intensity, Scatter; SekaiDof,
         # LightOverlay, FadeOut, SaturationBlur alike). DirectionalBlur's two types cover the directionalBlur* and
         # radialBlur* fields; a class with one type (Vignette's Default) or none (MeshFlarePara) drives them all.
+        # Three classes' enums aren't one per field (the 7.2.0 dump, 2026-12-22): IncidentLight's is which of three lights
+        # the track drives (IncidentLightOrder) and ChromaticAberration's a mode (FullScreen: the _offset fields; Lateral:
+        # the _scale ones), so each drives all its clip's fields; ScreenDistortion's Intensity / Scale / Offset are one
+        # field each and its Texture the noise ones (useNoiseTexture, noiseTexture, noiseTextureScale, noiseUVScrollSpeed).
+        # (Taken as field indices until then: the incident light never drew, the fringe was red only, the noise grey.)
         param_type = tt.get("m_ParamType")
         if kind == "DirectionalBlurTrack" and param_type is not None:
             props = [k for k in props if k.startswith(("directionalBlur", "radialBlur")[param_type])]
+        elif kind in ("IncidentLightTrack", "ChromaticAberrationTrack"):
+            pass
+        elif kind == "ScreenDistortionTrack" and param_type is not None:
+            props = [k for k in props if k in (["intensity"], ["scale"], ["offset"],
+                                               ["useNoiseTexture", "noiseTextureScale", "noiseUVScrollSpeed"])[param_type]]
+            if param_type == 3:
+                noise_track(kind, clips, muted)
         elif param_type is not None and kind != "VignetteTrack" and len(props) > 1:
             if param_type >= len(props):
                 notes.append(f"{kind}: m_ParamType {param_type} past its {len(props)} fields, left out")
@@ -238,7 +275,7 @@ def main() -> None:
                   "values": values, "weights": weights}
             if kind == "MeshFlareParaTrack":
                 tr["meshFlareOrder"] = tt.get("_meshFlareParaOrder", 0)
-            if kind == "DirectionalBlurTrack" and param_type is not None:
+            if kind in ("DirectionalBlurTrack", "IncidentLightTrack", "ChromaticAberrationTrack") and param_type is not None:
                 tr["paramType"] = param_type
             tracks.append(tr)
 
@@ -267,6 +304,7 @@ def main() -> None:
             info = tt["postEffectInfo"]
     orders = sorted({t.get("meshFlareOrder") for t in tracks if "meshFlareOrder" in t})
     data = {"format": FORMAT, "fps": FPS, "tracks": tracks, "luts": list(luts.values()), "meshFlareTextures": flares,
+            "distortionTextures": list(noise_textures.values()),
             "postEffectInfo": info, "report": {"mv": mv, "frames": frames, "tracks": len(tracks), "luts": len(luts),
                                                "meshFlareOrders": orders, "notes": notes}}
     (a.out / "post.json").write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")))
