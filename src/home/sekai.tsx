@@ -298,7 +298,7 @@ export function SekaiMvs({ linkClass }: { linkClass: string }) {
             </div>
           )}
           {data && view === "grid" && (
-            <ol className="grid grid-cols-3 gap-x-3 gap-y-4 sm:grid-cols-4 md:gap-x-4 xl:grid-cols-[repeat(auto-fill,minmax(9rem,1fr))]">
+            <ol className="grid grid-cols-3 gap-x-3 gap-y-4 sm:grid-cols-4 md:gap-x-4 xl:grid-cols-[repeat(auto-fill,minmax(13rem,1fr))]">
               {shown.map((row) => (
                 <JacketCell key={row[0]} row={row} chosen={selected?.[0] === row[0]} onPick={() => pick(row)} />
               ))}
