@@ -246,6 +246,9 @@ def main() -> None:
                 done.append(mv)
         if done:
             run(PY + ["scripts/export_pjsk_jackets.py", *done], "jackets")
+            # values in the new MVs the player has never been checked against (logged, not a reason to leave one out)
+            if not run(PY + ["scripts/check_mv_coverage.py", str(STORE / "pjsk" / "mv"), "--mv", *done], "coverage check"):
+                log("  NEW values the player hasn't been checked against: see the coverage check's output above (docs/pjsk-mv.md)")
     run(PY + ["scripts/build_pjsk_mv_index.py", "--store", str(STORE), "--master", str(MASTER)], "the MV list")
     for mv in failed:
         log(f"failed: {mv}: {failed[mv]}")

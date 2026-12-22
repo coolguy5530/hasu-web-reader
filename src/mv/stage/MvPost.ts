@@ -581,7 +581,7 @@ export async function loadMvPost(base: string, signal?: AbortSignal): Promise<Mv
       else {
         const o = (out[tr.class] ??= {});
         o[tr.property] = value;
-        if (tr.class === "DirectionalBlurTrack" && tr.paramType != null) o.paramType = tr.paramType;
+        if (tr.paramType != null) o.paramType = tr.paramType;
       }
     }
     return { out, flares };
@@ -677,8 +677,9 @@ export async function loadMvPost(base: string, signal?: AbortSignal): Promise<Mv
         d.farPlane.value = camera.far;
         d.focus.value = focus;
         d.coefficient.value = coefficient;
-        // on wherever the track has a value (Cleista's resolveDofState)
-        d.disableFore.value = df.disableForeBokeh != null ? 1 : 0;
+        // the track's bool (a ReferenceBoolParam: SekaiDofClip's disableForeBokeh), not whether it has a value: the
+        // 211 MVs that have the track hold false throughout (2026-12-22), so the blur in front of the focus stays on
+        d.disableFore.value = df.disableForeBokeh ? 1 : 0;
         draw(renderer, dof, work[0]);
         current = work[0].texture;
       }
@@ -711,7 +712,8 @@ export async function loadMvPost(base: string, signal?: AbortSignal): Promise<Mv
       u.greenOffset.value.set(...offset(ca._offsetG));
       u.blueOffset.value.set(...offset(ca._offsetB));
       u.channelScale.value.set(finite(ca._scaleR, 0), finite(ca._scaleG, 0), finite(ca._scaleB, 0));
-      u.chromaticType.value = ca._scaleR != null || ca._scaleG != null || ca._scaleB != null ? 1 : 0;
+      // (its ParamType: 0 FullScreen, the offsets; 1 Lateral, the radial scales; post exported before 2026-12-22 lacks it)
+      u.chromaticType.value = finite(ca.paramType, ca._scaleR != null || ca._scaleG != null || ca._scaleB != null ? 1 : 0);
       const il = out.IncidentLightTrack;
       const len = finite(il?.incidentLightLength, 0);
       u.incidentEnabled.value = il && len > 0 ? 1 : 0;

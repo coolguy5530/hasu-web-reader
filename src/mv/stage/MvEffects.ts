@@ -37,7 +37,7 @@ import * as THREE from "three";
 import { GLTFLoader, type GLTFParser } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js";
 import { sampleSpan } from "../schedule";
-import { brightnessScale, stageLight, unityWrap } from "./MvEnvironment";
+import { brightnessScale, FOG_GLSL, fogKind, stageLight, unityWrap } from "./MvEnvironment";
 
 // ---------------------------------------------------------------- data
 
@@ -123,6 +123,8 @@ interface MaterialDef {
   floats?: Record<string, number>;
   colors?: Record<string, number[]>;
   shaderProperties?: Record<string, { default?: unknown }>;
+  /** the shader keywords (m_ValidKeywords; effects exported before 2026-12-22 lack them) */
+  keywords?: string[];
 }
 
 interface NodeDef {
@@ -946,6 +948,8 @@ function evaluate(em: Emitter, birth: number, id: number, si: number, sc: number
 
 /** the game's effect shaders that multiply in the particle / vertex colour, and the ones that read `_Color` */
 const VERTEX_COLOR = /\/(Default\/(Transparent|Soft-Transparent|Add|ColorMap-Add)|Particle\/(Uber-Transparent|ColorMap-Transparent|Uber-Brightness)|Brightness\/(Add|Transparent|Billboard-Add|Billboard-Transparent)|Particles\/Unlit)$/;
+/** the effect shaders whose programs multiply glow × all-light intensity into rgba (not the camera props, smoke apart) */
+const SEKAI_LIGHT = /^Sekai\/Live\/(Default\/(Transparent|Soft-Transparent|Texture|Add|ColorMap-Add)|Brightness\/|Particle\/|Specular\/|Flare\/)/;
 const USES_COLOR = /\/(Default\/(Transparent|Soft-Transparent)|Particle\/(Uber-Transparent|ColorMap-Transparent)|Brightness\/(Transparent|Billboard-Add|Billboard-Transparent)|Particles\/Unlit)$/;
 
 /** UnityEngine.Rendering.BlendMode -> three blend factor */
@@ -965,11 +969,19 @@ uniform vec4 texST;
 uniform vec2 sizeLimit;
 uniform vec3 pivot;
 uniform vec2 scaleSign;
+#ifdef UBER_COLOR_MAP
+uniform sampler2D colorMap;
+uniform vec4 colorST;
+#endif
 varying vec4 vColor;
 varying vec2 vUv;
 varying float vWorldY;
 #ifdef SMOKE
 varying vec2 vSmokeUv;
+#endif
+#ifdef SEKAI_FOG
+uniform vec2 sekaiFogFactor;
+varying float vSekaiFog;
 #endif
 
 // rotate by z, then x, then y (glTF axes)
@@ -1038,19 +1050,36 @@ void main() {
 #endif
   su = su * texST.xy + texST.zw;
   vUv = vec2(su.x, 1.0 - su.y);
+#ifdef UBER_COLOR_MAP
+  // Particle/Uber-*'s COLORMAP: the colour from _ColorTex at the particle colour's red and green (× _ColorTex_ST)
+  vec2 cm = iColor.rg * colorST.xy + colorST.zw;
+  vColor = textureLod(colorMap, vec2(cm.x, 1.0 - cm.y), 0.0);
+#else
   vColor = iColor;
+#endif
 #ifdef SOFT_FLOOR
   vWorldY = (inverse(viewMatrix) * mv).y;
+#endif
+#ifdef SEKAI_FOG
+  // sekai fog vertex
 #endif
 }`;
 
 const MESH_VERTEX = /* glsl */ `
 uniform vec4 texST;
+#ifdef UBER_COLOR_MAP
+uniform sampler2D colorMap;
+uniform vec4 colorST;
+#endif
 varying vec4 vColor;
 varying vec2 vUv;
 varying float vWorldY;
 #ifdef SMOKE
 varying vec2 vSmokeUv;
+#endif
+#ifdef SEKAI_FOG
+uniform vec2 sekaiFogFactor;
+varying float vSekaiFog;
 #endif
 void main() {
   vec4 world = modelMatrix * vec4(position, 1.0);
@@ -1067,14 +1096,25 @@ void main() {
 #else
   vColor = vec4(1.0);
 #endif
+#ifdef UBER_COLOR_MAP
+  vec2 cm = vColor.rg * colorST.xy + colorST.zw;
+  vColor = textureLod(colorMap, vec2(cm.x, 1.0 - cm.y), 0.0);
+#endif
   vWorldY = world.y;
+#ifdef SEKAI_FOG
+  // sekai fog vertex
+#endif
 }`;
 
 const FRAGMENT = /* glsl */ `
 uniform sampler2D map;
 uniform vec4 tint;
+#ifdef SEKAI_FOG
+uniform vec4 sekaiFogColor;
+varying float vSekaiFog;
+#endif
 uniform vec2 soft;
-uniform float alphaClip;
+uniform float softRgb, alphaClip;
 uniform float sekaiGlow, sekaiAll, sekaiBright, sekaiIntensity;
 varying vec4 vColor;
 varying vec2 vUv;
@@ -1107,6 +1147,9 @@ void main() {
   c *= sekaiGlow * sekaiAll; // alpha too, as the program does
 
   c.rgb *= vColor.a;
+#ifdef SEKAI_FOG
+  // sekai fog fragment
+#endif
   if (sekaiBright > 0.5) c.rgb = vec3(0.0);
   gl_FragColor = c;
   return;
@@ -1123,13 +1166,22 @@ void main() {
   c *= tex;
 #endif
 #ifdef SOFT_FLOOR
-  c *= clamp(vWorldY * soft.y + soft.x, 0.0, 1.0);
+  // the fade near the floor: of the colour for an additive material (_BlendMode 1), else of its alpha
+  float fade = clamp(vWorldY * soft.y + soft.x, 0.0, 1.0);
+  if (softRgb > 0.5) c.rgb *= fade;
+  else c.a *= fade;
 #endif
 #ifdef PREMULTIPLY
   c.rgb *= c.a;
 #endif
+#ifdef SEKAI_LIGHT
+  c *= sekaiGlow * sekaiAll; // rgba, as the programs do
+#endif
+  // the fog after the light, the brightness target taking the fogged colour (as the programs do)
+#ifdef SEKAI_FOG
+  // sekai fog fragment
+#endif
 #ifdef GLOW
-  c.rgb *= sekaiGlow * sekaiAll;
   // the brightness target (the bloom's source, SV_Target2): colour × sekaiIntensity (MvEnvironment's
   // brightnessScale), the others black
   if (sekaiBright > 0.5) c *= sekaiIntensity;
@@ -1171,11 +1223,23 @@ function effectMaterial(def: MaterialDef, state: RenderState | undefined, kind: 
     if (smoke?.sub) defines.USE_SUB_MAP = "";
     if (smoke?.color) defines.USE_COLOR_MAP = "";
   }
-  if ((VERTEX_COLOR.test(shader) || isSmoke) && (kind !== "mesh" || vertexColors)) defines.PARTICLE_COLOR = "";
-  if (/Brightness\/Add$/.test(shader)) defines.PREMULTIPLY = "";
-  if (/Soft-Transparent$/.test(shader)) defines.SOFT_FLOOR = "";
+  // Particle/Uber-Transparent and -Brightness switch parts of their program on the material's keywords
+  const keywords = def.keywords ?? [];
+  const uber = /\/Particle\/Uber-(Transparent|Brightness)$/.test(shader);
+  const colorMapped = uber && keywords.includes("COLORMAP") && !!smoke?.color;
+  if (colorMapped) defines.UBER_COLOR_MAP = "";
+  if ((VERTEX_COLOR.test(shader) || isSmoke || colorMapped) && (kind !== "mesh" || vertexColors || colorMapped)) defines.PARTICLE_COLOR = "";
+  if (/(Brightness\/Add|Uber-Brightness)$/.test(shader)) defines.PREMULTIPLY = "";
+  if (/Soft-Transparent$/.test(shader) || (uber && keywords.includes("SOFT"))) defines.SOFT_FLOOR = "";
   if (/Uber-Opaque$/.test(shader)) defines.ALPHA_CLIP = "";
-  if (/\/Brightness\/|Uber-Brightness$/.test(shader)) defines.GLOW = "";
+  // glow × all-light intensity, on every Sekai effect shader but the camera props' (2026-12-22, their GLES3 programs)
+  if (SEKAI_LIGHT.test(shader)) defines.SEKAI_LIGHT = "";
+  // the brightness target (the bloom's source): the Brightness shaders, and Uber-Transparent with BRIGHTNESS
+  const bright = /\/Brightness\/|Uber-Brightness$/.test(shader) || (uber && keywords.includes("BRIGHTNESS"));
+  if (bright) defines.GLOW = "";
+  // SekaiGlobalSettings' fog (MvEnvironment's fogKind; the particle Uber shaders' with APPLY_FOG)
+  const fog = fogKind(shader, keywords);
+  if (fog) defines.SEKAI_FOG = "";
   if (kind === "mesh-particle") defines.MESH_PARTICLE = "";
   if (kind === "billboard") {
     const mode = rd?.renderMode ?? 0;
@@ -1198,6 +1262,7 @@ function effectMaterial(def: MaterialDef, state: RenderState | undefined, kind: 
       tint: { value: new THREE.Vector4().fromArray(tintOf(def)) },
       texST: { value: new THREE.Vector4().fromArray(st) },
       soft: { value: new THREE.Vector2(soft[2] ?? 0, soft[3] ?? 1) },
+      softRgb: { value: def.floats?._BlendMode === 1 ? 1 : 0 },
       alphaClip: { value: def.floats?._AlphaClip ?? 0 },
       sizeLimit: { value: new THREE.Vector2(rd?.m_MinParticleSize ?? 0, rd?.m_MaxParticleSize ?? -1) },
       pivot: { value: new THREE.Vector3(pivot?.x ?? 0, pivot?.y ?? 0, pivot?.z ?? 0) },
@@ -1205,7 +1270,16 @@ function effectMaterial(def: MaterialDef, state: RenderState | undefined, kind: 
       sekaiGlow: stageLight.sekaiGlow,
       sekaiAll: stageLight.sekaiAll,
       sekaiBright: stageLight.sekaiBright,
-      sekaiIntensity: { value: (({ intensity, half }) => (intensity ? def.floats?._Intensity ?? 1 : 1) * (half ? 0.5 : 1))(brightnessScale(shader)) },
+      sekaiFogColor: stageLight.sekaiFogColor,
+      sekaiFogFactor: stageLight.sekaiFogFactor,
+      // (Uber-Transparent's BRIGHTNESS writes × _Intensity × .5, as the Brightness shaders)
+      sekaiIntensity: { value: (({ intensity, half }) => (intensity ? def.floats?._Intensity ?? 1 : 1) * (half ? 0.5 : 1))(uber && !/Brightness$/.test(shader) ? { intensity: true, half: true } : brightnessScale(shader)) },
+      ...(colorMapped
+        ? {
+          colorMap: { value: smoke?.color ?? null },
+          colorST: { value: new THREE.Vector4(...(def.textures?._ColorTex?.scale ?? [1, 1]), ...(def.textures?._ColorTex?.offset ?? [0, 0])) },
+        }
+        : {}),
       ...(isSmoke
         ? {
           subMap: { value: smoke?.sub ?? null }, colorMap: { value: smoke?.color ?? null },
@@ -1216,8 +1290,8 @@ function effectMaterial(def: MaterialDef, state: RenderState | undefined, kind: 
         }
         : {}),
     },
-    vertexShader: kind === "mesh" ? MESH_VERTEX : PARTICLE_VERTEX,
-    fragmentShader: FRAGMENT,
+    vertexShader: (kind === "mesh" ? MESH_VERTEX : PARTICLE_VERTEX).replace("// sekai fog vertex", FOG_GLSL.vertex),
+    fragmentShader: fog ? FRAGMENT.replaceAll("// sekai fog fragment", FOG_GLSL.fragment(fog, "c.rgb", "c.a")) : FRAGMENT,
     vertexColors: kind === "mesh" && vertexColors,
     toneMapped: false,
   });
@@ -1336,7 +1410,7 @@ export async function loadMvEffects(base: string, signal?: AbortSignal): Promise
   }
   for (const n of data.nodes) for (const rm of n.rendererMaterials ?? []) for (const m of rm.materials ?? []) usedMaterials.add(m);
   const texOf = new Map<string, THREE.Texture | null>();
-  // the smoke shaders' mask and colour strip, loaded with the main textures
+  // the smoke shaders' mask and colour strip (and the particle Uber shaders' colour map), loaded with the main textures
   const smokeOf = new Map<string, { sub: THREE.Texture | null; color: THREE.Texture | null }>();
   await Promise.all([
     ...[...usedMaterials].map(async (name) => texOf.set(name, await loadTexture(data.materials[name] ? mainTexture(data.materials[name]) : undefined))),
@@ -1344,6 +1418,10 @@ export async function loadMvEffects(base: string, signal?: AbortSignal): Promise
       const t = data.materials[name].textures;
       const [sub, color] = await Promise.all([loadTexture(t?._SubTex), loadTexture(t?._ColorTex)]);
       smokeOf.set(name, { sub, color });
+    }),
+    // and the particle Uber shaders' colour map (COLORMAP)
+    ...[...usedMaterials].filter((n) => /\/Particle\/Uber-/.test(data.materials[n]?.shader ?? "") && data.materials[n].keywords?.includes("COLORMAP")).map(async (name) => {
+      smokeOf.set(name, { sub: null, color: await loadTexture(data.materials[name].textures?._ColorTex) });
     }),
   ]);
   if (signal?.aborted) throw new DOMException("aborted", "AbortError");

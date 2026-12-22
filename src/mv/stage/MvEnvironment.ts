@@ -56,6 +56,8 @@ interface MaterialDef {
   side?: string;
   renderQueue?: number;
   blend?: { src?: number; dst?: number; srcAlpha?: number; dstAlpha?: number };
+  /** the shader keywords (m_ValidKeywords; stages exported before 2026-12-22 lack them) */
+  keywords?: string[];
   textures?: Record<string, TextureSpec>;
   floats?: Record<string, number>;
   colors?: Record<string, number[]>;
@@ -63,6 +65,8 @@ interface MaterialDef {
 
 interface StageJson {
   format: "pjsk-3d-stage/1";
+  /** MusicVideoData.stageInfo (enablePlanarReflection: the planar floor reflection instead of the dancers' mirrored pass) */
+  stageInfo?: { enablePlanarReflection?: number | boolean };
   /** the props' export (export_pjsk_mv_items.py): which prop each root is (MusicItems.ts's ItemInfo) */
   items?: unknown[];
   /** the camera rigs' CameraAdjustment tracks (targets MainCameraAdjustment / SubCameraAdjustment; mvCamera.ts) */
@@ -144,14 +148,61 @@ export const stageLight = {
    * shaders write their colour × brightnessScale there, the others black
    */
   sekaiBright: { value: 0 },
+  /**
+   * SekaiGlobalSettings' fog (its Update, each frame): the colour (alpha: how much of it at full fog, up to 1.2) and
+   * (end / (end − start), 1 / (end − start)) from fogStart / fogEnd, or (1, 0) (none) unless start < end
+   */
+  sekaiFogColor: { value: new THREE.Vector4(0, 0, 0, 0) },
+  sekaiFogFactor: { value: new THREE.Vector2(1, 0) },
+};
+
+/** fogStart / fogEnd as sampled, into sekaiFogFactor (SekaiGlobalSettings.Update) */
+const fogRange = { start: 0, end: 0 };
+function setFogFactor() {
+  const { start, end } = fogRange;
+  if (start < end) stageLight.sekaiFogFactor.value.set(end / (end - start), 1 / (end - start));
+  else stageLight.sekaiFogFactor.value.set(1, 0);
+}
+
+/**
+ * Which of the game's shaders fog (SekaiGlobalSettings) and toward what, from their GLES3 programs (2026-12-22): the
+ * lit stage, ColorMap, smoke, monitor and penlight shaders and the characters' and props' toon passes toward the fog
+ * colour ("plain"); the other effect and stage shaders toward fog colour × alpha × max(r, g, b) ("scaled": a glow fades
+ * out instead of turning grey); Particle/Uber-Transparent, -Brightness and Particle/Mesh/* only with APPLY_FOG; the
+ * camera props, URP, Sandbox and Unlit ones not at all.
+ */
+export function fogKind(shader: string, keywords: readonly string[] = []): "plain" | "scaled" | null {
+  if (/\/Particle\/(Uber-(Transparent|Brightness)$|Mesh\/)/.test(shader)) return keywords.includes("APPLY_FOG") ? "scaled" : null;
+  if (/\/Stage\/(LightMap|ColorMap)|\/Brightness\/(Penlight|LightMap|ColorMap|Psylium|Monitor|FixedPenlight)$|\/Default\/ColorMap(-Add)?-Smoke$|\/(Character|Accessory|MusicItem)\/Toon/.test(shader)) return "plain";
+  if (/^Sekai\/Live\/(Brightness|Default|Flare|Stage|Specular|Particle)\/|\/CameraProp\/DefaultTransparentAdd$/.test(shader)) return "scaled";
+  return null;
+}
+
+/**
+ * The fog's GLSL: per vertex the programs' saturate(x − y · depth), with the view depth (gl_Position.w) for their
+ * (clip z + near) / (near + far) · far, which is (depth − near) · far / (far − near): the same less the near plane;
+ * per fragment the colour mixed toward the fog by (1 − that) × the fog colour's alpha, after the light (and before the
+ * brightness target, which takes the fogged colour).
+ */
+export const FOG_GLSL = {
+  vertexDecl: "uniform vec2 sekaiFogFactor;\nvarying float vSekaiFog;\n",
+  vertex: "vSekaiFog = clamp(sekaiFogFactor.x - sekaiFogFactor.y * gl_Position.w, 0.0, 1.0);",
+  fragmentDecl: "uniform vec4 sekaiFogColor;\nvarying float vSekaiFog;\n",
+  fragment(kind: "plain" | "scaled", rgb: string, alpha: string): string {
+    const to = kind === "plain" ? "sekaiFogColor.rgb" : `sekaiFogColor.rgb * (${alpha} * max(${rgb}.r, max(${rgb}.g, ${rgb}.b)))`;
+    return `${rgb} = mix(${rgb}, ${to}, (1.0 - vSekaiFog) * sekaiFogColor.a);`;
+  },
 };
 
 /**
- * How a stage shader lights its texel product (tex × _Color × vertex colour × lightmap), as the game's programs do:
+ * How a stage shader lights its texel product (tex × _Color × vertex colour × lightmap), as the game's programs do
+ * (their GLES3 programs, 2026-12-22):
  * - "lit" (Stage/LightMap, -Cutout, -Reflection, -Transparent, -Emission): y = 2 × product, overlay-blended with the
  *   ambient colour (y < .5 ? 2yA : 1 − 2(1 − y)(1 − A); A = .5 leaves it as is), × light × all-light intensity
- * - "glow" (Brightness/*): × glow × all-light intensity
- * - "plain" (CameraProp/*, Stage/Texture, the rest): as is
+ * - "glow" (Brightness/*, Default/*, Particle/*, Specular/*, Flare/*, CameraProp/DefaultTransparentAdd): rgba × glow ×
+ *   all-light intensity
+ * - "all" (Stage/Texture, Stage/ColorMap): rgb × all-light intensity
+ * - "plain" (the other CameraProp shaders, URP, Sandbox, Unlit): as is
  */
 /**
  * What a glowing shader writes to the brightness target (the bloom's source; SV_Target2 in the recovered programs):
@@ -165,9 +216,10 @@ export function brightnessScale(shader: string): { intensity: boolean; half: boo
   return { intensity: true, half: true };
 }
 
-function lightKind(shader: string): "lit" | "glow" | "plain" {
+function lightKind(shader: string): "lit" | "glow" | "all" | "plain" {
   if (/\/Stage\/LightMap/.test(shader)) return "lit";
-  if (/\/Brightness\//.test(shader)) return "glow";
+  if (/^Sekai\/Live\/(Brightness|Default|Particle|Specular|Flare)\/|\/CameraProp\/DefaultTransparentAdd$/.test(shader)) return "glow";
+  if (/\/Stage\/(Texture|ColorMap)$/.test(shader)) return "all";
   return "plain";
 }
 
@@ -175,7 +227,8 @@ const LIGHT_GLSL = {
   lit: `outgoingLight *= 2.0;
     outgoingLight = mix(2.0 * outgoingLight * sekaiAmbient, 1.0 - 2.0 * (1.0 - outgoingLight) * (1.0 - sekaiAmbient), step(vec3(0.5), outgoingLight));
     outgoingLight *= sekaiLight * sekaiAll;`,
-  glow: "outgoingLight *= sekaiGlow * sekaiAll;",
+  glow: "outgoingLight *= sekaiGlow * sekaiAll;\n    diffuseColor.a *= sekaiGlow * sekaiAll;",
+  all: "outgoingLight *= sekaiAll;",
   plain: "",
 };
 
@@ -298,7 +351,7 @@ const CAUSTIC_FRAGMENT = `if (sekaiBright < 0.5) {
   outgoingLight += add * fade * fade * (3.0 - 2.0 * fade);
 }`;
 
-function stageMaterial(def: MaterialDef, caustics = false): THREE.MeshBasicMaterial {
+function stageMaterial(def: MaterialDef, caustics = false, planar = false): THREE.MeshBasicMaterial {
   const color = drawnColor(def, baseState(def));
   const src = def.blend?.src !== undefined ? BLEND[def.blend.src] : null;
   const dst = def.blend?.dst !== undefined ? BLEND[def.blend.dst] : null;
@@ -334,10 +387,9 @@ function stageMaterial(def: MaterialDef, caustics = false): THREE.MeshBasicMater
   // the brightness target (brightnessScale), everything else black
   const bs = brightnessScale(def.shader);
   const brightFactor = `${bs.intensity ? "sekaiIntensity" : "1.0"} * ${bs.half ? "0.5" : "1.0"}`;
-  const bright =
-    kind === "glow"
-      ? `outgoingLight *= ${brightFactor}; diffuseColor.a *= ${brightFactor};`
-      : "outgoingLight = vec3(0.0);";
+  // (the Brightness shaders, and Particle/Uber-Transparent with BRIGHTNESS; the other glow-lit ones write black there)
+  const blooms = /\/Brightness\/|Uber-Brightness$/.test(def.shader) || (/Uber-Transparent$/.test(def.shader) && !!def.keywords?.includes("BRIGHTNESS"));
+  const bright = blooms ? `outgoingLight *= ${brightFactor}; diffuseColor.a *= ${brightFactor};` : "outgoingLight = vec3(0.0);";
   const billboard = /\/Brightness\/Billboard-(Add|Transparent)$/.exec(def.shader)?.[1];
   const rim = /\/Brightness\/RimDark-(Add|Transparent)$/.exec(def.shader)?.[1];
   const f = def.floats ?? {};
@@ -359,6 +411,11 @@ function stageMaterial(def: MaterialDef, caustics = false): THREE.MeshBasicMater
     m.blendDst = THREE.OneFactor;
   }
   const caustic = caustics && CAUSTIC_SHADERS.test(def.shader);
+  // a reflective floor (Stage/LightMap-Reflection): its alpha is _SubTex's (the alphaMap, third UV set), which lets the
+  // dancers' mirrored draws show through; the planar variant's (enablePlanarReflection) is opaque, its reflection a
+  // texture we don't draw yet
+  const reflective = /\/Stage\/LightMap-Reflection$/.test(def.shader) ? (planar ? "planar" : "alpha") : null;
+  const fog = fogKind(def.shader, def.keywords);
   // Brightness/Add's program premultiplies its texture's alpha (as the effects' copy of it, MvEffects): a light shaft's
   // texture is its colour everywhere and the shaft in its alpha (0344's tex_BG_A_stage_03), a solid panel without it
   const premultiply = /\/Brightness\/Add$/.test(def.shader);
@@ -381,11 +438,23 @@ function stageMaterial(def: MaterialDef, caustics = false): THREE.MeshBasicMater
     }
     shader.fragmentShader = shader.fragmentShader
       .replace("void main() {", "uniform vec3 sekaiAmbient;\nuniform float sekaiLight, sekaiGlow, sekaiAll, sekaiBright, sekaiIntensity;\nvoid main() {")
-      .replace("#include <opaque_fragment>", `${LIGHT_GLSL[kind]}\nif (sekaiBright > 0.5) { ${bright} }\n#include <opaque_fragment>`)
+      .replace("#include <opaque_fragment>", `${LIGHT_GLSL[kind]}\n${fog ? FOG_GLSL.fragment(fog, "outgoingLight", "diffuseColor.a") : ""}\nif (sekaiBright > 0.5) { ${bright} }\n#include <opaque_fragment>`)
       .replace("#include <colorspace_fragment>", "");
+    if (fog) {
+      shader.vertexShader = shader.vertexShader
+        .replace("void main() {", `${FOG_GLSL.vertexDecl}void main() {`)
+        .replace("#include <fog_vertex>", `#include <fog_vertex>\n${FOG_GLSL.vertex}`);
+      shader.fragmentShader = shader.fragmentShader.replace("void main() {", `${FOG_GLSL.fragmentDecl}void main() {`);
+    }
     // the caustics onto the lit colour (the program adds them after its light and fog; not into the bloom target)
     if (caustic) shader.fragmentShader = shader.fragmentShader.replace("if (sekaiBright > 0.5)", `${CAUSTIC_FRAGMENT}\nif (sekaiBright > 0.5)`);
     if (premultiply) shader.fragmentShader = shader.fragmentShader.replace("#include <map_fragment>", "#include <map_fragment>\ndiffuseColor.rgb *= diffuseColor.a;");
+    if (reflective) {
+      shader.fragmentShader = shader.fragmentShader.replace(
+        "#include <alphamap_fragment>",
+        reflective === "alpha" ? "#ifdef USE_ALPHAMAP\ndiffuseColor.a = texture2D(alphaMap, vAlphaMapUv).a;\n#endif" : "diffuseColor.a = 1.0;",
+      );
+    }
     if (billboard) {
       Object.assign(shader.uniforms, this.userData.billboard);
       shader.vertexShader = shader.vertexShader
@@ -407,7 +476,7 @@ function stageMaterial(def: MaterialDef, caustics = false): THREE.MeshBasicMater
         );
     }
   };
-  m.customProgramCacheKey = () => `pjsk-stage-gamma-${kind}-bright${+bs.intensity}${+bs.half}${billboard ? `-bb-${billboard}-${bbDefines}` : ""}${rim ? `-rim-${rim}-${rimDefines}` : ""}${caustic ? "-caustics" : ""}${premultiply ? "-premultiply" : ""}`;
+  m.customProgramCacheKey = () => `pjsk-stage-gamma-${kind}-fog${fog}-bright${+bs.intensity}${+bs.half}${billboard ? `-bb-${billboard}-${bbDefines}` : ""}${rim ? `-rim-${rim}-${rimDefines}` : ""}${caustic ? "-caustics" : ""}${premultiply ? "-premultiply" : ""}${reflective ? `-floor-${reflective}` : ""}`;
   return m;
 }
 
@@ -468,6 +537,11 @@ export interface MvEnvironment {
   setSubFeed(texture: THREE.Texture | null, aspect?: number): void;
   /** whether a monitor shows the sub camera now and is on screen (ask after update): only then is the feed drawn */
   wantsSubFeed: boolean;
+  /**
+   * the stage's planar reflection (stageInfo.enablePlanarReflection, 10 MVs): the game draws no mirrored dancers then
+   * (SekaiOpaqueReflectionRendererFeature skips them) but a mirrored camera's texture on the floor, which we don't draw yet
+   */
+  planarReflection: boolean;
   /**
    * Draw for the main camera (false), the sub camera (true), or restore (null): StageObjDrawCameraSelect's nodes
    * hidden from the cameras that don't draw them now (after update)
@@ -607,6 +681,7 @@ export async function loadMvEnvironment(base: string, signal?: AbortSignal): Pro
   const texLoader = new THREE.TextureLoader();
   // the water caustics (its flipbook: Unity rows, as TextureLoader's flipY gives)
   const wc = data.waterCaustics;
+  const planarReflection = !!data.stageInfo?.enablePlanarReflection;
   const causticsLoad = wc?.enabled && wc.texture?.uri && wc.defaults
     ? texLoader.loadAsync(`${base}/${wc.texture.uri}`).then((tex) => {
         tex.colorSpace = THREE.NoColorSpace;
@@ -639,9 +714,11 @@ export async function loadMvEnvironment(base: string, signal?: AbortSignal): Pro
   const materials = new Map<string, THREE.MeshBasicMaterial>();
   await Promise.all(
     Object.entries(data.materials).map(async ([key, def]) => {
-      const m = stageMaterial(def, !!causticsLoad);
+      const m = stageMaterial(def, !!causticsLoad, planarReflection);
       materials.set(key, m);
-      const slots: [string, "map" | "lightMap", number][] = [["_MainTex", "map", 0], ["_LightMapTex", "lightMap", 1]];
+      const slots: [string, "map" | "lightMap" | "alphaMap", number][] = [["_MainTex", "map", 0], ["_LightMapTex", "lightMap", 1]];
+      // a reflective floor's see-through mask (Stage/LightMap-Reflection: _SubTex.a on the third UV set, its own _ST)
+      if (/\/Stage\/LightMap-Reflection$/.test(def.shader) && !planarReflection) slots.push(["_SubTex", "alphaMap", 2]);
       // the ColorMap shaders multiply in _ColorTex (second UV set, its own _ST): a colour strip whose scroll picks
       // the light's colour (black: off). Three's lightmap slot is that product
       // (RimDark-Transparent multiplies it in the same way)
@@ -834,6 +911,12 @@ export async function loadMvEnvironment(base: string, signal?: AbortSignal): Pro
     "AmbientLight.intensity": (v) => (stageLight.sekaiLight.value = v),
     "AmbientLight.glowIntensity": (v) => (stageLight.sekaiGlow.value = v),
     "GlobalSettings.intensity": (v) => (stageLight.sekaiAll.value = v),
+    "GlobalSettings.fogColor.r": (v) => (stageLight.sekaiFogColor.value.x = v),
+    "GlobalSettings.fogColor.g": (v) => (stageLight.sekaiFogColor.value.y = v),
+    "GlobalSettings.fogColor.b": (v) => (stageLight.sekaiFogColor.value.z = v),
+    "GlobalSettings.fogColor.a": (v) => (stageLight.sekaiFogColor.value.w = v),
+    "GlobalSettings.fogStart": (v) => (fogRange.start = v),
+    "GlobalSettings.fogEnd": (v) => (fogRange.end = v),
   };
   const ambientPlans = groupTracks(data.lightTracks)
     .map((g) => ({ g, set: AMBIENT[`${g[0].target}.${g[0].property}`] }))
@@ -1037,6 +1120,7 @@ export async function loadMvEnvironment(base: string, signal?: AbortSignal): Pro
     items: data.items ?? null,
     cameraAdjustment: data.cameraAdjustment ?? [],
     root,
+    planarReflection,
     hasSubMonitors: monitors.some((m) => m.modes.has(1)),
     get wantsMainFeed() {
       // copied only for a monitor on screen: a drawn mesh in the camera's view (matrices current after drawing)
@@ -1145,8 +1229,7 @@ export async function loadMvEnvironment(base: string, signal?: AbortSignal): Pro
       viewer = camera ?? null;
       for (const m of monitors) {
         const v = monitorAt(m, t);
-        // a sub-camera monitor in an MV without a sub camera clip (0070, 0071: the official shows a live close-up we
-        // can't trace) shows the main camera's picture, ours, not black
+        // a sub-camera monitor in an MV without a sub camera clip shows the main camera's picture, ours, not black
         const asked = Math.round(v.imageType);
         const type = asked === 1 && !feeds.sub ? 0 : asked;
         if (type === 0) mainMonitors.push(m);
@@ -1215,10 +1298,14 @@ export async function loadMvEnvironment(base: string, signal?: AbortSignal): Pro
       }
       stageLight.sekaiAmbient.value.set(0.5, 0.5, 0.5);
       stageLight.sekaiLight.value = stageLight.sekaiGlow.value = stageLight.sekaiAll.value = 1;
+      // no fog unless the light timeline has some (SekaiGlobalSettings' defaults, as ResetFog leaves it)
+      stageLight.sekaiFogColor.value.set(0, 0, 0, 0);
+      fogRange.start = fogRange.end = 0;
       for (const { g, set } of ambientPlans) {
         const r = sampleGroup(g, t);
         if (r && typeof r.value === "number") set(r.value);
       }
+      setFogFactor();
       for (const g of ambientColorPlans) {
         const r = sampleGroup(g, t);
         if (r && Array.isArray(r.value)) stageLight.sekaiAmbient.value.fromArray(r.value);
