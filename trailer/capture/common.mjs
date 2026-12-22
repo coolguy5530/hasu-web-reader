@@ -10,13 +10,14 @@ import { join } from "node:path";
 import { holdHeavyLock } from "../../scripts/heavy_lock.mjs";
 
 export const SITE = process.env.SITE ?? "http://127.0.0.1:5297/";
-export const OUT = join(homedir(), ".cache", "hasu-web-reader", "trailer161");
+// which trailer: TRAILER_NAME=trailer156 for the gacha one (capture/gacha-takes.mjs sets it)
+export const OUT = join(homedir(), ".cache", "hasu-web-reader", process.env.TRAILER_NAME ?? "trailer161");
 export const W = 1920;
 export const H = 1080;
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /** A fresh profile per take, so the viewer doesn't come back to the last take's scene (characters:last). */
-export async function launch(name, { width = W, height = H } = {}) {
+export async function launch(name, { width = W, height = H, dpr = 1, mobile = false } = {}) {
   const profile = join(OUT, "profiles", name);
   rmSync(profile, { recursive: true, force: true });
   await holdHeavyLock();
@@ -28,8 +29,12 @@ export async function launch(name, { width = W, height = H } = {}) {
     // the session's proxy for what isn't local (the page's Google Fonts: Inter, Noto Sans JP)
     proxy: process.env.HTTPS_PROXY ? { server: process.env.HTTPS_PROXY, bypass: "localhost,127.0.0.1" } : undefined,
     viewport: { width, height },
-    deviceScaleFactor: 1,
-    userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/150.0.0.0 Safari/537.36",
+    deviceScaleFactor: dpr,
+    // a phone take (the gacha trailer): touch and a phone's user agent, so the page lays out as it does on one
+    ...(mobile ? { isMobile: true, hasTouch: true } : {}),
+    userAgent: mobile
+      ? "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1"
+      : "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/150.0.0.0 Safari/537.36",
     permissions: ["clipboard-read", "clipboard-write"],
     acceptDownloads: true,
   });
@@ -163,7 +168,7 @@ export async function dragPath(page, f, ms) {
 }
 
 /** CDP screencast: every compositor frame as a JPEG with its timestamp. stop() writes them and an ffmpeg concat list. */
-export async function startRecording(page, name) {
+export async function startRecording(page, name, { maxWidth = W, maxHeight = H } = {}) {
   const dir = join(OUT, "takes", name);
   rmSync(dir, { recursive: true, force: true });
   mkdirSync(dir, { recursive: true });
@@ -179,7 +184,7 @@ export async function startRecording(page, name) {
     writes.push(writeFile(file, Buffer.from(data, "base64")));
   });
   // every 2nd compositor frame: ~30 fps, what the trailer is cut at
-  await cdp.send("Page.startScreencast", { format: "jpeg", quality: 93, maxWidth: W, maxHeight: H, everyNthFrame: 2 });
+  await cdp.send("Page.startScreencast", { format: "jpeg", quality: 93, maxWidth, maxHeight, everyNthFrame: 2 });
   const marks = [];
   return {
     dir,
@@ -199,7 +204,7 @@ export async function startRecording(page, name) {
       if (raw.length) list += `file '${raw[raw.length - 1].file}'\n`;
       writeFileSync(join(dir, "list.txt"), list);
       const t0 = raw[0]?.t ?? end;
-      const info = { frames: raw.length, span: end - t0, marks: marks.map((m) => ({ label: m.label, t: +(m.at - t0).toFixed(2) })) };
+      const info = { frames: raw.length, span: end - t0, t0, size: [maxWidth, maxHeight], marks: marks.map((m) => ({ label: m.label, t: +(m.at - t0).toFixed(2) })) };
       writeFileSync(join(dir, "take.json"), JSON.stringify(info, null, 2));
       console.log(`${name}: ${raw.length} frames over ${info.span.toFixed(1)} s (${(raw.length / info.span).toFixed(1)} fps)`, info.marks);
       return info;

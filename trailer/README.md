@@ -1,6 +1,6 @@
-# Character viewer trailer (side quest, never merged)
+# Trailers (side quest, never merged)
 
-An ~84 s 16:9 trailer for `characters.html`, made with Remotion. Nothing here is part of the site; renders, captures
+The character viewer's: an ~84 s 16:9 trailer for `characters.html`, made with Remotion. Nothing here is part of the site; renders, captures
 and clips live in `~/.cache/hasu-web-reader/trailer161/` (never in git).
 
 - `capture/takes.mjs`: the real UI recorded from the dev server (headless Chrome, CDP screencast), one take per feature.
@@ -34,3 +34,24 @@ node render.mjs --props ~/.cache/hasu-web-reader/trailer161/music.json
 
 Remotion draws the frames only; the system ffmpeg encodes and muxes the track (this Mac kills Remotion's bundled
 ffmpeg and compositor binaries).
+
+## The gacha trailer (`GachaTrailer`)
+
+A ~77 s sibling for `gacha.html` and the card view (#156), in `src/gacha/` (the same components, beat grid and music
+hook). Its captures and renders live in `~/.cache/hasu-web-reader/trailer156/`.
+
+- `capture/gacha-takes.mjs`: the takes, from a dev server of `agents/156-gacha` on port 5298 (see the file's header). It
+  seeds the save (`gacha:v1`), pins the pull's draws (`window.__force`, read by a patched `crypto.getRandomValues`),
+  hides the beta's feedback tab and records the page's own sound (`sound.webm`). Phone takes are 430 x 932 at 2x.
+  Then `TRAILER_NAME=trailer156 node capture/encode.mjs`.
+- `src/gacha/beats.ts`: the sections' lengths; `src/gacha/cuts.ts`: every stretch of a take each section shows (the
+  sections draw them, `capture/gacha-sound.mjs` lays each one's recorded sound under it); `src/gacha/sections.tsx`: the
+  sections and their telops.
+
+```sh
+node render.mjs --comp GachaTrailer           # trailer156/trailer.mp4 + -preview-360p (silent, for a music track)
+node render.mjs --comp GachaTrailer --sound   # also trailer-sound.mp4 + its preview: the game's own sound under the cuts
+node render.mjs --comp GachaTrailer --props ~/.cache/hasu-web-reader/trailer156/music.json   # with a track
+```
+
+The track goes in `trailer156/public/music/`; the props file is the same as above (154 beats).

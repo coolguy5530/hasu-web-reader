@@ -20,7 +20,7 @@ for (const name of names) {
   const out = join(CLIPS, `${name}.mp4`);
   // bounded output (-t, -fs): docs memory "bounded ffmpeg outputs"
   execFileSync("ffmpeg", ["-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", join(dir, "list.txt"),
-    "-vf", "fps=30,scale=1920:1080:flags=lanczos,format=yuv420p", "-c:v", "libx264", "-preset", "medium", "-crf", "15",
+    "-vf", `fps=30,scale=${(info.size ?? [1920, 1080]).join(":")}:flags=lanczos,format=yuv420p`, "-c:v", "libx264", "-preset", "medium", "-crf", "15",
     "-g", "15", "-movflags", "+faststart", "-t", String(Math.ceil(span + 1)), "-fs", "2000M", out], { stdio: "inherit" });
   marks[name] = info;
   console.log(`${name}: ${span.toFixed(1)} s ->`, out);

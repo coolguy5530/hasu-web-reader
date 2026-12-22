@@ -1,0 +1,365 @@
+// The gacha trailer's takes: real UI of gacha.html and the card view recorded from a dev server of agents/156-gacha.
+//   node trailer/capture/gacha-takes.mjs [take ...]     (no names: all, in order)
+// Dev server (a checkout of agents/156-gacha with public/assets linked to the local store, never `vite build` there):
+//   VITE_BETA=1 VITE_ASSET_BASE_URL= npx vite --port 5298 --host 127.0.0.1     (SITE=http://127.0.0.1:5298/)
+// Takes go to ~/.cache/hasu-web-reader/trailer156/takes/<name>/; encode.mjs (TRAILER_NAME=trailer156) makes clips.
+// Phone takes are 430 x 932 at 2x (860 x 1864 frames); a pull take also records the page's own sound (sound.webm).
+process.env.TRAILER_NAME ||= "trailer156";
+process.env.SITE ||= "http://127.0.0.1:5298/";
+const { OUT, SITE, clickOn, glide, launch, sleep, startRecording, dragPath } = await import("./common.mjs");
+const { join } = await import("node:path");
+const { mkdirSync, writeFileSync } = await import("node:fs");
+
+const PHONE = { width: 430, height: 932, dpr: 2, mobile: true };
+const PHONE_REC = { maxWidth: 860, maxHeight: 1864 };
+const DEBUG = join(OUT, "debug");
+mkdirSync(DEBUG, { recursive: true });
+
+// Hidden in every take: the beta's feedback tab (not part of the release).
+async function prep(page) {
+  await page.addInitScript(() => {
+    const css = '[aria-label="Send feedback"]{display:none!important}';
+    const add = () => { const s = document.createElement("style"); s.textContent = css; document.documentElement.appendChild(s); };
+    if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", add); else add();
+    // forced draws: window.__force (a queue of 32-bit values for crypto.getRandomValues' one-word calls; null = random)
+    const orig = crypto.getRandomValues.bind(crypto);
+    crypto.getRandomValues = (a) => {
+      const q = window.__force;
+      if (q && q.length && a instanceof Uint32Array && a.length === 1) { const v = q.shift(); if (v !== null && v !== undefined) { a[0] = v; return a; } }
+      return orig(a);
+    };
+  });
+}
+
+// The page's own sound: everything reaching an AudioContext's destination, mirrored into a MediaRecorder.
+async function tapAudio(page) {
+  await page.addInitScript(() => {
+    const orig = AudioNode.prototype.connect;
+    window.__rec = { chunks: [], t0: 0 };
+    AudioNode.prototype.connect = function (dest, ...rest) {
+      const r = orig.call(this, dest, ...rest);
+      try {
+        if (dest instanceof AudioDestinationNode) {
+          const c = this.context;
+          if (!c.__tap) {
+            c.__tap = c.createMediaStreamDestination();
+            const mr = new MediaRecorder(c.__tap.stream, { mimeType: "audio/webm;codecs=opus", audioBitsPerSecond: 192000 });
+            mr.ondataavailable = (e) => e.data.size && window.__rec.chunks.push(e.data);
+            mr.start(250);
+            window.__rec.t0 = Date.now();
+            window.__rec.mr = mr;
+          }
+          orig.call(this, c.__tap);
+        }
+      } catch (e) { console.warn("tap", e); }
+      return r;
+    };
+  });
+}
+async function saveAudio(page, dir) {
+  const got = await page.evaluate(async () => {
+    const r = window.__rec;
+    if (!r?.mr) return null;
+    await new Promise((res) => { r.mr.onstop = res; r.mr.stop(); });
+    const blob = new Blob(r.chunks, { type: "audio/webm" });
+    const buf = new Uint8Array(await blob.arrayBuffer());
+    let s = ""; for (let i = 0; i < buf.length; i += 0x8000) s += String.fromCharCode(...buf.subarray(i, i + 0x8000));
+    return { b64: btoa(s), t0: r.t0 };
+  });
+  if (!got) { console.warn("no audio recorded"); return null; }
+  writeFileSync(join(dir, "sound.webm"), Buffer.from(got.b64, "base64"));
+  return got.t0 / 1000;
+}
+
+/** Seed the save (and sound on) before the page's code reads it. */
+async function seed(page, save, path = "gacha.html") {
+  await page.goto(SITE + path, { waitUntil: "domcontentloaded" });
+  await page.evaluate((s) => { localStorage.clear(); if (s) localStorage.setItem("gacha:v1", JSON.stringify(s)); localStorage.setItem("gacha:sound", "1"); }, save);
+}
+const base = () => ({ v: 1, sisca: 0, paid: 0, tickets: {}, owned: {}, petal: 0, lb: {}, petalLb: {}, points: {}, exchanged: {}, plays: {}, prizes: {}, items: {}, prizeItems: 1, history: [] });
+const ownedSave = (series, extra = {}) => {
+  const s = base();
+  const now = Date.now();
+  series.forEach((id, i) => (s.owned[id] = now - i * 3600000));
+  return { ...s, ...extra };
+};
+const btn = (page, name) => page.getByRole("button", { name, exact: false });
+const wait = async (page, fn, ms = 20000) => { const t = Date.now(); while (Date.now() - t < ms) { if (await fn()) return true; await sleep(150); } return false; };
+
+const TAKES = {
+  // 1. The top screen on a desktop: the banner's own movie, the strip of 215 banners, prev / next, search and filters.
+  async g01_top_desk() {
+    const { ctx, page } = await launch("g01", {});
+    await prep(page);
+    await tapAudio(page);
+    await seed(page, null);
+    await page.goto(SITE + "gacha.html?g=1050409", { waitUntil: "domcontentloaded" });
+    await sleep(8000);
+    await page.mouse.move(1700, 900);
+    const rec = await startRecording(page, "g01_top_desk");
+    await sleep(2500); rec.mark("hold");
+    for (let i = 0; i < 4; i++) { await clickOn(page, btn(page, "前のガチャ"), { ms: 380 }); rec.mark("step"); await sleep(2300); }
+    await clickOn(page, btn(page, "検索"), { ms: 600 }); rec.mark("search"); await sleep(500);
+    await page.keyboard.type("夕霧綴理", { delay: 120 }); rec.mark("typed"); await sleep(2200);
+    await page.keyboard.press("Escape").catch(() => {}); await sleep(400);
+    const clear = page.getByRole("button", { name: /クリア|検索をクリア|×/ });
+    if (await clear.count()) await clickOn(page, clear, { ms: 400 }); await sleep(800);
+    await clickOn(page, btn(page, "絞り込み"), { ms: 600 }); rec.mark("filter"); await sleep(2600);
+    await page.keyboard.press("Escape"); rec.mark("closed"); await sleep(1500);
+    await finish(page, rec); await ctx.close();
+  },
+
+  // 2. The top screen on a phone: the game's own top, its carousel swiped.
+  async g02_top_phone() {
+    const { ctx, page } = await launch("g02", PHONE);
+    await prep(page);
+    await tapAudio(page);
+    await seed(page, null);
+    await page.goto(SITE + "gacha.html?g=1050409", { waitUntil: "domcontentloaded" });
+    await sleep(8000);
+    const rec = await startRecording(page, "g02_top_phone", PHONE_REC);
+    await sleep(2200); rec.mark("hold");
+    for (let i = 0; i < 3; i++) {
+      await dragPath(page, (k) => ({ x: 330 - 240 * k, y: 862 }), 420); rec.mark("swipe"); await sleep(2100);
+    }
+    await finish(page, rec); await ctx.close();
+  },
+
+  // 3. A 10-pull on a phone, with its sound: the pack, R and SR cards by rarity, the LR's cut-in and movie, the result
+  //    with its game animations, then the gift bonus. Banner 1050320, slots 1-9 R/SR, slot 10 LR 1022702 (40000).
+  async g03_pull_phone() {
+    const { ctx, page } = await launch("g03", PHONE);
+    await prep(page);
+    await tapAudio(page);
+    await seed(page, null);
+    await page.goto(SITE + "gacha.html?g=1050320", { waitUntil: "domcontentloaded" });
+    await sleep(8000);
+    await page.mouse.click(215, 200); // a first tap: lets sound start where autoplay doesn't
+    await sleep(800);
+    // R from 2,200,000 and SR from 400,000 (of 10^7) in this banner's tiers: spread over each range for different cards
+    const R = (k) => 2200000 + k * 830000, SR = (k) => 400000 + k * 590000;
+    await page.evaluate((q) => (window.__force = q), [R(0), null, SR(0), null, R(2), null, R(5), null, SR(1), null, R(7), null, R(3), null, SR(2), null, R(9), null, 40000, null]);
+    const rec = await startRecording(page, "g03_pull_phone", PHONE_REC);
+    await sleep(1200);
+    await clickOn(page, page.locator('button[aria-label^="10回"]'), { ms: 500 }); rec.mark("ten"); await sleep(1300);
+    await clickOn(page, page.getByRole("button", { name: /^(引く|ガチャを引く)$/ }), { ms: 450 }); rec.mark("draw");
+    await wait(page, async () => (await page.getByRole("button", { name: "Skip" }).count()) > 0, 60000); rec.mark("anim");
+    await sleep(2600);
+    await page.mouse.click(215, 420); rec.mark("packTap");
+    // each card waits on a tap once its info plate is up (the AwaitTapClip): tap a beat after it shows, as a player would;
+    // the LR's cut-in and movie play by themselves, its loop then waits too
+    const info = page.locator('img[src*="image_gacha_cardinfo_"]');
+    for (let i = 0; i < 10; i++) {
+      const shown = await wait(page, async () => (await info.count()) > 0 && (await info.first().isVisible()), i === 9 ? 70000 : 20000);
+      rec.mark(shown ? `card${i + 1}` : `card${i + 1}-noinfo`);
+      await sleep(i === 9 ? 4500 : 1300);
+      await page.mouse.click(215, 420);
+      await wait(page, async () => (await info.count()) === 0, 8000);
+      if (await page.getByRole("button", { name: /^(次へ|OK)$/ }).count()) break;
+    }
+    for (let i = 0; i < 8 && !(await page.getByRole("button", { name: /^(次へ|OK)$/ }).count()); i++) { await page.mouse.click(215, 420); await sleep(1300); }
+    rec.mark("result"); await sleep(3500);
+    const next = page.getByRole("button", { name: /^次へ$/ });
+    if (await next.count()) { await clickOn(page, next, { ms: 450 }); rec.mark("gift"); await sleep(3500); }
+    const t1 = await rec.stop();
+    const at = await saveAudio(page, rec.dir);
+    writeFileSync(join(rec.dir, "sound.json"), JSON.stringify({ audioStartWall: at }));
+    const hist = await page.evaluate(() => JSON.parse(localStorage.getItem("gacha:v1") || "{}").history?.[0]);
+    console.log("cards:", JSON.stringify(hist?.cards?.map?.((c) => c.series ?? c)));
+    await ctx.close();
+  },
+};
+
+
+/** Stop a take and keep the page's sound with it (sound.webm, and when it started: sound.json). */
+async function finish(page, rec) {
+  await rec.stop();
+  const at = await saveAudio(page, rec.dir);
+  writeFileSync(join(rec.dir, "sound.json"), JSON.stringify({ audioStartWall: at }));
+}
+const shot = (page, name) => page.screenshot({ path: join(DEBUG, `${name}.png`) }).catch(() => {});
+/** Click the first visible element whose accessible name matches, gliding the cursor to it. */
+async function tap(page, re, opts = {}) {
+  const loc = page.getByRole(opts.role ?? "button", { name: re });
+  const n = await loc.count();
+  for (let i = 0; i < n; i++) {
+    const el = loc.nth(i);
+    if (await el.isVisible().catch(() => false)) { await clickOn(page, el, opts); return true; }
+  }
+  console.warn("no visible", re.toString()); return false;
+}
+/** Click the first visible element showing exactly this text (the card page's toggles aren't plain buttons). */
+async function tapText(page, text, opts = {}) {
+  const loc = page.getByText(text, { exact: true });
+  const n = await loc.count();
+  for (let i = 0; i < n; i++) {
+    const el = loc.nth(i);
+    if (await el.isVisible().catch(() => false)) { await clickOn(page, el, opts); return true; }
+  }
+  console.warn("no visible text", text); return false;
+}
+// a pool of the banner 1050320's cards, for owned-card saves
+async function poolOf(page, id) {
+  return page.evaluate(async (id) => {
+    const g = await (await fetch(`/data/gacha/${id}.json`)).json();
+    return [...new Set(g.tiers.flatMap((t) => t.cards.map((c) => String(c[0]))))];
+  }, id);
+}
+
+Object.assign(TAKES, {
+  // 4. Exchange points: the row, the exchange list, a card's confirm, its reveal and result.
+  async g04_exchange_desk() {
+    const { ctx, page } = await launch("g04", {});
+    await prep(page);
+    await tapAudio(page);
+    await seed(page, null);
+    const pool = await poolOf(page, 1050320);
+    await seed(page, ownedSave(pool.slice(0, 40), { points: { "1050320": 300 } }));
+    await page.goto(SITE + "gacha.html?g=1050320", { waitUntil: "domcontentloaded" });
+    await sleep(8000);
+    await page.mouse.move(1700, 900);
+    const rec = await startRecording(page, "g04_exchange_desk");
+    await sleep(1500);
+    await tap(page, /ポイントで引き換える/, { ms: 600 }); rec.mark("list"); await sleep(2600); await shot(page, "g04-list");
+    await page.mouse.move(960, 600); await page.mouse.wheel(0, 500); await sleep(1400); await page.mouse.wheel(0, -500); await sleep(800);
+    await tap(page, /^引き換え$/, { ms: 600 }); rec.mark("confirm"); await sleep(2400); await shot(page, "g04-confirm");
+    await tap(page, /^引き換える$/, { ms: 500 }); rec.mark("reveal"); await sleep(11000);
+    for (let i = 0; i < 10 && !(await page.getByRole("button", { name: /^OK$/ }).count()); i++) { await page.mouse.click(960, 540); await sleep(1300); }
+    rec.mark("result"); await sleep(3000); await shot(page, "g04-result");
+    await finish(page, rec); await ctx.close();
+  },
+
+  // 5. Pull-count prizes: the row with its badge, the prize list, 受取, the received popup (banner 1050408).
+  async g05_prize_desk() {
+    const { ctx, page } = await launch("g05", {});
+    await prep(page);
+    await tapAudio(page);
+    await seed(page, ownedSave([], { plays: { "1050408": 47 } }));
+    await page.goto(SITE + "gacha.html?g=1050408", { waitUntil: "domcontentloaded" });
+    await sleep(7000);
+    await page.mouse.move(1700, 900);
+    const rec = await startRecording(page, "g05_prize_desk");
+    await sleep(1500);
+    await tap(page, /プライズ/, { ms: 600 }); rec.mark("list"); await sleep(2600); await shot(page, "g05-list");
+    await tap(page, /^受取(?!済)/, { ms: 500 }); rec.mark("receive"); await sleep(2600); await shot(page, "g05-received");
+    await page.keyboard.press("Escape"); await sleep(1200);
+    await finish(page, rec); await ctx.close();
+  },
+
+  // 6. Select tickets: a ticket's entry among the banners (4030013, its own movie), the shop button, the exchange,
+  //    one tap to take a ticket, its cards, the confirm and the card's reveal.
+  async g06_ticket_desk() {
+    const { ctx, page } = await launch("g06", {});
+    await prep(page);
+    await tapAudio(page);
+    await seed(page, null);
+    await page.goto(SITE + "gacha.html?g=4030013", { waitUntil: "domcontentloaded" });
+    await sleep(8000);
+    await page.mouse.move(1700, 900);
+    const rec = await startRecording(page, "g06_ticket_desk");
+    await sleep(2500); await shot(page, "g06-entry");
+    await tap(page, /セレクトチケットを購入/, { ms: 600 }); rec.mark("shop"); await sleep(2400); await shot(page, "g06-shop");
+    await tap(page, /^受け取る/, { ms: 600 }); rec.mark("take"); await sleep(1600);
+    await tap(page, /^選択$/, { ms: 500 }); rec.mark("cards"); await sleep(2500); await shot(page, "g06-cards");
+    await tap(page, /^引き換え$/, { ms: 500 }); rec.mark("confirm"); await sleep(2200); await shot(page, "g06-confirm");
+    await tap(page, /^引き換える$/, { ms: 500 }); rec.mark("reveal"); await sleep(9000);
+    await shot(page, "g06-after");
+    await finish(page, rec); await ctx.close();
+  },
+
+  // 7. The game-style menu, its shop list and the petal coin exchange: a member, a card, MAX, OK.
+  async g07_menu_petal_desk() {
+    const { ctx, page } = await launch("g07", {});
+    await prep(page);
+    await tapAudio(page);
+    await seed(page, null);
+    const pool = await poolOf(page, 1050320);
+    await seed(page, ownedSave(pool.slice(0, 60), { petal: 180, lb: { [pool[0]]: 40, [pool[1]]: 80 } }));
+    await page.goto(SITE + "gacha.html?g=1050409", { waitUntil: "domcontentloaded" });
+    await sleep(8000);
+    await page.mouse.move(1700, 900);
+    const rec = await startRecording(page, "g07_menu_petal_desk");
+    await sleep(1200);
+    await tap(page, /^メニュー$/, { ms: 600 }); rec.mark("menu"); await sleep(2600); await shot(page, "g07-menu");
+    await tap(page, /ショップ/, { ms: 600 }); rec.mark("shops"); await sleep(2000); await shot(page, "g07-shops");
+    await tap(page, /ペタルコイン交換所/, { ms: 600 }); rec.mark("petal"); await sleep(2400); await shot(page, "g07-petal");
+    await tap(page, /^交換$/, { ms: 600 }); rec.mark("confirm"); await sleep(1600);
+    await tap(page, /^MAX$/, { ms: 450 }); rec.mark("max"); await sleep(1500); await shot(page, "g07-max");
+    await tap(page, /^OK$/, { ms: 450 }); rec.mark("done"); await sleep(2200); await shot(page, "g07-done");
+    await finish(page, rec); await ctx.close();
+  },
+
+  // 8. The card view's list: every card, the game's filters.
+  async g08_cards_desk() {
+    const { ctx, page } = await launch("g08", {});
+    await prep(page);
+    await tapAudio(page);
+    await seed(page, null, "cards.html");
+    await page.goto(SITE + "cards.html", { waitUntil: "domcontentloaded" });
+    await sleep(6000);
+    await page.mouse.move(1700, 900);
+    const rec = await startRecording(page, "g08_cards_desk");
+    await sleep(1500);
+    await page.mouse.move(960, 700); for (let i = 0; i < 6; i++) { await page.mouse.wheel(0, 260); await sleep(260); } rec.mark("scrolled"); await sleep(900);
+    for (let i = 0; i < 6; i++) { await page.mouse.wheel(0, -260); await sleep(200); } await sleep(600);
+    await tap(page, /絞り込み/, { ms: 600 }); rec.mark("filter"); await sleep(2400); await shot(page, "g08-filter");
+    await page.keyboard.press("Escape"); await sleep(800);
+    await tap(page, /^UR$/, { ms: 500 }); rec.mark("ur"); await sleep(2200); await shot(page, "g08-ur");
+    await finish(page, rec); await ctx.close();
+  },
+
+  // 9. A card's page: before / after training, full screen and rotate, the home movie, the Get movie, a voice, the
+  //    level slider, the skills (Dream Believers, Kozue).
+  async g09_card_desk() {
+    const { ctx, page } = await launch("g09", {});
+    await prep(page);
+    await tapAudio(page);
+    await seed(page, null, "cards.html");
+    await page.goto(SITE + "card/1021501.html", { waitUntil: "domcontentloaded" });
+    await sleep(7000);
+    await page.mouse.move(1700, 900);
+    const rec = await startRecording(page, "g09_card_desk");
+    await sleep(1500); await shot(page, "g09-page");
+    await tapText(page, "特訓後", { ms: 600 }); rec.mark("after"); await sleep(1800);
+    await tapText(page, "特訓前", { ms: 500 }); rec.mark("before"); await sleep(1500);
+    await tapText(page, "ホーム", { ms: 600 }); rec.mark("home"); await sleep(3500);
+    await tapText(page, "獲得演出", { ms: 600 }); rec.mark("get"); await sleep(6000);
+    await tapText(page, "イラスト", { ms: 500 }); await sleep(900);
+    await tap(page, /拡大|Full screen/, { ms: 500 }); rec.mark("full"); await sleep(1500);
+    await tap(page, /回転|Rotate/, { ms: 500 }); rec.mark("rotate"); await sleep(2000);
+    await page.keyboard.press("Escape"); await sleep(900);
+    const slider = page.locator('input[type="range"]').first();
+    if (await slider.count()) {
+      await slider.scrollIntoViewIfNeeded(); await sleep(700);
+      const b = await slider.boundingBox();
+      if (b) { await dragPath(page, (k) => ({ x: b.x + b.width * (0.98 - 0.8 * k), y: b.y + b.height / 2 }), 1400); rec.mark("level"); await sleep(1300); }
+    }
+    await tapText(page, "ガチャ 2", { ms: 500 }); rec.mark("voice"); await sleep(2500);
+    await page.mouse.move(960, 700); for (let i = 0; i < 4; i++) { await page.mouse.wheel(0, 300); await sleep(300); } rec.mark("skills"); await sleep(1800);
+    await shot(page, "g09-skills");
+    await finish(page, rec); await ctx.close();
+  },
+
+  // 10. The same page on a phone.
+  async g10_card_phone() {
+    const { ctx, page } = await launch("g10", PHONE);
+    await prep(page);
+    await tapAudio(page);
+    await seed(page, null, "cards.html");
+    await page.goto(SITE + "card/1021501.html", { waitUntil: "domcontentloaded" });
+    await sleep(7000);
+    const rec = await startRecording(page, "g10_card_phone", PHONE_REC);
+    await sleep(1800);
+    await tapText(page, "ホーム", { ms: 500 }); rec.mark("home"); await sleep(3000);
+    await dragPath(page, (k) => ({ x: 215, y: 760 - 420 * k }), 900); rec.mark("scroll"); await sleep(1800);
+    await dragPath(page, (k) => ({ x: 215, y: 760 - 420 * k }), 900); await sleep(1800);
+    await finish(page, rec); await ctx.close();
+  },
+});
+
+const names = process.argv.slice(2).length ? process.argv.slice(2) : Object.keys(TAKES);
+for (const n of names) {
+  if (!TAKES[n]) throw new Error(`no take ${n}`);
+  console.log("take", n);
+  await TAKES[n]();
+}
