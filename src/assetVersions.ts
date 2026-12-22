@@ -481,7 +481,6 @@ export const ASSET_VERSIONS: Record<string, string> = {
   "3d/metadata": "6eee2925",
   "3d/motion_thumbs": "d8bc53d8",
   "3d/motions": "a19a5382",
-  "3d/room_thumbs": "f01e73a1",
   "3d/ppadv/ppadv002_clubroomtable": "e1d5adc8",
   "3d/ppadv/ppadv003_mic": "6855541f",
   "3d/ppadv/ppadv004_lumber": "4b77f6e1",
