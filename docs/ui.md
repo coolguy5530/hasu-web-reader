@@ -544,10 +544,12 @@ the archive list's status label; a month view first (a week view and a whole-期
   150 ms: 10 live thumbnails (290 KB) and 8 banner pictures (71 KB) on the first screen, the rest lazily.
 - **On the front page** (2026-12-21, the user's ask: a mini calendar in This week rather than only a link; they picked
   a week strip over a mini month): `src/calendar/WeekStrip.tsx` under the This week heading, beta only as the page is.
-  Seven days with today in the middle (the ±3 days This week lists), in the latest year the game ran it, with the
-  default filter: the date, birthdays, a live's thumbnail (greyed when it isn't in the viewer, a count past one), and
+  Seven days with today in the middle, in the latest year the game ran it (the same ±3 days the list under it
+  gathers from every year, which says each one's year), with the default filter: the date, birthdays, a live's thumbnail (greyed when it isn't in the viewer, a count past one), and
   the banners as the wide grid's 22 px bars of their art and name, four rows then "+N" (the phone grid's thin bars
   were three identical stripes there: most of December 2025's banners run all week). ‹ › or a swipe step a week; each
   day is a link to `calendar.html?d=` that day, labelled as the grid's buttons are. Lanes are packed for the seven days
-  (`packDays`, the month's `packLanes` over any run of days). It adds `gacha_calendar.json` (5.5 KB gzipped) to the
+  (`packDays`, the month's `packLanes` over any run of days) and the days' contents come from the calendar page's own
+  `collectDays` (`src/calendar/days.ts`). On the beta This week waits for the strip's data, so the strip doesn't push a
+  list already drawn down. Days after the game closed (around 30 June 2026) are faded and not links. It adds `gacha_calendar.json` (5.5 KB gzipped) to the
   Lives tab's downloads, plus the week's banner pictures.

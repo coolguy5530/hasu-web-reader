@@ -118,6 +118,9 @@ export function bannerSpan(b: Pick<CalendarBanner, "start" | "end">, serviceEnd:
   return [jstDay(b.start), jstDay(b.end ?? serviceEnd)];
 }
 
+/** A birthday banner's member: the one featured (`fm`) on a banner of the birthday type. */
+export const birthdayOf = (b: Pick<CalendarBanner, "limited" | "fm">) => (b.limited.includes("birthday") && b.fm.length === 1 ? b.fm[0] : null);
+
 /** Standard banners and the ones that never closed (Welcome, the UR card-pack tickets, PARTY! for You, the last
  * three DREAM INTERLUDE): on for months at a time, so the grid leaves them to an "Always on" line (the user,
  * 2026-12-19) unless the filter asks for them. */

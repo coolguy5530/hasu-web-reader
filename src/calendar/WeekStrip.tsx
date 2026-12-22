@@ -2,13 +2,11 @@ import { useMemo, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { assetUrl } from "../remoteAssets";
 import { MemberBadge } from "../components/MemberBadge";
-import type { LiveIndexEntry } from "../live/LiveBrowser";
-import type { HomeCalendar, Today } from "../home/calendar";
-import { bannerSpan, daysCovered, daysName, formatD, jstDay, monthOfDay, packDays, todayIn, weekday, ymd, type Day, type GachaCalendar } from "./model";
-import { bannerInGrid, bannerShown, birthdayShown, DEFAULT_FILTER, liveShown } from "./filters";
 import { bannerArt } from "../gacha/catalog";
-import { birthdayOf, dayLabel } from "./MonthGrid";
-import type { DayItems } from "./DayPanel";
+import type { Today } from "../home/calendar";
+import { birthdayOf, daysCovered, daysName, formatD, monthOfDay, packDays, todayIn, weekday, ymd } from "./model";
+import { bannerInGrid, DEFAULT_FILTER } from "./filters";
+import { collectDays, dayLabel, shownBanners, type CalendarData } from "./days";
 
 const BASE = import.meta.env.BASE_URL;
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
@@ -19,57 +17,24 @@ const FOCUS = "focus-visible:outline focus-visible:outline-2 focus-visible:outli
 
 /**
  * The front page's mini calendar (This week, beta only while the calendar is; docs/ui.md "Calendar"): seven days in
- * the calendar's look (the date, birthdays, a live's thumbnail, the banners as bars of their art), today in the middle (the days
- * This week lists) in the latest year the game ran it. ‹ › or a swipe step a week; a day opens the calendar on it. With
- * the calendar's default filter.
+ * the calendar's look (the date, birthdays, a live's thumbnail, the banners as bars of their art), today in the middle,
+ * in the latest year the game ran it: the days This week lists, which gathers them from every year. ‹ › or a swipe step
+ * a week; a day opens the calendar on it. With the calendar's default filter.
  */
-export function WeekStrip({ cal, lives, home, today: [y, m, d] }: {
-  cal: GachaCalendar;
-  lives: LiveIndexEntry[];
-  home: HomeCalendar | null;
-  today: Today;
-}) {
+export function WeekStrip({ data, today: [y, m, d] }: { data: CalendarData; today: Today }) {
   const [weeks, setWeeks] = useState(0);
   const range = useMemo(() => {
-    const { first, last } = daysCovered(cal, lives.flatMap((l) => (l.liveStart ? [l.liveStart] : [])));
+    const { first, last } = daysCovered(data.cal, data.lives.flatMap((l) => (l.liveStart ? [l.liveStart] : [])));
     return { first, last, today: todayIn([y, m, d], first, last) };
-  }, [cal, lives, y, m, d]);
+  }, [data, y, m, d]);
   const lo = range.today - 3 + 7 * weeks;
   const hi = lo + 6;
 
   const view = useMemo(() => {
-    const placed = packDays(
-      cal.banners
-        .filter((b) => bannerShown(b, DEFAULT_FILTER) && bannerInGrid(b, DEFAULT_FILTER))
-        .map((b) => {
-          const [a, z] = bannerSpan(b, cal.serviceEnd);
-          return { item: b, a, b: z };
-        }),
-      lo,
-      hi,
-    );
-    const items = new Map<Day, DayItems>();
-    const at = (day: Day) => {
-      let it = items.get(day);
-      if (!it) items.set(day, (it = { births: [], lives: [], starts: [], lasts: [], term: null }));
-      return it;
-    };
-    for (let day = lo; day <= hi; day++) {
-      const [, mm, dd] = ymd(day);
-      for (const b of home?.birthdays ?? []) {
-        // from when she was in the game, as the calendar
-        const from = cal.joined[b.c];
-        if (b.month === mm && b.day === dd && birthdayShown(b.c, DEFAULT_FILTER) && (!from || day >= jstDay(from))) at(day).births.push(b);
-      }
-    }
-    for (const l of lives) {
-      if (!l.liveStart || !liveShown(l, DEFAULT_FILTER)) continue;
-      const day = jstDay(l.liveStart);
-      if (day >= lo && day <= hi) at(day).lives.push(l);
-    }
-    for (const it of items.values()) it.lives.sort((a, b) => a.liveStart!.localeCompare(b.liveStart!));
-    return { placed, items };
-  }, [cal, lives, home, lo, hi]);
+    const banners = shownBanners(data.cal, DEFAULT_FILTER);
+    const placed = packDays(banners.filter((x) => bannerInGrid(x.item, DEFAULT_FILTER)), lo, hi);
+    return { placed, items: collectDays(data, banners, lo, hi, DEFAULT_FILTER) };
+  }, [data, lo, hi]);
 
   const canBack = lo > range.first;
   const canOn = hi < range.last;
@@ -127,8 +92,10 @@ export function WeekStrip({ cal, lives, home, today: [y, m, d] }: {
         {days.map((day, i) => {
           const it = view.items.get(day);
           const [, , date] = ymd(day);
+          // a day after the game closed (the strip around 30 June 2026) is drawn faded, as its link is
+          const off = day < range.first || day > range.last;
           return (
-            <div key={`h${day}`} aria-hidden className="pointer-events-none z-10 flex min-w-0 flex-col items-center px-0.5 pt-1" style={{ gridColumn: i + 1, gridRow: 1 }}>
+            <div key={`h${day}`} aria-hidden className={`pointer-events-none z-10 flex min-w-0 flex-col items-center px-0.5 pt-1 ${off ? "opacity-40" : ""}`} style={{ gridColumn: i + 1, gridRow: 1 }}>
               <span className="text-[10px] leading-none text-muted">{WEEKDAYS[weekday(day)]}</span>
               <span className={`mt-1 text-xs tabular-nums leading-none ${day === range.today ? "font-medium text-action underline decoration-2 underline-offset-[3px]" : ""}`}>{date}</span>
               {/* a fixed height, so a birthday doesn't push its day's bars below the others' */}
@@ -176,8 +143,9 @@ export function WeekStrip({ cal, lives, home, today: [y, m, d] }: {
                 style={{ gridColumn: `${s - lo + 1} / span ${e - s + 1}`, gridRow: 3 + p.lane }}
               >
                 {member !== null && <MemberBadge characterId={member} size={16} decorative className="ml-0.5 shrink-0" />}
-                <img src={assetUrl(bannerArt(b.id))} alt="" loading="lazy" decoding="async" className="h-full shrink-0" style={{ aspectRatio: "480 / 168" }} />
-                <span className="truncate pr-1 font-jp">{b.short}</span>
+                {/* the art gives way in a one-day bar on a phone (a ~50 px day): cropped from its left, with the member's badge first */}
+                <img src={assetUrl(bannerArt(b.id))} alt="" loading="lazy" decoding="async" className="h-full min-w-0 object-cover object-left" style={{ aspectRatio: "480 / 168" }} />
+                <span className="min-w-0 flex-1 truncate pr-1 font-jp">{b.short}</span>
               </span>
             );
           })}

@@ -2,16 +2,14 @@ import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, ty
 import { assetUrl } from "../remoteAssets";
 import { bannerArt } from "../gacha/catalog";
 import { MemberBadge } from "../components/MemberBadge";
-import { MEMBER_NAMES_EN } from "../live/memberColors";
-import { hiddenOn, monthFirst, monthLast, weekday, weekSegments, weeksOf, ymd, dateName, monthName, type CalendarBanner, type Day, type Month, type Placed } from "./model";
+import { birthdayOf, hiddenOn, monthFirst, monthLast, weekday, weekSegments, weeksOf, ymd, monthName, type CalendarBanner, type Day, type Month, type Placed } from "./model";
 import type { DayItems } from "./DayPanel";
+import { dayLabel } from "./days";
 
 const BASE = import.meta.env.BASE_URL;
 const WEEKDAYS = [["S", "Sunday"], ["M", "Monday"], ["T", "Tuesday"], ["W", "Wednesday"], ["T", "Thursday"], ["F", "Friday"], ["S", "Saturday"]];
 
 export const gachaLink = (id: number) => `${BASE}gacha.html?g=${id}`;
-/** A birthday banner's member: the one featured (`fm`) on a banner of the birthday type. */
-export const birthdayOf = (b: CalendarBanner) => (b.limited.includes("birthday") && b.fm.length === 1 ? b.fm[0] : null);
 
 /**
  * The month as a Sunday-first grid (docs/ui.md "Calendar"). Each day is a button in a `role="grid"` (arrow keys move,
@@ -252,17 +250,4 @@ function Over({ col, row, className, children }: { col: number; row: string; cla
       {children}
     </div>
   );
-}
-
-/** "20 December 2025: 1 With×MEETS, 3 banners, Megumi's birthday" */
-export function dayLabel(d: Day, it: DayItems | undefined, placed: Placed<CalendarBanner>[]): string {
-  const parts: string[] = [];
-  const fes = it?.lives.filter((l) => (l.liveType ?? 1) === 1).length ?? 0;
-  const wm = (it?.lives.length ?? 0) - fes;
-  if (fes) parts.push(`${fes} Fes×LIVE`);
-  if (wm) parts.push(`${wm} With×MEETS`);
-  const banners = placed.filter((p) => p.a <= d && d <= p.b).length;
-  if (banners) parts.push(`${banners} banner${banners === 1 ? "" : "s"}`);
-  for (const b of it?.births ?? []) parts.push(`${MEMBER_NAMES_EN[b.c] ?? b.given}’s birthday`);
-  return parts.length ? `${dateName(d)}: ${parts.join(", ")}` : dateName(d);
 }
