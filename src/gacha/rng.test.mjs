@@ -4,9 +4,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { animGroup, cryptoInt, drawCard, drawCardWhere, drawPurchase, ODDS_TOTAL, tierFor } from "./rng.ts";
-import { addItems, applyExchange, applyLimitBreak, applyPetalExchange, applyPull, applySelectTicket, canReceive, emptySave, LIMIT_BREAK_CAP, playsOf, receivePrize } from "./state.ts";
+import { addItems, applyExchange, applyPetalExchange, applyPull, applySelectTicket, canReceive, emptySave, LIMIT_BREAK_CAP, playsOf, receivePrize } from "./state.ts";
 import { canExchange, costOf, maxCount, roomFor, unitPrice } from "./petal.ts";
-import { lastBreak, needFor, SKILL_LEVEL_BASE, spentOn } from "./limitBreak.ts";
 
 const DATA = new URL("../../public/data/", import.meta.url);
 const index = JSON.parse(readFileSync(new URL("gacha_index.json", DATA)));
@@ -226,31 +225,4 @@ test("petal exchange: unit prices by the Pt. had so far, room to the last limit 
   assert.equal(after.lb[series], 90);
   assert.equal(after.petalLb[series], 30);
   assert.equal(applyPetalExchange(after, ur[1], rates, series, 1).petal, after.petal - 2, "the 31st at the second tier");
-});
-
-test("limit breaks: each break's own cost from the card's held 解放Pt., the petal room leaves out what breaks cost", () => {
-  // cardlimitbreakmaterials: 4 breaks for every card, R 25 each, SR 50, BR 75, UR 100, DR 200
-  const by = (r) => Object.values(index.cards).find((c) => c.r === r);
-  assert.deepEqual(by("R").lbc, [25, 25, 25, 25]);
-  assert.deepEqual(by("SR").lbc, [50, 50, 50, 50]);
-  assert.deepEqual(by("UR").lbc, [100, 100, 100, 100]);
-  for (const c of Object.values(index.cards)) assert.equal(c.lbc.reduce((a, b) => a + b, 0), c.lbMax, c.name);
-  assert.equal(lastBreak(by("UR").lbc), 4);
-  assert.equal(needFor([100, 100, 100, 100], 1, 3), 200);
-  assert.equal(spentOn([25, 25, 25, 25], 2), 50);
-  assert.equal(SKILL_LEVEL_BASE + 4, 14, "MaximumSkillLevelMax");
-  const [key, ur] = Object.entries(index.cards).find(([, c]) => c.r === "UR");
-  const series = Number(key);
-  const save = { ...emptySave(), owned: { [series]: 1 }, lb: { [series]: 250 } };
-  assert.equal(applyLimitBreak(emptySave(), series, ur.lbc, 1), null, "not yours");
-  assert.equal(applyLimitBreak(save, series, ur.lbc, 3), null, "300 Pt. for three, 250 held");
-  assert.equal(applyLimitBreak(save, series, ur.lbc, 5), null, "past the last break");
-  const two = applyLimitBreak(save, series, ur.lbc, 2);
-  assert.equal(two.lbLv[series], 2);
-  assert.equal(two.lb[series], 50);
-  assert.equal(applyLimitBreak(two, series, ur.lbc, 2), null, "not ahead");
-  // the petal coin exchange's room: 400 − 200 spent on the two breaks − 50 held
-  assert.equal(roomFor(ur.lbMax, two.lb[series], spentOn(ur.lbc, two.lbLv[series])), 150);
-  assert.equal(applyPetalExchange({ ...two, petal: 1_000 }, ur, index.petalRates.UR, series, 151), null, "past the room");
-  assert.ok(applyPetalExchange({ ...two, petal: 1_000 }, ur, index.petalRates.UR, series, 150));
 });

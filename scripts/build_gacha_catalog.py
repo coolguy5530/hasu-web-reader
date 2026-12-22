@@ -297,14 +297,8 @@ def main() -> None:
     # LimitBreakTimes, CostItemsId, CostNum), summed per series, as PetalCoinExchangeInfo's limitBreakTotalNum
     # (.ctor 0x40D2478: Enumerable.Sum over the card's records); the petal exchange sells up to that
     limit_break_max: dict[int, int] = defaultdict(int)
-    # and each limit break's own cost in order (LimitBreakTimes 1, 2, …): the 解放 popup adds up the steps it takes
-    # (TPopupTrainingLimitBreak.CreateTmpRequireItemList); 4 breaks for every rarity in 5.1.0 (R 25 each, SR 50, BR 75,
-    # UR/LR/mUR 100, DR 200)
-    limit_break_steps: dict[int, list[tuple[int, int]]] = defaultdict(list)
     for r in tsv("cardlimitbreakmaterials.tsv"):
         limit_break_max[int(r[1])] += int(r[4])
-        limit_break_steps[int(r[1])].append((int(r[2]), int(r[4])))
-    limit_break_costs = {s: [c for _, c in sorted(steps)] for s, steps in limit_break_steps.items()}
     # the petal coin exchange's unit prices (PetalExchangeRatesRecord: Id, Rarity, Price, ExchangeLimitLower,
     # ExchangeLimitUpper): per rarity, [lower, upper, price] by how many 解放Pt. the card has had from it
     # (PetalCoinExchangeInfo.GetNextCost 0x40D0D80)
@@ -457,7 +451,6 @@ def main() -> None:
                         "lt": LIMITED.get(series_limited.get(s, 0), None), "lb": limit_break.get(s, 0), "ch": cid}
             if limit_break_max.get(s):
                 cards[s]["lbMax"] = limit_break_max[s]
-                cards[s]["lbc"] = limit_break_costs[s]
             # CardView's top-left corner (GachaCardResultCell.Initialize -> CardView.Initialize): the skill's icon
             # (CardSkillSeriesRecord.SkillIcon: icon_skill_<id:D8>), its AP cost at skill level 1 (CardSkillsRecord.SkillCost,
             # as OnGachaExecute fills GachaCardResultData.SkillCost) in the card's mood's digits
@@ -626,8 +619,6 @@ def main() -> None:
             **({"home": homes} if homes else {}),
             **({"fb": featured_in[sid]} if featured_in.get(sid) else {}),
             **({"pool": pool_of[sid]} if pool_of.get(sid) else {}),
-            # its limit breaks' costs in 解放Pt., in order (the 解放 popup on its page)
-            **({"lbc": limit_break_costs[sid]} if limit_break_costs.get(sid) else {}),
         }
     # each card's own page data (public/data/cards/<series>.json) and what the list filters and sorts on
     details = CardDetails({b["id"]: b["start"] for b in banners if b["start"]})

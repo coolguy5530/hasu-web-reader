@@ -38,8 +38,7 @@ rarity groups the animation plays and the duplicate rules.
 `src/gacha/state.ts`, localStorage `gacha:v1`: SIsCa spent (and the paid-only share), tickets used, the cards you have
 (the first pull's time: NEW), petal coins, 解放Pt. per card, exchange points per `ExchangePointId`, exchanged cards,
 the cards drawn on each prize banner and the prizes received (2026-12-20), the 解放Pt. each card has had from the
-petal coin exchange (`petalLb`, 2026-12-21), each card's limit breaks (`lbLv`, 2026-12-21, docs/card-viewer.md
-"Limit breaks"), and the last 1,000 pulls (the game's history was on its server). `storageWorks()` tells whether the
+petal coin exchange (`petalLb`, 2026-12-21), and the last 1,000 pulls (the game's history was on its server). `storageWorks()` tells whether the
 browser keeps it at all; where it doesn't, the save lasts as long as the gacha page and the collection opens over it.
 
 ## The screen
@@ -155,9 +154,8 @@ The game's ペタルコイン交換所 (shops.tsv 3001, ShopType 4; asked for 20
   0x40D0D80), so a card's count (`TotalNum`, here `petalLb`) sets its next price; `GetCost` sums them for a count.
 - **Room.** A card takes up to the 解放Pt. its last limit break still needs: its `cardlimitbreakmaterials` CostNum
   summed (`limitBreakTotalNum`, PetalCoinExchangeInfo's .ctor 0x40D2478; R 100, SR 200, UR / LR 400, BR 300; the catalog's
-  `lbMax`), less the Pt. its limit breaks used (`haveLimitBreakCostNum`) and the Pt. it holds: `lbMax` less the costs
-  of the save's `lbLv` breaks less its `lb` (`roomFor`; a card past it, from copies, has nothing to buy). Until
-  2026-12-21 the simulator had no limit breaks, so the room was `lbMax` less `lb`.
+  `lbMax`), less the Pt. its limit breaks used (`haveLimitBreakCostNum`) and the Pt. it holds. The simulator has no limit
+  breaks to spend 解放Pt. on, so that's `lbMax` less the save's `lb` (a card past it, from copies, has nothing to buy).
 - **The confirm** (`TPopupPetalExchangeItemConfirm`, Init 0x4101C7C): the count starts at 1; + and MAX stop at the room
   and the coins, − and MIN at 1 (`decideButtonEnable` 0x4102978: + while held + count + used < total and the next Pt.'s
   price fits the coins; `SetExchangeCountMax` 0x4103014); 解放Pt.所持数, the coins before → after, the 単価 band and its

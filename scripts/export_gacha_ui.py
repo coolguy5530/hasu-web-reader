@@ -133,27 +133,6 @@ SPRITES = {
     "ui_profile_btn_detail": "the cost help button (?)",
     "ui_common_icon_attention": "the limit message's icon",
     "ui_sukusute_icon_onpu_white": "the cost help's 解放Pt.購入数 band icon (a white note)",
-    # limit breaks (the Training scene's TrainingCardDetailPanel and TPopupTrainingLimitBreak, TrainingCardListCell's
-    # LimitBreakCount sort view)
-    "ui_sukusute_icon_onpu": "a limit break done (a coloured note)",
-    "ui_sukusute_icon_onpu_gray": "a limit break to come (a grey note)",
-    "ui_sukusute_icon_limitbreak": "the list cell's limit-break mark (sort by 解放Lv.)",
-    "ui_sukusute_batch": "解放's accent mark when a break can be paid for",
-    "ui_sukusute_btn_01_off": "MAX, a card at its last limit break",
-    "ui_sukusute_window_01": "the limit-break popup's window (sliced)",
-    "ui_sukusute_obi_02": "スキルLv上限 / スペシャルアピールLv上限 band (sliced)",
-    "ui_sukusute_obi_02_ctr": "必要素材 band (sliced)",
-    "ui_sukusute_arrow_04": "before → after arrow",
-    "ui_sukusute_line_02": "the need-material line",
-    "ui_sukusute_btn_minus_arrow": "back to the first step",
-    "ui_sukusute_btn_minus": "one step less",
-    "ui_sukusute_btn_plus": "one step more",
-    "ui_sukusute_btn_plus_arrow": "to the last step",
-    "ui_sukusute_btn_02_yellow": "キャンセル (sliced)",
-    "ui_sukusute_btn_02_blue": "解放 (sliced)",
-    "ui_sukusute_btn_02_off": "解放 when the Pt. don't cover it (sliced)",
-    "ui_sukusute_hukidashi_red_02": "素材が不足しています balloon",
-    "ui_sukusute_icon_attention": "the balloon's icon",
 }
 WITH_GRAY = {
     "ui_gacha_main_card_sphere_base", "ui_gacha_main_money_card_base", "ui_gacha_main_money_card_icon",

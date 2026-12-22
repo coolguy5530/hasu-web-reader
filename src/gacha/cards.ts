@@ -17,8 +17,6 @@ export interface CardEntry {
   lt: LimitedType | null;
   /** card ids with full art: [before training, after] (one where the series has a single art) */
   art: number[];
-  /** each limit break's 解放Pt. cost, in order (cardlimitbreakmaterials; limitBreak.ts) */
-  lbc?: number[];
   /** has a UR get movie (picture_ur_get_<series>_in / _loop) */
   movie?: 1;
   /** card ids with a home movie (picture_ur_home), before and after training */

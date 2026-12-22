@@ -11,7 +11,6 @@ import { frameOf, fullArt, getMovie, homeFor, homeMovie, RARITY_ORDER, RARITY_TE
 import { isVertical, Segmented } from "./CardViewer";
 import { gachaSound } from "./sound";
 import { obtainedAt } from "./cardList";
-import { LimitBreakRow } from "./LimitBreakPanel";
 import { CornerLoading, HeldLayers, useHeldView, useImageReady, ViewVideo } from "./cardMedia";
 import {
   apAt,
@@ -95,14 +94,12 @@ type MediaKind = "art" | "home" | "get" | "training";
 
 const STAT_COLOR = ["#ff7eb3", "#6fdca0", "#73b9ff", "#c2a3ff"];
 
-export function CardPage({ series, cards, index, lang, save, onSave, list, onBack, onOpen, onMember, gachaHref, header }: {
+export function CardPage({ series, cards, index, lang, save, list, onBack, onOpen, onMember, gachaHref, header }: {
   series: number;
   cards: CardsFile;
   index: GachaIndex | null;
   lang: Lang;
   save?: GachaSave;
-  /** the save changed here (a limit break): the page's owner keeps and stores it */
-  onSave?: (next: GachaSave) => void;
   /** the list as filtered, for prev / next */
   list: number[];
   onBack: () => void;
@@ -284,11 +281,6 @@ export function CardPage({ series, cards, index, lang, save, onSave, list, onBac
             {card.lt && <Tag>{STRINGS[lang].limiteds[card.lt]}</Tag>}
           </div>
           {save && <p className="mt-2 font-jp text-xs text-muted">{owned ? p.pulled(obtainedAt(owned)) : p.notPulled}</p>}
-          {save && owned && (
-            <div className="mt-2">
-              <LimitBreakRow series={series} costs={card.lbc} save={save} lang={lang} onSave={onSave} />
-            </div>
-          )}
 
           {failed && (
             <p className="mt-6 font-jp text-sm text-muted">

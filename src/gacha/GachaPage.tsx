@@ -607,7 +607,7 @@ export default function GachaPage() {
           save={save}
           t={t}
           onClose={() => setDialog(null)}
-          viewer={(p) => <CardViewer {...p} lang={lang} save={save} onSave={setSave} titles={titles} gachaHref={(g) => `?g=${g}`} />}
+          viewer={(p) => <CardViewer {...p} lang={lang} save={save} titles={titles} gachaHref={(g) => `?g=${g}`} />}
           onExchange={(entry) => {
             // GachaSceneController.ExchangeDirection: the popups close, the card's reveal plays alone
             // (PlayCardAnimation: no pack) and the result comes up with OK alone
@@ -674,7 +674,7 @@ export default function GachaPage() {
             }}
           >
             <Suspense fallback={null}>
-              <CollectionPage embedded={{ save, onSave: setSave, lang, onLang: toggleLang, onClose: () => setDialog(null) }} />
+              <CollectionPage embedded={{ save, lang, onLang: toggleLang, onClose: () => setDialog(null) }} />
             </Suspense>
           </div>
         ))}
@@ -688,7 +688,7 @@ export default function GachaPage() {
           onBack={dialog.fromShops ? () => setDialog({ kind: "shops" }) : undefined}
           gachaTitle={(g) => titles.get(g) ?? String(g)}
           onTake={(tk) => setSave((s) => addItems(s, [[tk.item, 1]]))}
-          viewer={(p) => <CardViewer {...p} lang={lang} save={save} onSave={setSave} titles={titles} gachaHref={(g) => `?g=${g}`} />}
+          viewer={(p) => <CardViewer {...p} lang={lang} save={save} titles={titles} gachaHref={(g) => `?g=${g}`} />}
           onExchange={(ticket, series) => {
             const r = applySelectTicket(save, index.cards[series], ticket, series);
             if (r) {
@@ -733,7 +733,6 @@ export default function GachaPage() {
           series={viewCard}
           lang={lang}
           save={save}
-          onSave={setSave}
           titles={titles}
           onClose={() => setViewCard(null)}
           gachaHref={(g) => `?g=${g}`}

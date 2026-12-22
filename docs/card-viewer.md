@@ -168,15 +168,13 @@ docs/gacha.md "Saved on the device"), laid out as the game's own list of them.
   members the bundles have one for; Sachi (1011) has none, so her `MemberBadge` art stands in inside the same frame.
 - **Cells.** CardView, 162 × 220: the art you have (before training: the simulator doesn't train), its frame and corner,
   and for the sorts other than 入手順 the sort view (`TrainingCardListCell.SetSortView`: the value sorted by) over its
-  foot, the cell having no room under the card. Sorted by 解放Lv. it's the prefab's own `LimitBreakCount` view
-  (`TrainingCardListCell`, sharedassets37): a `ui_sukusute_icon_limitbreak` mark (50 units at 1.2) per break, at x 68.6,
-  43.6, 18.6, −6.4 (and −31.4) and y −86.7 off the cell's centre, filled from the right. The other sorts' view is still
-  drawn as a plain strip. Sorted by 入手順 there's none (the user, 2026-12-21: no time on the cards): when a card came is on its own
+  foot, the cell having no room under the card, drawn as a plain strip (the cell prefab, `TrainingCardListCell` in
+  sharedassets37, has its own views per sort, not followed yet). Sorted by 入手順 there's none (the user, 2026-12-21: no time on the cards): when a card came is on its own
   page and in the card popup instead, as 「入手日時 2026/12/21 10:35」 / "Obtained 2026/12/21 10:35" (yyyy/M/d H:mm, local
   time, the game's time format; only for a card you have).
 - **Sorts** (`CardSortModel.SortType`), the ones the simulator has data for: 入手順 (Time: when first drawn; the default,
-  newest first), レアリティ, 解放Lv. (LimitBreak: the breaks paid for with 解放Pt., "Limit breaks" below; until
-  2026-12-21 the held 解放Pt. stood in), the four stats (the card's at the top of its last stage) and 消費AP. Level,
+  newest first), レアリティ, 解放Pt. (in place of LimitBreak: the simulator keeps points, not limit breaks; "Limit
+  breaks" below), the four stats (the card's at the top of its last stage) and 消費AP. Level,
   skill levels and training count have nothing to sort by: the simulator doesn't train cards, so every card would tie
   (left out on the user's call, 2026-12-21, issue #375). Filters: the card list's (rarity, style, mood, skill AP,
   limited type, how it was given out) plus the member.
@@ -192,30 +190,12 @@ docs/gacha.md "Saved on the device"), laid out as the game's own list of them.
 
 ## Limit breaks
 
-The game's 解放 (2026-12-21, asked for with the collection's sorts): an owned card's page and the card popup show the
-card's limit break and a 解放 button that spends held 解放Pt. on it, one break or several at a time, in the game's
-popup (`src/gacha/LimitBreakPanel.tsx`, the rules in `src/gacha/limitBreak.ts`).
-
-- **Costs** are the `cardlimitbreakmaterials` table's (`limit_break_costs` in gacha_index.json, `lbc` per card): four
-  breaks for every rarity, each costing the same 解放Pt.: R 25, SR 50, BR 75, UR / LR / mUR 100, DR 200. They add up to
-  the card's `limit_break_max` (the petal exchange's cap, docs/gacha.md).
-- **The detail panel** (`TrainingCardDetailPanel`, level37): 解放Lv. n/4, a `LimitBreakGauge` of four notes
-  (`ui_sukusute_icon_onpu` for a break done, `_onpu_gray` to come), the held 解放Pt., and 解放 (`ui_sukusute_btn_07_on`,
-  with the `ui_sukusute_batch` accent when the next break can be paid for), MAX (`ui_sukusute_btn_01_off`) at the last.
-- **The popup** (`TPopupTrainingLimitBreak`, resources.assets path id 29975), at its prefab's rects: the window
-  (`ui_sukusute_window_01`), the title 解放 (white, outlined and underlaid #629AB4), the rows スキルLv上限 and
-  スペシャルアピールLv上限 (`ui_sukusute_obi_02` bands, before → after: the skill cap is the break plus 10,
-  `DefaultSkillLevelMax` 10 to `MaximumSkillLevelMax` 14; the special appeal row only for a card that has one), the step
-  row (it opens on the next break, InitAsync 0x41F4474; `Rewind` and `Back` go down to the breaks done, `Step` and
-  `Forward` up to the last; cost doesn't limit the steps), five notes lit up to one more than the breaks picked (the
-  first is the card unbroken: all five at the fourth; DrawParameters 0x41F50E4), 必要素材 (解放Pt. held / needed), and
-  キャンセル / 解放 (`ui_sukusute_btn_02_yellow` / `_blue`; `_off` and the 「素材が不足しています」 balloon when the held
-  points don't cover it, `_off` with 0 needed and no balloon when no break is picked). The popup closes if the page
-  moves to another card, and holds the page's arrow keys while it's up. TextManager's
-  `training_*` keys give the labels. Left out: the support-skill row (rarity 9 and 99 only, which the simulator doesn't
-  model), the material's item icon and the level-up effect.
-- **The save** keeps each card's breaks (`lbLv`, docs/gacha.md); the petal exchange's room is the cap less what's been
-  spent on breaks and what's held.
+The game's 解放 (spending a card's 解放Pt. on its limit breaks, `TPopupTrainingLimitBreak`) was built on 2026-12-21 and
+split out to draft PR #379 (branch `agents/156-limitbreak`) the same day: the user wants its popup reworked to sit better
+with the site's UI first ("it looks a little weird, the game menu UI against our UI"). The game's rules it follows
+(costs, steps, gauge, what the save keeps) are in that branch's copy of this section. Until it lands, the simulator has
+no limit breaks: the collection sorts by 解放Pt. and the petal exchange's room is the last break's total less what the
+card holds.
 
 ## Assets
 

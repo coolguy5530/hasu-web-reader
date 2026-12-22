@@ -23,8 +23,6 @@ export interface GachaCard {
   /** the 解放Pt. it needs to reach its last limit break (cardlimitbreakmaterials' CostNum, summed): what the petal coin
    * exchange sells up to */
   lbMax?: number;
-  /** each limit break's 解放Pt. cost, in order (cardlimitbreakmaterials) */
-  lbc?: number[];
   /** CharactersId (a duo or trio card has its group's: 1020, 1030, 1044, 1053) */
   ch: number;
   /** UR cut-in background (image_gacha_effect_bg_<ebg:D5>) */
