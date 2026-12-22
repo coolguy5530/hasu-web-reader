@@ -1842,6 +1842,11 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     return name;
   }, [index, time, audioOnly, onAir]);
   const subCues = useMemo(() => (subs && subMode !== "off" ? activeCues(subs.cues, time, MAX_SUB_CUES, subs.maxDur) : []), [subs, subMode, time]);
+  // a loaded cover hides a stream's stage (On air view with members): the stage stops drawing under it
+  const [coverShown, setCoverShown] = useState("");
+  useEffect(() => {
+    stageRef.current?.setCovered(!audioOnly && !!currentCover && coverShown === currentCover);
+  }, [audioOnly, currentCover, coverShown]);
 
   if (error) {
     return (
@@ -2123,8 +2128,14 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
                 src={`${ASSET_BASE}/cover/${currentCover.replace(/\.[^.]+$/, "")}.webp`}
                 alt=""
                 className="pointer-events-none absolute inset-0 h-full w-full bg-black object-contain"
-                onError={(e) => ((e.currentTarget as HTMLImageElement).style.display = "none")}
-                onLoad={(e) => ((e.currentTarget as HTMLImageElement).style.display = "")}
+                onError={(e) => {
+                  (e.currentTarget as HTMLImageElement).style.display = "none";
+                  setCoverShown("");
+                }}
+                onLoad={(e) => {
+                  (e.currentTarget as HTMLImageElement).style.display = "";
+                  setCoverShown(currentCover);
+                }}
               />
             )}
             {subs && <LiveSubtitles cues={subCues} mode={subMode} lift={subLift} style={subStyle} />}

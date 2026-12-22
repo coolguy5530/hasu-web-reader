@@ -542,7 +542,11 @@ streams too (below).
   A stream with nobody in 3D (`audioOnly`: 13 streams) shows its covers in place of the stage; a stream with
   members shows them only in the On air view, as the broadcast replaced the 3D view with them there (stand-by
   cards during outfit changes and breaks, slides of past lives; the user's call, 2026-12-22, #395), and keeps the
-  room in the free views; a cover whose file is missing is hidden there, leaving the stage. A data audit of all
+  room in the free views; a cover whose file is missing is hidden there, leaving the stage, and while a loaded one
+  is up the stage stops drawing under it (`LiveStage.setCovered`). The rule follows the On air view, so the two
+  Fes×LIVEs that name covers (fes-20231228, fes-20240131: the waiting card for the first 61 s and the ending card,
+  plus stills at 2458–2640 s in fes-20240131) show them there too. Exports and screenshots read the canvas and
+  don't include a cover (#400). A data audit of all
   145 streams' references against the bucket (2026-12-22) found 17 covers of 8 MRS streams never rebuilt (why
   wasn't established): the 「しばしまたれよ。」 stand-by card in 5 streams, its おきがえちゅう variant, and 15 slides
   of three Fes×LIVE look-back streams, 23 moments in all; rebuilt and uploaded (#397).

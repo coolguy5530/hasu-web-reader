@@ -17,6 +17,9 @@ Other sessions have these. Check before starting something that overlaps.
 
 ## Choreo viewer (`live.html`)
 
+- **Exports and screenshots leave out the cover still** (#400) (2026-12-22, from #399's review): a cover is a DOM image over
+  the canvas, so MP4 export, screenshots and Photo Studio save the 3D stage under it (the 13 audio-only streams, and
+  since #399 the On air view of any stream with covers). Draw the active cover into the captured frame.
 - **MRS With×MEETS whiteboards and TVs are blank** (#394) (2026-12-22, from wm-20241228 against its archive video):
   the broadcast's board shows a drawing (カラオケハスノソラ), the viewer's is blank. `mrs_export.py` reads no picture
   command, so none of the 62 MRS streams with props names one (`props.json` `images`; ALST: 30 of 79). Check the

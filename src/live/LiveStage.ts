@@ -1557,6 +1557,15 @@ export class LiveStage {
 
   /** The costume picker's preview has the renderer (lendRenderer): the stage neither draws nor takes input. */
   private lent = false;
+  /** A stream's cover still hides the stage (the On air view of a stream with members): nothing to draw meanwhile. */
+  private covered = false;
+
+  /** The viewer draws a loaded cover still over the canvas; the stage pauses drawing and redraws once it lifts. */
+  setCovered(on: boolean) {
+    if (this.covered === on) return;
+    this.covered = on;
+    if (!on) this.dirty = true;
+  }
 
   /**
    * Lend the renderer, canvas and all, to the costume picker's preview (costumePreview.ts), like the game's
@@ -2079,7 +2088,7 @@ export class LiveStage {
     this.store.prefetch(t);
     this.lips.prefetch(t);
     if (this.subBones) this.subs.prefetch(t);
-    if (this.lent) return false;
+    if (this.lent || this.covered) return false;
     return this.dirty || t !== this.drawnT || this.settingsKey() !== this.drawnKey;
   }
 
