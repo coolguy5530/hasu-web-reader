@@ -13,8 +13,9 @@ import { launchersOnThisDay, loadLaunchers } from "./gacha";
  *   link to the card collection (cards.html), not a tab; SEKAI is a tab on a wide screen only (the user, 2026-12-21).
  * - On a wide screen, the page's own header: the title, the five sections as text tabs, and MENU at its right.
  * The menu is the game's HomeMenu window (HeadFootCanvas/Footer/HomeMenu in the client's data.unity3d): スクールアイドル
- * コネクト (the lives), 活動記録 (the story), the gacha button with this day's picture, and the game's eight icon tiles (Collection: the 3D
- * Viewer, which has no slot in the phone's bar), with the game's open and close tweens and MENU's own clips.
+ * コネクト (the lives), 活動記録 (the story), the gacha button with this day's picture, and the game's eight icon tiles (Collection: the game's
+ * コレクション screen, with メンバー, the 3D Viewer, which has no slot in the phone's bar, and カード, the card collection),
+ * with the game's open and close tweens and MENU's own clips.
  * In the front page's light mode (src/home/theme.ts; docs/ui.md "Light mode") the bar and the header are the game's white
  * (`surface`) on its #e7e9ea (`line`), the unchosen icons the _gray twins' #9cacb4, the labels `muted` and `fg` when chosen
  * (the gradient and #9cacb4 are 2.3:1 and under on white), and the menu is the game's own window and backdrop.
@@ -22,6 +23,8 @@ import { launchersOnThisDay, loadLaunchers } from "./gacha";
 
 const BASE = import.meta.env.BASE_URL;
 const UI = "/assets/live/ui/home";
+/** a plain click (no modifier, the main button): one that can be handled in place; others open the link as the browser does */
+const plain = (e: React.MouseEvent) => !(e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0);
 const ALL_TABS = [
   { id: "lives", label: "Lives" },
   { id: "story", label: "Story" },
@@ -36,7 +39,7 @@ export type HomeTab = TabDef["id"];
 /** The character viewer, the gacha and the MV player are on the beta only (docs/beta.md), and so are their tabs */
 const HOME_TABS: readonly TabDef[] = __BETA__ ? ALL_TABS : ALL_TABS.filter((t) => t.id === "lives" || t.id === "story");
 /**
- * The phone's bar has four slots around MENU: the 3D Viewer is the menu's Collection tile there, and SEKAI gave its slot to
+ * The phone's bar has four slots around MENU: the 3D Viewer is in the menu's コレクション screen there, and SEKAI gave its slot to
  * the card collection's link (the user, 2026-12-21; beta only, as the cards are)
  */
 const BAR_TABS = HOME_TABS.filter((t) => t.id !== "characters" && t.id !== "sekai");
@@ -469,14 +472,15 @@ const sliced = (sprite: string, slice: number): CSSProperties => ({
 /**
  * The Icons grid's tiles (HomeMenuCommonIcons), each a white 168 x 168 ProceduralImage (corner 40) over a soft black
  * shadow (150 x 150 at 11.76 %, its edge falling off over 50), with its icon (its name drawn in under it) at the sprite's
- * own size, nudged as the prefab places it. The site has one of their screens: Collection, here the 3D viewer.
+ * own size, nudged as the prefab places it. The site has one of their screens: Collection, the game's コレクション screen (CollectionScreen: メンバー, the 3D viewer,
+ * and カード, the card collection).
  */
 type IconTile = { name: string; label: string; x: number; y: number; icon?: { sprite: string; w: number; h: number; dx: number; dy: number } };
 const ICON_TILES: IconTile[] = [
   { name: "Mission", label: "ミッション (missions)", x: -357, y: 84, icon: { sprite: "missionicon", w: 138, h: 115, dx: 1.5, dy: 0 } },
   { name: "PresentBox", label: "プレゼント (presents)", x: -119, y: 84, icon: { sprite: "presenticon", w: 141, h: 112, dx: 0, dy: 0 } },
   { name: "Shop", label: "ショップ (shop)", x: 119, y: 84, icon: { sprite: "shopicon", w: 112, h: 107, dx: 4.5, dy: 0 } },
-  { name: "Collection", label: "コレクション: the 3D viewer", x: 357, y: 84, icon: { sprite: "collection", w: 139, h: 120, dx: 2, dy: 0 } },
+  { name: "Collection", label: "コレクション: the card collection and the 3D viewer", x: 357, y: 84, icon: { sprite: "collection", w: 139, h: 120, dx: 2, dy: 0 } },
   { name: "Circle", label: "サークル (circle)", x: -357, y: 312, icon: { sprite: "circleicon", w: 115, h: 125, dx: 1, dy: 5 } },
   { name: "Announce", label: "お知らせ (notices)", x: -119, y: 312, icon: { sprite: "announceicon", w: 116, h: 110, dx: 0.5, dy: -2.5 } },
   { name: "Friend", label: "フレンド (friends)", x: 119, y: 312, icon: { sprite: "friendicon", w: 106, h: 114, dx: 0.5, dy: 0.5 } },
@@ -555,8 +559,10 @@ function IconGrid({ top, onCollection }: { top: number; onCollection: (e: React.
           <li key={t.name} className="absolute" style={place}>
             {live ? (
               <a
-                href={`${BASE}?tab=characters`}
+                // (a new-tab click opens the card collection; a plain one the コレクション screen)
+                href={`${BASE}collection.html`}
                 aria-label={t.label}
+                aria-haspopup="dialog"
                 onClick={onCollection}
                 // pressed: ButtonCommon's tint (#c8c8c8, 78 %, 0.1 s); hovered, its highlight (#f5f5f5)
                 className="group absolute inset-0 rounded-[inherit] transition-[filter] duration-100 hover:brightness-[0.96] active:brightness-[0.784] focus-visible:outline focus-visible:outline-[3px] focus-visible:outline-offset-2 focus-visible:outline-game-accent"
@@ -583,6 +589,180 @@ function IconGrid({ top, onCollection }: { top: number; onCollection: (e: React.
         );
       })}
     </ul>
+  );
+}
+
+/**
+ * The game's コレクション screen (Collection.unity, level25: CollectionTopPanel), which the menu's Collection tile opens:
+ * on its white page (ImgBack) the screens' title band (SceneTitle: ui_common_title_bg, 100 high, 「コレクション」 in white
+ * Noto Sans JP Medium 42, 30 in from the left) over a list of 224-unit cells 20 in from each side (View, a
+ * VerticalLayoutGroup): each a white sliced button (ui_common_base_white, 36) with its 56 x 56 icon 67 in, its name (Noto
+ * Sans JP Medium 36, #5e6d75) 23 over the middle and its English (Poppins Medium 26, #73a1ff) 27 under it, both from 180
+ * in, and the arrow (ui_collection_arrow) 44 from the right; the names are the game's TextManager texts. The game's cells
+ * are ステッカー, ミュージック, りんく！らいふ！ラブライブ！ and メンバー, then カード (collection_card_list, a fifth cell
+ * the 5.1.0 scene has but keeps off). The site has two of their screens: メンバー, the 3D viewer, and カード, the card
+ * collection (collection.html). The other three are drawn as the game drew a cell it had closed (PanelMaintenance:
+ * ui_common_base_black over it, 12 in, with a 340 x 40 ui_common_obi_black_h40 band 30 from the right), the band saying
+ * what's true here, as the menu's tiles do. 戻る on the game's footer (ui_footer_bg, ui_footer_returnbtn), or Escape,
+ * closes it. A phone gets the whole screen; a wide screen the game's portrait screen as a column under the header.
+ */
+type CollectionCell = { key: string; ja: string; en: string; icon: string; open?: "member" | "cards" };
+const COLLECTION_CELLS: CollectionCell[] = [
+  { key: "sticker", ja: "ステッカー", en: "STICKER", icon: "stickerlist" },
+  { key: "music", ja: "ミュージック", en: "MUSIC", icon: "musiclist" },
+  { key: "comic", ja: "りんく！らいふ！ラブライブ！", en: "Link！Life！LoveLive！", icon: "comic" },
+  { key: "member", ja: "メンバー", en: "MEMBER", icon: "schoolidol", open: "member" },
+  { key: "cards", ja: "カード", en: "CARD LIST", icon: "cardlist", open: "cards" },
+];
+const CELL_H = 224;
+const TITLE_H = 100;
+const FOOTER_H = 150;
+
+function CollectionScreen({ wide, onClose, onMember }: { wide: boolean; onClose: () => void; onMember: () => void }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    ref.current?.querySelector<HTMLElement>("a")?.focus({ preventScroll: true });
+    // Escape closes it only while it's the top dialog (not under the beta's feedback form, its own root)
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      if (e.key !== "Escape" || e.isComposing) return;
+      const dialogs = document.querySelectorAll('[role="dialog"]');
+      if (dialogs[dialogs.length - 1] !== ref.current?.closest('[role="dialog"]')) return;
+      onClose();
+    };
+    document.addEventListener("keydown", onKey);
+    // the page under it doesn't scroll, and keeps the scrollbar's room so it doesn't shift sideways (as GameMenu does)
+    const html = document.documentElement;
+    const { overflow, scrollbarGutter } = html.style;
+    html.style.overflow = "hidden";
+    html.style.scrollbarGutter = "stable";
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      html.style.overflow = overflow;
+      html.style.scrollbarGutter = scrollbarGutter;
+    };
+  }, [onClose]);
+  // the units: the game's 1080-unit canvas across the phone (540 px at most), or a 390 px phone's on a wide screen
+  const unit = wide ? `${WIDE_U}px` : "calc(min(100vw, 540px) / 1080)";
+  return createPortal(
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="コレクション"
+      className="fixed inset-0 z-40"
+      style={{ "--u": unit } as CSSProperties}
+      onKeyDown={(e) => {
+        // keep Tab inside the screen
+        if (e.key !== "Tab") return;
+        const items = [...e.currentTarget.querySelectorAll<HTMLElement>("a, button")];
+        const first = items[0];
+        const last = items[items.length - 1];
+        if (e.shiftKey ? document.activeElement === first : document.activeElement === last) {
+          e.preventDefault();
+          (e.shiftKey ? last : first)?.focus();
+        }
+      }}
+    >
+      {/* a wide screen dims the page, its header too (the screen is modal), round the column; a tap there closes it, as
+          戻る does */}
+      {wide && <div aria-hidden className="absolute inset-0 touch-none bg-black/60 light:bg-black/[0.149]" onClick={onClose} />}
+      <div
+        ref={ref}
+        className={`absolute flex flex-col bg-white ${wide ? "bottom-0 shadow-[0_8px_32px_rgba(0,0,0,0.5)]" : "inset-0"}`}
+        style={wide ? { top: HEADER_PX, width: u(1080), left: `calc(50% - ${u(540)})` } : { width: "100%" }}
+      >
+        {/* SceneTitle */}
+        <div className="relative shrink-0" style={{ height: u(TITLE_H), borderStyle: "solid", borderWidth: `0 ${u(200)} 0 0`, borderImage: `url("${assetUrl(`${UI}/ui_common_title_bg.png`)}") 0 200 0 0 fill / 0 ${u(200)} 0 0` }}>
+          <h2 className="absolute inset-y-0 flex items-center font-jp font-medium text-white" style={{ left: u(30), fontSize: u(42) }}>
+            コレクション
+          </h2>
+        </div>
+        {/* View: the cells, 20 in from each side; it scrolls where the screen is short */}
+        <ul className="min-h-0 flex-1 overflow-y-auto overscroll-contain" style={{ padding: `0 ${u(20)}` }}>
+          {COLLECTION_CELLS.map((c) => {
+            // (the cell's children are placed from inside its 36-unit sliced border: B = that border, taken off the game's
+            // offsets from the cell's edge)
+            const B = 36;
+            const face = (
+              <>
+                <img src={assetUrl(`${UI}/ui_collection_icon_${c.icon}.png`)} alt="" className="absolute max-w-none" style={{ left: u(67 - B), top: `calc(50% - ${u(28)})`, width: u(56), height: u(56) }} />
+                <span className="absolute flex items-center truncate font-jp font-medium text-[#5e6d75]" style={{ left: u(180 - B), right: u(-B), top: `calc(50% - ${u(23 + 27)})`, height: u(54), fontSize: u(36) }}>
+                  {c.ja}
+                </span>
+                <span className="absolute flex items-center truncate font-poppins font-medium text-[#73a1ff]" style={{ left: u(182 - B), right: u(-B), top: `calc(50% + ${u(27 - 19)})`, height: u(38), fontSize: u(26) }}>
+                  {c.en}
+                </span>
+              </>
+            );
+            const cell = { height: u(CELL_H), ...sliced("ui_common_base_white", 36) };
+            return (
+              <li key={c.key} className="relative">
+                {c.open ? (
+                  <a
+                    href={c.open === "cards" ? `${BASE}collection.html` : `${BASE}?tab=characters`}
+                    onClick={(e) => {
+                      if (c.open !== "member" || !plain(e)) return;
+                      // the 3D viewer is a tab of this page: switch it in place, the screen gone
+                      e.preventDefault();
+                      onMember();
+                    }}
+                    aria-label={`${c.ja} (${c.en})`}
+                    className="relative block transition-[filter] duration-100 hover:brightness-[0.96] active:brightness-[0.784] focus-visible:outline focus-visible:outline-[3px] focus-visible:-outline-offset-[3px] focus-visible:outline-game-accent"
+                    style={cell}
+                  >
+                    {face}
+                    <img src={assetUrl(`${UI}/ui_collection_arrow.png`)} alt="" className="absolute max-w-none" style={{ right: u(44 - B), top: `calc(50% - ${u(18)})`, width: u(24), height: u(36) }} />
+                  </a>
+                ) : (
+                  <div role="button" aria-disabled="true" aria-label={`${c.ja} (${c.en}): not archived`} className="relative cursor-default" style={cell}>
+                    {face}
+                    {/* PanelMaintenance: the black base over the cell, 12 in, and its band */}
+                    <span aria-hidden className="absolute" style={{ inset: u(12 - B), ...sliced("ui_common_base_black", 24) }} />
+                    <span
+                      aria-hidden
+                      className="absolute flex items-center justify-center font-jp font-medium text-white"
+                      style={{
+                        right: u(30 - B),
+                        top: `calc(50% - ${u(20)})`,
+                        width: u(340),
+                        height: u(40),
+                        fontSize: u(26),
+                        borderStyle: "solid",
+                        borderWidth: `0 ${u(24)}`,
+                        borderImage: `url("${assetUrl(`${UI}/ui_common_obi_black_h40.png`)}") 0 24 fill / 0 ${u(24)}`,
+                      }}
+                    >
+                      Not archived
+                    </span>
+                  </div>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+        {/* the footer's 戻る (the game's ui_footer_bg, sliced 60 each side and 80 at the top) */}
+        <div
+          className="relative flex shrink-0 items-center"
+          style={{
+            height: `calc(${u(FOOTER_H)} + env(safe-area-inset-bottom))`,
+            paddingBottom: "env(safe-area-inset-bottom)",
+            borderStyle: "solid",
+            borderWidth: `${u(80)} ${u(60)} 0`,
+            borderImage: `url("${assetUrl(`${UI}/ui_footer_bg.png`)}") 80 60 0 fill / ${u(80)} ${u(60)} 0`,
+          }}
+        >
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="戻る (back)"
+            className="absolute flex items-center justify-center rounded-full focus-visible:outline focus-visible:outline-[3px] focus-visible:outline-game-accent"
+            style={{ left: `calc(${u(1080 / 6)} - ${u(60)} - ${u(48)})`, top: `calc(${u(-80)} + ${u((FOOTER_H - 96) / 2)})`, width: u(96), height: u(96) }}
+          >
+            <img src={assetUrl(`${UI}/ui_footer_returnbtn.png`)} alt="" style={{ width: u(84), height: u(61) }} />
+          </button>
+        </div>
+      </div>
+    </div>,
+    document.body,
   );
 }
 
@@ -665,7 +845,7 @@ export function GameMenu({
   primed,
   wide,
   onClose,
-  onTab,
+  onCollection,
   returnFocus,
 }: {
   open: boolean;
@@ -673,7 +853,8 @@ export function GameMenu({
   primed: boolean;
   wide: boolean;
   onClose: (refocus: boolean) => void;
-  onTab: (t: HomeTab) => void;
+  /** the Collection tile: the game's コレクション screen (CollectionScreen) */
+  onCollection: () => void;
   returnFocus: RefObject<HTMLButtonElement>;
 }) {
   const [shown, setShown] = useState(open);
@@ -824,15 +1005,8 @@ export function GameMenu({
   const unit = wide
     ? `min(${WIDE_U}px, calc((100dvh - ${HEADER_PX + 24}px) / ${panelH}))`
     : `min(calc(min(100vw, 540px) / 1080), calc((100dvh - ${BAR_PX + 24}px - env(safe-area-inset-bottom)) / ${panelH}))`;
-  // a box's link leaves the menu as it is while the next page loads (see the pageshow effect); the 3D Viewer's switches
-  // the tab in place and closes it; a new-tab click leaves it open
-  const plain = (e: React.MouseEvent) => !(e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0);
-  const toTab = (t: HomeTab) => (e: React.MouseEvent) => {
-    if (!plain(e)) return;
-    e.preventDefault();
-    onTab(t);
-    onClose(true);
-  };
+  // a box's link leaves the menu as it is while the next page loads (see the pageshow effect); the Collection tile closes it
+  // and opens the コレクション screen; a new-tab click leaves it open
 
   return createPortal(
     // not aria-modal: MENU, which closes it, stays outside and reachable
@@ -936,8 +1110,18 @@ export function GameMenu({
               <TextBadge>On this day in {launcher.year}</TextBadge>
             </MenuBox>
           )}
-          {/* the Icons grid; Collection opens the 3D Viewer tab in place */}
-          {__BETA__ && <IconGrid top={iconsTop} onCollection={toTab("characters")} />}
+          {/* the Icons grid; Collection opens the game's コレクション screen (the 3D viewer and the card collection) */}
+          {__BETA__ && (
+            <IconGrid
+              top={iconsTop}
+              onCollection={(e) => {
+                if (!plain(e)) return;
+                e.preventDefault();
+                onClose(false);
+                onCollection();
+              }}
+            />
+          )}
         </div>
       </div>
     </div>,
@@ -948,6 +1132,7 @@ export function GameMenu({
 /** MENU and its menu, wired: the button for a bar or header, and the menu portalled over the page. */
 export function useGameMenu(wide: boolean, onTab: (t: HomeTab) => void) {
   const [open, setOpen] = useState(false);
+  const [collection, setCollection] = useState(false);
   const [primed, setPrimed] = useState(false);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const onClose = useCallback((refocus: boolean) => {
@@ -967,6 +1152,31 @@ export function useGameMenu(wide: boolean, onTab: (t: HomeTab) => void) {
       className={wide ? "w-14 shrink-0" : "h-full w-full"}
     />
   );
-  const menu = <GameMenu open={open} primed={primed} wide={wide} onClose={onClose} onTab={onTab} returnFocus={buttonRef} />;
+  const closeCollection = useCallback(() => {
+    setCollection(false);
+    buttonRef.current?.focus({ preventScroll: true });
+  }, []);
+  // a page restored from the back-forward cache (Back from カード) comes back without the screen, its scroll freed by
+  // the screen's own cleanup, as the menu does (GameMenu's pageshow)
+  useEffect(() => {
+    const shut = (e: PageTransitionEvent) => e.persisted && setCollection(false);
+    window.addEventListener("pageshow", shut);
+    return () => window.removeEventListener("pageshow", shut);
+  }, []);
+  const menu = (
+    <>
+      <GameMenu open={open} primed={primed} wide={wide} onClose={onClose} onCollection={() => setCollection(true)} returnFocus={buttonRef} />
+      {collection && (
+        <CollectionScreen
+          wide={wide}
+          onClose={closeCollection}
+          onMember={() => {
+            onTab("characters");
+            closeCollection();
+          }}
+        />
+      )}
+    </>
+  );
   return { open, close: onClose, button, menu };
 }

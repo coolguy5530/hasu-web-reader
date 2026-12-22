@@ -186,7 +186,8 @@ the page (one set of ids for the panel's `aria-labelledby`):
   chosen one in the game's #65defc → #938aff gradient, the others the same icon as a CSS mask over `muted` (the game's
   `_gray` twins are #9cacb4). Cards is a link to the card collection (`cards.html`), not a tab, outside the tablist as MENU
   is; it took SEKAI's slot (the user, 2026-12-21: "remove project sekai from the bottom tabs on mobile, and replace with
-  the card collection"). The 3D Viewer and SEKAI have no slot: the menu's Collection tile opens the viewer, and
+  the card collection"). The 3D Viewer and SEKAI have no slot: the menu's Collection tile opens the game's コレクション screen, whose
+  メンバー opens the viewer, and
   `?tab=characters` / `?tab=sekai` still open their sections on a phone, with no tab lit. The page keeps 56 px + the safe area + 40 px clear at its foot so nothing ends under
   the bar, and `scroll-padding-bottom` keeps keyboard focus above it. The beta's feedback tab sits on the left edge at
   62 % of the height and clears the bar; dragged to its lowest (92 %) on a short phone it can reach it. The montage's
@@ -232,7 +233,14 @@ lines switch without moving.
   menu as it is while the next page loads (a closing tween there only started before the page changed, which looked broken:
   the user, 2026-12-20); a page restored from the back-forward cache (`pageshow`, `persisted`) has the menu shut at once,
   no tween, and the page's scroll freed, so Back never returns to a stuck menu. Crossing 768 px with the menu open only moves
-  the window (no second opening tween or refocus); the grid's Collection tile switches the page to the 3D Viewer tab in place (it has no slot in the phone's bar). The launcher pictures are 978 × 314 with 48 px of glow each side,
+  the window (no second opening tween or refocus); the grid's Collection tile closes the menu and opens the game's コレクション screen (Collection.unity, level25, since
+  2026-12-21 at the user's request: "collection should go to the card view"): the white page, the title band and the
+  game's list of 224-unit cells, ステッカー, ミュージック, りんく！らいふ！ラブライブ！, メンバー and カード (the fifth, the
+  scene's own `collection_card_list` cell, kept off in 5.1.0), each with its icon, its TextManager name and English and the
+  arrow; メンバー switches the page to the 3D Viewer tab in place (it has no slot in the phone's bar), カード opens the card
+  collection (`collection.html`), and the three the site doesn't have are drawn as the game drew a closed cell
+  (PanelMaintenance's black base and band), saying "Not archived". 戻る on the game's footer, Escape or (wide) a tap beside
+  it closes it; a phone gets the whole screen, a wide screen the portrait screen as a column under the header. The launcher pictures are 978 × 314 with 48 px of glow each side,
   the gacha's 942 × 278 with 30, centred on their 882 × 218 buttons. Pressed, a box dims to 78 % in 0.1 s and hovered to
   96 % (ButtonCommon's pressed #c8c8c8 and highlighted #f5f5f5).
 - **スクールアイドルコネクト's badges**: `ui_homemenu_batch_feslive` (280 × 48) and `ui_homemenu_batch_withmeets` (330 × 48),

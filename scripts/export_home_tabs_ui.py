@@ -25,6 +25,10 @@ The home menu (HeadFootCanvas's Footer/HomeMenu, src/home/HomeNav.tsx), at full 
 - the eight icon tiles' icons (Icons): ui_homemenu_{missionicon,presenticon,shopicon,collection,circleicon,
   announceicon,friendicon} (their names drawn in under them) and SubMenu's four 72 x 72
   ui_homemenu_{itemicon,soundsettingicon,settingicon,etcicon}_mini.
+The コレクション screen the Collection tile opens (Collection.unity, level25): its cell (ui_common_base_white), a cell
+the site has no screen for (ui_common_base_black, ui_common_obi_black_h40), the arrow (ui_collection_arrow) and the
+five cells' 56 x 56 icons, ui_collection_icon_{stickerlist,musiclist,comic,schoolidol,cardlist}; and the footer's
+ui_footer_bg and ui_footer_returnbtn (戻る).
 
 Writes <out>/<name>.png; upload them to the bucket's live/ui/home/ (docs/asset-server.md).
 
@@ -71,6 +75,21 @@ SPRITES = {
     "ui_homemenu_soundsettingicon_mini": ("ui_homemenu_soundsettingicon_mini", False),
     "ui_homemenu_settingicon_mini": ("ui_homemenu_settingicon_mini", False),
     "ui_homemenu_etcicon_mini": ("ui_homemenu_etcicon_mini", False),
+    # the コレクション screen (Collection.unity, level25: CollectionTopPanel), which the menu's Collection tile opens: its
+    # cells (ui_common_base_white, sliced), their icons (56 x 56) and arrow, and a cell the site doesn't have
+    # (PanelMaintenance: ui_common_base_black sliced, with the ui_common_obi_black_h40 band)
+    "ui_common_base_white": ("ui_common_base_white", False),
+    "ui_common_base_black": ("ui_common_base_black", False),
+    "ui_common_obi_black_h40": ("ui_common_obi_black_h40", False),
+    "ui_collection_arrow": ("ui_collection_arrow", False),
+    "ui_collection_icon_stickerlist": ("ui_collection_icon_stickerlist", False),
+    "ui_collection_icon_musiclist": ("ui_collection_icon_musiclist", False),
+    "ui_collection_icon_comic": ("ui_collection_icon_comic", False),
+    "ui_collection_icon_schoolidol": ("ui_collection_icon_schoolidol", False),
+    "ui_collection_icon_cardlist": ("ui_collection_icon_cardlist", False),
+    # the screen's footer with 戻る (CommonFooter: ui_footer_bg, sliced 60 each side and 80 at the top; ui_footer_returnbtn)
+    "ui_footer_bg": ("ui_footer_bg", False),
+    "ui_footer_returnbtn": ("ui_footer_returnbtn", False),
 }
 
 
