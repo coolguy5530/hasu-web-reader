@@ -352,7 +352,7 @@ Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk")
   their rooms; other recordings on campus spots **(ask)** per case.
 - **The Buds' crowd on the gate road** (#410) (2026-12-22): dark where the crowd stood; draw it or keep you out
   **(ask)**.
-- **Driving** (#411) (2026-12-22, scoped only): no drivable vehicle in the dump; a model from outside the game **(ask)**.
+- **Driving** (#411) (2026-12-22, scoped only, off the milestones: not a priority): no drivable vehicle in the dump; a model from outside the game **(ask)**.
 
 ## Story reader (`index.html`)
 

@@ -15,11 +15,10 @@ status in the same change that moves it. **(ask)**: needs the user's go-ahead fi
 | M6 | A living campus: members walking on a day's schedule | idea **(ask: schedule)** | #408 |
 | M7 | Performances on the campus; The Buds' crowd | idea **(ask)** | #409, #410 |
 | M8 | Story quests: the chapters as quests with waypoints, chapter 1 first | scoped | #415 |
-| M9 | Driving | scoped **(ask: a vehicle from outside the game)** | #411 |
 | M10 | Minigames from the story: brewing tea, fishing, carrying boxes, rafting, where the story has them | idea **(ask: each game's rules)** | #416 |
 | M11 | The rhythm game on a stage, the live behind the notes (flagship) | idea **(ask)**; charts to decode first | #417 |
 | M13 | Scenes in place with the story's own cameras: roaming blends into the scene's shot, no jump to the reader | idea | #420 |
-| M12 | A Unity version, after browser v1 (the browser stays the shared-link version) | next (user, 2026-12-22) | #419 |
+| M12 | A Unity version, after browser v1 (the browser stays the shared-link version) | next; checked 2026-12-22 (below) | #419 |
 
 ## M1: v1
 
@@ -76,7 +75,9 @@ settle **(ask)**: chapter 1 is a spring day in the 103rd term (Kozue, Tsuzuri, M
 December night of the 105th; so quests want M4's daytime sets, and the cast in the story's own costumes (each turn's
 `costumeId`). You play Kaho, as chapter 1 does.
 
-## M9: driving (#411)
+## Not on the list: driving (#411)
+
+Taken off the milestones on 2026-12-22 (the user: not a priority); the scope stays here and on #411.
 
 `docs/campus.md`, "Driving": no drivable vehicle in the dump (buses and the shinkansen only as window views; stage 02's
 shinkansen on rails; a raft). A car or bike from outside the game is the user's call; the rest is a library's ray-cast
@@ -123,3 +124,26 @@ over about a second into the turn's story camera through that transform, the sce
 (and motions and expressions, M5), then back to the follow camera. Quest scenes (M8) play the same way. To check: the
 story's long lenses see past the members into whatever stands behind them on the campus (the story set had a wall or a
 backdrop there), and objects between camera and members that the set didn't have.
+
+### The Unity check (2026-12-22)
+
+A play-mode probe on a copy of BundleProbe (`.inspect-tmp/unity-bundles/BundleProbe-campus`,
+`Assets/Tests/CampusFeasibilityProbe.cs`, `campus_manifest.json`; 194 s a run, rendered from the Claude session with the
+Metal cache warm) loaded what a Unity campus starts from:
+
+- **Stage 38** (226 bundles): loads in 0.7 s warm, 809 renderers, all 17 shaders supported on Metal. Drawn with nothing
+  running, it looks more like the game than our browser port: the gate road's hedges are bushes (the browser draws them
+  as black panels: #422), the trees' illuminations glow, the building isn't tinted. 1,108 missing scripts (the game's
+  lighting, fixture and crowd components), no colliders (MeshColliders to add), no PlayableDirector.
+- **The Buds' house-lights timeline** (`3d_timeline_0031049381`, a prefab of 10 directors): Unity's own tracks load
+  (Control, Animation, Activation, Audio, Marker), the game's don't: FixtureSequence and ManualFixtureSequence keep 0
+  tracks, CharacterLighting's 2 drive nothing. So the show's lighting would need the browser's port again, in C#.
+- **Kaho's winter uniform** (88 bundles): MagicaCloth binds for real (7 cloths, 15 capsule and 2 sphere colliders); the
+  avatar and every story motion clip are humanoid, so Unity's Animator retargets any motion onto any body; 34 missing
+  scripts (faces and blink, helper bones, face bones), so faces are frozen and helper bones at rest until ported.
+- **Where it can run**: the dumped iOS bundles' shaders are Metal, so a build that loads them runs on Mac (checked) and
+  iPhone/iPad; Android and Quest would need the Android dump (`data-inspect/android-dl/llll-assets-android.7z`, 18 GB,
+  not tried). Not a web link either way.
+
+So for building the game (cloth, retargeting, physics, NavMesh, input for minigames and the rhythm game, and the
+game's own look) Unity is easier; for a link that opens on a phone, the browser stays.
