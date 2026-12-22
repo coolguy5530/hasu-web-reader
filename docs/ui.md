@@ -546,10 +546,11 @@ the archive list's status label; a month view first (a week view and a whole-期
   a week strip over a mini month): `src/calendar/WeekStrip.tsx` under the This week heading, beta only as the page is.
   Seven days with today in the middle, in the latest year the game ran it (the same ±3 days the list under it
   gathers from every year, which says each one's year), with the default filter: the date and birthdays, each day's
-  lives as a thumbnail two days wide (a seventh of a 390 px phone, ~45 px, was too small to read a With×MEETS
-  thumbnail, the user said), from its day on, or up to it from the day before when the next day has lives of its own,
-  in rows as needed; greyed when not in the viewer, a count past one. Banners: the ones on all seven days share one
-  bar of their pictures (up to 60 px each, in one row); only those opening or closing in the week get a bar of their
+  lives as a thumbnail two days wide (a day's column, 50 px on a 390 px phone, was too small to read a With×MEETS
+  thumbnail, the user said), from its day on or up to it from the day before, whichever placement needs the fewest
+  rows (`placeTiles`, every way tried), with its date (and a count past one) on its day's side; a tap on either half
+  opens its day. Greyed when not in the viewer. Banners: the ones on all seven days share one
+  bar of their pictures (up to 60 px each, in one row, a birthday banner with the member's badge); only those opening or closing in the week get a bar of their
   own (art and name, three rows then "+N"; a one-day bar the picture only). Before that (the same day) every banner had
   a 22 px bar with its name, four rows and "+N": December 2025 needed eight. ‹ › or a swipe step a week; each
   day is a link to `calendar.html?d=` that day, labelled as the grid's buttons are. Lanes are packed for the seven days

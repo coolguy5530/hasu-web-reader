@@ -56,7 +56,7 @@ export function collectDays({ cal, lives, home }: CalendarData, banners: { item:
 }
 
 /** "20 December 2025: 1 With×MEETS, 3 banners, Megumi's birthday" */
-export function dayLabel(d: Day, it: DayItems | undefined, placed: Placed<CalendarBanner>[]): string {
+export function dayLabel(d: Day, it: DayItems | undefined, placed: Pick<Placed<CalendarBanner>, "a" | "b">[]): string {
   const parts: string[] = [];
   const fes = it?.lives.filter((l) => (l.liveType ?? 1) === 1).length ?? 0;
   const wm = (it?.lives.length ?? 0) - fes;

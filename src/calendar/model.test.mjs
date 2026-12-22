@@ -4,7 +4,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
-  alwaysOn, bannerSpan, dayOf, daysCovered, daysName, formatD, hiddenOn, jstDay, jstTime, monthLast, monthFirst, packDays, packLanes, parseD, period,
+  alwaysOn, bannerSpan, dayOf, daysCovered, daysName, formatD, hiddenOn, jstDay, jstTime, monthLast, monthFirst, packDays, packLanes, parseD, placeTiles, period,
   termOfMonth, termStartingOn, termsIn, todayIn, weekday, weekSegments, weeksOf, ymd,
 } from "./model.ts";
 
@@ -136,4 +136,18 @@ test("the front page's week strip", () => {
     { item: "off", a: lo + 7, b: lo + 9 },
   ];
   assert.deepEqual(packDays(items, lo, lo + 6).map((p) => [p.item, p.lane]), [["c", 0], ["a", 1], ["b", 1]]);
+});
+
+test("the week strip's live tiles", () => {
+  const at = (days) => placeTiles(days, 0, 6).map((t) => [t.day, t.a, t.lane]).sort((x, y) => x[0] - y[0]);
+  // from their day on where they can
+  assert.deepEqual(at([1, 4]), [[1, 1, 0], [4, 4, 0]]);
+  // the last day's up to it; two days running side by side
+  assert.deepEqual(at([6]), [[6, 5, 0]]);
+  assert.deepEqual(at([2, 3]), [[2, 1, 0], [3, 3, 0]]);
+  // one row where one row fits, though a greedy choice wouldn't (Thu and Sat; Mon, Wed and Thu)
+  assert.deepEqual(at([4, 6]), [[4, 3, 0], [6, 5, 0]]);
+  assert.equal(Math.max(...placeTiles([1, 3, 4], 0, 6).map((t) => t.lane)), 0);
+  // four days running need two rows
+  assert.equal(Math.max(...placeTiles([1, 2, 3, 4], 0, 6).map((t) => t.lane)), 1);
 });

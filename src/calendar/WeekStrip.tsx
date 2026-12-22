@@ -4,7 +4,7 @@ import { assetUrl } from "../remoteAssets";
 import { MemberBadge } from "../components/MemberBadge";
 import { bannerArt } from "../gacha/catalog";
 import type { Today } from "../home/calendar";
-import { birthdayOf, daysCovered, daysName, formatD, monthOfDay, packDays, todayIn, weekday, ymd, type Day } from "./model";
+import { birthdayOf, daysCovered, daysName, formatD, monthOfDay, packDays, placeTiles, todayIn, weekday, ymd, type Day } from "./model";
 import { bannerInGrid, DEFAULT_FILTER } from "./filters";
 import { collectDays, dayLabel, shownBanners, type CalendarData } from "./days";
 
@@ -13,32 +13,6 @@ const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 /** Rows of bars for the banners opening or closing in the week, before "+N". */
 const LANES = 3;
 const FOCUS = "focus-visible:outline focus-visible:outline-2 focus-visible:outline-action";
-
-/**
- * A day's lives as a tile two days wide (a seventh of a phone's width made a With×MEETS thumbnail too small to read),
- * in the first row with room: from that day on, unless the next day has lives of its own, then up to it from the day
- * before (Sunday's and Monday's side by side), else whichever of the two fits.
- */
-function placeTiles<T>(lo: Day, hi: Day, livesOn: (day: Day) => T[]) {
-  const rows: Set<Day>[] = [];
-  const out: { day: Day; lives: T[]; a: Day; lane: number }[] = [];
-  for (let day = lo; day <= hi; day++) {
-    const lives = livesOn(day);
-    if (!lives.length) continue;
-    const right = day < hi ? day : null;
-    const left = day > lo ? day - 1 : null;
-    const order = (right !== null && !livesOn(day + 1).length ? [right, left] : [left, right]).filter((a): a is Day => a !== null);
-    for (let lane = 0; ; lane++) {
-      const row = (rows[lane] ??= new Set());
-      const a = order.find((x) => !row.has(x) && !row.has(x + 1));
-      if (a === undefined) continue;
-      row.add(a).add(a + 1);
-      out.push({ day, lives, a, lane });
-      break;
-    }
-  }
-  return out;
-}
 
 /**
  * The front page's mini calendar (This week, beta only while the calendar is; docs/ui.md "Calendar"): seven days in
@@ -58,17 +32,19 @@ export function WeekStrip({ data, today: [y, m, d] }: { data: CalendarData; toda
 
   const view = useMemo(() => {
     const banners = shownBanners(data.cal, DEFAULT_FILTER);
-    const placed = packDays(banners.filter((x) => bannerInGrid(x.item, DEFAULT_FILTER)), lo, hi);
+    const grid = banners.filter((x) => bannerInGrid(x.item, DEFAULT_FILTER) && x.a <= hi && x.b >= lo);
     const items = collectDays(data, banners, lo, hi, DEFAULT_FILTER);
-    const tiles = placeTiles(lo, hi, (day) => items.get(day)?.lives ?? []);
-    // the banners on all seven days share one bar of their art; the ones opening or closing in the week get their own
-    const allWeek = placed.filter((p) => p.a <= lo && p.b >= hi).map((p) => p.item);
-    const bars = packDays(
-      placed.filter((p) => p.a > lo || p.b < hi).map((p) => ({ item: p.item, a: p.a, b: p.b })),
+    // a day's lives as a tile two days wide: a day's column (50 px on a 390 px phone) made a With×MEETS thumbnail too
+    // small to read
+    const tiles = placeTiles(
+      Array.from({ length: 7 }, (_, i) => lo + i).filter((day) => items.get(day)?.lives.length),
       lo,
       hi,
-    );
-    return { placed, items, tiles, allWeek, bars };
+    ).map((t) => ({ ...t, lives: items.get(t.day)!.lives }));
+    // the banners on all seven days share one bar of their art; the ones opening or closing in the week get their own
+    const allWeek = grid.filter((x) => x.a <= lo && x.b >= hi).map((x) => x.item);
+    const bars = packDays(grid.filter((x) => x.a > lo || x.b < hi), lo, hi);
+    return { grid, items, tiles, allWeek, bars };
   }, [data, lo, hi]);
 
   const canBack = lo > range.first;
@@ -82,6 +58,7 @@ export function WeekStrip({ data, today: [y, m, d] }: { data: CalendarData; toda
   const barRow = 2 + liveRows;
   const allWeekRow = barRow + barRows;
   const touch = useRef<[number, number] | null>(null);
+  const dayHref = (day: Day) => `${BASE}calendar.html?d=${formatD(monthOfDay(day), day)}`;
 
   return (
     <div>
@@ -118,8 +95,8 @@ export function WeekStrip({ data, today: [y, m, d] }: { data: CalendarData; toda
           return (
             <a
               key={day}
-              href={off ? undefined : `${BASE}calendar.html?d=${formatD(monthOfDay(day), day)}`}
-              aria-label={dayLabel(day, view.items.get(day), view.placed)}
+              href={off ? undefined : dayHref(day)}
+              aria-label={dayLabel(day, view.items.get(day), view.grid)}
               aria-current={day === range.today ? "date" : undefined}
               className={`block min-h-11 border-b border-r border-line transition-colors hover:bg-surface focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-action ${off ? "pointer-events-none opacity-40" : ""}`}
               style={{ gridColumn: i + 1, gridRow: "1 / -1" }}
@@ -145,11 +122,16 @@ export function WeekStrip({ data, today: [y, m, d] }: { data: CalendarData; toda
         })}
         {view.tiles.map(({ day, lives, a, lane }) => {
           const l = lives[0];
+          const fromDay = day === a;
           return (
-            <div
+            // its day's link too (a tap on either half opens its day; the day links under it are the ones for the
+            // keyboard and screen readers)
+            <a
               key={`l${day}`}
+              href={dayHref(day)}
               aria-hidden
-              className={`pointer-events-none relative z-10 min-w-0 pt-1 ${day === a ? "pl-0.5 pr-px" : "pl-px pr-0.5"}`}
+              tabIndex={-1}
+              className={`relative z-10 min-w-0 pt-1 ${fromDay ? "pl-0.5 pr-px" : "pl-px pr-0.5"}`}
               style={{ gridColumn: `${a - lo + 1} / span 2`, gridRow: 2 + lane }}
             >
               {l.thumbnail ? (
@@ -163,10 +145,12 @@ export function WeekStrip({ data, today: [y, m, d] }: { data: CalendarData; toda
               ) : (
                 <span className="block aspect-video w-full rounded-[3px] bg-surface light:bg-line" />
               )}
-              {lives.length > 1 && (
-                <span className={`absolute bottom-0.5 rounded-sm bg-ink/85 px-1 text-[10px] leading-tight tabular-nums ${day === a ? "right-px" : "right-0.5"}`}>{lives.length}</span>
-              )}
-            </div>
+              {/* its day, on its day's side (and how many lives past one) */}
+              <span className={`absolute top-1.5 rounded-sm bg-ink/85 px-1 text-[10px] font-medium leading-tight tabular-nums ${fromDay ? "left-1" : "right-1"}`}>
+                {ymd(day)[2]}
+                {lives.length > 1 ? ` · ${lives.length}` : ""}
+              </span>
+            </a>
           );
         })}
         {view.bars
@@ -195,15 +179,21 @@ export function WeekStrip({ data, today: [y, m, d] }: { data: CalendarData; toda
           })}
         {view.allWeek.length > 0 && (
           // open at both ends, as a bar running on past the week is
-          // in one row where they fit at up to 60 px (on a phone), smaller in the 320 px column beside the concerts
+          // in one row, up to 60 px each (on a phone), smaller in the 320 px column beside the concerts or with more of them
           <div
             aria-hidden
             className="pointer-events-none z-10 my-px grid gap-1 border-y border-line bg-surface p-[3px]"
-            style={{ gridColumn: "1 / -1", gridRow: allWeekRow, gridTemplateColumns: `repeat(${Math.min(view.allWeek.length, 7)}, minmax(0, 60px))` }}
+            style={{ gridColumn: "1 / -1", gridRow: allWeekRow, gridTemplateColumns: `repeat(${view.allWeek.length}, minmax(0, 60px))` }}
           >
-            {view.allWeek.map((b) => (
-              <img key={b.id} src={assetUrl(bannerArt(b.id))} alt="" loading="lazy" decoding="async" className="w-full rounded-[2px]" style={{ aspectRatio: "480 / 168" }} />
-            ))}
+            {view.allWeek.map((b) => {
+              const member = birthdayOf(b);
+              return (
+                <span key={b.id} className="relative">
+                  <img src={assetUrl(bannerArt(b.id))} alt="" loading="lazy" decoding="async" className="w-full rounded-[2px]" style={{ aspectRatio: "480 / 168" }} />
+                  {member !== null && <MemberBadge characterId={member} size={14} decorative className="absolute -left-0.5 -top-0.5" />}
+                </span>
+              );
+            })}
           </div>
         )}
         {days.map((day, i) => {
