@@ -1,5 +1,7 @@
 import * as THREE from "three";
-import type { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import type { GLTF, GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { astcSupported } from "../engine/astcSupport";
+import { catchUpDeferredMip0, hasDeferredMip0, loGlbUrls, noLoGlb, upgradeDeferredMip0 } from "../engine/deferredMip0";
 import { createRoomBgMaterial, isRoomBg } from "../engine/roomBgMaterial";
 import { BUILTIN_UNLIT_TEXTURE } from "../engine/gamePropMaterial";
 import { assetUrl } from "../remoteAssets";
@@ -85,11 +87,21 @@ export const storySetLinkId = (x: StorySet) => x.id.slice("ppadv".length);
  * they mostly do, so the set's transform is taken out of hers (position and the whole rotation, in Unity's frame).
  */
 export async function loadStorySet(loader: GLTFLoader, set: StorySet): Promise<THREE.Group> {
-  const gltf = await loader.loadAsync(assetUrl(`/assets/3d/ppadv/${set.id}/${set.id}.glb`));
+  const { gltf, loUrl } = await loadSetGltf(loader, assetUrl(`/assets/3d/ppadv/${set.id}/${set.id}.glb`));
   const lightbake = (m: THREE.Material) => import("../live/stageLighting")
     .then((l) => l.propLightbakeMaterial(m, gltf.parser, loadStoryPropLighting), () => null);
-  await prepareRawProp(gltf.scene, gltf.parser, lightbake);
+  // an ASTC version keeps Unity's bottom-up texture rows (export_astc.py)
+  await prepareRawProp(gltf.scene, gltf.parser, lightbake, gltf.scene.userData.textureRows === "unity");
   releaseGlbBinary(gltf);
+  if (loUrl && hasDeferredMip0(gltf)) {
+    // a half-size first: the stage asks for its textures' top levels once it's shown (CharacterStage.setRoom), then
+    // into the copies prepareRawProp's materials made of them; stopped when the room is freed (disposeRoom)
+    const abort = new AbortController();
+    const alive = () => !abort.signal.aborted;
+    gltf.scene.userData.__abortMip0 = abort;
+    gltf.scene.userData.__upgradeMip0 = () =>
+      upgradeDeferredMip0(gltf, loUrl, { alive, signal: abort.signal }).then(() => catchUpDeferredMip0(gltf, gltf.scene, alive));
+  }
   // in her frame: the story's character at `stand` turned 180 about y (Unity's frame), the set's own transform then
   // taken out of hers (the whole rotation: some sets are tipped over, Tsuzuri's house 90° about x)
   const d = THREE.MathUtils.degToRad;
@@ -255,6 +267,35 @@ function openFloor(meshes: THREE.Object3D[], levels: (from: THREE.Vector3, dir: 
 }
 
 /**
+ * A story set's GLB as the story reader loads its props (StageCanvas.loadAstcGltfCached): where WebGL takes ASTC, the
+ * set's ASTC version (`<id>_astc.glb`, the game's own compressed textures: a room 9x lighter on the GPU, 139_courtyard
+ * 425 -> 48 MB, measured 2026-12-21 by the #165 session), its half-size `_astc_lo` (or `_astc_lo256` on a slow link)
+ * first; the plain `<id>.glb` where there's none (the four lightbake-shader sets, PR #369) or it fails. `loUrl`: the lo
+ * GLB it came from, whose top levels upgradeDeferredMip0 fetches.
+ */
+async function loadSetGltf(loader: GLTFLoader, glbUrl: string): Promise<{ gltf: GLTF; loUrl: string | null }> {
+  if (!astcSupported()) return { gltf: await loader.loadAsync(glbUrl), loUrl: null };
+  const astcUrl = glbUrl.replace(/\.glb(\?|$)/, "_astc.glb$1");
+  const quiet404 = (url: string, e: unknown) => {
+    if (!String(e).includes("404")) console.warn(`[viewer] ${url} failed, trying the next GLB`, e);
+  };
+  for (const loUrl of loGlbUrls(astcUrl)) {
+    try {
+      return { gltf: await loader.loadAsync(loUrl), loUrl };
+    } catch (e) {
+      noLoGlb(loUrl);
+      quiet404(loUrl, e);
+    }
+  }
+  try {
+    return { gltf: await loader.loadAsync(astcUrl), loUrl: null };
+  } catch (e) {
+    quiet404(astcUrl, e);
+    return { gltf: await loader.loadAsync(glbUrl), loUrl: null };
+  }
+}
+
+/**
  * A room's scene, its materials as the live viewer draws a room (LiveStage.prepareVenue): the rooms' own background
  * shader (unlit base × lightmap, roomBgMaterial.ts), URP Unlit and Unity's built-in Unlit/Texture as three's basic
  * material; additive ones (lights a show's cues drive), the moving lights' bodies and shaders not ported are left out. It's exported in the game's
@@ -335,6 +376,7 @@ export async function loadConcertStage(
 
 /** Free a room's GPU memory: its geometry, materials and textures (a concert stage's venue whole). */
 export function disposeRoom(room: THREE.Object3D) {
+  (room.userData.__abortMip0 as AbortController | undefined)?.abort(); // its top levels' download, if it's still going
   const venue = room.userData.venue as LiveVenue | undefined;
   if (venue) {
     venue.release();
