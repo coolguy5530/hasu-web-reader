@@ -206,7 +206,7 @@ live/
     subs.json (machine-made Japanese + English subtitles, withmeets_subs.py; named by index.json subs):
       the With×MEETS, and fes-20260330 (Bloom Garden Party, since 2026-12-15)
     karaoke.json (Fes×LIVE song lyrics timed per mora, karaoke_align.py; named by index.json karaoke):
-      all 20 Fes×LIVEs since 2026-12-16 (91 songs, about 7.7 MB raw)
+      all 20 Fes×LIVEs since 2026-12-16 (97 songs since 2026-12-22, about 8.2 MB raw)
   ui/symbol/icon_charasymbol_<id>.webp  the 11 members' 80×80 symbol icons (export_live_charasymbols.py,
       from the game's charasymbol bundle): the lyrics' singer marks and every member badge (`MemberBadge`)
   ui/chara/                the character viewer's game sprites (export_character_ui.py, 32 files, about 490 KB): the
