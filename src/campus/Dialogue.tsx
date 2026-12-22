@@ -1,0 +1,76 @@
+import { useEffect, useState } from "react";
+import { loadStoryFont } from "../characters/storyLine";
+import type { CampusData, CampusNpc, CampusTalk } from "./npcs";
+import { readerLink } from "./npcs";
+
+/**
+ * A talk with a member, in the story's message window (storyLine.ts, StoryUIWindow): no box behind it, her name in
+ * brackets over the line, white Klee One SemiBold with a thin black outline, at the foot of the screen; the reader's
+ * English under the Japanese. No voice. A tap goes to her next line; after the last, the way to the scene in the reader
+ * and the way out.
+ */
+export function Dialogue({ data, npc, talk, onClose }: { data: CampusData; npc: CampusNpc; talk: CampusTalk; onClose: () => void }) {
+  const [i, setI] = useState(0);
+  const [font, setFont] = useState<string | undefined>(undefined);
+  useEffect(() => {
+    void loadStoryFont().then(setFont);
+  }, []);
+  useEffect(() => setI(0), [talk]);
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (e.code === "Escape") onClose();
+      else if (e.code === "Space" || e.code === "Enter") {
+        e.preventDefault();
+        setI((n) => (n < talk.lines.length - 1 ? n + 1 : n));
+      }
+    };
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, [talk, onClose]);
+  const line = talk.lines[i];
+  const last = i === talk.lines.length - 1;
+  const part = data.parts[talk.p];
+  // the game's outline: 0.05 em of black round the white glyphs (storyLine.ts OUTLINE_EM)
+  const outline = "0 0 0.05em #000, 0 0 0.05em #000, 0 0 0.05em #000, 0 0 0.05em #000";
+  return (
+    <div
+      className="absolute inset-x-0 bottom-0 flex cursor-pointer flex-col items-center px-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-10 text-center"
+      style={{ background: "linear-gradient(to top, rgba(0,0,0,0.55), rgba(0,0,0,0))" }}
+      onPointerDown={(e) => e.stopPropagation()}
+      onClick={() => !last && setI(i + 1)}
+    >
+      <p className="text-[clamp(1rem,3.6vw,1.6rem)] font-semibold text-white" style={{ fontFamily: font, textShadow: outline }}>
+        [{npc.ja}]
+      </p>
+      <p
+        className="mt-1 max-w-3xl whitespace-pre-line text-[clamp(1.15rem,4.4vw,2.05rem)] font-semibold leading-snug text-white"
+        style={{ fontFamily: font, textShadow: outline }}
+        lang="ja"
+      >
+        {line[0]}
+      </p>
+      {line[1] && <p className="mt-1 max-w-3xl text-sm text-white/85" style={{ textShadow: outline }}>{line[1]}</p>}
+      <div className="mt-3 flex items-center gap-3 text-sm">
+        {last ? (
+          <>
+            <a
+              href={readerLink(data, talk)}
+              target="_blank"
+              rel="noopener"
+              className="rounded-full bg-game-grad px-4 py-1.5 text-white shadow"
+              onClick={(e) => e.stopPropagation()}
+              title={part?.[1]}
+            >
+              Read this scene
+            </a>
+            <button className="rounded-full bg-white px-4 py-1.5 text-ink shadow" onClick={(e) => (e.stopPropagation(), onClose())}>
+              Bye
+            </button>
+          </>
+        ) : (
+          <span className="text-white/60">{i + 1} / {talk.lines.length} · tap</span>
+        )}
+      </div>
+    </div>
+  );
+}

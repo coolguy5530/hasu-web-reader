@@ -109,6 +109,26 @@ export class Ground {
     return free;
   }
 
+  /**
+   * The nearest open floor to (x, z) within `radius` (m): a spot with floor under it and room to step `room` m each
+   * way (not in a flower bed or a hedge), searched in rings 0.5 m apart. null where there's none.
+   */
+  openSpotNear(x: number, z: number, radius = 8, room = 0.6): THREE.Vector3 | null {
+    const dirs = [new THREE.Vector3(1, 0, 0), new THREE.Vector3(-1, 0, 0), new THREE.Vector3(0, 0, 1), new THREE.Vector3(0, 0, -1)];
+    for (let r = 0; r <= radius; r += 0.5) {
+      const n = r === 0 ? 1 : Math.ceil((2 * Math.PI * r) / 0.5);
+      for (let k = 0; k < n; k++) {
+        const a = (k / n) * 2 * Math.PI;
+        const px = x + r * Math.cos(a), pz = z + r * Math.sin(a);
+        const y = this.topAt(px, pz);
+        if (y === null) continue;
+        const p = new THREE.Vector3(px, y, pz);
+        if (dirs.every((d) => this.clearance(p, d, room) >= room - 1e-3)) return p;
+      }
+    }
+    return null;
+  }
+
   /** The first surface the camera's line from `target` to `eye` meets, as a distance (the camera stays in front of it). */
   sightline(target: THREE.Vector3, eye: THREE.Vector3): number | null {
     const dir = eye.clone().sub(target);

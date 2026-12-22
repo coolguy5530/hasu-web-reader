@@ -15,6 +15,7 @@ import type { LiveIndex } from "../live/motion";
 import { warmUp } from "../engine/gpuWarmup";
 import { Ground } from "./ground";
 import { CampusMember } from "./member";
+import { campusCostume, type CampusData, type CampusNpc } from "./npcs";
 
 /**
  * The campus walk's 3D stage (docs/campus.md): the game's own campus, stage 38 (学校前2512, the school building, gate,
@@ -45,7 +46,31 @@ const DRAG_TURN = Math.PI * 1.4;
 /** A joystick pushed this far (0-1) walks at full walking speed; beyond, she runs. */
 const WALK_PUSH = 0.6;
 
+/**
+ * Members you meet are built when you come within NEAR (m) of where they stand and freed past FAR, one at a time (a
+ * costume is 5-30 MB): the campus's parts are 40-150 m apart, so two or three are in memory at once. Closer on phones.
+ */
+const NEAR = { phone: 32, desktop: 48 };
+const FAR = { phone: 48, desktop: 70 };
+/**
+ * The map's square (m, the stage's space): the walkable campus from the gate (z 57) to the outdoor stage (z 136), the
+ * track (x −200) to the 2nd music hall (x 200), seen from above the tallest roof (52 m).
+ */
+const MAP = { x: 0, z: 40, size: 420, height: 120 };
+/** The camera while talking: turned off the line between you (rad), its pitch (rad) and distance (m). */
+const TALK_VIEW = { turn: 0.45, pitch: 0.08, distance: 2.4 };
+/** She can talk to someone this close (m). */
+export const TALK_DISTANCE = 2.4;
+
 export type CampusStatus = "loading" | "ready" | "failed";
+
+/** A member to meet: her data, where she stands (found at load), and her model once it's built. */
+export interface Npc {
+  data: CampusNpc;
+  spot: THREE.Vector3 | null;
+  member: CampusMember | null;
+  building: boolean;
+}
 
 export class CampusStage {
   readonly renderer: THREE.WebGLRenderer;
@@ -61,6 +86,11 @@ export class CampusStage {
   private walkable: Ground | null = null;
   private player: CampusMember | null = null;
   private members: CampusMember[] = [];
+  /** The members to meet, and the one being talked to (she faces you; you stand still). */
+  readonly npcs: Npc[] = [];
+  talking: Npc | null = null;
+  private building = false;
+  private npcCheck = 0;
   private raf = 0;
   private last = performance.now();
   private disposed = false;
@@ -163,8 +193,8 @@ export class CampusStage {
     return venue;
   }
 
-  /** Load the campus, then her (a worn key) at `at` facing `yaw`. */
-  async start(playerKey: string, at: { x: number; z: number; yaw: number }) {
+  /** Load the campus, then her (a worn key) at `at` facing `yaw`, and the members to meet (all but her). */
+  async start(playerKey: string, at: { x: number; z: number; yaw: number }, data: CampusData) {
     this.onStatus?.("loading");
     try {
       this.venue = await this.loadCampus();
@@ -177,11 +207,131 @@ export class CampusStage {
       const y = this.walkable?.topAt(at.x, at.z) ?? 0;
       player.placeAt(new THREE.Vector3(at.x, y, at.z), at.yaw);
       this.camYaw = at.yaw;
+      for (const d of data.npcs) {
+        if (d.cid === player.cid) continue;
+        // her spot: on open floor nearest the one the data gives (not in a flower bed or a hedge)
+        this.npcs.push({ data: d, spot: this.walkable?.openSpotNear(d.at[0], d.at[1]) ?? null, member: null, building: false });
+      }
       this.onStatus?.("ready");
     } catch (e) {
       console.warn("[campus]", e);
       if (!this.disposed) this.onStatus?.("failed");
     }
+  }
+
+  /** Build the members near her (one at a time) and free those far behind. */
+  private keepNpcs() {
+    const p = this.player;
+    if (!p) return;
+    const near = this.lowMemory ? NEAR.phone : NEAR.desktop;
+    const far = this.lowMemory ? FAR.phone : FAR.desktop;
+    for (const n of this.npcs) {
+      if (!n.spot) continue;
+      const d = n.spot.distanceTo(p.position);
+      if (n.member && d > far && n !== this.talking) {
+        this.members = this.members.filter((m) => m !== n.member);
+        n.member.dispose();
+        n.member = null;
+      }
+    }
+    if (this.building) return;
+    const next = this.npcs
+      .filter((n) => n.spot && !n.member && !n.building && n.spot.distanceTo(p.position) < near)
+      .sort((a, b) => a.spot!.distanceTo(p.position) - b.spot!.distanceTo(p.position))[0];
+    if (next) void this.buildNpc(next);
+  }
+
+  private async buildNpc(n: Npc) {
+    this.building = n.building = true;
+    try {
+      const m = await CampusMember.build(this.kit, campusCostume(n.data.cid));
+      if (!m) return;
+      if (this.disposed) {
+        m.dispose();
+        return;
+      }
+      if (!(await m.setIdle(n.data.idle))) await m.setIdle("mot_00_00010");
+      m.placeAt(n.spot!, THREE.MathUtils.degToRad(n.data.yaw));
+      this.ground.add(m.stand, m.shadow);
+      n.member = m;
+      this.members.push(m);
+    } catch (e) {
+      console.warn(`[campus] ${n.data.name}:`, e);
+    } finally {
+      this.building = n.building = false;
+    }
+  }
+
+  /** Talk to her (null: the talk's over): she turns to you, and the camera looks at her over your shoulder. */
+  setTalking(n: Npc | null) {
+    this.talking = n;
+    this.stick = { x: 0, y: 0 };
+    const p = this.player, m = n?.member;
+    if (!p || !m) return;
+    this.camYaw = Math.atan2(m.position.x - p.position.x, m.position.z - p.position.z) + TALK_VIEW.turn;
+    this.camPitch = TALK_VIEW.pitch;
+    this.camDistance = TALK_VIEW.distance;
+  }
+
+  /** The member near enough to talk to, the nearest (null: nobody). */
+  nearestNpc(): Npc | null {
+    const p = this.player;
+    if (!p) return null;
+    let best: Npc | null = null, bestD = TALK_DISTANCE;
+    for (const n of this.npcs) {
+      if (!n.member) continue;
+      const d = n.member.position.distanceTo(p.position);
+      if (d < bestD) [best, bestD] = [n, d];
+    }
+    return best;
+  }
+
+  /**
+   * The campus from straight above (an orthographic view of MAP's square, the gate at the bottom), drawn once into a
+   * picture for the minimap, without her; `toMap` puts a stage point on it (0-1 across and down).
+   */
+  renderMap(px = 1024): { url: string; toMap: (x: number, z: number) => [number, number] } | null {
+    if (!this.room) return null;
+    const half = MAP.size / 2;
+    const cam = new THREE.OrthographicCamera(-half, half, half, -half, 1, MAP.height + 60);
+    cam.position.set(MAP.x, MAP.height, MAP.z);
+    cam.up.set(0, 0, -1); // the gate (+z) at the bottom
+    cam.lookAt(MAP.x, 0, MAP.z);
+    cam.updateMatrixWorld();
+    const target = new THREE.WebGLRenderTarget(px, px, { colorSpace: THREE.SRGBColorSpace });
+    const hidden = this.everyone().map((m) => [m.stand, m.shadow] as const);
+    for (const [a, b] of hidden) a.visible = b.visible = false;
+    try {
+      this.renderer.setRenderTarget(target);
+      this.renderer.render(this.scene, cam);
+      const pixels = new Uint8Array(px * px * 4);
+      this.renderer.readRenderTargetPixels(target, 0, 0, px, px, pixels);
+      const canvas = document.createElement("canvas");
+      canvas.width = canvas.height = px;
+      const ctx = canvas.getContext("2d")!;
+      const img = ctx.createImageData(px, px);
+      // (the target's rows are bottom-up)
+      for (let y = 0; y < px; y++) img.data.set(pixels.subarray((px - 1 - y) * px * 4, (px - y) * px * 4), y * px * 4);
+      ctx.putImageData(img, 0, 0);
+      const v = new THREE.Vector3();
+      return {
+        url: canvas.toDataURL("image/jpeg", 0.85),
+        toMap: (x, z) => {
+          v.set(x, 0, z).project(cam);
+          return [(v.x + 1) / 2, (1 - v.y) / 2];
+        },
+      };
+    } finally {
+      this.renderer.setRenderTarget(null);
+      target.dispose();
+      for (const [a, b] of hidden) a.visible = b.visible = true;
+    }
+  }
+
+  /** Where she is and which way the camera looks (for the minimap). */
+  get playerPlace(): { x: number; z: number; yaw: number; camYaw: number } | null {
+    const p = this.player;
+    return p ? { x: p.position.x, z: p.position.z, yaw: p.yaw, camYaw: this.camYaw } : null;
   }
 
   // ------------------------------------------------------------------ input
@@ -269,13 +419,27 @@ export class CampusStage {
     if (p) {
       const push = this.push();
       const l = Math.min(1, Math.hypot(push.x, push.y));
-      if (l > 0.05) {
+      if (l > 0.05 && !this.talking) {
         // the push turned into the camera's frame: forward is away from the camera, right is the screen's right (-x
         // when looking along +z)
         p.wantYaw = this.camYaw - Math.atan2(push.x, push.y);
         p.wantSpeed = push.run ? p.runSpeed : p.walkSpeed * Math.min(1, l / WALK_PUSH);
       } else p.wantSpeed = 0;
       this.moveMember(p, dt);
+    }
+    this.npcCheck -= dt;
+    if (this.npcCheck <= 0) {
+      this.npcCheck = 0.5;
+      this.keepNpcs();
+    }
+    for (const n of this.npcs) {
+      const m = n.member;
+      if (!m) continue;
+      m.wantSpeed = 0;
+      // the one you talk to turns to you; the others back to where they face
+      m.wantYaw = n === this.talking && p
+        ? Math.atan2(p.position.x - m.position.x, p.position.z - m.position.z)
+        : THREE.MathUtils.degToRad(n.data.yaw);
     }
     for (const m of this.members) this.moveMember(m, dt);
     for (const m of this.everyone()) m.finish(dt);
