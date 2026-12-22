@@ -73,8 +73,11 @@ jobs:
           npm run build
           test -f dist/data/catalog.json
           test -f dist/pjsk/index.html
-          test -f dist/calendar.html
-          test -f dist/data/gacha_calendar.json
+          test -f dist/cards.html
+          test -f dist/gacha.html
+          # the calendar and the card collection are beta only (vite.config.ts builds them with VITE_BETA=1)
+          test ! -e dist/calendar.html
+          test ! -e dist/collection.html
 
       - name: Headless render
         run: |

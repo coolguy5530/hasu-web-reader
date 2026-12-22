@@ -55,10 +55,14 @@ export default function CardsPage() {
   useEffect(() => onSaveChangedElsewhere(setSave), []);
   const listScroll = useRef(0);
 
+  // a failed load (a phone's link dropping, a deploy mid-way) says so, with a retry; the loaders forget a failed fetch
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
-    loadCards().then(setCards, () => {});
-    loadGachaIndex().then(setIndex, () => {});
-  }, []);
+    setFailed(false);
+    loadCards().then(setCards, () => setFailed(true));
+    loadGachaIndex().then(setIndex, () => setFailed(true));
+  }, [attempt]);
   // the address follows the filters (replaced: typing a search isn't a history entry); opening a card pushes one
   useEffect(() => {
     const url = toUrl(f, card);
@@ -242,6 +246,14 @@ export default function CardsPage() {
       </header>
 
       <main className="mx-auto max-w-6xl px-3 pb-12">
+        {failed && (!cards || !index) && (
+          <p role="alert" className="py-12 text-center font-jp text-sm text-muted">
+            {t.loadFailed}{" "}
+            <button type="button" onClick={() => setAttempt((a) => a + 1)} className={`underline underline-offset-4 ${FOCUS}`}>
+              {t.retry}
+            </button>
+          </p>
+        )}
         {cards && order.length === 0 && (
           <p className="py-12 text-center font-jp text-sm text-muted">
             {t.empty}

@@ -103,6 +103,19 @@ export function previewPath(path, params) {
   return id && /^\d{1,10}$/.test(id) ? `/${share[1]}/${id}.html` : path;
 }
 
+/**
+ * The pages a signed-out request may read preview tags from: the site's top-level pages and the share pages
+ * (card/<series>.html, gacha/<id>.html). Anything else gets none without a bucket read, so a stranger's made-up paths
+ * can't make the service read the bucket or push the real pages' tags out of the cache.
+ */
+/** the site's top-level pages (vite.config.ts rollupOptions.input; a new page joins this list) */
+const PREVIEW_PAGES = new Set(["index.html", "live.html", "gacha.html", "cards.html", "collection.html", "calendar.html", "characters.html"]);
+
+export function previewable(object) {
+  const rel = object.startsWith(SITE_PREFIX) ? object.slice(SITE_PREFIX.length) : "";
+  return PREVIEW_PAGES.has(rel) || /^card\/\d{7}\.html$/.test(rel) || /^gacha\/\d{1,10}\.html$/.test(rel);
+}
+
 /** Vite's content-hashed files (its assetsDir, static/) never change; the rest can, at the next deploy-site.sh. */
 export function cacheControl(object) {
   if (object.endsWith(".html")) return "no-cache";
@@ -237,7 +250,8 @@ export function createBetaHandler({ sessionSecret, storage, store, clock = () =>
     // a bucket error: no tags this time, and not kept
     if (got === undefined) return null;
     const tags = got ? ((await got.text()).split("</head>")[0].match(PREVIEW_TAG) ?? []).join("\n") : null;
-    if (previews.size >= PREVIEW_MAX) previews.clear();
+    // (full: the oldest goes, not every page's tags at once)
+    if (previews.size >= PREVIEW_MAX) previews.delete(previews.keys().next().value);
     previews.set(object, { tags, until: clock() + PREVIEW_TTL_MS });
     return tags;
   }
@@ -246,7 +260,7 @@ export function createBetaHandler({ sessionSecret, storage, store, clock = () =>
   async function previewTags(path, params) {
     for (const p of new Set([previewPath(path, params), path])) {
       const object = siteObject(p);
-      const tags = object?.endsWith(".html") ? await pageTags(object) : null;
+      const tags = object && previewable(object) ? await pageTags(object) : null;
       if (tags !== null) return tags;
     }
     return "";

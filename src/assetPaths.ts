@@ -1,11 +1,6 @@
 import { ASSET_VERSIONS } from "./assetVersions";
 import { BETA_ASSET_VERSIONS } from "./assetVersionsBeta";
 
-/**
- * The version of a bucket file's directory (src/assetVersions.ts), from the file's path; undefined for none. The beta
- * lane's folders are in src/assetVersionsBeta.ts, read only by the beta build and dev servers (a beta feature's branch):
- * main's build leaves them out (#310). A page's own table (the gacha's) comes from addAssetVersions.
- */
 /** More directories' versions, registered by the pages that use them (the gacha's: src/assetVersionsGacha.ts). */
 const extraVersions: Record<string, string>[] = [];
 
@@ -17,6 +12,11 @@ export function addAssetVersions(versions: Record<string, string>): void {
   if (!extraVersions.includes(versions)) extraVersions.push(versions);
 }
 
+/**
+ * The version of a bucket file's directory (src/assetVersions.ts), from the file's path; undefined for none. The beta
+ * lane's folders are in src/assetVersionsBeta.ts, read only by the beta build and dev servers (a beta feature's branch):
+ * main's build leaves them out (#310). A page's own table (the gacha's) comes from addAssetVersions.
+ */
 export function dirVersion(file: string): string | undefined {
   let dir = file.slice(0, file.lastIndexOf("/"));
   try {
