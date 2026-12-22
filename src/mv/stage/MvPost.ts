@@ -658,7 +658,11 @@ export async function loadMvPost(base: string, signal?: AbortSignal): Promise<Mv
         slot.depth = -((e[12] - cw[12]) * cw[8] + (e[13] - cw[13]) * cw[9] + (e[14] - cw[14]) * cw[10]);
       }
       if (any) {
-        const order = slots.filter((s) => s.mesh.visible).sort((a, b) => b.depth - a.depth);
+        // the screen-space glows share a plane: their depths tie up to the camera's float noise, which flipped their order
+        // from frame to frame, and blend modes that don't commute flashed (すれすれ, 38-40 s). A tie goes to the later
+        // order first, which matches its official video (its glows 1 then 0 over 2; 2026-12-22)
+        const order = slots.filter((s) => s.mesh.visible)
+          .sort((a, b) => (Math.abs(b.depth - a.depth) > 1e-3 ? b.depth - a.depth : slots.indexOf(b) - slots.indexOf(a)));
         order.forEach((s, k) => (s.mesh.renderOrder = k));
         const autoClear = renderer.autoClear;
         renderer.autoClear = false;
