@@ -346,7 +346,7 @@ export default function Home() {
           ref={panelRef}
           role="tabpanel"
           id={panelId(tab)}
-          // the 3D Viewer has no tab in the phone's bar (the menu's Collection tile opens it)
+          // the 3D Viewer has no tab in the phone's bar (the menu's コレクション screen opens it: Collection → メンバー)
           {...(hasTabButton(tab, wide) ? { "aria-labelledby": tabId(tab) } : { "aria-label": "3D Viewer" })}
           className="pt-6 md:pt-8"
         >
