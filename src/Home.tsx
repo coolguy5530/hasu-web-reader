@@ -533,13 +533,15 @@ export default function Home() {
           )}
 
           {tab === "characters" && (
-            <div className="space-y-10 px-5 md:px-0">
+            // from 1536 px the members beside the demo, two boxes a row (a box of three is 336 px), so the demo keeps
+            // near its own 960 px and every member shows without paging
+            <div className="space-y-10 px-5 md:px-0 2xl:grid 2xl:grid-cols-[minmax(0,1fr)_43rem] 2xl:items-start 2xl:gap-x-10 2xl:space-y-0">
               {/* the viewer's own UI at work; a tap opens the scene on screen (the demo is the way in, so no button) */}
               {demo ? (
                 <ViewerDemoStage demo={demo} />
               ) : demoData === null ? (
                 // the demo's data still coming: its 16:9 stage held, so the page doesn't jump when it arrives
-                <div className="grid gap-x-12 md:grid-cols-[minmax(0,1fr)_minmax(0,240px)] xl:grid-cols-[minmax(0,1fr)_minmax(0,320px)]" aria-hidden>
+                <div className="grid gap-x-12 md:grid-cols-[minmax(0,1fr)_minmax(0,240px)] xl:grid-cols-[minmax(0,1fr)_minmax(0,320px)] 2xl:grid-cols-1" aria-hidden>
                   <div className="-mx-5 aspect-video bg-black md:mx-0 md:rounded-lg" />
                 </div>
               ) : (
@@ -552,7 +554,7 @@ export default function Home() {
                   <ChevronRight size={16} aria-hidden />
                 </a>
               )}
-              <MembersRow />
+              <MembersRow wrapWide />
             </div>
           )}
 

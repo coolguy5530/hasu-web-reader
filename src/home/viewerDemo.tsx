@@ -94,7 +94,7 @@ export function ViewerDemoStage({ demo }: { demo: ViewerDemo }) {
     if (v.paused) play.current?.();
   };
   return (
-    <section aria-label="The 3D viewer" className="grid gap-x-12 gap-y-3 md:grid-cols-[minmax(0,1fr)_minmax(0,240px)] md:items-start xl:grid-cols-[minmax(0,1fr)_minmax(0,320px)]">
+    <section aria-label="The 3D viewer" className="grid gap-x-12 gap-y-3 md:grid-cols-[minmax(0,1fr)_minmax(0,240px)] md:items-start xl:grid-cols-[minmax(0,1fr)_minmax(0,320px)] 2xl:grid-cols-1">
       <ClipVideo
         media={{ id: "viewer-demo", src: assetUrl(`/assets/${demo.video}`), poster: assetUrl(`/assets/${demo.poster}`), posterNotFirst: true }}
         loop
@@ -117,7 +117,7 @@ export function ViewerDemoStage({ demo }: { demo: ViewerDemo }) {
         </a>
         <p className="text-sm text-muted">Any member, outfit, motion and background, in 3D.</p>
         {/* what the demo shows, the part playing lit; a step plays the demo from there */}
-        <ol className="mt-2 flex flex-wrap gap-1.5 md:flex-col md:items-start">
+        <ol className="mt-2 flex flex-wrap gap-1.5 md:flex-col md:items-start 2xl:flex-row">
           {demo.steps.map(([s, label]) => (
             <li key={label}>
               <button

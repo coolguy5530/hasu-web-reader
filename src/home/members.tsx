@@ -98,7 +98,8 @@ function UnitLogo({ logo, alt }: { logo: Logo & { light?: Logo }; alt: string })
   );
 }
 
-export function MembersRow({ className, style }: { className?: string; style?: CSSProperties }) {
+/** `wrapWide`: from 1536 px the boxes wrap (no paging), for a column beside the 3D Viewer's demo (Home.tsx) */
+export function MembersRow({ className, style, wrapWide = false }: { className?: string; style?: CSSProperties; wrapWide?: boolean }) {
   const { row, ends, measure, page } = useCarouselPaging<HTMLDivElement>();
   useLayoutEffect(measure, [measure]);
   return (
@@ -113,7 +114,7 @@ export function MembersRow({ className, style }: { className?: string; style?: C
           <span className="mt-0.5 block text-sm text-muted">Any outfit, pose or live part</span>
         </a>
         {/* a mouse can't swipe: arrows where the pointer is fine */}
-        <div className="-mr-2 hidden shrink-0 text-muted [@media(pointer:fine)]:flex">
+        <div className={`-mr-2 hidden shrink-0 text-muted [@media(pointer:fine)]:flex ${wrapWide ? "2xl:[@media(pointer:fine)]:hidden" : ""}`}>
           <button type="button" onClick={() => page(-1)} disabled={ends.start} aria-label="Earlier members" className={CAROUSEL_ARROW}>
             <ChevronLeft size={20} />
           </button>
@@ -126,7 +127,7 @@ export function MembersRow({ className, style }: { className?: string; style?: C
       <div
         ref={row}
         onScroll={measure}
-        className="-mx-5 mt-3 flex snap-x snap-mandatory scroll-px-5 gap-3 overflow-x-auto px-5 py-1 [scrollbar-width:none] md:-mx-1 md:scroll-px-1 md:px-1 [&::-webkit-scrollbar]:hidden"
+        className={`-mx-5 mt-3 flex snap-x snap-mandatory scroll-px-5 gap-3 overflow-x-auto px-5 py-1 [scrollbar-width:none] md:-mx-1 md:scroll-px-1 md:px-1 [&::-webkit-scrollbar]:hidden ${wrapWide ? "2xl:flex-wrap 2xl:overflow-visible" : ""}`}
       >
         {UNITS.map((u) => (
           <div key={u.en} style={unitBox([...u.members.map((m) => MEMBER_COLORS[m.cid] ?? NO_COLOUR), ...(NOT_IN_GAME[u.en] ?? []).map(() => NO_COLOUR)])} className="shrink-0 snap-start overflow-hidden rounded-2xl bg-white/[0.03] px-3 pb-2.5 pt-3 ring-1 ring-inset ring-white/10 light:bg-surface light:ring-line">

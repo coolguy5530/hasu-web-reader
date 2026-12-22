@@ -166,7 +166,10 @@ widens instead of growing what it has:
 - **Story**: the reader's chapter menu (`StorySelector` inline) drops its own 1024 px column on the front page (the
   reader's drawer keeps it), its synopsis held to `max-w-4xl` for the line length, the special chapters' cards 4 across
   from 1280 px and 5 from 1536 px; the count and Continue reading share a row from 1024 px (the card 576 px).
-- **3D Viewer**: the demo's side column 320 px from 1280 px; the Members row has room for every unit's box.
+- **3D Viewer**: the demo's side column 320 px from 1280 px. From 1536 px the members sit beside the demo (a 688 px
+  column, `MembersRow wrapWide`: two unit boxes a row, wrapping, no paging) and the demo's caption and steps go under
+  its picture: across the page the demo (960 × 540 too) was 1 470 px wide at 1920 px and pushed the members below the
+  fold; beside them it's about 1 100.
 - **Gacha**: the day's buttons 3 across from 1280 px, 4 from 1536 px. **SEKAI**: jackets fill the row at 144 px or more
   from 1280 px (was 4 across, about 330 px each at 1920 px); the list view 3 columns from 1536 px.
 
