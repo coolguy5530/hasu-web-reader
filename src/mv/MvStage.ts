@@ -15,6 +15,7 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { useLiveLighting } from "../live/memberToon";
+import { toonGlobals } from "../engine/gameToonMaterial";
 import { HumanoidSolver, qmul, qrot, toGltfQ, toGltfT, type AvatarJson, type Quat, type Vec3 } from "../live/humanoid";
 import { applyHumanoidPose, type PosedRig } from "../live/humanoidPose";
 import { borrowCanvas, type PreviewSource } from "../live/costumePreview";
@@ -40,6 +41,8 @@ import { MvSource } from "./source";
  * camera rigs"): the main camera's near and far, and the sub camera's
  */
 const MV_NEAR = 0.1, MV_FAR = 500;
+/** The shared toon light a stage sets (the live viewer's LIGHT_GLOBALS), saved round a cut-in's frame */
+const LIGHT_GLOBALS = ["_MainLightPosition", "_MainLightColor", "unity_SHAr", "unity_SHAg", "unity_SHAb"] as const;
 /** A cut-in's scene loads this long before its window (seconds of song), and is let go this long after it */
 const CUTIN_AHEAD = 12, CUTIN_AFTER = 3;
 /** CutInClip.OFF_SCREEN_SIMULATE_DURATION (7.2.0): the cut-in is simulated this long before it shows, the MV before it comes back */
@@ -53,6 +56,8 @@ interface CutInScene {
   ready: boolean;
   /** the cut-in dancer's gameCharacterUnits id (its mv.json position), to find who stands in for her */
   unit: number | null;
+  /** the costume last asked of it (setCostume once per change) */
+  costume: string | null;
 }
 const SUB_NEAR = 0.01, SUB_FAR = 1000;
 
@@ -132,7 +137,7 @@ export class MvStage implements PreviewSource {
   readonly scene = new THREE.Scene();
   readonly camera = new THREE.PerspectiveCamera(30, 1, MV_NEAR, MV_FAR);
   readonly controls: OrbitControls;
-  private resizeObserver: ResizeObserver;
+  private resizeObserver: ResizeObserver | null;
   private meta: MvJson | null = null;
   private slots: Slot[] = [];
   private motions = new Map<string, MotionClip>();
@@ -185,7 +190,7 @@ export class MvStage implements PreviewSource {
   cutIns = true;
   private cutInScenes = new Map<number, CutInScene>();
   /** the colour over the picture in a cut-in's entry or exit (its fade), drawn last */
-  private overlay: { scene: THREE.Scene; camera: THREE.OrthographicCamera; material: THREE.MeshBasicMaterial } | null = null;
+  private overlay: { scene: THREE.Scene; camera: THREE.OrthographicCamera; material: THREE.MeshBasicMaterial; geometry: THREE.PlaneGeometry } | null = null;
   /** a cut-in's scene, drawing through its host's renderer (no canvas, size or controls of its own to keep) */
   private readonly host: MvStage | null;
   onSlotChange: (position: number, state: "loading" | "ready" | "error" | "empty", message?: string) => void = () => {};
@@ -217,12 +222,13 @@ export class MvStage implements PreviewSource {
     this.scene.add(grid);
     this.plainFloor.push(grid);
     this.camera.position.set(0, 1.4, 7);
-    this.controls = new OrbitControls(this.camera, this.renderer.domElement);
+    // (a cut-in's scene: controls on no element, so freeing them doesn't touch the host canvas's touch-action)
+    this.controls = new OrbitControls(this.camera, host ? document.createElement("div") : this.renderer.domElement);
     this.controls.target.set(0, 1.0, 0);
     this.controls.enableDamping = true;
     this.controls.enabled = false;
-    this.resizeObserver = new ResizeObserver(() => this.resize());
-    if (!host) {
+    this.resizeObserver = host ? null : new ResizeObserver(() => this.resize());
+    if (this.resizeObserver) {
       this.resizeObserver.observe(container);
       this.resize();
     }
@@ -578,7 +584,9 @@ export class MvStage implements PreviewSource {
     if (!costume) return this.onSlotChange(s.position, "empty");
     this.onSlotChange(s.position, "loading");
     try {
-      const p = await loadHasuPerformer(costume);
+      // (a cut-in's dancer wearing what the MV's dancer wears: a copy sharing its textures, nothing downloaded again)
+      const worn = this.host?.slots.find((x) => x.costume === costume && x.performer)?.performer;
+      const p = worn ? clonePerformer(worn) : await loadHasuPerformer(costume);
       if (this.disposed || s.token !== token) return p.dispose();
       const av = p.avatar;
       const byName = (n: string) => p.model.getObjectByName(THREE.PropertyBinding.sanitizeNodeName(n)) ?? null;
@@ -621,7 +629,10 @@ export class MvStage implements PreviewSource {
       // the MV itself simulated off screen for the last moments before it comes back (CutInClip.ContainsMainOffScreenSimulate)
       if (t >= cut.info.start + cut.info.duration - OFF_SCREEN_SIMULATE) this.animate(t);
       cut.stage.followHost(this, t);
+      // (the cut-in's stage sets the shared toon light; the MV's is put back after, for a stage whose own tracks don't)
+      const light = LIGHT_GLOBALS.map((k) => (toonGlobals[k].value as THREE.Vector4).clone());
       cut.stage.render();
+      LIGHT_GLOBALS.forEach((k, i) => (toonGlobals[k].value as THREE.Vector4).copy(light[i]));
     } else {
       this.renderer.info.reset();
       this.animate(t);
@@ -704,10 +715,10 @@ export class MvStage implements PreviewSource {
    */
   private cutInNow(t: number): CutInScene | null {
     const list = this.meta?.cutins ?? [];
-    const on = this.cutIns && this.cameraMode === "mv";
+    // (loaded by time alone: a look through a free camera doesn't throw a cut-in's scene away)
     for (const info of list) {
       const end = info.start + info.duration;
-      const near = on && t >= info.start - CUTIN_AHEAD && t <= end + CUTIN_AFTER;
+      const near = this.cutIns && t >= info.start - info.entry[4] - CUTIN_AHEAD && t <= end + Math.max(CUTIN_AFTER, info.exit[5] + 0.5);
       const have = this.cutInScenes.get(info.index);
       if (near && !have) this.loadCutIn(info);
       else if (!near && have) {
@@ -715,14 +726,20 @@ export class MvStage implements PreviewSource {
         this.cutInScenes.delete(info.index);
       }
     }
-    if (!on) return null;
+    if (!this.cutIns || this.cameraMode !== "mv") return null;
     let showing: CutInScene | null = null;
     for (const c of this.cutInScenes.values()) {
       if (!c.ready) continue;
       const end = c.info.start + c.info.duration;
       // dressed as the cast: whoever stands in for the cut-in's character, else the first position's dancer
       const want = this.cutInCostume(c);
-      if (c.stage.costumes()[0] !== want) void c.stage.setCostume(0, want);
+      if (c.costume !== want) {
+        c.costume = want;
+        void c.stage.setCostume(0, want);
+      }
+      // hidden with her stand-in (the side panel's eye and solo)
+      const at = this.cutInPosition(c);
+      c.stage.setHidden(at >= 0 && this.hidden.has(at) ? [0] : []);
       if (t >= c.info.start - OFF_SCREEN_SIMULATE && t < c.info.start) c.stage.simulate(t, this);
       if (t >= c.info.start && t < end) showing = c;
     }
@@ -731,13 +748,14 @@ export class MvStage implements PreviewSource {
 
   private loadCutIn(info: MvCutIn) {
     const stage = new MvStage(this.container, new MvSource(String(info.mv)), this);
-    const c: CutInScene = { info, stage, ready: false, unit: null };
+    const c: CutInScene = { info, stage, ready: false, unit: null, costume: null };
     this.cutInScenes.set(info.index, c);
     void (async () => {
       try {
         const meta = await stage.source.meta();
         c.unit = meta.positions[0]?.id ?? null;
-        await stage.load([this.cutInCostume(c)]);
+        c.costume = this.cutInCostume(c);
+        await stage.load([c.costume]);
         if (this.cutInScenes.get(info.index) === c) c.ready = true;
       } catch (e) {
         console.warn(`[mv] cut-in ${info.mv}:`, e);
@@ -747,8 +765,25 @@ export class MvStage implements PreviewSource {
 
   /** Who dances a cut-in: the position whose MV dancer is the cut-in's (same gameCharacterUnits id), else the first one cast. */
   private cutInCostume(c: CutInScene): string | null {
-    const at = c.unit !== null ? this.meta?.positions.findIndex((p) => p.id === c.unit) ?? -1 : -1;
+    const at = this.cutInPosition(c);
     return (at >= 0 ? this.slots[at]?.costume : null) ?? this.slots.find((s) => s.costume)?.costume ?? null;
+  }
+
+  /** The MV position whose dancer is the cut-in's (the same gameCharacterUnits id), or −1. */
+  private cutInPosition(c: CutInScene): number {
+    return c.unit !== null ? this.meta?.positions.findIndex((p) => p.id === c.unit) ?? -1 : -1;
+  }
+
+  /**
+   * Whether the cut-in covering song time t (with its fades) is ready to draw, starting its load if it isn't (an export
+   * or screenshot waits on this: the player's own frames skip a cut-in that isn't loaded yet).
+   */
+  cutInReady(t: number): boolean {
+    if (!this.cutIns || this.cameraMode !== "mv") return true;
+    const info = this.meta?.cutins?.find((c) => t >= c.start - c.entry[4] - OFF_SCREEN_SIMULATE && t <= c.start + c.duration + c.exit[5]);
+    if (!info) return true;
+    if (!this.cutInScenes.has(info.index)) this.loadCutIn(info);
+    return !!this.cutInScenes.get(info.index)?.ready;
   }
 
   /** A cut-in scene: its host's view settings and picture size, then song time t. */
@@ -794,8 +829,9 @@ export class MvStage implements PreviewSource {
     if (!this.overlay) {
       const material = new THREE.MeshBasicMaterial({ transparent: true, depthTest: false, depthWrite: false, toneMapped: false });
       const scene = new THREE.Scene();
-      scene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), material));
-      this.overlay = { scene, camera: new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1), material };
+      const geometry = new THREE.PlaneGeometry(2, 2);
+      scene.add(new THREE.Mesh(geometry, material));
+      this.overlay = { scene, camera: new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1), material, geometry };
     }
     const [r, g, b] = color as number[];
     this.overlay.material.color.setRGB(r, g, b, THREE.SRGBColorSpace);
@@ -971,11 +1007,12 @@ export class MvStage implements PreviewSource {
 
   dispose() {
     this.disposed = true;
-    this.resizeObserver.disconnect();
+    this.resizeObserver?.disconnect();
     this.controls.dispose();
     for (const c of this.cutInScenes.values()) c.stage.dispose();
     this.cutInScenes.clear();
     this.overlay?.material.dispose();
+    this.overlay?.geometry.dispose();
     for (const s of this.slots) s.performer?.dispose();
     this.env?.dispose();
     this.effects?.dispose();
