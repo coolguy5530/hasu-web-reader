@@ -51,6 +51,7 @@ from __future__ import annotations
 
 import argparse
 import bisect
+import itertools
 import json
 import re
 import statistics
@@ -304,24 +305,27 @@ def stage_id(value) -> str | None:
     return f"3d_stage_{int(m.group(1)):02d}" if m else None
 
 
-# 3d_timeline_<program><stage><variant>, programs as in masterdata livemusic.tsv: 31016 暗転 (blackout), 31036 MC,
-# 31049 客電 (house lights). A 7-digit program is a song's: 1031016 is DreamBelievers(103期), 3031016 On your mark(103期).
-TALK_TIMELINES = {31016, 31036, 31049}
+# 3d_timeline_<program><stage><variant>. The programs in masterdata livemusic.tsv that aren't songs or overtures:
+# 31016 暗転 (blackout), 31036 MC, 31039 ユニットMC, 31049 客電 (house lights), 31066 衣装チェンジ, 31069 幕間演出,
+# 31109 オープニング, 31119 審査中, 31129 結果発表, 31139 幕間演出2503, 31149 開会宣言2603, 31242 ダンスバトル2510,
+# 50118 ガーデンパーティ発表BGM. A 7-digit program is a song's: 1031016 DreamBelievers(103期), 3031016 On your mark(103期).
+BLACKOUT = 31016
+TALK_TIMELINES = {BLACKOUT, 31036, 31039, 31049, 31066, 31069, 31109, 31119, 31129, 31139, 31149, 31242, 50118}
 NOT_SONGS = re.compile(r"^(opening|MC\d*|幕間|転換|OPENING|ENDING|本編開始|結果発表|Fes×LIVE AFTER.*|.*振り返り.*)$")
 
 
 def set_kinds(timelines: list[dict]) -> list[dict]:
     """Each labelled timeline's kind, "song" or "talk", from its program and its chapter's name; returns the list
-    with each song's repeats merged."""
+    with consecutive timelines of the same label and kind merged into the first."""
+    program = lambda t: int(t["timeline"][-10:]) // 1000  # noqa: E731
     for t in timelines:
-        program = int(t["timeline"][-10:]) // 1000
-        t["kind"] = "talk" if program in TALK_TIMELINES or NOT_SONGS.match(t["label"]) else "song"
-    # A song's chapter with no song timeline under it is still a song: the stage ran 暗転 while it played
-    # (103期10月度 第1部's Dream Believers, 103期3月度's On your mark).
-    songs = {t["label"] for t in timelines if t["kind"] == "song"}
-    for t in timelines:
-        if t["label"] not in songs and not NOT_SONGS.match(t["label"]):
-            t["kind"] = "song"
+        t["kind"] = "talk" if program(t) in TALK_TIMELINES or NOT_SONGS.match(t["label"]) else "song"
+    # A song's chapter with only 暗転 under it is still the song: the stage stayed dark while it played (103期10月度
+    # 第1部's Dream Believers, 103期3月度's On your mark). A chapter is a run of timelines with its label.
+    for run in (list(g) for _, g in itertools.groupby(timelines, key=lambda t: t["label"])):
+        if not NOT_SONGS.match(run[0]["label"]) and all(program(t) == BLACKOUT for t in run):
+            for t in run:
+                t["kind"] = "song"
     # A song can start several stage timelines in a row (the 決勝大会 lives: one per unit or camera
     # set); keep the first, so the setlist lists it once and the song runs until the next part.
     return [t for i, t in enumerate(timelines)

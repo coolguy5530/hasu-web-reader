@@ -412,10 +412,9 @@ function StatusLabel({ status, current, notes, t }: { status: LiveStatus; curren
       {!current && <Icon className="h-3 w-3 shrink-0" aria-hidden />}
       {current ? t.nowViewing : t.badge[status]}
       {status === "viewer" && !!notes?.length && (
-        // its own tooltip, over the cell's: what the viewer's copy is missing
+        // its own tooltip, over the cell's: what the viewer's copy is missing (screen readers get it from the cell's)
         <span title={notes.map((n) => t.noteTip[n]).join("\n")} className="inline-flex">
           <TriangleAlert className="h-3 w-3 shrink-0" aria-hidden />
-          <span className="sr-only">{notes.map((n) => t.noteTip[n]).join(", ")}</span>
         </span>
       )}
     </span>
