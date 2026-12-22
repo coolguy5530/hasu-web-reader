@@ -4,32 +4,15 @@
 
 *Link! Like! Love Live!* (Hasunosora) is over. This site, **Hasunosora Archive**, lets people re-watch the game's story
 (a bilingual 3D story reader, `index.html`) and its streamed lives, Fes×LIVE and With×MEETS (a 3D
-choreo viewer, `live.html`), the way the game showed them, and look at the cast in 3D (`characters.html`).
+choreo viewer, `live.html`), the way the game showed them, and look at the cast in 3D (`characters.html`, only on the
+beta since 2026-12-21).
 
 - **Faithful to the game, built only from the game's own data.** Assets, behaviour and numbers come
   from the dump and the game's code, not from eyeballing archive videos. If the data for something
-  isn't in the dump, leave it out and say so (a badge, a note); don't invent it. (Exception, approved:
-  which of stage 30's two stage dressings each segment shows, and when 蓮華祭's and 撫子祭's venue clips play on the
-  hall's screen, whose timelines no dump has, are read off the archive video; `src/live/venueSets.ts`,
-  `scripts/export_live_screens.py` BROADCAST, `docs/live-viewer.md`. Likewise which hall stage's timelines stand in
-  for 103期3月度's missing ones (stage 38's, the warm house lights the video shows): the video picks between
-  versions the dump has and never supplies a value; `docs/live-viewer.md`, "Show lighting". And the venue of a live
-  whose archive details have none (`live_location_id` 0): the 2023 Fes×LIVEs (`mrs_export.py --stage`) and eight early
-  With×MEETS (`STAGE_BY_EYE` in `scripts/withmeets_batch.py`), matched against the archive video. And the crowd
-  atlas of the play-off arena (30) and the beach (36): their mob meshes draw with their own fbx materials' atlases,
-  as the broadcast shows, not the one body material the final dump gives every venue (#45; `docs/live-viewer.md`,
-  "Which texture"). And the 104th lives' penlight colours: the hall list's and BGP's values for each member, which
-  the broadcasts measure as, not the play-off arena's own default list (#66; `docs/live-viewer.md`, "A venue's
-  default isn't what the crowd showed"). And Sachi's penlight colour in 103期3月度, her graduation show: one entry at
-  Izumi's value, the cyan the broadcast crowd shows (#70), and its 抱きしめる花びら finale (all green, read as a nod
-  to Sachi, then all pink, read as sakura), timed from the broadcast (#75). And the Fes×LIVE karaoke lyrics, which
-  the game never showed: words from Love
-  Live! Wiki, timed by forced alignment on the live's own audio, singers from its `lip/` data and, where `lip/` can't tell,
-  ZuraMaru's colour-coded lyric videos (credited; `scripts/karaoke_zuramaru.py`). And members' faces in the concerts
-  whose lighting no dump has: without their shadow step, as every `ShadowFather_Face` track the dump has sets them
-  (`concertFaceShadow`; `docs/live-viewer.md`, "Concert faces"). And stage 30's screen movies, which no dump has, rebuilt
-  from the broadcast's own pixels where it shows them (`scripts/screen_recon.py`; `docs/live-viewer.md`, "Venue screens").
-  Every such case is listed in `docs/data-not-from-the-dump.md`.)
+  isn't in the dump, leave it out and say so (a badge, a note); don't invent it.
+  Where versions exist in the dump, the archive video may pick between them; it never supplies a value unless the
+  user approved that case. Every approved exception is a row in `docs/data-not-from-the-dump.md`: check it before
+  "fixing" something that seems to break this rule. A new one needs the user's OK and its own row.
 - **Shared links opened on phones come first.** Someone taps a link on their phone and it just
   works: loads fast, fits the screen, nothing off the edge.
 - **YouTube is the reference for the player** (controls over the picture, tap to show/hide, double
@@ -58,14 +41,9 @@ choreo viewer, `live.html`), the way the game showed them, and look at the cast 
   `struct.pack` writer. Keep bone animation inside `THREE.AnimationMixer`
   (`THREE.AnimationUtils.makeClipAdditive` for additive layers). Use `@pixiv/three-vrm-springbone`
   for spring bones and colliders and `@pixiv/three-vrm-animation` for full humanoid retargeting,
-  not custom solvers. (Exception, approved: the cast swap's `utjSpringBone.ts` ports Project Sekai's own
-  UTJ SpringBone, whose behaviour three-vrm doesn't reproduce, and its `sekaiRigDriver` runs the PJSK prefabs'
-  ExtraBone and Unity constraint components exported from the game's bundles, and the live viewer poses PJSK stand-ins
-  with its HumanoidSolver on their Unity-built Avatars (`src/live/pjskHumanoid.ts`) plus a port of Unity's hand IK
-  (`handIk.ts`), both checked against Unity frame by frame, and the story reader's stand-ins keep their hands' contacts
-  with that arm solve (`contactIk.ts`, 2026-12-15); `docs/pjsk-cast-swap.md`. Likewise the
-  MagicaCloth 2 port in `src/engine/cloth.ts` (live viewer and story reader), which the user asked to match the game: vertex-cloth skirts
-  and MagicaCloth's own constraints, checked against Unity running the game's cloth; `docs/live-viewer.md`.) Get C# and
+  not custom solvers. Approved ports, each checked against Unity, so don't swap them back: Project Sekai's
+  `utjSpringBone.ts`, `sekaiRigDriver`, `pjskHumanoid.ts`, `handIk.ts` and `contactIk.ts` (`docs/pjsk-cast-swap.md`),
+  and the MagicaCloth 2 port in `src/engine/cloth.ts` (`docs/live-viewer.md`, "Costume cloth"). Get C# and
   protobuf schemas from `dump.cs` (Il2CppDumper / AssetRipper) and
   decode with `protobuf` / `protoc --decode_raw`; don't guess schemas from hex dumps.
 - **Check rendering in the real viewers** (VS Code browser, Chrome over CDP, phone emulators;
@@ -80,26 +58,21 @@ choreo viewer, `live.html`), the way the game showed them, and look at the cast 
   `origin/main` (`git fetch` first); don't edit the main checkout. Run exporters from up-to-date
   code too: stale checkouts have overwritten good exports in the bucket before.
 - **Work from local copies of the bucket; download a file once.** The main checkout's `public/assets/`
-  (`~/github/hasu-web-reader/public/assets/`, git-ignored, the bucket's layout) is the shared local store
-  for every session and worktree (a worktree has no `public/assets/` of its own: read the main checkout's,
-  or symlink it). Look there before downloading a live's audio, motion or lip chunks, a costume or a
-  stage, and save what you do download there at the same path, not in `/tmp` (macOS wipes it on restart:
-  on 2026-12-13 that lost every render and working file of a day's session). Downloads through the
-  session's proxy crawl (2026-12-13: one 40 MB `audio.m4a` took 27 minutes), so for more than about
-  1 GB ask the user to run `gcloud storage cp` / `rsync` in their own Terminal (46 MiB/s). A local copy
-  can go stale when another agent re-exports: check it with `uv run scripts/check_store.py <prefix>… [--fix]` before
-  trusting it for an export or a measurement (no downloads: MD5s, gzip trailers, local Brotli; `docs/asset-server.md`, "Is
-  the local store current?"), and `cp` chunk folders down, never `rsync` (it can't match them and fetches them all).
-- **One heavy thing at a time, and close what you open.** Every session shares this Mac's battery (2026-12-19: ~55 W
-  drawn on a 60 W charger, so it ran down and the CPU throttled). Headless Chrome runs take turns, first come first served (`scripts/heavy_lock.mjs`;
-  a new script that starts Chrome calls `holdHeavyLock()`), a hook refuses a second simulator, and when a check is done
-  shut your simulator down and close VS Code browser tabs running a viewer. A launchd reaper (`scripts/reap_idle.sh`)
-  stops orphaned headless Chrome and simulators unused for 2 h; simctl and idb calls mark one in use
-  (`docs/dev-environment.md`, "One heavy thing at a time").
+  (`~/github/hasu-web-reader/public/assets/`, git-ignored, the bucket's layout) is the shared local store for every
+  session and worktree; a worktree has none of its own, so read the main checkout's or symlink it. Look there before
+  downloading, and save downloads there at the same path. Keep working files out of `/tmp`: macOS wipes it on restart.
+  - The session's proxy is slow: for more than about 1 GB, ask the user to run `gcloud storage cp` in their Terminal.
+  - Another agent may have re-exported a file: run `uv run scripts/check_store.py <prefix>… [--fix]` before trusting
+    a copy for an export or a measurement (`docs/asset-server.md`, "Is the local store current?"). `cp` chunk folders
+    down, never `rsync` (it can't match them and fetches them all).
+- **One heavy thing at a time, and close what you open.** Every session shares this Mac's battery and CPU. Headless
+  Chrome runs queue on `scripts/heavy_lock.mjs` (a new script that starts Chrome calls `holdHeavyLock()`), and a hook
+  refuses a second simulator. When a check is done, shut your simulator down and close VS Code browser tabs running a
+  viewer (`docs/dev-environment.md`, "One heavy thing at a time").
 - **When a change is done:** open a PR, run `/code-review` on it and fix what it finds, wait for CI
   to pass, then merge it yourself (squash). Keep the branch (local and remote; no
   `gh pr merge --delete-branch`) and the worktree: a session whose branch is gone can't be reopened
-  for follow-ups (2026-12-15). The user cleans them up. Docs-only changes may go straight to `main`.
+  for follow-ups. The user cleans them up. Docs-only changes may go straight to `main`.
 - **Log follow-ups as GitHub issues too** (since 2026-12-17): anything put off or left over goes in
   `docs/followups.md` (with a date) **and** an issue, its number after the entry's title. Labels: a priority
   (`P1` fix soon, hurts phone users or blocks work; `P2` should do; `P3` nice to have), an area (`story`,
@@ -113,27 +86,36 @@ choreo viewer, `live.html`), the way the game showed them, and look at the cast 
   break those. Put the grid in the PR (docs bucket, `scripts/upload_docs_media.sh`). The video checks
   the result; it isn't where behaviour comes from (still the dump and the game's code, above).
   `docs/dev-environment.md` has the details and what it can't show (cover stills, subtitles).
-- **Side quests stay off `main`**, on their own branches: VR/Quest, SIFAS motion, the otaku-mode
-  live player, Project Sekai videos. (The Project Sekai cast swap was merged into the reader on
-  2026-12-13 at the user's request: `docs/pjsk-cast-swap.md`.) SIFAS motion and otaku mode are in the beta
-  lane since 2026-12-19 (user's call; `docs/beta.md`): their branches merge into `beta`, never `main`.
+- **Side quests stay off `main`**, on their own branches: VR/Quest, SIFAS motion, the otaku-mode live player, Project
+  Sekai videos. SIFAS motion and otaku mode merge into `beta` (`docs/beta.md`), never `main`. (The Project Sekai cast
+  swap is not a side quest: it's on `main`.)
 - **Beta features go to testers first** (since 2026-12-17, `docs/beta.md`): a feature the user puts in beta is merged
   into the `beta` branch, not `main`, and deployed with `services/beta/deploy-site.sh`; its PR to `main` waits until
   the user says go and the admin's Feedback tab has no open blocker.
-- **After writing to the bucket**, regenerate and commit `src/assetVersions.ts` (and `src/assetVersionsBeta.ts`, the beta
-  lane's folders)
-  (`upload_assets_gcs.sh` / `update_store_manifest.sh` do it; a direct `gcloud storage cp` doesn't:
-  run `uv run scripts/update_asset_versions.py`) and deploy, or the CDN and browsers keep the old files for
-  up to 7 days. Upload only what changed. **Everything you upload also goes into the local store** (the main
-  checkout's `public/assets/`, same path): `upload_assets_gcs.sh` copies it there when run from a worktree;
-  after a direct `gcloud storage cp` or an export written somewhere else, copy the files there yourself.
-  Don't leave your own uploads to be downloaded back later: that egress is the user's bill (2026-12-16:
-  worktree exports never copied back left the store 18,909 files (13.5 GB) short of the bucket and 2,985
-  files (4.6 GB) out of date).
+- **After writing to the bucket** (upload only what changed):
+  - Regenerate and commit `src/assetVersions.ts` and `src/assetVersionsBeta.ts` (the beta lane's folders), then deploy,
+    or the CDN and browsers keep the old files for up to 7 days. `upload_assets_gcs.sh` / `update_store_manifest.sh`
+    regenerate them; after a direct `gcloud storage cp`, run `uv run scripts/update_asset_versions.py`.
+  - Put everything you upload into the local store too, at the same path. `upload_assets_gcs.sh` does it from a
+    worktree; after a direct `cp` or an export written elsewhere, copy the files yourself. Downloading your own
+    uploads back is egress on the user's bill.
 - **Keep the docs current in the same change**: `docs/asset-server.md` when bucket folders, the
   signer's config/IAM, the upload scripts or `src/remoteAssets.ts` change (a hook reminds you);
   `docs/monitoring.md` when the signer's log events or the admin site change; the topic doc below
   for what you learned about the game. Record facts with numbers and dates, not "always"/"never".
+
+## How much to check
+
+- **Test what you changed, once; run the full suite once, before the PR.** Don't re-run passing tests, benchmark, or
+  compare old and new unless the user asks or a rule above calls for it (the archive video for a choreo viewer fix,
+  the real viewers for rendering, Unity or the raw data for ported behaviour).
+- **One `/code-review` per PR.** After fixing its findings, re-check what the fixes touched; don't start another round.
+- **Match the checking to the risk.** Copy and docs need little. Exporters, bucket writes, phone loading and bugs that
+  are hard to reproduce get as much as they need.
+- **Do what was asked.** Other work worth doing goes to the follow-ups (above), not into this change.
+- **Think for yourself about what other agents say.** Verify a review finding or another session's objection before
+  acting on it, and carry on if it's wrong. The rules here and the user's word still stand.
+- Before something slow, say in a sentence what you're running and why.
 
 ## Where to read more
 
