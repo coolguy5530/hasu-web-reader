@@ -125,9 +125,10 @@ beta lane's branch, and the beta's gacha got 403s until both were added back (00
 story/
   voice/vo_adv_<scriptId>_<seq4>_m<charId>_01[@<name>].webm   36,250 voice clips (Opus)
   backgrounds/story_bg_image_NNN.webp                         2D backgrounds (000 = none)
-  backgrounds/story_bg_image_NNN.ktx2                         the same, the game's ASTC 6x6 blocks (export_backgrounds.py;
+  backgrounds/astc/story_bg_image_NNN.ktx2                    the same, the game's ASTC 6x6 blocks (export_backgrounds.py;
                                                               471, stored gzip-encoded like a live's chunks), loaded where
-                                                              WebGL has ASTC
+                                                              WebGL has ASTC and the connection isn't slow; a folder of
+                                                              their own, so the WebPs' folder version stays put
   stills/<name>.webp                                          66 still pictures ([一枚絵口パク開始 <name>], scripts/export_stills.py)
   movies/<name>.mp4                                           the movie [動画表示 <name>] plays (1: the opening movie,
                                                               scripts/export_story_movies.py; H.264 720p + AAC, 26 MB)

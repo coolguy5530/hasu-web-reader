@@ -11,7 +11,7 @@ import {
 } from "../engine/UberToonMaterial";
 import { isGameCostume, prepareGameCostume, setToonLighting, setToonTime, toonGlobals } from "../engine/gameToonMaterial";
 import { catchUpDeferredMip0, hasDeferredMip0, loGlbUrls, noLoGlb, upgradeDeferredMip0 } from "../engine/deferredMip0";
-import { slowLink } from "../engine/slowLink";
+import { slowConnection, slowLink } from "../engine/slowLink";
 import { astcSupported, costumeKtx2Loader } from "../engine/astcSupport";
 import { FrameStats, deviceInfo, materialTextures, objectMaterials, texturesBytes, type DeviceInfo, type FrameSummary } from "../engine/perfInfo";
 import { createFaceBonesCopier } from "../engine/faceBonesCopier";
@@ -1060,16 +1060,21 @@ function loadGltfCached(loader: GLTFLoader, url: string, instance = ""): Promise
   return p;
 }
 
-/** A story background (`story/backgrounds/<id>.webp`, drawn with flipY) and its ASTC version beside it (`<id>.ktx2`). */
+/** A story background (`story/backgrounds/<id>.webp`, drawn with flipY) and its ASTC version (`…/backgrounds/astc/<id>.ktx2`:
+ * a folder of its own, so its files don't change the WebPs' folder version). */
 const BACKGROUND = /\/story\/backgrounds\/[^/?]+\.webp(\?|$)/;
-const ktx2Url = (url: string) => url.replace(/\.webp(\?|$)/, ".ktx2$1");
+const ktx2Url = (url: string) => url.replace(/\/([^/?]+)\.webp(\?|$)/, "/astc/$1.ktx2$2");
+/** Backgrounds whose .ktx2 failed (missing or not decoded): the WebP from then on. */
+const noKtx2 = new Set<string>();
 
 /**
  * A texture, loaded once per URL and flipY. Returns at once (the texture fills in as it loads), except that a story
  * background on a GPU with ASTC loads its `.ktx2` (export_backgrounds.py: the game's own blocks, 0.95 MB of GPU memory
- * against 8.5 MB decoded from the WebP): what this returns then is a stand-in until it's in, and the background itself is
- * what texturePromiseCache resolves to and textureCache holds from then on (backgroundTexture). Its rows are Unity's
- * bottom-up ones, which is what flipY does for the WebP. The WebP still loads if the .ktx2 doesn't.
+ * against 11.4 MB for the WebP with mipmaps): what this returns then is an empty stand-in, and the background itself is
+ * what texturePromiseCache resolves to and textureCache holds once it's in (applyBackgroundState, the one caller that
+ * draws one, swaps it in). Its rows are Unity's bottom-up ones, which is what flipY does for the WebP. The WebP loads
+ * instead where the .ktx2 fails, and on a slow connection, where its 698 KB (gzip) against the WebP's 265 KB would hold
+ * up the line's gate.
  */
 function loadTextureCached(
   loader: THREE.TextureLoader,
@@ -1083,39 +1088,44 @@ function loadTextureCached(
     const p = new Promise<THREE.Texture>((resolve) => {
       resolvePromise = resolve;
     });
-    const image = (into?: THREE.Texture) => {
+    const image = () => {
       const t = loader.load(
         url,
         (loaded) => resolvePromise(loaded),
         undefined,
         () => resolvePromise(t)
       );
-      if (into) textureCache.set(key, t);
+      t.flipY = flipY;
+      t.colorSpace = THREE.SRGBColorSpace;
+      t.wrapS = THREE.ClampToEdgeWrapping;
+      t.wrapT = THREE.ClampToEdgeWrapping;
       return t;
     };
-    if (flipY && BACKGROUND.test(url) && astcSupported()) {
-      tex = new THREE.Texture(); // (the stand-in)
+    if (flipY && BACKGROUND.test(url) && astcSupported() && !noKtx2.has(url) && !slowConnection()) {
+      const standIn = (tex = new THREE.Texture());
+      // (written only while the stand-in is still the cached one: the part change's sweep may have dropped it meanwhile)
+      const mine = () => textureCache.get(key) === standIn;
       costumeKtx2Loader()
         .loadAsync(ktx2Url(url))
         .then((astc) => {
           astc.colorSpace = THREE.SRGBColorSpace; // as the WebP's (the KTX2 stores no transfer function)
           astc.wrapS = astc.wrapT = THREE.ClampToEdgeWrapping;
           astc.minFilter = astc.magFilter = THREE.LinearFilter; // (one level, as the game's)
-          if (textureCache.get(key) === tex) textureCache.set(key, astc);
+          if (!mine()) {
+            astc.dispose();
+            return resolvePromise(standIn); // (nothing waits on it to draw: the part it was for has gone)
+          }
+          textureCache.set(key, astc);
           resolvePromise(astc);
         })
-        .catch(() => {
-          const t = image(tex);
-          t.flipY = true;
-          t.colorSpace = THREE.SRGBColorSpace;
-          t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping;
+        .catch((e) => {
+          noKtx2.add(url);
+          if (!String(e).includes("404")) console.warn(`[stage] ${ktx2Url(url)} failed, using the WebP`, e);
+          if (mine()) textureCache.set(key, image());
+          else resolvePromise(standIn);
         });
     } else {
       tex = image();
-      tex.flipY = flipY;
-      tex.colorSpace = THREE.SRGBColorSpace;
-      tex.wrapS = THREE.ClampToEdgeWrapping;
-      tex.wrapT = THREE.ClampToEdgeWrapping;
     }
     textureCache.set(key, tex);
     texturePromiseCache.set(key, p);

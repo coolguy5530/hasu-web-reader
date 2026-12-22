@@ -2387,6 +2387,7 @@ export const ASSET_VERSIONS: Record<string, string> = {
   "story/activity_record/parts": "6bf0642a",
   "story/activity_record/series": "6ddb0fd5",
   "story/backgrounds": "690c4b59",
+  "story/backgrounds/astc": "9980ddda",
   "story/backgrounds/thumbs": "8ebc6365",
   "story/movies": "931ffb8a",
   "story/novel": "a390d3ce",
