@@ -20,7 +20,6 @@ import { cryptoInt, drawPurchase } from "./rng";
 const URISH_R = new Set(["UR", "BR", "LR"]);
 import { bannerFromPath, sharePath } from "./share";
 import { launchersOnThisDay, useLaunchers } from "./onThisDay";
-import { ui } from "./TPopup";
 import { addItems, applyExchange, applyPetalExchange, applyPull, applySelectTicket, emptySave, HISTORY_MAX, loadSave, pointsOf, onSaveChangedElsewhere, receivePrize, storageWorks, storeSave, type GachaSave, type HistoryEntry, type PulledCard } from "./state";
 import { loadLang, storeLang, STRINGS, type Lang, type Strings } from "./strings";
 import { GameResult } from "./GameResult";
@@ -842,7 +841,9 @@ function StripButton({ label, on, onClick, children }: { label: string; on?: boo
 /**
  * The banners down the strip, newest first by default, with a divider at each school year. Above them, apart from the
  * list's search, filters and order, This day: the gachas the game's home button showed at this moment in earlier years,
- * each with the game's red CircleBadge (ui_common_badgeicone, 32 × 32, 11 in from the top right, as on the prize button).
+ * under one heading, each with a red pill naming its year over its top-right corner: the game's home menu's badge
+ * (ui_homemenu_batch_feslive's #ff7433 -> #fe5055, as the front page's MENU draws its "On this day" badge), drawn rather
+ * than a sprite because the game's red text badges (ui_common_new_batch's NEW) have their words baked in.
  */
 const BannerList = ({ banners, today, selected, onSelect, t, scrollRef }: {
   banners: GachaBanner[];
@@ -855,11 +856,9 @@ const BannerList = ({ banners, today, selected, onSelect, t, scrollRef }: {
   <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-1.5 pb-6 [scrollbar-width:thin]">
     {today.length > 0 && (
       <div className="mb-3 border-b border-white/10 pb-2">
+        <StripHeading>{t.today}</StripHeading>
         {today.map(({ year, banner: b }) => (
-          <div key={year}>
-            <StripHeading>{t.thisDay(year)}</StripHeading>
-            <BannerRow b={b} on={b.id === selected} onSelect={onSelect} badge data-g={b.id} />
-          </div>
+          <BannerRow key={year} b={b} on={b.id === selected} onSelect={onSelect} badge={t.thisDay(year)} data-g={b.id} />
         ))}
       </div>
     )}
@@ -879,7 +878,7 @@ const StripHeading = ({ sticky, children }: { sticky?: boolean; children: ReactN
   </div>
 );
 
-function BannerRow({ b, on, onSelect, badge, "data-g": dataG }: { b: GachaBanner; on: boolean; onSelect: (id: number) => void; badge?: boolean; "data-g"?: number }) {
+function BannerRow({ b, on, onSelect, badge, "data-g": dataG }: { b: GachaBanner; on: boolean; onSelect: (id: number) => void; badge?: string; "data-g"?: number }) {
   return (
     <button
       type="button"
@@ -887,11 +886,16 @@ function BannerRow({ b, on, onSelect, badge, "data-g": dataG }: { b: GachaBanner
       onClick={() => onSelect(b.id)}
       aria-current={on ? "true" : undefined}
       title={b.title}
-      className={`relative mb-1.5 block w-full rounded-[4px] transition duration-150 ${FOCUS} ${on ? "scale-[1.02] opacity-100" : "opacity-75 hover:opacity-100"}`}
+      className={`relative ${badge ? "mb-2.5 mt-2" : "mb-1.5"} block w-full rounded-[4px] transition duration-150 ${FOCUS} ${on ? "scale-[1.02] opacity-100" : "opacity-75 hover:opacity-100"}`}
     >
       {/* the game's banner (image_gacha_banner_<id>, 480×168), its frame drawn in */}
       <img src={assetUrl(bannerArt(b.id, !!b.select))} alt={b.title} loading="lazy" decoding="async" className="block w-full" style={{ aspectRatio: "480 / 168" }} />
-      {badge && <img src={ui("ui_common_badgeicone")} alt="" className="absolute" style={{ right: `${(11 / 480) * 100}%`, top: `${(11 / 168) * 100}%`, width: `${(32 / 480) * 100}%` }} />}
+      {/* half over the banner's top edge, so it covers little of its art; in the button's name after the title */}
+      {badge && (
+        <span className="pointer-events-none absolute -top-2 right-1 z-[2] flex h-4 items-center whitespace-nowrap rounded-full bg-gradient-to-r from-[#ff7433] to-[#fe5055] px-1.5 font-jp text-[10px] font-bold leading-none text-white shadow-[0_1px_2px_rgba(0,0,0,0.35)]">
+          {badge}
+        </span>
+      )}
       {on && <span aria-hidden className={`pointer-events-none absolute -inset-[2px] rounded-[6px] ring-2 ring-white/90 shadow-[0_0_12px_rgba(157,184,255,0.8)]`} />}
     </button>
   );
