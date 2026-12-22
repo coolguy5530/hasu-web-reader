@@ -92,7 +92,11 @@ recordings: the show timelines (`3d_timeline_*`) hold stage and camera clips, no
   mostly from the DMX washes' floor pools, so a lighting-only fallback leaves it black. Setlist
   labels: from the timelines (`live_setlist.py`) where they exist, else from the archive details'
   `chapters` (song timelines are the `0050…`, `0031098…` (Overture) and `2031…` ids, a few seconds
-  after each chapter starts). Then `live_song_titles.py` gives the song timelines their official titles
+  after each chapter starts). `mrs_export.py set_kinds` reads a timeline's 7-digit program
+  (`3d_timeline_<program><stage><variant>`, livemusic.tsv): 31016 暗転, 31036 MC and 31049 客電 are talk, a program
+  from 1000000 up is a song's (1031016 DreamBelievers(103期), 3031016 On your mark(103期); until 2026-12-22 these were
+  read as 31016 and left out of five 103期 setlists). A song's chapter with only a talk program under it is a song too:
+  103期10月度 第1部's Dream Believers and 103期3月度's On your mark ran 暗転 while they played. Then `live_song_titles.py` gives the song timelines their official titles
   (`titleEn` / `titleJa` from a song database, `song-info.json`), which the viewer's setlist shows.
 - **Missing-data note.** When a live opens, a dismissible card in the notice stack (`dataNotes` in
   LiveViewer.tsx; the lines dismissed are kept per live in localStorage, so one learnt later, such as the

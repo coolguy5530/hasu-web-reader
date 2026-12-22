@@ -304,8 +304,28 @@ def stage_id(value) -> str | None:
     return f"3d_stage_{int(m.group(1)):02d}" if m else None
 
 
-TALK_TIMELINES = {31016, 31036, 31049}  # 3d_timeline_00<family><NNN>: openings, MCs, interludes
-NOT_SONGS = re.compile(r"^(MC\d*|幕間|OPENING|ENDING|本編開始|結果発表|Fes×LIVE AFTER.*|.*振り返り.*)$")
+# 3d_timeline_<program><stage><variant>, programs as in masterdata livemusic.tsv: 31016 暗転 (blackout), 31036 MC,
+# 31049 客電 (house lights). A 7-digit program is a song's: 1031016 is DreamBelievers(103期), 3031016 On your mark(103期).
+TALK_TIMELINES = {31016, 31036, 31049}
+NOT_SONGS = re.compile(r"^(opening|MC\d*|幕間|転換|OPENING|ENDING|本編開始|結果発表|Fes×LIVE AFTER.*|.*振り返り.*)$")
+
+
+def set_kinds(timelines: list[dict]) -> list[dict]:
+    """Each labelled timeline's kind, "song" or "talk", from its program and its chapter's name; returns the list
+    with each song's repeats merged."""
+    for t in timelines:
+        program = int(t["timeline"][-10:]) // 1000
+        t["kind"] = "talk" if program in TALK_TIMELINES or NOT_SONGS.match(t["label"]) else "song"
+    # A song's chapter with no song timeline under it is still a song: the stage ran 暗転 while it played
+    # (103期10月度 第1部's Dream Believers, 103期3月度's On your mark).
+    songs = {t["label"] for t in timelines if t["kind"] == "song"}
+    for t in timelines:
+        if t["label"] not in songs and not NOT_SONGS.match(t["label"]):
+            t["kind"] = "song"
+    # A song can start several stage timelines in a row (the 決勝大会 lives: one per unit or camera
+    # set); keep the first, so the setlist lists it once and the song runs until the next part.
+    return [t for i, t in enumerate(timelines)
+            if i == 0 or (t["label"], t["kind"]) != (timelines[i - 1]["label"], timelines[i - 1]["kind"])]
 
 
 def label_setlist(index: dict, details: dict) -> None:
@@ -315,15 +335,8 @@ def label_setlist(index: dict, details: dict) -> None:
     chapters = sorted(details.get("chapters", []), key=lambda c: c["play_time_second"])
     for t in index["timelines"]:
         before = [c for c in chapters if c["play_time_second"] <= t["start"] + 15]
-        label = before[-1]["name"] if before else "opening"
-        family = int(t["timeline"][-10:]) // 1000 % 100000
-        t["label"] = label
-        t["kind"] = "talk" if family in TALK_TIMELINES or NOT_SONGS.match(label) or not before else "song"
-    # A song can start several stage timelines in a row (the 決勝大会 lives: one per unit or camera
-    # set); keep the first, so the setlist lists it once and the song runs until the next part.
-    index["timelines"] = [t for i, t in enumerate(index["timelines"])
-                          if i == 0 or (t["label"], t["kind"]) != (index["timelines"][i - 1]["label"],
-                                                                   index["timelines"][i - 1]["kind"])]
+        t["label"] = before[-1]["name"] if before else "opening"
+    index["timelines"] = set_kinds(index["timelines"])
     if details.get("live_location_id"):
         index["stage"] = stage_id(details["live_location_id"])
 
