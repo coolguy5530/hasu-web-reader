@@ -327,7 +327,11 @@ export default function GachaPage() {
   useLayoutEffect(() => {
     // the list alone (scrollIntoView would scroll the page's fixed frame too)
     const list = stripRef.current;
-    if (list && pinToday.current) return list.scrollTo({ top: 0 });
+    // (not returned: scrollTo may return a promise, which React would take for a cleanup)
+    if (list && pinToday.current) {
+      list.scrollTo({ top: 0 });
+      return;
+    }
     // its rows: in This day and in the list (the list's for a step's glide; none moves while either is in view)
     const els = list ? [...list.querySelectorAll<HTMLElement>(`[data-g="${banner?.id}"]`)] : [];
     const el = els[els.length - 1];
