@@ -218,6 +218,32 @@ The packager reads the export and writes the bucket's layout under `pjsk/mv/<id>
 MV 0002 is 14 MB on disk. A viewer fetches about 7 MB: one vocal (2 MB), and one dance (0.94 MB) and face clip per
 position.
 
+## The Project SEKAI tab (front page, beta; `src/home/sekai.tsx`, 2026-12-21)
+
+Laid out as the game's music select, read from the 7.2.0 app's asset pack (`~/.cache/sekai-re/scratch/apkdata/pack`,
+MonoBehaviours read with IL2CPP type trees: the Link! Like! UI tooling's `gen.py`, applied in the main checkout's
+`.inspect-tmp/sekai-musicselect/ptree.py`; dumps `gridcell.txt`, `layer.txt`, `phone.txt`, `tab.txt` there):
+- **ScreenLayerFreeLiveMusicSelect**: the unit tabs down the left (`MusicSelectUnitTabList`, 136 units wide on the
+  `bg_tab_playlist` panel, slate #58587e at 50%; tabs in CategoryTabType order ALL, VOCALOID, the five units, OTHER), a
+  search field (曲名・クリエイター名から探す), a filter button, the sort dropdown (MusicSelectSortType: default, release
+  date, title, level, high score) and the jacket / list switch (`MusicSelectChangeViewButton`, "ジャケット").
+- **MusicSelectGridView**: a GridLayoutGroup of 224 × 224 cells, 40 apart, three columns; each `MusicSelectGridCell` is
+  the jacket with, behind it, the chosen cell's `frame_select_r8_wh` (268 units: a white edge round a 30% white band),
+  the level badge top left and 3D / 2D / 原曲 labels (`label_line_m_dbl_yw|gn|bl`: #444466 fill, yellow #ffdd55, mint
+  #77eedd, blue #66ccff) bottom right. Text is FOT-Rodin NTLG Pro EB in #444466.
+- **ScreenLayerFreeLiveCellPhone**: the chosen song on a phone at the right: the jacket (376 units) over a blur of
+  itself at 30% (`UIPartsBlurMusicJacket`), title, creator and vocal lines (marquees), the difficulty buttons.
+- **ScreenLayerMusicSelectBackground**: white with the chosen jacket blurred at 25% and a dot pattern along the top.
+
+The tab keeps the game's parts that mean something for MVs: the unit rail (the game's tab icons, `tab_<unit>_<on|off>`),
+a grid of jackets with the white frame, the sort (default, newest by `publishedAt`, title) and the jacket / list switch
+(the list is the tab's earlier one, with each MV's dancers). The phone's place is a panel with the jacket over its blur,
+the titles, creators (the musics master's lyricist, composer, arranger), length and date, the MV's own dancers, its vocal
+versions (from its `mv.json`; one picked is passed as `&vocal=`) and Play. Picking the chosen jacket again plays it, as
+in the game; on screens under 1024 px the panel opens as a sheet. Left out: levels, clear marks and the 3D / 2D labels
+(every MV here is 3D), and the game's light page (the site's own theme stays). Titles show under the jackets (the game's
+grid has none; English titles help find a song).
+
 ## The player (`live.html?mv=<id>`, `src/mv/`; phase 3, not linked yet)
 
 - `MvViewer.tsx`: the page, laid out and driven like the Fes×LIVE viewer (user, 2026-12-20: "unify the UI … UX too

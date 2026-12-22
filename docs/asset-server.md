@@ -322,8 +322,9 @@ reader's Project SEKAI cast swap (docs/pjsk-cast-swap.md; the front page's stamp
 on. Upload a single file with `upload_assets_gcs.sh pjsk/3d/model/<NN><name>/<file>` rather than the whole
 `pjsk/3d/model`, which re-uploads every GLB and JSON (JSON's gzip timestamps: new versions, re-downloads).
 
-`pjsk/ui/` (32 WebPs, 232 KB, 2026-12-20) holds the front page's Project SEKAI tab icons (beta): `chr_ts_<1-26>_g2.webp`,
-the game's round character icons, and `unit_<unit>.webp`, its square unit icons. They are built into the app rather
+`pjsk/ui/` (45 WebPs, about 300 KB, 2026-12-21) holds the front page's Project SEKAI tab icons (beta): `chr_ts_<1-26>_g2.webp`,
+the game's round character icons, `unit_<unit>.webp`, its square unit icons, and from 2026-12-21 `tab_<unit>_<on|off>.webp`
+(the music select's unit tabs) and `jacket_empty.webp` (its empty jacket), cut from the app's CommonAtlas. They are built into the app rather
 than on the CDN, so `scripts/export_pjsk_ui_icons.py` reads them from the app's asset pack (docs/pjsk-mv.md).
 
 `pjsk/mv/<id>/items/` (72 MVs: 63 on 2026-12-20, then 9 of the JP-only ones; about 6 MB each before gzip): an MV's props in the stage's format
