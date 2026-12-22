@@ -98,7 +98,11 @@ function UnitLogo({ logo, alt }: { logo: Logo & { light?: Logo }; alt: string })
   );
 }
 
-/** `wrapWide`: from 1536 px the boxes wrap (no paging), for a column beside the 3D Viewer's demo (Home.tsx) */
+/**
+ * `wrapWide`: from 1536 px the boxes wrap (no paging), for the column beside the 3D Viewer's demo (Home.tsx). That column
+ * is 43rem (688 px) for two boxes of three a row: 3 cards of 96 px, 2 gaps of 12, 24 px of padding, and 12 between the
+ * boxes make 684. A wider card, gap or padding here drops it to one box a row.
+ */
 export function MembersRow({ className, style, wrapWide = false }: { className?: string; style?: CSSProperties; wrapWide?: boolean }) {
   const { row, ends, measure, page } = useCarouselPaging<HTMLDivElement>();
   useLayoutEffect(measure, [measure]);

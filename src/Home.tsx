@@ -14,7 +14,7 @@ import { StorySelector } from "./components/StorySelector";
 import { cachedStoryIndex, loadStoryIndex } from "./storyTimeline";
 import { MembersRow } from "./home/members";
 import { GachaOnThisDay } from "./home/gacha";
-import { BAR_PX, HEADER_PX, PhoneTabBar, WideHeader, hasTabButton, panelId, tabId, useGameMenu, useHomeTab, useWide } from "./home/HomeNav";
+import { BAR_PX, HEADER_PX, PAGE_X, PhoneTabBar, WideHeader, hasTabButton, panelId, tabId, useGameMenu, useHomeTab, useWide } from "./home/HomeNav";
 import { SekaiMvs } from "./home/sekai";
 import { ViewerDemoStage, type ViewerDemo } from "./home/viewerDemo";
 import { loaded, useData } from "./home/useData";
@@ -56,11 +56,6 @@ const PJSK_CAST = [
 /** When the entrance last played (localStorage, ms): at most once a day. */
 const INTRO_KEY = "home:intro-at";
 const INTRO_COOLDOWN_MS = 24 * 3600 * 1000;
-/**
- * The page's gutters on a wide screen. The page takes the screen's whole width (the user, 2026-12-22: a 1024 px column
- * left a third of a desktop empty), the header too (HomeNav.tsx); the tabs lay out in more columns as it widens.
- */
-const PAGE_X = "md:px-6 xl:px-10";
 /** Text links in running text (the footer, a section's "all" link). */
 const TEXT_LINK = "font-medium text-fg underline decoration-line underline-offset-4 hover:decoration-fg";
 
@@ -151,6 +146,8 @@ export default function Home() {
   const clips = useMemo(() => loaded(clipData)?.clips ?? [], [clipData]);
   // tabs in the header (wide) or in the bar at the foot (phone)
   const wide = useWide();
+  // the Lives tab's three columns (2xl)
+  const threeCols = useWide("(min-width: 1536px)");
   // the panel, whose top a new tab opens at
   const panelRef = useRef<HTMLDivElement>(null);
   /**
@@ -279,6 +276,48 @@ export default function Home() {
     </button>
   );
 
+  // the Lives tab's sidebar: the lives' button, the featured With×MEETS, this week. On a phone after the montage; wide,
+  // beside the concerts; in three columns at the right, so it comes after the concerts in the page too (focus and
+  // reading order follow the columns)
+  const sidebar = (
+    <aside className="space-y-10 md:col-start-2 md:row-span-2 md:row-start-1 2xl:col-start-3 2xl:row-span-1">
+      {/* the way into the archive list, there even when live_index.json doesn't load */}
+      <MenuButton
+        href={`${BASE}live.html`}
+        src={`${HOME_UI}/launcher_1_0.webp`}
+        label={lives ? `All ${inViewer.length} lives, Fes×LIVE and With×MEETS` : "All lives"}
+        w={978}
+        h={314}
+        glow={48}
+        className={rise(2).className}
+        style={rise(2).style}
+      />
+
+      {featured && (
+        <section className={rise(3).className} style={rise(3).style}>
+          <h2 className="mb-3 text-lg font-medium">With×MEETS</h2>
+          <FeaturedStream live={featured} clip={featuredClip} label={anniversaryLabel(featured.liveStart!, today)} startLink={fromTheStart(featured.viewer!.id, cal)} />
+        </section>
+      )}
+
+      {/* on the beta, once the mini calendar's banners are in (or failed), so the strip doesn't arrive over a list
+          already drawn and push it down */}
+      {(!__BETA__ || gachaData !== null) && (
+      <ThisWeek
+        lives={inViewer}
+        cal={cal}
+        clips={clips}
+        skip={featured?.viewer?.id ?? null}
+        today={today}
+        calendarHref={__BETA__ ? `${BASE}calendar.html` : undefined}
+        strip={__BETA__ && stripData ? <WeekStrip data={stripData} today={today} /> : undefined}
+        className={rise(4).className}
+        style={rise(4).style}
+      />
+      )}
+    </aside>
+  );
+
   return (
     // on a phone, room at the foot for the bar (BAR_PX and its 1 px top border), so nothing ends under it
     <div
@@ -342,6 +381,8 @@ export default function Home() {
       {menu.menu}
 
       <div className={PAGE_X}>
+        {/* the screen's whole width (the user, 2026-12-22: a 1024 px column left a third of a desktop empty), the header
+            too; the tabs take more columns as it widens (docs/ui.md "The whole width") */}
         {missing && (
           <p role="status" className="mx-5 mt-6 border-l-2 border-action pl-3 text-sm text-muted md:mx-0">
             Part of the list didn’t load. Check your connection and{" "}
@@ -380,44 +421,7 @@ export default function Home() {
                 />
               </div>
 
-              {/* on a phone these come after the montage (the lives' button, the featured With×MEETS, this week); on a
-                  wide screen they sit beside the concerts */}
-              <aside className="space-y-10 md:col-start-2 md:row-span-2 md:row-start-1 2xl:col-start-3 2xl:row-span-1">
-                {/* the way into the archive list, there even when live_index.json doesn't load */}
-                <MenuButton
-                  href={`${BASE}live.html`}
-                  src={`${HOME_UI}/launcher_1_0.webp`}
-                  label={lives ? `All ${inViewer.length} lives, Fes×LIVE and With×MEETS` : "All lives"}
-                  w={978}
-                  h={314}
-                  glow={48}
-                  className={rise(2).className}
-                  style={rise(2).style}
-                />
-
-                {featured && (
-                  <section className={rise(3).className} style={rise(3).style}>
-                    <h2 className="mb-3 text-lg font-medium">With×MEETS</h2>
-                    <FeaturedStream live={featured} clip={featuredClip} label={anniversaryLabel(featured.liveStart!, today)} startLink={fromTheStart(featured.viewer!.id, cal)} />
-                  </section>
-                )}
-
-                {/* on the beta, once the mini calendar's banners are in (or failed), so the strip doesn't arrive over a list
-                    already drawn and push it down */}
-                {(!__BETA__ || gachaData !== null) && (
-                <ThisWeek
-                  lives={inViewer}
-                  cal={cal}
-                  clips={clips}
-                  skip={featured?.viewer?.id ?? null}
-                  today={today}
-                  calendarHref={__BETA__ ? `${BASE}calendar.html` : undefined}
-                  strip={__BETA__ && stripData ? <WeekStrip data={stripData} today={today} /> : undefined}
-                  className={rise(4).className}
-                  style={rise(4).style}
-                />
-                )}
-              </aside>
+              {!threeCols && sidebar}
 
               {/* mounted from the start, so its rise keeps the page's timing when live_index.json arrives late; the list
                   only once the concerts are in */}
@@ -429,14 +433,15 @@ export default function Home() {
                       <span className="text-sm text-muted">in 3D</span>
                     </h2>
                     <p className="mt-0.5 text-sm text-muted">{`${concerts.length} concerts and ${streams.length} streams in 3D, from their motion recordings`}</p>
-                    <ol className="mt-3 grid border-t border-line xl:grid-cols-2 xl:gap-x-8 2xl:grid-cols-1">
+                    <ol className="mt-3 grid xl:grid-cols-2 xl:gap-x-8 2xl:grid-cols-1">
                       {concerts.map((l) => {
                         const clip = posterOf(l.viewer!.id);
                         // the stage shows what the list points at: a live's clip, or the montage again over a live without one.
                         // Fine pointers by hovering, the keyboard by focus (a tap's focus on a phone opens the live anyway)
                         const id = clip ? l.viewer!.id : null;
                         return (
-                          <li key={l.archiveId ?? l.name} className="border-b border-line">
+                          // a rule over each column's first, not one across the gap
+                          <li key={l.archiveId ?? l.name} className="border-b border-line first:border-t xl:[&:nth-child(2)]:border-t 2xl:[&:nth-child(2)]:border-t-0">
                             <a
                               href={liveLink(l.viewer!.id)}
                               onPointerEnter={() => matchMedia("(pointer: fine)").matches && setPreview(id)}
@@ -471,6 +476,7 @@ export default function Home() {
                   </>
                 )}
               </section>
+              {threeCols && sidebar}
             </div>
           )}
 
@@ -548,7 +554,7 @@ export default function Home() {
                 // no demo (home_viewer_demo.json missing): the viewer as it starts
                 <a
                   href={`${BASE}characters.html`}
-                  className="inline-flex min-h-11 items-center gap-1.5 rounded-full bg-action-gradient px-6 py-2 text-sm font-medium text-white transition hover:brightness-110 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action active:brightness-[0.78]"
+                  className="inline-flex min-h-11 items-center gap-1.5 justify-self-start rounded-full bg-action-gradient px-6 py-2 text-sm font-medium text-white transition hover:brightness-110 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action active:brightness-[0.78]"
                 >
                   Open the 3D viewer
                   <ChevronRight size={16} aria-hidden />
@@ -574,7 +580,7 @@ export default function Home() {
           )}
         </div>
         <footer className={`mx-5 mt-12 flex items-start gap-4 border-t border-line pt-4 text-xs leading-relaxed text-muted md:mx-0 ${rise(6).className}`} style={rise(6).style}>
-          <p className="flex-1">
+          <p className="max-w-5xl flex-1">
             A fan project, not affiliated with the game&apos;s makers. Everything shown comes from the game&apos;s own data, with
             English by Hasu-KO, Idol Story and Riimuda.{" "}
             <a href={`${BASE}?credits=1`} className={TEXT_LINK}>
