@@ -13,7 +13,7 @@
  *     from the game's exported costume data and are tuned against Unity PlayMode oracle trajectories.
  */
 import * as THREE from "three";
-import { DrapeWeights, ThighLift } from "./seatedDrape";
+import { DrapeWeights, ThighLift, thighSide } from "./seatedDrape";
 import { inSubtree } from "./sceneGraph";
 import type { GLTF } from "three/examples/jsm/loaders/GLTFLoader.js";
 import {
@@ -922,12 +922,17 @@ class PbdParticleSystem {
   drape: DrapeWeights | null = null;
   private drapeW = new Float32Array(0);
   private draping = false;
+  /** The cloth's weights drapeW was last shared from (left, right). */
+  private readonly drapeShared = [NaN, NaN];
 
-  /** Each particle's drape weight from its cloth's (after a snap or an ease). */
+  /** Each particle's drape weight from its cloth's (after a snap or an ease), when they have changed. */
   private shareDrape(): void {
     const side = this.drapeSide, d = this.drape;
-    this.draping = false;
     if (!side || !d) return;
+    if (d.weight[0] === this.drapeShared[0] && d.weight[1] === this.drapeShared[1]) return;
+    this.drapeShared[0] = d.weight[0];
+    this.drapeShared[1] = d.weight[1];
+    this.draping = false;
     if (this.drapeW.length !== this.count) this.drapeW = new Float32Array(this.count);
     for (let i = 0; i < this.count; i++) {
       const w = side[i] < 0 ? 0 : d.of(side[i]);
@@ -1818,6 +1823,7 @@ class PbdParticleSystem {
     const dw = this.draping ? this.drapeW : null; // seatedDrape: a pair with a draped particle bends freely
     for (let k = 0; k < np; k++) {
       const stiff = dw ? stiff0 * (1 - Math.max(dw[P[k * 4]], dw[P[k * 4 + 1]], dw[P[k * 4 + 2]], dw[P[k * 4 + 3]])) : stiff0;
+      if (stiff <= 0) continue; // (nor counted in its particles' averages: their other pairs keep the game's strength)
       for (let t = 0; t < 4; t++) {
         const i = P[k * 4 + t];
         x[t].set(pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]);
@@ -3512,11 +3518,12 @@ export interface CostumeClothOptions {
  * docs/data-not-from-the-dump.md): give the particles that would lie on a seated lap their thigh (`sys.drapeSide`),
  * picked by shape and place, not by name. The cloth collides with a thigh or shin collider, has fixed particles above the
  * knees and below the neck (not long hair that reaches the thighs), its moving particles hang below their roots at rest
- * and go round both legs (a skirt, not a trouser leg); of those, the moving particles ahead of the hips at rest drape, each with the thigh on its side (either
- * thigh for those down the middle). Call at rest, after captureAnim. False when the cloth isn't one.
+ * and go round both legs (a skirt, not a trouser leg); of those, the moving particles ahead of the hips and between the
+ * knees and the lap's top at rest drape, each with the thigh on its side (either thigh for those down the middle). Call
+ * at rest, after captureAnim. False when the cloth isn't one.
  */
 function setUpMagicaDrape(
-  model: THREE.Object3D, lift: ThighLift, hips: THREE.Object3D, neck: THREE.Object3D | null, sys: PbdParticleSystem,
+  model: THREE.Object3D, lift: ThighLift, hips: THREE.Object3D, neck: THREE.Object3D, sys: PbdParticleSystem,
 ): boolean {
   const legRoots = lift.legs.flatMap((l) => [l.up, l.knee]);
   if (!sys.colliders.some((c) => inSubtree(c.node, legRoots))) return false;
@@ -3528,7 +3535,7 @@ function setUpMagicaDrape(
   const at = (o: THREE.Object3D) => inModel(new THREE.Vector3().setFromMatrixPosition(o.matrixWorld));
   const P = (i: number) => inModel(new THREE.Vector3(sys.animPos[i * 3], sys.animPos[i * 3 + 1], sys.animPos[i * 3 + 2]));
   const kneeY = (at(lift.legs[0].knee).y + at(lift.legs[1].knee).y) / 2;
-  const neckY = neck ? at(neck).y : Infinity;
+  const neckY = at(neck).y;
   let fixedAbove = false, fixedBelowNeck = false, drop = 0, moving = 0;
   for (let i = 0; i < sys.count; i++) {
     if (sys.invMass[i] === 0) {
@@ -3543,7 +3550,10 @@ function setUpMagicaDrape(
     moving++;
   }
   if (!fixedAbove || !fixedBelowNeck || moving === 0 || drop <= 0) return false;
-  const hipsZ = at(hips).z;
+  const hipsAt = at(hips);
+  // what lies on a seated lap: from the knees up to half way from the hips to the waist line above them (a coat's
+  // chest and a long skirt's hem below the knees keep the game's)
+  const lapTop = hipsAt.y + (hipsAt.y - kneeY) * 0.5;
   const upX = lift.legs.map((l) => at(l.up).x);
   const midX = (upX[0] + upX[1]) / 2, halfHips = Math.abs(upX[0] - upX[1]) / 2;
   const side = new Int8Array(sys.count).fill(-1);
@@ -3554,8 +3564,8 @@ function setUpMagicaDrape(
     const off = p.x - midX;
     if (off > 0.5 * halfHips) onLeft = true;
     if (off < -0.5 * halfHips) onRight = true;
-    if (p.z <= hipsZ) continue;
-    side[i] = Math.abs(off) < 0.25 * halfHips ? 2 : Math.sign(off) === Math.sign(upX[0] - upX[1]) ? 0 : 1;
+    if (p.z <= hipsAt.z || p.y <= kneeY || p.y >= lapTop) continue;
+    side[i] = thighSide(p.x, upX);
     any = true;
   }
   // a skirt goes round both legs (a trouser leg or a hanging belt end is on one side: it follows its leg)
@@ -3671,8 +3681,10 @@ export function createCostumeCloth(
       if (!hips && /_Hips$/.test(o.name)) hips = o;
       if (!neck && /_Neck$/.test(o.name)) neck = o;
     });
-    const l = hips ? ThighLift.of(model) : null;
-    if (l && meshSims.filter((m) => setUpMagicaDrape(model, l, hips!, neck, m.sys)).length) lift = l;
+    const l = hips && neck ? ThighLift.of(model) : null;
+    let used = false;
+    if (l) for (const m of meshSims) if (setUpMagicaDrape(model, l, hips!, neck!, m.sys)) used = true;
+    if (used) lift = l;
   }
 
   let needsReset = true;

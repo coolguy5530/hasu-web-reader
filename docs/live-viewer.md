@@ -2256,25 +2256,27 @@ copy a link. Linked from the front page's footer.
     (`setUpMagicaDrape` in `cloth.ts`) drapes its particles that would lie on a seated lap, picked by shape and place:
     the cloth collides with a thigh or shin collider, its fixed particles are above the knees and below the neck (not
     long hair) and its moving ones hang below their roots at rest and go round both legs (a trouser leg or a hanging belt
-    end follows its leg); the moving particles ahead of the hips at rest take
-    the thigh on their side (either, down the middle), with the UTJ drape's thresholds and easing (`seatedDrape.ts`). A
+    end follows its leg); the moving particles ahead of the hips at rest, from the knees up to half way from the hips to
+    the waist (a coat's chest and a long skirt's hem below the knees keep the game's), take the thigh on their side
+    (either, down the middle), with the UTJ drape's thresholds and easing (`seatedDrape.ts`, shared with it). A
     draped particle loses its bending, its angle limit and the tether's limit on coming nearer its root, keeps a fifth of
     its angle restoration and feels five times its cloth's gravity (0.2 on Sayaka's skirt: too light to lay the panel
     down). Each was measured by switching it alone, on Sayaka's skirt over the thighs (median / 90th percentile of the
-    render vertices' distance from the leg colliders): the game's 5.0 / 7.3 cm, draped 2.9 / 4.5; keeping the bending
+    render vertices' distance from the leg colliders): the game's 5.0 / 7.3 cm, draped 3.0 / 4.6; keeping the bending
     (even at 20%), the limit (opened to 90°) or the tether's compression left 3.8–5.3 / 6.7–8.5; restoration at 0, 20% or
     50%: 3.0 / 2.9 / 3.7 median; gravity × 3 / 5 / 10: p90 5.2 / 4.5 / 4.6. Aiming at the rest shape instead of the
     game's basic pose, rest lengths for the distance links and no backstop each moved it under 0.1 cm, so they stay the
     game's. The skirt can't reach over her knees: standing it ends 8 cm above them, and seated its front reaches the knee
-    either way (z 0.31 m, knee 0.34). Seated, it holds still (0.03 mm in 3 s of the held pose) and no vertex goes into a
-    leg collider; standing (`mot_00_00010`), running (`01280`), a jump (`04560`), a dance (`07060`) and 慌てる (`06660`)
-    give the same skirt bit for bit; standing up (`20880`) moves a vertex at most 2.4 cm in a frame (2.2 without it). Other
-    seated vertex-cloth skirts: Tsuzuri `1002102201` (median 3.9 cm, p90 7.4 → 7.0), Sayaka's `3001102102` (8.6 → 7.6),
-    Hime `1002104301` (already on her thighs), the long `2007104101` and `2023102112` (unchanged within 0.5 cm). Bone
+    either way (z 0.31 m, knee 0.34). Seated, it holds still (0.01 mm in 3 s of the held pose) and no vertex goes into a
+    leg collider (deepest 1 mm); standing (`mot_00_00010`), running (`01280`), a jump (`04560`), a dance (`07060`) and 慌てる (`06660`)
+    give the same skirt bit for bit; standing up (`20880`) moves a vertex at most 2.5 cm in a frame (2.2 without it), and
+    standing again it is within 1.3 cm of the game's skirt. Other
+    seated vertex-cloth skirts: Tsuzuri `1002102201` (median 3.9 cm, p90 7.4 → 7.0), Sayaka's `3001102102` (8.6 → 7.7),
+    Hime `1002104301` (already on her thighs), the long `2007104101` and `2023102112` (within 0.5 cm). Bone
     cloth isn't draped: laid down, a bone skirt's skin between its chains cut into the thighs (`3019102201` seated: render
     vertices inside a leg collider 159 → 257, up to 8 cm deep; Ceras `3024105201` 0 → 37). Of the 173 costumes with a
-    vertex cloth that collides with the legs, 162 are `Skirt`s; the test also takes a cardigan, a hoodie, a mantle and
-    two shirts' tails, not looked at seated. Pictures: `.inspect-tmp/seated-ridge/` (main checkout).
+    vertex cloth that collides with the legs, 162 are `Skirt`s; the test may also take a cardigan, a hoodie, a mantle and
+    two shirts' tails, not looked at seated (#403). Pictures: `.inspect-tmp/seated-ridge/` (main checkout).
 - **Rooms** (View → Room, 2026-12-18 at the user's ask): the With×MEETS rooms in 3D around the members instead of a
   picture, the masterdata's livelocations names (`部室`, `梢自室`, `撮影スタジオ`…), the 14 with a room-shader export
   (`live/stage/3d_stage_NN.glb`, 2–18 MB, loaded when picked, about 1.5 s from the local store). `src/characters/room.ts`

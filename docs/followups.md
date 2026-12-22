@@ -287,6 +287,11 @@ Other sessions have these. Check before starting something that overlaps.
   switcher, or the song's timeline camera) as a view; the venue behind a performance instead of a story background.
   Props inferred for story motions from the scripts were removed on 2026-12-18 (the user's decision: only props the
   game's data names directly).
+- **The seated MagicaCloth drape beyond skirts** (#403, 2026-12-22): `seatedDrape`'s vertex-cloth test (leg collider,
+  fixed above the knees and below the neck, round both legs) may also take a cardigan, a hoodie, a mantle and two shirts'
+  tails (of 173 costumes), between the knees and the lap; none was looked at seated. Bone-cloth MagicaCloth skirts keep
+  the game's: laid down, their skin between chains cut into the thighs (`3019102201` seated: render vertices inside a
+  leg collider 159 → 257, up to 8 cm deep). `docs/live-viewer.md`, "Seated coats drape".
 - **Blank page after Your picture** (#320, 2026-12-20): the user's Mac Chrome went blank after picking a picture of
   their own as the character viewer's background; not reproduced in headless Chrome (`docs/live-viewer.md`, "Reports
   and crashes"). A crash now shows a Reload screen and comes back as a `viewer-report` with its message: fix it from

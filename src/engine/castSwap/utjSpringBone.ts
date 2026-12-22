@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { inSubtree } from "../sceneGraph";
-import { DRAPE_OFF, DRAPE_ON, DRAPE_RATE } from "../seatedDrape";
+import { DrapeWeights, ThighLift, findLegs, thighSide } from "../seatedDrape";
 
 /**
  * Project Sekai's hair and skirt physics: UTJ SpringBone ("UnityChan SpringBone" release 1.1,
@@ -1053,9 +1053,9 @@ export function createUtjSpringBonesFromJson(
   };
 }
 
-// seatedDrape: when a thigh counts as up (DRAPE_ON / DRAPE_OFF) and how fast the drape eases (DRAPE_RATE) are shared
-// with MagicaCloth's (seatedDrape.ts); easing lets the limits, the springs' aim and the capsules' length come back
-// gradually when she stands up or a kick passes through
+// seatedDrape: which thigh is up and how fast the drape eases are shared with MagicaCloth's (seatedDrape.ts: ThighLift,
+// DrapeWeights); easing lets the limits, the springs' aim and the capsules' length come back gradually when she stands
+// up or a kick passes through
 /** A draped chain hangs at rest (its first bone within 60° of down) and starts above the knees. */
 const DRAPE_HANG = 0.5;
 
@@ -1074,26 +1074,18 @@ interface Drape {
  * hips or the spine, whatever their names). null when the model has none or no legs to read.
  */
 function setUpDrape(model: THREE.Object3D, hips: THREE.Object3D, managers: SpringManager[]): Drape | null {
-  const found = new Map<string, THREE.Object3D>();
-  model.traverse((o) => {
-    const m = /_([LR])(UpLeg|Leg)$/.exec(o.name);
-    if (m && !found.has(m[1] + m[2])) found.set(m[1] + m[2], o);
-  });
-  const legs = (["L", "R"] as const).map((s) => ({ up: found.get(`${s}UpLeg`), knee: found.get(`${s}Leg`) }));
-  if (legs.some((l) => !l.up || !l.knee)) return null;
-  model.updateMatrixWorld(true);
+  const legs = findLegs(model);
+  if (!legs) return null;
+  const lift = new ThighLift(model, legs); // (brings the world matrices up to date)
   const modelInv = new THREE.Quaternion().copy(worldRotation(model, _q1)).invert();
   const toModel = (v: THREE.Vector3) => v.applyQuaternion(modelInv);
   const posInModel = (o: THREE.Object3D, out: THREE.Vector3) =>
     toModel(out.setFromMatrixPosition(o.matrixWorld).sub(_v3.setFromMatrixPosition(model.matrixWorld)));
-  const thighInModel = (l: (typeof legs)[number], out: THREE.Vector3) =>
-    toModel(out.setFromMatrixPosition(l.knee!.matrixWorld).sub(_v2.setFromMatrixPosition(l.up!.matrixWorld))).normalize();
-  const restThigh = legs.map((l) => thighInModel(l, new THREE.Vector3()));
   const hipsInv = new THREE.Quaternion().copy(worldRotation(hips, _q1)).invert();
   const hipsAt = posInModel(hips, new THREE.Vector3());
-  const kneeY = legs.reduce((y, l) => y + posInModel(l.knee!, _v2).y, 0) / 2;
-  const upX = legs.map((l) => posInModel(l.up!, new THREE.Vector3()).x);
-  const legRoots = legs.flatMap((l) => [l.up!, l.knee!]);
+  const kneeY = legs.reduce((y, l) => y + posInModel(l.knee, _v2).y, 0) / 2;
+  const upX = legs.map((l) => posInModel(l.up, new THREE.Vector3()).x);
+  const legRoots = legs.flatMap((l) => [l.up, l.knee]);
   const hipsRotation = new THREE.Quaternion();
   const bones: DrapeBone[] = [];
   for (const m of managers) {
@@ -1118,8 +1110,7 @@ function setUpDrape(model: THREE.Object3D, hips: THREE.Object3D, managers: Sprin
       // either way; there's no seat collider in the game or here), 2026-12-21
       const off = head.clone().sub(hipsAt);
       // which thigh lifts it: the one on its side, either for a chain down the middle
-      const halfHips = Math.abs(upX[0] - upX[1]) / 2;
-      const side = Math.abs(off.x - (upX[0] + upX[1]) / 2) < 0.25 * halfHips ? 2 : Math.sign(off.x - (upX[0] + upX[1]) / 2) === Math.sign(upX[0] - upX[1]) ? 0 : 1;
+      const side = thighSide(off.x, upX);
       for (const b of chain) {
         const tip = b.computeChildPosition(new THREE.Vector3());
         const hipsDir = tip.sub(worldPosition(b.node, _v2)).applyQuaternion(hipsInv).normalize();
@@ -1127,7 +1118,7 @@ function setUpDrape(model: THREE.Object3D, hips: THREE.Object3D, managers: Sprin
         bones.push(b.drape);
         // its thigh capsules stop at the knee: their axis (local +Y) reaches past the knee joint in the game
         for (const c of b.capsuleColliders) {
-          const leg = legs.find((l) => inSubtree(c.node, [l.up!]) && !inSubtree(c.node, [l.knee!]));
+          const leg = legs.find((l) => inSubtree(c.node, [l.up]) && !inSubtree(c.node, [l.knee]));
           if (!leg) continue;
           const knee = _v2.setFromMatrixPosition(leg.knee!.matrixWorld).applyMatrix4(_m1.copy(c.node.matrixWorld).invert());
           if (knee.y > 0 && knee.y < c.data.height) c.drapeHeight = knee.y;
@@ -1136,33 +1127,22 @@ function setUpDrape(model: THREE.Object3D, hips: THREE.Object3D, managers: Sprin
     }
   }
   if (bones.length === 0) return null;
-  const target = [0, 0];
-  const weight = [0, 0];
-  const now = new THREE.Vector3();
+  const weights = new DrapeWeights(lift);
   const share = () => {
-    for (const d of bones) d.weight = d.side === 2 ? Math.max(weight[0], weight[1]) : weight[d.side];
+    for (const d of bones) d.weight = weights.of(d.side);
   };
   return {
     aim() {
       // (update() has brought the model's world matrices up to date)
       hipsRotation.copy(worldRotation(hips, _q1));
-      modelInv.copy(worldRotation(model, _q1)).invert();
-      legs.forEach((l, i) => {
-        const deg = THREE.MathUtils.RAD2DEG * Math.acos(THREE.MathUtils.clamp(thighInModel(l, now).dot(restThigh[i]), -1, 1));
-        if (deg >= DRAPE_ON) target[i] = 1;
-        else if (deg <= DRAPE_OFF) target[i] = 0;
-      });
+      lift.aim();
     },
     snap() {
-      weight[0] = target[0];
-      weight[1] = target[1];
+      weights.snap();
       share();
     },
     ease(dt) {
-      for (let i = 0; i < 2; i++) {
-        const step = DRAPE_RATE * dt;
-        weight[i] = target[i] > weight[i] ? Math.min(target[i], weight[i] + step) : Math.max(target[i], weight[i] - step);
-      }
+      weights.ease(dt);
       share();
     },
   };

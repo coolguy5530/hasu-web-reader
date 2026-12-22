@@ -35,6 +35,16 @@ export function findLegs(model: THREE.Object3D): { up: THREE.Object3D; knee: THR
 }
 
 /**
+ * Which thigh lifts a piece of cloth at `x` (in the model's frame) whose thighs start at `upX` (left, right): 0 the
+ * left, 1 the right, 2 either for one down the middle (within a quarter of the hips' half width of their centre).
+ */
+export function thighSide(x: number, upX: readonly number[]): 0 | 1 | 2 {
+  const mid = (upX[0] + upX[1]) / 2, half = Math.abs(upX[0] - upX[1]) / 2;
+  const off = x - mid;
+  return Math.abs(off) < 0.25 * half ? 2 : Math.sign(off) === Math.sign(upX[0] - upX[1]) ? 0 : 1;
+}
+
+/**
  * Which of her thighs are up (`target`, 0 or 1 each, L then R), read from the pose on screen by `aim()`. Build it at
  * rest: the thighs' directions then are their rest. The weights that ease towards the targets are each user's own
  * (DrapeWeights), as each cloth steps on its own clock.
