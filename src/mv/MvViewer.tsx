@@ -507,7 +507,7 @@ export default function MvViewer({ mvId }: { mvId: string }) {
         }
         setMeta(m);
         document.title = `${m.title ?? m.name} — Project Sekai MV — Hasunosora Archive`;
-        await stage.load(cast);
+        await stage.load(cast, timeRef.current);
         if (!cancelled) setLoading(false);
       } catch (e) {
         if (!cancelled) setError(String(e));
@@ -693,7 +693,7 @@ export default function MvViewer({ mvId }: { mvId: string }) {
       if (playingRef.current) pause();
       exportingRef.current = true;
       try {
-        const res = await exportLiveVideo(exportStage, { ...o, codec: "avc", quality: "high", includeAudio: false, ready: (t) => stageRef.current?.cutInReady(t) ?? true });
+        const res = await exportLiveVideo(exportStage, { ...o, codec: "avc", quality: "high", includeAudio: false, ready: (t) => stageRef.current?.readyAt(t) ?? true });
         const bytes = new Uint8Array(await res.blob!.arrayBuffer());
         let bin = "";
         for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
@@ -1588,7 +1588,7 @@ export default function MvViewer({ mvId }: { mvId: string }) {
         subs={null}
         subMode="off"
         fileName={captureFileName}
-        ready={(t) => !loading && (stageRef.current?.cutInReady(t) ?? true)}
+        ready={(t) => !loading && (stageRef.current?.readyAt(t) ?? true)}
         onBeginExport={() => {
           if (playingRef.current) pause();
           exportingRef.current = true;
