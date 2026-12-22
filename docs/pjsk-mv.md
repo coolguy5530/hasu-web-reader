@@ -193,7 +193,7 @@ timeline on the EN CDN, a 403).
   still matches the parent's `MusicVideoData.name` (`ステラ_咲希` → 0064). They play inside their parent MV (the
   game's `another3dmvCutIns`), so the archive list doesn't show them on their own.
 - **6 more cut-ins** (`2048xx`, `Henceforth_単体カットイン_01`–`06`), the same kind for Henceforth.
-- **When they play** (2026-12-21): the parent's `live_pv/timeline/<mv>/cutin` bundle, in 34 MVs (the 33 that list
+- **When they play** (2026-12-21): the parent's `live_pv/timeline/<mv>/cutin` bundle, in 33 MVs (the 32 that list
   children, and 0484 Henceforth), not fetched before. Its CutInTrack's CutInClips (Sekai.Core.Live: `cutinIndex`,
   entry and exit transition colour and fade in / out durations; `CutInFlags` turns each on for a player owning the card
   of the master's `another3dmvCutIns` row, cutInNo = index + 1) give the windows: 0384's four at 18.8, 42.0, 49.5 and

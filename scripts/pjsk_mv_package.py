@@ -189,7 +189,7 @@ DEFAULT_BUNDLES = DEFAULT_MASTER.parent / "bundles"
 def cut_ins(mv: int, bundles: Path, export: Path, master: Path) -> list[dict]:
     """mv.json `cutins`: when the MV's cut-ins play (the game's another 3D MV cut-ins: a short scene of one character, its
     own small MV, shown instead of the MV while it plays, for a player who owns the card that unlocks it). The parent's
-    `live_pv/timeline/<mv>/cutin` bundle (34 MVs on 2026-12-21; none for the others) holds a CutInTrack whose CutInClips
+    `live_pv/timeline/<mv>/cutin` bundle (33 MVs on 2026-12-21; none for the others) holds a CutInTrack whose CutInClips
     (Sekai.Core.Live, 7.2.0 dump.cs) give each cut-in's `cutinIndex`, the window it plays in, and its entry and exit
     transitions (a colour faded to over `in` seconds and from over `out`). Cut-in n is the MV 100000 + mv × 10 + n
     (200000 + … for Henceforth's, 2048xx), matched by the master's another3dmvCutIns (musicId, cutInNo = n + 1, cardId).
