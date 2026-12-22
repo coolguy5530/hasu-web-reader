@@ -67,11 +67,21 @@ process and WindowServer, ~170% CPU), a booted iPhone simulator nobody looked at
 Chrome a killed capture had left running for 15 hours (~36%). Killing that Chrome alone dropped the draw to about 41 W.
 
 - Headless Chrome runs take turns: `scripts/heavy_lock.mjs` holds `~/.cache/hasu-web-reader/heavy-browser.lock` for the
-  run, and a second one waits (it says for whom; up to `HEAVY_LOCK_WAIT_MIN`, 30 by default; `HEAVY_LOCK=0` skips the
-  wait, and CI never takes it). `scripts/headless_live.mjs` (live captures, clips, `live_perf.mjs`)
+  run, and others wait (up to `HEAVY_LOCK_WAIT_MIN`, 30 by default; `HEAVY_LOCK=0` skips the wait, and CI never takes
+  it). They queue, first come first served: each waiter leaves a ticket in `~/.cache/hasu-web-reader/heavy-queue/`
+  (`<n>-<pid>.json`, n one past the highest there; pid, start time, label) and says its place and who's ahead, and only
+  the first in line tries for the lock (every 0.5 s), saying so when the holder has had it over 20 min. Until then
+  whoever polled first won: on 2026-12-21 a probe waited about an hour while another session's back-to-back scripts
+  passed the lock along. A ticket or lock whose process is gone (pid dead, or now another process's) or that never got
+  its contents is cleared. `node scripts/heavy_lock.mjs` prints the holder and the line; `scripts/heavy_lock.test.mjs`
+  (CI) checks the order, a killed waiter and a killed holder with dummy runs in a temporary `HOME`. Copies from before
+  the queue (#271, other worktrees until they rebase) take the same lock file but no ticket: never at the same time as
+  anyone, but they jump the line when they poll first and otherwise wait until it's empty, as they only look every 5 s
+  (`OLD_HEAVY_LOCK=<old copy>` runs the test mixing both). `scripts/headless_live.mjs` (live captures, clips, `live_perf.mjs`)
   and the Playwright scripts (`smoke.mjs`, `story_capture.mjs`, `story_load.mjs`, `story_memory.mjs`,
-  `story_audio_slow.mjs`) take it, and so the compare scripts that run them do too; `render_costume_thumbs.mjs` doesn't
-  yet (#274). A new script that starts Chrome calls `holdHeavyLock()` first.
+  `story_audio_slow.mjs`) take it, and so do the compare scripts that run them and `render_costume_thumbs.mjs` (#274;
+  `check_costume_thumbs.mjs` skips `heavy_lock.mjs`, which isn't drawn). A new script that starts Chrome calls
+  `holdHeavyLock()` first.
 - Chrome goes with its script, a SIGKILL too. `holdHeavyLock()` starts a watchdog that kills the script's children once
   it's gone: Playwright's Chrome doesn't quit by itself (2026-12-19: still running 33 s after a `kill -9` of its node,
   though Playwright talks to it over a pipe; with the watchdog, gone within 4 s). `headless_live.mjs` also talks to
@@ -204,6 +214,16 @@ each first byte. It shapes the network for any browser, so the iPhone simulator'
 be there (`npm run cache-assets -- <scriptId>`).
 
 - Build against it: `VITE_ASSET_BASE_URL=https://127.0.0.1:5293/a npx vite build --outDir .inspect-tmp/slow-network/dist`.
+- It hands each response to node 64 KiB at a time, waits while the stream's buffer is full, and allows an HTTP/2
+  session 256 MB of queued data (`maxSessionMemory`). Until 2026-12-21 it wrote
+  a tick's whole share in one go, unshaped the whole file: a live page's `audio.m4a` (asked for as `bytes=0-`, 143 MB
+  for fes-20251031) went into node's queue at once, past the HTTP/2 session's `maxSessionMemory` (10 MB), and node then
+  refused every new stream on the connection (Chrome's net log: 229 `RST_STREAM ENHANCE_YOUR_CALM`, then `GOAWAY
+  INTERNAL_ERROR`; Chrome reports them as `ERR_HTTP2_PROTOCOL_ERROR`, and they never reach `requests.jsonl`). The live
+  viewer got its page and audio but no stage, chunks or costumes ("models 2/18"); with `--kbps 2000000` about 100 still
+  failed. Raising `maxSessionMemory` alone made them go away, so the server was at fault, not Chrome. A 10 ms tick's share
+  is under 64 KiB below about 51 Mbit/s a stream (more after a stalled event loop), so shaped runs send as before:
+  103-ep3-part1 at 1600 kbps / 150 ms, the same 80 responses at 1552 kbps and each file's time within run-to-run noise.
 - Chrome: `node scripts/story_audio_slow.mjs --dist .inspect-tmp/slow-network/dist --story 103-ep3-part1 --kbps 1600
   --rtt 150 --cpu 4 --secs 150 --name slow` (auto mode; `--manual` presses Next after each voice), then
   `uv run scripts/story_audio_report.py .inspect-tmp/slow-network/slow-page.jsonl`: voices heard twice, when the BGM

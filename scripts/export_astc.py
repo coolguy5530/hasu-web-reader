@@ -23,12 +23,16 @@ Apple Silicon Macs). Elsewhere the readers keep loading <id>.glb. Written for ev
   ASTC 10x10 colour maps) is decoded, flipped to the same bottom-up rows and stored as lossless WebP:
   RGBA on the GPU like <id>.glb, but a small download (raw RGBA8 in a KTX2 made those files ~67 MB).
 - Single-level textures get a sampler without mipmap filtering (a mip filter on one level samples black).
+- Story props (3d/ppadv/<id>/<id>.glb, the same layout; their textures are ASTC 6x6 too) get one where the story reader
+  draws every material's shader with Unity's rows (gamePropMaterial.ts, roomBgMaterial.ts: why_not_astc); the four sets
+  with the venues' lightbake shaders keep their plain GLB. 2026-12-21: ppadv139_courtyard's 22 textures, 425 MB as RGBA,
+  are 47.5 MB as ASTC (the character viewer's 2026-12-21 out-of-memory crash on the beta, its rooms being story sets).
 
 Usage (main checkout's uv environment):
-  uv run --with pygltflib python -I scripts/export_astc.py <costume ids ...> --src <dir> [--out <dir>] [--check]
+  uv run --with pygltflib python -I scripts/export_astc.py <costume or prop ids ...> --src <dir> [--out <dir>] [--check]
   uv run --with pygltflib python -I scripts/export_astc.py --all --src <dir>
 
-<dir> holds <id>/<id>.glb as in the bucket's 3d/costume/ (the local store has them; downloaded with
+<dir> holds <id>/<id>.glb as in the bucket's 3d/costume/ or 3d/ppadv/ (the local store has them; downloaded with
 `gcloud storage cp -r`, run `uv run scripts/glb_brotli.py decode` on them: the bucket stores GLBs Brotli-encoded).
 The dump is untrusted input: always run with `python -I`.
 """
@@ -38,6 +42,7 @@ import argparse
 import io
 import json
 import math
+import re
 import subprocess
 import sys
 import tempfile
@@ -54,6 +59,26 @@ import export_astc_split  # noqa: E402
 
 ASTC_6x6 = 50  # Unity TextureFormat
 LINEAR_MIPMAP_LINEAR, LINEAR = 9987, 9729
+# the venues' lightbake shaders (gamePropMaterial.ts LIGHTBAKE_SHADER), which the story reader draws with the live
+# viewer's port (stageLighting.ts), which has no bottom-up rows
+LIGHTBAKE_SHADER = re.compile(r"(^|/)(RS_LightBake_|RS_LightMap_Unlit|RS_FlowerSeal)")
+
+
+class NotForAstc(Exception):
+    """A prop the readers can't draw with Unity's rows: it keeps its plain GLB."""
+
+
+def why_not_astc(g: G.GLTF2) -> str | None:
+    """Why the story reader can't draw this prop GLB with bottom-up rows (None: it can draw every material so)."""
+    for m in g.materials:
+        unity = (m.extras or {}).get("unity")
+        if not unity:
+            # (the reader's guessed materials for GLBs not exported from the raw data don't flip rows)
+            return f"material {m.name} isn't a raw-data export"
+        shader = unity.get("shader") or ""
+        if LIGHTBAKE_SHADER.search(shader):
+            return f"{shader} has no bottom-up rows in the reader"
+    return None
 
 
 def astc_levels(data: bytes, width: int, height: int, mips: int) -> list[bytes]:
@@ -87,6 +112,8 @@ def convert(cid: str, index, src: Path, out: Path, check: bool, env=None) -> dic
     caller has it loaded already (the exporters), else it's loaded from index."""
     glb_path = src / cid / f"{cid}.glb"
     g = G.GLTF2().load_binary(str(glb_path))
+    if cid.startswith("ppadv") and (why := why_not_astc(g)):
+        raise NotForAstc(why)
     blob = g.binary_blob()
     missing: set = set()
     if env is None:
@@ -209,6 +236,8 @@ def after_export(cid: str, index, out: Path, env, skip: bool = False) -> None:
             r = convert(cid, index, out, out, False, env)
             print(f"  {stale.name}: {len(r['textures'])} textures, GPU {r['gpu'] / 1e6:.1f} MB (RGBA {r['rgba'] / 1e6:.0f} MB)")
             return
+        except NotForAstc as ex:
+            print(f"  no {stale.name}: {ex}")
         except Exception as ex:  # noqa: BLE001  (the .glb is written; report and go on)
             print(f"  {stale.name} FAILED: {ex} (it needs node and this checkout's node_modules: npm install)")
     old = [stale] if stale.exists() else []
@@ -237,6 +266,13 @@ def main():
     for cid in ids:
         try:
             r = convert(cid, index, args.src, args.out or args.src, args.check)
+        except NotForAstc as ex:
+            # an older ASTC version would still be preferred by the readers
+            out = (args.out or args.src) / cid
+            old = [p for p in [out / f"{cid}_astc.glb"] if p.exists()] + export_astc_split.remove_split(out, cid)
+            (out / f"{cid}_astc.glb").unlink(missing_ok=True)
+            print(f"{cid}: left out, {ex}" + (f"; removed {', '.join(p.name for p in old)}" if old else ""))
+            continue
         except Exception as ex:  # noqa: BLE001  (report and go on with the rest)
             print(f"{cid}: FAILED {ex}")
             failed += 1

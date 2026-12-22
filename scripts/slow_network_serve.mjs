@@ -47,7 +47,7 @@ if (!existsSync(certFile)) {
 }
 const probeFile = join(dirname(fileURLToPath(import.meta.url)), "slow_network_probe.js");
 const types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".json": "application/json", ".webm": "audio/webm",
-  ".mp3": "audio/mpeg", ".glb": "model/gltf-binary", ".webp": "image/webp", ".png": "image/png", ".jpg": "image/jpeg", ".flac": "audio/flac",
+  ".mp3": "audio/mpeg", ".m4a": "audio/mp4", ".glb": "model/gltf-binary", ".webp": "image/webp", ".png": "image/png", ".jpg": "image/jpeg", ".flac": "audio/flac",
   ".woff2": "font/woff2", ".svg": "image/svg+xml", ".ktx2": "image/ktx2", ".mp4": "video/mp4", ".ico": "image/x-icon" };
 const reqLog = join(out, "requests.jsonl");
 const pageLog = join(out, "page.jsonl");
@@ -90,6 +90,35 @@ function body(file, gzip) {
 /** How a body from body() is encoded. */
 const encodingOf = (file, buf) => (buf[0] === 0x1f && buf[1] === 0x8b ? "gzip" : file.endsWith(".glb") ? "br" : "gzip");
 
+// What node queues for a stream counts against the session's maxSessionMemory (10 MB), and over it node refuses every
+// new stream (RST_STREAM ENHANCE_YOUR_CALM, then GOAWAY: Chrome's ERR_HTTP2_PROTOCOL_ERROR). Unshaped, one write of the
+// whole of a live's 143 MB audio.m4a did that to every other fetch of the page (2026-12-21), so a response goes out a
+// piece at a time and stops while its stream's buffer is full (and the server allows the session more, below).
+const PIECE = 64 * 1024;
+/** Hands up to `n` more bytes of `s` to its stream; returns how many it took. */
+function pump(s, n) {
+  let sent = 0;
+  n = Math.min(n, s.buf.length - s.pos);
+  while (sent < n && !s.blocked && !s.res.destroyed) {
+    const chunk = s.buf.subarray(s.pos, s.pos + Math.min(n - sent, PIECE));
+    s.pos += chunk.length;
+    sent += chunk.length;
+    if (!s.res.write(chunk)) {
+      s.blocked = true;
+      s.res.once("drain", () => {
+        s.blocked = false;
+        if (!RATE && active.has(s)) pump(s, Infinity); // unshaped: as fast as the browser takes it
+      });
+    }
+  }
+  if (s.pos >= s.buf.length && !s.res.destroyed) { // (reset by the browser: its "close" logs it aborted)
+    active.delete(s);
+    s.res.end();
+    s.done(false);
+  }
+  return sent;
+}
+
 // One shared link: each tick, every response that can take data gets an equal share of it.
 const active = new Set();
 let last = performance.now();
@@ -100,25 +129,10 @@ setInterval(() => {
   const ready = [...active].filter((s) => !s.blocked);
   if (!ready.length) return;
   for (const s of ready) {
-    const left = s.buf.length - s.pos;
-    let n = left;
     if (RATE > 0) {
       s.credit = Math.min(s.credit + (RATE * dt) / ready.length, RATE);
-      n = Math.min(left, Math.floor(s.credit));
-      s.credit -= n;
-    }
-    if (n <= 0) continue;
-    const chunk = s.buf.subarray(s.pos, s.pos + n);
-    s.pos += n;
-    if (!s.res.write(chunk)) {
-      s.blocked = true;
-      s.res.once("drain", () => (s.blocked = false));
-    }
-    if (s.pos >= s.buf.length) {
-      active.delete(s);
-      s.res.end();
-      s.done(false);
-    }
+      s.credit -= pump(s, Math.floor(s.credit));
+    } else pump(s, Infinity);
   }
 }, 10);
 
@@ -146,7 +160,8 @@ function send(res, status, headers, buf, meta) {
   }, RTT);
 }
 
-const server = http2.createSecureServer({ key: readFileSync(keyFile), cert: readFileSync(certFile), allowHTTP1: true });
+// maxSessionMemory (MB): a piece queued for each of the few hundred streams a live page opens would still pass node's 10
+const server = http2.createSecureServer({ key: readFileSync(keyFile), cert: readFileSync(certFile), allowHTTP1: true, maxSessionMemory: 256 });
 server.on("request", async (req, res) => {
   const u = new URL(req.url, "https://x");
   const cors = { "access-control-allow-origin": "*" };

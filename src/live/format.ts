@@ -6,6 +6,10 @@ export function fmt(t: number | null): string {
   return `${m}:${((tenths - m * 600) / 10).toFixed(1).padStart(4, "0")}`;
 }
 
+/** The 3D viewer at a live, from second `t` when given (the front page, the story's Up next). */
+export const liveLink = (id: string, t?: number) =>
+  `${import.meta.env.BASE_URL}live.html?live=${encodeURIComponent(id)}${t ? `&t=${Math.floor(t)}` : ""}`;
+
 /** "2026.03.30": a live's date in Japan, where it was streamed (the archive list, the front page). */
 export function jstDate(iso: string | null): string {
   if (!iso) return "";

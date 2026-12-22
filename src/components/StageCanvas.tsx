@@ -10,7 +10,7 @@ import {
   ToonMaterialParams,
 } from "../engine/UberToonMaterial";
 import { isGameCostume, prepareGameCostume, setToonLighting, setToonTime, toonGlobals } from "../engine/gameToonMaterial";
-import { hasDeferredMip0, loGlbUrls, noLoGlb, upgradeDeferredMip0 } from "../engine/deferredMip0";
+import { catchUpDeferredMip0, hasDeferredMip0, loGlbUrls, noLoGlb, upgradeDeferredMip0 } from "../engine/deferredMip0";
 import { slowLink } from "../engine/slowLink";
 import { astcSupported, costumeKtx2Loader } from "../engine/astcSupport";
 import { FrameStats, deviceInfo, materialTextures, objectMaterials, texturesBytes, type DeviceInfo, type FrameSummary } from "../engine/perfInfo";
@@ -436,19 +436,20 @@ function skipSeeks(prev: DialogueTurn, next: DialogueTurn): Map<string, SkipSeek
   return seeks;
 }
 
-/**
- * A costume GLB: its ASTC version (`<id>_astc.glb`, the game's own compressed textures; astcSupport.ts)
- * where WebGL takes ASTC, else, or if that fails (not exported, a texture that won't load), the plain one. Of the ASTC
- * version, a lo GLB first (`<id>_astc_lo.glb`, or `<id>_astc_lo256.glb` on a slow connection; its textures' top levels
- * after: deferredMip0.ts), where there is one.
- * `instance`: a copy of its own (storyWardrobe.costumeInstance), not the scene another character may be wearing.
- */
-/** A costume GLB's ASTC version: same directory, so the same ?v= */
+/** A GLB's ASTC version: same directory, so the same ?v= */
 const astcGlbUrl = (glbUrl: string) => glbUrl.replace(/\.glb(\?|$)/, "_astc.glb$1");
 /** The plain GLB an ASTC version (or one of its lo GLBs) is of (itself for any other URL). */
 const plainGlbUrl = (url: string) => url.replace(/_astc(_lo|_lo256)?\.glb(\?|$)/, ".glb$2");
 
-function loadCostumeGltfCached(loader: GLTFLoader, glbUrl: string, instance = ""): Promise<any> {
+/**
+ * A costume or story prop GLB: its ASTC version (`<id>_astc.glb`, the game's own compressed textures; astcSupport.ts)
+ * where WebGL takes ASTC, else, or if that fails (not exported, a texture that won't load), the plain one. Of the ASTC
+ * version, a lo GLB first (`<id>_astc_lo.glb`, or `<id>_astc_lo256.glb` on a slow connection; its textures' top levels
+ * after: deferredMip0.ts), where there is one. Props have ASTC versions where the reader draws all their shaders with
+ * Unity's bottom-up rows (export_astc.py, why_not_astc).
+ * `instance`: a copy of its own (storyWardrobe.costumeInstance), not the scene another character may be wearing.
+ */
+function loadAstcGltfCached(loader: GLTFLoader, glbUrl: string, instance = ""): Promise<any> {
   if (!astcSupported() || noAstcVersion.has(glbUrl)) return loadGltfCached(loader, glbUrl, instance);
   loader.setKTX2Loader(costumeKtx2Loader());
   const astcUrl = astcGlbUrl(glbUrl);
@@ -493,7 +494,7 @@ let previewSeq = 0;
 async function loadCostumeGltfOnce(glbUrl: string): Promise<any> {
   const instance = `preview-${++previewSeq}`;
   try {
-    const gltf = await loadCostumeGltfCached(sharedGltfLoader, glbUrl, instance);
+    const gltf = await loadAstcGltfCached(sharedGltfLoader, glbUrl, instance);
     gltf.scene.userData.__upgradeMip0WhenReady = true; // (one big figure: its top mip level once prepared)
     return gltf;
   } finally {
@@ -1037,7 +1038,7 @@ function prewarmAudioAsync(url: string): Promise<void> {
 export async function prewarmCharacterAsset(script: ManifestCharacterAsset): Promise<void> {
   const c = wornAsset(script, getCastState().wardrobe); // in the outfit the cast gave her
   await Promise.all([
-    loadCostumeGltfCached(sharedGltfLoader, c.glbUrl, costumeInstance(script, c)).catch(() => null),
+    loadAstcGltfCached(sharedGltfLoader, c.glbUrl, costumeInstance(script, c)).catch(() => null),
     c.emotionDataUrl ? loadEmotionDataCached(c.emotionDataUrl) : Promise.resolve(),
     loadToonParamsCached(c.glbUrl),
     c.eyeHighlightUrl ? prewarmTextureAsync(c.eyeHighlightUrl, false) : Promise.resolve(),
@@ -1046,7 +1047,7 @@ export async function prewarmCharacterAsset(script: ManifestCharacterAsset): Pro
 
 export async function prewarmPropAsset(p: ManifestPropAsset): Promise<void> {
   await Promise.all([
-    ...p.glbUrls.map((u) => loadGltfCached(sharedGltfLoader, u).catch(() => null)),
+    ...p.glbUrls.map((u) => loadAstcGltfCached(sharedGltfLoader, u).catch(() => null)), // (as loadPropModel loads it)
     ...p.textureUrls.map((u) => prewarmTextureAsync(u, false)),
   ]);
 }
@@ -2530,7 +2531,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
         // small: usually there before the model (the head's hair brings its own)
         const clothJson = Promise.all([loadClothJsonCached(outfit), head ? loadClothJsonCached(head) : null]);
         const [gltf, emotionData, toonParams] = await Promise.all([
-          loadCostumeGltfCached(gltfLoaderRef.current, cState.glbUrl, instance),
+          loadAstcGltfCached(gltfLoaderRef.current, cState.glbUrl, instance),
           loadEmotionDataCached(cState.emotionDataUrl),
           loadToonParamsCached(cState.glbUrl),
         ]);
@@ -2814,13 +2815,16 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
   const loadPropModel = async (pState: PropModel, name: string): Promise<THREE.Group> => {
     const urls = [pState.glbUrl, ...(pState.extraGlbUrls || [])];
     const gltfs = await Promise.all(
-      urls.map((u) => loadGltfCached(gltfLoaderRef.current, u).catch(() => null))
+      urls.map((u) => loadAstcGltfCached(gltfLoaderRef.current, u).catch(() => null))
     );
     const group = new THREE.Group();
     group.name = `prop_${name}`;
     const textureLoads: Promise<unknown>[] = [];
+    const upgrades: (() => Promise<void>)[] = [];
     for (const g of gltfs) {
       if (!g?.scene) continue;
+      // an ASTC version keeps Unity's bottom-up texture rows (export_astc.py)
+      const unityRows = g.scene.userData.textureRows === "unity";
       // SkeletonUtils.clone rebinds skinned meshes to the clone's own bones (a plain clone
       // keeps the cached original's, so skinned props would ignore their transform)
       const clone = SkeletonUtils.clone(g.scene);
@@ -2841,13 +2845,10 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
         // fails to load leaves the set on the unlit port)
         const lightbake = (m: THREE.Material) => import("../live/stageLighting")
           .then((l) => l.propLightbakeMaterial(m, g.parser, loadStoryPropLighting), () => null);
-        await prepareRawProp(clone, g.parser, lightbake);
-        // its textures are loaded: a later copy of the prop takes them from the parser's cache
-        releaseGlbBinary(g);
-        group.add(clone);
-        continue;
+        // (an ASTC version has none of those shaders: export_astc.py leaves out props with them)
+        await prepareRawProp(clone, g.parser, lightbake, unityRows);
       }
-      clone.traverse((node: any) => {
+      if (!fromRawData) clone.traverse((node: any) => {
         if (
           node.name &&
           (node.name.endsWith("(Clone)") ||
@@ -2896,9 +2897,19 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
       // its textures are loaded: a later copy of the prop takes them from the parser's cache
       releaseGlbBinary(g);
       group.add(clone);
+      const upgrade = g.scene.userData.__upgradeMip0 as (() => Promise<void>) | undefined;
+      if (upgrade) {
+        // a lo GLB (loadAstcGltfCached): its textures' top levels after the line's stage is in, then into the copies this
+        // clone's materials made of them (once per GLB, so a later copy of the prop catches up from the first's)
+        upgrades.push(() => upgrade().then(() => catchUpDeferredMip0(g, clone, () => !g.userData.__disposed)));
+      }
     }
     await Promise.all(textureLoads);
     await prepareGpu(group);
+    if (upgrades.length) {
+      group.userData.__upgradeMip0 = () => Promise.all(upgrades.map((u) => u())).then(() => {});
+      if (topMipsOpenRef.current) void group.userData.__upgradeMip0().catch(() => {});
+    }
     return group;
   };
 
@@ -3334,12 +3345,12 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
           const scripted = ev.characterState as CharacterState;
           if (shown.has(scripted.name) && snap.characters[scripted.name]?.costumeId !== scripted.costumeId) {
             const { state: c, instance } = dressed(scripted); // the costume she'll be wearing
-            addLoad(assetBasename(c.glbUrl, c.costumeId || c.name), loadCostumeGltfCached(gltfLoaderRef.current, c.glbUrl, instance).catch(() => null));
+            addLoad(assetBasename(c.glbUrl, c.costumeId || c.name), loadAstcGltfCached(gltfLoaderRef.current, c.glbUrl, instance).catch(() => null));
           }
         } else if (ev.type === "prop_show") {
           for (const p of Object.values((ev.props ?? {}) as Record<string, PropState>)) {
             for (const url of [p.glbUrl, ...(p.extraGlbUrls ?? [])]) {
-              if (url) addLoad(assetBasename(url, "props"), loadGltfCached(gltfLoaderRef.current, url).catch(() => null));
+              if (url) addLoad(assetBasename(url, "props"), loadAstcGltfCached(gltfLoaderRef.current, url).catch(() => null)); // (as loadPropModel)
             }
           }
         }
@@ -3825,6 +3836,10 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
       for (const name of Object.keys(snap.characters)) {
         void charactersRef.current.get(name)?.modelScene.userData.__upgradeMip0?.().catch(() => {});
       }
+      // and the props on stage, set pieces and held ones (loadPropModel; a prop loaded later gets its own as it comes)
+      const propGroups = [...propsRef.current.values()].map((p) => p.group);
+      for (const c of charactersRef.current.values()) for (const held of c.items.values()) propGroups.push(held.group);
+      for (const group of propGroups) group.traverse((o) => void o.userData.__upgradeMip0?.().catch(() => {}));
       onLoadProgressRef.current?.(null);
       if (playsOpening && !timedOut) {
         setLineHeld(false);

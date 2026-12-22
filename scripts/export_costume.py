@@ -30,7 +30,8 @@ Conversion matches the motion GLBs: position (-x, y, z), rotation (x, -y, -z, w)
 reversed, tangent w negated, inverse bind matrices mirrored.
 
 Story props (`ppadv*`) are prefab bundles too, drawn by MeshRenderers (the mesh on the GameObject's
-MeshFilter, no bones), and export the same way into the props folder.
+MeshFilter, no bones), and export the same way into the props folder, with `<id>_astc.glb` where the reader draws
+their shaders with it (export_astc.py).
 
 Usage:
   uv run scripts/export_costume.py 3d_costume_1001103101 [...] [--out public/assets/3d/costume] [--check]
@@ -629,7 +630,7 @@ def main() -> None:
     ap.add_argument("--index", default=str(DEFAULT_INDEX))
     ap.add_argument("--out", default=str(DEFAULT_OUT))
     ap.add_argument("--no-astc", action="store_true",
-                    help="don't write <id>_astc.glb for costumes (the game's ASTC textures, export_astc.py)")
+                    help="don't write <id>_astc.glb (the game's ASTC textures, export_astc.py)")
     ap.add_argument("--check", action="store_true", help="compare the GLB's mesh counts with the Unity Meshes")
     args = ap.parse_args()
     index = UA.BundleIndex(args.index)
@@ -687,11 +688,11 @@ def export_one(cid: str, args, index) -> None:
           f"{len(g.get('textures', []))} textures -> {out} ({out.stat().st_size / 1e6:.1f} MB)")
     if args.check:
         print(f"  check: {len(ex.mesh_report)} meshes in the GLB match their Unity vertex and triangle counts")
-    # costumes get their UberToon values and ASTC version too (props aren't loaded that way)
+    # costumes get their UberToon values too (props aren't loaded that way), and both their ASTC version
     if cid.startswith("3d_costume_"):
         out.with_name(f"{cid}_materials.json").write_text(json.dumps(
             {"source": "Unity material export (UnityPy, export_costume.py)", "shader": UBER, "materials": ex.toon}, indent=2))
-        export_astc.after_export(cid, index, Path(args.out), env, skip=args.no_astc)
+    export_astc.after_export(cid, index, Path(args.out), env, skip=args.no_astc)
 
 
 if __name__ == "__main__":
