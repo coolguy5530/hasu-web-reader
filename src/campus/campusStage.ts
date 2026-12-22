@@ -100,6 +100,8 @@ export class CampusStage {
   private camYaw = 0;
   private camPitch = FOLLOW.pitch;
   private camDistance = FOLLOW.distance;
+  /** The camera's pitch and distance before a talk took it over. */
+  private beforeTalk: [number, number] | null = null;
   private drag: { id: number; x: number; y: number } | null = null;
   private pinch: Map<number, { x: number; y: number }> = new Map();
   private pinchFrom: number | null = null;
@@ -193,27 +195,46 @@ export class CampusStage {
     return venue;
   }
 
-  /** Load the campus, then her (a worn key) at `at` facing `yaw`, and the members to meet (all but her). */
-  async start(playerKey: string, at: { x: number; z: number; yaw: number }, data: CampusData) {
+  /**
+   * Load the campus, then her (a worn key) at `at` (the floor's height there, `y`) facing `yaw`, and the members to meet
+   * (all but her). A stage disposed meanwhile (the page gone, or React's StrictMode mounting it twice in dev) frees what
+   * came in and stops.
+   */
+  async start(playerKey: string, at: { x: number; y: number; z: number; yaw: number }, data: CampusData) {
     this.onStatus?.("loading");
+    let player: CampusMember | null = null;
     try {
-      this.venue = await this.loadCampus();
-      if (this.disposed) return;
-      const player = await CampusMember.build(this.kit, playerKey);
-      if (!player || this.disposed) throw new Error(`${playerKey} didn't build`);
-      await Promise.all([player.setIdle("mot_00_00010"), player.loadGaits()]);
+      const venue = await this.loadCampus();
+      if (this.disposed) {
+        venue.release();
+        return;
+      }
+      this.venue = venue;
+      player = await CampusMember.build(this.kit, playerKey);
+      if (!player) throw new Error(`${playerKey} didn't build`);
+      const [standing] = await Promise.all([player.setIdle("mot_00_00010"), player.loadGaits()]);
+      if (this.disposed) {
+        player.dispose();
+        return;
+      }
+      // without her standing motion she'd stay hidden, without a walk she couldn't move: the page says it failed
+      if (!standing || player.walkSpeed <= 0) throw new Error(`${playerKey}: no standing motion or walk`);
       this.player = player;
-      this.ground.add(player.stand, player.shadow);
-      const y = this.walkable?.topAt(at.x, at.z) ?? 0;
-      player.placeAt(new THREE.Vector3(at.x, y, at.z), at.yaw);
+      player = null;
+      this.ground.add(this.player.stand, this.player.shadow);
+      const start = this.walkable?.openSpotNear(at.x, at.z, at.y) ?? new THREE.Vector3(at.x, at.y, at.z);
+      this.player.placeAt(start, at.yaw);
       this.camYaw = at.yaw;
       for (const d of data.npcs) {
-        if (d.cid === player.cid) continue;
-        // her spot: on open floor nearest the one the data gives (not in a flower bed or a hedge)
-        this.npcs.push({ data: d, spot: this.walkable?.openSpotNear(d.at[0], d.at[1]) ?? null, member: null, building: false });
+        if (d.cid === this.player.cid) continue;
+        // her spot: on open floor nearest the one the data gives, at its floor's height (not in a flower bed or a
+        // hedge, nor on a roof over it)
+        const [x, y, z] = d.at;
+        this.npcs.push({ data: d, spot: this.walkable?.openSpotNear(x, z, y) ?? null, member: null, building: false });
       }
       this.onStatus?.("ready");
     } catch (e) {
+      player?.dispose();
       console.warn("[campus]", e);
       if (!this.disposed) this.onStatus?.("failed");
     }
@@ -250,7 +271,12 @@ export class CampusStage {
         m.dispose();
         return;
       }
-      if (!(await m.setIdle(n.data.idle))) await m.setIdle("mot_00_00010");
+      const standing = (await m.setIdle(n.data.idle)) || (await m.setIdle("mot_00_00010"));
+      if (this.disposed || !standing) {
+        // (no standing motion: she'd be hidden, yet offered a talk; tried again when you next come near)
+        m.dispose();
+        return;
+      }
       m.placeAt(n.spot!, THREE.MathUtils.degToRad(n.data.yaw));
       this.ground.add(m.stand, m.shadow);
       n.member = m;
@@ -266,8 +292,15 @@ export class CampusStage {
   setTalking(n: Npc | null) {
     this.talking = n;
     this.stick = { x: 0, y: 0 };
-    const p = this.player, m = n?.member;
+    if (!n) {
+      // the follow camera as it was before the talk (the yaw stays: behind her, now facing where she looked)
+      if (this.beforeTalk) [this.camPitch, this.camDistance] = this.beforeTalk;
+      this.beforeTalk = null;
+      return;
+    }
+    const p = this.player, m = n.member;
     if (!p || !m) return;
+    this.beforeTalk ??= [this.camPitch, this.camDistance];
     this.camYaw = Math.atan2(m.position.x - p.position.x, m.position.z - p.position.z) + TALK_VIEW.turn;
     this.camPitch = TALK_VIEW.pitch;
     this.camDistance = TALK_VIEW.distance;
@@ -401,14 +434,22 @@ export class CampusStage {
     const dist = m.step(dt);
     const g = this.walkable;
     if (!g || dist <= 0) return;
-    const dir = new THREE.Vector3(Math.sin(m.yaw), 0, Math.cos(m.yaw));
     const from = m.position;
-    const go = Math.min(dist, g.clearance(from, dir, dist));
-    if (go <= 1e-4) return;
-    const x = from.x + dir.x * go, z = from.z + dir.z * go;
-    const y = g.floorAt(x, z, from.y);
-    if (y === null) return; // no floor there within a step: a drop or a wall's top
-    from.set(x, y, z);
+    // her step along her facing; against a wall or a hedge, what's left of it along each of the two level axes, so she
+    // slides along it instead of stopping dead
+    const dx = Math.sin(m.yaw) * dist, dz = Math.cos(m.yaw) * dist;
+    for (const [sx, sz] of [[dx, dz], [dx, 0], [0, dz]]) {
+      const len = Math.hypot(sx, sz);
+      if (len < 1e-4) continue;
+      const dir = new THREE.Vector3(sx / len, 0, sz / len);
+      const go = Math.min(len, g.clearance(from, dir, len));
+      if (go < len * 0.5) continue;
+      const x = from.x + dir.x * go, z = from.z + dir.z * go;
+      const y = g.floorAt(x, z, from.y);
+      if (y === null) continue; // no floor there within a step: a drop or a wall's top
+      from.set(x, y, z);
+      return;
+    }
   }
 
   private tick = (now: number) => {
@@ -423,7 +464,7 @@ export class CampusStage {
         // the push turned into the camera's frame: forward is away from the camera, right is the screen's right (-x
         // when looking along +z)
         p.wantYaw = this.camYaw - Math.atan2(push.x, push.y);
-        p.wantSpeed = push.run ? p.runSpeed : p.walkSpeed * Math.min(1, l / WALK_PUSH);
+        p.wantSpeed = push.run && p.runSpeed > 0 ? p.runSpeed : p.walkSpeed * Math.min(1, l / WALK_PUSH);
       } else p.wantSpeed = 0;
       this.moveMember(p, dt);
     }

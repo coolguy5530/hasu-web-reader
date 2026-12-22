@@ -6,11 +6,11 @@ import { MeshBVH, acceleratedRaycast } from "three-mesh-bvh";
  * space, copied as the venue comes in (before LiveVenue batches its renderers). Its floor is whatever level surface is
  * under her feet within a step; its walls are whatever stands in her way at knee or chest height.
  *
- * Left out of it: the moving lights and their beams, effects, the sky, additive and see-through surfaces (light cones,
- * glows), and the far campus's base plane under everything (y −23, Ground_outfield_base): none of it is something to
- * stand on or bump into.
+ * Left out of it: the moving lights (Fixtures, MovingSpot) and their beams, effects, the sky's effect set, additive and
+ * see-through surfaces (light cones, glows, whatever their names), and the far campus's base plane under everything
+ * (y −23, Ground_outfield_base): none of it is something to stand on or bump into.
  */
-const SKIP = /fixture|movingspot|beam|effect|sky|flare|laser|light|glow|outfield_base/i;
+const SKIP = /fixture|movingspot|beam|effect|skyeffect|flare|laser|outfield_base/i;
 
 /** How high a step she climbs and how far down one she steps (m); her body's radius (m). */
 export const STEP_UP = 0.45;
@@ -32,11 +32,10 @@ export class Ground {
   /** From the venue's scene as loaded (its world matrices up to date). */
   constructor(scene: THREE.Object3D) {
     scene.updateMatrixWorld(true);
-    const positions: number[] = [];
-    const indices: number[] = [];
-    const v = new THREE.Vector3();
     const path = (o: THREE.Object3D | null): string => (o ? `${path(o.parent)}/${o.name}` : "");
     const shown = (o: THREE.Object3D | null): boolean => !o || (o.visible && shown(o.parent));
+    const meshes: THREE.Mesh[] = [];
+    let vertices = 0, corners = 0;
     scene.traverse((o) => {
       const mesh = o as THREE.Mesh;
       if (!mesh.isMesh || (mesh as THREE.Mesh & { isSkinnedMesh?: boolean }).isSkinnedMesh || !shown(mesh)) return;
@@ -45,18 +44,29 @@ export class Ground {
       if (SKIP.test(path(mesh))) return;
       const pos = mesh.geometry.getAttribute("position");
       if (!pos) return;
-      const base = positions.length / 3;
+      meshes.push(mesh);
+      vertices += pos.count;
+      corners += mesh.geometry.getIndex()?.count ?? pos.count;
+    });
+    // counted first, filled into typed arrays (one copy, in world space)
+    const positions = new Float32Array(vertices * 3);
+    const indices = new Uint32Array(corners);
+    const v = new THREE.Vector3();
+    let base = 0, at = 0;
+    for (const mesh of meshes) {
+      const pos = mesh.geometry.getAttribute("position");
       for (let i = 0; i < pos.count; i++) {
         v.fromBufferAttribute(pos, i).applyMatrix4(mesh.matrixWorld);
-        positions.push(v.x, v.y, v.z);
+        positions.set([v.x, v.y, v.z], (base + i) * 3);
       }
       const index = mesh.geometry.getIndex();
-      if (index) for (let i = 0; i < index.count; i++) indices.push(base + index.getX(i));
-      else for (let i = 0; i < pos.count; i++) indices.push(base + i);
-    });
+      if (index) for (let i = 0; i < index.count; i++) indices[at++] = base + index.getX(i);
+      else for (let i = 0; i < pos.count; i++) indices[at++] = base + i;
+      base += pos.count;
+    }
     this.geometry = new THREE.BufferGeometry();
-    this.geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
-    this.geometry.setIndex(indices);
+    this.geometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+    this.geometry.setIndex(new THREE.BufferAttribute(indices, 1));
     this.bvh = new MeshBVH(this.geometry);
     this.geometry.boundsTree = this.bvh;
     this.geometry.computeBoundingBox();
@@ -73,16 +83,6 @@ export class Ground {
     for (const h of this.caster.intersectObject(this.mesh, false)) {
       if (!h.face) continue;
       if (Math.abs(this.normal.copy(h.face.normal).y) >= LEVEL) return h.point.y;
-    }
-    return null;
-  }
-
-  /** The highest floor anywhere under (x, z) (to drop someone on the campus from above). */
-  topAt(x: number, z: number): number | null {
-    this.caster.set(new THREE.Vector3(x, this.box.max.y + 1, z), DOWN);
-    this.caster.far = this.box.max.y - this.box.min.y + 2;
-    for (const h of this.caster.intersectObject(this.mesh, false)) {
-      if (h.face && Math.abs(h.face.normal.y) >= LEVEL) return h.point.y;
     }
     return null;
   }
@@ -110,19 +110,20 @@ export class Ground {
   }
 
   /**
-   * The nearest open floor to (x, z) within `radius` (m): a spot with floor under it and room to step `room` m each
-   * way (not in a flower bed or a hedge), searched in rings 0.5 m apart. null where there's none.
+   * The nearest open floor to (x, z) within `radius` (m), at about the height `y` (within a step: the floor of that
+   * spot, not a roof, an awning or a tree's crown over it): a spot with room to step `room` m each way (not in a flower
+   * bed or a hedge), searched in rings 0.5 m apart. null where there's none.
    */
-  openSpotNear(x: number, z: number, radius = 8, room = 0.6): THREE.Vector3 | null {
+  openSpotNear(x: number, z: number, y: number, radius = 8, room = 0.6): THREE.Vector3 | null {
     const dirs = [new THREE.Vector3(1, 0, 0), new THREE.Vector3(-1, 0, 0), new THREE.Vector3(0, 0, 1), new THREE.Vector3(0, 0, -1)];
     for (let r = 0; r <= radius; r += 0.5) {
       const n = r === 0 ? 1 : Math.ceil((2 * Math.PI * r) / 0.5);
       for (let k = 0; k < n; k++) {
         const a = (k / n) * 2 * Math.PI;
         const px = x + r * Math.cos(a), pz = z + r * Math.sin(a);
-        const y = this.topAt(px, pz);
-        if (y === null) continue;
-        const p = new THREE.Vector3(px, y, pz);
+        const fy = this.floorAt(px, pz, y);
+        if (fy === null) continue;
+        const p = new THREE.Vector3(px, fy, pz);
         if (dirs.every((d) => this.clearance(p, d, room) >= room - 1e-3)) return p;
       }
     }

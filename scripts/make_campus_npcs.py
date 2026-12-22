@@ -38,36 +38,36 @@ NOT_STANDING = re.compile(r"着座|歩|走|座る|寝")
 DEFAULT_IDLE = "mot_00_00010"  # 通常立ち, the story's most used motion
 
 # A zone: its stage 38 part (the scene's own node names), the story's places there (2D backgrounds by their notes, and
-# 3D sets), and the spots its members stand on (x, z in the live's stage space, facing in degrees about y, 0 = +z),
-# picked on the walkable floor (a 1 m flood fill from the gate, 2026-12-22).
+# 3D sets), and the spots its members stand on (x, floor height y, z in the live's stage space, facing in degrees about
+# y, 0 = +z), picked on the walkable floor (a 1 m flood fill from the gate, which measured the heights, 2026-12-22).
 ZONES = [
     {
         "id": "gate", "ja": "正門前", "en": "Main gate", "part": "seimon_road, seimon_gate",
         "bgs": ["story_bg_image_200", "story_bg_image_002", "story_bg_image_160"],
         "sets": ["ppadv164_schoolgate_spring", "ppadv165_schoolgate_normal", "ppadv166_schoolgate_snow_night",
                  "ppadv167_schoolgate_event_10512"],
-        "spots": [(6.0, 46.0, 200), (-6.0, 42.0, 160)],
+        "spots": [(6.0, -1.2, 46.0, 200), (-6.0, -1.2, 42.0, 160)],
     },
     {
         "id": "front", "ja": "校舎前", "en": "In front of the school", "part": "Ground_main",
         "bgs": ["story_bg_image_522"], "sets": [],
-        "spots": [(14.0, 12.0, 220), (-14.0, 12.0, 140)],
+        "spots": [(14.0, -1.06, 12.0, 220), (-14.0, -2.41, 12.0, 140)],
     },
     {
         "id": "courtyard", "ja": "中庭", "en": "Courtyard", "part": "Ground_main_nakaniwa",
         "bgs": ["story_bg_image_104", "story_bg_image_103", "story_bg_image_107", "story_bg_image_502"],
         "sets": ["ppadv139_courtyard", "ppadv153_courtyard_evening", "ppadv154_courtyard_night", "ppadv157_courtyard_snow"],
-        "spots": [(-37.0, 25.0, 90), (-35.0, 28.0, 250)],
+        "spots": [(-37.0, -4.49, 25.0, 90), (-35.0, -4.49, 28.0, 250)],
     },
     {
         "id": "hall2", "ja": "第二音楽堂前", "en": "2nd music hall", "part": "07_dainiongakudou",
         "bgs": ["story_bg_image_264"], "sets": [],
-        "spots": [(112.0, 20.0, 270), (112.0, 24.0, 250)],
+        "spots": [(112.0, 1.05, 20.0, 270), (112.0, 1.05, 24.0, 250)],
     },
     {
         "id": "gym", "ja": "体育館前", "en": "Gym", "part": "04_taikukan",
         "bgs": ["story_bg_image_005"], "sets": [],
-        "spots": [(-90.0, 10.0, 90), (-90.0, 14.0, 110)],
+        "spots": [(-90.0, -10.33, 10.0, 90), (-90.0, -10.3, 14.0, 110)],
     },
 ]
 MAX_PER_ZONE = 2
@@ -159,7 +159,7 @@ def main():
             print(f"{name}: no lines at any campus place, not on the campus")
             continue
         z = next(x for x in ZONES if x["id"] == zone)
-        x, zz, yaw = z["spots"][seats[zone]]
+        x, y, zz, yaw = z["spots"][seats[zone]]
         seats[zone] += 1
         mine = [t for t in talks[(cid, zone)] if len(MARKS.sub("", "".join(l[0] for l in t["lines"]))) >= MIN_CHARS]
         mine = sorted(mine, key=lambda t: (term_rank(parts[t["part"]][0]), t["part"], t["line"]))
@@ -168,7 +168,7 @@ def main():
             p = used_parts.setdefault(t["part"], len(used_parts))
             out_talks.append({"p": p, "l": t["line"], "lines": t["lines"]})
         idle = (idles[(cid, zone)].most_common(1) or [(DEFAULT_IDLE, 0)])[0][0]
-        npcs.append({"cid": cid, "name": name, "ja": names_ja[cid].most_common(1)[0][0], "zone": zone, "at": [x, zz], "yaw": yaw, "idle": idle, "talks": out_talks})
+        npcs.append({"cid": cid, "name": name, "ja": names_ja[cid].most_common(1)[0][0], "zone": zone, "at": [x, y, zz], "yaw": yaw, "idle": idle, "talks": out_talks})
         print(f"{name}: {z['en']} ({lines_in[(cid, zone)]} lines, {len(out_talks)} talks), standing in {idle} {motions.get(idle, '')}")
     part_list = [None] * len(used_parts)
     for pi, i in used_parts.items():
