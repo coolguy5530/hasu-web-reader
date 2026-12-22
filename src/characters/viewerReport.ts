@@ -56,6 +56,15 @@ export function countFail(what: Fail) {
   fails[what]++;
 }
 
+/**
+ * The browser took the 3D view away (webglcontextlost: the GPU out of memory, or its process gone), sent at once as a
+ * crash, with the JS heap where the browser tells it (Chrome) and whether a room or her own picture was on.
+ */
+export function reportContextLost(what: { room: boolean; own: boolean }) {
+  const heap = (performance as Performance & { memory?: { usedJSHeapSize: number } }).memory?.usedJSHeapSize;
+  send(`WebGL context lost${heap ? `, heap ${Math.round(heap / 1048576)} MB` : ""}${what.room ? ", a room on" : ""}${what.own ? ", own picture on" : ""}`);
+}
+
 /** The page crashed (the error boundary caught it): sent at once, with the counts so far. */
 export function reportCrash(error: unknown) {
   const message = error instanceof Error ? error.message : String(error);

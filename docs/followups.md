@@ -322,8 +322,9 @@ Other sessions have these. Check before starting something that overlaps.
   game's data names directly).
 - **Blank page after Your picture** (#320, 2026-12-20): the user's Mac Chrome went blank after picking a picture of
   their own as the character viewer's background; not reproduced in headless Chrome (`docs/live-viewer.md`, "Reports
-  and crashes"). A crash now shows a Reload screen and comes back as a `viewer-report` with its message: fix it from
-  that.
+  and crashes"). Most likely the GPU out of memory (rooms 195–413 MB of textures each, measured by the #165 session;
+  ASTC story sets in PR #369). Since 2026-12-21 a lost 3D view shows a message with Reload and is reported with the
+  heap and what was on, and Your picture decodes straight to 1920 px: close #320 once a report or the user confirms.
 - **More 3D sets for the character viewer** (#161, after the With×MEETS rooms, 2026-12-18): the story's sets are in
   (77, 2026-12-20, `docs/live-viewer.md` "Rooms"); 10 are left out for want of a spot with a backdrop or for being
   pieces (152, 222, 295, 123, 156, 117, 118, 260, 232, 234): the nearest-open-floor search (`openFloor`, 2026-12-20)
