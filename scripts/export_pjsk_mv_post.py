@@ -179,7 +179,7 @@ def main() -> None:
                     if key not in noise_textures:
                         t2 = tex.read()
                         ts = tex.read_typetree().get("m_TextureSettings", {})
-                        uri = f"post/noise_{t2.m_Name}.webp"
+                        uri = f"post/noise_{t2.m_Name}_{key}.webp"  # (the id: two textures can share a name)
                         t2.image.save(a.out / uri, "WEBP", lossless=True, exact=True, method=4)
                         noise_textures[key] = {"id": key, "uri": uri, "wrapU": ts.get("m_WrapU", 0), "wrapV": ts.get("m_WrapV", 0),
                                                "filterMode": ts.get("m_FilterMode", 1)}

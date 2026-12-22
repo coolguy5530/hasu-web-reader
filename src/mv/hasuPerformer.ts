@@ -81,6 +81,8 @@ export interface HasuPerformer {
   reflection: THREE.Group;
   /** the reflection drawn where she is and her meshes are, if `on` */
   syncReflection(on: boolean): void;
+  /** the stage's fog on her (the MV stage's dancers; off for a preview elsewhere, which shares the fog uniforms) */
+  setFog(on: boolean): void;
   /** run after the body is posed: helper bones, face rig, and secondary hair/skirt cloth physics */
   afterPose(t?: number, clothOn?: boolean, extraColliders?: readonly ExternalCapsuleCollider[]): void;
   /**
@@ -119,6 +121,7 @@ uniform vec4 sekaiRimColor, sekaiShadowRimColor, sekaiOutlineColor;
 uniform vec3 sekaiRimDir;
 uniform float sekaiBright, sekaiRimEmission;
 uniform vec4 sekaiFogColor;
+uniform float sekaiFogOn;
 varying float vSekaiFog;
 #ifdef SEKAI_RIM
 varying vec3 vSekaiPos, vSekaiNormal;
@@ -126,7 +129,13 @@ float sekaiSmooth01(float x) { x = clamp(x, 0.0, 1.0); return x * x * (3.0 - 2.0
 float sekaiGammaToLinear(float v) { return v <= 0.04045 ? v / 12.92 : v < 1.0 ? pow((v + 0.055) / 1.055, 2.4) : pow(v, 2.2); }
 vec3 sekaiRim() {
   float len = length(vSekaiNormal);
-  if (len < 1e-5 || !gl_FrontFacing) return vec3(0.0); // (PJSK draws front faces only)
+  // (PJSK draws front faces only; a mirrored copy's are the back faces, its winding flipped: reflectionOf)
+#ifdef SEKAI_MIRRORED
+  bool front = !gl_FrontFacing;
+#else
+  bool front = gl_FrontFacing;
+#endif
+  if (len < 1e-5 || !front) return vec3(0.0);
   vec3 n = vSekaiNormal / len;
   vec3 viewDir = normalize(cameraPosition - vSekaiPos);
   vec3 rimC = sekaiRimColor.rgb * sekaiRimColor.a;
@@ -165,7 +174,7 @@ void main() {
   if (sekaiOutlineOn > 0.5) c = sekaiOutlineColor.rgb * sekaiOutlineColor.a * (1.0 - sekaiOutlineBlending) + c * sekaiOutlineBlending;
 #endif
   // the stage's fog (SekaiGlobalSettings; PJSK's toon base and outline passes fog toward its colour)
-  ${FOG_GLSL.fragment("plain", "c", "1.0")}
+  ${FOG_GLSL.fragment("plain", "c", "1.0", "sekaiFogOn")}
   gl_FragColor.rgb = c;
 }
 `;
@@ -245,6 +254,7 @@ function reflectionOf(model: THREE.Object3D): { group: THREE.Group; pairs: [THRE
         ? sm.vertexShader.replace(FOG_GLSL.vertex, `gl_Position = sekaiMirror * gl_Position;\n  ${FOG_GLSL.vertex}`)
         : sm.vertexShader.replace(/}\s*$/, "  gl_Position = sekaiMirror * gl_Position;\n}"));
       mm.side = MIRROR_SIDE[sm.side];
+      mm.defines = { ...sm.defines, SEKAI_MIRRORED: "" };
       materials.push(mm);
       return mm;
     });
@@ -328,6 +338,7 @@ function finishPerformer(
     sekaiBright: stageLight.sekaiBright,
     sekaiFogColor: stageLight.sekaiFogColor,
     sekaiFogFactor: stageLight.sekaiFogFactor,
+    sekaiFogOn: { value: 0 },
   };
   model.traverse((o) => {
     if (!(o as THREE.Mesh).isMesh) return;
@@ -348,6 +359,9 @@ function finishPerformer(
     costume,
     model,
     reflection: reflection.group,
+    setFog(on: boolean) {
+      light.sekaiFogOn.value = on ? 1 : 0;
+    },
     syncReflection(on: boolean) {
       reflection.group.visible = on && model.visible && !!model.parent;
       if (!reflection.group.visible) return;
