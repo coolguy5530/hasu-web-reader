@@ -78,9 +78,15 @@ def is_mv_bin(path: Path) -> bool:
                                          for i in range(len(p) - 1))
 
 
+def is_background_ktx2(path: Path) -> bool:
+    """A story background's ASTC version (`story/backgrounds/<id>.ktx2`, export_backgrounds.py): 923 KB raw, 698 KB as gzip."""
+    return path.suffix == ".ktx2" and path.parent.name == "backgrounds" and path.parent.parent.name == "story"
+
+
 def stored_gzipped(path: Path) -> bool:
-    """A file the bucket stores gzip-encoded the gzip_chunk way: a live's chunks (#302) and the MV data."""
-    return is_chunk(path) or is_mv_bin(path)
+    """A file the bucket stores gzip-encoded the gzip_chunk way: a live's chunks (#302), the MV data and the story
+    backgrounds' ASTC versions."""
+    return is_chunk(path) or is_mv_bin(path) or is_background_ktx2(path)
 
 
 def gzip_chunk(data: bytes) -> bytes:

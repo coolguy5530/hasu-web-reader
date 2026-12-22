@@ -1060,6 +1060,17 @@ function loadGltfCached(loader: GLTFLoader, url: string, instance = ""): Promise
   return p;
 }
 
+/** A story background (`story/backgrounds/<id>.webp`, drawn with flipY) and its ASTC version beside it (`<id>.ktx2`). */
+const BACKGROUND = /\/story\/backgrounds\/[^/?]+\.webp(\?|$)/;
+const ktx2Url = (url: string) => url.replace(/\.webp(\?|$)/, ".ktx2$1");
+
+/**
+ * A texture, loaded once per URL and flipY. Returns at once (the texture fills in as it loads), except that a story
+ * background on a GPU with ASTC loads its `.ktx2` (export_backgrounds.py: the game's own blocks, 0.95 MB of GPU memory
+ * against 8.5 MB decoded from the WebP): what this returns then is a stand-in until it's in, and the background itself is
+ * what texturePromiseCache resolves to and textureCache holds from then on (backgroundTexture). Its rows are Unity's
+ * bottom-up ones, which is what flipY does for the WebP. The WebP still loads if the .ktx2 doesn't.
+ */
 function loadTextureCached(
   loader: THREE.TextureLoader,
   url: string,
@@ -1072,16 +1083,40 @@ function loadTextureCached(
     const p = new Promise<THREE.Texture>((resolve) => {
       resolvePromise = resolve;
     });
-    tex = loader.load(
-      url,
-      (loaded) => resolvePromise(loaded),
-      undefined,
-      () => resolvePromise(tex!)
-    );
-    tex.flipY = flipY;
-    tex.colorSpace = THREE.SRGBColorSpace;
-    tex.wrapS = THREE.ClampToEdgeWrapping;
-    tex.wrapT = THREE.ClampToEdgeWrapping;
+    const image = (into?: THREE.Texture) => {
+      const t = loader.load(
+        url,
+        (loaded) => resolvePromise(loaded),
+        undefined,
+        () => resolvePromise(t)
+      );
+      if (into) textureCache.set(key, t);
+      return t;
+    };
+    if (flipY && BACKGROUND.test(url) && astcSupported()) {
+      tex = new THREE.Texture(); // (the stand-in)
+      costumeKtx2Loader()
+        .loadAsync(ktx2Url(url))
+        .then((astc) => {
+          astc.colorSpace = THREE.SRGBColorSpace; // as the WebP's (the KTX2 stores no transfer function)
+          astc.wrapS = astc.wrapT = THREE.ClampToEdgeWrapping;
+          astc.minFilter = astc.magFilter = THREE.LinearFilter; // (one level, as the game's)
+          if (textureCache.get(key) === tex) textureCache.set(key, astc);
+          resolvePromise(astc);
+        })
+        .catch(() => {
+          const t = image(tex);
+          t.flipY = true;
+          t.colorSpace = THREE.SRGBColorSpace;
+          t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping;
+        });
+    } else {
+      tex = image();
+      tex.flipY = flipY;
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.wrapS = THREE.ClampToEdgeWrapping;
+      tex.wrapT = THREE.ClampToEdgeWrapping;
+    }
     textureCache.set(key, tex);
     texturePromiseCache.set(key, p);
   }
@@ -2469,6 +2504,13 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
       if (bgUrl) {
         const tex = loadTextureCached(texLoaderRef.current, bgUrl, true);
         bgMatRef.current.map = tex;
+        // an ASTC background replaces its stand-in once it's in (loadTextureCached; the line's gate has usually waited for it)
+        void texturePromiseCache.get(`${bgUrl}::true`)?.then((loaded) => {
+          const mat = bgMatRef.current;
+          if (loaded === tex || !mat || mat.map !== tex || currentBgUrlRef.current !== bgUrl) return;
+          mat.map = loaded;
+          mat.needsUpdate = true;
+        });
         bgMatRef.current.color.setHex(0xffffff);
         bgMatRef.current.needsUpdate = true;
         bgMeshRef.current.visible = true;
