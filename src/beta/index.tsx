@@ -56,7 +56,12 @@ const TAB_KEY = "hasu-beta-tab-y";
  */
 function EdgeTab({ onOpen }: { onOpen: () => void }) {
   const [y, setY] = useState(() => {
-    const saved = Number(localStorage.getItem(TAB_KEY));
+    let saved = 0;
+    try {
+      saved = Number(localStorage.getItem(TAB_KEY));
+    } catch {
+      // storage blocked: the default place
+    }
     return saved > 0 && saved < 1 ? saved : 0.62;
   });
   const drag = useRef<{ startY: number; startFrac: number; moved: boolean } | null>(null);
@@ -82,8 +87,13 @@ function EdgeTab({ onOpen }: { onOpen: () => void }) {
       }}
       onPointerUp={() => {
         if (!drag.current) return; // pressed somewhere else (a camera drag) and let go over the tab
-        if (drag.current.moved) localStorage.setItem(TAB_KEY, String(y));
-        else onOpen();
+        if (drag.current.moved) {
+          try {
+            localStorage.setItem(TAB_KEY, String(y));
+          } catch {
+            // storage blocked: it stays put for this page only
+          }
+        } else onOpen();
         drag.current = null;
       }}
       onPointerCancel={() => (drag.current = null)}

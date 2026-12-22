@@ -1,4 +1,4 @@
-import { createContext, lazy, Suspense, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Component, createContext, lazy, Suspense, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ArrowDownWideNarrow, ArrowUpNarrowWide, ChevronLeft, ChevronRight, Filter, Menu, Search, Volume2, VolumeX, X } from "lucide-react";
 import { assetUrl } from "../remoteAssets";
 import { HomeLink } from "../components/HomeLink";
@@ -19,7 +19,7 @@ import { cryptoInt, drawPurchase } from "./rng";
 /** the rarities UR-or-better mode guarantees */
 const URISH_R = new Set(["UR", "BR", "LR"]);
 import { bannerFromPath, sharePath } from "./share";
-import { addItems, applyExchange, applyPetalExchange, applyPull, applySelectTicket, emptySave, HISTORY_MAX, loadSave, pointsOf, receivePrize, storeSave, type GachaSave, type HistoryEntry, type PulledCard } from "./state";
+import { addItems, applyExchange, applyPetalExchange, applyPull, applySelectTicket, emptySave, HISTORY_MAX, loadSave, pointsOf, onSaveChangedElsewhere, receivePrize, storageWorks, storeSave, type GachaSave, type HistoryEntry, type PulledCard } from "./state";
 import { loadLang, storeLang, STRINGS, type Lang, type Strings } from "./strings";
 import { GameResult } from "./GameResult";
 import { ExchangeList } from "./GameExchange";
@@ -38,6 +38,8 @@ import { prefetchAnimation, prefetchPack } from "./anim/assets";
 
 // the pull animation (three.js), loaded at the first pull
 const GachaAnimation = lazy(() => import("./anim/GachaAnimation").then((m) => ({ default: m.GachaAnimation })));
+// the collection, only when the browser won't keep the save (else collection.html is its own page)
+const CollectionPage = lazy(() => import("./CollectionPage"));
 import { CardHoverLayer, CardViewer, cardHover } from "./CardViewer";
 import { HeaderPill, PointsRoot, SelectButton, SwipeButton, TimePill, TopButton, type SelectButtonProps } from "./GameTop";
 
@@ -163,6 +165,8 @@ export default function GachaPage() {
     }
   };
   const [save, setSave] = useState<GachaSave>(loadSave);
+  // whether this browser keeps the save: else the collection opens over this page (it holds the only copy)
+  const [storage] = useState(storageWorks);
   const [detail, setDetail] = useState<GachaDetail | null>(null);
   // a card opened big (CardViewer), over whatever is on screen
   const [viewCard, setViewCard] = useState<number | null>(null);
@@ -203,7 +207,23 @@ export default function GachaPage() {
     const owed: [number, number][] = tickets.flatMap((tk) => (tk.from ?? []).filter((src) => src.p && src.p in save.prizes).map((): [number, number] => [tk.item, 1]));
     setSave((s) => ({ ...addItems(s, owed), prizeItems: 1 }));
   }, [tickets, save.prizeItems, save.prizes]);
-  useEffect(() => storeSave(save), [save]);
+  // a save read back from storage isn't written again (it's what's there, and writing it a render later could put it
+  // over a newer one from the other tab)
+  const reloaded = useRef<GachaSave | null>(null);
+  useEffect(() => {
+    if (save !== reloaded.current) storeSave(save);
+  }, [save]);
+  // another tab pulling: this page's copy follows, or its next store would put the other's pulls back
+  useEffect(
+    () =>
+      storage
+        ? onSaveChangedElsewhere((s) => {
+            reloaded.current = s;
+            setSave(s);
+          })
+        : undefined,
+    [storage],
+  );
   useEffect(() => {
     try {
       localStorage.setItem(STRIP_KEY, stripOpen ? "open" : "closed");
@@ -649,7 +669,34 @@ export default function GachaPage() {
         <GameResult cards={[dialog.card]} index={index} t={t} points={null} reached={null} onTop={() => setDialog(null)} onCard={setViewCard} />
       )}
       {/* the cards you have: the collection page (collection.html), as the game's カード一覧 */}
-      {dialog?.kind === "collection" && <GoTo href={`${import.meta.env.BASE_URL}collection.html`} onGo={() => setDialog(null)} />}
+      {dialog?.kind === "collection" &&
+        (storage ? (
+          <GoTo href={`${import.meta.env.BASE_URL}collection.html`} onGo={() => setDialog(null)} />
+        ) : (
+          // a browser that won't keep the save: collection.html couldn't see it, so the collection opens over this page
+          // with the save this page holds
+          // (a card's page is taller than the screen: it scrolls in here)
+          <div
+            data-collection-overlay
+            className="fixed inset-0 z-40 overflow-y-auto overscroll-contain"
+            onClickCapture={(e) => {
+              // a card page's banner links (gacha.html?g=<id>): that banner on this page, not a new one without the save
+              const a = (e.target as Element).closest("a[href]") as HTMLAnchorElement | null;
+              const url = a && new URL(a.href);
+              const g = url && url.pathname.endsWith("/gacha.html") ? Number(url.searchParams.get("g")) : 0;
+              if (!g || e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
+              e.preventDefault();
+              setSelected(g);
+              setDialog(null);
+            }}
+          >
+            <OverlayBoundary onError={() => setDialog(null)}>
+              <Suspense fallback={null}>
+                <CollectionPage embedded={{ save, lang, onLang: toggleLang, onClose: () => setDialog(null) }} />
+              </Suspense>
+            </OverlayBoundary>
+          </div>
+        ))}
       {dialog?.kind === "select" && index && tickets && (
         <SelectTicketShop
           tickets={tickets}
@@ -710,7 +757,7 @@ export default function GachaPage() {
           gachaHref={(g) => `?g=${g}`}
         />
       )}
-      {dialog?.kind === "menu" && <MenuDialog t={t} save={save} guarantee={guarantee} setGuarantee={setGuarantee} toggleLang={toggleLang}
+      {dialog?.kind === "menu" && <MenuDialog t={t} save={save} storage={storage} guarantee={guarantee} setGuarantee={setGuarantee} toggleLang={toggleLang}
         onOpen={(kind) => setDialog({ kind })}
         onReset={() => {
           if (confirm(t.resetConfirm)) {
@@ -978,20 +1025,25 @@ function Chip({ onClick, disabled, children }: { onClick: () => void; disabled?:
 }
 
 /** The menu (GameMenu.tsx, the game's MENU): the site's entries in the game's look. */
-function MenuDialog({ t, save, guarantee, setGuarantee, toggleLang, onOpen, onReset, onClose }: {
+function MenuDialog({ t, save, storage, guarantee, setGuarantee, toggleLang, onOpen, onReset, onClose }: {
   t: Strings;
+  /** this browser keeps the save (storageWorks) */
+  storage: boolean;
   save: GachaSave;
   guarantee: boolean;
   setGuarantee: (on: boolean) => void;
   toggleLang: () => void;
-  onOpen: (kind: "history" | "shops") => void;
+  onOpen: (kind: "history" | "shops" | "collection") => void;
   onReset: () => void;
   onClose: () => void;
 }) {
   const soundOn = useSoundOn();
   const entries: MenuEntry[] = [
     // the game's コレクション: the cards you have (collection.html, beta only like the gacha)
-    { key: "collection", name: t.collection, icon: "ui_homemenu_collection", href: `${import.meta.env.BASE_URL}collection.html` },
+    // (where the browser won't keep the save, the page's own copy over it: GachaPage's "collection" dialog)
+    storage
+      ? { key: "collection", name: t.collection, icon: "ui_homemenu_collection", href: `${import.meta.env.BASE_URL}collection.html` }
+      : { key: "collection", name: t.collection, icon: "ui_homemenu_collection", onClick: () => onOpen("collection") },
     // the game's ショップ: its list of shops (the select-ticket and petal coin exchanges)
     { key: "shop", name: t.shopList, icon: "ui_homemenu_shopicon", onClick: () => onOpen("shops") },
     { key: "history", name: t.history, mini: "ui_homemenu_etcicon_mini", label: t.history, onClick: () => onOpen("history") },
@@ -1013,6 +1065,21 @@ function MenuDialog({ t, save, guarantee, setGuarantee, toggleLang, onOpen, onRe
       onClose={onClose}
     />
   );
+}
+
+/** The embedded collection's chunk failing to load (a redeploy, the network) closes it rather than taking the page, and
+ * the only copy of the save, down with it. */
+class OverlayBoundary extends Component<{ onError: () => void; children: ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+  componentDidCatch() {
+    this.props.onError();
+  }
+  render() {
+    return this.state.failed ? null : this.props.children;
+  }
 }
 
 function GameButton({ onClick, primary, disabled, children }: { onClick: () => void; primary?: boolean; disabled?: boolean; children: ReactNode }) {

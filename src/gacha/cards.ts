@@ -47,6 +47,8 @@ export interface CardEntry {
 
 export interface CardsFile {
   members: Record<string, string>;
+  /** each member's own colour (CharactersRecord), which the game frames her face in (CharaIcon) */
+  colors?: Record<string, string>;
   cards: Record<string, CardEntry>;
 }
 

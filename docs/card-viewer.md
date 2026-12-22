@@ -148,21 +148,65 @@ docs/gacha.md "Saved on the device"), laid out as the game's own list of them.
   side menu narrowed to 16 % of the width (全員 over the line, the icons smaller, still one across, scrolling up and
   down), the card window the rest with three cells across (98 px at 390, 80 at 320, 109 at 430), and the bottom row
   (所持数, 絞り込み, the sort) in a bar under the window rather than over its foot, so it never covers a card. The chrome
-  is at 877 units across. The member icons are the site's (`MemberBadge`), not the game's character faces; the game's own font
-  (FOT-RodinPro) is replaced by Noto Sans JP; the game's backgrounds (`DeckEditBackground`) aren't exported, so a pale
-  gradient stands in.
+  is at 877 units across. The game's own font (FOT-RodinPro) is replaced by Noto Sans JP.
+- **Background** (2026-12-21; until then a pale gradient stood in, against which the windows' translucent rims read as
+  a second, doubled outline): the scene's own. Its `BGs` node is a `DeckEditBackground`, whose `Initialize` (0x4B6CCAC)
+  loads the five live-select backgrounds, `top_background_{0:D9}` (`GameDefine.GetTopBackgroundAddress` 0x5063F44) for
+  each `eSelectLivePanelMove` in its `Backgrounds` (Top, Questlive, Dailylive, Dreamlive, Gradelive: 1–5), into
+  `listBackgroundImages` in that order (BG_LiveTop, BG_QuestLive_Seamless, BG_DaliyLive_Seamless,
+  BG_DreamLive_Seamless, BG_GradeLive_Seamless). They're 2048-unit squares laid out as live select's map, and only
+  BG_LiveTop sits on screen, at the canvas's centre (the others 2048 off it), untinted, over the overlay's white
+  `ImgBack`. Nothing picks among them by member, season or setting: the collection shows `top_background_000000001`
+  (2048 × 2048, `gacha/bg/top_background_1.webp`, 30 KB; `export_gacha_art.py --set bg`), centred at 2048 units and at
+  least covering the screen (a phone on its side, wider than the scene's 2048 at its scale, would otherwise show white
+  at the sides). The windows' rims (`ui_sukusute_window_03` / `_03_re`, 60 % white with a soft shadow) are drawn for
+  it: the window sprites are the game's at the game's slice scale (Sliced, pixelsPerUnitMultiplier 1, 100 px per unit
+  against the canvas's 100), with nothing layered on them.
+
+  A phone held sideways (under 520 px tall, 2026-12-21, the user's pick "bigger cards") keeps the landscape scene, but
+  with the cells 90 px wide and 8 apart instead of the scene's scale (which made them about 60 px at 844 × 390), and the
+  card window scrolling: seven across at 844 × 390, eight at 932 × 430, five at 667 × 375. There the grid stops above
+  the window's bottom row (所持数, 絞り込み, the sort), which would otherwise cover most of a row, rather than scrolling
+  under it as the game's does (and as the wide screen keeps, its 125 units of padding clearing the last row).
+- **Member icons** (2026-12-21; until then the site's `MemberBadge`): the game's own, `CommonCharaIcon` as
+  `TrainingCharaIconListCell.UpdateContent` (0x4213740) draws it: `UpdateIconMini` (0x4B15E78) → `UpdateIcon` (0x4B15924,
+  `CharaIconType.Mini`), whose face is `CharactersRecord.GetIconFaceSdAddress` (0x4EBF9A8, `icon_face_sd_{0:0000}_{1:00}`
+  with face 1: `icon_face_sd_<chara>_01`), and whose frame is the member's colour in the characters table (parsed with
+  `ColorUtility.TryParseHtmlString`; gacha_index / cards.json `colors`). The prefab's layers (a 256-unit icon at 0.6 in
+  the 140 cell): a black shadow 2 in with a 22-unit falloff, a white back 1 in, the face masked to the circle 2 in, the
+  8-unit frame (`src/gacha/CharaIcon.tsx`). The petal exchange's member list (`PetalCoinExchangeLeftSectionCell`) uses
+  the same icon at 120 units. The faces: `gacha/icon/face/<chara>.webp` (`scripts/export_card_icons.py`), for the 11
+  members the bundles have one for; Sachi (1011) has none, so her `MemberBadge` art stands in inside the same frame.
 - **Cells.** CardView, 162 × 220: the art you have (before training: the simulator doesn't train), its frame and corner,
   and for the sorts other than 入手順 the sort view (`TrainingCardListCell.SetSortView`: the value sorted by) over its
-  foot, the cell having no room under the card. The cell prefab wasn't found in the data, so the sort view is drawn as a
-  plain strip. Sorted by 入手順 there's none (the user, 2026-12-21: no time on the cards): when a card came is on its own
+  foot, the cell having no room under the card, drawn as a plain strip (the cell prefab, `TrainingCardListCell` in
+  sharedassets37, has its own views per sort, not followed yet). Sorted by 入手順 there's none (the user, 2026-12-21: no time on the cards): when a card came is on its own
   page and in the card popup instead, as 「入手日時 2026/12/21 10:35」 / "Obtained 2026/12/21 10:35" (yyyy/M/d H:mm, local
   time, the game's time format; only for a card you have).
 - **Sorts** (`CardSortModel.SortType`), the ones the simulator has data for: 入手順 (Time: when first drawn; the default,
-  newest first), レアリティ, 解放Pt. (in place of LimitBreak: the simulator keeps points, not limit breaks), the four stats
-  (the card's at the top of its last stage) and 消費AP. Level, skill levels and training count have nothing to sort by
-  here. Filters: the card list's (rarity, style, mood, skill AP, limited type, how it was given out) plus the member.
+  newest first), レアリティ, 解放Pt. (in place of LimitBreak: the simulator keeps points, not limit breaks; "Limit
+  breaks" below), the four stats (the card's at the top of its last stage) and 消費AP. Level,
+  skill levels and training count have nothing to sort by: the simulator doesn't train cards, so every card would tie
+  (left out on the user's call, 2026-12-21, issue #375). Filters: the card list's (rarity, style, mood, skill AP,
+  limited type, how it was given out) plus the member.
 - A tap opens the card's page over the collection (prev / next through it, back to it).
 - The gacha page's menu entry 所持カード opens it (its old dialog is gone).
+- **Where the browser won't keep the save** (localStorage blocked or refusing writes, `storageWorks()` in
+  `src/gacha/state.ts`; some private modes), collection.html couldn't see the cards pulled on the gacha page, whose
+  save lasts only as long as the page. So there the menu entry opens the collection over the gacha page instead
+  (`CollectionPage` with `embedded`: the page's in-memory save, no URL changes, ガチャ and Escape close it), and
+  collection.html opened on its own says why it's empty (「このブラウザはこのサイトの記録を残さないため、ガチャで引いたカードは
+  ここに出ません。」). Checked 2026-12-21 with `window.localStorage` stubbed to throw: a 10-pull's 9 cards show in the
+  overlay and the address stays the gacha's.
+
+## Limit breaks
+
+The game's 解放 (spending a card's 解放Pt. on its limit breaks, `TPopupTrainingLimitBreak`) was built on 2026-12-21 and
+split out to draft PR #379 (branch `agents/156-limitbreak`) the same day: the user wants its popup reworked to sit better
+with the site's UI first ("it looks a little weird, the game menu UI against our UI"). The game's rules it follows
+(costs, steps, gauge, what the save keeps) are in that branch's copy of this section. Until it lands, the simulator has
+no limit breaks: the collection sorts by 解放Pt. and the petal exchange's room is the last break's total less what the
+card holds.
 
 ## Assets
 

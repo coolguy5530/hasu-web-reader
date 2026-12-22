@@ -5,6 +5,8 @@ import { isMidPart, lastRead, useReaderLibrary, type PartProgress } from "./read
 import type { StoryIndex, StoryIndexPart, StoryIndexSeries } from "./types/storyIndex";
 import type { LiveIndexEntry } from "./live/LiveBrowser";
 import { ClipStage, FeaturedStream, clipPoster, type HomeClip } from "./home/clips";
+import { WeekStrip } from "./calendar/WeekStrip";
+import type { GachaCalendar } from "./calendar/model";
 import { ThisWeek, anniversaryLabel, featuredStream, fromTheStart, jstToday, type HomeCalendar } from "./home/calendar";
 import { fmtClock, jstDate, liveLink } from "./live/format";
 import { PartThumb } from "./home/story";
@@ -135,6 +137,8 @@ export default function Home() {
   const liveData = useData<{ lives: LiveIndexEntry[] }>("live_index.json", tab === "lives");
   const clipData = useData<{ clips: HomeClip[] }>("home_clips.json", tab === "lives");
   const cal = loaded(useData<HomeCalendar>("home_calendar.json", tab === "lives"));
+  // the banners for This week's mini calendar (the beta only while the calendar is)
+  const gachaData = useData<GachaCalendar>("gacha_calendar.json", __BETA__ && tab === "lives");
   const demoData = useData<ViewerDemo>("home_viewer_demo.json", tab === "characters");
   const demo = loaded(demoData);
   const story = loaded(storyData);
@@ -251,6 +255,8 @@ export default function Home() {
   const featured = useMemo(() => featuredStream(lives?.filter((l) => l.liveType === 2) ?? [], today), [lives, today]);
   const featuredClip = featured ? clips.find((c) => c.live === featured.viewer!.id && c.quote?.length) : undefined;
   const posterOf = (id: string) => stageClips.find((c) => c.live === id);
+  const gachaCal = loaded(gachaData);
+  const stripData = useMemo(() => (gachaCal && lives ? { cal: gachaCal, lives, home: cal } : null), [gachaCal, lives, cal]);
   // about the open tab's own lists only
   const missing = (tab === "story" && storyData === "failed") || (tab === "lives" && liveData === "failed");
 
@@ -388,6 +394,9 @@ export default function Home() {
                   </section>
                 )}
 
+                {/* on the beta, once the mini calendar's banners are in (or failed), so the strip doesn't arrive over a list
+                    already drawn and push it down */}
+                {(!__BETA__ || gachaData !== null) && (
                 <ThisWeek
                   lives={inViewer}
                   cal={cal}
@@ -395,9 +404,11 @@ export default function Home() {
                   skip={featured?.viewer?.id ?? null}
                   today={today}
                   calendarHref={__BETA__ ? `${BASE}calendar.html` : undefined}
+                  strip={__BETA__ && stripData ? <WeekStrip data={stripData} today={today} /> : undefined}
                   className={rise(4).className}
                   style={rise(4).style}
                 />
+                )}
               </aside>
 
               {/* mounted from the start, so its rise keeps the page's timing when live_index.json arrives late; the list
