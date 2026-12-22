@@ -57,6 +57,12 @@ which fills the screen; `backgroundClickAreaLeft/Right` switch gachas). `src/gac
   limited type, top rarity, a guaranteed 10th card, per member featured / anywhere in the pool). It folds away to show
   the whole picture. Sort, filters, search and the banner on screen are in the address
   (`?g=<id>&q=&m=&pool=&kind=&lt=&top=&g10=&sort=asc`; `src/gacha/listState.ts`).
+  Above the list, apart from its search, filters and order, **This day** (2026-12-22, the user): the gachas the home
+  menu's gacha button showed at this moment in each earlier year (below; `src/gacha/onThisDay.ts`), each with the game's
+  red CircleBadge (`ui_common_badgeicone`, 32 × 32, 11 in from the top right, as on the prize button); on a phone the
+  same badge sits on the list button. `gacha.html?today=1`, the front page's Gacha tab, puts the latest of them on screen
+  and holds the list at that section (a wide screen's strip opened) until a banner is picked; the parameter then leaves
+  the address.
 - **The banner** is the game's top screen (`GachaTopUI`): behind, its movie (`picture_gacha_top_<id>`, the featured
   cards' art in turn, each with the member's name plate; looped and muted) or still. On a wider screen (aspect 4:5
   and up) it's the game's portrait frame (1440 × 2020, the screen's
@@ -585,8 +591,8 @@ own timeline clips with the voice timing the BR check confirmed, so no cause for
 burst look larger only because its phone is taller than the cropped recording (at 390 × 844, about 9:19.5, ours
 matches their size and place). Its soundtrack doesn't carry the card's voices clearly enough to time them.
 
-**The home menu's gacha button** (researched 2026-12-19; the front page's "Gacha" section, `src/home/gacha.tsx`, beta
-only for now). The game's gacha entry wasn't on the home screen itself (level16's `HomeTopPanel` has an inactive
+**The home menu's gacha button** (researched 2026-12-19; `src/gacha/onThisDay.ts`: the strip's This day section, the
+front page's MENU and its "Gacha" section, `src/home/gacha.tsx`). The game's gacha entry wasn't on the home screen itself (level16's `HomeTopPanel` has an inactive
 `Banners` carousel no code points at) but in the menu that opens from the footer (`HeadFootCanvas > SafeArea > Footer
 (CommonFooter) > HomeMenu`, at 95 %): `HomeMenuPanel` (964 × 1590, a 9-sliced `ui_homemenu_contentwindow_kado60`)
 stacks スクールアイドルコネクト (y 1330), 活動記録 (1052), the **GachaButton** (777, 882 × 218), the stage / show widget (496)

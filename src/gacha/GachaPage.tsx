@@ -19,6 +19,8 @@ import { cryptoInt, drawPurchase } from "./rng";
 /** the rarities UR-or-better mode guarantees */
 const URISH_R = new Set(["UR", "BR", "LR"]);
 import { bannerFromPath, sharePath } from "./share";
+import { launchersOnThisDay, loadLaunchers, type LauncherJson } from "./onThisDay";
+import { ui } from "./TPopup";
 import { addItems, applyExchange, applyPetalExchange, applyPull, applySelectTicket, emptySave, HISTORY_MAX, loadSave, pointsOf, onSaveChangedElsewhere, receivePrize, storageWorks, storeSave, type GachaSave, type HistoryEntry, type PulledCard } from "./state";
 import { loadLang, storeLang, STRINGS, type Lang, type Strings } from "./strings";
 import { GameResult } from "./GameResult";
@@ -142,6 +144,10 @@ export default function GachaPage() {
   const initial = useMemo(() => fromUrl(location.search), []);
   const [state, setState] = useState<ListState>(initial.state);
   const [selected, setSelected] = useState<number | null>(bannerFromPath(location.pathname) ?? initial.g);
+  // from the front page's Gacha tab (gacha.html?today=1): this day's latest gacha on screen and the list at its This day
+  // section, until a banner is picked
+  const pinToday = useRef(new URLSearchParams(location.search).has("today"));
+  const [launchers, setLaunchers] = useState<LauncherJson | null>(null);
   const [lang, setLang] = useState<Lang>(loadLang);
   const t = STRINGS[lang];
   const [stripOpen, setStripOpen] = useState(loadStripOpen);
@@ -182,6 +188,13 @@ export default function GachaPage() {
     setError(null);
     loadGachaIndex().then(setIndex, (e) => setError(String(e)));
   }, [attempt]);
+  useEffect(() => {
+    let live = true;
+    void loadLaunchers().then((d) => live && setLaunchers(d));
+    return () => {
+      live = false;
+    };
+  }, []);
   // the select tickets: loaded when something needs them (the menu, the history, the exchange), so a shared link that
   // only looks at a banner doesn't fetch them; a failed load is tried again the next time
   const [tickets, setTickets] = useState<SelectTicket[] | null>(null);
@@ -237,6 +250,29 @@ export default function GachaPage() {
   const entries = useMemo(() => (index ? [...index.banners, ...(index.tickets ?? []).map(ticketBanner)] : []), [index]);
   const haystacks = useMemo(() => new Map(index ? entries.map((b) => [b.id, searchText(b, index)]) : []), [index, entries]);
   const shown = useMemo(() => filterAndSort(entries, state, haystacks), [entries, state, haystacks]);
+  // the gachas the game's home button showed at this moment in earlier years (onThisDay.ts), the list's This day section
+  const today = useMemo(
+    () =>
+      launchers
+        ? launchersOnThisDay(launchers, new Date()).flatMap(({ year, row }) => {
+            const b = entries.find((e) => e.id === row[4]);
+            return b ? [{ year, banner: b }] : [];
+          })
+        : [],
+    [launchers, entries],
+  );
+  // arriving from the Gacha tab: the latest of them on screen (once), and on a wide screen the list open to show them
+  const todayFirst = today[0]?.banner.id;
+  useEffect(() => {
+    if (!pinToday.current || todayFirst === undefined) return;
+    setSelected(todayFirst);
+    setStripOpen(true);
+  }, [todayFirst]);
+  // a banner picked by hand (the list, a step, the carousel): the list follows it from then on
+  const pick = useCallback((id: number) => {
+    pinToday.current = false;
+    setSelected(id);
+  }, []);
   // the banner on screen: the one picked, else the list's first (it stays on screen when a filter hides it in the list)
   const banner = useMemo(() => {
     if (!index) return null;
@@ -295,6 +331,7 @@ export default function GachaPage() {
   useLayoutEffect(() => {
     // the list alone (scrollIntoView would scroll the page's fixed frame too)
     const list = stripRef.current;
+    if (list && pinToday.current) return list.scrollTo({ top: 0 });
     const el = list?.querySelector<HTMLElement>(`[data-g="${banner?.id}"]`);
     if (!list || !el) return;
     const top = el.offsetTop - list.offsetTop;
@@ -315,9 +352,9 @@ export default function GachaPage() {
       const i = shown.findIndex((b) => b.id === banner.id);
       const next = shown[(i < 0 ? 0 : i + d + shown.length) % shown.length];
       slide.current = d;
-      setSelected(next.id);
+      pick(next.id);
     },
-    [banner, shown],
+    [banner, shown, pick],
   );
 
   // Escape closes the dialog (a ticket's card reveal goes back to the exchange), below every popup over it (escape.ts)
@@ -435,10 +472,11 @@ export default function GachaPage() {
             props: { kind: b.key, count: b.count, cost: b.cost, pop: banner.price.pops?.[b.key], paidButton: b.key === "paid" && !banner.price.single && !banner.price.multi ? banner.price.paidButton : undefined },
             cost: b.cost,
           }))}
-          onSelect={setSelected}
+          onSelect={pick}
           onButton={(i) => setDialog({ kind: "confirm", button: buttonsOf(banner)[i] })}
           onOpen={(kind) => setDialog({ kind } as Dialog)}
           onList={() => setListOpen(true)}
+          listBadge={today.length > 0}
         />
       )}
 
@@ -521,9 +559,10 @@ export default function GachaPage() {
         <BannerList
           scrollRef={stripRef}
           banners={shown}
+          today={today}
           selected={banner?.id ?? null}
           onSelect={(id) => {
-            setSelected(id);
+            pick(id);
             setListOpen(false);
           }}
           t={t}
@@ -687,7 +726,7 @@ export default function GachaPage() {
               const g = url && url.pathname.endsWith("/gacha.html") ? Number(url.searchParams.get("g")) : 0;
               if (!g || e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
               e.preventDefault();
-              setSelected(g);
+              pick(g);
               setDialog(null);
             }}
           >
@@ -789,42 +828,63 @@ function StripButton({ label, on, onClick, children }: { label: string; on?: boo
   );
 }
 
-/** The banners down the strip, newest first by default, with a divider at each school year. */
-const BannerList = ({ banners, selected, onSelect, t, scrollRef }: {
+/**
+ * The banners down the strip, newest first by default, with a divider at each school year. Above them, apart from the
+ * list's search, filters and order, This day: the gachas the game's home button showed at this moment in earlier years,
+ * each with the game's red CircleBadge (ui_common_badgeicone, 32 × 32, 11 in from the top right, as on the prize button).
+ */
+const BannerList = ({ banners, today, selected, onSelect, t, scrollRef }: {
   banners: GachaBanner[];
+  today: { year: number; banner: GachaBanner }[];
   selected: number | null;
   onSelect: (id: number) => void;
   t: Strings;
   scrollRef: React.Ref<HTMLDivElement>;
 }) => (
   <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-1.5 pb-6 [scrollbar-width:thin]">
+    {today.length > 0 && (
+      <div className="mb-3 border-b border-white/10 pb-2">
+        {today.map(({ year, banner: b }) => (
+          <div key={year}>
+            <StripHeading>{t.thisDay(year)}</StripHeading>
+            <BannerRow b={b} on={b.id === selected} onSelect={onSelect} badge />
+          </div>
+        ))}
+      </div>
+    )}
     {banners.length === 0 && <p className="px-1 py-6 text-center font-jp text-xs text-white/60">{t.empty}</p>}
-    {banners.map((b, i) => {
-      const on = b.id === selected;
-      return (
-        <div key={b.id}>
-          {(i === 0 || banners[i - 1].term !== b.term) && (
-            <div className="sticky top-0 z-[1] -mx-1.5 mb-1 mt-2 bg-gradient-to-r from-[#0b0e14]/90 to-transparent px-2 py-0.5 font-jp text-[10px] font-bold tracking-wide text-white/80 first:mt-0">
-              {t.term(b.term)}
-            </div>
-          )}
-          <button
-            type="button"
-            data-g={b.id}
-            onClick={() => onSelect(b.id)}
-            aria-current={on ? "true" : undefined}
-            title={b.title}
-            className={`relative mb-1.5 block w-full rounded-[4px] transition duration-150 ${FOCUS} ${on ? "scale-[1.02] opacity-100" : "opacity-75 hover:opacity-100"}`}
-          >
-            {/* the game's banner (image_gacha_banner_<id>, 480×168), its frame drawn in */}
-            <img src={assetUrl(bannerArt(b.id, !!b.select))} alt={b.title} loading="lazy" decoding="async" className="block w-full" style={{ aspectRatio: "480 / 168" }} />
-            {on && <span aria-hidden className={`pointer-events-none absolute -inset-[2px] rounded-[6px] ring-2 ring-white/90 shadow-[0_0_12px_rgba(157,184,255,0.8)]`} />}
-          </button>
-        </div>
-      );
-    })}
+    {banners.map((b, i) => (
+      <div key={b.id}>
+        {(i === 0 || banners[i - 1].term !== b.term) && <StripHeading sticky>{t.term(b.term)}</StripHeading>}
+        <BannerRow b={b} on={b.id === selected} onSelect={onSelect} data-g={b.id} />
+      </div>
+    ))}
   </div>
 );
+
+const StripHeading = ({ sticky, children }: { sticky?: boolean; children: ReactNode }) => (
+  <div className={`${sticky ? "sticky top-0 z-[1]" : ""} -mx-1.5 mb-1 mt-2 bg-gradient-to-r from-[#0b0e14]/90 to-transparent px-2 py-0.5 font-jp text-[10px] font-bold tracking-wide text-white/80 first:mt-0`}>
+    {children}
+  </div>
+);
+
+function BannerRow({ b, on, onSelect, badge, "data-g": dataG }: { b: GachaBanner; on: boolean; onSelect: (id: number) => void; badge?: boolean; "data-g"?: number }) {
+  return (
+    <button
+      type="button"
+      data-g={dataG}
+      onClick={() => onSelect(b.id)}
+      aria-current={on ? "true" : undefined}
+      title={b.title}
+      className={`relative mb-1.5 block w-full rounded-[4px] transition duration-150 ${FOCUS} ${on ? "scale-[1.02] opacity-100" : "opacity-75 hover:opacity-100"}`}
+    >
+      {/* the game's banner (image_gacha_banner_<id>, 480×168), its frame drawn in */}
+      <img src={assetUrl(bannerArt(b.id, !!b.select))} alt={b.title} loading="lazy" decoding="async" className="block w-full" style={{ aspectRatio: "480 / 168" }} />
+      {badge && <img src={ui("ui_common_badgeicone")} alt="" className="absolute" style={{ right: `${(11 / 480) * 100}%`, top: `${(11 / 168) * 100}%`, width: `${(32 / 480) * 100}%` }} />}
+      {on && <span aria-hidden className={`pointer-events-none absolute -inset-[2px] rounded-[6px] ring-2 ring-white/90 shadow-[0_0_12px_rgba(157,184,255,0.8)]`} />}
+    </button>
+  );
+}
 
 /** While the pull animation's code arrives: the white it loads behind, and the pill. */
 /** The select-ticket exchange waiting for its data: the loading pill over the screen as it was. */
