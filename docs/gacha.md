@@ -60,8 +60,9 @@ which fills the screen; `backgroundClickAreaLeft/Right` switch gachas). `src/gac
   Above the list, apart from its search, filters and order, **This day** (2026-12-22, the user): the gachas the home
   menu's gacha button showed at this moment in each earlier year (below; `src/gacha/onThisDay.ts`), under one 今日 / Today
   heading, each with a red pill naming its year ("2025年の今日" / "On this day in 2025", the user, 2026-12-22) half over its
-  top-right corner, in the home menu badge's #ff7433 → #fe5055 as the front page's MENU draws its "On this day" badge
-  (drawn: the game's red text badges, `ui_common_new_batch`, have their word baked in); on a phone the list button
+  top-right corner, in the home menu badge's #ff7433 → #fe5055 and Poppins Medium as the front page's MENU draws its "On
+  this day" badge (drawn: the game's red text badges, `ui_common_new_batch`, have their word baked in; its type shrinks to
+  8 px on a narrow strip's banner); on a phone the list button
   carries the game's red dot (`ui_common_badgeicone`), with no room for words. `gacha.html?today=1`, the front page's Gacha link, puts the latest of them on screen
   and holds the list at that section (a wide screen's strip opened for that visit, the saved choice untouched) until a
   banner is picked or the list's search, filters or order change. The parameter leaves the address at once, so a reload

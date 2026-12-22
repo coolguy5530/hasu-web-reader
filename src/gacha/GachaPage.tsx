@@ -335,7 +335,8 @@ export default function GachaPage() {
     const els = list ? [...list.querySelectorAll<HTMLElement>(`[data-g="${banner?.id}"]`)] : [];
     const el = els[els.length - 1];
     if (!list || !el) return;
-    const topOf = (e: HTMLElement) => e.offsetTop - list.offsetTop;
+    // a This day row's top is its badge's, which stands above the button by the row's top margin
+    const topOf = (e: HTMLElement) => e.offsetTop - list.offsetTop - parseFloat(getComputedStyle(e).marginTop);
     const inView = (e: HTMLElement) => topOf(e) >= list.scrollTop && topOf(e) + e.offsetHeight <= list.scrollTop + list.clientHeight;
     const middle = topOf(el) - (list.clientHeight - el.offsetHeight) / 2;
     if (slide.current) list.scrollTo({ top: middle, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
@@ -857,9 +858,12 @@ const BannerList = ({ banners, today, selected, onSelect, t, scrollRef }: {
     {today.length > 0 && (
       <div className="mb-3 border-b border-white/10 pb-2">
         <StripHeading>{t.today}</StripHeading>
-        {today.map(({ year, banner: b }) => (
-          <BannerRow key={year} b={b} on={b.id === selected} onSelect={onSelect} badge={t.thisDay(year)} data-g={b.id} />
-        ))}
+        {/* each row's top margin is its badge's room (the badge stands 8 px above it) */}
+        <div className="flex flex-col pb-1">
+          {today.map(({ year, banner: b }) => (
+            <BannerRow key={year} b={b} on={b.id === selected} onSelect={onSelect} badge={t.thisDay(year)} data-g={b.id} />
+          ))}
+        </div>
       </div>
     )}
     {banners.length === 0 && <p className="px-1 py-6 text-center font-jp text-xs text-white/60">{t.empty}</p>}
@@ -886,13 +890,14 @@ function BannerRow({ b, on, onSelect, badge, "data-g": dataG }: { b: GachaBanner
       onClick={() => onSelect(b.id)}
       aria-current={on ? "true" : undefined}
       title={b.title}
-      className={`relative ${badge ? "mb-2.5 mt-2" : "mb-1.5"} block w-full rounded-[4px] transition duration-150 ${FOCUS} ${on ? "scale-[1.02] opacity-100" : "opacity-75 hover:opacity-100"}`}
+      className={`relative ${badge ? "mt-3 [container-type:inline-size]" : "mb-1.5"} block w-full rounded-[4px] transition duration-150 ${FOCUS} ${on ? "scale-[1.02] opacity-100" : "opacity-75 hover:opacity-100"}`}
     >
       {/* the game's banner (image_gacha_banner_<id>, 480×168), its frame drawn in */}
       <img src={assetUrl(bannerArt(b.id, !!b.select))} alt={b.title} loading="lazy" decoding="async" className="block w-full" style={{ aspectRatio: "480 / 168" }} />
-      {/* half over the banner's top edge, so it covers little of its art; in the button's name after the title */}
+      {/* half over the banner's top edge, so it covers little of its art; in the button's name after the title. The type
+          shrinks with a narrow strip's banner (down to 8 px), and past that the words are cut, never the banner's width */}
       {badge && (
-        <span className="pointer-events-none absolute -top-2 right-1 z-[2] flex h-4 items-center whitespace-nowrap rounded-full bg-gradient-to-r from-[#ff7433] to-[#fe5055] px-1.5 font-jp text-[10px] font-bold leading-none text-white shadow-[0_1px_2px_rgba(0,0,0,0.35)]">
+        <span className="pointer-events-none absolute -top-2 right-1 z-[2] block h-4 max-w-[calc(100%-0.5rem)] overflow-hidden text-ellipsis whitespace-nowrap rounded-full bg-gradient-to-r from-[#ff7433] to-[#fe5055] px-1.5 font-sans text-[clamp(8px,4.2cqw,10px)] font-medium leading-4 text-white shadow-[0_1px_2px_rgba(0,0,0,0.35)]">
           {badge}
         </span>
       )}
