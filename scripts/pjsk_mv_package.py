@@ -302,7 +302,8 @@ def overrides(m: dict, bundles: Path | None) -> list[dict]:
                        "position": [round(-c["fields"]["characterPosition"]["x"], 4), round(c["fields"]["characterPosition"]["y"], 4),
                                     round(c["fields"]["characterPosition"]["z"], 4)],
                        "hide": bool(c["fields"].get("hideCharacter"))}
-                      for c in t["clips"]],
+                      # (a clip whose asset isn't in the bundle has no playable: Unity skips it)
+                      for c in t["clips"] if c.get("fields")],
         })
     return out
 
@@ -466,7 +467,7 @@ def main() -> None:
                 m = json.loads((a.export / mv / "mv.json").read_text())
                 parts = characters(m, a.bundles)
                 missing = [c["clip"] for t in parts["tracks"] + parts["insertTracks"] for c in t["clips"]
-                           if c["clip"] not in (out["motions"] if t["kind"] == "motion" else out["faces"])]
+                           if c["clip"] not in (out["motions"] if c["clip"].startswith("motion_") else out["faces"])]
                 if missing:
                     raise ValueError(f"clips not packaged: {missing[:5]}")
                 out.update(parts)

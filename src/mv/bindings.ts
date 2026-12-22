@@ -44,8 +44,10 @@ export class MvBindings {
   readonly defaultKey: TrackKey[];
   /** for an insert copy of a character a main position already has: that position (it wears her costume), else null */
   readonly copyOf: (number | null)[];
-  /** the spans each model is drawn ([start, end), seconds), for loading a costume before it's needed */
+  /** the spans each model is drawn ([start, end), seconds) */
   readonly spans: [number, number][][];
+  /** the spans a position's costume is on screen: its own and its copies' (loading it before it's needed) */
+  readonly dressSpans: [number, number][][];
   private readonly overrides: NonNullable<MvJson["overrides"]>;
   /** from when the overrides hide a model that no clip shows: 0 for a formation's own model, else its first clip's start */
   private readonly hiddenFrom: number[];
@@ -67,18 +69,22 @@ export class MvBindings {
       if (o.formation < pos.length) this.hiddenFrom[o.formation] = 0;
       for (const c of o.clips) if (c.model < pos.length) this.hiddenFrom[c.model] = Math.min(this.hiddenFrom[c.model], c.start);
     }
-    this.copyOf = pos.map(() => null);
-    pos.forEach((p, i) => {
-      if (!p.insert) return;
-      const main = pos.findIndex((q, j) => j < i && q.id === p.id && this.copyOf[j] === null);
-      this.copyOf[i] = main >= 0 ? main : null;
-    });
     this.spans = pos.map((p, i) => {
       const own: [number, number][] = [];
       if (!p.loadInactive && this.hiddenFrom[i] > 0) own.push([0, this.hiddenFrom[i]]);
       for (const o of this.overrides) for (const c of o.clips) if (c.model === i && !c.hide) own.push([c.start, c.end]);
       return own.sort((a, b) => a[0] - b[0]);
     });
+    // a copy wears the costume of an earlier entry of her character that's cast itself (dances, isn't a copy)
+    this.copyOf = pos.map(() => null);
+    pos.forEach((p, i) => {
+      if (!p.insert) return;
+      const main = pos.findIndex((q, j) => j < i && q.id === p.id && this.copyOf[j] === null && this.dances(j));
+      this.copyOf[i] = main >= 0 ? main : null;
+    });
+    this.dressSpans = pos.map((_, i) => this.spans
+      .flatMap((own, j) => (j === i || this.copyOf[j] === i ? own : []))
+      .sort((a, b) => a[0] - b[0]));
   }
 
   /** Each model's track, place and visibility at t. */
@@ -110,9 +116,9 @@ export class MvBindings {
     return this.overrides.some((o) => o.clips.some((c) => c.model === i && !c.hide) && this.motionKeys.has(trackKey(o.track, o.insert)));
   }
 
-  /** The next span from t on in which model i is drawn ([start, end)), or null. */
+  /** The next span from t on in which position i's costume is on screen (on her or a copy: [start, end)), or null. */
   nextSpan(i: number, t: number): [number, number] | null {
-    return this.spans[i].find(([, b]) => b > t) ?? null;
+    return this.dressSpans[i].find(([, b]) => b > t) ?? null;
   }
 
   /** The model in formation slot f at t (the camera adjustment's targets go through it). */

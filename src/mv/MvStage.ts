@@ -80,6 +80,8 @@ interface Slot {
   pending: string | null;
   /** her costume's load, while it runs */
   loading: Promise<void> | null;
+  /** her costume didn't load: nothing to wait for */
+  failed?: boolean;
   /** bumped by every dress(): a load that finishes after a newer one started is dropped */
   token: number;
   performer: HasuPerformer | null;
@@ -154,8 +156,9 @@ export class MvStage implements PreviewSource {
   private states: ModelState[] = [];
   /** each Character track key's dance and face tracks (the female variant), the layers left out */
   private keyTracks = new Map<TrackKey, { motion: MvTrack | null; face: MvTrack | null }>();
-  /** the insert copies' clips, loaded after the first load's gate */
+  /** the insert copies' clips, loaded after the first load's gate, and any that didn't load (nothing to wait for) */
   private insertClips: Promise<unknown> = Promise.resolve();
+  private badClips = new Set<string>();
   private motions = new Map<string, MotionClip>();
   private faces = new Map<string, FaceClip>();
   private cameras = new Map<string, CameraClip>();
@@ -327,10 +330,13 @@ export class MvStage implements PreviewSource {
     return !!off?.some(([a, b]) => t >= a && t < b);
   }
 
-  /** Model s's state at t: this frame's (render), else worked out. */
+  /** Model s's state at t (every model's worked out once per time). */
   private stateOf(s: Slot, t: number): ModelState {
-    if (t === this.statesAt && this.states[s.position]) return this.states[s.position];
-    return this.bindings?.at(t)[s.position] ?? { key: trackKey(s.position, false), offset: null, visible: true, controlled: false };
+    if (this.bindings && t !== this.statesAt) {
+      this.states = this.bindings.at(t);
+      this.statesAt = t;
+    }
+    return this.states[s.position] ?? { key: trackKey(s.position, false), offset: null, visible: true, controlled: false };
   }
 
   private statesAt = NaN;
@@ -420,7 +426,10 @@ export class MvStage implements PreviewSource {
       const into = key.endsWith("_insert") ? later : clips;
       for (const c of motion?.clips ?? []) {
         const m = meta.motions[c.clip];
-        if (m && !this.motions.has(c.clip)) into.push(this.source.motion(c.clip, m.frames, m.fps).then((x) => this.motions.set(c.clip, x)));
+        if (m && !this.motions.has(c.clip)) {
+          const load = this.source.motion(c.clip, m.frames, m.fps).then((x) => this.motions.set(c.clip, x));
+          into.push(into === later ? load.catch(() => this.badClips.add(c.clip)) : load);
+        }
       }
       for (const c of face?.clips ?? []) {
         const f = meta.faces[c.clip];
@@ -666,16 +675,17 @@ export class MvStage implements PreviewSource {
       if (!st?.visible || st.key === null) return true;
       const main = s.copyOf !== null ? this.slots[s.copyOf] : s;
       if (!main.costume && !main.pending) return true;
-      if (s.pending || s.loading || main.loading || !s.performer) return false;
+      if (main.failed) return true;
+      if (s.pending || main.pending || s.loading || main.loading || !s.performer) return false;
       const motion = this.keyTracks.get(st.key)?.motion;
       const entry = motion ? activeClip(motion.clips, t) : null;
-      return !entry || this.motions.has(entry.clip);
+      return !entry || this.motions.has(entry.clip) || this.badClips.has(entry.clip);
     });
   }
 
   /** Dress everyone the MV draws within [from, to] and load the copies' clips (frame-by-frame renders, before stepping). */
   async whenDressed(from: number, to: number): Promise<void> {
-    const want = this.slots.filter((s) => s.pending && this.bindings?.spans[s.position].some(([a, b]) => a < to && b > from));
+    const want = this.slots.filter((s) => s.pending && this.bindings?.dressSpans[s.position].some(([a, b]) => a < to && b > from));
     await Promise.all([...want.map((s) => this.dressPending(s)), this.insertClips]);
     await Promise.all(this.slots.map((s) => s.loading));
   }
@@ -692,6 +702,7 @@ export class MvStage implements PreviewSource {
   private async dressNow(s: Slot, costume: string | null) {
     const token = ++s.token;
     s.costume = costume;
+    s.failed = false;
     this.undress(s);
     const copies = this.slots.filter((x) => x.copyOf === s.position);
     for (const c of copies) {
@@ -711,6 +722,7 @@ export class MvStage implements PreviewSource {
       this.onSlotChange(s.position, "ready");
     } catch (e) {
       if (s.token !== token) return;
+      s.failed = true;
       console.warn(`[mv] position ${s.position} (${costume}):`, e);
       this.onSlotChange(s.position, "error", String(e));
     }
@@ -775,13 +787,10 @@ export class MvStage implements PreviewSource {
 
   /** Pose the dancers, their props and cloth, and the camera, for song time t (render's first half). */
   private animate(t: number) {
-    if (this.bindings) {
-      this.states = this.bindings.at(t);
-      this.statesAt = t;
-      this.ensure(t);
-    }
-    for (const s of this.slots) if (s.performer) s.performer.model.visible = this.drawn(s, t);
+    this.ensure(t);
     const posed = this.slots.map((s) => this.pose(s, t));
+    // (one not posed now, her clip not loaded yet, isn't drawn: she'd stand at rest where she was)
+    for (const s of this.slots) if (s.performer) s.performer.model.visible = this.drawn(s, t) && posed[s.position];
     // the props, after the dancers (their held parts onto her hands), before her helper bones and cloth step (a guitar's
     // body is a collider for her tie and skirt)
     let propColliders: Map<number, ExternalCapsuleCollider[]> | null = null;
@@ -903,7 +912,8 @@ export class MvStage implements PreviewSource {
         const meta = await stage.source.meta();
         c.unit = meta.positions[0]?.id ?? null;
         c.costume = this.cutInCostume(c);
-        await stage.load([c.costume]);
+        await stage.load([c.costume], info.start);
+        await stage.whenDressed(info.start, info.start + info.duration);
         if (this.cutInScenes.get(info.index) === c) c.ready = true;
       } catch (e) {
         console.warn(`[mv] cut-in ${info.mv}:`, e);
@@ -914,7 +924,9 @@ export class MvStage implements PreviewSource {
   /** Who dances a cut-in: the position whose MV dancer is the cut-in's (same gameCharacterUnits id), else the first one cast. */
   private cutInCostume(c: CutInScene): string | null {
     const at = this.cutInPosition(c);
-    return (at >= 0 ? this.slots[at]?.costume : null) ?? this.slots.find((s) => s.costume)?.costume ?? null;
+    // (a cast costume not loaded yet, pending, counts: it's hers)
+    const worn = (s: Slot | undefined) => s?.costume ?? s?.pending ?? null;
+    return (at >= 0 ? worn(this.slots[at]) : null) ?? worn(this.slots.find((s) => worn(s))) ?? null;
   }
 
   /** The MV position whose dancer is the cut-in's (the same gameCharacterUnits id), or −1. */
