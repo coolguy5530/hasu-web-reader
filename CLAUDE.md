@@ -92,7 +92,7 @@ choreo viewer, `live.html`), the way the game showed them.
   stored gzipped (#302), so their MD5s are the gzip's: check those with `uv run scripts/gzip_live_chunks.py --only live/<id>
   --dry-run`, and `cp` chunk folders down, never `rsync` (it can't match them and fetches them all).
 - **One heavy thing at a time, and close what you open.** Every session shares this Mac's battery (2026-12-19: ~55 W
-  drawn on a 60 W charger, so it ran down and the CPU throttled). Headless Chrome runs take turns (`scripts/heavy_lock.mjs`;
+  drawn on a 60 W charger, so it ran down and the CPU throttled). Headless Chrome runs take turns, first come first served (`scripts/heavy_lock.mjs`;
   a new script that starts Chrome calls `holdHeavyLock()`), a hook refuses a second simulator, and when a check is done
   shut your simulator down and close VS Code browser tabs running a viewer. A launchd reaper (`scripts/reap_idle.sh`)
   stops orphaned headless Chrome and simulators unused for 2 h; simctl and idb calls mark one in use

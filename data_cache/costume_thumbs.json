@@ -3,7 +3,6 @@
  "inputs": {
   "code": {
    "scripts/costume_thumbs_driver.js": "e2929ea40997",
-   "scripts/heavy_lock.mjs": "25c96b58e2f2",
    "scripts/render_costume_thumbs.mjs": "1db929cb6f5b",
    "src/engine/castSwap/utjSpringBone.ts": "cf173fd6d927",
    "src/engine/cloth.ts": "4de4fdcedf46",
