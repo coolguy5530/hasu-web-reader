@@ -62,7 +62,6 @@ export interface Drawn {
   item: GiftItem | null;
 }
 
-/** A purchase of `count` cards: card i is slot i. */
 /** One card among the tier's cards that `keep` accepts, at their own odds relative to each other; null if none. */
 export function drawCardWhere(tier: GachaTier, keep: (series: number) => boolean, int: IntSource = cryptoInt): number | null {
   const cards = tier.cards.filter(([series]) => keep(series));

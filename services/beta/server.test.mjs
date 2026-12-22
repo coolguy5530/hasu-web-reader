@@ -310,3 +310,11 @@ assert.equal(huge.status, 413);
 
 server.close();
 console.log("beta server tests passed");
+
+// signed-out preview lookups only for the site's pages and share pages (no bucket read for a made-up path)
+{
+  const { previewable } = await import("./server.mjs");
+  for (const ok of ["site/gacha.html", "site/index.html", "site/card/1011501.html", "site/gacha/1050401.html"]) assert.equal(previewable(ok), true, ok);
+  for (const no of ["site/x123.html", "site/static/a.js", "site/card/../x.html", "site/card/12.html", "elsewhere/gacha.html"]) assert.equal(previewable(no), false, no);
+  console.log("preview paths ok");
+}

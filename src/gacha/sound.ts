@@ -209,12 +209,18 @@ class GachaSound {
       })
         .then((buf) => (buf ? buf : (loadFailed(path), null)))
         .catch(() => (loadFailed(path), null))
+        .then((buf) => {
+          // a failed download isn't kept: the next play or preload tries again (a phone's link drops for a moment)
+          if (!buf && this.bytes.get(path) === b) this.bytes.delete(path);
+          return buf;
+        })
         .finally(() => {
           if (!path.startsWith(BGM_PREFIX)) return;
           this.bgmSettled.add(path);
           if (this.wantBgm && path === bgmPath(this.wantBgm)) this.notify();
         });
       this.bytes.set(path, b);
+      this.bgmSettled.delete(path);
       // the BGM pill shows from the download's start (a response without a length reports progress only at its end)
       if (this.wantBgm && path === bgmPath(this.wantBgm)) this.notify();
     }
@@ -253,6 +259,11 @@ class GachaSound {
       // decodeAudioData detaches the bytes: decode a copy, so a failed decode can't spoil the cache
       d = this.fetchBytes(path).then((b) => (b ? ctx.decodeAudioData(b.slice(0)).catch(() => null) : null));
       this.decoded.set(path, d);
+      // nothing to play (the download or the decode failed): not kept, so the next play tries again
+      const mine = d;
+      void d.then((buf) => {
+        if (!buf && this.decoded.get(path) === mine) this.decoded.delete(path);
+      });
       if (path.startsWith(BGM_PREFIX)) {
         this.decoding.add(path);
         void d.finally(() => {

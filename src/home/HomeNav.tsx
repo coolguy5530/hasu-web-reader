@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type CSSProperties, type Keyb
 import { createPortal } from "react-dom";
 import { assetUrl } from "../remoteAssets";
 import { sharePath } from "../gacha/share";
-import { launchersOnThisDay, loadLaunchers } from "./gacha";
+import { launchersOnThisDay, loadLaunchers } from "../gacha/onThisDay";
 
 /**
  * The front page's navigation (beta, docs/ui.md "Navigation"): the sections switch the page below in place (`?tab=`), and
