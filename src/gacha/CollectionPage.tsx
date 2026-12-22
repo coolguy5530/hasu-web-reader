@@ -284,7 +284,13 @@ export default function CollectionPage({ embedded }: {
   const side = portrait ? Math.round(vw * 0.16) : px(259);
   const icon = portrait ? side - 16 : px(140);
   const winLeft = portrait ? side - 4 : px(241);
-  const gridInset = portrait ? { left: 12, right: 8, top: 10, bottom: 10 } : { left: px(85), right: px(37), top: px(40), bottom: px(40) };
+  // the window's bottom row (所持数, 絞り込み, the sort) tops out 172.5 up (絞り込み: 99 tall, centred 123 up). The game's grid
+  // scrolls under it, its 125 of padding clearing the last row; on a phone on its side, where that row is a third of the
+  // window, the grid stops above it instead, so no card is ever under it
+  const rowTop = px(123 - 49.5 + 99);
+  const gridInset = portrait
+    ? { left: 12, right: 8, top: 10, bottom: 10 }
+    : { left: px(85), right: px(37), top: px(40), bottom: sideways ? rowTop + 6 : px(40) };
   const gap = portrait ? (vw < 360 ? 6 : 8) : sideways ? 8 : px(14);
   const cellW = portrait ? Math.floor((vw - winLeft - gridInset.left - gridInset.right - 2 * gap) / 3) : sideways ? 90 : px(162);
   const cellH = cellW * (220 / 162);
@@ -463,8 +469,8 @@ export default function CollectionPage({ embedded }: {
                 gridTemplateColumns: portrait ? `repeat(3, ${cellW}px)` : `repeat(auto-fill, ${cellW}px)`,
                 columnGap: gap,
                 rowGap: portrait || sideways ? gap : px(10),
-                paddingTop: portrait ? 2 : px(60),
-                paddingBottom: portrait ? 4 : px(125),
+                paddingTop: portrait ? 2 : sideways ? 8 : px(60),
+                paddingBottom: portrait ? 4 : sideways ? 8 : px(125),
               }}
             >
               {cards &&

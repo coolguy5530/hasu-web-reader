@@ -154,7 +154,9 @@ docs/gacha.md "Saved on the device"), laid out as the game's own list of them.
 
   A phone held sideways (under 520 px tall, 2026-12-21, the user's pick "bigger cards") keeps the landscape scene, but
   with the cells 90 px wide and 8 apart instead of the scene's scale (which made them about 60 px at 844 × 390), and the
-  card window scrolling under them: five across at 844 × 390 and 932 × 430, four at 667 × 375.
+  card window scrolling: seven across at 844 × 390, eight at 932 × 430, five at 667 × 375. There the grid stops above
+  the window's bottom row (所持数, 絞り込み, the sort), which would otherwise cover most of a row, rather than scrolling
+  under it as the game's does (and as the wide screen keeps, its 125 units of padding clearing the last row).
 - **Member icons** (2026-12-21; until then the site's `MemberBadge`): the game's own, `CommonCharaIcon` as
   `TrainingCharaIconListCell.UpdateContent` (0x4213740) draws it: `UpdateIconMini` (0x4B15E78) → `UpdateIcon` (0x4B15924,
   `CharaIconType.Mini`), whose face is `CharactersRecord.GetIconFaceSdAddress` (0x4EBF9A8, `icon_face_sd_{0:0000}_{1:00}`
