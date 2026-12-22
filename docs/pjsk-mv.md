@@ -767,6 +767,26 @@ from the effect timeline bundle (`live_pv/timeline/<mv>/effect`), whose prefabs 
     Birth sub-emitter's bursts fire in its first cycle only, and a looping one's rate holds its curve's value at 0 (174
     links with a rate curve); a Death sub-emitter emits its first burst's count once (the data's 178 Death children
     have one burst at 0, as the player has them).
+  - *Render modes and alignments* (`BakeMesh` with a camera: the vertices Unity draws). A mesh particle's vertices are
+    its mesh + the pivot (x, y, −z), × its size, turned by its rotation, × the system's scale on those axes, then
+    turned by the alignment's frame: View the camera's rotation (1,581 systems, 124 MVs, had drawn in the system's
+    space), World none (701), Local the system's (the only one the player had), Facing looking from the camera at the
+    particle with the camera's up (16), Velocity looking along the world velocity with world up (39, About me). A
+    view billboard turns in the camera's frame by Euler (x, y, −z). A velocity-aligned billboard lies across its
+    world velocity, the frame's up being world Z, turned clockwise (6 systems, フューエル). Horizontal and vertical
+    billboards put their corners on a circle of radius size / 2 (so the quad is size / √2 a side), turned clockwise:
+    the player had turned horizontal ones the other way and drawn vertical ones √2 too big, unturned and facing the
+    camera's position (Unity faces its plane: the camera's right flattened onto the ground). Their pivot moves the quad
+    by size × (x cos(45° + θ), y sin(45° + θ)) on its own axes, unturned, and z × size along the normal (up for a
+    horizontal one, towards the camera for a vertical one): ももいろの鍵's 37 light pillars with pivot y 0.5 now stand on
+    the floor (38 vertical, 33 horizontal systems with a pivot). A stretched billboard (1,612 systems, drawn as view
+    billboards until now) has its head edge through the particle and its tail size · lengthScale + speed ·
+    velocityScale back along the velocity in 3D, size wide across the velocity's direction on screen, u running head
+    → tail; its pivot moves it x × size across and y × size · lengthScale along; rotation doesn't turn it. The
+    player takes each particle's velocity by evaluating it again 1/240 s earlier. Not played: the camera velocity
+    scale (44 systems at 2: the camera's own motion would have to be known), freeform stretching (not exported).
+  - *Sort mode* (174 systems; 96 youngest in front, the order the player writes them in anyway): by distance and by
+    depth draw back to front, oldest in front draws the youngest first.
 - **Not yet:** the effect timeline's own AnimationTrack (KILLER's `ground_EF` group plays `ani_eff_0474_gr` on a
   track as well as in its LiveEffectClip) and the modules above.
 
