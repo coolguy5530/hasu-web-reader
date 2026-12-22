@@ -20,7 +20,7 @@ import { applyHumanoidPose, type PosedRig } from "../live/humanoidPose";
 import { borrowCanvas, type PreviewSource } from "../live/costumePreview";
 import type { PreviewModel } from "../live/LiveStage";
 import { outfitOf } from "../live/wardrobe";
-import { clonePerformer, loadHasuPerformer, type HasuPerformer } from "./hasuPerformer";
+import { clonePerformer, loadHasuPerformer, type HasuPerformer, performerPreviewModel } from "./hasuPerformer";
 import { FaceDriver } from "./faceTransfer";
 import { applyMvCamera, CameraAdjustment } from "./mvCamera";
 import { loadMvEnvironment, setToonLightDirection, type MvEnvironment } from "./stage/MvEnvironment";
@@ -803,10 +803,7 @@ export class MvStage implements PreviewSource {
       console.warn(`[mv] preview ${costume}:`, e);
       return null;
     }
-    return {
-      model: p.model, face: p.faceJson, copyFaceBones: p.copyFaceBones, faceCostume: costume,
-      subBones: p.subBones, cutouts: p.cutouts, free: () => p.dispose(),
-    };
+    return performerPreviewModel(p, costume);
   }
 
   /** The costume each position wears now. */
