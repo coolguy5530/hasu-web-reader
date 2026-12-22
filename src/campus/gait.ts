@@ -30,8 +30,9 @@ export interface Gait {
 }
 
 /**
- * The stride cut out of a retargeted clip, its hips' travel taken out: forward (z) and across (x) lose their straight
- * line from the stride's start to its end, keeping the sway round it, so the loop closes; the hips' height is kept.
+ * The stride cut out of a retargeted clip, its hips' travel taken out: forward (z) and across (x) go back over where the
+ * motion began and lose their straight line from the stride's start to its end, keeping the sway round it, so the loop
+ * closes in place; the hips' height is kept.
  */
 export function makeGait(clips: THREE.AnimationClip[], spec: GaitSpec): Gait | null {
   const src = clips.find((c) => c.name === spec.clip);
@@ -58,12 +59,15 @@ export function makeGait(clips: THREE.AnimationClip[], spec: GaitSpec): Gait | n
     if (track.name.endsWith("_Hips.position")) {
       const first = values.slice(0, 3);
       speed = (end[2] - first[2]) / span;
+      // across and forward over where the motion began (its frame 0, where a standing motion has her hips too: the
+      // stride itself is metres out, 4.5 m into the walk), less the travel along the stride; up as it is
+      const origin = at(0);
       for (let i = 0; i < times.length - 1; i++) {
         const f = times[i] / span;
-        values[i * 3] -= (end[0] - first[0]) * f;
-        values[i * 3 + 2] -= (end[2] - first[2]) * f;
+        values[i * 3] += origin[0] - first[0] - (end[0] - first[0]) * f;
+        values[i * 3 + 2] += origin[2] - first[2] - (end[2] - first[2]) * f;
       }
-      values.push(...first);
+      values.push(values[0], values[1], values[2]);
     } else values.push(...values.slice(0, n));
     const Ctor = track.constructor as new (name: string, times: number[], values: number[]) => THREE.KeyframeTrack;
     tracks.push(new Ctor(track.name, times, values));

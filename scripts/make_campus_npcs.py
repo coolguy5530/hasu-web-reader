@@ -1,0 +1,190 @@
+#!/usr/bin/env python3
+"""The members met on the campus walk and what they say: public/data/campus/npcs.json (docs/campus.md).
+
+The campus is stage 38 (学校前2512), the venue of The Buds (fes-20251228), so the members you meet are the eight who
+performed it (its index.json members). Each part of the stage's campus that the story also goes to (ZONES: the gate,
+the road in front of the school building, the courtyard, the 2nd music hall, the gym) takes the story's places whose
+background notes or 3D sets name it (a turn's place is its visible 3D set numbered 100-299, else its 2D background).
+A member stands in the zone where she has the most lines alone, two at most to a zone, in the order of those counts;
+one with no lines in any zone isn't on the campus.
+
+What she says when you talk to her is the story's own: a "talk" is up to three of her lines in a row (alone, not
+"花帆＆さやか") in one part, at one of that zone's places, with no one else speaking between them, MIN_CHARS long at least; the 105th term's first
+(the term of The Buds), then the 104th, then the 103rd, each in the story's order, the first MAX_TALKS kept. Each line keeps its English where
+the reader has one (the reader's order: curated, Riimuda, Idol Story, Hasu-KO), its line number for the reader's
+`?line=` link, and the motion the story gives her on it (a char_motion in the line, else the one she's in).
+
+Where in a zone she stands is the campus walk's own (SPOTS, picked on the walkable floor of stage 38: a row in
+docs/data-not-from-the-dump.md); she stands in her most common standing motion at that zone's places (not seated,
+walking or running), else the story's 通常立ち.
+
+Usage: uv run scripts/make_campus_npcs.py
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from collections import Counter, defaultdict
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+DATA = ROOT / "public" / "data"
+STORE = Path.home() / "github" / "hasu-web-reader" / "public" / "assets"
+LIVE = "fes-20251228"
+EN_ORDER = ["en_curated", "en_riimuda", "en_idolst", "en_hasuko"]
+SET = re.compile(r"ppadv(1[0-9]{2}|2[0-9]{2})_")
+NOT_STANDING = re.compile(r"着座|歩|走|座る|寝")
+DEFAULT_IDLE = "mot_00_00010"  # 通常立ち, the story's most used motion
+
+# A zone: its stage 38 part (the scene's own node names), the story's places there (2D backgrounds by their notes, and
+# 3D sets), and the spots its members stand on (x, z in the live's stage space, facing in degrees about y, 0 = +z),
+# picked on the walkable floor (a 1 m flood fill from the gate, 2026-12-22).
+ZONES = [
+    {
+        "id": "gate", "ja": "正門前", "en": "Main gate", "part": "seimon_road, seimon_gate",
+        "bgs": ["story_bg_image_200", "story_bg_image_002", "story_bg_image_160"],
+        "sets": ["ppadv164_schoolgate_spring", "ppadv165_schoolgate_normal", "ppadv166_schoolgate_snow_night",
+                 "ppadv167_schoolgate_event_10512"],
+        "spots": [(6.0, 46.0, 200), (-6.0, 42.0, 160)],
+    },
+    {
+        "id": "front", "ja": "校舎前", "en": "In front of the school", "part": "Ground_main",
+        "bgs": ["story_bg_image_522"], "sets": [],
+        "spots": [(14.0, 12.0, 220), (-14.0, 12.0, 140)],
+    },
+    {
+        "id": "courtyard", "ja": "中庭", "en": "Courtyard", "part": "Ground_main_nakaniwa",
+        "bgs": ["story_bg_image_104", "story_bg_image_103", "story_bg_image_107", "story_bg_image_502"],
+        "sets": ["ppadv139_courtyard", "ppadv153_courtyard_evening", "ppadv154_courtyard_night", "ppadv157_courtyard_snow"],
+        "spots": [(-37.0, 25.0, 90), (-35.0, 28.0, 250)],
+    },
+    {
+        "id": "hall2", "ja": "第二音楽堂前", "en": "2nd music hall", "part": "07_dainiongakudou",
+        "bgs": ["story_bg_image_264"], "sets": [],
+        "spots": [(112.0, 20.0, 270), (112.0, 24.0, 250)],
+    },
+    {
+        "id": "gym", "ja": "体育館前", "en": "Gym", "part": "04_taikukan",
+        "bgs": ["story_bg_image_005"], "sets": [],
+        "spots": [(-90.0, 10.0, 90), (-90.0, 14.0, 110)],
+    },
+]
+MAX_PER_ZONE = 2
+MAX_LINES = 3
+# talks kept per member (the first, by term): enough to come back to, small enough for a phone (about 30 kB in all)
+MAX_TALKS = 20
+# a talk shorter than this in all (Japanese characters, less dots and marks) says too little alone ("……え？")
+MIN_CHARS = 12
+MARKS = re.compile(r"[\s…・。、！？!?♪「」『』（）()ー〜~]")
+
+
+def term_rank(slug: str) -> int:
+    """105th term first (The Buds' term), then 104th, 103rd; anything else last."""
+    m = re.match(r"(\d{3})-", slug)
+    return {"105": 0, "104": 1, "103": 2}.get(m.group(1) if m else "", 3)
+
+
+def main():
+    live = json.loads((STORE / "live" / LIVE / "index.json").read_text(encoding="utf-8"))
+    roster = [(m["characterId"], m["name"]) for m in live["members"]]
+    motions = {m["id"]: m.get("description", "") for m in json.loads((STORE / "3d" / "metadata" / "motions.json").read_text(encoding="utf-8"))}
+    zone_of_place = {}
+    for z in ZONES:
+        for p in z["bgs"] + z["sets"]:
+            zone_of_place[p] = z["id"]
+    index = json.loads((DATA / "story_index.json").read_text(encoding="utf-8"))
+    parts: list[tuple[str, str]] = []
+    for series in index["series"]:
+        for part in series["parts"]:
+            parts.append((part["slug"], f"{series['yearText']} {series['monthText']} · {part['label']}"))
+
+    # every member's talks per zone, and her standing motions there
+    talks: dict[tuple[int, str], list[dict]] = defaultdict(list)
+    lines_in: Counter = Counter()
+    idles: dict[tuple[int, str], Counter] = defaultdict(Counter)
+    names_ja: dict[int, Counter] = defaultdict(Counter)
+    cids = {cid for cid, _ in roster}
+    for pi, (slug, _) in enumerate(parts):
+        path = DATA / "scenarios" / f"{slug}.json"
+        if not path.exists():
+            continue
+        run: dict | None = None
+        for turn in json.loads(path.read_text(encoding="utf-8"))["turns"]:
+            sb = turn.get("stateBefore") or {}
+            sets = [v["id"] for v in (sb.get("props") or {}).values() if v.get("visible") and SET.match(v["id"])]
+            place = sets[0] if sets else (sb.get("background") or {}).get("bgId")
+            zone = zone_of_place.get(place or "")
+            cid = turn.get("characterId")
+            text = (turn.get("textJp") or "").strip()
+            if turn.get("type") != "dialogue" or not text:
+                continue
+            if not zone or cid not in cids:
+                run = None  # someone else speaks (or it's elsewhere): a talk ends
+                continue
+            name = turn.get("speakerJp")
+            names_ja[cid][name] += 1
+            char = (sb.get("characters") or {}).get(name) or {}
+            motion = next((e["motionId"] for e in turn.get("intraEvents") or []
+                           if e.get("type") == "char_motion" and e.get("character") == name and e.get("motionId")), None)
+            standing = char.get("motionId")
+            if standing and not NOT_STANDING.search(motions.get(standing, "")):
+                idles[(cid, zone)][standing] += 1
+            tr = turn.get("translations") or {}
+            en = next((tr[k]["text"].strip() for k in EN_ORDER if tr.get(k, {}).get("text")), None)
+            line = [text, en, motion or standing]
+            lines_in[(cid, zone)] += 1
+            if not MARKS.sub("", text):
+                continue  # only dots or marks ("……。"): nothing to read alone, though the talk goes on past it
+            if run and run["cid"] == cid and run["zone"] == zone and len(run["lines"]) < MAX_LINES:
+                run["lines"].append(line)
+                continue
+            run = {"cid": cid, "zone": zone, "part": pi, "line": turn["lineNumber"], "lines": [line]}
+            talks[(cid, zone)].append(run)
+
+    # members to zones: the largest counts first, two at most to a zone
+    placed: dict[int, str] = {}
+    per_zone: Counter = Counter()
+    for (cid, zone), n in lines_in.most_common():
+        if cid in placed or per_zone[zone] >= MAX_PER_ZONE:
+            continue
+        placed[cid] = zone
+        per_zone[zone] += 1
+    used_parts: dict[int, int] = {}
+    npcs = []
+    seats: Counter = Counter()
+    for cid, name in roster:
+        zone = placed.get(cid)
+        if not zone:
+            print(f"{name}: no lines at any campus place, not on the campus")
+            continue
+        z = next(x for x in ZONES if x["id"] == zone)
+        x, zz, yaw = z["spots"][seats[zone]]
+        seats[zone] += 1
+        mine = [t for t in talks[(cid, zone)] if len(MARKS.sub("", "".join(l[0] for l in t["lines"]))) >= MIN_CHARS]
+        mine = sorted(mine, key=lambda t: (term_rank(parts[t["part"]][0]), t["part"], t["line"]))
+        out_talks = []
+        for t in mine[:MAX_TALKS]:
+            p = used_parts.setdefault(t["part"], len(used_parts))
+            out_talks.append({"p": p, "l": t["line"], "lines": t["lines"]})
+        idle = (idles[(cid, zone)].most_common(1) or [(DEFAULT_IDLE, 0)])[0][0]
+        npcs.append({"cid": cid, "name": name, "ja": names_ja[cid].most_common(1)[0][0], "zone": zone, "at": [x, zz], "yaw": yaw, "idle": idle, "talks": out_talks})
+        print(f"{name}: {z['en']} ({lines_in[(cid, zone)]} lines, {len(out_talks)} talks), standing in {idle} {motions.get(idle, '')}")
+    part_list = [None] * len(used_parts)
+    for pi, i in used_parts.items():
+        part_list[i] = list(parts[pi])
+    out = {
+        "live": LIVE,
+        "zones": [{k: z[k] for k in ("id", "ja", "en")} for z in ZONES],
+        "parts": part_list,
+        "npcs": npcs,
+    }
+    dest = DATA / "campus"
+    dest.mkdir(exist_ok=True)
+    path = dest / "npcs.json"
+    path.write_text(json.dumps(out, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    print(f"{path.relative_to(ROOT)}: {len(npcs)} members, {sum(len(n['talks']) for n in npcs)} talks, {path.stat().st_size / 1e3:.0f} kB")
+
+
+if __name__ == "__main__":
+    main()
