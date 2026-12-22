@@ -88,7 +88,8 @@ interface StageJson {
   }[];
   controllers?: ControllerDef[];
   roots?: Record<string, Record<string, string>>;
-  components?: { node: string; class: string; parameters?: { parentNodeName?: string } }[];
+  /** the CopyTransforms (export_pjsk_mv_stage.py's components; stages exported before 2026-12-22 lack them) */
+  components?: { node: string; class: string; enabled?: boolean; parameters?: { parentNodeName?: string } }[];
 }
 
 /** The animatable state of one renderer's material: its colours, floats and texture transforms. */
@@ -99,6 +100,8 @@ interface MaterialState {
   colors: Record<string, number[]>;
   floats: Record<string, number>;
   st: Record<string, { scale: number[]; offset: number[] }>;
+  /** the properties a clip sets this frame (`_Brightness`, `_SubTex_ST`, …): over what a component writes into the material */
+  animated: Set<string>;
 }
 
 const baseState = (def: MaterialDef): MaterialState => ({
@@ -107,6 +110,7 @@ const baseState = (def: MaterialDef): MaterialState => ({
   st: Object.fromEntries(
     Object.entries(def.textures ?? {}).map(([k, v]) => [k, { scale: [...(v.scale ?? [1, 1])], offset: [...(v.offset ?? [0, 0])] }]),
   ),
+  animated: new Set(),
 });
 
 /**
@@ -115,7 +119,7 @@ const baseState = (def: MaterialDef): MaterialState => ({
  */
 function drawnColor(def: MaterialDef, state: MaterialState): number[] {
   if (!USES_COLOR.has(def.shader)) return [1, 1, 1, 1];
-  const c = state.colors._Color ?? def.color ?? [1, 1, 1, 1];
+  const c = state.colors._Color ?? state.colors._BaseColor ?? def.color ?? [1, 1, 1, 1];
   return [c[0], c[1], c[2], c[3] ?? 1];
 }
 
@@ -125,7 +129,7 @@ const USES_COLOR = new Set(
     "Brightness/Billboard-Add", "Brightness/Billboard-Transparent", "Brightness/RimDark-Transparent", "Brightness/Transparent",
     "CameraProp/DefaultTransparentAdd", "CameraProp/Transparent", "CameraProp/TransparentPure", "Default/Soft-Transparent",
     "Default/Transparent", "Particle/ColorMap-Transparent", "Particle/Uber-Transparent", "Specular/Transparent",
-  ].map((s) => `Sekai/Live/${s}`),
+  ].map((s) => `Sekai/Live/${s}`).concat(["Universal Render Pipeline/Lit"]), // (URP Lit's _BaseColor: its albedo; no URP light here)
 );
 /**
  * The stage shaders that ignore the mesh's vertex colour; and the character shaders (a prop's, Character/Toon:
@@ -238,6 +242,7 @@ function applyChannel(state: MaterialState, property: string, value: number) {
   const m = /^material\.([^.]+)(?:\.([xyzwrgba]))?$/.exec(property);
   if (!m) return;
   const [, key, channel] = m;
+  state.animated.add(key);
   if (!channel) {
     state.floats[key] = value;
     return;
@@ -352,7 +357,26 @@ const CAUSTIC_FRAGMENT = `if (sekaiBright < 0.5) {
   outgoingLight += add * fade * fade * (3.0 - 2.0 * fade);
 }`;
 
-function stageMaterial(def: MaterialDef, caustics = false, planar = false): THREE.MeshBasicMaterial {
+/**
+ * The UV rotation of the LightMap and Default/Transparent programs: the main texture's uv (after _ST) turned by
+ * _RotateTheta degrees about (_RotateOffset, _RotateOffset), in Unity's uv (v up; a WebP's map uv runs v down).
+ */
+const ROTATE_GLSL = `uniform vec2 sekaiRotate;
+vec2 sekaiRotated(vec2 uv) {
+#ifndef SEKAI_ROWS_UP
+  uv.y = 1.0 - uv.y;
+#endif
+  float c = cos(sekaiRotate.x), s = sin(sekaiRotate.x);
+  vec2 d = uv - sekaiRotate.y;
+  uv = vec2(dot(d, vec2(c, s)), dot(d, vec2(-s, c))) + sekaiRotate.y;
+#ifndef SEKAI_ROWS_UP
+  uv.y = 1.0 - uv.y;
+#endif
+  return uv;
+}
+`;
+
+function stageMaterial(def: MaterialDef, caustics = false, planar = false, rotating = false): THREE.MeshBasicMaterial {
   const color = drawnColor(def, baseState(def));
   const src = def.blend?.src !== undefined ? BLEND[def.blend.src] : null;
   const dst = def.blend?.dst !== undefined ? BLEND[def.blend.dst] : null;
@@ -417,9 +441,23 @@ function stageMaterial(def: MaterialDef, caustics = false, planar = false): THRE
   // texture we don't draw yet
   const reflective = /\/Stage\/LightMap-Reflection$/.test(def.shader) ? (planar ? "planar" : "alpha") : null;
   const fog = fogKind(def.shader, def.keywords);
+  // (the UV rotation where the material turns, or a clip turns one in this stage)
+  const rotate = "_RotateTheta" in (def.floats ?? {}) && (rotating || !!def.floats?._RotateTheta);
+  if (rotate) m.userData.rotate = { value: new THREE.Vector2(((def.floats?._RotateTheta ?? 0) * Math.PI) / 180, def.floats?._RotateOffset ?? 0) };
   // Brightness/Add's program premultiplies its texture's alpha (as the effects' copy of it, MvEffects): a light shaft's
   // texture is its colour everywhere and the shaft in its alpha (0344's tex_BG_A_stage_03), a solid panel without it
   const premultiply = /\/Brightness\/Add$/.test(def.shader);
+  // CameraProp/Transparent: rgba × its alpha (texture × _Color, then × .w)
+  const alphaSquared = /\/CameraProp\/Transparent$/.test(def.shader);
+  // Stage/LightMap-Emission: + (1 − saturate((light × all-light − _LightIntensityMin) / (max − min))) × _EmissionTex on the
+  // main uv, after the light: windows and signs that glow as the lights go down (17 materials, 6 MVs)
+  const emissive = /\/Stage\/LightMap-Emission$/.test(def.shader) && !!def.textures?._EmissionTex;
+  if (emissive) {
+    m.userData.emission = {
+      emissionMap: { value: null as THREE.Texture | null },
+      emissionRange: { value: new THREE.Vector2(def.floats?._LightIntensityMin ?? 0, def.floats?._LightIntensityMax ?? 1) },
+    };
+  }
   if (premultiply && !custom) {
     // the premultiplied colour adds One / One (three's AdditiveBlending would weigh it by alpha again)
     m.blending = THREE.CustomBlending;
@@ -450,6 +488,32 @@ function stageMaterial(def: MaterialDef, caustics = false, planar = false): THRE
     // the caustics onto the lit colour (the program adds them after its light and fog; not into the bloom target)
     if (caustic) shader.fragmentShader = shader.fragmentShader.replace("if (sekaiBright > 0.5)", `${CAUSTIC_FRAGMENT}\nif (sekaiBright > 0.5)`);
     if (premultiply) shader.fragmentShader = shader.fragmentShader.replace("#include <map_fragment>", "#include <map_fragment>\ndiffuseColor.rgb *= diffuseColor.a;");
+    if (alphaSquared) shader.fragmentShader = shader.fragmentShader.replace("#include <map_fragment>", "#include <map_fragment>\ndiffuseColor *= diffuseColor.a;");
+    if (emissive) {
+      Object.assign(shader.uniforms, this.userData.emission);
+      shader.fragmentShader = shader.fragmentShader
+        .replace("void main() {", "uniform sampler2D emissionMap;\nuniform vec2 emissionRange;\nvoid main() {")
+        .replace(
+          "if (sekaiBright > 0.5)",
+          `{
+            float dim = 1.0 - clamp((sekaiLight * sekaiAll - emissionRange.x) / (emissionRange.y - emissionRange.x), 0.0, 1.0);
+            #ifdef USE_MAP
+            vec4 emission = texture2D(emissionMap, vMapUv);
+            #else
+            vec4 emission = vec4(0.0);
+            #endif
+            outgoingLight += dim * emission.rgb;
+            diffuseColor.a += dim * emission.a;
+          }
+          if (sekaiBright > 0.5)`,
+        );
+    }
+    if (rotate) {
+      shader.uniforms.sekaiRotate = this.userData.rotate;
+      shader.fragmentShader = shader.fragmentShader
+        .replace("void main() {", `${(this as THREE.MeshBasicMaterial).map?.userData.unityRows ? "#define SEKAI_ROWS_UP\n" : ""}${ROTATE_GLSL}void main() {`)
+        .replace("#include <map_fragment>", "#ifdef USE_MAP\nvec2 sekaiRotUv = sekaiRotated(vMapUv);\n#define vMapUv sekaiRotUv\n#endif\n#include <map_fragment>\n#undef vMapUv");
+    }
     if (reflective) {
       shader.fragmentShader = shader.fragmentShader.replace(
         "#include <alphamap_fragment>",
@@ -477,7 +541,7 @@ function stageMaterial(def: MaterialDef, caustics = false, planar = false): THRE
         );
     }
   };
-  m.customProgramCacheKey = () => `pjsk-stage-gamma-${kind}-fog${fog}-bright${+bs.intensity}${+bs.half}${billboard ? `-bb-${billboard}-${bbDefines}` : ""}${rim ? `-rim-${rim}-${rimDefines}` : ""}${caustic ? "-caustics" : ""}${premultiply ? "-premultiply" : ""}${reflective ? `-floor-${reflective}` : ""}`;
+  m.customProgramCacheKey = () => `pjsk-stage-gamma-${kind}-fog${fog}-bright${+bs.intensity}${+bs.half}${billboard ? `-bb-${billboard}-${bbDefines}` : ""}${rim ? `-rim-${rim}-${rimDefines}` : ""}${caustic ? "-caustics" : ""}${premultiply ? "-premultiply" : ""}${reflective ? `-floor-${reflective}` : ""}${rotate ? `-rotate${m.map?.userData.unityRows ? "-up" : ""}` : ""}${alphaSquared ? "-alpha2" : ""}${emissive ? "-emission" : ""}`;
   return m;
 }
 
@@ -534,6 +598,8 @@ export interface MvEnvironment {
    * before)
    */
   decoration: THREE.Object3D | null;
+  /** The nodes that copy the sub camera's pose (CopyTransform of subCam), once it's posed for the frame (after update). */
+  followSubCamera(camera: THREE.Camera): void;
   /** Put the sub camera's frame (a render target's texture, `aspect` its width / height) on those monitors. */
   setSubFeed(texture: THREE.Texture | null, aspect?: number): void;
   /** whether a monitor shows the sub camera now and is on screen (ask after update): only then is the feed drawn */
@@ -617,23 +683,24 @@ interface MonitorControls {
  * `_SubTex` dot screen (second UV set, its _ST) multiplied in, fading towards none with the distance (×.05, at most
  * .75); (picture − base) × brightness + base; after the glow, a fade to the fade colour.
  */
-function monitorShader(mat: THREE.MeshBasicMaterial, uniforms: Record<string, THREE.IUniform>, dots: boolean) {
+function monitorShader(mat: THREE.MeshBasicMaterial, uniforms: Record<string, THREE.IUniform>, dots: boolean, bg = false) {
   const stage = mat.onBeforeCompile;
   mat.onBeforeCompile = function (this: THREE.Material, shader, renderer) {
     stage.call(this, shader, renderer);
     Object.assign(shader.uniforms, uniforms);
     shader.vertexShader = shader.vertexShader
-      .replace("void main() {", `${dots ? "attribute vec2 monitorUv;\nuniform mat3 monitorDotMatrix;\nvarying vec2 vMonitorDotUv;\n" : ""}varying float vMonitorDepth;\nvoid main() {`)
-      .replace("#include <project_vertex>", `#include <project_vertex>\nvMonitorDepth = gl_Position.z;${dots ? "\nvMonitorDotUv = (monitorDotMatrix * vec3(monitorUv, 1.0)).xy;" : ""}`);
+      .replace("void main() {", `${dots ? "attribute vec2 monitorUv;\nuniform mat3 monitorDotMatrix;\nvarying vec2 vMonitorDotUv;\n" : ""}${bg ? "attribute vec2 monitorBgUv;\nuniform mat3 monitorBgMatrix;\nvarying vec2 vMonitorBgUv;\n" : ""}varying float vMonitorDepth;\nvoid main() {`)
+      .replace("#include <project_vertex>", `#include <project_vertex>\nvMonitorDepth = gl_Position.z;${dots ? "\nvMonitorDotUv = (monitorDotMatrix * vec3(monitorUv, 1.0)).xy;" : ""}${bg ? "\nvMonitorBgUv = (monitorBgMatrix * vec3(monitorBgUv, 1.0)).xy;" : ""}`);
     shader.fragmentShader = shader.fragmentShader
-      .replace("void main() {", `${dots ? "uniform sampler2D monitorDots;\nvarying vec2 vMonitorDotUv;\n" : ""}uniform vec3 monitorBase, monitorFadeColor;\nuniform float monitorBrightness, monitorFade;\nvarying float vMonitorDepth;\nvoid main() {`)
+      .replace("void main() {", `${dots ? "uniform sampler2D monitorDots;\nvarying vec2 vMonitorDotUv;\n" : ""}${bg ? "uniform sampler2D monitorBg;\nvarying vec2 vMonitorBgUv;\n" : ""}uniform vec3 monitorBase, monitorFadeColor;\nuniform float monitorBrightness, monitorFade;\nvarying float vMonitorDepth;\nvoid main() {`)
       .replace("#include <map_fragment>", `#include <map_fragment>
+        ${bg ? "#ifdef USE_MAP\ndiffuseColor.rgb = mix(texture2D(monitorBg, vMonitorBgUv).rgb, diffuseColor.rgb, sampledDiffuseColor.a);\n#endif" : ""}
         ${dots ? "diffuseColor.rgb *= mix(texture2D(monitorDots, vMonitorDotUv).rgb, vec3(1.0), min(max((vMonitorDepth + .01) / 1000.01 * 1000.0, 0.0) * .05, .75));" : ""}
         diffuseColor.rgb = mix(monitorBase, diffuseColor.rgb, monitorBrightness);`)
       .replace("if (sekaiBright > 0.5)", "outgoingLight = mix(outgoingLight, monitorFadeColor, clamp(monitorFade, 0.0, 1.0));\nif (sekaiBright > 0.5)");
   };
   const key = mat.customProgramCacheKey();
-  mat.customProgramCacheKey = () => `${key}-monitor${dots ? "-dots" : ""}`;
+  mat.customProgramCacheKey = () => `${key}-monitor${dots ? "-dots" : ""}${bg ? "-bg" : ""}`;
   mat.needsUpdate = true;
 }
 
@@ -686,6 +753,8 @@ export async function loadMvEnvironment(base: string, signal?: AbortSignal): Pro
   // the water caustics (its flipbook: Unity rows, as TextureLoader's flipY gives)
   const wc = data.waterCaustics;
   const planarReflection = !!data.stageInfo?.enablePlanarReflection;
+  // a clip turns a texture somewhere in this stage (おどりゃんせ's LightMap, −2.5° to 500°)
+  const rotatingStage = (data.tracks ?? []).some((tr) => tr.property.startsWith("material._RotateTheta"));
   const causticsLoad = wc?.enabled && wc.texture?.uri && wc.defaults
     ? texLoader.loadAsync(`${base}/${wc.texture.uri}`).then((tex) => {
         tex.colorSpace = THREE.NoColorSpace;
@@ -718,9 +787,9 @@ export async function loadMvEnvironment(base: string, signal?: AbortSignal): Pro
   const materials = new Map<string, THREE.MeshBasicMaterial>();
   await Promise.all(
     Object.entries(data.materials).map(async ([key, def]) => {
-      const m = stageMaterial(def, !!causticsLoad, planarReflection);
+      const m = stageMaterial(def, !!causticsLoad, planarReflection, rotatingStage);
       materials.set(key, m);
-      const slots: [string, "map" | "lightMap" | "alphaMap", number][] = [["_MainTex", "map", 0], ["_LightMapTex", "lightMap", 1]];
+      const slots: [string, "map" | "lightMap" | "alphaMap", number][] = [[def.textures?._MainTex || !def.textures?._BaseMap ? "_MainTex" : "_BaseMap", "map", 0], ["_LightMapTex", "lightMap", 1]];
       // a reflective floor's see-through mask (Stage/LightMap-Reflection: _SubTex.a on the third UV set, its own _ST)
       if (/\/Stage\/LightMap-Reflection$/.test(def.shader) && !planarReflection) slots.push(["_SubTex", "alphaMap", 2]);
       // the ColorMap shaders multiply in _ColorTex (second UV set, its own _ST): a colour strip whose scroll picks
@@ -742,6 +811,11 @@ export async function loadMvEnvironment(base: string, signal?: AbortSignal): Pro
           m.needsUpdate = true;
         }),
       );
+      if (m.userData.emission && def.textures?._EmissionTex?.uri) {
+        // (on the main uv: the program samples it with _MainTex's coordinates)
+        const spec = { ...def.textures._EmissionTex, uri: def.textures._EmissionTex.uri, scale: def.textures._MainTex?.scale, offset: def.textures._MainTex?.offset };
+        m.userData.emission.emissionMap.value = await loadStageTexture(spec, 0).catch(() => null);
+      }
       if (def.renderQueue !== undefined) m.userData.renderQueue = def.renderQueue;
     }),
   );
@@ -852,7 +926,7 @@ export async function loadMvEnvironment(base: string, signal?: AbortSignal): Pro
       (Array.isArray(m.material) ? m.material : [m.material]).some((x) => USES_COLOR.has((x.userData.def as MaterialDef | undefined)?.shader ?? "")));
     if (readsColor) ownMaterials(id);
   }
-  const TEX_SLOT: Record<string, "map" | "lightMap"> = { _MainTex: "map", _LightMapTex: "lightMap", _ColorTex: "lightMap" };
+  const TEX_SLOT: Record<string, "map" | "lightMap" | "alphaMap"> = { _MainTex: "map", _LightMapTex: "lightMap", _ColorTex: "lightMap", _SubTex: "alphaMap" };
   const writeMaterial = ({ mat, def, state }: { mat: THREE.MeshBasicMaterial; def: MaterialDef; state: MaterialState }) => {
     const c = drawnColor(def, state);
     mat.color.setRGB(c[0], c[1], c[2], THREE.LinearSRGBColorSpace);
@@ -866,6 +940,12 @@ export async function loadMvEnvironment(base: string, signal?: AbortSignal): Pro
       const tex = mat[slot];
       const st = state.st[key];
       if (tex && st) applyTransform(tex, st);
+    }
+    if (mat.userData.emission) {
+      mat.userData.emission.emissionRange.value.set(state.floats._LightIntensityMin ?? 0, state.floats._LightIntensityMax ?? 1);
+    }
+    if (mat.userData.rotate) {
+      mat.userData.rotate.value.set(((state.floats._RotateTheta ?? 0) * Math.PI) / 180, state.floats._RotateOffset ?? 0);
     }
   };
 
@@ -887,11 +967,32 @@ export async function loadMvEnvironment(base: string, signal?: AbortSignal): Pro
     states.get(String(decorationId))!.rest.p.copy(decoration.position);
     states.get(String(decorationId))!.rest.s.copy(decoration.scale);
   }
-  const cameraCopies = (data.components ?? [])
-    .filter((c) => c.class === "CopyTransform" && c.parameters?.parentNodeName === "mainCam")
-    .map((c) => states.get(String(c.node))?.node)
-    .filter((n): n is THREE.Object3D => !!n);
+  // CopyTransform (its LateUpdate: the node at the world position and rotation of the GameObject named parentNodeName,
+  // GameObject.Find): the rigs' mainCam / subCam, or a stage node (ChessBG); off while its enabled track says so
+  const copyEnabled = new Map(groupTracks(data.tracks).filter((g) => g[0].property === "CopyTransform.enabled").map((g) => [String(g[0].target), g]));
+  const copies = (data.components ?? [])
+    .filter((c) => c.class === "CopyTransform" && c.parameters?.parentNodeName)
+    .map((c) => ({ node: states.get(String(c.node))?.node, target: c.parameters!.parentNodeName!, on: c.enabled !== false, track: copyEnabled.get(String(c.node)) }))
+    .filter((c): c is { node: THREE.Object3D; target: string; on: boolean; track: Track[] | undefined } => !!c.node);
+  const copyOn = (c: (typeof copies)[number], t: number) => {
+    const r = c.track && sampleGroup(c.track, t);
+    return r && typeof r.value === "number" ? animatedBool(blend(+c.on, r.value, r.weight) as number) : c.on;
+  };
+  let copiesNow: typeof copies = [];
+  /** a node at the world pose `world` (its scale kept) */
+  const putAt = (n: THREE.Object3D, world: THREE.Matrix4) => {
+    keepScale.copy(n.scale);
+    m4.copy(n.parent!.matrixWorld).invert().multiply(world).decompose(n.position, n.quaternion, n.scale);
+    n.scale.copy(keepScale);
+  };
+  /** a camera's world pose as Unity's camera node (three's looks down −z, Unity's down +z) */
+  const cameraWorld = (camera: THREE.Camera, out: THREE.Matrix4) => {
+    camera.getWorldQuaternion(camQ).multiply(Y180);
+    camera.getWorldPosition(camP);
+    return out.compose(camP, camQ, one);
+  };
   const Y180 = new THREE.Quaternion(0, 1, 0, 0);
+  const copyWorld = new THREE.Matrix4();
   const camWorld = new THREE.Matrix4();
   const camQ = new THREE.Quaternion();
   const camP = new THREE.Vector3();
@@ -1009,7 +1110,11 @@ export async function loadMvEnvironment(base: string, signal?: AbortSignal): Pro
       const mats = await Promise.all(
         list.map(async (a) => {
           const dots = await dotsOf(a.def);
+          // _MANY_CHARACTER: the picture over _BgTex by its alpha (third uv set, _BgTex_ST; 1000年生きている's monitors)
+          const bgSpec = a.def.keywords?.includes("_MANY_CHARACTER") ? a.def.textures?._BgTex : undefined;
+          const bg = bgSpec?.uri ? await loadStageTexture({ ...bgSpec, uri: bgSpec.uri }).catch(() => null) : null;
           const u: Record<string, THREE.IUniform> = {
+            monitorBg: { value: bg }, monitorBgMatrix: { value: new THREE.Matrix3() },
             monitorDots: { value: dots }, monitorDotMatrix: { value: new THREE.Matrix3() }, monitorBase: { value: new THREE.Vector3() },
             monitorBrightness: { value: 1 }, monitorFade: { value: 0 }, monitorFadeColor: { value: new THREE.Vector3(1, 1, 1) },
           };
@@ -1021,7 +1126,15 @@ export async function loadMvEnvironment(base: string, signal?: AbortSignal): Pro
               if (!g.getAttribute("monitorUv")) g.setAttribute("monitorUv", g.getAttribute("uv1") ?? g.getAttribute("uv"));
             }
           }
-          monitorShader(a.mat, u, !!dots);
+          if (bg) {
+            bg.updateMatrix();
+            u.monitorBgMatrix.value.copy(bg.matrix);
+            for (const mesh of state.meshes) {
+              const g = mesh.geometry;
+              if (!g.getAttribute("monitorBgUv")) g.setAttribute("monitorBgUv", g.getAttribute("uv2") ?? g.getAttribute("uv"));
+            }
+          }
+          monitorShader(a.mat, u, !!dots, !!bg);
           return { a, sheet: a.mat.map, u };
         }),
       );
@@ -1124,6 +1237,13 @@ export async function loadMvEnvironment(base: string, signal?: AbortSignal): Pro
     items: data.items ?? null,
     cameraAdjustment: data.cameraAdjustment ?? [],
     root,
+    followSubCamera(camera: THREE.Camera) {
+      const subs = copiesNow.filter((c) => c.target === "subCam");
+      if (!subs.length) return;
+      cameraWorld(camera, copyWorld);
+      for (const c of subs) putAt(c.node, copyWorld);
+      root.updateMatrixWorld(true);
+    },
     planarReflection,
     reflectiveFloor: !planarReflection && Object.values(data.materials).some((m) => /\/Stage\/LightMap-Reflection$/.test(m.shader)),
     hasSubMonitors: monitors.some((m) => m.modes.has(1)),
@@ -1264,23 +1384,40 @@ export async function loadMvEnvironment(base: string, signal?: AbortSignal): Pro
             sheetSpec.offset = [st.offset[0] + ((frame % nx) * st.scale[0]) / nx, st.offset[1] - (Math.floor(frame / nx) * st.scale[1]) / ny];
             applyTransform(sheet, sheetSpec);
           }
-          u.monitorBrightness.value = v.brightness;
-          u.monitorFade.value = v.fade;
-          u.monitorBase.value.fromArray(v.baseColor);
-          u.monitorFadeColor.value.fromArray(v.fadeColor);
+          // (a clip that animates the material's own property wins: Unity writes it through the renderer's property block,
+          // over the value LiveMonitor sets on its material instance)
+          const own = a.state;
+          u.monitorBrightness.value = own.animated.has("_Brightness") ? own.floats._Brightness ?? v.brightness : v.brightness;
+          u.monitorFade.value = own.animated.has("_Fade") ? own.floats._Fade ?? v.fade : v.fade;
+          u.monitorBase.value.fromArray(own.animated.has("_BaseColor") ? own.colors._BaseColor ?? v.baseColor : v.baseColor);
+          u.monitorFadeColor.value.fromArray(own.animated.has("_FadeColor") ? own.colors._FadeColor ?? v.fadeColor : v.fadeColor);
+          if (own.animated.has("_BgTex_ST") && u.monitorBg.value && own.st._BgTex) {
+            const bgTex = u.monitorBg.value as THREE.Texture;
+            applyTransform(bgTex, own.st._BgTex);
+            bgTex.updateMatrix();
+            u.monitorBgMatrix.value.copy(bgTex.matrix);
+          }
+          if (own.animated.has("_SubTex_ST") && u.monitorDots.value && own.st._SubTex) {
+            const dots = u.monitorDots.value as THREE.Texture;
+            applyTransform(dots, own.st._SubTex);
+            dots.updateMatrix();
+            u.monitorDotMatrix.value.copy(dots.matrix);
+          }
           if (v.overrideIntensity && a.mat.userData.intensity) a.mat.userData.intensity.value = v.intensity;
         }
       }
-      if (camera && (plane || cameraCopies.length || controllers.hasLook)) root.updateMatrixWorld(true);
-      if (camera && (plane || cameraCopies.length)) {
-        camera.getWorldQuaternion(camQ).multiply(Y180);
-        camera.getWorldPosition(camP);
-        camWorld.compose(camP, camQ, one);
-        for (const n of cameraCopies) {
-          keepScale.copy(n.scale);
-          m4.copy(n.parent!.matrixWorld).invert().multiply(camWorld).decompose(n.position, n.quaternion, n.scale);
-          n.scale.copy(keepScale);
-        }
+      copiesNow = copies.filter((c) => copyOn(c, t));
+      const toMainCam = copiesNow.filter((c) => c.target === "mainCam");
+      const toNodes = copiesNow.filter((c) => c.target !== "mainCam" && c.target !== "subCam");
+      if ((camera && (plane || toMainCam.length || controllers.hasLook)) || toNodes.length) root.updateMatrixWorld(true);
+      // (the copies of a stage node: its pose as the timeline left it this frame)
+      for (const c of toNodes) {
+        const src = root.getObjectByName(c.target);
+        if (src) putAt(c.node, copyWorld.copy(src.matrixWorld));
+      }
+      if (camera && (plane || toMainCam.length)) {
+        cameraWorld(camera, camWorld);
+        for (const c of toMainCam) putAt(c.node, camWorld);
         if (plane && decoration) {
           // its tracks move it relative to the camera: that offset goes onto the plane
           decorationOffset.copy(decoration.position);
@@ -1298,7 +1435,7 @@ export async function loadMvEnvironment(base: string, signal?: AbortSignal): Pro
       }
       // beams facing the camera, after the camera-attached nodes are posed (their children aim from there)
       if (camera && controllers.hasLook) {
-        if (plane || cameraCopies.length) root.updateMatrixWorld(true);
+        if (plane || copiesNow.length) root.updateMatrixWorld(true);
         controllers.aim(camera);
       }
       stageLight.sekaiAmbient.value.set(0.5, 0.5, 0.5);

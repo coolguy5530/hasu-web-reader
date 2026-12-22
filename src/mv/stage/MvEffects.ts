@@ -37,6 +37,7 @@ import * as THREE from "three";
 import { GLTFLoader, type GLTFParser } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js";
 import { sampleSpan } from "../schedule";
+import { toonGlobals } from "../../engine/gameToonMaterial";
 import { brightnessScale, FOG_GLSL, fogKind, lightKind, stageLight, unityWrap } from "./MvEnvironment";
 
 // ---------------------------------------------------------------- data
@@ -140,6 +141,8 @@ interface Channel {
   values?: (number | number[])[];
   interpolation?: string;
   target?: { property?: string; component?: string; materialName?: string; rendererType?: number; materialIndex?: number | null };
+  /** 199: the node's ParticleSystemRenderer (its material, its enabled), else its MeshRenderer */
+  renderer?: number;
   curve?: { keys?: number[][]; stepped?: boolean; linear?: boolean; coefficients?: number[][] | Record<string, number[]> };
 }
 
@@ -947,8 +950,10 @@ function evaluate(em: Emitter, birth: number, id: number, si: number, sc: number
 // ---------------------------------------------------------------- materials
 
 /** the game's effect shaders that multiply in the particle / vertex colour, and the ones that read `_Color` */
-const VERTEX_COLOR = /\/(Default\/(Transparent|Soft-Transparent|Add|ColorMap-Add)|Particle\/(Uber-Transparent|ColorMap-Transparent|Uber-Brightness)|Brightness\/(Add|Transparent|Billboard-Add|Billboard-Transparent)|Particles\/Unlit)$/;
-const USES_COLOR = /\/(Default\/(Transparent|Soft-Transparent)|Particle\/(Uber-Transparent|ColorMap-Transparent)|Brightness\/(Transparent|Billboard-Add|Billboard-Transparent)|Particles\/Unlit)$/;
+// (from their GLES3 programs, 2026-12-22: not Default/Add or Default/ColorMap-Add, which read none)
+const VERTEX_COLOR = /\/(Default\/(Transparent|Soft-Transparent)|Particle\/(Uber-Transparent|ColorMap-Transparent|Uber-Brightness|Mesh\/Brightness\/Add)|Brightness\/(Add|Transparent|Billboard-Transparent)|Particles\/Unlit|Particles\/Additive(\+AlphaBlend)?|Specular\/Transparent|Stage\/LightMap(-Cutout|-Transparent|-Emission)?)$/;
+// (and _Color on Specular/Transparent and CameraProp/Transparent, _BaseColor on URP Lit: their albedo, no URP light here)
+const USES_COLOR = /\/(Default\/(Transparent|Soft-Transparent)|Particle\/(Uber-Transparent|ColorMap-Transparent)|Brightness\/(Transparent|Billboard-Add|Billboard-Transparent)|Particles\/Unlit|Specular\/Transparent|CameraProp\/Transparent|Render Pipeline\/Lit)$/;
 
 /** UnityEngine.Rendering.BlendMode -> three blend factor */
 const BLEND = [
@@ -967,6 +972,9 @@ uniform vec4 texST;
 uniform vec2 sizeLimit;
 uniform vec3 pivot;
 uniform vec2 scaleSign;
+#ifdef SPECULAR
+varying vec3 vViewPos, vViewNormal;
+#endif
 #ifdef UBER_COLOR_MAP
 uniform sampler2D colorMap;
 uniform vec4 colorST;
@@ -1041,6 +1049,15 @@ void main() {
   #endif
 #endif
   gl_Position = projectionMatrix * mv;
+#ifdef SPECULAR
+  // Specular/Transparent's normal: a mesh particle's own, turned with it; a billboard's, facing the camera
+  vViewPos = mv.xyz;
+#ifdef MESH_PARTICLE
+  vViewNormal = normalize(mat3(modelViewMatrix) * turn(normal, iRot));
+#else
+  vViewNormal = vec3(0.0, 0.0, 1.0);
+#endif
+#endif
   // the sheet cell (Unity uv, v up), then the material's _MainTex_ST, sampled from an unflipped texture
   vec2 su = iUv.zw + uv0 * iUv.xy;
 #ifdef SMOKE
@@ -1065,6 +1082,14 @@ void main() {
 
 const MESH_VERTEX = /* glsl */ `
 uniform vec4 texST;
+#ifdef STAGE_LIT
+attribute vec2 uv1;
+uniform vec4 lightST;
+varying vec2 vLightUv;
+#endif
+#ifdef SPECULAR
+varying vec3 vViewPos, vViewNormal;
+#endif
 #ifdef UBER_COLOR_MAP
 uniform sampler2D colorMap;
 uniform vec4 colorST;
@@ -1087,6 +1112,15 @@ void main() {
 #endif
   vec2 su = vec2(uv.x, 1.0 - uv.y) * texST.xy + texST.zw;
   vUv = vec2(su.x, 1.0 - su.y);
+#ifdef STAGE_LIT
+  vec2 lu = vec2(uv1.x, 1.0 - uv1.y) * lightST.xy + lightST.zw;
+  vLightUv = vec2(lu.x, 1.0 - lu.y);
+#endif
+#ifdef SPECULAR
+  vec4 viewPos = viewMatrix * world;
+  vViewPos = viewPos.xyz;
+  vViewNormal = normalize(normalMatrix * normal);
+#endif
 #if defined(USE_COLOR_ALPHA)
   vColor = color;
 #elif defined(USE_COLOR)
@@ -1107,6 +1141,17 @@ void main() {
 const FRAGMENT = /* glsl */ `
 uniform sampler2D map;
 uniform vec4 tint;
+#ifdef STAGE_LIT
+uniform sampler2D lightMap;
+uniform vec3 sekaiAmbient;
+uniform float sekaiLight;
+varying vec2 vLightUv;
+#endif
+#ifdef SPECULAR
+uniform vec4 specLight;
+uniform float specPower;
+varying vec3 vViewPos, vViewNormal;
+#endif
 #ifdef SEKAI_FOG
 uniform vec4 sekaiFogColor;
 varying float vSekaiFog;
@@ -1163,6 +1208,22 @@ void main() {
   #endif
   c *= tex;
 #endif
+#ifdef STAGE_LIT
+  // the stage's lit programs (Stage/LightMap, -Cutout, …) on an effect mesh: × the lightmap, doubled, overlay-blended
+  // with the ambient colour, × light × all-light (MvEnvironment's "lit"); alpha doubled
+  c *= texture2D(lightMap, vLightUv);
+  c.a = min(c.a * 2.0, 1.0);
+  vec3 y = c.rgb * 2.0;
+  c.rgb = mix(2.0 * y * sekaiAmbient, 1.0 - 2.0 * (1.0 - y) * (1.0 - sekaiAmbient), step(vec3(0.5), y)) * sekaiLight * sekaiAll;
+#endif
+#ifdef SPECULAR
+  // Specular/Transparent: + pow(max(R · V, 0), _SpecularPower), R the main light reflected about the normal
+  vec3 sn = normalize(vViewNormal), sl = normalize((viewMatrix * vec4(specLight.xyz, 0.0)).xyz), sv = normalize(-vViewPos);
+  c.rgb += pow(max(dot(reflect(-sl, sn), sv), 0.0), specPower);
+#endif
+#ifdef PREMULT_ALL
+  c *= c.a; // CameraProp/Transparent: rgba × its alpha
+#endif
 #ifdef SOFT_FLOOR
   // the fade near the floor: of the colour for an additive material (_BlendMode 1), else of its alpha
   float fade = clamp(vWorldY * soft.y + soft.x, 0.0, 1.0);
@@ -1192,7 +1253,21 @@ void main() {
 type DrawKind = "billboard" | "mesh-particle" | "mesh";
 
 /** an effect material's animatable state (Unity's per-renderer material copy) */
-interface MaterialState { material: THREE.ShaderMaterial; def: MaterialDef; color: number[]; st: number[] }
+/**
+ * an effect material's animatable state (Unity's per-renderer material copy): the tint, _MainTex_ST, and the other
+ * vectors / floats a clip sets this frame (`_SubTex_ST`, `_ColorTex_ST`, `_Soft`, `_MoveVector`; `_Intensity`, …)
+ */
+interface MaterialState { material: THREE.ShaderMaterial; def: MaterialDef; color: number[]; st: number[]; vectors: Record<string, number[]>; floats: Record<string, number> }
+
+/** a material's own value of a vector, colour or texture _ST property (the identity _ST, zeros, where it has none) */
+function defaultVector(def: MaterialDef, prop: string): number[] {
+  if (prop.endsWith("_ST")) {
+    const t = def.textures?.[prop.slice(0, -3)];
+    return [...(t?.scale ?? [1, 1]), ...(t?.offset ?? [0, 0])];
+  }
+  const c = def.colors?.[prop];
+  return c ? [c[0] ?? 0, c[1] ?? 0, c[2] ?? 0, c[3] ?? 0] : prop === "_Soft" ? [0, 0, 0, 1] : [0, 0, 0, 0];
+}
 
 function tintOf(def: MaterialDef): number[] {
   if (!USES_COLOR.test(def.shader)) return [1, 1, 1, 1];
@@ -1204,6 +1279,11 @@ function tintOf(def: MaterialDef): number[] {
 function mainTexture(def: MaterialDef): TextureSpec | undefined {
   return def.textures?._MainTex ?? def.textures?._BaseMap;
 }
+
+/** a material's textures beside its main one: the smoke's mask and colour strip, an Uber COLORMAP's, a lit stage shader's lightmap */
+interface ExtraTextures { sub: THREE.Texture | null; color: THREE.Texture | null; light?: THREE.Texture | null }
+/** the stage's lit programs, on effect meshes (Stage/LightMap: 3,157 uses in 9 MVs' effects, 2026-12-22) */
+const STAGE_LIT = /\/Stage\/LightMap(-Cutout|-Transparent|-Emission)?$/;
 
 /** the particle Uber shaders that switch parts of their program on the material's keywords */
 const UBER = /\/Particle\/Uber-(Transparent|Brightness)$/;
@@ -1217,7 +1297,7 @@ const SMOKE = /\/Default\/ColorMap(-Add)?-Smoke$/;
 const smokeTime = { value: 0 };
 
 /** The game's effect shader as a gamma-space ShaderMaterial for a particle draw or an effect mesh. */
-function effectMaterial(def: MaterialDef, state: RenderState | undefined, kind: DrawKind, map: THREE.Texture | null, rd?: RendererDef, vertexColors = false, smoke?: { sub: THREE.Texture | null; color: THREE.Texture | null }): THREE.ShaderMaterial {
+function effectMaterial(def: MaterialDef, state: RenderState | undefined, kind: DrawKind, map: THREE.Texture | null, rd?: RendererDef, vertexColors = false, smoke?: ExtraTextures): THREE.ShaderMaterial {
   const shader = def.shader ?? "";
   const defines: Record<string, string> = {};
   if (map) defines.USE_MAP = "";
@@ -1233,9 +1313,17 @@ function effectMaterial(def: MaterialDef, state: RenderState | undefined, kind: 
   const colorMapped = uberColorMapped(def) && !!smoke?.color;
   if (colorMapped) defines.UBER_COLOR_MAP = "";
   if ((VERTEX_COLOR.test(shader) || isSmoke || colorMapped) && (kind !== "mesh" || vertexColors || colorMapped)) defines.PARTICLE_COLOR = "";
-  if (/(Brightness\/Add|Uber-Brightness)$/.test(shader)) defines.PREMULTIPLY = "";
+  // (Sekai/Particles/Additive+AlphaBlend (shader/particles) too: rgb × alpha under One / OneMinusSrcAlpha; its alpha kept
+  // where the particle's custom stream uv0.z is under .5, which ours, without custom streams, always is)
+  if (/(Brightness\/Add|Uber-Brightness|Particles\/Additive\+AlphaBlend)$/.test(shader)) defines.PREMULTIPLY = "";
   if (/Soft-Transparent$/.test(shader) || (uber && keywords.includes("SOFT"))) defines.SOFT_FLOOR = "";
   if (/Uber-Opaque$/.test(shader)) defines.ALPHA_CLIP = "";
+  // the stage's lit shaders on an effect mesh (their lightmap on the second uv set), Cutout's texture-alpha test
+  const stageLit = STAGE_LIT.test(shader) && kind !== "billboard" && !!smoke?.light;
+  if (stageLit) defines.STAGE_LIT = "";
+  if (/\/Stage\/LightMap-Cutout$/.test(shader)) defines.ALPHA_CLIP = "";
+  if (/\/Specular\/Transparent$/.test(shader)) defines.SPECULAR = "";
+  if (/\/CameraProp\/Transparent$/.test(shader)) defines.PREMULT_ALL = "";
   // glow × all-light intensity, on every Sekai effect shader but the camera props' (2026-12-22, their GLES3 programs)
   if (lightKind(shader) === "glow") defines.SEKAI_LIGHT = "";
   // the brightness target (the bloom's source): the Brightness shaders, and Uber-Transparent with BRIGHTNESS
@@ -1243,6 +1331,8 @@ function effectMaterial(def: MaterialDef, state: RenderState | undefined, kind: 
   if (bright) defines.GLOW = "";
   // SekaiGlobalSettings' fog (MvEnvironment's fogKind; the particle Uber shaders' with APPLY_FOG)
   const fog = fogKind(shader, keywords);
+  // what its bloom output is scaled by: × _Intensity (Uber-Transparent's BRIGHTNESS too) and/or × .5
+  const bs = uber && !/Brightness$/.test(shader) ? { intensity: true, half: true } : brightnessScale(shader);
   if (fog) defines.SEKAI_FOG = "";
   if (kind === "mesh-particle") defines.MESH_PARTICLE = "";
   if (kind === "billboard") {
@@ -1267,7 +1357,15 @@ function effectMaterial(def: MaterialDef, state: RenderState | undefined, kind: 
       texST: { value: new THREE.Vector4().fromArray(st) },
       soft: { value: new THREE.Vector2(soft[2] ?? 0, soft[3] ?? 1) },
       softRgb: { value: def.floats?._BlendMode === 1 ? 1 : 0 },
-      alphaClip: { value: def.floats?._AlphaClip ?? 0 },
+      alphaClip: { value: /\/Stage\/LightMap-Cutout$/.test(shader) ? def.floats?._Cutoff ?? 0.5 : def.floats?._AlphaClip ?? 0 },
+      ...(stageLit
+        ? {
+          lightMap: { value: smoke?.light ?? null },
+          lightST: { value: new THREE.Vector4(...(def.textures?._LightMapTex?.scale ?? [1, 1]), ...(def.textures?._LightMapTex?.offset ?? [0, 0])) },
+          sekaiAmbient: stageLight.sekaiAmbient, sekaiLight: stageLight.sekaiLight,
+        }
+        : {}),
+      ...(/\/Specular\/Transparent$/.test(shader) ? { specLight: toonGlobals._MainLightPosition, specPower: { value: def.floats?._SpecularPower ?? 1 } } : {}),
       sizeLimit: { value: new THREE.Vector2(rd?.m_MinParticleSize ?? 0, rd?.m_MaxParticleSize ?? -1) },
       pivot: { value: new THREE.Vector3(pivot?.x ?? 0, pivot?.y ?? 0, pivot?.z ?? 0) },
       scaleSign: { value: new THREE.Vector2(1, 1) },
@@ -1277,7 +1375,7 @@ function effectMaterial(def: MaterialDef, state: RenderState | undefined, kind: 
       sekaiFogColor: stageLight.sekaiFogColor,
       sekaiFogFactor: stageLight.sekaiFogFactor,
       // (Uber-Transparent's BRIGHTNESS writes × _Intensity × .5, as the Brightness shaders)
-      sekaiIntensity: { value: (({ intensity, half }) => (intensity ? def.floats?._Intensity ?? 1 : 1) * (half ? 0.5 : 1))(uber && !/Brightness$/.test(shader) ? { intensity: true, half: true } : brightnessScale(shader)) },
+      sekaiIntensity: { value: (bs.intensity ? def.floats?._Intensity ?? 1 : 1) * (bs.half ? 0.5 : 1) },
       ...(colorMapped
         ? {
           colorMap: { value: smoke?.color ?? null },
@@ -1316,6 +1414,7 @@ function effectMaterial(def: MaterialDef, state: RenderState | undefined, kind: 
   m.depthTest = state?.depthTest !== false;
   // billboards face the camera (a local-aligned one is mirrored into glTF axes, which flips its winding)
   m.side = kind === "billboard" || state?.side === "double" ? THREE.DoubleSide : state?.side === "back" ? THREE.BackSide : THREE.FrontSide;
+  m.userData.bloomScale = bs;
   return m;
 }
 
@@ -1341,7 +1440,8 @@ interface Instance {
   authored: THREE.Matrix4;
   nodes: Map<string, THREE.Object3D>;
   rest: { node: THREE.Object3D; p: THREE.Vector3; q: THREE.Quaternion; s: THREE.Vector3; visible: boolean }[];
-  materials: { node: string; name: string; state: MaterialState; mesh: THREE.Mesh }[];
+  /** the renderers' materials, the effect meshes' and (particles) the particle systems' */
+  materials: { node: string; name: string; state: MaterialState; mesh: THREE.Mesh; particles: boolean }[];
   systems: SystemDraw[];
 }
 
@@ -1415,13 +1515,17 @@ export async function loadMvEffects(base: string, signal?: AbortSignal): Promise
   for (const n of data.nodes) for (const rm of n.rendererMaterials ?? []) for (const m of rm.materials ?? []) usedMaterials.add(m);
   const texOf = new Map<string, THREE.Texture | null>();
   // the smoke shaders' mask and colour strip (and the particle Uber shaders' colour map), loaded with the main textures
-  const smokeOf = new Map<string, { sub: THREE.Texture | null; color: THREE.Texture | null }>();
+  const smokeOf = new Map<string, ExtraTextures>();
   await Promise.all([
     ...[...usedMaterials].map(async (name) => texOf.set(name, await loadTexture(data.materials[name] ? mainTexture(data.materials[name]) : undefined))),
     ...[...usedMaterials].filter((n) => SMOKE.test(data.materials[n]?.shader ?? "")).map(async (name) => {
       const t = data.materials[name].textures;
       const [sub, color] = await Promise.all([loadTexture(t?._SubTex), loadTexture(t?._ColorTex)]);
       smokeOf.set(name, { sub, color });
+    }),
+    // the lit stage shaders' lightmaps
+    ...[...usedMaterials].filter((n) => STAGE_LIT.test(data.materials[n]?.shader ?? "")).map(async (name) => {
+      smokeOf.set(name, { sub: null, color: null, light: await loadTexture(data.materials[name].textures?._LightMapTex) });
     }),
     // and the particle Uber shaders' colour map (COLORMAP)
     ...[...usedMaterials].filter((n) => data.materials[n] && uberColorMapped(data.materials[n])).map(async (name) => {
@@ -1495,7 +1599,7 @@ export async function loadMvEffects(base: string, signal?: AbortSignal): Promise
         const slot = renderer?.materialSlots?.find((x) => x.material === src.name);
         const m = effectMaterial(def, slot?.renderState, "mesh", texOf.get(src.name) ?? null, undefined, !!mesh.geometry.getAttribute("color"), smokeOf.get(src.name));
         ownedMaterials.add(m);
-        materials.push({ node: ownerId, name: src.name, mesh, state: { material: m, def, color: tintOf(def), st: [...(m.uniforms.texST.value as THREE.Vector4).toArray()] } });
+        materials.push({ node: ownerId, name: src.name, mesh, particles: false, state: { material: m, def, color: tintOf(def), st: [...(m.uniforms.texST.value as THREE.Vector4).toArray()], vectors: {}, floats: {} } });
         mesh.renderOrder = (slot?.renderQueue ?? def.renderQueue ?? 3000) + (renderer?.sorting?.m_SortingOrder ?? 0) / 65536;
         if (nodeDef?.rendererEnabled === false) m.visible = false;
         return m;
@@ -1552,6 +1656,8 @@ export async function loadMvEffects(base: string, signal?: AbortSignal): Promise
           mesh.renderOrder = (slot?.renderQueue ?? mdef.renderQueue ?? 3000) + (rd.m_SortingOrder ?? 0) / 65536;
           root.add(mesh);
           sd.meshes.push(mesh);
+          // (its clips' channels on the ParticleSystemRenderer: renderer 199)
+          materials.push({ node: def.node, name: matName, mesh, particles: true, state: { material, def: mdef, color: tintOf(mdef), st: [...(material.uniforms.texST.value as THREE.Vector4).toArray()], vectors: {}, floats: {} } });
         }
       }
       systems.push(sd);
@@ -1641,7 +1747,10 @@ export async function loadMvEffects(base: string, signal?: AbortSignal): Promise
       m.state.color = tintOf(m.state.def);
       const spec = mainTexture(m.state.def);
       m.state.st = [...(spec?.scale ?? [1, 1]), ...(spec?.offset ?? [0, 0])];
-      m.state.material.visible = nodeDefs.get(m.node)?.rendererEnabled !== false;
+      m.state.vectors = {};
+      m.state.floats = {};
+      if (!m.particles) m.state.material.visible = nodeDefs.get(m.node)?.rendererEnabled !== false;
+      else m.state.material.visible = true;
     }
     const anim = e.animation ? data.animations[e.animation] : undefined;
     if (anim?.channels?.length) {
@@ -1655,13 +1764,19 @@ export async function loadMvEffects(base: string, signal?: AbortSignal): Promise
           const prop = ch.target?.property ?? "";
           const comp = ch.target?.component ?? "";
           for (const m of inst.materials) {
-            if (m.node !== ch.node || (ch.target?.materialName && m.name !== ch.target.materialName)) continue;
+            if (m.node !== ch.node || m.particles !== (ch.renderer === 199) || (ch.target?.materialName && m.name !== ch.target.materialName)) continue;
             if (prop === "_Color" || prop === "_BaseColor") {
               const i = "rgba".indexOf(comp);
               if (i >= 0 && USES_COLOR.test(m.state.def.shader)) m.state.color[i] = v;
             } else if (prop === "_MainTex_ST" || prop === "_BaseMap_ST") {
               const i = "xyzw".indexOf(comp);
               if (i >= 0) m.state.st[i] = v;
+            } else if (!comp) m.state.floats[prop] = v;
+            else {
+              // another vector, colour or _ST: from the material's own value
+              const vec = (m.state.vectors[prop] ??= defaultVector(m.state.def, prop));
+              const i = (prop.endsWith("Color") ? "rgba" : "xyzw").indexOf(comp);
+              if (i >= 0) vec[i] = v;
             }
           }
           continue;
@@ -1679,13 +1794,27 @@ export async function loadMvEffects(base: string, signal?: AbortSignal): Promise
         } else if (ch.property === "m_IsActive" || ch.property === "m_Enabled") {
           const active = !!values[Math.min(Math.max(Math.floor(time * fps + 1e-4), 0), values.length - 1)];
           if (ch.property === "m_IsActive") node.visible = active;
-          else for (const m of inst.materials) if (m.node === ch.node) m.state.material.visible = active;
+          else for (const m of inst.materials) if (m.node === ch.node && m.particles === (ch.renderer === 199)) m.state.material.visible = active;
         }
       }
     }
     for (const m of inst.materials) {
-      (m.state.material.uniforms.tint.value as THREE.Vector4).fromArray(m.state.color);
-      (m.state.material.uniforms.texST.value as THREE.Vector4).fromArray(m.state.st);
+      const u = m.state.material.uniforms;
+      (u.tint.value as THREE.Vector4).fromArray(m.state.color);
+      (u.texST.value as THREE.Vector4).fromArray(m.state.st);
+      // the other channels, each back at the material's value when no clip sets it
+      const def = m.state.def, vec = m.state.vectors, fl = m.state.floats;
+      if (u.subST) (u.subST.value as THREE.Vector4).fromArray(vec._SubTex_ST ?? defaultVector(def, "_SubTex_ST"));
+      if (u.colorST) (u.colorST.value as THREE.Vector4).fromArray(vec._ColorTex_ST ?? defaultVector(def, "_ColorTex_ST"));
+      if (u.moveVector) {
+        const mv = vec._MoveVector ?? defaultVector(def, "_MoveVector");
+        (u.moveVector.value as THREE.Vector2).set(mv[0], mv[1]);
+      }
+      const soft = vec._Soft ?? defaultVector(def, "_Soft");
+      (u.soft.value as THREE.Vector2).set(soft[2] ?? 0, soft[3] ?? 1);
+      u.alphaClip.value = fl._AlphaClip ?? def.floats?._AlphaClip ?? 0;
+      const bs = m.state.material.userData.bloomScale as { intensity: boolean; half: boolean } | undefined;
+      if (bs?.intensity) u.sekaiIntensity.value = (fl._Intensity ?? def.floats?._Intensity ?? 1) * (bs.half ? 0.5 : 1);
     }
   };
 

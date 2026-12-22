@@ -230,7 +230,10 @@ def main() -> None:
             if not (dest / "mv.json").exists():
                 failed[mv] = "not exported"
                 continue
-            run(PY + ["scripts/pjsk_fetch.py", "--out", str(BUNDLES.parent), "--recheck-jp", "get", *stage_bundles(mv), *item_bundles(mv)], f"{mv}: stage and prop bundles")
+            # (with their dependencies; the effect timeline's too: its shaders' bundle shader/particles was missed until
+            # 2026-12-22, and 15 materials in 10 MVs drew opaque)
+            run(PY + ["scripts/pjsk_fetch.py", "--out", str(BUNDLES.parent), "--recheck-jp", "get", *stage_bundles(mv), *item_bundles(mv),
+                      f"live_pv/timeline/{mv}/effect"], f"{mv}: stage, prop and effect bundles")
             steps = [
                 (["scripts/export_pjsk_mv_stage.py", "--bundles", str(BUNDLES), "--mv", mv, "--out", str(dest / "stage")], "stage"),
                 (["scripts/export_pjsk_mv_effects.py", "--bundles", str(BUNDLES), "--mv", mv, "--out", str(dest / "effects")], "effects"),
