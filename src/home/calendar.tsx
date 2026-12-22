@@ -1,4 +1,4 @@
-import { useMemo, type CSSProperties } from "react";
+import { useMemo, type CSSProperties, type ReactNode } from "react";
 import { assetUrl } from "../remoteAssets";
 import type { LiveIndexEntry } from "../live/LiveBrowser";
 import { MEMBER_NAMES_EN } from "../live/memberColors";
@@ -85,7 +85,7 @@ export function featuredStream(streams: LiveIndexEntry[], today: Today): LiveInd
  * 「徒町小鈴生誕祭 ~17歳編~」; more appear as streams are uploaded). A stream appears once: the featured one not at all, a
  * birthday stream under its birthday.
  */
-export function ThisWeek({ lives, cal, clips, skip, today, calendarHref, className, style }: {
+export function ThisWeek({ lives, cal, clips, skip, today, calendarHref, strip, className, style }: {
   lives: LiveIndexEntry[];
   cal: HomeCalendar | null;
   clips: HomeClip[];
@@ -93,6 +93,8 @@ export function ThisWeek({ lives, cal, clips, skip, today, calendarHref, classNa
   today: Today;
   /** the calendar page, beside the heading (the beta only while the gacha is, docs/beta.md) */
   calendarHref?: string;
+  /** the mini calendar under the heading (src/calendar/WeekStrip.tsx, the beta only as the calendar is) */
+  strip?: ReactNode;
   className?: string;
   style?: CSSProperties;
 }) {
@@ -131,8 +133,9 @@ export function ThisWeek({ lives, cal, clips, skip, today, calendarHref, classNa
           </a>
         )}
       </h2>
+      {strip}
       {(birthdays.length > 0 || events.length > 0) && (
-      <ul className="mt-3 space-y-4">
+      <ul className={`${strip ? "mt-5" : "mt-3"} space-y-4`}>
         {birthdays.map((b) => (
           <li key={b.c} className="flex items-start gap-3">
             <MemberBadge characterId={b.c} size={28} decorative className="mt-0.5" />
