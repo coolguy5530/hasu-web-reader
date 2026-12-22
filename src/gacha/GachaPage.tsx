@@ -366,6 +366,9 @@ export default function GachaPage() {
     // (the gacha's top BGM where a home BGM's file doesn't load, as PlayGachaStart falls back)
     gachaSound.playBgm(bgmRef.current, "bgm_gacha_home_0001");
   }, [dialog?.kind, index]);
+  // the BGM from the start where the browser allows sound before a tap, else at the first tap, click or key anywhere
+  // (sound.ts autoStart; this runs after the effect above has said which BGM is wanted)
+  useEffect(() => gachaSound.autoStart(), []);
 
   const update = (patch: Partial<ListState>) => setState((s) => ({ ...s, ...patch }));
   // a phone: the canvas scaled to the screen's width or its height. 1000 units across: the points row and its button

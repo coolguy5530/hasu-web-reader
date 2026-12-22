@@ -73,6 +73,9 @@ export async function fetchWithProgress(url: string, onProgress: (loaded: number
   return all.buffer;
 }
 
+/** what counts as the first interaction that lets sound start (pointerdown alone misses a keyboard or a scroll-free tap) */
+const GESTURES = ["pointerdown", "touchend", "click", "keydown"] as const;
+
 class GachaSound {
   on = (() => {
     try {
@@ -100,28 +103,65 @@ class GachaSound {
     return () => this.listeners.delete(fn);
   }
 
-  /** From a tap or click: makes (or resumes) the audio context, which browsers only allow in a user gesture. */
+  /**
+   * As the page opens: the audio context, started if the browser lets a page play sound before a tap (Chrome on a site
+   * the person uses often, or arriving by a click on the same site; the game, an app, starts its BGM at once), else left
+   * suspended until the first tap, click or key anywhere on the page (unlock). Either way the wanted BGM downloads and
+   * decodes now, so it starts the moment sound is allowed.
+   */
+  autoStart(): void {
+    if (!this.on || typeof window === "undefined") return;
+    this.makeContext();
+    const ctx = this.ctx;
+    if (!ctx) return;
+    const started = () => {
+      if (ctx.state !== "running") return;
+      ctx.removeEventListener("statechange", started);
+      if (this.wantBgm && !this.bgm) this.playBgm(this.wantBgm);
+    };
+    ctx.addEventListener("statechange", started);
+    // (a browser that allows autoplay resumes it; one that doesn't leaves it suspended, without an error to handle)
+    if (ctx.state === "suspended") void ctx.resume().catch(() => {});
+    if (this.wantBgm && !this.bgm) this.playBgm(this.wantBgm);
+    started();
+    if (!this.gestureHooked) {
+      this.gestureHooked = true;
+      const gesture = () => {
+        this.unlock();
+        if (this.ctx?.state === "running") for (const t of GESTURES) document.removeEventListener(t, gesture, true);
+      };
+      for (const t of GESTURES) document.addEventListener(t, gesture, true);
+    }
+  }
+
+  private gestureHooked = false;
+
+  private makeContext(): void {
+    if (this.ctx) return;
+    const Ctx = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!Ctx) return;
+    this.ctx = new Ctx();
+    // the game's mix, measured on its own CRI runtime (docs/gacha.md "Sound"): the default setting 0.7 is a bus volume
+    // of 1.0 (SoundManager.ConvertSettingToBus); each BGM at its sheet's AcbVolume (0.25 on the gacha's); SEs as
+    // decoded; a mono voice panned to the centre at equal power (0.707 a channel; Web Audio would send it at 1.0); and
+    // the BGM ducked under a voice by its category (the ACF's ReactTable: ×0.7 under VO_system, ×0.6 under VO_adv)
+    this.out = this.ctx.createGain();
+    this.out.connect(this.ctx.destination);
+    this.bgmBus = this.ctx.createGain();
+    this.bgmBus.connect(this.out);
+    this.seBus = this.ctx.createGain();
+    this.seBus.connect(this.out);
+    this.voiceBus = this.ctx.createGain();
+    this.voiceBus.gain.value = Math.SQRT1_2;
+    this.voiceBus.connect(this.out);
+  }
+
+  /** From a tap, click or key: makes (or resumes) the audio context, which browsers only allow in a user gesture. */
   unlock(): void {
     if (!this.on) return;
-    if (!this.ctx) {
-      const Ctx = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-      if (!Ctx) return;
-      this.ctx = new Ctx();
-      // the game's mix, measured on its own CRI runtime (docs/gacha.md "Sound"): the default setting 0.7 is a bus volume
-      // of 1.0 (SoundManager.ConvertSettingToBus); each BGM at its sheet's AcbVolume (0.25 on the gacha's); SEs as
-      // decoded; a mono voice panned to the centre at equal power (0.707 a channel; Web Audio would send it at 1.0); and
-      // the BGM ducked under a voice by its category (the ACF's ReactTable: ×0.7 under VO_system, ×0.6 under VO_adv)
-      this.out = this.ctx.createGain();
-      this.out.connect(this.ctx.destination);
-      this.bgmBus = this.ctx.createGain();
-      this.bgmBus.connect(this.out);
-      this.seBus = this.ctx.createGain();
-      this.seBus.connect(this.out);
-      this.voiceBus = this.ctx.createGain();
-      this.voiceBus.gain.value = Math.SQRT1_2;
-      this.voiceBus.connect(this.out);
-    }
-    if (this.ctx.state === "suspended") void this.ctx.resume();
+    this.makeContext();
+    if (!this.ctx) return;
+    if (this.ctx.state === "suspended") void this.ctx.resume().catch(() => {});
     if (this.wantBgm && !this.bgm) this.playBgm(this.wantBgm);
   }
 
