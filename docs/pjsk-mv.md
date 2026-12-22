@@ -586,6 +586,13 @@ The MV camera rigs are prefabs in the app's own data, not the CDN: the XAPK's `U
 
 ## Textures (2026-12-19)
 
+- **Names that differ only in case** (2026-12-22): In Case You're Gonna Jump's stage has `tex_spotlight` and
+  `tex_SpotLight`, and Flyer!'s cut-in's effects `c_white_01` and `c_White_01`. macOS's file system took them for one file,
+  so one overwrote the other and the bucket had a single file; the other texture's URL answered 404 and, as the player
+  awaited every texture, the whole stage failed to load (the MV played on the empty floor). The exporters now make names
+  unique without regard to case (`tex_SpotLight_2`), and the player leaves a texture that won't load out instead of the
+  stage. Those two were the only cases in the 245 stages, effects and props (survey 2026-12-22).
+
 The stage's textures are WebP (quality 92 with libwebp's `exact`, which keeps the colour under transparent texels
 that bilinear filtering at cut-out edges samples; lossless for data textures: colour strips, alpha maps, masks), and
 the stage's ASTC 6×6 textures (Unity format 50: 279 of 284 in the first 40 stage bundles; a few ETC2) also as KTX2 of
