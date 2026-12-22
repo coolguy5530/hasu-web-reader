@@ -19,8 +19,8 @@ export interface CampusNpc {
   name: string;
   ja: string;
   zone: string;
-  /** Where she stands (x, z in the stage's space; the floor's height and the nearest open spot found at load). */
-  at: [number, number];
+  /** Where she stands (x, the floor's height y, z in the stage's space; the nearest open spot to it is found at load). */
+  at: [number, number, number];
   /** Facing, degrees about y (0 = +z). */
   yaw: number;
   /** The story motion she stands in. */

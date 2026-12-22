@@ -19,7 +19,8 @@ export function Dialogue({ data, npc, talk, onClose }: { data: CampusData; npc: 
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (e.code === "Escape") onClose();
-      else if (e.code === "Space" || e.code === "Enter") {
+      // (on a focused button or link, Enter and Space are that control's)
+      else if ((e.code === "Space" || e.code === "Enter") && !(e.target instanceof HTMLElement && e.target.closest("a,button"))) {
         e.preventDefault();
         setI((n) => (n < talk.lines.length - 1 ? n + 1 : n));
       }

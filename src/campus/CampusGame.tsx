@@ -8,8 +8,8 @@ import { isTouch } from "../live/touch";
 
 /** Who you walk as when the link doesn't say: Kaho in her winter uniform with loafers (制服(冬)_ローファー). */
 const DEFAULT_PLAYER = "3d_costume_1006103101";
-/** Where you start: on the road in from the main gate, beside its hedge, facing the school building (−z). */
-const START = { x: 4, z: 30, yaw: Math.PI };
+/** Where you start: on the road in from the main gate, beside its hedge (its floor at y −1.22), facing the school (−z). */
+const START = { x: 4, y: -1.22, z: 30, yaw: Math.PI };
 
 /**
  * The campus walk (docs/campus.md): the game's campus on the night of The Buds, to walk round as a member, from behind,
