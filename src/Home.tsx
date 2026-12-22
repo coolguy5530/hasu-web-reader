@@ -116,6 +116,10 @@ export default function Home() {
   const wide = useWide();
   // the Lives tab's three columns (2xl)
   const threeCols = useWide("(min-width: 1536px)");
+  // where the montage's column sticks in three columns: under the header, or, when it's taller than the window (the
+  // setlist and the moments under it, a short window), higher, so more of its foot shows, but never so high that the
+  // header covers the montage (a 1536 x 864 laptop's window is about 730 px: there the moments' row stays below the fold)
+  const [stageTop, setStageTop] = useState(HEADER_PX + 32);
   // the panel, whose top a new tab opens at
   const panelRef = useRef<HTMLDivElement>(null);
   /**
@@ -151,6 +155,19 @@ export default function Home() {
   // the entrance's wallpaper, and the montage's frame it settles into
   const curtainRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = stageRef.current;
+    if (!threeCols || !el) return;
+    const fit = () => setStageTop(Math.max(HEADER_PX + 8, Math.min(HEADER_PX + 32, window.innerHeight - el.offsetHeight - 24)));
+    fit();
+    const ro = new ResizeObserver(fit);
+    ro.observe(el);
+    window.addEventListener("resize", fit);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener("resize", fit);
+    };
+  }, [threeCols, tab]);
   useEffect(() => {
     if (!intro) return;
     try {
@@ -364,7 +381,7 @@ export default function Home() {
             // scroll by, the rest at the right (the clips are 960 px wide: over the whole width they'd blur)
             <div className="grid grid-cols-[minmax(0,1fr)] gap-10 px-5 md:grid-cols-[minmax(0,1fr)_minmax(0,320px)] md:gap-x-12 md:px-0 xl:grid-cols-[minmax(0,1fr)_minmax(0,360px)] 2xl:grid-cols-[minmax(0,5fr)_minmax(340px,3fr)_minmax(320px,2.4fr)] 2xl:gap-x-10">
               {/* not risen in the entrance: the wallpaper settles into it */}
-              <div ref={stageRef} className="-mx-5 md:col-start-1 md:row-start-1 md:mx-0 2xl:sticky 2xl:self-start" style={{ top: HEADER_PX + 32 }}>
+              <div ref={stageRef} className="-mx-5 md:col-start-1 md:row-start-1 md:mx-0 2xl:sticky 2xl:self-start" style={{ top: stageTop }}>
                 <ClipStage
                   clips={stageClips}
                   preview={preview}

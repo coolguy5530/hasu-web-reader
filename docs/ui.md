@@ -165,7 +165,16 @@ widens instead of growing what it has:
 - **Lives**: up to 1535 px the montage over the concerts with the rest beside them (320 px, 360 px from 1280 px), the
   concerts in two columns from 1280 px. From 1536 px (`2xl`) three columns, 5 : 3 : 2.4 (at least 340 and 320 px for the
   last two): the montage stays in view at the left (sticky under the header) while the concerts it previews scroll by in
-  the middle, With×MEETS and This week at the right. Not one montage across the page: the clips are
+  the middle, With×MEETS and This week at the right. Under the montage there (2026-12-22, the user's pick of ideas for
+  the space under it): the live's **setlist** (the ribbon's songs in words, Japanese with the English beside it, each
+  song's start; the clip's song lit with a gradient bar like its ribbon segment; each opens the viewer at that song,
+  `live.html?live=&t=`), from home_clips.json's `setlist`, so it follows the montage and a concert pointed at in the
+  list; and the montage's **moments** as a row of their 8 posters (the one on stage outlined in `action`, a tap puts it
+  on stage). With them the column can be taller than the window (about 890 px at 1920 px wide; a 1920 × 1080 screen's
+  browser window is about 940, a 1536 × 864 laptop's about 730): it then sticks higher, so more of its foot shows, but
+  never so high that the header covers the montage, which the list's pointing drives (`stageTop` in `src/Home.tsx`); in
+  a short window the moments' row stays below the fold (the montage's arrows do the same). Narrower, the concerts
+  follow the montage, so neither shows. Not one montage across the page: the clips are
   960 × 540, and at 1920 px a 1fr montage would be about 1 360 px wide; in three columns it's about 790.
 - **Story**: the reader's chapter menu (`StorySelector` inline) drops its own 1024 px column on the front page (the
   reader's drawer keeps it), its synopsis held to `max-w-4xl` for the line length, the special chapters' cards 4 across

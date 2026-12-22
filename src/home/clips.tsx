@@ -202,8 +202,48 @@ function SetlistRibbon({ clip }: { clip: HomeClip }) {
 }
 
 /**
+ * The live's songs in words (the ribbon's), the clip's song lit, each opening the viewer at its start: the list beside
+ * points the stage at a live, and this says what's in it (docs/ui.md, "The whole width").
+ */
+function SetlistList({ clip }: { clip: HomeClip }) {
+  if (!clip.setlist.length) return null;
+  return (
+    <section aria-label={`Setlist of ${clip.name}`} className="mt-4">
+      {/* no count: the songs with a title only (build_home_clips.py), where the concerts' "8 songs" counts every song
+          timeline (竜胆祭 has one without a title) */}
+      <h2 className="text-sm font-medium">Setlist</h2>
+      <ol className="mt-2 border-t border-line">
+        {clip.setlist.map((s, i) => {
+          const current = clip.t >= s.start && clip.t < s.end;
+          return (
+            // keyed by its start: a live can play a song twice (105期 竜胆祭 opens with Dream Believers in two timelines)
+            <li key={s.start} className="border-b border-line">
+              <a
+                href={liveLink(clip.live, s.start)}
+                aria-current={current ? "true" : undefined}
+                className="group relative flex items-baseline gap-3 py-1 pl-3 text-sm focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-action"
+              >
+                {/* the song the clip is from, as the ribbon lights it */}
+                {current && <span aria-hidden className="absolute inset-y-1 left-0 w-0.5 rounded-full bg-action-gradient" />}
+                <span className="w-5 shrink-0 text-xs tabular-nums text-muted">{String(i + 1).padStart(2, "0")}</span>
+                <span className="min-w-0 flex-1 truncate">
+                  <span className={`font-jp group-hover:underline group-hover:underline-offset-4 ${current ? "font-medium" : ""}`}>{s.ja}</span>
+                  {s.en !== s.ja && <span className="ml-2 text-xs text-muted">{s.en}</span>}
+                </span>
+                <span className="shrink-0 text-xs tabular-nums text-muted">{fmtClock(s.start, clip.duration)}</span>
+              </a>
+            </li>
+          );
+        })}
+      </ol>
+    </section>
+  );
+}
+
+/**
  * The montage at the top of the page: one Fes×LIVE moment after another, each linking to the viewer at that second.
- * `preview` (a live the list is pointing at) holds the stage on that live's clip, looping.
+ * `preview` (a live the list is pointing at) holds the stage on that live's clip, looping. From 1536 px, where the stage
+ * has a column of its own, the live's setlist and the moments as a row of posters follow it.
  */
 export function ClipStage({ clips, preview, fallback }: { clips: HomeClip[]; preview: string | null; fallback: ReactNode }) {
   const [index, setIndex] = useState(0);
@@ -270,6 +310,34 @@ export function ClipStage({ clips, preview, fallback }: { clips: HomeClip[]; pre
           <MemberRow ids={clip.members} />
         </div>
         <SetlistRibbon clip={clip} />
+        {/* the three-column layout only (Home.tsx): elsewhere the concerts follow the montage. Hidden, its lazy posters
+            don't load */}
+        <div className="hidden 2xl:block">
+          <SetlistList clip={clip} />
+          {clips.length > 1 && (
+            <ol aria-label="Moments" className="mt-4 grid grid-cols-8 gap-2">
+              {clips.map((c, i) => {
+                const on = c.id === clip.id;
+                return (
+                  <li key={c.id}>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAnnounce(true);
+                        setIndex(i);
+                      }}
+                      aria-label={c.song ? `${c.song.ja}, ${c.name}` : c.name}
+                      aria-current={on ? "true" : undefined}
+                      className={`block w-full overflow-hidden rounded-md outline-offset-2 transition hover:brightness-110 focus-visible:outline focus-visible:outline-2 focus-visible:outline-action ${on ? "outline outline-2 outline-action" : ""}`}
+                    >
+                      <img src={clipPoster(c)} alt="" loading="lazy" className="aspect-video w-full bg-surface object-cover light:bg-line" />
+                    </button>
+                  </li>
+                );
+              })}
+            </ol>
+          )}
+        </div>
       </div>
     </section>
   );
