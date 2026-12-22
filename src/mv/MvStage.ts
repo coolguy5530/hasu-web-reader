@@ -33,6 +33,7 @@ import { assetUrl } from "../remoteAssets";
 import { loadPjskCatalog } from "../castSwapStore";
 import { materialTextures, objectMaterials, texturesBytes } from "../engine/perfInfo";
 import { activeClip, clipTimeOf, sampleSpan, trackFor } from "./schedule";
+import { MvBindings, trackKey, type ModelState, type TrackKey } from "./bindings";
 import type { CameraClip, FaceClip, MotionClip, MvCutIn, MvJson, MvTrack } from "./format";
 import { MvSource } from "./source";
 
@@ -70,15 +71,22 @@ const SUB_BACKGROUND = new THREE.Color().setRGB(0.729411780834198, 0.86666667461
 export type CameraMode = "mv" | "free";
 
 interface Slot {
+  /** the MusicVideoData character entry: a main position, or an insert copy (bindings.ts) */
   position: number;
+  /** an insert copy of this main position's character: she wears its costume, cloned (bindings.ts copyOf) */
+  copyOf: number | null;
   costume: string | null;
+  /** a costume cast but not loaded yet: it loads shortly before she's first on screen (ensure) */
+  pending: string | null;
+  /** her costume's load, while it runs */
+  loading: Promise<void> | null;
+  /** her costume didn't load: nothing to wait for */
+  failed?: boolean;
   /** bumped by every dress(): a load that finishes after a newer one started is dropped */
   token: number;
   performer: HasuPerformer | null;
   rig: PosedRig | null;
   face: FaceDriver | null;
-  motionTrack: MvTrack | null;
-  faceTrack: MvTrack | null;
   /** the formation's Position and PositionOffset this frame (glTF axes), for effects bound to them */
   frames?: { position: THREE.Object3D; offset: THREE.Object3D };
   /** her humanoid bones' rest rotations in her model, for effects bound to a bone */
@@ -103,6 +111,9 @@ interface Slot {
 }
 
 const _m = new Float32Array(95);
+
+/** A costume not needed yet loads this long before she's first on screen (0585's twenty extra dancers, 0681's copies). */
+const LOOKAHEAD = 20;
 
 /**
  * An effect's PJSK body node (LiveEffectClip.parentNodeName on a Character<n> track) -> the Hasu member's humanoid bone
@@ -140,6 +151,14 @@ export class MvStage implements PreviewSource {
   private resizeObserver: ResizeObserver | null;
   private meta: MvJson | null = null;
   private slots: Slot[] = [];
+  /** who plays which track where (the insert copies and CharacterOverrideTracks), and their state this frame */
+  private bindings: MvBindings | null = null;
+  private states: ModelState[] = [];
+  /** each Character track key's dance and face tracks (the female variant), the layers left out */
+  private keyTracks = new Map<TrackKey, { motion: MvTrack | null; face: MvTrack | null }>();
+  /** the insert copies' clips, loaded after the first load's gate, and any that didn't load (nothing to wait for) */
+  private insertClips: Promise<unknown> = Promise.resolve();
+  private badClips = new Set<string>();
   private motions = new Map<string, MotionClip>();
   private faces = new Map<string, FaceClip>();
   private cameras = new Map<string, CameraClip>();
@@ -286,23 +305,50 @@ export class MvStage implements PreviewSource {
     if (hips) this.followAt.set(hips.x, 1.0, hips.z);
   }
 
+  /** Her hips: position n's model, or where it isn't drawn now, one of her insert copies that is. */
   private hipsOf(position: number): THREE.Vector3 | null {
-    const s = this.slots[position];
+    const own = this.slots.filter((s) => s.position === position || s.copyOf === position);
+    const s = own.find((x) => this.drawn(x, this.time)) ?? this.slots[position];
     const hips = s?.rig ? s.rig.nodes[s.rig.solver.av.hips] : null;
     return hips ? hips.getWorldPosition(new THREE.Vector3()) : null;
   }
 
-  /** Hide the positions in `hidden`, show the rest. */
+  /** Hide the positions in `hidden` (and their insert copies), show the rest. */
   setHidden(hidden: Iterable<number>) {
     this.hidden = new Set(hidden);
-    for (const s of this.slots) if (s.performer) s.performer.model.visible = this.shown(s.position, this.time);
+    for (const s of this.slots) if (s.performer) s.performer.model.visible = this.drawn(s, this.time);
   }
 
-  /** Whether position n's dancer is drawn at t: not hidden by the viewer, nor by the MV (its CharacterMeshOffTrack). */
-  private shown(n: number, t: number): boolean {
-    if (this.hidden.has(n)) return false;
-    const off = this.meta?.meshOff?.[n];
-    return !off?.some(([a, b]) => t >= a && t < b);
+  /** Hidden in the viewer (the side panel's eye and solo): her own position's, or her main position's for a copy. */
+  private viewerHidden(s: Slot): boolean {
+    return this.hidden.has(s.position) || (s.copyOf !== null && this.hidden.has(s.copyOf));
+  }
+
+  /** Whether the dancer playing track `key` is hidden at t by its CharacterMeshOffTrack. */
+  private meshOff(key: TrackKey | null, t: number): boolean {
+    const off = key !== null ? this.meta?.meshOff?.[key] : undefined;
+    return !!off?.some(([a, b]) => t >= a && t < b);
+  }
+
+  /** Model s's state at t (every model's worked out once per time). */
+  private stateOf(s: Slot, t: number): ModelState {
+    if (this.bindings && t !== this.statesAt) {
+      this.states = this.bindings.at(t);
+      this.statesAt = t;
+    }
+    return this.states[s.position] ?? { key: trackKey(s.position, false), offset: null, visible: true, controlled: false };
+  }
+
+  private statesAt = NaN;
+
+  /**
+   * Whether model s is drawn at t: the MV draws it (bindings.ts: its insert copies and CharacterOverrideTracks), it
+   * plays a track, and neither the viewer nor the MV's CharacterMeshOffTrack hides it (which the overrides outdo).
+   */
+  private drawn(s: Slot, t: number): boolean {
+    if (!s.performer || this.viewerHidden(s)) return false;
+    const st = this.stateOf(s, t);
+    return st.visible && st.key !== null && (st.controlled || !this.meshOff(st.key, t));
   }
 
   /** Render at `scale` of the screen's resolution (1, 0.75, 0.5). */
@@ -353,34 +399,54 @@ export class MvStage implements PreviewSource {
     };
   }
 
-  /** Load the MV's data and dress its positions: cast[n] is position n's costume id, or null for nobody. */
-  async load(cast: (string | null)[]): Promise<MvJson> {
+  /**
+   * Load the MV's data and dress its positions: cast[n] is position n's costume id, or null for nobody (an insert copy
+   * wears her main position's). `at`: where playback starts; a dancer first on screen well after it loads later (ensure).
+   */
+  async load(cast: (string | null)[], at = 0): Promise<MvJson> {
     const meta = await this.source.meta();
     this.meta = meta;
-    const usable = meta.tracks.filter((t) => t.clips.every((c) => !meta.motions[c.clip]?.still));
+    const b = new MvBindings(meta);
+    this.bindings = b;
+    const usable = (tracks: MvTrack[]) => tracks.filter((t) => t.clips.every((c) => !meta.motions[c.clip]?.still));
+    const keys = new Set<TrackKey>(b.defaultKey);
+    for (const o of meta.overrides ?? []) keys.add(trackKey(o.track, o.insert));
+    for (const key of keys) {
+      const tracks = usable(b.tracksOf(key)), n = parseInt(key, 10);
+      this.keyTracks.set(key, { motion: trackFor(tracks, n, "motion", "female"), face: trackFor(tracks, n, "face", "female") });
+    }
     this.slots = meta.positions.map((_, position) => ({
-      position, costume: null, token: 0, performer: null, rig: null, face: null,
-      motionTrack: trackFor(usable, position, "motion", "female"),
-      faceTrack: trackFor(usable, position, "face", "female"),
+      position, copyOf: b.copyOf[position], costume: null, pending: null, loading: null, token: 0, performer: null, rig: null, face: null,
     }));
-    // everything at once: the costumes (the biggest part) don't wait for the clips
+    // everything at once: the costumes (the biggest part) don't wait for the clips; the copies' clips not even the gate
     const clips: Promise<unknown>[] = Object.entries(meta.camera.clips).map(async ([name, c]) =>
       this.cameras.set(name, await this.source.camera(name, c.frames, c.fps)));
-    for (const s of this.slots) {
-      for (const c of s.motionTrack?.clips ?? []) {
+    const later: Promise<unknown>[] = [];
+    for (const [key, { motion, face }] of this.keyTracks) {
+      const into = key.endsWith("_insert") ? later : clips;
+      for (const c of motion?.clips ?? []) {
         const m = meta.motions[c.clip];
-        if (m) clips.push(this.source.motion(c.clip, m.frames, m.fps).then((x) => this.motions.set(c.clip, x)));
+        if (m && !this.motions.has(c.clip)) {
+          const load = this.source.motion(c.clip, m.frames, m.fps).then((x) => this.motions.set(c.clip, x));
+          into.push(into === later ? load.catch(() => this.badClips.add(c.clip)) : load);
+        }
       }
-      for (const c of s.faceTrack?.clips ?? []) {
+      for (const c of face?.clips ?? []) {
         const f = meta.faces[c.clip];
-        if (f) clips.push(this.source.face(c.clip, f.frames, f.fps, f.shapes).then((x) => this.faces.set(c.clip, x)));
+        if (f) into.push(this.source.face(c.clip, f.frames, f.fps, f.shapes).then((x) => this.faces.set(c.clip, x)));
       }
     }
+    this.insertClips = Promise.all(later).catch((e) => console.warn("[mv] insert copies' clips:", e));
+    // the positions cast (cast.ts's dancingPositions): dressed now if they're on screen soon after `at`, else later
+    for (const s of this.slots) {
+      const costume = cast[s.position];
+      if (costume && s.copyOf === null && b.dances(s.position)) s.pending = costume;
+    }
+    const soon = this.slots.filter((s) => s.pending && this.needed(s, at));
     // the first load's parts, for its progress bar: the clips, each dancer, the stage, the effects
     const parts: [string, Promise<unknown>][] = [
       ["dances and cameras", Promise.all(clips)],
-      // (a position without a dance stays empty: dancingPositions in cast.ts)
-      ...this.slots.filter((s) => cast[s.position] && s.motionTrack).map((s): [string, Promise<unknown>] => [`dancer ${s.position + 1}`, this.dress(s, cast[s.position] ?? null)]),
+      ...soon.map((s): [string, Promise<unknown>] => [`dancer ${s.position + 1}`, this.dressPending(s)]),
       ["stage", this.loadStage()],
       ["effects", this.loadEffects()],
       ["props", this.loadItems()],
@@ -499,13 +565,17 @@ export class MvStage implements PreviewSource {
   }
 
   /**
-   * An effect's parent: a stage node (binding "StageDecoration0" and the node's name), or a dancer's (Character<n>, n
-   * her position): the formation's Position / PositionOffset, or a PJSK body node stood in for by her humanoid bone
-   * (PJSK_NODE), at the bone and turned as the PJSK bone would be.
+   * An effect's parent: a stage node (binding "StageDecoration0" and the node's name), or a dancer's (Character<n> or
+   * Character<n>_insert: the model playing that track now, bindings.ts): the formation's Position / PositionOffset, or
+   * a PJSK body node stood in for by her humanoid bone (PJSK_NODE), at the bone and turned as the PJSK bone would be.
    */
   private effectParent(binding: string, name: string): THREE.Object3D | null {
-    const ch = /^Character(\d+)$/.exec(binding);
-    if (ch) return this.dancerAnchor(Number(ch[1]), name);
+    const ch = /^Character(\d+)(_insert)?$/.exec(binding);
+    if (ch) {
+      const key = trackKey(Number(ch[1]), !!ch[2]);
+      const model = this.states.findIndex((st) => st.key === key);
+      return this.dancerAnchor(model >= 0 ? model : this.bindings ? this.bindings.defaultKey.indexOf(key) : Number(ch[1]), name);
+    }
     const env = this.env;
     if (!env) return null;
     const key = `${binding}|${name}`;
@@ -531,7 +601,7 @@ export class MvStage implements PreviewSource {
     const p = s?.performer, rig = s?.rig;
     // hidden by the viewer: no effects on her; hidden by the MV (meshOff) her effects play on, as the game's
     // CharacterMeshOff turns off only her renderers
-    if (!s || !p || !rig || this.hidden.has(position)) return null;
+    if (!s || !p || !rig || this.viewerHidden(s)) return null;
     if (!name) return p.model;
     if (name === "Position" || name === "PositionOffset") return s.frames ? (name === "Position" ? s.frames.position : s.frames.offset) : null;
     const node = name.split("/").reverse().map((n) => PJSK_NODE[n]).find(Boolean);
@@ -566,21 +636,79 @@ export class MvStage implements PreviewSource {
     for (const o of this.plainFloor) o.visible = !on;
   }
 
-  /** Put costume `costume` (or nobody) on position n. */
+  /** Put costume `costume` (or nobody) on position n, and on her insert copies. */
   async setCostume(position: number, costume: string | null) {
     const s = this.slots[position];
-    if (s && (s.motionTrack || !costume)) await this.dress(s, costume);
+    if (!s || s.copyOf !== null || (costume && !this.bindings?.dances(position))) return;
+    s.pending = null;
+    await this.dress(s, costume);
   }
 
-  private async dress(s: Slot, costume: string | null) {
-    if (s.costume === costume && (s.performer || !costume)) return;
+  /** Whether model s is on screen within LOOKAHEAD of t (or at t). */
+  private needed(s: Slot, t: number): boolean {
+    const span = this.bindings?.nextSpan(s.position, t);
+    return !!span && span[0] < t + LOOKAHEAD;
+  }
+
+  /** Dress s in her pending costume now. */
+  private dressPending(s: Slot): Promise<void> {
+    const costume = s.pending;
+    s.pending = null;
+    return costume ? this.dress(s, costume) : Promise.resolve();
+  }
+
+  /** Start loading the cast costumes needed from t on (a seek too). */
+  private ensure(t: number) {
+    for (const s of this.slots) if (s.pending && this.needed(s, t)) void this.dressPending(s);
+  }
+
+  /**
+   * Whether everyone the MV draws at t is dressed and has her clips, and the cut-in covering t is loaded: starts what's
+   * missing (an export or screenshot waits on it, videoExport.ts's ready).
+   */
+  readyAt(t: number): boolean {
+    this.ensure(t);
+    const cut = this.cutInReady(t);
+    const states = this.bindings?.at(t);
+    return cut && this.slots.every((s) => {
+      const st = states?.[s.position];
+      if (!st?.visible || st.key === null) return true;
+      const main = s.copyOf !== null ? this.slots[s.copyOf] : s;
+      if (!main.costume && !main.pending) return true;
+      if (main.failed) return true;
+      if (s.pending || main.pending || s.loading || main.loading || !s.performer) return false;
+      const motion = this.keyTracks.get(st.key)?.motion;
+      const entry = motion ? activeClip(motion.clips, t) : null;
+      return !entry || this.motions.has(entry.clip) || this.badClips.has(entry.clip);
+    });
+  }
+
+  /** Dress everyone the MV draws within [from, to] and load the copies' clips (frame-by-frame renders, before stepping). */
+  async whenDressed(from: number, to: number): Promise<void> {
+    const want = this.slots.filter((s) => s.pending && this.bindings?.dressSpans[s.position].some(([a, b]) => a < to && b > from));
+    await Promise.all([...want.map((s) => this.dressPending(s)), this.insertClips]);
+    await Promise.all(this.slots.map((s) => s.loading));
+  }
+
+  private dress(s: Slot, costume: string | null): Promise<void> {
+    if (s.costume === costume && (s.performer || !costume)) return s.loading ?? Promise.resolve();
+    const run = this.dressNow(s, costume).finally(() => {
+      if (s.loading === run) s.loading = null;
+    });
+    s.loading = run;
+    return run;
+  }
+
+  private async dressNow(s: Slot, costume: string | null) {
     const token = ++s.token;
     s.costume = costume;
-    s.performer?.dispose();
-    s.performer = null;
-    s.rig = null;
-    s.face = null;
-    s.contact = undefined;
+    s.failed = false;
+    this.undress(s);
+    const copies = this.slots.filter((x) => x.copyOf === s.position);
+    for (const c of copies) {
+      c.costume = costume;
+      this.undress(c);
+    }
     if (!costume) return this.onSlotChange(s.position, "empty");
     this.onSlotChange(s.position, "loading");
     try {
@@ -588,31 +716,47 @@ export class MvStage implements PreviewSource {
       const worn = this.host?.slots.find((x) => x.costume === costume && x.performer)?.performer;
       const p = worn ? clonePerformer(worn) : await loadHasuPerformer(costume);
       if (this.disposed || s.token !== token) return p.dispose();
-      const av = p.avatar;
-      const byName = (n: string) => p.model.getObjectByName(THREE.PropertyBinding.sanitizeNodeName(n)) ?? null;
-      s.performer = p;
-      s.rig = { solver: new HumanoidSolver(av, true), nodes: av.nodes.map((n) => byName(n.name)), model: p.model };
-      p.model.updateMatrixWorld(true);
-      const modelInv = p.model.getWorldQuaternion(new THREE.Quaternion()).invert();
-      s.restQ = new Map(Object.entries(av.bones).flatMap(([human, i]) => {
-        const bone = byName(av.nodes[i].name);
-        return bone ? [[human, bone.getWorldQuaternion(new THREE.Quaternion()).premultiply(modelInv)] as [string, THREE.Quaternion]] : [];
-      }));
-      const hips = byName(av.nodes[av.hips].name);
-      const modelY = p.model.getWorldPosition(new THREE.Vector3()).y;
-      s.effectScale = hips ? Math.max(0.1, (hips.getWorldPosition(new THREE.Vector3()).y - modelY) / 0.592) : 1;
-      const head = av.bones.Head !== undefined ? byName(av.nodes[av.bones.Head].name) : null;
-      s.heightM = head ? (head.getWorldPosition(new THREE.Vector3()).y - modelY) / 0.833 : undefined;
-      s.face = new FaceDriver(p);
-      p.setLight(null);
-      p.model.visible = this.shown(s.position, this.time);
-      this.scene.add(p.model);
+      this.install(s, p);
+      // her insert copies: the same costume, its geometry and textures shared
+      for (const c of copies) if (c.costume === costume) this.install(c, clonePerformer(p));
       this.onSlotChange(s.position, "ready");
     } catch (e) {
       if (s.token !== token) return;
+      s.failed = true;
       console.warn(`[mv] position ${s.position} (${costume}):`, e);
       this.onSlotChange(s.position, "error", String(e));
     }
+  }
+
+  private undress(s: Slot) {
+    s.performer?.dispose();
+    s.performer = null;
+    s.rig = null;
+    s.face = null;
+    s.contact = undefined;
+  }
+
+  /** Put performer p in as model s: her rig, rest pose, sizes and face. */
+  private install(s: Slot, p: HasuPerformer) {
+    const av = p.avatar;
+    const byName = (n: string) => p.model.getObjectByName(THREE.PropertyBinding.sanitizeNodeName(n)) ?? null;
+    s.performer = p;
+    s.rig = { solver: new HumanoidSolver(av, true), nodes: av.nodes.map((n) => byName(n.name)), model: p.model };
+    p.model.updateMatrixWorld(true);
+    const modelInv = p.model.getWorldQuaternion(new THREE.Quaternion()).invert();
+    s.restQ = new Map(Object.entries(av.bones).flatMap(([human, i]) => {
+      const bone = byName(av.nodes[i].name);
+      return bone ? [[human, bone.getWorldQuaternion(new THREE.Quaternion()).premultiply(modelInv)] as [string, THREE.Quaternion]] : [];
+    }));
+    const hips = byName(av.nodes[av.hips].name);
+    const modelY = p.model.getWorldPosition(new THREE.Vector3()).y;
+    s.effectScale = hips ? Math.max(0.1, (hips.getWorldPosition(new THREE.Vector3()).y - modelY) / 0.592) : 1;
+    const head = av.bones.Head !== undefined ? byName(av.nodes[av.bones.Head].name) : null;
+    s.heightM = head ? (head.getWorldPosition(new THREE.Vector3()).y - modelY) / 0.833 : undefined;
+    s.face = new FaceDriver(p);
+    p.setLight(null);
+    p.model.visible = this.drawn(s, this.time);
+    this.scene.add(p.model);
   }
 
   /** Song time t, in seconds of the audio file (the MV timeline's 0 s is the audio's 0 s; docs/pjsk-mv.md, "Audio"). */
@@ -643,8 +787,10 @@ export class MvStage implements PreviewSource {
 
   /** Pose the dancers, their props and cloth, and the camera, for song time t (render's first half). */
   private animate(t: number) {
-    for (const s of this.slots) if (s.performer) s.performer.model.visible = this.shown(s.position, t);
+    this.ensure(t);
     const posed = this.slots.map((s) => this.pose(s, t));
+    // (one not posed now, her clip not loaded yet, isn't drawn: she'd stand at rest where she was)
+    for (const s of this.slots) if (s.performer) s.performer.model.visible = this.drawn(s, t) && posed[s.position];
     // the props, after the dancers (their held parts onto her hands), before her helper bones and cloth step (a guitar's
     // body is a collider for her tie and skirt)
     let propColliders: Map<number, ExternalCapsuleCollider[]> | null = null;
@@ -653,8 +799,14 @@ export class MvStage implements PreviewSource {
       for (const s of this.slots) if (s.reference && posed[s.position]) s.performer?.model.updateMatrixWorld(true);
       propColliders = this.items.update(
         t,
-        (n) => !!this.slots[n]?.performer && this.shown(n, t),
-        (n) => (this.slots[n] ? this.contactOf(this.slots[n]) : null),
+        // a prop isn't parented to its dancer (CharacterNode.SetupAndBindMusicItem: under the node's root), so it stays
+        // where its clip puts it, drawn with her own track's MeshOff, wherever an override moved her
+        (n) => {
+          const s = this.slots[n];
+          return !!s?.performer && !this.viewerHidden(s) && !this.meshOff(this.bindings?.defaultKey[n] ?? trackKey(n, false), t);
+        },
+        // no contact for a dancer not posed this frame, or moved elsewhere by an override (her prop isn't with her)
+        (n) => (this.slots[n] && posed[n] && !this.states[n]?.offset?.some((v) => v !== 0) ? this.contactOf(this.slots[n]) : null),
       );
     }
     for (const s of this.slots) if (posed[s.position]) s.performer!.afterPose(t, this.cloth, propColliders?.get(s.position));
@@ -689,7 +841,12 @@ export class MvStage implements PreviewSource {
       if (toLight) setToonLightDirection(toLight);
     }
     // each dancer under her Character<n> light (neutral without the stage)
-    for (const s of this.slots) s.performer?.setLight(env ? env.characterLight(s.position, t) : null);
+    // (an insert copy's track under its own light where the stage has one: Character<n>AmbientLight_insert)
+    for (const s of this.slots) {
+      if (!s.performer) continue;
+      const key = this.states[s.position]?.key ?? this.bindings?.defaultKey[s.position] ?? trackKey(s.position, false);
+      s.performer.setLight(env ? env.characterLight(parseInt(key, 10), t, key.endsWith("_insert")) : null);
+    }
     if (this.effects) {
       this.effects.root.visible = !!env && this.showEffects;
       if (env && this.showEffects) this.effects.update(t, this.camera, (binding, name) => this.effectParent(binding, name));
@@ -755,7 +912,8 @@ export class MvStage implements PreviewSource {
         const meta = await stage.source.meta();
         c.unit = meta.positions[0]?.id ?? null;
         c.costume = this.cutInCostume(c);
-        await stage.load([c.costume]);
+        await stage.load([c.costume], info.start);
+        await stage.whenDressed(info.start, info.start + info.duration);
         if (this.cutInScenes.get(info.index) === c) c.ready = true;
       } catch (e) {
         console.warn(`[mv] cut-in ${info.mv}:`, e);
@@ -766,7 +924,9 @@ export class MvStage implements PreviewSource {
   /** Who dances a cut-in: the position whose MV dancer is the cut-in's (same gameCharacterUnits id), else the first one cast. */
   private cutInCostume(c: CutInScene): string | null {
     const at = this.cutInPosition(c);
-    return (at >= 0 ? this.slots[at]?.costume : null) ?? this.slots.find((s) => s.costume)?.costume ?? null;
+    // (a cast costume not loaded yet, pending, counts: it's hers)
+    const worn = (s: Slot | undefined) => s?.costume ?? s?.pending ?? null;
+    return (at >= 0 ? worn(this.slots[at]) : null) ?? worn(this.slots.find((s) => worn(s))) ?? null;
   }
 
   /** The MV position whose dancer is the cut-in's (the same gameCharacterUnits id), or −1. */
@@ -874,7 +1034,12 @@ export class MvStage implements PreviewSource {
     const positions = this.meta.positions;
     const heel = (n: number) => positions[n]?.defaultHeelOffset ?? 0;
     // her heel offset: the position's default (our costumes carry no CharacterModel.HeelOffset)
-    return a.offset(t, (n) => this.slots[n]?.performer && this.slots[n].heightM ? this.slots[n].heightM! : null, heel, heel);
+    // a target is a formation slot: the model a CharacterOverrideTrack put there (the game's character override map)
+    const height = (n: number) => {
+      const s = this.slots[this.bindings?.formationModel(n, t) ?? n] ?? this.slots[n];
+      return s?.performer && s.heightM ? s.heightM : null;
+    };
+    return a.offset(t, height, heel, heel);
   }
 
   /** The finished frame, copied for the monitors showing the main camera: they show it next frame (pjsk-hasu's). */
@@ -903,11 +1068,16 @@ export class MvStage implements PreviewSource {
     return parked && subTrack?.length && !screen ? subTrack : track;
   }
 
-  /** Pose position s for time t; false when she has no dance to play now (her helper bones and cloth then wait). */
+  /**
+   * Pose model s for time t with the track it plays now (bindings.ts), where an override put it; false when she has no
+   * dance to play now or the MV doesn't draw her (her helper bones and cloth then wait).
+   */
   private pose(s: Slot, t: number): boolean {
     const p = s.performer, rig = s.rig;
-    if (!p || !rig || !s.motionTrack) return false;
-    const entry = activeClip(s.motionTrack.clips, t);
+    const st = this.stateOf(s, t);
+    const tracks = st.visible && st.key !== null ? this.keyTracks.get(st.key) : undefined;
+    if (!p || !rig || !tracks?.motion) return false;
+    const entry = activeClip(tracks.motion.clips, t);
     const clip = entry ? this.motions.get(entry.clip) : undefined;
     if (!entry || !clip) return false;
     const ct = clipTimeOf(entry, (clip.frames - 1) / clip.fps, t);
@@ -935,9 +1105,13 @@ export class MvStage implements PreviewSource {
     const rootT: Vec3 = [formP[0] + mid[0], formP[1] + mid[1], formP[2] + mid[2]];
     const rootQ = qmul(qmul(formR, offR), bodyRot);
     if (!s.frames) s.frames = { position: new THREE.Object3D(), offset: new THREE.Object3D() };
+    // her model where a CharacterOverrideClip put it (CharacterModel.UpdatePosition: the root's world position), else
+    // where it was made; the formation is under it
+    const at = st.offset ?? [0, 0, 0];
+    p.model.position.set(at[0], at[1], at[2]);
     // Unity -> glTF axes: x negated, quaternions (x, −y, −z, w)
     const P = s.frames.position, O = s.frames.offset;
-    P.position.set(-formP[0], formP[1], formP[2]);
+    P.position.set(-formP[0] + at[0], formP[1] + at[1], formP[2] + at[2]);
     P.quaternion.set(formR[0], -formR[1], -formR[2], formR[3]);
     O.position.copy(_v.set(-offP[0], offP[1], offP[2]).applyQuaternion(P.quaternion).add(P.position));
     O.quaternion.copy(P.quaternion).multiply(_q.set(offR[0], -offR[1], -offR[2], offR[3]));
@@ -945,7 +1119,7 @@ export class MvStage implements PreviewSource {
     O.updateMatrixWorld(true);
     const pose = rig.solver.solve(_m, rootT, rootQ);
     applyHumanoidPose(rig, pose);
-    if (s.reference && !this.hidden.has(s.position)) {
+    if (s.reference && !this.viewerHidden(s)) {
       // the reference: the same muscles and formation, its own humanScale (her character's at her height)
       const ref = s.reference.rig, s_r = ref.solver.av.scale;
       const innerR = qrot(offR, [bodyPos[0] * s_r, bodyPos[1] * s_r, bodyPos[2] * s_r]);
@@ -953,7 +1127,7 @@ export class MvStage implements PreviewSource {
       applyHumanoidPose(ref, ref.solver.solve(_m, [formP[0] + midR[0], formP[1] + midR[1], formP[2] + midR[2]], rootQ));
       s.reference.root.updateMatrixWorld(true);
     }
-    const fe = s.faceTrack ? activeClip(s.faceTrack.clips, t) : null;
+    const fe = tracks.face ? activeClip(tracks.face.clips, t) : null;
     const fc = fe ? this.faces.get(fe.clip) ?? null : null;
     s.face?.update(fc, fe && fc ? clipTimeOf(fe, (fc.frames - 1) / fc.fps, t) : 0, t);
     return true;

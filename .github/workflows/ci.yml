@@ -50,6 +50,8 @@ jobs:
         run: |
           npx esbuild scripts/check_story_motion.ts --bundle --platform=node --format=esm --define:import.meta.env='{}' --define:__BETA__=false --outfile=.inspect-tmp/check_story_motion.mjs
           node .inspect-tmp/check_story_motion.mjs
+      - name: MV insert copies and override tracks
+        run: node --experimental-strip-types --test src/mv/bindings.test.mjs
 
       # viewers' fixes: the script applies them as the viewer previews them (shared cases); stdlib only, no uv needed
       - name: Karaoke fix script tests

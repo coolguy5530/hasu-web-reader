@@ -57,6 +57,8 @@ try {
   await page.waitForTimeout(1000);
   if (args.eval) await page.evaluate(args.eval);
   for (const t of times) {
+    // dancers first on screen later than the gate covers load when needed (MvStage.ensure): dress those at t first
+    await page.evaluate(([t, preroll]) => window.__mvStage.whenDressed?.(Math.max(0, t - preroll), t + 0.01), [t, preroll]);
     const b64 = await page.evaluate(([t, preroll]) => {
       const s = window.__mvStage;
       const steps = Math.round(preroll * 30);

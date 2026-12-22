@@ -308,9 +308,10 @@ grid has none; English titles help find a song).
   look-around tip, "Up next" (the next MV in `pjsk_mv_index.json`, the last 15 s, with its jacket from `pjsk/jacket/`;
   its X turns it off, View's Up next back on) and a note for what isn't played
   (cut-ins). The header's MVs button opens the MV list over the player (`MvBrowser.tsx`, as the live viewer's Archive;
-  the list itself, `MvList.tsx`, is the front page's Project SEKAI tab's), not the front page. Positions without a
-  motion track stay empty (`cast.ts`'s `dancingPositions`): Ruma (0601) lists ten, and only the first five dance; the
-  other five used to be dressed and stood where their model loaded. Faces get the concerts' face shadow
+  the list itself, `MvList.tsx`, is the front page's Project SEKAI tab's), not the front page. Positions that
+  never dance on screen stay empty (`cast.ts`'s `dancingPositions`; before 2026-12-22 Ruma's (0601) second five were
+  dressed and stood where their model loaded; they're insert copies, which now dance where the MV puts them: "Insert
+  copies"). Faces get the concerts' face shadow
   (`memberToon.ts`'s `concertFaceShadow`, the live viewer's #277): under an MV's stage light Needle's (0063) faces drew
   a hard painted shadow. Hair and skirt cloth (2026-12-20): the costume's MagicaCloth runs as in the live viewer; the
   same costume swings alike in both (Hime's 3033104303 back hair 47 cm on an MV dancer, 57 cm in fes-20260330; Rurino's
@@ -489,10 +490,56 @@ The exporter writes `pjsk/mv/<id>/stage/` in the shape pjsk-hasu's stage player 
 - **The props' `MusicItem<n>_<k>_MV` tracks** play `MeshEnable_<mv>_<nn>_<kk>` clips on the same prop (its `item/Item`
   GameObject's `m_IsActive` and SkinnedMeshRenderer `m_Enabled`), switched off with its dancer;
   `export_pjsk_mv_items.py` resolves them as the prop's own (they were skipped before).
-- **Not played:** `CharacterOverrideTrack` (26 MVs: a track plays on another position's model, `characterIndex`,
-  `characterUnitId`, `characterPosition`, `hideCharacter`), `AccessoryActiveTrack` (27 MVs: a PJSK costume's head
-  accessories), `MeshEnable_<mv>_<nn>` on `Character<n>_MV` (the PJSK body's own MeshRenderers), `CharacterShadowTrack`,
-  `CharacterReflectionOffTrack`, `CharacterHeightOverrideTrack`.
+- **Not played:** `AccessoryActiveTrack` (27 MVs: a PJSK costume's head accessories), `MeshEnable_<mv>_<nn>` on
+  `Character<n>_MV` (the PJSK body's own MeshRenderers), `CharacterShadowTrack`, `CharacterReflectionOffTrack`,
+  `CharacterHeightOverrideTrack`, `CharacterHeelOffsetOffTrack`.
+
+## Insert copies (2026-12-22)
+
+26 MVs (0091, 0277, 0550, 0570, 0572, 0583, 0585, 0586, 0597, 0601, 0610, 0621, 0630, 0631, 0641, 0642, 0643, 0661,
+0662, 0679–0682, 0705, 0706, 0728; exactly the ones with `isInsertCharacter` entries) have more `characterInfos` than
+dancers: copies of the dancers that dance in other places of the stage, tens to hundreds of metres from the main one,
+and the camera goes there. Without them, 0681 星に一番近い場所 filmed an empty house front at 34.8 s, and 0091 at 41 and
+54 s and 0277 at 27, 33 and 61 s were empty where the official videos have a dancer (`.inspect-tmp/mv-empty/` of the
+`agents/mv-empty-shots` worktree: before and after grids). From the 7.2.0 code:
+- **The models:** `CharacterNode.SetupAndBindCharacter` (RVA 0x529E384) makes one per entry. Model i plays the tracks
+  named `Character<i>`, or `Character<i − main count>_insert` for an insert copy (`GetMainCharacterCount` counts the
+  entries without `isInsertCharacter`), and is drawn unless `isLoadInActive` (`UpdateMeshView(!isLoadInActive)`).
+- **`CharacterOverrideTrack`** (`_characterIndex`, `_isInsertCharacter`, `_formationId`; clips `characterIndex`,
+  `characterPosition`, `hideCharacter`): `CharacterOverrideMixerBehaviour.ProcessFrame` (0x569DE44) hides the model in
+  its formation slot every frame. While a clip plays (`GetClip`, 0x569E2C4: the first in the track's clip list whose span
+  holds the time) it binds the track's `Character<n>` or `Character<n>_insert` tracks (and their SpringBoneSlow,
+  WaterEye, MeshOff, HeelOffsetOff, HeightOverride, DrawCameraSelect and parts-light tracks: `BindCharacter`, 0x569E444)
+  to model `characterIndex`, sets its root's world position to `characterPosition` (`CharacterModel.UpdatePosition` =
+  `transform.position`) and draws it unless `hideCharacter`; with none it binds the formation's own model back
+  (`Initialize`: `GetCharacter(_formationId)`). Unity builds no mixer for a muted track or one without clips, so those
+  do nothing (0277's five main tracks have no clips; 0091's three muted copies stay hidden by `isLoadInActive`).
+- **Where they go:** 0681's copies stand at x = −34.7, −46, +100, −175 and −200 m (Unity), and its camera is there at
+  30–61 s, 65–75 s, 115 s and 120–139 s; 0277's insert dance clips carry them there through their own `Position` curve
+  instead (x −150 to +600). In 0681 the band itself is hidden between its own override clips (26.7–79 s).
+- **MeshOff loses to them:** a `CharacterMeshOffTrack` hides its dancer only as a clip starts or ends
+  (`CharacterMeshOffMixerBehaviour.Enable/DisableProcess` → `CharacterModel.UpdateMeshViewTimeline`, 0x56258E4, which
+  acts on a change of state only), while the overrides set every frame. 0277's copies have `Character<n>_MeshOff_insert`
+  clips over the whole song and dance wherever an override shows them, as the official video has them.
+- **Props stay put:** a prop is under the node's root, not its dancer (`SetupAndBindMusicItem` passes
+  `NodeBase.Transform`), and `BindCharacter` doesn't rebind item tracks, so an override's move leaves it where it was.
+- **The package:** `pjsk_mv_package.py` writes `insertTracks` (the `Character<n>_insert` tracks, apart from `tracks` so
+  an older player can't take them for a position's), `overrides` (the tracks Unity plays, clips in their own order,
+  positions in glTF axes) and each position's `insert` / `loadInactive`; `meshOff` is keyed by track (`n`, `n_insert`).
+  `--characters-only` rewrites just those (the 26 were, 2026-12-22, from the bucket's copies). `pjsk_mv_export.py`'s
+  `timeline` records the override fields; older exports are read from the bundle (`--bundles`). The copies' dances and
+  faces were in the export and package already (every `motion_*` clip is baked).
+- **The player** (`src/mv/bindings.ts`, `MvStage`): each frame every model gets its track, its place and whether it's
+  drawn, as above; a model the MV doesn't draw isn't posed (its cloth resets when she comes back). A copy of a character
+  a main position has (0681's three extra Honamis) wears that position's costume, cloned (`clonePerformer`: the geometry
+  and textures shared, nothing downloaded), isn't cast or listed, and is hidden and followed with her. A copy of a
+  character no main position has (0585 Pentatonic's twenty) is cast on her own: past the eleven members the default cast
+  brings them round again, each in her next costume. A costume not on screen within 20 s of where playback starts loads
+  when it gets that close (`MvStage.ensure`; the export waits on `readyAt`, `mv_frames.mjs` and `render_mv.mjs` on
+  `whenDressed`), and the copies' clips load after the gate. Effects on `Character<n>_insert` go to whoever plays that
+  track; the camera adjustment's targets go through the formation slots (the game's character override map).
+- **Not checked against a video:** 24 of the 26 have no official upload among the 148; 0681's last shot (131–139 s, a
+  book on a desk from above) has Honami's copy just out of frame.
 
 ## Props (`scripts/export_pjsk_mv_items.py`, `src/mv/stage/MusicItems.ts`, 2026-12-20)
 

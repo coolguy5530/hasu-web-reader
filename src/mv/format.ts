@@ -32,6 +32,28 @@ export interface MvPosition {
   /** Sekai.Core.MotionType: 0 single, 1 by gender, 2 per character, 3 both */
   motionType: number;
   uniqueCharacterIds: number[];
+  /** isInsertCharacter: a copy for some shots, playing Character<n>_insert (bindings.ts); files before 2026-12-22 lack it */
+  insert?: boolean;
+  /** isLoadInActive: not drawn until a CharacterOverrideTrack shows it */
+  loadInactive?: boolean;
+}
+
+/** A CharacterOverrideClip: model `model` plays the track, at world `position` (glTF axes), hidden if `hide`. */
+export interface MvOverrideClip {
+  start: number;
+  end: number;
+  model: number;
+  position: [number, number, number];
+  hide: boolean;
+}
+
+/** A CharacterOverrideTrack the game plays: Character<track> (or Character<track>_insert), formation slot `formation`. */
+export interface MvOverride {
+  track: number;
+  insert: boolean;
+  formation: number;
+  /** in the track's own order: the first whose span holds the time plays */
+  clips: MvOverrideClip[];
 }
 
 export interface MvVocal {
@@ -63,8 +85,12 @@ export interface MvJson {
   duration: number;
   positions: MvPosition[];
   tracks: MvTrack[];
-  /** per position (key: its index), the [start, end] spans its dancer isn't drawn (the CharacterMeshOffTracks; files
-   * packaged before 2026-12-21 lack it) */
+  /** the insert copies' Character<n>_insert tracks (n in `position`); files before 2026-12-22 lack them */
+  insertTracks?: MvTrack[];
+  /** the CharacterOverrideTracks (bindings.ts), in timeline order; files before 2026-12-22 lack them */
+  overrides?: MvOverride[];
+  /** per track key ("n" Character<n>, "n_insert" Character<n>_insert), the [start, end] spans the dancer it drives isn't
+   * drawn (the CharacterMeshOffTracks; files packaged before 2026-12-21 lack it) */
   meshOff?: Record<string, [number, number][]>;
   /** when the MV's cut-ins play, by start (pjsk_mv_package.py's cut_ins; files packaged before 2026-12-21 lack it) */
   cutins?: MvCutIn[];
