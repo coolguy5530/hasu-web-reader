@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { inSubtree } from "../sceneGraph";
+import { DRAPE_OFF, DRAPE_ON, DRAPE_RATE } from "../seatedDrape";
 
 /**
  * Project Sekai's hair and skirt physics: UTJ SpringBone ("UnityChan SpringBone" release 1.1,
@@ -1052,16 +1053,9 @@ export function createUtjSpringBonesFromJson(
   };
 }
 
-/**
- * seatedDrape: a thigh's angle (degrees) off its rest direction in the model's frame (down) turns the drape on past
- * DRAPE_ON and off under DRAPE_OFF (in between it keeps what it was), and the weight eases there at DRAPE_RATE a second
- * of simulated time. Seated thighs are about 84°, a run's knee drive about 45° (in the hips' frame, which a run pitches
- * forward, it passed 65°: hence the model's frame). Easing (0.4 s either way) lets the limits, the springs' aim and the
- * capsules' length come back gradually when she stands up or a kick passes through.
- */
-const DRAPE_ON = 75;
-const DRAPE_OFF = 60;
-const DRAPE_RATE = 2.5;
+// seatedDrape: when a thigh counts as up (DRAPE_ON / DRAPE_OFF) and how fast the drape eases (DRAPE_RATE) are shared
+// with MagicaCloth's (seatedDrape.ts); easing lets the limits, the springs' aim and the capsules' length come back
+// gradually when she stands up or a kick passes through
 /** A draped chain hangs at rest (its first bone within 60° of down) and starts above the knees. */
 const DRAPE_HANG = 0.5;
 
