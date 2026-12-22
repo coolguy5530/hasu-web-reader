@@ -112,7 +112,10 @@ beta lane's branch, and the beta's gacha got 403s until both were added back (00
                                     467: not the NPCs')
     SCSch0NN<Chr>_Eye_highlightmain.png   4 left from the hamproductions GLBs, unused
   ppadv/<propId>/                 571 story props and sets: <propId>.glb (raw-data exports; a few
-                                  folders still hold unreferenced hamproductions GLBs/textures)
+                                  folders still hold unreferenced hamproductions GLBs/textures),
+                                  and the same five ASTC files as a costume (<propId>_astc.glb, _astc_lo,
+                                  _astc_mip0, _astc_lo256, _astc_top256: export_astc.py) except for the
+                                  4 sets with the venues' lightbake shaders
   motions/mot_00_NNNNN.glb        2,533 body animations (scripts/export_motions.py)
   tears/3d_tears_<charId>/        11 tears prefabs ([涙生成], scripts/export_tears.py): <id>.glb (meshes, rig,
                                   toon materials), <id>.json (Animator controller, clips, particle systems),
@@ -123,6 +126,10 @@ beta lane's branch, and the beta's gacha got 403s until both were added back (00
 story/
   voice/vo_adv_<scriptId>_<seq4>_m<charId>_01[@<name>].webm   36,250 voice clips (Opus)
   backgrounds/story_bg_image_NNN.webp                         2D backgrounds (000 = none)
+  backgrounds/astc/story_bg_image_NNN.ktx2                    the same, the game's ASTC 6x6 blocks (export_backgrounds.py;
+                                                              471, stored gzip-encoded like a live's chunks), loaded where
+                                                              WebGL has ASTC and the connection isn't slow; a folder of
+                                                              their own, so the WebPs' folder version stays put
   stills/<name>.webp                                          66 still pictures ([一枚絵口パク開始 <name>], scripts/export_stills.py)
   movies/<name>.mp4                                           the movie [動画表示 <name>] plays (1: the opening movie,
                                                               scripts/export_story_movies.py; H.264 720p + AAC, 26 MB)
@@ -408,16 +415,53 @@ GLBs are uploaded with `Content-Encoding: br` (Brotli, since 2026-12-18, #196; e
 checked against the store first by the CRC-32 and length in each gzip object's last 8 bytes; other folders' GLBs switch
 as they're next uploaded, so the bucket holds both), and JSON and a live's motion, lip and sub-bone `.bin` chunks with
 `Content-Encoding: gzip` (the chunks since 2026-12-20, #302: all 16,902 re-uploaded by `scripts/gzip_live_chunks.py`, 15.56 GB
-raw, 6.74 GB stored; gzip -9 is 0.41 of a chunk and Brotli 11 0.31, but gzip keeps `gcloud storage cp` handing the
-Python tools plain chunks). Chunks are gzipped the same way every time (`glb_brotli.py gzip_chunk`: level 9, no timestamp
+raw, 6.74 GB stored; gzip -9 is
+0.41 of a chunk and Brotli 11 0.31, but gzip keeps `gcloud storage cp` handing the
+Python tools plain chunks). The beta MV player's `.bin` data (`pjsk/mv/<id>/{motion,face,camera,stage}/`) is stored the same way since
+2026-12-21: 3,925 files, 1.26 → 0.78 GB (gzip -9 keeps 0.63 of it). Chunks are gzipped the same way every time (`glb_brotli.py gzip_chunk`: level 9, no timestamp
 or name), so the bucket's MD5 of a chunk is the MD5 of `gzip_chunk` of the store's file, not of the file itself: check a
-live's chunks in the store against the bucket with `uv run scripts/gzip_live_chunks.py --only live/<id> --dry-run` (it
-lists any that differ as "left alone"), not with `gcloud storage ls -L` MD5s, and don't `gcloud storage rsync` chunk
+live's chunks in the store against the bucket with `uv run scripts/check_store.py live/<id>` (below), not with
+`gcloud storage ls -L` MD5s, and don't `gcloud storage rsync` chunk
 folders down (it can't match them and downloads them all again; `cp` the files you need). Browsers decompress all of it. `gcloud storage cp` decompresses
 only gzip: a GLB comes down as Brotli bytes, so run `uv run scripts/glb_brotli.py decode <files>` on it
 (`cache_episode_assets.py` does). The costumes were checked before the switch on GCS, the CDN, Chrome and iPhone Safari
 (iOS 27 simulator): a Brotli test object came back with `Content-Encoding: br` and decoded to the exact GLB on all of
 them.
+
+### Is the local store current?
+
+```sh
+uv run scripts/check_store.py live/fes-20251031 live/fes-20251228   # any paths in the bucket
+uv run scripts/check_store.py live/fes-20251228 --fix               # then download what's stale or missing
+```
+
+The store keeps every file plain while the bucket holds most of them encoded, so `gcloud storage ls -L` MD5s only match
+for objects stored as-is. `check_store.py` (2026-12-21) lists each prefix once (JSON API) and compares every object
+without downloading it:
+
+| Object | Compared by | Cost |
+|---|---|---|
+| stored as-is (webp, png, m4a, …) | MD5 | none |
+| gzip-encoded (JSON, chunks, MV data, older GLBs) | the CRC-32 and length in its last 8 bytes (ranged read) against the store file's | 8 bytes each, 16 in parallel on kept-alive connections |
+| Brotli-encoded (GLBs) | the store file Brotli-compressed as `glb_brotli.py` uploads it (quality 11, 16 MB window), MD5 | CPU: ~1 MB/s per core, 4 at once; files over `--recompress-under` (64 MB) are "unverified" |
+
+The bucket records nothing else per object (no custom metadata). Brotli output is the same for the same input, and it
+reproduced the bucket's MD5 for every motion and venue GLB tried (`3d/motions`, `live/stage/3d_stage_01.glb`, 25 MB in
+30 s). One that doesn't match comes out "unverified" (stale, or another Brotli build); `--download-br-under <MB>` downloads
+those up to that size and compares the content. Each object is reported same / stale / missing / unverified / error,
+plus local-only (in the store, not the bucket) and encoded (the store holds the bucket's gzip or Brotli bytes instead of the
+plain file). It exits 0 only when every object is the same (local-only files don't count) or `--fix` made it so. Checking a
+whole GLB folder costs CPU, not egress (`3d/costume`, 4.7 GB, would be over an hour of 4 cores): `--recompress-under 0`
+skips the Brotli step and reports those as unverified. Measured 2026-12-21: 2,223 objects (eight lives) in 12.5 s; a new
+connection per read took 53 s for 1,279. Re-gzipping isn't a way round: chunks do reproduce with `gzip_chunk`, but JSON
+went up through gcloud's `--gzip-local`, whose header has a timestamp.
+
+`--fix` downloads the stale and missing objects into the store, decoded, each checked against its listed MD5, and decodes
+the encoded ones in place. It prints
+the total first, and over `--max-download-gb` (1) or when it can't write the store (sessions get EPERM on the main
+checkout), it downloads nothing and writes `~/.cache/hasu-web-reader/check_store/fix.sh` instead: a `gcloud storage cp`
+per folder, `glb_brotli.py decode` for the GLBs and `gzip -dc` for other encoded files, for the owner's Terminal. `--store <dir>` checks another copy (a
+scratch clone, for testing).
 
 ## Uploading
 
@@ -435,7 +479,7 @@ scripts/update_store_manifest.sh
   --recursive`);
 - Brotli-encodes `.glb` (`scripts/glb_brotli.py stage` writes quality 11 copies, checked by decoding them, uploaded with
   `--content-encoding=br`, `Content-Type: model/gltf-binary` and `no-transform`; an ASTC costume is about 21% smaller
-  than as gzip, a plain one 8%), gzip-encodes a live's chunks (`glb_brotli.py gzip_chunk`, the same bytes every time, sent
+  than as gzip, a plain one 8%), gzip-encodes a live's chunks, the MV data and the story backgrounds' `.ktx2` (`glb_brotli.py stored_gzipped`, `gzip_chunk`, the same bytes every time, sent
   with `gcloud storage rsync --checksums-only` so unchanged ones aren't; #302) and `.json` (`--gzip-local=json`);
 - removes a costume's `_astc_lo.glb` / `_astc_mip0.glb` from the bucket when the folder it uploads no longer has them
   (the viewers load them before `_astc.glb`, so a stale pair would show the old model);

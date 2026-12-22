@@ -81,6 +81,21 @@ unhandled rejections, `console.error`), and the tester's name and id (from the s
   report links to it. Agents read reports with `gcloud storage cat gs://hasu-archive-beta/reports/<id>.json` (and
   the `.jpg`).
 
+## Crashes
+
+A beta page that ends without closing (out of memory, a renderer crash, the browser discarding a background tab) is
+reported by the next page opened in that tab: `src/beta/early.ts` keeps a marker in the tab's sessionStorage (written
+every 5 s while on screen and on visibility changes, closed on `pagehide`), and a page that finds one left open posts it to
+`POST /api/tab-end`. The service logs it as a WARNING `beta-tab-end` event (`how`: `killed` on screen,
+`killed-hidden` in the background, `discarded`; `page`, the story part or live as `id` with the `line` reached and
+`parts` opened, `ranS` seconds it ran, `gapS` from its last marker to the report, `heapMB` its JS heap (Chrome only),
+`build`, `ua`, the tester's name), so it shows on the admin's **Events** tab. It's the main site's own watch
+(`src/tabEnds.ts`), whose ends go out there with the story and live pages' load reports; the beta sends none, so
+before 2026-12-21 a crash on it left nothing (an out-of-memory crash in the character viewer then story reader that
+day). A crash with no next page in the tab (the tester closed it) goes unseen. A tab Chrome duplicated starts with
+a copy of the marker: the page it names is asked over a `BroadcastChannel` first and nothing is sent if it answers.
+Limits: 50 per tester and 500 in all per UTC day, 2 KB a report.
+
 ## Working on the lane
 
 **Putting a feature in beta.** Its branch stays open as a PR to `main` (don't merge it there). Bring `beta` up to
@@ -106,6 +121,14 @@ in `main`'s bundle). A feature branch's own production build (CI, preview) witho
 beta feature with its own bucket folders adds them to those lists; when a feature goes to everyone, take its folders off them
 so `main`'s file versions them. (The first merge of this into `beta` may conflict on the generator's `PREFIXES` line, where
 `beta` had added `gacha`, and in `src/assetVersions.ts`: keep `main`'s and regenerate.)
+
+**The MV data is stored gzip-encoded** (2026-12-21): `pjsk/mv/<id>/{motion,face,camera,stage}/…bin`, 1.26 → 0.78 GB in the
+bucket, read the same way (`fetch` → `arrayBuffer()`, decoded by the browser). Uploads stage them like a live's chunks
+(`upload_assets_gcs.sh`), and `uv run scripts/gzip_live_chunks.py --only pjsk/mv --dry-run` checks the store against the
+bucket. Testers have had the smaller files since 2026-12-21 (beta 914d8a09 updated only `beta`'s own `src/assetVersions.ts`
+`pjsk/mv` lines, as `beta` hadn't merged #318 yet; when it does, that file must drop its `pjsk/mv` lines, which are read first
+and would shadow `src/assetVersionsBeta.ts`: regenerate both after merging `main`). `pjsk-mv-spike`, which the daily ingest
+runs, has `main`'s upload scripts since f54afe46 (2026-12-21), so new MVs upload gzip-encoded too.
 
 **Fixes from feedback** go on the feature branch (then merge it into `beta` again and deploy), so the PR to `main` has
 them.

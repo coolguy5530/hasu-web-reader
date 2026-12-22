@@ -237,16 +237,15 @@ Other sessions have these. Check before starting something that overlaps.
   What's left is a whitish glow on the wide-shot sticks that bloom of their own colours doesn't give. Its source
   isn't in the dumped data or code. Figures: `https://storage.googleapis.com/hasu-archive-docs/docs/media/issue144-crowd-2000.png`,
   `…/issue144-flare-2300.png`.
-- **Game behaviour that isn't played yet** (#147) (from the recordings and timelines; details in
-  `docs/live-viewer.md`): the switcher's zoom commands (`CameraSwitchCommandReceiver.ZoomCommand`) and
-  `CharacterFocusableReceiver`; Densyoku/blinder renderers not on fixtures (and Densyoku
-  fixtures the viewer finds no mesh for: of the `RS_DensyokuLight_2506` bulbs, 8 of 31 on stage 35 are drawn and
-  none of 37's 23 or 39's 19, `Fixtures/Baloon` and `Fixtures/demsyoku`; not looked into, 2026-12-18); the
-  hall lives' activation tracks on venue objects (snow and cloud particles, the mirror ball, shadow
-  walls); VLB clips blending where they overlap (157 pairs); `FootShadowActivationTrack` (one clip, in
-  `3d_timeline_0031098391` at 99.5–164.2 s) and `FootShadowColorTrack` (no exporter: the viewer assumes the
-  black every timeline in the dump has, which is also the Fes×LIVE shadow's own colour, `src/live/footShadow.ts`). Unported venue shaders are left out:
-  `scripts/audit_live_shaders.py … --unported` lists them.
+- **URP Lit on a few small venue objects** (#354, 2026-12-21; left from #147): the only venue shader still left out
+  (`scripts/audit_live_shaders.py … --unported`): penlight holders, 金沢's background hair, 01/18's front tables, 32's net
+  and floor. A full PBR port for a few small objects; the Unity oracle from #147 can check it.
+- **The Buds' snow: Magica wind, colour tracks, ガランドフラッシュ's speed modifier** (#355, 2026-12-21; left from #147):
+  `pt_Snow/Magica Wind Zone`'s tracks and the snow's `MagicaWindTargetParticle`, the snow's `_BaseColor` tracks, and
+  `VelocityModule.speedModifier` (exported, not played; measure Unity's semantics first).
+- **BGP Overture's FootShadowActivationTrack** (#356, 2026-12-21): left out by decision, as nothing of it shows (the
+  Overture screen covers the stage while it acts; its Revert only reaches members who aren't drawn). Code on
+  `agents/147-foot-shadow`.
 - **Performance** (#140, closed 2026-12-18): N done (#254); the track-driven batches, H, J's program sharing measured
   and left out; J's split view gone, WebGPU not attempted. Left of `docs/choreo-viewer-performance.md`'s "Suggested
   order": I, smaller assets (#196). The largest phone cost is now the members' cloth (12 ms of a phone-class frame's
@@ -288,6 +287,10 @@ Other sessions have these. Check before starting something that overlaps.
 
 ## Story reader (`index.html`)
 
+- **Top mip levels upload during the opening** (#385) (2026-12-21; docs/story-reader.md "What ASTC costs the CPU"): with
+  ASTC sets, props and backgrounds (#369, #377), 103-ep15-part1's line 1 voice came 1 s later than with `?astc=0` (6.6 vs
+  5.6 s, CPU slowed 4×), its main thread busier and with more long tasks; 105-ep6-part5 showed no delay. Suspected: the
+  `_mip0` / `_top256` upgrades start at the gate, one texture per frame. To check: hold the props' upgrade until the voice.
 - **Memory within a part, and Safari reloads in the load reports** (after #211, 2026-12-17; docs/story-reader.md "Memory
   on phones"): a part change now frees the last part's models, but a part's own peak is its whole cast (105-ep6-part6:
   679 MB of JS, 509 MB of GPU textures in Chrome). About as much JS as GPU memory is three's decoded texture data, kept so a
@@ -338,8 +341,9 @@ Other sessions have these. Check before starting something that overlaps.
 - **Motions on a jump to a later line** start at `@l` when an earlier line started them (`motionStartFor`); the game
   seeks them to the line's message like line 1's (`OnSkipAnimationCorrector`, "Story motions" in `docs/story-reader.md`;
   line 1 does since #126, and Next before the line before has played out since #182), and a jump that keeps the same
-  motion running leaves it where it was. A jump back (Prev, the slider) seeks too in the game (`SetMotionImmediately`
-  with `isBackward`).
+  motion running restarts it at the snapshot pose since 2026-12-21. Jumps now restore immediately, including Prev
+  and the slider (`SetMotionImmediately` with `isBackward`); the remaining gap is seeking earlier commands to the
+  message time on later lines.
 - **One costume pipeline.** (#121) `export_costume.py` is the one costume exporter (2026-12-16: it took
   `meshCategory`, the glTF alpha hints, sparse morphs and `_materials.json` from `export_live_costume.py`,
   which is gone), and the choreo viewer loads `3d/costume/` like the story reader; the 475 re-exports were

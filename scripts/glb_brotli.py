@@ -12,7 +12,8 @@ window reaches repeats across a costume's textures and meshes, where gzip's 32 K
 browsers hand the page the same bytes. Each output is decompressed and compared before it's kept. The output has no timestamp, so an unchanged GLB
 uploads with the same MD5 and doesn't bump its directory's version (src/assetVersions.ts).
 
-With <gz_out>, a live's motion, lip and sub-bone chunks (`live/<id>/{motion,lip,sub}/chunk_*.bin`) are written there
+With <gz_out>, a live's motion, lip and sub-bone chunks (`live/<id>/{motion,lip,sub}/chunk_*.bin`) and the MV player's
+`.bin` data (`pjsk/mv/`, beta lane; 2026-12-21) are written there
 gzip-compressed instead (#302: 57% smaller; gzip rather than Brotli so `gcloud storage cp` still downloads them plain for
 the Python tools), the same way every time (level 9, no timestamp or name: gzip_chunk), so an unchanged chunk keeps its
 MD5 too and a store's chunk can be checked against the bucket's (MD5 of gzip_chunk's output).
@@ -45,9 +46,14 @@ def decode_glb(data: bytes) -> bytes:
     return out
 
 
+def brotli_encode(data: bytes) -> bytes:
+    """A GLB as the bucket stores it (check_store.py compares a store's file by the MD5 of this)."""
+    return brotli.compress(data, quality=11, lgwin=24)
+
+
 def compress(src: str, dst: str) -> tuple[str, int, int]:
     data = Path(src).read_bytes()
-    out = brotli.compress(data, quality=11, lgwin=24)
+    out = brotli_encode(data)
     if brotli.decompress(out) != data:
         raise RuntimeError(f"Brotli round trip differs: {src}")
     Path(dst).parent.mkdir(parents=True, exist_ok=True)
@@ -59,6 +65,30 @@ def is_chunk(path: Path) -> bool:
     """A live's motion, lip or sub-bone chunk (stored gzip-encoded, #302)."""
     p = path.parts
     return path.suffix == ".bin" and path.name.startswith("chunk_") and len(p) >= 4 and p[-2] in ("motion", "lip", "sub") and "live" in p[:-3]
+
+
+MV_DATA = ("motion", "face", "camera", "stage")
+
+
+def is_mv_bin(path: Path) -> bool:
+    """The MV player's binary data (beta lane: `pjsk/mv/<id>/{motion,face,camera,stage}/…bin`, stage's post LUTs too), stored
+    gzip-encoded too: the player reads each whole (fetch, arrayBuffer)."""
+    p = path.parts
+    return path.suffix == ".bin" and any(p[i:i + 2] == ("pjsk", "mv") and len(p) > i + 4 and p[i + 3] in MV_DATA
+                                         for i in range(len(p) - 1))
+
+
+def is_background_ktx2(path: Path) -> bool:
+    """A story background's ASTC version (`story/backgrounds/astc/<id>.ktx2`, export_backgrounds.py): 923 KB raw, 698 KB
+    as gzip."""
+    p = path.parts
+    return path.suffix == ".ktx2" and len(p) >= 4 and p[-4:-1] == ("story", "backgrounds", "astc")
+
+
+def stored_gzipped(path: Path) -> bool:
+    """A file the bucket stores gzip-encoded the gzip_chunk way: a live's chunks (#302), the MV data and the story
+    backgrounds' ASTC versions."""
+    return is_chunk(path) or is_mv_bin(path) or is_background_ktx2(path)
 
 
 def gzip_chunk(data: bytes) -> bytes:
@@ -92,7 +122,7 @@ def stage(src: Path, glb_out: Path, rest_out: Path, gz_out: Path | None = None) 
         if f.suffix == ".glb":
             jobs.append((str(f), str(glb_out / rel)))
             continue
-        if gz_out is not None and is_chunk(f):
+        if gz_out is not None and stored_gzipped(f):
             chunk_jobs.append((str(f), str(gz_out / rel)))
             continue
         dst = rest_out / rel

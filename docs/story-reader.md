@@ -190,6 +190,15 @@ the clips that play once and then round `@l` (`AdvCharaMotionBaseLayer.CurrentSt
 before the message is caught mid-transition from the motion before (`CreateTransitionMotionState`). The reader
 does that seek for a part's first line (`StoryMotionStart.elapsedSec`, the snapshot's `motionElapsedSec`; see
 "Story script commands", the opening); a jump to a later line still starts a motion from an earlier line at `@l`.
+**Returning to a line restores its pose immediately** (2026-12-21): Prev, a script-list jump or the progress slider
+reapplies every snapshot motion, even the same command already playing. `StoryMotionStart.jump` discards the old
+blend, pending `@o` and outgoing sound timeline; the mixer evaluates the destination pose before the stage gate
+releases, and the cloth resets from that pose. In 103 Episode 15 Part 2, returning from line 9 to line 8 after Kaho
+and Kozue run away now places both in their restored poses on the first ready frame. Each motion request has a
+sequence and the line's navigation generation, so an older load (including A → B → A) cannot overwrite a newer
+restore. The stage reads App's navigation type too: a slider/list jump to the very next line still restores,
+while Next keeps the current motion running or blends into a new one for 0.5 s. The existing start-state and time
+selection are unchanged.
 **A tap is that skip too** (2026-12-18, #182): `StoryUIWindow.OnClickMessageArea` → `SkipLine` →
 `StorySystem.SetSkipLine` (5.1.0 RVA 0x4169098) runs the commands up to the next message in skip mode
 (`StoryCore.Execute`), then always calls `StorySystem.SetMotionImmediately(ProgramCount, isBackward)` (0x4169410), which
@@ -1661,6 +1670,50 @@ context doesn't reload the page.
   go of its binary chunk and buffer views (`releaseGlbBinary`): motions as they load, costumes, props and tears once their
   materials have every texture. That took part 5's JS from 834 to 453 MB with the same GPU memory. ASTC stays on: it
   keeps the GPU textures at their game size.
+- **Sets and props in ASTC** (2026-12-21, after an out-of-memory crash on the beta): the story props' and sets'
+  textures in the game's bundles are ASTC 6x6 like the costumes', and decoded to RGBA they were most of the GPU memory
+  (`story_memory.mjs` at 103-ep15-part1 line 37: 702 MB of textures). `export_astc.py` writes each prop's `_astc.glb`
+  and its lo/mip0 split as for a costume (565 of 571 props: 2.4 GB of GPU memory as ASTC against 21.7 GB as RGBA; the
+  4 sets with the venues' lightbake shaders and 2 props missing from the iOS bundle index keep their plain GLB).
+  `loadPropModel` loads them where WebGL has ASTC (`loadAstcGltfCached`), the room background shader and the unlit prop
+  material fetch Unity's bottom-up rows (`UNITY_TEXTURE_ROWS`; v flipped after the map transform), and the top mip level
+  comes after the line's gate, into the textures of every clone of the prop. Same part, iPhone profile:
+
+  | MB | plain props | ASTC props |
+  | --- | --- | --- |
+  | peak (part 1, line 37) | 1073 (GPU textures 702) | 556 (135) |
+  | end of part 2 | 781 (503) | 449 (144) |
+
+  The set itself renders the same (set-only regions of lines 15 and 37 within 0.5 levels on average, 4 at most: WebP's
+  loss against the game's blocks). The download grows: 20 sampled props were 119.8 MB as Brotli WebP GLBs, 75.8 MB for
+  the ASTC lo GLBs the reader loads first and 209.8 MB once their top levels are in.
+- **Backgrounds in ASTC** (2026-12-21): the 471 2D backgrounds' textures are ASTC 6x6 with one level, like the sets'.
+  `export_backgrounds.py` writes each one's blocks as `astc/<id>.ktx2` (a folder of its own: in the WebPs' folder they
+  would change its version, and every browser would download the 471 unchanged WebPs again), and where WebGL has ASTC
+  `loadTextureCached` loads that (an empty stand-in until it's in; the WebP if it fails or on a slow connection): 0.95 MB of GPU memory for a
+  1940x1100 background against 11.4 MB for the WebP with mipmaps. 103-ep15-part1's first 12 lines (3 backgrounds): GPU
+  151 → 112 MB. The rows are Unity's bottom-up ones, what flipY does for the WebP; frames of lines 1 and 8 match it but for
+  the WebP's loss. Downloads grow: 698 KB a background gzip-encoded against 265 KB as WebP.
+- **What ASTC costs the CPU** (2026-12-21, `story_load.mjs` with its main-thread and process CPU figures: headless
+  Chrome on this Mac, iPhone viewport, CPU slowed 4×, no network limit, a local stand-in signer warmed for both modes,
+  median of 3; `?astc=0` for the plain files):
+
+  | | 103-ep15-part1 ASTC | plain | 105-ep6-part5 ASTC | plain |
+  | --- | --- | --- | --- | --- |
+  | stage ready | 3.4 s | 4.0 s | 2.5 s | 2.8 s |
+  | line 1's voice | 6.6 s | 5.6 s | 13.6 s | 13.9 s |
+  | main thread busy by ready / by voice | 3.7 / 7.3 s | 4.1 / 6.2 s | 2.4 / 12.6 s | 2.8 / 11.0 s |
+  | long tasks by voice (blocking) | 24 (1.03 s) | 16 (0.93 s) | 42 (1.64 s) | 27 (1.46 s) |
+  | Chrome's CPU, all processes, by ready / by voice | 6.0 / 11.5 s | 6.7 / 11.4 s | 3.9 / 18.8 s | 4.4 / 19.8 s |
+  | downloaded by voice | 33.3 MB | 24.2 MB | 42.9 MB | 31.4 MB |
+
+  "By ready" is sampled at the first poll that sees the stage ready, up to a few hundred ms later. Up to then ASTC does
+  less work (no image decoding, a smaller upload): about 10% less CPU and a stage 0.3–0.6 s sooner. By the voice
+  Chrome's total CPU evens out, but the main thread is 15–18% busier with ASTC and has about 50% more long tasks:
+  the textures' top mip levels (the `_mip0` / `_top256` files) download and upload in that time, a second upload of
+  each texture, one per frame. In 103-ep15 (sets, costumes and backgrounds all upgrading) the voice came 1 s later. Profiles:
+  the page's own JS takes less time with ASTC (2.1 against 3.6 s in 103-ep15), the browser's native work on the main
+  thread (WebGL calls, uploads) more. Brotli and gzip decoding run in the network process: 0.3–0.7 s of CPU in all.
 - **The BGM after a reload.** WebKit opens a page it reloaded by itself with its AudioContext `"interrupted"`, not
   `"suspended"`, and `AudioMixer.autoplayBlocked` only took `"suspended"` as blocked. So the reloaded reader showed no
   "Click to start with sound", played the line into a silent context, and `isBgmPlaying` said the loop played (it has a
@@ -1731,6 +1784,65 @@ their readings: 徒町 as 徒 むだ + 町 まち in 643 places, 広実 as 広 +
   that's `hasu-web-reader.worktrees/`, where it never is), so unless it's there leave 10300101 out (pass the other
   ids), or its curated English is dropped. With that, a rebuild on 2026-12-18 reproduced the other 396 parts byte for byte.
 
+## The Fes×LIVEs in the timeline, and Up next (`src/storyTimeline.ts`)
+
+The user's ask (2026-12-20): the Fes×LIVEs happened in real time and often carried the story, so fit them into the
+story where they happened, and near the end of a part offer what comes next, a live included, with a thumbnail. Up
+next and the script's foot have been on `main` since 2026-12-21 (the user: "Can we merge the Up next thing straight
+into main"); the lives in the chapter menu, Read on (auto-continue) and the live viewer's way back to the story are in
+the beta lane (`docs/beta.md`).
+
+- **Where a live goes comes from the dump.** The 5.1.0 masterdata has an open time for every chapter and every part:
+  `AdvSeriesRecord.StartTime` (dump.cs 404270) and `AdvDatasRecord.StartTime` (403963), UTC like the gacha tables
+  (`.inspect-tmp/gam0454/dl/masterdata-decoded/advseries.tsv`, `advdatas.tsv`; columns from the record classes'
+  backing fields in dump.cs). The game released each chapter a few parts at a time, and in the 103rd to 105th
+  terms the parts open in the menu's order (checked by the script). Each Fes×LIVE in the archive list (`liveType` 1,
+  `liveStart`, UTC) goes after the last part that had opened by the time it began: `scripts/build_story_lives.py` →
+  `public/data/story_lives.json` (29 lives, 20 in the 3D viewer; 2.8 KB). It holds only the placement (`archiveId`,
+  `after`): `src/storyTimeline.ts` joins each live's name, date, thumbnail and viewer id from `live_index.json` when it
+  loads, so a rebuilt live index (a live newly in the viewer) needs no rerun; a placed live the index no longer lists is
+  dropped. Rerun it when the story's parts or a live's start time change.
+- **What that shows.** Most months' last part opened about an hour after the live ended, so the live sits between the
+  last two parts: 103期6月度 (2023-06-29 10:50 UTC) after 第8話 PART 6, before PART 7 (12:00); 104期 OPENING after
+  104期 第1話 PART 18; Bloom Garden Party after 105期 第12話 PART 9. 103期10月度's 第1部 and 第2部, and the play-off and
+  its exhibition, have a part between them (opened 11:10 / 11:00 UTC, mid-stream). 103期4月度 (2023-05-01 09:50 UTC)
+  comes after 第7話 (May) PART 2: the final masterdata opens 第1話–第6話 at 2023-03-31 15:00 and May's first two
+  parts at 2023-04-30 15:00 (00:00 JST, May 1), before that evening's live. That's the data as it is (all six April chapters
+  share one open time, April 1 00:00 JST, so the final masterdata may not keep the first month's day-by-day schedule).
+- **Left out.** 102期 Shades of Stars (102001: released 2025-07 to 2025-11, listed first by the game) and the two
+  special chapters (opened 2026-04-30 and 06-01, after the last live) take no lives. With×MEETS (`liveType` 2, 300+, often
+  weekly) aren't placed: nothing in the data ties one to a part. The six 2023 Fes×LIVEs before October and the three
+  Fes×ReC：LIVE streams aren't in the 3D viewer. Where a live has an archive upload on YouTube (`public/data/live_youtube.json`,
+  links the user supplied on 2026-12-21: 103期4月度–9月度, June's and August's with the offset where the live starts in a
+  longer stream) Up next and the script's foot open that video in a new tab ("YouTube" with an external mark); the three
+  Fes×ReC：LIVE have none (the user, 2026-12-21: they have no archive to link), so they're passed over, named as below.
+- **Up next** (`src/components/UpNext.tsx`): in a part's last three lines (about the live viewer's last 20 s at the
+  reader's pace), what follows in the timeline: the next part, the next chapter's first part, or the live streamed in
+  between when it can be watched (the 3D viewer, or YouTube). One that can't is passed over, and the card says the next
+  part comes "After Fes×ReC：LIVE Bloom Days Extra Day.1, Fes×ReC：LIVE Bloom Days Extra Day.2 (not in the 3D
+  viewer)" (after 105期 第6話's last part). A part counts only if the reader's catalog has it
+  (what the reader opens from; the index's `available` can disagree). When a live is next, the card also has a small
+  "Or read on: ED" link to the part after it, so the reader can still step on. Its look is the MV player's card: the
+  thumbnail (a part's 828 × 238 strip, a live's 16:9), "Up next", the title, an X that hides it for this part. Over the
+  picture under its buttons everywhere, a phone included and in full screen (with the safe areas), as the MV player shows
+  its next song (the user, 2026-12-20: "show over the viewer itself"). On a short stage outside full screen (a phone
+  either way up: `(max-width: 639px), (max-height: 500px)`) the card is one compact row (a small thumbnail, "Up next ·
+  title", ↗ for YouTube, the X; about 36 px instead of 75), under the buttons' tap areas and the loading pill: its date,
+  the "after … (not in the 3D viewer)" note and "Or read on" are at the script's foot, which has the next part beside the
+  live (the user, 2026-12-21). A part opens in place (as the chapter menu opens one: a part left mid-way at its saved
+  line); a live opens the viewer. The script's foot follows the same timeline: "Next Part →", with "Fes×LIVE →" beside it
+  when a live comes first (the catalog's next part where the timeline has none). Its files (`story_index.json`, shared
+  with the chapter menu, `story_lives.json`, `live_index.json`, `live_youtube.json`) load once the part's first line is
+  up (so they don't compete with its download on a slow phone) and, after a failure (the YouTube links' too), again with
+  the next part or near the end.
+- **Cleista** (checked 2026-12-20 in headless Chrome; screenshots in `.inspect-tmp/story-timeline/cleista/`): no card
+  before the end. Next past the last line plays the episode's ending (fade to black, the game's exit effects), then goes
+  back to the episode list with the next episode highlighted and scrolled to (`#/event-story/<id>/episode-list?highlight=<id>`),
+  or, with its "Automatically load the next episode" setting on, straight into the next one (`reader/exit-effects.js`,
+  `reader/episode-nav.js`: next episode within the same story only, nothing across events). An event's "After Show" live
+  is a ticket-shaped banner after its last episode: the precedent for a live among the parts. Taken: the thumbnail on
+  what comes next. Not taken: leaving the part for the list on its own.
+
 ## Bookmarks and reading progress (`src/readerLibrary.ts`)
 
 Line bookmarks (with a note) and the last line read in each part live in the browser only:
@@ -1738,7 +1850,7 @@ Line bookmarks (with a note) and the last line read in each part live in the bro
 import in the Bookmarks panel (`src/components/BookmarksPanel.tsx`). Import merges, newer
 `updatedAt` wins. The bare site address is the front page (`src/Home.tsx`). Its Continue reading card
 (`?resume=1`) opens the reader on the part left mid-way, at its saved line; its Story card (`?menu=1`) does the
-same with the chapter menu over it. The chapter menu
+same with the chapter menu over it. The chapter menu (and, since 2026-12-21, Up next and the script's Next Part)
 also opens a part left mid-way at its saved line. Lines are stored by
 `lineNumber` **and** `textJp`, because a scenario rebuild can renumber lines: `resolveLine` looks for
 the stored Japanese text nearest the stored number. Cleista has no equivalent; its only "bookmark"

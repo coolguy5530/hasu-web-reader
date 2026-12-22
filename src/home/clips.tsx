@@ -3,7 +3,7 @@ import { ChevronLeft, ChevronRight, Pause, Play } from "lucide-react";
 import { assetUrl } from "../remoteAssets";
 import { CAST_NAMES_EN, MEMBER_COLORS, MEMBER_NAMES_EN } from "../live/memberColors";
 import { MemberBadge } from "../components/MemberBadge";
-import { fmtClock, jstDate } from "../live/format";
+import { fmtClock, jstDate, liveLink } from "../live/format";
 import type { LiveIndexEntry } from "../live/LiveBrowser";
 
 /**
@@ -34,11 +34,10 @@ export interface HomeClip {
   quote?: { s: number; e: number; c: number | null; ja: string; en: string }[];
 }
 
-const BASE = import.meta.env.BASE_URL;
 export const clipVideo = (c: HomeClip) => assetUrl(`/assets/live/clips/${c.id}.mp4`);
 export const clipPoster = (c: HomeClip) => assetUrl(`/assets/live/clips/${c.id}.webp`);
-/** The viewer at a live, from second `t` when given. */
-export const liveLink = (id: string, t?: number) => `${BASE}live.html?live=${encodeURIComponent(id)}${t ? `&t=${Math.floor(t)}` : ""}`;
+/** The viewer at a live, from second `t` when given (src/live/format.ts). */
+export { liveLink };
 /** The viewer at the clip's moment. */
 export const clipLink = (c: HomeClip) => liveLink(c.live, c.t);
 

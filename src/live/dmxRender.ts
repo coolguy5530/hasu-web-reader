@@ -1931,6 +1931,7 @@ export class DmxRenderer {
   private alphaTested(src: THREE.Material): boolean {
     const sm = src as THREE.ShaderMaterial;
     if (sm.isShaderMaterial && sm.userData.lightbake) return (sm.uniforms.uAlphaTest?.value ?? 0) > 0;
+    if (sm.isShaderMaterial && sm.userData.venueUnlit) return (sm.uniforms.uCutoff?.value ?? 0) > 0;
     return (src.alphaTest ?? 0) > 0;
   }
 
@@ -1953,6 +1954,10 @@ export class DmxRenderer {
           map.needsUpdate = true;
         }
       }
+    } else if (sm.isShaderMaterial && sm.userData.venueUnlit) {
+      // stageLighting.ts cutout material: base texture on uv0, discarded below uCutoff
+      alphaTest = sm.uniforms.uCutoff?.value ?? 0;
+      if (alphaTest > 0) map = (sm.uniforms.uBase?.value as THREE.Texture | null) ?? null;
     } else {
       const b = src as THREE.MeshBasicMaterial;
       alphaTest = b.alphaTest ?? 0;

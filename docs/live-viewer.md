@@ -523,8 +523,9 @@ streams too (below).
     quadScale` (0.015 / 3; before 2026-12-15 the viewer used 0.015: blobs 1.7× too wide).
   The concerts' timelines set the colour too: each of the 48 timelines with a Root director in the dump (2026-12-15)
   has a `FootShadowColorTrack`, a single black clip over the whole timeline, the same black as `InitShadowColor`'s
-  (no exporter reads the track). The one `FootShadowActivationTrack` (3d_timeline_0031098391, 99.5–164.2 s) isn't
-  played (`docs/followups.md`).
+  (no exporter reads the track). The one `FootShadowActivationTrack` (BGP's Overture, 3d_timeline_0031098391) isn't played, by decision
+  (2026-12-21, #356): its clips switch Ceras' and Izumi's shadows off 604.97–704.5 s while the Overture screen covers
+  the stage, and its Revert post-playback (`SetVisible(true)` for all 11, 723.07 s) only reaches members who aren't drawn.
 - **Whiteboard / TV pictures and covers**: `AlstTvScreenReceiver.JoinedImageFileName` (RpcId 10 on a prop's
   object; `props.json` `images`) and `CoverImageReceiver`'s `CoverImageCommand` (`index.json` `covers`: the
   full-screen stills that replace the 3D view: waiting screens, title cards, slides, the AFTER card) name
@@ -824,9 +825,10 @@ The viewer's fan cam is the game's idol camera, and On air plays the switcher's 
   `CraneCamera` + `ManualTargetFieldOfView`): position `SmoothDamp(head, 0.25) + (0, 0, 2.3)`, fixed
   rotation Euler(0, 180, 0), fov SmoothDamped (1 s, LateUpdate) to `2·atan(0.3 / distance)`. Matches
   Bloom Garden Party's Kaho shots (3948 s, 4286 s) frame for frame. The game runs it continuously; the
-  viewer starts it settled when it comes on air. Not decoded yet: the switcher's zoom commands
-  (`CameraSwitchCommandReceiver.ZoomCommand`, RpcId 1) and `CharacterFocusableReceiver` (per-idol focus
-  off), both in the recordings.
+  viewer starts it settled when it comes on air. Nothing to play from the switcher's zoom commands
+  (`CameraSwitchCommandReceiver.ZoomCommand`, RpcId 1) or `CharacterFocusableReceiver` (checked 2026-12-21, #147): no
+  recording on hand sends a ZoomCommand (the five hall Fes×LIVE ALSTs, about 45 With×MEETS ALSTs, 27 MRS archives), and
+  `isFocusable` is true in every CharacterFocusableCommunicator spawn and never updated.
 - **The free camera** (the presets and dragging the view; the viewer's own, not the game's) is three.js
   `OrbitControls` with damping, so it glides on after a drag. View > Camera glide turns that off (saved on the
   device, `live-viewer:glide`), so the view stops where you let go, for lining up a screenshot (#43,
@@ -1115,9 +1117,22 @@ at the ±0.35 rad clamp and the eyes looked to one side). The live timelines fro
   albedo, which is why ChLight didn't reach 01/18's floors in #104.
 - **Unported shaders are left out**, not drawn as a flat texture (`LiveStage.prepareVenue`; the
   diagnostics list them as "venue parts not drawn"). `uv run python -I scripts/audit_live_shaders.py
-  <dir with stage/ prop/ item/> --unported` lists what still needs a port. As of 2026-12-10: URP Lit
-  (s32's floor, the hall's front tables on 01/18, penlight holders; items' glasses lenses and props
-  still draw it flat), URP Particles/Unlit, `RS_VertexWind` (02's tanzaku) and `RS_Cutout*` (04).
+  <dir with stage/ prop/ item/> --unported` lists what still needs a port. As of 2026-12-21, on venues only URP
+  Lit: 2 penlight holders per hall, 金沢's background hair, 01/18's front tables, 32's net and floor (a full PBR port for a
+  few small objects; items' glasses lenses and props still draw it flat). URP Particles/Unlit where it's additive (stage
+  30's and the beach's) counts as a show light.
+- **Plain unlit venue shaders** (`stageLighting.ts` createVenueUnlitMaterial, 2026-12-20): `Effect/RS_Cutout` (104期OPENING's
+  far cherry trees) = `_MainTexture`(uv0) × `_BaseColor` × vertex colour, discarded below alpha 0.5 (AlphaToMask without
+  MSAA); `RS_Cutout_AddMap` adds sRGB(`_LightColor`) × `_LightTexture`(uv1), black on its one material (the export
+  doesn't carry that texture, so another colour would leave it out). URP `Particles/Unlit` on plain meshes (金沢's
+  shadow walls, the With×MEETS rooms' glass, 12's trophy) = `_BaseMap`(uv0; its `_ST` unused) × `_BaseColor` × vertex
+  colour, alpha only with `_Surface` 1, blending, depth writes and culling from the material. None of these meshes has
+  a COLOR channel, and Unity feeds a missing one as white: the Unity oracle (2022.3.62f2, the game's shaders from the
+  viewer's camera) draws stage 04's trees and stage 02's walls as the viewer does (|Δ| 2.2 and 0.6/255, the same
+  pixels covered). `Shader Graphs/RS_VertexWind` (金沢's tanzaku) = sRGB(`_BaseColor`) × `_MainTexture` × (`_EmitionMap` ×
+  `_EmissionPower` × (`_BaseColor.a` + (0.725, 0.739, 0.8))² × vertex colour), opaque; its vertex stage sways by gradient
+  noise × `_Wind_Strength` × uv2.y like RS_VertexWind_Alpha's, but the tanzaku meshes have no TEXCOORD2, so they hang
+  still (the oracle draws them at rest: 99.8% of the pixels shared, |Δ| 2.1/255).
 - **Painted shadows** (`RS_Shadow_Alpha`, `stageLighting.ts` createShadowAlphaMaterial, 2026-12-20; left out as unported
   before): The Buds' curtain, pillar and school-building shadows (`Sc_bg038_CurtainShadow/curtain_L/R`,
   `Sc_bg038_PillarShadow`, `Sc_bg038_kousyaShadow`) and BGP's curtain shadows (`Sc_bg039_CurtainShadow`). From the
@@ -1488,7 +1503,7 @@ at the ±0.35 rad clamp and the eyes looked to one side). The live timelines fro
     them per frame and `dmxRender.ts` hides the parts and sets the floats over the material's own. After it the
     5940–5951 s close-ups match the broadcast's teal and thin lines (`compare_archive.py --picture-lead 0.24`).
     Of the five hall lives only はじまりの羽音 has tracks on fixtures; every one has activation tracks on other venue
-    objects (snow and cloud particles, the mirror ball, shadow walls), not played yet.
+    objects (snow and cloud particles, the mirror ball, shadow walls), played as venue activations (below).
   - `BeamRootBoostTrack` (`dmx/<timeline>.json` `rootBoost`, `dmx.ts` SegmentPlayer.rootBoost, 2026-12-20): one in the
     dump, The Buds' Vital Sign (`3d_timeline_0050182381`, targetIds 39–83 and 101–118). BeamRootBoostMixerBehaviour
     (ProcessFrame 0x4FCA4F8, SetValues 0x4FCA728) sums each clip's rootBoostPower / Range / AttenPower × its weight
@@ -2127,7 +2142,7 @@ work, and the traps:
   matched the store's files, and the new objects checked to be those files gzipped (`gzip_live_chunks.py`). Likewise a folder that
   changed only in files a thumbnail never reads: on 2026-12-21 fes-20251031's `dmx.json`, `renderers.json` and `screens.json` were
   rewritten to the venue textures' WebP names, and thumbnails draw without the venue (`stage=0`, `setStage(false)`; those three
-  load only once a venue is in, LiveStage.ts), so `live/fes-20251031`'s recorded version was updated. A change outside the hashed files that still
+  load only once a venue is in, LiveStage.ts), so `live/fes-20251031`'s recorded version was updated. Likewise code that can't change a picture: on 2026-12-21 (#369) `deferredMip0.ts` gained a function only the story reader calls and `gamePropMaterial.ts` an argument the live viewer never passes; four thumbnails re-rendered with them matched the bucket's (0 changed), and the two files' recorded hashes were updated. A change outside the hashed files that still
   reaches the picture (a new shader chunk imported only through a skipped module, say) isn't caught.
 - **Preview** (`src/live/costumePreview.ts`), modelled on Project Sekai's costume screen as its code shows it.
   `ScreenLayerLiveCostumeSelect` and `UIParts3DCharacterViewer` were read from the 7.1.1 client's Il2Cpp dump

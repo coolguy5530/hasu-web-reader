@@ -47,7 +47,7 @@ if (!existsSync(certFile)) {
 }
 const probeFile = join(dirname(fileURLToPath(import.meta.url)), "slow_network_probe.js");
 const types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".json": "application/json", ".webm": "audio/webm",
-  ".mp3": "audio/mpeg", ".glb": "model/gltf-binary", ".webp": "image/webp", ".png": "image/png", ".jpg": "image/jpeg", ".flac": "audio/flac",
+  ".mp3": "audio/mpeg", ".m4a": "audio/mp4", ".glb": "model/gltf-binary", ".webp": "image/webp", ".png": "image/png", ".jpg": "image/jpeg", ".flac": "audio/flac",
   ".woff2": "font/woff2", ".svg": "image/svg+xml", ".ktx2": "image/ktx2", ".mp4": "video/mp4", ".ico": "image/x-icon" };
 const reqLog = join(out, "requests.jsonl");
 const pageLog = join(out, "page.jsonl");
@@ -60,8 +60,8 @@ const t0 = Date.now();
 const brotli = promisify(brotliCompress);
 const gzipBuf = promisify(gzipAsync);
 const bodies = new Map();
-/** A live's motion, lip and sub-bone chunks (glb_brotli.py is_chunk). */
-const CHUNK = /\/live\/[^/]+\/(motion|lip|sub)\/chunk_[^/]*\.bin$/;
+/** What the bucket stores gzip-encoded (glb_brotli.py stored_gzipped: is_chunk, is_mv_bin): a live's chunks, the MV data. */
+const STORED_GZIP = /\/live\/[^/]+\/(motion|lip|sub)\/chunk_[^/]*\.bin$|\/pjsk\/mv\/[^/]+\/(motion|face|camera|stage)\/.*\.bin$/;
 /**
  * A file's body as served, compressed once and kept. Off the event loop (zlib's thread pool): Brotli at quality 11 takes
  * seconds a costume, and done synchronously it held every response on the link (105-ep6-part6's eleven costumes: 25 s
@@ -80,7 +80,7 @@ function body(file, gzip) {
         if (raw.subarray(0, 4).toString("latin1") !== "glTF") return raw;
         return brotli(raw, { params: { [zlibConstants.BROTLI_PARAM_QUALITY]: 11, [zlibConstants.BROTLI_PARAM_LGWIN]: 24 } });
       }
-      return gzipBuf(raw, { level: CHUNK.test(file) ? 9 : 6 });
+      return gzipBuf(raw, { level: STORED_GZIP.test(file) ? 9 : 6 });
     })();
     bodies.set(key, b);
   }
@@ -89,6 +89,35 @@ function body(file, gzip) {
 
 /** How a body from body() is encoded. */
 const encodingOf = (file, buf) => (buf[0] === 0x1f && buf[1] === 0x8b ? "gzip" : file.endsWith(".glb") ? "br" : "gzip");
+
+// What node queues for a stream counts against the session's maxSessionMemory (10 MB), and over it node refuses every
+// new stream (RST_STREAM ENHANCE_YOUR_CALM, then GOAWAY: Chrome's ERR_HTTP2_PROTOCOL_ERROR). Unshaped, one write of the
+// whole of a live's 143 MB audio.m4a did that to every other fetch of the page (2026-12-21), so a response goes out a
+// piece at a time and stops while its stream's buffer is full (and the server allows the session more, below).
+const PIECE = 64 * 1024;
+/** Hands up to `n` more bytes of `s` to its stream; returns how many it took. */
+function pump(s, n) {
+  let sent = 0;
+  n = Math.min(n, s.buf.length - s.pos);
+  while (sent < n && !s.blocked && !s.res.destroyed) {
+    const chunk = s.buf.subarray(s.pos, s.pos + Math.min(n - sent, PIECE));
+    s.pos += chunk.length;
+    sent += chunk.length;
+    if (!s.res.write(chunk)) {
+      s.blocked = true;
+      s.res.once("drain", () => {
+        s.blocked = false;
+        if (!RATE && active.has(s)) pump(s, Infinity); // unshaped: as fast as the browser takes it
+      });
+    }
+  }
+  if (s.pos >= s.buf.length && !s.res.destroyed) { // (reset by the browser: its "close" logs it aborted)
+    active.delete(s);
+    s.res.end();
+    s.done(false);
+  }
+  return sent;
+}
 
 // One shared link: each tick, every response that can take data gets an equal share of it.
 const active = new Set();
@@ -100,25 +129,10 @@ setInterval(() => {
   const ready = [...active].filter((s) => !s.blocked);
   if (!ready.length) return;
   for (const s of ready) {
-    const left = s.buf.length - s.pos;
-    let n = left;
     if (RATE > 0) {
       s.credit = Math.min(s.credit + (RATE * dt) / ready.length, RATE);
-      n = Math.min(left, Math.floor(s.credit));
-      s.credit -= n;
-    }
-    if (n <= 0) continue;
-    const chunk = s.buf.subarray(s.pos, s.pos + n);
-    s.pos += n;
-    if (!s.res.write(chunk)) {
-      s.blocked = true;
-      s.res.once("drain", () => (s.blocked = false));
-    }
-    if (s.pos >= s.buf.length) {
-      active.delete(s);
-      s.res.end();
-      s.done(false);
-    }
+      s.credit -= pump(s, Math.floor(s.credit));
+    } else pump(s, Infinity);
   }
 }, 10);
 
@@ -146,7 +160,8 @@ function send(res, status, headers, buf, meta) {
   }, RTT);
 }
 
-const server = http2.createSecureServer({ key: readFileSync(keyFile), cert: readFileSync(certFile), allowHTTP1: true });
+// maxSessionMemory (MB): a piece queued for each of the few hundred streams a live page opens would still pass node's 10
+const server = http2.createSecureServer({ key: readFileSync(keyFile), cert: readFileSync(certFile), allowHTTP1: true, maxSessionMemory: 256 });
 server.on("request", async (req, res) => {
   const u = new URL(req.url, "https://x");
   const cors = { "access-control-allow-origin": "*" };
@@ -191,7 +206,7 @@ server.on("request", async (req, res) => {
   if (!isAsset && (!existsSync(file) || statSync(file).isDirectory())) file = join(dist, "index.html");
   if (!existsSync(file) || statSync(file).isDirectory()) return send(res, 404, cors, Buffer.alloc(0), meta);
   // (a live's chunks as the bucket stores them since #302: gzip level 9, glb_brotli.py gzip_chunk; other .bin files plain)
-  const gzip = isAsset ? /\.(glb|json)$/.test(file) || CHUNK.test(file) : /\.(json|js|css|html)$/.test(file);
+  const gzip = isAsset ? /\.(glb|json)$/.test(file) || STORED_GZIP.test(file) : /\.(json|js|css|html)$/.test(file);
   const encoded = gzip && !(PROBE && file.endsWith("index.html"));
   let buf;
   try {

@@ -10,8 +10,8 @@ import {
   ToonMaterialParams,
 } from "../engine/UberToonMaterial";
 import { isGameCostume, prepareGameCostume, setToonLighting, setToonTime, toonGlobals } from "../engine/gameToonMaterial";
-import { hasDeferredMip0, loGlbUrls, noLoGlb, upgradeDeferredMip0 } from "../engine/deferredMip0";
-import { slowLink } from "../engine/slowLink";
+import { catchUpDeferredMip0, hasDeferredMip0, loGlbUrls, noLoGlb, upgradeDeferredMip0 } from "../engine/deferredMip0";
+import { slowConnection, slowLink } from "../engine/slowLink";
 import { astcSupported, costumeKtx2Loader } from "../engine/astcSupport";
 import { FrameStats, deviceInfo, materialTextures, objectMaterials, texturesBytes, type DeviceInfo, type FrameSummary } from "../engine/perfInfo";
 import { createFaceBonesCopier } from "../engine/faceBonesCopier";
@@ -165,6 +165,8 @@ interface StageCanvasProps {
   onClosingChange?: (played: boolean) => void;
   /** True while a turn change came from auto mode (App), which plays the line before out rather than skipping it. */
   autoAdvanceRef?: React.MutableRefObject<boolean>;
+  /** App's navigation type, read when the turn applies, before App resets it; adjacent slider/list jumps seek too. */
+  navigationKindRef?: React.MutableRefObject<"advance" | "seek">;
   /** 暗転 / ブラックアウト / 円 fades: App's full-stage colour layer (over the picture, letterbox bars included) */
   fadeRef: React.RefObject<HTMLDivElement | null>;
   /** A movie ([動画表示]) went up over the stage (true) or came down (false): it covers the message window. */
@@ -227,6 +229,8 @@ interface LoadedCharacter extends MotionHost {
   /** Start key (`motionCmd`) of the motion last requested, and of the one actually playing */
   requestedMotion: string | null;
   appliedMotion: string | null;
+  /** Request sequence, including repeated commands: an older load cannot win an A → B → A jump. */
+  motionRequestSeq: number;
   currentEmotion: string | null;
   /** Motion clips retargeted to this character, per motion id (reused so actions are too). */
   motionClips: Map<string, Promise<THREE.AnimationClip[]>>;
@@ -535,19 +539,20 @@ function skipSeeks(prev: DialogueTurn, next: DialogueTurn): Map<string, SkipSeek
   return seeks;
 }
 
-/**
- * A costume GLB: its ASTC version (`<id>_astc.glb`, the game's own compressed textures; astcSupport.ts)
- * where WebGL takes ASTC, else, or if that fails (not exported, a texture that won't load), the plain one. Of the ASTC
- * version, a lo GLB first (`<id>_astc_lo.glb`, or `<id>_astc_lo256.glb` on a slow connection; its textures' top levels
- * after: deferredMip0.ts), where there is one.
- * `instance`: a copy of its own (storyWardrobe.costumeInstance), not the scene another character may be wearing.
- */
-/** A costume GLB's ASTC version: same directory, so the same ?v= */
+/** A GLB's ASTC version: same directory, so the same ?v= */
 const astcGlbUrl = (glbUrl: string) => glbUrl.replace(/\.glb(\?|$)/, "_astc.glb$1");
 /** The plain GLB an ASTC version (or one of its lo GLBs) is of (itself for any other URL). */
 const plainGlbUrl = (url: string) => url.replace(/_astc(_lo|_lo256)?\.glb(\?|$)/, ".glb$2");
 
-function loadCostumeGltfCached(loader: GLTFLoader, glbUrl: string, instance = ""): Promise<any> {
+/**
+ * A costume or story prop GLB: its ASTC version (`<id>_astc.glb`, the game's own compressed textures; astcSupport.ts)
+ * where WebGL takes ASTC, else, or if that fails (not exported, a texture that won't load), the plain one. Of the ASTC
+ * version, a lo GLB first (`<id>_astc_lo.glb`, or `<id>_astc_lo256.glb` on a slow connection; its textures' top levels
+ * after: deferredMip0.ts), where there is one. Props have ASTC versions where the reader draws all their shaders with
+ * Unity's bottom-up rows (export_astc.py, why_not_astc).
+ * `instance`: a copy of its own (storyWardrobe.costumeInstance), not the scene another character may be wearing.
+ */
+function loadAstcGltfCached(loader: GLTFLoader, glbUrl: string, instance = ""): Promise<any> {
   if (!astcSupported() || noAstcVersion.has(glbUrl)) return loadGltfCached(loader, glbUrl, instance);
   loader.setKTX2Loader(costumeKtx2Loader());
   const astcUrl = astcGlbUrl(glbUrl);
@@ -592,7 +597,7 @@ let previewSeq = 0;
 async function loadCostumeGltfOnce(glbUrl: string): Promise<any> {
   const instance = `preview-${++previewSeq}`;
   try {
-    const gltf = await loadCostumeGltfCached(sharedGltfLoader, glbUrl, instance);
+    const gltf = await loadAstcGltfCached(sharedGltfLoader, glbUrl, instance);
     gltf.scene.userData.__upgradeMip0WhenReady = true; // (one big figure: its top mip level once prepared)
     return gltf;
   } finally {
@@ -1055,6 +1060,22 @@ function loadGltfCached(loader: GLTFLoader, url: string, instance = ""): Promise
   return p;
 }
 
+/** A story background (`story/backgrounds/<id>.webp`, drawn with flipY) and its ASTC version (`…/backgrounds/astc/<id>.ktx2`:
+ * a folder of its own, so its files don't change the WebPs' folder version). */
+const BACKGROUND = /\/story\/backgrounds\/[^/?]+\.webp(\?|$)/;
+const ktx2Url = (url: string) => url.replace(/\/([^/?]+)\.webp(\?|$)/, "/astc/$1.ktx2$2");
+/** Backgrounds whose .ktx2 failed (missing or not decoded): the WebP from then on. */
+const noKtx2 = new Set<string>();
+
+/**
+ * A texture, loaded once per URL and flipY. Returns at once (the texture fills in as it loads), except that a story
+ * background on a GPU with ASTC loads its `.ktx2` (export_backgrounds.py: the game's own blocks, 0.95 MB of GPU memory
+ * against 11.4 MB for the WebP with mipmaps): what this returns then is an empty stand-in, and the background itself is
+ * what texturePromiseCache resolves to and textureCache holds once it's in (applyBackgroundState, the one caller that
+ * draws one, swaps it in). Its rows are Unity's bottom-up ones, which is what flipY does for the WebP. The WebP loads
+ * instead where the .ktx2 fails, and on a slow connection, where its 698 KB (gzip) against the WebP's 265 KB would hold
+ * up the line's gate.
+ */
 function loadTextureCached(
   loader: THREE.TextureLoader,
   url: string,
@@ -1067,16 +1088,45 @@ function loadTextureCached(
     const p = new Promise<THREE.Texture>((resolve) => {
       resolvePromise = resolve;
     });
-    tex = loader.load(
-      url,
-      (loaded) => resolvePromise(loaded),
-      undefined,
-      () => resolvePromise(tex!)
-    );
-    tex.flipY = flipY;
-    tex.colorSpace = THREE.SRGBColorSpace;
-    tex.wrapS = THREE.ClampToEdgeWrapping;
-    tex.wrapT = THREE.ClampToEdgeWrapping;
+    const image = () => {
+      const t = loader.load(
+        url,
+        (loaded) => resolvePromise(loaded),
+        undefined,
+        () => resolvePromise(t)
+      );
+      t.flipY = flipY;
+      t.colorSpace = THREE.SRGBColorSpace;
+      t.wrapS = THREE.ClampToEdgeWrapping;
+      t.wrapT = THREE.ClampToEdgeWrapping;
+      return t;
+    };
+    if (flipY && BACKGROUND.test(url) && astcSupported() && !noKtx2.has(url) && !slowConnection()) {
+      const standIn = (tex = new THREE.Texture());
+      // (written only while the stand-in is still the cached one: the part change's sweep may have dropped it meanwhile)
+      const mine = () => textureCache.get(key) === standIn;
+      costumeKtx2Loader()
+        .loadAsync(ktx2Url(url))
+        .then((astc) => {
+          astc.colorSpace = THREE.SRGBColorSpace; // as the WebP's (the KTX2 stores no transfer function)
+          astc.wrapS = astc.wrapT = THREE.ClampToEdgeWrapping;
+          astc.minFilter = astc.magFilter = THREE.LinearFilter; // (one level, as the game's)
+          if (!mine()) {
+            astc.dispose();
+            return resolvePromise(standIn); // (nothing waits on it to draw: the part it was for has gone)
+          }
+          textureCache.set(key, astc);
+          resolvePromise(astc);
+        })
+        .catch((e) => {
+          noKtx2.add(url);
+          if (!String(e).includes("404")) console.warn(`[stage] ${ktx2Url(url)} failed, using the WebP`, e);
+          if (mine()) textureCache.set(key, image());
+          else resolvePromise(standIn);
+        });
+    } else {
+      tex = image();
+    }
     textureCache.set(key, tex);
     texturePromiseCache.set(key, p);
   }
@@ -1152,7 +1202,7 @@ function prewarmAudioAsync(url: string): Promise<void> {
 export async function prewarmCharacterAsset(script: ManifestCharacterAsset): Promise<void> {
   const c = wornAsset(script, getCastState().wardrobe); // in the outfit the cast gave her
   await Promise.all([
-    loadCostumeGltfCached(sharedGltfLoader, c.glbUrl, costumeInstance(script, c)).catch(() => null),
+    loadAstcGltfCached(sharedGltfLoader, c.glbUrl, costumeInstance(script, c)).catch(() => null),
     c.emotionDataUrl ? loadEmotionDataCached(c.emotionDataUrl) : Promise.resolve(),
     loadToonParamsCached(c.glbUrl),
     c.eyeHighlightUrl ? prewarmTextureAsync(c.eyeHighlightUrl, false) : Promise.resolve(),
@@ -1161,7 +1211,7 @@ export async function prewarmCharacterAsset(script: ManifestCharacterAsset): Pro
 
 export async function prewarmPropAsset(p: ManifestPropAsset): Promise<void> {
   await Promise.all([
-    ...p.glbUrls.map((u) => loadGltfCached(sharedGltfLoader, u).catch(() => null)),
+    ...p.glbUrls.map((u) => loadAstcGltfCached(sharedGltfLoader, u).catch(() => null)), // (as loadPropModel loads it)
     ...p.textureUrls.map((u) => prewarmTextureAsync(u, false)),
   ]);
 }
@@ -1593,6 +1643,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
   closingRef,
   onClosingChange,
   autoAdvanceRef,
+  navigationKindRef,
   fadeRef,
   onMovieChange,
   renderNovelPage,
@@ -1673,6 +1724,8 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
   const gpuWarmingRef = useRef(new WeakMap<THREE.Object3D, Promise<void>>());
   // syncCharacter calls per character, so a load that a newer sync overtook doesn't put its costume on stage
   const charSyncGenRef = useRef(new Map<string, number>());
+  // Invalidate pending character/motion loads as soon as this line leaves, even before the next sync starts.
+  const navigationGenRef = useRef(0);
 
   const charactersRef = useRef<Map<string, LoadedCharacter>>(new Map());
   // Each character's last synced state as the script has it (before the cast's outfit), to re-dress her on a re-cast
@@ -2299,9 +2352,9 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
 
   // How a motion starts, from its command (snapshot or event): `startsNow` = the command runs on
   // screen now; otherwise the motion was already running (a jump) and resumes in its loop.
-  const motionStartFor = (src: MotionStartSource, startsNow: boolean): StoryMotionStart => {
+  const motionStartFor = (src: MotionStartSource, startsNow: boolean, restoring = false): StoryMotionStart => {
     const breathing = src.motionBreathing ?? DEFAULT_BREATHING_WEIGHT;
-    if (!startsNow) return { state: "loop", blend: true, breathing, jump: true };
+    if (!startsNow) return { state: "loop", blend: true, breathing, jump: restoring };
     const immediate = Boolean(src.motionImmediate ?? src.immediate);
     return {
       state: playTypeToState(src.motionPlayType ?? 2),
@@ -2309,6 +2362,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
       normalizedTime: immediate ? src.motionNormalizedTime ?? undefined : undefined,
       breathing,
       elapsedSec: src.motionElapsedSec,
+      jump: restoring,
     };
   };
 
@@ -2324,7 +2378,12 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
     start: StoryMotionStart,
     poseNow = false
   ): Promise<boolean> => {
-    if (!motionUrl || char.requestedMotion === startKey) return true;
+    if (!motionUrl) return true;
+    if (!start.jump && char.requestedMotion === startKey && char.appliedMotion === startKey) return true;
+    const seq = ++char.motionRequestSeq;
+    const navigation = navigationGenRef.current;
+    const current = () => seq === char.motionRequestSeq && navigation === navigationGenRef.current &&
+      charactersRef.current.get(char.name) === char;
     char.requestedMotion = startKey;
     try {
       let clipsPromise = char.motionClips.get(motionId);
@@ -2335,23 +2394,24 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
         char.motionClips.set(motionId, clipsPromise);
       }
       const clips = await clipsPromise;
-      if (char.requestedMotion !== startKey) return false; // a newer motion was requested meanwhile
+      if (!current()) return false; // a newer request or navigation superseded this load
       // its sound events' waves decoded before they're due (the first comes 0.07 s in at the earliest)
       for (const url of motionSeUrlsFor(motionUrl, (cue) => seEnvRef.current[cue] ?? cue)) void audioMixer.prefetchClip(url, true);
       // The bones still carry last frame's look-at; freeze the animated pose, not that.
       char.lookAt.restore();
       playStoryMotion(char, clips, motionId, start);
-      if (poseNow) {
+      if (poseNow || start.jump) {
         updateStoryMotion(char, 0);
         char.lookAt.savePose(); // (the next switch's restore() would put last frame's pose back)
       }
       // the first motion snaps her out of the rest pose (nothing to blend from): the cloth starts there
-      if (char.appliedMotion === null) char.clothReset = true;
+      if (char.appliedMotion === null || start.jump) char.clothReset = true;
       char.appliedMotion = startKey;
     } catch (e) {
+      if (!current()) return false;
       // Fall back to what's actually playing, so a later request retries this motion.
       char.motionClips.delete(motionId);
-      if (char.requestedMotion === startKey) char.requestedMotion = char.appliedMotion;
+      char.requestedMotion = char.appliedMotion;
       console.warn(`[StageCanvas] Motion load failed for ${motionId}:`, e);
     }
     return true;
@@ -2454,6 +2514,13 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
       if (bgUrl) {
         const tex = loadTextureCached(texLoaderRef.current, bgUrl, true);
         bgMatRef.current.map = tex;
+        // an ASTC background replaces its stand-in once it's in (loadTextureCached; the line's gate has usually waited for it)
+        void texturePromiseCache.get(`${bgUrl}::true`)?.then((loaded) => {
+          const mat = bgMatRef.current;
+          if (loaded === tex || !mat || mat.map !== tex || currentBgUrlRef.current !== bgUrl) return;
+          mat.map = loaded;
+          mat.needsUpdate = true;
+        });
         bgMatRef.current.color.setHex(0xffffff);
         bgMatRef.current.needsUpdate = true;
         bgMeshRef.current.visible = true;
@@ -2611,6 +2678,8 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
     let cState = headless.has(worn.state.costumeId) ? outfitFace(scripted, worn.state) : worn.state;
     const gen = (charSyncGenRef.current.get(cState.name) ?? 0) + 1;
     charSyncGenRef.current.set(cState.name, gen);
+    const navigation = navigationGenRef.current;
+    const currentSync = () => navigation === navigationGenRef.current && charSyncGenRef.current.get(cState.name) === gen;
     let loaded = charactersRef.current.get(cState.name);
 
     if (!loaded || loaded.costumeId !== cState.costumeId) {
@@ -2633,7 +2702,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
         // small: usually there before the model (the head's hair brings its own)
         const clothJson = Promise.all([loadClothJsonCached(outfit), head ? loadClothJsonCached(head) : null]);
         const [gltf, emotionData, toonParams] = await Promise.all([
-          loadCostumeGltfCached(gltfLoaderRef.current, cState.glbUrl, instance),
+          loadAstcGltfCached(gltfLoaderRef.current, cState.glbUrl, instance),
           loadEmotionDataCached(cState.emotionDataUrl),
           loadToonParamsCached(cState.glbUrl),
         ]);
@@ -2698,9 +2767,9 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
         });
         for (const n of staleItems) n.removeFromParent();
 
-        if (charSyncGenRef.current.get(cState.name) !== gen) return; // (superseded: a newer sync, or a new part)
+        if (!currentSync()) return; // (superseded: a newer sync, navigation or part)
         await prepareGpu(modelScene, true);
-        if (!sceneRef.current || charSyncGenRef.current.get(cState.name) !== gen) return;
+        if (!sceneRef.current || !currentSync()) return;
         const rootGroup = new THREE.Group();
         rootGroup.name = `char_${cState.name}`;
         rootGroup.add(modelScene);
@@ -2718,6 +2787,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
           currentBlush: null,
           requestedMotion: null,
           appliedMotion: null,
+          motionRequestSeq: 0,
           currentEmotion: null,
           motionClips: new Map(),
           motionSe: makeMotionSe(),
@@ -2751,7 +2821,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
     // and this one stops here rather than overwrite it with an older line's
     const seq = ++loaded.syncSeq;
     await syncCastSwap(loaded);
-    if (seq !== loaded.syncSeq || charactersRef.current.get(cState.name) !== loaded) return;
+    if (!currentSync() || seq !== loaded.syncSeq || charactersRef.current.get(cState.name) !== loaded) return;
     loaded.rootGroup.visible = enable3D && cState.visible;
     if (!arrivedInOrder) loaded.clothReset = true; // a jump: the cloth starts from the line's pose
     // a move the opening left running into line 1 goes on (the snapshot holds its end)
@@ -2799,7 +2869,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
       const current = await applyCharacterMotion(
         loaded, skipTo.motionId, skipTo.motionUrl, skipTo.startKey, motionStartFor(skipTo.start, true), true
       );
-      if (seq !== loaded.syncSeq || charactersRef.current.get(cState.name) !== loaded) return;
+      if (!currentSync() || seq !== loaded.syncSeq || charactersRef.current.get(cState.name) !== loaded) return;
       loaded.clothReset = true;
       // (the line's timeline, started by a gate timeout, asked for a later motion meanwhile: that one stands)
       if (!current) return void (await others);
@@ -2810,7 +2880,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
         cState.motionId,
         cState.motionUrl,
         cState.motionCmd ?? cState.motionId,
-        motionStartFor(cState, startsHere)
+        motionStartFor(cState, startsHere, !arrivedInOrder)
       ),
       others,
     ]);
@@ -2916,13 +2986,16 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
   const loadPropModel = async (pState: PropModel, name: string): Promise<THREE.Group> => {
     const urls = [pState.glbUrl, ...(pState.extraGlbUrls || [])];
     const gltfs = await Promise.all(
-      urls.map((u) => loadGltfCached(gltfLoaderRef.current, u).catch(() => null))
+      urls.map((u) => loadAstcGltfCached(gltfLoaderRef.current, u).catch(() => null))
     );
     const group = new THREE.Group();
     group.name = `prop_${name}`;
     const textureLoads: Promise<unknown>[] = [];
+    const upgrades: (() => Promise<void>)[] = [];
     for (const g of gltfs) {
       if (!g?.scene) continue;
+      // an ASTC version keeps Unity's bottom-up texture rows (export_astc.py)
+      const unityRows = g.scene.userData.textureRows === "unity";
       // SkeletonUtils.clone rebinds skinned meshes to the clone's own bones (a plain clone
       // keeps the cached original's, so skinned props would ignore their transform)
       const clone = SkeletonUtils.clone(g.scene);
@@ -3005,19 +3078,30 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
           // the venues' lightbake shaders on 4 sets (105-ep4-part9's hall): white with the unlit port until 2026-12-16.
           // Their port (stageLighting.ts) loads with the first such set rather than with the reader (a chunk that
           // fails to load leaves the set on the unlit port)
+          // (an ASTC version has none: export_astc.py leaves out props with these shaders)
           const lightbake = async (m: THREE.Material) => LIGHTBAKE_SHADER.test(m.userData?.unity?.shader ?? "")
             ? import("../live/stageLighting").then((l) => l.propLightbakeMaterial(m, g.parser, loadStoryPropLighting), () => null) : null;
-          const out = await Promise.all(mats.map(async (m) => (await propRoomBgMaterial(m, g.parser)) ??
-            (await lightbake(m)) ?? gamePropMaterial(m, g.parser)));
+          const out = await Promise.all(mats.map(async (m) => (await propRoomBgMaterial(m, g.parser, unityRows)) ??
+            (await lightbake(m)) ?? gamePropMaterial(m, g.parser, unityRows)));
           mesh.material = Array.isArray(mesh.material) ? out : out[0];
         })
       );
       // its textures are loaded: a later copy of the prop takes them from the parser's cache
       releaseGlbBinary(g);
       group.add(clone);
+      const upgrade = g.scene.userData.__upgradeMip0 as (() => Promise<void>) | undefined;
+      if (upgrade) {
+        // a lo GLB (loadAstcGltfCached): its textures' top levels after the line's stage is in, then into the copies this
+        // clone's materials made of them (once per GLB, so a later copy of the prop catches up from the first's)
+        upgrades.push(() => upgrade().then(() => catchUpDeferredMip0(g, clone, () => !g.userData.__disposed)));
+      }
     }
     await Promise.all(textureLoads);
     await prepareGpu(group);
+    if (upgrades.length) {
+      group.userData.__upgradeMip0 = () => Promise.all(upgrades.map((u) => u())).then(() => {});
+      if (topMipsOpenRef.current) void group.userData.__upgradeMip0().catch(() => {});
+    }
     return group;
   };
 
@@ -3184,7 +3268,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
     };
 
     // 2. Camera & Fade
-    const arrivedInOrder = prevTurnIndexRef.current === turn.index - 1;
+    const arrivedInOrder = prevTurnIndexRef.current === turn.index - 1 && navigationKindRef?.current !== "seek";
     // a jump: the motions' sounds start clean (a blend under way at the old line fires no more of its old motion's)
     if (!arrivedInOrder) for (const c of charactersRef.current.values()) resetMotionSe(c);
     // a new line (not the same one again: the 3D view back on): line 1's opening motions seek to its message
@@ -3453,12 +3537,12 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
           const scripted = ev.characterState as CharacterState;
           if (shown.has(scripted.name) && snap.characters[scripted.name]?.costumeId !== scripted.costumeId) {
             const { state: c, instance } = dressed(scripted); // the costume she'll be wearing
-            addLoad(assetBasename(c.glbUrl, c.costumeId || c.name), loadCostumeGltfCached(gltfLoaderRef.current, c.glbUrl, instance).catch(() => null));
+            addLoad(assetBasename(c.glbUrl, c.costumeId || c.name), loadAstcGltfCached(gltfLoaderRef.current, c.glbUrl, instance).catch(() => null));
           }
         } else if (ev.type === "prop_show") {
           for (const p of Object.values((ev.props ?? {}) as Record<string, PropState>)) {
             for (const url of [p.glbUrl, ...(p.extraGlbUrls ?? [])]) {
-              if (url) addLoad(assetBasename(url, "props"), loadGltfCached(gltfLoaderRef.current, url).catch(() => null));
+              if (url) addLoad(assetBasename(url, "props"), loadAstcGltfCached(gltfLoaderRef.current, url).catch(() => null)); // (as loadPropModel)
             }
           }
         }
@@ -3944,6 +4028,10 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
       for (const name of Object.keys(snap.characters)) {
         void charactersRef.current.get(name)?.modelScene.userData.__upgradeMip0?.().catch(() => {});
       }
+      // and the props on stage, set pieces and held ones (loadPropModel; a prop loaded later gets its own as it comes)
+      const propGroups = [...propsRef.current.values()].map((p) => p.group);
+      for (const c of charactersRef.current.values()) for (const held of c.items.values()) propGroups.push(held.group);
+      for (const group of propGroups) group.traverse((o) => void o.userData.__upgradeMip0?.().catch(() => {}));
       onLoadProgressRef.current?.(null);
       if (playsOpening && !timedOut) {
         setLineHeld(false);
@@ -3970,6 +4058,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
 
     return () => {
       cancelled = true;
+      navigationGenRef.current++;
       releaseGlbs?.(); // (another line's stage doesn't wait for this one's music)
       if (lineStartSignal?.current.onStart === beginLine) lineStartSignal.current.onStart = null;
       if (closingRef?.current === playClosing) closingRef.current = null;

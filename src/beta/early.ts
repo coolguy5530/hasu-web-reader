@@ -1,5 +1,6 @@
 // The beta build's first steps (docs/beta.md), run by each entry before anything else, behind `if (__BETA__)`: the
 // site's own build drops this module (nothing else uses it). The feedback button itself loads later (./index.tsx).
+import { clearTabEnds, pendingTabEnds, watchTabEnds } from "../tabEnds";
 
 const MAX_ERRORS = 20;
 /** The last few errors on this page, for a feedback report: uncaught ones, rejected promises, console.error. */
@@ -8,6 +9,32 @@ export const recentErrors: string[] = [];
 export function betaEarly() {
   keepErrors();
   keepDrawingBuffers();
+  reportTabEnds();
+}
+
+/** the beta service caps a report at 2 KB */
+const MAX_PAGE = 300;
+
+/**
+ * Pages that ended without closing (out of memory, a crash, the browser discarding the tab), in every beta page: the
+ * site's own tab-end watch (src/tabEnds.ts), whose ends the next page in the tab posts to the beta service
+ * (`/api/tab-end`, logged as `beta-tab-end`) instead of a load report: the beta sends none (src/loadReport.ts), and on
+ * 2026-12-21 an out-of-memory crash on it left no trace.
+ */
+function reportTabEnds() {
+  void watchTabEnds((location.pathname + location.search).slice(0, MAX_PAGE), null).then(() => {
+    const ended = pendingTabEnds();
+    if (!ended.length) return;
+    clearTabEnds();
+    for (const end of ended) {
+      void fetch("/api/tab-end", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        keepalive: true,
+        body: JSON.stringify({ ...end, build: __BETA_SHA__ }),
+      }).catch(() => {});
+    }
+  });
 }
 
 function keepErrors() {

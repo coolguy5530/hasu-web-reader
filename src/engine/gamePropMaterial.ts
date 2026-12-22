@@ -61,8 +61,9 @@ export function propSide(shader: string, floats: Record<string, number>): THREE.
 
 /** An unlit material for a prop exported from the raw data (`material.extras.unity`): its main
  * texture (with the slot's tiling/offset) times its colour, transparent or alpha-clipped like the
- * material, as Universal Render Pipeline/Unlit draws it (most hand props). */
-export async function gamePropMaterial(mat: THREE.Material, parser: any): Promise<THREE.Material> {
+ * material, as Universal Render Pipeline/Unlit draws it (most hand props). unityRows: the texture keeps Unity's
+ * bottom-up rows (an ASTC export, export_astc.py). */
+export async function gamePropMaterial(mat: THREE.Material, parser: any, unityRows = false): Promise<THREE.Material> {
   const unity = mat.userData?.unity;
   let map = (mat as THREE.MeshBasicMaterial).map ?? null;
   const base = unity?.textures?._BaseMap ?? unity?.textures?._MainTex;
@@ -84,6 +85,13 @@ export async function gamePropMaterial(mat: THREE.Material, parser: any): Promis
   const shader: string = unity?.shader ?? "";
   const color = unity?.colors?._BaseColor ?? unity?.colors?._Color;
   const out = new THREE.MeshBasicMaterial({ map, side: propSide(shader, floats) });
+  if (unityRows && map) {
+    // the map's transform above is for a top-down image; bottom-up rows are fetched at v flipped after it
+    out.onBeforeCompile = (s) => {
+      s.vertexShader = s.vertexShader.replace("#include <uv_vertex>", "#include <uv_vertex>\n#ifdef USE_MAP\n  vMapUv.y = 1.0 - vMapUv.y;\n#endif");
+    };
+    out.customProgramCacheKey = () => "unityRows";
+  }
   if (BUILTIN_UNLIT_TEXTURE.test(shader)) return out; // tex2D(_MainTex) alone, opaque
   if (color) out.color.setRGB(color[0], color[1], color[2], THREE.SRGBColorSpace);
   if (floats._Surface === 1 || /Transparent(?! Cutout)|Particles/.test(shader)) {
