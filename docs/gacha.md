@@ -60,7 +60,7 @@ which fills the screen; `backgroundClickAreaLeft/Right` switch gachas). `src/gac
   Above the list, apart from its search, filters and order, **This day** (2026-12-22, the user): the gachas the home
   menu's gacha button showed at this moment in each earlier year (below; `src/gacha/onThisDay.ts`), each with the game's
   red CircleBadge (`ui_common_badgeicone`, 32 × 32, 11 in from the top right, as on the prize button); on a phone the
-  same badge sits on the list button. `gacha.html?today=1`, the front page's Gacha tab, puts the latest of them on screen
+  same badge sits on the list button. `gacha.html?today=1`, the front page's Gacha link, puts the latest of them on screen
   and holds the list at that section (a wide screen's strip opened) until a banner is picked; the parameter then leaves
   the address.
 - **The banner** is the game's top screen (`GachaTopUI`): behind, its movie (`picture_gacha_top_<id>`, the featured
