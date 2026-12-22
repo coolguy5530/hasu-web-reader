@@ -1832,13 +1832,15 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
   const currentSong = songs.find((s) => time >= s.start && time < s.end);
   const currentCover = useMemo(() => {
     let name = "";
-    if (!audioOnly) return name; // only a stream with nobody in 3D shows its stills
+    // a stream with nobody in 3D shows its stills; one with members, only in the On air view, as the broadcast
+    // replaced the 3D view with them there (#395, the user's call 2026-12-22): the free views keep the room
+    if (!audioOnly && !onAir) return name;
     for (const [at, n] of index?.covers ?? []) {
       if (at > time) break;
       name = n;
     }
     return name;
-  }, [index, time, audioOnly]);
+  }, [index, time, audioOnly, onAir]);
   const subCues = useMemo(() => (subs && subMode !== "off" ? activeCues(subs.cues, time, MAX_SUB_CUES, subs.maxDur) : []), [subs, subMode, time]);
 
   if (error) {
@@ -2114,7 +2116,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
           >
             <div ref={containerRef} className="absolute inset-0" />
             {audioOnly && <div className="pointer-events-none absolute inset-0 bg-black" />}
-            {audioOnly && currentCover && (
+            {currentCover && (
               // the stream showed this still instead of the 3D view (CoverImageReceiver; recovered from the
               // archive video by withmeets_tv_images.py --covers)
               <img

@@ -17,10 +17,6 @@ Other sessions have these. Check before starting something that overlaps.
 
 ## Choreo viewer (`live.html`)
 
-- **With×MEETS with members: show the cover stills? (ask)** (#395) (2026-12-22): the viewer shows covers only in
-  streams with nobody in 3D (`audioOnly`, 13 streams); in the broadcast a cover replaced the 3D view in every stream
-  (stand-by cards during outfit changes and breaks, slides of past lives). The covers are all in `live/cover/`
-  (the last 17 rebuilt 2026-12-22, #397). Options: as is, always, only in the On air view, or a toggle.
 - **MRS With×MEETS whiteboards and TVs are blank** (#394) (2026-12-22, from wm-20241228 against its archive video):
   the broadcast's board shows a drawing (カラオケハスノソラ), the viewer's is blank. `mrs_export.py` reads no picture
   command, so none of the 62 MRS streams with props names one (`props.json` `images`; ALST: 30 of 79). Check the
