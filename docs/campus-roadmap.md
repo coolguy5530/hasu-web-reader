@@ -7,7 +7,7 @@ status in the same change that moves it. **(ask)**: needs the user's go-ahead fi
 
 | # | Milestone | Status | Issue |
 | --- | --- | --- | --- |
-| M1 | v1: the campus at night, walking and running, the members you meet, their story lines, minimap | in beta review (2026-12-22, `agents/campus-walk`) | this PR |
+| M1 | v1: the campus at night, walking and running, the members you meet, their story lines, minimap | in beta (2026-12-22, `agents/campus-walk`) | PR #418 |
 | M2 | Play as anyone: a character menu; talks become real exchanges between you and her | planned | #413 |
 | M3 | Rooms and wardrobe: each member's room to walk into; her wardrobe opens the costume changer | planned **(ask: wardrobe spots)** | #414 |
 | M4 | More places and seasons: doors into the story's interiors and the two music halls in their dated versions | planned **(ask: door table)** | #407 |
@@ -18,13 +18,14 @@ status in the same change that moves it. **(ask)**: needs the user's go-ahead fi
 | M9 | Driving | scoped **(ask: a vehicle from outside the game)** | #411 |
 | M10 | Minigames from the story: brewing tea, fishing, carrying boxes, rafting, where the story has them | idea **(ask: each game's rules)** | #416 |
 | M11 | The rhythm game on a stage, the live behind the notes (flagship) | idea **(ask)**; charts to decode first | #417 |
+| M12 | A Unity version, after browser v1 (the browser stays the shared-link version) | next (user, 2026-12-22) | #419 |
 
 ## M1: v1
 
 Done on `agents/campus-walk`: stage 38 under The Buds' house lights, the player from behind with the walk and run
 looped from story motions, collisions over 66,304 m² of campus, The Buds' eight performers placed by where the story has
 them speak (123 talks), the story's message window, the minimap with the story's face icons, beta-only build, docs.
-Left: `/code-review`, CI, into `beta`, deploy.
+Reviewed (`/code-review`, 9 fixes), into `beta` for the testers.
 
 ## M2: play as anyone (#413)
 
@@ -98,3 +99,14 @@ in the dump as rhythm-game `.bytes`, still scrambled after the AES step (`docs/g
 decoding them from the game's code (`dump.cs`) comes before anything. Then the game's own note look, judgement windows
 and options (its UI prefabs, `RhythmGameOptionSlider`), the song from the lives' `audio.m4a` (or the game's song files),
 the performance by the choreo viewer's engine, and touch latency measured on phones.
+
+## M12: a Unity version (#419)
+
+The user's pick on 2026-12-22, after v1: "Ship browser v1, then Unity". A Unity 2022.3.62f2 project on its own branch,
+from a copy of BundleProbe (`.inspect-tmp/unity-bundles/BundleProbe`, memory `unity-oracle`: every game bundle loads,
+the venue and character shaders run on Mac Metal, MagicaCloth 2 is imported), alongside the Quest 3 side quest's native
+Unity app. What carries over: `npcs.json`, the zones and spots, the gait windows, the roadmap. What doesn't: the game's
+own scripts load as missing scripts (faces and blink, helper bones, the lighting timelines that light this campus), so
+they're ported to C# from the browser's ports. Where Unity helps most: M6 (NavMesh), M9 (vehicles), M10 and M11 (input
+and physics), and the game's own shading and cloth. Renders from a Claude session need the user to warm the Metal
+cache once from Terminal.app. The browser stays the version a shared link opens.
