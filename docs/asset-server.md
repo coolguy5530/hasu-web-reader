@@ -111,7 +111,10 @@ beta lane's branch, and the beta's gacha got 403s until both were added back (00
                                     467: not the NPCs')
     SCSch0NN<Chr>_Eye_highlightmain.png   4 left from the hamproductions GLBs, unused
   ppadv/<propId>/                 571 story props and sets: <propId>.glb (raw-data exports; a few
-                                  folders still hold unreferenced hamproductions GLBs/textures)
+                                  folders still hold unreferenced hamproductions GLBs/textures),
+                                  and the same five ASTC files as a costume (<propId>_astc.glb, _astc_lo,
+                                  _astc_mip0, _astc_lo256, _astc_top256: export_astc.py) except for the
+                                  4 sets with the venues' lightbake shaders
   motions/mot_00_NNNNN.glb        2,533 body animations (scripts/export_motions.py)
   tears/3d_tears_<charId>/        11 tears prefabs ([涙生成], scripts/export_tears.py): <id>.glb (meshes, rig,
                                   toon materials), <id>.json (Animator controller, clips, particle systems),

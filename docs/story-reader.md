@@ -1670,6 +1670,23 @@ context doesn't reload the page.
   go of its binary chunk and buffer views (`releaseGlbBinary`): motions as they load, costumes, props and tears once their
   materials have every texture. That took part 5's JS from 834 to 453 MB with the same GPU memory. ASTC stays on: it
   keeps the GPU textures at their game size.
+- **Sets and props in ASTC** (2026-12-21, after an out-of-memory crash on the beta): the story props' and sets'
+  textures in the game's bundles are ASTC 6x6 like the costumes', and decoded to RGBA they were most of the GPU memory
+  (`story_memory.mjs` at 103-ep15-part1 line 37: 702 MB of textures). `export_astc.py` writes each prop's `_astc.glb`
+  and its lo/mip0 split as for a costume (565 of 571 props: 2.4 GB of GPU memory as ASTC against 21.7 GB as RGBA; the
+  4 sets with the venues' lightbake shaders and 2 props missing from the iOS bundle index keep their plain GLB).
+  `loadPropModel` loads them where WebGL has ASTC (`loadAstcGltfCached`), the room background shader and the unlit prop
+  material fetch Unity's bottom-up rows (`UNITY_TEXTURE_ROWS`; v flipped after the map transform), and the top mip level
+  comes after the line's gate, into the textures of every clone of the prop. Same part, iPhone profile:
+
+  | MB | plain props | ASTC props |
+  | --- | --- | --- |
+  | peak (part 1, line 37) | 1073 (GPU textures 702) | 556 (135) |
+  | end of part 2 | 781 (503) | 449 (144) |
+
+  The set itself renders the same (set-only regions of lines 15 and 37 within 0.5 levels on average, 4 at most: WebP's
+  loss against the game's blocks). The download grows: 20 sampled props were 119.8 MB as Brotli WebP GLBs, 75.8 MB for
+  the ASTC lo GLBs the reader loads first and 209.8 MB once their top levels are in.
 - **The BGM after a reload.** WebKit opens a page it reloaded by itself with its AudioContext `"interrupted"`, not
   `"suspended"`, and `AudioMixer.autoplayBlocked` only took `"suspended"` as blocked. So the reloaded reader showed no
   "Click to start with sound", played the line into a silent context, and `isBgmPlaying` said the loop played (it has a
