@@ -2980,7 +2980,9 @@ copy a link. Linked from the front page's footer and its Members row. Tried by t
   member (her models, what drives her, her stand, shadow, expression and her own motion clock); play / pause, speed,
   camera, background and controls are shared. **Each member's motion runs on its own clock** (2026-12-19, the user's
   ask): a motion starts from its beginning when it's picked, whatever the others are at, loops on its own length,
-  and the play bar shows and scrubs the chosen member's (a performance's clock is its song's). With Repeat off each
+  and the play bar shows and scrubs the chosen member's (a performance's clock is its song's). A motion, a song or a saved look picked while paused plays
+  (2026-12-21, the user: so it's seen whole); a link or a saved scene opened paused stays paused, and a dancer's part
+  switched mid-song keeps the pause. With Repeat off each
   one holds at her end and the stage pauses when all have; play then starts again whoever is at her end. The auto
   blink runs on each one's clock. At most 3 members on touch screens, 6 elsewhere (Cleista:
   2 / 4 / 6 by its graphics setting); no height scaling (the game's models are at their own heights). Links carry the

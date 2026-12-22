@@ -543,7 +543,15 @@ export default function CharacterViewer() {
    * (`keepTime`, the Whose part chips) is a switch from where it is, whoever danced it taking hers; else the song
    * starts for everyone at `at`, each dancing her own part, or one no one has (assignParts).
    */
+  /**
+   * A motion or a song picked while paused plays, so it's seen whole (the user, 2026-12-21); a link or a saved scene
+   * that opens paused stays paused, and a dancer's part switched mid-song keeps the pause.
+   */
+  const playIfPaused = () => {
+    if (stage?.paused) stage.setPaused(false);
+  };
   const pickPerformance = (p: PerfChoice, at = 0, keepTime = false) => {
+    if (!keepTime) playIfPaused();
     loadLive(p.live).then(
       (info) => {
         const recorded = info.index.members.map((m) => m.characterId);
@@ -1261,6 +1269,7 @@ export default function CharacterViewer() {
   const currentLook = looks.find((l) => l.worn === worn && l.expression === expression && !perfChoice && l.motion?.id === motion?.id && l.motion?.intro === motion?.intro)?.id ?? null;
   const applyLook = (l: SavedLook) => {
     if (perfChoice) dropPart(selId); // she leaves the live, as a story motion picked does
+    playIfPaused();
     setWorn(l.worn);
     const mo = l.motion ?? signatureOf(characterOf(faceOf(l.worn)));
     // the same motion goes on playing
@@ -1652,6 +1661,7 @@ export default function CharacterViewer() {
                 onPick={(id, intro) => {
                   // only she leaves the live: the others dance on
                   dropPart(selId);
+                  playIfPaused();
                   setMotion({ id, intro, signature: cid !== null && id === signatureOf(cid).id });
                 }}
                 stage={stage}
