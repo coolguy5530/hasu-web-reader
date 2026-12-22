@@ -1757,6 +1757,65 @@ their readings: 徒町 as 徒 むだ + 町 まち in 643 places, 広実 as 広 +
   that's `hasu-web-reader.worktrees/`, where it never is), so unless it's there leave 10300101 out (pass the other
   ids), or its curated English is dropped. With that, a rebuild on 2026-12-18 reproduced the other 396 parts byte for byte.
 
+## The Fes×LIVEs in the timeline, and Up next (`src/storyTimeline.ts`)
+
+The user's ask (2026-12-20): the Fes×LIVEs happened in real time and often carried the story, so fit them into the
+story where they happened, and near the end of a part offer what comes next, a live included, with a thumbnail. Up
+next and the script's foot have been on `main` since 2026-12-21 (the user: "Can we merge the Up next thing straight
+into main"); the lives in the chapter menu, Read on (auto-continue) and the live viewer's way back to the story are in
+the beta lane (`docs/beta.md`).
+
+- **Where a live goes comes from the dump.** The 5.1.0 masterdata has an open time for every chapter and every part:
+  `AdvSeriesRecord.StartTime` (dump.cs 404270) and `AdvDatasRecord.StartTime` (403963), UTC like the gacha tables
+  (`.inspect-tmp/gam0454/dl/masterdata-decoded/advseries.tsv`, `advdatas.tsv`; columns from the record classes'
+  backing fields in dump.cs). The game released each chapter a few parts at a time, and in the 103rd to 105th
+  terms the parts open in the menu's order (checked by the script). Each Fes×LIVE in the archive list (`liveType` 1,
+  `liveStart`, UTC) goes after the last part that had opened by the time it began: `scripts/build_story_lives.py` →
+  `public/data/story_lives.json` (29 lives, 20 in the 3D viewer; 2.8 KB). It holds only the placement (`archiveId`,
+  `after`): `src/storyTimeline.ts` joins each live's name, date, thumbnail and viewer id from `live_index.json` when it
+  loads, so a rebuilt live index (a live newly in the viewer) needs no rerun; a placed live the index no longer lists is
+  dropped. Rerun it when the story's parts or a live's start time change.
+- **What that shows.** Most months' last part opened about an hour after the live ended, so the live sits between the
+  last two parts: 103期6月度 (2023-06-29 10:50 UTC) after 第8話 PART 6, before PART 7 (12:00); 104期 OPENING after
+  104期 第1話 PART 18; Bloom Garden Party after 105期 第12話 PART 9. 103期10月度's 第1部 and 第2部, and the play-off and
+  its exhibition, have a part between them (opened 11:10 / 11:00 UTC, mid-stream). 103期4月度 (2023-05-01 09:50 UTC)
+  comes after 第7話 (May) PART 2: the final masterdata opens 第1話–第6話 at 2023-03-31 15:00 and May's first two
+  parts at 2023-04-30 15:00 (00:00 JST, May 1), before that evening's live. That's the data as it is (all six April chapters
+  share one open time, April 1 00:00 JST, so the final masterdata may not keep the first month's day-by-day schedule).
+- **Left out.** 102期 Shades of Stars (102001: released 2025-07 to 2025-11, listed first by the game) and the two
+  special chapters (opened 2026-04-30 and 06-01, after the last live) take no lives. With×MEETS (`liveType` 2, 300+, often
+  weekly) aren't placed: nothing in the data ties one to a part. The six 2023 Fes×LIVEs before October and the three
+  Fes×ReC：LIVE streams aren't in the 3D viewer. Where a live has an archive upload on YouTube (`public/data/live_youtube.json`,
+  links the user supplied on 2026-12-21: 103期4月度–9月度, June's and August's with the offset where the live starts in a
+  longer stream) Up next and the script's foot open that video in a new tab ("YouTube" with an external mark); the three
+  Fes×ReC：LIVE have none (the user, 2026-12-21: they have no archive to link), so they're passed over, named as below.
+- **Up next** (`src/components/UpNext.tsx`): in a part's last three lines (about the live viewer's last 20 s at the
+  reader's pace), what follows in the timeline: the next part, the next chapter's first part, or the live streamed in
+  between when it can be watched (the 3D viewer, or YouTube). One that can't is passed over, and the card says the next
+  part comes "After Fes×ReC：LIVE Bloom Days Extra Day.1, Fes×ReC：LIVE Bloom Days Extra Day.2 (not in the 3D
+  viewer)" (after 105期 第6話's last part). A part counts only if the reader's catalog has it
+  (what the reader opens from; the index's `available` can disagree). When a live is next, the card also has a small
+  "Or read on: ED" link to the part after it, so the reader can still step on. Its look is the MV player's card: the
+  thumbnail (a part's 828 × 238 strip, a live's 16:9), "Up next", the title, an X that hides it for this part. Over the
+  picture under its buttons everywhere, a phone included and in full screen (with the safe areas), as the MV player shows
+  its next song (the user, 2026-12-20: "show over the viewer itself"). On a short stage outside full screen (a phone
+  either way up: `(max-width: 639px), (max-height: 500px)`) the card is one compact row (a small thumbnail, "Up next ·
+  title", ↗ for YouTube, the X; about 36 px instead of 75), under the buttons' tap areas and the loading pill: its date,
+  the "after … (not in the 3D viewer)" note and "Or read on" are at the script's foot, which has the next part beside the
+  live (the user, 2026-12-21). A part opens in place (as the chapter menu opens one: a part left mid-way at its saved
+  line); a live opens the viewer. The script's foot follows the same timeline: "Next Part →", with "Fes×LIVE →" beside it
+  when a live comes first (the catalog's next part where the timeline has none). Its files (`story_index.json`, shared
+  with the chapter menu, `story_lives.json`, `live_index.json`, `live_youtube.json`) load once the part's first line is
+  up (so they don't compete with its download on a slow phone) and, after a failure (the YouTube links' too), again with
+  the next part or near the end.
+- **Cleista** (checked 2026-12-20 in headless Chrome; screenshots in `.inspect-tmp/story-timeline/cleista/`): no card
+  before the end. Next past the last line plays the episode's ending (fade to black, the game's exit effects), then goes
+  back to the episode list with the next episode highlighted and scrolled to (`#/event-story/<id>/episode-list?highlight=<id>`),
+  or, with its "Automatically load the next episode" setting on, straight into the next one (`reader/exit-effects.js`,
+  `reader/episode-nav.js`: next episode within the same story only, nothing across events). An event's "After Show" live
+  is a ticket-shaped banner after its last episode: the precedent for a live among the parts. Taken: the thumbnail on
+  what comes next. Not taken: leaving the part for the list on its own.
+
 ## Bookmarks and reading progress (`src/readerLibrary.ts`)
 
 Line bookmarks (with a note) and the last line read in each part live in the browser only:
@@ -1764,7 +1823,7 @@ Line bookmarks (with a note) and the last line read in each part live in the bro
 import in the Bookmarks panel (`src/components/BookmarksPanel.tsx`). Import merges, newer
 `updatedAt` wins. The bare site address is the front page (`src/Home.tsx`). Its Continue reading card
 (`?resume=1`) opens the reader on the part left mid-way, at its saved line; its Story card (`?menu=1`) does the
-same with the chapter menu over it. The chapter menu
+same with the chapter menu over it. The chapter menu (and, since 2026-12-21, Up next and the script's Next Part)
 also opens a part left mid-way at its saved line. Lines are stored by
 `lineNumber` **and** `textJp`, because a scenario rebuild can renumber lines: `resolveLine` looks for
 the stored Japanese text nearest the stored number. Cleista has no equivalent; its only "bookmark"
