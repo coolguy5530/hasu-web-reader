@@ -153,6 +153,23 @@ dated list, the footer. On 2026-12-17, 304 of the year's 366 days have a live or
 middle five sit beside the montage and the list. The footer's "The cast in 3D" link went with the Members row (its
 heading opens the same page).
 
+**The whole width** (beta, 2026-12-22; the user: a desktop used "maybe two-thirds of the screen", letterboxed left and
+right). The page and its header had been a 1024 px column (`max-w-5xl`), 53 % of a 1920 px screen. Now they run edge to
+edge with 24 px gutters (40 px from 1280 px, `PAGE_X` in `src/Home.tsx`), and each tab takes more columns as the screen
+widens instead of growing what it has:
+
+- **Lives**: up to 1535 px the montage over the concerts with the rest beside them (320 px, 360 px from 1280 px), the
+  concerts in two columns from 1280 px. From 1536 px (`2xl`) three columns, 5 : 3 : 2.4 (at least 340 and 320 px for the
+  last two): the montage stays in view at the left (sticky under the header) while the concerts it previews scroll by in
+  the middle, the launcher, With×MEETS and This week at the right. Not one montage across the page: the clips are
+  960 × 540, and at 1920 px a 1fr montage would be about 1 360 px wide; in three columns it's about 790.
+- **Story**: the reader's chapter menu (`StorySelector` inline) drops its own 1024 px column on the front page (the
+  reader's drawer keeps it), its synopsis held to `max-w-4xl` for the line length, the special chapters' cards 4 across
+  from 1280 px and 5 from 1536 px; the count and Continue reading share a row from 1024 px (the card 576 px).
+- **3D Viewer**: the demo's side column 320 px from 1280 px; the Members row has room for every unit's box.
+- **Gacha**: the day's buttons 3 across from 1280 px, 4 from 1536 px. **SEKAI**: jackets fill the row at 144 px or more
+  from 1280 px (was 4 across, about 330 px each at 1920 px); the list view 3 columns from 1536 px.
+
 Kept from before: every link (`?resume=1`, `?menu=1`, `live.html`, `live.html?live=`, `?credits=1`, GitHub, the
 Project SEKAI stamp), the entrance's rules (`shouldPlayIntro`), the counts from the data files, the tagline. New: a
 note with a reload link when a data file fails to load (the old page stayed blank).
@@ -194,7 +211,8 @@ the page (one set of ids for the panel's `aria-labelledby`):
 - **Wide** (`md` and up): the page's top header, 56 px, `ink` with a `line` foot, sticking to the top as the page scrolls:
   the title on the left, the five sections as 14 px text tabs (the chosen one in `fg` over a 2 px foot in the game's tab
   blue, `ui_common_tab_base_on` #7cb5fd; the others `muted`), and MENU at its right. The tagline stays in the page under it.
-  At 768 px the title, the tabs and MENU fit with room to spare.
+  At 768 px the title, the tabs and MENU fit with room to spare. The header spans the screen with the page's gutters
+  (the title at the left edge, MENU at the right; "The whole width" above).
 
 The tab icons are the game's own line icons (the game has none for these sections, so they're its nearest in the style of
 its ARCHIVES screen's `ui_idolmeet_tab_icon_*`): the With×STATION tab's video camera (lives), the home menu's collection

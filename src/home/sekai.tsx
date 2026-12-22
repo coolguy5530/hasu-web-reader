@@ -298,7 +298,7 @@ export function SekaiMvs({ linkClass }: { linkClass: string }) {
             </div>
           )}
           {data && view === "grid" && (
-            <ol className="grid grid-cols-3 gap-x-3 gap-y-4 sm:grid-cols-4 md:gap-x-4">
+            <ol className="grid grid-cols-3 gap-x-3 gap-y-4 sm:grid-cols-4 md:gap-x-4 xl:grid-cols-[repeat(auto-fill,minmax(9rem,1fr))]">
               {shown.map((row) => (
                 <JacketCell key={row[0]} row={row} chosen={selected?.[0] === row[0]} onPick={() => pick(row)} />
               ))}
@@ -606,7 +606,7 @@ function SongPanel({ data, row, vocal: picked, onVocal, picks, onPick, onCastTok
 /** The list view: the tab's earlier rows, each a link with the MV's own dancers and its length */
 function SongList({ data, rows }: { data: MvIndex; rows: MvRow[] }) {
   return (
-    <ol className="grid border-t border-line sm:grid-cols-2 sm:gap-x-8">
+    <ol className="grid border-t border-line sm:grid-cols-2 sm:gap-x-8 2xl:grid-cols-3">
       {rows.map(([id, name, title, seconds, dancers]) => (
         <li key={id} className="border-b border-line">
           <a href={playHref(id)} className={`group flex items-center gap-3 py-2.5 ${focusRing}`}>

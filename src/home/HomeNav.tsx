@@ -383,7 +383,8 @@ export function WideHeader({
   const { list, onKeyDown } = useTabKeys(HOME_TABS, tab, onChange);
   return (
     <header className={`sticky top-0 z-40 border-b border-line bg-ink light:bg-surface ${className ?? ""}`} style={style}>
-      <div className="mx-auto flex max-w-5xl items-stretch gap-8 px-6" style={{ height: HEADER_PX }}>
+      {/* the page's whole width, its gutters the page's (Home.tsx) */}
+      <div className="flex items-stretch gap-8 px-6 xl:px-10" style={{ height: HEADER_PX }}>
         <h1 className="flex shrink-0 items-center text-lg font-medium tracking-tight">Hasunosora Archive</h1>
         <div ref={list} role="tablist" aria-label="Sections" onKeyDown={onKeyDown} className="flex min-w-0 flex-1 items-stretch gap-1">
           {HOME_TABS.map((t) => {
@@ -859,13 +860,12 @@ export function GameMenu({
       <div ref={bgRef} className="absolute inset-0 touch-none bg-black/60 light:bg-black/[0.149]" onClick={() => onClose(true)} />
       <div
         ref={panelRef}
-        className="pointer-events-none absolute"
+        // wide: under MENU, the window's right edge on the header's content edge (its gutter, px-6 xl:px-10)
+        className={`pointer-events-none absolute ${wide ? "right-6 xl:right-10" : ""}`}
         style={
           wide
-            ? // under MENU: the window's right edge on the header's content edge
-              {
+            ? {
                 top: 12,
-                right: "max(24px, calc((100vw - 1024px) / 2 + 24px))",
                 width: u(PANEL_W),
                 height: u(panelH),
               }

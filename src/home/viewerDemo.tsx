@@ -94,7 +94,7 @@ export function ViewerDemoStage({ demo }: { demo: ViewerDemo }) {
     if (v.paused) play.current?.();
   };
   return (
-    <section aria-label="The 3D viewer" className="grid gap-x-12 gap-y-3 md:grid-cols-[minmax(0,1fr)_minmax(0,240px)] md:items-start">
+    <section aria-label="The 3D viewer" className="grid gap-x-12 gap-y-3 md:grid-cols-[minmax(0,1fr)_minmax(0,240px)] md:items-start xl:grid-cols-[minmax(0,1fr)_minmax(0,320px)]">
       <ClipVideo
         media={{ id: "viewer-demo", src: assetUrl(`/assets/${demo.video}`), poster: assetUrl(`/assets/${demo.poster}`), posterNotFirst: true }}
         loop

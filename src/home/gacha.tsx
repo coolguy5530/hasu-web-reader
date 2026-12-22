@@ -75,7 +75,7 @@ export function GachaOnThisDay({ base, linkClass, className }: { base: string; l
     <section className={className}>
       <h2 className="mb-3 text-lg font-medium">Gacha</h2>
       {shown.length > 0 && (
-        <ul className="grid gap-x-8 gap-y-1 sm:grid-cols-2">
+        <ul className="grid gap-x-8 gap-y-1 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
           {shown.map(({ year, row }) => {
             const title = data!.titles[String(row[4])] ?? "";
             return (
