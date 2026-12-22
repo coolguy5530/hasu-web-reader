@@ -12,9 +12,9 @@ import * as THREE from "three";
  * passed 65°: hence the model's frame). Easing (0.4 s either way) lets the cloth come back gradually when she stands up
  * or a kick passes through.
  */
-export const DRAPE_ON = 75;
-export const DRAPE_OFF = 60;
-export const DRAPE_RATE = 2.5;
+const DRAPE_ON = 75;
+const DRAPE_OFF = 60;
+const DRAPE_RATE = 2.5;
 
 const _q = new THREE.Quaternion();
 const _v = new THREE.Vector3();
@@ -57,7 +57,8 @@ export class ThighLift {
   constructor(private readonly model: THREE.Object3D, legs: { up: THREE.Object3D; knee: THREE.Object3D }[]) {
     this.legs = legs;
     model.updateMatrixWorld(true);
-    this.rest = legs.map((l) => this.thigh(l, new THREE.Vector3()));
+    const inv = this.modelInverse();
+    this.rest = legs.map((l) => this.thigh(l, inv, new THREE.Vector3()));
   }
 
   static of(model: THREE.Object3D): ThighLift | null {
@@ -65,17 +66,21 @@ export class ThighLift {
     return legs ? new ThighLift(model, legs) : null;
   }
 
-  /** A thigh's direction in the model's frame (world matrices up to date). */
-  thigh(l: { up: THREE.Object3D; knee: THREE.Object3D }, out: THREE.Vector3): THREE.Vector3 {
+  /** A thigh's direction in the model's frame (world matrices up to date; `inv`: the model's inverse world rotation). */
+  private thigh(l: { up: THREE.Object3D; knee: THREE.Object3D }, inv: THREE.Quaternion, out: THREE.Vector3): THREE.Vector3 {
+    return out.setFromMatrixPosition(l.knee.matrixWorld).sub(_v.setFromMatrixPosition(l.up.matrixWorld)).applyQuaternion(inv).normalize();
+  }
+
+  private modelInverse(): THREE.Quaternion {
     this.model.matrixWorld.decompose(_w, _q, _s);
-    _q.invert();
-    return out.setFromMatrixPosition(l.knee.matrixWorld).sub(_v.setFromMatrixPosition(l.up.matrixWorld)).applyQuaternion(_q).normalize();
+    return _q.invert();
   }
 
   /** Each thigh's target from the pose on screen (world matrices up to date). */
   aim(): void {
+    const inv = this.modelInverse();
     this.legs.forEach((l, i) => {
-      const deg = THREE.MathUtils.RAD2DEG * Math.acos(THREE.MathUtils.clamp(this.thigh(l, _dir).dot(this.rest[i]), -1, 1));
+      const deg = THREE.MathUtils.RAD2DEG * Math.acos(THREE.MathUtils.clamp(this.thigh(l, inv, _dir).dot(this.rest[i]), -1, 1));
       if (deg >= DRAPE_ON) this.target[i] = 1;
       else if (deg <= DRAPE_OFF) this.target[i] = 0;
     });

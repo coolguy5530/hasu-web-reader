@@ -1822,8 +1822,10 @@ class PbdParticleSystem {
     }
     const dw = this.draping ? this.drapeW : null; // seatedDrape: a pair with a draped particle bends freely
     for (let k = 0; k < np; k++) {
+      // (a pair with any draped particle goes free, the lap's edge too: freeing only pairs that are all draped left
+      // Sayaka's skirt 3.4 / 5.2 cm off the legs, not 3.0 / 4.6; a free pair isn't counted in its particles' averages)
       const stiff = dw ? stiff0 * (1 - Math.max(dw[P[k * 4]], dw[P[k * 4 + 1]], dw[P[k * 4 + 2]], dw[P[k * 4 + 3]])) : stiff0;
-      if (stiff <= 0) continue; // (nor counted in its particles' averages: their other pairs keep the game's strength)
+      if (stiff <= 0) continue;
       for (let t = 0; t < 4; t++) {
         const i = P[k * 4 + t];
         x[t].set(pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]);

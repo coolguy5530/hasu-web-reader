@@ -1082,7 +1082,6 @@ function setUpDrape(model: THREE.Object3D, hips: THREE.Object3D, managers: Sprin
   const posInModel = (o: THREE.Object3D, out: THREE.Vector3) =>
     toModel(out.setFromMatrixPosition(o.matrixWorld).sub(_v3.setFromMatrixPosition(model.matrixWorld)));
   const hipsInv = new THREE.Quaternion().copy(worldRotation(hips, _q1)).invert();
-  const hipsAt = posInModel(hips, new THREE.Vector3());
   const kneeY = legs.reduce((y, l) => y + posInModel(l.knee, _v2).y, 0) / 2;
   const upX = legs.map((l) => posInModel(l.up, new THREE.Vector3()).x);
   const legRoots = legs.flatMap((l) => [l.up, l.knee]);
@@ -1108,9 +1107,8 @@ function setUpDrape(model: THREE.Object3D, hips: THREE.Object3D, managers: Sprin
       if (!chain.some((b) => b.allColliders.some((c) => inSubtree(c.node, legRoots)))) continue;
       // back chains drape too: on Megumi's seated School coat the back tip moves under 7 mm (it hangs behind the seat
       // either way; there's no seat collider in the game or here), 2026-12-21
-      const off = head.clone().sub(hipsAt);
       // which thigh lifts it: the one on its side, either for a chain down the middle
-      const side = thighSide(off.x, upX);
+      const side = thighSide(head.x, upX);
       for (const b of chain) {
         const tip = b.computeChildPosition(new THREE.Vector3());
         const hipsDir = tip.sub(worldPosition(b.node, _v2)).applyQuaternion(hipsInv).normalize();
@@ -1120,7 +1118,7 @@ function setUpDrape(model: THREE.Object3D, hips: THREE.Object3D, managers: Sprin
         for (const c of b.capsuleColliders) {
           const leg = legs.find((l) => inSubtree(c.node, [l.up]) && !inSubtree(c.node, [l.knee]));
           if (!leg) continue;
-          const knee = _v2.setFromMatrixPosition(leg.knee!.matrixWorld).applyMatrix4(_m1.copy(c.node.matrixWorld).invert());
+          const knee = _v2.setFromMatrixPosition(leg.knee.matrixWorld).applyMatrix4(_m1.copy(c.node.matrixWorld).invert());
           if (knee.y > 0 && knee.y < c.data.height) c.drapeHeight = knee.y;
         }
       }
