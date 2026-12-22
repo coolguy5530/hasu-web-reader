@@ -1,18 +1,20 @@
 // The gacha trailer's sections, in beats on the same grid as the character viewer's (../beats.ts: 120 BPM with no
-// track, a music prop retimes it). 192 beats = 96 s (the pull is half of it: the reveals held, the LR's cut-in and whole get movie).
+// track, a music prop retimes it). 238 beats = 119 s (the pull: the reveals held, the LR's cut-in and its get movie to the end of her first line; after it, 6-9 s a point, the card
+// page 13 s, each screen held a beat after it acts).
 import { beatFrame, type Music } from "../beats";
 
 export const GACHA_SECTIONS = [
   { id: "title", beats: 8 },
   { id: "top", beats: 16 },
-  { id: "pull", beats: 88 },
-  { id: "result", beats: 8 },
-  { id: "exchange", beats: 12 },
-  { id: "tickets", beats: 10 },
-  { id: "petal", beats: 8 },
-  { id: "cards", beats: 8 },
-  { id: "card", beats: 16 },
-  { id: "share", beats: 8 },
+  { id: "pull", beats: 72 },
+  { id: "result", beats: 14 },
+  { id: "exchange", beats: 18 },
+  { id: "prizes", beats: 12 },
+  { id: "tickets", beats: 17 },
+  { id: "petal", beats: 16 },
+  { id: "cards", beats: 15 },
+  { id: "card", beats: 26 },
+  { id: "share", beats: 14 },
   { id: "end", beats: 10 },
 ] as const;
 

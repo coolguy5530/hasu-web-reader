@@ -57,51 +57,62 @@ export const CUTS = {
     { clip: "g03_pull_phone", from: 77.8, at: 18, until: 24, phone: PHC },
     { clip: "g03_pull_phone", from: 91.6, at: 24, until: 30, phone: PHC },
     { clip: "g03_pull_phone", from: 105.2, at: 30, until: 36, phone: PHC },
-    // the LR whole: its card, the unit's cut-in with the start voice, the get movie's intro (16.8 s), into its loop
+    // the LR: its card, the unit's cut-in with the start voice, its get movie until her get voice's first line ends
+    // (the voice's pause at 4.63 s, take 131.12; the user's mark, 2026-12-21: the close-up looking up, hair blowing)
     {
-      clip: "g03_pull_phone", from: 113.8, at: 36, until: 88, phone: PHC,
+      clip: "g03_pull_phone", from: 113.8, at: 36, until: 72, phone: PHC,
       movies: [{ src: "movies/1022702_in.mp4", start: LR_IN, end: LR_LOOP }, { src: "movies/1022702_loop.mp4", start: LR_LOOP, loop: true }],
     },
   ],
+  // from here on each screen is held a beat after it acts (the user, 2026-12-21: "stay longer on each point")
   result: [
-    { clip: "g03_pull_phone", from: 143.1, at: 0, until: 4, phone: PH },
-    { clip: "g03_pull_phone", from: 149.3, at: 4, until: 8, phone: PHC },
+    // the ten cards coming in and held, then 次へ: the cards off and the gifts in
+    { clip: "g03_pull_phone", from: 143.0, at: 0, until: 8, phone: PH },
+    { clip: "g03_pull_phone", from: 149.1, at: 8, until: 14, phone: PHC },
   ],
   exchange: [
-    { clip: "g04_exchange_desk", from: 2.9, at: 0, until: 3, keys: [{ b: 0, x: COL, y: 560, s: 1.2 }, { b: 1.8, x: COL, y: 500, s: 1.55 }] },
-    { clip: "g04_exchange_desk", from: 9.5, at: 3, until: 5, keys: [{ b: 3, x: COL, y: 560, s: 1.5 }] },
-    { clip: "g04_exchange_desk", from: 21.0, at: 5, until: 8, keys: [{ b: 5, x: 960, y: 540, s: 1.15 }] },
+    // the list of cards the points buy, the confirm, the card coming out, its movie with the plate
+    { clip: "g04_exchange_desk", from: 2.8, at: 0, until: 5, keys: [{ b: 0, x: COL, y: 560, s: 1.2 }, { b: 2.2, x: COL, y: 500, s: 1.55 }] },
+    { clip: "g04_exchange_desk", from: 9.4, at: 5, until: 9, keys: [{ b: 5, x: COL, y: 560, s: 1.5 }] },
+    { clip: "g04_exchange_desk", from: 13.4, at: 9, until: 12, keys: [{ b: 9, x: 960, y: 540, s: 1.1 }] },
+    { clip: "g04_exchange_desk", from: 22.7, at: 12, until: 18, keys: [{ b: 12, x: 960, y: 540, s: 1.15 }] },
+  ],
+  prizes: [
     // pull-count prizes: the list, then one claimed
-    { clip: "g05_prize_desk", from: 1.5, at: 8, until: 10, keys: [{ b: 8, x: COL, y: 540, s: 1.45 }] },
-    { clip: "g05_prize_desk", from: 5.5, at: 10, until: 12, keys: [{ b: 10, x: COL, y: 500, s: 1.6 }] },
+    { clip: "g05_prize_desk", from: 1.3, at: 0, until: 6, keys: [{ b: 0, x: COL, y: 540, s: 1.45 }] },
+    { clip: "g05_prize_desk", from: 5.6, at: 6, until: 12, keys: [{ b: 6, x: COL, y: 500, s: 1.6 }] },
   ],
   tickets: [
-    { clip: "g06_ticket_desk", from: 7.6, at: 0, until: 3, keys: [{ b: 0, x: COL, y: 400, s: 1.7 }] },
-    { clip: "g06_ticket_desk", from: 11.4, at: 3, until: 5, keys: [{ b: 3, x: COL, y: 540, s: 1.3 }] },
-    { clip: "g06_ticket_desk", from: 15.5, at: 5, until: 7, keys: [{ b: 5, x: COL, y: 560, s: 1.5 }] },
-    { clip: "g06_ticket_desk", from: 25.0, at: 7, until: 10, keys: [{ b: 7, x: 960, y: 540, s: 1.1 }] },
+    // the tickets: 受け取る claims one (its count goes 0 -> 1), 選択 lists its cards, the confirm, the cut-in
+    { clip: "g06_ticket_desk", from: 7.4, at: 0, until: 6, keys: [{ b: 0, x: COL, y: 400, s: 1.7 }] },
+    { clip: "g06_ticket_desk", from: 11.2, at: 6, until: 10, keys: [{ b: 6, x: COL, y: 540, s: 1.3 }] },
+    { clip: "g06_ticket_desk", from: 15.2, at: 10, until: 14, keys: [{ b: 10, x: COL, y: 560, s: 1.5 }] },
+    { clip: "g06_ticket_desk", from: 23.0, at: 14, until: 17, keys: [{ b: 14, x: 960, y: 540, s: 1.1 }] },
   ],
   petal: [
-    { clip: "g07_menu_petal_desk", from: 3.0, at: 0, until: 3, keys: [{ b: 0, x: COL, y: 640, s: 1.55 }] },
-    { clip: "g07_menu_petal_desk", from: 16.9, at: 3, until: 8, keys: [{ b: 3, x: COL, y: 600, s: 1.75 }] },
+    // the menu, the petal coin exchange, a card's confirm with MAX (1 -> 82), the list after
+    { clip: "g07_menu_petal_desk", from: 2.6, at: 0, until: 5, keys: [{ b: 0, x: COL, y: 640, s: 1.55 }] },
+    { clip: "g07_menu_petal_desk", from: 10.6, at: 5, until: 8, keys: [{ b: 5, x: COL, y: 560, s: 1.3 }] },
+    { clip: "g07_menu_petal_desk", from: 16.9, at: 8, until: 13, keys: [{ b: 8, x: COL, y: 600, s: 1.75 }] },
+    { clip: "g07_menu_petal_desk", from: 20.4, at: 13, until: 16, keys: [{ b: 13, x: COL, y: 560, s: 1.3 }] },
   ],
   cards: [
-    { clip: "g08_cards_desk", from: 0.4, at: 0, until: 3, keys: [{ b: 0, x: 960, y: 620, s: 1.25 }, { b: 2.6, x: 960, y: 640, s: 1.4 }] },
-    { clip: "g08_cards_desk", from: 6.3, at: 3, until: 5, keys: [{ b: 3, x: 960, y: 540, s: 1.6 }] },
-    { clip: "g08_cards_desk", from: 10.4, at: 5, until: 8, keys: [{ b: 5, x: 960, y: 600, s: 1.3 }] },
+    { clip: "g08_cards_desk", from: 0.3, at: 0, until: 6, keys: [{ b: 0, x: 960, y: 620, s: 1.25 }, { b: 5, x: 960, y: 640, s: 1.4 }] },
+    { clip: "g08_cards_desk", from: 5.8, at: 6, until: 11, keys: [{ b: 6, x: 960, y: 540, s: 1.6 }] },
+    { clip: "g08_cards_desk", from: 10.0, at: 11, until: 15, keys: [{ b: 11, x: 960, y: 600, s: 1.3 }] },
   ],
   card: [
     // the card page (card/1021501.html): trained, then untrained art
-    { clip: "g09_card_desk", from: 1.6, at: 0, until: 2, keys: [{ b: 0, x: 722, y: 300, s: 1.9 }] },
-    { clip: "g09_card_desk", from: 4.9, at: 2, until: 4, keys: [{ b: 2, x: 722, y: 300, s: 1.9 }] },
+    { clip: "g09_card_desk", from: 1.3, at: 0, until: 4, keys: [{ b: 0, x: 722, y: 300, s: 1.9 }] },
+    { clip: "g09_card_desk", from: 4.5, at: 4, until: 7, keys: [{ b: 4, x: 722, y: 300, s: 1.9 }] },
     // on a phone: its home movie
-    { clip: "g10_card_phone", from: 1.3, at: 4, until: 7, phone: { x: 1360, height: 980, tilt: -2 } },
+    { clip: "g10_card_phone", from: 1.3, at: 7, until: 12, phone: { x: 1360, height: 980, tilt: -2 } },
     // full screen, turned round
-    { clip: "g09_card_desk", from: 22.8, at: 7, until: 9, punch: false },
-    { clip: "g09_card_desk", from: 25.8, at: 9, until: 11, punch: false },
+    { clip: "g09_card_desk", from: 22.6, at: 12, until: 15, punch: false },
+    { clip: "g09_card_desk", from: 25.5, at: 15, until: 18, punch: false },
     // the level slider, then ガチャ 2 clicked (its voice: SOUND.cardVoice) and the skills
-    { clip: "g09_card_desk", from: 31.0, at: 11, until: 13, keys: [{ b: 11, x: 1300, y: 360, s: 2.0 }] },
-    { clip: "g09_card_desk", from: 33.5, at: 13, until: 16, keys: [{ b: 13, x: 1060, y: 720, s: 1.6 }] },
+    { clip: "g09_card_desk", from: 30.9, at: 18, until: 22, keys: [{ b: 18, x: 1300, y: 360, s: 2.0 }] },
+    { clip: "g09_card_desk", from: 33.6, at: 22, until: 26, keys: [{ b: 22, x: 1060, y: 720, s: 1.6 }] },
   ],
   share: [] as Cut[],
   end: [] as Cut[],
@@ -120,8 +131,12 @@ export const SOUND = {
   ],
   xfade: 0.8,
   fadeFrom: "end",
-  /** The LR's start and get voices (voice/<series>_1, _2) where the pull take played them, cut at the section's end. */
-  lr: { clip: "g03_pull_phone", series: 1022702, until: "pull", duck: 0.2 },
+  /**
+   * The LR's start and get voices (voice/<series>_1, _2) where the pull take played them; the get voice faded out on its
+   * first line's end: the first pause over `pause` s after `minSpeech` s of it (its first pause, at 2.1 s, follows a
+   * short opening phrase; the line the user marked ends at 4.63 s, 1.7 s of silence after it).
+   */
+  lr: { clip: "g03_pull_phone", series: 1022702, until: "pull", duck: 0.2, getLine: { minSpeech: 3, pause: 0.35 } },
   /** The card page's ガチャ 2 (voice/<series>_2), its first sentence, from the click (the take's mark) on. */
   cardVoice: { clip: "g09_card_desk", mark: "voice", lag: 0.1, series: 1021501, n: 2, duck: 0.7 },
 };

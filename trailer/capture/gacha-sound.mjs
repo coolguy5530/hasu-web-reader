@@ -102,11 +102,23 @@ for (const e of lr) {
   const which = whichVoice(e);
   const at = shown(SOUND.lr.clip, e.t);
   if (at === null) { console.warn(`voice ${which} at ${e.t.toFixed(2)} s of the take isn't in a cut`); continue; }
-  const end = Math.min(sec[SOUND.lr.until].end, at + e.dur);
+  // the get voice: to its first line's end (SOUND.lr.getLine), faded out over 0.15 s into that pause
+  let end = Math.min(sec[SOUND.lr.until].end, at + e.dur);
+  let fade = 0.6;
+  if (which === 2 && SOUND.lr.getLine) {
+    const file = join(STORE, "voice", `${SOUND.lr.series}_2.webm`);
+    const { minSpeech, pause } = SOUND.lr.getLine;
+    const log = execFileSync("sh", ["-c", `ffmpeg -nostats -t 20 -i "${file}" -af silencedetect=noise=-38dB:d=${pause} -f null - 2>&1 | grep silence_start`], { encoding: "utf8" });
+    const lineEnd = [...log.matchAll(/silence_start: ([\d.]+)/g)].map((m) => Number(m[1])).find((t) => t >= minSpeech);
+    if (lineEnd === undefined) throw new Error("no pause after the get voice's first line");
+    end = Math.min(end, at + lineEnd + 0.1);
+    fade = 0.15;
+    console.log(`LR get voice: first line ends ${lineEnd.toFixed(2)} s into the file`);
+  }
   const len = end - at;
   const k = input(join(STORE, "voice", `${SOUND.lr.series}_${which}.webm`));
   const d = Math.round(at * 1000);
-  chains.push(`[${k}:a]aresample=48000,atrim=0:${len.toFixed(3)},asetpts=PTS-STARTPTS,afade=t=out:st=${Math.max(0, len - 0.6).toFixed(3)}:d=0.6,` +
+  chains.push(`[${k}:a]aresample=48000,atrim=0:${len.toFixed(3)},asetpts=PTS-STARTPTS,afade=t=out:st=${Math.max(0, len - fade).toFixed(3)}:d=${fade},` +
     `pan=stereo|c0=0.707*c0|c1=0.707*c0,volume=VOICES,adelay=${d}|${d}${PAD}[v${k}]`);
   mixIn.push(`[v${k}]`);
   // the BGM stays down from the start voice through the cut-in and the whole get movie, to the section's end

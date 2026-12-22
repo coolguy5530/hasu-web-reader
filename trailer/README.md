@@ -37,7 +37,7 @@ ffmpeg and compositor binaries).
 
 ## The gacha trailer (`GachaTrailer`)
 
-A ~96 s sibling for `gacha.html` and the card view (#156), in `src/gacha/` (the same components, beat grid and music
+A ~2 min (127 s) sibling for `gacha.html` and the card view (#156), in `src/gacha/` (the same components, beat grid and music
 hook). Its captures and renders live in `~/.cache/hasu-web-reader/trailer156/`.
 
 - `capture/gacha-takes.mjs`: the takes, from a dev server of `agents/156-gacha` on port 5298 (see the file's header). It
@@ -61,4 +61,4 @@ node render.mjs --comp GachaTrailer --props ~/.cache/hasu-web-reader/trailer156/
 ```
 
 The movie files go in `trailer156/public/movies/` (copies of the store's `gacha/ur-get/`); the track in
-`trailer156/public/music/`, the props file as above (192 beats).
+`trailer156/public/music/`, the props file as above (254 beats).

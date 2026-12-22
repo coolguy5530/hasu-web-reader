@@ -96,67 +96,76 @@ export const Pull: React.FC = () => (
     <Telop text="Card by card" at={18.4} until={35.7} variant="pop" x={110} y={540} align="left" size={88} />
     <Telop text="LR!" at={36.6} until={44} variant="stamp" x={720} y={420} size={170} fill="grad" tilt={6} />
     <Sparkles at={36.8} x={720} y={420} spread={320} count={12} />
-    <Telop text="Its cut-in, movie and voice" at={44.4} until={62} variant="slide" x={100} y={540} align="left" size={62} />
+    <Telop text="Its cut-in, movie and voice" at={44.4} until={60} variant="slide" x={100} y={540} align="left" size={62} />
   </>
 );
 
-// 3. The results: ten cards in, then the gift bonus.
+// 3. The results: ten cards in and held, then the gift bonus.
 export const Result: React.FC = () => (
   <>
     <Cuts cuts={CUTS.result} />
-    <Telop text="Results & gift bonus" at={0.4} until={7.7} variant="pop" x={110} y={540} align="left" size={72} />
+    <Telop text="Your ten cards" at={0.6} until={7.7} variant="pop" x={110} y={540} align="left" size={84} />
+    <Telop text="Plus a gift bonus" at={8.4} until={13.7} variant="slide" x={110} y={540} align="left" size={84} />
   </>
 );
 
-// 4. Exchange points and pull-count prizes.
+// 4. Exchange points: the list, the confirm, the card coming out with its movie.
 export const Exchange: React.FC = () => (
   <>
     <Cuts cuts={CUTS.exchange} />
-    <CornerLabel index="03" label="Exchange" until={12} />
-    <Telop text="Spend your points" at={0.4} until={7.7} variant="pop" x={1840} y={900} align="right" size={88} />
-    <Telop text="Pull-count prizes" at={8.4} until={11.7} variant="slide" x={1840} y={900} align="right" size={88} />
+    <CornerLabel index="03" label="Exchange" until={18} />
+    <Telop text="Spend your points" at={0.5} until={8.7} variant="pop" x={1840} y={900} align="right" size={88} />
+    <Telop text="on the card you want" at={9.4} until={17.7} variant="slide" x={1840} y={900} align="right" size={80} />
   </>
 );
 
-// 5. Select tickets: the ticket list, one tap to claim, a card picked and revealed.
+// 5. Pull-count prizes: the list, one claimed.
+export const Prizes: React.FC = () => (
+  <>
+    <Cuts cuts={CUTS.prizes} />
+    <Telop text="Pull-count prizes" at={0.5} until={11.7} variant="stamp" x={1840} y={880} align="right" size={96} fill="grad" sub="claimed as you go" />
+  </>
+);
+
+// 6. Select tickets: the ticket list, one tap to claim, a card picked and revealed.
 export const Tickets: React.FC = () => (
   <>
     <Cuts cuts={CUTS.tickets} />
-    <Telop text="Select tickets" at={0.4} until={4.7} variant="stamp" x={1840} y={880} align="right" size={100} fill="grad" sub="claimed in one tap" />
-    <Telop text="Pick the card you want" at={5.3} until={9.7} variant="pop" x={1840} y={900} align="right" size={80} />
+    <Telop text="Select tickets" at={0.5} until={9.7} variant="stamp" x={1840} y={880} align="right" size={100} fill="grad" sub="claimed in one tap" />
+    <Telop text="Pick the card you want" at={10.4} until={16.7} variant="pop" x={1840} y={900} align="right" size={80} />
   </>
 );
 
-// 6. The game's menu, the shop and the petal coin exchange.
+// 7. The game's menu, the shop and the petal coin exchange.
 export const Petal: React.FC = () => (
   <>
     <Cuts cuts={CUTS.petal} />
-    <Telop text="The game's menu" at={0.4} until={2.8} variant="pop" x={1840} y={900} align="right" size={84} />
-    <Telop text="Petal coin exchange" at={3.3} until={7.7} variant="slide" x={1840} y={900} align="right" size={84} />
+    <Telop text="The game's menu" at={0.5} until={4.7} variant="pop" x={1840} y={900} align="right" size={84} />
+    <Telop text="Petal coin exchange" at={5.4} until={15.7} variant="slide" x={1840} y={900} align="right" size={84} />
   </>
 );
 
-// 7. The card list, with the game's filters.
+// 8. The card list, with the game's filters.
 export const Cards: React.FC = () => (
   <>
     <Cuts cuts={CUTS.cards} />
-    <CornerLabel index="04" label="Cards" until={8} />
-    <Telop text="Every card" at={0.4} until={7.7} variant="stamp" x={1840} y={880} align="right" size={110} fill="grad" sub="with the game's filters" />
+    <CornerLabel index="04" label="Cards" until={15} />
+    <Telop text="Every card" at={0.5} until={14.7} variant="stamp" x={1840} y={880} align="right" size={110} fill="grad" sub="with the game's filters" />
   </>
 );
 
-// 8. A card's page: trained and untrained, its home and Get movies, full screen, the level slider, voices, skills.
+// 9. A card's page: trained and untrained, its home movie, full screen, the level slider, voices, skills.
 export const Card: React.FC = () => (
   <>
     <Cuts cuts={CUTS.card} />
-    <CornerLabel index="04" label="Cards" until={16} />
-    <Telop text="Before & after training" at={0.4} until={3.8} variant="pop" x={90} y={960} align="left" size={78} />
-    <Telop text="Its movies, full screen" at={4.3} until={10.7} variant="slide" x={90} y={960} align="left" size={78} />
-    <Telop text="Levels, skills, voices" at={11.3} until={15.7} variant="pop" x={90} y={960} align="left" size={78} />
+    <CornerLabel index="04" label="Cards" until={26} />
+    <Telop text="Before & after training" at={0.5} until={6.7} variant="pop" x={90} y={960} align="left" size={78} />
+    <Telop text="Its movies, full screen" at={7.4} until={17.7} variant="slide" x={90} y={960} align="left" size={78} />
+    <Telop text="Levels, skills, voices" at={18.4} until={25.7} variant="pop" x={90} y={960} align="left" size={78} />
   </>
 );
 
-// 9. Shared links: a banner's and a card's previews in a chat, as the build writes them (vite.config.ts sharePages).
+// 10. Shared links: a banner's and a card's previews in a chat, as the build writes them (vite.config.ts sharePages).
 const EMBEDS = [
   {
     url: "coolguy5530.github.io/hasu-web-reader/gacha/1050409.html",
@@ -170,7 +179,7 @@ const EMBEDS = [
     title: "Dream Believers (UR 乙宗梢)",
     lines: ["UR 乙宗梢「Dream Believers」のイラスト、ステータス、スキル、ボイス"],
     image: "og/1021501.jpg",
-    at: 2.3,
+    at: 3.5,
   },
 ];
 
@@ -178,10 +187,12 @@ export const Share: React.FC = () => (
   <>
     <div style={{ position: "absolute", inset: 0, background: "#313338" }} />
     {EMBEDS.map((e, i) => <Embed key={i} {...e} x={i ? 990 : 90} />)}
-    <CornerLabel index="05" label="Share" until={8} />
-    <Telop text="Links that preview" at={0.6} until={7.7} variant="pop" x={960} y={960} size={88} />
+    <CornerLabel index="05" label="Share" until={14} />
+    <Telop text="Links that preview" at={0.6} until={13.7} variant="pop" x={960} y={960} size={88} />
   </>
 );
+
+const EMBED_W = 720;
 
 /** A chat message with a link and its preview card (Discord's dark theme), springing up at its beat. */
 function Embed({ url, title, lines, image, at, x }: { url: string; title: string; lines: string[]; image: string; at: number; x: number }) {
@@ -194,14 +205,16 @@ function Embed({ url, title, lines, image, at, x }: { url: string; title: string
     <div style={{ position: "absolute", left: x, top: 120, width: 840, opacity: Math.min(1, k * 1.6), transform: `translateY(${(1 - k) * 80}px)`, fontFamily: jp }}>
       <div style={{ display: "flex", gap: 22 }}>
         <div style={{ width: 70, height: 70, borderRadius: 35, background: GRADIENT, flex: "none" }} />
-        <div style={{ minWidth: 0 }}>
+        <div style={{ minWidth: 0, flex: 1 }}>
           <div style={{ color: "#f2f3f5", fontWeight: 700, fontSize: 30 }}>hasu fan <span style={{ color: "#949ba4", fontWeight: 500, fontSize: 22, marginLeft: 8 }}>Today at 21:00</span></div>
-          <div style={{ color: "#00a8fc", fontSize: 27, marginTop: 6, wordBreak: "break-all" }}>https://{url}</div>
-          <div style={{ marginTop: 14, background: "#2b2d31", borderLeft: "8px solid #938aff", borderRadius: 8, padding: "20px 24px 24px", width: 690 }}>
-            <div style={{ color: "#dbdee1", fontSize: 22 }}>Hasunosora Archive</div>
-            <div style={{ color: "#00a8fc", fontWeight: 700, fontSize: 30, marginTop: 8 }}>{title}</div>
-            {lines.map((l, i) => <div key={i} style={{ color: "#dbdee1", fontSize: 23, marginTop: i ? 3 : 10, whiteSpace: "nowrap" }}>{l}</div>)}
-            <Img src={staticFile(image)} style={{ width: 640, height: 336, borderRadius: 8, marginTop: 18, display: "block", objectFit: "cover" }} />
+          <div style={{ color: "#00a8fc", fontSize: 27, marginTop: 6, overflowWrap: "anywhere" }}>https://{url}</div>
+          {/* Discord's embed: capped in width (520 px at 1x; this frame draws Discord about 1.4x), its text wrapping inside */}
+          <div style={{ marginTop: 14, background: "#2b2d31", borderLeft: "8px solid #938aff", borderRadius: 8, padding: "20px 24px 24px", width: EMBED_W,
+            boxSizing: "border-box", overflow: "hidden" }}>
+            <div style={{ color: "#dbdee1", fontSize: 22, overflowWrap: "anywhere" }}>Hasunosora Archive</div>
+            <div style={{ color: "#00a8fc", fontWeight: 700, fontSize: 30, marginTop: 8, lineHeight: 1.3, overflowWrap: "anywhere" }}>{title}</div>
+            {lines.map((l, i) => <div key={i} style={{ color: "#dbdee1", fontSize: 23, lineHeight: 1.4, marginTop: i ? 2 : 10, overflowWrap: "anywhere" }}>{l}</div>)}
+            <Img src={staticFile(image)} style={{ width: "100%", height: "auto", aspectRatio: "1200 / 630", borderRadius: 8, marginTop: 18, display: "block", objectFit: "cover" }} />
           </div>
         </div>
       </div>
@@ -209,7 +222,7 @@ function Embed({ url, title, lines, image, at, x }: { url: string; title: string
   );
 }
 
-// 10. End card: the site, the gacha and its address.
+// 11. End card: the site, the gacha and its address.
 export const EndCard: React.FC = () => {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
