@@ -60,14 +60,17 @@ export const cachedStoryIndex = storyIndex.get;
 export const loadStoryIndex = storyIndex.load;
 
 let joined: StoryLive[] | null = null;
+/** Whether the joined lives are final: false until they've loaded with their YouTube links (a later load tries again). */
+export const storyLivesComplete = () => joined !== null;
 /** The placed lives with their live_index.json details (a placement whose live the index no longer has is dropped). */
 export function loadStoryLives(): Promise<StoryLive[]> {
   if (joined) return Promise.resolve(joined);
-  // the YouTube links are extras: without them the lives still show, locked where the viewer lacks them
-  const youtube = liveYoutube.load().catch(() => ({ links: {} as Record<string, string> }));
+  // the YouTube links are extras: without them the lives still show, passed over where the viewer lacks them, but that
+  // result isn't kept, so the next load asks for the links again
+  const youtube = liveYoutube.load().catch(() => null);
   return Promise.all([storyLives.load(), liveIndex.load(), youtube]).then(([placed, index, yt]) => {
     const byId = new Map(index.lives.map((l) => [l.archiveId, l]));
-    joined = placed.lives.flatMap(({ archiveId, after }) => {
+    const lives = placed.lives.flatMap(({ archiveId, after }) => {
       const l = byId.get(archiveId);
       return l?.liveStart
         ? [
@@ -78,12 +81,13 @@ export function loadStoryLives(): Promise<StoryLive[]> {
               liveStart: l.liveStart,
               thumbnail: l.thumbnail ?? null,
               viewer: l.viewer?.id ?? null,
-              youtube: yt.links[archiveId] ?? null,
+              youtube: yt?.links[archiveId] ?? null,
             },
           ]
         : [];
     });
-    return joined;
+    if (yt) joined = lives;
+    return lives;
   });
 }
 

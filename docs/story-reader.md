@@ -1788,8 +1788,9 @@ the beta lane (`docs/beta.md`).
   live (the user, 2026-12-21). A part opens in place (as the chapter menu opens one: a part left mid-way at its saved
   line); a live opens the viewer. The script's foot follows the same timeline: "Next Part →", with "Fes×LIVE →" beside it
   when a live comes first (the catalog's next part where the timeline has none). Its files (`story_index.json`, shared
-  with the chapter menu, `story_lives.json`, `live_index.json`, `live_youtube.json`) load with the part and, after a
-  failure, again with the next part or near the end.
+  with the chapter menu, `story_lives.json`, `live_index.json`, `live_youtube.json`) load once the part's first line is
+  up (so they don't compete with its download on a slow phone) and, after a failure (the YouTube links' too), again with
+  the next part or near the end.
 - **Cleista** (checked 2026-12-20 in headless Chrome; screenshots in `.inspect-tmp/story-timeline/cleista/`): no card
   before the end. Next past the last line plays the episode's ending (fade to black, the game's exit effects), then goes
   back to the episode list with the next episode highlighted and scrolled to (`#/event-story/<id>/episode-list?highlight=<id>`),
