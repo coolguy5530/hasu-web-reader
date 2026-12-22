@@ -13,6 +13,8 @@
  *     from the game's exported costume data and are tuned against Unity PlayMode oracle trajectories.
  */
 import * as THREE from "three";
+import { DrapeWeights, ThighLift, thighSide } from "./seatedDrape";
+import { inSubtree } from "./sceneGraph";
 import type { GLTF } from "three/examples/jsm/loaders/GLTFLoader.js";
 import {
   createUtjSpringBonesFromJson,
@@ -704,6 +706,17 @@ const POWER_RESTORATION = Math.pow(POWER_T, 1.8);
 /** Velocity ramp after a reset (MagicaCloth's stablizationTimeAfterReset default). */
 const STABILIZATION_TIME = 0.1;
 const TETHER_STRETCH_LIMIT = 0.03;
+/**
+ * seatedDrape (the character viewer's; setUpMagicaDrape): a fully draped particle keeps this share of its angle
+ * restoration and feels its cloth's gravity this many times over; its bending, its angle limit and the tether's limit on
+ * coming nearer its root go. On Sayaka's seated 3001103209 (2026-12-22), with the restoration at 0, 0.2 or 0.5 the skirt
+ * over the thighs sat a median 3.0 / 2.9 / 3.7 cm off the leg colliders, with gravity × 3 / 5 / 10 3.1 / 2.9 / 3.1 cm (p90
+ * 5.2 / 4.5 / 4.6); keeping any bending (× 0.2), the limit (90°) or the tether's compression put it back to 3.8–5.3 cm,
+ * the game's 5.0. The basic pose it aims at, its distance links and the backstop stay the game's: changing them moved it
+ * under 0.1 cm.
+ */
+const DRAPE_RESTORATION = 0.2;
+const DRAPE_GRAVITY = 5;
 const TETHER_STIFFNESS_WIDTH = 0.3;
 const TETHER_VELOCITY_ATTENUATION = 0.7;
 const DISTANCE_VELOCITY_ATTENUATION = 0.3;
@@ -900,6 +913,34 @@ class PbdParticleSystem {
   /** Each collider's pose at this cloth's last frame with steps, moved with its world-inertia shifts since */
   private readonly colOld: ColliderHistory[];
 
+  /**
+   * seatedDrape (the character viewer's, null everywhere else; setUpMagicaDrape): per particle the thigh whose lift
+   * drapes it (0 left, 1 right, 2 either, -1 none), the cloth's weights easing with the thighs, and each particle's
+   * weight this step (`draping`: some particle's is above 0; while none is, every constraint runs as the game's).
+   */
+  drapeSide: Int8Array | null = null;
+  drape: DrapeWeights | null = null;
+  private drapeW = new Float32Array(0);
+  private draping = false;
+  /** The cloth's weights drapeW was last shared from (left, right). */
+  private readonly drapeShared = [NaN, NaN];
+
+  /** Each particle's drape weight from its cloth's (after a snap or an ease), when they have changed. */
+  private shareDrape(): void {
+    const side = this.drapeSide, d = this.drape;
+    if (!side || !d) return;
+    if (d.weight[0] === this.drapeShared[0] && d.weight[1] === this.drapeShared[1]) return;
+    this.drapeShared[0] = d.weight[0];
+    this.drapeShared[1] = d.weight[1];
+    this.draping = false;
+    if (this.drapeW.length !== this.count) this.drapeW = new Float32Array(this.count);
+    for (let i = 0; i < this.count; i++) {
+      const w = side[i] < 0 ? 0 : d.of(side[i]);
+      this.drapeW[i] = w;
+      if (w > 0) this.draping = true;
+    }
+  }
+
   bakePerParticleCurves(): void {
     const { cfg } = this;
     for (let i = 0; i < this.count; i++) {
@@ -1094,6 +1135,9 @@ class PbdParticleSystem {
     this.time = this.oldTime = this.frameUpdateTime = this.frameOldTime = this.nowUpdateTime = 0;
     this.velocityWeight = this.stabilizationTime() > 0 ? 0 : 1;
     this.smoothVel.set(0, 0, 0);
+    // a restart (a jump, the play bar scrubbed) drapes at once, as the UTJ springs' does
+    this.drape?.snap();
+    this.shareDrape();
     this.needsReset = false;
   }
 
@@ -1337,6 +1381,10 @@ class PbdParticleSystem {
     const { cfg, count, pos, vel, velPos, animPos, animRot, basePrev, baseRotPrev, stepBase, stepRot, invMass } = this;
     const dt = SIM_DT;
     this.nowUpdateTime += dt;
+    if (this.drape) {
+      this.drape.ease(dt);
+      this.shareDrape();
+    }
     const span = this.time - this.frameOldTime;
     const fi = span > 0 ? Math.max(0, Math.min(1, (this.nowUpdateTime - this.frameOldTime) / span)) : 1;
     const fiPrev = span > 0 ? Math.max(0, Math.min(1, (this.nowUpdateTime - dt - this.frameOldTime) / span)) : 1;
@@ -1399,7 +1447,8 @@ class PbdParticleSystem {
       _vA.set(vel[o], vel[o + 1], vel[o + 2]).applyQuaternion(_qB).multiplyScalar(vw);
       // Damping before gravity, so gravity isn't damped
       const damp = Math.max(0, Math.min(1, 1 - this.dampingPerParticle[i] * POWER_DAMPING));
-      const vx = _vA.x * damp + gx * dt, vy = _vA.y * damp + gy * dt, vz = _vA.z * damp + gz * dt;
+      const g = this.draping ? 1 + (DRAPE_GRAVITY - 1) * this.drapeW[i] : 1; // seatedDrape: heavier, it lies down
+      const vx = _vA.x * damp + gx * g * dt, vy = _vA.y * damp + gy * g * dt, vz = _vA.z * damp + gz * g * dt;
       vel[o] = vx; vel[o + 1] = vy; vel[o + 2] = vz;
       pos[o] = wx + vx * dt; pos[o + 1] = wy + vy * dt; pos[o + 2] = wz + vz * dt;
     }
@@ -1539,6 +1588,7 @@ class PbdParticleSystem {
     const stepBase = this.basicIsBase ? this.stepBase : this.stepBasic; // the step's basic pose
     const compressionLimit = 1 - Math.max(0, Math.min(1, this.cfg.tether.compression));
     const stretchLimit = 1 + TETHER_STRETCH_LIMIT;
+    const dw = this.draping ? this.drapeW : null; // seatedDrape: a draped particle may come nearer its root (it folds over the lap)
     for (let i = 0; i < this.count; i++) {
       const r = this.rootIdx[i];
       if (r < 0 || r === i || invMass[i] === 0) continue;
@@ -1549,10 +1599,11 @@ class PbdParticleSystem {
       const calc = Math.hypot(stepBase[o] - stepBase[ro], stepBase[o + 1] - stepBase[ro + 1], stepBase[o + 2] - stepBase[ro + 2]);
       if (calc === 0) continue;
       const ratio = dist / calc;
+      const cl = dw ? compressionLimit * (1 - dw[i]) : compressionLimit;
       let d: number, k: number;
-      if (ratio < compressionLimit) {
-        d = dist - compressionLimit * calc;
-        k = Math.min(1, (compressionLimit - ratio) / TETHER_STIFFNESS_WIDTH);
+      if (ratio < cl) {
+        d = dist - cl * calc;
+        k = Math.min(1, (cl - ratio) / TETHER_STIFFNESS_WIDTH);
       } else if (ratio > stretchLimit) {
         d = dist - stretchLimit * calc;
         k = Math.min(1, (ratio - stretchLimit) / TETHER_STIFFNESS_WIDTH);
@@ -1685,7 +1736,8 @@ class PbdParticleSystem {
               tv.multiplyScalar(1 / tlen);
               vx /= vlen; vy /= vlen; vz /= vlen;
               vlen = vlen + (limLen[i] - vlen) * 0.5;
-              const maxA = this.angleLimitRad[i] >= 0 ? this.angleLimitRad[i] : Math.PI;
+              let maxA = this.angleLimitRad[i] >= 0 ? this.angleLimitRad[i] : Math.PI;
+              if (this.draping) maxA += (Math.PI - maxA) * this.drapeW[i]; // seatedDrape: the cone opens
               const cosA = Math.max(-1, Math.min(1, vx * tv.x + vy * tv.y + vz * tv.z));
               const ang = Math.acos(cosA);
               let rx = vx, ry = vy, rz = vz;
@@ -1726,7 +1778,8 @@ class PbdParticleSystem {
           const vx = pos[o] - pos[po], vy = pos[o + 1] - pos[po + 1], vz = pos[o + 2] - pos[po + 2];
           const vl = Math.hypot(vx, vy, vz);
           if (tl < 1e-8 || vl < 1e-8) continue;
-          const k = Math.min(1, this.angleRestoreK[i] * POWER_RESTORATION) * restoreFall;
+          const k = Math.min(1, this.angleRestoreK[i] * POWER_RESTORATION) * restoreFall *
+            (this.draping ? 1 - (1 - DRAPE_RESTORATION) * this.drapeW[i] : 1);
           fromToScaled(vx / vl, vy / vl, vz / vl, tx / tl, ty / tl, tz / tl, k, _qB);
           const rv = _vB.set(vx, vy, vz).applyQuaternion(_qB);
           const P = restorePivot;
@@ -1754,7 +1807,7 @@ class PbdParticleSystem {
   private solveBending(scale: number): void {
     const np = this.bendRest.length;
     if (!(this.cfg.bending.stiffness >= 1e-6) || np === 0) return;
-    const stiff = Math.min(1, this.cfg.bending.stiffness * POWER_DISTANCE);
+    const stiff0 = Math.min(1, this.cfg.bending.stiffness * POWER_DISTANCE);
     const { pos, invMass } = this;
     const sum = (this.bendSum ??= new Float32Array(this.count * 3));
     const cnt = (this.bendCnt ??= new Int32Array(this.count));
@@ -1767,7 +1820,12 @@ class PbdParticleSystem {
       const a = 1 - this.depth[i];
       mass[i] = invMass[i] === 0 ? 0.01 : 1 / (1 + this.friction[i] * FRICTION_MASS + a * a * DEPTH_MASS);
     }
+    const dw = this.draping ? this.drapeW : null; // seatedDrape: a pair with a draped particle bends freely
     for (let k = 0; k < np; k++) {
+      // (a pair with any draped particle goes free, the lap's edge too: freeing only pairs that are all draped left
+      // Sayaka's skirt 3.4 / 5.2 cm off the legs, not 3.0 / 4.6; a free pair isn't counted in its particles' averages)
+      const stiff = dw ? stiff0 * (1 - Math.max(dw[P[k * 4]], dw[P[k * 4 + 1]], dw[P[k * 4 + 2]], dw[P[k * 4 + 3]])) : stiff0;
+      if (stiff <= 0) continue;
       for (let t = 0; t < 4; t++) {
         const i = P[k * 4 + t];
         x[t].set(pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]);
@@ -3450,9 +3508,9 @@ class RotationConstraints {
 /** Departures from the game a page can ask for (off by default: the story reader and the live viewer keep the game's). */
 export interface CostumeClothOptions {
   /**
-   * The character viewer's: a seated UTJ skirt or coat drapes over the thighs and falls at the knees instead of
-   * standing out as the game's does (createUtjSpringBonesFromJson; an approved exception, docs/data-not-from-the-dump.md).
-   * MagicaCloth costumes aren't affected.
+   * The character viewer's: a seated skirt or coat drapes over the thighs instead of standing out as the game's does
+   * (UTJ springs: createUtjSpringBonesFromJson; MagicaCloth vertex cloth: setUpMagicaDrape; an approved exception,
+   * docs/data-not-from-the-dump.md). MagicaCloth bone cloth isn't affected.
    */
   seatedDrape?: boolean;
 }
@@ -3465,6 +3523,68 @@ export function bodyScaleAt(o: THREE.Object3D | null | undefined, model: THREE.O
   let r = 1;
   for (let n = o ?? null; n && n !== model; n = n.parent) r *= n.userData.bodyScale ?? 1;
   return r;
+}
+
+/**
+ * seatedDrape for one MagicaCloth vertex cloth (createCostumeCloth, the character viewer's; an approved exception,
+ * docs/data-not-from-the-dump.md): give the particles that would lie on a seated lap their thigh (`sys.drapeSide`),
+ * picked by shape and place, not by name. The cloth collides with a thigh or shin collider, has fixed particles above the
+ * knees and below the neck (not long hair that reaches the thighs), its moving particles hang below their roots at rest
+ * and go round both legs (a skirt, not a trouser leg); of those, the moving particles ahead of the hips and between the
+ * knees and the lap's top at rest drape, each with the thigh on its side (either thigh for those down the middle). Call
+ * at rest, after captureAnim. False when the cloth isn't one.
+ */
+function setUpMagicaDrape(
+  model: THREE.Object3D, lift: ThighLift, hips: THREE.Object3D, neck: THREE.Object3D, sys: PbdParticleSystem,
+): boolean {
+  const legRoots = lift.legs.flatMap((l) => [l.up, l.knee]);
+  if (!sys.colliders.some((c) => inSubtree(c.node, legRoots))) return false;
+  model.updateMatrixWorld(true);
+  const modelPos = new THREE.Vector3(), modelInv = new THREE.Quaternion();
+  model.matrixWorld.decompose(modelPos, modelInv, _vE);
+  modelInv.invert();
+  const inModel = (v: THREE.Vector3) => v.sub(modelPos).applyQuaternion(modelInv);
+  const at = (o: THREE.Object3D) => inModel(new THREE.Vector3().setFromMatrixPosition(o.matrixWorld));
+  const P = (i: number) => inModel(new THREE.Vector3(sys.animPos[i * 3], sys.animPos[i * 3 + 1], sys.animPos[i * 3 + 2]));
+  const kneeY = (at(lift.legs[0].knee).y + at(lift.legs[1].knee).y) / 2;
+  const neckY = at(neck).y;
+  let fixedAbove = false, fixedBelowNeck = false, drop = 0, moving = 0;
+  for (let i = 0; i < sys.count; i++) {
+    if (sys.invMass[i] === 0) {
+      const y = P(i).y;
+      if (y > kneeY) fixedAbove = true;
+      if (y < neckY) fixedBelowNeck = true;
+      continue;
+    }
+    const r = sys.rootIdx[i];
+    if (r < 0) continue;
+    drop += P(r).y - P(i).y;
+    moving++;
+  }
+  if (!fixedAbove || !fixedBelowNeck || moving === 0 || drop <= 0) return false;
+  const hipsAt = at(hips);
+  // what lies on a seated lap: from the knees up to half way from the hips to the waist line above them (a coat's
+  // chest and a long skirt's hem below the knees keep the game's)
+  const lapTop = hipsAt.y + (hipsAt.y - kneeY) * 0.5;
+  const upX = lift.legs.map((l) => at(l.up).x);
+  const midX = (upX[0] + upX[1]) / 2, halfHips = Math.abs(upX[0] - upX[1]) / 2;
+  const side = new Int8Array(sys.count).fill(-1);
+  let any = false, onLeft = false, onRight = false;
+  for (let i = 0; i < sys.count; i++) {
+    if (sys.invMass[i] === 0) continue;
+    const p = P(i);
+    const off = p.x - midX;
+    if (off > 0.5 * halfHips) onLeft = true;
+    if (off < -0.5 * halfHips) onRight = true;
+    if (p.z <= hipsAt.z || p.y <= kneeY || p.y >= lapTop) continue;
+    side[i] = thighSide(p.x, upX);
+    any = true;
+  }
+  // a skirt goes round both legs (a trouser leg or a hanging belt end is on one side: it follows its leg)
+  if (!any || !onLeft || !onRight) return false;
+  sys.drapeSide = side;
+  sys.drape = new DrapeWeights(lift);
+  return true;
 }
 
 /**
@@ -3558,6 +3678,21 @@ export function createCostumeCloth(
   // The pose the costume was built in is the cloth's initial pose, at its scale then
   boneSims.forEach((b, i) => { b.captureAnim(); b.sys.setInitialPose(buildScale * boneRatio[i]); });
   meshSims.forEach((m, i) => { m.captureAnim(); m.sys.setInitialPose(buildScale * meshRatio[i]); m.afterBones = boneSims.length > 0; });
+  // seatedDrape (the character viewer's): a vertex-cloth skirt drapes over a raised thigh. Not bone cloth: laid down, a
+  // bone skirt's skin between its chains cuts into the thighs (3019102201 seated: render vertices inside a leg collider
+  // 159 → 257, up to 8 cm deep, 2026-12-22)
+  let lift: ThighLift | null = null;
+  if (opts.seatedDrape && meshSims.length) {
+    let hips: THREE.Object3D | null = null, neck: THREE.Object3D | null = null;
+    model.traverse((o) => {
+      if (!hips && /_Hips$/.test(o.name)) hips = o;
+      if (!neck && /_Neck$/.test(o.name)) neck = o;
+    });
+    const l = hips && neck ? ThighLift.of(model) : null;
+    let used = false;
+    if (l) for (const m of meshSims) if (setUpMagicaDrape(model, l, hips!, neck!, m.sys)) used = true;
+    if (used) lift = l;
+  }
 
   let needsReset = true;
 
@@ -3617,6 +3752,7 @@ export function createCostumeCloth(
         if (m.sys.checkTeleport(scale * meshRatio[i])) m.resetRotations();
       });
       needsReset = false;
+      lift?.aim();
       boneSims.forEach((b, i) => b.sys.frame(dt, scale * boneRatio[i]));
       meshSims.forEach((m, i) => m.sys.frame(dt, scale * meshRatio[i]));
       for (const c of activeColliders) c.setStep(1, 1);

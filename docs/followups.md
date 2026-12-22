@@ -326,6 +326,11 @@ Other sessions have these. Check before starting something that overlaps.
   LiveVenue.prepareVenue's material rules; load rooms through `makeVenue` with the still parts, as concert stages do.
 - **One outfit's GLB shared by members wearing it** (#387, 2026-12-21, from PR #172's review): models are cached per
   member, so two in the same outfit hold two copies of its textures.
+- **The seated MagicaCloth drape beyond skirts** (#403, 2026-12-22): `seatedDrape`'s vertex-cloth test (leg collider,
+  fixed above the knees and below the neck, round both legs) may also take a cardigan, a hoodie, a mantle and two shirts'
+  tails (of 173 costumes), between the knees and the lap; none was looked at seated. Bone-cloth MagicaCloth skirts keep
+  the game's: laid down, their skin between chains cut into the thighs (`3019102201` seated: render vertices inside a
+  leg collider 159 → 257, up to 8 cm deep). `docs/live-viewer.md`, "Seated coats drape".
 - **More 3D sets for the character viewer** (#161, after the With×MEETS rooms, 2026-12-18): the story's sets are in
   (77, 2026-12-20, `docs/live-viewer.md` "Rooms"), 152 since 2026-12-21 (with the open-floor search, seen from 270°);
   9 are left out for want of a room round her or for being pieces (222, 295, 123, retried 2026-12-21; 156, 117, 118,
