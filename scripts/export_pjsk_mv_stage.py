@@ -339,13 +339,18 @@ class MvStageExporter(StageExporter):
             tex_reader, tex = over, over.read()
         key = ref_key(tex_reader)
         if key not in self.tex_files:
+            # names unique without regard to case: macOS's file system doesn't tell tex_spotlight from tex_SpotLight
+            # (In Case You're Gonna Jump has both), so one overwrote the other and the bucket got one of them
+            taken = {v.lower() for v in self.tex_files.values()}
             stem, n = tex.m_Name, 1
-            while f"{stem}.webp" in self.tex_files.values():
+            while f"{stem}.webp".lower() in taken:
                 n += 1
                 stem = f"{tex.m_Name}_{n}"
             astc = self.ktx2 and int(tex.m_TextureFormat) == 50
             webp, ktx2 = self.out_dir / "tex" / f"{stem}.webp", self.out_dir / "tex" / f"{stem}.ktx2"
-            if self.keep_textures and webp.exists() and (not astc or ktx2.exists()):
+            # (kept only where the file of that exact name is there)
+            present = {p.name for p in (self.out_dir / "tex").iterdir()} if (self.out_dir / "tex").is_dir() else set()
+            if self.keep_textures and webp.name in present and (not astc or ktx2.name in present):
                 # --keep-textures: the files of an earlier export of the same MV stand (names are given in the same order)
                 self.tex_files[key] = webp.name
                 if astc:

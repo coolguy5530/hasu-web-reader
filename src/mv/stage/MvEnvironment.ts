@@ -642,7 +642,14 @@ export async function loadMvEnvironment(base: string, signal?: AbortSignal): Pro
         slots.map(async ([prop, field, channel]) => {
           const spec = def.textures?.[prop];
           if (!spec?.uri) return;
-          m[field] = await loadStageTexture({ ...spec, uri: spec.uri }, channel);
+          // (one texture that won't load leaves its slot empty, not the whole stage: In Case You're Gonna Jump's
+          // tex_SpotLight was missing from the bucket, 2026-12-22, and the MV played on the empty floor)
+          const tex = await loadStageTexture({ ...spec, uri: spec.uri }, channel).catch((e) => {
+            console.warn(`[mv] stage texture ${spec.uri}:`, e);
+            return null;
+          });
+          if (!tex) return;
+          m[field] = tex;
           m.needsUpdate = true;
         }),
       );
