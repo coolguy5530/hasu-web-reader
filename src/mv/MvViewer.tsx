@@ -69,12 +69,15 @@ type Settings = {
   resolution: number; fps: number;
   /** the "Up next" card near the end (its X turns it off, View turns it back on) */
   upNext: boolean;
+  /** the MV's cut-ins played in their windows (MvStage.cutIns) */
+  cutIns: boolean;
 };
 const DEFAULTS: Settings = {
   rate: 1, volume: 1, muted: false, mirror: false,
   stage: true, effects: true, post: true, cloth: true, glide: true,
   resolution: 1, fps: 0,
   upNext: true,
+  cutIns: true,
 };
 type Preset = "front" | "back" | "left" | "right" | "top";
 const PRESETS: Preset[] = ["front", "back", "left", "right", "top"];
@@ -182,7 +185,8 @@ export default function MvViewer({ mvId }: { mvId: string }) {
     stage.showPost = settings.post;
     stage.cloth = settings.cloth;
     stage.controls.enableDamping = settings.glide;
-  }, [settings.stage, settings.effects, settings.post, settings.cloth, settings.glide, loading]);
+    stage.cutIns = settings.cutIns;
+  }, [settings.stage, settings.effects, settings.post, settings.cloth, settings.glide, settings.cutIns, loading]);
   // (on its own: it reallocates the drawing buffer)
   useEffect(() => {
     stageRef.current?.setResolution(settings.resolution);
@@ -716,7 +720,8 @@ export default function MvViewer({ mvId }: { mvId: string }) {
   };
   const openDiag = (on: boolean) => setShowDiag(on);
   /** What the MV has that isn't played yet, said once per MV (CLAUDE.md: leave it out and say so). */
-  const dataNotes = meta && meta.cutin.children.length > 0 && !notesDismissed
+  // (an mv.json packaged before its cut-ins' windows were exported has children but no `cutins`)
+  const dataNotes = meta && meta.cutin.children.length > 0 && !meta.cutins?.length && !notesDismissed
     ? [`This MV's ${meta.cutin.children.length === 1 ? "cut-in isn't" : `${meta.cutin.children.length} cut-ins aren't`} played yet.`]
     : [];
   const dismissNotes = () => {
@@ -1484,6 +1489,14 @@ export default function MvViewer({ mvId }: { mvId: string }) {
             checked={settings.upNext}
             onChange={(v) => update({ upNext: v })}
           />
+          {!!meta?.cutins?.length && (
+            <LabeledCheckbox
+              label="Cut-ins"
+              title="The short solo scenes the game plays in this MV for a player who has their card"
+              checked={settings.cutIns}
+              onChange={(v) => update({ cutIns: v })}
+            />
+          )}
           <LabeledSelect
             label="Resolution"
             title="Render at a fraction of the screen's resolution"
