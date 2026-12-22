@@ -46,9 +46,14 @@ def decode_glb(data: bytes) -> bytes:
     return out
 
 
+def brotli_encode(data: bytes) -> bytes:
+    """A GLB as the bucket stores it (check_store.py compares a store's file by the MD5 of this)."""
+    return brotli.compress(data, quality=11, lgwin=24)
+
+
 def compress(src: str, dst: str) -> tuple[str, int, int]:
     data = Path(src).read_bytes()
-    out = brotli.compress(data, quality=11, lgwin=24)
+    out = brotli_encode(data)
     if brotli.decompress(out) != data:
         raise RuntimeError(f"Brotli round trip differs: {src}")
     Path(dst).parent.mkdir(parents=True, exist_ok=True)
