@@ -1,0 +1,138 @@
+// Japanese-TV-style telops: bold captions with a dark outline and shadow over a band in the game's gradient, popped,
+// stamped, slid or raised in on springs, character by character.
+import React from "react";
+import { Easing, interpolate, spring, useCurrentFrame, useVideoConfig } from "remotion";
+import { FONT, GRADIENT, INK } from "../theme";
+import { useBeats } from "./beat";
+
+export type TelopVariant = "pop" | "stamp" | "slide" | "rise";
+
+export type TelopProps = {
+  text: string;
+  /** Local beats: on and off. */
+  at: number;
+  until: number;
+  variant?: TelopVariant;
+  /** Anchor point in the frame (px) and how the text sits on it. */
+  x?: number;
+  y?: number;
+  align?: "left" | "center" | "right";
+  size?: number;
+  /** The gradient band behind the words. */
+  band?: boolean;
+  /** Text colour: white, or the game's gradient with a white edge. */
+  fill?: "white" | "grad";
+  /** A smaller second line under it. */
+  sub?: string;
+  /** A slight slant, degrees. */
+  tilt?: number;
+  italic?: boolean;
+};
+
+const OUTLINE = (size: number) => Math.max(6, Math.round(size * 0.12));
+
+/** One character, drawn three times: a thick dark outline with the shadow, a white edge (gradient fill), the fill. */
+function Glyph({ ch, size, fill, italic }: { ch: string; size: number; fill: "white" | "grad"; italic: boolean }) {
+  const o = OUTLINE(size);
+  const base: React.CSSProperties = {
+    fontFamily: FONT, fontWeight: 900, fontSize: size, lineHeight: 1, letterSpacing: "-0.01em", whiteSpace: "pre",
+    fontStyle: italic ? "italic" : "normal",
+  };
+  return (
+    <span style={{ position: "relative", display: "inline-block" }}>
+      <span style={{ ...base, color: INK, WebkitTextStroke: `${o * 2}px ${INK}`, filter: `drop-shadow(0 ${o * 0.7}px 0 ${INK}) drop-shadow(0 ${o}px ${o * 1.6}px rgba(0,0,0,.45))` }}>{ch}</span>
+      {fill === "grad" && (
+        <span style={{ ...base, position: "absolute", left: 0, top: 0, color: "#fff", WebkitTextStroke: `${Math.round(o * 0.9)}px #fff` }}>{ch}</span>
+      )}
+      <span style={{
+        ...base, position: "absolute", left: 0, top: 0,
+        ...(fill === "grad"
+          ? { backgroundImage: GRADIENT, WebkitBackgroundClip: "text", backgroundClip: "text", color: "transparent" }
+          : { color: "#fff" }),
+      }}>{ch}</span>
+    </span>
+  );
+}
+
+export function Telop({ text, at, until, variant = "pop", x = 960, y = 900, align = "center", size = 96, band = true,
+  fill = "white", sub, tilt = -3, italic = true }: TelopProps) {
+  const frame = useCurrentFrame();
+  const { fps } = useVideoConfig();
+  const { f } = useBeats();
+  const a = f(at), b = f(until);
+  if (frame < a - 1 || frame > b) return null;
+  const t = frame - a;
+  const exit = interpolate(frame, [b - 6, b], [0, 1], { extrapolateLeft: "clamp", extrapolateRight: "clamp", easing: Easing.in(Easing.cubic) });
+  const chars = [...text];
+  const lineOf = (s: string) => [...s];
+  void lineOf;
+
+  // the whole line's move
+  let lineTf = "";
+  let lineOpacity = 1;
+  if (variant === "stamp") {
+    const k = spring({ frame: t, fps, config: { damping: 11, stiffness: 260, mass: 0.6 } });
+    lineTf = `scale(${interpolate(k, [0, 1], [2.6, 1])}) rotate(${interpolate(k, [0, 1], [-10, 0])}deg)`;
+    lineOpacity = interpolate(t, [0, 3], [0, 1], { extrapolateRight: "clamp" });
+  } else if (variant === "slide") {
+    const k = spring({ frame: t, fps, config: { damping: 16, stiffness: 180 } });
+    lineTf = `translateX(${interpolate(k, [0, 1], [align === "right" ? 260 : -260, 0])}px)`;
+    lineOpacity = interpolate(t, [0, 4], [0, 1], { extrapolateRight: "clamp" });
+  }
+  const exitTf = variant === "slide" ? `translateX(${exit * (align === "right" ? -160 : 160)}px)` : `scale(${1 - 0.25 * exit}) translateY(${-14 * exit}px)`;
+
+  // the band: wipes in under the words
+  const bandIn = spring({ frame: t - (variant === "stamp" ? 2 : 0), fps, config: { damping: 18, stiffness: 220 } });
+  const anchor = align === "center" ? "-50%" : align === "right" ? "-100%" : "0%";
+  const subIn = spring({ frame: t - 5, fps, config: { damping: 15, stiffness: 200 } });
+
+  return (
+    <div style={{ position: "absolute", left: x, top: y, transform: `translate(${anchor}, -50%) rotate(${tilt}deg)`, opacity: 1 - exit, zIndex: 20 }}>
+      <div style={{ transform: `${lineTf} ${exitTf}`, opacity: lineOpacity, transformOrigin: align === "center" ? "50% 50%" : align === "right" ? "100% 50%" : "0% 50%", position: "relative" }}>
+        {band && (
+          <div style={{
+            position: "absolute", left: -size * 0.45, right: -size * 0.45, top: "50%", height: size * 0.92, marginTop: -size * 0.42,
+            transform: `skewX(-14deg) scaleX(${bandIn})`, transformOrigin: align === "right" ? "100% 50%" : "0% 50%",
+            background: GRADIENT, borderRadius: size * 0.08,
+            boxShadow: `0 ${size * 0.08}px 0 ${INK}, 0 ${size * 0.14}px ${size * 0.3}px rgba(0,0,0,.35), inset 0 0 0 ${Math.max(3, size * 0.035)}px rgba(255,255,255,.85)`,
+          }} />
+        )}
+        <div style={{ position: "relative", display: "flex", alignItems: "baseline", justifyContent: align === "center" ? "center" : align === "right" ? "flex-end" : "flex-start", whiteSpace: "nowrap" }}>
+          {chars.map((ch, i) => {
+            let tf = "";
+            let op = 1;
+            if (variant === "pop") {
+              const k = spring({ frame: t - i * 1.1, fps, config: { damping: 9, stiffness: 240, mass: 0.55 } });
+              tf = `translateY(${interpolate(k, [0, 1], [size * 0.45, 0])}px) scale(${k})`;
+              op = k > 0.02 ? 1 : 0;
+            } else if (variant === "rise") {
+              const k = spring({ frame: t - i * 0.9, fps, config: { damping: 14, stiffness: 200 } });
+              tf = `translateY(${interpolate(k, [0, 1], [size * 0.8, 0])}px) rotate(${interpolate(k, [0, 1], [12, 0])}deg)`;
+              op = interpolate(k, [0, 0.3], [0, 1], { extrapolateRight: "clamp" });
+            } else if (variant === "slide") {
+              const k = spring({ frame: t - i * 0.6, fps, config: { damping: 14, stiffness: 220 } });
+              tf = `translateX(${interpolate(k, [0, 1], [-40, 0])}px) skewX(${interpolate(k, [0, 1], [-20, 0])}deg)`;
+              op = interpolate(k, [0, 0.25], [0, 1], { extrapolateRight: "clamp" });
+            }
+            return (
+              <span key={i} style={{ display: "inline-block", transform: tf, opacity: op, transformOrigin: "50% 90%" }}>
+                <Glyph ch={ch} size={size} fill={fill} italic={italic} />
+              </span>
+            );
+          })}
+        </div>
+        {sub && (
+          <div style={{
+            position: "absolute", top: "100%", marginTop: size * 0.34, whiteSpace: "nowrap",
+            ...(align === "center" ? { left: "50%", transform: `translateX(-50%) translateY(${(1 - subIn) * 30}px)` } : align === "right" ? { right: 0, transform: `translateY(${(1 - subIn) * 30}px)` } : { left: 0, transform: `translateY(${(1 - subIn) * 30}px)` }),
+            opacity: subIn,
+          }}>
+            <span style={{ display: "inline-flex" }}>
+              {[...sub].map((ch, i) => <Glyph key={i} ch={ch} size={Math.round(size * 0.42)} fill="white" italic={false} />)}
+            </span>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

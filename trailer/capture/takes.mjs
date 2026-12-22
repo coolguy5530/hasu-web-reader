@@ -1,0 +1,525 @@
+// The trailer's takes: real UI of characters.html recorded from the dev server, one take per feature.
+//   node trailer/capture/takes.mjs [take ...]      (no names: all of them, in order)
+// Needs the dev server: VITE_ASSET_BASE_URL= npx vite --port 5297 --host 127.0.0.1 (public/assets -> the local store).
+// Each take writes ~/.cache/hasu-web-reader/trailer161/takes/<name>/ (JPEG frames, list.txt, take.json with marks);
+// encode.mjs turns them into clips. Downloads (Save) go to ~/.cache/hasu-web-reader/trailer161/public/save/.
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
+import {
+  OUT, SITE, clickOn, dragPath, glide, hideCursor, launch, sleep, startRecording, waitReady,
+} from "./common.mjs";
+
+const SAVE_DIR = join(OUT, "public", "save");
+const DEBUG = join(OUT, "debug");
+mkdirSync(SAVE_DIR, { recursive: true });
+mkdirSync(DEBUG, { recursive: true });
+
+// --- page helpers ---------------------------------------------------------------------------------------------------
+
+const rail = (page) => page.getByRole("navigation", { name: "Sections" }).last();
+const tabBtn = (page, name) => rail(page).getByRole("button", { name, exact: true });
+const win = (page, label) => page.locator(`section[aria-label="${label}"]`);
+
+async function openTab(page, name, opts) {
+  const b = tabBtn(page, name);
+  if ((await b.getAttribute("aria-pressed")) !== "true") await clickOn(page, b, opts);
+  await sleep(400);
+}
+async function closeWindow(page, opts) {
+  const x = page.locator("section[aria-label] button[aria-label=Close]");
+  if (await x.count()) await clickOn(page, x, opts);
+  await sleep(350);
+}
+
+/** A fresh start: no saved scene, favourites or looks; Kaho alone in the club room's doorway. */
+async function fresh(page, query = "") {
+  // leave first (the page keeps its scene on pagehide), then wipe the origin's storage
+  await page.goto("about:blank");
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("Storage.clearDataForOrigin", { origin: new URL(SITE).origin, storageTypes: "local_storage,session_storage" });
+  await cdp.detach();
+  await page.goto(`${SITE}characters.html${query}`, { waitUntil: "domcontentloaded" });
+  await page.waitForFunction(() => !!window.__characterStage, null, { timeout: 120000 });
+  await waitReady(page, { settle: 2500 });
+  await page.mouse.move(1900, 540);
+}
+
+/** Whether the controls over the stage are showing (the header's opacity). */
+const chromeShown = (page) => page.evaluate(() => {
+  const h = document.querySelector("header");
+  return h ? getComputedStyle(h).opacity !== "0" : false;
+});
+/** Tap an empty part of the stage to hide (or show) the controls. */
+async function setChrome(page, on, at = { x: 120, y: 760 }) {
+  for (let i = 0; i < 3 && (await chromeShown(page)) !== on; i++) {
+    await page.mouse.move(at.x, at.y);
+    await page.mouse.down();
+    await sleep(60);
+    await page.mouse.up();
+    await sleep(700);
+  }
+}
+
+/** Where a point of the chosen member is on screen: her hips (or another humanoid bone), CSS px. */
+const boneOnScreen = (page, bone = "Hips", actorIndex = null) => page.evaluate(([bone, idx]) => {
+  const st = window.__characterStage;
+  const a = idx === null ? st.sel : st.actors[idx];
+  let obj = null;
+  a.current.model.traverse((o) => { if (!obj && (o.name === bone || o.name.endsWith(`_${bone}`) || o.name.toLowerCase() === bone.toLowerCase())) obj = o; });
+  if (!obj) {
+    // the avatar's own mapping
+    const b = a.bones?.get?.(bone);
+    obj = b ?? a.current.model;
+  }
+  const v = obj.getWorldPosition(new obj.position.constructor()).project(st.camera);
+  const el = st.renderer.domElement;
+  return { x: (v.x + 1) / 2 * el.clientWidth, y: (1 - v.y) / 2 * el.clientHeight, name: obj.name };
+}, [bone, actorIndex]);
+
+const knob = (page, which) => page.evaluate((w) => window.__characterStage.knobOnScreen(w), which);
+
+async function shot(page, name) {
+  await page.screenshot({ path: join(DEBUG, `${name}.png`) });
+}
+
+/** The chosen member wears costume `id` (picked in the Outfit window, unrecorded set-up). */
+async function wear(page, id) {
+  await openTab(page, "Outfit", { ms: 150 });
+  const tile = win(page, "Outfit").locator(`button[title$="(${id})"]`);
+  await tile.first().scrollIntoViewIfNeeded();
+  await tile.first().click();
+  await waitReady(page);
+  await closeWindow(page, { ms: 150 });
+}
+
+// --- the takes ------------------------------------------------------------------------------------------------------
+
+const TAKES = {
+  /** Any member: the Member window, three members picked one after another. */
+  async t01_members(page) {
+    await fresh(page);
+    const rec = await startRecording(page, "t01_members");
+    await sleep(800);
+    await openTab(page, "Member");
+    rec.mark("window");
+    await sleep(900);
+    for (const who of ["Kozue", "Ginko", "Rurino", "Izumi"]) {
+      await clickOn(page, win(page, "Member").getByRole("button", { name: new RegExp(who) }), { ms: 500 });
+      rec.mark(`${who}-click`);
+      await waitReady(page, { settle: 300 });
+      rec.mark(`${who}-ready`);
+      await sleep(1600);
+    }
+    await closeWindow(page);
+    rec.mark("closed");
+    await sleep(1500);
+    await rec.stop();
+  },
+
+  /** Any outfit: her own, then another member's with her own head and hair. */
+  async t02_outfits(page) {
+    await fresh(page);
+    const rec = await startRecording(page, "t02_outfits");
+    await sleep(600);
+    await openTab(page, "Outfit");
+    rec.mark("window");
+    await sleep(700);
+    const grid = win(page, "Outfit");
+    // a wheel down the tiles, to the live costumes
+    await glide(page, { x: 1460, y: 700 }, 400);
+    for (let i = 0; i < 14; i++) { await page.mouse.wheel(0, 120); await sleep(45); }
+    await sleep(500);
+    for (const id of ["3d_costume_3027103108", "3d_costume_3014103107"]) {
+      await clickOn(page, grid.locator(`button[title$="(${id})"]`), { ms: 550 });
+      rec.mark(`${id}-click`);
+      await waitReady(page, { settle: 300 });
+      rec.mark(`${id}-ready`);
+      await sleep(1700);
+    }
+    // whose: Sayaka's outfits on Kaho, her head and hair kept
+    await clickOn(page, grid.getByRole("button", { name: /^Whose/ }), { ms: 500 });
+    await sleep(500);
+    await clickOn(page, grid.getByRole("group", { name: "Whose" }).getByRole("button", { name: /Sayaka/ }), { ms: 450 });
+    rec.mark("sayaka-list");
+    await sleep(900);
+    for (const id of ["3d_costume_3033103211", "3d_costume_3024103208"]) {
+      const tile = grid.locator(`button[title$="(${id})"]`);
+      if (!(await tile.count())) { console.warn("no tile", id); continue; }
+      await clickOn(page, tile, { ms: 550 });
+      rec.mark(`${id}-click`);
+      await waitReady(page, { settle: 300 });
+      rec.mark(`${id}-ready`);
+      await sleep(1800);
+    }
+    await closeWindow(page);
+    rec.mark("closed");
+    await sleep(1800);
+    await rec.stop();
+  },
+
+  /** Several members: Add member +, Line up, the Everyone shot; then the live they dance (t04). */
+  async t03_group(page) {
+    await fresh(page);
+    // everyone in Live costume 01 (the first live's dress, the same for all; new members come on in their own)
+    const rec = await startRecording(page, "t03_group");
+    await sleep(600);
+    for (const who of ["Kozue", "Ginko"]) {
+      await clickOn(page, page.getByRole("button", { name: "Add a member", exact: true }), { ms: 550 });
+      await sleep(500);
+      await clickOn(page, win(page, "Member").getByRole("button", { name: new RegExp(who) }), { ms: 500 });
+      rec.mark(`${who}-add`);
+      await waitReady(page, { settle: 300 });
+      rec.mark(`${who}-ready`);
+      await sleep(1200);
+    }
+    await closeWindow(page).catch(() => {});
+    await openTab(page, "View");
+    rec.mark("view");
+    await sleep(600);
+    await clickOn(page, win(page, "View").getByRole("button", { name: "Line up" }), { ms: 500 });
+    rec.mark("lineup");
+    await sleep(1600);
+    await clickOn(page, win(page, "View").getByRole("button", { name: "Everyone", exact: true }), { ms: 500 });
+    rec.mark("everyone");
+    await sleep(1800);
+    await closeWindow(page);
+    rec.mark("closed");
+    await sleep(2200);
+    await rec.stop();
+    await shot(page, "t03-end");
+  },
+
+  /** The showpiece: the three dance Fushigi to Kimi to Library on Bloom Garden Party's stage with the Stream camera. */
+  async t04_live(page) {
+    const n = await page.evaluate(() => window.__characterStage?.actors?.length ?? 0);
+    if (n < 3) throw new Error("t04_live follows t03_group (its three members)");
+    // set-up, unrecorded: all three in Bloom Garden Party's outfits, Kaho chosen
+    await setChrome(page, true);
+    for (const [who, id] of [["Kozue", "3d_costume_3033102111"], ["Ginko", "3d_costume_3033104104"], ["Kaho", "3d_costume_3033103110"]]) {
+      await page.getByRole("group", { name: "On stage" }).getByRole("button", { name: new RegExp(`^${who}`) }).click();
+      await sleep(400);
+      await wear(page, id);
+    }
+    await page.mouse.move(1900, 540);
+    await sleep(1000);
+    const rec = await startRecording(page, "t04_live_ui");
+    await sleep(500);
+    await openTab(page, "Motion");
+    await clickOn(page, win(page, "Motion").getByRole("tab", { name: "Lives" }), { ms: 450 });
+    rec.mark("lives");
+    await sleep(900);
+    await clickOn(page, win(page, "Motion").getByRole("button", { name: /Bloom Garden Party/ }), { ms: 550 });
+    rec.mark("live");
+    await page.waitForSelector('section[aria-label="Motion"] >> text=Fushigi to Kimi to Library', { timeout: 60000 });
+    await sleep(900);
+    await clickOn(page, win(page, "Motion").getByRole("button", { name: /Fushigi to Kimi to Library/ }), { ms: 600 });
+    rec.mark("song");
+    await waitReady(page, { settle: 300 });
+    rec.mark("dancing");
+    await sleep(2500);
+    await openTab(page, "View");
+    await sleep(500);
+    await clickOn(page, win(page, "View").getByRole("button", { name: "The live's stage" }), { ms: 600 });
+    rec.mark("stage-click");
+    await waitReady(page, { settle: 300 });
+    rec.mark("stage-ready");
+    await sleep(2200);
+    await clickOn(page, win(page, "View").getByRole("button", { name: "Stream", exact: true }), { ms: 500 });
+    rec.mark("stream");
+    await sleep(2500);
+    await closeWindow(page);
+    await sleep(300);
+    await hideCursor(page);
+    await setChrome(page, false);
+    rec.mark("clean");
+    await sleep(4000);
+    await rec.stop();
+    await shot(page, "t04-ui-end");
+
+    // clean takes of the stream camera: the song from a few places
+    // the chosen member's selection outline off for the clean takes (it stays on with the controls hidden; a trailer
+    // beauty shot without it, capture-only)
+    await page.evaluate(() => { window.__characterStage.drawOutline = () => {}; });
+    const song = { start: 1657.949, end: 1867.543 };
+    for (const [i, at] of [[1, 18], [2, 62], [3, 120]]) {
+      await page.evaluate((t) => window.__characterStage.seek(t), at);
+      await sleep(300);
+      await waitReady(page, { settle: 1200 });
+      const r = await startRecording(page, `t04_live_stream${i}`);
+      await sleep(16000);
+      await r.stop();
+    }
+    void song;
+  },
+
+  /** Story motions on her own clock, then Edit pose bending joints over the motion. */
+  async t05_motion(page) {
+    await fresh(page);
+    const rec = await startRecording(page, "t05_motion");
+    await sleep(500);
+    await openTab(page, "Motion");
+    rec.mark("window");
+    await sleep(600);
+    const w = win(page, "Motion");
+    await clickOn(page, w.getByLabel("Search motions"), { ms: 450 });
+    await page.keyboard.type("手を振る", { delay: 90 });
+    await sleep(900);
+    rec.mark("search");
+    const rows = w.locator("ul li > button").filter({ hasText: "手を振る" });
+    await clickOn(page, rows.first(), { ms: 500 });
+    rec.mark("wave-click");
+    await waitReady(page, { settle: 300 });
+    rec.mark("wave");
+    await sleep(3500);
+    // back to a still pose for the bends to read: a standing motion
+    await clickOn(page, w.getByLabel("Search motions"), { ms: 350 });
+    await page.keyboard.press("Meta+A");
+    await page.keyboard.type("通常立ち", { delay: 60 });
+    await sleep(700);
+    await clickOn(page, w.locator("ul li > button").filter({ hasText: "通常立ち" }).first(), { ms: 450 });
+    rec.mark("stand");
+    await waitReady(page, { settle: 300 });
+    await sleep(1200);
+    await closeWindow(page);
+    // which way of the arm's own axes lifts her hand most (the joint's frame isn't the screen's): tried on the stage
+    const lift = await page.evaluate(async () => {
+      const st = window.__characterStage;
+      const s = st.sel.current;
+      const node = (h) => s.model.getObjectByName(s.av.nodes[s.av.bones[h]].name.replace(/\s/g, "_").replace(/[[\].:/]/g, ""));
+      const hand = node("RightHand");
+      const yOf = () => hand.getWorldPosition(new hand.position.constructor()).project(st.camera).y;
+      const base = yOf();
+      let best = null;
+      for (const axis of [0, 1, 2]) for (const sign of [1, -1]) {
+        const v = [0, 0, 0];
+        v[axis] = 75 * sign;
+        st.setEditedPose({ RightUpperArm: v });
+        await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+        const y = yOf();
+        if (!best || y > best.y) best = { axis, sign, y, gain: y - base };
+      }
+      st.setEditedPose({});
+      return best;
+    });
+    console.log("arm lift", lift);
+    // Edit pose: the bone button, then the right arm raised and the head turned with the sliders
+    await clickOn(page, page.getByRole("button", { name: "Edit pose" }), { ms: 600 });
+    rec.mark("pose");
+    await sleep(1200);
+    const p = win(page, "Edit pose");
+    const pick = async (group, label) => {
+      const g = p.locator("div", { has: page.locator("h4", { hasText: group }) }).last();
+      await clickOn(page, g.getByRole("button", { name: label, exact: true }), { ms: 450 });
+      await sleep(500);
+    };
+    const slide = async (aria, from, to, ms) => {
+      const s = p.getByRole("slider", { name: aria });
+      const b = await s.boundingBox();
+      const x = (v) => b.x + 8 + (b.width - 16) * (v + 180) / 360;
+      await dragPath(page, (k) => ({ x: x(from + (to - from) * k), y: b.y + b.height / 2 }), ms);
+    };
+    await pick("Right arm", "Arm");
+    rec.mark("arm");
+    await slide(`Right arm ${"XYZ"[lift.axis]}`, 0, 75 * lift.sign, 1700);
+    rec.mark("arm-up");
+    await sleep(1000);
+    await pick("Head", "Head");
+    rec.mark("head");
+    await slide("Head Y", 0, 30, 1200);
+    await sleep(500);
+    await slide("Head Z", 0, -15, 900);
+    rec.mark("head-done");
+    await sleep(1500);
+    await rec.stop();
+  },
+
+  /** Rooms: a With×MEETS room, story sets, concert stages, each with a slow turn of the view. */
+  async t06_rooms(page) {
+    await fresh(page);
+    const rec = await startRecording(page, "t06_rooms");
+    const rooms = [
+      ["部室", "clubroom"],
+      ["Courtyard", "courtyard"],
+      ["撮影スタジオ", "studio"],
+      ["Kaho's room · 201", "kahoroom"],
+      ["八重咲ステージ2603", "stage39"],
+      ["ドーム", "dome"],
+    ];
+    for (const [title, tag] of rooms) {
+      await openTab(page, "View", { ms: 350 });
+      const tile = win(page, "View").locator(`button[title="${title}"]`);
+      await tile.first().scrollIntoViewIfNeeded();
+      await sleep(300);
+      await clickOn(page, tile, { ms: 450 });
+      rec.mark(`${tag}-click`);
+      await waitReady(page, { settle: 400 });
+      rec.mark(`${tag}-ready`);
+      await sleep(600);
+      await closeWindow(page, { ms: 300 });
+      await hideCursor(page);
+      // the controls hidden (a tap on the stage away from her), then a slow turn of the view from ¾ left to ¾ right
+      await setChrome(page, false, { x: 1600, y: 800 });
+      await dragPath(page, (k) => ({ x: 1600 - 70 * k, y: 800 }), 500);
+      rec.mark(`${tag}-clean`);
+      await dragPath(page, (k) => ({ x: 1530 + 150 * Math.sin(k * Math.PI / 2), y: 800 }), 3200);
+      await sleep(400);
+      rec.mark(`${tag}-done`);
+      await setChrome(page, true, { x: 1600, y: 800 });
+      await hideCursor(page, false);
+    }
+    await rec.stop();
+  },
+
+  /** The game's lights, then a voice line with her mouth moving. */
+  async t07_light_voice(page) {
+    await fresh(page);
+    await openTab(page, "View", { ms: 200 });
+    await win(page, "View").getByRole("button", { name: "Upper body" }).click();
+    await sleep(800);
+    const rec = await startRecording(page, "t07_light_voice");
+    await sleep(500);
+    for (const l of ["Story", "Side light", "Backlit", "Concert", "Room", "Unshaded"]) {
+      const b = win(page, "View").getByRole("button", { name: l, exact: true });
+      await clickOn(page, b, { ms: 380 });
+      rec.mark(`light-${l}`);
+      await sleep(1300);
+    }
+    // her face close, for the voice's mouth
+    await clickOn(page, win(page, "View").getByRole("button", { name: "Face", exact: true }), { ms: 450 });
+    rec.mark("face-shot");
+    await sleep(900);
+    await openTab(page, "Face");
+    await clickOn(page, win(page, "Face").getByRole("tab", { name: "Voice" }), { ms: 450 });
+    rec.mark("voice-tab");
+    await page.waitForSelector('section[aria-label="Face"] ul li button', { timeout: 60000 });
+    await sleep(800);
+    const lines = win(page, "Face").locator("ul li button");
+    for (const i of [0, 3]) {
+      await clickOn(page, lines.nth(i), { ms: 500 });
+      rec.mark(`line-${i}`);
+      await sleep(3600);
+    }
+    await rec.stop();
+  },
+
+  /** Save: a picture with her line in the game's message style, the turnaround sheet, a clip. */
+  async t08_save(page) {
+    await fresh(page);
+    page.on("download", async (d) => {
+      const f = join(SAVE_DIR, d.suggestedFilename());
+      await d.saveAs(f);
+      console.log("saved", f);
+    });
+    const rec = await startRecording(page, "t08_save");
+    await sleep(500);
+    await openTab(page, "Save");
+    rec.mark("window");
+    await sleep(700);
+    const w = win(page, "Save");
+    await clickOn(page, w.getByText("With a line", { exact: true }), { ms: 450 });
+    rec.mark("line-on");
+    await sleep(700);
+    await clickOn(page, w.getByRole("button", { name: /Her lines from the story/ }), { ms: 450 });
+    await sleep(1200);
+    const lineRows = w.locator("ul li button");
+    await lineRows.first().waitFor({ timeout: 60000 });
+    await clickOn(page, lineRows.nth(2), { ms: 500 });
+    rec.mark("line-picked");
+    await sleep(2200);
+    await clickOn(page, w.getByRole("button", { name: /Save PNG/ }), { ms: 500 });
+    rec.mark("png");
+    await sleep(2200);
+    await clickOn(page, w.getByRole("button", { name: /Save turnaround/ }), { ms: 550 });
+    rec.mark("turnaround");
+    await waitReady(page, { settle: 300 });
+    await sleep(1500);
+    await clickOn(page, w.getByRole("button", { name: "A turn", exact: true }), { ms: 450 });
+    await sleep(400);
+    await clickOn(page, w.getByRole("button", { name: /Record/ }), { ms: 450 });
+    rec.mark("record");
+    await page.waitForFunction(() => !document.querySelector('[aria-label="Recording"]'), null, { timeout: 120000 }).catch(() => {});
+    rec.mark("recorded");
+    await sleep(2200);
+    await rec.stop();
+  },
+
+  /** Small touches: Move with the rings, a favourite and a saved look, undo. */
+  async t09_touches(page) {
+    await fresh(page);
+    const rec = await startRecording(page, "t09_touches");
+    await sleep(500);
+    await clickOn(page, page.getByRole("button", { name: "Move her" }), { ms: 550 });
+    rec.mark("move-on");
+    await sleep(900);
+    const hips = await boneOnScreen(page, "Hips");
+    console.log("hips", hips);
+    // drag by her feet (a drag at her hips runs on the floor plane far behind them and throws her at the camera)
+    const foot = await boneOnScreen(page, "LeftFoot");
+    console.log("foot", foot);
+    const y0 = foot.name.endsWith("LeftFoot") ? foot.y - 8 : hips.y + 300;
+    await dragPath(page, (k) => ({ x: hips.x - 300 * Math.sin(k * Math.PI / 2), y: y0 }), 1500);
+    rec.mark("moved");
+    await sleep(700);
+    const s = await knob(page, "slider");
+    console.log("slide knob", s);
+    if (s) {
+      const r = 44;
+      await dragPath(page, (k) => {
+        const a = -Math.PI / 2 + k * Math.PI * 1.6;
+        return { x: s.x + r * Math.cos(a), y: s.y + r * Math.sin(a) };
+      }, 1800);
+      rec.mark("turned");
+    }
+    await sleep(800);
+    await clickOn(page, page.getByRole("button", { name: "Move her" }), { ms: 450 });
+    // a favourite outfit and a saved look
+    await openTab(page, "Outfit");
+    await sleep(500);
+    const w = win(page, "Outfit");
+    const tile = w.locator("div.group").nth(3);
+    await tile.hover();
+    await sleep(300);
+    await clickOn(page, tile.getByRole("button", { name: /star|favourite/i }).first(), { ms: 400 });
+    rec.mark("star");
+    await sleep(700);
+    await clickOn(page, w.getByRole("button", { name: /Favourites/ }), { ms: 450 });
+    rec.mark("favourites");
+    await sleep(1000);
+    await clickOn(page, w.getByRole("button", { name: /Save look/ }), { ms: 450 });
+    rec.mark("look");
+    await sleep(1200);
+    await closeWindow(page);
+    // undo: back to where she stood
+    for (let i = 0; i < 5; i++) {
+      const u = page.getByRole("button", { name: "Undo", exact: true });
+      if (!(await u.count()) || (await u.isDisabled())) break;
+      await clickOn(page, u, { ms: 400 });
+      rec.mark(`undo-${i}`);
+      await sleep(1000);
+    }
+    await sleep(800);
+    await rec.stop();
+  },
+};
+
+// --- run ------------------------------------------------------------------------------------------------------------
+
+const wanted = process.argv.slice(2);
+const order = wanted.length ? wanted : Object.keys(TAKES);
+const { ctx, page } = await launch("takes");
+try {
+  for (const name of order) {
+    if (!TAKES[name]) throw new Error(`no take ${name}`);
+    console.log("==", name);
+    const t0 = Date.now();
+    try {
+      await TAKES[name](page);
+    } catch (e) {
+      console.error(name, "failed:", e.message);
+      await shot(page, `${name}-failed`).catch(() => {});
+    }
+    console.log("==", name, "done in", ((Date.now() - t0) / 1000).toFixed(0), "s");
+  }
+} finally {
+  await ctx.close();
+}
