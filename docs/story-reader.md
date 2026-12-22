@@ -1231,7 +1231,7 @@ and 105-ep8-part8 monochrome; 2026-12-16, 5.1.0 code):
     (`CharaItemBoneShowCommand.DoExecute`, RVA 0x41316F8): `ModelHandler.GetHumanBone(name)`, then
     `ModelAttachItemHandler.Attach(item, AttachParentData)` (RVA 0x497A7EC): `SetParent(bone, false)`
     and the local position / euler angles / scale. Every story body Avatar maps HumanBodyBones the
-    same way (`LeftHand` → `<Chr><Var>_LHand`, `HUMAN_BONE_SUFFIX` in `StageCanvas.tsx`).
+    same way (`LeftHand` → `<Chr><Var>_LHand`, `HUMAN_BONE_SUFFIX` in `src/engine/storyItems.ts`, shared with the character viewer).
   - `[キャラ小物表示 <char> <socket> <prop> <key>]` (`CharaItemShowCommand`): a `Tecotec.ModelSocketData`
     asset gives `TargetBone` (a transform path under the costume root, found with `Transform.Find`,
     so another costume's path finds nothing and the item isn't shown) and the offsets.

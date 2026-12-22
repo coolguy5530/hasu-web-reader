@@ -8,10 +8,12 @@ import { ThisWeek, anniversaryLabel, featuredStream, fromTheStart, jstToday, typ
 import { fmtClock, jstDate } from "./live/format";
 import { PartThumb, StoryCarousel } from "./home/story";
 import { GachaOnThisDay } from "./home/gacha";
+import { MembersRow } from "./home/members";
 
 /**
  * The site's front page: what it is, then the lives moving (hand-picked moments of the choreo viewer, rendered ahead of
- * time: src/home/clips.tsx), the part left mid-way, the story, the With×MEETS whose anniversary is nearest, this week in
+ * time: src/home/clips.tsx), the part left mid-way, the story, the members in 3D (src/home/members.tsx; the beta's only while the character viewer is, 2026-12-21), the With×MEETS
+ * whose anniversary is nearest, this week in
  * earlier years with the members' birthdays (src/home/calendar.tsx), and the concerts. Numbers come from public/data
  * (story_index.json, live_index.json, home_clips.json, home_calendar.json), so they follow the exports. docs/ui.md has
  * the reasons for the layout.
@@ -61,7 +63,7 @@ function shouldPlayIntro(): boolean {
 /**
  * The entrance: the game's home wallpaper full screen, drifting in (1.4 s from when it arrives) with the title rising
  * over it at 0.5 s, then at 1.6 s it closes in on the montage's frame (1 s) and fades as it lands; the page's items rise
- * in as the wallpaper uncovers them (each intro-rise is 0.55 s, the 8th starting 0.77 s after the first).
+ * in as the wallpaper uncovers them (each intro-rise is 0.55 s, the 9th starting 0.88 s after the first).
  */
 const TITLE_AT_MS = 500;
 const SETTLE_AT_MS = 1600;
@@ -69,7 +71,7 @@ const SETTLE_MS = 1000;
 const FADE_MS = 200;
 const RISE_FROM_MS = 1900;
 const RISE_STEP_MS = 110;
-const RISES = 8;
+const RISES = 9;
 const INTRO_MS = RISE_FROM_MS + (RISES - 1) * RISE_STEP_MS + 550;
 
 /** A data file: null until it arrives, "failed" if it doesn't (the page shows what it has, and says what's missing). */
@@ -248,8 +250,8 @@ export default function Home() {
             />
           </div>
 
-          {/* on a phone these come first (the part you were reading, the story, the featured With×MEETS, this week); on a
-              wide screen they sit beside the concerts */}
+          {/* on a phone these come first (the part you were reading, the story, the members, the featured With×MEETS, this
+              week); on a wide screen they sit beside the concerts */}
           <aside className="space-y-10 md:col-start-2 md:row-span-2 md:row-start-1">
             {/* not for a part the index no longer has */}
             {resume && (!story || resumedPart) && (
@@ -274,8 +276,11 @@ export default function Home() {
               style={rise(3).style}
             />
 
+            {/* the way into the character viewer, the beta's only until it's released (2026-12-21) */}
+            {__BETA__ && <MembersRow className={rise(4).className} style={rise(4).style} />}
+
             {featured && (
-              <section className={rise(4).className} style={rise(4).style}>
+              <section className={rise(5).className} style={rise(5).style}>
                 <h2 className="mb-3 text-lg font-medium">With×MEETS</h2>
                 <FeaturedStream live={featured} clip={featuredClip} label={anniversaryLabel(featured.liveStart!, today)} startLink={fromTheStart(featured.viewer!.id, cal)} />
               </section>
@@ -288,12 +293,12 @@ export default function Home() {
               skip={featured?.viewer?.id ?? null}
               today={today}
               calendarHref={__BETA__ ? `${BASE}calendar.html` : undefined}
-              className={rise(5).className} style={rise(5).style} />
+              className={rise(6).className} style={rise(6).style} />
           </aside>
 
           {/* mounted from the start, so its rise keeps the page's timing when live_index.json arrives late; the list
               only once the concerts are in */}
-          <section className={`md:col-start-1 md:row-start-2 ${rise(6).className}`} style={rise(6).style} onPointerLeave={() => setPreview(null)}>
+          <section className={`md:col-start-1 md:row-start-2 ${rise(7).className}`} style={rise(7).style} onPointerLeave={() => setPreview(null)}>
             {concerts.length > 0 && (
               <>
                 <h2 className="flex items-baseline gap-2">
@@ -352,7 +357,7 @@ export default function Home() {
           </section>
         </div>
 
-        <footer className={`mx-5 mt-12 flex items-start gap-4 border-t border-line pt-4 text-xs leading-relaxed text-muted md:mx-0 ${rise(7).className}`} style={rise(7).style}>
+        <footer className={`mx-5 mt-12 flex items-start gap-4 border-t border-line pt-4 text-xs leading-relaxed text-muted md:mx-0 ${rise(8).className}`} style={rise(8).style}>
           <p className="flex-1">
             A fan project, not affiliated with the game&apos;s makers. Everything shown comes from the game&apos;s own data, with
             English by Hasu-KO, Idol Story and Riimuda.{" "}

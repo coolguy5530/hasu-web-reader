@@ -32,9 +32,10 @@ const SKIP = {
   "src/live/props.ts": "venue", "src/live/stageLighting.ts": "venue", "src/live/timedAssets.ts": "venue",
   "src/live/timelineEffects.ts": "venue", "src/live/timelineProps.ts": "venue", "src/live/venueActivations.ts": "venue",
   "src/live/venueBatch.ts": "venue", "src/live/venueScreens.ts": "venue", "src/live/venueSets.ts": "venue",
+  "src/live/liveVenue.ts": "venue",
   // camera modes (the driver sets the camera itself)
   "src/live/broadcastCamera.ts": "camera", "src/live/fixedCamera.ts": "camera", "src/live/idolCamera.ts": "camera",
-  "src/live/timelineCamera.ts": "camera",
+  "src/live/timelineCamera.ts": "camera", "src/live/onAirCamera.ts": "camera",
   // the Project SEKAI stand-ins
   "src/castSwapStore.ts": "stand-ins", "src/engine/castSwap/castSwap.ts": "stand-ins", "src/live/pjskHumanoid.ts": "stand-ins",
   // nothing drawn

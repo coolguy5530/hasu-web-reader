@@ -497,3 +497,69 @@ export function updateStoryMotion(host: MotionHost, dt: number): void {
     }
   }
 }
+
+/** A story motion on a clock the caller sets (storyMotionClock). */
+export interface StoryMotionClock {
+  /** Length of the @a part of the clock (0 when it starts in its @l). */
+  intro: number;
+  /** Length of one pass of the @l. */
+  loop: number;
+  /**
+   * How long the clock's repeating part is shown as after the @a: one breath (a held pose's @l is a fraction of a
+   * second, 0.3 s in the standing poses; the game keeps the pose alive with the breathing layer, 2.47 s), or the @l
+   * when it's longer. Pose at the clock unwrapped: the two lengths don't divide each other, so folding t back into
+   * this window would jump one of them.
+   */
+  cycle: number;
+  /** Pose the model at clock time t and apply it (mixer.update(0)). */
+  pose(t: number): void;
+}
+
+/**
+ * A story motion posed at any time the caller picks, forwards or back (the character viewer's play bar): played as
+ * playStoryMotion plays a playType 2 command, its @a once and then its @l on repeat with the breathing layer, but on
+ * a clock where [0, intro) is the @a and from there the @l goes round and round. `intro` false starts in the @l (a
+ * pose whose @a is a whole scene). Its actions are paused and their time set from the clock. null without an @l.
+ */
+export function storyMotionClock(
+  mixer: THREE.AnimationMixer,
+  clips: THREE.AnimationClip[],
+  motionId: string,
+  opts: { intro?: boolean; breathing?: number } = {},
+): StoryMotionClock | null {
+  const c = pickStoryMotionClips(clips, motionId);
+  if (!c.loop) return null;
+  mixer.stopAllAction();
+  const act = (clip: THREE.AnimationClip, blendMode: THREE.AnimationBlendMode = THREE.NormalAnimationBlendMode) => {
+    const a = mixer.clipAction(clip);
+    a.reset();
+    a.blendMode = blendMode;
+    a.setLoop(THREE.LoopRepeat, Infinity);
+    a.play();
+    a.paused = true;
+    return a;
+  };
+  const action = opts.intro !== false && c.action ? act(c.action) : null;
+  const loopAction = act(c.loop);
+  const weight = opts.breathing ?? DEFAULT_BREATHING_WEIGHT;
+  const breathing = c.breathing && weight > 0 ? act(additive(c.breathing), THREE.AdditiveAnimationBlendMode) : null;
+  breathing?.setEffectiveWeight(weight);
+  const intro = action ? action.getClip().duration : 0;
+  const loop = c.loop.duration || 1;
+  return {
+    intro,
+    loop,
+    cycle: Math.max(loop, breathing?.getClip().duration ?? 0),
+    pose(t: number) {
+      const inIntro = action !== null && t < intro;
+      if (action) {
+        action.setEffectiveWeight(inIntro ? 1 : 0);
+        action.time = Math.min(Math.max(0, t), intro - 1e-4);
+      }
+      loopAction.setEffectiveWeight(inIntro ? 0 : 1);
+      loopAction.time = Math.max(0, t - intro) % loop;
+      if (breathing) breathing.time = Math.max(0, t) % breathing.getClip().duration;
+      mixer.update(0);
+    },
+  };
+}

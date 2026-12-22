@@ -136,8 +136,7 @@ const STRINGS = {
     tipVideo: "映像のみ（モーション記録なし）",
     tipNone: "視聴不可（モーション記録・映像なし）",
     tipUnknown: "3Dビューア未対応（モーション記録なし・映像の有無は不明）",
-    // noAvatars: tipViewer already says so
-    noteTip: { unlit: "ライブの照明データなし", partlyLit: "一部の照明は別ステージのもの", motionGaps: "モーション記録の一部が欠落", noAvatars: "" },
+    noteTip: { unlit: "ライブの照明データなし", partlyLit: "一部の照明は別ステージのもの", motionGaps: "モーション記録の一部が欠落", noAvatars: "3Dの出演なし（部屋と音声のみ）" },
     dialog: "アーカイブ",
     switchLang: "EN",
     switchLangTip: "Switch to English",
@@ -197,7 +196,7 @@ const STRINGS = {
       unlit: "No song lighting in the game data",
       partlyLit: "Some lighting comes from another stage",
       motionGaps: "Parts of the motion recording are missing",
-      noAvatars: "",
+      noAvatars: "Nobody on screen in 3D: the room and sound only",
     },
     dialog: "Live archive",
     switchLang: "日本語",
@@ -413,7 +412,12 @@ function StatusLabel({ status, current, notes, t }: { status: LiveStatus; curren
     <span className={`inline-flex items-center gap-1 font-jp font-medium ${current ? "text-action" : status === "viewer" ? "text-fg" : "text-muted"}`}>
       {!current && <Icon className="h-3 w-3 shrink-0" aria-hidden />}
       {current ? t.nowViewing : t.badge[status]}
-      {status === "viewer" && !!notes?.length && <TriangleAlert className="h-3 w-3 shrink-0" aria-hidden />}
+      {status === "viewer" && !!notes?.length && (
+        // its own tooltip, over the cell's: what the viewer's copy is missing (screen readers get it from the cell's)
+        <span title={notes.map((n) => t.noteTip[n]).join("\n")} className="inline-flex">
+          <TriangleAlert className="h-3 w-3 shrink-0" aria-hidden />
+        </span>
+      )}
     </span>
   );
 }
@@ -433,9 +437,9 @@ const ICON_BUTTON = `flex h-10 w-10 items-center justify-center rounded-md text-
 function statusTip(live: LiveIndexEntry, status: LiveStatus, t: Strings): string {
   switch (status) {
     case "viewer":
-      return [t.tipViewer(live.viewer!.songs, live.viewer!.members), ...(live.viewer!.notes ?? []).map((n) => t.noteTip[n])]
-        .filter(Boolean)
-        .join("\n");
+      // noAvatars: tipViewer already says so
+      return [t.tipViewer(live.viewer!.songs, live.viewer!.members),
+        ...(live.viewer!.notes ?? []).filter((n) => n !== "noAvatars").map((n) => t.noteTip[n])].join("\n");
     case "motion":
       return t.tipMotion(live.recording === "alst" ? "ALST" : "MRS", live.video);
     case "video":
