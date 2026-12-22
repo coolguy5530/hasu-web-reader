@@ -1222,7 +1222,7 @@
    "venue": "音楽堂ライブステージ(ハロウィン)",
    "viewer": {
     "id": "fes-20231030",
-    "songs": 5,
+    "songs": 6,
     "members": 6,
     "notes": [
      "unlit",
@@ -1447,7 +1447,7 @@
    "venue": "金沢城公園特設ステージ",
    "viewer": {
     "id": "fes-20231129",
-    "songs": 5,
+    "songs": 6,
     "members": 6,
     "notes": [
      "unlit"
@@ -1606,7 +1606,7 @@
    "venue": "音楽堂ライブステージ(プロジェクションマッピング)",
    "viewer": {
     "id": "fes-20231228",
-    "songs": 4,
+    "songs": 5,
     "members": 6,
     "notes": [
      "unlit"
@@ -1980,7 +1980,7 @@
    "venue": "音楽堂ライブステージ(冬装飾Ver)",
    "viewer": {
     "id": "fes-20240229",
-    "songs": 5,
+    "songs": 6,
     "members": 6,
     "notes": [
      "unlit"
@@ -2152,7 +2152,7 @@
    "venue": "八重咲ステージ",
    "viewer": {
     "id": "fes-20240328",
-    "songs": 4,
+    "songs": 6,
     "members": 6,
     "notes": [
      "partlyLit"
