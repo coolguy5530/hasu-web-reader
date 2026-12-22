@@ -1,0 +1,79 @@
+# Campus walk: roadmap
+
+The campus walk's milestones and where each stands (the user asked for one place to track them, 2026-12-22). How it
+works is in `docs/campus.md`; every milestone has a GitHub issue in the **Campus walk** milestone. Update a row's
+status in the same change that moves it. **(ask)**: needs the user's go-ahead first (a new row in
+`docs/data-not-from-the-dump.md`, or a bucket write).
+
+| # | Milestone | Status | Issue |
+| --- | --- | --- | --- |
+| M1 | v1: the campus at night, walking and running, the members you meet, their story lines, minimap | in beta review (2026-12-22, `agents/campus-walk`) | this PR |
+| M2 | Play as anyone: a character menu; talks become real exchanges between you and her | planned | #413 |
+| M3 | Rooms and wardrobe: each member's room to walk into; her wardrobe opens the costume changer | planned **(ask: wardrobe spots)** | #414 |
+| M4 | More places and seasons: doors into the story's interiors and the two music halls in their dated versions | planned **(ask: door table)** | #407 |
+| M5 | Lines with their motions and expressions | planned | #406 |
+| M6 | A living campus: members walking on a day's schedule | idea **(ask: schedule)** | #408 |
+| M7 | Performances on the campus; The Buds' crowd | idea **(ask)** | #409, #410 |
+| M8 | Story quests: the chapters as quests with waypoints, chapter 1 first | scoped | #415 |
+| M9 | Driving | scoped **(ask: a vehicle from outside the game)** | #411 |
+
+## M1: v1
+
+Done on `agents/campus-walk`: stage 38 under The Buds' house lights, the player from behind with the walk and run
+looped from story motions, collisions over 66,304 m² of campus, The Buds' eight performers placed by where the story has
+them speak (123 talks), the story's message window, the minimap with the story's face icons, beta-only build, docs.
+Left: `/code-review`, CI, into `beta`, deploy.
+
+## M2: play as anyone (#413)
+
+A character menu (the Buds' eight, and the others with exported uniforms) swaps who you walk as (`?as=`) and who's on the
+campus (everyone but you). What a member says changes with who you are: a talk becomes an exchange the story has between
+the two of you, your character's line then her answer (a reply right after your line in a scene, the two speaking
+alone). Counted 2026-12-22 over all 398 parts: every pair of The Buds' members has 39 at least (Izumi answering Rurino)
+and up to 1,101 (Sayaka answering Kaho); at her zone's places first, then anywhere. `make_campus_npcs.py` writes talks
+per (her, you) pair; ~8 × 7 × 20 talks, so the data splits per player character (`npcs-<cid>.json`, ~40 kB each).
+
+## M3: rooms and wardrobe (#414)
+
+Every member's room is in the dump as a whole 3D room, the With×MEETS rooms (livelocations 06 花帆, 09 さやか, 10 綴理,
+11 梢, 12 慈, 15 瑠璃乃, 27 吟子, 28 姫芽, 29 小鈴, 32 泉, 34 セラス; `ROOMS` in `src/characters/room.ts`, already drawn by
+the character viewer), and as the story's room sets (`ppadv201`–`295`). A door on the campus (the dorm; stage 38 has no
+dorm, so the way in is a marker, composed) takes you into hers or anyone's; in your own, the wardrobe opens the costume
+changer: the character viewer's Outfit list (`public/data/live_costumes.json`, every exported costume of hers), and you
+walk on in what you picked (the walk and run play on any costume: all share the humanoid bones). Where the wardrobe is:
+only Megumi's (12, `cloth_stand`) and Izumi's (32) rooms name their clothes; the rest picked by eye per room **(ask)**.
+
+## M4: more places and seasons (#407)
+
+The campus outside is one season: stage 38 is December (The Buds, snow; its snow meshes `snow_kousya*`,
+`Ground_main_Snow`, `snow_seimon` are separate, so a no-snow version is possible but still at night, composed). What the
+game does date by season is inside the campus's buildings: the music hall (`03_ongakudou`) is 音楽堂ライブステージ in the
+dump (01, autumn 18, Halloween 19, projection mapping 22, winter 25), the 2nd music hall (`07_dainiongakudou`) is
+八重咲ステージ (26, 2504 = 2025-04, 2506, 2510, 2603), and the story's outdoor sets come in versions (the gate: spring
+`ppadv164`, normal `165`, snowy night `166`, 105期12月's event `167`; the courtyard: day `139`, evening `153`, night
+`154`, snow `157`). So: doors into the halls pick their version by a season setting, and the story's gate and courtyard
+sets can stand in for the campus by day (separate places, their own lighting). Door table **(ask)**.
+
+## M8: story quests (#415)
+
+Re-enacting the story's chapters as quests, chapter 1 (103期 April, five parts, 737 turns) first. A quest is a part;
+its steps come from the scenario: each run of dialogue at one place is a step. "Go to" steps put a waypoint on the
+minimap and a marker in the world at the campus spot or door for that place, with its name from the story's own
+background note (部室, 正門前). Arriving plays the scene: best by handing the turn range to the story reader's own
+playback (camera, motions, expressions, voices, already exact), the walk being what joins the scenes.
+
+Chapter 1's places, in order: the bus, the gate (`story_bg_image_002`), the dorm entrance, the classroom; the storeroom,
+the club building's corridor, the hall (`ppadv141`), Kaho's room (`ppadv201`); the gate again, the dorm bath
+(`ppadv111`), the skating rink in town; the club room (`story_bg_image_016`), the corridor, the lesson room
+(`ppadv131`), Kaho's room; the classroom corridor, the club room (`ppadv101`), the rooftop, the music hall's stage wing.
+About half are 3D sets the walk can take you into (M3/M4); the bus, the classroom, the rooftop and town are 2D
+backgrounds only, so those steps show the story's own picture (as the reader does), with no walking. Two mismatches to
+settle **(ask)**: chapter 1 is a spring day in the 103rd term (Kozue, Tsuzuri, Megumi, Sachi), the campus is The Buds'
+December night of the 105th; so quests want M4's daytime sets, and the cast in the story's own costumes (each turn's
+`costumeId`). You play Kaho, as chapter 1 does.
+
+## M9: driving (#411)
+
+`docs/campus.md`, "Driving": no drivable vehicle in the dump (buses and the shinkansen only as window views; stage 02's
+shinkansen on rails; a raft). A car or bike from outside the game is the user's call; the rest is a library's ray-cast
+vehicle on the same floor mesh, a chase camera and a seated story motion for the driver.
