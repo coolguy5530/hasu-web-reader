@@ -15,6 +15,7 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { assetUrl } from "../remoteAssets";
+import type { PreviewModel } from "../live/costumeKit";
 import { astcSupported, costumeKtx2Loader } from "../engine/astcSupport";
 import { concertFaceShadow, hasUnityMaterials, prepareLiveCostume } from "../live/memberToon";
 import { FaceRig, type FaceJson } from "../live/face";
@@ -397,6 +398,14 @@ export function clonePerformer(src: HasuPerformer): HasuPerformer {
   const cutouts = src.cutouts.map((c) => ({ ...c, mesh: twin.get(c.mesh) as THREE.Mesh }));
   src.assets.users++;
   return finishPerformer(src.costume, model, src.avatar, src.faceJson, src.clothJson, cutouts, src.assets);
+}
+
+/** A performer as the costume picker's preview model (costumePreview.ts): the MV player's and the front page's. */
+export function performerPreviewModel(p: HasuPerformer, costume: string): PreviewModel {
+  return {
+    model: p.model, face: p.faceJson, copyFaceBones: p.copyFaceBones, faceCostume: costume,
+    subBones: p.subBones, cutouts: p.cutouts, free: () => p.dispose(),
+  };
 }
 
 export async function loadHasuPerformer(costume: string): Promise<HasuPerformer> {

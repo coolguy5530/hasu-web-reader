@@ -10,24 +10,25 @@ import * as THREE from "three";
 import { CostumePickerDialog } from "../live/CastEditor";
 import type { PreviewModel } from "../live/costumeKit";
 import type { PreviewSource } from "../live/costumePreview";
-import { useLiveLighting } from "../live/memberToon";
+import { LIGHT_GLOBALS, useLiveLighting } from "../live/memberToon";
+import { isTouch } from "../live/touch";
 import { outfitOf } from "../live/wardrobe";
-import { loadHasuPerformer } from "../mv/hasuPerformer";
+import { toonGlobals } from "../engine/gameToonMaterial";
+import { loadHasuPerformer, performerPreviewModel } from "../mv/hasuPerformer";
 
 /**
- * A renderer of its own for the preview (the front page has no stage to lend one), made on the first preview and kept
- * for the page's life: one WebGL context however often the picker opens.
+ * A renderer of its own for the preview (the front page has no stage to lend one), made when the picker opens and let go
+ * when it closes, so no WebGL context stays behind on a phone browsing the page.
  */
 class FrontPagePreview implements PreviewSource {
-  private renderer: THREE.WebGLRenderer | null = null;
-  readonly lowMemory = typeof matchMedia !== "undefined" && matchMedia("(pointer: coarse)").matches;
+  readonly lowMemory = isTouch();
 
   lendRenderer(container: HTMLElement): { renderer: THREE.WebGLRenderer; release: () => void } {
-    // as the MV player's renderer (MvStage), under the live viewer's light
-    this.renderer ??= new THREE.WebGLRenderer({ antialias: true, stencil: true });
-    const renderer = this.renderer;
+    // as the MV player's renderer (MvStage), under the live viewer's light; the page's own light put back after
+    const renderer = new THREE.WebGLRenderer({ antialias: true, stencil: true });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     renderer.outputColorSpace = THREE.SRGBColorSpace;
+    const light = LIGHT_GLOBALS.map((k) => (toonGlobals[k].value as THREE.Vector4).clone());
     useLiveLighting();
     const canvas = renderer.domElement;
     canvas.style.display = "block";
@@ -37,8 +38,9 @@ class FrontPagePreview implements PreviewSource {
       renderer,
       release: () => {
         canvas.remove();
-        renderer.setScissorTest(false);
-        renderer.autoClear = true;
+        LIGHT_GLOBALS.forEach((k, i) => (toonGlobals[k].value as THREE.Vector4).copy(light[i]));
+        renderer.dispose();
+        renderer.forceContextLoss();
       },
     };
   }
@@ -47,11 +49,7 @@ class FrontPagePreview implements PreviewSource {
   async previewModel(key: string): Promise<PreviewModel | null> {
     const costume = outfitOf(key);
     try {
-      const p = await loadHasuPerformer(costume);
-      return {
-        model: p.model, face: p.faceJson, copyFaceBones: p.copyFaceBones, faceCostume: costume,
-        subBones: p.subBones, cutouts: p.cutouts, free: () => p.dispose(),
-      };
+      return performerPreviewModel(await loadHasuPerformer(costume), costume);
     } catch (e) {
       console.warn(`[sekai] preview ${costume}:`, e);
       return null;
