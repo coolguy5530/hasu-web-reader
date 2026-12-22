@@ -462,7 +462,10 @@ Other sessions have these. Check before starting something that overlaps.
   - **Backdrops and set pieces** (#365): blank or black backdrops, chroma-green panels, extra set pieces, height fog
     and lens flares not exported.
   - **Crowds, penlights, single effects** (#366).
-  - **Lighting and post differences** (#367), and the timeline tracks not played (CharacterOverrideTrack).
+  - **Lighting and post differences** (#367). (CharacterOverrideTrack is played since 2026-12-22, PR #391.)
+- **Insert copies against the official videos** (#392, 2026-12-22): the copies and override tracks of 26 MVs play
+  (`docs/pjsk-mv.md`, "Insert copies"); 0091 and 0277 match their videos, the other 24 have no official upload yet
+  (mostly JP-only songs). Compare them when the videos are downloaded.
 
 ## Side quests (off `main`, CLAUDE.md "Workflow")
 
