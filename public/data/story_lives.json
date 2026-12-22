@@ -1,0 +1,123 @@
+{
+ "source": {
+  "placement": "after the last part whose AdvDatasRecord.StartTime (5.1.0 masterdata advdatas.tsv, UTC) is at or before the live's liveStart (live_index.json); main story 103001-105012 only; details joined from live_index.json at runtime"
+ },
+ "lives": [
+  {
+   "archiveId": "aa2474fa-b9f9-4039-914c-509116fb8f1d",
+   "after": "10300702"
+  },
+  {
+   "archiveId": "9608b5c0-56b4-4528-b3c2-e4a5816da2d5",
+   "after": "10300705"
+  },
+  {
+   "archiveId": "7965ff51-fa4f-44a0-aa2f-2fd9e8bad686",
+   "after": "10300806"
+  },
+  {
+   "archiveId": "6d939839-ebc1-4e7c-aeb6-647905dac6dd",
+   "after": "10300906"
+  },
+  {
+   "archiveId": "4e22673d-8e1e-4711-89b1-d9c940abb0f4",
+   "after": "10301008"
+  },
+  {
+   "archiveId": "1ccf4476-7c99-42da-bf77-a8b296b8e657",
+   "after": "10301109"
+  },
+  {
+   "archiveId": "025816e3-0c7b-4fa3-b552-423a770730a7",
+   "after": "10301208"
+  },
+  {
+   "archiveId": "f9cb4aaf-5c98-4054-a2cf-9de103303f25",
+   "after": "10301209"
+  },
+  {
+   "archiveId": "a50f4a67-0222-46ab-8ac9-10d1ae47353f",
+   "after": "10301308"
+  },
+  {
+   "archiveId": "15c00170-c2da-4d74-b387-4692b86df207",
+   "after": "10301408"
+  },
+  {
+   "archiveId": "3f361d68-2491-4596-91bc-4d5e45c89b2a",
+   "after": "10301603"
+  },
+  {
+   "archiveId": "e75a05f8-0feb-4a47-a6b7-b76cc42f52a8",
+   "after": "10301709"
+  },
+  {
+   "archiveId": "575124a7-b8f4-4978-b70a-5f649cecaf78",
+   "after": "10301810"
+  },
+  {
+   "archiveId": "8e6f3c5f-7e80-4dbf-be86-1ac797423933",
+   "after": "10400118"
+  },
+  {
+   "archiveId": "b333dc32-76bf-41cc-bc6c-11b39a5eac6f",
+   "after": "10400409"
+  },
+  {
+   "archiveId": "9e5ac8a8-54c3-4586-8a55-eea0e17502d5",
+   "after": "10400712"
+  },
+  {
+   "archiveId": "8441b7d0-4091-43d3-816a-18d9860c7027",
+   "after": "10400712"
+  },
+  {
+   "archiveId": "ec0c0a07-c6f4-4999-9bf8-5051efa551c1",
+   "after": "10401108"
+  },
+  {
+   "archiveId": "77cd3cdc-ea3d-49f4-9e1c-8bfcba2652f6",
+   "after": "10401109"
+  },
+  {
+   "archiveId": "3deab2d6-09b7-4f6d-9677-74240cda09db",
+   "after": "10401309"
+  },
+  {
+   "archiveId": "8bd2ec46-5b88-4f15-b670-92e06d526db2",
+   "after": "10500109"
+  },
+  {
+   "archiveId": "5572e4cb-7218-40c7-a9ff-5e654a367856",
+   "after": "10500311"
+  },
+  {
+   "archiveId": "2fd5361e-75a5-4442-a006-3cd83f6e20cf",
+   "after": "10500508"
+  },
+  {
+   "archiveId": "18e74ccd-df14-4e60-b962-4f4f992ed348",
+   "after": "10500610"
+  },
+  {
+   "archiveId": "f75e3f6a-950f-46b5-ac62-d246d3263406",
+   "after": "10500610"
+  },
+  {
+   "archiveId": "d225bb09-99fb-4100-ab55-c979b7e7b1df",
+   "after": "10500708"
+  },
+  {
+   "archiveId": "af23d18c-ba54-41cd-b69e-af391744a6e9",
+   "after": "10500911"
+  },
+  {
+   "archiveId": "8ba1e2d8-2bbf-415d-ba2c-c046ee0b647d",
+   "after": "10501009"
+  },
+  {
+   "archiveId": "8ccceeea-2c46-4ecd-a57d-703376ac5c81",
+   "after": "10501209"
+  }
+ ]
+}

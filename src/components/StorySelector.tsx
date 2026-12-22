@@ -1,6 +1,7 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { BookOpen, ChevronUp, ChevronsLeft, ChevronsRight, Lock, Play } from "lucide-react";
-import { assetUrl, dataUrl } from "../remoteAssets";
+import { assetUrl } from "../remoteAssets";
+import { cachedStoryIndex, loadStoryIndex } from "../storyTimeline";
 import { StoryIndex, StoryIndexSeries } from "../types/storyIndex";
 import type { EpisodeSummary } from "../types/scenario";
 import type { LibraryV1 } from "../readerLibrary";
@@ -22,27 +23,6 @@ import { scrollCarouselTo } from "./scrollCarousel";
  * released yet. If the index can't be loaded, the catalog's episodes are listed instead.
  * Its colours and fonts stay the reader's own, closer to the game's (the user, 2026-12-16; docs/ui.md).
  */
-
-let cachedIndex: StoryIndex | null = null;
-let indexPromise: Promise<StoryIndex> | null = null;
-function loadStoryIndex(): Promise<StoryIndex> {
-  if (cachedIndex) return Promise.resolve(cachedIndex);
-  if (!indexPromise) {
-    indexPromise = fetch(dataUrl("story_index.json"))
-      .then((r) => {
-        if (!r.ok) throw new Error(`story_index.json: HTTP ${r.status}`);
-        return r.json() as Promise<StoryIndex>;
-      })
-      .then((d) => {
-        cachedIndex = d;
-        return d;
-      });
-    indexPromise.catch(() => {
-      indexPromise = null;
-    });
-  }
-  return indexPromise;
-}
 
 interface StorySelectorProps {
   open: boolean;
@@ -95,7 +75,7 @@ export const StorySelector: React.FC<StorySelectorProps> = ({
 }) => {
   const byScript = useMemo(() => new Map(catalog.map((ep) => [ep.scriptId, ep])), [catalog]);
   const readable = useMemo(() => new Set(byScript.keys()), [byScript]);
-  const [index, setIndex] = useState<StoryIndex | null>(() => cachedIndex);
+  const [index, setIndex] = useState<StoryIndex | null>(() => cachedStoryIndex());
   const [error, setError] = useState<string | null>(null);
   const [segment, setSegment] = useState(0);
   const [year, setYear] = useState<number | null>(null);
