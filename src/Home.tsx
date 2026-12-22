@@ -9,7 +9,6 @@ import type { GachaCalendar } from "./calendar/model";
 import { ThisWeek, anniversaryLabel, featuredStream, fromTheStart, jstToday, type HomeCalendar, type Today } from "./home/calendar";
 import { fmtClock, jstDate, liveLink } from "./live/format";
 import { PartThumb, StoryCarousel } from "./home/story";
-import { GachaOnThisDay } from "./home/gacha";
 import { BAR_PX, HEADER_PX, PhoneTabBar, WideHeader, hasTabButton, panelId, tabId, tabName, useGameMenu, useHomeTab, useWide } from "./home/HomeNav";
 import { loaded, useData } from "./home/useData";
 import { useHomeTheme } from "./home/theme";
@@ -20,7 +19,7 @@ import { useHomeTheme } from "./home/theme";
  * game's home menu where it has one. Lives: the lives moving (hand-picked moments of the choreo viewer, rendered ahead of time:
  * src/home/clips.tsx), the With×MEETS whose anniversary is nearest, this week in earlier years with the members'
  * birthdays (src/home/calendar.tsx), and the concerts. Story: the part left mid-way and the chapters (src/home/story.tsx).
- * Gacha: the gacha buttons of this day (src/home/gacha.tsx). On the beta also 3D Viewer: a demo of the character viewer
+ * The gacha and the card view are pages of their own, linked beside the tabs. On the beta also 3D Viewer: a demo of the character viewer
  * that opens the scene it shows (src/home/viewerDemo.tsx), and the members (src/home/members.tsx); and Project SEKAI: its
  * MVs (src/home/sekai.tsx). Numbers come from public/data (story_index.json, live_index.json, home_clips.json,
  * home_calendar.json, home_viewer_demo.json), so they follow the exports.
@@ -540,15 +539,6 @@ export default function Home() {
               <Suspense fallback={null}>
                 <MembersRow />
               </Suspense>
-            </div>
-          )}
-
-          {tab === "gacha" && (
-            <div className="px-5 md:px-0">
-              <GachaOnThisDay base={BASE} linkClass={TEXT_LINK} />
-              <a href={`${BASE}cards.html`} className={`inline-block py-2 text-sm ${TEXT_LINK}`}>
-                Every card
-              </a>
             </div>
           )}
 

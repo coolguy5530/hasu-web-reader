@@ -101,7 +101,7 @@ in the fallback are redrawn; the MP4 export waits for the face (and kana's glyph
 
 ## Front page (`src/Home.tsx`)
 
-Since 2026-12-22 the sections are tabs (Lives, Story, Gacha; "Navigation" below): what follows is the one-scroll page they
+Since 2026-12-22 the sections are tabs (Lives and Story, with links to the gacha and the cards; "Navigation" below): what follows is the one-scroll page they
 came from, and what each tab still holds.
 
 Ideas taken from K-STAGE (utau.link/karaoke), not its look: the stage turns into what the list points at (hover or
@@ -143,21 +143,27 @@ note with a reload link when a data file fails to load (the old page stayed blan
 
 On the beta the page grew to eight sections in one scroll, the gacha near the bottom, so the user asked for tabs to find
 your way around: **Lives**, **Story**, **3D Viewer** (first "Characters"; renamed 2026-12-20), **Gacha**, and (the user's
-ask the same day) **SEKAI**, Project SEKAI's MVs, which no page linked to before. The site has had Lives, Story and Gacha
-since 2026-12-22, with the menu and light mode; 3D Viewer and SEKAI stay on the beta (`__BETA__` in `HomeNav.tsx`; their
+ask the same day) **SEKAI**, Project SEKAI's MVs, which no page linked to before. The site has had Lives and Story
+since 2026-12-22, with the Gacha and Cards links, the menu and light mode; 3D Viewer and SEKAI stay on the beta (`__BETA__` in `HomeNav.tsx`; their
 sections' modules are only on the beta lane, so `src/Home.tsx` looks them up with `import.meta.glob` rather than importing
 them, and This week's mini calendar the same way). They switch the page in place (the user's
 pick over tabs that link straight to the viewers) and on the front page only (the viewers keep their full screen). What
 each holds: Lives the montage, the featured With×MEETS, This week and the Fes×LIVE list; Story the 活動記録 button, Continue reading and the
-活動記録 carousel ("The Story tab" below); 3D Viewer the viewer's demo (below) and the Members row; Gacha this day's gacha buttons and links to the
-simulator and the cards; SEKAI the 170 song MVs the MV player plays (`live.html?mv=<id>`), by id, with a box that finds a
+活動記録 carousel ("The Story tab" below); 3D Viewer the viewer's demo (below) and the Members row; SEKAI the 170 song MVs the MV player plays (`live.html?mv=<id>`), by id, with a box that finds a
 title in English or Japanese (katakana and hiragana alike), from `public/data/pjsk_mv_index.json`
 (`scripts/build_pjsk_mv_index.py` over each MV's `mv.json`; the 58 cut-ins play inside their parent MV and aren't listed).
 No covers: the bucket has none of the songs' jackets. Each tab's way into its viewer is the game home menu's own button:
 the lives' スクールアイドルコネクト (`launcher_1_0`) and the story's 活動記録 (`launcher_2_0`; on the beta until 2026-12-20, when the reader's menu took the tab) pictures, drawn with their glow
-spilling past the column so the button's body lines up with it, and the gacha's own launcher pictures. The character
+spilling past the column so the button's body lines up with it. The character
 viewer's way in is its demo (below), with a plain button in the game's gradient as the fallback when the demo's data
 doesn't load.
+
+**Gacha and Cards are links, not tabs** (the user, 2026-12-22: the Gacha tab, this day's gacha buttons and two links, was
+"useless"; and a Cards entry on a wide screen too). Gacha opens the simulator at its This day section
+(`gacha.html?today=1`: the gachas of this day in earlier years atop its banner list, with the game's red badge;
+docs/gacha.md, "The screen"), Cards the card view (`cards.html`). On a wide screen they follow the tabs in the header in
+the tabs' type, outside the tablist; an old `?tab=gacha` link goes to the gacha page (`location.replace`, before the
+page draws).
 
 **Where the tabs are** (the user's design, 2026-12-20: "header tabs go in the top header of the page, not as a row on the
 main body. On mobile the tabs should be on the bottom, sort of like Instagram, flush with the bottom. Don't use liquid
@@ -169,25 +175,23 @@ the page (one set of ids for the panel's `aria-labelledby`):
   footer is 160 of its 1080 units: 58 px on a 390 px phone), `ink` with the page's `line` along its top, no blur or
   translucency. Five slots: Lives · Story · MENU · Gacha · Cards. Each tab is a line icon over a 10 px Poppins label, the
   chosen one in the game's #65defc → #938aff gradient, the others the same icon as a CSS mask over `muted` (the game's
-  `_gray` twins are #9cacb4). Cards is a link to the card view (`cards.html`), not a tab, outside the tablist as MENU
-  is; it took SEKAI's slot (the user, 2026-12-21: "remove project sekai from the bottom tabs on mobile, and replace with
+  `_gray` twins are #9cacb4). Gacha and Cards are links, outside the tablist as MENU is; Cards took SEKAI's slot (the user, 2026-12-21: "remove project sekai from the bottom tabs on mobile, and replace with
   the card collection"). On the beta the 3D Viewer and SEKAI have no slot: the menu's Collection tile opens the viewer, and
   `?tab=characters` / `?tab=sekai` still open their sections on a phone, with no tab lit (on the site they open Lives). The page keeps 56 px + the safe area + 40 px clear at its foot so nothing ends under
   the bar, and `scroll-padding-bottom` keeps keyboard focus above it. The beta's feedback tab sits on the left edge at
   62 % of the height and clears the bar; dragged to its lowest (92 %) on a short phone it can reach it. The montage's
   controls are inside its frame and scroll with it.
 - **Wide** (`md` and up): the page's top header, 56 px, `ink` with a `line` foot, sticking to the top as the page scrolls:
-  the title on the left, the sections as 14 px text tabs (three on the site, five on the beta) (the chosen one in `fg` over a 2 px foot in the game's tab
+  the title on the left, the sections as 14 px text tabs (two on the site, four on the beta) and then the Gacha and Cards links (the chosen one in `fg` over a 2 px foot in the game's tab
   blue, `ui_common_tab_base_on` #7cb5fd; the others `muted`), and MENU at its right. The tagline stays in the page under it.
   At 768 px the title, the tabs and MENU fit with room to spare.
 
 The tab icons are the game's own line icons (the game has none for these sections, so they're its nearest in the style of
 its ARCHIVES screen's `ui_idolmeet_tab_icon_*`): the With×STATION tab's video camera (lives), the home menu's collection
-notebook (story), the collection screen's school-idol star (characters) and card list (Cards; the Gacha tab's until
-2026-12-21), the gacha screen's card ticket for Gacha (the game has no gacha line icon; in colour, so it's drawn as its
-shape in the gradient when chosen; the user's pick, 2026-12-21), and the MUSIC VIDEO tab's note (SEKAI), cut from their
+notebook (story), the collection screen's school-idol star (characters) and card list (Cards; Gacha's until
+2026-12-21), the gacha screen's card ticket for Gacha (the game has no gacha line icon; the user's pick, 2026-12-21), and the MUSIC VIDEO tab's note (SEKAI), cut from their
 labels by `scripts/export_home_tabs_ui.py`. The open tab is in the address
-(`?tab=lives|story|gacha`, and on the beta `characters|sekai`, replaced, not pushed, so Back leaves the page); without it, Lives, for everyone
+(`?tab=lives|story`, and on the beta `characters|sekai`, replaced, not pushed, so Back leaves the page); without it, Lives, for everyone
 (the user, 2026-12-20: not Story for someone part-way through a part). The arrow keys, Home and End move between tabs
 (WAI-ARIA tabs, automatic activation); MENU is outside the tablist (it isn't a tab). A tab picked once the page has
 scrolled past the panel's top goes back up to it. The SEKAI tab's accessible name is "Project SEKAI MVs"; the 3D Viewer tab
@@ -210,7 +214,7 @@ lines switch without moving.
   isn't archived), the grid 60 under the gacha button (1,309 units tall; without the gacha box, 60 under 活動記録):
   スクールアイドルコネクト opens the archive list (`live.html`, both kinds); 活動記録 the reader's chapter menu (`?menu=1`);
   the gacha button shows the picture the game showed at this moment in the latest earlier year (`launchersOnThisDay` in
-  `src/home/gacha.tsx`, the Gacha tab's rule: the running launcher rows' highest Id) and opens that gacha in the simulator
+  `src/gacha/onThisDay.ts`, the gacha page's This day rule: the running launcher rows' highest Id) and opens that gacha in the simulator
   (`gacha/<id>.html`); its data and picture load when MENU is first pointed at, focused or opened (not on every page
   load), the box joining once the picture has decoded (a moment after the window opens on a slow link), and without them
   the slot goes and the window closes up; a failed data fetch is tried again next time. A box that leaves the page leaves the
