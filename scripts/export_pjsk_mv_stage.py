@@ -170,7 +170,7 @@ def curve_channels(ct: dict) -> list[dict]:
                     "coefficients": [None if not c[:3].any() else [r6(x) for x in c] for c in co]})
     # the int (discrete) curves (CameraAdjustment.target, LiveMonitor.imageType, …), right after the streamed floats as
     # the bindings list them (Unity 2022 StreamedClip `discreteCurveCount`; their bindings have isIntCurve)
-    for kt, iv in UA.streamed_discrete(sc):
+    for kt, iv in UA.streamed_discrete(sc, keys):
         # the leading -FLT_MAX key dropped, as for the floats, unless it's the only one (an int held throughout)
         pairs = sorted(zip(kt.tolist(), iv.tolist()))
         pairs = [(max(t, 0.0), v) for t, v in pairs if t > -1e30] or [(0.0, pairs[-1][1])]

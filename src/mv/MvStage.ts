@@ -66,6 +66,9 @@ const SUB_NEAR = 0.01, SUB_FAR = 1000;
  * The sub camera's clear colour, where it films nothing: the SubCamera rig prefab's Camera background (clear flags 3,
  * solid colour), which SubCamera.Setup keeps as defaultBackgroundColor; the same as pjsk-hasu had.
  */
+/** the SubCamera rig at its prefab pose (identity, Unity's +z ahead: three's camera turned about y) and its Camera's FOV */
+const SUB_REST = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI);
+const SUB_REST_FOV = 30;
 const SUB_BACKGROUND = new THREE.Color().setRGB(0.729411780834198, 0.8666666746139526, 1, THREE.LinearSRGBColorSpace);
 
 export type CameraMode = "mv" | "free";
@@ -854,8 +857,10 @@ export class MvStage implements PreviewSource {
       if (!s.performer) continue;
       const key = this.states[s.position]?.key ?? this.bindings?.defaultKey[s.position] ?? trackKey(s.position, false);
       s.performer.setLight(env ? env.characterLight(parseInt(key, 10), t, key.endsWith("_insert")) : null);
-      // her floor reflection, on the stage (none on the plain floor, nor with the planar reflection the game draws instead)
-      s.performer.syncReflection(!!env && !env.planarReflection && !this.reflectionOff(key as TrackKey, t));
+      // her floor reflection, where the stage has a floor that shows it (not the plain floor, nor the planar reflection the
+      // game draws instead); the stage's fog on her, only with the stage
+      s.performer.syncReflection(!!env && env.reflectiveFloor && !this.reflectionOff(key as TrackKey, t));
+      s.performer.setFog(!!env);
     }
     if (this.effects) {
       this.effects.root.visible = !!env && this.showEffects;
@@ -1020,9 +1025,23 @@ export class MvStage implements PreviewSource {
     const entry = activeClip(track, t);
     const info = entry && this.meta!.camera.clips[entry.clip];
     if (!entry || !info) return;
-    const f = Math.round(clipTimeOf(entry, (info.frames - 1) / info.fps, t) * info.fps);
-    if (info.off?.some(([a, b]) => f >= a && f <= b)) return;
-    if (applyMvCamera(camera, track, this.cameras, t, false) === null) return;
+    // a clip whose extrapolation is None (0) lets go of the camera outside it: Timeline stops driving the SubCamera
+    // rig, which is back at its prefab pose (subCam and Camera at the identity under the root at the origin, FOV 30;
+    // docs/pjsk-mv.md "The game's camera rigs"). お気に召すまま's sub_Camera_0106 ends at 69.9 s, its main monitor shows
+    // the sub camera until 113.4 s
+    const released = (t > entry.start + entry.duration && entry.post === 0) || (t < entry.start && entry.pre === 0);
+    if (released) {
+      camera.position.set(0, 0, 0);
+      camera.quaternion.copy(SUB_REST);
+      if (camera.fov !== SUB_REST_FOV) {
+        camera.fov = SUB_REST_FOV;
+        camera.updateProjectionMatrix();
+      }
+    } else {
+      const f = Math.round(clipTimeOf(entry, (info.frames - 1) / info.fps, t) * info.fps);
+      if (info.off?.some(([a, b]) => f >= a && f <= b)) return;
+      if (applyMvCamera(camera, track, this.cameras, t, false) === null) return;
+    }
     camera.position.y += this.rigOffset("sub", t);
     const background = this.scene.background;
     const clear = this.renderer.getClearColor(new THREE.Color());

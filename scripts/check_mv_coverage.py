@@ -44,9 +44,10 @@ SHADER_GAPS = {
     "": "shader not resolved (unity_builtin_extra or an unfetched bundle): drawn opaque",
 }
 # Material keywords (m_ValidKeywords): Particle/Uber-*'s variants, the stage's
-KEYWORDS_HANDLED = {"BRIGHTNESS", "SOFT", "COLORMAP", "APPLY_FOG", "_USE_OVERLAY_FLIPBOOK", "_USE_PLANAR_REFLECTION"}
+KEYWORDS_HANDLED = {"BRIGHTNESS", "SOFT", "COLORMAP", "APPLY_FOG", "_USE_OVERLAY_FLIPBOOK"}
 KEYWORD_GAPS = {
     "CALC_DEPTH": "the particle's depth into the depth-of-field target isn't written",
+    "_USE_PLANAR_REFLECTION": "the planar floor reflection isn't drawn (the floor is opaque, the dancers' mirrored pass off)",
     "_MANY_CHARACTER": "Brightness/Monitor's _BgTex mix isn't drawn",
     "_SURFACE_TYPE_TRANSPARENT": "URP surface keyword (URP shaders are drawn plainly)",
     "_ALPHABLEND_ON": "Standard shader keyword (drawn plainly)",
@@ -78,7 +79,9 @@ POST_HANDLED = {"ChromaticAberrationTrack", "DirectionalBlurTrack", "FadeOutTrac
                 "SekaiDofTrack", "SolarizationTrack", "VignetteTrack"}
 # mv.json
 PREFAB_HANDLED, PREFAB_GAPS = {0}, {1: "sitting: posed as standing", 2: "guitar: posed as standing"}
-EXTRAPOLATION_HANDLED = {1}  # schedule.ts's clipTimeOf holds (Unity's Hold); the packaged clips all hold (2026-12-22)
+EXTRAPOLATION_HANDLED = {1}  # schedule.ts's clipTimeOf holds (Unity's Hold); the packaged dancer clips all hold (2026-12-22)
+# (the sub camera's None: MvStage.renderSubFeed puts the rig back at its prefab pose outside the clip)
+CAMERA_EXTRAPOLATION_HANDLED = {0, 1}
 
 
 def load(p: Path):
@@ -141,8 +144,13 @@ def check_mv(d: Path, t: Tally, notes: collections.Counter, note_mvs: dict):
     p = d / "stage" / "post.json"
     if p.exists():
         data = load(p)
+        orders = set()
         for tr in data.get("tracks", []):
             classify("post track", tr["class"], mv, t, POST_HANDLED)
+            if tr["class"] == "IncidentLightTrack":
+                orders.add(tr.get("paramType", 0))
+        # the player draws one incident light (MvPost): an MV driving two of the game's three at once isn't handled
+        classify("incident lights at once", len(orders), mv, t, {0, 1})
         for n in (data.get("report") or {}).get("notes", []):
             note("post", str(n))
     p = d / "mv.json"
@@ -154,9 +162,12 @@ def check_mv(d: Path, t: Tally, notes: collections.Counter, note_mvs: dict):
             for c in tr["clips"]:
                 classify("dancer clip pre/post", (c["pre"], c["post"]), mv, t,
                          lambda v: v[0] in EXTRAPOLATION_HANDLED and v[1] in EXTRAPOLATION_HANDLED)
-        for c in data.get("camera", {}).get("track", []) + data.get("camera", {}).get("subTrack", []):
-            classify("camera clip pre/post", (c["pre"], c["post"]), mv, t,
+        for c in data.get("camera", {}).get("track", []):
+            classify("main camera clip pre/post", (c["pre"], c["post"]), mv, t,
                      lambda v: v[0] in EXTRAPOLATION_HANDLED and v[1] in EXTRAPOLATION_HANDLED)
+        for c in data.get("camera", {}).get("subTrack", []):
+            classify("sub camera clip pre/post", (c["pre"], c["post"]), mv, t,
+                     lambda v: v[0] in CAMERA_EXTRAPOLATION_HANDLED and v[1] in CAMERA_EXTRAPOLATION_HANDLED)
 
 
 def main() -> None:

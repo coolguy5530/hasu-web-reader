@@ -188,9 +188,10 @@ export const FOG_GLSL = {
   vertexDecl: "uniform vec2 sekaiFogFactor;\nvarying float vSekaiFog;\n",
   vertex: "vSekaiFog = clamp(sekaiFogFactor.x - sekaiFogFactor.y * gl_Position.w, 0.0, 1.0);",
   fragmentDecl: "uniform vec4 sekaiFogColor;\nvarying float vSekaiFog;\n",
-  fragment(kind: "plain" | "scaled", rgb: string, alpha: string): string {
+  /** (`gate`: a float uniform that turns it off, the dancers' sekaiFogOn) */
+  fragment(kind: "plain" | "scaled", rgb: string, alpha: string, gate = ""): string {
     const to = kind === "plain" ? "sekaiFogColor.rgb" : `sekaiFogColor.rgb * (${alpha} * max(${rgb}.r, max(${rgb}.g, ${rgb}.b)))`;
-    return `${rgb} = mix(${rgb}, ${to}, (1.0 - vSekaiFog) * sekaiFogColor.a);`;
+    return `${rgb} = mix(${rgb}, ${to}, (1.0 - vSekaiFog) * sekaiFogColor.a${gate ? ` * ${gate}` : ""});`;
   },
 };
 
@@ -216,7 +217,7 @@ export function brightnessScale(shader: string): { intensity: boolean; half: boo
   return { intensity: true, half: true };
 }
 
-function lightKind(shader: string): "lit" | "glow" | "all" | "plain" {
+export function lightKind(shader: string): "lit" | "glow" | "all" | "plain" {
   if (/\/Stage\/LightMap/.test(shader)) return "lit";
   if (/^Sekai\/Live\/(Brightness|Default|Particle|Specular|Flare)\/|\/CameraProp\/DefaultTransparentAdd$/.test(shader)) return "glow";
   if (/\/Stage\/(Texture|ColorMap)$/.test(shader)) return "all";
@@ -542,6 +543,9 @@ export interface MvEnvironment {
    * (SekaiOpaqueReflectionRendererFeature skips them) but a mirrored camera's texture on the floor, which we don't draw yet
    */
   planarReflection: boolean;
+  /** whether the stage has a reflective floor (Stage/LightMap-Reflection, not planar): only then are the dancers' mirrored
+   * draws worth drawing (under an opaque floor the game's are hidden too) */
+  reflectiveFloor: boolean;
   /**
    * Draw for the main camera (false), the sub camera (true), or restore (null): StageObjDrawCameraSelect's nodes
    * hidden from the cameras that don't draw them now (after update)
@@ -1121,6 +1125,7 @@ export async function loadMvEnvironment(base: string, signal?: AbortSignal): Pro
     cameraAdjustment: data.cameraAdjustment ?? [],
     root,
     planarReflection,
+    reflectiveFloor: !planarReflection && Object.values(data.materials).some((m) => /\/Stage\/LightMap-Reflection$/.test(m.shader)),
     hasSubMonitors: monitors.some((m) => m.modes.has(1)),
     get wantsMainFeed() {
       // copied only for a monitor on screen: a drawn mesh in the camera's view (matrices current after drawing)

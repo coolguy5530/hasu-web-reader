@@ -126,11 +126,13 @@ def _streamed_keys(words: list[int]) -> dict[int, tuple[np.ndarray, np.ndarray]]
     return out
 
 
-def streamed_discrete(sc: dict) -> list[tuple[np.ndarray, np.ndarray]]:
+def streamed_discrete(sc: dict, keys: dict | None = None) -> list[tuple[np.ndarray, np.ndarray]]:
     """A StreamedClip's discrete (int) curves (Unity 2022: `discreteCurveCount`, curve indices after its float curves),
-    each (key times, int values): a key's last word is its int. The leading -FLT_MAX key is kept, as for the floats."""
+    each (key times, int values): a key's last word is its int. The leading -FLT_MAX key is kept, as for the floats.
+    `keys`: _streamed_keys(sc["data"]) if the caller has it already."""
     nf, nd = sc["curveCount"], sc.get("discreteCurveCount", 0)
-    keys = _streamed_keys(sc["data"]) if nd else {}
+    if keys is None:
+        keys = _streamed_keys(sc["data"]) if nd else {}
     out = []
     for k in range(nd):
         kt, co = keys.get(nf + k, (np.zeros(1), np.zeros((1, 4))))
@@ -155,12 +157,13 @@ def decode_clip(clip: dict, fps: float | None = None) -> tuple[np.ndarray, np.nd
     times = start + np.arange(n_frames) / rate
 
     n_stream, n_dense, const = sc["curveCount"], dc["m_CurveCount"], list(cc["data"])
-    discrete = streamed_discrete(sc)
+    streamed = _streamed_keys(sc["data"])
+    discrete = streamed_discrete(sc, streamed)
     n_disc = len(discrete)
     values = np.zeros((n_stream + n_disc + n_dense + len(const), n_frames))
 
     # Streamed: each key starts a cubic segment f(dt) = ((c0*dt + c1)*dt + c2)*dt + c3
-    for idx, (kt, coeffs) in _streamed_keys(sc["data"]).items():
+    for idx, (kt, coeffs) in streamed.items():
         if idx >= n_stream:
             continue
         seg = np.clip(np.searchsorted(kt, times, side="right") - 1, 0, len(kt) - 1)
