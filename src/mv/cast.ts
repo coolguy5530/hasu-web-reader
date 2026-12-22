@@ -4,7 +4,9 @@
  * URL: live.html?mv=<id>&vocal=<assetbundle>&cast=<token>.<token>… one token per position in order, each a costume code
  * from wardrobe.ts (3d_costume_3019104101 -> 319g1), empty = nobody there (pjsk-hasu's format, src/cast.ts).
  */
-import { costumeCode, costumeFromCode, type CatalogCostume, type CostumeCatalog } from "../live/wardrobe";
+// (the light modules only: the front page's Project SEKAI tab builds casts without loading three.js through the wardrobe)
+import { costumeCode, costumeFromCode } from "../live/castLetters";
+import type { CatalogCostume, CostumeCatalog } from "../live/wardrobe";
 import type { MvJson, MvVocal } from "./format";
 
 /** The Hasu members, in the site's cast order. */

@@ -60,12 +60,8 @@ export interface CostumeCatalog {
   costumes: CatalogCostume[];
 }
 
-const PREFIX = "3d_costume_";
-
-/** The character a costume belongs to: `3d_costume_<series 4><character 4><variant 2>`. */
-export function characterOf(costume: string): number {
-  return Number(costume.slice(PREFIX.length + 4, PREFIX.length + 8));
-}
+/** The character a costume belongs to (castLetters.ts, importable without the wardrobe). */
+export { characterOf } from "./castLetters";
 
 let catalogPromise: Promise<CostumeCatalog> | null = null;
 
