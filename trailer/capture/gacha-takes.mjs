@@ -21,11 +21,15 @@ async function prep(page) {
     const css = '[aria-label="Send feedback"]{display:none!important}';
     const add = () => { const s = document.createElement("style"); s.textContent = css; document.documentElement.appendChild(s); };
     if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", add); else add();
-    // forced draws: window.__force (a queue of 32-bit values for crypto.getRandomValues' one-word calls; null = random)
+    // forced draws: window.__force (a queue of 32-bit values for crypto.getRandomValues' one-word calls; null = random);
+    // with window.__forceCards, only drawCard's calls take from it (by the call stack: the dev server's code keeps its
+    // names), so a gift item draw or anything else calling it can't shift the cards (a take on 2026-12-21 lost its LR so)
     const orig = crypto.getRandomValues.bind(crypto);
     crypto.getRandomValues = (a) => {
       const q = window.__force;
-      if (q && q.length && a instanceof Uint32Array && a.length === 1) { const v = q.shift(); if (v !== null && v !== undefined) { a[0] = v; return a; } }
+      if (q && q.length && a instanceof Uint32Array && a.length === 1 && (!window.__forceCards || /drawCard/.test(new Error().stack ?? ""))) {
+        const v = q.shift(); if (v !== null && v !== undefined) { a[0] = v; return a; }
+      }
       return orig(a);
     };
   });
@@ -69,6 +73,39 @@ async function saveAudio(page, dir) {
   if (!got) { console.warn("no audio recorded"); return null; }
   writeFileSync(join(dir, "sound.webm"), Buffer.from(got.b64, "base64"));
   return got.t0 / 1000;
+}
+
+/**
+ * When the page plays what (events.json, wall-clock seconds like take.json's t0): every AudioBufferSourceNode.start with
+ * the file its buffer came from (voices, BGMs, SEs), and each <video>'s playing / ended (the UR get movies), so the
+ * trailer can put the game's own files at the moments the page played them.
+ */
+async function logPlayback(page) {
+  await page.addInitScript(() => {
+    window.__log = [];
+    const ab = new WeakMap(), buf = new WeakMap();
+    const arrayBuffer = Response.prototype.arrayBuffer;
+    Response.prototype.arrayBuffer = async function () { const b = await arrayBuffer.call(this); ab.set(b, this.url); return b; };
+    const decode = BaseAudioContext.prototype.decodeAudioData;
+    BaseAudioContext.prototype.decodeAudioData = function (data, ...rest) {
+      const url = ab.get(data);
+      const p = decode.call(this, data, ...rest);
+      p.then((b) => url && buf.set(b, url)).catch(() => {});
+      return p;
+    };
+    const start = AudioBufferSourceNode.prototype.start;
+    AudioBufferSourceNode.prototype.start = function (when = 0, offset = 0, ...rest) {
+      window.__log.push({ t: Date.now() / 1000, ev: "start", url: buf.get(this.buffer) ?? null, dur: this.buffer?.duration, when, offset,
+        now: this.context.currentTime, loop: this.loop });
+      return start.call(this, when, offset, ...rest);
+    };
+    for (const ev of ["playing", "ended"]) {
+      document.addEventListener(ev, (e) => {
+        const v = e.target;
+        if (v instanceof HTMLVideoElement) window.__log.push({ t: Date.now() / 1000, ev, src: v.currentSrc.slice(0, 80), dur: v.duration, loop: v.loop });
+      }, true);
+    }
+  });
 }
 
 /** Seed the save (and sound on) before the page's code reads it. */
@@ -131,6 +168,7 @@ const TAKES = {
     const { ctx, page } = await launch("g03", PHONE);
     await prep(page);
     await tapAudio(page);
+    await logPlayback(page);
     await seed(page, null);
     await page.goto(SITE + "gacha.html?g=1050320", { waitUntil: "domcontentloaded" });
     await sleep(8000);
@@ -138,7 +176,7 @@ const TAKES = {
     await sleep(800);
     // R from 2,200,000 and SR from 400,000 (of 10^7) in this banner's tiers: spread over each range for different cards
     const R = (k) => 2200000 + k * 830000, SR = (k) => 400000 + k * 590000;
-    await page.evaluate((q) => (window.__force = q), [R(0), null, SR(0), null, R(2), null, R(5), null, SR(1), null, R(7), null, R(3), null, SR(2), null, R(9), null, 40000, null]);
+    await page.evaluate((q) => ((window.__force = q), (window.__forceCards = true)), [R(0), SR(0), R(2), R(5), SR(1), R(7), R(3), SR(2), R(9), 40000]);
     const rec = await startRecording(page, "g03_pull_phone", PHONE_REC);
     await sleep(1200);
     await clickOn(page, page.locator('button[aria-label^="10回"]'), { ms: 500 }); rec.mark("ten"); await sleep(1300);
@@ -150,9 +188,15 @@ const TAKES = {
     // the LR's cut-in and movie play by themselves, its loop then waits too
     const info = page.locator('img[src*="image_gacha_cardinfo_"]');
     for (let i = 0; i < 10; i++) {
-      const shown = await wait(page, async () => (await info.count()) > 0 && (await info.first().isVisible()), i === 9 ? 70000 : 20000);
+      // the plate gone first (with the pull's files cached, the preloaded plates are still there when the pack opens)
+      await wait(page, async () => (await info.count()) === 0, 8000);
+      // the LR: on once its get movie's loop plays (its plate comes up far into the loop)
+      const shown = i === 9
+        ? await wait(page, async () => (await page.locator('video[loop][src^="blob:"]').count()) > 0, 70000)
+        : await wait(page, async () => (await info.count()) > 0 && (await info.first().isVisible()), 20000);
       rec.mark(shown ? `card${i + 1}` : `card${i + 1}-noinfo`);
-      await sleep(i === 9 ? 4500 : 1300);
+      // a reveal held a while (the trailer stays on them), the LR's loop a few seconds
+      await sleep(i === 9 ? 3500 : 2600);
       await page.mouse.click(215, 420);
       await wait(page, async () => (await info.count()) === 0, 8000);
       if (await page.getByRole("button", { name: /^(次へ|OK)$/ }).count()) break;
@@ -164,6 +208,7 @@ const TAKES = {
     const t1 = await rec.stop();
     const at = await saveAudio(page, rec.dir);
     writeFileSync(join(rec.dir, "sound.json"), JSON.stringify({ audioStartWall: at }));
+    writeFileSync(join(rec.dir, "events.json"), JSON.stringify(await page.evaluate(() => window.__log), null, 1));
     const hist = await page.evaluate(() => JSON.parse(localStorage.getItem("gacha:v1") || "{}").history?.[0]);
     console.log("cards:", JSON.stringify(hist?.cards?.map?.((c) => c.series ?? c)));
     await ctx.close();

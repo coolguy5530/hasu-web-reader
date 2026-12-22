@@ -2,6 +2,7 @@
 //   node render.mjs                         -> trailer161/trailer.mp4 + trailer-preview-360p.mp4 (silent)
 //   node render.mjs --props music.json      -> the same, cut to the track's beat and with the track muxed in (README.md)
 //   node render.mjs --still 450,900         -> frames as trailer161/stills/f450.png ...
+//   node render.mjs --comp GachaTrailer --captions-only   -> its captions alone (frames-captions/), for caption_check.py
 //   node render.mjs --reuse-frames          -> encode the last render's frames again, without drawing them
 //   node render.mjs --comp GachaTrailer     -> the gacha trailer, in trailer156/ (src/gacha/); --sound adds its
 //                                              in-game sound under the cuts (capture/gacha-sound.mjs) as trailer-sound.mp4
@@ -11,7 +12,7 @@
 // SIGKILL), so Remotion only draws the frames (an image sequence, videos decoded in the browser by @remotion/media) and
 // the system ffmpeg encodes them and muxes the music.
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -39,6 +40,17 @@ const propArgs = propsFile ? [`--props=${propsFile}`] : [];
 const music = propsFile ? JSON.parse(readFileSync(propsFile, "utf8")).music ?? null : null;
 
 await holdHeavyLock();
+// --captions-only: the gacha trailer's captions and overlays alone, as frames in frames-captions/, for
+// capture/caption_check.py to hold every caption of the last render against
+if (args.includes("--captions-only")) {
+  const dir = join(OUT, "frames-captions");
+  rmSync(dir, { recursive: true, force: true });
+  mkdirSync(join(OUT, "tmp"), { recursive: true });
+  const props = join(OUT, "tmp", "captions-only.json");
+  writeFileSync(props, JSON.stringify({ music, captionsOnly: true }));
+  execFileSync(bin, ["render", "src/index.ts", comp, dir, "--sequence", "--image-format=jpeg", "--jpeg-quality=95", `--props=${props}`], { cwd: here, stdio: "inherit" });
+  process.exit(0);
+}
 if (still) {
   mkdirSync(join(OUT, "stills"), { recursive: true });
   for (const fr of still.split(",")) {

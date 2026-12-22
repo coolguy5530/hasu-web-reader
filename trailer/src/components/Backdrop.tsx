@@ -4,9 +4,11 @@ import { Video } from "@remotion/media";
 import { staticFile } from "remotion";
 import { FPS } from "../beats";
 import { GRAD_FROM, GRAD_TO } from "../theme";
+import { CaptionsOnly } from "./captionsOnly";
 import { DiamondField } from "./Flourish";
 
 export function Backdrop({ src, from, blur = 14, dim = 0.55 }: { src?: string; from?: number; blur?: number; dim?: number }) {
+  if (React.useContext(CaptionsOnly)) return <div style={{ position: "absolute", inset: 0, background: "#000" }} />;
   return (
     <div style={{ position: "absolute", inset: 0, background: "#0b0e1f", overflow: "hidden" }}>
       {src && (

@@ -7,11 +7,21 @@ import { Easing, interpolate, Sequence, staticFile, useCurrentFrame } from "remo
 import { FPS } from "../beats";
 import { useBeats } from "../components/beat";
 import { camAt, type CamKey } from "../components/Clip";
+import { CaptionsOnly } from "../components/captionsOnly";
 
 export const PHONE_W = 860;
 export const PHONE_H = 1864;
 
-export function PhoneClip({ src, from, at, until, x = 960, height = 1000, keys = [], tilt = 0, enter = true }: {
+/**
+ * A movie file put over the recorded screen where the page played it: the UR / LR get movie, which the screencast
+ * caught at about 14 distinct frames a second (the file has 27 in the same stretch). start / end: seconds of the take
+ * (events.json's playing / ended), so it lands on the frame the page started it; drawn where GachaAnimation's <video>
+ * sits (the column's width, 9:16, centred).
+ */
+export type Movie = { src: string; start: number; end?: number; loop?: boolean };
+const MOVIE_H = (PHONE_W * 1920) / 1080;
+
+export function PhoneClip({ src, from, at, until, x = 960, height = 1000, keys = [], tilt = 0, enter = true, movies = [] }: {
   src: string;
   /** Seconds into the take. */
   from: number;
@@ -24,18 +34,21 @@ export function PhoneClip({ src, from, at, until, x = 960, height = 1000, keys =
   tilt?: number;
   /** Slides up into place on its first beat. */
   enter?: boolean;
+  movies?: Movie[];
 }) {
   const { f } = useBeats();
   const start = f(at);
+  if (React.useContext(CaptionsOnly)) return null;
   return (
     <Sequence from={start} durationInFrames={Math.max(1, f(until) - start)} layout="none">
-      <Phone src={src} from={from} start={start} x={x} height={height} keys={keys} tilt={tilt} enter={enter} />
+      <Phone src={src} from={from} start={start} x={x} height={height} keys={keys} tilt={tilt} enter={enter} movies={movies} dur={f(until) - start} />
     </Sequence>
   );
 }
 
-function Phone({ src, from, start, x, height, keys, tilt, enter }: {
+function Phone({ src, from, start, x, height, keys, tilt, enter, movies, dur }: {
   src: string; from: number; start: number; x: number; height: number; keys: CamKey[]; tilt: number; enter: boolean;
+  movies: Movie[]; dur: number;
 }) {
   const local = useCurrentFrame();
   const { f } = useBeats();
@@ -56,6 +69,19 @@ function Phone({ src, from, start, x, height, keys, tilt, enter }: {
       <div style={{ position: "relative", width: w, height, borderRadius: 38, overflow: "hidden", background: "#000" }}>
         <div style={{ position: "absolute", left: 0, top: 0, width: PHONE_W, height: PHONE_H, transformOrigin: "0 0", transform: `scale(${scale}) translate(${tx}px, ${ty}px) scale(${s})` }}>
           <Video disallowFallbackToOffthreadVideo src={staticFile(src)} trimBefore={Math.round(from * FPS)} muted style={{ width: PHONE_W, height: PHONE_H, display: "block" }} />
+          {movies.map((m, i) => {
+            // the frames of this stretch the movie covers (it may have started before the stretch)
+            const a = Math.round((m.start - from) * FPS);
+            const b = m.end === undefined ? dur : Math.min(dur, Math.round((m.end - from) * FPS));
+            const s0 = Math.max(0, a);
+            if (b <= s0) return null;
+            return (
+              <Sequence key={i} from={s0} durationInFrames={b - s0} layout="none">
+                <Video disallowFallbackToOffthreadVideo src={staticFile(m.src)} trimBefore={Math.max(0, -a)} loop={m.loop} muted
+                  style={{ position: "absolute", left: 0, top: (PHONE_H - MOVIE_H) / 2, width: PHONE_W, height: MOVIE_H }} />
+              </Sequence>
+            );
+          })}
         </div>
       </div>
     </div>

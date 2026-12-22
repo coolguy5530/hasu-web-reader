@@ -6,6 +6,7 @@ import { Video } from "@remotion/media";
 import { Easing, interpolate, Sequence, staticFile, useCurrentFrame } from "remotion";
 import { FPS, HEIGHT, WIDTH } from "../beats";
 import { useBeats } from "./beat";
+import { CaptionsOnly } from "./captionsOnly";
 
 export type CamKey = { b: number; x?: number; y?: number; s?: number; snap?: boolean };
 
@@ -75,6 +76,7 @@ function ClipBody({ src, from, start, keys, rate, punch, children, style }: {
 }) {
   const local = useCurrentFrame();
   const { f } = useBeats();
+  const bare = React.useContext(CaptionsOnly);
   const cam = camAt(keys, start + local, f);
   const settle = punch ? interpolate(local, [0, 7], [1.07, 1], { extrapolateRight: "clamp", easing: Easing.out(Easing.cubic) }) : 1;
   const s = cam.s * settle;
@@ -82,10 +84,10 @@ function ClipBody({ src, from, start, keys, rate, punch, children, style }: {
   const tx = WIDTH / 2 - c.x * s;
   const ty = HEIGHT / 2 - c.y * s;
   return (
-    <div style={{ position: "absolute", inset: 0, overflow: "hidden", background: "#0d1020", ...style }}>
+    <div style={{ position: "absolute", inset: 0, overflow: "hidden", background: bare ? "#000" : "#0d1020", ...style }}>
       <div style={{ position: "absolute", left: 0, top: 0, width: WIDTH, height: HEIGHT, transformOrigin: "0 0", transform: `translate(${tx}px, ${ty}px) scale(${s})` }}>
-        <Video disallowFallbackToOffthreadVideo src={src.startsWith("http") ? src : staticFile(src)} trimBefore={Math.round(from * FPS)} playbackRate={rate} muted
-          style={{ width: WIDTH, height: HEIGHT, display: "block" }} />
+        {!bare && <Video disallowFallbackToOffthreadVideo src={src.startsWith("http") ? src : staticFile(src)} trimBefore={Math.round(from * FPS)} playbackRate={rate} muted
+          style={{ width: WIDTH, height: HEIGHT, display: "block" }} />}
         <ClipStart.Provider value={start}>{children}</ClipStart.Provider>
       </div>
     </div>

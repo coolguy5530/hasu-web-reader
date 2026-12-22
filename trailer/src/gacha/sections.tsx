@@ -6,7 +6,7 @@ import { Backdrop } from "../components/Backdrop";
 import { useBeats } from "../components/beat";
 import { Clip } from "../components/Clip";
 import { Burst, CornerLabel, Diamond, Flash, Sparkles } from "../components/Flourish";
-import { Telop } from "../components/Telop";
+import { OutlinedText, Telop } from "../components/Telop";
 import { FONT, GRADIENT, INK } from "../theme";
 import { CUTS, type Cut } from "./cuts";
 import { PhoneClip } from "./PhoneClip";
@@ -29,22 +29,15 @@ function Cuts({ cuts }: { cuts: Cut[] }) {
       )}
       {cuts.map((c, i) => c.phone && (
         <PhoneClip key={`p${i}`} src={clipSrc(c)} from={c.from} at={c.at} until={c.until} keys={c.keys} x={c.phone.x} height={c.phone.height}
-          tilt={c.phone.tilt} enter={c.phone.enter ?? true} />
+          tilt={c.phone.tilt} enter={c.phone.enter ?? true} movies={c.movies} />
       ))}
     </>
   );
 }
 
-/** The trailer's name in the game's gradient, white edge, dark outline (Title.tsx's BigWord). */
+/** The trailer's name in the game's gradient, white edge, dark outline (Title.tsx's BigWord, drawn as one SVG). */
 function BigWord({ text, size = 190 }: { text: string; size?: number }) {
-  const base: React.CSSProperties = { fontFamily: FONT, fontWeight: 900, fontStyle: "italic", fontSize: size, lineHeight: 1, letterSpacing: "-0.02em", whiteSpace: "nowrap" };
-  return (
-    <div style={{ position: "relative" }}>
-      <div style={{ ...base, color: INK, WebkitTextStroke: `${size * 0.2}px ${INK}`, filter: `drop-shadow(0 14px 0 ${INK}) drop-shadow(0 20px 30px rgba(0,0,0,.5))` }}>{text}</div>
-      <div style={{ ...base, position: "absolute", inset: 0, color: "#fff", WebkitTextStroke: `${size * 0.094}px #fff` }}>{text}</div>
-      <div style={{ ...base, position: "absolute", inset: 0, backgroundImage: GRADIENT, WebkitBackgroundClip: "text", color: "transparent" }}>{text}</div>
-    </div>
-  );
+  return <OutlinedText text={text} size={size} fill="grad" italic outline={size * 0.1} edge={size * 0.094} spacing={-0.02} />;
 }
 
 // 0. Title: the site, the name stamped in, a line; over an exchange's UR movie, blurred.
@@ -53,11 +46,11 @@ export const Title: React.FC = () => {
   const { fps } = useVideoConfig();
   const { f } = useBeats();
   const k = (b: number, d = 14, s = 200) => spring({ frame: frame - f(b), fps, config: { damping: d, stiffness: s } });
-  const out = interpolate(frame, [f(9), f(10)], [0, 1], { extrapolateLeft: "clamp", extrapolateRight: "clamp", easing: Easing.in(Easing.cubic) });
+  const out = interpolate(frame, [f(7), f(8)], [0, 1], { extrapolateLeft: "clamp", extrapolateRight: "clamp", easing: Easing.in(Easing.cubic) });
   const big = k(1.5, 10, 260);
   return (
     <div style={{ position: "absolute", inset: 0 }}>
-      <div style={{ position: "absolute", inset: 0, transform: `scale(${1 + 0.04 * (frame / f(10)) + out * 0.25})` }}>
+      <div style={{ position: "absolute", inset: 0, transform: `scale(${1 + 0.04 * (frame / f(8)) + out * 0.25})` }}>
         <Backdrop src="clips/g04_exchange_desk.mp4" from={21} blur={12} dim={0.45} />
       </div>
       <div style={{ position: "absolute", left: 960, top: 500, transform: `translate(-50%, -50%) rotate(${interpolate(k(0, 18, 90), [0, 1], [-140, 0])}deg) scale(${interpolate(k(0, 18, 90), [0, 1], [0.2, 1]) * (1 + out)})`, opacity: 1 - out }}>
@@ -67,12 +60,12 @@ export const Title: React.FC = () => {
         <Diamond size={700} stroke="#65defc" strokeWidth={3} />
       </div>
       <div style={{ opacity: 1 - out, transform: `scale(${1 + out * 0.3})`, position: "absolute", inset: 0 }}>
-        <Telop text="Hasunosora Archive" at={0.5} until={10} variant="slide" y={330} size={58} band={false} tilt={0} italic={false} />
+        <Telop text="Hasunosora Archive" at={0.5} until={8} variant="slide" y={330} size={58} band={false} tilt={0} italic={false} />
         <div style={{ position: "absolute", left: 960, top: 505, transform: `translate(-50%, -50%) scale(${interpolate(big, [0, 1], [2.8, 1])}) rotate(${interpolate(big, [0, 1], [-8, -3])}deg)`,
           opacity: frame >= f(1.5) ? interpolate(frame - f(1.5), [0, 3], [0, 1], { extrapolateRight: "clamp" }) : 0 }}>
           <BigWord text="Gacha" />
         </div>
-        <Telop text="Every banner, pulled the game's way" at={4.5} until={9.6} variant="pop" y={790} size={70} />
+        <Telop text="Every banner, pulled the game's way" at={3.6} until={7.6} variant="pop" y={790} size={70} />
       </div>
       <Flash at={0} dur={8} />
       <Burst at={1.5} x={960} y={505} inner={220} outer={1100} rays={34} dur={14} />
@@ -86,24 +79,24 @@ export const Title: React.FC = () => {
 export const Top: React.FC = () => (
   <>
     <Cuts cuts={CUTS.top} />
-    <CornerLabel index="01" label="Banners" until={20} />
-    <Telop text="215 banners" at={0.4} until={9.7} variant="stamp" x={1830} y={880} align="right" size={110} fill="grad" sub="each with its own movie" />
-    <Telop text="Swipe, like in the game" at={10.5} until={15.7} variant="slide" x={110} y={540} align="left" size={84} />
-    <Telop text="Search & filters" at={16.5} until={19.7} variant="pop" x={1840} y={940} align="right" size={84} />
+    <CornerLabel index="01" label="Banners" until={16} />
+    <Telop text="215 banners" at={0.4} until={7.7} variant="stamp" x={1830} y={880} align="right" size={110} fill="grad" sub="each with its own movie" />
+    <Telop text="Swipe, like in the game" at={8.5} until={12.7} variant="slide" x={110} y={540} align="left" size={84} />
+    <Telop text="Search & filters" at={13.4} until={15.7} variant="pop" x={1840} y={940} align="right" size={84} />
   </>
 );
 
-// 2. A ten-pull on a phone: the buttons, the pack, the tear, reveals by rarity, an LR's cut-in and movie.
+// 2. A ten-pull on a phone: the buttons, the pack, the tear, three SRs' reveals held, the LR's cut-in and its whole get movie.
 export const Pull: React.FC = () => (
   <>
     <Cuts cuts={CUTS.pull} />
-    <CornerLabel index="02" label="Pull" until={34} />
+    <CornerLabel index="02" label="Pull" until={36} />
     <Telop text="Ten pulls" at={0.5} until={4.8} variant="pop" x={110} y={540} align="left" size={96} />
-    <Telop text="Tear the pack" at={5.4} until={11.8} variant="slide" x={110} y={540} align="left" size={90} />
-    <Telop text="The game's own reveals" at={12.4} until={19.8} variant="pop" x={110} y={540} align="left" size={72} />
-    <Telop text="LR!" at={20.3} until={24} variant="stamp" x={700} y={420} size={170} fill="grad" tilt={6} />
-    <Sparkles at={20.5} x={700} y={420} spread={320} count={12} />
-    <Telop text="Cut-in, movie, voice" at={24.4} until={33.7} variant="slide" x={110} y={540} align="left" size={72} />
+    <Telop text="Animations just like the game" at={5.4} until={17.8} variant="slide" x={100} y={540} align="left" size={60} />
+    <Telop text="Card by card" at={18.4} until={35.7} variant="pop" x={110} y={540} align="left" size={88} />
+    <Telop text="LR!" at={36.6} until={44} variant="stamp" x={720} y={420} size={170} fill="grad" tilt={6} />
+    <Sparkles at={36.8} x={720} y={420} spread={320} count={12} />
+    <Telop text="Its cut-in, movie and voice" at={44.4} until={62} variant="slide" x={100} y={540} align="left" size={62} />
   </>
 );
 
@@ -119,9 +112,9 @@ export const Result: React.FC = () => (
 export const Exchange: React.FC = () => (
   <>
     <Cuts cuts={CUTS.exchange} />
-    <CornerLabel index="03" label="Exchange" until={14} />
-    <Telop text="Spend your points" at={0.4} until={8.7} variant="pop" x={1840} y={900} align="right" size={88} />
-    <Telop text="Pull-count prizes" at={9.4} until={13.7} variant="slide" x={1840} y={900} align="right" size={88} />
+    <CornerLabel index="03" label="Exchange" until={12} />
+    <Telop text="Spend your points" at={0.4} until={7.7} variant="pop" x={1840} y={900} align="right" size={88} />
+    <Telop text="Pull-count prizes" at={8.4} until={11.7} variant="slide" x={1840} y={900} align="right" size={88} />
   </>
 );
 
@@ -129,8 +122,8 @@ export const Exchange: React.FC = () => (
 export const Tickets: React.FC = () => (
   <>
     <Cuts cuts={CUTS.tickets} />
-    <Telop text="Select tickets" at={0.4} until={6.7} variant="stamp" x={1840} y={880} align="right" size={100} fill="grad" sub="claimed in one tap" />
-    <Telop text="Pick the card you want" at={7.3} until={11.7} variant="pop" x={1840} y={900} align="right" size={80} />
+    <Telop text="Select tickets" at={0.4} until={4.7} variant="stamp" x={1840} y={880} align="right" size={100} fill="grad" sub="claimed in one tap" />
+    <Telop text="Pick the card you want" at={5.3} until={9.7} variant="pop" x={1840} y={900} align="right" size={80} />
   </>
 );
 
@@ -138,8 +131,8 @@ export const Tickets: React.FC = () => (
 export const Petal: React.FC = () => (
   <>
     <Cuts cuts={CUTS.petal} />
-    <Telop text="The game's menu" at={0.4} until={4.7} variant="pop" x={1840} y={900} align="right" size={84} />
-    <Telop text="Petal coin exchange" at={5.3} until={9.7} variant="slide" x={1840} y={900} align="right" size={84} />
+    <Telop text="The game's menu" at={0.4} until={2.8} variant="pop" x={1840} y={900} align="right" size={84} />
+    <Telop text="Petal coin exchange" at={3.3} until={7.7} variant="slide" x={1840} y={900} align="right" size={84} />
   </>
 );
 
@@ -147,8 +140,8 @@ export const Petal: React.FC = () => (
 export const Cards: React.FC = () => (
   <>
     <Cuts cuts={CUTS.cards} />
-    <CornerLabel index="04" label="Cards" until={10} />
-    <Telop text="Every card" at={0.4} until={9.7} variant="stamp" x={1840} y={880} align="right" size={110} fill="grad" sub="with the game's filters" />
+    <CornerLabel index="04" label="Cards" until={8} />
+    <Telop text="Every card" at={0.4} until={7.7} variant="stamp" x={1840} y={880} align="right" size={110} fill="grad" sub="with the game's filters" />
   </>
 );
 
@@ -156,10 +149,10 @@ export const Cards: React.FC = () => (
 export const Card: React.FC = () => (
   <>
     <Cuts cuts={CUTS.card} />
-    <CornerLabel index="04" label="Cards" until={18} />
-    <Telop text="Before & after training" at={0.4} until={4.7} variant="pop" x={90} y={960} align="left" size={78} />
-    <Telop text="Its movies, full screen" at={5.3} until={9.7} variant="slide" x={90} y={960} align="left" size={78} />
-    <Telop text="Levels, skills, voices" at={10.3} until={17.7} variant="pop" x={90} y={960} align="left" size={78} />
+    <CornerLabel index="04" label="Cards" until={16} />
+    <Telop text="Before & after training" at={0.4} until={3.8} variant="pop" x={90} y={960} align="left" size={78} />
+    <Telop text="Its movies, full screen" at={4.3} until={10.7} variant="slide" x={90} y={960} align="left" size={78} />
+    <Telop text="Levels, skills, voices" at={11.3} until={15.7} variant="pop" x={90} y={960} align="left" size={78} />
   </>
 );
 
