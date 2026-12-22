@@ -173,8 +173,10 @@ widens instead of growing what it has:
   column, `MembersRow wrapWide`: two unit boxes a row, wrapping, no paging) and the demo's caption and steps go under
   its picture: across the page the demo (960 × 540 too) was 1 470 px wide at 1920 px and pushed the members below the
   fold; beside them it's about 1 100.
-- **SEKAI**: jackets 5 across from 1280 px and 6 from 1536 px (about 225 px each at 1920 px; filling the row at 144 px,
-  9 across, made them too small to tell apart: the user, 2026-12-22); the list view 3 columns from 1536 px.
+- **SEKAI**: from 1280 px the jackets fill the row at 208 px or more: 6 across at 1920 px (about 225 px each), 3 at
+  1280 px, more columns rather than bigger jackets on wider screens (the jackets are 256 px). At 144 px, 9 across at
+  1920 px, they were too small to tell apart (the user, 2026-12-22: "only like 6 per row"). The list view 3 columns from
+  1536 px.
 
 Kept from before: every link (`?resume=1`, `?menu=1`, `live.html`, `live.html?live=`, `?credits=1`, GitHub, the
 Project SEKAI stamp), the entrance's rules (`shouldPlayIntro`), the counts from the data files, the tagline. New: a
@@ -195,8 +197,9 @@ title in English or Japanese (katakana and hiragana alike), from `public/data/pj
 (`scripts/build_pjsk_mv_index.py` over each MV's `mv.json`; the 58 cut-ins play inside their parent MV and aren't listed).
 No covers: the bucket has none of the songs' jackets. The game home menu's buttons, the lives' スクールアイドルコネクト
 (`launcher_1_0`) and the story's 活動記録 (`launcher_2_0`), are in MENU only (the user, 2026-12-22: not in the page as
-well); Lives has an "All 165 lives" link to the archive list beside its Fes×LIVE heading, there even when the list
-doesn't load. (Until then the Lives tab led with the スクールアイドルコネクト picture; the Story tab had 活動記録 until
+well); Lives has a "Full archive" link to the archive list (every live and stream, in 3D or not) beside its Fes×LIVE
+heading, which shows even when the list doesn't load. On a phone that link comes after With×MEETS and This week; the
+same button is in MENU, in the bar at the foot. (Until then the Lives tab led with the スクールアイドルコネクト picture; the Story tab had 活動記録 until
 2026-12-20, when the reader's menu took the tab.) The character
 viewer's way in is its demo (below), with a plain button in the game's gradient as the fallback when the demo's data
 doesn't load.

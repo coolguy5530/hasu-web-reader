@@ -21,8 +21,8 @@ import { useHomeTheme } from "./home/theme";
 
 /**
  * The site's front page: what it is, then its sections as tabs (src/home/HomeNav.tsx: in the header on a wide screen,
- * in a bar at the foot on a phone, with the game's MENU and its home menu), each with its viewer's button from the
- * game's home menu where it has one. Lives: the lives moving (hand-picked moments of the choreo viewer, rendered ahead of time:
+ * in a bar at the foot on a phone, with the game's MENU and its home menu, which alone holds the home menu's viewer
+ * buttons: the user, 2026-12-22). Lives: the lives moving (hand-picked moments of the choreo viewer, rendered ahead of time:
  * src/home/clips.tsx), the With×MEETS whose anniversary is nearest, this week in earlier years with the members'
  * birthdays (src/home/calendar.tsx), and the concerts. Story: the part left mid-way and the chapters. 3D Viewer: a demo of
  * the character viewer that opens the scene it shows (src/home/viewerDemo.tsx), and the members (src/home/members.tsx). The gacha and the card view are pages of their own, linked beside the tabs. Project SEKAI: its
@@ -76,7 +76,7 @@ function shouldPlayIntro(): boolean {
 /**
  * The entrance: the game's home wallpaper full screen, drifting in (1.4 s from when it arrives) with the title rising
  * over it at 0.5 s, then at 1.6 s it closes in on the montage's frame (1 s) and fades as it lands; the page's items rise
- * in as the wallpaper uncovers them (each intro-rise is 0.55 s, the 7th starting 0.66 s after the first).
+ * in as the wallpaper uncovers them (each intro-rise is 0.55 s, the 6th starting 0.55 s after the first).
  */
 const TITLE_AT_MS = 500;
 const SETTLE_AT_MS = 1600;
@@ -84,7 +84,7 @@ const SETTLE_MS = 1000;
 const FADE_MS = 200;
 const RISE_FROM_MS = 1900;
 const RISE_STEP_MS = 110;
-const RISES = 7;
+const RISES = 6;
 const INTRO_MS = RISE_FROM_MS + (RISES - 1) * RISE_STEP_MS + 550;
 
 export default function Home() {
@@ -250,7 +250,7 @@ export default function Home() {
   const sidebar = (
     <aside className="space-y-10 md:col-start-2 md:row-span-2 md:row-start-1 2xl:col-start-3 2xl:row-span-1">
       {featured && (
-        <section className={rise(3).className} style={rise(3).style}>
+        <section className={rise(2).className} style={rise(2).style}>
           <h2 className="mb-3 text-lg font-medium">With×MEETS</h2>
           <FeaturedStream live={featured} clip={featuredClip} label={anniversaryLabel(featured.liveStart!, today)} startLink={fromTheStart(featured.viewer!.id, cal)} />
         </section>
@@ -267,8 +267,8 @@ export default function Home() {
         today={today}
         calendarHref={__BETA__ ? `${BASE}calendar.html` : undefined}
         strip={__BETA__ && stripData ? <WeekStrip data={stripData} today={today} /> : undefined}
-        className={rise(4).className}
-        style={rise(4).style}
+        className={rise(3).className}
+        style={rise(3).style}
       />
       )}
     </aside>
@@ -381,18 +381,17 @@ export default function Home() {
 
               {/* mounted from the start, so its rise keeps the page's timing when live_index.json arrives late; the list
                   only once the concerts are in */}
-              <section className={`md:col-start-1 md:row-start-2 2xl:col-start-2 2xl:row-start-1 ${rise(5).className}`} style={rise(5).style} onPointerLeave={() => setPreview(null)}>
+              <section className={`md:col-start-1 md:row-start-2 2xl:col-start-2 2xl:row-start-1 ${rise(4).className}`} style={rise(4).style} onPointerLeave={() => setPreview(null)}>
                 {/* the way into the archive list, there even when live_index.json doesn't load (the game's
                     スクールアイドルコネクト button is in MENU only: the user, 2026-12-22) */}
                 <div className="flex items-baseline justify-between gap-3">
-                  {concerts.length > 0 && (
-                    <h2 className="flex items-baseline gap-2">
-                      <span className="text-lg font-medium">Fes×LIVE</span>
-                      <span className="text-sm text-muted">in 3D</span>
-                    </h2>
-                  )}
-                  <a href={`${BASE}live.html`} className={`ml-auto -my-2.5 shrink-0 py-2.5 text-sm ${TEXT_LINK}`}>
-                    {lives ? `All ${inViewer.length} lives` : "All lives"}
+                  <h2 className="flex items-baseline gap-2">
+                    <span className="text-lg font-medium">Fes×LIVE</span>
+                    <span className="text-sm text-muted">in 3D</span>
+                  </h2>
+                  {/* the archive list: every live and stream, in 3D or not */}
+                  <a href={`${BASE}live.html`} className={`-my-2.5 shrink-0 py-2.5 text-sm ${TEXT_LINK}`}>
+                    Full archive
                   </a>
                 </div>
                 {concerts.length > 0 && (
@@ -535,7 +534,7 @@ export default function Home() {
             </div>
           )}
         </div>
-        <footer className={`mx-5 mt-12 flex items-start gap-4 border-t border-line pt-4 text-xs leading-relaxed text-muted md:mx-0 ${rise(6).className}`} style={rise(6).style}>
+        <footer className={`mx-5 mt-12 flex items-start gap-4 border-t border-line pt-4 text-xs leading-relaxed text-muted md:mx-0 ${rise(5).className}`} style={rise(5).style}>
           <p className="max-w-5xl flex-1">
             A fan project, not affiliated with the game&apos;s makers. Everything shown comes from the game&apos;s own data, with
             English by Hasu-KO, Idol Story and Riimuda.{" "}
