@@ -2388,7 +2388,8 @@ is copied: it's a paid asset and this repo is public) and checked against Unity 
 
 A page of its own (#161, 2026-12-16) for one character outside a story or a live: pick her and an outfit, play
 one of the game's story motions, choose her expression and a story background, frame the shot, save a picture or
-copy a link. Linked from the front page's footer.
+copy a link. Linked from the front page's footer and its Members row. Tried by the beta's testers from 2026-12-17
+(#206), released to the site on 2026-12-21 (the user, ahead of its trailer).
 
 - **Look** (redone 2026-12-17 after the user found the first one "vibe coded" and asked for Cleista's fun and the
   game's own pictures): the page wears the member shown. The game's sprites (`live/ui/chara/`,
