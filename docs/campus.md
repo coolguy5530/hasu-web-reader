@@ -1,5 +1,7 @@
 # The campus walk (`campus.html`, `src/campus/`)
 
+Milestones and their status: `docs/campus-roadmap.md`.
+
 A small RPG on the game's own campus (2026-12-22, the user's idea after seeing the unofficial 蓮を散歩,
 hasunosora-campus.com): walk a member round the school at night, meet the other members, and read what the story has
 them say there. In the beta lane only (`docs/beta.md`): only the beta build makes `campus.html`; a dev server serves
