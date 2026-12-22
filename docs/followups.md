@@ -287,6 +287,10 @@ Other sessions have these. Check before starting something that overlaps.
 
 ## Story reader (`index.html`)
 
+- **Top mip levels upload during the opening** (#385) (2026-12-21; docs/story-reader.md "What ASTC costs the CPU"): with
+  ASTC sets, props and backgrounds (#369, #377), 103-ep15-part1's line 1 voice came 1 s later than with `?astc=0` (6.6 vs
+  5.6 s, CPU slowed 4×), its main thread busier and with more long tasks; 105-ep6-part5 showed no delay. Suspected: the
+  `_mip0` / `_top256` upgrades start at the gate, one texture per frame. To check: hold the props' upgrade until the voice.
 - **Memory within a part, and Safari reloads in the load reports** (after #211, 2026-12-17; docs/story-reader.md "Memory
   on phones"): a part change now frees the last part's models, but a part's own peak is its whole cast (105-ep6-part6:
   679 MB of JS, 509 MB of GPU textures in Chrome). About as much JS as GPU memory is three's decoded texture data, kept so a
