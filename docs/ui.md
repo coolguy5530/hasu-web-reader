@@ -101,6 +101,9 @@ in the fallback are redrawn; the MP4 export waits for the face (and kana's glyph
 
 ## Front page (`src/Home.tsx`)
 
+Since 2026-12-22 the sections are tabs (Lives, Story, Gacha; "Navigation" below): what follows is the one-scroll page they
+came from, and what each tab still holds.
+
 Ideas taken from K-STAGE (utau.link/karaoke), not its look: the stage turns into what the list points at (hover or
 focus a Fes×LIVE row with a clip), and small true facts are drawn as instruments (the live's setlist as a ribbon with
 the moment marked; the members on stage as their badges). Order on a phone: title, the Fes×LIVE montage, Continue
@@ -135,6 +138,210 @@ middle four sit beside the montage and the list.
 Kept from before: every link (`?resume=1`, `?menu=1`, `live.html`, `live.html?live=`, `?credits=1`, GitHub, the
 Project SEKAI stamp), the entrance's rules (`shouldPlayIntro`), the counts from the data files, the tagline. New: a
 note with a reload link when a data file fails to load (the old page stayed blank).
+
+### Navigation (`src/home/HomeNav.tsx`; the beta 2026-12-20, the site 2026-12-22)
+
+On the beta the page grew to eight sections in one scroll, the gacha near the bottom, so the user asked for tabs to find
+your way around: **Lives**, **Story**, **3D Viewer** (first "Characters"; renamed 2026-12-20), **Gacha**, and (the user's
+ask the same day) **SEKAI**, Project SEKAI's MVs, which no page linked to before. The site has had Lives, Story and Gacha
+since 2026-12-22, with the menu and light mode; 3D Viewer and SEKAI stay on the beta (`__BETA__` in `HomeNav.tsx`; their
+sections' modules are only on the beta lane, so `src/Home.tsx` looks them up with `import.meta.glob` rather than importing
+them, and This week's mini calendar the same way). They switch the page in place (the user's
+pick over tabs that link straight to the viewers) and on the front page only (the viewers keep their full screen). What
+each holds: Lives the montage, the featured With×MEETS, This week and the Fes×LIVE list; Story the 活動記録 button, Continue reading and the
+活動記録 carousel ("The Story tab" below); 3D Viewer the viewer's demo (below) and the Members row; Gacha this day's gacha buttons and links to the
+simulator and the cards; SEKAI the 170 song MVs the MV player plays (`live.html?mv=<id>`), by id, with a box that finds a
+title in English or Japanese (katakana and hiragana alike), from `public/data/pjsk_mv_index.json`
+(`scripts/build_pjsk_mv_index.py` over each MV's `mv.json`; the 58 cut-ins play inside their parent MV and aren't listed).
+No covers: the bucket has none of the songs' jackets. Each tab's way into its viewer is the game home menu's own button:
+the lives' スクールアイドルコネクト (`launcher_1_0`) and the story's 活動記録 (`launcher_2_0`; on the beta until 2026-12-20, when the reader's menu took the tab) pictures, drawn with their glow
+spilling past the column so the button's body lines up with it, and the gacha's own launcher pictures. The character
+viewer's way in is its demo (below), with a plain button in the game's gradient as the fallback when the demo's data
+doesn't load.
+
+**Where the tabs are** (the user's design, 2026-12-20: "header tabs go in the top header of the page, not as a row on the
+main body. On mobile the tabs should be on the bottom, sort of like Instagram, flush with the bottom. Don't use liquid
+glass. The middle tab button should be the game's MENU button"). A first version put them in a row under the title, in the
+page's body; it went. Which layout shows is Tailwind's `md` (768 px), read with `matchMedia` so only one set of tabs is in
+the page (one set of ids for the panel's `aria-labelledby`):
+
+- **Phone** (below `md`): a bar fixed flush with the screen's foot, 56 px plus the home indicator's safe area (the game's
+  footer is 160 of its 1080 units: 58 px on a 390 px phone), `ink` with the page's `line` along its top, no blur or
+  translucency. Five slots: Lives · Story · MENU · Gacha · Cards. Each tab is a line icon over a 10 px Poppins label, the
+  chosen one in the game's #65defc → #938aff gradient, the others the same icon as a CSS mask over `muted` (the game's
+  `_gray` twins are #9cacb4). Cards is a link to the card view (`cards.html`), not a tab, outside the tablist as MENU
+  is; it took SEKAI's slot (the user, 2026-12-21: "remove project sekai from the bottom tabs on mobile, and replace with
+  the card collection"). On the beta the 3D Viewer and SEKAI have no slot: the menu's Collection tile opens the viewer, and
+  `?tab=characters` / `?tab=sekai` still open their sections on a phone, with no tab lit (on the site they open Lives). The page keeps 56 px + the safe area + 40 px clear at its foot so nothing ends under
+  the bar, and `scroll-padding-bottom` keeps keyboard focus above it. The beta's feedback tab sits on the left edge at
+  62 % of the height and clears the bar; dragged to its lowest (92 %) on a short phone it can reach it. The montage's
+  controls are inside its frame and scroll with it.
+- **Wide** (`md` and up): the page's top header, 56 px, `ink` with a `line` foot, sticking to the top as the page scrolls:
+  the title on the left, the sections as 14 px text tabs (three on the site, five on the beta) (the chosen one in `fg` over a 2 px foot in the game's tab
+  blue, `ui_common_tab_base_on` #7cb5fd; the others `muted`), and MENU at its right. The tagline stays in the page under it.
+  At 768 px the title, the tabs and MENU fit with room to spare.
+
+The tab icons are the game's own line icons (the game has none for these sections, so they're its nearest in the style of
+its ARCHIVES screen's `ui_idolmeet_tab_icon_*`): the With×STATION tab's video camera (lives), the home menu's collection
+notebook (story), the collection screen's school-idol star (characters) and card list (Cards; the Gacha tab's until
+2026-12-21), the gacha screen's card ticket for Gacha (the game has no gacha line icon; in colour, so it's drawn as its
+shape in the gradient when chosen; the user's pick, 2026-12-21), and the MUSIC VIDEO tab's note (SEKAI), cut from their
+labels by `scripts/export_home_tabs_ui.py`. The open tab is in the address
+(`?tab=lives|story|gacha`, and on the beta `characters|sekai`, replaced, not pushed, so Back leaves the page); without it, Lives, for everyone
+(the user, 2026-12-20: not Story for someone part-way through a part). The arrow keys, Home and End move between tabs
+(WAI-ARIA tabs, automatic activation); MENU is outside the tablist (it isn't a tab). A tab picked once the page has
+scrolled past the panel's top goes back up to it. The SEKAI tab's accessible name is "Project SEKAI MVs"; the 3D Viewer tab
+keeps the id `characters` (`?tab=characters`, and its icon's file name), so links from before the rename work.
+
+**MENU** is the game's footer button (HeadFootCanvas/SafeArea/Footer's `ui_footer_menubtn`, in the client's built-in
+`data.unity3d`; prefab dump `.inspect-tmp/home-menu/prefabs.txt`): two `ui_footer_menubtn_line` sprites (100×6 units, the
+game's blue gradient, which reads on the dark bar as it is) 12 units up and 15 down, drawn at 0.4 px a unit (40 px across,
+beside the 28 px tab icons). Opening and closing play the game's FooterMenuBtn_In / _Out clips (1/3 s at 60 fps; the
+lines meet and turn ±45° into a cross and back; the clips' cubic segments are in the component, decoded on the
+`home-game-menu` branch, draft PR #95). It has `aria-expanded` and `aria-controls` (the menu); with reduced motion the
+lines switch without moving.
+
+**The menu** is the game's HomeMenu window, from the same prefab, the same on both layouts but for where it opens:
+
+- **What's in it.** The game's window (HomeMenuPanel, 964 × 1590 units) holds, from the top: スクールアイドルコネクト
+  (`launcher_1_0`, the button 882 × 218, its top 42 under the window's), 活動記録 (`launcher_2_0`, 60 under it), the gacha
+  button (57 under that), the rhythm game's widget (stamina, School Idol Stage and Show; 63 under the gacha button) and,
+  60 under the widget, the Icons grid (962 × 436 on the window's foot). The site keeps all but the widget (the rhythm game
+  isn't archived), the grid 60 under the gacha button (1,309 units tall; without the gacha box, 60 under 活動記録):
+  スクールアイドルコネクト opens the archive list (`live.html`, both kinds); 活動記録 the reader's chapter menu (`?menu=1`);
+  the gacha button shows the picture the game showed at this moment in the latest earlier year (`launchersOnThisDay` in
+  `src/home/gacha.tsx`, the Gacha tab's rule: the running launcher rows' highest Id) and opens that gacha in the simulator
+  (`gacha/<id>.html`); its data and picture load when MENU is first pointed at, focused or opened (not on every page
+  load), the box joining once the picture has decoded (a moment after the window opens on a slow link), and without them
+  the slot goes and the window closes up; a failed data fetch is tried again next time. A box that leaves the page leaves the
+  menu as it is while the next page loads (a closing tween there only started before the page changed, which looked broken:
+  the user, 2026-12-20); a page restored from the back-forward cache (`pageshow`, `persisted`) has the menu shut at once,
+  no tween, and the page's scroll freed, so Back never returns to a stuck menu. Crossing 768 px with the menu open only moves
+  the window (no second opening tween or refocus); the grid's Collection tile opens the card view (`cards.html`; the user, 2026-12-22), and on the beta switches the page to the 3D Viewer tab in place (it has no slot in the phone's bar). The launcher pictures are 978 × 314 with 48 px of glow each side,
+  the gacha's 942 × 278 with 30, centred on their 882 × 218 buttons. Pressed, a box dims to 78 % in 0.1 s and hovered to
+  96 % (ButtonCommon's pressed #c8c8c8 and highlighted #f5f5f5).
+- **スクールアイドルコネクト's badges**: `ui_homemenu_batch_feslive` (280 × 48) and `ui_homemenu_batch_withmeets` (330 × 48),
+  "本日配信", at the button's top right, 29 units over its top edge (TodayBadge's position, pivot top right). The game shows
+  one at a time (SchoolConnectBadgeChanger, on a day with a show); the archive list has both kinds, so both show, the
+  With×MEETS one at the game's place and the Fes×LIVE one 16 units to its left (the gap is ours).
+- **The gacha box's badge**, "On this day in <year>" (the year of the picture shown; the user's ask, 2026-12-20). The game
+  has no such badge and its badges are pictures with their text drawn in, so it's HTML matched to
+  `ui_homemenu_batch_feslive`: a 48-unit pill with round ends (the sprite's are a 24-unit radius), its left-to-right
+  gradient #ff7433 → #fe5055 (sampled along the sprite's rows: (253,113,54) at x 24, (255,100,69) at 140, (254,83,82) at
+  256, linear), white Poppins Medium (the game's Latin face) at 30 units, which gives the sprite's 21-unit Latin cap height
+  ("Fes×LIVE", rows 14 to 34), 18 units each side as the sprite's text sits, and the same place on its box (29 over the top
+  edge, at the right). `.inspect-tmp/home-nav/grid/badges-side-by-side.png` sets it beside the two.
+- **The Icons grid** (the user, 2026-12-20: "the Collection button seems really out of place on its own. What normally
+  goes next to it in game? Add those buttons but disable clicking on the ones whose features we don't have"). The prefab's
+  HomeMenuCommonIcons, eight 168 × 168 tiles centred 84 and 312 units under the grid's top at x −357, −119, 119 and 357:
+  Mission, PresentBox, Shop, Collection; Circle, Announce, Friend, SubMenu. A tile is a white ProceduralImage with corners
+  of 40 (UniformModifier) over a 150 × 150 shadow, black at 11.76 % with its edge falling off over 50 (a CSS box-shadow
+  here; it hardly shows on the dark window), and its icon at the sprite's own size, nudged as the prefab places it
+  (Mission +1.5, Shop +4.5, Collection +2, Circle (+1, +5), Announce (+0.5, −2.5), Friend (+0.5, +0.5)). The icons have
+  their names drawn in under them (ミッション, プレゼント, ショップ, コレクション, サークル, お知らせ, フレンド). SubMenu holds
+  four 59 × 59 white mini tiles (corners 15, each over a 3.92 % black shadow) at ±34.5 with the 72 × 72 item, sound
+  setting, setting and other icons; its own base is white at 60 % in the game (shadow 20 %), which over this window's
+  `surface` would be grey (about #a1a3a8) and then greyer than its neighbours under the disabled overlay, so it's solid
+  white like the others. Collection is the one the site has: a link to the card view, named "コレクション: every card" (on the
+  beta, to the 3D Viewer tab, "コレクション: the 3D viewer"), pressed and hovered as the boxes. The other seven are drawn as the game drew a button it hadn't opened yet
+  (ButtonStatusUnreleased): black at 40 % over the tile with a 168 × 70 band of #5e6c75 across its middle and a white
+  Noto Sans JP Medium 26 label on two lines. The game's label says 近日オープン予定 ("opening soon"); the game has closed,
+  so the band says "Not archived". They aren't links: `role="button"` with `aria-disabled`, out of the tab order, no hover
+  or press change, the default cursor; each is named, e.g. "ミッション (missions): not archived". The grid is a list.
+- **The window** is the page's own panel (`surface`, a `line` edge, a soft shadow) at the content sprite's 60-unit corners:
+  the game's (`ui_homemenu_contentwindow_kado60`) is white at 30 % over its bright 3D home; white on the dark page didn't
+  blend in (the user: "blend in with dark mode", 2026-12-20). Behind it HomeMenuBG, the game's black at 14.9 % made 60 %
+  here so the window stands off the dark page; a tap on it closes the menu (OnClickHomemenuBg), as do Escape, MENU and
+  picking a tab.
+- **Units.** On a phone, the game's canvas across the screen (1080 units, 540 px at most); the game draws the whole menu at
+  95 % about the screen's centre, which lifts the window off the bar by 48 units, its bottom on the bar as the game's sits
+  on its footer (`_panelHeight` 160 = the footer). On a wide screen, a 390 px phone's units (0.36 px: the window 347 px
+  across), its right edge on the header's content edge, 12 px under the header. Both shrink to fit a short screen (a
+  phone on its side: 844 × 390 uses the wide layout and the window fits in 310 px).
+- **Motion.** Opening (HomeMenu.PlayOpenAnimation, 0x4B2AAF4): the window starts out of sight by its own height at scale
+  (0.2, 0.8) and 10 % opacity and moves into place in 0.3 s (OutQuart; its opacity in 0.2 s), the dimming fading in over
+  0.3 s (OutCirc). Closing (PlayCloseAnimation, 0x4B2ADD4): 0.3 s InCubic, fading, narrowing to 40 % and going out of sight.
+  A close started mid-opening starts where the window is (DOTween's tweens start from the current value). On a phone it
+  rises from below the bar, which is drawn over it, growing from its bottom centre (the game's pivot); on a wide screen the
+  same tween runs upside down, dropping from under the header and growing from its top right, under MENU. DOTween's eases
+  are sampled into CSS `linear()`. Reduced motion: no tween.
+- **Focus.** Opening moves focus to the first box; Escape, a tap outside or a box that switches the tab put it back on MENU.
+  The menu is portalled to the end of the page, so Tab past its last box (or Shift+Tab before its first) goes back to MENU,
+  and from there on into the page, which closes the menu. Not `aria-modal`: MENU stays outside it and reachable. The page
+  doesn't scroll while it's open.
+
+**The Story tab** on the site is the 活動記録 carousel above (`src/home/story.tsx`), which keeps a phone's width (440 px at
+most: blown up to a wide screen its years and cards grew huge), under the game's own title bar (`ui_common_title_bg`, 9-sliced,
+活動記録 in white on its left, full width on a phone); on a wide screen the 活動記録 button (`?menu=1`) and Continue reading
+sit beside it. On the beta (2026-12-20; the user: "the story tab alone looks really ugly; design it wider like the story
+reader's menu itself, with Continue at the top above it"), which waits for the reader's story timeline (the Fes×LIVEs among
+the chapters, Up next) to come to the site: a count line ("398 parts, 102期–105期, voiced and in 3D, with the
+Fes×LIVEs where they happened"), Continue reading (the part left mid-way: its thumbnail, the chapter, the part and line;
+`?resume=1`), then the reader's chapter menu itself, `StorySelector`'s inline variant, the width of the page's column
+(edge to edge on a phone): its 活動記録 header with the segments, the years, the monthly cards with the Fes×LIVEs among
+them, the chosen chapter's synopsis and its parts on their line. One component, so the two stay one design. Each part is a
+link to the reader (`?story=<slug>`, with `&resume=1` for a part left mid-way so the reader finds its saved line by its
+text, as Continue reading's `?resume=1` does). The tab loads `story_index.json` once and hands it to the menu (one
+request, and one note if it fails). The 440 px
+活動記録 carousel (the game's phone screen, `src/home/story.tsx`, 2026-12-18) and the 活動記録 launcher button went, and so
+did the game's title bar `ui_common_title_bg` above it: with the menu's own 活動記録 header under it, it said the same
+thing twice. The menu keeps the reader's colours in the page's light mode too (it's wrapped in `data-theme="dark"`): the
+user's rule that the picker keeps its look (below), and a light copy would have been a third look of the same screen.
+Continue reading is the page's own (`surface`, `action` label, `light:` variants). Only the open
+tab's panel is mounted, so the montage's videos and the members' cards load when their tab opens. The entrance plays onto
+Lives only (its wallpaper settles into the montage).
+
+### Light mode (`src/home/theme.ts`; the beta 2026-12-20, the site 2026-12-22)
+
+The front page can be light, in the game's own light UI (its screens are white and pale grey; the dark page is ours).
+A sun / moon button switches it (44 px, `aria-pressed`, named "Light mode"): in the wide header just before MENU, and on a
+phone at the right of the title (the bar at the foot has no slot for it); the choice is kept in
+`localStorage` (`home:theme`) and dark stays the default. It's the front page only: `data-theme="light"` goes on the
+front page's `<html>`, set by an inline script in `index.html` before the first paint (so there's no dark flash; the
+same reader-link test as `src/main.tsx`, and not on `?credits=1`; the reader parameters, the storage key and the bar
+colours live once, in `src/frontPage.ts`, which `main.tsx` and `theme.ts` import and `vite.config.ts` writes into that
+script), and the toggle sets it in place. The colour tokens
+are CSS variables (`src/index.css`, rgb channels so `bg-ink/90` works) whose defaults are the dark values above, byte
+for byte, and which `[data-theme="light"]` overrides; `live.html`, the reader, the character viewer, gacha, cards and the
+calendar never get the attribute. A `light:` variant (`tailwind.config.js`) covers what the tokens can't; it's written
+`:where([data-theme="light"]) &:not(:where([data-theme="dark"], [data-theme="dark"] *))`, so it adds no specificity (it
+beats the plain utility it overrides but not `hover:` or `focus:`) and doesn't reach into a `data-theme="dark"` island.
+Selected text is the game's accent at 30 % under `#323232` (the body's amber selection is about 1.1:1 on light).
+
+| token | dark | light | the light value in the game (5.1.0 APK prefabs, `.inspect-tmp/game-buttons/notes.md`) | contrast on light `ink` |
+|---|---|---|---|---|
+| `ink` | `#0b0e14` | `#f7f8f8` | inset panels; the 活動記録 screen's `ImgBack` | |
+| `surface` | `#131a26` | `#ffffff` | popup cards; the tab bar (`ui_common_tab_base_on/off` are white) | |
+| `line` | `#232c3b` | `#e7e9ea` | lines; the tab bar's foot and separators (`ui_common_tab_base_off`, `ui_common_tab_line_gray`) | 1.2:1 (decorative) |
+| `fg` | `#edf0f5` | `#323232` | the chip labels (`GiftSortFilterPopup`, member chips) | 12.1:1 |
+| `muted` | `#98a2b3` | `#5e6c75` | body text and labels (2,500 text objects, the game's most used) | 5.1:1 |
+| `action` | `#9db8ff` | `#73a1ff` | the flat accent (titles, "on" labels, the 活動記録 months) | 2.4:1, not for text |
+
+Adjusted for contrast (WCAG AA, 4.5:1 for text): the game's slate `#9cacb4` (2.2:1) and inactive-tab `#d3d4d4` aren't
+used for text, so secondary text is the game's body colour `#5e6c75`, and primary text one step darker, the game's
+`#323232`, to keep two levels. No common blue among the game's text colours passes on white (`#73a1ff` 2.5:1 in 295 texts, `#0084ff` 3.7:1 in 2;
+tallied over the 11,159 `Text` and TextMeshPro objects of its `data.unity3d`, `.inspect-tmp/home-light/tools/text_colours.py`), so in light mode text that's `action` in the dark look takes
+`fg` (`light:text-fg`: Continue reading's label) or `muted` (the beta tab); `action` stays for
+marks, outlines and fills. The navigation (`src/home/HomeNav.tsx`) is the game's white: the wide header and the phone's
+bar are `surface` (#ffffff) on a `line` (#e7e9ea) edge, the header's chosen tab keeps its `#7cb5fd` foot, the bar's
+unchosen icons are the `_gray` twins' `#9cacb4`, and its labels are `muted`, and `fg` on the chosen tab, not the game's
+`#9cacb4` / gradient (2.3:1 and under); the chosen icon keeps the game's gradient and MENU its own gradient lines. The
+bar has no foot under the chosen tab, in either mode: the game's footer doesn't draw one. The home menu is the game's
+own again: the window white with its sprite `ui_homemenu_contentwindow_kado60` 9-sliced 80, 13 units past the panel
+each way for its soft shadow, over the game's backdrop, black at 14.9 % (the dark page keeps its `surface` panel on
+black at 60 %, the user's "blend in with dark mode"). On the white window the icon grid's white tiles stand off it by the
+game's own ButtonShadow (black at 11.76 %, as in dark), and SubMenu's tile is the game's again: its base white at 60 %
+over a 20 % shadow (`HomeMenuPanel/Icons/SubMenu` in `resources.assets`; dark keeps it solid). The "Not archived"
+overlay and band and the gacha box's "On this day" pill read on white as they are. On the site the Story tab's carousel is the game's 活動記録 screen again: the page's #f7f8f8, the band #bccffc with its white
+line and diamonds, the month lines #73a1fc, the cards' shadow black at 6 %, the years and months `fg` (the game's white and
+#73a1ff are 1.5:1 and 2.4:1 there), "Reading" the game's slate #5d6c75 with white text (`src/home/story.tsx`). The beta's
+chapter menu stays dark (the reader's own; "The Story tab" above). Image placeholders (a live without a thumbnail) are `line`, not `surface`: white vanished on the pale page. On the beta, the Members row's boxes are white with a `line` ring, fading to white rather than black,
+and DOLLCHESTRA has its own unit logo again (the white gacha one vanished on white). Kept as the game has them, below 3:1:
+the focus outline and the state marks in `#73a1ff` (2.4:1), the filled controls' white on the gradient. The pictures
+(home-menu buttons, gacha launchers with their glow, unit logos, the SEKAI stamp) and the montage's video controls are
+unchanged; the entrance stays dark, its curtain until the wallpaper arrives and its scrim under the white title
+(`data-theme="dark"` on it brings the dark tokens back). The sun / moon and MENU are one group at the wide header's right,
+so the beta's five tabs still fit at 768 px.
 
 ## Archive list (`src/live/LiveBrowser.tsx`)
 

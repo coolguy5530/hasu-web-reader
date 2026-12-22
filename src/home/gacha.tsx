@@ -10,7 +10,7 @@ import { sharePath } from "../gacha/share";
  * the game was open (2024-01-20 to its close, 2026-06-30 12:00 JST), each picture opening its gacha in the simulator.
  */
 
-interface LauncherJson {
+export interface LauncherJson {
   /** [id, image, start, end, gacha], UTC (scripts/build_gacha_catalog.py) */
   rows: [number, number, string, string, number][];
   titles: Record<string, string>;
@@ -35,26 +35,42 @@ export function sameMomentIn(years: number[], now: Date): { year: number; t: num
     .map(({ year, day }) => ({ year, t: day.getTime() + rest - JST_MS }));
 }
 
+/** The game's years, 2024-01-20 to 2026-06-30 */
+const YEARS = [2024, 2025, 2026];
+
+/** This moment in each earlier year the game was open, latest first, with the launcher it showed then. */
+export function launchersOnThisDay(data: LauncherJson, now: Date): { year: number; row: LauncherJson["rows"][number] }[] {
+  return sameMomentIn(YEARS, now)
+    .filter(({ t }) => t < now.getTime())
+    .map(({ year, t }) => ({ year, row: launcherAt(data.rows, t) }))
+    .filter((x): x is { year: number; row: LauncherJson["rows"][number] } => !!x.row)
+    .reverse();
+}
+
+let launcherJson: Promise<LauncherJson | null> | null = null;
+/** gacha_launcher.json, fetched once for the page (the Gacha tab and the home menu's gacha button share it). */
+export function loadLaunchers(): Promise<LauncherJson | null> {
+  launcherJson ??= fetch(dataUrl("gacha_launcher.json"))
+    .then((r) => (r.ok ? (r.json() as Promise<LauncherJson>) : Promise.reject(new Error(`HTTP ${r.status}`))))
+    .catch(() => {
+      // a failure isn't kept: the next call tries again
+      launcherJson = null;
+      return null;
+    });
+  return launcherJson;
+}
+
 export function GachaOnThisDay({ base, linkClass, className }: { base: string; linkClass: string; className?: string }) {
   const [data, setData] = useState<LauncherJson | null>(null);
   useEffect(() => {
     let live = true;
-    fetch(dataUrl("gacha_launcher.json"))
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d) => live && setData(d))
-      .catch(() => {});
+    void loadLaunchers().then((d) => live && setData(d));
     return () => {
       live = false;
     };
   }, []);
   const now = new Date();
-  const shown = data
-    ? sameMomentIn([2024, 2025, 2026], now)
-        .filter(({ t }) => t < now.getTime())
-        .map(({ year, t }) => ({ year, row: launcherAt(data.rows, t) }))
-        .filter((x): x is { year: number; row: LauncherJson["rows"][number] } => !!x.row)
-        .reverse()
-    : [];
+  const shown = data ? launchersOnThisDay(data, now) : [];
   return (
     <section className={className}>
       <h2 className="mb-3 text-lg font-medium">Gacha</h2>
@@ -81,14 +97,9 @@ export function GachaOnThisDay({ base, linkClass, className }: { base: string; l
           })}
         </ul>
       )}
-      <div className="flex flex-wrap gap-x-5">
-        <a href={`${base}gacha.html`} className={`inline-block py-2 text-sm ${linkClass}`}>
-          Gacha simulator
-        </a>
-        <a href={`${base}cards.html`} className={`inline-block py-2 text-sm ${linkClass}`}>
-          Every card
-        </a>
-      </div>
+      <a href={`${base}gacha.html`} className={`inline-block py-2 text-sm ${linkClass}`}>
+        Gacha simulator
+      </a>
     </section>
   );
 }

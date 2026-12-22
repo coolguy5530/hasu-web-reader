@@ -6,6 +6,7 @@ import { defineConfig, loadEnv } from "vite";
 import react from "@vitejs/plugin-react";
 import type { GachaIndex } from "./src/gacha/catalog";
 import { bannerShareText, escapeAttr, shareImageSize } from "./src/gacha/share";
+import { READER_PARAMS, THEME_BAR, THEME_KEY } from "./src/frontPage";
 
 const ROOT = fileURLToPath(new URL(".", import.meta.url));
 /** public/'s folders that ship when the assets are remote: the scenario data, and pjsk/'s redirect page for old links */
@@ -14,6 +15,19 @@ const PUBLIC_DIRS = ["data", "pjsk"];
  * beta lane's, base /) sets VITE_SITE_ORIGIN or goes without them */
 const PAGES_ORIGIN = "https://coolguy5530.github.io";
 const PAGES_BASE = "/hasu-web-reader/";
+
+/**
+ * index.html's inline light-mode script (src/home/theme.ts) gets the front page's reader parameters, storage key and bar
+ * colours from src/frontPage.ts, the same constants src/main.tsx and theme.ts import, so the three can't drift apart.
+ */
+function homeThemeScript() {
+  return {
+    name: "home-theme-script",
+    transformIndexHtml(html: string) {
+      return html.replaceAll("__HOME_THEME__", JSON.stringify({ readerParams: READER_PARAMS, key: THEME_KEY, bar: THEME_BAR }));
+    },
+  };
+}
 
 /**
  * Pages with a link preview of their own (chat apps read the tags without running the page), each the built page of
@@ -143,6 +157,7 @@ export default defineConfig(({ command, mode }) => {
     publicDir: remoteAllAssets ? false : "public",
     plugins: [
       react(),
+      homeThemeScript(),
       sharePages(basePath, assetBaseUrl, process.env.VITE_SITE_ORIGIN ?? fileEnv.VITE_SITE_ORIGIN),
       {
         // The local store keeps the bucket's encoded objects as stored where gcloud didn't decompress them (gzip:

@@ -2,7 +2,7 @@ import defaultTheme from "tailwindcss/defaultTheme";
 
 /** @type {import('tailwindcss').Config} */
 export default {
-  content: ["./index.html", "./src/**/*.{js,ts,jsx,tsx}"],
+  content: ["./*.html", "./src/**/*.{js,ts,jsx,tsx}"],
   darkMode: "class",
   theme: {
     // phones from 375 px up, roomier than a 320 px one; first, so its rules come before sm/md/lg in the CSS (an extended
@@ -52,6 +52,11 @@ export default {
           "0%": { transform: "translateY(28px)", opacity: "0" },
           "100%": { transform: "translateY(0)", opacity: "1" },
         },
+        // the character viewer's motion thumbnails: a strip of frames slid one frame a step (steps(--frames), its
+        // duration the motion's own, --loop; both set inline)
+        "motion-strip": {
+          "100%": { transform: "translateX(-100%)" },
+        },
       },
       animation: {
         "seek-pop": "seek-pop 0.15s ease-out",
@@ -59,23 +64,44 @@ export default {
         "look-swipe": "look-swipe 1.8s ease-in-out infinite",
         "hint-fade": "hint-fade 2.5s ease-in-out forwards",
         "intro-rise": "intro-rise 0.55s cubic-bezier(0.16, 1, 0.3, 1) backwards",
+        "motion-strip": "motion-strip var(--loop, 2s) steps(var(--frames, 8)) infinite",
       },
       // the site's colours (docs/ui.md): the page, raised surfaces (menus, dialogs), dividers, text, secondary text,
-      // and the one colour for actions and selection
+      // and the one colour for actions and selection. CSS variables (rgb channels, so `bg-ink/90` still works), set in
+      // src/index.css: today's dark values by default, and the front page's light ones under [data-theme="light"]
+      // (src/home/theme.ts; docs/ui.md "Light mode")
       colors: {
-        ink: "#0b0e14",
-        surface: "#131a26",
-        line: "#232c3b",
-        fg: "#edf0f5",
-        muted: "#98a2b3",
+        ink: "rgb(var(--c-ink) / <alpha-value>)",
+        surface: "rgb(var(--c-surface) / <alpha-value>)",
+        line: "rgb(var(--c-line) / <alpha-value>)",
+        fg: "rgb(var(--c-fg) / <alpha-value>)",
+        muted: "rgb(var(--c-muted) / <alpha-value>)",
         // the one accent across the site for text, outlines and selection (the user, 2026-12-17); the reader's periwinkle
         // from the start: no UI object in the game's 5.1.0 data.unity3d uses it (its flat accent is #73a1ff, docs/ui.md)
-        action: "#9db8ff",
+        action: "rgb(var(--c-action) / <alpha-value>)",
+        // the game's own buttons (its 5.1.0 UI, read from the APK's prefabs and sprites, 2026-12-18), which the
+        // character viewer's controls take: the accent (selected pills and labels, ui_common_btn_blue_on), the tab
+        // underline (ui_common_tab_base_on), the pale fill (ui_common_btn_blue_off), the settings toggle's dark
+        // (quality_setting_tab_on), its strip, and the gradient's two ends (bgImage game-grad)
+        game: {
+          accent: "#73a1ff",
+          tab: "#7cb5fd",
+          pale: "#f0f8ff",
+          slate: "#5d6c75",
+          strip: "#f7f8f8",
+          from: "#65defc",
+          to: "#938aff",
+          // the 活動記録 screen's year band (ActivityRecordYearScroll's Image) and the unchosen tab icons' grey (the
+          // ui_idolmeet_tab_icon_*_gray twins), for the front page's light mode
+          band: "#bccffc",
+          gray: "#9cacb4",
+        },
       },
       // the game's own fill for buttons, toggles and bars: 230 of the 395 GradientColors in its UI (data.unity3d, 5.1.0) run
-      // left #65defc to right #938aff, with white text on them (docs/ui.md)
+      // left #65defc to right #938aff, with white text on them (docs/ui.md); game-grad is the character viewer's name for it
       backgroundImage: {
         "action-gradient": "linear-gradient(to right, #65defc, #938aff)",
+        "game-grad": "linear-gradient(90deg, #65defc, #938aff)",
       },
       fontFamily: {
         // Poppins: the game's Latin face (its UI TMP fonts are Poppins-Regular/Medium/Light; Japanese is Noto Sans JP Medium,
@@ -89,5 +115,12 @@ export default {
       },
     },
   },
-  plugins: [],
+  plugins: [
+    // `light:`: the front page's light mode (data-theme="light" on its <html>, src/home/theme.ts), for what the colour
+    // tokens alone can't carry (a game colour that fails contrast as text, a picture made for the dark page). Not inside a
+    // data-theme="dark" island (the entrance), and in :where() so it adds no specificity: it beats the plain utility it
+    // overrides (it comes after it) but not hover:, focus: and the like (one pseudo-class more)
+    ({ addVariant }) =>
+      addVariant("light", ':where([data-theme="light"]) &:not(:where([data-theme="dark"], [data-theme="dark"] *))'),
+  ],
 };

@@ -1,0 +1,131 @@
+#!/usr/bin/env python3
+"""Export the game's icons and home-menu sprites for the front page's navigation (src/home/HomeNav.tsx).
+
+They are built into the client, not in the asset bundles: the APK's data.unity3d (resources.assets and the scenes'
+sharedassets). Each sprite is written at its full sprite rect.
+
+The icons are the game's own line icons in its #65defc -> #938aff gradient, one per tab, in the style of its ARCHIVES
+screen's tabs (ui_idolmeet_tab_icon_*), which has none for these sections:
+- lives: the With×STATION tab's video camera (ui_idolmeet_tab_icon_withstation, its label cut off),
+- story: the home menu's collection notebook (ui_homemenu_collection, its label cut off),
+- characters: the collection screen's school idol star (ui_collection_icon_schoolidol),
+- gacha: the gacha screen's card ticket (ui_gacha_main_money_card_icon; the game has no gacha line icon, so the bar
+  draws it as a silhouette in the gradient, the user's pick on 2026-12-21),
+- cards (the phone bar's link to the card collection, cards.html): the collection screen's card list
+  (ui_collection_icon_cardlist, カード一覧; the Gacha tab's until 2026-12-21),
+- sekai (Project SEKAI's MVs): the MUSIC VIDEO tab's note (ui_idolmeet_tab_icon_musicvideo, its label cut off).
+An icon with a label under it is cut to its top band: the rows down to the first fully transparent row. And the
+screens' title bar, ui_common_title_bg (1080 x 100, its diamonds in the right 200, which the game 9-slices), for the
+Story tab's heading.
+
+The home menu (HeadFootCanvas's Footer/HomeMenu, src/home/HomeNav.tsx), at full size:
+- ui_footer_menubtn_line: the MENU button's two lines (100 x 6),
+- ui_homemenu_contentwindow_kado60: the menu's window (164 x 164, 9-sliced 80 all round),
+- ui_homemenu_batch_feslive / ui_homemenu_batch_withmeets: スクールアイドルコネクト's badges (280 x 48, 330 x 48),
+- the eight icon tiles' icons (Icons): ui_homemenu_{missionicon,presenticon,shopicon,collection,circleicon,
+  announceicon,friendicon} (their names drawn in under them) and SubMenu's four 72 x 72
+  ui_homemenu_{itemicon,soundsettingicon,settingicon,etcicon}_mini.
+
+Writes <out>/<name>.png; upload them to the bucket's live/ui/home/ (docs/asset-server.md).
+
+Usage:
+  uv run python -I scripts/export_home_tabs_ui.py .inspect-tmp/llll-alfa/dl/L4-5.1.0-localify-patched.apk
+"""
+
+from __future__ import annotations
+
+import argparse
+import io
+import zipfile
+from pathlib import Path
+
+import UnityPy
+from PIL import Image
+
+# the shared local store (the main checkout's public/assets, CLAUDE.md "Workflow"), also from a worktree
+DEFAULT_OUT = Path.home() / "github" / "hasu-web-reader" / "public" / "assets" / "live" / "ui" / "home"
+# sprite -> (file name, cut the label off)
+SPRITES = {
+    "ui_idolmeet_tab_icon_withstation": ("tab_icon_lives", True),
+    "ui_homemenu_collection": ("tab_icon_story", True),
+    "ui_collection_icon_schoolidol": ("tab_icon_characters", False),
+    "ui_collection_icon_cardlist": ("tab_icon_cards", False),
+    "ui_gacha_main_money_card_icon": ("tab_icon_gacha", False),
+    "ui_idolmeet_tab_icon_musicvideo": ("tab_icon_sekai", True),
+    # the screens' title bar (SceneTitle on 活動記録, level24), the Story row's heading (src/home/story.tsx)
+    "ui_common_title_bg": ("ui_common_title_bg", False),
+    # the home menu (HomeMenu on HeadFootCanvas), the front page's MENU and its window (src/home/HomeNav.tsx)
+    "ui_footer_menubtn_line": ("ui_footer_menubtn_line", False),
+    "ui_homemenu_contentwindow_kado60": ("ui_homemenu_contentwindow_kado60", False),
+    "ui_homemenu_batch_feslive": ("ui_homemenu_batch_feslive", False),
+    "ui_homemenu_batch_withmeets": ("ui_homemenu_batch_withmeets", False),
+    # the window's eight icon tiles (Icons: Mission ... SubMenu), each icon at its own size
+    "ui_homemenu_missionicon": ("ui_homemenu_missionicon", False),
+    "ui_homemenu_presenticon": ("ui_homemenu_presenticon", False),
+    "ui_homemenu_shopicon": ("ui_homemenu_shopicon", False),
+    "ui_homemenu_collection": ("ui_homemenu_collection", False),
+    "ui_homemenu_circleicon": ("ui_homemenu_circleicon", False),
+    "ui_homemenu_announceicon": ("ui_homemenu_announceicon", False),
+    "ui_homemenu_friendicon": ("ui_homemenu_friendicon", False),
+    "ui_homemenu_itemicon_mini": ("ui_homemenu_itemicon_mini", False),
+    "ui_homemenu_soundsettingicon_mini": ("ui_homemenu_soundsettingicon_mini", False),
+    "ui_homemenu_settingicon_mini": ("ui_homemenu_settingicon_mini", False),
+    "ui_homemenu_etcicon_mini": ("ui_homemenu_etcicon_mini", False),
+}
+
+
+def top_band(img: Image.Image) -> Image.Image:
+    """The icon over a label: the rows from the top down to the first fully transparent row after some ink."""
+    alpha = img.getchannel("A")
+    w, h = img.size
+    inked = False
+    for y in range(h):
+        row = alpha.crop((0, y, w, y + 1)).getextrema()[1]
+        if row > 0:
+            inked = True
+        elif inked:
+            band = img.crop((0, 0, w, y))
+            return band.crop(band.getbbox())
+    return img.crop(img.getbbox())
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("apk", type=Path, help="the client APK, or its assets/bin/Data/data.unity3d")
+    ap.add_argument("--out", type=Path, default=DEFAULT_OUT)
+    args = ap.parse_args()
+    if args.apk.suffix == ".apk":
+        with zipfile.ZipFile(args.apk) as z:
+            env = UnityPy.load(z.read("assets/bin/Data/data.unity3d"))
+    else:
+        env = UnityPy.load(str(args.apk))
+    args.out.mkdir(parents=True, exist_ok=True)
+    found = set()
+    for obj in env.objects:
+        if obj.type.name != "Sprite" or obj.peek_name() not in SPRITES or obj.peek_name() in found:
+            continue
+        sprite = obj.read()
+        name, cut = SPRITES[sprite.m_Name]
+        img = sprite.image.convert("RGBA")
+        # pad a tightly packed sprite back to its rect (textureRectOffset is from the rect's bottom left)
+        w, h = round(sprite.m_Rect.width), round(sprite.m_Rect.height)
+        if img.size != (w, h):
+            off = sprite.m_RD.textureRectOffset
+            full = Image.new("RGBA", (w, h))
+            full.paste(img, (round(off.x), h - img.height - round(off.y)))
+            img = full
+        if cut:
+            img = top_band(img)
+        buf = io.BytesIO()
+        img.save(buf, "PNG", optimize=True)
+        (args.out / f"{name}.png").write_bytes(buf.getvalue())
+        b = sprite.m_Border
+        print(f"{name}.png {img.width}x{img.height}, border L{b.x:g} B{b.y:g} R{b.z:g} T{b.w:g}, {len(buf.getvalue())} bytes")
+        found.add(sprite.m_Name)
+    missing = set(SPRITES) - found
+    if missing:
+        raise SystemExit(f"not found: {', '.join(sorted(missing))}")
+
+
+if __name__ == "__main__":
+    main()

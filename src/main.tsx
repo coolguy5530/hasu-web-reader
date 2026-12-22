@@ -5,6 +5,7 @@ import "./index.css";
 import { installRemoteAssets } from "./remoteAssets";
 import { startLoadReport } from "./loadReport";
 import { betaEarly } from "./beta/early";
+import { READER_PARAMS } from "./frontPage";
 
 // the beta build only (docs/beta.md): its error log and readable 3D views first, then the feedback button
 if (__BETA__) {
@@ -18,7 +19,7 @@ installRemoteAssets(true); // (and keep the story's files: assetCache.ts)
 const Home = lazy(() => import("./Home"));
 const CreditsPage = lazy(() => import("./CreditsPage"));
 const params = new URLSearchParams(window.location.search);
-const reader = ["story", "script", "line", "menu", "resume", "cast"].some((k) => params.has(k));
+const reader = READER_PARAMS.some((k) => params.has(k));
 if (reader) startLoadReport("story", params.get("story") ?? params.get("script"));
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
