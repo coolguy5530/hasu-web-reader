@@ -23,6 +23,8 @@ import { launchersOnThisDay, loadLaunchers } from "./gacha";
 
 const BASE = import.meta.env.BASE_URL;
 const UI = "/assets/live/ui/home";
+/** a plain click (no modifier, the main button): one that can be handled in place; others open the link as the browser does */
+const plain = (e: React.MouseEvent) => !(e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0);
 const ALL_TABS = [
   { id: "lives", label: "Lives" },
   { id: "story", label: "Story" },
@@ -620,17 +622,25 @@ function CollectionScreen({ wide, onClose, onMember }: { wide: boolean; onClose:
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     ref.current?.querySelector<HTMLElement>("a")?.focus({ preventScroll: true });
-    const onKey = (e: globalThis.KeyboardEvent) => e.key === "Escape" && onClose();
+    // Escape closes it only while it's the top dialog (not under the beta's feedback form, its own root)
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      if (e.key !== "Escape" || e.isComposing) return;
+      const dialogs = document.querySelectorAll('[role="dialog"]');
+      if (dialogs[dialogs.length - 1] !== ref.current?.closest('[role="dialog"]')) return;
+      onClose();
+    };
     document.addEventListener("keydown", onKey);
+    // the page under it doesn't scroll, and keeps the scrollbar's room so it doesn't shift sideways (as GameMenu does)
     const html = document.documentElement;
-    const { overflow } = html.style;
+    const { overflow, scrollbarGutter } = html.style;
     html.style.overflow = "hidden";
+    html.style.scrollbarGutter = "stable";
     return () => {
       document.removeEventListener("keydown", onKey);
       html.style.overflow = overflow;
+      html.style.scrollbarGutter = scrollbarGutter;
     };
   }, [onClose]);
-  const plain = (e: React.MouseEvent) => !(e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0);
   // the units: the game's 1080-unit canvas across the phone (540 px at most), or a 390 px phone's on a wide screen
   const unit = wide ? `${WIDE_U}px` : "calc(min(100vw, 540px) / 1080)";
   return createPortal(
@@ -639,7 +649,7 @@ function CollectionScreen({ wide, onClose, onMember }: { wide: boolean; onClose:
       aria-modal="true"
       aria-label="コレクション"
       className="fixed inset-0 z-40"
-      style={{ "--u": unit, top: wide ? HEADER_PX : 0 } as CSSProperties}
+      style={{ "--u": unit } as CSSProperties}
       onKeyDown={(e) => {
         // keep Tab inside the screen
         if (e.key !== "Tab") return;
@@ -652,12 +662,13 @@ function CollectionScreen({ wide, onClose, onMember }: { wide: boolean; onClose:
         }
       }}
     >
-      {/* a wide screen dims the page round the column; a tap there closes it, as 戻る does */}
-      {wide && <div aria-hidden className="absolute inset-0 bg-black/60 light:bg-black/[0.149]" onClick={onClose} />}
+      {/* a wide screen dims the page, its header too (the screen is modal), round the column; a tap there closes it, as
+          戻る does */}
+      {wide && <div aria-hidden className="absolute inset-0 touch-none bg-black/60 light:bg-black/[0.149]" onClick={onClose} />}
       <div
         ref={ref}
-        className={`absolute flex flex-col bg-white ${wide ? "inset-y-0 shadow-[0_8px_32px_rgba(0,0,0,0.5)]" : "inset-0"}`}
-        style={wide ? { width: u(1080), left: `calc(50% - ${u(540)})` } : { width: "100%" }}
+        className={`absolute flex flex-col bg-white ${wide ? "bottom-0 shadow-[0_8px_32px_rgba(0,0,0,0.5)]" : "inset-0"}`}
+        style={wide ? { top: HEADER_PX, width: u(1080), left: `calc(50% - ${u(540)})` } : { width: "100%" }}
       >
         {/* SceneTitle */}
         <div className="relative shrink-0" style={{ height: u(TITLE_H), borderStyle: "solid", borderWidth: `0 ${u(200)} 0 0`, borderImage: `url("${assetUrl(`${UI}/ui_common_title_bg.png`)}") 0 200 0 0 fill / 0 ${u(200)} 0 0` }}>
@@ -666,15 +677,18 @@ function CollectionScreen({ wide, onClose, onMember }: { wide: boolean; onClose:
           </h2>
         </div>
         {/* View: the cells, 20 in from each side; it scrolls where the screen is short */}
-        <ul className="min-h-0 flex-1 overflow-y-auto" style={{ padding: `0 ${u(20)}` }}>
+        <ul className="min-h-0 flex-1 overflow-y-auto overscroll-contain" style={{ padding: `0 ${u(20)}` }}>
           {COLLECTION_CELLS.map((c) => {
+            // (the cell's children are placed from inside its 36-unit sliced border: B = that border, taken off the game's
+            // offsets from the cell's edge)
+            const B = 36;
             const face = (
               <>
-                <img src={assetUrl(`${UI}/ui_collection_icon_${c.icon}.png`)} alt="" className="absolute max-w-none" style={{ left: u(67), top: `calc(50% - ${u(28)})`, width: u(56), height: u(56) }} />
-                <span className="absolute flex items-center truncate font-jp font-medium text-[#5e6d75]" style={{ left: u(180), right: 0, top: `calc(50% - ${u(23 + 27)})`, height: u(54), fontSize: u(36) }}>
+                <img src={assetUrl(`${UI}/ui_collection_icon_${c.icon}.png`)} alt="" className="absolute max-w-none" style={{ left: u(67 - B), top: `calc(50% - ${u(28)})`, width: u(56), height: u(56) }} />
+                <span className="absolute flex items-center truncate font-jp font-medium text-[#5e6d75]" style={{ left: u(180 - B), right: u(-B), top: `calc(50% - ${u(23 + 27)})`, height: u(54), fontSize: u(36) }}>
                   {c.ja}
                 </span>
-                <span className="absolute flex items-center truncate font-poppins font-medium text-[#73a1ff]" style={{ left: u(182), right: 0, top: `calc(50% + ${u(27 - 19)})`, height: u(38), fontSize: u(26) }}>
+                <span className="absolute flex items-center truncate font-poppins font-medium text-[#73a1ff]" style={{ left: u(182 - B), right: u(-B), top: `calc(50% + ${u(27 - 19)})`, height: u(38), fontSize: u(26) }}>
                   {c.en}
                 </span>
               </>
@@ -696,18 +710,18 @@ function CollectionScreen({ wide, onClose, onMember }: { wide: boolean; onClose:
                     style={cell}
                   >
                     {face}
-                    <img src={assetUrl(`${UI}/ui_collection_arrow.png`)} alt="" className="absolute max-w-none" style={{ right: u(44), top: `calc(50% - ${u(18)})`, width: u(24), height: u(36) }} />
+                    <img src={assetUrl(`${UI}/ui_collection_arrow.png`)} alt="" className="absolute max-w-none" style={{ right: u(44 - B), top: `calc(50% - ${u(18)})`, width: u(24), height: u(36) }} />
                   </a>
                 ) : (
                   <div role="button" aria-disabled="true" aria-label={`${c.ja} (${c.en}): not archived`} className="relative cursor-default" style={cell}>
                     {face}
                     {/* PanelMaintenance: the black base over the cell, 12 in, and its band */}
-                    <span aria-hidden className="absolute" style={{ inset: u(12 - 36), ...sliced("ui_common_base_black", 24) }} />
+                    <span aria-hidden className="absolute" style={{ inset: u(12 - B), ...sliced("ui_common_base_black", 24) }} />
                     <span
                       aria-hidden
                       className="absolute flex items-center justify-center font-jp font-medium text-white"
                       style={{
-                        right: u(30 - 36),
+                        right: u(30 - B),
                         top: `calc(50% - ${u(20)})`,
                         width: u(340),
                         height: u(40),
@@ -993,7 +1007,6 @@ export function GameMenu({
     : `min(calc(min(100vw, 540px) / 1080), calc((100dvh - ${BAR_PX + 24}px - env(safe-area-inset-bottom)) / ${panelH}))`;
   // a box's link leaves the menu as it is while the next page loads (see the pageshow effect); the Collection tile closes it
   // and opens the コレクション screen; a new-tab click leaves it open
-  const plain = (e: React.MouseEvent) => !(e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0);
 
   return createPortal(
     // not aria-modal: MENU, which closes it, stays outside and reachable
@@ -1142,6 +1155,13 @@ export function useGameMenu(wide: boolean, onTab: (t: HomeTab) => void) {
   const closeCollection = useCallback(() => {
     setCollection(false);
     buttonRef.current?.focus({ preventScroll: true });
+  }, []);
+  // a page restored from the back-forward cache (Back from カード) comes back without the screen, its scroll freed by
+  // the screen's own cleanup, as the menu does (GameMenu's pageshow)
+  useEffect(() => {
+    const shut = (e: PageTransitionEvent) => e.persisted && setCollection(false);
+    window.addEventListener("pageshow", shut);
+    return () => window.removeEventListener("pageshow", shut);
   }, []);
   const menu = (
     <>
