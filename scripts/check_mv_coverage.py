@@ -31,11 +31,10 @@ SHADERS_HANDLED = re.compile(r"^Sekai/Live/(Stage/(LightMap|LightMap-Cutout|Ligh
                              r"|RimDark-Add|RimDark-Transparent|SphereMap|Transparent)|Default/(Add|ColorMap-Add|ColorMap-Add-Smoke"
                              r"|ColorMap-Smoke|Soft-Transparent|Texture|Transparent)|Flare/ColorMap-Add|Particle/(ColorMap-Transparent"
                              r"|Mesh/Brightness/Add|Mesh/Texture|Uber-Brightness|Uber-Opaque|Uber-Transparent)|CameraProp/(Default"
-                             r"|DefaultTransparentAdd|Transparent|TransparentPure)|Character/Toon)$")
+                             r"|DefaultTransparentAdd|Transparent|TransparentPure)|Character/Toon|Specular/Transparent)$|^Sekai/Particles/(Additive|Additive\+AlphaBlend|AlphaBlended)$"
+                             r"|^Universal Render Pipeline/Lit$")
 SHADER_GAPS = {
-    "Sekai/Live/Specular/Transparent": "the specular term isn't drawn",
     "Sekai/Live/Default/ColorMap-Mask-Distortion": "drawn texture-only (the distortion buffer isn't)",
-    "Universal Render Pipeline/Lit": "_BaseMap / _BaseColor not read",
     "Universal Render Pipeline/Particles/Unlit": "drawn as Particles/Unlit",
     "Sandbox/Standard": "drawn texture-only", "Standard": "drawn texture-only", "Particles/Standard Unlit": "drawn texture-only",
     "Mobile/Particles/Multiply": "drawn texture-only", "Unlit/Texture": "drawn texture-only",
