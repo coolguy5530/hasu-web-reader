@@ -166,6 +166,8 @@ choreo viewer, `live.html`), the way the game showed them, and look at the cast 
 - `docs/card-viewer.md`: the card pages (`cards.html`, `card/<series>.html`): stats by the game's level formula, both
   skill sets, voices, link previews, kachagain's English skill text.
 - `docs/monitoring.md`: the private `hasu-admin` site and Cloud Monitoring alerts.
+- `docs/campus.md`: the campus walk (beta): stage 38 as a walkable campus at night, the gaits looped from story
+  motions, the members met and their story lines by place.
 - `docs/beta.md`: the beta lane: the `beta` branch, the `hasu-beta` service and its sign-in, testers, the feedback
   button and reports, deploying, trying it locally.
 - `docs/ui.md`: the site's look (colour tokens, what was wrong with the old one, the front page's layout and why).

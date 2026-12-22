@@ -164,6 +164,8 @@ chapter menu (the site keeps the 活動記録 carousel until the reader's story 
 modules aren't on `main`, so `src/Home.tsx` finds them with `import.meta.glob` (`BETA_PARTS`) and a `main` build has none;
 merging `main` back into `beta` keeps `beta`'s Story tab in `src/Home.tsx` and its `src/home/story.tsx`.
 
+**The campus walk** (`agents/campus-walk`, `docs/campus.md`) went in on 2026-12-22: `campus.html`, made by the beta build
+only, not linked from any page yet (paste `campus.html` into the Testers tab's box).
 **Stage 30's screen movies** (#141) went in on 2026-12-20, from `main`: the play-off arena's circle and stairs rebuilt from
 the broadcast (`fes-20250126-2`: KEY of Like 303 s, ジョーショーキリュー 597 s, バアドケージ 916 s, the MC 1481 s;
 `fes-20250126`: AURORA FLOWER 954 s). The code is on `main` behind `__BETA__` (`venueAt` in `venueScreens.ts`), so the

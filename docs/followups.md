@@ -342,6 +342,20 @@ Other sessions have these. Check before starting something that overlaps.
   link. On `agents/p2-161` with the viewer, so it reaches `main` with it. Her name under the card opens a menu of her
   outfits since 2026-12-21 (`src/home/memberOutfits.tsx`). Not done: opening her in a particular motion from there.
 
+## Campus walk (`campus.html`, beta; `docs/campus.md`)
+
+- **Members make the story's motion on each line, and its expression** (#406) (2026-12-22): the motions are in
+  `npcs.json`, not played; the story's EmotionData expressions aren't mapped onto the live face rig.
+- **More places, a term picker, time of day** (#407) (2026-12-22, phase 2): doors into the story's own sets, the
+  With×MEETS rooms, 102nd–105th rosters, day/evening/night/snow set versions. Door table **(ask)**.
+- **A living campus** (#408) (2026-12-22, phase 3): members walking between spots on a navmesh on a day's schedule, two
+  who meet playing a story exchange. Schedule **(ask)**.
+- **Performances on the campus** (#409) (2026-12-22, phase 4): The Buds in place on stage 38, With×MEETS streams in
+  their rooms; other recordings on campus spots **(ask)** per case.
+- **The Buds' crowd on the gate road** (#410) (2026-12-22): dark where the crowd stood; draw it or keep you out
+  **(ask)**.
+- **Driving** (#411) (2026-12-22, scoped only): no drivable vehicle in the dump; a model from outside the game **(ask)**.
+
 ## Story reader (`index.html`)
 
 - **Top mip levels upload during the opening** (#385) (2026-12-21; docs/story-reader.md "What ASTC costs the CPU"): with

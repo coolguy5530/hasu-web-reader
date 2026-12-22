@@ -57,13 +57,13 @@ export function Dialogue({ data, npc, talk, onClose }: { data: CampusData; npc: 
               href={readerLink(data, talk)}
               target="_blank"
               rel="noopener"
-              className="rounded-full bg-game-grad px-4 py-1.5 text-white shadow"
+              className="inline-flex min-h-11 items-center rounded-full bg-game-grad px-5 text-white shadow"
               onClick={(e) => e.stopPropagation()}
               title={part?.[1]}
             >
               Read this scene
             </a>
-            <button className="rounded-full bg-white px-4 py-1.5 text-ink shadow" onClick={(e) => (e.stopPropagation(), onClose())}>
+            <button className="min-h-11 rounded-full bg-white px-5 text-ink shadow" onClick={(e) => (e.stopPropagation(), onClose())}>
               Bye
             </button>
           </>
