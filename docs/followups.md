@@ -17,6 +17,12 @@ Other sessions have these. Check before starting something that overlaps.
 
 ## Choreo viewer (`live.html`)
 
+- **MRS With×MEETS whiteboards and TVs are blank** (#394) (2026-12-22, from wm-20241228 against its archive video):
+  the broadcast's board shows a drawing (カラオケハスノソラ), the viewer's is blank. `mrs_export.py` reads no picture
+  command, so none of the 62 MRS streams with props names one (`props.json` `images`; ALST: 30 of 79). Check the
+  game's code and the `.iarc` tags for an MRS-era equivalent of `AlstTvScreenReceiver` first; then
+  `withmeets_tv_images.py` rebuilds the pictures from the video as for ALST. Timing picked from the video instead
+  would be a new "picked by the archive" case **(ask)**.
 - **Cry eyes** (#324) (2026-12-20, found checking #125): the game turns a member's cry eyes on from the stream
   (`ExpressionReceiver.cryEyeDataProp`, ALST RPC 2; `docs/alst-live-stream.md`): the highlight shader's `_CryTexture`
   and `_Cry_*` jitter (`docs/story-reader.md`, "Tears"). The viewer doesn't read RPC 2; check first whether any
