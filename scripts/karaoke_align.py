@@ -72,7 +72,7 @@ SONG_FIXES: dict[tuple[str, int, int], dict[str, Any]] = {
     # 4.4 s after つながろう's onset and the "la"s from 401.1, 2135.8 and 3010.0 s.
     ("fes-20240328", 502, 120): {"windows": {55: (395.8, 401.0)}},
     ("fes-20240229", 502, 1854): {"windows": {55: (2130.3, 2135.5)}},
-    ("fes-20231030", 502, 2724): {"windows": {55: (3004.4, 3009.0)}},
+    ("fes-20231030", 502, 2724): {"windows": {55: (3004.4, 3009.6)}},
     # The second 僕は僕を信じたい is sung through by 845.0 s ("shinjitai" from 842.6 s, the stem 7-12 dB down after it);
     # its い was thrown to 850.6 s, after six seconds of backing.
     ("fes-20240328", 503, 685): {"windows": {40: (840.9, 845.2)}},
