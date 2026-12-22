@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from "react";
 import { ChevronLeft } from "lucide-react";
 import { assetUrl } from "../remoteAssets";
-import { MemberBadge } from "../components/MemberBadge";
+import { CharaIcon } from "./CharaIcon";
 import { cardArt, cardFrame, itemIcon, MEMBER_ORDER, type GachaCard, type GachaIndex } from "./catalog";
 import { cardHover, hideCardHover } from "./CardViewer";
 import { CardCorner } from "./CardCorner";
@@ -270,10 +270,11 @@ export function PetalShop({ index, save, t, onBack, onClose, onExchange }: {
                     aria-label={t.memberName(m, index.members[m] ?? "")}
                     title={t.memberName(m, index.members[m] ?? "")}
                     className={`relative shrink-0 transition active:scale-95 ${FOCUS}`}
-                    style={{ width: 120 * u, height: 120 * u, borderRadius: 24 * u, background: "#fff", boxShadow: `0 ${2 * u}px ${6 * u}px rgba(0,0,0,0.15)` }}
+                    style={{ width: 120 * u, height: 120 * u, borderRadius: "50%" }}
                   >
-                    <span className="absolute inset-0 flex items-center justify-center">
-                      <MemberBadge characterId={m} size={Math.round(96 * u)} decorative />
+                    {/* CommonCharaIcon (120 × 120): the member's mini face in her colour (CharaIcon) */}
+                    <span className="absolute inset-0">
+                      <CharaIcon chara={m} color={index.colors?.[m]} size={120 * u} box={120} />
                     </span>
                     {on && <img src={ui("ui_shop_frame_choice")} alt="" className="absolute max-w-none" style={{ left: -10 * u, top: -10 * u, width: 140 * u, height: 140 * u }} />}
                   </button>

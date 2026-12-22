@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { assetUrl } from "../remoteAssets";
+import { ArrowLeft } from "lucide-react";
 import { HomeLink } from "../components/HomeLink";
-import { MemberBadge } from "../components/MemberBadge";
+import { CharaIcon } from "./CharaIcon";
 import { Popup, RadioRow } from "../components/GamePopup";
 import { MEMBER_ORDER, loadGachaIndex, type GachaIndex } from "./catalog";
 import { NAMES_EN } from "./listState";
@@ -11,7 +12,8 @@ import { CardHoverLayer, cardHover, hideCardHover } from "./CardViewer";
 import { CardPage } from "./CardPage";
 import { CardFilterRows } from "./CardFilterRows";
 import { EMPTY, LIST_TEXT, SORT_KEY, filtersFromParams, filtersToParams, matchesFilters, sortValue, type Filters } from "./cardList";
-import { loadSave, type GachaSave } from "./state";
+import { loadSave, onSaveChangedElsewhere, storageWorks, type GachaSave } from "./state";
+import { useEscape } from "./escape";
 import { sliced as slice9, ui } from "./TPopup";
 
 /** a sprite 9-sliced at `u` px a unit, its borders as ui.json lists them ([left, bottom, right, top]) */
@@ -34,9 +36,13 @@ const FOCUS = "focus-visible:outline focus-visible:outline-2 focus-visible:outli
 const HIT = "before:absolute before:-inset-2 before:content-['']";
 const BASE = import.meta.env.BASE_URL;
 const INK = "#312933";
+/** the Training scene's background: top_background_000000001, live select's Top (scripts/export_gacha_art.py, bg) */
+const BG = "/assets/gacha/bg/top_background_1.webp";
 
 /** CardSortModel.SortType, the ones the simulator has the data for: Time (入手順: when first drawn), Rarity,
- * LimitBreak (here the card's 解放Pt.), the four stats (the card's at the top of its last stage, cards.json), ConsumeAP */
+ * LimitBreak (here the card's 解放Pt.: the simulator keeps points, not limit breaks), the four stats (the card's at the
+ * top of its last stage, cards.json), ConsumeAP. Level and skill level need training, which the simulator doesn't have
+ * (left out, #375) */
 type CSort = "time" | "rarity" | "lb" | "smile" | "pure" | "cool" | "mental" | "ap";
 const CSORTS: CSort[] = ["time", "rarity", "lb", "smile", "pure", "cool", "mental", "ap"];
 
@@ -44,11 +50,13 @@ const TEXT = {
   ja: {
     title: "カード一覧", all: "全員", having: "所持数", empty: "表示するカードがありません。", filterEmpty: "条件に合うカードを\n所持していません。",
     toGacha: "ガチャへ", filter: "絞り込み", sort: "並び替え", asc: "昇順", desc: "降順", lb: (n: number) => `解放Pt. ${n.toLocaleString()}`,
+    noStorage: "このブラウザはこのサイトの記録を残さないため、ガチャで引いたカードはここに出ません。", close: "閉じる",
     sorts: { time: "入手順", rarity: "レアリティ", lb: "解放Pt.", smile: "スマイル", pure: "ピュア", cool: "クール", mental: "メンタル", ap: "消費AP" } as Record<CSort, string>,
   },
   en: {
     title: "Your cards", all: "All", having: "Owned", empty: "No cards yet.", filterEmpty: "You have no cards\nthat match.",
     toGacha: "To the gacha", filter: "Filter", sort: "Sort", asc: "Ascending", desc: "Descending", lb: (n: number) => `${n.toLocaleString()} pt`,
+    noStorage: "This browser isn't keeping this site's data, so cards you pull on the gacha page can't show up here.", close: "Close",
     sorts: { time: "Newest", rarity: "Rarity", lb: "Points", smile: "Smile", pure: "Pure", cool: "Cool", mental: "Mental", ap: "AP" } as Record<CSort, string>,
   },
 };
@@ -91,17 +99,26 @@ function sortView(sort: Exclude<CSort, "time">, series: number, c: CardEntry, sa
   }
 }
 
-export default function CollectionPage() {
-  const [lang, setLang] = useState<Lang>(loadLang);
+/**
+ * `embedded`: the gacha page's own copy when this browser won't keep the save (storageWorks false): the collection over it,
+ * reading the save it holds in memory and following its language, its address left alone, ガチャ closing it.
+ */
+export default function CollectionPage({ embedded }: {
+  embedded?: { save: GachaSave; lang: Lang; onLang: () => void; onClose: () => void };
+} = {}) {
+  const [ownLang, setLang] = useState<Lang>(loadLang);
+  const lang = embedded?.lang ?? ownLang;
   const t = TEXT[lang];
   const lt = LIST_TEXT[lang];
   const s = STRINGS[lang];
   const [cards, setCards] = useState<CardsFile | null>(null);
   const [index, setIndex] = useState<GachaIndex | null>(null);
-  const [st, setSt] = useState<State>(() => fromUrl(location.search));
+  const [st, setSt] = useState<State>(() => fromUrl(embedded ? "" : location.search));
   const [draft, setDraft] = useState<Filters | null>(null);
   const [sorting, setSorting] = useState<{ sort: CSort; asc: boolean } | null>(null);
-  const [save, setSave] = useState(loadSave);
+  const [ownSave, setSave] = useState(loadSave);
+  const save = embedded?.save ?? ownSave;
+  const [storage] = useState(storageWorks);
   const [failed, setFailed] = useState(false);
   const [listScroll, setListScroll] = useState(0);
   const [vw, setVw] = useState(() => innerWidth);
@@ -109,38 +126,51 @@ export default function CollectionPage() {
   // the card window scrolls, not the page (as the game's grid): where it was is kept for coming back from a card
   const gridRef = useRef<HTMLDivElement>(null);
 
+  // the gacha page's copy tries again in place: a reload would lose the save it holds
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     loadCards().then(setCards, () => setFailed(true));
+  }, [attempt]);
+  useEffect(() => {
     loadGachaIndex().then(setIndex, () => {});
     const onResize = () => {
       setVw(innerWidth);
       setVh(innerHeight);
     };
-    // another tab pulling: the list follows the save
-    const onStorage = () => setSave(loadSave());
-    // back from the gacha in this tab: a page from the back-forward cache gets no storage event
-    const onShow = (e: PageTransitionEvent) => e.persisted && setSave(loadSave());
+    // another tab pulling, or back from the gacha in this tab: the list follows the save
+    const off = onSaveChangedElsewhere(setSave);
     addEventListener("resize", onResize);
-    addEventListener("storage", onStorage);
-    addEventListener("pageshow", onShow);
     return () => {
       removeEventListener("resize", onResize);
-      removeEventListener("storage", onStorage);
-      removeEventListener("pageshow", onShow);
+      off();
     };
   }, []);
   useEffect(() => {
+    if (embedded) return;
     const url = toUrl(st);
     if (url !== location.pathname + location.search) history.replaceState(history.state, "", url);
-  }, [st]);
+  }, [st, embedded]);
+  // the gacha page's copy: Escape closes a card's page, then the collection (escape.ts)
+  // (and the filter and sort popups, which don't take Escape themselves, first)
+  useEscape(
+    () => (draft ? setDraft(null) : sorting ? setSorting(null) : st.card ? setSt((x) => ({ ...x, card: null })) : embedded?.onClose()),
+    !!embedded || !!draft || !!sorting,
+  );
+  // the gacha page's copy scrolls in its overlay, not the window CardPage scrolls to the top: a new card starts at the top
   useEffect(() => {
+    if (embedded && st.card) document.querySelector("[data-collection-overlay]")?.scrollTo({ top: 0 });
+  }, [embedded, st.card]);
+  useEffect(() => {
+    // the gacha page's copy leaves the address (and the title) to the gacha page
+    if (embedded) return;
     const onPop = () => setSt(fromUrl(location.search));
     addEventListener("popstate", onPop);
     return () => removeEventListener("popstate", onPop);
-  }, []);
+  }, [embedded]);
   useEffect(() => {
+    if (embedded) return;
     document.title = `${st.card && cards?.cards[st.card] ? `${cards.cards[st.card].name} · ` : ""}${t.title} — Hasunosora Archive`;
-  }, [st.card, cards, t.title]);
+  }, [st.card, cards, t.title, embedded]);
   useLayoutEffect(() => {
     if (!st.card && gridRef.current) gridRef.current.scrollTop = listScroll;
   }, [st.card, listScroll, cards]);
@@ -171,20 +201,26 @@ export default function CollectionPage() {
       hideCardHover();
       if (!st.card) setListScroll(gridRef.current?.scrollTop ?? 0);
       const next = { ...st, card: series };
+      if (embedded) {
+        setSt(next);
+        return;
+      }
       if (st.card) history.replaceState({ fromList: history.state?.fromList ?? false }, "", toUrl(next));
       else history.pushState({ fromList: true }, "", toUrl(next));
       setSt(next);
     },
-    [st],
+    [st, embedded],
   );
   const back = useCallback(() => {
-    if (history.state?.fromList) history.back();
+    if (embedded) setSt({ ...st, card: null });
+    else if (history.state?.fromList) history.back();
     else {
       history.replaceState(null, "", toUrl({ ...st, card: null }));
       setSt({ ...st, card: null });
     }
-  }, [st]);
+  }, [st, embedded]);
   const toggleLang = () => {
+    if (embedded) return embedded.onLang();
     const next: Lang = lang === "ja" ? "en" : "ja";
     storeLang(next);
     setLang(next);
@@ -204,7 +240,7 @@ export default function CollectionPage() {
         onMember={(m) => {
           setListScroll(0);
           const next = { ...st, f: { ...EMPTY, member: m }, card: null };
-          history.pushState(null, "", toUrl(next));
+          if (!embedded) history.pushState(null, "", toUrl(next));
           setSt(next);
         }}
         gachaHref={(g) => `${BASE}gacha.html?g=${g}`}
@@ -222,6 +258,10 @@ export default function CollectionPage() {
   // the side menu narrowed to 16 % of the width (its icons smaller, still one across, scrolling up and down), the card
   // window the rest, three cells across, and the window's bottom row moved under it, so it never covers a card
   const portrait = vw < vh;
+  // a phone on its side (the scene's own orientation, but short): the scene fitted to it as on a wide screen, except the
+  // cards, which keep about 90 px rather than shrinking with it (at 844 × 390 the scene's 162 would be 58 px: the user's
+  // pick, 2026-12-21), more of them to a row and the card window scrolling
+  const sideways = !portrait && vh < 520;
   const u = portrait ? vw / 877 : Math.min(vw / 1920, vh / 1080);
   const px = (n: number) => n * u;
   const font = (n: number) => Math.max(10, n * u);
@@ -230,14 +270,21 @@ export default function CollectionPage() {
   const abs = (style: CSSProperties): CSSProperties => ({ position: "absolute", ...style });
 
   const head = px(156);
+  const bgSize = Math.ceil(Math.max(px(2048), vw, vh));
   // the phone's bar under the window: the bottom row's tallest control (絞り込み, 99) and a margin
   const bar = portrait ? px(99) + 16 : 0;
   const side = portrait ? Math.round(vw * 0.16) : px(259);
   const icon = portrait ? side - 16 : px(140);
   const winLeft = portrait ? side - 4 : px(241);
-  const gridInset = portrait ? { left: 12, right: 8, top: 10, bottom: 10 } : { left: px(85), right: px(37), top: px(40), bottom: px(40) };
-  const gap = portrait ? (vw < 360 ? 6 : 8) : px(14);
-  const cellW = portrait ? Math.floor((vw - winLeft - gridInset.left - gridInset.right - 2 * gap) / 3) : px(162);
+  // the window's bottom row (所持数, 絞り込み, the sort) tops out 172.5 up (絞り込み: 99 tall, centred 123 up). The game's grid
+  // scrolls under it, its 125 of padding clearing the last row; on a phone on its side, where that row is a third of the
+  // window, the grid stops above it instead, so no card is ever under it
+  const rowTop = px(123 - 49.5 + 99);
+  const gridInset = portrait
+    ? { left: 12, right: 8, top: 10, bottom: 10 }
+    : { left: px(85), right: px(37), top: px(40), bottom: sideways ? rowTop + 6 : px(40) };
+  const gap = portrait ? (vw < 360 ? 6 : 8) : sideways ? 8 : px(14);
+  const cellW = portrait ? Math.floor((vw - winLeft - gridInset.left - gridInset.right - 2 * gap) / 3) : sideways ? 90 : px(162);
   const cellH = cellW * (220 / 162);
 
   // the bottom row's controls (HavingNum 252 × 72, FilterButton 93 × 99, SortButton 290.7 × 80), each at its own size
@@ -286,22 +333,39 @@ export default function CollectionPage() {
         paddingBottom: "env(safe-area-inset-bottom)",
         paddingLeft: "env(safe-area-inset-left)",
         paddingRight: "env(safe-area-inset-right)",
-        background: "linear-gradient(#eef1f7, #dfe5f0)",
+        // the scene's background (DeckEditBackground: BG_LiveTop, a 2048-unit square at the centre, untinted, over
+        // ImgBack's white), which the window's translucent rim is drawn to sit on; at least covering the screen, where
+        // the scene's scale would leave white at the sides of a wide phone
+        // (the old pale gradient under it, should the picture not load)
+        background: `url(${assetUrl(BG)}) center / ${bgSize}px ${bgSize}px no-repeat, linear-gradient(#eef1f7, #dfe5f0)`,
       }}
     >
       <div className="relative h-full w-full">
         {/* Title (429 × 156 at the top left): ui_sukusute_obi_title, sliced, 「カード一覧」 */}
         <div className="flex items-center" style={abs({ left: 0, top: 0, height: head, minWidth: px(429), ...sliced("ui_sukusute_obi_title", u, [10, 0, 90, 0]), paddingLeft: px(14), paddingRight: px(30) })}>
-          <HomeLink size={Math.round(Math.max(22, px(48)))} className={`mr-1 flex items-center justify-center rounded-md text-[#312933] ${FOCUS}`} />
+          {embedded ? (
+            // the gacha page's copy: back to the gacha (home would leave the page holding the only save)
+            <button type="button" onClick={embedded.onClose} aria-label={t.close} title={t.close} className={`mr-1 flex items-center justify-center rounded-md text-[#312933] ${FOCUS}`}>
+              <ArrowLeft size={Math.round(Math.max(22, px(48)))} />
+            </button>
+          ) : (
+            <HomeLink size={Math.round(Math.max(22, px(48)))} className={`mr-1 flex items-center justify-center rounded-md text-[#312933] ${FOCUS}`} />
+          )}
           <h1 style={{ ...jp, fontSize: font(50), lineHeight: 1 }} className="whitespace-nowrap">
             {t.title}
           </h1>
         </div>
         {/* where the game's 期 dropdown (Generation, 266 × 156, top right) sits: the site's links */}
         <div className="flex items-center gap-1" style={abs({ right: px(20), top: 0, height: head })}>
-          <a href={`${BASE}gacha.html`} className={`whitespace-nowrap rounded-md px-2 py-2 font-jp text-[#312933]/70 hover:text-[#312933] ${FOCUS}`} style={{ fontSize: Math.max(12, px(28)) }}>
-            {lt.gacha}
-          </a>
+          {embedded ? (
+            <button type="button" onClick={embedded.onClose} className={`whitespace-nowrap rounded-md px-2 py-2 font-jp text-[#312933]/70 hover:text-[#312933] ${FOCUS}`} style={{ fontSize: Math.max(12, px(28)) }}>
+              {lt.gacha}
+            </button>
+          ) : (
+            <a href={`${BASE}gacha.html`} className={`whitespace-nowrap rounded-md px-2 py-2 font-jp text-[#312933]/70 hover:text-[#312933] ${FOCUS}`} style={{ fontSize: Math.max(12, px(28)) }}>
+              {lt.gacha}
+            </a>
+          )}
           <button type="button" onClick={toggleLang} className={`whitespace-nowrap rounded-md px-2 py-2 font-jp text-[#312933]/70 hover:text-[#312933] ${FOCUS}`} style={{ fontSize: Math.max(12, px(28)) }}>
             {s.switchLang}
           </button>
@@ -344,10 +408,10 @@ export default function CollectionPage() {
                     className={`relative flex shrink-0 items-center justify-center rounded-full ${FOCUS}`}
                     style={{ width: icon, height: icon }}
                   >
-                    {/* IconHilite (150, 5 below) behind CommonCharaIcon (140), as the game draws them */}
-                    {on && <img src={ui("ui_sukusute_icon_frame_01_on")} alt="" className="pointer-events-none absolute max-w-none" style={{ width: (icon * 150) / 140, height: (icon * 150) / 140, left: (-icon * 5) / 140, top: 0 }} />}
+                    {/* IconHilite (150 at ×1.1, 5 below the centre) behind CommonCharaIcon (256 at ×0.6), as the cell draws them */}
+                    {on && <img src={ui("ui_sukusute_icon_frame_01_on")} alt="" className="pointer-events-none absolute max-w-none" style={{ width: (icon * 165) / 140, height: (icon * 165) / 140, left: (icon * (140 - 165)) / 280, top: (icon * (140 - 165 + 10)) / 280 }} />}
                     <span className="relative">
-                      <MemberBadge characterId={m} size={Math.round((icon * 124) / 140)} decorative />
+                      <CharaIcon chara={m} color={cards?.colors?.[m]} size={(icon * 153.6) / 140} />
                     </span>
                   </button>
                 );
@@ -365,7 +429,15 @@ export default function CollectionPage() {
             {!cards && (
               <p className="text-center font-jp text-sm text-[#312933]/70" style={{ paddingTop: portrait ? 60 : px(160) }}>
                 {failed ? (
-                  <button type="button" onClick={() => location.reload()} className={`underline underline-offset-4 ${FOCUS}`}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!embedded) return location.reload();
+                      setFailed(false);
+                      setAttempt((n) => n + 1);
+                    }}
+                    className={`underline underline-offset-4 ${FOCUS}`}
+                  >
                     {s.retry}
                   </button>
                 ) : (
@@ -376,9 +448,17 @@ export default function CollectionPage() {
             {cards && ownedCount === 0 && (
               <div className="flex flex-col items-center gap-4 text-center" style={{ paddingTop: portrait ? 60 : px(160) }}>
                 <p style={{ ...jp, fontSize: font(40), color: INK }}>{t.empty}</p>
-                <a href={`${BASE}gacha.html`} className={`rounded-full bg-action-gradient px-5 py-2 font-jp text-sm text-white ${FOCUS}`}>
-                  {t.toGacha}
-                </a>
+                {/* opened by itself in a browser that won't keep the save: why it's empty (the gacha page opens its own copy) */}
+                {!storage && !embedded && <p className="max-w-[28em] px-4 font-jp text-xs leading-relaxed text-[#312933]/70">{t.noStorage}</p>}
+                {embedded ? (
+                  <button type="button" onClick={embedded.onClose} className={`rounded-full bg-action-gradient px-5 py-2 font-jp text-sm text-white ${FOCUS}`}>
+                    {t.toGacha}
+                  </button>
+                ) : (
+                  <a href={`${BASE}gacha.html`} className={`rounded-full bg-action-gradient px-5 py-2 font-jp text-sm text-white ${FOCUS}`}>
+                    {t.toGacha}
+                  </a>
+                )}
               </div>
             )}
             {cards && ownedCount > 0 && order.length === 0 && (
@@ -391,9 +471,9 @@ export default function CollectionPage() {
               style={{
                 gridTemplateColumns: portrait ? `repeat(3, ${cellW}px)` : `repeat(auto-fill, ${cellW}px)`,
                 columnGap: gap,
-                rowGap: portrait ? gap : px(10),
-                paddingTop: portrait ? 2 : px(60),
-                paddingBottom: portrait ? 4 : px(125),
+                rowGap: portrait || sideways ? gap : px(10),
+                paddingTop: portrait ? 2 : sideways ? 8 : px(60),
+                paddingBottom: portrait ? 4 : sideways ? 8 : px(125),
               }}
             >
               {cards &&
@@ -452,7 +532,8 @@ export default function CollectionPage() {
         )}
       </div>
 
-      <CardHoverLayer lang={lang} />
+      {/* the gacha page draws its own for its copy */}
+      {!embedded && <CardHoverLayer lang={lang} />}
       {draft && (
         <div className="fixed inset-0 z-40">
           <Popup

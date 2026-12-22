@@ -624,12 +624,17 @@ def main() -> None:
     details = CardDetails({b["id"]: b["start"] for b in banners if b["start"]})
     for sid, entry in all_cards.items():
         entry.update(details.write(int(sid), entry))
-    OUT_CARDS.write_text(json.dumps({"members": {str(m): member_ja[m] for m in sorted({m for c in all_cards.values() for m in c["m"]}) if m in member_ja}, "cards": all_cards}, ensure_ascii=False, separators=(",", ":")) + "\n")
+    card_members = sorted({m for c in all_cards.values() for m in c["m"]})
+    # each member's own colour (CharactersRecord's, characters.tsv column 10), which the game's CommonCharaIcon frames
+    # her face in (UpdateIcon: ColorUtility.TryParseHtmlString of it on imageFrame): the collection's member column
+    member_colors = {str(m): chara_color[m] for m in card_members if m in chara_color}
+    OUT_CARDS.write_text(json.dumps({"members": {str(m): member_ja[m] for m in card_members if m in member_ja}, "colors": member_colors, "cards": all_cards}, ensure_ascii=False, separators=(",", ":")) + "\n")
     print(f"{len(all_cards)} card series ({one_art} with one art) -> {OUT_CARDS.relative_to(ROOT)} ({OUT_CARDS.stat().st_size // 1024} KB)")
 
     used = sorted({m for c in cards.values() for m in c["m"]})
     index = {
         "members": {str(m): member_ja[m] for m in used},
+        "colors": {str(m): chara_color[m] for m in used if m in chara_color},
         "petal": petal,
         "petalRates": dict(petal_rates),
         "cards": {str(s): c for s, c in sorted(cards.items())},

@@ -38,7 +38,8 @@ rarity groups the animation plays and the duplicate rules.
 `src/gacha/state.ts`, localStorage `gacha:v1`: SIsCa spent (and the paid-only share), tickets used, the cards you have
 (the first pull's time: NEW), petal coins, 解放Pt. per card, exchange points per `ExchangePointId`, exchanged cards,
 the cards drawn on each prize banner and the prizes received (2026-12-20), the 解放Pt. each card has had from the
-petal coin exchange (`petalLb`, 2026-12-21), and the last 1,000 pulls (the game's history was on its server).
+petal coin exchange (`petalLb`, 2026-12-21), and the last 1,000 pulls (the game's history was on its server). `storageWorks()` tells whether the
+browser keeps it at all; where it doesn't, the save lasts as long as the gacha page and the collection opens over it.
 
 ## The screen
 
@@ -144,8 +145,9 @@ The game's ペタルコイン交換所 (shops.tsv 3001, ShopType 4; asked for 20
   (`CharacterPetalExchangeInfo.CharacterId`), the player's cards (`LimitBreakExchangeInfo`: CardSeriesId, CardDatasId,
   TotalNum, LimitBreakTimes, ItemNum); a real account's response is in the MEGA dump's HTTP captures
   (`data-inspect/mega-metadata/captures/*.har`, 2026-06-22: 12 members, 22 cards, `item_num` the card's 解放Pt.). No
-  purchase was captured. Here every card you have is listed, grouped by its member (CardDatasRecord.CharactersId), the
-  site's member badges standing in for the game's character icons.
+  purchase was captured. Here every card you have is listed, grouped by its member (CardDatasRecord.CharactersId), with
+  the game's character icons (`CommonCharaIcon` at 120 units, `src/gacha/CharaIcon.tsx`; docs/card-viewer.md, "Member
+  icons").
 - **Price.** The n-th 解放Pt. a card has from the exchange costs the `petalexchangerates` row of its rarity whose
   ExchangeLimitLower ≤ n ≤ ExchangeLimitUpper (PetalExchangeRatesRecord: Id, Rarity, Price, Lower, Upper; every rarity:
   1 coin for the 1st–25th, 2 / 3 / 4 for the next 25s, 5 from the 101st; `PetalCoinExchangeInfo.GetNextCost`

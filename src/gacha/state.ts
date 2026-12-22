@@ -107,12 +107,42 @@ export function loadSave(): GachaSave {
   }
 }
 
+/** Whether this browser keeps the save (localStorage writable; some private modes refuse it, and then a pull lasts only
+ * for its page). */
+export function storageWorks(): boolean {
+  try {
+    const k = `${SAVE_KEY}:probe`;
+    localStorage.setItem(k, "1");
+    localStorage.removeItem(k);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function storeSave(save: GachaSave): void {
   try {
     localStorage.setItem(SAVE_KEY, JSON.stringify(save));
   } catch {
     // storage blocked or full: it lasts for this page
   }
+}
+
+/**
+ * Calls `reload` with the stored save when another page changed it: another tab (a storage event), or this tab coming
+ * back from the back-forward cache (pageshow; such a page gets no storage event). The gacha page keeps the save in memory
+ * and writes it whole, so one holding an old copy (a second tab) would put the other's pulls back; the collection and
+ * the card pages show it. Returns the cleanup.
+ */
+export function onSaveChangedElsewhere(reload: (save: GachaSave) => void): () => void {
+  const onStorage = (e: StorageEvent) => (e.key === SAVE_KEY || e.key === null) && reload(loadSave());
+  const onShow = (e: PageTransitionEvent) => e.persisted && reload(loadSave());
+  addEventListener("storage", onStorage);
+  addEventListener("pageshow", onShow);
+  return () => {
+    removeEventListener("storage", onStorage);
+    removeEventListener("pageshow", onShow);
+  };
 }
 
 /** One card as the result screen shows it (GachaResult: IsNew, CoinNum, MaterialLimitbreakNum). */
