@@ -59,13 +59,19 @@ function sharePages(basePath: string, assetBaseUrl: string, siteOriginEnv: strin
       });
     },
     closeBundle(this: { warn: (msg: string) => void }) {
-      const versions = readFileSync(resolve(ROOT, "src", "assetVersions.ts"), "utf8");
+      // the public folders' versions and the beta lane's (#310: gacha/ is the beta's, in assetVersionsBeta.ts); the
+      // share pages are built only by the beta for now, but a folder keeps its version wherever it's listed
+      const versions = ["assetVersions.ts", "assetVersionsBeta.ts"]
+        .map((f) => resolve(ROOT, "src", f))
+        .filter((f) => existsSync(f))
+        .map((f) => readFileSync(f, "utf8"))
+        .join("\n");
       const siteOrigin = (siteOriginEnv ?? (basePath === PAGES_BASE ? PAGES_ORIGIN : "")).replace(/\/+$/, "");
       const imageBase = assetBaseUrl.trim() ? assetBaseUrl.replace(/\/+$/, "") : `${siteOrigin}${basePath.replace(/\/$/, "")}/assets`;
       const pictures = (folder: string) => {
         const version = new RegExp(`"${folder}": "([0-9a-f]+)"`).exec(versions)?.[1];
         if (version && /^https?:\/\//.test(imageBase)) return (file: string) => `${imageBase}/${folder}/${file}?v=${version}`;
-        this.warn(`${folder} isn't in assetVersions.ts (not uploaded?) or has no absolute address: its pages keep the template's picture`);
+        this.warn(`${folder} isn't in assetVersions.ts / assetVersionsBeta.ts (not uploaded?) or has no absolute address: its pages keep the template's picture`);
         return null;
       };
       const write = (dir: string, template: string, pages: { name: string; title: string; description: string; image: string | null; size: [number, number] }[]) => {
