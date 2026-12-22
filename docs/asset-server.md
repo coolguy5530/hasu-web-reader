@@ -405,14 +405,17 @@ reproduced the bucket's MD5 for every motion and venue GLB tried (`3d/motions`, 
 30 s). One that doesn't match comes out "unverified" (stale, or another Brotli build); `--download-br-under <MB>` downloads
 those up to that size and compares the content. Each object is reported same / stale / missing / unverified / error,
 plus local-only (in the store, not the bucket) and encoded (the store holds the bucket's gzip or Brotli bytes instead of the
-plain file). It exits 1 on stale, missing or error. Measured 2026-12-21: 2,223 objects (eight lives) in 12.5 s; a new
+plain file). It exits 0 only when every object is the same (local-only files don't count) or `--fix` made it so. Checking a
+whole GLB folder costs CPU, not egress (`3d/costume`, 4.7 GB, would be over an hour of 4 cores): `--recompress-under 0`
+skips the Brotli step and reports those as unverified. Measured 2026-12-21: 2,223 objects (eight lives) in 12.5 s; a new
 connection per read took 53 s for 1,279. Re-gzipping isn't a way round: chunks do reproduce with `gzip_chunk`, but JSON
 went up through gcloud's `--gzip-local`, whose header has a timestamp.
 
-`--fix` downloads the stale and missing objects into the store, decoded, each checked against its listed MD5. It prints
+`--fix` downloads the stale and missing objects into the store, decoded, each checked against its listed MD5, and decodes
+the encoded ones in place. It prints
 the total first, and over `--max-download-gb` (1) or when it can't write the store (sessions get EPERM on the main
 checkout), it downloads nothing and writes `~/.cache/hasu-web-reader/check_store/fix.sh` instead: a `gcloud storage cp`
-per folder and `glb_brotli.py decode` for the GLBs, for the owner's Terminal. `--store <dir>` checks another copy (a
+per folder, `glb_brotli.py decode` for the GLBs and `gzip -dc` for other encoded files, for the owner's Terminal. `--store <dir>` checks another copy (a
 scratch clone, for testing).
 
 ## Uploading
