@@ -16,6 +16,8 @@ status in the same change that moves it. **(ask)**: needs the user's go-ahead fi
 | M7 | Performances on the campus; The Buds' crowd | idea **(ask)** | #409, #410 |
 | M8 | Story quests: the chapters as quests with waypoints, chapter 1 first | scoped | #415 |
 | M9 | Driving | scoped **(ask: a vehicle from outside the game)** | #411 |
+| M10 | Minigames from the story: brewing tea, fishing, carrying boxes, rafting, where the story has them | idea **(ask: each game's rules)** | #416 |
+| M11 | The rhythm game on a stage, the live behind the notes (flagship) | idea **(ask)**; charts to decode first | #417 |
 
 ## M1: v1
 
@@ -77,3 +79,22 @@ December night of the 105th; so quests want M4's daytime sets, and the cast in t
 `docs/campus.md`, "Driving": no drivable vehicle in the dump (buses and the shinkansen only as window views; stage 02's
 shinkansen on rails; a raft). A car or bike from outside the game is the user's call; the rest is a library's ray-cast
 vehicle on the same floor mesh, a chase camera and a seated story motion for the driver.
+
+## M10: minigames from the story (#416)
+
+Asked 2026-12-22: small games at the places the story has them happen, with its own props. Tea in the club room
+(`ppadv733_kozue_teapot`, `737_teacup_saucer`, `005_japaneseteacup`; the club room set `ppadv101` or With×MEETS room 03),
+fishing (`ppadv302`/`303`, Rurino's and Tsuzuri's rods; `025_fish`, `613_getfish`), carrying boxes (cardboard `066`,
+`320`, `365`, `765`), rafting (`ppadv328_raft`, `330_paddle`, `329_woodstick`, water surfaces `339`, `606`). Stage 38 has
+no lake (its far layer `enkei` is mountains, trees and street lights; 蓮ノ湖 is in the story's 2D backgrounds
+`story_bg_image_199`, `512`, `169`), so the lake games are their own places built from the story's raft and fishing
+scenes. The story shows these happening but has no rules for them: each game's rules are ours **(ask)**, a row each.
+
+## M11: the rhythm game (#417)
+
+Asked 2026-12-22 as the flagship: walk onto a stage (the gate's The Buds stage, the music halls' stages with M4) and
+play the game's own rhythm game to a song, its Fes×LIVE performance or an MV behind the notes. First the charts: they're
+in the dump as rhythm-game `.bytes`, still scrambled after the AES step (`docs/game-data.md`, "resource_type 192"), so
+decoding them from the game's code (`dump.cs`) comes before anything. Then the game's own note look, judgement windows
+and options (its UI prefabs, `RhythmGameOptionSlider`), the song from the lives' `audio.m4a` (or the game's song files),
+the performance by the choreo viewer's engine, and touch latency measured on phones.
