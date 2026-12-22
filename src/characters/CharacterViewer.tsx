@@ -1444,7 +1444,10 @@ export default function CharacterViewer() {
   const roundBtn = `flex h-11 w-11 items-center justify-center rounded-full ${WINDOW} hover:bg-game-pale focus-visible:outline focus-visible:outline-2 focus-visible:outline-game-accent`;
 
   return (
-    <div className="fixed inset-0 overflow-hidden bg-ink text-fg" style={theme}>
+    // clip, not hidden: an overflow-hidden box can still be scrolled by the browser bringing a focused element into
+    // view, and the hidden file input of Your picture, focused from far down a scrolled window, scrolled the whole
+    // viewer off the screen (#320: "the whole page goes blank until you reload")
+    <div className="fixed inset-0 overflow-clip bg-ink text-fg" style={theme}>
       {/* the stage */}
       <div ref={boxRef} className="absolute inset-0" onPointerDown={onPointerDown} onPointerUp={onPointerUp} />
       {glError && (
@@ -2965,7 +2968,7 @@ function ViewPanel({ light, onLight, framing, fov, keepSize, onKeepSize, backgro
               </button>
             )}
             {/* a picture of her own: kept in this browser, not sent anywhere */}
-            <label className={`flex aspect-video cursor-pointer flex-col items-center justify-center gap-0.5 rounded-md bg-game-pale text-xs text-game-accent hover:bg-[#e3f0ff] focus-within:outline focus-within:outline-2 focus-within:outline-game-accent`}>
+            <label className={`relative flex aspect-video cursor-pointer flex-col items-center justify-center gap-0.5 rounded-md bg-game-pale text-xs text-game-accent hover:bg-[#e3f0ff] focus-within:outline focus-within:outline-2 focus-within:outline-game-accent`}>
               <ImagePlus size={18} aria-hidden />
               {own ? "Another picture" : "Your picture"}
               <input

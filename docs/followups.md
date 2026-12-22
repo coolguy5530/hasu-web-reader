@@ -324,9 +324,10 @@ Other sessions have these. Check before starting something that overlaps.
   props the game's data names directly).
 - **Blank page after Your picture** (#320, 2026-12-20): the user's Mac Chrome went blank after picking a picture of
   their own as the character viewer's background; not reproduced in headless Chrome (`docs/live-viewer.md`, "Reports
-  and crashes"). Most likely the GPU out of memory (rooms 195–413 MB of textures each, measured by the #165 session;
-  ASTC story sets in PR #369). Since 2026-12-21 a lost 3D view shows a message with Reload and is reported with the
-  heap and what was on, and Your picture decodes straight to 1920 px: close #320 once a report or the user confirms.
+  and crashes"). The cause, found 2026-12-21 from the user's recording: the tile's hidden file input, focused, made
+  the browser scroll the viewer's overflow-hidden outer box ~2,500 px off the screen; fixed (overflow-clip, the tile
+  relative), checked in a visible Chrome with the real file dialog. Also added: a lost 3D view says so and is reported;
+  Your picture decodes straight to 1920 px. Close #320 when the user confirms on the beta.
 - **More 3D sets for the character viewer** (#161, after the With×MEETS rooms, 2026-12-18): the story's sets are in
   (77, 2026-12-20, `docs/live-viewer.md` "Rooms"), 152 since 2026-12-21 (with the open-floor search, seen from 270°);
   9 are left out for want of a room round her or for being pieces (222, 295, 123, retried 2026-12-21; 156, 117, 118,
