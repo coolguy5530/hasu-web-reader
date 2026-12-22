@@ -125,7 +125,7 @@ plain underlined tabs ("boring"), the newcomers' face icons on each term (a term
 as the specials' label (our build's segment label, unclear). The row moves on by itself every 6 s like the montage, wrapping
 after the last chapter, with a pause button by More and the arrows over the row's edges (in the carousel, not the header: the
 user, 2026-12-19); it waits off screen, in a hidden tab, under a mouse, a finger or keyboard focus
-and with More open, and starts paused under reduced motion; `src/home/story.tsx`), Members (the character viewer's entry, 2026-12-18, the
+and with More open, and starts paused under reduced motion; `src/home/story.tsx`), Members (the character viewer's entry, 2026-12-18, shown in the beta build only since 2026-12-21 while the viewer is, the
 user's pick: the 13 members as the game's select-card sprites, `live/ui/chara/`, the ones the viewer's member picker shows,
 grouped by unit in the game's order under each unit's logo (28 px tall, Edel Note's square emblem 44 px so it reads, the
 cards' tops kept in line; the 106th term, in no unit, by name), each group in its own box (2026-12-18, the user found the

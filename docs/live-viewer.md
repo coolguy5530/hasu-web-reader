@@ -2388,8 +2388,13 @@ is copied: it's a paid asset and this repo is public) and checked against Unity 
 
 A page of its own (#161, 2026-12-16) for one character outside a story or a live: pick her and an outfit, play
 one of the game's story motions, choose her expression and a story background, frame the shot, save a picture or
-copy a link. Linked from the front page's footer and its Members row. Tried by the beta's testers from 2026-12-17
-(#206), released to the site on 2026-12-21 (the user, ahead of its trailer).
+copy a link. Linked from the front page's Members row. Tried by the beta's testers from 2026-12-17
+(#206), released to the site on 2026-12-21 (the user, ahead of its trailer) and taken back off it the same night (the
+user: "there's still a lot of bugs we have to fix"): the code stays on `main`, but only the beta build makes
+`characters.html` (vite.config.ts) and shows the front page's Members row (`__BETA__` in Home.tsx); the site's build
+writes a placeholder `characters.html` instead ("coming back soon", a link home), so links shared that day don't 404,
+and CI builds the beta too, so a break in the viewer still shows. A dev server serves the viewer either way. Releasing it
+again: the viewer's entry for every build, the placeholder plugin gone, the Members row unconditional.
 
 - **Look** (redone 2026-12-17 after the user found the first one "vibe coded" and asked for Cleista's fun and the
   game's own pictures): the page wears the member shown. The game's sprites (`live/ui/chara/`,
