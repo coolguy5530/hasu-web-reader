@@ -897,7 +897,7 @@ function BannerRow({ b, on, onSelect, badge, "data-g": dataG }: { b: GachaBanner
       {/* half over the banner's top edge, so it covers little of its art; in the button's name after the title. The type
           shrinks with a narrow strip's banner (down to 8 px), and past that the words are cut, never the banner's width */}
       {badge && (
-        <span className="pointer-events-none absolute -top-2 right-1 z-[2] flex h-4 max-w-[calc(100%-0.5rem)] items-center overflow-hidden text-ellipsis whitespace-nowrap rounded-full bg-gradient-to-r from-[#ff7433] to-[#fe5055] px-1.5 font-sans text-[clamp(8px,4.2cqw,10px)] font-medium leading-none text-white shadow-[0_1px_2px_rgba(0,0,0,0.35)]">
+        <span className="pointer-events-none absolute -top-2 right-1 z-[2] block h-4 max-w-[calc(100%-0.5rem)] overflow-hidden text-ellipsis whitespace-nowrap rounded-full bg-gradient-to-r from-[#ff7433] to-[#fe5055] px-1.5 font-sans text-[clamp(8px,4.2cqw,10px)] font-medium leading-4 text-white shadow-[0_1px_2px_rgba(0,0,0,0.35)]">
           {badge}
         </span>
       )}
