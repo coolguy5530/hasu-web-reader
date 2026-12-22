@@ -921,6 +921,9 @@ export class CharacterStage {
   }
 
   /** The backdrop as a plane at the far end of the view, covering it (as CSS object-fit: cover) at any lens. */
+  /** A tile of a bigger picture is being drawn (renderOnce's `tile`). */
+  private tiling = false;
+
   private placeBackdrop() {
     const tex = (this.backdrop.material as THREE.MeshBasicMaterial).map;
     const img = tex?.image as { width?: number; height?: number } | undefined;
@@ -1283,9 +1286,10 @@ export class CharacterStage {
   }
 
   /** Draw the frame as it is, without moving the clock (pictures). `matte`: over plain black or white. */
-  renderOnce(opts?: { matte?: "black" | "white"; suppressBloom?: boolean }) {
+  renderOnce(opts?: { matte?: "black" | "white"; suppressBloom?: boolean; tile?: boolean }) {
     this.matte = opts?.matte ?? null;
     this.noBloom = !!opts?.suppressBloom;
+    this.tiling = !!opts?.tile;
     const ring = this.ring.visible;
     this.ring.visible = false; // pictures are of her, not the controls
     this.picture = true;
@@ -1294,6 +1298,7 @@ export class CharacterStage {
     } finally {
       this.matte = null;
       this.noBloom = false;
+      this.tiling = false;
       this.picture = false;
       this.ring.visible = ring;
     }
@@ -2477,7 +2482,11 @@ export class CharacterStage {
     } else if (this.setting.venueShown) {
       this.backdrop.visible = false;
       this.scene.background = VENUE_BACKGROUND;
-    } else if (backdrop) this.placeBackdrop();
+    } else if (backdrop) {
+      // a tile of a bigger picture: the backdrop stays fitted to the whole frame, as on screen (fitted to the tile, it was
+      // drawn again in each one: a big Save PNG showed it twice side by side, 2026-12-21)
+      if (!this.tiling) this.placeBackdrop();
+    }
     else if (this.checkered) this.scene.background = this.checkerboard();
     try {
       if (live && !this.matte) this.setting.render(this.camera, !this.noBloom, venue);

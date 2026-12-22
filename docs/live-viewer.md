@@ -2846,6 +2846,10 @@ copy a link. Linked from the front page's footer and its Members row. Tried by t
   camera past the orbit's 30 m (a phone's full shot at 200 mm is 36 m out; up to 80 m, the far plane's 100), so in a
   room the camera can end up outside its walls. Measured 2026-12-21 (1280 x 800, a still pose): her height on screen
   484 px at 31 mm, 486 at 85 mm, 477 at 14 mm, 487 at 200 mm, 483 at 35 mm; with it off, 85 mm made her 1173 px.
+- **Big pictures are drawn in tiles** (captureStagePng, `camera.setViewOffset` per tile, past 4,096 px with the
+  supersampling): the backdrop keeps the placement it has on screen while they're drawn (`renderOnce`'s `tile`), where it
+  was fitted to each tile and so drawn again in every one, side by side (the user's report, 2026-12-21; reproduced by
+  capping the tile size at 1,024 px, fixed the same way).
 - **Save PNG** is `captureStagePng` (the choreo viewer's), see-through when View → Background is **Transparent**
   (2026-12-20, the user's ask, after a tester asked for transparent screenshots: a background choice, not a Save
   option; the stage then shows a checkerboard, 10 px squares, instead of its colour; links say `bg=transparent`): each tile drawn over black
