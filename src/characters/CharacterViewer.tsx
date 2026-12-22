@@ -26,7 +26,7 @@ import { CONCERT_STAGES, LIVE_ROOM, ROOMS, storySetLinkId } from "./room";
 import type { LiveCamera } from "./liveSetting";
 import { STORY_SETS } from "./storySets";
 import { OWN_BACKGROUND, keepOwnPicture, ownPicture } from "./ownPicture";
-import { countBackground, countFail, countOwnUpload } from "./viewerReport";
+import { countBackground, countFail, countOwnUpload, reportContextLost } from "./viewerReport";
 import type { StoryIndex, StoryIndexSeries } from "../types/storyIndex";
 import { MAX_SCENES, forgetLastScene, keepLastScene, lastScene, savedScenes, storeScenes, type SavedScene } from "./scenes";
 import { deleteLook, saveLook, useFavourites, useLooks, type SavedLook } from "./favourites";
@@ -312,6 +312,11 @@ export default function CharacterViewer() {
   const tabsRef = useRef<HTMLElement>(null);
   const [stage, setStage] = useState<CharacterStage | null>(null);
   const [glError, setGlError] = useState<string | null>(null);
+  /** The browser took the 3D view away (#320): a message and Reload over the stage. */
+  const [glLost, setGlLost] = useState(false);
+  // what was on when it went (the report says)
+  const roomRef = useRef<string | null>(null);
+  const backgroundRef = useRef<string | null>(null);
   // a link, else the scene the viewer was left on (kept in the browser), else Kaho on her own
   const resumed = useMemo(() => (window.location.search ? null : lastScene()), []);
   const initial = useMemo(() => parseLink(new URLSearchParams(resumed ?? window.location.search)), [resumed]);
@@ -355,6 +360,8 @@ export default function CharacterViewer() {
   const [floor, setFloor] = useState<Floor>(initial.floor);
   /** A With×MEETS room around the members (the picture comes back when it's left), and the one still loading. */
   const [room, setRoom] = useState<string | null>(initial.room);
+  roomRef.current = room;
+  backgroundRef.current = background;
   const [roomLoading, setRoomLoading] = useState<string | null>(null);
   /** Matching the floor to the picture (FloorMatch): the floor and lens before, for Cancel. */
   const [matching, setMatching] = useState<{ floor: Floor; fov: number } | null>(null);
@@ -561,6 +568,10 @@ export default function CharacterViewer() {
     s.onAbsent = (away) => away && setToast("She's not on stage here");
     s.onPick = (id) => selectRef.current(id);
     s.onBackgroundFailed = (own) => countFail(own ? "ownOpen" : "background");
+    s.onContextLost = () => {
+      setGlLost(true);
+      reportContextLost({ room: !!roomRef.current, own: backgroundRef.current === OWN_BACKGROUND });
+    };
     s.onPose = () => setPoseRev((n) => n + 1);
     s.onPoseJoint = setPoseJoint;
     s.onMoveTap = () => {
@@ -1431,6 +1442,15 @@ export default function CharacterViewer() {
       {glError && (
         <div className="absolute inset-0 flex items-center justify-center p-6 text-center text-sm text-muted">
           This browser couldn&apos;t start 3D ({glError}).
+        </div>
+      )}
+      {glLost && (
+        // the scene comes back on reload: the viewer keeps the one it was left on
+        <div className="absolute inset-0 z-50 flex flex-col items-center justify-center gap-4 bg-ink p-6 text-center text-fg">
+          <p>The 3D view stopped. The browser may be short of memory.</p>
+          <button className="rounded-full bg-game-grad px-5 py-2 text-white" onClick={() => location.reload()}>
+            Reload
+          </button>
         </div>
       )}
 
