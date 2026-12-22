@@ -787,6 +787,25 @@ from the effect timeline bundle (`live_pv/timeline/<mv>/effect`), whose prefabs 
     scale (44 systems at 2: the camera's own motion would have to be known), freeform stretching (not exported).
   - *Sort mode* (174 systems; 96 youngest in front, the order the player writes them in anyway): by distance and by
     depth draw back to front, oldest in front draws the youngest first.
+  - *Rate over Distance* (544 systems, 11 MVs; 414 emit only by distance): Unity counts the emitter's world distance
+    (the system's scale doesn't change the count), local-space systems too, and a Birth sub-emitter counts its
+    parent particle's (a parent at 3 m/s with a child at 4 per metre leaves a child every 0.25 m, born as the parent
+    passes there; 372 systems, supernova's and Fire◎Flower's firework trails). The player walks the parent particle's
+    path every 1/60 s of its age and puts a child at each multiple of 1 / rate; an own emitter's path is the one its
+    prefab's animation gives it (a moving binding's share isn't known statelessly, so 0621 東京サマーセッション's camera-
+    and stage-bound ones still emit by time only). Those fireworks are sub-emitters of sub-emitters (the rocket's death
+    starts 20 sparks, each spark's flight starts its trail): sub-emitters now chain to any depth (they had played the
+    middle system as if it started on its own at the clip's start). supernova's firework prefabs still don't show at
+    93–106 s: they sit 170–220 m to the side (+x) while the camera looks down −z, where the official video has them
+    behind the dancers (not yet looked into).
+  - *World-space simulation* (2,059 systems; 623 of them in 19 MVs moved by their prefab's animation): Unity keeps a
+    particle where it was born. The player evaluates the prefab's animation at the particle's birth (the emitter's
+    simulation space then, the binding as now) and maps the start point and the start-velocity travel from there into
+    now's simulation space (Velocity over Lifetime and gravity stay as now has them, as Unity applies them each frame);
+    a still emitter's particles are unchanged. 熱風's ribbon emitters (A001–A005) now leave their sparkles along the
+    path where the official video draws its trails (`.inspect-tmp/mv-particles/off/0489/grid.png`). Not played: the
+    binding's own motion (783 systems on a dancer's bone, 217 on stage nodes, 75 on the camera: their past poses
+    would need the dancers and the stage evaluated at past times, or a history that a seek loses).
 - **Not yet:** the effect timeline's own AnimationTrack (KILLER's `ground_EF` group plays `ani_eff_0474_gr` on a
   track as well as in its LiveEffectClip) and the modules above.
 
