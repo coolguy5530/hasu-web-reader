@@ -3140,7 +3140,10 @@ copy a link. Linked from the front page's footer and its Members row. Tried by t
 - **View**: Full body / Upper body / Face fit a box measured from her bones (feet or the floor to the top of the
   head or a raised hand; hips up; neck up), in the part of the stage the header, window, rail, play bar and tabs
   leave open. Angles are relative to the way her shoulders face; ¾ right and Side put the camera to the viewer's
-  right. The lens slider is Photo Studio's (`src/live/photo.ts`). With others on the stage, Everyone fits all of them
+  right. A shot or angle picked (and Reset view) swings the camera round to it over 0.6 s, eased in and out, as
+  Cleista's framing buttons do (2026-12-22, the user's ask; `CharacterStage.frame`'s `glide`): the angle round her the
+  short way, the distance and target eased between, and it lands where the cut would; a press on the stage stops it
+  where it is, and reduced motion cuts. The lens slider is Photo Studio's (`src/live/photo.ts`). With others on the stage, Everyone fits all of them
   (above, "Several members on stage"). **Keep her size** (on by default, 2026-12-21,
   `CharacterStage.setLens`; localStorage `characters:keep-size`): the lens dollies the camera along its line to the
   view's target so distance × tan(half the field of view) stays, a dolly zoom: she stays the same size and only the
