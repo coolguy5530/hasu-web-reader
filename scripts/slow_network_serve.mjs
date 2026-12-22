@@ -93,13 +93,13 @@ const encodingOf = (file, buf) => (buf[0] === 0x1f && buf[1] === 0x8b ? "gzip" :
 // What node queues for a stream counts against the session's maxSessionMemory (10 MB), and over it node refuses every
 // new stream (RST_STREAM ENHANCE_YOUR_CALM, then GOAWAY: Chrome's ERR_HTTP2_PROTOCOL_ERROR). Unshaped, one write of the
 // whole of a live's 143 MB audio.m4a did that to every other fetch of the page (2026-12-21), so a response goes out a
-// piece at a time and stops while its stream's buffer is full.
+// piece at a time and stops while its stream's buffer is full (and the server allows the session more, below).
 const PIECE = 64 * 1024;
 /** Hands up to `n` more bytes of `s` to its stream; returns how many it took. */
 function pump(s, n) {
   let sent = 0;
   n = Math.min(n, s.buf.length - s.pos);
-  while (sent < n && !s.blocked) {
+  while (sent < n && !s.blocked && !s.res.destroyed) {
     const chunk = s.buf.subarray(s.pos, s.pos + Math.min(n - sent, PIECE));
     s.pos += chunk.length;
     sent += chunk.length;
@@ -111,7 +111,7 @@ function pump(s, n) {
       });
     }
   }
-  if (s.pos >= s.buf.length) {
+  if (s.pos >= s.buf.length && !s.res.destroyed) { // (reset by the browser: its "close" logs it aborted)
     active.delete(s);
     s.res.end();
     s.done(false);
@@ -160,7 +160,8 @@ function send(res, status, headers, buf, meta) {
   }, RTT);
 }
 
-const server = http2.createSecureServer({ key: readFileSync(keyFile), cert: readFileSync(certFile), allowHTTP1: true });
+// maxSessionMemory (MB): a piece queued for each of the few hundred streams a live page opens would still pass node's 10
+const server = http2.createSecureServer({ key: readFileSync(keyFile), cert: readFileSync(certFile), allowHTTP1: true, maxSessionMemory: 256 });
 server.on("request", async (req, res) => {
   const u = new URL(req.url, "https://x");
   const cors = { "access-control-allow-origin": "*" };
