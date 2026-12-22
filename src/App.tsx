@@ -816,6 +816,9 @@ export default function App() {
   );
   // the part whose Up next was hidden with its X (it comes back in the next part)
   const [upNextHiddenFor, setUpNextHiddenFor] = useState<string | null>(null);
+  // a short stage (a phone either way up) outside full screen: Up next as one compact row (a hook: up here with the
+  // others, above the reader's early return for a part still loading)
+  const shortStage = useMedia("(max-width: 639px), (max-height: 500px)");
   // Read on: a part read again to its end may read on again; Auto mode back on in the part it opened, once its first
   // line is up (after the part's opening)
   useEffect(() => {
@@ -1531,8 +1534,6 @@ export default function App() {
     openPart(upNext.part.scriptId, true);
     return true;
   };
-  // a short stage (a phone either way up) outside full screen: Up next as one compact row
-  const shortStage = useMedia("(max-width: 639px), (max-height: 500px)");
   const upNextCard = (className: string, compact = false) =>
     upNext && (
       <UpNextCard
