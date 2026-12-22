@@ -296,6 +296,8 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
   const clockRef = useRef<PlaybackClock | null>(null);
   const [silent, setSilent] = useState<string | null>(null);
   const stageRef = useRef<LiveStage | null>(null);
+  /** A loaded cover still hides the stage: the render loop draws nothing under it. */
+  const coveredRef = useRef(false);
   const storeRef = useRef<ChunkStore | null>(null);
 
   const [index, setIndex] = useState<LiveIndex | null>(null);
@@ -1192,7 +1194,9 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
         // render on demand: while paused with nothing changed (time, camera, settings, a load
         // finishing) the update and render are skipped; the cap only paces frames that change
         // offline MP4 export (videoExport.ts) owns the stage until it finishes
-        if (!clipRenderRef.current && stage.needsUpdate(t) && (!fpsCap || now - lastDraw >= interval - 1)) {
+        // a loaded cover still hides the stage (On air view with members): its chunks keep prefetching
+        // (needsUpdate) but nothing is drawn under it; the next frame after it lifts draws the current time
+        if (!clipRenderRef.current && stage.needsUpdate(t) && !coveredRef.current && (!fpsCap || now - lastDraw >= interval - 1)) {
           lastDraw = fpsCap && now - lastDraw < 2 * interval ? lastDraw + interval : now;
           stage.playback.playing = !clock.paused;
           stage.playback.rate = clock.rate;
@@ -1832,14 +1836,21 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
   const currentSong = songs.find((s) => time >= s.start && time < s.end);
   const currentCover = useMemo(() => {
     let name = "";
-    if (!audioOnly) return name; // only a stream with nobody in 3D shows its stills
+    // a stream with nobody in 3D shows its stills; one with members, only in the On air view, as the broadcast
+    // replaced the 3D view with them there (#395, the user's call 2026-12-22): the free views keep the room
+    if (!audioOnly && !onAir) return name;
     for (const [at, n] of index?.covers ?? []) {
       if (at > time) break;
       name = n;
     }
     return name;
-  }, [index, time, audioOnly]);
+  }, [index, time, audioOnly, onAir]);
   const subCues = useMemo(() => (subs && subMode !== "off" ? activeCues(subs.cues, time, MAX_SUB_CUES, subs.maxDur) : []), [subs, subMode, time]);
+  // a loaded cover hides a stream's stage (On air view with members): the render loop skips drawing under it
+  const [coverShown, setCoverShown] = useState("");
+  useEffect(() => {
+    coveredRef.current = !audioOnly && !!currentCover && coverShown === currentCover;
+  }, [audioOnly, currentCover, coverShown]);
 
   if (error) {
     return (
@@ -2114,15 +2125,21 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
           >
             <div ref={containerRef} className="absolute inset-0" />
             {audioOnly && <div className="pointer-events-none absolute inset-0 bg-black" />}
-            {audioOnly && currentCover && (
+            {currentCover && (
               // the stream showed this still instead of the 3D view (CoverImageReceiver; recovered from the
               // archive video by withmeets_tv_images.py --covers)
               <img
                 src={`${ASSET_BASE}/cover/${currentCover.replace(/\.[^.]+$/, "")}.webp`}
                 alt=""
                 className="pointer-events-none absolute inset-0 h-full w-full bg-black object-contain"
-                onError={(e) => ((e.currentTarget as HTMLImageElement).style.display = "none")}
-                onLoad={(e) => ((e.currentTarget as HTMLImageElement).style.display = "")}
+                onError={(e) => {
+                  (e.currentTarget as HTMLImageElement).style.display = "none";
+                  setCoverShown("");
+                }}
+                onLoad={(e) => {
+                  (e.currentTarget as HTMLImageElement).style.display = "";
+                  setCoverShown(currentCover);
+                }}
               />
             )}
             {subs && <LiveSubtitles cues={subCues} mode={subMode} lift={subLift} style={subStyle} />}

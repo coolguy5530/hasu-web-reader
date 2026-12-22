@@ -539,11 +539,17 @@ streams too (below).
   video: the screen's corners projected through the fixed camera land on the board within a few pixels, so
   frames are warped back and median-combined with the members masked out (`live/tv/<name>.webp`); covers are
   the whole frame (`--covers`, `live/cover/<name>.webp`). The viewer shows both ("The stream's still images").
-  The viewer shows covers only in a stream with nobody in 3D (`audioOnly`: 13 streams); a stream with members
-  keeps its 3D view through them. A data audit of all 145 streams' references against the bucket (2026-12-22,
-  #395) found 17 covers of 8 MRS streams, all with members, never rebuilt (why wasn't established): the
-  「しばしまたれよ。」 stand-by card in 5 streams, its おきがえちゅう variant, and 15 slides of three Fes×LIVE
-  look-back streams, 23 moments in all; rebuilt and uploaded, they're on hand but not shown.
+  A stream with nobody in 3D (`audioOnly`: 13 streams) shows its covers in place of the stage; a stream with
+  members shows them only in the On air view, as the broadcast replaced the 3D view with them there (stand-by
+  cards during outfit changes and breaks, slides of past lives; the user's call, 2026-12-22, #395), and keeps the
+  room in the free views; a cover whose file is missing is hidden there, leaving the stage, and while a loaded one
+  is up the render loop draws nothing under it (chunks keep prefetching). The rule follows the On air view, so the two
+  Fes×LIVEs that name covers (fes-20231228, fes-20240131: the waiting card for the first 61 s and the ending card,
+  plus stills at 2458–2640 s in fes-20240131) show them there too. Exports and screenshots read the canvas and
+  don't include a cover (#400). A data audit of all
+  145 streams' references against the bucket (2026-12-22) found 17 covers of 8 MRS streams never rebuilt (why
+  wasn't established): the 「しばしまたれよ。」 stand-by card in 5 streams, its おきがえちゅう variant, and 15 slides
+  of three Fes×LIVE look-back streams, 23 moments in all; rebuilt and uploaded (#397).
 - **Hand items**: With×MEETS use their own `3d_item_*` (三角帽, 黒猫カチューシャ, うさ耳, スマホ, ...);
   `export_live_items.py` merges into `live/item/items.json`, so seed it with the bucket's copy first.
 - `withmeets_batch.py --reindex` reruns `alst_export.py --index-only` on finished lives (index.json,
