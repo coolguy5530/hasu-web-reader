@@ -1,8 +1,8 @@
 import type React from "react";
-import { X } from "lucide-react";
+import { ExternalLink, X } from "lucide-react";
 import { assetUrl } from "../remoteAssets";
 import { jstDate } from "../live/format";
-import { liveTarget, type StoryLive, type TimelineItem } from "../storyTimeline";
+import { liveTarget, targetAttrs, type StoryLive, type TimelineItem } from "../storyTimeline";
 import { TAP_44_SMALL } from "./readerFocus";
 
 const BASE = import.meta.env.BASE_URL;
@@ -23,6 +23,7 @@ export function UpNextCard({
   currentSeriesId,
   onOpenPart,
   onDismiss,
+  compact = false,
   className = "",
 }: {
   item: TimelineItem;
@@ -34,6 +35,9 @@ export function UpNextCard({
   currentSeriesId: number | null;
   onOpenPart: (scriptId: string) => void;
   onDismiss: () => void;
+  /** a phone's stage outside full screen is short: one row (a small thumbnail, "Up next · title", the X), the sub line
+   *  and "Or read on" left to the script's foot, which has the next part beside the live */
+  compact?: boolean;
   className?: string;
 }) {
   let href: string;
@@ -73,38 +77,73 @@ export function UpNextCard({
   };
   // a live the viewer doesn't have still happened here: say so, so the next part reads as after it
   if (passed.length) sub = `After ${passed.map((l) => l.name).join(", ")} (not in the 3D viewer)`;
+  // the pieces both sizes share: the link's attributes, the thumbnail and the X
+  const linkProps = {
+    ...targetAttrs({ href, external }),
+    onClick: item.kind === "part" ? openInPlace(item.part.scriptId) : undefined,
+  };
+  const thumbnail = (height: string) => (
+    // a part's thumbnail is the game's 828 x 238 strip, a live's the archive's 16:9
+    <span className={`${height} shrink-0 overflow-hidden rounded bg-slate-800 ${wide ? "aspect-[828/238]" : "aspect-video"}`}>
+      {thumb && <img src={thumb} alt="" className="h-full w-full object-cover" onError={(e) => (e.currentTarget.style.visibility = "hidden")} />}
+    </span>
+  );
+  const dismiss = (extra: string, size: number) => (
+    <button
+      type="button"
+      onClick={onDismiss}
+      className={`shrink-0 rounded p-1 text-slate-400 hover:bg-white/10 hover:text-white ${TAP_44_SMALL} ${extra}`}
+      aria-label="Hide Up next"
+      title="Hide Up next"
+    >
+      <X size={size} />
+    </button>
+  );
+  const titleClass = `font-medium text-white ${item.kind === "live" ? "font-jp" : ""}`;
+  if (compact)
+    // one row on a phone's short stage: the date, the "after" note and "Or read on" are at the script's foot
+    return (
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className={`items-center gap-1 rounded-lg bg-black/75 py-1 pl-1 pr-0.5 text-xs text-slate-200 shadow-lg backdrop-blur ${className}`}
+      >
+        <a
+          {...linkProps}
+          aria-label={`Up next: ${title}${external ? " (YouTube)" : ""}`}
+          className="flex min-w-0 flex-1 items-center gap-2 rounded focus-visible:outline focus-visible:outline-2 focus-visible:outline-action"
+        >
+          {thumbnail("h-7")}
+          <span className="min-w-0 truncate">
+            <span className="text-[10px] font-medium uppercase tracking-wide text-action">Up next</span>
+            <span lang={item.kind === "live" ? "ja" : undefined} className={`ml-1.5 text-[13px] ${titleClass}`}>
+              {title}
+            </span>
+          </span>
+          {/* outside the truncated text, so a long name never clips it */}
+          {external && <ExternalLink className="h-3 w-3 shrink-0 text-slate-400" aria-hidden />}
+        </a>
+        {dismiss("", 13)}
+      </div>
+    );
   return (
     <div
       onClick={(e) => e.stopPropagation()}
       className={`flex-wrap items-center gap-x-1 gap-y-0.5 rounded-lg bg-black/75 p-1.5 text-xs text-slate-200 shadow-lg backdrop-blur ${className}`}
     >
       <a
-        href={href}
-        {...(external ? { target: "_blank", rel: "noopener noreferrer" } : {})}
-        onClick={item.kind === "part" ? openInPlace(item.part.scriptId) : undefined}
+        {...linkProps}
         className="group flex min-w-0 flex-1 items-center gap-2.5 rounded-md pr-1 focus-visible:outline focus-visible:outline-2 focus-visible:outline-action"
       >
-        {/* a part's thumbnail is the game's 828 x 238 strip, a live's the archive's 16:9 */}
-        <span className={`h-12 shrink-0 overflow-hidden rounded bg-slate-800 ${wide ? "aspect-[828/238]" : "aspect-video"}`}>
-          {thumb && <img src={thumb} alt="" className="h-full w-full object-cover" onError={(e) => (e.currentTarget.style.visibility = "hidden")} />}
-        </span>
+        {thumbnail("h-12")}
         <span className="min-w-0">
           <span className="block text-[11px] font-medium uppercase tracking-wide text-action">Up next</span>
-          <span lang={item.kind === "live" ? "ja" : undefined} className={`block truncate text-sm font-medium text-white group-hover:underline group-hover:underline-offset-4 ${item.kind === "live" ? "font-jp" : ""}`}>
+          <span lang={item.kind === "live" ? "ja" : undefined} className={`block truncate text-sm group-hover:underline group-hover:underline-offset-4 ${titleClass}`}>
             {title}
           </span>
           <span className="block truncate text-[11px] text-slate-400">{sub}</span>
         </span>
       </a>
-      <button
-        type="button"
-        onClick={onDismiss}
-        className={`shrink-0 self-start rounded p-1 text-slate-400 hover:bg-white/10 hover:text-white ${TAP_44_SMALL}`}
-        aria-label="Hide Up next"
-        title="Hide Up next"
-      >
-        <X size={14} />
-      </button>
+      {dismiss("self-start", 14)}
       {partAfterLive && (
         // under the live's title, past its thumbnail: one short line, so the card stays small on a phone
         <a

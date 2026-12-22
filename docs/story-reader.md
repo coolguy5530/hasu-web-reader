@@ -1776,7 +1776,11 @@ offer what comes next, a live included, with a thumbnail.
   so the reader can still step on. Its look is the MV player's card: the thumbnail
   (a part's 828 × 238 strip, a live's 16:9), "Up next", the title, an X that hides it for this part. Over the picture under
   its buttons everywhere, a phone included and in full screen (with the safe areas), as the MV player shows its next song
-  (the user, 2026-12-20: "show over the viewer itself"). A part opens in place (as the chapter menu opens one: a part left mid-way at its saved line); a live
+  (the user, 2026-12-20: "show over the viewer itself"). On a short stage outside full screen (a phone either way up:
+  `(max-width: 639px), (max-height: 500px)`) the card is one compact row (a small thumbnail, "Up next · title", ↗ for
+  YouTube, the X; about 36 px instead of 75), under the buttons' tap areas and the loading pill: its date, the "after …
+  (not in the 3D viewer)" note and "Or read on" are at the script's foot, which has the next part beside the live (the
+  user, 2026-12-21). A part opens in place (as the chapter menu opens one: a part left mid-way at its saved line); a live
   opens the viewer. The script's foot follows the same timeline: "Next Part →", with "Fes×LIVE →" beside it when a live
   comes first (the catalog's next part where the timeline has none). Its files load with the part and, after a failure,
   again with the next part or near the end.
