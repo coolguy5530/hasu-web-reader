@@ -144,7 +144,7 @@ export default function GachaPage() {
   const initial = useMemo(() => fromUrl(location.search), []);
   const [state, setState] = useState<ListState>(initial.state);
   const [selected, setSelected] = useState<number | null>(bannerFromPath(location.pathname) ?? initial.g);
-  // from the front page's Gacha tab (gacha.html?today=1): this day's latest gacha on screen and the list at its This day
+  // from the front page's Gacha link (gacha.html?today=1): this day's latest gacha on screen and the list at its This day
   // section, until a banner is picked
   const pinToday = useRef(new URLSearchParams(location.search).has("today"));
   const [launchers, setLaunchers] = useState<LauncherJson | null>(null);
@@ -261,7 +261,7 @@ export default function GachaPage() {
         : [],
     [launchers, entries],
   );
-  // arriving from the Gacha tab: the latest of them on screen (once), and on a wide screen the list open to show them
+  // arriving from the front page's Gacha link: the latest of them on screen (once), and on a wide screen the list open to show them
   const todayFirst = today[0]?.banner.id;
   useEffect(() => {
     if (!pinToday.current || todayFirst === undefined) return;
