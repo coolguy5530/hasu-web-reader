@@ -607,11 +607,14 @@ the same day 46 ALST streams with chunks the check flagged were redone (107 `sub
   gave three conversations in three tries), else replaced by SenseVoice's lines, or dropped where it
   heard none (`check.json`; `transcript_gemini.json` keeps the first transcript). `--audit` only scores.
   With no Gemini credit (2026-12-21), `--retry-source whisper` uses Whisper's lines for the flagged chunks
-  (`withmeets_whisper.py --flagged`) instead of a new Gemini try, once, and keeps Gemini's lines when Whisper
-  fails too (mostly singing that Gemini got right, e.g. wm-20251201's Happy Birthday): of 100 flagged chunks
-  in 69 streams, 54 dropped (Gemini's lines over music where Whisper heard nothing), 40 Whisper's lines
-  (e.g. wm-20260321's made-up "解散" bit became Izumi's real greeting), 4 kept, 2 not covered by the earlier
-  audit Whisper ran on (kept, "unchecked").
+  (`withmeets_whisper.py --flagged`, rerun for a stream when the audit flags chunks it didn't cover; corrected
+  like the full transcripts, `corrections_flagged.json`: 19 of 360 lines changed, 2 dropped) instead of a new
+  Gemini try, once. When Whisper fails too, Gemini's lines stay only if repetitive (`CHECK_REPETITIVE`: kana
+  compressed 3.5× or more by zlib; songs, chants, tongue twisters and laughs measured 4.5–32, made-up talk
+  2.3–2.8), else SenseVoice's. Of 100 flagged chunks in 69 streams: 54 dropped (Gemini's lines over music where
+  Whisper heard nothing), 41 Whisper's lines (e.g. wm-20260321's made-up "解散" bit became Izumi's real
+  greeting), 3 kept (wm-20251201's Happy Birthday, a chant, a laugh), 2 SenseVoice's (wm-20260124's made-up talk
+  over laughter; also wm-20260207's real AFTER chant, at 1.5 too varied to keep).
   gemini-transcribe-1 (Google's speech-to-text model, $0.18/h, tried 2026-12-20 on wm-20251218) made
   nothing up and scored higher, but merges overlapping lines (one 12 s line for two speakers and their
   うんうん) and mishears names; its `custom_vocabulary` with the profile's 210 terms swapped members' full

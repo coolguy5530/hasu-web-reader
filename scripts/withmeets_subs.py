@@ -64,6 +64,7 @@ import sys
 import threading
 import time
 import unicodedata
+import zlib
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -96,6 +97,10 @@ CHARACTERS = {
     1051: ("Izumi Katsuragi", "#1ebecd"),
     1052: ("Ceras Yanagida Lilienfeld", "#f08a5d"),
 }
+# Their names in Japanese (Whisper's prompt, the correction brief's cast)
+JA_NAMES = {1011: "大賀美沙知", 1021: "乙宗梢", 1022: "夕霧綴理", 1023: "藤島慈", 1031: "日野下花帆", 1032: "村野さやか",
+            1033: "大沢瑠璃乃", 1041: "百生吟子", 1042: "徒町小鈴", 1043: "安養寺姫芽", 1051: "桂城泉",
+            1052: "セラス 柳田 リリエンフェルト"}
 
 # Speaker attribution. A member's lip activity over a segment is her mean mouth opening (strongest
 # vowel) divided by her own 90th percentile over the stream, since members' lip sync runs at different
@@ -142,12 +147,17 @@ CHECK_MIN = 0.3
 CHECK_MIN_CHARS = 20  # a chunk with less of Gemini's text than this (in kana) isn't scored
 CHECK_RETRIES = 2
 CHECK_SAME = 0.6  # a retry this close to the first try, both ways, is Gemini hearing the same thing again
+# With Whisper as the retry, a chunk both fail keeps Gemini's lines only when they're repetitive (kana compressed
+# by zlib this many times or more): songs, chants, tongue twisters and laughs measured 4.5-32, Gemini's made-up
+# talk 2.3-2.8 (all flagged chunks of the 2026-12-20 audit; wm-20260124's made-up talk over laughter 2.46).
+CHECK_REPETITIVE = 3.5
 # Whisper large-v3 (scripts/withmeets_whisper.py, the free transcriber when there's no Gemini credit; 2026-12-20).
 # On wm-20251218 it made nothing up over speech but missed a tenth of what Flash caught (recall against
 # SenseVoice 0.82 vs 0.90) and, as usual for Whisper, wrote things over music and laughter. Over the 38 MRS
-# streams it transcribed: 206 of 14,907 lines a stock sign-off (ご視聴ありがとうございました), 65 the prompt's
-# words echoed back, 369 at avg logprob under -1 (English fragments, garbage), 335 likely no speech, 28 loops.
-# Members really say some of these, so a suspect line is dropped only when SenseVoice didn't hear it.
+# streams it transcribed (14,907 lines), the suspects: 206 stock sign-offs (ご視聴ありがとうございました), 65
+# the prompt's words echoed back, 369 at avg logprob under -1 (English fragments, garbage), 335 likely no
+# speech, 28 loops. Members really say some of these, so a suspect line is dropped only when SenseVoice didn't
+# hear it: 166 stock, 3 echoes, 248 low-confidence and 52 no-speech lines dropped (2026-12-21), 61 loops cut.
 WHISPER_STOCK = re.compile(r"ご視聴|ご覧いただき|チャンネル登録|字幕")
 WHISPER_LOW_LOGPROB = -1.0
 WHISPER_NO_SPEECH = 0.6
@@ -374,18 +384,18 @@ def _asr_model() -> Path:
     return d / ASR_MODEL
 
 
-def speech_regions(speech: np.ndarray, gap: float = 0.3) -> list[tuple[float, float]]:
-    """The VAD's speech as (start, end) seconds: runs closer than `gap` joined, up to ASR_MAX_SECONDS each
+def speech_regions(speech: np.ndarray, gap: float = 0.3, max_seconds: float = ASR_MAX_SECONDS) -> list[tuple[float, float]]:
+    """The VAD's speech as (start, end) seconds: runs closer than `gap` joined, up to max_seconds each
     (a longer run is split into pieces of that length)."""
     edges = np.flatnonzero(np.diff(np.concatenate([[0], speech.astype(np.int8), [0]])))
     runs = [(a / 100, b / 100) for a, b in zip(edges[::2], edges[1::2])]
     out: list[list[float]] = []
     for a, b in runs:
-        if out and a - out[-1][1] < gap and b - out[-1][0] <= ASR_MAX_SECONDS:
+        if out and a - out[-1][1] < gap and b - out[-1][0] <= max_seconds:
             out[-1][1] = b
         else:
             out.append([a, b])
-    return [(t, min(b, t + ASR_MAX_SECONDS)) for a, b in out for t in np.arange(a, b, ASR_MAX_SECONDS)]
+    return [(t, min(b, t + max_seconds)) for a, b in out for t in np.arange(a, b, max_seconds)]
 
 
 def sense_voice(audio: Path, speech: np.ndarray, cache: Path) -> list[dict]:
@@ -428,6 +438,12 @@ def kana(text: str) -> str:
         _kks = pykakasi.kakasi()
     hira = "".join(p["hira"] for p in _kks.convert(unicodedata.normalize("NFKC", text)))
     return re.sub(r"[^\wー]|_", "", hira).lower()
+
+
+def repetitiveness(text: str) -> float:
+    """How many times zlib compresses the text's kana: songs, chants and laughs repeat, conversation doesn't."""
+    k = kana(text).encode()
+    return len(k) / len(zlib.compress(k, 9)) if k else 0.0
 
 
 def heard_share(gemini: str, other: str) -> float:
@@ -479,7 +495,8 @@ def check_transcript(live_id: str, transcript: Path, live_dir: Path, work: Path,
     chunk is kept as it is); splices the replacements into the transcript
     (the first run's kept as transcript_gemini.json). Without `retry` only scores (--audit): nothing is
     written but SenseVoice's cache. fallback: when no retry passes, "sensevoice" (its lines) or "keep" (the chunk
-    as it is: with Whisper as the retry, both failing is mostly singing that Gemini got right). Returns what it found."""
+    as it is when repetitive, CHECK_REPETITIVE: with Whisper as the retry, both failing is mostly singing Gemini got
+    right; else SenseVoice's lines). Returns what it found."""
     audio = live_dir / "audio.m4a"
     speech = speech_mask(audio, work / "speech.npy")
     other = sense_voice(audio, speech, work / "sensevoice.json")
@@ -518,7 +535,7 @@ def check_transcript(live_id: str, transcript: Path, live_dir: Path, work: Path,
             if heard_share(w["gemini"], cw["gemini"]) >= CHECK_SAME and heard_share(cw["gemini"], w["gemini"]) >= CHECK_SAME:
                 new, fix["by"] = [s for s in segs if a <= mid(s) < b], "gemini-again" if retry_name == "gemini" else f"{retry_name} agrees"
                 break
-        if new is None and fallback == "keep":
+        if new is None and fallback == "keep" and repetitiveness(w["gemini"]) >= CHECK_REPETITIVE:
             new, fix["by"] = [s for s in segs if a <= mid(s) < b], "kept"
         if new is None:
             new = [{"text": s["text"], "start_time": s["start_time"], "end_time": s["end_time"], "speaker": None,
@@ -542,11 +559,12 @@ def clean_whisper(segs: list[dict], other: list[dict], prompt: str) -> tuple[lis
     WHISPER_LOW_LOGPROB or over WHISPER_NO_SPEECH is dropped unless SenseVoice heard half of it within 2 s; a loop
     is cut to 4 repeats. Returns the kept segments and counts."""
     echo = {p.strip() for p in prompt.split("、") if p.strip()}
+    parts = lambda t: [p.strip("！!。？? ") for p in re.split(r"[、,]", t) if p.strip("！!。？? ")]
     kept, stats = [], {"kept": 0, "looped": 0}
     for seg in segs:
         text = WHISPER_LOOP.sub(lambda m: m.group(1) * 4, seg["text"]).strip()
         why = ("stock" if WHISPER_STOCK.search(text) else
-               "echo" if text.strip("！!。、？?") in echo else
+               "echo" if parts(text) and all(p in echo for p in parts(text)) else
                "low-confidence" if seg.get("avg_logprob", 0) < WHISPER_LOW_LOGPROB else
                "no-speech" if seg.get("no_speech_prob", 0) > WHISPER_NO_SPEECH else None)
         if why:
@@ -593,8 +611,7 @@ def whisper_transcript(live_dir: Path, work: Path, flagged: bool = False) -> dic
     audio = live_dir / "audio.m4a"
     other = sense_voice(audio, speech_mask(audio, work / "speech.npy"), work / "sensevoice.json")
     segs, stats = clean_whisper(doc["segments"], other, (doc.get("metadata") or {}).get("prompt", ""))
-    if not flagged:
-        segs, stats["corrected"] = apply_corrections(segs, work / "corrections.json")
+    segs, stats["corrected"] = apply_corrections(segs, work / ("corrections_flagged.json" if flagged else "corrections.json"))
     return {"segments": segs, "words": [w for seg in segs for w in seg["words"]],
             "metadata": {"backend": "whisperx", "language": "ja", "model": "whisper-large-v3", "cleaned": stats,
                          **({"windows": (doc.get("metadata") or {}).get("windows", [])} if flagged else {})}}
@@ -987,6 +1004,10 @@ def account(live_id: str, transcript: Path, live_dir: Path, a: argparse.Namespac
             raise CostGuard(f"COST WARNING: ${total:.2f} spent reaches the ${a.budget:.2f} budget. Batch stopped.")
 
 
+def is_whisper(transcript: Path) -> bool:
+    return ((json.loads(transcript.read_text()).get("metadata") or {}).get("model") or "").startswith("whisper")
+
+
 def process(live_id: str, a: argparse.Namespace, subtitler_dir: Path, log: Path | None) -> bool:
     """Run one stream's stages; True when its subs.json exists."""
     subtitler = ["uv", "run", "--project", subtitler_dir, a.subtitler_cmd]
@@ -1004,6 +1025,9 @@ def process(live_id: str, a: argparse.Namespace, subtitler_dir: Path, log: Path 
                                   ("postprocess", "postprocessed.json"), ("report", "report.html"),
                                   ("subs", live_dir / "subs.json")]}
     redo = STAGES.index(a.redo) if a.redo else len(STAGES)
+    asr = a.asr or ("whisper" if f["transcribe"].exists() and is_whisper(f["transcribe"]) else "gemini")
+    if f["transcribe"].exists() and is_whisper(f["transcribe"]) != (asr == "whisper"):
+        redo = 0  # --asr names the other transcriber than the one the transcript came from
     for i, stage in enumerate(STAGES):
         if f[stage].exists() and i < redo:
             if stage == a.until:
@@ -1011,9 +1035,12 @@ def process(live_id: str, a: argparse.Namespace, subtitler_dir: Path, log: Path 
             continue
         if log is not None:
             say(f"{live_id}: {stage}")
-        if stage == "transcribe" and a.asr == "whisper":
+        if stage == "transcribe" and asr == "whisper":
             tdoc = whisper_transcript(live_dir, work)
             f["transcribe"].write_text(json.dumps(tdoc, ensure_ascii=False))
+            (work / "transcript_gemini.json").unlink(missing_ok=True)  # a Gemini run's copy and retries
+            for old in (work / "retry").glob("*.json"):
+                old.unlink()
             say(f"{live_id}: Whisper transcript, {tdoc['metadata']['cleaned']}")
         elif stage == "transcribe":
             run(subtitler + ["transcribe", audio, "--backend", "gemini", "--gemini-model", a.gemini_model,
@@ -1022,7 +1049,7 @@ def process(live_id: str, a: argparse.Namespace, subtitler_dir: Path, log: Path 
             (work / "transcript_gemini.json").unlink(missing_ok=True)  # the check's copy of the old one
             for old in (work / "retry").glob("*.json"):  # and its retries of the old one's chunks
                 old.unlink()
-        elif stage == "check" and (json.loads(f["transcribe"].read_text()).get("metadata") or {}).get("model", "").startswith("whisper"):
+        elif stage == "check" and is_whisper(f["transcribe"]):
             # the check is for Gemini's made-up chunks; Whisper's inventions are cleaned when its transcript is read
             f["check"].write_text(json.dumps({"skipped": "Whisper transcript"}))
         elif stage == "check" and a.retry_source == "whisper":
@@ -1125,8 +1152,9 @@ def main() -> None:
     ap.add_argument("--upload", action="store_true", help="upload subs.json + index.json, refresh assetVersions.ts")
     ap.add_argument("--voice-bank", action="store_true",
                     help="first rebuild the voice bank from the streams with 3D members (for the ones without)")
-    ap.add_argument("--asr", choices=["gemini", "whisper"], default="gemini",
-                    help="transcriber: Gemini, or Whisper's transcript_whisper.json (scripts/withmeets_whisper.py), cleaned")
+    ap.add_argument("--asr", choices=["gemini", "whisper"],
+                    help="transcriber: Gemini, or Whisper's transcript_whisper.json (scripts/withmeets_whisper.py), cleaned; "
+                         "default: whichever made the stream's transcript (Gemini for a new stream)")
     ap.add_argument("--retry-source", choices=["gemini", "whisper"], default="gemini",
                     help="what the check compares a flagged Gemini chunk with: a new Gemini try, or Whisper's (--flagged) lines")
     ap.add_argument("--audit", action="store_true",

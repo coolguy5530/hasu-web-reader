@@ -12,21 +12,23 @@ own with the stream's cast and title in the initial prompt. A stream whose outpu
 --flagged: only the regions inside the chunks the check flagged (check_audit.json: 20+ kana, score under
 withmeets_subs.CHECK_MIN), as a free stand-in for Gemini's retries → <work>/transcript_whisper_flagged.json.
 """
+import argparse
 import importlib.util
 import json
-import sys
 import time
 from pathlib import Path
 
 import mlx.core as mx
 import numpy as np
 
-JA_NAMES = {1011: "大賀美沙知", 1021: "乙宗梢", 1022: "夕霧綴理", 1023: "藤島慈", 1031: "日野下花帆", 1032: "村野さやか",
-            1033: "大沢瑠璃乃", 1041: "百生吟子", 1042: "徒町小鈴", 1043: "安養寺姫芽", 1051: "桂城泉",
-            1052: "セラス 柳田 リリエンフェルト"}
 
-args = [a for a in sys.argv[1:] if not a.startswith("--")]
-gpu, force, flagged = "--gpu" in sys.argv, "--force" in sys.argv, "--flagged" in sys.argv
+ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+ap.add_argument("lives", nargs="+", help="wm-<yyyymmdd> live ids")
+ap.add_argument("--gpu", action="store_true", help="Metal (from a terminal; not inside the Claude Code sandbox)")
+ap.add_argument("--force", action="store_true", help="redo streams whose output exists")
+ap.add_argument("--flagged", action="store_true", help="only the chunks check_audit.json flags → transcript_whisper_flagged.json")
+opts = ap.parse_args()
+gpu, force, flagged = opts.gpu, opts.force, opts.flagged
 if not gpu:
     mx.set_default_device(mx.cpu)
 import mlx_whisper  # noqa: E402
@@ -43,38 +45,32 @@ def write_atomic(path: Path, text: str) -> None:
     tmp.replace(path)
 
 
-def regions_of(speech: np.ndarray) -> list[list[float]]:
-    edges = np.flatnonzero(np.diff(np.concatenate([[0], speech.astype(np.int8), [0]])))
-    out: list[list[float]] = []
-    for a, b in zip(edges[::2] / 100, edges[1::2] / 100):
-        if out and a - out[-1][1] < 0.5 and b - out[-1][0] <= 28:
-            out[-1][1] = b
-        else:
-            out += [[t, min(b, t + 28)] for t in np.arange(a, b, 28)]
-    return out
-
-
 def transcribe(live_id: str) -> None:
     work, live = wms.WORK / live_id, wms.ROOT / "public/assets/live" / live_id
     out = work / ("transcript_whisper_flagged.json" if flagged else "transcript_whisper.json")
-    if out.exists() and not force:
-        print(f"{live_id}: done already", flush=True)
-        return
-    work.mkdir(parents=True, exist_ok=True)
-    audio = live / "audio.m4a"
-    speech = wms.speech_mask(audio, work / "speech.npy")
-    title = json.loads((live / "index.json").read_text()).get("title", "")
-    cast = [JA_NAMES[c] for c in wms.characters(live_id) if c in JA_NAMES]
-    prompt = "、".join(["蓮ノ空女学院スクールアイドルクラブ", *cast, "With×MEETS", title])
-    x = wms.pcm16k(audio)
-    regions = regions_of(speech)
+    windows = []
     if flagged:
         audit = work / "check_audit.json"
         if not audit.exists():
             print(f"{live_id}: no check_audit.json", flush=True)
             return
-        windows = [(w["start"], w["end"]) for w in json.loads(audit.read_text())["windows"]
+        windows = [[w["start"], w["end"]] for w in json.loads(audit.read_text())["windows"]
                    if w["chars"] >= wms.CHECK_MIN_CHARS and w["score"] < wms.CHECK_MIN]
+    if out.exists() and not force:
+        done = (json.loads(out.read_text()).get("metadata") or {}).get("windows", []) if flagged else None
+        # a flagged run is redone when the audit has since flagged chunks it didn't cover
+        if not flagged or all(any(abs(a - c) < 1 and abs(b - d) < 1 for c, d in done) for a, b in windows):
+            print(f"{live_id}: done already", flush=True)
+            return
+    work.mkdir(parents=True, exist_ok=True)
+    audio = live / "audio.m4a"
+    speech = wms.speech_mask(audio, work / "speech.npy")
+    title = json.loads((live / "index.json").read_text()).get("title", "")
+    cast = [wms.JA_NAMES[c] for c in wms.characters(live_id) if c in wms.JA_NAMES]
+    prompt = "、".join(["蓮ノ空女学院スクールアイドルクラブ", *cast, "With×MEETS", title])
+    x = wms.pcm16k(audio)
+    regions = [list(r) for r in wms.speech_regions(speech, gap=0.5, max_seconds=28)]
+    if flagged:
         regions = [r for r in regions if any(r[0] < b + 2 and r[1] > a - 2 for a, b in windows)]
         if not regions:
             print(f"{live_id}: no speech in the flagged chunks", flush=True)
@@ -104,5 +100,5 @@ def transcribe(live_id: str) -> None:
     print(f"{live_id}: {len(segs)} segments in {time.time() - t0:.0f} s ({'GPU' if gpu else 'CPU'})", flush=True)
 
 
-for live_id in args:
+for live_id in opts.lives:
     transcribe(live_id)
