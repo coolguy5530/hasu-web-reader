@@ -162,8 +162,8 @@ doesn't load.
 "useless"; and a Cards entry on a wide screen too). Gacha opens the simulator at its This day section
 (`gacha.html?today=1`: the gachas of this day in earlier years atop its banner list, with the game's red badge;
 docs/gacha.md, "The screen"), Cards the card view (`cards.html`). On a wide screen they follow the tabs in the header in
-the tabs' type, outside the tablist; an old `?tab=gacha` link goes to the gacha page (`location.replace`, before the
-page draws).
+the tabs' type, outside the tablist; an old `?tab=gacha` link goes to the gacha page (`location.replace` in
+`src/main.tsx`, before the front page's code loads).
 
 **Where the tabs are** (the user's design, 2026-12-20: "header tabs go in the top header of the page, not as a row on the
 main body. On mobile the tabs should be on the bottom, sort of like Instagram, flush with the bottom. Don't use liquid

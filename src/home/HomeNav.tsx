@@ -38,18 +38,18 @@ export type HomeTab = TabDef["id"];
 /** The character viewer and the MV player are on the beta only (docs/beta.md), and so are their tabs (the user, 2026-12-22) */
 const HOME_TABS: readonly TabDef[] = __BETA__ ? ALL_TABS : ALL_TABS.filter((t) => t.id !== "characters" && t.id !== "sekai");
 /**
- * The phone's bar has four slots around MENU: the 3D Viewer is the menu's Collection tile there, and SEKAI gave its slot to
- * the card view's link (the user, 2026-12-21)
+ * The phone's bar has four slots around MENU, the tabs left of it and the Gacha and Cards links right of it: the 3D Viewer
+ * is the menu's Collection tile there, and SEKAI gave its slot to the card view's link (the user, 2026-12-21)
  */
 const BAR_TABS = HOME_TABS.filter((t) => t.id !== "characters" && t.id !== "sekai");
-/** After the tabs, the pages of their own: the gacha opens at its This day section (src/gacha/GachaPage.tsx) */
+/**
+ * After the tabs, the pages of their own: the gacha opens at its This day section (src/gacha/GachaPage.tsx; an old
+ * `?tab=gacha` link goes there too, src/main.tsx)
+ */
 const LINKS = [
   { id: "gacha", label: "Gacha", href: `${BASE}gacha.html?today=1` },
   { id: "cards", label: "Cards", href: `${BASE}cards.html` },
 ] as const;
-
-// a link to the Gacha tab from before it became the gacha page's link (2026-12-22) goes there, before the page draws
-if (new URLSearchParams(location.search).get("tab") === "gacha") location.replace(LINKS[0].href);
 
 const isTab = (v: string | null): v is HomeTab => HOME_TABS.some((t) => t.id === v);
 
@@ -319,7 +319,7 @@ export function PhoneTabBar({
       style={style}
     >
       <div className="relative mx-auto max-w-md" style={{ height: BAR_PX }}>
-        {/* the tabs fill the slots either side of MENU's, which sits in the middle (outside the tablist: it isn't a tab) */}
+        {/* the tabs fill the slots left of MENU's, which sits in the middle (outside the tablist: it isn't a tab) */}
         <div
           ref={list}
           role="tablist"
@@ -388,7 +388,7 @@ export function WideHeader({
   const { list, onKeyDown } = useTabKeys(HOME_TABS, tab, onChange);
   return (
     <header className={`sticky top-0 z-40 border-b border-line bg-ink light:bg-surface ${className ?? ""}`} style={style}>
-      <div className="mx-auto flex max-w-5xl items-stretch gap-8 px-6" style={{ height: HEADER_PX }}>
+      <div className="mx-auto flex max-w-5xl items-stretch gap-5 px-6 lg:gap-8" style={{ height: HEADER_PX }}>
         <h1 className="flex shrink-0 items-center text-lg font-medium tracking-tight">Hasunosora Archive</h1>
         <div className="flex min-w-0 flex-1 items-stretch gap-1">
           <div ref={list} role="tablist" aria-label="Sections" onKeyDown={onKeyDown} className="flex items-stretch gap-1">
