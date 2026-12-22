@@ -12,6 +12,12 @@ const { mkdirSync, writeFileSync } = await import("node:fs");
 
 const PHONE = { width: 430, height: 932, dpr: 2, mobile: true, cursor: false };
 const PHONE_REC = { maxWidth: 860, maxHeight: 1864 };
+// Desk takes at 2x: a 1920 x 1080 layout drawn into 3840 x 2160 (common.mjs launch's zoom; a deviceScaleFactor of 2
+// doesn't reach a screencast, which sends CSS-size frames). The trailer zooms into them up to 2x: at 1x the page drew
+// a 512 px card art into 75 px with speckled edges (its own rendering: a 1x screenshot shows the same), which the zoom
+// magnified; at 2x the art is drawn at 150 px, clean. The trailer still places them in 1920 x 1080 coordinates.
+const DESK = { cursor: false, width: 3840, height: 2160, dpr: 1, zoom: 2 };
+const DESK_REC = { maxWidth: 3840, maxHeight: 2160 };
 const DEBUG = join(OUT, "debug");
 mkdirSync(DEBUG, { recursive: true });
 
@@ -138,27 +144,23 @@ const wait = async (page, fn, ms = 20000) => { const t = Date.now(); while (Date
 const TAKES = {
   // 1. The top screen on a desktop: the banner's own movie, the strip of 215 banners, prev / next, search and filters.
   async g01_top_desk() {
-    const { ctx, page } = await launch("g01", { cursor: false });
+    const { ctx, page } = await launch("g01", DESK);
     await prep(page);
     await tapAudio(page);
     await seed(page, null);
     await page.goto(SITE + "gacha.html?g=1050409", { waitUntil: "domcontentloaded" });
     await sleep(8000);
-    await page.mouse.move(1700, 900);
-    const rec = await startRecording(page, "g01_top_desk");
+    await page.mouse.move(3400, 1800); // (desk takes: pointer px of the 3840 viewport)
+    const rec = await startRecording(page, "g01_top_desk", DESK_REC);
     // each banner's movie from 2.6 s before its end (marked when it was seeked): its last shot, the members
     let mv = await topMovieEnding(page, ""); rec.mark("end0"); await sleep(2500); rec.mark("hold");
     for (let i = 0; i < 4; i++) {
       await clickOn(page, btn(page, "前のガチャ"), { ms: 380 }); rec.mark("step");
       mv = await topMovieEnding(page, mv.src); rec.mark(`end${i + 1}`); await sleep(2500);
     }
+    // search: a member's name, the banner list narrowing to hers, held
     await clickOn(page, btn(page, "検索"), { ms: 600 }); rec.mark("search"); await sleep(500);
-    await page.keyboard.type("夕霧綴理", { delay: 120 }); rec.mark("typed"); await sleep(2200);
-    await page.keyboard.press("Escape").catch(() => {}); await sleep(400);
-    const clear = page.getByRole("button", { name: /クリア|検索をクリア|×/ });
-    if (await clear.count()) await clickOn(page, clear, { ms: 400 }); await sleep(800);
-    await clickOn(page, btn(page, "絞り込み"), { ms: 600 }); rec.mark("filter"); await sleep(2600);
-    await page.keyboard.press("Escape"); rec.mark("closed"); await sleep(1500);
+    await page.keyboard.type("夕霧綴理", { delay: 160 }); rec.mark("typed"); await sleep(3400); rec.mark("held");
     await finish(page, rec); await ctx.close();
   },
 
@@ -171,11 +173,13 @@ const TAKES = {
     await page.goto(SITE + "gacha.html?g=1050409", { waitUntil: "domcontentloaded" });
     await sleep(8000);
     const rec = await startRecording(page, "g02_top_phone", PHONE_REC);
-    let mv = await topMovieEnding(page, "", 4.4); rec.mark("end0");
-    await sleep(2200); rec.mark("hold");
-    for (let i = 0; i < 3; i++) {
-      await dragPath(page, (k) => ({ x: 330 - 240 * k, y: 862 }), 420); rec.mark("swipe");
-      mv = await topMovieEnding(page, mv.src, 2.0); rec.mark(`end${i + 1}`); await sleep(2100);
+    // the first banner held ~2 s on its movie's last shot, then two slow swipes (0.9 s each), each new banner left to
+    // settle before the next
+    let mv = await topMovieEnding(page, "", 5.0); rec.mark("end0");
+    await sleep(1900); rec.mark("hold");
+    for (let i = 0; i < 2; i++) {
+      await dragPath(page, (k) => ({ x: 340 - 260 * k, y: 862 }), 900); rec.mark("swipe");
+      mv = await topMovieEnding(page, mv.src, 3.0); rec.mark(`end${i + 1}`); await sleep(900);
     }
     await finish(page, rec); await ctx.close();
   },
@@ -298,7 +302,7 @@ async function poolOf(page, id) {
 Object.assign(TAKES, {
   // 4. Exchange points: the row, the exchange list, a card's confirm, its reveal and result.
   async g04_exchange_desk() {
-    const { ctx, page } = await launch("g04", { cursor: false });
+    const { ctx, page } = await launch("g04", DESK);
     await prep(page);
     await tapAudio(page);
     await seed(page, null);
@@ -306,11 +310,11 @@ Object.assign(TAKES, {
     await seed(page, ownedSave(pool.slice(0, 40), { points: { "1050320": 300 } }));
     await page.goto(SITE + "gacha.html?g=1050320", { waitUntil: "domcontentloaded" });
     await sleep(8000);
-    await page.mouse.move(1700, 900);
-    const rec = await startRecording(page, "g04_exchange_desk");
+    await page.mouse.move(3400, 1800); // (desk takes: pointer px of the 3840 viewport)
+    const rec = await startRecording(page, "g04_exchange_desk", DESK_REC);
     await sleep(1500);
     await tap(page, /ポイントで引き換える/, { ms: 600 }); rec.mark("list"); await sleep(2600); await shot(page, "g04-list");
-    await page.mouse.move(960, 600); await page.mouse.wheel(0, 500); await sleep(1400); await page.mouse.wheel(0, -500); await sleep(800);
+    await page.mouse.move(1920, 1200); await page.mouse.wheel(0, 1000); await sleep(1400); await page.mouse.wheel(0, -1000); await sleep(800);
     await tap(page, /^引き換え$/, { ms: 600 }); rec.mark("confirm"); await sleep(2400); await shot(page, "g04-confirm");
     await tap(page, /^引き換える$/, { ms: 500 }); rec.mark("reveal"); await sleep(11000);
     for (let i = 0; i < 10 && !(await page.getByRole("button", { name: /^OK$/ }).count()); i++) { await page.mouse.click(960, 540); await sleep(1300); }
@@ -320,14 +324,14 @@ Object.assign(TAKES, {
 
   // 5. Pull-count prizes: the row with its badge, the prize list, 受取, the received popup (banner 1050408).
   async g05_prize_desk() {
-    const { ctx, page } = await launch("g05", { cursor: false });
+    const { ctx, page } = await launch("g05", DESK);
     await prep(page);
     await tapAudio(page);
     await seed(page, ownedSave([], { plays: { "1050408": 47 } }));
     await page.goto(SITE + "gacha.html?g=1050408", { waitUntil: "domcontentloaded" });
     await sleep(7000);
-    await page.mouse.move(1700, 900);
-    const rec = await startRecording(page, "g05_prize_desk");
+    await page.mouse.move(3400, 1800); // (desk takes: pointer px of the 3840 viewport)
+    const rec = await startRecording(page, "g05_prize_desk", DESK_REC);
     await sleep(1500);
     await tap(page, /プライズ/, { ms: 600 }); rec.mark("list"); await sleep(2600); await shot(page, "g05-list");
     await tap(page, /^受取(?!済)/, { ms: 500 }); rec.mark("receive"); await sleep(2600); await shot(page, "g05-received");
@@ -338,14 +342,14 @@ Object.assign(TAKES, {
   // 6. Select tickets: a ticket's entry among the banners (4030013, its own movie), the shop button, the exchange,
   //    one tap to take a ticket, its cards, the confirm and the card's reveal.
   async g06_ticket_desk() {
-    const { ctx, page } = await launch("g06", { cursor: false });
+    const { ctx, page } = await launch("g06", DESK);
     await prep(page);
     await tapAudio(page);
     await seed(page, null);
     await page.goto(SITE + "gacha.html?g=4030013", { waitUntil: "domcontentloaded" });
     await sleep(8000);
-    await page.mouse.move(1700, 900);
-    const rec = await startRecording(page, "g06_ticket_desk");
+    await page.mouse.move(3400, 1800); // (desk takes: pointer px of the 3840 viewport)
+    const rec = await startRecording(page, "g06_ticket_desk", DESK_REC);
     await sleep(2500); await shot(page, "g06-entry");
     await tap(page, /セレクトチケットを購入/, { ms: 600 }); rec.mark("shop"); await sleep(2400); await shot(page, "g06-shop");
     await tap(page, /^受け取る/, { ms: 600 }); rec.mark("take"); await sleep(1600);
@@ -358,7 +362,7 @@ Object.assign(TAKES, {
 
   // 7. The game-style menu, its shop list and the petal coin exchange: a member, a card, MAX, OK.
   async g07_menu_petal_desk() {
-    const { ctx, page } = await launch("g07", { cursor: false });
+    const { ctx, page } = await launch("g07", DESK);
     await prep(page);
     await tapAudio(page);
     await seed(page, null);
@@ -366,8 +370,8 @@ Object.assign(TAKES, {
     await seed(page, ownedSave(pool.slice(0, 60), { petal: 180, lb: { [pool[0]]: 40, [pool[1]]: 80 } }));
     await page.goto(SITE + "gacha.html?g=1050409", { waitUntil: "domcontentloaded" });
     await sleep(8000);
-    await page.mouse.move(1700, 900);
-    const rec = await startRecording(page, "g07_menu_petal_desk");
+    await page.mouse.move(3400, 1800); // (desk takes: pointer px of the 3840 viewport)
+    const rec = await startRecording(page, "g07_menu_petal_desk", DESK_REC);
     await sleep(1200);
     await tap(page, /^メニュー$/, { ms: 600 }); rec.mark("menu"); await sleep(2600); await shot(page, "g07-menu");
     await tap(page, /ショップ/, { ms: 600 }); rec.mark("shops"); await sleep(2000); await shot(page, "g07-shops");
@@ -380,34 +384,34 @@ Object.assign(TAKES, {
 
   // 8. The card view's list: every card, the game's filters.
   async g08_cards_desk() {
-    const { ctx, page } = await launch("g08", { cursor: false });
+    const { ctx, page } = await launch("g08", DESK);
     await prep(page);
     await tapAudio(page);
     await seed(page, null, "cards.html");
     await page.goto(SITE + "cards.html", { waitUntil: "domcontentloaded" });
     await sleep(6000);
-    await page.mouse.move(1700, 900);
-    const rec = await startRecording(page, "g08_cards_desk");
-    await sleep(1500);
-    await page.mouse.move(960, 700); for (let i = 0; i < 6; i++) { await page.mouse.wheel(0, 260); await sleep(260); } rec.mark("scrolled"); await sleep(900);
-    for (let i = 0; i < 6; i++) { await page.mouse.wheel(0, -260); await sleep(200); } await sleep(600);
-    await tap(page, /絞り込み/, { ms: 600 }); rec.mark("filter"); await sleep(2400); await shot(page, "g08-filter");
-    await page.keyboard.press("Escape"); await sleep(800);
-    await tap(page, /^UR$/, { ms: 500 }); rec.mark("ur"); await sleep(2200); await shot(page, "g08-ur");
+    await page.mouse.move(3400, 1800); // (desk takes: pointer px of the 3840 viewport)
+    const rec = await startRecording(page, "g08_cards_desk", DESK_REC);
+    // the list, then 絞り込み: LR picked, OK, the list narrowed (its count too), held
+    await sleep(1800); rec.mark("list");
+    await tap(page, /絞り込み/, { ms: 600 }); rec.mark("filter"); await sleep(1300);
+    await clickOn(page, page.getByRole("radio", { name: "LR", exact: true }), { ms: 500 }); rec.mark("pick"); await sleep(900);
+    await clickOn(page, page.getByRole("button", { name: "OK", exact: true }), { ms: 500 }); rec.mark("ok"); await sleep(3200); rec.mark("held");
+    await shot(page, "g08-narrowed");
     await finish(page, rec); await ctx.close();
   },
 
   // 9. A card's page: before / after training, full screen and rotate, the home movie, the Get movie, a voice, the
   //    level slider, the skills (Dream Believers, Kozue).
   async g09_card_desk() {
-    const { ctx, page } = await launch("g09", { cursor: false });
+    const { ctx, page } = await launch("g09", DESK);
     await prep(page);
     await tapAudio(page);
     await seed(page, null, "cards.html");
     await page.goto(SITE + "card/1021501.html", { waitUntil: "domcontentloaded" });
     await sleep(7000);
-    await page.mouse.move(1700, 900);
-    const rec = await startRecording(page, "g09_card_desk");
+    await page.mouse.move(3400, 1800); // (desk takes: pointer px of the 3840 viewport)
+    const rec = await startRecording(page, "g09_card_desk", DESK_REC);
     await sleep(1500); await shot(page, "g09-page");
     await tapText(page, "特訓後", { ms: 600 }); rec.mark("after"); await sleep(1800);
     await tapText(page, "特訓前", { ms: 500 }); rec.mark("before"); await sleep(1500);
@@ -424,7 +428,7 @@ Object.assign(TAKES, {
       if (b) { await dragPath(page, (k) => ({ x: b.x + b.width * (0.98 - 0.8 * k), y: b.y + b.height / 2 }), 1400); rec.mark("level"); await sleep(1300); }
     }
     await tapText(page, "ガチャ 2", { ms: 500 }); rec.mark("voice"); await sleep(2500);
-    await page.mouse.move(960, 700); for (let i = 0; i < 4; i++) { await page.mouse.wheel(0, 300); await sleep(300); } rec.mark("skills"); await sleep(1800);
+    await page.mouse.move(1920, 1400); for (let i = 0; i < 4; i++) { await page.mouse.wheel(0, 600); await sleep(300); } rec.mark("skills"); await sleep(1800);
     await shot(page, "g09-skills");
     await finish(page, rec); await ctx.close();
   },

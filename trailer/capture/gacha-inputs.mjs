@@ -14,7 +14,9 @@ for (const take of readdirSync(join(OUT, "takes")).sort()) {
   const dir = join(OUT, "takes", take);
   if (!existsSync(join(dir, "input.json")) || !existsSync(join(dir, "take.json"))) continue;
   const info = JSON.parse(readFileSync(join(dir, "take.json"), "utf8"));
-  const k = info.size[0] / (info.size[0] > info.size[1] ? 1920 : 430);
+  // a desk take is placed in 1920 x 1080 whatever its capture size (a zoomed take's page sees 1920 x 1080 coordinates
+  // too: common.mjs launch); a phone take in its 860 px (CSS px x2)
+  const k = info.size[0] > info.size[1] ? 1 : info.size[0] / 430;
   const ev = [];
   let lastMove = -1;
   for (const e of JSON.parse(readFileSync(join(dir, "input.json"), "utf8"))) {

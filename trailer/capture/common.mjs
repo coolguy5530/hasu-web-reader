@@ -17,7 +17,7 @@ export const H = 1080;
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /** A fresh profile per take, so the viewer doesn't come back to the last take's scene (characters:last). */
-export async function launch(name, { width = W, height = H, dpr = 1, mobile = false, cursor = true } = {}) {
+export async function launch(name, { width = W, height = H, dpr = 1, mobile = false, cursor = true, zoom = 1 } = {}) {
   const profile = join(OUT, "profiles", name);
   rmSync(profile, { recursive: true, force: true });
   await holdHeavyLock();
@@ -46,6 +46,41 @@ export async function launch(name, { width = W, height = H, dpr = 1, mobile = fa
   page.on("requestfailed", (r) => { if (!/favicon/.test(r.url())) console.warn("failed:", r.url().slice(0, 160), r.failure()?.errorText); });
   // cursor: false (the gacha trailer) leaves the page bare; the trailer draws its own pointer from the logged input
   if (cursor) await page.addInitScript(cursorOverlay);
+  // zoom: the page laid out for a viewport `zoom` times smaller, drawn `zoom` times larger (the root's CSS zoom, and
+  // innerWidth / innerHeight as the smaller viewport's, which the gacha's game screens size themselves from). A CDP
+  // screencast sends frames at the viewport's CSS size whatever the device scale factor, so this is how a take gets
+  // 2x frames: 3840 x 2160 of a 1920 x 1080 layout. Pointer coordinates the page sees are the small viewport's.
+  if (zoom !== 1) {
+    await page.addInitScript((Z) => {
+      for (const k of ["innerWidth", "innerHeight", "outerWidth", "outerHeight"]) {
+        const d = Object.getOwnPropertyDescriptor(window, k) ?? Object.getOwnPropertyDescriptor(Window.prototype, k);
+        Object.defineProperty(window, k, { configurable: true, get: () => Math.round(d.get.call(window) / Z) });
+      }
+      // and the page's own measurements in the same small viewport: element rects (the gacha centres its popups on the
+      // game frame's getBoundingClientRect, which a zoomed root reports in the large viewport's px) and pointer
+      // coordinates; the browser's own hit testing and Playwright's boxes (another world) keep the large ones
+      const rect = Element.prototype.getBoundingClientRect;
+      const small = (r) => new DOMRect(r.x / Z, r.y / Z, r.width / Z, r.height / Z);
+      Element.prototype.getBoundingClientRect = function () { return small(rect.call(this)); };
+      const rects = Element.prototype.getClientRects;
+      Element.prototype.getClientRects = function () { return [...rects.call(this)].map(small); };
+      for (const k of ["clientX", "clientY", "pageX", "pageY", "x", "y", "screenX", "screenY"]) {
+        const d = Object.getOwnPropertyDescriptor(MouseEvent.prototype, k);
+        if (d?.get) Object.defineProperty(MouseEvent.prototype, k, { configurable: true, get() { return d.get.call(this) / Z; } });
+      }
+      // one thing CSS still measures in the large viewport: vw. The gacha shifts its popups by
+      // calc(var(--gacha-popup-x) - 50vw); its variable (the game frame's centre) is set in the small viewport's px, so
+      // it's moved by the difference between the two viewports' half widths
+      const setProp = CSSStyleDeclaration.prototype.setProperty;
+      CSSStyleDeclaration.prototype.setProperty = function (name, value, ...rest) {
+        if (name === "--gacha-popup-x" && /^-?[\d.]+px$/.test(value)) value = `${parseFloat(value) + (innerWidth * (Z - 1)) / 2}px`;
+        return setProp.call(this, name, value, ...rest);
+      };
+      const set = () => (document.documentElement.style.zoom = String(Z));
+      if (document.documentElement) set();
+      else document.addEventListener("DOMContentLoaded", set);
+    }, zoom);
+  }
   return { ctx, page };
 }
 

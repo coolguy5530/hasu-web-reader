@@ -54,7 +54,7 @@ export const Title: React.FC = () => {
   return (
     <div style={{ position: "absolute", inset: 0 }}>
       <div style={{ position: "absolute", inset: 0, transform: `scale(${1 + 0.04 * (frame / f(8)) + out * 0.25})` }}>
-        <Backdrop src="clips/g04_exchange_desk.mp4" from={21.15} blur={12} dim={0.45} />
+        <Backdrop src="clips/g04_exchange_desk.mp4" from={21.88} blur={12} dim={0.45} />
       </div>
       <div style={{ position: "absolute", left: 960, top: 500, transform: `translate(-50%, -50%) rotate(${interpolate(k(0, 18, 90), [0, 1], [-140, 0])}deg) scale(${interpolate(k(0, 18, 90), [0, 1], [0.2, 1]) * (1 + out)})`, opacity: 1 - out }}>
         <Diamond size={700} stroke="rgba(255,255,255,.75)" strokeWidth={2.2} />
@@ -82,10 +82,10 @@ export const Title: React.FC = () => {
 export const Top: React.FC = () => (
   <>
     <Cuts cuts={CUTS.top} />
-    <CornerLabel index="01" label="Banners" until={16} />
+    <CornerLabel index="01" label="Banners" until={27} />
     <Telop text="215 banners" at={0.4} until={7.7} variant="stamp" x={1830} y={880} align="right" size={110} fill="grad" sub="each with its own movie" />
-    <Telop text="Swipe, like in the game" at={8.5} until={12.7} variant="slide" x={110} y={540} align="left" size={84} />
-    <Telop text="Search & filters" at={13.4} until={15.7} variant="pop" x={1840} y={940} align="right" size={84} />
+    <Telop text="Swipe, like in the game" at={8.5} until={16.7} variant="slide" x={110} y={540} align="left" size={84} />
+    <Telop text="Search any member" at={17.5} until={26.7} variant="pop" x={1840} y={940} align="right" size={84} />
   </>
 );
 
@@ -153,7 +153,7 @@ export const Cards: React.FC = () => (
   <>
     <Cuts cuts={CUTS.cards} />
     <CornerLabel index="04" label="Cards" until={15} />
-    <Telop text="Every card" at={0.5} until={14.7} variant="stamp" x={1840} y={880} align="right" size={110} fill="grad" sub="with the game's filters" />
+    <Telop text="Every card" at={0.5} until={14.7} variant="stamp" x={1880} y={960} align="right" size={92} fill="grad" sub="with the game's filters" />
   </>
 );
 
@@ -235,7 +235,7 @@ export const EndCard: React.FC = () => {
   const a = k(0.5), b = k(1.5), c = k(3);
   return (
     <div style={{ position: "absolute", inset: 0 }}>
-      <Backdrop src="clips/g06_ticket_desk.mp4" from={25.8} blur={8} dim={0.45} />
+      <Backdrop src="clips/g06_ticket_desk.mp4" from={26.58} blur={8} dim={0.45} />
       <div style={{ position: "absolute", left: 960, top: 470, transform: `translate(-50%, -50%) rotate(${frame * 0.25}deg) scale(${a})` }}>
         <Diamond size={900} stroke="rgba(255,255,255,.35)" strokeWidth={1.6} />
       </div>
