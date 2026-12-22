@@ -361,7 +361,10 @@ export async function loadConcertStage(
     loaded: (scene) => {
       const spot = floorSpot(scene, true);
       placed = !!spot;
-      if (spot) scene.position.sub(spot);
+      if (spot) {
+        scene.position.sub(spot);
+        venue.shiftProbes(spot.clone().negate()); // stages 01 and 18's realtime probes see the hall from where it is now
+      }
       scene.updateMatrixWorld(true);
     },
   });

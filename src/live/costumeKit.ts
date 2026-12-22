@@ -577,7 +577,9 @@ export class CostumeKit {
    * scene, `keep` (a model being built) or any other look shares (stillUsed; gameToonMaterial's 1×1 defaults, …).
    */
   freeParts(roots: THREE.Object3D[], looks: LookMesh[], keep: THREE.Object3D[] = []) {
-    for (const r of roots) r.userData.__unloaded = true; // (its top mip level, if still queued or downloading, is dropped)
+    // a whole model freed: its top mip level, if still queued or downloading, is dropped. Not when parts of it live on in
+    // `keep` (a grafted head's donor: the head and hair keep its textures, whose top levels still come, graftDonors)
+    if (!keep.length) for (const r of roots) r.userData.__unloaded = true;
     const geometries = new Set<THREE.BufferGeometry>();
     const materials = new Set<THREE.Material>();
     const textures = new Set<THREE.Texture>();

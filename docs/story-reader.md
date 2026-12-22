@@ -1687,6 +1687,33 @@ context doesn't reload the page.
   The set itself renders the same (set-only regions of lines 15 and 37 within 0.5 levels on average, 4 at most: WebP's
   loss against the game's blocks). The download grows: 20 sampled props were 119.8 MB as Brotli WebP GLBs, 75.8 MB for
   the ASTC lo GLBs the reader loads first and 209.8 MB once their top levels are in.
+- **Backgrounds in ASTC** (2026-12-21): the 471 2D backgrounds' textures are ASTC 6x6 with one level, like the sets'.
+  `export_backgrounds.py` writes each one's blocks as `astc/<id>.ktx2` (a folder of its own: in the WebPs' folder they
+  would change its version, and every browser would download the 471 unchanged WebPs again), and where WebGL has ASTC
+  `loadTextureCached` loads that (an empty stand-in until it's in; the WebP if it fails or on a slow connection): 0.95 MB of GPU memory for a
+  1940x1100 background against 11.4 MB for the WebP with mipmaps. 103-ep15-part1's first 12 lines (3 backgrounds): GPU
+  151 → 112 MB. The rows are Unity's bottom-up ones, what flipY does for the WebP; frames of lines 1 and 8 match it but for
+  the WebP's loss. Downloads grow: 698 KB a background gzip-encoded against 265 KB as WebP.
+- **What ASTC costs the CPU** (2026-12-21, `story_load.mjs` with its main-thread and process CPU figures: headless
+  Chrome on this Mac, iPhone viewport, CPU slowed 4×, no network limit, a local stand-in signer warmed for both modes,
+  median of 3; `?astc=0` for the plain files):
+
+  | | 103-ep15-part1 ASTC | plain | 105-ep6-part5 ASTC | plain |
+  | --- | --- | --- | --- | --- |
+  | stage ready | 3.4 s | 4.0 s | 2.5 s | 2.8 s |
+  | line 1's voice | 6.6 s | 5.6 s | 13.6 s | 13.9 s |
+  | main thread busy by ready / by voice | 3.7 / 7.3 s | 4.1 / 6.2 s | 2.4 / 12.6 s | 2.8 / 11.0 s |
+  | long tasks by voice (blocking) | 24 (1.03 s) | 16 (0.93 s) | 42 (1.64 s) | 27 (1.46 s) |
+  | Chrome's CPU, all processes, by ready / by voice | 6.0 / 11.5 s | 6.7 / 11.4 s | 3.9 / 18.8 s | 4.4 / 19.8 s |
+  | downloaded by voice | 33.3 MB | 24.2 MB | 42.9 MB | 31.4 MB |
+
+  "By ready" is sampled at the first poll that sees the stage ready, up to a few hundred ms later. Up to then ASTC does
+  less work (no image decoding, a smaller upload): about 10% less CPU and a stage 0.3–0.6 s sooner. By the voice
+  Chrome's total CPU evens out, but the main thread is 15–18% busier with ASTC and has about 50% more long tasks:
+  the textures' top mip levels (the `_mip0` / `_top256` files) download and upload in that time, a second upload of
+  each texture, one per frame. In 103-ep15 (sets, costumes and backgrounds all upgrading) the voice came 1 s later. Profiles:
+  the page's own JS takes less time with ASTC (2.1 against 3.6 s in 103-ep15), the browser's native work on the main
+  thread (WebGL calls, uploads) more. Brotli and gzip decoding run in the network process: 0.3–0.7 s of CPU in all.
 - **The BGM after a reload.** WebKit opens a page it reloaded by itself with its AudioContext `"interrupted"`, not
   `"suspended"`, and `AudioMixer.autoplayBlocked` only took `"suspended"` as blocked. So the reloaded reader showed no
   "Click to start with sound", played the line into a silent context, and `isBgmPlaying` said the loop played (it has a

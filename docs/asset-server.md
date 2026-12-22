@@ -135,6 +135,10 @@ story/
   voice/vo_adv_<scriptId>_<seq4>_m<charId>_01[@<name>].webm   36,250 voice clips (Opus)
   backgrounds/story_bg_image_NNN.webp                         2D backgrounds (000 = none)
   backgrounds/thumbs/story_bg_image_NNN.webp                  256 x 144 picker tiles (scripts/make_background_thumbs.py)
+  backgrounds/astc/story_bg_image_NNN.ktx2                    the same, the game's ASTC 6x6 blocks (export_backgrounds.py;
+                                                              471, stored gzip-encoded like a live's chunks), loaded where
+                                                              WebGL has ASTC and the connection isn't slow; a folder of
+                                                              their own, so the WebPs' folder version stays put
   stills/<name>.webp                                          66 still pictures ([一枚絵口パク開始 <name>], scripts/export_stills.py)
   movies/<name>.mp4                                           the movie [動画表示 <name>] plays (1: the opening movie,
                                                               scripts/export_story_movies.py; H.264 720p + AAC, 26 MB)
@@ -519,7 +523,7 @@ scripts/update_store_manifest.sh
   --recursive`);
 - Brotli-encodes `.glb` (`scripts/glb_brotli.py stage` writes quality 11 copies, checked by decoding them, uploaded with
   `--content-encoding=br`, `Content-Type: model/gltf-binary` and `no-transform`; an ASTC costume is about 21% smaller
-  than as gzip, a plain one 8%), gzip-encodes a live's chunks and the MV data (`glb_brotli.py stored_gzipped`, `gzip_chunk`, the same bytes every time, sent
+  than as gzip, a plain one 8%), gzip-encodes a live's chunks, the MV data and the story backgrounds' `.ktx2` (`glb_brotli.py stored_gzipped`, `gzip_chunk`, the same bytes every time, sent
   with `gcloud storage rsync --checksums-only` so unchanged ones aren't; #302) and `.json` and `.ktx2` (`--gzip-local=json,ktx2`; the MV stages' raw
   ASTC KTX2s shrink to about 17%);
 - removes a costume's `_astc_lo.glb` / `_astc_mip0.glb` from the bucket when the folder it uploads no longer has them

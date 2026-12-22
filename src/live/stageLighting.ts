@@ -494,6 +494,12 @@ export class RealtimeProbe {
     this.background = new THREE.Color().setRGB(json.background[0], json.background[1], json.background[2], THREE.SRGBColorSpace);
     this.probe = { name, intensity, cube: this.targets[0].texture, flip: 1, position, boxSize, importance, users: new Set() };
   }
+  /** The venue moved by `d` after it was set up (the character viewer's concert room, round her spot): the probe's eye with it. */
+  shift(d: THREE.Vector3) {
+    this.camera.position.add(d);
+    this.camera.updateMatrixWorld(true);
+  }
+
 
   /** Render the venue into the back target and hand it to the users. `venue` alone is drawn. */
   capture(renderer: THREE.WebGLRenderer, scene: THREE.Scene, venue: THREE.Object3D) {

@@ -107,11 +107,19 @@ export class LiveSetting {
     host.scene.add(this.root);
   }
 
-  /** The root on the floor's group as it is now. */
+  /** The root on the floor's group as it is now (its own world matrix: the renderer updates what's under it each frame). */
   private follow() {
     this.host.ground.updateMatrix();
     this.root.matrix.copy(this.host.ground.matrix);
-    this.root.updateMatrixWorld(true);
+    this.root.updateWorldMatrix(true, false);
+  }
+
+  /**
+   * A light preset picked while the venue is on (lightPresets.ts): the light it puts back when it goes is that one,
+   * not the one it came on over.
+   */
+  lightChanged() {
+    if (this.savedLight) this.savedLight = LIGHT_GLOBALS.map((k) => (toonGlobals[k].value as THREE.Vector4).clone());
   }
 
   /** The venue drawn: shown, with its model in. */

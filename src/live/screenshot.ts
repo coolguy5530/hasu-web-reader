@@ -9,7 +9,8 @@ import type { ShotStage } from "./captureStage";
 export interface CaptureTarget {
   renderer: THREE.WebGLRenderer;
   camera: THREE.PerspectiveCamera;
-  renderOnce(opts?: { suppressBloom?: boolean; matte?: "black" | "white" }): void;
+  /** `tile`: one tile of a bigger picture (the view offset is the tile's): what's fitted to the screen stays as on screen. */
+  renderOnce(opts?: { suppressBloom?: boolean; matte?: "black" | "white"; tile?: boolean }): void;
   resize(): void;
 }
 
@@ -240,14 +241,14 @@ export async function captureStagePng(
         renderer.setSize(w, h, false);
         camera.setViewOffset(frameW, frameH, fx0 + tx0, fy0 + ty, w, h);
         if (!scratch) {
-          stage.renderOnce({ suppressBloom: multiTile });
+          stage.renderOnce({ suppressBloom: multiTile, tile: multiTile });
           pen.drawImage(canvas, 0, 0, w, h, tx0, ty, w, h);
           continue;
         }
         scratch.canvas.width = w;
         scratch.canvas.height = h;
         const grab = (matte?: "black" | "white") => {
-          stage.renderOnce({ suppressBloom: multiTile, matte });
+          stage.renderOnce({ suppressBloom: multiTile, matte, tile: multiTile });
           scratch.clearRect(0, 0, w, h);
           scratch.drawImage(canvas, 0, 0);
           return scratch.getImageData(0, 0, w, h);

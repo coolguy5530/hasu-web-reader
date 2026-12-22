@@ -322,12 +322,10 @@ Other sessions have these. Check before starting something that overlaps.
   of what the live's stage costs on a phone; a venue export with the game's ASTC textures (as the costumes have) would
   cut it. Props inferred for story motions from the scripts were removed on 2026-12-18 (the user's decision: only
   props the game's data names directly).
-- **Blank page after Your picture** (#320, 2026-12-20): the user's Mac Chrome went blank after picking a picture of
-  their own as the character viewer's background; not reproduced in headless Chrome (`docs/live-viewer.md`, "Reports
-  and crashes"). The cause, found 2026-12-21 from the user's recording: the tile's hidden file input, focused, made
-  the browser scroll the viewer's overflow-hidden outer box ~2,500 px off the screen; fixed (overflow-clip, the tile
-  relative), checked in a visible Chrome with the real file dialog. Also added: a lost 3D view says so and is reported;
-  Your picture decodes straight to 1920 px. Close #320 when the user confirms on the beta.
+- **With×MEETS rooms through LiveVenue** (#386, 2026-12-21, from PR #172's review): `room.ts` `loadRoom` copies
+  LiveVenue.prepareVenue's material rules; load rooms through `makeVenue` with the still parts, as concert stages do.
+- **One outfit's GLB shared by members wearing it** (#387, 2026-12-21, from PR #172's review): models are cached per
+  member, so two in the same outfit hold two copies of its textures.
 - **More 3D sets for the character viewer** (#161, after the With×MEETS rooms, 2026-12-18): the story's sets are in
   (77, 2026-12-20, `docs/live-viewer.md` "Rooms"), 152 since 2026-12-21 (with the open-floor search, seen from 270°);
   9 are left out for want of a room round her or for being pieces (222, 295, 123, retried 2026-12-21; 156, 117, 118,
@@ -341,6 +339,10 @@ Other sessions have these. Check before starting something that overlaps.
 
 ## Story reader (`index.html`)
 
+- **Top mip levels upload during the opening** (#385) (2026-12-21; docs/story-reader.md "What ASTC costs the CPU"): with
+  ASTC sets, props and backgrounds (#369, #377), 103-ep15-part1's line 1 voice came 1 s later than with `?astc=0` (6.6 vs
+  5.6 s, CPU slowed 4×), its main thread busier and with more long tasks; 105-ep6-part5 showed no delay. Suspected: the
+  `_mip0` / `_top256` upgrades start at the gate, one texture per frame. To check: hold the props' upgrade until the voice.
 - **Memory within a part, and Safari reloads in the load reports** (after #211, 2026-12-17; docs/story-reader.md "Memory
   on phones"): a part change now frees the last part's models, but a part's own peak is its whole cast (105-ep6-part6:
   679 MB of JS, 509 MB of GPU textures in Chrome). About as much JS as GPU memory is three's decoded texture data, kept so a

@@ -163,6 +163,22 @@ const MOUSE_HINTS: MouseHint[] = [
   { view: "A member", gestures: "Click her to choose her and turn Move on" },
   { view: "With Move on", gestures: "Drag her to move her, the ring at her feet or round the four arrows to turn her, the arrows beside her to lift her" },
 ];
+/** A setting kept in this browser (on unless set off); storage off or full leaves it as it is, as scenes.ts does. */
+function storedFlag(key: string): boolean {
+  try {
+    return localStorage.getItem(key) !== "0";
+  } catch {
+    return true;
+  }
+}
+function storeFlag(key: string, on: boolean) {
+  try {
+    localStorage.setItem(key, on ? "1" : "0");
+  } catch {
+    // storage off or full: kept for this visit
+  }
+}
+
 /** Shown when Move comes on (its button, or a click on a member). */
 const MOVE_HINT = "Drag her or the four arrows to move her, either ring to turn her, the up and down arrows to lift her";
 /** Shown when something would move a member with places locked. */
@@ -344,9 +360,9 @@ export default function CharacterViewer() {
   /** Counts the page's own placings (a live's formation, Line up), for the address bar to write the places again. */
   const [placed, setPlaced] = useState(0);
   /** The floor grid while moving her, on unless turned off (kept for the next visit). */
-  const [floorGrid, setFloorGrid] = useState(() => localStorage.getItem("characters:floor-grid") !== "0");
+  const [floorGrid, setFloorGrid] = useState(() => storedFlag("characters:floor-grid"));
   /** The lens keeps her size on the screen (a dolly zoom: CharacterStage.setLens), unless turned off (View). */
-  const [keepSize, setKeepSize] = useState(() => localStorage.getItem("characters:keep-size") !== "0");
+  const [keepSize, setKeepSize] = useState(() => storedFlag("characters:keep-size"));
   const [fanCam, setFanCam] = useState(initial.fanCam);
   /** A performance's own camera as the view (the stream's switcher, or the song's camera), while one plays. */
   const [liveCam, setLiveCam] = useState<LiveCamera | null>(initial.liveCam ?? null);
@@ -865,9 +881,9 @@ export default function CharacterViewer() {
   }, [stage, locked]);
   useEffect(() => {
     stage?.setFloorGrid(floorGrid);
-    localStorage.setItem("characters:floor-grid", floorGrid ? "1" : "0");
+    storeFlag("characters:floor-grid", floorGrid);
   }, [stage, floorGrid]);
-  useEffect(() => localStorage.setItem("characters:keep-size", keepSize ? "1" : "0"), [keepSize]);
+  useEffect(() => storeFlag("characters:keep-size", keepSize), [keepSize]);
 
   useEffect(() => {
     if (stage && worn) void stage.show(worn);
