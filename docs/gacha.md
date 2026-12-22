@@ -1,7 +1,9 @@
 # The gacha simulator (#156)
 
-`gacha.html`: pull on any banner the game ran, at its own odds, with its own screens. It's in the beta lane
-(`docs/beta.md`) until the user says it goes to everyone. Decided with the user on 2026-12-18: the full pull
+`gacha.html`: pull on any banner the game ran, at its own odds, with its own screens. Built in the beta lane
+(`docs/beta.md`); its release to the site, with the card view (`cards.html`), is PR #265 (2026-12-21, waiting on the
+user's go). The collection (`collection.html`) and the calendar stay beta only (built with `VITE_BETA=1` only; the menu's
+コレクション opens the card view on the site), and 解放 waits on its rework (#379). Decided with the user on 2026-12-18: the full pull
 animation in the first beta version, the banner top videos and UR card-get movies transcoded and uploaded, and a SIsCa
 tally, exchange points, pull history and a collection kept per device (the collection page, collection.html: docs/card-viewer.md "The collection").
 

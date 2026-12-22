@@ -400,6 +400,9 @@ Other sessions have these. Check before starting something that overlaps.
   the card face cropped from the full art (PR #295) and select tickets (docs/gacha.md "Select tickets") went in
   2026-12-20, their entries on the gacha screen and the exchange's BGM 2026-12-21 (#299; the shop's footer banner has
   no row for shop 7001, so none; a ticket's time left isn't shown, there being no clock here, docs/gacha.md).
+  Release to the site: PR #265 (2026-12-21, the user's scope): the simulator and the card view go live, the collection
+  and the calendar stay on the beta (`VITE_BETA` builds only), 解放 waits on its rework (#379, #381); the merge waits on
+  the user's go.
 - **Card pages** (#156) (asked for 2026-12-19; branch `agents/156-card-viewer`, stacked on `agents/156-gacha`;
   docs/card-viewer.md). Built: each card's page with its link preview, the list with the game's filters and sorts.
   Its files (`gacha/icon`, `card-voice`, `ur-training`, `og`, 1.1 GB) and the signer's `PUBLIC_PREFIXES` are live since
