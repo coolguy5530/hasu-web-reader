@@ -206,15 +206,18 @@ function loadPractice(): boolean {
     return false; // storage unreadable or blocked
   }
 }
-/** Whether the free camera glides on after a drag (OrbitControls damping), for every live on the device. */
-const GLIDE_KEY = "live-viewer:glide";
-function loadGlide(): boolean {
+/** A device-wide on/off setting stored as "0" when off (save(key, on ? null : "0")); on when unset or unreadable. */
+function loadFlag(key: string): boolean {
   try {
-    return localStorage.getItem(GLIDE_KEY) !== "0";
+    return localStorage.getItem(key) !== "0";
   } catch {
     return true; // storage unreadable or blocked
   }
 }
+/** Whether the free camera glides on after a drag (OrbitControls damping), for every live on the device. */
+const GLIDE_KEY = "live-viewer:glide";
+/** Whether a live with members shows its cards (cover stills) in the On air view, for every live on the device. */
+const CARDS_KEY = "live-viewer:cards";
 /** The quality chosen by hand (null: automatic), per kind of live. */
 const detailKey = (choreo: boolean) => (choreo ? "live-viewer:detail" : "live-viewer:detail-wm");
 function loadDetail(choreo: boolean): Detail | null {
@@ -429,8 +432,10 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
   const quality: Preset | "custom" = practice ? "practice" : manual ? stepOf(manual) ?? "custom" : autoStep;
   const { lights, bloom, faces, secondary, crowd, resolution, fpsCap, cull, plain } = detail;
   useEffect(() => save(PRACTICE_KEY, practiceOn ? "1" : "0"), [practiceOn]);
-  const [glide, setGlide] = useState(loadGlide);
+  const [glide, setGlide] = useState(() => loadFlag(GLIDE_KEY));
   useEffect(() => save(GLIDE_KEY, glide ? null : "0"), [glide]);
+  const [showCards, setShowCards] = useState(() => loadFlag(CARDS_KEY));
+  useEffect(() => save(CARDS_KEY, showCards ? null : "0"), [showCards]);
   useEffect(() => save(detailKey(choreo), manual && JSON.stringify(manual)), [manual, choreo]);
   /** An Advanced value changed: what's drawn now, with that change, becomes the chosen quality. */
   const updateDetail = (p: Partial<Detail>) => {
@@ -1834,7 +1839,8 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     seek(((x - r.left) / r.width) * duration);
   };
   const currentSong = songs.find((s) => time >= s.start && time < s.end);
-  const currentCover = useMemo(() => {
+  // the card the stream shows at this time (in a live with members, only the On air view has them)
+  const dueCover = useMemo(() => {
     let name = "";
     // a stream with nobody in 3D shows its stills; one with members, only in the On air view, as the broadcast
     // replaced the 3D view with them there (#395, the user's call 2026-12-22): the free views keep the room
@@ -1845,12 +1851,20 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     }
     return name;
   }, [index, time, audioOnly, onAir]);
+  // Hide cards / the Cards setting turn them off in a live with members (one with nobody in 3D has nothing else to show)
+  const currentCover = audioOnly || showCards ? dueCover : "";
+  const hasCards = useMemo(() => !!index?.covers?.some(([, n]) => n), [index]);
   const subCues = useMemo(() => (subs && subMode !== "off" ? activeCues(subs.cues, time, MAX_SUB_CUES, subs.maxDur) : []), [subs, subMode, time]);
   // a loaded cover hides a stream's stage (On air view with members): the render loop skips drawing under it
   const [coverShown, setCoverShown] = useState("");
+  // a card that goes away (Hide cards, leaving On air) unmounts its picture: it counts as loaded again only once it loads
   useEffect(() => {
-    coveredRef.current = !audioOnly && !!currentCover && coverShown === currentCover;
-  }, [audioOnly, currentCover, coverShown]);
+    if (!currentCover) setCoverShown("");
+  }, [currentCover]);
+  const covered = !audioOnly && !!currentCover && coverShown === currentCover;
+  useEffect(() => {
+    coveredRef.current = covered;
+  }, [covered]);
 
   if (error) {
     return (
@@ -2187,6 +2201,18 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
             >
               <Keyboard size={14} />
             </button>
+            {!audioOnly && !!dueCover && (
+              // while the stream shows a card (On air view): hide cards to see the stage, keeping the camera, or bring
+              // them back; remembered on the device, like the View panel's Cards. The hit area reaches past the pill
+              // on touch without making the row taller
+              <button
+                onClick={() => setShowCards(!showCards)}
+                className={`relative rounded bg-black/60 px-1.5 py-0.5 text-slate-200 transition-opacity duration-300 after:absolute after:-inset-2 after:content-[''] hover:bg-black/80 ${chromeHidden ? "opacity-0" : "pointer-events-auto"}`}
+                title={showCards ? "Show the stage instead of the stream's cards" : "Show the stream's cards again"}
+              >
+                {showCards ? "Hide cards" : "Show cards"}
+              </button>
+            )}
             {playRate !== 1 && (
               <span className="rounded bg-black/70 px-1.5 py-0.5 text-action">
                 {playRate}×{slowHeld && " (holding Z)"}
@@ -2853,6 +2879,14 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
           )}
           {index?.stage && !audioOnly && showStage && unlit && (
             <p className="text-xs text-slate-400">Song lighting for this live isn't in the game data.</p>
+          )}
+          {!audioOnly && hasOnAir && hasCards && (
+            <LabeledCheckbox
+              label="Cards"
+              title="The stream's waiting cards and slides in the On air view"
+              checked={showCards}
+              onChange={setShowCards}
+            />
           )}
           {!audioOnly && (
             <LabeledCheckbox
