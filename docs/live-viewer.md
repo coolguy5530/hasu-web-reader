@@ -2366,6 +2366,13 @@ is copied: it's a paid asset and this repo is public) and checked against Unity 
   - Seated (`mot_00_20911` / `20910`, held pose): skirt vertices 0.6–0.9 cm (Tsuzuri `1002102201` 0.66, Kaho `1001103101`
     0.58, Hime `1002104301` 0.90); SP bones 0.02–0.12 cm (Hime's 1.39 before the falloff and collision fixes).
   - Sayaka `3001103209` in 慌てる (`mot_00_06660`): SP bones 0.26 cm (0.88 before); her back hair 0.01 cm in the loop.
+  - Sayaka `3001103209` seated (2026-12-22, 50 Hz, after a report that her long skirt's white front panel "bumps up"
+    before the knees in `mot_00_20940`): it is the game's own drape. Skirt vertices 0.63 cm RMS off Unity in
+    `mot_00_20940` and in `mot_00_20911`; the character viewer's own skirt, read from the page after playing, 0.79 cm
+    (3.0 cm at most), and 1.1 cm (3.6 at most) after jumps to five times on the play bar. Unity's vertices drawn over
+    the viewer's trace the same raised panel. The highest point of the skirt over the front half of each thigh sits
+    14.6 / 14.8 cm above the thigh bone in Unity and 14.1 / 14.6 in ours; the costume's skinned seated pose puts it at
+    18.0 / 17.3, and the cloth (animationPoseRatio 0.3) only brings it down that far. Nothing changed in the solver.
   - The seven scripted captures above, on current cloth files (#19's numbers were measured on a local copy from before the
     topology export): bones 1.3–2.0 cm (1.5–2.3 before); MeshCloth skirts unchanged.
   - Mesh-connected bone-cloth skirts (`connectionMode` 1; below): Ceras `3024105201` seated 0.62 cm (5.99 before),
