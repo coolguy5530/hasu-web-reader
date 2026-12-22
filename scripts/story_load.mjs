@@ -3,7 +3,7 @@
 // downloads before its first line"):
 //   node scripts/story_load.mjs --url "https://coolguy5530.github.io/hasu-web-reader/?story=105-ep6-part5" \
 //     [--net 4g|slow4g|none] [--cpu 4] [--out run.json] [--override "substr=localfile" ...] [--override-encoding br]
-//     [--warm <url> [--warm-wait 30] [--drop-http-cache 1]]
+//     [--warm <url> [--warm-wait 30] [--drop-http-cache 1]] [--spki <key hash>]
 //   node scripts/story_load.mjs --table run1.json run2.json ...     (a Markdown table of runs, by kind)
 // Headless Chrome through Playwright (--no-sandbox, ANGLE/Metal, the session's HTTPS_PROXY; as story_capture.mjs) in a
 // fresh context (empty cache), held at an iPhone's 390×844 CSS pixels (DPR 3, touch, iPhone UA), with Chrome DevTools'
@@ -17,9 +17,16 @@
 // `--drop-http-cache 1` then empties the browser's HTTP cache, not the site's own Cache API copies (a phone browser that
 // dropped them, or the signer's 6-day link window rolled over), before the measured, throttled load.
 //
+// Each run also records the page's main thread (CDP Performance metrics: task, script, style and layout seconds, by the
+// stage being ready and by the voice; its long tasks over 50 ms) and the CPU seconds of each of the browser's processes
+// (ps: all threads, so image decoding and the network process's Brotli count, which the main thread's figures leave out;
+// these aren't slowed by --cpu, which only stalls the page). `--profile <file>` writes the page's JS CPU profile up to
+// the voice. `--spki` trusts scripts/slow_network_serve.mjs's certificate (a local store behind a stand-in signer).
+//
 // The table's cells are MB (requests) before the stage is ready → before the voice plays. "Before ready" counts what
 // arrived by then and what started more than 0.15 s before and was still coming (a gate that timed out), not the
 // downloads the stage starts as its gate settles (the cast the line doesn't show, the preloader).
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -122,6 +129,8 @@ const browser = await chromium.launch({
   args: [
     "--headless=new", "--no-sandbox", "--use-angle=metal", "--enable-gpu", "--ignore-gpu-blocklist", "--mute-audio",
     ...(proxy ? [`--proxy-server=${proxy}`, "--proxy-bypass-list=localhost;127.0.0.1;[::1]"] : []),
+    // scripts/slow_network_serve.mjs's own certificate, trusted by its key's hash (as live_cache.mjs's --spki)
+    ...(args.spki ? [`--ignore-certificate-errors-spki-list=${args.spki}`] : []),
   ],
 });
 const context = await browser.newContext({
@@ -133,6 +142,14 @@ const context = await browser.newContext({
     "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1",
 });
 await context.addInitScript(() => {
+  // the main thread's long tasks (over 50 ms: input waits behind them), on the page's clock
+  window.__longTasks = [];
+  try {
+    new PerformanceObserver((l) => l.getEntries().forEach((e) => window.__longTasks.push([e.startTime, e.duration])))
+      .observe({ type: "longtask", buffered: true });
+  } catch {
+    // (no Long Tasks API)
+  }
   // when a Next line button first stops being aria-busy (App's stageReady), on the page's clock
   window.__readyAt = null;
   const ready = () => {
@@ -239,10 +256,44 @@ const busy = async () => (await next().getAttribute("aria-busy", { timeout: 50 }
 const opening = async () => (await next().getAttribute("data-opening", { timeout: 50 }).catch(() => null)) === "true";
 const sinceNav = async () => (await page.evaluate(() => performance.now())) / 1000;
 
+// the renderer main thread's busy time (CDP Performance metrics: seconds of tasks, of which script, style and layout)
+await cdp.send("Performance.enable", { timeDomain: "threadTicks" });
+const mainThread = async () => {
+  const m = Object.fromEntries((await cdp.send("Performance.getMetrics")).metrics.map((x) => [x.name, x.value]));
+  return { task: m.TaskDuration, script: m.ScriptDuration, style: m.RecalcStyleDuration, layout: m.LayoutDuration };
+};
+const main0 = await mainThread();
+// CPU seconds of this browser's processes by type (ps: every thread, so image decoding and the network process's Brotli
+// count too, which the main thread's metrics leave out; not slowed by the CPU throttling, which only stalls the page)
+const cpuSeconds = () => {
+  const procs = execFileSync("ps", ["-axo", "pid=,ppid=,time=,command="], { encoding: "utf8" }).split("\n")
+    .map((l) => l.trim().match(/^(\d+)\s+(\d+)\s+([\d:.]+)\s+(.*)$/)).filter(Boolean)
+    .map(([, pid, ppid, time, cmd]) => ({ pid: +pid, ppid: +ppid, s: time.split(":").reduce((a, x) => a * 60 + Number(x), 0), cmd }));
+  const top = procs.find((p) => p.ppid === process.pid && p.cmd.includes("--remote-debugging-pipe"));
+  const out = { browser: top?.s ?? 0 };
+  for (const p of procs.filter((x) => x.ppid === top?.pid)) {
+    const type = p.cmd.match(/--type=([\w-]+)/)?.[1] ?? "other";
+    const kind = type === "utility" ? (p.cmd.match(/--utility-sub-type=([\w.]+)/)?.[1].split(".").pop() ?? "utility") : type;
+    out[kind] = (out[kind] ?? 0) + p.s;
+  }
+  return out;
+};
+const cpu0 = cpuSeconds();
+const cpuSince = () => Object.fromEntries(Object.entries(cpuSeconds()).map(([k, v]) => [k, +(v - (cpu0[k] ?? 0)).toFixed(2)]));
+// --profile <file>: the page's JS CPU profile up to line 1's voice (chrome://inspect or speedscope opens it)
+if (args.profile) {
+  await cdp.send("Profiler.enable");
+  await cdp.send("Profiler.setSamplingInterval", { interval: 1000 });
+  await cdp.send("Profiler.start");
+}
+const since0 = (m) => Object.fromEntries(Object.entries(m).map(([k, v]) => [k, v - main0[k]]));
 await page.goto(args.url, { waitUntil: "commit" });
 const ms = {};
+const main = {};
 for (let i = 0; i < 3600 && (await busy()); i++) await page.waitForTimeout(100);
 ms.stageReady = ((await page.evaluate(() => window.__readyAt)) ?? (await page.evaluate(() => performance.now()))) / 1000;
+main.stageReady = since0(await mainThread());
+const cpuReady = cpuSince();
 const start = page.locator("#stageStart");
 if (await start.waitFor({ timeout: 3000 }).then(() => true, () => false)) await start.click();
 if (await opening()) {
@@ -253,6 +304,13 @@ const voice = await page
   .waitForFunction(() => window.__voiceStarts[0]?.t, null, { polling: 50, timeout: 60000 })
   .then((h) => h.jsonValue(), () => null);
 ms.voice = voice === null ? null : voice / 1000;
+main.voice = since0(await mainThread());
+const cpuVoice = cpuSince();
+if (args.profile) writeFileSync(args.profile, JSON.stringify((await cdp.send("Profiler.stop")).profile));
+// long tasks up to line 1's voice: how many, their time, and the blocking part (over 50 ms each, as Total Blocking Time)
+const longTasks = (await page.evaluate(() => window.__longTasks)).filter(([t]) => t / 1000 <= (ms.voice ?? ms.stageReady));
+main.longTasks = { count: longTasks.length, s: longTasks.reduce((a, [, d]) => a + d, 0) / 1000,
+  blockingS: longTasks.reduce((a, [, d]) => a + Math.max(0, d - 50), 0) / 1000, longestS: Math.max(0, ...longTasks.map(([, d]) => d)) / 1000 };
 // the requests started by then run to the end (their bytes count even when the gate gave up waiting for them)
 const until = ms.voice ?? ms.stageReady;
 for (let i = 0; log.some((r) => r.end === null && !r.url.startsWith("data:") && r.start <= until); i++) {
@@ -274,13 +332,17 @@ const run = {
   astcGpu,
   ...(overrides.length && { overrides: overrides.map((o) => `${o.substr}=${o.file}`), overrideEncoding: encoding }),
   milestones: ms,
+  mainThread: main,
+  cpuSeconds: { stageReady: cpuReady, voice: cpuVoice },
   requests: log,
 };
 writeFileSync(args.out ?? "story_load.json", JSON.stringify(run, null, 1));
 const [ready, byVoice] = totals(run);
 console.log(
   `${args.url}: stage ready ${ms.stageReady.toFixed(1)} s (${(ready / 1e6).toFixed(2)} MB), voice ${ms.voice?.toFixed(1) ?? "-"} s ` +
-    `(${(byVoice / 1e6).toFixed(2)} MB), ASTC GPU ${astcGpu}`
+    `(${(byVoice / 1e6).toFixed(2)} MB), ASTC GPU ${astcGpu}; main thread busy ${main.voice.task.toFixed(1)} s (script ` +
+    `${main.voice.script.toFixed(1)}), ${main.longTasks.count} long tasks, blocking ${main.longTasks.blockingS.toFixed(1)} s, ` +
+    `longest ${(main.longTasks.longestS * 1000).toFixed(0)} ms`
 );
 
 /** What a request is, by its path (signed GCS URLs name the signer in their query, so the query is dropped). */
