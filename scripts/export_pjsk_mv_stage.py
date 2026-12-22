@@ -206,6 +206,39 @@ def finite_time(v) -> float | None:
     return r6(v) if isinstance(v, (int, float)) and math.isfinite(v) and abs(v) < 1e6 else None
 
 
+def camera_select_tracks(path: Path) -> list[dict]:
+    """The stage timeline's StageObjDrawCameraSelectTracks: per track its name, muted flag and clips (start, duration,
+    DisplayCameraLayerKinds 0 main camera only / 1 sub camera only / 2 both, ease and blend)."""
+    env = UnityPy.load(str(path))
+    objs = {o.path_id: o for o in env.objects}
+
+    def script(tt: dict) -> str:
+        o = objs.get(tt.get("m_Script", {}).get("m_PathID"))
+        return o.read_typetree().get("m_ClassName", "") if o is not None else ""
+
+    out = []
+    for o in env.objects:
+        if o.type.name != "MonoBehaviour":
+            continue
+        tt = o.read_typetree()
+        if script(tt) != "StageObjDrawCameraSelectTrack":
+            continue
+        clips = []
+        for c in tt.get("m_Clips", []):
+            asset = objs.get(c["m_Asset"]["m_PathID"])
+            if asset is None:
+                continue
+            e = {"start": r6(c["m_Start"]), "duration": r6(c["m_Duration"]),
+                 "nativeLayerKind": int(asset.read_typetree().get("_displayCameraLayerKind", 2))}
+            for k in ("EaseIn", "EaseOut", "BlendIn", "BlendOut"):
+                v = c.get(f"m_{k}Duration", 0)
+                if v and v > 0:
+                    e[k[0].lower() + k[1:]] = r6(v)
+            clips.append(e)
+        out.append({"name": tt["m_Name"], "muted": bool(tt.get("m_Muted")), "clips": clips})
+    return out
+
+
 def timeline_tracks(path: Path, resolve, notes: list[str], label: str) -> list[dict]:
     """A timeline bundle's AnimationTracks as `pjsk-3d-stage/1` tracks: one entry per clip and bound property, with the
     TimelineClip's schedule (start, duration, clipIn, timeScale, extrapolation and its window, ease and blend) and the
@@ -230,7 +263,8 @@ def timeline_tracks(path: Path, resolve, notes: list[str], label: str) -> list[d
         for k, child in enumerate(tr.get("m_Children", [])):
             walk(child["m_PathID"], f"{index}.{k}", muted)
         if kind != "AnimationTrack":
-            if kind != "GroupTrack":
+            # (StageObjDrawCameraSelectTracks are read apart: camera_select_tracks)
+            if kind not in ("GroupTrack", "StageObjDrawCameraSelectTrack"):
                 skipped[f"{kind} {name!r}"] += 1
             return
         if muted:
@@ -685,6 +719,46 @@ class MvStageExporter(StageExporter):
             out.append(entry)
         return out
 
+    def camera_select_controllers(self) -> dict[str, str]:
+        """Track name -> the stage node its StageObjDrawCameraSelectController is on, as StageNode.OnLoad binds them
+        (2026-12-22, 0x52a0f90): per stage decoration, GetComponentsInChildren<StageObjDrawCameraSelectController>(true)
+        (depth first, inactive ones too: this exporter's visit order) puts the i-th under "StageObjDrawCameraSelectTrack"
+        + i in the timeline's binding dictionary, a later decoration's over an earlier one's."""
+        out: dict[str, str] = {}
+        counts: collections.Counter = collections.Counter()
+        for sid, mbs in self.node_behaviours.items():
+            binding = sid.split(":", 1)[0]
+            if not binding.startswith("StageDecoration"):
+                continue
+            for mb in mbs:
+                try:
+                    cls = mb.read().m_Script.read().m_ClassName
+                except Exception:  # noqa: BLE001
+                    continue
+                if cls == "StageObjDrawCameraSelectController":
+                    out[f"StageObjDrawCameraSelectTrack{counts[binding]}"] = sid
+                    counts[binding] += 1
+        return out
+
+    def components(self) -> list[dict]:
+        """stage.json `components`: the CopyTransforms on stage nodes (TypeDefIndex 15802): Setup finds the GameObject
+        named `parentNodeName` (GameObject.Find: the rigs' `mainCam` / `subCam`, or a stage node such as `ChessBG`), and
+        LateUpdate puts the node at its world position and rotation each frame (SetPositionAndRotation). 91 in 30 MVs
+        (2026-12-22), exported from then on; the player read the mainCam ones already."""
+        out = []
+        for sid, mbs in self.node_behaviours.items():
+            for mb in mbs:
+                try:
+                    cls = mb.read().m_Script.read().m_ClassName
+                except Exception:  # noqa: BLE001
+                    continue
+                if cls != "CopyTransform":
+                    continue
+                tt = mb.read_typetree()
+                out.append({"node": sid, "class": cls, "enabled": bool(tt.get("m_Enabled", 1)),
+                            "parameters": {"parentNodeName": tt.get("parentNodeName", "")}})
+        return out
+
     @staticmethod
     def shader_of(mat_reader) -> str | None:
         sh = try_deref(mat_reader.read().m_Shader)
@@ -824,9 +898,21 @@ def main() -> None:
     monitors = ex.monitors(tracks)
     report["monitors"] = len(monitors)
     controllers = ex.controllers()
+    components = ex.components()
+    # which cameras draw the StageObjDrawCameraSelect nodes (the mixer: the strongest clip's kind, Both with none)
+    camera_visibility = []
+    p = a.bundles / f"live_pv/timeline/{mv}/stage"
+    bound = ex.camera_select_controllers()
+    for tr in camera_select_tracks(p) if p.exists() else []:
+        sid = bound.get(tr["name"])
+        if sid is None:
+            ex.notes.append(f"stage: camera select track {tr['name']!r}: no controller to bind")
+            continue
+        camera_visibility.append({"target": {"kind": "node", "node": sid}, "defaultMode": 2,
+                                  "schedules": [{**c, "muted": tr["muted"]} for c in tr["clips"]]})
     report["controllers"] = dict(collections.Counter(c["class"] for c in controllers))
     stage = {"format": FORMAT, "materials": ex.mat_defs, "nodes": node_defs, "roots": ex.roots, "tracks": tracks,
-             "monitors": monitors, "controllers": controllers, "cameraAdjustment": adjustment,
+             "monitors": monitors, "controllers": controllers, "components": components, "cameraVisibility": camera_visibility, "cameraAdjustment": adjustment,
              "lightTracks": light_tracks, "stageInfo": info, "report": report}
     (a.out / "stage.json").write_text(json.dumps(stage, ensure_ascii=False, separators=(",", ":")))
     print(json.dumps(report, ensure_ascii=False, indent=1))

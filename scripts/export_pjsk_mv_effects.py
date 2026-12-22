@@ -293,7 +293,9 @@ class EffectsExporter(MvStageExporter):
 
     def animation(self, clip_r, key: str) -> dict:
         """A prefab's AnimationClip sampled at FPS: per animated node its position / quaternion / scale (glTF axes),
-        m_IsActive, m_Enabled, and material channels (_Color, _MainTex_ST components)."""
+        m_IsActive, m_Enabled, and material channels: a colour's, vector's or texture _ST's component, or a float
+        (`_Intensity`, …), on a MeshRenderer's material or (`renderer` 199) a ParticleSystemRenderer's. (Until 2026-12-22
+        only colour and _ST components, and none on the particle renderers: 6,392 _Color bindings in 73 MVs.)"""
         ct = clip_r.read_typetree()
         times, vals, _ = UA.decode_clip(ct, FPS)
         paths = self.paths[key]
@@ -306,10 +308,14 @@ class EffectsExporter(MvStageExporter):
             orders[(b["path"], b["typeID"], b["attribute"])] = b.get("customType", 4)
             i += n
         channels, unknown = [], collections.Counter()
-        names = {}
+        names, floats = {}, set()
         for m in self.mat_defs.values():
             for prop in [*m["colors"], *[f"{s}_ST" for s in m["textures"]], "_MainTex_ST", "_BaseMap_ST"]:
                 names[zlib.crc32(prop.encode()) & 0x0FFFFFFF] = prop
+            for prop in m["floats"]:
+                if prop not in m["colors"]:
+                    names[zlib.crc32(prop.encode()) & 0x0FFFFFFF] = prop
+                    floats.add(prop)
         for (path, ty, at), r in rows.items():
             node = paths.get(path)
             if node is None:
@@ -333,16 +339,19 @@ class EffectsExporter(MvStageExporter):
                                  "values": collapsed([[r6(vals[r + k, f]) for k in range(3)] for f in range(len(times))])})
             elif ty == GAMEOBJECT and at == M_ISACTIVE:
                 channels.append({"node": node, "property": "m_IsActive", "values": collapsed([int(v > 0.5) for v in vals[r]])})
-            elif ty in (RENDERER, ANY_RENDERER) and at == M_ENABLED:
-                channels.append({"node": node, "property": "m_Enabled", "values": collapsed([int(v > 0.5) for v in vals[r]])})
-            elif ty in (RENDERER, ANY_RENDERER):
+            elif ty in (RENDERER, ANY_RENDERER, PS_RENDERER) and at == M_ENABLED:
+                channels.append({"node": node, "property": "m_Enabled", "values": collapsed([int(v > 0.5) for v in vals[r]]),
+                                 **({"renderer": PS_RENDERER} if ty == PS_RENDERER else {})})
+            elif ty in (RENDERER, ANY_RENDERER, PS_RENDERER):
                 prop = names.get(at & 0x0FFFFFFF)
                 comp = at >> 28
                 if prop is None or comp > 7:
                     unknown["a material property not on the effect materials"] += 1
                     continue
+                target = {"property": prop} if prop in floats else \
+                    {"property": prop, "component": ("rgba" if prop.endswith("Color") else "xyzw")[comp % 4]}
                 channels.append({"node": node, "property": "material", "values": collapsed([r6(v) for v in vals[r]]),
-                                 "target": {"property": prop, "component": ("rgba" if prop.endswith("Color") else "xyzw")[comp % 4]}})
+                                 "target": target, **({"renderer": PS_RENDERER} if ty == PS_RENDERER else {})})
             else:
                 unknown[f"typeID {ty}"] += 1
         for why, n in unknown.items():

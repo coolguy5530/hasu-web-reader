@@ -1043,6 +1043,8 @@ export class MvStage implements PreviewSource {
       if (applyMvCamera(camera, track, this.cameras, t, false) === null) return;
     }
     camera.position.y += this.rigOffset("sub", t);
+    camera.updateMatrixWorld();
+    this.env?.followSubCamera(camera);
     const background = this.scene.background;
     const clear = this.renderer.getClearColor(new THREE.Color());
     const alpha = this.renderer.getClearAlpha();
