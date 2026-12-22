@@ -5,6 +5,7 @@ import {
 } from "lucide-react";
 import { ChunkStore, type LiveIndex } from "./motion";
 import { LiveStage, MEMBER_COLORS, isTouch, type CameraPreset } from "./LiveStage";
+import { liveByChapter, liveSongs } from "./setlist";
 import { DATA_SAVER_KEY, isMobilePhone, loadDataSaverAnswer, meteredConnection, onCellular, onConnectionChange, onWifi } from "./dataSaver";
 import { PlaybackClock } from "./clock";
 import ShareButton from "./ShareButton";
@@ -61,13 +62,6 @@ import { loadShown } from "../loadReport";
 
 const ASSET_BASE = assetUrl("/assets/live");
 
-/** English for the archive's chapter names (the Japanese stays as the subtitle). */
-function chapterLabel(name: string): string {
-  if (name === "本編開始") return "Main stream";
-  const after = /^(?:With×MEETS|Fes×LIVE) AFTER\s*(開場|開演)?$/.exec(name);
-  if (after) return after[1] === "開場" ? "AFTER: doors open" : "AFTER";
-  return name;
-}
 const RATES = [0.1, 0.25, 0.5, 0.75, 1, 1.25, 1.5, 2];
 /** The "swipe to look around" tip comes up this long after the first load has faded into the live, and stays this long. */
 const LOOK_TIP_DELAY_MS = 800;
@@ -302,6 +296,8 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
   const clockRef = useRef<PlaybackClock | null>(null);
   const [silent, setSilent] = useState<string | null>(null);
   const stageRef = useRef<LiveStage | null>(null);
+  /** A loaded cover still hides the stage: the render loop draws nothing under it. */
+  const coveredRef = useRef(false);
   const storeRef = useRef<ChunkStore | null>(null);
 
   const [index, setIndex] = useState<LiveIndex | null>(null);
@@ -959,27 +955,8 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     </a>
   );
 
-  const songs = useMemo(() => {
-    if (!index) return [];
-    const tl = index.timelines as (LiveIndex["timelines"][number] & {
-      label?: string; kind?: string; titleEn?: string; titleJa?: string;
-    })[];
-    const pretty = (s: string) => s.replace(/_\d{4}$/, "").replace(/^\w/, (c) => c.toUpperCase());
-    const list = tl
-      .map((t, i) => ({ ...t, end: tl[i + 1]?.start ?? index.duration }))
-      .filter((t) => t.kind === "song")
-      .map((t) => ({
-        label: t.titleEn ?? pretty(t.label ?? t.timeline),
-        sub: t.titleJa && t.titleJa !== t.titleEn ? t.titleJa : "",
-        start: Math.max(0, t.start),
-        end: t.end,
-      }));
-    if (list.length || !index.chapters?.length) return list;
-    // no songs (a With×MEETS): the archive's chapters instead
-    const ch = index.chapters;
-    return ch.map((c, i) => ({ label: chapterLabel(c.name), sub: c.name, start: c.start, end: ch[i + 1]?.start ?? index.duration }));
-  }, [index]);
-  const byChapter = !!index?.chapters?.length && !(index.timelines as { kind?: string }[]).some((t) => t.kind === "song");
+  const songs = useMemo(() => (index ? liveSongs(index) : []), [index]);
+  const byChapter = !!index && liveByChapter(index);
 
   // load the live index
   useEffect(() => {
@@ -1217,7 +1194,9 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
         // render on demand: while paused with nothing changed (time, camera, settings, a load
         // finishing) the update and render are skipped; the cap only paces frames that change
         // offline MP4 export (videoExport.ts) owns the stage until it finishes
-        if (!clipRenderRef.current && stage.needsUpdate(t) && (!fpsCap || now - lastDraw >= interval - 1)) {
+        // a loaded cover still hides the stage (On air view with members): its chunks keep prefetching
+        // (needsUpdate) but nothing is drawn under it; the next frame after it lifts draws the current time
+        if (!clipRenderRef.current && stage.needsUpdate(t) && !coveredRef.current && (!fpsCap || now - lastDraw >= interval - 1)) {
           lastDraw = fpsCap && now - lastDraw < 2 * interval ? lastDraw + interval : now;
           stage.playback.playing = !clock.paused;
           stage.playback.rate = clock.rate;
@@ -1857,14 +1836,21 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
   const currentSong = songs.find((s) => time >= s.start && time < s.end);
   const currentCover = useMemo(() => {
     let name = "";
-    if (!audioOnly) return name; // only a stream with nobody in 3D shows its stills
+    // a stream with nobody in 3D shows its stills; one with members, only in the On air view, as the broadcast
+    // replaced the 3D view with them there (#395, the user's call 2026-12-22): the free views keep the room
+    if (!audioOnly && !onAir) return name;
     for (const [at, n] of index?.covers ?? []) {
       if (at > time) break;
       name = n;
     }
     return name;
-  }, [index, time, audioOnly]);
+  }, [index, time, audioOnly, onAir]);
   const subCues = useMemo(() => (subs && subMode !== "off" ? activeCues(subs.cues, time, MAX_SUB_CUES, subs.maxDur) : []), [subs, subMode, time]);
+  // a loaded cover hides a stream's stage (On air view with members): the render loop skips drawing under it
+  const [coverShown, setCoverShown] = useState("");
+  useEffect(() => {
+    coveredRef.current = !audioOnly && !!currentCover && coverShown === currentCover;
+  }, [audioOnly, currentCover, coverShown]);
 
   if (error) {
     return (
@@ -2139,15 +2125,21 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
           >
             <div ref={containerRef} className="absolute inset-0" />
             {audioOnly && <div className="pointer-events-none absolute inset-0 bg-black" />}
-            {audioOnly && currentCover && (
+            {currentCover && (
               // the stream showed this still instead of the 3D view (CoverImageReceiver; recovered from the
               // archive video by withmeets_tv_images.py --covers)
               <img
                 src={`${ASSET_BASE}/cover/${currentCover.replace(/\.[^.]+$/, "")}.webp`}
                 alt=""
                 className="pointer-events-none absolute inset-0 h-full w-full bg-black object-contain"
-                onError={(e) => ((e.currentTarget as HTMLImageElement).style.display = "none")}
-                onLoad={(e) => ((e.currentTarget as HTMLImageElement).style.display = "")}
+                onError={(e) => {
+                  (e.currentTarget as HTMLImageElement).style.display = "none";
+                  setCoverShown("");
+                }}
+                onLoad={(e) => {
+                  (e.currentTarget as HTMLImageElement).style.display = "";
+                  setCoverShown(currentCover);
+                }}
               />
             )}
             {subs && <LiveSubtitles cues={subCues} mode={subMode} lift={subLift} style={subStyle} />}

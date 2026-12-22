@@ -12,6 +12,7 @@ import {
   type ExpressionTile,
   type ShotRegion,
 } from "./screenshot";
+import { LENS_STEPS, RATIOS, formatMm, fovToMm, lensStepToMm, mmToFov, mmToLensStep } from "./photo";
 
 const BOOKMARKS_KEY = "hasu.camera.bookmarks.v1";
 
@@ -27,14 +28,6 @@ const LIGHT_PRESETS: Record<string, LightPreset> = {
   Concert: { label: "Concert", dir: [-1, 0.1, -0.5], color: [1.12, 0.72, 1.16] },
   Portrait: { label: "Portrait", dir: [0.3, 0.65, 1], color: [1.06, 1.02, 1.0] },
 };
-
-const RATIOS = [
-  { value: 0, label: "Full view" },
-  { value: 1, label: "1:1 · Avatar" },
-  { value: 0.8, label: "4:5 · Post" },
-  { value: 9 / 16, label: "9:16 · Phone" },
-  { value: 16 / 9, label: "16:9 · Desktop" },
-];
 
 type GuideMode = "thirds" | "center" | "none";
 type GazeMode = "recorded" | "camera" | "front";
@@ -74,23 +67,6 @@ function loadBookmarks(): CameraBookmark[] {
     return [];
   }
 }
-
-/** Approximate 35 mm equivalent focal length from vertical FOV (24 mm sensor height). */
-const fovToMm = (fovDeg: number) => 12 / Math.tan(((fovDeg * Math.PI) / 180) / 2);
-const mmToFov = (mm: number) => (2 * Math.atan(12 / mm) * 180) / Math.PI;
-/** One decimal below 10 mm, where a slider step is under 0.1 mm; whole mm above. */
-const formatMm = (mm: number) => (mm < 9.95 ? mm.toFixed(1) : String(Math.round(mm)));
-
-/** Lens slider: log scale, so each doubling of focal length gets the same width of track. */
-const LENS_MM_MIN = 8;
-const LENS_MM_MAX = 400;
-const LENS_STEPS = 500;
-const LENS_LOG_RANGE = Math.log(LENS_MM_MAX / LENS_MM_MIN);
-const mmToLensStep = (mm: number) => {
-  const clamped = Math.min(LENS_MM_MAX, Math.max(LENS_MM_MIN, mm));
-  return Math.round((Math.log(clamped / LENS_MM_MIN) / LENS_LOG_RANGE) * LENS_STEPS);
-};
-const lensStepToMm = (step: number) => LENS_MM_MIN * Math.exp((step / LENS_STEPS) * LENS_LOG_RANGE);
 
 export default function PhotoStudio({
   stage,

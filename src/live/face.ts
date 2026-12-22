@@ -93,6 +93,11 @@ export class LipStore {
     return this.chunks.settled(Math.floor(t / this.chunkSeconds));
   }
 
+  /** Drop the loaded chunks and abort the downloads (a later prefetch starts again). */
+  clear() {
+    this.chunks.clear();
+  }
+
   stats(): ChunkCacheStats {
     return this.chunks.stats();
   }

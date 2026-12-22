@@ -92,7 +92,12 @@ recordings: the show timelines (`3d_timeline_*`) hold stage and camera clips, no
   mostly from the DMX washes' floor pools, so a lighting-only fallback leaves it black. Setlist
   labels: from the timelines (`live_setlist.py`) where they exist, else from the archive details'
   `chapters` (song timelines are the `0050…`, `0031098…` (Overture) and `2031…` ids, a few seconds
-  after each chapter starts). Then `live_song_titles.py` gives the song timelines their official titles
+  after each chapter starts). `mrs_export.py set_kinds` reads a timeline's 7-digit program
+  (`3d_timeline_<program><stage><variant>`, livemusic.tsv): its 13 programs that aren't songs or overtures (31016 暗転,
+  31036 MC, 31049 客電, …; `TALK_TIMELINES`) are talk, a program from 1000000 up is a song's (1031016
+  DreamBelievers(103期), 3031016 On your mark(103期); until 2026-12-22 these were read as 31016 and left out of five
+  103期 setlists). A song's chapter with only 暗転 under it is a song too: 103期10月度 第1部's Dream Believers and
+  103期3月度's On your mark ran 暗転 while they played (On your mark's starts 6 s before its chapter, in the dark). Then `live_song_titles.py` gives the song timelines their official titles
   (`titleEn` / `titleJa` from a song database, `song-info.json`), which the viewer's setlist shows.
 - **Missing-data note.** When a live opens, a dismissible card in the notice stack (`dataNotes` in
   LiveViewer.tsx; the lines dismissed are kept per live in localStorage, so one learnt later, such as the
@@ -177,7 +182,7 @@ recordings: the show timelines (`3d_timeline_*`) hold stage and camera clips, no
   `Inspix.Timeline.Avatar.CharacterMoveMixerBehaviour` (no bundle uses a CharacterMove track).
   Read from the 5.1.0 `libil2cpp.so` (in `.inspect-tmp/llll-alfa/`) with an Il2CppDumper run on its
   own metadata; its file offset = RVA - 0x4000, unlike 5.0.1's `dump.cs`.
-- **Hips through the nodes above them.** The solved hips are in the costume root's space (the Animator's): `LiveStage.applyPose` places them through
+- **Hips through the nodes above them.** The solved hips are in the costume root's space (the Animator's): `writePose` (`src/live/writePose.ts`, called by `LiveStage.applyPose`) places them through
   the rest transform of the nodes above them, which it leaves alone, as Unity does. Of the 475 live costumes only
   Tsuzuri's 3月度 `3d_costume_3018102201` has those nodes off the origin (Reference (0, -0.849, 0.056) under Model
   (0, 0.849, -0.056), cancelling); the viewer used to zero Reference alone and drew her 0.85 m up (fixed
@@ -534,6 +539,17 @@ streams too (below).
   video: the screen's corners projected through the fixed camera land on the board within a few pixels, so
   frames are warped back and median-combined with the members masked out (`live/tv/<name>.webp`); covers are
   the whole frame (`--covers`, `live/cover/<name>.webp`). The viewer shows both ("The stream's still images").
+  A stream with nobody in 3D (`audioOnly`: 13 streams) shows its covers in place of the stage; a stream with
+  members shows them only in the On air view, as the broadcast replaced the 3D view with them there (stand-by
+  cards during outfit changes and breaks, slides of past lives; the user's call, 2026-12-22, #395), and keeps the
+  room in the free views; a cover whose file is missing is hidden there, leaving the stage, and while a loaded one
+  is up the render loop draws nothing under it (chunks keep prefetching). The rule follows the On air view, so the two
+  Fes×LIVEs that name covers (fes-20231228, fes-20240131: the waiting card for the first 61 s and the ending card,
+  plus stills at 2458–2640 s in fes-20240131) show them there too. Exports and screenshots read the canvas and
+  don't include a cover (#400). A data audit of all
+  145 streams' references against the bucket (2026-12-22) found 17 covers of 8 MRS streams never rebuilt (why
+  wasn't established): the 「しばしまたれよ。」 stand-by card in 5 streams, its おきがえちゅう variant, and 15 slides
+  of three Fes×LIVE look-back streams, 23 moments in all; rebuilt and uploaded (#397).
 - **Hand items**: With×MEETS use their own `3d_item_*` (三角帽, 黒猫カチューシャ, うさ耳, スマホ, ...);
   `export_live_items.py` merges into `live/item/items.json`, so seed it with the bucket's copy first.
 - `withmeets_batch.py --reindex` reruns `alst_export.py --index-only` on finished lives (index.json,
@@ -568,7 +584,9 @@ side by side in a wide frame; at most 3 cues at once, 2 in English + 日本語 i
 (since 2026-12-15; the CC button or C turns them on). The speaker is a colour, not a label, in the default style, YouTube's (text in her colour on a dark
 box), and in the outlined one (the subtitler's: white text outlined in her colour); a third style, "Names",
 puts her name before the line. All 84 ALST streams were done 2026-12-10, and Bloom Garden Party
-(`fes-20260330`, concert profile, 476 cues) on 2026-12-15.
+(`fes-20260330`, concert profile, 476 cues) on 2026-12-15. The 61 MRS streams (in the viewer since 2026-12-15) got
+theirs on 2026-12-21: 23 transcribed by Gemini before the API key's prepaid credit ran out, 38 by Whisper (below);
+the same day 46 ALST streams with chunks the check flagged were redone (107 `subs.json`, 50,118 cues).
 - **Transcription**: Gemini 3.8 Flash (`--gemini-model`), $0.32 per audio hour on the Gemini API's paid
   tier (December 2026 promo; 44 h for $14). The free tier allows 20 requests a day per model (a stream is
   about 30), so it can't do a batch. A cost guard prices each stream from the tokens Gemini reports
@@ -598,16 +616,42 @@ puts her name before the line. All 84 ALST streams were done 2026-12-10, and Blo
   the speech; on wm-20251218 real chunks score up to 0.1 higher since, the made-up one the same): real talk 0.36–0.95, made-up chunks 0.00–0.24, about 9 of
   them over speech, almost all a stream's opening minute (60–120 s, after the opening music) or a long
   stretch of laughter, plus ~30 short greetings or sign-offs over music. Songs, chants and tongue
-  twisters also score 0.20–0.28 (SenseVoice garbles singing), so a chunk under `CHECK_MIN` (0.3: 79
-  chunks in 47 streams) is transcribed again (`retry/`, up to 2 times): kept if a retry passes, or
+  twisters also score 0.20–0.28 (SenseVoice garbles singing), so a chunk under `CHECK_MIN` (0.3: 78
+  of 2,345 chunks in 47 ALST streams and 25 of 583 in 16 of the Gemini-transcribed MRS streams, rescored
+  2026-12-21 with whole runs) is transcribed again (`retry/`, up to 2 times): kept if a retry passes, or
   repeats the first try both ways at 0.6+ (a retry that hears next to nothing passes too; made-up talk differs each time: wm-20251218's waiting music
   gave three conversations in three tries), else replaced by SenseVoice's lines, or dropped where it
   heard none (`check.json`; `transcript_gemini.json` keeps the first transcript). `--audit` only scores.
+  With no Gemini credit (2026-12-21), `--retry-source whisper` uses Whisper's lines for the flagged chunks
+  (`withmeets_whisper.py --flagged`, rerun for a stream when the audit flags chunks it didn't cover; corrected
+  like the full transcripts, `corrections_flagged.json`: 19 of 360 lines changed, 2 dropped) instead of a new
+  Gemini try, once. When Whisper fails too, Gemini's lines stay only if repetitive (`CHECK_REPETITIVE`: kana
+  compressed 3.5× or more by zlib; songs, chants, tongue twisters and laughs measured 4.5–32, made-up talk
+  2.3–2.8), else SenseVoice's. Of 100 flagged chunks in 69 streams: 54 dropped (Gemini's lines over music where
+  Whisper heard nothing), 41 Whisper's lines (e.g. wm-20260321's made-up "解散" bit became Izumi's real
+  greeting), 3 kept (wm-20251201's Happy Birthday, a chant, a laugh), 2 SenseVoice's (wm-20260124's made-up talk
+  over laughter; also wm-20260207's real AFTER chant, at 1.5 too varied to keep).
   gemini-transcribe-1 (Google's speech-to-text model, $0.18/h, tried 2026-12-20 on wm-20251218) made
   nothing up and scored higher, but merges overlapping lines (one 12 s line for two speakers and their
   うんうん) and mishears names; its `custom_vocabulary` with the profile's 210 terms swapped members' full
   names (乙宗梢 for 安養寺姫芽, 村野さやか for 徒町小鈴) where no vocabulary got them right, and 8 terms
   of the stream's own cast got every name right.
+- **Whisper, the free transcriber** (`--asr whisper`, 2026-12-21): `scripts/withmeets_whisper.py` runs mlx Whisper
+  large-v3 over the VAD's speech regions (up to 28 s each, each on its own, the stream's cast and title as the
+  prompt) to `transcript_whisper.json`; with `--gpu` from a terminal a 29-minute stream takes 5.5 minutes (Metal
+  can't build its shaders inside the Claude Code sandbox; CPU is ~1.2× real time). On wm-20251218 it made nothing up
+  over speech and scored higher than Flash per chunk (median 0.79 vs 0.69) but caught less of the speech (0.82 vs
+  0.90 of SenseVoice's text) and wrote its usual inventions: over the 38 MRS streams 166 stock sign-offs
+  (ご視聴ありがとうございました), 248 lines under avg logprob -1 (English fragments, garbage), 52 likely no speech,
+  3 echoes of its prompt, 61 loops (フフフフ…). Reading the transcript drops a suspect line unless SenseVoice
+  heard half of it within 2 s and cuts loops to 4 repeats (14,438 of 14,907 lines kept). Then
+  `corrections.json` per stream, written by Claude subagents reading the lines with the stream's cast and the
+  profile's terms (`.inspect-tmp/withmeets-subs/correction-brief.md`): names and terms written by sound
+  (勝ち町 → 徒町, 銀子 → 吟子, 明日の空 → 蓮ノ空, ホリデーホリデー → Holiday∞Holiday), slips the next lines settle
+  (ゴミを買え → 語尾を変え), and leftover inventions dropped; text only, never timing. 1,356 lines changed (9.4%)
+  and 131 dropped over the 38 streams; the self-introductions they renamed (藤島慈, 乙宗梢) match the speaker
+  lip sync gave each line. Gemini, where there's credit, is still better: it hears the audio with the cast
+  as context and misses less.
 - **Speakers: Gemini's labels are poor** (about 60% consistent with the voices). Per line, the first of:
   the recording's lip sync (`lip/` chunks, from each member's voice) when one member clearly leads; a voice
   classifier (sherpa-onnx CAM++ + ERes2NetV2, the models the subtitler uses) trained on the
@@ -665,7 +709,9 @@ MC `subs.json`) holds its songs' lines, each mora with a start and length on the
   stem, `lip/` and the aligner model's own greedy transcription of the stem): which wiki lines a performance sings, and
   windows that hold a line where it's sung. Dream Believers and KEY of Like! end on about 25 s of "la la la… na na na"
   the wiki doesn't list, so their last lines are pinned before it ("Dream Believers I believe!" comes right after the
-  last chorus line in all seven performances, not 27 s later); 竜胆祭's first Dream Believers (fes-20251031, 661 s)
+  last chorus line in all ten performances, not 27 s later; the 103期 three, timed 2026-12-22 once #393 put them in
+  the setlist, as in the others); 103期3月度's On your mark sings its second 僕は僕を信じたい through by 845.0 s, where
+  the aligner had thrown the last い 6 s later; 竜胆祭's first Dream Believers (fes-20251031, 661 s)
   stops at 801 s in verse 2 (the music, vocals and `lip/` all end; it's sung again in full at 3341 s). Lines the
   wiki leaves out go in too (`insert`): Fanfare!!!'s spoken skit in fes-20241028 (824–848 s), seven lines as ZuraMaru
   transcribes them (below), which the aligner's transcription of the live also hears. Natsumeki Pain's three
@@ -695,8 +741,9 @@ MC `subs.json`) holds its songs' lines, each mora with a start and length on the
   else's line, every mouth around 0.2 in a group song). Only where the video's lineup is the performance's: the 104th
   Natsumeki Pain's parts went to other members in the 105th version (fes-20250829), so that video gives only timing.
   The videos were picked per performance by lineup (2026-12-18; Icy added 2026-12-19, which ZuraMaru titles "Icy", not
-  the wiki's "Aishii"; the others were searched again by their Japanese titles then, with no more found): 71 performances of 59 songs in 18 lives use one; the rest of the 91 have none whose lineup is
-  theirs (the 2023 lives' songs ZuraMaru only has as 104th versions, KNOT, Identity, Do! Do! Do! and others; Yup! Yup!
+  the wiki's "Aishii"; the others were searched again by their Japanese titles then, with no more found): 71 performances of 59 songs in 18 lives use one; the rest of the 97 (91, and since 2026-12-22 the 103期's three Dream
+  Believers and three On your mark) have none whose lineup is theirs (the 2023 lives' songs ZuraMaru only has as 104th
+  versions, Dream Believers, On your mark, KNOT, Identity, Do! Do! Do! and others; Yup! Yup!
   Yup! and Legato have no video; Runway is a solo). Icy's B.G.P. version (fes-20260330) speaks a different dialogue
   from the original's, the only one the wiki has; its seven lines are ZuraMaru's (`SONG_FIXES`). Since 2026-12-19
   `yt-dlp` downloads the videos (with the keychain's certificates, `SSL_CERT_FILE`, for the session's proxy) and
@@ -770,7 +817,8 @@ MC `subs.json`) holds its songs' lines, each mora with a start and length on the
 
 While a song plays the switcher is usually on CameraType 10 (Timeline): the song's own camera work, the
 `<Song>Cam` sub-timeline its Root timeline starts. The viewer's On air view plays it
-(`LiveStage.timelinePose`; a live with `timelineCameras` but no `camera.json` follows the song cameras too).
+(`OnAirCamera` in `src/live/onAirCamera.ts`, out of LiveStage since 2026-12-21 so the character viewer plays it too; a
+live with `timelineCameras` but no `camera.json` follows the song cameras too).
 Matches the Bloom Garden Party archive video shot for shot (close-ups, look-at and wide shots of Dream
 Believers). From the 5.1.0 code (`Inspix.Timeline.ActiveCameraTrack` / `ActiveCameraClip` /
 `ActiveCameraMixerBehaviour` / `LiveCameraTrackCore`):
@@ -859,6 +907,17 @@ at the ±0.35 rad clamp and the eyes looked to one side). The live timelines fro
 
 ## Live venue and its lighting (`export_live_stage.py`, `export_live_lighting.py`, `export_live_dmx.py`)
 
+- **Code** (2026-12-21): the venue's loading and per-frame step are `src/live/liveVenue.ts` (`LiveVenue`: the stage GLB
+  and its material conversion, probes, lighting tracks, moving lights, screens, timeline props and effects, the venue's
+  own particles, the crowd, the With×MEETS props, the stage dressings and activations), moved out of LiveStage whole so
+  the character viewer can draw a venue as the choreo viewer does. LiveStage passes it its renderer, scene, cameras,
+  warm-up, avatar tracks, member meshes and bone lookups, and draws through it; the choreo viewer's frames were
+  pixel-identical before and after (fes-20260330 at 800, 1450 and 4100 s and wm-20241128 at 700 and 1200 s, on air with
+  the 3D stage). `release()` frees a venue whole (model, textures, probe cubes, the moving lights' targets, the
+  lighting's textures, screens, crowd, and every material its conversions made, with the texture clones they hold:
+  some are on no object by then, renderers batched away or a timeline prop switched off) for a stage that stays (the
+  character viewer's). Venues have no ASTC or reduced texture set (WebP only, decoded to RGBA), unlike the costumes.
+
 - **Venue**: `scripts/export_live_stage.py 3d_stage_39` exports the scene bundle
   (`Assets/.../Live/3d/Scenes/3d_stage_39.unity`) to `live/stage/<stage>.glb`: node pids =
   Transform path ids (what `<stage>_fixtures.json` uses), TEXCOORD_0/1/2 + COLOR_0, static-batched
@@ -908,7 +967,7 @@ at the ±0.35 rad clamp and the eyes looked to one side). The live timelines fro
   (2510Lyric), The Buds' 5 projection-mapping videos (2512ProjectionMap), BGP's Overture. BGP's EdelinieN timeline
   plays 竜胆祭's `RC2510_Retrofuture_lyric` but has no screen for it (left out). The viewer plays a muted `<video>`
   per clip as a `THREE.VideoTexture`, re-seeking past 0.2 s of drift, and offline MP4 export waits for each frame's
-  seek (`LiveStage.screensReady`). No render-texture (camera feed) track is in any of the three lives' timelines.
+  seek (`LiveVenue.screensReady`). No render-texture (camera feed) track is in any of the three lives' timelines.
   Stage 30's `VideoPlayer` has no clip or URL and writes to `__2501rendertexture_screen`, which none of its 709
   materials samples. Its active `Sc_bg030_AkibaDome/.../Display` meshes show placeholders (URP Unlit
   `Main_display_test_02_2`, near black; `TX_LoveLive!_logo_test`). The real LED screens are `OffScreen_2501`
@@ -1115,7 +1174,7 @@ at the ±0.35 rad clamp and the eyes looked to one side). The live timelines fro
   venue renderer (not the members). Its stale `m_CustomBakedTexture` (`Hall01_ReflectionProbe`) is
   unused. Without a reflection (exports before 2026-12-10 on 01/18) a Ref floor fell back to its plain
   albedo, which is why ChLight didn't reach 01/18's floors in #104.
-- **Unported shaders are left out**, not drawn as a flat texture (`LiveStage.prepareVenue`; the
+- **Unported shaders are left out**, not drawn as a flat texture (`LiveVenue.prepareVenue`; the
   diagnostics list them as "venue parts not drawn"). `uv run python -I scripts/audit_live_shaders.py
   <dir with stage/ prop/ item/> --unported` lists what still needs a port. As of 2026-12-21, on venues only URP
   Lit: 2 penlight holders per hall, 金沢's background hair, 01/18's front tables, 32's net and floor (a full PBR port for a
@@ -2012,7 +2071,7 @@ work, and the traps:
   ground position (its position track).
 - **Head & hair** (`head`, the picker's second tab; token `+<code>`, e.g. `309k1+301d1` = Ceras's
   training wear with Kaho's head): a viewer composite with no game equivalent (the game only swaps whole
-  costumes). The rig key is `outfit+head` (`rigKey` / `outfitOf` / `faceOf`). `LiveStage.graftHead`
+  costumes). The rig key is `outfit+head` (`rigKey` / `outfitOf` / `faceOf`). `CostumeKit.graftHead`
   drops the outfit's `3d_face_*` subtree and hair meshes (material slot category 1 or `Hair*`), then
   moves the donor's face rig and `Hair_*` meshes in. Only bones the recording drives (the avatar's
   humanoid nodes and sub-bones) map to the outfit's by prefix swap; every other bone the hair is
@@ -2164,7 +2223,7 @@ work, and the traps:
   - **One renderer.** `LiveStage.lendRenderer` moves the stage's canvas into the picker, and the stage stops
     drawing until release. A costume already on stage is cloned (`cloneRig`: shared geometry and textures; its
     own skeleton, materials and object-space binds, recorded per mesh by `bindObjectSpace`), so it needs no
-    download or upload. Anything else is built by `buildModel` like a stage rig.
+    download or upload. Anything else is built by `CostumeKit.buildModel` like a stage rig.
   - **No cloth in the preview: hair and skirts at rest.** A clone takes the stage cloth's rest pose
     (`CostumeCloth.restPose`: bone cloths, UTJ springs, rotation constraints) and a cloth skirt's original
     geometry (`clothRestGeometry`), as a built model and the story reader's preview are. Before 2026-12-19 it kept
@@ -2321,6 +2380,13 @@ is copied: it's a paid asset and this repo is public) and checked against Unity 
   - Seated (`mot_00_20911` / `20910`, held pose): skirt vertices 0.6–0.9 cm (Tsuzuri `1002102201` 0.66, Kaho `1001103101`
     0.58, Hime `1002104301` 0.90); SP bones 0.02–0.12 cm (Hime's 1.39 before the falloff and collision fixes).
   - Sayaka `3001103209` in 慌てる (`mot_00_06660`): SP bones 0.26 cm (0.88 before); her back hair 0.01 cm in the loop.
+  - Sayaka `3001103209` seated (2026-12-22, 50 Hz, after a report that her long skirt's white front panel "bumps up"
+    before the knees in `mot_00_20940`): it is the game's own drape. Skirt vertices 0.63 cm RMS off Unity in
+    `mot_00_20940` and in `mot_00_20911`; the character viewer's own skirt, read from the page after playing, 0.79 cm
+    (3.0 cm at most), and 1.1 cm (3.6 at most) after jumps to five times on the play bar. Unity's vertices drawn over
+    the viewer's trace the same raised panel. The highest point of the skirt over the front half of each thigh sits
+    14.6 / 14.8 cm above the thigh bone in Unity and 14.1 / 14.6 in ours; the costume's skinned seated pose puts it at
+    18.0 / 17.3, and the cloth (animationPoseRatio 0.3) only brings it down that far. Nothing changed in the solver.
   - The seven scripted captures above, on current cloth files (#19's numbers were measured on a local copy from before the
     topology export): bones 1.3–2.0 cm (1.5–2.3 before); MeshCloth skirts unchanged.
   - Mesh-connected bone-cloth skirts (`connectionMode` 1; below): Ceras `3024105201` seated 0.62 cm (5.99 before),
@@ -2371,3 +2437,576 @@ is copied: it's a paid asset and this repo is public) and checked against Unity 
   with every axis; with some left alone, Unity sometimes reads the other Euler solution at large angles, which the game's
   skirt groups don't reach. They run after the animation and before the cloth reads its pose, every frame even with the
   cloth switched off.
+
+## Character viewer (`characters.html`, `src/characters/`)
+
+A page of its own (#161, 2026-12-16) for one character outside a story or a live: pick her and an outfit, play
+one of the game's story motions, choose her expression and a story background, frame the shot, save a picture or
+copy a link. Linked from the front page's Members row. Tried by the beta's testers from 2026-12-17
+(#206), released to the site on 2026-12-21 (the user, ahead of its trailer) and taken back off it the same night (the
+user: "there's still a lot of bugs we have to fix"): the code stays on `main`, but only the beta build makes
+`characters.html` (vite.config.ts) and shows the front page's Members row (`__BETA__` in Home.tsx); the site's build
+writes a placeholder `characters.html` instead ("coming back soon", a link home), so links shared that day don't 404,
+and CI builds the beta too, so a break in the viewer still shows. A dev server serves the viewer either way. Releasing it
+again: the viewer's entry for every build, the placeholder plugin gone, the Members row unconditional.
+
+- **Look** (redone 2026-12-17 after the user found the first one "vibe coded" and asked for Cleista's fun and the
+  game's own pictures): the page wears the member shown. The game's sprites (`live/ui/chara/`,
+  `scripts/export_character_ui.py`): her member select card `image_chara_face_<id>050` (the 105th term's, the game's
+  last roster; for the 102nd term, who graduated, their 104th term's `040`, the uniform art the official site's member
+  pages show, rather than their graduation art: user's pick, 2026-12-17) for the Member picker, grouped under the unit logos
+  `image_unit_logo_<unit>`, and her name plate `learning_member_name_<id>` in the header (none for Maika and Aoi: their
+  name on their colour). Her member colour marks her (the name plate, the panels' title bar, the soft fill behind the
+  outfit and face pictures: CSS `--mc`, `--mc-soft`). The controls wear the game's own buttons since 2026-12-18 (the user
+  found three stacked full-width bars in her colour ugly and asked for the game's buttons and colours; values read from
+  the 5.1.0 APK's prefabs and sprites, `.inspect-tmp/game-buttons/notes.md`; Tailwind `game-*`): tabs for switching
+  whole lists (Story / Lives; `ui_common_tab_base_on`, `#73a1ff` label over a `#7cb5fd` line; the unpicked label is
+  our soft text, the game's `#d3d4d4` being too faint to read), blue pills for filters (`ui_common_btn_blue_on/off`:
+  `#73a1ff` with white, `#f0f8ff` with `#73a1ff`), the settings popup's toggle for View's settings (`#5d6c75` picked, on
+  a `#f7f8f8` strip), and the `#65defc`→`#938aff` gradient for the two main actions (play, Save). The game has no 3D
+  viewer, Photo Studio or costume/motion picker screen to copy (5.1.0's code and scenes). The sections are light round-cornered windows over the stage, as the
+  game's menus are; on a phone a sheet above the tabs, on a wide screen a window beside a rail of tabs.
+- **Background**: a story background (`story/backgrounds/`) behind her, on a plane riding on the camera so it stays
+  put while the view turns, filling the frame at any lens (as the story draws its 3D characters over a still). The
+  picker shows the 24 the scripts show most and, on "All 470", every one (all 470 are in the scripts), most shown
+  first (`src/characters/backgrounds.ts`); its tiles are 256 x 144 thumbnails (`story/backgrounds/thumbs/`, about 5 KB
+  each against about 260 KB, `scripts/make_background_thumbs.py`, 2026-12-18). A chapter list above them (2026-12-19,
+  the user's ask) narrows them to one story chapter's, part by part in the order each part first shows them: the
+  chapters and parts from `public/data/story_index.json`, each part's backgrounds from
+  `public/data/story_backgrounds.json` (the same script, over the scenarios' `bgId`; 398 parts, 17 KB, loaded with the
+  View window). She opens in front of
+  `story_bg_image_015` (the club room's door, 7188 lines). **Your picture** (2026-12-19, a tester's ask for fan works):
+  a picture of one's own as the background, picked from the device, shrunk to 1920 px on its long side as a JPEG and
+  kept in that browser's localStorage (about 0.3–0.6 MB of its 5 MB), so a reload and the saved scenes keep it; it's
+  never uploaded. Links say `bg=own`, which opens on the default background where there's no picture of one's own
+  (`src/characters/ownPicture.ts`).
+- **Unshaded members** (2026-12-18, the user's pick): the character viewer draws members without the toon shader's
+  shadow steps (`_1stShadowStep` and `_2ndShadowStep` −1, their `ShadowFather`s 0, set when a costume is built:
+  `shadeMaterials` in `src/characters/lightPresets.ts`, "none"), so they're lit all over at any light angle. Since
+  2026-12-21 it's the default of View → Light, which also offers the game's own lights ("Light presets", below). Why: in Trick & Cute (fes-20231030, song 1) Kozue
+  holds the mic over her head and her face's own shadow step (−0.8) drew a hard painted shadow across her mouth and
+  under her bangs; the live viewer shows it too. Checked that day: face shapes, the face material, the face skeleton
+  and `_SphericalNormalCorrect` (0 on faces) were all as in a story pose; the band followed the key light's angle to
+  her head; the broadcast has the curtain closed there. Every timeline in the 6 lives with lighting in the dump
+  (23 songs, 42 talks) has a `ShadowFather_Face` track setting the faces' `_1stShadowStep` −1 and `_1stShadowFather`
+  0 for the whole segment, which removes it; fes-20231030 is among the 14 without lighting. Offered the face's step
+  alone or no shading at all, the user chose none. The live viewer and the story reader keep the game's shading.
+- **Rooms** (View → Room, 2026-12-18 at the user's ask): the With×MEETS rooms in 3D around the members instead of a
+  picture, the masterdata's livelocations names (`部室`, `梢自室`, `撮影スタジオ`…), the 14 with a room-shader export
+  (`live/stage/3d_stage_NN.glb`, 2–18 MB, loaded when picked, about 1.5 s from the local store). `src/characters/room.ts`
+  converts their materials as `LiveVenue.prepareVenue` does for a room (the room background shader, URP Unlit and
+  Unity's built-in Unlit/Texture; additive lights and the moving lights' bodies, `Fixture`, left out) and they sit on
+  the floor's group, in the game's space where members stand at the origin, lit as the live viewer lights members in
+  them (ChLight white ×1 at (45, 180, 0)). A picture or None leaves the room (the picture comes back), the Floor
+  controls hide while one is on, see-through Save leaves it out, links carry `room=NN`.
+  **The concert stages and 31** (2026-12-21, #161's remaining work): 31 (八重咲ステージ_with用, the With×MEETS
+  version of the concert stage, among the With×MEETS rooms) and the 17 Fes×LIVE venues with an export (`CONCERT_STAGES`
+  in room.ts, the masterdata's names: 01 音楽堂ライブステージ … 39 八重咲ステージ2603; 13, 14 and 16 have none), in
+  their own "Fes×LIVE stages" tiles. Their surfaces are the concerts' lightbake shader, so each is drawn by the choreo
+  viewer's own venue code (`LiveVenue`, src/live/liveVenue.ts, `loadConcertStage`) as a still venue: the model with its
+  materials, reflection probes and bloom, in its materials' own values (the lighting a venue has with no show's timeline
+  on it, which the choreo viewer shows for a concert whose timelines no dump has), without moving lights, screens,
+  effects or crowd (no live, no tracks). Her feet go on the floor at the stage's middle, where the recordings spawn the
+  members, or the nearest open floor the front camera sees her whole on (`floorSpot`, worked out on the model as it
+  comes in, before its renderers are batched).
+  **The story's sets** (2026-12-19/20, the user's ask: the scripts' `adv_` sets are 3D rooms): 77 of the story props
+  numbered 100–299 that the scripts show with `prop_show` (`3d/ppadv/`), less loose furniture, in tiles by kind
+  under the With×MEETS rooms (Club, School, Members' homes, Out and about; `src/characters/storySets.ts`, made by
+  `scripts/make_story_sets.py`). Every room's tile is a picture of it (2026-12-20, the user's ask: like the 2D
+  backgrounds' tiles), rendered in the viewer from the front without her, over light grey, cropped to the room
+  (`3d/room_thumbs/`, `scripts/render_room_thumbs.mjs`). Each is drawn as the story reader draws it (`prepareRawProp`, the sets' lightbake
+  through `src/engine/storyPropLighting.ts`, shared with StageCanvas), at its most common `prop_show` transform,
+  placed about her: she stands where the story's characters stand while it's shown (the median of their
+  positions), facing as they mostly do (180°), so the story's camera side is the viewer's front. For 4 sets that put
+  her behind a shelf, under the ground or off the floor (110, 153, 168, 236) the median of the characters seen at each
+  dialogue line is used instead. Her feet then go on the set's floor (2026-12-20, the user's report that the club
+  room's floor was over hers): the characters' heights vary from set to set (the club rooms' sit 0–25 cm under its
+  floor, the dorm corridors' and Sayaka's room 212's up to 30 cm over it), so `loadStorySet` moves the set up or down
+  to the upward surface straight under or over her spot nearest her feet, within 31 cm (further off it's a chair
+  or a bed: Kaho's chair 42 cm up). Where there's no floor that close (8 sets: she stood outside Sayaka's (213) and
+  Ceras's (290) rooms' open fronts, 1 m over Megumi's carpet on a glass table (242), over Rurino's bed (252, no neon),
+  over the bath's water (111), 4 m over the hall's floor (141), in mid-air in the dorm corridor close-ups (194, 197))
+  she goes to the nearest open floor within 4 m (`openFloor`): on a 25 cm grid, each spot's lowest level surface with
+  1.7 m clear over it, the height most spots have taken as the floor, the spots at it with their neighbours at it
+  too, nearest first. She also moves there where the front camera wouldn't see her whole from the story's spot (the
+  user's question, 2026-12-20, whether other sets started oddly: from the front she was 0% visible behind the hall's
+  (158) curtain wing, 21% behind the Ishikawa library's glass railing (168), about 68% behind a counter in Kaho's,
+  Sayaka's and Megumi's rooms (201, 212, 241), 78–81% behind the club rooms' tables): the first open spot where at
+  least 95% of 7 x 32 rays from where a full shot puts the camera (4.5 m in front and 1.2 m up on a desktop window,
+  10 m and 1.5 m on a phone: both have to pass) to points over the middle of her body, ending 2 cm short of it, meet
+  nothing (they meet walls as the renderer draws them, so a wall seen from behind doesn't count), else the
+  nearest open spot. The rays run on bounding volume trees (`three-mesh-bvh`, built for the search and freed after):
+  without them the search took the hall 10 s. Measured 2026-12-20 on the 77 sets and the 14 With×MEETS rooms, by
+  her pixels in the starting view (painted flat, with and without the room): at least 90% of her shows in all 91 at
+  desktop and phone sizes, 95% in 88 and 89 (Rurino's room, 251, had stood her inside a cabinet's footprint, its front
+  12 cm before her middle, until the rays ran that far); the floor at her feet in all 77; each set loading under 0.5 s
+  (local store). Measured again 2026-12-21 on 113 rooms (the 77 sets and the four left-out ones tried, the 15 With×MEETS rooms with
+  31, the 17 concert stages; `.inspect-tmp/story-sets/occlusion.mjs` and `floors.mjs`, 1280 x 800 and 390 x 720): at least 90%
+  of her shows in all but 123 at phone size (87%, left out), at least 95% in 111 at desktop size and 109 at phone size;
+  the floor at her feet in every room (the concert stages' at the stage's middle, 0 cm); the concert stages loading in
+  0.24–0.59 s from the local store (stage 30 the slowest), the story sets under 0.2 s. A concert stage as a room costs
+  (room 26, `.inspect-tmp/stages/mem.mjs`, the probe of `scripts/viewer_room_memory.mjs` on `agents/beta-tab-ends`)
+  134 MB more at phone size (390 x 844 at 3x: GPU 147 MB, textures 137 MB, all but 13 MB uncompressed RGBA) and about
+  235 MB more on a 2x desktop with its bloom (GPU 249 MB, textures 156 MB), all of it given back when it goes. The user's word on the spots (2026-12-20): anywhere inside
+  the room is fine as long as the floor is right. A set can start from another side of her (`view`,
+  `VIEW_TURN` in the generator: the set turned about her): 110 by 135°, where from the story's side a glazed partition
+  of the club room's wall stood between the front camera and her (the user's ask, 2026-12-20); its spot isn't moved
+  for the view. 152 (a school corridor) came back on 2026-12-21 with the open-floor search, seen from 270° round her
+  (`VIEW_TURN`: from the story's side nothing stood behind her, from 270° the corridor's doors and windows do; picked
+  from renders of it turned every 90°); it renames 151 "Corridor · 151". Left out: 222 (Kozue's villa: floor at her
+  feet and seen whole, but a few pieces of wall in a void from every side), 295 (Izumi's room: no open floor within
+  4 m of any spot) and 123 (the Mizukawa corridor without its door: 87% of her seen at phone size), retried
+  2026-12-21; 156 (no character is ever in it), 117, 118 and 260 (a few loose pieces the story
+  shows with another set), and 232 and 234 (a few wall pieces of Tsuzuri's house, no floor anywhere).
+  Picked from renders of every set in the viewer (`.inspect-tmp/story-sets/`), not the archive video. Links carry
+  `room=<prop number>_<name>` (`room=139_courtyard`).
+  **Textures in ASTC** (2026-12-21, after the #165 session's measurements of the user's out-of-memory crash: a room
+  was +50–413 MB of GPU memory, all uncompressed textures): `loadStorySet` loads a set as the story reader loads its
+  props (PR #369): where WebGL takes ASTC, `<id>_astc_lo.glb` (`_astc_lo256` on a slow link) then `_astc.glb`, the plain
+  `.glb` on a 404 (the four lightbake-shader sets have none), the materials told of the ASTC version's bottom-up rows,
+  and the textures' top levels fetched once the room is shown (`upgradeDeferredMip0`, then `catchUpDeferredMip0` into
+  the material copies; stopped if the room goes first). Story backgrounds likewise take the game's ASTC copy
+  (`story/backgrounds/astc/<id>.ktx2`, PR #377; one level, 0.95 MB on the GPU against 11.4 MB for the WebP with mip
+  levels) unless the link is slow, the WebP where it's missing. Measured 2026-12-21 (desktop Chrome, the GPU's
+  textures with a room on, against the plain sets' figures on the beta that day): 139_courtyard +53 MB (+413),
+  101_clubroom +25 MB (+211), 104_clubroom +22 MB (+195), 201_kahoroom +15 MB; 168_ishikawalibrary (no ASTC) +172 MB;
+  rooms still freed to the start. Placement unchanged: the floor at her feet in all 78 sets, at least 90% of her seen
+  in all 110 rooms.
+- **Floor** (View, 2026-12-18 at the user's ask, to stand members on a background picture's floor: a staircase, a
+  picture shot from above): Height (±2 m), Tilt forward and Tilt sideways (±30°) move the floor and all that stands on
+  it, members, shadows, ring, handle and grid, as one group (`CharacterStage.setFloor`, its `ground`); the picture and
+  the lights stay. That's a camera match by eye: tilting the floor is the picture's camera looking down at another
+  angle than ours. Shots are worked out in the floor's frame (a level floor's view), so a refit (a resize, another
+  member chosen) keeps the floor's setting showing rather than following her down; places, drags and the handles work
+  in its frame too. The grid shows for 1.5 s after the floor moves. Links carry it as `fl=height,pitch,roll`. Checked
+  the same day: Cleista's viewer has no floor height or tilt (show the floor, a grid floor, a floor shadow), Unity's
+  scene grid moves to the selection and switches plane but doesn't tilt freely, and Blender's viewport floor stays at
+  zero, photos being matched with the camera instead (the fSpy add-on).
+  **Match the picture** (Floor, with a picture on; 2026-12-19 at the user's ask): fSpy's way. Two blue and two orange
+  lines over the picture (the controls hide meanwhile, and the overlay keeps drags off the view): laid along two sets of
+  the picture's floor lines at right angles, each pair meets at a vanishing point, which the camera's own projection
+  (its view offset included) turns into a floor direction; the two span the floor, whose normal is the tilt
+  (`CharacterStage.matchPicture`), and their being square fixes the lens (bisected, 5°–150°; "Set the lens too",
+  on by default). Applied live as a line moves (not before the first move), Cancel puts the floor and lens back.
+  The height stays (lines can't say how far the floor is): the Height slider or a drag sets where she stands. The
+  tilt limit went to ±60° for it. Checked against a known floor: lines projected from a tilted floor give its pitch,
+  roll and lens back to 0.01° (three cases, desktop and phone layouts). None leaves a flat dark shade of her colour. A see-through PNG leaves it out.
+- **Reports and crashes** (2026-12-20, the user's ask): `src/characters/viewerReport.ts` sends one `viewer-report` per
+  visit to the signer (docs/monitoring.md, "Viewer reports"; the admin site's Viewer tab), the first time the page is
+  hidden or closed: background picks by kind (story picture, room, transparent, none, your picture; the viewer's own
+  picks, not a link's), your-picture uploads, and failures (an app background or a room that didn't load, your picture
+  that didn't open or didn't fit in the browser's storage, saved scenes that didn't read back or save). Unlike the
+  load reports it goes out from the beta too. A crash in the page shows "Something went wrong" and Reload
+  (`CrashScreen` in `main.tsx`) instead of a blank page, and sends a report at once with the error's message (URLs
+  taken out). Added after the user's report of a blank page after picking a picture of their own in Mac Chrome, which
+  didn't reproduce in headless Chrome (a 12 MP JPEG and an 8000 x 6000 PNG, with and without a room, desktop and
+  phone sizes, the beta build's code on): the next one comes back with its error. **The cause, found 2026-12-21 from
+  the user's screen recording:** a click on the "Your picture" / "Another picture" tile focuses its visually hidden file
+  input, and the browser scrolls the boxes round a focused element to show it, the viewer's outer box too: it was
+  `fixed inset-0 overflow-hidden`, which the user can't scroll but the browser can. With the View window scrolled far
+  down, the input sat ~2,500 px below, so the whole viewer went off the screen the moment the file dialog opened,
+  leaving the empty page (the DOM, the 3D view and the beta tab all still there). Headless runs never showed it: they
+  handed the file to the input without clicking the tile. Fixed by making the outer box `overflow-clip` (a clipped box
+  can't be scrolled at all) and the tile `relative` (its input inside it); checked by clicking the tile (the outer box
+  stays at 0 with the dialog open and after a 48 MP photo is picked) and in a visible Chrome with the real macOS file
+  dialog (black before the fix, the viewer after). Also since 2026-12-21 (#320, after the
+  #165 session measured rooms at 195–413 MB of GPU memory each and found no leak) the viewer also handles the browser
+  taking the 3D view away (`webglcontextlost`: the GPU out of memory, or its process gone, which in Mac Chrome blanks
+  the stage): "The 3D view stopped. The browser may be short of memory." and Reload over the stage, and a report at
+  once as a crash ("WebGL context lost", the JS heap where Chrome gives it, whether a room or her own picture was on).
+  Your picture is decoded straight to its kept size (its size read from the file's header first, then one
+  `createImageBitmap` to 1920 px on the long side, never larger), where it was decoded whole first: a 48 MP phone photo
+  was ~190 MB of pixels at once. Checked 2026-12-21: a 12 MP and a 48 MP JPEG and an 8000 x 6000 PNG kept at
+  1920 x 1440 (0.10, 0.15, 0.29 s), an 800 x 600 one kept as it is; the context lost (WEBGL_lose_context) showed the
+  message and sent "WebGL context lost, heap 94 MB, own picture on".
+- **Costumes** are the choreo viewer's (`3d/costume/` since #176, `live_costumes.json`), built by `src/live/costumeKit.ts`,
+  which LiveStage uses for its rigs too (moved out of LiveStage in the same change): game looks, the face rig, the
+  grafted head of a `+` link, cloth, ASTC where the GPU takes it, textures capped at 512 px on touch screens. One
+  costume kept on a phone, three elsewhere (as the costume picker's preview). A grafted head's body stands at the head's height, as in
+  the choreo viewer (2026-12-20, the user's ask: the same in every viewer; "She stands at the head's height" above):
+  `CostumeKit.bodyScale` into `buildModel`, a performance's solver on `scaleBody(av, s)`, and the model's
+  `restHipsHeight` times s so `retargetMotionClips` lifts or lowers a story motion's hips with the body. Standing
+  motion: Ceras's head on Tsuzuri's outfit 1.296 m (her own 1.308 m, before 1.457 m), Hiromi's on Sayaka's 1.464 m (own
+  1.451 m, before 1.351 m), feet 6 to 9 cm as each body's own; a performance (fes-20260330, 40 s) Hiromi's head 1.161 m
+  against her own 1.146 m.
+  **Anyone's outfit** (2026-12-21, part of #161's remaining work): the Outfit window's "whose" filter (the Motion
+  window's dropdown of members, without All) lists another member's outfits, and picking one puts it on with the chosen
+  member's own head and hair: the choreo viewer's cast editor's Head & hair the other way round (there the outfit
+  stays and the head is picked; here the member is her head, so the page's colour, name plate and face pictures stay
+  hers). The head is the costume her face comes from now (`faceOf` of what she wears, so the hairstyle of the last of
+  her own outfits she wore), and the worn key is `rigKey(outfit, head)`, a link's `c=101a1+301d1`; one of her own
+  outfits is worn whole. Another member's tiles carry that member's badge. Her build stays the outfit owner's, and
+  anything modelled onto the outfit (hats, ornaments) comes with it.
+- **Motions** are the 2522 story motions in `3d/metadata/motions.json` (`mot_00_*` 2090, `mot_01_*` 411,
+  `mot_02_*` 21; 29 have no name there and show their id), most used first, filtered to the ones the story gives
+  her. Each row has a thumbnail, the motion as a loop (2026-12-18, the user's pick over stills): 12 frames a second of
+  it (8 to 36; 8 in all looked laggy) in one strip (`3d/motion_thumbs/`, `scripts/render_motion_thumbs.mjs`), rendered in the viewer on the member whose
+  motion it is (the name's prefix, else Kaho if she uses it, else the first of the cast who does) in the outfit the
+  viewer gives her, from the hips up (a whole body was too small at 48×60 px to read a gesture), following her across
+  the floor (framed round the whole walk, a walker was tiny), the cloth stepped on frame to frame, over white, blink off. The list slides the strip a frame a step over the motion's length, held to 1–4 s; reduced
+  motion shows its first frame. Rendering took about 0.5 s a motion with the store's files on this Mac; live previews
+  were ruled out (a page of 120 rows would fetch about 90 MB of motions). Each character opens on her own
+  `<name>汎用` pose the scripts use most (Kaho 30011 花帆汎用2, 748 lines;
+  Izumi, Ceras, Maika and Aoi have none and get the costume picker's shared `立ち汎用` poses). They play as a script's
+  playType 2 does (`storyMotion.ts`): @a once, then @l on repeat, with the breathing layer at the costume picker's
+  weight (0.5). The standing poses' @a is 0.6-1.3 s (the move into the pose) and their @l 0.3 s (the pose held): the
+  game keeps a held pose alive with the breathing layer (2.47 s) and the blink, so the play bar's clock is @a then
+  one breath (or the @l if longer), and Repeat goes round that. The first version's clock was @a plus one @l: Kaho's
+  costume-picker pose (90171, started in its @l) ran 0.3 s. `storyMotionClock` (storyMotion.ts) pauses the actions and
+  sets their time from the clock each frame, all inside the AnimationMixer.
+- **No props with a story motion**: no game file links a motion to a prop (a script attaches props with its own
+  commands, [キャラ小物直接表示] / [キャラ小物表示], and plays motions separately), so a story motion plays with
+  nothing in her hands. A version that inferred them from how often the scripts held each prop during each motion
+  (`build_motion_items.py`, `motion_items.json`) was removed on 2026-12-18 at the user's decision: only props the
+  game's data names directly are shown (a performance's `items.json`).
+- **The live's stage** (View → Room → "The live's stage", 2026-12-21, #161's remaining work; shown while a performance
+  plays): the live's own venue behind the members dancing it, drawn by the choreo viewer's own code (`LiveVenue`,
+  moved out of LiveStage for it: the stage GLB and its materials, the timelines' lighting, moving lights, screens, timeline
+  props and effects, the venue's own particles, the crowd and its penlights, bloom), stepped at the song's video time
+  (`src/characters/liveSetting.ts`). The members keep the viewer's unshaded look: the timelines' avatar tracks
+  (CharacterLighting) tint them as in the choreo viewer, less the shadow-step values. Phones get the choreo viewer's
+  phone quality (Light: no moving lights, bloom or crowd), computers its Game. It replaces the room (one is freed before
+  the other loads: a room's and a venue's textures are never both held) and the picture waits; the venue is freed whole
+  (`LiveVenue.release`: model, textures, probe cubes, the moving lights' targets, the lighting's textures, screens, crowd,
+  bloom targets, the toon light globals put back) when it's turned off, another live comes on or the performance ends
+  (the room choice then goes back to the picture). Its venue is in the stage's own space, which is the floor's while
+  the dancers stand in the recording's formation from the stage's middle: with it on, everyone dancing does
+  (`Performance.centred`, their stands at the origin), even one dancing alone. Links say `room=live` (the picture while
+  no performance plays). Measured 2026-12-21 (fes-20260330, 3d_stage_39, Kozue dancing Aishii, local store; the probe
+  of `scripts/viewer_room_memory.mjs`): in, lit and batched 0.7 s at phone size and 0.8 s on a desktop window; at phone
+  size (390 x 844 at 3x, Light) it adds 229 MB (GPU 215 MB, textures 207 MB, all but 13 MB plain RGBA from the venue's
+  WebP), on a 2x desktop (Game, bloom) 435 MB (GPU 402 MB, textures 309 MB); 60 frames a second playing in headless
+  Chrome on this Mac either way. Turned off it gives it all back: three cycles on and off end where they began.
+- **Live camera** (View, while a performance of a live with one plays; 2026-12-21): Stream is the broadcast's own camera,
+  as the choreo viewer's On air plays it (`OnAirCamera`, src/live/onAirCamera.ts, moved out of LiveStage for it: the
+  switcher's fixed, virtual and cameraman cameras, its Timeline cuts to the song's camera, its Target shots following a
+  member), Song the song's own timeline camera alone (the lives with `timelineCameras`: fes-20251031, fes-20260330);
+  With×MEETS and three Fes×LIVEs have Stream (camera.json). The song cameras' base points and the Target shots read the
+  bones of whoever dances the parts they track (`Performance.boneAt` away from the playhead), so with the same members
+  dancing they frame as the stream does; a part no one dances is missing to them (the game's missing-member fallback).
+  As with the live's stage, the dancers stand in the formation from the stage's middle. Orbiting is off meanwhile; a
+  shot, an angle, the lens, the fan cam or a view of one's own leaves it, and so does the performance's end. Links
+  say `lc=stream` or `lc=song`.
+- **Lives** (Motion → Lives, then Fes×LIVE or With×MEETS): any live of that kind with a recording (`live_index.json`'s
+  `viewer`, newest first, hers first), then whose part and which song (or a With×MEETS chapter, `src/live/setlist.ts`,
+  the choreo viewer's setlist). Each song has its own slider: on the one playing it scrubs, on another it starts that
+  song from where it's let go. Picking another member while a song plays carries on from the same moment without a
+  pause: the live's motion, lip and helper-bone chunks are shared by every performer of it (one `LiveData` per live in
+  `performance.ts`), so only her avatar and face are new. Until those (and the live's expression and prop tracks, and
+  the models of the props she holds then) are in, she holds the last performer's frame, props and all, and the next
+  performer comes on whole: before 2026-12-17 she danced for about 0.6 s without her own avatar (no hand IK, the wrong
+  ground scale) and then popped (an 18 cm jump of the right hand with a 600 ms avatar fetch). A live's chunks and
+  tracks are let go of (`releaseLive`, downloads aborted) once the stage is on another live or a story motion; a
+  failed `expressions.json` / `items.json` fetch isn't kept (a 404 is: the live has none), so the next performance
+  of the live asks again. A performer with no frame at the playhead (off stage, or not in that song or chapter) isn't
+  drawn, as the game doesn't draw her, with a note; one who isn't there when the song begins dances round where she
+  comes on. `src/characters/performance.ts` poses the shown costume from that member's recording with the choreo
+  viewer's own pieces: the motion, lip and helper-bone chunks, the humanoid solver (`writePose`), the expression track
+  (`expressionRemap` onto another character's face), the game's auto blink and the hand props the stream spawned
+  (items.json, ItemSyncTransform's world-position-and-rotation hold). Placed as LiveStage.stageRoot places her (the
+  spawn's root rotation, the height by the shown body, the ground by the recorded one), less where she stood when the
+  song began. On another character's body her arms take Unity's humanoid hand IK onto the performer's own hand goals
+  (`handIk.ts`, as the Project Sekai stand-ins do): the muscles alone put a narrower body's hands closer together, and
+  hands that met (clasped, on the hips) part. Story motions don't need it: their retargeting lands every member's hands
+  within about 1 cm of the game's own per-character solve (`retargetMotionClips`). The live's `audio.m4a` is the clock
+  (the stage follows `currentTime`; the play bar moves, pauses, loops and speeds it); a browser that won't play sound
+  before a tap counts frames silently and plays from the next tap. While a preset shot is on, the view slides across
+  the floor after her hips; the Face section's expressions wait (her face is the recording's). The play bar's fan cam
+  is the game's own player idol camera on her (`src/live/idolCamera.ts`, `IdolTargetingCamera`, dragged, pinched or
+  wheeled round her as in the choreo viewer), its picture fitted into the part of the stage the panels leave open (a view offset, so a
+  phone's open panel doesn't hide her; refitted as a panel opens or closes, paused too). The game's camera works in
+  the stage's world (`IdolFrontCraneCamera.FollowTarget`, 5.1.0 RVA 0x4425664: `position` = the SmoothDamped head +
+  the player's track `gapVector` + `defaultWorldPositionFromIdol`, which the class constructor sets to
+  `Vector3.forward × 5`; `localRotation` under AudienceRoot's 180° from the head's angles in its own frame,
+  `CalculateDefaultLocalRotation`), so it doesn't turn when she does. Here that world is her stand: the camera runs
+  in the frame of where she was moved and turned to and is carried out with it, so it stays 5 m out along her
+  turned +z (measured 2026-12-17: head to camera (0, 0, 5) m in her frame after moves of up to 7 m and turns of
+  90°; before, a 90° turn put it at her side, and 7 m out it lost her). The focus area and the arena view are the
+  live's stage: her stand's frame plus where the song's start put her (`Performance.stageOffset`: the spawn's root
+  and her first position, as `LiveStage.stageRoot` places her). Off it (hips beyond ±5 m x or ±10 m z, the game's
+  `focusCameraAreaLimit`) the camera waits at the arena view, as the game's does: in KNOT (fes-20231129) Kozue sits
+  out at the side, about 6.7 m from the centre, and the fan cam on her shows the arena view without her. While it's on, the View panel shows no shot or angle; a shot, an angle or the lens leaves it. Links: `live`, `song` (its place in the setlist from 0), `by` (the
+  performer's `cast` letter) and `fan=1`.
+- **Several members on stage** (phases 1 and 2 of the user's ask, 2026-12-18, after Cleista's "On stage" bar, read from
+  its `cast.js` / `cast-ui.js` / `page.js`, and Unity's and Blender's list-plus-selection): under the header, a face per
+  member (her select card's, in a circle; the chosen one ringed in the game's gradient, with × to take her off) and +
+  ("Add member +" while she's alone, the user's wording), which opens the Member window as "Add a member" (Esc, another tab or + again stops). She comes on 0.7 m right of the
+  rightmost member (Cleista: 0.62 m), in her latest live's outfit, her own standing pose, smiling. Tap a member on the
+  stage to choose her (with Move on, dragging one chooses and moves her). Every window, the keys and the ring / lift
+  handle / floor grid act on the chosen one; the page keeps the others' outfit, motion, expression and blink and swaps
+  them in when one is chosen (her motion goes on, not restarted). The stage (`characterStage.ts`) holds an `Actor` per
+  member (her models, what drives her, her stand, shadow, expression and her own motion clock); play / pause, speed,
+  camera, background and controls are shared. **Each member's motion runs on its own clock** (2026-12-19, the user's
+  ask): a motion starts from its beginning when it's picked, whatever the others are at, loops on its own length,
+  and the play bar shows and scrubs the chosen member's (a performance's clock is its song's). With Repeat off each
+  one holds at her end and the stage pauses when all have; play then starts again whoever is at her end. The auto
+  blink runs on each one's clock. At most 3 members on touch screens, 6 elsewhere (Cleista:
+  2 / 4 / 6 by its graphics setting); no height scaling (the game's models are at their own heights). Links carry the
+  group (`w`, `si`, below; 2026-12-18).
+  **Line up, everyone in a shot, lock places** (phase 3, 2026-12-21): View → Where they stand → Line up puts every
+  member in a row across the floor in the bar's order, 0.7 m apart (the spacing a new member comes on at), centred on
+  the stage's middle, all facing the camera's front, each at the height she was lifted to (`lineUpPlaces`,
+  `src/characters/group.ts`); it waits while several dance a live (the live places them). Shot → Everyone (with others
+  on the stage) fits all of them as Full body fits one: each member's full-body box from `shotBox`, joined as the view
+  sees them (`groupBox`: lowest foot to highest head, leftmost edge to rightmost across the view, the camera backed off
+  by how far the nearest stands in front of the middle), the angle from the way they face on the whole, refitted when
+  someone comes on, goes or lines up, and following the middle of their hips while they dance; links say `v=all`.
+  Checked at 1280 x 800 and 390 x 720 with three members (one lifted 0.5 m): every member's body box inside the part of
+  the stage the controls leave open (desktop, window closed: x 306–877 of 1180, y 169–703 of 147–732). Lock places
+  (a checkbox there; links `lk=1`) stops drags, the arrow keys, Q / E, Page Up / Down, the rings and the handles from
+  moving anyone: a click still chooses a member (without turning Move on), the view still turns, the move button over
+  the stage shows a lock and says how to unlock, and Back to centre and Line up wait. Checked: places unchanged to the
+  millimetre after keys and a drag on her, the camera turned by the same drag.
+  **Lives danced by several** (phase 4, 2026-12-21): a song picked in Motion → Lives is danced by everyone on the
+  stage, each her own recorded part where she performed in that live, else a part no one else dances (in the
+  recording's member order; with none left she keeps her story motion), all on the song's one audio and clock (the
+  play bar and a seek move them together). Whose part sets the chosen member's: whoever danced it takes hers, from
+  where the song is (a chip marks the parts others dance). A member who picks a story motion leaves the live alone,
+  standing where she was dancing, turned as she was, while the others dance on; one added mid-song comes on in her
+  own part (or a free one) at the song's clock; the last one out ends it. Each is a `Performance` of her own sharing
+  the live's chunks (releaseLive waits until no member dances it), so members in someone else's costume dance with
+  hand IK as one alone does. With two or more dancing, each stands where her recording puts her on the live's stage,
+  as `LiveStage.stageRoot` places members (the spawn root plus her body position times the recorded body's ground
+  scale; `Performance.centred`): the stage's origin goes on their shared stand, which starts at the stage's middle
+  (or the stand of one already in the formation), so the members keep the broadcast's formation; one dancing alone
+  still dances round her own spot. Checked 2026-12-21 against the choreo viewer itself on fes-20240429's first song
+  with Kaho, Sayaka and Rurino: their hips within 2–7 cm of `LiveStage.positionAt` for the same members at 12, 31.4 and
+  75 s (the body position against the hips bone), the formation 4.3 m wide with Rurino 3.4 m back at 12 s; clocks equal
+  after a seek; Izumi, who isn't in that live, added mid-song took Kozue's part on her own body. Links write a dancing
+  member's `w` motion as `@` and her part's letter (`w=301d1~@d`), and `live` and `song` without `by` when the chosen
+  member doesn't dance it; a link, the scene come back to and a saved scene bring the same parts, places and clock back
+  (checked with a 4-member scene). Which part a member who didn't perform takes is ours (docs/data-not-from-the-dump.md).
+- **Keyboard shortcuts** (added 2026-12-18 at the user's ask, as the choreo viewer has them): ? or the keyboard button
+  among the stage's buttons (not on touch screens) opens the choreo viewer's `ShortcutsDialog` with the character
+  viewer's keys (`SHORTCUTS` in `CharacterViewer.tsx`, its key handler the source of truth, and undo's in
+  `sceneHistory.ts`) and mouse gestures.
+- **Where she stands** (the move button on the stage, as Cleista's viewer has it; View keeps Back to centre and the
+  floor grid, its Move her button and Height slider removed at the user's ask on 2026-12-18; read from its `cast-keys.js` / `cast-pointer.js`
+  on 2026-12-17): the arrow keys step her across the floor as the camera sees it (5 cm, Shift 25 cm) and Q / E turn
+  her (5°, Shift 15°); with Move on, dragging her moves her and dragging the ring at her feet turns her (other drags
+  still turn the view). That works with Move off too wherever her feet are on the screen (added 2026-12-18 at the user's
+  ask; Cleista's viewer, its `stage.js` read that day, does it only with more than one on the stage, but the user
+  expected it alone too): a tap on another member chooses her where a drag on her still turns the view, and a close
+  shot, which she fills, keeps its drags for turning the view. A click on any member (pressed and let go within 8 px,
+  the chosen one too, in any shot) chooses her and turns Move on (2026-12-20, the user's ask); a press on her with
+  Move off moves her only once it has gone 8 px, so a click doesn't nudge her. The ring shows with Move on only (the user's call, the
+  same day: it had shown whenever she could be dragged), so turning her by the ring is Move's; Move also adds the handle
+  and the floor grid, and moves her in any shot. A drag from a low camera runs on a plane tilted up to 30°, so it doesn't fly to the horizon.
+  She can be lifted off the floor, 0–3 m (added 2026-12-18 at the user's ask, to sit her on something or line her up
+  with a background; Cleista's viewer has no height: its `cast.js` `cleanPlace` keeps x, z and yaw only, checked the
+  same day): Page Up / Page Down (5 cm, Shift 25 cm) or, with Move on, the lift handle, a round
+  knob with up and down chevrons on a rod standing on a disc on the floor beside her (the camera's right of her, 0.6 m out, pulled
+  in to stay on a phone's screen, 40 px on screen, and along its rod to stay between 90 px from the top and 120 px from
+  the bottom (or the turning ring's radius above the play bar and tabs, if that's more); a mouse gets an up-and-down cursor over it). At the rod's foot a second knob, four arrows, slides her
+  over the floor as dragging her does (added 2026-12-18 at the user's ask, for when she's hard to grab: a close shot,
+  behind someone; Unity's and Blender's move gizmos have the same, a handle for the floor's plane beside the axis arrows,
+  where Cleista only drags the body); it climbs the rod where the floor is off the bottom of the screen, with the lift
+  knob kept 72 px above it. Round it a turning ring (added 2026-12-20 at the user's ask: lifted onto a staircase with
+  the camera level with her feet, the floor ring went edge-on and couldn't be caught): it faces the camera, so it's
+  always a full circle (96 px across, caught 32–56 px from the knob's middle), and a drag round it turns her by the
+  angle it sweeps on screen round the knob, clockwise on screen turning her clockwise as seen from above. That's the
+  view-facing rotate ring Unity's and Blender's gizmos have and Blender's R, which measures the turn on screen round
+  the pivot (from memory: the docs couldn't be read that day; Cleista, read in its `cast-pointer.js`, only has the
+  floor ring, its camera mostly looking down and its people never lifted). Checked at phone size with her lifted 1 m:
+  a quarter turn round it turned her −90.0° without moving her, and the knob inside still slides her. The 72 px leave
+  room for the ring under the lift knob, and a mouse gets a four-way cursor (on her too, and a flat looped arrow over the ring, the
+  level loop of Lucide's `rotate-3d` icon, the user's pick over Material's "360", as an SVG cursor since CSS has no
+  turning one; added 2026-12-18 at the user's ask). The rod keeps clear of what covers the stage's right
+  (the rail, an open window) and comes in over her where outside the ring would be off the screen. A chevron fades where she can't go on (down at the floor, the
+  user's pick after a day of letting her sink below it; up at 3 m). With Move on the floor shows as a grid of 50 cm
+  squares round her, fading out by 3 m (white lines edged in dark), which stays on the floor when she's lifted; View's "Floor grid while moving her" turns it off (asked for the same
+  day; kept in localStorage `characters:floor-grid`). The ring
+  goes with her feet; her shadow stays on the floor, fainter the higher she is. Links carry it as `at=x,z,yaw`, with a 4th
+  value, her height, when she's lifted.
+- **Cloth** steps with the clock. After a jump (scrub, a new costume or motion) it's reset and run through the
+  motion's 0.6 s before the new time at 60 Hz, so a paused frame shows it hanging as if it had been playing; while
+  the play bar is dragged it only resets, and the run-up waits until the drag has been still 200 ms (as LiveStage's
+  scrub LOD, #167).
+- **Face**: the face rig's own expressions (the game's Japanese labels, the key in words beside them), each shown as
+  a picture of her face rendered from the costume on stage (`CharacterStage.renderFaces`: front on, eyes open, drawn
+  in one go on the stage's canvas when the Face section opens), the auto blink on the motion's clock (so a paused
+  frame doesn't blink), the mouth at rest.
+- **Light presets** (View → Light, 2026-12-21, part of #161's remaining work; `src/characters/lightPresets.ts`): Photo
+  Studio has no light presets (`src/live/photo.ts` is picture shapes and the lens), so they're the lights the game
+  itself puts on the members, through the toon shader's own shadow steps (each material's stored `_1stShadowStep`,
+  `_2ndShadowStep` and their `ShadowFather`s, kept on the material when a preset first touches it, put back when it's
+  lit) and `setToonLighting`, the same globals the story reader and the live viewer set. **Unshaded** stays the
+  default (above). **Story**: the story scene's light (level9 `StoryScene.directionalLight`: white, intensity 1,
+  rotation (0, 0, 0), from the camera's side) with the story scene's ambient probe, as StageCanvas's `STORY_LIGHTING`;
+  (0, 0, 0) is also the scripts' most common `[ライト回転]` (850 of the 2,131 in the compiled scenarios, counted
+  2026-12-21). **Side light**: `[ライト回転]` (0, 90, 0), the commonest side one (41; (0, 270, 0) 35). **Backlit**:
+  (0, 180, 0), the scripts' second most common (229). **Concert**: a venue's `ChLight` (white, intensity 1, world
+  (45, 180, 0), no ambient: `LIVE_LIGHTING`) with the faces as every concert timeline in the dump sets them
+  (`concertFaceShadow`'s values: the face's own step off) and the shading elsewhere. **Room**: the same ChLight, as
+  the live viewer lights members in a With×MEETS room, with the shading on the faces too (a room has no timelines, so
+  nothing takes the face's step away). The viewer's world is the live viewer's (Unity's mirrored in x, she faces +z
+  and the front camera looks back at her), while the story's camera looks along +z at characters facing it, so a
+  story rotation turns 180° about y to light her from the same side (`storyLight`). The light is the toon shaders'
+  global, so the story sets around her (lit through `storyPropLighting` by the same light) follow it, as they follow
+  `[ライト回転]` in the story reader. `[ライト光源色変更]`'s colours are left out: the scripts use it 6 times (a warm
+  (1, 0.926, 0.882) in 104期 Episode 13, a 0.6 grey once). Links say `li=story` (`side`, `back`, `concert`, `room`).
+  Checked 2026-12-21 in the viewer (headless Chrome, Metal, Kaho's live costume 01): each preset puts the materials'
+  own steps back (her costume's `_1stShadowStep` 0.3, her brows' 0.062 / ShadowFather 0.227 / `_2ndShadowStep` 0.5),
+  Unshaded and Concert take them away (all, or the Face slots' only), and the pictures show the side and back light's
+  shadow colour on the side away from the light.
+- **Voice lines** (Face → Voice, 2026-12-21; `src/characters/voiceLines.ts`, `LightVoicePose.tsx`): her story lines
+  with their voices, in the story's order, the Japanese, the reader's English and the part's name, a search over all
+  three, 80 rows at first and More; a tap plays one, another tap stops it, and one line plays at a time (another
+  member chosen stops it). The lines are `public/data/story_lines/<characterId>.json` (`scripts/make_story_lines.py`,
+  shared with Save's "With a line"), which since this change also carry each line's voice: the clip's id less
+  `vo_adv_` and, where the clip holds several lines (`voiceTotalParts` > 1), the line's stretch of it (12 files,
+  5.8 MB, Kaho's 1.09 MB, 331 kB gzipped). Every one of the 32,249 voices the lines name is in the bucket's
+  `story/voice/` except 2 (`vo_adv_10400603_0200_m1043_01@hime`, `vo_adv_10500608_0759_m1041_01@ginko`, not in the
+  bucket either: those lines are listed without a voice and left out of the list); nothing needed uploading. Maika
+  and Aoi aren't in the story, so they have none. Played through Web Audio (fetched, decoded, a buffer source), as
+  the story reader plays its voices. Her mouth moves as story mode moves it (`Tecotec.EmotionHandler.PlayABLip`,
+  docs/story-reader.md "Expressions, blinking, lip-sync"): while the voice is audible, every `LipInterval` (0.125 s)
+  the `LipVowel` shape (`Face_.Mouth_A` for most) is set to a random entry of `LipWeights` (never the same twice
+  running) over her expression's mouth, and it goes back 0.2 s after the last flap; her `Base` LipABData from
+  `3d/emotions/emotion_<name>.json` (Kaho [0, 40, 70]), "audible" being the reader's own gate (the voice's RMS
+  over 0.08, StageCanvas `VOICE_AUDIBLE_LEVEL`). The live costumes' faces have the same blend shapes, so the flap
+  goes on top of the live face rig's expression. While she dances a live the voice plays without the flap (her face
+  is the recording's). Checked 2026-12-21 (390 x 720, headless Chrome): Kaho's list showed 6,609 lines, 80 rows; a
+  tap on the first played it and `Face_.Mouth_A` took 0, 0.4 and 0.7 over 2 s. Left out: the card voices (`gacha/card-voice/`, on the gacha branch; the masterdata has no text
+  for them) and the game's home and system voices (not exported).
+- **Edit pose** (the bone button over the stage, 2026-12-21; `src/characters/poseEdit.ts`): bend her joints by hand
+  on top of what she plays. Dots on her joints (the avatars' humanoid bones: head, neck, upper chest, chest, spine,
+  hips, shoulders, arms, elbows, hands, legs, knees, feet; the avatars map no fingers), the picked one bigger, bent
+  ones in the accent colour; tap or click one, or pick it in the window's list, and three's `TransformControls`
+  rotate gizmo (as Unity's and Blender's) sits on it in its own axes (1.5× on touch screens). The window also has the
+  picked joint's turn about its X, Y and Z as sliders (the gizmo's red, green and blue), Reset joint and Reset pose.
+  While it's open a press on the stage never grabs a member (a dot picks, the rings turn, the rest turns the view)
+  and taps don't hide the controls. A bend is a rotation in the joint's own frame after the motion's: an additive
+  action on her AnimationMixer (`PoseLayer`: one QuaternionKeyframeTrack per bent joint holding the bend, as
+  `makeClipAdditive`'s output holds a delta), so the mixer writes motion × bend and a story motion goes on playing
+  under the bends. A performance is written by the humanoid solver outside the mixer, so the action is stopped before
+  the solver and started after it, which makes the mixer take the solver's pose as the one it bends (an action that
+  starts saves its bones' values: `saveOriginalState`). The gizmo's turn (world) goes onto the joint conjugated by
+  its parent's world rotation, so a mirrored parent stays right. Bends are per member and stay on whatever outfit
+  she wears; undo, saved scenes and links keep them, only the bent joints: `po=hd10,0,-5_ra0,0,45` (a code per joint,
+  degrees, one decimal at most; a `w` member's as its 7th field). Checked 2026-12-21 in the viewer (headless Chrome,
+  Metal, 1280 x 800 and 390 x 720): a 30° gizmo turn about four axes on the right arm, the head, the left knee and the
+  hips left the joint's world rotation within 0.07° of the gizmo's; with a story motion playing, the bent head's
+  rotation was the motion's times the bend within 0.04° at five moments; a performance (fes-20231030, Kaho's part) with
+  `po=hd0,30,0` turned the head 30.00° from the solver's pose and came back to the same rotation (0.03°) after the
+  bend was taken off and put on again; a click 5 px from the left knee's dot picked it; a slider set the arm's X; the
+  link opened with the same four bends.
+- **View**: Full body / Upper body / Face fit a box measured from her bones (feet or the floor to the top of the
+  head or a raised hand; hips up; neck up), in the part of the stage the header, window, rail, play bar and tabs
+  leave open. Angles are relative to the way her shoulders face; ¾ right and Side put the camera to the viewer's
+  right. The lens slider is Photo Studio's (`src/live/photo.ts`). With others on the stage, Everyone fits all of them
+  (above, "Several members on stage"). **Keep her size** (on by default, 2026-12-21,
+  `CharacterStage.setLens`; localStorage `characters:keep-size`): the lens dollies the camera along its line to the
+  view's target so distance × tan(half the field of view) stays, a dolly zoom: she stays the same size and only the
+  perspective changes. On by default because a scroll or pinch already zooms (it moves the camera in and out), so a lens
+  that also zoomed did the same thing twice, and because a shot's fit (frame: distance as 1 / tan) already gave that
+  distance on any refit (a resize, another member), so a zoomed lens jumped back on the next refit. Off, the lens
+  zooms as before. Matching the picture's floor sets the lens without moving the camera, and a long lens can take the
+  camera past the orbit's 30 m (a phone's full shot at 200 mm is 36 m out; up to 80 m, the far plane's 100), so in a
+  room the camera can end up outside its walls. Measured 2026-12-21 (1280 x 800, a still pose): her height on screen
+  484 px at 31 mm, 486 at 85 mm, 477 at 14 mm, 487 at 200 mm, 483 at 35 mm; with it off, 85 mm made her 1173 px.
+- **Save PNG** is `captureStagePng` (the choreo viewer's), see-through when View → Background is **Transparent**
+  (2026-12-20, the user's ask, after a tester asked for transparent screenshots: a background choice, not a Save
+  option; the stage then shows a checkerboard, 10 px squares, instead of its colour; links say `bg=transparent`): each tile drawn over black
+  and over white and the alpha worked out from the difference (the canvas has no alpha, as LiveStage's, because
+  the game's opaque shaders write alpha that isn't coverage).
+- **With a line** (Save, 2026-12-21; #161, the idea from AkaakuHub/llll-view, whose look isn't used): a story line and
+  the speaker's name drawn over the saved (or copied) picture as the game's story shows them, typed or picked from her
+  own lines in the story. Everything is the game's message window, read that day from the 5.1.0 APK's built-in data
+  (`assets/bin/Data/data.unity3d`, resources.assets, with UnityPy and the IL2CPP type trees, as "Game UI scenes"):
+  `StoryLandscape`'s `UI` canvas scales a 1920 x 1080 reference (Scale With Screen Size, Expand); `StoryUIWindow`'s
+  `Message` (across the window, 315 high, 75 up; 52, line spacing -26, centred, bottom aligned over a 65.51 bottom
+  margin) and `Name` (1920 x 140, 15 up; 40, centred) are TextMeshPro in `KleeOne-SemiBold SDF` with **no window art
+  behind them**, white on the `KleeOne-SemiBold SDF_ADV` material (face dilate 0.2, a black outline 0.2, no underlay);
+  their `UITextSetupper`s are ManualSetting, so the prefab's values stand. `StoryUIWindow.SetMessage` (RVA 0x416E9F8)
+  writes the name as `"[" + name + "]"` (its two string literals, read through the .so's relocations into
+  global-metadata.dat). Klee One's face info (the font asset, 32 pt, 4 px padding): line height 1.448 em, ascender 1.16,
+  descender 0.288. Through TextMeshPro's SDF shader the dilate and the outline's inner half cancel, so the white is the
+  glyph itself and the black reaches 0.16 of the field's range outside it; taking the range as 2 × the gradient scale
+  (`UpdateShaderRatios` sizes `_ScaleRatioA` so a sum of 1 reaches the 4 px padding), 1.6 atlas px, 0.05 em (2.6 px at
+  52). Lines break at any wide character and between words, with the game's own `LineBreaking Following / Leading
+  Characters` TextAssets (resources.assets). `src/characters/storyLine.ts` draws it (stroke, then fill); the window
+  sits at the picture's foot, scaled by min(width / 1920, height / 1080), so on a picture that isn't 16:9 it's ours
+  (the game's portrait mode has no message window, `docs/data-not-from-the-dump.md`); the window offers "use 16:9".
+  Checked against 103 Ep10 Part 1's recording (line 20, 720p): the line's baseline and the name's within about 5 px
+  of the game's at that size, the outline's weight alike (a first try at 0.8 atlas px drew it visibly thinner).
+  The font is Klee One SemiBold from the APK (`scripts/export_novel_font.py --cut message`: the dialogue's and speaker
+  names' characters, the novel texts', JIS X 0208 rows 1–47 and ASCII, 3,688 characters, 1.41 MB, loaded only when
+  the option is on), falling back to the novel page's cut (which lacks 617 of the dialogue's 2,121 characters, 帆 and
+  瑠璃乃 among them, so 6,293 of 37,887 lines would mix in another face) and then the system's Japanese face. The
+  message cut is in the bucket since 2026-12-21 (`story/novel/KleeOne-SemiBold-message.woff2`, uploaded with the user's
+  go-ahead). Her lines: `public/data/story_lines/<characterId>.json`
+  (`scripts/make_story_lines.py`, from the scenarios: every dialogue line she speaks alone, in the story's order, with
+  the reader's English where there is one; 12 files, 5.8 MB with the voices ("Voice lines"), Kaho's 6,609 lines 1.09 MB, 331 kB gzipped; Maika and
+  Aoi have none), searchable, in Japanese or English (her English given name with it). The line shows over the stage
+  where the picture will be while Save is open, and as a small picture in the window on a phone (the window covers
+  the stage's foot, where the line goes).
+- **Turnaround** (Save, 2026-12-21; `src/characters/turnaround.ts`, `CharacterStage.renderTurnaround`): the chosen
+  member from the front, ¾ (45°), the side, ¾ behind and the back, side by side on white (see-through with Background →
+  Transparent), each view level, full body, from one distance so she's the same size in all five, through a 100 mm
+  lens (our choice: near flat, as sheets are drawn; the game has no such view). The others on the stage, the picture
+  and the room are left out; her pose is the stage's at that moment. Each view is drawn over black and over white
+  (unmatte, as see-through PNGs), the rows she fills in any view kept and each view's own columns, 5% margin, 7% gaps.
+  Size 1× / 2× / 4× sets her height: 720 / 1440 / 2880 px (2×: a 3,399 x 1,548 sheet, 2.2 MB).
+- **Video** (Save, 2026-12-21; `src/characters/recordClip.ts`): Her motion (a story motion's loop: from the end of its
+  @a for one @l or breath, the part Repeat goes round, so it loops seamlessly) or, during a performance, The song (5, 10
+  or 20 s from the playhead, with its sound); or A turn (the camera once round her in 6 s about the floor's up through
+  her hips, her motion going on if the stage plays). MP4 goes through the choreo viewer's offline export
+  (`exportLiveVideo`, whose stage type is now `VideoExportStage`: the character stage's `beginClip` / `clipFrame` /
+  `endClip` stand in, posing each frame and stepping the cloth by 1/30 s, with the live's audio decoded and muxed as
+  there) at 30 fps H.264, its short side 1080 px (long side at most 1920), the bitrate the export's High or less to
+  stay under its Discord 20 MB. GIF is encoded here with gifenc (MIT, 1.0.3; a palette per frame, no dither) at 20 fps,
+  short side 360 px. Both are of the picture's shape and drawn as Save draws (no ring, handles or grid); a see-through
+  background records the stage's plain colour. The stage is paused meanwhile (the live's audio with it) and its
+  clocks, camera and cloth put back after. Measured 2026-12-21 in headless Chrome on this Mac (Kaho's 花帆汎用2, 1280 x
+  800): the loop 2.47 s, 74 frames, 1728 x 1080, 3.6 MB in 0.6 s; the turn 6 s, 8.5 MB MP4 in 0.9 s and 8.9 MB GIF
+  (576 x 360, 120 frames) in 4.5 s; fes-20231129's second song from 30 s, 5 s with AAC (-17.7 dB mean), 7.3 MB; at
+  phone size (390 x 844) the same as 888 x 1920 MP4s and 296 x 640 GIFs.
+- **Links**: `?c=<costume code>[+<head code>]&m=<motion without mot_>&i=0&x=<expression>&bg=<number or none>`, kept
+  in the address bar; Copy link adds `t`/`p` (paused there), `s`, `r=0`, `b=0` and the view: `v`/`a` (the shot and
+  angle, fitted again to the screen that opens the link, so a desktop's Full body is a phone's too), or `cam`
+  (target, camera, fov) once the view was moved by hand. With others on the stage each has a `w=c~m~x~at~flags~t` (her
+  costume, motion, expression and place; flags `i` for i=0 and `b` for b=0; `t` her own clock, written with `p=1` as
+  `t` is), in the order of the bar of faces, and `si`
+  says where the chosen member, whom the other parameters are about, comes among them; the address bar keeps them too.
+  Old links (one member) read as before. A member dancing the link's live has `@` and her part's letter for her `w`
+  motion (since 2026-12-21: before, a link with `live` dropped every `w`); `live` and `song` without `by` say the
+  others dance it and the chosen member doesn't; `lk=1` locks places; `v=all` is the Everyone shot.
+  `src/characters/link.ts`.
+- **Coming back, and saved scenes** (2026-12-18, the user's idea; with the group links, on one format): a scene is a
+  full link's query string. The page keeps it in the browser (`localStorage` `characters:last`) whenever it's hidden
+  or left (`visibilitychange`, `pagehide`: a phone may close a hidden tab), and `characters.html` opened with no link
+  comes back to it (a link, or the front page's `who=`, opens what it names). Save → Scenes: Save scene keeps it under
+  who's on the stage (`梢・花帆`), with a 160 x 120 picture of what the controls leave open (`CharacterStage.thumbnail`,
+  drawn as Save draws, no ring or handles), up to 40 (`characters:scenes`); rename, delete, and a tap opens one as its
+  link. New scene starts over with Kaho alone and forgets the scene left (saved ones stay). Cleista's viewer keeps its
+  settings and "Saved views" (the camera and lens only) in the browser but not who's on the stage, read in its
+  `page.js` the same day. `src/characters/scenes.ts`. `open=outfit` (any window's id) opens the page on that window and
+  is taken out of the address bar (the front page's "All her outfits").
+- **Favourites and looks** (2026-12-21, #161): a star on the outfit, motion, background and room tiles (over a tile's
+  top left corner, shown with a mouse on hover or once starred, always on a touch screen; a motion row's at its end),
+  in the game's accent `#73a1ff` rather than gold (amber is the site's warning colour, docs/ui.md). The Outfit and
+  Motion windows get a Favourites filter beside "whose" (the starred ones, anyone's, newest first: another member's
+  outfit goes on with her head as above), and View shows the starred backgrounds and rooms together over Room. A
+  **look** is one member's outfit (with a grafted head), expression and story motion: Save look in the Outfit window
+  keeps what the chosen member has on, and a tap on its tile puts it on her again (leaving a performance; the motion
+  carries on where it's the same). Both live in localStorage next to the saved scenes (`src/characters/favourites.ts`):
+  `characters:favourites` holds ids only (about 30 bytes each, at most 200 of a kind), `characters:looks` up to 30
+  looks of about 150 bytes, with no picture (a look's tile is the outfit's own thumbnail, `live/costume-thumb/`, and
+  the member's badge), where a saved scene with its picture is about 10 KB. Measured 2026-12-21 after a check run: one
+  starred outfit, motion, background and room took 108 bytes, one look 174.
+- **Undo and redo** (2026-12-21, #161): Ctrl/⌘+Z and Shift+Ctrl/⌘+Z (Ctrl+Y too), or the two round buttons that show
+  once there's something to undo (in the top row with a mouse; under it on a touch screen, where the row is full).
+  Based on the link, not on operations (`src/characters/sceneHistory.ts`): a state is the link's description of the
+  stage (`LinkState`: each member's outfit, motion, expression, blink and place, background, room, floor, a
+  performance) with the stage's id for each member; the page takes one when the stage has been the same for a 350 ms
+  tick with nothing held down (a drag or a slider is one step) and her costume isn't loading, and undo puts an earlier
+  one back where it differs: members it lacks come back on (a new stage id, which every state then takes), members
+  it hasn't go off, each one's outfit, motion, face and place are set where they differ (a motion that's the same goes
+  on playing), and the chosen member is the one chosen when that state was last on. Not part of a state: the clock,
+  speed and repeat, the view (it moves on every drag) and which member is chosen (choosing isn't an edit). Up to 100
+  states, for the visit only (a reload or a saved scene starts a new list). Checked 2026-12-21 in headless Chrome at
+  1280 x 800 and 390 x 720: an outfit, a grafted outfit and a look undone and redone, a member removed and put back (in
+  her outfit, at 0.7 m), her add undone and redone, a 1.5 m move by the arrow keys undone to her place before.
+- Units and full names come from the masterdata (`units.tsv`, `unitcharacters.tsv`, `characters.tsv`) in
+  `src/characters/cast.ts`.

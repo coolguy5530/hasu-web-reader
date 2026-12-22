@@ -17,6 +17,15 @@ Other sessions have these. Check before starting something that overlaps.
 
 ## Choreo viewer (`live.html`)
 
+- **Exports and screenshots leave out the cover still** (#400) (2026-12-22, from #399's review): a cover is a DOM image over
+  the canvas, so MP4 export, screenshots and Photo Studio save the 3D stage under it (the 13 audio-only streams, and
+  since #399 the On air view of any stream with covers). Draw the active cover into the captured frame.
+- **MRS With×MEETS whiteboards and TVs are blank** (#394) (2026-12-22, from wm-20241228 against its archive video):
+  the broadcast's board shows a drawing (カラオケハスノソラ), the viewer's is blank. `mrs_export.py` reads no picture
+  command, so none of the 62 MRS streams with props names one (`props.json` `images`; ALST: 30 of 79). Check the
+  game's code and the `.iarc` tags for an MRS-era equivalent of `AlstTvScreenReceiver` first; then
+  `withmeets_tv_images.py` rebuilds the pictures from the video as for ALST. Timing picked from the video instead
+  would be a new "picked by the archive" case **(ask)**.
 - **Cry eyes** (#324) (2026-12-20, found checking #125): the game turns a member's cry eyes on from the stream
   (`ExpressionReceiver.cryEyeDataProp`, ALST RPC 2; `docs/alst-live-stream.md`): the highlight shader's `_CryTexture`
   and `_Cry_*` jitter (`docs/story-reader.md`, "Tears"). The viewer doesn't read RPC 2; check first whether any
@@ -58,10 +67,11 @@ Other sessions have these. Check before starting something that overlaps.
   fixed by `READING_FIXES`, 3 by kana fixes: デュ, a split りゃ, っ before a pause): On your mark's いこう/いく, which the
   wiki romanizes yukou/yuku (which is sung?); 〇 and ✕ with no reading (Pleasure Feather, WAWO!); the wiki's own slips
   (Retrofuture's 讃頌, Sparkly Spot's shifted romaji lines); and long vowels and っ that make no audible difference.
-  The 82 lines where `lip/` overrules ZuraMaru's video (the QC pages' "lip/ over video"; listed in #139). The 20
+  The 82 lines where `lip/` overrules ZuraMaru's video (the QC pages' "lip/ over video"; listed in #139). The 26
   performances no lineup-matched video covers stay `lip/`-only: the 2023 lives' songs ZuraMaru only has as 104th
-  versions (KNOT, Identity, Do! Do! Do!, Trick & Cute and others), Yup! Yup! Yup! and Legato (no video),
-  Runway (a solo) and the 105th Natsumeki Pain (only ZuraMaru's 104th video, used for timing).
+  versions (KNOT, Identity, Do! Do! Do!, Trick & Cute and others; since 2026-12-22 the 103期's three Dream Believers
+  and three On your mark, #396), Yup! Yup! Yup! and Legato (no video), Runway (a solo) and the 105th Natsumeki Pain
+  (only ZuraMaru's 104th video, used for timing).
 
 - **Stage 30's screen movies from the broadcast** (#141) (2026-12-16; `docs/live-viewer.md`, "Venue screens"). In the beta
   lane since 2026-12-20 (the user's call; the site shows them off): the circle and stairs for the exhibition's KEY of Like,
@@ -85,13 +95,6 @@ Other sessions have these. Check before starting something that overlaps.
 - **はじまりの羽音's lasers** (#146) (竜胆祭, `fes-20251031`, around 5925–5941 s): the user doesn't remember them
   being that intense (2026-12-14). Crowded moments looked washed out partly because the viewer had no
   crowd; compare again with `scripts/compare_archive.py` now that #7 adds it.
-- **With×MEETS subtitles: the check on 46 more streams, and the 61 MRS streams** (#312) (2026-12-20, after #311;
-  `docs/live-viewer.md`, "Flash also invents dialogue over speech"). The `check` stage flagged 79 chunks in 47 ALST
-  streams; only wm-20251218 is rerun and uploaded. The 61 MRS With×MEETS (2023-11 to 2025-05-19) have no subtitles: 23
-  are transcribed (`.inspect-tmp/withmeets-subs/mrs-done.txt`), the other 38 stopped when the Gemini key's prepaid credit
-  ran out (402). Needs about $9 of credit **(ask)**, one translation run from a terminal, then the `subs.json` that changed
-  uploaded. The audit's scores date from SenseVoice hearing only a long run's first 15 s (fixed in #311; real chunks
-  score the same or higher since).
 - **Back spots' floor pools too strong at the stage front (check)** (#142) (2026-12-15/16): in アイシイ's wide shot (1476.3–1480.2 s)
   the viewer floods the flowerbed foam and the front of the stage with spots 24–27's pools, where the archive's pool fades out
   over the flowerbed. Spots 24–27 stand on the back riser (y 0.3 m, z −6.9 m) and point horizontally at the audience
@@ -285,6 +288,49 @@ Other sessions have these. Check before starting something that overlaps.
     starts settled (`cloth.reset()`, as after a seek), so a still would want ~0.5 s of cloth run first; Reset / Before
     would leave the cast alone.
 
+## Character viewer (`characters.html`)
+
+- **What's left after v1** (#161) (v1 2026-12-16, redone 2026-12-17 in the game's look: one character, outfit, story
+  motions with a play bar, expressions with face pictures, story backgrounds, shot / angle / lens, Save PNG with a
+  see-through option, Copy link; `docs/live-viewer.md`, "Character viewer"). Several members on stage: phases 1–2
+  built 2026-12-18 (faces bar, add / choose / remove, each her own outfit, motion, face and place); phase 3: links that
+  carry the group, coming back to the scene left and saved scenes built 2026-12-18, each member on her own clock
+  2026-12-19; line up, Everyone shot, lock places and lives danced by several (each her own part in the recording's
+  formation, one audio) built 2026-12-21; a member who didn't perform in the live takes the first free part (the
+  user's pick, 2026-12-21). Built 2026-12-21 too: members in each other's outfits (the Outfit window's "whose" filter),
+  favourites and saved looks, undo / redo of the stage's states (not of the view), Save PNG with a line, a turnaround
+  sheet, MP4 / GIF clips (a loop, a song stretch, a full turn), Keep her size for the lens; light presets (the game's
+  story, concert and room lights), voice lines (her story lines, with the story's mouth flap) and Edit pose (an
+  additive action on her mixer, TransformControls) on `agents/p2-161-pose`. Not built yet: framing to the picture's
+  shape in Save. Left out of the voices: the card voices (`gacha/card-voice/`, on the gacha branch, no text in the
+  masterdata) and the home and system voices (not exported); a voice line plays without the mouth flap while she
+  dances a live. Edit pose has no fingers (the avatars map none) and, on a performance, the recorded helper bones
+  don't follow a bend. #151
+  (Photo Studio) shares the shot and angle ideas: whichever comes next should reuse `CharacterStage.frame`'s box.
+- **Any motion on anyone, what's left** (#161; built 2026-12-17: story motions (no props: none is linked to a motion), Fes×LIVE / With×MEETS
+  performances on any body with hand IK, moving and turning her; Fes×LIVE / With×MEETS tabs, a slider per song, a
+  seamless switch of performer and the fan cam on 2026-12-17). The live's own stage behind a performance and its
+  cameras (Stream: the broadcast's switcher; Song: the song's timeline camera) as a view were built on 2026-12-21
+  (`agents/p2-161-stages`, docs/live-viewer.md "The live's stage", "Live camera"). Left: the venues' textures are
+  WebP, decoded to plain RGBA on the GPU (no ASTC or smaller set for venues in the choreo viewer either), which is most
+  of what the live's stage costs on a phone; a venue export with the game's ASTC textures (as the costumes have) would
+  cut it. Props inferred for story motions from the scripts were removed on 2026-12-18 (the user's decision: only
+  props the game's data names directly).
+- **With×MEETS rooms through LiveVenue** (#386, 2026-12-21, from PR #172's review): `room.ts` `loadRoom` copies
+  LiveVenue.prepareVenue's material rules; load rooms through `makeVenue` with the still parts, as concert stages do.
+- **One outfit's GLB shared by members wearing it** (#387, 2026-12-21, from PR #172's review): models are cached per
+  member, so two in the same outfit hold two copies of its textures.
+- **More 3D sets for the character viewer** (#161, after the With×MEETS rooms, 2026-12-18): the story's sets are in
+  (77, 2026-12-20, `docs/live-viewer.md` "Rooms"), 152 since 2026-12-21 (with the open-floor search, seen from 270°);
+  9 are left out for want of a room round her or for being pieces (222, 295, 123, retried 2026-12-21; 156, 117, 118,
+  260, 232, 234). 31 (八重咲ステージ_with用) and the 17 concert stages are rooms since 2026-12-21 (still venues through
+  `LiveVenue`, `agents/p2-161-stages`). Their tiles' thumbnails (18 new and 152's, rendered locally into
+  `.inspect-tmp/stages/room_thumbs/` of that worktree) wait for the user's go-ahead to go to `3d/room_thumbs/`.
+- **Front-page entry** (#161, 2026-12-18): the Members row after Story (`src/home/members.tsx`, docs/ui.md "Front
+  page"), each select card opening the viewer on her (`?who=<letter>`); it replaced the footer's "The cast in 3D"
+  link. On `agents/p2-161` with the viewer, so it reaches `main` with it. Her name under the card opens a menu of her
+  outfits since 2026-12-21 (`src/home/memberOutfits.tsx`). Not done: opening her in a particular motion from there.
+
 ## Story reader (`index.html`)
 
 - **Top mip levels upload during the opening** (#385) (2026-12-21; docs/story-reader.md "What ASTC costs the CPU"): with
@@ -367,7 +413,9 @@ Other sessions have these. Check before starting something that overlaps.
   - Edge-mode collision is MagicaCloth's since #116 (2026-12-17, at the game's 50 Hz): Ceras seated 0.24 cm. Kaho
     `3027103108` seated isn't re-captured at 50 Hz yet; Sayaka `3001103209`'s hair is 0.4 cm off in the action (0.2 at
     90 Hz). MagicaCloth 2.18.5 clears a particle's collision normal only on a reset (`SimulationManagerNormal`, read 2026-12-17);
-    ours clears it each step: no measurable difference on the five captures.
+    ours clears it each step: no measurable difference on the five captures. Sayaka `3001103209` seated, captured
+    2026-12-22 at 50 Hz (`mot_00_20940`, `mot_00_20911`): skirt 0.63 cm off Unity, and its raised front panel is the
+    game's too (`docs/live-viewer.md`, motion oracle results).
   - The first ~5 frames after a reset: a few cm off, up to 8 cm at one skirt hem (frame 15 of the seated
     captures), before it settles.
   - Custom skinning is ported for bone cloth only; two vertex-cloth (MeshCloth) skirts have it on too.

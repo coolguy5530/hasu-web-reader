@@ -75,6 +75,7 @@ Counts and sizes as of 2026-12-15 (about 593 GB in total, almost all of it `arch
 | `sound/effects/` | 172 | < 0.1 GB | yes |
 | `bgm/` | 58 | 0.1 GB (51 Opus at 96 kbps since 2026-12-17, #196; 0.2 GB before) | yes |
 | `assets/charaicon/` | 11 | < 0.1 GB | yes |
+| `assets/official/` | 3 (2026-12-19) | < 0.1 GB | yes |
 | `live/` | 22,690 | 28.5 GB | yes |
 | `pjsk/` | 946 | 0.2 GB | yes |
 | `gacha/` (since 2026-12-18; the card pages' folders since 2026-12-19) | 15,692 | 3.3 GB | yes |
@@ -117,6 +118,13 @@ beta lane's branch, and the beta's gacha got 403s until both were added back (00
                                   _astc_mip0, _astc_lo256, _astc_top256: export_astc.py) except for the
                                   4 sets with the venues' lightbake shaders
   motions/mot_00_NNNNN.glb        2,533 body animations (scripts/export_motions.py)
+  motion_thumbs/<motionId>.webp   the character viewer's motion thumbnails (2026-12-18): 12 frames a second of the
+                                  motion (8 to 36) in one strip of 96×120 frames, rendered in the viewer
+                                  (scripts/render_motion_thumbs.mjs), about 47 KB each, 2,522 files, 109 MB; index.json
+                                  gives each one's [length (s), frames], which the list plays its loop with
+  room_thumbs/<roomId>.webp       the character viewer's Room tiles (2026-12-20): each 3D room (03 for a With×MEETS
+                                  room, 139_courtyard for a story set) from the front without the member, cropped to the
+                                  room, 256 x 144 (scripts/render_room_thumbs.mjs), about 6 KB each, 93 files
   tears/3d_tears_<charId>/        11 tears prefabs ([涙生成], scripts/export_tears.py): <id>.glb (meshes, rig,
                                   toon materials), <id>.json (Animator controller, clips, particle systems),
                                   particle textures (.png)
@@ -126,6 +134,7 @@ beta lane's branch, and the beta's gacha got 403s until both were added back (00
 story/
   voice/vo_adv_<scriptId>_<seq4>_m<charId>_01[@<name>].webm   36,250 voice clips (Opus)
   backgrounds/story_bg_image_NNN.webp                         2D backgrounds (000 = none)
+  backgrounds/thumbs/story_bg_image_NNN.webp                  256 x 144 picker tiles (scripts/make_background_thumbs.py)
   backgrounds/astc/story_bg_image_NNN.ktx2                    the same, the game's ASTC 6x6 blocks (export_backgrounds.py;
                                                               471, stored gzip-encoded like a live's chunks), loaded where
                                                               WebGL has ASTC and the connection isn't slow; a folder of
@@ -147,6 +156,7 @@ story/
 sound/effects/se_adv_<name>_NNNN.webm      SEs
 bgm/bgm_adv_<mood>_NNNN.webm (+ older .mp3)  BGM; song BGMs are bgm_adv_<id>@<song>.webm
 assets/charaicon/charamini_icon_face_sd_<charId>_01.webp      speaker icons
+assets/official/member_<n>_face.webp  the official site's member close-ups (front page Members row: the 106th term)
 ```
 
 Id formats (script ids `TTTEEEPP`, character ids, costume ids `3d_costume_1001<charId><variant>`)
@@ -197,9 +207,15 @@ live/
     subs.json (machine-made Japanese + English subtitles, withmeets_subs.py; named by index.json subs):
       the With×MEETS, and fes-20260330 (Bloom Garden Party, since 2026-12-15)
     karaoke.json (Fes×LIVE song lyrics timed per mora, karaoke_align.py; named by index.json karaoke):
-      all 20 Fes×LIVEs since 2026-12-16 (91 songs, about 7.7 MB raw)
+      all 20 Fes×LIVEs since 2026-12-16 (97 songs since 2026-12-22, about 8.2 MB raw)
   ui/symbol/icon_charasymbol_<id>.webp  the 11 members' 80×80 symbol icons (export_live_charasymbols.py,
       from the game's charasymbol bundle): the lyrics' singer marks and every member badge (`MemberBadge`)
+  ui/chara/                the character viewer's game sprites (export_character_ui.py, 32 files, about 490 KB): the
+                           member select cards image_chara_face_<id><term>.webp (the 105th term's 050 for 13, and
+                           since 2026-12-17 the 102nd term's 040, which the viewer shows; their 050s stay unused),
+                           the name plates learning_member_name_<id>.webp (11) and the unit logos
+                           image_unit_logo_<unit>.webp (4), and DOLLCHESTRA's white logo from the gacha banners,
+                           image_gacha_unit_logo_102.webp (the front page's Members row, 2026-12-18)
   costume/<costumeId>/     the second costume export (export_live_costume.py), unused since #121: the
                            viewer loads 3d/costume/; to be deleted (docs/followups.md)
   costume-thumb/<costumeId>.webp the cast editor's costume pictures, 300×400, rendered by the viewer
