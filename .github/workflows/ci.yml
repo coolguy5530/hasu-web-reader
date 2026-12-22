@@ -39,7 +39,18 @@ jobs:
         run: node --experimental-strip-types --input-type=module -e "await import('./src/live/dmx.ts'); await import('./src/live/particles.ts')"
 
       - name: Karaoke timing tests
-        run: node --experimental-strip-types --test src/live/karaoke.test.mjs
+        run: node --experimental-strip-types --test src/live/karaoke.test.mjs src/live/karaokeFix.test.mjs
+      - name: Asset link tests (the CDN's prefix signatures)
+        run: node --experimental-strip-types --test src/assetSigning.test.mjs
+
+      - name: Story motion restoration
+        run: |
+          npx esbuild scripts/check_story_motion.ts --bundle --platform=node --format=esm --define:import.meta.env='{}' --define:__BETA__=false --outfile=.inspect-tmp/check_story_motion.mjs
+          node .inspect-tmp/check_story_motion.mjs
+
+      # viewers' fixes: the script applies them as the viewer previews them (shared cases); stdlib only, no uv needed
+      - name: Karaoke fix script tests
+        run: python3 -I scripts/test_karaoke_fixes.py
 
       # no GPU to re-render them: fails when a change touches what a checked thumbnail is drawn from (#148)
       - name: Costume thumbnails

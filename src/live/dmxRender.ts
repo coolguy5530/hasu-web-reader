@@ -1150,12 +1150,18 @@ export class DmxRenderer {
         for (const c of o.children) if (c.userData.pid === undefined) ignored.add(c); // primitives of a multi-material mesh
       }
     });
+    // the heads' bodies under their pan / tilt transforms (RS_Fixture2504) move with the cues, and the receivers'
+    // depth is drawn again only when the view changes: drawn with the occluders (every frame) instead, so pools,
+    // flares and VLBs never meet a body where it was. Pools then don't land on a moving head's own body.
+    const turning = new Set<THREE.Object3D>();
+    for (const b of this.bound) for (const t of [b.pan?.node, b.tilt?.node]) if (t) turning.add(t);
+    const moves = (o: THREE.Object3D) => { for (let x: THREE.Object3D | null = o; x; x = x.parent) if (turning.has(x)) return true; return false; };
     venue.traverse((o) => {
       const m = o as THREE.Mesh;
       if (!m.isMesh || o.layers.isEnabled(DMX_LAYER)) return;
       const mats = Array.isArray(m.material) ? m.material : [m.material];
       if (mats.some((x) => x.transparent || !x.visible)) return;
-      if (ignored.has(o)) {
+      if (ignored.has(o) || moves(o)) {
         o.layers.enable(OCCLUDER_LAYER); // no pools on it, but it's in the camera's depth
         return;
       }
@@ -1925,6 +1931,7 @@ export class DmxRenderer {
   private alphaTested(src: THREE.Material): boolean {
     const sm = src as THREE.ShaderMaterial;
     if (sm.isShaderMaterial && sm.userData.lightbake) return (sm.uniforms.uAlphaTest?.value ?? 0) > 0;
+    if (sm.isShaderMaterial && sm.userData.venueUnlit) return (sm.uniforms.uCutoff?.value ?? 0) > 0;
     return (src.alphaTest ?? 0) > 0;
   }
 
@@ -1947,6 +1954,10 @@ export class DmxRenderer {
           map.needsUpdate = true;
         }
       }
+    } else if (sm.isShaderMaterial && sm.userData.venueUnlit) {
+      // stageLighting.ts cutout material: base texture on uv0, discarded below uCutoff
+      alphaTest = sm.uniforms.uCutoff?.value ?? 0;
+      if (alphaTest > 0) map = (sm.uniforms.uBase?.value as THREE.Texture | null) ?? null;
     } else {
       const b = src as THREE.MeshBasicMaterial;
       alphaTest = b.alphaTest ?? 0;

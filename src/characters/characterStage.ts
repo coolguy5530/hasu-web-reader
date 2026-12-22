@@ -2087,12 +2087,9 @@ export class CharacterStage {
         const model = built.model;
         // the scaled body (a head that didn't graft leaves it as it was): a performance's solver poses it, its
         // humanScale lifting the hips to match (scaleBody), and a story motion's hips go up or down with it, as
-        // retargetMotionClips scales them by the rest hips' height, which the hips bone's own scale doesn't move
+        // retargetMotionClips scales them by the rest hips' height, which scaleGraftedBody measured again on the
+        // scaled body (its hips' rest position scaled with it)
         const av = built.bodyScale !== 1 ? scaleBody(outfitAv, built.bodyScale) : outfitAv;
-        if (built.bodyScale !== 1) {
-          const hips = restHipsHeight(model);
-          if (hips) model.userData.restHipsHeight = hips * built.bodyScale;
-        }
         model.traverse((o) => {
           if (!(o as THREE.Mesh).isMesh) return;
           o.frustumCulled = false; // skinned bounds don't follow the motion

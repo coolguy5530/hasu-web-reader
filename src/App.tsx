@@ -148,6 +148,15 @@ const LINE_START_TIMEOUT_MS = 2000;
 // in for this long, then holds until it's ready (a cached line's gate settles well within it)
 const VOICE_HOLD_MS = 150;
 
+// the stage subtitles' languages, picked in the drawer, the full-screen settings and the panel under the progress bar
+const SUBTITLE_LANGUAGE_OPTIONS = (
+  <>
+    <option value="both">English + 日本語</option>
+    <option value="en">English</option>
+    <option value="jp">日本語</option>
+  </>
+);
+
 export default function App() {
   const [catalog, setCatalog] = useState<EpisodeSummary[]>([]);
   const library = useReaderLibrary();
@@ -254,7 +263,7 @@ export default function App() {
   const [settings, setSettings] = useState<ReaderSettings>({
     primaryTranslationId: DEFAULT_TRANSLATION_ORDER[0],
     showSubtitles: true,
-    showSecondaryLanguage: true,
+    subtitleLanguages: "both",
     subtitleLayout: "side-by-side",
     textSpeed: 3,
     enable3DStage: true,
@@ -262,7 +271,6 @@ export default function App() {
     cameraMode: "adv",
     autoPlayDelaySec: 0.8,
     showFurigana: true,
-    hidePrimaryWhenTranslated: false,
     prefetchMode: "next5",
     pauseWhenHidden: true,
     removeRoundedCorners: false,
@@ -571,10 +579,15 @@ export default function App() {
     );
   }, [currentTurn, settings.primaryTranslationId]);
 
+  // the line has typed out once the languages on show have (a novel line's Japanese is on its page, always shown)
   const targetCharCount = useMemo(() => {
     if (!currentTurn) return 0;
-    return Math.max(activeTranslation.text.length, currentTurn.textJp.length);
-  }, [currentTurn, activeTranslation]);
+    const novel = currentTurn.type === "novel";
+    return Math.max(
+      settings.subtitleLanguages !== "jp" ? activeTranslation.text.length : 0,
+      settings.subtitleLanguages !== "en" || novel ? currentTurn.textJp.length : 0
+    );
+  }, [currentTurn, activeTranslation, settings.subtitleLanguages]);
 
   const isTypewriterDone = revealedChars >= targetCharCount;
 
@@ -628,12 +641,19 @@ export default function App() {
   // under the message window, docs/story-reader.md)
   const [movieShown, setMovieShown] = useState(false);
   const openingSkipRef = useRef<(() => void) | null>(null);
+  // A part's closing (its last novel text's postEvents: the page cleared, the BGM stopped, the fade to black), which the
+  // game runs after that text's tap: Next on the last line plays it (StageCanvas sets closingRef once the line starts,
+  // and says when it has played it)
+  const closingRef = useRef<(() => void) | null>(null);
+  const [closingPlayed, setClosingPlayed] = useState(false);
   // the line whose voice (or reading timer) has started, which tells the stage to start its motions and timed events
   const lineStartSignalRef = useRef<LineStart>({ turn: null, onStart: null });
   // the line came on by auto mode, not a tap (the stage seeks a cut-short line's motions only on a tap, as the game's)
   const autoAdvanceRef = useRef(false);
   const storyFadeRef = useRef<HTMLDivElement>(null);
   const stageReady = !settings.enable3DStage || (currentTurn !== null && stageReadyTurn === currentTurn);
+  // the last line's closing is still to play (the 3D stage plays it)
+  const closingAhead = settings.enable3DStage && Boolean(currentTurn?.postEvents?.length) && !closingPlayed;
   // Tiered Priority Preloader driven by compile-time scenario.assetManifest:
   // Tier 1: Episode cast costumes (.glb + toon shaders + expressions), 2D backgrounds (.webp), 3D props (.glb)
   // Tier 2: Immediate sliding lookahead window (N..N+8) for 3D motion clips (mot_*.glb), voices, BGM & SE
@@ -651,7 +671,7 @@ export default function App() {
       setPreloadProgress,
       (url) => AudioMixer.prefetchBgm(url),
       !stageIn,
-      (url) => AudioMixer.prefetchClip(url)
+      (url, buffered) => AudioMixer.prefetchClip(url, buffered)
     );
   }, [scenario, currentTurnIndex, settings.prefetchMode, settings.enable3DStage, stageIn]);
   const playOpening =
@@ -718,6 +738,7 @@ export default function App() {
       navKindRef.current = "advance";
       setCurrentTurnIndex((i) => Math.min(i + 1, scenario.turns.length - 1));
     } else {
+      closingRef.current?.();
       setAutoPlay(false);
     }
   }, [scenario, currentTurnIndex, stageReady, openingPlaying]);
@@ -769,17 +790,27 @@ export default function App() {
   );
 
   /** The line's BGM and ambience beds, as its snapshot has them. */
-  const syncTurnAudio = useCallback((turn: DialogueTurn, kind: string) => {
+  const syncTurnAudio = useCallback((turn: DialogueTurn, kind: string, prev?: DialogueTurn) => {
     const snap = turn.stateBefore;
     // reading on, a volume fade still running from the line before runs on; a jump lands on the line's levels
     const readingOn = kind === "advance";
-    AudioMixer.syncBgm(
-      snap.audio.bgmUrl,
-      snap.audio.bgmVolume,
-      snap.audio.bgmLoop ?? null,
-      snap.audio.bgmFallbackUrl ?? null,
-      readingOn
-    );
+    // (reading in order, a [BGM停止] with the line's message fades the music out with it, scheduled at offset 0)
+    const openingStop =
+      readingOn && !snap.audio.bgmUrl && turn.intraEvents.some((e) => e.turnOffsetSec === 0 && e.type === "bgm_stop");
+    // a stop the line before hadn't reached when it was left: the game's tap still runs it (BgmStopCommand fades out
+    // whether skipped or not), so it fades now (and runs on if it had started)
+    const passedStop =
+      readingOn && !snap.audio.bgmUrl ? [...(prev?.intraEvents ?? [])].reverse().find((e) => e.type === "bgm_stop") : undefined;
+    if (passedStop) AudioMixer.stopBgm(Number(passedStop.fadeSec || 0));
+    else if (!openingStop) {
+      AudioMixer.syncBgm(
+        snap.audio.bgmUrl,
+        snap.audio.bgmVolume,
+        snap.audio.bgmLoop ?? null,
+        snap.audio.bgmFallbackUrl ?? null,
+        readingOn
+      );
+    }
     // Reading in order, beds the line's opening starts or stops are left to those SE commands
     // (scheduled at offset 0), which carry the script's fade times.
     const openingBeds =
@@ -838,7 +869,7 @@ export default function App() {
       return;
     }
     openingRequestRef.current = false;
-    syncTurnAudio(currentTurn, kind);
+    syncTurnAudio(currentTurn, kind, scenario?.turns[currentTurn.index - 1]);
   }, [currentTurn, scenario, sharesVoiceWithNext, syncTurnAudio]);
 
   /** The opening ended: cut short, the stage jumped to line 1, so its sound jumps there too. */
@@ -955,7 +986,8 @@ export default function App() {
   // Auto mode: advance once the line is finished.
   useEffect(() => {
     if (!autoPlay || !lineFinished || !scenario || !currentTurn || !stageReady) return;
-    if (currentTurn.index >= scenario.turns.length - 1) {
+    const last = currentTurn.index >= scenario.turns.length - 1;
+    if (last && !closingAhead) {
       setAutoPlay(false);
       return;
     }
@@ -971,12 +1003,18 @@ export default function App() {
     }
     autoJustEnabledRef.current = false;
     const timer = window.setTimeout(() => {
+      if (last) {
+        // (the last text's auto wait, then its closing, as the game's auto mode taps on)
+        closingRef.current?.();
+        setAutoPlay(false);
+        return;
+      }
       navKindRef.current = "advance";
       autoAdvanceRef.current = true;
       setCurrentTurnIndex((i) => Math.min(i + 1, scenario.turns.length - 1));
     }, waitMs);
     return () => window.clearTimeout(timer);
-  }, [autoPlay, lineFinished, currentTurn, scenario, settings.autoPlayDelaySec, sharesVoiceWithNext, stageReady]);
+  }, [autoPlay, lineFinished, currentTurn, scenario, settings.autoPlayDelaySec, sharesVoiceWithNext, stageReady, closingAhead]);
 
   // Keep a shared multi-line recording running past the split point only in auto mode
   useEffect(() => {
@@ -994,6 +1032,7 @@ export default function App() {
   useLayoutEffect(() => {
     if (!currentTurn) return;
     setRevealedChars(0);
+    setClosingPlayed(false); // (StageCanvas says so too as it leaves the line, a frame later)
   }, [currentTurn]);
 
   useEffect(() => {
@@ -1274,7 +1313,7 @@ export default function App() {
 
   // A phone's stage (the index.css short-stage rule): a line too tall for the space under the top buttons is
   // drawn smaller, to 85%, then without furigana and as small as it takes, instead of running up behind the
-  // buttons. Both languages always stay (a long English line once dropped the Japanese one, #194). Measured on
+  // buttons. The languages picked always stay (a long English line once dropped the Japanese one, #194). Measured on
   // an unseen copy of the whole line, so it's settled once per line, not letter by letter as the line types out.
   const subMeasureRef = useRef<HTMLDivElement>(null);
   const [subFit, setSubFit] = useState({ scale: 1, noRuby: false });
@@ -1340,7 +1379,7 @@ export default function App() {
   useLayoutEffect(() => subRefitRef.current(), [
     currentTurn?.index,
     settings.primaryTranslationId,
-    settings.showSecondaryLanguage,
+    settings.subtitleLanguages,
     settings.subtitleLayout,
     settings.showFurigana,
   ]);
@@ -1382,16 +1421,20 @@ export default function App() {
     </label>
   );
 
+  const pickSubtitleLanguages = (value: string) =>
+    setSettings((s) => ({ ...s, subtitleLanguages: value as ReaderSettings["subtitleLanguages"] }));
+
   // the stage subtitles, with the first `chars` characters of the line shown
   const subtitleGrid = (chars: number) => (
     <div
       className={`cleista-dialogue-grid ${
-        showDualCanvasSubtitles && !novelLine && settings.subtitleLayout === "side-by-side"
+        showTranslationSubtitle && showJapaneseSubtitle && settings.subtitleLayout === "side-by-side"
           ? "is-dual"
           : ""
       }`}
     >
       {/* Left: Primary Language (Translation) with Speaker Underline Accent */}
+      {showTranslationSubtitle && (
       <div>
         {(activeTranslation.speaker || currentTurn.speakerEn) && (
           <div>
@@ -1410,9 +1453,10 @@ export default function App() {
           {activeTranslation.text.slice(0, chars)}
         </p>
       </div>
+      )}
 
       {/* Right: Second Language (Japanese) with Ruby Furigana & Interactive Word Lookup (a novel line's is on its page) */}
-      {showDualCanvasSubtitles && !novelLine && (
+      {showJapaneseSubtitle && (
         <div className="font-jp">
           {currentTurn.speakerJp && (
             <div>
@@ -1441,15 +1485,15 @@ export default function App() {
     </div>
   );
 
-  const showDualCanvasSubtitles =
-    settings.showSecondaryLanguage &&
-    settings.subtitleLayout !== "primary-only" &&
-    !settings.hidePrimaryWhenTranslated;
-
   // A novel line's Japanese is on the novel page over the picture (NovelPage); the subtitles carry only its translation,
-  // and nothing when it has none (102-ep501: no fan translation of Shades of Stars exists)
+  // and nothing when it has none (102-ep501: no fan translation of Shades of Stars exists) or Japanese only is picked
   const novelLine = currentTurn.type === "novel";
-  const showSubtitleOverlay = !novelLine || Object.keys(currentTurn.translations).length > 0;
+  const showTranslationSubtitle = settings.subtitleLanguages !== "jp";
+  const showJapaneseSubtitle = settings.subtitleLanguages !== "en" && !novelLine;
+  // (and none once the part's closing has started: every closing with a translation empties the page at once,
+  // 105-ep5-part7's)
+  const showSubtitleOverlay =
+    (!novelLine || (showTranslationSubtitle && Object.keys(currentTurn.translations).length > 0)) && !closingPlayed;
   const novelPageLines = (turn: DialogueTurn | undefined) =>
     turn?.novel ? scenario.turns.slice(turn.novel.pageStart, turn.index + 1) : [];
   // (the page is the game's picture, not a subtitle: the subtitle toggle leaves it)
@@ -1460,12 +1504,14 @@ export default function App() {
       !stageReady && lastTurnNavKindRef.current === "advance" && openingSeconds(currentTurn) > 0;
     if ((openingPlaying || leadInPending) && currentTurn.index > 0) {
       const lines = cleared ? [] : novelPageLines(scenario.turns[currentTurn.index - 1]);
-      return lines.length ? <NovelPage lines={lines} revealedChars={9999} /> : null;
+      return lines.length ? <NovelPage lines={lines} progress={1} /> : null;
     }
     if (!currentTurn.novel || (!stageReady && lastTurnNavKindRef.current === "seek")) return null;
-    // (the typewriter counts the longer of the line and its translation: the page's share of it)
-    const jpChars = isTypewriterDone ? 9999 : Math.floor((revealedChars * currentTurn.textJp.length) / targetCharCount);
-    return <NovelPage lines={novelPageLines(currentTurn)} revealedChars={jpChars} />;
+    // (the part's closing has emptied the page)
+    if (closingPlayed && cleared) return null;
+    // (the typewriter counts the longer of the line and its translation, over the text's display time either way)
+    const progress = isTypewriterDone ? 1 : revealedChars / targetCharCount;
+    return <NovelPage lines={novelPageLines(currentTurn)} progress={progress} />;
   };
 
   const lineBookmarked = turnBookmarks.has(currentTurn.index);
@@ -1709,21 +1755,15 @@ export default function App() {
                   </div>
                   <div>
                     <label className="block text-[11px] font-medium text-slate-400 mb-1">
-                      Second language
+                      Languages
                     </label>
                     <select
-                      aria-label="Second language"
-                      value={settings.showSecondaryLanguage ? "jp" : "off"}
-                      onChange={(e) =>
-                        setSettings((s) => ({
-                          ...s,
-                          showSecondaryLanguage: e.target.value === "jp",
-                        }))
-                      }
+                      aria-label="Languages"
+                      value={settings.subtitleLanguages}
+                      onChange={(e) => pickSubtitleLanguages(e.target.value)}
                       className="w-full rounded-lg border border-slate-700 bg-[#0b1018] px-2.5 py-1.5 text-slate-100"
                     >
-                      <option value="jp">日本語 (Official JP)</option>
-                      <option value="off">Off (Primary only)</option>
+                      {SUBTITLE_LANGUAGE_OPTIONS}
                     </select>
                   </div>
                 </div>
@@ -2022,10 +2062,13 @@ export default function App() {
                 onStageReady={setStageReadyTurn}
                 lineStartSignal={lineStartSignalRef}
                 autoAdvanceRef={autoAdvanceRef}
+                navigationKindRef={navKindRef}
                 onLoadProgress={setStageLoadProgress}
                 playOpening={playOpening}
                 onOpeningChange={handleOpeningChange}
                 openingSkipRef={openingSkipRef}
+                closingRef={closingRef}
+                onClosingChange={setClosingPlayed}
                 fadeRef={storyFadeRef}
                 onMovieChange={setMovieShown}
                 diagnosticsRef={stageDiagnosticsRef}
@@ -2331,7 +2374,7 @@ export default function App() {
                     id="stageNext"
                     type="button"
                     aria-label="Next line"
-                    disabled={!openingPlaying && (!stageReady || currentTurnIndex >= scenario.turns.length - 1)}
+                    disabled={!openingPlaying && (!stageReady || (currentTurnIndex >= scenario.turns.length - 1 && !closingAhead))}
                     aria-busy={!stageReady && !openingPlaying}
                     data-opening={openingPlaying || undefined}
                     onClick={(e) => {
@@ -2408,20 +2451,14 @@ export default function App() {
                     {isFullscreen && (
                     <>
                     <div className="flex items-center gap-2">
-                      <span className="text-slate-300">Second language:</span>
+                      <span className="text-slate-300">Languages:</span>
                       <select
-                        aria-label="Second language:"
-                        value={settings.showSecondaryLanguage ? "jp" : "off"}
-                        onChange={(e) =>
-                          setSettings((s) => ({
-                            ...s,
-                            showSecondaryLanguage: e.target.value === "jp",
-                          }))
-                        }
+                        aria-label="Languages:"
+                        value={settings.subtitleLanguages}
+                        onChange={(e) => pickSubtitleLanguages(e.target.value)}
                         className="rounded-lg border border-white/20 bg-slate-900/90 px-2 py-1 text-slate-100"
                       >
-                        <option value="off">Off</option>
-                        <option value="jp">日本語 (JP)</option>
+                        {SUBTITLE_LANGUAGE_OPTIONS}
                       </select>
                     </div>
 
@@ -2616,7 +2653,7 @@ export default function App() {
                   type="button"
                   aria-label="Next line"
                   onClick={handleNext}
-                  disabled={!openingPlaying && (!stageReady || currentTurnIndex >= scenario.turns.length - 1)}
+                  disabled={!openingPlaying && (!stageReady || (currentTurnIndex >= scenario.turns.length - 1 && !closingAhead))}
                   aria-busy={!stageReady && !openingPlaying}
                   data-opening={openingPlaying || undefined}
                   title={openingPlaying ? (currentTurnIndex === 0 ? "Skip the opening" : "Skip to the text") : stageReady ? undefined : "Loading this line's stage…"}
@@ -2748,7 +2785,7 @@ export default function App() {
             {/* 3. Inline Collapsible Reading Settings Panel (exact pjsk.cleista.cc drawer style) */}
             {settingsOpen && (
               <div className="rounded-2xl border border-slate-800/90 bg-[#0c1420] p-4 sm:p-5 text-xs text-slate-300 shadow-xl space-y-4">
-                {/* Row 1: Text speed, Second language, Translation source */}
+                {/* Row 1: Text speed, Languages, Translation source */}
                 <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
                   <div
                     className="flex items-center gap-2.5"
@@ -2774,24 +2811,15 @@ export default function App() {
                     </span>
                   </div>
 
-                  <div
-                    className="flex items-center gap-2"
-                    title="Show a second language alongside the primary text."
-                  >
-                    <span className="text-slate-400">Second language:</span>
+                  <div className="flex items-center gap-2">
+                    <span className="text-slate-400">Languages:</span>
                     <select
-                      aria-label="Second language:"
-                      value={settings.showSecondaryLanguage ? "jp" : "off"}
-                      onChange={(e) =>
-                        setSettings((s) => ({
-                          ...s,
-                          showSecondaryLanguage: e.target.value === "jp",
-                        }))
-                      }
+                      aria-label="Languages:"
+                      value={settings.subtitleLanguages}
+                      onChange={(e) => pickSubtitleLanguages(e.target.value)}
                       className="rounded-lg border border-slate-700/80 bg-[#111b2a] px-2.5 py-1.5 text-slate-100 font-medium"
                     >
-                      <option value="off">Off</option>
-                      <option value="jp">日本語 (JP)</option>
+                      {SUBTITLE_LANGUAGE_OPTIONS}
                     </select>
                   </div>
 
@@ -2815,7 +2843,7 @@ export default function App() {
                   </div>
                 </div>
 
-                {/* Row 2: Subtitles, Furigana, Hide Primary Language, Prefetch, 3D Characters & Resolution */}
+                {/* Row 2: Subtitles, Furigana, Prefetch, 3D Characters & Resolution */}
                 <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
                   <label className="inline-flex items-center gap-2 cursor-pointer">
                     <input
@@ -2839,21 +2867,6 @@ export default function App() {
                       className="game-check h-4 w-4 rounded"
                     />
                     <span>Show Furigana (Ruby)</span>
-                  </label>
-
-                  <label className="inline-flex items-center gap-2 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={settings.hidePrimaryWhenTranslated}
-                      onChange={(e) =>
-                        setSettings((s) => ({
-                          ...s,
-                          hidePrimaryWhenTranslated: e.target.checked,
-                        }))
-                      }
-                      className="game-check h-4 w-4 rounded"
-                    />
-                    <span>Hide Second Language on stage</span>
                   </label>
 
                   <div

@@ -17,6 +17,14 @@ Other sessions have these. Check before starting something that overlaps.
 
 ## Choreo viewer (`live.html`)
 
+- **Cry eyes** (#324) (2026-12-20, found checking #125): the game turns a member's cry eyes on from the stream
+  (`ExpressionReceiver.cryEyeDataProp`, ALST RPC 2; `docs/alst-live-stream.md`): the highlight shader's `_CryTexture`
+  and `_Cry_*` jitter (`docs/story-reader.md`, "Tears"). The viewer doesn't read RPC 2; check first whether any
+  recording carries it (graduation lives), then read `CryEyeManager.SetupCryEyeAnimation` / `UpdateCryEye`.
+- **Viewers' fixes for subtitle speakers** (2026-12-20, #301). The karaoke's fix flow (#113: ⚑ sheet, signer, admin
+  review, `scripts/karaoke_fixes.py`) could take the With×MEETS and MC subtitles' speaker colours (`subs.json`), which
+  have the same machine-made speaker errors. Once the karaoke flow is live (`docs/live-viewer.md`, "Fixes from viewers").
+
 - **A grafted head's hair cloth misses the game's proxy topology** (2026-12-19, #282). The donor's cloth node is
   carried under the outfit's hips, so its proxy vertices miss the hair bones (which hang from the outfit's head) and
   the hair takes the fallback topology; on `main` since #198. Place the carried host by its relation to the hair
@@ -55,24 +63,35 @@ Other sessions have these. Check before starting something that overlaps.
   versions (KNOT, Identity, Do! Do! Do!, Trick & Cute and others), Yup! Yup! Yup! and Legato (no video),
   Runway (a solo) and the 105th Natsumeki Pain (only ZuraMaru's 104th video, used for timing).
 
-- **Stage 30's screen movies from the broadcast** (#141) (scoped 2026-12-16; the off screens went in first, `docs/live-viewer.md`,
-  "Venue screens"). Every song, the opening and the results play a movie on the 12 LED screens, none in any dump. Two ways
-  to bring them back from the archive video, both needing the user's go-ahead (pixels off the broadcast, not only timing):
-  stills of the best wide shots warped onto the 1280 × 720 screen layout (`Sc_bg030_displayAO` shows it) and faded on the
-  broadcast's timing (good for the opening's names and the results' logo, a slideshow for songs; days); or every frame,
-  which needs the broadcast camera solved against the stage (no MRS camera, no song timelines; ~500 shots), members masked
-  from the viewer's own render, the AO and dot mask divided out, and the gaps the camera never shows filled (weeks; the
-  solved cameras would also give both lives an On air view). 7 songs, about 33 min.
+- **Stage 30's screen movies from the broadcast** (#141) (2026-12-16; `docs/live-viewer.md`, "Venue screens"). In the beta
+  lane since 2026-12-20 (the user's call; the site shows them off): the circle and stairs for the exhibition's KEY of Like,
+  ジョーショーキリュー, バアドケージ and MC and the play-off's AURORA FLOWER; the three besides ジョーショーキリュー and the MC are
+  dark 61–81% of the song. To everyone: the user's go once testers have seen them (take `venueAt`'s `__BETA__` check out).
+  Left: the other segments (checked camera coverage on 2026-12-19: Edelied 5%, ハナムスビ 2%, Dream Believers 2%; the play-off's opening
+  and results have no members on stage and need hand anchors, `screen_recon.py anchor`), and the side walls (a patchwork).
+  Finding the camera after a cut is the limit; the members' formations being off where the game carried them (next
+  item) also weaken the members search. Work files in `<main checkout>/.inspect-tmp/screen-recon/` (shots, anchors,
+  poses, keyframes, observations); `run_all.sh` there runs one server and one tracker at a time (the heavy lock).
+
+- **Stage 30: members carried by the stage's lifts and gondolas** (#304) (2026-12-20, needs a decision). In the play-offs
+  the game moves members with a timeline `CharacterMove` track onto `Animation_gimmick`'s gondolas and lifts; those
+  timelines are in no dump, so the viewer keeps them where the recording puts them (`docs/live-viewer.md`, "Venue
+  screens"). Off in the viewer: Dream Believers 1924–2094 s (gondolas out over the crowd), 2098–2110 s (the centre stage,
+  ~26 m off), Edelied's raised platform (~2.7 m low). Fixes read off the video would be approved exceptions: the centre
+  stage (the lift's pose is in the dump; the window from the video), Edelied's lift (the game's own `Naraku_main_*_up`
+  clips, start times from the video), the gondolas (motion tracked from the video: invented, the biggest departure).
+  KEY of Like ~500 s spacing differs too, unexplained. Evidence and scripts: `<main checkout>/.inspect-tmp/formation-check/`.
 
 - **はじまりの羽音's lasers** (#146) (竜胆祭, `fes-20251031`, around 5925–5941 s): the user doesn't remember them
   being that intense (2026-12-14). Crowded moments looked washed out partly because the viewer had no
   crowd; compare again with `scripts/compare_archive.py` now that #7 adds it.
-- **Cache API layer for live chunks and costumes** (#165) (left over from #137's plan, 2026-12-16): the data saver itself is
-  built (Practice on mobile data, `docs/choreo-viewer-performance.md` section 3); still open is caching motion,
-  sub-bones, lip-sync and GLBs by path, since signed URLs change on every request and loops re-download them.
-  Since 2026-12-17 the story reader's files (costumes, motions, props, BGM and their JSON) are kept in the Cache API
-  (`src/assetCache.ts`; `docs/asset-server.md`, "Asset versions and caching"); the live viewer's per-stream chunks
-  (motion, sub-bones, lip-sync, camera) and `<audio>` voices aren't yet.
+- **With×MEETS subtitles: the check on 46 more streams, and the 61 MRS streams** (#312) (2026-12-20, after #311;
+  `docs/live-viewer.md`, "Flash also invents dialogue over speech"). The `check` stage flagged 79 chunks in 47 ALST
+  streams; only wm-20251218 is rerun and uploaded. The 61 MRS With×MEETS (2023-11 to 2025-05-19) have no subtitles: 23
+  are transcribed (`.inspect-tmp/withmeets-subs/mrs-done.txt`), the other 38 stopped when the Gemini key's prepaid credit
+  ran out (402). Needs about $9 of credit **(ask)**, one translation run from a terminal, then the `subs.json` that changed
+  uploaded. The audit's scores date from SenseVoice hearing only a long run's first 15 s (fixed in #311; real chunks
+  score the same or higher since).
 - **Back spots' floor pools too strong at the stage front (check)** (#142) (2026-12-15/16): in アイシイ's wide shot (1476.3–1480.2 s)
   the viewer floods the flowerbed foam and the front of the stage with spots 24–27's pools, where the archive's pool fades out
   over the flowerbed. Spots 24–27 stand on the back riser (y 0.3 m, z −6.9 m) and point horizontally at the audience
@@ -218,16 +237,15 @@ Other sessions have these. Check before starting something that overlaps.
   What's left is a whitish glow on the wide-shot sticks that bloom of their own colours doesn't give. Its source
   isn't in the dumped data or code. Figures: `https://storage.googleapis.com/hasu-archive-docs/docs/media/issue144-crowd-2000.png`,
   `…/issue144-flare-2300.png`.
-- **Game behaviour that isn't played yet** (#147) (from the recordings and timelines; details in
-  `docs/live-viewer.md`): the switcher's zoom commands (`CameraSwitchCommandReceiver.ZoomCommand`) and
-  `CharacterFocusableReceiver`; `BeamRootBoostTrack`; Densyoku/blinder renderers not on fixtures (and Densyoku
-  fixtures the viewer finds no mesh for: of the `RS_DensyokuLight_2506` bulbs, 8 of 31 on stage 35 are drawn and
-  none of 37's 23 or 39's 19, `Fixtures/Baloon` and `Fixtures/demsyoku`; not looked into, 2026-12-18); the
-  hall lives' activation tracks on venue objects (snow and cloud particles, the mirror ball, shadow
-  walls); VLB clips blending where they overlap (157 pairs); `FootShadowActivationTrack` (one clip, in
-  `3d_timeline_0031098391` at 99.5–164.2 s) and `FootShadowColorTrack` (no exporter: the viewer assumes the
-  black every timeline in the dump has, which is also the Fes×LIVE shadow's own colour, `src/live/footShadow.ts`). Unported venue shaders are left out:
-  `scripts/audit_live_shaders.py … --unported` lists them.
+- **URP Lit on a few small venue objects** (#354, 2026-12-21; left from #147): the only venue shader still left out
+  (`scripts/audit_live_shaders.py … --unported`): penlight holders, 金沢's background hair, 01/18's front tables, 32's net
+  and floor. A full PBR port for a few small objects; the Unity oracle from #147 can check it.
+- **The Buds' snow: Magica wind, colour tracks, ガランドフラッシュ's speed modifier** (#355, 2026-12-21; left from #147):
+  `pt_Snow/Magica Wind Zone`'s tracks and the snow's `MagicaWindTargetParticle`, the snow's `_BaseColor` tracks, and
+  `VelocityModule.speedModifier` (exported, not played; measure Unity's semantics first).
+- **BGP Overture's FootShadowActivationTrack** (#356, 2026-12-21): left out by decision, as nothing of it shows (the
+  Overture screen covers the stage while it acts; its Revert only reaches members who aren't drawn). Code on
+  `agents/147-foot-shadow`.
 - **Performance** (#140, closed 2026-12-18): N done (#254); the track-driven batches, H, J's program sharing measured
   and left out; J's split view gone, WebGPU not attempted. Left of `docs/choreo-viewer-performance.md`'s "Suggested
   order": I, smaller assets (#196). The largest phone cost is now the members' cloth (12 ms of a phone-class frame's
@@ -332,12 +350,8 @@ Other sessions have these. Check before starting something that overlaps.
   capture had drawn her without its mask), the recording's hair is still a little more golden ((92, 82, 78) against
   (95, 86, 83) under the novel overlay) and her white collar a little brighter ((88, 91, 84) against (70, 78, 65)).
   105-ep6-part2's 屋外夕方 matches within 3 levels, so it's specific to this scene; not looked into further.
-- **Novel mode, what's left** (#128, #129) ("Novel mode" in `docs/story-reader.md`, #98): no English for 102期 *Shades of Stars*
-  (`10250101`–`10250108`: Hasu-KO 404s, Idol Story and Riimuda don't cover it); the game fades each character in where
-  the reader types them; the commands after a part's last text (closing fade, BGM stop) are dropped, having no line to
-  hold them; two lead-ins (in `10250102` and `10250104`) capture two pictures and the reader shows the second both
-  times; `vo_adv_10250105_0916_m1022_01@megumi` isn't in the store (it has `@tsuzuri` for that number), so that line is
-  timed by its characters.
+- **Novel mode: no English for 102期** (#129) ("Novel mode" in `docs/story-reader.md`, #98, #128): no translation of *Shades
+  of Stars* (`10250101`–`10250108`: Hasu-KO 404s, Idol Story and Riimuda don't cover it).
 - **Fades on a portrait phone cover the subtitle band (ask)** (#130) (#112, 2026-12-17): the fade layer covers the whole stage.
   Since #194 (2026-12-17) a portrait phone's stage outside full screen is the 16:9 picture with no band under it, so only full
   screen's letterbox bars are covered, which is intended; #130 can likely be closed (the user's call). #124 (2026-12-17)
@@ -360,22 +374,15 @@ Other sessions have these. Check before starting something that overlaps.
   them on `main` before digging in.
 - **`ブラックアウトフロムレフト_…`'s wipe** (#123) (15 uses): drawn as a black fade since 2026-12-16; the game plays a wipe from
   the left (`TransitionAnimationManager`, its animation resource not exported yet).
-- **Motion sound effects and `SE環境設定`** (#122) (scoped 2026-12-16): 45 of the 2,539 story motions carry `PlaySe$<cue>[:a:b]`
-  animation events (claps, footsteps, a boat, cloth shakes: 170 `se_adv_clap_0001`, 280 footsteps), which the game plays
-  through `MotionEventDispatcher.PlaySe` (`CharaShowCommand.SetupPlaySEEvent`); the reader plays none of them, and the
-  motion GLBs don't carry the events. `[SE環境設定 <group> <cue>]` (15 parts) only swaps which footstep cue those events
-  play (`docs/story-reader.md`, "Audio commands"), so it waits on them: export the events (a small JSON for the 45
-  motions), play them on the motion's clip time, then the `SoundEnvironment` asset (`GameDefine.GetAdvSettingFileAddress`).
-- **Tears, what's left** (#125) (2026-12-16, "Tears" in `docs/story-reader.md`): the chin splashes' Inherit Velocity module
-  isn't ported; tear particles take their emitter's pose when they start. The game keeps a model per costume, and a
-  hidden one's Animator may keep or reset its state; the reader keeps the cry levels per character. Ceras's eyes in
-  the 105 Episode 12 Part 8 recording (line 55) look tinted like `CryEyeController.SetCryEyeActive` (5.1.0 RVA
-  0x453F3D4, `_UseCryParameters` on the eye materials); the tears code never calls it, and who does is unchecked.
+- **Tears: per-costume model state** (#323) (2026-12-20, left over from #125; "Tears" in `docs/story-reader.md`): the game
+  keeps a model per costume, and a hidden one's Animator may keep or reset its state; the reader keeps the cry levels
+  per character.
 - **Motions on a jump to a later line** start at `@l` when an earlier line started them (`motionStartFor`); the game
   seeks them to the line's message like line 1's (`OnSkipAnimationCorrector`, "Story motions" in `docs/story-reader.md`;
   line 1 does since #126, and Next before the line before has played out since #182), and a jump that keeps the same
-  motion running leaves it where it was. A jump back (Prev, the slider) seeks too in the game (`SetMotionImmediately`
-  with `isBackward`).
+  motion running restarts it at the snapshot pose since 2026-12-21. Jumps now restore immediately, including Prev
+  and the slider (`SetMotionImmediately` with `isBackward`); the remaining gap is seeking earlier commands to the
+  message time on later lines.
 - **One costume pipeline.** (#121) `export_costume.py` is the one costume exporter (2026-12-16: it took
   `meshCategory`, the glTF alpha hints, sparse morphs and `_materials.json` from `export_live_costume.py`,
   which is gone), and the choreo viewer loads `3d/costume/` like the story reader; the 475 re-exports were

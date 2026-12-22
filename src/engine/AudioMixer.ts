@@ -35,11 +35,20 @@ interface Fade {
 
 /** One player (an <audio> element, or BufferedAudio on WebKit) playing a sound effect (a looping ambience bed or a
  * one-shot), or a voice the script plays outside a message line ([ボイス再生]). */
+export interface SeOptions {
+  /** playback rate: resampled, as CRI plays a pitch (a motion SE's cue) */
+  rate?: number;
+  /** from a decoded buffer wherever WebM decodes, so it starts on time (BufferedAudio) */
+  buffered?: boolean;
+}
+
 interface SeTrack {
   el: AudioPlayer;
   id: string;
   kind: "bed" | "oneshot" | "voice";
   scriptVol: number;
+  /** the SE cue's own volume (CRI's; × scriptVol: [SE再生]'s volume and [SEボリューム変更] are the player's) */
+  cueVol: number;
   /** fade multiplier 0..1 (a start's fade-in, a stop's fade-out) */
   gain: number;
   fade: Fade | null;
@@ -148,8 +157,12 @@ export class AudioMixer {
   private bgmToken = 0;
   private currentBgmUrl: string | null = null;
   private scriptBgmVol = 1.0;
-  /** [BGMボリューム変更]: scriptBgmVol fading to a new level */
+  /** [BGMボリューム変更]: scriptBgmVol fading to a new level; [BGM停止]'s fade-out (to 0, then the track stops: onDone) */
   private bgmFade: Fade | null = null;
+  /** bgmFade is a [BGM停止]'s fade-out */
+  private get bgmStopping() {
+    return Boolean(this.bgmFade?.onDone);
+  }
   /** every live SE element, including ones that are fading out */
   private tracks = new Set<SeTrack>();
   /** active ambience beds by id */
@@ -260,11 +273,24 @@ export class AudioMixer {
   private applySeVolume(t: SeTrack) {
     if (t.out) {
       t.el.volume = 1;
-      t.out.gain.value = t.scriptVol * t.gain; // the voice gain / SE bus after it applies master × user volume
+      t.out.gain.value = t.cueVol * t.scriptVol * t.gain; // the voice gain / SE bus after it applies master × user volume
       return;
     }
     const user = t.kind === "voice" ? this.voiceVolume : this.seVolume;
-    t.el.volume = clamp01(this.effMaster * user * t.scriptVol * t.gain);
+    t.el.volume = clamp01(this.effMaster * user * t.cueVol * t.scriptVol * t.gain);
+  }
+
+  /** An SE cue's own volume (the CRI cue's, src/engine/motionSe.ts), by id; 1 for one that has none. */
+  private cueVolume: (id: string) => number = () => 1;
+
+  /** (again once the cue table is in: the beds already playing take theirs) */
+  public setCueVolume(volumeOf: (id: string) => number) {
+    this.cueVolume = volumeOf;
+    for (const t of this.tracks) {
+      if (t.kind === "voice") continue;
+      t.cueVol = volumeOf(t.id);
+      this.applySeVolume(t);
+    }
   }
 
   /** When a fade started now begins (held at the hidden-tab pause's start while that's on). */
@@ -628,12 +654,18 @@ export class AudioMixer {
    * (BufferedAudio plays a clip once it's all in), while the cache has room (the lookahead runs from the next line on, so
    * a full cache keeps the nearest); null elsewhere, or once it's full (just download it).
    */
-  public prefetchClip(url: string): Promise<void> | null {
-    if (!this.useBuffers || (!this.clipCache.has(url) && this.clipCacheBytes() >= CLIP_CACHE_BYTES)) return null;
+  public prefetchClip(url: string, buffered = false): Promise<void> | null {
+    if (!this.buffersFor(buffered) || !this.ctx || (!this.clipCache.has(url) && this.clipCacheBytes() >= CLIP_CACHE_BYTES))
+      return null;
     return this.loadClip(url).then(
       () => {},
       () => {}
     );
+  }
+
+  /** Whether a clip plays on BufferedAudio: always on WebKit (while WebM decodes), elsewhere when asked (`buffered`). */
+  private buffersFor(buffered = false): boolean {
+    return this.useBuffers || (buffered && !this.elementSourceSilent);
   }
 
   /** Loudness + vowel estimate of the voice for 3D lip-sync (call once per frame). */
@@ -707,13 +739,17 @@ export class AudioMixer {
      * outlasts a tap to the next message); a jump lands on the line's own level */
     keepFade = false
   ) {
-    if (!(keepFade && this.bgmFade && url === this.currentBgmUrl && this.bgmFade.to === scriptVolume)) {
+    // reading on past a [BGM停止] still fading out: it runs on (the game's fade outlasts a tap), then stops the track
+    if (keepFade && url === null && this.bgmStopping) return;
+    // (the track being stopped, played again: a new playback from its start, not the old one brought back)
+    const restart = this.bgmStopping && url !== null;
+    if (!(keepFade && this.bgmFade && !this.bgmStopping && url === this.currentBgmUrl && this.bgmFade.to === scriptVolume)) {
       this.bgmFade = null;
       this.bgmPausedAt = null;
       this.scriptBgmVol = scriptVolume;
     }
     this.applyVolumes();
-    if (url === this.currentBgmUrl) {
+    if (url === this.currentBgmUrl && !restart) {
       if (url && !this.bgmUserPaused && !this.hiddenPausedState) this.startBgm();
       return;
     }
@@ -738,6 +774,25 @@ export class AudioMixer {
       this.scriptBgmVol = to;
       this.applyBgmVolume();
     }
+  }
+
+  /**
+   * [BGM停止 <acb> <cue> <sec>]: BgmStopCommand.DoExecute (5.1.0 RVA 0x412F788) passes its number to
+   * StorySoundManager.StopBgm -> SoundManager.FadeOut (0x4191974), which runs the volume change's DOFade (linear, from
+   * where the volume is) to 0 over `durSec` and then stops the playback (CriAtomExPlayback.Stop in its onFinish,
+   * 0x4196738); at once for 0 s. Until 2026-12-21 the reader stopped it at once whatever the time (#325).
+   */
+  public stopBgm(durSec: number) {
+    if (!this.currentBgmUrl || this.bgmStopping) return; // (a stop already fading runs on)
+    const fade = makeFade(this.scriptBgmVol, 0, durSec, this.fadeNow, () => this.syncBgm(null));
+    // (paused by the reader, a fade would hold until the music is played again: the script's stop wins)
+    if (!fade || this.bgmUserPaused) {
+      this.syncBgm(null);
+      return;
+    }
+    this.bgmFade = fade;
+    this.bgmPausedAt = null;
+    this.ensureFadeTimer();
   }
 
   /** when the reader paused the BGM, while a volume fade runs: the fade holds (DOFade waits while its source is paused) */
@@ -976,9 +1031,18 @@ export class AudioMixer {
   // Sound effects
   // -------------------------------------------------------------------------
 
-  private createTrack(id: string, url: string, kind: SeTrack["kind"], scriptVol: number, startGain: number): SeTrack {
-    // WebKit: on BufferedAudio, as the element's source node would be silent (webmSourceIsSilent)
-    const buffered = this.useBuffers && this.ctx ? new BufferedAudio(this.ctx, this.clips) : null;
+  private createTrack(
+    id: string,
+    url: string,
+    kind: SeTrack["kind"],
+    scriptVol: number,
+    startGain: number,
+    opts: SeOptions = {}
+  ): SeTrack {
+    const rate = opts.rate ?? 1;
+    // WebKit: on BufferedAudio, as the element's source node would be silent (webmSourceIsSilent); `buffered` asks for it
+    // wherever WebM decodes (a motion's footstep on time: an element can start 0.1-0.15 s late)
+    const buffered = this.buffersFor(opts.buffered) && this.ctx ? new BufferedAudio(this.ctx, this.clips) : null;
     let element: HTMLAudioElement | null = null;
     if (!buffered) {
       element = new Audio();
@@ -987,8 +1051,16 @@ export class AudioMixer {
     }
     const el: AudioPlayer = buffered ?? element!;
     el.loop = kind === "bed";
+    if (element && rate !== 1) {
+      element.preservesPitch = false; // a pitch, as CRI resamples
+      element.defaultPlaybackRate = rate; // (setting src loads, which resets playbackRate to this)
+    }
+    el.playbackRate = rate;
     el.src = url;
-    const track: SeTrack = { el, id, kind, scriptVol, gain: startGain, fade: null, volFade: null, out: null, source: null, onEnded: null };
+    const track: SeTrack = {
+      el, id, kind, scriptVol, cueVol: kind === "voice" ? 1 : this.cueVolume(id), gain: startGain,
+      fade: null, volFade: null, out: null, source: null, onEnded: null,
+    };
     const sourceOf = (ctx: AudioContext): AudioNode => buffered?.output ?? ctx.createMediaElementSource(element!);
     if (kind === "voice" && this.ctx && this.voiceGain) {
       // into the voice gain (master × voice volume), after the lip-sync analyser, so no mouth reads it
@@ -1093,7 +1165,11 @@ export class AudioMixer {
         this.scriptBgmVol = v;
         this.applyBgmVolume();
         if (running) active++;
-        else this.bgmFade = null;
+        else {
+          const done = this.bgmFade.onDone;
+          this.bgmFade = null;
+          done?.(); // (a [BGM停止]: the track stops)
+        }
       }
       if (!active && this.fadeTimer !== null) {
         window.clearInterval(this.fadeTimer);
@@ -1120,9 +1196,16 @@ export class AudioMixer {
   }
 
   /** Play a non-looping effect. `id` lets a later SE停止 stop it. */
-  public playOneShotSe(id: string, url: string, scriptVol = 1.0, fadeSec = 0) {
-    const t = this.createTrack(id, url, "oneshot", scriptVol, fadeSec > 0 ? 0 : 1);
+  public playOneShotSe(id: string, url: string, scriptVol = 1.0, fadeSec = 0, opts: SeOptions = {}) {
+    const t = this.createTrack(id, url, "oneshot", scriptVol, fadeSec > 0 ? 0 : 1, opts);
     if (fadeSec > 0) this.fadeTrack(t, 1, fadeSec);
+  }
+
+  /** Fade out the one-shots playing as `id` (a motion change's SoundManager.SetVolume(SE, cue, 0, fade)). */
+  public stopOneShotSe(id: string, fadeSec = 0) {
+    for (const t of Array.from(this.tracks)) {
+      if (t.kind === "oneshot" && t.id === id) this.fadeTrack(t, 0, fadeSec, () => this.disposeTrack(t));
+    }
   }
 
   /** Stop every one-shot effect (used when jumping to another line). */
@@ -1153,9 +1236,7 @@ export class AudioMixer {
       this.ambience.delete(id); // a restart during the fade-out gets a fresh element
       this.fadeTrack(bed, 0, fadeSec, () => this.disposeTrack(bed));
     }
-    for (const t of Array.from(this.tracks)) {
-      if (t.kind === "oneshot" && t.id === id) this.fadeTrack(t, 0, fadeSec, () => this.disposeTrack(t));
-    }
+    this.stopOneShotSe(id, fadeSec);
   }
 
   /** Make the playing ambience beds match a line's snapshot (seek / new line), except `skipIds`. */

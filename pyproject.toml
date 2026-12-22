@@ -25,6 +25,7 @@ docs = [
 ]
 # withmeets_subs.py: voice fingerprints (sherpa-onnx speaker models) and the classifier on them.
 subs = [
+    "pykakasi>=2.3",
     "scikit-learn>=1.6",
     "sherpa-onnx>=1.12",
 ]

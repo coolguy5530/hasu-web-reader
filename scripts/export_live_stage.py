@@ -2,7 +2,7 @@
 """Export a Fes×LIVE venue scene (3d_stage_<n>) from the raw iOS dump to a GLB for the choreo viewer.
 
 Loads the scene bundle (Assets/.../Live/3d/Scenes/<stage>.unity) plus its dependency closure and
-writes <out>/<stage>.glb and <out>/<stage>_report.json:
+writes <out>/<stage>.glb and <out>/<stage>_report.json (textures as lossless WebP, glb_webp_textures.py; PNG before 2026-12-21):
 
 - Nodes: one root node named <stage> holding the scene's active root GameObjects; node names are
   GameObject names, node extras.pid the Transform's path id (what <stage>_fixtures.json refers to).
@@ -64,7 +64,8 @@ BASE_SLOTS = ("_Base_color", "_BaseMap", "_MainTex", "_Base", "_BaseColorMap", "
 # RS_Glow's emission map.
 LIGHTBAKE_SLOTS = ("_Default_LightMap", "_A_Lightmap", "_Mask", "_NormalMap", "_MetallicMap", "_LightMap",
                    "_Nornal", "_Sub_Normal", "_EnvironmentTexture", "_SubTex", "_EmitionMap")
-ADDITIVE_SHADERS = ("Inspix/InGame/Light/", "Densyoku", "rs_penlight", "RS_Fixture2504")
+# (RS_Fixture2504, the fixtures' bodies, was listed here until 2026-12-20: its forward pass is opaque, One Zero)
+ADDITIVE_SHADERS = ("Inspix/InGame/Light/", "Densyoku", "rs_penlight")
 # Shaders whose programs read the mesh tangents (RS_Ocean builds its normal from them)
 TANGENT_SHADERS = ("RS_Ocean",)
 
@@ -374,6 +375,13 @@ class StageExporter:
         out_dir.mkdir(parents=True, exist_ok=True)
         glb = out_dir / f"{self.stage}.glb"
         self.out.save(glb)
+        # the textures as lossless WebP, the same pixels 36% smaller (glb_webp_textures.py, checked pixel for pixel)
+        from glb_webp_textures import convert
+        try:
+            _, before, after, n = convert(str(glb), str(glb))
+            self.notes.append(f"{n} textures as lossless WebP: {before / 1e6:.1f} -> {after / 1e6:.1f} MB")
+        except Exception as ex:  # noqa: BLE001  (the PNG GLB stays; the export goes on)
+            self.notes.append(f"textures left as PNG: the WebP conversion failed ({ex})")
         report = {"stage": self.stage, "nodes": len(nodes), "materials": len(g.materials), "textures": len(g.textures),
                   "stats": dict(self.stats), "notes": self.notes}
         rep = out_dir / f"{self.stage}_report.json"

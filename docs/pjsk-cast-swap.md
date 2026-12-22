@@ -197,3 +197,6 @@ reading `pjsk/` with a dev key; `public/pjsk/index.html` now forwards old `/pjsk
   hand IK); PJSK skeletons have shorter torsos, so story poses that touch the body (hands on hips, arms crossed) can clip
   or float. Hand IK in the live viewer covers the hands only: hands on the body (hips, chest) aren't goals Unity's IK
   keeps relative to the body surface either. The Hasu → PJSK expression table (`pjskFace.ts`) is hand-made.
+- Story tears (`[涙生成]` …) stay off stand-ins (decided 2026-12-20, #125): each `3d_tears_<id>` prefab is fitted to its
+  Hasu member's face (its clips put the joints on her lids and cheeks), and nothing in the dump fits it to another
+  face (`docs/story-reader.md`, "Tears").

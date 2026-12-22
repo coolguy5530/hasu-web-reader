@@ -1,4 +1,4 @@
-// The admin page: sign in, then Overview, Loads, Reading, Events, Feedback and Testers tabs fed by the server's /api
+// The admin page: sign in, then Overview, Loads, Reading, Viewer, Events, Feedback, Testers and Karaoke tabs fed by the server's /api
 // routes (server.mjs).
 const $ = (sel) => document.querySelector(sel);
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -426,6 +426,66 @@ async function renderReading() {
   wire();
 }
 
+// ---- Viewer: the character viewer's backgrounds and failures (the signer's viewer-report events) ----
+
+const BG_NAMES = { story: "Story", room: "Room", transparent: "Transparent", none: "None", own: "Your picture" };
+const FAIL_NAMES = {
+  background: "A background didn't load",
+  room: "A room didn't load",
+  ownOpen: "Couldn't open their picture",
+  ownStore: "Couldn't keep their picture",
+  sceneSave: "Couldn't save a scene",
+  sceneLoad: "Couldn't open a saved scene",
+};
+
+let viewerDays = 7;
+let viewerSeq = 0;
+async function renderViewer() {
+  const el = $("#viewer");
+  const seq = ++viewerSeq;
+  el.innerHTML = `<div class="toolbar">Last <select id="vw-days">${[1, 3, 7, 14, 30].map((d) => `<option ${d === viewerDays ? "selected" : ""}>${d}</option>`).join("")}</select> days <button id="vw-reload">Reload</button><span id="vw-gen"></span></div><p class="dim">Loading…</p>`;
+  const wire = () => {
+    $("#vw-days").onchange = (e) => ((viewerDays = Number(e.target.value)), renderViewer());
+    $("#vw-reload").onclick = renderViewer;
+  };
+  wire();
+  let o;
+  try {
+    o = await api(`/api/viewer?days=${viewerDays}`);
+  } catch (e) {
+    if (seq === viewerSeq) el.querySelector("p").outerHTML = `<p class="error">${esc(e.message)}</p>`;
+    return;
+  }
+  if (seq !== viewerSeq) return;
+  $("#vw-gen").textContent = `as of ${fmtTime(o.generatedAt)} (cached 2 min)${o.capped ? " · only the newest 5,000 reports" : ""}`;
+  const perVisit = (n) => (o.visits ? (Math.round((10 * n) / o.visits) / 10).toString() : "–");
+  const panels = [`<div class="panel wide"><div class="stats">
+    <div class="stat"><b>${fmtInt(o.visits)}</b><span>visits</span></div>
+    <div class="stat"><b>${fmtDur(o.secs)}</b><span>open for, median</span></div>
+    <div class="stat"><b>${pct(o.uploaders, o.visits)}</b><span>uploaded their own picture (${fmtInt(o.uploads)} files)</span></div>
+    <div class="stat"><b>${fmtInt(o.crashCount)}</b><span>crashes</span></div>
+    ${Object.entries(o.devices).sort((a, b) => b[1] - a[1]).map(([d, n]) => `<div class="stat"><b>${pct(n, o.visits)}</b><span>${esc(d)}</span></div>`).join("")}
+  </div><p class="dim">One visit = one character viewer page, reported when it's hidden or closed. A crash sends its own report at once, counted under crashes, not visits. Localhost isn't counted.</p></div>`];
+  panels.push(`<div class="panel"><h2>Backgrounds picked</h2><table><tr><th>Kind</th><th class="num">Picks</th><th class="num">Per visit</th><th class="num">Visits</th></tr>${Object.entries(BG_NAMES)
+    .map(([k, name]) => {
+      const b = o.bg[k] ?? { picks: 0, visits: 0 };
+      return `<tr><td>${name}</td><td class="num">${fmtInt(b.picks)}</td><td class="num">${perVisit(b.picks)}</td><td class="num">${pct(b.visits, o.visits)}</td></tr>`;
+    })
+    .join("")}</table><p class="dim">Changes the viewer made. Visits: the share that picked that kind at least once.</p></div>`);
+  panels.push(`<div class="panel"><h2>What failed</h2><table><tr><th></th><th class="num">Times</th><th class="num">Visits hit</th></tr>${Object.entries(FAIL_NAMES)
+    .map(([k, name]) => {
+      const f = o.fails[k] ?? { count: 0, visits: 0 };
+      return `<tr><td${f.count ? ' class="sev-WARNING"' : ""}>${name}</td><td class="num">${fmtInt(f.count)}</td><td class="num">${pct(f.visits, o.visits)}</td></tr>`;
+    })
+    .join("")}</table></div>`);
+  panels.push(`<div class="panel"><h2>Opened from</h2>${rankTable(o.sites, { empty: "No visits." })}</div>`);
+  panels.push(`<div class="panel wide"><h2>Latest crashes</h2>${o.crashes.length ? `<table><tr><th>When</th><th>Message</th><th>Device</th><th class="num">Open for</th></tr>${o.crashes
+    .map((c) => `<tr><td class="dim" style="white-space:nowrap">${fmtTime(c.t)}</td><td>${esc(c.message)}</td><td>${esc(c.device ?? "")}</td><td class="num">${fmtDur(c.secs)}</td></tr>`)
+    .join("")}</table>` : `<p class="dim">None in this window.</p>`}</div>`);
+  el.innerHTML = el.querySelector(".toolbar").outerHTML + `<div class="grid">${panels.join("")}</div>`;
+  wire();
+}
+
 // ---- Events ----
 
 async function renderEvents() {
@@ -611,9 +671,99 @@ async function renderTesters() {
   }
 }
 
+// ---- Karaoke: viewers' fixes to the Fes×LIVE lyrics (docs/live-viewer.md, "Fixes from viewers") ----
+
+const fmtAt = (sec) => {
+  const s = Math.max(0, Math.floor(sec));
+  const hms = [Math.floor(s / 3600), Math.floor(s / 60) % 60, s % 60];
+  return hms[0] ? `${hms[0]}:${String(hms[1]).padStart(2, "0")}:${String(hms[2]).padStart(2, "0")}` : `${hms[1]}:${String(hms[2]).padStart(2, "0")}`;
+};
+const singersText = (c, names) => (c.length ? c.map((id) => names?.[id] || `#${id}`).join(", ") : "Everyone");
+/** The change a report asks for (or the reviewer's `final`), in words. */
+function fixText(r, change = r.final ?? r) {
+  if (r.kind === "singers") return `Sung by ${esc(singersText(change.c, r.names))}`;
+  const d = change.to - r.line.t0;
+  return `${Math.abs(d).toFixed(2)} s ${d < 0 ? "earlier" : "later"} <span class="dim">(starts ${change.to.toFixed(2)})</span>`;
+}
+/** The site's choreo viewer a few seconds before the line, with `fix` applied (src/live/karaokeFix.ts's kfix). */
+function previewLink(base, r, fix) {
+  const u = new URL("live.html", base.replace(/\/?$/, "/"));
+  u.searchParams.set("live", r.live);
+  u.searchParams.set("t", String(Math.max(0, Math.floor(r.line.s - 3))));
+  if (fix) u.searchParams.set("kfix", `${r.line.s.toFixed(2)}:${r.kind === "time" ? `t${fix.to.toFixed(2)}` : `c${fix.c.join(".")}`}`);
+  return u.href;
+}
+const lineKey = (r) => `${r.live}|${r.songId}@${r.songStart}|${r.line?.n}|${r.line?.text}`;
+
+async function renderKaraoke() {
+  const el = $("#karaoke");
+  const show = el.dataset.show || "new";
+  el.innerHTML = `<div class="toolbar">
+    <select id="kf-show">${[["new", "to review"], ["accepted", "accepted, not applied yet"], ["all", "everything"]].map(([v, l]) => `<option value="${v}" ${v === show ? "selected" : ""}>${l}</option>`).join("")}</select>
+    <button id="kf-reload">Reload</button><span id="kf-sum"></span></div><p class="dim">Loading…</p>`;
+  $("#kf-show").onchange = (e) => ((el.dataset.show = e.target.value), renderKaraoke());
+  $("#kf-reload").onclick = renderKaraoke;
+  let data;
+  try {
+    data = await api("/api/fixes");
+  } catch (e) {
+    el.querySelector("p").outerHTML = `<p class="error">${esc(e.message)}</p>`;
+    return;
+  }
+  const count = (st) => data.reports.filter((r) => r.status === st).length;
+  $("#kf-sum").textContent = `${data.total} report${data.total === 1 ? "" : "s"} · ${count("new")} to review · ${count("accepted")} accepted, not applied`;
+  const groups = new Map();
+  for (const r of data.reports) {
+    const k = lineKey(r);
+    if (!groups.has(k)) groups.set(k, []);
+    groups.get(k).push(r);
+  }
+  const shown = [...groups.values()].filter((g) => show === "all" || g.some((r) => r.status === show));
+  if (!shown.length) {
+    el.querySelector("p").outerHTML = `<p class="dim">Nothing here.</p>`;
+    return;
+  }
+  const base = data.previewUrl;
+  el.querySelector("p").outerHTML = `<div class="reports">${shown
+    .map((g) => {
+      const r0 = g[0]; // the newest: its line is the file's latest
+      return `<div class="panel fix-group">
+        <div class="dim">${esc(r0.live)} · ${esc(r0.title)} · ${fmtAt(r0.line.s)}${base ? ` · <a href="${esc(previewLink(base, r0, null))}" target="_blank" rel="noopener">Play as it is</a>` : ""}</div>
+        <p class="lyric">${esc(r0.line.text)}</p>
+        <div class="dim small">Sung by ${esc(singersText(r0.line.c, r0.names))} · starts ${r0.line.t0.toFixed(2)}</div>
+        <table>${g
+          .map((r) => `<tr class="fix" data-id="${esc(r.id)}">
+            <td class="dim">${fmtTime(r.createdAt)}<br>${esc([r.device, r.os].filter(Boolean).join(" · "))}${r.build ? ` · ${esc(r.build)}` : ""}</td>
+            <td>${fixText(r, r)}${r.final && r.kind === "time" && r.final.to !== r.to ? `<br>accepted as ${fixText(r)}` : ""}${r.note ? `<p class="text">“${esc(r.note)}”</p>` : ""}</td>
+            <td class="status-${esc(r.status)}">${esc(r.status)}${r.reviewedBy ? `<br><span class="dim small">${esc(r.reviewedBy)}</span>` : ""}</td>
+            <td class="num">${base ? `<a href="${esc(previewLink(base, r, r.final ?? r))}" target="_blank" rel="noopener">Preview</a> ` : ""}${
+              r.status === "new"
+                ? `${r.kind === "time" ? `<input type="number" step="0.05" value="${r.to.toFixed(2)}" data-to title="When the line's first mora starts (s)"> ` : ""}<button data-act="accept">Accept</button> <button data-act="reject">Reject</button>`
+                : r.status === "applied" ? "" : `<button data-act="reopen">Reopen</button>`
+            }</td></tr>`)
+          .join("")}</table></div>`;
+    })
+    .join("")}</div>`;
+  for (const row of el.querySelectorAll("tr.fix")) {
+    for (const b of row.querySelectorAll("[data-act]")) {
+      b.onclick = async () => {
+        const to = row.querySelector("[data-to]");
+        try {
+          // the line's other reports, for the server to merge (accept) or put back to review (reopen)
+          const group = [...row.closest(".fix-group").querySelectorAll("tr.fix")].map((r) => r.dataset.id);
+          await api(`/api/fixes/${row.dataset.id}`, { method: "POST", body: { action: b.dataset.act, group, ...(to ? { to: Number(to.value) } : {}) } });
+          renderKaraoke();
+        } catch (e) {
+          alert(e.message);
+        }
+      };
+    }
+  }
+}
+
 // ---- sign-in and tabs ----
 
-const RENDER = { overview: renderOverview, loads: renderLoads, reading: renderReading, events: renderEvents, feedback: renderFeedback, testers: renderTesters };
+const RENDER = { overview: renderOverview, loads: renderLoads, reading: renderReading, viewer: renderViewer, events: renderEvents, feedback: renderFeedback, testers: renderTesters, karaoke: renderKaraoke };
 const loaded = new Set();
 function showTab(tab) {
   for (const b of document.querySelectorAll("nav button")) b.classList.toggle("on", b.dataset.tab === tab);

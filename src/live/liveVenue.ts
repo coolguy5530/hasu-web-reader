@@ -17,7 +17,7 @@ import type { GLTF, GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js"
 import { InspixBloom } from "./bloom";
 import {
   StageLighting, copyGlassMaterial, copyLightbakeMaterial, createGlassMaterial, createLightbakeMaterial, createRoomBgMaterial,
-  bindProbe, decodeProbeCube, readsProbe, copyOceanMaterial, createOceanMaterial, createSkyDomeMaterial, createUnlitGraphMaterial, RealtimeProbe, type RealtimeProbeJson, isGlass, isGlow, isLightbake, isOcean, isRoomBg,
+  bindProbe, decodeProbeCube, readsProbe, copyOceanMaterial, createOceanMaterial, createSkyDomeMaterial, createVenueShaderMaterial, createUnlitGraphMaterial, RealtimeProbe, type RealtimeProbeJson, isGlass, isGlow, isLightbake, isOcean, isRoomBg,
   isSkyDome, isVertexWindAlpha, lightReaches, probeFor, UNITY_PROBES, type MainLight, type ReflectionProbe, type RendererTrack,
   type RenderersJson, type AvatarValues,
 } from "./stageLighting";
@@ -435,7 +435,7 @@ export class LiveVenue {
 
   /** Offline export: the screens show the frame for t (true without screens). */
   screensReady(t: number): boolean {
-    return !this.screens || !this.effectsShown || this.screens.readyAt(t);
+    return !this.screens || !this.venue?.visible || this.screens.readyAt(t, this.effectsShown);
   }
 
   private get effectsShown() {
@@ -461,7 +461,8 @@ export class LiveVenue {
         this.dmxRender?.venueChanged();
         this.probesDirty = true;
       }
-      this.screens?.showVenue(true, (name) => this.venueSets?.shows(name) ?? true); // the scene's own screens
+      // the scene's own screens, and the movie rebuilt for them (offline export steps: the video seeks, it doesn't play)
+      this.screens?.showVenue(true, (name) => this.venueSets?.shows(name) ?? true, t, opts.playing, opts.rate);
       this.timelineProps?.update(t);
       for (const p of this.roomProps) {
         p.root.visible = placeProp(p.root, p.rest, p.entry, t);
@@ -643,6 +644,10 @@ export class LiveVenue {
         const tex = i !== undefined ? await texture(i).catch(() => null) : null;
         return createMirrorBallDecalMaterial({ name: src.name, floats: u.floats ?? {}, colors: u.colors ?? {}, st: u.textureST?._MainTex }, tex);
       }
+      // shaders ported in stageLighting.ts that take only the material (RS_Shadow_Alpha, ...); before the additive
+      // test, as some exports flag a ported shader additive
+      const ported = createVenueShaderMaterial(src, texture);
+      if (ported) return ported;
       if (src.userData.additive) return off;
       // Venue exports with the full Unity material (export_live_stage.py): the game's lightbake
       // shading, which the timelines' renderer tracks drive (stageLighting.ts).
@@ -713,7 +718,7 @@ export class LiveVenue {
             if (m === off) return m;
             if (m.userData.glass) return copyGlassMaterial(m as THREE.ShaderMaterial, own);
             if (m.userData.ocean) return copyOceanMaterial(m as THREE.ShaderMaterial, own, !!mesh.geometry.attributes.tangent);
-            const copy = m.userData.lightbake || m.userData.roomBg || m.userData.skyDome || m.userData.unlitGraph
+            const copy = m.userData.lightbake || m.userData.roomBg || m.userData.skyDome || m.userData.unlitGraph || m.userData.ownUniforms
               ? copyLightbakeMaterial(m as THREE.ShaderMaterial) : m.clone();
             // the copy's uniforms are its own: give the swaying ones the stage's clock back, and register
             // the reflecting ones with their probe (a realtime probe hands its users each new render)
@@ -887,6 +892,7 @@ export class LiveVenue {
         }
       },
     };
+    this.wireActivations(); // the snow's module tracks
     this.invalidate();
   }
 
@@ -1022,10 +1028,12 @@ export class LiveVenue {
     this.wireActivations();
   }
 
-  /** The venue's particle systems follow the activations too, whichever of the two loads last. */
+  /** The venue's particle systems follow the activations and the module tracks too, whichever loads last. */
   private wireActivations() {
     const acts = this.venueActs;
     if (acts && this.venueFx) this.venueFx.setActivations(acts.trackedPaths, (p, t, initial) => acts.stateAt(p, t, initial));
+    const lighting = this.lighting;
+    if (lighting && this.venueFx) this.venueFx.setParticleTracks(lighting.particlePaths(), (p, t) => lighting.particleValues(p, t));
   }
 
   /** Draw the venue's like renderers as batches (venueBatch.ts). */
