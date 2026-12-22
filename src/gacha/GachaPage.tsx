@@ -19,7 +19,7 @@ import { cryptoInt, drawPurchase } from "./rng";
 /** the rarities UR-or-better mode guarantees */
 const URISH_R = new Set(["UR", "BR", "LR"]);
 import { bannerFromPath, sharePath } from "./share";
-import { launchersOnThisDay, loadLaunchers, type LauncherJson } from "./onThisDay";
+import { launchersOnThisDay, useLaunchers } from "./onThisDay";
 import { ui } from "./TPopup";
 import { addItems, applyExchange, applyPetalExchange, applyPull, applySelectTicket, emptySave, HISTORY_MAX, loadSave, pointsOf, onSaveChangedElsewhere, receivePrize, storageWorks, storeSave, type GachaSave, type HistoryEntry, type PulledCard } from "./state";
 import { loadLang, storeLang, STRINGS, type Lang, type Strings } from "./strings";
@@ -147,10 +147,12 @@ export default function GachaPage() {
   // from the front page's Gacha link (gacha.html?today=1): this day's latest gacha on screen and the list at its This day
   // section, until a banner is picked
   const pinToday = useRef(new URLSearchParams(location.search).has("today"));
-  const [launchers, setLaunchers] = useState<LauncherJson | null>(null);
+  const launchers = useLaunchers();
   const [lang, setLang] = useState<Lang>(loadLang);
   const t = STRINGS[lang];
-  const [stripOpen, setStripOpen] = useState(loadStripOpen);
+  // arriving at This day, a wide screen's strip shows it, for this visit: the saved choice is the handle's
+  const [stripOpen, setStripOpen] = useState(() => pinToday.current || loadStripOpen());
+  const stripChosen = useRef(!pinToday.current);
   // a phone's banner list: a drawer over the game's top screen, opened from its header
   const [listOpen, setListOpen] = useState(false);
   const [searching, setSearching] = useState(!!initial.state.q);
@@ -188,13 +190,6 @@ export default function GachaPage() {
     setError(null);
     loadGachaIndex().then(setIndex, (e) => setError(String(e)));
   }, [attempt]);
-  useEffect(() => {
-    let live = true;
-    void loadLaunchers().then((d) => live && setLaunchers(d));
-    return () => {
-      live = false;
-    };
-  }, []);
   // the select tickets: loaded when something needs them (the menu, the history, the exchange), so a shared link that
   // only looks at a banner doesn't fetch them; a failed load is tried again the next time
   const [tickets, setTickets] = useState<SelectTicket[] | null>(null);
@@ -239,6 +234,7 @@ export default function GachaPage() {
     [storage],
   );
   useEffect(() => {
+    if (!stripChosen.current) return;
     try {
       localStorage.setItem(STRIP_KEY, stripOpen ? "open" : "closed");
     } catch {
@@ -261,13 +257,13 @@ export default function GachaPage() {
         : [],
     [launchers, entries],
   );
-  // arriving from the front page's Gacha link: the latest of them on screen (once), and on a wide screen the list open to show them
+  // arriving from the front page's Gacha link: the latest of them on screen; with none (or no launchers), the list as usual
   const todayFirst = today[0]?.banner.id;
   useEffect(() => {
-    if (!pinToday.current || todayFirst === undefined) return;
-    setSelected(todayFirst);
-    setStripOpen(true);
-  }, [todayFirst]);
+    if (!pinToday.current || launchers === undefined || !index) return;
+    if (todayFirst === undefined) pinToday.current = false;
+    else setSelected(todayFirst);
+  }, [todayFirst, launchers, index]);
   // a banner picked by hand (the list, a step, the carousel): the list follows it from then on
   const pick = useCallback((id: number) => {
     pinToday.current = false;
@@ -332,12 +328,15 @@ export default function GachaPage() {
     // the list alone (scrollIntoView would scroll the page's fixed frame too)
     const list = stripRef.current;
     if (list && pinToday.current) return list.scrollTo({ top: 0 });
-    const el = list?.querySelector<HTMLElement>(`[data-g="${banner?.id}"]`);
+    // its rows: in This day and in the list (the list's for a step's glide; none moves while either is in view)
+    const els = list ? [...list.querySelectorAll<HTMLElement>(`[data-g="${banner?.id}"]`)] : [];
+    const el = els[els.length - 1];
     if (!list || !el) return;
-    const top = el.offsetTop - list.offsetTop;
-    const middle = top - (list.clientHeight - el.offsetHeight) / 2;
+    const topOf = (e: HTMLElement) => e.offsetTop - list.offsetTop;
+    const inView = (e: HTMLElement) => topOf(e) >= list.scrollTop && topOf(e) + e.offsetHeight <= list.scrollTop + list.clientHeight;
+    const middle = topOf(el) - (list.clientHeight - el.offsetHeight) / 2;
     if (slide.current) list.scrollTo({ top: middle, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
-    else if (top < list.scrollTop || top + el.offsetHeight > list.scrollTop + list.clientHeight) list.scrollTo({ top: middle });
+    else if (!els.some(inView)) list.scrollTo({ top: middle });
   }, [banner, stripOpen, shown, listOpen]);
   // the slide is for the step that set it
   useEffect(() => {
@@ -428,7 +427,12 @@ export default function GachaPage() {
   // (sound.ts autoStart; this runs after the effect above has said which BGM is wanted)
   useEffect(() => gachaSound.autoStart(), []);
 
-  const update = (patch: Partial<ListState>) => setState((s) => ({ ...s, ...patch }));
+  // a change to the list (search, filters, order) lets it go from This day, as a pick does
+  const setList = (next: ListState | ((s: ListState) => ListState)) => {
+    pinToday.current = false;
+    setState(next);
+  };
+  const update = (patch: Partial<ListState>) => setList((s) => ({ ...s, ...patch }));
   // a phone: the canvas scaled to the screen's width or its height. 1000 units across: the points row and its button
   // (600 + 371) are the widest thing (the game's 1080 canvas fits them beside its 150-unit padding)
   const phoneU = Math.min(view.w / 1000, view.h / 1920);
@@ -551,7 +555,7 @@ export default function GachaPage() {
         <div className="flex shrink-0 items-center justify-between px-2 pb-1 font-jp text-[10px] text-white/60">
           <span className="tabular-nums">{index ? t.count(shown.length) : t.loading}</span>
           {isFiltering(state) && (
-            <button type="button" onClick={() => setState({ ...EMPTY, descending: state.descending })} className={`underline underline-offset-2 hover:text-white ${FOCUS}`}>
+            <button type="button" onClick={() => setList({ ...EMPTY, descending: state.descending })} className={`underline underline-offset-2 hover:text-white ${FOCUS}`}>
               {t.clear}
             </button>
           )}
@@ -573,7 +577,10 @@ export default function GachaPage() {
       {/* the strip's handle */}
       {wide && <button
         type="button"
-        onClick={() => setStripOpen((o) => !o)}
+        onClick={() => {
+          stripChosen.current = true;
+          setStripOpen((o) => !o);
+        }}
         aria-label={stripOpen ? t.hideList : t.showList}
         aria-expanded={stripOpen}
         title={stripOpen ? t.hideList : t.showList}
@@ -610,7 +617,7 @@ export default function GachaPage() {
           t={t}
           onCancel={() => setDialog(null)}
           onOk={() => {
-            setState(dialog.draft);
+            setList(dialog.draft);
             setDialog(null);
           }}
         />
@@ -847,7 +854,7 @@ const BannerList = ({ banners, today, selected, onSelect, t, scrollRef }: {
         {today.map(({ year, banner: b }) => (
           <div key={year}>
             <StripHeading>{t.thisDay(year)}</StripHeading>
-            <BannerRow b={b} on={b.id === selected} onSelect={onSelect} badge />
+            <BannerRow b={b} on={b.id === selected} onSelect={onSelect} badge data-g={b.id} />
           </div>
         ))}
       </div>

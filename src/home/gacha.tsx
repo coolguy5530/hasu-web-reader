@@ -1,18 +1,10 @@
-import { useEffect, useState } from "react";
 import { assetUrl } from "../remoteAssets";
 import { sharePath } from "../gacha/share";
-import { launchersOnThisDay, loadLaunchers, type LauncherJson } from "../gacha/onThisDay";
+import { launchersOnThisDay, useLaunchers } from "../gacha/onThisDay";
 
 /** The game's gacha button as it was on this date in past years (src/gacha/onThisDay.ts), each picture opening its gacha in the simulator. */
 export function GachaOnThisDay({ base, linkClass, className }: { base: string; linkClass: string; className?: string }) {
-  const [data, setData] = useState<LauncherJson | null>(null);
-  useEffect(() => {
-    let live = true;
-    void loadLaunchers().then((d) => live && setData(d));
-    return () => {
-      live = false;
-    };
-  }, []);
+  const data = useLaunchers();
   const shown = data ? launchersOnThisDay(data, new Date()) : [];
   return (
     <section className={className}>

@@ -91,7 +91,7 @@ export function PhoneTop({ banners, banner, detail, save, t, u, buttons, onSelec
           <button type="button" onClick={() => gachaSound.setOn(!soundOn)} aria-label={soundOn ? t.soundOff : t.soundOn} aria-pressed={!soundOn} title={soundOn ? t.soundOff : t.soundOn} className={`flex h-full items-center justify-center text-white ${FOCUS}`} style={{ width: Math.max(36, 70 * u) }}>
             {soundOn ? <Volume2 size={Math.max(18, 40 * u)} /> : <VolumeX size={Math.max(18, 40 * u)} />}
           </button>
-          <button type="button" onClick={onList} aria-label={listBadge ? t.showListToday : t.showList} title={t.showList} className={`relative flex h-full items-center justify-center text-white ${FOCUS}`} style={{ width: Math.max(36, 70 * u) }}>
+          <button type="button" onClick={onList} aria-label={listBadge ? t.showListToday : t.showList} title={listBadge ? t.showListToday : t.showList} className={`relative flex h-full items-center justify-center text-white ${FOCUS}`} style={{ width: Math.max(36, 70 * u) }}>
             <List size={Math.max(18, 40 * u)} />
             {listBadge && <img src={ui("ui_common_badgeicone")} alt="" className="absolute" style={{ right: 2, top: "18%", width: Math.max(12, 26 * u), height: Math.max(12, 26 * u) }} />}
           </button>
