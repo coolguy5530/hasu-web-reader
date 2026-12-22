@@ -202,7 +202,18 @@ timeline on the EN CDN, a 403).
   Henceforth's). The cut-ins' own timelines run on the song's clock, their dance starting a little before the window
   (0384's 0.7–4.4 s before: the game simulates a cut-in 2 s off screen, `CutInClip.OFF_SCREEN_SIMULATE_DURATION`).
   `pjsk_mv_package.py` writes the windows as mv.json `cutins` (`--cutins-only` rewrites just that, from `--bundles`); the
-  ingest fetches each new MV's cut-in timeline and the another3dmvCutIns table. Not played yet (the player).
+  ingest fetches each new MV's cut-in timeline and the another3dmvCutIns table.
+- **Played** (2026-12-21, `MvStage`'s cut-in scenes): every cut-in plays (the game shows only those whose card the player
+  owns; here all, with a Cut-ins switch in the View settings, the user's call). Its scene is a second `MvStage` on the
+  cut-in's MV (its stage, effects, post, camera and one dancer) drawing with the player's renderer, loaded 12 s before its
+  window and let go 3 s after. In the window the cut-in is drawn instead of the MV, through its fades (CutInClip,
+  disassembled: `ContainsWithTransition` spans start − entry in to end + exit out: the entry colour rises over `in` up to
+  the start and falls over `out` after, the exit's round the end), a full-screen quad drawn last. The cut-in dances
+  unseen for its last 2 s before showing and the MV for its last 2 s before coming back (`ContainsCutInOffScreenSimulate`,
+  `ContainsMainOffScreenSimulate`), so cloth has settled. Who dances it: the cast member at the MV position whose dancer
+  is the cut-in's (the same gameCharacterUnits id), else the first one cast (the user, 2026-12-21). A free camera stays on
+  the MV. A cut-in whose scene hasn't loaded when its window comes (a seek into it) is skipped until it has. Checked on
+  0384's first (18.8–25.9 s): the white fade, the cut-in's own set and back (`.inspect-tmp/pjsk-mv/cutin-0384/sheet.jpg`).
 - **3 layers, not dances**: `motion_0060_03_scale`, `motion_0074_03_scale`, `motion_0116_03_scale`. Each is on a
   second `Character1` track over that position's dance, scaling bones (no joint moves 5 cm). They're flagged in their
   MV's `mv.json` (`motions.<clip>.still`) for the player to apply as bone scales.
