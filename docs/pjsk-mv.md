@@ -746,6 +746,21 @@ from the effect timeline bundle (`live_pv/timeline/<mv>/effect`), whose prefabs 
     with seed 0 Unity lands 58.5 % of the way from min to max, whatever the range (the player had taken the midpoint).
   - *PerceptualBlend gradients* (81 systems, 5 MVs): blended in Oklab between the keys' linear colours, the keys
     being sRGB (red → blue is (0.549, 0.325, 0.635) halfway, white → black 0.389).
+  - *Arc and edge modes* (the Shape module's MultiModeParameter): Loop runs at speed × 360° a second round the arc
+    (speed × 1 unit a second along an edge's radius) from the system's start, not restarting with its loops; Ping-Pong
+    goes back and forth; Burst Spread spaces a burst evenly (n − 1 gaps, n round a full circle); a spread snaps every
+    mode, Random too, down to a multiple of spread × range. Spheres, hemispheres, cones, donuts and circles take the
+    arc (the player had honoured Burst Spread on circles only: 628 spheres, 56 cones, 30 donuts, 37 hemispheres in
+    Burst Spread, about 100 cone / donut / circle systems in Loop or Ping-Pong, 12 edges); boxes and rectangles have
+    no arc, their modes do nothing. A sphere's arc goes round Z, and a hemisphere is the +Z half (the player had put
+    the poles on Y: 345 hemispheres pointed the wrong way).
+  - *Align to Direction* (87 systems, 10 MVs): the start direction (the shape's, in the system's own space even when
+    it simulates in world space) becomes Euler x = asin(−dy), y = atan2(dx, −dz) on top of the start rotation. Unity
+    turns a view-aligned billboard by its full 3D rotation (the quad tilts in the camera's frame: Euler (x, y, −z));
+    the player had used z only, so the 1,638 view billboards with a 3D start rotation now tilt as well.
+  - *Velocity over Lifetime in world space* (178 systems, 8 MVs): the world vector, × the system's scale
+    component-wise, mapped into the simulation space (a world velocity (1, 0.5, 0) under a scale of (2, 1, 0.5)
+    moves a particle (2, 0.5, 0) a second).
 - **Not yet:** the effect timeline's own AnimationTrack (KILLER's `ground_EF` group plays `ani_eff_0474_gr` on a
   track as well as in its LiveEffectClip) and the modules above.
 
