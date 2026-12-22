@@ -100,6 +100,13 @@ export function useWide(query = WIDE): boolean {
 export const BAR_PX = 56;
 /** The wide header's height */
 export const HEADER_PX = 56;
+/**
+ * The wide page's gutters, 24 px (40 px from 1280 px): the page's (Home.tsx, phones keep their own), the header's, and
+ * the menu window's right edge under MENU. One set here so they line up; whole class names, for Tailwind to find.
+ */
+export const PAGE_X = "md:px-6 xl:px-10";
+const HEADER_X = "px-6 xl:px-10";
+const MENU_RIGHT = "right-6 xl:right-10";
 
 const FOCUS = "focus-visible:outline focus-visible:outline-2 focus-visible:outline-action";
 const reducedMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -388,7 +395,8 @@ export function WideHeader({
   const { list, onKeyDown } = useTabKeys(HOME_TABS, tab, onChange);
   return (
     <header className={`sticky top-0 z-40 border-b border-line bg-ink light:bg-surface ${className ?? ""}`} style={style}>
-      <div className="mx-auto flex max-w-5xl items-stretch gap-5 px-6 lg:gap-8" style={{ height: HEADER_PX }}>
+      {/* the page's whole width, with its gutters; the gaps 20 px below `lg`, so the beta's tabs and links fit at 768 px */}
+      <div className={`flex items-stretch gap-5 lg:gap-8 ${HEADER_X}`} style={{ height: HEADER_PX }}>
         <h1 className="flex shrink-0 items-center text-lg font-medium tracking-tight">Hasunosora Archive</h1>
         <div className="flex min-w-0 flex-1 items-stretch gap-1">
           <div ref={list} role="tablist" aria-label="Sections" onKeyDown={onKeyDown} className="flex items-stretch gap-1">
@@ -872,13 +880,12 @@ export function GameMenu({
       <div ref={bgRef} className="absolute inset-0 touch-none bg-black/60 light:bg-black/[0.149]" onClick={() => onClose(true)} />
       <div
         ref={panelRef}
-        className="pointer-events-none absolute"
+        // wide: under MENU, the window's right edge on the header's content edge (its gutter)
+        className={`pointer-events-none absolute ${wide ? MENU_RIGHT : ""}`}
         style={
           wide
-            ? // under MENU: the window's right edge on the header's content edge
-              {
+            ? {
                 top: 12,
-                right: "max(24px, calc((100vw - 1024px) / 2 + 24px))",
                 width: u(PANEL_W),
                 height: u(panelH),
               }

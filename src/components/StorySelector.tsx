@@ -95,6 +95,8 @@ export const StorySelector: React.FC<StorySelectorProps> = ({
   headerExtras,
 }) => {
   const inline = variant === "inline";
+  // the drawer's column; in the front page it takes the page's width (the page sets its gutters)
+  const column = inline ? "" : "mx-auto max-w-5xl";
   const open = inline || openProp;
   const byScript = useMemo(() => new Map((catalog ?? NO_CATALOG).map((ep) => [ep.scriptId, ep])), [catalog]);
   const [loadedIndex, setIndex] = useState<StoryIndex | null>(() => cachedStoryIndex());
@@ -357,7 +359,7 @@ export const StorySelector: React.FC<StorySelectorProps> = ({
   // header: 活動記録, the segments, the count
   const header = (
     <div className={`shrink-0 border-b border-slate-800/80 bg-[#0c1422]/90 px-3 py-2.5 lg:px-6 ${inline ? "rounded-t-2xl" : ""}`}>
-      <div className="mx-auto flex w-full max-w-5xl flex-wrap items-center justify-between gap-3">
+      <div className={`${column} flex w-full flex-wrap items-center justify-between gap-3`}>
         <div className="flex flex-wrap items-center gap-3">
           <BookOpen className="h-4 w-4 text-action" />
           <div className="flex items-baseline gap-2">
@@ -400,7 +402,7 @@ export const StorySelector: React.FC<StorySelectorProps> = ({
   const body = (
     <div className={inline ? "" : "flex-1 overflow-y-auto overscroll-contain"}>
       {error && (
-        <div className="mx-auto w-full max-w-5xl px-4 py-3.5 sm:px-6">
+        <div className={`${column} w-full px-4 py-3.5 sm:px-6`}>
           <div className="mb-3 text-sm text-rose-300">
             Couldn't load the story list ({error}){catalog ? "; showing the episodes in the reader." : "."}
           </div>
@@ -418,11 +420,11 @@ export const StorySelector: React.FC<StorySelectorProps> = ({
         </div>
       )}
       {!index && !error && (
-        <div className="mx-auto w-full max-w-5xl px-4 py-6 text-sm text-slate-400 sm:px-6">Loading chapters…</div>
+        <div className={`${column} w-full px-4 py-6 text-sm text-slate-400 sm:px-6`}>Loading chapters…</div>
       )}
 
       {index && (
-        <div className="mx-auto flex w-full max-w-5xl flex-col gap-3.5 px-4 py-3.5 sm:px-6">
+        <div className={`${column} flex w-full flex-col gap-3.5 px-4 py-3.5 sm:px-6`}>
           {segment === 0 && (
             <>
               {/* year carousel */}
@@ -547,7 +549,7 @@ export const StorySelector: React.FC<StorySelectorProps> = ({
 
           {segment !== 0 && (
             /* chapter list (the game's second segment): wide chapter cards */
-            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 md:grid-cols-3">
+            <div className={`grid grid-cols-1 gap-2.5 sm:grid-cols-2 md:grid-cols-3 ${inline ? "xl:grid-cols-4 2xl:grid-cols-5" : ""}`}>
               {shown.map((s) => {
                 const isSel = s.id === selected?.id;
                 return (
@@ -587,7 +589,8 @@ export const StorySelector: React.FC<StorySelectorProps> = ({
           {/* selected series: synopsis, then its parts as a timeline */}
           {selected && (
             <section className="flex flex-col gap-3">
-              <div>
+              {/* a readable line length when it spans the front page */}
+              <div className={inline ? "max-w-4xl" : ""}>
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5">
                   <span className="text-xs font-medium text-action">
                     {[selected.yearText, selected.monthText].filter(Boolean).join(" · ")}
