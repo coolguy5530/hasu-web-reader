@@ -410,6 +410,9 @@ export class CharacterStage {
   onSeek: ((t: number) => void) | null = null;
   /** She was moved or turned (keys or a drag), once a drag ends. */
   onPlace: ((place: Place) => void) | null = null;
+  /** The browser took the 3D view away (webglcontextlost): nothing draws until the page is reloaded. */
+  onContextLost: (() => void) | null = null;
+  contextLost = false;
 
   constructor(private container: HTMLElement) {
     const canvas = document.createElement("canvas");
@@ -430,6 +433,13 @@ export class CharacterStage {
       // the members' costumes (and their grafted heads) get their textures' top level first
       worn: () => new Set(this.actors.flatMap((a) => (a.current ? this.kit.scenesOf(a.current.model) : []))),
       onTopMip: () => (this.dirty = true),
+    });
+    // the browser can take the 3D view away (the GPU out of memory, or its process gone): the page says so, the
+    // stage stops drawing (#320: "the whole page goes blank until you reload")
+    canvas.addEventListener("webglcontextlost", (e) => {
+      e.preventDefault();
+      this.contextLost = true;
+      this.onContextLost?.();
     });
     canvas.style.display = "block";
     canvas.style.width = "100%";

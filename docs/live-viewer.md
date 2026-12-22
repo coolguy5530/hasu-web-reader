@@ -2528,7 +2528,25 @@ copy a link. Linked from the front page's footer.
   (`CrashScreen` in `main.tsx`) instead of a blank page, and sends a report at once with the error's message (URLs
   taken out). Added after the user's report of a blank page after picking a picture of their own in Mac Chrome, which
   didn't reproduce in headless Chrome (a 12 MP JPEG and an 8000 x 6000 PNG, with and without a room, desktop and
-  phone sizes, the beta build's code on): the next one comes back with its error.
+  phone sizes, the beta build's code on): the next one comes back with its error. **The cause, found 2026-12-21 from
+  the user's screen recording:** a click on the "Your picture" / "Another picture" tile focuses its visually hidden file
+  input, and the browser scrolls the boxes round a focused element to show it, the viewer's outer box too: it was
+  `fixed inset-0 overflow-hidden`, which the user can't scroll but the browser can. With the View window scrolled far
+  down, the input sat ~2,500 px below, so the whole viewer went off the screen the moment the file dialog opened,
+  leaving the empty page (the DOM, the 3D view and the beta tab all still there). Headless runs never showed it: they
+  handed the file to the input without clicking the tile. Fixed by making the outer box `overflow-clip` (a clipped box
+  can't be scrolled at all) and the tile `relative` (its input inside it); checked by clicking the tile (the outer box
+  stays at 0 with the dialog open and after a 48 MP photo is picked) and in a visible Chrome with the real macOS file
+  dialog (black before the fix, the viewer after). Also since 2026-12-21 (#320, after the
+  #165 session measured rooms at 195–413 MB of GPU memory each and found no leak) the viewer also handles the browser
+  taking the 3D view away (`webglcontextlost`: the GPU out of memory, or its process gone, which in Mac Chrome blanks
+  the stage): "The 3D view stopped. The browser may be short of memory." and Reload over the stage, and a report at
+  once as a crash ("WebGL context lost", the JS heap where Chrome gives it, whether a room or her own picture was on).
+  Your picture is decoded straight to its kept size (its size read from the file's header first, then one
+  `createImageBitmap` to 1920 px on the long side, never larger), where it was decoded whole first: a 48 MP phone photo
+  was ~190 MB of pixels at once. Checked 2026-12-21: a 12 MP and a 48 MP JPEG and an 8000 x 6000 PNG kept at
+  1920 x 1440 (0.10, 0.15, 0.29 s), an 800 x 600 one kept as it is; the context lost (WEBGL_lose_context) showed the
+  message and sent "WebGL context lost, heap 94 MB, own picture on".
 - **Costumes** are the choreo viewer's (`3d/costume/` since #176, `live_costumes.json`), built by `src/live/costumeKit.ts`,
   which LiveStage uses for its rigs too (moved out of LiveStage in the same change): game looks, the face rig, the
   grafted head of a `+` link, cloth, ASTC where the GPU takes it, textures capped at 512 px on touch screens. One
