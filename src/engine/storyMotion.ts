@@ -55,7 +55,7 @@ export interface StoryMotionStart {
   breathing?: number;
   /** a jump or skip into a motion already running: seconds since its command (a part's opening, before line 1) */
   elapsedSec?: number;
-  /** a jump to another line, the motion already running there: no motion change in the game (its sounds start clean) */
+  /** restore another line immediately, discarding the old transition (its sounds start clean) */
   jump?: boolean;
 }
 
@@ -346,7 +346,7 @@ export function playStoryMotion(
 
   // playType 0 after a motion with an @o: play that out first (MotionHandler.Blend). (A skip seeks the new motion
   // alone: the game's skip never plays the command.)
-  if (start.state === "in" && start.blend && state.outClip && state.steps.length && !seek) {
+  if (!start.jump && start.state === "in" && start.blend && state.outClip && state.steps.length && !seek) {
     host.motionSe?.changeStart(); // (MotionHandler.Blend; the crossfade comes after the @o)
     state.outgoing = null;
     state.outgoingLeft = 0;
@@ -388,7 +388,7 @@ export function playStoryMotion(
   // then) or the command cuts in (即時再生). Freeze first (it's the pose on screen), then hand the
   // scene back to the mixer's own output. (A seek lands that far into the blend.)
   const frozen =
-    start.blend && state.steps.length && seek < MOTION_SWITCH_BLEND_SEC
+    !start.jump && start.blend && state.steps.length && seek < MOTION_SWITCH_BLEND_SEC
       ? freezePose(root, toPlay, state.clock - seek, MOTION_SWITCH_BLEND_SEC)
       : null;
   if (state.blend) unblend(state.blend);

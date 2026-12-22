@@ -246,16 +246,15 @@ Other sessions have these. Check before starting something that overlaps.
   What's left is a whitish glow on the wide-shot sticks that bloom of their own colours doesn't give. Its source
   isn't in the dumped data or code. Figures: `https://storage.googleapis.com/hasu-archive-docs/docs/media/issue144-crowd-2000.png`,
   `…/issue144-flare-2300.png`.
-- **Game behaviour that isn't played yet** (#147) (from the recordings and timelines; details in
-  `docs/live-viewer.md`): the switcher's zoom commands (`CameraSwitchCommandReceiver.ZoomCommand`) and
-  `CharacterFocusableReceiver`; Densyoku/blinder renderers not on fixtures (and Densyoku
-  fixtures the viewer finds no mesh for: of the `RS_DensyokuLight_2506` bulbs, 8 of 31 on stage 35 are drawn and
-  none of 37's 23 or 39's 19, `Fixtures/Baloon` and `Fixtures/demsyoku`; not looked into, 2026-12-18); the
-  hall lives' activation tracks on venue objects (snow and cloud particles, the mirror ball, shadow
-  walls); VLB clips blending where they overlap (157 pairs); `FootShadowActivationTrack` (one clip, in
-  `3d_timeline_0031098391` at 99.5–164.2 s) and `FootShadowColorTrack` (no exporter: the viewer assumes the
-  black every timeline in the dump has, which is also the Fes×LIVE shadow's own colour, `src/live/footShadow.ts`). Unported venue shaders are left out:
-  `scripts/audit_live_shaders.py … --unported` lists them.
+- **URP Lit on a few small venue objects** (#354, 2026-12-21; left from #147): the only venue shader still left out
+  (`scripts/audit_live_shaders.py … --unported`): penlight holders, 金沢's background hair, 01/18's front tables, 32's net
+  and floor. A full PBR port for a few small objects; the Unity oracle from #147 can check it.
+- **The Buds' snow: Magica wind, colour tracks, ガランドフラッシュ's speed modifier** (#355, 2026-12-21; left from #147):
+  `pt_Snow/Magica Wind Zone`'s tracks and the snow's `MagicaWindTargetParticle`, the snow's `_BaseColor` tracks, and
+  `VelocityModule.speedModifier` (exported, not played; measure Unity's semantics first).
+- **BGP Overture's FootShadowActivationTrack** (#356, 2026-12-21): left out by decision, as nothing of it shows (the
+  Overture screen covers the stage while it acts; its Revert only reaches members who aren't drawn). Code on
+  `agents/147-foot-shadow`.
 - **Performance** (#140, closed 2026-12-18): N done (#254); the track-driven batches, H, J's program sharing measured
   and left out; J's split view gone, WebGPU not attempted. Left of `docs/choreo-viewer-performance.md`'s "Suggested
   order": I, smaller assets (#196). The largest phone cost is now the members' cloth (12 ms of a phone-class frame's
@@ -316,20 +315,24 @@ Other sessions have these. Check before starting something that overlaps.
   (Photo Studio) shares the shot and angle ideas: whichever comes next should reuse `CharacterStage.frame`'s box.
 - **Any motion on anyone, what's left** (#161; built 2026-12-17: story motions (no props: none is linked to a motion), Fes×LIVE / With×MEETS
   performances on any body with hand IK, moving and turning her; Fes×LIVE / With×MEETS tabs, a slider per song, a
-  seamless switch of performer and the fan cam on 2026-12-17). Not done: a performance's camera (the stream's own
-  switcher, or the song's timeline camera) as a view; the venue behind a performance instead of a story background.
-  Props inferred for story motions from the scripts were removed on 2026-12-18 (the user's decision: only props the
-  game's data names directly).
+  seamless switch of performer and the fan cam on 2026-12-17). The live's own stage behind a performance and its
+  cameras (Stream: the broadcast's switcher; Song: the song's timeline camera) as a view were built on 2026-12-21
+  (`agents/p2-161-stages`, docs/live-viewer.md "The live's stage", "Live camera"). Left: the venues' textures are
+  WebP, decoded to plain RGBA on the GPU (no ASTC or smaller set for venues in the choreo viewer either), which is most
+  of what the live's stage costs on a phone; a venue export with the game's ASTC textures (as the costumes have) would
+  cut it. Props inferred for story motions from the scripts were removed on 2026-12-18 (the user's decision: only
+  props the game's data names directly).
 - **Blank page after Your picture** (#320, 2026-12-20): the user's Mac Chrome went blank after picking a picture of
   their own as the character viewer's background; not reproduced in headless Chrome (`docs/live-viewer.md`, "Reports
   and crashes"). Most likely the GPU out of memory (rooms 195–413 MB of textures each, measured by the #165 session;
   ASTC story sets in PR #369). Since 2026-12-21 a lost 3D view shows a message with Reload and is reported with the
   heap and what was on, and Your picture decodes straight to 1920 px: close #320 once a report or the user confirms.
 - **More 3D sets for the character viewer** (#161, after the With×MEETS rooms, 2026-12-18): the story's sets are in
-  (77, 2026-12-20, `docs/live-viewer.md` "Rooms"); 10 are left out for want of a spot with a backdrop or for being
-  pieces (152, 222, 295, 123, 156, 117, 118, 260, 232, 234): the nearest-open-floor search (`openFloor`, 2026-12-20)
-  might bring the first four back. 31 (八重咲ステージ_with用) and the concert stages need the live viewer's lightbake
-  materials and stage lighting (`LiveStage`, stageLighting.ts), not the room loader. Not built.
+  (77, 2026-12-20, `docs/live-viewer.md` "Rooms"), 152 since 2026-12-21 (with the open-floor search, seen from 270°);
+  9 are left out for want of a room round her or for being pieces (222, 295, 123, retried 2026-12-21; 156, 117, 118,
+  260, 232, 234). 31 (八重咲ステージ_with用) and the 17 concert stages are rooms since 2026-12-21 (still venues through
+  `LiveVenue`, `agents/p2-161-stages`). Their tiles' thumbnails (18 new and 152's, rendered locally into
+  `.inspect-tmp/stages/room_thumbs/` of that worktree) wait for the user's go-ahead to go to `3d/room_thumbs/`.
 - **Front-page entry** (#161, 2026-12-18): the Members row after Story (`src/home/members.tsx`, docs/ui.md "Front
   page"), each select card opening the viewer on her (`?who=<letter>`); it replaced the footer's "The cast in 3D"
   link. On `agents/p2-161` with the viewer, so it reaches `main` with it. Her name under the card opens a menu of her
@@ -387,8 +390,9 @@ Other sessions have these. Check before starting something that overlaps.
 - **Motions on a jump to a later line** start at `@l` when an earlier line started them (`motionStartFor`); the game
   seeks them to the line's message like line 1's (`OnSkipAnimationCorrector`, "Story motions" in `docs/story-reader.md`;
   line 1 does since #126, and Next before the line before has played out since #182), and a jump that keeps the same
-  motion running leaves it where it was. A jump back (Prev, the slider) seeks too in the game (`SetMotionImmediately`
-  with `isBackward`).
+  motion running restarts it at the snapshot pose since 2026-12-21. Jumps now restore immediately, including Prev
+  and the slider (`SetMotionImmediately` with `isBackward`); the remaining gap is seeking earlier commands to the
+  message time on later lines.
 - **One costume pipeline.** (#121) `export_costume.py` is the one costume exporter (2026-12-16: it took
   `meshCategory`, the glTF alpha hints, sparse morphs and `_materials.json` from `export_live_costume.py`,
   which is gone), and the choreo viewer loads `3d/costume/` like the story reader; the 475 re-exports were

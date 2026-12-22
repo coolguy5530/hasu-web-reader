@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { ChunkStore, LEGACY_ROOT, type LiveIndex } from "../live/motion";
+import { ChunkStore, LEGACY_ROOT, MUSCLE_COUNT, type LiveIndex } from "../live/motion";
 import { RETRY_MS } from "../live/chunkCache";
 import { FaceRig, LipStore, blinkAt, expressionAt, type ExpressionTrack, type FaceJson } from "../live/face";
 import { SubBoneStore } from "../live/subbones";
@@ -394,25 +394,13 @@ export class Performance {
     if (recordedAv === undefined) return false;
     if (recorded && target.faceJson && characterOf(recorded) !== characterOf(target.faceCostume) && this.faceOf(recorded) === undefined) return false;
     if (!this.everPosed && !this.heldItemsIn(target, v)) return false;
-    const height = target.av.scale;
-    const ground = recordedAv?.scale ?? height;
-    const rot = c?.rootRotation ?? LEGACY_ROTATION;
-    const root = c?.root ?? LEGACY_ROOT;
-    // alone: round where the song began; with others: where the stage puts her, the spawn's root and all (the stage's
-    // own origin on the viewer's spot)
-    const [ox, , oz] = this.centred ? [0, 0, 0] : this.origin!;
-    const shift: Vec3 = this.centred ? [root[0], 0, root[2]] : [0, 0, 0];
-    // the spawn's root plus the song's start (LiveStage.stageRoot)
-    const start = qrot(rot, [ox * ground, 0, oz * ground]);
-    this.stageOffset = this.centred ? [0, root[1], 0] : [root[0] + start[0], root[1] + start[1], root[2] + start[2]];
-    const rootT = add(shift, qrot(rot, [(s.pos[0] - ox) * ground, s.pos[1] * height, (s.pos[2] - oz) * ground]));
-    const rootQ = qmul(rot, s.rot);
+    const { rootT, rootQ, ownT, offset } = this.placement(s, c, target.av.scale, recordedAv?.scale ?? target.av.scale);
+    this.stageOffset = offset;
     const pose = target.solver.solve(s.muscles, rootT, rootQ);
     // another character's body (a grafted head doesn't change whose body dances)
     const otherBody = !recorded || characterOf(recorded) !== characterOf(outfitOf(target.outfit));
     if (otherBody && recordedAv) {
       // her own body stands at her own height
-      const ownT = add(shift, qrot(rot, [(s.pos[0] - ox) * ground, s.pos[1] * ground, (s.pos[2] - oz) * ground]));
       this.handIk(pose, target, recordedAv, s.muscles, rootT, ownT, rootQ);
     }
     writePose(target, pose);
@@ -423,6 +411,45 @@ export class Performance {
     this.everPosed = true;
     return true;
   }
+
+  /**
+   * Where a sample puts her (Unity space, the stand's frame), as LiveStage.stageRoot places members: the spawn's root
+   * and rotation, the height by the shown body (`height`, its humanScale) and the ground by the recorded one's. Alone,
+   * round where the song began; with others (`centred`), where the stage puts her, the spawn's root and all (the
+   * stage's own origin on the viewer's spot). `ownT`: her own body's (at the recorded height), `offset`: the stage's
+   * coordinates less the stand's (stageOffset).
+   */
+  private placement(s: { pos: Vec3; rot: Quat }, c: ReturnType<Performance["period"]>, height: number, ground: number) {
+    const rot = c?.rootRotation ?? LEGACY_ROTATION;
+    const root = c?.root ?? LEGACY_ROOT;
+    const [ox, , oz] = this.centred ? [0, 0, 0] : this.origin!;
+    const shift: Vec3 = this.centred ? [root[0], 0, root[2]] : [0, 0, 0];
+    // the spawn's root plus the song's start (LiveStage.stageRoot)
+    const start = qrot(rot, [ox * ground, 0, oz * ground]);
+    const offset: Vec3 = this.centred ? [0, root[1], 0] : [root[0] + start[0], root[1] + start[1], root[2] + start[2]];
+    const rootT = add(shift, qrot(rot, [(s.pos[0] - ox) * ground, s.pos[1] * height, (s.pos[2] - oz) * ground]));
+    const ownT = add(shift, qrot(rot, [(s.pos[0] - ox) * ground, s.pos[1] * ground, (s.pos[2] - oz) * ground]));
+    return { rootT, rootQ: qmul(rot, s.rot), ownT, offset };
+  }
+
+  /**
+   * A bone of hers (a HumanBodyBones name) at video time v on the target's body (Unity space, the stand's frame), as
+   * pose() puts it without the hand IK; null where her motion there isn't loaded, she isn't on stage then, or what
+   * placing her needs hasn't come yet. The song cameras' base points and the aimed lights read members' bones away
+   * from the playhead (LiveStage.boneWorldAt).
+   */
+  boneAt(target: PerformanceTarget & { solver: HumanoidSolver }, v: number, human: string): Vec3 | null {
+    const node = target.av.bones[human];
+    if (node === undefined || (!this.origin && !this.centred)) return null;
+    const s = this.store.sample(this.performer, v, this.boneMuscles);
+    if (!s) return null;
+    const c = this.period(v);
+    const recordedAv = c ? this.avatars.get(c.costume) : null;
+    if (recordedAv === undefined) return null;
+    const { rootT, rootQ } = this.placement(s, c, target.av.scale, recordedAv?.scale ?? target.av.scale);
+    return target.solver.globalPositions(target.solver.solve(s.muscles, rootT, rootQ))[node] ?? null;
+  }
+  private boneMuscles = new Float32Array(MUSCLE_COUNT);
 
   /** The performer's hand goals, from her pose on her own avatar, reached by the target's arms (handIk.ts). */
   private handIk(pose: Pose, target: PerformanceTarget, own: AvatarJson, muscles: Float32Array, rootT: Vec3, ownT: Vec3, rootQ: Quat) {

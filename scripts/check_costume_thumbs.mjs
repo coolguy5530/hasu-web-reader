@@ -32,9 +32,10 @@ const SKIP = {
   "src/live/props.ts": "venue", "src/live/stageLighting.ts": "venue", "src/live/timedAssets.ts": "venue",
   "src/live/timelineEffects.ts": "venue", "src/live/timelineProps.ts": "venue", "src/live/venueActivations.ts": "venue",
   "src/live/venueBatch.ts": "venue", "src/live/venueScreens.ts": "venue", "src/live/venueSets.ts": "venue",
+  "src/live/liveVenue.ts": "venue",
   // camera modes (the driver sets the camera itself)
   "src/live/broadcastCamera.ts": "camera", "src/live/fixedCamera.ts": "camera", "src/live/idolCamera.ts": "camera",
-  "src/live/timelineCamera.ts": "camera", "src/live/myCamera.ts": "camera",
+  "src/live/timelineCamera.ts": "camera", "src/live/myCamera.ts": "camera", "src/live/onAirCamera.ts": "camera",
   // the player (otaku mode, beta only): never built in a thumbnail (setPlayer is only called by the viewer)
   "src/live/player/player.ts": "the player", "src/live/player/placement.ts": "the player", "src/live/player/rig.ts": "the player",
   "src/live/player/sfx.ts": "the player", "src/live/player/state.ts": "the player",

@@ -122,6 +122,14 @@ beta feature with its own bucket folders adds them to those lists; when a featur
 so `main`'s file versions them. (The first merge of this into `beta` may conflict on the generator's `PREFIXES` line, where
 `beta` had added `gacha`, and in `src/assetVersions.ts`: keep `main`'s and regenerate.)
 
+**The MV data is stored gzip-encoded** (2026-12-21): `pjsk/mv/<id>/{motion,face,camera,stage}/…bin`, 1.26 → 0.78 GB in the
+bucket, read the same way (`fetch` → `arrayBuffer()`, decoded by the browser). Uploads stage them like a live's chunks
+(`upload_assets_gcs.sh`), and `uv run scripts/gzip_live_chunks.py --only pjsk/mv --dry-run` checks the store against the
+bucket. Testers have had the smaller files since 2026-12-21 (beta 914d8a09 updated only `beta`'s own `src/assetVersions.ts`
+`pjsk/mv` lines, as `beta` hadn't merged #318 yet; when it does, that file must drop its `pjsk/mv` lines, which are read first
+and would shadow `src/assetVersionsBeta.ts`: regenerate both after merging `main`). `pjsk-mv-spike`, which the daily ingest
+runs, has `main`'s upload scripts since f54afe46 (2026-12-21), so new MVs upload gzip-encoded too.
+
 **Fixes from feedback** go on the feature branch (then merge it into `beta` again and deploy), so the PR to `main` has
 them.
 
