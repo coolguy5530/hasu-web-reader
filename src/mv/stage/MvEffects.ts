@@ -17,7 +17,8 @@
  * per-particle randoms are a hash of (seed, birth id, property). The game's LiveEffectBehaviour resets every
  * system's seed (`seedPolicy` liveEffectReset: seed 0), so sibling systems with the same settings emit the same
  * particles (the rings and glows layered on one another). Motion is analytic, in the system's own (Unity) space:
- * shape point and direction × start speed, Velocity over Lifetime integrated over the normalised age, gravity;
+ * shape point (arc and edge modes: random, loop, ping-pong, burst spread) and direction × start speed, Velocity over
+ * Lifetime integrated over the normalised age (world-space velocity mapped into the system's space), gravity;
  * Limit Velocity (dampen, separate axes, drag × size / speed², as Unity 2022.3 measures) is stepped at 60 Hz on
  * the start velocity. Size, rotation (Randomize Rotation flipping the spin too) and colour over lifetime (gradients
  * blended, fixed or perceptual), texture-sheet frames, Birth and Death sub-emitters (children start at the parent
@@ -25,8 +26,8 @@
  * Unity behaviour was measured in Unity 2022.3.62f2 (docs/pjsk-mv.md, "Unity's particle behaviours, measured"),
  * the comment says so.
  *
- * Drawn per system in one instanced draw: billboards (view, facing, local- or world-aligned, horizontal,
- * vertical), mesh particles (the renderer's mesh from effects.glb), with Unity's min / max particle size (fractions
+ * Drawn per system in one instanced draw: billboards (view and facing ones turned by the full 3D rotation, as
+ * Align to Direction sets it; local- or world-aligned, horizontal, vertical), mesh particles (the renderer's mesh from effects.glb), with Unity's min / max particle size (fractions
  * of the view width), sorting fudge (the sort point moved along the view ray), per-renderer blend / depth / cull.
  * Shading is the game's effect shaders' product, gamma space like the stage (raw textures, no output conversion):
  * texture × particle colour × `_Color` (the shaders that read them; Brightness/Add premultiplies alpha,
@@ -54,7 +55,7 @@ type Gradient = Record<string, number | Rgba | undefined>;
 interface MinMaxGradient { minMaxState?: number; minColor?: Rgba; maxColor?: Rgba; minGradient?: Gradient; maxGradient?: Gradient }
 interface Vec3 { x: number; y: number; z: number }
 interface Burst { time?: number; countCurve?: Curve; cycleCount?: number; repeatInterval?: number; probability?: number }
-interface Arc { value?: number; mode?: number; spread?: number }
+interface Arc { value?: number; mode?: number; spread?: number; speed?: Curve }
 
 interface SystemDef {
   id: string;
@@ -78,11 +79,11 @@ interface SystemDef {
   ShapeModule?: {
     enabled?: boolean; type?: number; angle?: number; length?: number; radius?: number | Arc; arc?: Arc; radiusThickness?: number;
     donutRadius?: number; m_Position?: Vec3; m_Rotation?: Vec3; m_Scale?: Vec3;
-    randomDirectionAmount?: number; sphericalDirectionAmount?: number; randomPositionAmount?: number;
+    randomDirectionAmount?: number; sphericalDirectionAmount?: number; randomPositionAmount?: number; alignToDirection?: boolean;
   };
   SizeModule?: { enabled?: boolean; curve?: Curve; x?: Curve; y?: Curve; z?: Curve; separateAxes?: boolean };
   RotationModule?: { enabled?: boolean; curve?: Curve; x?: Curve; y?: Curve; separateAxes?: boolean };
-  VelocityModule?: { enabled?: boolean; x?: Curve; y?: Curve; z?: Curve; speedModifier?: Curve };
+  VelocityModule?: { enabled?: boolean; x?: Curve; y?: Curve; z?: Curve; speedModifier?: Curve; inWorldSpace?: boolean };
   ColorModule?: { enabled?: boolean; gradient?: MinMaxGradient };
   UVModule?: {
     enabled?: boolean; mode?: number; timeMode?: number; fps?: number; frameOverTime?: Curve; startFrame?: Curve; speedRange?: { x: number; y: number };
@@ -764,17 +765,31 @@ interface SubStart { origin: number[]; color: number[] | null; size: number | nu
 
 const SHAPE = new Float64Array(6);
 
-/** the angle of burst particle i of n spread over an arc (Unity's arc / radius spread mode) */
-function spreadAngle(arcDeg: number, spread: number, i: number, n: number): number {
-  const arc = (arcDeg * Math.PI) / 180;
-  let angle = (arc * i) / (arcDeg === 360 ? n : Math.max(n - 1, 1));
-  const step = arc * (spread || 0);
-  if (step > 0) angle = Math.floor(angle / step) * step;
-  return angle;
+/**
+ * Where along [0, range] a particle starts by Unity's arc / radius mode (the Shape module's MultiModeParameter: the
+ * arc of spheres, hemispheres, cones, donuts and circles in degrees, an edge's radius). Measured in Unity 2022.3.62f2
+ * (2026-12-22): Loop runs at speed × 360° a second round an arc (speed × 1 unit a second along an edge) through
+ * [0, range) from the system's start, not restarting with its loops; Ping-Pong runs back and forth; Burst Spread
+ * spaces a burst's particles evenly (n − 1 gaps, n round a full circle; a rate's particles are random); Random picks.
+ * A spread snaps any of them down to a multiple of spread × range. Boxes and rectangles have no arc: their modes do
+ * nothing.
+ */
+function multiMode(range: number, m: Arc, rand: number, si: number, sc: number, t: number, unit: number, full: boolean): number {
+  let v: number;
+  const speed = sample(m.speed, 0, 0.5, 1);
+  if (m.mode === 1) v = mod(unit * speed * t, range);
+  else if (m.mode === 2) {
+    const q = mod(unit * speed * t, 2 * range);
+    v = q <= range ? q : 2 * range - q;
+  } else if (m.mode === 3 && sc > 0) v = (range * si) / (full ? sc : Math.max(sc - 1, 1));
+  else v = rand * range;
+  const step = range * (m.spread || 0);
+  if (step > 0) v = Math.floor(v / step + 1e-9) * step;
+  return v;
 }
 
-/** Emission point and direction from the Shape module (Unity local), as pjsk.cleista.cc's shapePoint. */
-function shapePoint(em: Emitter, id: number, si: number, sc: number, out: Float64Array) {
+/** Emission point and direction from the Shape module (Unity local) for a particle born at clock time `t`, after pjsk.cleista.cc's shapePoint. */
+function shapePoint(em: Emitter, id: number, si: number, sc: number, t: number, out: Float64Array) {
   const s = em.shape;
   const seed = em.seed;
   let x = 0, y = 0, z = 0, dx = 0, dy = 0, dz = 1;
@@ -782,16 +797,16 @@ function shapePoint(em: Emitter, id: number, si: number, sc: number, out: Float6
     const a = rnd(seed, id, 20), b = rnd(seed, id, 21), c = rnd(seed, id, 22);
     const radius = typeof s.radius === "number" ? s.radius : s.radius?.value ?? 1;
     const arcDeg = s.arc?.value ?? 360;
-    const angle = (s.type === 10 || s.type === 11) && s.arc?.mode === 3 && sc > 0 ? spreadAngle(arcDeg, s.arc.spread ?? 0, si, sc) : (a * arcDeg * Math.PI) / 180;
+    const angle = (multiMode(arcDeg, s.arc ?? {}, a, si, sc, t, 360, arcDeg === 360) * Math.PI) / 180;
     const thick = clamp01(s.radiusThickness ?? 1);
     const r = radius * Math.sqrt((1 - thick) ** 2 + b * (1 - (1 - thick) ** 2));
     switch (s.type) {
-      case 0: case 1: case 2: case 3: { // sphere, hemisphere (and their shells)
-        dy = 2 * b - 1;
-        if (s.type >= 2) dy = Math.abs(dy);
-        const ring = Math.sqrt(1 - dy * dy);
+      case 0: case 1: case 2: case 3: { // sphere, hemisphere (and their shells): the arc round Z, a hemisphere towards +Z (Unity 2022.3)
+        dz = 2 * b - 1;
+        if (s.type >= 2) dz = Math.abs(dz);
+        const ring = Math.sqrt(1 - dz * dz);
         dx = Math.cos(angle) * ring;
-        dz = Math.sin(angle) * ring;
+        dy = Math.sin(angle) * ring;
         const radial = radius * (s.type === 1 || s.type === 3 ? 1 : Math.cbrt((1 - thick) ** 3 + c * (1 - (1 - thick) ** 3)));
         x = dx * radial; y = dy * radial; z = dz * radial;
         break;
@@ -827,13 +842,7 @@ function shapePoint(em: Emitter, id: number, si: number, sc: number, out: Float6
         dx = Math.cos(angle); dy = Math.sin(angle); dz = 0;
         break;
       case 12: { // single-sided edge along X, emitting up (Unity: the object's Y direction)
-        const rad = typeof s.radius === "object" ? s.radius : undefined;
-        if (rad?.mode === 3 && sc > 0) {
-          let along = (radius * si) / Math.max(sc - 1, 1);
-          const step = radius * (rad.spread || 0);
-          if (step > 0) along = Math.floor(along / step) * step;
-          x = 2 * along - radius;
-        } else x = (2 * a - 1) * radius;
+        x = 2 * multiMode(radius, typeof s.radius === "object" ? s.radius : {}, a, si, sc, t, 1, false) - radius;
         dx = 0; dy = 1; dz = 0;
         break;
       }
@@ -951,6 +960,10 @@ function clampedTravel(em: Emitter, dir: Float64Array, v0: number, age: number, 
   }
 }
 const overLife = [1, 1, 1, 1];
+const VEL = [0, 0, 0];
+
+/** a system's simulation frame this frame: world up and the world → simulation map for world-space velocity (Unity axes) */
+interface SimFrame { up: number[]; velW: number[] }
 
 /**
  * Particle (birth, id) at clock time `now`, in the system's Unity space; false when it isn't alive then.
@@ -958,7 +971,7 @@ const overLife = [1, 1, 1, 1];
  * 9–11 start size, 12–14 size curve, 15–17 start rotation, 18–20 rotation curve, 25 start colour, 26 colour
  * curve, 27–29 sheet, 30 / 34 flips).
  */
-function evaluate(em: Emitter, birth: number, id: number, si: number, sc: number, now: number, up: number[], p: Particle, sub: SubStart | null = null): boolean {
+function evaluate(em: Emitter, birth: number, id: number, si: number, sc: number, now: number, frame: SimFrame, p: Particle, sub: SubStart | null = null): boolean {
   const { def, seed } = em;
   const init = def.InitialModule ?? {};
   const phase = mod(birth, em.duration) / em.duration;
@@ -967,7 +980,7 @@ function evaluate(em: Emitter, birth: number, id: number, si: number, sc: number
   if (!(life > 0) || age < 0 || age >= life) return false;
   const norm = age / life;
   p.life = life;
-  shapePoint(em, id, si, sc, SHAPE);
+  shapePoint(em, id, si, sc, birth, SHAPE);
   const speed = sample(init.startSpeed, phase, rnd(seed, id, 2));
   const vel = em.velocity;
   const r3 = rnd(seed, id, 3);
@@ -979,9 +992,19 @@ function evaluate(em: Emitter, birth: number, id: number, si: number, sc: number
   }
   const modifier = vel ? sample(vel.speedModifier, norm, r3, 1) : 1;
   const g = em.gravity ? 9.81 * sample(init.gravityModifier, phase, rnd(seed, id, 8)) : 0;
+  // Velocity over Lifetime, in world axes when it says so (mapped into the simulation space, × the system's scale as
+  // Unity 2022.3 does: a world velocity (1, 0.5, 0) moves a particle (2, 0.5, 0) a second under a scale of (2, 1, 0.5))
+  if (vel) {
+    for (let a = 0; a < 3; a++) VEL[a] = life * integral(vel[AXES[a]], norm, rnd(seed, id, 5 + a)) * modifier;
+    if (vel.inWorldSpace) {
+      const w = frame.velW, x = VEL[0], y = VEL[1], z = VEL[2];
+      for (let a = 0; a < 3; a++) VEL[a] = w[a] * x + w[a + 3] * y + w[a + 6] * z;
+    }
+  }
+  const up = frame.up;
   for (let a = 0; a < 3; a++) {
     let x = SHAPE[a] + TRAVEL[a];
-    if (vel) x += life * integral(vel[AXES[a]], norm, rnd(seed, id, 5 + a)) * modifier;
+    if (vel) x += VEL[a];
     if (g) x -= (up[a] * g * age * age) / 2;
     if (sub) x += sub.origin[a];
     p.pos[a] = x;
@@ -997,6 +1020,15 @@ function evaluate(em: Emitter, birth: number, id: number, si: number, sc: number
     // (Randomize Rotation flips the spin too: Unity 2022.3, 2026-12-22)
     if (rm && (a === 2 || rm.separateAxes)) r += flip * life * integral(a === 2 ? rm.curve : a === 0 ? rm.x : rm.y, norm, rnd(seed, id, 18 + a));
     p.rot[a] = r;
+  }
+  // Align to Direction: the start direction (the shape's, in the system's own space whatever the simulation space)
+  // turned into Euler x and y on top of the rotation, the particle's +Z then pointing along (dx, dy, −dz) (Unity
+  // 2022.3, 2026-12-22)
+  if (em.shape?.alignToDirection) {
+    const dx = SHAPE[3], dy = SHAPE[4], dz = SHAPE[5];
+    const l = Math.hypot(dx, dy, dz) || 1;
+    p.rot[0] += Math.asin(Math.max(-1, Math.min(1, -dy / l)));
+    p.rot[1] += Math.atan2(dx, -dz);
   }
   // colour: start colour × colour over lifetime (× the parent's, inherited)
   colorAt(init.startColor, phase, rnd(seed, id, 25), p.color);
@@ -1115,16 +1147,19 @@ void main() {
   vec3 right = normalize(cross(vec3(0.0, 1.0, 0.0), vec3(toCam.x, 0.0, toCam.z) + vec3(0.0, 0.0, 1e-6)));
   mv = viewMatrix * vec4(vw + (right * corner.x * scale.x + vec3(0.0, corner.y * scale.y, 0.0)), 1.0);
   #else
-  float c = cos(iRot.z), s = sin(iRot.z);
-  vec2 xy = mat2(c, s, -s, c) * corner * scaleSign * scale.xy;
+  // the quad turned in the camera's frame by the particle's Euler angles, Unity's (x, y, −z) (a 3D start rotation or
+  // Align to Direction tilts it; Unity 2022.3 BakeMesh, 2026-12-22), then into view space (Unity's camera looks along +z)
+  vec3 o = turn(vec3(corner * scaleSign, 0.0), vec3(iRot.x, -iRot.y, iRot.z));
+  vec2 xy = o.xy * scale.xy;
+  float oz = -o.z * scale.x;
     #ifdef FACING
   // facing the camera's position rather than its plane
   vec3 f = normalize(-center.xyz);
   vec3 r = normalize(cross(vec3(0.0, 1.0, 0.0), f));
-  mv = center + vec4(r * xy.x + cross(f, r) * xy.y, 0.0);
+  mv = center + vec4(r * xy.x + cross(f, r) * xy.y + f * oz, 0.0);
     #else
   mv = center;
-  mv.xy += xy;
+  mv.xyz += vec3(xy, oz);
     #endif
   mv.z -= pivot.z * iSize.x * scale.x;
   #endif
@@ -1514,6 +1549,8 @@ interface SystemDraw {
   /** simulation space → effects root, this frame */
   sim: THREE.Matrix4;
   up: number[];
+  /** world → simulation space for Velocity over Lifetime in world space (Unity axes, column-major 3 × 3) */
+  velW: number[];
   /** shown this frame (its node chain is active) */
   live: boolean;
   parents: { draw: SystemDraw; link: SubLink }[];
@@ -1702,7 +1739,7 @@ export async function loadMvEffects(base: string, signal?: AbortSignal): Promise
       const drawn = rd.enabled !== false && rd.renderMode !== 5 && em.capacity > 0 && (rd.materials ?? []).some((m) => m);
       const feeds = em.subs.length > 0;
       if (!drawn && !feeds) continue;
-      const sd: SystemDraw = { em, node, meshes: [], attrs: null, sim: new THREE.Matrix4(), up: [0, 1, 0], live: false, parents: [] };
+      const sd: SystemDraw = { em, node, meshes: [], attrs: null, sim: new THREE.Matrix4(), up: [0, 1, 0], velW: [1, 0, 0, 0, 1, 0, 0, 0, 1], live: false, parents: [] };
       if (drawn) {
         const cap = em.capacity;
         const attr = (n: number) => new THREE.InstancedBufferAttribute(new Float32Array(cap * n), n).setUsage(THREE.DynamicDrawUsage);
@@ -1784,6 +1821,7 @@ export async function loadMvEffects(base: string, signal?: AbortSignal): Promise
   const rootInv = new THREE.Matrix4();
   const parentWorld = new THREE.Matrix4();
   const m4 = new THREE.Matrix4();
+  const m3 = new THREE.Matrix3();
   const pos = new THREE.Vector3();
   const quat = new THREE.Quaternion();
   const scl = new THREE.Vector3();
@@ -1920,6 +1958,20 @@ export async function loadMvEffects(base: string, signal?: AbortSignal): Promise
     return out.compose(pos, quat, mode === 2 ? scl.set(1, 1, 1) : node.scale);
   };
 
+  /**
+   * Unity world → the system's simulation space for world-space Velocity over Lifetime: X · L⁻¹ · X · diag(scale), L
+   * the simulation space's linear part in the effects root (glTF axes), X the x mirror; the scale its columns' lengths.
+   */
+  const worldToSim = (sd: SystemDraw) => {
+    m4.multiplyMatrices(rootInv, sd.sim);
+    const e = m4.elements;
+    const scale = [Math.hypot(e[0], e[1], e[2]), Math.hypot(e[4], e[5], e[6]), Math.hypot(e[8], e[9], e[10])];
+    m3.setFromMatrix4(m4).invert();
+    const inv = m3.elements;
+    const w = sd.velW;
+    for (let c = 0; c < 3; c++) for (let r = 0; r < 3; r++) w[c * 3 + r] = inv[c * 3 + r] * (r === 0 ? -1 : 1) * (c === 0 ? -1 : 1) * scale[c];
+  };
+
   /** One instance from a particle: Unity x negated into glTF axes (and the y / z rotations with it). */
   const writeParticle = (sd: SystemDraw, k: number, p: Particle) => {
     const a = sd.attrs!;
@@ -1970,7 +2022,7 @@ export async function loadMvEffects(base: string, signal?: AbortSignal): Promise
     let n = 0;
     for (let k = 0; k < order.length && n < em.capacity; k++) {
       const i = order[k];
-      if (!evaluate(em, births.t[i], births.id[i], births.si[i], births.sc[i], clock, sd.up, particle)) continue;
+      if (!evaluate(em, births.t[i], births.id[i], births.si[i], births.sc[i], clock, sd, particle)) continue;
       writeParticle(sd, n++, particle);
     }
     return n;
@@ -2012,7 +2064,7 @@ export async function loadMvEffects(base: string, signal?: AbortSignal): Promise
           const ci = corder[c];
           const tb = subBirths.t[ci];
           const at = trigger + tb;
-          if (!evaluate(pe, pb, pid, births.si[pi], births.sc[pi], link.type === 0 ? at : Math.min(at, pb + pl - 1e-6), parent.up, parentState)) continue;
+          if (!evaluate(pe, pb, pid, births.si[pi], births.sc[pi], link.type === 0 ? at : Math.min(at, pb + pl - 1e-6), parent, parentState)) continue;
           vA.set(-parentState.pos[0], parentState.pos[1], parentState.pos[2]).applyMatrix4(toChild);
           subStart.origin[0] = -vA.x;
           subStart.origin[1] = vA.y;
@@ -2020,7 +2072,7 @@ export async function loadMvEffects(base: string, signal?: AbortSignal): Promise
           subStart.color = link.inherit & 1 ? parentState.color : null;
           subStart.size = link.inherit & 2 ? parentState.size[0] : null;
           const cid = (Math.imul(pid | 0, 0x2c1b3c6d) ^ (subBirths.id[ci] | 0)) | 0;
-          if (!evaluate(em, tb, cid, subBirths.si[ci], subBirths.sc[ci], childClock, sd.up, particle, subStart)) continue;
+          if (!evaluate(em, tb, cid, subBirths.si[ci], subBirths.sc[ci], childClock, sd, particle, subStart)) continue;
           writeParticle(sd, n++, particle);
         }
       }
@@ -2105,6 +2157,7 @@ export async function loadMvEffects(base: string, signal?: AbortSignal): Promise
             sd.up[1] = vA.y;
             sd.up[2] = vA.z;
           }
+          if (sd.em.velocity?.inWorldSpace) worldToSim(sd);
         }
         for (const sd of inst.systems) {
           if (!sd.meshes.length) continue;
