@@ -109,7 +109,7 @@ from a copy of BundleProbe (`.inspect-tmp/unity-bundles/BundleProbe`, memory `un
 the venue and character shaders run on Mac Metal, MagicaCloth 2 is imported), alongside the Quest 3 side quest's native
 Unity app. What carries over: `npcs.json`, the zones and spots, the gait windows, the roadmap. What doesn't: the game's
 own scripts load as missing scripts (faces and blink, helper bones, the lighting timelines that light this campus), so
-they're ported to C# from the browser's ports. Where Unity helps most: M6 (NavMesh), M9 (vehicles), M10 and M11 (input
+they're ported to C# from the browser's ports. Where Unity helps most: M6 (NavMesh), M10 and M11 (input
 and physics), and the game's own shading and cloth. Renders from a Claude session need the user to warm the Metal
 cache once from Terminal.app. The browser stays the version a shared link opens.
 
