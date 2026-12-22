@@ -1,4 +1,4 @@
-// 5. Rooms: the With×MEETS rooms, the story's 3D sets and the concert stages, two of each, quickly.
+// 5. Rooms: the With×MEETS rooms, the story's 3D sets and the concert stages, two of each.
 import React from "react";
 import { Clip } from "../components/Clip";
 import { CornerLabel, Flash } from "../components/Flourish";
@@ -13,14 +13,15 @@ const T = {
 };
 
 const R = CLIPS.rooms;
-// each room's shot: from its clean moment (controls hidden), into the slow turn
+// each room's shot: from its clean moment (controls hidden), into the slow turn (kept short of the turns where a
+// wall comes in: Kaho's room, the dome)
 const SHOTS: { from: number; at: number; until: number }[] = [
-  { from: R.clubroom + 0.3, at: 0, until: 2.75 },
-  { from: R.studio + 0.3, at: 2.75, until: 5.5 },
-  { from: R.courtyard + 0.3, at: 5.5, until: 8 },
-  { from: R.kahoroom + 0.1, at: 8, until: 10.75 },
-  { from: R.stage39 + 0.3, at: 10.75, until: 13.5 },
-  { from: R.dome + 0.1, at: 13.5, until: 16 },
+  { from: R.clubroom + 0.3, at: 0, until: 3.5 },
+  { from: R.studio + 0.3, at: 3.5, until: 7 },
+  { from: R.courtyard + 0.3, at: 7, until: 10.5 },
+  { from: R.kahoroom + 0.1, at: 10.5, until: 13.5 },
+  { from: R.stage39 + 0.3, at: 13.5, until: 17 },
+  { from: R.dome + 0.1, at: 17, until: 20 },
 ];
 
 export const Rooms: React.FC = () => (
@@ -30,9 +31,9 @@ export const Rooms: React.FC = () => (
     ))}
     {SHOTS.slice(1).map((s, i) => <Flash key={i} at={s.at} dur={4} strength={0.45} />)}
 
-    <CornerLabel index="05" label={T.label} until={16} />
-    <Telop text={T.withMeets} at={0.3} until={5.3} variant="slide" x={90} y={900} align="left" size={88} />
-    <Telop text={T.story} at={5.7} until={10.6} variant="slide" x={90} y={900} align="left" size={88} />
-    <Telop text={T.stages} at={10.9} until={15.8} variant="slide" x={90} y={900} align="left" size={88} />
+    <CornerLabel index="05" label={T.label} until={20} />
+    <Telop text={T.withMeets} at={0.3} until={6.8} variant="slide" x={90} y={900} align="left" size={88} />
+    <Telop text={T.story} at={7.2} until={13.3} variant="slide" x={90} y={900} align="left" size={88} />
+    <Telop text={T.stages} at={13.7} until={19.8} variant="slide" x={90} y={900} align="left" size={88} />
   </>
 );

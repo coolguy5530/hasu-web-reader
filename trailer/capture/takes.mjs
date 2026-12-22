@@ -271,7 +271,8 @@ const TAKES = {
     await waitReady(page, { settle: 300 });
     rec.mark("wave");
     await sleep(3500);
-    // back to a still pose for the bends to read: a standing motion
+    // back to a still pose for the bends to read: a standing motion (the window opened again if it closed)
+    await openTab(page, "Motion", { ms: 300 });
     await clickOn(page, w.getByLabel("Search motions"), { ms: 350 });
     await page.keyboard.press("Meta+A");
     await page.keyboard.type("通常立ち", { delay: 60 });
@@ -281,28 +282,36 @@ const TAKES = {
     await waitReady(page, { settle: 300 });
     await sleep(1200);
     await closeWindow(page);
-    // which way of the arm's own axes lifts her hand most (the joint's frame isn't the screen's): tried on the stage
-    const lift = await page.evaluate(async () => {
+    // a wave, set with the sliders: her right arm up and its elbow bent, her left arm a little out (the head left
+    // alone: a bent neck looked wrong, the user's call 2026-12-21). Which of each joint's own axes does that (its frame
+    // isn't the screen's) is tried on the stage first, by where her hand ends up.
+    const wave = await page.evaluate(async () => {
       const st = window.__characterStage;
       const s = st.sel.current;
       const node = (h) => s.model.getObjectByName(s.av.nodes[s.av.bones[h]].name.replace(/\s/g, "_").replace(/[[\].:/]/g, ""));
-      const hand = node("RightHand");
-      const yOf = () => hand.getWorldPosition(new hand.position.constructor()).project(st.camera).y;
-      const base = yOf();
-      let best = null;
-      for (const axis of [0, 1, 2]) for (const sign of [1, -1]) {
-        const v = [0, 0, 0];
-        v[axis] = 75 * sign;
-        st.setEditedPose({ RightUpperArm: v });
-        await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
-        const y = yOf();
-        if (!best || y > best.y) best = { axis, sign, y, gain: y - base };
-      }
+      const frame = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      const yOf = (h) => { const n = node(h); return n.getWorldPosition(new n.position.constructor()).project(st.camera).y; };
+      const best = async (base, bone, hand, mags) => {
+        let out = null;
+        for (const axis of [0, 1, 2]) for (const sign of [1, -1]) for (const m of mags) {
+          const v = [0, 0, 0];
+          v[axis] = m * sign;
+          st.setEditedPose({ ...base, [bone]: v });
+          await frame();
+          const y = yOf(hand);
+          if (!out || y > out.y) out = { axis, sign, m, y, v };
+        }
+        return out;
+      };
+      const arm = await best({}, "RightUpperArm", "RightHand", [90, 115, 140]);
+      const elbow = await best({ RightUpperArm: arm.v }, "RightLowerArm", "RightHand", [60, 85]);
+      const left = await best({ RightUpperArm: arm.v, RightLowerArm: elbow.v }, "LeftUpperArm", "LeftHand", [30]);
       st.setEditedPose({});
-      return best;
+      await frame();
+      return { arm, elbow, left };
     });
-    console.log("arm lift", lift);
-    // Edit pose: the bone button, then the right arm raised and the head turned with the sliders
+    console.log("wave", JSON.stringify(wave));
+    // Edit pose: the bone button, then the joints with their sliders
     await clickOn(page, page.getByRole("button", { name: "Edit pose" }), { ms: 600 });
     rec.mark("pose");
     await sleep(1200);
@@ -310,7 +319,7 @@ const TAKES = {
     const pick = async (group, label) => {
       const g = p.locator("div", { has: page.locator("h4", { hasText: group }) }).last();
       await clickOn(page, g.getByRole("button", { name: label, exact: true }), { ms: 450 });
-      await sleep(500);
+      await sleep(450);
     };
     const slide = async (aria, from, to, ms) => {
       const s = p.getByRole("slider", { name: aria });
@@ -318,18 +327,32 @@ const TAKES = {
       const x = (v) => b.x + 8 + (b.width - 16) * (v + 180) / 360;
       await dragPath(page, (k) => ({ x: x(from + (to - from) * k), y: b.y + b.height / 2 }), ms);
     };
+    const axisName = (j) => "XYZ"[j.axis];
     await pick("Right arm", "Arm");
     rec.mark("arm");
-    await slide(`Right arm ${"XYZ"[lift.axis]}`, 0, 75 * lift.sign, 1700);
+    await slide(`Right arm ${axisName(wave.arm)}`, 0, wave.arm.m * wave.arm.sign, 1700);
     rec.mark("arm-up");
-    await sleep(1000);
-    await pick("Head", "Head");
-    rec.mark("head");
-    await slide("Head Y", 0, 30, 1200);
     await sleep(500);
-    await slide("Head Z", 0, -15, 900);
-    rec.mark("head-done");
-    await sleep(1500);
+    await pick("Right arm", "Elbow");
+    rec.mark("elbow");
+    await slide(`Right elbow ${axisName(wave.elbow)}`, 0, wave.elbow.m * wave.elbow.sign, 1200).catch(async () => {
+      const names = await p.getByRole("slider").evaluateAll((e) => e.map((x) => x.getAttribute("aria-label")));
+      console.warn("sliders:", names);
+      await slide(names[wave.elbow.axis], 0, wave.elbow.m * wave.elbow.sign, 1200);
+    });
+    rec.mark("elbow-done");
+    await sleep(500);
+    await pick("Left arm", "Arm");
+    rec.mark("left");
+    const leftNames = await p.getByRole("slider").evaluateAll((e) => e.map((x) => x.getAttribute("aria-label")));
+    await slide(leftNames[wave.left.axis], 0, wave.left.m * wave.left.sign, 1000);
+    rec.mark("left-done");
+    // the gizmo away (no joint picked would need a tap): close the window to show the pose clean
+    await sleep(800);
+    await closeWindow(page);
+    rec.mark("closed");
+    await sleep(2200);
+    await shot(page, "t05-pose-end");
     await rec.stop();
   },
 

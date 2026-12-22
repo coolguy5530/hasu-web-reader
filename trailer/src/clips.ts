@@ -24,7 +24,7 @@ export const CLIPS = {
   stream3: { src: "clips/t04_live_stream3.mp4" },
   motion: {
     src: "clips/t05_motion.mp4",
-    window: 2.18, search: 5.41, wave: 6.8, stand: 14.17, pose: 19.29, arm: 22.3, armUp: 24.64, head: 27.43, headDone: 31.27,
+    window: 2.15, search: 5.37, wave: 6.76, stand: 14.46, pose: 20.37, arm: 23.3, armUp: 25.44, elbow: 27.68, left: 31.61, closed: 35.48,
   },
   // each room: tapped in View, then the controls hidden ("clean") and the view turned slowly round her
   rooms: {

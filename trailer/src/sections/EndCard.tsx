@@ -1,4 +1,4 @@
-// 9. End card: the site and the viewer, over the three dancing; the link is a placeholder for the user to fill in.
+// 9. End card: the site, the viewer and its address, over the three dancing.
 import React from "react";
 import { interpolate, spring, useCurrentFrame, useVideoConfig } from "remotion";
 import { Backdrop } from "../components/Backdrop";
@@ -7,11 +7,11 @@ import { Diamond, Sparkles } from "../components/Flourish";
 import { CLIPS } from "../clips";
 import { FONT, GRADIENT, INK } from "../theme";
 
-// The end card's words. URL: a placeholder on purpose (no address has been decided); put the real link here.
+// The end card's words. The address: the production site (GitHub Pages), without https:// so it stays big enough.
 const END = {
   site: "Hasunosora Archive",
-  viewer: "Character viewer (beta)",
-  url: "[ SITE URL HERE ]",
+  viewer: "Character viewer",
+  url: "coolguy5530.github.io/hasu-web-reader/characters.html",
 };
 
 export const EndCard: React.FC = () => {
@@ -40,8 +40,8 @@ export const EndCard: React.FC = () => {
         </div>
       </div>
       <div style={{ position: "absolute", left: "50%", top: 720, transform: `translateX(-50%) translateY(${(1 - c) * 40}px)`, opacity: c,
-        fontFamily: FONT, fontWeight: 700, fontSize: 48, color: "#fff", padding: "12px 40px", borderRadius: 999, border: "4px dashed rgba(255,255,255,.85)",
-        background: "rgba(11,14,31,.55)", letterSpacing: "0.04em", whiteSpace: "nowrap" }}>
+        fontFamily: FONT, fontWeight: 700, fontSize: 46, color: "#fff", padding: "12px 40px", borderRadius: 999, border: "4px solid rgba(255,255,255,.9)",
+        background: "rgba(11,14,31,.6)", letterSpacing: "0.01em", whiteSpace: "nowrap" }}>
         {END.url}
       </div>
       <Sparkles at={1.5} x={960} y={560} spread={700} count={12} />

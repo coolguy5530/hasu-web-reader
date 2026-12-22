@@ -12,7 +12,6 @@ import { FONT, GRADIENT, INK } from "../theme";
 const T = {
   site: { text: "Hasunosora Archive", at: 0.5 },
   name: { text: "Character Viewer", at: 2 },
-  beta: { text: "beta", at: 3.5 },
   line: { text: "The whole club, in 3D", at: 6, until: 11.6 },
 };
 
@@ -42,10 +41,6 @@ export const Title: React.FC = () => {
         <div style={{ position: "absolute", left: 960, top: 505, transform: `translate(-50%, -50%) scale(${interpolate(big, [0, 1], [2.8, 1])}) rotate(${interpolate(big, [0, 1], [-8, -3])}deg)`,
           opacity: frame >= f(T.name.at) ? interpolate(frame - f(T.name.at), [0, 3], [0, 1], { extrapolateRight: "clamp" }) : 0 }}>
           <BigWord text={T.name.text} />
-        </div>
-        <div style={{ position: "absolute", left: 1500, top: 620, transform: `translate(-50%, -50%) rotate(8deg) scale(${k(T.beta.at, 8, 300)})` }}>
-          <div style={{ fontFamily: FONT, fontWeight: 900, fontSize: 52, color: "#fff", background: GRADIENT, padding: "4px 26px 8px", borderRadius: 999,
-            border: "5px solid #fff", boxShadow: `0 6px 0 ${INK}, 0 10px 24px rgba(0,0,0,.4)`, letterSpacing: "0.04em" }}>{T.beta.text}</div>
         </div>
         <Telop text={T.line.text} at={T.line.at} until={T.line.until} variant="pop" y={790} size={76} />
       </div>

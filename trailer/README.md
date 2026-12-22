@@ -1,6 +1,6 @@
 # Character viewer trailer (side quest, never merged)
 
-A ~90 s 16:9 trailer for `characters.html`, made with Remotion. Nothing here is part of the site; renders, captures
+An ~84 s 16:9 trailer for `characters.html`, made with Remotion. Nothing here is part of the site; renders, captures
 and clips live in `~/.cache/hasu-web-reader/trailer161/` (never in git).
 
 - `capture/takes.mjs`: the real UI recorded from the dev server (headless Chrome, CDP screencast), one take per feature.
@@ -26,7 +26,7 @@ Put the file in `~/.cache/hasu-web-reader/trailer161/public/music/`, write a pro
 ```
 
 `offset` is where (s) the first downbeat is in the file; or give `"beats": [0.42, 0.90, ...]` (every beat's time, from
-a beat tracker) instead of `bpm`/`offset`. Every cut and telop moves to the track's beats (the length follows: 180 beats).
+a beat tracker) instead of `bpm`/`offset`. Every cut and telop moves to the track's beats (the length follows: 168 beats).
 
 ```sh
 node render.mjs --props ~/.cache/hasu-web-reader/trailer161/music.json
