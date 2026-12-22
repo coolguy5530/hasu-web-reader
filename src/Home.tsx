@@ -13,7 +13,6 @@ import { PartThumb } from "./home/story";
 import { StorySelector } from "./components/StorySelector";
 import { cachedStoryIndex, loadStoryIndex } from "./storyTimeline";
 import { MembersRow } from "./home/members";
-import { GachaOnThisDay } from "./home/gacha";
 import { BAR_PX, HEADER_PX, PhoneTabBar, WideHeader, hasTabButton, panelId, tabId, useGameMenu, useHomeTab, useWide } from "./home/HomeNav";
 import { SekaiMvs } from "./home/sekai";
 import { ViewerDemoStage, type ViewerDemo } from "./home/viewerDemo";
@@ -26,7 +25,7 @@ import { useHomeTheme } from "./home/theme";
  * game's home menu where it has one. Lives: the lives moving (hand-picked moments of the choreo viewer, rendered ahead of time:
  * src/home/clips.tsx), the With×MEETS whose anniversary is nearest, this week in earlier years with the members'
  * birthdays (src/home/calendar.tsx), and the concerts. Story: the part left mid-way and the chapters. 3D Viewer: a demo of
- * the character viewer that opens the scene it shows (src/home/viewerDemo.tsx), and the members (src/home/members.tsx). Gacha: the gacha buttons of this day (src/home/gacha.tsx). Project SEKAI: its
+ * the character viewer that opens the scene it shows (src/home/viewerDemo.tsx), and the members (src/home/members.tsx). The gacha and the card view are pages of their own, linked beside the tabs. Project SEKAI: its
  * MVs (src/home/sekai.tsx). Numbers come from
  * public/data (story_index.json, live_index.json, home_clips.json, home_calendar.json, home_viewer_demo.json), so they follow the exports.
  * docs/ui.md has the reasons for the layout. The sun / moon (in the header on a wide screen, by the title on a phone) turns
@@ -544,15 +543,6 @@ export default function Home() {
                 </a>
               )}
               <MembersRow />
-            </div>
-          )}
-
-          {tab === "gacha" && (
-            <div className="px-5 md:px-0">
-              <GachaOnThisDay base={BASE} linkClass={TEXT_LINK} />
-              <a href={`${BASE}cards.html`} className={`inline-block py-2 text-sm ${TEXT_LINK}`}>
-                Every card
-              </a>
             </div>
           )}
 

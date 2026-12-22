@@ -1,20 +1,23 @@
-import { useCallback, useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode, type RefObject } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { assetUrl } from "../remoteAssets";
 import { sharePath } from "../gacha/share";
 import { launchersOnThisDay, loadLaunchers } from "../gacha/onThisDay";
 
 /**
- * The front page's navigation (beta, docs/ui.md "Navigation"): the sections switch the page below in place (`?tab=`), and
+ * The front page's navigation (docs/ui.md "Navigation"): the sections switch the page below in place (`?tab=`), and
  * the game's MENU button opens the game's home menu, whose boxes lead into the viewers.
- * - On a phone (below `md`), a bar flush with the screen's foot: Lives · Story · MENU · Gacha · Cards, each tab the game's
+ * - On a phone (below `md`), a bar flush with the screen's foot: Lives · Story · MENU · Gacha · Cards, each the game's
  *   line icon over a Poppins label (in the game's #65defc -> #938aff gradient when chosen, the icon as a mask in `muted`
- *   when not; the icons are scripts/export_home_tabs_ui.py's), MENU in the middle as in the game's footer. Cards is a
- *   link to the card collection (cards.html), not a tab; SEKAI is a tab on a wide screen only (the user, 2026-12-21).
- * - On a wide screen, the page's own header: the title, the five sections as text tabs, and MENU at its right.
+ *   when not; the icons are scripts/export_home_tabs_ui.py's), MENU in the middle as in the game's footer. Gacha and
+ *   Cards are links to their own pages (gacha.html at its This day section, cards.html), not tabs (the user,
+ *   2026-12-22: a Gacha tab of its own was "useless"); SEKAI is a tab on a wide screen only (the user, 2026-12-21).
+ * - On a wide screen, the page's own header: the title, the sections as text tabs, then the Gacha and Cards links, and
+ *   MENU at its right.
  * The menu is the game's HomeMenu window (HeadFootCanvas/Footer/HomeMenu in the client's data.unity3d): スクールアイドル
- * コネクト (the lives), 活動記録 (the story), the gacha button with this day's picture, and the game's eight icon tiles (Collection: the 3D
- * Viewer, which has no slot in the phone's bar), with the game's open and close tweens and MENU's own clips.
+ * コネクト (the lives), 活動記録 (the story), the gacha button with this day's picture, and the game's eight icon tiles (Collection:
+ * the card view, and on the beta the 3D Viewer, which has no slot in the phone's bar), with the game's open and close
+ * tweens and MENU's own clips. The beta has two more tabs, 3D Viewer and SEKAI (docs/beta.md).
  * In the front page's light mode (src/home/theme.ts; docs/ui.md "Light mode") the bar and the header are the game's white
  * (`surface`) on its #e7e9ea (`line`), the unchosen icons the _gray twins' #9cacb4, the labels `muted` and `fg` when chosen
  * (the gradient and #9cacb4 are 2.3:1 and under on white), and the menu is the game's own window and backdrop.
@@ -27,20 +30,26 @@ const ALL_TABS = [
   { id: "story", label: "Story" },
   // the character viewer (characters.html); the id stays "characters" so ?tab=characters links (and the icon) keep working
   { id: "characters", label: "3D Viewer" },
-  { id: "gacha", label: "Gacha" },
   // Project SEKAI's MVs (the MV player, live.html?mv=); short so it fits a fifth of a 360 px phone
   { id: "sekai", label: "SEKAI", name: "Project SEKAI MVs" },
 ] as const;
 type TabDef = (typeof ALL_TABS)[number];
 export type HomeTab = TabDef["id"];
-/** The character viewer, the gacha and the MV player are on the beta only (docs/beta.md), and so are their tabs */
-const HOME_TABS: readonly TabDef[] = __BETA__ ? ALL_TABS : ALL_TABS.filter((t) => t.id === "lives" || t.id === "story");
+/** The character viewer and the MV player are on the beta only (docs/beta.md), and so are their tabs (the user, 2026-12-22) */
+const HOME_TABS: readonly TabDef[] = __BETA__ ? ALL_TABS : ALL_TABS.filter((t) => t.id !== "characters" && t.id !== "sekai");
 /**
- * The phone's bar has four slots around MENU: the 3D Viewer is the menu's Collection tile there, and SEKAI gave its slot to
- * the card collection's link (the user, 2026-12-21; beta only, as the cards are)
+ * The phone's bar has four slots around MENU, the tabs left of it and the Gacha and Cards links right of it: the 3D Viewer
+ * is the menu's Collection tile there, and SEKAI gave its slot to the card view's link (the user, 2026-12-21)
  */
 const BAR_TABS = HOME_TABS.filter((t) => t.id !== "characters" && t.id !== "sekai");
-const BAR_CARDS = __BETA__;
+/**
+ * After the tabs, the pages of their own: the gacha opens at its This day section (src/gacha/GachaPage.tsx; an old
+ * `?tab=gacha` link goes there too, src/main.tsx)
+ */
+const LINKS = [
+  { id: "gacha", label: "Gacha", href: `${BASE}gacha.html?today=1` },
+  { id: "cards", label: "Cards", href: `${BASE}cards.html` },
+] as const;
 
 const isTab = (v: string | null): v is HomeTab => HOME_TABS.some((t) => t.id === v);
 
@@ -65,8 +74,13 @@ export function useHomeTab(): [HomeTab, (t: HomeTab) => void] {
 
 export const tabId = (t: HomeTab) => `home-tab-${t}`;
 export const panelId = (t: HomeTab) => `home-panel-${t}`;
-/** Whether a tab of that id is on screen (the phone's bar has no 3D Viewer tab) */
+/** Whether a tab of that id is on screen (the beta's phone bar has no 3D Viewer or SEKAI tab) */
 export const hasTabButton = (t: HomeTab, wide: boolean) => (wide ? HOME_TABS : BAR_TABS).some((x) => x.id === t);
+/** A tab's name, for its panel when the tab isn't on screen */
+export const tabName = (t: HomeTab) => {
+  const def = ALL_TABS.find((x) => x.id === t)!;
+  return "name" in def ? def.name : def.label;
+};
 
 /** The wide layout (Tailwind's `md`): tabs in the header, rather than the phone's bar at the foot. */
 const WIDE = "(min-width: 768px)";
@@ -208,13 +222,12 @@ function MenuToggle({
   className?: string;
 }) {
   const lines = useRef<(HTMLSpanElement | null)[]>([]);
-  const first = useRef(true);
-  // the lines play their clip on every change (not on the first render), ending where the clip ends
+  const was = useRef(open);
+  // the lines play their clip on every change (not on mount, nor on StrictMode's second run of the effect), ending where
+  // the clip ends
   useEffect(() => {
-    if (first.current) {
-      first.current = false;
-      return;
-    }
+    if (was.current === open) return;
+    was.current = open;
     lines.current.forEach((el, i) => {
       if (!el) return;
       const n = (i + 1) as 1 | 2;
@@ -263,32 +276,25 @@ function MenuToggle({
 // ---------------------------------------------------------------------------------------------------------------------
 // The tabs
 
-/** Icons that aren't line icons (the gacha's card ticket, in colour): drawn as their shape in the gradient when chosen. */
-const SILHOUETTES = new Set<string>(["gacha"]);
-
 /** A tab's icon: the game's line icon in its gradient when chosen, else its shape in `muted` (the game's _gray twin; in light
  * mode its own #9cacb4) */
-function TabIcon({ id, on }: { id: HomeTab | "cards"; on: boolean }) {
+function TabIcon({ id, on }: { id: HomeTab | (typeof LINKS)[number]["id"]; on: boolean }) {
   const icon = assetUrl(`${UI}/tab_icon_${id}.png`);
   const mask = { mask: `url(${icon}) center / contain no-repeat`, WebkitMask: `url(${icon}) center / contain no-repeat` };
-  if (on && SILHOUETTES.has(id)) return <span aria-hidden className="h-[22px] w-7 bg-game-grad" style={mask} />;
   return on ? (
     <img src={icon} alt="" draggable={false} className="h-[22px] w-7 object-contain" />
   ) : (
     <span
       aria-hidden
       className="h-[22px] w-7 bg-muted light:bg-game-gray"
-      style={{
-        mask: `url(${icon}) center / contain no-repeat`,
-        WebkitMask: `url(${icon}) center / contain no-repeat`,
-      }}
+      style={mask}
     />
   );
 }
 
 /**
  * The phone's bar: flush with the screen's foot (over the home indicator's safe area), `ink` with the page's `line` along
- * its top; four tabs and MENU in the middle.
+ * its top; the tabs, MENU in the middle, then the links.
  */
 export function PhoneTabBar({
   tab,
@@ -304,10 +310,8 @@ export function PhoneTabBar({
   style?: CSSProperties;
 }) {
   const { list, onKeyDown } = useTabKeys(BAR_TABS, tab, onChange);
-  // MENU's slot in the middle (the third of five on the beta, the Cards link the last; the second of three where only
-  // Lives and Story are tabs)
-  const half = Math.ceil((BAR_TABS.length + (BAR_CARDS ? 1 : 0)) / 2);
-  const slots = BAR_TABS.length + 1 + (BAR_CARDS ? 1 : 0);
+  // the tabs, then MENU's slot in the middle (the third of five), then the links
+  const slots = BAR_TABS.length + 1 + LINKS.length;
   return (
     <nav
       aria-label="Sections"
@@ -315,7 +319,7 @@ export function PhoneTabBar({
       style={style}
     >
       <div className="relative mx-auto max-w-md" style={{ height: BAR_PX }}>
-        {/* the tabs fill the slots either side of MENU's, which sits in the middle (outside the tablist: it isn't a tab) */}
+        {/* the tabs fill the slots left of MENU's, which sits in the middle (outside the tablist: it isn't a tab) */}
         <div
           ref={list}
           role="tablist"
@@ -330,7 +334,7 @@ export function PhoneTabBar({
               <button
                 key={t.id}
                 {...tabProps(t, tab, BAR_TABS, onChange)}
-                style={{ gridColumnStart: i < half ? i + 1 : i + 2 }}
+                style={{ gridColumnStart: i + 1 }}
                 className={`flex min-w-0 flex-col items-center justify-center gap-1 ${FOCUS} focus-visible:-outline-offset-2`}
               >
                 <TabIcon id={t.id} on={on} />
@@ -343,20 +347,21 @@ export function PhoneTabBar({
             );
           })}
         </div>
-        <div className="absolute inset-y-0" style={{ left: `${(100 * half) / slots}%`, width: `${100 / slots}%` }}>
+        <div className="absolute inset-y-0" style={{ left: `${(100 * BAR_TABS.length) / slots}%`, width: `${100 / slots}%` }}>
           {menu}
         </div>
-        {BAR_CARDS && (
-          // the card collection, its own page (outside the tablist, as MENU is)
+        {/* the gacha and the card view, their own pages (outside the tablist, as MENU is) */}
+        {LINKS.map((l, i) => (
           <a
-            href={`${BASE}cards.html`}
+            key={l.id}
+            href={l.href}
             className={`absolute inset-y-0 flex flex-col items-center justify-center gap-1 ${FOCUS} focus-visible:-outline-offset-2`}
-            style={{ left: `${(100 * (slots - 1)) / slots}%`, width: `${100 / slots}%` }}
+            style={{ left: `${(100 * (BAR_TABS.length + 1 + i)) / slots}%`, width: `${100 / slots}%` }}
           >
-            <TabIcon id="cards" on={false} />
-            <span className="font-poppins text-[10px] font-medium uppercase leading-none tracking-[0.02em] text-muted">Cards</span>
+            <TabIcon id={l.id} on={false} />
+            <span className="font-poppins text-[10px] font-medium uppercase leading-none tracking-[0.02em] text-muted">{l.label}</span>
           </a>
-        )}
+        ))}
       </div>
     </nav>
   );
@@ -383,22 +388,29 @@ export function WideHeader({
   const { list, onKeyDown } = useTabKeys(HOME_TABS, tab, onChange);
   return (
     <header className={`sticky top-0 z-40 border-b border-line bg-ink light:bg-surface ${className ?? ""}`} style={style}>
-      <div className="mx-auto flex max-w-5xl items-stretch gap-8 px-6" style={{ height: HEADER_PX }}>
+      <div className="mx-auto flex max-w-5xl items-stretch gap-5 px-6 lg:gap-8" style={{ height: HEADER_PX }}>
         <h1 className="flex shrink-0 items-center text-lg font-medium tracking-tight">Hasunosora Archive</h1>
-        <div ref={list} role="tablist" aria-label="Sections" onKeyDown={onKeyDown} className="flex min-w-0 flex-1 items-stretch gap-1">
-          {HOME_TABS.map((t) => {
-            const on = t.id === tab;
-            return (
-              <button
-                key={t.id}
-                {...tabProps(t, tab, HOME_TABS, onChange)}
-                className={`relative flex items-center whitespace-nowrap px-3 text-sm font-medium transition-colors ${on ? "text-fg" : "text-muted hover:text-fg"} ${FOCUS} focus-visible:-outline-offset-2`}
-              >
-                {t.label}
-                {on && <span aria-hidden className="absolute inset-x-3 -bottom-px h-0.5 bg-game-tab" />}
-              </button>
-            );
-          })}
+        <div className="flex min-w-0 flex-1 items-stretch gap-1">
+          <div ref={list} role="tablist" aria-label="Sections" onKeyDown={onKeyDown} className="flex items-stretch gap-1">
+            {HOME_TABS.map((t) => {
+              const on = t.id === tab;
+              return (
+                <button
+                  key={t.id}
+                  {...tabProps(t, tab, HOME_TABS, onChange)}
+                  className={`relative flex items-center whitespace-nowrap px-3 text-sm font-medium transition-colors ${on ? "text-fg" : "text-muted hover:text-fg"} ${FOCUS} focus-visible:-outline-offset-2`}
+                >
+                  {t.label}
+                  {on && <span aria-hidden className="absolute inset-x-3 -bottom-px h-0.5 bg-game-tab" />}
+                </button>
+              );
+            })}
+          </div>
+          {LINKS.map((l) => (
+            <a key={l.id} href={l.href} className={`flex items-center whitespace-nowrap px-3 text-sm font-medium text-muted transition-colors hover:text-fg ${FOCUS} focus-visible:-outline-offset-2`}>
+              {l.label}
+            </a>
+          ))}
         </div>
         {menu}
       </div>
@@ -416,7 +428,7 @@ export function WideHeader({
  * grid (962 x 436, on the window's foot). The site keeps all but the widget, the grid 60 under the gacha button.
  */
 const PANEL_W = 964;
-const BOX = { w: 882, h: 218, top: 42, gap1: 60, gap2: 57, bottom: 42 };
+const BOX = { w: 882, h: 218, top: 42, gap1: 60, gap2: 57 };
 /** The Icons grid: 962 x 436 on the window's foot, eight 168 x 168 tiles (their centres 84 and 312 under its top) */
 const ICONS_H = 436;
 const ICONS_GAP = 60;
@@ -469,14 +481,15 @@ const sliced = (sprite: string, slice: number): CSSProperties => ({
 /**
  * The Icons grid's tiles (HomeMenuCommonIcons), each a white 168 x 168 ProceduralImage (corner 40) over a soft black
  * shadow (150 x 150 at 11.76 %, its edge falling off over 50), with its icon (its name drawn in under it) at the sprite's
- * own size, nudged as the prefab places it. The site has one of their screens: Collection, here the 3D viewer.
+ * own size, nudged as the prefab places it. The site has one of their screens: Collection, here the card view (on the beta,
+ * the 3D viewer).
  */
 type IconTile = { name: string; label: string; x: number; y: number; icon?: { sprite: string; w: number; h: number; dx: number; dy: number } };
 const ICON_TILES: IconTile[] = [
   { name: "Mission", label: "ミッション (missions)", x: -357, y: 84, icon: { sprite: "missionicon", w: 138, h: 115, dx: 1.5, dy: 0 } },
   { name: "PresentBox", label: "プレゼント (presents)", x: -119, y: 84, icon: { sprite: "presenticon", w: 141, h: 112, dx: 0, dy: 0 } },
   { name: "Shop", label: "ショップ (shop)", x: 119, y: 84, icon: { sprite: "shopicon", w: 112, h: 107, dx: 4.5, dy: 0 } },
-  { name: "Collection", label: "コレクション: the 3D viewer", x: 357, y: 84, icon: { sprite: "collection", w: 139, h: 120, dx: 2, dy: 0 } },
+  { name: "Collection", label: __BETA__ ? "コレクション: the 3D viewer" : "コレクション: every card", x: 357, y: 84, icon: { sprite: "collection", w: 139, h: 120, dx: 2, dy: 0 } },
   { name: "Circle", label: "サークル (circle)", x: -357, y: 312, icon: { sprite: "circleicon", w: 115, h: 125, dx: 1, dy: 5 } },
   { name: "Announce", label: "お知らせ (notices)", x: -119, y: 312, icon: { sprite: "announceicon", w: 116, h: 110, dx: 0.5, dy: -2.5 } },
   { name: "Friend", label: "フレンド (friends)", x: 119, y: 312, icon: { sprite: "friendicon", w: 106, h: 114, dx: 0.5, dy: 0.5 } },
@@ -498,7 +511,7 @@ const TILE = 168;
  * tile, a 168 x 70 band of #5e6c75 across its middle, the label in white Noto Sans JP Medium 26). The game's label is
  * 近日オープン予定 ("opening soon"); the game has closed, so the band says what's true here.
  */
-function IconGrid({ top, onCollection }: { top: number; onCollection: (e: React.MouseEvent) => void }) {
+function IconGrid({ top, onCollection }: { top: number; onCollection?: (e: React.MouseEvent) => void }) {
   return (
     <ul aria-label="More of the game's menu" className="absolute inset-x-0" style={{ top: u(top), height: u(ICONS_H) }}>
       {ICON_TILES.map((t) => {
@@ -555,7 +568,7 @@ function IconGrid({ top, onCollection }: { top: number; onCollection: (e: React.
           <li key={t.name} className="absolute" style={place}>
             {live ? (
               <a
-                href={`${BASE}?tab=characters`}
+                href={__BETA__ ? `${BASE}?tab=characters` : `${BASE}cards.html`}
                 aria-label={t.label}
                 onClick={onCollection}
                 // pressed: ButtonCommon's tint (#c8c8c8, 78 %, 0.1 s); hovered, its highlight (#f5f5f5)
@@ -689,7 +702,7 @@ export function GameMenu({
   // this day's gacha picture (the latest earlier year's), once MENU is first pointed at, focused or opened (not on every
   // page load); it may join the window a moment after it opens
   useEffect(() => {
-    if (!__BETA__ || !primed) return;
+    if (!primed) return;
     let live = true;
     void loadLaunchers().then((d) => {
       if (!live || !d) return;
@@ -735,11 +748,11 @@ export function GameMenu({
   const gachaTop = BOX.top + 2 * BOX.h + BOX.gap1 + BOX.gap2;
   // the Icons grid 60 under the last box (the gacha button, once its picture is in, or 活動記録)
   const iconsTop = (launcher ? gachaTop + BOX.h : gachaTop - BOX.gap2) + ICONS_GAP;
-  // the gacha and the 3D viewer are on the beta only (docs/beta.md): elsewhere the window holds the two banners
-  const panelH = __BETA__ ? iconsTop + ICONS_H : gachaTop - BOX.gap2 + BOX.bottom;
+  const panelH = iconsTop + ICONS_H;
 
-  // the open and close tweens (HomeMenu.PlayOpenAnimation / PlayCloseAnimation)
-  useEffect(() => {
+  // the open and close tweens (HomeMenu.PlayOpenAnimation / PlayCloseAnimation), set before the first paint so the window
+  // never shows a frame at rest before its opening pose (as src/gacha/GameMenu.tsx)
+  useLayoutEffect(() => {
     const bg = bgRef.current;
     const panel = panelRef.current;
     const box = boxRef.current;
@@ -824,8 +837,8 @@ export function GameMenu({
   const unit = wide
     ? `min(${WIDE_U}px, calc((100dvh - ${HEADER_PX + 24}px) / ${panelH}))`
     : `min(calc(min(100vw, 540px) / 1080), calc((100dvh - ${BAR_PX + 24}px - env(safe-area-inset-bottom)) / ${panelH}))`;
-  // a box's link leaves the menu as it is while the next page loads (see the pageshow effect); the 3D Viewer's switches
-  // the tab in place and closes it; a new-tab click leaves it open
+  // a box's link leaves the menu as it is while the next page loads (see the pageshow effect); the beta's 3D Viewer
+  // switches the tab in place and closes it; a new-tab click leaves it open
   const plain = (e: React.MouseEvent) => !(e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0);
   const toTab = (t: HomeTab) => (e: React.MouseEvent) => {
     if (!plain(e)) return;
@@ -919,7 +932,7 @@ export function GameMenu({
             label="活動記録: the story, every chapter"
             pic={{ src: assetUrl(`${UI}/launcher_2_0.webp`), ...LAUNCHER_PIC }}
           />
-          {__BETA__ && launcher && (
+          {launcher && (
             <MenuBox
               top={gachaTop}
               w={BOX.w}
@@ -936,8 +949,8 @@ export function GameMenu({
               <TextBadge>On this day in {launcher.year}</TextBadge>
             </MenuBox>
           )}
-          {/* the Icons grid; Collection opens the 3D Viewer tab in place */}
-          {__BETA__ && <IconGrid top={iconsTop} onCollection={toTab("characters")} />}
+          {/* the Icons grid; Collection opens the card view (on the beta, the 3D Viewer tab in place) */}
+          <IconGrid top={iconsTop} onCollection={__BETA__ ? toTab("characters") : undefined} />
         </div>
       </div>
     </div>,

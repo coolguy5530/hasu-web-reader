@@ -60,6 +60,9 @@ function useAutoplay(): boolean {
   return ok;
 }
 
+/** How long a montage holds a clip that failed to play (its poster) before moving on */
+const FAILED_HOLD_MS = 6000;
+
 /** What a clip's player shows: its video and poster, and a key that's new for each clip. */
 export interface ClipMedia {
   id: string;
@@ -100,6 +103,15 @@ export function ClipVideo({ media, loop, onEnded, videoRef, playRef, className, 
   // the video didn't load or decode: its poster stands in (a black box otherwise, where the poster isn't its first frame)
   const [failed, setFailed] = useState(false);
   useEffect(() => setFailed(false), [media.id]);
+  // a montage moves on past a clip that failed once its poster has shown about as long as a clip plays, while it would be
+  // playing (the video's `ended` never comes)
+  const ended = useRef(onEnded);
+  ended.current = onEnded;
+  useEffect(() => {
+    if (!failed || loop || !want || !onScreen) return;
+    const t = window.setTimeout(() => ended.current?.(), FAILED_HOLD_MS);
+    return () => window.clearTimeout(t);
+  }, [failed, loop, want, onScreen]);
   useEffect(() => setWant(auto), [auto]);
   if (playRef) playRef.current = () => setWant(true);
   useEffect(() => {
