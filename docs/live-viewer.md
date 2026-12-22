@@ -2705,7 +2705,9 @@ copy a link. Linked from the front page's footer and its Members row. Tried by t
   recording's member order; with none left she keeps her story motion), all on the song's one audio and clock (the
   play bar and a seek move them together). Whose part sets the chosen member's: whoever danced it takes hers, from
   where the song is (a chip marks the parts others dance). A member who picks a story motion leaves the live alone,
-  standing where she was dancing, turned as she was, while the others dance on; one added mid-song comes on in her
+  standing where she was dancing, turned as she was, while the others dance on, and the play bar shows her motion's
+  name, length and clock while she's chosen (2026-12-21, the user; the song's audio and the live's stage go on by the
+  dancers' clock); one added mid-song comes on in her
   own part (or a free one) at the song's clock; the last one out ends it. Each is a `Performance` of her own sharing
   the live's chunks (releaseLive waits until no member dances it), so members in someone else's costume dance with
   hand IK as one alone does. With two or more dancing, each stands where her recording puts her on the live's stage,
