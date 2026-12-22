@@ -38,8 +38,9 @@ import { prefetchAnimation, prefetchPack } from "./anim/assets";
 
 // the pull animation (three.js), loaded at the first pull
 const GachaAnimation = lazy(() => import("./anim/GachaAnimation").then((m) => ({ default: m.GachaAnimation })));
-// the collection, only when the browser won't keep the save (else collection.html is its own page)
-const CollectionPage = lazy(() => import("./CollectionPage"));
+// the collection, only when the browser won't keep the save (else collection.html is its own page); beta only (the
+// live site's first release has the card view instead, the user 2026-12-21), so the site's build leaves it out
+const CollectionPage = __BETA__ ? lazy(() => import("./CollectionPage")) : null;
 import { CardHoverLayer, CardViewer, cardHover } from "./CardViewer";
 import { HeaderPill, PointsRoot, SelectButton, SwipeButton, TimePill, TopButton, type SelectButtonProps } from "./GameTop";
 
@@ -669,7 +670,7 @@ export default function GachaPage() {
         <GameResult cards={[dialog.card]} index={index} t={t} points={null} reached={null} onTop={() => setDialog(null)} onCard={setViewCard} />
       )}
       {/* the cards you have: the collection page (collection.html), as the game's カード一覧 */}
-      {dialog?.kind === "collection" &&
+      {CollectionPage && dialog?.kind === "collection" &&
         (storage ? (
           <GoTo href={`${import.meta.env.BASE_URL}collection.html`} onGo={() => setDialog(null)} />
         ) : (
@@ -979,8 +980,8 @@ function InfoPanel({ index, banner, t, onCard }: { index: GachaIndex; banner: Ga
         <div className="mt-0.5 flex flex-wrap items-center gap-x-2 font-jp text-xs text-white/75">
           <span className="font-mono tabular-nums">{period(banner, t)}</span>
           {banner.guaranteed && <span>{t.guaranteedNote(banner.guaranteed)}</span>}
-          {banner.start && !banner.select && (
-            // the calendar page at the day it opened (Japan time; it lists the gachas, not the select tickets)
+          {__BETA__ && banner.start && !banner.select && (
+            // the calendar page at the day it opened (beta only, as the calendar is) (Japan time; it lists the gachas, not the select tickets)
             <a href={`${import.meta.env.BASE_URL}calendar.html?d=${formatD(monthOfDay(jstDay(banner.start)), jstDay(banner.start))}`} className="underline decoration-white/40 underline-offset-2 hover:decoration-white">
               {/* (not in strings.ts, which the gacha's other work edits: the calendar is English only) */}
               {t === STRINGS.ja ? "カレンダー" : "On the calendar"}
@@ -1039,11 +1040,14 @@ function MenuDialog({ t, save, storage, guarantee, setGuarantee, toggleLang, onO
 }) {
   const soundOn = useSoundOn();
   const entries: MenuEntry[] = [
-    // the game's コレクション: the cards you have (collection.html, beta only like the gacha)
-    // (where the browser won't keep the save, the page's own copy over it: GachaPage's "collection" dialog)
-    storage
-      ? { key: "collection", name: t.collection, icon: "ui_homemenu_collection", href: `${import.meta.env.BASE_URL}collection.html` }
-      : { key: "collection", name: t.collection, icon: "ui_homemenu_collection", onClick: () => onOpen("collection") },
+    // the game's コレクション: on the beta the cards you have (collection.html; where the browser won't keep the save, the
+    // page's own copy over it: GachaPage's "collection" dialog); on the live site the card view (cards.html), the
+    // collection being beta only for now (the user, 2026-12-21)
+    !__BETA__
+      ? { key: "collection", name: t.cardView, icon: "ui_homemenu_collection", href: `${import.meta.env.BASE_URL}cards.html` }
+      : storage
+        ? { key: "collection", name: t.collection, icon: "ui_homemenu_collection", href: `${import.meta.env.BASE_URL}collection.html` }
+        : { key: "collection", name: t.collection, icon: "ui_homemenu_collection", onClick: () => onOpen("collection") },
     // the game's ショップ: its list of shops (the select-ticket and petal coin exchanges)
     { key: "shop", name: t.shopList, icon: "ui_homemenu_shopicon", onClick: () => onOpen("shops") },
     { key: "history", name: t.history, mini: "ui_homemenu_etcicon_mini", label: t.history, onClick: () => onOpen("history") },

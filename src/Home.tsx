@@ -346,8 +346,9 @@ export default function Home() {
             <a href={`${BASE}live.html`} className={`mt-3 inline-block py-2 text-sm ${TEXT_LINK}`}>
               {lives ? `All ${inViewer.length} lives, With×MEETS too` : "All lives"}
             </a>
-            {/* the gacha simulator (#156) is on the beta only until it goes to everyone (docs/beta.md) */}
-            {__BETA__ && <GachaOnThisDay base={BASE} linkClass={TEXT_LINK} className="mt-8" />}
+            {/* the gacha simulator and the card view (#156): the game's home-menu gacha button for this day in the years the
+                game was open */}
+            <GachaOnThisDay base={BASE} linkClass={TEXT_LINK} className="mt-8" />
           </section>
         </div>
 

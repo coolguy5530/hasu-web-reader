@@ -45,9 +45,8 @@ function sharePages(basePath: string, assetBaseUrl: string, siteOriginEnv: strin
       });
     },
     closeBundle(this: { warn: (msg: string) => void }) {
-      // the public folders' versions and the beta lane's (#310: gacha/ is the beta's, in assetVersionsBeta.ts); the
-      // share pages are built only by the beta for now, but a folder keeps its version wherever it's listed
-      const versions = ["assetVersions.ts", "assetVersionsBeta.ts"]
+      // every versions table: the shared one, the beta lane's (#310) and the gacha's own (gacha/og is there)
+      const versions = ["assetVersions.ts", "assetVersionsBeta.ts", "assetVersionsGacha.ts"]
         .map((f) => resolve(ROOT, "src", f))
         .filter((f) => existsSync(f))
         .map((f) => readFileSync(f, "utf8"))
@@ -57,7 +56,7 @@ function sharePages(basePath: string, assetBaseUrl: string, siteOriginEnv: strin
       const pictures = (folder: string) => {
         const version = new RegExp(`"${folder}": "([0-9a-f]+)"`).exec(versions)?.[1];
         if (version && /^https?:\/\//.test(imageBase)) return (file: string) => `${imageBase}/${folder}/${file}?v=${version}`;
-        this.warn(`${folder} isn't in assetVersions.ts / assetVersionsBeta.ts (not uploaded?) or has no absolute address: its pages keep the template's picture`);
+        this.warn(`${folder} isn't in src/assetVersions*.ts (not uploaded?) or has no absolute address: its pages keep the template's picture`);
         return null;
       };
       const write = (dir: string, template: string, pages: { name: string; title: string; description: string; image: string | null; size: [number, number] }[]) => {
@@ -205,8 +204,14 @@ export default defineConfig(({ command, mode }) => {
           live: fileURLToPath(new URL("./live.html", import.meta.url)),
           gacha: fileURLToPath(new URL("./gacha.html", import.meta.url)),
           cards: fileURLToPath(new URL("./cards.html", import.meta.url)),
-          collection: fileURLToPath(new URL("./collection.html", import.meta.url)),
-          calendar: fileURLToPath(new URL("./calendar.html", import.meta.url)),
+          // the card collection and the calendar are beta only for now (the live site's first gacha release has the card
+          // view, not the collection: the user, 2026-12-21)
+          ...(process.env.VITE_BETA === "1"
+            ? {
+                collection: fileURLToPath(new URL("./collection.html", import.meta.url)),
+                calendar: fileURLToPath(new URL("./calendar.html", import.meta.url)),
+              }
+            : {}),
         },
       },
     },

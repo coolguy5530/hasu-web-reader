@@ -81,9 +81,14 @@ export function GachaOnThisDay({ base, linkClass, className }: { base: string; l
           })}
         </ul>
       )}
-      <a href={`${base}gacha.html`} className={`inline-block py-2 text-sm ${linkClass}`}>
-        Gacha simulator
-      </a>
+      <div className="flex flex-wrap gap-x-5">
+        <a href={`${base}gacha.html`} className={`inline-block py-2 text-sm ${linkClass}`}>
+          Gacha simulator
+        </a>
+        <a href={`${base}cards.html`} className={`inline-block py-2 text-sm ${linkClass}`}>
+          Every card
+        </a>
+      </div>
     </section>
   );
 }

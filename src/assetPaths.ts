@@ -4,8 +4,19 @@ import { BETA_ASSET_VERSIONS } from "./assetVersionsBeta";
 /**
  * The version of a bucket file's directory (src/assetVersions.ts), from the file's path; undefined for none. The beta
  * lane's folders are in src/assetVersionsBeta.ts, read only by the beta build and dev servers (a beta feature's branch):
- * main's build leaves them out (#310).
+ * main's build leaves them out (#310). A page's own table (the gacha's) comes from addAssetVersions.
  */
+/** More directories' versions, registered by the pages that use them (the gacha's: src/assetVersionsGacha.ts). */
+const extraVersions: Record<string, string>[] = [];
+
+/**
+ * Register a table of directory versions (a page's own, kept out of every page's shared table), before the page asks
+ * for its files: the gacha's pages register src/assetVersionsGacha.ts (src/gacha/versions.ts).
+ */
+export function addAssetVersions(versions: Record<string, string>): void {
+  if (!extraVersions.includes(versions)) extraVersions.push(versions);
+}
+
 export function dirVersion(file: string): string | undefined {
   let dir = file.slice(0, file.lastIndexOf("/"));
   try {
@@ -13,7 +24,10 @@ export function dirVersion(file: string): string | undefined {
   } catch {
     // keep it encoded
   }
-  return ASSET_VERSIONS[dir] ?? (__BETA__ || import.meta.env.DEV ? BETA_ASSET_VERSIONS[dir] : undefined);
+  const v = ASSET_VERSIONS[dir] ?? (__BETA__ || import.meta.env.DEV ? BETA_ASSET_VERSIONS[dir] : undefined);
+  if (v !== undefined) return v;
+  for (const t of extraVersions) if (t[dir] !== undefined) return t[dir];
+  return undefined;
 }
 
 /** A fetch's method, from its init or its Request. */
