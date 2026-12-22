@@ -125,12 +125,34 @@ plain underlined tabs ("boring"), the newcomers' face icons on each term (a term
 as the specials' label (our build's segment label, unclear). The row moves on by itself every 6 s like the montage, wrapping
 after the last chapter, with a pause button by More and the arrows over the row's edges (in the carousel, not the header: the
 user, 2026-12-19); it waits off screen, in a hidden tab, under a mouse, a finger or keyboard focus
-and with More open, and starts paused under reduced motion; `src/home/story.tsx`), the featured With×MEETS (the one whose anniversary is nearest,
+and with More open, and starts paused under reduced motion; `src/home/story.tsx`), Members (the character viewer's entry, 2026-12-18, the
+user's pick: the 13 members as the game's select-card sprites, `live/ui/chara/`, the ones the viewer's member picker shows,
+grouped by unit in the game's order under each unit's logo (28 px tall, Edel Note's square emblem 44 px so it reads, the
+cards' tops kept in line; the 106th term, in no unit, by name), each group in its own box (2026-12-18, the user found the
+loose row plain): the game has no unit colour (`UnitsRecord` has none), so a box is drawn in its members' colours, a band
+of each along its top and a wash of them left to right fading downwards, each colour over her card. The cards size to
+the row (the section is a CSS container: 96 px, narrower where a box of three wouldn't fit), so a whole box shows on a
+360 px phone and in the wide layout's 320 px sidebar, where a 336 px box was cut off. Titled "Member 3D viewer" so it
+reads as a viewer (the user's ask, 2026-12-18); paged
+with `useCarouselPaging` (the arrows a mouse needs; the Story row has its own, over its edges); a card opens `characters.html?who=<her letter>`, the heading the viewer as
+it starts. Her name under the card, with a small chevron, opens a menu of her outfits (2026-12-21, #161: a card that
+opens her in a particular outfit; `src/home/memberOutfits.tsx`): a `surface` window under the name (over it where
+there's no room below) with the outfits she wore in her 8 latest lives, a series once, as the costume picker's
+pictures in two rows of four, without names (most are "Live costume NN", which truncated said nothing), each opening
+the viewer on her in it (`?c=<costume code>`), and "All her outfits", which opens it with the Outfit window up
+(`?who=<letter>&open=outfit`). A tap outside, Esc or a scroll closes it. Chosen as the least clutter: no extra button
+per card (13 of them), the card's own tap unchanged, and the name, already there, reads as a menu with its chevron;
+outfits rather than motions, as pictures say which at a glance and the catalog is 100 KB (fetched on the first open)
+where the motion list is 450 KB. The name's tap area is 44 px tall on touch screens (`TAP_MIN_44`). DOLLCHESTRA's unit logo is black and vanished on the dark page, so it's the game's white one from its gacha
+banners (`image_gacha_unit_logo_102`, the user's ask on 2026-12-18; the game has white ones for 101, 103 and 105 too,
+unused: their colour logos read). The sprites'
+transparent margin is cropped so the frame lines up with the name under it; `src/home/members.tsx`), the featured With×MEETS (the one whose anniversary is nearest,
 with its archive thumbnail, or its clip and line when it's one of the hand-picked four), This week (lives and streams within 3 days of today's date in earlier years, each opening
 past the waiting before the show, and the members' birthdays from the game's profiles with their birthday streams;
 `src/home/calendar.tsx`, `public/data/home_calendar.json` from `scripts/build_home_calendar.py`), the concerts as a
 dated list, the footer. On 2026-12-17, 304 of the year's 366 days have a live or stream within 3 days. On a wide screen the
-middle four sit beside the montage and the list.
+middle five sit beside the montage and the list. The footer's "The cast in 3D" link went with the Members row (its
+heading opens the same page).
 
 Kept from before: every link (`?resume=1`, `?menu=1`, `live.html`, `live.html?live=`, `?credits=1`, GitHub, the
 Project SEKAI stamp), the entrance's rules (`shouldPlayIntro`), the counts from the data files, the tagline. New: a

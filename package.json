@@ -11,11 +11,13 @@
     "build-scenarios": "uv run scripts/build_scenarios.py"
   },
   "dependencies": {
+    "gifenc": "^1.0.3",
     "lucide-react": "^0.468.0",
     "mediabunny": "^1.66.6",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
-    "three": "^0.170.0"
+    "three": "^0.170.0",
+    "three-mesh-bvh": "^0.10.1"
   },
   "devDependencies": {
     "@types/react": "^18.3.12",

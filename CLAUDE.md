@@ -4,7 +4,7 @@
 
 *Link! Like! Love Live!* (Hasunosora) is over. This site, **Hasunosora Archive**, lets people re-watch the game's story
 (a bilingual 3D story reader, `index.html`) and its streamed lives, Fes×LIVE and With×MEETS (a 3D
-choreo viewer, `live.html`), the way the game showed them.
+choreo viewer, `live.html`), the way the game showed them, and look at the cast in 3D (`characters.html`).
 
 - **Faithful to the game, built only from the game's own data.** Assets, behaviour and numbers come
   from the dump and the game's code, not from eyeballing archive videos. If the data for something
@@ -142,7 +142,7 @@ choreo viewer, `live.html`), the way the game showed them.
 - `docs/story-reader.md`: costumes, motions, expressions, materials and shaders, audio, story
   script commands, the scenario build, translations, bookmarks, Cleista, known gaps.
 - `docs/live-viewer.md`: which lives exist, ALST and MRS recordings, With×MEETS and subtitles,
-  cameras, venues, lighting and moving lights, the crowd, the archive list, the cast editor.
+  cameras, venues, lighting and moving lights, the crowd, the archive list, the cast editor, the character viewer.
 - `docs/asset-server.md`: the bucket, the `hasu-asset-signer` service, uploading, asset versions
   and caching, local capture & offline MP4 export.
 - `docs/pjsk-cast-swap.md`: Project SEKAI models standing in for the Hasu cast (the reader's cast setting

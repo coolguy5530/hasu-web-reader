@@ -44,9 +44,8 @@ import type { PreviewModel } from "../live/LiveStage";
 import { isTouch } from "../live/touch";
 import { setStoryPreviewSource } from "../storyPreview";
 import { costumeGlb, costumeInstance, dressed, emotionDataUrl, headOf, outfitFace, wornAsset } from "../storyWardrobe";
-import { LIGHTBAKE_SHADER, gamePropMaterial } from "../engine/gamePropMaterial";
-import { propRoomBgMaterial } from "../engine/roomBgMaterial";
-import type { StoryPropLighting } from "../live/stageLighting";
+import { findItemParent, prepareRawProp, releaseGlbBinary, setUnityLocalTransform } from "../engine/storyItems";
+import { STORY_AMBIENT_PROBE, loadStoryPropLighting } from "../engine/storyPropLighting";
 import { AudioMixer } from "../engine/AudioMixer";
 import {
   MotionSeDispatcher, cueVaries, cueVolume, cueWaveUrls, loadMotionSe, motionSeUrlsFor, onCueTable, pickCuePlay,
@@ -268,71 +267,6 @@ interface LoadedProp {
 /** Where a prop's model is: set props (PropState) and hand props (CharacterItemState) alike. */
 type PropModel = Pick<PropState, "glbUrl" | "extraGlbUrls" | "textureDir" | "textureMap">;
 
-/**
- * Unity's HumanBodyBones -> the bone's name after the rig's prefix (`KahDeA_` + `LHand`). The same
- * for every story body Avatar (dumped from Kaho's, Kozue's, Rurino's and Hime's SCSch0NN<Chr>DeA
- * Avatars); `ModelHandler.GetHumanBone` (RVA 0x4981C84) resolves the name through the Avatar.
- */
-const HUMAN_BONE_SUFFIX: Record<string, string> = {
-  Hips: "Hips", Spine: "Spine_01", Chest: "Spine_02", UpperChest: "Spine_03", Neck: "Neck", Head: "Head",
-  LeftUpperLeg: "LUpLeg", LeftLowerLeg: "LLeg", LeftFoot: "LFoot", LeftToes: "LToeBase",
-  RightUpperLeg: "RUpLeg", RightLowerLeg: "RLeg", RightFoot: "RFoot", RightToes: "RToeBase",
-  LeftShoulder: "LShoulder", LeftUpperArm: "LArm", LeftLowerArm: "LForeArm", LeftHand: "LHand",
-  RightShoulder: "RShoulder", RightUpperArm: "RArm", RightLowerArm: "RForeArm", RightHand: "RHand",
-  LeftEye: "LEye", RightEye: "REye",
-  ...Object.fromEntries(
-    (["Left", "Right"] as const).flatMap((side) =>
-      (
-        [["Thumb", "Thumb"], ["Index", "Index"], ["Middle", "Middle"], ["Ring", "Ring"], ["Little", "Pinky"]] as const
-      ).flatMap(([finger, rigFinger]) =>
-        (["Proximal", "Intermediate", "Distal"] as const).map((phalanx, i) => [
-          `${side}${finger}${phalanx}`,
-          `${side[0]}Hand${rigFinger}_0${i + 1}`,
-        ])
-      )
-    )
-  ),
-};
-
-/** The body bone a hand prop hangs off: a HumanBodyBones name, or a ModelSocketData path from
- * the costume root (`Transform.Find`, so another costume's path finds nothing). */
-function findItemParent(modelScene: THREE.Object3D, item: CharacterItemState): THREE.Object3D | null {
-  if (item.socketPath) {
-    let node: THREE.Object3D | undefined = modelScene.children.find((c) => c.name.startsWith("3d_costume_"));
-    for (const name of item.socketPath.split("/")) {
-      node = node?.children.find((c) => c.name === name);
-    }
-    return node ?? null;
-  }
-  const suffix = item.bone ? HUMAN_BONE_SUFFIX[item.bone] : undefined;
-  if (!suffix) return null;
-  // the body rig's `<Chr><Var>_Reference` (the face rig's bones have no variant prefix)
-  let reference: THREE.Object3D | null = null;
-  modelScene.traverse((n) => {
-    if (!reference && n.name.endsWith("_Reference")) reference = n;
-  });
-  if (!reference) return null;
-  const prefix = (reference as THREE.Object3D).name.slice(0, -"Reference".length);
-  return (reference as THREE.Object3D).getObjectByName(`${prefix}${suffix}`) ?? null;
-}
-
-
-/** SetParent(bone, false) + localPosition / localEulerAngles / localScale, in glTF's mirrored
- * frame like the costume GLBs: position (-x, y, z), rotation (x, -y, -z, w). Quaternion.Euler
- * applies z, then x, then y: three's "YXZ" order. */
-function setUnityLocalTransform(
-  obj: THREE.Object3D,
-  position: [number, number, number],
-  euler: [number, number, number],
-  scale: [number, number, number]
-): void {
-  const d = THREE.MathUtils.degToRad;
-  const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(d(euler[0]), d(euler[1]), d(euler[2]), "YXZ"));
-  obj.position.set(-position[0], position[1], position[2]);
-  obj.quaternion.set(q.x, -q.y, -q.z, q.w);
-  obj.scale.set(scale[0], scale[1], scale[2]);
-}
-
 const gltfCache = new Map<string, Promise<any>>();
 const textureCache = new Map<string, THREE.Texture>();
 const texturePromiseCache = new Map<string, Promise<THREE.Texture>>();
@@ -341,15 +275,6 @@ const toonParamsCache = new Map<string, Promise<Record<string, ToonMaterialParam
 const audioWarmCache = new Map<string, Promise<void>>();
 const warmedAssetKeys = new Set<string>();
 
-/**
- * The story scene's (level9) RenderSettings ambient probe, m_AmbientProbe (Skybox ambient at intensity 1): a
- * SphericalHarmonicsL2, 9 coefficients per channel (scripts/export_story_reflection.py prints it).
- */
-const STORY_AMBIENT_PROBE = [
-  0.11336, 0.006004, -0.009842, 0.0000016, 0.0000006, -0.001514, 0.011977, -0.0000051, 0.016729,
-  0.118218, 0.036989, -0.017446, 0.0000026, 0.0000012, -0.00327, 0.014232, -0.0000069, 0.018795,
-  0.104856, 0.063683, -0.024111, 0.000004, 0.000002, -0.00674, 0.012021, -0.0000035, 0.01286,
-];
 
 /**
  * Scene lighting for the game's toon shader, from the story player's own scene (level9 in the
@@ -366,34 +291,6 @@ const STORY_LIGHTING = {
   ambientSH: [0, 1, 2].map((c) => STORY_AMBIENT_PROBE[c * 9] - STORY_AMBIENT_PROBE[c * 9 + 6]) as [number, number, number],
 };
 
-/**
- * What the story scene (level9) gives the sets' URP Lit materials (RS_LightBake_Ref; propLightbakeMaterial): its
- * ambient probe and generated skybox reflection (m_GeneratedSkyboxReflection, no probes in the scene: 128² ETC2
- * faces, double-LDR so × 2, m_ReflectionIntensity 1; scripts/export_story_reflection.py), and the story light
- * (toonGlobals, which setToonLighting keeps current; its culling mask has every layer). Without the reflection's
- * faces the sets reflect black; a failed load is tried again with the next set. Mips are filtered from the faces,
- * as the venues' probes.
- */
-let storyPropLighting: Promise<StoryPropLighting> | null = null;
-function loadStoryPropLighting(): Promise<StoryPropLighting> {
-  storyPropLighting ??= new THREE.CubeTextureLoader()
-    .loadAsync([0, 1, 2, 3, 4, 5].map((i) => `/assets/story/scene/skybox_reflection_${i}.png`))
-    .then((cube) => {
-      cube.colorSpace = THREE.NoColorSpace; // gamma-space project: sampled as stored
-      return cube as THREE.Texture;
-    })
-    .catch(() => {
-      storyPropLighting = null;
-      return null;
-    })
-    .then((cube) => ({
-      reflection: { name: "skybox", intensity: 2 * 1, cube, flip: 1, users: new Set<THREE.ShaderMaterial>() },
-      lightDir: toonGlobals._MainLightPosition,
-      lightColor: toonGlobals._MainLightColor,
-      ambientProbe: STORY_AMBIENT_PROBE,
-    }));
-  return storyPropLighting;
-}
 
 /** For a character without emotion data: the face keeps its rest shapes. */
 const NO_EMOTION_DATA: EmotionData = {
@@ -749,22 +646,6 @@ async function disposeGltf(gltf: any, inUse: Set<unknown> = new Set()) {
     Array.from({ length: count }, (_, i) => (gltf.parser.cache.get(`texture:${i}`) as Promise<THREE.Texture> | undefined)?.catch(() => null))
   );
   for (const t of textures) if (t && !inUse.has(t)) t.dispose();
-}
-
-/**
- * Let go of a loaded GLB's binary chunk and the buffer views GLTFParser copied out of it, which it keeps for later
- * loads: the geometry keeps views of its own and the textures their decoded data, so once nothing more is asked of the
- * parser they're a second (and for textures a third) copy of the file. Call it when every texture the scene uses has
- * been loaded (a texture asked for afterwards fails to load). #211: costumes, props and motions held twice what
- * they draw, and Safari killed the tab.
- */
-function releaseGlbBinary(gltf: any) {
-  const parser = gltf.parser;
-  if (typeof parser?.cache?.remove !== "function") return; // (GLTFParser's internals: a three upgrade may change them)
-  const bin = parser.extensions?.KHR_binary_glTF;
-  if (bin) bin.body = null;
-  parser.json.buffers?.forEach((_: unknown, i: number) => parser.cache.remove(`buffer:${i}`));
-  parser.json.bufferViews?.forEach((_: unknown, i: number) => parser.cache.remove(`bufferView:${i}`));
 }
 
 /**
@@ -3010,20 +2891,16 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
       const fromRawData = isGameCostume(clone);
       // every story prop is a raw-data export since 2026-12-15: anything else gets guessed, double-sided materials
       if (!fromRawData) console.warn(`[StageCanvas] prop ${name}: not a raw-data export, drawn with guessed materials`);
-      const roots = new Set<THREE.Object3D>(fromRawData ? clone.children : []);
-      for (const root of roots) {
-        root.position.set(0, 0, 0);
-        root.quaternion.identity();
-        root.scale.set(1, 1, 1);
+      if (fromRawData) {
+        // the venues' lightbake shaders on 4 sets (105-ep4-part9's hall): white with the unlit port until 2026-12-16.
+        // Their port (stageLighting.ts) loads with the first such set rather than with the reader (a chunk that
+        // fails to load leaves the set on the unlit port)
+        const lightbake = (m: THREE.Material) => import("../live/stageLighting")
+          .then((l) => l.propLightbakeMaterial(m, g.parser, loadStoryPropLighting), () => null);
+        // (an ASTC version has none of those shaders: export_astc.py leaves out props with them)
+        await prepareRawProp(clone, g.parser, lightbake, unityRows);
       }
-      const rawMeshes: THREE.Mesh[] = [];
-      clone.traverse((node: any) => {
-        if (fromRawData) {
-          const inactive = node.userData.active === false && !roots.has(node);
-          if (inactive || node.userData.rendererEnabled === false) node.visible = false;
-          if (node instanceof THREE.Mesh) rawMeshes.push(node);
-          return;
-        }
+      if (!fromRawData) clone.traverse((node: any) => {
         if (
           node.name &&
           (node.name.endsWith("(Clone)") ||
@@ -3069,23 +2946,6 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
           });
         }
       });
-      await Promise.all(
-        rawMeshes.map(async (mesh) => {
-          const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-          // the sets' background shader (base × the material's own lightmap, alpha-clipped) or an unlit port. Drawn
-          // with the unlit one until 2026-12-16: 101 sets (the beach, the park, rooms) lost their lightmaps and the
-          // trees' clipped leaf cards showed their white fringe (105-ep5-part2)
-          // the venues' lightbake shaders on 4 sets (105-ep4-part9's hall): white with the unlit port until 2026-12-16.
-          // Their port (stageLighting.ts) loads with the first such set rather than with the reader (a chunk that
-          // fails to load leaves the set on the unlit port)
-          // (an ASTC version has none: export_astc.py leaves out props with these shaders)
-          const lightbake = async (m: THREE.Material) => LIGHTBAKE_SHADER.test(m.userData?.unity?.shader ?? "")
-            ? import("../live/stageLighting").then((l) => l.propLightbakeMaterial(m, g.parser, loadStoryPropLighting), () => null) : null;
-          const out = await Promise.all(mats.map(async (m) => (await propRoomBgMaterial(m, g.parser, unityRows)) ??
-            (await lightbake(m)) ?? gamePropMaterial(m, g.parser, unityRows)));
-          mesh.material = Array.isArray(mesh.material) ? out : out[0];
-        })
-      );
       // its textures are loaded: a later copy of the prop takes them from the parser's cache
       releaseGlbBinary(g);
       group.add(clone);

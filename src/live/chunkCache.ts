@@ -111,6 +111,15 @@ export class ChunkCache<T> {
       });
   }
 
+  /** Let go of every chunk: downloads under way are aborted, loaded ones dropped. */
+  clear() {
+    for (const ac of this.inflight.values()) ac.abort();
+    this.inflight.clear();
+    this.ready.clear();
+    this.failedUntil.clear();
+    this.center = Number.NaN;
+  }
+
   stats(): ChunkCacheStats {
     let bytes = 0;
     for (const r of this.ready.values()) bytes += r.bytes;

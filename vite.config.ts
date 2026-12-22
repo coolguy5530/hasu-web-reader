@@ -93,6 +93,7 @@ export default defineConfig(({ command, mode }) => {
         input: {
           main: fileURLToPath(new URL("./index.html", import.meta.url)),
           live: fileURLToPath(new URL("./live.html", import.meta.url)),
+          characters: fileURLToPath(new URL("./characters.html", import.meta.url)),
         },
       },
     },
