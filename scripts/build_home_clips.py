@@ -5,7 +5,8 @@ The moments are picked by hand in scripts/home_clips/moments.json (`render_home_
 from the live's own files (its index.json and, for a With×MEETS quote, subs.json):
   - the song playing at the moment (the timeline it falls in, with its Japanese and English titles);
   - the members on stage then (each member's `visibility` track; none for a live without those tracks);
-  - the live's setlist (its song timelines, each to the next timeline's start) and length, for the page's setlist ribbon;
+  - the live's setlist (its song timelines, each to the next timeline's start) and length, for the page's setlist ribbon,
+    each song with the game's jacket where it has one (public/data/song_jackets.json, export_song_jackets.py);
   - the quote: the subtitle cues that start within the moment's `quote` range [start, end];
 and from public/data/live_index.json the archive's name and start time.
 
@@ -26,6 +27,7 @@ ROOT = Path(__file__).resolve().parent.parent
 MOMENTS = ROOT / "scripts" / "home_clips" / "moments.json"
 LIVE_INDEX = ROOT / "public" / "data" / "live_index.json"
 OUT = ROOT / "public" / "data" / "home_clips.json"
+JACKETS = ROOT / "public" / "data" / "song_jackets.json"
 
 
 def visible_at(member: dict, t: float) -> bool:
@@ -44,6 +46,7 @@ def main() -> None:
     args = ap.parse_args()
 
     moments = json.loads(MOMENTS.read_text())["moments"]
+    jackets = json.loads(JACKETS.read_text())["jackets"] if JACKETS.exists() else {}
     archives = {l["viewer"]["id"]: l for l in json.loads(LIVE_INDEX.read_text())["lives"] if l.get("viewer")}
     used = {m["live"] for m in moments}
     if missing := used - archives.keys():
@@ -71,7 +74,8 @@ def main() -> None:
         # each song to the next timeline's start (the talk that follows is a timeline of its own) or the live's end
         songs = [
             {"start": round(x["start"], 2), "end": round(timelines[i + 1]["start"] if i + 1 < len(timelines) else ix["duration"], 2),
-             "ja": x["titleJa"], "en": x.get("titleEn") or x["titleJa"]}
+             "ja": x["titleJa"], "en": x.get("titleEn") or x["titleJa"],
+             **({"jacket": jackets[x["titleJa"]]} if x["titleJa"] in jackets else {})}
             for i, x in enumerate(timelines)
             if is_song(x)
         ]

@@ -166,11 +166,15 @@ widens instead of growing what it has:
   concerts in two columns from 1280 px. From 1536 px (`2xl`) three columns, 5 : 3 : 2.4 (at least 340 and 320 px for the
   last two): the montage stays in view at the left (sticky under the header) while the concerts it previews scroll by in
   the middle, With×MEETS and This week at the right. Under the montage there (2026-12-22, the user's pick of ideas for
-  the space under it): the live's **setlist** (the ribbon's songs in words, Japanese with the English beside it, each
-  song's start; the clip's song lit with a gradient bar like its ribbon segment; each opens the viewer at that song,
-  `live.html?live=&t=`), from home_clips.json's `setlist`, so it follows the montage and a concert pointed at in the
-  list; and the montage's **moments** as a row of their 8 posters (the one on stage outlined in `action`, a tap puts it
-  on stage). With them the column can be taller than the window (about 890 px at 1920 px wide; a 1920 × 1080 screen's
+  the space under it): the live's **setlist** as the game's own song jackets (the user: "a more interesting visual way
+  ... with thumbnails from the song" than the text list it was first): each song's `image_music_thumbnail_<JacketId>`
+  (the 5.1.0 masterdata musics.tsv matched by title, all 97 titled Fes×LIVE songs on 2026-12-22; bucket `live/jacket/`,
+  `scripts/export_song_jackets.py`), its place in the show on the corner, its English title and start under it; the
+  clip's song outlined in `action` with its number in the gradient; each opens the viewer at that song
+  (`live.html?live=&t=`). A song the table doesn't have (WATER BLUE NEW WORLD) gets its title on a plain tile. The
+  row has as many columns as the longest setlist among the clips, so it keeps its size from live to live. From
+  home_clips.json's `setlist` (with `jacket`), so it follows the montage and a concert pointed at in the list; and the montage's **moments** as a row of their 8 posters (the one on stage outlined in `action`, a tap puts it
+  on stage). With them the column can be taller than the window (about 840 px at 1920 px wide; a 1920 × 1080 screen's
   browser window is about 940, a 1536 × 864 laptop's about 730): it then sticks higher, so more of its foot shows, but
   never so high that the header covers the montage, which the list's pointing drives (`stageTop` in `src/Home.tsx`); in
   a short window the moments' row stays below the fold (the montage's arrows do the same). Narrower, the concerts

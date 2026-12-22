@@ -28,8 +28,8 @@ export interface HomeClip {
   /** character ids on stage at the moment */
   members: number[];
   song: { ja: string; en: string } | null;
-  /** the live's songs, each to the next timeline's start */
-  setlist: { start: number; end: number; ja: string; en: string }[];
+  /** the live's songs, each to the next timeline's start, with the game's jacket (its JacketId) where it has one */
+  setlist: { start: number; end: number; ja: string; en: string; jacket?: string }[];
   /** a With×MEETS line: the subtitle cues of the moment (machine-made, picked and checked by hand) */
   quote?: { s: number; e: number; c: number | null; ja: string; en: string }[];
 }
@@ -205,10 +205,11 @@ function SetlistRibbon({ clip }: { clip: HomeClip }) {
 }
 
 /**
- * The live's songs in words (the ribbon's), the clip's song lit, each opening the viewer at its start: the list beside
- * points the stage at a live, and this says what's in it (docs/ui.md, "The whole width").
+ * The live's songs as the game's own jackets (the ribbon's songs, in pictures), the clip's song outlined, each opening
+ * the viewer at its start: the list beside points the stage at a live, and this shows what's in it (docs/ui.md, "The
+ * whole width"). `cols`: the longest setlist among the clips, so the row keeps its size from live to live.
  */
-function SetlistList({ clip, rows }: { clip: HomeClip; rows: number }) {
+function SetlistJackets({ clip, cols }: { clip: HomeClip; cols: number }) {
   return (
     <section aria-label={`Setlist of ${clip.name}`} className="mt-4">
       {/* no count: the songs with a title only (build_home_clips.py), where the concerts' "8 songs" counts every song
@@ -216,27 +217,44 @@ function SetlistList({ clip, rows }: { clip: HomeClip; rows: number }) {
       <p aria-hidden className="text-sm font-medium">
         Setlist
       </p>
-      {/* as tall as the longest setlist among the clips (rows of 29 px), so the moments under it don't jump as the
-          montage moves on, and the stuck column keeps its height */}
-      <ol className="mt-2 border-t border-line" style={{ minHeight: rows * 29 }}>
+      <ol className="mt-2 grid gap-2" style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}>
         {clip.setlist.map((s, i) => {
           const current = isCurrent(clip, s);
+          const title = s.en !== s.ja ? `${s.ja} (${s.en})` : s.ja;
           return (
             // keyed by its start: a live can play a song twice (105期 竜胆祭 opens with Dream Believers in two timelines)
-            <li key={s.start} className="border-b border-line">
+            <li key={s.start} className="min-w-0">
               <a
                 href={liveLink(clip.live, s.start)}
+                aria-label={`${String(i + 1).padStart(2, "0")} ${title}, ${fmtClock(s.start, clip.duration)}`}
                 aria-current={current ? "true" : undefined}
-                className="group relative flex h-7 items-center gap-3 pl-3 text-sm focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-action"
+                className="group block focus-visible:outline-none"
               >
-                {/* the song the clip is from, as the ribbon lights it */}
-                {current && <span aria-hidden className="absolute inset-y-1.5 left-0 w-0.5 rounded-full bg-action-gradient" />}
-                <span className="w-5 shrink-0 text-xs tabular-nums text-muted">{String(i + 1).padStart(2, "0")}</span>
-                <span className="min-w-0 flex-1 truncate">
-                  <span className={`font-jp group-hover:underline group-hover:underline-offset-4 ${current ? "font-medium" : ""}`}>{s.ja}</span>
-                  {s.en !== s.ja && <span className="ml-2 text-xs text-muted">{s.en}</span>}
+                <span
+                  className={`relative block aspect-square overflow-hidden rounded-md bg-surface outline-offset-2 light:bg-line group-focus-visible:outline group-focus-visible:outline-2 group-focus-visible:outline-action ${current ? "outline outline-2 outline-action" : ""}`}
+                >
+                  {s.jacket ? (
+                    <img
+                      src={assetUrl(`/assets/live/jacket/${s.jacket}.webp`)}
+                      alt=""
+                      width={288}
+                      height={288}
+                      loading="lazy"
+                      className="h-full w-full object-cover transition group-hover:brightness-110"
+                    />
+                  ) : (
+                    // a song the game's song table doesn't have (no jacket): its title on the tile
+                    <span className="flex h-full items-center justify-center p-1.5 text-center font-jp text-xs leading-tight">{s.ja}</span>
+                  )}
+                  {/* its place in the show, as the game's setlists number them */}
+                  <span
+                    className={`absolute left-1 top-1 rounded px-1 text-[10px] font-medium tabular-nums leading-4 text-white ${current ? "bg-action-gradient" : "bg-black/60"}`}
+                  >
+                    {String(i + 1).padStart(2, "0")}
+                  </span>
                 </span>
-                <span className="shrink-0 text-xs tabular-nums text-muted">{fmtClock(s.start, clip.duration)}</span>
+                <span className="mt-1 block truncate text-xs group-hover:underline group-hover:underline-offset-2">{s.en}</span>
+                <span className="block text-[11px] tabular-nums text-muted">{fmtClock(s.start, clip.duration)}</span>
               </a>
             </li>
           );
@@ -263,7 +281,8 @@ export function ClipStage({ clips, preview, fallback, extras = false }: {
   // change to another live as they're aimed at, nor a focused link go away
   const [pointerIn, setPointerIn] = useState(false);
   const [focusIn, setFocusIn] = useState(false);
-  const rows = Math.max(0, ...clips.map((c) => c.setlist.length));
+  // the setlist's columns: the longest among the clips, so its row keeps its size (and the moments their place)
+  const setlistCols = Math.max(0, ...clips.map((c) => c.setlist.length));
   // the counter is announced for the user's own moves, not each time the montage moves on by itself
   const [announce, setAnnounce] = useState(false);
   const held = preview ? clips.find((c) => c.live === preview) : undefined;
@@ -334,7 +353,7 @@ export function ClipStage({ clips, preview, fallback, extras = false }: {
             onFocus={() => setFocusIn(true)}
             onBlur={(e) => !e.currentTarget.contains(e.relatedTarget as Node | null) && setFocusIn(false)}
           >
-            {clip.setlist.length > 0 && <SetlistList clip={clip} rows={rows} />}
+            {clip.setlist.length > 0 && <SetlistJackets clip={clip} cols={setlistCols} />}
             {clips.length > 1 && (
               <ol aria-label="Moments" className="mt-4 grid grid-cols-8 gap-2">
                 {clips.map((c, i) => {
