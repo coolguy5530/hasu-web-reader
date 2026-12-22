@@ -27,15 +27,17 @@
  * the comment says so.
  *
  * Drawn per system in one instanced draw: billboards (view and facing ones turned by the full 3D rotation, as
- * Align to Direction sets it; local- or world-aligned, horizontal, vertical), mesh particles (the renderer's mesh from effects.glb), with Unity's min / max particle size (fractions
- * of the view width), sorting fudge (the sort point moved along the view ray), per-renderer blend / depth / cull.
+ * Align to Direction sets it; local-, world- or velocity-aligned, horizontal, vertical, stretched along the velocity),
+ * mesh particles (the renderer's mesh from effects.glb, in each alignment's frame), the renderer's pivot on all of
+ * them, Unity's min / max particle size (fractions of the view width), sort mode (distance, depth, age), sorting
+ * fudge (the sort point moved along the view ray), per-renderer blend / depth / cull.
  * Shading is the game's effect shaders' product, gamma space like the stage (raw textures, no output conversion):
  * texture × particle colour × `_Color` (the shaders that read them; Brightness/Add premultiplies alpha,
  * Soft-Transparent fades near the floor, Uber-Opaque alpha-clips; the Brightness ones × the stage's glow × all-light
  * intensity, and colour × brightnessScale (`_Intensity` × .5, the particles' .5) into the bloom's brightness target). Not played: Noise, Inherit Velocity,
  * orbital / radial velocity, collision / trigger / manual sub-emitters, trails, sprite-mode sheets, mesh emitter
- * shapes (they emit from the shape's centre), world-space simulation (simulated in local space), stretched billboards
- * (drawn as view billboards), particle-system animation channels.
+ * shapes (they emit from the shape's centre), world-space simulation (simulated in local space), a stretched
+ * billboard's camera velocity scale, particle-system animation channels.
  */
 import * as THREE from "three";
 import { GLTFLoader, type GLTFParser } from "three/examples/jsm/loaders/GLTFLoader.js";
@@ -118,7 +120,12 @@ interface RendererDef {
   m_Flip?: Vec3;
   m_SortingFudge?: number;
   m_SortingOrder?: number;
+  m_LengthScale?: number;
+  m_VelocityScale?: number;
 }
+
+/** stretched billboards and velocity-aligned billboards and meshes need each particle's velocity */
+const needsVelocity = (rd: RendererDef) => rd.renderMode === 1 || (rd.m_RenderAlignment === 4 && (rd.renderMode === 0 || rd.renderMode === 4));
 
 interface TextureSpec { uri?: string; scale?: number[]; offset?: number[]; sampler?: { m_WrapU?: number; m_WrapV?: number } }
 
@@ -757,6 +764,8 @@ function collectBirths(em: Emitter, first: number, last: number, out: Births, bu
 /** one particle at some clock time, in the system's Unity space */
 interface Particle {
   pos: number[];
+  /** velocity (per clock second), filled for renderers that need it */
+  vel: number[];
   size: number[];
   rot: number[];
   color: number[];
@@ -766,7 +775,7 @@ interface Particle {
   life: number;
 }
 
-const newParticle = (): Particle => ({ pos: [0, 0, 0], size: [1, 1, 1], rot: [0, 0, 0], color: [1, 1, 1, 1], frame: 0, flipU: false, flipV: false, life: 0 });
+const newParticle = (): Particle => ({ pos: [0, 0, 0], vel: [0, 0, 0], size: [1, 1, 1], rot: [0, 0, 0], color: [1, 1, 1, 1], frame: 0, flipU: false, flipV: false, life: 0 });
 
 /**
  * What a sub-emitter's particle takes from its parent: where it starts (child space) and, by the link's properties,
@@ -1094,6 +1103,9 @@ attribute vec3 iSize;
 attribute vec3 iRot;
 attribute vec4 iColor;
 attribute vec4 iUv;
+#ifdef PARTICLE_VELOCITY
+attribute vec3 iVel;
+#endif
 uniform vec4 texST;
 uniform vec2 sizeLimit;
 uniform vec3 pivot;
@@ -1101,6 +1113,7 @@ uniform vec2 scaleSign;
 #ifdef SPECULAR
 varying vec3 vViewPos, vViewNormal;
 #endif
+uniform vec2 stretch;
 #ifdef UBER_COLOR_MAP
 uniform sampler2D colorMap;
 uniform vec4 colorST;
@@ -1138,27 +1151,90 @@ void main() {
   vec4 mv;
 #ifdef MESH_PARTICLE
   uv0.y = 1.0 - uv0.y;
-  mv = modelViewMatrix * vec4(iPos + turn(position * iSize, iRot), 1.0);
+  // the mesh offset by the renderer's pivot (Unity mesh space (x, y, −z), glTF's (−x, y, −z)), sized and turned
+  vec3 o = turn((position + pivot) * iSize, iRot);
+  #if defined(MESH_LOCAL)
+  mv = modelViewMatrix * vec4(iPos + o, 1.0);
+  #else
+  // the other alignments (Unity 2022.3 BakeMesh, 2026-12-22): the system's scale on the mesh's axes, then the frame's
+  // rotation (view: the camera's; world: none; facing: towards the particle from the camera, the camera's up;
+  // velocity: along the particle's world velocity, world up), in glTF axes
+  o *= scale;
+  vec3 wc = (modelMatrix * vec4(iPos, 1.0)).xyz;
+    #if defined(MESH_VIEW)
+  mv = viewMatrix * vec4(wc, 1.0) + vec4(-o.x, o.y, -o.z, 0.0);
+    #elif defined(MESH_WORLD)
+  mv = viewMatrix * vec4(wc + o, 1.0);
+    #else
+      #if defined(MESH_FACING)
+  vec3 fz = normalize(wc - cameraPosition);
+  vec3 fx = normalize(cross(vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]), fz));
+      #else
+  vec3 fv = mat3(modelMatrix) * iVel;
+  vec3 fz = length(fv) > 1e-9 ? normalize(fv) : vec3(0.0, 0.0, 1.0);
+  vec3 fx = cross(vec3(0.0, 1.0, 0.0), fz);
+  fx = length(fx) > 1e-6 ? normalize(fx) : vec3(1.0, 0.0, 0.0);
+      #endif
+  mv = viewMatrix * vec4(wc + mat3(fx, cross(fz, fx), fz) * o, 1.0);
+    #endif
+  #endif
 #else
   vec4 center = modelViewMatrix * vec4(iPos, 1.0);
+  #if defined(HORIZONTAL) || defined(VERTICAL) || defined(STRETCH)
+  vec2 corner = position.xy * iSize.xy;
+  #else
   vec2 corner = (position.xy + pivot.xy) * iSize.xy;
-  corner *= sizeFactor(center.xyz, max(iSize.x, iSize.y) * scale.x);
+  #endif
+  float limit = sizeFactor(center.xyz, max(iSize.x, iSize.y) * scale.x);
+  corner *= limit;
   #if defined(LOCAL_ALIGN)
   mv = modelViewMatrix * vec4(iPos + turn(vec3(-corner.x, corner.y, 0.0), -iRot), 1.0);
   #elif defined(WORLD_ALIGN)
   vec3 wc = (modelMatrix * vec4(iPos, 1.0)).xyz;
   mv = viewMatrix * vec4(wc + turn(vec3(-corner.x, corner.y, 0.0), -iRot) * scale.x, 1.0);
-  #elif defined(HORIZONTAL)
-  // libunity's horizontal billboard: corners on a circle of radius size / 2, in the world XZ plane
-  float hc = cos(-iRot.z), hs = sin(-iRot.z);
-  vec2 hxy = mat2(hc, hs, -hs, hc) * corner * 0.7071067811865476;
+  #elif defined(HORIZONTAL) || defined(VERTICAL)
+  // libunity's horizontal and vertical billboards (Unity 2022.3 BakeMesh, 2026-12-22): corners on a circle of
+  // radius size / 2, turned clockwise by the rotation; the pivot moves the quad by size × (x cos(45° + θ), y sin(45° +
+  // θ)) along its own axes, unturned, and z along the normal (up for a horizontal one, towards the camera for a
+  // vertical one)
+  float th = -iRot.z;
+  vec2 hxy = mat2(cos(iRot.z), sin(iRot.z), -sin(iRot.z), cos(iRot.z)) * corner * 0.7071067811865476;
+  vec3 pv = pivot * iSize.x * limit * vec3(cos(0.7853981633974483 + th), sin(0.7853981633974483 + th), 1.0);
   vec3 hw = (modelMatrix * vec4(iPos, 1.0)).xyz;
-  mv = viewMatrix * vec4(hw + vec3(-hxy.x * scale.x, 0.0, hxy.y * scale.z), 1.0);
-  #elif defined(VERTICAL)
-  vec3 vw = (modelMatrix * vec4(iPos, 1.0)).xyz;
-  vec3 toCam = cameraPosition - vw;
-  vec3 right = normalize(cross(vec3(0.0, 1.0, 0.0), vec3(toCam.x, 0.0, toCam.z) + vec3(0.0, 0.0, 1e-6)));
-  mv = viewMatrix * vec4(vw + (right * corner.x * scale.x + vec3(0.0, corner.y * scale.y, 0.0)), 1.0);
+    #ifdef HORIZONTAL
+  mv = viewMatrix * vec4(hw + vec3(-(hxy.x + pv.x) * scale.x, pv.z * scale.y, (hxy.y + pv.y) * scale.z), 1.0);
+    #else
+  // facing the camera's plane: its right and forward flattened onto the ground
+  vec3 right = vec3(viewMatrix[0][0], 0.0, viewMatrix[2][0]);
+  right = length(right) > 1e-6 ? normalize(right) : vec3(1.0, 0.0, 0.0);
+  vec3 toCam = vec3(viewMatrix[0][2], 0.0, viewMatrix[2][2]);
+  toCam = length(toCam) > 1e-6 ? normalize(toCam) : vec3(0.0, 0.0, 1.0);
+  mv = viewMatrix * vec4(hw + right * (hxy.x + pv.x) * scale.x + vec3(0.0, (hxy.y + pv.y) * scale.y, 0.0) + toCam * pv.z * scale.x, 1.0);
+    #endif
+  #elif defined(STRETCH)
+  // a stretched billboard (Unity 2022.3 BakeMesh, 2026-12-22): its head edge through the particle, its tail
+  // size · lengthScale + speed · velocityScale back along the velocity (in 3D), its width size across the velocity's
+  // direction on screen; u runs head → tail, v towards (m.y, −m.x) of the screen motion m. The pivot moves it by
+  // x × size across and y × size · lengthScale along; rotation doesn't turn it.
+  vec3 vv = (modelViewMatrix * vec4(iVel, 0.0)).xyz;
+  float speed = length(vv);
+  vec3 vdir = speed > 1e-9 ? vv / speed : vec3(0.0);
+  vec2 m = center.xy * vv.z - vv.xy * center.z;
+  m = length(m) > 1e-12 ? normalize(m) : vec2(1.0, 0.0);
+  vec3 across = vec3(m.y, -m.x, 0.0);
+  float sz = iSize.x * limit * scale.x;
+  float len = sz * stretch.x + speed * stretch.y;
+  mv = center + vec4(across * (position.y + pivot.x) * sz - vdir * (len * (position.x + 0.5) - pivot.y * sz * stretch.x), 0.0);
+  #elif defined(VELOCITY_ALIGN)
+  // a billboard facing along its velocity (Unity 2022.3 BakeMesh, 2026-12-22): the frame looks along the world
+  // velocity with world Z as its up, the quad turned clockwise in it and scaled on its axes
+  vec3 bw = (modelMatrix * vec4(iPos, 1.0)).xyz;
+  vec3 bv = mat3(modelMatrix) * iVel;
+  vec3 bz = length(bv) > 1e-9 ? normalize(bv) : vec3(0.0, 0.0, 1.0);
+  vec3 bx = cross(vec3(0.0, 0.0, 1.0), bz);
+  bx = length(bx) > 1e-6 ? normalize(bx) : vec3(1.0, 0.0, 0.0);
+  vec3 bo = vec3(mat2(cos(iRot.z), sin(iRot.z), -sin(iRot.z), cos(iRot.z)) * corner, pivot.z * iSize.x) * scale;
+  mv = viewMatrix * vec4(bw + mat3(bx, cross(bz, bx), bz) * vec3(-bo.x, bo.y, bo.z), 1.0);
   #else
   // the quad turned in the camera's frame by the particle's Euler angles, Unity's (x, y, −z) (a 3D start rotation or
   // Align to Direction tilts it; Unity 2022.3 BakeMesh, 2026-12-22), then into view space (Unity's camera looks along +z)
@@ -1466,20 +1542,28 @@ function effectMaterial(def: MaterialDef, state: RenderState | undefined, kind: 
   // what its bloom output is scaled by: × _Intensity (Uber-Transparent's BRIGHTNESS too) and/or × .5
   const bs = uber && !/Brightness$/.test(shader) ? { intensity: true, half: true } : brightnessScale(shader);
   if (fog) defines.SEKAI_FOG = "";
-  if (kind === "mesh-particle") defines.MESH_PARTICLE = "";
+  const align = rd?.m_RenderAlignment ?? 0;
+  if (kind === "mesh-particle") {
+    defines.MESH_PARTICLE = "";
+    defines[["MESH_VIEW", "MESH_WORLD", "MESH_LOCAL", "MESH_FACING", "MESH_VELOCITY"][align] ?? "MESH_VIEW"] = "";
+  }
   if (kind === "billboard") {
     const mode = rd?.renderMode ?? 0;
-    const align = rd?.m_RenderAlignment ?? 0;
     if (mode === 2) defines.HORIZONTAL = "";
     else if (mode === 3) defines.VERTICAL = "";
+    else if (mode === 1) defines.STRETCH = "";
     else if (align === 2) defines.LOCAL_ALIGN = "";
     else if (align === 1) defines.WORLD_ALIGN = "";
     else if (align === 3) defines.FACING = "";
+    else if (align === 4) defines.VELOCITY_ALIGN = "";
   }
+  if (rd && needsVelocity(rd)) defines.PARTICLE_VELOCITY = "";
   const spec = mainTexture(def);
   const st = [...(spec?.scale ?? [1, 1]), ...(spec?.offset ?? [0, 0])];
   const soft = def.colors?._Soft ?? [0, 0, 0, 1];
-  const pivot = rd?.renderMode === 0 || rd?.renderMode === undefined ? rd?.m_Pivot : undefined;
+  // the renderer's pivot (a mesh's in glTF mesh axes: Unity's (x, y, −z) with x mirrored)
+  const p = rd?.m_Pivot;
+  const pivot = p && kind === "mesh-particle" ? { x: -(p.x ?? 0), y: p.y ?? 0, z: -(p.z ?? 0) } : p;
   const m = new THREE.ShaderMaterial({
     name: def.name,
     defines,
@@ -1501,6 +1585,7 @@ function effectMaterial(def: MaterialDef, state: RenderState | undefined, kind: 
       sizeLimit: { value: new THREE.Vector2(rd?.m_MinParticleSize ?? 0, rd?.m_MaxParticleSize ?? -1) },
       pivot: { value: new THREE.Vector3(pivot?.x ?? 0, pivot?.y ?? 0, pivot?.z ?? 0) },
       scaleSign: { value: new THREE.Vector2(1, 1) },
+      stretch: { value: new THREE.Vector2(rd?.m_LengthScale ?? 2, rd?.m_VelocityScale ?? 0) },
       sekaiGlow: stageLight.sekaiGlow,
       sekaiAll: stageLight.sekaiAll,
       sekaiBright: stageLight.sekaiBright,
@@ -1558,7 +1643,11 @@ interface SystemDraw {
   node: THREE.Object3D;
   /** its renderer draws (none for a system that only feeds sub-emitters) */
   meshes: THREE.Mesh<THREE.InstancedBufferGeometry, THREE.ShaderMaterial>[];
-  attrs: { pos: THREE.InstancedBufferAttribute; size: THREE.InstancedBufferAttribute; rot: THREE.InstancedBufferAttribute; color: THREE.InstancedBufferAttribute; uv: THREE.InstancedBufferAttribute } | null;
+  attrs: { pos: THREE.InstancedBufferAttribute; size: THREE.InstancedBufferAttribute; rot: THREE.InstancedBufferAttribute; color: THREE.InstancedBufferAttribute; uv: THREE.InstancedBufferAttribute; vel: THREE.InstancedBufferAttribute } | null;
+  /** its renderer needs the particles' velocities (stretched, velocity-aligned) */
+  vel: boolean;
+  /** each written particle's birth (clock time), for the renderer's age sorting */
+  birth: Float64Array;
   /** simulation space → effects root, this frame */
   sim: THREE.Matrix4;
   up: number[];
@@ -1752,11 +1841,14 @@ export async function loadMvEffects(base: string, signal?: AbortSignal): Promise
       const drawn = rd.enabled !== false && rd.renderMode !== 5 && em.capacity > 0 && (rd.materials ?? []).some((m) => m);
       const feeds = em.subs.length > 0;
       if (!drawn && !feeds) continue;
-      const sd: SystemDraw = { em, node, meshes: [], attrs: null, sim: new THREE.Matrix4(), up: [0, 1, 0], velW: [1, 0, 0, 0, 1, 0, 0, 0, 1], live: false, parents: [] };
+      const sd: SystemDraw = {
+        em, node, meshes: [], attrs: null, vel: needsVelocity(rd), birth: new Float64Array(drawn ? em.capacity : 0),
+        sim: new THREE.Matrix4(), up: [0, 1, 0], velW: [1, 0, 0, 0, 1, 0, 0, 0, 1], live: false, parents: [],
+      };
       if (drawn) {
         const cap = em.capacity;
         const attr = (n: number) => new THREE.InstancedBufferAttribute(new Float32Array(cap * n), n).setUsage(THREE.DynamicDrawUsage);
-        sd.attrs = { pos: attr(3), size: attr(3), rot: attr(3), color: attr(4), uv: attr(4) };
+        sd.attrs = { pos: attr(3), size: attr(3), rot: attr(3), color: attr(4), uv: attr(4), vel: attr(sd.vel ? 3 : 1) };
         const sources: { geometry: THREE.BufferGeometry; material: string | null }[] = [];
         if (rd.renderMode === 4) {
           meshTemplates.get(rd.mesh ?? "")?.traverse((o) => {
@@ -1780,6 +1872,7 @@ export async function loadMvEffects(base: string, signal?: AbortSignal): Promise
           geometry.setAttribute("iRot", sd.attrs.rot);
           geometry.setAttribute("iColor", sd.attrs.color);
           geometry.setAttribute("iUv", sd.attrs.uv);
+          if (sd.vel) geometry.setAttribute("iVel", sd.attrs.vel);
           geometry.instanceCount = 0;
           geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e6);
           ownedGeometries.add(geometry);
@@ -1830,6 +1923,8 @@ export async function loadMvEffects(base: string, signal?: AbortSignal): Promise
   const subBirths = new Births();
   const particle = newParticle();
   const parentState = newParticle();
+  const velScratch = newParticle();
+  let sortKeys = new Float64Array(64);
   const subStart: SubStart = { origin: [0, 0, 0], color: [1, 1, 1, 1], size: null, rot: null, life: null };
   const rootInv = new THREE.Matrix4();
   const parentWorld = new THREE.Matrix4();
@@ -1986,8 +2081,13 @@ export async function loadMvEffects(base: string, signal?: AbortSignal): Promise
   };
 
   /** One instance from a particle: Unity x negated into glTF axes (and the y / z rotations with it). */
-  const writeParticle = (sd: SystemDraw, k: number, p: Particle) => {
+  const writeParticle = (sd: SystemDraw, k: number, p: Particle, birth: number) => {
     const a = sd.attrs!;
+    sd.birth[k] = birth;
+    if (sd.vel) {
+      const V = a.vel.array as Float32Array;
+      V[k * 3] = -p.vel[0]; V[k * 3 + 1] = p.vel[1]; V[k * 3 + 2] = p.vel[2];
+    }
     const P = a.pos.array as Float32Array;
     const S = a.size.array as Float32Array;
     const R = a.rot.array as Float32Array;
@@ -2013,6 +2113,42 @@ export async function loadMvEffects(base: string, signal?: AbortSignal): Promise
     U[i4 + 3] = p.flipV ? v0 + h : v0;
   };
 
+  /** a particle's velocity, by evaluating it again 1/240 s earlier (or later, just born) */
+  const velocityOf = (em: Emitter, birth: number, id: number, si: number, sc: number, now: number, frame: SimFrame, p: Particle, sub: SubStart | null) => {
+    const h = 1 / 240;
+    const back = now - birth > h;
+    const ok = evaluate(em, birth, id, si, sc, back ? now - h : now + h, frame, velScratch, sub);
+    for (let a = 0; a < 3; a++) p.vel[a] = ok ? ((p.pos[a] - velScratch.pos[a]) / h) * (back ? 1 : -1) : 0;
+  };
+
+  /**
+   * The renderer's sort mode (Unity's ParticleSystemSortMode): by distance from the camera or by view depth (back to
+   * front), oldest in front (the youngest drawn first) or youngest in front (the order the particles are written in).
+   */
+  const sortParticles = (sd: SystemDraw, count: number, camera: THREE.PerspectiveCamera) => {
+    const mode = sd.em.def.renderer?.sortMode ?? 0;
+    if (count < 2 || (mode !== 1 && mode !== 2 && mode !== 4)) return;
+    const a = sd.attrs!;
+    const P = a.pos.array as Float32Array;
+    const keys = sortKeys.length >= count ? sortKeys : (sortKeys = new Float64Array(count * 2));
+    const order = Array.from({ length: count }, (_, i) => i);
+    viewFromSim.multiplyMatrices(camera.matrixWorldInverse, sd.sim);
+    for (let i = 0; i < count; i++) {
+      if (mode === 2) keys[i] = -sd.birth[i];
+      else {
+        vA.set(P[i * 3], P[i * 3 + 1], P[i * 3 + 2]).applyMatrix4(viewFromSim);
+        keys[i] = mode === 1 ? -vA.length() : vA.z;
+      }
+    }
+    order.sort((x, y) => keys[x] - keys[y] || x - y);
+    for (const attr of Object.values(a)) {
+      const n = attr.itemSize;
+      const src = attr.array as Float32Array;
+      const copy = src.slice(0, count * n);
+      for (let i = 0; i < count; i++) for (let c = 0; c < n; c++) src[i * n + c] = copy[order[i] * n + c];
+    }
+  };
+
   /** a negative scale on the system mirrors its view billboards (pjsk.cleista.cc's particleScaleSign) */
   const scaleSign = (sd: SystemDraw, out: THREE.Vector2) => {
     const mode = sd.em.def.simulation?.scalingMode ?? sd.em.def.scalingMode ?? 0;
@@ -2036,7 +2172,8 @@ export async function loadMvEffects(base: string, signal?: AbortSignal): Promise
     for (let k = 0; k < order.length && n < em.capacity; k++) {
       const i = order[k];
       if (!evaluate(em, births.t[i], births.id[i], births.si[i], births.sc[i], clock, sd, particle)) continue;
-      writeParticle(sd, n++, particle);
+      if (sd.vel) velocityOf(em, births.t[i], births.id[i], births.si[i], births.sc[i], clock, sd, particle, null);
+      writeParticle(sd, n++, particle, births.t[i]);
     }
     return n;
   };
@@ -2090,7 +2227,8 @@ export async function loadMvEffects(base: string, signal?: AbortSignal): Promise
           subStart.life = link.inherit & 8 ? Math.max(0, pl - (Math.min(at, pb + pl) - pb)) : null;
           const cid = (Math.imul(pid | 0, 0x2c1b3c6d) ^ (subBirths.id[ci] | 0)) | 0;
           if (!evaluate(em, tb, cid, subBirths.si[ci], subBirths.sc[ci], childClock, sd, particle, subStart)) continue;
-          writeParticle(sd, n++, particle);
+          if (sd.vel) velocityOf(em, tb, cid, subBirths.si[ci], subBirths.sc[ci], childClock, sd, particle, subStart);
+          writeParticle(sd, n++, particle, at);
         }
       }
     }
@@ -2179,6 +2317,7 @@ export async function loadMvEffects(base: string, signal?: AbortSignal): Promise
         for (const sd of inst.systems) {
           if (!sd.meshes.length) continue;
           const count = sd.live ? gather(sd, local) : 0;
+          if (count) sortParticles(sd, count, camera);
           for (const m of sd.meshes) {
             m.matrix.multiplyMatrices(rootInv, sd.sim);
             m.geometry.instanceCount = count;
