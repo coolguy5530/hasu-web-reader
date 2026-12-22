@@ -67,8 +67,17 @@ process and WindowServer, ~170% CPU), a booted iPhone simulator nobody looked at
 Chrome a killed capture had left running for 15 hours (~36%). Killing that Chrome alone dropped the draw to about 41 W.
 
 - Headless Chrome runs take turns: `scripts/heavy_lock.mjs` holds `~/.cache/hasu-web-reader/heavy-browser.lock` for the
-  run, and a second one waits (it says for whom; up to `HEAVY_LOCK_WAIT_MIN`, 30 by default; `HEAVY_LOCK=0` skips the
-  wait, and CI never takes it). `scripts/headless_live.mjs` (live captures, clips, `live_perf.mjs`)
+  run, and others wait (up to `HEAVY_LOCK_WAIT_MIN`, 30 by default; `HEAVY_LOCK=0` skips the wait, and CI never takes
+  it). They queue, first come first served: each waiter leaves a ticket in `~/.cache/hasu-web-reader/heavy-queue/`
+  (`<n>-<pid>.json`, n one past the highest there; pid, start time, label) and says its place and who's ahead, and only
+  the first in line tries for the lock (every 0.5 s), saying so when the holder has had it over 20 min. Until then
+  whoever polled first won: on 2026-12-21 a probe waited about an hour while another session's back-to-back scripts
+  passed the lock along. A ticket or lock whose process is gone (pid dead, or now another process's) or that never got
+  its contents is cleared. `node scripts/heavy_lock.mjs` prints the holder and the line; `scripts/heavy_lock.test.mjs`
+  (CI) checks the order, a killed waiter and a killed holder with dummy runs in a temporary `HOME`. Copies from before
+  the queue (#271, other worktrees until they rebase) take the same lock file but no ticket: never at the same time as
+  anyone, but they jump the line when they poll first and otherwise wait until it's empty, as they only look every 5 s
+  (`OLD_HEAVY_LOCK=<old copy>` runs the test mixing both). `scripts/headless_live.mjs` (live captures, clips, `live_perf.mjs`)
   and the Playwright scripts (`smoke.mjs`, `story_capture.mjs`, `story_load.mjs`, `story_memory.mjs`,
   `story_audio_slow.mjs`) take it, and so the compare scripts that run them do too; `render_costume_thumbs.mjs` doesn't
   yet (#274). A new script that starts Chrome calls `holdHeavyLock()` first.
