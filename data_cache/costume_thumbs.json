@@ -18,7 +18,7 @@
    "src/engine/subBoneDefinitions.ts": "58bbd4f3c4ed",
    "src/live/avatarTwist.ts": "d0a99901c0bf",
    "src/live/castLetters.ts": "c9a0ec0d05c3",
-   "src/live/costumeKit.ts": "272b53306833",
+   "src/live/costumeKit.ts": "d0f179962d60",
    "src/live/eyeLookAt.ts": "57df1077379d",
    "src/live/face.ts": "85cf7b382067",
    "src/live/footShadow.ts": "9284a20a46db",
