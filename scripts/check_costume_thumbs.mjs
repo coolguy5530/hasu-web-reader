@@ -46,6 +46,7 @@ const SKIP = {
   "src/engine/gpuWarmup.ts": "shader warm-up", "src/live/touch.ts": "input", "src/live/costumePreview.ts": "the preview dialog",
   "src/live/memberColors.ts": "the skeleton drawn before a model loads",
   "src/remoteAssets.ts": "where files come from", "src/assetPaths.ts": "where files come from",
+  "scripts/heavy_lock.mjs": "the run's turn on the Mac",
 };
 // the moment: costume_thumbs_driver.js's defaults (Kaho's slot in 竜胆祭 at 900 s, holding item 1171031)
 const ASSETS = ["live/fes-20251031", "live/fes-20251031/motion", "live/fes-20251031/sub", "live/fes-20251031/lip",

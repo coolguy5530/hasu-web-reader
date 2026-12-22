@@ -91,6 +91,8 @@ export async function prepareRawProp(
   clone: THREE.Object3D,
   parser: { getDependency: (type: string, index: number) => Promise<unknown> },
   lightbake?: (m: THREE.Material) => Promise<THREE.Material | null>,
+  /** An ASTC version: Unity's bottom-up texture rows (export_astc.py; the material helpers' unityRows). */
+  unityRows = false,
 ): Promise<void> {
   const roots = new Set<THREE.Object3D>(clone.children);
   for (const root of roots) {
@@ -111,7 +113,7 @@ export async function prepareRawProp(
       // with the unlit one until 2026-12-16: 101 sets (the beach, the park, rooms) lost their lightmaps and the
       // trees' clipped leaf cards showed their white fringe (105-ep5-part2)
       const baked = async (m: THREE.Material) => (lightbake && LIGHTBAKE_SHADER.test(m.userData?.unity?.shader ?? "") ? lightbake(m) : null);
-      const out = await Promise.all(mats.map(async (m) => (await propRoomBgMaterial(m, parser)) ?? (await baked(m)) ?? gamePropMaterial(m, parser)));
+      const out = await Promise.all(mats.map(async (m) => (await propRoomBgMaterial(m, parser, unityRows)) ?? (await baked(m)) ?? gamePropMaterial(m, parser, unityRows)));
       mesh.material = Array.isArray(mesh.material) ? out : out[0];
     }),
   );

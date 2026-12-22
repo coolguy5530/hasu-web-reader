@@ -86,7 +86,7 @@ export function wornAsset(c: ManifestCharacterAsset, wardrobe: Record<string, Ou
 export const headOf = (key: string) => (key.includes("+") ? faceOf(key) : null);
 
 /**
- * The cache key a worn costume's model loads under (StageCanvas loadCostumeGltfCached): a costume the cast put on her is
+ * The cache key a worn costume's model loads under (StageCanvas loadAstcGltfCached): a costume the cast put on her is
  * her own copy, keyed by her name. A loaded costume scene is one object, so two characters in the same costume (Kozue's
  * on Kaho while Kozue is on stage too) can't share it; the script never dresses two characters alike. A grafted head
  * changes the copy (StageCanvas graftHeadOnce), so a copy with one is keyed by the head too (`Kaho+3d_costume_…`).

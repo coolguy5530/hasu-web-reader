@@ -95,12 +95,11 @@ choreo viewer, `live.html`), the way the game showed them, and look at the cast 
   on 2026-12-13 that lost every render and working file of a day's session). Downloads through the
   session's proxy crawl (2026-12-13: one 40 MB `audio.m4a` took 27 minutes), so for more than about
   1 GB ask the user to run `gcloud storage cp` / `rsync` in their own Terminal (46 MiB/s). A local copy
-  can go stale when another agent re-exports: compare it with the bucket (`gcloud storage ls -L` MD5s,
-  or the folder's entry in `src/assetVersions.ts`) before trusting it for an export or a measurement. A live's chunks are
-  stored gzipped (#302), so their MD5s are the gzip's: check those with `uv run scripts/gzip_live_chunks.py --only live/<id>
-  --dry-run`, and `cp` chunk folders down, never `rsync` (it can't match them and fetches them all).
+  can go stale when another agent re-exports: check it with `uv run scripts/check_store.py <prefix>… [--fix]` before
+  trusting it for an export or a measurement (no downloads: MD5s, gzip trailers, local Brotli; `docs/asset-server.md`, "Is
+  the local store current?"), and `cp` chunk folders down, never `rsync` (it can't match them and fetches them all).
 - **One heavy thing at a time, and close what you open.** Every session shares this Mac's battery (2026-12-19: ~55 W
-  drawn on a 60 W charger, so it ran down and the CPU throttled). Headless Chrome runs take turns (`scripts/heavy_lock.mjs`;
+  drawn on a 60 W charger, so it ran down and the CPU throttled). Headless Chrome runs take turns, first come first served (`scripts/heavy_lock.mjs`;
   a new script that starts Chrome calls `holdHeavyLock()`), a hook refuses a second simulator, and when a check is done
   shut your simulator down and close VS Code browser tabs running a viewer. A launchd reaper (`scripts/reap_idle.sh`)
   stops orphaned headless Chrome and simulators unused for 2 h; simctl and idb calls mark one in use

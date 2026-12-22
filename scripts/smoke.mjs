@@ -88,8 +88,10 @@ async function run(browser, check) {
   const requestedAt = new Map();
   /** The .glb that didn't load, by file name (no signature); a pending one with how long it's been waiting. */
   const glbProblem = () => {
-    // (a costume without a lo GLB answers 404 and the viewers load its whole _astc.glb: deferredMip0.ts)
-    const bad = [...glbs].filter(([u, s]) => s !== 200 && s !== 302 && !(s === 404 && /_astc_lo(256)?\.glb(\?|$)/.test(u)));
+    // (a costume without a lo GLB answers 404 and the viewers load its whole _astc.glb: deferredMip0.ts; a story prop
+    // without an ASTC version, the sets with the venues' lightbake shaders, falls back to its plain GLB: export_astc.py)
+    const optional = (u) => /_astc_lo(256)?\.glb(\?|$)/.test(u) || /\/3d\/ppadv\/[^?]*_astc\.glb(\?|$)/.test(u);
+    const bad = [...glbs].filter(([u, s]) => s !== 200 && s !== 302 && !(s === 404 && optional(u)));
     const why = (u, s) => (s === "pending" ? `pending ${((Date.now() - requestedAt.get(u)) / 1000).toFixed(1)} s` : s);
     return bad.length ? `.glb not loaded: ${bad.map(([u, s]) => `${u.split("/").pop().split("?")[0]} (${why(u, s)})`).join(", ")}` : null;
   };

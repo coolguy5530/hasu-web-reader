@@ -61,9 +61,16 @@ varying vec2 vUv1;
 void main() {
   // _BaseMap_ST applies in Unity's v-up UVs; the export flips v (v' = 1 - v)
   vec2 uv = vec2(vUv0.x, 1.0 - vUv0.y) * uBaseST.xy + uBaseST.zw;
+#ifdef UNITY_TEXTURE_ROWS
+  // the textures keep Unity's bottom-up rows (an ASTC export): fetched at the Unity UV
+  vec4 base = texture2D(uBase, uv);
+  vec3 lmTex = texture2D(uLightMap, vec2(vUv1.x, 1.0 - vUv1.y)).rgb;
+#else
   vec4 base = texture2D(uBase, vec2(uv.x, 1.0 - uv.y));
+  vec3 lmTex = texture2D(uLightMap, vUv1).rgb;
+#endif
   if (base.a - uAlphaClip < 0.0) discard;
-  vec3 lm = clamp(texture2D(uLightMap, vUv1).rgb * uTintLightMap + (1.0 - uLightMapBlend), 0.0, 1.0);
+  vec3 lm = clamp(lmTex * uTintLightMap + (1.0 - uLightMapBlend), 0.0, 1.0);
   gl_FragColor = vec4(base.rgb * uTintBase * lm * uEmissive, base.a);
 }`;
 
@@ -73,13 +80,15 @@ const vec3Of = (c: number[] | undefined, d: number): THREE.Vector3 =>
 /**
  * A room background material. u: the Unity material (texture slots as glTF texture indices); st:
  * _BaseMap's scale and offset (export_costume.py keeps them per slot, export_live_stage.py doesn't:
- * every room scene material has (1, 1, 0, 0)). Unity's _Cull (default 0 = Off) picks the side.
+ * every room scene material has (1, 1, 0, 0)). Unity's _Cull (default 0 = Off) picks the side. unityRows: the textures
+ * keep Unity's bottom-up rows (an ASTC export, export_astc.py).
  */
 export async function createRoomBgMaterial(
   name: string,
   u: RoomBgUnityMaterial,
   texture: (index: number) => Promise<THREE.Texture>,
   st: [number, number, number, number] = [1, 1, 0, 0],
+  unityRows = false,
 ): Promise<THREE.ShaderMaterial> {
   const raw = async (slot: string) => {
     const i = u.textures[slot];
@@ -108,6 +117,7 @@ export async function createRoomBgMaterial(
     },
     // Cull Off / Front / Back (default Off); the exports keep Unity's winding facing front
     side: unityCullSide(f._Cull ?? 0, THREE.DoubleSide),
+    defines: unityRows ? { UNITY_TEXTURE_ROWS: "" } : {},
   });
   // not `lightbake`: the timeline tracks and DMX decals bind lightbake uniforms (rooms have neither)
   m.userData = { roomBg: true };
@@ -116,9 +126,13 @@ export async function createRoomBgMaterial(
 
 /**
  * The room background material for a prop exported by export_costume.py (`material.extras.unity`, each texture slot
- * {index, scale, offset}), or null when the material uses another shader.
+ * {index, scale, offset}), or null when the material uses another shader. unityRows: as createRoomBgMaterial.
  */
-export async function propRoomBgMaterial(src: THREE.Material, parser: { getDependency: (type: string, index: number) => Promise<unknown> }): Promise<THREE.ShaderMaterial | null> {
+export async function propRoomBgMaterial(
+  src: THREE.Material,
+  parser: { getDependency: (type: string, index: number) => Promise<unknown> },
+  unityRows = false,
+): Promise<THREE.ShaderMaterial | null> {
   const unity = src.userData?.unity;
   if (unity?.shader !== ROOM_BG_SHADER) return null;
   const tex: Record<string, { index: number; scale: [number, number]; offset: [number, number] }> = unity.textures ?? {};
@@ -128,5 +142,6 @@ export async function propRoomBgMaterial(src: THREE.Material, parser: { getDepen
     { floats: unity.floats ?? {}, colors: unity.colors ?? {}, textures: Object.fromEntries(Object.entries(tex).map(([k, v]) => [k, v.index])) },
     (i) => parser.getDependency("texture", i) as Promise<THREE.Texture>,
     base ? [base.scale[0], base.scale[1], base.offset[0], base.offset[1]] : [1, 1, 0, 0],
+    unityRows,
   );
 }
