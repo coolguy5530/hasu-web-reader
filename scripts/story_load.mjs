@@ -3,7 +3,7 @@
 // downloads before its first line"):
 //   node scripts/story_load.mjs --url "https://coolguy5530.github.io/hasu-web-reader/?story=105-ep6-part5" \
 //     [--net 4g|slow4g|none] [--cpu 4] [--out run.json] [--override "substr=localfile" ...] [--override-encoding br]
-//     [--warm <url> [--warm-wait 30] [--drop-http-cache 1]] [--spki <key hash>]
+//     [--warm <url> [--warm-wait 30] [--drop-http-cache 1]] [--spki <key hash>] [--profile out.cpuprofile]
 //   node scripts/story_load.mjs --table run1.json run2.json ...     (a Markdown table of runs, by kind)
 // Headless Chrome through Playwright (--no-sandbox, ANGLE/Metal, the session's HTTPS_PROXY; as story_capture.mjs) in a
 // fresh context (empty cache), held at an iPhone's 390×844 CSS pixels (DPR 3, touch, iPhone UA), with Chrome DevTools'
@@ -20,7 +20,7 @@
 // Each run also records the page's main thread (CDP Performance metrics: task, script, style and layout seconds, by the
 // stage being ready and by the voice; its long tasks over 50 ms) and the CPU seconds of each of the browser's processes
 // (ps: all threads, so image decoding and the network process's Brotli count, which the main thread's figures leave out;
-// these aren't slowed by --cpu, which only stalls the page). `--profile <file>` writes the page's JS CPU profile up to
+// these aren't slowed by --cpu, which only stalls the page; ps's macOS time format). --table doesn't show these yet. `--profile <file>` writes the page's JS CPU profile up to
 // the voice. `--spki` trusts scripts/slow_network_serve.mjs's certificate (a local store behind a stand-in signer).
 //
 // The table's cells are MB (requests) before the stage is ready → before the voice plays. "Before ready" counts what
@@ -52,7 +52,7 @@ for (let i = 0; i < argv.length; i += 2) {
 }
 if (!args.url) {
   console.error(
-    'usage: story_load.mjs --url <reader ?story=…> [--net 4g|slow4g|none] [--cpu 4] [--out run.json] [--override "substr=file"]\n' +
+    'usage: story_load.mjs --url <reader ?story=…> [--net 4g|slow4g|none] [--cpu 4] [--out run.json] [--override "substr=file"] [--spki <hash>] [--profile <file>]\n' +
       "       [--override-encoding gzip|br]\n" +
       "       [--warm <url> [--warm-wait 30] [--drop-http-cache 1]]\n" +
       "       story_load.mjs --table run.json ..."
@@ -257,12 +257,10 @@ const opening = async () => (await next().getAttribute("data-opening", { timeout
 const sinceNav = async () => (await page.evaluate(() => performance.now())) / 1000;
 
 // the renderer main thread's busy time (CDP Performance metrics: seconds of tasks, of which script, style and layout)
-await cdp.send("Performance.enable", { timeDomain: "threadTicks" });
 const mainThread = async () => {
   const m = Object.fromEntries((await cdp.send("Performance.getMetrics")).metrics.map((x) => [x.name, x.value]));
   return { task: m.TaskDuration, script: m.ScriptDuration, style: m.RecalcStyleDuration, layout: m.LayoutDuration };
 };
-const main0 = await mainThread();
 // CPU seconds of this browser's processes by type (ps: every thread, so image decoding and the network process's Brotli
 // count too, which the main thread's metrics leave out; not slowed by the CPU throttling, which only stalls the page)
 const cpuSeconds = () => {
@@ -270,28 +268,36 @@ const cpuSeconds = () => {
     .map((l) => l.trim().match(/^(\d+)\s+(\d+)\s+([\d:.]+)\s+(.*)$/)).filter(Boolean)
     .map(([, pid, ppid, time, cmd]) => ({ pid: +pid, ppid: +ppid, s: time.split(":").reduce((a, x) => a * 60 + Number(x), 0), cmd }));
   const top = procs.find((p) => p.ppid === process.pid && p.cmd.includes("--remote-debugging-pipe"));
-  const out = { browser: top?.s ?? 0 };
-  for (const p of procs.filter((x) => x.ppid === top?.pid)) {
+  if (!top) return null; // (Chrome not a child of this process: a wrapper given as --chrome)
+  return [{ pid: top.pid, kind: "browser", s: top.s }, ...procs.filter((x) => x.ppid === top.pid).map((p) => {
     const type = p.cmd.match(/--type=([\w-]+)/)?.[1] ?? "other";
-    const kind = type === "utility" ? (p.cmd.match(/--utility-sub-type=([\w.]+)/)?.[1].split(".").pop() ?? "utility") : type;
-    out[kind] = (out[kind] ?? 0) + p.s;
-  }
+    return { pid: p.pid, s: p.s, kind: type === "utility" ? (p.cmd.match(/--utility-sub-type=([\w.]+)/)?.[1].split(".").pop() ?? "utility") : type };
+  })];
+};
+// per process (by pid: one that exits meanwhile takes nothing away; one that starts counts from 0), summed by kind
+const cpu0 = new Map((cpuSeconds() ?? []).map((p) => [p.pid, p.s]));
+if (!cpu0.size) console.warn("Chrome's processes not found (ps): no CPU figures");
+const cpuSince = () => {
+  const out = {};
+  for (const p of cpuSeconds() ?? []) out[p.kind] = +((out[p.kind] ?? 0) + p.s - (cpu0.get(p.pid) ?? 0)).toFixed(2);
   return out;
 };
-const cpu0 = cpuSeconds();
-const cpuSince = () => Object.fromEntries(Object.entries(cpuSeconds()).map(([k, v]) => [k, +(v - (cpu0[k] ?? 0)).toFixed(2)]));
+await page.goto(args.url, { waitUntil: "commit" });
+// (from the navigation's commit, in the process the page landed in: one before it may have been another renderer's)
+await cdp.send("Performance.enable", { timeDomain: "threadTicks" });
+const main0 = await mainThread();
+const since0 = (m) => Object.fromEntries(Object.entries(m).map(([k, v]) => [k, v - main0[k]]));
 // --profile <file>: the page's JS CPU profile up to line 1's voice (chrome://inspect or speedscope opens it)
 if (args.profile) {
   await cdp.send("Profiler.enable");
   await cdp.send("Profiler.setSamplingInterval", { interval: 1000 });
   await cdp.send("Profiler.start");
 }
-const since0 = (m) => Object.fromEntries(Object.entries(m).map(([k, v]) => [k, v - main0[k]]));
-await page.goto(args.url, { waitUntil: "commit" });
 const ms = {};
 const main = {};
 for (let i = 0; i < 3600 && (await busy()); i++) await page.waitForTimeout(100);
 ms.stageReady = ((await page.evaluate(() => window.__readyAt)) ?? (await page.evaluate(() => performance.now()))) / 1000;
+// (sampled at the first poll that sees the stage ready, up to a few hundred ms after it at a slowed CPU: "by ready" includes that)
 main.stageReady = since0(await mainThread());
 const cpuReady = cpuSince();
 const start = page.locator("#stageStart");
@@ -304,6 +310,7 @@ const voice = await page
   .waitForFunction(() => window.__voiceStarts[0]?.t, null, { polling: 50, timeout: 60000 })
   .then((h) => h.jsonValue(), () => null);
 ms.voice = voice === null ? null : voice / 1000;
+if (ms.voice === null) console.warn("line 1's voice didn't play within 60 s: the by-voice figures run to the timeout");
 main.voice = since0(await mainThread());
 const cpuVoice = cpuSince();
 if (args.profile) writeFileSync(args.profile, JSON.stringify((await cdp.send("Profiler.stop")).profile));

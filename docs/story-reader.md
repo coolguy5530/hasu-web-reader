@@ -1707,10 +1707,11 @@ context doesn't reload the page.
   | Chrome's CPU, all processes, by ready / by voice | 6.0 / 11.5 s | 6.7 / 11.4 s | 3.9 / 18.8 s | 4.4 / 19.8 s |
   | downloaded by voice | 33.3 MB | 24.2 MB | 42.9 MB | 31.4 MB |
 
-  Up to the stage being ready ASTC does less work (no image decoding, a smaller upload): about 10% less CPU and a stage
-  0.3–0.6 s sooner. By the voice the totals even out, because the textures' top mip levels (the `_mip0` / `_top256`
-  files) download and upload in that time, a second upload of each texture, one per frame: more long tasks, slightly
-  more main-thread time, and in 103-ep15 (sets, costumes and backgrounds all upgrading) the voice 1 s later. Profiles:
+  "By ready" is sampled at the first poll that sees the stage ready, up to a few hundred ms later. Up to then ASTC does
+  less work (no image decoding, a smaller upload): about 10% less CPU and a stage 0.3–0.6 s sooner. By the voice
+  Chrome's total CPU evens out, but the main thread is 15–18% busier with ASTC and has about 50% more long tasks:
+  the textures' top mip levels (the `_mip0` / `_top256` files) download and upload in that time, a second upload of
+  each texture, one per frame. In 103-ep15 (sets, costumes and backgrounds all upgrading) the voice came 1 s later. Profiles:
   the page's own JS takes less time with ASTC (2.1 against 3.6 s in 103-ep15), the browser's native work on the main
   thread (WebGL calls, uploads) more. Brotli and gzip decoding run in the network process: 0.3–0.7 s of CPU in all.
 - **The BGM after a reload.** WebKit opens a page it reloaded by itself with its AudioContext `"interrupted"`, not
