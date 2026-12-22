@@ -1,0 +1,97 @@
+# The campus walk (`campus.html`, `src/campus/`)
+
+A small RPG on the game's own campus (2026-12-22, the user's idea after seeing the unofficial 蓮を散歩,
+hasunosora-campus.com): walk a member round the school at night, meet the other members, and read what the story has
+them say there. In the beta lane only (`docs/beta.md`): only the beta build makes `campus.html`; a dev server serves
+it either way.
+
+Decided with the user on 2026-12-22:
+- **The campus is stage 38** (学校前2512, The Buds' venue), the only connected campus in the dump. The story's own
+  places are separate sets; stage 38 holds the school building with its bell tower (`kousya`, `kousya_bell`), the main
+  gate (`seimon_gate`, `seimon_road`), the courtyard (`Ground_main_nakaniwa`), the cafeteria (`05_syokudo`), the gym
+  (`04_taikukan`), the outdoor stage (`02_yagaistage`), the 2nd music hall (`07_dainiongakudou`), the club building's
+  ground, the parking lot and the sports track, in three layers (near `Sc_bg038_Gakuen_all_00`, middle `tyuukei`, far
+  `enkei`). The campus site's files were not used: no license, and its terrain, trees and baked lighting are its
+  author's own work.
+- **It's the night of The Buds** (picked over relighting it by day): the scene's lightmaps are baked for the show.
+- **What members say is the story's own**, text only, with a link into the reader at that line.
+- **You play a member, from behind**; the browser rather than a Unity build (Unity can't be a shared link).
+
+## The campus and its light
+
+`CampusStage.loadCampus` builds a `LiveVenue` from The Buds' own index (`fes-20251228`) with only its lighting tracks
+and venue particles (snow, sky) on (`CAMPUS_PARTS`: no moving lights, screens, effects, crowd or props), held at 0 s of
+its first timeline, `kyakuden_2512` (客電, the house lights, −364 to 645 s, before the show). LiveSetting's bloom draws
+it. Why the show's lighting: the venue's materials alone (the character viewer's still concert stage) leave black
+whatever only the show's lamps light (`RS_LightBake_Add`'s light channels `_A_Lightmap_R/G/B/A` are all 0 in the scene,
+`_AlphaClip` 0, opaque), and the house lights are the only light the game gives the campus outside a song. Checked
+against the archive video (`compare_archive.py fes-20251228 --times 120,400,640`, 2026-12-22): at 640 s the broadcast
+shows the campus as the walk does, lit blue under stars; 120 and 400 s are the "まもなく開演" card. The road in from the gate
+stays dark where the crowd stood (left out: crowds are off on phones, and walking through it is a follow-up).
+
+## Walking (`ground.ts`, `gait.ts`, `member.ts`)
+
+- **Floor and walls**: one three-mesh-bvh tree over the venue's solid surfaces in world space, copied as the venue
+  loads (before it batches), leaving out lights, beams, effects, sky, additive and see-through surfaces and the far base
+  plane (y −23). She climbs 0.45 m and steps down 0.9 m; rays at knee and chest height (and 0.2 m either side) stop her
+  0.25 m from a wall. A 1 m flood fill from the gate with those rules reached 66,304 m² in 424 ms (2026-12-22): the gate,
+  the plaza before the stage, down the steps to the courtyard (y −4.5 to −6.7), the cafeteria and gym fronts (−7.2,
+  −10.3), the outdoor stage (−9.9), the parking lot and 2nd music hall (1.0) and the track (−16.6). The hedge down the
+  gate road (`seimon_bush`, low cross planes) is a wall.
+- **Gaits**: 5.1.0 has no looping 3D walk (its only "Walk" is the grade live's 2D Spine track, `GradeLiveSceneView`).
+  The walk is one 1.40 s stride of `mot_00_40004@a` (前に歩き出る長尺) at 6.77–8.17 s, of a steady 2–9 s; the run one
+  0.70 s stride of `mot_00_40002@a` (前に走り出る) at 1.20–1.90 s. Each was picked where the pose at its end matches its
+  start best (legs', arms', spine's and hips' rotations and the hips' height; error 0.05 for the walk, 0.21 for the run;
+  `walk_period.py` in `~/.cache/hasu-web-reader/campus-walk/tools`). The clip's travel becomes her speed, measured on her
+  body (about 0.70 and 1.6 m/s on Kaho); the hips go back over the motion's frame 0, less the travel along the stride,
+  so the loop stays in place (before that fix she slid 4.5 m forward as the walk blended in, and back). Standing, walking
+  and running blend by speed, the two gaits kept at the same share of their strides. Keys run (Shift walks); the
+  joystick walks up to 60% of its push and runs beyond.
+- **Members**: built as the character viewer builds them (`CostumeKit`, unshaded preset, helper bones, face bones, face
+  rig with the auto blink, cloth). Everyone wears her winter uniform with loafers (`3d_costume_1006…`, series 1006; Kozue
+  and Sayaka hairstyle 02, the only ones with loafers).
+
+## Members you meet (`scripts/make_campus_npcs.py` → `public/data/campus/npcs.json`)
+
+The eight who performed The Buds (its `index.json` members), less whoever you play. Each part of the campus the story
+also goes to is a zone, with the story places whose background notes or 3D sets name it:
+
+| Zone | Stage 38 part | Story places |
+| --- | --- | --- |
+| 正門前 | `seimon_road`, `seimon_gate` | `story_bg_image_200` 学校_正門前_夜, `002`, `160`; `ppadv164`–`167` (schoolgate, `167` = 105期12月's event) |
+| 校舎前 | `Ground_main` | `story_bg_image_522` 学校_校舎前の道 |
+| 中庭 | `Ground_main_nakaniwa` | `story_bg_image_104`, `103`, `107`, `502`; `ppadv139`, `153`, `154`, `157` |
+| 第二音楽堂前 | `07_dainiongakudou` | `story_bg_image_264` 第二音楽堂(八重咲ステージ)外観 |
+| 体育館前 | `04_taikukan` | `story_bg_image_005` 学校_体育館_昼(校庭) |
+
+A member stands in the zone where she has the most lines alone, two at most to a zone (2026-12-22: Kaho and Ginko at
+the gate, Sayaka and Rurino in the courtyard, Kosuzu and Ceras in front of the school, Hime at the 2nd music hall, Izumi
+at the gym), in her most common standing motion there. A talk is up to three of her lines in a row in one part, no one
+else speaking between, at least 12 characters (less dots and marks), lines of dots alone skipped; the 105th term's first,
+20 kept each (123 talks, 42 kB). Each keeps the reader's English and line number; the stage puts her on the open floor
+nearest her spot (`Ground.openSpotNear`) and builds her when you come within 48 m (32 on phones), freeing her past 70
+(48). The minimap is the campus drawn once from straight above, the members as the story's little face icons
+(`charamini_icon_face_sd_<id>_01`).
+
+Phones: not run on an iPhone. The choreo viewer already draws stage 38 with all eight members on phones (The Buds);
+the walk draws the same venue with less of the show (no crowd, moving lights or screens) and at most the members within
+32 m (two or three), so it asks less of the GPU than that page. Checked at 390 × 844 with touch in the VS Code browser
+(2026-12-22): the minimap (132 px), Home, the joystick's corner, the Talk button and the message window (18.4 px Klee
+One, 44 px buttons) all on screen.
+
+## Driving (scoped 2026-12-22, not started: #411)
+
+Asked for "like GTA". No drivable vehicle is in the dump: the story's buses and shinkansen are views out of their
+windows (`ppadv028_buswindow` and its dusk/snow versions, `ppadv366_shinkansenwindow`), the one vehicle model is
+stage 02's shinkansen (金沢駅東広場, on its rails, `3d_stage_02_timed`), and the story has a raft (`ppadv328_raft`).
+Stage 38 has roads round the campus and a parking lot (`Ground_outfield_road*`, `…_tyusyajo`) but the far layer
+(`enkei`) is low detail and ends about 395 m out. So a car or a bike would come from outside the game, the strongest
+departure on the site (the user's call). The rest is library work: a ray-cast vehicle (Rapier's
+`DynamicRayCastVehicleController` or cannon-es's `RaycastVehicle`) on the same floor mesh, a chase camera, the driver in
+one of the story's seated motions (着座), and on phones the joystick to steer with pedal buttons.
+
+## Not done yet
+
+The motion on each line (in the data, not played), story expressions (the story's `EmotionData` keys don't map onto the
+live face rig), the crowd, NPCs walking (phase 3), performances on the campus (phase 4), driving: `docs/followups.md`
+(#406–#411).

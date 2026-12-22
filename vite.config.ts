@@ -132,6 +132,8 @@ export default defineConfig(({ command, mode }) => {
           // the character viewer: the beta's only, taken back off the site on 2026-12-21 (the user: "still a lot of bugs
           // we have to fix"); a dev server serves it either way
           ...(beta ? { characters: fileURLToPath(new URL("./characters.html", import.meta.url)) } : {}),
+          // the campus walk (docs/campus.md): the beta's only until the user releases it
+          ...(beta ? { campus: fileURLToPath(new URL("./campus.html", import.meta.url)) } : {}),
         },
       },
     },
