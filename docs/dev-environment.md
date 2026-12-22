@@ -204,6 +204,14 @@ each first byte. It shapes the network for any browser, so the iPhone simulator'
 be there (`npm run cache-assets -- <scriptId>`).
 
 - Build against it: `VITE_ASSET_BASE_URL=https://127.0.0.1:5293/a npx vite build --outDir .inspect-tmp/slow-network/dist`.
+- It hands each response to node 64 KiB at a time and waits while the stream's buffer is full. Until 2026-12-21 it wrote
+  a tick's whole share in one go, unshaped the whole file: a live page's `audio.m4a` (asked for as `bytes=0-`, 143 MB
+  for fes-20251031) went into node's queue at once, past the HTTP/2 session's `maxSessionMemory` (10 MB), and node then
+  refused every new stream on the connection (Chrome's net log: 229 `RST_STREAM ENHANCE_YOUR_CALM`, then `GOAWAY
+  INTERNAL_ERROR`; Chrome reports them as `ERR_HTTP2_PROTOCOL_ERROR`, and they never reach `requests.jsonl`). The live
+  viewer got its page and audio but no stage, chunks or costumes ("models 2/18"); with `--kbps 2000000` about 100 still
+  failed. Raising `maxSessionMemory` alone made them go away, so the server was at fault, not Chrome. Below about 51 Mbit/s
+  a stream, a tick's share is under 64 KiB, so shaped runs send what they sent before.
 - Chrome: `node scripts/story_audio_slow.mjs --dist .inspect-tmp/slow-network/dist --story 103-ep3-part1 --kbps 1600
   --rtt 150 --cpu 4 --secs 150 --name slow` (auto mode; `--manual` presses Next after each voice), then
   `uv run scripts/story_audio_report.py .inspect-tmp/slow-network/slow-page.jsonl`: voices heard twice, when the BGM
