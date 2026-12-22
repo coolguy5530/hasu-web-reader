@@ -1,6 +1,8 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { KTX2Loader } from "three/examples/jsm/loaders/KTX2Loader.js";
+import { astcSupported, costumeKtx2Loader } from "../engine/astcSupport";
+import { slowConnection } from "../engine/slowLink";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { CostumeKit, type LookMesh } from "../live/costumeKit";
 import { useLiveLighting } from "../live/memberToon";
@@ -869,8 +871,19 @@ export class CharacterStage {
       return;
     }
     // a story background's id, or a picture of the viewer's own (a data URL: ownPicture.ts)
-    const url = id.startsWith("data:") ? id : assetUrl(`/assets/story/backgrounds/${id}.webp`);
-    new THREE.TextureLoader().loadAsync(url).then(
+    const own = id.startsWith("data:");
+    const url = own ? id : assetUrl(`/assets/story/backgrounds/${id}.webp`);
+    // where WebGL takes ASTC (and the link isn't slow: it's 698 KB against the WebP's 265), the game's own ASTC 6x6
+    // copy (story/backgrounds/astc/, PR #377): 0.95 MB on the GPU against 11.4 MB for the WebP with its mip levels.
+    // One level, Unity's bottom-up rows, which unflipped look as the WebP does under TextureLoader's flipY; the WebP
+    // where it's missing or fails
+    const astc = !own && astcSupported() && !slowConnection()
+      ? costumeKtx2Loader().loadAsync(assetUrl(`/assets/story/backgrounds/astc/${id}.ktx2`)).then((tex: THREE.Texture) => {
+          tex.minFilter = tex.magFilter = THREE.LinearFilter;
+          return tex;
+        })
+      : Promise.reject(new Error("no ASTC"));
+    astc.catch(() => new THREE.TextureLoader().loadAsync(url)).then(
       (tex) => {
         if (token !== this.backgroundToken || this.disposed) return tex.dispose();
         tex.colorSpace = THREE.SRGBColorSpace;
@@ -1453,6 +1466,11 @@ export class CharacterStage {
       this.room = { id, scene, venue: (scene.userData.venue as LiveVenue | undefined) ?? null };
       this.ground.add(scene);
       this.dirty = true;
+      // a story set's half-size ASTC textures: their top levels now it's shown (loadStorySet)
+      const upgrade = scene.userData.__upgradeMip0 as (() => Promise<void>) | undefined;
+      void upgrade?.().then(() => {
+        if (this.room?.scene === scene) this.dirty = true;
+      }, (e) => console.warn(`[viewer] room ${id}'s full textures:`, e));
       return true;
     } catch (e) {
       console.warn(`[viewer] room ${id}:`, e);

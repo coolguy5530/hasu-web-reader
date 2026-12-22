@@ -2500,6 +2500,18 @@ copy a link. Linked from the front page's footer.
   shows with another set), and 232 and 234 (a few wall pieces of Tsuzuri's house, no floor anywhere).
   Picked from renders of every set in the viewer (`.inspect-tmp/story-sets/`), not the archive video. Links carry
   `room=<prop number>_<name>` (`room=139_courtyard`).
+  **Textures in ASTC** (2026-12-21, after the #165 session's measurements of the user's out-of-memory crash: a room
+  was +50–413 MB of GPU memory, all uncompressed textures): `loadStorySet` loads a set as the story reader loads its
+  props (PR #369): where WebGL takes ASTC, `<id>_astc_lo.glb` (`_astc_lo256` on a slow link) then `_astc.glb`, the plain
+  `.glb` on a 404 (the four lightbake-shader sets have none), the materials told of the ASTC version's bottom-up rows,
+  and the textures' top levels fetched once the room is shown (`upgradeDeferredMip0`, then `catchUpDeferredMip0` into
+  the material copies; stopped if the room goes first). Story backgrounds likewise take the game's ASTC copy
+  (`story/backgrounds/astc/<id>.ktx2`, PR #377; one level, 0.95 MB on the GPU against 11.4 MB for the WebP with mip
+  levels) unless the link is slow, the WebP where it's missing. Measured 2026-12-21 (desktop Chrome, the GPU's
+  textures with a room on, against the plain sets' figures on the beta that day): 139_courtyard +53 MB (+413),
+  101_clubroom +25 MB (+211), 104_clubroom +22 MB (+195), 201_kahoroom +15 MB; 168_ishikawalibrary (no ASTC) +172 MB;
+  rooms still freed to the start. Placement unchanged: the floor at her feet in all 78 sets, at least 90% of her seen
+  in all 110 rooms.
 - **Floor** (View, 2026-12-18 at the user's ask, to stand members on a background picture's floor: a staircase, a
   picture shot from above): Height (±2 m), Tilt forward and Tilt sideways (±30°) move the floor and all that stands on
   it, members, shadows, ring, handle and grid, as one group (`CharacterStage.setFloor`, its `ground`); the picture and
