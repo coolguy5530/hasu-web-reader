@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { assetUrl } from "../remoteAssets";
 import { memberSymbolUrl } from "../live/memberSymbols";
 
@@ -25,13 +26,16 @@ export function CharaIcon({ chara, color, size, box = 256 }: {
   box?: number;
 }) {
   const k = size / box;
-  const face = HAS_FACE.has(chara) ? faceUrl(chara) : memberSymbolUrl(chara);
+  const symbol = memberSymbolUrl(chara);
+  // a face that doesn't load (not exported, or the export changed) falls back to the badge art too
+  const [failed, setFailed] = useState(false);
+  const face = HAS_FACE.has(chara) && !failed ? faceUrl(chara) : symbol;
   return (
     <span aria-hidden className="relative block shrink-0" style={{ width: size, height: size }}>
       <span className="absolute rounded-full" style={{ inset: 2 * k, boxShadow: `0 0 ${11 * k}px rgba(0,0,0,0.6)` }} />
       <span className="absolute rounded-full bg-white" style={{ inset: k }} />
       <span className="absolute overflow-hidden rounded-full" style={{ inset: 2 * k }}>
-        {face && <img src={face} alt="" draggable={false} className="h-full w-full object-cover" />}
+        {face && <img src={face} alt="" draggable={false} onError={() => face !== symbol && setFailed(true)} className="h-full w-full object-cover" />}
       </span>
       <span className="absolute inset-0 rounded-full" style={{ boxShadow: `inset 0 0 0 ${8 * k}px ${color ?? "#999"}` }} />
     </span>

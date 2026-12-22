@@ -11,7 +11,7 @@ import { CardHoverLayer, cardHover, hideCardHover } from "./CardViewer";
 import { CardPage } from "./CardPage";
 import { CardFilterRows } from "./CardFilterRows";
 import { EMPTY, LIST_TEXT, SORT_KEY, filtersFromParams, filtersToParams, matchesFilters, sortValue, type Filters } from "./cardList";
-import { loadSave, storageWorks, storeSave, type GachaSave } from "./state";
+import { loadSave, onSaveChangedElsewhere, storageWorks, storeSave, type GachaSave } from "./state";
 import { useEscape } from "./escape";
 import { sliced as slice9, ui } from "./TPopup";
 
@@ -106,10 +106,13 @@ function LimitBreakMarks({ n, cellW }: { n: number; cellW: number }) {
 
 /**
  * `embedded`: the gacha page's own copy when this browser won't keep the save (storageWorks false): the collection over it,
- * reading and changing the save it holds in memory, its address left alone, ガチャ closing it.
+ * reading and changing the save it holds in memory and following its language, its address left alone, ガチャ closing it.
  */
-export default function CollectionPage({ embedded }: { embedded?: { save: GachaSave; onSave: (next: GachaSave) => void; onClose: () => void } } = {}) {
-  const [lang, setLang] = useState<Lang>(loadLang);
+export default function CollectionPage({ embedded }: {
+  embedded?: { save: GachaSave; onSave: (next: GachaSave) => void; lang: Lang; onLang: () => void; onClose: () => void };
+} = {}) {
+  const [ownLang, setLang] = useState<Lang>(loadLang);
+  const lang = embedded?.lang ?? ownLang;
   const t = TEXT[lang];
   const lt = LIST_TEXT[lang];
   const s = STRINGS[lang];
@@ -139,24 +142,23 @@ export default function CollectionPage({ embedded }: { embedded?: { save: GachaS
   // the card window scrolls, not the page (as the game's grid): where it was is kept for coming back from a card
   const gridRef = useRef<HTMLDivElement>(null);
 
+  // the gacha page's copy tries again in place: a reload would lose the save it holds
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     loadCards().then(setCards, () => setFailed(true));
+  }, [attempt]);
+  useEffect(() => {
     loadGachaIndex().then(setIndex, () => {});
     const onResize = () => {
       setVw(innerWidth);
       setVh(innerHeight);
     };
-    // another tab pulling: the list follows the save
-    const onStorage = () => setSave(loadSave());
-    // back from the gacha in this tab: a page from the back-forward cache gets no storage event
-    const onShow = (e: PageTransitionEvent) => e.persisted && setSave(loadSave());
+    // another tab pulling, or back from the gacha in this tab: the list follows the save
+    const off = onSaveChangedElsewhere(setSave);
     addEventListener("resize", onResize);
-    addEventListener("storage", onStorage);
-    addEventListener("pageshow", onShow);
     return () => {
       removeEventListener("resize", onResize);
-      removeEventListener("storage", onStorage);
-      removeEventListener("pageshow", onShow);
+      off();
     };
   }, []);
   useEffect(() => {
@@ -167,13 +169,16 @@ export default function CollectionPage({ embedded }: { embedded?: { save: GachaS
   // the gacha page's copy: Escape closes a card's page, then the collection (escape.ts)
   useEscape(() => (st.card ? setSt((x) => ({ ...x, card: null })) : embedded?.onClose()), !!embedded);
   useEffect(() => {
+    // the gacha page's copy leaves the address (and the title) to the gacha page
+    if (embedded) return;
     const onPop = () => setSt(fromUrl(location.search));
     addEventListener("popstate", onPop);
     return () => removeEventListener("popstate", onPop);
-  }, []);
+  }, [embedded]);
   useEffect(() => {
+    if (embedded) return;
     document.title = `${st.card && cards?.cards[st.card] ? `${cards.cards[st.card].name} · ` : ""}${t.title} — Hasunosora Archive`;
-  }, [st.card, cards, t.title]);
+  }, [st.card, cards, t.title, embedded]);
   useLayoutEffect(() => {
     if (!st.card && gridRef.current) gridRef.current.scrollTop = listScroll;
   }, [st.card, listScroll, cards]);
@@ -223,6 +228,7 @@ export default function CollectionPage({ embedded }: { embedded?: { save: GachaS
     }
   }, [st, embedded]);
   const toggleLang = () => {
+    if (embedded) return embedded.onLang();
     const next: Lang = lang === "ja" ? "en" : "ja";
     storeLang(next);
     setLang(next);
@@ -414,7 +420,15 @@ export default function CollectionPage({ embedded }: { embedded?: { save: GachaS
             {!cards && (
               <p className="text-center font-jp text-sm text-[#312933]/70" style={{ paddingTop: portrait ? 60 : px(160) }}>
                 {failed ? (
-                  <button type="button" onClick={() => location.reload()} className={`underline underline-offset-4 ${FOCUS}`}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!embedded) return location.reload();
+                      setFailed(false);
+                      setAttempt((n) => n + 1);
+                    }}
+                    className={`underline underline-offset-4 ${FOCUS}`}
+                  >
                     {s.retry}
                   </button>
                 ) : (

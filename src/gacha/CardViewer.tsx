@@ -27,14 +27,14 @@ const VIEWER = {
     before: "特訓前", after: "特訓後", art: "イラスト", home: "ホーム", get: "獲得演出", close: "閉じる",
     show: "表示", version: "特訓",
     featured: "ピックアップされたガチャ", pool: "排出されたガチャ", none: "ガチャには登場しません", owned: (d: string) => `入手日時 ${d}`,
-    notOwned: "未獲得", lb: (n: number) => `解放Pt. ${n}`, view: "クリックで詳細", more: (n: number) => `ほか${n}件`, page: "カードのページ",
+    notOwned: "未獲得", view: "クリックで詳細", more: (n: number) => `ほか${n}件`, page: "カードのページ",
     prev: "前のカード", next: "次のカード",
   },
   en: {
     before: "Before training", after: "After training", art: "Art", home: "Home", get: "Get movie", close: "Close",
     show: "Show", version: "Training",
     featured: "Featured on", pool: "In the pool of", none: "Not in any gacha", owned: (d: string) => `Obtained ${d}`,
-    notOwned: "Not pulled yet", lb: (n: number) => `${n} 解放Pt.`, view: "Click for details", more: (n: number) => `${n} more`, page: "Card page",
+    notOwned: "Not pulled yet", view: "Click for details", more: (n: number) => `${n} more`, page: "Card page",
     prev: "Previous card", next: "Next card",
   },
 };

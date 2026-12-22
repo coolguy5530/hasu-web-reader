@@ -59,7 +59,9 @@ export function LimitBreakRow({ series, costs, save, lang, onSave, u = 0.5 }: {
   u?: number;
 }) {
   const t = TEXT[lang];
-  const [open, setOpen] = useState(false);
+  // which card the popup is open for: moving to another card (a page's arrows) closes it
+  const [openFor, setOpenFor] = useState<number | null>(null);
+  const open = openFor === series;
   const last = lastBreak(costs);
   if (!last) return null;
   const level = Math.min(save.lbLv[series] ?? 0, last);
@@ -90,7 +92,7 @@ export function LimitBreakRow({ series, costs, save, lang, onSave, u = 0.5 }: {
         ) : (
           // LimitBreakButton (214 × 80, ui_sukusute_btn_07_on sliced 40 at the sides), its AccentMark (52, at 57.6, 25.3 off
           // the centre) when the held Pt. pay for the next break
-          <button type="button" onClick={() => setOpen(true)} className={`relative inline-block shrink-0 rounded-full ${FOCUS}`} style={{ width: 214 * u, height: 80 * u }}>
+          <button type="button" onClick={() => setOpenFor(series)} className={`relative inline-block shrink-0 rounded-full ${FOCUS}`} style={{ width: 214 * u, height: 80 * u }}>
             <span className="absolute inset-0" style={{ ...sliced(u, "ui_sukusute_btn_07_on", 40, 0, 40, 0), boxSizing: "border-box" }} />
             <Text style={{ position: "absolute", inset: 0, top: -2.1 * u, color: "#fff", fontSize: 36 * u }}>{t.lb}</Text>
             {canPay && <img src={ui("ui_sukusute_batch")} alt="" className="absolute" style={centred(u, 107 + 57.6, 40 - 25.3, 52, 52)} />}
@@ -102,11 +104,11 @@ export function LimitBreakRow({ series, costs, save, lang, onSave, u = 0.5 }: {
           costs={costs}
           save={save}
           lang={lang}
-          onCancel={() => setOpen(false)}
+          onCancel={() => setOpenFor(null)}
           onBreak={(to) => {
             const next = applyLimitBreak(save, series, costs, to);
             if (next) onSave(next);
-            setOpen(false);
+            setOpenFor(null);
           }}
         />
       )}
@@ -116,10 +118,14 @@ export function LimitBreakRow({ series, costs, save, lang, onSave, u = 0.5 }: {
 
 /**
  * TPopupTrainingLimitBreak (1032 wide; its Root, 1056, a VerticalLayoutGroup with 20 between: TitleArea 172, SkillLIst,
- * LevelUp 130, NeedMaterial 200, Footer 220; on ui_sukusute_window_01 sliced 190). The steps run from the next break to
- * the last (OnClickStepButton / OnClickBackButton / Rewind / Forward); スキルLv上限 and スペシャルアピールLv上限 go from 10 + the
- * breaks done to 10 + the breaks picked (DrawParameters); 必要素材 is the steps' 解放Pt. against the held (pink); 解放 needs
- * them covered, else its off sprite and the 「素材が不足しています」 balloon. The support skill row (SupportSkill: rarity 9 and
+ * LevelUp 130, NeedMaterial 200, Footer 220; on ui_sukusute_window_01 sliced 190). It opens on the next break (InitAsync
+ * 0x41F4474: limitBreakLevelTmp = CurrentLimitBreakTimes + 1, below the cap); the steps run from the breaks done
+ * (OnClickRewindButton / OnClickBackButton stop at CurrentLimitBreakTimes) to the last (OnClickStepButton / Forward, to
+ * SelectableLimitBreakTimes); スキルLv上限 and スペシャルアピールLv上限 go from 10 + the breaks done to 10 + the breaks
+ * picked, and the gauge lights its first notes up to the breaks picked, one more than them (DrawParameters 0x41F50E4,
+ * Gauge1–5: the first is the card unbroken); 必要素材 is the steps' 解放Pt. against the held (pink); 解放 needs them
+ * covered, else its off sprite and the 「素材が不足しています」 balloon, and with no step picked it's off with 0 needed and
+ * no balloon. The support skill row (SupportSkill: rarity 9 and
  * 99 only) and the item icon under 必要素材 are left out (the simulator has neither), and so is the 解放Lv.UP effect.
  */
 function LimitBreakPopup({ series, costs, save, lang, onCancel, onBreak }: {
@@ -134,11 +140,18 @@ function LimitBreakPopup({ series, costs, save, lang, onCancel, onBreak }: {
   const u = useCanvasUnit();
   const ref = useRef<HTMLDivElement>(null);
   useEscape(onCancel);
+  // the card page's arrows move between cards on window keydown: not while this is up
+  useEffect(() => {
+    const stop = (e: KeyboardEvent) => (e.key === "ArrowLeft" || e.key === "ArrowRight") && e.stopImmediatePropagation();
+    addEventListener("keydown", stop, true);
+    return () => removeEventListener("keydown", stop, true);
+  }, []);
   const last = lastBreak(costs);
   const from = Math.min(save.lbLv[series] ?? 0, last);
   const [to, setTo] = useState(Math.min(from + 1, last));
   const held = save.lb[series] ?? 0;
   const need = needFor(costs, from, to);
+  const picked = to > from;
   const enough = held >= need;
   // the special appeal row shows when the card has one (CardDatasMasterExtension.HasSpecialAppeal): its last stage's
   // School Idol Stage special appeal
@@ -168,7 +181,7 @@ function LimitBreakPopup({ series, costs, save, lang, onCancel, onBreak }: {
   const yFoot = yNeed + 200 + 20;
   const H = yFoot + 220;
   const cx = W / 2;
-  const step = (n: number) => setTo((v) => Math.max(from + 1, Math.min(last, v + n)));
+  const step = (n: number) => setTo((v) => Math.max(from, Math.min(last, v + n)));
   const stepButton = (sprite: string, x: number, label: string, onClick: () => void, disabled: boolean) => (
     <button type="button" aria-label={label} title={label} disabled={disabled} onClick={onClick} className={`absolute disabled:opacity-50 ${FOCUS}`} style={centred(u, x, yLevel + 78.5, 54, 60)}>
       <img src={ui(sprite)} alt="" className="h-full w-full" />
@@ -197,12 +210,12 @@ function LimitBreakPopup({ series, costs, save, lang, onCancel, onBreak }: {
           );
         })}
         {/* LevelUp: the steps (Rewind −308, Back −226, Step +223, Forward +308.1) round the gauge (5 grey notes, the
-            breaks picked coloured) */}
-        {stepButton("ui_sukusute_btn_minus_arrow", cx - 308, t.first, () => setTo(from + 1), to <= from + 1)}
-        {stepButton("ui_sukusute_btn_minus", cx - 226, t.less, () => step(-1), to <= from + 1)}
+            first up to the breaks picked coloured) */}
+        {stepButton("ui_sukusute_btn_minus_arrow", cx - 308, t.first, () => setTo(from), to <= from)}
+        {stepButton("ui_sukusute_btn_minus", cx - 226, t.less, () => step(-1), to <= from)}
         <div className="absolute flex" style={{ left: (cx - 130.48) * u, top: (yLevel + 45) * u, gap: 2 * u }} aria-label={`${t.lv} ${to}`}>
           {Array.from({ length: 5 }, (_, i) => (
-            <img key={i} src={ui(i < to ? "ui_sukusute_icon_onpu" : "ui_sukusute_icon_onpu_gray")} alt="" style={{ width: 52 * u, height: 64 * u }} />
+            <img key={i} src={ui(i <= to ? "ui_sukusute_icon_onpu" : "ui_sukusute_icon_onpu_gray")} alt="" style={{ width: 52 * u, height: 64 * u }} />
           ))}
         </div>
         {stepButton("ui_sukusute_btn_plus", cx + 223, t.more, () => step(1), to >= last)}
@@ -221,11 +234,11 @@ function LimitBreakPopup({ series, costs, save, lang, onCancel, onBreak }: {
           <span className="absolute inset-0" style={{ ...sliced(u, "ui_sukusute_btn_02_yellow", 28, 28, 28, 40), boxSizing: "border-box" }} />
           <Text style={{ position: "absolute", inset: 0, top: -7 * u, ...outlined("rgba(144,68,44,0.43)", 0.12), fontSize: 40 * u }}>{t.cancel}</Text>
         </button>
-        <button type="button" disabled={!enough} onClick={() => onBreak(to)} className={`absolute ${FOCUS}`} style={centred(u, 12 + 687.1, yFoot + 103, 272, 112)}>
-          <span className="absolute inset-0" style={{ ...sliced(u, enough ? "ui_sukusute_btn_02_blue" : "ui_sukusute_btn_02_off", 28, 28, 28, 40), boxSizing: "border-box" }} />
-          <Text style={{ position: "absolute", inset: 0, top: -6.6 * u, ...outlined(enough ? "rgba(44,96,144,0.43)" : "rgba(80,80,80,0.3)", 0.12), fontSize: 40 * u }}>{t.lb}</Text>
+        <button type="button" disabled={!picked || !enough} onClick={() => onBreak(to)} className={`absolute ${FOCUS}`} style={centred(u, 12 + 687.1, yFoot + 103, 272, 112)}>
+          <span className="absolute inset-0" style={{ ...sliced(u, picked && enough ? "ui_sukusute_btn_02_blue" : "ui_sukusute_btn_02_off", 28, 28, 28, 40), boxSizing: "border-box" }} />
+          <Text style={{ position: "absolute", inset: 0, top: -6.6 * u, ...outlined(picked && enough ? "rgba(44,96,144,0.43)" : "rgba(80,80,80,0.3)", 0.12), fontSize: 40 * u }}>{t.lb}</Text>
         </button>
-        {!enough && (
+        {picked && !enough && (
           // MaterialNotEnough: the red balloon (342 × 86) over 解放, its icon and 「素材が不足しています」 (26)
           <div className="pointer-events-none absolute" style={centred(u, cx + 171.1, yFoot - 2, 342, 86)}>
             <img src={ui("ui_sukusute_hukidashi_red_02")} alt="" className="absolute inset-0 h-full w-full" />

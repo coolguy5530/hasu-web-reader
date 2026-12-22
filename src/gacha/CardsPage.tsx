@@ -11,7 +11,7 @@ import { frameOf, loadCards, RARITY_ORDER, listThumb, type CardEntry, type Cards
 import { CardHoverLayer, cardHover, hideCardHover } from "./CardViewer";
 import { CardPage } from "./CardPage";
 import { CardFilterRows } from "./CardFilterRows";
-import { loadSave, storeSave, type GachaSave } from "./state";
+import { loadSave, onSaveChangedElsewhere, storeSave, type GachaSave } from "./state";
 import { EMPTY, LIST_TEXT, RARITIES, SORTS, SORT_KEY, filtersFromParams, filtersToParams, matchesFilters, sortValue, type Filters, type Sort } from "./cardList";
 import { loadLang, storeLang, STRINGS, type Lang } from "./strings";
 
@@ -56,6 +56,8 @@ export default function CardsPage() {
     setSave(next);
     storeSave(next);
   };
+  // another tab pulling, or back from the gacha in this tab: a limit break here mustn't write an old copy back
+  useEffect(() => onSaveChangedElsewhere(setSave), []);
   const listScroll = useRef(0);
 
   useEffect(() => {

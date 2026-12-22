@@ -19,7 +19,7 @@ import { cryptoInt, drawPurchase } from "./rng";
 /** the rarities UR-or-better mode guarantees */
 const URISH_R = new Set(["UR", "BR", "LR"]);
 import { bannerFromPath, sharePath } from "./share";
-import { addItems, applyExchange, applyPetalExchange, applyPull, applySelectTicket, emptySave, HISTORY_MAX, loadSave, pointsOf, receivePrize, storageWorks, storeSave, type GachaSave, type HistoryEntry, type PulledCard } from "./state";
+import { addItems, applyExchange, applyPetalExchange, applyPull, applySelectTicket, emptySave, HISTORY_MAX, loadSave, pointsOf, onSaveChangedElsewhere, receivePrize, storageWorks, storeSave, type GachaSave, type HistoryEntry, type PulledCard } from "./state";
 import { loadLang, storeLang, STRINGS, type Lang, type Strings } from "./strings";
 import { GameResult } from "./GameResult";
 import { ExchangeList } from "./GameExchange";
@@ -208,6 +208,9 @@ export default function GachaPage() {
     setSave((s) => ({ ...addItems(s, owed), prizeItems: 1 }));
   }, [tickets, save.prizeItems, save.prizes]);
   useEffect(() => storeSave(save), [save]);
+  // a limit break on collection.html or a card page (this tab's Back, or another tab): the save follows, or the next
+  // store here would put the old one back
+  useEffect(() => (storage ? onSaveChangedElsewhere(setSave) : undefined), [storage]);
   useEffect(() => {
     try {
       localStorage.setItem(STRIP_KEY, stripOpen ? "open" : "closed");
@@ -656,9 +659,22 @@ export default function GachaPage() {
         ) : (
           // a browser that won't keep the save: collection.html couldn't see it, so the collection opens over this page
           // with the save this page holds
-          <div className="fixed inset-0 z-40">
+          // (a card's page is taller than the screen: it scrolls in here)
+          <div
+            className="fixed inset-0 z-40 overflow-y-auto overscroll-contain"
+            onClickCapture={(e) => {
+              // a card page's banner links (gacha.html?g=<id>): that banner on this page, not a new one without the save
+              const a = (e.target as Element).closest("a[href]") as HTMLAnchorElement | null;
+              const url = a && new URL(a.href);
+              const g = url && url.pathname.endsWith("/gacha.html") ? Number(url.searchParams.get("g")) : 0;
+              if (!g || e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
+              e.preventDefault();
+              setSelected(g);
+              setDialog(null);
+            }}
+          >
             <Suspense fallback={null}>
-              <CollectionPage embedded={{ save, onSave: setSave, onClose: () => setDialog(null) }} />
+              <CollectionPage embedded={{ save, onSave: setSave, lang, onLang: toggleLang, onClose: () => setDialog(null) }} />
             </Suspense>
           </div>
         ))}

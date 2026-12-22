@@ -204,9 +204,12 @@ popup (`src/gacha/LimitBreakPanel.tsx`, the rules in `src/gacha/limitBreak.ts`).
   (`ui_sukusute_window_01`), the title 解放 (white, outlined and underlaid #629AB4), the rows スキルLv上限 and
   スペシャルアピールLv上限 (`ui_sukusute_obi_02` bands, before → after: the skill cap is the break plus 10,
   `DefaultSkillLevelMax` 10 to `MaximumSkillLevelMax` 14; the special appeal row only for a card that has one), the step
-  row (back to the next break, one less, one more, to the last: `Rewind`, `Back`, `Step`, `Forward`; cost doesn't limit
-  the steps), five notes, 必要素材 (解放Pt. held / needed), and キャンセル / 解放 (`ui_sukusute_btn_02_yellow` /
-  `_blue`; `_off` and the 「素材が不足しています」 balloon when the held points don't cover it). TextManager's
+  row (it opens on the next break, InitAsync 0x41F4474; `Rewind` and `Back` go down to the breaks done, `Step` and
+  `Forward` up to the last; cost doesn't limit the steps), five notes lit up to one more than the breaks picked (the
+  first is the card unbroken: all five at the fourth; DrawParameters 0x41F50E4), 必要素材 (解放Pt. held / needed), and
+  キャンセル / 解放 (`ui_sukusute_btn_02_yellow` / `_blue`; `_off` and the 「素材が不足しています」 balloon when the held
+  points don't cover it, `_off` with 0 needed and no balloon when no break is picked). The popup closes if the page
+  moves to another card, and holds the page's arrow keys while it's up. TextManager's
   `training_*` keys give the labels. Left out: the support-skill row (rarity 9 and 99 only, which the simulator doesn't
   model), the material's item icon and the level-up effect.
 - **The save** keeps each card's breaks (`lbLv`, docs/gacha.md); the petal exchange's room is the cap less what's been

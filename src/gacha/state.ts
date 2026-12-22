@@ -132,6 +132,23 @@ export function storeSave(save: GachaSave): void {
   }
 }
 
+/**
+ * Calls `reload` with the stored save when another page changed it: another tab (a storage event), or this tab coming
+ * back from the back-forward cache (pageshow; such a page gets no storage event), say from a limit break on
+ * collection.html. Every page that writes the save (gacha, collection, cards) keeps it in memory and writes it whole, so
+ * one holding an old copy would put the other page's changes back. Returns the cleanup.
+ */
+export function onSaveChangedElsewhere(reload: (save: GachaSave) => void): () => void {
+  const onStorage = (e: StorageEvent) => (e.key === SAVE_KEY || e.key === null) && reload(loadSave());
+  const onShow = (e: PageTransitionEvent) => e.persisted && reload(loadSave());
+  addEventListener("storage", onStorage);
+  addEventListener("pageshow", onShow);
+  return () => {
+    removeEventListener("storage", onStorage);
+    removeEventListener("pageshow", onShow);
+  };
+}
+
 /** One card as the result screen shows it (GachaResult: IsNew, CoinNum, MaterialLimitbreakNum). */
 export interface PulledCard {
   series: number;
