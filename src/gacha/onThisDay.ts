@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import { dataUrl } from "../remoteAssets";
 
 /**
@@ -59,4 +60,17 @@ export function loadLaunchers(): Promise<LauncherJson | null> {
       return null;
     });
   return launcherJson;
+}
+
+/** gacha_launcher.json for a component: undefined while it loads, null where it didn't. */
+export function useLaunchers(): LauncherJson | null | undefined {
+  const [data, setData] = useState<LauncherJson | null | undefined>(undefined);
+  useEffect(() => {
+    let live = true;
+    void loadLaunchers().then((d) => live && setData(d));
+    return () => {
+      live = false;
+    };
+  }, []);
+  return data;
 }

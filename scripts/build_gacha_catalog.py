@@ -644,8 +644,8 @@ def main() -> None:
         "launcher": launchers(banners),
     }
     OUT_INDEX.write_text(json.dumps(index, ensure_ascii=False, separators=(",", ":")) + "\n")
-    # the front page's "on this date" gacha button (src/home/gacha.tsx): the launcher rows and their gachas' titles,
-    # small enough not to load the catalog there
+    # the "on this date" gacha buttons (src/gacha/onThisDay.ts: the gacha page's This day section, the front page's
+    # menu): the launcher rows and their gachas' titles, small enough not to load the catalog for them
     title = {b["id"]: b["title"] for b in banners}
     OUT_LAUNCHER.write_text(json.dumps({"rows": index["launcher"], "titles": {str(r[4]): title[r[4]] for r in index["launcher"]}},
                                        ensure_ascii=False, separators=(",", ":")) + "\n")

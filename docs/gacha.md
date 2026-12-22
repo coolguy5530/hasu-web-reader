@@ -61,8 +61,9 @@ which fills the screen; `backgroundClickAreaLeft/Right` switch gachas). `src/gac
   menu's gacha button showed at this moment in each earlier year (below; `src/gacha/onThisDay.ts`), each with the game's
   red CircleBadge (`ui_common_badgeicone`, 32 × 32, 11 in from the top right, as on the prize button); on a phone the
   same badge sits on the list button. `gacha.html?today=1`, the front page's Gacha link, puts the latest of them on screen
-  and holds the list at that section (a wide screen's strip opened) until a banner is picked; the parameter then leaves
-  the address.
+  and holds the list at that section (a wide screen's strip opened for that visit, the saved choice untouched) until a
+  banner is picked or the list's search, filters or order change. The parameter leaves the address at once, so a reload
+  opens the page as usual.
 - **The banner** is the game's top screen (`GachaTopUI`): behind, its movie (`picture_gacha_top_<id>`, the featured
   cards' art in turn, each with the member's name plate; looped and muted) or still. On a wider screen (aspect 4:5
   and up) it's the game's portrait frame (1440 × 2020, the screen's
