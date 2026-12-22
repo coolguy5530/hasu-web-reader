@@ -428,7 +428,10 @@ async function drainTopMips() {
         await upgradeDeferredMip0(next.gltf, next.url, { alive: next.alive, signal: next.signal });
       } catch (e) {
         // (logged there) a dropped connection: once more at the back, twice at most; a missing file keeps the lo levels
-        if (!next.signal.aborted && !(e instanceof NoMip0) && (next.tries ?? 0) < 2) topMips.push({ ...next, tries: (next.tries ?? 0) + 1 });
+        if (!next.signal.aborted && !(e instanceof NoMip0) && (next.tries ?? 0) < 2) {
+          topMips.push({ ...next, tries: (next.tries ?? 0) + 1 });
+          await new Promise((r) => setTimeout(r, 2000));
+        }
       }
     }
   } finally {
@@ -473,7 +476,8 @@ async function loadPerformer(costume: string): Promise<HasuPerformer> {
       from = url;
       break;
     } catch (e) {
-      if (isLoGlbUrl(url)) noLoGlb(url);
+      // (a lo GLB that isn't there is left out from now on; a dropped download may be tried again next time)
+      if (isLoGlbUrl(url) && String(e).includes("404")) noLoGlb(url);
       if (url === urls[urls.length - 1]) throw e;
     }
   }
@@ -510,17 +514,26 @@ async function loadPerformer(costume: string): Promise<HasuPerformer> {
   });
   for (const c of cutouts) for (const mat of c.src) texturesOf(mat, assets.textures);
   const performer = finishPerformer(costume, model, avatar, faceJson, clothJson, cutouts, assets);
-  if (hasDeferredMip0(gltf!)) {
-    // the top levels once no costume is loading; dropped if she's freed first (and stopped mid-download)
-    const ac = new AbortController();
-    let gone = false;
-    const dispose = performer.dispose;
-    performer.dispose = () => {
-      gone = true;
-      ac.abort();
-      dispose();
-    };
-    topMips.push({ gltf: upgradable(gltf!), url: from, alive: () => !gone, signal: ac.signal });
-  }
+  if (hasDeferredMip0(gltf!)) queueTopMips(performer, upgradable(gltf!), from);
   return performer;
+}
+
+/**
+ * Queue a lo-GLB costume's top levels (drainTopMips), wanted while she or a copy of her (clonePerformer: the textures are
+ * shared) is still about; the last one freed takes the entry off the queue and stops its download. (Out of loadPerformer,
+ * so the closures don't keep the parsed GLB that `upgradable` lets go of.)
+ */
+function queueTopMips(performer: HasuPerformer, gltf: UpgradableGltf, url: string) {
+  const ac = new AbortController();
+  const alive = () => performer.assets.users > 0;
+  const entry = { gltf, url, alive, signal: ac.signal };
+  const dispose = performer.dispose;
+  performer.dispose = () => {
+    dispose();
+    if (alive()) return;
+    ac.abort();
+    const at = topMips.indexOf(entry);
+    if (at >= 0) topMips.splice(at, 1);
+  };
+  topMips.push(entry);
 }
