@@ -215,6 +215,15 @@ function loadGlide(): boolean {
     return true; // storage unreadable or blocked
   }
 }
+/** Whether a stream with members shows its cards (cover stills) in the On air view, for every live on the device. */
+const CARDS_KEY = "live-viewer:cards";
+function loadCards(): boolean {
+  try {
+    return localStorage.getItem(CARDS_KEY) !== "0";
+  } catch {
+    return true; // storage unreadable or blocked
+  }
+}
 /** The quality chosen by hand (null: automatic), per kind of live. */
 const detailKey = (choreo: boolean) => (choreo ? "live-viewer:detail" : "live-viewer:detail-wm");
 function loadDetail(choreo: boolean): Detail | null {
@@ -431,6 +440,8 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
   useEffect(() => save(PRACTICE_KEY, practiceOn ? "1" : "0"), [practiceOn]);
   const [glide, setGlide] = useState(loadGlide);
   useEffect(() => save(GLIDE_KEY, glide ? null : "0"), [glide]);
+  const [showCards, setShowCards] = useState(loadCards);
+  useEffect(() => save(CARDS_KEY, showCards ? null : "0"), [showCards]);
   useEffect(() => save(detailKey(choreo), manual && JSON.stringify(manual)), [manual, choreo]);
   /** An Advanced value changed: what's drawn now, with that change, becomes the chosen quality. */
   const updateDetail = (p: Partial<Detail>) => {
@@ -1838,13 +1849,14 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     let name = "";
     // a stream with nobody in 3D shows its stills; one with members, only in the On air view, as the broadcast
     // replaced the 3D view with them there (#395, the user's call 2026-12-22): the free views keep the room
-    if (!audioOnly && !onAir) return name;
+    // (Hide card / the Cards setting turns them off there; a stream with nobody in 3D has nothing else to show)
+    if (!audioOnly && (!onAir || !showCards)) return name;
     for (const [at, n] of index?.covers ?? []) {
       if (at > time) break;
       name = n;
     }
     return name;
-  }, [index, time, audioOnly, onAir]);
+  }, [index, time, audioOnly, onAir, showCards]);
   const subCues = useMemo(() => (subs && subMode !== "off" ? activeCues(subs.cues, time, MAX_SUB_CUES, subs.maxDur) : []), [subs, subMode, time]);
   // a loaded cover hides a stream's stage (On air view with members): the render loop skips drawing under it
   const [coverShown, setCoverShown] = useState("");
@@ -2187,6 +2199,16 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
             >
               <Keyboard size={14} />
             </button>
+            {!audioOnly && !!currentCover && coverShown === currentCover && (
+              // the stream's card hides the stage in the On air view: this shows the stage, keeping the camera
+              <button
+                onClick={() => setShowCards(false)}
+                className={`rounded bg-black/60 px-1.5 py-0.5 text-slate-200 transition-opacity duration-300 hover:bg-black/80 touch:py-2 ${chromeHidden ? "opacity-0" : "pointer-events-auto"}`}
+                title="Show the stage instead of the stream's card"
+              >
+                Hide card
+              </button>
+            )}
             {playRate !== 1 && (
               <span className="rounded bg-black/70 px-1.5 py-0.5 text-action">
                 {playRate}×{slowHeld && " (holding Z)"}
@@ -2853,6 +2875,14 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
           )}
           {index?.stage && !audioOnly && showStage && unlit && (
             <p className="text-xs text-slate-400">Song lighting for this live isn't in the game data.</p>
+          )}
+          {!audioOnly && hasOnAir && !!index?.covers?.some(([, n]) => n) && (
+            <LabeledCheckbox
+              label="Cards"
+              title="The stream's waiting cards and slides in the On air view"
+              checked={showCards}
+              onChange={setShowCards}
+            />
           )}
           {!audioOnly && (
             <LabeledCheckbox

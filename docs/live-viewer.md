@@ -542,7 +542,10 @@ streams too (below).
   A stream with nobody in 3D (`audioOnly`: 13 streams) shows its covers in place of the stage; a stream with
   members shows them only in the On air view, as the broadcast replaced the 3D view with them there (stand-by
   cards during outfit changes and breaks, slides of past lives; the user's call, 2026-12-22, #395), and keeps the
-  room in the free views; a cover whose file is missing is hidden there, leaving the stage, and while a loaded one
+  room in the free views. **Hide card** (on the stage while a card is up) takes it away and keeps the On air camera;
+  the View panel's **Cards** brings them back, remembered on the device (`live-viewer:cards`, 2026-12-22, the user's
+  ask); not in a stream with nobody in 3D, which has nothing else to show. A cover whose file is missing is hidden
+  there, leaving the stage, and while a loaded one
   is up the render loop draws nothing under it (chunks keep prefetching). The rule follows the On air view, so the two
   Fes×LIVEs that name covers (fes-20231228, fes-20240131: the waiting card for the first 61 s and the ending card,
   plus stills at 2458–2640 s in fes-20240131) show them there too. Exports and screenshots read the canvas and
