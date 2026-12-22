@@ -538,10 +538,12 @@ streams too (below).
   client's spelling), which no mirror kept. `scripts/withmeets_tv_images.py` recovers them from the archive
   video: the screen's corners projected through the fixed camera land on the board within a few pixels, so
   frames are warped back and median-combined with the members masked out (`live/tv/<name>.webp`); covers are
-  the whole frame (`--covers`, `live/cover/<name>.webp`). The viewer shows both ("The stream's still images"). A data audit of all 145 streams' references against the bucket (2026-12-22, #395)
-  found 17 covers of 8 MRS streams never rebuilt (their videos weren't in the local store when the covers ran:
-  the 「しばしまたれよ。」 stand-by card shared by 6 streams, its おきがえちゅう variant, and 15 slides of three Fes×LIVE
-  look-back streams); a missing cover shows black, as the viewer hides the 3D view while a cover is up.
+  the whole frame (`--covers`, `live/cover/<name>.webp`). The viewer shows both ("The stream's still images").
+  The viewer shows covers only in a stream with nobody in 3D (`audioOnly`: 13 streams); a stream with members
+  keeps its 3D view through them. A data audit of all 145 streams' references against the bucket (2026-12-22,
+  #395) found 17 covers of 8 MRS streams, all with members, never rebuilt (why wasn't established): the
+  「しばしまたれよ。」 stand-by card in 5 streams, its おきがえちゅう variant, and 15 slides of three Fes×LIVE
+  look-back streams, 23 moments in all; rebuilt and uploaded, they're on hand but not shown.
 - **Hand items**: With×MEETS use their own `3d_item_*` (三角帽, 黒猫カチューシャ, うさ耳, スマホ, ...);
   `export_live_items.py` merges into `live/item/items.json`, so seed it with the bucket's copy first.
 - `withmeets_batch.py --reindex` reruns `alst_export.py --index-only` on finished lives (index.json,
