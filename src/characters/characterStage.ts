@@ -334,9 +334,13 @@ export class CharacterStage {
   private faceColor = new THREE.Color("#ffffff");
   private resizeObserver: ResizeObserver;
 
-  /** The play bar's clock (s): the clock member's (clockActor) own; and the settings every member's clock runs by. */
+  /** The play bar's clock (s): the selected member's own; and the settings every member's clock runs by. */
   get time(): number {
     return this.clockActor.time;
+  }
+  /** Where the song is (s) while anyone dances a performance (its audio follows it), else null. */
+  get songTime(): number | null {
+    return this.songActor?.time ?? null;
   }
   paused = false;
   speed = 1;
@@ -561,7 +565,7 @@ export class CharacterStage {
     return s ? { key: s.key, cid: s.cid, expressions: s.faceJson?.expressions.filter((e) => e.enable && s.faceJson!.face[e.key]) ?? [] } : null;
   }
 
-  /** The clock's length: the performance's on the stage if there is one, else the selected member's motion's. */
+  /** The clock's length: the selected member's performance's or story motion's. */
   get duration(): number {
     return this.durationOf(this.clockActor);
   }
@@ -577,9 +581,17 @@ export class CharacterStage {
     a.time = a.run = Math.min(Math.max(0, t), Math.max(0, this.durationOf(a) - 1e-3));
   }
 
-  /** The member the play bar shows and moves: whoever dances a performance (its song is the clock), else the selected one. */
+  /**
+   * The member the play bar shows and moves: the selected one, so one who leaves a performance for a story motion gets
+   * her motion's bar while the others dance on.
+   */
   private get clockActor(): Actor {
-    return this.sel.source?.kind === "live" ? this.sel : (this.actors.find((a) => a.source?.kind === "live") ?? this.sel);
+    return this.sel;
+  }
+
+  /** Whoever dances a performance (its song is the audio's and the live setting's clock): the selected one first. */
+  private get songActor(): Actor | null {
+    return this.sel.source?.kind === "live" ? this.sel : (this.actors.find((a) => a.source?.kind === "live") ?? null);
   }
 
   /** A member by id, or the selected one. */
@@ -817,9 +829,10 @@ export class CharacterStage {
    */
   seek(t: number) {
     const c = this.clockActor;
-    for (const a of c.source?.kind === "live" ? this.actors.filter((b) => b.source?.kind === "live") : [c]) this.seekActor(a, t);
+    const song = c.source?.kind === "live";
+    for (const a of song ? this.actors.filter((b) => b.source?.kind === "live") : [c]) this.seekActor(a, t);
     this.emitTime();
-    this.onSeek?.(this.time);
+    if (song) this.onSeek?.(this.time);
   }
 
   private seekActor(a: Actor, t: number) {
@@ -835,7 +848,7 @@ export class CharacterStage {
       for (const a of this.actors) {
         if (!a.source || a.time < this.durationOf(a) - 0.01) continue;
         this.seekActor(a, 0);
-        if (a === this.clockActor) this.onSeek?.(0);
+        if (a === this.songActor) this.onSeek?.(0);
       }
     }
     this.paused = paused;
@@ -2526,8 +2539,8 @@ export class CharacterStage {
 
   /** The performance playing on the stage (the play bar's clock is its song's), if any. */
   private get livePerf(): Performance | null {
-    const a = this.clockActor;
-    return a.source?.kind === "live" ? a.source.perf : null;
+    const a = this.songActor;
+    return a?.source?.kind === "live" ? a.source.perf : null;
   }
 
   /**
@@ -2615,7 +2628,7 @@ export class CharacterStage {
       if (this.liveCam && had) this.setLiveCamera(null);
       return again;
     }
-    const v = perf.song.start + this.clockActor.run;
+    const v = perf.song.start + this.songActor!.run;
     again = this.setting.update(v, { playing: !this.paused, rate: this.speed, dt }) || again;
     if (this.liveCam) {
       this.setting.setCameraLive(perf.live);
@@ -2746,7 +2759,7 @@ export class CharacterStage {
    * @a, which Repeat goes round), or for a performance the song and where its playhead is.
    */
   get clipSource(): { kind: "story"; start: number; length: number } | { kind: "live"; at: number; length: number } | null {
-    const a = this.clockActor;
+    const a = this.songActor ?? this.clockActor;
     const src = a.source;
     if (!src || !a.current) return null;
     if (src.kind === "live") return { kind: "live", at: a.time, length: src.perf.duration };
@@ -2783,7 +2796,7 @@ export class CharacterStage {
     if (!c) return;
     const first = c.first;
     c.first = false;
-    const clockA = this.clockActor;
+    const clockA = this.songActor ?? this.clockActor;
     for (const a of this.actors) {
       const m = a.current;
       let step = 0;
@@ -2819,7 +2832,7 @@ export class CharacterStage {
 
   /** Is the clock member's performance posed at song time t (its chunks in)? Asks for them if not. */
   clipReady(t: number): boolean {
-    const a = this.clockActor;
+    const a = this.songActor ?? this.clockActor;
     const m = a.current;
     if (a.source?.kind !== "live" || !m) return true;
     this.pose(a, m, t);
