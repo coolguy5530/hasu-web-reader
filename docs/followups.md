@@ -85,13 +85,6 @@ Other sessions have these. Check before starting something that overlaps.
 - **はじまりの羽音's lasers** (#146) (竜胆祭, `fes-20251031`, around 5925–5941 s): the user doesn't remember them
   being that intense (2026-12-14). Crowded moments looked washed out partly because the viewer had no
   crowd; compare again with `scripts/compare_archive.py` now that #7 adds it.
-- **With×MEETS subtitles: the check on 46 more streams, and the 61 MRS streams** (#312) (2026-12-20, after #311;
-  `docs/live-viewer.md`, "Flash also invents dialogue over speech"). The `check` stage flagged 79 chunks in 47 ALST
-  streams; only wm-20251218 is rerun and uploaded. The 61 MRS With×MEETS (2023-11 to 2025-05-19) have no subtitles: 23
-  are transcribed (`.inspect-tmp/withmeets-subs/mrs-done.txt`), the other 38 stopped when the Gemini key's prepaid credit
-  ran out (402). Needs about $9 of credit **(ask)**, one translation run from a terminal, then the `subs.json` that changed
-  uploaded. The audit's scores date from SenseVoice hearing only a long run's first 15 s (fixed in #311; real chunks
-  score the same or higher since).
 - **Back spots' floor pools too strong at the stage front (check)** (#142) (2026-12-15/16): in アイシイ's wide shot (1476.3–1480.2 s)
   the viewer floods the flowerbed foam and the front of the stage with spots 24–27's pools, where the archive's pool fades out
   over the flowerbed. Spots 24–27 stand on the back riser (y 0.3 m, z −6.9 m) and point horizontally at the audience
