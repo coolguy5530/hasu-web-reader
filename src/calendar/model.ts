@@ -164,6 +164,31 @@ export function packDays<T>(items: { item: T; a: Day; b: Day }[], lo: Day, hi: D
   });
 }
 
+/**
+ * Where the week strip's two-day live tiles go (WeekStrip.tsx): each day in `days` (those with lives, lo ≤ day ≤ hi)
+ * gets a tile from it on ([day, day + 1]) or up to it ([day − 1, day]), whichever way gives the fewest rows (the most
+ * tiles over one day), then the most tiles from their day on; rows as packDays' lanes. Every way is tried: a week has
+ * at most seven.
+ */
+export function placeTiles(days: Day[], lo: Day, hi: Day): { day: Day; a: Day; lane: number }[] {
+  const ways = days.map((d) => [d, d - 1].filter((a) => a >= lo && a + 1 <= hi));
+  let best: Day[] = [];
+  let key = Infinity;
+  const pick = (i: number, chosen: Day[]) => {
+    if (i === days.length) {
+      const load = new Map<Day, number>();
+      for (const a of chosen) for (const d of [a, a + 1]) load.set(d, (load.get(d) ?? 0) + 1);
+      const k = Math.max(0, ...load.values()) * 100 + chosen.filter((a, j) => a !== days[j]).length;
+      if (k < key) [key, best] = [k, [...chosen]];
+      return;
+    }
+    for (const a of ways[i]) pick(i + 1, [...chosen, a]);
+  };
+  pick(0, []);
+  const placed = packDays(best.map((a, j) => ({ item: days[j], a, b: a + 1 })), lo, hi);
+  return placed.map((p) => ({ day: p.item, a: p.a, lane: p.lane }));
+}
+
 export interface Segment<T> {
   p: Placed<T>;
   /** 0 … 6, Sunday first */
