@@ -1687,6 +1687,13 @@ context doesn't reload the page.
   The set itself renders the same (set-only regions of lines 15 and 37 within 0.5 levels on average, 4 at most: WebP's
   loss against the game's blocks). The download grows: 20 sampled props were 119.8 MB as Brotli WebP GLBs, 75.8 MB for
   the ASTC lo GLBs the reader loads first and 209.8 MB once their top levels are in.
+- **Backgrounds in ASTC** (2026-12-21): the 471 2D backgrounds' textures are ASTC 6x6 with one level, like the sets'.
+  `export_backgrounds.py` writes each one's blocks as `astc/<id>.ktx2` (a folder of its own: in the WebPs' folder they
+  would change its version, and every browser would download the 471 unchanged WebPs again), and where WebGL has ASTC
+  `loadTextureCached` loads that (an empty stand-in until it's in; the WebP if it fails or on a slow connection): 0.95 MB of GPU memory for a
+  1940x1100 background against 11.4 MB for the WebP with mipmaps. 103-ep15-part1's first 12 lines (3 backgrounds): GPU
+  151 → 112 MB. The rows are Unity's bottom-up ones, what flipY does for the WebP; frames of lines 1 and 8 match it but for
+  the WebP's loss. Downloads grow: 698 KB a background gzip-encoded against 265 KB as WebP.
 - **The BGM after a reload.** WebKit opens a page it reloaded by itself with its AudioContext `"interrupted"`, not
   `"suspended"`, and `AudioMixer.autoplayBlocked` only took `"suspended"` as blocked. So the reloaded reader showed no
   "Click to start with sound", played the line into a silent context, and `isBgmPlaying` said the loop played (it has a
