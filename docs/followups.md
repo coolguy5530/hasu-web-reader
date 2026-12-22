@@ -339,6 +339,8 @@ Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk")
 - **Members' rooms, and the wardrobe opens the costume changer** (#414) (2026-12-22, M3). Wardrobe spots **(ask)**.
 - **Story chapters as quests with waypoints, chapter 1 first** (#415) (2026-12-22, M8, scoped).
 - **Minigames from the story: tea, fishing, carrying boxes, rafting** (#416) (2026-12-22, M10). Each game's rules **(ask)**.
+- **Scenes in place with the story's own cameras, no jump to the reader** (#420) (2026-12-22, M13).
+- **A Unity version, after browser v1** (#419) (2026-12-22, M12; the browser stays the shared-link version).
 - **The rhythm game on a stage, the live behind the notes** (#417) (2026-12-22, M11, flagship): decode the charts first.
 - **Members make the story's motion on each line, and its expression** (#406) (2026-12-22): the motions are in
   `npcs.json`, not played; the story's EmotionData expressions aren't mapped onto the live face rig.

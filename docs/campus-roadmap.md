@@ -18,6 +18,7 @@ status in the same change that moves it. **(ask)**: needs the user's go-ahead fi
 | M9 | Driving | scoped **(ask: a vehicle from outside the game)** | #411 |
 | M10 | Minigames from the story: brewing tea, fishing, carrying boxes, rafting, where the story has them | idea **(ask: each game's rules)** | #416 |
 | M11 | The rhythm game on a stage, the live behind the notes (flagship) | idea **(ask)**; charts to decode first | #417 |
+| M13 | Scenes in place with the story's own cameras: roaming blends into the scene's shot, no jump to the reader | idea | #420 |
 | M12 | A Unity version, after browser v1 (the browser stays the shared-link version) | next (user, 2026-12-22) | #419 |
 
 ## M1: v1
@@ -110,3 +111,15 @@ own scripts load as missing scripts (faces and blink, helper bones, the lighting
 they're ported to C# from the browser's ports. Where Unity helps most: M6 (NavMesh), M9 (vehicles), M10 and M11 (input
 and physics), and the game's own shading and cloth. Renders from a Claude session need the user to warm the Metal
 cache once from Terminal.app. The browser stays the version a shared link opens.
+
+## M13: scenes in place with the story's cameras (#420)
+
+Asked 2026-12-22: "Read this scene" is a jump out of the game; instead roaming should blend into the story's own shot.
+Every story turn's `stateBefore` holds the story camera (`camera.position`, `rotation`, `fov`, e.g. fov 10 at
+(−3.45, 0.3, −5.6) in 105-ep12-part9) and each character's `position` and `rotation` in the same space (the story stage's,
+with the set placed by its prop_show). So a talk: the two of you placed as the scene has you relative to each other,
+about her campus spot (one rigid transform taking her story position and facing to her spot), the follow camera blended
+over about a second into the turn's story camera through that transform, the scene's turns played with its camera cuts
+(and motions and expressions, M5), then back to the follow camera. Quest scenes (M8) play the same way. To check: the
+story's long lenses see past the members into whatever stands behind them on the campus (the story set had a wall or a
+backdrop there), and objects between camera and members that the set didn't have.
