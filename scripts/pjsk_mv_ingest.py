@@ -46,7 +46,7 @@ VGMSTREAM = MAIN / ".inspect-tmp" / "tools" / "vgmstream-wasm" / "vgmstream-cli.
 SUPPORT = Path.home() / "Library" / "Application Support" / "hasu-web-reader"
 LOGS = Path.home() / "Library" / "Logs" / "hasu-web-reader"
 TABLES = ["musics", "musicVocals", "musicTags", "musicDanceMembers", "gameCharacters", "gameCharacterUnits",
-          "outsideCharacters", "unitProfiles"]
+          "outsideCharacters", "unitProfiles", "another3dmvCutIns"]
 PY = [sys.executable, "-I"]
 
 log_file = None
@@ -217,6 +217,8 @@ def main() -> None:
         for mv in ids:
             # (--recheck-jp: an MV EN has released gets EN's bundles for everything it had from JP)
             run(PY + ["scripts/pjsk_fetch.py", "--out", str(BUNDLES.parent), "--no-deps", "--recheck-jp", "get", *bundle_list(mv)], f"{mv}: bundles")
+            # its cut-ins' timeline (pjsk_mv_package.py's cut_ins), which most MVs don't have (a 403 there is the usual answer)
+            run(PY + ["scripts/pjsk_fetch.py", "--out", str(BUNDLES.parent), "--no-deps", "get", f"live_pv/timeline/{mv}/cutin"], f"{mv}: cut-in timeline, if any")
         # --force: a re-issued MV's export is redone even where its old one looks complete
         ok = run(PY + ["scripts/pjsk_mv_export.py", "--bundles", str(BUNDLES), "--out", str(EXPORT), "--unity", str(UNITY),
                        "--project", str(PROJECT), "--vgmstream", str(VGMSTREAM), "--force", *ids], "Unity bake and export")

@@ -5,7 +5,8 @@ layout under pjsk/mv/<id>/, written to the main checkout's public/assets/ (the s
   mv.json             format "pjsk-mv/1": the MV's positions, its dancers' tracks (motion and face clips per Character
                       track, with start, clipIn, timeScale, duration and extrapolation), each clip's frames and fps, the
                       camera's schedule and clips, the vocals, cut-ins, and the spans each position's dancer is hidden
-                      (`meshOff`, the CharacterMeshOffTracks; --mesh-off-only rewrites just that)
+                      (`meshOff`, the CharacterMeshOffTracks; --mesh-off-only rewrites just that), and when the MV's cut-ins
+                      play (`cutins`, from its cut-in timeline in --bundles; --cutins-only rewrites just that)
   motion/<clip>.bin   30 fps; per frame 21 float32 (bodyPosition xyz per unit of humanScale, bodyRotation xyzw, Position
                       pos xyz + rot xyzw, PositionOffset pos xyz + rot xyzw), all frames, then 95 int16 muscles × 1/8192
                       (HumanTrait order) for all frames. Unity axes.
@@ -182,6 +183,58 @@ def sub_target(data: dict) -> list[int]:
 MESH_OFF_TRACK = re.compile(r"^Character(\d+)_MeshOff$")
 
 
+DEFAULT_BUNDLES = DEFAULT_MASTER.parent / "bundles"
+
+
+def cut_ins(mv: int, bundles: Path, export: Path, master: Path) -> list[dict]:
+    """mv.json `cutins`: when the MV's cut-ins play (the game's another 3D MV cut-ins: a short scene of one character, its
+    own small MV, shown instead of the MV while it plays, for a player who owns the card that unlocks it). The parent's
+    `live_pv/timeline/<mv>/cutin` bundle (34 MVs on 2026-12-21; none for the others) holds a CutInTrack whose CutInClips
+    (Sekai.Core.Live, 7.2.0 dump.cs) give each cut-in's `cutinIndex`, the window it plays in, and its entry and exit
+    transitions (a colour faded to over `in` seconds and from over `out`). Cut-in n is the MV 100000 + mv × 10 + n
+    (200000 + … for Henceforth's, 2048xx), matched by the master's another3dmvCutIns (musicId, cutInNo = n + 1, cardId).
+    Each entry: index, mv (the cut-in's id), start, duration (song seconds), character (the cut-in dancer's game character,
+    from its position's gameCharacterUnits id), card (the unlocking card, or null), entry and exit as
+    [r, g, b, a, in, out]."""
+    path = bundles / f"live_pv/timeline/{mv:04d}/cutin"
+    if not path.exists():
+        return []
+    import UnityPy  # noqa: PLC0415 (only for the MVs with cut-ins)
+
+    UnityPy.config.FALLBACK_UNITY_VERSION = "2022.3.52f1"
+    env = UnityPy.load(str(path))
+    objs = {o.path_id: o for o in env.objects}
+
+    def script(tt: dict) -> str:
+        o = objs.get(tt.get("m_Script", {}).get("m_PathID"))
+        return o.read_typetree().get("m_ClassName", "") if o is not None else ""
+
+    load = lambda name: json.loads((master / f"{name}.json").read_text(encoding="utf-8"))
+    units = {u["id"]: u["gameCharacterId"] for u in load("gameCharacterUnits")}
+    cards = {r["cutInNo"]: r["cardId"] for r in (load("another3dmvCutIns") if (master / "another3dmvCutIns.json").exists() else [])
+             if r["musicId"] == mv}
+    out = []
+    for o in env.objects:
+        if o.type.name != "MonoBehaviour":
+            continue
+        tt = o.read_typetree()
+        if script(tt) != "CutInTrack" or tt.get("m_Muted"):
+            continue
+        for c in tt.get("m_Clips", []):
+            a = objs[c["m_Asset"]["m_PathID"]].read_typetree()
+            n = a["cutinIndex"]
+            child = next((base + mv * 10 + n for base in (100000, 200000) if (export / str(base + mv * 10 + n) / "mv.json").exists()), None)
+            if child is None:
+                raise ValueError(f"{mv}: cut-in {n} has no exported MV ({100000 + mv * 10 + n} or {200000 + mv * 10 + n})")
+            cm = json.loads((export / str(child) / "mv.json").read_text())
+            ci = cm["musicVideoData"]["characterInfos"]
+            col = lambda k: [round(a[f"{k}TransitionColor"][x], 4) for x in "rgba"] + [round(a[f"{k}TransitionInDuration"], 4), round(a[f"{k}TransitionOutDuration"], 4)]
+            out.append({"index": n, "mv": child, "start": round(c["m_Start"], 4), "duration": round(c["m_Duration"], 4),
+                        "character": units.get(ci[0]["id"]) if ci else None, "card": cards.get(n + 1),
+                        "entry": col("entry"), "exit": col("exit")})
+    return sorted(out, key=lambda x: x["start"])
+
+
 def mesh_off(m: dict) -> dict[str, list[list[float]]]:
     """mv.json `meshOff`: per position, the [start, end] spans its dancer isn't drawn. The game binds a
     CharacterMeshOffTrack by its name (`Character{n}` + "_MeshOff", string literals of the 7.2.0 client) and hides the
@@ -198,7 +251,7 @@ def mesh_off(m: dict) -> dict[str, list[list[float]]]:
     return out
 
 
-def package(src: Path, dest: Path, vocals: Vocals) -> dict:
+def package(src: Path, dest: Path, vocals: Vocals, bundles: Path = DEFAULT_BUNDLES, master: Path = DEFAULT_MASTER) -> dict:
     m = json.loads((src / "mv.json").read_text())
     if not m.get("complete"):
         raise ValueError("export not complete")
@@ -295,6 +348,7 @@ def package(src: Path, dest: Path, vocals: Vocals) -> dict:
                       for ci in data["characterInfos"]],
         "tracks": tracks,
         "meshOff": mesh_off(m),
+        "cutins": cut_ins(m["id"], bundles, src.parent, master),
         "camera": {"track": cam_track, "subTrack": sub_track, "clips": cameras, "subTarget": sub_target(data)},
         "motions": motions,
         "faces": faces,
@@ -315,14 +369,24 @@ def main() -> None:
     ap.add_argument("--master", type=Path, default=DEFAULT_MASTER)
     ap.add_argument("--vocals-only", action="store_true", help="rewrite only the vocals of the packaged mv.json files")
     ap.add_argument("--mesh-off-only", action="store_true", help="rewrite only meshOff of the packaged mv.json files (from --export)")
+    ap.add_argument("--cutins-only", action="store_true", help="rewrite only cutins of the packaged mv.json files (from --bundles and --export)")
+    ap.add_argument("--bundles", type=Path, default=DEFAULT_BUNDLES, help="pjsk_fetch.py's bundles (the cut-in timelines)")
     a = ap.parse_args()
     if not a.vocals_only and not a.export:
         ap.error("--export is needed unless --vocals-only")
-    ids = sorted(p.parent.name for p in (a.out if a.vocals_only or a.mesh_off_only else a.export).glob("*/mv.json")) if a.all else a.ids
+    ids = sorted(p.parent.name for p in (a.out if a.vocals_only or a.mesh_off_only or a.cutins_only else a.export).glob("*/mv.json")) if a.all else a.ids
     vocals = Vocals(a.master)
     failed = []
     for n, mv in enumerate(ids, 1):
         try:
+            if a.cutins_only:
+                f = a.out / mv / "mv.json"
+                out = json.loads(f.read_text(encoding="utf-8"))
+                out["cutins"] = cut_ins(out["id"], a.bundles, a.export, a.master)
+                f.write_text(json.dumps(out, ensure_ascii=False, separators=(",", ":")))
+                if out["cutins"]:
+                    print(f"[{mv}] {n}/{len(ids)} cutins: {len(out['cutins'])}", flush=True)
+                continue
             if a.mesh_off_only:
                 f = a.out / mv / "mv.json"
                 out = json.loads(f.read_text(encoding="utf-8"))
@@ -337,7 +401,7 @@ def main() -> None:
                 f.write_text(json.dumps(out, ensure_ascii=False, separators=(",", ":")))
                 print(f"[{mv}] {n}/{len(ids)} vocals", flush=True)
                 continue
-            package(a.export / mv, a.out / mv, vocals)
+            package(a.export / mv, a.out / mv, vocals, a.bundles, a.master)
             print(f"[{mv}] {n}/{len(ids)} packaged", flush=True)
         except Exception as e:
             print(f"[{mv}] {n}/{len(ids)} failed: {e}", flush=True)
