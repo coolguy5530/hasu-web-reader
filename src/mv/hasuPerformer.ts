@@ -22,6 +22,7 @@ import { FaceRig, type FaceJson } from "../live/face";
 import type { AvatarJson } from "../live/humanoid";
 import { createFaceBonesCopier, recordedPairs, type FaceBonePairs } from "../engine/faceBonesCopier";
 import { createSubBoneController } from "../engine/subBoneController";
+import { hasDeferredMip0, isLoGlbUrl, loGlbUrls, noLoGlb, NoMip0, upgradable, upgradeDeferredMip0, type UpgradableGltf } from "../engine/deferredMip0";
 import {
   createCostumeCloth, fetchCostumeClothJson, tagGltfOrigNames,
   type CostumeCloth, type CostumeClothJson, type ExternalCapsuleCollider,
@@ -408,7 +409,44 @@ export function performerPreviewModel(p: HasuPerformer, costume: string): Previe
   };
 }
 
+/**
+ * Costumes loaded from a lo GLB (deferredMip0.ts), waiting for their textures' top levels: put back one after another
+ * once no costume is loading (as the live viewer's costumeKit does), so the upgrades don't hold up the other dancers'
+ * first, smaller downloads.
+ */
+const topMips: { gltf: UpgradableGltf; url: string; alive: () => boolean; signal: AbortSignal; tries?: number }[] = [];
+let costumesLoading = 0;
+let draining = false;
+async function drainTopMips() {
+  if (draining) return;
+  draining = true;
+  try {
+    while (topMips.length && costumesLoading === 0) {
+      const next = topMips.shift()!;
+      if (!next.alive()) continue;
+      try {
+        await upgradeDeferredMip0(next.gltf, next.url, { alive: next.alive, signal: next.signal });
+      } catch (e) {
+        // (logged there) a dropped connection: once more at the back, twice at most; a missing file keeps the lo levels
+        if (!next.signal.aborted && !(e instanceof NoMip0) && (next.tries ?? 0) < 2) topMips.push({ ...next, tries: (next.tries ?? 0) + 1 });
+      }
+    }
+  } finally {
+    draining = false;
+  }
+}
+
 export async function loadHasuPerformer(costume: string): Promise<HasuPerformer> {
+  costumesLoading++;
+  try {
+    return await loadPerformer(costume);
+  } finally {
+    costumesLoading--;
+    void drainTopMips();
+  }
+}
+
+async function loadPerformer(costume: string): Promise<HasuPerformer> {
   const dir = `/assets/3d/costume/${costume}`;
   // the cloth: null when the costume has none (404); any other failure is tried once more, then she dances without
   const clothUrl = assetUrl(`/assets/live/cloth/${costume}_cloth.json`);
@@ -422,13 +460,20 @@ export async function loadHasuPerformer(costume: string): Promise<HasuPerformer>
         return null;
       }),
   ]);
-  const urls = [...(astcSupported() ? [`${dir}/${costume}_astc.glb`] : []), `${dir}/${costume}.glb`];
+  // a lo GLB first where there is one (#257, #279: half-size textures, or 256 px on a slow connection, deferredMip0.ts's
+  // loGlbUrls, the live viewer's and the reader's choice), its top levels put back after (drainTopMips); then the full
+  // ASTC GLB, then the PNG one. The same URLs on the front page's preview and in the player, so its kept copies serve both.
+  const astcUrl = assetUrl(`${dir}/${costume}_astc.glb`);
+  const urls = [...(astcSupported() ? [...loGlbUrls(astcUrl), astcUrl] : []), assetUrl(`${dir}/${costume}.glb`)];
   let gltf = null;
+  let from = "";
   for (const url of urls) {
     try {
-      gltf = await loader.loadAsync(assetUrl(url));
+      gltf = await loader.loadAsync(url);
+      from = url;
       break;
     } catch (e) {
+      if (isLoGlbUrl(url)) noLoGlb(url);
       if (url === urls[urls.length - 1]) throw e;
     }
   }
@@ -464,5 +509,18 @@ export async function loadHasuPerformer(costume: string): Promise<HasuPerformer>
     for (const mat of materialsOf(m)) texturesOf(mat, assets.textures);
   });
   for (const c of cutouts) for (const mat of c.src) texturesOf(mat, assets.textures);
-  return finishPerformer(costume, model, avatar, faceJson, clothJson, cutouts, assets);
+  const performer = finishPerformer(costume, model, avatar, faceJson, clothJson, cutouts, assets);
+  if (hasDeferredMip0(gltf!)) {
+    // the top levels once no costume is loading; dropped if she's freed first (and stopped mid-download)
+    const ac = new AbortController();
+    let gone = false;
+    const dispose = performer.dispose;
+    performer.dispose = () => {
+      gone = true;
+      ac.abort();
+      dispose();
+    };
+    topMips.push({ gltf: upgradable(gltf!), url: from, alive: () => !gone, signal: ac.signal });
+  }
+  return performer;
 }

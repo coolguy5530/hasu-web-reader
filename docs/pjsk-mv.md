@@ -249,7 +249,12 @@ costume … cache it for when the user goes into the video"). `SekaiCostumePicke
 (one WebGL context for the page's life) and builds each costume with the player's `loadHasuPerformer`, so the files are
 the player's own versioned URLs: the front page keeps copies of them (`assetCache.ts`, `installRemoteAssets(true)`), and
 the MV page reads them from there. Checked 2026-12-21 against a local stand-in for the bucket (`.inspect-tmp/sekai-musicselect/cachecheck2.mjs`):
-after a swap on the tab, the MV page fetched only the other four dancers' costumes, not the one looked at. The picker's
+after a swap on the tab, the MV page fetched only the other four dancers' costumes, not the one looked at. Both the tab
+and the player load a costume's lo GLB first (`loadHasuPerformer`, 2026-12-21, the user: "load the lower res model first
+on slow phones"): `deferredMip0.ts`'s `loGlbUrls`, as the live viewer and the reader do, so the half-size textures
+(`_astc_lo.glb`, then `_astc_mip0.glb`) or, on a slow connection, 256 px ones (`_astc_lo256.glb`, then `_astc_top256.glb`)
+show first and the full textures are put back once no costume is loading. Checked with Chrome throttled to 8 Mbps: the
+picker loaded `lo256` then `top256`, and the MV page took both from the kept copies. The picker's
 module (three.js, the costume code) loads on the first hover or tap; the cast row itself uses only `castLetters.ts`,
 `costumeCatalog.ts` and `cast.ts`. Picking the chosen jacket again plays it, as
 in the game; on screens under 1024 px the panel opens as a sheet. Left out: levels, clear marks and the 3D / 2D labels
