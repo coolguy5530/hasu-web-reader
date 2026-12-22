@@ -2,6 +2,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { LayoutGrid, List, Play, Search, X } from "lucide-react";
 import { fold } from "../gacha/listState";
 import { fmtClock } from "../live/format";
+import type { MvVocal } from "../mv/format";
+import type { MvIndex, MvRow } from "../mv/MvList";
+import { vocalSingers, vocalTypeLabel } from "../mv/pjskNames";
+import { useWide } from "./HomeNav";
 import { assetUrl } from "../remoteAssets";
 import { useData } from "./useData";
 
@@ -15,28 +19,9 @@ import { useData } from "./useData";
  * it, as in the game. The game's sort (default, release date, title) and its jacket / list switch are kept; the list is
  * the tab's earlier one, with each MV's own dancers.
  *
- * The songs are the MV player's (live.html?mv=<id>), from pjsk/mv/index.json (scripts/build_pjsk_mv_index.py, format /3)
+ * The songs are the MV player's (live.html?mv=<id>), from pjsk/mv/index.json (scripts/build_pjsk_mv_index.py, format /3: the release date sorts Newest, the creators show in the panel)
  * with the site's copy as the fallback. The unit, member and song stay in the link (?unit=&chr=&song=).
  */
-
-/**
- * [id, Japanese name, English title or null when the same, seconds, dancers as [character, unit], units, and from
- * format /3: published (YYYY-MM-DD), lyricist, composer, arranger]
- */
-type MvRow = [number, string, string | null, number, [number, number][], number[], (string | null)?, (string | null)?, (string | null)?, (string | null)?];
-interface MvIndex {
-  /** [key, name, colour or null], the game's unit order, then "other" */
-  units: [string, string, string | null][];
-  /** character id → [English name, own unit] */
-  characters: Record<string, [string, number]>;
-  mvs: MvRow[];
-}
-interface Vocal {
-  type: string;
-  assetbundleName: string;
-  singers?: string[];
-  caption?: string | null;
-}
 
 const BASE = import.meta.env.BASE_URL;
 const MV_INDEX_URL = assetUrl("/assets/pjsk/mv/index.json");
@@ -82,18 +67,8 @@ function stored<T extends string>(key: string, allowed: readonly T[], fallback: 
   }
 }
 
-/** Whether the screen is wide enough for the song panel beside the grid (Tailwind's lg) */
-function useWide(): boolean {
-  const q = "(min-width: 1024px)";
-  const [wide, setWide] = useState(() => matchMedia(q).matches);
-  useEffect(() => {
-    const m = matchMedia(q);
-    const on = () => setWide(m.matches);
-    m.addEventListener("change", on);
-    return () => m.removeEventListener("change", on);
-  }, []);
-  return wide;
-}
+/** Wide enough for the song panel beside the grid (Tailwind's lg) */
+const PANEL_WIDE = "(min-width: 1024px)";
 
 /** "kz", or "Lyrics: a · Music: b · Arrangement: c" when they differ */
 function creators(row: MvRow): string | null {
@@ -104,8 +79,6 @@ function creators(row: MvRow): string | null {
   if (new Set(all).size === 1) return all[0]!;
   return [lyrics && `Lyrics: ${lyrics}`, music && `Music: ${music}`, arrangement && `Arrangement: ${arrangement}`].filter(Boolean).join(" · ");
 }
-
-const fmtDay = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 
 const focusRing = "focus-visible:outline focus-visible:outline-2 focus-visible:outline-action";
 /** The tab rail's panel: the game's bg_tab_playlist, slate #58587e at half opacity */
@@ -120,12 +93,20 @@ export function SekaiMvs({ linkClass }: { linkClass: string }) {
   // the bucket's list, which the daily MV ingest (scripts/pjsk_mv_ingest.py) updates without a deploy
   const index = useData<MvIndex>("pjsk_mv_index.json", true, MV_INDEX_URL);
   const data = index === "failed" || index === null ? null : index;
-  const wide = useWide();
+  const wide = useWide(PANEL_WIDE);
   const [query, setQuery] = useState("");
   const [params, setParamsState] = useState(readParams);
   const [view, setViewState] = useState(() => stored(VIEW_KEY, ["grid", "list"] as const, "grid"));
   const [sort, setSortState] = useState<Sort>(() => stored(SORT_KEY, Object.keys(SORTS) as Sort[], "default"));
   const [sheet, setSheet] = useState(false);
+  /** the vocal picked in the song panel, by song (the default until one is picked) */
+  const [vocals, setVocals] = useState<Record<number, string>>({});
+  const pickVocal = useCallback((id: number, ab: string | null) => setVocals((v) => {
+    const next = { ...v };
+    if (ab) next[id] = ab;
+    else delete next[id];
+    return next;
+  }), []);
   const closeSheet = useCallback(() => setSheet(false), []);
   const setParams = (v: Partial<typeof params>) => {
     setParamsState((p) => ({ ...p, ...v }));
@@ -186,10 +167,19 @@ export function SekaiMvs({ linkClass }: { linkClass: string }) {
   useEffect(() => {
     if (wide) setSheet(false);
   }, [wide]);
+  // the page behind the sheet holds still
+  useEffect(() => {
+    if (!sheet) return;
+    const was = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = was;
+    };
+  }, [sheet]);
 
   const pick = (row: MvRow) => {
     if (selected?.[0] === row[0] && (wide || sheet)) {
-      location.href = playHref(row[0]);
+      location.href = playHref(row[0], vocals[row[0]]);
       return;
     }
     setParams({ song: row[0] });
@@ -293,7 +283,7 @@ export function SekaiMvs({ linkClass }: { linkClass: string }) {
         </div>
         {data && wide && view === "grid" && (
           <aside className="w-[300px] shrink-0" aria-label="Chosen song">
-            <div className="sticky top-4">{selected && <SongPanel key={selected[0]} data={data} row={selected} />}</div>
+            <div className="sticky top-[72px]">{selected && <SongPanel key={selected[0]} data={data} row={selected} vocal={vocals[selected[0]] ?? null} onVocal={pickVocal} />}</div>
           </aside>
         )}
       </div>
@@ -304,10 +294,10 @@ export function SekaiMvs({ linkClass }: { linkClass: string }) {
             role="dialog"
             aria-modal="true"
             aria-label={selected[2] ?? selected[1]}
-            className="relative max-h-[92dvh] w-full max-w-md overflow-y-auto rounded-t-2xl sm:rounded-2xl"
+            className="relative max-h-[92dvh] w-full max-w-md overflow-y-auto overscroll-contain rounded-t-2xl sm:rounded-2xl"
             onClick={(e) => e.stopPropagation()}
           >
-            <SongPanel key={selected[0]} data={data} row={selected} onClose={closeSheet} />
+            <SongPanel key={selected[0]} data={data} row={selected} vocal={vocals[selected[0]] ?? null} onVocal={pickVocal} onClose={closeSheet} />
           </div>
         </div>
       )}
@@ -337,7 +327,7 @@ function UnitTabs({ data, tabs, unitIdx, onPick, vertical = false }: {
       aria-label="Unit"
       className={
         vertical
-          ? `hidden h-fit shrink-0 flex-col items-center gap-1.5 rounded-full px-1.5 py-3 md:flex md:sticky md:top-4 ${RAIL}`
+          ? `hidden h-fit shrink-0 flex-col items-center gap-1.5 rounded-full px-1.5 py-3 md:flex md:sticky md:top-[72px] ${RAIL}`
           : `-mx-5 mb-2 flex gap-1 overflow-x-auto px-5 py-1 md:hidden [scrollbar-width:none]`
       }
     >
@@ -389,18 +379,22 @@ function JacketCell({ row, chosen, onPick }: { row: MvRow; chosen: boolean; onPi
  * The chosen song, where the game has its phone: the jacket over a blur of itself (UIPartsBlurMusicJacket at 30%),
  * title, creators, the MV's dancers, its vocal versions (the MV's mv.json) and Play.
  */
-function SongPanel({ data, row, onClose }: { data: MvIndex; row: MvRow; onClose?: () => void }) {
+function SongPanel({ data, row, vocal: picked, onVocal, onClose }: {
+  data: MvIndex;
+  row: MvRow;
+  /** the vocal picked (null: the MV's default, its SEKAI version as the player picks) */
+  vocal: string | null;
+  onVocal: (id: number, ab: string | null) => void;
+  onClose?: () => void;
+}) {
   const [id, name, title, seconds, dancers] = row;
-  const [vocals, setVocals] = useState<Vocal[] | null>(null);
-  const [vocal, setVocal] = useState<string | null>(null);
+  const [vocals, setVocals] = useState<MvVocal[] | null>(null);
   useEffect(() => {
     let live = true;
     fetch(assetUrl(`/assets/pjsk/mv/${String(id).padStart(4, "0")}/mv.json`))
       .then((r) => (r.ok ? r.json() : null))
-      .then((m: { vocals?: Vocal[] } | null) => {
-        if (!live || !m?.vocals?.length) return;
-        setVocals(m.vocals);
-        setVocal((m.vocals.find((v) => v.type === "sekai") ?? m.vocals[0]).assetbundleName);
+      .then((m: { vocals?: MvVocal[] } | null) => {
+        if (live && m?.vocals?.length) setVocals(m.vocals);
       })
       .catch(() => {});
     return () => {
@@ -418,6 +412,8 @@ function SongPanel({ data, row, onClose }: { data: MvIndex; row: MvRow; onClose?
     return () => window.removeEventListener("keydown", key);
   }, [onClose]);
   const defaultVocal = vocals ? (vocals.find((v) => v.type === "sekai") ?? vocals[0]).assetbundleName : null;
+  const vocal = picked ?? defaultVocal;
+  const setVocal = (ab: string) => onVocal(id, ab === defaultVocal ? null : ab);
   return (
     <div className="relative isolate overflow-hidden rounded-2xl border border-line bg-surface">
       <img src={jacket(id)} alt="" aria-hidden className="absolute inset-0 -z-10 h-full w-full scale-125 object-cover opacity-30 blur-2xl" />
@@ -433,7 +429,6 @@ function SongPanel({ data, row, onClose }: { data: MvIndex; row: MvRow; onClose?
         {by && <p className="mt-1 text-center text-xs text-muted">{by}</p>}
         <p className="mt-1 text-center text-xs tabular-nums text-muted">
           {fmtClock(seconds, seconds)}
-          {row[6] ? ` · added ${fmtDay(row[6])}` : ""}
         </p>
         <div role="img" aria-label={`Dancers: ${dancers.map(([c]) => data.characters[c]?.[0]).join(", ")}`} className="mt-3 flex flex-wrap justify-center gap-1">
           {dancers.map(([c, u], k) => (
@@ -461,15 +456,15 @@ function SongPanel({ data, row, onClose }: { data: MvIndex; row: MvRow; onClose?
                   }`}
                 >
                   <input type="radio" name={`vocal-${id}`} value={v.assetbundleName} checked={vocal === v.assetbundleName} onChange={() => setVocal(v.assetbundleName)} className="sr-only" />
-                  <span className="shrink-0">{v.caption ?? v.type}</span>
-                  {v.singers?.length ? <span className="min-w-0 truncate text-xs text-muted">{v.singers.join(", ")}</span> : null}
+                  <span className="shrink-0">{v.caption ?? vocalTypeLabel(v.type)}</span>
+                  <span className="min-w-0 truncate text-xs text-muted">{v.singers?.length ? v.singers.join(", ") : vocalSingers(v.characters)}</span>
                 </label>
               ))}
             </div>
           </fieldset>
         )}
         <a
-          href={playHref(id, vocal !== defaultVocal ? vocal : null)}
+          href={playHref(id, picked)}
           className={`${onClose ? "sticky bottom-3" : ""} mt-5 flex h-12 items-center justify-center gap-2 rounded-full bg-action-gradient text-[15px] font-semibold text-white shadow-md shadow-black/30 hover:brightness-110 active:brightness-90 ${focusRing}`}
         >
           <Play size={18} fill="currentColor" aria-hidden />

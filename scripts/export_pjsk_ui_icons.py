@@ -43,10 +43,13 @@ def main() -> None:
     args = ap.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
     written: set[str] = set()
+    atlas_candidates: list[Path] = []  # the files naming the unit tab sprites, for atlas_sprites
     for f in sorted(args.data.iterdir()):
         if not f.is_file():
             continue
         blob = f.read_bytes()
+        if b"icon_tab_unit_ln_on" in blob:
+            atlas_candidates.append(f)
         if b"chr_ts_" not in blob and b"icon_unit_square_" not in blob:
             continue
         # by path: a sprite's texture can sit in a sibling file, which UnityPy finds next to it
@@ -62,7 +65,7 @@ def main() -> None:
                 continue
             sprite.image.save(args.out / f"{name}.webp", "WEBP", quality=90, method=6)
             written.add(name)
-    written |= atlas_sprites(args.data, args.out)
+    written |= atlas_sprites(args.data, atlas_candidates, args.out)
     missing = [f"chr_ts_{i}_g2" for i in range(1, 27)] + [f"unit_{u}" for u in UNITS.values()]
     missing += [f"tab_{u}_{s}" for u in UNITS.values() for s in ("on", "off")] + ["jacket_empty"]
     missing = [n for n in missing if n not in written]
@@ -75,12 +78,10 @@ TAB_UNITS = {"ln": "light_sound", "mj": "idol", "vb": "street", "ws": "theme_par
 ATLAS_WANTED = re.compile(r"icon_tab_unit_(ln|mj|vb|ws|25|vs)_(on|off)|jacket_empty_s")
 
 
-def atlas_sprites(data: Path, out: Path) -> set[str]:
-    """The CommonAtlas sprites (ATLAS_WANTED), cut from the atlas texture by the SpriteAtlas's render data."""
-    from PIL import Image  # noqa: PLC0415
-    for f in sorted(data.iterdir()):
-        if not f.is_file() or b"icon_tab_unit_ln_on" not in f.read_bytes():
-            continue
+def atlas_sprites(data: Path, candidates: list[Path], out: Path) -> set[str]:
+    """The CommonAtlas sprites (ATLAS_WANTED), cut from the atlas texture by the SpriteAtlas's render data; `candidates`
+    are the files that name them (main's scan), one of which is the atlas."""
+    for f in candidates:
         first = UnityPy.load(str(f))
         if any(o.type.name == "SpriteAtlas" and o.read().m_Name == "CommonAtlas" for o in first.objects):
             break

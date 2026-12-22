@@ -238,8 +238,10 @@ MonoBehaviours read with IL2CPP type trees: the Link! Like! UI tooling's `gen.py
 The tab keeps the game's parts that mean something for MVs: the unit rail (the game's tab icons, `tab_<unit>_<on|off>`),
 a grid of jackets with the white frame, the sort (default, newest by `publishedAt`, title) and the jacket / list switch
 (the list is the tab's earlier one, with each MV's dancers). The phone's place is a panel with the jacket over its blur,
-the titles, creators (the musics master's lyricist, composer, arranger), length and date, the MV's own dancers, its vocal
-versions (from its `mv.json`; one picked is passed as `&vocal=`) and Play. Picking the chosen jacket again plays it, as
+the titles, creators (the musics master's lyricist, composer, arranger), length, the MV's own dancers, its vocal
+versions (from its `mv.json`; one picked is passed as `&vocal=`, from Play or the chosen jacket) and Play. No date is shown:
+`publishedAt` runs ahead of today for scheduled songs and is 2019-06-10, before the game's launch, for 17 launch songs
+(2026-12-21), though the Newest sort still goes by it, as the game's release-date sort does. Picking the chosen jacket again plays it, as
 in the game; on screens under 1024 px the panel opens as a sheet. Left out: levels, clear marks and the 3D / 2D labels
 (every MV here is 3D), and the game's light page (the site's own theme stays). Titles show under the jackets (the game's
 grid has none; English titles help find a song).

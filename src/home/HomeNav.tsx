@@ -70,14 +70,15 @@ export const hasTabButton = (t: HomeTab, wide: boolean) => (wide ? HOME_TABS : B
 
 /** The wide layout (Tailwind's `md`): tabs in the header, rather than the phone's bar at the foot. */
 const WIDE = "(min-width: 768px)";
-export function useWide(): boolean {
-  const [wide, setWide] = useState(() => matchMedia(WIDE).matches);
+export function useWide(query = WIDE): boolean {
+  const [wide, setWide] = useState(() => matchMedia(query).matches);
   useEffect(() => {
-    const mq = matchMedia(WIDE);
+    const mq = matchMedia(query);
     const on = () => setWide(mq.matches);
+    on();
     mq.addEventListener("change", on);
     return () => mq.removeEventListener("change", on);
-  }, []);
+  }, [query]);
   return wide;
 }
 
