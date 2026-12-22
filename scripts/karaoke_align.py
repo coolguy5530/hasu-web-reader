@@ -68,6 +68,14 @@ VOCAL_SILENCE_BOOST = 8.0
 SONG_FIXES: dict[tuple[str, int, int], dict[str, Any]] = {
     # The music, vocals and lip/ stop at 801.0 s, in verse 2's キレイな情熱が好きだよと; it's sung again in full at 3341 s.
     ("fes-20251031", 502, 661): {"lines": range(0, 26)},
+    # The 103期 performances (2026-12-22; in the setlist since #393): the transcription hears "…believers, I believe"
+    # 4.4 s after つながろう's onset and the "la"s from 401.1, 2135.8 and 3010.0 s.
+    ("fes-20240328", 502, 120): {"windows": {55: (395.8, 401.0)}},
+    ("fes-20240229", 502, 1854): {"windows": {55: (2130.3, 2135.5)}},
+    ("fes-20231030", 502, 2724): {"windows": {55: (3004.4, 3009.0)}},
+    # The second 僕は僕を信じたい is sung through by 845.0 s ("shinjitai" from 842.6 s, the stem 7-12 dB down after it);
+    # its い was thrown to 850.6 s, after six seconds of backing.
+    ("fes-20240328", 503, 685): {"windows": {40: (840.9, 845.2)}},
     ("fes-20240429", 502, 2979): {"windows": {55: (3254.3, 3259.9)}},
     ("fes-20250126-2", 502, 1859): {"windows": {55: (2145.5, 2151.0)}},
     ("fes-20250330", 502, 2218): {"windows": {55: (2493.7, 2499.2)}},

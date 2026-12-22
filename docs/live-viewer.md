@@ -698,7 +698,9 @@ MC `subs.json`) holds its songs' lines, each mora with a start and length on the
   stem, `lip/` and the aligner model's own greedy transcription of the stem): which wiki lines a performance sings, and
   windows that hold a line where it's sung. Dream Believers and KEY of Like! end on about 25 s of "la la la… na na na"
   the wiki doesn't list, so their last lines are pinned before it ("Dream Believers I believe!" comes right after the
-  last chorus line in all seven performances, not 27 s later); 竜胆祭's first Dream Believers (fes-20251031, 661 s)
+  last chorus line in all ten performances, not 27 s later; the 103期 three, timed 2026-12-22 once #393 put them in
+  the setlist, as in the others); 103期3月度's On your mark sings its second 僕は僕を信じたい through by 845.0 s, where
+  the aligner had thrown the last い 6 s later; 竜胆祭's first Dream Believers (fes-20251031, 661 s)
   stops at 801 s in verse 2 (the music, vocals and `lip/` all end; it's sung again in full at 3341 s). Lines the
   wiki leaves out go in too (`insert`): Fanfare!!!'s spoken skit in fes-20241028 (824–848 s), seven lines as ZuraMaru
   transcribes them (below), which the aligner's transcription of the live also hears. Natsumeki Pain's three
@@ -728,8 +730,9 @@ MC `subs.json`) holds its songs' lines, each mora with a start and length on the
   else's line, every mouth around 0.2 in a group song). Only where the video's lineup is the performance's: the 104th
   Natsumeki Pain's parts went to other members in the 105th version (fes-20250829), so that video gives only timing.
   The videos were picked per performance by lineup (2026-12-18; Icy added 2026-12-19, which ZuraMaru titles "Icy", not
-  the wiki's "Aishii"; the others were searched again by their Japanese titles then, with no more found): 71 performances of 59 songs in 18 lives use one; the rest of the 91 have none whose lineup is
-  theirs (the 2023 lives' songs ZuraMaru only has as 104th versions, KNOT, Identity, Do! Do! Do! and others; Yup! Yup!
+  the wiki's "Aishii"; the others were searched again by their Japanese titles then, with no more found): 71 performances of 59 songs in 18 lives use one; the rest of the 97 (91, and since 2026-12-22 the 103期's three Dream
+  Believers and three On your mark) have none whose lineup is theirs (the 2023 lives' songs ZuraMaru only has as 104th
+  versions, Dream Believers, On your mark, KNOT, Identity, Do! Do! Do! and others; Yup! Yup!
   Yup! and Legato have no video; Runway is a solo). Icy's B.G.P. version (fes-20260330) speaks a different dialogue
   from the original's, the only one the wiki has; its seven lines are ZuraMaru's (`SONG_FIXES`). Since 2026-12-19
   `yt-dlp` downloads the videos (with the keychain's certificates, `SSL_CERT_FILE`, for the session's proxy) and
