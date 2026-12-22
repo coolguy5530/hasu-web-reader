@@ -9,9 +9,35 @@ const ROOT = fileURLToPath(new URL(".", import.meta.url));
 /** public/'s folders that ship when the assets are remote: the scenario data, and pjsk/'s redirect page for old links */
 const PUBLIC_DIRS = ["data", "pjsk"];
 
+/** The site's characters.html while the character viewer is the beta's only: it's coming back, and the way home. */
+function charactersPlaceholder(base: string): string {
+  return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Characters in 3D — Hasunosora Archive</title>
+<style>
+  body { margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center; background: #0b0f14;
+    color: #e8edf2; font: 16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; text-align: center; padding: 24px; }
+  a { color: #9db8ff; }
+</style>
+</head>
+<body>
+<main>
+<p>The character viewer is coming back soon.</p>
+<p><a href="${base}">Hasunosora Archive</a></p>
+</main>
+</body>
+</html>
+`;
+}
+
 export default defineConfig(({ command, mode }) => {
   const fileEnv = loadEnv(mode, ROOT, "");
   const basePath = process.env.VITE_BASE_PATH || fileEnv.VITE_BASE_PATH || "/";
+  // the beta lane's build (services/beta/deploy-site.sh, docs/beta.md)
+  const beta = process.env.VITE_BETA === "1";
   const assetBaseUrl = process.env.VITE_ASSET_BASE_URL ?? fileEnv.VITE_ASSET_BASE_URL ?? "";
   const remotePrefixes =
     process.env.VITE_REMOTE_ASSET_PREFIXES ?? fileEnv.VITE_REMOTE_ASSET_PREFIXES ?? "";
@@ -26,7 +52,7 @@ export default defineConfig(({ command, mode }) => {
     define: {
       __BUILD_ID__: JSON.stringify(Date.now().toString(36)),
       // the beta lane's build (services/beta/deploy-site.sh, docs/beta.md): the feedback button, no load reports
-      __BETA__: JSON.stringify(process.env.VITE_BETA === "1"),
+      __BETA__: JSON.stringify(beta),
       __BETA_SHA__: JSON.stringify(process.env.VITE_BETA_SHA ?? ""),
     },
     // When all /assets/* come from VITE_ASSET_BASE_URL, skip copying the multi-GB local
@@ -35,6 +61,16 @@ export default defineConfig(({ command, mode }) => {
     publicDir: remoteAllAssets ? false : "public",
     plugins: [
       react(),
+      {
+        // links to the character viewer shared while it was on the site (2026-12-21) get a page, not GitHub's 404,
+        // while only the beta builds the viewer (above)
+        name: "characters-placeholder",
+        apply: "build",
+        generateBundle() {
+          if (beta) return;
+          this.emitFile({ type: "asset", fileName: "characters.html", source: charactersPlaceholder(basePath) });
+        },
+      },
       {
         // The local store keeps the bucket's encoded objects as stored where gcloud didn't decompress them (gzip:
         // the stage GLBs, 2026-12-16; Brotli: any GLB downloaded since GLBs are stored that way, #196): serve those
@@ -95,7 +131,7 @@ export default defineConfig(({ command, mode }) => {
           live: fileURLToPath(new URL("./live.html", import.meta.url)),
           // the character viewer: the beta's only, taken back off the site on 2026-12-21 (the user: "still a lot of bugs
           // we have to fix"); a dev server serves it either way
-          ...(process.env.VITE_BETA === "1" ? { characters: fileURLToPath(new URL("./characters.html", import.meta.url)) } : {}),
+          ...(beta ? { characters: fileURLToPath(new URL("./characters.html", import.meta.url)) } : {}),
         },
       },
     },

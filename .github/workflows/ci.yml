@@ -59,6 +59,16 @@ jobs:
       - name: Costume thumbnails
         run: node scripts/check_costume_thumbs.mjs
 
+      # the character viewer is built in the beta's build only (vite.config.ts): build that too, so a break in it shows
+      - name: Build the beta
+        env:
+          VITE_ASSET_BASE_URL: https://hasu-asset-signer-396219585185.us-central1.run.app
+          VITE_BETA: "1"
+        run: |
+          npm run build
+          test -f dist/characters.html
+          ls dist/static/characters-*.js
+
       - name: Typecheck and build
         env:
           VITE_ASSET_BASE_URL: https://hasu-asset-signer-396219585185.us-central1.run.app
@@ -67,6 +77,9 @@ jobs:
           npm run build
           test -f dist/data/catalog.json
           test -f dist/pjsk/index.html
+          # the site's characters.html is the placeholder, not the viewer
+          grep -q "coming back soon" dist/characters.html
+          test -z "$(ls dist/static/characters-*.js 2>/dev/null)"
 
       - name: Headless render
         run: |

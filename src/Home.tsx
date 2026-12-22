@@ -11,7 +11,7 @@ import { MembersRow } from "./home/members";
 
 /**
  * The site's front page: what it is, then the lives moving (hand-picked moments of the choreo viewer, rendered ahead of
- * time: src/home/clips.tsx), the part left mid-way, the story, the members in 3D (src/home/members.tsx), the With×MEETS
+ * time: src/home/clips.tsx), the part left mid-way, the story, the members in 3D (src/home/members.tsx; the beta's only while the character viewer is, 2026-12-21), the With×MEETS
  * whose anniversary is nearest, this week in
  * earlier years with the members' birthdays (src/home/calendar.tsx), and the concerts. Numbers come from public/data
  * (story_index.json, live_index.json, home_clips.json, home_calendar.json), so they follow the exports. docs/ui.md has
