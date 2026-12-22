@@ -181,8 +181,13 @@ for (const check of checks) {
     console.log(`ok   ${check.name} (${result.detail})`);
   }
 }
-// The calendar (no canvas): a phone's December 2025, Japan days in a browser on Los Angeles time, nothing off the edge
-{
+// The calendar (no canvas): a phone's December 2025, Japan days in a browser on Los Angeles time, nothing off the edge.
+// Beta only (vite.config.ts builds calendar.html with VITE_BETA=1): a build without it skips the check.
+const calendarBuilt = await fetch(`${base}/calendar.html`)
+  .then(async (r) => r.ok && /<title>Calendar/.test(await r.text()))
+  .catch(() => false);
+if (!calendarBuilt) console.log("skip calendar (not in this build: beta only)");
+else {
   const page = await browser.newPage({ viewport: { width: 360, height: 740 }, isMobile: true, hasTouch: true });
   await page.emulateMedia({ reducedMotion: "reduce" });
   const cdp = await page.context().newCDPSession(page);

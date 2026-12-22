@@ -73,14 +73,14 @@ export function filtersToParams(f: Filters, s = new URLSearchParams()): URLSearc
 
 export const LIST_TEXT = {
   ja: {
-    title: "カード", search: "カード名・メンバー・スキル", count: (n: number) => `${n}枚`, empty: "該当するカードはありません", clear: "絞り込みを解除", loading: "読み込み中…", gacha: "ガチャ",
+    title: "カード", search: "カード名・メンバー・スキル", count: (n: number) => `${n}枚`, empty: "該当するカードはありません", clear: "絞り込みを解除", loading: "読み込み中…", loadFailed: "カードを読み込めませんでした", retry: "もう一度", gacha: "ガチャ",
     filter: "絞り込み", sort: "並び替え", any: "すべて", rarity: "レアリティ", limited: "限定", style: "スタイル", mood: "ムード", ap: "スキルAP", source: "入手", own: "ガチャ", owned: "引いたカード",
     sorts: { "": "メンバー順", date: "初登場", rarity: "レアリティ", smile: "スマイル", pure: "ピュア", cool: "クール", mental: "メンタル", ap: "消費AP" } as Record<Sort, string>,
     sources: { "": "すべて", gacha: "ガチャ", gp: "GP PRIZE", ticket: "セレクトチケット", other: "その他" } as Record<Source, string>,
     cardSection: "カード", obtainSection: "入手", asc: "昇順", desc: "降順",
   },
   en: {
-    title: "Cards", search: "Card, member or skill", count: (n: number) => `${n} cards`, empty: "No cards match", clear: "Clear the filter", loading: "Loading…", gacha: "Gacha",
+    title: "Cards", search: "Card, member or skill", count: (n: number) => `${n} cards`, empty: "No cards match", clear: "Clear the filter", loading: "Loading…", loadFailed: "Couldn't load the cards", retry: "Try again", gacha: "Gacha",
     filter: "Filter", sort: "Sort", any: "Any", rarity: "Rarity", limited: "Limited", style: "Style", mood: "Mood", ap: "Skill AP", source: "Given out", own: "Gacha", owned: "Pulled",
     sorts: { "": "By member", date: "First out", rarity: "Rarity", smile: "Smile", pure: "Pure", cool: "Cool", mental: "Mental", ap: "AP" } as Record<Sort, string>,
     sources: { "": "Any", gacha: "Gacha", gp: "GP PRIZE", ticket: "Select ticket", other: "Other" } as Record<Source, string>,

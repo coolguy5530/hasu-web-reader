@@ -21,6 +21,11 @@ The beta lane's folders (BETA_PREFIXES and BETA_FOLDERS: its gacha, MVs and SIFA
 src/assetVersionsBeta.ts, which only the beta build (and dev servers) read (assetPaths.ts), so main's pages don't carry their
 2,191+ entries (19 KB gzipped, +75%, for features main doesn't have; #310). Every branch writes both files the same way,
 so a feature branch's upload can't drop the other's. A feature that goes to main comes off those lists.
+
+The gacha's folders (gacha/, live on the site since its first release; docs/gacha.md) go in src/assetVersionsGacha.ts,
+which only its pages (gacha.html, cards.html, card/<series>.html, and on the beta collection.html) load and register
+(assetPaths.ts addAssetVersions): 789 entries, 538 of them card voices' folders, would put +7.3 KB gzipped (+28%) on every
+page's table. The front page's gacha button pictures (gacha/launcher) stay in the shared one.
 """
 
 from __future__ import annotations
@@ -36,12 +41,16 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "src" / "assetVersions.ts"
 OUT_BETA = ROOT / "src" / "assetVersionsBeta.ts"
+OUT_GACHA = ROOT / "src" / "assetVersionsGacha.ts"
 BUCKET = os.environ.get("HASU_ASSET_BUCKET", "gs://hasu-archive-assets").rstrip("/")
 # the signer's public prefixes (services/asset-signer DEFAULT_PREFIXES)
 PREFIXES = ("3d", "assets", "bgm", "live", "pjsk", "sound", "story")
 # the beta lane's (#310), versioned in OUT_BETA: whole prefixes, and folders under the public ones (a feature that goes to
 # main comes off these)
-BETA_PREFIXES = ("gacha",)
+BETA_PREFIXES: tuple[str, ...] = ()
+# the gacha's own table (OUT_GACHA): every gacha/ folder but those the shared table keeps (the front page's)
+GACHA_PREFIX = "gacha"
+GACHA_SHARED = ("gacha/launcher",)
 BETA_FOLDERS = ("pjsk/mv/", "pjsk/ui/", "live/sifas-", "3d/room_thumbs/", "assets/official/")
 
 
@@ -73,7 +82,7 @@ def listing(prefixes: tuple[str, ...], must: bool) -> str:
 
 
 def list_bucket() -> list[tuple[str, str]]:
-    out = listing(PREFIXES, True) + listing(BETA_PREFIXES, False)
+    out = listing(PREFIXES + (GACHA_PREFIX,), True) + (listing(BETA_PREFIXES, False) if BETA_PREFIXES else "")
     objects = []
     for line in out.splitlines():
         name, md5, crc, gen = (line.split("\t") + ["", "", "", ""])[:4]
@@ -94,12 +103,18 @@ def main() -> None:
     versions = {d: hashlib.sha1("\n".join(sorted(files)).encode()).hexdigest()[:8] for d, files in by_dir.items()}
     main_v: dict[str, str] = {}
     beta_v: dict[str, str] = {}
+    gacha_v: dict[str, str] = {}
     for d, v in versions.items():
-        (beta_v if is_beta(d) else main_v)[d] = v
+        top = d.split("/", 1)[0]
+        if top == GACHA_PREFIX and d not in GACHA_SHARED:
+            gacha_v[d] = v
+        else:
+            (beta_v if is_beta(d) else main_v)[d] = v
     OUT.write_text(module("ASSET_VERSIONS", main_v, "A content hash per bucket directory, appended to asset URLs as ?v= (remoteAssets.ts)."))
     OUT_BETA.write_text(module("BETA_ASSET_VERSIONS", beta_v, "The beta lane's folders, read only by the beta build (assetPaths.ts; #310)."))
+    OUT_GACHA.write_text(module("GACHA_ASSET_VERSIONS", gacha_v, "The gacha's folders, registered by its pages only (assetPaths.ts addAssetVersions)."))
     print(f"{len(objects)} objects in {len(versions)} directories -> {OUT.relative_to(ROOT)} ({len(main_v)}), "
-          f"{OUT_BETA.relative_to(ROOT)} ({len(beta_v)}, the beta build's)")
+          f"{OUT_BETA.relative_to(ROOT)} ({len(beta_v)}, the beta build's), {OUT_GACHA.relative_to(ROOT)} ({len(gacha_v)}, the gacha's pages')")
 
 
 if __name__ == "__main__":

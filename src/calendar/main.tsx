@@ -1,3 +1,5 @@
+// the gacha's folder versions first, before any module asks for a file (src/gacha/versions.ts)
+import "../gacha/versions";
 import React from "react";
 import ReactDOM from "react-dom/client";
 import CalendarPage from "./CalendarPage";

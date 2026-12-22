@@ -20,6 +20,8 @@ const Home = lazy(() => import("./Home"));
 const CreditsPage = lazy(() => import("./CreditsPage"));
 const params = new URLSearchParams(window.location.search);
 const reader = READER_PARAMS.some((k) => params.has(k));
+// the front page's Gacha tab became a link to the gacha page at its This day section (2026-12-22): old links go there
+if (!reader && params.get("tab") === "gacha") location.replace(`${import.meta.env.BASE_URL}gacha.html?today=1`);
 if (reader) startLoadReport("story", params.get("story") ?? params.get("script"));
 
 ReactDOM.createRoot(document.getElementById("root")!).render(

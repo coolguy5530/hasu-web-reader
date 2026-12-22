@@ -44,34 +44,38 @@ from PIL import Image
 
 # the shared local store (the main checkout's public/assets, CLAUDE.md "Workflow"), also from a worktree
 DEFAULT_OUT = Path.home() / "github" / "hasu-web-reader" / "public" / "assets" / "live" / "ui" / "home"
-# sprite -> (file name, cut the label off)
-SPRITES = {
-    "ui_idolmeet_tab_icon_withstation": ("tab_icon_lives", True),
-    "ui_homemenu_collection": ("tab_icon_story", True),
-    "ui_collection_icon_schoolidol": ("tab_icon_characters", False),
-    "ui_collection_icon_cardlist": ("tab_icon_cards", False),
-    "ui_gacha_main_money_card_icon": ("tab_icon_gacha", False),
-    "ui_idolmeet_tab_icon_musicvideo": ("tab_icon_sekai", True),
+# (sprite, file name, cut the label off); a sprite may make more than one file (the collection notebook: the Story tab's
+# icon and the menu's tile)
+OUTPUTS = [
+    ("ui_idolmeet_tab_icon_withstation", "tab_icon_lives", True),
+    ("ui_homemenu_collection", "tab_icon_story", True),
+    ("ui_collection_icon_schoolidol", "tab_icon_characters", False),
+    ("ui_collection_icon_cardlist", "tab_icon_cards", False),
+    ("ui_gacha_main_money_card_icon", "tab_icon_gacha", False),
+    ("ui_idolmeet_tab_icon_musicvideo", "tab_icon_sekai", True),
     # the screens' title bar (SceneTitle on 活動記録, level24), the Story row's heading (src/home/story.tsx)
-    "ui_common_title_bg": ("ui_common_title_bg", False),
+    ("ui_common_title_bg", "ui_common_title_bg", False),
     # the home menu (HomeMenu on HeadFootCanvas), the front page's MENU and its window (src/home/HomeNav.tsx)
-    "ui_footer_menubtn_line": ("ui_footer_menubtn_line", False),
-    "ui_homemenu_contentwindow_kado60": ("ui_homemenu_contentwindow_kado60", False),
-    "ui_homemenu_batch_feslive": ("ui_homemenu_batch_feslive", False),
-    "ui_homemenu_batch_withmeets": ("ui_homemenu_batch_withmeets", False),
+    ("ui_footer_menubtn_line", "ui_footer_menubtn_line", False),
+    ("ui_homemenu_contentwindow_kado60", "ui_homemenu_contentwindow_kado60", False),
+    ("ui_homemenu_batch_feslive", "ui_homemenu_batch_feslive", False),
+    ("ui_homemenu_batch_withmeets", "ui_homemenu_batch_withmeets", False),
     # the window's eight icon tiles (Icons: Mission ... SubMenu), each icon at its own size
-    "ui_homemenu_missionicon": ("ui_homemenu_missionicon", False),
-    "ui_homemenu_presenticon": ("ui_homemenu_presenticon", False),
-    "ui_homemenu_shopicon": ("ui_homemenu_shopicon", False),
-    "ui_homemenu_collection": ("ui_homemenu_collection", False),
-    "ui_homemenu_circleicon": ("ui_homemenu_circleicon", False),
-    "ui_homemenu_announceicon": ("ui_homemenu_announceicon", False),
-    "ui_homemenu_friendicon": ("ui_homemenu_friendicon", False),
-    "ui_homemenu_itemicon_mini": ("ui_homemenu_itemicon_mini", False),
-    "ui_homemenu_soundsettingicon_mini": ("ui_homemenu_soundsettingicon_mini", False),
-    "ui_homemenu_settingicon_mini": ("ui_homemenu_settingicon_mini", False),
-    "ui_homemenu_etcicon_mini": ("ui_homemenu_etcicon_mini", False),
-}
+    ("ui_homemenu_missionicon", "ui_homemenu_missionicon", False),
+    ("ui_homemenu_presenticon", "ui_homemenu_presenticon", False),
+    ("ui_homemenu_shopicon", "ui_homemenu_shopicon", False),
+    ("ui_homemenu_collection", "ui_homemenu_collection", False),
+    ("ui_homemenu_circleicon", "ui_homemenu_circleicon", False),
+    ("ui_homemenu_announceicon", "ui_homemenu_announceicon", False),
+    ("ui_homemenu_friendicon", "ui_homemenu_friendicon", False),
+    ("ui_homemenu_itemicon_mini", "ui_homemenu_itemicon_mini", False),
+    ("ui_homemenu_soundsettingicon_mini", "ui_homemenu_soundsettingicon_mini", False),
+    ("ui_homemenu_settingicon_mini", "ui_homemenu_settingicon_mini", False),
+    ("ui_homemenu_etcicon_mini", "ui_homemenu_etcicon_mini", False),
+]
+SPRITES: dict[str, list[tuple[str, bool]]] = {}
+for _sprite, _name, _cut in OUTPUTS:
+    SPRITES.setdefault(_sprite, []).append((_name, _cut))
 
 
 def top_band(img: Image.Image) -> Image.Image:
@@ -105,22 +109,21 @@ def main() -> None:
         if obj.type.name != "Sprite" or obj.peek_name() not in SPRITES or obj.peek_name() in found:
             continue
         sprite = obj.read()
-        name, cut = SPRITES[sprite.m_Name]
-        img = sprite.image.convert("RGBA")
+        whole = sprite.image.convert("RGBA")
         # pad a tightly packed sprite back to its rect (textureRectOffset is from the rect's bottom left)
         w, h = round(sprite.m_Rect.width), round(sprite.m_Rect.height)
-        if img.size != (w, h):
+        if whole.size != (w, h):
             off = sprite.m_RD.textureRectOffset
             full = Image.new("RGBA", (w, h))
-            full.paste(img, (round(off.x), h - img.height - round(off.y)))
-            img = full
-        if cut:
-            img = top_band(img)
-        buf = io.BytesIO()
-        img.save(buf, "PNG", optimize=True)
-        (args.out / f"{name}.png").write_bytes(buf.getvalue())
-        b = sprite.m_Border
-        print(f"{name}.png {img.width}x{img.height}, border L{b.x:g} B{b.y:g} R{b.z:g} T{b.w:g}, {len(buf.getvalue())} bytes")
+            full.paste(whole, (round(off.x), h - whole.height - round(off.y)))
+            whole = full
+        for name, cut in SPRITES[sprite.m_Name]:
+            img = top_band(whole) if cut else whole
+            buf = io.BytesIO()
+            img.save(buf, "PNG", optimize=True)
+            (args.out / f"{name}.png").write_bytes(buf.getvalue())
+            b = sprite.m_Border
+            print(f"{name}.png {img.width}x{img.height}, border L{b.x:g} B{b.y:g} R{b.z:g} T{b.w:g}, {len(buf.getvalue())} bytes")
         found.add(sprite.m_Name)
     missing = set(SPRITES) - found
     if missing:

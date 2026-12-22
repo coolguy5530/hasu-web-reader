@@ -89,10 +89,24 @@ export function reportsOn(): boolean {
   return !!BASE && typeof navigator.sendBeacon === "function" && (!local || import.meta.env.VITE_LOAD_REPORT_LOCAL === "1");
 }
 
+/** A file's path from /gacha/ on, the same for the page's /assets/gacha/… path, the signer's and the CDN's URL. */
+const fileKey = (url: string) => {
+  try {
+    const p = new URL(url, location.href).pathname;
+    const i = p.indexOf("/gacha/");
+    return i >= 0 ? p.slice(i) : p;
+  } catch {
+    return url;
+  }
+};
+/** files already counted as failed or cut off, so their Resource Timing entry doesn't count them again as loads */
+const counted = new Set<string>();
+
 /** A load that failed (an error event, a fetch that threw, a bad status). */
 export function loadFailed(url: string) {
   const k = loadKind(url);
   if (!k) return;
+  counted.add(fileKey(url));
   const s = load(k);
   s.n++;
   s.err++;
@@ -103,6 +117,7 @@ export function loadFailed(url: string) {
 export function loadAborted(url: string) {
   const k = loadKind(url);
   if (!k) return;
+  counted.add(fileKey(url));
   const s = load(k);
   s.n++;
   s.ab++;
@@ -150,15 +165,16 @@ export function notePull(count: number) {
 }
 
 function report() {
-  // waits still open when the page goes: counted as left
-  for (const [id, w] of openWaits) {
-    const s = wait(w.kind);
+  // waits still open: counted as left in this report only (the report is cumulative and the admin keeps a page load's
+  // last, so a page that comes back from the background and finishes the wait sends it again, finished)
+  const reported = new Map<WaitKind, WaitStat>([...waits].map(([k, w]) => [k, { ...w, h: [...w.h] }]));
+  for (const w of openWaits.values()) {
+    const s = reported.get(w.kind) ?? { n: 0, shown: 0, ab: 0, h: Array(BUCKETS.length + 1).fill(0) };
     s.n++;
     s.ab++;
-    openWaits.delete(id);
-    dirty = true;
+    reported.set(w.kind, s);
   }
-  if (!dirty || !reportsOn()) return;
+  if ((!dirty && !openWaits.size) || !reportsOn()) return;
   dirty = false;
   const conn = (navigator as Navigator & { connection?: { effectiveType?: string } }).connection;
   const body = {
@@ -170,7 +186,7 @@ function report() {
     pulls,
     cards,
     loads: Object.fromEntries(loads),
-    waits: Object.fromEntries(waits),
+    waits: Object.fromEntries(reported),
     ...deviceClass(),
     browser: browserFamily(),
     net: conn?.effectiveType,
@@ -189,6 +205,8 @@ export function startGachaTelemetry() {
   const seen = (e: PerformanceResourceTiming) => {
     const k = loadKind(e.name);
     if (!k) return;
+    // (already counted by loadFailed / loadAborted, whose entry often has no status: not a second, "ok" load)
+    if (counted.has(fileKey(e.name))) return;
     const s = load(k);
     const status = (e as PerformanceResourceTiming & { responseStatus?: number }).responseStatus ?? 0;
     s.n++;

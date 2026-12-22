@@ -113,7 +113,7 @@ services/beta/deploy-site.sh     # build and upload; refuses unless HEAD is orig
 A page in the feature that has its own entry (like `characters.html`) needs the beta lines its siblings have at the top
 of their entry module (`src/main.tsx`): `if (__BETA__) { betaEarly(); void import("./beta")… }`.
 
-**Asset versions on `beta`.** The lane's own bucket folders (#310, 2026-12-20): gacha (`gacha/`), the MVs (`pjsk/mv/`, `pjsk/ui/`),
+**Asset versions on `beta`.** The lane's own bucket folders (#310, 2026-12-20): the MVs (`pjsk/mv/`, `pjsk/ui/`),
 SIFAS dances (`live/sifas-*`) and the character viewer's and front page's (`3d/room_thumbs/`, `assets/official/`):
 `BETA_PREFIXES` / `BETA_FOLDERS` in `scripts/update_asset_versions.py`. They're versioned in `src/assetVersionsBeta.ts`, which
 only the beta build and dev servers read (`assetPaths.ts`; `main`'s production build leaves it out, checked: 0 of its entries
@@ -121,6 +121,11 @@ in `main`'s bundle). A feature branch's own production build (CI, preview) witho
 beta feature with its own bucket folders adds them to those lists; when a feature goes to everyone, take its folders off them
 so `main`'s file versions them. (The first merge of this into `beta` may conflict on the generator's `PREFIXES` line, where
 `beta` had added `gacha`, and in `src/assetVersions.ts`: keep `main`'s and regenerate.)
+The gacha's folders came off these lists with its release to the site (PR #265, 2026-12-21): they're versioned in
+`src/assetVersionsGacha.ts`, which only the gacha's pages load and register (`addAssetVersions`), so every other page's
+table stays as it was; `gacha/launcher`, the front page's gacha button, is in the shared table. The collection
+(`collection.html`) and the calendar (`calendar.html`) stay beta only: `vite.config.ts` builds them only with `VITE_BETA=1`,
+and the gacha menu's コレクション opens the card view (`cards.html`) outside the beta.
 
 **The MV data is stored gzip-encoded** (2026-12-21): `pjsk/mv/<id>/{motion,face,camera,stage}/…bin`, 1.26 → 0.78 GB in the
 bucket, read the same way (`fetch` → `arrayBuffer()`, decoded by the browser). Uploads stage them like a live's chunks
@@ -149,8 +154,15 @@ MV player at `live.html?mv=<id>`, listed on the front page's SEKAI tab since 202
 All 228 MVs play their dances, camera, faces, vocals, stage, effects and post effects from `pjsk/mv/` in the bucket
 (every MV's stage since 35a10798, 2026-12-19) (`docs/pjsk-mv.md` on that branch). The merge kept `beta`'s
 picker (no head tab) and `writePose`.
-**Front-page tabs** (`agents/home-tabs`, 2026-12-20, only in `beta` for now: it holds beta-only rows): Lives, Story,
-Characters, Gacha and SEKAI across the top of the front page (docs/ui.md, "Tabs").
+**Front-page tabs** (beta 2026-12-20): their release to the site (2026-12-22, `agents/home-release`, after the gacha's
+PR #265) brings the Lives and Story tabs with the Gacha and Cards links (2026-12-22: Gacha opens the gacha page's This
+day section rather than a tab of its own), the phone's bar (Lives · Story · MENU · Gacha · Cards), the game's MENU
+window with its gacha button and icon grid (its コレクション opens `cards.html` outside the beta) and light mode
+(docs/ui.md, "Navigation" and "Light mode"). Still beta only, behind `__BETA__`: the 3D Viewer and SEKAI tabs, the
+Members row, the 3D Viewer demo, This week's calendar link and mini calendar, and the Story tab as the reader's own
+chapter menu (the site keeps the 活動記録 carousel until the reader's story timeline goes too). The beta-only sections'
+modules aren't on `main`, so `src/Home.tsx` finds them with `import.meta.glob` (`BETA_PARTS`) and a `main` build has none;
+merging `main` back into `beta` keeps `beta`'s Story tab in `src/Home.tsx` and its `src/home/story.tsx`.
 
 **Stage 30's screen movies** (#141) went in on 2026-12-20, from `main`: the play-off arena's circle and stairs rebuilt from
 the broadcast (`fes-20250126-2`: KEY of Like 303 s, ジョーショーキリュー 597 s, バアドケージ 916 s, the MC 1481 s;
