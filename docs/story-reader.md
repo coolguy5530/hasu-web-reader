@@ -1602,7 +1602,9 @@ offer what comes next, a live included, with a thumbnail.
   so the reader can still step on. Its look is the MV player's card: the thumbnail
   (a part's 828 × 238 strip, a live's 16:9), "Up next", the title, an X that hides it for this part. Over the picture under
   its buttons everywhere, a phone included and in full screen (with the safe areas), as the MV player shows its next song
-  (the user, 2026-12-20: "show over the viewer itself"). A part opens in place (as the chapter menu opens one: a part left mid-way at its saved line); a live
+  (the user, 2026-12-20: "show over the viewer itself"). On a phone outside full screen the stage is short, so the card
+  is one compact row there (a small thumbnail, "Up next · title", ↗ for YouTube, the X; about 36 px instead of 75): its
+  date and "Or read on" are left to the script's foot, which has the next part beside the live (the user, 2026-12-21). A part opens in place (as the chapter menu opens one: a part left mid-way at its saved line); a live
   opens the viewer. The script's foot follows the same timeline: "Next Part →", with "Fes×LIVE →" beside it when a live
   comes first (the catalog's next part where the timeline has none). Its files load with the part and, after a failure,
   again with the next part or near the end.

@@ -1530,7 +1530,7 @@ export default function App() {
     openPart(upNext.part.scriptId, true);
     return true;
   };
-  const upNextCard = (className: string) =>
+  const upNextCard = (className: string, compact = false) =>
     upNext && (
       <UpNextCard
         item={upNext}
@@ -1539,6 +1539,7 @@ export default function App() {
         currentSeriesId={currentSeriesId}
         onOpenPart={openPart}
         onDismiss={() => setUpNextHiddenFor(scenario.scriptId)}
+        compact={compact}
         className={className}
       />
     );
@@ -2716,13 +2717,17 @@ export default function App() {
                   shows its next song (the user, 2026-12-20) */}
               {showUpNext &&
                 !stageSettingsOpen &&
-                upNextCard(
-                  `absolute z-30 max-w-[min(22rem,calc(100%-1.5rem))] ${
-                    isFullscreen
-                      ? "flex left-[max(0.75rem,env(safe-area-inset-left))] top-[calc(max(0.75rem,env(safe-area-inset-top))+3.25rem)]"
-                      : "flex left-3 sm:left-4 top-14"
-                  }`
-                )}
+                (isFullscreen ? (
+                  upNextCard(
+                    "absolute z-30 max-w-[min(22rem,calc(100%-1.5rem))] flex left-[max(0.75rem,env(safe-area-inset-left))] top-[calc(max(0.75rem,env(safe-area-inset-top))+3.25rem)]"
+                  )
+                ) : (
+                  <>
+                    {/* a phone's short stage: one compact row, so the picture stays visible */}
+                    {upNextCard("absolute z-30 flex sm:hidden left-3 right-3 top-[3.25rem]", true)}
+                    {upNextCard("absolute z-30 max-w-[min(22rem,calc(100%-1.5rem))] hidden sm:flex left-4 top-14")}
+                  </>
+                ))}
 
               {/* Frameless Text-Stroke Bilingual Subtitle Overlay on Stage (exact pjsk.cleista.cc container-query scaling) */}
               {settings.showSubtitles && (

@@ -1,5 +1,5 @@
 import type React from "react";
-import { X } from "lucide-react";
+import { ExternalLink, X } from "lucide-react";
 import { assetUrl } from "../remoteAssets";
 import { jstDate } from "../live/format";
 import { liveTarget, type StoryLive, type TimelineItem } from "../storyTimeline";
@@ -23,6 +23,7 @@ export function UpNextCard({
   currentSeriesId,
   onOpenPart,
   onDismiss,
+  compact = false,
   className = "",
 }: {
   item: TimelineItem;
@@ -34,6 +35,9 @@ export function UpNextCard({
   currentSeriesId: number | null;
   onOpenPart: (scriptId: string) => void;
   onDismiss: () => void;
+  /** a phone's stage outside full screen is short: one row (a small thumbnail, "Up next · title", the X), the sub line
+   *  and "Or read on" left to the script's foot, which has the next part beside the live */
+  compact?: boolean;
   className?: string;
 }) {
   let href: string;
@@ -73,6 +77,41 @@ export function UpNextCard({
   };
   // a live the viewer doesn't have still happened here: say so, so the next part reads as after it
   if (passed.length) sub = `After ${passed.map((l) => l.name).join(", ")} (not in the 3D viewer)`;
+  if (compact)
+    return (
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className={`items-center gap-1 rounded-lg bg-black/75 py-1 pl-1 pr-0.5 text-xs text-slate-200 shadow-lg backdrop-blur ${className}`}
+      >
+        <a
+          href={href}
+          {...(external ? { target: "_blank", rel: "noopener noreferrer" } : {})}
+          onClick={item.kind === "part" ? openInPlace(item.part.scriptId) : undefined}
+          aria-label={`Up next: ${title}${external ? " (YouTube)" : ""}`}
+          className="flex min-w-0 flex-1 items-center gap-2 rounded focus-visible:outline focus-visible:outline-2 focus-visible:outline-action"
+        >
+          <span className={`h-7 shrink-0 overflow-hidden rounded-sm bg-slate-800 ${wide ? "aspect-[828/238]" : "aspect-video"}`}>
+            {thumb && <img src={thumb} alt="" className="h-full w-full object-cover" onError={(e) => (e.currentTarget.style.visibility = "hidden")} />}
+          </span>
+          <span className="min-w-0 truncate">
+            <span className="text-[10px] font-medium uppercase tracking-wide text-action">Up next</span>
+            <span lang={item.kind === "live" ? "ja" : undefined} className={`ml-1.5 text-[13px] font-medium text-white ${item.kind === "live" ? "font-jp" : ""}`}>
+              {title}
+            </span>
+            {external && <ExternalLink className="ml-1 inline h-3 w-3 align-[-1px] text-slate-400" aria-hidden />}
+          </span>
+        </a>
+        <button
+          type="button"
+          onClick={onDismiss}
+          className={`shrink-0 rounded p-1 text-slate-400 hover:bg-white/10 hover:text-white ${TAP_44_SMALL}`}
+          aria-label="Hide Up next"
+          title="Hide Up next"
+        >
+          <X size={13} />
+        </button>
+      </div>
+    );
   return (
     <div
       onClick={(e) => e.stopPropagation()}
