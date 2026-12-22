@@ -693,7 +693,7 @@ export default function MvViewer({ mvId }: { mvId: string }) {
       if (playingRef.current) pause();
       exportingRef.current = true;
       try {
-        const res = await exportLiveVideo(exportStage, { ...o, codec: "avc", quality: "high", includeAudio: false, ready: () => true });
+        const res = await exportLiveVideo(exportStage, { ...o, codec: "avc", quality: "high", includeAudio: false, ready: (t) => stageRef.current?.cutInReady(t) ?? true });
         const bytes = new Uint8Array(await res.blob!.arrayBuffer());
         let bin = "";
         for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
@@ -1588,7 +1588,7 @@ export default function MvViewer({ mvId }: { mvId: string }) {
         subs={null}
         subMode="off"
         fileName={captureFileName}
-        ready={() => !loading}
+        ready={(t) => !loading && (stageRef.current?.cutInReady(t) ?? true)}
         onBeginExport={() => {
           if (playingRef.current) pause();
           exportingRef.current = true;
