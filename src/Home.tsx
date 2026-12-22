@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronRight, ExternalLink, Moon, Sun } from "lucide-react";
 import { assetUrl } from "./remoteAssets";
 import { isMidPart, lastRead, useReaderLibrary, type PartProgress } from "./readerLibrary";
@@ -57,37 +57,6 @@ const INTRO_KEY = "home:intro-at";
 const INTRO_COOLDOWN_MS = 24 * 3600 * 1000;
 /** Text links in running text (the footer, a section's "all" link). */
 const TEXT_LINK = "font-medium text-fg underline decoration-line underline-offset-4 hover:decoration-fg";
-
-/**
- * A button of the game's home menu, opening a viewer: the picture as the game drew it, glow and all, set out so the
- * button's own body lines up with the column (the glow spills over the edges). Sizes in the picture's pixels.
- */
-function MenuButton({ href, src, label, w, h, glow = 0, className = "", style }: {
-  href: string;
-  src: string;
-  label: string;
-  w: number;
-  h: number;
-  glow?: number;
-  className?: string;
-  style?: CSSProperties;
-}) {
-  const body = w - 2 * glow;
-  return (
-    <a href={href} aria-label={label} className={`group block rounded-xl focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action ${className}`} style={style}>
-      <img
-        src={assetUrl(src)}
-        alt=""
-        width={w}
-        height={h}
-        draggable={false}
-        // pressed: the game's ButtonCommon tint (pressed #c8c8c8, 78 %)
-        className="block h-auto max-w-none transition group-hover:brightness-110 group-active:brightness-[0.78]"
-        style={{ width: `${(100 * w) / body}%`, margin: `${(-100 * glow) / body}%` }}
-      />
-    </a>
-  );
-}
 
 /**
  * Whether the entrance plays: for an arrival from outside the site (a typed address, a shared link, a bookmark), at
@@ -275,23 +244,11 @@ export default function Home() {
     </button>
   );
 
-  // the Lives tab's sidebar: the lives' button, the featured With×MEETS, this week. On a phone after the montage; wide,
+  // the Lives tab's sidebar: the featured With×MEETS, this week. On a phone after the montage; wide,
   // beside the concerts; in three columns at the right, so it comes after the concerts in the page too (focus and
   // reading order follow the columns)
   const sidebar = (
     <aside className="space-y-10 md:col-start-2 md:row-span-2 md:row-start-1 2xl:col-start-3 2xl:row-span-1">
-      {/* the way into the archive list, there even when live_index.json doesn't load */}
-      <MenuButton
-        href={`${BASE}live.html`}
-        src={`${HOME_UI}/launcher_1_0.webp`}
-        label={lives ? `All ${inViewer.length} lives, Fes×LIVE and With×MEETS` : "All lives"}
-        w={978}
-        h={314}
-        glow={48}
-        className={rise(2).className}
-        style={rise(2).style}
-      />
-
       {featured && (
         <section className={rise(3).className} style={rise(3).style}>
           <h2 className="mb-3 text-lg font-medium">With×MEETS</h2>
@@ -425,12 +382,21 @@ export default function Home() {
               {/* mounted from the start, so its rise keeps the page's timing when live_index.json arrives late; the list
                   only once the concerts are in */}
               <section className={`md:col-start-1 md:row-start-2 2xl:col-start-2 2xl:row-start-1 ${rise(5).className}`} style={rise(5).style} onPointerLeave={() => setPreview(null)}>
-                {concerts.length > 0 && (
-                  <>
+                {/* the way into the archive list, there even when live_index.json doesn't load (the game's
+                    スクールアイドルコネクト button is in MENU only: the user, 2026-12-22) */}
+                <div className="flex items-baseline justify-between gap-3">
+                  {concerts.length > 0 && (
                     <h2 className="flex items-baseline gap-2">
                       <span className="text-lg font-medium">Fes×LIVE</span>
                       <span className="text-sm text-muted">in 3D</span>
                     </h2>
+                  )}
+                  <a href={`${BASE}live.html`} className={`ml-auto -my-2.5 shrink-0 py-2.5 text-sm ${TEXT_LINK}`}>
+                    {lives ? `All ${inViewer.length} lives` : "All lives"}
+                  </a>
+                </div>
+                {concerts.length > 0 && (
+                  <>
                     <p className="mt-0.5 text-sm text-muted">{`${concerts.length} concerts and ${streams.length} streams in 3D, from their motion recordings`}</p>
                     <ol className="mt-3 grid xl:grid-cols-2 xl:gap-x-8 2xl:grid-cols-1">
                       {concerts.map((l) => {
