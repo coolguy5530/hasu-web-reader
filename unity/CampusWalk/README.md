@@ -34,10 +34,15 @@ project's renderer settings.
 
 ## Checking it
 
-`Assets/Campus/Tests/CampusWalkTest.cs` drives her with a scripted stick and writes pictures to `out/`:
+`Assets/Campus/Tests/CampusWalkTest.cs` drives her with a scripted stick and writes pictures to `out/`. Run Unity
+through `tools/run_unity.mjs`: it waits for the Mac's heavy lock (`scripts/heavy_lock.mjs`: one heavy job at a time,
+Unity or headless Chrome, across every session and agent), then runs this project in batch mode:
 
-    Unity -batchmode -projectPath unity/CampusWalk -runTests -testPlatform PlayMode -testFilter CampusWalkTest \
+    node unity/CampusWalk/tools/run_unity.mjs -runTests -testPlatform PlayMode -testFilter CampusWalkTest \
       -testResults unity/CampusWalk/out/results.xml -logFile unity/CampusWalk/out/unity.log
+
+A Unity project opens in one process at a time: working in another worktree, give it its own copy (its `Library/`
+can be copied from here with `rsync -a` to skip the first import, and `Assets/MagicaCloth2/` copied too).
 
 It prints `CAMPUS` lines: how far she went, the gaits' speeds, how far her hips get ahead of her, where the hedge
 stopped her. Renders from a Claude session need the Metal shader cache warmed once (memory `unity-oracle`).
