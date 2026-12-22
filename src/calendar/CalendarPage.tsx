@@ -10,7 +10,7 @@ import { STRINGS } from "../gacha/strings";
 import { loadLiveIndex, type LiveIndexEntry } from "../live/LiveBrowser";
 import { jstToday, type HomeCalendar } from "../home/calendar";
 import {
-  alwaysOn, bannerSpan, formatD, jstDay, monthFirst, monthLast, monthName, monthOfDay, monthYm, packLanes, parseD, period,
+  alwaysOn, bannerSpan, daysCovered, formatD, jstDay, monthFirst, monthLast, monthName, monthOfDay, monthYm, packLanes, parseD, period,
   shortMonth, termOfMonth, termStartingOn, termsIn, todayIn, type CalendarBanner, type Day, type GachaCalendar, type Month,
 } from "./model";
 import { bannerInGrid, bannerShown, birthdayShown, DEFAULT_FILTER, filterFromUrl, filterToUrl, isFiltering, liveShown, type CalendarFilter, type Show } from "./filters";
@@ -86,8 +86,7 @@ export default function CalendarPage() {
   // the days the calendar covers: the first banner or live to the end of service
   const range = useMemo(() => {
     if (!data) return null;
-    const first = Math.min(...data.cal.banners.map((b) => jstDay(b.start)), ...data.lives.map((l) => jstDay(l.liveStart!)));
-    const last = Math.max(jstDay(data.cal.serviceEnd), ...data.lives.map((l) => jstDay(l.liveStart!)));
+    const { first, last } = daysCovered(data.cal, data.lives.map((l) => l.liveStart!));
     return { first, last, today: todayIn(jstToday(), first, last) };
   }, [data]);
   const shownMonth = range ? Math.min(Math.max(month ?? monthOfDay(range.today), monthOfDay(range.first)), monthOfDay(range.last)) : null;

@@ -255,7 +255,7 @@ function Over({ col, row, className, children }: { col: number; row: string; cla
 }
 
 /** "20 December 2025: 1 With×MEETS, 3 banners, Megumi's birthday" */
-function dayLabel(d: Day, it: DayItems | undefined, placed: Placed<CalendarBanner>[]): string {
+export function dayLabel(d: Day, it: DayItems | undefined, placed: Placed<CalendarBanner>[]): string {
   const parts: string[] = [];
   const fes = it?.lives.filter((l) => (l.liveType ?? 1) === 1).length ?? 0;
   const wm = (it?.lives.length ?? 0) - fes;

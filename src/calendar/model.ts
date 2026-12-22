@@ -98,6 +98,14 @@ export function dateName(day: Day): string {
   const [y, m, d] = ymd(day);
   return `${d} ${MONTHS[m - 1]} ${y}`;
 }
+/** "18 – 24 Dec 2025", "28 Feb – 6 Mar 2025", "29 Dec 2025 – 4 Jan 2026" */
+export function daysName(a: Day, b: Day): string {
+  const [ya, ma, da] = ymd(a);
+  const [yb, mb, db] = ymd(b);
+  const mon = (m: number) => MONTHS[m - 1].slice(0, 3);
+  if (ya !== yb) return `${da} ${mon(ma)} ${ya} – ${db} ${mon(mb)} ${yb}`;
+  return ma === mb ? `${da} – ${db} ${mon(mb)} ${yb}` : `${da} ${mon(ma)} – ${db} ${mon(mb)} ${yb}`;
+}
 /** "10 Dec 12:00", Japan time. */
 export function shortTime(iso: string): string {
   const [, m, d] = ymd(jstDay(iso));
@@ -136,9 +144,10 @@ export interface Placed<T> {
  * Lanes for the month's banners, so a banner keeps its row from week to week: by the day it shows from in the month
  * (its start, or the 1st), longer first, each in the lowest lane free by then.
  */
-export function packLanes<T>(items: { item: T; a: Day; b: Day }[], mo: Month): Placed<T>[] {
-  const lo = monthFirst(mo);
-  const hi = monthLast(mo);
+export const packLanes = <T>(items: { item: T; a: Day; b: Day }[], mo: Month): Placed<T>[] => packDays(items, monthFirst(mo), monthLast(mo));
+
+/** The same for any run of days (the front page's week strip, WeekStrip.tsx). */
+export function packDays<T>(items: { item: T; a: Day; b: Day }[], lo: Day, hi: Day): Placed<T>[] {
   const shown = items
     .filter((x) => x.a <= hi && x.b >= lo)
     .map((x, i) => ({ ...x, i, from: Math.max(x.a, lo), to: Math.min(x.b, hi) }))
@@ -236,6 +245,12 @@ export function formatD(month: Month, day: Day | null): string {
   }
   const [y, m] = monthYm(month);
   return `${y}-${pad(m)}`;
+}
+
+/** The days the calendar covers: the first banner or live to the end of service. */
+export function daysCovered(cal: GachaCalendar, liveStarts: string[]): { first: Day; last: Day } {
+  const lives = liveStarts.map(jstDay);
+  return { first: Math.min(...cal.banners.map((b) => jstDay(b.start)), ...lives), last: Math.max(jstDay(cal.serviceEnd), ...lives) };
 }
 
 /** "Today" on a calendar of past years: this month and day in the latest year the calendar has it (29 February

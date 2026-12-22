@@ -5,6 +5,8 @@ import { isMidPart, lastRead, useReaderLibrary, type PartProgress } from "./read
 import type { StoryIndex, StoryIndexPart, StoryIndexSeries } from "./types/storyIndex";
 import type { LiveIndexEntry } from "./live/LiveBrowser";
 import { ClipStage, FeaturedStream, clipPoster, type HomeClip } from "./home/clips";
+import { WeekStrip } from "./calendar/WeekStrip";
+import type { GachaCalendar } from "./calendar/model";
 import { ThisWeek, anniversaryLabel, featuredStream, fromTheStart, jstToday, type HomeCalendar } from "./home/calendar";
 import { fmtClock, jstDate, liveLink } from "./live/format";
 import { PartThumb } from "./home/story";
@@ -135,6 +137,8 @@ export default function Home() {
   const liveData = useData<{ lives: LiveIndexEntry[] }>("live_index.json", tab === "lives");
   const clipData = useData<{ clips: HomeClip[] }>("home_clips.json", tab === "lives");
   const cal = loaded(useData<HomeCalendar>("home_calendar.json", tab === "lives"));
+  // the banners for This week's mini calendar (the beta only while the calendar is)
+  const gachaCal = loaded(useData<GachaCalendar>("gacha_calendar.json", __BETA__ && tab === "lives"));
   const demoData = useData<ViewerDemo>("home_viewer_demo.json", tab === "characters");
   const demo = loaded(demoData);
   const story = loaded(storyData);
@@ -395,6 +399,7 @@ export default function Home() {
                   skip={featured?.viewer?.id ?? null}
                   today={today}
                   calendarHref={__BETA__ ? `${BASE}calendar.html` : undefined}
+                  strip={__BETA__ && gachaCal && lives ? <WeekStrip cal={gachaCal} lives={lives} home={cal} today={today} /> : undefined}
                   className={rise(4).className}
                   style={rise(4).style}
                 />
