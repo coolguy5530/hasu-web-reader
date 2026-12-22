@@ -7,6 +7,10 @@
 - style/<1-4>.webp: `icon_style_type_0<n>` (CardDatasRecord.Style: Performer, Moodmaker, Cheerleader, Trickstar).
 - mood/<1-3>.webp: `icon_mood_<n>` (CardDatasRecord.Mood: Happy, Neutral, Mellow).
 - member/<chara>.webp: `icon_charasymbol_<chara>` (CardDetailPanel._charaSymboleIcon).
+- face/<chara>.webp: `icon_face_sd_<chara:0000>_01`, the mini face CommonCharaIcon.UpdateIconMini shows
+  (CharactersRecord.GetIconFaceSdAddress, 'icon_face_sd_{0:0000}_{1:00}' with CharaFaceType.Normal 1): the Training
+  scene's カード一覧 member column (TrainingCharaIconListCell), for the collection and the petal coin exchange. 256 × 256,
+  kept at full size (the column draws it at 153.6 units) and lossy like the skill icons.
 
 Each Sprite at its own rect (see encode() for the sizes). Writes public/assets/gacha/icon/ (the bucket's gacha/icon/,
 docs/asset-server.md).
@@ -40,11 +44,13 @@ MEMBERS = [1021, 1022, 1023, 1031, 1032, 1033, 1041, 1042, 1043, 1051, 1052]
 MAX_SIDE = 144
 
 
-def encode(img: Image.Image) -> io.BytesIO:
+def encode(img: Image.Image, keep_size: bool = False) -> io.BytesIO:
     """The small icons (style, mood, member: 80–120 px) lossless; the skill icons (about 284 × 293, shown at 44 px)
     scaled to MAX_SIDE and lossy, which takes them from 29 KB to about 8 KB each (40 MB → 13 MB for all)."""
     buf = io.BytesIO()
-    if max(img.size) <= MAX_SIDE:
+    if keep_size:
+        img.save(buf, "WEBP", quality=90, alpha_quality=100, method=6)
+    elif max(img.size) <= MAX_SIDE:
         img.save(buf, "WEBP", lossless=True, method=6)
     else:
         k = MAX_SIDE / max(img.size)
@@ -62,6 +68,7 @@ def main() -> None:
     wanted |= {f"icon_style_type_{n:02d}": OUT / "style" / f"{n}.webp" for n in range(1, 5)}
     wanted |= {f"icon_mood_{n}": OUT / "mood" / f"{n}.webp" for n in range(1, 4)}
     wanted |= {f"icon_charasymbol_{c}": OUT / "member" / f"{c}.webp" for c in MEMBERS}
+    wanted |= {f"icon_face_sd_{c:04d}_01": OUT / "face" / f"{c}.webp" for c in MEMBERS}
     index = BundleIndex(INDEX)
     missing, written, total = [], 0, 0
     for name, dest in sorted(wanted.items()):
@@ -76,7 +83,7 @@ def main() -> None:
         if sprite is None:
             missing.append(name)
             continue
-        buf = encode(sprite.image)
+        buf = encode(sprite.image, keep_size=name.startswith("icon_face_sd_"))
         dest.parent.mkdir(parents=True, exist_ok=True)
         dest.write_bytes(buf.getvalue())
         written += 1

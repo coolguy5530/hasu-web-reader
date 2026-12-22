@@ -143,6 +143,8 @@ export function ticketBanner(t: SelectTicketEntry): GachaBanner {
 export interface GachaIndex {
   /** characters id → name as the cards write it */
   members: Record<string, string>;
+  /** characters id → the member's own colour (CharactersRecord), which the game frames her face in */
+  colors?: Record<string, string>;
   /** petal coins a copy you already have turns into, per rarity (petalcoinexchangerate) */
   petal: Record<string, number>;
   /** the petal coin exchange's unit prices by rarity: [lower, upper, price] by the 解放Pt. the card has had from it */

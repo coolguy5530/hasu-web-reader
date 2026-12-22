@@ -22,6 +22,8 @@ Sets (`--set`, all by default), each one sprite per bundle written at its own re
            the 882 × 218 button and its glow), one per row of the catalog's `launcher` (launcherbanners.tsv)
   shop     image_shop_banner_<n> -> gacha/shop/<n>.webp, image_shop_tab_<n> -> gacha/shop/tab_<n>.webp   the shops'
            banners and their shop-list pictures: 7001 セレクトチケット交換所, 3001 ペタルコイン交換所
+  bg       top_background_000000001 -> gacha/bg/top_background_1.webp (2048 × 2048)   the collection's background, the
+           one the Training scene's DeckEditBackground shows (live select's Top)
   ticket   image_selectticket_banner_<id:D7>, image_selectticket_top_<id:D7> -> gacha/ticket/banner/<id>.webp,
            gacha/ticket/top/<id>.webp   the select tickets' entries on the gacha screen (the top still where BgType is 1)
   gift     the gift bonus's, the pull-count prizes' and the select tickets' pictures, by sprite name from their atlases: icon_item_<id:D7>
@@ -131,6 +133,10 @@ def sets(catalog: dict, cards: dict) -> dict[str, list[tuple[str, str]]]:
         "card-after": [(f"image_card_middle_vertical_{c['art'][-1]}", f"card/{s}_after.webp") for s, c in cards["cards"].items() if len(c["art"]) > 1],
         # every card series' first and last art (before and after training), for the card viewer and the hover preview
         "full": [(f"image_card_full_{a}", f"card-full/{a}.webp") for c in cards["cards"].values() for a in c["art"]],
+        # the background behind the Training scene's カード一覧 (the collection): its DeckEditBackground loads the five
+        # live-select backgrounds (Initialize 0x4B6CCAC: top_background_{eSelectLivePanelMove:D9} into
+        # listBackgroundImages, in the enum's order) and the one on screen, BG_LiveTop at the centre, is Top (1)
+        "bg": [("top_background_000000001", "bg/top_background_1.webp")],
     }
 
 
