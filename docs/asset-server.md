@@ -288,6 +288,12 @@ reader's Project SEKAI cast swap (docs/pjsk-cast-swap.md; the front page's stamp
 on. Upload a single file with `upload_assets_gcs.sh pjsk/3d/model/<NN><name>/<file>` rather than the whole
 `pjsk/3d/model`, which re-uploads every GLB and JSON (JSON's gzip timestamps: new versions, re-downloads).
 
+`pjsk/mv/<id>/items/` (72 MVs: 63 on 2026-12-20, then 9 of the JP-only ones; about 6 MB each before gzip): an MV's props in the stage's format
+(`stage.json` + `stage.glb` + `tex/`, `scripts/export_pjsk_mv_items.py`); MVs without props have none.
+
+`pjsk/jacket/<music id>.webp` (187 WebPs, about 3 MB, exported 2026-12-20 (the 17 JP-only songs' from the JP CDN) by `scripts/export_pjsk_jackets.py` from the EN
+CDN's `music/jacket/` bundles, 256 px): the song jackets of the Project SEKAI MVs, for the MV player's Up next card.
+
 ### Source material (not served)
 
 ```
@@ -400,7 +406,8 @@ scripts/update_store_manifest.sh
 - Brotli-encodes `.glb` (`scripts/glb_brotli.py stage` writes quality 11 copies, checked by decoding them, uploaded with
   `--content-encoding=br`, `Content-Type: model/gltf-binary` and `no-transform`; an ASTC costume is about 21% smaller
   than as gzip, a plain one 8%), gzip-encodes a live's chunks and the MV data (`glb_brotli.py stored_gzipped`, `gzip_chunk`, the same bytes every time, sent
-  with `gcloud storage rsync --checksums-only` so unchanged ones aren't; #302) and `.json` (`--gzip-local=json`);
+  with `gcloud storage rsync --checksums-only` so unchanged ones aren't; #302) and `.json` and `.ktx2` (`--gzip-local=json,ktx2`;
+  the MV stages' raw ASTC KTX2s shrink to about 17%);
 - removes a costume's `_astc_lo.glb` / `_astc_mip0.glb` from the bucket when the folder it uploads no longer has them
   (the viewers load them before `_astc.glb`, so a stale pair would show the old model);
 - sets `Cache-Control: public, max-age=604800`, 7 days (`HASU_ASSET_CACHE_CONTROL` to override). Safe

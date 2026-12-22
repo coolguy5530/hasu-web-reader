@@ -6,15 +6,16 @@ import { TAP_MIN_44 } from "../components/tapArea";
 /**
  * YouTube-style link sharing for the choreo viewer: copies a link to this live, optionally
  * starting at the time on screen when the popover opened ("Start at m:ss", on by default).
- * Keeps the page's other parameters (`cast`, `hide`, `stage`, `view`).
+ * Keeps the page's other parameters (`cast`, `hide`, `stage`, `view`). The Project SEKAI MV player shares its
+ * `?mv=` the same way (`param`).
  */
 
-function shareUrl(liveId: string, t: number | null): string {
+function shareUrl(param: string, liveId: string, t: number | null): string {
   const url = new URL(window.location.href);
   url.hash = "";
   url.searchParams.delete("devKey");
   url.searchParams.delete("clip");
-  url.searchParams.set("live", liveId);
+  url.searchParams.set(param, liveId);
   if (t !== null) url.searchParams.set("t", String(Math.round(Math.max(0, t))));
   else url.searchParams.delete("t");
   return url.toString();
@@ -24,10 +25,16 @@ export default function ShareButton({
   liveId,
   title,
   getTime,
+  param = "live",
+  what = "live",
 }: {
   liveId: string;
   title?: string;
   getTime: () => number;
+  /** the URL parameter that names it */
+  param?: string;
+  /** what it is, in the button's tooltip */
+  what?: string;
 }) {
   const [open, setOpen] = useState(false);
   const [at, setAt] = useState(0);
@@ -37,7 +44,7 @@ export default function ShareButton({
   const rootRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
-  const url = useMemo(() => (open ? shareUrl(liveId, withTime ? at : null) : ""), [open, liveId, withTime, at]);
+  const url = useMemo(() => (open ? shareUrl(param, liveId, withTime ? at : null) : ""), [open, param, liveId, withTime, at]);
   const canNativeShare = typeof navigator !== "undefined" && typeof navigator.share === "function";
 
   useEffect(() => {
@@ -104,7 +111,7 @@ export default function ShareButton({
         className={`relative flex shrink-0 items-center gap-1 rounded px-2 py-0.5 text-xs touch:px-3 touch:py-2 ${TAP_MIN_44} ${
           open ? "bg-action-gradient text-white" : "bg-slate-800 text-slate-200 hover:bg-slate-700"
         }`}
-        title="Copy a link to this live and timestamp"
+        title={`Copy a link to this ${what} and timestamp`}
         aria-expanded={open}
         aria-haspopup="dialog"
       >

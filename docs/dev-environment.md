@@ -195,6 +195,31 @@ uv run --with numpy --with pillow --with yt-dlp python -I scripts/compare_story_
   absolute 5.0 per pixel (the reader before #117, captured the same way: 9.7; line 12's 9.2 is a blink and a smile,
   which are random). Those figures are at `--scale 1`, the default then.
 
+## The MV player next to the official videos
+
+`scripts/compare_mv.py` does the same for the Project SEKAI MV player (`live.html?mv=<id>`): the official 3D MV
+upload on the left, the player on the right, at the same timeline times, in `.inspect-tmp/mv-compare/<id>/grid.png`
+(main checkout).
+
+```
+VITE_ASSET_BASE_URL= npx vite --port 5330 --strictPort --host 127.0.0.1   # a dev server of your checkout
+uv run --with pygltflib --with numpy --with pillow python -I scripts/compare_mv.py 0474 \
+    (--times 30,41.5 | --auto 6) [--vocal <ab>|sekai] [--offset -7.0] [--site http://127.0.0.1:5330/] [--params "cast=…"] \
+    [--size 1280x720] [--preroll 0.5] [--out DIR]
+```
+
+- The videos are the user's downloads in the main checkout's `.inspect-tmp/pjsk-mv/official/` (148 on 2026-12-20,
+  `videos.tsv`); an MV without one stops the script. The MV's data comes from the local store (`pjsk/mv/<id>/`), so in
+  a worktree symlink the main checkout's `public/assets` (and never `vite build` with the link in place).
+- It measures video time − timeline time from the audio (compare_archive.py's loudness envelopes) for each of the MV's
+  vocals, keeps the vocal that matches best and renders with it, and fits the slow drift most uploads have (about
+  62 ms a minute); docs/pjsk-mv.md, "Comparing with the official videos". Without `--times` or `--auto` it only
+  prints the measurement (a few seconds, no browser). `--offset` skips it.
+- The player's frames come from `scripts/mv_frames.mjs` (headless system Chrome, `holdHeavyLock()`, the sandbox off),
+  which waits for the loading gate, sizes the stage itself and steps `window.__mvStage` (dev builds only) from
+  `--preroll` before each time, so the cloth has settled. It renders the MV's own camera and the vocal's default cast:
+  the official videos show the Project SEKAI characters, the player Hasu members, so faces and costumes never match.
+
 ## A slow phone network
 
 `scripts/slow_network_serve.mjs` serves a production build and a stand-in for the asset signer (302 to the file, the

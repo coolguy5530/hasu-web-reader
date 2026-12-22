@@ -213,6 +213,14 @@ export interface PjskChoice {
   onWear: (id: string) => void;
 }
 
+/** The picker's words for "as recorded", the badge on what she wore here, and the captions under it. */
+export interface PickerWords {
+  asRecorded: string;
+  here: string;
+  one: string;
+  many: (n: number) => string;
+}
+
 /** The grid's "character" for the Project Sekai stand-ins (no Hasu character id is 0). */
 const PJSK = 0;
 
@@ -231,6 +239,8 @@ interface PickerProps {
   onChange: (o: CastOverride) => void;
   /** The story reader: its words ("in this story"), no motion choice. */
   story?: boolean;
+  /** Other words than the live's or the story's (the Project Sekai MV player: "Default", "this MV"). */
+  words?: PickerWords;
   /** Project Sekai stand-ins, as another "character" in the grid (the story reader). */
   pjsk?: PjskChoice;
 }
@@ -281,7 +291,7 @@ export function CostumePicker({ onOpen, ...props }: PickerProps & {
  */
 export function CostumePickerDialog({
   slot, name, override, members, recorded, recordedNow = null, liveId, catalog, stage, onChange, onClose,
-  story = false, pjsk,
+  story = false, pjsk, words: wordsProp,
 }: PickerProps & {
   /** The costume her slot wears at the moment (LiveStage.recordedCostume), for the preview. */
   recordedNow?: string | null;
@@ -308,9 +318,9 @@ export function CostumePickerDialog({
     (d.costume ?? null) !== (costume ?? null) || (d.head ?? null) !== (head ?? null) || (d.pjsk ?? null) !== (pjsk?.current ?? null);
   const changed = differs(draft);
   const herLabel = pjsk?.current ? `${name} (replaced with ${pjsk.models.find((m) => m.id === pjsk.current)?.name ?? pjsk.current})` : castLabel(slot, name, override);
-  const words = story
+  const words: PickerWords = wordsProp ?? (story
     ? { asRecorded: "As in the story", here: "this story", one: "What she wears here", many: (n: number) => `Her ${n} costumes, changing when she does` }
-    : { asRecorded: "As recorded", here: "this live", one: "What she wore", many: (n: number) => `Her ${n} costumes, changing when she did` };
+    : { asRecorded: "As recorded", here: "this live", one: "What she wore", many: (n: number) => `Her ${n} costumes, changing when she did` });
 
   /**
    * Her costumes, one tile per series with its hairstyles inside (Project Sekai keeps a costume's colours on one

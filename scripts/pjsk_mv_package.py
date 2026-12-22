@@ -1,0 +1,350 @@
+#!/usr/bin/env python3
+"""Package pjsk_mv_export.py's intermediate store for the site (docs/pjsk-mv.md, "The site's format"): the bucket's
+layout under pjsk/mv/<id>/, written to the main checkout's public/assets/ (the shared local store).
+
+  mv.json             format "pjsk-mv/1": the MV's positions, its dancers' tracks (motion and face clips per Character
+                      track, with start, clipIn, timeScale, duration and extrapolation), each clip's frames and fps, the
+                      camera's schedule and clips, the vocals, cut-ins, and the spans each position's dancer is hidden
+                      (`meshOff`, the CharacterMeshOffTracks; --mesh-off-only rewrites just that)
+  motion/<clip>.bin   30 fps; per frame 21 float32 (bodyPosition xyz per unit of humanScale, bodyRotation xyzw, Position
+                      pos xyz + rot xyzw, PositionOffset pos xyz + rot xyzw), all frames, then 95 int16 muscles × 1/8192
+                      (HumanTrait order) for all frames. Unity axes.
+  face/<clip>.bin     60 fps; per frame one uint8 per listed shape (the clip's shapes that ever move), weight × 2.55
+  camera/<clip>.bin   60 fps; per frame 9 float32: mainCam's (or for sub_camera_ clips subCam's, or subCam/Camera's where
+                      that's what moves) position xyz, rotation xyzw, vertical FOV in degrees (the parameter node's
+                      z × 100 at 16:9, or the Camera's own field of view) and focus distance (the parameter node's
+                      scale.x), NaN where the clip doesn't say. Unity axes. mv.json's clip entry lists the frame runs
+                      the camera is off (`off`).
+  vocal/<ab>.m4a      as exported
+
+mv.json's vocals come from the game's musicVocals (the master data pjsk_fetch.py writes to --master): `characters` is
+the singers that are game characters (ids for the default cast, cast.ts), `singers` every singer's English name, outside
+characters too (outsideCharacters: GUMI, IA, …, whose ids overlap the game characters'), and `caption` the game's label
+("VIRTUAL SINGER ver."). --vocals-only rewrites just that in the packaged mv.json files.
+
+  uv run --with numpy python -I scripts/pjsk_mv_package.py --export <dir> --out <public/assets/pjsk/mv> (<id>... | --all)
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import shutil
+import zlib
+from pathlib import Path
+
+import numpy as np
+
+FORMAT = "pjsk-mv/1"
+MUSCLE_SCALE = 8192  # muscles reach −3.5..+1.8 (docs), inside ±4
+MAIN_CAM = zlib.crc32(b"mainCam")
+SUB_CAM = zlib.crc32(b"subCam")
+SUB_CAM_CAMERA = zlib.crc32(b"subCam/Camera")
+CHAR_TRACK = re.compile(r"^Character(\d+)(?:_(Female|Male))?$")
+DEFAULT_MASTER = Path.home() / "github" / "hasu-web-reader" / "data-inspect" / "pjsk" / "master"
+
+
+class Vocals:
+    """mv.json's vocals from the master data (musicVocals, gameCharacters, outsideCharacters)."""
+
+    def __init__(self, master: Path):
+        load = lambda name: json.loads((master / f"{name}.json").read_text(encoding="utf-8"))
+        self.rows = {v["id"]: v for v in load("musicVocals")}
+        self.names = {("game_character", c["id"]): c["givenName"] for c in load("gameCharacters")}
+        self.names |= {("outside_character", c["id"]): c["name"] for c in load("outsideCharacters")}
+
+    def __call__(self, vocals: list[dict]) -> list[dict]:
+        out = []
+        for v in vocals:
+            row = self.rows[v["id"]]
+            chars = sorted(row["characters"], key=lambda c: c["seq"])
+            out.append({
+                "id": v["id"], "type": v["type"], "assetbundleName": v["assetbundleName"],
+                "characters": [c["characterId"] for c in chars if c["characterType"] == "game_character"],
+                "singers": [self.names.get((c["characterType"], c["characterId"]), f"#{c['characterId']}") for c in chars],
+                "caption": row.get("caption"),
+            })
+        return out
+
+
+def off_runs(on: list | None) -> list:
+    """[first, last] frame of each run the camera is off (its Camera disabled or a GameObject inactive)."""
+    if not on or all(on):
+        return []
+    off, start = [], None
+    for f, v in enumerate(on + [1]):
+        if not v and start is None:
+            start = f
+        elif v and start is not None:
+            off.append([start, f - 1])
+            start = None
+    return off
+
+
+def qmul(a: np.ndarray, b: np.ndarray) -> np.ndarray:
+    ax, ay, az, aw = np.moveaxis(a, -1, 0)
+    bx, by, bz, bw = np.moveaxis(b, -1, 0)
+    return np.stack([aw * bx + ax * bw + ay * bz - az * by, aw * by - ax * bz + ay * bw + az * bx,
+                     aw * bz + ax * by - ay * bx + az * bw, aw * bw - ax * bx - ay * by - az * bz], -1)
+
+
+def qrot(q: np.ndarray, v: np.ndarray) -> np.ndarray:
+    u, w = q[..., :3], q[..., 3:4]
+    t = 2 * np.cross(u, v)
+    return v + w * t + np.cross(u, t)
+
+
+def look_rotation(f: np.ndarray) -> np.ndarray:
+    """Unity's Quaternion.LookRotation(forward, Vector3.up) per row (Transform.LookAt's worldUp default)."""
+    z = f / np.maximum(np.linalg.norm(f, axis=-1, keepdims=True), 1e-9)
+    x = np.cross([0.0, 1.0, 0.0], z)
+    x /= np.maximum(np.linalg.norm(x, axis=-1, keepdims=True), 1e-9)
+    y = np.cross(z, x)
+    m = np.stack([x, y, z], -1)  # columns: right, up, forward
+    out = np.zeros((len(f), 4))
+    for i, r in enumerate(m):
+        tr = r[0, 0] + r[1, 1] + r[2, 2]
+        if tr > 0:
+            s_ = np.sqrt(tr + 1) * 2
+            out[i] = [(r[2, 1] - r[1, 2]) / s_, (r[0, 2] - r[2, 0]) / s_, (r[1, 0] - r[0, 1]) / s_, s_ / 4]
+        elif r[0, 0] > r[1, 1] and r[0, 0] > r[2, 2]:
+            s_ = np.sqrt(1 + r[0, 0] - r[1, 1] - r[2, 2]) * 2
+            out[i] = [s_ / 4, (r[0, 1] + r[1, 0]) / s_, (r[0, 2] + r[2, 0]) / s_, (r[2, 1] - r[1, 2]) / s_]
+        elif r[1, 1] > r[2, 2]:
+            s_ = np.sqrt(1 + r[1, 1] - r[0, 0] - r[2, 2]) * 2
+            out[i] = [(r[0, 1] + r[1, 0]) / s_, s_ / 4, (r[1, 2] + r[2, 1]) / s_, (r[0, 2] - r[2, 0]) / s_]
+        else:
+            s_ = np.sqrt(1 + r[2, 2] - r[0, 0] - r[1, 1]) * 2
+            out[i] = [(r[0, 2] + r[2, 0]) / s_, (r[1, 2] + r[2, 1]) / s_, s_ / 4, (r[1, 0] - r[0, 1]) / s_]
+    return out
+
+
+SUB_ROOT, SUB_CAM_PARAM, SUB_TARGET = 0, zlib.crc32(b"subCam/CamParam"), zlib.crc32(b"subCam/target")
+# the SubCamera rig prefab's rest (the app's own data, docs/pjsk-mv.md, "The game's camera rigs"): every node at the
+# identity but CamParam (z 0.35); the Camera's field of view 30
+SUB_REST = {SUB_CAM_PARAM: (np.array([0.0, 0.0, 0.35]), np.array([0.0, 0.0, 0.0, 1.0]), np.ones(3))}
+SUB_FOV = 30.0
+
+
+def sub_camera(d: dict, a: np.ndarray) -> np.ndarray:
+    """The sub camera per frame, as SubCamera.LateUpdate (RVA 0x561D194) leaves its Camera: posed by the rig
+    (SubCamera root · subCam · subCam/Camera, each node's sampled local transform or the prefab's rest), turned to
+    LookAt(subCam/target) where activeTarget is on, FOV = CamParam.localPosition.z × 100 where useCameraParam is on,
+    otherwise the Camera's own field of view; focus CamParam's scale.x then, NaN otherwise. Unity axes."""
+    F = d["frames"]
+    idx = {h: i for i, h in enumerate(d["paths"])}
+
+    def local(h):
+        if h in idx:
+            r = a[:, idx[h]].astype(np.float64)
+            return r[:, 0:3], r[:, 3:7] / np.maximum(np.linalg.norm(r[:, 3:7], axis=1, keepdims=True), 1e-9), r[:, 7:10]
+        p, q, sc = SUB_REST.get(h, (np.zeros(3), np.array([0.0, 0.0, 0.0, 1.0]), np.ones(3)))
+        return np.tile(p, (F, 1)), np.tile(q, (F, 1)), np.tile(sc, (F, 1))
+
+    def world(chain):
+        P, Q, S = np.zeros((F, 3)), np.tile([0.0, 0.0, 0.0, 1.0], (F, 1)), np.ones((F, 3))
+        for h in chain:
+            p, q, sc = local(h)
+            P = P + qrot(Q, S * p)
+            Q = qmul(Q, q)
+            S = S * sc
+        return P, Q
+
+    pos, rot = world([SUB_ROOT, SUB_CAM, SUB_CAM_CAMERA])
+    if "activeTarget" in d and any(d["activeTarget"]):
+        tpos, _ = world([SUB_ROOT, SUB_CAM, SUB_TARGET])
+        look = look_rotation(tpos - pos)
+        # Transform.LookAt leaves the rotation alone when the target is where the camera is (a zero view vector: the
+        # look rotation fails and nothing is set), as in the MVs that switch activeTarget on but never move `target`
+        # off the rig's subCam (0212, 0325, 0498, 0540, 103980-103983)
+        apart = np.linalg.norm(tpos - pos, axis=1) > 1e-5
+        on = (np.array(d["activeTarget"], bool)[:F] & apart)[:, None]
+        rot = np.where(on, look, rot)
+    fov = np.array(d["fov"], np.float64)[:F] if "fov" in d else np.full(F, SUB_FOV)
+    focus = np.full(F, np.nan)
+    if "useCameraParam" in d and any(d["useCameraParam"]):
+        pp, _, ps = local(SUB_CAM_PARAM)
+        use = np.array(d["useCameraParam"], bool)[:F]
+        fov = np.where(use, pp[:, 2] * 100, fov)
+        focus = np.where(use, ps[:, 0], focus)
+    return np.concatenate([pos, rot, fov[:, None], focus[:, None]], axis=1)
+
+
+def sub_target(data: dict) -> list[int]:
+    """The sub camera's render target, [width, height]: LiveMonitorManager.CreateSubCameraRenderTexture (RVA 0x562AAE8)
+    takes cameraInfo.subCameraCustomWidth / Height for SubCameraResolution Custom (1), else 256 x 128."""
+    ci = data.get("cameraInfo") or {}
+    if ci.get("subCameraResolution") == 1 and ci.get("subCameraCustomWidth") and ci.get("subCameraCustomHeight"):
+        return [int(ci["subCameraCustomWidth"]), int(ci["subCameraCustomHeight"])]
+    return [256, 128]
+
+
+MESH_OFF_TRACK = re.compile(r"^Character(\d+)_MeshOff$")
+
+
+def mesh_off(m: dict) -> dict[str, list[list[float]]]:
+    """mv.json `meshOff`: per position, the [start, end] spans its dancer isn't drawn. The game binds a
+    CharacterMeshOffTrack by its name (`Character{n}` + "_MeshOff", string literals of the 7.2.0 client) and hides the
+    character while a clip plays (CharacterMeshOffMixerBehaviour.EnableProcess); every clip in the MVs (1,414 in 75 MVs,
+    2026-12-21) has state AllHide, the whole body."""
+    out: dict[str, list[list[float]]] = {}
+    for t in m["tracks"]["character"]:
+        g = MESH_OFF_TRACK.match(t["name"])
+        if not g or t["type"] != "CharacterMeshOffTrack" or t["muted"]:
+            continue
+        spans = out.setdefault(g.group(1), [])
+        spans += [[round(c["start"], 4), round(c["start"] + c["duration"], 4)] for c in t["clips"] if c["duration"] > 0]
+        spans.sort()
+    return out
+
+
+def package(src: Path, dest: Path, vocals: Vocals) -> dict:
+    m = json.loads((src / "mv.json").read_text())
+    if not m.get("complete"):
+        raise ValueError("export not complete")
+    for sub in ("motion", "face", "camera", "vocal"):
+        (dest / sub).mkdir(parents=True, exist_ok=True)
+
+    motions = {}
+    for name in m["clips"]["motion"]:
+        meta = json.loads((src / "motion" / f"{name}.json").read_text())
+        a = np.fromfile(src / "motion" / f"{name}.bin", dtype="<f4").reshape(meta["frames"], meta["stride"])
+        q = np.clip(np.round(a[:, :95] * MUSCLE_SCALE), -32767, 32767).astype("<i2")
+        with open(dest / "motion" / f"{name}.bin", "wb") as f:
+            f.write(np.ascontiguousarray(a[:, 95:116], dtype="<f4").tobytes())
+            f.write(q.tobytes())
+        motions[name] = {"frames": meta["frames"], "fps": meta["fps"], "still": m["motions"][name]["still"]}
+
+    faces = {}
+    for name in m["clips"]["face"]:
+        d = json.loads((src / "face" / f"{name}.json").read_text())
+        a = np.array(d["data"], dtype=np.float32).reshape(d["frames"], -1)
+        keep = [i for i in range(a.shape[1]) if np.abs(a[:, i]).max() > 0.01]
+        np.clip(np.round(a[:, keep] * 2.55), 0, 255).astype(np.uint8).tofile(dest / "face" / f"{name}.bin")
+        faces[name] = {"frames": d["frames"], "fps": d["fps"], "shapes": [d["shapes"][i] for i in keep]}
+
+    cameras = {}
+    clips = [(n, MAIN_CAM) for n in m["clips"]["camera"]] + [(n, SUB_CAM) for n in m["clips"].get("subCamera", [])]
+    for name, anchor in clips:
+        d = json.loads((src / "camera" / f"{name}.json").read_text())
+        a = np.array(d["data"], dtype=np.float32).reshape(d["frames"], len(d["paths"]), 10)
+        if anchor == SUB_CAM:
+            out = sub_camera(d, a)
+            out.astype("<f4").tofile(dest / "camera" / f"{name}.bin")
+            cameras[name] = {"frames": d["frames"], "fps": d["fps"]}
+            off = off_runs(d.get("on"))
+            if off:
+                cameras[name]["off"] = off
+            continue
+        cam = d["paths"].index(anchor)
+        # the parameter node: the other one (PostEffectV2.parameterTransform for the main camera, SubCamera.cameraParameter
+        # for the sub camera), position.z × 100 = FOV, scale.x = focus
+        others = [i for i in range(len(d["paths"])) if i != cam]
+        if len(others) > 1:
+            raise ValueError(f"{name}: expected the camera and one parameter node, got {d['paths']}")
+        if others:
+            prm = others[0]
+            out = np.concatenate([a[:, cam, 0:7], a[:, prm, 2:3] * 100, a[:, prm, 7:8]], axis=1)
+        elif "fov" in d:
+            # the Camera's field of view (vertical, Unity's Camera.fieldOfView); no focus distance
+            fov = np.array(d["fov"], np.float32)[:, None]
+            out = np.concatenate([a[:, cam, 0:7], fov, np.full((len(a), 1), np.nan, np.float32)], axis=1)
+        else:
+            # a fixed camera (MVs 0212, 0325: mainCam's constant pose only): the parameter node keeps the rig prefab's
+            # values, which aren't in the CDN bundles; NaN, and the player falls back (mvCamera.ts)
+            out = np.concatenate([a[:, cam, 0:7], np.full((len(a), 2), np.nan, np.float32)], axis=1)
+        out.astype("<f4").tofile(dest / "camera" / f"{name}.bin")
+        cameras[name] = {"frames": d["frames"], "fps": d["fps"]}
+        off = off_runs(d.get("on"))
+        if off:
+            cameras[name]["off"] = off
+
+    for v in m["vocals"]:
+        shutil.copyfile(src / "vocal" / f"{v['assetbundleName']}.m4a", dest / "vocal" / f"{v['assetbundleName']}.m4a")
+
+    tracks = []
+    for t in m["tracks"]["character"]:
+        g = CHAR_TRACK.match(t["name"])
+        clips = [c for c in t["clips"] if c["clip"] and (c["clip"].startswith("motion_") or c["clip"].startswith("face_"))]
+        if not g or not clips or t["muted"]:
+            continue
+        kinds = {c["clip"].split("_")[0] for c in clips}
+        tracks.append({
+            "position": int(g.group(1)), "variant": (g.group(2) or "").lower() or None,
+            "kind": "motion" if kinds == {"motion"} else "face" if kinds == {"face"} else "mixed",
+            "clips": [{k: c[k] for k in ("clip", "start", "clipIn", "timeScale", "duration", "pre", "post")} for c in clips],
+        })
+    def track_of(rig: str, prefix: str) -> list[dict]:
+        return [{k: c[k] for k in ("clip", "start", "clipIn", "timeScale", "duration", "pre", "post")}
+                for t in m["tracks"]["camera"] if t["name"] == rig and not t["muted"]
+                for c in t["clips"] if c["clip"] in cameras and c["clip"].startswith(prefix)]
+    cam_track = track_of("MainCamera", "main_camera_")
+    sub_track = track_of("SubCamera", "sub_camera_")
+    data = m["musicVideoData"]
+    ends = [c["start"] + c["duration"] for t in tracks for c in t["clips"]] + [c["start"] + c["duration"] for c in cam_track]
+    cut = data.get("cutinInfo") or {}
+    out = {
+        "format": FORMAT,
+        "id": m["id"],
+        "name": m["name"],
+        "title": m["title"],
+        "fillerSec": m["fillerSec"],
+        "duration": max(ends) if ends else 0,
+        "positions": [{k: ci.get(k) for k in ("id", "prefabType", "isHeelOffset", "defaultHeelOffset")}
+                      | {"motionType": ci["motionInfo"]["motionType"], "uniqueCharacterIds": ci["motionInfo"]["uniqueCharacterIds"]}
+                      for ci in data["characterInfos"]],
+        "tracks": tracks,
+        "meshOff": mesh_off(m),
+        "camera": {"track": cam_track, "subTrack": sub_track, "clips": cameras, "subTarget": sub_target(data)},
+        "motions": motions,
+        "faces": faces,
+        "vocals": vocals(m["vocals"]),
+        "cutin": {"parent": cut.get("ParentId") or None, "children": cut.get("ChildIds") or []},
+        "sources": m["sources"],
+    }
+    (dest / "mv.json").write_text(json.dumps(out, ensure_ascii=False, separators=(",", ":")))
+    return out
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("ids", nargs="*")
+    ap.add_argument("--all", action="store_true")
+    ap.add_argument("--export", type=Path, help="pjsk_mv_export.py's store (not needed with --vocals-only)")
+    ap.add_argument("--out", type=Path, required=True)
+    ap.add_argument("--master", type=Path, default=DEFAULT_MASTER)
+    ap.add_argument("--vocals-only", action="store_true", help="rewrite only the vocals of the packaged mv.json files")
+    ap.add_argument("--mesh-off-only", action="store_true", help="rewrite only meshOff of the packaged mv.json files (from --export)")
+    a = ap.parse_args()
+    if not a.vocals_only and not a.export:
+        ap.error("--export is needed unless --vocals-only")
+    ids = sorted(p.parent.name for p in (a.out if a.vocals_only or a.mesh_off_only else a.export).glob("*/mv.json")) if a.all else a.ids
+    vocals = Vocals(a.master)
+    failed = []
+    for n, mv in enumerate(ids, 1):
+        try:
+            if a.mesh_off_only:
+                f = a.out / mv / "mv.json"
+                out = json.loads(f.read_text(encoding="utf-8"))
+                out["meshOff"] = mesh_off(json.loads((a.export / mv / "mv.json").read_text()))
+                f.write_text(json.dumps(out, ensure_ascii=False, separators=(",", ":")))
+                print(f"[{mv}] {n}/{len(ids)} meshOff: {sum(map(len, out['meshOff'].values()))} spans", flush=True)
+                continue
+            if a.vocals_only:
+                f = a.out / mv / "mv.json"
+                out = json.loads(f.read_text(encoding="utf-8"))
+                out["vocals"] = vocals(out["vocals"])
+                f.write_text(json.dumps(out, ensure_ascii=False, separators=(",", ":")))
+                print(f"[{mv}] {n}/{len(ids)} vocals", flush=True)
+                continue
+            package(a.export / mv, a.out / mv, vocals)
+            print(f"[{mv}] {n}/{len(ids)} packaged", flush=True)
+        except Exception as e:
+            print(f"[{mv}] {n}/{len(ids)} failed: {e}", flush=True)
+            failed.append(mv)
+    if failed:
+        raise SystemExit("failed: " + " ".join(failed))
+
+
+if __name__ == "__main__":
+    main()
