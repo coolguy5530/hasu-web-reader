@@ -98,7 +98,8 @@ function EdgeTab({ onOpen }: { onOpen: () => void }) {
       }}
       onPointerCancel={() => (drag.current = null)}
       onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), onOpen())}
-      className={`fixed left-0 z-[950] flex h-14 w-7 -translate-y-1/2 touch-none select-none flex-col items-center justify-center gap-1 rounded-r-md border border-l-0 border-line bg-surface/80 text-action opacity-80 backdrop-blur-sm hover:opacity-100 ${FOCUS}`}
+      // light: the front page's light mode (docs/ui.md "Light mode"), where the accent is 2.5:1 on white
+      className={`fixed left-0 z-[950] flex h-14 w-7 -translate-y-1/2 touch-none select-none flex-col items-center justify-center gap-1 rounded-r-md border border-l-0 border-line bg-surface/80 text-action opacity-80 backdrop-blur-sm hover:opacity-100 light:text-muted ${FOCUS}`}
     >
       <MessageSquareText className="h-3.5 w-3.5" />
       <span className="text-[9px] font-medium uppercase tracking-wider [writing-mode:vertical-rl]">Beta</span>
@@ -201,7 +202,7 @@ function BetaFeedback() {
             <p className="mt-3 text-xs text-muted">
               Also sent: this page's link, your device and browser, and recent errors{me ? `, from ${me}` : ""}.
             </p>
-            {state === "error" && <p className="mt-2 text-xs text-amber-300">{error}</p>}
+            {state === "error" && <p className="mt-2 text-xs text-amber-300 light:text-amber-700">{error}</p>}
             <div className="mt-4 flex justify-end gap-2">
               <button type="button" onClick={() => setOpen(false)} className={`min-h-11 rounded-md px-4 text-muted hover:text-fg ${FOCUS}`}>
                 Cancel

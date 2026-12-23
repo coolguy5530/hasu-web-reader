@@ -55,7 +55,7 @@ longer on it stops working. If a link gets passed around, remove the tester and 
 on the admin site; the request logs of `hasu-beta` have them too (in the URL of the first request), which only the
 project's owners can read.
 
-To send a tester a page (e.g. `…/characters.html?who=g`), paste it in the box above the list before **Copy
+To send a tester a page (e.g. `…/characters.html?who=g`, Ginko), paste it in the box above the list before **Copy
 link**: the link opens that page. A tester who's already been in can be sent plain page links.
 
 ## Feedback
@@ -157,7 +157,7 @@ stay off `main` (CLAUDE.md, "Workflow"): **SIFAS dances** (`sifas-motion`, draft
 in the bucket for the testers since that day: paste that page into the Testers tab's box for an invite link that opens
 it) and **otaku mode** (`otaku-mode`, draft PR #267; the Player (otaku mode) checkbox in any Fes×LIVE).
 **Project Sekai MVs** (`pjsk-mv-spike`, draft PR #114) went in on 2026-12-19 (0d43feaf, merged on a detached HEAD): the
-MV player at `live.html?mv=<id>` (not linked from any page yet; paste e.g. `live.html?mv=474` into the Testers tab's box).
+MV player at `live.html?mv=<id>`, listed on the front page's SEKAI tab since 2026-12-20 (below).
 All 228 MVs play their dances, camera, faces, vocals, stage, effects and post effects from `pjsk/mv/` in the bucket
 (every MV's stage since 35a10798, 2026-12-19) (`docs/pjsk-mv.md` on that branch). The merge kept `beta`'s
 picker (no head tab) and `writePose`.
@@ -175,6 +175,9 @@ jackets, the header's icons, and the Story tab as the reader's own chapter menu 
 Fes×LIVEs among the chapters, the paging arrows; `StorySelector`, `EpisodeTimeline`, `EdgeArrows`). Still beta only: Read
 on (the reader's auto-continue) and the live viewer's Up next back to the story. `src/Home.tsx` is now one file for both:
 merging `main` back into `beta` takes `main`'s (its `BETA_PARTS` finds the beta's sections there).
+
+**The campus walk** (`agents/campus-walk`, `docs/campus.md`) went in on 2026-12-22: `campus.html`, made by the beta build
+only, linked from the 3D Viewer tab ("Walk the campus", 2026-12-22, the user's ask).
 **Stage 30's screen movies** (#141) went in on 2026-12-20, from `main`: the play-off arena's circle and stairs rebuilt from
 the broadcast (`fes-20250126-2`: KEY of Like 303 s, ジョーショーキリュー 597 s, バアドケージ 916 s, the MC 1481 s;
 `fes-20250126`: AURORA FLOWER 954 s). The code is on `main` behind `__BETA__` (`venueAt` in `venueScreens.ts`), so the
