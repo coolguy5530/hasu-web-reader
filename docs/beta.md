@@ -156,7 +156,7 @@ All 228 MVs play their dances, camera, faces, vocals, stage, effects and post ef
 (every MV's stage since 35a10798, 2026-12-19) (`docs/pjsk-mv.md` on that branch). The merge kept `beta`'s
 picker (no head tab) and `writePose`.
 **The campus walk** (`agents/campus-walk`, `docs/campus.md`) went in on 2026-12-22: `campus.html`, made by the beta build
-only, linked from the 3D Viewer tab ("Walk the campus", 2026-12-23, the user's ask).
+only, linked from the 3D Viewer tab ("Walk the campus", 2026-12-22, the user's ask).
 **Front-page tabs** (beta 2026-12-20): their release to the site (2026-12-22, `agents/home-release`, after the gacha's
 PR #265) brings the Lives and Story tabs with the Gacha and Cards links (2026-12-22: Gacha opens the gacha page's This
 day section rather than a tab of its own), the phone's bar (Lives · Story · MENU · Gacha · Cards), the game's MENU
