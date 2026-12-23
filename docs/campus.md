@@ -53,7 +53,7 @@ stays dark where the crowd stood (left out: crowds are off on phones, and walkin
   rig with the auto blink, cloth). Everyone wears her winter uniform with loafers (`3d_costume_1006…`, series 1006; Kozue
   and Sayaka hairstyle 02, the only ones with loafers).
 
-## Members you meet (`scripts/make_campus_npcs.py` → `public/data/campus/npcs.json`)
+## Members you meet (`scripts/make_campus_npcs.py` → `public/data/campus/npcs.json`, `npcs-<cid>.json`)
 
 The eight who performed The Buds (its `index.json` members), less whoever you play. Each part of the campus the story
 also goes to is a zone, with the story places whose background notes or 3D sets name it:
@@ -68,12 +68,22 @@ also goes to is a zone, with the story places whose background notes or 3D sets 
 
 A member stands in the zone where she has the most lines alone, two at most to a zone (2026-12-22: Kaho and Ginko at
 the gate, Sayaka and Rurino in the courtyard, Kosuzu and Ceras in front of the school, Hime at the 2nd music hall, Izumi
-at the gym), in her most common standing motion there. A talk is up to three of her lines in a row in one part, no one
-else speaking between, at least 12 characters (less dots and marks), lines of dots alone skipped; the 105th term's first,
-20 kept each (123 talks, 42 kB). Each keeps the reader's English and line number; the stage puts her on the open floor
-nearest her spot (`Ground.openSpotNear`) and builds her when you come within 48 m (32 on phones), freeing her past 70
-(48). The minimap is the campus drawn once from straight above, the members as the story's little face icons
-(`charamini_icon_face_sd_<id>_01`).
+at the gym), in her most common standing motion there. What she says depends on who you play (`?as=`):
+
+- **Playing one of The Buds' eight** (`npcs-<cid>.json`, 48–57 kB each): each talk is a real exchange between you and
+  her in one part at the same place — your line immediately followed by her reply (both speaking alone, `characterId`
+  set), continuing up to 3 lines each way while they alternate — at her zone's places first, then anywhere in the story,
+  105th term first, at least 12 characters (less dots and marks), 20 kept per pair (140 talks per player character;
+  1,120 talks and 2,582 lines across all 8 files, 269 in-zone, all with English). Each line carries its speaker's
+  `characterId`, so the message window shows `[花帆]` for yours and hers for her reply.
+- **Anyone else** (fallback `npcs.json`): up to three of her own lines in a row in one part at her zone's places, no
+  one else speaking between, at least 12 characters, lines of dots alone skipped; 105th term first, 20 kept each
+  (123 talks, 42 kB).
+
+Each line keeps the reader's English, its story motion and the talk's starting line number (`?line=`); the stage puts
+her on the open floor nearest her spot (`Ground.openSpotNear`) and builds her when you come within 48 m (32 on phones),
+freeing her past 70 (48). The minimap is the campus drawn once from straight above, the members as the story's little
+face icons (`charamini_icon_face_sd_<id>_01`).
 
 Phones: not run on an iPhone. The choreo viewer already draws stage 38 with all eight members on phones (The Buds);
 the walk draws the same venue with less of the show (no crowd, moving lights or screens) and at most the members within
