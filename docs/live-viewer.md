@@ -2285,8 +2285,11 @@ copy a link. Linked from the front page's footer.
     which every offset pointed out, up to 5.8 cm), turned as its particles have turned from the build pose
     (`MeshClothSim.captureBuildPose`, a second rotation fit for draped particles). Kept whole, that relief still stood
     the panel up (its layers sit several centimetres over the skirt under them); the user picked a quarter of it
-    (`DRAPE_RELIEF`) from renders at 1, ½, ¼ and 0. With nothing draped the drawing takes the game's path unchanged.
-    Pictures: `.inspect-tmp/tsuzuri-panel/` (the character viewer's worktree). Bone
+    (`DRAPE_RELIEF`) from renders at 1, ½, ¼ and 0
+    ([sheet](https://storage.googleapis.com/hasu-archive-docs/docs/media/skirt-pleats-relief.jpg)). With nothing draped
+    the drawing takes the game's path unchanged (Tsuzuri standing: 0 of 810,000 pixels differ). Before and after,
+    Tsuzuri's link and Sayaka's `3001103209` seated:
+    [sheet](https://storage.googleapis.com/hasu-archive-docs/docs/media/skirt-pleats-before-after.jpg). Bone
     cloth isn't draped: laid down, a bone skirt's skin between its chains cut into the thighs (`3019102201` seated: render
     vertices inside a leg collider 159 → 257, up to 8 cm deep; Ceras `3024105201` 0 → 37). Of the 173 costumes with a
     vertex cloth that collides with the legs, 162 are `Skirt`s; the test may also take a cardigan, a hoodie, a mantle and

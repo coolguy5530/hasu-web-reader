@@ -927,9 +927,12 @@ class PbdParticleSystem {
    */
   drapeSide: Int8Array | null = null;
   drape: DrapeWeights | null = null;
-  /** (read by the drawing too: MeshClothSim.applyToMeshes) */
-  drapeW = new Float32Array(0);
-  draping = false;
+  private drapeW = new Float32Array(0);
+  private draping = false;
+  /** Each particle's drape weight this step, while any is above 0, else null (for the drawing: MeshClothSim). */
+  get drapeWeights(): Float32Array | null {
+    return this.draping ? this.drapeW : null;
+  }
   /** The cloth's weights drapeW was last shared from (left, right). */
   private readonly drapeShared = [NaN, NaN];
 
@@ -2803,6 +2806,8 @@ interface TargetMeshBinding {
    * another, the pleats), where its offsets from each particle are 8 cm (median, Tsuzuri's skirt) and up to 19 cm
    */
   buildOff?: Float32Array;
+  /** seatedDrape: per active vertex, 1 where one of its particles can drape (captureBuildPose) */
+  canDrape?: Uint8Array;
 }
 
 /**
@@ -2862,7 +2867,7 @@ class MeshClothSim {
   private rotMat = new Float32Array(0);
   /**
    * seatedDrape (the character viewer's): where the particles were as the costume was built (standing), and each
-   * draped particle's rotation from that neighbourhood to its simulated one (quaternions, and row-major 3x3s). A draped
+   * moving particle's rotation from that neighbourhood to its simulated one (quaternions, and row-major 3x3s). A draped
    * vertex goes to the weighted middle of its particles plus its relief there in the build pose
    * (TargetMeshBinding.buildOff), turned as its particles have turned since, instead of each particle plus its turned
    * offset from it in the animated pose. Those offsets are long (8 cm median) and point out of the standing skirt's
@@ -2872,6 +2877,11 @@ class MeshClothSim {
   private buildPos: Float32Array | null = null;
   private rotB: Float32Array | null = null;
   private rotMatB = new Float32Array(0);
+  /** The cloth's host node's world rotation and scale as built: rotB's seed after a capture or a reset, and the relief's scale. */
+  private readonly hostBuildRot = new THREE.Quaternion();
+  private hostBuildScale = 1;
+  /** rotB starts again from the host's turn since the build (captureBuildPose, resetRotations), not from where it was. */
+  private seedB = false;
 
   constructor(
     cfg: MagicaClothComponentJson,
@@ -3270,6 +3280,7 @@ class MeshClothSim {
     for (let i = 0; i < this.rot.length; i += 4) {
       this.rot[i] = 0; this.rot[i + 1] = 0; this.rot[i + 2] = 0; this.rot[i + 3] = 1;
     }
+    this.seedB = true;
   }
 
   /**
@@ -3290,13 +3301,21 @@ class MeshClothSim {
       } else this.fitRotation(i, pos, animPos, rot);
       rotationMatrix(rot, i, rm);
     }
-    // seatedDrape: the draped particles' rotations from the build pose too
-    const { buildPos, rotB, sys } = this;
-    if (!buildPos || !rotB || !sys.draping) return;
-    if (this.rotMatB.length !== count * 9) this.rotMatB = new Float32Array(count * 9);
+    // seatedDrape: every moving particle's rotation from the build pose too, followed each frame (so a drape that starts
+    // after a turn starts from it), from the host node's turn since the build after a capture or a reset (a fit started
+    // from identity barely moves near a half turn)
+    const { buildPos, rotB } = this;
+    if (!buildPos || !rotB) return;
+    if (this.seedB) {
+      this.seedB = false;
+      _mA.extractRotation(this.sys.hostNode.matrixWorld);
+      _qB.setFromRotationMatrix(_mA).multiply(_qC.copy(this.hostBuildRot).invert());
+      for (let i = 0; i < count; i++) {
+        rotB[i * 4] = _qB.x; rotB[i * 4 + 1] = _qB.y; rotB[i * 4 + 2] = _qB.z; rotB[i * 4 + 3] = _qB.w;
+      }
+    }
     for (let i = 0; i < count; i++) {
-      if (invMass[i] === 0 || !(sys.drapeW[i] > 0)) continue;
-      this.fitRotation(i, pos, buildPos, rotB);
+      if (invMass[i] !== 0) this.fitRotation(i, pos, buildPos, rotB);
       rotationMatrix(rotB, i, this.rotMatB);
     }
   }
@@ -3348,10 +3367,17 @@ class MeshClothSim {
    * captureAnim and setInitialPose, once setUpMagicaDrape has given the cloth its drape).
    */
   captureBuildPose(): void {
-    const { animPos, count } = this.sys;
+    const { animPos, count, hostNode, drapeSide } = this.sys;
     this.buildPos = Float32Array.from(animPos);
     this.rotB = new Float32Array(count * 4);
-    for (let i = 0; i < count; i++) this.rotB[i * 4 + 3] = 1;
+    this.rotMatB = new Float32Array(count * 9);
+    for (let i = 0; i < count; i++) {
+      this.rotB[i * 4 + 3] = 1;
+      this.rotMatB[i * 9] = this.rotMatB[i * 9 + 4] = this.rotMatB[i * 9 + 8] = 1;
+    }
+    hostNode.matrixWorld.decompose(_vC, this.hostBuildRot, _vD);
+    this.hostBuildScale = _vD.x || 1;
+    this.seedB = true;
     for (const t of this.targets) {
       this.updateBoneMatrices(t);
       const { activeVerts, wStart, wIdx, wVal, skinBone, skinW, boneMats: bm, restPos: rest } = t;
@@ -3400,6 +3426,12 @@ class MeshClothSim {
       }
       for (let a = 0; a < off.length; a++) off[a] *= DRAPE_RELIEF;
       t.buildOff = off;
+      // the vertices that can drape: one of their particles can
+      const can = new Uint8Array(activeVerts.length);
+      for (let k = 0; k < activeVerts.length; k++) {
+        for (let c = wStart[k]; c < wStart[k + 1]; c++) if (drapeSide && drapeSide[wIdx[c]] >= 0) can[k] = 1;
+      }
+      t.canDrape = can;
     }
   }
 
@@ -3415,7 +3447,9 @@ class MeshClothSim {
     const { disp: pos, animPos } = this.sys;
     this.updateRotations();
     const rm = this.rotMat;
-    const dw = this.sys.draping && this.buildPos ? this.sys.drapeW : null, rB = this.rotMatB;
+    const dw = this.buildPos ? this.sys.drapeWeights : null, rB = this.rotMatB;
+    // the relief at the host's scale now (built at hostBuildScale)
+    const rs = dw ? _vD.setFromMatrixScale(this.sys.hostNode.matrixWorld).x / this.hostBuildScale : 1;
 
     for (let ti = 0; ti < this.targets.length; ti++) {
       const t = this.targets[ti];
@@ -3424,7 +3458,7 @@ class MeshClothSim {
       const bm = t.boneMats;
       const dst = t.posAttr.array as Float32Array;
       const rest = t.restPos;
-      const { activeVerts, wStart, wIdx, wVal, skinBone, skinW, buildOff: bo } = t;
+      const { activeVerts, wStart, wIdx, wVal, skinBone, skinW, buildOff: bo, canDrape } = t;
 
       for (let k = 0; k < activeVerts.length; k++) {
         const v = activeVerts[k];
@@ -3459,24 +3493,23 @@ class MeshClothSim {
           ty += wt * (pos[p3 + 1] + rm[r9 + 3] * ux + rm[r9 + 4] * uy + rm[r9 + 5] * uz);
           tz += wt * (pos[p3 + 2] + rm[r9 + 6] * ux + rm[r9 + 7] * uy + rm[r9 + 8] * uz);
         }
-        if (dw && bo) {
-          // seatedDrape: toward the weighted middle of its particles plus its build-pose offset from it, turned as they
-          // have turned (each draped one's from the build pose, the rest's from the animated pose), by how draped they are
+        if (dw && bo && canDrape![k]) {
+          // seatedDrape: toward the weighted middle of its particles plus its relief, turned as they have turned from the
+          // build pose, by how draped they are
           let d = 0, sw = 0, cx = 0, cy = 0, cz = 0;
           let r0 = 0, r1 = 0, r2 = 0, r3 = 0, r4 = 0, r5 = 0, r6 = 0, r7 = 0, r8 = 0;
           for (let c = wStart[k]; c < wStart[k + 1]; c++) {
-            const p = wIdx[c], wt = wVal[c], dp = dw[p];
+            const p = wIdx[c], wt = wVal[c];
             const p3 = p * 3, r9 = p * 9;
-            d += wt * dp; sw += wt;
+            d += wt * dw[p]; sw += wt;
             cx += wt * pos[p3]; cy += wt * pos[p3 + 1]; cz += wt * pos[p3 + 2];
-            const R = dp > 0 ? rB : rm;
-            r0 += wt * R[r9]; r1 += wt * R[r9 + 1]; r2 += wt * R[r9 + 2];
-            r3 += wt * R[r9 + 3]; r4 += wt * R[r9 + 4]; r5 += wt * R[r9 + 5];
-            r6 += wt * R[r9 + 6]; r7 += wt * R[r9 + 7]; r8 += wt * R[r9 + 8];
+            r0 += wt * rB[r9]; r1 += wt * rB[r9 + 1]; r2 += wt * rB[r9 + 2];
+            r3 += wt * rB[r9 + 3]; r4 += wt * rB[r9 + 4]; r5 += wt * rB[r9 + 5];
+            r6 += wt * rB[r9 + 6]; r7 += wt * rB[r9 + 7]; r8 += wt * rB[r9 + 8];
           }
           if (d > 0 && sw > 0) {
             d /= sw;
-            const k3 = k * 3, bx = bo[k3], by = bo[k3 + 1], bz = bo[k3 + 2], is = 1 / sw;
+            const k3 = k * 3, bx = bo[k3] * rs, by = bo[k3 + 1] * rs, bz = bo[k3 + 2] * rs, is = 1 / sw;
             const nx = (cx + r0 * bx + r1 * by + r2 * bz) * is;
             const ny = (cy + r3 * bx + r4 * by + r5 * bz) * is;
             const nz = (cz + r6 * bx + r7 * by + r8 * bz) * is;
