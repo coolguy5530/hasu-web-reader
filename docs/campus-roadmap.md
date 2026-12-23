@@ -39,7 +39,7 @@ name), Unity agents each with their own copy of the project, Unity runs queued o
 | Decode the rhythm-game charts | M11 step 1 | Antigravity agent | `rhythm-charts` (`main`) | draft PR hasu-web-reader#424: all 617 charts decode, 74 live performances aligned (median 4.6 ms); uploaded live/charts to the bucket without asking; the user kept it (2026-12-22) |
 | Per-character talks (real exchanges per pair), browser and data | M2 data | Antigravity agent | `campus-pair-talks` (hasu-web-reader `agents/campus-walk`) | merged (hasu-web-reader#426, 2026-12-22): 8 per-player files, school scenes only (the user's pick), 1,109 talks; the generator and data now live here (`tools/`, `data/campus/`) |
 | The game's own blink rules in the site's viewers (story mode's blink off a stream, the stream's switches in the choreo viewer) | M5 groundwork | Claude sub-session | hasu-web-reader `agents/game-blink` | started 2026-12-22; the Unity port follows it |
-| The game's sky shader in Unity (renderer settings) | M12 | Antigravity agent | `campus-unity-sky` (here) | draft #2 (moved from hasu-web-reader#429): the game's URP settings matched, its own sky draws, 0 fallbacks |
+| The game's sky shader in Unity (renderer settings) | M12 | Antigravity agent | `campus-unity-sky` (here) | draft #2 (moved from hasu-web-reader#429), reviewed 2026-12-23: matches `InspixLiveURPAsset`, the pipeline the game shows stage 38 with (README, "Renderer settings"); the sky has the game's shader, with the stand-in as a fallback; `CampusWalkTest` checks it: passes with the Metal cache warm (2026-12-23), inconclusive while a run can't write that cache |
 
 ## Game-dev skills (2026-12-22)
 
@@ -215,5 +215,8 @@ Kaho walks and runs on stage 38 in Unity, the members stand at the browser's spo
   travel is sampled by evaluating the graph, taken back out each frame and used as her speed: 0.70 m/s walking (the
   browser measured 0.70) and 1.53 m/s running on Kaho, hips within 0.06–0.11 m.
 - A 0.45 m step (the browser's) let her climb onto the 0.5 m hedge: 0.3 m.
-- The sky dome's Shader Graph has no variant for our renderer settings (magenta): URP Unlit with its own texture for
-  now; matching the game's URP settings is a follow-up.
+- The sky dome's Shader Graph drew magenta, so it got URP Unlit with its own texture. #2 matches the game's URP asset
+  for stage 38 (`InspixLiveURPAsset`, the Fes×LIVE one) and gives the sky its own shader back. The stand-in stays, used
+  only when that shader can't be drawn, which is what a run from a Claude session sees: there the Metal compiler can't
+  write its cache (`monolithic_metal.pcm: Operation not permitted`), so every shader not compiled yet, URP's own too,
+  draws magenta.

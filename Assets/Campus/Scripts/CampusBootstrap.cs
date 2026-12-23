@@ -206,7 +206,7 @@ namespace HasuCampus
                 if (campusCollider == null) campusCollider = Keep(CampusColliders.Load(id, false, out report));
                 else campusCollider.SetActive(true);
                 if (campusCollider == null) { Fail(report); yield break; }
-                StandInSky(scene);
+                WatchSky(scene);
             }
             else if ((roomCollider = Keep(CampusColliders.Load(id, true, out report))) == null) { Fail(report); yield break; }
             if (report != null) Debug.Log("[campus] " + report);
@@ -649,25 +649,79 @@ namespace HasuCampus
             return Floor(p);
         }
 
+        /// <summary>The sky dome's renderers (Sky_Moon/sky: Sc_bg036_sky, Shader Graphs/RS_SkyDomeRepeat_MultiTex) and their shaders.</summary>
+        readonly List<Renderer> sky = new List<Renderer>();
+        string[] skyShaders;
+        /// <summary>The stand-in's material copies (freed when the campus loads again or the walk goes).</summary>
+        readonly List<Material> standIns = new List<Material>();
+        /// <summary>Whether stage 38 has its sky dome.</summary>
+        public bool HasSky => sky.Count > 0;
+        /// <summary>Why the sky is drawn with the stand-in, or null while it has the game's own shader.</summary>
+        public string SkyStandIn { get; private set; }
+
+        static bool IsSky(Material m) => m != null && m.shader != null && m.shader.name.Contains("SkyDome");
+
         /// <summary>
-        /// The sky dome's Shader Graph (RS_SkyDomeRepeat_MultiTex) has no compiled variant for this project's renderer
-        /// settings (Unity falls back to its magenta error shader: the bundle holds only the variants the game's own
-        /// settings used), so for now it's drawn with URP's Unlit and its own first texture. A stand-in, not the game's
-        /// sky: docs/campus-roadmap.md, M12.
+        /// The sky with the game's shader if it can be drawn here, else the stand-in (StandInSky); each time the campus
+        /// loads (it's loaded again when she comes back from a room).
         /// </summary>
-        static void StandInSky(Scene scene)
+        void WatchSky(Scene scene)
         {
+            Application.logMessageReceived -= SkyVariantFellBack;
+            FreeStandIns();
+            sky.Clear();
+            SkyStandIn = null;
+            sky.AddRange(scene.GetRootGameObjects().SelectMany(g => g.GetComponentsInChildren<Renderer>(true))
+                .Where(r => r.sharedMaterials.Any(IsSky)));
+            if (sky.Count == 0) { Debug.LogWarning("[campus] no sky dome on stage 38"); return; }
+            var mats = sky.SelectMany(r => r.sharedMaterials).Where(IsSky).ToList();
+            skyShaders = mats.Select(m => m.shader.name).Distinct().ToArray();
+            var broken = mats.FirstOrDefault(m => !m.shader.isSupported);
+            if (broken != null) StandInSky($"{broken.shader.name} isn't supported here");
+            else Application.logMessageReceived += SkyVariantFellBack;
+        }
+
+        /// <summary>A variant of the sky's shader that falls back to Unity's error shader says so when it's first drawn.</summary>
+        void SkyVariantFellBack(string message, string stack, LogType type)
+        {
+            if (SkyStandIn != null || !message.Contains("Hidden/Shader Graph/FallbackError")) return;
+            var shader = skyShaders.FirstOrDefault(message.Contains);
+            if (shader == null) return;
+            Application.logMessageReceived -= SkyVariantFellBack;
+            StandInSky($"a variant of {shader} fell back to the error shader");
+        }
+
+        void FreeStandIns()
+        {
+            foreach (var m in standIns) Destroy(m);
+            standIns.Clear();
+        }
+
+        /// <summary>
+        /// The stand-in sky, for when the game's can't be drawn here, which would be Unity's magenta: URP's Unlit with the
+        /// material's own first texture, on copies of the sky's materials (the bundle's stay as they are for the next
+        /// load). Not the game's sky. It happens when the Metal compiler can't write its cache (a run from a Claude session
+        /// before one Terminal.app run has warmed it: README, "Checking it").
+        /// </summary>
+        void StandInSky(string why)
+        {
+            SkyStandIn = why;
             var unlit = Shader.Find("Universal Render Pipeline/Unlit");
-            foreach (var r in scene.GetRootGameObjects().SelectMany(g => g.GetComponentsInChildren<Renderer>(true)))
-                foreach (var m in r.sharedMaterials)
-                {
-                    if (m == null || m.shader == null || !m.shader.name.Contains("SkyDome")) continue;
-                    var tex = m.GetTexturePropertyNames().Select(m.GetTexture).FirstOrDefault(t => t != null);
-                    m.shader = unlit;
-                    if (tex) m.SetTexture("_BaseMap", tex);
-                    m.SetColor("_BaseColor", Color.white);
-                    Debug.Log($"[campus] sky {r.name}: stand-in Unlit with {(tex ? tex.name : "no texture")}");
-                }
+            if (unlit == null) { Debug.LogWarning($"[campus] no URP Unlit for the sky's stand-in, so it stays as it is: {why}"); return; }
+            var copies = new Dictionary<Material, Material>();
+            Material StandIn(Material m)
+            {
+                if (!IsSky(m)) return m;
+                if (copies.TryGetValue(m, out var c)) return c;
+                var tex = m.GetTexturePropertyNames().Select(m.GetTexture).FirstOrDefault(t => t != null);
+                c = new Material(unlit) { name = m.name + " (stand-in)" };
+                if (tex) c.SetTexture("_BaseMap", tex);
+                c.SetColor("_BaseColor", Color.white);
+                standIns.Add(c);
+                return copies[m] = c;
+            }
+            foreach (var r in sky) r.sharedMaterials = r.sharedMaterials.Select(StandIn).ToArray();
+            Debug.LogWarning($"[campus] the sky has a stand-in, URP's Unlit with its own texture, not the game's shader: {why}");
         }
 
         /// <summary>The floor under a point (within 1.5 m above and below), or the point.</summary>
@@ -737,6 +791,8 @@ namespace HasuCampus
         /// <summary>Everything it made goes with it: her, the members, the colliders, the menu, the place's scene.</summary>
         void OnDestroy()
         {
+            Application.logMessageReceived -= SkyVariantFellBack;
+            FreeStandIns();
             if (Player != null) Destroy(Player.gameObject);
             foreach (var s in Slots) if (s.member != null) Destroy(s.member.gameObject);
             if (marker != null)

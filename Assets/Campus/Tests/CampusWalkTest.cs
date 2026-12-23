@@ -1,4 +1,5 @@
 using System.Collections;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using HasuCampus;
@@ -9,14 +10,24 @@ using UnityEngine.TestTools;
 /// <summary>
 /// The campus walk in play mode, driven by a scripted stick (CampusBootstrap.VirtualStick): it loads, she walks and
 /// runs on the game's root motion, the hedge stops her, the members stand where the data puts them; pictures of each.
-///   Unity -batchmode -projectPath unity/CampusWalk -runTests -testPlatform PlayMode -testFilter CampusWalkTest \
-///     -testResults out/results.xml -logFile out/unity.log
+/// Fails if the sky isn't drawn with the game's own shader or the first picture has the error shader's magenta in it.
+///   node tools/run_unity.mjs -runTests -testPlatform PlayMode -testFilter CampusWalkTest \
+///     -testResults "$PWD/out/results.xml" -logFile "$PWD/out/unity.log"
 /// </summary>
 public class CampusWalkTest
 {
     static void Log(string s) => Debug.Log("CAMPUS " + s);
 
-    static void Shot(Camera cam, string name)
+    /// <summary>The most of a picture that may be magenta (255, 0, 255 within 25): Unity's error shader draws it.</summary>
+    const float MaxMagenta = 0.002f;
+    /// <summary>The most of a picture one colour may cover: more, and nothing was drawn (all black, all magenta).</summary>
+    const float MaxOneColour = 0.95f;
+
+    /// <summary>
+    /// A picture from the camera into out/; returns the share of its pixels that are Unity's magenta error shader, and
+    /// the share its commonest colour covers.
+    /// </summary>
+    static (float magenta, float oneColour) Shot(Camera cam, string name)
     {
         var rt = new RenderTexture(1280, 720, 24);
         cam.targetTexture = rt;
@@ -27,10 +38,32 @@ public class CampusWalkTest
         tex.Apply();
         RenderTexture.active = null;
         cam.targetTexture = null;
+        rt.Release();
+        Object.Destroy(rt);
         Directory.CreateDirectory(BundleStore.OutDir);
         var path = Path.Combine(BundleStore.OutDir, name + ".png");
         File.WriteAllBytes(path, tex.EncodeToPNG());
-        Log("wrote " + path);
+        var pixels = tex.GetPixels32();
+        float magenta = (float)pixels.Count(c => c.r > 230 && c.g < 30 && c.b > 230) / pixels.Length;
+        float oneColour = (float)pixels.GroupBy(c => (c.r << 16) | (c.g << 8) | c.b).Max(g => g.Count()) / pixels.Length;
+        Log($"wrote {path} ({magenta:P2} magenta, {oneColour:P2} one colour)");
+        Object.Destroy(tex);
+        return (magenta, oneColour);
+    }
+
+    /// <summary>
+    /// Whether this run's Metal compiler couldn't write its cache (from a Claude session before one Terminal.app run has
+    /// warmed it, README "Checking it"): then shaders not compiled yet, URP's own included, draw as Unity's magenta.
+    /// </summary>
+    static bool MetalCacheUnwritable()
+    {
+        var log = Application.consoleLogPath;
+        if (string.IsNullOrEmpty(log) || !File.Exists(log)) return false;
+        using var reader = new StreamReader(new FileStream(log, FileMode.Open, FileAccess.Read, FileShare.ReadWrite));
+        string line;
+        while ((line = reader.ReadLine()) != null)
+            if (line.Contains("monolithic_metal.pcm") && line.Contains("Operation not permitted")) return true;
+        return false;
     }
 
     static IEnumerator Hold(Vector2 stick, bool run, float seconds, CampusMember p, string label)
@@ -67,14 +100,22 @@ public class CampusWalkTest
             string.Join(", ", boot.Members.Select(m => $"{m.name} {m.transform.position:F1}")));
         var cam = Camera.main;
         for (int i = 0; i < 30; i++) yield return null;
-        Shot(cam, "unity_start");
+        Log($"global keywords: {string.Join(", ", Shader.enabledGlobalKeywords.Select(k => k.name))}");
+        foreach (var r in Object.FindObjectsOfType<Renderer>(true))
+            foreach (var m in r.sharedMaterials)
+                if (m != null && m.shader != null && (m.shader.name.Contains("SkyDome") || r.name == "sky"))
+                    Log($"sky {r.name}: shader={m.shader.name} supported={m.shader.isSupported} passes={m.passCount} " +
+                        $"keywords=[{string.Join(",", m.shaderKeywords)}]");
+        // each picture's magenta and commonest colour (Shot): the sky is in some of them (unity_ginko's top), not all
+        var shots = new Dictionary<string, (float magenta, float oneColour)>();
+        shots["unity_start"] = Shot(cam, "unity_start");
 
         yield return Hold(new Vector2(0, 1), false, 4f, p, "walk forward");
-        Shot(cam, "unity_walk");
+        shots["unity_walk"] = Shot(cam, "unity_walk");
         yield return Hold(new Vector2(0, 1), true, 3f, p, "run forward");
         boot.Follow.yaw = p.transform.eulerAngles.y + 120f;
         for (int i = 0; i < 3; i++) yield return null;
-        Shot(cam, "unity_run_side");
+        shots["unity_run_side"] = Shot(cam, "unity_run_side");
         yield return Hold(Vector2.zero, false, 1.5f, p, "stop");
 
         // into the hedge down the middle of the gate road (her +x from the start): she should stop beside it
@@ -96,8 +137,23 @@ public class CampusWalkTest
             boot.Follow.distance = 2.6f;
             CampusBootstrap.VirtualStick = Vector2.zero;
             for (int i = 0; i < 40; i++) yield return null;
-            Shot(cam, "unity_ginko");
+            shots["unity_ginko"] = Shot(cam, "unity_ginko");
         }
         CampusBootstrap.VirtualStick = null;
+
+        // the sky: stage 38 has it, with the game's own shader (no stand-in), and every picture is drawn (not one colour)
+        // without the error shader's magenta; unless this run's Metal compiler can't write its cache, when that can't be
+        // checked here
+        Assert.IsTrue(boot.HasSky, "stage 38 has no sky dome");
+        var magenta = shots.OrderByDescending(s => s.Value.magenta).First();
+        var blank = shots.OrderByDescending(s => s.Value.oneColour).First();
+        bool drawn = boot.SkyStandIn == null && magenta.Value.magenta <= MaxMagenta && blank.Value.oneColour <= MaxOneColour;
+        if (!drawn && MetalCacheUnwritable())
+            Assert.Inconclusive($"the Metal shader cache can't be written in this run, so shaders can't be drawn ({magenta.Key} " +
+                $"{magenta.Value.magenta:P2} magenta, {blank.Key} {blank.Value.oneColour:P2} one colour; sky: " +
+                $"{boot.SkyStandIn ?? "its own shader"}): run the test once from Terminal.app (README, \"Checking it\")");
+        Assert.IsNull(boot.SkyStandIn, "the sky fell back to its stand-in");
+        Assert.LessOrEqual(magenta.Value.magenta, MaxMagenta, $"{magenta.Key} has Unity's magenta error shader in it");
+        Assert.LessOrEqual(blank.Value.oneColour, MaxOneColour, $"{blank.Key} is one colour: nothing was drawn");
     }
 }

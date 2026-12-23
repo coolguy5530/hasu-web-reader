@@ -53,7 +53,8 @@ the arrow keys and Enter, or a click; Esc closes it.
 
 ## What's in it (2026-12-22)
 
-- Stage 38 as the game ships it (its own shaders), on a collision mesh made from our export, two-sided.
+- Stage 38 as the game ships it (its own shaders, the sky's included), drawn with the game's Fes×LIVE URP settings
+  ("Renderer settings" below), on a collision mesh made from our export, two-sided.
 - Kaho (`playerCostume` on the Campus object) walking and running on one stride each of the story's walk-out and
   run-out motions, looped (`CampusMember`): the clips bake their travel into the body, so each stride's hips travel is
   sampled once, taken back out every frame and used as her speed (0.70 m/s walking, 1.53 m/s running on Kaho), the
@@ -114,9 +115,79 @@ the arrow keys and Enter, or a click; Esc closes it.
 Not yet: the wardrobes of Kaho, Sayaka, Tsuzuri, Kozue and Rurino (their rooms didn't draw from a Claude session: picked
 after a Terminal.app run), touch controls,
 the show's lighting (its timeline's own tracks don't load). The message window can't set the game's line spacing (−26:
-UI Toolkit 2022 has no line height), so two-line lines sit a little further apart (#16). The sky dome draws with URP's
-Unlit and its own texture for now: its Shader Graph has no variant for this
-project's renderer settings.
+UI Toolkit 2022 has no line height), so two-line lines sit a little further apart (#16).
+
+## Renderer settings: the game's Fes×LIVE pipeline
+
+The game draws stage 38 with its Fes×LIVE URP asset, `InspixLiveURPAsset`, so this project's asset and renderer
+(`Assets/ProbeURP.asset`, `Assets/ProbeRenderer.asset`) are set to it and its renderer: `Assets/Campus/Editor/GameUrp.cs`
+(menu **Campus ▸ Match the game's URP**, or `node tools/run_unity.mjs -quit -executeMethod HasuCampus.GameUrp.Apply`)
+sets them and the global settings' rendering layers, and Unity writes the files, the derived `m_Prefilter*` fields
+included. Why that asset (5.1.0 `dump.cs` and
+`libil2cpp.so`):
+
+- Stage 38 is the venue of one live, 105期 Fes×LIVE 〜The Buds after Snowmelt〜 (2025-12-28, `liveType` 1 in
+  hasu-web-reader's `public/data/live_index.json`). The game loads a stage only in the live scene: every call of
+  `LiveLocationsRecord.GetStageAssetAddress` is in `LiveSceneControllerLogic` (`FindLocationPaths`, `Initialize`,
+  `LoadLocationAssets`), apart from `TimelineUtility.GetStageSceneName`, which only builds a name.
+- `LiveSceneControllerLogic.<Initialize>d__12.MoveNext` (RVA 0x4F6ECD4) calls
+  `InLiveSettingChanger.SwitchToLiveSceneSetting(param.InGameOption.schoolLive)` (0x4F5B8E0). That sets 30 fps and calls
+  `ApplyURPSetting` with `"InspixLiveURPAsset"` when `schoolLive` is `SchoolLive.Fes` (1), else `"WithLiveURPAsset"`
+  (string literals 8616 and 14804). `ApplyURPSetting` (0x4F5B994) `Resources.Load`s it into
+  `QualitySettings.renderPipeline` (into `GraphicsSettings.renderPipelineAsset` if the quality level has none), and
+  `OnDestroy` puts the old one back. Nothing else in the game sets a pipeline asset: both setters are called only there.
+- `CameraManager.SetRenderPipelineDefault` (0x4F4E590) sets each live camera's renderer index to −1, the asset's
+  default: renderer 0, `FesLiveURPData`.
+
+`UniversalRP-HighQuality` (`globalgamemanagers.assets`, the asset `GraphicsSettings` and every quality level name) is
+what the game draws with outside lives, not what's on screen with stage 38.
+
+The assets are decoded from the APK's `assets/bin/Data/data.unity3d`. It has no type trees, so the fields are read in
+`dump.cs` order, and every object reads to its last byte. `InspixLiveURPAsset` is `resources.assets` path id 100552;
+its renderers are `FesLiveURPData` (100551) and `InspixLiveURPData_UI` (100553, the UI layer only). Compared with
+`UniversalRP-HighQuality`, it has:
+- depth and opaque textures on
+- 3 shadow cascades over 20 m (split 1/3, border 0.0714), and no soft shadows
+- additional lights per vertex (at most 2 per object), with no shadows
+- dynamic batching on; mixed lighting and terrain holes off
+
+Everything else is the same: HDR, MSAA 2×, the main light per pixel with 2048 shadows, light cookies, the SRP batcher,
+light layers off. `FesLiveURPData`'s own settings are here too: forward, no depth priming, depth copied after opaques,
+no transparent shadow receiving, and the default stencil state's pass operation Keep, as in all four of the game's
+renderers. The global settings are the game's (`UniversalRenderPipelineGlobalSettings`, `globalgamemanagers.assets`
+path id 8464): 8 rendering layers, `Light Layer default` and `Light Layer 1`–`7`.
+
+What still differs from the game's renderer:
+- **SH**: `m_ShEvalMode` is PerVertex here. The game's is Auto, which URP resolves to PerVertex where
+  `SHADER_API_MOBILE` is defined (the game's iOS and Android builds) and to PerPixel on a Mac
+  (`PlatformAutoDetect.ShAutoDetect`).
+- **Renderer features**: `FesLiveURPData` has nine, all the game's own scripts (assembly `Core`), and none of them is
+  here:
+  - Four `Inspix.RenderPipeline.CustomRenderObjects`, which are URP's RenderObjects settings plus render-target,
+    keyword and raster options. `Avatar` draws layer 21 (`InspixLiveAvatar`) after opaques with the passes
+    `UniversalForward`, `Outline` and `SRPDefaultUnlit`. `AvatarStencil` and `AvatarOutlineStencil` (layer 21) and
+    `StageStencil` (layer 25, `IgnoreBeamDecal`) write stencil 1 and 2 with raster and blend off.
+  - Four `Inspix.RenderPipeline.LowResolutionRenderFeature`: `IgnoreAvatarDecal`, `AvatarOnlyDecal`,
+    `IgnoreStageDecal` and `LowResolutionTransparent`. These draw the passes `BeamDecal`, `AvatarMaskedRender`,
+    `MirrorBall`, `BeamCylinder` and `LensFlare` at a reduced resolution.
+  - One `Inspix.PostProcessing.InspixPostFXRendererFeature`, `NewInspixBloomRenderPassFeature`: the bloom.
+
+  This project has one URP RenderObjects instead, `Outline`. It draws the `Outline` pass on every layer after opaques.
+  The game draws that pass only on layer 21, together with `UniversalForward` and `SRPDefaultUnlit`, and adds the
+  stencil writes.
+- **Layer masks**: the game's renderer draws layers 0, 5, 22 and 25 as opaque (0x2400021) and 0, 1, 5, 21, 22, 25 and
+  26 as transparent (0x6600023). It leaves opaque layer 21 to its `Avatar` pass. Here both masks are every layer,
+  since those passes aren't here.
+- **Light layers**: off in both the game's asset and here. The 8 layer names come from the global settings, not from
+  the asset.
+- **Post-processing**: the game's bloom feature (above) isn't here.
+
+**The sky**: `Sky_Moon/sky` (material `Sc_bg036_sky`) has the game's Unlit Shader Graph,
+`Shader Graphs/RS_SkyDomeRepeat_MultiTex`; its material bundle ships one pass-0 variant, with no keywords. Sometimes
+that shader can't be drawn here: it isn't supported, or one of its variants falls back to Unity's error shader (the log
+says so when it's first drawn). Then `CampusBootstrap` gives the sky a stand-in, URP's Unlit with its own texture, and
+logs a warning. A run from a Claude session sees this, because the Metal compiler can't write its cache there
+(`monolithic_metal.pcm: Operation not permitted`).
 
 ## Checking it
 
@@ -134,6 +205,11 @@ Unity or headless Chrome, across every session and agent), then runs this projec
       -testResults "$PWD/out/results.xml" -logFile "$PWD/out/unity.log"
 
 (Absolute paths: Unity resolves a relative `-testResults` inside the project.)
+
+It also checks the sky. The test fails if stage 38 has no sky dome, if the sky fell back to its stand-in, if more than
+0.2% of any of its pictures is the error shader's magenta, or if one colour covers more than 95% of one (nothing
+drawn). The sky is in `unity_ginko` and `unity_run_side`. When the run's own log shows that the Metal compiler couldn't write its cache, the test is
+inconclusive instead. From a Claude session it stays inconclusive until one run from Terminal.app has warmed the cache.
 
 `CampusFaceTest` checks the faces and helper
 bones: what bound per member, the blink's times, Kaho's face open, half-closed and closed, her run's @a at 1.5 s with the
