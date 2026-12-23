@@ -211,6 +211,7 @@ export function VoiceRowBody({
   en,
   lang,
   defaultCid,
+  source,
 }: {
   cues: VoiceSubCue[];
   active: boolean;
@@ -221,6 +222,8 @@ export function VoiceRowBody({
   en?: string;
   lang: Lang;
   defaultCid: number | null;
+  /** Per-line English translation attribution (shown conditionally when expanded in EN mode). */
+  source?: { kind: "human"; href: string } | { kind: "ai" };
 }) {
   const liveCue = active && cueIdx >= 0 ? cues[cueIdx] : null;
   const [shownCue, setShownCue] = useState<VoiceSubCue | null>(null);
@@ -363,6 +366,22 @@ export function VoiceRowBody({
                 </p>
               )}
             </>
+          )}
+          {lang === "en" && source && (
+            <div className="mt-1.5 text-[10px] text-muted">
+              {source.kind === "human" ? (
+                <a
+                  href={source.href}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="text-action underline underline-offset-2"
+                >
+                  LLLL Voices
+                </a>
+              ) : (
+                "AI translation"
+              )}
+            </div>
           )}
         </div>
       )}

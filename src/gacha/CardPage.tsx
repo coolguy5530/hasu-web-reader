@@ -906,13 +906,9 @@ function Voices({ series, detail, defaultCid, lang, p }: { series: number; detai
     });
   };
   const hasJa = !!detail.voiceText && Object.keys(detail.voiceText).length > 0;
-  const hasEn = lang === "en" && !!detail.voiceEn && Object.keys(detail.voiceEn).length > 0;
   const humanSet = new Set(detail.voiceEnHuman ?? []);
-  const hasHuman = hasEn && detail.voices!.some((v) => detail.voiceEn?.[v[0]] && humanSet.has(v[0]));
-  const hasAi = hasEn && detail.voices!.some((v) => detail.voiceEn?.[v[0]] && !humanSet.has(v[0]));
   const textCues = detail.voices!.filter((v) => !!(detail.voiceText?.[v[0]] || (lang === "en" && detail.voiceEn?.[v[0]]))).map((v) => v[0]);
   const allExpanded = textCues.length > 0 && textCues.every((c) => expanded.has(c));
-  const link = "text-action underline underline-offset-2";
   return (
     <Section
       title={p.voices}
@@ -952,7 +948,7 @@ function Voices({ series, detail, defaultCid, lang, p }: { series: number; detai
                   <span className="min-w-0 flex-1 truncate font-medium">{p.voiceName(v[0], v[1])}</span>
                   {en && (
                     <span className={`shrink-0 rounded px-1.5 py-px font-sans text-[10px] ${isHuman ? "bg-action/15 text-action" : "bg-white/5 text-muted"}`}>
-                      {isHuman ? "LLLLVoices" : "AI"}
+                      {isHuman ? "LLLL Voices" : "AI"}
                     </span>
                   )}
                   {len !== undefined && <span className="shrink-0 font-sans text-[11px] tabular-nums text-muted">{len < 60 ? `${len.toFixed(1)}s` : `${Math.floor(len / 60)}:${String(Math.round(len % 60)).padStart(2, "0")}`}</span>}
@@ -981,37 +977,20 @@ function Voices({ series, detail, defaultCid, lang, p }: { series: number; detai
                   en={en}
                   lang={lang}
                   defaultCid={defaultCid}
+                  source={
+                    en
+                      ? isHuman
+                        ? { kind: "human", href: `https://ginkle.top/card/${series}/` }
+                        : { kind: "ai" }
+                      : undefined
+                  }
                 />
               )}
             </li>
           );
         })}
       </ul>
-      {hasEn ? (
-        <p className="mt-2 text-[11px] text-muted">
-          {hasHuman && (
-            <>
-              English translations from{" "}
-              <a href={`https://ginkle.top/card/${series}/`} target="_blank" rel="noreferrer" className={link}>
-                LLLLVoices
-              </a>
-              {hasAi ? " (with AI translations for remaining lines)" : ""};{" "}
-            </>
-          )}
-          {!hasHuman && hasAi && <>English voice lines are AI-translated; </>}
-          Japanese transcripts from{" "}
-          <a href="https://irodori-drop.com/others/lovelive/hasunosora/linklikecard-portal/" target="_blank" rel="noreferrer" className={link}>
-            Irodori
-          </a>
-          {" and "}
-          <a href="https://wikiwiki.jp/llll_wiki/" target="_blank" rel="noreferrer" className={link}>
-            Link! Like! Love Live! Wiki*
-          </a>
-          .
-        </p>
-      ) : (
-        hasJa && <p className="mt-2 font-jp text-[11px] text-muted">{p.voiceCredit}</p>
-      )}
+      {lang === "ja" && hasJa && <p className="mt-2 font-jp text-[11px] text-muted">{p.voiceCredit}</p>}
     </Section>
   );
 }

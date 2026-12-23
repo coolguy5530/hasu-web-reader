@@ -118,6 +118,22 @@ export const CREDITS: CreditGroup[] = [
         contribution: "English for 103 Episode 9 to the end of the 105th term, and the bonus chapters.",
         url: "https://pastebin.com/u/kahokozusaikou",
       },
+      {
+        name: "LLLL Voices",
+        by: "Afi, Penggu, Alex, Riimuda, Toad, Luna",
+        contribution: "English fan translations of card acquisition, idolization, and cross voice lines.",
+        url: "https://ginkle.top/",
+      },
+      {
+        name: "Irodori (いろどり)",
+        contribution: "Japanese transcripts of card voice lines.",
+        url: "https://irodori-drop.com/others/lovelive/hasunosora/linklikecard-portal/",
+      },
+      {
+        name: "Link! Like! Love Live! Wiki*",
+        contribution: "Japanese transcripts for card voice lines missing elsewhere.",
+        url: "https://wikiwiki.jp/llll_wiki/",
+      },
     ],
   },
   {

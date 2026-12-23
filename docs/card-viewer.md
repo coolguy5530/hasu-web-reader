@@ -91,11 +91,12 @@ displayed under each playable voice line on the card page (credited and linked b
   transcribe the 2 unused duet cues on `1021506` (`spappeal_0101` / `spduet_0101`).
 - **English voice translations** (added 2026-12-22): 4,216/4,216 cues (`data_cache/card_voices_en.json`,
   `scripts/import_card_voices_en.py`), stored in `voiceEn` with `voiceEnHuman` marking human-translated cues:
-  - **LLLLVoices** (`ginkle.top` — Afi, Penggu, Alex, Riimuda, Toad, Luna): 907 human fan-translated cues across 187 cards
+  - **LLLL Voices** (`ginkle.top` — Afi, Penggu, Alex, Riimuda, Toad, Luna): 907 human fan-translated cues across 187 cards
     (Acquisition Voice split cleanly across `gacha_0001`/`gacha_0002`, Idolization 1 & 2, and Cross Voice), labeled
-    `LLLLVoices` and linked directly to `ginkle.top/card/<series>/`.
+    per line as `LLLL Voices` and linked directly to `ginkle.top/card/<series>/` inside expanded rows (ginkle.top does
+    not publish per-card or per-line translator names, only the team list on `/about`).
   - **AI fills**: 3,309 remaining cues (the other 351 cards and short live/skill lines), translated in the terminology
-    and character-voice style of the Idol Story / Riimuda fan translations and labeled `AI`.
+    and character-voice style of the Idol Story / Riimuda fan translations and labeled per line as `AI` / `AI translation`.
 - **Forced-aligned voice subtitles** (added 2026-12-22): phrase-level timestamps for all 4,216 voiced cues across all
   538 cards (`data_cache/card_voice_subs.json`, `scripts/align_card_voices.py`), aligned directly on the clean dry card
   voice audio with the Fes×LIVE karaoke forced aligner (`NextFire/mms-300m-ForcedAligner-karaoke-ja-Latn`, no Demucs
