@@ -841,7 +841,8 @@ def main() -> None:
     for cid, (_, e) in pre_expr.items():
         events = faces["expr"].setdefault(cid, {})
         if not any(t <= 0 for t in events):  # one kept from the last second before the video is newer
-            events[0.0] = e
+            # the state only: its switch played (fade, blink) before the video, so not a switch at 0 (#467)
+            events[0.0] = (e[0], e[1], 1.0, False) if e[3] else e
     # setlist: each (timeline, start) once, in time order (retransmitted commands repeat)
     timelines = [dict(start=s, timeline=tl) for s, tl in sorted({(t["start"], t["timeline"]) for t in timelines})]
     (a.out_dir / "motion").mkdir(parents=True, exist_ok=True)

@@ -23,6 +23,13 @@ const BLINK_OPEN_S = 0.1;
 const outQuad = (k: number) => 1 - (1 - k) * (1 - k);
 const clamp01 = (x: number) => Math.min(1, Math.max(0, x));
 
+/**
+ * A switch packet at exactly 0 is mrs_export.py's state from before the archive video (the member's last packet from
+ * earlier, put at 0 with the switch flag it had until 2026-12-23, #467): the game played its fade and blink before the
+ * video starts, so it starts neither. The 85 such packets in the bucket's files are all of this kind.
+ */
+const fromBefore = (tr: ExpressionTrack, i: number) => tr.t[i] === 0;
+
 /** The last packet at or before t, or -1. */
 function packetAt(tr: ExpressionTrack, t: number): number {
   if (tr.t.length === 0 || t < tr.t[0]) return -1;
@@ -44,6 +51,7 @@ function packetAt(tr: ExpressionTrack, t: number): number {
 export function expressionAt(tr: ExpressionTrack | undefined, t: number): { next: number; last: number; w: number } {
   const lo = tr ? packetAt(tr, t) : -1;
   if (!tr || lo < 0) return { next: 0, last: 0, w: 1 };
+  if (tr.switch?.[lo] && fromBefore(tr, lo)) return { next: tr.next[lo], last: tr.last[lo], w: 1 };
   if (tr.switch?.[lo]) return { next: tr.next[lo], last: tr.last[lo], w: outQuad(clamp01((t - tr.t[lo]) / SWITCH_FADE_S)) };
   let w = tr.w[lo];
   const n = lo + 1;
@@ -65,7 +73,7 @@ export function expressionAt(tr: ExpressionTrack | undefined, t: number): { next
 export function switchBlink(tr: ExpressionTrack | undefined, t: number, ableBlink: (next: number, last: number) => boolean): number {
   if (!tr?.switch) return 0;
   for (let i = packetAt(tr, t); i >= 0 && t - tr.t[i] < BLINK_CLOSE_S + BLINK_OPEN_S; i--) {
-    if (tr.switch[i] && ableBlink(tr.next[i], tr.last[i])) return blinkWeight(t - tr.t[i]);
+    if (tr.switch[i] && !fromBefore(tr, i) && ableBlink(tr.next[i], tr.last[i])) return blinkWeight(t - tr.t[i]);
   }
   return 0;
 }
