@@ -2637,6 +2637,11 @@ again: the viewer's entry for every build, the placeholder plugin gone, the Memb
   was ~190 MB of pixels at once. Checked 2026-12-21: a 12 MP and a 48 MP JPEG and an 8000 x 6000 PNG kept at
   1920 x 1440 (0.10, 0.15, 0.29 s), an 800 x 600 one kept as it is; the context lost (WEBGL_lose_context) showed the
   message and sent "WebGL context lost, heap 94 MB, own picture on".
+  It keeps that message when the context comes back (the user, 2026-12-22, #436), though three could draw it again. The
+  choreo viewer instead draws again by itself on `webglcontextrestored` (#436): three rebuilds its programs and textures,
+  and LiveStage asks for a frame (a paused view drew only on a change: black until a play, scrub or resize) and has the
+  venue redraw its realtime probes and the pools' depth. Checked 2026-12-22 with WEBGL_lose_context at fes-20251031
+  700 s: the frame after restoring matches the one before to 0.001% of pixels. The story reader came back by itself.
 - **Costumes** are the choreo viewer's (`3d/costume/` since #176, `live_costumes.json`), built by `src/live/costumeKit.ts`,
   which LiveStage uses for its rigs too (moved out of LiveStage in the same change): game looks, the face rig, the
   grafted head of a `+` link, cloth, ASTC where the GPU takes it, textures capped at 512 px on touch screens. One

@@ -418,6 +418,12 @@ export class LiveVenue {
     this.probesDirty = true;
   }
 
+  /** The WebGL context came back empty (LiveStage, #436): the realtime probes and the pools' depth are drawn again. */
+  contextRestored() {
+    this.probesDirty = true;
+    this.dmxRender?.venueChanged();
+  }
+
   /**
    * Free everything the venue holds on the GPU and take it out of the host (dispose leaves the model, as LiveStage's
    * renderer goes with it; a host that stays, as the character viewer's, drops a venue it's done with).
