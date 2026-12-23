@@ -8,7 +8,7 @@ status in the same change that moves it. **(ask)**: needs the user's go-ahead fi
 | # | Milestone | Status | Issue |
 | --- | --- | --- | --- |
 | M1 | v1: the campus at night, walking and running, the members you meet, their story lines, minimap | in beta (2026-12-22, `agents/campus-walk`) | PR #418 |
-| M2 | Play as anyone: a character menu; talks become real exchanges between you and her | planned | #413 |
+| M2 | Play as anyone: a character menu; talks become real exchanges between you and her | in progress (2026-12-22: pair talks done on `campus-pair-talks`; character menu left) | #413 |
 | M3 | Rooms and wardrobe: each member's room to walk into; her wardrobe opens the costume changer | planned **(ask: wardrobe spots)** | #414 |
 | M4 | More places and seasons: doors into the story's interiors and the two music halls in their dated versions | planned **(ask: door table)** | #407 |
 | M5 | Lines with their motions and expressions | planned | #406 |
@@ -60,10 +60,13 @@ Reviewed (`/code-review`, 9 fixes), into `beta` for the testers.
 
 A character menu (the Buds' eight, and the others with exported uniforms) swaps who you walk as (`?as=`) and who's on the
 campus (everyone but you). What a member says changes with who you are: a talk becomes an exchange the story has between
-the two of you, your character's line then her answer (a reply right after your line in a scene, the two speaking
-alone). Counted 2026-12-22 over all 398 parts: every pair of The Buds' members has 39 at least (Izumi answering Rurino)
-and up to 1,101 (Sayaka answering Kaho); at her zone's places first, then anywhere. `make_campus_npcs.py` writes talks
-per (her, you) pair; ~8 × 7 × 20 talks, so the data splits per player character (`npcs-<cid>.json`, ~40 kB each).
+the two of you, your character's line then her answer (a reply right after your line in a scene at the same place, the
+two speaking alone, up to 3 lines each way while alternating). Counted 2026-12-22 over all 398 parts: every pair of The
+Buds' members has 39 at least (Izumi answering Rurino) and up to 1,101 (Sayaka answering Kaho); at her zone's places
+first, then anywhere else at school. Pair talks done on `campus-pair-talks` (2026-12-22): `make_campus_npcs.py` writes
+`npcs-<cid>.json` for all 8 Buds performers (136–140 talks each, 1,109 total, 269 at her spot, the rest elsewhere at school; 49–56 kB each; `npcs.json` kept
+as the fallback), `src/campus/npcs.ts` loads the file for the character of `?as=`, and `src/campus/Dialogue.tsx` shows
+each line's speaker name. The character menu UI remains.
 
 ## M3: rooms and wardrobe (#414)
 
