@@ -65,7 +65,10 @@ const QUALITY = PHONE
   ? { movingLights: "off" as const, bloom: false, crowd: false }
   : { movingLights: "full" as const, bloom: true, crowd: true };
 
-/** A venue as a room: the model alone, in its own materials' lighting (no live: no tracks, lights, screens or crowd). */
+/**
+ * A venue as a room (a With×MEETS room or a concert stage, room.ts loadVenueRoom): the model alone, in its own materials'
+ * lighting (no live: no tracks, lights, screens or crowd).
+ */
 const STILL: VenueParts = {
   lighting: false, dmx: false, screens: false, effects: false, timelineProps: false, venueFx: false, crowd: false, timed: false, props: false,
 };
@@ -158,7 +161,7 @@ export class LiveSetting {
 
   /**
    * A venue under `parent`, with what it needs from the character viewer's stage; without a live (`liveBase` null) a
-   * still one, the model alone (STILL: a concert stage as a room).
+   * still one, the model alone (STILL: a room).
    */
   makeVenue(index: LiveIndex, liveBase: string | null, parent: THREE.Object3D, hooks: Pick<VenueHost, "loaded" | "settled"> = {}): LiveVenue {
     const h = this.host;
@@ -281,6 +284,11 @@ export class LiveSetting {
     } finally {
       scene.matrixWorldAutoUpdate = matrixAuto;
     }
+  }
+
+  /** Whether render() would draw through the bloom's targets (the live's venue, else `still`, has a bloom volume). */
+  blooms(still: LiveVenue | null): boolean {
+    return !!(this.venue ?? still)?.bloom;
   }
 
   /** No venue drawn: the bloom's HDR targets go (about 100 MB at a 2x 1280 x 800 canvas), as LiveStage frees them unused. */

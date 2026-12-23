@@ -23,7 +23,7 @@ import { qrot, scaleBody, toGltfT, type HumanoidSolver } from "../live/humanoid"
 import { IdolCamera, IdolCameraInput } from "../live/idolCamera";
 import { Performance, releaseLive, type LiveInfo } from "./performance";
 import { SelectionOutline } from "./selectionOutline";
-import { concertStage, disposeRoom, loadConcertStage, loadRoom, loadStorySet, storySet } from "./room";
+import { disposeRoom, loadStorySet, loadVenueRoom, storySet } from "./room";
 import { LiveSetting, type Dancer, type LiveCamera } from "./liveSetting";
 import type { LiveVenue } from "../live/liveVenue";
 import type { MemberMaterialSlot } from "../live/memberToon";
@@ -379,8 +379,8 @@ export class CharacterStage {
    */
   private ground = new THREE.Group();
   /**
-   * A With×MEETS room around the members (setRoom), on the ground with them; the page drops the picture meanwhile. A
-   * concert stage's (concertStage) is a still LiveVenue (`venue`).
+   * A room around the members (setRoom), on the ground with them; the page drops the picture meanwhile. A With×MEETS
+   * room's or a concert stage's is a still LiveVenue (`venue`), a story set's isn't.
    */
   private room: { id: string; scene: THREE.Object3D; venue: LiveVenue | null } | null = null;
   /**
@@ -1537,8 +1537,7 @@ export class CharacterStage {
     try {
       const set = storySet(id);
       const scene = set ? await loadStorySet(this.loader, set)
-        : concertStage(id) ? await loadConcertStage(id, (parent, index, hooks) => this.setting.makeVenue(index, null, parent, hooks))
-        : await loadRoom(this.loader, id);
+        : await loadVenueRoom(id, (parent, index, hooks) => this.setting.makeVenue(index, null, parent, hooks));
       if (token !== this.roomToken || this.disposed) {
         disposeRoom(scene);
         return false;
@@ -2550,7 +2549,8 @@ export class CharacterStage {
     if (this.lifter.visible) this.placeLifter();
     this.handles?.update(this.picture || !s?.model.visible);
     const backdrop = this.backdrop.visible;
-    // the live's venue (or a concert stage's room) is drawn as the choreo viewer draws it, over its background colour
+    // the live's venue (or a With×MEETS room's or a concert stage's) is drawn as the choreo viewer draws it, over its
+    // background colour
     const venue = this.setting.venueShown ? null : this.room?.venue ?? null;
     const live = this.setting.venueShown || !!venue;
     if (this.matte) {
@@ -2569,11 +2569,10 @@ export class CharacterStage {
     }
     else if (this.checkered) this.scene.background = this.checkerboard();
     try {
+      // (no venue with bloom drawn, as a With×MEETS room has none: its targets go)
+      if (!this.setting.venueShown && !this.setting.blooms(venue)) this.setting.releaseBloom();
       if (live && !this.matte) this.setting.render(this.camera, !this.noBloom, venue);
-      else {
-        if (!live) this.setting.releaseBloom();
-        this.renderer.render(this.scene, this.camera);
-      }
+      else this.renderer.render(this.scene, this.camera);
     } finally {
       this.scene.background = this.plainColor;
       this.backdrop.visible = backdrop;
@@ -2677,8 +2676,8 @@ export class CharacterStage {
 
   /**
    * The setting at this frame, once the members are posed: the live's venue on or off (freed when it goes), stepped
-   * at the song's video time, and the camera put where the stream's camera is. A concert stage's room steps too (its
-   * probes). True where another frame is needed.
+   * at the song's video time, and the camera put where the stream's camera is. A venue room steps too (a concert
+   * stage's probes). True where another frame is needed.
    */
   private stepSetting(dt: number): boolean {
     this.dancerList = null;
