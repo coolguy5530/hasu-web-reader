@@ -21,16 +21,10 @@ Other sessions have these. Check before starting something that overlaps.
   the canvas, so MP4 export, screenshots and Photo Studio save the 3D stage under it (the 13 audio-only streams, and
   since #399 the On air view of any stream with covers). Draw the active cover into the captured frame.
 - **MRS With×MEETS against their archive videos, the rest of what's off** (2026-12-23, all 61 compared, two moments each;
-  grids and REPORT.md in `~/.cache/hasu-web-reader/wm-step2/`; the user: none expected, tackle them): props in the
-  prefab's place and never moving or leaving (#443, ~20 streams); room dressing missing (#444); things the broadcast
-  doesn't show, e.g. Santa hats (#445); costume, hair and cloth glitches (#446); member spacing, a black hall floor,
-  shadows (#447). The blank boards are #394 (~26 streams), the club-room props #171/#175.
-- **MRS With×MEETS whiteboards and TVs are blank** (#394) (2026-12-22, from wm-20241228 against its archive video):
-  the broadcast's board shows a drawing (カラオケハスノソラ), the viewer's is blank. `mrs_export.py` reads no picture
-  command, so none of the 62 MRS streams with props names one (`props.json` `images`; ALST: 30 of 79). Check the
-  game's code and the `.iarc` tags for an MRS-era equivalent of `AlstTvScreenReceiver` first; then
-  `withmeets_tv_images.py` rebuilds the pictures from the video as for ALST. Timing picked from the video instead
-  would be a new "picked by the archive" case **(ask)**.
+  grids and REPORT.md in `~/.cache/hasu-web-reader/wm-step2/`; the user: none expected, tackle them): room dressing
+  missing (#444); costume, hair and cloth glitches (#446); member spacing, a black hall floor, shadows (#447); the
+  club-room props #171/#175. Props that never moved (#443), blank boards (#394) and hidden items worn (#445) were the MRS
+  export ignoring the init lists, fixed 2026-12-23.
 - **Cry eyes** (#324) (2026-12-20, found checking #125): the game turns a member's cry eyes on from the stream
   (`ExpressionReceiver.cryEyeDataProp`, ALST RPC 2; `docs/alst-live-stream.md`): the highlight shader's `_CryTexture`
   and `_Cry_*` jitter (`docs/story-reader.md`, "Tears"). The viewer doesn't read RPC 2; check first whether any
@@ -442,7 +436,11 @@ Other sessions have these. Check before starting something that overlaps.
   doesn't list, as the game does, and those rooms lack the whiteboard, the desk, the wall photo and the birthday and
   Halloween decorations the archive video shows, and id 16 still draws a pipe chair the video doesn't (docs/live-viewer.md,
   Room props). Drawing them would mean mapping old ids onto today's prefabs by eye (120 → 003 whiteboard, 16/21 → 007 lectern, 112/113 → 077, 114/115 → 078/079),
-  at the prefabs' final poses: an exception to "built only from the game's data" **(ask)**.
+  at the prefabs' final poses: an exception to "built only from the game's data" **(ask)**. Since the MRS export reads
+  the init lists (2026-12-23) the recordings say more: old 10 sits 2.06 m up the back wall with a picture (the wall
+  TV; it shows today's laptop floating there), 16 on the floor at (1.0, 0, 1.64) and 21 on it at 0.885 m with a picture
+  in wm-20231130 (the desk and laptop), 120 shows six named drawings (the whiteboard). Those six streams' new props.json
+  and their two TV pictures are held back until this is decided.
 - **Find the 2023 club-room props** (#175) (2026-12-17): the game's own data for those old ids, before falling back
   to #171. Ruled out: the final liveprops (1–106), the iOS dump and R2606002 iOS catalog (`3d_prop_` up to 106), the
   MEGA folder's other files, the 5.1.0 code (no remap) and the recordings (the id only). Leads: the Android catalog

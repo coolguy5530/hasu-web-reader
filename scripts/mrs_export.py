@@ -87,7 +87,7 @@ SCENE_STATE = re.compile(rb"(\x11\x00\x00\x00SyncDynamicCamera|\x0e\x00\x00\x00S
 # A room prop's buffered state in a segment's init lists: u16 object id | u32 name length | name | u32 data length | data.
 # ScenePropManipulator's Move (Vector3, Unity world metres), Rotate (Quaternion x, y, z, w) and SwitchVisible (bool):
 # the props the broadcast moved (wm-20250510's tablet, prop 21, angled into a corner) or took away (wm-20250501's desk and
-# laptop, props 7 and 10, at 1901 s), re-stated at every segment's start and sent as timeline RPCs when they change.
+# laptop, props 7 and 10, at 1352 s of the video), re-stated at every segment's start and sent as timeline RPCs when they change.
 # ShowTvScreen (string: the picture's file name, "" = none) is the whiteboard / TV picture, ALST's JoinedImageFileName
 # (wm-20250501: gkhgciwl…jpg on the whiteboard, prop 4, fdkdpcww…jpg on the wall monitor, prop 5).
 PROP_STATE = re.compile(rb"(..)(\x04\x00\x00\x00Move|\x06\x00\x00\x00Rotate|\x0d\x00\x00\x00SwitchVisible|"
@@ -242,7 +242,11 @@ def reaction_row(body: bytes, t_ms: int, clock: Clock, seen: set) -> list | None
 
 
 def prop_spawn(props: dict, uid: int, vals: list, t: float) -> None:
-    """Prefabs/ScenePropManipulator params [propId]: at its prefab's pose until a Move / Rotate (prop_state)."""
+    """Prefabs/ScenePropManipulator params [propId]: at its prefab's pose until a Move / Rotate (prop_state). A destroyed
+    prop's entry is kept under ("gone", uid, until), so the object id can spawn again (not a replay from the segments'
+    overlap of a spawn before that destroy)."""
+    if any(k[1] == uid and e["until"] >= t for k, e in props.items() if isinstance(k, tuple)):
+        return
     if vals and uid not in props:
         props[uid] = {"prop": vals[0], "from": round(max(0.0, t), 3), "until": None,
                       "visible": [[round(max(0.0, t), 3), 1]], "position": [], "rotation": [], "trigger": [], "images": []}
@@ -271,8 +275,11 @@ def prop_state(props: dict, uid: int, name: str, vals: list, t: float) -> None:
 
 
 def set_row(rows: list, t: float, val) -> None:
-    """Append a change (a value at the same time as the last replaces it)."""
-    if rows and rows[-1][0] >= t:
+    """Append a change. A value at the same time as the last replaces it (a segment's init lists at the prop's spawn); an
+    older one is a replay from the segments' overlap (up to ~0.2 s) and is dropped."""
+    if rows and rows[-1][0] > t:
+        return
+    if rows and rows[-1][0] == t:
         rows[-1][1] = val
         if len(rows) > 1 and rows[-2][1] == val:
             rows.pop()
@@ -297,8 +304,9 @@ def item_visible(items: dict, uid: int, v, t: float) -> None:
     if entry is None:
         return
     vis = entry["visible"]
-    if t < -1.0:
-        if vis[-1][0] <= 0:
+    if t < -1.0:  # the latest state before the video, whichever segment states it last
+        if vis[-1][0] <= 0 and t >= items.setdefault("pre", {}).get(uid, -1e9):
+            items["pre"][uid] = t
             vis[-1][1] = int(bool(v))
         return
     set_row(vis, round(max(entry["from"], t), 3), int(bool(v)))
@@ -317,8 +325,10 @@ def init_item_states(data: bytes, start: int):
 
 
 def prop_destroy(props: dict, uid: int, t: float) -> None:
-    if uid in props and props[uid]["until"] is None:
-        props[uid]["until"] = round(t, 3)
+    if uid in props:
+        entry = props.pop(uid)
+        entry["until"] = round(t, 3)
+        props[("gone", uid, entry["until"])] = entry
 
 
 def init_prop_states(data: bytes, start: int):
@@ -382,12 +392,13 @@ def room_only(mrs_dir: Path, out_dir: Path) -> None:
                     prop_state(props, uid, name, vals, clock.at(t_ms, sent))
                 elif name == "ReceiveItemVisible" and vals:
                     item_visible(items, uid, vals[0], clock.at(t_ms, sent))
-    if items["all"]:
+    if items["all"] or (out_dir / "items.json").exists():  # an old file's items mustn't outlive a fix
         write_items(items, out_dir)
-    if props:
+    if props or (out_dir / "props.json").exists():
         rows = write_props(out_dir, props)
-        index["props"] = len(rows)
-        (out_dir / "index.json").write_text(json.dumps(index, ensure_ascii=False, separators=(",", ":")))
+        if index.get("props") != len(rows):
+            index["props"] = len(rows)
+            (out_dir / "index.json").write_text(json.dumps(index, ensure_ascii=False, separators=(",", ":")))
         print(f"wrote props.json: {len(rows)} props, {sum(len(r['position']) for r in rows)} moves, "
               f"{sum(len(r['visible']) - 1 for r in rows)} visibility changes, {sum(r['until'] is not None for r in rows)} removed")
 
