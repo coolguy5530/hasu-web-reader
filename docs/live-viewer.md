@@ -265,6 +265,13 @@ the formats are in `scripts/mrs_export.py`'s docstring. In short:
   `MotionType.SyncTime` (`InGameOption`) would buffer the packets and lerp them every frame (`MrsReceiveDataBuffer`,
   `GetLerpData` keeps the earlier packet's ids and flag), which would restart both tweens every frame while a switch is
   the earlier packet. The archive video shows clean blinks, so the viewer plays each packet once.
+  - **Packets from before the video** (#467, 2026-12-23). `mrs_export.py` puts each member's last packet from more than
+    1 s before the video at 0, as the state the video opens on. Until 2026-12-23 it kept that packet's switch flag, so
+    the viewer faded and blinked at 0: 85 entries in 50 MRS recordings in the bucket, all at exactly 0. The exporter
+    now writes it as a plain state (weight 1, no flag), and `faceTiming.ts` takes any packet at exactly 0 as that
+    state (no fade, no blink, no weight ramp from it), so the bucket's files weren't re-uploaded. Packets in the last
+    second before the video keep their times (ALST keeps every packet before 0): by the game's rule, one in the last
+    0.2 s is still blinking at 0.
   - **The 2023 format has no flag**, so recordings up to 2024-01-31 (fes-20231030 to fes-20240131, wm-20231102 to
     wm-20231231) never blink in the viewer. Their broadcasts do blink, e.g. fes-20231129 at 388.37 s: Kaho shuts her
     eyes for two frames with no packet anywhere near (she holds slot 1 from 385.4 to 390.0 s). The 2023 client isn't in
@@ -2260,7 +2267,8 @@ work, and the traps:
   load only once a venue is in, LiveStage.ts), so `live/fes-20251031`'s recorded version was updated. Likewise code that can't change a picture: on 2026-12-21 (#369) `deferredMip0.ts` gained a function only the story reader calls and `gamePropMaterial.ts` an argument the live viewer never passes; four thumbnails re-rendered with them matched the bucket's (0 changed), and the two files' recorded hashes were updated. On 2026-12-22 (the manifest's 2026-12-23, UTC) three r170 → r187 (a new three version is an input) re-rendered all 474: 473 matched the bucket's; `3019104301` crossed the patch threshold (0.41%) on cloth settling half a pixel apart, which main's own re-render already shows below it (a 31-costume sample on main against the branch: 10 byte-identical, the rest at most 31/255 in speckles), so it was recorded stale, then uploaded at the user's word (#440; the old one is in the bucket's `tools/backups/live/costume-thumb-2026-12-22-before-440/`). On 2026-12-22 the switch-packet blinks and fades (`face.ts`, `LiveStage.ts`) left the thumbnails' face as it was: at fes-20251031 900 s Kaho holds slot 0 (next = last, since a switch at 787.9 s) with no blink under either rule; four re-rendered (Kaho, Kozue, Hime, Ceras costumes) matched the bucket's (0 changed), and `face.ts`'s and `LiveStage.ts`'s hashes were updated, with `faceTiming.ts` (the timing rules moved out of `face.ts`) added. On 2026-12-23 (#457) fes-20251031's re-exported
   `expressions.json` (repeated switch packets kept) gave `live/fes-20251031` a new version; at 900 s every member's newest
   packet is still 58 s or more earlier with the same expressions in both files (no blink, no fade), so the recorded
-  version was updated. A change outside the hashed files that still
+  version was updated. Later that day (#467) `faceTiming.ts` stopped fading and blinking on a switch at exactly 0 s;
+  fes-20251031 (ALST) has none, so its recorded hash was updated. A change outside the hashed files that still
   reaches the picture (a new shader chunk imported only through a skipped module, say) isn't caught.
 - **Preview** (`src/live/costumePreview.ts`), modelled on Project Sekai's costume screen as its code shows it.
   `ScreenLayerLiveCostumeSelect` and `UIParts3DCharacterViewer` were read from the 7.1.1 client's Il2Cpp dump
