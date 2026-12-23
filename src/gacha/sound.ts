@@ -53,7 +53,7 @@ export interface ActiveVoice {
   id: number;
   series: number;
   cue: string;
-  source: "get" | "manual";
+  source: "get" | "training" | "manual";
   /** `AudioContext.currentTime` when the voice started playing, or null while downloading/decoding. */
   startedAt: number | null;
   duration: number;
@@ -195,12 +195,12 @@ class GachaSound {
   }
 
   /** From a tap, click or key: makes (or resumes) the audio context, which browsers only allow in a user gesture. */
-  unlock(): void {
-    if (!this.on) return;
+  unlock(force = false): void {
+    if (!force && !this.on) return;
     this.makeContext();
     if (!this.ctx) return;
     if (this.ctx.state === "suspended") void this.ctx.resume().catch(() => {});
-    if (this.wantBgm && !this.bgm) this.playBgm(this.wantBgm);
+    if (this.on && this.wantBgm && !this.bgm) this.playBgm(this.wantBgm);
   }
 
   setOn(on: boolean): void {
@@ -213,6 +213,7 @@ class GachaSound {
     if (on) this.unlock();
     else {
       this.endMoment();
+      this.endTrainingMoment(0);
       this.stopBgm(true);
       this.stopVoice();
       this.stopSe();
@@ -373,24 +374,31 @@ class GachaSound {
 
 
   /** The card viewer's get movie: its own BGM and the card's get voice, the screen's BGM faded under it. */
-  private moment: { series: number; loop: BgmLoop | null; timers: number[]; token: number; started?: boolean; overridden?: boolean } | null = null;
+  private moment: { series: number; loop: BgmLoop | null; timers: number[]; token: number; started?: boolean; overridden?: boolean; forceAudio?: boolean } | null = null;
   private momentToken = 0;
+
+  /** The card page's training movie (`TrainingMovieAnimationSceneController.StartTrainingVideo`): plays `training_0001`
+   * (EvolveTimes 1) or `message_0001` (EvolveTimes 2) on a timer once the movie starts playing. */
+  private trainingMoment: { series: number; path: string; cue: string; delayS: number; duration?: number; timer: number | null; started?: boolean; overridden?: boolean } | null = null;
 
   /**
    * Start a card's get movie sound (the card viewer's "Get movie"): the screen's BGM fades out while the pull's own BGM
-   * under the movie (bgm_gacha_start_0001) fades in. `movieStarted` then times the get voice as the pull does (5 s
-   * into the movie: EndCardGet at 26.5 s, the Start state at 21.5 s), and the moment ends when the voice does.
+   * under the movie (bgm_gacha_start_0001) fades in. `movieStarted` then times the get voice (`gacha_0002`) as the pull
+   * does (5 s into the movie: EndCardGet at 26.5 s, the Start state at 21.5 s), and the moment ends when the voice does.
    */
-  startMoment(series: number): void {
+  startMoment(series: number, opts: { forceAudio?: boolean } = {}): void {
     const hadVoice = !!this.voice;
     this.endMoment(hadVoice ? VOICE_FADE_OUT_S : 0);
+    this.endTrainingMoment(hadVoice ? VOICE_FADE_OUT_S : 0);
     // Also smoothly fade out any manually playing voice from before opening the get movie
     if (this.voice || this.currentVoice) this.stopCardVoice(VOICE_FADE_OUT_S);
+    const forceAudio = !!opts.forceAudio;
+    if (forceAudio) this.unlock(true);
     const ctx = this.ctx;
     const bus = this.bgmBus;
-    if (!this.on || !ctx || !bus) return;
+    if ((!forceAudio && !this.on) || !ctx || !bus) return;
     const token = ++this.momentToken;
-    this.moment = { series, loop: null, timers: [], token };
+    this.moment = { series, loop: null, timers: [], token, forceAudio };
     if (this.bgm) {
       const screen = this.bgm.loop;
       screen.fadeTo(0, FADE_S);
@@ -406,7 +414,7 @@ class GachaSound {
     });
   }
 
-  /** The get movie has started playing: its voice 5 s in, and the moment's end when the voice ends. */
+  /** The get movie has started playing: its voice (`gacha_0002`) 5 s in, and the moment's end when the voice ends. */
   movieStarted(): void {
     const m = this.moment;
     if (!m || m.started || m.overridden) return;
@@ -420,6 +428,7 @@ class GachaSound {
           this.playCardVoice(m.series, voicePath(m.series, 2), "gacha_0002", {
             source: "get",
             duration: length,
+            forceAudio: m.forceAudio,
           });
         }, VOICE_DELAY_S * 1000),
       );
@@ -458,6 +467,50 @@ class GachaSound {
     }
   }
 
+  /**
+   * Prepare the training movie's corresponding voice (`training_0001` or `message_0001`, matching
+   * `TrainingMovieAnimationSceneController.StartTrainingVideo`), smoothly fading out any previously playing voice.
+   * `trainingMovieStarted()` schedules playback once the video begins playing.
+   */
+  startTrainingMoment(series: number, path: string, cue: string, delayS: number, duration?: number): void {
+    const hadVoice = !!this.voice;
+    this.endMoment(hadVoice ? VOICE_FADE_OUT_S : 0);
+    this.endTrainingMoment(hadVoice ? VOICE_FADE_OUT_S : 0);
+    if (this.voice || this.currentVoice) this.stopCardVoice(VOICE_FADE_OUT_S);
+    this.unlock(true);
+    this.trainingMoment = { series, path, cue, delayS, duration, timer: null };
+    // Pre-fetch the voice file while the intro plays so playback starts on time with zero network stutter
+    void this.fetchBytes(path);
+  }
+
+  /** The training movie has started playing: schedule its corresponding voice after `delayS`. */
+  trainingMovieStarted(): void {
+    const tm = this.trainingMoment;
+    if (!tm || tm.started || tm.overridden) return;
+    tm.started = true;
+    const play = () => {
+      if (this.trainingMoment !== tm || tm.overridden) return;
+      this.playCardVoice(tm.series, tm.path, tm.cue, {
+        source: "training",
+        duration: tm.duration,
+        forceAudio: true,
+      });
+    };
+    if (tm.delayS <= 0.01) play();
+    else tm.timer = window.setTimeout(play, tm.delayS * 1000);
+  }
+
+  /** Cancel any pending training movie voice and fade it out if it's currently playing. */
+  endTrainingMoment(voiceFadeS = VOICE_FADE_OUT_S): void {
+    const tm = this.trainingMoment;
+    if (!tm) return;
+    this.trainingMoment = null;
+    if (tm.timer !== null) clearTimeout(tm.timer);
+    if (this.currentVoice?.source === "training") {
+      this.stopVoice(voiceFadeS);
+    }
+  }
+
   /** SoundManager.PlaySe */
   playSe(key: string): void {
     if (!this.on || !this.ctx) return;
@@ -481,19 +534,19 @@ class GachaSound {
 
   /**
    * Play any card voice line on the shared Web Audio voice bus, smoothly cross-fading out any voice already playing.
-   * When `source === "manual"` interrupts an active get movie (`moment`), the get movie's scheduled voice/auto-end
-   * timers are cancelled, its BGM stays smoothly ducked underneath the manual line, and fades out once the manual
-   * line ends or is stopped.
+   * When `source === "manual"` interrupts an active get movie (`moment`) or training movie (`trainingMoment`), pending
+   * movie-voice timers are cancelled; for a get movie, its BGM stays smoothly ducked underneath the manual line and
+   * fades out once the manual line ends or is stopped.
    */
   playCardVoice(
     series: number,
     path: string,
     cue: string,
-    opts: { source?: "get" | "manual"; duration?: number; fadeOutS?: number; fadeInS?: number } = {},
+    opts: { source?: "get" | "training" | "manual"; duration?: number; fadeOutS?: number; fadeInS?: number; forceAudio?: boolean } = {},
   ): void {
     const source = opts.source ?? "manual";
-    if (source === "get" && !this.on) return;
-    // Explicit manual taps from the card page always initialize/resume Web Audio even if gacha BGM was muted
+    if (source === "get" && !opts.forceAudio && !this.on) return;
+    // Explicit manual taps and card-page movies always initialize/resume Web Audio even if gacha BGM was muted
     this.makeContext();
     const ctx = this.ctx;
     const bus = this.voiceBus;
@@ -504,11 +557,18 @@ class GachaSound {
     const fadeOutS = opts.fadeOutS ?? (wasPlaying ? VOICE_FADE_OUT_S : 0);
     const fadeInS = opts.fadeInS ?? (wasPlaying ? VOICE_FADE_IN_S : VOICE_ANTI_CLICK_S);
 
-    // If a manual line overrides an active get movie, cancel pending get-voice/end timers and keep BGM ducked
-    if (source === "manual" && this.moment) {
-      this.moment.timers.forEach((id) => clearTimeout(id));
-      this.moment.timers = [];
-      this.moment.overridden = true;
+    // If a manual line overrides an active get movie or training movie, cancel pending movie-voice timers
+    if (source === "manual") {
+      if (this.moment) {
+        this.moment.timers.forEach((id) => clearTimeout(id));
+        this.moment.timers = [];
+        this.moment.overridden = true;
+      }
+      if (this.trainingMoment) {
+        if (this.trainingMoment.timer !== null) clearTimeout(this.trainingMoment.timer);
+        this.trainingMoment.timer = null;
+        this.trainingMoment.overridden = true;
+      }
     }
 
     this.fadeOutActiveSource(fadeOutS);
@@ -518,7 +578,7 @@ class GachaSound {
     this.setActiveVoice(pending);
 
     void Promise.all([this.buffer(path), loadSoundJson()]).then(([buf, json]) => {
-      if (token !== this.voiceToken || (source === "get" && !this.on)) return;
+      if (token !== this.voiceToken || (source === "get" && !opts.forceAudio && !this.on)) return;
       if (!buf) {
         if (this.currentVoice?.id === id) this.setActiveVoice(null);
         return;
