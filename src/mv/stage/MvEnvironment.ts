@@ -27,6 +27,7 @@ import { createStageControllers, type ControllerDef } from "./controllers";
 import { createHeightFog, type HeightFog, type HeightFogJson } from "./heightFog";
 import { loadLensFlares, type LensFlares, type LensFlaresJson } from "./lensFlares";
 import { animatedBool, blend, clipWeight, groupTracks, holdHandedOverTracks, sampleGroup, type Track, type Value } from "./tracks";
+import { casterKind, PlanarReflection, type CasterSet, type PlanarReflectionJson, type ReflectionColorBlendJson } from "./planarReflection";
 
 interface TextureSpec {
   uri?: string;
@@ -90,6 +91,15 @@ interface StageJson {
   roots?: Record<string, Record<string, string>>;
   /** the CopyTransforms (export_pjsk_mv_stage.py's components; stages exported before 2026-12-22 lack them) */
   components?: { node: string; class: string; enabled?: boolean; parameters?: { parentNodeName?: string } }[];
+  /** the PlanarReflection components (planarReflection.ts; stages exported before 2026-12-22 lack them) */
+  planarReflection?: PlanarReflectionJson[];
+  /**
+   * the effect timeline's WaterSurfaceTrack on its WaterSurfaceController's renderer: per frame (fps) each material
+   * property it sets, null before its first clip (export_pjsk_mv_stage.py's effect_reflection_tracks)
+   */
+  waterSurface?: { node: string; fps: number; frames: number; values: Record<string, (number | number[] | null)[]> };
+  /** the effect timeline's CharacterReflectionColorBlendTrack clips (planarReflection.ts) */
+  reflectionColorBlend?: ReflectionColorBlendJson[];
 }
 
 /** The animatable state of one renderer's material: its colours, floats and texture transforms. */
@@ -376,7 +386,131 @@ vec2 sekaiRotated(vec2 uv) {
 }
 `;
 
-function stageMaterial(def: MaterialDef, caustics = false, planar = false, rotating = false): THREE.MeshBasicMaterial {
+/**
+ * A Stage/LightMap-Reflection floor's `_USE_PLANAR_REFLECTION` program (shader/live's GLES3 program, 2026-12-22): its
+ * material's water properties (WaterSurfaceController writes them on one renderer's copy, the water track), per
+ * material copy (THREE.Material.clone copies userData as JSON: kept here instead).
+ */
+type PlanarFloor = Record<string, THREE.IUniform>;
+const planarFloors = new WeakMap<THREE.Material, PlanarFloor>();
+
+/**
+ * The water track's properties (export_pjsk_mv_stage.py's WATER_FIELDS) -> a planar floor's uniform, and its part
+ * (`x` / `y` of a vector) or `step` (the switches, which aren't eased between frames)
+ */
+const WATER_UNIFORMS: Record<string, [string, "x" | "y" | "step" | ""]> = {
+  _WaterSurfaceTime: ["planarTime", ""], _Smoothness: ["planarSmoothness", ""], _DistortionPower: ["planarDistortionPower", ""],
+  _DistortionDistance: ["planarDistortionDistance", ""], _MoveSpeedX: ["planarMoveSpeed", "x"], _MoveSpeedY: ["planarMoveSpeed", "y"],
+  _NoiseTex_ST: ["planarNoiseST", ""], _NormalNoiseSize: ["planarNormalNoiseSize", ""], _NormalPower: ["planarNormalPower", ""],
+  _Brightness: ["planarBrightness", ""], _LightDir: ["planarLightDir", ""], _UseSecondaryNormal: ["planarUseSecondary", "step"],
+  _UsePolarUV: ["planarUsePolar", "step"], _CenterPos: ["planarCenterPos", ""], _RadialScale: ["planarRadialScale", ""],
+  _RadialSpreadSpeed: ["planarRadialSpreadSpeed", ""], _RotationSpeed: ["planarRotationSpeed", ""],
+  _PolarCenterMaskSize: ["planarMaskSize", ""], _PolarCenterMaskFade: ["planarMaskFade", ""],
+};
+
+function planarFloorUniforms(def: MaterialDef, reflection: THREE.IUniform): PlanarFloor {
+  const f = def.floats ?? {}, c = def.colors ?? {}, tx = def.textures ?? {};
+  const st = (k: string) => new THREE.Vector4(...(tx[k]?.scale ?? [1, 1]), ...(tx[k]?.offset ?? [0, 0]));
+  const v2 = (k: string, d: number[]) => new THREE.Vector2(c[k]?.[0] ?? d[0], c[k]?.[1] ?? d[1]);
+  return {
+    planarReflectionTex: reflection, planarMainST: { value: st("_MainTex") },
+    planarNoiseTex: { value: null }, planarNoiseST: { value: st("_NoiseTex") }, planarNoiseRowsUp: { value: 0 },
+    planarSecondaryTex: { value: null }, planarSecondaryST: { value: st("_SecondaryNormalTex") }, planarSecondaryRowsUp: { value: 0 },
+    planarReflectionMode: { value: f._ReflectionMode ?? 0 }, planarSmoothness: { value: f._Smoothness ?? 0 },
+    planarDistortionPower: { value: f._DistortionPower ?? 0 }, planarDistortionDistance: { value: f._DistortionDistance ?? 1 },
+    planarMoveSpeed: { value: new THREE.Vector2(f._MoveSpeedX ?? 0, f._MoveSpeedY ?? 0) },
+    planarNormalNoiseSize: { value: v2("_NormalNoiseSize", [1, 1]) }, planarNormalPower: { value: f._NormalPower ?? 0 },
+    planarBrightness: { value: f._Brightness ?? 0 },
+    planarLightDir: { value: new THREE.Vector3(c._LightDir?.[0] ?? 0, c._LightDir?.[1] ?? 0, c._LightDir?.[2] ?? 0) },
+    planarUseSecondary: { value: f._UseSecondaryNormal ?? 0 }, planarUsePolar: { value: f._UsePolarUV ?? 0 },
+    planarCenterPos: { value: v2("_CenterPos", [0, 0]) }, planarRadialScale: { value: f._RadialScale ?? 0 },
+    planarRadialSpreadSpeed: { value: f._RadialSpreadSpeed ?? 0 }, planarRotationSpeed: { value: f._RotationSpeed ?? 0 },
+    planarMaskSize: { value: f._PolarCenterMaskSize ?? 0 }, planarMaskFade: { value: f._PolarCenterMaskFade ?? 1 },
+    planarTime: { value: f._WaterSurfaceTime ?? 0 },
+  };
+}
+
+/** a material copy's own uniforms (the reflection texture shared) */
+function clonePlanarFloor(u: PlanarFloor): PlanarFloor {
+  return Object.fromEntries(Object.entries(u).map(([k, x]) => [k, k === "planarReflectionTex" ? x : { value: x.value?.clone && !(x.value instanceof THREE.Texture) ? x.value.clone() : x.value }]));
+}
+
+const PLANAR_VERTEX_DECL = `attribute vec4 planarTangent;
+uniform vec4 planarMainST;
+varying vec4 vPlanarClip;
+varying vec3 vPlanarWorld, vPlanarN, vPlanarT, vPlanarB;
+varying vec2 vPlanarUv, vPlanarW2o;
+`;
+/**
+ * vs_TEXCOORD0 the clip position; 4 the world position; 1 uv0 × _MainTex_ST (Unity's v); 9 / 10 / 11 the world normal,
+ * tangent and bitangent (cross(n, t) × t.w); WorldToObject[3] for the polar centre. In three's axes: Unity's are x
+ * negated (dot products and lengths keep), glTF's v is 1 − v, and Unity's bitangent (+v) is three's −(+v) direction.
+ */
+const PLANAR_VERTEX = `
+  vPlanarClip = gl_Position;
+  vPlanarWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;
+  vPlanarUv = vec2(uv.x, 1.0 - uv.y) * planarMainST.xy + planarMainST.zw;
+  vPlanarW2o = inverse(modelMatrix)[3].xz;
+  vPlanarN = normalize(transpose(inverse(mat3(modelMatrix))) * normal);
+  vec3 planarT = mat3(modelMatrix) * planarTangent.xyz;
+  vPlanarT = dot(planarT, planarT) > 0.0 ? normalize(planarT) : vec3(0.0); // (no tangents: none, as Unity's normalize of 0)
+  vPlanarB = -cross(vPlanarN, vPlanarT) * planarTangent.w * (determinant(mat3(modelMatrix)) < 0.0 ? -1.0 : 1.0);`;
+const PLANAR_FRAGMENT_DECL = `uniform sampler2D planarReflectionTex, planarNoiseTex, planarSecondaryTex;
+uniform vec4 planarNoiseST, planarSecondaryST;
+uniform float planarNoiseRowsUp, planarSecondaryRowsUp, planarReflectionMode, planarSmoothness, planarDistortionPower, planarDistortionDistance,
+  planarNormalPower, planarBrightness, planarUseSecondary, planarUsePolar, planarRadialScale, planarRadialSpreadSpeed, planarRotationSpeed,
+  planarMaskSize, planarMaskFade, planarTime;
+uniform vec2 planarMoveSpeed, planarNormalNoiseSize, planarCenterPos;
+uniform vec3 planarLightDir;
+varying vec4 vPlanarClip;
+varying vec3 vPlanarWorld, vPlanarN, vPlanarT, vPlanarB;
+varying vec2 vPlanarUv, vPlanarW2o;
+float planarNoise(vec2 uv) { return texture2D(planarNoiseTex, vec2(uv.x, planarNoiseRowsUp > 0.5 ? uv.y : 1.0 - uv.y)).x; }
+`;
+/**
+ * After the light and fog: the water noise (the screen position × _NoiseTex_ST, scrolled by _MoveSpeed × time), its
+ * normal from two more taps (_NormalNoiseSize) or _SecondaryNormalTex on the main uv, or both from polar coordinates
+ * round the object's origin + _CenterPos (_UsePolarUV: radius × _RadialScale × .2, angle / 6.28, spread and turned by
+ * time, faded in from _PolarCenterMaskSize over _PolarCenterMaskFade); its strength falls off with the pixels per metre
+ * of camera distance up the screen (1 / dFdy, over _DistortionDistance). The reflection at the screen position pushed
+ * by (noise × 2 − 1) × _DistortionPower × _ReflectionMode × .1 (across, and up with the polar uv; .01 down far off) is
+ * mixed in by _Smoothness, then × saturate(n·_LightDir × .5 + _Brightness + .5) where _ReflectionMode is on.
+ * The program reads y = 1.5 − ½·y_ndc (its _ProjectionParams.x 1), past the clamped target's edge, which would give its
+ * top row; the official Henceforth [0484] video shows the mirror image at the floor's own screen position, 2 − that,
+ * which is read here (and at 1 − x: the mirrored camera's picture is turned, planarReflection.ts).
+ */
+const PLANAR_FRAGMENT = `{
+  vec2 ndc = vPlanarClip.xy / vPlanarClip.w;
+  vec2 suv = vec2(ndc.x * 0.5 + 0.5, 1.5 - ndc.y * 0.5);
+  vec2 wo = vec2(vPlanarWorld.x + vPlanarW2o.x, -(vPlanarWorld.z + vPlanarW2o.y)); // (−world − WorldToObject[3]).xz
+  float pxPerM = 1.0 / dFdy(length(vPlanarWorld.xz - cameraPosition.xz));
+  float fall = clamp(pxPerM / planarDistortionDistance, 0.0, 1.0);
+  float far = clamp(1.0 - 2.0 * pxPerM, 0.0, 1.0);
+  vec2 scroll = planarTime * planarMoveSpeed;
+  float wave = planarNoise(suv * planarNoiseST.xy + planarNoiseST.zw + scroll);
+  vec2 nuv = suv * planarNormalNoiseSize + scroll;
+  vec3 n = vec3(planarNoise(nuv), planarNoise(nuv + 0.1), 1.0);
+  vec2 suv2 = (scroll + vPlanarUv) * planarSecondaryST.xy + planarSecondaryST.zw;
+  n = mix(n, texture2D(planarSecondaryTex, vec2(suv2.x, planarSecondaryRowsUp > 0.5 ? suv2.y : 1.0 - suv2.y)).xyz, planarUseSecondary);
+  vec2 p = wo + planarCenterPos;
+  float r = length(p);
+  vec2 puv = vec2(2.0 * r * (planarRadialScale * 0.1), atan(p.x, p.y) * 0.159235656) + planarTime * vec2(planarRadialSpreadSpeed, planarRotationSpeed);
+  float pw = planarNoise(puv);
+  wave = mix(wave, pw, planarUsePolar);
+  n = mix(n, vec3(pw, planarNoise(puv + 0.1), 1.0), planarUsePolar);
+  float m = clamp((r - planarMaskSize) / planarMaskFade, 0.0, 1.0);
+  float mask = planarUsePolar * (m * m * (3.0 - 2.0 * m) - 1.0) + 1.0;
+  vec3 tn = n * 2.0 - 1.0;
+  tn.xy *= fall * planarNormalPower * mask;
+  vec3 wn = normalize(tn.x * vPlanarT + tn.y * vPlanarB + tn.z * vPlanarN);
+  float d = fall * mask * (wave * 2.0 - 1.0) * planarReflectionMode * planarDistortionPower * 0.1;
+  vec2 ruv = vec2(suv.x + d, planarUsePolar * d + suv.y - far * 0.01);
+  outgoingLight = mix(outgoingLight, texture2D(planarReflectionTex, vec2(1.0 - ruv.x, 2.0 - ruv.y)).rgb, planarSmoothness);
+  float lit = clamp(dot(wn, vec3(-planarLightDir.x, planarLightDir.yz)) * 0.5 + planarBrightness + 0.5, 0.0, 1.0);
+  outgoingLight *= planarReflectionMode * (lit - 1.0) + 1.0;
+}`;
+
+function stageMaterial(def: MaterialDef, caustics = false, planar: THREE.IUniform | null = null, rotating = false): THREE.MeshBasicMaterial {
   const color = drawnColor(def, baseState(def));
   const src = def.blend?.src !== undefined ? BLEND[def.blend.src] : null;
   const dst = def.blend?.dst !== undefined ? BLEND[def.blend.dst] : null;
@@ -437,9 +571,10 @@ function stageMaterial(def: MaterialDef, caustics = false, planar = false, rotat
   }
   const caustic = caustics && CAUSTIC_SHADERS.test(def.shader);
   // a reflective floor (Stage/LightMap-Reflection): its alpha is _SubTex's (the alphaMap, third UV set), which lets the
-  // dancers' mirrored draws show through; the planar variant's (enablePlanarReflection) is opaque, its reflection a
-  // texture we don't draw yet
+  // dancers' mirrored draws show through; the planar variant's (enablePlanarReflection: StageNode.OnLoad turns the
+  // global keyword on) is opaque, the mirrored camera's picture mixed in (PLANAR_FRAGMENT)
   const reflective = /\/Stage\/LightMap-Reflection$/.test(def.shader) ? (planar ? "planar" : "alpha") : null;
+  if (reflective === "planar") planarFloors.set(m, planarFloorUniforms(def, planar!));
   const fog = fogKind(def.shader, def.keywords);
   // (the UV rotation where the material turns, or a clip turns one in this stage)
   const rotate = "_RotateTheta" in (def.floats ?? {}) && (rotating || !!def.floats?._RotateTheta);
@@ -477,7 +612,7 @@ function stageMaterial(def: MaterialDef, caustics = false, planar = false, rotat
     }
     shader.fragmentShader = shader.fragmentShader
       .replace("void main() {", "uniform vec3 sekaiAmbient;\nuniform float sekaiLight, sekaiGlow, sekaiAll, sekaiBright, sekaiIntensity;\nvoid main() {")
-      .replace("#include <opaque_fragment>", `${LIGHT_GLSL[kind]}\n${fog ? FOG_GLSL.fragment(fog, "outgoingLight", "diffuseColor.a") : ""}\nif (sekaiBright > 0.5) { ${bright} }\n#include <opaque_fragment>`)
+      .replace("#include <opaque_fragment>", `${LIGHT_GLSL[kind]}\n${fog ? FOG_GLSL.fragment(fog, "outgoingLight", "diffuseColor.a") : ""}\n${reflective === "planar" ? PLANAR_FRAGMENT : ""}\nif (sekaiBright > 0.5) { ${bright} }\n#include <opaque_fragment>`)
       .replace("#include <colorspace_fragment>", "");
     if (fog) {
       shader.vertexShader = shader.vertexShader
@@ -519,6 +654,16 @@ function stageMaterial(def: MaterialDef, caustics = false, planar = false, rotat
         "#include <alphamap_fragment>",
         reflective === "alpha" ? "#ifdef USE_ALPHAMAP\ndiffuseColor.a = texture2D(alphaMap, vAlphaMapUv).a;\n#endif" : "diffuseColor.a = 1.0;",
       );
+    }
+    if (reflective === "planar") {
+      Object.assign(shader.uniforms, planarFloors.get(this));
+      shader.vertexShader = shader.vertexShader
+        .replace("void main() {", `${PLANAR_VERTEX_DECL}void main() {`)
+        .replace("#include <project_vertex>", `#include <project_vertex>\n${PLANAR_VERTEX}`);
+      // (saturated after the caustics, which the program adds after the reflection)
+      shader.fragmentShader = shader.fragmentShader
+        .replace("void main() {", `${PLANAR_FRAGMENT_DECL}void main() {`)
+        .replace("if (sekaiBright > 0.5)", "outgoingLight = clamp(outgoingLight, 0.0, 1.0);\nif (sekaiBright > 0.5)");
     }
     if (billboard) {
       Object.assign(shader.uniforms, this.userData.billboard);
@@ -606,9 +751,16 @@ export interface MvEnvironment {
   wantsSubFeed: boolean;
   /**
    * the stage's planar reflection (stageInfo.enablePlanarReflection, 10 MVs): the game draws no mirrored dancers then
-   * (SekaiOpaqueReflectionRendererFeature skips them) but a mirrored camera's texture on the floor, which we don't draw yet
+   * (SekaiOpaqueReflectionRendererFeature skips them) but a mirrored camera's picture on the floor (renderPlanarReflection)
    */
   planarReflection: boolean;
+  /** this stage's meshes the planar reflection draws (planarReflection.ts's casterKind: stage LightMap and monitors, props) */
+  casters: CasterSet[];
+  /**
+   * Draw the planar reflection for `camera` before the frame (with planarReflection; after update and cameraPass): this
+   * stage's casters and `more` (the dancers, the props), `t` the song time (the colour blend)
+   */
+  renderPlanarReflection(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera, more: CasterSet[], t: number): void;
   /** whether the stage has a reflective floor (Stage/LightMap-Reflection, not planar): only then are the dancers' mirrored
    * draws worth drawing (under an opaque floor the game's are hidden too) */
   reflectiveFloor: boolean;
@@ -785,9 +937,11 @@ export async function loadMvEnvironment(base: string, signal?: AbortSignal): Pro
     return tex;
   };
   const materials = new Map<string, THREE.MeshBasicMaterial>();
+  // the floors' _ReflectionTex (the planar pass's target, set before each frame: PlanarReflection.texture)
+  const reflectionTex: { value: THREE.Texture | null } = { value: null };
   await Promise.all(
     Object.entries(data.materials).map(async ([key, def]) => {
-      const m = stageMaterial(def, !!causticsLoad, planarReflection, rotatingStage);
+      const m = stageMaterial(def, !!causticsLoad, planarReflection ? reflectionTex : null, rotatingStage);
       materials.set(key, m);
       const slots: [string, "map" | "lightMap" | "alphaMap", number][] = [[def.textures?._MainTex || !def.textures?._BaseMap ? "_MainTex" : "_BaseMap", "map", 0], ["_LightMapTex", "lightMap", 1]];
       // a reflective floor's see-through mask (Stage/LightMap-Reflection: _SubTex.a on the third UV set, its own _ST)
@@ -815,6 +969,18 @@ export async function loadMvEnvironment(base: string, signal?: AbortSignal): Pro
         // (on the main uv: the program samples it with _MainTex's coordinates)
         const spec = { ...def.textures._EmissionTex, uri: def.textures._EmissionTex.uri, scale: def.textures._MainTex?.scale, offset: def.textures._MainTex?.offset };
         m.userData.emission.emissionMap.value = await loadStageTexture(spec, 0).catch(() => null);
+      }
+      // a planar floor's water noise and secondary normal (sampled at their own coordinates, the _ST in the program)
+      const floor = planarFloors.get(m);
+      if (floor) {
+        await Promise.all((["_NoiseTex", "_SecondaryNormalTex"] as const).map(async (prop) => {
+          const spec = def.textures?.[prop];
+          if (!spec?.uri) return;
+          const tex = await loadStageTexture({ ...spec, uri: spec.uri, scale: [1, 1], offset: [0, 0] }).catch(() => null);
+          const name = prop === "_NoiseTex" ? "planarNoise" : "planarSecondary";
+          floor[`${name}Tex`].value = tex;
+          floor[`${name}RowsUp`].value = tex?.userData.unityRows ? 1 : 0;
+        }));
       }
       if (def.renderQueue !== undefined) m.userData.renderQueue = def.renderQueue;
     }),
@@ -847,6 +1013,16 @@ export async function loadMvEnvironment(base: string, signal?: AbortSignal): Pro
       return m;
     };
     mesh.material = Array.isArray(mesh.material) ? mesh.material.map(swap) : swap(mesh.material);
+    // a planar floor's tangents (the program's TANGENT: the game's meshes carry them, the export doesn't), from uv0 as
+    // Unity's import makes them
+    const g = mesh.geometry;
+    if ((Array.isArray(mesh.material) ? mesh.material : [mesh.material]).some((x) => planarFloors.has(x)) && !g.getAttribute("planarTangent")) {
+      if (g.index && g.getAttribute("normal") && g.getAttribute("uv")) {
+        g.computeTangents();
+        g.setAttribute("planarTangent", g.getAttribute("tangent"));
+        g.deleteAttribute("tangent");
+      }
+    }
   });
   for (const m of replaced) m.dispose();
 
@@ -911,6 +1087,8 @@ export async function loadMvEnvironment(base: string, signal?: AbortSignal): Pro
             emissionRange: { value: (ud.emission.emissionRange.value as THREE.Vector2).clone() },
           };
         }
+        const floor = planarFloors.get(src);
+        if (floor) planarFloors.set(mat, clonePlanarFloor(floor));
         for (const f of ["map", "lightMap", "alphaMap"] as const) {
           if (mat[f]) {
             mat[f] = mat[f]!.clone();
@@ -935,6 +1113,44 @@ export async function loadMvEnvironment(base: string, signal?: AbortSignal): Pro
       (Array.isArray(m.material) ? m.material : [m.material]).some((x) => USES_COLOR.has((x.userData.def as MaterialDef | undefined)?.shader ?? "")));
     if (readsColor) ownMaterials(id);
   }
+  // the water surface: WaterSurfaceController.OnEnable (0x519384C) gives its renderer a material instance of its own, whose
+  // properties the WaterSurfaceTrack sets (export_pjsk_mv_stage.py's effect_reflection_tracks); before the track's first
+  // clip, the material's own
+  const waterJson = data.waterSurface && states.has(String(data.waterSurface.node)) ? data.waterSurface : null;
+  const waterFloors = waterJson
+    ? ownMaterials(String(waterJson.node)).flatMap((a) => {
+        const u = planarFloors.get(a.mat);
+        return u ? [{ u, base: clonePlanarFloor(u) }] : [];
+      })
+    : [];
+  const applyWater = (t: number) => {
+    if (!waterJson || !waterFloors.length) return;
+    const f = Math.max(0, t * waterJson.fps);
+    const i = Math.min(Math.floor(f), waterJson.frames - 1), j = Math.min(i + 1, waterJson.frames - 1);
+    const a = i === j ? 0 : f - i;
+    for (const [name, list] of Object.entries(waterJson.values)) {
+      const target = WATER_UNIFORMS[name];
+      if (!target) continue;
+      const v0 = list[i], v1 = list[j];
+      for (const { u, base } of waterFloors) {
+        const uni = u[target[0]], def = base[target[0]];
+        if (v0 === null || v0 === undefined) {
+          uni.value = typeof def.value === "number" ? def.value : uni.value.copy(def.value);
+          continue;
+        }
+        // (the switches step; the rest are eased between the sampled frames)
+        const mix = (x: number, k: number) => {
+          const y = Array.isArray(v1) ? v1[k] : v1;
+          return target[1] === "step" || typeof y !== "number" ? x : x + (y - x) * a;
+        };
+        if (typeof v0 === "number") {
+          const v = mix(v0, 0);
+          if (target[1] === "x" || target[1] === "y") uni.value[target[1]] = v;
+          else uni.value = v;
+        } else uni.value.fromArray(v0.map((x, k) => mix(x, k)));
+      }
+    }
+  };
   const TEX_SLOT: Record<string, "map" | "lightMap" | "alphaMap"> = { _MainTex: "map", _LightMapTex: "lightMap", _ColorTex: "lightMap", _SubTex: "alphaMap" };
   const writeMaterial = ({ mat, def, state }: { mat: THREE.MeshBasicMaterial; def: MaterialDef; state: MaterialState }) => {
     const c = drawnColor(def, state);
@@ -1245,7 +1461,33 @@ export async function loadMvEnvironment(base: string, signal?: AbortSignal): Pro
   const q = new THREE.Quaternion();
   const tmp: number[] = [];
 
+  // the planar reflection (planarReflection.ts): the first enabled PlanarReflection's node and meshes (its Update hands
+  // them to the pass every frame; one per MV, 2026-12-22), the colour blend clips
+  const mirror = (data.planarReflection ?? []).find((p) => p.enabled !== false && states.has(String(p.node)));
+  const planar = planarReflection
+    ? new PlanarReflection(
+        mirror ? states.get(String(mirror.node))!.node : null,
+        (mirror?.meshes ?? []).flatMap((id) => states.get(String(id))?.meshes ?? []),
+        data.reflectionColorBlend,
+      )
+    : null;
+  // this stage's casters: the meshes with a ReflectionCaster shader (the props' colour-blended)
+  const casterSets = (["stage", "item"] as const).map((kind): CasterSet => {
+    const meshes: THREE.Mesh[] = [];
+    root.traverse((o) => {
+      const mesh = o as THREE.Mesh;
+      if (mesh.isMesh && (Array.isArray(mesh.material) ? mesh.material : [mesh.material]).some((x) => casterKind(x.userData.def?.shader) === kind)) meshes.push(mesh);
+    });
+    return { meshes, drawn: (m) => casterKind(m.userData.def?.shader) === kind, blend: kind === "item" };
+  }).filter((s) => s.meshes.length);
+
   return {
+    casters: casterSets,
+    renderPlanarReflection(renderer, scene, camera, more, t) {
+      if (!planar) return;
+      planar.render(renderer, scene, camera, [...casterSets, ...more], t);
+      reflectionTex.value = planar.texture.value;
+    },
     items: data.items ?? null,
     cameraAdjustment: data.cameraAdjustment ?? [],
     root,
@@ -1464,6 +1706,7 @@ export async function loadMvEnvironment(base: string, signal?: AbortSignal): Pro
         if (r && typeof r.value === "number") set(r.value);
       }
       setFogFactor();
+      applyWater(t);
       for (const g of ambientColorPlans) {
         const r = sampleGroup(g, t);
         if (r && Array.isArray(r.value)) stageLight.sekaiAmbient.value.fromArray(r.value);
@@ -1556,6 +1799,7 @@ export async function loadMvEnvironment(base: string, signal?: AbortSignal): Pro
       for (const m of [...materials.values(), ...colored.values()]) m.dispose();
       heightFog?.dispose();
       lensFlares?.dispose();
+      planar?.dispose();
       for (const tex of textures) tex.dispose();
     },
   };

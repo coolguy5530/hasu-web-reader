@@ -233,6 +233,11 @@ export class MvItems {
     return colliders;
   }
 
+  /** the props' meshes a planar floor reflection draws (their Character/Toon shader's MusicItem-Caster pass) */
+  get casters() {
+    return this.env.casters;
+  }
+
   dispose() {
     this.env.dispose();
   }

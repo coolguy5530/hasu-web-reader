@@ -575,9 +575,51 @@ Fixed from it, in this order (each from the game's programs or code, checked aga
   `reflectionOf` (a mirror copy per toon mesh sharing her geometry, skeleton, weights and uniforms, its clip position ×
   P·V·S·V⁻¹·P⁻¹ before the fog), the floor's alpha from `_SubTex` (`alphaMap`, channel 2). `CharacterReflectionOffTrack`
   (`Character{n}_ReflectionOff(_insert)`, 128) and `CharacterReflectionOffAllTrack` (`ReflectionOff_All`, 93) as mv.json
-  `reflectionOff` spans. Not yet: the planar variant (`stageInfo.enablePlanarReflection`, 10 MVs: a mirrored camera's
-  texture on the floor, masked by stencil; the dancers' mirrored pass is skipped there, so ours draws none and the floor
-  stays opaque), and leaving out accessories / eyelashes / highlights (a Hasu costume isn't split that way).
+  `reflectionOff` spans. Not yet: leaving out accessories / eyelashes / highlights (a Hasu costume isn't split that way).
+- **Planar floor reflections** (2026-12-22; `stageInfo.enablePlanarReflection`, 10 MVs: Henceforth [0484], ルーマー
+  [0490], 失敗作少女 [0510], 征け [0600], Henceforth's cut-ins 204840–204845; `src/mv/stage/planarReflection.ts`).
+  From the 7.2.0 code (`.inspect-tmp/mv-reflection/`, `.inspect-tmp/mv-planar/*.s`): StageNode.OnLoad turns the global
+  `_USE_PLANAR_REFLECTION` on, so every LightMap-Reflection material draws that program, and enables PlanarReflectionPass.
+  - **The pass** (PlanarReflectionFeature / Pass, TypeDefIndex 26481 / 26483): a 1024² R8G8B8A8, point-filtered, clamped
+    target (SetPass 0xAEEDE44) cleared to (0, 0, 0, 0) before the opaques (Configure 0xAEEE264, event 250); Execute
+    (0xAEEE2AC) draws the PlanarReflection's meshes with Sekai/Live/DrawStencil (no colour, ZWrite off, stencil 1 Replace)
+    under the camera's own view, then the camera's view × CalculateReflectionMatrix(plane through the component's
+    position, normal its up; planeOffset and clipPlaneOffset 0) with an oblique projection clipped 0.1 m below the plane
+    (CameraSpacePlane, the float at 0x1FAE67C), and every `ReflectionCaster` pass: Character-Caster (Character/Toon-v3),
+    MusicItem-Caster (Character/Toon: the props), LightMap-Caster (Stage/LightMap only) and Monitor-Caster
+    (Brightness/Monitor), all ZWrite on, Cull Front, stencil Equal 1 (the shader bundles' pass states). No effects, no
+    other stage shader, not the floor. `_CharacterReflectionOff` is unused by the caster programs, so the ReflectionOff
+    tracks don't touch it (征け's ReflectionOff_All spans its colour-blend clip).
+  - **PlanarReflection** (11375): Start (0x5193460) collects GetComponentsInChildren<Renderer>()'s meshes and sets their
+    material to queue 2999; Update (0x5193748) hands the pass its transform and meshes. One per MV, on the sea / water
+    decoration (0484, 0510, 0600); ルーマー's stages have none, so its pass stops before drawing and the floors read the
+    cleared target (its floor's `_Smoothness` is 0: unchanged).
+  - **The floor program** (GLES3 `Sekai_Live_Stage_LightMap-Reflection__pass___USE_PLANAR_REFLECTION`): the lit floor
+    (2 × tex × lightmap, overlay ambient, light, fog), then the target at its screen position pushed by water noise
+    (screen uv × `_NoiseTex_ST` scrolled by `_MoveSpeed` × `_WaterSurfaceTime`, or polar uv round the object + `_CenterPos`)
+    × `_DistortionPower` × `_ReflectionMode` × .1, faded by 1 / dFdy(camera distance) over `_DistortionDistance`, mixed
+    in by `_Smoothness`, then × saturate(n·`_LightDir` × .5 + `_Brightness` + .5) where `_ReflectionMode` is on (the
+    normal from noise taps or `_SecondaryNormalTex`); caustics (the `_USE_OVERLAY_FLIPBOOK` variant) added after. Its read
+    is y = 1.5 − ½·y_ndc, past the clamped target's edge; the official video shows the mirror image at the floor's own
+    position (2 − that), which is what's read (docs/data-not-from-the-dump.md).
+  - **The water track** (WaterSurfaceTrack in the effect timeline, 0484: 10 clips, 0510: 5, 0600: 6):
+    WaterSurfaceMixerBehaviour.ProcessWaterSurface (0x56BB96C) sets the controller's material instance (OnEnable
+    0x519384C: its own renderer only) from the clip playing now, unmixed: `_WaterSurfaceTime` the director time, each
+    field's Reference*Blend; no clip, nothing set (the last values and the scroll time hold). Exported as stage.json
+    `waterSurface` (per frame at 30 fps); the colour blend (CharacterReflectionColorBlendTrack, 0484: 3 clips of
+    Multiplication 0.75, 0600: 1 of Normal) as `reflectionColorBlend`: CharacterModel.UpdateReflectionColorBlend
+    (0x5625984) gives the caster Normal = the colour, SrcAlpha / OneMinusSrcAlpha; Additive = colour × a, One / One;
+    Multiplication = lerp(1, colour, a), DstColor / Zero, each zeroing the stencil where it draws. Henceforth's sea
+    reflections are the sky through them, as the official video shows.
+  - **Ours:** three's Reflector camera maths (a proper mirrored camera, its picture turned left to right, read at 1 − x),
+    the casters on a layer of their own with their own materials, back faces culled and the stencil test on for the pass;
+    the dancers' toon meshes (as `reflectionOf`'s, with the rim off: the Character-Caster program has none), the
+    colour blend as a flat material; tangents from uv0 (the export drops the meshes' own).
+  - **Checked** against the official Henceforth video at 95.5, 100, 106, 117 and 123 s (`.inspect-tmp/mv-planar/frames/
+    0484_official_before_after.jpg`): sky, dancers and props mirrored in the sea, the dancers as darker sky. Seen there
+    with the sea decoration's own textures: the export gives the decoration the MV's override textures by name, which
+    puts stage 16's night atlas on the sea and its sky dome (a separate gap); and stage 16's hall still draws through
+    the sea section. 0490 and Readysteady [0054] render unchanged (pixel diff 0).
 - **Effect light and keywords.** Every Default, Brightness, Particle and Specular effect program multiplies glow ×
   all-light into rgba (the player had it on the Brightness shaders' rgb only); the stage's Default / Particle / camera-prop
   Add materials likewise, Stage/Texture and Stage/ColorMap rgb × all-light. The exporters now write each material's
