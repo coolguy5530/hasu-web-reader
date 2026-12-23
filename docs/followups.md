@@ -433,6 +433,8 @@ Other sessions have these. Check before starting something that overlaps.
 
 ## Front page (`src/Home.tsx`)
 
+- **Gacha list: the member chips need arrows for a mouse** (#471) (2026-12-23): `src/gacha/GachaPage.tsx`'s member row
+  shows 271 of 416 px at 1024 and 1440 px, with no arrows and a hidden scrollbar (docs/ui.md, "A mouse can't swipe").
 - **Gacha animation: its see-through canvas makes glows darker than the game's?** (#437) (2026-12-22, from the three
   r187 upgrade): the canvas is transparent over a black page, so an additive glow over its empty parts shows about
   src·a³ (r170's AdditiveBlending alpha, kept) where the game's opaque frame shows src·a. Check against the footage; an
