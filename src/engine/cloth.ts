@@ -3682,8 +3682,8 @@ export interface CostumeClothOptions {
  * seatedDrape for one MagicaCloth vertex cloth (createCostumeCloth, the character viewer's; an approved exception,
  * docs/data-not-from-the-dump.md): give the particles that would lie on a seated lap their thigh (`sys.drapeSide`),
  * picked by shape and place, not by name. The cloth collides with a thigh or shin collider, has fixed particles above the
- * knees and below the neck (not long hair that reaches the thighs), its moving particles hang below their roots at rest
- * and go round both legs (a skirt, not a trouser leg); of those, the moving particles ahead of the hips and between the
+ * knees and below the neck (not long hair that reaches the thighs), its moving particles hang below their roots at rest,
+ * down onto the thighs (not a top whose hem ends at the hips) and round both legs (a skirt, not a trouser leg); of those, the moving particles ahead of the hips and between the
  * knees and the lap's top at rest drape, each with the thigh on its side (either thigh for those down the middle). Call
  * at rest, after captureAnim. False when the cloth isn't one.
  */
@@ -3701,21 +3701,26 @@ function setUpMagicaDrape(
   const P = (i: number) => inModel(new THREE.Vector3(sys.animPos[i * 3], sys.animPos[i * 3 + 1], sys.animPos[i * 3 + 2]));
   const kneeY = (at(lift.legs[0].knee).y + at(lift.legs[1].knee).y) / 2;
   const neckY = at(neck).y;
-  let fixedAbove = false, fixedBelowNeck = false, drop = 0, moving = 0;
+  let fixedAbove = false, fixedBelowNeck = false, drop = 0, moving = 0, lowest = Infinity;
   for (let i = 0; i < sys.count; i++) {
+    const y = P(i).y;
     if (sys.invMass[i] === 0) {
-      const y = P(i).y;
       if (y > kneeY) fixedAbove = true;
       if (y < neckY) fixedBelowNeck = true;
       continue;
     }
+    lowest = Math.min(lowest, y);
     const r = sys.rootIdx[i];
     if (r < 0) continue;
-    drop += P(r).y - P(i).y;
+    drop += P(r).y - y;
     moving++;
   }
   if (!fixedAbove || !fixedBelowNeck || moving === 0 || drop <= 0) return false;
   const hipsAt = at(hips);
+  // its hem hangs onto the thighs, a tenth of the way from the hips to the knees or more: a cardigan's (5%) or a shirt's
+  // tails (6%, or above the hips) end at the hips, and draped the cardigan's front stood out flat over the lap like a lid
+  // (2014104103 seated, #403); the shortest skirt reaches 13%
+  if (hipsAt.y - lowest < 0.1 * (hipsAt.y - kneeY)) return false;
   // what lies on a seated lap: from the knees up to half way from the hips to the waist line above them (a coat's
   // chest and a long skirt's hem below the knees keep the game's)
   const lapTop = hipsAt.y + (hipsAt.y - kneeY) * 0.5;
