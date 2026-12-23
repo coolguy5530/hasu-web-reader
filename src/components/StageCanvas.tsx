@@ -1982,6 +1982,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
       if (!(novelFrozenRef.current && novelStaleRef.current)) renderFrame(0, true);
     };
 
+    timer.update(); // the first frame's delta from here, ~0 as THREE.Clock's first getDelta was (not since the setup above)
     animate();
 
     const handleResize = () => {

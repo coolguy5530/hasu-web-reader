@@ -188,7 +188,8 @@ export class TimedAssets {
     const sheet = json.clocks[0]?.particles.sheet;
     this.material = new THREE.ShaderMaterial({
       vertexShader: SPARK_VERT, fragmentShader: SPARK_FRAG, transparent: true, depthWrite: false,
-      blending: THREE.AdditiveBlending, // SrcAlpha, One
+      // SrcAlpha, One, the alpha too (three's AdditiveBlending until r178)
+      blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneFactor,
       uniforms: {
         uScale: { value: renderer.getSize(new THREE.Vector2()).y },
         uTex: { value: texture },
@@ -213,7 +214,6 @@ export class TimedAssets {
       const holder = new THREE.Group();
       holder.matrixAutoUpdate = false;
       holder.matrix.copy(mat4(t.parent));
-      holder.matrixWorldNeedsUpdate = true;
       const obj = src.clone();
       obj.matrixAutoUpdate = false;
       obj.visible = false;

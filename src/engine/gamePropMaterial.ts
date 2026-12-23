@@ -98,7 +98,8 @@ export async function gamePropMaterial(mat: THREE.Material, parser: any, unityRo
     out.transparent = true;
     out.depthWrite = false;
     out.opacity = color?.[3] ?? 1;
-    if (shader.includes("Additive")) out.blending = THREE.AdditiveBlending;
+    // SrcAlpha, One, the alpha too (three's AdditiveBlending until r178; since then it adds the source alpha whole)
+    if (shader.includes("Additive")) Object.assign(out, { blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneFactor });
   }
   if (floats._AlphaClip === 1 || shader.includes("Cutout")) out.alphaTest = floats._Cutoff ?? 0.5;
   return out;

@@ -17,6 +17,8 @@ Other sessions have these. Check before starting something that overlaps.
 
 ## Choreo viewer (`live.html`)
 
+- **Thumbnail `3019104301`: upload the r187 re-render?** (#440) (2026-12-22, from #439) **(ask)**: its cloth sits half a pixel off
+  the bucket picture, over the patch threshold (0.41%) with r187, just under it with r170. Recorded stale; CI warns.
 - **Exports and screenshots leave out the cover still** (#400) (2026-12-22, from #399's review): a cover is a DOM image over
   the canvas, so MP4 export, screenshots and Photo Studio save the 3D stage under it (the 13 audio-only streams, and
   since #399 the On air view of any stream with covers). Draw the active cover into the captured frame.
@@ -290,6 +292,8 @@ Other sessions have these. Check before starting something that overlaps.
 
 ## Character viewer (`characters.html`)
 
+- **The gobo patterns trail the moving heads by a frame** (#441) (2026-12-22, from #439's review): `LiveSetting.render` calls
+  `DmxRenderer.beforeRender` before the scene's world matrices are updated (r170 too). One update at its top would fix it.
 - **What's left after v1** (#161) (v1 2026-12-16, redone 2026-12-17 in the game's look: one character, outfit, story
   motions with a play bar, expressions with face pictures, story backgrounds, shot / angle / lens, Save PNG with a
   see-through option, Copy link; `docs/live-viewer.md`, "Character viewer"). Several members on stage: phases 1–2

@@ -1117,7 +1117,6 @@ export class DmxRenderer {
         const holder = new THREE.Object3D();
         holder.matrixAutoUpdate = false;
         holder.matrix.fromArray(j.vlbBeam.matrix);
-        holder.matrixWorldNeedsUpdate = true;
         vp.add(holder);
         const mat = this.vlbMaterial(j.vlbBeam);
         const mesh = new THREE.Mesh((this.vlbGeom ??= vlbGeometry(VLB_CONFIG.sides, VLB_CONFIG.segments)), mat);
