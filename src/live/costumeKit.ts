@@ -14,7 +14,9 @@ import { hasUnityMaterials, prepareLiveCostume, type GameCostume, type MemberMat
 import { createFaceBonesCopier, type FaceBonePairs } from "../engine/faceBonesCopier";
 import { graftBodyScale, graftHead, inSubtree, isFaceRoot, isHairMesh, sanitizedPairs, scaleGraftedBody, type HeadGraft } from "../engine/headGraft";
 import { assetUrl } from "../remoteAssets";
-import { createCostumeCloth, fetchCostumeClothJson, tagGltfOrigNames, type CostumeCloth, type CostumeClothJson } from "../engine/cloth";
+import {
+  buildCostumePathResolver, createCostumeCloth, fetchCostumeClothJson, tagGltfOrigNames, type CostumeCloth, type CostumeClothJson, type CostumeClothOptions,
+} from "../engine/cloth";
 import { AvatarGobos } from "./avatarGobos";
 import { MEMBER_COLORS } from "./memberColors";
 import { TextureCapper } from "./textureCap";
@@ -343,9 +345,12 @@ export class CostumeKit {
    * A worn key's model, ready to draw but not in the scene: the outfit's game looks in the colour of whoever's
    * face it shows, with the head's face rig and hair grafted on (graftHead) when the key has one. A head that
    * fails to load or graft leaves the outfit with its own; a grafted one's body stands at the head's height (`s`,
-   * bodyScale). null if the outfit can't load (or the kit is gone).
+   * bodyScale). null if the outfit can't load (or the kit is gone). `cloth` asks the cloth for departures from the game
+   * (the character viewer's seatedDrape; createCostumeCloth).
    */
-  async buildModel(key: string, av: AvatarJson, who: string, fallbackColor: string, s = 1): Promise<BuiltModel | null> {
+  async buildModel(
+    key: string, av: AvatarJson, who: string, fallbackColor: string, s = 1, cloth: CostumeClothOptions = {},
+  ): Promise<BuiltModel | null> {
     const outfit = outfitOf(key);
     const head = faceOf(key) !== outfit ? faceOf(key) : null;
     const donorPromise = head
@@ -391,16 +396,19 @@ export class CostumeKit {
         graft = grafted.graft;
       }
     }
-    // A grafted head's body stands at the head's height (bodyScale, scaleGraftedBody; a head that doesn't graft leaves
-    // it as it is): applyPose places the hips in the root's space and leaves their scale. The solver poses the same
-    // scaled body (scaleBody), and the cloth is built after, at each chain's scale (cloth.ts).
+    // A grafted head's body stands at the head's height (bodyScale, scaleGraftedBody in headGraft.ts, shared with the story
+    // reader since #315; a head that doesn't graft leaves it as it is): applyPose places the hips in the root's space and
+    // leaves their scale. The solver poses the same scaled body (scaleBody), and the cloth is built after, at each chain's
+    // scale (cloth.ts).
     if (s !== 1 && graft) {
       built.bodyScale = s;
       scaleGraftedBody(model, av, graft, s, built.facePairs ?? {});
     }
     built.face = built.faceCostume === head ? donorFace : await (ownFace ?? this.faceJson(outfit));
     // a grafted head brings its hair's cloth, and the outfit's own hair goes from its cloth
-    built.cloth = graft ? graft.cloth(outfitCloth, donorCloth) : outfitCloth ? createCostumeCloth(model, outfitCloth) : null;
+    built.cloth = graft
+      ? graft.cloth(outfitCloth, donorCloth, cloth)
+      : outfitCloth ? createCostumeCloth(model, outfitCloth, buildCostumePathResolver(model), cloth) : null;
     return built;
   }
 
