@@ -12,6 +12,8 @@ import type { Lang } from "./strings";
 export type Source = "" | "gacha" | "gp" | "ticket" | "other";
 export type Sort = "" | "date" | "rarity" | "smile" | "pure" | "cool" | "mental" | "ap";
 export const SORTS: Sort[] = ["", "date", "rarity", "smile", "pure", "cool", "mental", "ap"];
+export type Group = "rarity" | "member" | "none";
+export const GROUPS: Group[] = ["rarity", "member", "none"];
 export const SOURCES: Source[] = ["", "gacha", "gp", "ticket", "other"];
 export const RARITIES = ["UR", "BR", "LR", "DR", "SR", "R", "mUR", "mSR"];
 export const APS = [0, 1, 2, 3, 4, 5, 6, 7, 8];
@@ -29,15 +31,18 @@ export interface Filters {
   own: boolean;
   sort: Sort;
   asc: boolean;
+  /** cards.html's sections: by rarity unless the user picks another (the user, 2026-12-23); the sort orders each one */
+  group: Group;
 }
 
-export const EMPTY: Filters = { q: "", member: null, rarity: "", limited: "", style: 0, mood: 0, ap: 0, source: "", own: false, sort: "", asc: false };
+export const EMPTY: Filters = { q: "", member: null, rarity: "", limited: "", style: 0, mood: 0, ap: 0, source: "", own: false, sort: "", asc: false, group: "rarity" };
 
 /** A list's filters and sort from the address's query (`q`, `m`, `r`, `lt`, `st`, `mo`, `ap`, `src`, `own`, `sort`,
- * `dir=asc`), for cards.html and collection.html alike (collection.html keeps its own sort values under `sort`). */
+ * `dir=asc`, `group`), for cards.html and collection.html alike (collection.html keeps its own sort values under `sort`). */
 export function filtersFromParams(p: URLSearchParams): Filters {
   const num = (k: string, lo: number, hi: number) => (Number(p.get(k)) >= lo && Number(p.get(k)) <= hi ? Number(p.get(k)) : 0);
   const sort = p.get("sort") as Sort;
+  const group = p.get("group") as Group;
   const source = p.get("src") as Source;
   const limited = p.get("lt") as LimitedType;
   return {
@@ -52,6 +57,7 @@ export function filtersFromParams(p: URLSearchParams): Filters {
     own: p.get("own") === "1",
     sort: SORTS.includes(sort) ? sort : "",
     asc: p.get("dir") === "asc",
+    group: GROUPS.includes(group) ? group : "rarity",
   };
 }
 
@@ -68,6 +74,7 @@ export function filtersToParams(f: Filters, s = new URLSearchParams()): URLSearc
   if (f.own) s.set("own", "1");
   if (f.sort) s.set("sort", f.sort);
   if (f.sort && f.asc) s.set("dir", "asc");
+  if (f.group !== "rarity") s.set("group", f.group);
   return s;
 }
 
@@ -75,14 +82,16 @@ export const LIST_TEXT = {
   ja: {
     title: "カード", search: "カード名・メンバー・スキル", count: (n: number) => `${n}枚`, empty: "該当するカードはありません", clear: "絞り込みを解除", loading: "読み込み中…", loadFailed: "カードを読み込めませんでした", retry: "もう一度", gacha: "ガチャ",
     filter: "絞り込み", sort: "並び替え", any: "すべて", rarity: "レアリティ", limited: "限定", style: "スタイル", mood: "ムード", ap: "スキルAP", source: "入手", own: "ガチャ", owned: "引いたカード",
-    sorts: { "": "メンバー順", date: "初登場", rarity: "レアリティ", smile: "スマイル", pure: "ピュア", cool: "クール", mental: "メンタル", ap: "消費AP" } as Record<Sort, string>,
+    group: "グループ", groups: { rarity: "レアリティ別", member: "メンバー別", none: "グループなし" } as Record<Group, string>,
+    sorts: { "": "標準", date: "初登場", rarity: "レアリティ", smile: "スマイル", pure: "ピュア", cool: "クール", mental: "メンタル", ap: "消費AP" } as Record<Sort, string>,
     sources: { "": "すべて", gacha: "ガチャ", gp: "GP PRIZE", ticket: "セレクトチケット", other: "その他" } as Record<Source, string>,
     cardSection: "カード", obtainSection: "入手", asc: "昇順", desc: "降順",
   },
   en: {
     title: "Cards", search: "Card, member or skill", count: (n: number) => `${n} cards`, empty: "No cards match", clear: "Clear the filter", loading: "Loading…", loadFailed: "Couldn't load the cards", retry: "Try again", gacha: "Gacha",
     filter: "Filter", sort: "Sort", any: "Any", rarity: "Rarity", limited: "Limited", style: "Style", mood: "Mood", ap: "Skill AP", source: "Given out", own: "Gacha", owned: "Pulled",
-    sorts: { "": "By member", date: "First out", rarity: "Rarity", smile: "Smile", pure: "Pure", cool: "Cool", mental: "Mental", ap: "AP" } as Record<Sort, string>,
+    group: "Group", groups: { rarity: "By rarity", member: "By member", none: "No groups" } as Record<Group, string>,
+    sorts: { "": "Default", date: "First out", rarity: "Rarity", smile: "Smile", pure: "Pure", cool: "Cool", mental: "Mental", ap: "AP" } as Record<Sort, string>,
     sources: { "": "Any", gacha: "Gacha", gp: "GP PRIZE", ticket: "Select ticket", other: "Other" } as Record<Source, string>,
     cardSection: "Card", obtainSection: "Given out", asc: "Ascending", desc: "Descending",
   },

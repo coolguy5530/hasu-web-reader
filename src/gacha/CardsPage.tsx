@@ -7,12 +7,12 @@ import { Popup } from "../components/GamePopup";
 import { MEMBER_ORDER, loadGachaIndex, type GachaIndex } from "./catalog";
 import { NAMES_EN } from "./listState";
 import { CardCorner } from "./CardCorner";
-import { cardTitle, frameOf, loadCards, RARITY_ORDER, listThumb, type CardEntry, type CardsFile } from "./cards";
+import { cardTitle, frameOf, loadCards, RARITY_ORDER, RARITY_TEXT, listThumb, type CardEntry, type CardsFile } from "./cards";
 import { CardHoverLayer, cardHover, hideCardHover } from "./CardViewer";
 import { CardPage } from "./CardPage";
 import { CardFilterRows } from "./CardFilterRows";
 import { loadSave, onSaveChangedElsewhere } from "./state";
-import { EMPTY, LIST_TEXT, RARITIES, SORTS, SORT_KEY, filtersFromParams, filtersToParams, matchesFilters, sortValue, type Filters, type Sort } from "./cardList";
+import { EMPTY, GROUPS, LIST_TEXT, RARITIES, SORTS, SORT_KEY, filtersFromParams, filtersToParams, matchesFilters, sortValue, type Filters, type Group, type Sort } from "./cardList";
 import { loadLang, storeLang, STRINGS, type Lang } from "./strings";
 
 /**
@@ -126,34 +126,46 @@ export default function CardsPage() {
         const hay = fold([c.name, c.en ?? "", ...c.m.flatMap((m) => [cards.members[m] ?? "", NAMES_EN[m] ?? ""]), ...(c.sn ?? []), ...(c.sne ?? [])].join("\u0000"));
         return words.every((w) => hay.includes(w));
       });
-    const byRarity = (a: readonly [number, CardEntry], b: readonly [number, CardEntry]) => RARITY_ORDER.indexOf(a[1].r) - RARITY_ORDER.indexOf(b[1].r) || a[0] - b[0];
-    if (f.sort) {
-      const key = SORT_KEY[f.sort];
-      const dir = f.asc ? 1 : -1;
-      list.sort((a, b) => dir * (key(a[1]) - key(b[1])) || byRarity(a, b));
-      return { groups: [{ m: null as number[] | null, list }], order: list.map(([k]) => k) };
-    }
-    // by member, rarest first, then the game's series order. A duo or trio card is a group of its own ("Kozue & Megumi"),
-    // after the members' own groups, so a member's filter opens on her cards, not on a group named for someone else
-    // (the user, 2026-12-23)
+    // Sections by rarity (rarest first), by member or none, as the user picks (2026-12-23); each runs in the chosen sort,
+    // else by member in a rarity's section, by rarity otherwise, then the game's series order. By member, a duo or trio
+    // card is a section of its own ("Kozue, Tsuzuri & Megumi"), after the members' own, so a member's filter opens on her
+    // cards, not on a section named for someone else (the user, 2026-12-23)
     const rank = (m: number) => {
       const i = MEMBER_ORDER.indexOf(m);
       return i < 0 ? MEMBER_ORDER.length + m : i;
     };
-    const by = new Map<string, { m: number[]; order: number[]; list: (readonly [number, CardEntry])[] }>();
+    const rarityRank = (r: string) => {
+      const i = RARITY_ORDER.indexOf(r);
+      return i < 0 ? RARITY_ORDER.length : i;
+    };
+    const membersOf = (c: CardEntry) => [...c.m].sort((a, b) => rank(a) - rank(b));
+    const memberKey = (c: CardEntry) => {
+      const m = membersOf(c);
+      return [m.length > 1 ? 1 : 0, ...m.map(rank)];
+    };
+    const cmp = (a: number[], b: number[]) => {
+      const i = a.findIndex((x, j) => x !== b[j]);
+      return i < 0 ? a.length - b.length : a[i] - (b[i] ?? -1);
+    };
+    type Item = readonly [number, CardEntry];
+    const byRarity = (a: Item, b: Item) => rarityRank(a[1].r) - rarityRank(b[1].r);
+    const byMember = (a: Item, b: Item) => cmp(memberKey(a[1]), memberKey(b[1]));
+    const standard = f.group === "rarity" ? byMember : f.group === "member" ? byRarity : (a: Item, b: Item) => byRarity(a, b) || byMember(a, b);
+    const key = f.sort ? SORT_KEY[f.sort] : null;
+    const dir = f.asc ? 1 : -1;
+    const within = (a: Item, b: Item) => (key ? dir * (key(a[1]) - key(b[1])) : 0) || standard(a, b) || a[0] - b[0];
+    type Section = { id: string; m?: number[]; r?: string; order: number[]; list: Item[] };
+    const by = new Map<string, Section>();
     for (const e of list) {
-      const m = [...e[1].m].sort((a, b) => rank(a) - rank(b));
-      const key = m.join();
-      const g = by.get(key);
+      const c = e[1];
+      const m = f.group === "member" ? membersOf(c) : undefined;
+      const id = f.group === "rarity" ? c.r : m ? m.join() : "all";
+      const g = by.get(id);
       if (g) g.list.push(e);
-      else by.set(key, { m, order: [m.length > 1 ? 1 : 0, ...m.map(rank)], list: [e] });
+      else by.set(id, { id, m, r: f.group === "rarity" ? c.r : undefined, order: f.group === "rarity" ? [rarityRank(c.r)] : m ? memberKey(c) : [], list: [e] });
     }
-    const first = (a: number[], b: number[]) => a.findIndex((x, i) => x !== b[i]);
-    const groups: { m: number[] | null; list: (readonly [number, CardEntry])[] }[] = [...by.values()].sort((a, b) => {
-      const i = first(a.order, b.order);
-      return i < 0 ? a.order.length - b.order.length : (a.order[i] ?? -1) - (b.order[i] ?? -1);
-    });
-    for (const g of groups) g.list.sort(byRarity);
+    const groups = [...by.values()].sort((a, b) => cmp(a.order, b.order));
+    for (const g of groups) g.list.sort(within);
     return { groups, order: groups.flatMap((g) => g.list.map(([k]) => k)) };
   }, [cards, f, save]);
   const filtered = f.rarity || f.limited || f.style || f.mood || f.ap || f.source || f.own;
@@ -242,6 +254,16 @@ export default function CardsPage() {
               {t.filter}
               {filterCount > 0 && <span className="rounded-full bg-action-gradient px-1.5 text-[10px] text-white">{filterCount}</span>}
             </button>
+            <label className={`${chip(f.group !== "rarity")} relative pr-2`}>
+              <span className="sr-only">{t.group}</span>
+              <select value={f.group} onChange={(e) => setF({ ...f, group: e.target.value as Group })} className="h-full appearance-none bg-transparent pr-1 font-jp text-xs outline-none">
+                {GROUPS.map((o) => (
+                  <option key={o} value={o} className="bg-surface text-fg">
+                    {t.groups[o]}
+                  </option>
+                ))}
+              </select>
+            </label>
             <label className={`${chip(!!f.sort)} relative pr-2`}>
               <span className="sr-only">{t.sort}</span>
               <select value={f.sort} onChange={(e) => setF({ ...f, sort: e.target.value as Sort, asc: false })} className="h-full appearance-none bg-transparent pr-1 font-jp text-xs outline-none">
@@ -281,7 +303,7 @@ export default function CardsPage() {
             {(filtered || f.q || f.member) && (
               <>
                 {" "}
-                <button type="button" onClick={() => setF({ ...EMPTY, sort: f.sort, asc: f.asc })} className={`text-action underline underline-offset-2 ${FOCUS}`}>
+                <button type="button" onClick={() => setF({ ...EMPTY, sort: f.sort, asc: f.asc, group: f.group })} className={`text-action underline underline-offset-2 ${FOCUS}`}>
                   {t.clear}
                 </button>
               </>
@@ -289,9 +311,15 @@ export default function CardsPage() {
           </p>
         )}
         {cards &&
-          groups.map(({ m, list }) => (
-            <section key={m?.join() ?? "all"} className="mt-4">
-              {m !== null && (
+          groups.map(({ id, m, r, list }) => (
+            <section key={id} className="mt-4">
+              {r && (
+                <h2 className="mb-2 flex items-center gap-2 border-b border-line pb-1.5 text-sm font-semibold">
+                  <span className={RARITY_TEXT[r] ?? "text-fg"}>{r}</span>
+                  <span className="ml-auto text-xs font-normal tabular-nums text-muted">{list.length}</span>
+                </h2>
+              )}
+              {m && (
                 <h2 className="mb-2 flex items-center gap-2 border-b border-line pb-1.5 font-jp text-sm font-medium">
                   <span className="flex shrink-0 -space-x-1">
                     {m.map((x) => (
@@ -337,7 +365,7 @@ export default function CardsPage() {
             title={t.filter}
             labels={s}
             onCancel={() => setDraft(null)}
-            onReset={() => setDraft({ ...EMPTY, q: draft.q, member: draft.member, sort: draft.sort, asc: draft.asc })}
+            onReset={() => setDraft({ ...EMPTY, q: draft.q, member: draft.member, sort: draft.sort, asc: draft.asc, group: draft.group })}
             onOk={() => {
               setF(draft);
               setDraft(null);
