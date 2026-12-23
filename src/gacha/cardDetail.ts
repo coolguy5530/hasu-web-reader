@@ -44,6 +44,10 @@ export interface CardDetail {
   voiceLen?: Record<string, number>;
   /** Japanese voice line transcriptions keyed by cue (irodori-drop.com / wikiwiki.jp/llll_wiki) */
   voiceText?: Record<string, string>;
+  /** English translations of card voice lines keyed by cue (LLLLVoices ginkle.top human TLs + AI fills) */
+  voiceEn?: Record<string, string>;
+  /** cues in `voiceEn` sourced from LLLLVoices (human fan translation) rather than AI */
+  voiceEnHuman?: string[];
   /** has a training movie (picture_ur_training) */
   training?: 1;
   movies?: string[];
