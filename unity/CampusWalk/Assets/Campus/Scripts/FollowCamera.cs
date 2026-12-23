@@ -5,23 +5,30 @@ namespace HasuCampus
     /// <summary>
     /// The camera behind her (as the browser's CampusStage.placeCamera): looking at her head from FOLLOW's distance and
     /// pitch, turned by a drag with the left or right mouse button, zoomed by the wheel, and pulled in where something
-    /// stands between it and her (a sphere cast against the campus's colliders).
+    /// stands between it and her (a sphere cast against the campus's colliders). A drag or the wheel that starts over the
+    /// HUD is the HUD's.
     /// </summary>
     public class FollowCamera : MonoBehaviour
     {
         public Transform target;
         public float yaw, pitch = 10f, distance = 3.4f;
+        /// <summary>Whether the pointer is over the HUD.</summary>
+        public System.Func<bool> pointerOnUi;
         const float MinPitch = -20f, MaxPitch = 63f, MinDistance = 0.8f, MaxDistance = 6.8f;
+        bool dragging;
 
         void LateUpdate()
         {
             if (target == null) return;
-            if (Input.GetMouseButton(0) || Input.GetMouseButton(1))
+            bool onUi = pointerOnUi != null && pointerOnUi();
+            if (Input.GetMouseButtonDown(0) || Input.GetMouseButtonDown(1)) dragging = !onUi;
+            if (!Input.GetMouseButton(0) && !Input.GetMouseButton(1)) dragging = false;
+            if (dragging)
             {
                 yaw += Input.GetAxis("Mouse X") * 4f;
                 pitch = Mathf.Clamp(pitch - Input.GetAxis("Mouse Y") * 3f, MinPitch, MaxPitch);
             }
-            distance = Mathf.Clamp(distance * Mathf.Exp(-Input.mouseScrollDelta.y * 0.1f), MinDistance, MaxDistance);
+            if (!onUi) distance = Mathf.Clamp(distance * Mathf.Exp(-Input.mouseScrollDelta.y * 0.1f), MinDistance, MaxDistance);
             var head = target.position + Vector3.up * 1.35f;
             var rot = Quaternion.Euler(pitch, yaw, 0);
             var back = rot * Vector3.back;

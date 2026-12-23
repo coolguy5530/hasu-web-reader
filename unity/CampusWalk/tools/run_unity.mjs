@@ -5,7 +5,7 @@
 //   node unity/CampusWalk/tools/run_unity.mjs -runTests -testPlatform PlayMode -testFilter CampusWalkTest \
 //     -testResults unity/CampusWalk/out/results.xml -logFile unity/CampusWalk/out/unity.log
 // A Unity project opens in one process at a time: an agent on its own worktree runs its own copy.
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, resolve } from "node:path";
@@ -28,5 +28,15 @@ const args = process.argv.slice(2);
 if (!args.includes("-projectPath")) args.unshift("-projectPath", project);
 if (!args.includes("-batchmode")) args.unshift("-batchmode");
 await holdHeavyLock(`Unity ${args.join(" ").slice(0, 80)}`);
+// Unity compiles with `csc /shared`: one Roslyn server (VBCSCompiler) per user and compiler, kept alive after the run
+// that started it, and every Unity's compile goes to it. A server another session started writes with that session's
+// rights, so its compiles into this worktree fail ("CS2012: Cannot open …HasuCampus.dll for writing", 2026-12-22).
+// With the lock held no other Unity is compiling: stop the leftovers now, and ours when Unity's done.
+const roslyn = resolve(dirname(unity), "../DotNetSdkRoslyn/VBCSCompiler.dll");
+const stopServers = () => spawnSync("pkill", ["-f", roslyn]);
+stopServers();
 const child = spawn(unity, args, { stdio: "inherit" });
-child.on("exit", (code) => process.exit(code ?? 1));
+child.on("exit", (code) => {
+  stopServers();
+  process.exit(code ?? 1);
+});
