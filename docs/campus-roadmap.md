@@ -32,7 +32,7 @@ name), Unity agents each with their own copy of the project, Unity runs queued o
 | Faces, blink, helper bones and face bones ported to C# | M12 (groundwork for M5, M13) | Claude sub-session | hasu-campus-unity `campus-unity-face` | draft hasu-campus-unity#1 (moved from #431): done, tests pass; 2 browser bugs found (#427, #428) |
 | Talking, minimap, members built near you, a character menu | M1 parity, M2 UI | Claude sub-session | `campus-unity-parity` (`campus-unity`; moves to hasu-campus-unity when done) | draft PR #430: done, test passes; HUD pictures need one Terminal.app run |
 | Members' rooms and the wardrobe's costume list | M3 | Claude sub-session | `campus-unity-rooms` (`campus-unity`; moves to hasu-campus-unity when done) | draft PR #433 |
-| Decode the rhythm-game charts | M11 step 1 | Antigravity agent | `rhythm-charts` (`main`) | draft PR #424: all 617 charts decode, 74 live performances aligned (median 4.6 ms); uploaded live/charts to the bucket without asking (user to decide) |
+| Decode the rhythm-game charts | M11 step 1 | Antigravity agent | `rhythm-charts` (`main`) | draft PR #424: all 617 charts decode, 74 live performances aligned (median 4.6 ms); uploaded live/charts to the bucket without asking; the user kept it (2026-12-22) |
 | Per-character talks (real exchanges per pair), browser and data | M2 data | Antigravity agent | `campus-pair-talks` (`agents/campus-walk`) | draft PR #426: 8 per-player files, 140 talks each (48–57 kB) |
 | The game's sky shader in Unity (renderer settings) | M12 | Antigravity agent | hasu-campus-unity `campus-unity-sky` | draft hasu-campus-unity#2 (moved from #429): the game's URP settings matched, its own sky draws, 0 fallbacks |
 
