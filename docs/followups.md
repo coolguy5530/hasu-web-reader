@@ -467,9 +467,10 @@ Other sessions have these. Check before starting something that overlaps.
   field-by-field audit"). Fixed on the branch and in beta: fog, foreground blur, floor reflections (planar too),
   effect light and keywords, clip choice, post track types, int curves, CopyTransform and StageObjDrawCameraSelect,
   material channels, texture-only shaders, particle modes (world-space ones on a moving binding too), Unity's built-in
-  meshes, monitors and sprites in effect prefabs, effects on the sub camera's rig. Left:
-  - **0509's monitor fields animated by effect clips** (`eff_0509_mb_*`, 107 MonoBehaviour channels, not exported).
-  - **Skinned meshes in effect prefabs** (not exported; お気に召すまま [0106]'s two effect monitors among them).
+  meshes, monitors, sprites, ShaderProperty and skinned meshes in effect prefabs, effects on the sub camera's rig. Left:
+  - **Effect-prefab components not read yet** (2026-12-23): LookAtAxis (103), ParticleShaderSettings (110),
+    BrightnessMaterial (24), EffectDrawCameraSelectController (25, 17 clip bindings); clips' SekaiCharacterEye (107)
+    and CameraAdjustment (5) bindings (`docs/pjsk-mv.md`, "Components in effect prefabs").
   - The stretched billboards' camera velocity scale, the `m_Loop` and `MeshEnable_*` clips, Point filtering.
     `scripts/check_mv_coverage.py` lists them and fails on a value nobody has checked; run it after each export.
 - **Insert copies against the official videos** (#392, 2026-12-22): the copies and override tracks of 26 MVs play
