@@ -721,7 +721,8 @@ def main() -> None:
                 if tail.startswith(EXPR_COMMAND) and len(tail) >= 35 and tail[20:21] == tail[25:26] == b"\x85" \
                         and tail[30:31] == b"\x8b":
                     # 2023 expression: object[4] {u32 ExpressionCommunicator object id << 16, i32 NextId,
-                    # i32 LastId, f32 Weight 0-100}; no IsSwitchControl (the viewer doesn't use it)
+                    # i32 LastId, f32 Weight 0-100}; no IsSwitchControl, so these recordings never blink in the viewer
+                    # (faceTiming.ts switchBlink; the 2023 client that read them isn't in any dump)
                     uid = struct.unpack_from("<I", tail, 16)[0] >> 16
                     nxt, last, w = struct.unpack_from("<i", tail, 21)[0], struct.unpack_from("<i", tail, 26)[0], \
                         struct.unpack_from("<f", tail, 31)[0]

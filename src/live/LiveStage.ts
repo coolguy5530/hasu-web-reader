@@ -15,7 +15,7 @@ import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { HumanoidSolver, qmul, qrot, scaleBody, toGltfQ, toGltfT, type AvatarJson, type Pose, type Quat, type Vec3 } from "./humanoid";
 import { createSubBoneController } from "../engine/subBoneController";
 import { ChunkStore, LEGACY_ROOT, MUSCLE_COUNT, type LiveIndex } from "./motion";
-import { FaceRig, LipStore, blinkAt, expressionAt, type ExpressionTrack, type FaceJson } from "./face";
+import { FaceRig, LipStore, recordedFace, type ExpressionTrack, type FaceJson } from "./face";
 import { SubBoneStore } from "./subbones";
 import { InspixBloom } from "./bloom";
 import type { RendererTrack, AvatarValues } from "./stageLighting";
@@ -1282,21 +1282,23 @@ export class LiveStage {
   }
 
   /**
-   * The recorded expression indices for this rig's face: as they are when the source performer is the
-   * same character, else through expressionRemap from her own face (the costume she wore at t), which
-   * is loaded on first use (identity until it arrives).
+   * The recorded expression and blink for this rig's face (expressionAt, switchBlink): the recording's expression
+   * indices as they are when the source performer is the same character, else through expressionRemap from her own
+   * face (the costume she wore at t), which is loaded on first use (identity until it arrives).
    */
-  private faceExpression(rig: Rig, source: Member, t: number) {
-    const e = expressionAt(this.expressions[String(source.cid)], t);
+  private faceAt(rig: Rig, source: Member, t: number) {
+    const face = rig.face!;
+    let table: Int16Array | null = null;
     const from = this.entryAt(source.costumes, t)?.costume;
-    if (!from || !rig.face || characterOf(from) === characterOf(rig.faceCostume)) return e;
-    if (rig.remap?.from !== from || !rig.remap.table) {
-      const src = this.faceReady.get(from);
-      if (src === undefined) void this.faceJson(from);
-      rig.remap = { from, table: src ? expressionRemap(src, rig.face.face) : null };
+    if (from && characterOf(from) !== characterOf(rig.faceCostume)) {
+      if (rig.remap?.from !== from || !rig.remap.table) {
+        const src = this.faceReady.get(from);
+        if (src === undefined) void this.faceJson(from);
+        rig.remap = { from, table: src ? expressionRemap(src, face.face) : null };
+      }
+      table = rig.remap.table;
     }
-    const table = rig.remap.table;
-    return table ? { next: table[e.next] ?? 0, last: table[e.last] ?? 0, w: e.w } : e;
+    return recordedFace(face, this.expressions[String(source.cid)], t, table);
   }
 
   /** The costume a member wears in the recording at the time last drawn (the picker's "As recorded"). */
@@ -2218,7 +2220,8 @@ export class LiveStage {
             rig.face.applyKey(this.photoExpr.get(m.cid)!);
             rig.faceResting = false;
           } else if (rig.face && this.facesFor(m)) {
-            rig.face.apply(this.faceExpression(rig, src, t), this.lips.sample(src.cid, t), blinkAt(m.cid, t));
+            const face = this.faceAt(rig, src, t);
+            rig.face.apply(face.expr, this.lips.sample(src.cid, t), face.blink);
             rig.faceResting = false;
           } else if (rig.face && !rig.faceResting) {
             rig.face.rest(); // not mid-blink or mid-syllable for as long as it isn't animated

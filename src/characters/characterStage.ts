@@ -11,7 +11,8 @@ import { createSubBoneController } from "../engine/subBoneController";
 import { storyMotionClipList, storyMotionClock, type StoryMotionClock } from "../engine/storyMotion";
 import { restHipsHeight, retargetMotionClips } from "../engine/UberToonMaterial";
 import type { CostumeCloth } from "../engine/cloth";
-import { FaceRig, blinkAt, type FaceJson, type Mouth } from "../live/face";
+import { FaceRig, type FaceJson, type Mouth } from "../live/face";
+import { blinkTimingOf, storyBlinkAt } from "../live/storyBlink";
 import type { AvatarJson } from "../live/humanoid";
 import { BREATHING, contactShadow, loadMotion } from "../live/costumePreview";
 import { TEXTURE_CAP_PX } from "../live/textureCap";
@@ -2444,7 +2445,9 @@ export class CharacterStage {
       if (m.face && a.source?.kind !== "live") {
         const e = m.faceJson?.expressions.find((x) => x.key === (a.expression ?? "expression_normal") && x.enable);
         const index = e?.index ?? 0;
-        m.face.apply({ next: index, last: index, w: 1 }, REST_MOUTH, a.blink ? blinkAt(m.cid, a.run) : 0);
+        // her blink outside a live: story mode's, on her own EmotionData (storyBlink.ts), where the expression allows one
+        const timing = a.blink && m.face.ableBlink(index) ? blinkTimingOf(m.cid) : null;
+        m.face.apply({ next: index, last: index, w: 1 }, REST_MOUTH, timing ? storyBlinkAt(timing, a.run) : 0);
         a.lip?.apply(m.model); // a voice line's flap over her expression's mouth
       }
       // the contact shadow under her hips
