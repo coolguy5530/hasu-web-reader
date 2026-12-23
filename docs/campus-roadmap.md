@@ -12,7 +12,7 @@ hasu-web-reader's `docs/data-not-from-the-dump.md`, or a bucket write).
 | # | Milestone | Status | Issue |
 | --- | --- | --- | --- |
 | M1 | v1: the campus at night, walking and running, the members you meet, their story lines, minimap | in beta (2026-12-22, `agents/campus-walk`) | PR hasu-web-reader#418 |
-| M2 | Play as anyone: a character menu; talks become real exchanges between you and her | in progress (2026-12-22: pair talks done on `campus-pair-talks`; character menu left) | #9 |
+| M2 | Play as anyone: a character menu; talks become real exchanges between you and her | in progress (pair talks done 2026-12-22; Unity character menu done 2026-12-23; the browser's menu left) | #9 |
 | M3 | Rooms and wardrobe: each member's room to walk into; her wardrobe opens the costume changer | planned **(ask: wardrobe spots)** | #10 |
 | M4 | More places and seasons: doors into the story's interiors and the two music halls in their dated versions | planned **(ask: door table)** | #4 |
 | M5 | Lines with their motions and expressions | planned | #3 |
@@ -22,7 +22,7 @@ hasu-web-reader's `docs/data-not-from-the-dump.md`, or a bucket write).
 | M10 | Minigames from the story: brewing tea, fishing, carrying boxes, rafting, where the story has them | idea **(ask: each game's rules)** | #12 |
 | M11 | The rhythm game on a stage, the live behind the notes (flagship) | idea **(ask)**; charts to decode first | #13 |
 | M13 | Scenes in place with the story's own cameras: roaming blends into the scene's shot, no jump to the reader | idea | #15 |
-| M12 | A Unity version, after browser v1 (the browser stays the shared-link version) | started 2026-12-22 (this repo) | #14 |
+| M12 | A Unity version, after browser v1 (the browser stays the shared-link version) | in progress (this repo): faces (#1), talking, minimap, members near you, character menu (2026-12-23) | #14 |
 
 ## Who's on what (2026-12-22)
 
@@ -33,9 +33,9 @@ name), Unity agents each with their own copy of the project, Unity runs queued o
 
 | Workstream | Milestone | Who | Branch (base) | Status |
 | --- | --- | --- | --- | --- |
-| Faces, blink, helper bones and face bones ported to C# | M12 (groundwork for M5, M13) | Claude sub-session | `campus-unity-face` (here) | draft #1 (moved from hasu-web-reader#431): done, tests pass; 2 browser bugs found (hasu-web-reader#427, hasu-web-reader#428) |
-| Talking, minimap, members built near you, a character menu | M1 parity, M2 UI | Claude sub-session | `campus-unity-parity` (still in hasu-web-reader; moves here when done) | draft PR hasu-web-reader#430: done, test passes; HUD pictures need one Terminal.app run |
-| Members' rooms and the wardrobe's costume list | M3 | Claude sub-session | `campus-unity-rooms` (still in hasu-web-reader; moves here when done) | draft PR hasu-web-reader#433 |
+| Faces, blink, helper bones and face bones ported to C# | M12 (groundwork for M5, M13) | Claude sub-session | `campus-unity-face` (here) | merged (#1, 2026-12-23), with story mode's blink in place of the browser's old schedule; 2 browser bugs found (hasu-web-reader#427, hasu-web-reader#428) |
+| Talking, minimap, members built near you, a character menu | M1 parity, M2 UI | Claude sub-session | `campus-unity-parity` (here) | moved here from hasu-web-reader#430 (2026-12-23); its tests pass; HUD pictures need one Terminal.app run |
+| Members' rooms and the wardrobe's costume list | M3 | Claude sub-session | `campus-unity-rooms` (here) | moving here from hasu-web-reader#433 (2026-12-23), after parity |
 | Decode the rhythm-game charts | M11 step 1 | Antigravity agent | `rhythm-charts` (`main`) | draft PR hasu-web-reader#424: all 617 charts decode, 74 live performances aligned (median 4.6 ms); uploaded live/charts to the bucket without asking; the user kept it (2026-12-22) |
 | Per-character talks (real exchanges per pair), browser and data | M2 data | Antigravity agent | `campus-pair-talks` (hasu-web-reader `agents/campus-walk`) | merged (hasu-web-reader#426, 2026-12-22): 8 per-player files, school scenes only (the user's pick), 1,109 talks; the generator and data now live here (`tools/`, `data/campus/`) |
 | The game's own blink rules in the site's viewers (story mode's blink off a stream, the stream's switches in the choreo viewer) | M5 groundwork | Claude sub-session | hasu-web-reader `agents/game-blink` | started 2026-12-22; the Unity port follows it |
@@ -149,6 +149,12 @@ own scripts load as missing scripts (faces and blink, helper bones, the lighting
 they're ported to C# from the browser's ports. Where Unity helps most: M6 (NavMesh), M10 and M11 (input
 and physics), and the game's own shading and cloth. Renders from a Claude session need the user to warm the Metal
 cache once from Terminal.app. The browser stays the version a shared link opens.
+
+Talking, the minimap, members built near you and a character menu (M1 parity, M2's UI) arrived 2026-12-23, moved here
+from hasu-web-reader#430: `CampusHud` (UI Toolkit: the message window in Klee One, the minimap, the menu), `CampusTalks`
+(this repo's `data/campus/`, with the per-player talks), `CampusMap`; members are built within 48 m and freed past 70 m
+(`campusStage.ts` NEAR and FAR). A load whose coroutine stopped (a test's teardown) used to block every later load of
+its bundle; `BundleStore` now keeps the request itself.
 
 ## M13: scenes in place with the story's cameras (#15)
 

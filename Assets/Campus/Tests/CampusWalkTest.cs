@@ -83,7 +83,10 @@ public class CampusWalkTest
         yield return Hold(new Vector2(-1, 0), true, 3f, p, "run into the hedge");
 
         // the members: in front of Ginko at the gate
-        var ginko = boot.Members.FirstOrDefault(m => m.name == "Ginko");
+        // (built once you're within 48 m of her: she's 16 m from the start)
+        var slot = boot.Slots.FirstOrDefault(s => s.data.name == "Ginko");
+        for (float w = 0; slot != null && slot.member == null && w < 120; w += Time.deltaTime) yield return null;
+        var ginko = slot?.member;
         if (ginko)
         {
             var spot = ginko.transform.position + ginko.transform.forward * 2.2f;
