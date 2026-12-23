@@ -45,7 +45,7 @@ const FOCUS = "focus-visible:outline focus-visible:outline-2 focus-visible:outli
 export const PAGE_TEXT = {
   ja: {
     back: "カード一覧", prev: "前のカード", next: "次のカード", zoom: "拡大", close: "閉じる", rotate: "回転", replay: "最初から再生", subs: "字幕",
-    before: "特訓前", after: "特訓後", art: "イラスト", home: "ホーム", show: "表示", version: "特訓", get: "獲得演出", training: "特訓演出",
+    before: "特訓前", after: "特訓後", art: "イラスト", home: "ホーム", show: "表示", version: "特訓", get: "獲得演出", training: "特訓演出", train1: "特訓1回目", trainMsg: "ボイスメッセージ",
     stage: (e: number) => (e === 0 ? "特訓前" : `${e}回`), stageLong: (e: number) => (e === 0 ? "特訓前" : `特訓${e}回`), stats: "ステータス", level: "Lv.", skillLevel: "スキルLv.",
     stat: ["スマイル", "ピュア", "クール", "メンタル"],
     styles: ["", "パフォーマー", "ムードメーカー", "チアリーダー", "トリックスター"],
@@ -75,7 +75,7 @@ export const PAGE_TEXT = {
   },
   en: {
     back: "Cards", prev: "Previous card", next: "Next card", zoom: "Full screen", close: "Close", rotate: "Rotate", replay: "Replay", subs: "Subtitles",
-    before: "Before training", after: "After training", art: "Art", home: "Home", show: "Show", version: "Training", get: "Get movie", training: "Training movie",
+    before: "Before training", after: "After training", art: "Art", home: "Home", show: "Show", version: "Training", get: "Get movie", training: "Training movie", train1: "Training", trainMsg: "Voice message",
     stage: (e: number) => (e === 0 ? "Untrained" : `×${e}`), stageLong: (e: number) => (e === 0 ? "Untrained" : `Trained ×${e}`), stats: "Stats", level: "Lv.", skillLevel: "Skill Lv.",
     stat: ["Smile", "Pure", "Cool", "Mental"],
     styles: ["", "Performer", "Moodmaker", "Cheerleader", "Trickstar"],
@@ -133,6 +133,7 @@ export function CardPage({ series, cards, index, lang, save, list, onBack, onOpe
   const [attempt, setAttempt] = useState(0);
   const [after, setAfter] = useState(false);
   const [media, setMedia] = useState<MediaKind>("art");
+  const [trainMode, setTrainMode] = useState<"training" | "message">("training");
   const [zoom, setZoom] = useState(false);
   const [movieFs, setMovieFs] = useState(false);
   const [subsOn, setSubsOn] = useState(true);
@@ -160,26 +161,64 @@ export function CardPage({ series, cards, index, lang, save, list, onBack, onOpe
   useEffect(() => {
     setAfter(false);
     setMedia("art");
+    setTrainMode("training");
     setZoom(false);
     setMovieFs(false);
     setStageIdx(-1);
     setLevel(0);
     setSkillLv(0);
+    gachaSound.endMoment(0.15);
+    gachaSound.endTrainingMoment(0.15);
     gachaSound.stopCardVoice(0.12);
     scrollTo({ top: 0 });
   }, [series]);
-  useEffect(() => () => gachaSound.stopCardVoice(0.1), []);
+  useEffect(
+    () => () => {
+      gachaSound.endMoment(0.1);
+      gachaSound.endTrainingMoment(0.1);
+      gachaSound.stopCardVoice(0.1);
+    },
+    [],
+  );
 
   // the get movie's sound, as the gacha popup plays it: the pull's BGM under the movie and the card's get voice
-  // (gachaSound.startMoment / endMoment, src/gacha/sound.ts)
+  // (`gacha_0002`, 5 s into the intro; gachaSound.startMoment / endMoment, src/gacha/sound.ts)
   useEffect(() => {
     if (media !== "get") return;
-    gachaSound.startMoment(series);
-    return () => gachaSound.endMoment();
+    gachaSound.startMoment(series, { forceAudio: true });
+    return () => gachaSound.endMoment(0.22);
   }, [media, series, replayRun]);
 
+  // the training movie's corresponding voice (`TrainingMovieAnimationSceneController.StartTrainingVideo`, 5.1.0
+  // RVA 0x4220524): EvolveTimes 1 plays `picture_ur_training_<series>_in` -> `_loop` + `training_0001` at 4 s
+  // (1 s delay + 3 s cover fade); EvolveTimes 2 plays `_loop` + `message_0001` (cards with only `message_0001`,
+  // e.g. BR/LR/DR, play `_in` -> `_loop` + `message_0001`).
+  const trainingVoice = detail?.voices?.find((v) => v[0] === "training_0001") ?? null;
+  const messageVoice = detail?.voices?.find((v) => v[0] === "message_0001") ?? null;
+  const hasBothTrainVoices = !!(trainingVoice && messageVoice);
+  const effectiveTrainMode: "training" | "message" = hasBothTrainVoices
+    ? trainMode
+    : trainingVoice
+      ? "training"
+      : messageVoice
+        ? "message"
+        : "training";
+  const trainingStartsLoop = hasBothTrainVoices && effectiveTrainMode === "message";
+
+  useEffect(() => {
+    if (media !== "training") return;
+    const v = effectiveTrainMode === "message" ? messageVoice : trainingVoice;
+    if (!v) {
+      gachaSound.endTrainingMoment(0.22);
+      return;
+    }
+    const delayS = trainingStartsLoop ? 1.0 : 4.0;
+    gachaSound.startTrainingMoment(series, voiceUrl(series, v), v[0], delayS, detail?.voiceLen?.[v[0]]);
+    return () => gachaSound.endTrainingMoment(0.22);
+  }, [media, series, effectiveTrainMode, trainingVoice, messageVoice, trainingStartsLoop, detail?.voiceLen, replayRun]);
+
   const replayMovie = useCallback(() => {
-    if (media === "get") gachaSound.unlock();
+    if (media === "get" || media === "training") gachaSound.unlock(true);
     setReplayRun((n) => n + 1);
   }, [media]);
 
@@ -259,6 +298,8 @@ export function CardPage({ series, cards, index, lang, save, list, onBack, onOpe
             next={next}
             onOpen={onOpen}
             replayRun={replayRun}
+            trainingStartsLoop={trainingStartsLoop}
+            hasTrainingToggle={hasBothTrainVoices}
             fullscreen={movieFs && media !== "art"}
             onExitFullscreen={() => setMovieFs(false)}
             onReplay={media === "get" || media === "training" ? replayMovie : undefined}
@@ -279,6 +320,24 @@ export function CardPage({ series, cards, index, lang, save, list, onBack, onOpe
                     { value: "after", label: p.after },
                   ]}
                   onChange={(x) => setAfter(x === "after")}
+                />
+              </div>
+            )}
+            {/* training 1 (`training_0001` + intro->loop) vs voice message (`message_0001` + loop), where the card has both */}
+            {media === "training" && hasBothTrainVoices && (
+              <div className="absolute bottom-2.5 left-2.5 z-30 rounded-full bg-black/55 backdrop-blur">
+                <Segmented
+                  label={p.training}
+                  value={trainMode}
+                  options={[
+                    { value: "training" as const, label: p.train1 },
+                    { value: "message" as const, label: p.trainMsg },
+                  ]}
+                  onChange={(m) => {
+                    gachaSound.unlock(true);
+                    if (m === trainMode) setReplayRun((n) => n + 1);
+                    setTrainMode(m);
+                  }}
                 />
               </div>
             )}
@@ -326,7 +385,7 @@ export function CardPage({ series, cards, index, lang, save, list, onBack, onOpe
                   ...(detail?.training ? [{ value: "training" as const, label: p.training, icon: <Play size={12} className="shrink-0 fill-current" aria-hidden /> }] : []),
                 ]}
                 onChange={(kind) => {
-                  if (kind === "get") gachaSound.unlock(); // a tap: browsers start sound only from one
+                  if (kind === "get" || kind === "training") gachaSound.unlock(true); // a tap: browsers start sound only from one
                   if (kind === media && (kind === "get" || kind === "training")) setReplayRun((n) => n + 1);
                   setMedia(kind);
                 }}
@@ -526,6 +585,8 @@ function Stage({
   next,
   onOpen,
   replayRun,
+  trainingStartsLoop,
+  hasTrainingToggle,
   fullscreen,
   onExitFullscreen,
   onReplay,
@@ -546,6 +607,8 @@ function Stage({
   next: number | null;
   onOpen: (s: number) => void;
   replayRun: number;
+  trainingStartsLoop: boolean;
+  hasTrainingToggle: boolean;
   fullscreen: boolean;
   onExitFullscreen: () => void;
   onReplay?: () => void;
@@ -560,16 +623,16 @@ function Stage({
   const [chromeVisible, setChromeVisible] = useState(true);
   const hideTimer = useRef<number | null>(null);
   const [getPart, setGetPart] = useState<"in" | "loop">("in");
-  const [trainPart, setTrainPart] = useState<"in" | "loop">("in");
-  // a movie starts at its intro whenever it's picked again, replayed, or the card changes (reset during render: no
-  // render shows the new choice at the old part)
-  const [partsFor, setPartsFor] = useState(`${media}:${series}:${replayRun}`);
+  const [trainPart, setTrainPart] = useState<"in" | "loop">(trainingStartsLoop ? "loop" : "in");
+  // a movie starts at its opening part whenever it's picked again, switched between Training 1 / Voice message,
+  // replayed, or the card changes (reset during render: no render shows the new choice at the old part)
+  const [partsFor, setPartsFor] = useState(`${media}:${series}:${trainingStartsLoop ? 1 : 0}:${replayRun}`);
   // each pick of a movie is a new element, so it plays from its intro (a held, ended intro would be reused, frozen)
   const [run, setRun] = useState(0);
-  if (partsFor !== `${media}:${series}:${replayRun}`) {
-    setPartsFor(`${media}:${series}:${replayRun}`);
+  if (partsFor !== `${media}:${series}:${trainingStartsLoop ? 1 : 0}:${replayRun}`) {
+    setPartsFor(`${media}:${series}:${trainingStartsLoop ? 1 : 0}:${replayRun}`);
     setGetPart("in");
-    setTrainPart("in");
+    setTrainPart(trainingStartsLoop ? "loop" : "in");
     setRun((n) => n + 1);
   }
 
@@ -628,8 +691,13 @@ function Stage({
   const held = useHeldView(wanted);
   const swipe = useRef<{ x: number; y: number } | null>(null);
   const video = fullscreen ? "h-full w-full object-contain" : "h-full max-h-full w-auto max-w-full object-contain";
-  const hasBottomToggle = media === "art" ? card.art.length > 1 : media === "home" && (card.home?.length ?? 0) > 1;
-  // Clear bottom controls (inline corner buttons on phones & desktop, or fullscreen safe area + home Before/After pill)
+  const hasBottomToggle =
+    media === "art"
+      ? card.art.length > 1
+      : media === "home"
+        ? (card.home?.length ?? 0) > 1
+        : media === "training" && hasTrainingToggle;
+  // Clear bottom controls (inline corner buttons on phones & desktop, or fullscreen safe area + bottom pill)
   const subLift = fullscreen ? (hasBottomToggle && chromeVisible ? 68 : 28) : 54;
 
   return (
@@ -696,6 +764,7 @@ function Stage({
                 src={assetUrl(trainingMovie(l.series, l.part))}
                 loop={l.part === "loop"}
                 className={video}
+                onPlaying={() => (trainingStartsLoop ? l.part === "loop" : l.part === "in") && gachaSound.trainingMovieStarted()}
                 onEnded={() => l.part === "in" && isWanted() && setTrainPart("loop")}
                 onReady={onReady}
                 onProgress={onProgress}
