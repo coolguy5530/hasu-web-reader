@@ -213,6 +213,7 @@ export class TimedAssets {
       const holder = new THREE.Group();
       holder.matrixAutoUpdate = false;
       holder.matrix.copy(mat4(t.parent));
+      holder.matrixWorldNeedsUpdate = true;
       const obj = src.clone();
       obj.matrixAutoUpdate = false;
       obj.visible = false;

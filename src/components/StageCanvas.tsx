@@ -1765,7 +1765,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
     // the still pictures ([一枚絵口パク開始]): UI over the 3D view
     storyStillRef.current = new StoryStill((url) => loadTextureCached(texLoaderRef.current, url, true));
 
-    const clock = new THREE.Clock();
+    const timer = new THREE.Timer(); // (THREE.Clock is deprecated since r183)
     let frameId = 0;
     let resetDeltaOnNextFrame = false;
 
@@ -1913,7 +1913,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
         return;
       }
       frameId = requestAnimationFrame(animate);
-      const rawDelta = clock.getDelta();
+      const rawDelta = timer.update().getDelta();
       const dt = resetDeltaOnNextFrame ? 0 : Math.min(rawDelta, 0.1);
       resetDeltaOnNextFrame = false;
       const t0 = performance.now();
@@ -1973,7 +1973,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
     wakeLoopRef.current = () => {
       if (!stagePausedRef.current && frameId === 0) {
         resetDeltaOnNextFrame = true;
-        clock.getDelta();
+        timer.update();
         frameId = requestAnimationFrame(animate);
       }
     };

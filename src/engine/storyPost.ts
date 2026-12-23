@@ -350,7 +350,7 @@ export class StoryPost {
   private compiled = false;
 
   constructor(private readonly renderer: THREE.WebGLRenderer) {
-    if (import.meta.env.DEV && THREE.REVISION !== "170") console.warn(`three r${THREE.REVISION}: check renderMask's frame step-back`);
+    if (import.meta.env.DEV && THREE.REVISION !== "187") console.warn(`three r${THREE.REVISION}: check renderMask's frame step-back`);
     this.supported = renderer.extensions.has("EXT_color_buffer_float") || renderer.extensions.has("EXT_color_buffer_half_float");
     // UniversalRP-HighQuality's MSAA is 2× (the DOF had 4× while it owned the target)
     const samples = Math.min(2, renderer.capabilities.maxSamples);
@@ -360,7 +360,7 @@ export class StoryPost {
     // multisampled buffer, and the resolve fails (black frame)
     this.scene = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples, depthTexture, stencilBuffer: true });
     // The canvas's values, not linear ones: the toon materials write gamma values as they are, three's own materials
-    // (the background, props) encode for the output, and three r170 encodes for a render target only when it's flagged
+    // (the background, props) encode for the output, and three (r170 to r187) encodes for a render target only when it's flagged
     // as an XR one (its colour space then plays the canvas's: WebGLPrograms outputColorSpace, three.js#23278). The
     // flag changes nothing else for a target without external textures.
     this.scene.texture.colorSpace = THREE.SRGBColorSpace;
@@ -555,7 +555,8 @@ export class StoryPost {
     // and geometry once per info.render.frame, which every render() call steps on, so without this the mask redid the
     // cast's skinning (105-ep5-part4 line 34 on an M5 Max: 0.50 → 0.28 ms GPU/frame at 786×442, the same as no mask,
     // identical pixels; docs/story-reader.md, "Post-processing"). Leans on three's internals (WebGLObjects.update's
-    // updateMap, WebGLRenderer.render's frame++; three 0.170, warned in the constructor): on upgrades, check the mask follows the poses.
+    // updateMap, WebGLRenderer.render's frame++, which r187 moved before projectObject: the step-back still lands on the
+    // scene pass's number; checked on r187, warned in the constructor): on upgrades, check the mask follows the poses.
     // The world matrices are the scene pass's too.
     renderer.info.render.frame--;
     const matrixAuto = scene.matrixWorldAutoUpdate;

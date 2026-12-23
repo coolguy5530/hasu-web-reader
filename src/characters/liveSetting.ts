@@ -111,6 +111,7 @@ export class LiveSetting {
   private follow() {
     this.host.ground.updateMatrix();
     this.root.matrix.copy(this.host.ground.matrix);
+    this.root.matrixWorldNeedsUpdate = true; // updateWorldMatrix skips a matrixAutoUpdate-off node without it (r185)
     this.root.updateWorldMatrix(true, false);
   }
 

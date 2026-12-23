@@ -481,6 +481,7 @@ export class VenueScreens {
       mesh.name = json.path;
       mesh.matrixAutoUpdate = false;
       mesh.matrix.copy(FLIP).multiply(new THREE.Matrix4().fromArray(json.matrix)).multiply(FLIP);
+      mesh.matrixWorldNeedsUpdate = true;
       mesh.frustumCulled = false;
       root.add(mesh);
       return { json, mesh, bindings };
