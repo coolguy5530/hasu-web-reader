@@ -14,7 +14,7 @@ using UnityEngine.TestTools;
 /// face open and mid-blink, and of her run with the helper bones driven and as the prefab has them (elbows, knees,
 /// shoulders), and every helper bone's local transform in that pose (out/unity_subbones.json, for the browser's).
 ///   node unity/CampusWalk/tools/run_unity.mjs -runTests -testPlatform PlayMode -testFilter CampusFaceTest \
-///     -testResults unity/CampusWalk/out/results.xml -logFile unity/CampusWalk/out/unity.log
+///     -testResults out/results.xml -logFile unity/CampusWalk/out/unity.log
 /// </summary>
 public class CampusFaceTest
 {

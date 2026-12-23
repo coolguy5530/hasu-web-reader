@@ -18,7 +18,7 @@ status in the same change that moves it. **(ask)**: needs the user's go-ahead fi
 | M10 | Minigames from the story: brewing tea, fishing, carrying boxes, rafting, where the story has them | idea **(ask: each game's rules)** | #416 |
 | M11 | The rhythm game on a stage, the live behind the notes (flagship) | idea **(ask)**; charts to decode first | #417 |
 | M13 | Scenes in place with the story's own cameras: roaming blends into the scene's shot, no jump to the reader | idea | #420 |
-| M12 | A Unity version, after browser v1 (the browser stays the shared-link version) | started 2026-12-22: walking on stage 38 with the members standing (`campus-unity`, `unity/CampusWalk/`) | #419 |
+| M12 | A Unity version, after browser v1 (the browser stays the shared-link version) | started 2026-12-22: walking on stage 38 with the members standing, their faces, blink and helper bones (`campus-unity`, `unity/CampusWalk/`) | #419 |
 
 ## M1: v1
 
@@ -161,3 +161,16 @@ Kaho walks and runs on stage 38 in Unity, the members stand at the browser's spo
 - A 0.45 m step (the browser's) let her climb onto the 0.5 m hedge: 0.3 m.
 - The sky dome's Shader Graph has no variant for our renderer settings (magenta): URP Unlit with its own texture for
   now; matching the game's URP settings is a follow-up.
+
+### Faces, blink and helper bones (2026-12-22, branch `campus-unity-face`)
+
+The costume prefab's 34 missing scripts are 24 `ExtendClothSettings` (MagicaCloth extensions) and the game's
+`Core` / `Assembly-CSharp` ones: `FaceBonesCopier`, `SubBoneController`, `SubBoneReference`, `CharacterMeshReference`,
+`AnimatorReference`, `ExpressionSettings`, `ExpressionController`, `BlinkController`, `CryEyeController`. Stubs with the
+game's field layouts in an assembly named `Core` bind the first two (and the master asset), so the ports read the
+prefab's own face bones, helper rules and rest pose (`unity/CampusWalk/README.md`). Learned on the way:
+- The game's live blink isn't on a timer: `AutoBlink.UpdateBlink` restarts a 0.1 s close / 0.1 s open tween when
+  `ExpressionManager.UpdateExpression` gets a stream packet. Off a live there's nothing to time it; the walk uses the
+  browser's `blinkAt` (a blink at a hashed point of each 4 s slot), which isn't the game's.
+- `TwistSubBone` calls Unity's `Quaternion.SlerpUnclamped`, a normalized lerp for t < 0 (#428).
+

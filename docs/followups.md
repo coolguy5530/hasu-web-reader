@@ -17,6 +17,9 @@ Other sessions have these. Check before starting something that overlaps.
 
 ## Choreo viewer (`live.html`)
 
+- **The auto blink misses half its blinks** (#427) (2026-12-22, found porting faces to the Unity campus walk): `blinkAt`'s
+  hash is a signed int32 over 2³², so it's in [−0.5, 0.5), and a blink whose hash is negative is never found (Kaho
+  doesn't blink in the first 24 s). `>>> 0` before dividing; the Unity port (`FaceRig.BlinkAt`) already does it.
 - **Exports and screenshots leave out the cover still** (#400) (2026-12-22, from #399's review): a cover is a DOM image over
   the canvas, so MP4 export, screenshots and Photo Studio save the 3D stage under it (the 13 audio-only streams, and
   since #399 the On air view of any stream with covers). Draw the active cover into the captured frame.
@@ -356,6 +359,10 @@ Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk")
 
 ## Story reader (`index.html`)
 
+- **Upper-arm and thigh rolls off by up to ~3°** (#428) (2026-12-22, measured in Unity): `TwistSubBone` calls Unity's
+  `Quaternion.SlerpUnclamped`, which extrapolates as a normalized lerp for t < 0 (the rolls' magnifications −1 and
+  −0.5); `subBoneController.ts` uses a true slerp (34.24° of twist: Unity −31.48°, ours −34.24°). Likely the "up to 3°"
+  residual in docs/story-reader.md.
 - **Top mip levels upload during the opening** (#385) (2026-12-21; docs/story-reader.md "What ASTC costs the CPU"): with
   ASTC sets, props and backgrounds (#369, #377), 103-ep15-part1's line 1 voice came 1 s later than with `?astc=0` (6.6 vs
   5.6 s, CPU slowed 4×), its main thread busier and with more long tasks; 105-ep6-part5 showed no delay. Suspected: the
