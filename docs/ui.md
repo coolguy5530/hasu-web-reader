@@ -175,8 +175,11 @@ widens instead of growing what it has:
     concert's titled song timelines, length and story place, 12 KB). The pointer has 400 ms to cross from the list to
     the stage, so the setlist can be reached.
   - **Under the montage**: a line with the venue and where the concert falls in the story, "After 103期 Episode 7, Part
-    2" (story_lives.json's `after`, linking that part in the reader); then, from 1280 px, the montage's **moments** as a
-    row of their 8 posters (the one on stage outlined in `action`, a tap puts it on stage). While the pointer or focus is
+    2" (story_lives.json's `after`, linking that part in the reader); then, from 1280 px, the montage's **moments**: their
+    8 posters in one sideways row, five to a view (about 160 px each at 1920 px; at 8 to a row, 100 px, they were too
+    small and unnamed: the user, 2026-12-22, "a bit larger and say what live + song"), each with its song (Japanese) and
+    live under it, paged by arrows for a mouse; the one on stage outlined in `action` and scrolled into view when the
+    montage moves on to one outside the view (not while the pointer is in the row); a tap puts it on stage. While the pointer or focus is
     in them, the montage holds its clip. The setlist was a row of the game's song jackets under the montage for a day;
     with the moments under it, it repeated them (the user, 2026-12-22: "kind of redundant ... consolidate to just the
     thumbnails"), so the stage has the ribbon and the moments, and the jackets stay in the phone's setlist sheet (below).
