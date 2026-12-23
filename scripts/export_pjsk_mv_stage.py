@@ -19,8 +19,11 @@ stage player reads (`pjsk-3d-stage/1`: stage.json + stage.glb, src/mv/stage/MvEn
                      by name.
 
   stage.json also has the LiveMonitor screens (`monitors`), the light controllers (`controllers`: ShaderProperty,
-  ShaderPropertyGroup, LookAtAxis: MvStageExporter.controllers) and the camera rigs' CameraAdjustment tracks
-  (`cameraAdjustment`, from live_pv/timeline/<mv>/camera: resolve_camera_adjustment).
+  ShaderPropertyGroup, LookAtAxis: MvStageExporter.controllers), the camera rigs' CameraAdjustment tracks
+  (`cameraAdjustment`, from live_pv/timeline/<mv>/camera: resolve_camera_adjustment), and for the planar floor
+  reflection the PlanarReflection components (`planarReflection`) and, from live_pv/timeline/<mv>/effect, the water
+  surface's material values per frame (`waterSurface`) and the reflection colour blend clips (`reflectionColorBlend`:
+  effect_reflection_tracks).
 
 Reuses export_live_stage.py's StageExporter for the meshes (primitive_set: Unity -> glTF axes, winding, UV v' = 1 - v)
 and texture decoding. Not exported yet: SkinnedMeshRenderers (and their tracks), particle systems, lens flares, height
@@ -237,6 +240,112 @@ def camera_select_tracks(path: Path) -> list[dict]:
             clips.append(e)
         out.append({"name": tt["m_Name"], "muted": bool(tt.get("m_Muted")), "clips": clips})
     return out
+
+
+# WaterSurfaceClip's fields (TypeDefIndex 16025, 7.2.0 dump) -> the material properties WaterSurfaceController writes
+# (WaterSurfacePropertyId's .cctor, 0x5194A90; its Update* methods): a Vector2 move speed into _MoveSpeedX / _MoveSpeedY
+# (0x5193C8C), the wave noise size into _NoiseTex_ST as (x, y, 0, 0) (0x5193D7C), the bools as 0 / 1 floats (0x51941B8)
+WATER_FIELDS = (
+    ("_smoothness", "_Smoothness"), ("_distortionPower", "_DistortionPower"), ("_distortionDistance", "_DistortionDistance"),
+    ("_waveMoveSpeed", ("_MoveSpeedX", "_MoveSpeedY")), ("_waveNoiseSize", "_NoiseTex_ST"), ("_normalNoiseSize", "_NormalNoiseSize"),
+    ("_normalPower", "_NormalPower"), ("_brightness", "_Brightness"), ("_lightDir", "_LightDir"),
+    ("_useSecondaryNormal", "_UseSecondaryNormal"), ("_usePolarUV", "_UsePolarUV"), ("_polarCenterPos", "_CenterPos"),
+    ("_radialScale", "_RadialScale"), ("_radialSpreadSpeed", "_RadialSpreadSpeed"), ("_rotationSpeed", "_RotationSpeed"),
+    ("_polarCenterMaskSize", "_PolarCenterMaskSize"), ("_polarCenterMaskFade", "_PolarCenterMaskFade"),
+)
+WATER_FPS = 30
+
+
+def effect_reflection_tracks(path: Path, notes: list[str]) -> tuple[dict | None, list[dict]]:
+    """The effect timeline's WaterSurfaceTrack, sampled, and its CharacterReflectionColorBlendTrack clips.
+
+    WaterSurfaceMixerBehaviour.ProcessFrame (0x56BB8EC) takes the clip playing now (PlayableUtil.GetCurrentClipIndex;
+    none: nothing is set, so the material keeps what it had) and ProcessWaterSurface (0x56BB96C) sets the controller's
+    material from that clip alone, no mixing: _WaterSurfaceTime the director's time (UpdateTimerParameter), then each
+    field's Reference*Blend at that time (BlendBase.CalcBlend, export_pjsk_mv_post.calc_blend) or ReferenceBoolParam.
+    Written per frame at WATER_FPS: null before the first clip (the material's own values), the last frame's values held
+    between clips (the scroll time stops there too). The colour blend clips (CharacterReflectionColorBlendClip: BlendMode
+    None / Normal / Additive / Multiplication, BlendColor) are set on every dancer's and prop's caster pass while one
+    plays (CharacterReflectionColorBlendMixerBehaviour.EnableProcess, 0x56A3C24)."""
+    from export_pjsk_mv_post import as_list, calc_blend, is_blend  # (that module imports this one)
+
+    env = UnityPy.load(str(path))
+    objs = {o.path_id: o for o in env.objects}
+
+    def script(tt: dict) -> str:
+        o = objs.get(tt.get("m_Script", {}).get("m_PathID"))
+        return o.read_typetree().get("m_ClassName", "") if o is not None else ""
+
+    found: list[tuple[str, dict]] = []
+
+    def walk(pid: int, muted: bool):
+        tt = objs[pid].read_typetree()
+        muted = muted or bool(tt.get("m_Muted"))
+        kind = script(tt)
+        if kind in ("WaterSurfaceTrack", "CharacterReflectionColorBlendTrack"):
+            if muted:
+                notes.append(f"effect: {kind} {tt['m_Name']!r} muted, left out")
+            else:
+                found.append((kind, tt))
+        for ch in tt.get("m_Children", []):
+            walk(ch["m_PathID"], muted)
+
+    for o in env.objects:
+        if o.type.name == "MonoBehaviour" and script(tt := o.read_typetree()) == "TimelineAsset":
+            for t in tt["m_Tracks"]:
+                walk(t["m_PathID"], False)
+
+    def clips_of(tt: dict) -> list[tuple[dict, dict]]:
+        out = []
+        for c in tt.get("m_Clips", []):
+            asset = objs.get(c["m_Asset"]["m_PathID"])
+            if asset is not None:
+                out.append((c, {k: v for k, v in asset.read_typetree().items() if not k.startswith("m_")}))
+        return out
+
+    blends = []
+    for kind, tt in found:
+        if kind != "CharacterReflectionColorBlendTrack":
+            continue
+        for c, p in clips_of(tt):
+            blends.append({"start": r6(c["m_Start"]), "duration": r6(c["m_Duration"]), "mode": int(p.get("BlendMode", 0)),
+                           "color": [r6(x) for x in as_list(p.get("BlendColor", {"r": 1, "g": 1, "b": 1, "a": 1}))]})
+    waters = [tt for kind, tt in found if kind == "WaterSurfaceTrack"]
+    if len(waters) > 1:
+        notes.append(f"effect: {len(waters)} WaterSurfaceTracks, the first played")
+    water = None
+    clips = clips_of(waters[0]) if waters else []
+    if clips:
+        end = max(c["m_Start"] + c["m_Duration"] for c, _p in clips)
+        frames = int(math.ceil(end * WATER_FPS)) + 1
+        names = ["_WaterSurfaceTime"] + [n for _f, prop in WATER_FIELDS for n in (prop if isinstance(prop, tuple) else (prop,))]
+        values: dict[str, list] = {n: [] for n in names}
+        last: dict[str, object] | None = None
+        for f in range(frames):
+            t = f / WATER_FPS
+            hit = next(((c, p) for c, p in clips if c["m_Start"] <= t < c["m_Start"] + c["m_Duration"]), None)
+            if hit is not None:
+                c, p = hit
+                s, e = c["m_Start"], c["m_Start"] + c["m_Duration"]
+                now: dict[str, object] = {"_WaterSurfaceTime": r6(t)}
+                for field, prop in WATER_FIELDS:
+                    q = p.get(field)
+                    if q is None:
+                        continue
+                    v = calc_blend(q, s, e, t) if is_blend(q) else as_list(q.get("param", 0))
+                    if isinstance(prop, tuple):
+                        now[prop[0]], now[prop[1]] = v[0], v[1]
+                    elif prop == "_NoiseTex_ST":
+                        now[prop] = [v[0], v[1], 0, 0]
+                    elif isinstance(v, bool):
+                        now[prop] = int(v)
+                    else:
+                        now[prop] = v
+                last = now
+            for n in names:
+                values[n].append(last.get(n) if last is not None else None)
+        water = {"fps": WATER_FPS, "frames": frames, "clips": len(clips), "values": values}
+    return water, blends
 
 
 def timeline_tracks(path: Path, resolve, notes: list[str], label: str) -> list[dict]:
@@ -759,6 +868,35 @@ class MvStageExporter(StageExporter):
                             "parameters": {"parentNodeName": tt.get("parentNodeName", "")}})
         return out
 
+    def behaviours_of(self, cls_name: str):
+        """(stageId, typetree) of each MonoBehaviour of class `cls_name` on the exported nodes."""
+        for sid, mbs in self.node_behaviours.items():
+            for mb in mbs:
+                try:
+                    cls = mb.read().m_Script.read().m_ClassName
+                except Exception:  # noqa: BLE001
+                    continue
+                if cls == cls_name:
+                    yield sid, mb.read_typetree()
+
+    def planar_reflections(self, node_defs: list[dict]) -> list[dict]:
+        """stage.json `planarReflection`: each PlanarReflection component (TypeDefIndex 11375, 7.2.0 dump) with its node and
+        the renderers its Start (0x5193460) collects: GetComponentsInChildren<Renderer>() of its transform (itself and the
+        objects under it that are active). Its Update (0x5193748) hands its transform and that list to
+        PlanarReflectionPass each frame: the mirror plane goes through the transform's position, normal its up, and the
+        listed meshes are drawn into the reflection's stencil with that transform (Execute, 0xAEEE2AC). 4 PlanarReflection
+        components in 3 MVs' decorations (0484, 0510, 0600; 2026-12-22)."""
+        inactive = {d["id"] for d in node_defs if d.get("active") is False}
+        out = []
+        for sid, tt in self.behaviours_of("PlanarReflection"):
+            def shown(m: str, sid: str = sid) -> bool:
+                rest = m[len(sid):].strip("/")
+                parts = rest.split("/") if rest else []
+                return not any(f"{sid}/{'/'.join(parts[:i + 1])}" in inactive for i in range(len(parts)))
+            meshes = [m for m in self.node_materials if (m == sid or m.startswith(f"{sid}/")) and shown(m)]
+            out.append({"node": sid, "enabled": bool(tt.get("m_Enabled", 1)), "meshes": meshes})
+        return out
+
     @staticmethod
     def shader_of(mat_reader) -> str | None:
         sh = try_deref(mat_reader.read().m_Shader)
@@ -911,9 +1049,32 @@ def main() -> None:
         camera_visibility.append({"target": {"kind": "node", "node": sid}, "defaultMode": 2,
                                   "schedules": [{**c, "muted": tr["muted"]} for c in tr["clips"]]})
     report["controllers"] = dict(collections.Counter(c["class"] for c in controllers))
+    # the planar floor reflection (stageInfo.enablePlanarReflection): the mirror and its floor meshes, the water surface's
+    # material values, the dancers' reflection colour blend (src/mv/stage/planarReflection.ts)
+    planar = ex.planar_reflections(node_defs)
+    p = a.bundles / f"live_pv/timeline/{mv}/effect"
+    water, color_blend = effect_reflection_tracks(p, ex.notes) if p.exists() else (None, [])
+    if water is not None:
+        controllers_w = [sid for sid, tt in ex.behaviours_of("WaterSurfaceController") if tt.get("m_Enabled", 1)]
+        if controllers_w:
+            # (the track's binding is the stage's controller: one per MV, 2026-12-22)
+            if len(controllers_w) > 1:
+                ex.notes.append(f"{len(controllers_w)} WaterSurfaceControllers, the track bound to the first")
+            water = {"node": controllers_w[0], **water}
+        else:
+            ex.notes.append("a WaterSurfaceTrack but no WaterSurfaceController on the stage: left out")
+            water = None
+    report["planarReflection"] = len(planar)
+    report["waterSurface"] = water["clips"] if water else 0
+    report["reflectionColorBlend"] = len(color_blend)
+    extra = {"planarReflection": planar} if planar else {}
+    if water:
+        extra["waterSurface"] = water
+    if color_blend:
+        extra["reflectionColorBlend"] = color_blend
     stage = {"format": FORMAT, "materials": ex.mat_defs, "nodes": node_defs, "roots": ex.roots, "tracks": tracks,
              "monitors": monitors, "controllers": controllers, "components": components, "cameraVisibility": camera_visibility, "cameraAdjustment": adjustment,
-             "lightTracks": light_tracks, "stageInfo": info, "report": report}
+             "lightTracks": light_tracks, **extra, "stageInfo": info, "report": report}
     (a.out / "stage.json").write_text(json.dumps(stage, ensure_ascii=False, separators=(",", ":")))
     print(json.dumps(report, ensure_ascii=False, indent=1))
 
