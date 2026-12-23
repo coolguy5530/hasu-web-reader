@@ -240,6 +240,8 @@ namespace HasuCampus
             if (failed) loadingLabel.text = "Couldn't load the campus.";
             if (boot.state != CampusBootstrap.State.Ready) return;
             if (map == null && boot.Map != null) SetMap(boot.Map);
+            // (the places and the wardrobe, CampusMenu, take the keys while open)
+            if (boot.Menu != null && boot.Menu.Open) { prompt.style.display = DisplayStyle.None; UpdateMap(); return; }
             if (Input.GetKeyDown(KeyCode.C)) ToggleMenu();
             else if (Input.GetKeyDown(KeyCode.Escape))
             {
@@ -249,7 +251,7 @@ namespace HasuCampus
             }
             else if (Talking && (Input.GetKeyDown(KeyCode.Space) || Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter))) Next();
             else if (!Talking && !MenuOpen && !fullMap && Input.GetKeyDown(KeyCode.E)) boot.StartTalk();
-            else if (!MenuOpen && Input.GetKeyDown(KeyCode.M)) ToggleMap();
+            else if (!MenuOpen && OnCampus && Input.GetKeyDown(KeyCode.M)) ToggleMap();
 
             var near = Talking || MenuOpen || fullMap || boot.Busy ? null : boot.Near;
             prompt.style.display = near != null ? DisplayStyle.Flex : DisplayStyle.None;
@@ -327,10 +329,15 @@ namespace HasuCampus
             mapLayer.pickingMode = fullMap ? PickingMode.Position : PickingMode.Ignore;
         }
 
+        /// <summary>Whether she's on the campus (the map is the campus's: in a room there's none).</summary>
+        bool OnCampus => boot.Place == CampusBootstrap.Campus;
+
         void UpdateMap()
         {
             var me = boot.Player;
             if (map == null || me == null) return;
+            mapLayer.style.display = OnCampus ? DisplayStyle.Flex : DisplayStyle.None;
+            if (!OnCampus) return;
             var panel = root.layout;
             float size = fullMap ? Mathf.Min(panel.width, panel.height) * 0.86f : MapSize;
             if (float.IsNaN(size) || size <= 0) size = MapSize;

@@ -3,9 +3,11 @@
 
 Unity loads the game's own iOS asset bundles at run time from the local dump (data-inspect/ios-full, docs/game-data.md),
 never from the project. This lists, for each asset the campus needs, its bundle and every bundle it depends on (from
-.inspect-tmp/ios_index.jsonl in the main checkout): stage 38, The Buds' members' winter uniforms with loafers (series
-1006, as the browser's campusCostume), the story motions for standing, walking and running, and each member's standing
-motion from this repo's data/campus/npcs.json. The 2-byte prefix the game adds is stripped when Unity loads them.
+.inspect-tmp/ios_index.jsonl in the main checkout): stage 38, the members' With×MEETS rooms (ROOMS, as
+src/characters/room.ts; CampusRooms.cs), every exported costume of the members who have a room or are on the campus
+(hasu-web-reader's public/data/live_costumes.json, the wardrobe's list; their winter uniforms with loafers, series 1006, are the campus's,
+as the browser's campusCostume), the story motions for standing, walking and running, and each member's standing motion
+from this repo's data/campus/npcs.json. The 2-byte prefix the game adds is stripped when Unity loads them.
 
 Usage: uv run tools/make_manifest.py
 """
@@ -29,7 +31,10 @@ def campus_data() -> Path:
     return d
 INDEX = MAIN / ".inspect-tmp" / "ios_index.jsonl"
 
-STAGE = "Assets/school-resources/AssetBundles/Live/3d/Scenes/3d_stage_38.unity"
+SCENE = "Assets/school-resources/AssetBundles/Live/3d/Scenes/3d_stage_{}.unity"
+# the members' own rooms (livelocations NN 名前自室) and whose they are: CampusRooms.cs
+ROOMS = {"06": 1031, "09": 1032, "10": 1022, "11": 1021, "12": 1023, "15": 1033, "27": 1041, "28": 1043, "29": 1042,
+         "32": 1051, "34": 1052}
 MOTIONS = ["mot_00_00010", "mot_00_40004", "mot_00_40002"]  # standing (通常立ち), the walk and the run (gait.ts)
 
 
@@ -64,7 +69,11 @@ def main():
 
     npcs = json.loads((campus_data() / "npcs.json").read_text(encoding="utf-8"))
     cids = [1031] + [n["cid"] for n in npcs["npcs"]]
-    wanted = [("3d_stage_38", STAGE)] + [(costume(c), costume(c)) for c in dict.fromkeys(cids)]
+    catalog = json.loads((MAIN / "public" / "data" / "live_costumes.json").read_text(encoding="utf-8"))
+    wears = set(cids) | set(ROOMS.values())
+    wardrobe = [c["id"] for c in catalog["costumes"] if c["exported"] and c["characterId"] in wears]
+    wanted = [(f"3d_stage_{n}", SCENE.format(n)) for n in ["38", *ROOMS]]
+    wanted += [(c, c) for c in dict.fromkeys([costume(c) for c in cids] + wardrobe)]
     wanted += [(m, m) for m in dict.fromkeys(MOTIONS + [n["idle"] for n in npcs["npcs"]])]
     groups = []
     for name, container in wanted:
@@ -77,10 +86,13 @@ def main():
         if svc and svc not in files:
             files.append(svc)
         groups.append({"name": name, "main": main_file, "files": files})
-        print(f"{name}: {len(files)} bundles")
+        if not name.startswith("3d_costume_"):
+            print(f"{name}: {len(files)} bundles")
     out = PROJECT / "campus_manifest.json"
     out.write_text(json.dumps({"outDir": str(PROJECT / "out"), "groups": groups}, indent=1), encoding="utf-8")
-    print(f"{out}: {len(groups)} groups")
+    costumes = [g for g in groups if g["name"].startswith("3d_costume_")]
+    print(f"{len(costumes)} costumes, {sum(len(g['files']) for g in costumes) / len(costumes):.0f} bundles each on average")
+    print(f"{out}: {len(groups)} groups, {out.stat().st_size / 1e6:.1f} MB")
 
 
 if __name__ == "__main__":

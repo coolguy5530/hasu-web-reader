@@ -6,7 +6,7 @@ The Hasunosora Archive's campus walk: its plans, its data and the Unity version 
 
 - **Faithful to the game, built only from the game's own data and code.** Read the game's code before guessing (its
   `dump.cs` and `docs/game-data.md`); what isn't in the data is left out and said so. Anything made up (a spot, a
-  schedule, a stand-in) needs the user's OK and a row in hasu-web-reader's `docs/data-not-from-the-dump.md`.
+  schedule, a stand-in) needs the user's OK and a row in this repo's `docs/data-not-from-the-dump.md` (the campus walk's own list; the user, 2026-12-23).
 - **Never commit game data** (this repo is public): bundles, decoded tables, fonts, icons and anything generated from
   them stay in git-ignored folders (`Local/`, `campus_manifest.json`, `out/`). Never commit MagicaCloth 2 (paid).
 - **Never upload images to Pixelcloud.** PR pictures go to hasu-web-reader's docs bucket (its

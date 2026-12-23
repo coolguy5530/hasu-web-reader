@@ -35,9 +35,11 @@ game dump, the bundle index, the asset store and the Mac's heavy-job lock; the c
 2. **MagicaCloth 2** (Asset Store, paid; the game's cloth): import your own copy so it lands in `Assets/MagicaCloth2/`
    (git-ignored, never commit it). Without it the costumes load with their cloth as missing scripts.
 3. From this repo's root, with hasu-web-reader's dump (`data-inspect/ios-full`) and bundle index (`.inspect-tmp/ios_index.jsonl`):
-   - `uv run tools/make_manifest.py`: which bundles to load → `campus_manifest.json`
-   - `uv run --with numpy --with brotli python -I tools/make_collision.py`: the campus's collision
-     mesh from our stage 38 export → `Local/campus_collision.bin` (the game's own meshes are unreadable to scripts)
+   - `uv run tools/make_manifest.py`: which bundles to load → `campus_manifest.json` (stage 38, the
+     eleven rooms, every exported costume of the members: 486 assets, 7 MB)
+   - `uv run --with numpy --with brotli python -I tools/make_collision.py`: each place's collision
+     mesh from our exports of stage 38 and the rooms → `Local/collision_NN.bin` (the game's own meshes are unreadable to
+     scripts)
    - `uv run --with pillow --with fonttools --with brotli python -I tools/make_ui_assets.py`: the
      story's face icons as PNGs → `Local/charaicon/` (the store's are WebP, which Unity can't decode), and Klee One as
      a TTF → `Local/fonts/` (the store's is woff2, which Unity's FreeType can't open)
@@ -45,7 +47,9 @@ game dump, the bundle index, the asset store and the Mac's heavy-job lock; the c
 
 **Controls**: WASD or the arrow keys (keys run, Shift walks), drag with a mouse button to turn the view, the wheel zooms.
 Near a member, **E** (or the Talk button) talks to her; Space, Enter or a click for her next line, Esc or Bye to close.
-**M** (or a click on the minimap) opens the whole map; **C** (or Characters) picks who you walk as.
+**M** (or a click on the minimap) opens the whole map; **C** (or Characters) picks who you walk as. **P**: the places
+(the campus and the rooms). In her own room, E by her wardrobe (or F anywhere in it, for now): her outfits. In a list,
+the arrow keys and Enter, or a click; Esc closes it.
 
 ## What's in it (2026-12-22)
 
@@ -89,8 +93,29 @@ Near a member, **E** (or the Talk button) talks to her; Space, Enter or a click 
     open, on expressions that allow blinking. A live costume's own `AutoBlink` has no timer (it blinks only on a
     stream's switch packets).
 
-Not yet: touch controls, the show's lighting (its timeline's own tracks don't load). The message window can't set
-the game's line spacing (−26: UI Toolkit 2022 has no line height), so two-line lines sit a little further apart (#16). The sky dome draws with URP's Unlit and its own texture for now: its Shader Graph has no variant for this
+- The members' rooms (M3, `CampusRooms`): the eleven With×MEETS rooms (livelocations 06 花帆 … 34 セラス), each its
+  own place: going in unloads stage 38's scene and the bundles only it uses (and frees the members), coming out
+  unloads the room and puts her back where she left the campus. In a room she starts where the member stands in its
+  streams (the origin, facing the stream's camera), the camera on that side: the rooms are closed boxes drawn from
+  inside, so a room has a second, one-sided collider that stops the camera only at faces looking at it, leaving it
+  outside the front wall as the stream's camera is.
+- Her wardrobe in her own room: Megumi's clothes stand (12, `cloth_stand`) and Izumi's clothes on her wall (32,
+  `cloth`) are named in their scenes (the others below); within 0.8 m of it, E opens every exported costume of hers
+  (hasu-web-reader's `public/data/live_costumes.json`, named as the character viewer's Outfit list names them), and she walks on in
+  the one picked (the gaits are humanoid, so they play on any costume; their speeds are measured again on the new
+  body), the old costume's bundles unloaded.
+
+- The way in (the user's pick, 2026-12-23; composed, `docs/data-not-from-the-dump.md`): a pink marker on the floor just
+  inside the main gate, beside where you start; by it, E takes her into her own room. The room's door, in its left wall,
+  takes her back to the marker. P lists every place.
+- Wardrobes in six rooms: Megumi's and Izumi's named in their scenes; Ginko's, Hime's and Kosuzu's a spot by the clothes
+  their rooms show, and Ceras's a spot left of her bed, picked by eye with the user (2026-12-23).
+
+Not yet: the wardrobes of Kaho, Sayaka, Tsuzuri, Kozue and Rurino (their rooms didn't draw from a Claude session: picked
+after a Terminal.app run), touch controls,
+the show's lighting (its timeline's own tracks don't load). The message window can't set the game's line spacing (−26:
+UI Toolkit 2022 has no line height), so two-line lines sit a little further apart (#16). The sky dome draws with URP's
+Unlit and its own texture for now: its Shader Graph has no variant for this
 project's renderer settings.
 
 ## Checking it
@@ -99,7 +124,9 @@ project's renderer settings.
 `CampusParityTest.cs` checks the minimap, a talk with Ginko (the prompt, her turning, the window, the camera back),
 the character menu and walking as Sayaka, and members freed far away. With `CAMPUS_HUD_SHOTS=1` its pictures include
 the HUD (its panel drawn into a texture): run that from Terminal.app, as the HUD's shaders (UI Toolkit's, the SDF text)
-can't compile in a Claude session, and drawing them uncompiled crashed Metal. Run Unity
+can't compile in a Claude session, and drawing them uncompiled crashed Metal.
+`CampusRoomsTest.cs` plays Izumi into every room and back (a wide view, a view from straight above and her in each),
+then in her own room to her clothes, the wardrobe's list, another outfit, walking and running in it. Run Unity
 through `tools/run_unity.mjs`: it waits for the Mac's heavy lock (`scripts/heavy_lock.mjs`: one heavy job at a time,
 Unity or headless Chrome, across every session and agent), then runs this project in batch mode:
 

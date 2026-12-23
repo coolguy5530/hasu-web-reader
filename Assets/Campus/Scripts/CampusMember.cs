@@ -46,6 +46,8 @@ namespace HasuCampus
         /// <summary>Where she's heading (degrees about y) and how fast (m/s; 0 stands), set each frame by whoever moves her.</summary>
         public float wantYaw;
         public float wantSpeed;
+        /// <summary>Held where she is (no walking, no falling) while the place round her changes.</summary>
+        public bool held;
         /// <summary>The speeds her walk and run carry her at: each stride's hips travel over its length, on her body (m/s).</summary>
         public float WalkSpeed => walkTravel.speed;
         public float RunSpeed => runTravel.speed;
@@ -62,8 +64,6 @@ namespace HasuCampus
         public double clock;
         /// <summary>Whether the helper bones are driven (off: as the prefab has them, for pictures without them).</summary>
         public bool helperBones = true;
-        /// <summary>Posed by Hold.</summary>
-        bool held;
 
         /// <summary>A stride's hips travel in the Animator's space: where it starts (from the motion's frame 0), along it, and its speed.</summary>
         struct Travel

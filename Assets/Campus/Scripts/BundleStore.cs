@@ -11,7 +11,8 @@ namespace HasuCampus
     /// The game's own iOS asset bundles, loaded at run time from the local dump (never part of the project): the
     /// manifest (tools/make_manifest.py → campus_manifest.json, git-ignored) lists each asset's bundle and the bundles
     /// it depends on. The game puts 2 bytes before each bundle's UnityFS header, which the load skips (an offset).
-    /// A bundle shared by several assets loads once, and is counted: Release unloads what no loaded asset still uses.
+    /// A bundle shared by several assets loads once, and is counted: Release unloads what no loaded asset still uses
+    /// (one place at a time: stage 38's 226 bundles go while you're in a room, the costumes' shaders stay).
     /// </summary>
     public static class BundleStore
     {
@@ -43,6 +44,9 @@ namespace HasuCampus
         public static string OutDir => Load().outDir;
 
         public static bool Has(string name) => Array.Exists(Load().groups, g => g.name == name);
+
+        /// <summary>How many bundles are loaded now.</summary>
+        public static int LoadedCount => Loaded.Count;
 
         /// <summary>Load an asset's bundles (its own last), then hand over its own bundle; null if any failed.</summary>
         public static IEnumerator LoadGroup(string name, Action<AssetBundle> done)

@@ -1,0 +1,16 @@
+# Data not taken straight from the dump (the campus walk)
+
+hasu-web-reader's first rule holds here too: everything comes from the dump and the game's code, and what isn't there
+is left out and said so. This is the running list of where the campus walk shows something the dump doesn't give
+directly. The campus walk keeps its own list here (the user, 2026-12-23: it's a campus-only feature); the site's is
+hasu-web-reader's `docs/data-not-from-the-dump.md`. Add a row in the same change that adds one, with whether the user
+approved it. The kinds are the site's: "borrowed", "picked by the archive", "picked by eye", "outside the game" and
+"composed" (the strongest departure).
+
+| What | Where it shows | How it's made | Kind | Approved |
+| --- | --- | --- | --- | --- |
+| The way into a member's room: a marker by the main gate | Unity (`CampusBootstrap`, `MarkerNear`) | a flat pink disc, 0.9 m across, on the open floor nearest (−5.5, 28.5), beside where you start; by it, E takes her into her own room. Stage 38 has no dorm, and nothing in the data places the story's dorm next to the school | composed | yes (user, 2026-12-23: "A, marker at the gate") |
+| Where a room's door leads | Unity (`CampusBootstrap.RoomDoor`) | the rooms' own door in their shared shell's left wall (x 1.64, opening z 0 to 1 m); E by it takes her back to the marker on the campus. The door is the game's; where it leads is ours | composed | yes (user, 2026-12-23) |
+| Ginko's, Hime's and Kosuzu's wardrobes | Unity (`CampusRooms`: rooms 27, 28, 29) | a spot by clothes the room shows (the furisode on its kimono stand; the lilac clothes hanging by her lamp; the rail of clothes behind the sofa), picked from top views; the clothes are part of larger meshes, so no scene object names them as Megumi's and Izumi's do | picked by eye | yes (user, 2026-12-23) |
+| Ceras's wardrobe | Unity (`CampusRooms`: room 34) | a spot left of her bed; her room shows no clothes | composed | yes (user, 2026-12-23) |
+| The speaker's name over the line | Unity (`CampusHud`), as the browser | the message window puts `[name]` above the line, as the browser's campus walk does; the game's StoryUIWindow puts the name under the message (`storyLine.ts`) | composed | yes (user, 2026-12-22) |
