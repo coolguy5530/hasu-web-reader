@@ -20,6 +20,22 @@ status in the same change that moves it. **(ask)**: needs the user's go-ahead fi
 | M13 | Scenes in place with the story's own cameras: roaming blends into the scene's shot, no jump to the reader | idea | #420 |
 | M12 | A Unity version, after browser v1 (the browser stays the shared-link version) | started 2026-12-22: walking on stage 38 with the members standing (`campus-unity`, `unity/CampusWalk/`) | #419 |
 
+## Who's on what (2026-12-22)
+
+Started with the user's approval: each agent in a worktree of its own (`.claude/worktrees/<name>`, the branch of the same
+name), Unity agents each with their own copy of the project, Unity runs queued on the Mac's heavy lock
+(`unity/CampusWalk/tools/run_unity.mjs`). Each opens a draft PR against its base; the orchestrating session reviews
+(`/code-review`) and merges, and keeps this table current.
+
+| Workstream | Milestone | Who | Branch (base) | Status |
+| --- | --- | --- | --- | --- |
+| Faces, blink, helper bones and face bones ported to C# | M12 (groundwork for M5, M13) | Claude sub-session | `campus-unity-face` (`campus-unity`) | started |
+| Talking, minimap, members built near you, a character menu | M1 parity, M2 UI | Claude sub-session | `campus-unity-parity` (`campus-unity`) | started |
+| Members' rooms and the wardrobe's costume list | M3 | Claude sub-session | `campus-unity-rooms` (`campus-unity`) | started |
+| Decode the rhythm-game charts | M11 step 1 | Antigravity agent | `rhythm-charts` (`main`) | waiting: started from an Antigravity terminal |
+| Per-character talks (real exchanges per pair), browser and data | M2 data | Antigravity agent | `campus-pair-talks` (`agents/campus-walk`) | waiting: started from an Antigravity terminal |
+| The game's sky shader in Unity (renderer settings) | M12 | Antigravity agent | `campus-unity-sky` (`campus-unity`) | waiting: started from an Antigravity terminal |
+
 ## M1: v1
 
 Done on `agents/campus-walk`: stage 38 under The Buds' house lights, the player from behind with the walk and run
