@@ -36,6 +36,19 @@ name), Unity agents each with their own copy of the project, Unity runs queued o
 | Per-character talks (real exchanges per pair), browser and data | M2 data | Antigravity agent | `campus-pair-talks` (`agents/campus-walk`) | started 2026-12-22 (Antigravity `db5d70ae`) |
 | The game's sky shader in Unity (renderer settings) | M12 | Antigravity agent | `campus-unity-sky` (`campus-unity`) | started 2026-12-22 (Antigravity `78cc8302`) |
 
+## Game-dev skills (2026-12-22)
+
+The user installed 27 skills from gamedev-skills/awesome-gamedev-agent-skills (Apache 2.0, at 2edd54a) for agents to
+use, at user level (`~/.claude/skills/`; not in this repo): the Unity ones (written for Unity 6: we stay on 2022.3.62f2,
+the version that loads the game's bundles), three.js (r187: the site is on r170), and the engine-neutral camera, AI,
+dialogue, visual novel, RPG (quests), save, UI, input, audio, performance and game-docs skills. Where they help:
+M6 `unity-navmesh` + `game-ai`; M5 and the gaits `unity-animation` (we use Playables: the game's clips bake their
+travel); M13 `camera-systems`; M8 `dialogue-systems`, `visual-novel`, `rpg` (quests), `save-systems`; M11
+`audio-design`; the UI work `game-ui-ux`, `input-systems`; phones `performance-optimization`; the browser
+`threejs-*`, `web-game-playtest`. CLAUDE.md wins where they differ: data and behaviour from the game, not tuned by eye
+or authored, and anything composed needs the user's OK. Left out: Godot, Unreal, Roblox and other engines, publishing,
+and create-game-assets (generated art isn't the game's).
+
 ## M1: v1
 
 Done on `agents/campus-walk`: stage 38 under The Buds' house lights, the player from behind with the walk and run
