@@ -68,7 +68,7 @@ namespace HasuCampus
             yield return Spawn(playerCostume, g => me = g);
             if (me == null) { Fail($"{playerCostume} didn't load"); yield break; }
             Player = me.AddComponent<CampusMember>();
-            Player.Init(idle, breathing,
+            Player.Init(playerCostume, idle, breathing,
                 new CampusMember.Stride { clip = walkClip, from = CampusMember.Walk.from, to = CampusMember.Walk.to },
                 runClip ? new CampusMember.Stride { clip = runClip, from = CampusMember.Run.from, to = CampusMember.Run.to } : (CampusMember.Stride?)null,
                 moves: true);
@@ -93,7 +93,7 @@ namespace HasuCampus
             var file = Path.Combine(HasuPaths.CampusData, "npcs.json");
             if (!File.Exists(file)) { Debug.LogWarning($"[campus] no {file}"); yield break; }
             var data = JObject.Parse(File.ReadAllText(file));
-            int me = int.Parse(playerCostume.Substring("3d_costume_1006".Length, 4));
+            int me = CharacterOf(playerCostume);
             foreach (var n in data["npcs"])
             {
                 int cid = (int)n["cid"];
@@ -107,7 +107,7 @@ namespace HasuCampus
                 yield return Spawn(CostumeOf(cid), g => go = g);
                 if (go == null) continue;
                 var m = go.AddComponent<CampusMember>();
-                m.Init(idle, breathing, null, null, moves: false);
+                m.Init(CostumeOf(cid), idle, breathing, null, null, moves: false);
                 m.PlaceAt(OpenSpot(new Vector3(-at[0], at[1], at[2])), -(float)n["yaw"]);
                 go.name = (string)n["name"];
                 Members.Add(m);
@@ -122,6 +122,10 @@ namespace HasuCampus
             var prefab = b == null ? null : b.GetAllAssetNames().Select(n => b.LoadAsset<GameObject>(n)).FirstOrDefault(g => g != null);
             done(prefab == null ? null : Instantiate(prefab));
         }
+
+        /// <summary>The character of a costume, 3d_costume_&lt;series&gt;&lt;cid&gt;&lt;nn&gt; (wardrobe.ts characterOf), or 0 for another name.</summary>
+        public static int CharacterOf(string costume) =>
+            costume.Length >= "3d_costume_".Length + 8 && int.TryParse(costume.Substring("3d_costume_".Length + 4, 4), out var cid) ? cid : 0;
 
         /// <summary>The campus costume of a member: series 1006 (src/campus/npcs.ts campusCostume).</summary>
         public static string CostumeOf(int cid) => $"3d_costume_1006{cid}{(cid == 1021 || cid == 1032 ? "02" : "01")}";
