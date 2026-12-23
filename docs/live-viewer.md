@@ -255,8 +255,10 @@ the formats are in `scripts/mrs_export.py`'s docstring. In short:
   1 − curve(w)). AutoBlink has no timer: **a live costume blinks only on a switch packet**, and the operators blink a
   member by sending the expression she already has again. In fes-20260330, 2528 of the 6766 switch packets repeat the
   previous packet; their gaps are irregular (5th / 50th / 95th percentile 1.5 / 3.9 / 9.8 s). `alst_export.py`'s
-  `write_faces` dropped them as duplicates until 2026-12-22, so the exports in the bucket miss those blinks until they
-  are re-exported (#457). Checked against the archive video: in that live's long MC (1880–2800 s), 57 of 73
+  `write_faces` dropped them as duplicates until 2026-12-22. On 2026-12-23 (#457) the 143 recordings whose exports carry
+  the flag (every Fes×LIVE from fes-20240229 on and the With×MEETS with members: 15 + 128, 76 ALST and 67 MRS) were
+  re-exported from their raw recordings and their `expressions.json` uploaded: each differed from the bucket's only by
+  the repeats (74,426 of their 224,888 switch packets). Checked against the archive video: in that live's long MC (1880–2800 s), 57 of 73
   eye closures measured in the video (iris pixels per frame) sit on a blinkable switch 0.33 ± 0.04 s earlier (the
   archive's picture lead), against 8–16 at wrong leads. Ten of the 57 are repeat packets. Before 2026-12-22 the viewer
   drew the last expression after every switch (weight 0), one switch behind, and blinked on a schedule of its own.
@@ -528,10 +530,12 @@ streams too (below).
     the broadcast shows); 118 sits within 0.1 m of 006, Hyakumansan on the left shelf. 114/115 are wm-20231102's Halloween
     balloons and garland, 079 (`Sc_pp096_Halloween_bloom`) and 078 (`Sc_pp097_Halloween_flag`): the garland is still up
     at 1892 s, so 114, taken away at 1586 s, is the balloons. 114 has no recorded Move, and 079 at its own pose stands
-    among the members' feet where the broadcast has the balloons at the front of the room, so only the garland is
-    drawn. With the user's go-ahead (2026-12-23, #171;
+    among the members' feet where the broadcast has the balloons at the front of the room; at the user's ask
+    (2026-12-23) its root is placed at (−0.05, 0, 2.6), fitted to the broadcast: the balloons projected through the
+    cameraman camera on air at 678 s (one pose for the whole stream) against the frame's orange and purple pixels in its
+    bottom 180 rows, IoU 0.59 against 0 at the prefab's pose (`OLD_CLUB_ROOM_POSES`). With the user's go-ahead (2026-12-23, #171;
     docs/data-not-from-the-dump.md) `mrs_export.py` writes those final ids (`OLD_CLUB_ROOM_PROPS`; the old id is kept
-    as `was`) for a recording that spawns any id above 106, and the venue check then passes them. Still out: 114, 112/113,
+    as `was`) for a recording that spawns any id above 106, and the venue check then passes them. Still out: 112/113,
     wm-20231116's red balloons on the floor in front and the red bunting for Tsuzuri's birthday (077,
     `Sc_pp136_Tsu_birthday`, has both textures, `Sc_pp094_Tsu_bloom` for the balloons, but adds the later HAPPY BIRTHDAY
     letter balloons and keeps the balloons at the back wall, while 112's Move puts them 3 m forward), 129 (in the two
@@ -2514,7 +2518,10 @@ work, and the traps:
   matched the store's files, and the new objects checked to be those files gzipped (`gzip_live_chunks.py`). Likewise a folder that
   changed only in files a thumbnail never reads: on 2026-12-21 fes-20251031's `dmx.json`, `renderers.json` and `screens.json` were
   rewritten to the venue textures' WebP names, and thumbnails draw without the venue (`stage=0`, `setStage(false)`; those three
-  load only once a venue is in, LiveStage.ts), so `live/fes-20251031`'s recorded version was updated. Likewise code that can't change a picture: on 2026-12-21 (#369) `deferredMip0.ts` gained a function only the story reader calls and `gamePropMaterial.ts` an argument the live viewer never passes; four thumbnails re-rendered with them matched the bucket's (0 changed), and the two files' recorded hashes were updated. On 2026-12-22 (the manifest's 2026-12-23, UTC) three r170 → r187 (a new three version is an input) re-rendered all 474: 473 matched the bucket's; `3019104301` crossed the patch threshold (0.41%) on cloth settling half a pixel apart, which main's own re-render already shows below it (a 31-costume sample on main against the branch: 10 byte-identical, the rest at most 31/255 in speckles), so it was recorded stale, then uploaded at the user's word (#440; the old one is in the bucket's `tools/backups/live/costume-thumb-2026-12-22-before-440/`). On 2026-12-22 the switch-packet blinks and fades (`face.ts`, `LiveStage.ts`) left the thumbnails' face as it was: at fes-20251031 900 s Kaho holds slot 0 (next = last, since a switch at 787.9 s) with no blink under either rule; four re-rendered (Kaho, Kozue, Hime, Ceras costumes) matched the bucket's (0 changed), and `face.ts`'s and `LiveStage.ts`'s hashes were updated, with `faceTiming.ts` (the timing rules moved out of `face.ts`) added. A change outside the hashed files that still
+  load only once a venue is in, LiveStage.ts), so `live/fes-20251031`'s recorded version was updated. Likewise code that can't change a picture: on 2026-12-21 (#369) `deferredMip0.ts` gained a function only the story reader calls and `gamePropMaterial.ts` an argument the live viewer never passes; four thumbnails re-rendered with them matched the bucket's (0 changed), and the two files' recorded hashes were updated. On 2026-12-22 (the manifest's 2026-12-23, UTC) three r170 → r187 (a new three version is an input) re-rendered all 474: 473 matched the bucket's; `3019104301` crossed the patch threshold (0.41%) on cloth settling half a pixel apart, which main's own re-render already shows below it (a 31-costume sample on main against the branch: 10 byte-identical, the rest at most 31/255 in speckles), so it was recorded stale, then uploaded at the user's word (#440; the old one is in the bucket's `tools/backups/live/costume-thumb-2026-12-22-before-440/`). On 2026-12-22 the switch-packet blinks and fades (`face.ts`, `LiveStage.ts`) left the thumbnails' face as it was: at fes-20251031 900 s Kaho holds slot 0 (next = last, since a switch at 787.9 s) with no blink under either rule; four re-rendered (Kaho, Kozue, Hime, Ceras costumes) matched the bucket's (0 changed), and `face.ts`'s and `LiveStage.ts`'s hashes were updated, with `faceTiming.ts` (the timing rules moved out of `face.ts`) added. On 2026-12-23 (#457) fes-20251031's re-exported
+  `expressions.json` (repeated switch packets kept) gave `live/fes-20251031` a new version; at 900 s every member's newest
+  packet is still 58 s or more earlier with the same expressions in both files (no blink, no fade), so the recorded
+  version was updated. A change outside the hashed files that still
   reaches the picture (a new shader chunk imported only through a skipped module, say) isn't caught.
 - **Preview** (`src/live/costumePreview.ts`), modelled on Project Sekai's costume screen as its code shows it.
   `ScreenLayerLiveCostumeSelect` and `UIParts3DCharacterViewer` were read from the 7.1.1 client's Il2Cpp dump

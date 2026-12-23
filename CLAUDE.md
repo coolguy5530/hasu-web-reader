@@ -76,7 +76,7 @@ beta since 2026-12-21).
 - **Log follow-ups as GitHub issues too** (since 2026-12-17): anything put off or left over goes in
   `docs/followups.md` (with a date) **and** an issue, its number after the entry's title. Labels: a priority
   (`P1` fix soon, hurts phone users or blocks work; `P2` should do; `P3` nice to have), an area (`story`,
-  `live`, `front-page`, `infra`, `tooling`), `bug` or `enhancement`, and `needs-decision` (the user's call,
+  `live`, `character-viewer`, `front-page`, `infra`, `tooling`), `bug` or `enhancement`, and `needs-decision` (the user's call,
   including bucket writes), `needs-check` (verify first) or `ready` (a fix is tested) where they apply.
   Close the issue when the work merges (`Fixes #N` in the PR) and remove the doc entry. Side quests stay
   out of issues. Issues are public: no secrets, signed URLs or game data in them.

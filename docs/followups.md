@@ -17,13 +17,12 @@ Other sessions have these. Check before starting something that overlaps.
 
 ## Choreo viewer (`live.html`)
 
-- **Re-export `expressions.json` keeping repeated switch packets** (#457) **(ask)** (2026-12-22): the operators blink a member
-  by sending her expression again, and `write_faces` dropped those repeats until the switch-blink PR, so the bucket's 143
-  flagged recordings miss about a third of their blinks (fes-20260330: 2528 of 6766). Re-export faces from the raw
-  ALST / MRS data and upload `expressions.json` (docs/live-viewer.md, "Switch packets").
 - **2023 recordings: where their blinks come from** (#458) (2026-12-22): their expression packets have no switch flag, so
   the viewer never blinks them, but the broadcasts do (fes-20231129 at 388.37 s, no packet near). Look for an undecoded
   blink command in the MRS records.
+- **Pre-video expression packets** (#467) **(ask)** (2026-12-23, from #466's review): `mrs_export.py` plants the last
+  packet before the video at t = 0 with its switch flag (a blink and a fade at the start; 85 entries in 50 recordings),
+  and `write_faces` keeps 13,951 expression entries at t < 0. Fixing them needs another `expressions.json` upload.
 - **Exports and screenshots leave out the cover still** (#400) (2026-12-22, from #399's review): a cover is a DOM image over
   the canvas, so MP4 export, screenshots and Photo Studio save the 3D stage under it (the 13 audio-only streams, and
   since #399 the On air view of any stream with covers). Draw the active cover into the captured frame.
@@ -305,6 +304,9 @@ Other sessions have these. Check before starting something that overlaps.
 
 ## Character viewer (`characters.html`)
 
+- **Re-release** (#464, 2026-12-23): taken off the site again on 2026-12-21 (#388, "still a lot of bugs"), beta-only
+  until the user says go. Testers' bugs against it are sub-issues of #464; it lists the re-release steps (merge
+  `agents/p2-161` and the seated-drape branches #364 / #404 / #438 into `main`, undo #388's gate). **(ask)**
 - **What's left after v1** (#161) (v1 2026-12-16, redone 2026-12-17 in the game's look: one character, outfit, story
   motions with a play bar, expressions with face pictures, story backgrounds, shot / angle / lens, Save PNG with a
   see-through option, Copy link; `docs/live-viewer.md`, "Character viewer"). Several members on stage: phases 1–2
@@ -475,9 +477,8 @@ Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk")
   (`calendar.html`, docs/ui.md "Calendar") starts with a month view, as the user chose; the week and 期 views, the
   story's chapters, events and campaigns, and the home menu's launcher picture for the selected day are put off.
   Which of them and how is the user's call.
-- **The 2023 club-room props left out** (#175) (2026-12-17; narrowed 2026-12-23 when #171 mapped 10, 16, 21, 115, 118
-  and 120 onto final prefabs by their recorded poses): 114, wm-20231102's Halloween balloons (079, but where they stood
-  isn't recorded and 079's own pose is wrong for them), 112/113, wm-20231116's red floor balloons and bunting for
+- **The 2023 club-room props left out** (#175) (2026-12-17; narrowed 2026-12-23 when #171 mapped 10, 16, 21, 114, 115,
+  118 and 120 onto final prefabs, 114 at a position fitted to the broadcast): 112/113, wm-20231116's red floor balloons and bunting for
   Tsuzuri's birthday (077 has their textures but adds the later HAPPY BIRTHDAY letters and keeps the balloons at the
   back), 129 (wm-20240302, -0330; not identified) and 27. The game's own data for those ids would settle them. Ruled
   out: the final liveprops (1–106), the iOS dump and R2606002 iOS catalog (`3d_prop_` up to 106), the MEGA folder's

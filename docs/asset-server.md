@@ -299,6 +299,12 @@ live/
                                                 the front page's phone setlist sheet (export_song_jackets.py, which
                                                 also writes public/data/song_jackets.json; docs/ui.md, "The whole
                                                 width"). Uploaded 2026-12-22 with the user's OK
+  charts/                                       decoded rhythm-game charts (`scripts/decode_charts.py`, `scripts/align_charts.py`;
+                                                uploaded 2026-12-22, 619 gzipped JSON files, 66.9 MiB raw / 7.7 MiB stored):
+                                                `index.json` (154 songs + system preview), `alignments.json` (all 74 chart-matched
+                                                Fes×LIVE performances across 20 concerts aligned to `audio.m4a`; re-uploaded 2026-12-23 with the
+                                                splices to 20 ms, the user's OK), and
+                                                `rhythmgame_chart_<musicId>_<01..04>.json` (616 song charts + `system_preview`)
   effect_forms.json
 ```
 
