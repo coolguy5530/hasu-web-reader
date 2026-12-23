@@ -496,18 +496,14 @@ Other sessions have these. Check before starting something that overlaps.
   kept for reference), `vr-spike`, `wm-megumi-airi`, `hime-renders` (WIP render tools), `fes-subs` (above)
   and `pjsk-cast-swap-port` (the Project SEKAI story videos, below; its commits carry the old identity,
   so a port rewrites them). `live-export` was deleted on 2026-12-14: `src/live/videoExport.ts` replaced it.
-- **Retire the old project's hasu stack** (#158): the site moved to project `hasu-archive` on 2026-12-15 and every
-  folder was copied (`docs/asset-server.md`). The share leftovers, `hasu-archive-mover`, and the old bucket's
-  `archive/` and `dump/` (557 GB) were deleted that day.
-  The old signer and admin were deleted on 2026-12-16. Still in `future-name-201021`, to delete on or after
-  2026-12-23 (the last link the old signer handed out expires then): the `hasu-web-reader-assets` / `-docs` buckets, the `hasu-asset-signer` /
-  `hasu-admin` service accounts, their two secrets, `hasu_live_opens`, the signer-5xx alert, the dashboard and the
-  old "Hasu Admin" OAuth client (console only). Leave the old project's budget and its non-hasu services alone.
+- **Delete the old "Hasu Admin" OAuth client** (#158) (2026-12-23, the user, console only): Google Auth Platform >
+  Clients in `future-name-201021`. The rest of the old project's hasu stack was deleted on 2026-12-23
+  (`docs/asset-server.md`, "The old project").
 - **Cloud CDN, after cutover (ask)** (2026-12-18): live since 01:15 UTC (`docs/asset-server.md`, "Cloud CDN"). Report
   the first 24 h (byte/request hit ratio, fill bytes, egress vs the $275.86 of Dec 8–16, 403s, signer 5xx), keeping
   in mind that day 1 starts cold and every returning viewer re-downloads once; judge the hit ratio on days 2–7. A week after a stable
   cutover, propose (don't do): removing the GCS signing path (unversioned requests still use it), tuning the $50 budget
-  and the 500 GiB/day alert. The old project's bucket copy is the separate item above.
+  and the 500 GiB/day alert.
 - **Beta for testers, then a wide release** (#206) (2026-12-17): decided and built, `docs/beta.md`: a standing `beta`
   branch served by `hasu-beta`, testers on the admin's Testers tab, an in-app feedback button into the admin's
   Feedback tab; a feature reaches `main` when the user says go and no blocker is open. Deployed 2026-12-17 behind
