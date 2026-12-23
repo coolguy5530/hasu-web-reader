@@ -313,8 +313,6 @@ Other sessions have these. Check before starting something that overlaps.
   of what the live's stage costs on a phone; a venue export with the game's ASTC textures (as the costumes have) would
   cut it. Props inferred for story motions from the scripts were removed on 2026-12-18 (the user's decision: only
   props the game's data names directly).
-- **With×MEETS rooms through LiveVenue** (#386, 2026-12-21, from PR #172's review): `room.ts` `loadRoom` copies
-  LiveVenue.prepareVenue's material rules; load rooms through `makeVenue` with the still parts, as concert stages do.
 - **One outfit's GLB shared by members wearing it** (#387, 2026-12-21, from PR #172's review): models are cached per
   member, so two in the same outfit hold two copies of its textures.
 - **More 3D sets for the character viewer** (#161, after the With×MEETS rooms, 2026-12-18): the story's sets are in
