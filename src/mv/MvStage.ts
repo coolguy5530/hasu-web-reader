@@ -25,7 +25,7 @@ import { clonePerformer, loadHasuPerformer, type HasuPerformer, performerPreview
 import { FaceDriver } from "./faceTransfer";
 import { applyMvCamera, CameraAdjustment } from "./mvCamera";
 import { loadMvEnvironment, setToonLightDirection, stageLight, type MvEnvironment } from "./stage/MvEnvironment";
-import { loadMvEffects, type MvEffects } from "./stage/MvEffects";
+import { loadMvEffects, type MvEffects, type PastBindings } from "./stage/MvEffects";
 import { loadMvPost, type MvPost } from "./stage/MvPost";
 import { MvItems, type BonePair, type Contact, type ItemInfo } from "./stage/MusicItems";
 import type { CasterSet } from "./stage/planarReflection";
@@ -151,6 +151,11 @@ const PJSK_NODE: Record<string, [string, [number, number, number, number]]> = ((
   return out;
 })();
 const _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _v = new THREE.Vector3();
+/** the dancer anchors' past poses (anchorAt): her body sampled this often a second, interpolated between */
+const ANCHOR_HZ = 30;
+const _pa = new THREE.Vector3(), _pb = new THREE.Vector3(), _sa = new THREE.Vector3(), _sb = new THREE.Vector3();
+const _qa = new THREE.Quaternion(), _qb = new THREE.Quaternion();
+const _anchor = new THREE.Object3D();
 const _m4 = new THREE.Matrix4(), _scale = new THREE.Vector3();
 
 export class MvStage implements PreviewSource {
@@ -615,12 +620,8 @@ export class MvStage implements PreviewSource {
   private effectParent(binding: string, name: string): THREE.Object3D | null {
     // the SubCamera rig's nodes (subCam, its Camera at the identity under it): the posed sub camera, where there is one
     if (binding.startsWith("SubCamera")) return this.sub && this.subPosed ? this.sub.camera : null;
-    const ch = /^Character(\d+)(_insert)?$/.exec(binding);
-    if (ch) {
-      const key = trackKey(Number(ch[1]), !!ch[2]);
-      const model = this.states.findIndex((st) => st.key === key);
-      return this.dancerAnchor(model >= 0 ? model : this.bindings ? this.bindings.defaultKey.indexOf(key) : Number(ch[1]), name);
-    }
+    const position = this.characterPosition(binding);
+    if (position !== null) return this.dancerAnchor(position, name);
     const env = this.env;
     if (!env) return null;
     const key = `${binding}|${name}`;
@@ -640,6 +641,10 @@ export class MvStage implements PreviewSource {
   }
 
   private anchors = new Map<string, THREE.Object3D>();
+  /** each dancer anchor's past world matrices (anchorAt), per step of 1 / ANCHOR_HZ s, for the rig they were taken on */
+  private anchorHistory = new Map<string, { rig: unknown; name: string; samples: Map<number, THREE.Matrix4 | null> }>();
+  /** what anchorAt and the other past bindings hand back (matrixWorld = matrix: no parent, not recomposed) */
+  private pastAnchor = Object.assign(new THREE.Object3D(), { matrixAutoUpdate: false });
 
   private dancerAnchor(position: number, name: string): THREE.Object3D | null {
     const s = this.slots.find((x) => x.position === position);
@@ -647,17 +652,41 @@ export class MvStage implements PreviewSource {
     // hidden by the viewer: no effects on her; hidden by the MV (meshOff) her effects play on, as the game's
     // CharacterMeshOff turns off only her renderers
     if (!s || !p || !rig || this.viewerHidden(s)) return null;
-    if (!name) return p.model;
+    const frame = this.anchorFrame(s, name);
+    if (frame !== undefined) return frame;
+    const key = `${position}|${name}`;
+    let a = this.anchors.get(key);
+    if (!a) this.anchors.set(key, (a = new THREE.Object3D()));
+    if (!this.anchorPose(s, name, a)) return null;
+    a.updateMatrixWorld(true);
+    return a;
+  }
+
+  /** Her model ("") or a formation frame (Position, PositionOffset) for an anchor name (null: none yet), else undefined. */
+  private anchorFrame(s: Slot, name: string): THREE.Object3D | null | undefined {
+    if (!name) return s.performer!.model;
     if (name === "Position" || name === "PositionOffset") return s.frames ? (name === "Position" ? s.frames.position : s.frames.offset) : null;
+    return undefined;
+  }
+
+  /** The model position playing a Character<n>(_insert) track now (bindings.ts), or null for another binding. */
+  private characterPosition(binding: string): number | null {
+    const ch = /^Character(\d+)(_insert)?$/.exec(binding);
+    if (!ch) return null;
+    const key = trackKey(Number(ch[1]), !!ch[2]);
+    const model = this.states.findIndex((st) => st.key === key);
+    return model >= 0 ? model : this.bindings ? this.bindings.defaultKey.indexOf(key) : Number(ch[1]);
+  }
+
+  /** A PJSK body node's place on her as she's posed now (dancerAnchor), into `a`; false where there's no such bone. */
+  private anchorPose(s: Slot, name: string, a: THREE.Object3D): boolean {
+    const p = s.performer!, rig = s.rig!;
     const node = name.split("/").reverse().map((n) => PJSK_NODE[n]).find(Boolean);
     const bone = name.split("/").map((n) => PJSK_NODE[n]?.[0]).find(Boolean);
     const i = bone ? rig.solver.av.bones[bone] : undefined;
     const target = i !== undefined ? rig.nodes[i] : null;
     const rest = bone ? s.restQ?.get(bone) : undefined;
-    if (!target || !rest) return null;
-    const key = `${position}|${name}`;
-    let a = this.anchors.get(key);
-    if (!a) this.anchors.set(key, (a = new THREE.Object3D()));
+    if (!target || !rest) return false;
     // world = model · (bone now in her model · her rest⁻¹) · PJSK rest; at the bone's position
     p.model.updateWorldMatrix(true, false);
     target.updateWorldMatrix(true, false);
@@ -666,9 +695,88 @@ export class MvStage implements PreviewSource {
     a.quaternion.copy(modelQ).multiply(boneQ).multiply(rest.clone().invert()).multiply(_q.fromArray(node![1]));
     target.getWorldPosition(a.position);
     a.scale.setScalar(s.effectScale ?? 1);
-    a.updateMatrixWorld(true);
-    return a;
+    return true;
   }
+
+  /**
+   * A dancer anchor's world matrix at song time t (an earlier one: her world-space effects' particles stay where they
+   * were born), as `dancerAnchor` would have given it then: her body posed at ANCHOR_HZ steps (poseBody), kept per
+   * anchor, interpolated; her pose now put back after. Null where she isn't posed then (the caller takes now's).
+   */
+  private anchorAt(position: number, name: string, t: number): THREE.Object3D | null {
+    const s = this.slots.find((x) => x.position === position);
+    if (!s?.performer || !s.rig || this.viewerHidden(s)) return null;
+    const key = `${position}|${name}`;
+    let h = this.anchorHistory.get(key);
+    if (!h || h.rig !== s.rig) this.anchorHistory.set(key, (h = { rig: s.rig, name, samples: new Map() }));
+    const f = t * ANCHOR_HZ, k0 = Math.floor(f);
+    if (!h.samples.has(k0) || !h.samples.has(k0 + 1)) this.fillAnchors(s, k0, Math.max(k0 + 1, Math.ceil(this.time * ANCHOR_HZ)));
+    const a = h.samples.get(k0), b = h.samples.get(k0 + 1);
+    if (!a || !b) return null;
+    const w = f - k0;
+    a.decompose(_pa, _qa, _sa);
+    b.decompose(_pb, _qb, _sb);
+    const o = this.pastAnchor;
+    o.matrix.compose(_pa.lerp(_pb, w), _qa.slerp(_qb, w), _sa.lerp(_sb, w));
+    return o;
+  }
+
+  /**
+   * Her anchors' samples from step `from` to `to` (ANCHOR_HZ), those still missing. What posing her at those times
+   * touches (her bones, her model's and formation frames' places, the bindings table stateOf keeps) is put back exactly
+   * after, so the frame drawn is the one pose() and afterPose() made (the face's gaze on her eyes included).
+   */
+  private fillAnchors(s: Slot, from: number, to: number) {
+    const prefix = `${s.position}|`;
+    const mine = [...this.anchorHistory.entries()].filter(([k, h]) => k.startsWith(prefix) && h.rig === s.rig).map(([, h]) => h);
+    if (!mine.length) return;
+    const p = s.performer!, rig = s.rig!;
+    const saved = { states: this.states, at: this.statesAt, model: p.model.position.clone(), bones: rig.nodes.map((n) => n && [n.position.clone(), n.quaternion.clone()] as const),
+      frames: s.frames ? [s.frames.position, s.frames.offset].map((f) => [f.position.clone(), f.quaternion.clone()] as const) : null };
+    let touched = false;
+    for (let k = from; k <= to; k++) {
+      if (mine.every((h) => h.samples.has(k))) continue;
+      this.posePending = false;
+      const ok = !!this.poseBody(s, k / ANCHOR_HZ);
+      touched = true;
+      // (her clip not loaded yet: left to sample again later, not cached as nothing)
+      if (!ok && this.posePending) continue;
+      for (const h of mine) {
+        if (h.samples.has(k)) continue;
+        if (!ok) {
+          h.samples.set(k, null);
+          continue;
+        }
+        const m = new THREE.Matrix4();
+        const fr = this.anchorFrame(s, h.name);
+        let found = !!fr;
+        if (fr) {
+          fr.updateWorldMatrix(true, false);
+          m.copy(fr.matrixWorld);
+        } else if (fr === undefined && (found = this.anchorPose(s, h.name, _anchor))) m.compose(_anchor.position, _anchor.quaternion, _anchor.scale);
+        h.samples.set(k, found ? m : null);
+      }
+    }
+    for (const h of mine) {
+      // (kept to the last 30 s and the next second)
+      if (h.samples.size > 2000) for (const k of h.samples.keys()) if (k < from - 30 * ANCHOR_HZ || k > to + ANCHOR_HZ) h.samples.delete(k);
+    }
+    if (!touched) return;
+    this.states = saved.states;
+    this.statesAt = saved.at;
+    p.model.position.copy(saved.model);
+    rig.nodes.forEach((n, i) => {
+      const b = saved.bones[i];
+      if (n && b) (n.position.copy(b[0]), n.quaternion.copy(b[1]));
+    });
+    if (s.frames && saved.frames) {
+      [s.frames.position, s.frames.offset].forEach((f, i) => (f.position.copy(saved.frames![i][0]), f.quaternion.copy(saved.frames![i][1]), f.updateMatrixWorld(true)));
+    }
+    p.model.updateMatrixWorld(true);
+  }
+
+  /** set by poseBody: her motion clip at that time isn't loaded yet */
+  private posePending = false;
 
   setShowStage(on: boolean) {
     this.showStage = on;
@@ -905,7 +1013,9 @@ export class MvStage implements PreviewSource {
     this.subPosed = subPosed;
     if (this.effects) {
       this.effects.root.visible = !!env && this.showEffects;
-      if (env && this.showEffects) this.effects.update(t, this.camera, (binding, name) => this.effectParent(binding, name));
+      // (dev only: `?noPastBindings` plays world-space particles with their binding as now, to compare)
+      const past = import.meta.env.DEV && new URLSearchParams(location.search).has("noPastBindings") ? undefined : this.past;
+      if (env && this.showEffects) this.effects.update(t, this.camera, (binding, name) => this.effectParent(binding, name), past);
     }
     if (env && subPosed && env.wantsSubFeed) {
       env.cameraPass(true);
@@ -1106,8 +1216,7 @@ export class MvStage implements PreviewSource {
    * The sub camera at t (before the effects: those on its rig follow it), false where it isn't drawn: no clip, or its
    * clip's `off` runs (the feed then holds its last frame).
    */
-  private poseSubCamera(t: number): boolean {
-    const { camera } = this.sub!;
+  private poseSubCamera(t: number, camera = this.sub!.camera, follow = true): boolean {
     const track = this.meta!.camera.subTrack!;
     const entry = activeClip(track, t);
     const info = entry && this.meta!.camera.clips[entry.clip];
@@ -1131,9 +1240,48 @@ export class MvStage implements PreviewSource {
     }
     camera.position.y += this.rigOffset("sub", t);
     camera.updateMatrixWorld();
-    this.env?.followSubCamera(camera);
+    if (follow) this.env?.followSubCamera(camera);
     return true;
   }
+
+  /**
+   * The bindings at an earlier song time, for the effects' world-space particles (MvEffects' PastBindings): the MV
+   * camera from its clip (none under the free camera, whose past isn't kept), the sub camera from its clip, a stage
+   * node from the stage's tracks, a dancer's anchor from her body posed then (anchorAt).
+   */
+  private past: PastBindings = {
+    camera: (t) => {
+      if (this.cameraMode !== "mv" || this.externalCamera || !this.meta) return null;
+      const cam = (this.pastCamera ??= this.camera.clone());
+      cam.aspect = this.camera.aspect;
+      const track = this.cameraTrack(t);
+      if (applyMvCamera(cam, track, this.cameras, t) === null) return null;
+      cam.position.y += this.rigOffset(track === this.meta.camera.track ? "main" : "sub", t);
+      cam.updateMatrixWorld();
+      return cam;
+    },
+    resolve: (binding, name, t) => {
+      if (binding.startsWith("SubCamera")) {
+        if (!this.sub) return null;
+        const cam = (this.pastSubCamera ??= this.sub.camera.clone());
+        return this.poseSubCamera(t, cam, false) ? cam : null;
+      }
+      // (the model playing the track now: one a track was handed to since is taken as hers then too)
+      const position = this.characterPosition(binding);
+      if (position !== null) return this.anchorAt(position, name, t);
+      const node = this.effectParent(binding, name);
+      if (!node || !this.env) return null;
+      this.env.nodeWorldAt(node, t, this.pastAnchor.matrix);
+      return this.pastAnchor;
+    },
+    moves: (binding, name) => {
+      if (binding === "MainCamera" || binding.startsWith("SubCamera") || this.characterPosition(binding) !== null) return true;
+      const node = this.effectParent(binding, name);
+      return !!node && !!this.env?.nodeMoves(node);
+    },
+  };
+  private pastCamera: THREE.PerspectiveCamera | null = null;
+  private pastSubCamera: THREE.PerspectiveCamera | null = null;
 
   /** The sub camera's frame for the monitors that show it (posed by poseSubCamera). */
   private renderSubFeed(t: number) {
@@ -1211,13 +1359,38 @@ export class MvStage implements PreviewSource {
    * dance to play now or the MV doesn't draw her (her helper bones and cloth then wait).
    */
   private pose(s: Slot, t: number): boolean {
+    const body = this.poseBody(s, t);
+    if (!body) return false;
+    const { tracks, muscles: m, formation } = body;
+    if (s.reference && !this.viewerHidden(s)) {
+      // the reference: the same muscles and formation, its own humanScale (her character's at her height)
+      const { bodyPos, offR, formP, formR, offP, rootQ } = formation;
+      const ref = s.reference.rig, s_r = ref.solver.av.scale;
+      const innerR = qrot(offR, [bodyPos[0] * s_r, bodyPos[1] * s_r, bodyPos[2] * s_r]);
+      const midR = qrot(formR, [offP[0] + innerR[0], offP[1] + innerR[1], offP[2] + innerR[2]]);
+      applyHumanoidPose(ref, ref.solver.solve(m, [formP[0] + midR[0], formP[1] + midR[1], formP[2] + midR[2]], rootQ));
+      s.reference.root.updateMatrixWorld(true);
+    }
+    const fe = tracks.face ? activeClip(tracks.face.clips, t) : null;
+    const fc = fe ? this.faces.get(fe.clip) ?? null : null;
+    s.face?.update(fc, fe && fc ? clipTimeOf(fe, (fc.frames - 1) / fc.fps, t) : 0, t);
+    return true;
+  }
+
+  /**
+   * Her body at song time t (the humanoid solve, her model's and formation frames' places), nothing else: pose()'s
+   * first half, and the past poses her effects' world-space particles were born at (anchorAt). Null where she isn't
+   * posed then.
+   */
+  private poseBody(s: Slot, t: number) {
     const p = s.performer, rig = s.rig;
     const st = this.stateOf(s, t);
     const tracks = st.visible && st.key !== null ? this.keyTracks.get(st.key) : undefined;
-    if (!p || !rig || !tracks?.motion) return false;
+    if (!p || !rig || !tracks?.motion) return null;
     const entry = activeClip(tracks.motion.clips, t);
     const clip = entry ? this.motions.get(entry.clip) : undefined;
-    if (!entry || !clip) return false;
+    if (entry && !clip) this.posePending = true;
+    if (!entry || !clip) return null;
     const ct = clipTimeOf(entry, (clip.frames - 1) / clip.fps, t);
     const { i, j, w } = sampleSpan(clip.frames, ct, clip.fps);
     for (let k = 0; k < 95; k++) {
@@ -1257,18 +1430,7 @@ export class MvStage implements PreviewSource {
     O.updateMatrixWorld(true);
     const pose = rig.solver.solve(_m, rootT, rootQ);
     applyHumanoidPose(rig, pose);
-    if (s.reference && !this.viewerHidden(s)) {
-      // the reference: the same muscles and formation, its own humanScale (her character's at her height)
-      const ref = s.reference.rig, s_r = ref.solver.av.scale;
-      const innerR = qrot(offR, [bodyPos[0] * s_r, bodyPos[1] * s_r, bodyPos[2] * s_r]);
-      const midR = qrot(formR, [offP[0] + innerR[0], offP[1] + innerR[1], offP[2] + innerR[2]]);
-      applyHumanoidPose(ref, ref.solver.solve(_m, [formP[0] + midR[0], formP[1] + midR[1], formP[2] + midR[2]], rootQ));
-      s.reference.root.updateMatrixWorld(true);
-    }
-    const fe = tracks.face ? activeClip(tracks.face.clips, t) : null;
-    const fc = fe ? this.faces.get(fe.clip) ?? null : null;
-    s.face?.update(fc, fe && fc ? clipTimeOf(fe, (fc.frames - 1) / fc.fps, t) : 0, t);
-    return true;
+    return { tracks, muscles: _m, formation: { bodyPos, offR, formP, formR, offP, rootQ } };
   }
 
   /** PreviewSource: the renderer for the costume picker's preview, drawing into `container` until release(). */

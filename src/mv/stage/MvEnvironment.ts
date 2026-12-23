@@ -754,6 +754,13 @@ export interface MvEnvironment {
   decoration: THREE.Object3D | null;
   /** The nodes that copy the sub camera's pose (CopyTransform of subCam), once it's posed for the frame (after update). */
   followSubCamera(camera: THREE.Camera): void;
+  /**
+   * A node's world matrix at song time t from the stage's transform tracks alone (no scene change): where an effect on it
+   * was at a past time (MvEffects' world-space particles). CopyTransform and LookAt aren't in it.
+   */
+  nodeWorldAt(node: THREE.Object3D, t: number, out: THREE.Matrix4): THREE.Matrix4;
+  /** whether a stage transform track moves the node or one above it (nodeWorldAt then differs from now's) */
+  nodeMoves(node: THREE.Object3D): boolean;
   /** Put the sub camera's frame (a render target's texture, `aspect` its width / height) on those monitors. */
   setSubFeed(texture: THREE.Texture | null, aspect?: number): void;
   /** whether a monitor shows the sub camera now and is on screen (ask after update): only then is the feed drawn */
@@ -1253,6 +1260,12 @@ export async function loadMvEnvironment(base: string, signal?: AbortSignal): Pro
   const plans = groupTracks(data.tracks)
     .map((g) => ({ g, state: states.get(String(g[0].target)), kind: KIND[g[0].property] }))
     .filter((p): p is { g: Track[]; state: NodeState; kind: (typeof KIND)[string] } => !!p.state && !!p.kind);
+  // (nodeWorldAt: each node's state and its transform plans)
+  const stateOf = new Map([...states.values()].map((st) => [st.node, st]));
+  const plansOf = new Map<NodeState, typeof plans>();
+  for (const pl of plans) if (pl.kind === "position" || pl.kind === "quaternion" || pl.kind === "scale") plansOf.set(pl.state, [...(plansOf.get(pl.state) ?? []), pl]);
+  const atP = [0, 0, 0], atQ = [0, 0, 0, 1], atS = [1, 1, 1];
+  const atM = new THREE.Matrix4(), atV = new THREE.Vector3(), atV2 = new THREE.Vector3(), atQt = new THREE.Quaternion();
   const lightPlans = groupTracks(data.lightTracks).filter((g) => g[0].target === "DirectionalLight" && g[0].property === "quaternion");
   // the stage shaders' global light (Sekai.SekaiAmbientLight on AmbientLight; GlobalSettings' all-light intensity)
   const AMBIENT: Record<string, (v: number) => void> = {
@@ -1516,6 +1529,38 @@ export async function loadMvEnvironment(base: string, signal?: AbortSignal): Pro
     items: data.items ?? null,
     cameraAdjustment: data.cameraAdjustment ?? [],
     root,
+    nodeMoves(node) {
+      for (let n: THREE.Object3D | null = node; n; n = n.parent) {
+        const st = stateOf.get(n);
+        if (st && plansOf.has(st)) return true;
+      }
+      return false;
+    },
+    nodeWorldAt(node, t, out) {
+      const chain: THREE.Object3D[] = [];
+      for (let n: THREE.Object3D | null = node; n; n = n.parent) chain.unshift(n);
+      out.identity();
+      for (const n of chain) {
+        const st = stateOf.get(n);
+        if (!st) {
+          n.updateMatrix();
+          out.multiply(n.matrix);
+          continue;
+        }
+        st.rest.p.toArray(atP);
+        st.rest.q.toArray(atQ);
+        st.rest.s.toArray(atS);
+        for (const { g, kind } of plansOf.get(st) ?? []) {
+          const r = sampleGroup(g, t);
+          if (!r) continue;
+          const v = kind === "position" ? atP : kind === "quaternion" ? atQ : atS;
+          const b = blend(v.slice() as Value, r.value, r.weight, kind === "quaternion") as number[];
+          for (let k = 0; k < v.length; k++) v[k] = b[k];
+        }
+        out.multiply(atM.compose(atV.fromArray(atP), atQt.fromArray(atQ), atV2.fromArray(atS)));
+      }
+      return out;
+    },
     followSubCamera(camera: THREE.Camera) {
       const subs = copiesNow.filter((c) => c.target === "subCam");
       if (!subs.length) return;
