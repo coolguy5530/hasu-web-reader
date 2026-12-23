@@ -315,8 +315,6 @@ Other sessions have these. Check before starting something that overlaps.
   props the game's data names directly).
 - **With×MEETS rooms through LiveVenue** (#386, 2026-12-21, from PR #172's review): `room.ts` `loadRoom` copies
   LiveVenue.prepareVenue's material rules; load rooms through `makeVenue` with the still parts, as concert stages do.
-- **One outfit's GLB shared by members wearing it** (#387, 2026-12-21, from PR #172's review): models are cached per
-  member, so two in the same outfit hold two copies of its textures.
 - **More 3D sets for the character viewer** (#161, after the With×MEETS rooms, 2026-12-18): the story's sets are in
   (77, 2026-12-20, `docs/live-viewer.md` "Rooms"), 152 since 2026-12-21 (with the open-floor search, seen from 270°);
   9 are left out for want of a room round her or for being pieces (222, 295, 123, retried 2026-12-21; 156, 117, 118,

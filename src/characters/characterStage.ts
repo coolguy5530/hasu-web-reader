@@ -210,9 +210,10 @@ const DRAG_MIN_ANGLE = 30;
 
 /**
  * One member on the stage: her costume models (the last few worn, built for her alone: a model is in one place at a
- * time), what drives her (a story motion or a performance) and the hand-over state between performances, the stand
- * she's placed on, her contact shadow, her expression and blink, and her own motion clock. The stage's play/pause,
- * speed, camera, background and controls are shared; the ring, lift handle and floor grid go with the selected member.
+ * time, though one in the same outfit as another member's shares its GLB's geometry and textures: CostumeKit `share`),
+ * what drives her (a story motion or a performance) and the hand-over state between performances, the stand she's
+ * placed on, her contact shadow, her expression and blink, and her own motion clock. The stage's play/pause, speed,
+ * camera, background and controls are shared; the ring, lift handle and floor grid go with the selected member.
  */
 /** Member ids, never reused, not even by a stage made again (a page's hot reload keeps its own list of them). */
 let actorCount = 0;
@@ -444,6 +445,9 @@ export class CharacterStage {
       // the members' costumes (and their grafted heads) get their textures' top level first
       worn: () => new Set(this.actors.flatMap((a) => (a.current ? this.kit.scenesOf(a.current.model) : []))),
       onTopMip: () => (this.dirty = true),
+      // members in the same outfit draw from one copy of its GLB's geometry and textures, each with her own skeleton,
+      // materials and cloth (#387)
+      share: true,
     });
     // the browser can take the 3D view away (the GPU out of memory, or its process gone): the page says so, the
     // stage stops drawing (#320: "the whole page goes blank until you reload")
