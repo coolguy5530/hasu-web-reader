@@ -4,8 +4,8 @@ The [Hasunosora Archive](https://github.com/coolguy5530/hasu-web-reader)'s campu
 campus. This repo holds its plans (`docs/campus-roadmap.md`: the milestones, who's on what, the decisions), its data
 (`data/campus/`: the members you meet and their story lines, made by `tools/make_campus_npcs.py` from the story) and
 the Unity version (the Unity project is this folder). The browser version is part of the site, in hasu-web-reader
-(`src/campus/`, its `docs/campus.md`); it loads a copy of `data/campus/` (`tools/make_campus_npcs.py --site`, then a
-PR there). The issues and the milestone "Campus walk" are here.
+(`src/campus/`, its `docs/campus.md`); it loads a copy of `data/campus/`, which a session in hasu-web-reader copies over
+(`tools/make_campus_npcs.py --site`, then a PR there). The issues and the milestone "Campus walk" are here.
 
 ## The data
 
@@ -14,7 +14,9 @@ PR there). The issues and the milestone "Campus walk" are here.
 reads the story's compiled scenarios, its index and the story sets from a hasu-web-reader checkout (`HASU_WEB_READER`,
 default the main checkout, which can lag: use a worktree off origin/main) and the asset store from the main checkout, and writes `data/campus/npcs.json` (each member's own lines
 where she stands) and `npcs-<cid>.json` (real exchanges between you and her, for each of The Buds' eight as the
-player: school scenes only, her own spot's places first). Moved here from hasu-web-reader on 2026-12-22.
+player: school scenes only, her own spot's places first). `--site` also copies them into that worktree's
+`public/data/campus/` for the browser version: run it from a session in hasu-web-reader, not from here. Moved here
+from hasu-web-reader on 2026-12-22.
 
 # The Unity version
 

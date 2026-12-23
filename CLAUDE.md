@@ -22,8 +22,9 @@ Here:
   its dump, its heavy lock, the browser viewers), don't fix it or change it from this session, not even in a worktree.
   Stop and tell the user what's broken, with the evidence, so they can start a session in hasu-web-reader. Work around
   it here only with the user's OK. Reading hasu-web-reader (its dump, its code, its docs) is fine.
-- `data/campus/` comes from `tools/make_campus_npcs.py`; regenerate it rather than editing it, and copy it to the site
-  (`--site`, then a hasu-web-reader PR) when the browser version should get it.
+- `data/campus/` comes from `tools/make_campus_npcs.py`; regenerate it rather than editing it. Don't run `--site` from
+  here: when the browser version should get the new data, tell the user, and a session in hasu-web-reader copies it
+  over (`--site` into its worktree, then a PR there).
 - When a change is done: a PR here, one `/code-review`, the play-mode tests pass, then squash-merge; keep the branch.
   A change that is only docs is committed and pushed straight to main, with no branch or PR.
 - Unity 2022.3.62f2 only (the version that loads the game's bundles); the user's game-dev skills are written for Unity 6.
