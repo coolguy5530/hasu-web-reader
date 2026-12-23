@@ -4,6 +4,7 @@ import { assetUrl } from "../remoteAssets";
 import { CAST_NAMES_EN, MEMBER_COLORS, MEMBER_NAMES_EN } from "../live/memberColors";
 import { MemberBadge } from "../components/MemberBadge";
 import { REDUCED_MOTION } from "./visibility";
+import { CAROUSEL_ARROW, scrollCarouselTo, useCarouselPaging } from "../components/scrollCarousel";
 import { fmtClock, jstDate, liveLink } from "../live/format";
 import type { LiveIndexEntry } from "../live/LiveBrowser";
 
@@ -351,7 +352,9 @@ export function ClipStage({ clips, lives, preview, fallback, extras = false, onL
   const held = preview ? clips.find((c) => c.live === preview) : undefined;
   // a concert without a clip, pointed at: its picture and setlist
   const still = preview && !held ? lives[preview] : undefined;
-  const clip = held ?? clips[index % Math.max(1, clips.length)];
+  // the montage's moment (its index into the clips)
+  const at = index % Math.max(1, clips.length);
+  const clip = held ?? clips[at];
   const shown = still?.id ?? clip?.live ?? null;
   const report = useRef(onLive);
   report.current = onLive;
@@ -398,11 +401,38 @@ export function ClipStage({ clips, lives, preview, fallback, extras = false, onL
   };
   const pick = (i: number) => {
     setAnnounce(true);
-    const at = index % Math.max(1, clips.length);
     if (i === at) return;
     snapshot(i > at ? 1 : -1);
     setIndex(i);
   };
+  // the moments' row: five to a view, paged by its arrows (a mouse can't swipe; their ends measured again as the column
+  // resizes); the moment on stage (the montage's, or one held from the list) scrolled into view when it's outside it,
+  // and when the row appears, but not while the pointer or keyboard focus is in the row
+  const strip = useCarouselPaging<HTMLOListElement>();
+  useLayoutEffect(() => {
+    const row = strip.row.current;
+    if (!row) return;
+    strip.measure();
+    const ro = new ResizeObserver(strip.measure);
+    ro.observe(row);
+    return () => ro.disconnect();
+  }, [strip.measure, extras, clips.length]); // eslint-disable-line react-hooks/exhaustive-deps
+  const onStage = clip && !still ? clips.indexOf(clip) : -1;
+  const shownOnce = useRef(false);
+  useEffect(() => {
+    const row = strip.row.current;
+    const item = onStage >= 0 ? (row?.children[onStage] as HTMLElement | undefined) : undefined;
+    if (!row || !item) {
+      shownOnce.current = false;
+      return;
+    }
+    if (pointerIn || focusIn) return;
+    const r = row.getBoundingClientRect();
+    const b = item.getBoundingClientRect();
+    // smooth for a move, at once when the row first shows
+    if (b.left < r.left - 1 || b.right > r.right + 1) scrollCarouselTo(row, item, "start", shownOnce.current);
+    shownOnce.current = true;
+  }, [onStage, extras]); // eslint-disable-line react-hooks/exhaustive-deps
   useLayoutEffect(() => {
     const d = slideDir.current;
     slideDir.current = 0;
@@ -493,7 +523,7 @@ export function ClipStage({ clips, lives, preview, fallback, extras = false, onL
                 <ChevronLeft size={20} />
               </button>
               <span className="w-10 text-center text-xs tabular-nums" aria-live={announce ? "polite" : "off"}>
-                {(index % clips.length) + 1} / {clips.length}
+                {at + 1} / {clips.length}
               </span>
               <button type="button" onClick={() => step(1)} aria-label="Next moment" className="flex h-11 w-11 items-center justify-center rounded-md hover:text-fg">
                 <ChevronRight size={20} />
@@ -517,24 +547,55 @@ export function ClipStage({ clips, lives, preview, fallback, extras = false, onL
             onBlur={(e) => !e.currentTarget.contains(e.relatedTarget as Node | null) && setFocusIn(false)}
           >
             {clips.length > 1 && (
-              <ol aria-label="Moments" className="mt-4 grid grid-cols-8 gap-2">
-                {clips.map((c, i) => {
-                  const on = !still && c.id === clip!.id;
-                  return (
-                    <li key={c.id}>
-                      <button
-                        type="button"
-                        onClick={() => pick(i)}
-                        aria-label={c.song ? `${c.song.ja}, ${c.name}` : c.name}
-                        aria-current={on ? "true" : undefined}
-                        className={`block w-full overflow-hidden rounded-md outline-offset-2 transition hover:brightness-110 focus-visible:outline focus-visible:outline-2 focus-visible:outline-action ${on ? "outline outline-2 outline-action" : ""}`}
-                      >
-                        <img src={clipPoster(c)} alt="" loading="lazy" className="aspect-video w-full bg-surface object-cover light:bg-line" />
-                      </button>
-                    </li>
-                  );
-                })}
-              </ol>
+              <>
+                <div className="mt-4 flex items-center justify-between">
+                  <p aria-hidden className="text-sm font-medium">
+                    Moments
+                  </p>
+                  {/* a mouse can't swipe: arrows where the pointer is fine */}
+                  <div className="-my-2 -mr-2 hidden text-muted [@media(pointer:fine)]:flex">
+                    <button type="button" onClick={() => strip.page(-1)} disabled={strip.ends.start} aria-label="Earlier moments" className={CAROUSEL_ARROW}>
+                      <ChevronLeft size={20} />
+                    </button>
+                    <button type="button" onClick={() => strip.page(1)} disabled={strip.ends.end} aria-label="Later moments" className={CAROUSEL_ARROW}>
+                      <ChevronRight size={20} />
+                    </button>
+                  </div>
+                </div>
+                {/* five to a view (about 160 px at 1920 px), each named by its song and live (the user, 2026-12-22: "a bit
+                    larger and say what live + song"); padded so the outline isn't clipped by the scroll box */}
+                <ol
+                  ref={strip.row}
+                  onScroll={strip.measure}
+                  aria-label="Moments"
+                  className="-mx-1 mt-1 grid snap-x snap-mandatory scroll-px-1 auto-cols-[calc((100%-2rem)/5)] grid-flow-col gap-2 overflow-x-auto px-1 py-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+                >
+                  {clips.map((c, i) => {
+                    const on = !still && c.id === clip!.id;
+                    return (
+                      <li key={c.id} className="min-w-0 snap-start">
+                        <button
+                          type="button"
+                          onClick={() => pick(i)}
+                          aria-label={c.song ? `${c.song.ja}, ${c.name}` : c.name}
+                          aria-current={on ? "true" : undefined}
+                          className="group block w-full text-left focus-visible:outline-none"
+                        >
+                          <img
+                            src={clipPoster(c)}
+                            alt=""
+                            loading="lazy"
+                            className={`aspect-video w-full rounded-md bg-surface object-cover outline-offset-2 transition group-hover:brightness-110 group-focus-visible:outline group-focus-visible:outline-2 group-focus-visible:outline-action light:bg-line ${on ? "outline outline-2 outline-action" : ""}`}
+                          />
+                          {c.song && <span className={`mt-1.5 block truncate font-jp text-xs ${on ? "font-medium" : ""}`}>{c.song.ja}</span>}
+                          {/* two lines: cut to one, "105期 Fes×LIVE -竜胆祭-" and "-撫子祭-" both read "105期 Fes×LIVE …" */}
+                          <span className={`line-clamp-2 font-jp text-[11px] leading-snug text-muted ${c.song ? "" : "mt-1.5"}`}>{c.name}</span>
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ol>
+              </>
             )}
           </div>
         )}
