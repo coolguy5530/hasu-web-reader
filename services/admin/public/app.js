@@ -574,18 +574,39 @@ const REPO = "coolguy5530/hasu-web-reader";
 /** Reports carry what a page sent: link only http(s) addresses (the CSP blocks javascript: too). */
 const linkOrText = (u) => (/^https?:\/\//i.test(u || "") ? `<a href="${esc(u)}" target="_blank" rel="noopener">${esc(u)}</a>` : esc(u));
 
+/*
+ * What a public issue mustn't carry, as the beta's own filing scrubs it (services/beta/feedbackIssue.mjs: keep the
+ * two alike): invite tokens and signed links' queries out of URLs, and the tester's words mentioning nobody (`@name`)
+ * and linking no issue (`#N`).
+ */
+const SECRET_PARAM = /^(invite|token|key|keyname|sig|signature|expires|urlprefix|x-goog-.*)$/i;
+function scrubUrl(u) {
+  try {
+    const url = new URL(u);
+    for (const k of [...url.searchParams.keys()]) if (SECRET_PARAM.test(k)) url.searchParams.delete(k);
+    return url.toString();
+  } catch {
+    return "";
+  }
+}
+const scrubError = (line) =>
+  String(line)
+    .replace(/(https?:\/\/[^\s?#"'()<>]+)\?[^\s"'()<>]*/g, "$1?…")
+    .replace(/\b(Signature|X-Goog-Signature|X-Goog-Credential|URLPrefix|Expires|KeyName|token|invite)=[^&\s"']*/gi, "$1=…");
+const inert = (text) => String(text).replace(/([@#])(?=[\w-])/g, "$1\u200b");
+
 /** A prefilled "new issue" link. No tester name: the repo is public; the report on this site has it. */
 function issueLink(r) {
   const c = r.context || {};
   const v = c.viewport || {};
-  const title = `Beta: ${(r.text || "screenshot").split("\n")[0].slice(0, 70)}`;
+  const title = `Beta: ${inert((r.text || "screenshot").split("\n")[0].slice(0, 70))}`;
   const body = [
-    r.text || "(no text)",
+    inert(r.text || "(no text)"),
     "",
-    `**Page:** ${c.url || "?"}`,
-    `**Device:** ${c.ua || "?"} · ${v.w ?? "?"}×${v.h ?? "?"} @${v.dpr ?? "?"}x${c.net ? ` · ${c.net}` : ""}`,
+    `**Page:** ${scrubUrl(c.url || "") || "?"}`,
+    `**Device:** ${c.ua || "?"} · ${v.w ?? "?"}×${v.h ?? "?"}, dpr ${v.dpr ?? "?"}${c.net ? ` · ${c.net}` : ""}`,
     `**Build:** beta ${c.build || "?"}`,
-    ...(c.errors?.length ? ["", "**Recent errors:**", "```", ...c.errors.slice(-8), "```"] : []),
+    ...(c.errors?.length ? ["", "**Recent errors:**", "````", ...c.errors.slice(-8).map((e) => inert(scrubError(e).replace(/`{4,}/g, "```"))), "````"] : []),
     "",
     `From beta feedback report \`${r.id}\` (${r.screenshot ? "with a screenshot, " : ""}on the admin site's Feedback tab).`,
   ].join("\n").slice(0, 6000);
