@@ -33,6 +33,7 @@ LINKURA_EN = ROOT / "data_cache" / "linkura_skills_en.json"
 EXTRA_EN = ROOT / "data_cache" / "card_skills_en_extra.json"
 TITLES_EN = ROOT / "data_cache" / "card_titles_en.json"
 VOICES_JA = ROOT / "data_cache" / "card_voices_ja.json"
+VOICES_EN = ROOT / "data_cache" / "card_voices_en.json"
 JP_NUM_RE = re.compile(r"\$([^$]*)\$")
 HAS_JP_RE = re.compile(r"[\u3040-\u30ff\u4e00-\u9fff]")
 
@@ -140,6 +141,7 @@ class CardDetails:
         self.extra_en = json.loads(EXTRA_EN.read_text(encoding="utf-8"))
         self.titles_en = json.loads(TITLES_EN.read_text(encoding="utf-8"))["titles"]
         self.voices_ja = json.loads(VOICES_JA.read_text(encoding="utf-8"))["cards"] if VOICES_JA.exists() else {}
+        self.voices_en = json.loads(VOICES_EN.read_text(encoding="utf-8"))["cards"] if VOICES_EN.exists() else {}
 
         # GP prize exchange (gpprizeexchanges: a card, ProductItemType 2, for MaterialItemNum GP coins from StartTime)
         self.gp: dict[int, list[dict]] = defaultdict(list)
@@ -280,11 +282,16 @@ class CardDetails:
         gacha_dates = sorted(d for g in entry.get("pool", []) + entry.get("fb", []) if (d := self.banner_dates.get(g)))
         en_data = self._english(series, entry["name"], stages, skills)
         vtext = self.voices_ja.get(str(series))
+        ven_entry = self.voices_en.get(str(series))
+        ven_text = ven_entry.get("t") if ven_entry else None
+        ven_human = ven_entry.get("h") if ven_entry else None
         out = {
             "style": int(rows[0]["Style"]), "mood": int(rows[0]["Mood"]),
             "stages": stages, "skills": skills,
             **({"voices": voices, "voiceLen": self.voices[str(series)]} if voices else {}),
             **({"voiceText": vtext} if vtext else {}),
+            **({"voiceEn": ven_text} if ven_text else {}),
+            **({"voiceEnHuman": ven_human} if ven_human else {}),
             **({"training": 1} if series in self.training_movie else {}),
             **({"movies": movies} if movies else {}),
             **({"gp": self.gp[series]} if series in self.gp else {}),
