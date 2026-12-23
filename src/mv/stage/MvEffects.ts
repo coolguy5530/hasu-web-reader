@@ -953,7 +953,7 @@ function evaluate(em: Emitter, birth: number, id: number, si: number, sc: number
 // (from their GLES3 programs, 2026-12-22: not Default/Add or Default/ColorMap-Add, which read none)
 const VERTEX_COLOR = /\/(Default\/(Transparent|Soft-Transparent)|Particle\/(Uber-Transparent|ColorMap-Transparent|Uber-Brightness|Mesh\/Brightness\/Add)|Brightness\/(Add|Transparent|Billboard-Transparent)|Particles\/Unlit|Particles\/(Additive(\+AlphaBlend)?|AlphaBlended)|Specular\/Transparent|Stage\/LightMap(-Cutout|-Transparent|-Emission)?)$/;
 // (and _Color on Specular/Transparent and CameraProp/Transparent, _BaseColor on URP Lit: their albedo, no URP light here)
-const USES_COLOR = /\/(Default\/(Transparent|Soft-Transparent)|Particle\/(Uber-Transparent|ColorMap-Transparent)|Brightness\/(Transparent|Billboard-Add|Billboard-Transparent)|Particles\/Unlit|Specular\/Transparent|CameraProp\/Transparent|Render Pipeline\/Lit)$/;
+const USES_COLOR = /\/(Default\/(Transparent|Soft-Transparent)|Particle\/(Uber-Transparent|ColorMap-Transparent)|Brightness\/(Transparent|Billboard-Add|Billboard-Transparent)|Particles\/Unlit|Specular\/Transparent|CameraProp\/Transparent)$|^Universal Render Pipeline\/Lit$/;
 
 /** UnityEngine.Rendering.BlendMode -> three blend factor */
 const BLEND = [
@@ -1171,6 +1171,7 @@ varying vec2 vSmokeUv;
 #endif
 void main() {
 #ifdef SMOKE
+  { // (a block of its own: the path below declares its own c)
   // Default/ColorMap(-Add)-Smoke (shader/live, extend_live GLES programs): _MainTex × _ColorTex × _SubTex (its uv
   // scrolled by time × _MoveVector × .05), × the vertex colour, × glow × all-light; rgb × the vertex alpha. Unset
   // slots are the shader's default white. (_ColorTex reads the second uv set; ours have one: the first.)
@@ -1196,6 +1197,7 @@ void main() {
   if (sekaiBright > 0.5) c.rgb = vec3(0.0);
   gl_FragColor = c;
   return;
+  }
 #endif
   vec4 c = tint;
 #ifdef PARTICLE_COLOR
@@ -1319,7 +1321,8 @@ function effectMaterial(def: MaterialDef, state: RenderState | undefined, kind: 
   if (/Soft-Transparent$/.test(shader) || (uber && keywords.includes("SOFT"))) defines.SOFT_FLOOR = "";
   if (/Uber-Opaque$/.test(shader)) defines.ALPHA_CLIP = "";
   // the stage's lit shaders on an effect mesh (their lightmap on the second uv set), Cutout's texture-alpha test
-  const stageLit = STAGE_LIT.test(shader) && kind !== "billboard" && !!smoke?.light;
+  // (mesh particles only: the billboards' and instanced quads' vertex programs have no second uv set)
+  const stageLit = STAGE_LIT.test(shader) && kind === "mesh" && !!smoke?.light;
   if (stageLit) defines.STAGE_LIT = "";
   if (/\/Stage\/LightMap-Cutout$/.test(shader)) defines.ALPHA_CLIP = "";
   if (/\/Specular\/Transparent$/.test(shader)) defines.SPECULAR = "";
@@ -1639,6 +1642,8 @@ export async function loadMvEffects(base: string, signal?: AbortSignal): Promise
           geometry.index = src.geometry.index;
           geometry.setAttribute("position", src.geometry.getAttribute("position"));
           geometry.setAttribute("uv", src.geometry.getAttribute("uv") ?? new THREE.BufferAttribute(new Float32Array(src.geometry.getAttribute("position").count * 2), 2));
+          const normal = src.geometry.getAttribute("normal");
+          if (normal) geometry.setAttribute("normal", normal); // (Specular/Transparent's mesh particles light by it)
           geometry.setAttribute("iPos", sd.attrs.pos);
           geometry.setAttribute("iSize", sd.attrs.size);
           geometry.setAttribute("iRot", sd.attrs.rot);
@@ -1812,7 +1817,8 @@ export async function loadMvEffects(base: string, signal?: AbortSignal): Promise
       }
       const soft = vec._Soft ?? defaultVector(def, "_Soft");
       (u.soft.value as THREE.Vector2).set(soft[2] ?? 0, soft[3] ?? 1);
-      u.alphaClip.value = fl._AlphaClip ?? def.floats?._AlphaClip ?? 0;
+      const clip = /\/Stage\/LightMap-Cutout$/.test(def.shader) ? "_Cutoff" : "_AlphaClip";
+      u.alphaClip.value = fl[clip] ?? def.floats?.[clip] ?? (clip === "_Cutoff" ? 0.5 : 0);
       const bs = m.state.material.userData.bloomScale as { intensity: boolean; half: boolean } | undefined;
       if (bs?.intensity) u.sekaiIntensity.value = (fl._Intensity ?? def.floats?._Intensity ?? 1) * (bs.half ? 0.5 : 1);
     }
