@@ -1067,7 +1067,7 @@ export const ASSET_VERSIONS: Record<string, string> = {
   "bgm": "7f3a55e5",
   "gacha/launcher": "b8005266",
   "live": "13daa1fe",
-  "live/charts": "20175c03",
+  "live/charts": "ec17a4cb",
   "live/clips": "0a4a0a3e",
   "live/cloth": "148a6a00",
   "live/costume-thumb": "a2184e9c",
