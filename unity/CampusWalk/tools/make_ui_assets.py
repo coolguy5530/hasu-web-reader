@@ -5,7 +5,7 @@
   in the store, which Unity can't decode (Texture2D.LoadImage reads PNG and JPEG only): each becomes a PNG in
   Local/charaicon/.
 - The message window's font, Klee One SemiBold from the APK (the store's woff2 cut, scripts/export_novel_font.py), as a
-  TTF in Local/fonts/, in case Unity's FreeType can't open the woff2 itself (StoryFont.cs tries the store's first).
+  TTF in Local/fonts/: Unity's FreeType can't open woff2.
 
 Usage: uv run --with pillow --with fonttools --with brotli python -I unity/CampusWalk/tools/make_ui_assets.py
 """

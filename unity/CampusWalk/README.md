@@ -14,7 +14,7 @@ own iOS asset bundles at run time from the local dump: no game data is in this f
      mesh from our stage 38 export → `Local/campus_collision.bin` (the game's own meshes are unreadable to scripts)
    - `uv run --with pillow --with fonttools --with brotli python -I unity/CampusWalk/tools/make_ui_assets.py`: the
      story's face icons as PNGs → `Local/charaicon/` (the store's are WebP, which Unity can't decode), and Klee One as
-     a TTF → `Local/fonts/` (a fallback: the message window opens the store's woff2 first)
+     a TTF → `Local/fonts/` (the store's is woff2, which Unity's FreeType can't open)
 4. Open `unity/CampusWalk` in Unity, open `Assets/Campus/Campus.unity` (or menu **Campus ▸ Make the scene**), press Play.
 
 **Controls**: WASD or the arrow keys (keys run, Shift walks), drag with a mouse button to turn the view, the wheel zooms.
@@ -38,9 +38,9 @@ Near a member, **E** (or the Talk button) talks to her; Space, Enter or a click 
   `[name]` over the line, white Klee One with a thin black outline, the reader's English under it, then "Read this
   scene" (the reader on the site at that line) and Bye. Walking as someone with a `public/data/campus/npcs-<cid>.json`,
   the talks come from it (exchanges between the two of you, each line's speaker named); else from `npcs.json`.
-- The font: Klee One SemiBold, the game's (the store's `story/novel/KleeOne-SemiBold-message.woff2`, opened at run
-  time as a dynamic SDF font with UI Toolkit's `FontAsset.CreateFontAsset(path, …)`; never in the project); a
-  Japanese system font (Hiragino) if the store isn't there.
+- The font: Klee One SemiBold, the game's (the store's `story/novel/KleeOne-SemiBold-message.woff2` as a TTF in
+  `Local/fonts/`, opened at run time as a dynamic SDF font with UI Toolkit's `FontAsset.CreateFontAsset(path, …)`;
+  never in the project); a Japanese system font (Hiragino) without it.
 - The minimap (`CampusMap`): the campus drawn once from straight above (orthographic, the gate at the bottom, the
   browser's square), 90 m round her, her arrow, the members as the story's face icons in their colours.
 - A character menu: walk as any of The Buds' eight in her series-1006 uniform; she takes your place, and whoever you

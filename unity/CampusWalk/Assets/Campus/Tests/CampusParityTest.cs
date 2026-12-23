@@ -29,6 +29,10 @@ public class CampusParityTest
         cam.Render();
         cam.targetTexture = null;
         var scene = Read(rt);
+        // (batch mode renders no panels on its own: lay out and draw the HUD's into its texture now)
+        var runtime = typeof(UnityEngine.UIElements.PanelSettings).Assembly.GetType("UnityEngine.UIElements.UIElementsRuntimeUtility");
+        runtime.GetMethod("UpdateRuntimePanels").Invoke(null, null);
+        runtime.GetMethod("RepaintOffscreenPanels").Invoke(null, null);
         var over = Read(ui);
         rt.Release();
         var a = scene.GetPixels32();

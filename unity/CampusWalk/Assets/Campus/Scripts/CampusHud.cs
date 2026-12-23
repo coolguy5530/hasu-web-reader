@@ -67,6 +67,8 @@ namespace HasuCampus
 
         void Awake()
         {
+            // (no theme: every element here is styled in code, so Unity's "No Theme Style Sheet" warning doesn't matter; an
+            // empty ThemeStyleSheet made in code breaks its style matching)
             Panel = ScriptableObject.CreateInstance<PanelSettings>();
             Panel.scaleMode = PanelScaleMode.ScaleWithScreenSize;
             Panel.referenceResolution = new Vector2Int(1920, 1080);

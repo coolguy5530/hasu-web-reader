@@ -18,7 +18,7 @@ status in the same change that moves it. **(ask)**: needs the user's go-ahead fi
 | M10 | Minigames from the story: brewing tea, fishing, carrying boxes, rafting, where the story has them | idea **(ask: each game's rules)** | #416 |
 | M11 | The rhythm game on a stage, the live behind the notes (flagship) | idea **(ask)**; charts to decode first | #417 |
 | M13 | Scenes in place with the story's own cameras: roaming blends into the scene's shot, no jump to the reader | idea | #420 |
-| M12 | A Unity version, after browser v1 (the browser stays the shared-link version) | started 2026-12-22: walking on stage 38 with the members standing (`campus-unity`, `unity/CampusWalk/`) | #419 |
+| M12 | A Unity version, after browser v1 (the browser stays the shared-link version) | started 2026-12-22: walking on stage 38; talking, the minimap, members built near you and a character menu (`campus-unity-parity`, `unity/CampusWalk/`) | #419 |
 
 ## M1: v1
 
@@ -161,3 +161,17 @@ Kaho walks and runs on stage 38 in Unity, the members stand at the browser's spo
 - A 0.45 m step (the browser's) let her climb onto the 0.5 m hedge: 0.3 m.
 - The sky dome's Shader Graph has no variant for our renderer settings (magenta): URP Unlit with its own texture for
   now; matching the game's URP settings is a follow-up.
+
+### Browser v1 in Unity (2026-12-22, branch `campus-unity-parity`)
+
+Talking, the minimap, members built near you (48 m, freed past 70, their bundles unloaded), and a character menu (The
+Buds' eight; M2's per-player talks are read from `npcs-<cid>.json` when there is one). Learned on the way:
+- UI Toolkit (not TextMeshPro) draws the HUD: TMP 3.0.7 only makes a font asset from a `Font` object, which can't be
+  made from a file at run time, while UI Toolkit's `FontAsset.CreateFontAsset(path, …)` is public in 2022.3. Its
+  FreeType can't open woff2, so the store's Klee One goes in as a TTF (`tools/make_ui_assets.py` → `Local/fonts/`).
+  Unity can't decode WebP either: the face icons go in as PNGs the same way.
+- Unity compiles through one shared Roslyn server (`csc /shared`, VBCSCompiler) that outlives the run that started it;
+  one started by another session's Unity can't write into this worktree (CS2012). `tools/run_unity.mjs` stops them once
+  it holds the heavy lock and again when Unity exits.
+- Batch mode doesn't draw UI Toolkit panels: the test draws the HUD's into a texture itself (Unity's internal
+  `UIElementsRuntimeUtility.RepaintOffscreenPanels`).
