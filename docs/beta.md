@@ -98,6 +98,12 @@ Limits: 50 per tester and 500 in all per UTC day, 2 KB a report.
 
 ## Working on the lane
 
+> **Paused for a migration (2026-12-23, #456; the user said go): do not merge, push or commit to `beta`.** Put beta
+> work on its feature branch (kept up to date with `main`) and leave it there. `beta` is being rebuilt as `main` plus
+> a list of feature branches by `services/beta/rebuild.sh`, and then force-pushed: a checkout of `beta` has to reset to
+> `origin/beta` afterwards. Side quests (SIFAS motion, otaku mode, the Project SEKAI MVs, the campus walk) stay branches;
+> beta-only pages ride `main` switched off. This notice goes when the new workflow below replaces it.
+
 **Putting a feature in beta.** Its branch stays open as a PR to `main` (don't merge it there). Bring `beta` up to
 date with `main`, merge the feature branch into it, push, deploy:
 
