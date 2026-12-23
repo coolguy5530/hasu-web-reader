@@ -137,7 +137,8 @@ export const CREDITS: CreditGroup[] = [
       {
         name: "idol-live-house-simulator",
         by: "sofran_YR15",
-        contribution: "The idea of being in the audience at a live, which the live viewer's player mode follows.",
+        contribution:
+          "The live viewer's player (otaku mode) is a port of it: its fan, actions (penlights, claps, jumps, UO, 横転, 跳びポ, 光害) and controls.",
         url: "https://x.com/sofran_YR15/status/2130621981020295626",
       },
       {
