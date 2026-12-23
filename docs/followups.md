@@ -438,9 +438,8 @@ Other sessions have these. Check before starting something that overlaps.
   (`calendar.html`, docs/ui.md "Calendar") starts with a month view, as the user chose; the week and 期 views, the
   story's chapters, events and campaigns, and the home menu's launcher picture for the selected day are put off.
   Which of them and how is the user's call.
-- **The 2023 club-room props left out** (#175) (2026-12-17; narrowed 2026-12-23 when #171 mapped 10, 16, 21, 115, 118
-  and 120 onto final prefabs by their recorded poses): 114, wm-20231102's Halloween balloons (079, but where they stood
-  isn't recorded and 079's own pose is wrong for them), 112/113, wm-20231116's red floor balloons and bunting for
+- **The 2023 club-room props left out** (#175) (2026-12-17; narrowed 2026-12-23 when #171 mapped 10, 16, 21, 114, 115,
+  118 and 120 onto final prefabs, 114 at a position fitted to the broadcast): 112/113, wm-20231116's red floor balloons and bunting for
   Tsuzuri's birthday (077 has their textures but adds the later HAPPY BIRTHDAY letters and keeps the balloons at the
   back), 129 (wm-20240302, -0330; not identified) and 27. The game's own data for those ids would settle them. Ruled
   out: the final liveprops (1–106), the iOS dump and R2606002 iOS catalog (`3d_prop_` up to 106), the MEGA folder's

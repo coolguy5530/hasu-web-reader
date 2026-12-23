@@ -528,10 +528,12 @@ streams too (below).
     the broadcast shows); 118 sits within 0.1 m of 006, Hyakumansan on the left shelf. 114/115 are wm-20231102's Halloween
     balloons and garland, 079 (`Sc_pp096_Halloween_bloom`) and 078 (`Sc_pp097_Halloween_flag`): the garland is still up
     at 1892 s, so 114, taken away at 1586 s, is the balloons. 114 has no recorded Move, and 079 at its own pose stands
-    among the members' feet where the broadcast has the balloons at the front of the room, so only the garland is
-    drawn. With the user's go-ahead (2026-12-23, #171;
+    among the members' feet where the broadcast has the balloons at the front of the room; at the user's ask
+    (2026-12-23) its root is placed at (−0.05, 0, 2.6), fitted to the broadcast: the balloons projected through the
+    cameraman camera on air at 678 s (one pose for the whole stream) against the frame's orange and purple pixels in its
+    bottom 180 rows, IoU 0.59 against 0 at the prefab's pose (`OLD_CLUB_ROOM_POSES`). With the user's go-ahead (2026-12-23, #171;
     docs/data-not-from-the-dump.md) `mrs_export.py` writes those final ids (`OLD_CLUB_ROOM_PROPS`; the old id is kept
-    as `was`) for a recording that spawns any id above 106, and the venue check then passes them. Still out: 114, 112/113,
+    as `was`) for a recording that spawns any id above 106, and the venue check then passes them. Still out: 112/113,
     wm-20231116's red balloons on the floor in front and the red bunting for Tsuzuri's birthday (077,
     `Sc_pp136_Tsu_birthday`, has both textures, `Sc_pp094_Tsu_bloom` for the balloons, but adds the later HAPPY BIRTHDAY
     letter balloons and keeps the balloons at the back wall, while 112's Move puts them 3 m forward), 129 (in the two
