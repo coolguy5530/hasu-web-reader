@@ -132,13 +132,9 @@ beta since 2026-12-21).
   helper bones and constraints, the PJSK shaders, spring bones.
 - `docs/gacha.md`: the gacha simulator (beta): banners and rates, the game's top screen and result, the pull
   animation played from the game's timelines, its sound and loading.
-- `docs/pjsk-mv.md`: the planned Project Sekai 3D MV section (pjsk-hasu merged in): the game's MV bundles,
-  what they hold, and baking the dances into humanoid poses in Unity (`MvBake.cs`).
 - `docs/card-viewer.md`: the card pages (`cards.html`, `card/<series>.html`): stats by the game's level formula, both
   skill sets, voices, link previews, kachagain's English skill text.
 - `docs/monitoring.md`: the private `hasu-admin` site and Cloud Monitoring alerts.
-- `docs/campus.md`: the campus walk (beta): stage 38 as a walkable campus at night, the gaits looped from story
-  motions, the members met and their story lines by place; `docs/campus-roadmap.md` its milestones.
 - `docs/beta.md`: the beta lane: the `beta` branch, the `hasu-beta` service and its sign-in, testers, the feedback
   button and reports, deploying, trying it locally.
 - `docs/ui.md`: the site's look (colour tokens, what was wrong with the old one, the front page's layout and why).

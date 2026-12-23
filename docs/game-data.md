@@ -76,7 +76,7 @@ and its notes are in `.inspect-tmp/tools/hailstorm/`.
   LZ4 frame. `blob64` is a `<PrivateImplementationDetails>` `FieldRVA` array: 5.1.0
   `global-metadata.dat` field-default entry 5121 (it's in `hailstorm.py`). Masterdata `.tsv`
   decode to a binary table format, and rhythm-game `.bytes` charts carry one more raw-deflate layer
-  (below). The beta's Calls (MIX) overlay takes its tempos from them (`docs/live-viewer.md`, "Calls (MIX)").
+  (below).
 
 **Rhythm-game charts (`scripts/decode_charts.py`).** Verified 2026-12-22 against client 5.1.0 (`dump.cs` /
 `libil2cpp.so`) and the R2606002 catalog (617 `.bytes` records: 154 songs × 4 difficulties +

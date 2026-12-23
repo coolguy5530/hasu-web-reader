@@ -1802,8 +1802,8 @@ the beta lane (`docs/beta.md`).
 
 - **Where a live goes comes from the dump.** The 5.1.0 masterdata has an open time for every chapter and every part:
   `AdvSeriesRecord.StartTime` (dump.cs 404270) and `AdvDatasRecord.StartTime` (403963), UTC like the gacha tables
-  (`.inspect-tmp/gam0454/dl/masterdata-decoded/advseries.tsv`, `advdatas.tsv`; columns from the record classes, as
-  `card_details.table` reads them). The game released each chapter a few parts at a time, and in the 103rd to 105th
+  (`.inspect-tmp/gam0454/dl/masterdata-decoded/advseries.tsv`, `advdatas.tsv`; columns from the record classes'
+  backing fields in dump.cs). The game released each chapter a few parts at a time, and in the 103rd to 105th
   terms the parts open in the menu's order (checked by the script). Each Fes×LIVE in the archive list (`liveType` 1,
   `liveStart`, UTC) goes after the last part that had opened by the time it began: `scripts/build_story_lives.py` →
   `public/data/story_lives.json` (29 lives, 20 in the 3D viewer; 2.8 KB). It holds only the placement (`archiveId`,
@@ -1820,8 +1820,6 @@ the beta lane (`docs/beta.md`).
 - **Left out.** 102期 Shades of Stars (102001: released 2025-07 to 2025-11, listed first by the game) and the two
   special chapters (opened 2026-04-30 and 06-01, after the last live) take no lives. With×MEETS (`liveType` 2, 300+, often
   weekly) aren't placed: nothing in the data ties one to a part. The six 2023 Fes×LIVEs before October and the three
-  The monthly row and a chapter's part line have paging arrows over their edges for a mouse (`src/components/EdgeArrows.tsx`:
-  only on a hover-capable fine pointer, only on a side with more to scroll, 44 px; the user, 2026-12-21: "need an arrow").
   Fes×ReC：LIVE streams aren't in the 3D viewer. Where a live has an archive upload on YouTube (`public/data/live_youtube.json`,
   links the user supplied on 2026-12-21: 103期4月度–9月度, June's and August's with the offset where the live starts in a
   longer stream) its card and stop in the menu, Up next and the script's foot open that video in a new tab ("YouTube" with
@@ -1835,53 +1833,30 @@ the beta lane (`docs/beta.md`).
   on a hover-capable fine pointer, only on a side with more to scroll, 44 px; the user, 2026-12-21: "need an arrow").
 - **Up next** (`src/components/UpNext.tsx`): in a part's last three lines (about the live viewer's last 20 s at the
   reader's pace), what follows in the timeline: the next part, the next chapter's first part, or the live streamed in
-  between when the viewer has it (one it doesn't have is passed over, and the card says the next part comes "After 103期6月度Fes×LIVE
-  (not in the 3D viewer)"). A part counts only if the reader's catalog has it (what the reader opens from; the index's
-  `available` can disagree). When a live is next, the card also has a small "Or read on: ED" link to the part after it,
-  so the reader can still step on. Its look is the MV player's card: the thumbnail
-  (a part's 828 × 238 strip, a live's 16:9), "Up next", the title, an X that hides it for this part. Over the picture under
-  its buttons everywhere, a phone included and in full screen (with the safe areas), as the MV player shows its next song
-  (the user, 2026-12-20: "show over the viewer itself"). On a short stage outside full screen (a phone either way up:
-  `(max-width: 639px), (max-height: 500px)`) the card is one compact row (a small thumbnail, "Up next · title", ↗ for
-  YouTube, the X; about 36 px instead of 75), under the buttons' tap areas and the loading pill: its date, the "after …
-  (not in the 3D viewer)" note and "Or read on" are at the script's foot, which has the next part beside the live (the
-  user, 2026-12-21). A part opens in place (as the chapter menu opens one: a part left mid-way at its saved line); a live
-  opens the viewer. The script's foot follows the same timeline: "Next Part →", with "Fes×LIVE →" beside it when a live
-  comes first (the catalog's next part where the timeline has none). Its files load with the part and, after a failure,
-  again with the next part or near the end.
+  between when it can be watched (the 3D viewer, or YouTube). One that can't is passed over, and the card says the next
+  part comes "After Fes×ReC：LIVE Bloom Days Extra Day.1, Fes×ReC：LIVE Bloom Days Extra Day.2 (not in the 3D
+  viewer)" (after 105期 第6話's last part). A part counts only if the reader's catalog has it
+  (what the reader opens from; the index's `available` can disagree). When a live is next, the card also has a small
+  "Or read on: ED" link to the part after it, so the reader can still step on. Its look is the MV player's card: the
+  thumbnail (a part's 828 × 238 strip, a live's 16:9), "Up next", the title, an X that hides it for this part. Over the
+  picture under its buttons everywhere, a phone included and in full screen (with the safe areas), as the MV player shows
+  its next song (the user, 2026-12-20: "show over the viewer itself"). On a short stage outside full screen (a phone
+  either way up: `(max-width: 639px), (max-height: 500px)`) the card is one compact row (a small thumbnail, "Up next ·
+  title", ↗ for YouTube, the X; about 36 px instead of 75), under the buttons' tap areas and the loading pill: its date,
+  the "after … (not in the 3D viewer)" note and "Or read on" are at the script's foot, which has the next part beside the
+  live (the user, 2026-12-21). A part opens in place (as the chapter menu opens one: a part left mid-way at its saved
+  line); a live opens the viewer. The script's foot follows the same timeline: "Next Part →", with "Fes×LIVE →" beside it
+  when a live comes first (the catalog's next part where the timeline has none). Its files (`story_index.json`, shared
+  with the chapter menu, `story_lives.json`, `live_index.json`, `live_youtube.json`) load once the part's first line is
+  up (so they don't compete with its download on a slow phone) and, after a failure (the YouTube links' too), again with
+  the next part or near the end.
 - **Cleista** (checked 2026-12-20 in headless Chrome; screenshots in `.inspect-tmp/story-timeline/cleista/`): no card
   before the end. Next past the last line plays the episode's ending (fade to black, the game's exit effects), then goes
   back to the episode list with the next episode highlighted and scrolled to (`#/event-story/<id>/episode-list?highlight=<id>`),
-  or, with its "Automatically load the next episode" setting on, straight into the next one (auto mode kept)
-  (`reader/exit-effects.js`, `reader/episode-nav.js`: next episode within the same story only, nothing across events).
-  Its episode list is a column of cards (EPISODE n, title, cast icons, a thumbnail, a chevron), and an event's
-  "After Show" live is a ticket-shaped banner after the last episode: the precedent for a live among the parts. Taken:
-  the live in the list after the episode it followed, the thumbnail on what comes next, and (2026-12-20) the
-  auto-continue setting as Read on, below. Not taken: leaving the part for the list on its own.
-  Cleista's setting is `pjsk-read-all` in localStorage, on only when it's "1", so off by default (`reader/state.js`), with
-  the hint "Automatically load the next episode."; at an event's last episode there's no next (`episode-nav.js` steps
-  within the event's episodes), so it goes back to the episode list, where the After Show live is: it never opens a live
-  on its own.
-- **Read on** (2026-12-20, the user asked for Cleista's auto-continue): a checkbox "Read on to the next part" in the
-  reading settings panel (the sliders button), off by default as Cleista's, remembered in the browser
-  (`localStorage["hasu-reader.read-on"]`; the reader's other settings last the visit). When it's on, Next on a part's last
-  line (the button is enabled there then), a tap or key past it, or Auto mode after its usual pause opens the next part of
-  the timeline in place, the next chapter's first part after a chapter's last, through the same path as the chapter menu
-  (its opening plays; Auto comes back on in it if it was on, as Cleista keeps auto mode). It doesn't move on when:
-  - a Fes×LIVE comes next: the reader stops at the end and Up next offers the live and "Or read on" (Cleista never opens
-    its After Show live by itself, above);
-  - Up next was hidden with its X for this part (the X says "not onward from here");
-  - it has already moved on from this part (`continuedFromRef`), or another part is loading (the part on screen isn't
-    the active one): a quick second tap or Auto's next tick can't skip a part. A part read again to its end reads on
-    again.
-- **Back to the story from a live** (2026-12-20): the live viewer's Up next (its last 20 s, `src/live/LiveViewer.tsx`)
-  also offers the story part that came right after the live, when the live is in the timeline (`partAfterLive` in
-  `src/storyTimeline.ts`, over `story_lives.json` and `story_index.json`): the part's 828 × 238 thumbnail, "Up next", the
-  term, month and part label and the chapter's title, linking to `?story=<slug>` (`&resume=1` for a part left mid-way).
-  It shows only when the next thing in the timeline is a part: 103期10月度 第1部 points at ED1 (opened between the two
-  parts) under the viewer's own "Up next 第2部"; 第2部 at ED2; AUTUMN LINKED CARNIVAL 第1部 nothing new (第2部 comes
-  first). A part the index doesn't list as compiled is passed over (the viewer has no reader catalog). With×MEETS,
-  Fes×ReC：LIVE and 102期 get nothing: they aren't in the timeline.
+  or, with its "Automatically load the next episode" setting on, straight into the next one (`reader/exit-effects.js`,
+  `reader/episode-nav.js`: next episode within the same story only, nothing across events). An event's "After Show" live
+  is a ticket-shaped banner after its last episode: the precedent for a live among the parts. Taken: the thumbnail on
+  what comes next. Not taken: leaving the part for the list on its own.
 
 ## Bookmarks and reading progress (`src/readerLibrary.ts`)
 
@@ -1890,9 +1865,8 @@ Line bookmarks (with a note) and the last line read in each part live in the bro
 import in the Bookmarks panel (`src/components/BookmarksPanel.tsx`). Import merges, newer
 `updatedAt` wins. The bare site address is the front page (`src/Home.tsx`). Its Continue reading card
 (`?resume=1`) opens the reader on the part left mid-way, at its saved line; its Story card (`?menu=1`) does the
-same with the chapter menu over it. The chapter menu (and, since 2026-12-20, the Story tab's copy of it and Up next)
-also opens a part left mid-way at its saved line (the Story tab's links say `?story=<slug>&resume=1`, which the reader
-resolves from the saved progress like Continue reading, not a raw `&line=`). Lines are stored by
+same with the chapter menu over it. The chapter menu (and, since 2026-12-21, Up next and the script's Next Part)
+also opens a part left mid-way at its saved line. Lines are stored by
 `lineNumber` **and** `textJp`, because a scenario rebuild can renumber lines: `resolveLine` looks for
 the stored Japanese text nearest the stored number. Cleista has no equivalent; its only "bookmark"
 is the URL (`?line=N`), and its favorites are per-story and need an account (`/api/favorites`).

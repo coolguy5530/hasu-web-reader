@@ -14,8 +14,9 @@ behind menus with nothing moving under them. No colour tokens: hex values copied
 
 ## Direction
 
-- **Dials: energy 2, rhythm 2, motion 2.** The clips are the motion (`src/home/clips.tsx`); nothing else moves while idle
-  (the Story row that moved on by itself every 6 s went with it on 2026-12-20). The entrance (at most once a day, skippable; the user asked to keep it, 2026-12-17: the game's home wallpaper
+- **Dials: energy 2, rhythm 2, motion 2.** The clips are the motion (`src/home/clips.tsx`), and the Story row moves on
+  to the next chapter every 6 s like them (the user asked, 2026-12-18; a pause button, still under reduced motion);
+  nothing else moves while idle. The entrance (at most once a day, skippable; the user asked to keep it, 2026-12-17: the game's home wallpaper
   full screen, drifting in with the title rising over it, then settling into the montage's frame) is the one
   page-wide animation, and only under `motion-safe`.
 - **The game is the identity.** Only the game's own pictures and colours: member colours
@@ -106,7 +107,7 @@ came from, and what each tab still holds.
 Ideas taken from K-STAGE (utau.link/karaoke), not its look: the stage turns into what the list points at (hover or
 focus a Fes×LIVE row with a clip), and small true facts are drawn as instruments (the live's setlist as a ribbon with
 the moment marked; the members on stage as their badges). Order on a phone: title, the Fes×LIVE montage, Continue
-reading, Story (until 2026-12-20, when the tab became the reader's own chapter menu: "The Story tab" below; a carousel of the main story's 44 chapters as the game's monthly cards, each with its term, month and
+reading, Story (a carousel of the main story's 44 chapters as the game's monthly cards, each with its term, month and
 title in Japanese and English, opening its first part; it starts at the chapter being read; 2026-12-17, replacing a fan of 5
 untitled cards the user found gave no context; 2026-12-18, redone as the game's own 活動記録 screen at
 the user's request ("more interesting", then "like the original game"). Its layout comes from the 5.1.0 APK's
@@ -136,9 +137,8 @@ of each along its top and a wash of them left to right fading downwards, each co
 the row (the section is a CSS container: 96 px, narrower where a box of three wouldn't fit), so a whole box shows on a
 360 px phone and in the wide layout's 320 px sidebar, where a 336 px box was cut off. Titled "Member 3D viewer" so it
 reads as a viewer (the user's ask, 2026-12-18); paged
-with `useCarouselPaging` (the arrows a mouse needs; the Story row has its own, over its edges); a card opens `characters.html?who=<her letter>` in her own room from the story (`&room=`,
-`HOME_ROOM` in `src/home/members.tsx`, 2026-12-22, the user's ask; Kosuzu has no room in the dump and Izumi's no floor,
-so they open as the viewer starts), the heading the viewer as it starts. Her name under the card, with a small chevron, opens a menu of her outfits (2026-12-21, #161: a card that
+with `useCarouselPaging` (the arrows a mouse needs; the Story row has its own, over its edges); a card opens `characters.html?who=<her letter>`, the heading the viewer as
+it starts. Her name under the card, with a small chevron, opens a menu of her outfits (2026-12-21, #161: a card that
 opens her in a particular outfit; `src/home/memberOutfits.tsx`): a `surface` window under the name (over it where
 there's no room below) with the outfits she wore in her 8 latest lives, a series once, as the costume picker's
 pictures in two rows of four, without names (most are "Live costume NN", which truncated said nothing), each opening
@@ -468,7 +468,7 @@ the game's other sort (With Stars, each player's own).
 
 ## Story picker and the reader (`src/components/StorySelector.tsx`, `src/App.tsx`)
 
-The story picker (the reader's 活動記録 drawer, and since 2026-12-20 the same panel inline on the front page's Story tab) and the reader's own chrome keep their look: the periwinkle accent
+The story picker (the reader's 活動記録 drawer) and the reader's own chrome keep their look: the periwinkle accent
 (now the one `action` shade; see below), the fonts, the pills. A redo in the site's tokens (#179's first version, 2026-12-16) was
 rejected: the old styling is closer to the game's own assets, colour and font. So the reader got fixes only
 (`src/components/readerFocus.ts`), shown to the user before anything visible changed; the one change of colour since
@@ -546,7 +546,7 @@ page is shorter: 3,515 px at 390 px wide, from 4,190.
 ## Calendar (`calendar.html`, `src/calendar/`)
 
 Built 2026-12-19 for #156 ("a calendar view with gachas and With×MEETS"), in the beta while the gacha simulator is
-(front page link and week strip in This week behind `__BETA__`; the gacha page's banner panel links its opening day). A month at
+(front page link beside This week behind `__BETA__`; the gacha page's banner panel links its opening day). A month at
 a time: the gacha banners, Fes×LIVE and With×MEETS, the members' birthdays. The user's choices (2026-12-19): weeks
 start on Sunday; standard banners and the ones that never closed (Welcome, the UR card-pack tickets, PARTY! for You,
 the last three DREAM INTERLUDE) stay out of the grid, listed on one "Always on" line, unless the filter asks for them;
@@ -590,19 +590,3 @@ the archive list's status label; a month view first (a week view and a whole-期
   members, the 期 table; 64 KB, 5.5 KB gzipped), `live_index.json` and `home_calendar.json` as the front page has
   them, the calendar's code (~30 KB gzipped past the site's shared chunk). December 2025 on a 390 px phone at 9 Mbps /
   150 ms: 10 live thumbnails (290 KB) and 8 banner pictures (71 KB) on the first screen, the rest lazily.
-- **On the front page** (2026-12-21, the user's ask: a mini calendar in This week rather than only a link; they picked
-  a week strip over a mini month): `src/calendar/WeekStrip.tsx` under the This week heading, beta only as the page is.
-  Seven days with today in the middle, in the latest year the game ran it (the same ±3 days the list under it
-  gathers from every year, which says each one's year), with the default filter: the date and birthdays, each day's
-  lives as a thumbnail two days wide (a day's column, 50 px on a 390 px phone, was too small to read a With×MEETS
-  thumbnail, the user said), from its day on or up to it from the day before, whichever placement needs the fewest
-  rows (`placeTiles`, every way tried), with its date (and a count past one) on its day's side; a tap on either half
-  opens its day. Greyed when not in the viewer. Banners: the ones on all seven days share one
-  bar of their pictures (up to 60 px each, in one row, a birthday banner with the member's badge); only those opening or closing in the week get a bar of their
-  own (art and name, three rows then "+N"; a one-day bar the picture only). Before that (the same day) every banner had
-  a 22 px bar with its name, four rows and "+N": December 2025 needed eight. ‹ › or a swipe step a week; each
-  day is a link to `calendar.html?d=` that day, labelled as the grid's buttons are. Lanes are packed for the seven days
-  (`packDays`, the month's `packLanes` over any run of days) and the days' contents come from the calendar page's own
-  `collectDays` (`src/calendar/days.ts`). On the beta This week waits for the strip's data, so the strip doesn't push a
-  list already drawn down. Days after the game closed (around 30 June 2026) are faded and not links. It adds `gacha_calendar.json` (5.5 KB gzipped) to the
-  Lives tab's downloads, plus the week's banner pictures.
