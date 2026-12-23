@@ -158,6 +158,8 @@ export class LiveVenue {
   private realtimeProbes: RealtimeProbe[] = [];
   /** The decoded probe cubes (decodeProbeCube), freed with the stage. */
   private probeTargets: THREE.WebGLCubeRenderTarget[] = [];
+  /** Each decoded cube's decode again, from its kept face images: a restored context has them empty (#436). */
+  private probeRedecodes: (() => void)[] = [];
   private probeDecodeTable: Promise<Record<string, Record<string, [number, number]>>> | null = null;
 
   /** live/stage/probe-decode.json (scripts/export_probe_decode.py): stage -> cubemap -> decode, for older GLBs. */
@@ -398,6 +400,7 @@ export class LiveVenue {
     this.realtimeProbes = [];
     for (const t of this.probeTargets) t.dispose();
     this.probeTargets = [];
+    this.probeRedecodes = [];
     this.timed?.dispose();
     this.timelineProps?.dispose();
     this.effects?.dispose();
@@ -418,8 +421,12 @@ export class LiveVenue {
     this.probesDirty = true;
   }
 
-  /** The WebGL context came back empty (LiveStage, #436): the realtime probes and the pools' depth are drawn again. */
+  /**
+   * The WebGL context came back empty (LiveStage, #436): what the venue drew once and keeps is drawn again, the decoded
+   * probe cubes, the realtime probes and the pools' depth.
+   */
   contextRestored() {
+    for (const redecode of this.probeRedecodes) redecode();
     this.probesDirty = true;
     this.dmxRender?.venueChanged();
   }
@@ -589,14 +596,23 @@ export class LiveVenue {
     /** A probe's cube (decoded into a half-float target, three's axes, where it isn't read as stored) and its flip. */
     const cubeOf = async (faces: number[], cubemap?: string, decode?: [number, number]) => {
       const images = await Promise.all(faces.map((i) => parser.loadImageSource(i, parser.textureLoader)));
-      const cube = new THREE.CubeTexture(images.map((t) => t.image));
-      cube.colorSpace = THREE.NoColorSpace;
-      cube.needsUpdate = true;
+      const faceCube = () => {
+        const cube = new THREE.CubeTexture(images.map((t) => t.image));
+        cube.colorSpace = THREE.NoColorSpace;
+        cube.needsUpdate = true;
+        return cube;
+      };
+      const cube = faceCube();
       const d = decode ?? (cubemap !== undefined ? table[cubemap] : undefined);
       if (!d || (d[0] === 1 && d[1] === 0)) return { cube: cube as THREE.Texture, flip: -1 };
       const target = decodeProbeCube(this.renderer, cube, d, halfFloat);
       cube.dispose();
       this.probeTargets.push(target);
+      this.probeRedecodes.push(() => {
+        const again = faceCube();
+        decodeProbeCube(this.renderer, again, d, halfFloat, target);
+        again.dispose();
+      });
       return { cube: target.texture as THREE.Texture, flip: 1 };
     };
     const realtime: RealtimeProbe[] = [];
