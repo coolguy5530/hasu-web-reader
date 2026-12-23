@@ -625,7 +625,9 @@ Fixed from it, in this order (each from the game's programs or code, checked aga
   - **Checked** against the official Henceforth video at 95.5, 100, 106, 117 and 123 s (`.inspect-tmp/mv-planar/frames/
     0484_official_before_after.jpg`): sky, dancers and props mirrored in the sea, the dancers as darker sky. Seen there
     with the sea decoration's own textures (the override textures were put on it by mistake until 2026-12-22, see
-    "Prefabs" above); stage 16's hall still draws through the sea section (a thin dark line at the horizon). 0490 and Readysteady [0054] render unchanged (pixel diff 0).
+    "Prefabs" above); the thin dark line at the horizon was the floor's .01 read going up the screen past the mirror's stencil, gone with
+    `_ProjectionParams.x` −1 (Unity's flipped projection; 2026-12-22): it wasn't stage 16's hall, whose meshes hidden
+    left it in place. 0490 and Readysteady [0054] render unchanged (pixel diff 0).
 - **Effect light and keywords.** Every Default, Brightness, Particle and Specular effect program multiplies glow ×
   all-light into rgba (the player had it on the Brightness shaders' rgb only); the stage's Default / Particle / camera-prop
   Add materials likewise, Stage/Texture and Stage/ColorMap rgb × all-light. The exporters now write each material's

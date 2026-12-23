@@ -475,13 +475,15 @@ float planarNoise(vec2 uv) { return texture2D(planarNoiseTex, vec2(uv.x, planarN
  * of camera distance up the screen (1 / dFdy, over _DistortionDistance). The reflection at the screen position pushed
  * by (noise × 2 − 1) × _DistortionPower × _ReflectionMode × .1 (across, and up with the polar uv; .01 down far off) is
  * mixed in by _Smoothness, then × saturate(n·_LightDir × .5 + _Brightness + .5) where _ReflectionMode is on.
- * The program reads y = 1.5 − ½·y_ndc (its _ProjectionParams.x 1), past the clamped target's edge, which would give its
- * top row; the official Henceforth [0484] video shows the mirror image at the floor's own screen position, 2 − that,
- * which is read here (and at 1 − x: the mirrored camera's picture is turned, planarReflection.ts).
+ * The program reads y = 1.5 − ½·y_ndc·_ProjectionParams.x, and Unity sets that −1 for a flipped projection, which the
+ * game's camera target is on Metal and Vulkan: 1.5 + ½·y_ndc, the floor's own screen position one texture up (read
+ * here at y − 1; and at 1 − x: the mirrored camera's picture is turned, planarReflection.ts). Its .01 then goes down the
+ * screen, into the floor: read up instead (as with x = 1), the floor's far edge took the empty target past the mirror's
+ * stencil, a dark line at Henceforth's [0484] horizon that its official video doesn't have (2026-12-22).
  */
 const PLANAR_FRAGMENT = `{
   vec2 ndc = vPlanarClip.xy / vPlanarClip.w;
-  vec2 suv = vec2(ndc.x * 0.5 + 0.5, 1.5 - ndc.y * 0.5);
+  vec2 suv = vec2(ndc.x * 0.5 + 0.5, 1.5 + ndc.y * 0.5);
   vec2 wo = vec2(vPlanarWorld.x + vPlanarW2o.x, -(vPlanarWorld.z + vPlanarW2o.y)); // (−world − WorldToObject[3]).xz
   float pxPerM = 1.0 / dFdy(length(vPlanarWorld.xz - cameraPosition.xz));
   float fall = clamp(pxPerM / planarDistortionDistance, 0.0, 1.0);
@@ -505,7 +507,7 @@ const PLANAR_FRAGMENT = `{
   vec3 wn = normalize(tn.x * vPlanarT + tn.y * vPlanarB + tn.z * vPlanarN);
   float d = fall * mask * (wave * 2.0 - 1.0) * planarReflectionMode * planarDistortionPower * 0.1;
   vec2 ruv = vec2(suv.x + d, planarUsePolar * d + suv.y - far * 0.01);
-  outgoingLight = mix(outgoingLight, texture2D(planarReflectionTex, vec2(1.0 - ruv.x, 2.0 - ruv.y)).rgb, planarSmoothness);
+  outgoingLight = mix(outgoingLight, texture2D(planarReflectionTex, vec2(1.0 - ruv.x, ruv.y - 1.0)).rgb, planarSmoothness);
   float lit = clamp(dot(wn, vec3(-planarLightDir.x, planarLightDir.yz)) * 0.5 + planarBrightness + 0.5, 0.0, 1.0);
   outgoingLight *= planarReflectionMode * (lit - 1.0) + 1.0;
 }`;
