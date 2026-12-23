@@ -40,6 +40,8 @@ jobs:
 
       - name: Karaoke timing tests
         run: node --experimental-strip-types --test src/live/karaoke.test.mjs src/live/karaokeFix.test.mjs
+      - name: Face timing tests (the game's blinks and switch fades)
+        run: node --experimental-strip-types --test src/live/faceTiming.test.mjs
       - name: Asset link tests (the CDN's prefix signatures)
         run: node --experimental-strip-types --test src/assetSigning.test.mjs
       # dummy holders in a temporary HOME, no Chrome (~11 s)

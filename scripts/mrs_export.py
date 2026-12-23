@@ -342,8 +342,20 @@ def init_prop_states(data: bytes, start: int):
         yield struct.unpack("<H", m.group(1))[0], m.group(2)[4:].decode(), vals
 
 
+# The 2023-11 to 2024-03 club-room streams (wm-20231102 to wm-20240330) spawn props from an older numbering: ids above
+# the final liveprops' 106 (which no final prefab has, so a later recording can't spawn them) alongside 10, 16 and 21,
+# which meant other things then. Each mapped id's recorded Move is its final prefab's own pose; why each id maps where it
+# does, and which stay out: docs/live-viewer.md, "Room props" (approved by the user 2026-12-23, #171).
+OLD_CLUB_ROOM_PROPS = {10: 5, 16: 7, 21: 10, 120: 4, 118: 6, 115: 78}
+LAST_PROP_ID = 106  # the final masterdata's liveprops
+
+
 def write_props(out_dir: Path, props: dict) -> list:
-    rows = sorted(props.values(), key=lambda o: (o["prop"], o["from"]))
+    rows = list(props.values())
+    if any(o["prop"] > LAST_PROP_ID for o in rows):  # the 2023 numbering: final ids, the recorded one kept as "was"
+        rows = [{**o, "prop": OLD_CLUB_ROOM_PROPS[o["prop"]], "was": o["prop"]} if o["prop"] in OLD_CLUB_ROOM_PROPS else o
+                for o in rows]
+    rows.sort(key=lambda o: (o["prop"], o["from"]))
     (out_dir / "props.json").write_text(json.dumps({"format": "live-props/1", "props": rows},
                                                    ensure_ascii=False, separators=(",", ":")))
     return rows
@@ -709,7 +721,8 @@ def main() -> None:
                 if tail.startswith(EXPR_COMMAND) and len(tail) >= 35 and tail[20:21] == tail[25:26] == b"\x85" \
                         and tail[30:31] == b"\x8b":
                     # 2023 expression: object[4] {u32 ExpressionCommunicator object id << 16, i32 NextId,
-                    # i32 LastId, f32 Weight 0-100}; no IsSwitchControl (the viewer doesn't use it)
+                    # i32 LastId, f32 Weight 0-100}; no IsSwitchControl, so these recordings never blink in the viewer
+                    # (faceTiming.ts switchBlink; the 2023 client that read them isn't in any dump)
                     uid = struct.unpack_from("<I", tail, 16)[0] >> 16
                     nxt, last, w = struct.unpack_from("<i", tail, 21)[0], struct.unpack_from("<i", tail, 26)[0], \
                         struct.unpack_from("<f", tail, 31)[0]

@@ -52,7 +52,8 @@ stays dark where the crowd stood (left out: crowds are off on phones, and walkin
   and running blend by speed, the two gaits kept at the same share of their strides. Keys run (Shift walks); the
   joystick walks up to 60% of its push and runs beyond.
 - **Members**: built as the character viewer builds them (`CostumeKit`, unshaded preset, helper bones, face bones, face
-  rig with the auto blink, cloth). Everyone wears her winter uniform with loafers (`3d_costume_1006…`, series 1006; Kozue
+  rig, cloth). They blink as the character viewer does: story mode's blink on their own EmotionData (`storyBlink.ts`;
+  Kaho every 5.3 s), since #460 replaced the viewer's old 4 s schedule. Everyone wears her winter uniform with loafers (`3d_costume_1006…`, series 1006; Kozue
   and Sayaka hairstyle 02, the only ones with loafers).
 
 ## Members you meet (hasu-campus's `tools/make_campus_npcs.py` → `public/data/campus/npcs.json`, `npcs-<cid>.json`, copied here with `--site`)

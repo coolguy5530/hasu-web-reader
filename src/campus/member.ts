@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import type { CostumeKit } from "../live/costumeKit";
-import { FaceRig, blinkAt, type FaceJson, type Mouth } from "../live/face";
+import { FaceRig, type FaceJson, type Mouth } from "../live/face";
+import { blinkTimingOf, storyBlinkAt } from "../live/storyBlink";
 import type { CostumeCloth } from "../engine/cloth";
 import { createSubBoneController } from "../engine/subBoneController";
 import { pickStoryMotionClips, storyMotionClipList } from "../engine/storyMotion";
@@ -202,7 +203,9 @@ export class CampusMember {
     if (this.face) {
       const e = this.faceJson?.expressions.find((x) => x.key === (this.expression ?? "expression_normal") && x.enable);
       const index = e?.index ?? 0;
-      this.face.apply({ next: index, last: index, w: 1 }, REST_MOUTH, blinkAt(this.cid, this.clock));
+      // story mode's blink on her own EmotionData (storyBlink.ts), where the expression allows one
+      const timing = this.face.ableBlink(index) ? blinkTimingOf(this.cid) : null;
+      this.face.apply({ next: index, last: index, w: 1 }, REST_MOUTH, timing ? storyBlinkAt(timing, this.clock) : 0);
     }
     this.stand.updateMatrixWorld(true);
     this.cloth?.update(dt);
