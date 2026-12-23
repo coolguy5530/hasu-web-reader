@@ -205,7 +205,9 @@ namespace HasuCampus
             get
             {
                 if (catalog != null) return catalog;
-                var file = Path.Combine(Application.dataPath, "..", "..", "..", "public", "data", "live_costumes.json");
+                // the hasu-web-reader checkout: HASU_WEB_READER, else the one this project sits in
+                var repo = System.Environment.GetEnvironmentVariable("HASU_WEB_READER") ?? Path.Combine(Application.dataPath, "..", "..", "..");
+                var file = Path.Combine(repo, "public", "data", "live_costumes.json");
                 return catalog = JObject.Parse(File.ReadAllText(file));
             }
         }

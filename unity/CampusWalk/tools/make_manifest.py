@@ -14,6 +14,7 @@ Usage: uv run unity/CampusWalk/tools/make_manifest.py
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -60,7 +61,9 @@ def main():
 
     npcs = json.loads((REPO / "public" / "data" / "campus" / "npcs.json").read_text(encoding="utf-8"))
     cids = [1031] + [n["cid"] for n in npcs["npcs"]]
-    catalog = json.loads((REPO / "public" / "data" / "live_costumes.json").read_text(encoding="utf-8"))
+    # the hasu-web-reader checkout: HASU_WEB_READER, else the one this project sits in
+    web = Path(os.environ["HASU_WEB_READER"]) if os.environ.get("HASU_WEB_READER") else REPO
+    catalog = json.loads((web / "public" / "data" / "live_costumes.json").read_text(encoding="utf-8"))
     wears = set(cids) | set(ROOMS.values())
     wardrobe = [c["id"] for c in catalog["costumes"] if c["exported"] and c["characterId"] in wears]
     wanted = [(f"3d_stage_{n}", SCENE.format(n)) for n in ["38", *ROOMS]]
