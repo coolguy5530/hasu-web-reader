@@ -476,8 +476,8 @@ export class LiveStage {
     // No alpha in the frame, as in the game: the Fes view renders into B10G11R11_UFloatPack32 targets
     // (docs/live-viewer.md, Bloom), so the alpha its opaque shaders write (the crowd's atlas alpha, outline edges)
     // is dropped and blending that reads the destination alpha gets 1. three.js asks for an alpha canvas whatever
-    // its `alpha` option says (r170), which showed the page through those pixels, so the context is made here
-    // with alpha: false and otherwise three r170's attributes; the bloom's scene target has no alpha either where
+    // its `alpha` option says (r170, still in r187), which showed the page through those pixels, so the context is
+    // made here with alpha: false and otherwise three's attributes; the bloom's scene target has no alpha either where
     // the driver allows (bloom.ts)
     const canvas = document.createElement("canvas");
     canvas.addEventListener("webglcontextcreationerror", (e) => console.warn("[live] WebGL:", (e as WebGLContextEvent).statusMessage), { once: true });

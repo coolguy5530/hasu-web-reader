@@ -20,12 +20,11 @@ Other sessions have these. Check before starting something that overlaps.
 - **Exports and screenshots leave out the cover still** (#400) (2026-12-22, from #399's review): a cover is a DOM image over
   the canvas, so MP4 export, screenshots and Photo Studio save the 3D stage under it (the 13 audio-only streams, and
   since #399 the On air view of any stream with covers). Draw the active cover into the captured frame.
-- **MRS With×MEETS whiteboards and TVs are blank** (#394) (2026-12-22, from wm-20241228 against its archive video):
-  the broadcast's board shows a drawing (カラオケハスノソラ), the viewer's is blank. `mrs_export.py` reads no picture
-  command, so none of the 62 MRS streams with props names one (`props.json` `images`; ALST: 30 of 79). Check the
-  game's code and the `.iarc` tags for an MRS-era equivalent of `AlstTvScreenReceiver` first; then
-  `withmeets_tv_images.py` rebuilds the pictures from the video as for ALST. Timing picked from the video instead
-  would be a new "picked by the archive" case **(ask)**.
+- **MRS With×MEETS against their archive videos, the rest of what's off** (2026-12-23, all 61 compared, two moments each;
+  grids and REPORT.md in `~/.cache/hasu-web-reader/wm-step2/`; the user: none expected, tackle them): room dressing
+  missing (#444); costume, hair and cloth glitches (#446); member spacing, a black hall floor, shadows (#447); the
+  club-room props #171/#175. Props that never moved (#443), blank boards (#394) and hidden items worn (#445) were the MRS
+  export ignoring the init lists, fixed 2026-12-23.
 - **Cry eyes** (#324) (2026-12-20, found checking #125): the game turns a member's cry eyes on from the stream
   (`ExpressionReceiver.cryEyeDataProp`, ALST RPC 2; `docs/alst-live-stream.md`): the highlight shader's `_CryTexture`
   and `_Cry_*` jitter (`docs/story-reader.md`, "Tears"). The viewer doesn't read RPC 2; check first whether any
@@ -430,25 +429,39 @@ found there stays here (e.g. #422, #428).
 
 ## Front page (`src/Home.tsx`)
 
+- **Gacha animation: its see-through canvas makes glows darker than the game's?** (#437) (2026-12-22, from the three
+  r187 upgrade): the canvas is transparent over a black page, so an additive glow over its empty parts shows about
+  src·a³ (r170's AdditiveBlending alpha, kept) where the game's opaque frame shows src·a. Check against the footage; an
+  opaque black canvas would match the game.
+- **Calendar: a week view, a whole-期 overview, story chapters and events** (#275) (2026-12-19): the calendar page
+  (`calendar.html`, docs/ui.md "Calendar") starts with a month view, as the user chose; the week and 期 views, the
+  story's chapters, events and campaigns, and the home menu's launcher picture for the selected day are put off.
+  Which of them and how is the user's call.
 - **The 2023 club-room props, by eye?** (#171) (from #153, 2026-12-17): wm-20231102 to wm-20240330 spawn prop ids from an
   older numbering that no dump has (112–129; 16/21 seem to be the desk), so the viewer leaves out what the venue
   doesn't list, as the game does, and those rooms lack the whiteboard, the desk, the wall photo and the birthday and
   Halloween decorations the archive video shows, and id 16 still draws a pipe chair the video doesn't (docs/live-viewer.md,
   Room props). Drawing them would mean mapping old ids onto today's prefabs by eye (120 → 003 whiteboard, 16/21 → 007 lectern, 112/113 → 077, 114/115 → 078/079),
-  at the prefabs' final poses: an exception to "built only from the game's data" **(ask)**.
+  at the prefabs' final poses: an exception to "built only from the game's data" **(ask)**. Since the MRS export reads
+  the init lists (2026-12-23) the recordings say more: old 10 sits 2.06 m up the back wall with a picture (the wall
+  TV; it shows today's laptop floating there), 16 on the floor at (1.0, 0, 1.64) and 21 on it at 0.885 m with a picture
+  in wm-20231130 (the desk and laptop), 120 shows six named drawings (the whiteboard). Those six streams' new props.json
+  and their two TV pictures are held back until this is decided.
 - **Find the 2023 club-room props** (#175) (2026-12-17): the game's own data for those old ids, before falling back
   to #171. Ruled out: the final liveprops (1–106), the iOS dump and R2606002 iOS catalog (`3d_prop_` up to 106), the
   MEGA folder's other files, the 5.1.0 code (no remap) and the recordings (the id only). Leads: the Android catalog
   and bundle dump (`data-inspect/android-dl/`, never indexed), the 4.12.0/5.0.1 apps in MEGA `Apps/`, a 2023–early
   2024 catalog or masterdata from the community (never the `llll-card` bucket), and the story's club-room sets.
-- **Gacha simulator** (#156) (asked for 2026-12-16): pull on the game's banners using the rates from jayjayli's dump.
-  The likely copy is `Metadata/gacha_details.zip` in the MEGA folder (`data-inspect/mega-metadata/`). It has 215
-  banners, one JSON each with `title`, `notice` (the in-game notes), `paidlimited`, `giftless` and `rates`.
-  `rates` is a list of pull-slot tiers (`min`/`max`; e.g. 1050323 has pulls 1–9 at BR 3% / SR 18% / R 79%, and the
-  10th pull at BR 3% / SR 97%). Each tier has the cards with `rarity`, `name`, `description` (the member), `pickup`,
-  `limited` and `odds`, in units of 1/10,000,000 (each tier's cards add up to 10,000,000). Check with the user that this is
-  the dump they mean. Card art and the pull animation have to come from the game's bundles. It would sit in the
-  game-style menu below, where the game's own Gacha banner was.
+- **Card page: full screen for the get movie** (#412) (2026-12-22, the user): the card page's full-screen button shows
+  only on Art (`media === "art"` in `src/gacha/CardPage.tsx`). The get movie (intro, loop, its BGM and get voice) needs
+  one too, and likely the home and training movies; on phones the video's own full screen, so a portrait movie fills it.
+- **Gacha limit breaks (解放), to rework** (#381) (draft PR #379, branch `agents/156-limitbreak`) (2026-12-21): the game's 解放
+  button and `TPopupTrainingLimitBreak` popup, `lbLv` in the save, the petal room less what breaks cost, the 解放Lv.
+  sort with the list cell's marks. Built, then held back from #376 by the user: the game-styled popup sits oddly against
+  the site's UI, so rework its look before it goes anywhere (docs/card-viewer.md, "Limit breaks").
+- **Gacha collection: level and skill-level sorts need training** (#375) (2026-12-21): the collection (beta,
+  `collection.html`) leaves out the game's level, skill-level and training-count sorts, because the simulator doesn't
+  train cards and every card would tie. They'd need training in the save first (docs/card-viewer.md, "The collection").
 - **The game's home screen and menu, on hold** (#155) (draft PR #95, branch `home-game-menu`, worktree
   `.claude/worktrees/home-game-menu`; 2026-12-16). The front page's first screen as the game's home: the wallpaper full
   screen, the game's footer (Back, MENU, Home) and the home menu MENU opens, with スクールアイドルコネクト (lives) and
@@ -471,6 +484,15 @@ found there stays here (e.g. #422, #428).
 
 ## Repo and infrastructure
 
+- **Merge `main` back into `beta` after the front page release** (#456) (2026-12-22): after #450 docs/beta.md asks for it,
+  but a plain merge on `beta` (6fe14ebf) conflicts in over 600 files, almost all other work that reached `main` and `beta`
+  separately (card JSONs #451, the character viewer, the live viewer, the calendar). The front page already matches on
+  both (#453). `src/Home.tsx`: take `main`'s (its `BETA_PARTS` finds the beta's sections); `src/storyTimeline.ts`: keep
+  `main`'s `storyLivesComplete`.
+
+- **The viewers after a lost WebGL context** (#436) (2026-12-22, from the three.js skills audit with the r187 upgrade):
+  phones drop contexts under memory pressure, and nobody has checked that the story reader, the choreo viewer and the
+  character viewer draw again after `WEBGL_lose_context`'s `loseContext()` / `restoreContext()`.
 - **`render_costume_thumbs.mjs` on the heavy-browser lock** (#274) (2026-12-19): #271 put the headless Chrome scripts on
   `scripts/heavy_lock.mjs` and `headless_live.mjs` on a DevTools pipe, but not the thumbnail runner: changing it flags all
   467 thumbnails (#148). Switch it to `launchChrome()` with the next re-render the thumbnails need anyway.

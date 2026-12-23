@@ -510,6 +510,7 @@ export class Performance {
       bone.matrixWorld.decompose(_pos, _quat, _scale);
       holder.parent?.updateWorldMatrix(true, false);
       holder.matrix.copy(_inv.copy(holder.parent?.matrixWorld ?? _identity).invert()).multiply(_mat.compose(_pos, _quat, _one));
+      holder.matrixWorldNeedsUpdate = true;
       holder.visible = true;
       shown.add(item);
     }

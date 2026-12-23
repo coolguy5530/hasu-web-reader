@@ -1,4 +1,4 @@
-import { useMemo, type CSSProperties } from "react";
+import { useMemo, type CSSProperties, type ReactNode } from "react";
 import { assetUrl } from "../remoteAssets";
 import type { LiveIndexEntry } from "../live/LiveBrowser";
 import { MEMBER_NAMES_EN } from "../live/memberColors";
@@ -85,12 +85,16 @@ export function featuredStream(streams: LiveIndexEntry[], today: Today): LiveInd
  * 「徒町小鈴生誕祭 ~17歳編~」; more appear as streams are uploaded). A stream appears once: the featured one not at all, a
  * birthday stream under its birthday.
  */
-export function ThisWeek({ lives, cal, clips, skip, today, className, style }: {
+export function ThisWeek({ lives, cal, clips, skip, today, calendarHref, strip, className, style }: {
   lives: LiveIndexEntry[];
   cal: HomeCalendar | null;
   clips: HomeClip[];
   skip: string | null;
   today: Today;
+  /** the calendar page, beside the heading (the beta only while the gacha is, docs/beta.md) */
+  calendarHref?: string;
+  /** the mini calendar under the heading (src/calendar/WeekStrip.tsx, the beta only as the calendar is) */
+  strip?: ReactNode;
   className?: string;
   style?: CSSProperties;
 }) {
@@ -114,14 +118,24 @@ export function ThisWeek({ lives, cal, clips, skip, today, className, style }: {
       .map((e) => e.l);
     return { birthdays, events };
   }, [lives, cal, skip, today]);
-  if (!events.length && !birthdays.length) return null;
+  // with the calendar link the heading stays, so the link does
+  if (!events.length && !birthdays.length && !calendarHref) return null;
   // a landscape clip's first frame where there is one (an upright With×MEETS clip would be cropped to a strip in this
   // 16:9 box: the archive thumbnail then)
   const poster = (id: string) => clips.find((c) => c.live === id && !c.portrait);
   return (
     <section className={className} style={style}>
-      <h2 className="text-lg font-medium">This week</h2>
-      <ul className="mt-3 space-y-4">
+      <h2 className="flex items-baseline gap-3">
+        <span className="text-lg font-medium">This week</span>
+        {calendarHref && (
+          <a href={calendarHref} className="ml-auto py-2 text-sm font-medium text-fg underline decoration-line underline-offset-4 hover:decoration-fg">
+            Calendar
+          </a>
+        )}
+      </h2>
+      {strip}
+      {(birthdays.length > 0 || events.length > 0) && (
+      <ul className={`${strip ? "mt-5" : "mt-3"} space-y-4`}>
         {birthdays.map((b) => (
           <li key={b.c} className="flex items-start gap-3">
             <MemberBadge characterId={b.c} size={28} decorative className="mt-0.5" />
@@ -150,9 +164,9 @@ export function ThisWeek({ lives, cal, clips, skip, today, className, style }: {
             <li key={l.viewer!.id}>
               <a href={fromTheStart(l.viewer!.id, cal)} className="group flex items-center gap-3">
                 {src ? (
-                  <img src={src} alt="" loading="lazy" className="aspect-video w-28 shrink-0 rounded-md bg-surface object-cover" />
+                  <img src={src} alt="" loading="lazy" className="aspect-video w-28 shrink-0 rounded-md bg-surface light:bg-line object-cover" />
                 ) : (
-                  <span className="aspect-video w-28 shrink-0 rounded-md bg-surface" />
+                  <span className="aspect-video w-28 shrink-0 rounded-md bg-surface light:bg-line" />
                 )}
                 <span className="min-w-0">
                   <span className="block text-xs text-muted">{anniversaryLabel(l.liveStart!, today)}</span>
@@ -164,6 +178,7 @@ export function ThisWeek({ lives, cal, clips, skip, today, className, style }: {
           );
         })}
       </ul>
+      )}
     </section>
   );
 }

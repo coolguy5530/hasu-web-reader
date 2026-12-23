@@ -111,6 +111,7 @@ export class LiveSetting {
   private follow() {
     this.host.ground.updateMatrix();
     this.root.matrix.copy(this.host.ground.matrix);
+    this.root.matrixWorldNeedsUpdate = true; // updateWorldMatrix skips a matrixAutoUpdate-off node without it (r185)
     this.root.updateWorldMatrix(true, false);
   }
 
@@ -264,12 +265,22 @@ export class LiveSetting {
     camera.updateMatrixWorld();
     v?.drawParticles(camera);
     this.viewport.set(0, 0, size.x, size.y);
-    v?.beforeRender(renderer, scene, camera, this.viewport);
-    if (bloom && QUALITY.bloom && this.bloomSupported && v?.bloom) {
-      this.bloomTarget ??= InspixBloom.target(renderer);
-      this.bloomPass ??= new InspixBloom(this.bloomTarget);
-      this.bloomPass.render(renderer, scene, camera, size.x, size.y);
-    } else renderer.render(scene, camera);
+    // the world matrices once, before the moving lights read them (beforeRender: the gobos' and beams' object space;
+    // else a frame old while a head pans, #441), then the renderer's own update is off for the frame's passes, as in
+    // LiveStage.render
+    scene.updateMatrixWorld(true); // forced: the matrixAutoUpdate-off holders (VLB, items) too, whatever the scene's own flag
+    const matrixAuto = scene.matrixWorldAutoUpdate;
+    scene.matrixWorldAutoUpdate = false;
+    try {
+      v?.beforeRender(renderer, scene, camera, this.viewport);
+      if (bloom && QUALITY.bloom && this.bloomSupported && v?.bloom) {
+        this.bloomTarget ??= InspixBloom.target(renderer);
+        this.bloomPass ??= new InspixBloom(this.bloomTarget);
+        this.bloomPass.render(renderer, scene, camera, size.x, size.y);
+      } else renderer.render(scene, camera);
+    } finally {
+      scene.matrixWorldAutoUpdate = matrixAuto;
+    }
   }
 
   /** No venue drawn: the bloom's HDR targets go (about 100 MB at a 2x 1280 x 800 canvas), as LiveStage frees them unused. */

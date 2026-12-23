@@ -55,6 +55,12 @@ jobs:
       - name: Karaoke fix script tests
         run: python3 -I scripts/test_karaoke_fixes.py
 
+      - name: Gacha draw tests
+        run: node --experimental-strip-types --test src/gacha/rng.test.mjs src/gacha/anim/timeline.test.mjs
+
+      - name: Calendar tests
+        run: node --experimental-strip-types --test src/calendar/model.test.mjs
+
       # no GPU to re-render them: fails when a change touches what a checked thumbnail is drawn from (#148)
       - name: Costume thumbnails
         run: node scripts/check_costume_thumbs.mjs
@@ -80,6 +86,11 @@ jobs:
           npm run build
           test -f dist/data/catalog.json
           test -f dist/pjsk/index.html
+          test -f dist/cards.html
+          test -f dist/gacha.html
+          # the calendar and the card collection are beta only (vite.config.ts builds them with VITE_BETA=1)
+          test ! -e dist/calendar.html
+          test ! -e dist/collection.html
           # the site's characters.html is the placeholder, not the viewer
           grep -q "coming back soon" dist/characters.html
           test -z "$(ls dist/static/characters-*.js 2>/dev/null)"

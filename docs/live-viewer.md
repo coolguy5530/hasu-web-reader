@@ -425,8 +425,7 @@ streams too (below).
   23 under the official path).** The recordings carry the same room objects as ALST's, in MRS encoding
   (`mrs_export.py`, tags `0x8d` string, `0x71` Vector3, `0x73` Quaternion): `Prefabs/Camera/FixedCamera`
   spawn params `[name, position, euler, bool, fov, Index]` (index.json `cameras`),
-  `Prefabs/ScenePropManipulator` `[propId]` (props.json; no position updates, so the prefab pose),
-  `FootShadowManipulator` `[characterId]` with `ReceiveVisible` changes (`footShadow`), and two scene-level
+  `Prefabs/ScenePropManipulator` `[propId]` (props.json; below), `FootShadowManipulator` `[characterId]` with `ReceiveVisible` changes (`footShadow`), and two scene-level
   RPCs whose latest value is also buffered at the start of every segment: `SyncDynamicCamera` (byte[18]:
   u8 camera type, i32 id; the switcher, camera.json `switch`, e.g. 2024-12-14 cuts from fixed camera 9 to the
   AFTER's camera 10) and `SyncCoverImage` (the still's name, `covers`). The switcher's moving cameras are in
@@ -445,7 +444,17 @@ streams too (below).
   video shows. Eight streams from 2023-11 to 2024-05 have no venue in their details (`live_location_id` 0), matched
   by eye against the archive video (`STAGE_BY_EYE` in `withmeets_batch.py`; approved, CLAUDE.md): seven are the club
   room (stage 03) and 2024-04-27's interview is Ginko's room (stage 27). Six of the club-room ones (wm-20231102 to
-  wm-20240330) spawn props from an older numbering, below (Room props). The archive list's cast
+  wm-20240330) spawn props from an older numbering, below (Room props). **The room's state is in each segment's init
+  lists** (`u16 object id | u32 name length | name | u32 data length | data`, data an object[]), not only in the
+  timeline: a prop's `Move` (Vector3), `Rotate` (Quaternion), `SwitchVisible` (bool) and `ShowTvScreen` (the picture's
+  file name, "" for none), and a hand item's `ReceiveItemVisible` (bool). Until 2026-12-22 `mrs_export.py` read none of
+  them, so props stood at their prefab pose, never moved or went away, boards and TVs were blank (27 streams name 37
+  pictures this way, #394) and items the stream had hidden were worn (wm-20250113's Santa hat over Sayaka's party
+  cone, wm-20240302's Santa hat and antlers on Kaho, wm-20241107's microphone; #445). Measured against the archive
+  video at 4 streams (#443): wm-20250510's tablet angled in the corner, wm-20241123's chair behind the member,
+  wm-20250501's desk and laptop gone from 1352 s, wm-20250116's layout changes. A prop's destroy now sets its `until`.
+  `mrs_export.py --room-only` rewrites props.json (and index.json `props`) and items.json from a recording on the
+  index's stored clock, nothing else. The archive list's cast
   (`characters`, from the details) can differ from who is in 3D: wm-20231102 lists Megumi, whom the recording doesn't
   have, and wm-20250206 leaves out Ceras, who is there as a guest from 700 s.
 - **The archive video starts about 540 s into the recording.** The recording starts when the room
@@ -478,7 +487,7 @@ streams too (below).
   WorldRotation, 3 IsVisible, 4 AnimationTrigger, re-sent every segment. `CreatePropFromMasterId`
   (RVA 0x502382C) instantiates the prefab at its own world pose, only if the venue lists the prop
   (`LiveLocationsMasterExtension.PropsIdsArray`, `livelocations` column 3); the position/rotation
-  handlers set the prop's world transform. Most props never move. `alst_export.py` writes
+  handlers set the prop's world transform. Most props never move (an MRS stream's moves are in its init lists, above). `alst_export.py` writes
   `props.json` (and `index.json` `props` = their count); props are exported with
   `export_costume.py 3d_prop_NNN --out public/assets/live/prop` (`src/live/props.ts`). RpcId 10 on the
   whiteboard carries an image name (`<hash>.jpg`, what was drawn on it); not available.
@@ -538,7 +547,12 @@ streams too (below).
   client's spelling), which no mirror kept. `scripts/withmeets_tv_images.py` recovers them from the archive
   video: the screen's corners projected through the fixed camera land on the board within a few pixels, so
   frames are warped back and median-combined with the members masked out (`live/tv/<name>.webp`); covers are
-  the whole frame (`--covers`, `live/cover/<name>.webp`). The viewer shows both ("The stream's still images").
+  the whole frame (`--covers`, `live/cover/<name>.webp`). Where members sit in front of a board the whole time the
+  video never shows that part, and the median keeps a faint ghost of them (wm-20250129, wm-20250220, wm-20250403,
+  wm-20250423; 2026-12-22): Telea inpainting of every pixel the member boxes (0.8 × 1.8 m) cover in all frames was
+  tried and dropped, since the boxes are generous (55–100% of those boards) and it wiped pictures that read fine. The
+  board pictures of the 2023 club-room streams' whiteboard (old prop id 120) aren't rebuilt: no model to project.
+  The viewer shows both ("The stream's still images").
   A stream with nobody in 3D (`audioOnly`: 13 streams) shows its covers in place of the stage; a stream with
   members shows them only in the On air view, as the broadcast replaced the 3D view with them there (stand-by
   cards during outfit changes and breaks, slides of past lives; the user's call, 2026-12-22, #395), and keeps the
@@ -1935,7 +1949,7 @@ rest of the quality). RVAs are 5.1.0.
   default `Wait` between reactions). The crowd's three shaders (`AudienceBody`, `_Cutout`, `AudiencePenlight*`) are
   opaque in the game (Blend One Zero, ZWrite On, read from the bundles' pass state 2026-12-15) and write the
   texture's alpha, which the game's opaque screen never shows; the body atlas's alpha is 0 on about 16% of its
-  texels (the same 1024² atlas in all 8 venues' body material; the own atlases of 30 and 36, above, have 5–8%). three.js (r170) asks for an alpha canvas whatever its `alpha`
+  texels (the same 1024² atlas in all 8 venues' body material; the own atlases of 30 and 36, above, have 5–8%). three.js (r170, still in r187) asks for an alpha canvas whatever its `alpha`
   option says, so those parts of the bodies let the page show through (white in captures; 55,465 see-through
   pixels in a 1280×720 frame of the arena). The game never sees it, though: its Fes view renders into
   `B10G11R11_UFloatPack32` (the bloom notes above), a format with no alpha, so the alpha is dropped and blending that reads
@@ -2205,7 +2219,7 @@ work, and the traps:
   matched the store's files, and the new objects checked to be those files gzipped (`gzip_live_chunks.py`). Likewise a folder that
   changed only in files a thumbnail never reads: on 2026-12-21 fes-20251031's `dmx.json`, `renderers.json` and `screens.json` were
   rewritten to the venue textures' WebP names, and thumbnails draw without the venue (`stage=0`, `setStage(false)`; those three
-  load only once a venue is in, LiveStage.ts), so `live/fes-20251031`'s recorded version was updated. Likewise code that can't change a picture: on 2026-12-21 (#369) `deferredMip0.ts` gained a function only the story reader calls and `gamePropMaterial.ts` an argument the live viewer never passes; four thumbnails re-rendered with them matched the bucket's (0 changed), and the two files' recorded hashes were updated. A change outside the hashed files that still
+  load only once a venue is in, LiveStage.ts), so `live/fes-20251031`'s recorded version was updated. Likewise code that can't change a picture: on 2026-12-21 (#369) `deferredMip0.ts` gained a function only the story reader calls and `gamePropMaterial.ts` an argument the live viewer never passes; four thumbnails re-rendered with them matched the bucket's (0 changed), and the two files' recorded hashes were updated. On 2026-12-22 (the manifest's 2026-12-23, UTC) three r170 → r187 (a new three version is an input) re-rendered all 474: 473 matched the bucket's; `3019104301` crossed the patch threshold (0.41%) on cloth settling half a pixel apart, which main's own re-render already shows below it (a 31-costume sample on main against the branch: 10 byte-identical, the rest at most 31/255 in speckles), so it was recorded stale, then uploaded at the user's word (#440; the old one is in the bucket's `tools/backups/live/costume-thumb-2026-12-22-before-440/`). A change outside the hashed files that still
   reaches the picture (a new shader chunk imported only through a skipped module, say) isn't caught.
 - **Preview** (`src/live/costumePreview.ts`), modelled on Project Sekai's costume screen as its code shows it.
   `ScreenLayerLiveCostumeSelect` and `UIParts3DCharacterViewer` were read from the 7.1.1 client's Il2Cpp dump
@@ -2706,7 +2720,7 @@ again: the viewer's entry for every build, the placeholder plugin gone, the Memb
   drawn, as the game doesn't draw her, with a note; one who isn't there when the song begins dances round where she
   comes on. `src/characters/performance.ts` poses the shown costume from that member's recording with the choreo
   viewer's own pieces: the motion, lip and helper-bone chunks, the humanoid solver (`writePose`), the expression track
-  (`expressionRemap` onto another character's face), the game's auto blink and the hand props the stream spawned
+  (`expressionRemap` onto another character's face), the viewer's auto blink (`blinkAt`: its own schedule, not the game's) and the hand props the stream spawned
   (items.json, ItemSyncTransform's world-position-and-rotation hold). Placed as LiveStage.stageRoot places her (the
   spawn's root rotation, the height by the shown body, the ground by the recorded one), less where she stood when the
   song began. On another character's body her arms take Unity's humanoid hand IK onto the performer's own hand goals

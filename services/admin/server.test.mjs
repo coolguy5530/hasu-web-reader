@@ -10,7 +10,7 @@ import {
   signSession,
   verifyGoogleIdToken,
 } from "../shared/auth.mjs";
-import { countLiveOpens, createAdminHandler, createGithubPrs, dayRange, loadBucketMs, percentile, summarizeLoads, summarizeReading, summarizeTabEnds, summarizeViewer } from "./server.mjs";
+import { countLiveOpens, createAdminHandler, createGithubPrs, dayRange, histPercentile, loadBucketMs, percentile, summarizeGacha, summarizeLoads, summarizeReading, summarizeTabEnds, summarizeViewer } from "./server.mjs";
 
 const NOW = Date.UTC(2026, 11, 10, 12);
 const clock = () => NOW;
@@ -295,7 +295,7 @@ assert.match(page.headers["content-security-policy"], /frame-ancestors 'none'/);
 assert.equal(page.headers["x-robots-tag"], "noindex, nofollow");
 
 // everything under /api needs a session
-for (const url of ["/api/me", "/api/overview", "/api/loads", "/api/reading", "/api/viewer", "/api/events"]) assert.equal((await invoke({ url })).status, 401, url);
+for (const url of ["/api/me", "/api/overview", "/api/loads", "/api/reading", "/api/gacha", "/api/viewer", "/api/events"]) assert.equal((await invoke({ url })).status, 401, url);
 
 // sign-in: a good token for an allowed address sets a Secure, HttpOnly, SameSite=Strict cookie
 const bad = await invoke({ method: "POST", url: "/auth/google", headers: json, body: { credential: idToken({ email: "intruder@example.com" }) } });
@@ -322,6 +322,9 @@ const ld = (await invoke({ url: "/api/loads?days=3", headers: session })).json()
 assert.equal(ld.days, 3);
 assert.deepEqual(ld.pages, {});
 assert.deepEqual(ld.prs, []);
+const gc = (await invoke({ url: "/api/gacha?days=3", headers: session })).json();
+assert.equal(gc.days, 3);
+assert.deepEqual(gc.sites, {});
 const rd = (await invoke({ url: "/api/reading?days=3", headers: session })).json();
 assert.equal(rd.readers, 0);
 const vwApi = (await invoke({ url: "/api/viewer?days=60", headers: session })).json();
@@ -404,5 +407,24 @@ assert.equal((await invoke({ url: "/api/fixes", headers: session })).status, 503
 // sign-out clears the cookie
 const out = await invoke({ method: "POST", url: "/auth/logout", headers: { ...session, ...json }, body: {} });
 assert.match(out.headers["set-cookie"], /Max-Age=0/);
+
+// gacha reports (#156): a page load's last report counts, per site; percentiles from merged histograms
+assert.equal(histPercentile([0, 0, 0, 0, 0, 0, 0, 0], 50), null);
+assert.equal(histPercentile([0, 2, 0, 0, 0, 0, 0, 0], 50), 175); // half-way through 100–250
+{
+  const rep = (site, s, n, extra) => ({ jsonPayload: { event: "gacha-report", site, s, n, ...extra } });
+  const g = summarizeGacha([
+    rep("coolguy5530.github.io", "aaaaaaaa", 1, { pulls: 1, loads: { bgm: { n: 1, ok: 1, bytes: 100, h: [0, 1, 0, 0, 0, 0, 0, 0] } } }),
+    rep("coolguy5530.github.io", "aaaaaaaa", 2, { pulls: 2, device: "phone", loads: { bgm: { n: 2, ok: 1, err: 1, bytes: 200, h: [0, 1, 1, 0, 0, 0, 0, 0] } }, waits: { pull: { n: 2, shown: 1, h: [1, 0, 0, 0, 1, 0, 0, 0] } } }),
+    rep("hasu-beta-396219585185.us-central1.run.app", "bbbbbbbb", 1, { pulls: 5 }),
+    { jsonPayload: { event: "load-report", page: "story" } },
+  ]);
+  const site = g["coolguy5530.github.io"];
+  assert.equal(site.visits, 1);
+  assert.equal(site.pulls, 2);
+  assert.deepEqual(site.loads[0], { kind: "bgm", n: 2, ok: 1, err: 1, ab: 0, bytes: 200, p50: 250, p95: 475 });
+  assert.deepEqual(site.waits.map((w) => `${w.wait}/${w.device}/${w.n}/${w.shown}`), ["pull/all/2/1", "pull/phone/2/1"]);
+  assert.equal(g["hasu-beta-396219585185.us-central1.run.app"].pulls, 5);
+}
 
 console.log("All hasu-admin tests passed.");

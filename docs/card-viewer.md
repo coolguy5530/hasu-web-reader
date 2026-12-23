@@ -1,0 +1,242 @@
+# The card pages (#156)
+
+A page for each card at its own address, and the list of every card, asked for on 2026-12-19 ("a full card viewer
+page, not just the modal"). Stacks on the gacha simulator (`docs/gacha.md`, branch `agents/156-gacha`). In the beta lane
+since 2026-12-19 (`beta` ed33cb19, the user's request; `docs/beta.md`).
+
+## Addresses
+
+- `cards.html`: every card. The list's search, filters and sort are in the query (`q`, `m`, `r`, `lt`, `st`, `mo`,
+  `ap`, `src`, `own`, `sort`, `dir=asc`).
+- `card/<series>.html`: one card, over the same list (the query keeps the list, so prev / next step through it as
+  filtered). The build writes one per card (`vite.config.ts`, `sharePages`): the built `cards.html` with the card's
+  name, rarity and member as its title and description and `gacha/og/<series>.jpg` as its link preview, so a link
+  pasted into a chat shows the card (the user's pick, 2026-12-19). A vertical card's (BR, mBR: 17) is portrait,
+  830 × 1280, its art turned upright (asked for 2026-12-19). The dev server answers these paths with
+  `cards.html`. `cards.html?c=<series>`, the first version's links, still opens the card.
+- The gacha's card popup (`CardViewer`, over a result) links to the card's page.
+- `collection.html`: the cards you have in the simulator ("The collection" below); its filters, sort and the card
+  open (`c`) are in the query (`m`, `r`, `st`, `mo`, `ap`, `src`, `sort`, `dir=asc`, `c`).
+
+## What the references do (surveyed 2026-12-19)
+
+- **sekai.best** (Project SEKAI): art tabs (normal / trimmed / trained), a list of label: value rows with links,
+  the skill with a level slider, stats with a card-level slider, side stories. No prev / next. On the list: grid /
+  agenda / comfy views, a filter panel, sort by id / rarity / release / power; filters kept in localStorage.
+- **hamproductions/llll** (UI ideas only; no assets from it): before and after art side by side, rarity and style
+  icons, a 2×2 stat grid, a limit-break select that changes every number, tabs for the two game modes with the skills.
+- **kachagain**: one table per card (art before / after, source, style, mood, skills as "12..30%" ranges); phones get
+  separate pages with portrait crops.
+- **wikiwiki llll_wiki**: card info, stats at several levels, the スクステ and スクショウ skills as Lv.1–14 tables,
+  voices, related cards.
+- **Hearthstone** (the official library, hearthpwn, HearthstoneTopDecks): big art next to linked facts, related
+  cards; the official library steps prev / next through the filtered list (arrow keys, swipe), filters in the address.
+
+## The data
+
+`scripts/build_gacha_catalog.py` calls `scripts/card_details.py`, which writes `public/data/cards/<series>.json`
+(about 1.6 KB gzipped each) and adds the list's fields to `cards.json`. It reads the 5.1.0 masterdata with each table's
+record class fields from `dump.cs`:
+
+| What | Where |
+| --- | --- |
+| Training stages: one `carddatas` row per `EvolveTimes` (0–4; DR, BR, LR start at 1) | `CardDatasRecord` (dump.cs 405672) |
+| Stats: スマイル / ピュア / クール / メンタル at the stage's first and top level (`Initial*`, `Max*`); `BeatPoint` is 100 on all 2,695 rows, so it isn't shown | `carddatas` |
+| Level ranges: each stage's top level (UR 60 / 80 / 100 / 110 / 120; LR and DR 100–140) | `cardrarities` `Evolution<n>_MaxLevel` |
+| School Idol Stage: スペシャルアピール (`SpecialAppealSeriesId`, changes with training), スキル (`SkillSeriesId`), 特性 (`AttributeId`): name, icon, AP (`SkillCost`), text at Lv.1–14 | `cardskillseries`, `cardskills` |
+| Rhythm game: センタースキル, スキル (`ConsumeAP`, which drops with training: Dream Believers 11 → 8), センター特性 (a row per effect, one text) | `centerskills`, `rhythmgameskills`, `centerattributes` |
+| Style (`Style` 1–4: Performer / Moodmaker / Cheerleader / Trickstar, `FilterListStyle`) and mood (`Mood` 1–3: Happy / Neutral / Mellow, `FilterListMood`) | `carddatas` |
+| Voices: the cues of the card's bank `vo_card_<series>.acb` (538 cards): `gacha_0001/0002`, `livestart_0001`, `skill_0001`, `spappeal_0001` (the last three named in `stylevoices`), on some cards `spappeal_0101` and `spduet_0101`, and `training_0001` / `message_0001` (`TPopupTrainingVoicePlayer`'s two buttons; 「ボイスメッセージ」) | raw CRI banks |
+| Movies: the home movies and get movie (`docs/gacha.md`) and `picture_ur_training_<series>_in/_loop` (354 cards) | raw USM |
+| How it was given out: the gacha banners (first date = the earliest banner start), GP PRIZE exchange (`gpprizeexchanges`: GP PRIZE交換チケット ×n from a date), select tickets (`selectticketseries` + `selectticketexchangerate`; end dates in 2035 and 2038 are "never closed" placeholders) | those tables |
+
+**Stats at a level** follow the game's code: `UserOwnCard.GetLevelBoundaries` (5.1.0 RVA 0x46F5B64) gives a stage's
+range as the previous stage's top level to its own (from 1 at stage 0, and at stage 1 for DR, BR and mBR, whose cards
+start there; an LR also starts at stage 1 but counts from its `Evolution0_MaxLevel`, 0), and
+`CalculateParam` (0x46F5A30) is `initial + ceil((max − initial) / (hi − lo) × (level − lo))`, the initial value
+where the range is empty. Limit break changes neither the stats nor the level cap (`GetStyleLevelRange`, 0x43EC1DC,
+returns the same range). The page's level slider runs over the chosen stage's range.
+
+Not in the dump, so left out: a release date (`cardseries.StartTime` is the placeholder 2022-12-31 15:00 on 531 of
+551 series; the page says when the card was first in a gacha instead), and how the 26 DR cards were given out (the
+page says the data doesn't have it).
+
+**English card text** (updated 2026-12-22): 100% coverage across all 549 cards for card titles, School Idol Stage skills
+(2,624/2,624), Rhythm Game skills (3,284/3,284), and select tickets (1,947/1,947), credited and linked under the skills:
+- **Card titles** (`data_cache/card_titles_en.json`, `scripts/import_card_titles.py`): 207 unique titles from kachagain
+  (131), official English song titles (`data_cache/hasu_song_titles.json`, 47), Idol Story (`idol.st/LinkLike/cards/`, 26),
+  and 3 curated fills (`105/Setsuna & Ceranyan`, `B.G.P. Photographer`, `Hasunosora School Idol Club 103rd generation
+  student`). Shown across `cards.html`, `card/<series>.html` (with the Japanese title muted underneath), the hover
+  preview / popup (`CardViewer`), and `collection.html`, and indexed in the list search (`cards.json` `en` / `sne`).
+- **Skills & select tickets**: `kachagain` (`data_cache/kachagain_skills_en.json`, `scripts/import_kachagain_skills.py`,
+  1,634 matched 5.1.0 SIS skills) is used first where `template()` confirms the numbers match 5.1.0; the remaining SIS
+  skills, all Rhythm Game skills (`centerskills`, `rhythmgameskills`, `centerattributes`), and 52/53 select tickets come
+  from `idol-bbq-utils/linkura-master-translation` (`data_cache/linkura_skills_en.json`, `scripts/import_linkura_skills.py`,
+  extracted into `{0}`, `{1}`, … templates so every number comes from 5.1.0 masterdata and `cards/*.json` stays compact);
+  the final EOS cards not in either source (64 names, 142 templates, 1 ticket) are filled in `data_cache/card_skills_en_extra.json`.
+  The page fills each `{n}` placeholder with the game's own number at the chosen level.
+
+**Card voice transcriptions** (added 2026-12-22): Japanese transcriptions for all 4,216 voice lines across all 538 voiced
+cards (`data_cache/card_voices_ja.json`, `scripts/import_card_voices.py`), stored in each card's `voiceText` map and
+displayed under each playable voice line on the card page (credited and linked below the voices):
+- **Irodori** (`irodori-drop.com/others/lovelive/hasunosora/linklikecard-portal/`): 549/549 cards matched, 4,212/4,216
+  cues (`入手時`, `特訓1回目`/`特訓2回目`/`特訓時`, `ライブ開始時`, `スキル発動時`, `スペシャルアピール`,
+  `スキル発動時(クロスボイス)`). On DR cards (no gacha cues), `入手時` maps to `training_0001` and `特訓時` to
+  `message_0001`; on BR/LR/single-training cards, `特訓時` maps to `message_0001`.
+- **Link! Like! Love Live! Wiki*** (`wikiwiki.jp/llll_wiki/`): fills the 2 `training_0001` cues missing on Irodori
+  (`1021502`, `1031502`).
+- **Audio boundary alignment**: Irodori writes `gacha_0001` + `gacha_0002` together under `入手時` and multi-line cross
+  voices under `クロスボイス`; `whisper-large-v3-mlx` was run over the short `gacha_0001` and `spappeal_0101` clips solely
+  to locate the exact split boundary inside the human-written text (keeping 100% of the human transcription), and to
+  transcribe the 2 unused duet cues on `1021506` (`spappeal_0101` / `spduet_0101`).
+
+## The page
+
+`src/gacha/CardPage.tsx`, data helpers in `src/gacha/cardDetail.ts`:
+
+- Header: back to the list, the name, its place in the list, prev / next (arrow keys; a horizontal swipe on the art).
+- The art (landscape, full width on a phone) with 特訓前 / 特訓後 (not on the 64 series whose art training doesn't change: every
+  LR, DR and BR and 12 URs, whose two arts and home movies are the same picture in two copies, 2026-12-20; their stats
+  still go through the stages) and a full-screen view (pinch to zoom; 回転 or R turns it a
+  quarter clockwise, animated, rotation and fit as one transform so it always fits; a BR opens upright), and a row of thumbnails:
+  イラスト, ホーム (before / after), 獲得演出, 特訓演出 (movies play portrait over the art blurred; get and training
+  movies play the intro, then loop). A switch keeps the view on screen until the next has a frame, with the loading pill
+  in the picture's top-right corner while it waits (2026-12-20; `src/gacha/cardMedia.tsx`, shared with the popup).
+- Rarity, name, member(s) with the game's symbols (`icon_charasymbol`; Sachi has none, so her badge), style and mood
+  with their icons, limited type, pulled in this browser's gacha.
+- ステータス: the training stage (as the game counts it), a level slider over its range, the four stats (bars against
+  the highest value any card has).
+- スキル: スクールアイドルステージ / リズムゲーム (the game's `StatusViewSwitch`), a skill-level slider, each skill's
+  icon, name, AP and text with the game's numbers highlighted.
+- ボイス: each line with its length and Japanese transcription; one plays at a time.
+- 入手: first in a gacha, GP PRIZE, the banners that featured it and had it in their pool (links into the gacha),
+  select tickets (three, then the rest on a tap).
+- The member's other cards, then prev / next.
+- On a wide screen the picture and the voices / how to get are on the left, the facts, stats and skills on the right.
+
+## The list
+
+`src/gacha/CardsPage.tsx`: by member when unsorted (rarest first), with the search (card, member and skill names), the
+member row, the rarity chips, and the game's own card-list filter popup look (`GamePopup`): rarity, style, mood, skill
+AP (1–7, 8+, `FilterListSkillAP`), limited type, how it was given out, pulled. Sorts after the game's
+`CardSortModel.SortType`: rarity, each stat, AP, plus the first gacha; a sorted list shows the value under each card.
+
+Each card is drawn as the game's CardView: the art after training (`card/<series>_after.webp`), its rarity frame and the top-left corner, the School Idol Stage
+skill's AP in the mood's digits over its skill icon (`src/gacha/CardCorner.tsx`, cards.json `sk`, `ap`, `mo`; the
+last training stage's skill). The same corner is on the gacha result, the hover preview and the card page's strip
+(2026-12-19; until then only the result had it).
+
+The list's filters, sorts and their labels are shared with the collection (`src/gacha/cardList.ts`, the filter popup's
+rows `CardFilterRows.tsx`).
+
+## The collection
+
+`collection.html` (`src/gacha/CollectionPage.tsx`, asked for 2026-12-21: "a card collection page similar to the game",
+where the gacha menu's 所持カード led to a dialog): the cards you have in the simulator (the save's `owned`,
+docs/gacha.md "Saved on the device"), laid out as the game's own list of them.
+
+- **Which screen.** The game's コレクション scene (`Collection.unity`, level25 of the APK's data.unity3d) lists stickers,
+  music, the gallery, members and emoji, not cards. Its cards are in two lists, both of the cards you own only: the
+  Member scene's (level27, `MemberCardListScrollView`, from `GetCharacterInfoResponse`'s card list, with
+  「表示するカードがありません。」 (`member_no_card`) when there are none; `MemberDetailPanel.IsDisplayTargetCard` 0x4CE7B18
+  checks only the member) and the Training scene's grid (level37, `TrainingCardListPanel`, titled 「カード一覧」
+  (`training_title_card_choice`, also the Member screen's `member_go_to_card_list`), CardView cells, 「条件に合うカードを
+  所持していません。」 (`training_filter_card_empty`) when a filter leaves none). The page follows the Training grid: it's
+  the game's list of every card you own, with its filter and sort. Cards you don't own aren't listed, as in both.
+- **Layout** at the panel's own rects (level37's prefab tree, in the scene's units; the canvas is landscape,
+  1920 × 1080), with its sprites (`ui_sukusute_*`, `scripts/export_gacha_ui.py`), on every screen (2026-12-21: the first
+  version was a phone column with the members in a row that scrolled sideways, which the game never had):
+  - the title band (`ui_sukusute_obi_title`, 429 × 156 at the top left), and the site's links where the game's 期
+    dropdown sits (top right);
+  - **the member selector:** `SideMenu`, a column 259 wide from 155 down to the bottom (`ui_sukusute_window_03`): 全員
+    (its check box and tick) at the top, a line (`ui_sukusute_line_01`) at 178, and the members in
+    `TrainingCharaIconListView`, a `Scroller` with `scrollDirection` 0 (the dump's `ScrollDirection.Vertical`) behind a
+    `RectMask2D`, 140-unit cells 10 apart in a 160.9-wide view, so one across: a column that scrolls up and down. The
+    picked member gets `ui_sukusute_icon_frame_01_on` (150, behind the icon). Nothing scrolls sideways;
+  - **the card window** from 241 to the right edge, 155 down to 20 above the bottom (`ui_sukusute_window_03_re`), the grid
+    inset 85 / 37 / 40 / 40 in it (`TrainingCardListView`: 162 × 220 cells, 14 apart across, 10 down, as many across as
+    fit, 60 above the first row and 125 under the last), scrolling on its own;
+  - **its bottom row,** 123 above the window's foot: 所持数 (`ui_sukusute_obi_card_num`, 252 × 72 centred 221 in: the
+    label on its light part, the count on its dark one), and at the right 絞り込み (`ui_sukusute_btn_filter(_off)`,
+    93 × 99) against the sort button (`ui_sukusute_btn_07_on`, 290.7 × 80, its right edge 3 in;
+    `ui_sukusute_icon_sort_01/02`). The grid scrolls under it, as the game's does.
+
+  A wide screen gets the scene fitted (the smaller of width / 1920 and height / 1080: 0.75 at 1440 × 900, 1 at
+  1920 × 1080, eight cells across). An upright phone, which the landscape scene doesn't fit, keeps the game's column and
+  window but readable (the user's pick, 2026-12-21, after the whole scene scaled down made cards 63 px wide at 390): the
+  side menu narrowed to 16 % of the width (全員 over the line, the icons smaller, still one across, scrolling up and
+  down), the card window the rest with three cells across (98 px at 390, 80 at 320, 109 at 430), and the bottom row
+  (所持数, 絞り込み, the sort) in a bar under the window rather than over its foot, so it never covers a card. The chrome
+  is at 877 units across. The game's own font (FOT-RodinPro) is replaced by Noto Sans JP.
+- **Background** (2026-12-21; until then a pale gradient stood in, against which the windows' translucent rims read as
+  a second, doubled outline): the scene's own. Its `BGs` node is a `DeckEditBackground`, whose `Initialize` (0x4B6CCAC)
+  loads the five live-select backgrounds, `top_background_{0:D9}` (`GameDefine.GetTopBackgroundAddress` 0x5063F44) for
+  each `eSelectLivePanelMove` in its `Backgrounds` (Top, Questlive, Dailylive, Dreamlive, Gradelive: 1–5), into
+  `listBackgroundImages` in that order (BG_LiveTop, BG_QuestLive_Seamless, BG_DaliyLive_Seamless,
+  BG_DreamLive_Seamless, BG_GradeLive_Seamless). They're 2048-unit squares laid out as live select's map, and only
+  BG_LiveTop sits on screen, at the canvas's centre (the others 2048 off it), untinted, over the overlay's white
+  `ImgBack`. Nothing picks among them by member, season or setting: the collection shows `top_background_000000001`
+  (2048 × 2048, `gacha/bg/top_background_1.webp`, 30 KB; `export_gacha_art.py --set bg`), centred at 2048 units and at
+  least covering the screen (a phone on its side, wider than the scene's 2048 at its scale, would otherwise show white
+  at the sides). The windows' rims (`ui_sukusute_window_03` / `_03_re`, 60 % white with a soft shadow) are drawn for
+  it: the window sprites are the game's at the game's slice scale (Sliced, pixelsPerUnitMultiplier 1, 100 px per unit
+  against the canvas's 100), with nothing layered on them.
+
+  A phone held sideways (under 520 px tall, 2026-12-21, the user's pick "bigger cards") keeps the landscape scene, but
+  with the cells 90 px wide and 8 apart instead of the scene's scale (which made them about 60 px at 844 × 390), and the
+  card window scrolling: seven across at 844 × 390, eight at 932 × 430, five at 667 × 375. There the grid stops above
+  the window's bottom row (所持数, 絞り込み, the sort), which would otherwise cover most of a row, rather than scrolling
+  under it as the game's does (and as the wide screen keeps, its 125 units of padding clearing the last row).
+- **Member icons** (2026-12-21; until then the site's `MemberBadge`): the game's own, `CommonCharaIcon` as
+  `TrainingCharaIconListCell.UpdateContent` (0x4213740) draws it: `UpdateIconMini` (0x4B15E78) → `UpdateIcon` (0x4B15924,
+  `CharaIconType.Mini`), whose face is `CharactersRecord.GetIconFaceSdAddress` (0x4EBF9A8, `icon_face_sd_{0:0000}_{1:00}`
+  with face 1: `icon_face_sd_<chara>_01`), and whose frame is the member's colour in the characters table (parsed with
+  `ColorUtility.TryParseHtmlString`; gacha_index / cards.json `colors`). The prefab's layers (a 256-unit icon at 0.6 in
+  the 140 cell): a black shadow 2 in with a 22-unit falloff, a white back 1 in, the face masked to the circle 2 in, the
+  8-unit frame (`src/gacha/CharaIcon.tsx`). The petal exchange's member list (`PetalCoinExchangeLeftSectionCell`) uses
+  the same icon at 120 units. The faces: `gacha/icon/face/<chara>.webp` (`scripts/export_card_icons.py`), for the 11
+  members the bundles have one for; Sachi (1011) has none, so her `MemberBadge` art stands in inside the same frame.
+- **Cells.** CardView, 162 × 220: the art you have (before training: the simulator doesn't train), its frame and corner,
+  and for the sorts other than 入手順 the sort view (`TrainingCardListCell.SetSortView`: the value sorted by) over its
+  foot, the cell having no room under the card, drawn as a plain strip (the cell prefab, `TrainingCardListCell` in
+  sharedassets37, has its own views per sort, not followed yet). Sorted by 入手順 there's none (the user, 2026-12-21: no time on the cards): when a card came is on its own
+  page and in the card popup instead, as 「入手日時 2026/12/21 10:35」 / "Obtained 2026/12/21 10:35" (yyyy/M/d H:mm, local
+  time, the game's time format; only for a card you have).
+- **Sorts** (`CardSortModel.SortType`), the ones the simulator has data for: 入手順 (Time: when first drawn; the default,
+  newest first), レアリティ, 解放Pt. (in place of LimitBreak: the simulator keeps points, not limit breaks; "Limit
+  breaks" below), the four stats (the card's at the top of its last stage) and 消費AP. Level,
+  skill levels and training count have nothing to sort by: the simulator doesn't train cards, so every card would tie
+  (left out on the user's call, 2026-12-21, issue #375). Filters: the card list's (rarity, style, mood, skill AP,
+  limited type, how it was given out) plus the member.
+- A tap opens the card's page over the collection (prev / next through it, back to it).
+- The gacha page's menu entry 所持カード opens it (its old dialog is gone).
+- **Where the browser won't keep the save** (localStorage blocked or refusing writes, `storageWorks()` in
+  `src/gacha/state.ts`; some private modes), collection.html couldn't see the cards pulled on the gacha page, whose
+  save lasts only as long as the page. So there the menu entry opens the collection over the gacha page instead
+  (`CollectionPage` with `embedded`: the page's in-memory save, no URL changes, ガチャ and Escape close it), and
+  collection.html opened on its own says why it's empty (「このブラウザはこのサイトの記録を残さないため、ガチャで引いたカードは
+  ここに出ません。」). Checked 2026-12-21 with `window.localStorage` stubbed to throw: a 10-pull's 9 cards show in the
+  overlay and the address stays the gacha's.
+
+## Limit breaks
+
+The game's 解放 (spending a card's 解放Pt. on its limit breaks, `TPopupTrainingLimitBreak`) was built on 2026-12-21 and
+split out to draft PR #379 (branch `agents/156-limitbreak`) the same day: the user wants its popup reworked to sit better
+with the site's UI first ("it looks a little weird, the game menu UI against our UI"). The game's rules it follows
+(costs, steps, gauge, what the save keeps) are in that branch's copy of this section. Until it lands, the simulator has
+no limit breaks: the collection sorts by 解放Pt. and the petal exchange's room is the last break's total less what the
+card holds.
+
+## Assets
+
+Exported 2026-12-19 and uploaded the same day (by the user, from the worktree, which also copied them into the main
+checkout's store): `icon/` (13 MB), `card-voice/`
+(Opus 48 kb/s since the evening of 2026-12-19, about 475 MB: 24 kb/s, the first pick from samples at 48 / 32 / 24 / 16, kept 1.1 dB SNR above 5 kHz against the HCA decode, so the user moved it up), `ur-training/` (787 MB), `og/` (66 MB). The signer's `PUBLIC_PREFIXES` (`gacha/og/`) is live since revision
+`hasu-asset-signer-00013-8dt` (`docs/asset-server.md`).
+
+Left out on purpose: the card's special appeal cut-in (the user's call, 2026-12-19). The game plays it only in the School
+Idol Stage, when a special appeal is used (`QuestLiveController.OnCallbackUseSpecialSkill` is the one caller of
+`QuestLiveSkillCutIn.PlaySpecialSkill`, 0x431EDE0), and it's no movie: `special_appeal_effect_<card id>` (1,034 prefabs)
+is a Timeline of particles, sprites and a Spine SD chibi (Spine 4.2.43; 531 chibis, 797 MB raw, an estimated 300–500 MB
+for the web), so it would take a Spine port for a card-page extra. The light graphics mode's shared version
+(`special_appeal_effect_lightweighting` with the card's half art) was the cheap alternative, also skipped.

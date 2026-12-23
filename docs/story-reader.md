@@ -1413,7 +1413,8 @@ in the same file (`Guru2/SRP/PostProcess/Sc*`, `Guru2/SRP/Mask/CharacterMask`) a
   again (three does that once per frame number, and each `render()` call counts as a frame). 105-ep5-part4 line 34,
   headless Chrome on the M5 Max, WebGL timer queries (2026-12-16): 0.50 → 0.28 ms GPU per frame at 786×442 and
   0.65–0.69 → 0.46 ms at 1704×786, the same as drawing no mask, with byte-identical frames. It depends on three's
-  internals (`WebGLObjects.update`, three 0.170): check it on three upgrades. The rest of the post-processing (soft
+  internals (`WebGLObjects.update`; three 0.170, checked again on 0.187, whose `render()` steps the frame number before
+  culling instead of after, so the step-back still lands on the scene pass's): check it on three upgrades. The rest of the post-processing (soft
   focus, bloom and grading, MSAA 2×, the sets' lightmap shader) measured within noise (#105).
   The last pass writes alpha 1, like the game's B10G11R11 camera target, so the toon outlines' edge alpha no longer
   shows the page through the canvas (the see-through specks the live viewer fixed in #30).
@@ -1789,7 +1790,8 @@ their readings: 徒町 as 徒 むだ + 町 まち in 643 places, 広実 as 広 +
 The user's ask (2026-12-20): the Fes×LIVEs happened in real time and often carried the story, so fit them into the
 story where they happened, and near the end of a part offer what comes next, a live included, with a thumbnail. Up
 next and the script's foot have been on `main` since 2026-12-21 (the user: "Can we merge the Up next thing straight
-into main"); the lives in the chapter menu, Read on (auto-continue) and the live viewer's way back to the story are in
+into main"), the lives in the chapter menu and the front page's Story tab (the same menu inline) since 2026-12-22 (with
+the front page's release, the user's go); Read on (auto-continue) and the live viewer's way back to the story are in
 the beta lane (`docs/beta.md`).
 
 - **Where a live goes comes from the dump.** The 5.1.0 masterdata has an open time for every chapter and every part:
@@ -1814,8 +1816,15 @@ the beta lane (`docs/beta.md`).
   weekly) aren't placed: nothing in the data ties one to a part. The six 2023 Fes×LIVEs before October and the three
   Fes×ReC：LIVE streams aren't in the 3D viewer. Where a live has an archive upload on YouTube (`public/data/live_youtube.json`,
   links the user supplied on 2026-12-21: 103期4月度–9月度, June's and August's with the offset where the live starts in a
-  longer stream) Up next and the script's foot open that video in a new tab ("YouTube" with an external mark); the three
-  Fes×ReC：LIVE have none (the user, 2026-12-21: they have no archive to link), so they're passed over, named as below.
+  longer stream) its card and stop in the menu, Up next and the script's foot open that video in a new tab ("YouTube" with
+  an external mark); the three Fes×ReC：LIVE have none (the user, 2026-12-21: they have no archive to link): Up next passes
+  them over, named as below, and the menu shows them locked, "Not in the 3D viewer".
+- **In the menu** (`StorySelector`): a live is a card of its own in the monthly carousel after the chapter it fell in
+  (its archive thumbnail, which has its date in a red frame, "Fes×LIVE", its name), and a stop on that chapter's line
+  between the parts (the thumbnail in the parts' row, a square play node, its date), each a link to
+  `live.html?live=<id>` (or its YouTube upload). The front page's Story tab is the same component inline. The monthly
+  row and a chapter's part line have paging arrows over their edges for a mouse (`src/components/EdgeArrows.tsx`: only
+  on a hover-capable fine pointer, only on a side with more to scroll, 44 px; the user, 2026-12-21: "need an arrow").
 - **Up next** (`src/components/UpNext.tsx`): in a part's last three lines (about the live viewer's last 20 s at the
   reader's pace), what follows in the timeline: the next part, the next chapter's first part, or the live streamed in
   between when it can be watched (the 3D viewer, or YouTube). One that can't is passed over, and the card says the next

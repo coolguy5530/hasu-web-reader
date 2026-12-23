@@ -39,6 +39,7 @@ hasu-admin (services/admin/) ── Testers tab edits testers.json and copies in
 | `gs://hasu-archive-beta` | Private (public access prevention, uniform access), `us-central1`. `site/` the build, `testers.json`, `reports/` (`services/shared/betaStore.mjs`). |
 | The beta build | `VITE_BETA=1`: `__BETA__` in `vite.config.ts`. Adds `src/beta/` (the feedback button) and sends no load or read reports (they'd skew the admin's Loads and Reading for the real site). The site's own build has none of it: check with `grep -rl "Send feedback" dist` after `npm run build`. |
 | Signed out | Pages get a short page saying to open the invite link (no script, nothing from other sites); other files a 401, except the manifests and icons at the root (`*.webmanifest`, `*.ico`, `*.png`), which browsers fetch without cookies. |
+| Link previews | A crawler has no session, so the signed-out page carries the requested page's own link-preview tags (`<title>`, `description`, `og:*`, `twitter:*`), copied from its head in `site/`: a gacha banner's or a card's own page (`gacha/<id>.html`, `card/<series>.html`, written by the build) shows the banner or card in Discord rather than nothing, and `gacha.html?g=<id>` / `cards.html?c=<series>` get their item's page's tags. Nothing else of the page and no script. `robots.txt` allows those paths (and still disallows the rest), for the crawlers that honour it (Twitterbot; Discord's doesn't read it); pages still say `noindex`. Added 2026-12-19 (docs/gacha.md, "Shared links"). |
 | Invites | `?invite=<token>` on any address, checked against `testers.json`. The cookie is `hasu_beta`: HMAC-signed with the tester's id (`services/shared/auth.mjs`'s session, shared with the admin site), HttpOnly, 90 days, **SameSite=Lax**: a link tapped in a chat app is a cross-site navigation, and a Strict cookie (the admin's) isn't sent on it, so testers would land on the signed-out page every time. An unknown token gets the signed-out page with "doesn't work anymore". Opened and refused invites are logged as `beta-login`. |
 
 ## Testers
@@ -112,7 +113,7 @@ services/beta/deploy-site.sh     # build and upload; refuses unless HEAD is orig
 A page in the feature that has its own entry (like `characters.html`) needs the beta lines its siblings have at the top
 of their entry module (`src/main.tsx`): `if (__BETA__) { betaEarly(); void import("./beta")… }`.
 
-**Asset versions on `beta`.** The lane's own bucket folders (#310, 2026-12-20): gacha (`gacha/`), the MVs (`pjsk/mv/`, `pjsk/ui/`),
+**Asset versions on `beta`.** The lane's own bucket folders (#310, 2026-12-20): the MVs (`pjsk/mv/`, `pjsk/ui/`),
 SIFAS dances (`live/sifas-*`) and the character viewer's and front page's (`3d/room_thumbs/`, `assets/official/`):
 `BETA_PREFIXES` / `BETA_FOLDERS` in `scripts/update_asset_versions.py`. They're versioned in `src/assetVersionsBeta.ts`, which
 only the beta build and dev servers read (`assetPaths.ts`; `main`'s production build leaves it out, checked: 0 of its entries
@@ -120,6 +121,11 @@ in `main`'s bundle). A feature branch's own production build (CI, preview) witho
 beta feature with its own bucket folders adds them to those lists; when a feature goes to everyone, take its folders off them
 so `main`'s file versions them. (The first merge of this into `beta` may conflict on the generator's `PREFIXES` line, where
 `beta` had added `gacha`, and in `src/assetVersions.ts`: keep `main`'s and regenerate.)
+The gacha's folders came off these lists with its release to the site (PR #265, 2026-12-21): they're versioned in
+`src/assetVersionsGacha.ts`, which only the gacha's pages load and register (`addAssetVersions`), so every other page's
+table stays as it was; `gacha/launcher`, the front page's gacha button, is in the shared table. The collection
+(`collection.html`) and the calendar (`calendar.html`) stay beta only: `vite.config.ts` builds them only with `VITE_BETA=1`,
+and the gacha menu's コレクション opens the card view (`cards.html`) outside the beta.
 
 **The MV data is stored gzip-encoded** (2026-12-21): `pjsk/mv/<id>/{motion,face,camera,stage}/…bin`, 1.26 → 0.78 GB in the
 bucket, read the same way (`fetch` → `arrayBuffer()`, decoded by the browser). Uploads stage them like a live's chunks
@@ -150,7 +156,21 @@ All 228 MVs play their dances, camera, faces, vocals, stage, effects and post ef
 (every MV's stage since 35a10798, 2026-12-19) (`docs/pjsk-mv.md` on that branch). The merge kept `beta`'s
 picker (no head tab) and `writePose`.
 **The campus walk** (`agents/campus-walk`, `docs/campus.md`) went in on 2026-12-22: `campus.html`, made by the beta build
-only, not linked from any page yet (paste `campus.html` into the Testers tab's box).
+only, linked from the 3D Viewer tab ("Walk the campus", 2026-12-23, the user's ask).
+**Front-page tabs** (beta 2026-12-20): their release to the site (2026-12-22, `agents/home-release`, after the gacha's
+PR #265) brings the Lives and Story tabs with the Gacha and Cards links (2026-12-22: Gacha opens the gacha page's This
+day section rather than a tab of its own), the phone's bar (Lives · Story · MENU · Gacha · Cards), the game's MENU
+window with its gacha button and icon grid (its コレクション opens `cards.html` outside the beta) and light mode
+(docs/ui.md, "Navigation" and "Light mode"). Still beta only, behind `__BETA__`: the 3D Viewer and SEKAI tabs, the
+Members row, the 3D Viewer demo, and This week's calendar link and mini calendar. The beta-only sections' modules aren't
+on `main`, so `src/Home.tsx` finds them with `import.meta.glob` (`BETA_PARTS`) and a `main` build has none.
+**The front page's whole width and Story tab** (beta 2026-12-20 to 12-22) went to the site on 2026-12-22
+(`agents/front-page-release`, the user's go): the whole width with more columns, the launchers in MENU only, any concert
+on the stage with its venue and story line, the labelled sliding moments, the phone's setlist sheet with the song
+jackets, the header's icons, and the Story tab as the reader's own chapter menu with the reader's story timeline (the
+Fes×LIVEs among the chapters, the paging arrows; `StorySelector`, `EpisodeTimeline`, `EdgeArrows`). Still beta only: Read
+on (the reader's auto-continue) and the live viewer's Up next back to the story. `src/Home.tsx` is now one file for both:
+merging `main` back into `beta` takes `main`'s (its `BETA_PARTS` finds the beta's sections there).
 **Stage 30's screen movies** (#141) went in on 2026-12-20, from `main`: the play-off arena's circle and stairs rebuilt from
 the broadcast (`fes-20250126-2`: KEY of Like 303 s, ジョーショーキリュー 597 s, バアドケージ 916 s, the MC 1481 s;
 `fes-20250126`: AURORA FLOWER 954 s). The code is on `main` behind `__BETA__` (`venueAt` in `venueScreens.ts`), so the

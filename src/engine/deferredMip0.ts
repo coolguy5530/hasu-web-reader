@@ -154,7 +154,7 @@ export function upgradeDeferredMip0(
     top = null;
     const json = gltf.parser.json;
     // the textures on the GLB's meshes, by their data (material clones copy a texture and keep its Source)
-    const bySource = new Map<THREE.Source, Set<THREE.Texture>>();
+    const bySource = new Map<THREE.TextureSource<unknown>, Set<THREE.Texture>>();
     gltf.scene.traverse((o) =>
       objectMaterials(o).forEach((m) =>
         materialTextures(m).forEach((t) => {
@@ -180,9 +180,9 @@ export function upgradeDeferredMip0(
       for (const own of owns) [own, ...samplerCopiesOf(own), ...(bySource.get(own.source) ?? [])].forEach((t) => all.add(t));
       const left = level0s[k].map((data, l) => ({ data, width: Math.max(1, e.width >> l), height: Math.max(1, e.height >> l) }));
       const mipmaps = [...left, ...lower] as THREE.CompressedTexture["mipmaps"];
-      const source = new THREE.Source({ width: e.width, height: e.height });
+      const source = new THREE.TextureSource({ width: e.width, height: e.height });
       // for copies made elsewhere of these textures (catchUpDeferredMip0)
-      const replaced: Map<THREE.Source, Replacement> = (gltf.userData.__mip0Replaced ??= new Map());
+      const replaced: Map<THREE.TextureSource<unknown>, Replacement> = (gltf.userData.__mip0Replaced ??= new Map());
       for (const own of owns) if (own.mipmaps![0].width < e.width) replaced.set(own.source, { source, mipmaps });
       for (const t of all as Set<THREE.CompressedTexture>) {
         if (t.mipmaps?.[0]?.width === e.width) continue;
@@ -203,7 +203,7 @@ export function upgradeDeferredMip0(
   return p;
 }
 
-type Replacement = { source: THREE.Source; mipmaps: THREE.CompressedTexture["mipmaps"] };
+type Replacement = { source: THREE.CompressedTexture["source"]; mipmaps: THREE.CompressedTexture["mipmaps"] };
 
 /**
  * Give the copies of a GLB's textures that upgradeDeferredMip0 didn't reach (they're on meshes outside the GLB's scene:
@@ -215,7 +215,7 @@ export async function catchUpDeferredMip0(
   scene: THREE.Object3D,
   alive: () => boolean = () => true
 ): Promise<void> {
-  const replaced = gltf.userData.__mip0Replaced as Map<THREE.Source, Replacement> | undefined;
+  const replaced = gltf.userData.__mip0Replaced as Map<THREE.TextureSource<unknown>, Replacement> | undefined;
   if (!replaced?.size) return;
   const stale = new Set<THREE.CompressedTexture>();
   scene.traverse((o) =>

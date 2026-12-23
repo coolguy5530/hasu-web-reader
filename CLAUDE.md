@@ -130,6 +130,10 @@ beta since 2026-12-21).
 - `docs/pjsk-cast-swap.md`: Project SEKAI models standing in for the Hasu cast (the reader's cast setting
   and `?cast=` links, the live viewer's `?pjsk=`): fetching and exporting the models, retargeting, the game's
   helper bones and constraints, the PJSK shaders, spring bones.
+- `docs/gacha.md`: the gacha simulator (beta): banners and rates, the game's top screen and result, the pull
+  animation played from the game's timelines, its sound and loading.
+- `docs/card-viewer.md`: the card pages (`cards.html`, `card/<series>.html`): stats by the game's level formula, both
+  skill sets, voices, link previews, kachagain's English skill text.
 - `docs/monitoring.md`: the private `hasu-admin` site and Cloud Monitoring alerts.
 - `docs/campus.md`: the campus walk (beta): stage 38 as a walkable campus at night, the gaits looped from story
   motions, the members met and their story lines by place. Its plans, milestones, data (`npcs*.json`, made there and

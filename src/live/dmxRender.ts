@@ -1763,7 +1763,8 @@ export class DmxRenderer {
 
   /**
    * Before drawing the frame: the decals' depth (the opaque scene without the DMX layer) and the view's
-   * uniforms.
+   * uniforms. The scene's world matrices must be this frame's already (the gobos' and beams' object space is read
+   * from them): LiveStage.updateWorld and LiveSetting.render work them out first.
    */
   beforeRender(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera, viewport: THREE.Vector4) {
     if (this.stats.vlbs) this.vlbCamera(camera);
@@ -1852,7 +1853,6 @@ export class DmxRenderer {
     for (const b of this.bound) {
       const vb = b.vlb;
       if (!vb?.mesh.visible) continue;
-      vb.mesh.updateWorldMatrix(true, false);
       const u = vb.mat.uniforms;
       u.uWorldToObject.value.copy(vb.mesh.matrixWorld).invert();
       inv.copy(vb.holder.matrixWorld).invert();

@@ -5,7 +5,8 @@ The moments are picked by hand in scripts/home_clips/moments.json (`render_home_
 from the live's own files (its index.json and, for a With×MEETS quote, subs.json):
   - the song playing at the moment (the timeline it falls in, with its Japanese and English titles);
   - the members on stage then (each member's `visibility` track; none for a live without those tracks);
-  - the live's setlist (its song timelines, each to the next timeline's start) and length, for the page's setlist ribbon;
+  - the live's setlist (its song timelines, each to the next timeline's start) and length, for the page's setlist ribbon,
+    each song with the game's jacket where it has one (public/data/song_jackets.json, export_song_jackets.py);
   - the quote: the subtitle cues that start within the moment's `quote` range [start, end];
 and from public/data/live_index.json the archive's name and start time.
 
@@ -26,6 +27,7 @@ ROOT = Path(__file__).resolve().parent.parent
 MOMENTS = ROOT / "scripts" / "home_clips" / "moments.json"
 LIVE_INDEX = ROOT / "public" / "data" / "live_index.json"
 OUT = ROOT / "public" / "data" / "home_clips.json"
+JACKETS = ROOT / "public" / "data" / "song_jackets.json"
 
 
 def visible_at(member: dict, t: float) -> bool:
@@ -38,12 +40,27 @@ def visible_at(member: dict, t: float) -> bool:
     return seen
 
 
+def setlist_of(ix: dict, jackets: dict[str, str]) -> list[dict]:
+    """A live's setlist: its titled song timelines, each to the next timeline's start (the talk that follows is a timeline
+    of its own) or the live's end, with the game's jacket where it has one (song_jackets.json, by timeline). Also
+    build_home_lives.py's."""
+    tl = ix.get("timelines") or []
+    return [
+        {"start": round(x["start"], 2), "end": round(tl[i + 1]["start"] if i + 1 < len(tl) else ix["duration"], 2),
+         "ja": x["titleJa"], "en": x.get("titleEn") or x["titleJa"],
+         **({"jacket": jackets[x["timeline"]]} if x.get("timeline") in jackets else {})}
+        for i, x in enumerate(tl)
+        if x.get("kind") == "song" and x.get("titleJa")
+    ]
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--local", action="store_true", help="read each live's files from the local store, not the bucket")
     args = ap.parse_args()
 
     moments = json.loads(MOMENTS.read_text())["moments"]
+    jackets = json.loads(JACKETS.read_text())["timelines"] if JACKETS.exists() else {}
     archives = {l["viewer"]["id"]: l for l in json.loads(LIVE_INDEX.read_text())["lives"] if l.get("viewer")}
     used = {m["live"] for m in moments}
     if missing := used - archives.keys():
@@ -68,13 +85,7 @@ def main() -> None:
             if x["start"] <= m["t"] < end:
                 current = x
         is_song = lambda x: x.get("kind") == "song" and x.get("titleJa")  # noqa: E731
-        # each song to the next timeline's start (the talk that follows is a timeline of its own) or the live's end
-        songs = [
-            {"start": round(x["start"], 2), "end": round(timelines[i + 1]["start"] if i + 1 < len(timelines) else ix["duration"], 2),
-             "ja": x["titleJa"], "en": x.get("titleEn") or x["titleJa"]}
-            for i, x in enumerate(timelines)
-            if is_song(x)
-        ]
+        songs = setlist_of(ix, jackets)
         song = {"ja": current["titleJa"], "en": current.get("titleEn") or current["titleJa"]} if current and is_song(current) else None
         clip = {
             "id": m["id"],

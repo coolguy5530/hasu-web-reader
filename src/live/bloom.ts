@@ -133,9 +133,12 @@ export class InspixBloom {
       samples,
       depthBuffer: true,
       stencilBuffer: true,
-      // only the colour is read after the scene pass
+      // only the colour is read after the scene pass: the multisampled depth and stencil are dropped after it (since
+      // r186 three keeps them unless told to, even when they aren't resolved)
       resolveDepthBuffer: false,
       resolveStencilBuffer: false,
+      storeMultisampledDepthBuffer: false,
+      storeMultisampledStencilBuffer: false,
     });
     // three encodes built-in materials to renderer.outputColorSpace only on the canvas (and XR
     // targets, which take the target texture's colour space); into any other target they write
