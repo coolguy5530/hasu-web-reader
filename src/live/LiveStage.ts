@@ -488,6 +488,9 @@ export class LiveStage {
     });
     if (!context) throw new Error("Error creating WebGL context."); // what three throws when it can't make one
     this.renderer = new THREE.WebGLRenderer({ canvas, context });
+    // a lost context back (phones short of memory, #436): three rebuilds its programs and textures, but a paused view
+    // draws only on a change, and the targets the venue draws once and keeps come back empty
+    canvas.addEventListener("webglcontextrestored", this.contextRestored);
     useLiveLighting();
     this.renderer.setPixelRatio(this.pixelRatio());
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -597,7 +600,13 @@ export class LiveStage {
     this.setCamera("front");
   }
 
+  private contextRestored = () => {
+    this.v.contextRestored();
+    this.invalidate();
+  };
+
   dispose() {
+    this.renderer.domElement.removeEventListener("webglcontextrestored", this.contextRestored);
     this.v.dispose();
     this.idolInput.dispose();
     this.disposed = true;

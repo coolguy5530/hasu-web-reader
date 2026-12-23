@@ -483,10 +483,6 @@ Other sessions have these. Check before starting something that overlaps.
   separately (card JSONs #451, the character viewer, the live viewer, the calendar). The front page already matches on
   both (#453). `src/Home.tsx`: take `main`'s (its `BETA_PARTS` finds the beta's sections); `src/storyTimeline.ts`: keep
   `main`'s `storyLivesComplete`.
-
-- **The viewers after a lost WebGL context** (#436) (2026-12-22, from the three.js skills audit with the r187 upgrade):
-  phones drop contexts under memory pressure, and nobody has checked that the story reader, the choreo viewer and the
-  character viewer draw again after `WEBGL_lose_context`'s `loseContext()` / `restoreContext()`.
 - **`render_costume_thumbs.mjs` on the heavy-browser lock** (#274) (2026-12-19): #271 put the headless Chrome scripts on
   `scripts/heavy_lock.mjs` and `headless_live.mjs` on a DevTools pipe, but not the thumbnail runner: changing it flags all
   467 thumbnails (#148). Switch it to `launchChrome()` with the next re-render the thumbnails need anyway.

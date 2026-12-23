@@ -423,9 +423,12 @@ void main() {
  * filtered from the decoded values. In three's axes: sample it with flip 1, like a realtime probe's. Without
  * half-float targets the values clamp at 1. The caller disposes the target.
  */
-export function decodeProbeCube(renderer: THREE.WebGLRenderer, src: THREE.CubeTexture, decode: [number, number], halfFloat: boolean): THREE.WebGLCubeRenderTarget {
+export function decodeProbeCube(
+  renderer: THREE.WebGLRenderer, src: THREE.CubeTexture, decode: [number, number], halfFloat: boolean,
+  /** decode into this target again (a restored context) instead of a new one */ into?: THREE.WebGLCubeRenderTarget,
+): THREE.WebGLCubeRenderTarget {
   const size = (src.image[0] as { width: number }).width;
-  const target = new THREE.WebGLCubeRenderTarget(size, {
+  const target = into ?? new THREE.WebGLCubeRenderTarget(size, {
     type: halfFloat ? THREE.HalfFloatType : THREE.UnsignedByteType,
     generateMipmaps: true,
     minFilter: THREE.LinearMipmapLinearFilter,
