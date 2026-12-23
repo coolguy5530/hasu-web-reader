@@ -128,7 +128,7 @@ interface RendererDef {
 }
 
 /** stretched billboards and velocity-aligned billboards and meshes need each particle's velocity */
-const needsVelocity = (rd: RendererDef) => rd.renderMode === 1 || (rd.m_RenderAlignment === 4 && (rd.renderMode === 0 || rd.renderMode === 4));
+const needsVelocity = (rd: RendererDef) => rd.renderMode === 1 || (rd.m_RenderAlignment === 4 && ((rd.renderMode ?? 0) === 0 || rd.renderMode === 4));
 
 interface TextureSpec { uri?: string; scale?: number[]; offset?: number[]; sampler?: { m_WrapU?: number; m_WrapV?: number } }
 
@@ -2248,7 +2248,9 @@ export async function loadMvEffects(base: string, signal?: AbortSignal): Promise
         simAt(inst, e, sd, t, simThen);
         vB.setFromMatrixPosition(simThen);
         const clock = (t - em.delay) * em.speed + em.prewarm;
-        table.push(table[table.length - 1] + vB.distanceTo(vA) * Math.max(0, sample(em.rod, mod(clock, em.duration) / em.duration, 0.5)));
+        // (none before its start delay, nor after a non-looping system's duration)
+        const on = clock >= 0 && (em.looping || clock < em.duration);
+        table.push(table[table.length - 1] + (on ? vB.distanceTo(vA) * Math.max(0, sample(em.rod, mod(clock, em.duration) / em.duration, 0.5)) : 0));
         vA.copy(vB);
       }
     }
@@ -2301,7 +2303,7 @@ export async function loadMvEffects(base: string, signal?: AbortSignal): Promise
     let k = 1;
     for (let i = 1; i < path.length / PATH_STRIDE; i++) {
       const t0 = (i - 1) * hstep;
-      if (t0 > last) break;
+      if (t0 > last || (!ce.looping && t0 >= ce.duration)) break;
       const rate = Math.max(0, sample(ce.rod, Math.min(1, t0 / ce.duration), 0.5));
       const next = emitted + (path[i * PATH_STRIDE] - path[(i - 1) * PATH_STRIDE]) * rate;
       while (k <= next) {
@@ -2437,7 +2439,7 @@ export async function loadMvEffects(base: string, signal?: AbortSignal): Promise
     if (em.rod) rodBirths(inst, e, sd, local, Math.max(em.floor, clock - em.maxLife), clock, births);
     const order = births.sorted();
     let n = 0;
-    const cap = em.rod ? MAX_ROOM : em.capacity;
+    const cap = em.rod ? Math.min(MAX_ROOM, em.maxParticles) : em.capacity;
     for (let k = 0; k < order.length && n < cap; k++) {
       const i = order[k];
       if (!evaluate(em, births.t[i], births.id[i], births.si[i], births.sc[i], clock, sd, particle)) continue;
@@ -2452,7 +2454,7 @@ export async function loadMvEffects(base: string, signal?: AbortSignal): Promise
    * (which starts at `offset` of the chain's top system's clock: its parent particle's birth or death), its id and
    * what it took from its parent (null for a top system's).
    */
-  interface Handle { draw: SystemDraw; birth: number; id: number; si: number; sc: number; offset: number; sub: SubStart | null; life: number; key: string }
+  interface Handle { draw: SystemDraw; birth: number; id: number; si: number; sc: number; offset: number; sub: SubStart | null; life: number; key: string; now: number }
 
   /** a handle at time `at` of its chain's clock */
   const evaluateHandle = (h: Handle, at: number, out: Particle) => evaluate(h.draw.em, h.birth, h.id, h.si, h.sc, at - h.offset, h.draw, out, h.sub);
@@ -2474,7 +2476,7 @@ export async function loadMvEffects(base: string, signal?: AbortSignal): Promise
       if (em.rod) rodBirths(inst, e, sd, local, Math.max(em.floor, clock - age), clock, list);
       for (let i = 0; i < list.n; i++) {
         const id = list.id[i];
-        out.push({ draw: sd, birth: list.t[i], id, si: list.si[i], sc: list.sc[i], offset: 0, sub: null, life: lifetimeOf(em, list.t[i], id), key: String(id) });
+        out.push({ draw: sd, birth: list.t[i], id, si: list.si[i], sc: list.sc[i], offset: 0, sub: null, life: lifetimeOf(em, list.t[i], id), key: String(id), now: clock });
       }
       return clock;
     }
@@ -2494,7 +2496,7 @@ export async function loadMvEffects(base: string, signal?: AbortSignal): Promise
         const pl = h.life;
         // the child's own clock starts at the trigger
         const trigger = link.type === 0 ? pb : pb + pl;
-        const childClock = clock - trigger;
+        const childClock = h.now - trigger;
         if (childClock < 0) continue;
         subBirths.n = 0;
         const last = link.type === 0 ? Math.min(childClock, pl) : childClock;
@@ -2523,7 +2525,7 @@ export async function loadMvEffects(base: string, signal?: AbortSignal): Promise
             life: link.inherit & 8 ? Math.max(0, pl - (Math.min(at, pb + pl) - pb)) : null,
           };
           const cid = (Math.imul(h.id | 0, 0x2c1b3c6d) ^ (subBirths.id[c] | 0)) | 0;
-          out.push({ draw: sd, birth: tb, id: cid, si: subBirths.si[c], sc: subBirths.sc[c], offset: trigger, sub, life: lifetimeOf(em, tb, cid) * (sub.life ?? 1), key: `${h.key}/${cid}` });
+          out.push({ draw: sd, birth: tb, id: cid, si: subBirths.si[c], sc: subBirths.sc[c], offset: trigger, sub, life: lifetimeOf(em, tb, cid) * (sub.life ?? 1), key: `${h.key}/${cid}`, now: h.now });
         }
       }
     }
@@ -2535,15 +2537,15 @@ export async function loadMvEffects(base: string, signal?: AbortSignal): Promise
     const em = sd.em;
     const handles: Handle[] = [];
     const lifeScale = sd.parents.some((p) => p.link.inherit & 8) ? Math.max(1, ...sd.parents.map((p) => p.draw.em.maxLife)) : 1;
-    const now = collectHandles(sd, inst, e, local, em.maxLife * lifeScale, handles);
-    if (now === null) return 0;
-    handles.sort((a, b) => a.offset + a.birth - (b.offset + b.birth));
-    const cap = MAX_ROOM;
+    // (each handle at its own chain's clock: a sub-emitter under parents with different delays or speeds)
+    if (collectHandles(sd, inst, e, local, em.maxLife * lifeScale, handles) === null) return 0;
+    handles.sort((a, b) => b.now - b.offset - b.birth - (a.now - a.offset - a.birth));
+    const cap = Math.min(MAX_ROOM, em.maxParticles);
     let n = 0;
     for (let k = 0; k < handles.length && n < cap; k++) {
       const h = handles[k];
-      if (!evaluateHandle(h, now, particle)) continue;
-      if (sd.vel) velocityOf(em, h.birth, h.id, h.si, h.sc, now - h.offset, sd, particle, h.sub);
+      if (!evaluateHandle(h, h.now, particle)) continue;
+      if (sd.vel) velocityOf(em, h.birth, h.id, h.si, h.sc, h.now - h.offset, sd, particle, h.sub);
       writeParticle(sd, n++, particle, h.offset + h.birth);
     }
     return n;
