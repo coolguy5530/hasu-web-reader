@@ -17,9 +17,13 @@ Other sessions have these. Check before starting something that overlaps.
 
 ## Choreo viewer (`live.html`)
 
-- **2023 recordings: where their blinks come from** (#458) (2026-12-22): their expression packets have no switch flag, so
-  the viewer never blinks them, but the broadcasts do (fes-20231129 at 388.37 s, no packet near). Look for an undecoded
-  blink command in the MRS records.
+- **2023 recordings: upload their switch packets** (#458) **(ask)** (2026-12-22; decoded 2026-12-23): the 2023 format sends
+  a switch as its own CommandPacket, which `mrs_export.py` now decodes (docs/live-viewer.md, "The 2023 format's switch
+  packet"). Re-export the 9 lives' `expressions.json` with `mrs_export.py --faces-only` (fes-20231030, fes-20231030-2,
+  fes-20231129, fes-20231228, fes-20240131, wm-20231102, wm-20231116, wm-20231130, wm-20231231) and upload them.
+- **2023 Fes×LIVE: expression packets about 0.25 s late on the video** (#468) (2026-12-23): in fes-20231129 the eyes shut
+  0.13–0.17 s before each switch instead of 0.1 s after (wm-20231102 is on time). Measure the other 2023 lives and shift
+  their expression packets per live if it's steady.
 - **Exports and screenshots leave out the cover still** (#400) (2026-12-22, from #399's review): a cover is a DOM image over
   the canvas, so MP4 export, screenshots and Photo Studio save the 3D stage under it (the 13 audio-only streams, and
   since #399 the On air view of any stream with covers). Draw the active cover into the captured frame.

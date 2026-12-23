@@ -233,8 +233,10 @@ the formats are in `scripts/mrs_export.py`'s docstring. In short:
   - 12月度 after the costume change (`3d_costume_3013102206`): 672-byte packets with a Jaw word (the
     packed list is HumanBodyBones order over the Avatar's bones; the final Avatar has no jaw). The
     exporter took only 668-byte packets, so she had no motion after the change; word 18 is now dropped.
-  Their lip-sync and expressions are CommandPackets (object[6] / object[4], first value the
-  communicator's object id << 16 as a u32); the expression one is `ReceiveExpression` without IsSwitchControl.
+  Their lip-sync and expressions are CommandPackets (object[6] / object[4] / object[3], first value the
+  communicator's object id << 16 as a u32). An expression comes two ways: the operator's slider, object[4] {NextId,
+  LastId, Weight 0–100}, a ramp of packets over about 0.2 s, and the button, object[3] {NextId, LastId}, the switch
+  packet (below, "The 2023 format's switch packet").
 - **Expression ids are `expressionData` slot indices** (`ExpressionSettings.GetExpressionKey` indexes
   the array), and some slots in use until mid-2024 are disabled (`空欄`) in the 5.1.0 costumes, with a
   placeholder key: Tsuzuri 3 (20–30 min per live, 2023-11 to 2024-07; `wink-r`, blink off), Kaho 6
@@ -272,10 +274,22 @@ the formats are in `scripts/mrs_export.py`'s docstring. In short:
     state (no fade, no blink, no weight ramp from it), so the bucket's files weren't re-uploaded. Packets in the last
     second before the video keep their times (ALST keeps every packet before 0): by the game's rule, one in the last
     0.2 s is still blinking at 0.
-  - **The 2023 format has no flag**, so recordings up to 2024-01-31 (fes-20231030 to fes-20240131, wm-20231102 to
-    wm-20231231) never blink in the viewer. Their broadcasts do blink, e.g. fes-20231129 at 388.37 s: Kaho shuts her
-    eyes for two frames with no packet anywhere near (she holds slot 1 from 385.4 to 390.0 s). The 2023 client isn't in
-    any dump, and the recording may carry a blink command `mrs_export.py` doesn't decode (#458).
+  - **The 2023 format's switch packet** (#458, 2026-12-23). The recordings up to 2024-01-31 (fes-20231030 to
+    fes-20240131, wm-20231102 to wm-20231231) have no IsSwitchControl; they send a switch as its own CommandPacket on
+    the ExpressionCommunicator, object[3] {u32 id << 16, i32 NextId, i32 LastId} (header
+    `1a000000020000008101c00300000089`, 103 bytes), which `mrs_export.py` didn't decode until then, so these lives
+    neither blinked nor showed the button's expression changes. All 9 recordings carry it (590–4323 each). Its LastId is
+    the previous switch's NextId (3890 of 3949 in fes-20231129; before the show an operator steps through every slot,
+    (1,0), (2,1) … (0,11)), and 70–75% re-send the expression she has, like ALST's repeats. The 2023 client isn't in
+    any dump, so `mrs_export.py` writes it as what it carries in 5.1.0, a switch packet (weight 0). Checked against the
+    archive videos (iris pixels per frame, frame strips): in wm-20231102's AFTER close-ups all 15 eye closures (Rurino
+    12, Kaho 3) come 0.06–0.13 s after one of her switches, where chance would put one in that window about 3% of the
+    time (her switches come every 3 s or so); in fes-20231129's MC close-up all 6 of Kozue's visible switches have a
+    closure 0.13–0.17 s before them, so that live's expression packets sit about 0.25 s late on its video (Kaho's
+    388.37 s closure is one: her switch to slot 1 at 388.60 s, a blink over her smile, so it looks like `^^`; #468).
+    `mrs_export.py --faces-only` rewrites a live's expressions.json on its index's stored clock without the full
+    export's `--sync` / `--avatars` (it matches the full export: fes-20240229's file, with #460's kept repeats
+    dropped, is the bucket's).
 - **103期2月度 packs muscles as (value + 1) × 10000** instead of value × 1000 (every other MRS
   recording, even 3月度, uses ALST's packing). `mrs_export.py` spots it by the raw median (≈10000 at
   rest instead of ≈0) and re-packs; decoded the plain way the members fold over with their legs up.
