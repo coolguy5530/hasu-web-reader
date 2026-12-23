@@ -32,7 +32,7 @@ import UnityPy
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import pygltflib as G  # noqa: E402
-from export_pjsk_mv_stage import FORMAT, MvStageExporter, closure, timeline_tracks  # noqa: E402
+from export_pjsk_mv_stage import FORMAT, MvStageExporter, closure, load_env, timeline_tracks  # noqa: E402
 
 MAIN = Path.home() / "github" / "hasu-web-reader"
 
@@ -74,7 +74,7 @@ def main() -> None:
     if missing:
         subprocess.run([sys.executable, "-I", str(Path(__file__).with_name("pjsk_fetch.py")), "--out", str(a.bundles.parent), "get", *missing], check=True)
     files = closure(a.bundles, bundles)
-    env = UnityPy.load(*map(str, files))
+    env = load_env(files)
 
     def objects_of(bundle: str):
         f = env.files.get(str(a.bundles / bundle))

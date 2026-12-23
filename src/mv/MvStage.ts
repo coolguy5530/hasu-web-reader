@@ -576,7 +576,9 @@ export class MvStage implements PreviewSource {
   /** The MV's effects (effects/effects.json + effects.glb), or none. */
   private async loadEffects() {
     try {
-      const effects = await loadMvEffects(assetUrl(`${this.source.base}/effects`));
+      // (dev only: `?effectsOverride=<url>`, as stageOverride)
+      const override = import.meta.env.DEV && !this.host ? new URLSearchParams(location.search).get("effectsOverride") : null;
+      const effects = await loadMvEffects(override || assetUrl(`${this.source.base}/effects`));
       if (!effects || this.disposed) return effects?.dispose();
       this.effects = effects;
       this.scene.add(effects.root);
