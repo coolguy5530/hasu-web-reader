@@ -296,6 +296,9 @@ Other sessions have these. Check before starting something that overlaps.
 
 ## Character viewer (`characters.html`)
 
+- **Re-release** (#464, 2026-12-23): taken off the site again on 2026-12-21 (#388, "still a lot of bugs"), beta-only
+  until the user says go. Testers' bugs against it are sub-issues of #464; it lists the re-release steps (merge
+  `agents/p2-161` and the seated-drape branches #364 / #404 / #438 into `main`, undo #388's gate). **(ask)**
 - **What's left after v1** (#161) (v1 2026-12-16, redone 2026-12-17 in the game's look: one character, outfit, story
   motions with a play bar, expressions with face pictures, story backgrounds, shot / angle / lens, Save PNG with a
   see-through option, Copy link; `docs/live-viewer.md`, "Character viewer"). Several members on stage: phases 1–2
