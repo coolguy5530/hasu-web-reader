@@ -316,8 +316,6 @@ Other sessions have these. Check before starting something that overlaps.
 - **Concert stages 01 and 18's realtime probes reflect the members** (#480, 2026-12-23, from PR #479's review): a room's
   venue sits under the ground with the members, so `LiveVenue.probeRoot()` captures them too; give it a parent that
   follows the ground, as `LiveSetting.root` does.
-- **One outfit's GLB shared by members wearing it** (#387, 2026-12-21, from PR #172's review): models are cached per
-  member, so two in the same outfit hold two copies of its textures.
 - **More 3D sets for the character viewer** (#161, after the With×MEETS rooms, 2026-12-18): the story's sets are in
   (77, 2026-12-20, `docs/live-viewer.md` "Rooms"), 152 since 2026-12-21 (with the open-floor search, seen from 270°);
   9 are left out for want of a room round her or for being pieces (222, 295, 123, retried 2026-12-21; 156, 117, 118,
