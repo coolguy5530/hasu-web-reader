@@ -20,6 +20,9 @@ namespace HasuCampus
     /// the sway round it, while the CharacterController moves her on at the travel's own speed: her feet keep the game's
     /// steps, as the browser's gait.ts does by editing the clip.
     ///
+    /// She steps down 0.9 m at most, as the browser's ground.ts: past an edge with nothing under it within that (a room's
+    /// open side, where the stream's camera stood), she stops.
+    ///
     /// The costume prefab's Animator (with the avatar) is on a child of the prefab's root; this sits on the root.
     /// </summary>
     public class CampusMember : MonoBehaviour
@@ -38,10 +41,13 @@ namespace HasuCampus
         const float BlendTime = 0.18f;
         const float TurnRate = 10f; // rad/s, as member.ts
         const float Gravity = 9.8f;
+        const float StepDown = 0.9f; // ground.ts
 
         /// <summary>Where she's heading (degrees about y) and how fast (m/s; 0 stands), set each frame by whoever moves her.</summary>
         public float wantYaw;
         public float wantSpeed;
+        /// <summary>Held where she is (no walking, no falling) while the place round her changes.</summary>
+        public bool held;
         /// <summary>The speeds her walk and run carry her at: each stride's hips travel over its length, on her body (m/s).</summary>
         public float WalkSpeed => walkTravel.speed;
         public float RunSpeed => runTravel.speed;
@@ -173,11 +179,13 @@ namespace HasuCampus
             Wrap(walkP, walk);
             if (runP.IsValid()) Wrap(runP, run);
             // on at the strides' own speed: each one's travel per stride, at the shared stride rate, by its weight
-            if (body != null && body.enabled)
+            if (body != null && body.enabled && !held)
             {
                 float speed = (float)(rate * (weights.y * walkTravel.along.magnitude + weights.z * runTravel.along.magnitude));
+                var step = transform.forward * speed * dt;
+                if (speed > 0 && !FloorAhead(step)) step = Vector3.zero;
                 fall = body.isGrounded ? 0.5f : fall + Gravity * dt;
-                body.Move(transform.forward * speed * dt + Vector3.down * fall * dt);
+                body.Move(step + Vector3.down * fall * dt);
             }
         }
 
@@ -190,6 +198,13 @@ namespace HasuCampus
             if (runP.IsValid() && weights.z > 0) offset += weights.z * runTravel.At((runP.GetTime() - run.from) / run.Length);
             // (the offset is in the Animator's space; its local position is in its parent's)
             animator.transform.localPosition = animatorRest - animator.transform.localRotation * offset;
+        }
+
+        /// <summary>Whether there's floor within a step down just past where this step takes her (her radius beyond it).</summary>
+        bool FloorAhead(Vector3 step)
+        {
+            var at = transform.position + step + step.normalized * body.radius + Vector3.up * body.stepOffset;
+            return Physics.Raycast(at, Vector3.down, body.stepOffset + StepDown, ~0, QueryTriggerInteraction.Ignore);
         }
 
         /// <summary>Back to the stride's start when it's run past its end.</summary>

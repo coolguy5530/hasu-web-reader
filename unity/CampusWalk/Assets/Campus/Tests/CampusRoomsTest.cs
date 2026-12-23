@@ -1,0 +1,171 @@
+using System.Collections;
+using System.IO;
+using System.Linq;
+using HasuCampus;
+using NUnit.Framework;
+using UnityEngine;
+using UnityEngine.SceneManagement;
+using UnityEngine.TestTools;
+
+/// <summary>
+/// The members' rooms and the wardrobe in play mode (docs/campus-roadmap.md M3), playing Izumi: into every room from the
+/// campus and back, with pictures of each (from the stream camera's side, from straight above for picking the wardrobe
+/// spots, and her in it); then in her own room (32) she walks to her clothes, opens the wardrobe, puts on another outfit
+/// and walks and runs in it.
+///   node unity/CampusWalk/tools/run_unity.mjs -runTests -testPlatform PlayMode -testFilter CampusRoomsTest \
+///     -testResults unity/CampusWalk/out/rooms.xml -logFile unity/CampusWalk/out/rooms.log
+/// </summary>
+public class CampusRoomsTest
+{
+    const string Izumi = "3d_costume_1006105101";
+
+    static void Log(string s) => Debug.Log("ROOMS " + s);
+
+    static void Write(RenderTexture rt, string name)
+    {
+        RenderTexture.active = rt;
+        var tex = new Texture2D(rt.width, rt.height, TextureFormat.RGB24, false);
+        tex.ReadPixels(new Rect(0, 0, rt.width, rt.height), 0, 0);
+        tex.Apply();
+        RenderTexture.active = null;
+        Directory.CreateDirectory(BundleStore.OutDir);
+        var path = Path.Combine(BundleStore.OutDir, name + ".png");
+        File.WriteAllBytes(path, tex.EncodeToPNG());
+        Object.Destroy(tex);
+        Log("wrote " + path);
+    }
+
+    /// <summary>A picture from a camera of its own (no UI).</summary>
+    static void Shot(Camera cam, string name)
+    {
+        var rt = new RenderTexture(1280, 720, 24);
+        cam.targetTexture = rt;
+        cam.Render();
+        cam.targetTexture = null;
+        Write(rt, name);
+        rt.Release();
+    }
+
+    /// <summary>A picture from the follow camera with the walk's UI: the canvas lays itself out for the texture first.</summary>
+    static IEnumerator ShotWithUI(Camera cam, string name)
+    {
+        var rt = new RenderTexture(1280, 720, 24);
+        cam.targetTexture = rt;
+        yield return null;
+        yield return null;
+        cam.Render();
+        cam.targetTexture = null;
+        Write(rt, name);
+        rt.Release();
+    }
+
+    static IEnumerator Wait(CampusBootstrap boot)
+    {
+        float waited = 0;
+        while ((boot.state == CampusBootstrap.State.Loading || boot.Busy) && waited < 600) { yield return null; waited += Time.unscaledDeltaTime; }
+        Assert.AreEqual(CampusBootstrap.State.Ready, boot.state, "the place didn't load");
+    }
+
+    static IEnumerator Hold(Vector2 stick, bool run, float seconds, CampusMember p, string label)
+    {
+        CampusBootstrap.VirtualStick = stick;
+        CampusBootstrap.VirtualRun = run;
+        var from = p.transform.position;
+        for (float t = 0; t < seconds; t += Time.deltaTime) yield return null;
+        var moved = p.transform.position - from;
+        Log($"{label}: moved {new Vector2(moved.x, moved.z).magnitude:F2} m in {seconds} s (to {p.transform.position:F2})");
+        CampusBootstrap.VirtualStick = Vector2.zero;
+    }
+
+    [UnityTest, Timeout(3600000)]
+    public IEnumerator Rooms()
+    {
+        LogAssert.ignoreFailingMessages = true;
+        Time.captureFramerate = 30;
+        new GameObject("Main Camera") { tag = "MainCamera" }.AddComponent<Camera>();
+        var go = new GameObject("Campus");
+        go.SetActive(false);
+        var boot = go.AddComponent<CampusBootstrap>();
+        boot.playerCostume = Izumi;
+        boot.spawnMembers = false;
+        go.SetActive(true);
+        yield return Wait(boot);
+        var cam = Camera.main;
+        var onCampus = boot.Player.transform.position;
+        Log($"ready after {Time.realtimeSinceStartup:F0} s, {BundleStore.LoadedCount} bundles loaded, her at {onCampus:F2}");
+
+        var still = new GameObject("Still camera").AddComponent<Camera>();
+        SceneManager.MoveGameObjectToScene(still.gameObject, cam.gameObject.scene); // not the campus's, which is unloaded
+        still.enabled = false;
+        still.nearClipPlane = 0.02f;
+        foreach (var room in CampusRooms.All.OrderBy(r => r.id == "32"))
+        {
+            yield return boot.GoTo(room.id);
+            yield return Wait(boot);
+            Assert.AreEqual(room.id, boot.Place);
+            for (int i = 0; i < 20; i++) yield return null;
+            // the whole room from its open side, where the stream's camera is
+            still.orthographic = false;
+            still.fieldOfView = 70;
+            still.farClipPlane = 50;
+            still.transform.SetPositionAndRotation(new Vector3(0.74f, 1.45f, 2.4f), Quaternion.Euler(12, 180, 0));
+            Shot(still, $"room_{room.id}_wide");
+            // from straight above, below the ceiling: the back wall up, the open side down (for picking the wardrobe)
+            still.orthographic = true;
+            still.orthographicSize = 1.9f;
+            still.farClipPlane = 3f;
+            still.transform.SetPositionAndRotation(new Vector3(0.74f, 2.5f, 0.21f), Quaternion.LookRotation(Vector3.down, Vector3.back));
+            Shot(still, $"room_{room.id}_top");
+            Vector3 V(Vector3 p) => still.WorldToViewportPoint(p);
+            Log($"top {room.id}: viewport of (0,0,0) {V(Vector3.zero):F3}, (1,0,0) {V(Vector3.right):F3}, (0,0,1) {V(Vector3.forward):F3}");
+            yield return ShotWithUI(cam, $"room_{room.id}_her");
+        }
+
+        // her own room: to her clothes on the back wall (behind her as she comes in)
+        Assert.AreEqual("32", boot.Place);
+        Assert.IsTrue(boot.WardrobeBounds.HasValue, "Izumi's room has no wardrobe");
+        Log($"wardrobe {boot.WardrobeBounds.Value.center:F2} size {boot.WardrobeBounds.Value.size:F2}; at it: {boot.AtWardrobe}");
+        boot.Follow.yaw = 180;
+        yield return Hold(new Vector2(0, 1), false, 1.6f, boot.Player, "walk to the wardrobe");
+        Log($"at the wardrobe: {boot.AtWardrobe}");
+        Assert.IsTrue(boot.AtWardrobe, "she didn't get to her wardrobe");
+        boot.Follow.yaw = 200;
+        boot.Follow.distance = 2.8f;
+        for (int i = 0; i < 20; i++) yield return null;
+        yield return ShotWithUI(cam, "wardrobe_hint");
+        boot.ShowWardrobe();
+        int count = boot.Menu.Count;
+        Log($"wardrobe: {count} outfits");
+        Assert.Greater(count, 1);
+        boot.Menu.Select(count / 2);
+        yield return ShotWithUI(cam, "wardrobe_list");
+        var was = boot.Player;
+        boot.Menu.Pick(count / 2);
+        yield return null;
+        yield return Wait(boot);
+        Assert.AreNotEqual(Izumi, boot.playerCostume, "the outfit didn't change");
+        Assert.IsTrue(was == null, "the old costume is still there");
+        Log($"now wearing {boot.playerCostume}: walk {boot.Player.WalkSpeed:F2} m/s, run {boot.Player.RunSpeed:F2} m/s, {BundleStore.LoadedCount} bundles loaded");
+        for (int i = 0; i < 20; i++) yield return null;
+        yield return ShotWithUI(cam, "wardrobe_picked");
+        boot.Menu.Hide();
+        boot.Follow.yaw = 160;
+        // (the camera looks at the back wall: back on the stick walks her towards it, the room's open side)
+        yield return Hold(new Vector2(0, -1), false, 2.5f, boot.Player, "walk in it");
+        yield return ShotWithUI(cam, "wardrobe_walk");
+        yield return Hold(new Vector2(-1, 0), true, 1.5f, boot.Player, "run in it");
+        yield return ShotWithUI(cam, "wardrobe_run");
+        yield return Hold(new Vector2(0, -1), true, 4f, boot.Player, "run at the open side");
+        Log($"her z after running at the open side: {boot.Player.transform.position.z:F2} (the room's floor ends at 1.88)");
+        Assert.Less(boot.Player.transform.position.z, 2.2f, "she ran off the room's open side");
+
+        // back out
+        yield return boot.GoTo("38");
+        yield return Wait(boot);
+        Assert.AreEqual("38", boot.Place);
+        Log($"back on the campus at {boot.Player.transform.position:F2} (left at {onCampus:F2}), {BundleStore.LoadedCount} bundles loaded");
+        for (int i = 0; i < 20; i++) yield return null;
+        yield return ShotWithUI(cam, "campus_again");
+        CampusBootstrap.VirtualStick = null;
+    }
+}

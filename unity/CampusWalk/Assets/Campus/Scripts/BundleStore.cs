@@ -11,7 +11,8 @@ namespace HasuCampus
     /// The game's own iOS asset bundles, loaded at run time from the local dump (never part of the project): the
     /// manifest (tools/make_manifest.py → campus_manifest.json, git-ignored) lists each asset's bundle and the bundles
     /// it depends on. The game puts 2 bytes before each bundle's UnityFS header, which the load skips (an offset).
-    /// A bundle shared by several assets loads once.
+    /// A bundle shared by several assets loads once, and an asset's unload frees only the bundles no other loaded asset
+    /// needs (one place at a time: stage 38's 226 bundles go while you're in a room, the costumes' shaders stay).
     /// </summary>
     public static class BundleStore
     {
@@ -20,6 +21,7 @@ namespace HasuCampus
 
         static Manifest manifest;
         static readonly Dictionary<string, AssetBundle> Loaded = new Dictionary<string, AssetBundle>();
+        static readonly HashSet<string> Groups = new HashSet<string>();
 
         /// <summary>The manifest's path: HASU_CAMPUS_MANIFEST, else campus_manifest.json beside Assets/.</summary>
         public static string ManifestPath =>
@@ -37,6 +39,9 @@ namespace HasuCampus
 
         public static bool Has(string name) => Array.Exists(Load().groups, g => g.name == name);
 
+        /// <summary>How many bundles are loaded now.</summary>
+        public static int LoadedCount => Loaded.Count;
+
         /// <summary>Load an asset's bundles (its own last), then hand over its own bundle; null if any failed.</summary>
         public static IEnumerator LoadGroup(string name, Action<AssetBundle> done)
         {
@@ -47,6 +52,7 @@ namespace HasuCampus
                 done(null);
                 yield break;
             }
+            Groups.Add(name);
             foreach (var f in g.files)
             {
                 if (Loaded.ContainsKey(f)) continue;
@@ -66,10 +72,28 @@ namespace HasuCampus
             return Encoding.ASCII.GetString(head, 2, 7) == "UnityFS" ? 2UL : 0UL;
         }
 
+        /// <summary>
+        /// Unload an asset's bundles that no other loaded asset lists, with everything loaded from them (a scene must be
+        /// unloaded first, and nothing made from it left).
+        /// </summary>
+        public static void UnloadGroup(string name)
+        {
+            if (!Groups.Remove(name)) return;
+            var keep = new HashSet<string>();
+            foreach (var other in Groups) keep.UnionWith(Array.Find(Load().groups, x => x.name == other).files);
+            foreach (var f in Array.Find(Load().groups, x => x.name == name).files)
+            {
+                if (keep.Contains(f) || !Loaded.TryGetValue(f, out var b)) continue;
+                if (b != null) b.Unload(true);
+                Loaded.Remove(f);
+            }
+        }
+
         public static void UnloadAll()
         {
             foreach (var b in Loaded.Values) if (b != null) b.Unload(true);
             Loaded.Clear();
+            Groups.Clear();
         }
     }
 }
