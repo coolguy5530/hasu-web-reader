@@ -40,7 +40,7 @@ warnings.filterwarnings("ignore", module="UnityPy")
 
 import pygltflib as G  # noqa: E402
 import unity_assets as UA  # noqa: E402
-from export_pjsk_mv_stage import MvStageExporter, closure, r6  # noqa: E402
+from export_pjsk_mv_stage import MvStageExporter, closure, load_env, r6  # noqa: E402
 from unity_gltf import ref_key, try_deref  # noqa: E402
 
 FORMAT = "pjsk-3d-effects/1"
@@ -372,7 +372,7 @@ def main() -> None:
     if not (a.bundles / timeline).exists():
         raise SystemExit(f"MV {mv}: fetch {timeline} first (pjsk_fetch.py get)")
     files = closure(a.bundles, [timeline])
-    env = UnityPy.load(*map(str, files))
+    env = load_env(files)
     objs = {(o.assets_file.name, o.path_id): o for o in env.objects}
     tl_file = env.files[str(a.bundles / timeline)]
     cabs = set(getattr(tl_file, "files", {}) or {})

@@ -38,6 +38,7 @@ import argparse
 import collections
 import io
 import json
+import os
 import math
 import struct
 import sys
@@ -121,6 +122,21 @@ def typetree_field_names(tt: dict) -> dict[int, str]:
 
     walk({k: v for k, v in tt.items() if not k.startswith("m_")}, "")
     return out
+
+
+# Unity's own built-in assets (the Cube, Plane, Sphere … meshes at path ids 10202–10210): prefabs reference them in
+# "Library/unity default resources", which ships with the engine, not in any bundle (気まぐれメルシィ's cube particles,
+# 0585's 865 cubes; 47 MVs). Unity 2022.3.62f2's copy, the version the game's bundles load in (CLAUDE.md, "Ground rules").
+UNITY_DEFAULT_RESOURCES = Path(os.environ.get("UNITY_DEFAULT_RESOURCES",
+                                              "/Applications/Unity/Unity.app/Contents/Resources/unity default resources"))
+
+
+def load_env(files: list[Path]):
+    """UnityPy over the bundles and Unity's built-in resources, so references into those resolve."""
+    extra = [UNITY_DEFAULT_RESOURCES] if UNITY_DEFAULT_RESOURCES.exists() else []
+    if not extra:
+        print(f"  warning: {UNITY_DEFAULT_RESOURCES} not found: built-in meshes (Cube, Plane) are left out")
+    return UnityPy.load(*map(str, [*files, *extra]))
 
 
 def closure(bundles: Path, names: list[str]) -> list[Path]:
@@ -967,7 +983,7 @@ def main() -> None:
     if missing:
         raise SystemExit(f"MV {mv}: fetch {' '.join(missing)} first (pjsk_fetch.py get)")
     files = closure(a.bundles, names)
-    env = UnityPy.load(*map(str, files))
+    env = load_env(files)
     print(f"MV {mv}: stage {info['id']}, decorations {[d['id'] for d in info.get('stageDecorationInfos', [])]}, "
           f"override textures {bool(override)}; {len(files)} bundles")
 
