@@ -135,6 +135,9 @@ beta since 2026-12-21).
 - `docs/card-viewer.md`: the card pages (`cards.html`, `card/<series>.html`): stats by the game's level formula, both
   skill sets, voices, link previews, kachagain's English skill text.
 - `docs/monitoring.md`: the private `hasu-admin` site and Cloud Monitoring alerts.
+- `docs/campus.md`: the campus walk (beta): stage 38 as a walkable campus at night, the gaits looped from story
+  motions, the members met and their story lines by place. Its plans, milestones, data (`npcs*.json`, made there and
+  copied here) and issues are in [coolguy5530/hasu-campus](https://github.com/coolguy5530/hasu-campus), with the Unity version.
 - `docs/beta.md`: the beta lane: the `beta` branch, the `hasu-beta` service and its sign-in, testers, the feedback
   button and reports, deploying, trying it locally.
 - `docs/ui.md`: the site's look (colour tokens, what was wrong with the old one, the front page's layout and why).

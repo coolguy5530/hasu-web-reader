@@ -337,6 +337,12 @@ Other sessions have these. Check before starting something that overlaps.
   link. On `agents/p2-161` with the viewer, so it reaches `main` with it. Her name under the card opens a menu of her
   outfits since 2026-12-21 (`src/home/memberOutfits.tsx`). Not done: opening her in a particular motion from there.
 
+## Campus walk (`campus.html`, beta; `docs/campus.md`)
+
+Its follow-ups and milestones moved to [coolguy5530/hasu-campus](https://github.com/coolguy5530/hasu-campus) on 2026-12-22
+(its `docs/campus-roadmap.md` and issues; this repo's 406–420 and 449 are its #3–#16). A bug in the site's own viewers
+found there stays here (e.g. #422, #428).
+
 ## Story reader (`index.html`)
 
 - **Top mip levels upload during the opening** (#385) (2026-12-21; docs/story-reader.md "What ASTC costs the CPU"): with

@@ -1,8 +1,8 @@
 /**
  * How the game blinks a character away from a live stream: story mode's Tecotec.EmotionHandler (storyEmotion.ts), on
  * her EmotionData's BlinkData (`3d/emotions/emotion_<name>.json`). A live costume has no timer of its own (AutoBlink
- * blinks only on the stream's switch packets, faceTiming.ts switchBlink), so the character viewer and the costume picker's
- * preview put this on the live face rig's blink (the beta's campus walk is to move over to it from the old schedule).
+ * blinks only on the stream's switch packets, faceTiming.ts switchBlink), so the character viewer, the costume picker's
+ * preview and the beta's campus walk put this on the live face rig's blink.
  */
 import type { EmotionData } from "../engine/storyEmotion";
 import { assetUrl } from "../remoteAssets";

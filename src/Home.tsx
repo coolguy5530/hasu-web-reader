@@ -649,9 +649,19 @@ export default function Home() {
                   <ChevronRight size={16} aria-hidden />
                 </a>
               )}
-              <Suspense fallback={null}>
-                <MembersRow wrapWide />
-              </Suspense>
+              <div className="space-y-6">
+                {/* the campus walk (campus.html, the beta's only, docs/campus.md): the game's campus on the night of The Buds */}
+                <a
+                  href={`${BASE}campus.html`}
+                  className="inline-flex min-h-11 items-center gap-1.5 rounded-full bg-action-gradient px-6 py-2 text-sm font-medium text-white transition hover:brightness-110 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action active:brightness-[0.78]"
+                >
+                  Walk the campus
+                  <ChevronRight size={16} aria-hidden />
+                </a>
+                <Suspense fallback={null}>
+                  <MembersRow wrapWide />
+                </Suspense>
+              </div>
             </div>
           )}
 
