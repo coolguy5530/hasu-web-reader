@@ -4,6 +4,7 @@ import { assetUrl } from "../remoteAssets";
 import { GameRange } from "../components/GameRange";
 import { MemberBadge } from "../components/MemberBadge";
 import { EdgeArrows, useEdgeEnds } from "../components/EdgeArrows";
+import { scrollCarouselTo } from "../components/scrollCarousel";
 import { useEscape } from "./escape";
 import type { GachaIndex } from "./catalog";
 import { NAMES_EN } from "./listState";
@@ -59,7 +60,7 @@ export const PAGE_TEXT = {
     morePool: (n: number) => `ほか ${n} 件のガチャで排出`, gp: "GP PRIZE交換", gpCost: (n: number, from: string) => `GP PRIZE交換チケット ×${n}（${from}〜）`,
     tickets: "セレクトチケット", moreTickets: (n: number) => `ほか ${n} 件`, noSource: "入手方法はデータにありません",
     pulled: (d: string) => `入手日時 ${d}`, notPulled: "まだガチャで引いていません",
-    memberCards: (n: string) => `${n}のカード`, all: "すべて見る", morePrev: "前のカード", moreNext: "次のカード", loading: "読み込み中…", failed: "読み込めませんでした", retry: "再読み込み",
+    memberCards: (n: string) => `${n}のカード`, all: "すべて見る", morePrev: "左へスクロール", moreNext: "右へスクロール", loading: "読み込み中…", failed: "読み込めませんでした", retry: "再読み込み",
     voiceCredit: (
       <>
         ボイスの文字起こし:{" "}
@@ -89,7 +90,7 @@ export const PAGE_TEXT = {
     morePool: (n: number) => `in ${n} more gachas`, gp: "GP PRIZE exchange", gpCost: (n: number, from: string) => `${n} GP PRIZE tickets (from ${from})`,
     tickets: "Select tickets", moreTickets: (n: number) => `${n} more`, noSource: "How it was given out isn't in the data",
     pulled: (d: string) => `Obtained ${d}`, notPulled: "Not pulled in the gacha yet",
-    memberCards: (n: string) => `${n}'s cards`, all: "See all", morePrev: "Earlier cards", moreNext: "Later cards", loading: "Loading…", failed: "Couldn't load this card", retry: "Try again",
+    memberCards: (n: string) => `${n}'s cards`, all: "See all", morePrev: "Scroll left", moreNext: "Scroll right", loading: "Loading…", failed: "Couldn't load this card", retry: "Try again",
     voiceCredit: (
       <>
         Japanese voice transcripts from{" "}
@@ -793,7 +794,7 @@ function MemberStrip({ list, current, cards, lang, onOpen, labels }: { list: num
   const paging = useEdgeEnds(row);
   useEffect(() => {
     const el = row?.querySelector<HTMLElement>("[aria-current=true]");
-    if (el && row) row.scrollLeft = el.offsetLeft - row.clientWidth / 2 + el.clientWidth / 2;
+    if (el && row) scrollCarouselTo(row, el, "center", false);
   }, [row, current]);
   return (
     <div className="relative">
