@@ -121,8 +121,11 @@ displayed under each playable voice line on the card page (credited and linked b
   quarter clockwise, animated, rotation and fit as one transform so it always fits; a BR opens upright) and the movies
   (ホーム, 獲得演出, 特訓演出 — promotes the stage container in-place to full viewport / Fullscreen API so playback, BGM,
   voice audio, and synced subtitles continue seamlessly without restarting, with replay and auto-hiding controls; #412),
-  and a row of thumbnails: イラスト, ホーム (before / after), 獲得演出, 特訓演出 (movies play portrait over the art blurred; get and training
-  movies play the intro, then loop). A switch keeps the view on screen until the next has a frame, with the loading pill
+  and a row of thumbnails: イラスト, ホーム (before / after), 獲得演出 (plays `gacha_0002` at 5 s into the intro with
+  `bgm_gacha_start_0001`), 特訓演出 (matches `TrainingMovieAnimationSceneController.StartTrainingVideo`, 5.1.0 RVA
+  `0x4220524`: 特訓1回目 plays `_in` → `_loop` + `training_0001` at 4 s, ボイスメッセージ plays `_loop` + `message_0001`
+  at 1 s, toggled via the stage's bottom-left pill on the 307 cards that have both; the 37 cards with only `message_0001`
+  play `_in` → `_loop` + `message_0001`). A switch keeps the view on screen until the next has a frame, with the loading pill
   in the picture's top-right corner while it waits (2026-12-20; `src/gacha/cardMedia.tsx`, shared with the popup).
 - Rarity, name, member(s) with the game's symbols (`icon_charasymbol`; Sachi has none, so her badge), style and mood
   with their icons, limited type, pulled in this browser's gacha.
