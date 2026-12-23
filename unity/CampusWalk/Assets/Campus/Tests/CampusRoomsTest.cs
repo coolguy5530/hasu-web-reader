@@ -156,9 +156,9 @@ public class CampusRoomsTest
         yield return ShotWithUI(cam, "wardrobe_walk");
         yield return Hold(new Vector2(-1, 0), true, 1.5f, boot.Player, "run in it");
         yield return ShotWithUI(cam, "wardrobe_run");
-        yield return Hold(new Vector2(0, -1), true, 4f, boot.Player, "run at the open side");
-        Log($"her z after running at the open side: {boot.Player.transform.position.z:F2} (the room's floor ends at 1.88)");
-        Assert.Less(boot.Player.transform.position.z, 2.2f, "she ran off the room's open side");
+        yield return Hold(new Vector2(0, -1), true, 4f, boot.Player, "run at the front wall");
+        Log($"her z after running at the front wall: {boot.Player.transform.position.z:F2} (the wall, drawn from inside only, at 1.8)");
+        Assert.Less(boot.Player.transform.position.z, 1.8f, "she went through the room's front wall");
 
         // back out
         yield return boot.GoTo("38");
