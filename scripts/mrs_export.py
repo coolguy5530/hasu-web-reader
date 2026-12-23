@@ -84,6 +84,18 @@ INIT_SPAWN = re.compile(
 # a With×MEETS room's scene-level state, buffered at the start of every segment like the spawns: u32 length + name,
 # u32 length + the RPC's data (object[1])
 SCENE_STATE = re.compile(rb"(\x11\x00\x00\x00SyncDynamicCamera|\x0e\x00\x00\x00SyncCoverImage)(....)", re.S)
+# A room prop's buffered state in a segment's init lists: u16 object id | u32 name length | name | u32 data length | data.
+# ScenePropManipulator's Move (Vector3, Unity world metres), Rotate (Quaternion x, y, z, w) and SwitchVisible (bool):
+# the props the broadcast moved (wm-20250510's tablet, prop 21, angled into a corner) or took away (wm-20250501's desk and
+# laptop, props 7 and 10, at 1901 s), re-stated at every segment's start and sent as timeline RPCs when they change.
+# ShowTvScreen (string: the picture's file name, "" = none) is the whiteboard / TV picture, ALST's JoinedImageFileName
+# (wm-20250501: gkhgciwl…jpg on the whiteboard, prop 4, fdkdpcww…jpg on the wall monitor, prop 5).
+PROP_STATE = re.compile(rb"(..)(\x04\x00\x00\x00Move|\x06\x00\x00\x00Rotate|\x0d\x00\x00\x00SwitchVisible|"
+                        rb"\x0c\x00\x00\x00ShowTvScreen)(....)", re.S)
+PROP_RPCS = ("Move", "Rotate", "SwitchVisible", "ShowTvScreen")
+# A hand item's buffered visibility in the init lists, like the props' (wm-20250113: object 129's Santa hat is
+# ReceiveItemVisible(false) for the whole stream; without it Sayaka wore it over her party cone).
+ITEM_STATE = re.compile(rb"(..)\x12\x00\x00\x00ReceiveItemVisible(....)", re.S)
 
 
 def records(data: bytes) -> tuple[int, list[tuple[int, int, bytes]]]:
@@ -229,6 +241,157 @@ def reaction_row(body: bytes, t_ms: int, clock: Clock, seen: set) -> list | None
     return [round(t, 3), vals[0][0]] if t >= 0 else None
 
 
+def prop_spawn(props: dict, uid: int, vals: list, t: float) -> None:
+    """Prefabs/ScenePropManipulator params [propId]: at its prefab's pose until a Move / Rotate (prop_state)."""
+    if vals and uid not in props:
+        props[uid] = {"prop": vals[0], "from": round(max(0.0, t), 3), "until": None,
+                      "visible": [[round(max(0.0, t), 3), 1]], "position": [], "rotation": [], "trigger": [], "images": []}
+
+
+def prop_state(props: dict, uid: int, name: str, vals: list, t: float) -> None:
+    """A room prop's Move / Rotate / SwitchVisible / ShowTvScreen, from a segment's init lists or the timeline: appended on
+    change, in alst_export.py's props.json form (position Unity world metres, rotation Unity x, y, z, w, images the picture
+    names)."""
+    entry = props.get(uid)
+    if entry is None or not vals:
+        return
+    t = round(max(entry["from"], t), 3)
+    v = vals[0]
+    if name == "Move" and isinstance(v, (list, tuple)) and len(v) == 3:
+        key, val = "position", [round(x, 4) for x in v]
+    elif name == "Rotate" and isinstance(v, (list, tuple)) and len(v) == 4:
+        key, val = "rotation", [round(x, 5) for x in v]
+    elif name == "SwitchVisible":
+        key, val = "visible", int(bool(v))
+    elif name == "ShowTvScreen" and isinstance(v, str):
+        key, val = "images", v
+    else:
+        return
+    set_row(entry[key], t, val)
+
+
+def set_row(rows: list, t: float, val) -> None:
+    """Append a change (a value at the same time as the last replaces it)."""
+    if rows and rows[-1][0] >= t:
+        rows[-1][1] = val
+        if len(rows) > 1 and rows[-2][1] == val:
+            rows.pop()
+    elif not rows or rows[-1][1] != val:
+        rows.append([t, val])
+
+
+def item_spawn(items: dict, uid: int, vals: list, t: float) -> None:
+    """CharacterItemManipulator params object[]{character id, item id, visible}."""
+    cid = vals[0] if vals and vals[0] in A.CHARACTERS else None
+    if cid and len(vals) >= 2 and uid not in items["open"]:
+        entry = {"cid": cid, "item": vals[1], "from": round(max(0.0, t), 3), "until": None,
+                 "visible": [[round(max(0.0, t), 3), int(bool(vals[2]) if len(vals) > 2 else 1)]]}
+        items["open"][uid] = entry
+        items["all"].append(entry)
+
+
+def item_visible(items: dict, uid: int, v, t: float) -> None:
+    """ReceiveItemVisible, from the timeline or a segment's init lists: before the archive video starts it sets the state
+    at its start, after that a change."""
+    entry = items["open"].get(uid)
+    if entry is None:
+        return
+    vis = entry["visible"]
+    if t < -1.0:
+        if vis[-1][0] <= 0:
+            vis[-1][1] = int(bool(v))
+        return
+    set_row(vis, round(max(entry["from"], t), 3), int(bool(v)))
+
+
+def init_item_states(data: bytes, start: int):
+    """-> (object id, visible) of the hand items' ReceiveItemVisible in a segment's init lists."""
+    for m in ITEM_STATE.finditer(data, 0, start):
+        blob = data[m.end():m.end() + struct.unpack("<I", m.group(2))[0]]
+        try:
+            v = tagged(blob, 4)[0] if len(blob) > 4 else None
+        except (ValueError, struct.error, IndexError):
+            continue
+        if v in (0, 1):  # a bool (tag 0x81, one byte)
+            yield struct.unpack("<H", m.group(1))[0], bool(v)
+
+
+def prop_destroy(props: dict, uid: int, t: float) -> None:
+    if uid in props and props[uid]["until"] is None:
+        props[uid]["until"] = round(t, 3)
+
+
+def init_prop_states(data: bytes, start: int):
+    """-> (object id, method, values) of the room props' Move / Rotate / SwitchVisible in a segment's init lists."""
+    for m in PROP_STATE.finditer(data, 0, start):
+        blob = data[m.end():m.end() + struct.unpack("<I", m.group(3))[0]]
+        try:
+            vals = [tagged(blob, 4)[0]] if len(blob) > 4 else []
+        except (ValueError, struct.error, IndexError):
+            continue
+        yield struct.unpack("<H", m.group(1))[0], m.group(2)[4:].decode(), vals
+
+
+def write_props(out_dir: Path, props: dict) -> list:
+    rows = sorted(props.values(), key=lambda o: (o["prop"], o["from"]))
+    (out_dir / "props.json").write_text(json.dumps({"format": "live-props/1", "props": rows},
+                                                   ensure_ascii=False, separators=(",", ":")))
+    return rows
+
+
+def room_only(mrs_dir: Path, out_dir: Path) -> None:
+    """--room-only: props.json (room props: spawns, Move / Rotate / SwitchVisible / ShowTvScreen, destroys) and items.json
+    (hand items: spawns, ReceiveItemVisible, destroys) from the recording, on the clock the index stores; nothing else is
+    touched."""
+    index = json.loads((out_dir / "index.json").read_text())
+    clock = Clock(index["clock"]["sendMinusTimelineMs"], [tuple(p) for p in index["clock"]["sync"]])
+    props: dict = {}
+    items: dict = {"open": {}, "all": []}
+
+    def spawned(uid: int, name: bytes, params: bytes, t: float) -> None:
+        if name == b"Prefabs/ScenePropManipulator":
+            prop_spawn(props, uid, spawn_params(params)[0], t)
+        elif name == b"CharacterItemManipulator":
+            item_spawn(items, uid, spawn_params(params)[0], t)
+
+    for seg in sorted(mrs_dir.glob("segment_*.ias")):
+        data = seg.read_bytes()
+        start, recs = records(data)
+        seg_t = clock.at(recs[0][0], None) if recs else 0.0
+        for m in INIT_SPAWN.finditer(data, 0, start):
+            if struct.unpack("<I", m.group(2))[0] == len(m.group(3)):
+                plen = struct.unpack("<I", m.group(4))[0]
+                spawned(struct.unpack("<I", m.group(1))[0] & 0xFFFF, m.group(3), data[m.end():m.end() + plen], seg_t)
+        for uid, name, vals in init_prop_states(data, start):
+            prop_state(props, uid, name, vals, seg_t)
+        for uid, v in init_item_states(data, start):
+            item_visible(items, uid, v, seg_t)
+        for t_ms, pt, body in recs:
+            if pt == SPAWN and len(body) >= 8:
+                uid, nl = struct.unpack_from("<II", body, 0)
+                plen = struct.unpack_from("<I", body, 8 + nl)[0]
+                spawned(uid & 0xFFFF, body[8:8 + nl], body[12 + nl:12 + nl + plen], clock.at(t_ms, None))
+            elif pt == DESTROY and len(body) >= 4:
+                uid = struct.unpack_from("<I", body, 0)[0] & 0xFFFF
+                prop_destroy(props, uid, clock.at(t_ms, None))
+                if uid in items["open"]:
+                    items["open"].pop(uid)["until"] = round(clock.at(t_ms, None), 3)
+            elif pt == RPC and len(body) >= 13:
+                uid, name, vals, sent = rpc(body)
+                if name in PROP_RPCS:
+                    prop_state(props, uid, name, vals, clock.at(t_ms, sent))
+                elif name == "ReceiveItemVisible" and vals:
+                    item_visible(items, uid, vals[0], clock.at(t_ms, sent))
+    if items["all"]:
+        write_items(items, out_dir)
+    if props:
+        rows = write_props(out_dir, props)
+        index["props"] = len(rows)
+        (out_dir / "index.json").write_text(json.dumps(index, ensure_ascii=False, separators=(",", ":")))
+        print(f"wrote props.json: {len(rows)} props, {sum(len(r['position']) for r in rows)} moves, "
+              f"{sum(len(r['visible']) - 1 for r in rows)} visibility changes, {sum(r['until'] is not None for r in rows)} removed")
+
+
 def reactions_only(mrs_dir: Path, out_dir: Path) -> None:
     """--reactions-only: index.json audienceReactions from the recording, on the clock the index stores."""
     ix_path = out_dir / "index.json"
@@ -372,9 +535,15 @@ def main() -> None:
                     help="the stream was broadcast upright (a 1080×1920 video): index.json portrait (alst_export.py's)")
     ap.add_argument("--avatars", type=Path,
                     help="costume dir (<id>/<id>_avatar.json + .glb) for 2023 SyncMotionData recordings")
+    ap.add_argument("--room-only", action="store_true",
+                    help="rewrite only props.json (and index.json props) and items.json from the recording, on the index's "
+                         "stored clock")
     ap.add_argument("--reactions-only", action="store_true",
                     help="only add the crowd reactions (audienceReactions) to the out dir's index.json")
     a = ap.parse_args()
+    if a.room_only:
+        room_only(a.mrs_dir, a.out_dir)
+        return
     if a.reactions_only:
         reactions_only(a.mrs_dir, a.out_dir)
         return
@@ -461,18 +630,13 @@ def main() -> None:
             room["cameras"][vals[5]] = {"name": vals[0], "position": [round(x, 4) for x in vals[1]],
                                         "euler": [round(x, 3) for x in vals[2]], "fov": round(vals[4], 3),
                                         "index": vals[5]}
-        elif name == "Prefabs/ScenePropManipulator" and vals and uid not in room["props"]:
-            # params [propId]: the prop stays at its prefab's pose (no position/rotation updates in the MRS rooms)
-            room["props"][uid] = {"prop": vals[0], "from": round(max(0.0, t), 3), "until": None,
-                                  "visible": [[round(max(0.0, t), 3), 1]], "position": [], "rotation": [], "trigger": []}
+        elif name == "Prefabs/ScenePropManipulator":
+            prop_spawn(room["props"], uid, vals, t)
         elif name == "FootShadowManipulator" and cid and uid not in room["shadow_owner"]:
             room["shadow_owner"][uid] = cid
             room["shadow"].setdefault(cid, [[round(max(0.0, t), 3), 1]])
-        elif name == "CharacterItemManipulator" and cid and len(vals) >= 2 and uid not in items["open"]:
-            entry = {"cid": cid, "item": vals[1], "from": round(max(0.0, t), 3), "until": None,
-                     "visible": [[round(max(0.0, t), 3), int(bool(vals[2]) if len(vals) > 2 else 1)]]}
-            items["open"][uid] = entry
-            items["all"].append(entry)
+        elif name == "CharacterItemManipulator":
+            item_spawn(items, uid, vals, t)
 
     def scene_state(name: str, vals: list, t: float) -> None:
         """SyncDynamicCamera (byte[18]: u8 camera type, i32 id, ...; 1 = a fixed camera by Index) and SyncCoverImage
@@ -503,6 +667,10 @@ def main() -> None:
             except (ValueError, struct.error, IndexError):
                 continue
             scene_state(m.group(1)[4:].decode(), vals, seg_t)
+        for uid, name, vals in init_prop_states(data, start):
+            prop_state(room["props"], uid, name, vals, seg_t)
+        for uid, v in init_item_states(data, start):
+            item_visible(items, uid, v, seg_t)
         for t_ms, pt, body in recs:
             if pt == SPAWN and len(body) >= 8:
                 uid, nl = struct.unpack_from("<II", body, 0)
@@ -514,6 +682,7 @@ def main() -> None:
                 objects.pop(uid, None)
                 if uid in items["open"]:
                     items["open"].pop(uid)["until"] = round(clock.at(t_ms, None), 3)
+                prop_destroy(room["props"], uid, clock.at(t_ms, None))
             elif pt == COMMAND and b"CommandPacket" in body:
                 tail = body[body.find(b"CommandPacket") + 13:]
                 if tail.startswith(LIP_COMMAND):
@@ -569,6 +738,9 @@ def main() -> None:
                 if name in ("SyncDynamicCamera", "SyncCoverImage"):
                     scene_state(name, vals, clock.at(t_ms, sent))
                     continue
+                if name in PROP_RPCS and uid in room["props"]:
+                    prop_state(room["props"], uid, name, vals, clock.at(t_ms, sent))
+                    continue
                 if name == "ReceiveTransform" and objects.get(uid, ("",))[0] == "VirtualCameraContainer" and vals \
                         and isinstance(vals[0], bytes) and len(vals[0]) >= 16:
                     # the 2025 recordings' virtual camera: ALST's VirtualCameraSyncParameter (position and rotation longs
@@ -597,10 +769,8 @@ def main() -> None:
                     elif name == "ReceiveExpression" and len(v) == 4:
                         if t >= pre_expr.get(cid, (-1e9, None))[0]:
                             pre_expr[cid] = (t, (v[0], v[1], v[2] / 100, bool(v[3])))
-                    elif name == "ReceiveItemVisible" and uid in items["open"]:
-                        vis = items["open"][uid]["visible"]
-                        if vis[-1][0] <= 0:
-                            vis[-1][1] = int(bool(v))
+                    elif name == "ReceiveItemVisible":
+                        item_visible(items, uid, v, t)
                     continue
                 key = (cid, sent if sent is not None else -t_ms)  # segments overlap; bursts share t_ms
                 if name == "ReceiveMotion" and prefab == "MotionCommunicator" and len(v) == MOTION_BYTES:
@@ -627,10 +797,8 @@ def main() -> None:
                     faces["expr"].setdefault(cid, {})[t] = (v[0], v[1], v[2] / 100, bool(v[3]))
                 elif name == "UpdateAvatarVisibility" and prefab == "VisibleCommunicator":
                     visibility.setdefault(cid, set()).add((t, bool(v)))
-                elif name == "ReceiveItemVisible" and uid in items["open"]:
-                    vis = items["open"][uid]["visible"]
-                    if vis[-1][1] != int(bool(v)):
-                        vis.append([round(t, 3), int(bool(v))])
+                elif name == "ReceiveItemVisible":
+                    item_visible(items, uid, v, t)
         if smd:
             convert_smd(smd)
         if i % 50 == 0:
@@ -756,9 +924,7 @@ def main() -> None:
     if covers and any(name for _, name in covers):
         index["covers"] = covers
     if room["props"]:
-        props = sorted(room["props"].values(), key=lambda o: (o["prop"], o["from"]))
-        (a.out_dir / "props.json").write_text(json.dumps({"format": "live-props/1", "props": props},
-                                                        separators=(",", ":")))
+        props = write_props(a.out_dir, room["props"])
         index["props"] = len(props)
         print(f"wrote props.json: {len(props)} props {sorted({o['prop'] for o in props})}")
     for m in index["members"]:
