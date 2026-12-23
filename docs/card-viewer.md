@@ -102,7 +102,9 @@ displayed under each playable voice line on the card page (credited and linked b
   needed) and stored compactly in `voiceSubs`. Multi-speaker cards (`1011501`, `1020501`, etc.) preserve per-turn
   speaker character IDs for member-coloured subtitles. Rendered with `LiveSubtitles`-style member-tinted dark boxes
   (`src/gacha/CardVoiceSubtitles.tsx`) both over the hero stage (for the get movie and any manually played voice) and
-  inline inside the active voice row (with active-phrase highlight and progress bar). All card voices share `gachaSound`'s
+  inline inside the active voice row (with active-phrase highlight and progress bar; full transcripts start collapsed per
+  row with an expand/collapse chevron and an Expand all / Collapse all section toggle so long monologues don't bloat
+  the page). All card voices share `gachaSound`'s
   Web Audio `voiceBus` with smooth fade-out/fade-in cross-fades; playing a manual voice during an active get movie
   cancels pending get-voice timers, seamlessly cross-fades audio and subtitles to the manual line, keeps the get movie's
   BGM ducked underneath, and fades the BGM out when the manual line ends.

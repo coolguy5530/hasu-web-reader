@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { ArrowLeft, Captions, ChevronLeft, ChevronRight, Expand, Pause, Play, RotateCcw, RotateCw, Sparkles, X } from "lucide-react";
+import { ArrowLeft, Captions, ChevronDown, ChevronLeft, ChevronRight, Expand, Pause, Play, RotateCcw, RotateCw, Sparkles, X } from "lucide-react";
 import { assetUrl } from "../remoteAssets";
 import { GameRange } from "../components/GameRange";
 import { MemberBadge } from "../components/MemberBadge";
@@ -52,7 +52,7 @@ export const PAGE_TEXT = {
     moods: ["", "ハッピー", "ニュートラル", "メロウ"],
     skills: "スキル", sis: "スクールアイドルステージ", rg: "リズムゲーム",
     sisKinds: ["スペシャルアピール", "スキル", "特性"], rgKinds: ["センタースキル", "スキル", "センター特性"], ex: "EXスペシャルアピール",
-    none: "なし", voices: "ボイス", play: "再生", stop: "停止",
+    none: "なし", voices: "ボイス", play: "再生", stop: "停止", showText: "セリフを表示", hideText: "セリフを閉じる", expandAll: "すべて開く", collapseAll: "すべて閉じる",
     voiceName: (cue: string, name: string | null) =>
       name ?? ({ gacha_0001: "ガチャ 1", gacha_0002: "ガチャ 2", training_0001: "特訓", message_0001: "ボイスメッセージ", spappeal_0101: "スペシャルアピール発動 2", spduet_0101: "デュエット" } as Record<string, string>)[cue] ?? cue,
     obtain: "入手", firstGacha: "初登場", firstGachaText: (d: string) => `${d} のガチャ`, featured: "ピックアップされたガチャ", pool: "排出されたガチャ",
@@ -82,7 +82,7 @@ export const PAGE_TEXT = {
     moods: ["", "Happy", "Neutral", "Mellow"],
     skills: "Skills", sis: "School Idol Stage", rg: "Rhythm game",
     sisKinds: ["Special appeal", "Skill", "Trait"], rgKinds: ["Center skill", "Skill", "Center trait"], ex: "EX special appeal",
-    none: "None", voices: "Voices", play: "Play", stop: "Stop",
+    none: "None", voices: "Voices", play: "Play", stop: "Stop", showText: "Show text", hideText: "Hide text", expandAll: "Expand all", collapseAll: "Collapse all",
     voiceName: (cue: string, _name: string | null) =>
       ({ gacha_0001: "Gacha 1", gacha_0002: "Gacha 2", livestart_0001: "Live start", skill_0001: "Skill", spappeal_0001: "Special appeal", spappeal_0101: "Special appeal 2", spduet_0101: "Duet", training_0001: "Training", message_0001: "Voice message" } as Record<string, string>)[cue] ?? cue,
     obtain: "How to get", firstGacha: "First out", firstGachaText: (d: string) => `in a gacha on ${d}`, featured: "Featured on", pool: "In the pool of",
@@ -884,6 +884,8 @@ function SkillCredit({ mode, src }: { mode: "sis" | "rg"; src?: string[] }) {
 
 function Voices({ series, detail, defaultCid, lang, p }: { series: number; detail: CardDetail; defaultCid: number | null; lang: Lang; p: (typeof PAGE_TEXT)["ja"] | (typeof PAGE_TEXT)["en"] }) {
   const { active, cues, cueIdx, barRef } = useActiveVoiceSub(series, detail, defaultCid);
+  const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
+  useEffect(() => setExpanded(new Set()), [series]);
   const playing = active?.cue ?? null;
   const toggle = (v: [string, string | null, 1?]) => {
     if (playing === v[0]) {
@@ -895,45 +897,84 @@ function Voices({ series, detail, defaultCid, lang, p }: { series: number; detai
       duration: detail.voiceLen?.[v[0]],
     });
   };
+  const toggleExpand = (cue: string) => {
+    setExpanded((prev) => {
+      const next = new Set(prev);
+      if (next.has(cue)) next.delete(cue);
+      else next.add(cue);
+      return next;
+    });
+  };
   const hasJa = !!detail.voiceText && Object.keys(detail.voiceText).length > 0;
   const hasEn = lang === "en" && !!detail.voiceEn && Object.keys(detail.voiceEn).length > 0;
   const humanSet = new Set(detail.voiceEnHuman ?? []);
   const hasHuman = hasEn && detail.voices!.some((v) => detail.voiceEn?.[v[0]] && humanSet.has(v[0]));
   const hasAi = hasEn && detail.voices!.some((v) => detail.voiceEn?.[v[0]] && !humanSet.has(v[0]));
+  const textCues = detail.voices!.filter((v) => !!(detail.voiceText?.[v[0]] || (lang === "en" && detail.voiceEn?.[v[0]]))).map((v) => v[0]);
+  const allExpanded = textCues.length > 0 && textCues.every((c) => expanded.has(c));
   const link = "text-action underline underline-offset-2";
   return (
-    <Section title={p.voices}>
-      <ul className={hasJa || hasEn ? "space-y-2" : "grid grid-cols-1 gap-1.5 xs:grid-cols-2"}>
+    <Section
+      title={p.voices}
+      action={
+        textCues.length > 0 ? (
+          <button
+            type="button"
+            onClick={() => setExpanded(allExpanded ? new Set() : new Set(textCues))}
+            className={`font-jp text-xs text-action hover:underline ${FOCUS}`}
+          >
+            {allExpanded ? p.collapseAll : p.expandAll}
+          </button>
+        ) : undefined
+      }
+    >
+      <ul className="space-y-1.5">
         {detail.voices!.map((v) => {
           const on = playing === v[0];
+          const isOpen = expanded.has(v[0]);
           const len = detail.voiceLen?.[v[0]];
           const ja = detail.voiceText?.[v[0]];
           const en = lang === "en" ? detail.voiceEn?.[v[0]] : undefined;
           const isHuman = !!en && humanSet.has(v[0]);
           const hasBody = !!(ja || en);
           return (
-            <li key={v[0]} className={hasBody ? `overflow-hidden rounded-lg bg-surface transition ${on ? "ring-1 ring-action" : ""}` : undefined}>
-              <button
-                type="button"
-                onClick={() => toggle(v)}
-                aria-pressed={on}
-                className={`flex h-11 w-full items-center gap-2.5 px-2.5 text-left font-jp text-xs ${hasBody ? "rounded-t-lg hover:bg-[#182131]" : `rounded-md bg-surface ${on ? "ring-1 ring-action" : "hover:bg-[#182131]"}`} ${FOCUS}`}
-              >
-                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-action-gradient text-white" aria-hidden>
-                  {on ? <Pause size={11} className="fill-white" /> : <Play size={11} className="ml-px fill-white" />}
-                </span>
-                <span className="min-w-0 flex-1 truncate font-medium">{p.voiceName(v[0], v[1])}</span>
-                {en && (
-                  <span className={`shrink-0 rounded px-1.5 py-px font-sans text-[10px] ${isHuman ? "bg-action/15 text-action" : "bg-white/5 text-muted"}`}>
-                    {isHuman ? "LLLLVoices" : "AI"}
+            <li key={v[0]} className={`overflow-hidden rounded-lg bg-surface transition ${on ? "ring-1 ring-action" : ""}`}>
+              <div className="flex items-center">
+                <button
+                  type="button"
+                  onClick={() => toggle(v)}
+                  aria-pressed={on}
+                  className={`flex h-11 min-w-0 flex-1 items-center gap-2.5 px-2.5 text-left font-jp text-xs hover:bg-[#182131] ${FOCUS}`}
+                >
+                  <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-action-gradient text-white" aria-hidden>
+                    {on ? <Pause size={11} className="fill-white" /> : <Play size={11} className="ml-px fill-white" />}
                   </span>
+                  <span className="min-w-0 flex-1 truncate font-medium">{p.voiceName(v[0], v[1])}</span>
+                  {en && (
+                    <span className={`shrink-0 rounded px-1.5 py-px font-sans text-[10px] ${isHuman ? "bg-action/15 text-action" : "bg-white/5 text-muted"}`}>
+                      {isHuman ? "LLLLVoices" : "AI"}
+                    </span>
+                  )}
+                  {len !== undefined && <span className="shrink-0 font-sans text-[11px] tabular-nums text-muted">{len < 60 ? `${len.toFixed(1)}s` : `${Math.floor(len / 60)}:${String(Math.round(len % 60)).padStart(2, "0")}`}</span>}
+                </button>
+                {hasBody && (
+                  <button
+                    type="button"
+                    onClick={() => toggleExpand(v[0])}
+                    aria-expanded={isOpen}
+                    aria-label={isOpen ? p.hideText : p.showText}
+                    title={isOpen ? p.hideText : p.showText}
+                    className={`flex h-11 w-10 shrink-0 items-center justify-center border-l border-line/50 text-muted hover:bg-[#182131] hover:text-fg ${FOCUS}`}
+                  >
+                    <ChevronDown size={15} className={`transition-transform duration-150 ${isOpen ? "rotate-180" : ""}`} />
+                  </button>
                 )}
-                {len !== undefined && <span className="shrink-0 font-sans text-[11px] tabular-nums text-muted">{len < 60 ? `${len.toFixed(1)}s` : `${Math.floor(len / 60)}:${String(Math.round(len % 60)).padStart(2, "0")}`}</span>}
-              </button>
+              </div>
               {hasBody && (
                 <VoiceRowBody
                   cues={on ? cues : []}
                   active={on}
+                  expanded={isOpen}
                   cueIdx={on ? cueIdx : -1}
                   barRef={barRef}
                   ja={ja}
