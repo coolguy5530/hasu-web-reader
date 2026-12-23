@@ -69,8 +69,9 @@ export function expressionAt(tr: ExpressionTrack | undefined, t: number): { next
  * The blink at time t: ExpressionManager.UpdateExpression restarts AutoBlink on every switch packet whose two
  * expressions both allow blinking (ShouldBlink: ExpressionSettings.GetAbleBlink of each), and on nothing else, so a live
  * costume blinks only when the stream's operator switches her expression, or sends the one she has again (that is how
- * they blink a member). A packet that doesn't allow it leaves a running blink alone. Recordings without the flag (the
- * 2023 format, up to 2024-01-31) never blink. 0 = open, 1 = shut.
+ * they blink a member). A packet that doesn't allow it leaves a running blink alone. The 2023 format (up to 2024-01-31)
+ * has no flag but sends its switches as their own command, exported as switch packets (scripts/mrs_export.py
+ * SWITCH_COMMAND). 0 = open, 1 = shut.
  */
 export function switchBlink(tr: ExpressionTrack | undefined, t: number, ableBlink: (next: number, last: number) => boolean): number {
   if (!tr?.switch) return 0;

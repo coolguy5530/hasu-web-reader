@@ -291,7 +291,9 @@ the formats are in `scripts/mrs_export.py`'s docstring. In short:
     `mrs_export.py --faces-only` rewrites a live's expressions.json on its index's stored clock without the full
     export's `--sync` / `--avatars` (it matches the full export: fes-20240229's file is #466's re-upload row for row,
     but for the state at 0, which it writes as #467 does). Both keep a switch and a slider step that share a record
-    time (the 2023 CommandPackets have no send time; 146 in the 9 recordings) 1 ms apart, the later one second.
+    time (the 2023 CommandPackets have no send time; 146 in the 9 recordings) 1 ms apart, the later one second. The 9 lives'
+    `expressions.json` were re-exported with it and uploaded on 2026-12-23 (the user's OK), each the bucket's old file plus
+    its switch rows (581–4298).
 - **103期2月度 packs muscles as (value + 1) × 10000** instead of value × 1000 (every other MRS
   recording, even 3月度, uses ALST's packing). `mrs_export.py` spots it by the raw median (≈10000 at
   rest instead of ≈0) and re-packs; decoded the plain way the members fold over with their legs up.
@@ -2284,7 +2286,8 @@ work, and the traps:
   `expressions.json` (repeated switch packets kept) gave `live/fes-20251031` a new version; at 900 s every member's newest
   packet is still 58 s or more earlier with the same expressions in both files (no blink, no fade), so the recorded
   version was updated. Later that day (#467) `faceTiming.ts` stopped fading and blinking on a switch at exactly 0 s;
-  fes-20251031 (ALST) has none, so its recorded hash was updated. A change outside the hashed files that still
+  fes-20251031 (ALST) has none, so its recorded hash was updated. On 2026-12-23 (#458) a comment in `faceTiming.ts`: four
+  re-rendered (Kozue, Kaho, Ginko, Hime costumes) matched the bucket's, and its hash was updated. A change outside the hashed files that still
   reaches the picture (a new shader chunk imported only through a skipped module, say) isn't caught.
 - **Preview** (`src/live/costumePreview.ts`), modelled on Project Sekai's costume screen as its code shows it.
   `ScreenLayerLiveCostumeSelect` and `UIParts3DCharacterViewer` were read from the 7.1.1 client's Il2Cpp dump
