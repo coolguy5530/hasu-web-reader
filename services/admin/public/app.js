@@ -426,6 +426,58 @@ async function renderReading() {
   wire();
 }
 
+// ---- Gacha ----
+
+let gachaDays = 7;
+let gachaSeq = 0;
+const GACHA_LOAD_NAMES = {
+  code: "Code", data: "Catalog data", anim: "Animation data", tex: "Animation textures", pack: "Pack art", card: "Card art and icons",
+  item: "Gift items", banner: "Banners", top: "Top stills", "movie-top": "Top movies", "movie-ur": "UR movies", bgm: "BGM", se: "Sound effects",
+  voice: "Voices", ui: "UI sprites", other: "Other",
+};
+const GACHA_WAIT_NAMES = { pull: "Before a pull", card: "A card or UR movie mid-pull", bgm: "BGM", top: "Top screen", result: "Result art" };
+async function renderGacha() {
+  const el = $("#gacha");
+  const seq = ++gachaSeq;
+  el.innerHTML = `<div class="toolbar">Last <select id="gc-days">${[1, 3, 7, 14, 30].map((d) => `<option ${d === gachaDays ? "selected" : ""}>${d}</option>`).join("")}</select> days <button id="gc-reload">Reload</button><span id="gc-gen"></span></div><p class="dim">Loading…</p>`;
+  const wire = () => {
+    $("#gc-days").onchange = (e) => ((gachaDays = Number(e.target.value)), renderGacha());
+    $("#gc-reload").onclick = renderGacha;
+  };
+  wire();
+  let o;
+  try {
+    o = await api(`/api/gacha?days=${gachaDays}`);
+  } catch (e) {
+    if (seq === gachaSeq) el.querySelector("p").outerHTML = `<p class="error">${esc(e.message)}</p>`;
+    return;
+  }
+  if (seq !== gachaSeq) return;
+  $("#gc-gen").textContent = `as of ${fmtTime(o.generatedAt)} (cached 2 min)${o.capped ? " · only the newest 5,000 reports" : ""}`;
+  const ms = (v) => (v == null ? "–" : v >= 1000 ? `${(v / 1000).toFixed(1)} s` : `${v} ms`);
+  const sites = Object.entries(o.sites).sort((a, b) => b[1].visits - a[1].visits);
+  const panels = sites.length
+    ? sites.map(([site, v]) => {
+        const label = /beta/.test(site) ? `Beta (${site})` : /github\.io/.test(site) ? `The site (${site})` : site;
+        const loads = `<table><tr><th>Kind</th><th class="num">Loads</th><th class="num">Data</th><th class="num">p50</th><th class="num">p95</th><th class="num">Failed</th><th class="num">Cut off</th></tr>${v.loads
+          .map((l) => `<tr><td>${esc(GACHA_LOAD_NAMES[l.kind] ?? l.kind)}</td><td class="num">${fmtInt(l.n)}</td><td class="num">${fmtBytes(l.bytes)}</td><td class="num">${ms(l.p50)}</td><td class="num">${ms(l.p95)}</td><td class="num">${l.err ? `${fmtInt(l.err)} (${pct(l.err, l.n)})` : "–"}</td><td class="num">${l.ab ? `${fmtInt(l.ab)} (${pct(l.ab, l.n)})` : "–"}</td></tr>`)
+          .join("")}</table>`;
+        const waits = `<table><tr><th>Waiting for</th><th>Device</th><th class="num">Waits</th><th class="num">Pill shown</th><th class="num">p50</th><th class="num">p95</th><th class="num">Left mid-way</th></tr>${v.waits
+          .map((w) => `<tr${w.device === "all" ? ' class="strong"' : ""}><td>${w.device === "all" ? esc(GACHA_WAIT_NAMES[w.wait] ?? w.wait) : ""}</td><td>${esc(w.device)}</td><td class="num">${fmtInt(w.n)}</td><td class="num">${pct(w.shown, w.n)}</td><td class="num">${ms(w.p50)}</td><td class="num">${ms(w.p95)}</td><td class="num">${w.ab ? fmtInt(w.ab) : "–"}</td></tr>`)
+          .join("")}</table>`;
+        return `<div class="panel wide"><h2>${esc(label)}</h2><div class="stats">
+          <div class="stat"><b>${fmtInt(v.visits)}</b><span>page loads</span></div>
+          <div class="stat"><b>${fmtInt(v.pulls)}</b><span>pulls</span></div>
+          <div class="stat"><b>${fmtInt(v.cards)}</b><span>cards drawn</span></div>
+          ${Object.entries(v.devices).map(([d, n]) => `<div class="stat"><b>${fmtInt(n)}</b><span>${esc(d)}</span></div>`).join("")}
+        </div><h3>Loads by kind</h3>${loads}<h3>Waits (what the loading pill covered)</h3>${waits || ""}
+        <p class="dim">Times from the browsers' Resource Timing; p50 / p95 from merged histograms (100 ms … 10 s bins). A wait shows the pill after 200 ms.</p></div>`;
+      })
+    : [`<div class="panel wide"><p class="dim">No gacha reports in this window.</p></div>`];
+  el.innerHTML = el.querySelector(".toolbar").outerHTML + `<div class="grid">${panels.join("")}</div>`;
+  wire();
+}
+
 // ---- Viewer: the character viewer's backgrounds and failures (the signer's viewer-report events) ----
 
 const BG_NAMES = { story: "Story", room: "Room", transparent: "Transparent", none: "None", own: "Your picture" };
@@ -763,7 +815,7 @@ async function renderKaraoke() {
 
 // ---- sign-in and tabs ----
 
-const RENDER = { overview: renderOverview, loads: renderLoads, reading: renderReading, viewer: renderViewer, events: renderEvents, feedback: renderFeedback, testers: renderTesters, karaoke: renderKaraoke };
+const RENDER = { overview: renderOverview, loads: renderLoads, reading: renderReading, gacha: renderGacha, viewer: renderViewer, events: renderEvents, feedback: renderFeedback, testers: renderTesters, karaoke: renderKaraoke };
 const loaded = new Set();
 function showTab(tab) {
   for (const b of document.querySelectorAll("nav button")) b.classList.toggle("on", b.dataset.tab === tab);

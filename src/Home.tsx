@@ -7,6 +7,7 @@ import { ClipStage, FeaturedStream, clipPoster, type HomeClip } from "./home/cli
 import { ThisWeek, anniversaryLabel, featuredStream, fromTheStart, jstToday, type HomeCalendar } from "./home/calendar";
 import { fmtClock, jstDate } from "./live/format";
 import { PartThumb, StoryCarousel } from "./home/story";
+import { GachaOnThisDay } from "./home/gacha";
 import { MembersRow } from "./home/members";
 
 /**
@@ -285,7 +286,14 @@ export default function Home() {
               </section>
             )}
 
-            <ThisWeek lives={inViewer} cal={cal} clips={clips} skip={featured?.viewer?.id ?? null} today={today} className={rise(6).className} style={rise(6).style} />
+            <ThisWeek
+              lives={inViewer}
+              cal={cal}
+              clips={clips}
+              skip={featured?.viewer?.id ?? null}
+              today={today}
+              calendarHref={__BETA__ ? `${BASE}calendar.html` : undefined}
+              className={rise(6).className} style={rise(6).style} />
           </aside>
 
           {/* mounted from the start, so its rise keeps the page's timing when live_index.json arrives late; the list
@@ -343,6 +351,9 @@ export default function Home() {
             <a href={`${BASE}live.html`} className={`mt-3 inline-block py-2 text-sm ${TEXT_LINK}`}>
               {lives ? `All ${inViewer.length} lives, With×MEETS too` : "All lives"}
             </a>
+            {/* the gacha simulator and the card view (#156): the game's home-menu gacha button for this day in the years the
+                game was open */}
+            <GachaOnThisDay base={BASE} linkClass={TEXT_LINK} className="mt-8" />
           </section>
         </div>
 

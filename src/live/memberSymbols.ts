@@ -12,7 +12,12 @@ export const SYMBOL_CHARACTER_IDS = new Set([
   1021, 1022, 1023, 1031, 1032, 1033, 1041, 1042, 1043, 1051, 1052,
 ]);
 
+/** Members the game made no symbol for, shown by their member-profile portrait's face instead
+ * (`scripts/export_live_charasymbols.py` FACES -> `live/ui/symbol/face_<id>.webp`): Sachi. */
+export const FACE_CHARACTER_IDS = new Set([1011]);
+
 export function memberSymbolUrl(characterId: number): string | null {
+  if (FACE_CHARACTER_IDS.has(characterId)) return assetUrl(`/assets/live/ui/symbol/face_${characterId}.webp`);
   if (!SYMBOL_CHARACTER_IDS.has(characterId)) return null;
   return assetUrl(`/assets/live/ui/symbol/icon_charasymbol_${characterId}.webp`);
 }

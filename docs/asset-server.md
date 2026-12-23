@@ -78,6 +78,7 @@ Counts and sizes as of 2026-12-15 (about 593 GB in total, almost all of it `arch
 | `assets/official/` | 3 (2026-12-19) | < 0.1 GB | yes |
 | `live/` | 22,690 | 28.5 GB | yes |
 | `pjsk/` | 946 | 0.2 GB | yes |
+| `gacha/` (since 2026-12-18; the card pages' folders since 2026-12-19) | 15,692 | 3.3 GB | yes |
 | `tools/` | 183 | 0.7 GB | no |
 | `docs/` | 7 | < 0.1 GB | no |
 | `archive/hls/` | 2,417 | 503 GB | no |
@@ -311,6 +312,43 @@ reader's Project SEKAI cast swap (docs/pjsk-cast-swap.md; the front page's stamp
 on. Upload a single file with `upload_assets_gcs.sh pjsk/3d/model/<NN><name>/<file>` rather than the whole
 `pjsk/3d/model`, which re-uploads every GLB and JSON (JSON's gzip timestamps: new versions, re-downloads).
 
+### Gacha simulator (`gacha/`)
+
+The gacha simulator's files (#156, docs/gacha.md), uploaded 2026-12-18 with `upload_assets_gcs.sh gacha` and served
+since `gacha/` joined `ALLOWED_PREFIXES` (signer revision `hasu-asset-signer-00012-bqn`, deployed 2026-12-19). Exported from the game's data by `scripts/export_gacha_art.py`,
+`export_gacha_ui.py`, `export_gacha_anim.py`, `export_gacha_movies.py` and `export_gacha_sound.py`:
+
+| Folder | What | Size |
+| --- | --- | ---: |
+| `banner/`, `top/`, `pack/<id>/`, `pop/` | each banner's carousel image, still top screen, pack sprites (with `pack.json`) and pops | 133 MB |
+| `top-movie/` | the 151 banners' top movies (H.264, CRF 30, 720 wide) | 910 MB |
+| `top-movie-sm/`, `ur-get-sm/` | the phones' copies of the top and UR get movies (540 wide, CRF 34; `export_gacha_movies.py --variant small`, `src/gacha/movieVariant.ts`), uploaded 2026-12-20 with the user's OK | 734 MB |
+| `ticket/banner/`, `ticket/top/` | the select tickets' entries on the gacha screen: their banners (`image_selectticket_banner_<id:D7>`, 53, 0.6 MB) and the top stills (`image_selectticket_top_<id:D7>`, 52, 14 MB; ticket 4030013's top movie is in `top-movie/` and `top-movie-sm/`, 6.2 / 2.7 MB) — `export_gacha_art.py --set ticket`, `export_gacha_movies.py --set top`; exported 2026-12-21, uploaded 2026-12-21 with the user's OK | 23.5 MB |
+| `card/`, `card-full/`, `card-face/`, `frame/` | cards' middle-vertical and full art, the pull's card faces (`card-face/<card id>.webp`: the part of an R or SR card's full art the card shape shows, at the game's resolution, 193 files, 21.0 MB, uploaded 2026-12-21 with the user's OK; `export_gacha_art.py --set face`), and the rarity frames; `card/<series>_after.webp` (549, after training, for the card list; uploaded 2026-12-19 with the user's OK, 48 MB) | 232 MB |
+| `ur-get/`, `ur-home/` | UR / LR / BR get movies (`<series>_in` / `_loop`) and home movies | 904 MB |
+| `anim/`, `anim-art/` | the pull animation's scene, particles and textures, and its run-time sprites | 36 MB |
+| `launcher/` | the home menu's gacha button pictures (`launcher_<id>`, 942 × 278), uploaded 2026-12-19 | 8 MB |
+| `item/`, `skill/` | the gift bonus's item icons, frames and rank badges; the result cards' skill icons and AP digits (CardView's corner), uploaded 2026-12-19; the pull-count prizes' 77 item icons (0.76 MB, uploaded 2026-12-20 with the user's OK); the result's sheets, `skill/ap_<mood>.webp` (3, 11 KB) and `item/gift_sheet.webp` (71 KB), uploaded 2026-12-21 with the user's OK | 5.4 MB |
+| `shop/3001.webp`, `shop/tab_3001.webp`, `shop/tab_7001.webp`, `item/3007001.webp`, 11 `ui/` sprites (`ui_shop_*`, `ui_common_obi_pink_h50` / `_gray_h48`, `ui_common_btn_170x100_positive` / `100x100_white` / `plus` / `minus`, `ui_profile_btn_detail`, `ui_common_icon_attention`, `ui_sukusute_icon_onpu_white`) and their `ui/ui.json` entries | the petal coin exchange (docs/gacha.md "Petal coin exchange"): the shop's banner, the shop list's two pictures, the petal coin's icon, the exchange's and confirm's sprites; uploaded 2026-12-21 with the user's OK | 0.04 MB |
+| `item/3003*.webp`, `shop/7001.webp`, `ui/ui_common_btn_160x70_positive.webp`, 87 `skill/`, 174 `voice/`, `sound.json` | the select tickets (docs/gacha.md "Select tickets"): 52 ticket icons (3003028 came with the prizes), the exchange's banner and button, and the 87 cards no gacha had: skill icons, gacha voices (and `sound.json` with their durations); uploaded 2026-12-20 with the user's OK | 27.8 MB |
+| `icon/face/` (11) | the game's member icons' faces (`icon_face_sd_<chara>_01`, `export_card_icons.py`; docs/card-viewer.md "Member icons"); uploaded 2026-12-21 with the user's OK | 0.2 MB |
+| `bg/top_background_1.webp` | the collection's background, the Training scene's DeckEditBackground (`top_background_000000001`, `export_gacha_art.py --set bg`; docs/card-viewer.md "Background"); uploaded 2026-12-21 with the user's OK | 0.03 MB |
+| `ui/` | the gacha screens' sprites (`ui.json`: their 9-slice borders); `result_anim.json`, the result screen's Animator clips (`export_gacha_result_anim.py`, 134.5 KB, uploaded 2026-12-20 with the user's OK); the menu's and the exchange's close sprites (`ui_homemenu_*`, `ui_footer_*`, `ui_profile_btn_close`: 11, 19 KB, uploaded 2026-12-21 with the user's OK); the collection's 14 `ui_sukusute_*` sprites (52 KB, uploaded 2026-12-21; their border rows reached the bucket's `ui.json` with the petal exchange's upload the same day) | 1.1 MB |
+| `sound/`, `voice/`, `sound.json` | the gacha BGMs and SEs, each card's two gacha voices, their durations; the home screen's eight BGMs the select-ticket exchange plays (`bgm_home_<id>`, 9.7 MB, uploaded 2026-12-21 with the user's OK) | 78 MB |
+
+The card pages (#156, docs/card-viewer.md) add four folders, exported and uploaded 2026-12-19 (`upload_assets_gcs.sh`, run by the user):
+
+| Folder | What | Size |
+| --- | --- | ---: |
+| `icon/` | `skill/<SkillIcon>` (1,596, 144 px, WebP q90), `style/`, `mood/`, `member/` (lossless) — `scripts/export_card_icons.py` | 13 MB |
+| `card-voice/` | every card voice line but the gacha's two (`<series>/<cue>.webm`, Opus 48 kb/s since 2026-12-19 evening (24 before), 538 banks: 3,377 files, the 4,225 cues less the gacha lines already in `voice/`) and `voices.json` — `scripts/export_card_voices.py` | ~475 MB |
+| `ur-training/` | the training movies, `<series>_in` / `_loop` (354 cards, H.264 CRF 30, 720 wide) — `export_gacha_movies.py --set urtraining` | 787 MB |
+| `og/` | each card's link-preview picture (`<series>.jpg`, 1200 × 630; 830 × 1280 for the 17 BR / mBR cards, 2026-12-19), the one prefix served to any origin (`PUBLIC_PREFIXES`, below) — `scripts/export_card_og.py` | 67 MB |
+
+`og/banner/` (each banner's link-preview picture, `<id>.jpg`, 1200 × 630, or 830 × 1280 for the 26 with one BR card; 215, 32 MB; `scripts/export_gacha_og.py`,
+docs/gacha.md "Shared links") was uploaded 2026-12-19 (`upload_assets_gcs.sh gacha/og/banner`, the user's OK). It sits
+under the card pages' `og/`, which the signer serves to any origin (`PUBLIC_PREFIXES`).
+
 ### Source material (not served)
 
 ```
@@ -479,7 +517,7 @@ scripts/update_store_manifest.sh
 `npm run build-scenarios` checks references against the manifest, not against your local cache, so
 **re-run it after every upload** or the build will report assets as missing.
 
-**After any write to the bucket, commit `src/assetVersions.ts` (and `src/assetVersionsBeta.ts` for the beta lane's
+**After any write to the bucket, commit `src/assetVersions.ts` (and `src/assetVersionsGacha.ts` for `gacha/`, its own table registered by the gacha's pages since PR #265; `src/assetVersionsBeta.ts` for the beta lane's
 folders) and deploy the site**, or viewers
 can keep getting the old files for up to 7 days (the CDN's copy for that version, which every viewer shares; or
 purge it, "Cloud CDN" below). Upload only what changed:
@@ -651,7 +689,11 @@ Per request:
    pictures, which chat apps' crawlers fetch with no Origin or Referer; checked after the path is validated, so a
    traversal can't reach past it; none unless `env.yaml` lists them). So `curl` without
    `-H "Origin: http://localhost"` gets `Forbidden: origin not allowed`. This only stops casual
-   hotlinking: headers are easy to forge.
+   hotlinking: headers are easy to forge. The exception is `PUBLIC_PREFIXES` (`gacha/og/`, added for the card pages'
+   link previews, docs/card-viewer.md): chat apps' crawlers fetch an `og:image` with neither header, so a valid path
+   under it is signed for any origin. Live since signer revision `hasu-asset-signer-00013-8dt` (2026-12-19); checked
+   that day: `gacha/og/1032501.jpg` with no headers → 302 → the file, byte-identical; `gacha/card-full/` with no headers
+   → 403.
 4. Strips an optional `/_k/<key>/` prefix, then validates the path (no `..`, `//`, `\`, NUL,
    trailing `/`) and the prefix (403 `prefix not allowed`); a `PROTECTED_PREFIXES` path needs a valid key.
 5. Signs a GCS V4 URL without a key file: it gets a token from the metadata server and calls IAM

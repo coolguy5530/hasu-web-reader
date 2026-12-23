@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Activity, ArrowDownWideNarrow, ArrowUpNarrowWide, CircleHelp, Film, Filter, Lock, Play, TriangleAlert, X } from "lucide-react";
 import { assetUrl, dataUrl } from "../remoteAssets";
 import { HomeLink } from "../components/HomeLink";
 import { MEMBER_NAMES_EN } from "./memberColors";
 import { MemberBadge } from "../components/MemberBadge";
+import { Popup, RadioRow, SectionLabel } from "../components/GamePopup";
 import { jstDate } from "./format";
 
 /**
@@ -390,9 +391,9 @@ function MarqueeText({ text, className, textClassName = "" }: { text: string; cl
  * not exported yet; only the stream video; nothing. "unknown" when the index has no `video` field
  * (the build couldn't list the bucket), so no claim is made about the video either way.
  */
-type LiveStatus = "viewer" | "motion" | "video" | "none" | "unknown";
+export type LiveStatus = "viewer" | "motion" | "video" | "none" | "unknown";
 
-function liveStatus(live: LiveIndexEntry): LiveStatus {
+export function liveStatus(live: LiveIndexEntry): LiveStatus {
   if (live.viewer) return "viewer";
   if (live.recording) return "motion";
   if (live.video === undefined) return "unknown";
@@ -420,6 +421,12 @@ function StatusLabel({ status, current, notes, t }: { status: LiveStatus; curren
     </span>
   );
 }
+
+/** The status label and its tip in English, for lives listed elsewhere (the calendar page). */
+export function LiveStatusLabel({ live }: { live: LiveIndexEntry }) {
+  return <StatusLabel status={liveStatus(live)} current={false} notes={live.viewer?.notes} t={STRINGS.en} />;
+}
+export const liveStatusTip = (live: LiveIndexEntry) => statusTip(live, liveStatus(live), STRINGS.en);
 
 /** The site's focus ring (docs/ui.md: `action`). */
 const FOCUS = "focus-visible:outline focus-visible:outline-2 focus-visible:outline-action";
@@ -522,119 +529,6 @@ function ArchiveCell({ live, current, onReturn, t }: { live: LiveIndexEntry; cur
     >
       {body}
     </a>
-  );
-}
-
-/** The popup's section labels (スクコネ, 出演者): a #73a1ff pill with white text. */
-function SectionLabel({ children }: { children: ReactNode }) {
-  return <div className="mb-1.5 mt-3 inline-block rounded-full bg-[#73a1ff] px-3 py-0.5 font-jp text-[11px] font-medium text-white first:mt-1">{children}</div>;
-}
-
-/**
- * CommonRadioButton row: label + options, each a ring holding a gradient dot when on (the game's ring is
- * #e7e9ea on white; slate here on the dark theme). Equal columns from sm up; on narrow phones an option
- * that doesn't fit (With×MEETS) wraps to a second line rather than squeezing its neighbours.
- */
-function RadioRow<T extends string | number>({
-  label,
-  value,
-  options,
-  onChange,
-}: {
-  label: ReactNode;
-  value: T;
-  options: { value: T; label: string; disabled?: boolean; title?: string }[];
-  onChange: (v: T) => void;
-}) {
-  const labelId = useId();
-  return (
-    <div className="flex items-center gap-2 py-1">
-      <div id={labelId} className="w-16 shrink-0 font-jp text-xs text-slate-300 sm:w-20">
-        {label}
-      </div>
-      <div className="flex flex-1 flex-wrap gap-x-1" role="radiogroup" aria-labelledby={labelId}>
-        {options.map((o) => {
-          const on = value === o.value;
-          return (
-            <button
-              key={String(o.value)}
-              type="button"
-              role="radio"
-              aria-checked={on}
-              disabled={o.disabled}
-              title={o.title}
-              onClick={() => onChange(o.value)}
-              className={`group/radio flex flex-1 basis-auto items-center gap-1.5 whitespace-nowrap rounded-full px-1 py-1 text-left font-jp text-[11px] transition sm:basis-0 disabled:cursor-not-allowed disabled:opacity-35 ${
-                on ? "text-white" : "text-slate-300 enabled:hover:text-white"
-              }`}
-            >
-              <span
-                className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-full border-2 transition ${
-                  on ? "border-slate-200" : "border-slate-600 group-enabled/radio:group-hover/radio:border-slate-400"
-                }`}
-              >
-                {on && <span className="h-2 w-2 rounded-full bg-action-gradient" />}
-              </span>
-              {o.label}
-            </button>
-          );
-        })}
-      </div>
-    </div>
-  );
-}
-
-function Popup({
-  title,
-  children,
-  onOk,
-  onReset,
-  onCancel,
-  t,
-}: {
-  title: string;
-  children: ReactNode;
-  onOk: () => void;
-  onReset: () => void;
-  onCancel: () => void;
-  t: Strings;
-}) {
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => ref.current?.focus({ preventScroll: true }), []);
-  return (
-    // the game's ArchiveFilterPopup, look and all (kept when the rest of the list was redone: docs/ui.md)
-    <div className="absolute inset-0 z-20 flex items-center justify-center bg-black/60 p-3" onClick={onCancel}>
-      <div
-        ref={ref}
-        tabIndex={-1}
-        role="dialog"
-        aria-modal="true"
-        aria-label={title}
-        onClick={(e) => e.stopPropagation()}
-        className="flex max-h-full w-full max-w-md flex-col overflow-hidden rounded-2xl border border-slate-700 bg-[#111723] shadow-2xl outline-none"
-      >
-        {/* HeaderArea: the gradient, with title_deco_01's faint white diamonds on the left */}
-        <div className="relative flex items-center justify-center overflow-hidden py-2.5 bg-action-gradient">
-          <span aria-hidden className="absolute -left-4 top-1/2 h-12 w-12 -translate-y-1/2 rotate-45 bg-white/10" />
-          <span aria-hidden className="absolute left-5 top-1/2 h-12 w-12 -translate-y-1/2 rotate-45 bg-white/10" />
-          <span aria-hidden className="absolute left-14 -top-7 h-12 w-12 rotate-45 bg-white/[0.07]" />
-          <span className="relative font-jp text-sm font-medium text-white drop-shadow-sm">{title}</span>
-        </div>
-        <div className="flex-1 overflow-y-auto px-4 py-2">{children}</div>
-        <div className="grid grid-cols-3 gap-2 border-t border-slate-800 px-4 py-2.5 font-jp text-xs">
-          {/* ButtonArea, in the game's order */}
-          <button type="button" onClick={onCancel} className="rounded-full border border-slate-600 py-1.5 text-slate-200 hover:bg-slate-800">
-            {t.cancel}
-          </button>
-          <button type="button" onClick={onReset} className="rounded-full border border-slate-600 py-1.5 text-slate-200 hover:bg-slate-800">
-            {t.reset}
-          </button>
-          <button type="button" onClick={onOk} className="rounded-full bg-action-gradient py-1.5 font-medium text-white shadow hover:brightness-110">
-            {t.ok}
-          </button>
-        </div>
-      </div>
-    </div>
   );
 }
 
@@ -919,7 +813,7 @@ export default function LiveBrowser({ open, currentLiveId, onClose }: LiveBrowse
         {popup === "filter" && index && (
           <Popup
             title={t.filter}
-            t={t}
+            labels={t}
             onCancel={() => setPopup(null)}
             onReset={() => setDraftFilter(EMPTY_FILTER)}
             onOk={() => {

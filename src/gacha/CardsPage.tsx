@@ -1,0 +1,327 @@
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { ArrowDownWideNarrow, ArrowUpNarrowWide, Search, SlidersHorizontal, X } from "lucide-react";
+import { assetUrl } from "../remoteAssets";
+import { HomeLink } from "../components/HomeLink";
+import { MemberBadge } from "../components/MemberBadge";
+import { Popup } from "../components/GamePopup";
+import { MEMBER_ORDER, loadGachaIndex, type GachaIndex } from "./catalog";
+import { NAMES_EN } from "./listState";
+import { CardCorner } from "./CardCorner";
+import { cardTitle, frameOf, loadCards, RARITY_ORDER, listThumb, type CardEntry, type CardsFile } from "./cards";
+import { CardHoverLayer, cardHover, hideCardHover } from "./CardViewer";
+import { CardPage } from "./CardPage";
+import { CardFilterRows } from "./CardFilterRows";
+import { loadSave, onSaveChangedElsewhere } from "./state";
+import { EMPTY, LIST_TEXT, RARITIES, SORTS, SORT_KEY, filtersFromParams, filtersToParams, matchesFilters, sortValue, type Filters, type Sort } from "./cardList";
+import { loadLang, storeLang, STRINGS, type Lang } from "./strings";
+
+/**
+ * The cards (cards.html, #156, docs/card-viewer.md): every card series the game had (public/data/cards.json; the two
+ * 「？？？」 placeholders without art left out), with search (card, member and skill names), the game's card-list
+ * filters (rarity, style, mood, skill AP, limited type: FilterList*) plus member, how it was given out and "pulled in
+ * the gacha", and its sorts (CardSortModel.SortType: rarity, the four stats, AP; here also the first gacha). By member
+ * when unsorted. card/<series>.html is a card's own page (CardPage), over the same list: prev / next step through it,
+ * and the list's state rides in the address too, so a shared link opens the same list and card.
+ */
+
+const FOCUS = "focus-visible:outline focus-visible:outline-2 focus-visible:outline-action";
+
+const BASE = import.meta.env.BASE_URL;
+
+/** The list's state and the card from the address: a card is card/<series>.html (its own page, with its link preview;
+ * cards.html?c=<series>, the first version's links, still opens it), the list's state rides in the query. */
+function fromUrl(pathname: string, search: string): { f: Filters; card: number | null } {
+  const p = new URLSearchParams(search);
+  return { card: Number(/\/card\/(\d{7})\.html$/.exec(pathname)?.[1]) || Number(p.get("c")) || null, f: filtersFromParams(p) };
+}
+
+function toUrl(f: Filters, card: number | null): string {
+  const s = filtersToParams(f);
+  return `${BASE}${card ? `card/${card}.html` : "cards.html"}${s.toString() ? `?${s}` : ""}`;
+}
+
+export default function CardsPage() {
+  const initial = useMemo(() => fromUrl(location.pathname, location.search), []);
+  const [lang, setLang] = useState<Lang>(loadLang);
+  const t = LIST_TEXT[lang];
+  const s = STRINGS[lang];
+  const [cards, setCards] = useState<CardsFile | null>(null);
+  const [index, setIndex] = useState<GachaIndex | null>(null);
+  const [f, setF] = useState<Filters>(initial.f);
+  const [card, setCard] = useState<number | null>(initial.card);
+  const [draft, setDraft] = useState<Filters | null>(null);
+  const [save, setSave] = useState(loadSave);
+  // another tab pulling, or back from the gacha in this tab: the pages show what's in the save now
+  useEffect(() => onSaveChangedElsewhere(setSave), []);
+  const listScroll = useRef(0);
+
+  // a failed load (a phone's link dropping, a deploy mid-way) says so, with a retry; the loaders forget a failed fetch
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    setFailed(false);
+    loadCards().then(setCards, () => setFailed(true));
+    loadGachaIndex().then(setIndex, () => setFailed(true));
+  }, [attempt]);
+  // the address follows the filters (replaced: typing a search isn't a history entry); opening a card pushes one
+  useEffect(() => {
+    const url = toUrl(f, card);
+    if (url !== location.pathname + location.search) history.replaceState(history.state, "", url);
+  }, [f, card]);
+  useEffect(() => {
+    const onPop = () => {
+      const u = fromUrl(location.pathname, location.search);
+      setF(u.f);
+      setCard(u.card);
+    };
+    addEventListener("popstate", onPop);
+    return () => removeEventListener("popstate", onPop);
+  }, []);
+  useEffect(() => {
+    document.title = `${card && cards?.cards[card] ? `${cardTitle(cards.cards[card], lang)} · ` : ""}${t.title} — Hasunosora Archive`;
+  }, [card, cards, lang, t.title]);
+  // back on the list where it was left
+  useLayoutEffect(() => {
+    if (!card) scrollTo({ top: listScroll.current });
+  }, [card]);
+
+  const open = useCallback(
+    (series: number) => {
+      hideCardHover();
+      if (!card) listScroll.current = scrollY;
+      // from the list: a new entry, so Back returns to it; card to card: replaced, so Back still goes to the list
+      if (card) history.replaceState({ fromList: history.state?.fromList ?? false }, "", toUrl(f, series));
+      else history.pushState({ fromList: true }, "", toUrl(f, series));
+      setCard(series);
+    },
+    [card, f],
+  );
+  const back = useCallback(() => {
+    if (history.state?.fromList) history.back();
+    else {
+      history.replaceState(null, "", toUrl(f, null));
+      setCard(null);
+    }
+  }, [f]);
+  const toggleLang = () => {
+    const next: Lang = lang === "ja" ? "en" : "ja";
+    storeLang(next);
+    setLang(next);
+  };
+
+  const { groups, order } = useMemo(() => {
+    if (!cards) return { groups: [], order: [] as number[] };
+    const fold = (x: string) => x.normalize("NFKC").toLowerCase().replace(/\s+/g, "");
+    const words = f.q.split(/\s+/).map(fold).filter(Boolean);
+    const list = Object.entries(cards.cards)
+      .map(([k, c]) => [Number(k), c] as const)
+      .filter(([k, c]) => {
+        if (!matchesFilters(c, f)) return false;
+        if (f.own && !(k in save.owned)) return false;
+        if (!words.length) return true;
+        const hay = fold([c.name, c.en ?? "", ...c.m.flatMap((m) => [cards.members[m] ?? "", NAMES_EN[m] ?? ""]), ...(c.sn ?? []), ...(c.sne ?? [])].join("\u0000"));
+        return words.every((w) => hay.includes(w));
+      });
+    const byRarity = (a: readonly [number, CardEntry], b: readonly [number, CardEntry]) => RARITY_ORDER.indexOf(a[1].r) - RARITY_ORDER.indexOf(b[1].r) || a[0] - b[0];
+    if (f.sort) {
+      const key = SORT_KEY[f.sort];
+      const dir = f.asc ? 1 : -1;
+      list.sort((a, b) => dir * (key(a[1]) - key(b[1])) || byRarity(a, b));
+      return { groups: [{ m: null as number | null, list }], order: list.map(([k]) => k) };
+    }
+    // by member (a duo or trio card under its first member), rarest first, then the game's series order
+    const by = new Map<number, (readonly [number, CardEntry])[]>();
+    for (const e of list) by.set(e[1].m[0], [...(by.get(e[1].m[0]) ?? []), e]);
+    for (const l of by.values()) l.sort(byRarity);
+    const groups = [...MEMBER_ORDER, ...[...by.keys()].filter((m) => !MEMBER_ORDER.includes(m))].filter((m) => by.has(m)).map((m) => ({ m: m as number | null, list: by.get(m)! }));
+    return { groups, order: groups.flatMap((g) => g.list.map(([k]) => k)) };
+  }, [cards, f, save]);
+  const filtered = f.rarity || f.limited || f.style || f.mood || f.ap || f.source || f.own;
+  const filterCount = [f.rarity, f.limited, f.style, f.mood, f.ap, f.source, f.own].filter(Boolean).length;
+
+  if (card && cards?.cards[card]) {
+    return (
+      <>
+        <CardPage
+          series={card}
+          cards={cards}
+          index={index}
+          lang={lang}
+          save={save}
+          list={order.includes(card) ? order : [card]}
+          onBack={back}
+          onOpen={open}
+          onMember={(m) => {
+            listScroll.current = 0;
+            history.pushState(null, "", toUrl({ ...EMPTY, member: m }, null));
+            setF({ ...EMPTY, member: m });
+            setCard(null);
+          }}
+          gachaHref={(g) => `${import.meta.env.BASE_URL}gacha.html?g=${g}`}
+          header={
+            <button type="button" onClick={toggleLang} className={`h-11 shrink-0 rounded-md px-2.5 font-jp text-xs text-muted hover:bg-surface hover:text-fg ${FOCUS}`}>
+              {s.switchLang}
+            </button>
+          }
+        />
+      </>
+    );
+  }
+
+  const chip = (on: boolean) => `flex h-9 shrink-0 items-center gap-1.5 rounded-full border px-3 font-jp text-xs transition ${FOCUS} ${on ? "border-action bg-action/15 text-fg" : "border-line text-muted hover:text-fg"}`;
+
+  return (
+    <div className="min-h-dvh bg-ink text-fg" lang={lang}>
+      <header className="sticky top-0 z-20 border-b border-line bg-ink/95 backdrop-blur">
+        <div className="mx-auto flex max-w-6xl items-center gap-2 px-2 py-1">
+          <HomeLink size={18} className={`h-11 w-11 rounded-md text-muted hover:bg-surface hover:text-fg ${FOCUS}`} />
+          <h1 className="font-jp text-base font-medium">{t.title}</h1>
+          <span className="font-jp text-xs tabular-nums text-muted">{cards ? t.count(order.length) : t.loading}</span>
+          <a href={`${import.meta.env.BASE_URL}gacha.html`} className={`ml-auto rounded-md px-3 py-3 font-jp text-xs text-muted hover:bg-surface hover:text-fg ${FOCUS}`}>
+            {t.gacha}
+          </a>
+          <button type="button" onClick={toggleLang} className={`h-11 rounded-md px-3 font-jp text-xs text-muted hover:bg-surface hover:text-fg ${FOCUS}`}>
+            {s.switchLang}
+          </button>
+        </div>
+        <div className="mx-auto max-w-6xl space-y-2 px-3 pb-2">
+          <label className="relative block">
+            <Search size={15} aria-hidden className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted" />
+            <input
+              type="search"
+              value={f.q}
+              onChange={(e) => setF({ ...f, q: e.target.value })}
+              placeholder={t.search}
+              aria-label={t.search}
+              className={`h-10 w-full rounded-md border border-line bg-surface pl-9 pr-9 font-jp text-sm placeholder:text-muted ${FOCUS} [&::-webkit-search-cancel-button]:hidden`}
+            />
+            {f.q && (
+              <button type="button" onClick={() => setF({ ...f, q: "" })} aria-label={s.clearSearch} className={`absolute right-0 top-0 flex h-10 w-10 items-center justify-center text-muted ${FOCUS}`}>
+                <X size={15} />
+              </button>
+            )}
+          </label>
+          <div className="flex gap-1 overflow-x-auto [scrollbar-width:none]">
+            {MEMBER_ORDER.map((m) => (
+              <button
+                key={m}
+                type="button"
+                aria-pressed={f.member === m}
+                onClick={() => setF({ ...f, member: f.member === m ? null : m })}
+                className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full ${FOCUS} ${f.member === m ? "ring-2 ring-action" : "opacity-70 hover:opacity-100"}`}
+                title={lang === "en" ? NAMES_EN[m] : cards?.members[m]}
+              >
+                <MemberBadge characterId={m} size={30} decorative />
+              </button>
+            ))}
+          </div>
+          <div className="flex gap-1.5 overflow-x-auto [scrollbar-width:none]">
+            <button type="button" className={chip(!!filtered)} onClick={() => setDraft(f)}>
+              <SlidersHorizontal size={14} aria-hidden />
+              {t.filter}
+              {filterCount > 0 && <span className="rounded-full bg-action-gradient px-1.5 text-[10px] text-white">{filterCount}</span>}
+            </button>
+            <label className={`${chip(!!f.sort)} relative pr-2`}>
+              <span className="sr-only">{t.sort}</span>
+              <select value={f.sort} onChange={(e) => setF({ ...f, sort: e.target.value as Sort, asc: false })} className="h-full appearance-none bg-transparent pr-1 font-jp text-xs outline-none">
+                {SORTS.map((o) => (
+                  <option key={o} value={o} className="bg-surface text-fg">
+                    {t.sorts[o]}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {f.sort && (
+              <button type="button" className={chip(false)} onClick={() => setF({ ...f, asc: !f.asc })} aria-label={f.asc ? t.asc : t.desc} title={f.asc ? t.asc : t.desc}>
+                {f.asc ? <ArrowUpNarrowWide size={14} /> : <ArrowDownWideNarrow size={14} />}
+              </button>
+            )}
+            {RARITIES.slice(0, 6).map((r) => (
+              <button key={r} type="button" className={chip(f.rarity === r)} onClick={() => setF({ ...f, rarity: f.rarity === r ? "" : r })}>
+                {r}
+              </button>
+            ))}
+          </div>
+        </div>
+      </header>
+
+      <main className="mx-auto max-w-6xl px-3 pb-12">
+        {failed && (!cards || !index) && (
+          <p role="alert" className="py-12 text-center font-jp text-sm text-muted">
+            {t.loadFailed}{" "}
+            <button type="button" onClick={() => setAttempt((a) => a + 1)} className={`underline underline-offset-4 ${FOCUS}`}>
+              {t.retry}
+            </button>
+          </p>
+        )}
+        {cards && order.length === 0 && (
+          <p className="py-12 text-center font-jp text-sm text-muted">
+            {t.empty}
+            {(filtered || f.q || f.member) && (
+              <>
+                {" "}
+                <button type="button" onClick={() => setF({ ...EMPTY, sort: f.sort, asc: f.asc })} className={`text-action underline underline-offset-2 ${FOCUS}`}>
+                  {t.clear}
+                </button>
+              </>
+            )}
+          </p>
+        )}
+        {cards &&
+          groups.map(({ m, list }) => (
+            <section key={m ?? "all"} className="mt-4">
+              {m !== null && (
+                <h2 className="mb-2 flex items-center gap-2 border-b border-line pb-1.5 font-jp text-sm font-medium">
+                  <MemberBadge characterId={m} size={18} decorative />
+                  {lang === "en" ? NAMES_EN[m] : (cards.members[m] ?? "").replace(/\s+/g, "")}
+                  <span className="ml-auto text-xs font-normal tabular-nums text-muted">{list.length}</span>
+                </h2>
+              )}
+              <ul className="grid gap-2" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(min(104px, calc(33% - 6px)), 1fr))" }}>
+                {list.map(([k, c]) => (
+                  <li key={k} className="[contain-intrinsic-size:auto_170px] [content-visibility:auto]">
+                    <a
+                      href={toUrl(f, k)}
+                      onClick={(e) => {
+                        if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
+                        e.preventDefault();
+                        open(k);
+                      }}
+                      {...cardHover(k)}
+                      className={`group block w-full ${FOCUS}`}
+                      title={`${c.r} ${cardTitle(c, lang)}`}
+                    >
+                      <div className="relative overflow-hidden rounded-md" style={{ aspectRatio: "512 / 704" }}>
+                        <img src={assetUrl(listThumb(k, c))} alt="" loading="lazy" decoding="async" className="absolute inset-0 h-full w-full object-cover transition group-hover:scale-105" />
+                        <img src={assetUrl(frameOf(c))} alt="" loading="lazy" className="absolute inset-0 h-full w-full" />
+                        <CardCorner sk={c.sk} mood={c.mo} ap={c.ap} />
+                      </div>
+                      <div className="mt-1 truncate font-jp text-[11px] leading-tight text-fg/90 group-hover:underline">{cardTitle(c, lang)}</div>
+                      {f.sort && f.sort !== "rarity" && <div className="font-sans text-[10px] tabular-nums text-muted">{sortValue(f.sort, c, lang)}</div>}
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ))}
+      </main>
+      <CardHoverLayer lang={lang} />
+      {draft && (
+        <div className="fixed inset-0 z-40">
+          <Popup
+            title={t.filter}
+            labels={s}
+            onCancel={() => setDraft(null)}
+            onReset={() => setDraft({ ...EMPTY, q: draft.q, member: draft.member, sort: draft.sort, asc: draft.asc })}
+            onOk={() => {
+              setF(draft);
+              setDraft(null);
+            }}
+          >
+            <CardFilterRows draft={draft} setDraft={setDraft} lang={lang} showOwn />
+          </Popup>
+        </div>
+      )}
+    </div>
+  );
+}

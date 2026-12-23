@@ -1,4 +1,4 @@
-// Headless smoke test for CI: one story line and one live render with real assets.
+// Headless smoke test for CI: one story line and one live render with real assets, and the calendar page on a phone.
 // Usage: node scripts/smoke.mjs [baseUrl]   (a `vite preview` or dev server; default http://localhost:4173)
 // CI uses Playwright's own Chromium. Locally, where it isn't downloaded, `SMOKE_CHROME=1` runs the installed Google Chrome
 // (or `SMOKE_CHROME=<path to a Chrome binary>`), through HTTPS_PROXY when it's set (the Claude session's proxy).
@@ -181,6 +181,42 @@ for (const check of checks) {
     console.log(`ok   ${check.name} (${result.detail})`);
   }
 }
+// The calendar (no canvas): a phone's December 2025, Japan days in a browser on Los Angeles time, nothing off the edge.
+// Beta only (vite.config.ts builds calendar.html with VITE_BETA=1): a build without it skips the check.
+const calendarBuilt = await fetch(`${base}/calendar.html`)
+  .then(async (r) => r.ok && /<title>Calendar/.test(await r.text()))
+  .catch(() => false);
+if (!calendarBuilt) console.log("skip calendar (not in this build: beta only)");
+else {
+  const page = await browser.newPage({ viewport: { width: 360, height: 740 }, isMobile: true, hasTouch: true });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("Emulation.setTimezoneOverride", { timezoneId: "America/Los_Angeles" });
+  const problems = [];
+  page.on("pageerror", (e) => problems.push(`page error: ${e.message}`));
+  page.on("console", (m) => m.type() === "error" && !m.text().startsWith("Failed to load resource") && problems.push(`console: ${m.text().slice(0, 300)}`));
+  try {
+    await page.goto(`${base}/calendar.html?d=2025-12`, { waitUntil: "domcontentloaded", timeout: TIMEOUT });
+    await page.locator("[role=grid] button[data-day]").first().waitFor({ timeout: TIMEOUT });
+    const r = await page.evaluate(() => ({
+      days: document.querySelectorAll("[role=grid] button[data-day]").length,
+      overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      // Izumi's birthday banner opens 2025-11-30 15:00 UTC, 1 December in Japan
+      first: document.getElementById(`day-${Date.UTC(2025, 11, 1) / 86400000}`)?.querySelector('a[href*="gacha.html?g=1050323"]') != null,
+    }));
+    if (r.days !== 31) problems.push(`${r.days} days in December`);
+    if (r.overflow > 0) problems.push(`${r.overflow} px wider than the screen`);
+    if (!r.first) problems.push("Izumi's birthday banner isn't on 1 December");
+  } catch (e) {
+    problems.push(String(e).split("\n")[0]);
+  }
+  await page.close();
+  if (problems.length) {
+    failed++;
+    console.log(`FAIL calendar\n  ${problems.join("\n  ")}`);
+  } else console.log("ok   calendar December 2025 (360 px, Los Angeles time)");
+}
+
 // The control: the same story page with every WebGL draw call turned off in this browser (the app is
 // untouched), which must come out blank; if it doesn't, the blank-canvas check above proves nothing.
 const control = await run(browser, {

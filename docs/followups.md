@@ -424,6 +424,10 @@ Other sessions have these. Check before starting something that overlaps.
 
 ## Front page (`src/Home.tsx`)
 
+- **Calendar: a week view, a whole-期 overview, story chapters and events** (#275) (2026-12-19): the calendar page
+  (`calendar.html`, docs/ui.md "Calendar") starts with a month view, as the user chose; the week and 期 views, the
+  story's chapters, events and campaigns, and the home menu's launcher picture for the selected day are put off.
+  Which of them and how is the user's call.
 - **The 2023 club-room props, by eye?** (#171) (from #153, 2026-12-17): wm-20231102 to wm-20240330 spawn prop ids from an
   older numbering that no dump has (112–129; 16/21 seem to be the desk), so the viewer leaves out what the venue
   doesn't list, as the game does, and those rooms lack the whiteboard, the desk, the wall photo and the birthday and
@@ -435,14 +439,32 @@ Other sessions have these. Check before starting something that overlaps.
   MEGA folder's other files, the 5.1.0 code (no remap) and the recordings (the id only). Leads: the Android catalog
   and bundle dump (`data-inspect/android-dl/`, never indexed), the 4.12.0/5.0.1 apps in MEGA `Apps/`, a 2023–early
   2024 catalog or masterdata from the community (never the `llll-card` bucket), and the story's club-room sets.
-- **Gacha simulator** (#156) (asked for 2026-12-16): pull on the game's banners using the rates from jayjayli's dump.
-  The likely copy is `Metadata/gacha_details.zip` in the MEGA folder (`data-inspect/mega-metadata/`). It has 215
-  banners, one JSON each with `title`, `notice` (the in-game notes), `paidlimited`, `giftless` and `rates`.
-  `rates` is a list of pull-slot tiers (`min`/`max`; e.g. 1050323 has pulls 1–9 at BR 3% / SR 18% / R 79%, and the
-  10th pull at BR 3% / SR 97%). Each tier has the cards with `rarity`, `name`, `description` (the member), `pickup`,
-  `limited` and `odds`, in units of 1/10,000,000 (each tier's cards add up to 10,000,000). Check with the user that this is
-  the dump they mean. Card art and the pull animation have to come from the game's bundles. It would sit in the
-  game-style menu below, where the game's own Gacha banner was.
+- **Gacha simulator** (#156) (asked for 2026-12-16; built 2026-12-18 on branch `agents/156-gacha`, worktree
+  `.claude/worktrees/156-gacha`, for the beta lane; docs/gacha.md). Banners from jayjayli's `gacha_details.zip` and the
+  masterdata, the game's top screen (a strip on desktop, the game's own carousel on a phone), the full pull animation
+  with sound, the result, extras (SIsCa tally, exchange points, history, collection) and the card viewer. Its 2.2 GB of
+  files went to the bucket's `gacha/` on 2026-12-18; the signer serves that prefix since revision 00012 (2026-12-19).
+  An LR pull was checked against a recording of the game on 2026-12-20 (docs/gacha.md). The pull-count prizes (PR #294),
+  the card face cropped from the full art (PR #295) and select tickets (docs/gacha.md "Select tickets") went in
+  2026-12-20, their entries on the gacha screen and the exchange's BGM 2026-12-21 (#299; the shop's footer banner has
+  no row for shop 7001, so none; a ticket's time left isn't shown, there being no clock here, docs/gacha.md).
+  Release to the site: PR #265 (2026-12-21, the user's scope): the simulator and the card view go live, the collection
+  and the calendar stay on the beta (`VITE_BETA` builds only), 解放 waits on its rework (#379, #381); the merge waits on
+  the user's go.
+- **Card pages** (#156) (asked for 2026-12-19; branch `agents/156-card-viewer`, stacked on `agents/156-gacha`;
+  docs/card-viewer.md). Built: each card's page with its link preview, the list with the game's filters and sorts.
+  Its files (`gacha/icon`, `card-voice`, `ur-training`, `og`, 1.1 GB) and the signer's `PUBLIC_PREFIXES` are live since
+  2026-12-19 (revision 00013). The after-training list art went in 2026-12-19; the special appeal cut-ins are skipped (the user, 2026-12-19).
+- **Card page: full screen for the get movie** (#412) (2026-12-22, the user): the card page's full-screen button shows
+  only on Art (`media === "art"` in `src/gacha/CardPage.tsx`). The get movie (intro, loop, its BGM and get voice) needs
+  one too, and likely the home and training movies; on phones the video's own full screen, so a portrait movie fills it.
+- **Gacha limit breaks (解放), to rework** (#381) (draft PR #379, branch `agents/156-limitbreak`) (2026-12-21): the game's 解放
+  button and `TPopupTrainingLimitBreak` popup, `lbLv` in the save, the petal room less what breaks cost, the 解放Lv.
+  sort with the list cell's marks. Built, then held back from #376 by the user: the game-styled popup sits oddly against
+  the site's UI, so rework its look before it goes anywhere (docs/card-viewer.md, "Limit breaks").
+- **Gacha collection: level and skill-level sorts need training** (#375) (2026-12-21): the collection (beta,
+  `collection.html`) leaves out the game's level, skill-level and training-count sorts, because the simulator doesn't
+  train cards and every card would tie. They'd need training in the save first (docs/card-viewer.md, "The collection").
 - **The game's home screen and menu, on hold** (#155) (draft PR #95, branch `home-game-menu`, worktree
   `.claude/worktrees/home-game-menu`; 2026-12-16). The front page's first screen as the game's home: the wallpaper full
   screen, the game's footer (Back, MENU, Home) and the home menu MENU opens, with スクールアイドルコネクト (lives) and
