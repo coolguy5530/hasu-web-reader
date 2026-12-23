@@ -24,6 +24,11 @@ export function costumeCode(costume: string): string {
   return d[1] === "0" && letter ? `${d[0]}${d.slice(2, 4)}${letter}${Number(d.slice(8))}` : `!${d}`;
 }
 
+/** The character a costume belongs to: `3d_costume_<series 4><character 4><variant 2>` (wardrobe.ts re-exports it). */
+export function characterOf(costume: string): number {
+  return Number(costume.slice(COSTUME.length + 4, COSTUME.length + 8));
+}
+
 /** The costume id of a URL code, or null if it isn't one. */
 export function costumeFromCode(code: string): string | null {
   const m = CODE_RE.exec(code);

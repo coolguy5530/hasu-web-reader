@@ -53,6 +53,8 @@ jobs:
         run: |
           npx esbuild scripts/check_story_motion.ts --bundle --platform=node --format=esm --define:import.meta.env='{}' --define:__BETA__=false --outfile=.inspect-tmp/check_story_motion.mjs
           node .inspect-tmp/check_story_motion.mjs
+      - name: MV insert copies and override tracks
+        run: node --experimental-strip-types --test src/mv/bindings.test.mjs
 
       # viewers' fixes: the script applies them as the viewer previews them (shared cases); stdlib only, no uv needed
       - name: Karaoke fix script tests
@@ -60,6 +62,9 @@ jobs:
 
       - name: Gacha draw tests
         run: node --experimental-strip-types --test src/gacha/rng.test.mjs src/gacha/anim/timeline.test.mjs
+
+      - name: Calls (MIX) timing tests
+        run: node --experimental-strip-types --test src/live/mix.test.mjs
 
       - name: Calendar tests
         run: node --experimental-strip-types --test src/calendar/model.test.mjs
@@ -77,6 +82,8 @@ jobs:
           npm run build
           test -f dist/characters.html
           ls dist/static/characters-*.js
+      - name: My camera tests
+        run: node --experimental-transform-types --test src/live/myCamera.test.mjs
 
       - name: Typecheck and build
         env:
