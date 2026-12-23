@@ -17,12 +17,15 @@ Other sessions have these. Check before starting something that overlaps.
 
 ## Choreo viewer (`live.html`)
 
-- **2023 recordings: where their blinks come from** (#458) (2026-12-22): their expression packets have no switch flag, so
-  the viewer never blinks them, but the broadcasts do (fes-20231129 at 388.37 s, no packet near). Look for an undecoded
-  blink command in the MRS records.
-- **Pre-video expression packets** (#467) **(ask)** (2026-12-23, from #466's review): `mrs_export.py` plants the last
-  packet before the video at t = 0 with its switch flag (a blink and a fade at the start; 85 entries in 50 recordings),
-  and `write_faces` keeps 13,951 expression entries at t < 0. Fixing them needs another `expressions.json` upload.
+- **2023 recordings: upload their switch packets** (#458) **(ask)** (2026-12-22; decoded 2026-12-23): the 2023 format sends
+  a switch as its own CommandPacket, which `mrs_export.py` now decodes (docs/live-viewer.md, "The 2023 format's switch
+  packet"). Re-export the 9 lives' `expressions.json` with `mrs_export.py --faces-only` (fes-20231030, fes-20231030-2,
+  fes-20231129, fes-20231228, fes-20240131, wm-20231102, wm-20231116, wm-20231130, wm-20231231) and upload them. Then
+  correct `switchBlink`'s comment in `src/live/faceTiming.ts` ("the 2023 format … never blink"; true until the upload; the
+  file is a thumbnail input, so re-render four and re-record, docs/live-viewer.md "Keeping thumbnails current").
+- **2023 Fes×LIVE: expression packets about 0.25 s late on the video** (#468) (2026-12-23): in fes-20231129 the eyes shut
+  0.13–0.17 s before each switch instead of 0.1 s after (wm-20231102 is on time). Measure the other 2023 lives and shift
+  their expression packets per live if it's steady.
 - **Exports and screenshots leave out the cover still** (#400) (2026-12-22, from #399's review): a cover is a DOM image over
   the canvas, so MP4 export, screenshots and Photo Studio save the 3D stage under it (the 13 audio-only streams, and
   since #399 the On air view of any stream with covers). Draw the active cover into the captured frame.
@@ -469,6 +472,12 @@ Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk")
 
 ## Front page (`src/Home.tsx`)
 
+- **Gacha list: the member chips need arrows for a mouse** (#471) (2026-12-23): `src/gacha/GachaPage.tsx`'s member row
+  shows 271 of 416 px at 1024 and 1440 px, with no arrows and a hidden scrollbar (docs/ui.md, "A mouse can't swipe").
+- **Card page: a duo or trio card's "her cards" row shows only its first member** (#476) (2026-12-23): `CardPage.tsx`
+  builds the row and See all from `card.m[0]`; the list groups these cards under all their members since #474.
+- **Cards list: card 1953401 (member 1053) has a blank group heading** (#477) (2026-12-23): 1053 has no name in
+  `cards.json`; check the master data before labelling it.
 - **Gacha animation: its see-through canvas makes glows darker than the game's?** (#437) (2026-12-22, from the three
   r187 upgrade): the canvas is transparent over a black page, so an additive glow over its empty parts shows about
   src·a³ (r170's AdditiveBlending alpha, kept) where the game's opaque frame shows src·a. Check against the footage; an
@@ -532,18 +541,14 @@ Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk")
   kept for reference), `vr-spike`, `wm-megumi-airi`, `hime-renders` (WIP render tools), `fes-subs` (above)
   and `pjsk-cast-swap-port` (the Project SEKAI story videos, below; its commits carry the old identity,
   so a port rewrites them). `live-export` was deleted on 2026-12-14: `src/live/videoExport.ts` replaced it.
-- **Retire the old project's hasu stack** (#158): the site moved to project `hasu-archive` on 2026-12-15 and every
-  folder was copied (`docs/asset-server.md`). The share leftovers, `hasu-archive-mover`, and the old bucket's
-  `archive/` and `dump/` (557 GB) were deleted that day.
-  The old signer and admin were deleted on 2026-12-16. Still in `future-name-201021`, to delete on or after
-  2026-12-23 (the last link the old signer handed out expires then): the `hasu-web-reader-assets` / `-docs` buckets, the `hasu-asset-signer` /
-  `hasu-admin` service accounts, their two secrets, `hasu_live_opens`, the signer-5xx alert, the dashboard and the
-  old "Hasu Admin" OAuth client (console only). Leave the old project's budget and its non-hasu services alone.
+- **Delete the old "Hasu Admin" OAuth client** (#158) (2026-12-23, the user, console only): Google Auth Platform >
+  Clients in `future-name-201021`. The rest of the old project's hasu stack was deleted on 2026-12-23
+  (`docs/asset-server.md`, "The old project").
 - **Cloud CDN, after cutover (ask)** (2026-12-18): live since 01:15 UTC (`docs/asset-server.md`, "Cloud CDN"). Report
   the first 24 h (byte/request hit ratio, fill bytes, egress vs the $275.86 of Dec 8–16, 403s, signer 5xx), keeping
   in mind that day 1 starts cold and every returning viewer re-downloads once; judge the hit ratio on days 2–7. A week after a stable
   cutover, propose (don't do): removing the GCS signing path (unversioned requests still use it), tuning the $50 budget
-  and the 500 GiB/day alert. The old project's bucket copy is the separate item above.
+  and the 500 GiB/day alert.
 - **Beta for testers, then a wide release** (#206) (2026-12-17): decided and built, `docs/beta.md`: a standing `beta`
   branch served by `hasu-beta`, testers on the admin's Testers tab, an in-app feedback button into the admin's
   Feedback tab; a feature reaches `main` when the user says go and no blocker is open. Deployed 2026-12-17 behind

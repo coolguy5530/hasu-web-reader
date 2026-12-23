@@ -43,6 +43,22 @@ test("a switch packet fades next in over 0.11 s whatever its weight; other packe
   near(expressionAt(tr, 8.5).w, 0.5);
 });
 
+test("a switch packet at 0 is the state from before the video: no fade, no blink; one just before 0 still blinks", () => {
+  const tr = track([[0, 2, 1, 0, true], [3, 1, 1, 0, true]]);
+  near(switchBlink(tr, 0.1, always), 0);
+  const e = expressionAt(tr, 0.05);
+  assert.equal(e.next, 2);
+  near(e.w, 1);
+  near(switchBlink(tr, 3.1, always), 1);
+  near(switchBlink(track([[-0.1, 1, 1, 0, true]]), 0, always), 1); // the game's blink, started 0.1 s before the video
+  // the exporter's plain state at 0 (since #467) plays as the old flagged one: no ramp toward the next packet
+  const plain = track([[0, 2, 1, 1, false], [0.4, 2, 1, 0.3, false]]);
+  const flagged = track([[0, 2, 1, 0, true], [0.4, 2, 1, 0.3, false]]);
+  near(expressionAt(plain, 0.2).w, 1);
+  near(expressionAt(flagged, 0.2).w, 1);
+  near(expressionAt(plain, 0.5).w, 0.3);
+});
+
 test("story mode's blink: every interval + close + stay + open, linear close, snap open", () => {
   const kaho = { BlinkInterval: 5, CloseTime: 0.1, CloseStayTime: 0.1, OpenFadeTime: 0.1 };
   near(storyBlinkAt(kaho, 4.99), 0);

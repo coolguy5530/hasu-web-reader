@@ -18,6 +18,8 @@ beta since 2026-12-21).
 - **YouTube is the reference for the player** (controls over the picture, tap to show/hide, double
   tap to skip, the play bar in one row). Cleista (`pjsk.cleista.cc`) is the reference for the
   story reader.
+- **A mouse can't swipe.** A sideways-scrolling row that can run past its edge on a desktop needs paging arrows for
+  a mouse (`EdgeArrows`) or to wrap / open out as a list there (`docs/ui.md`, "Direction").
 - **UI copy reads like a person wrote it.** Short labels and icons; no long tooltips explaining
   internals.
 
