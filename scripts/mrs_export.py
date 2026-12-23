@@ -37,9 +37,10 @@ and expressions as CommandPackets whose first value is the communicator's object
   expression   object[4] {u32 id << 16, i32 NextId, i32 LastId, f32 Weight 0-100}: the operator's slider, a ramp of
                packets over about 0.2 s
   switch       object[3] {u32 id << 16, i32 NextId, i32 LastId}: the operator's button, ReceiveExpression with
-               IsSwitchControl (written as a switch packet, weight 0). Its LastId is the previous switch's NextId (3890 of
-               3949 in fes-20231129), most are re-sends of the same expression (2661 of 4022), and the archive videos'
-               eye closures follow them as they follow ALST's switch packets (#458, docs/live-viewer.md)
+               IsSwitchControl (written as a switch packet, weight 0). In fes-20231129 its LastId is the previous switch's
+               NextId for 3890 of the 3949 after the video starts, and 2661 of all 4022 re-send the same expression (66-75%
+               per recording); the archive videos' eye closures follow them as they follow ALST's switch packets (#458,
+               docs/live-viewer.md)
 
 Times: each RPC's send time (the sender's clock, jitter-free) is mapped onto the timeline clock by
 the median of (send - time_ms), then onto the archive video's clock with --sync: the
@@ -445,21 +446,34 @@ def expression_command(tail: bytes) -> tuple[int, tuple] | None:
             (struct.unpack_from("<i", tail, 21)[0], struct.unpack_from("<i", tail, 26)[0], w, switch))
 
 
+def rpc_expression(v: bytes) -> tuple:
+    """ReceiveExpression's byte[4] (NextId, LastId, Weight 0-100, IsSwitchControl) -> (next, last, weight 0-1, switch)."""
+    return v[0], v[1], v[2] / 100, bool(v[3])
+
+
 def add_expression(expr: dict, pre_expr: dict, cid: int, t: float, e: tuple) -> None:
     """One expression packet at video time t: kept, or before the video starts (t < -1 s) remembered as the state at its
-    start (the latest one)."""
+    start (the latest one). The 2023 CommandPackets have no send time and a burst's records share their time_ms, so a
+    switch and a slider step can land on the same time (146 times in the 9 recordings): the later one in the recording
+    goes 1 ms after the other, so neither is lost. Packets of one kind at one time keep the last (a burst of slider
+    steps; the same packet again where segments overlap)."""
     if t >= -1.0:
-        expr.setdefault(cid, {})[t] = e
+        events = expr.setdefault(cid, {})
+        while t in events and events[t][3] != e[3] and events[t] != e:
+            t = round(t + 0.001, 4)
+        events[t] = e
     elif t >= pre_expr.get(cid, (-1e9, None))[0]:
         pre_expr[cid] = (t, e)
 
 
 def merge_pre_video(expr: dict, pre_expr: dict) -> None:
-    """The state at the video's start (t = 0) from the last packet before it, unless one from its last second is kept."""
+    """The state at the video's start (t = 0) from the last packet before it, unless one from its last second is kept.
+    A switch packet is written as the cross-fade it had finished (weight 1, no switch): its fade and blink were over a
+    second before the video, so they mustn't play again at its start."""
     for cid, (_, e) in pre_expr.items():
         events = expr.setdefault(cid, {})
         if not any(t <= 0 for t in events):
-            events[0.0] = e
+            events[0.0] = (e[0], e[1], 1.0, False) if e[3] else e
 
 
 def faces_only(mrs_dir: Path, out_dir: Path) -> None:
@@ -500,8 +514,7 @@ def faces_only(mrs_dir: Path, out_dir: Path) -> None:
                 uid, name, vals, sent = rpc(body)
                 cid = objects.get(uid, ("", None))[1]
                 if name == "ReceiveExpression" and cid and vals and len(vals[0]) == 4:
-                    v = vals[0]
-                    add_expression(expr, pre_expr, cid, clock.at(t_ms, sent), (v[0], v[1], v[2] / 100, bool(v[3])))
+                    add_expression(expr, pre_expr, cid, clock.at(t_ms, sent), rpc_expression(vals[0]))
     merge_pre_video(expr, pre_expr)
     write_expressions(out_dir, expr, 0.0)
 
@@ -877,7 +890,7 @@ def main() -> None:
                         if t >= pre_video.get(cid, (-1e9, None))[0]:
                             pre_video[cid] = (t, bool(v))
                     elif name == "ReceiveExpression" and len(v) == 4:
-                        add_expression(faces["expr"], pre_expr, cid, t, (v[0], v[1], v[2] / 100, bool(v[3])))
+                        add_expression(faces["expr"], pre_expr, cid, t, rpc_expression(v))
                     elif name == "ReceiveItemVisible":
                         item_visible(items, uid, v, t)
                     continue
@@ -903,7 +916,7 @@ def main() -> None:
                 elif name == "ReceiveLipSync" and len(v) == 6:
                     faces["lip"].setdefault(cid, {})[t] = [x / 100 for x in v]
                 elif name == "ReceiveExpression" and len(v) == 4:
-                    add_expression(faces["expr"], pre_expr, cid, t, (v[0], v[1], v[2] / 100, bool(v[3])))
+                    add_expression(faces["expr"], pre_expr, cid, t, rpc_expression(v))
                 elif name == "UpdateAvatarVisibility" and prefab == "VisibleCommunicator":
                     visibility.setdefault(cid, set()).add((t, bool(v)))
                 elif name == "ReceiveItemVisible":

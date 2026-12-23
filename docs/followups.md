@@ -20,7 +20,9 @@ Other sessions have these. Check before starting something that overlaps.
 - **2023 recordings: upload their switch packets** (#458) **(ask)** (2026-12-22; decoded 2026-12-23): the 2023 format sends
   a switch as its own CommandPacket, which `mrs_export.py` now decodes (docs/live-viewer.md, "The 2023 format's switch
   packet"). Re-export the 9 lives' `expressions.json` with `mrs_export.py --faces-only` (fes-20231030, fes-20231030-2,
-  fes-20231129, fes-20231228, fes-20240131, wm-20231102, wm-20231116, wm-20231130, wm-20231231) and upload them.
+  fes-20231129, fes-20231228, fes-20240131, wm-20231102, wm-20231116, wm-20231130, wm-20231231) and upload them. Then
+  correct `switchBlink`'s comment in `src/live/faceTiming.ts` ("the 2023 format … never blink"; true until the upload; the
+  file is a thumbnail input, so re-render four and re-record, docs/live-viewer.md "Keeping thumbnails current").
 - **2023 Fes×LIVE: expression packets about 0.25 s late on the video** (#468) (2026-12-23): in fes-20231129 the eyes shut
   0.13–0.17 s before each switch instead of 0.1 s after (wm-20231102 is on time). Measure the other 2023 lives and shift
   their expression packets per live if it's steady.

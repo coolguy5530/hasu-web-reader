@@ -280,7 +280,8 @@ the formats are in `scripts/mrs_export.py`'s docstring. In short:
     `1a000000020000008101c00300000089`, 103 bytes), which `mrs_export.py` didn't decode until then, so these lives
     neither blinked nor showed the button's expression changes. All 9 recordings carry it (590–4323 each). Its LastId is
     the previous switch's NextId (3890 of 3949 in fes-20231129; before the show an operator steps through every slot,
-    (1,0), (2,1) … (0,11)), and 70–75% re-send the expression she has, like ALST's repeats. The 2023 client isn't in
+    (1,0), (2,1) … (0,11)), and 66–75% per recording re-send the expression she has (fes-20231129: 2661 of 4022), like
+    ALST's repeats. The 2023 client isn't in
     any dump, so `mrs_export.py` writes it as what it carries in 5.1.0, a switch packet (weight 0). Checked against the
     archive videos (iris pixels per frame, frame strips): in wm-20231102's AFTER close-ups all 15 eye closures (Rurino
     12, Kaho 3) come 0.06–0.13 s after one of her switches, where chance would put one in that window about 3% of the
@@ -289,7 +290,10 @@ the formats are in `scripts/mrs_export.py`'s docstring. In short:
     388.37 s closure is one: her switch to slot 1 at 388.60 s, a blink over her smile, so it looks like `^^`; #468).
     `mrs_export.py --faces-only` rewrites a live's expressions.json on its index's stored clock without the full
     export's `--sync` / `--avatars` (it matches the full export: fes-20240229's file, with #460's kept repeats
-    dropped, is the bucket's).
+    dropped, is the bucket's). Both write a switch that was the last packet before the video as the finished
+    cross-fade (weight 1, no switch), so the video's start doesn't fade or blink, and keep a switch and a slider step
+    that share a record time (the 2023 CommandPackets have no send time; 146 in the 9 recordings) 1 ms apart, the
+    later one second.
 - **103期2月度 packs muscles as (value + 1) × 10000** instead of value × 1000 (every other MRS
   recording, even 3月度, uses ALST's packing). `mrs_export.py` spots it by the raw median (≈10000 at
   rest instead of ≈0) and re-packs; decoded the plain way the members fold over with their legs up.
