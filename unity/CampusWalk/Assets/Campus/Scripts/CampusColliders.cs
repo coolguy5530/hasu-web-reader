@@ -9,12 +9,19 @@ namespace HasuCampus
     /// unreadable to scripts (91 of stage 38's, 2026-12-22), so each collision mesh is made from our own export of the
     /// same scene, cut down as the browser's floor is (tools/make_collision.py → Local/collision_NN.bin, git-ignored).
     /// It's in glTF space: x is mirrored here, and every triangle gets both sides.
+    ///
+    /// The rooms are closed boxes whose walls are drawn from inside only: the stream's camera stands outside the front
+    /// wall and sees through it. So a room also gets the camera's own collider (`forCamera`): only the faces' backs, on
+    /// the CameraLayer, which a cast from her to the camera meets where a face looks at the camera, i.e. where it'd draw.
     /// </summary>
     public static class CampusColliders
     {
+        /// <summary>The layer of the camera's collider (Unity's built-in Ignore Raycast).</summary>
+        public const int CameraLayer = 2;
+
         public static string FilePath(string stage) => Path.Combine(Application.dataPath, "..", "Local", $"collision_{stage}.bin");
 
-        public static GameObject Load(string stage, out string report)
+        public static GameObject Load(string stage, bool forCamera, out string report)
         {
             var file = FilePath(stage);
             if (!File.Exists(file))
@@ -41,6 +48,15 @@ namespace HasuCampus
             mesh.triangles = tris;
             var go = new GameObject($"Collision {stage}");
             go.AddComponent<MeshCollider>().sharedMesh = mesh;
+            if (forCamera)
+            {
+                var backs = new Mesh { name = $"camera collision {stage}", indexFormat = IndexFormat.UInt32 };
+                backs.vertices = verts;
+                backs.triangles = tris[ni..];
+                var cam = new GameObject("For the camera") { layer = CameraLayer };
+                cam.transform.SetParent(go.transform, false);
+                cam.AddComponent<MeshCollider>().sharedMesh = backs;
+            }
             report = $"collision {stage}: {nv} vertices, {ni / 3} triangles";
             return go;
         }

@@ -46,14 +46,15 @@ public class CampusRoomsTest
         rt.Release();
     }
 
-    /// <summary>A picture from the follow camera with the walk's UI: the canvas lays itself out for the texture first.</summary>
+    /// <summary>
+    /// A picture from the follow camera with the walk's UI: what it drew in a frame of its own into the texture (the
+    /// canvas laid out for it first).
+    /// </summary>
     static IEnumerator ShotWithUI(Camera cam, string name)
     {
         var rt = new RenderTexture(1280, 720, 24);
         cam.targetTexture = rt;
-        yield return null;
-        yield return null;
-        cam.Render();
+        for (int i = 0; i < 3; i++) yield return null;
         cam.targetTexture = null;
         Write(rt, name);
         rt.Release();

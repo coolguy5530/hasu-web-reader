@@ -128,12 +128,12 @@ namespace HasuCampus
             string report = null;
             if (id == Campus)
             {
-                if (campusCollider == null) campusCollider = Keep(CampusColliders.Load(id, out report));
+                if (campusCollider == null) campusCollider = Keep(CampusColliders.Load(id, false, out report));
                 else campusCollider.SetActive(true);
                 if (campusCollider == null) { Fail(report); yield break; }
                 StandInSky(scene);
             }
-            else if ((roomCollider = Keep(CampusColliders.Load(id, out report))) == null) { Fail(report); yield break; }
+            else if ((roomCollider = Keep(CampusColliders.Load(id, true, out report))) == null) { Fail(report); yield break; }
             if (report != null) Debug.Log("[campus] " + report);
             PlaceScene = scene;
             Place = id;
@@ -148,7 +148,7 @@ namespace HasuCampus
             if (Place == Campus) campusCollider.SetActive(false);
             else if (roomCollider != null)
             {
-                Destroy(roomCollider.GetComponent<MeshCollider>().sharedMesh);
+                foreach (var c in roomCollider.GetComponentsInChildren<MeshCollider>()) Destroy(c.sharedMesh);
                 Destroy(roomCollider);
                 roomCollider = null;
             }
@@ -175,6 +175,7 @@ namespace HasuCampus
             foreach (var m in Members) m.gameObject.SetActive(id == Campus);
             yield return LoadPlace(id);
             if (state == State.Failed) { Busy = false; yield break; }
+            Follow.castMask = id == Campus ? ~(1 << CampusColliders.CameraLayer) : 1 << CampusColliders.CameraLayer;
             if (id == Campus) { Player.PlaceAt(returnAt, returnYaw); Follow.yaw = returnYaw; }
             else { Player.PlaceAt(Floor(Vector3.zero), 0); Follow.yaw = 180; Follow.pitch = 10; }
             var room = CampusRooms.Of(id);

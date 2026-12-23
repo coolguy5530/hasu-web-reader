@@ -9,7 +9,7 @@ status in the same change that moves it. **(ask)**: needs the user's go-ahead fi
 | --- | --- | --- | --- |
 | M1 | v1: the campus at night, walking and running, the members you meet, their story lines, minimap | in beta (2026-12-22, `agents/campus-walk`) | PR #418 |
 | M2 | Play as anyone: a character menu; talks become real exchanges between you and her | planned | #413 |
-| M3 | Rooms and wardrobe: each member's room to walk into; her wardrobe opens the costume changer | planned **(ask: wardrobe spots)** | #414 |
+| M3 | Rooms and wardrobe: each member's room to walk into; her wardrobe opens the costume changer | started in Unity 2026-12-22 (`campus-unity-rooms`): the eleven rooms as places, the wardrobe in rooms 12 and 32 **(ask: door, the other wardrobe spots)** | #414 |
 | M4 | More places and seasons: doors into the story's interiors and the two music halls in their dated versions | planned **(ask: door table)** | #407 |
 | M5 | Lines with their motions and expressions | planned | #406 |
 | M6 | A living campus: members walking on a day's schedule | idea **(ask: schedule)** | #408 |
@@ -74,6 +74,29 @@ dorm, so the way in is a marker, composed) takes you into hers or anyone's; in y
 changer: the character viewer's Outfit list (`public/data/live_costumes.json`, every exported costume of hers), and you
 walk on in what you picked (the walk and run play on any costume: all share the humanoid bones). Where the wardrobe is:
 only Megumi's (12, `cloth_stand`) and Izumi's (32) rooms name their clothes; the rest picked by eye per room **(ask)**.
+
+### In Unity (2026-12-22, branch `campus-unity-rooms`)
+
+- Each room is its own place, loaded from the game's own scene (`3d_stage_NN.unity`): going in unloads stage 38's scene
+  and every bundle only it uses (442 bundles loaded on the campus, about 240 in a room, one place at a time); a room
+  loads in 0.1–1.0 s, the campus again in 3.3 s. Collision from our exports, as for the campus
+  (`tools/make_collision.py`, one per place).
+- All eleven rooms are one shell, 6.1 × 3.3 m (x −2.29 to 3.77, z −1.46 to 1.88 in Unity), a closed box whose walls are
+  drawn from inside only, with its own door on the left wall (x ≈ 2.9, z ≈ 0.4). The stream camera stands outside the
+  front wall (z 1.8–2.6 in 06–15, a long lens at z 9.0 in 27–34) looking at the member at the origin. She comes in
+  there, facing it; the follow camera stops only at faces that look at it (a room's second, one-sided collider), so it
+  sits outside the front wall as the stream's does.
+- The wardrobe opens within 0.8 m of the named object: Megumi's clothes stand (12, `cloth_stand`, by the right wall)
+  and Izumi's clothes on her back wall (32, `cloth`, right behind where she stands). Its list is the character viewer's
+  Outfit list for her (exported costumes, series then hairstyle, the series' names; 30 for Izumi); picking one loads
+  it by costume id from the bundle manifest (every exported costume of the eleven members: 465), she walks on in it at
+  the gaits' speeds measured on the new body (Izumi's swimsuit, `2014105104`: 0.79 m/s walking, 1.71 running), and
+  the old costume's bundles go.
+- Until the way in is settled, M lists the places (the campus and the rooms); F opens her wardrobe anywhere in her own
+  room while its spot isn't picked.
+- Renders from the Claude session come out partly drawn: a shader the Mac's Metal cache hasn't compiled yet draws
+  nothing or magenta (the Metal compiler can't write its cache from the session), and which rooms drew changed from run
+  to run. One run of `CampusRoomsTest` from Terminal.app warms it.
 
 ## M4: more places and seasons (#407)
 

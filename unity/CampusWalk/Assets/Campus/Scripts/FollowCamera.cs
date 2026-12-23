@@ -5,12 +5,13 @@ namespace HasuCampus
     /// <summary>
     /// The camera behind her (as the browser's CampusStage.placeCamera): looking at her head from FOLLOW's distance and
     /// pitch, turned by a drag with the left or right mouse button, zoomed by the wheel, and pulled in where something
-    /// stands between it and her (a sphere cast against the campus's colliders).
+    /// stands between it and her (a sphere cast against the place's colliders: `castMask`, a room's camera collider).
     /// </summary>
     public class FollowCamera : MonoBehaviour
     {
         public Transform target;
         public float yaw, pitch = 10f, distance = 3.4f;
+        public int castMask = ~(1 << CampusColliders.CameraLayer);
         const float MinPitch = -20f, MaxPitch = 63f, MinDistance = 0.8f, MaxDistance = 6.8f;
 
         void LateUpdate()
@@ -26,7 +27,7 @@ namespace HasuCampus
             var rot = Quaternion.Euler(pitch, yaw, 0);
             var back = rot * Vector3.back;
             float d = distance;
-            if (Physics.SphereCast(head, 0.15f, back, out var hit, distance, ~0, QueryTriggerInteraction.Ignore)
+            if (Physics.SphereCast(head, 0.15f, back, out var hit, distance, castMask, QueryTriggerInteraction.Ignore)
                 && hit.collider.GetComponentInParent<CharacterController>() == null)
                 d = Mathf.Max(MinDistance * 0.5f, hit.distance - 0.1f);
             transform.SetPositionAndRotation(head + back * d, rot);

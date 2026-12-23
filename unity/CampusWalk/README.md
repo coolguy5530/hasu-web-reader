@@ -34,8 +34,9 @@ outfits. In a list, the arrow keys and Enter, or a click; Esc closes it.
 - The members' rooms (M3, `CampusRooms`): the eleven With×MEETS rooms (livelocations 06 花帆 … 34 セラス), each its
   own place: going in unloads stage 38's scene and the bundles only it uses (and hides the members), coming out
   unloads the room and puts her back where she left the campus. In a room she starts where the member stands in its
-  streams (the origin, facing the stream's camera), the camera on that side. She steps down 0.9 m at most (the
-  browser's rule), so she stops at a room's open side.
+  streams (the origin, facing the stream's camera), the camera on that side: the rooms are closed boxes drawn from
+  inside, so a room has a second, one-sided collider that stops the camera only at faces looking at it, leaving it
+  outside the front wall as the stream's camera is.
 - Her wardrobe in her own room: Megumi's clothes stand (12, `cloth_stand`) and Izumi's clothes on her wall (32,
   `cloth`), the only rooms that name their clothes; within 0.8 m of it, E opens every exported costume of hers
   (`public/data/live_costumes.json`, named as the character viewer's Outfit list names them), and she walks on in
@@ -58,6 +59,11 @@ Unity or headless Chrome, across every session and agent), then runs this projec
 
     node unity/CampusWalk/tools/run_unity.mjs -runTests -testPlatform PlayMode -testFilter CampusWalkTest \
       -testResults unity/CampusWalk/out/results.xml -logFile unity/CampusWalk/out/unity.log
+
+Compiles go through one shared Roslyn server per user (`VBCSCompiler`, from whichever Unity started it): if another
+session's Unity started it, its sandbox may not reach this worktree, and the compile fails with `error CS2012 … Access to
+the path … Library/Bee/… is denied` (2026-12-22). Wait for that server to exit (it stops after idling) and run again;
+don't kill another session's process.
 
 A Unity project opens in one process at a time: working in another worktree, give it its own copy (its `Library/`
 can be copied from here with `rsync -a` to skip the first import, and `Assets/MagicaCloth2/` copied too).
