@@ -4,7 +4,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
-  alwaysOn, bannerSpan, dayOf, formatD, hiddenOn, jstDay, jstTime, monthLast, monthFirst, packLanes, parseD, period,
+  alwaysOn, bannerSpan, dayOf, daysCovered, daysName, formatD, hiddenOn, jstDay, jstTime, monthLast, monthFirst, packDays, packLanes, parseD, placeTiles, period,
   termOfMonth, termStartingOn, termsIn, todayIn, weekday, weekSegments, weeksOf, ymd,
 } from "./model.ts";
 
@@ -116,4 +116,38 @@ test("addresses and today", () => {
   assert.deepEqual(ymd(todayIn([2026, 12, 19], first, last)), [2025, 12, 19]);
   assert.deepEqual(ymd(todayIn([2026, 5, 2], first, last)), [2026, 5, 2]);
   assert.deepEqual(ymd(todayIn([2027, 2, 29], first, last)), [2026, 3, 1]);
+});
+
+test("the front page's week strip", () => {
+  assert.equal(daysName(dayOf(2025, 12, 19), dayOf(2025, 12, 25)), "19 – 25 Dec 2025");
+  assert.equal(daysName(dayOf(2025, 2, 28), dayOf(2025, 3, 6)), "28 Feb – 6 Mar 2025");
+  assert.equal(daysName(dayOf(2025, 12, 26), dayOf(2026, 1, 1)), "26 Dec 2025 – 1 Jan 2026");
+  // the first banner or live to the end of service (a live past it counts)
+  const { first, last } = daysCovered(cal, ["2023-04-01T10:00:00Z"]);
+  assert.equal(first, Math.min(jstDay("2023-04-01T10:00:00Z"), ...cal.banners.map((b) => jstDay(b.start))));
+  assert.equal(last, jstDay(cal.serviceEnd));
+  assert.equal(daysCovered(cal, ["2026-07-02T10:00:00Z"]).last, dayOf(2026, 7, 2));
+  // packed over any run of days, across a month's end: by the day shown from, longer first, each in the lowest lane free
+  const lo = dayOf(2025, 12, 29);
+  const items = [
+    { item: "a", a: lo - 10, b: lo + 1 },
+    { item: "b", a: lo + 2, b: lo + 20 },
+    { item: "c", a: lo, b: lo + 6 },
+    { item: "off", a: lo + 7, b: lo + 9 },
+  ];
+  assert.deepEqual(packDays(items, lo, lo + 6).map((p) => [p.item, p.lane]), [["c", 0], ["a", 1], ["b", 1]]);
+});
+
+test("the week strip's live tiles", () => {
+  const at = (days) => placeTiles(days, 0, 6).map((t) => [t.day, t.a, t.lane]).sort((x, y) => x[0] - y[0]);
+  // from their day on where they can
+  assert.deepEqual(at([1, 4]), [[1, 1, 0], [4, 4, 0]]);
+  // the last day's up to it; two days running side by side
+  assert.deepEqual(at([6]), [[6, 5, 0]]);
+  assert.deepEqual(at([2, 3]), [[2, 1, 0], [3, 3, 0]]);
+  // one row where one row fits, though a greedy choice wouldn't (Thu and Sat; Mon, Wed and Thu)
+  assert.deepEqual(at([4, 6]), [[4, 3, 0], [6, 5, 0]]);
+  assert.equal(Math.max(...placeTiles([1, 3, 4], 0, 6).map((t) => t.lane)), 0);
+  // four days running need two rows
+  assert.equal(Math.max(...placeTiles([1, 2, 3, 4], 0, 6).map((t) => t.lane)), 1);
 });
