@@ -515,7 +515,13 @@ namespace HasuCampus
             AssetBundle b = null;
             yield return BundleStore.LoadGroup(costume, x => b = x);
             var prefab = b == null ? null : b.GetAllAssetNames().Select(n => b.LoadAsset<GameObject>(n)).FirstOrDefault(g => g != null);
-            done(prefab == null ? null : Keep(Instantiate(prefab)));
+            var go = prefab == null ? null : Keep(Instantiate(prefab));
+            // no AnimationEvents: the motions' Dispatch (the standing motion's every 0.33 s) goes to the game's own
+            // script, which loads missing, so each one only logged "has no receiver!" as an error, and one landing in a
+            // test's teardown (where ignoreFailingMessages no longer applies) failed it now and then (#24). From the
+            // moment she's made, before CampusMember takes her Animator over
+            if (go != null) foreach (var a in go.GetComponentsInChildren<Animator>(true)) a.fireEvents = false;
+            done(go);
         }
 
         /// <summary>
