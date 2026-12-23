@@ -5,7 +5,7 @@ Unity loads the game's own iOS asset bundles at run time from the local dump (da
 never from the project. This lists, for each asset the campus needs, its bundle and every bundle it depends on (from
 .inspect-tmp/ios_index.jsonl in the main checkout): stage 38, The Buds' members' winter uniforms with loafers (series
 1006, as the browser's campusCostume), the story motions for standing, walking and running, and each member's standing
-motion from hasu-web-reader's public/data/campus/npcs.json. The 2-byte prefix the game adds is stripped when Unity loads them.
+motion from this repo's data/campus/npcs.json. The 2-byte prefix the game adds is stripped when Unity loads them.
 
 Usage: uv run tools/make_manifest.py
 """
@@ -22,13 +22,11 @@ MAIN = Path(os.environ.get("HASU_WEB_READER", Path.home() / "github" / "hasu-web
 
 
 def campus_data() -> Path:
-    """The campus walk's data (npcs.json): HASU_CAMPUS_DATA, else the main checkout's, else the campus-walk worktree's
-    (it's on hasu-web-reader's branch agents/campus-walk until that merges)."""
-    for d in [os.environ.get("HASU_CAMPUS_DATA"), MAIN / "public" / "data" / "campus",
-              MAIN / ".claude" / "worktrees" / "campus-walk" / "public" / "data" / "campus"]:
-        if d and (Path(d) / "npcs.json").exists():
-            return Path(d)
-    raise SystemExit("no campus data (npcs.json): set HASU_CAMPUS_DATA")
+    """The campus walk's data (npcs.json): HASU_CAMPUS_DATA, else this repo's data/campus (tools/make_campus_npcs.py)."""
+    d = Path(os.environ.get("HASU_CAMPUS_DATA", PROJECT / "data" / "campus"))
+    if not (d / "npcs.json").exists():
+        raise SystemExit(f"no campus data in {d}: run tools/make_campus_npcs.py")
+    return d
 INDEX = MAIN / ".inspect-tmp" / "ios_index.jsonl"
 
 STAGE = "Assets/school-resources/AssetBundles/Live/3d/Scenes/3d_stage_38.unity"

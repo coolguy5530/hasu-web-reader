@@ -1,12 +1,30 @@
-# Hasunosora campus walk in Unity
+# Hasunosora campus walk
+
+The [Hasunosora Archive](https://github.com/coolguy5530/hasu-web-reader)'s campus walk: a small RPG on the game's own
+campus. This repo holds its plans (`docs/campus-roadmap.md`: the milestones, who's on what, the decisions), its data
+(`data/campus/`: the members you meet and their story lines, made by `tools/make_campus_npcs.py` from the story) and
+the Unity version (the Unity project is this folder). The browser version is part of the site, in hasu-web-reader
+(`src/campus/`, its `docs/campus.md`); it loads a copy of `data/campus/` (`tools/make_campus_npcs.py --site`, then a
+PR there). The issues and the milestone "Campus walk" are here.
+
+## The data
+
+    HASU_WEB_READER=<an up-to-date hasu-web-reader worktree> uv run tools/make_campus_npcs.py [--site <that worktree>]
+
+reads the story's compiled scenarios, its index and the story sets from a hasu-web-reader checkout (`HASU_WEB_READER`,
+default the main checkout, which can lag: use a worktree off origin/main) and the asset store from the main checkout, and writes `data/campus/npcs.json` (each member's own lines
+where she stands) and `npcs-<cid>.json` (real exchanges between you and her, for each of The Buds' eight as the
+player: school scenes only, her own spot's places first). Moved here from hasu-web-reader on 2026-12-22.
+
+# The Unity version
 
 The [Hasunosora Archive](https://github.com/coolguy5530/hasu-web-reader)'s campus walk as a Unity 2022.3.62f2 project
-(its `docs/campus.md`, and `docs/campus-roadmap.md` M12, which tracks this repo's work). It loads the game's own iOS
+(hasu-web-reader's `docs/campus.md`; this repo's `docs/campus-roadmap.md`, M12). It loads the game's own iOS
 asset bundles at run time from a local dump: no game data is in this repo or in git.
 
 It works next to a checkout of hasu-web-reader (`HASU_WEB_READER`, default `~/github/hasu-web-reader`), which holds the
-game dump, the bundle index, the asset store, the Mac's heavy-job lock and the campus walk's data (`public/data/campus/`;
-`HASU_CAMPUS_DATA` points elsewhere, e.g. a worktree, while that's on a branch there). Moved here from hasu-web-reader's
+game dump, the bundle index, the asset store and the Mac's heavy-job lock; the campus data is this repo's `data/campus/`
+(`HASU_CAMPUS_DATA` points elsewhere). Moved here from hasu-web-reader's
 `unity/CampusWalk` on 2026-12-22, with its history.
 
 ## Setting up

@@ -11,7 +11,7 @@ namespace HasuCampus
     /// <summary>
     /// The campus walk in Unity (docs/campus-roadmap.md M12): stage 38 as the game ships it, the member you walk (Kaho
     /// in her winter uniform with loafers by default), and The Buds' members standing where the browser's version puts
-    /// them (hasu-web-reader's public/data/campus/npcs.json, HasuPaths). WASD or the arrow keys move her relative to the camera, Shift walks (keys
+    /// them (this repo's data/campus/npcs.json, HasuPaths). WASD or the arrow keys move her relative to the camera, Shift walks (keys
     /// run), a mouse drag turns the view, the wheel zooms.
     ///
     /// Space: the browser's stage space is glTF's (x mirrored), so a point (x, y, z) there is (−x, y, z) here and a

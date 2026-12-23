@@ -1,6 +1,6 @@
-# hasu-campus-unity: notes for agents
+# hasu-campus: notes for agents
 
-The Hasunosora Archive's campus walk in Unity. The project it belongs to is
+The Hasunosora Archive's campus walk: its plans, its data and the Unity version (the browser version is in the site). The project it belongs to is
 [hasu-web-reader](https://github.com/coolguy5530/hasu-web-reader): read its `CLAUDE.md` (in the checkout at
 `~/github/hasu-web-reader`) first. Its ground rules apply here in full, above all:
 
@@ -15,7 +15,10 @@ The Hasunosora Archive's campus walk in Unity. The project it belongs to is
 
 Here:
 - `README.md`: setting up, what's in it, checking it (play-mode tests with pictures in `out/`).
-- The work is tracked in hasu-web-reader's `docs/campus-roadmap.md` (M12) and its GitHub milestone "Campus walk";
-  follow-ups go there as issues too, with the label `live`.
+- The work is tracked here: `docs/campus-roadmap.md` (update a milestone's row in the same change that moves it) and
+  this repo's issues and milestone "Campus walk". Follow-ups go here as issues. A bug in the site's own code (the
+  browser viewers) is a hasu-web-reader issue.
+- `data/campus/` comes from `tools/make_campus_npcs.py`; regenerate it rather than editing it, and copy it to the site
+  (`--site`, then a hasu-web-reader PR) when the browser version should get it.
 - When a change is done: a PR here, one `/code-review`, the play-mode tests pass, then squash-merge; keep the branch.
 - Unity 2022.3.62f2 only (the version that loads the game's bundles); the user's game-dev skills are written for Unity 6.
