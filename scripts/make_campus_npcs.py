@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The members met on the campus walk and what they say: public/data/campus/npcs.json (docs/campus.md).
+"""The members met on the campus walk and what they say: public/data/campus/npcs.json and npcs-<cid>.json (docs/campus.md).
 
 The campus is stage 38 (学校前2512), the venue of The Buds (fes-20251228), so the members you meet are the eight who
 performed it (its index.json members). Each part of the stage's campus that the story also goes to (ZONES: the gate,
@@ -8,11 +8,20 @@ background notes or 3D sets name it (a turn's place is its visible 3D set number
 A member stands in the zone where she has the most lines alone, two at most to a zone, in the order of those counts;
 one with no lines in any zone isn't on the campus.
 
-What she says when you talk to her is the story's own: a "talk" is up to three of her lines in a row (alone, not
-"花帆＆さやか") in one part, at one of that zone's places, with no one else speaking between them, MIN_CHARS long at least; the 105th term's first
-(the term of The Buds), then the 104th, then the 103rd, each in the story's order, the first MAX_TALKS kept. Each line keeps its English where
-the reader has one (the reader's order: curated, Riimuda, Idol Story, Hasu-KO), its line number for the reader's
-`?line=` link, and the motion the story gives her on it (a char_motion in the line, else the one she's in).
+What she says when you talk to her is the story's own:
+- In the default npcs.json (used when you play someone outside The Buds' eight): a "talk" is up to three of her lines
+  in a row (alone, not "花帆＆さやか") in one part, at one of that zone's places, with no one else speaking between
+  them, MIN_CHARS long at least; the 105th term's first (the term of The Buds), then the 104th, then the 103rd, each
+  in the story's order, the first MAX_TALKS kept.
+- In npcs-<cid>.json (one per player character among The Buds' eight): a "talk" is a real exchange between you (<cid>)
+  and her in one part at the same place — your line immediately followed by her reply (both speaking alone, characterId
+  set), continuing up to MAX_LINES lines each way if they go on alternating — at her zone's places first, then anywhere
+  in the story, 105th term first, with the same MIN_CHARS / MARKS / MAX_TALKS rules. Each line carries its speaker's
+  characterId as a 4th element ([ja, en, motion, cid]).
+
+Each line keeps its English where the reader has one (the reader's order: curated, Riimuda, Idol Story, Hasu-KO), its
+line number for the reader's `?line=` link, and the motion the story gives the speaker on it (a char_motion in the line,
+else the one she's in).
 
 Where in a zone she stands is the campus walk's own (SPOTS, picked on the walkable floor of stage 38: a row in
 docs/data-not-from-the-dump.md); she stands in her most common standing motion at that zone's places (not seated,
@@ -99,8 +108,9 @@ def main():
         for part in series["parts"]:
             parts.append((part["slug"], f"{series['yearText']} {series['monthText']} · {part['label']}"))
 
-    # every member's talks per zone, and her standing motions there
+    # every member's solo talks per zone, pair exchanges across the story, and her standing motions per zone
     talks: dict[tuple[int, str], list[dict]] = defaultdict(list)
+    pair_talks: dict[tuple[int, int], list[dict]] = defaultdict(list)
     lines_in: Counter = Counter()
     idles: dict[tuple[int, str], Counter] = defaultdict(Counter)
     names_ja: dict[int, Counter] = defaultdict(Counter)
@@ -110,28 +120,38 @@ def main():
         if not path.exists():
             continue
         run: dict | None = None
+        # dialogue turns in this part for pair exchanges; None marks a speaker outside cids or a non-dialogue turn
+        dturns: list[tuple[int, str | None, str | None, int, list] | None] = []
         for turn in json.loads(path.read_text(encoding="utf-8"))["turns"]:
+            text = (turn.get("textJp") or "").strip()
+            if turn.get("type") != "dialogue":
+                dturns.append(None)
+                continue
+            if not text:
+                continue
             sb = turn.get("stateBefore") or {}
             sets = [v["id"] for v in (sb.get("props") or {}).values() if v.get("visible") and SET.match(v["id"])]
             place = sets[0] if sets else (sb.get("background") or {}).get("bgId")
             zone = zone_of_place.get(place or "")
             cid = turn.get("characterId")
-            text = (turn.get("textJp") or "").strip()
-            if turn.get("type") != "dialogue" or not text:
-                continue
-            if not zone or cid not in cids:
-                run = None  # someone else speaks (or it's elsewhere): a talk ends
+            if cid not in cids:
+                run = None  # someone else speaks (or a joint speaker): a talk ends
+                dturns.append(None)
                 continue
             name = turn.get("speakerJp")
-            names_ja[cid][name] += 1
             char = (sb.get("characters") or {}).get(name) or {}
             motion = next((e["motionId"] for e in turn.get("intraEvents") or []
                            if e.get("type") == "char_motion" and e.get("character") == name and e.get("motionId")), None)
             standing = char.get("motionId")
-            if standing and not NOT_STANDING.search(motions.get(standing, "")):
-                idles[(cid, zone)][standing] += 1
             tr = turn.get("translations") or {}
             en = next((tr[k]["text"].strip() for k in EN_ORDER if tr.get(k, {}).get("text")), None)
+            dturns.append((cid, place, zone, turn["lineNumber"], [text, en, motion or standing, cid]))
+            if not zone:
+                run = None  # elsewhere: a zone solo talk ends
+                continue
+            names_ja[cid][name] += 1
+            if standing and not NOT_STANDING.search(motions.get(standing, "")):
+                idles[(cid, zone)][standing] += 1
             line = [text, en, motion or standing]
             lines_in[(cid, zone)] += 1
             if not MARKS.sub("", text):
@@ -142,6 +162,38 @@ def main():
             run = {"cid": cid, "zone": zone, "part": pi, "line": turn["lineNumber"], "lines": [line]}
             talks[(cid, zone)].append(run)
 
+        # pair exchanges: player line immediately followed by member reply at the same place, up to MAX_LINES each way
+        consumed: dict[tuple[int, int], set[int]] = defaultdict(set)
+        for i in range(len(dturns) - 1):
+            t0, t1 = dturns[i], dturns[i + 1]
+            if not t0 or not t1:
+                continue
+            p, pl0, z0, ln0, l0 = t0
+            n, pl1, _, _, l1 = t1
+            if p == n or pl0 != pl1 or i in consumed[(p, n)]:
+                continue
+            if not MARKS.sub("", l0[0]) or not MARKS.sub("", l1[0]):
+                continue
+            lines = [l0, l1]
+            j = i + 2
+            while len(lines) < MAX_LINES * 2 and j + 1 < len(dturns):
+                ta, tb = dturns[j], dturns[j + 1]
+                if not ta or not tb:
+                    break
+                a, pla, _, _, la = ta
+                b, plb, _, _, lb = tb
+                if a != p or b != n or pla != pl0 or plb != pl0:
+                    break
+                if not MARKS.sub("", la[0]) or not MARKS.sub("", lb[0]):
+                    break
+                lines.extend([la, lb])
+                j += 2
+            if len(MARKS.sub("", "".join(l[0] for l in lines))) < MIN_CHARS:
+                continue
+            for k in range(i, i + len(lines)):
+                consumed[(p, n)].add(k)
+            pair_talks[(p, n)].append({"zone": z0, "part": pi, "line": ln0, "lines": lines})
+
     # members to zones: the largest counts first, two at most to a zone
     placed: dict[int, str] = {}
     per_zone: Counter = Counter()
@@ -150,8 +202,7 @@ def main():
             continue
         placed[cid] = zone
         per_zone[zone] += 1
-    used_parts: dict[int, int] = {}
-    npcs = []
+    base_npcs = []
     seats: Counter = Counter()
     for cid, name in roster:
         zone = placed.get(cid)
@@ -161,29 +212,63 @@ def main():
         z = next(x for x in ZONES if x["id"] == zone)
         x, y, zz, yaw = z["spots"][seats[zone]]
         seats[zone] += 1
+        idle = (idles[(cid, zone)].most_common(1) or [(DEFAULT_IDLE, 0)])[0][0]
+        base_npcs.append({"cid": cid, "name": name, "ja": names_ja[cid].most_common(1)[0][0], "zone": zone, "at": [x, y, zz], "yaw": yaw, "idle": idle})
+
+    zones_out = [{k: z[k] for k in ("id", "ja", "en")} for z in ZONES]
+    dest = DATA / "campus"
+    dest.mkdir(exist_ok=True)
+
+    # default npcs.json: each member's solo lines at her zone
+    used_parts: dict[int, int] = {}
+    npcs = []
+    for base in base_npcs:
+        cid, zone = base["cid"], base["zone"]
+        z = next(x for x in ZONES if x["id"] == zone)
         mine = [t for t in talks[(cid, zone)] if len(MARKS.sub("", "".join(l[0] for l in t["lines"]))) >= MIN_CHARS]
         mine = sorted(mine, key=lambda t: (term_rank(parts[t["part"]][0]), t["part"], t["line"]))
         out_talks = []
         for t in mine[:MAX_TALKS]:
             p = used_parts.setdefault(t["part"], len(used_parts))
             out_talks.append({"p": p, "l": t["line"], "lines": t["lines"]})
-        idle = (idles[(cid, zone)].most_common(1) or [(DEFAULT_IDLE, 0)])[0][0]
-        npcs.append({"cid": cid, "name": name, "ja": names_ja[cid].most_common(1)[0][0], "zone": zone, "at": [x, y, zz], "yaw": yaw, "idle": idle, "talks": out_talks})
-        print(f"{name}: {z['en']} ({lines_in[(cid, zone)]} lines, {len(out_talks)} talks), standing in {idle} {motions.get(idle, '')}")
+        npcs.append({**base, "talks": out_talks})
+        print(f"{base['name']}: {z['en']} ({lines_in[(cid, zone)]} lines, {len(out_talks)} talks), standing in {base['idle']} {motions.get(base['idle'], '')}")
     part_list = [None] * len(used_parts)
     for pi, i in used_parts.items():
         part_list[i] = list(parts[pi])
-    out = {
-        "live": LIVE,
-        "zones": [{k: z[k] for k in ("id", "ja", "en")} for z in ZONES],
-        "parts": part_list,
-        "npcs": npcs,
-    }
-    dest = DATA / "campus"
-    dest.mkdir(exist_ok=True)
+    out = {"live": LIVE, "zones": zones_out, "parts": part_list, "npcs": npcs}
     path = dest / "npcs.json"
     path.write_text(json.dumps(out, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     print(f"{path.relative_to(ROOT)}: {len(npcs)} members, {sum(len(n['talks']) for n in npcs)} talks, {path.stat().st_size / 1e3:.0f} kB")
+
+    # per-player npcs-<cid>.json: real exchanges between you (pcid) and each member on the campus
+    for pcid, pname in roster:
+        p_used_parts: dict[int, int] = {}
+        p_npcs = []
+        zone_hits = 0
+        for base in base_npcs:
+            ncid, zone = base["cid"], base["zone"]
+            if ncid == pcid:
+                p_npcs.append({**base, "talks": []})
+                continue
+            cand = sorted(
+                pair_talks[(pcid, ncid)],
+                key=lambda t: (0 if t["zone"] == zone else 1, term_rank(parts[t["part"]][0]), t["part"], t["line"]),
+            )
+            picked = cand[:MAX_TALKS]
+            zone_hits += sum(1 for t in picked if t["zone"] == zone)
+            out_talks = []
+            for t in picked:
+                p = p_used_parts.setdefault(t["part"], len(p_used_parts))
+                out_talks.append({"p": p, "l": t["line"], "lines": t["lines"]})
+            p_npcs.append({**base, "talks": out_talks})
+        p_part_list = [None] * len(p_used_parts)
+        for pi, i in p_used_parts.items():
+            p_part_list[i] = list(parts[pi])
+        p_out = {"live": LIVE, "as": pcid, "zones": zones_out, "parts": p_part_list, "npcs": p_npcs}
+        p_path = dest / f"npcs-{pcid}.json"
+        p_path.write_text(json.dumps(p_out, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+        print(f"{p_path.relative_to(ROOT)} ({pname}): {sum(len(n['talks']) for n in p_npcs)} talks ({zone_hits} in-zone), {len(p_part_list)} parts, {p_path.stat().st_size / 1e3:.0f} kB")
 
 
 if __name__ == "__main__":
