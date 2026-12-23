@@ -204,21 +204,26 @@ export function HeroVoiceSubtitles({
 export function VoiceRowBody({
   cues,
   active,
+  expanded,
   cueIdx,
   barRef,
   ja,
   en,
   lang,
   defaultCid,
+  source,
 }: {
   cues: VoiceSubCue[];
   active: boolean;
+  expanded: boolean;
   cueIdx: number;
   barRef: React.RefObject<HTMLDivElement>;
   ja?: string;
   en?: string;
   lang: Lang;
   defaultCid: number | null;
+  /** Per-line English translation attribution (shown conditionally when expanded in EN mode). */
+  source?: { kind: "human"; href: string } | { kind: "ai" };
 }) {
   const liveCue = active && cueIdx >= 0 ? cues[cueIdx] : null;
   const [shownCue, setShownCue] = useState<VoiceSubCue | null>(null);
@@ -235,9 +240,14 @@ export function VoiceRowBody({
     return () => cancelAnimationFrame(raf);
   }, [active, liveCue]);
 
+  if (!active && !expanded) return null;
+
   const rawHex = (shownCue?.c ?? defaultCid) !== null ? MEMBER_COLORS[(shownCue?.c ?? defaultCid) as number] : undefined;
   const tint = rawHex ? atLeast(rawHex, 0.48) : "#ffffff";
   const isMulti = cues.length > 1;
+  // Show the live synced subtitle strip while playing: always when collapsed (so playing lines show live subs
+  // without expanding the whole monologue), and for multi-phrase cues when expanded.
+  const showLiveStrip = active && !!shownCue && (!expanded || isMulti);
 
   return (
     <div className="border-t border-line/60">
@@ -248,9 +258,9 @@ export function VoiceRowBody({
         </div>
       )}
 
-      {/* Live synced subtitle bar right inside the active voice row (especially useful for long multi-phrase cues) */}
-      {active && shownCue && isMulti && (
-        <div className="border-b border-line/40 bg-black/45 px-3 py-2">
+      {/* Live synced subtitle strip inside the active voice row */}
+      {showLiveStrip && shownCue && (
+        <div className={`${expanded ? "border-b border-line/40" : ""} bg-black/45 px-3 py-2`}>
           <div
             className={`transition-opacity duration-150 ease-out motion-reduce:transition-none ${
               shownVisible ? "opacity-100" : "opacity-0"
@@ -276,87 +286,105 @@ export function VoiceRowBody({
         </div>
       )}
 
-      {/* Full transcript (highlights the currently spoken phrase inline while playing) */}
-      <div className="px-3 py-2">
-        {active && isMulti ? (
-          <>
-            {lang === "en" && en && (
-              <p className="text-[13px] leading-relaxed">
-                {cues.map((c, i) => {
-                  const hit = i === cueIdx;
-                  const cHex = c.c !== null ? MEMBER_COLORS[c.c] : undefined;
-                  const cTint = cHex ? atLeast(cHex, 0.48) : undefined;
-                  return (
-                    <span
-                      key={i}
-                      className={`transition-colors duration-200 ${
-                        hit ? "rounded bg-white/10 px-0.5 font-medium" : "text-fg/55"
-                      }`}
-                      style={hit ? { color: cTint } : undefined}
-                    >
-                      {c.en}
-                      {i < cues.length - 1 ? " " : ""}
-                    </span>
-                  );
-                })}
-              </p>
-            )}
-            {ja && (
-              <p
-                lang="ja"
-                className={`font-jp leading-relaxed ${
-                  lang === "en" && en ? "mt-1.5 text-[11px]" : "text-[13px]"
-                }`}
-              >
-                {cues.map((c, i) => {
-                  const hit = i === cueIdx;
-                  const cHex = c.c !== null ? MEMBER_COLORS[c.c] : undefined;
-                  const cTint = cHex ? atLeast(cHex, 0.48) : undefined;
-                  return (
-                    <span
-                      key={i}
-                      className={`transition-colors duration-200 ${
-                        hit
-                          ? lang === "en" && en
-                            ? "text-fg/95 font-medium"
-                            : "rounded bg-white/10 px-0.5 font-medium"
-                          : lang === "en" && en
-                            ? "text-muted/65"
-                            : "text-fg/55"
-                      }`}
-                      style={hit && !(lang === "en" && en) ? { color: cTint } : undefined}
-                    >
-                      {c.ja}
-                    </span>
-                  );
-                })}
-              </p>
-            )}
-          </>
-        ) : (
-          <>
-            {en && (
-              <p
-                className="whitespace-pre-line text-[13px] leading-relaxed transition-colors duration-200"
-                style={active ? { color: tint } : undefined}
-              >
-                {en}
-              </p>
-            )}
-            {ja && (
-              <p
-                lang="ja"
-                className={`whitespace-pre-line font-jp leading-relaxed transition-colors duration-200 ${
-                  en ? "mt-1.5 text-[11px] text-muted" : "text-[13px] text-fg/85"
-                }`}
-                style={active && !en ? { color: tint } : undefined}
-              >
-                {ja}
-              </p>
-            )}
-          </>
-        )}
-      </div>
+      {/* Full transcript when expanded (highlights the currently spoken phrase inline while playing) */}
+      {expanded && (
+        <div className="px-3 py-2">
+          {active && isMulti ? (
+            <>
+              {lang === "en" && en && (
+                <p className="text-[13px] leading-relaxed">
+                  {cues.map((c, i) => {
+                    const hit = i === cueIdx;
+                    const cHex = c.c !== null ? MEMBER_COLORS[c.c] : undefined;
+                    const cTint = cHex ? atLeast(cHex, 0.48) : undefined;
+                    return (
+                      <span
+                        key={i}
+                        className={`transition-colors duration-200 ${
+                          hit ? "rounded bg-white/10 px-0.5 font-medium" : "text-fg/55"
+                        }`}
+                        style={hit ? { color: cTint } : undefined}
+                      >
+                        {c.en}
+                        {i < cues.length - 1 ? " " : ""}
+                      </span>
+                    );
+                  })}
+                </p>
+              )}
+              {ja && (
+                <p
+                  lang="ja"
+                  className={`font-jp leading-relaxed ${
+                    lang === "en" && en ? "mt-1.5 text-[11px]" : "text-[13px]"
+                  }`}
+                >
+                  {cues.map((c, i) => {
+                    const hit = i === cueIdx;
+                    const cHex = c.c !== null ? MEMBER_COLORS[c.c] : undefined;
+                    const cTint = cHex ? atLeast(cHex, 0.48) : undefined;
+                    return (
+                      <span
+                        key={i}
+                        className={`transition-colors duration-200 ${
+                          hit
+                            ? lang === "en" && en
+                              ? "text-fg/95 font-medium"
+                              : "rounded bg-white/10 px-0.5 font-medium"
+                            : lang === "en" && en
+                              ? "text-muted/65"
+                              : "text-fg/55"
+                        }`}
+                        style={hit && !(lang === "en" && en) ? { color: cTint } : undefined}
+                      >
+                        {c.ja}
+                      </span>
+                    );
+                  })}
+                </p>
+              )}
+            </>
+          ) : (
+            <>
+              {en && (
+                <p
+                  className="whitespace-pre-line text-[13px] leading-relaxed transition-colors duration-200"
+                  style={active ? { color: tint } : undefined}
+                >
+                  {en}
+                </p>
+              )}
+              {ja && (
+                <p
+                  lang="ja"
+                  className={`whitespace-pre-line font-jp leading-relaxed transition-colors duration-200 ${
+                    en ? "mt-1.5 text-[11px] text-muted" : "text-[13px] text-fg/85"
+                  }`}
+                  style={active && !en ? { color: tint } : undefined}
+                >
+                  {ja}
+                </p>
+              )}
+            </>
+          )}
+          {lang === "en" && source && (
+            <div className="mt-1.5 text-[10px] text-muted">
+              {source.kind === "human" ? (
+                <a
+                  href={source.href}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="text-action underline underline-offset-2"
+                >
+                  LLLL Voices
+                </a>
+              ) : (
+                "AI translation"
+              )}
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }
