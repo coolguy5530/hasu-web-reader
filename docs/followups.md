@@ -23,8 +23,8 @@ Other sessions have these. Check before starting something that overlaps.
 - **MRS With×MEETS against their archive videos, the rest of what's off** (2026-12-23, all 61 compared, two moments each;
   grids and REPORT.md in `~/.cache/hasu-web-reader/wm-step2/`; the user: none expected, tackle them): room dressing
   missing (#444); costume, hair and cloth glitches (#446); member spacing, a black hall floor, shadows (#447); the
-  club-room props #171/#175. Props that never moved (#443), blank boards (#394) and hidden items worn (#445) were the MRS
-  export ignoring the init lists, fixed 2026-12-23.
+  club-room props still out #175. Props that never moved (#443), blank boards (#394) and hidden items worn (#445) were the MRS
+  export ignoring the init lists, fixed 2026-12-23; the club-room ids mapped the same day (#171).
 - **Cry eyes** (#324) (2026-12-20, found checking #125): the game turns a member's cry eyes on from the stream
   (`ExpressionReceiver.cryEyeDataProp`, ALST RPC 2; `docs/alst-live-stream.md`): the highlight shader's `_CryTexture`
   and `_Cry_*` jitter (`docs/story-reader.md`, "Tears"). The viewer doesn't read RPC 2; check first whether any
@@ -431,21 +431,15 @@ Other sessions have these. Check before starting something that overlaps.
   (`calendar.html`, docs/ui.md "Calendar") starts with a month view, as the user chose; the week and 期 views, the
   story's chapters, events and campaigns, and the home menu's launcher picture for the selected day are put off.
   Which of them and how is the user's call.
-- **The 2023 club-room props, by eye?** (#171) (from #153, 2026-12-17): wm-20231102 to wm-20240330 spawn prop ids from an
-  older numbering that no dump has (112–129; 16/21 seem to be the desk), so the viewer leaves out what the venue
-  doesn't list, as the game does, and those rooms lack the whiteboard, the desk, the wall photo and the birthday and
-  Halloween decorations the archive video shows, and id 16 still draws a pipe chair the video doesn't (docs/live-viewer.md,
-  Room props). Drawing them would mean mapping old ids onto today's prefabs by eye (120 → 003 whiteboard, 16/21 → 007 lectern, 112/113 → 077, 114/115 → 078/079),
-  at the prefabs' final poses: an exception to "built only from the game's data" **(ask)**. Since the MRS export reads
-  the init lists (2026-12-23) the recordings say more: old 10 sits 2.06 m up the back wall with a picture (the wall
-  TV; it shows today's laptop floating there), 16 on the floor at (1.0, 0, 1.64) and 21 on it at 0.885 m with a picture
-  in wm-20231130 (the desk and laptop), 120 shows six named drawings (the whiteboard). Those six streams' new props.json
-  and their two TV pictures are held back until this is decided.
-- **Find the 2023 club-room props** (#175) (2026-12-17): the game's own data for those old ids, before falling back
-  to #171. Ruled out: the final liveprops (1–106), the iOS dump and R2606002 iOS catalog (`3d_prop_` up to 106), the
-  MEGA folder's other files, the 5.1.0 code (no remap) and the recordings (the id only). Leads: the Android catalog
-  and bundle dump (`data-inspect/android-dl/`, never indexed), the 4.12.0/5.0.1 apps in MEGA `Apps/`, a 2023–early
-  2024 catalog or masterdata from the community (never the `llll-card` bucket), and the story's club-room sets.
+- **The 2023 club-room props left out** (#175) (2026-12-17; narrowed 2026-12-23 when #171 mapped 10, 16, 21, 115, 118
+  and 120 onto final prefabs by their recorded poses): 114, wm-20231102's Halloween balloons (079, but where they stood
+  isn't recorded and 079's own pose is wrong for them), 112/113, wm-20231116's red floor balloons and bunting for
+  Tsuzuri's birthday (077 has their textures but adds the later HAPPY BIRTHDAY letters and keeps the balloons at the
+  back), 129 (wm-20240302, -0330; not identified) and 27. The game's own data for those ids would settle them. Ruled
+  out: the final liveprops (1–106), the iOS dump and R2606002 iOS catalog (`3d_prop_` up to 106), the MEGA folder's
+  other files, the 5.1.0 code (no remap). Leads: the Android catalog and bundle dump (`data-inspect/android-dl/`, never
+  indexed), the 4.12.0/5.0.1 apps in MEGA `Apps/`, a 2023–early 2024 catalog or masterdata from the community (never
+  the `llll-card` bucket).
 - **Card page: full screen for the get movie** (#412) (2026-12-22, the user): the card page's full-screen button shows
   only on Art (`media === "art"` in `src/gacha/CardPage.tsx`). The get movie (intro, loop, its BGM and get voice) needs
   one too, and likely the home and training movies; on phones the video's own full screen, so a portrait movie fills it.

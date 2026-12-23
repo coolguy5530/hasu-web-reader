@@ -496,13 +496,22 @@ streams too (below).
     club-room ones whose details have no venue (wm-20231102, -1116, -1130, -1231, wm-20240302, -0330). They spawn
     112–115, 118, 120 and 129, which the final masterdata's liveprops (ids 1–106), the iOS dump and the R2606002
     catalogs (`3d_prop_` up to 106) don't have, and 21/27, which stage 03 doesn't list. The ids come from an older
-    numbering: against the archive video, 120 is the whiteboard (in all six), 118 the framed photo on the wall,
-    112/113 Tsuzuri's birthday decorations (wm-20231116), 114/115 the Halloween garland and balloons (wm-20231102),
-    and 16/21 together look like the grey desk under the laptop (10, the one id that still matches). With their
-    venue matched by eye, stage 03's list stands in for the venue's (the game had no venue record to check), so the
-    viewer leaves those out and draws 10 and 16 (a pipe chair now, not in the broadcast). Mapping the old ids onto today's
-    prefabs (003 whiteboard, 007 lectern, 077 Tsuzuri's birthday, 078/079 Halloween) would be by eye and needs the
-    user's go-ahead (docs/followups.md).
+    numbering. Since the exporter reads the init lists (2026-12-23) each recorded Move is exactly a final prefab's own
+    pose (Unity world): 10 at (1.17, 2.06, -1.25) is 005, the wall monitor (it shows a photo); 16 at (1.0, 0, 1.64) is
+    007, the desk; 21 at (1.07, 0.885, 1.52), rotation too, is 010, the laptop on it; 120 at (0, 0, -0.9) is the
+    whiteboard (003 and 004 share that pose; 004, the one every later stream draws its pictures on, has the star sticker
+    the broadcast shows); 118 sits within 0.1 m of 006, Hyakumansan on the left shelf. 114/115 are wm-20231102's Halloween
+    balloons and garland, 079 (`Sc_pp096_Halloween_bloom`) and 078 (`Sc_pp097_Halloween_flag`): the garland is still up
+    at 1892 s, so 114, taken away at 1586 s, is the balloons. 114 has no recorded Move, and 079 at its own pose stands
+    among the members' feet where the broadcast has the balloons at the front of the room, so only the garland is
+    drawn. With the user's go-ahead (2026-12-23, #171;
+    docs/data-not-from-the-dump.md) `mrs_export.py` writes those final ids (`OLD_CLUB_ROOM_PROPS`; the old id is kept
+    as `was`) for a recording that spawns any id above 106, and the venue check then passes them. Still out: 114, 112/113,
+    wm-20231116's red balloons on the floor in front and the red bunting for Tsuzuri's birthday (077,
+    `Sc_pp136_Tsu_birthday`, has both textures, `Sc_pp094_Tsu_bloom` for the balloons, but adds the later HAPPY BIRTHDAY
+    letter balloons and keeps the balloons at the back wall, while 112's Move puts them 3 m forward), 129 (in the two
+    2024-03 streams; not identified) and 27. wm-20231102's board picture isn't rebuilt: that stream never cuts to a
+    fixed camera (VirtualCamera only).
 - **Cameras** (`camera.json`, the viewer's "On air" view, key 6; `src/live/broadcastCamera.ts`):
   `Prefabs/Camera/FixedCamera` InitData is a MemoryPack `CreatedFixedCameraInitialParam` after a 20-byte
   SyncProperty header (name, position, euler, viewSize = vertical fov, bool, Index; `index.json` `cameras`).
@@ -551,7 +560,7 @@ streams too (below).
   video never shows that part, and the median keeps a faint ghost of them (wm-20250129, wm-20250220, wm-20250403,
   wm-20250423; 2026-12-22): Telea inpainting of every pixel the member boxes (0.8 × 1.8 m) cover in all frames was
   tried and dropped, since the boxes are generous (55–100% of those boards) and it wiped pictures that read fine. The
-  board pictures of the 2023 club-room streams' whiteboard (old prop id 120) aren't rebuilt: no model to project.
+  2023 club-room streams' pictures are on the mapped whiteboard (004) and wall monitor (005), Room props above.
   The viewer shows both ("The stream's still images").
   A stream with nobody in 3D (`audioOnly`: 13 streams) shows its covers in place of the stage; a stream with
   members shows them only in the On air view, as the broadcast replaced the 3D view with them there (stand-by

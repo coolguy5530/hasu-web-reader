@@ -69,7 +69,7 @@ MEGA = DATA / ".inspect-tmp" / "tools" / "mega"
 MEGA_LINK = "https://mega.nz/folder/KSQ2GAjA#DKzVPQBYgMRo1NuvKyMW8A"  # the community dump (Assets/, archive/hls/)
 # rooms the archive details leave out (live_location_id 0): matched by eye against the archive video, 2026-12-14/15, an
 # exception the user approved (CLAUDE.md, "What this is for"). Seven are the club room (部室), some with seasonal
-# decorations (birthday, Halloween: props 112-129, gone from the final game data, so they aren't drawn); 2024-04-27's
+# decorations from an older prop numbering (mrs_export.py OLD_CLUB_ROOM_PROPS maps what it can); 2024-04-27's
 # interview is in Ginko's room (吟子自室)
 STAGE_BY_EYE = {**{name: "3d_stage_03" for name in ("wm-20231102", "wm-20231116", "wm-20231130", "wm-20231231",
                                                      "wm-20240302", "wm-20240330", "wm-20240502")},
