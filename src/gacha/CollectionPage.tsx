@@ -7,7 +7,7 @@ import { Popup, RadioRow } from "../components/GamePopup";
 import { MEMBER_ORDER, loadGachaIndex, type GachaIndex } from "./catalog";
 import { NAMES_EN } from "./listState";
 import { CardCorner } from "./CardCorner";
-import { frameOf, loadCards, RARITY_ORDER, thumb, type CardEntry, type CardsFile } from "./cards";
+import { cardTitle, frameOf, loadCards, RARITY_ORDER, thumb, type CardEntry, type CardsFile } from "./cards";
 import { CardHoverLayer, cardHover, hideCardHover } from "./CardViewer";
 import { CardPage } from "./CardPage";
 import { CardFilterRows } from "./CardFilterRows";
@@ -169,8 +169,8 @@ export default function CollectionPage({ embedded }: {
   }, [embedded]);
   useEffect(() => {
     if (embedded) return;
-    document.title = `${st.card && cards?.cards[st.card] ? `${cards.cards[st.card].name} · ` : ""}${t.title} — Hasunosora Archive`;
-  }, [st.card, cards, t.title, embedded]);
+    document.title = `${st.card && cards?.cards[st.card] ? `${cardTitle(cards.cards[st.card], lang)} · ` : ""}${t.title} — Hasunosora Archive`;
+  }, [st.card, cards, lang, t.title, embedded]);
   useLayoutEffect(() => {
     if (!st.card && gridRef.current) gridRef.current.scrollTop = listScroll;
   }, [st.card, listScroll, cards]);
@@ -493,7 +493,7 @@ export default function CollectionPage({ embedded }: {
                         {...cardHover(k)}
                         className={`group relative block w-full overflow-hidden rounded-md shadow-sm ${FOCUS}`}
                         style={{ height: cellH }}
-                        title={`${c.r} ${c.name}`}
+                        title={`${c.r} ${cardTitle(c, lang)}`}
                       >
                         {/* CardView: the art you have (before training: the simulator doesn't train), its frame and corner */}
                         <img src={assetUrl(thumb(k))} alt="" loading="lazy" decoding="async" className="absolute inset-0 h-full w-full object-cover" />

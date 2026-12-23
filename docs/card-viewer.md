@@ -61,15 +61,34 @@ Not in the dump, so left out: a release date (`cardseries.StartTime` is the plac
 551 series; the page says when the card was first in a gacha instead), and how the 26 DR cards were given out (the
 page says the data doesn't have it).
 
-**English skill text** (the user's pick, 2026-12-19): kachagain's card list (`kachagain.com/linklike/cards.php`,
-367 cards, School Idol Stage skills only), credited and linked under the skills. `scripts/import_kachagain_skills.py`
-saves their entries as they are (`data_cache/kachagain_skills_en.json`); the catalog build (`card_details.py`)
-matches each of their skills by kind and icon file (their `icon_skill_<id>` is the game's `SkillIcon`) and keeps it
-only where it describes the game's 5.1.0 effect: as many "a..b" ranges as numbers that change with the level, each
-within rounding (max(0.5, 10 %)) of the game's Lv.1 and Lv.14 values. 1,634 of 1,756 match; the rest (effects the game
-changed after kachagain wrote them up, e.g. Sayaka's Dream Believers スキル, which became グルーヴィブーステッドアトラクト)
-show the game's Japanese. The page fills each range with the game's own number at the chosen level. Their English card
-names come along (shown under the Japanese name in English). Rhythm-game skills stay Japanese.
+**English card text** (updated 2026-12-22): 100% coverage across all 549 cards for card titles, School Idol Stage skills
+(2,624/2,624), Rhythm Game skills (3,284/3,284), and select tickets (1,947/1,947), credited and linked under the skills:
+- **Card titles** (`data_cache/card_titles_en.json`, `scripts/import_card_titles.py`): 207 unique titles from kachagain
+  (131), official English song titles (`data_cache/hasu_song_titles.json`, 47), Idol Story (`idol.st/LinkLike/cards/`, 26),
+  and 3 curated fills (`105/Setsuna & Ceranyan`, `B.G.P. Photographer`, `Hasunosora School Idol Club 103rd generation
+  student`). Shown across `cards.html`, `card/<series>.html` (with the Japanese title muted underneath), the hover
+  preview / popup (`CardViewer`), and `collection.html`, and indexed in the list search (`cards.json` `en` / `sne`).
+- **Skills & select tickets**: `kachagain` (`data_cache/kachagain_skills_en.json`, `scripts/import_kachagain_skills.py`,
+  1,634 matched 5.1.0 SIS skills) is used first where `template()` confirms the numbers match 5.1.0; the remaining SIS
+  skills, all Rhythm Game skills (`centerskills`, `rhythmgameskills`, `centerattributes`), and 52/53 select tickets come
+  from `idol-bbq-utils/linkura-master-translation` (`data_cache/linkura_skills_en.json`, `scripts/import_linkura_skills.py`,
+  extracted into `{0}`, `{1}`, … templates so every number comes from 5.1.0 masterdata and `cards/*.json` stays compact);
+  the final EOS cards not in either source (64 names, 142 templates, 1 ticket) are filled in `data_cache/card_skills_en_extra.json`.
+  The page fills each `{n}` placeholder with the game's own number at the chosen level.
+
+**Card voice transcriptions** (added 2026-12-22): Japanese transcriptions for all 4,216 voice lines across all 538 voiced
+cards (`data_cache/card_voices_ja.json`, `scripts/import_card_voices.py`), stored in each card's `voiceText` map and
+displayed under each playable voice line on the card page (credited and linked below the voices):
+- **Irodori** (`irodori-drop.com/others/lovelive/hasunosora/linklikecard-portal/`): 549/549 cards matched, 4,212/4,216
+  cues (`入手時`, `特訓1回目`/`特訓2回目`/`特訓時`, `ライブ開始時`, `スキル発動時`, `スペシャルアピール`,
+  `スキル発動時(クロスボイス)`). On DR cards (no gacha cues), `入手時` maps to `training_0001` and `特訓時` to
+  `message_0001`; on BR/LR/single-training cards, `特訓時` maps to `message_0001`.
+- **Link! Like! Love Live! Wiki*** (`wikiwiki.jp/llll_wiki/`): fills the 2 `training_0001` cues missing on Irodori
+  (`1021502`, `1031502`).
+- **Audio boundary alignment**: Irodori writes `gacha_0001` + `gacha_0002` together under `入手時` and multi-line cross
+  voices under `クロスボイス`; `whisper-large-v3-mlx` was run over the short `gacha_0001` and `spappeal_0101` clips solely
+  to locate the exact split boundary inside the human-written text (keeping 100% of the human transcription), and to
+  transcribe the 2 unused duet cues on `1021506` (`spappeal_0101` / `spduet_0101`).
 
 ## The page
 
@@ -89,7 +108,7 @@ names come along (shown under the Japanese name in English). Rhythm-game skills 
   the highest value any card has).
 - スキル: スクールアイドルステージ / リズムゲーム (the game's `StatusViewSwitch`), a skill-level slider, each skill's
   icon, name, AP and text with the game's numbers highlighted.
-- ボイス: each line with its length; one plays at a time.
+- ボイス: each line with its length and Japanese transcription; one plays at a time.
 - 入手: first in a gacha, GP PRIZE, the banners that featured it and had it in their pool (links into the gacha),
   select tickets (three, then the rest on a tap).
 - The member's other cards, then prev / next.

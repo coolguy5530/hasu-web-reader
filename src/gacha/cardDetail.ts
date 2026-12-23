@@ -42,15 +42,17 @@ export interface CardDetail {
   /** voice cues in the card's bank, with stylevoices' name where it has one, and 1 where the file is the gacha's */
   voices?: [string, string | null, 1?][];
   voiceLen?: Record<string, number>;
+  /** Japanese voice line transcriptions keyed by cue (irodori-drop.com / wikiwiki.jp/llll_wiki) */
+  voiceText?: Record<string, string>;
   /** has a training movie (picture_ur_training) */
   training?: 1;
   movies?: string[];
   gp?: { cost: number; from: string }[];
-  tickets?: { name: string; from: string; to?: string }[];
+  tickets?: { name: string; en?: string; from: string; to?: string }[];
   firstGacha?: string;
-  /** kachagain's English (scripts/import_kachagain_skills.py): the card's name and templates for the skills whose
-   * text matches the game's 5.1.0 text ({n} = the game's n-th number at the chosen level) */
-  en?: { name: string; skills: Record<string, { n: string; t: string }> };
+  /** English card title and skill templates ({n} = the game's n-th number at the chosen level) for both game modes.
+   * `src` lists the translation sources used on this card's skills: "k" kachagain, "l" linkura-master-translation, "e" site fill. */
+  en?: { name: string; skills: Record<string, { n: string; t: string }>; src?: string[] };
 }
 
 const cache = new Map<number, Promise<CardDetail>>();
