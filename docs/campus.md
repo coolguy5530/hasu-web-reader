@@ -1,6 +1,8 @@
 # The campus walk (`campus.html`, `src/campus/`)
 
-Milestones and their status: `docs/campus-roadmap.md`.
+Its plans and milestones (`docs/campus-roadmap.md`), the members' data and its generator, the campus issues and the Unity
+version are in [coolguy5530/hasu-campus](https://github.com/coolguy5530/hasu-campus) (moved there 2026-12-22); this doc
+is the browser version's.
 
 A small RPG on the game's own campus (2026-12-22, the user's idea after seeing the unofficial 蓮を散歩,
 hasunosora-campus.com): walk a member round the school at night, meet the other members, and read what the story has
@@ -53,7 +55,7 @@ stays dark where the crowd stood (left out: crowds are off on phones, and walkin
   rig with the auto blink, cloth). Everyone wears her winter uniform with loafers (`3d_costume_1006…`, series 1006; Kozue
   and Sayaka hairstyle 02, the only ones with loafers).
 
-## Members you meet (`scripts/make_campus_npcs.py` → `public/data/campus/npcs.json`, `npcs-<cid>.json`)
+## Members you meet (hasu-campus's `tools/make_campus_npcs.py` → `public/data/campus/npcs.json`, `npcs-<cid>.json`, copied here with `--site`)
 
 The eight who performed The Buds (its `index.json` members), less whoever you play. Each part of the campus the story
 also goes to is a zone, with the story places whose background notes or 3D sets name it:
@@ -91,7 +93,7 @@ the walk draws the same venue with less of the show (no crowd, moving lights or 
 (2026-12-22): the minimap (132 px), Home, the joystick's corner, the Talk button and the message window (18.4 px Klee
 One, 44 px buttons) all on screen.
 
-## Driving (scoped 2026-12-22, not started: #411)
+## Driving (scoped 2026-12-22, not started: hasu-campus#8)
 
 Asked for "like GTA". No drivable vehicle is in the dump: the story's buses and shinkansen are views out of their
 windows (`ppadv028_buswindow` and its dusk/snow versions, `ppadv366_shinkansenwindow`), the one vehicle model is
@@ -106,4 +108,4 @@ one of the story's seated motions (着座), and on phones the joystick to steer 
 
 The motion on each line (in the data, not played), story expressions (the story's `EmotionData` keys don't map onto the
 live face rig), the crowd, NPCs walking (phase 3), performances on the campus (phase 4), driving: `docs/followups.md`
-(#406–#411).
+(hasu-campus #3–#8).

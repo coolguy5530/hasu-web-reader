@@ -333,28 +333,9 @@ Other sessions have these. Check before starting something that overlaps.
 
 ## Campus walk (`campus.html`, beta; `docs/campus.md`)
 
-Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk").
-
-- **Play as anyone; talks become real exchanges with who you are** (#413) (2026-12-22, M2).
-- **Members' rooms, and the wardrobe opens the costume changer** (#414) (2026-12-22, M3). Wardrobe spots **(ask)**.
-- **Story chapters as quests with waypoints, chapter 1 first** (#415) (2026-12-22, M8, scoped).
-- **Minigames from the story: tea, fishing, carrying boxes, rafting** (#416) (2026-12-22, M10). Each game's rules **(ask)**.
-- **Scenes in place with the story's own cameras, no jump to the reader** (#420) (2026-12-22, M13).
-- **Unity's message window: the game's line spacing and outline** (#449) (2026-12-22): UI Toolkit can't set line height and
-  draws the outline half inside the letters; accepted for now (the user), TextMeshPro would match the game.
-- **A Unity version, after browser v1** (#419) (2026-12-22, M12; the browser stays the shared-link version).
-- **The rhythm game on a stage, the live behind the notes** (#417) (2026-12-22, M11, flagship): decode the charts first.
-- **Members make the story's motion on each line, and its expression** (#406) (2026-12-22): the motions are in
-  `npcs.json`, not played; the story's EmotionData expressions aren't mapped onto the live face rig.
-- **More places, a term picker, time of day** (#407) (2026-12-22, phase 2): doors into the story's own sets, the
-  With×MEETS rooms, 102nd–105th rosters, day/evening/night/snow set versions. Door table **(ask)**.
-- **A living campus** (#408) (2026-12-22, phase 3): members walking between spots on a navmesh on a day's schedule, two
-  who meet playing a story exchange. Schedule **(ask)**.
-- **Performances on the campus** (#409) (2026-12-22, phase 4): The Buds in place on stage 38, With×MEETS streams in
-  their rooms; other recordings on campus spots **(ask)** per case.
-- **The Buds' crowd on the gate road** (#410) (2026-12-22): dark where the crowd stood; draw it or keep you out
-  **(ask)**.
-- **Driving** (#411) (2026-12-22, scoped only, off the milestones: not a priority): no drivable vehicle in the dump; a model from outside the game **(ask)**.
+Its follow-ups and milestones moved to [coolguy5530/hasu-campus](https://github.com/coolguy5530/hasu-campus) on 2026-12-22
+(its `docs/campus-roadmap.md` and issues; this repo's 406–420 and 449 are its #3–#16). A bug in the site's own viewers
+found there stays here (e.g. #422, #428).
 
 ## Story reader (`index.html`)
 

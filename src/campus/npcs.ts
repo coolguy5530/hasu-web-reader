@@ -2,7 +2,7 @@ import { assetUrl } from "../remoteAssets";
 
 /**
  * The members met on the campus and what they say (public/data/campus/npcs.json and npcs-<cid>.json,
- * scripts/make_campus_npcs.py): The Buds' eight performers, each in the part of the campus the story has her speak in
+ * made by coolguy5530/hasu-campus's tools/make_campus_npcs.py and copied here): The Buds' eight performers, each in the part of the campus the story has her speak in
  * most. When you play one of the eight, npcs-<cid>.json gives real exchanges between you and her from the story;
  * anyone else falls back to npcs.json (her own lines from her zone).
  */
