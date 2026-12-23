@@ -96,7 +96,7 @@ namespace HasuCampus
             animator = GetComponentsInChildren<Animator>(true).FirstOrDefault(a => a.avatar != null && a.avatar.isHuman);
             if (animator == null) throw new System.InvalidOperationException($"{name}: no humanoid Animator");
             Costume = costume;
-            Cid = int.Parse(costume.Substring("3d_costume_".Length + 4, 4)); // wardrobe.ts characterOf
+            Cid = CampusBootstrap.CharacterOf(costume);
             // at rest, before any motion moves her (the browser records the helpers' rest here; the game's is the prefab's)
             subBones = SubBones.Create(gameObject);
             faceBones = FaceBones.Create(gameObject, animator);

@@ -75,7 +75,7 @@ public class CampusFaceTest
         Assert.IsNotNull(p.SubBones, "no helper bones on her");
         Assert.IsNotNull(p.Face, "no face on her");
 
-        // the blink's times (blinkAt in face.ts gives the same)
+        // the blink's times (face.ts blinkAt's once its hash is unsigned, #427)
         foreach (int seed in new[] { 1031, 1032 })
         {
             var starts = Enumerable.Range(0, 20000).Select(i => i / 1000.0)
@@ -154,6 +154,7 @@ public class CampusFaceTest
     public IEnumerator TearDown()
     {
         Time.timeScale = 1;
+        Time.captureFramerate = 0;
         var boot = Object.FindObjectOfType<CampusBootstrap>();
         if (boot != null)
         {

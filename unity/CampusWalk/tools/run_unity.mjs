@@ -3,7 +3,7 @@
 // one heavy job at a time across every session and agent; Unity counts, as Chrome does). Arguments go to Unity as they
 // are; -projectPath defaults to this project. Exits with Unity's code.
 //   node unity/CampusWalk/tools/run_unity.mjs -runTests -testPlatform PlayMode -testFilter CampusWalkTest \
-//     -testResults unity/CampusWalk/out/results.xml -logFile unity/CampusWalk/out/unity.log
+//     -testResults out/results.xml -logFile unity/CampusWalk/out/unity.log   (-testResults is relative to the project)
 // A Unity project opens in one process at a time: an agent on its own worktree runs its own copy.
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";

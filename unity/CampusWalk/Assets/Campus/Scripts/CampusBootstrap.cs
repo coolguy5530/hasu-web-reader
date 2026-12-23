@@ -93,7 +93,7 @@ namespace HasuCampus
             var file = Path.Combine(Application.dataPath, "..", "..", "..", "public", "data", "campus", "npcs.json");
             if (!File.Exists(file)) { Debug.LogWarning($"[campus] no {file}"); yield break; }
             var data = JObject.Parse(File.ReadAllText(file));
-            int me = int.Parse(playerCostume.Substring("3d_costume_1006".Length, 4));
+            int me = CharacterOf(playerCostume);
             foreach (var n in data["npcs"])
             {
                 int cid = (int)n["cid"];
@@ -122,6 +122,10 @@ namespace HasuCampus
             var prefab = b == null ? null : b.GetAllAssetNames().Select(n => b.LoadAsset<GameObject>(n)).FirstOrDefault(g => g != null);
             done(prefab == null ? null : Instantiate(prefab));
         }
+
+        /// <summary>The character of a costume, 3d_costume_&lt;series&gt;&lt;cid&gt;&lt;nn&gt; (wardrobe.ts characterOf), or 0 for another name.</summary>
+        public static int CharacterOf(string costume) =>
+            costume.Length >= "3d_costume_".Length + 8 && int.TryParse(costume.Substring("3d_costume_".Length + 4, 4), out var cid) ? cid : 0;
 
         /// <summary>The campus costume of a member: series 1006 (src/campus/npcs.ts campusCostume).</summary>
         public static string CostumeOf(int cid) => $"3d_costume_1006{cid}{(cid == 1021 || cid == 1032 ? "02" : "01")}";

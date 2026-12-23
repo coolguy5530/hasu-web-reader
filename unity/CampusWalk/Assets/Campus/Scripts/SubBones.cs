@@ -76,8 +76,8 @@ namespace HasuCampus
             {
                 if (def?.Inputs == null || def.Outputs == null || def.Inputs.Length == 0 || def.Outputs.Length == 0) continue;
                 if (!all.TryGetValue(prefix + Bare(def.Inputs[0]), out var input)) continue;
-                var outputs = def.Outputs.Select(o => all.TryGetValue(prefix + Bare(o), out var t) ? t : null).Where(t => t != null).ToArray();
-                if (outputs.Length == 0) continue;
+                var outputs = def.Outputs.Select(o => all.TryGetValue(prefix + Bare(o), out var t) ? t : null).ToArray();
+                if (outputs.Any(t => t == null)) continue; // (every rule has one output, on every costume so far)
                 var b = new Bone
                 {
                     category = def.Category, input = input, outputs = outputs, magnification = def.Magnification,

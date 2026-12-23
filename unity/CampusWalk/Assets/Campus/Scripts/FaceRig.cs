@@ -32,6 +32,8 @@ namespace HasuCampus
         class Pose
         {
             public Dictionary<string, float> open, blink;
+            /// <summary>Every shape it sets, open or blinking.</summary>
+            public string[] shapes;
         }
 
         class MouthKey
@@ -56,13 +58,15 @@ namespace HasuCampus
         readonly Dictionary<int, (string key, bool blink)> slots = new Dictionary<int, (string key, bool blink)>();
         readonly Dictionary<string, int> slotOfKey = new Dictionary<string, int>();
         readonly Dictionary<string, float> faceAcc = new Dictionary<string, float>(), mouthAcc = new Dictionary<string, float>();
+        /// <summary>What the last Apply drew (it's skipped when nothing changed: the face holds between blinks).</summary>
+        (int next, int last, float w, float blink, float m0, float m1, float m2, float m3, float m4, float m5)? drawn;
 
         public string Character { get; private set; }
         /// <summary>How many of the shapes the face data names were found on the meshes, of how many.</summary>
         public int Found { get; private set; }
         public int Named { get; private set; }
 
-        /// <summary>The costume's face JSON from the local store, or null (logged) without one.</summary>
+        /// <summary>The costume's face JSON from the local store, or null (logged) without one or if it can't be read.</summary>
         public static FaceRig Load(string costume, GameObject model)
         {
             var file = Path.Combine(AssetStore.Root, "live", "face", costume + "_face.json");
@@ -71,7 +75,15 @@ namespace HasuCampus
                 Debug.LogWarning($"[campus] {costume}: no face data at {file}");
                 return null;
             }
-            return new FaceRig(JObject.Parse(File.ReadAllText(file)), model);
+            try
+            {
+                return new FaceRig(JObject.Parse(File.ReadAllText(file)), model);
+            }
+            catch (Exception e)
+            {
+                Debug.LogWarning($"[campus] {costume}: face data {file} unreadable ({e.Message}); no face");
+                return null;
+            }
         }
 
         static Dictionary<string, float> Weights(JToken o) =>
@@ -81,7 +93,11 @@ namespace HasuCampus
         {
             Character = (string)json["character"];
             foreach (var p in ((JObject)json["face"]).Properties())
-                face[p.Name] = new Pose { open = Weights(p.Value["open"]) ?? new Dictionary<string, float>(), blink = Weights(p.Value["blink"]) };
+            {
+                var pose = new Pose { open = Weights(p.Value["open"]) ?? new Dictionary<string, float>(), blink = Weights(p.Value["blink"]) };
+                pose.shapes = pose.open.Keys.Concat(pose.blink?.Keys ?? Enumerable.Empty<string>()).Distinct().ToArray();
+                face[p.Name] = pose;
+            }
             foreach (var p in ((JObject)json["mouth"]).Properties())
                 mouth[p.Name] = new MouthKey
                 {
@@ -102,7 +118,7 @@ namespace HasuCampus
             }
             foreach (var k in mouth.Values) foreach (var c in k.clips) foreach (var s in c.Keys) mouthShapes.Add(s);
             var used = new HashSet<string>(mouthShapes);
-            foreach (var f in face.Values) foreach (var s in f.open.Keys.Concat(f.blink?.Keys ?? Enumerable.Empty<string>())) used.Add(s);
+            foreach (var f in face.Values) foreach (var s in f.shapes) used.Add(s);
             foreach (var s in used) if (targets.TryGetValue(s, out var list)) touched.AddRange(list);
             Named = used.Count;
             Found = used.Count(targets.ContainsKey);
@@ -135,38 +151,14 @@ namespace HasuCampus
         /// </summary>
         public void Apply(int next, int last, float w, float[] mouthWeights, float blink)
         {
-            var parts = new List<(string key, float w)> { (Slot(next).key, w) };
-            if (w < 1) parts.Add((Slot(last).key, 1 - w));
             float b = Slot(w >= 0.5f ? next : last).blink ? blink : 0;
+            var now = (next, last, w, b, mouthWeights[0], mouthWeights[1], mouthWeights[2], mouthWeights[3], mouthWeights[4], mouthWeights[5]);
+            if (drawn == now) return;
+            drawn = now;
             faceAcc.Clear();
             mouthAcc.Clear();
-            foreach (var (key, kw) in parts)
-            {
-                if (kw <= 0) continue;
-                if (face.TryGetValue(key, out var f))
-                {
-                    foreach (var s in f.open.Keys.Concat(f.blink?.Keys ?? Enumerable.Empty<string>()).Distinct())
-                    {
-                        f.open.TryGetValue(s, out var open);
-                        float v = open;
-                        if (f.blink != null)
-                        {
-                            f.blink.TryGetValue(s, out var closed);
-                            v = open + (closed - open) * b;
-                        }
-                        faceAcc[s] = (faceAcc.TryGetValue(s, out var a) ? a : 0) + kw * v;
-                    }
-                }
-                if (mouth.TryGetValue(key, out var m))
-                {
-                    for (int i = 0; i < m.parameters.Length; i++)
-                    {
-                        float lw = mouthWeights[LipParam.TryGetValue(m.parameters[i], out var li) ? li : 5];
-                        if (lw <= 0) continue;
-                        foreach (var kv in m.clips[i]) mouthAcc[kv.Key] = (mouthAcc.TryGetValue(kv.Key, out var a) ? a : 0) + kw * lw * kv.Value;
-                    }
-                }
-            }
+            Accumulate(Slot(next).key, w, mouthWeights, b);
+            if (w < 1) Accumulate(Slot(last).key, 1 - w, mouthWeights, b);
             foreach (var t in touched) t.renderer.SetBlendShapeWeight(t.index, 0);
             foreach (var kv in faceAcc)
             {
@@ -177,10 +169,40 @@ namespace HasuCampus
                 if (targets.TryGetValue(kv.Key, out var list)) foreach (var t in list) Set(t, kv.Value);
         }
 
+        /// <summary>One expression key's face and mouth at weight kw, added to the accumulators.</summary>
+        void Accumulate(string key, float kw, float[] mouthWeights, float b)
+        {
+            if (kw <= 0) return;
+            if (face.TryGetValue(key, out var f))
+            {
+                foreach (var s in f.shapes)
+                {
+                    f.open.TryGetValue(s, out var open);
+                    float v = open;
+                    if (f.blink != null)
+                    {
+                        f.blink.TryGetValue(s, out var closed);
+                        v = open + (closed - open) * b;
+                    }
+                    faceAcc[s] = (faceAcc.TryGetValue(s, out var a) ? a : 0) + kw * v;
+                }
+            }
+            if (mouth.TryGetValue(key, out var m))
+            {
+                for (int i = 0; i < m.parameters.Length; i++)
+                {
+                    float lw = mouthWeights[LipParam.TryGetValue(m.parameters[i], out var li) ? li : 5];
+                    if (lw <= 0) continue;
+                    foreach (var kv in m.clips[i]) mouthAcc[kv.Key] = (mouthAcc.TryGetValue(kv.Key, out var a) ? a : 0) + kw * lw * kv.Value;
+                }
+            }
+        }
+
         /// <summary>
         /// The browser's deterministic auto blink (face.ts blinkAt): one blink somewhere in each 4 s slot, 0.1 s closing
         /// and 0.1 s opening (the game's AutoBlink tween, CloseFadeTime_s / OpenFadeTime_s), placed by a hash of the
-        /// slot and the seed (the character id), so the same character blinks at the same times in both.
+        /// slot and the seed (the character id). Its hash here is unsigned, as blinkAt means it to be: the browser's is a
+        /// signed int32 and misses the blinks whose hash comes out negative (#427), so the two agree once that's fixed.
         /// </summary>
         public static float BlinkAt(int seed, double t)
         {
@@ -193,7 +215,7 @@ namespace HasuCampus
             }
             const double Slot = 4;
             int i = (int)Math.Floor(t / Slot);
-            foreach (var j in new[] { i, i - 1 })
+            for (int j = i; j >= i - 1; j--)
             {
                 double start = j * Slot + Hash(j) * (Slot - 0.3);
                 double d = t - start;
