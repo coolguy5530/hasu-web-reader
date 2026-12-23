@@ -352,7 +352,9 @@ export function ClipStage({ clips, lives, preview, fallback, extras = false, onL
   const held = preview ? clips.find((c) => c.live === preview) : undefined;
   // a concert without a clip, pointed at: its picture and setlist
   const still = preview && !held ? lives[preview] : undefined;
-  const clip = held ?? clips[index % Math.max(1, clips.length)];
+  // the montage's moment (its index into the clips)
+  const at = index % Math.max(1, clips.length);
+  const clip = held ?? clips[at];
   const shown = still?.id ?? clip?.live ?? null;
   const report = useRef(onLive);
   report.current = onLive;
@@ -399,24 +401,38 @@ export function ClipStage({ clips, lives, preview, fallback, extras = false, onL
   };
   const pick = (i: number) => {
     setAnnounce(true);
-    const at = index % Math.max(1, clips.length);
     if (i === at) return;
     snapshot(i > at ? 1 : -1);
     setIndex(i);
   };
-  // the moments' row: five to a view, paged by its arrows (a mouse can't swipe); the moment on stage scrolled into view
-  // when the montage moves on to one outside it (not while the pointer is in the row)
+  // the moments' row: five to a view, paged by its arrows (a mouse can't swipe; their ends measured again as the column
+  // resizes); the moment on stage (the montage's, or one held from the list) scrolled into view when it's outside it,
+  // and when the row appears, but not while the pointer or keyboard focus is in the row
   const strip = useCarouselPaging<HTMLOListElement>();
-  useLayoutEffect(strip.measure, [strip.measure, extras, clips.length]);
-  const at = index % Math.max(1, clips.length);
+  useLayoutEffect(() => {
+    const row = strip.row.current;
+    if (!row) return;
+    strip.measure();
+    const ro = new ResizeObserver(strip.measure);
+    ro.observe(row);
+    return () => ro.disconnect();
+  }, [strip.measure, extras, clips.length]); // eslint-disable-line react-hooks/exhaustive-deps
+  const onStage = clip && !still ? clips.indexOf(clip) : -1;
+  const shownOnce = useRef(false);
   useEffect(() => {
     const row = strip.row.current;
-    const item = row?.children[at] as HTMLElement | undefined;
-    if (!row || !item || pointerIn || held || still) return;
+    const item = onStage >= 0 ? (row?.children[onStage] as HTMLElement | undefined) : undefined;
+    if (!row || !item) {
+      shownOnce.current = false;
+      return;
+    }
+    if (pointerIn || focusIn) return;
     const r = row.getBoundingClientRect();
     const b = item.getBoundingClientRect();
-    if (b.left < r.left - 1 || b.right > r.right + 1) scrollCarouselTo(row, item, "start", true);
-  }, [at]); // eslint-disable-line react-hooks/exhaustive-deps
+    // smooth for a move, at once when the row first shows
+    if (b.left < r.left - 1 || b.right > r.right + 1) scrollCarouselTo(row, item, "start", shownOnce.current);
+    shownOnce.current = true;
+  }, [onStage, extras]); // eslint-disable-line react-hooks/exhaustive-deps
   useLayoutEffect(() => {
     const d = slideDir.current;
     slideDir.current = 0;
@@ -507,7 +523,7 @@ export function ClipStage({ clips, lives, preview, fallback, extras = false, onL
                 <ChevronLeft size={20} />
               </button>
               <span className="w-10 text-center text-xs tabular-nums" aria-live={announce ? "polite" : "off"}>
-                {(index % clips.length) + 1} / {clips.length}
+                {at + 1} / {clips.length}
               </span>
               <button type="button" onClick={() => step(1)} aria-label="Next moment" className="flex h-11 w-11 items-center justify-center rounded-md hover:text-fg">
                 <ChevronRight size={20} />
@@ -572,7 +588,8 @@ export function ClipStage({ clips, lives, preview, fallback, extras = false, onL
                             className={`aspect-video w-full rounded-md bg-surface object-cover outline-offset-2 transition group-hover:brightness-110 group-focus-visible:outline group-focus-visible:outline-2 group-focus-visible:outline-action light:bg-line ${on ? "outline outline-2 outline-action" : ""}`}
                           />
                           {c.song && <span className={`mt-1.5 block truncate font-jp text-xs ${on ? "font-medium" : ""}`}>{c.song.ja}</span>}
-                          <span className={`block truncate font-jp text-[11px] text-muted ${c.song ? "" : "mt-1.5"}`}>{c.name}</span>
+                          {/* two lines: cut to one, "105期 Fes×LIVE -竜胆祭-" and "-撫子祭-" both read "105期 Fes×LIVE …" */}
+                          <span className={`line-clamp-2 font-jp text-[11px] leading-snug text-muted ${c.song ? "" : "mt-1.5"}`}>{c.name}</span>
                         </button>
                       </li>
                     );
