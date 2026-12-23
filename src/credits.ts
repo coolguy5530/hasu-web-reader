@@ -118,6 +118,22 @@ export const CREDITS: CreditGroup[] = [
         contribution: "English for 103 Episode 9 to the end of the 105th term, and the bonus chapters.",
         url: "https://pastebin.com/u/kahokozusaikou",
       },
+      {
+        name: "LLLL Voices",
+        by: "Afi, Penggu, Alex, Riimuda, Toad, Luna",
+        contribution: "English fan translations of card acquisition, idolization, and cross voice lines.",
+        url: "https://ginkle.top/",
+      },
+      {
+        name: "Irodori (いろどり)",
+        contribution: "Japanese transcripts of card voice lines.",
+        url: "https://irodori-drop.com/others/lovelive/hasunosora/linklikecard-portal/",
+      },
+      {
+        name: "Link! Like! Love Live! Wiki*",
+        contribution: "Japanese transcripts for card voice lines missing elsewhere.",
+        url: "https://wikiwiki.jp/llll_wiki/",
+      },
     ],
   },
   {
@@ -137,7 +153,8 @@ export const CREDITS: CreditGroup[] = [
       {
         name: "idol-live-house-simulator",
         by: "sofran_YR15",
-        contribution: "The idea of being in the audience at a live, which the live viewer's player mode follows.",
+        contribution:
+          "The live viewer's player (otaku mode) is a port of it: its fan, actions (penlights, claps, jumps, UO, 横転, 跳びポ, 光害) and controls.",
         url: "https://x.com/sofran_YR15/status/2130621981020295626",
       },
       {
