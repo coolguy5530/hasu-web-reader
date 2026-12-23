@@ -445,6 +445,7 @@ class MvStageExporter(StageExporter):
         super().__init__("stage", env, [])
         self.out_dir = out_dir
         self.overrides = overrides  # texture name -> override Texture2D reader
+        self.override_on = True  # off for the stage decorations (the base stage's override textures only: main)
         self.tex_files: dict[tuple, str] = {}
         self.ktx2 = True  # the stage writes KTX2 for its ASTC textures; the effects (subclass) don't
         self.keep_textures = False  # --keep-textures: texture files already written stand (texture_file)
@@ -471,7 +472,7 @@ class MvStageExporter(StageExporter):
         (export_astc.py's route: rows bottom-up as Unity stores them; written by write_ktx2()). Returns the WebP's uri;
         ktx2_of maps it to the KTX2's."""
         tex = tex_reader.read()
-        over = self.overrides.get(tex.m_Name)
+        over = self.overrides.get(tex.m_Name) if self.override_on else None
         if over is not None:
             tex_reader, tex = over, over.read()
         key = ref_key(tex_reader)
@@ -559,7 +560,7 @@ class MvStageExporter(StageExporter):
                     textures[slot]["ktx2"] = self.ktx2_of[uri]
                 # the texture's wrap modes where they aren't Repeat (0): the light beams clamp (1), ラズベリー＊モンスター's
                 # vignette mirrors (2) (of the override texture where one stands in, as texture_file writes)
-                over = self.overrides.get(tr.read().m_Name)
+                over = self.overrides.get(tr.read().m_Name) if self.override_on else None
                 ts = (over or tr).read_typetree().get("m_TextureSettings", {})
                 wrap = {"m_WrapU": ts.get("m_WrapU", 0), "m_WrapV": ts.get("m_WrapV", 0)}
                 if any(wrap.values()):
@@ -991,6 +992,11 @@ def main() -> None:
     prefabs = [("Stage", stage_name), *[(f"StageDecoration{i}", d) for i, d in enumerate(decos)],
                *([("CameraDecoration", camera_deco)] if camera_deco else [])]
     for binding, bundle in prefabs:
+        # the MV's override textures go on the base stage (and stageInfo.additionalStageDecorationInfos, which no MV in
+        # our data has), not on stageInfo.stageDecorationInfos: StageNode.OnLoad (7.2.0, 0x52A0464) calls
+        # OverrideStageTextures on LoadBaseStage's stage and on the additional decorations only. Henceforth's sea
+        # decoration took stage 16's night-hall atlas from them by name. (The camera decoration keeps them: not checked.)
+        ex.override_on = not binding.startswith("StageDecoration")
         objs = objects_of(bundle)
         if not objs:
             print(f"  {bundle}: no objects found (bundle missing?)")
