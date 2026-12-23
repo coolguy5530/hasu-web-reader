@@ -76,9 +76,23 @@ unhandled rejections, `console.error`), and the tester's name and id (from the s
 - Limits: 30 reports per tester and 300 in all per UTC day (counted in memory, hence one instance; a restart starts
   the day's counts over), 4000 characters, 2.5 MB of JPEG.
 - The Feedback tab reads the newest 1,000 reports (it says so when there are more); its blocker count is over those.
+- **Each report with text is filed as a GitHub issue** (since 2026-12-23, the user's call; `services/beta/feedbackIssue.mjs`)
+  as the service stores it, so the report carries its link from the start (the beta's account can't rewrite a stored
+  report). It's what **Make issue** makes (below): the text, the page, the device, the build, the last 8 errors, the
+  report's id; never the tester's name (the repo is public) or the picture (it can show a tester's own photo: it stays
+  in the bucket, on the Feedback tab). An invite token and signed links' queries are cut out of the URLs. Labels:
+  `beta-feedback`, `needs-check` and the page's area (`character-viewer` for `characters.html`, `live` for
+  `live.html`); a report on a page in `BETA_FEEDBACK_PARENTS` (`env.yaml`: the character viewer's re-release, #464)
+  goes under that issue as a sub-issue. A report with only a picture isn't filed. GitHub gets 5 s a request; if it
+  fails the report is stored without a link (`beta-feedback-issue-failed` in the logs) and Make issue still works. The
+  feedback sheet tells testers their words become a public issue. The token: a fine-grained GitHub token for
+  `coolguy5530/hasu-web-reader` only, with Issues read and write and nothing else, in Secret Manager as
+  `hasu-beta-github-token` (the user makes it: `printf %s "$TOKEN" | gcloud secrets create hasu-beta-github-token
+  --project=hasu-archive --data-file=-`, or `gcloud secrets versions add` to replace it); `deploy.sh` mounts it as
+  `GITHUB_TOKEN` when it exists, and without it nothing is filed.
 - On the admin's **Feedback** tab: mark a report a blocker or resolved; **Make issue** opens a prefilled GitHub issue
-  (label `beta-feedback`; the tester's name isn't in it, since the repo is public); paste the issue's URL back so the
-  report links to it. Agents read reports with `gcloud storage cat gs://hasu-archive-beta/reports/<id>.json` (and
+  (label `beta-feedback`; the tester's name isn't in it, since the repo is public) for a report that has none; paste
+  the issue's URL back so the report links to it. Agents read reports with `gcloud storage cat gs://hasu-archive-beta/reports/<id>.json` (and
   the `.jpg`).
 
 ## Crashes
@@ -184,8 +198,9 @@ site shows those screens off; going to everyone is taking that check out.
 
 `services/beta/deploy.sh` (needs the user's OK: it changes GCP). It creates, if missing, the `hasu-beta` service
 account, the bucket (granting the beta account object read and create, never overwrite or delete, and hasu-admin's
-account object read/write), and the `hasu-beta-session-key` secret, then deploys from a staging folder holding
-`services/beta/` and `services/shared/`. After the first deploy:
+account object read/write), and the `hasu-beta-session-key` secret, lets the service read `hasu-beta-github-token`
+if the user has made it (Feedback, above), then deploys from a staging folder holding `services/beta/` and
+`services/shared/`. After the first deploy:
 
 1. Redeploy the signer (`services/asset-signer/deploy.sh`) so its `ALLOWED_HOSTS` has the beta's hosts.
 2. Redeploy hasu-admin (`services/admin/deploy.sh`) for its Testers and Feedback tabs (`BETA_BUCKET`,

@@ -3,7 +3,8 @@
 // cookie and redirects to the same address without it, so an invite added to a deep link lands on that page. With
 // the cookie, every path is a file of the built `beta` branch under site/ in the bucket; without it, pages say to
 // open the invite link, carrying the page's own link-preview tags (chat apps' crawlers have no cookie). POST
-// /api/feedback stores the in-app feedback button's reports (src/beta/).
+// /api/feedback stores the in-app feedback button's reports (src/beta/), each filed as a GitHub issue too when the
+// service has a token (feedbackIssue.mjs).
 import http from "node:http";
 import { readFile } from "node:fs/promises";
 import { join, dirname } from "node:path";
@@ -14,6 +15,7 @@ import { parseCookies, readSession, sessionCookie, signSession } from "../shared
 import { createMetadataAuth, createStorage } from "../shared/gcp.mjs";
 import { SITE_PREFIX, createBetaStore } from "../shared/betaStore.mjs";
 import { isLocal, log, readJsonBody, sameOriginJson, send } from "../shared/http.mjs";
+import { createIssueFiler, parseParents } from "./feedbackIssue.mjs";
 
 const PUBLIC_DIR = join(dirname(fileURLToPath(import.meta.url)), "public");
 export const BETA_COOKIE = "hasu_beta";
@@ -149,7 +151,8 @@ export function createCaps({ perTester = PER_TESTER_PER_DAY, all = ALL_PER_DAY, 
   };
 }
 
-export function createBetaHandler({ sessionSecret, storage, store, clock = () => Date.now() }) {
+/** `fileIssue`: files a report as a GitHub issue and returns its URL ("" for none); null to file none (feedbackIssue.mjs). */
+export function createBetaHandler({ sessionSecret, storage, store, clock = () => Date.now(), fileIssue = null }) {
   // the testers by id (whose sessions count) and by invite token; re-read every minute, so taking a tester off ends
   // their access within one. A failed read keeps the last list (nobody before the first) and tries again next time.
   let testers = { byId: new Map(), byToken: new Map(), until: 0 };
@@ -294,10 +297,12 @@ export function createBetaHandler({ sessionSecret, storage, store, clock = () =>
     if (!text && !jpeg) return send(res, 400, { error: "Write something first." });
     if (!caps.take(tester.id)) return send(res, 429, { error: "That's a lot of reports today. Try again tomorrow." });
     const context = cleanContext(body.context);
-    let id;
+    let id = store.newReportId();
     try {
-      const report = { tester: tester.name, testerId: tester.id, text, context, createdAt: new Date(clock()).toISOString() };
-      id = await store.addReport(report, jpeg);
+      // its issue first (the report carries the link: the service can't rewrite a stored report), never failing the report
+      const issueUrl = fileIssue ? await fileIssue({ id, text, context, screenshot: Boolean(jpeg) }).catch(() => "") : "";
+      const report = { tester: tester.name, testerId: tester.id, text, context, createdAt: new Date(clock()).toISOString(), issueUrl };
+      id = await store.addReport(report, jpeg, id);
     } catch (e) {
       caps.give(tester.id);
       throw e;
@@ -358,7 +363,14 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   const storage = localDir
     ? (await import("../shared/dirStorage.mjs")).createDirStorage(localDir)
     : createStorage({ bucket: process.env.BETA_BUCKET || "hasu-archive-beta", getAccessToken });
-  const handler = createBetaHandler({ sessionSecret, storage, store: createBetaStore(storage) });
+  // a GitHub issue per report (GITHUB_TOKEN from Secret Manager: deploy.sh; none locally or before it exists)
+  const fileIssue = createIssueFiler({
+    token: process.env.GITHUB_TOKEN || "",
+    repo: process.env.GITHUB_REPO || "",
+    parents: parseParents(process.env.BETA_FEEDBACK_PARENTS),
+    log,
+  });
+  const handler = createBetaHandler({ sessionSecret, storage, store: createBetaStore(storage), fileIssue });
   const port = Number(process.env.PORT) || 8080;
   http.createServer(handler).listen(port, () => log("INFO", `[hasu-beta] listening on :${port}`));
 }
