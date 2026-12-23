@@ -31,6 +31,7 @@ Other sessions have these. Check before starting something that overlaps.
   missing (#444); costume, hair and cloth glitches (#446); member spacing, a black hall floor, shadows (#447); the
   club-room props still out #175. Props that never moved (#443), blank boards (#394) and hidden items worn (#445) were the MRS
   export ignoring the init lists, fixed 2026-12-23; the club-room ids mapped the same day (#171).
+- **My camera: camera work people script themselves** (#187) (2026-12-18): built, in the beta lane (`docs/beta.md`); its PR was closed (2026-12-19), so it lives only in `beta`. Redone the same day as an action list after a tester found the first controls confusing: KEY (linear, ease, hold), SWITCH, PUSH, ORBIT, recordings as keys; a panel, marks on the seek bar, a CSV instructions file, links (`docs/live-viewer.md`, "My camera"). Left for later: look-at shots, blends between shots, a push starting from the view on screen, undo.
 - **Cry eyes** (#324) (2026-12-20, found checking #125): the game turns a member's cry eyes on from the stream
   (`ExpressionReceiver.cryEyeDataProp`, ALST RPC 2; `docs/alst-live-stream.md`): the highlight shader's `_CryTexture`
   and `_Cry_*` jitter (`docs/story-reader.md`, "Tears"). The viewer doesn't read RPC 2; check first whether any
@@ -59,6 +60,14 @@ Other sessions have these. Check before starting something that overlaps.
   the audio waits for it there too, but none of this was measured in those engines. Playwright's WebKit is killed at launch on this Mac. To measure it, log `audio.currentTime` per frame on an
   iPhone or in the simulator's Safari after a skip and a Play, and see whether it also runs on, holds, then runs.
 
+- **Calls (MIX), pass 2** (2026-12-19, beta only: `docs/live-viewer.md`, "Calls (MIX)"): the single-guide MIX songs
+  (高卒 only: ノンフィクションヒーローショー, ハナムスビ, みらくりえーしょん, アイドゥーミー！, BLAST!!, 37.5℃のファンタジー,
+  ブルウモーメント, Very! Very! COCO夏っ, ガランドFlash, バイタルサイン; 音質派 only: 夏めきペイン; hasu_mix only: AURORA
+  FLOWER); the call-table songs (ハスソラコネクト's image tables: On your mark, Link to the FUTURE, 永遠のEuphoria, Yup!
+  Yup! Yup!, Sparkly Spot, レディバグ); the English guide on r/LoveLive (u/oupas327, 2026-11-27, said to cover every
+  song, unread); X image guides ("<song> mix" / "<song> コール表"); Dream Believers' fufu / fuwa calls; a beat grid
+  once the rhythm charts decode. Testers' feedback on tiers and the phone layout (the row sits above one lyric row on a
+  portrait phone's 16:9 stage).
 - **Karaoke lines nobody has checked by ear** (#139) (2026-12-16; machine-checkable part done 2026-12-16: readings
   from the wiki's romaji, morae off the vocal stem's silences, `SONG_FIXES`; singers, Fanfare!!!'s skit, Natsumeki
   Pain's "Let's enjoy summer time!" and 浮世 from ZuraMaru's lyric videos 2026-12-17, singers for all 70
@@ -328,6 +337,11 @@ Other sessions have these. Check before starting something that overlaps.
   LiveVenue.prepareVenue's material rules; load rooms through `makeVenue` with the still parts, as concert stages do.
 - **One outfit's GLB shared by members wearing it** (#387, 2026-12-21, from PR #172's review): models are cached per
   member, so two in the same outfit hold two copies of its textures.
+- **The seated MagicaCloth drape beyond skirts** (#403, 2026-12-22): `seatedDrape`'s vertex-cloth test (leg collider,
+  fixed above the knees and below the neck, round both legs) may also take a cardigan, a hoodie, a mantle and two shirts'
+  tails (of 173 costumes), between the knees and the lap; none was looked at seated. Bone-cloth MagicaCloth skirts keep
+  the game's: laid down, their skin between chains cut into the thighs (`3019102201` seated: render vertices inside a
+  leg collider 159 → 257, up to 8 cm deep). `docs/live-viewer.md`, "Seated coats drape".
 - **More 3D sets for the character viewer** (#161, after the With×MEETS rooms, 2026-12-18): the story's sets are in
   (77, 2026-12-20, `docs/live-viewer.md` "Rooms"), 152 since 2026-12-21 (with the open-floor search, seen from 270°);
   9 are left out for want of a room round her or for being pieces (222, 295, 123, retried 2026-12-21; 156, 117, 118,
@@ -338,6 +352,29 @@ Other sessions have these. Check before starting something that overlaps.
   page"), each select card opening the viewer on her (`?who=<letter>`); it replaced the footer's "The cast in 3D"
   link. On `agents/p2-161` with the viewer, so it reaches `main` with it. Her name under the card opens a menu of her
   outfits since 2026-12-21 (`src/home/memberOutfits.tsx`). Not done: opening her in a particular motion from there.
+
+## Campus walk (`campus.html`, beta; `docs/campus.md`)
+
+Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk").
+
+- **Play as anyone; talks become real exchanges with who you are** (#413) (2026-12-22, M2).
+- **Members' rooms, and the wardrobe opens the costume changer** (#414) (2026-12-22, M3). Wardrobe spots **(ask)**.
+- **Story chapters as quests with waypoints, chapter 1 first** (#415) (2026-12-22, M8, scoped).
+- **Minigames from the story: tea, fishing, carrying boxes, rafting** (#416) (2026-12-22, M10). Each game's rules **(ask)**.
+- **Scenes in place with the story's own cameras, no jump to the reader** (#420) (2026-12-22, M13).
+- **A Unity version, after browser v1** (#419) (2026-12-22, M12; the browser stays the shared-link version).
+- **The rhythm game on a stage, the live behind the notes** (#417) (2026-12-22, M11, flagship): decode the charts first.
+- **Members make the story's motion on each line, and its expression** (#406) (2026-12-22): the motions are in
+  `npcs.json`, not played; the story's EmotionData expressions aren't mapped onto the live face rig.
+- **More places, a term picker, time of day** (#407) (2026-12-22, phase 2): doors into the story's own sets, the
+  With×MEETS rooms, 102nd–105th rosters, day/evening/night/snow set versions. Door table **(ask)**.
+- **A living campus** (#408) (2026-12-22, phase 3): members walking between spots on a navmesh on a day's schedule, two
+  who meet playing a story exchange. Schedule **(ask)**.
+- **Performances on the campus** (#409) (2026-12-22, phase 4): The Buds in place on stage 38, With×MEETS streams in
+  their rooms; other recordings on campus spots **(ask)** per case.
+- **The Buds' crowd on the gate road** (#410) (2026-12-22): dark where the crowd stood; draw it or keep you out
+  **(ask)**.
+- **Driving** (#411) (2026-12-22, scoped only): no drivable vehicle in the dump; a model from outside the game **(ask)**.
 
 ## Story reader (`index.html`)
 
@@ -475,16 +512,14 @@ Other sessions have these. Check before starting something that overlaps.
     `ui_homemenu_contentwindow_kado60` **(ask)** before uploading.
   - Screenshots (phone, small phone, desktop): docs bucket `docs/media/home-game-menu/`; landscape and interrupted
     close in `.inspect-tmp/home-menu/shots/`.
+  - 2026-12-20: its MENU button, window, tweens and banners were ported into the beta's navigation (branch
+    `agents/home-nav`, `src/home/HomeNav.tsx`, docs/ui.md "Navigation"): MENU in the phone's bottom bar and the wide
+    header, the menu over the site's own page. Not the wallpaper home screen or the footer's Back/Home.
   - The branch also removes #88's wallpaper entrance and has two fixes worth keeping either way: the front page's clips
     load only once on screen (`src/home/clips.tsx`), and `HOME_UI` lives in one place.
 
 ## Repo and infrastructure
 
-- **Merge `main` back into `beta` after the front page release** (#456) (2026-12-22): after #450 docs/beta.md asks for it,
-  but a plain merge on `beta` (6fe14ebf) conflicts in over 600 files, almost all other work that reached `main` and `beta`
-  separately (card JSONs #451, the character viewer, the live viewer, the calendar). The front page already matches on
-  both (#453). `src/Home.tsx`: take `main`'s (its `BETA_PARTS` finds the beta's sections); `src/storyTimeline.ts`: keep
-  `main`'s `storyLivesComplete`.
 - **`render_costume_thumbs.mjs` on the heavy-browser lock** (#274) (2026-12-19): #271 put the headless Chrome scripts on
   `scripts/heavy_lock.mjs` and `headless_live.mjs` on a DevTools pipe, but not the thumbnail runner: changing it flags all
   467 thumbnails (#148). Switch it to `launchChrome()` with the next re-render the thumbnails need anyway.
@@ -516,6 +551,18 @@ Other sessions have these. Check before starting something that overlaps.
   instead of Google sign-in (a friend's suggestion: no Google account or OAuth test user per tester, and Google
   blocks sign-in in the embedded webviews some chat apps open links in), #246, merged and deployed with the
   user's go-ahead.
+
+## Project Sekai MVs (`live.html?mv=`, planned; `docs/pjsk-mv.md`)
+
+- **The MV section** (plan approved 2026-12-16): pjsk-hasu's player merged in as a live-archive tab, on MV data we
+  export from the game's bundles (no Cleista). Phase 1, the exporter spike, is done (`docs/pjsk-mv.md`): 227 of 245
+  MVs are on the EN CDN, and `MvBake.cs` bakes the dances into humanoid poses with the formation kept apart (about 0.6 MB
+  a position). Phase 2's export ran over all 228 MVs on 2026-12-16 (170 songs, 58 cut-ins; dances, camera, faces, vocals; none failed).
+  Still open in phase 2: the checks against Unity and the official MV videos, and packaging for the site. Then
+  the player port, the stage and effects, the upload **(ask)**, and a recurring job that ingests new MVs as
+  they're released, as Cleista does (`docs/pjsk-mv.md`, "Ingesting new MVs"; **ask** before it writes to the bucket
+  unattended). Kept off `main` on `pjsk-mv-spike` (draft PR #114) until the user says to merge. pjsk-hasu is redirected and archived last
+  (**ask** before pushing there).
 
 ## Side quests (off `main`, CLAUDE.md "Workflow")
 

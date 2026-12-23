@@ -87,11 +87,13 @@ beta since 2026-12-21).
   the result; it isn't where behaviour comes from (still the dump and the game's code, above).
   `docs/dev-environment.md` has the details and what it can't show (cover stills, subtitles).
 - **Side quests stay off `main`**, on their own branches: VR/Quest, SIFAS motion, the otaku-mode live player, Project
-  Sekai videos. SIFAS motion and otaku mode merge into `beta` (`docs/beta.md`), never `main`. (The Project Sekai cast
-  swap is not a side quest: it's on `main`.)
-- **Beta features go to testers first** (since 2026-12-17, `docs/beta.md`): a feature the user puts in beta is merged
-  into the `beta` branch, not `main`, and deployed with `services/beta/deploy-site.sh`; its PR to `main` waits until
-  the user says go and the admin's Feedback tab has no open blocker.
+  Sekai videos, the campus walk. SIFAS motion, otaku mode, the MVs and the campus walk are slices of the beta
+  (`docs/beta.md`), never `main`. (The Project Sekai cast swap is not a side quest: it's on `main`.)
+- **Beta features go to testers first** (since 2026-12-17, `docs/beta.md`): the `beta` branch is rebuilt, never
+  committed to: `main` plus the slice branches `beta-slice/<name>` (`services/beta/rebuild.sh`, since 2026-12-23). Make a
+  beta change on a branch off `beta`, open its PR with base `beta`, and land it with `services/beta/land.sh <PR>`
+  (not GitHub's merge), which puts each file in its slice and rebuilds. A feature reaches `main` when the user says go
+  and the admin's Feedback tab has no open blocker.
 - **After writing to the bucket** (upload only what changed):
   - Regenerate and commit `src/assetVersions.ts` and `src/assetVersionsBeta.ts` (the beta lane's folders), then deploy,
     or the CDN and browsers keep the old files for up to 7 days. `upload_assets_gcs.sh` / `update_store_manifest.sh`
@@ -132,9 +134,14 @@ beta since 2026-12-21).
   helper bones and constraints, the PJSK shaders, spring bones.
 - `docs/gacha.md`: the gacha simulator (beta): banners and rates, the game's top screen and result, the pull
   animation played from the game's timelines, its sound and loading.
+- `docs/pjsk-mv.md` (on `beta-slice/pjsk-mv`, a side quest): the Project Sekai 3D MV section: the game's MV bundles,
+  what they hold, and baking the dances into humanoid poses in Unity (`MvBake.cs`).
 - `docs/card-viewer.md`: the card pages (`cards.html`, `card/<series>.html`): stats by the game's level formula, both
   skill sets, voices, link previews, kachagain's English skill text.
 - `docs/monitoring.md`: the private `hasu-admin` site and Cloud Monitoring alerts.
+- `docs/campus.md` (on `beta-slice/campus-walk`, a side quest): the campus walk: stage 38 as a walkable campus at
+  night, the gaits looped from story motions, the members met and their story lines by place; `docs/campus-roadmap.md`
+  its milestones.
 - `docs/beta.md`: the beta lane: the `beta` branch, the `hasu-beta` service and its sign-in, testers, the feedback
   button and reports, deploying, trying it locally.
 - `docs/ui.md`: the site's look (colour tokens, what was wrong with the old one, the front page's layout and why).
