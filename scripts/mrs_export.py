@@ -343,27 +343,19 @@ def init_prop_states(data: bytes, start: int):
 
 
 # The 2023-11 to 2024-03 club-room streams (wm-20231102 to wm-20240330) spawn props from an older numbering: ids above
-# the final liveprops' 106 (112-129) alongside 10, 16 and 21, which meant other things then. A recording's buffered
-# Move puts each of these at exactly a final prefab's own pose (Unity world: 10 at (1.17, 2.06, -1.25) = 005 the wall
-# monitor, 16 at (1.0, 0, 1.64) = 007 the desk, 21 at (1.07, 0.885, 1.52) and its rotation = 010 the laptop, 120 at
-# (0, 0, -0.9) = 003/004 the whiteboard, 004 the one later streams draw pictures on, with the star sticker the broadcast
-# shows; 118 within 0.1 m of 006, Hyakumansan). 115 is wm-20231102's Halloween garland, 078 (Sc_pp097_Halloween_flag),
-# still up at 1892 s in the archive video. Approved by the user 2026-12-23 (#171; docs/data-not-from-the-dump.md). Not
-# mapped: 114, that stream's balloons (079, Sc_pp096_Halloween_bloom, but no Move is recorded and the final prefab's pose
-# puts them among the members' feet, the broadcast at the front of the room), 112/113, wm-20231116's balloons and bunting
-# for Tsuzuri's birthday (077 merges them with the later HAPPY BIRTHDAY letters and keeps the balloons at the back),
-# 129 (not identified) and 27 (not identified; stage 03
-# doesn't list 27, so the viewer's venue check leaves it out either way, like the other unmapped ids).
+# the final liveprops' 106 (which no final prefab has, so a later recording can't spawn them) alongside 10, 16 and 21,
+# which meant other things then. Each mapped id's recorded Move is its final prefab's own pose; why each id maps where it
+# does, and which stay out: docs/live-viewer.md, "Room props" (approved by the user 2026-12-23, #171).
 OLD_CLUB_ROOM_PROPS = {10: 5, 16: 7, 21: 10, 120: 4, 118: 6, 115: 78}
 LAST_PROP_ID = 106  # the final masterdata's liveprops
 
 
 def write_props(out_dir: Path, props: dict) -> list:
-    if any(o["prop"] > LAST_PROP_ID for o in props.values()):
-        for o in props.values():
-            if o["prop"] in OLD_CLUB_ROOM_PROPS and "was" not in o:
-                o["was"], o["prop"] = o["prop"], OLD_CLUB_ROOM_PROPS[o["prop"]]
-    rows = sorted(props.values(), key=lambda o: (o["prop"], o["from"]))
+    rows = list(props.values())
+    if any(o["prop"] > LAST_PROP_ID for o in rows):  # the 2023 numbering: final ids, the recorded one kept as "was"
+        rows = [{**o, "prop": OLD_CLUB_ROOM_PROPS[o["prop"]], "was": o["prop"]} if o["prop"] in OLD_CLUB_ROOM_PROPS else o
+                for o in rows]
+    rows.sort(key=lambda o: (o["prop"], o["from"]))
     (out_dir / "props.json").write_text(json.dumps({"format": "live-props/1", "props": rows},
                                                    ensure_ascii=False, separators=(",", ":")))
     return rows
