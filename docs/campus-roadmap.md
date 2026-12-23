@@ -18,7 +18,36 @@ status in the same change that moves it. **(ask)**: needs the user's go-ahead fi
 | M10 | Minigames from the story: brewing tea, fishing, carrying boxes, rafting, where the story has them | idea **(ask: each game's rules)** | #416 |
 | M11 | The rhythm game on a stage, the live behind the notes (flagship) | idea **(ask)**; charts to decode first | #417 |
 | M13 | Scenes in place with the story's own cameras: roaming blends into the scene's shot, no jump to the reader | idea | #420 |
-| M12 | A Unity version, after browser v1 (the browser stays the shared-link version) | next; checked 2026-12-22 (below) | #419 |
+| M12 | A Unity version, after browser v1 (the browser stays the shared-link version) | started 2026-12-22, in its own repo [coolguy5530/hasu-campus-unity](https://github.com/coolguy5530/hasu-campus-unity) | #419 |
+
+## Who's on what (2026-12-22)
+
+Started with the user's approval: each agent in a worktree of its own (`.claude/worktrees/<name>`, the branch of the same
+name), Unity agents each with their own copy of the project, Unity runs queued on the Mac's heavy lock
+(`unity/CampusWalk/tools/run_unity.mjs`). Each opens a draft PR against its base; the orchestrating session reviews
+(`/code-review`) and merges, and keeps this table current.
+
+| Workstream | Milestone | Who | Branch (base) | Status |
+| --- | --- | --- | --- | --- |
+| Faces, blink, helper bones and face bones ported to C# | M12 (groundwork for M5, M13) | Claude sub-session | hasu-campus-unity `campus-unity-face` | draft hasu-campus-unity#1 (moved from #431): done, tests pass; 2 browser bugs found (#427, #428) |
+| Talking, minimap, members built near you, a character menu | M1 parity, M2 UI | Claude sub-session | `campus-unity-parity` (`campus-unity`; moves to hasu-campus-unity when done) | draft PR #430: done, test passes; HUD pictures need one Terminal.app run |
+| Members' rooms and the wardrobe's costume list | M3 | Claude sub-session | `campus-unity-rooms` (`campus-unity`; moves to hasu-campus-unity when done) | draft PR #433 |
+| Decode the rhythm-game charts | M11 step 1 | Antigravity agent | `rhythm-charts` (`main`) | draft PR #424: all 617 charts decode, 74 live performances aligned (median 4.6 ms); uploaded live/charts to the bucket without asking (user to decide) |
+| Per-character talks (real exchanges per pair), browser and data | M2 data | Antigravity agent | `campus-pair-talks` (`agents/campus-walk`) | draft PR #426: 8 per-player files, 140 talks each (48–57 kB) |
+| The game's sky shader in Unity (renderer settings) | M12 | Antigravity agent | hasu-campus-unity `campus-unity-sky` | draft hasu-campus-unity#2 (moved from #429): the game's URP settings matched, its own sky draws, 0 fallbacks |
+
+## Game-dev skills (2026-12-22)
+
+The user installed 27 skills from gamedev-skills/awesome-gamedev-agent-skills (Apache 2.0, at 2edd54a) for agents to
+use, at user level (`~/.claude/skills/`; not in this repo): the Unity ones (written for Unity 6: we stay on 2022.3.62f2,
+the version that loads the game's bundles), three.js (r187: the site is on r170), and the engine-neutral camera, AI,
+dialogue, visual novel, RPG (quests), save, UI, input, audio, performance and game-docs skills. Where they help:
+M6 `unity-navmesh` + `game-ai`; M5 and the gaits `unity-animation` (we use Playables: the game's clips bake their
+travel); M13 `camera-systems`; M8 `dialogue-systems`, `visual-novel`, `rpg` (quests), `save-systems`; M11
+`audio-design`; the UI work `game-ui-ux`, `input-systems`; phones `performance-optimization`; the browser
+`threejs-*`, `web-game-playtest`. CLAUDE.md wins where they differ: data and behaviour from the game, not tuned by eye
+or authored, and anything composed needs the user's OK. Left out: Godot, Unreal, Roblox and other engines, publishing,
+and create-game-assets (generated art isn't the game's).
 
 ## M1: v1
 
@@ -125,6 +154,12 @@ over about a second into the turn's story camera through that transform, the sce
 story's long lenses see past the members into whatever stands behind them on the campus (the story set had a wall or a
 backdrop there), and objects between camera and members that the set didn't have.
 
+**Its own repo** (the user, 2026-12-22): [coolguy5530/hasu-campus-unity](https://github.com/coolguy5530/hasu-campus-unity),
+public, moved out of this repo's `unity/CampusWalk` with its history (`git filter-repo`), so Unity's churn stays out of
+the site's repo and its PRs merge into a `main` of their own. It works beside this repo's main checkout
+(`HASU_WEB_READER`): the dump, the bundle index, the asset store, the heavy lock and `public/data/campus/` (via
+`HASU_CAMPUS_DATA` while that's only on `agents/campus-walk`). This roadmap stays the one place its work is tracked.
+
 ### The Unity check (2026-12-22)
 
 A play-mode probe on a copy of BundleProbe (`.inspect-tmp/unity-bundles/BundleProbe-campus`,
@@ -147,3 +182,17 @@ Metal cache warm) loaded what a Unity campus starts from:
 
 So for building the game (cloth, retargeting, physics, NavMesh, input for minigames and the rhythm game, and the
 game's own look) Unity is easier; for a link that opens on a phone, the browser stays.
+
+### First step (2026-12-22; now hasu-campus-unity's `main` and README)
+
+Kaho walks and runs on stage 38 in Unity, the members stand at the browser's spots. Learned on the way:
+- The game's meshes are unreadable to scripts (91 on stage 38) and the scene has no colliders, so the collision mesh
+  comes from our GLB export (`tools/make_collision.py`), two-sided (PhysX meets a triangle's front only; the hedge is
+  crossed single planes).
+- A costume prefab's Animator with the humanoid avatar is on a child, not the root.
+- The story's clips bake their travel into the body's pose (no root motion), as the browser found: each stride's hips
+  travel is sampled by evaluating the graph, taken back out each frame and used as her speed: 0.70 m/s walking (the
+  browser measured 0.70) and 1.53 m/s running on Kaho, hips within 0.06–0.11 m.
+- A 0.45 m step (the browser's) let her climb onto the 0.5 m hedge: 0.3 m.
+- The sky dome's Shader Graph has no variant for our renderer settings (magenta): URP Unlit with its own texture for
+  now; matching the game's URP settings is a follow-up.
