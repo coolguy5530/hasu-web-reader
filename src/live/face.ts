@@ -144,7 +144,11 @@ export function expressionAt(tr: ExpressionTrack | undefined, t: number): { next
   return { next: tr.next[lo], last: tr.last[lo], w: Math.min(1, Math.max(0, w)) };
 }
 
-/** Deterministic auto blink: one blink every ~2.5-5.5 s, 0.1 s close + 0.1 s open. */
+/**
+ * Deterministic auto blink, the viewer's own schedule (not the game's: docs/data-not-from-the-dump.md): one blink at a
+ * hashed point of every 4 s slot, 0.1 s closing and 0.1 s opening, so blinks start 0.3-7.7 s apart. A blink starts in
+ * its slot's first 3.7 s and is over 0.2 s later, so only the slot `t` is in can hold it.
+ */
 export function blinkAt(seed: number, t: number): number {
   const hash = (n: number) => {
     let x = (Math.imul(n ^ (seed * 0x9e3779b1), 0x85ebca6b) ^ (n >>> 13)) >>> 0;
@@ -153,13 +157,9 @@ export function blinkAt(seed: number, t: number): number {
     return ((x ^ (x >>> 16)) >>> 0) / 4294967296;
   };
   const SLOT = 4; // seconds; one blink somewhere in each slot
-  const i = Math.floor(t / SLOT);
-  for (const j of [i, i - 1]) {
-    const start = j * SLOT + hash(j) * (SLOT - 0.3);
-    const d = t - start;
-    if (d >= 0 && d < 0.2) return d < 0.1 ? d / 0.1 : 1 - (d - 0.1) / 0.1;
-  }
-  return 0;
+  const j = Math.floor(t / SLOT);
+  const d = t - (j * SLOT + hash(j) * (SLOT - 0.3));
+  return d >= 0 && d < 0.2 ? (d < 0.1 ? d / 0.1 : 1 - (d - 0.1) / 0.1) : 0;
 }
 
 export class FaceRig {
