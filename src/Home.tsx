@@ -441,6 +441,7 @@ export default function Home() {
                   // the list marks the concert on stage only where it's beside the stage (and Home re-renders per clip
                   // only there)
                   onLive={split ? setOnStage : undefined}
+                  onRelease={() => setPreview(null)}
                   fallback={
                     // no clips (home_clips.json missing, or still coming): the game's home wallpaper holds the place
                     <div data-frame className="relative aspect-video w-full overflow-hidden md:rounded-lg">

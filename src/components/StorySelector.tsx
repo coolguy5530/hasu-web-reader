@@ -640,6 +640,8 @@ export const StorySelector: React.FC<StorySelectorProps> = ({
           if (e.metaKey || e.ctrlKey || e.altKey || (e.key !== "ArrowLeft" && e.key !== "ArrowRight")) return;
           const t = e.target as HTMLElement;
           if (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)) return;
+          // a part's link (its row scrolls sideways) and the segment tabs keep their own arrows
+          if (t.closest("a, [role=tab]")) return;
           const i = shown.findIndex((x) => x.id === selected?.id);
           const next = shown[i + (e.key === "ArrowRight" ? 1 : -1)];
           if (next) {
