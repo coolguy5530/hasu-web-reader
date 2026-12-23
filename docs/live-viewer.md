@@ -2706,7 +2706,7 @@ again: the viewer's entry for every build, the placeholder plugin gone, the Memb
   drawn, as the game doesn't draw her, with a note; one who isn't there when the song begins dances round where she
   comes on. `src/characters/performance.ts` poses the shown costume from that member's recording with the choreo
   viewer's own pieces: the motion, lip and helper-bone chunks, the humanoid solver (`writePose`), the expression track
-  (`expressionRemap` onto another character's face), the game's auto blink and the hand props the stream spawned
+  (`expressionRemap` onto another character's face), the viewer's auto blink (`blinkAt`: its own schedule, not the game's) and the hand props the stream spawned
   (items.json, ItemSyncTransform's world-position-and-rotation hold). Placed as LiveStage.stageRoot places her (the
   spawn's root rotation, the height by the shown body, the ground by the recorded one), less where she stood when the
   song began. On another character's body her arms take Unity's humanoid hand IK onto the performer's own hand goals
