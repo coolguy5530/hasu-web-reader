@@ -175,18 +175,22 @@ widens instead of growing what it has:
     concert's titled song timelines, length and story place, 12 KB). The pointer has 400 ms to cross from the list to
     the stage, so the setlist can be reached.
   - **Under the montage**: a line with the venue and where the concert falls in the story, "After 103期 Episode 7, Part
-    2" (story_lives.json's `after`, linking that part in the reader); then, from 1280 px, the live's **setlist** as the
-    game's own song jackets (the user: "a more interesting visual way ... with thumbnails from the song" than the text
-    list it was first): each performance's `image_music_thumbnail_<JacketId>` (the 5.1.0 masterdata musics.tsv by title,
+    2" (story_lives.json's `after`, linking that part in the reader); then, from 1280 px, the montage's **moments** as a
+    row of their 8 posters (the one on stage outlined in `action`, a tap puts it on stage). While the pointer or focus is
+    in them, the montage holds its clip. The setlist was a row of the game's song jackets under the montage for a day;
+    with the moments under it, it repeated them (the user, 2026-12-22: "kind of redundant ... consolidate to just the
+    thumbnails"), so the stage has the ribbon and the moments, and the jackets stay in the phone's setlist sheet (below).
+    The jackets are each performance's `image_music_thumbnail_<JacketId>` (the 5.1.0 masterdata musics.tsv by title,
     and for a title that names no version where the game has several, by the live's own livemusic.tsv name: 105期 竜胆祭
     opens with Dream Believers（105期Ver.）, not the 103期 jacket its plain title matched; 97 of 97 Fes×LIVE songs, 78
-    jackets, on 2026-12-22; bucket `live/jacket/`, `scripts/export_song_jackets.py`; a composed join, in
-    `docs/data-not-from-the-dump.md`), its
-    place in the show on the corner, its English title and start under it; the clip's song outlined in `action` with its
-    number in the gradient; each opens the viewer at that song (`live.html?live=&t=`). A song without a jacket would get
-    its title on a plain tile (none on 2026-12-22). The row has as many columns as the longest setlist, so it
-    keeps its size from live to live. Then the montage's **moments** as a row of their 8 posters (the one on stage
-    outlined in `action`, a tap puts it on stage). While the pointer or focus is in them, the montage holds its clip.
+    jackets, on 2026-12-22; bucket `live/jacket/`, `scripts/export_song_jackets.py`; a composed join, approved, in
+    `docs/data-not-from-the-dump.md`), each with its place in the show, English title and start, opening the viewer at
+    that song.
+  - **The montage slides** from one moment to the next (2026-12-22, the user: "instead of just instantly switching to
+    1/8, 2/8 ... animate sliding"): the frame on screen, drawn into a canvas the moment it's left (the video's own frame,
+    or its poster before it has one), slides out while the next clip slides in from the side it comes from (the arrows,
+    the moments row by its place, the montage moving on by itself), 500 ms, ease-out; the song and the live's line fade
+    in over 350 ms. Under reduced motion it cuts, as before. The montage's own motion, so within the dials.
   - **The concert on stage is marked in the list** (from 1280 px, where the list sits beside the stage): its thumbnail
     outlined in `action` and "On stage" by its date. Not where the montage is above the list and scrolled away, as the
     mark would move down the list by itself.
@@ -194,8 +198,8 @@ widens instead of growing what it has:
     foot of the screen (`src/home/setlistSheet.tsx`): the name, date, who's in it, venue and story place, the archive
     picture, the jackets 4 across, and Watch. Escape, the ✕ or a tap outside closes it; focus stays in it and goes back
     to the button.
-  - **Sticking**: with the setlist and moments the column can be taller than the window (about 840 px at 1920 px wide; a
-    1920 × 1080 screen's browser window is about 940, a 1536 × 864 laptop's about 730): it then sticks higher, so more of
+  - **Sticking**: with the moments the column can be taller than the window (about 665 px at 1920 px wide, more on a
+    short laptop window: a 1536 × 864 laptop's is about 730): it then sticks higher, so more of
     its foot shows, but never so high that the header covers the montage (`stageTop` in `src/Home.tsx`); in a short
     window the moments' row stays below the fold (the montage's arrows do the same).
 - **Story**: the reader's chapter menu (`StorySelector` inline) drops its own 1024 px column on the front page (the
