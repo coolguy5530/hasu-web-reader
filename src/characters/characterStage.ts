@@ -2565,7 +2565,7 @@ export class CharacterStage {
     else if (this.checkered) this.scene.background = this.checkerboard();
     try {
       // (no venue with bloom drawn, as a With×MEETS room has none: its targets go)
-      if (!this.setting.venueShown && !venue?.bloom) this.setting.releaseBloom();
+      if (!this.setting.venueShown && !this.setting.blooms(venue)) this.setting.releaseBloom();
       if (live && !this.matte) this.setting.render(this.camera, !this.noBloom, venue);
       else this.renderer.render(this.scene, this.camera);
     } finally {

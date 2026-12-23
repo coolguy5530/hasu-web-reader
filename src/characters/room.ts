@@ -314,7 +314,7 @@ export async function loadVenueRoom(
   group.name = `${stage ? "stage" : "room"}_${id}`;
   // a venue without a live: no timelines, members or cameras
   const index = { stage: `3d_stage_${id}`, timelines: [], members: [] } as unknown as LiveIndex;
-  let placed = (stage ? null : true) as boolean | null; // (set in `loaded`)
+  let placed: boolean | null = null; // a concert stage's, set in `loaded`
   const venue = make(group, index, {
     loaded: stage ? (scene) => {
       const spot = floorSpot(scene, true);
@@ -328,7 +328,7 @@ export async function loadVenueRoom(
   });
   group.userData.venue = venue;
   venue.show(true);
-  if (!(await venue.whenSettled) || !placed) {
+  if (!(await venue.whenSettled) || (stage && !placed)) {
     venue.release();
     throw new Error(placed === false ? `no floor to stand on in 3d_stage_${id}` : `3d_stage_${id} didn't load`);
   }

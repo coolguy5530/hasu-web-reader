@@ -313,6 +313,9 @@ Other sessions have these. Check before starting something that overlaps.
   of what the live's stage costs on a phone; a venue export with the game's ASTC textures (as the costumes have) would
   cut it. Props inferred for story motions from the scripts were removed on 2026-12-18 (the user's decision: only
   props the game's data names directly).
+- **Concert stages 01 and 18's realtime probes reflect the members** (#480, 2026-12-23, from PR #479's review): a room's
+  venue sits under the ground with the members, so `LiveVenue.probeRoot()` captures them too; give it a parent that
+  follows the ground, as `LiveSetting.root` does.
 - **One outfit's GLB shared by members wearing it** (#387, 2026-12-21, from PR #172's review): models are cached per
   member, so two in the same outfit hold two copies of its textures.
 - **More 3D sets for the character viewer** (#161, after the With×MEETS rooms, 2026-12-18): the story's sets are in

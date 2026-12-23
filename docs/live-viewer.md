@@ -2434,7 +2434,8 @@ copy a link. Linked from the front page's footer and its Members row. Tried by t
   alone or no shading at all, the user chose none. The live viewer and the story reader keep the game's shading.
 - **Rooms** (View → Room, 2026-12-18 at the user's ask): the With×MEETS rooms in 3D around the members instead of a
   picture, the masterdata's livelocations names (`部室`, `梢自室`, `撮影スタジオ`…), the 14 with a room-shader export
-  (`live/stage/3d_stage_NN.glb`, 2–18 MB, loaded when picked, about 1.5 s from the local store). Since 2026-12-23 (#386)
+  (`live/stage/3d_stage_NN.glb`, 2–18 MB, loaded when picked, under 0.7 s from the local store in headless Chrome on
+  2026-12-23, about 0.3 s more than the copy took; the same memory, 89 MB of textures for 34). Since 2026-12-23 (#386)
   each is drawn by the choreo viewer's own venue code, as the concert stages below are (`LiveVenue` as a still venue,
   `loadVenueRoom` in `src/characters/room.ts`; before, room.ts had a copy of `prepareVenue`'s room rules, which left out
   the `URP Particles/Unlit` glass, trophies and stands of rooms 12, 27, 28 and 29 that the choreo viewer draws), and they
