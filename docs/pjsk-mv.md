@@ -334,7 +334,12 @@ The exporter writes `pjsk/mv/<id>/stage/` in the shape pjsk-hasu's stage player 
   - `stageInfo.id` gives the stage, `live_pv/model/stage/<id>`; its root is `stage`, as the bundle also holds `stage_vr`.
   - `stageDecorationInfos` give the decorations, `live_pv/model/stage_decoration/<id>`, with the root `decoration`.
   - The camera decoration is `live_pv/model/camera_decoration/<mv>`, when `cameraInfo.hasCameraDecoration`.
-  - `stage_override_texture/<mv>` replaces textures by name.
+  - `stage_override_texture/<mv>` replaces textures by name, on the base stage only (and on
+    `stageInfo.additionalStageDecorationInfos`, which no MV in our data has), not on the `stageDecorationInfos`
+    decorations: `StageNode.OnLoad` (7.2.0, `0x52A0464`) calls `OverrideStageTextures` on `LoadBaseStage`'s stage and on
+    the additional decorations, when `stageInfo.overrideTexture`. Until 2026-12-22 the exporter replaced them everywhere,
+    which put stage 16's night-hall atlas on Henceforth's sea and sky dome; 170 MVs have both override textures and
+    decorations and were re-exported. The camera decoration still takes them (not checked in the game's code).
   - Each prefab goes under a node named after the timeline track that's bound to it: `Stage`, `StageDecoration<n>`,
     `CameraDecoration`.
 - **Timelines** (`live_pv/timeline/<mv>/stage` and `/light`, 2026-12-18): each AnimationTrack's clips go to
@@ -619,9 +624,8 @@ Fixed from it, in this order (each from the game's programs or code, checked aga
     0484, 0490, 0510, 0600 and 204840–204845 need it.
   - **Checked** against the official Henceforth video at 95.5, 100, 106, 117 and 123 s (`.inspect-tmp/mv-planar/frames/
     0484_official_before_after.jpg`): sky, dancers and props mirrored in the sea, the dancers as darker sky. Seen there
-    with the sea decoration's own textures: the export gives the decoration the MV's override textures by name, which
-    puts stage 16's night atlas on the sea and its sky dome (a separate gap); and stage 16's hall still draws through
-    the sea section. 0490 and Readysteady [0054] render unchanged (pixel diff 0).
+    with the sea decoration's own textures (the override textures were put on it by mistake until 2026-12-22, see
+    "Prefabs" above); stage 16's hall still draws through the sea section (a thin dark line at the horizon). 0490 and Readysteady [0054] render unchanged (pixel diff 0).
 - **Effect light and keywords.** Every Default, Brightness, Particle and Specular effect program multiplies glow ×
   all-light into rgba (the player had it on the Brightness shaders' rgb only); the stage's Default / Particle / camera-prop
   Add materials likewise, Stage/Texture and Stage/ColorMap rgb × all-light. The exporters now write each material's
