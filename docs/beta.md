@@ -80,10 +80,13 @@ unhandled rejections, `console.error`), and the tester's name and id (from the s
   as the service stores it, so the report carries its link from the start (the beta's account can't rewrite a stored
   report). It's what **Make issue** makes (below): the text, the page, the device, the build, the last 8 errors, the
   report's id; never the tester's name (the repo is public) or the picture (it can show a tester's own photo: it stays
-  in the bucket, on the Feedback tab). An invite token and signed links' queries are cut out of the URLs. Labels:
+  in the bucket, on the Feedback tab). An invite token and signed links' queries are cut out of the URLs, and the
+  tester's words mention nobody and link no issue (a zero-width space after `@` and `#`); Make issue scrubs the same.
+  A report whose store write fails has its issue closed (the tester sends again). Labels:
   `beta-feedback`, `needs-check` and the page's area (`character-viewer` for `characters.html`, `live` for
   `live.html`); a report on a page in `BETA_FEEDBACK_PARENTS` (`env.yaml`: the character viewer's re-release, #464)
-  goes under that issue as a sub-issue. A report with only a picture isn't filed. GitHub gets 5 s a request; if it
+  goes under that issue as a sub-issue, alongside the store write. A report with only a picture isn't filed. GitHub
+  gets 8 s a request (an issue made after a timeout would get a second from Make issue, so it's long); if it
   fails the report is stored without a link (`beta-feedback-issue-failed` in the logs) and Make issue still works. The
   feedback sheet tells testers their words become a public issue. The token: a fine-grained GitHub token for
   `coolguy5530/hasu-web-reader` only, with Issues read and write and nothing else, in Secret Manager as

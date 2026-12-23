@@ -151,8 +151,8 @@ export function createCaps({ perTester = PER_TESTER_PER_DAY, all = ALL_PER_DAY, 
   };
 }
 
-/** `fileIssue`: files a report as a GitHub issue and returns its URL ("" for none); null to file none (feedbackIssue.mjs). */
-export function createBetaHandler({ sessionSecret, storage, store, clock = () => Date.now(), fileIssue = null }) {
+/** `issues`: files each report as a GitHub issue (feedbackIssue.mjs createIssueFiler); null to file none. */
+export function createBetaHandler({ sessionSecret, storage, store, clock = () => Date.now(), issues = null }) {
   // the testers by id (whose sessions count) and by invite token; re-read every minute, so taking a tester off ends
   // their access within one. A failed read keeps the last list (nobody before the first) and tries again next time.
   let testers = { byId: new Map(), byToken: new Map(), until: 0 };
@@ -298,13 +298,17 @@ export function createBetaHandler({ sessionSecret, storage, store, clock = () =>
     if (!caps.take(tester.id)) return send(res, 429, { error: "That's a lot of reports today. Try again tomorrow." });
     const context = cleanContext(body.context);
     let id = store.newReportId();
+    // its issue first (the report carries the link: the service can't rewrite a stored report), never failing the report
+    const filed = issues
+      ? await issues.file({ id, text, context, screenshot: Boolean(jpeg) }).catch(() => ({ url: "", attached: Promise.resolve() }))
+      : { url: "", attached: Promise.resolve() };
     try {
-      // its issue first (the report carries the link: the service can't rewrite a stored report), never failing the report
-      const issueUrl = fileIssue ? await fileIssue({ id, text, context, screenshot: Boolean(jpeg) }).catch(() => "") : "";
-      const report = { tester: tester.name, testerId: tester.id, text, context, createdAt: new Date(clock()).toISOString(), issueUrl };
-      id = await store.addReport(report, jpeg, id);
+      const report = { tester: tester.name, testerId: tester.id, text, context, createdAt: new Date(clock()).toISOString(), issueUrl: filed.url };
+      [id] = await Promise.all([store.addReport(report, jpeg, id), filed.attached]);
     } catch (e) {
       caps.give(tester.id);
+      // the tester sees an error and sends again: the issue for this one, whose report isn't stored, goes
+      if (filed.url) await issues.withdraw(filed.url);
       throw e;
     }
     log("NOTICE", `beta feedback from ${tester.name}`, { event: "beta-feedback", id, tester: tester.name, url: context.url, screenshot: Boolean(jpeg) });
@@ -364,13 +368,13 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     ? (await import("../shared/dirStorage.mjs")).createDirStorage(localDir)
     : createStorage({ bucket: process.env.BETA_BUCKET || "hasu-archive-beta", getAccessToken });
   // a GitHub issue per report (GITHUB_TOKEN from Secret Manager: deploy.sh; none locally or before it exists)
-  const fileIssue = createIssueFiler({
+  const issues = createIssueFiler({
     token: process.env.GITHUB_TOKEN || "",
     repo: process.env.GITHUB_REPO || "",
     parents: parseParents(process.env.BETA_FEEDBACK_PARENTS),
     log,
   });
-  const handler = createBetaHandler({ sessionSecret, storage, store: createBetaStore(storage), fileIssue });
+  const handler = createBetaHandler({ sessionSecret, storage, store: createBetaStore(storage), issues });
   const port = Number(process.env.PORT) || 8080;
   http.createServer(handler).listen(port, () => log("INFO", `[hasu-beta] listening on :${port}`));
 }

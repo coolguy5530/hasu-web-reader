@@ -312,11 +312,12 @@ server.close();
 
 // filed as a GitHub issue: the report carries its link from the start; a filer that fails never loses the report
 {
-  const seen = [];
-  const filing = createBetaHandler({
-    sessionSecret: SECRET, storage, store, clock,
-    fileIssue: async (rep) => (seen.push(rep), rep.text === "boom" ? Promise.reject(new Error("GitHub down")) : "https://github.com/o/r/issues/470"),
-  });
+  const seen = [], withdrawn = [];
+  const issues = {
+    file: async (rep) => (seen.push(rep), rep.text === "boom" ? Promise.reject(new Error("GitHub down")) : { url: "https://github.com/o/r/issues/470", attached: Promise.resolve() }),
+    withdraw: async (url) => withdrawn.push(url),
+  };
+  const filing = createBetaHandler({ sessionSecret: SECRET, storage, store, clock, issues });
   const s = http.createServer(filing);
   await new Promise((ok) => s.listen(0, "127.0.0.1", ok));
   const send = (body) =>
@@ -333,6 +334,15 @@ server.close();
   rid = (await res.json()).id;
   stored = (await store.reports()).reports.find((x) => x.id === rid);
   assert.deepEqual([stored.text, stored.issueUrl], ["boom", ""]);
+  // filed, but the report couldn't be stored: its issue is withdrawn
+  const addReport = store.addReport;
+  store.addReport = async () => {
+    throw new Error("bucket down");
+  };
+  res = await send({ text: "lost after filing" });
+  assert.equal(res.status, 502);
+  assert.deepEqual(withdrawn, ["https://github.com/o/r/issues/470"]);
+  store.addReport = addReport;
   s.close();
 }
 console.log("beta server tests passed");
