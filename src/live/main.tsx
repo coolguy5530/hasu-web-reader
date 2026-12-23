@@ -13,13 +13,10 @@ if (__BETA__) {
 }
 installRemoteAssets(true); // (and keep the live's chunks, costumes and venue: assetCache.ts)
 
-// live.html?live=<id> opens that live, ?mv=<id> a Project Sekai MV (docs/pjsk-mv.md); without either, the Fes×LIVE
-// browser is the page (which then doesn't download three.js and the viewers).
+// live.html?live=<id> opens that live; without one, the Fes×LIVE browser is the page (which then
+// doesn't download three.js and the viewer).
 const LiveViewer = React.lazy(() => import("./LiveViewer"));
-const MvViewer = React.lazy(() => import("../mv/MvViewer"));
-const query = new URLSearchParams(window.location.search);
-const liveId = query.get("live");
-const mvId = liveId ? null : query.get("mv");
+const liveId = new URLSearchParams(window.location.search).get("live");
 if (liveId) startLoadReport("live", liveId);
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
@@ -27,10 +24,6 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
     {liveId ? (
       <Suspense fallback={null}>
         <LiveViewer liveId={liveId} />
-      </Suspense>
-    ) : mvId ? (
-      <Suspense fallback={null}>
-        <MvViewer mvId={mvId} />
       </Suspense>
     ) : (
       <LiveBrowser open currentLiveId={null} />
