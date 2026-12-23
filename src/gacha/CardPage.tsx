@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { ArrowLeft, ChevronLeft, ChevronRight, Expand, Pause, Play, RotateCw, Sparkles, X } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { ArrowLeft, Captions, ChevronLeft, ChevronRight, Expand, Pause, Play, RotateCcw, RotateCw, Sparkles, X } from "lucide-react";
 import { assetUrl } from "../remoteAssets";
 import { GameRange } from "../components/GameRange";
 import { MemberBadge } from "../components/MemberBadge";
@@ -10,6 +10,7 @@ import { CardCorner } from "./CardCorner";
 import { cardTitle, frameOf, fullArt, getMovie, homeFor, homeMovie, RARITY_ORDER, RARITY_TEXT, thumb, listThumb, type CardEntry, type CardsFile } from "./cards";
 import { isVertical, Segmented } from "./CardViewer";
 import { gachaSound } from "./sound";
+import { HeroVoiceSubtitles, useActiveVoiceSub, VoiceRowBody } from "./CardVoiceSubtitles";
 import { obtainedAt } from "./cardList";
 import { CornerLoading, HeldLayers, useHeldView, useImageReady, ViewVideo } from "./cardMedia";
 import {
@@ -43,7 +44,7 @@ const FOCUS = "focus-visible:outline focus-visible:outline-2 focus-visible:outli
 
 export const PAGE_TEXT = {
   ja: {
-    back: "カード一覧", prev: "前のカード", next: "次のカード", zoom: "拡大", close: "閉じる", rotate: "回転",
+    back: "カード一覧", prev: "前のカード", next: "次のカード", zoom: "拡大", close: "閉じる", rotate: "回転", replay: "最初から再生", subs: "字幕",
     before: "特訓前", after: "特訓後", art: "イラスト", home: "ホーム", show: "表示", version: "特訓", get: "獲得演出", training: "特訓演出",
     stage: (e: number) => (e === 0 ? "特訓前" : `${e}回`), stageLong: (e: number) => (e === 0 ? "特訓前" : `特訓${e}回`), stats: "ステータス", level: "Lv.", skillLevel: "スキルLv.",
     stat: ["スマイル", "ピュア", "クール", "メンタル"],
@@ -73,7 +74,7 @@ export const PAGE_TEXT = {
     ) as ReactNode,
   },
   en: {
-    back: "Cards", prev: "Previous card", next: "Next card", zoom: "Full screen", close: "Close", rotate: "Rotate",
+    back: "Cards", prev: "Previous card", next: "Next card", zoom: "Full screen", close: "Close", rotate: "Rotate", replay: "Replay", subs: "Subtitles",
     before: "Before training", after: "After training", art: "Art", home: "Home", show: "Show", version: "Training", get: "Get movie", training: "Training movie",
     stage: (e: number) => (e === 0 ? "Untrained" : `×${e}`), stageLong: (e: number) => (e === 0 ? "Untrained" : `Trained ×${e}`), stats: "Stats", level: "Lv.", skillLevel: "Skill Lv.",
     stat: ["Smile", "Pure", "Cool", "Mental"],
@@ -133,7 +134,11 @@ export function CardPage({ series, cards, index, lang, save, list, onBack, onOpe
   const [after, setAfter] = useState(false);
   const [media, setMedia] = useState<MediaKind>("art");
   const [zoom, setZoom] = useState(false);
+  const [movieFs, setMovieFs] = useState(false);
+  const [subsOn, setSubsOn] = useState(true);
+  const [replayRun, setReplayRun] = useState(0);
   useEscape(() => setZoom(false), zoom);
+  useEscape(() => setMovieFs(false), movieFs);
   const [stageIdx, setStageIdx] = useState(-1);
   const [level, setLevel] = useState(0);
   const [mode, setMode] = useState<"sis" | "rg">("sis");
@@ -156,11 +161,14 @@ export function CardPage({ series, cards, index, lang, save, list, onBack, onOpe
     setAfter(false);
     setMedia("art");
     setZoom(false);
+    setMovieFs(false);
     setStageIdx(-1);
     setLevel(0);
     setSkillLv(0);
+    gachaSound.stopCardVoice(0.12);
     scrollTo({ top: 0 });
   }, [series]);
+  useEffect(() => () => gachaSound.stopCardVoice(0.1), []);
 
   // the get movie's sound, as the gacha popup plays it: the pull's BGM under the movie and the card's get voice
   // (gachaSound.startMoment / endMoment, src/gacha/sound.ts)
@@ -168,7 +176,12 @@ export function CardPage({ series, cards, index, lang, save, list, onBack, onOpe
     if (media !== "get") return;
     gachaSound.startMoment(series);
     return () => gachaSound.endMoment();
-  }, [media, series]);
+  }, [media, series, replayRun]);
+
+  const replayMovie = useCallback(() => {
+    if (media === "get") gachaSound.unlock();
+    setReplayRun((n) => n + 1);
+  }, [media]);
 
   const pos = list.indexOf(series);
   const prev = pos > 0 ? list[pos - 1] : null;
@@ -176,13 +189,13 @@ export function CardPage({ series, cards, index, lang, save, list, onBack, onOpe
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.altKey || e.metaKey || e.ctrlKey || (e.target as HTMLElement)?.closest("input, textarea, [role=slider]")) return;
-      if (zoom) return;
+      if (zoom || movieFs) return;
       if (e.key === "ArrowLeft" && prev) onOpen(prev);
       else if (e.key === "ArrowRight" && next) onOpen(next);
     };
     addEventListener("keydown", onKey);
     return () => removeEventListener("keydown", onKey);
-  }, [prev, next, onOpen, zoom]);
+  }, [prev, next, onOpen, zoom, movieFs]);
 
   const maxStats = useMemo(() => {
     const m = [0, 0, 0, 0];
@@ -236,10 +249,28 @@ export function CardPage({ series, cards, index, lang, save, list, onBack, onOpe
       <div className="mx-auto max-w-6xl lg:grid lg:grid-cols-[minmax(0,1.45fr)_minmax(360px,1fr)] lg:grid-rows-[auto_1fr] lg:gap-x-8 lg:px-4 lg:pt-4">
         {/* the picture and its movies */}
         <div className="lg:col-start-1 lg:row-start-1">
-          <Stage card={card} series={series} media={media} artId={artId} homeId={homeFor(card, after)} prev={prev} next={next} onOpen={onOpen}>
+          <Stage
+            card={card}
+            series={series}
+            media={media}
+            artId={artId}
+            homeId={homeFor(card, after)}
+            prev={prev}
+            next={next}
+            onOpen={onOpen}
+            replayRun={replayRun}
+            fullscreen={movieFs && media !== "art"}
+            onExitFullscreen={() => setMovieFs(false)}
+            onReplay={media === "get" || media === "training" ? replayMovie : undefined}
+            detail={detail}
+            lang={lang}
+            subsOn={subsOn}
+            onToggleSubs={() => setSubsOn((v) => !v)}
+            labels={{ close: p.close, replay: p.replay, subs: p.subs }}
+          >
             {/* before / after training (the popup's Training segment), on the picture where the art or home movie has both */}
             {(media === "art" ? hasAfter : media === "home" && (card.home?.length ?? 0) > 1) && (
-              <div className="absolute bottom-2.5 left-2.5 rounded-full bg-black/55 backdrop-blur">
+              <div className="absolute bottom-2.5 left-2.5 z-30 rounded-full bg-black/55 backdrop-blur">
                 <Segmented
                   label={p.version}
                   value={after ? "after" : "before"}
@@ -251,10 +282,35 @@ export function CardPage({ series, cards, index, lang, save, list, onBack, onOpe
                 />
               </div>
             )}
-            {media === "art" && (
-              <button type="button" onClick={() => setZoom(true)} aria-label={p.zoom} title={p.zoom} className={`absolute bottom-2.5 right-2.5 flex h-10 w-10 items-center justify-center rounded-full bg-black/55 text-white backdrop-blur hover:bg-black/70 ${FOCUS}`}>
-                <Expand size={16} />
-              </button>
+            {!(movieFs && media !== "art") && (
+              <div className="absolute bottom-2.5 right-2.5 z-30 flex items-center gap-1.5">
+                {detail?.voices && (
+                  <button
+                    type="button"
+                    onClick={() => setSubsOn((v) => !v)}
+                    aria-pressed={subsOn}
+                    aria-label={p.subs}
+                    title={p.subs}
+                    className={`flex h-10 w-10 items-center justify-center rounded-full backdrop-blur transition ${FOCUS} ${
+                      subsOn ? "bg-black/60 text-white hover:bg-black/75" : "bg-black/45 text-white/45 hover:bg-black/65 hover:text-white/80"
+                    }`}
+                  >
+                    <Captions size={16} />
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (media === "art") setZoom(true);
+                    else setMovieFs(true);
+                  }}
+                  aria-label={p.zoom}
+                  title={p.zoom}
+                  className={`flex h-10 w-10 items-center justify-center rounded-full bg-black/55 text-white backdrop-blur hover:bg-black/70 ${FOCUS}`}
+                >
+                  <Expand size={16} />
+                </button>
+              </div>
             )}
           </Stage>
           {/* what the picture shows (the popup's Show segment): only where there's more than the art */}
@@ -271,6 +327,7 @@ export function CardPage({ series, cards, index, lang, save, list, onBack, onOpe
                 ]}
                 onChange={(kind) => {
                   if (kind === "get") gachaSound.unlock(); // a tap: browsers start sound only from one
+                  if (kind === media && (kind === "get" || kind === "training")) setReplayRun((n) => n + 1);
                   setMedia(kind);
                 }}
               />
@@ -379,7 +436,7 @@ export function CardPage({ series, cards, index, lang, save, list, onBack, onOpe
         </div>
 
         <div className="px-3.5 pb-10 lg:col-start-1 lg:row-start-2 lg:px-0">
-          {detail?.voices && <Voices series={series} detail={detail} p={p} />}
+          {detail?.voices && <Voices series={series} detail={detail} defaultCid={card.m[0] ?? null} lang={lang} p={p} />}
 
           <Section title={p.obtain}>
             <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 font-jp text-sm">
@@ -454,8 +511,31 @@ function StageArt({ id, alt, onReady }: { id: number; alt: string; onReady: () =
 /**
  * The art (landscape) or a movie (portrait) over the art blurred; a horizontal swipe steps to the previous / next. A
  * switch keeps the view on screen until the next has a frame, with the corner loading pill while it waits (cardMedia.tsx).
+ *
+ * For movies (`home`, `get`, `training`), `fullscreen` promotes this exact container in-place into a full-viewport
+ * overlay (plus Fullscreen API where supported), keeping video, BGM, voice audio, and synced subtitles running
+ * continuously without restarting.
  */
-function Stage({ card, series, media, artId, homeId, prev, next, onOpen, children }: {
+function Stage({
+  card,
+  series,
+  media,
+  artId,
+  homeId,
+  prev,
+  next,
+  onOpen,
+  replayRun,
+  fullscreen,
+  onExitFullscreen,
+  onReplay,
+  detail,
+  lang,
+  subsOn,
+  onToggleSubs,
+  labels,
+  children,
+}: {
   card: CardEntry;
   series: number;
   media: MediaKind;
@@ -465,21 +545,77 @@ function Stage({ card, series, media, artId, homeId, prev, next, onOpen, childre
   prev: number | null;
   next: number | null;
   onOpen: (s: number) => void;
+  replayRun: number;
+  fullscreen: boolean;
+  onExitFullscreen: () => void;
+  onReplay?: () => void;
+  detail: CardDetail | null;
+  lang: Lang;
+  subsOn: boolean;
+  onToggleSubs: () => void;
+  labels: { close: string; replay: string; subs: string };
   children: ReactNode;
 }) {
+  const stageRef = useRef<HTMLDivElement>(null);
+  const [chromeVisible, setChromeVisible] = useState(true);
+  const hideTimer = useRef<number | null>(null);
   const [getPart, setGetPart] = useState<"in" | "loop">("in");
   const [trainPart, setTrainPart] = useState<"in" | "loop">("in");
-  // a movie starts at its intro whenever it's picked again or the card changes (reset during render: no render shows
-  // the new choice at the old part)
-  const [partsFor, setPartsFor] = useState(`${media}:${series}`);
+  // a movie starts at its intro whenever it's picked again, replayed, or the card changes (reset during render: no
+  // render shows the new choice at the old part)
+  const [partsFor, setPartsFor] = useState(`${media}:${series}:${replayRun}`);
   // each pick of a movie is a new element, so it plays from its intro (a held, ended intro would be reused, frozen)
   const [run, setRun] = useState(0);
-  if (partsFor !== `${media}:${series}`) {
-    setPartsFor(`${media}:${series}`);
+  if (partsFor !== `${media}:${series}:${replayRun}`) {
+    setPartsFor(`${media}:${series}:${replayRun}`);
     setGetPart("in");
     setTrainPart("in");
     setRun((n) => n + 1);
   }
+
+  // Enter/exit native Fullscreen API where supported (desktop/Android), falling back seamlessly to fixed inset-0 (iOS)
+  useEffect(() => {
+    if (!fullscreen) {
+      if (document.fullscreenElement === stageRef.current) void document.exitFullscreen?.().catch(() => {});
+      return;
+    }
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const el = stageRef.current;
+    let enteredNative = false;
+    if (el && el.requestFullscreen && document.fullscreenElement !== el) {
+      void el.requestFullscreen().catch(() => {});
+    }
+    const onFsChange = () => {
+      if (document.fullscreenElement === el) enteredNative = true;
+      else if (enteredNative) onExitFullscreen();
+    };
+    document.addEventListener("fullscreenchange", onFsChange);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      document.removeEventListener("fullscreenchange", onFsChange);
+      if (document.fullscreenElement === el) void document.exitFullscreen?.().catch(() => {});
+    };
+  }, [fullscreen, onExitFullscreen]);
+
+  // Auto-hide fullscreen chrome after 3.5 s (tap toggles it back, YouTube/LiveViewer style)
+  const bumpChrome = useCallback(() => {
+    setChromeVisible(true);
+    if (hideTimer.current !== null) clearTimeout(hideTimer.current);
+    hideTimer.current = window.setTimeout(() => setChromeVisible(false), 3500);
+  }, []);
+  useEffect(() => {
+    if (!fullscreen) {
+      setChromeVisible(true);
+      if (hideTimer.current !== null) clearTimeout(hideTimer.current);
+      return;
+    }
+    bumpChrome();
+    return () => {
+      if (hideTimer.current !== null) clearTimeout(hideTimer.current);
+    };
+  }, [fullscreen, bumpChrome]);
+
   const base = { series, name: card.name, art: artId };
   const wanted: StageLayer =
     media === "get"
@@ -491,61 +627,149 @@ function Stage({ card, series, media, artId, homeId, prev, next, onOpen, childre
           : { ...base, key: `${series}:art:${artId}`, kind: "art", id: artId };
   const held = useHeldView(wanted);
   const swipe = useRef<{ x: number; y: number } | null>(null);
-  const video = "h-full max-h-full w-auto max-w-full object-contain";
+  const video = fullscreen ? "h-full w-full object-contain" : "h-full max-h-full w-auto max-w-full object-contain";
+  const hasBottomToggle = media === "art" ? card.art.length > 1 : media === "home" && (card.home?.length ?? 0) > 1;
+  // Clear bottom controls (inline corner buttons on phones & desktop, or fullscreen safe area + home Before/After pill)
+  const subLift = fullscreen ? (hasBottomToggle && chromeVisible ? 68 : 28) : 54;
+
   return (
-    <div
-      className="relative flex aspect-[1280/830] w-full touch-pan-y items-center justify-center overflow-hidden bg-black lg:rounded-xl"
-      onPointerDown={(e) => {
-        if (e.pointerType !== "mouse") swipe.current = { x: e.clientX, y: e.clientY };
-      }}
-      onPointerUp={(e) => {
-        const s = swipe.current;
-        swipe.current = null;
-        if (!s) return;
-        const dx = e.clientX - s.x;
-        if (Math.abs(dx) > 60 && Math.abs(dx) > 2 * Math.abs(e.clientY - s.y)) {
-          const to = dx < 0 ? next : prev;
-          if (to) onOpen(to);
+    <div className={fullscreen ? "aspect-[1280/830] w-full bg-black lg:rounded-xl" : undefined}>
+      <div
+        ref={stageRef}
+        className={
+          fullscreen
+            ? "fixed inset-0 z-50 flex h-dvh w-screen items-center justify-center overflow-hidden bg-black pb-[env(safe-area-inset-bottom)] pt-[env(safe-area-inset-top)]"
+            : "relative flex aspect-[1280/830] w-full touch-pan-y items-center justify-center overflow-hidden bg-black lg:rounded-xl"
         }
-      }}
-      onPointerCancel={() => (swipe.current = null)}
-    >
-      {/* the blurred art behind a movie (the art itself covers the stage), going with the picture on screen */}
-      {(held.shown ?? wanted).kind !== "art" || wanted.kind !== "art" ? (
-        <img src={assetUrl(fullArt((held.shown ?? wanted).art))} alt="" aria-hidden className="absolute inset-0 h-full w-full scale-110 object-cover opacity-40 blur-xl" />
-      ) : null}
-      <HeldLayers
-        held={held}
-        render={(l, { onReady, onProgress, isWanted }) =>
-          l.kind === "art" ? (
-            <StageArt id={l.id} alt={l.name} onReady={onReady} />
-          ) : l.kind === "home" ? (
-            <ViewVideo src={assetUrl(homeMovie(l.id))} loop className={video} onReady={onReady} onProgress={onProgress} />
-          ) : l.kind === "get" ? (
-            <ViewVideo
-              src={assetUrl(getMovie(l.series, l.part))}
-              loop={l.part === "loop"}
-              className={video}
-              // the card's get voice 5 s into the movie, as the pull plays it (gachaSound.movieStarted)
-              onPlaying={() => l.part === "in" && gachaSound.movieStarted()}
-              onEnded={() => l.part === "in" && isWanted() && setGetPart("loop")}
-              onReady={onReady}
-              onProgress={onProgress}
-            />
-          ) : (
-            <ViewVideo
-              src={assetUrl(trainingMovie(l.series, l.part))}
-              loop={l.part === "loop"}
-              className={video}
-              onEnded={() => l.part === "in" && isWanted() && setTrainPart("loop")}
-              onReady={onReady}
-              onProgress={onProgress}
-            />
-          )
-        }
-      />
-      <CornerLoading waiting={held.waiting} progress={held.progress} className="right-3 top-3" />
-      {children}
+        onClick={(e) => {
+          if (!fullscreen) return;
+          if ((e.target as HTMLElement).closest("button, [role=radiogroup]")) return;
+          if (chromeVisible) {
+            if (hideTimer.current !== null) clearTimeout(hideTimer.current);
+            setChromeVisible(false);
+          } else {
+            bumpChrome();
+          }
+        }}
+        onPointerMove={(e) => {
+          if (fullscreen && e.pointerType === "mouse") bumpChrome();
+        }}
+        onPointerDown={(e) => {
+          if (!fullscreen && e.pointerType !== "mouse") swipe.current = { x: e.clientX, y: e.clientY };
+        }}
+        onPointerUp={(e) => {
+          const s = swipe.current;
+          swipe.current = null;
+          if (!s || fullscreen) return;
+          const dx = e.clientX - s.x;
+          if (Math.abs(dx) > 60 && Math.abs(dx) > 2 * Math.abs(e.clientY - s.y)) {
+            const to = dx < 0 ? next : prev;
+            if (to) onOpen(to);
+          }
+        }}
+        onPointerCancel={() => (swipe.current = null)}
+      >
+        {/* the blurred art behind a movie (the art itself covers the stage), going with the picture on screen */}
+        {(held.shown ?? wanted).kind !== "art" || wanted.kind !== "art" ? (
+          <img src={assetUrl(fullArt((held.shown ?? wanted).art))} alt="" aria-hidden className="absolute inset-0 h-full w-full scale-110 object-cover opacity-40 blur-xl" />
+        ) : null}
+        <HeldLayers
+          held={held}
+          render={(l, { onReady, onProgress, isWanted }) =>
+            l.kind === "art" ? (
+              <StageArt id={l.id} alt={l.name} onReady={onReady} />
+            ) : l.kind === "home" ? (
+              <ViewVideo src={assetUrl(homeMovie(l.id))} loop className={video} onReady={onReady} onProgress={onProgress} />
+            ) : l.kind === "get" ? (
+              <ViewVideo
+                src={assetUrl(getMovie(l.series, l.part))}
+                loop={l.part === "loop"}
+                className={video}
+                // the card's get voice 5 s into the movie, as the pull plays it (gachaSound.movieStarted)
+                onPlaying={() => l.part === "in" && gachaSound.movieStarted()}
+                onEnded={() => l.part === "in" && isWanted() && setGetPart("loop")}
+                onReady={onReady}
+                onProgress={onProgress}
+              />
+            ) : (
+              <ViewVideo
+                src={assetUrl(trainingMovie(l.series, l.part))}
+                loop={l.part === "loop"}
+                className={video}
+                onEnded={() => l.part === "in" && isWanted() && setTrainPart("loop")}
+                onReady={onReady}
+                onProgress={onProgress}
+              />
+            )
+          }
+        />
+        <HeroVoiceSubtitles
+          series={series}
+          detail={detail}
+          defaultCid={card.m[0] ?? null}
+          lang={lang}
+          enabled={subsOn}
+          lift={subLift}
+          fullscreen={fullscreen}
+        />
+        <CornerLoading waiting={held.waiting} progress={held.progress} className="right-3 top-3" />
+        {fullscreen && (
+          <div
+            className={`fixed right-3 top-[max(12px,env(safe-area-inset-top))] z-30 flex gap-2 transition-opacity duration-200 ${
+              chromeVisible ? "opacity-100" : "pointer-events-none opacity-0"
+            }`}
+          >
+            {onReplay && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  bumpChrome();
+                  onReplay();
+                }}
+                aria-label={labels.replay}
+                title={labels.replay}
+                className={`flex h-11 w-11 items-center justify-center rounded-full bg-black/60 text-white backdrop-blur hover:bg-black/80 ${FOCUS}`}
+              >
+                <RotateCcw size={18} />
+              </button>
+            )}
+            {detail?.voices && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  bumpChrome();
+                  onToggleSubs();
+                }}
+                aria-pressed={subsOn}
+                aria-label={labels.subs}
+                title={labels.subs}
+                className={`flex h-11 w-11 items-center justify-center rounded-full backdrop-blur ${FOCUS} ${
+                  subsOn ? "bg-black/60 text-white hover:bg-black/80" : "bg-black/45 text-white/45 hover:bg-black/70"
+                }`}
+              >
+                <Captions size={18} />
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onExitFullscreen();
+              }}
+              aria-label={labels.close}
+              title={labels.close}
+              className={`flex h-11 w-11 items-center justify-center rounded-full bg-black/60 text-white backdrop-blur hover:bg-black/80 ${FOCUS}`}
+            >
+              <X size={18} />
+            </button>
+          </div>
+        )}
+        <div className={fullscreen && !chromeVisible ? "pointer-events-none opacity-0 transition-opacity duration-200" : "transition-opacity duration-200"}>
+          {children}
+        </div>
+      </div>
     </div>
   );
 }
@@ -658,60 +882,95 @@ function SkillCredit({ mode, src }: { mode: "sis" | "rg"; src?: string[] }) {
   );
 }
 
-function Voices({ series, detail, p }: { series: number; detail: CardDetail; p: (typeof PAGE_TEXT)["ja"] | (typeof PAGE_TEXT)["en"] }) {
-  const [playing, setPlaying] = useState<string | null>(null);
-  const audio = useRef<HTMLAudioElement | null>(null);
-  useEffect(() => () => audio.current?.pause(), []);
-  useEffect(() => {
-    audio.current?.pause();
-    setPlaying(null);
-  }, [series]);
+function Voices({ series, detail, defaultCid, lang, p }: { series: number; detail: CardDetail; defaultCid: number | null; lang: Lang; p: (typeof PAGE_TEXT)["ja"] | (typeof PAGE_TEXT)["en"] }) {
+  const { active, cues, cueIdx, barRef } = useActiveVoiceSub(series, detail, defaultCid);
+  const playing = active?.cue ?? null;
   const toggle = (v: [string, string | null, 1?]) => {
-    audio.current?.pause();
     if (playing === v[0]) {
-      setPlaying(null);
+      gachaSound.stopCardVoice();
       return;
     }
-    const a = new Audio(assetUrl(voiceUrl(series, v)));
-    a.volume = 0.7;
-    a.onended = () => setPlaying((cur) => (cur === v[0] ? null : cur));
-    // a line stopped before it started (another tapped) rejects with AbortError: only this line's own failure clears it
-    a.play().catch(() => audio.current === a && setPlaying(null));
-    audio.current = a;
-    setPlaying(v[0]);
+    gachaSound.playCardVoice(series, voiceUrl(series, v), v[0], {
+      source: "manual",
+      duration: detail.voiceLen?.[v[0]],
+    });
   };
-  const hasText = !!detail.voiceText && Object.keys(detail.voiceText).length > 0;
+  const hasJa = !!detail.voiceText && Object.keys(detail.voiceText).length > 0;
+  const hasEn = lang === "en" && !!detail.voiceEn && Object.keys(detail.voiceEn).length > 0;
+  const humanSet = new Set(detail.voiceEnHuman ?? []);
+  const hasHuman = hasEn && detail.voices!.some((v) => detail.voiceEn?.[v[0]] && humanSet.has(v[0]));
+  const hasAi = hasEn && detail.voices!.some((v) => detail.voiceEn?.[v[0]] && !humanSet.has(v[0]));
+  const link = "text-action underline underline-offset-2";
   return (
     <Section title={p.voices}>
-      <ul className={hasText ? "space-y-2" : "grid grid-cols-1 gap-1.5 xs:grid-cols-2"}>
+      <ul className={hasJa || hasEn ? "space-y-2" : "grid grid-cols-1 gap-1.5 xs:grid-cols-2"}>
         {detail.voices!.map((v) => {
           const on = playing === v[0];
           const len = detail.voiceLen?.[v[0]];
-          const text = detail.voiceText?.[v[0]];
+          const ja = detail.voiceText?.[v[0]];
+          const en = lang === "en" ? detail.voiceEn?.[v[0]] : undefined;
+          const isHuman = !!en && humanSet.has(v[0]);
+          const hasBody = !!(ja || en);
           return (
-            <li key={v[0]} className={text ? `rounded-lg bg-surface transition ${on ? "ring-1 ring-action" : ""}` : undefined}>
+            <li key={v[0]} className={hasBody ? `overflow-hidden rounded-lg bg-surface transition ${on ? "ring-1 ring-action" : ""}` : undefined}>
               <button
                 type="button"
                 onClick={() => toggle(v)}
                 aria-pressed={on}
-                className={`flex h-11 w-full items-center gap-2.5 px-2.5 text-left font-jp text-xs ${text ? "rounded-t-lg hover:bg-[#182131]" : `rounded-md bg-surface ${on ? "ring-1 ring-action" : "hover:bg-[#182131]"}`} ${FOCUS}`}
+                className={`flex h-11 w-full items-center gap-2.5 px-2.5 text-left font-jp text-xs ${hasBody ? "rounded-t-lg hover:bg-[#182131]" : `rounded-md bg-surface ${on ? "ring-1 ring-action" : "hover:bg-[#182131]"}`} ${FOCUS}`}
               >
                 <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-action-gradient text-white" aria-hidden>
                   {on ? <Pause size={11} className="fill-white" /> : <Play size={11} className="ml-px fill-white" />}
                 </span>
                 <span className="min-w-0 flex-1 truncate font-medium">{p.voiceName(v[0], v[1])}</span>
+                {en && (
+                  <span className={`shrink-0 rounded px-1.5 py-px font-sans text-[10px] ${isHuman ? "bg-action/15 text-action" : "bg-white/5 text-muted"}`}>
+                    {isHuman ? "LLLLVoices" : "AI"}
+                  </span>
+                )}
                 {len !== undefined && <span className="shrink-0 font-sans text-[11px] tabular-nums text-muted">{len < 60 ? `${len.toFixed(1)}s` : `${Math.floor(len / 60)}:${String(Math.round(len % 60)).padStart(2, "0")}`}</span>}
               </button>
-              {text && (
-                <p className="whitespace-pre-line border-t border-line/60 px-3 py-2 font-jp text-[13px] leading-relaxed text-fg/85">
-                  {text}
-                </p>
+              {hasBody && (
+                <VoiceRowBody
+                  cues={on ? cues : []}
+                  active={on}
+                  cueIdx={on ? cueIdx : -1}
+                  barRef={barRef}
+                  ja={ja}
+                  en={en}
+                  lang={lang}
+                  defaultCid={defaultCid}
+                />
               )}
             </li>
           );
         })}
       </ul>
-      {hasText && <p className="mt-2 font-jp text-[11px] text-muted">{p.voiceCredit}</p>}
+      {hasEn ? (
+        <p className="mt-2 text-[11px] text-muted">
+          {hasHuman && (
+            <>
+              English translations from{" "}
+              <a href={`https://ginkle.top/card/${series}/`} target="_blank" rel="noreferrer" className={link}>
+                LLLLVoices
+              </a>
+              {hasAi ? " (with AI translations for remaining lines)" : ""};{" "}
+            </>
+          )}
+          {!hasHuman && hasAi && <>English voice lines are AI-translated; </>}
+          Japanese transcripts from{" "}
+          <a href="https://irodori-drop.com/others/lovelive/hasunosora/linklikecard-portal/" target="_blank" rel="noreferrer" className={link}>
+            Irodori
+          </a>
+          {" and "}
+          <a href="https://wikiwiki.jp/llll_wiki/" target="_blank" rel="noreferrer" className={link}>
+            Link! Like! Love Live! Wiki*
+          </a>
+          .
+        </p>
+      ) : (
+        hasJa && <p className="mt-2 font-jp text-[11px] text-muted">{p.voiceCredit}</p>
+      )}
     </Section>
   );
 }
