@@ -289,11 +289,9 @@ the formats are in `scripts/mrs_export.py`'s docstring. In short:
     closure 0.13–0.17 s before them, so that live's expression packets sit about 0.25 s late on its video (Kaho's
     388.37 s closure is one: her switch to slot 1 at 388.60 s, a blink over her smile, so it looks like `^^`; #468).
     `mrs_export.py --faces-only` rewrites a live's expressions.json on its index's stored clock without the full
-    export's `--sync` / `--avatars` (it matches the full export: fes-20240229's file, with #460's kept repeats
-    dropped, is the bucket's). Both write a switch that was the last packet before the video as the finished
-    cross-fade (weight 1, no switch), so the video's start doesn't fade or blink, and keep a switch and a slider step
-    that share a record time (the 2023 CommandPackets have no send time; 146 in the 9 recordings) 1 ms apart, the
-    later one second.
+    export's `--sync` / `--avatars` (it matches the full export: fes-20240229's file is #466's re-upload row for row,
+    but for the state at 0, which it writes as #467 does). Both keep a switch and a slider step that share a record
+    time (the 2023 CommandPackets have no send time; 146 in the 9 recordings) 1 ms apart, the later one second.
 - **103期2月度 packs muscles as (value + 1) × 10000** instead of value × 1000 (every other MRS
   recording, even 3月度, uses ALST's packing). `mrs_export.py` spots it by the raw median (≈10000 at
   rest instead of ≈0) and re-packs; decoded the plain way the members fold over with their legs up.
