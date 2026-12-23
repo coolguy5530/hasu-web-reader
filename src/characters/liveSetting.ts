@@ -268,7 +268,7 @@ export class LiveSetting {
     // the world matrices once, before the moving lights read them (beforeRender: the gobos' and beams' object space;
     // else a frame old while a head pans, #441), then the renderer's own update is off for the frame's passes, as in
     // LiveStage.render
-    scene.updateMatrixWorld();
+    scene.updateMatrixWorld(true); // forced: the matrixAutoUpdate-off holders (VLB, items) too, whatever the scene's own flag
     const matrixAuto = scene.matrixWorldAutoUpdate;
     scene.matrixWorldAutoUpdate = false;
     try {
