@@ -30,7 +30,7 @@ test("only switch packets whose two expressions allow it start a blink; another 
   near(switchBlink(tr, 10.25, (next, last) => next !== 2 && last !== 2), 0); // 10.15 doesn't qualify; 10's is over
   near(switchBlink(tr, 10.12, (next, last) => next !== 2 && last !== 2), 0.704512); // 10's blink runs on, opening
   near(switchBlink(tr, 11.1, always), 0); // a weight packet never blinks
-  near(switchBlink(track([[10, 1, 1, 0, false]]), 10.1, always), 0); // the 2023 format: no flag
+  near(switchBlink(track([[10, 1, 1, 0, false]]), 10.1, always), 0); // a track with no switch packet never blinks
 });
 
 test("a switch packet fades next in over 0.11 s whatever its weight; other packets set theirs", () => {
