@@ -466,7 +466,9 @@ Other sessions have these. Check before starting something that overlaps.
 - **MV field audit** (#398, 2026-12-22): the exports checked field by field against the player (`docs/pjsk-mv.md`, "The
   field-by-field audit"); fog, foreground blur, floor reflections, effect light and keywords, clip choice, post track
   types and int curves fixed. Left: the planar reflection (10 MVs), CopyTransform and StageObjDrawCameraSelect,
-  particle modes and render alignment, material channels beyond `_Color` / `_MainTex_ST`, texture-only shaders, the
+  particle modes and render alignment (mostly done 2026-12-22 on `agents/mv-particles`, `docs/pjsk-mv.md`, "Unity's particle
+  behaviours, measured"; left there: a moving binding's share of world-space particles and Rate over Distance, the stretched
+  billboards' camera velocity scale, supernova's firework prefabs drawn off to the side), material channels beyond `_Color` / `_MainTex_ST`, texture-only shaders, the
   `m_Loop` and `MeshEnable_*` clips, Point filtering. `scripts/check_mv_coverage.py` lists them and fails on a value
   nobody has checked; run it after each export.
 - **Insert copies against the official videos** (#392, 2026-12-22): the copies and override tracks of 26 MVs play

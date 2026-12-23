@@ -754,7 +754,10 @@ from the effect timeline bundle (`live_pv/timeline/<mv>/effect`), whose prefabs 
     starts 20 sparks, each spark's flight starts its trail): sub-emitters now chain to any depth (they had played the
     middle system as if it started on its own at the clip's start). supernova's firework prefabs still don't show at
     93–106 s: they sit 170–220 m to the side (+x) while the camera looks down −z, where the official video has them
-    behind the dancers (not yet looked into).
+    behind the dancers (not yet looked into). Cost: a firework moment (supernova at 99 s, about 6,000 trail particles)
+    takes the page's update + render from 11 to 14 ms on this Mac, with Limit Velocity's 60 Hz steps carried over from
+    the frame before per particle (a pure function of the particle, so a seek just recomputes) and the trail children
+    started on their parent's sampled path.
   - *World-space simulation* (2,059 systems; 623 of them in 19 MVs moved by their prefab's animation): Unity keeps a
     particle where it was born. The player evaluates the prefab's animation at the particle's birth (the emitter's
     simulation space then, the binding as now) and maps the start point and the start-velocity travel from there into
