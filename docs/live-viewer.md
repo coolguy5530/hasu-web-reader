@@ -292,8 +292,9 @@ the formats are in `scripts/mrs_export.py`'s docstring. In short:
     export's `--sync` / `--avatars` (it matches the full export: fes-20240229's file is #466's re-upload row for row,
     but for the state at 0, which it writes as #467 does). Both keep a switch and a slider step that share a record
     time (the 2023 CommandPackets have no send time; 146 in the 9 recordings) 1 ms apart, the later one second. The 9 lives'
-    `expressions.json` were re-exported with it and uploaded on 2026-12-23 (the user's OK), each the bucket's old file plus
-    its switch rows (581–4298).
+    `expressions.json` were re-exported with it and uploaded on 2026-12-23 (the user's OK): each is the bucket's old file plus
+    its switch rows, 581–4298 of the 590–4323 (those from more than 1 s before the video only set the state at 0, written
+    as #467 writes it, so the files differ there too).
 - **103期2月度 packs muscles as (value + 1) × 10000** instead of value × 1000 (every other MRS
   recording, even 3月度, uses ALST's packing). `mrs_export.py` spots it by the raw median (≈10000 at
   rest instead of ≈0) and re-packs; decoded the plain way the members fold over with their legs up.
