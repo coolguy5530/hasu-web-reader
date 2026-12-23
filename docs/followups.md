@@ -295,8 +295,6 @@ Other sessions have these. Check before starting something that overlaps.
 
 ## Character viewer (`characters.html`)
 
-- **The gobo patterns trail the moving heads by a frame** (#441) (2026-12-22, from #439's review): `LiveSetting.render` calls
-  `DmxRenderer.beforeRender` before the scene's world matrices are updated (r170 too). One update at its top would fix it.
 - **What's left after v1** (#161) (v1 2026-12-16, redone 2026-12-17 in the game's look: one character, outfit, story
   motions with a play bar, expressions with face pictures, story backgrounds, shot / angle / lens, Save PNG with a
   see-through option, Copy link; `docs/live-viewer.md`, "Character viewer"). Several members on stage: phases 1–2
