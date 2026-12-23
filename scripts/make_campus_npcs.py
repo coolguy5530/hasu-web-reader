@@ -15,7 +15,7 @@ What she says when you talk to her is the story's own:
   in the story's order, the first MAX_TALKS kept.
 - In npcs-<cid>.json (one per player character among The Buds' eight): a "talk" is a real exchange between you (<cid>)
   and her in one part at the same place — your line immediately followed by her reply (both speaking alone, characterId
-  set), continuing up to MAX_LINES lines each way if they go on alternating — at her zone's places first, then anywhere
+  set), continuing up to MAX_LINES lines each way if they go on alternating, in school scenes only (SCHOOL_NOTE, SCHOOL_SET_GROUPS): at her zone's places first, then anywhere else at school
   in the story, 105th term first, with the same MIN_CHARS / MARKS / MAX_TALKS rules. Each line carries its speaker's
   characterId as a 4th element ([ja, en, motion, cid]).
 
@@ -80,6 +80,12 @@ ZONES = [
     },
 ]
 MAX_PER_ZONE = 2
+# School scenes, by the story's own place names (the user's pick for the per-player talks, 2026-12-22: school scenes
+# only, her own spot's places first): a 2D background whose note names a school place (not the dorm), or a 3D set in
+# the story sets' "School" or "Club" groups (src/characters/storySets.ts, scripts/make_story_sets.py).
+SCHOOL_NOTE = re.compile(r"学校|学院|部室|校門|正門|校舎|中庭|教室|廊下|屋上|グラウンド|校庭|体育館|音楽堂|図書室|食堂|レッスンルーム|倉庫|物置")
+NOT_SCHOOL_NOTE = re.compile(r"寮")
+SCHOOL_SET_GROUPS = ("School", "Club")
 MAX_LINES = 3
 # talks kept per member (the first, by term): enough to come back to, small enough for a phone (about 30 kB in all)
 MAX_TALKS = 20
@@ -108,6 +114,10 @@ def main():
         for part in series["parts"]:
             parts.append((part["slug"], f"{series['yearText']} {series['monthText']} · {part['label']}"))
 
+    school_sets = set(re.findall(r'id: "(ppadv[^"]+)"[^}]*group: "(?:' + "|".join(SCHOOL_SET_GROUPS) + r')"',
+                                 (ROOT / "src" / "characters" / "storySets.ts").read_text(encoding="utf-8")))
+    bg_notes: dict[str, Counter] = defaultdict(Counter)
+
     # every member's solo talks per zone, pair exchanges across the story, and her standing motions per zone
     talks: dict[tuple[int, str], list[dict]] = defaultdict(list)
     pair_talks: dict[tuple[int, int], list[dict]] = defaultdict(list)
@@ -132,6 +142,8 @@ def main():
             sb = turn.get("stateBefore") or {}
             sets = [v["id"] for v in (sb.get("props") or {}).values() if v.get("visible") and SET.match(v["id"])]
             place = sets[0] if sets else (sb.get("background") or {}).get("bgId")
+            if not sets and place and (sb.get("background") or {}).get("comment"):
+                bg_notes[place][sb["background"]["comment"]] += 1
             zone = zone_of_place.get(place or "")
             cid = turn.get("characterId")
             if cid not in cids:
@@ -192,7 +204,7 @@ def main():
                 continue
             for k in range(i, i + len(lines)):
                 consumed[(p, n)].add(k)
-            pair_talks[(p, n)].append({"zone": z0, "part": pi, "line": ln0, "lines": lines})
+            pair_talks[(p, n)].append({"zone": z0, "place": pl0, "part": pi, "line": ln0, "lines": lines})
 
     # members to zones: the largest counts first, two at most to a zone
     placed: dict[int, str] = {}
@@ -241,7 +253,17 @@ def main():
     path.write_text(json.dumps(out, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     print(f"{path.relative_to(ROOT)}: {len(npcs)} members, {sum(len(n['talks']) for n in npcs)} talks, {path.stat().st_size / 1e3:.0f} kB")
 
-    # per-player npcs-<cid>.json: real exchanges between you (pcid) and each member on the campus
+    def is_school(place: str | None) -> bool:
+        if not place:
+            return False
+        if place.startswith("ppadv"):
+            return place in school_sets
+        # a background's note: its most common one (a turn can carry the last background's note over)
+        note = (bg_notes[place].most_common(1) or [("", 0)])[0][0]
+        return bool(SCHOOL_NOTE.search(note)) and not NOT_SCHOOL_NOTE.search(note)
+
+    # per-player npcs-<cid>.json: real exchanges between you (pcid) and each member on the campus, in school scenes
+    # only, at her own spot's places first
     for pcid, pname in roster:
         p_used_parts: dict[int, int] = {}
         p_npcs = []
@@ -252,7 +274,7 @@ def main():
                 p_npcs.append({**base, "talks": []})
                 continue
             cand = sorted(
-                pair_talks[(pcid, ncid)],
+                [t for t in pair_talks[(pcid, ncid)] if t["zone"] == zone or is_school(t["place"])],
                 key=lambda t: (0 if t["zone"] == zone else 1, term_rank(parts[t["part"]][0]), t["part"], t["line"]),
             )
             picked = cand[:MAX_TALKS]
@@ -268,7 +290,9 @@ def main():
         p_out = {"live": LIVE, "as": pcid, "zones": zones_out, "parts": p_part_list, "npcs": p_npcs}
         p_path = dest / f"npcs-{pcid}.json"
         p_path.write_text(json.dumps(p_out, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
-        print(f"{p_path.relative_to(ROOT)} ({pname}): {sum(len(n['talks']) for n in p_npcs)} talks ({zone_hits} in-zone), {len(p_part_list)} parts, {p_path.stat().st_size / 1e3:.0f} kB")
+        few = [f"{n['name']} {len(n['talks'])}" for n in p_npcs if n["cid"] != pcid and len(n["talks"]) < MAX_TALKS]
+        print(f"{p_path.relative_to(ROOT)} ({pname}): {sum(len(n['talks']) for n in p_npcs)} talks ({zone_hits} at her spot), "
+              f"{len(p_part_list)} parts, {p_path.stat().st_size / 1e3:.0f} kB" + (f"; under {MAX_TALKS}: {', '.join(few)}" if few else ""))
 
 
 if __name__ == "__main__":

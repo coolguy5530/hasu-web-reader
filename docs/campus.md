@@ -72,9 +72,9 @@ at the gym), in her most common standing motion there. What she says depends on 
 
 - **Playing one of The Buds' eight** (`npcs-<cid>.json`, 48–57 kB each): each talk is a real exchange between you and
   her in one part at the same place — your line immediately followed by her reply (both speaking alone, `characterId`
-  set), continuing up to 3 lines each way while they alternate — at her zone's places first, then anywhere in the story,
+  set), continuing up to 3 lines each way while they alternate — at her zone's places first, then anywhere else at school (school scenes only: the user, 2026-12-22),
   105th term first, at least 12 characters (less dots and marks), 20 kept per pair (140 talks per player character;
-  1,120 talks and 2,582 lines across all 8 files, 269 in-zone, all with English). Each line carries its speaker's
+  1,117 talks across all 8 files, 269 at her spot and the rest elsewhere at school; Izumi has 19 and 18 with Kaho and Rurino as the player, everyone else 20). Each line carries its speaker's
   `characterId`, so the message window shows `[花帆]` for yours and hers for her reply.
 - **Anyone else** (fallback `npcs.json`): up to three of her own lines in a row in one part at her zone's places, no
   one else speaking between, at least 12 characters, lines of dots alone skipped; 105th term first, 20 kept each
