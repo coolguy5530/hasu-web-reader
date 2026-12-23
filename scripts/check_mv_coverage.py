@@ -43,10 +43,10 @@ SHADER_GAPS = {
     "": "shader not resolved (unity_builtin_extra or an unfetched bundle): drawn opaque",
 }
 # Material keywords (m_ValidKeywords): Particle/Uber-*'s variants, the stage's
-KEYWORDS_HANDLED = {"BRIGHTNESS", "SOFT", "COLORMAP", "APPLY_FOG", "_USE_OVERLAY_FLIPBOOK"}
+# (_USE_PLANAR_REFLECTION: the planar floor reflection, stage/planarReflection.ts, 2026-12-22)
+KEYWORDS_HANDLED = {"BRIGHTNESS", "SOFT", "COLORMAP", "APPLY_FOG", "_USE_OVERLAY_FLIPBOOK", "_USE_PLANAR_REFLECTION"}
 KEYWORD_GAPS = {
     "CALC_DEPTH": "the particle's depth into the depth-of-field target isn't written",
-    "_USE_PLANAR_REFLECTION": "the planar floor reflection isn't drawn (the floor is opaque, the dancers' mirrored pass off)",
     "_MANY_CHARACTER": "Brightness/Monitor's _BgTex mix isn't drawn",
     "_SURFACE_TYPE_TRANSPARENT": "URP surface keyword (URP shaders are drawn plainly)",
     "_ALPHABLEND_ON": "Standard shader keyword (drawn plainly)",

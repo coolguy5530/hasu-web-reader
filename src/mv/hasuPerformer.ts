@@ -81,6 +81,16 @@ export interface HasuPerformer {
   reflection: THREE.Group;
   /** the reflection drawn where she is and her meshes are, if `on` */
   syncReflection(on: boolean): void;
+  /**
+   * Her meshes a planar floor reflection draws (planarReflection.ts: the Character-Caster pass of PJSK's body, face and
+   * hair shader; here the same toon meshes reflectionOf mirrors, not the outlines)
+   */
+  casters: THREE.Mesh[];
+  /**
+   * For the planar reflection's pass (on) and after it (off): the Character-Caster program is her toon colour without the
+   * rim light (Hidden/Sekai/Live/Reflection's GLES3 program has none), so the rim is off while it draws
+   */
+  setCasterPass(on: boolean): void;
   /** the stage's fog on her (the MV stage's dancers; off for a preview elsewhere, which shares the fog uniforms) */
   setFog(on: boolean): void;
   /** run after the body is posed: helper bones, face rig, and secondary hair/skirt cloth physics */
@@ -355,10 +365,16 @@ function finishPerformer(
   const reflection = reflectionOf(model);
   let disposed = false;
   let lastClothT = NaN;
+  let rimOn = 0;
   return {
     costume,
     model,
     reflection: reflection.group,
+    casters: reflection.pairs.map(([src]) => src),
+    setCasterPass(on: boolean) {
+      if (on) [rimOn, light.sekaiRimOn.value] = [light.sekaiRimOn.value, 0];
+      else light.sekaiRimOn.value = rimOn;
+    },
     setFog(on: boolean) {
       light.sekaiFogOn.value = on ? 1 : 0;
     },

@@ -28,6 +28,7 @@ import { loadMvEnvironment, setToonLightDirection, stageLight, type MvEnvironmen
 import { loadMvEffects, type MvEffects } from "./stage/MvEffects";
 import { loadMvPost, type MvPost } from "./stage/MvPost";
 import { MvItems, type BonePair, type Contact, type ItemInfo } from "./stage/MusicItems";
+import type { CasterSet } from "./stage/planarReflection";
 import type { ExternalCapsuleCollider } from "../engine/cloth";
 import { assetUrl } from "../remoteAssets";
 import { loadPjskCatalog } from "../castSwapStore";
@@ -482,7 +483,9 @@ export class MvStage implements PreviewSource {
   /** The MV's stage (stage/stage.json + stage.glb), or none: an MV whose stage isn't exported keeps the plain floor. */
   private async loadStage() {
     try {
-      const base = assetUrl(`${this.source.base}/stage`);
+      // (dev only: `?stageOverride=<url>` loads a re-export from there, to test it before it goes to the bucket)
+      const override = import.meta.env.DEV && !this.host ? new URLSearchParams(location.search).get("stageOverride") : null;
+      const base = override || assetUrl(`${this.source.base}/stage`);
       const [env, post] = await Promise.all([
         loadMvEnvironment(base),
         loadMvPost(base).catch((e) => {
@@ -883,6 +886,8 @@ export class MvStage implements PreviewSource {
       this.renderSubFeed(t);
     }
     env?.cameraPass(false);
+    // the planar floor reflection for this camera, before the frame that samples it (PlanarReflectionPass: before the opaques)
+    if (env?.planarReflection) this.renderPlanar(env, this.camera, t);
     if (env && this.post && this.showPost) {
       this.post.noBloom = this.suppressBloom;
       // the bloom's sources: the stage, the effects, and the dancers (their rim × emission, hasuPerformer.ts)
@@ -1098,6 +1103,8 @@ export class MvStage implements PreviewSource {
     camera.position.y += this.rigOffset("sub", t);
     camera.updateMatrixWorld();
     this.env?.followSubCamera(camera);
+    // (the reflection pass runs for each camera the URP renderer draws, the sub camera's too)
+    if (this.env?.planarReflection) this.renderPlanar(this.env, camera, t);
     const background = this.scene.background;
     const clear = this.renderer.getClearColor(new THREE.Color());
     const alpha = this.renderer.getClearAlpha();
@@ -1109,6 +1116,18 @@ export class MvStage implements PreviewSource {
     this.renderer.setRenderTarget(null);
     this.renderer.setClearColor(clear, alpha);
     this.scene.background = background;
+  }
+
+  /**
+   * The planar floor reflection (stage/planarReflection.ts) for `camera`: the stage's casters, the props', and the dancers'
+   * toon meshes (their Character-Caster pass: colour-blended, no rim)
+   */
+  private renderPlanar(env: MvEnvironment, camera: THREE.PerspectiveCamera, t: number) {
+    const performers = this.slots.flatMap((s) => (s.performer ? [s.performer] : []));
+    const dancers: CasterSet = { meshes: performers.flatMap((p) => p.casters), drawn: () => true, blend: true };
+    for (const p of performers) p.setCasterPass(true);
+    env.renderPlanarReflection(this.renderer, this.scene, camera, [dancers, ...(this.items?.casters ?? [])], t);
+    for (const p of performers) p.setCasterPass(false);
   }
 
   /** The main or sub camera rig's CameraAdjustment height at t, for the dancers in their positions now. */
