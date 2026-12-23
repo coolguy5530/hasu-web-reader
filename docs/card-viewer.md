@@ -89,6 +89,13 @@ displayed under each playable voice line on the card page (credited and linked b
   voices under `クロスボイス`; `whisper-large-v3-mlx` was run over the short `gacha_0001` and `spappeal_0101` clips solely
   to locate the exact split boundary inside the human-written text (keeping 100% of the human transcription), and to
   transcribe the 2 unused duet cues on `1021506` (`spappeal_0101` / `spduet_0101`).
+- **English voice translations** (added 2026-12-22): 4,216/4,216 cues (`data_cache/card_voices_en.json`,
+  `scripts/import_card_voices_en.py`), stored in `voiceEn` with `voiceEnHuman` marking human-translated cues:
+  - **LLLLVoices** (`ginkle.top` — Afi, Penggu, Alex, Riimuda, Toad, Luna): 907 human fan-translated cues across 187 cards
+    (Acquisition Voice split cleanly across `gacha_0001`/`gacha_0002`, Idolization 1 & 2, and Cross Voice), labeled
+    `LLLLVoices` and linked directly to `ginkle.top/card/<series>/`.
+  - **AI fills**: 3,309 remaining cues (the other 351 cards and short live/skill lines), translated in the terminology
+    and character-voice style of the Idol Story / Riimuda fan translations and labeled `AI`.
 
 ## The page
 

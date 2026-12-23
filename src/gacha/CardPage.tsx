@@ -379,7 +379,7 @@ export function CardPage({ series, cards, index, lang, save, list, onBack, onOpe
         </div>
 
         <div className="px-3.5 pb-10 lg:col-start-1 lg:row-start-2 lg:px-0">
-          {detail?.voices && <Voices series={series} detail={detail} p={p} />}
+          {detail?.voices && <Voices series={series} detail={detail} lang={lang} p={p} />}
 
           <Section title={p.obtain}>
             <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 font-jp text-sm">
@@ -658,7 +658,7 @@ function SkillCredit({ mode, src }: { mode: "sis" | "rg"; src?: string[] }) {
   );
 }
 
-function Voices({ series, detail, p }: { series: number; detail: CardDetail; p: (typeof PAGE_TEXT)["ja"] | (typeof PAGE_TEXT)["en"] }) {
+function Voices({ series, detail, lang, p }: { series: number; detail: CardDetail; lang: Lang; p: (typeof PAGE_TEXT)["ja"] | (typeof PAGE_TEXT)["en"] }) {
   const [playing, setPlaying] = useState<string | null>(null);
   const audio = useRef<HTMLAudioElement | null>(null);
   useEffect(() => () => audio.current?.pause(), []);
@@ -680,38 +680,80 @@ function Voices({ series, detail, p }: { series: number; detail: CardDetail; p: 
     audio.current = a;
     setPlaying(v[0]);
   };
-  const hasText = !!detail.voiceText && Object.keys(detail.voiceText).length > 0;
+  const hasJa = !!detail.voiceText && Object.keys(detail.voiceText).length > 0;
+  const hasEn = lang === "en" && !!detail.voiceEn && Object.keys(detail.voiceEn).length > 0;
+  const humanSet = new Set(detail.voiceEnHuman ?? []);
+  const hasHuman = hasEn && detail.voices!.some((v) => detail.voiceEn?.[v[0]] && humanSet.has(v[0]));
+  const hasAi = hasEn && detail.voices!.some((v) => detail.voiceEn?.[v[0]] && !humanSet.has(v[0]));
+  const link = "text-action underline underline-offset-2";
   return (
     <Section title={p.voices}>
-      <ul className={hasText ? "space-y-2" : "grid grid-cols-1 gap-1.5 xs:grid-cols-2"}>
+      <ul className={hasJa || hasEn ? "space-y-2" : "grid grid-cols-1 gap-1.5 xs:grid-cols-2"}>
         {detail.voices!.map((v) => {
           const on = playing === v[0];
           const len = detail.voiceLen?.[v[0]];
-          const text = detail.voiceText?.[v[0]];
+          const ja = detail.voiceText?.[v[0]];
+          const en = lang === "en" ? detail.voiceEn?.[v[0]] : undefined;
+          const isHuman = !!en && humanSet.has(v[0]);
+          const hasBody = !!(ja || en);
           return (
-            <li key={v[0]} className={text ? `rounded-lg bg-surface transition ${on ? "ring-1 ring-action" : ""}` : undefined}>
+            <li key={v[0]} className={hasBody ? `rounded-lg bg-surface transition ${on ? "ring-1 ring-action" : ""}` : undefined}>
               <button
                 type="button"
                 onClick={() => toggle(v)}
                 aria-pressed={on}
-                className={`flex h-11 w-full items-center gap-2.5 px-2.5 text-left font-jp text-xs ${text ? "rounded-t-lg hover:bg-[#182131]" : `rounded-md bg-surface ${on ? "ring-1 ring-action" : "hover:bg-[#182131]"}`} ${FOCUS}`}
+                className={`flex h-11 w-full items-center gap-2.5 px-2.5 text-left font-jp text-xs ${hasBody ? "rounded-t-lg hover:bg-[#182131]" : `rounded-md bg-surface ${on ? "ring-1 ring-action" : "hover:bg-[#182131]"}`} ${FOCUS}`}
               >
                 <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-action-gradient text-white" aria-hidden>
                   {on ? <Pause size={11} className="fill-white" /> : <Play size={11} className="ml-px fill-white" />}
                 </span>
                 <span className="min-w-0 flex-1 truncate font-medium">{p.voiceName(v[0], v[1])}</span>
+                {en && (
+                  <span className={`shrink-0 rounded px-1.5 py-px font-sans text-[10px] ${isHuman ? "bg-action/15 text-action" : "bg-white/5 text-muted"}`}>
+                    {isHuman ? "LLLLVoices" : "AI"}
+                  </span>
+                )}
                 {len !== undefined && <span className="shrink-0 font-sans text-[11px] tabular-nums text-muted">{len < 60 ? `${len.toFixed(1)}s` : `${Math.floor(len / 60)}:${String(Math.round(len % 60)).padStart(2, "0")}`}</span>}
               </button>
-              {text && (
-                <p className="whitespace-pre-line border-t border-line/60 px-3 py-2 font-jp text-[13px] leading-relaxed text-fg/85">
-                  {text}
-                </p>
+              {hasBody && (
+                <div className="border-t border-line/60 px-3 py-2">
+                  {en && <p className="whitespace-pre-line text-[13px] leading-relaxed text-fg/90">{en}</p>}
+                  {ja && (
+                    <p className={`whitespace-pre-line font-jp leading-relaxed ${en ? "mt-1.5 text-[11px] text-muted" : "text-[13px] text-fg/85"}`}>
+                      {ja}
+                    </p>
+                  )}
+                </div>
               )}
             </li>
           );
         })}
       </ul>
-      {hasText && <p className="mt-2 font-jp text-[11px] text-muted">{p.voiceCredit}</p>}
+      {hasEn ? (
+        <p className="mt-2 text-[11px] text-muted">
+          {hasHuman && (
+            <>
+              English translations from{" "}
+              <a href={`https://ginkle.top/card/${series}/`} target="_blank" rel="noreferrer" className={link}>
+                LLLLVoices
+              </a>
+              {hasAi ? " (with AI translations for remaining lines)" : ""};{" "}
+            </>
+          )}
+          {!hasHuman && hasAi && <>English voice lines are AI-translated; </>}
+          Japanese transcripts from{" "}
+          <a href="https://irodori-drop.com/others/lovelive/hasunosora/linklikecard-portal/" target="_blank" rel="noreferrer" className={link}>
+            Irodori
+          </a>
+          {" and "}
+          <a href="https://wikiwiki.jp/llll_wiki/" target="_blank" rel="noreferrer" className={link}>
+            Link! Like! Love Live! Wiki*
+          </a>
+          .
+        </p>
+      ) : (
+        hasJa && <p className="mt-2 font-jp text-[11px] text-muted">{p.voiceCredit}</p>
+      )}
     </Section>
   );
 }
