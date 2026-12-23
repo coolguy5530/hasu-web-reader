@@ -265,6 +265,8 @@ export default defineConfig(({ command, mode }) => {
                 characters: fileURLToPath(new URL("./characters.html", import.meta.url)),
               }
             : {}),
+          // the campus walk (docs/campus.md): the beta's only until the user releases it
+          ...(beta ? { campus: fileURLToPath(new URL("./campus.html", import.meta.url)) } : {}),
         },
       },
     },
