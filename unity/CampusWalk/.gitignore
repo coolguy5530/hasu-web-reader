@@ -15,3 +15,7 @@
 # probe output
 /out/
 /Local/
+# Unity leftovers: Mono crash dumps (local paths) and the test runner's temporary scenes
+mono_crash*.json
+/Assets/InitTestScene*.unity
+/Assets/InitTestScene*.unity.meta
