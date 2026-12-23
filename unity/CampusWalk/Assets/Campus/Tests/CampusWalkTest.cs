@@ -67,6 +67,11 @@ public class CampusWalkTest
             string.Join(", ", boot.Members.Select(m => $"{m.name} {m.transform.position:F1}")));
         var cam = Camera.main;
         for (int i = 0; i < 30; i++) yield return null;
+        foreach (var r in Object.FindObjectsOfType<Renderer>(true))
+            foreach (var m in r.sharedMaterials)
+                if (m != null && m.shader != null && m.shader.name.Contains("SkyDome"))
+                    Log($"sky {r.name}: shader={m.shader.name} supported={m.shader.isSupported} passes={m.passCount} " +
+                        $"localKw=[{string.Join(",", m.shaderKeywords)}] globalKw=[{string.Join(",", Shader.enabledGlobalKeywords.Select(k => k.name))}]");
         Shot(cam, "unity_start");
 
         yield return Hold(new Vector2(0, 1), false, 4f, p, "walk forward");

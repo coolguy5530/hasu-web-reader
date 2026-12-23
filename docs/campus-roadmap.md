@@ -159,5 +159,6 @@ Kaho walks and runs on stage 38 in Unity, the members stand at the browser's spo
   travel is sampled by evaluating the graph, taken back out each frame and used as her speed: 0.70 m/s walking (the
   browser measured 0.70) and 1.53 m/s running on Kaho, hips within 0.06–0.11 m.
 - A 0.45 m step (the browser's) let her climb onto the 0.5 m hedge: 0.3 m.
-- The sky dome's Shader Graph has no variant for our renderer settings (magenta): URP Unlit with its own texture for
-  now; matching the game's URP settings is a follow-up.
+- The game's URP settings (`UniversalRP-HighQuality` + `InspixLiveURPAsset` depth/opaque textures, `PerVertex` SH so
+  macOS emits iOS's `EVALUATE_SH_VERTEX`) live in `ProbeURP.asset` / `ProbeRenderer.asset`; stage 38's sky dome draws
+  with the game's own `RS_SkyDomeRepeat_MultiTex` shader (no stand-in, 0 fallbacks).

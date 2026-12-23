@@ -50,7 +50,6 @@ namespace HasuCampus
             foreach (var c in scene.GetRootGameObjects().SelectMany(r => r.GetComponentsInChildren<Camera>(true))) c.gameObject.SetActive(false);
             if (CampusColliders.Load(out var report) == null) { Fail(report); yield break; }
             Debug.Log("[campus] " + report);
-            StandInSky(scene);
 
             // the gaits and the standing motion
             AssetBundle standing = null, walkB = null, runB = null;
@@ -149,27 +148,6 @@ namespace HasuCampus
                 }
             }
             return Floor(p);
-        }
-
-        /// <summary>
-        /// The sky dome's Shader Graph (RS_SkyDomeRepeat_MultiTex) has no compiled variant for this project's renderer
-        /// settings (Unity falls back to its magenta error shader: the bundle holds only the variants the game's own
-        /// settings used), so for now it's drawn with URP's Unlit and its own first texture. A stand-in, not the game's
-        /// sky: docs/campus-roadmap.md, M12.
-        /// </summary>
-        static void StandInSky(Scene scene)
-        {
-            var unlit = Shader.Find("Universal Render Pipeline/Unlit");
-            foreach (var r in scene.GetRootGameObjects().SelectMany(g => g.GetComponentsInChildren<Renderer>(true)))
-                foreach (var m in r.sharedMaterials)
-                {
-                    if (m == null || m.shader == null || !m.shader.name.Contains("SkyDome")) continue;
-                    var tex = m.GetTexturePropertyNames().Select(m.GetTexture).FirstOrDefault(t => t != null);
-                    m.shader = unlit;
-                    if (tex) m.SetTexture("_BaseMap", tex);
-                    m.SetColor("_BaseColor", Color.white);
-                    Debug.Log($"[campus] sky {r.name}: stand-in Unlit with {(tex ? tex.name : "no texture")}");
-                }
         }
 
         /// <summary>The floor under a point (within 1.5 m above and below), or the point.</summary>

@@ -18,7 +18,7 @@ own iOS asset bundles at run time from the local dump: no game data is in this f
 
 ## What's in it (2026-12-22)
 
-- Stage 38 as the game ships it (its own shaders), on a collision mesh made from our export, two-sided.
+- Stage 38 as the game ships it (its own shaders, including `Shader Graphs/RS_SkyDomeRepeat_MultiTex` on `Sky_Moon/sky`), on a collision mesh made from our export, two-sided.
 - Kaho (`playerCostume` on the Campus object) walking and running on one stride each of the story's walk-out and
   run-out motions, looped (`CampusMember`): the clips bake their travel into the body, so each stride's hips travel is
   sampled once, taken back out every frame and used as her speed (0.70 m/s walking, 1.53 m/s running on Kaho), the
@@ -29,8 +29,44 @@ own iOS asset bundles at run time from the local dump: no game data is in this f
 
 Not yet: faces and blink, the helper bones and face bones (the game's scripts, missing here: to port from the
 browser), talking, the minimap, building members near you only, the show's lighting (its timeline's own tracks don't
-load). The sky dome draws with URP's Unlit and its own texture for now: its Shader Graph has no variant for this
-project's renderer settings.
+load).
+
+## Renderer settings (matching the game's URP)
+
+Decoded from the 5.1.0 APK's `assets/bin/Data/data.unity3d`:
+
+- **Game's default URP asset** (`UniversalRP-HighQuality`, `globalgamemanagers.assets` pid 8463, used by `GraphicsSettings`
+  and `QualitySettings` Ultra) with `ForwardRenderer` (pid 8461) and `UniversalRenderPipelineGlobalSettings` (pid 8464):
+  HDR on (`m_SupportsHDR: 1`), MSAA 2×, `m_ShEvalMode: Auto` (which resolves to `PerVertex` / `EVALUATE_SH_VERTEX` on
+  iOS), main light per-pixel with 2048 shadows (2 cascades, distance 50 m, split 0.25, border 0.1, soft shadows on,
+  `m_ConservativeEnclosingSphere: 0`), additional lights per-pixel (limit 4) with 512 shadows (tiers 128/256/512), light
+  cookies on, mixed lighting on, SRP batcher on, light layers off, depth/opaque textures off; `ForwardRenderer` uses
+  Forward rendering, no depth priming, `m_CopyDepthMode: AfterOpaques` (0), and a custom `RenderObjects` pass for
+  `Outline` / `UniversalForward` / `SRPDefaultUnlit`. Global settings define 8 rendering layers (`Light Layer default`,
+  `Light Layer 1`–`7`, `m_ValidRenderingLayers: 255`) with debug/unused/LOD-crossfade/screen-coord-override stripping on.
+- **Game's Fes×LIVE URP asset** (`InspixLiveURPAsset`, `resources.assets` pid 100552) with `FesLiveURPData` (pid 100551):
+  keeps HDR on, MSAA 2×, `m_ShEvalMode: Auto`, main light shadows on, light cookies on, `m_ConservativeEnclosingSphere: 0`,
+  `m_CopyDepthMode: AfterOpaques`, and enables `m_RequireDepthTexture: 1` and `m_RequireOpaqueTexture: 1` (with 3 shadow
+  cascades at 20 m, soft/additional-light shadows off, per-vertex additional lights limit 2, and Fes×LIVE stencil /
+  low-res beam & decal features).
+- **Compiled variants in the iOS bundles**: every Lit and character shader on stage 38 and the uniforms
+  (`Universal Render Pipeline/Lit`, `Shader Graphs/RS_LightBake_Ref`, `RS_LightBake_Ref_NmlUV1`,
+  `MELPOT/Toon/UberToonShader`, `Character/ToonShader_CharacterEye`, `ToonShader_CharacterHighlight`) ships variants for
+  `UniversalRP-HighQuality`'s lighting/shadow keywords (`_MAIN_LIGHT_SHADOWS` / `_MAIN_LIGHT_SHADOWS_CASCADE`,
+  `_ADDITIONAL_LIGHTS`, `_ADDITIONAL_LIGHT_SHADOWS`, `_SHADOWS_SOFT`, `_LIGHT_COOKIES`, `EVALUATE_SH_VERTEX`).
+  `Shader Graphs/RS_SkyDomeRepeat_MultiTex` (`Sky_Moon/sky`, material `Sc_bg036_sky`) is an Unlit Shader Graph whose
+  only compiled pass-0 variant in the material bundle has empty keyword list `[]` (`3d_stage_38_svc` also includes
+  `_SAMPLE_GI`); it previously fell back to `Hidden/Shader Graph/FallbackError` when an uncached Metal compile hit
+  `monolithic_metal.pcm: Operation not permitted` inside a sandboxed run.
+- **What this project sets** (`Assets/ProbeURP.asset`, `Assets/ProbeRenderer.asset`,
+  `Assets/UniversalRenderPipelineGlobalSettings.asset`): matches `UniversalRP-HighQuality` plus `InspixLiveURPAsset`'s
+  depth/opaque textures (`m_RequireDepthTexture: 1`, `m_RequireOpaqueTexture: 1`), `m_SupportsHDR: 1`,
+  `m_AdditionalLightShadowsSupported: 1` (512; 128/256/512), `m_SoftShadowsSupported: 1`, `m_ShadowCascadeCount: 2`
+  (border 0.1), `m_ConservativeEnclosingSphere: 0`, `m_CopyDepthMode: 0` (`AfterOpaques`), 8 rendering layer names, and
+  explicit `m_ShEvalMode: 1` (`PerVertex`) because `Auto` resolves to per-pixel SH on macOS desktop instead of iOS's
+  `EVALUATE_SH_VERTEX`. `CampusBootstrap`'s `StandInSky` swap was removed: `Sky_Moon/sky` renders with the game's
+  `RS_SkyDomeRepeat_MultiTex` (`_RepeatTex1 = (4, 1, 1, 1)` tiling, 0 `FallbackError` / `MarkVariantAsUnsupported` hits
+  in `CampusWalkTest`).
 
 ## Checking it
 
