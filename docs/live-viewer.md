@@ -3177,7 +3177,15 @@ again: the viewer's entry for every build, the placeholder plugin gone, the Memb
   handle / floor grid act on the chosen one; the page keeps the others' outfit, motion, expression and blink and swaps
   them in when one is chosen (her motion goes on, not restarted). The stage (`characterStage.ts`) holds an `Actor` per
   member (her models, what drives her, her stand, shadow, expression and her own motion clock); play / pause, speed,
-  camera, background and controls are shared. **Each member's motion runs on its own clock** (2026-12-19, the user's
+  camera, background and controls are shared. **Members in the same outfit share its GLB** (#387, 2026-12-23, PR #475 on `agents/p2-161`, in
+  the beta): `CostumeKit`'s `share` (the character viewer only) loads each costume GLB once, keeps it at rest undrawn,
+  and gives every model a copy (`copyOf`: SkeletonUtils clone, materials copied with the same textures, object space
+  rebound, skeletons shared within the copy as in the GLB); cloth, face rig and pose are each model's. The GLB is freed
+  with the last model holding it, a grafted head's donor GLB with it. Measured in Chrome (Metal, ASTC), Kozue's
+  3001102102 twice: GPU textures 69 → 46 (the second member's 9 bone textures and her shadow remain), costume textures
+  30.2 → 18.2 MB, geometries 22 → 14, JS heap 146 → 102 MB, the second member ready in 37 ms against 58 ms from a
+  local server; one changing outfit (with phones' one kept model) or leaving disposed none of the other's 21
+  textures and 10 geometries. **Each member's motion runs on its own clock** (2026-12-19, the user's
   ask): a motion starts from its beginning when it's picked, whatever the others are at, loops on its own length,
   and the play bar shows and scrubs the chosen member's (a performance's clock is its song's). A motion, a song or a saved look picked while paused plays
   (2026-12-21, the user: so it's seen whole); a link or a saved scene opened paused stays paused, and a dancer's part
