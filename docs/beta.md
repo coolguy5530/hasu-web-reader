@@ -155,6 +155,15 @@ MV player at `live.html?mv=<id>` (not linked from any page yet; paste e.g. `live
 All 228 MVs play their dances, camera, faces, vocals, stage, effects and post effects from `pjsk/mv/` in the bucket
 (every MV's stage since 35a10798, 2026-12-19) (`docs/pjsk-mv.md` on that branch). The merge kept `beta`'s
 picker (no head tab) and `writePose`.
+**Front-page tabs** (beta 2026-12-20): their release to the site (2026-12-22, `agents/home-release`, after the gacha's
+PR #265) brings the Lives and Story tabs with the Gacha and Cards links (2026-12-22: Gacha opens the gacha page's This
+day section rather than a tab of its own), the phone's bar (Lives · Story · MENU · Gacha · Cards), the game's MENU
+window with its gacha button and icon grid (its コレクション opens `cards.html` outside the beta) and light mode
+(docs/ui.md, "Navigation" and "Light mode"). Still beta only, behind `__BETA__`: the 3D Viewer and SEKAI tabs, the
+Members row, the 3D Viewer demo, This week's calendar link and mini calendar, and the Story tab as the reader's own
+chapter menu (the site keeps the 活動記録 carousel until the reader's story timeline goes too). The beta-only sections'
+modules aren't on `main`, so `src/Home.tsx` finds them with `import.meta.glob` (`BETA_PARTS`) and a `main` build has none;
+merging `main` back into `beta` keeps `beta`'s Story tab in `src/Home.tsx` and its `src/home/story.tsx`.
 **Stage 30's screen movies** (#141) went in on 2026-12-20, from `main`: the play-off arena's circle and stairs rebuilt from
 the broadcast (`fes-20250126-2`: KEY of Like 303 s, ジョーショーキリュー 597 s, バアドケージ 916 s, the MC 1481 s;
 `fes-20250126`: AURORA FLOWER 954 s). The code is on `main` behind `__BETA__` (`venueAt` in `venueScreens.ts`), so the
