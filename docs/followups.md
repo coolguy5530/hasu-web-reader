@@ -17,6 +17,8 @@ Other sessions have these. Check before starting something that overlaps.
 
 ## Choreo viewer (`live.html`)
 
+- **Thumbnail `3019104301`: upload the r187 re-render?** (#440) (2026-12-22, from #439) **(ask)**: its cloth sits half a pixel off
+  the bucket picture, over the patch threshold (0.41%) with r187, just under it with r170. Recorded stale; CI warns.
 - **Exports and screenshots leave out the cover still** (#400) (2026-12-22, from #399's review): a cover is a DOM image over
   the canvas, so MP4 export, screenshots and Photo Studio save the 3D stage under it (the 13 audio-only streams, and
   since #399 the On air view of any stream with covers). Draw the active cover into the captured frame.
@@ -290,6 +292,8 @@ Other sessions have these. Check before starting something that overlaps.
 
 ## Character viewer (`characters.html`)
 
+- **The gobo patterns trail the moving heads by a frame** (#441) (2026-12-22, from #439's review): `LiveSetting.render` calls
+  `DmxRenderer.beforeRender` before the scene's world matrices are updated (r170 too). One update at its top would fix it.
 - **What's left after v1** (#161) (v1 2026-12-16, redone 2026-12-17 in the game's look: one character, outfit, story
   motions with a play bar, expressions with face pictures, story backgrounds, shot / angle / lens, Save PNG with a
   see-through option, Copy link; `docs/live-viewer.md`, "Character viewer"). Several members on stage: phases 1–2
@@ -424,6 +428,10 @@ Other sessions have these. Check before starting something that overlaps.
 
 ## Front page (`src/Home.tsx`)
 
+- **Gacha animation: its see-through canvas makes glows darker than the game's?** (#437) (2026-12-22, from the three
+  r187 upgrade): the canvas is transparent over a black page, so an additive glow over its empty parts shows about
+  src·a³ (r170's AdditiveBlending alpha, kept) where the game's opaque frame shows src·a. Check against the footage; an
+  opaque black canvas would match the game.
 - **Calendar: a week view, a whole-期 overview, story chapters and events** (#275) (2026-12-19): the calendar page
   (`calendar.html`, docs/ui.md "Calendar") starts with a month view, as the user chose; the week and 期 views, the
   story's chapters, events and campaigns, and the home menu's launcher picture for the selected day are put off.
@@ -471,6 +479,9 @@ Other sessions have these. Check before starting something that overlaps.
 
 ## Repo and infrastructure
 
+- **The viewers after a lost WebGL context** (#436) (2026-12-22, from the three.js skills audit with the r187 upgrade):
+  phones drop contexts under memory pressure, and nobody has checked that the story reader, the choreo viewer and the
+  character viewer draw again after `WEBGL_lose_context`'s `loseContext()` / `restoreContext()`.
 - **`render_costume_thumbs.mjs` on the heavy-browser lock** (#274) (2026-12-19): #271 put the headless Chrome scripts on
   `scripts/heavy_lock.mjs` and `headless_live.mjs` on a DevTools pipe, but not the thumbnail runner: changing it flags all
   467 thumbnails (#148). Switch it to `launchChrome()` with the next re-render the thumbnails need anyway.

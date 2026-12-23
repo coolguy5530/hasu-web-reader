@@ -1852,7 +1852,10 @@ export class DmxRenderer {
     for (const b of this.bound) {
       const vb = b.vlb;
       if (!vb?.mesh.visible) continue;
-      vb.mesh.updateWorldMatrix(true, false);
+      // forced: the holder's matrix is set once, and since r185 updateWorldMatrix only redoes a matrixAutoUpdate-off
+      // node's world matrix when flagged, so a pan or tilt since the last render (the character viewer calls this
+      // before render() updates the scene) would leave it a frame behind
+      vb.holder.updateWorldMatrix(true, true, true);
       const u = vb.mat.uniforms;
       u.uWorldToObject.value.copy(vb.mesh.matrixWorld).invert();
       inv.copy(vb.holder.matrixWorld).invert();

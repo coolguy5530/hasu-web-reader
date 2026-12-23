@@ -1413,7 +1413,8 @@ in the same file (`Guru2/SRP/PostProcess/Sc*`, `Guru2/SRP/Mask/CharacterMask`) a
   again (three does that once per frame number, and each `render()` call counts as a frame). 105-ep5-part4 line 34,
   headless Chrome on the M5 Max, WebGL timer queries (2026-12-16): 0.50 → 0.28 ms GPU per frame at 786×442 and
   0.65–0.69 → 0.46 ms at 1704×786, the same as drawing no mask, with byte-identical frames. It depends on three's
-  internals (`WebGLObjects.update`, three 0.170): check it on three upgrades. The rest of the post-processing (soft
+  internals (`WebGLObjects.update`; three 0.170, checked again on 0.187, whose `render()` steps the frame number before
+  culling instead of after, so the step-back still lands on the scene pass's): check it on three upgrades. The rest of the post-processing (soft
   focus, bloom and grading, MSAA 2×, the sets' lightmap shader) measured within noise (#105).
   The last pass writes alpha 1, like the game's B10G11R11 camera target, so the toon outlines' edge alpha no longer
   shows the page through the canvas (the see-through specks the live viewer fixed in #30).

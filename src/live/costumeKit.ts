@@ -494,7 +494,8 @@ export class CostumeKit {
         m.name = src.name;
         const plain = this.plainMaterial(src, plainColor);
         if (/EyeHi|Highlight|Lens/i.test(src.name)) {
-          m.blending = THREE.AdditiveBlending;
+          // SrcAlpha, One, the alpha too (three's AdditiveBlending until r178)
+          Object.assign(m, { blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneFactor });
           m.depthWrite = false;
           plain.visible = false; // eye sparkles would read as stray white dots on a flat figure
         }

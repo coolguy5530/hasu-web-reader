@@ -143,7 +143,11 @@ export class GachaScene {
       transparent: true,
       depthTest: false,
       depthWrite: false,
-      blending: blend === "additive" ? THREE.AdditiveBlending : THREE.NormalBlending,
+      // additive: SrcAlpha, One for the alpha too, as three's AdditiveBlending was until r178 (it now adds the source
+      // alpha whole), which this see-through canvas shows: the glows over its transparent parts were checked so
+      ...(blend === "additive"
+        ? { blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneFactor }
+        : { blending: THREE.NormalBlending }),
       color: 0xffffff,
       side: THREE.DoubleSide,
     });
