@@ -19,7 +19,7 @@ using UnityEngine.TestTools;
 /// </summary>
 public class CampusFaceTest
 {
-    /// <summary>The pose compared with the browser: the run's @a (mot_00_40002) at 1.5 s.</summary>
+    /// <summary>The pose compared with the browser: the run-out's @a (mot_00_40002, the browser's run) at 1.5 s.</summary>
     const double RunAt = 1.5;
 
     static void Log(string s) => Debug.Log("CAMPUS " + s);
@@ -108,8 +108,12 @@ public class CampusFaceTest
         }
         p.clock = open; // her eyes open for the rest
 
-        // the run's @a at 1.5 s, held: the helper bones driven and as the prefab has them
-        p.Hold(true, RunAt);
+        // the run-out's @a at 1.5 s, held: the helper bones driven and as the prefab has them
+        AssetBundle runOut = null;
+        yield return BundleStore.LoadGroup("mot_00_40002", b => runOut = b);
+        var runOutClip = CampusMember.Clip(runOut, "m_00_40002@a");
+        Assert.IsNotNull(runOutClip, "no m_00_40002@a");
+        p.Hold(runOutClip, RunAt);
         yield return Frames(3);
         var json = new StringBuilder("[\n");
         bool first = true;

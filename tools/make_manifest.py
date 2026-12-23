@@ -6,7 +6,7 @@ never from the project. This lists, for each asset the campus needs, its bundle 
 .inspect-tmp/ios_index.jsonl in the main checkout): stage 38, the members' With×MEETS rooms (ROOMS, as
 src/characters/room.ts; CampusRooms.cs), every exported costume of the members who have a room or are on the campus
 (hasu-web-reader's public/data/live_costumes.json, the wardrobe's list; their winter uniforms with loafers, series 1006, are the campus's,
-as the browser's campusCostume), the story motions for standing, walking and running, and each member's standing motion
+as the browser's campusCostume), the story motions for standing, walking and running (and the run-out CampusFaceTest holds), and each member's standing motion
 from this repo's data/campus/npcs.json. The 2-byte prefix the game adds is stripped when Unity loads them.
 
 Usage: uv run tools/make_manifest.py
@@ -35,7 +35,9 @@ SCENE = "Assets/school-resources/AssetBundles/Live/3d/Scenes/3d_stage_{}.unity"
 # the members' own rooms (livelocations NN 名前自室) and whose they are: CampusRooms.cs
 ROOMS = {"06": 1031, "09": 1032, "10": 1022, "11": 1021, "12": 1023, "15": 1033, "27": 1041, "28": 1043, "29": 1042,
          "32": 1051, "34": 1052}
-MOTIONS = ["mot_00_00010", "mot_00_40004", "mot_00_40002"]  # standing (通常立ち), the walk and the run (gait.ts)
+# standing (通常立ち), the walk (Kaho's 歩く loop) and the run (走る loop), and the run-out (前に走り出る) CampusFaceTest
+# holds for its comparison with the browser
+MOTIONS = ["mot_00_00010", "mot_00_40420", "mot_00_01280", "mot_00_40002"]
 
 
 def costume(cid: int) -> str:

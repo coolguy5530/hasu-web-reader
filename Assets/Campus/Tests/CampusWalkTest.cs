@@ -9,7 +9,7 @@ using UnityEngine.TestTools;
 
 /// <summary>
 /// The campus walk in play mode, driven by a scripted stick (CampusBootstrap.VirtualStick): it loads, she walks and
-/// runs on the game's root motion, the hedge stops her, the members stand where the data puts them; pictures of each.
+/// runs on the game's walk and run loops, the hedge stops her, the members stand where the data puts them; pictures of each.
 /// Fails if the sky isn't drawn with the game's own shader or the first picture has the error shader's magenta in it.
 ///   node tools/run_unity.mjs -runTests -testPlatform PlayMode -testFilter CampusWalkTest \
 ///     -testResults "$PWD/out/results.xml" -logFile "$PWD/out/unity.log"
@@ -66,6 +66,9 @@ public class CampusWalkTest
         return false;
     }
 
+    /// <summary>The largest and median pose change per frame of the last Hold.</summary>
+    static float lastMax, lastMedian, lastMaxAt;
+
     static IEnumerator Hold(Vector2 stick, bool run, float seconds, CampusMember p, string label)
     {
         CampusBootstrap.VirtualStick = stick;
@@ -73,15 +76,29 @@ public class CampusWalkTest
         var from = p.transform.position;
         float maxLead = 0, t = 0;
         var hips = p.Animator.GetBoneTransform(HumanBodyBones.Hips);
+        // how far her pose moves each frame (the muscles' distance): a loop's seam or a hard blend stands out
+        var poses = new HumanPoseHandler(p.Animator.avatar, p.Animator.transform);
+        var pose = new HumanPose();
+        float[] last = null;
+        var steps = new System.Collections.Generic.List<float>();
         while (t < seconds)
         {
             yield return null;
             t += Time.deltaTime;
             if (hips) maxLead = Mathf.Max(maxLead, Mathf.Abs(Vector3.Dot(hips.position - p.transform.position, p.transform.forward)));
+            poses.GetHumanPose(ref pose);
+            if (last != null) steps.Add(Mathf.Sqrt(pose.muscles.Select((m, i) => (m - last[i]) * (m - last[i])).Sum()));
+            if (steps.Count > 0 && steps[steps.Count - 1] >= steps.Max()) lastMaxAt = t;
+            last = (float[])pose.muscles.Clone();
         }
+        poses.Dispose();
         var moved = p.transform.position - from;
+        steps.Sort();
+        lastMax = steps.LastOrDefault();
+        lastMedian = steps.Count > 0 ? steps[steps.Count / 2] : 0;
         Log($"{label}: moved {new Vector2(moved.x, moved.z).magnitude:F2} m in {seconds} s (to {p.transform.position:F2}), " +
-            $"walk speed {p.WalkSpeed:F2} m/s, run speed {p.RunSpeed:F2} m/s, hips ahead of her at most {maxLead:F2} m");
+            $"walk speed {p.WalkSpeed:F2} m/s, run speed {p.RunSpeed:F2} m/s, hips ahead of her at most {maxLead:F2} m, " +
+            $"pose change per frame at most {lastMax:F2} at {lastMaxAt:F2} s (median {lastMedian:F2})");
     }
 
     [UnityTest, Timeout(1800000)]
@@ -113,6 +130,8 @@ public class CampusWalkTest
         yield return Hold(new Vector2(0, 1), false, 4f, p, "walk forward");
         shots["unity_walk"] = Shot(cam, "unity_walk");
         yield return Hold(new Vector2(0, 1), true, 3f, p, "run forward");
+        // no seam, no hard blend from the walk: the run's seam was 8.5 times the median (2026-12-23), the loop's 1.5
+        Assert.Less(lastMax, 2 * lastMedian, "her run jumps somewhere (a seam or a hard blend)");
         boot.Follow.yaw = p.transform.eulerAngles.y + 120f;
         for (int i = 0; i < 3; i++) yield return null;
         shots["unity_run_side"] = Shot(cam, "unity_run_side");

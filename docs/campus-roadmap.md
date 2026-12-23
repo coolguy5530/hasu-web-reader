@@ -22,7 +22,7 @@ hasu-web-reader's `docs/data-not-from-the-dump.md`, or a bucket write).
 | M10 | Minigames from the story: brewing tea, fishing, carrying boxes, rafting, where the story has them | idea **(ask: each game's rules)** | #12 |
 | M11 | The rhythm game on a stage, the live behind the notes (flagship) | idea **(ask)**; charts to decode first | #13 |
 | M13 | Scenes in place with the story's own cameras: roaming blends into the scene's shot, no jump to the reader | idea | #15 |
-| M12 | A Unity version, after browser v1 (the browser stays the shared-link version) | in progress (this repo): faces (#1), talking, minimap, members near you, character menu (2026-12-23) | #14 |
+| M12 | A Unity version, after browser v1 (the browser stays the shared-link version) | in progress (this repo): faces (#1), talking, minimap, members near you, character menu (2026-12-23); walk and run on the story's own loops (no seam, run 2.87 m/s; 2026-12-23) | #14 |
 
 ## Who's on what (2026-12-22)
 
@@ -162,6 +162,16 @@ from hasu-web-reader#430: `CampusHud` (UI Toolkit: the message window in Klee On
 (this repo's `data/campus/`, with the per-player talks), `CampusMap`; members are built within 48 m and freed past 70 m
 (`campusStage.ts` NEAR and FAR). A load whose coroutine stopped (a test's teardown) used to block every later load of
 its bundle; `BundleStore` now keeps the request itself.
+
+**Gaits** (2026-12-23, the user: the walk hiccuped back to its start, looked like stumbling, and was too slow). The
+gait windows didn't carry over after all: the walk-out and run-out strides (`gait.ts`) don't close, so each loop
+jumped at its seam (recorded in headless Unity: the run's pose moved 9 times a normal frame's there, the walk's 4
+times), and taking the walk-out's travel out evenly made her surge over her feet. The story has looping gaits of its
+own, found by scanning every motion's @l for swinging legs: Kaho's 歩く (`mot_00_40420`–`40424`, 105-ep12-part13,
+2.73 s), Rurino's (`40440`–`40445`), 上機嫌に歩き続ける (`40230`), and the runs 走る (`01280`, 1.53 s), 走る2/3
+(`01284`, `01287`) and Kaho's 走る (`07380`). The Unity version now walks on `40420@l` and runs on `01280@l`: both walk
+in place, so her speed is how fast the planted foot slides back (0.58 and 2.87 m/s on Kaho; the run was 1.53 m/s).
+The browser still uses the old windows: moving it over is for a hasu-web-reader session.
 
 ## M13: scenes in place with the story's cameras (#15)
 
