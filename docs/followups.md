@@ -17,10 +17,6 @@ Other sessions have these. Check before starting something that overlaps.
 
 ## Choreo viewer (`live.html`)
 
-- **Re-export `expressions.json` keeping repeated switch packets** (#457) **(ask)** (2026-12-22): the operators blink a member
-  by sending her expression again, and `write_faces` dropped those repeats until the switch-blink PR, so the bucket's 143
-  flagged recordings miss about a third of their blinks (fes-20260330: 2528 of 6766). Re-export faces from the raw
-  ALST / MRS data and upload `expressions.json` (docs/live-viewer.md, "Switch packets").
 - **2023 recordings: where their blinks come from** (#458) (2026-12-22): their expression packets have no switch flag, so
   the viewer never blinks them, but the broadcasts do (fes-20231129 at 388.37 s, no packet near). Look for an undecoded
   blink command in the MRS records.

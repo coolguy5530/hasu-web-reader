@@ -255,8 +255,10 @@ the formats are in `scripts/mrs_export.py`'s docstring. In short:
   1 − curve(w)). AutoBlink has no timer: **a live costume blinks only on a switch packet**, and the operators blink a
   member by sending the expression she already has again. In fes-20260330, 2528 of the 6766 switch packets repeat the
   previous packet; their gaps are irregular (5th / 50th / 95th percentile 1.5 / 3.9 / 9.8 s). `alst_export.py`'s
-  `write_faces` dropped them as duplicates until 2026-12-22, so the exports in the bucket miss those blinks until they
-  are re-exported (#457). Checked against the archive video: in that live's long MC (1880–2800 s), 57 of 73
+  `write_faces` dropped them as duplicates until 2026-12-22. On 2026-12-23 (#457) the 143 recordings whose exports carry
+  the flag (every Fes×LIVE from fes-20240229 on and the With×MEETS with members: 15 + 128, 76 ALST and 67 MRS) were
+  re-exported from their raw recordings and their `expressions.json` uploaded: each differed from the bucket's only by
+  the repeats (74,426 of their 224,888 switch packets). Checked against the archive video: in that live's long MC (1880–2800 s), 57 of 73
   eye closures measured in the video (iris pixels per frame) sit on a blinkable switch 0.33 ± 0.04 s earlier (the
   archive's picture lead), against 8–16 at wrong leads. Ten of the 57 are repeat packets. Before 2026-12-22 the viewer
   drew the last expression after every switch (weight 0), one switch behind, and blinked on a schedule of its own.
