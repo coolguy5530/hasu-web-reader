@@ -592,6 +592,7 @@ def main() -> None:
         help="output directory for decoded JSON files (must be git-ignored)",
     )
     ap.add_argument("--pretty", action="store_true", help="pretty-print output JSON")
+    ap.add_argument("--write-index", action="store_true", help="write index.json summarizing all decoded charts in --out")
     ap.add_argument("--no-verify", action="store_true", help="do not fail if maxCombo differs from musicscores.tsv")
     args = ap.parse_args()
 
@@ -623,10 +624,17 @@ def main() -> None:
         extract_missing_from_7z(args.raw, args.raw_dir, missing)
 
     music_meta, score_meta = load_masterdata(args.masterdata)
+    song_titles_en: dict[str, str] = {}
+    en_path = ROOT / "data_cache" / "hasu_song_titles.json"
+    if en_path.is_file():
+        song_titles_en = json.loads(en_path.read_text(encoding="utf-8"))
+
     args.out.mkdir(parents=True, exist_ok=True)
 
     verified = 0
     mismatches: list[tuple[str, int, int]] = []
+    songs_index: dict[int, dict[str, Any]] = {}
+    preview_entry: dict[str, Any] | None = None
     for lbl, size, checksum, seed in selected:
         member = members[lbl][0]
         enc_path = args.raw_dir / member
@@ -651,6 +659,36 @@ def main() -> None:
         else:
             out_path.write_text(json.dumps(chart, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
 
+        if "musicId" in chart:
+            mid = chart["musicId"]
+            rec = songs_index.setdefault(
+                mid,
+                {
+                    "musicId": mid,
+                    "title": chart.get("title"),
+                    "titleEn": song_titles_en.get(chart.get("title", "")),
+                    "soundId": chart.get("soundId"),
+                    "playTimeMs": chart.get("playTimeMs"),
+                    "bpms": chart["bpms"],
+                    "difficulties": {},
+                },
+            )
+            if chart["difficulty"] == 4:
+                rec["bpms"] = chart["bpms"]
+            rec["difficulties"][str(chart["difficulty"])] = {
+                "file": out_name,
+                "name": chart["difficultyName"],
+                "level": chart.get("level"),
+                "maxCombo": chart["maxCombo"],
+                "noteCount": chart["noteCount"],
+            }
+        elif lbl == "rhythmgame_chart_system_preview.bytes":
+            preview_entry = {
+                "file": out_name,
+                "noteCount": chart["noteCount"],
+                "bpms": chart["bpms"],
+            }
+
         if len(selected) <= 20:
             title = f" ({chart['title']})" if "title" in chart else ""
             diff_str = f" {chart['difficultyName']} Lv.{chart.get('level', '?')}" if "difficultyName" in chart else ""
@@ -660,6 +698,19 @@ def main() -> None:
                 f"{chart['noteCount']} notes ({chart['rawSegmentCount']} raw segs), "
                 f"maxCombo={chart['maxCombo']}, BPM={bpms_str}"
             )
+
+    if args.write_index:
+        index_obj: dict[str, Any] = {
+            "format": "rhythm-chart-index/1",
+            "songCount": len(songs_index),
+            "chartCount": len(selected),
+            "songs": [songs_index[k] for k in sorted(songs_index)],
+        }
+        if preview_entry is not None:
+            index_obj["preview"] = preview_entry
+        idx_path = args.out / "index.json"
+        idx_path.write_text(json.dumps(index_obj, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+        print(f"Wrote {idx_path} ({len(songs_index)} songs, {len(selected)} charts)")
 
     print(f"Decoded {len(selected)} chart(s) -> {args.out} (MaxCombo verified: {verified}/{len(selected)})")
     if mismatches:

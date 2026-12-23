@@ -113,9 +113,10 @@ and its notes are in `.inspect-tmp/tools/hailstorm/`.
     beat (`30 / bpm` s) from `head.Just` to `tail.Holds[-1]`, dropping the last mid-tick if
     `trunc(|end - tick| × 10000) <= 1`. `AllNoteSize` sums `1 + len(Holds)` over notes with `Prev == null`.
 - **Checks (2026-12-22)**:
-  - All 617/617 charts decode with `uv run --group data python -I scripts/decode_charts.py --all`
-    (writes to git-ignored `.inspect-tmp/charts/`); all 616/616 song charts match `musicscores.tsv`'s
-    `NormalMaxCombo`–`MasterMaxCombo` exactly (0 mismatches).
+  - All 617/617 charts decode with `uv run --group data python -I scripts/decode_charts.py --all --write-index`
+    (writes to git-ignored `.inspect-tmp/charts/` by default; uploaded 2026-12-22 to
+    `gs://hasu-archive-assets/live/charts/`, 619 JSON files, 7.7 MiB gzipped); all 616/616 song charts
+    match `musicscores.tsv`'s `NormalMaxCombo`–`MasterMaxCombo` exactly (0 mismatches).
   - Audio check on 雪舞う空と二秒の永遠 (`405129`, BPM 130, 120.00 s; Normal 193 / Hard 460 / Expert 628 /
     Master 981 combo): against the game's own `bgm_live_40512901.acb` (stream `…_bpm130`, audio BPM
     129.9), at 0 ms offset note times have 2.72–3.42× baseline onset energy and 14.2–14.7 ms median
@@ -126,6 +127,16 @@ and its notes are in `.inspect-tmp/tools/hailstorm/`.
     baseline with 14.0–18.0 ms median onset distance (79.8–87.5% within 50 ms). All 5 songs in
     `fes-20251228` match live audio BPM within 0.4 BPM (`405117` 140 vs 139.7, `405118` 203 vs 203.0,
     `405120` 172 vs 171.6, `405123` 171 vs 171.0, `405129` 130 vs 130.4).
+  - **Fes×LIVE alignment (`scripts/align_charts.py`, `live/charts/alignments.json`)**: checked across all
+    20 Fes×LIVE concerts (97 songs total: 74 have rhythm-game charts, 23 older songs have none in the
+    dump). All 74/74 align cleanly with zero mismatches (`0` mismatch): **34 `full`** (the game track is
+    an unbroken opening segment of the full-size live performance, 48-band spectral cosine similarity
+    0.74–0.92; e.g. `fes-20251228` 雪舞う空と二秒の永遠 `405129`, シアター生き様 `405123`, バイタルサイン
+    `405118`) and **40 `split`** (the game track skips verse 2 / bridge and splices straight to the outro,
+    so `alignments.json` gives two exact segments `[0..spliceChartSec]` at `audioOffsetSec` and
+    `[spliceChartSec..chartEndSec]` at `outroAudioOffsetSec`, e.g. Dream Believers `105101` splices at
+    `99 s` with `+177.8 s` skipped across 7 concerts). Median note-to-onset distance across all 74 aligned
+    performances is ~4.6 ms (range 3.2–20.2 ms, onset enrichment 1.62–3.28× baseline).
 
 ## The game's code (`data-inspect/client-dump-5.1.0/`)
 
