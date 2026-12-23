@@ -44,7 +44,8 @@ export function makeGait(clips: THREE.AnimationClip[], spec: GaitSpec): Gait | n
     const t = track.times;
     const n = track.getValueSize();
     // the keys inside the stride, with the values at its two ends interpolated in
-    const interp = track.createInterpolant();
+    // (set by setInterpolation at run time; r187's types leave it out)
+    const interp = (track as THREE.KeyframeTrack & { createInterpolant(): THREE.Interpolant }).createInterpolant();
     const at = (time: number) => Array.from(interp.evaluate(time) as ArrayLike<number>);
     const times: number[] = [0];
     const values: number[] = [...at(spec.from)];
