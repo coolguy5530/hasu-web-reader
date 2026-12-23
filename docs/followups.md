@@ -480,6 +480,12 @@ Other sessions have these. Check before starting something that overlaps.
 
 ## Repo and infrastructure
 
+- **Merge `main` back into `beta` after the front page release** (#456) (2026-12-22): after #450 docs/beta.md asks for it,
+  but a plain merge on `beta` (6fe14ebf) conflicts in over 600 files, almost all other work that reached `main` and `beta`
+  separately (card JSONs #451, the character viewer, the live viewer, the calendar). The front page already matches on
+  both (#453). `src/Home.tsx`: take `main`'s (its `BETA_PARTS` finds the beta's sections); `src/storyTimeline.ts`: keep
+  `main`'s `storyLivesComplete`.
+
 - **The viewers after a lost WebGL context** (#436) (2026-12-22, from the three.js skills audit with the r187 upgrade):
   phones drop contexts under memory pressure, and nobody has checked that the story reader, the choreo viewer and the
   character viewer draw again after `WEBGL_lose_context`'s `loseContext()` / `restoreContext()`.
