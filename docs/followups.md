@@ -464,13 +464,17 @@ Other sessions have these. Check before starting something that overlaps.
   - **Crowds, penlights, single effects** (#366).
   - **Lighting and post differences** (#367). (CharacterOverrideTrack is played since 2026-12-22, PR #391.)
 - **MV field audit** (#398, 2026-12-22): the exports checked field by field against the player (`docs/pjsk-mv.md`, "The
-  field-by-field audit"); fog, foreground blur, floor reflections, effect light and keywords, clip choice, post track
-  types and int curves fixed. Left: the planar reflection (10 MVs), CopyTransform and StageObjDrawCameraSelect,
-  particle modes and render alignment (mostly done 2026-12-22 on `agents/mv-particles`, `docs/pjsk-mv.md`, "Unity's particle
-  behaviours, measured"; left there: a moving binding's share of world-space particles and Rate over Distance, the stretched
-  billboards' camera velocity scale, supernova's firework prefabs drawn off to the side), material channels beyond `_Color` / `_MainTex_ST`, texture-only shaders, the
-  `m_Loop` and `MeshEnable_*` clips, Point filtering. `scripts/check_mv_coverage.py` lists them and fails on a value
-  nobody has checked; run it after each export.
+  field-by-field audit"). Fixed on the branch and in beta: fog, foreground blur, floor reflections (planar too),
+  effect light and keywords, clip choice, post track types, int curves, CopyTransform and StageObjDrawCameraSelect,
+  material channels, texture-only shaders, particle modes, Unity's built-in meshes, monitors and sprites in effect
+  prefabs, effects on the sub camera's rig. Left:
+  - **Particles on a moving binding** (world space, Rate over Distance): 1,479 systems on a dancer's bone in 31 MVs
+    (0252's fingertip star trails, 0539's toe ripples, 0015), about 300 on cameras and stage nodes. They move rigidly
+    with the emitter; their past poses need the binding evaluated at past times (needs a decision, see the PR).
+  - **0509's monitor fields animated by effect clips** (`eff_0509_mb_*`, 107 MonoBehaviour channels, not exported).
+  - **Skinned meshes in effect prefabs** (not exported; お気に召すまま [0106]'s two effect monitors among them).
+  - The stretched billboards' camera velocity scale, the `m_Loop` and `MeshEnable_*` clips, Point filtering.
+    `scripts/check_mv_coverage.py` lists them and fails on a value nobody has checked; run it after each export.
 - **Insert copies against the official videos** (#392, 2026-12-22): the copies and override tracks of 26 MVs play
   (`docs/pjsk-mv.md`, "Insert copies"); 0091 and 0277 match their videos, the other 24 have no official upload yet
   (mostly JP-only songs). Compare them when the videos are downloaded.
