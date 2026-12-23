@@ -210,6 +210,8 @@ const STEPS = 64;
 const MAX_ROOM = 4096;
 /** Rate over Distance births' ids start here (apart from the rate's and the bursts') */
 const RATE_OVER_DISTANCE_ID = 0x200000;
+/** a parent particle's path: cumulative distance, position (its system's Unity space), size, every 1/60 s of its age */
+const PATH_STRIDE = 5;
 const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
 const mod = (v: number, n: number) => ((v % n) + n) % n;
 
@@ -534,6 +536,8 @@ interface Emitter {
   color: SystemDef["ColorModule"] | null;
   uv: SystemDef["UVModule"] | null;
   clamp: NonNullable<SystemDef["unsupportedModules"]>["ClampVelocityModule"] | null;
+  /** Limit Velocity's state after whole 60 Hz steps, per particle id (clampedTravel) */
+  travel: Map<number, { v0: number; life: number; x0: number; y0: number; z0: number; k: number; v: number[]; d: number[]; pv: number[]; pd: number[] }>;
   flipU: number;
   flipV: number;
   gravity: boolean;
@@ -618,6 +622,7 @@ function prepareEmitter(def: SystemDef): Emitter {
     velocity: on(def.VelocityModule), size: on(def.SizeModule), rotation: on(def.RotationModule),
     color: on(def.ColorModule), uv,
     clamp: def.unsupportedModules?.ClampVelocityModule?.enabled ? def.unsupportedModules.ClampVelocityModule : null,
+    travel: new Map(),
     flipU: clamp01(flip?.x || uv?.flipU || 0),
     flipV: clamp01(flip?.y || uv?.flipV || 0),
     gravity: curveMax(init.gravityModifier) !== 0 || (typeof init.gravityModifier === "object" && init.gravityModifier?.minMaxState === 3 && (init.gravityModifier.minScalar ?? 0) !== 0),
@@ -944,7 +949,7 @@ const TRAVEL = [0, 0, 0];
 
 /**
  * Limit Velocity over Lifetime on the start velocity (the shape direction `dir[3..5]` × v0), stepped at 60 Hz as Unity's update is
- * (Time.maximumParticleDeltaTime 0.03 splits a 30 fps frame in two), as a displacement into `out`. Measured in Unity
+ * (Time.maximumParticleDeltaTime 0.03 splits a 30 fps frame in two) and a part-step to `age`, as a displacement into `out`. Measured in Unity
  * 2022.3.62f2 (2026-12-22): each step the speed over the limit (each axis's own with Separate Axes) keeps
  * (1 − dampen)^(30 dt) of its excess, then drag takes drag · dt off the speed (not a fraction of it: a constant
  * deceleration, clamped at 0), × π (size / 2)² of the particle's largest axis with Multiply by Size, × speed² with
@@ -952,44 +957,68 @@ const TRAVEL = [0, 0, 0];
  */
 function clampedTravel(em: Emitter, dir: Float64Array, v0: number, age: number, life: number, id: number, phase: number, out: number[]) {
   const cv = em.clamp!;
-  out[0] = out[1] = out[2] = 0;
-  const steps = Math.min(240, Math.ceil(age * 60));
-  if (!steps) return;
-  const dt = age / steps;
+  const dt = 1 / 60;
+  const full = Math.min(3600, Math.floor(age / dt + 1e-9));
+  const rest = Math.max(0, age - full * dt);
   const keep = (1 - clamp01(cv.dampen ?? 0)) ** (30 * dt);
   const seed = em.seed;
-  let vx = dir[3] * v0, vy = dir[4] * v0, vz = dir[5] * v0;
-  for (let k = 1; k <= steps; k++) {
+  // the state after whole steps is a function of the particle alone: carried on from an earlier evaluation of it
+  // (the frame before, as the page plays) when its start is the same and it got no further than now
+  let st = em.travel.get(id);
+  if (!st || st.v0 !== v0 || st.life !== life || st.x0 !== dir[3] || st.y0 !== dir[4] || st.z0 !== dir[5] || st.k > full + 1 || (st.k === full + 1 && !full)) {
+    if (em.travel.size > 8192) em.travel.clear();
+    st = { v0, life, x0: dir[3], y0: dir[4], z0: dir[5], k: 0, v: [dir[3] * v0, dir[4] * v0, dir[5] * v0], d: [0, 0, 0], pv: [0, 0, 0], pd: [0, 0, 0] };
+    em.travel.set(id, st);
+  }
+  // one step back (a velocity taken 1/240 s earlier): the state kept from the step before
+  const back = st.k === full + 1;
+  const v = back ? st.pv : st.v;
+  const d = back ? st.pd : st.d;
+  const step = (k: number, h: number, kh: number, vv: number[], dd: number[]) => {
     const n = Math.min(1, (k * dt) / life);
     if (cv.separateAxis) {
       const lx = sample(cv.x, n, rnd(seed, id, 40), Infinity);
       const ly = sample(cv.y, n, rnd(seed, id, 44), Infinity);
       const lz = sample(cv.z, n, rnd(seed, id, 45), Infinity);
-      if (Math.abs(vx) > lx) vx = Math.sign(vx) * (lx + (Math.abs(vx) - lx) * keep);
-      if (Math.abs(vy) > ly) vy = Math.sign(vy) * (ly + (Math.abs(vy) - ly) * keep);
-      if (Math.abs(vz) > lz) vz = Math.sign(vz) * (lz + (Math.abs(vz) - lz) * keep);
+      if (Math.abs(vv[0]) > lx) vv[0] = Math.sign(vv[0]) * (lx + (Math.abs(vv[0]) - lx) * kh);
+      if (Math.abs(vv[1]) > ly) vv[1] = Math.sign(vv[1]) * (ly + (Math.abs(vv[1]) - ly) * kh);
+      if (Math.abs(vv[2]) > lz) vv[2] = Math.sign(vv[2]) * (lz + (Math.abs(vv[2]) - lz) * kh);
     } else {
-      const s = Math.hypot(vx, vy, vz);
+      const s = Math.hypot(vv[0], vv[1], vv[2]);
       const limit = sample(cv.magnitude, n, rnd(seed, id, 40), Infinity);
       if (s > limit) {
-        const f = (limit + (s - limit) * keep) / s;
-        vx *= f; vy *= f; vz *= f;
+        const f = (limit + (s - limit) * kh) / s;
+        vv[0] *= f; vv[1] *= f; vv[2] *= f;
       }
     }
     let drag = sample(cv.drag, n, rnd(seed, id, 41), 0);
     if (drag > 0) {
-      const s = Math.hypot(vx, vy, vz);
+      const s = Math.hypot(vv[0], vv[1], vv[2]);
       if (cv.multiplyDragByParticleSize !== false) {
         const size = Math.max(particleSize(em, id, phase, n, 0), em.def.InitialModule?.size3D || em.size?.separateAxes ? Math.max(particleSize(em, id, phase, n, 1), particleSize(em, id, phase, n, 2)) : 0);
         drag *= Math.PI * (size / 2) ** 2;
       }
       if (cv.multiplyDragByParticleVelocity !== false) drag *= s * s;
-      const f = s > 0 ? Math.max(0, s - drag * dt) / s : 0;
-      vx *= f; vy *= f; vz *= f;
+      const f = s > 0 ? Math.max(0, s - drag * h) / s : 0;
+      vv[0] *= f; vv[1] *= f; vv[2] *= f;
     }
-    out[0] += vx * dt; out[1] += vy * dt; out[2] += vz * dt;
+    dd[0] += vv[0] * h; dd[1] += vv[1] * h; dd[2] += vv[2] * h;
+  };
+  if (!back) {
+    for (let k = st.k + 1; k <= full; k++) {
+      if (k === full) for (let a = 0; a < 3; a++) { st.pv[a] = v[a]; st.pd[a] = d[a]; }
+      step(k, dt, keep, v, d);
+    }
+    st.k = full;
+  }
+  out[0] = d[0]; out[1] = d[1]; out[2] = d[2];
+  if (rest > 1e-9) {
+    // the part-step to now, not kept
+    TAIL_V[0] = v[0]; TAIL_V[1] = v[1]; TAIL_V[2] = v[2];
+    step(full + rest / dt, rest, (1 - clamp01(cv.dampen ?? 0)) ** (30 * rest), TAIL_V, out);
   }
 }
+const TAIL_V = [0, 0, 0];
 const overLife = [1, 1, 1, 1];
 const VEL = [0, 0, 0];
 
@@ -2253,13 +2282,16 @@ export async function loadMvEffects(base: string, signal?: AbortSignal): Promise
       if (parent.paths.size > 4096) parent.paths.clear();
       const pl = h.life;
       const steps = Math.max(1, Math.ceil(pl / hstep));
-      path = new Float64Array(steps + 1);
+      path = new Float64Array((steps + 1) * PATH_STRIDE);
       m3.setFromMatrix4(parent.sim);
       let px = 0, py = 0, pz = 0;
       for (let k = 0; k <= steps; k++) {
         evaluateHandle(h, h.offset + h.birth + Math.min(k * hstep, pl - 1e-6), pathScratch);
         vB.set(-pathScratch.pos[0], pathScratch.pos[1], pathScratch.pos[2]).applyMatrix3(m3);
-        if (k) path[k] = path[k - 1] + Math.hypot(vB.x - px, vB.y - py, vB.z - pz);
+        const o = k * PATH_STRIDE;
+        path[o] = k ? path[o - PATH_STRIDE] + Math.hypot(vB.x - px, vB.y - py, vB.z - pz) : 0;
+        path[o + 1] = pathScratch.pos[0]; path[o + 2] = pathScratch.pos[1]; path[o + 3] = pathScratch.pos[2];
+        path[o + 4] = pathScratch.size[0];
         px = vB.x; py = vB.y; pz = vB.z;
       }
       parent.paths.set(h.key, path);
@@ -2267,11 +2299,11 @@ export async function loadMvEffects(base: string, signal?: AbortSignal): Promise
     // the child's emission: distance × its rate (over its own clock: the parent's age)
     let emitted = 0;
     let k = 1;
-    for (let i = 1; i < path.length; i++) {
+    for (let i = 1; i < path.length / PATH_STRIDE; i++) {
       const t0 = (i - 1) * hstep;
       if (t0 > last) break;
       const rate = Math.max(0, sample(ce.rod, Math.min(1, t0 / ce.duration), 0.5));
-      const next = emitted + (path[i] - path[i - 1]) * rate;
+      const next = emitted + (path[i * PATH_STRIDE] - path[(i - 1) * PATH_STRIDE]) * rate;
       while (k <= next) {
         const t = t0 + (next > emitted ? ((k - emitted) / (next - emitted)) * hstep : 0);
         if (t > last) break;
@@ -2470,10 +2502,18 @@ export async function loadMvEffects(base: string, signal?: AbortSignal): Promise
         const reachBack = age * (link.inherit & 8 ? Math.max(1, pe.maxLife) : 1);
         collectBirths(em, Math.max(0, childClock - reachBack), last, subBirths, true, link.type === 0, link.type === 0);
         if (em.rod && link.type === 0) subRodBirths(parent, h, link, Math.max(0, childClock - reachBack), last, subBirths);
+        // a Rate over Distance child starts on its parent's sampled path (position and size), the rest by evaluating it
+        const path = em.rod && link.type === 0 && !(link.inherit & 13) ? parent.paths.get(h.key) : undefined;
         for (let c = 0; c < subBirths.n; c++) {
           const tb = subBirths.t[c];
           const at = trigger + tb;
-          if (!evaluateHandle(h, link.type === 0 ? at : Math.min(at, pb + pl - 1e-6), parentState)) continue;
+          if (path && subBirths.id[c] >= RATE_OVER_DISTANCE_ID) {
+            const f = Math.min(path.length / PATH_STRIDE - 1, tb * 60);
+            const i = Math.min(path.length / PATH_STRIDE - 2, Math.floor(f));
+            const w = f - i;
+            for (let a = 0; a < 3; a++) parentState.pos[a] = path[i * PATH_STRIDE + 1 + a] + (path[(i + 1) * PATH_STRIDE + 1 + a] - path[i * PATH_STRIDE + 1 + a]) * w;
+            parentState.size[0] = path[i * PATH_STRIDE + 4] + (path[(i + 1) * PATH_STRIDE + 4] - path[i * PATH_STRIDE + 4]) * w;
+          } else if (!evaluateHandle(h, link.type === 0 ? at : Math.min(at, pb + pl - 1e-6), parentState)) continue;
           vA.set(-parentState.pos[0], parentState.pos[1], parentState.pos[2]).applyMatrix4(toChild);
           const sub: SubStart = {
             origin: [-vA.x, vA.y, vA.z],
