@@ -215,8 +215,10 @@ function MenuCell({ u, e, x, y, t }: { u: number; e: MenuEntry; x: number; y: nu
     <>
       {e.icon && <img src={ui(e.icon)} alt="" className="max-w-none" style={{ width: ICONS[e.icon].w * u, height: ICONS[e.icon].h * u, translate: `${ICONS[e.icon].x * u}px 0` }} />}
       {e.mini && <img src={ui(e.mini)} alt="" style={{ width: 72 * u, height: 72 * u, opacity: off ? 0.4 : 1 }} />}
+      {/* the gradient paints only the span's box, so it's padded down past the descenders (English's g) and the padding
+          taken back out of the layout */}
       {e.label && (
-        <span className={`block whitespace-nowrap text-center ${e.danger ? "" : GRADIENT_TEXT}`} style={{ ...JP, color: e.danger ? "#ff6b8a" : undefined, fontSize: fit(e.label, 28, 16, 144) * u, lineHeight: 1.15, marginTop: e.mini ? 6 * u : 0 }}>
+        <span className={`block whitespace-nowrap text-center ${e.danger ? "" : GRADIENT_TEXT}`} style={{ ...JP, color: e.danger ? "#ff6b8a" : undefined, fontSize: fit(e.label, 28, 16, 144) * u, lineHeight: 1.15, padding: "0.15em 0", marginTop: `calc(${e.mini ? 6 * u : 0}px - 0.15em)`, marginBottom: "-0.15em" }}>
           {e.label}
         </span>
       )}
