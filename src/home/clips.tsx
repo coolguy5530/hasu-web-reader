@@ -3,6 +3,7 @@ import { ChevronLeft, ChevronRight, Pause, Play } from "lucide-react";
 import { assetUrl } from "../remoteAssets";
 import { CAST_NAMES_EN, MEMBER_COLORS, MEMBER_NAMES_EN } from "../live/memberColors";
 import { MemberBadge } from "../components/MemberBadge";
+import { REDUCED_MOTION } from "./visibility";
 import { fmtClock, jstDate, liveLink } from "../live/format";
 import type { LiveIndexEntry } from "../live/LiveBrowser";
 
@@ -115,9 +116,22 @@ export function ClipVideo({ media, loop, onEnded, videoRef, playRef, className, 
   useEffect(() => setWant(auto), [auto]);
   if (playRef) playRef.current = () => setWant(true);
   useEffect(() => {
-    const io = new IntersectionObserver(([e]) => setOnScreen(e.isIntersecting), { threshold: 0.25 });
+    // off screen only once it has stayed off for a moment: a montage's next clip slides in from the side (ClipStage),
+    // out of view for its first frames, and would otherwise pause and play again
+    let off = 0;
+    const io = new IntersectionObserver(
+      ([e]) => {
+        window.clearTimeout(off);
+        if (e.isIntersecting) setOnScreen(true);
+        else off = window.setTimeout(() => setOnScreen(false), 600);
+      },
+      { threshold: 0.25 },
+    );
     io.observe(box.current!);
-    return () => io.disconnect();
+    return () => {
+      window.clearTimeout(off);
+      io.disconnect();
+    };
   }, []);
   useEffect(() => {
     const v = ref.current;
@@ -344,23 +358,35 @@ export function ClipStage({ clips, lives, preview, fallback, extras = false, onL
   useEffect(() => report.current?.(shown), [shown]);
   // a move to another moment slides: the frame on screen (snapshot into `ghost`) out, the next clip in from the side it
   // comes from, the caption fading over (none under reduced motion: the clip cuts, as before)
-  const section = useRef<HTMLElement>(null);
   const video = useRef<HTMLVideoElement>(null);
   const ghost = useRef<HTMLCanvasElement>(null);
   const slider = useRef<HTMLDivElement>(null);
+  const titleRef = useRef<HTMLAnchorElement>(null);
+  const infoRef = useRef<HTMLDivElement>(null);
   const slideDir = useRef(0);
+  const ghostAnim = useRef<Animation | null>(null);
+  // the clips' posters, loaded ahead (the one on screen and the next): the frame to slide out when the video has none yet
+  // (a refused autoplay, a clip still loading); a fresh Image wouldn't be ready to draw at once
+  const posters = useRef(new Map<string, HTMLImageElement>());
+  const poster = (c: HomeClip) => {
+    let img = posters.current.get(c.id);
+    if (!img) {
+      img = new Image();
+      img.src = clipPoster(c);
+      posters.current.set(c.id, img);
+    }
+    return img;
+  };
+  /** The frame on screen into the ghost, to slide out `d` (1: to the left, the next clip coming from the right). */
   const snapshot = (d: number) => {
     const c = ghost.current;
     const ctx = c?.getContext("2d");
-    if (!c || !ctx || !clip || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    // the video's frame, or its poster before it has one (a refused autoplay, a clip still loading). A canvas the video
-    // taints still shows it; it's only drawn, never read
-    let src: CanvasImageSource | null = video.current && video.current.readyState >= 2 ? video.current : null;
-    if (!src) {
-      const img = new Image();
-      img.src = clipPoster(clip);
-      if (img.complete && img.naturalWidth) src = img;
-    }
+    // only when the montage itself moves (not under a concert held from the list, nor with one clip)
+    if (!c || !ctx || !clip || held || still || clips.length < 2 || matchMedia(REDUCED_MOTION).matches) return;
+    // a canvas the video taints still shows it: it's only drawn, never read
+    const img = poster(clip);
+    const src: CanvasImageSource | null =
+      video.current && video.current.readyState >= 2 ? video.current : img.complete && img.naturalWidth ? img : null;
     if (!src) return;
     ctx.drawImage(src, 0, 0, c.width, c.height);
     slideDir.current = d;
@@ -383,17 +409,25 @@ export function ClipStage({ clips, lives, preview, fallback, extras = false, onL
     const c = ghost.current;
     if (!d || !c || !slider.current) return;
     const timing = { duration: 500, easing: "cubic-bezier(0.22, 1, 0.36, 1)" };
+    // a move during the last one's slide takes over: only the current slide hides the ghost when it's done
+    ghostAnim.current?.cancel();
     c.style.visibility = "visible";
     const out = c.animate([{ transform: "translateX(0)" }, { transform: `translateX(${-100 * d}%)` }], timing);
-    out.onfinish = out.oncancel = () => (c.style.visibility = "hidden");
+    ghostAnim.current = out;
+    out.onfinish = () => {
+      if (ghostAnim.current === out) c.style.visibility = "hidden";
+    };
+    slider.current.getAnimations().forEach((a) => a.cancel());
     slider.current.animate([{ transform: `translateX(${100 * d}%)` }, { transform: "translateX(0)" }], timing);
-    section.current?.querySelectorAll("[data-fade]").forEach((el) => el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 350, easing: "ease-out" }));
+    for (const el of [titleRef.current, infoRef.current]) el?.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 350, easing: "ease-out" });
   }, [clip?.id]);
-  // the next poster, so the cut to it shows a frame at once
+  // the posters of the clip on screen and the next, so the cut to the next shows a frame at once and a slide has one to
+  // draw
   const next = clips[(index + 1) % Math.max(1, clips.length)];
   useEffect(() => {
-    if (next) new Image().src = clipPoster(next);
-  }, [next?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (clip) poster(clip);
+    if (next) poster(next);
+  }, [clip?.id, next?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!clip && !still) return <>{fallback}</>;
   const info = shown ? lives[shown] : undefined;
   // what the caption, the ribbon and the setlist show: the clip's moment, or the pointed-at concert as a whole
@@ -402,7 +436,6 @@ export function ClipStage({ clips, lives, preview, fallback, extras = false, onL
     : { id: clip!.live, name: clip!.name, liveStart: clip!.liveStart, members: clip!.members, duration: clip!.duration, setlist: clip!.setlist, t: clip!.t };
   return (
     <section
-      ref={section}
       aria-roledescription="carousel"
       aria-label="Moments from the Fes×LIVE concerts"
       onKeyDown={(e) => {
@@ -445,7 +478,7 @@ export function ClipStage({ clips, lives, preview, fallback, extras = false, onL
       </div>
       <div className="px-5 pt-3 md:px-0">
         <div className="flex items-start gap-3">
-          <a href={still ? liveLink(still.id) : clipLink(clip!)} data-fade className="min-w-0 flex-1 hover:underline hover:decoration-muted hover:underline-offset-4">
+          <a href={still ? liveLink(still.id) : clipLink(clip!)} ref={titleRef} className="min-w-0 flex-1 hover:underline hover:decoration-muted hover:underline-offset-4">
             {!still && clip!.song && (
               <span className="block truncate font-jp text-base font-medium text-fg">
                 {clip!.song.ja}
@@ -468,7 +501,7 @@ export function ClipStage({ clips, lives, preview, fallback, extras = false, onL
             </div>
           )}
         </div>
-        <div data-fade>
+        <div ref={infoRef}>
           <div className="mt-1.5 flex items-center gap-3 text-xs text-muted">
             <span className="tabular-nums">{jstDate(live.liveStart)}</span>
             <MemberRow ids={live.members} />
