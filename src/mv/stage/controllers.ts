@@ -75,6 +75,8 @@ export interface StageControllers {
 }
 
 const STEP = 1 / 60;
+/** ShaderProperty.OnUpdate's autoDisableRenderer: the renderer on while alpha × intensity is above this (7.2.0 rodata) */
+export const AUTO_DISABLE_ALPHA = 0.009999999776482582;
 const rgba = (c?: { r: number; g: number; b: number; a: number }) => (c ? [c.r, c.g, c.b, c.a] : [1, 1, 1, 1]);
 const CHANNEL: Record<string, number> = { "color.r": 0, "color.g": 1, "color.b": 2, "color.a": 3 };
 
@@ -240,7 +242,7 @@ export function createStageControllers(
     },
     hidden(id) {
       const p = properties.get(id);
-      return !!p && p.enabled && p.autoDisable && !(p.output[3] > 0.009999999776482582);
+      return !!p && p.enabled && p.autoDisable && !(p.output[3] > AUTO_DISABLE_ALPHA);
     },
     aim(camera) {
       camera.getWorldPosition(cam);

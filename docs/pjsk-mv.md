@@ -835,9 +835,27 @@ from the effect timeline bundle (`live_pv/timeline/<mv>/effect`), whose prefabs 
   (`MvEnvironment.adoptMonitors`), which feeds them like its own (the main or sub camera's picture, or the sheet), and
   makes the sub camera's target when one shows it. supernova [0457]'s fireworks are laid out 106–1,111 m along +x and
   filmed by its sub camera (at x 200, looking down −z) onto two such screens behind the dancers; over the sky card
-  below they show as in the official video (93–106 s). Left: a monitor whose field an effect clip animates (0509's
-  `eff_0509_mb_*`: 107 MonoBehaviour channels, not exported), and monitors on a SkinnedMeshRenderer (お気に召すまま
-  [0106]'s `main_moni10` / `11`: skinned effect meshes aren't exported).
+  below they show as in the official video (93–106 s). An effect clip's LiveMonitor fields (0662's
+  `bg_black`: brightness, fade, fadeColor) go into the adopted monitor's controls each frame; the imageTypes a clip
+  switches one to are added to its feeds.
+- **Components in effect prefabs, and their clips' fields** (2026-12-23): the effects exporter reads `ShaderProperty`
+  (0509, お気に召すまま) and `LiveMonitor` on prefab nodes, and their clips' MonoBehaviour bindings (typeID 114, by the
+  class's field CRC32s and `m_Enabled`) as `component` channels: 125 in 0509 (its `eff_0509_mb_*` lights blink with
+  their intensity), 14 in 0662. ShaderProperty.OnUpdate (7.2.0, `0x56194AC`): every material of its node's Renderer
+  gets `SetColor(COLOR_ID, color × intensity)` (alpha too) and `SetVector(Y_AXIS_ID, transform.up)`; with
+  autoDisableRenderer the renderer is on only while alpha × intensity > 0.01 (rodata `0x1FAEA00`), set after the
+  animation. The player applies the colour before the clip's own `_Color` (a renderer property block, which wins) and
+  the switch after. Not read yet (2026-12-23 survey of the effect prefabs): LookAtAxis 103, ParticleShaderSettings
+  110, BrightnessMaterial 24, EffectDrawCameraSelectController 25 (17 bindings), and clips' SekaiCharacterEye (107)
+  and CameraAdjustment (5) bindings.
+- **Skinned meshes in effect prefabs** (2026-12-23): 104 in 9 MVs had been left out. All are boneless (Unity draws the
+  mesh at its own node): exported as meshes, their blend shapes as glTF morph targets (each channel's last frame at
+  Unity's full weight; positions only), the renderer's weights as `morphWeights`, the clips' `blendShape.<name>`
+  bindings (typeID 137) as `morph` channels (weight / full weight). The effect mesh shader takes three's morph and
+  skinning chunks. 0610's 54 gold lines now sweep across the field at 56 and 73 s; お気に召すまま's `main_moni10` /
+  `11` are monitors (adopted as above), its yellow screen at 110 s as in the official video; 征け's 24 pillars grow
+  only under the final fade. A skinned mesh with bones is exported with them (MvStageExporter.skinned), without blend
+  shapes (none in the MVs).
 - **Effects on the sub camera's rig** (2026-12-22): a clip bound to `SubCamera` (its `Camera` or `subCam` node, 33 clips
   in 11 MVs) goes on the posed sub camera (posed before the effects each frame, `MvStage.poseSubCamera`); they had
   been left out. `LiveEffectBehaviour.OnPlayableCreate` puts every instance on one effect layer
