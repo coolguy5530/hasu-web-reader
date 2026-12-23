@@ -34,6 +34,23 @@ export interface CardSkill {
   ex?: 1;
 }
 
+/** Compact timed subtitle entry for one phrase of a card voice line (scripts/align_card_voices.py):
+ * - Single-phrase cue: `[start, end]` or `[start, end, speakerCid]` (uses full `voiceText[cue]` / `voiceEn[cue]`)
+ * - Multi-phrase cue:  `[start, end, ja, en]` or `[start, end, ja, en, speakerCid]` */
+export type VoiceSubEntry =
+  | [number, number]
+  | [number, number, number]
+  | [number, number, string, string]
+  | [number, number, string, string, number];
+
+export interface VoiceSubCue {
+  s: number;
+  e: number;
+  ja: string;
+  en: string;
+  c: number | null;
+}
+
 export interface CardDetail {
   style: number;
   mood: number;
@@ -44,6 +61,12 @@ export interface CardDetail {
   voiceLen?: Record<string, number>;
   /** Japanese voice line transcriptions keyed by cue (irodori-drop.com / wikiwiki.jp/llll_wiki) */
   voiceText?: Record<string, string>;
+  /** English translations of card voice lines keyed by cue (LLLLVoices ginkle.top human TLs + AI fills) */
+  voiceEn?: Record<string, string>;
+  /** cues in `voiceEn` sourced from LLLLVoices (human fan translation) rather than AI */
+  voiceEnHuman?: string[];
+  /** Forced-aligned subtitle timings per voice cue (scripts/align_card_voices.py) */
+  voiceSubs?: Record<string, VoiceSubEntry[]>;
   /** has a training movie (picture_ur_training) */
   training?: 1;
   movies?: string[];
@@ -131,3 +154,34 @@ export const trainingMovie = (series: number, part: "in" | "loop") => `/assets/g
  * the rest are scripts/export_card_voices.py's. */
 export const voiceUrl = (series: number, [cue, , gacha]: [string, string | null, 1?]) =>
   gacha ? `/assets/gacha/voice/${series}_${cue.slice(-1)}.webm` : `/assets/gacha/card-voice/${series}/${cue}.webm`;
+
+/** Expand a card cue's compact `voiceSubs` entries into timed subtitle cues, falling back to a single full-clip cue. */
+export function voiceCuesFor(detail: CardDetail | null, cue: string, defaultCid: number | null): VoiceSubCue[] {
+  if (!detail) return [];
+  const fullJa = detail.voiceText?.[cue] ?? "";
+  const fullEn = detail.voiceEn?.[cue] ?? "";
+  if (!fullJa && !fullEn) return [];
+  const raw = detail.voiceSubs?.[cue];
+  if (!raw?.length) {
+    const dur = detail.voiceLen?.[cue] ?? 10;
+    return [{ s: 0, e: dur, ja: fullJa, en: fullEn, c: defaultCid }];
+  }
+  return raw.map((row) => {
+    if (typeof row[2] === "string") {
+      return {
+        s: row[0],
+        e: row[1],
+        ja: row[2],
+        en: (row[3] as string) ?? "",
+        c: typeof row[4] === "number" ? row[4] : defaultCid,
+      };
+    }
+    return {
+      s: row[0],
+      e: row[1],
+      ja: fullJa,
+      en: fullEn,
+      c: typeof row[2] === "number" ? row[2] : defaultCid,
+    };
+  });
+}
