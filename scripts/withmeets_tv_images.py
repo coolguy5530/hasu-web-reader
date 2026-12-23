@@ -328,6 +328,9 @@ def main() -> None:
             for prop, joined in wanted:
                 video.cache.clear()  # frames are shared by one prop's screens, not across props
                 glb = LIVE / "prop" / f"3d_prop_{prop['prop']:03d}" / f"3d_prop_{prop['prop']:03d}.glb"
+                if not glb.exists():  # e.g. the 2023 club-room streams' old prop ids (112-129), which no dump has
+                    print(f"{live}: prop {prop['prop']} has no model ({glb.name}); its pictures are skipped")
+                    continue
                 quads, rest_pos, rest_q = screen_quads(glb)
                 names = joined.split(",")
                 todo = [(i, n) for i, n in enumerate(names) if n and i < len(quads) and (a.force or not (a.out / f"{Path(n).stem}.webp").exists())]
