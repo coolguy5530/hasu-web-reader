@@ -32,7 +32,9 @@ export function Dialogue({ data, npc, talk, onClose }: { data: CampusData; npc: 
   const last = i === talk.lines.length - 1;
   const part = data.parts[talk.p];
   const speakerCid = line[3] ?? npc.cid;
-  const speaker = (speakerCid === npc.cid ? npc : data.npcs.find((n) => n.cid === speakerCid))?.ja ?? npc.ja;
+  // her, someone on the campus, or you (the file's own player, who may not be standing anywhere on it)
+  const speaker = speakerCid === npc.cid ? npc.ja
+    : data.npcs.find((n) => n.cid === speakerCid)?.ja ?? (speakerCid === data.as ? data.asJa : undefined) ?? "";
   // the game's outline: 0.05 em of black round the white glyphs (storyLine.ts OUTLINE_EM)
   const outline = "0 0 0.05em #000, 0 0 0.05em #000, 0 0 0.05em #000, 0 0 0.05em #000";
   return (

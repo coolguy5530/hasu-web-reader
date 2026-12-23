@@ -35,7 +35,7 @@ the two of you, your character's line then her answer (a reply right after your 
 two speaking alone, up to 3 lines each way while alternating). Counted 2026-12-22 over all 398 parts: every pair of The
 Buds' members has 39 at least (Izumi answering Rurino) and up to 1,101 (Sayaka answering Kaho); at her zone's places
 first, then anywhere else at school. Pair talks done on `campus-pair-talks` (2026-12-22): `make_campus_npcs.py` writes
-`npcs-<cid>.json` for all 8 Buds performers (138–140 talks each, 1,117 total, 269 at her spot, the rest elsewhere at school; 48–56 kB each; `npcs.json` kept
+`npcs-<cid>.json` for all 8 Buds performers (136–140 talks each, 1,109 total, 269 at her spot, the rest elsewhere at school; 49–56 kB each; `npcs.json` kept
 as the fallback), `src/campus/npcs.ts` loads the file for the character of `?as=`, and `src/campus/Dialogue.tsx` shows
 each line's speaker name. The character menu UI remains.
 

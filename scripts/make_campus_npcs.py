@@ -84,10 +84,16 @@ MAX_PER_ZONE = 2
 # only, her own spot's places first): a 2D background whose note names a school place (not the dorm), or a 3D set in
 # the story sets' "School" or "Club" groups (src/characters/storySets.ts, scripts/make_story_sets.py).
 SCHOOL_NOTE = re.compile(r"学校|学院|部室|校門|正門|校舎|中庭|教室|廊下|屋上|グラウンド|校庭|体育館|音楽堂|図書室|食堂|レッスンルーム|倉庫|物置")
-NOT_SCHOOL_NOTE = re.compile(r"寮")
+# notes that name somewhere else with the same words (checked against every note the scripts use, 2026-12-22): the dorm,
+# off campus (学校外), other schools (瑞河女子, 長町高校, a 高校's gate), members' homes and villas, a hospital, the market's
+# warehouse, a theatre troupe's lesson room
+NOT_SCHOOL_NOTE = re.compile(r"寮|学校外|瑞河|高校|家_|別荘|病院|市場|劇団|ホテル|旅館|大学")
 SCHOOL_SET_GROUPS = ("School", "Club")
+# the "School" group was made by matching names, so it also holds the dorm's lounge, corridors and an empty dorm room
+NOT_SCHOOL_SET = re.compile(r"lounge|dorm|emptyroom")
 MAX_LINES = 3
-# talks kept per member (the first, by term): enough to come back to, small enough for a phone (about 30 kB in all)
+# talks kept per member (the first, by term): enough to come back to, small enough for a phone (npcs.json about 42 kB;
+# each per-player npcs-<cid>.json, the file a phone downloads, about 50 kB)
 MAX_TALKS = 20
 # a talk shorter than this in all (Japanese characters, less dots and marks) says too little alone ("……え？")
 MIN_CHARS = 12
@@ -116,6 +122,9 @@ def main():
 
     school_sets = set(re.findall(r'id: "(ppadv[^"]+)"[^}]*group: "(?:' + "|".join(SCHOOL_SET_GROUPS) + r')"',
                                  (ROOT / "src" / "characters" / "storySets.ts").read_text(encoding="utf-8")))
+    school_sets = {x for x in school_sets if not NOT_SCHOOL_SET.search(x)}
+    if not school_sets:
+        raise SystemExit("no school sets read from src/characters/storySets.ts: has its layout changed?")
     bg_notes: dict[str, Counter] = defaultdict(Counter)
 
     # every member's solo talks per zone, pair exchanges across the story, and her standing motions per zone
@@ -287,7 +296,8 @@ def main():
         p_part_list = [None] * len(p_used_parts)
         for pi, i in p_used_parts.items():
             p_part_list[i] = list(parts[pi])
-        p_out = {"live": LIVE, "as": pcid, "zones": zones_out, "parts": p_part_list, "npcs": p_npcs}
+        p_out = {"live": LIVE, "as": pcid, "asJa": names_ja[pcid].most_common(1)[0][0] if names_ja[pcid] else pname,
+                 "zones": zones_out, "parts": p_part_list, "npcs": p_npcs}
         p_path = dest / f"npcs-{pcid}.json"
         p_path.write_text(json.dumps(p_out, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
         few = [f"{n['name']} {len(n['talks'])}" for n in p_npcs if n["cid"] != pcid and len(n["talks"]) < MAX_TALKS]

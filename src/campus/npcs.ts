@@ -32,23 +32,28 @@ export interface CampusData {
   live: string;
   /** Which player character these talks are for (in npcs-<cid>.json; absent in the default npcs.json). */
   as?: number;
+  /** That player character's name as the story's window writes it (花帆), for her own lines. */
+  asJa?: string;
   zones: { id: string; ja: string; en: string }[];
   /** [slug, label] per part the talks come from. */
   parts: [string, string][];
   npcs: CampusNpc[];
 }
 
+/** The characters with a per-player file (npcs-<cid>.json): The Buds' eight performers. Anyone else goes straight to npcs.json. */
+const PER_PLAYER = new Set([1031, 1032, 1033, 1041, 1042, 1043, 1051, 1052]);
+
 export async function loadCampusData(cid?: number): Promise<CampusData> {
   const base = `${import.meta.env.BASE_URL}data/campus`;
-  if (cid && Number.isInteger(cid)) {
-    const res = await fetch(`${base}/npcs-${cid}.json`);
-    if (res.ok) {
-      try {
+  if (cid && PER_PLAYER.has(cid)) {
+    try {
+      const res = await fetch(`${base}/npcs-${cid}.json`);
+      if (res.ok) {
         const d = (await res.json()) as CampusData;
         if (Array.isArray(d?.npcs)) return d;
-      } catch {
-        // (SPA HTML fallback or corrupt file: fall through to npcs.json)
       }
+    } catch {
+      // (a failed request on a patchy link, an HTML fallback or a corrupt file: npcs.json instead)
     }
   }
   const res = await fetch(`${base}/npcs.json`);
