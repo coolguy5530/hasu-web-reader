@@ -160,10 +160,15 @@ PR #265) brings the Lives and Story tabs with the Gacha and Cards links (2026-12
 day section rather than a tab of its own), the phone's bar (Lives · Story · MENU · Gacha · Cards), the game's MENU
 window with its gacha button and icon grid (its コレクション opens `cards.html` outside the beta) and light mode
 (docs/ui.md, "Navigation" and "Light mode"). Still beta only, behind `__BETA__`: the 3D Viewer and SEKAI tabs, the
-Members row, the 3D Viewer demo, This week's calendar link and mini calendar, and the Story tab as the reader's own
-chapter menu (the site keeps the 活動記録 carousel until the reader's story timeline goes too). The beta-only sections'
-modules aren't on `main`, so `src/Home.tsx` finds them with `import.meta.glob` (`BETA_PARTS`) and a `main` build has none;
-merging `main` back into `beta` keeps `beta`'s Story tab in `src/Home.tsx` and its `src/home/story.tsx`.
+Members row, the 3D Viewer demo, and This week's calendar link and mini calendar. The beta-only sections' modules aren't
+on `main`, so `src/Home.tsx` finds them with `import.meta.glob` (`BETA_PARTS`) and a `main` build has none.
+**The front page's whole width and Story tab** (beta 2026-12-20 to 12-22) went to the site on 2026-12-22
+(`agents/front-page-release`, the user's go): the whole width with more columns, the launchers in MENU only, any concert
+on the stage with its venue and story line, the labelled sliding moments, the phone's setlist sheet with the song
+jackets, the header's icons, and the Story tab as the reader's own chapter menu with the reader's story timeline (the
+Fes×LIVEs among the chapters, the paging arrows; `StorySelector`, `EpisodeTimeline`, `EdgeArrows`). Still beta only: Read
+on (the reader's auto-continue) and the live viewer's Up next back to the story. `src/Home.tsx` is now one file for both:
+merging `main` back into `beta` takes `main`'s (its `BETA_PARTS` finds the beta's sections there).
 **Stage 30's screen movies** (#141) went in on 2026-12-20, from `main`: the play-off arena's circle and stairs rebuilt from
 the broadcast (`fes-20250126-2`: KEY of Like 303 s, ジョーショーキリュー 597 s, バアドケージ 916 s, the MC 1481 s;
 `fes-20250126`: AURORA FLOWER 954 s). The code is on `main` behind `__BETA__` (`venueAt` in `venueScreens.ts`), so the

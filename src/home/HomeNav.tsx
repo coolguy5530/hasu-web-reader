@@ -100,6 +100,13 @@ export function useWide(query = WIDE): boolean {
 export const BAR_PX = 56;
 /** The wide header's height */
 export const HEADER_PX = 56;
+/**
+ * The wide page's gutters, 24 px (40 px from 1280 px): the page's (Home.tsx, phones keep their own), the header's, and
+ * the menu window's right edge under MENU. One set here so they line up; whole class names, for Tailwind to find.
+ */
+export const PAGE_X = "md:px-6 xl:px-10";
+const HEADER_X = "px-6 xl:px-10";
+const MENU_RIGHT = "right-6 xl:right-10";
 
 const FOCUS = "focus-visible:outline focus-visible:outline-2 focus-visible:outline-action";
 const reducedMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -277,20 +284,18 @@ function MenuToggle({
 // The tabs
 
 /** A tab's icon: the game's line icon in its gradient when chosen, else its shape in `muted` (the game's _gray twin; in light
- * mode its own #9cacb4) */
-function TabIcon({ id, on }: { id: HomeTab | (typeof LINKS)[number]["id"]; on: boolean }) {
+ * mode its own #9cacb4). `size`: the phone bar's 28 x 22, or the wide header's (beside 14 px text) */
+function TabIcon({ id, on, size = "h-[22px] w-7" }: { id: HomeTab | (typeof LINKS)[number]["id"]; on: boolean; size?: string }) {
   const icon = assetUrl(`${UI}/tab_icon_${id}.png`);
   const mask = { mask: `url(${icon}) center / contain no-repeat`, WebkitMask: `url(${icon}) center / contain no-repeat` };
   return on ? (
-    <img src={icon} alt="" draggable={false} className="h-[22px] w-7 object-contain" />
+    <img src={icon} alt="" draggable={false} className={`${size} shrink-0 object-contain`} />
   ) : (
-    <span
-      aria-hidden
-      className="h-[22px] w-7 bg-muted light:bg-game-gray"
-      style={mask}
-    />
+    <span aria-hidden className={`${size} shrink-0 bg-muted light:bg-game-gray`} style={mask} />
   );
 }
+/** The wide header's icons: from 1024 px (at 768 the tabs, links and MENU only just fit as text) */
+const HEADER_ICON = "hidden h-[18px] w-[22px] lg:block";
 
 /**
  * The phone's bar: flush with the screen's foot (over the home indicator's safe area), `ink` with the page's `line` along
@@ -388,7 +393,8 @@ export function WideHeader({
   const { list, onKeyDown } = useTabKeys(HOME_TABS, tab, onChange);
   return (
     <header className={`sticky top-0 z-40 border-b border-line bg-ink light:bg-surface ${className ?? ""}`} style={style}>
-      <div className="mx-auto flex max-w-5xl items-stretch gap-5 px-6 lg:gap-8" style={{ height: HEADER_PX }}>
+      {/* the page's whole width, with its gutters; the gaps 20 px below `lg`, so the beta's tabs and links fit at 768 px */}
+      <div className={`flex items-stretch gap-5 lg:gap-8 ${HEADER_X}`} style={{ height: HEADER_PX }}>
         <h1 className="flex shrink-0 items-center text-lg font-medium tracking-tight">Hasunosora Archive</h1>
         <div className="flex min-w-0 flex-1 items-stretch gap-1">
           <div ref={list} role="tablist" aria-label="Sections" onKeyDown={onKeyDown} className="flex items-stretch gap-1">
@@ -398,8 +404,10 @@ export function WideHeader({
                 <button
                   key={t.id}
                   {...tabProps(t, tab, HOME_TABS, onChange)}
-                  className={`relative flex items-center whitespace-nowrap px-3 text-sm font-medium transition-colors ${on ? "text-fg" : "text-muted hover:text-fg"} ${FOCUS} focus-visible:-outline-offset-2`}
+                  className={`relative flex items-center gap-1.5 whitespace-nowrap px-3 text-sm font-medium transition-colors ${on ? "text-fg" : "text-muted hover:text-fg"} ${FOCUS} focus-visible:-outline-offset-2`}
                 >
+                  {/* the phone bar's icons (the user, 2026-12-22) */}
+                  <TabIcon id={t.id} on={on} size={HEADER_ICON} />
                   {t.label}
                   {on && <span aria-hidden className="absolute inset-x-3 -bottom-px h-0.5 bg-game-tab" />}
                 </button>
@@ -407,7 +415,8 @@ export function WideHeader({
             })}
           </div>
           {LINKS.map((l) => (
-            <a key={l.id} href={l.href} className={`flex items-center whitespace-nowrap px-3 text-sm font-medium text-muted transition-colors hover:text-fg ${FOCUS} focus-visible:-outline-offset-2`}>
+            <a key={l.id} href={l.href} className={`flex items-center gap-1.5 whitespace-nowrap px-3 text-sm font-medium text-muted transition-colors hover:text-fg ${FOCUS} focus-visible:-outline-offset-2`}>
+              <TabIcon id={l.id} on={false} size={HEADER_ICON} />
               {l.label}
             </a>
           ))}
@@ -872,13 +881,12 @@ export function GameMenu({
       <div ref={bgRef} className="absolute inset-0 touch-none bg-black/60 light:bg-black/[0.149]" onClick={() => onClose(true)} />
       <div
         ref={panelRef}
-        className="pointer-events-none absolute"
+        // wide: under MENU, the window's right edge on the header's content edge (its gutter)
+        className={`pointer-events-none absolute ${wide ? MENU_RIGHT : ""}`}
         style={
           wide
-            ? // under MENU: the window's right edge on the header's content edge
-              {
+            ? {
                 top: 12,
-                right: "max(24px, calc((100vw - 1024px) / 2 + 24px))",
                 width: u(PANEL_W),
                 height: u(panelH),
               }

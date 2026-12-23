@@ -1,27 +1,31 @@
-import { Suspense, lazy, useEffect, useMemo, useRef, useState, type CSSProperties, type ComponentType, type LazyExoticComponent } from "react";
-import { ChevronRight, Moon, Sun } from "lucide-react";
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, type ComponentType, type LazyExoticComponent } from "react";
+import { ChevronRight, ExternalLink, ListMusic, Moon, Sun } from "lucide-react";
 import { assetUrl } from "./remoteAssets";
-import { lastRead, type PartProgress } from "./readerLibrary";
-import type { StoryIndex, StoryIndexSeries } from "./types/storyIndex";
+import { isMidPart, lastRead, useReaderLibrary, type PartProgress } from "./readerLibrary";
+import type { StoryIndex, StoryIndexPart, StoryIndexSeries } from "./types/storyIndex";
 import type { LiveIndexEntry } from "./live/LiveBrowser";
-import { ClipStage, FeaturedStream, clipPoster, type HomeClip } from "./home/clips";
+import { ClipStage, FeaturedStream, clipPoster, type HomeClip, type SetlistSong, type StageLive } from "./home/clips";
+import { SetlistSheet } from "./home/setlistSheet";
 import type { GachaCalendar } from "./calendar/model";
 import { ThisWeek, anniversaryLabel, featuredStream, fromTheStart, jstToday, type HomeCalendar, type Today } from "./home/calendar";
 import { fmtClock, jstDate, liveLink } from "./live/format";
-import { PartThumb, StoryCarousel } from "./home/story";
-import { BAR_PX, HEADER_PX, PhoneTabBar, WideHeader, hasTabButton, panelId, tabId, tabName, useGameMenu, useHomeTab, useWide } from "./home/HomeNav";
+import { PartThumb } from "./home/story";
+import { StorySelector } from "./components/StorySelector";
+import { cachedStoryIndex, loadStoryIndex } from "./storyTimeline";
+import { BAR_PX, HEADER_PX, PAGE_X, PhoneTabBar, WideHeader, hasTabButton, panelId, tabId, tabName, useGameMenu, useHomeTab, useWide } from "./home/HomeNav";
 import { loaded, useData } from "./home/useData";
 import { useHomeTheme } from "./home/theme";
 
 /**
  * The site's front page: what it is, then its sections as tabs (src/home/HomeNav.tsx: in the header on a wide screen,
- * in a bar at the foot on a phone, with the game's MENU and its home menu), each with its viewer's button from the
- * game's home menu where it has one. Lives: the lives moving (hand-picked moments of the choreo viewer, rendered ahead of time:
+ * in a bar at the foot on a phone, with the game's MENU and its home menu, which alone holds the home menu's viewer
+ * buttons: the user, 2026-12-22). Lives: the lives moving (hand-picked moments of the choreo viewer, rendered ahead of time:
  * src/home/clips.tsx), the With×MEETS whose anniversary is nearest, this week in earlier years with the members'
- * birthdays (src/home/calendar.tsx), and the concerts. Story: the part left mid-way and the chapters (src/home/story.tsx).
- * The gacha and the card view are pages of their own, linked beside the tabs. On the beta also 3D Viewer: a demo of the character viewer
- * that opens the scene it shows (src/home/viewerDemo.tsx), and the members (src/home/members.tsx); and Project SEKAI: its
- * MVs (src/home/sekai.tsx). Numbers come from public/data (story_index.json, live_index.json, home_clips.json,
+ * birthdays (src/home/calendar.tsx), and the concerts. Story: the part left mid-way and the reader's own chapter menu, with
+ * the Fes×LIVEs where they happened (src/components/StorySelector.tsx). The gacha and the card view are pages of their
+ * own, linked beside the tabs. On the beta also 3D Viewer: a demo of the character viewer that opens the scene it shows
+ * (src/home/viewerDemo.tsx), and the members (src/home/members.tsx); and Project SEKAI: its MVs (src/home/sekai.tsx).
+ * Numbers come from public/data (story_index.json, story_lives.json, live_index.json, home_clips.json, home_lives.json,
  * home_calendar.json, home_viewer_demo.json), so they follow the exports.
  * docs/ui.md has the reasons for the layout. The sun / moon (in the header on a wide screen, by the title on a phone) turns
  * the page light, in the game's own light colours (src/home/theme.ts; docs/ui.md "Light mode").
@@ -40,13 +44,12 @@ function betaPart<P extends object>(file: string, name: string): LazyExoticCompo
   const load = BETA_PARTS[file];
   return load ? lazy(() => load().then((m) => ({ default: m[name] as ComponentType<P> }))) : null;
 }
-const MembersRow = betaPart<object>("./home/members.tsx", "MembersRow");
+const MembersRow = betaPart<{ wrapWide?: boolean }>("./home/members.tsx", "MembersRow");
 const SekaiMvs = betaPart<{ linkClass: string }>("./home/sekai.tsx", "SekaiMvs");
 /** home_viewer_demo.json (src/home/viewerDemo.tsx has its shape) */
 type ViewerDemo = object;
 const ViewerDemoStage = betaPart<{ demo: ViewerDemo }>("./home/viewerDemo.tsx", "ViewerDemoStage");
 const WeekStrip = betaPart<{ data: { cal: GachaCalendar; lives: LiveIndexEntry[]; home: HomeCalendar | null }; today: Today }>("./calendar/WeekStrip.tsx", "WeekStrip");
-
 /** The front page's pictures from the game (and the easter egg's stamp). */
 const HOME_UI = "/assets/live/ui/home";
 /**
@@ -74,37 +77,6 @@ const INTRO_COOLDOWN_MS = 24 * 3600 * 1000;
 const TEXT_LINK = "font-medium text-fg underline decoration-line underline-offset-4 hover:decoration-fg";
 
 /**
- * A button of the game's home menu, opening a viewer: the picture as the game drew it, glow and all, set out so the
- * button's own body lines up with the column (the glow spills over the edges). Sizes in the picture's pixels.
- */
-function MenuButton({ href, src, label, w, h, glow = 0, className = "", style }: {
-  href: string;
-  src: string;
-  label: string;
-  w: number;
-  h: number;
-  glow?: number;
-  className?: string;
-  style?: CSSProperties;
-}) {
-  const body = w - 2 * glow;
-  return (
-    <a href={href} aria-label={label} className={`group block rounded-xl focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action ${className}`} style={style}>
-      <img
-        src={assetUrl(src)}
-        alt=""
-        width={w}
-        height={h}
-        draggable={false}
-        // pressed: the game's ButtonCommon tint (pressed #c8c8c8, 78 %)
-        className="block h-auto max-w-none transition group-hover:brightness-110 group-active:brightness-[0.78]"
-        style={{ width: `${(100 * w) / body}%`, margin: `${(-100 * glow) / body}%` }}
-      />
-    </a>
-  );
-}
-
-/**
  * Whether the entrance plays: for an arrival from outside the site (a typed address, a shared link, a bookmark), at
  * most once a day; not on a reload, Back or Forward, nor coming back from the reader or the lives. `?intro=1` forces it.
  */
@@ -122,7 +94,7 @@ function shouldPlayIntro(): boolean {
 /**
  * The entrance: the game's home wallpaper full screen, drifting in (1.4 s from when it arrives) with the title rising
  * over it at 0.5 s, then at 1.6 s it closes in on the montage's frame (1 s) and fades as it lands; the page's items rise
- * in as the wallpaper uncovers them (each intro-rise is 0.55 s, the 7th starting 0.66 s after the first).
+ * in as the wallpaper uncovers them (each intro-rise is 0.55 s, the 6th starting 0.55 s after the first).
  */
 const TITLE_AT_MS = 500;
 const SETTLE_AT_MS = 1600;
@@ -130,17 +102,30 @@ const SETTLE_MS = 1000;
 const FADE_MS = 200;
 const RISE_FROM_MS = 1900;
 const RISE_STEP_MS = 110;
-const RISES = 7;
+const RISES = 6;
 const INTRO_MS = RISE_FROM_MS + (RISES - 1) * RISE_STEP_MS + 550;
 
 export default function Home() {
   const [resume] = useState<PartProgress | null>(() => lastRead());
+  const library = useReaderLibrary();
   const [tab, setTab] = useHomeTab();
   const [light, toggleLight] = useHomeTheme();
   // each file once its tab is first opened (useData)
-  const storyData = useData<StoryIndex>("story_index.json", tab === "story");
+  // story_index.json through the chapter menu's own loader (src/storyTimeline.ts), so the tab and the menu fetch it once
+  const [storyData, setStoryData] = useState<StoryIndex | null | "failed">(cachedStoryIndex);
+  useEffect(() => {
+    if (tab !== "story" || storyData) return;
+    loadStoryIndex().then(setStoryData, (e) => {
+      console.warn("story_index.json:", e);
+      setStoryData("failed");
+    });
+  }, [tab, storyData]);
   const liveData = useData<{ lives: LiveIndexEntry[] }>("live_index.json", tab === "lives");
   const clipData = useData<{ clips: HomeClip[] }>("home_clips.json", tab === "lives");
+  // every concert's setlist, length and story place, for the stage and the phone's sheet (scripts/build_home_lives.py)
+  const homeLives = loaded(
+    useData<{ lives: Record<string, { duration: number; setlist: SetlistSong[]; after?: StageLive["after"] }> }>("home_lives.json", tab === "lives"),
+  );
   const cal = loaded(useData<HomeCalendar>("home_calendar.json", tab === "lives"));
   // the banners for This week's mini calendar (the beta only while the calendar is)
   const gachaData = useData<GachaCalendar>("gacha_calendar.json", !!WeekStrip && tab === "lives");
@@ -151,6 +136,13 @@ export default function Home() {
   const clips = useMemo(() => loaded(clipData)?.clips ?? [], [clipData]);
   // tabs in the header (wide) or in the bar at the foot (phone)
   const wide = useWide();
+  // the Lives tab's montage beside the concerts, held in view with its setlist and moments under it (from 1280 px: two
+  // columns, three from 1536)
+  const split = useWide("(min-width: 1280px)");
+  // where the montage's column sticks then: under the header, or, when it's taller than the window (the
+  // setlist and the moments under it, a short window), higher, so more of its foot shows, but never so high that the
+  // header covers the montage (a 1536 x 864 laptop's window is about 730 px: there the moments' row stays below the fold)
+  const [stageTop, setStageTop] = useState(HEADER_PX + 32);
   // the panel, whose top a new tab opens at
   const panelRef = useRef<HTMLDivElement>(null);
   /**
@@ -183,9 +175,37 @@ export default function Home() {
   const [curtain, setCurtain] = useState(intro);
   // the live the Fes×LIVE list points at (fine pointers: hover or focus), which the stage then shows
   const [preview, setPreview] = useState<string | null>(null);
+  // the concert on stage (the montage's, or the one pointed at), which the list marks
+  const [onStage, setOnStage] = useState<string | null>(null);
+  // the concert whose setlist sheet is open (phones)
+  const [sheet, setSheet] = useState<string | null>(null);
+  // its button, which focus goes back to (Safari doesn't focus a button on a tap, so the sheet can't read it)
+  const sheetOpener = useRef<HTMLElement | null>(null);
+  const closeSheet = useCallback(() => setSheet(null), []);
+  // the pointer leaving the concerts ends the preview after a moment, time to cross to the stage (its setlist, beside
+  // the list) and keep it; leaving the stage ends it
+  const leaveTimer = useRef(0);
+  const endPreviewSoon = () => {
+    window.clearTimeout(leaveTimer.current);
+    leaveTimer.current = window.setTimeout(() => setPreview(null), split ? 400 : 0);
+  };
+  useEffect(() => () => window.clearTimeout(leaveTimer.current), []);
   // the entrance's wallpaper, and the montage's frame it settles into
   const curtainRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = stageRef.current;
+    if (!split || !el) return;
+    const fit = () => setStageTop(Math.max(HEADER_PX + 8, Math.min(HEADER_PX + 32, window.innerHeight - el.offsetHeight - 24)));
+    fit();
+    const ro = new ResizeObserver(fit);
+    ro.observe(el);
+    window.addEventListener("resize", fit);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener("resize", fit);
+    };
+  }, [split, tab]);
   useEffect(() => {
     if (!intro) return;
     try {
@@ -244,24 +264,43 @@ export default function Home() {
   const all = story?.series.flatMap((s) => s.parts.map((p) => ({ s, p }))) ?? [];
   const parts = all.filter(({ p }) => p.available);
   const terms = story ? [...new Set(story.series.map((s) => s.yearText).filter(Boolean))] : [];
-  const inViewer = lives?.filter((l) => l.viewer) ?? [];
+  const inViewer = useMemo(() => lives?.filter((l) => l.viewer) ?? [], [lives]);
   // an index from before With×MEETS were listed has no liveType: Fes×LIVE only (as in LiveBrowser)
-  const concerts = inViewer.filter((l) => (l.liveType ?? 1) === 1).sort((a, b) => (b.liveStart ?? "").localeCompare(a.liveStart ?? ""));
+  const concerts = useMemo(
+    () => inViewer.filter((l) => (l.liveType ?? 1) === 1).sort((a, b) => (b.liveStart ?? "").localeCompare(a.liveStart ?? "")),
+    [inViewer],
+  );
   const streams = inViewer.filter((l) => l.liveType === 2);
   // the part the reader would resume (readerLibrary.lastRead), with its index entry once story_index has arrived
   const resumedPart = resume ? all.find(({ p }) => p.scriptId === resume.scriptId) : undefined;
-  // the chapters for the Story row, as the 活動記録 screen orders them: the main story's monthly cards (the 102nd term's
-  // side story first), then the special chapters' wide ones
-  const chapters = useMemo(
-    () => story?.series.filter((s) => s.card && (s.cardShape === "portrait" || s.cardShape === "wide")).sort((a, b) => a.segment - b.segment) ?? [],
-    [story],
-  );
+  // a part in the Story tab's chapter menu opens the reader as the reader's own menu would: a part left mid-way where it
+  // was left, found by its text as Continue reading finds it (`&resume=1`: the reader's resolveLine, so a rebuild that
+  // renumbered the lines still lands on the right one), else from the start
+  const partHref = (p: StoryIndexPart) => `${BASE}?story=${p.slug}${isMidPart(library.progress[p.scriptId]) ? "&resume=1" : ""}`;
   // the Fes×LIVE moments make the montage (the With×MEETS ones carry a line); the With×MEETS whose anniversary is
   // nearest is featured, with its line when it's one of those
   const stageClips = useMemo(() => clips.filter((c) => !c.quote?.length), [clips]);
   const featured = useMemo(() => featuredStream(lives?.filter((l) => l.liveType === 2) ?? [], today), [lives, today]);
   const featuredClip = featured ? clips.find((c) => c.live === featured.viewer!.id && c.quote?.length) : undefined;
   const posterOf = (id: string) => stageClips.find((c) => c.live === id);
+  const stageLives = useMemo(() => {
+    const out: Record<string, StageLive> = {};
+    for (const l of concerts) {
+      const h = homeLives?.lives[l.viewer!.id];
+      out[l.viewer!.id] = {
+        id: l.viewer!.id,
+        name: l.name,
+        liveStart: l.liveStart ?? null,
+        thumbnail: l.thumbnail ?? undefined,
+        members: l.characters ?? [],
+        venue: l.venue ?? undefined,
+        duration: h?.duration ?? 0,
+        setlist: h?.setlist ?? [],
+        after: h?.after,
+      };
+    }
+    return out;
+  }, [concerts, homeLives]);
   const gachaCal = loaded(gachaData);
   const stripData = useMemo(() => (gachaCal && lives ? { cal: gachaCal, lives, home: cal } : null), [gachaCal, lives, cal]);
   // about the open tab's own lists only
@@ -279,6 +318,42 @@ export default function Home() {
     >
       {light ? <Moon size={20} aria-hidden /> : <Sun size={20} aria-hidden />}
     </button>
+  );
+
+  // the Lives tab's sidebar: the featured With×MEETS, this week. On a phone after the montage; wide, beside the
+  // concerts; from 1280 px, where the montage sits beside the concerts, a band of two columns under both, and from 1536 px
+  // the third column: after the concerts in the page too, so focus and reading order follow the columns
+  const sidebar = (
+    <aside className="space-y-10 md:col-start-2 md:row-span-2 md:row-start-1 xl:col-span-2 xl:col-start-1 xl:row-span-1 xl:row-start-2 xl:grid xl:grid-cols-2 xl:items-start xl:gap-x-10 xl:space-y-0 2xl:col-span-1 2xl:col-start-3 2xl:row-start-1 2xl:block 2xl:space-y-10">
+      {featured && (
+        <section className={rise(2).className} style={rise(2).style}>
+          <h2 className="mb-3 text-lg font-medium">With×MEETS</h2>
+          <FeaturedStream live={featured} clip={featuredClip} label={anniversaryLabel(featured.liveStart!, today)} startLink={fromTheStart(featured.viewer!.id, cal)} />
+        </section>
+      )}
+
+      {/* on the beta, once the mini calendar's banners are in (or failed), so the strip doesn't arrive over a list
+          already drawn and push it down */}
+      {(!WeekStrip || gachaData !== null) && (
+      <ThisWeek
+        lives={inViewer}
+        cal={cal}
+        clips={clips}
+        skip={featured?.viewer?.id ?? null}
+        today={today}
+        calendarHref={__BETA__ ? `${BASE}calendar.html` : undefined}
+        strip={
+          WeekStrip && stripData ? (
+            <Suspense fallback={null}>
+              <WeekStrip data={stripData} today={today} />
+            </Suspense>
+          ) : undefined
+        }
+        className={rise(3).className}
+        style={rise(3).style}
+      />
+      )}
+    </aside>
   );
 
   return (
@@ -328,7 +403,7 @@ export default function Home() {
       )}
       {/* the title on a phone (in the header on a wide screen) and the site's tagline (also every page's link-preview
           description, in index.html / live.html) */}
-      <div className={`mx-auto max-w-5xl px-5 pt-6 md:px-6 ${rise(wide ? 1 : 0).className}`} style={rise(wide ? 1 : 0).style}>
+      <div className={`px-5 pt-6 ${PAGE_X} ${rise(wide ? 1 : 0).className}`} style={rise(wide ? 1 : 0).style}>
         {!wide && (
           <div className="mb-1 flex items-start justify-between gap-3">
             <h1 className="text-2xl font-medium tracking-tight">Hasunosora Archive</h1>
@@ -343,7 +418,9 @@ export default function Home() {
       {!wide && <PhoneTabBar tab={tab} onChange={openTab} menu={menu.button} className={rise(1).className} style={rise(1).style} />}
       {menu.menu}
 
-      <div className="mx-auto max-w-5xl md:px-6">
+      <div className={PAGE_X}>
+        {/* the screen's whole width (the user, 2026-12-22: a 1024 px column left a third of a desktop empty), the header
+            too; the tabs take more columns as it widens (docs/ui.md "The whole width") */}
         {missing && (
           <p role="status" className="mx-5 mt-6 border-l-2 border-action pl-3 text-sm text-muted md:mx-0">
             Part of the list didn’t load. Check your connection and{" "}
@@ -359,17 +436,35 @@ export default function Home() {
           ref={panelRef}
           role="tabpanel"
           id={panelId(tab)}
+          // the 3D Viewer has no tab in the phone's bar (the menu's Collection tile opens it)
           // the beta's 3D Viewer and SEKAI have no tab in the phone's bar (the menu's Collection tile opens the viewer)
           {...(hasTabButton(tab, wide) ? { "aria-labelledby": tabId(tab) } : { "aria-label": tabName(tab) })}
           className="pt-6 md:pt-8"
         >
           {tab === "lives" && (
-            <div className="grid grid-cols-[minmax(0,1fr)] gap-10 px-5 md:grid-cols-[minmax(0,1fr)_minmax(0,320px)] md:gap-x-12 md:px-0">
-              {/* not risen in the entrance: the wallpaper settles into it */}
-              <div ref={stageRef} className="-mx-5 md:col-start-1 md:row-start-1 md:mx-0">
+            // a phone: one column. Wide: the montage over the concerts, the rest beside them. From 1280 px the montage beside
+            // the concerts, held in view while the concerts it shows scroll by, the rest in a band under them; from 1536 px
+            // that band is a third column (the clips are 960 px wide: over the whole width they'd blur)
+            <div className="grid grid-cols-[minmax(0,1fr)] gap-10 px-5 md:grid-cols-[minmax(0,1fr)_minmax(0,320px)] md:gap-x-12 md:px-0 xl:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)] xl:gap-x-10 2xl:grid-cols-[minmax(0,5fr)_minmax(340px,3fr)_minmax(320px,2.4fr)]">
+              {/* not risen in the entrance: the wallpaper settles into it. The grid item stretches to its row (the concerts'
+                  height) and the stage sticks inside it, so it stops where the list ends, not over the band under both
+                  (a grid item's own sticky is held by the whole grid) */}
+              <div className="-mx-5 md:col-start-1 md:row-start-1 md:mx-0">
+              <div
+                ref={stageRef}
+                className="xl:sticky"
+                style={{ top: stageTop }}
+                onPointerEnter={() => window.clearTimeout(leaveTimer.current)}
+                onPointerLeave={() => preview && setPreview(null)}
+              >
                 <ClipStage
                   clips={stageClips}
+                  lives={stageLives}
                   preview={preview}
+                  extras={split}
+                  // the list marks the concert on stage only where it's beside the stage (and Home re-renders per clip
+                  // only there)
+                  onLive={split ? setOnStage : undefined}
                   fallback={
                     // no clips (home_clips.json missing, or still coming): the game's home wallpaper holds the place
                     <div data-frame className="relative aspect-video w-full overflow-hidden md:rounded-lg">
@@ -378,90 +473,67 @@ export default function Home() {
                   }
                 />
               </div>
+              </div>
 
-              {/* on a phone these come after the montage (the lives' button, the featured With×MEETS, this week); on a
-                  wide screen they sit beside the concerts */}
-              <aside className="space-y-10 md:col-start-2 md:row-span-2 md:row-start-1">
-                {/* the way into the archive list, there even when live_index.json doesn't load */}
-                <MenuButton
-                  href={`${BASE}live.html`}
-                  src={`${HOME_UI}/launcher_1_0.webp`}
-                  label={lives ? `All ${inViewer.length} lives, Fes×LIVE and With×MEETS` : "All lives"}
-                  w={978}
-                  h={314}
-                  glow={48}
-                  className={rise(2).className}
-                  style={rise(2).style}
-                />
-
-                {featured && (
-                  <section className={rise(3).className} style={rise(3).style}>
-                    <h2 className="mb-3 text-lg font-medium">With×MEETS</h2>
-                    <FeaturedStream live={featured} clip={featuredClip} label={anniversaryLabel(featured.liveStart!, today)} startLink={fromTheStart(featured.viewer!.id, cal)} />
-                  </section>
-                )}
-
-                {/* on the beta, once the mini calendar's banners are in (or failed), so the strip doesn't arrive over a list
-                    already drawn and push it down */}
-                {(!WeekStrip || gachaData !== null) && (
-                <ThisWeek
-                  lives={inViewer}
-                  cal={cal}
-                  clips={clips}
-                  skip={featured?.viewer?.id ?? null}
-                  today={today}
-                  calendarHref={__BETA__ ? `${BASE}calendar.html` : undefined}
-                  strip={
-                    WeekStrip && stripData ? (
-                      <Suspense fallback={null}>
-                        <WeekStrip data={stripData} today={today} />
-                      </Suspense>
-                    ) : undefined
-                  }
-                  className={rise(4).className}
-                  style={rise(4).style}
-                />
-                )}
-              </aside>
+              {!split && sidebar}
 
               {/* mounted from the start, so its rise keeps the page's timing when live_index.json arrives late; the list
                   only once the concerts are in */}
-              <section className={`md:col-start-1 md:row-start-2 ${rise(5).className}`} style={rise(5).style} onPointerLeave={() => setPreview(null)}>
+              <section className={`md:col-start-1 md:row-start-2 xl:col-start-2 xl:row-start-1 ${rise(4).className}`} style={rise(4).style} onPointerLeave={endPreviewSoon}>
+                {/* the way into the archive list, there even when live_index.json doesn't load (the game's
+                    スクールアイドルコネクト button is in MENU only: the user, 2026-12-22) */}
+                <div className="flex items-baseline justify-between gap-3">
+                  <h2 className="flex items-baseline gap-2">
+                    <span className="text-lg font-medium">Fes×LIVE</span>
+                    <span className="text-sm text-muted">in 3D</span>
+                  </h2>
+                  {/* the archive list: every live and stream, in 3D or not */}
+                  <a href={`${BASE}live.html`} className={`-my-2.5 shrink-0 py-2.5 text-sm ${TEXT_LINK}`}>
+                    Full archive
+                  </a>
+                </div>
                 {concerts.length > 0 && (
                   <>
-                    <h2 className="flex items-baseline gap-2">
-                      <span className="text-lg font-medium">Fes×LIVE</span>
-                      <span className="text-sm text-muted">in 3D</span>
-                    </h2>
                     <p className="mt-0.5 text-sm text-muted">{`${concerts.length} concerts and ${streams.length} streams in 3D, from their motion recordings`}</p>
-                    <ol className="mt-3 divide-y divide-line border-y border-line">
+                    <ol className="mt-3 border-t border-line">
                       {concerts.map((l) => {
                         const clip = posterOf(l.viewer!.id);
-                        // the stage shows what the list points at: a live's clip, or the montage again over a live without one.
+                        // the stage shows what the list points at: a live's clip, or its picture and setlist for one without.
                         // Fine pointers by hovering, the keyboard by focus (a tap's focus on a phone opens the live anyway)
-                        const id = clip ? l.viewer!.id : null;
+                        const id = l.viewer!.id;
+                        // marked where the list sits beside the stage (from 1280 px); not where the montage is above the list,
+                        // scrolled away, and the mark would move down the list by itself
+                        const on = split && id === onStage;
                         return (
-                          <li key={l.archiveId ?? l.name}>
+                          <li key={l.archiveId ?? l.name} className="flex items-center border-b border-line">
                             <a
                               href={liveLink(l.viewer!.id)}
-                              onPointerEnter={() => matchMedia("(pointer: fine)").matches && setPreview(id)}
+                              onPointerEnter={() => {
+                                if (!matchMedia("(pointer: fine)").matches) return;
+                                window.clearTimeout(leaveTimer.current);
+                                setPreview(id);
+                              }}
                               onFocus={(e) => e.currentTarget.matches(":focus-visible") && setPreview(id)}
                               onBlur={() => setPreview(null)}
-                              className="group flex items-center gap-3 py-2.5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-action"
+                              aria-current={on ? "true" : undefined}
+                              className="group flex min-w-0 flex-1 items-center gap-3 py-2.5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-action"
                             >
                               {clip || l.thumbnail ? (
                                 <img
                                   src={clip ? clipPoster(clip) : assetUrl(`/assets/${l.thumbnail}`)}
                                   alt=""
                                   loading="lazy"
-                                  className="aspect-video w-24 shrink-0 rounded-md bg-surface light:bg-line object-cover md:w-28"
+                                  className={`aspect-video w-24 shrink-0 rounded-md bg-surface light:bg-line object-cover outline-offset-2 md:w-28 ${on ? "outline outline-2 outline-action" : ""}`}
                                 />
                               ) : (
                                 // the archive has no thumbnail for it (the 2023 lives)
-                                <span className="aspect-video w-24 shrink-0 rounded-md bg-surface light:bg-line md:w-28" />
+                                <span className={`aspect-video w-24 shrink-0 rounded-md bg-surface light:bg-line outline-offset-2 md:w-28 ${on ? "outline outline-2 outline-action" : ""}`} />
                               )}
                               <span className="min-w-0 flex-1">
-                                <span className="block text-xs tabular-nums text-muted">{jstDate(l.liveStart)}</span>
+                                <span className="block text-xs tabular-nums text-muted">
+                                  {jstDate(l.liveStart)}
+                                  {on && <span className="ml-2 font-medium text-action">On stage</span>}
+                                </span>
                                 <span className="line-clamp-2 font-jp text-sm leading-snug group-hover:underline group-hover:underline-offset-4">{l.name}</span>
                               </span>
                               <span className="hidden shrink-0 text-right text-xs tabular-nums text-muted sm:block">
@@ -469,6 +541,20 @@ export default function Home() {
                                 <span className="block">{l.playingTime ? fmtClock(l.playingTime, l.playingTime) : ""}</span>
                               </span>
                             </a>
+                            {/* a phone's way to a concert's setlist (no hover, and the stage is far above): a sheet */}
+                            {stageLives[id]?.setlist.length > 0 && (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  sheetOpener.current = e.currentTarget;
+                                  setSheet(id);
+                                }}
+                                aria-label={`Setlist of ${l.name}`}
+                                className="-mr-2.5 flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-muted hover:text-fg focus-visible:outline focus-visible:outline-2 focus-visible:outline-action md:hidden"
+                              >
+                                <ListMusic size={20} aria-hidden />
+                              </button>
+                            )}
                           </li>
                         );
                       })}
@@ -476,46 +562,73 @@ export default function Home() {
                   </>
                 )}
               </section>
+              {split && sidebar}
+              {sheet && stageLives[sheet] && <SetlistSheet live={stageLives[sheet]} opener={sheetOpener} onClose={closeSheet} />}
             </div>
           )}
 
           {tab === "story" && (
-            // the 活動記録 row is the game's phone screen in its 1080-unit canvas (src/home/story.tsx), so it keeps a phone's
-            // width: blown up to a wide screen its years and cards grew huge and the year labels ran into their diamonds.
-            // On a wide screen the button and Continue reading sit beside it. minmax(0, …) columns on a phone too, so a long
-            // chapter title in Continue reading truncates instead of widening the page. (The beta's Story tab is the reader's
-            // own chapter menu, which waits for the reader's story timeline: docs/beta.md)
-            <div className="grid grid-cols-[minmax(0,1fr)] gap-10 px-5 md:grid-cols-[minmax(0,440px)_minmax(0,1fr)] md:items-start md:gap-12 md:px-0">
-              <div className="space-y-6 md:col-start-2 md:row-start-1">
-                {/* ?menu=1: the reader on its chapter menu, as the game's 活動記録 button opened it */}
-                <MenuButton href={`${BASE}?menu=1`} src={`${HOME_UI}/launcher_2_0.webp`} label="Story: every chapter" w={978} h={314} glow={48} className="max-w-[420px]" />
+            // Continue reading, then the reader's own chapter menu (its 活動記録 screen) in the page, full width: one design
+            // with the reader's, the Fes×LIVEs among the chapters where they happened (the user, 2026-12-20; docs/ui.md
+            // "Front page")
+            <div className="space-y-6">
+              {/* on a wide screen the count and Continue reading share a row, so the card isn't stretched across the page */}
+              <div className="space-y-4 px-5 md:px-0 lg:flex lg:items-center lg:justify-between lg:gap-8 lg:space-y-0">
+                <p className="text-sm text-muted">
+                  {story ? `${parts.length} parts, ${terms[0]}–${terms[terms.length - 1]}, voiced and in 3D, with the Fes×LIVEs where they happened` : "\u00a0"}
+                </p>
                 {/* not for a part the index no longer has */}
                 {resume && (!story || resumedPart) && (
                   // ?resume=1: the reader's own resume, which finds the line by its text if a rebuild renumbered it
-                  <a href={`${BASE}?resume=1`} className="group flex items-center gap-3">
-                    {resumedPart ? <PartThumb part={resumedPart.p} className="h-12 w-[167px] shrink-0 rounded-md" /> : <span className="h-12 w-[167px] shrink-0 rounded-md bg-surface light:bg-line" />}
-                    <span className="min-w-0">
-                      <span className="block text-xs text-muted">Continue reading</span>
-                      <span className="block truncate font-medium group-hover:underline group-hover:underline-offset-4">{resumedPart ? seriesTitle(resumedPart.s) : "\u00a0"}</span>
+                  <a
+                    href={`${BASE}?resume=1`}
+                    className="group flex items-center gap-3 rounded-xl bg-surface p-2 pr-4 ring-1 ring-line transition hover:ring-action focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action md:gap-4 lg:w-[36rem] lg:shrink-0"
+                  >
+                    {resumedPart ? (
+                      <PartThumb part={resumedPart.p} className="aspect-[828/238] w-28 shrink-0 rounded-lg xs:w-32 md:w-52" />
+                    ) : (
+                      <span className="aspect-[828/238] w-28 shrink-0 rounded-lg bg-line xs:w-32 md:w-52" />
+                    )}
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-xs font-medium text-action light:text-fg">Continue reading</span>
+                      {/* two lines before it's cut: a phone fits little of "103期 Episode 8: \"The Heart of That Day…\"" on one */}
+                      <span className="line-clamp-2 font-medium leading-snug group-hover:underline group-hover:underline-offset-4">{resumedPart ? seriesTitle(resumedPart.s) : "\u00a0"}</span>
                       <span className="block text-xs text-muted">
                         {resumedPart ? `${resumedPart.p.label} · ` : ""}line {resume.lineNumber} of {resume.totalTurns}
                       </span>
                     </span>
+                    <ChevronRight size={20} aria-hidden className="hidden shrink-0 text-muted group-hover:text-fg sm:block" />
                   </a>
                 )}
               </div>
-              <StoryCarousel
-                series={chapters}
-                reading={resumedPart?.s.id ?? null}
-                summary={story ? `${parts.length} parts, ${terms[0]}–${terms[terms.length - 1]}, voiced and in 3D` : "\u00a0"}
-                className="mx-auto w-full max-w-[440px] md:col-start-1 md:row-start-1 md:mx-0"
-              />
+              {/* its list is the tab's own story_index.json (one request); when that fails, the page's note says so */}
+              {storyData !== "failed" && (
+                <StorySelector
+                  variant="inline"
+                  index={story}
+                  currentScriptId={resume?.scriptId ?? null}
+                  library={library}
+                  partHref={partHref}
+                  headerExtras={
+                    // the reader's menu has the same link
+                    <a
+                      href="https://introtohasu.carrd.co/#watchorder"
+                      target="_blank"
+                      rel="noreferrer"
+                      className="-my-2.5 inline-flex items-center gap-1 rounded py-2.5 text-xs text-action hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
+                    >
+                      IntroToHasu Watch Order <ExternalLink size={12} aria-hidden />
+                    </a>
+                  }
+                />
+              )}
             </div>
           )}
 
-          {/* the beta's (BETA_PARTS) */}
           {tab === "characters" && ViewerDemoStage && MembersRow && (
-            <div className="space-y-10 px-5 md:px-0">
+            // from 1536 px the members beside the demo, two boxes a row (a box of three is 336 px), so the demo keeps
+            // near its own 960 px and every member shows without paging
+            <div className="space-y-10 px-5 md:px-0 2xl:grid 2xl:grid-cols-[minmax(0,1fr)_43rem] 2xl:items-start 2xl:gap-x-10 2xl:space-y-0">
               {/* the viewer's own UI at work; a tap opens the scene on screen (the demo is the way in, so no button) */}
               {demo ? (
                 <Suspense fallback={null}>
@@ -523,21 +636,21 @@ export default function Home() {
                 </Suspense>
               ) : demoData === null ? (
                 // the demo's data still coming: its 16:9 stage held, so the page doesn't jump when it arrives
-                <div className="grid gap-x-12 md:grid-cols-[minmax(0,1fr)_minmax(0,240px)]" aria-hidden>
+                <div className="grid gap-x-12 md:grid-cols-[minmax(0,1fr)_minmax(0,240px)] xl:grid-cols-[minmax(0,1fr)_minmax(0,320px)] 2xl:grid-cols-1" aria-hidden>
                   <div className="-mx-5 aspect-video bg-black md:mx-0 md:rounded-lg" />
                 </div>
               ) : (
                 // no demo (home_viewer_demo.json missing): the viewer as it starts
                 <a
                   href={`${BASE}characters.html`}
-                  className="inline-flex min-h-11 items-center gap-1.5 rounded-full bg-action-gradient px-6 py-2 text-sm font-medium text-white transition hover:brightness-110 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action active:brightness-[0.78]"
+                  className="inline-flex min-h-11 items-center gap-1.5 justify-self-start rounded-full bg-action-gradient px-6 py-2 text-sm font-medium text-white transition hover:brightness-110 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action active:brightness-[0.78]"
                 >
                   Open the 3D viewer
                   <ChevronRight size={16} aria-hidden />
                 </a>
               )}
               <Suspense fallback={null}>
-                <MembersRow />
+                <MembersRow wrapWide />
               </Suspense>
             </div>
           )}
@@ -550,8 +663,8 @@ export default function Home() {
             </div>
           )}
         </div>
-        <footer className={`mx-5 mt-12 flex items-start gap-4 border-t border-line pt-4 text-xs leading-relaxed text-muted md:mx-0 ${rise(6).className}`} style={rise(6).style}>
-          <p className="flex-1">
+        <footer className={`mx-5 mt-12 flex items-start gap-4 border-t border-line pt-4 text-xs leading-relaxed text-muted md:mx-0 ${rise(5).className}`} style={rise(5).style}>
+          <p className="max-w-5xl flex-1">
             A fan project, not affiliated with the game&apos;s makers. Everything shown comes from the game&apos;s own data, with
             English by Hasu-KO, Idol Story and Riimuda.{" "}
             <a href={`${BASE}?credits=1`} className={TEXT_LINK}>
