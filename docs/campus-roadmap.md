@@ -174,4 +174,5 @@ Buds' eight; M2's per-player talks are read from `npcs-<cid>.json` when there is
   one started by another session's Unity can't write into this worktree (CS2012). `tools/run_unity.mjs` stops them once
   it holds the heavy lock and again when Unity exits.
 - Batch mode doesn't draw UI Toolkit panels: the test draws the HUD's into a texture itself (Unity's internal
-  `UIElementsRuntimeUtility.RepaintOffscreenPanels`).
+  `UIElementsRuntimeUtility.RepaintOffscreenPanels`), with `CAMPUS_HUD_SHOTS=1` only, from Terminal.app: UI Toolkit's
+  shaders are new to the Metal cache and can't compile in a Claude session (error shader, then a Metal crash).

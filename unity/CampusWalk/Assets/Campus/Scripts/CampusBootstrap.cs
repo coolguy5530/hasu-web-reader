@@ -97,7 +97,6 @@ namespace HasuCampus
             Debug.Log("[campus] " + report);
             StandInSky(scene);
             Talks = CampusTalks.For(PlayerCid);
-            if (Talks == null) { Fail("no public/data/campus/npcs.json"); yield break; }
             // everyone's spot, before anyone's collider stands in it
             foreach (var m in Talks.members) spots[m.cid] = OpenSpot(m.at);
 
@@ -192,9 +191,11 @@ namespace HasuCampus
             var costume = CostumeOf(s.data.cid);
             GameObject go = null;
             yield return Spawn(costume, g => go = g);
+            // (a change of who you walk as under way: whether she's still someone to meet is known after it)
+            while (switching) yield return null;
             s.building = false;
             if (go == null) yield break;
-            if (!Slots.Contains(s) || switching)
+            if (!Slots.Contains(s))
             {
                 // (she's who you walk as now)
                 Destroy(go);
@@ -240,9 +241,6 @@ namespace HasuCampus
         /// <summary>The campus costume of a member: series 1006 (src/campus/npcs.ts campusCostume).</summary>
         public static string CostumeOf(int cid) => $"3d_costume_1006{cid}{(cid == 1021 || cid == 1032 ? "02" : "01")}";
         static int CidOf(string costume) => int.Parse(costume.Substring("3d_costume_1006".Length, 4));
-
-        /// <summary>Everyone on the campus now: you and the members built.</summary>
-        public IEnumerable<CampusMember> Everyone() => Player != null ? Members.Prepend(Player) : Members;
 
         // ------------------------------------------------------------------ talking
 
@@ -303,6 +301,12 @@ namespace HasuCampus
                 Debug.LogWarning($"[campus] {playerCostume} didn't load: back to {old}");
                 playerCostume = old;
                 yield return Spawn(old, g => me = g);
+            }
+            if (me == null)
+            {
+                switching = false;
+                Fail($"neither {CostumeOf(cid)} nor {old} loaded");
+                yield break;
             }
             Talks = CampusTalks.For(PlayerCid);
             MakePlayer(me, at, yaw);

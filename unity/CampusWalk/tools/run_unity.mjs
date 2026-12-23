@@ -31,9 +31,16 @@ await holdHeavyLock(`Unity ${args.join(" ").slice(0, 80)}`);
 // Unity compiles with `csc /shared`: one Roslyn server (VBCSCompiler) per user and compiler, kept alive after the run
 // that started it, and every Unity's compile goes to it. A server another session started writes with that session's
 // rights, so its compiles into this worktree fail ("CS2012: Cannot open …HasuCampus.dll for writing", 2026-12-22).
-// With the lock held no other Unity is compiling: stop the leftovers now, and ours when Unity's done.
+// So the leftovers are stopped now, and ours when Unity's done, but only while no other Unity of this install runs (the
+// lock covers runs through this script, not an editor the user has open, which would lose its compile).
 const roslyn = resolve(dirname(unity), "../DotNetSdkRoslyn/VBCSCompiler.dll");
-const stopServers = () => spawnSync("pkill", ["-f", roslyn]);
+const stopServers = () => {
+  if (spawnSync("pgrep", ["-f", unity]).status === 0) {
+    console.error("run_unity: another Unity is running; leaving the compiler servers alone");
+    return;
+  }
+  spawnSync("pkill", ["-f", roslyn]);
+};
 stopServers();
 const child = spawn(unity, args, { stdio: "inherit" });
 child.on("exit", (code) => {

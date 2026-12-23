@@ -42,8 +42,9 @@ namespace HasuCampus
         Label promptLabel, nameLabel, jaLabel, enLabel, footLabel, loadingLabel;
         readonly Dictionary<int, VisualElement> pins = new Dictionary<int, VisualElement>();
         readonly Dictionary<int, Texture2D> icons = new Dictionary<int, Texture2D>();
-        FontDefinition story, ui;
-        Texture2D gradient, shade, arrowTex;
+        FontDefinition? story;
+        FontDefinition ui;
+        Texture2D gradient, shade;
         CampusMap map;
         bool fullMap;
 
@@ -86,18 +87,18 @@ namespace HasuCampus
 
         void Build()
         {
+            // (without the story's font its texts take the UI font from the root)
             var storyFont = StoryFont.Load();
-            story = storyFont != null ? FontDefinition.FromSDFFont(storyFont) : default;
+            story = storyFont != null ? FontDefinition.FromSDFFont(storyFont) : (FontDefinition?)null;
             var uiFont = FontAsset.CreateFontAsset("Helvetica Neue", "Medium", 90) ?? storyFont;
-            ui = uiFont != null ? FontDefinition.FromSDFFont(uiFont) : story;
+            if (uiFont != null) ui = FontDefinition.FromSDFFont(uiFont);
             gradient = Gradient(GradFrom, GradTo, horizontal: true);
             shade = Gradient(new Color(0, 0, 0, 0.55f), new Color(0, 0, 0, 0), horizontal: false);
-            arrowTex = ArrowTexture(64);
             foreach (var m in new[] { 1031, 1032, 1033, 1041, 1042, 1043, 1051, 1052 }) icons[m] = Icon(m);
 
             root = Document.rootVisualElement;
             root.pickingMode = PickingMode.Ignore;
-            root.style.unityFontDefinition = ui;
+            if (ui.fontAsset != null) root.style.unityFontDefinition = ui;
             root.style.color = Color.white;
 
             // the talk prompt, bottom right (CampusGame.tsx)
@@ -171,7 +172,7 @@ namespace HasuCampus
             arrow = new VisualElement { pickingMode = PickingMode.Ignore };
             arrow.style.position = Position.Absolute;
             arrow.style.width = arrow.style.height = 34;
-            arrow.style.backgroundImage = new StyleBackground(arrowTex);
+            arrow.generateVisualContent += DrawArrow;
             mapBox.Add(arrow);
             mapBox.RegisterCallback<ClickEvent>(e => { e.StopPropagation(); ToggleMap(); });
             mapLayer.RegisterCallback<ClickEvent>(e => { if (fullMap) ToggleMap(); });
@@ -224,8 +225,9 @@ namespace HasuCampus
         void Update()
         {
             if (boot == null) return;
-            loading.style.display = boot.Busy ? DisplayStyle.Flex : DisplayStyle.None;
-            if (boot.state == CampusBootstrap.State.Failed) loadingLabel.text = "Couldn't load the campus.";
+            bool failed = boot.state == CampusBootstrap.State.Failed;
+            loading.style.display = boot.Busy || failed ? DisplayStyle.Flex : DisplayStyle.None;
+            if (failed) loadingLabel.text = "Couldn't load the campus.";
             if (boot.state != CampusBootstrap.State.Ready) return;
             if (map == null && boot.Map != null) SetMap(boot.Map);
             if (Input.GetKeyDown(KeyCode.C)) ToggleMenu();
@@ -473,44 +475,26 @@ namespace HasuCampus
         }
 
         /// <summary>
-        /// Her arrow, Minimap.tsx's path (M0 8 L6 -6 L0 -3 L-6 -6 Z in a 20-unit box, pointing down) in the arrow's pink with
-        /// a white edge, drawn into a texture.
+        /// Her arrow, Minimap.tsx's path (M0 8 L6 -6 L0 -3 L-6 -6 Z in a 20-unit box, pointing down): the arrow's pink with a
+        /// white edge 1.6 wide, drawn into the element's box.
         /// </summary>
-        static Texture2D ArrowTexture(int px)
+        static void DrawArrow(MeshGenerationContext ctx)
         {
-            var poly = new[] { new Vector2(0, 8), new Vector2(6, -6), new Vector2(0, -3), new Vector2(-6, -6) };
-            var t = new Texture2D(px, px, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp };
-            const float stroke = 0.8f; // half of the path's 1.6 stroke
-            for (int y = 0; y < px; y++)
-                for (int x = 0; x < px; x++)
-                {
-                    // the pixel's centre in the path's units (y down: the texture's rows are bottom-up)
-                    var p = new Vector2((x + 0.5f) / px * 20 - 10, 10 - (y + 0.5f) / px * 20);
-                    bool inside = Inside(poly, p);
-                    float d = float.MaxValue;
-                    for (int i = 0; i < poly.Length; i++) d = Mathf.Min(d, SegmentDistance(p, poly[i], poly[(i + 1) % poly.Length]));
-                    var c = d < stroke ? Color.white : inside ? Arrow : Color.clear;
-                    if (d >= stroke && d < stroke + 0.3f && !inside) c = new Color(1, 1, 1, 1 - (d - stroke) / 0.3f);
-                    t.SetPixel(x, y, c);
-                }
-            t.Apply();
-            return t;
-        }
-
-        static bool Inside(Vector2[] poly, Vector2 p)
-        {
-            bool c = false;
-            for (int i = 0, j = poly.Length - 1; i < poly.Length; j = i++)
-                if ((poly[i].y > p.y) != (poly[j].y > p.y) && p.x < (poly[j].x - poly[i].x) * (p.y - poly[i].y) / (poly[j].y - poly[i].y) + poly[i].x)
-                    c = !c;
-            return c;
-        }
-
-        static float SegmentDistance(Vector2 p, Vector2 a, Vector2 b)
-        {
-            var ab = b - a;
-            float t = Mathf.Clamp01(Vector2.Dot(p - a, ab) / ab.sqrMagnitude);
-            return Vector2.Distance(p, a + ab * t);
+            var r = ctx.visualElement.contentRect;
+            Vector2 At(float x, float y) => new Vector2((x + 10) / 20 * r.width, (y + 10) / 20 * r.height);
+            var p = ctx.painter2D;
+            p.BeginPath();
+            p.MoveTo(At(0, 8));
+            p.LineTo(At(6, -6));
+            p.LineTo(At(0, -3));
+            p.LineTo(At(-6, -6));
+            p.ClosePath();
+            p.fillColor = Arrow;
+            p.Fill();
+            p.strokeColor = Color.white;
+            p.lineWidth = 1.6f / 20 * r.width;
+            p.lineJoin = LineJoin.Round;
+            p.Stroke();
         }
 
         static Color Hex(string s) => ColorUtility.TryParseHtmlString(s, out var c) ? c : Color.magenta;

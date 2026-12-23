@@ -63,13 +63,18 @@ namespace HasuCampus
             this.perPlayer = perPlayer;
         }
 
-        /// <summary>The roster and the talks for walking as `player` (a character id); null without npcs.json.</summary>
+        /// <summary>The roster and the talks for walking as `player` (a character id); nobody without npcs.json.</summary>
         public static CampusTalks For(int player)
         {
             var roster = Path.Combine(DataDir, "npcs.json");
-            if (!File.Exists(roster)) { Debug.LogWarning($"[campus] no {roster}"); return null; }
             var mine = Path.Combine(DataDir, $"npcs-{player}.json");
             var t = new CampusTalks(player, File.Exists(mine));
+            if (!File.Exists(roster))
+            {
+                Debug.LogWarning($"[campus] no {roster}: nobody to meet");
+                t.source = "nothing";
+                return t;
+            }
             var data = JObject.Parse(File.ReadAllText(roster));
             var parts = Parts(data);
             foreach (var n in data["npcs"])
@@ -78,22 +83,22 @@ namespace HasuCampus
                 var m = new Member
                 {
                     cid = (int)n["cid"], name = (string)n["name"], ja = (string)n["ja"], zone = (string)n["zone"], idle = (string)n["idle"],
-                    at = new Vector3(-at[0], at[1], at[2]), yaw = -(float)n["yaw"], parts = parts,
+                    at = new Vector3(-at[0], at[1], at[2]), yaw = -(float)n["yaw"], parts = parts, talks = Talks(n),
                 };
-                if (!t.perPlayer) m.talks = Talks(n);
                 t.members.Add(m);
             }
             t.source = "npcs.json";
             if (t.perPlayer)
             {
-                // her talks with you: matched to the roster by character id
+                // her talks with you, matched to the roster by character id (anyone it leaves out keeps her own lines)
                 var pair = JObject.Parse(File.ReadAllText(mine));
                 var pairParts = Parts(pair);
                 foreach (var n in pair["npcs"] ?? new JArray())
                 {
                     var m = t.members.FirstOrDefault(x => x.cid == (int)n["cid"]);
-                    if (m == null) continue;
-                    m.talks = Talks(n);
+                    var talks = m == null ? null : Talks(n);
+                    if (talks == null || talks.Count == 0) continue;
+                    m.talks = talks;
                     m.parts = pairParts;
                 }
                 t.source = Path.GetFileName(mine);
@@ -110,7 +115,7 @@ namespace HasuCampus
                 lines = t["lines"].Select(ParseLine).Where(l => l != null).ToList(),
             }).Where(t => t.lines.Count > 0).ToList();
 
-        /// <summary>A line: [ja, en, motion] (npcs.ts CampusLine), with who says it 4th where a file has it, or an object with those keys.</summary>
+        /// <summary>A line: [ja, en, motion] (npcs.ts CampusLine), with who says it (a character id) 4th where a file has it, or an object (ja, en, motion, speaker or cid).</summary>
         static Line ParseLine(JToken l)
         {
             if (l is JArray a && a.Count > 0)
@@ -123,7 +128,7 @@ namespace HasuCampus
                 return new Line
                 {
                     ja = (string)o["ja"], en = (string)o["en"], motion = (string)o["motion"],
-                    speaker = Speaker(o["speaker"] ?? o["cid"] ?? o["who"]),
+                    speaker = Speaker(o["speaker"] ?? o["cid"]),
                 };
             return null;
         }

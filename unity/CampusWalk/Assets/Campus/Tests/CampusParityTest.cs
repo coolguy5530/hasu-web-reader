@@ -10,14 +10,20 @@ using UnityEngine.TestTools;
 /// The browser's v1 in Unity, in play mode: the minimap (small and whole), walking up to Ginko and talking to her (the
 /// prompt, her turning to you, the message window, its last line's buttons, the camera back after), the character
 /// menu and walking as Sayaka, and members built near you and freed far away (at Hime's 2nd music hall). Pictures of
-/// each with the HUD drawn over them (its panel into a texture), in out/.
-///   node unity/CampusWalk/tools/run_unity.mjs -runTests -testPlatform PlayMode -testFilter CampusParityTest \
+/// each in out/, with the HUD drawn over them (its panel into a texture) when CAMPUS_HUD_SHOTS=1 (from Terminal.app).
+///   [CAMPUS_HUD_SHOTS=1] node unity/CampusWalk/tools/run_unity.mjs -runTests -testPlatform PlayMode -testFilter CampusParityTest \
 ///     -testResults unity/CampusWalk/out/results.xml -logFile unity/CampusWalk/out/unity.log
 /// </summary>
 public class CampusParityTest
 {
     const int W = 1280, H = 720;
     static RenderTexture ui;
+    /// <summary>
+    /// Whether the pictures include the HUD (CAMPUS_HUD_SHOTS=1). Its shaders (UI Toolkit's, the SDF text) compile only
+    /// outside a Claude session (the Metal compiler can't write its cache there): run from Terminal.app once to warm it.
+    /// Drawing them uncompiled draws the error shader, then crashed Metal (2026-12-22).
+    /// </summary>
+    static bool HudShots => System.Environment.GetEnvironmentVariable("CAMPUS_HUD_SHOTS") == "1";
 
     static void Log(string s) => Debug.Log("CAMPUS " + s);
 
@@ -29,12 +35,13 @@ public class CampusParityTest
         cam.Render();
         cam.targetTexture = null;
         var scene = Read(rt);
+        rt.Release();
+        if (!HudShots) { Save(scene, name); return; }
         // (batch mode renders no panels on its own: lay out and draw the HUD's into its texture now)
         var runtime = typeof(UnityEngine.UIElements.PanelSettings).Assembly.GetType("UnityEngine.UIElements.UIElementsRuntimeUtility");
         runtime.GetMethod("UpdateRuntimePanels").Invoke(null, null);
         runtime.GetMethod("RepaintOffscreenPanels").Invoke(null, null);
         var over = Read(ui);
-        rt.Release();
         var a = scene.GetPixels32();
         var b = over.GetPixels32();
         for (int i = 0; i < a.Length; i++)
@@ -43,6 +50,11 @@ public class CampusParityTest
             a[i] = new Color32((byte)Mathf.Min(255, b[i].r + a[i].r * k), (byte)Mathf.Min(255, b[i].g + a[i].g * k), (byte)Mathf.Min(255, b[i].b + a[i].b * k), 255);
         }
         scene.SetPixels32(a);
+        Save(scene, name);
+    }
+
+    static void Save(Texture2D scene, string name)
+    {
         Directory.CreateDirectory(BundleStore.OutDir);
         var path = Path.Combine(BundleStore.OutDir, name + ".png");
         File.WriteAllBytes(path, scene.EncodeToPNG());
@@ -83,7 +95,7 @@ public class CampusParityTest
         CampusBootstrap.VirtualStick = Vector2.zero;
         yield return null;
         ui = new RenderTexture(W, H, 24);
-        boot.Hud.Panel.targetTexture = ui;
+        if (HudShots) boot.Hud.Panel.targetTexture = ui;
         float waited = 0;
         while (boot.state == CampusBootstrap.State.Loading && waited < 900) { yield return null; waited += Time.unscaledDeltaTime; }
         Assert.AreEqual(CampusBootstrap.State.Ready, boot.state, "the campus didn't load");

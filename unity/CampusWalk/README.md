@@ -55,8 +55,9 @@ project's renderer settings.
 
 `Assets/Campus/Tests/CampusWalkTest.cs` drives her with a scripted stick and writes pictures to `out/`;
 `CampusParityTest.cs` checks the minimap, a talk with Ginko (the prompt, her turning, the window, the camera back),
-the character menu and walking as Sayaka, and members freed far away, with pictures that include the HUD (its panel
-drawn into a texture). Run Unity
+the character menu and walking as Sayaka, and members freed far away. With `CAMPUS_HUD_SHOTS=1` its pictures include
+the HUD (its panel drawn into a texture): run that from Terminal.app, as the HUD's shaders (UI Toolkit's, the SDF text)
+can't compile in a Claude session, and drawing them uncompiled crashed Metal. Run Unity
 through `tools/run_unity.mjs`: it waits for the Mac's heavy lock (`scripts/heavy_lock.mjs`: one heavy job at a time,
 Unity or headless Chrome, across every session and agent), then runs this project in batch mode:
 
