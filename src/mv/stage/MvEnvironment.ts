@@ -510,7 +510,7 @@ const PLANAR_FRAGMENT = `{
   outgoingLight *= planarReflectionMode * (lit - 1.0) + 1.0;
 }`;
 
-function stageMaterial(def: MaterialDef, caustics = false, planar: THREE.IUniform | null = null, rotating = false): THREE.MeshBasicMaterial {
+function stageMaterial(def: MaterialDef, caustics = false, planar: THREE.IUniform | "opaque" | null = null, rotating = false): THREE.MeshBasicMaterial {
   const color = drawnColor(def, baseState(def));
   const src = def.blend?.src !== undefined ? BLEND[def.blend.src] : null;
   const dst = def.blend?.dst !== undefined ? BLEND[def.blend.dst] : null;
@@ -572,9 +572,10 @@ function stageMaterial(def: MaterialDef, caustics = false, planar: THREE.IUnifor
   const caustic = caustics && CAUSTIC_SHADERS.test(def.shader);
   // a reflective floor (Stage/LightMap-Reflection): its alpha is _SubTex's (the alphaMap, third UV set), which lets the
   // dancers' mirrored draws show through; the planar variant's (enablePlanarReflection: StageNode.OnLoad turns the
-  // global keyword on) is opaque, the mirrored camera's picture mixed in (PLANAR_FRAGMENT)
-  const reflective = /\/Stage\/LightMap-Reflection$/.test(def.shader) ? (planar ? "planar" : "alpha") : null;
-  if (reflective === "planar") planarFloors.set(m, planarFloorUniforms(def, planar!));
+  // global keyword on) is opaque, the mirrored camera's picture mixed in (PLANAR_FRAGMENT); a stage exported before
+  // 2026-12-22 (no `planarReflection` data) keeps it opaque and plain ("opaque")
+  const reflective = /\/Stage\/LightMap-Reflection$/.test(def.shader) ? (planar === "opaque" ? "opaque" : planar ? "planar" : "alpha") : null;
+  if (reflective === "planar") planarFloors.set(m, planarFloorUniforms(def, planar as THREE.IUniform));
   const fog = fogKind(def.shader, def.keywords);
   // (the UV rotation where the material turns, or a clip turns one in this stage)
   const rotate = "_RotateTheta" in (def.floats ?? {}) && (rotating || !!def.floats?._RotateTheta);
@@ -941,7 +942,7 @@ export async function loadMvEnvironment(base: string, signal?: AbortSignal): Pro
   const reflectionTex: { value: THREE.Texture | null } = { value: null };
   await Promise.all(
     Object.entries(data.materials).map(async ([key, def]) => {
-      const m = stageMaterial(def, !!causticsLoad, planarReflection ? reflectionTex : null, rotatingStage);
+      const m = stageMaterial(def, !!causticsLoad, planarReflection ? (data.planarReflection ? reflectionTex : "opaque") : null, rotatingStage);
       materials.set(key, m);
       const slots: [string, "map" | "lightMap" | "alphaMap", number][] = [[def.textures?._MainTex || !def.textures?._BaseMap ? "_MainTex" : "_BaseMap", "map", 0], ["_LightMapTex", "lightMap", 1]];
       // a reflective floor's see-through mask (Stage/LightMap-Reflection: _SubTex.a on the third UV set, its own _ST)
@@ -1462,9 +1463,9 @@ export async function loadMvEnvironment(base: string, signal?: AbortSignal): Pro
   const tmp: number[] = [];
 
   // the planar reflection (planarReflection.ts): the first enabled PlanarReflection's node and meshes (its Update hands
-  // them to the pass every frame; one per MV, 2026-12-22), the colour blend clips
+  // them to the pass every frame; one per MV, 2026-12-22), the colour blend clips (none drawn for a stage exported before)
   const mirror = (data.planarReflection ?? []).find((p) => p.enabled !== false && states.has(String(p.node)));
-  const planar = planarReflection
+  const planar = planarReflection && data.planarReflection
     ? new PlanarReflection(
         mirror ? states.get(String(mirror.node))!.node : null,
         (mirror?.meshes ?? []).flatMap((id) => states.get(String(id))?.meshes ?? []),

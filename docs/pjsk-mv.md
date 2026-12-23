@@ -614,7 +614,9 @@ Fixed from it, in this order (each from the game's programs or code, checked aga
   - **Ours:** three's Reflector camera maths (a proper mirrored camera, its picture turned left to right, read at 1 − x),
     the casters on a layer of their own with their own materials, back faces culled and the stencil test on for the pass;
     the dancers' toon meshes (as `reflectionOf`'s, with the rim off: the Character-Caster program has none), the
-    colour blend as a flat material; tangents from uv0 (the export drops the meshes' own).
+    colour blend as a flat material; tangents from uv0 (the export drops the meshes' own). A stage exported before
+    2026-12-22 (no `planarReflection` key, which the exporter now always writes) keeps the opaque floor until re-exported:
+    0484, 0490, 0510, 0600 and 204840–204845 need it.
   - **Checked** against the official Henceforth video at 95.5, 100, 106, 117 and 123 s (`.inspect-tmp/mv-planar/frames/
     0484_official_before_after.jpg`): sky, dancers and props mirrored in the sea, the dancers as darker sky. Seen there
     with the sea decoration's own textures: the export gives the decoration the MV's override textures by name, which

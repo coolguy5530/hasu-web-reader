@@ -1067,7 +1067,8 @@ def main() -> None:
     report["planarReflection"] = len(planar)
     report["waterSurface"] = water["clips"] if water else 0
     report["reflectionColorBlend"] = len(color_blend)
-    extra = {"planarReflection": planar} if planar else {}
+    # (written even when empty: the player tells a stage exported before 2026-12-22 by its absence)
+    extra: dict = {"planarReflection": planar}
     if water:
         extra["waterSurface"] = water
     if color_blend:
