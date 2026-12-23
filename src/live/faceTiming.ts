@@ -24,9 +24,10 @@ const outQuad = (k: number) => 1 - (1 - k) * (1 - k);
 const clamp01 = (x: number) => Math.min(1, Math.max(0, x));
 
 /**
- * A switch packet at exactly 0 is mrs_export.py's state from before the archive video (the member's last packet from
- * earlier, put at 0 with the switch flag it had until 2026-12-23, #467): the game played its fade and blink before the
- * video starts, so it starts neither. The 85 such packets in the bucket's files are all of this kind.
+ * A packet at exactly 0 is mrs_export.py's state from before the archive video: the member's last packet from more than
+ * 1 s earlier, put at 0 (with the switch flag it had until 2026-12-23, #467). The game played its fade and blink before
+ * the video starts, so it starts neither, and no weight ramp runs from it. In the 143 files of 2026-12-23 every packet
+ * at exactly 0 (122, 85 of them switches, all MRS) is one of these.
  */
 const fromBefore = (tr: ExpressionTrack, i: number) => tr.t[i] === 0;
 
@@ -51,12 +52,13 @@ function packetAt(tr: ExpressionTrack, t: number): number {
 export function expressionAt(tr: ExpressionTrack | undefined, t: number): { next: number; last: number; w: number } {
   const lo = tr ? packetAt(tr, t) : -1;
   if (!tr || lo < 0) return { next: 0, last: 0, w: 1 };
-  if (tr.switch?.[lo] && fromBefore(tr, lo)) return { next: tr.next[lo], last: tr.last[lo], w: 1 };
-  if (tr.switch?.[lo]) return { next: tr.next[lo], last: tr.last[lo], w: outQuad(clamp01((t - tr.t[lo]) / SWITCH_FADE_S)) };
+  if (tr.switch?.[lo]) {
+    return { next: tr.next[lo], last: tr.last[lo], w: fromBefore(tr, lo) ? 1 : outQuad(clamp01((t - tr.t[lo]) / SWITCH_FADE_S)) };
+  }
   let w = tr.w[lo];
   const n = lo + 1;
   // interpolate the weight ramp between consecutive updates of the same crossfade
-  if (n < tr.t.length && !tr.switch?.[n] && tr.next[n] === tr.next[lo] && tr.last[n] === tr.last[lo] && tr.t[n] - tr.t[lo] < 1) {
+  if (n < tr.t.length && !fromBefore(tr, lo) && !tr.switch?.[n] && tr.next[n] === tr.next[lo] && tr.last[n] === tr.last[lo] && tr.t[n] - tr.t[lo] < 1) {
     const k = (t - tr.t[lo]) / (tr.t[n] - tr.t[lo]);
     w = tr.w[lo] + (tr.w[n] - tr.w[lo]) * clamp01(k);
   }
