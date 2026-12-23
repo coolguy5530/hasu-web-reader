@@ -314,7 +314,7 @@ export function SetlistJackets({ live, name, duration, setlist, t, cols, classNa
 /**
  * The montage at the top of the page: one Fes×LIVE moment after another, each linking to the viewer at that second.
  * `preview` (a concert the list is pointing at) holds the stage on that live: its clip, looping, or for a concert
- * without one (12 of the 20) its archive picture with its setlist. With `extras` (Home.tsx: from 1280 px, where the
+ * without one (14 of the 20) its archive picture with its setlist. With `extras` (Home.tsx: from 1280 px, where the
  * stage has a column of its own) the live's setlist and the moments as a row of posters follow it. `onLive` says which
  * concert is on stage, for the list to mark.
  */
@@ -374,27 +374,32 @@ export function ClipStage({ clips, lives, preview, fallback, extras = false, onL
         e.preventDefault();
       }}
     >
-      {still ? (
-        // no clip: the archive's picture (the 2023 concerts have none: their name holds the frame)
-        <div data-frame className="relative aspect-video w-full overflow-hidden bg-surface light:bg-line md:rounded-lg">
-          {still.thumbnail ? (
-            <img src={assetUrl(`/assets/${still.thumbnail}`)} alt="" className="absolute inset-0 h-full w-full object-cover" />
-          ) : (
-            <span className="absolute inset-0 flex items-center justify-center p-6 text-center font-jp text-lg text-muted">{still.name}</span>
-          )}
-          <a href={liveLink(still.id)} className="absolute inset-0 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-action">
-            <span className="sr-only">Open {still.name}</span>
-          </a>
-        </div>
-      ) : (
-        <ClipVideo media={clipMedia(clip!)} loop={!!held || clips.length < 2 || pointerIn || focusIn} onEnded={() => step(1, false)} className="aspect-video w-full md:rounded-lg" frame>
-          <a href={clipLink(clip!)} className="absolute inset-0 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-action">
-            <span className="sr-only">
-              Open {clip!.name} at {fmtClock(clip!.t, clip!.duration)}
-            </span>
-          </a>
-        </ClipVideo>
-      )}
+      {/* a concert without a clip pointed at: its picture over the montage, which stays mounted (holding its clip) so
+          it doesn't load again from the start when the pointer moves on */}
+      <div className="relative">
+        {clip && (
+          <ClipVideo media={clipMedia(clip)} loop={!!held || !!still || clips.length < 2 || pointerIn || focusIn} onEnded={() => step(1, false)} className="aspect-video w-full md:rounded-lg" frame>
+            <a href={clipLink(clip)} tabIndex={still ? -1 : undefined} className="absolute inset-0 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-action">
+              <span className="sr-only">
+                Open {clip.name} at {fmtClock(clip.t, clip.duration)}
+              </span>
+            </a>
+          </ClipVideo>
+        )}
+        {still && (
+          // the archive's picture (the 2023 concerts have none: their name holds the frame)
+          <div data-frame={clip ? undefined : true} className={`${clip ? "absolute inset-0 z-10" : "relative aspect-video w-full"} overflow-hidden bg-surface light:bg-line md:rounded-lg`}>
+            {still.thumbnail ? (
+              <img src={assetUrl(`/assets/${still.thumbnail}`)} alt="" className="absolute inset-0 h-full w-full object-cover" />
+            ) : (
+              <span className="absolute inset-0 flex items-center justify-center p-6 text-center font-jp text-lg text-muted">{still.name}</span>
+            )}
+            <a href={liveLink(still.id)} className="absolute inset-0 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-action">
+              <span className="sr-only">Open {still.name}</span>
+            </a>
+          </div>
+        )}
+      </div>
       <div className="px-5 pt-3 md:px-0">
         <div className="flex items-start gap-3">
           <a href={still ? liveLink(still.id) : clipLink(clip!)} className="min-w-0 flex-1 hover:underline hover:decoration-muted hover:underline-offset-4">

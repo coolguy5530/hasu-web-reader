@@ -162,6 +162,8 @@ export default function Home() {
   const [onStage, setOnStage] = useState<string | null>(null);
   // the concert whose setlist sheet is open (phones)
   const [sheet, setSheet] = useState<string | null>(null);
+  // its button, which focus goes back to (Safari doesn't focus a button on a tap, so the sheet can't read it)
+  const sheetOpener = useRef<HTMLElement | null>(null);
   const closeSheet = useCallback(() => setSheet(null), []);
   // the pointer leaving the concerts ends the preview after a moment, time to cross to the stage (its setlist, beside
   // the list) and keep it; leaving the stage ends it
@@ -245,9 +247,12 @@ export default function Home() {
   const all = story?.series.flatMap((s) => s.parts.map((p) => ({ s, p }))) ?? [];
   const parts = all.filter(({ p }) => p.available);
   const terms = story ? [...new Set(story.series.map((s) => s.yearText).filter(Boolean))] : [];
-  const inViewer = lives?.filter((l) => l.viewer) ?? [];
+  const inViewer = useMemo(() => lives?.filter((l) => l.viewer) ?? [], [lives]);
   // an index from before With×MEETS were listed has no liveType: Fes×LIVE only (as in LiveBrowser)
-  const concerts = inViewer.filter((l) => (l.liveType ?? 1) === 1).sort((a, b) => (b.liveStart ?? "").localeCompare(a.liveStart ?? ""));
+  const concerts = useMemo(
+    () => inViewer.filter((l) => (l.liveType ?? 1) === 1).sort((a, b) => (b.liveStart ?? "").localeCompare(a.liveStart ?? "")),
+    [inViewer],
+  );
   const streams = inViewer.filter((l) => l.liveType === 2);
   // the part the reader would resume (readerLibrary.lastRead), with its index entry once story_index has arrived
   const resumedPart = resume ? all.find(({ p }) => p.scriptId === resume.scriptId) : undefined;
@@ -417,10 +422,13 @@ export default function Home() {
             // the concerts, held in view while the concerts it shows scroll by, the rest in a band under them; from 1536 px
             // that band is a third column (the clips are 960 px wide: over the whole width they'd blur)
             <div className="grid grid-cols-[minmax(0,1fr)] gap-10 px-5 md:grid-cols-[minmax(0,1fr)_minmax(0,320px)] md:gap-x-12 md:px-0 xl:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)] xl:gap-x-10 2xl:grid-cols-[minmax(0,5fr)_minmax(340px,3fr)_minmax(320px,2.4fr)]">
-              {/* not risen in the entrance: the wallpaper settles into it */}
+              {/* not risen in the entrance: the wallpaper settles into it. The grid item stretches to its row (the concerts'
+                  height) and the stage sticks inside it, so it stops where the list ends, not over the band under both
+                  (a grid item's own sticky is held by the whole grid) */}
+              <div className="-mx-5 md:col-start-1 md:row-start-1 md:mx-0">
               <div
                 ref={stageRef}
-                className="-mx-5 md:col-start-1 md:row-start-1 md:mx-0 xl:sticky xl:self-start"
+                className="xl:sticky"
                 style={{ top: stageTop }}
                 onPointerEnter={() => window.clearTimeout(leaveTimer.current)}
                 onPointerLeave={() => preview && setPreview(null)}
@@ -430,7 +438,9 @@ export default function Home() {
                   lives={stageLives}
                   preview={preview}
                   extras={split}
-                  onLive={setOnStage}
+                  // the list marks the concert on stage only where it's beside the stage (and Home re-renders per clip
+                  // only there)
+                  onLive={split ? setOnStage : undefined}
                   fallback={
                     // no clips (home_clips.json missing, or still coming): the game's home wallpaper holds the place
                     <div data-frame className="relative aspect-video w-full overflow-hidden md:rounded-lg">
@@ -438,6 +448,7 @@ export default function Home() {
                     </div>
                   }
                 />
+              </div>
               </div>
 
               {!split && sidebar}
@@ -466,9 +477,9 @@ export default function Home() {
                         // the stage shows what the list points at: a live's clip, or its picture and setlist for one without.
                         // Fine pointers by hovering, the keyboard by focus (a tap's focus on a phone opens the live anyway)
                         const id = l.viewer!.id;
-                        // marked where the list and the stage are seen together (not a phone's, where the montage is far above
-                        // and the mark would move down the list by itself)
-                        const on = id === onStage;
+                        // marked where the list sits beside the stage (from 1280 px); not where the montage is above the list,
+                        // scrolled away, and the mark would move down the list by itself
+                        const on = split && id === onStage;
                         return (
                           <li key={l.archiveId ?? l.name} className="flex items-center border-b border-line">
                             <a
@@ -488,16 +499,16 @@ export default function Home() {
                                   src={clip ? clipPoster(clip) : assetUrl(`/assets/${l.thumbnail}`)}
                                   alt=""
                                   loading="lazy"
-                                  className={`aspect-video w-24 shrink-0 rounded-md bg-surface light:bg-line object-cover outline-offset-2 md:w-28 ${on ? "md:outline md:outline-2 md:outline-action" : ""}`}
+                                  className={`aspect-video w-24 shrink-0 rounded-md bg-surface light:bg-line object-cover outline-offset-2 md:w-28 ${on ? "outline outline-2 outline-action" : ""}`}
                                 />
                               ) : (
                                 // the archive has no thumbnail for it (the 2023 lives)
-                                <span className={`aspect-video w-24 shrink-0 rounded-md bg-surface light:bg-line outline-offset-2 md:w-28 ${on ? "md:outline md:outline-2 md:outline-action" : ""}`} />
+                                <span className={`aspect-video w-24 shrink-0 rounded-md bg-surface light:bg-line outline-offset-2 md:w-28 ${on ? "outline outline-2 outline-action" : ""}`} />
                               )}
                               <span className="min-w-0 flex-1">
                                 <span className="block text-xs tabular-nums text-muted">
                                   {jstDate(l.liveStart)}
-                                  {on && <span className="ml-2 hidden font-medium text-action md:inline">On stage</span>}
+                                  {on && <span className="ml-2 font-medium text-action">On stage</span>}
                                 </span>
                                 <span className="line-clamp-2 font-jp text-sm leading-snug group-hover:underline group-hover:underline-offset-4">{l.name}</span>
                               </span>
@@ -510,7 +521,10 @@ export default function Home() {
                             {stageLives[id]?.setlist.length > 0 && (
                               <button
                                 type="button"
-                                onClick={() => setSheet(id)}
+                                onClick={(e) => {
+                                  sheetOpener.current = e.currentTarget;
+                                  setSheet(id);
+                                }}
                                 aria-label={`Setlist of ${l.name}`}
                                 className="-mr-2.5 flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-muted hover:text-fg focus-visible:outline focus-visible:outline-2 focus-visible:outline-action md:hidden"
                               >
@@ -525,7 +539,7 @@ export default function Home() {
                 )}
               </section>
               {split && sidebar}
-              {sheet && stageLives[sheet] && <SetlistSheet live={stageLives[sheet]} onClose={closeSheet} />}
+              {sheet && stageLives[sheet] && <SetlistSheet live={stageLives[sheet]} opener={sheetOpener} onClose={closeSheet} />}
             </div>
           )}
 

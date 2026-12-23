@@ -168,24 +168,28 @@ widens instead of growing what it has:
   band of two columns under both; from 1536 px (`2xl`) that band is a third column, 5 : 3 : 2.4 (at least 340 and 320 px
   for the last two). Not one montage across the page: the clips are 960 × 540, and at 1920 px a 1fr montage would be
   about 1 360 px wide; in three columns it's about 790.
-  - **Any concert on stage.** Pointing at a concert puts it on the stage: its clip for the 8 that have one, its archive
-    picture for the other 12 (the 2023 concerts have none: their name holds the frame), each with its date, who's in it
+  - **Any concert on stage.** Pointing at a concert puts it on the stage: its clip for the 6 that have one (the 8
+    moments), its archive picture for the other 14 (the 2023 concerts have none: their name holds the frame; the
+    montage stays mounted under it, holding its clip), each with its date, who's in it
     (`characters`), the ribbon and the setlist (`public/data/home_lives.json`, `scripts/build_home_lives.py`: every
     concert's titled song timelines, length and story place, 12 KB). The pointer has 400 ms to cross from the list to
     the stage, so the setlist can be reached.
   - **Under the montage**: a line with the venue and where the concert falls in the story, "After 103期 Episode 7, Part
     2" (story_lives.json's `after`, linking that part in the reader); then, from 1280 px, the live's **setlist** as the
     game's own song jackets (the user: "a more interesting visual way ... with thumbnails from the song" than the text
-    list it was first): each song's `image_music_thumbnail_<JacketId>` (the 5.1.0 masterdata musics.tsv matched by
-    title, all 97 titled Fes×LIVE songs on 2026-12-22; bucket `live/jacket/`, `scripts/export_song_jackets.py`), its
+    list it was first): each performance's `image_music_thumbnail_<JacketId>` (the 5.1.0 masterdata musics.tsv by title,
+    and for a title that names no version where the game has several, by the live's own livemusic.tsv name: 105期 竜胆祭
+    opens with Dream Believers（105期Ver.）, not the 103期 jacket its plain title matched; 97 of 97 Fes×LIVE songs, 78
+    jackets, on 2026-12-22; bucket `live/jacket/`, `scripts/export_song_jackets.py`; a composed join, in
+    `docs/data-not-from-the-dump.md`), its
     place in the show on the corner, its English title and start under it; the clip's song outlined in `action` with its
-    number in the gradient; each opens the viewer at that song (`live.html?live=&t=`). A song the table doesn't have
-    (WATER BLUE NEW WORLD) gets its title on a plain tile. The row has as many columns as the longest setlist, so it
+    number in the gradient; each opens the viewer at that song (`live.html?live=&t=`). A song without a jacket would get
+    its title on a plain tile (none on 2026-12-22). The row has as many columns as the longest setlist, so it
     keeps its size from live to live. Then the montage's **moments** as a row of their 8 posters (the one on stage
     outlined in `action`, a tap puts it on stage). While the pointer or focus is in them, the montage holds its clip.
-  - **The concert on stage is marked in the list** (from 768 px, where both are in view): its thumbnail outlined in
-    `action` and "On stage" by its date. Not on a phone, where the montage is far above and the mark would move down the
-    list by itself.
+  - **The concert on stage is marked in the list** (from 1280 px, where the list sits beside the stage): its thumbnail
+    outlined in `action` and "On stage" by its date. Not where the montage is above the list and scrolled away, as the
+    mark would move down the list by itself.
   - **A phone's setlist sheet**: each concert's row has a setlist button (44 px, `ListMusic`) that opens a sheet from the
     foot of the screen (`src/home/setlistSheet.tsx`): the name, date, who's in it, venue and story place, the archive
     picture, the jackets 4 across, and Watch. Escape, the ✕ or a tap outside closes it; focus stays in it and goes back

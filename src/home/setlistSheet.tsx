@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, type MutableRefObject } from "react";
 import { createPortal } from "react-dom";
 import { Play, X } from "lucide-react";
 import { assetUrl } from "../remoteAssets";
@@ -11,11 +11,12 @@ import { LiveContext, MemberRow, SetlistJackets, type StageLive } from "./clips"
  * game's jackets (each opening the viewer at that song) and Watch. Opened by the setlist button on the concert's row
  * (Home.tsx); Escape, the ✕ or a tap outside it closes it, and focus goes back to the button.
  */
-export function SetlistSheet({ live, onClose }: { live: StageLive; onClose: () => void }) {
+export function SetlistSheet({ live, opener, onClose }: { live: StageLive; opener: MutableRefObject<HTMLElement | null>; onClose: () => void }) {
   const panel = useRef<HTMLDivElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
   useEffect(() => {
-    const opener = document.activeElement as HTMLElement | null;
+    // the button that opened it, passed in: Safari doesn't focus a tapped button, so document.activeElement won't say
+    const back = opener.current;
     closeButton.current?.focus();
     // the page doesn't scroll under the sheet
     const root = document.documentElement;
@@ -40,9 +41,9 @@ export function SetlistSheet({ live, onClose }: { live: StageLive; onClose: () =
     return () => {
       window.removeEventListener("keydown", onKey);
       root.style.overflow = overflow;
-      opener?.focus();
+      back?.focus();
     };
-  }, [onClose]);
+  }, [onClose, opener]);
   return createPortal(
     <div className="fixed inset-0 z-50 flex items-end bg-black/60" onClick={(e) => e.target === e.currentTarget && onClose()}>
       <div
