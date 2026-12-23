@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type MutableRefObject, type ReactNode, type RefObject } from "react";
 import { ChevronLeft, ChevronRight, Pause, Play } from "lucide-react";
 import { assetUrl } from "../remoteAssets";
 import { CAST_NAMES_EN, MEMBER_COLORS, MEMBER_NAMES_EN } from "../live/memberColors";
@@ -314,8 +314,9 @@ export function SetlistJackets({ live, name, duration, setlist, t, cols, classNa
 /**
  * The montage at the top of the page: one Fes×LIVE moment after another, each linking to the viewer at that second.
  * `preview` (a concert the list is pointing at) holds the stage on that live: its clip, looping, or for a concert
- * without one (14 of the 20) its archive picture with its setlist. With `extras` (Home.tsx: from 1280 px, where the
- * stage has a column of its own) the live's setlist and the moments as a row of posters follow it. `onLive` says which
+ * without one (14 of the 20) its archive picture and setlist ribbon. With `extras` (Home.tsx: from 1280 px, where the
+ * stage has a column of its own) the moments follow it as a row of posters (the song jackets were dropped as
+ * repeating them: the user, 2026-12-22). A move to another moment slides. `onLive` says which
  * concert is on stage, for the list to mark.
  */
 export function ClipStage({ clips, lives, preview, fallback, extras = false, onLive }: {
@@ -328,15 +329,9 @@ export function ClipStage({ clips, lives, preview, fallback, extras = false, onL
   onLive?: (id: string | null) => void;
 }) {
   const [index, setIndex] = useState(0);
-  // the pointer or keyboard focus in the setlist or the moments: the clip holds (loops), so what's under them doesn't
-  // change to another live as they're aimed at, nor a focused link go away
+  // the pointer or keyboard focus in the moments: the clip holds (loops), so the one aimed at stays put
   const [pointerIn, setPointerIn] = useState(false);
   const [focusIn, setFocusIn] = useState(false);
-  // the setlist's columns: the longest it may show, so its row keeps its size (and the moments their place)
-  const setlistCols = useMemo(
-    () => Math.max(0, ...clips.map((c) => c.setlist.length), ...Object.values(lives).map((l) => l.setlist.length)),
-    [clips, lives],
-  );
   // the counter is announced for the user's own moves, not each time the montage moves on by itself
   const [announce, setAnnounce] = useState(false);
   const held = preview ? clips.find((c) => c.live === preview) : undefined;
@@ -347,10 +342,53 @@ export function ClipStage({ clips, lives, preview, fallback, extras = false, onL
   const report = useRef(onLive);
   report.current = onLive;
   useEffect(() => report.current?.(shown), [shown]);
+  // a move to another moment slides: the frame on screen (snapshot into `ghost`) out, the next clip in from the side it
+  // comes from, the caption fading over (none under reduced motion: the clip cuts, as before)
+  const section = useRef<HTMLElement>(null);
+  const video = useRef<HTMLVideoElement>(null);
+  const ghost = useRef<HTMLCanvasElement>(null);
+  const slider = useRef<HTMLDivElement>(null);
+  const slideDir = useRef(0);
+  const snapshot = (d: number) => {
+    const c = ghost.current;
+    const ctx = c?.getContext("2d");
+    if (!c || !ctx || !clip || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    // the video's frame, or its poster before it has one (a refused autoplay, a clip still loading). A canvas the video
+    // taints still shows it; it's only drawn, never read
+    let src: CanvasImageSource | null = video.current && video.current.readyState >= 2 ? video.current : null;
+    if (!src) {
+      const img = new Image();
+      img.src = clipPoster(clip);
+      if (img.complete && img.naturalWidth) src = img;
+    }
+    if (!src) return;
+    ctx.drawImage(src, 0, 0, c.width, c.height);
+    slideDir.current = d;
+  };
   const step = (d: number, byUser = true) => {
     setAnnounce(byUser);
+    snapshot(d);
     setIndex((i) => (i + d + clips.length) % clips.length);
   };
+  const pick = (i: number) => {
+    setAnnounce(true);
+    const at = index % Math.max(1, clips.length);
+    if (i === at) return;
+    snapshot(i > at ? 1 : -1);
+    setIndex(i);
+  };
+  useLayoutEffect(() => {
+    const d = slideDir.current;
+    slideDir.current = 0;
+    const c = ghost.current;
+    if (!d || !c || !slider.current) return;
+    const timing = { duration: 500, easing: "cubic-bezier(0.22, 1, 0.36, 1)" };
+    c.style.visibility = "visible";
+    const out = c.animate([{ transform: "translateX(0)" }, { transform: `translateX(${-100 * d}%)` }], timing);
+    out.onfinish = out.oncancel = () => (c.style.visibility = "hidden");
+    slider.current.animate([{ transform: `translateX(${100 * d}%)` }, { transform: "translateX(0)" }], timing);
+    section.current?.querySelectorAll("[data-fade]").forEach((el) => el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 350, easing: "ease-out" }));
+  }, [clip?.id]);
   // the next poster, so the cut to it shows a frame at once
   const next = clips[(index + 1) % Math.max(1, clips.length)];
   useEffect(() => {
@@ -364,6 +402,7 @@ export function ClipStage({ clips, lives, preview, fallback, extras = false, onL
     : { id: clip!.live, name: clip!.name, liveStart: clip!.liveStart, members: clip!.members, duration: clip!.duration, setlist: clip!.setlist, t: clip!.t };
   return (
     <section
+      ref={section}
       aria-roledescription="carousel"
       aria-label="Moments from the Fes×LIVE concerts"
       onKeyDown={(e) => {
@@ -376,16 +415,20 @@ export function ClipStage({ clips, lives, preview, fallback, extras = false, onL
     >
       {/* a concert without a clip pointed at: its picture over the montage, which stays mounted (holding its clip) so
           it doesn't load again from the start when the pointer moves on */}
-      <div className="relative">
-        {clip && (
-          <ClipVideo media={clipMedia(clip)} loop={!!held || !!still || clips.length < 2 || pointerIn || focusIn} onEnded={() => step(1, false)} className="aspect-video w-full md:rounded-lg" frame>
-            <a href={clipLink(clip)} tabIndex={still ? -1 : undefined} className="absolute inset-0 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-action">
-              <span className="sr-only">
-                Open {clip.name} at {fmtClock(clip.t, clip.duration)}
-              </span>
-            </a>
-          </ClipVideo>
-        )}
+      <div className="relative overflow-hidden md:rounded-lg">
+        <div ref={slider}>
+          {clip && (
+            <ClipVideo media={clipMedia(clip)} loop={!!held || !!still || clips.length < 2 || pointerIn || focusIn} onEnded={() => step(1, false)} videoRef={video} className="aspect-video w-full md:rounded-lg" frame>
+              <a href={clipLink(clip)} tabIndex={still ? -1 : undefined} className="absolute inset-0 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-action">
+                <span className="sr-only">
+                  Open {clip.name} at {fmtClock(clip.t, clip.duration)}
+                </span>
+              </a>
+            </ClipVideo>
+          )}
+        </div>
+        {/* the frame that was on screen, sliding out (960 x 540: the clips' own size) */}
+        <canvas ref={ghost} width={960} height={540} aria-hidden className="pointer-events-none invisible absolute inset-0 h-full w-full" />
         {still && (
           // the archive's picture (the 2023 concerts have none: their name holds the frame)
           <div data-frame={clip ? undefined : true} className={`${clip ? "absolute inset-0 z-10" : "relative aspect-video w-full"} overflow-hidden bg-surface light:bg-line md:rounded-lg`}>
@@ -402,7 +445,7 @@ export function ClipStage({ clips, lives, preview, fallback, extras = false, onL
       </div>
       <div className="px-5 pt-3 md:px-0">
         <div className="flex items-start gap-3">
-          <a href={still ? liveLink(still.id) : clipLink(clip!)} className="min-w-0 flex-1 hover:underline hover:decoration-muted hover:underline-offset-4">
+          <a href={still ? liveLink(still.id) : clipLink(clip!)} data-fade className="min-w-0 flex-1 hover:underline hover:decoration-muted hover:underline-offset-4">
             {!still && clip!.song && (
               <span className="block truncate font-jp text-base font-medium text-fg">
                 {clip!.song.ja}
@@ -425,11 +468,13 @@ export function ClipStage({ clips, lives, preview, fallback, extras = false, onL
             </div>
           )}
         </div>
-        <div className="mt-1.5 flex items-center gap-3 text-xs text-muted">
-          <span className="tabular-nums">{jstDate(live.liveStart)}</span>
-          <MemberRow ids={live.members} />
+        <div data-fade>
+          <div className="mt-1.5 flex items-center gap-3 text-xs text-muted">
+            <span className="tabular-nums">{jstDate(live.liveStart)}</span>
+            <MemberRow ids={live.members} />
+          </div>
+          <LiveContext venue={info?.venue} after={info?.after} />
         </div>
-        <LiveContext venue={info?.venue} after={info?.after} />
         <SetlistRibbon setlist={live.setlist} duration={live.duration} t={live.t} />
         {extras && (
           <div
@@ -438,9 +483,6 @@ export function ClipStage({ clips, lives, preview, fallback, extras = false, onL
             onFocus={() => setFocusIn(true)}
             onBlur={(e) => !e.currentTarget.contains(e.relatedTarget as Node | null) && setFocusIn(false)}
           >
-            {live.setlist.length > 0 && (
-              <SetlistJackets live={live.id} name={live.name} duration={live.duration} setlist={live.setlist} t={live.t} cols={setlistCols} className="mt-4" />
-            )}
             {clips.length > 1 && (
               <ol aria-label="Moments" className="mt-4 grid grid-cols-8 gap-2">
                 {clips.map((c, i) => {
@@ -449,10 +491,7 @@ export function ClipStage({ clips, lives, preview, fallback, extras = false, onL
                     <li key={c.id}>
                       <button
                         type="button"
-                        onClick={() => {
-                          setAnnounce(true);
-                          setIndex(i);
-                        }}
+                        onClick={() => pick(i)}
                         aria-label={c.song ? `${c.song.ja}, ${c.name}` : c.name}
                         aria-current={on ? "true" : undefined}
                         className={`block w-full overflow-hidden rounded-md outline-offset-2 transition hover:brightness-110 focus-visible:outline focus-visible:outline-2 focus-visible:outline-action ${on ? "outline outline-2 outline-action" : ""}`}
