@@ -1,0 +1,205 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using Newtonsoft.Json.Linq;
+using UnityEngine;
+
+namespace HasuCampus
+{
+    /// <summary>
+    /// A costume's face, as the browser's src/live/face.ts FaceRig ports it: the character's expression
+    /// AnimatorController as a Face layer (a direct blend over expression keys, each key a pose or a blink blend) and an
+    /// overriding Mouth layer (per key, a direct blend of six mouth clips weighted by the lip-sync values), on the face
+    /// meshes' blend shapes. Its data is our export of the game's (scripts/export_live_face.py: the costume's
+    /// ExpressionSettings and expression controller), read at run time from the local store
+    /// (live/face/&lt;costume&gt;_face.json), never copied into the project.
+    /// </summary>
+    public class FaceRig
+    {
+        /// <summary>The mouth at rest, in LipSyncData order: A, I, U, E, O, Close.</summary>
+        public static readonly float[] RestMouth = { 0, 0, 0, 0, 0, 1 };
+        static readonly Dictionary<string, int> LipParam = new Dictionary<string, int>
+        {
+            ["lip_a"] = 0, ["lip_i"] = 1, ["lip_u"] = 2, ["lip_e"] = 3, ["lip_o"] = 4, ["lip_close"] = 5,
+        };
+        /// <summary>Retired expression slots that draw a leftover clip (face.ts RETIRED_SLOTS; docs/live-viewer.md).</summary>
+        static readonly Dictionary<string, Dictionary<int, string>> RetiredSlots = new Dictionary<string, Dictionary<int, string>>
+        {
+            ["tsuzuri"] = new Dictionary<int, string> { [3] = "expression_laugh" },
+        };
+
+        class Pose
+        {
+            public Dictionary<string, float> open, blink;
+        }
+
+        class MouthKey
+        {
+            public string[] parameters;
+            public Dictionary<string, float>[] clips;
+        }
+
+        /// <summary>A blend shape on one renderer, and the weight Unity gives its full shape (its last frame's).</summary>
+        struct Target
+        {
+            public SkinnedMeshRenderer renderer;
+            public int index;
+            public float full;
+        }
+
+        readonly Dictionary<string, List<Target>> targets = new Dictionary<string, List<Target>>();
+        readonly HashSet<string> mouthShapes = new HashSet<string>();
+        readonly List<Target> touched = new List<Target>();
+        readonly Dictionary<string, Pose> face = new Dictionary<string, Pose>();
+        readonly Dictionary<string, MouthKey> mouth = new Dictionary<string, MouthKey>();
+        readonly Dictionary<int, (string key, bool blink)> slots = new Dictionary<int, (string key, bool blink)>();
+        readonly Dictionary<string, int> slotOfKey = new Dictionary<string, int>();
+        readonly Dictionary<string, float> faceAcc = new Dictionary<string, float>(), mouthAcc = new Dictionary<string, float>();
+
+        public string Character { get; private set; }
+        /// <summary>How many of the shapes the face data names were found on the meshes, of how many.</summary>
+        public int Found { get; private set; }
+        public int Named { get; private set; }
+
+        /// <summary>The costume's face JSON from the local store, or null (logged) without one.</summary>
+        public static FaceRig Load(string costume, GameObject model)
+        {
+            var file = Path.Combine(AssetStore.Root, "live", "face", costume + "_face.json");
+            if (!File.Exists(file))
+            {
+                Debug.LogWarning($"[campus] {costume}: no face data at {file}");
+                return null;
+            }
+            return new FaceRig(JObject.Parse(File.ReadAllText(file)), model);
+        }
+
+        static Dictionary<string, float> Weights(JToken o) =>
+            o == null || o.Type == JTokenType.Null ? null : ((JObject)o).Properties().ToDictionary(p => p.Name, p => (float)p.Value);
+
+        FaceRig(JObject json, GameObject model)
+        {
+            Character = (string)json["character"];
+            foreach (var p in ((JObject)json["face"]).Properties())
+                face[p.Name] = new Pose { open = Weights(p.Value["open"]) ?? new Dictionary<string, float>(), blink = Weights(p.Value["blink"]) };
+            foreach (var p in ((JObject)json["mouth"]).Properties())
+                mouth[p.Name] = new MouthKey
+                {
+                    parameters = p.Value["params"].Select(x => (string)x).ToArray(),
+                    clips = p.Value["clips"].Select(Weights).ToArray(),
+                };
+            foreach (var r in model.GetComponentsInChildren<SkinnedMeshRenderer>(true))
+            {
+                var mesh = r.sharedMesh;
+                if (mesh == null) continue;
+                for (int i = 0; i < mesh.blendShapeCount; i++)
+                {
+                    var name = mesh.GetBlendShapeName(i);
+                    if (!targets.TryGetValue(name, out var list)) targets[name] = list = new List<Target>();
+                    int frames = mesh.GetBlendShapeFrameCount(i);
+                    list.Add(new Target { renderer = r, index = i, full = frames > 0 ? mesh.GetBlendShapeFrameWeight(i, frames - 1) : 100f });
+                }
+            }
+            foreach (var k in mouth.Values) foreach (var c in k.clips) foreach (var s in c.Keys) mouthShapes.Add(s);
+            var used = new HashSet<string>(mouthShapes);
+            foreach (var f in face.Values) foreach (var s in f.open.Keys.Concat(f.blink?.Keys ?? Enumerable.Empty<string>())) used.Add(s);
+            foreach (var s in used) if (targets.TryGetValue(s, out var list)) touched.AddRange(list);
+            Named = used.Count;
+            Found = used.Count(targets.ContainsKey);
+            // ExpressionSettings.GetExpressionKey / GetAbleBlink per slot, except that a disabled slot or one whose clip is
+            // missing draws another face (RetiredSlots, else normal) and blinks like that face
+            var expressions = json["expressions"].ToArray();
+            bool BlinkOf(string key) => expressions.FirstOrDefault(x => (bool)x["enable"] && (string)x["key"] == key)?["ableBlink"]?.Value<bool>() ?? true;
+            foreach (var e in expressions)
+            {
+                int index = (int)e["index"];
+                bool enable = (bool)e["enable"];
+                string own = (string)e["key"];
+                string key = enable ? own : RetiredSlots.TryGetValue(Character ?? "", out var r) && r.TryGetValue(index, out var k) ? k : "expression_normal";
+                if (!face.ContainsKey(key)) key = "expression_normal";
+                slots[index] = (key, enable && key == own ? (bool)e["ableBlink"] : BlinkOf(key));
+                if (enable) slotOfKey.TryAdd(own, index);
+            }
+        }
+
+        /// <summary>The slot of an enabled expression key (0, normal, if it has none).</summary>
+        public int SlotOf(string key) => slotOfKey.TryGetValue(key, out var i) ? i : 0;
+
+        (string key, bool blink) Slot(int index) => slots.TryGetValue(index, out var s) ? s : ("expression_normal", true);
+
+        void Set(Target t, float v) => t.renderer.SetBlendShapeWeight(t.index, Mathf.Clamp(v / 100f, 0f, 1.5f) * t.full);
+
+        /// <summary>
+        /// The face for an expression crossfade (slot `next` at weight w over slot `last`), the mouth's lip-sync weights
+        /// (RestMouth: closed) and the blink (0 open, 1 closed).
+        /// </summary>
+        public void Apply(int next, int last, float w, float[] mouthWeights, float blink)
+        {
+            var parts = new List<(string key, float w)> { (Slot(next).key, w) };
+            if (w < 1) parts.Add((Slot(last).key, 1 - w));
+            float b = Slot(w >= 0.5f ? next : last).blink ? blink : 0;
+            faceAcc.Clear();
+            mouthAcc.Clear();
+            foreach (var (key, kw) in parts)
+            {
+                if (kw <= 0) continue;
+                if (face.TryGetValue(key, out var f))
+                {
+                    foreach (var s in f.open.Keys.Concat(f.blink?.Keys ?? Enumerable.Empty<string>()).Distinct())
+                    {
+                        f.open.TryGetValue(s, out var open);
+                        float v = open;
+                        if (f.blink != null)
+                        {
+                            f.blink.TryGetValue(s, out var closed);
+                            v = open + (closed - open) * b;
+                        }
+                        faceAcc[s] = (faceAcc.TryGetValue(s, out var a) ? a : 0) + kw * v;
+                    }
+                }
+                if (mouth.TryGetValue(key, out var m))
+                {
+                    for (int i = 0; i < m.parameters.Length; i++)
+                    {
+                        float lw = mouthWeights[LipParam.TryGetValue(m.parameters[i], out var li) ? li : 5];
+                        if (lw <= 0) continue;
+                        foreach (var kv in m.clips[i]) mouthAcc[kv.Key] = (mouthAcc.TryGetValue(kv.Key, out var a) ? a : 0) + kw * lw * kv.Value;
+                    }
+                }
+            }
+            foreach (var t in touched) t.renderer.SetBlendShapeWeight(t.index, 0);
+            foreach (var kv in faceAcc)
+            {
+                if (mouthShapes.Contains(kv.Key)) continue; // the Mouth layer overrides these
+                if (targets.TryGetValue(kv.Key, out var list)) foreach (var t in list) Set(t, kv.Value);
+            }
+            foreach (var kv in mouthAcc)
+                if (targets.TryGetValue(kv.Key, out var list)) foreach (var t in list) Set(t, kv.Value);
+        }
+
+        /// <summary>
+        /// The browser's deterministic auto blink (face.ts blinkAt): one blink somewhere in each 4 s slot, 0.1 s closing
+        /// and 0.1 s opening (the game's AutoBlink tween, CloseFadeTime_s / OpenFadeTime_s), placed by a hash of the
+        /// slot and the seed (the character id), so the same character blinks at the same times in both.
+        /// </summary>
+        public static float BlinkAt(int seed, double t)
+        {
+            uint mix = unchecked((uint)((long)seed * 0x9e3779b1L));
+            double Hash(int n)
+            {
+                uint x = unchecked((uint)(n ^ (int)mix) * 0x85ebca6bu) ^ ((uint)n >> 13);
+                x = unchecked((x ^ (x >> 16)) * 0xc2b2ae35u);
+                return (x ^ (x >> 16)) / 4294967296.0;
+            }
+            const double Slot = 4;
+            int i = (int)Math.Floor(t / Slot);
+            foreach (var j in new[] { i, i - 1 })
+            {
+                double start = j * Slot + Hash(j) * (Slot - 0.3);
+                double d = t - start;
+                if (d >= 0 && d < 0.2) return (float)(d < 0.1 ? d / 0.1 : 1 - (d - 0.1) / 0.1);
+            }
+            return 0;
+        }
+    }
+}

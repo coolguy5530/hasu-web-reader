@@ -21,6 +21,10 @@ namespace HasuCampus
     /// steps, as the browser's gait.ts does by editing the clip.
     ///
     /// The costume prefab's Animator (with the avatar) is on a child of the prefab's root; this sits on the root.
+    ///
+    /// After the pose, each frame: the game's helper bones (SubBones), the face rig's copy of the body (FaceBones) and
+    /// her face (FaceRig: the normal expression with the auto blink), in that order, all before MagicaCloth (which runs
+    /// after every LateUpdate). They stand in for the game's own scripts, which the prefab loads without.
     /// </summary>
     public class CampusMember : MonoBehaviour
     {
@@ -48,6 +52,16 @@ namespace HasuCampus
         public bool HasRun => runP.IsValid();
         /// <summary>Her humanoid Animator (the costume's own, on a child).</summary>
         public Animator Animator => animator;
+        /// <summary>Her character id (1031 Kaho), the costume she wears, and her helper bones, face bones and face (null without).</summary>
+        public int Cid { get; private set; }
+        public string Costume { get; private set; }
+        public SubBones SubBones => subBones;
+        public FaceRig Face => face;
+        /// <summary>Her expression key (null: normal) and the clock her blink runs on (s since she was set up).</summary>
+        public string expression;
+        public double clock;
+        /// <summary>Whether the helper bones are driven (off: as the prefab has them, for pictures without them).</summary>
+        public bool helperBones = true;
 
         /// <summary>A stride's hips travel in the Animator's space: where it starts (from the motion's frame 0), along it, and its speed.</summary>
         struct Travel
@@ -69,12 +83,25 @@ namespace HasuCampus
         Vector3 weights = new Vector3(1, 0, 0); // idle, walk, run
         double rate;
         float fall;
+        SubBones subBones;
+        FaceBones faceBones;
+        FaceRig face;
 
-        /// <summary>Set her up: her standing motion's @l (and the breathing layer) and, for someone who walks, the strides.</summary>
-        public void Init(AnimationClip idle, AnimationClip breathing, Stride? walkStride, Stride? runStride, bool moves)
+        /// <summary>
+        /// Set her up in a costume (3d_costume_…): her standing motion's @l (and the breathing layer) and, for someone who
+        /// walks, the strides.
+        /// </summary>
+        public void Init(string costume, AnimationClip idle, AnimationClip breathing, Stride? walkStride, Stride? runStride, bool moves)
         {
             animator = GetComponentsInChildren<Animator>(true).FirstOrDefault(a => a.avatar != null && a.avatar.isHuman);
             if (animator == null) throw new System.InvalidOperationException($"{name}: no humanoid Animator");
+            Costume = costume;
+            Cid = int.Parse(costume.Substring("3d_costume_".Length + 4, 4)); // wardrobe.ts characterOf
+            // at rest, before any motion moves her (the browser records the helpers' rest here; the game's is the prefab's)
+            subBones = SubBones.Create(gameObject);
+            faceBones = FaceBones.Create(gameObject, animator);
+            face = FaceRig.Load(costume, gameObject);
+            Debug.Log($"[campus] {name}: {subBones?.Report ?? "no helper bones"}; face {(face == null ? "none" : $"{face.Character}, {face.Found} of {face.Named} shapes on the meshes")}");
             animator.applyRootMotion = false;
             animator.runtimeAnimatorController = null; // the graph drives it
             animator.cullingMode = AnimatorCullingMode.AlwaysAnimate;
@@ -181,15 +208,46 @@ namespace HasuCampus
             }
         }
 
-        /// <summary>After the pose: the costume set back by the strides' travel at their times, so she stays over her feet.</summary>
+        /// <summary>
+        /// After the pose: the costume set back by the strides' travel at their times, so she stays over her feet; then
+        /// the helper bones, the face bones and her face.
+        /// </summary>
         void LateUpdate()
         {
-            if (!graph.IsValid() || !walkP.IsValid()) return;
+            if (!graph.IsValid()) return;
+            clock += Time.deltaTime;
+            if (walkP.IsValid()) KeepOverFeet();
+            if (helperBones) subBones?.Update();
+            else subBones?.Rest();
+            faceBones?.Copy();
+            if (face != null)
+            {
+                int slot = face.SlotOf(expression ?? "expression_normal");
+                face.Apply(slot, slot, 1, FaceRig.RestMouth, FaceRig.BlinkAt(Cid, clock));
+            }
+        }
+
+        void KeepOverFeet()
+        {
             var offset = Vector3.zero;
             if (weights.y > 0) offset += weights.y * walkTravel.At((walkP.GetTime() - walk.from) / walk.Length);
             if (runP.IsValid() && weights.z > 0) offset += weights.z * runTravel.At((runP.GetTime() - run.from) / run.Length);
             // (the offset is in the Animator's space; its local position is in its parent's)
             animator.transform.localPosition = animatorRest - animator.transform.localRotation * offset;
+        }
+
+        /// <summary>
+        /// Pose her in the walk's or run's @a alone at time t (s into the clip), with no breathing; with Time.timeScale 0
+        /// she holds it (a test's still pose).
+        /// </summary>
+        public void Hold(bool running, double t)
+        {
+            weights = running ? new Vector3(0, 0, 1) : new Vector3(0, 1, 0);
+            wantSpeed = running ? RunSpeed : WalkSpeed;
+            if (walkP.IsValid()) walkP.SetTime(running ? walk.from : t);
+            if (runP.IsValid()) runP.SetTime(running ? t : run.from);
+            ApplyWeights();
+            graph.Evaluate(0);
         }
 
         /// <summary>Back to the stride's start when it's run past its end.</summary>

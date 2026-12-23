@@ -68,7 +68,7 @@ namespace HasuCampus
             yield return Spawn(playerCostume, g => me = g);
             if (me == null) { Fail($"{playerCostume} didn't load"); yield break; }
             Player = me.AddComponent<CampusMember>();
-            Player.Init(idle, breathing,
+            Player.Init(playerCostume, idle, breathing,
                 new CampusMember.Stride { clip = walkClip, from = CampusMember.Walk.from, to = CampusMember.Walk.to },
                 runClip ? new CampusMember.Stride { clip = runClip, from = CampusMember.Run.from, to = CampusMember.Run.to } : (CampusMember.Stride?)null,
                 moves: true);
@@ -107,7 +107,7 @@ namespace HasuCampus
                 yield return Spawn(CostumeOf(cid), g => go = g);
                 if (go == null) continue;
                 var m = go.AddComponent<CampusMember>();
-                m.Init(idle, breathing, null, null, moves: false);
+                m.Init(CostumeOf(cid), idle, breathing, null, null, moves: false);
                 m.PlaceAt(OpenSpot(new Vector3(-at[0], at[1], at[2])), -(float)n["yaw"]);
                 go.name = (string)n["name"];
                 Members.Add(m);
