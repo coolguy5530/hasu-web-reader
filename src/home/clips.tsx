@@ -84,9 +84,11 @@ const clipMedia = (c: HomeClip): ClipMedia => ({ id: c.id, src: clipVideo(c), po
  * play button, as without autoplay. A video that fails shows its poster. `videoRef` lets a caller follow the clip's clock,
  * and `playRef` ask it to play (as its play button does).
  */
-export function ClipVideo({ media, loop, onEnded, videoRef, playRef, className, frame, children }: {
+export function ClipVideo({ media, loop, onEnded, videoRef, playRef, className, frame, suspended = false, children }: {
   media: ClipMedia;
   loop: boolean;
+  /** covered (ClipStage's picture of a concert without a clip over it): paused, kept mounted */
+  suspended?: boolean;
   onEnded?: () => void;
   videoRef?: RefObject<HTMLVideoElement>;
   playRef?: MutableRefObject<(() => void) | null>;
@@ -140,13 +142,13 @@ export function ClipVideo({ media, loop, onEnded, videoRef, playRef, className, 
     const sync = () => {
       // only a refusal (NotAllowedError: Low Power Mode, no autoplay) means "ask"; an AbortError is a play cut short by
       // the next clip or a pause, which says nothing about autoplay
-      if (want && onScreen && !document.hidden) v.play().catch((e: DOMException) => e.name === "NotAllowedError" && setWant(false));
+      if (want && onScreen && !suspended && !document.hidden) v.play().catch((e: DOMException) => e.name === "NotAllowedError" && setWant(false));
       else v.pause();
     };
     sync();
     document.addEventListener("visibilitychange", sync);
     return () => document.removeEventListener("visibilitychange", sync);
-  }, [want, onScreen, media.id, ref]);
+  }, [want, onScreen, suspended, media.id, ref]);
   return (
     <div ref={box} data-frame={frame || undefined} className={`relative overflow-hidden bg-black ${className}`}>
       <video
@@ -334,7 +336,7 @@ export function SetlistJackets({ live, name, duration, setlist, t, cols, classNa
  * repeating them: the user, 2026-12-22). A move to another moment slides. `onLive` says which
  * concert is on stage, for the list to mark.
  */
-export function ClipStage({ clips, lives, preview, fallback, extras = false, onLive }: {
+export function ClipStage({ clips, lives, preview, fallback, extras = false, onLive, onRelease }: {
   clips: HomeClip[];
   /** every concert by its viewer id: venue, story place, and the stage's picture and setlist for one without a clip */
   lives: Record<string, StageLive>;
@@ -342,6 +344,8 @@ export function ClipStage({ clips, lives, preview, fallback, extras = false, onL
   fallback: ReactNode;
   extras?: boolean;
   onLive?: (id: string | null) => void;
+  /** a moment picked while a concert from the list is held on the stage: the list lets go of it (Home.tsx) */
+  onRelease?: () => void;
 }) {
   const [index, setIndex] = useState(0);
   // the pointer or keyboard focus in the moments: the clip holds (loops), so the one aimed at stays put
@@ -358,7 +362,13 @@ export function ClipStage({ clips, lives, preview, fallback, extras = false, onL
   const shown = still?.id ?? clip?.live ?? null;
   const report = useRef(onLive);
   report.current = onLive;
-  useEffect(() => report.current?.(shown), [shown]);
+  useEffect(() => report.current?.(shown), [shown, !!onLive]); // eslint-disable-line react-hooks/exhaustive-deps
+  // the moments' row gone (a window narrowed under 1280 px): what held the clip for it goes with it
+  useEffect(() => {
+    if (extras) return;
+    setPointerIn(false);
+    setFocusIn(false);
+  }, [extras]);
   // a move to another moment slides: the frame on screen (snapshot into `ghost`) out, the next clip in from the side it
   // comes from, the caption fading over (none under reduced motion: the clip cuts, as before)
   const video = useRef<HTMLVideoElement>(null);
@@ -401,6 +411,12 @@ export function ClipStage({ clips, lives, preview, fallback, extras = false, onL
   };
   const pick = (i: number) => {
     setAnnounce(true);
+    if (held || still) {
+      // the pointed-at concert gives way to the moment picked (no slide: the stage wasn't on the montage)
+      onRelease?.();
+      setIndex(i);
+      return;
+    }
     if (i === at) return;
     snapshot(i > at ? 1 : -1);
     setIndex(i);
@@ -481,7 +497,7 @@ export function ClipStage({ clips, lives, preview, fallback, extras = false, onL
       <div className="relative overflow-hidden md:rounded-lg">
         <div ref={slider}>
           {clip && (
-            <ClipVideo media={clipMedia(clip)} loop={!!held || !!still || clips.length < 2 || pointerIn || focusIn} onEnded={() => step(1, false)} videoRef={video} className="aspect-video w-full md:rounded-lg" frame>
+            <ClipVideo media={clipMedia(clip)} loop={!!held || !!still || clips.length < 2 || pointerIn || focusIn} onEnded={() => step(1, false)} videoRef={video} suspended={!!still} className="aspect-video w-full md:rounded-lg" frame>
               <a href={clipLink(clip)} tabIndex={still ? -1 : undefined} className="absolute inset-0 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-action">
                 <span className="sr-only">
                   Open {clip.name} at {fmtClock(clip.t, clip.duration)}
@@ -543,7 +559,8 @@ export function ClipStage({ clips, lives, preview, fallback, extras = false, onL
           <div
             onPointerEnter={() => setPointerIn(true)}
             onPointerLeave={() => setPointerIn(false)}
-            onFocus={() => setFocusIn(true)}
+            // keyboard focus (a click's focus would hold the clip until the next click elsewhere)
+            onFocus={(e) => (e.target as Element).matches(":focus-visible") && setFocusIn(true)}
             onBlur={(e) => !e.currentTarget.contains(e.relatedTarget as Node | null) && setFocusIn(false)}
           >
             {clips.length > 1 && (

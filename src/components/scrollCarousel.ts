@@ -12,11 +12,6 @@ export function scrollCarouselTo(row: HTMLElement, card: HTMLElement, align: "st
   row.scrollTo({ left: Math.max(0, left), behavior: motion ? "smooth" : "auto" });
 }
 
-/**
- * A front-page row's paging for a mouse, which can't swipe (home/members.tsx): `row` goes on the
- * scrolling element, `measure` on its scroll (and after its content changes), `ends` says whether there's more to
- * either side (for the arrows' disabled state), and `page(±1)` scrolls by most of a width.
- */
 /** A sideways row's ends: whether it's scrolled to its start and to its end (1 px of slack). */
 export function rowEnds(el: HTMLElement): { start: boolean; end: boolean } {
   return { start: el.scrollLeft <= 1, end: el.scrollLeft >= el.scrollWidth - el.clientWidth - 1 };
@@ -26,6 +21,11 @@ export function pageRow(el: HTMLElement, d: number) {
   el.scrollBy({ left: d * el.clientWidth * 0.8, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
 }
 
+/**
+ * A front-page row's paging for a mouse, which can't swipe (home/members.tsx): `row` goes on the
+ * scrolling element, `measure` on its scroll (and after its content changes), `ends` says whether there's more to
+ * either side (for the arrows' disabled state), and `page(±1)` scrolls by most of a width.
+ */
 export function useCarouselPaging<T extends HTMLElement>() {
   const row = useRef<T>(null);
   const [ends, setEnds] = useState({ start: true, end: false });
