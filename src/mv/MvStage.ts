@@ -791,6 +791,8 @@ export class MvStage implements PreviewSource {
     if (cut) {
       // the MV itself simulated off screen for the last moments before it comes back (CutInClip.ContainsMainOffScreenSimulate)
       if (t >= cut.info.start + cut.info.duration - OFF_SCREEN_SIMULATE) this.animate(t);
+      // (the free camera still answers drags and eases meanwhile: the cut-in's view follows it)
+      else if (this.cameraMode !== "mv") this.controls.update();
       cut.stage.followHost(this, t, this.cameraMode !== "mv" ? cut.freeMap : null);
       // (the cut-in's stage sets the shared toon light; the MV's is put back after, for a stage whose own tracks don't)
       const light = LIGHT_GLOBALS.map((k) => (toonGlobals[k].value as THREE.Vector4).clone());
@@ -858,7 +860,7 @@ export class MvStage implements PreviewSource {
   private draw(t: number) {
     const env = this.env && this.showStage ? this.env : null;
     if (env) {
-      const toLight = env.update(t, this.camera, this.cameraMode === "mv");
+      const toLight = env.update(t, this.camera, this.cameraMode === "mv" && !this.externalCamera);
       if (toLight) setToonLightDirection(toLight);
     } else stageLight.sekaiFogColor.value.set(0, 0, 0, 0); // (no stage, no fog on the dancers)
     // each dancer under her Character<n> light (neutral without the stage)
@@ -931,6 +933,8 @@ export class MvStage implements PreviewSource {
     if (showing && this.cameraMode !== "mv" && !showing.freeMap) {
       const at = this.cutInPosition(showing);
       const from = this.anchorOf(at >= 0 ? at : this.slots.find((s) => s.performer)?.position ?? 0);
+      // (her dance run at t first: a seek straight into the window finds her not posed yet)
+      showing.stage.simulate(t, this);
       const to = showing.stage.anchorOf(0);
       if (from && to) {
         showing.freeMap = new THREE.Matrix4()

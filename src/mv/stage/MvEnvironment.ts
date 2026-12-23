@@ -902,7 +902,16 @@ export async function loadMvEnvironment(base: string, signal?: AbortSignal): Pro
         const mat = (src as THREE.MeshBasicMaterial).clone();
         mat.onBeforeCompile = src.onBeforeCompile;
         mat.customProgramCacheKey = src.customProgramCacheKey;
-        for (const f of ["map", "lightMap"] as const) {
+        // (Material.copy copies userData through JSON: its uniforms rebuilt as objects of their own)
+        const ud = src.userData;
+        if (ud.rotate) mat.userData.rotate = { value: (ud.rotate.value as THREE.Vector2).clone() };
+        if (ud.emission) {
+          mat.userData.emission = {
+            emissionMap: { value: ud.emission.emissionMap.value },
+            emissionRange: { value: (ud.emission.emissionRange.value as THREE.Vector2).clone() },
+          };
+        }
+        for (const f of ["map", "lightMap", "alphaMap"] as const) {
           if (mat[f]) {
             mat[f] = mat[f]!.clone();
             textures.add(mat[f]!);
@@ -972,15 +981,18 @@ export async function loadMvEnvironment(base: string, signal?: AbortSignal): Pro
   const copyEnabled = new Map(groupTracks(data.tracks).filter((g) => g[0].property === "CopyTransform.enabled").map((g) => [String(g[0].target), g]));
   const copies = (data.components ?? [])
     .filter((c) => c.class === "CopyTransform" && c.parameters?.parentNodeName)
-    .map((c) => ({ node: states.get(String(c.node))?.node, target: c.parameters!.parentNodeName!, on: c.enabled !== false, track: copyEnabled.get(String(c.node)) }))
-    .filter((c): c is { node: THREE.Object3D; target: string; on: boolean; track: Track[] | undefined } => !!c.node);
+    .map((c) => ({ node: states.get(String(c.node))?.node, target: c.parameters!.parentNodeName!, on: c.enabled !== false, track: copyEnabled.get(String(c.node)), last: null as THREE.Matrix4 | null }))
+    .filter((c): c is { node: THREE.Object3D; target: string; on: boolean; track: Track[] | undefined; last: THREE.Matrix4 | null } => !!c.node);
   const copyOn = (c: (typeof copies)[number], t: number) => {
     const r = c.track && sampleGroup(c.track, t);
     return r && typeof r.value === "number" ? animatedBool(blend(+c.on, r.value, r.weight) as number) : c.on;
   };
   let copiesNow: typeof copies = [];
-  /** a node at the world pose `world` (its scale kept) */
-  const putAt = (n: THREE.Object3D, world: THREE.Matrix4) => {
+  /** a copy's node at the world pose `world` (its scale kept), remembered: a copy switched off, or a sub camera not drawn
+   * this frame, leaves it where it was last put */
+  const putAt = (c: (typeof copies)[number], world: THREE.Matrix4) => {
+    const n = c.node;
+    if (world !== c.last) (c.last ??= new THREE.Matrix4()).copy(world);
     keepScale.copy(n.scale);
     m4.copy(n.parent!.matrixWorld).invert().multiply(world).decompose(n.position, n.quaternion, n.scale);
     n.scale.copy(keepScale);
@@ -1241,7 +1253,7 @@ export async function loadMvEnvironment(base: string, signal?: AbortSignal): Pro
       const subs = copiesNow.filter((c) => c.target === "subCam");
       if (!subs.length) return;
       cameraWorld(camera, copyWorld);
-      for (const c of subs) putAt(c.node, copyWorld);
+      for (const c of subs) putAt(c, copyWorld);
       root.updateMatrixWorld(true);
     },
     planarReflection,
@@ -1391,13 +1403,15 @@ export async function loadMvEnvironment(base: string, signal?: AbortSignal): Pro
           u.monitorFade.value = own.animated.has("_Fade") ? own.floats._Fade ?? v.fade : v.fade;
           u.monitorBase.value.fromArray(own.animated.has("_BaseColor") ? own.colors._BaseColor ?? v.baseColor : v.baseColor);
           u.monitorFadeColor.value.fromArray(own.animated.has("_FadeColor") ? own.colors._FadeColor ?? v.fadeColor : v.fadeColor);
-          if (own.animated.has("_BgTex_ST") && u.monitorBg.value && own.st._BgTex) {
+          // (each frame, so a transform a clip moved goes back to the material's own when the clip ends)
+          if (u.monitorBg.value && own.st._BgTex) {
             const bgTex = u.monitorBg.value as THREE.Texture;
             applyTransform(bgTex, own.st._BgTex);
             bgTex.updateMatrix();
             u.monitorBgMatrix.value.copy(bgTex.matrix);
           }
-          if (own.animated.has("_SubTex_ST") && u.monitorDots.value && own.st._SubTex) {
+          if (u.monitorDots.value && own.st._SubTex && (own.animated.has("_SubTex_ST") || u.monitorDots.value.userData.moved)) {
+            u.monitorDots.value.userData.moved = own.animated.has("_SubTex_ST");
             const dots = u.monitorDots.value as THREE.Texture;
             applyTransform(dots, own.st._SubTex);
             dots.updateMatrix();
@@ -1409,15 +1423,17 @@ export async function loadMvEnvironment(base: string, signal?: AbortSignal): Pro
       copiesNow = copies.filter((c) => copyOn(c, t));
       const toMainCam = copiesNow.filter((c) => c.target === "mainCam");
       const toNodes = copiesNow.filter((c) => c.target !== "mainCam" && c.target !== "subCam");
-      if ((camera && (plane || toMainCam.length || controllers.hasLook)) || toNodes.length) root.updateMatrixWorld(true);
+      const held = copies.filter((c) => c.last && (c.target === "subCam" || !copiesNow.includes(c)));
+      if ((camera && (plane || toMainCam.length || controllers.hasLook)) || toNodes.length || held.length) root.updateMatrixWorld(true);
+      for (const c of held) putAt(c, c.last!);
       // (the copies of a stage node: its pose as the timeline left it this frame)
       for (const c of toNodes) {
         const src = root.getObjectByName(c.target);
-        if (src) putAt(c.node, copyWorld.copy(src.matrixWorld));
+        if (src) putAt(c, copyWorld.copy(src.matrixWorld));
       }
       if (camera && (plane || toMainCam.length)) {
         cameraWorld(camera, camWorld);
-        for (const c of toMainCam) putAt(c.node, camWorld);
+        for (const c of toMainCam) putAt(c, camWorld);
         if (plane && decoration) {
           // its tracks move it relative to the camera: that offset goes onto the plane
           decorationOffset.copy(decoration.position);
@@ -1435,7 +1451,7 @@ export async function loadMvEnvironment(base: string, signal?: AbortSignal): Pro
       }
       // beams facing the camera, after the camera-attached nodes are posed (their children aim from there)
       if (camera && controllers.hasLook) {
-        if (plane || copiesNow.length) root.updateMatrixWorld(true);
+        if (plane || copiesNow.length || held.length) root.updateMatrixWorld(true);
         controllers.aim(camera);
       }
       stageLight.sekaiAmbient.value.set(0.5, 0.5, 0.5);
