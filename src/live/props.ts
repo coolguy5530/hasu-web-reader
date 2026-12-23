@@ -39,8 +39,9 @@ export const propAssetId = (prop: number) => `3d_prop_${String(prop).padStart(3,
  * The props each venue can hold: masterdata livelocations column 3 (`LiveLocationsMasterExtension.PropsIdsArray`),
  * by venue (3d_stage_NN). `CreatePropFromMasterId` (5.1.0 RVA 0x502382C) returns without a prop when the current
  * venue's list doesn't contain the id (`Enumerable.Contains<int>`). The 2023 club-room streams (wm-20231102 to
- * wm-20240330) have no venue in their details (stage 03 is matched by eye) and spawn ids from an older numbering:
- * 112–129, in no dump's liveprops or bundles, and 21/27, which stage 03 doesn't list (docs/live-viewer.md, Room props).
+ * wm-20240330) have no venue in their details (stage 03 is matched by eye) and spawn ids from an older numbering;
+ * mrs_export.py maps the ones it can onto final ids (OLD_CLUB_ROOM_PROPS), and the rest (112–114, 129, 27) fail
+ * this check (docs/live-viewer.md, Room props).
  */
 const VENUE_PROPS: Record<string, readonly number[]> = {
   "3d_stage_03": [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 52, 62, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76,
