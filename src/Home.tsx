@@ -436,7 +436,6 @@ export default function Home() {
           ref={panelRef}
           role="tabpanel"
           id={panelId(tab)}
-          // the 3D Viewer has no tab in the phone's bar (the menu's Collection tile opens it)
           // the beta's 3D Viewer and SEKAI have no tab in the phone's bar (the menu's Collection tile opens the viewer)
           {...(hasTabButton(tab, wide) ? { "aria-labelledby": tabId(tab) } : { "aria-label": tabName(tab) })}
           className="pt-6 md:pt-8"
@@ -465,6 +464,7 @@ export default function Home() {
                   // the list marks the concert on stage only where it's beside the stage (and Home re-renders per clip
                   // only there)
                   onLive={split ? setOnStage : undefined}
+                  onRelease={() => setPreview(null)}
                   fallback={
                     // no clips (home_clips.json missing, or still coming): the game's home wallpaper holds the place
                     <div data-frame className="relative aspect-video w-full overflow-hidden md:rounded-lg">

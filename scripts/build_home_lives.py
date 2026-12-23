@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Build public/data/home_lives.json: what the front page's stage shows for a Fes×LIVE concert without a clip.
 
-Each concert pointed at in the Lives tab's list puts its setlist on the stage, not only the 8 with a clip
+Each concert pointed at in the Lives tab's list puts its setlist on the stage, not only the 6 with a clip
 (home_clips.json); this is the same for every concert in 3D (live_index.json's viewer lives, Fes×LIVE):
   - its setlist (build_home_clips.setlist_of: its titled song timelines, with the game's jackets);
   - its length (index.json `duration`), for the setlist ribbon;
