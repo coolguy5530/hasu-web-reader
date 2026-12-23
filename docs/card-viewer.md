@@ -116,7 +116,10 @@ displayed under each playable voice line on the card page (credited and linked b
 
 ## The list
 
-`src/gacha/CardsPage.tsx`: by member when unsorted (rarest first), with the search (card, member and skill names), the
+`src/gacha/CardsPage.tsx`: in sections by rarity (`RARITY_ORDER`, rarest first) unless the user picks By member or No
+groups (the user, 2026-12-23; `?group=member|none`, rarity when absent). By member, a duo or trio card has a section of
+its own ("Kozue, Tsuzuri & Megumi", after the solo ones, #474). The sort orders each section; with none, members run in
+the game's order inside a rarity and rarity inside a member, then the series order. With the search (card, member and skill names), the
 member row, the rarity chips, and the game's own card-list filter popup look (`GamePopup`): rarity, style, mood, skill
 AP (1–7, 8+, `FilterListSkillAP`), limited type, how it was given out, pulled. Sorts after the game's
 `CardSortModel.SortType`: rarity, each stat, AP, plus the first gacha; a sorted list shows the value under each card.

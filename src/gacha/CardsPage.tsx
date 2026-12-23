@@ -19,8 +19,8 @@ import { loadLang, storeLang, STRINGS, type Lang } from "./strings";
  * The cards (cards.html, #156, docs/card-viewer.md): every card series the game had (public/data/cards.json; the two
  * 「？？？」 placeholders without art left out), with search (card, member and skill names), the game's card-list
  * filters (rarity, style, mood, skill AP, limited type: FilterList*) plus member, how it was given out and "pulled in
- * the gacha", and its sorts (CardSortModel.SortType: rarity, the four stats, AP; here also the first gacha). By member
- * when unsorted. card/<series>.html is a card's own page (CardPage), over the same list: prev / next step through it,
+ * the gacha", and its sorts (CardSortModel.SortType: rarity, the four stats, AP; here also the first gacha). Sections by
+ * rarity unless the user picks by member or none (`group`); the sort orders each. card/<series>.html is a card's own page (CardPage), over the same list: prev / next step through it,
  * and the list's state rides in the address too, so a shared link opens the same list and card.
  */
 
@@ -138,11 +138,10 @@ export default function CardsPage() {
       const i = RARITY_ORDER.indexOf(r);
       return i < 0 ? RARITY_ORDER.length : i;
     };
-    const membersOf = (c: CardEntry) => [...c.m].sort((a, b) => rank(a) - rank(b));
-    const memberKey = (c: CardEntry) => {
-      const m = membersOf(c);
-      return [m.length > 1 ? 1 : 0, ...m.map(rank)];
-    };
+    // each card's members in the game's order, and its place by them (solo first), worked out once, not per comparison
+    const membersOf = new Map(list.map(([, c]) => [c, [...c.m].sort((a, b) => rank(a) - rank(b))]));
+    const keys = new Map([...membersOf].map(([c, m]) => [c, [m.length > 1 ? 1 : 0, ...m.map(rank)]]));
+    const memberKey = (c: CardEntry) => keys.get(c)!;
     const cmp = (a: number[], b: number[]) => {
       const i = a.findIndex((x, j) => x !== b[j]);
       return i < 0 ? a.length - b.length : a[i] - (b[i] ?? -1);
@@ -158,13 +157,15 @@ export default function CardsPage() {
     const by = new Map<string, Section>();
     for (const e of list) {
       const c = e[1];
-      const m = f.group === "member" ? membersOf(c) : undefined;
+      const m = f.group === "member" ? membersOf.get(c) : undefined;
       const id = f.group === "rarity" ? c.r : m ? m.join() : "all";
       const g = by.get(id);
       if (g) g.list.push(e);
       else by.set(id, { id, m, r: f.group === "rarity" ? c.r : undefined, order: f.group === "rarity" ? [rarityRank(c.r)] : m ? memberKey(c) : [], list: [e] });
     }
-    const groups = [...by.values()].sort((a, b) => cmp(a.order, b.order));
+    // rarity sections follow the sort's direction when it's the rarity sort (within them it has nothing to order)
+    const flip = f.group === "rarity" && f.sort === "rarity" && f.asc ? -1 : 1;
+    const groups = [...by.values()].sort((a, b) => flip * cmp(a.order, b.order));
     for (const g of groups) g.list.sort(within);
     return { groups, order: groups.flatMap((g) => g.list.map(([k]) => k)) };
   }, [cards, f, save]);
@@ -185,8 +186,8 @@ export default function CardsPage() {
           onOpen={open}
           onMember={(m) => {
             listScroll.current = 0;
-            history.pushState(null, "", toUrl({ ...EMPTY, member: m }, null));
-            setF({ ...EMPTY, member: m });
+            history.pushState(null, "", toUrl({ ...EMPTY, member: m, group: f.group }, null));
+            setF({ ...EMPTY, member: m, group: f.group });
             setCard(null);
           }}
           gachaHref={(g) => `${import.meta.env.BASE_URL}gacha.html?g=${g}`}
