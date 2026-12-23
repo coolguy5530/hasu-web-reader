@@ -78,6 +78,18 @@ public class CampusRoomsTest
         CampusBootstrap.VirtualStick = Vector2.zero;
     }
 
+    /// <summary>Nothing left for the next test: the walk, its place, the cameras, the bundles.</summary>
+    [UnityTearDown]
+    public IEnumerator TearDown()
+    {
+        CampusBootstrap.VirtualStick = null;
+        foreach (var b in Object.FindObjectsOfType<CampusBootstrap>()) Object.Destroy(b.gameObject);
+        foreach (var c in Object.FindObjectsOfType<Camera>()) Object.Destroy(c.gameObject);
+        for (int i = 0; i < 5; i++) yield return null;
+        BundleStore.UnloadAll();
+        yield return Resources.UnloadUnusedAssets();
+    }
+
     [UnityTest, Timeout(3600000)]
     public IEnumerator Rooms()
     {

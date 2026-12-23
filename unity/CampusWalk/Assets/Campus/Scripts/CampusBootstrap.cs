@@ -393,6 +393,21 @@ namespace HasuCampus
             else Player.wantSpeed = 0;
         }
 
+        /// <summary>Everything it made goes with it: her, the members, the colliders, the menu, the place's scene.</summary>
+        void OnDestroy()
+        {
+            if (Player != null) Destroy(Player.gameObject);
+            foreach (var m in Members) if (m != null) Destroy(m.gameObject);
+            foreach (var c in new[] { campusCollider, roomCollider })
+                if (c != null)
+                {
+                    foreach (var mc in c.GetComponentsInChildren<MeshCollider>()) Destroy(mc.sharedMesh);
+                    Destroy(c);
+                }
+            Menu?.Destroy();
+            if (PlaceScene.IsValid() && PlaceScene.isLoaded) SceneManager.UnloadSceneAsync(PlaceScene);
+        }
+
         void Fail(string why)
         {
             state = State.Failed;

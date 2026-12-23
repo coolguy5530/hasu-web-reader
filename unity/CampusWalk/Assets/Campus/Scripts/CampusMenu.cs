@@ -154,6 +154,8 @@ namespace HasuCampus
 
         public void Hide() => panel.SetActive(false);
 
+        public void Destroy() => UnityEngine.Object.Destroy(root);
+
         /// <summary>The one-line hint at the bottom (null hides it).</summary>
         public void Hint(string text)
         {
