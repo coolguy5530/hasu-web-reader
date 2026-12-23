@@ -31,6 +31,11 @@ behind menus with nothing moving under them. No colour tokens: hex values copied
   video (the players' controls).
 - **Copy** is short and concrete ("Open … at 1:07:10", "Continue reading"); no em dashes in UI text.
 - **Touch targets** are at least 44 px; nothing runs off a 320 px screen.
+- **A mouse can't swipe** (the user, 2026-12-23). A row that scrolls sideways and can run past its edge on a desktop
+  gets paging arrows there (`EdgeArrows` in `src/components/EdgeArrows.tsx`, shown only for a mouse that hovers and
+  only on a side with more; `useCarouselPaging` where the arrows sit in a header), or it wraps or opens out as a
+  list on wide screens. A hidden scrollbar and a wheel that happens to scroll it don't count. The card page's "Kozue's
+  cards" row was the case that set this.
 
 ## Tokens (`tailwind.config.js`)
 

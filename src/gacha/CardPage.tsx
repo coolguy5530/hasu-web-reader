@@ -3,6 +3,8 @@ import { ArrowLeft, ChevronLeft, ChevronRight, Expand, Pause, Play, RotateCw, Sp
 import { assetUrl } from "../remoteAssets";
 import { GameRange } from "../components/GameRange";
 import { MemberBadge } from "../components/MemberBadge";
+import { EdgeArrows, useEdgeEnds } from "../components/EdgeArrows";
+import { scrollCarouselTo } from "../components/scrollCarousel";
 import { useEscape } from "./escape";
 import type { GachaIndex } from "./catalog";
 import { NAMES_EN } from "./listState";
@@ -58,7 +60,7 @@ export const PAGE_TEXT = {
     morePool: (n: number) => `ほか ${n} 件のガチャで排出`, gp: "GP PRIZE交換", gpCost: (n: number, from: string) => `GP PRIZE交換チケット ×${n}（${from}〜）`,
     tickets: "セレクトチケット", moreTickets: (n: number) => `ほか ${n} 件`, noSource: "入手方法はデータにありません",
     pulled: (d: string) => `入手日時 ${d}`, notPulled: "まだガチャで引いていません",
-    memberCards: (n: string) => `${n}のカード`, all: "すべて見る", loading: "読み込み中…", failed: "読み込めませんでした", retry: "再読み込み",
+    memberCards: (n: string) => `${n}のカード`, all: "すべて見る", morePrev: "左へスクロール", moreNext: "右へスクロール", loading: "読み込み中…", failed: "読み込めませんでした", retry: "再読み込み",
     voiceCredit: (
       <>
         ボイスの文字起こし:{" "}
@@ -88,7 +90,7 @@ export const PAGE_TEXT = {
     morePool: (n: number) => `in ${n} more gachas`, gp: "GP PRIZE exchange", gpCost: (n: number, from: string) => `${n} GP PRIZE tickets (from ${from})`,
     tickets: "Select tickets", moreTickets: (n: number) => `${n} more`, noSource: "How it was given out isn't in the data",
     pulled: (d: string) => `Obtained ${d}`, notPulled: "Not pulled in the gacha yet",
-    memberCards: (n: string) => `${n}'s cards`, all: "See all", loading: "Loading…", failed: "Couldn't load this card", retry: "Try again",
+    memberCards: (n: string) => `${n}'s cards`, all: "See all", morePrev: "Scroll left", moreNext: "Scroll right", loading: "Loading…", failed: "Couldn't load this card", retry: "Try again",
     voiceCredit: (
       <>
         Japanese voice transcripts from{" "}
@@ -401,7 +403,7 @@ export function CardPage({ series, cards, index, lang, save, list, onBack, onOpe
 
           {memberCards.length > 1 && (
             <Section title={p.memberCards(memberName(card.m[0]))} action={<button type="button" onClick={() => onMember(card.m[0])} className={`font-jp text-xs text-action ${FOCUS}`}>{p.all}</button>}>
-              <MemberStrip list={memberCards} current={series} cards={cards} lang={lang} onOpen={onOpen} />
+              <MemberStrip list={memberCards} current={series} cards={cards} lang={lang} onOpen={onOpen} labels={[p.morePrev, p.moreNext]} />
             </Section>
           )}
 
@@ -786,31 +788,37 @@ function Tickets({ label, more, tickets, lang }: { label: string; more: (n: numb
   );
 }
 
-function MemberStrip({ list, current, cards, lang, onOpen }: { list: number[]; current: number; cards: CardsFile; lang: Lang; onOpen: (s: number) => void }) {
-  const ref = useRef<HTMLUListElement>(null);
+/** The member's other cards in a sideways row (a swipe), with paging arrows for a mouse, which can't (EdgeArrows). */
+function MemberStrip({ list, current, cards, lang, onOpen, labels }: { list: number[]; current: number; cards: CardsFile; lang: Lang; onOpen: (s: number) => void; labels: [string, string] }) {
+  const [row, setRow] = useState<HTMLUListElement | null>(null);
+  const paging = useEdgeEnds(row);
   useEffect(() => {
-    const el = ref.current?.querySelector<HTMLElement>("[aria-current=true]");
-    if (el && ref.current) ref.current.scrollLeft = el.offsetLeft - ref.current.clientWidth / 2 + el.clientWidth / 2;
-  }, [current]);
+    const el = row?.querySelector<HTMLElement>("[aria-current=true]");
+    if (el && row) scrollCarouselTo(row, el, "center", false);
+  }, [row, current]);
   return (
-    <ul ref={ref} className="flex gap-2 overflow-x-auto pb-1 [scrollbar-width:none]">
-      {list.map((s) => {
-        const c = cards.cards[s];
-        const label = cardTitle(c, lang);
-        return (
-          <li key={s} className="w-[84px] shrink-0">
-            <button type="button" onClick={() => onOpen(s)} aria-current={s === current} title={`${c.r} ${label}`} className={`block w-full text-left ${FOCUS}`}>
-              <span className={`relative block overflow-hidden rounded-md ring-2 ${s === current ? "ring-action" : "ring-transparent"}`} style={{ aspectRatio: "512 / 704" }}>
-                <img src={assetUrl(listThumb(s, c))} alt="" loading="lazy" className="absolute inset-0 h-full w-full object-cover" />
-                <img src={assetUrl(frameOf(c))} alt="" loading="lazy" className="absolute inset-0 h-full w-full" />
-                <CardCorner sk={c.sk} mood={c.mo} ap={c.ap} />
-              </span>
-              <span className="mt-1 block truncate font-jp text-[11px] text-fg/85">{label}</span>
-            </button>
-          </li>
-        );
-      })}
-    </ul>
+    <div className="relative">
+      {/* the arrows sit on the cards' middle (84 px wide at 512:704 is 115 high), not the names under them */}
+      <EdgeArrows ends={paging.ends} page={paging.page} labels={labels} className="top-[58px] -translate-y-1/2" />
+      <ul ref={setRow} className="flex gap-2 overflow-x-auto pb-1 [scrollbar-width:none]">
+        {list.map((s) => {
+          const c = cards.cards[s];
+          const label = cardTitle(c, lang);
+          return (
+            <li key={s} className="w-[84px] shrink-0">
+              <button type="button" onClick={() => onOpen(s)} aria-current={s === current} title={`${c.r} ${label}`} className={`block w-full text-left ${FOCUS}`}>
+                <span className={`relative block overflow-hidden rounded-md ring-2 ${s === current ? "ring-action" : "ring-transparent"}`} style={{ aspectRatio: "512 / 704" }}>
+                  <img src={assetUrl(listThumb(s, c))} alt="" loading="lazy" className="absolute inset-0 h-full w-full object-cover" />
+                  <img src={assetUrl(frameOf(c))} alt="" loading="lazy" className="absolute inset-0 h-full w-full" />
+                  <CardCorner sk={c.sk} mood={c.mo} ap={c.ap} />
+                </span>
+                <span className="mt-1 block truncate font-jp text-[11px] text-fg/85">{label}</span>
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+    </div>
   );
 }
 
