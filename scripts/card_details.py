@@ -26,9 +26,15 @@ MASTER = DATA / ".inspect-tmp" / "gam0454" / "dl" / "masterdata-decoded"
 DUMP = DATA / "data-inspect" / "client-dump-5.1.0" / "dump.cs"
 RES_CATALOG = DATA / "data-inspect" / "mega-metadata" / "ios" / "R2606002" / "manifest.sqlite"
 OUT = ROOT / "public" / "data" / "cards"
-# English skill text (kachagain's card list; scripts/import_kachagain_skills.py), credited on the page
+# English skill text (kachagain + linkura-master-translation + curated EOS fills), English titles, and JP voice transcripts
 GACHA_VOICE = ROOT / "public" / "assets" / "gacha" / "voice"
 SKILLS_EN = ROOT / "data_cache" / "kachagain_skills_en.json"
+LINKURA_EN = ROOT / "data_cache" / "linkura_skills_en.json"
+EXTRA_EN = ROOT / "data_cache" / "card_skills_en_extra.json"
+TITLES_EN = ROOT / "data_cache" / "card_titles_en.json"
+VOICES_JA = ROOT / "data_cache" / "card_voices_ja.json"
+JP_NUM_RE = re.compile(r"\$([^$]*)\$")
+HAS_JP_RE = re.compile(r"[\u3040-\u30ff\u4e00-\u9fff]")
 
 # The voice cues in a card's bank (vo_card_<series>.acb), in the order the page lists them. stylevoices names the
 # three a live plays (ライブ開始, スキル発動, スペシャルアピール発動); the rest are named by where the game plays them:
@@ -122,11 +128,18 @@ class CardDetails:
         # card file would quietly lose its voices or English, so a checkout without them stops here
         voices_json = ROOT / "public" / "assets" / "gacha" / "card-voice" / "voices.json"
         for need, how in ((voices_json, "scripts/export_card_voices.py, or the bucket's gacha/card-voice/voices.json"),
-                          (SKILLS_EN, "scripts/import_kachagain_skills.py")):
+                          (SKILLS_EN, "scripts/import_kachagain_skills.py"),
+                          (LINKURA_EN, "scripts/import_linkura_skills.py"),
+                          (EXTRA_EN, "data_cache/card_skills_en_extra.json"),
+                          (TITLES_EN, "scripts/import_card_titles.py")):
             if not need.exists():
                 raise SystemExit(f"{need.relative_to(ROOT)} is missing (from {how}); the card files need it")
         self.voices = json.loads(voices_json.read_text(encoding="utf-8"))
         self.skills_en = json.loads(SKILLS_EN.read_text(encoding="utf-8"))
+        self.linkura_en = json.loads(LINKURA_EN.read_text(encoding="utf-8"))
+        self.extra_en = json.loads(EXTRA_EN.read_text(encoding="utf-8"))
+        self.titles_en = json.loads(TITLES_EN.read_text(encoding="utf-8"))["titles"]
+        self.voices_ja = json.loads(VOICES_JA.read_text(encoding="utf-8"))["cards"] if VOICES_JA.exists() else {}
 
         # GP prize exchange (gpprizeexchanges: a card, ProductItemType 2, for MaterialItemNum GP coins from StartTime)
         self.gp: dict[int, list[dict]] = defaultdict(list)
@@ -135,12 +148,15 @@ class CardDetails:
                 self.gp[int(r["ProductItemId"]) // 10].append({"cost": int(r["MaterialItemNum"]), "from": r["StartTime"][:10]})
         # select tickets (selectticketseries + selectticketexchangerate: the cards a ticket could be exchanged for)
         tickets = {r["Id"]: r for r in table("SelectTicketSeries")}
+        tk_en = {**self.linkura_en.get("tickets", {}), **self.extra_en.get("tickets", {})}
         self.tickets: dict[int, list[dict]] = defaultdict(list)
         for r in table("SelectTicketExchangeRate"):
             if r["ExchangeItemType"] != "2":
                 continue
             t = tickets[r["SelectTicketSeriesId"]]
             entry = {"name": t["ExchangeTicketName"], "from": t["StartTime"][:10]}
+            if en_t := tk_en.get(t["ExchangeTicketName"]):
+                entry["en"] = en_t
             # tickets that never expired end in 2035 or 2038 (placeholders, as GachaSeriesRecord's 2035)
             if int(t["EndTime"][:4]) < 2035:
                 entry["to"] = t["EndTime"][:10]
@@ -182,19 +198,51 @@ class CardDetails:
         skills.setdefault(key, {"n": rows[0]["CenterAttributeName"], "t": [rows[0]["Description"]]})
         return key
 
-    def _english(self, series: int, stages: list[dict], skills: dict[str, dict]) -> dict:
-        """kachagain's name and skills for the card: each skill matched to the card's skill of that slot and icon (the
-        special appeal's series changes with training, so one entry can fit several), kept where template() finds it
-        describes the game's 5.1.0 text."""
-        raw = self.skills_en.get(str(series))
-        if not raw:
-            return {}
+    def _english(self, series: int, jp_name: str, stages: list[dict], skills: dict[str, dict]) -> dict:
+        """English card title and skill text for both game modes.
+
+        Priority for each skill:
+        1. kachagain (credited 'k'): matched by slot and icon where template() verifies it matches 5.1.0 numbers.
+        2. linkura-master-translation (credited 'l'): template-matched across all levels of SIS, RG, Center, CenterAttr.
+        3. card_skills_en_extra.json (credited 'e'): curated fills for the final EOS cards.
+        """
         out: dict[str, dict] = {}
-        for slot, icon, name, text in raw["skills"]:
-            for sid in {st["sis"][slot] for st in stages if st["sis"][slot]}:
-                if skills[sid].get("i") == icon and (tpl := template(text, skills[sid]["t"])):
-                    out[sid] = {"n": name, "t": tpl}
-        return {"en": {"name": raw["name"], "skills": dict(sorted(out.items()))}}
+        sources: set[str] = set()
+
+        raw = self.skills_en.get(str(series))
+        if raw:
+            for slot, icon, name, text in raw["skills"]:
+                for sid in {st["sis"][slot] for st in stages if st["sis"][slot]}:
+                    if skills[sid].get("i") == icon and (tpl := template(text, skills[sid]["t"])):
+                        out[sid] = {"n": name, "t": tpl}
+                        sources.add("k")
+
+        l_names = self.linkura_en["names"]
+        l_tpls = self.linkura_en["templates"]
+        e_names = self.extra_en["names"]
+        e_tpls = self.extra_en["templates"]
+
+        for sid, sk in skills.items():
+            if sid in out:
+                continue
+            jp_n = sk["n"]
+            norm_t = JP_NUM_RE.sub("{#}", sk["t"][0])
+            en_n = l_names.get(jp_n) or e_names.get(jp_n) or (jp_n if not HAS_JP_RE.search(jp_n) else None)
+            en_t = l_tpls.get(norm_t)
+            if en_t is not None:
+                sources.add("l")
+            else:
+                en_t = e_tpls.get(norm_t)
+                if en_t is not None:
+                    sources.add("e")
+            if en_n and en_t is not None:
+                out[sid] = {"n": en_n, "t": en_t}
+
+        en_name = self.titles_en.get(jp_name) or (raw["name"] if raw else jp_name)
+        en_block: dict = {"name": en_name, "skills": dict(sorted(out.items()))}
+        if sources:
+            en_block["src"] = sorted(sources)
+        return {"en": en_block}
 
     def write(self, series: int, entry: dict) -> dict:
         rows = self.datas[series]
@@ -230,16 +278,19 @@ class CardDetails:
                 voices.append([cue, self.style_voices.get(f"vo_card_{series}_{cue}")] + ([1] if in_gacha else []))
         movies = [m["Name"] for m in sorted(self.style_movies.get(series, []), key=lambda m: int(m["MovieType"]))]
         gacha_dates = sorted(d for g in entry.get("pool", []) + entry.get("fb", []) if (d := self.banner_dates.get(g)))
+        en_data = self._english(series, entry["name"], stages, skills)
+        vtext = self.voices_ja.get(str(series))
         out = {
             "style": int(rows[0]["Style"]), "mood": int(rows[0]["Mood"]),
             "stages": stages, "skills": skills,
             **({"voices": voices, "voiceLen": self.voices[str(series)]} if voices else {}),
+            **({"voiceText": vtext} if vtext else {}),
             **({"training": 1} if series in self.training_movie else {}),
             **({"movies": movies} if movies else {}),
             **({"gp": self.gp[series]} if series in self.gp else {}),
             **({"tickets": self.tickets[series]} if series in self.tickets else {}),
             **({"firstGacha": gacha_dates[0][:10]} if gacha_dates else {}),
-            **self._english(series, stages, skills),
+            **en_data,
         }
         OUT.mkdir(parents=True, exist_ok=True)
         (OUT / f"{series}.json").write_text(json.dumps(out, ensure_ascii=False, separators=(",", ":")) + "\n", encoding="utf-8")
@@ -247,15 +298,21 @@ class CardDetails:
         last = stages[-1]
         sis_skill = skills.get(last["sis"][1] or "")
         rg_skill = skills.get(last["rg"][1] or "")
+        en_name = en_data.get("en", {}).get("name")
+        sn_jp = sorted({skills[k]["n"] for st in stages for k in st["sis"] + st["rg"] if k})
+        sn_en = sorted({en_data["en"]["skills"][k]["n"] for st in stages for k in st["sis"] + st["rg"]
+                        if k and k in en_data.get("en", {}).get("skills", {})} - set(sn_jp))
         # the list's filters and sorts, as the game's card list has them (FilterListStyle / Mood / SkillAP,
         # CardSortModel.SortType): style, mood, the stats at the top of the last stage, the skill's AP; and the skill's
         # icon, which CardView's top-left corner shows under that AP
         return {
+            **({"en": en_name} if en_name and en_name != entry["name"] else {}),
             "st": out["style"], "mo": out["mood"], "x": last["s1"],
             **({"sk": sis_skill["i"]} if sis_skill else {}),
             **({"ap": sis_skill["ap"] if isinstance(sis_skill["ap"], int) else sis_skill["ap"][-1]} if sis_skill and "ap" in sis_skill else {}),
             **({"rap": rg_skill["ap"] if isinstance(rg_skill["ap"], int) else rg_skill["ap"][-1]} if rg_skill and "ap" in rg_skill else {}),
-            "sn": sorted({skills[k]["n"] for st in stages for k in st["sis"] + st["rg"] if k}),
+            "sn": sn_jp,
+            **({"sne": sn_en} if sn_en else {}),
             **({"d": out["firstGacha"]} if "firstGacha" in out else {}),
             **({"gp": 1} if series in self.gp else {}),
             **({"tk": 1} if series in self.tickets else {}),

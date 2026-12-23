@@ -5,7 +5,7 @@ import { MemberBadge } from "../components/MemberBadge";
 import { useEscape } from "./escape";
 import { NAMES_EN } from "./listState";
 import { CardCorner } from "./CardCorner";
-import { frameOf, fullArt, getMovie, homeFor, loadCards, RARITY_TEXT, listThumb, type CardEntry, type CardsFile } from "./cards";
+import { cardTitle, frameOf, fullArt, getMovie, homeFor, loadCards, RARITY_TEXT, listThumb, type CardEntry, type CardsFile } from "./cards";
 import type { GachaSave } from "./state";
 import type { Lang } from "./strings";
 import { gachaSound } from "./sound";
@@ -139,7 +139,7 @@ function Caption({ card, cards, lang }: { card: CardEntry; cards: CardsFile; lan
           <MemberBadge key={m} characterId={m} size={18} decorative />
         ))}
       </span>
-      <span className="min-w-0 truncate font-jp text-sm font-semibold text-white">{card.name}</span>
+      <span className="min-w-0 truncate font-jp text-sm font-semibold text-white">{cardTitle(card, lang)}</span>
       <span className="ml-auto shrink-0 font-jp text-[11px] text-white/60">
         {card.m.map((m) => (lang === "en" ? NAMES_EN[m] : (cards.members[m] ?? "").replace(/\s+/g, ""))).join("・")}
       </span>
@@ -223,7 +223,8 @@ export function CardViewer({ series, lang, save, titles, onClose, gachaHref, nav
   const after = view.kind !== "get" && view.after;
   const home = card ? homeFor(card, after) : null;
   const artId = card ? (after ? card.art[card.art.length - 1] : card.art[0]) : 0;
-  const base = card ? { series, vertical: isVertical(card), name: card.name, art: artId } : null;
+  const title = card ? cardTitle(card, lang) : "";
+  const base = card ? { series, vertical: isVertical(card), name: title, art: artId } : null;
   const wanted: Layer | null = !base
     ? null
     : view.kind === "get"
@@ -245,7 +246,7 @@ export function CardViewer({ series, lang, save, titles, onClose, gachaHref, nav
         tabIndex={-1}
         role="dialog"
         aria-modal="true"
-        aria-label={card.name}
+        aria-label={title}
         onClick={(e) => e.stopPropagation()}
         className="flex max-h-full w-full max-w-5xl flex-col overflow-hidden rounded-xl bg-[#0b0e14] text-fg shadow-2xl outline-none ring-1 ring-white/10 md:flex-row"
       >
@@ -301,7 +302,8 @@ export function CardViewer({ series, lang, save, titles, onClose, gachaHref, nav
             </div>
             <div className="min-w-0">
               <div className={`text-sm font-bold ${RARITY_TEXT[card.r] ?? "text-white/80"}`}>{card.r}</div>
-              <h2 className="font-jp text-base font-bold leading-snug">{card.name}</h2>
+              <h2 className="font-jp text-base font-bold leading-snug">{title}</h2>
+              {lang === "en" && card.en && card.en !== card.name && <div className="font-jp text-xs text-white/55">{card.name}</div>}
               <div className="mt-1 flex flex-wrap items-center gap-1.5 font-jp text-xs text-white/70">
                 {card.m.map((m) => (
                   <span key={m} className="flex items-center gap-1">

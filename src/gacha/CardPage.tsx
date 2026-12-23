@@ -7,7 +7,7 @@ import { useEscape } from "./escape";
 import type { GachaIndex } from "./catalog";
 import { NAMES_EN } from "./listState";
 import { CardCorner } from "./CardCorner";
-import { frameOf, fullArt, getMovie, homeFor, homeMovie, RARITY_ORDER, RARITY_TEXT, thumb, listThumb, type CardEntry, type CardsFile } from "./cards";
+import { cardTitle, frameOf, fullArt, getMovie, homeFor, homeMovie, RARITY_ORDER, RARITY_TEXT, thumb, listThumb, type CardEntry, type CardsFile } from "./cards";
 import { isVertical, Segmented } from "./CardViewer";
 import { gachaSound } from "./sound";
 import { obtainedAt } from "./cardList";
@@ -59,7 +59,18 @@ export const PAGE_TEXT = {
     tickets: "セレクトチケット", moreTickets: (n: number) => `ほか ${n} 件`, noSource: "入手方法はデータにありません",
     pulled: (d: string) => `入手日時 ${d}`, notPulled: "まだガチャで引いていません",
     memberCards: (n: string) => `${n}のカード`, all: "すべて見る", loading: "読み込み中…", failed: "読み込めませんでした", retry: "再読み込み",
-    credit: null as ReactNode,
+    voiceCredit: (
+      <>
+        ボイスの文字起こし:{" "}
+        <a href="https://irodori-drop.com/others/lovelive/hasunosora/linklikecard-portal/" target="_blank" rel="noreferrer" className="text-action underline underline-offset-2">
+          いろどり
+        </a>
+        {"・"}
+        <a href="https://wikiwiki.jp/llll_wiki/" target="_blank" rel="noreferrer" className="text-action underline underline-offset-2">
+          Link! Like! Love Live! Wiki*
+        </a>
+      </>
+    ) as ReactNode,
   },
   en: {
     back: "Cards", prev: "Previous card", next: "Next card", zoom: "Full screen", close: "Close", rotate: "Rotate",
@@ -78,13 +89,17 @@ export const PAGE_TEXT = {
     tickets: "Select tickets", moreTickets: (n: number) => `${n} more`, noSource: "How it was given out isn't in the data",
     pulled: (d: string) => `Obtained ${d}`, notPulled: "Not pulled in the gacha yet",
     memberCards: (n: string) => `${n}'s cards`, all: "See all", loading: "Loading…", failed: "Couldn't load this card", retry: "Try again",
-    credit: (
+    voiceCredit: (
       <>
-        English skill text from{" "}
-        <a href="https://kachagain.com/linklike/cards.php" target="_blank" rel="noreferrer" className="text-action underline underline-offset-2">
-          kachagain
+        Japanese voice transcripts from{" "}
+        <a href="https://irodori-drop.com/others/lovelive/hasunosora/linklikecard-portal/" target="_blank" rel="noreferrer" className="text-action underline underline-offset-2">
+          Irodori
         </a>
-        , with the game's numbers.
+        {" and "}
+        <a href="https://wikiwiki.jp/llll_wiki/" target="_blank" rel="noreferrer" className="text-action underline underline-offset-2">
+          Link! Like! Love Live! Wiki*
+        </a>
+        .
       </>
     ) as ReactNode,
   },
@@ -198,7 +213,8 @@ export function CardPage({ series, cards, index, lang, save, list, onBack, onOpe
   const titles = new Map(index?.banners.map((b) => [b.id, b]) ?? []);
   const fb = card.fb ?? [];
   const pool = (card.pool ?? []).filter((g) => !fb.includes(g));
-  const name = lang === "en" && detail?.en?.name && detail.en.name !== card.name ? detail.en.name : null;
+  const title = lang === "en" ? (detail?.en?.name ?? card.en ?? card.name) : card.name;
+  const subTitle = lang === "en" && title !== card.name ? card.name : null;
 
   return (
     <div className="min-h-dvh bg-ink pb-[env(safe-area-inset-bottom)] text-fg" lang={lang}>
@@ -207,7 +223,7 @@ export function CardPage({ series, cards, index, lang, save, list, onBack, onOpe
           <button type="button" onClick={onBack} aria-label={p.back} title={p.back} className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-muted hover:bg-surface hover:text-fg ${FOCUS}`}>
             <ArrowLeft size={18} />
           </button>
-          <div className="min-w-0 flex-1 truncate font-jp text-sm font-medium">{card.name}</div>
+          <div className="min-w-0 flex-1 truncate font-jp text-sm font-medium">{title}</div>
           {pos >= 0 && <span className="hidden shrink-0 px-1 text-xs tabular-nums text-muted xs:block">{pos + 1} / {list.length}</span>}
           <NavButton to={prev} label={p.prev} onOpen={onOpen}><ChevronLeft size={18} /></NavButton>
           <NavButton to={next} label={p.next} onOpen={onOpen}><ChevronRight size={18} /></NavButton>
@@ -265,8 +281,8 @@ export function CardPage({ series, cards, index, lang, save, list, onBack, onOpe
         {/* what it is */}
         <div className="px-3.5 lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:px-0 lg:pb-10">
           <div className={`font-sans text-sm font-medium ${RARITY_TEXT[card.r] ?? "text-white/80"}`}>{card.r}</div>
-          <h1 className="font-jp text-[22px] font-medium leading-snug">{card.name}</h1>
-          {name && <div className="text-sm text-muted">{name}</div>}
+          <h1 className="font-jp text-[22px] font-medium leading-snug">{title}</h1>
+          {subTitle && <div className="font-jp text-sm text-muted">{subTitle}</div>}
           <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1">
             {card.m.map((m) => (
               <button key={m} type="button" onClick={() => onMember(m)} className={`flex min-h-8 items-center gap-1.5 rounded-md font-jp text-sm text-fg/90 hover:text-action ${FOCUS}`}>
@@ -355,7 +371,7 @@ export function CardPage({ series, cards, index, lang, save, list, onBack, onOpe
                     return <SkillRow key={i} kind={kind} skill={s} skey={k} level={sLv} detail={detail!} lang={lang} none={p.none} />;
                   })}
                 </ul>
-                {lang === "en" && mode === "sis" && detail?.en && <p className="mt-2 text-[11px] text-muted">{p.credit}</p>}
+                {lang === "en" && detail?.en && <SkillCredit mode={mode} src={detail.en.src} />}
               </Section>
             </>
           )}
@@ -385,7 +401,7 @@ export function CardPage({ series, cards, index, lang, save, list, onBack, onOpe
 
           {memberCards.length > 1 && (
             <Section title={p.memberCards(memberName(card.m[0]))} action={<button type="button" onClick={() => onMember(card.m[0])} className={`font-jp text-xs text-action ${FOCUS}`}>{p.all}</button>}>
-              <MemberStrip list={memberCards} current={series} cards={cards} onOpen={onOpen} />
+              <MemberStrip list={memberCards} current={series} cards={cards} lang={lang} onOpen={onOpen} />
             </Section>
           )}
 
@@ -396,7 +412,7 @@ export function CardPage({ series, cards, index, lang, save, list, onBack, onOpe
                   <img src={assetUrl(thumb(s))} alt="" className="w-10 shrink-0 rounded" style={{ aspectRatio: "512 / 704" }} />
                   <span className="min-w-0">
                     <span className="block text-[11px] text-muted">{i ? p.next : p.prev}</span>
-                    <span className="block truncate">{cards.cards[s]?.name}</span>
+                    <span className="block truncate">{cards.cards[s] ? cardTitle(cards.cards[s], lang) : ""}</span>
                   </span>
                 </button>
               ) : (
@@ -406,7 +422,7 @@ export function CardPage({ series, cards, index, lang, save, list, onBack, onOpe
           </div>
         </div>
       </div>
-      {zoom && <Zoom src={assetUrl(fullArt(artId))} alt={card.name} close={p.close} rotateLabel={p.rotate} upright={isVertical(card)} onClose={() => setZoom(false)} />}
+      {zoom && <Zoom src={assetUrl(fullArt(artId))} alt={title} close={p.close} rotateLabel={p.rotate} upright={isVertical(card)} onClose={() => setZoom(false)} />}
     </div>
   );
 }
@@ -618,6 +634,30 @@ function SkillRow({ kind, skill, skey, level, detail, lang, none }: { kind: stri
   );
 }
 
+function SkillCredit({ mode, src }: { mode: "sis" | "rg"; src?: string[] }) {
+  const hasKach = mode === "sis" && (src ? src.includes("k") : true);
+  const hasLinkura = src ? src.includes("l") : false;
+  if (!hasKach && !hasLinkura) return null;
+  const link = "text-action underline underline-offset-2";
+  return (
+    <p className="mt-2 text-[11px] text-muted">
+      English skill text from{" "}
+      {hasKach && (
+        <a href="https://kachagain.com/linklike/cards.php" target="_blank" rel="noreferrer" className={link}>
+          kachagain
+        </a>
+      )}
+      {hasKach && hasLinkura && " and "}
+      {hasLinkura && (
+        <a href="https://github.com/idol-bbq-utils/linkura-master-translation" target="_blank" rel="noreferrer" className={link}>
+          linkura-master-translation
+        </a>
+      )}
+      , with the game's numbers.
+    </p>
+  );
+}
+
 function Voices({ series, detail, p }: { series: number; detail: CardDetail; p: (typeof PAGE_TEXT)["ja"] | (typeof PAGE_TEXT)["en"] }) {
   const [playing, setPlaying] = useState<string | null>(null);
   const audio = useRef<HTMLAudioElement | null>(null);
@@ -640,25 +680,38 @@ function Voices({ series, detail, p }: { series: number; detail: CardDetail; p: 
     audio.current = a;
     setPlaying(v[0]);
   };
+  const hasText = !!detail.voiceText && Object.keys(detail.voiceText).length > 0;
   return (
     <Section title={p.voices}>
-      <ul className="grid grid-cols-1 gap-1.5 xs:grid-cols-2">
+      <ul className={hasText ? "space-y-2" : "grid grid-cols-1 gap-1.5 xs:grid-cols-2"}>
         {detail.voices!.map((v) => {
           const on = playing === v[0];
           const len = detail.voiceLen?.[v[0]];
+          const text = detail.voiceText?.[v[0]];
           return (
-            <li key={v[0]}>
-              <button type="button" onClick={() => toggle(v)} aria-pressed={on} className={`flex h-11 w-full items-center gap-2 rounded-md bg-surface px-2.5 text-left font-jp text-xs ${on ? "ring-1 ring-action" : "hover:bg-[#182131]"} ${FOCUS}`}>
+            <li key={v[0]} className={text ? `rounded-lg bg-surface transition ${on ? "ring-1 ring-action" : ""}` : undefined}>
+              <button
+                type="button"
+                onClick={() => toggle(v)}
+                aria-pressed={on}
+                className={`flex h-11 w-full items-center gap-2.5 px-2.5 text-left font-jp text-xs ${text ? "rounded-t-lg hover:bg-[#182131]" : `rounded-md bg-surface ${on ? "ring-1 ring-action" : "hover:bg-[#182131]"}`} ${FOCUS}`}
+              >
                 <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-action-gradient text-white" aria-hidden>
                   {on ? <Pause size={11} className="fill-white" /> : <Play size={11} className="ml-px fill-white" />}
                 </span>
-                <span className="min-w-0 flex-1 truncate">{p.voiceName(v[0], v[1])}</span>
+                <span className="min-w-0 flex-1 truncate font-medium">{p.voiceName(v[0], v[1])}</span>
                 {len !== undefined && <span className="shrink-0 font-sans text-[11px] tabular-nums text-muted">{len < 60 ? `${len.toFixed(1)}s` : `${Math.floor(len / 60)}:${String(Math.round(len % 60)).padStart(2, "0")}`}</span>}
               </button>
+              {text && (
+                <p className="whitespace-pre-line border-t border-line/60 px-3 py-2 font-jp text-[13px] leading-relaxed text-fg/85">
+                  {text}
+                </p>
+              )}
             </li>
           );
         })}
       </ul>
+      {hasText && <p className="mt-2 font-jp text-[11px] text-muted">{p.voiceCredit}</p>}
     </Section>
   );
 }
@@ -717,7 +770,7 @@ function Tickets({ label, more, tickets, lang }: { label: string; more: (n: numb
       <ul className="space-y-1 font-jp text-xs text-fg/90">
         {shown.map((t) => (
           <li key={t.name + t.from}>
-            {t.name.replace(/\u00a0/g, " ")}{" "}
+            {(lang === "en" && t.en ? t.en : t.name).replace(/\u00a0/g, " ")}{" "}
             <span className="whitespace-nowrap font-sans text-[11px] text-muted">
               {fmtDate(t.from, lang)} –{t.to ? ` ${fmtDate(t.to, lang)}` : ""}
             </span>
@@ -733,7 +786,7 @@ function Tickets({ label, more, tickets, lang }: { label: string; more: (n: numb
   );
 }
 
-function MemberStrip({ list, current, cards, onOpen }: { list: number[]; current: number; cards: CardsFile; onOpen: (s: number) => void }) {
+function MemberStrip({ list, current, cards, lang, onOpen }: { list: number[]; current: number; cards: CardsFile; lang: Lang; onOpen: (s: number) => void }) {
   const ref = useRef<HTMLUListElement>(null);
   useEffect(() => {
     const el = ref.current?.querySelector<HTMLElement>("[aria-current=true]");
@@ -743,15 +796,16 @@ function MemberStrip({ list, current, cards, onOpen }: { list: number[]; current
     <ul ref={ref} className="flex gap-2 overflow-x-auto pb-1 [scrollbar-width:none]">
       {list.map((s) => {
         const c = cards.cards[s];
+        const label = cardTitle(c, lang);
         return (
           <li key={s} className="w-[84px] shrink-0">
-            <button type="button" onClick={() => onOpen(s)} aria-current={s === current} title={`${c.r} ${c.name}`} className={`block w-full text-left ${FOCUS}`}>
+            <button type="button" onClick={() => onOpen(s)} aria-current={s === current} title={`${c.r} ${label}`} className={`block w-full text-left ${FOCUS}`}>
               <span className={`relative block overflow-hidden rounded-md ring-2 ${s === current ? "ring-action" : "ring-transparent"}`} style={{ aspectRatio: "512 / 704" }}>
                 <img src={assetUrl(listThumb(s, c))} alt="" loading="lazy" className="absolute inset-0 h-full w-full object-cover" />
                 <img src={assetUrl(frameOf(c))} alt="" loading="lazy" className="absolute inset-0 h-full w-full" />
                 <CardCorner sk={c.sk} mood={c.mo} ap={c.ap} />
               </span>
-              <span className="mt-1 block truncate font-jp text-[11px] text-fg/85">{c.name}</span>
+              <span className="mt-1 block truncate font-jp text-[11px] text-fg/85">{label}</span>
             </button>
           </li>
         );
