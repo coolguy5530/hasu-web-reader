@@ -149,7 +149,8 @@ export function blinkAt(seed: number, t: number): number {
   const hash = (n: number) => {
     let x = (Math.imul(n ^ (seed * 0x9e3779b1), 0x85ebca6b) ^ (n >>> 13)) >>> 0;
     x = Math.imul(x ^ (x >>> 16), 0xc2b2ae35) >>> 0;
-    return (x ^ (x >>> 16)) / 4294967296;
+    // (>>> 0: JS's ^ gives a signed int32, which put half the blinks before their own slot, where none was looked for: #427)
+    return ((x ^ (x >>> 16)) >>> 0) / 4294967296;
   };
   const SLOT = 4; // seconds; one blink somewhere in each slot
   const i = Math.floor(t / SLOT);
