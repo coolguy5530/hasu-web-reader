@@ -39,6 +39,7 @@ import collections
 import io
 import json
 import os
+import plistlib
 import math
 import struct
 import sys
@@ -132,11 +133,14 @@ UNITY_DEFAULT_RESOURCES = Path(os.environ.get("UNITY_DEFAULT_RESOURCES",
 
 
 def load_env(files: list[Path]):
-    """UnityPy over the bundles and Unity's built-in resources, so references into those resolve."""
-    extra = [UNITY_DEFAULT_RESOURCES] if UNITY_DEFAULT_RESOURCES.exists() else []
-    if not extra:
-        print(f"  warning: {UNITY_DEFAULT_RESOURCES} not found: built-in meshes (Cube, Plane) are left out")
-    return UnityPy.load(*map(str, [*files, *extra]))
+    """UnityPy over the bundles and Unity's built-in resources, so references into those resolve. Without a 2022.3 copy
+    the export stops: one without the built-in meshes would overwrite good ones in the bucket (CLAUDE.md, "Workflow")."""
+    plist = UNITY_DEFAULT_RESOURCES.parent.parent / "Info.plist"
+    version = plistlib.loads(plist.read_bytes()).get("CFBundleVersion", "") if plist.exists() else ""
+    if not UNITY_DEFAULT_RESOURCES.exists() or not version.startswith("2022.3"):
+        raise SystemExit(f"Unity 2022.3's built-in resources not found at {UNITY_DEFAULT_RESOURCES} (version {version or '?'}): "
+                         "set UNITY_DEFAULT_RESOURCES to a 2022.3 editor's Contents/Resources/unity default resources")
+    return UnityPy.load(*map(str, [*files, UNITY_DEFAULT_RESOURCES]))
 
 
 def closure(bundles: Path, names: list[str]) -> list[Path]:

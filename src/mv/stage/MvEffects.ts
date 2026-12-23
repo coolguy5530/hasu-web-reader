@@ -2107,6 +2107,9 @@ export async function loadMvEffects(base: string, signal?: AbortSignal): Promise
       }
     }
     for (const m of inst.materials) {
+      // (a monitor the stage adopted draws its own material: it follows this one's on / off)
+      const drawn = Array.isArray(m.mesh.material) ? null : m.mesh.material;
+      if (drawn && drawn !== m.state.material) drawn.visible = m.state.material.visible;
       const u = m.state.material.uniforms;
       (u.tint.value as THREE.Vector4).fromArray(m.state.color);
       (u.texST.value as THREE.Vector4).fromArray(m.state.st);

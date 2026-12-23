@@ -475,9 +475,10 @@ float planarNoise(vec2 uv) { return texture2D(planarNoiseTex, vec2(uv.x, planarN
  * of camera distance up the screen (1 / dFdy, over _DistortionDistance). The reflection at the screen position pushed
  * by (noise × 2 − 1) × _DistortionPower × _ReflectionMode × .1 (across, and up with the polar uv; .01 down far off) is
  * mixed in by _Smoothness, then × saturate(n·_LightDir × .5 + _Brightness + .5) where _ReflectionMode is on.
- * The program reads y = 1.5 − ½·y_ndc·_ProjectionParams.x, and Unity sets that −1 for a flipped projection, which the
- * game's camera target is on Metal and Vulkan: 1.5 + ½·y_ndc, the floor's own screen position one texture up (read
- * here at y − 1; and at 1 − x: the mirrored camera's picture is turned, planarReflection.ts). Its .01 then goes down the
+ * The program reads y = 1.5 − ½·y_ndc·_ProjectionParams.x: with x = 1 that lies wholly past the clamped target's top edge
+ * (its top row everywhere), so the program only works with Unity's flipped projection, x = −1 (the game's camera target
+ * on Metal and Vulkan): 1.5 + ½·y_ndc, the floor's own screen position one texture up (read here at y − 1; and at
+ * 1 − x: the mirrored camera's picture is turned, planarReflection.ts). Its .01 then goes down the
  * screen, into the floor: read up instead (as with x = 1), the floor's far edge took the empty target past the mirror's
  * stencil, a dark line at Henceforth's [0484] horizon that its official video doesn't have (2026-12-22).
  */
@@ -1379,6 +1380,7 @@ export async function loadMvEnvironment(base: string, signal?: AbortSignal): Pro
   };
   const shaded = new Set<THREE.Material>();
   const adopted: THREE.MeshBasicMaterial[] = [];
+  let disposed = false;
   await Promise.all(
     (data.monitors ?? []).map(async (mon) => {
       const state = states.get(String(mon.node));
@@ -1527,15 +1529,21 @@ export async function loadMvEnvironment(base: string, signal?: AbortSignal): Pro
       return monitors.some((m) => m.modes.has(1));
     },
     async adoptMonitors(list, from) {
+      // (one texture per file for every instance's copy; the mesh keeps the effect's draw order: slot queue + sorting order)
+      const sheets = new Map<string, Promise<THREE.Texture | null>>();
       await Promise.all(
         list.map(async (x) => {
+          const spec = x.def.textures?._MainTex;
+          if (spec?.uri && !sheets.has(spec.uri)) sheets.set(spec.uri, loadStageTexture({ ...spec, uri: spec.uri }, 0, from).catch(() => null));
+          const map = spec?.uri ? await sheets.get(spec.uri)! : null;
+          if (disposed) return;
           const m = stageMaterial(x.def, false, null, false);
           adopted.push(m);
-          const spec = x.def.textures?._MainTex;
-          if (spec?.uri) m.map = await loadStageTexture({ ...spec, uri: spec.uri }, 0, from).catch(() => null);
+          m.map = map;
+          const was = Array.isArray(x.mesh.material) && x.slot !== null ? x.mesh.material[x.slot] : (x.mesh.material as THREE.Material);
+          m.visible = was.visible;
           if (Array.isArray(x.mesh.material) && x.slot !== null) x.mesh.material[x.slot] = m;
           else x.mesh.material = m;
-          x.mesh.renderOrder = x.def.renderQueue ?? x.mesh.renderOrder;
           await addMonitor([{ mat: m, def: x.def, state: baseState(x.def) }], x.mesh, [x.mesh], x.imageType, x.controls, [], from);
         }),
       );
@@ -1833,6 +1841,7 @@ export async function loadMvEnvironment(base: string, signal?: AbortSignal): Pro
       return { ambient: [v[0], v[1], v[2]], intensity: v[3] * stageLight.sekaiAll.value, outline, rim };
     },
     dispose() {
+      disposed = true;
       root.removeFromParent();
       root.traverse((o) => (o as THREE.Mesh).geometry?.dispose());
       for (const m of [...materials.values(), ...colored.values(), ...adopted]) m.dispose();

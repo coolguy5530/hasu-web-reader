@@ -159,7 +159,7 @@ class EffectsExporter(MvStageExporter):
                     if mb.m_Script.read().m_ClassName == "LiveMonitor":
                         self.by_go[mb.m_GameObject.m_PathID]["LiveMonitor"] = o
                 except Exception:
-                    pass
+                    self.stats["MonoBehaviours not readable (a LiveMonitor among them would be missed)"] += 1
 
     def material(self, mat_reader) -> int:
         i = super().material(mat_reader)
@@ -194,10 +194,17 @@ class EffectsExporter(MvStageExporter):
         """A SpriteRenderer (simple draw mode) as a quad of its sprite's rect / pixels per unit round its pivot, with a
         material of its own: Unity's Sprites/Default (texture × the renderer's colour, rgb × alpha under One /
         OneMinusSrcAlpha, no culling, no depth write) and the renderer's sorting order. Only supernova [0457] has any
-        (2026-12-22): the dark sky card 0.1 m before its sub camera, sorting order −1, under the fireworks."""
+        (2026-12-22): the dark sky card 0.1 m before its sub camera, sorting order −1, under the fireworks. Drawn when
+        off in the prefab too (LiveEffectBehaviour.PlayParticle turns every Renderer on, as the particles'); a sprite on
+        another material is left out and counted."""
         tt = sr_o.read_typetree()
-        sp_r = try_deref(sr_o.read().m_Sprite)
-        if sp_r is None or not tt.get("m_Enabled", 1):
+        sr = sr_o.read()
+        sp_r = try_deref(sr.m_Sprite)
+        if sp_r is None:
+            return None
+        mats = [m.read() for m in (try_deref(x) for x in sr.m_Materials) if m is not None]
+        if not mats or mats[0].m_Name != "Sprites-Default":
+            self.stats["sprites on a material other than Sprites-Default (not exported)"] += 1
             return None
         sp = sp_r.read()
         tex_r = try_deref(sp.m_RD.texture)
