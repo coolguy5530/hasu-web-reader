@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type MutableRefObject, type ReactNode, type RefObject } from "react";
+import { useEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode, type RefObject } from "react";
 import { ChevronLeft, ChevronRight, Pause, Play } from "lucide-react";
 import { assetUrl } from "../remoteAssets";
 import { CAST_NAMES_EN, MEMBER_COLORS, MEMBER_NAMES_EN } from "../live/memberColors";
@@ -180,53 +180,100 @@ export function MemberRow({ ids }: { ids: number[] }) {
   );
 }
 
-/** Whether the clip's moment is in this song (the ribbon and the setlist light the same one). */
-const isCurrent = (clip: HomeClip, s: HomeClip["setlist"][number]) => clip.t >= s.start && clip.t < s.end;
+/** A live's song: each runs to the next timeline's start (home_clips.json's and home_lives.json's setlists). */
+export type SetlistSong = HomeClip["setlist"][number];
 
-/** The live's songs along its length, the one playing lit and the clip's moment marked. */
-function SetlistRibbon({ clip }: { clip: HomeClip }) {
-  if (!clip.setlist.length || !(clip.duration > 0)) return null;
-  const at = (t: number) => `${(Math.min(Math.max(t, 0), clip.duration) / clip.duration) * 100}%`;
+/**
+ * What the stage and the phone's setlist sheet know about a Fes×LIVE concert, with a clip or without: Home.tsx joins
+ * live_index.json (name, start, thumbnail, who's in it, venue) and home_lives.json (setlist, length, story place).
+ */
+export interface StageLive {
+  /** the viewer's live id (live.html?live=) */
+  id: string;
+  name: string;
+  liveStart: string | null;
+  /** the archive's thumbnail, under /assets/ (none for the 2023 concerts) */
+  thumbnail?: string;
+  /** who's in it (live_index.json `characters`) */
+  members: number[];
+  venue?: string;
+  duration: number;
+  setlist: SetlistSong[];
+  /** the story part it follows (story_lives.json), for "After 103期 Episode 7, Part 2" */
+  after?: { slug: string; label: string };
+}
+
+const BASE = import.meta.env.BASE_URL;
+
+/** Whether a moment (live seconds) is in this song: the ribbon and the setlist light the same one. */
+const inSong = (t: number | undefined, s: SetlistSong) => t !== undefined && t >= s.start && t < s.end;
+
+/** The live's songs along its length, the one playing lit and the moment marked (a clip's; none for a live without). */
+function SetlistRibbon({ setlist, duration, t }: { setlist: SetlistSong[]; duration: number; t?: number }) {
+  if (!setlist.length || !(duration > 0)) return null;
+  const at = (x: number) => `${(Math.min(Math.max(x, 0), duration) / duration) * 100}%`;
   return (
     <div className="relative mt-3 h-1.5 w-full bg-line" aria-hidden>
-      {clip.setlist.map((s) => {
-        const current = isCurrent(clip, s);
-        return (
-          <span
-            key={`${s.start}`}
-            className={`absolute inset-y-0 ${current ? "bg-action-gradient" : "bg-muted/40"}`}
-            style={{ left: at(s.start), width: `calc(${at(s.end)} - ${at(s.start)})` }}
-          />
-        );
-      })}
-      <span className="absolute -bottom-1 -top-1 w-0.5 bg-fg" style={{ left: at(clip.t) }} />
+      {setlist.map((s) => (
+        <span
+          key={`${s.start}`}
+          className={`absolute inset-y-0 ${inSong(t, s) ? "bg-action-gradient" : "bg-muted/40"}`}
+          style={{ left: at(s.start), width: `calc(${at(s.end)} - ${at(s.start)})` }}
+        />
+      ))}
+      {t !== undefined && <span className="absolute -bottom-1 -top-1 w-0.5 bg-fg" style={{ left: at(t) }} />}
     </div>
   );
 }
 
-/**
- * The live's songs as the game's own jackets (the ribbon's songs, in pictures), the clip's song outlined, each opening
- * the viewer at its start: the list beside points the stage at a live, and this shows what's in it (docs/ui.md, "The
- * whole width"). `cols`: the longest setlist among the clips, so the row keeps its size from live to live.
- */
-function SetlistJackets({ clip, cols }: { clip: HomeClip; cols: number }) {
+/** Where the concert was and where it falls in the story: "金沢城公園特設ステージ · After 103期 Episode 7, Part 2". */
+export function LiveContext({ venue, after }: { venue?: string; after?: StageLive["after"] }) {
+  if (!venue && !after) return null;
   return (
-    <section aria-label={`Setlist of ${clip.name}`} className="mt-4">
-      {/* no count: the songs with a title only (build_home_clips.py), where the concerts' "8 songs" counts every song
-          timeline (竜胆祭 has one without a title). The section's name says it for a screen reader */}
+    <p className="mt-1 flex flex-wrap items-baseline gap-x-1.5 text-xs text-muted">
+      {venue && <span className="font-jp">{venue}</span>}
+      {venue && after && <span aria-hidden>·</span>}
+      {after && (
+        // the reader at the part the live comes after (its 44 px tap height out of the line's)
+        <a href={`${BASE}?story=${after.slug}`} className="-my-2.5 py-2.5 underline decoration-line underline-offset-2 hover:text-fg hover:decoration-fg">
+          After {after.label}
+        </a>
+      )}
+    </p>
+  );
+}
+
+/**
+ * The live's songs as the game's own jackets (the ribbon's songs, in pictures), the song of the moment `t` outlined, each
+ * opening the viewer at its start (docs/ui.md, "The whole width"). `cols`: the longest setlist it may show, so the row
+ * keeps its size from live to live.
+ */
+export function SetlistJackets({ live, name, duration, setlist, t, cols, className = "" }: {
+  live: string;
+  name: string;
+  duration: number;
+  setlist: SetlistSong[];
+  t?: number;
+  cols: number;
+  className?: string;
+}) {
+  return (
+    <section aria-label={`Setlist of ${name}`} className={className}>
+      {/* no count: the songs with a title only (build_home_clips.py, build_home_lives.py), where the concerts' "8 songs"
+          counts every song timeline (竜胆祭 has one without a title). The section's name says it for a screen reader */}
       <p aria-hidden className="text-sm font-medium">
         Setlist
       </p>
       <ol className="mt-2 grid gap-2" style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}>
-        {clip.setlist.map((s, i) => {
-          const current = isCurrent(clip, s);
+        {setlist.map((s, i) => {
+          const current = inSong(t, s);
           const title = s.en !== s.ja ? `${s.ja} (${s.en})` : s.ja;
           return (
             // keyed by its start: a live can play a song twice (105期 竜胆祭 opens with Dream Believers in two timelines)
             <li key={s.start} className="min-w-0">
               <a
-                href={liveLink(clip.live, s.start)}
-                aria-label={`${String(i + 1).padStart(2, "0")} ${title}, ${fmtClock(s.start, clip.duration)}`}
+                href={liveLink(live, s.start)}
+                aria-label={`${String(i + 1).padStart(2, "0")} ${title}, ${fmtClock(s.start, duration)}`}
                 aria-current={current ? "true" : undefined}
                 className="group block focus-visible:outline-none"
               >
@@ -246,7 +293,7 @@ function SetlistJackets({ clip, cols }: { clip: HomeClip; cols: number }) {
                     // a song the game's song table doesn't have (no jacket): its title on the tile
                     <span className="flex h-full items-center justify-center p-1.5 text-center font-jp text-xs leading-tight">{s.ja}</span>
                   )}
-                  {/* its place in the show, as the game's setlists number them */}
+                  {/* its place in the show */}
                   <span
                     className={`absolute left-1 top-1 rounded px-1 text-[10px] font-medium tabular-nums leading-4 text-white ${current ? "bg-action-gradient" : "bg-black/60"}`}
                   >
@@ -254,7 +301,7 @@ function SetlistJackets({ clip, cols }: { clip: HomeClip; cols: number }) {
                   </span>
                 </span>
                 <span className="mt-1 block truncate text-xs group-hover:underline group-hover:underline-offset-2">{s.en}</span>
-                <span className="block text-[11px] tabular-nums text-muted">{fmtClock(s.start, clip.duration)}</span>
+                <span className="block text-[11px] tabular-nums text-muted">{fmtClock(s.start, duration)}</span>
               </a>
             </li>
           );
@@ -266,27 +313,40 @@ function SetlistJackets({ clip, cols }: { clip: HomeClip; cols: number }) {
 
 /**
  * The montage at the top of the page: one Fes×LIVE moment after another, each linking to the viewer at that second.
- * `preview` (a live the list is pointing at) holds the stage on that live's clip, looping. From 1536 px, where the stage
- * has a column of its own, the live's setlist and the moments as a row of posters follow it.
+ * `preview` (a concert the list is pointing at) holds the stage on that live: its clip, looping, or for a concert
+ * without one (12 of the 20) its archive picture with its setlist. With `extras` (Home.tsx: from 1280 px, where the
+ * stage has a column of its own) the live's setlist and the moments as a row of posters follow it. `onLive` says which
+ * concert is on stage, for the list to mark.
  */
-export function ClipStage({ clips, preview, fallback, extras = false }: {
+export function ClipStage({ clips, lives, preview, fallback, extras = false, onLive }: {
   clips: HomeClip[];
+  /** every concert by its viewer id: venue, story place, and the stage's picture and setlist for one without a clip */
+  lives: Record<string, StageLive>;
   preview: string | null;
   fallback: ReactNode;
-  /** the setlist and the moments under the stage (Home.tsx: the three-column layout) */
   extras?: boolean;
+  onLive?: (id: string | null) => void;
 }) {
   const [index, setIndex] = useState(0);
   // the pointer or keyboard focus in the setlist or the moments: the clip holds (loops), so what's under them doesn't
   // change to another live as they're aimed at, nor a focused link go away
   const [pointerIn, setPointerIn] = useState(false);
   const [focusIn, setFocusIn] = useState(false);
-  // the setlist's columns: the longest among the clips, so its row keeps its size (and the moments their place)
-  const setlistCols = Math.max(0, ...clips.map((c) => c.setlist.length));
+  // the setlist's columns: the longest it may show, so its row keeps its size (and the moments their place)
+  const setlistCols = useMemo(
+    () => Math.max(0, ...clips.map((c) => c.setlist.length), ...Object.values(lives).map((l) => l.setlist.length)),
+    [clips, lives],
+  );
   // the counter is announced for the user's own moves, not each time the montage moves on by itself
   const [announce, setAnnounce] = useState(false);
   const held = preview ? clips.find((c) => c.live === preview) : undefined;
+  // a concert without a clip, pointed at: its picture and setlist
+  const still = preview && !held ? lives[preview] : undefined;
   const clip = held ?? clips[index % Math.max(1, clips.length)];
+  const shown = still?.id ?? clip?.live ?? null;
+  const report = useRef(onLive);
+  report.current = onLive;
+  useEffect(() => report.current?.(shown), [shown]);
   const step = (d: number, byUser = true) => {
     setAnnounce(byUser);
     setIndex((i) => (i + d + clips.length) % clips.length);
@@ -296,38 +356,57 @@ export function ClipStage({ clips, preview, fallback, extras = false }: {
   useEffect(() => {
     if (next) new Image().src = clipPoster(next);
   }, [next?.id]); // eslint-disable-line react-hooks/exhaustive-deps
-  if (!clip) return <>{fallback}</>;
-  const time = fmtClock(clip.t, clip.duration);
+  if (!clip && !still) return <>{fallback}</>;
+  const info = shown ? lives[shown] : undefined;
+  // what the caption, the ribbon and the setlist show: the clip's moment, or the pointed-at concert as a whole
+  const live = still
+    ? { id: still.id, name: still.name, liveStart: still.liveStart, members: still.members, duration: still.duration, setlist: still.setlist, t: undefined }
+    : { id: clip!.live, name: clip!.name, liveStart: clip!.liveStart, members: clip!.members, duration: clip!.duration, setlist: clip!.setlist, t: clip!.t };
   return (
     <section
       aria-roledescription="carousel"
       aria-label="Moments from the Fes×LIVE concerts"
       onKeyDown={(e) => {
+        if (held || still) return;
         if (e.key === "ArrowLeft") step(-1);
         else if (e.key === "ArrowRight") step(1);
         else return;
         e.preventDefault();
       }}
     >
-      <ClipVideo media={clipMedia(clip)} loop={!!held || clips.length < 2 || pointerIn || focusIn} onEnded={() => step(1, false)} className="aspect-video w-full md:rounded-lg" frame>
-        <a href={clipLink(clip)} className="absolute inset-0 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-action">
-          <span className="sr-only">
-            Open {clip.name} at {time}
-          </span>
-        </a>
-      </ClipVideo>
+      {still ? (
+        // no clip: the archive's picture (the 2023 concerts have none: their name holds the frame)
+        <div data-frame className="relative aspect-video w-full overflow-hidden bg-surface light:bg-line md:rounded-lg">
+          {still.thumbnail ? (
+            <img src={assetUrl(`/assets/${still.thumbnail}`)} alt="" className="absolute inset-0 h-full w-full object-cover" />
+          ) : (
+            <span className="absolute inset-0 flex items-center justify-center p-6 text-center font-jp text-lg text-muted">{still.name}</span>
+          )}
+          <a href={liveLink(still.id)} className="absolute inset-0 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-action">
+            <span className="sr-only">Open {still.name}</span>
+          </a>
+        </div>
+      ) : (
+        <ClipVideo media={clipMedia(clip!)} loop={!!held || clips.length < 2 || pointerIn || focusIn} onEnded={() => step(1, false)} className="aspect-video w-full md:rounded-lg" frame>
+          <a href={clipLink(clip!)} className="absolute inset-0 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-action">
+            <span className="sr-only">
+              Open {clip!.name} at {fmtClock(clip!.t, clip!.duration)}
+            </span>
+          </a>
+        </ClipVideo>
+      )}
       <div className="px-5 pt-3 md:px-0">
         <div className="flex items-start gap-3">
-          <a href={clipLink(clip)} className="min-w-0 flex-1 hover:underline hover:decoration-muted hover:underline-offset-4">
-            {clip.song && (
+          <a href={still ? liveLink(still.id) : clipLink(clip!)} className="min-w-0 flex-1 hover:underline hover:decoration-muted hover:underline-offset-4">
+            {!still && clip!.song && (
               <span className="block truncate font-jp text-base font-medium text-fg">
-                {clip.song.ja}
-                {clip.song.en !== clip.song.ja && <span className="ml-2 font-sans text-sm font-normal text-muted">{clip.song.en}</span>}
+                {clip!.song.ja}
+                {clip!.song.en !== clip!.song.ja && <span className="ml-2 font-sans text-sm font-normal text-muted">{clip!.song.en}</span>}
               </span>
             )}
-            <span className="block truncate font-jp text-sm text-muted">{clip.name}</span>
+            <span className={`block truncate font-jp ${still ? "text-base font-medium text-fg" : "text-sm text-muted"}`}>{live.name}</span>
           </a>
-          {!held && clips.length > 1 && (
+          {!held && !still && clips.length > 1 && (
             <div className="-mr-2 -mt-2 flex shrink-0 items-center text-muted">
               <button type="button" onClick={() => step(-1)} aria-label="Previous moment" className="flex h-11 w-11 items-center justify-center rounded-md hover:text-fg">
                 <ChevronLeft size={20} />
@@ -342,10 +421,11 @@ export function ClipStage({ clips, preview, fallback, extras = false }: {
           )}
         </div>
         <div className="mt-1.5 flex items-center gap-3 text-xs text-muted">
-          <span className="tabular-nums">{jstDate(clip.liveStart)}</span>
-          <MemberRow ids={clip.members} />
+          <span className="tabular-nums">{jstDate(live.liveStart)}</span>
+          <MemberRow ids={live.members} />
         </div>
-        <SetlistRibbon clip={clip} />
+        <LiveContext venue={info?.venue} after={info?.after} />
+        <SetlistRibbon setlist={live.setlist} duration={live.duration} t={live.t} />
         {extras && (
           <div
             onPointerEnter={() => setPointerIn(true)}
@@ -353,11 +433,13 @@ export function ClipStage({ clips, preview, fallback, extras = false }: {
             onFocus={() => setFocusIn(true)}
             onBlur={(e) => !e.currentTarget.contains(e.relatedTarget as Node | null) && setFocusIn(false)}
           >
-            {clip.setlist.length > 0 && <SetlistJackets clip={clip} cols={setlistCols} />}
+            {live.setlist.length > 0 && (
+              <SetlistJackets live={live.id} name={live.name} duration={live.duration} setlist={live.setlist} t={live.t} cols={setlistCols} className="mt-4" />
+            )}
             {clips.length > 1 && (
               <ol aria-label="Moments" className="mt-4 grid grid-cols-8 gap-2">
                 {clips.map((c, i) => {
-                  const on = c.id === clip.id;
+                  const on = !still && c.id === clip!.id;
                   return (
                     <li key={c.id}>
                       <button

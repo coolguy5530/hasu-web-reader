@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { ChevronRight, ExternalLink, Moon, Sun } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ChevronRight, ExternalLink, ListMusic, Moon, Sun } from "lucide-react";
 import { assetUrl } from "./remoteAssets";
 import { isMidPart, lastRead, useReaderLibrary, type PartProgress } from "./readerLibrary";
 import type { StoryIndex, StoryIndexPart, StoryIndexSeries } from "./types/storyIndex";
 import type { LiveIndexEntry } from "./live/LiveBrowser";
-import { ClipStage, FeaturedStream, clipPoster, type HomeClip } from "./home/clips";
+import { ClipStage, FeaturedStream, clipPoster, type HomeClip, type SetlistSong, type StageLive } from "./home/clips";
+import { SetlistSheet } from "./home/setlistSheet";
 import { WeekStrip } from "./calendar/WeekStrip";
 import type { GachaCalendar } from "./calendar/model";
 import { ThisWeek, anniversaryLabel, featuredStream, fromTheStart, jstToday, type HomeCalendar } from "./home/calendar";
@@ -27,7 +28,7 @@ import { useHomeTheme } from "./home/theme";
  * birthdays (src/home/calendar.tsx), and the concerts. Story: the part left mid-way and the chapters. 3D Viewer: a demo of
  * the character viewer that opens the scene it shows (src/home/viewerDemo.tsx), and the members (src/home/members.tsx). The gacha and the card view are pages of their own, linked beside the tabs. Project SEKAI: its
  * MVs (src/home/sekai.tsx). Numbers come from
- * public/data (story_index.json, live_index.json, home_clips.json, home_calendar.json, home_viewer_demo.json), so they follow the exports.
+ * public/data (story_index.json, live_index.json, home_clips.json, home_lives.json, home_calendar.json, home_viewer_demo.json), so they follow the exports.
  * docs/ui.md has the reasons for the layout. The sun / moon (in the header on a wide screen, by the title on a phone) turns
  * the page light, in the game's own light colours (src/home/theme.ts; docs/ui.md "Light mode").
  */
@@ -104,6 +105,10 @@ export default function Home() {
   }, [tab, storyData]);
   const liveData = useData<{ lives: LiveIndexEntry[] }>("live_index.json", tab === "lives");
   const clipData = useData<{ clips: HomeClip[] }>("home_clips.json", tab === "lives");
+  // every concert's setlist, length and story place, for the stage and the phone's sheet (scripts/build_home_lives.py)
+  const homeLives = loaded(
+    useData<{ lives: Record<string, { duration: number; setlist: SetlistSong[]; after?: StageLive["after"] }> }>("home_lives.json", tab === "lives"),
+  );
   const cal = loaded(useData<HomeCalendar>("home_calendar.json", tab === "lives"));
   // the banners for This week's mini calendar (the beta only while the calendar is)
   const gachaData = useData<GachaCalendar>("gacha_calendar.json", __BETA__ && tab === "lives");
@@ -114,9 +119,10 @@ export default function Home() {
   const clips = useMemo(() => loaded(clipData)?.clips ?? [], [clipData]);
   // tabs in the header (wide) or in the bar at the foot (phone)
   const wide = useWide();
-  // the Lives tab's three columns (2xl)
-  const threeCols = useWide("(min-width: 1536px)");
-  // where the montage's column sticks in three columns: under the header, or, when it's taller than the window (the
+  // the Lives tab's montage beside the concerts, held in view with its setlist and moments under it (from 1280 px: two
+  // columns, three from 1536)
+  const split = useWide("(min-width: 1280px)");
+  // where the montage's column sticks then: under the header, or, when it's taller than the window (the
   // setlist and the moments under it, a short window), higher, so more of its foot shows, but never so high that the
   // header covers the montage (a 1536 x 864 laptop's window is about 730 px: there the moments' row stays below the fold)
   const [stageTop, setStageTop] = useState(HEADER_PX + 32);
@@ -152,12 +158,17 @@ export default function Home() {
   const [curtain, setCurtain] = useState(intro);
   // the live the Fes×LIVE list points at (fine pointers: hover or focus), which the stage then shows
   const [preview, setPreview] = useState<string | null>(null);
-  // the pointer leaving the concerts ends the preview after a moment, time to cross to the stage (its setlist, in three
-  // columns) and keep it; leaving the stage ends it
+  // the concert on stage (the montage's, or the one pointed at), which the list marks
+  const [onStage, setOnStage] = useState<string | null>(null);
+  // the concert whose setlist sheet is open (phones)
+  const [sheet, setSheet] = useState<string | null>(null);
+  const closeSheet = useCallback(() => setSheet(null), []);
+  // the pointer leaving the concerts ends the preview after a moment, time to cross to the stage (its setlist, beside
+  // the list) and keep it; leaving the stage ends it
   const leaveTimer = useRef(0);
   const endPreviewSoon = () => {
     window.clearTimeout(leaveTimer.current);
-    leaveTimer.current = window.setTimeout(() => setPreview(null), threeCols ? 400 : 0);
+    leaveTimer.current = window.setTimeout(() => setPreview(null), split ? 400 : 0);
   };
   useEffect(() => () => window.clearTimeout(leaveTimer.current), []);
   // the entrance's wallpaper, and the montage's frame it settles into
@@ -165,7 +176,7 @@ export default function Home() {
   const stageRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const el = stageRef.current;
-    if (!threeCols || !el) return;
+    if (!split || !el) return;
     const fit = () => setStageTop(Math.max(HEADER_PX + 8, Math.min(HEADER_PX + 32, window.innerHeight - el.offsetHeight - 24)));
     fit();
     const ro = new ResizeObserver(fit);
@@ -175,7 +186,7 @@ export default function Home() {
       ro.disconnect();
       window.removeEventListener("resize", fit);
     };
-  }, [threeCols, tab]);
+  }, [split, tab]);
   useEffect(() => {
     if (!intro) return;
     try {
@@ -250,6 +261,24 @@ export default function Home() {
   const featured = useMemo(() => featuredStream(lives?.filter((l) => l.liveType === 2) ?? [], today), [lives, today]);
   const featuredClip = featured ? clips.find((c) => c.live === featured.viewer!.id && c.quote?.length) : undefined;
   const posterOf = (id: string) => stageClips.find((c) => c.live === id);
+  const stageLives = useMemo(() => {
+    const out: Record<string, StageLive> = {};
+    for (const l of concerts) {
+      const h = homeLives?.lives[l.viewer!.id];
+      out[l.viewer!.id] = {
+        id: l.viewer!.id,
+        name: l.name,
+        liveStart: l.liveStart ?? null,
+        thumbnail: l.thumbnail ?? undefined,
+        members: l.characters ?? [],
+        venue: l.venue ?? undefined,
+        duration: h?.duration ?? 0,
+        setlist: h?.setlist ?? [],
+        after: h?.after,
+      };
+    }
+    return out;
+  }, [concerts, homeLives]);
   const gachaCal = loaded(gachaData);
   const stripData = useMemo(() => (gachaCal && lives ? { cal: gachaCal, lives, home: cal } : null), [gachaCal, lives, cal]);
   // about the open tab's own lists only
@@ -269,11 +298,11 @@ export default function Home() {
     </button>
   );
 
-  // the Lives tab's sidebar: the featured With×MEETS, this week. On a phone after the montage; wide,
-  // beside the concerts; in three columns at the right, so it comes after the concerts in the page too (focus and
-  // reading order follow the columns)
+  // the Lives tab's sidebar: the featured With×MEETS, this week. On a phone after the montage; wide, beside the
+  // concerts; from 1280 px, where the montage sits beside the concerts, a band of two columns under both, and from 1536 px
+  // the third column: after the concerts in the page too, so focus and reading order follow the columns
   const sidebar = (
-    <aside className="space-y-10 md:col-start-2 md:row-span-2 md:row-start-1 2xl:col-start-3 2xl:row-span-1">
+    <aside className="space-y-10 md:col-start-2 md:row-span-2 md:row-start-1 xl:col-span-2 xl:col-start-1 xl:row-span-1 xl:row-start-2 xl:grid xl:grid-cols-2 xl:items-start xl:gap-x-10 xl:space-y-0 2xl:col-span-1 2xl:col-start-3 2xl:row-start-1 2xl:block 2xl:space-y-10">
       {featured && (
         <section className={rise(2).className} style={rise(2).style}>
           <h2 className="mb-3 text-lg font-medium">With×MEETS</h2>
@@ -384,22 +413,24 @@ export default function Home() {
           className="pt-6 md:pt-8"
         >
           {tab === "lives" && (
-            // a phone: one column. Wide: the montage over the concerts, the rest beside them (the concerts in two columns
-            // from 1280 px). From 1536 px three columns: the montage held in view at the left while the concerts it shows
-            // scroll by, the rest at the right (the clips are 960 px wide: over the whole width they'd blur)
-            <div className="grid grid-cols-[minmax(0,1fr)] gap-10 px-5 md:grid-cols-[minmax(0,1fr)_minmax(0,320px)] md:gap-x-12 md:px-0 xl:grid-cols-[minmax(0,1fr)_minmax(0,360px)] 2xl:grid-cols-[minmax(0,5fr)_minmax(340px,3fr)_minmax(320px,2.4fr)] 2xl:gap-x-10">
+            // a phone: one column. Wide: the montage over the concerts, the rest beside them. From 1280 px the montage beside
+            // the concerts, held in view while the concerts it shows scroll by, the rest in a band under them; from 1536 px
+            // that band is a third column (the clips are 960 px wide: over the whole width they'd blur)
+            <div className="grid grid-cols-[minmax(0,1fr)] gap-10 px-5 md:grid-cols-[minmax(0,1fr)_minmax(0,320px)] md:gap-x-12 md:px-0 xl:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)] xl:gap-x-10 2xl:grid-cols-[minmax(0,5fr)_minmax(340px,3fr)_minmax(320px,2.4fr)]">
               {/* not risen in the entrance: the wallpaper settles into it */}
               <div
                 ref={stageRef}
-                className="-mx-5 md:col-start-1 md:row-start-1 md:mx-0 2xl:sticky 2xl:self-start"
+                className="-mx-5 md:col-start-1 md:row-start-1 md:mx-0 xl:sticky xl:self-start"
                 style={{ top: stageTop }}
                 onPointerEnter={() => window.clearTimeout(leaveTimer.current)}
                 onPointerLeave={() => preview && setPreview(null)}
               >
                 <ClipStage
                   clips={stageClips}
+                  lives={stageLives}
                   preview={preview}
-                  extras={threeCols}
+                  extras={split}
+                  onLive={setOnStage}
                   fallback={
                     // no clips (home_clips.json missing, or still coming): the game's home wallpaper holds the place
                     <div data-frame className="relative aspect-video w-full overflow-hidden md:rounded-lg">
@@ -409,11 +440,11 @@ export default function Home() {
                 />
               </div>
 
-              {!threeCols && sidebar}
+              {!split && sidebar}
 
               {/* mounted from the start, so its rise keeps the page's timing when live_index.json arrives late; the list
                   only once the concerts are in */}
-              <section className={`md:col-start-1 md:row-start-2 2xl:col-start-2 2xl:row-start-1 ${rise(4).className}`} style={rise(4).style} onPointerLeave={endPreviewSoon}>
+              <section className={`md:col-start-1 md:row-start-2 xl:col-start-2 xl:row-start-1 ${rise(4).className}`} style={rise(4).style} onPointerLeave={endPreviewSoon}>
                 {/* the way into the archive list, there even when live_index.json doesn't load (the game's
                     スクールアイドルコネクト button is in MENU only: the user, 2026-12-22) */}
                 <div className="flex items-baseline justify-between gap-3">
@@ -429,15 +460,17 @@ export default function Home() {
                 {concerts.length > 0 && (
                   <>
                     <p className="mt-0.5 text-sm text-muted">{`${concerts.length} concerts and ${streams.length} streams in 3D, from their motion recordings`}</p>
-                    <ol className="mt-3 grid xl:grid-cols-2 xl:gap-x-8 2xl:grid-cols-1">
+                    <ol className="mt-3 border-t border-line">
                       {concerts.map((l) => {
                         const clip = posterOf(l.viewer!.id);
-                        // the stage shows what the list points at: a live's clip, or the montage again over a live without one.
+                        // the stage shows what the list points at: a live's clip, or its picture and setlist for one without.
                         // Fine pointers by hovering, the keyboard by focus (a tap's focus on a phone opens the live anyway)
-                        const id = clip ? l.viewer!.id : null;
+                        const id = l.viewer!.id;
+                        // marked where the list and the stage are seen together (not a phone's, where the montage is far above
+                        // and the mark would move down the list by itself)
+                        const on = id === onStage;
                         return (
-                          // a rule over each column's first, not one across the gap
-                          <li key={l.archiveId ?? l.name} className="border-b border-line first:border-t xl:[&:nth-child(2)]:border-t 2xl:[&:nth-child(2)]:border-t-0">
+                          <li key={l.archiveId ?? l.name} className="flex items-center border-b border-line">
                             <a
                               href={liveLink(l.viewer!.id)}
                               onPointerEnter={() => {
@@ -447,21 +480,25 @@ export default function Home() {
                               }}
                               onFocus={(e) => e.currentTarget.matches(":focus-visible") && setPreview(id)}
                               onBlur={() => setPreview(null)}
-                              className="group flex items-center gap-3 py-2.5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-action"
+                              aria-current={on ? "true" : undefined}
+                              className="group flex min-w-0 flex-1 items-center gap-3 py-2.5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-action"
                             >
                               {clip || l.thumbnail ? (
                                 <img
                                   src={clip ? clipPoster(clip) : assetUrl(`/assets/${l.thumbnail}`)}
                                   alt=""
                                   loading="lazy"
-                                  className="aspect-video w-24 shrink-0 rounded-md bg-surface light:bg-line object-cover md:w-28"
+                                  className={`aspect-video w-24 shrink-0 rounded-md bg-surface light:bg-line object-cover outline-offset-2 md:w-28 ${on ? "md:outline md:outline-2 md:outline-action" : ""}`}
                                 />
                               ) : (
                                 // the archive has no thumbnail for it (the 2023 lives)
-                                <span className="aspect-video w-24 shrink-0 rounded-md bg-surface light:bg-line md:w-28" />
+                                <span className={`aspect-video w-24 shrink-0 rounded-md bg-surface light:bg-line outline-offset-2 md:w-28 ${on ? "md:outline md:outline-2 md:outline-action" : ""}`} />
                               )}
                               <span className="min-w-0 flex-1">
-                                <span className="block text-xs tabular-nums text-muted">{jstDate(l.liveStart)}</span>
+                                <span className="block text-xs tabular-nums text-muted">
+                                  {jstDate(l.liveStart)}
+                                  {on && <span className="ml-2 hidden font-medium text-action md:inline">On stage</span>}
+                                </span>
                                 <span className="line-clamp-2 font-jp text-sm leading-snug group-hover:underline group-hover:underline-offset-4">{l.name}</span>
                               </span>
                               <span className="hidden shrink-0 text-right text-xs tabular-nums text-muted sm:block">
@@ -469,6 +506,17 @@ export default function Home() {
                                 <span className="block">{l.playingTime ? fmtClock(l.playingTime, l.playingTime) : ""}</span>
                               </span>
                             </a>
+                            {/* a phone's way to a concert's setlist (no hover, and the stage is far above): a sheet */}
+                            {stageLives[id]?.setlist.length > 0 && (
+                              <button
+                                type="button"
+                                onClick={() => setSheet(id)}
+                                aria-label={`Setlist of ${l.name}`}
+                                className="-mr-2.5 flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-muted hover:text-fg focus-visible:outline focus-visible:outline-2 focus-visible:outline-action md:hidden"
+                              >
+                                <ListMusic size={20} aria-hidden />
+                              </button>
+                            )}
                           </li>
                         );
                       })}
@@ -476,7 +524,8 @@ export default function Home() {
                   </>
                 )}
               </section>
-              {threeCols && sidebar}
+              {split && sidebar}
+              {sheet && stageLives[sheet] && <SetlistSheet live={stageLives[sheet]} onClose={closeSheet} />}
             </div>
           )}
 
