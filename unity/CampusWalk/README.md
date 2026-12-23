@@ -62,7 +62,9 @@ through `tools/run_unity.mjs`: it waits for the Mac's heavy lock (`scripts/heavy
 Unity or headless Chrome, across every session and agent), then runs this project in batch mode:
 
     node unity/CampusWalk/tools/run_unity.mjs -runTests -testPlatform PlayMode -testFilter CampusWalkTest \
-      -testResults unity/CampusWalk/out/results.xml -logFile unity/CampusWalk/out/unity.log
+      -testResults out/results.xml -logFile unity/CampusWalk/out/unity.log
+
+(`-testResults` is relative to the project, `-logFile` to where you are.)
 
 A Unity project opens in one process at a time: working in another worktree, give it its own copy (its `Library/`
 can be copied from here with `rsync -a` to skip the first import, and `Assets/MagicaCloth2/` copied too).

@@ -56,6 +56,11 @@ namespace HasuCampus
         public bool Talking => talk != null;
         public bool MenuOpen => menu != null && menu.style.display == DisplayStyle.Flex;
         public bool MapOpen => fullMap;
+        /// <summary>Where the screen, the message window, the map and the menu's grid are laid out (panel units: for checks).</summary>
+        public Rect ScreenBounds => root.worldBound;
+        public Rect WindowBounds => window.worldBound;
+        public Rect MapBounds => mapBox.worldBound;
+        public Rect MenuBounds => menuGrid.worldBound;
         public int LineIndex => lineIndex;
         /// <summary>Whether the pointer is over something of ours (the camera's drag leaves it alone).</summary>
         public bool PointerOnUi()
@@ -98,6 +103,10 @@ namespace HasuCampus
 
             root = Document.rootVisualElement;
             root.pickingMode = PickingMode.Ignore;
+            // over the whole screen (Unity's theme would say so; without one the root is as tall as its content, 0 here,
+            // and what's anchored to the foot or stretched top to bottom lands above the screen)
+            root.style.position = Position.Absolute;
+            root.style.left = root.style.top = root.style.right = root.style.bottom = 0;
             if (ui.fontAsset != null) root.style.unityFontDefinition = ui;
             root.style.color = Color.white;
 
@@ -162,6 +171,7 @@ namespace HasuCampus
             mapLayer.style.left = mapLayer.style.top = 24;
             mapLayer.pickingMode = PickingMode.Ignore;
             mapBox = new VisualElement();
+            mapBox.style.flexShrink = 0;
             mapBox.style.overflow = Overflow.Hidden;
             mapBox.style.backgroundColor = Hex("#0d1424");
             Radius(mapBox, 30);
@@ -439,6 +449,7 @@ namespace HasuCampus
         {
             var f = new VisualElement { pickingMode = PickingMode.Ignore };
             f.style.width = f.style.height = size;
+            f.style.flexShrink = 0; // (a circle, never squeezed into a ring)
             f.style.backgroundColor = Color.white;
             if (icons.TryGetValue(cid, out var tex) && tex != null) f.style.backgroundImage = new StyleBackground(tex);
             Radius(f, size / 2);

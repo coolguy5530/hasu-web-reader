@@ -12,7 +12,7 @@ using UnityEngine.TestTools;
 /// menu and walking as Sayaka, and members built near you and freed far away (at Hime's 2nd music hall). Pictures of
 /// each in out/, with the HUD drawn over them (its panel into a texture) when CAMPUS_HUD_SHOTS=1 (from Terminal.app).
 ///   [CAMPUS_HUD_SHOTS=1] node unity/CampusWalk/tools/run_unity.mjs -runTests -testPlatform PlayMode -testFilter CampusParityTest \
-///     -testResults unity/CampusWalk/out/results.xml -logFile unity/CampusWalk/out/unity.log
+///     -testResults out/results.xml -logFile unity/CampusWalk/out/unity.log
 /// </summary>
 public class CampusParityTest
 {
@@ -83,6 +83,16 @@ public class CampusParityTest
         while (!ok() && t < seconds) { yield return null; t += Time.deltaTime; }
     }
 
+    /// <summary>That a part of the HUD is laid out on the screen at least this big (not off its edge, nor squeezed flat).</summary>
+    static void OnScreen(CampusHud hud, Rect r, float minW, float minH, string what)
+    {
+        var screen = hud.ScreenBounds;
+        Log($"{what}: {r} on a screen of {screen}");
+        Assert.GreaterOrEqual(r.width, minW, $"{what} is too narrow");
+        Assert.GreaterOrEqual(r.height, minH, $"{what} is too short");
+        Assert.IsTrue(r.xMin >= screen.xMin - 1 && r.yMin >= screen.yMin - 1 && r.xMax <= screen.xMax + 1 && r.yMax <= screen.yMax + 1, $"{what} is off the screen");
+    }
+
     [UnityTest, Timeout(1800000)]
     public IEnumerator TalkMapMenu()
     {
@@ -110,6 +120,7 @@ public class CampusParityTest
         Shot(cam, "unity_minimap");
         hud.ToggleMap();
         yield return Frames(3);
+        OnScreen(hud, hud.MapBounds, 600, 600, "the whole map");
         Shot(cam, "unity_map_full");
         hud.ToggleMap();
 
@@ -133,6 +144,7 @@ public class CampusParityTest
         float off = Vector3.Angle(her.forward, toMe);
         Log($"talking to Ginko: she faces {off:F1}° off you; {hud.ReaderLink}");
         Assert.Less(off, 15f, "she didn't turn to you");
+        OnScreen(hud, hud.WindowBounds, 1000, 200, "the message window");
         Shot(cam, "unity_talk");
         while (hud.Talking) { int i = hud.LineIndex; hud.Next(); if (hud.LineIndex == i) break; }
         yield return Frames(2);
@@ -148,6 +160,7 @@ public class CampusParityTest
         // the character menu; walking as Sayaka
         hud.ToggleMenu();
         yield return Frames(3);
+        OnScreen(hud, hud.MenuBounds, 800, 400, "the character menu");
         Shot(cam, "unity_menu");
         hud.ToggleMenu();
         boot.WalkAs(1032);
