@@ -342,7 +342,12 @@ export class CostumeKit {
       meshes: src.game.meshes.map((g) => {
         const mesh = twin.get(g.mesh) as THREE.Mesh;
         const outline = g.outline ? (twin.get(g.outline) as THREE.Mesh) : null;
-        if (outline) outline.morphTargetInfluences = mesh.morphTargetInfluences; // (applyGameToonPasses)
+        if (outline) {
+          // the face's weights, and no names of its own (the clone's Mesh constructor gave it them back): what drives
+          // blendshapes by name drives the face once, as prepareLiveCostume and applyGameToonPasses leave it
+          outline.morphTargetInfluences = mesh.morphTargetInfluences;
+          outline.morphTargetDictionary = g.outline!.morphTargetDictionary;
+        }
         return { ...g, mesh, outline, src: own(g.src), objectSpace: mesh.onBeforeRender };
       }),
       slots: src.game.slots.map((x) => ({ ...x, materials: x.materials.map(own) })),
@@ -360,9 +365,7 @@ export class CostumeKit {
       s.freed = true;
       if (this.shared.get(s.costume) === s) this.shared.delete(s.costume);
       const scene = s.loaded.model;
-      // its top mip level, if still queued or downloading, is dropped
-      scene.userData.__unloaded = true;
-      if (this.topMipDownload?.scene === scene) this.topMipDownload.ac.abort();
+      this.dropTopMips(scene);
       this.freeParts([scene], [], [], s.loaded.game?.meshes.map((g) => g.src) ?? []);
     }
   }
@@ -388,10 +391,13 @@ export class CostumeKit {
   unloaded(model: THREE.Object3D) {
     // shared GLBs' top levels go on for the other models holding them (release drops them with the last one)
     if (this.sharedBy.has(model)) return;
-    for (const scene of this.scenesOf(model)) {
-      scene.userData.__unloaded = true;
-      if (this.topMipDownload?.scene === scene) this.topMipDownload.ac.abort();
-    }
+    for (const scene of this.scenesOf(model)) this.dropTopMips(scene);
+  }
+
+  /** A loaded GLB's scene gone: its top mip level is dropped if queued (drainTopMips skips it), stopped if downloading. */
+  private dropTopMips(scene: THREE.Object3D) {
+    scene.userData.__unloaded = true;
+    if (this.topMipDownload?.scene === scene) this.topMipDownload.ac.abort();
   }
 
   /** Whether one of these scenes still waits for its textures' top mip level (an offline render waits for it). */
@@ -495,10 +501,18 @@ export class CostumeKit {
     const outfit = outfitOf(key);
     const head = faceOf(key) !== outfit ? faceOf(key) : null;
     const donorPromise = head
-      ? Promise.all([this.loadModel(head), this.avatar(head), this.faceJson(head), this.clothJson(head)]).catch((e) => {
-          console.warn(`[live] ${who} head ${head}:`, e);
-          return null;
-        })
+      ? (async () => {
+          const glb = this.loadModel(head);
+          try {
+            return await Promise.all([glb, this.avatar(head), this.faceJson(head), this.clothJson(head)]);
+          } catch (e) {
+            console.warn(`[live] ${who} head ${head}:`, e);
+            // its GLB came but the rest didn't: a shared GLB's copy lets it go
+            const copy = await glb.catch(() => null);
+            if (copy) this.release(copy.model);
+            return null;
+          }
+        })()
       : null;
     const ownFace = head ? null : this.faceJson(outfit);
     const [loaded, donorParts, outfitCloth] = await Promise.all([
@@ -514,6 +528,24 @@ export class CostumeKit {
       for (const m of [loaded?.model, donorParts?.[0]?.model]) if (m) this.release(m);
       return null;
     }
+    try {
+      return await this.assemble(key, av, s, fallbackColor, loaded, head, donorParts, outfitCloth, ownFace);
+    } catch (e) {
+      // the shared GLBs' copies let them go (what's let go already is left alone)
+      this.release(loaded.model);
+      if (donor) this.release(donor.model);
+      throw e;
+    }
+  }
+
+  /** buildModel's model from the loaded outfit and head: looks, graft, body scale, face and cloth. */
+  private async assemble(
+    key: string, av: AvatarJson, s: number, fallbackColor: string, loaded: LoadedGlb, head: string | null,
+    donorParts: [LoadedGlb | null, AvatarJson, FaceJson | null, CostumeClothJson | null] | null,
+    outfitCloth: CostumeClothJson | null, ownFace: Promise<FaceJson | null> | null,
+  ): Promise<BuiltModel> {
+    const outfit = outfitOf(key);
+    const [donor, donorAv, donorFace, donorCloth] = donorParts?.[0] ? donorParts : [null, null, null, null];
     const { model, game } = loaded;
     // the plain look in the colour of whoever the face belongs to (a cast costume can be another's)
     const color = MEMBER_COLORS[characterOf(donor ? head! : outfit)] ?? fallbackColor;
