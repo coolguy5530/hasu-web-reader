@@ -127,20 +127,25 @@ def typetree_field_names(tt: dict) -> dict[int, str]:
 
 # Unity's own built-in assets (the Cube, Plane, Sphere … meshes at path ids 10202–10210): prefabs reference them in
 # "Library/unity default resources", which ships with the engine, not in any bundle (気まぐれメルシィ's cube particles,
-# 0585's 865 cubes; 47 MVs). Unity 2022.3.62f2's copy, the version the game's bundles load in (CLAUDE.md, "Ground rules").
-UNITY_DEFAULT_RESOURCES = Path(os.environ.get("UNITY_DEFAULT_RESOURCES",
-                                              "/Applications/Unity/Unity.app/Contents/Resources/unity default resources"))
+# 0585's 865 cubes; 47 MVs). The game's own copy, from its APK's data (docs/game-data.md's PJSK client dump), else a
+# Unity 2022.3 editor's (the same meshes, 2026-12-22).
+UNITY_DEFAULT_RESOURCES = [Path(p) for p in (os.environ.get("UNITY_DEFAULT_RESOURCES", ""),
+                                             Path.home() / ".cache/sekai-re/scratch/apkdata/unity default resources",
+                                             "/Applications/Unity/Unity.app/Contents/Resources/unity default resources") if p]
 
 
 def load_env(files: list[Path]):
-    """UnityPy over the bundles and Unity's built-in resources, so references into those resolve. Without a 2022.3 copy
-    the export stops: one without the built-in meshes would overwrite good ones in the bucket (CLAUDE.md, "Workflow")."""
-    plist = UNITY_DEFAULT_RESOURCES.parent.parent / "Info.plist"
-    version = plistlib.loads(plist.read_bytes()).get("CFBundleVersion", "") if plist.exists() else ""
-    if not UNITY_DEFAULT_RESOURCES.exists() or not version.startswith("2022.3"):
-        raise SystemExit(f"Unity 2022.3's built-in resources not found at {UNITY_DEFAULT_RESOURCES} (version {version or '?'}): "
-                         "set UNITY_DEFAULT_RESOURCES to a 2022.3 editor's Contents/Resources/unity default resources")
-    return UnityPy.load(*map(str, [*files, UNITY_DEFAULT_RESOURCES]))
+    """UnityPy over the bundles and Unity's built-in resources, so references into those resolve. Without a copy the
+    export stops: one without the built-in meshes would overwrite good ones in the bucket (CLAUDE.md, "Workflow")."""
+    for res in UNITY_DEFAULT_RESOURCES:
+        if not res.is_file():
+            continue
+        plist = res.parent.parent / "Info.plist"  # (an editor's: its version)
+        if plist.exists() and not plistlib.loads(plist.read_bytes()).get("CFBundleVersion", "").startswith("2022.3"):
+            continue
+        return UnityPy.load(*map(str, [*files, res]))
+    raise SystemExit("Unity's built-in resources not found (the PJSK APK's 'unity default resources', or a Unity 2022.3 "
+                     "editor's): set UNITY_DEFAULT_RESOURCES")
 
 
 def closure(bundles: Path, names: list[str]) -> list[Path]:
