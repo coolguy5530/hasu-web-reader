@@ -193,7 +193,7 @@ timeline on the EN CDN, a 403).
   still matches the parent's `MusicVideoData.name` (`ステラ_咲希` → 0064). They play inside their parent MV (the
   game's `another3dmvCutIns`), so the archive list doesn't show them on their own.
 - **6 more cut-ins** (`2048xx`, `Henceforth_単体カットイン_01`–`06`), the same kind for Henceforth.
-- **When they play** (2026-12-21): the parent's `live_pv/timeline/<mv>/cutin` bundle, in 34 MVs (the 33 that list
+- **When they play** (2026-12-21): the parent's `live_pv/timeline/<mv>/cutin` bundle, in 33 MVs (the 32 that list
   children, and 0484 Henceforth), not fetched before. Its CutInTrack's CutInClips (Sekai.Core.Live: `cutinIndex`,
   entry and exit transition colour and fade in / out durations; `CutInFlags` turns each on for a player owning the card
   of the master's `another3dmvCutIns` row, cutInNo = index + 1) give the windows: 0384's four at 18.8, 42.0, 49.5 and
@@ -243,49 +243,6 @@ The packager reads the export and writes the bucket's layout under `pjsk/mv/<id>
 
 MV 0002 is 14 MB on disk. A viewer fetches about 7 MB: one vocal (2 MB), and one dance (0.94 MB) and face clip per
 position.
-
-## The Project SEKAI tab (front page, beta; `src/home/sekai.tsx`, 2026-12-21)
-
-Laid out as the game's music select, read from the 7.2.0 app's asset pack (`~/.cache/sekai-re/scratch/apkdata/pack`,
-MonoBehaviours read with IL2CPP type trees: the Link! Like! UI tooling's `gen.py`, applied in the main checkout's
-`.inspect-tmp/sekai-musicselect/ptree.py`; dumps `gridcell.txt`, `layer.txt`, `phone.txt`, `tab.txt` there):
-- **ScreenLayerFreeLiveMusicSelect**: the unit tabs down the left (`MusicSelectUnitTabList`, 136 units wide on the
-  `bg_tab_playlist` panel, slate #58587e at 50%; tabs in CategoryTabType order ALL, VOCALOID, the five units, OTHER), a
-  search field (曲名・クリエイター名から探す), a filter button, the sort dropdown (MusicSelectSortType: default, release
-  date, title, level, high score) and the jacket / list switch (`MusicSelectChangeViewButton`, "ジャケット").
-- **MusicSelectGridView**: a GridLayoutGroup of 224 × 224 cells, 40 apart, three columns; each `MusicSelectGridCell` is
-  the jacket with, behind it, the chosen cell's `frame_select_r8_wh` (268 units: a white edge round a 30% white band),
-  the level badge top left and 3D / 2D / 原曲 labels (`label_line_m_dbl_yw|gn|bl`: #444466 fill, yellow #ffdd55, mint
-  #77eedd, blue #66ccff) bottom right. Text is FOT-Rodin NTLG Pro EB in #444466.
-- **ScreenLayerFreeLiveCellPhone**: the chosen song on a phone at the right: the jacket (376 units) over a blur of
-  itself at 30% (`UIPartsBlurMusicJacket`), title, creator and vocal lines (marquees), the difficulty buttons.
-- **ScreenLayerMusicSelectBackground**: white with the chosen jacket blurred at 25% and a dot pattern along the top.
-
-The tab keeps the game's parts that mean something for MVs: the unit rail (the game's tab icons, `tab_<unit>_<on|off>`),
-a grid of jackets with the white frame, the sort (default, newest by `publishedAt`, title) and the jacket / list switch
-(the list is the tab's earlier one, with each MV's dancers). The phone's place is a panel with the jacket over its blur,
-the titles, creators (the musics master's lyricist, composer, arranger), length, the MV's own dancers, its vocal
-versions (from its `mv.json`; one picked is passed as `&vocal=`, from Play or the chosen jacket) and Play. No date is shown:
-`publishedAt` runs ahead of today for scheduled songs and is 2019-06-10, before the game's launch, for 17 launch songs
-(2026-12-21), though the Newest sort still goes by it, as the game's release-date sort does. The panel's row of members is the cast the player would start with for the chosen vocal (`cast.ts`'s
-`defaultCast`, each member with the MV's own dancer she stands in for); tapping one opens the player's costume picker
-(`CostumePickerDialog`; no Head & hair tab, which an MV position can't carry) with a 3D preview of each costume, and the
-picks go to the player as its `&cast=` link (the user, 2026-12-21: a still picture first, then "actually render the
-costume … cache it for when the user goes into the video"). `SekaiCostumePicker.tsx` gives the picker a renderer of its own
-(one WebGL context for the page's life) and builds each costume with the player's `loadHasuPerformer`, so the files are
-the player's own versioned URLs: the front page keeps copies of them (`assetCache.ts`, `installRemoteAssets(true)`), and
-the MV page reads them from there. Checked 2026-12-21 against a local stand-in for the bucket (`.inspect-tmp/sekai-musicselect/cachecheck2.mjs`):
-after a swap on the tab, the MV page fetched only the other four dancers' costumes, not the one looked at. Both the tab
-and the player load a costume's lo GLB first (`loadHasuPerformer`, 2026-12-21, the user: "load the lower res model first
-on slow phones"): `deferredMip0.ts`'s `loGlbUrls`, as the live viewer and the reader do, so the half-size textures
-(`_astc_lo.glb`, then `_astc_mip0.glb`) or, on a slow connection, 256 px ones (`_astc_lo256.glb`, then `_astc_top256.glb`)
-show first and the full textures are put back once no costume is loading. Checked with Chrome throttled to 8 Mbps: the
-picker loaded `lo256` then `top256`, and the MV page took both from the kept copies. The picker's
-module (three.js, the costume code) loads on the first hover or tap; the cast row itself uses only `castLetters.ts`,
-`costumeCatalog.ts` and `cast.ts`. Picking the chosen jacket again plays it, as
-in the game; on screens under 1024 px the panel opens as a sheet. Left out: levels, clear marks and the 3D / 2D labels
-(every MV here is 3D), and the game's light page (the site's own theme stays). Titles show under the jackets (the game's
-grid has none; English titles help find a song).
 
 ## The player (`live.html?mv=<id>`, `src/mv/`; phase 3, not linked yet)
 
@@ -377,7 +334,12 @@ The exporter writes `pjsk/mv/<id>/stage/` in the shape pjsk-hasu's stage player 
   - `stageInfo.id` gives the stage, `live_pv/model/stage/<id>`; its root is `stage`, as the bundle also holds `stage_vr`.
   - `stageDecorationInfos` give the decorations, `live_pv/model/stage_decoration/<id>`, with the root `decoration`.
   - The camera decoration is `live_pv/model/camera_decoration/<mv>`, when `cameraInfo.hasCameraDecoration`.
-  - `stage_override_texture/<mv>` replaces textures by name.
+  - `stage_override_texture/<mv>` replaces textures by name, on the base stage only (and on
+    `stageInfo.additionalStageDecorationInfos`, which no MV in our data has), not on the `stageDecorationInfos`
+    decorations: `StageNode.OnLoad` (7.2.0, `0x52A0464`) calls `OverrideStageTextures` on `LoadBaseStage`'s stage and on
+    the additional decorations, when `stageInfo.overrideTexture`. Until 2026-12-22 the exporter replaced them everywhere,
+    which put stage 16's night-hall atlas on Henceforth's sea and sky dome; 170 MVs have both override textures and
+    decorations and were re-exported. The camera decoration still takes them (not checked in the game's code).
   - Each prefab goes under a node named after the timeline track that's bound to it: `Stage`, `StageDecoration<n>`,
     `CameraDecoration`.
 - **Timelines** (`live_pv/timeline/<mv>/stage` and `/light`, 2026-12-18): each AnimationTrack's clips go to
@@ -662,9 +624,10 @@ Fixed from it, in this order (each from the game's programs or code, checked aga
     0484, 0490, 0510, 0600 and 204840–204845 need it.
   - **Checked** against the official Henceforth video at 95.5, 100, 106, 117 and 123 s (`.inspect-tmp/mv-planar/frames/
     0484_official_before_after.jpg`): sky, dancers and props mirrored in the sea, the dancers as darker sky. Seen there
-    with the sea decoration's own textures: the export gives the decoration the MV's override textures by name, which
-    puts stage 16's night atlas on the sea and its sky dome (a separate gap); and stage 16's hall still draws through
-    the sea section. 0490 and Readysteady [0054] render unchanged (pixel diff 0).
+    with the sea decoration's own textures (the override textures were put on it by mistake until 2026-12-22, see
+    "Prefabs" above); the thin dark line at the horizon was the floor's .01 read going up the screen past the mirror's stencil, gone with
+    `_ProjectionParams.x` −1 (Unity's flipped projection; 2026-12-22): it wasn't stage 16's hall, whose meshes hidden
+    left it in place. 0490 and Readysteady [0054] render unchanged (pixel diff 0).
 - **Effect light and keywords.** Every Default, Brightness, Particle and Specular effect program multiplies glow ×
   all-light into rgba (the player had it on the Brightness shaders' rgb only); the stage's Default / Particle / camera-prop
   Add materials likewise, Stage/Texture and Stage/ColorMap rgb × all-light. The exporters now write each material's
@@ -984,7 +947,7 @@ uv run --with pygltflib --with numpy --with pillow python -I scripts/compare_mv.
   off); single effects missing (0423's shooting star, 0307's wall of lyrics, 0153's wireframe notes, 0474's
   sparkles); 0063's faces shade in white blotches (post effects off too).
 
-## Ingesting new MVs (a requirement, user 2026-12-16; not built yet)
+## Ingesting new MVs (a requirement, user 2026-12-16; built 2026-12-20)
 
 New MVs have to keep arriving on their own, as they do on Cleista: Project Sekai adds songs, and their 3D MVs,
 every week or two. The export isn't a one-off batch. A recurring job (updated 2026-12-20 for what exists now):
@@ -1003,10 +966,23 @@ every week or two. The export isn't a one-off batch. A recurring job (updated 20
 - **Says when it fails**: an MV that fails is left out of the index, rather than shipped half-made, and reported (a
   GitHub issue, or the admin site's alerts, `docs/monitoring.md`).
 
-Where it runs is the user's call (asked 2026-12-20). `MvBake` needs Unity 2022.3, which runs headless without rendering.
-- A daily job on this Mac (launchd): Unity and the bundle cache are here, but it runs only while the Mac is on.
-- A GitHub Actions schedule: needs a Unity licence on the runner (GameCI-style activation) and fetches the bundles
-  fresh each time.
+**Built** (user, 2026-12-20: a daily job on this Mac): `scripts/pjsk_mv_ingest.py`, run by the launchd agent
+`scripts/launchd/com.hasu-web-reader.mv-ingest.plist` (daily at 04:30; a run the Mac slept through starts on waking),
+installed with `scripts/launchd/install_mv_ingest.sh`. It runs from its own detached worktree
+(`.claude/worktrees/mv-ingest`), updates it to `origin/pjsk-mv-spike` and restarts on that code, `npm ci`s when the
+lockfile moved, then the steps above; one run at a time. State (earlier failures, the last 60 runs):
+`~/Library/Application Support/hasu-web-reader/mv-ingest.json`; logs: `~/Library/Logs/hasu-web-reader/`; a macOS
+notification when an MV arrives or fails. The MV list lives in the bucket (`pjsk/mv/index.json`, uploaded
+`no-cache`; the signer's redirect is cached 15 min), read by the player (`src/mv/mvIndex.ts`) and the front page's
+Project SEKAI tab, the site's copy as the fallback, so new MVs need no deploy. Without `--publish` it stops before the
+bucket (a dry run). **EN releases of JP-only MVs:** `pjsk_fetch.py` records each bundle it takes from the JP CDN
+(`bundles/.jp-sourced.json`; 238 on 2026-12-20, the 17 MVs' less the 23 shared ones EN already had); each run asks EN
+for every JP-sourced MV's data bundle (`--recheck-jp`), and one EN serves has all its bundles swapped for EN's and goes
+through every step again (`pjsk_mv_export.py --force`), its title then EN's (checked 2026-12-20 by marking 0002: found
+on EN, re-exported in 10.5 min, unmarked). Not covered: an EN bundle re-issued in place (the CDN's index needs a game
+login, so there's no hash to compare); compare_mv.py checks (they need the shared browser). GitHub Actions was the other option: no purchase (Unity Personal
+through GameCI; Actions minutes free on this public repo), but the Unity login and a bucket-write key in GitHub secrets
+and the bundles fetched every run.
 
 ## Still open (phase 2)
 
