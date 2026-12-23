@@ -32,9 +32,9 @@ name), Unity agents each with their own copy of the project, Unity runs queued o
 | Faces, blink, helper bones and face bones ported to C# | M12 (groundwork for M5, M13) | Claude sub-session | `campus-unity-face` (`campus-unity`) | started |
 | Talking, minimap, members built near you, a character menu | M1 parity, M2 UI | Claude sub-session | `campus-unity-parity` (`campus-unity`) | started |
 | Members' rooms and the wardrobe's costume list | M3 | Claude sub-session | `campus-unity-rooms` (`campus-unity`) | started |
-| Decode the rhythm-game charts | M11 step 1 | Antigravity agent | `rhythm-charts` (`main`) | waiting: started from an Antigravity terminal |
-| Per-character talks (real exchanges per pair), browser and data | M2 data | Antigravity agent | `campus-pair-talks` (`agents/campus-walk`) | waiting: started from an Antigravity terminal |
-| The game's sky shader in Unity (renderer settings) | M12 | Antigravity agent | `campus-unity-sky` (`campus-unity`) | waiting: started from an Antigravity terminal |
+| Decode the rhythm-game charts | M11 step 1 | Antigravity agent | `rhythm-charts` (`main`) | started 2026-12-22 (Antigravity `6d631d9e`) |
+| Per-character talks (real exchanges per pair), browser and data | M2 data | Antigravity agent | `campus-pair-talks` (`agents/campus-walk`) | started 2026-12-22 (Antigravity `db5d70ae`) |
+| The game's sky shader in Unity (renderer settings) | M12 | Antigravity agent | `campus-unity-sky` (`campus-unity`) | started 2026-12-22 (Antigravity `78cc8302`) |
 
 ## M1: v1
 
