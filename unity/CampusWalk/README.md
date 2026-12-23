@@ -62,8 +62,8 @@ Unity or headless Chrome, across every session and agent), then runs this projec
 
 Compiles go through one shared Roslyn server per user (`VBCSCompiler`, from whichever Unity started it): if another
 session's Unity started it, its sandbox may not reach this worktree, and the compile fails with `error CS2012 … Access to
-the path … Library/Bee/… is denied` (2026-12-22). Wait for that server to exit (it stops after idling) and run again;
-don't kill another session's process.
+the path … Library/Bee/… is denied` (2026-12-22). So `run_unity.mjs`, once it holds the lock, waits for a running
+server to exit (it stops after about 10 minutes idle); don't kill another session's process.
 
 A Unity project opens in one process at a time: working in another worktree, give it its own copy (its `Library/`
 can be copied from here with `rsync -a` to skip the first import, and `Assets/MagicaCloth2/` copied too).
