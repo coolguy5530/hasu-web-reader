@@ -294,6 +294,11 @@ live/
                                                 character viewer, silent H.264 960×540, and its finished scene as the
                                                 poster (render_viewer_demo.mjs; docs/ui.md, "Tabs"). Its link timeline
                                                 ships with the site (public/data/home_viewer_demo.json)
+  jacket/<JacketId>.webp                        the game's song jackets (image_music_thumbnail_<JacketId>, 288 px,
+                                                WebP q85, about 24 KB each): the 78 the Fes×LIVE setlists use, for
+                                                the beta front page's setlist (export_song_jackets.py, which also
+                                                writes public/data/song_jackets.json; docs/ui.md, "The whole
+                                                width"). A beta folder (BETA_FOLDERS in update_asset_versions.py)
   effect_forms.json
 ```
 

@@ -162,20 +162,42 @@ right). The page and its header had been a 1024 px column (`max-w-5xl`), 53 % of
 edge with 24 px gutters (40 px from 1280 px, `PAGE_X` in `src/Home.tsx`), and each tab takes more columns as the screen
 widens instead of growing what it has:
 
-- **Lives**: up to 1535 px the montage over the concerts with the rest beside them (320 px, 360 px from 1280 px), the
-  concerts in two columns from 1280 px. From 1536 px (`2xl`) three columns, 5 : 3 : 2.4 (at least 340 and 320 px for the
-  last two): the montage stays in view at the left (sticky under the header) while the concerts it previews scroll by in
-  the middle, With×MEETS and This week at the right. Under the montage there (2026-12-22, the user's pick of ideas for
-  the space under it): the live's **setlist** (the ribbon's songs in words, Japanese with the English beside it, each
-  song's start; the clip's song lit with a gradient bar like its ribbon segment; each opens the viewer at that song,
-  `live.html?live=&t=`), from home_clips.json's `setlist`, so it follows the montage and a concert pointed at in the
-  list; and the montage's **moments** as a row of their 8 posters (the one on stage outlined in `action`, a tap puts it
-  on stage). With them the column can be taller than the window (about 890 px at 1920 px wide; a 1920 × 1080 screen's
-  browser window is about 940, a 1536 × 864 laptop's about 730): it then sticks higher, so more of its foot shows, but
-  never so high that the header covers the montage, which the list's pointing drives (`stageTop` in `src/Home.tsx`); in
-  a short window the moments' row stays below the fold (the montage's arrows do the same). Narrower, the concerts
-  follow the montage, so neither shows. Not one montage across the page: the clips are
-  960 × 540, and at 1920 px a 1fr montage would be about 1 360 px wide; in three columns it's about 790.
+- **Lives**: up to 1279 px the montage over the concerts with the rest beside them (320 px). From 1280 px (`xl`; the
+  user picked this from the K-STAGE study, 2026-12-22: a 1440 × 900 laptop showed no setlist) the montage sits beside the
+  concerts, 1.25 : 1, held in view (sticky) while the concerts it previews scroll by, with With×MEETS and This week in a
+  band of two columns under both; from 1536 px (`2xl`) that band is a third column, 5 : 3 : 2.4 (at least 340 and 320 px
+  for the last two). Not one montage across the page: the clips are 960 × 540, and at 1920 px a 1fr montage would be
+  about 1 360 px wide; in three columns it's about 790.
+  - **Any concert on stage.** Pointing at a concert puts it on the stage: its clip for the 6 that have one (the 8
+    moments), its archive picture for the other 14 (the 2023 concerts have none: their name holds the frame; the
+    montage stays mounted under it, holding its clip), each with its date, who's in it
+    (`characters`), the ribbon and the setlist (`public/data/home_lives.json`, `scripts/build_home_lives.py`: every
+    concert's titled song timelines, length and story place, 12 KB). The pointer has 400 ms to cross from the list to
+    the stage, so the setlist can be reached.
+  - **Under the montage**: a line with the venue and where the concert falls in the story, "After 103期 Episode 7, Part
+    2" (story_lives.json's `after`, linking that part in the reader); then, from 1280 px, the live's **setlist** as the
+    game's own song jackets (the user: "a more interesting visual way ... with thumbnails from the song" than the text
+    list it was first): each performance's `image_music_thumbnail_<JacketId>` (the 5.1.0 masterdata musics.tsv by title,
+    and for a title that names no version where the game has several, by the live's own livemusic.tsv name: 105期 竜胆祭
+    opens with Dream Believers（105期Ver.）, not the 103期 jacket its plain title matched; 97 of 97 Fes×LIVE songs, 78
+    jackets, on 2026-12-22; bucket `live/jacket/`, `scripts/export_song_jackets.py`; a composed join, in
+    `docs/data-not-from-the-dump.md`), its
+    place in the show on the corner, its English title and start under it; the clip's song outlined in `action` with its
+    number in the gradient; each opens the viewer at that song (`live.html?live=&t=`). A song without a jacket would get
+    its title on a plain tile (none on 2026-12-22). The row has as many columns as the longest setlist, so it
+    keeps its size from live to live. Then the montage's **moments** as a row of their 8 posters (the one on stage
+    outlined in `action`, a tap puts it on stage). While the pointer or focus is in them, the montage holds its clip.
+  - **The concert on stage is marked in the list** (from 1280 px, where the list sits beside the stage): its thumbnail
+    outlined in `action` and "On stage" by its date. Not where the montage is above the list and scrolled away, as the
+    mark would move down the list by itself.
+  - **A phone's setlist sheet**: each concert's row has a setlist button (44 px, `ListMusic`) that opens a sheet from the
+    foot of the screen (`src/home/setlistSheet.tsx`): the name, date, who's in it, venue and story place, the archive
+    picture, the jackets 4 across, and Watch. Escape, the ✕ or a tap outside closes it; focus stays in it and goes back
+    to the button.
+  - **Sticking**: with the setlist and moments the column can be taller than the window (about 840 px at 1920 px wide; a
+    1920 × 1080 screen's browser window is about 940, a 1536 × 864 laptop's about 730): it then sticks higher, so more of
+    its foot shows, but never so high that the header covers the montage (`stageTop` in `src/Home.tsx`); in a short
+    window the moments' row stays below the fold (the montage's arrows do the same).
 - **Story**: the reader's chapter menu (`StorySelector` inline) drops its own 1024 px column on the front page (the
   reader's drawer keeps it), its synopsis held to `max-w-4xl` for the line length, the special chapters' cards 4 across
   from 1280 px and 5 from 1536 px; the count and Continue reading share a row from 1024 px (the card 576 px).
@@ -240,6 +262,9 @@ the page (one set of ids for the panel's `aria-labelledby`):
 - **Wide** (`md` and up): the page's top header, 56 px, `ink` with a `line` foot, sticking to the top as the page scrolls:
   the title on the left, the sections as 14 px text tabs (two on the site, four on the beta) and then the Gacha and Cards links (the chosen one in `fg` over a 2 px foot in the game's tab
   blue, `ui_common_tab_base_on` #7cb5fd; the others `muted`), and MENU at its right. The tagline stays in the page under it.
+  From 1024 px each tab and link has the phone bar's icon before its label (the user, 2026-12-22: "use an icon too like
+  we do for the mobile version"), 22 × 18 px: the chosen tab's in the game's gradient, the others' shape in `muted`
+  (`TabIcon`, `HEADER_ICON`). Not at 768 px, where the text alone only just fits.
   At 768 px they fit: the beta's four tabs and two links only with the header's gaps at 20 px below `lg` (32 px from
   there; measured 2026-12-22, MENU's right edge at 744 px). The header spans the screen with the page's gutters (the
   title at the left edge, MENU at the right; "The whole width" above).

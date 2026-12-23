@@ -3,6 +3,7 @@
 export const BETA_ASSET_VERSIONS: Record<string, string> = {
   "3d/room_thumbs": "f01e73a1",
   "assets/official": "b142cb79",
+  "live/jacket": "6aaa2f24",
   "live/sifas-so1060": "a11f78e3",
   "live/sifas-so1060/lip": "ba854a8b",
   "live/sifas-so1060/motion": "7844acd9",
