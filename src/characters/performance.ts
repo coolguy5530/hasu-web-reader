@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { ChunkStore, LEGACY_ROOT, MUSCLE_COUNT, type LiveIndex } from "../live/motion";
 import { RETRY_MS } from "../live/chunkCache";
-import { FaceRig, LipStore, blinkAt, expressionAt, type ExpressionTrack, type FaceJson } from "../live/face";
+import { FaceRig, LipStore, expressionAt, switchBlink, type ExpressionTrack, type FaceJson } from "../live/face";
 import { SubBoneStore } from "../live/subbones";
 import { HumanoidSolver, qmul, qrot, type AvatarJson, type Pose, type Quat, type Vec3 } from "../live/humanoid";
 import { handGoals, solveHandIk } from "../live/handIk";
@@ -481,10 +481,16 @@ export class Performance {
     });
   }
 
-  /** The recording's expression (remapped onto another character's face), lip sync and the game's auto blink. */
+  /**
+   * The recording's expression (remapped onto another character's face), lip sync and blinks: the stream's own, as the
+   * choreo viewer plays them (faceTiming.ts expressionAt, switchBlink).
+   */
   private faceAt(target: PerformanceTarget, v: number, recorded: string | null) {
-    if (!target.face || !target.faceJson) return;
-    let e = expressionAt(this.expressions[String(this.performer)], v);
+    const face = target.face;
+    if (!face || !target.faceJson) return;
+    const tr = this.expressions[String(this.performer)];
+    const e = expressionAt(tr, v);
+    let map = (i: number) => i;
     if (recorded && characterOf(recorded) !== characterOf(target.faceCostume)) {
       const key = `${recorded}>${target.faceCostume}`;
       if (!this.remaps.has(key)) {
@@ -492,9 +498,10 @@ export class Performance {
         if (src !== undefined) this.remaps.set(key, src ? expressionRemap(src, target.faceJson) : null);
       }
       const table = this.remaps.get(key);
-      if (table) e = { next: table[e.next] ?? 0, last: table[e.last] ?? 0, w: e.w };
+      if (table) map = (i) => table[i] ?? 0;
     }
-    target.face.apply(e, this.lips.sample(this.performer, v), blinkAt(this.performer, v));
+    const blink = switchBlink(tr, v, (next, last) => face.ableBlink(map(next)) && face.ableBlink(map(last)));
+    face.apply({ next: map(e.next), last: map(e.last), w: e.w }, this.lips.sample(this.performer, v), blink);
   }
 
   /**

@@ -1,5 +1,6 @@
 import type * as THREE from "three";
 import { assetUrl } from "../remoteAssets";
+import { loadEmotionData } from "../live/storyBlink";
 
 /**
  * The character viewer's voice lines: a member's story lines with their voices (public/data/story_lines/<cid>.json,
@@ -31,26 +32,14 @@ interface LipAB {
   interval: number;
 }
 
-/** The emotion data's file name for a character (StageCanvas's emotionDataUrl names, 3d/emotions/). */
-const EMOTION_NAME: Record<number, string> = {
-  1021: "kozue", 1022: "tuzuri", 1023: "megumi", 1031: "kaho", 1032: "sayaka", 1033: "rurino",
-  1041: "ginko", 1042: "kosuzu", 1043: "hime", 1051: "izumi", 1052: "ceras", 1053: "maika", 1054: "aoi",
-};
-
 const lipCache = new Map<number, Promise<LipAB | null>>();
 function loadLip(cid: number): Promise<LipAB | null> {
   let p = lipCache.get(cid);
   if (!p) {
-    const name = EMOTION_NAME[cid];
-    p = !name
-      ? Promise.resolve(null)
-      : fetch(assetUrl(`/assets/3d/emotions/emotion_${name}.json`))
-          .then((r) => (r.ok ? r.json() : null))
-          .then((d: { LipABData?: { Name: string; LipVowel: { Name: string }; LipWeights: number[]; LipInterval: number }[] } | null) => {
-            const ab = d?.LipABData?.find((x) => x.Name === "Base") ?? d?.LipABData?.[0];
-            return ab && ab.LipWeights.length ? { shape: ab.LipVowel.Name, weights: ab.LipWeights, interval: ab.LipInterval } : null;
-          })
-          .catch(() => null);
+    p = loadEmotionData(cid).then((d) => {
+      const ab = d?.LipABData?.find((x) => x.Name === "Base") ?? d?.LipABData?.[0];
+      return ab && ab.LipWeights.length ? { shape: ab.LipVowel.Name, weights: ab.LipWeights, interval: ab.LipInterval } : null;
+    });
     lipCache.set(cid, p);
   }
   return p;

@@ -674,7 +674,10 @@ def write_faces(out_dir: Path, faces: dict, offset: float, chunk_seconds: float)
     lip chunk, little-endian: "LLL1", u16 version (1), u16 members; per member: u16 character id,
     u16 reserved, u32 n, f32 time[n], u8 mouth[n][6] (A, I, U, E, O, Close, x255), padding to 4.
     expressions.json: {character id: {"t": [...], "next": [...], "last": [...], "w": [...],
-    "switch": [...]}} in time order, consecutive duplicates removed.
+    "switch": [...]}} in time order, consecutive duplicates removed except switch packets: each one is a blink
+    (ExpressionManager.UpdateExpression restarts AutoBlink on every switch packet, 5.1.0 RVA 0x453B8F4), and the
+    operators blink a member by sending the expression she already has again (fes-20260330: 2528 of its 6766 switch
+    packets; dropping them as duplicates lost those blinks until 2026-12-22).
     """
     (out_dir / "lip").mkdir(parents=True, exist_ok=True)
     by_chunk: dict[int, dict[int, list]] = {}
@@ -702,7 +705,7 @@ def write_faces(out_dir: Path, faces: dict, offset: float, chunk_seconds: float)
         prev = None
         for sent, (nxt, last, w, switch) in sorted(events.items()):
             key = (nxt, last, round(w, 2), switch)
-            if key == prev:
+            if key == prev and not switch:
                 continue
             prev = key
             cols["t"].append(round(sent - offset, 3))

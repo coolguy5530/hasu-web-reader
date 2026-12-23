@@ -1,6 +1,6 @@
 /**
- * Faces for the Fes×LIVE viewer: expression crossfades and lip sync from the recording, plus the
- * client-side auto blink the game adds itself (Inspix AutoBlink: 0.1 s close, 0.1 s open).
+ * Faces for the Fes×LIVE viewer: expression crossfades, blinks and lip sync from the recording, played as the game's
+ * Inspix.CharacterExpression.ExpressionManager plays each expression packet (faceTiming.ts).
  *
  * Data: <live>/expressions.json and <live>/lip/chunk_NNNN.bin (scripts/alst_export.py --faces),
  * face/<costume>_face.json (scripts/export_live_face.py). The rig mirrors the character's expression
@@ -10,6 +10,9 @@
  */
 import * as THREE from "three";
 import { ChunkCache, type ChunkCacheStats } from "./chunkCache";
+import { easeInOut } from "./faceTiming";
+
+export { expressionAt, switchBlink, type ExpressionTrack } from "./faceTiming";
 
 export interface FaceJson {
   character: string;
@@ -17,14 +20,6 @@ export interface FaceJson {
   expressions: { index: number; key: string; label: string; ableBlink: boolean; enable: boolean }[];
   face: Record<string, { open: Record<string, number>; blink: Record<string, number> | null }>;
   mouth: Record<string, { params: string[]; clips: Record<string, number>[] }>;
-}
-
-export interface ExpressionTrack {
-  t: number[];
-  next: number[];
-  last: number[];
-  w: number[];
-  switch: boolean[];
 }
 
 /** Lip-sync values in LipSyncData order: A, I, U, E, O, Close. */
@@ -123,45 +118,6 @@ export class LipStore {
   }
 }
 
-/** Expression crossfade at time t: { next, last, w } (weight of next). */
-export function expressionAt(tr: ExpressionTrack | undefined, t: number): { next: number; last: number; w: number } {
-  if (!tr || tr.t.length === 0 || t < tr.t[0]) return { next: 0, last: 0, w: 1 };
-  let lo = 0;
-  let hi = tr.t.length - 1;
-  while (hi - lo > 1) {
-    const mid = (lo + hi) >> 1;
-    if (tr.t[mid] <= t) lo = mid;
-    else hi = mid;
-  }
-  if (tr.t[hi] <= t) lo = hi;
-  let w = tr.w[lo];
-  const n = lo + 1;
-  // interpolate the weight ramp between consecutive updates of the same crossfade
-  if (n < tr.t.length && tr.next[n] === tr.next[lo] && tr.last[n] === tr.last[lo] && tr.t[n] - tr.t[lo] < 1) {
-    const k = (t - tr.t[lo]) / (tr.t[n] - tr.t[lo]);
-    w = tr.w[lo] + (tr.w[n] - tr.w[lo]) * Math.min(1, Math.max(0, k));
-  }
-  return { next: tr.next[lo], last: tr.last[lo], w: Math.min(1, Math.max(0, w)) };
-}
-
-/**
- * Deterministic auto blink, the viewer's own schedule (not the game's: docs/data-not-from-the-dump.md): one blink at a
- * hashed point of every 4 s slot, 0.1 s closing and 0.1 s opening, so blinks start 0.3-7.7 s apart. A blink starts in
- * its slot's first 3.7 s and is over 0.2 s later, so only the slot `t` is in can hold it.
- */
-export function blinkAt(seed: number, t: number): number {
-  const hash = (n: number) => {
-    let x = (Math.imul(n ^ (seed * 0x9e3779b1), 0x85ebca6b) ^ (n >>> 13)) >>> 0;
-    x = Math.imul(x ^ (x >>> 16), 0xc2b2ae35) >>> 0;
-    // (>>> 0: JS's ^ gives a signed int32, which put half the blinks before their own slot, where none was looked for: #427)
-    return ((x ^ (x >>> 16)) >>> 0) / 4294967296;
-  };
-  const SLOT = 4; // seconds; one blink somewhere in each slot
-  const j = Math.floor(t / SLOT);
-  const d = t - (j * SLOT + hash(j) * (SLOT - 0.3));
-  return d >= 0 && d < 0.2 ? (d < 0.1 ? d / 0.1 : 1 - (d - 0.1) / 0.1) : 0;
-}
-
 export class FaceRig {
   private targets = new Map<string, [THREE.Mesh, number][]>();
   private mouthShapes = new Set<string>();
@@ -201,6 +157,11 @@ export class FaceRig {
     return this.slots[index] ?? NORMAL_SLOT;
   }
 
+  /** ExpressionSettings.GetAbleBlink: whether a blink may start on this expression slot. */
+  ableBlink(index: number): boolean {
+    return this.slot(index).blink;
+  }
+
   /** The resting face (normal expression, mouth at rest, eyes open), for faces the viewer stops animating. */
   rest() {
     this.apply({ next: -1, last: -1, w: 1 }, REST_MOUTH, 0);
@@ -228,12 +189,17 @@ export class FaceRig {
     }
   }
 
+  /**
+   * Set the face: the expression crossfade through ExpressionController.CrossFadeExpression's
+   * AnimationCurve.EaseInOut(0, 0, 1, 1) (next gets curve(w), last the rest), the blink weight (BlinkController's, its
+   * curve already applied: the callers decide when a blink may start, ableBlink) and the mouth.
+   */
   apply(expr: { next: number; last: number; w: number }, mouth: Mouth, blink: number) {
     const params = new Map<string, number>();
     const add = (k: string, w: number) => params.set(k, (params.get(k) ?? 0) + w);
-    add(this.slot(expr.next).key, expr.w);
-    if (expr.w < 1) add(this.slot(expr.last).key, 1 - expr.w);
-    const b = this.slot(expr.w >= 0.5 ? expr.next : expr.last).blink ? blink : 0;
+    const w = easeInOut(expr.w);
+    add(this.slot(expr.next).key, w);
+    if (w < 1) add(this.slot(expr.last).key, 1 - w);
 
     const faceAcc = new Map<string, number>();
     const mouthAcc = new Map<string, number>();
@@ -244,7 +210,7 @@ export class FaceRig {
         const shapes = new Set([...Object.keys(f.open), ...Object.keys(f.blink ?? {})]);
         for (const s of shapes) {
           const open = f.open[s] ?? 0;
-          const v = f.blink ? open + ((f.blink[s] ?? 0) - open) * b : open;
+          const v = f.blink ? open + ((f.blink[s] ?? 0) - open) * blink : open;
           faceAcc.set(s, (faceAcc.get(s) ?? 0) + w * v);
         }
       }

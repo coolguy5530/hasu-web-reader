@@ -855,7 +855,13 @@ lip-sync on `Mouth_A…O`, plus an A/B mode (`Mouth_A`, `LipWeights [0, 40, 70]`
 - Blink only for emotions without `OverrideBlink` (for Kaho 3 of 46): the timer runs only while
   no blink or expression transition is active; close linearly over `CloseTime`, hold
   `CloseStayTime`, then the eyelids **snap** back on the first open frame (verified in
-  `TransitionBlink`, 0x4979A38). No randomness.
+  `TransitionBlink`, 0x4979A38). No randomness. The interval's timer also waits out `OpenFadeTime`, so blinks start
+  every `BlinkInterval + CloseTime + CloseStayTime + OpenFadeTime`. That's 5.3 s for Kaho. The intervals by character:
+  5 s for most, 6 s Sayaka, Tsukasa and Hiromi, 7 s Kozue, 8 s Tsuzuri. Open fade 0.15 s for Aoi, Ceras, Ginko, Hime,
+  Izumi, Kosuzu and Maika, 0.1 s for the rest (2026-12-22). The character viewer, the live costume picker's preview and
+  the campus walk use this blink on the live face rig (`src/live/faceTiming.ts` `storyBlinkAt`, a function of the
+  clock since she appeared). The game blinks a live costume only on a stream's switch packets (docs/live-viewer.md,
+  "Switch packets"), and these pages have no stream.
 - **Story lip-sync is an A/B flap, not vowels**: while a voice is audible the CRI lip-sync callback
   calls `PlayABLip`, which every `LipInterval` sets `Face_.Mouth_A` to a random entry of
   `LipWeights` (never the same index twice) **on top of** the expression's mouth; 0.2 s after the

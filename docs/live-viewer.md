@@ -242,6 +242,31 @@ the formats are in `scripts/mrs_export.py`'s docstring. In short:
   ExpressionSettings survive. The viewer draws Tsuzuri's 3 as `expression_laugh` (the one clip her
   controller has that no slot uses; it matches her face in the archive video) and the others as the
   normal face, blinking like the face drawn (`RETIRED_SLOTS` in `src/live/face.ts`).
+- **Switch packets: the expression's fade and the blinks** (5.1.0, `src/live/faceTiming.ts` `expressionAt` / `switchBlink`,
+  read 2026-12-22). `ExpressionReceiver` hands each `ExpressionData` to `ExpressionManager.UpdateExpression` (RVA
+  0x453B8F4). With `IsSwitchControl` set (its Weight is always 0) it restarts `AutoExpression`, a 0.11 s tween of the
+  cross-fade weight from 0 to 1, whatever the packet's weight. If `ShouldBlink` (0x453BB50: `GetAbleBlink` of next AND
+  last) holds, it also restarts `AutoBlink`. Without the flag it cross-fades by the packet's weight
+  (`CrossFadeExpression`). `AutoBlink.SetupDoTween` (0x453B730) builds `Sequence().Append(close).Append(open)`, then
+  `Pause()` and `SetAutoKill(false)`: two `DOTween.To`s, to 1 and back to 0, 0.1 s each, with no `SetEase`. The game's
+  `DOTweenSettings` (APK `resources.assets`, path id 100570) leaves `defaultEaseType` at 6 = OutQuad. The blink goes
+  through `BlinkController.CrossFadeBlink` and the cross-fade through `ExpressionController.CrossFadeExpression`, each
+  via an `AnimationCurve.EaseInOut(0, 0, 1, 1)` (a smoothstep) into the face's blend tree (next gets curve(w), last
+  1 − curve(w)). AutoBlink has no timer: **a live costume blinks only on a switch packet**, and the operators blink a
+  member by sending the expression she already has again. In fes-20260330, 2528 of the 6766 switch packets repeat the
+  previous packet; their gaps are irregular (5th / 50th / 95th percentile 1.5 / 3.9 / 9.8 s). `alst_export.py`'s
+  `write_faces` dropped them as duplicates until 2026-12-22, so the exports in the bucket miss those blinks until they
+  are re-exported (#457). Checked against the archive video: in that live's long MC (1880–2800 s), 57 of 73
+  eye closures measured in the video (iris pixels per frame) sit on a blinkable switch 0.33 ± 0.04 s earlier (the
+  archive's picture lead), against 8–16 at wrong leads. Ten of the 57 are repeat packets. Before 2026-12-22 the viewer
+  drew the last expression after every switch (weight 0), one switch behind, and blinked on a schedule of its own.
+  `MotionType.SyncTime` (`InGameOption`) would buffer the packets and lerp them every frame (`MrsReceiveDataBuffer`,
+  `GetLerpData` keeps the earlier packet's ids and flag), which would restart both tweens every frame while a switch is
+  the earlier packet. The archive video shows clean blinks, so the viewer plays each packet once.
+  - **The 2023 format has no flag**, so recordings up to 2024-01-31 (fes-20231030 to fes-20240131, wm-20231102 to
+    wm-20231231) never blink in the viewer. Their broadcasts do blink, e.g. fes-20231129 at 388.37 s: Kaho shuts her
+    eyes for two frames with no packet anywhere near (she holds slot 1 from 385.4 to 390.0 s). The 2023 client isn't in
+    any dump, and the recording may carry a blink command `mrs_export.py` doesn't decode (#458).
 - **103期2月度 packs muscles as (value + 1) × 10000** instead of value × 1000 (every other MRS
   recording, even 3月度, uses ALST's packing). `mrs_export.py` spots it by the raw median (≈10000 at
   rest instead of ≈0) and re-packs; decoded the plain way the members fold over with their legs up.
@@ -2228,7 +2253,7 @@ work, and the traps:
   matched the store's files, and the new objects checked to be those files gzipped (`gzip_live_chunks.py`). Likewise a folder that
   changed only in files a thumbnail never reads: on 2026-12-21 fes-20251031's `dmx.json`, `renderers.json` and `screens.json` were
   rewritten to the venue textures' WebP names, and thumbnails draw without the venue (`stage=0`, `setStage(false)`; those three
-  load only once a venue is in, LiveStage.ts), so `live/fes-20251031`'s recorded version was updated. Likewise code that can't change a picture: on 2026-12-21 (#369) `deferredMip0.ts` gained a function only the story reader calls and `gamePropMaterial.ts` an argument the live viewer never passes; four thumbnails re-rendered with them matched the bucket's (0 changed), and the two files' recorded hashes were updated. On 2026-12-22 (the manifest's 2026-12-23, UTC) three r170 → r187 (a new three version is an input) re-rendered all 474: 473 matched the bucket's; `3019104301` crossed the patch threshold (0.41%) on cloth settling half a pixel apart, which main's own re-render already shows below it (a 31-costume sample on main against the branch: 10 byte-identical, the rest at most 31/255 in speckles), so it was recorded stale, then uploaded at the user's word (#440; the old one is in the bucket's `tools/backups/live/costume-thumb-2026-12-22-before-440/`). A change outside the hashed files that still
+  load only once a venue is in, LiveStage.ts), so `live/fes-20251031`'s recorded version was updated. Likewise code that can't change a picture: on 2026-12-21 (#369) `deferredMip0.ts` gained a function only the story reader calls and `gamePropMaterial.ts` an argument the live viewer never passes; four thumbnails re-rendered with them matched the bucket's (0 changed), and the two files' recorded hashes were updated. On 2026-12-22 (the manifest's 2026-12-23, UTC) three r170 → r187 (a new three version is an input) re-rendered all 474: 473 matched the bucket's; `3019104301` crossed the patch threshold (0.41%) on cloth settling half a pixel apart, which main's own re-render already shows below it (a 31-costume sample on main against the branch: 10 byte-identical, the rest at most 31/255 in speckles), so it was recorded stale, then uploaded at the user's word (#440; the old one is in the bucket's `tools/backups/live/costume-thumb-2026-12-22-before-440/`). On 2026-12-22 the switch-packet blinks and fades (`face.ts`, `LiveStage.ts`) left the thumbnails' face as it was: at fes-20251031 900 s Kaho holds slot 0 (next = last, since a switch at 787.9 s) with no blink under either rule; four re-rendered (Kaho, Kozue, Hime, Ceras costumes) matched the bucket's (0 changed), and `face.ts`'s and `LiveStage.ts`'s hashes were updated, with `faceTiming.ts` (the timing rules moved out of `face.ts`) added. A change outside the hashed files that still
   reaches the picture (a new shader chunk imported only through a skipped module, say) isn't caught.
 - **Preview** (`src/live/costumePreview.ts`), modelled on Project Sekai's costume screen as its code shows it.
   `ScreenLayerLiveCostumeSelect` and `UIParts3DCharacterViewer` were read from the 7.1.1 client's Il2Cpp dump
@@ -2737,7 +2762,7 @@ again: the viewer's entry for every build, the placeholder plugin gone, the Memb
   drawn, as the game doesn't draw her, with a note; one who isn't there when the song begins dances round where she
   comes on. `src/characters/performance.ts` poses the shown costume from that member's recording with the choreo
   viewer's own pieces: the motion, lip and helper-bone chunks, the humanoid solver (`writePose`), the expression track
-  (`expressionRemap` onto another character's face), the viewer's auto blink (`blinkAt`: its own schedule, not the game's) and the hand props the stream spawned
+  (`expressionRemap` onto another character's face), the recording's blinks (its switch packets, as the choreo viewer plays them: `switchBlink`) and the hand props the stream spawned
   (items.json, ItemSyncTransform's world-position-and-rotation hold). Placed as LiveStage.stageRoot places her (the
   spawn's root rotation, the height by the shown body, the ground by the recorded one), less where she stood when the
   song began. On another character's body her arms take Unity's humanoid hand IK onto the performer's own hand goals
@@ -2774,8 +2799,8 @@ again: the viewer's entry for every build, the placeholder plugin gone, the Memb
   camera, background and controls are shared. **Each member's motion runs on its own clock** (2026-12-19, the user's
   ask): a motion starts from its beginning when it's picked, whatever the others are at, loops on its own length,
   and the play bar shows and scrubs the chosen member's (a performance's clock is its song's). With Repeat off each
-  one holds at her end and the stage pauses when all have; play then starts again whoever is at her end. The auto
-  blink runs on each one's clock. At most 3 members on touch screens, 6 elsewhere (Cleista:
+  one holds at her end and the stage pauses when all have; play then starts again whoever is at her end. Each one's
+  blink runs on her own clock. At most 3 members on touch screens, 6 elsewhere (Cleista:
   2 / 4 / 6 by its graphics setting); no height scaling (the game's models are at their own heights). Links carry the
   group (`w`, `si`, below; 2026-12-18).
   **Line up, everyone in a shot, lock places** (phase 3, 2026-12-21): View → Where they stand → Line up puts every
@@ -2859,8 +2884,10 @@ again: the viewer's entry for every build, the placeholder plugin gone, the Memb
   scrub LOD, #167).
 - **Face**: the face rig's own expressions (the game's Japanese labels, the key in words beside them), each shown as
   a picture of her face rendered from the costume on stage (`CharacterStage.renderFaces`: front on, eyes open, drawn
-  in one go on the stage's canvas when the Face section opens), the auto blink on the motion's clock (so a paused
-  frame doesn't blink), the mouth at rest.
+  in one go on the stage's canvas when the Face section opens), her blink on the motion's clock (so a paused frame doesn't blink): story mode's, every
+  `BlinkInterval` of her EmotionData (`src/live/storyBlink.ts`; docs/story-reader.md "Expressions, blinking, lip-sync"),
+  where the expression allows it (`ableBlink`), since the game blinks a live costume only on a stream's switch packets
+  (since 2026-12-22; before, a made-up schedule). The costume picker's preview does the same. The mouth stays at rest.
 - **Light presets** (View → Light, 2026-12-21, part of #161's remaining work; `src/characters/lightPresets.ts`): Photo
   Studio has no light presets (`src/live/photo.ts` is picture shapes and the lens), so they're the lights the game
   itself puts on the members, through the toon shader's own shadow steps (each material's stored `_1stShadowStep`,

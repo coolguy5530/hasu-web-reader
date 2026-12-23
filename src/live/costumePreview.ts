@@ -4,7 +4,8 @@ import { pickStoryMotionClips, playStoryMotion, storyMotionClipList, updateStory
 import { setToonTime } from "../engine/gameToonMaterial";
 import { retargetMotionClips } from "../engine/UberToonMaterial";
 import { assetUrl } from "../remoteAssets";
-import { FaceRig, blinkAt, type Mouth } from "./face";
+import { FaceRig, type Mouth } from "./face";
+import { blinkTimingOf, storyBlinkAt } from "./storyBlink";
 import type { PreviewModel } from "./costumeKit";
 import { characterOf, faceOf } from "./wardrobe";
 
@@ -412,7 +413,11 @@ export class CostumePreview {
       s.pivot.rotation.y = this.yaw;
       s.subBones?.();
       s.copyFaceBones?.();
-      s.face?.apply({ next: s.smile, last: s.smile, w: 1 }, CLOSED_MOUTH, blinkAt(7, this.time));
+      if (s.face) {
+        // story mode's blink on her EmotionData (storyBlink.ts): the game blinks a live costume only on a stream's packets
+        const timing = s.face.ableBlink(s.smile) ? blinkTimingOf(s.cid) : null;
+        s.face.apply({ next: s.smile, last: s.smile, w: 1 }, CLOSED_MOUTH, timing ? storyBlinkAt(timing, this.time) : 0);
+      }
       s.animateFace?.(dt);
     }
     this.draw(s);
