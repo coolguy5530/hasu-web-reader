@@ -37,8 +37,8 @@ choreo viewer, `live.html`), the way the game showed them, and look at the cast 
   so there, while a thigh is raised, its long hanging spring chains (skirts, coats, hems, jackets, hoodies) aim to hang
   from the hips, collide along each bone and are softened, and a MagicaCloth vertex-cloth skirt's front (the game's
   leaves Sayaka's seated ライブ衣装01 panel in a ridge, checked in Unity 2026-12-22) loses its bending and angle limits and
-  falls heavier onto the thighs (`seatedDrape`, character viewer only; `docs/live-viewer.md`, "Seated coats drape").
-  Every such case is listed in `docs/data-not-from-the-dump.md`.)
+  falls heavier onto the thighs, drawn on its cloth with a quarter of its pleats' relief (`seatedDrape`, character
+  viewer only; `docs/live-viewer.md`, "Seated coats drape"). Every such case is listed in `docs/data-not-from-the-dump.md`.)
 - **Shared links opened on phones come first.** Someone taps a link on their phone and it just
   works: loads fast, fits the screen, nothing off the edge.
 - **YouTube is the reference for the player** (controls over the picture, tap to show/hide, double
