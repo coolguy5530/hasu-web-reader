@@ -5,6 +5,7 @@ import { Dialogue } from "./Dialogue";
 import { Minimap } from "./Minimap";
 import { loadCampusData, nextTalk, type CampusData, type CampusTalk } from "./npcs";
 import { isTouch } from "../live/touch";
+import { characterOf } from "../live/wardrobe";
 
 /** Who you walk as when the link doesn't say: Kaho in her winter uniform with loafers (制服(冬)_ローファー). */
 const DEFAULT_PLAYER = "3d_costume_1006103101";
@@ -42,9 +43,10 @@ export default function CampusGame() {
       setNear(s.talking ? null : s.nearestNpc());
     };
     const params = new URLSearchParams(location.search);
-    void loadCampusData().then((d) => {
+    const playerKey = params.get("as") ?? DEFAULT_PLAYER;
+    void loadCampusData(characterOf(playerKey)).then((d) => {
       setData(d);
-      return s.start(params.get("as") ?? DEFAULT_PLAYER, START, d);
+      return s.start(playerKey, START, d);
     }, (e) => {
       console.warn("[campus]", e);
       setStatus("failed");
@@ -56,11 +58,11 @@ export default function CampusGame() {
   }, []);
 
   const startTalk = useCallback((n: Npc) => {
-    const t = nextTalk(n.data);
+    const t = nextTalk(n.data, data?.as);
     if (!t || !stage.current) return;
     stage.current.setTalking(n);
     setTalk({ npc: n, talk: t });
-  }, []);
+  }, [data?.as]);
   const endTalk = useCallback(() => {
     stage.current?.setTalking(null);
     setTalk(null);

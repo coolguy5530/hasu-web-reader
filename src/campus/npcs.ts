@@ -1,12 +1,13 @@
 import { assetUrl } from "../remoteAssets";
 
 /**
- * The members met on the campus and what they say (public/data/campus/npcs.json, scripts/make_campus_npcs.py): The
- * Buds' eight performers, each in the part of the campus the story has her speak in most, saying her own story lines
- * from there.
+ * The members met on the campus and what they say (public/data/campus/npcs.json and npcs-<cid>.json,
+ * made by coolguy5530/hasu-campus's tools/make_campus_npcs.py and copied here): The Buds' eight performers, each in the part of the campus the story has her speak in
+ * most. When you play one of the eight, npcs-<cid>.json gives real exchanges between you and her from the story;
+ * anyone else falls back to npcs.json (her own lines from her zone).
  */
-/** A line: Japanese, English (the reader's, or null), and the story motion she makes on it (or null). */
-export type CampusLine = [string, string | null, string | null];
+/** A line: Japanese, English (the reader's, or null), the story motion on it (or null), and optionally the speaker's cid. */
+export type CampusLine = [string, string | null, string | null, number?];
 export interface CampusTalk {
   /** The part (an index into parts) and its line number, for the reader's `?line=`. */
   p: number;
@@ -29,14 +30,33 @@ export interface CampusNpc {
 }
 export interface CampusData {
   live: string;
+  /** Which player character these talks are for (in npcs-<cid>.json; absent in the default npcs.json). */
+  as?: number;
+  /** That player character's name as the story's window writes it (花帆), for her own lines. */
+  asJa?: string;
   zones: { id: string; ja: string; en: string }[];
   /** [slug, label] per part the talks come from. */
   parts: [string, string][];
   npcs: CampusNpc[];
 }
 
-export async function loadCampusData(): Promise<CampusData> {
-  const res = await fetch(`${import.meta.env.BASE_URL}data/campus/npcs.json`);
+/** The characters with a per-player file (npcs-<cid>.json): The Buds' eight performers. Anyone else goes straight to npcs.json. */
+const PER_PLAYER = new Set([1031, 1032, 1033, 1041, 1042, 1043, 1051, 1052]);
+
+export async function loadCampusData(cid?: number): Promise<CampusData> {
+  const base = `${import.meta.env.BASE_URL}data/campus`;
+  if (cid && PER_PLAYER.has(cid)) {
+    try {
+      const res = await fetch(`${base}/npcs-${cid}.json`);
+      if (res.ok) {
+        const d = (await res.json()) as CampusData;
+        if (Array.isArray(d?.npcs)) return d;
+      }
+    } catch {
+      // (a failed request on a patchy link, an HTML fallback or a corrupt file: npcs.json instead)
+    }
+  }
+  const res = await fetch(`${base}/npcs.json`);
   if (!res.ok) throw new Error(`campus/npcs.json: ${res.status}`);
   return (await res.json()) as CampusData;
 }
@@ -57,10 +77,10 @@ export function readerLink(data: CampusData, talk: CampusTalk): string {
   return `${import.meta.env.BASE_URL}?story=${encodeURIComponent(slug)}&line=${talk.l}`;
 }
 
-/** Which of her talks comes next (kept per browser, so coming back to her goes on where you left off). */
-export function nextTalk(npc: CampusNpc): CampusTalk | null {
+/** Which of her talks comes next (kept per browser and player character, so coming back goes on where you left off). */
+export function nextTalk(npc: CampusNpc, as?: number): CampusTalk | null {
   if (!npc.talks.length) return null;
-  const key = `campus.talk.${npc.cid}`;
+  const key = as ? `campus.talk.${as}.${npc.cid}` : `campus.talk.${npc.cid}`;
   let i = 0;
   try {
     i = Number(localStorage.getItem(key) ?? 0) || 0;

@@ -4,10 +4,10 @@ import type { CampusData, CampusNpc, CampusTalk } from "./npcs";
 import { readerLink } from "./npcs";
 
 /**
- * A talk with a member, in the story's message window (storyLine.ts, StoryUIWindow): no box behind it, her name in
- * brackets over the line, white Klee One SemiBold with a thin black outline, at the foot of the screen; the reader's
- * English under the Japanese. No voice. A tap goes to her next line; after the last, the way to the scene in the reader
- * and the way out.
+ * A talk with a member, in the story's message window (storyLine.ts, StoryUIWindow): no box behind it, each line's
+ * speaker in brackets over the line, white Klee One SemiBold with a thin black outline, at the foot of the screen; the
+ * reader's English under the Japanese. No voice. A tap goes to the next line; after the last, the way to the scene in
+ * the reader and the way out.
  */
 export function Dialogue({ data, npc, talk, onClose }: { data: CampusData; npc: CampusNpc; talk: CampusTalk; onClose: () => void }) {
   const [i, setI] = useState(0);
@@ -31,6 +31,10 @@ export function Dialogue({ data, npc, talk, onClose }: { data: CampusData; npc: 
   const line = talk.lines[i];
   const last = i === talk.lines.length - 1;
   const part = data.parts[talk.p];
+  const speakerCid = line[3] ?? npc.cid;
+  // her, someone on the campus, or you (the file's own player, who may not be standing anywhere on it)
+  const speaker = speakerCid === npc.cid ? npc.ja
+    : data.npcs.find((n) => n.cid === speakerCid)?.ja ?? (speakerCid === data.as ? data.asJa : undefined) ?? "";
   // the game's outline: 0.05 em of black round the white glyphs (storyLine.ts OUTLINE_EM)
   const outline = "0 0 0.05em #000, 0 0 0.05em #000, 0 0 0.05em #000, 0 0 0.05em #000";
   return (
@@ -41,7 +45,7 @@ export function Dialogue({ data, npc, talk, onClose }: { data: CampusData; npc: 
       onClick={() => !last && setI(i + 1)}
     >
       <p className="text-[clamp(1rem,3.6vw,1.6rem)] font-semibold text-white" style={{ fontFamily: font, textShadow: outline }}>
-        [{npc.ja}]
+        [{speaker}]
       </p>
       <p
         className="mt-1 max-w-3xl whitespace-pre-line text-[clamp(1.15rem,4.4vw,2.05rem)] font-semibold leading-snug text-white"

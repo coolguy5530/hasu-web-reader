@@ -1,6 +1,8 @@
 # The campus walk (`campus.html`, `src/campus/`)
 
-Milestones and their status: `docs/campus-roadmap.md`.
+Its plans and milestones (`docs/campus-roadmap.md`), the members' data and its generator, the campus issues and the Unity
+version are in [coolguy5530/hasu-campus](https://github.com/coolguy5530/hasu-campus) (moved there 2026-12-22); this doc
+is the browser version's.
 
 A small RPG on the game's own campus (2026-12-22, the user's idea after seeing the unofficial 蓮を散歩,
 hasunosora-campus.com): walk a member round the school at night, meet the other members, and read what the story has
@@ -53,7 +55,7 @@ stays dark where the crowd stood (left out: crowds are off on phones, and walkin
   rig with the auto blink, cloth). Everyone wears her winter uniform with loafers (`3d_costume_1006…`, series 1006; Kozue
   and Sayaka hairstyle 02, the only ones with loafers).
 
-## Members you meet (`scripts/make_campus_npcs.py` → `public/data/campus/npcs.json`)
+## Members you meet (hasu-campus's `tools/make_campus_npcs.py` → `public/data/campus/npcs.json`, `npcs-<cid>.json`, copied here with `--site`)
 
 The eight who performed The Buds (its `index.json` members), less whoever you play. Each part of the campus the story
 also goes to is a zone, with the story places whose background notes or 3D sets name it:
@@ -68,12 +70,22 @@ also goes to is a zone, with the story places whose background notes or 3D sets 
 
 A member stands in the zone where she has the most lines alone, two at most to a zone (2026-12-22: Kaho and Ginko at
 the gate, Sayaka and Rurino in the courtyard, Kosuzu and Ceras in front of the school, Hime at the 2nd music hall, Izumi
-at the gym), in her most common standing motion there. A talk is up to three of her lines in a row in one part, no one
-else speaking between, at least 12 characters (less dots and marks), lines of dots alone skipped; the 105th term's first,
-20 kept each (123 talks, 42 kB). Each keeps the reader's English and line number; the stage puts her on the open floor
-nearest her spot (`Ground.openSpotNear`) and builds her when you come within 48 m (32 on phones), freeing her past 70
-(48). The minimap is the campus drawn once from straight above, the members as the story's little face icons
-(`charamini_icon_face_sd_<id>_01`).
+at the gym), in her most common standing motion there. What she says depends on who you play (`?as=`):
+
+- **Playing one of The Buds' eight** (`npcs-<cid>.json`, 49–56 kB each): each talk is a real exchange between you and
+  her in one part at the same place — your line immediately followed by her reply (both speaking alone, `characterId`
+  set), continuing up to 3 lines each way while they alternate — at her zone's places first, then anywhere else at school (school scenes only: the user, 2026-12-22),
+  105th term first, at least 12 characters (less dots and marks), 20 kept per pair (up to 140 talks per player character;
+  1,109 talks across all 8 files, all in school scenes (checked against each talk's first line), 269 at her spot; 16 to 20 per pair). Each line carries its speaker's
+  `characterId`, so the message window shows `[花帆]` for yours and hers for her reply.
+- **Anyone else** (fallback `npcs.json`): up to three of her own lines in a row in one part at her zone's places, no
+  one else speaking between, at least 12 characters, lines of dots alone skipped; 105th term first, 20 kept each
+  (123 talks, 42 kB).
+
+Each line keeps the reader's English, its story motion and the talk's starting line number (`?line=`); the stage puts
+her on the open floor nearest her spot (`Ground.openSpotNear`) and builds her when you come within 48 m (32 on phones),
+freeing her past 70 (48). The minimap is the campus drawn once from straight above, the members as the story's little
+face icons (`charamini_icon_face_sd_<id>_01`).
 
 Phones: not run on an iPhone. The choreo viewer already draws stage 38 with all eight members on phones (The Buds);
 the walk draws the same venue with less of the show (no crowd, moving lights or screens) and at most the members within
@@ -81,7 +93,7 @@ the walk draws the same venue with less of the show (no crowd, moving lights or 
 (2026-12-22): the minimap (132 px), Home, the joystick's corner, the Talk button and the message window (18.4 px Klee
 One, 44 px buttons) all on screen.
 
-## Driving (scoped 2026-12-22, not started: #411)
+## Driving (scoped 2026-12-22, not started: hasu-campus#8)
 
 Asked for "like GTA". No drivable vehicle is in the dump: the story's buses and shinkansen are views out of their
 windows (`ppadv028_buswindow` and its dusk/snow versions, `ppadv366_shinkansenwindow`), the one vehicle model is
@@ -96,4 +108,4 @@ one of the story's seated motions (着座), and on phones the joystick to steer 
 
 The motion on each line (in the data, not played), story expressions (the story's `EmotionData` keys don't map onto the
 live face rig), the crowd, NPCs walking (phase 3), performances on the campus (phase 4), driving: `docs/followups.md`
-(#406–#411).
+(hasu-campus #3–#8).
