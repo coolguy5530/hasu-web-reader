@@ -128,15 +128,22 @@ and its notes are in `.inspect-tmp/tools/hailstorm/`.
     `fes-20251228` match live audio BPM within 0.4 BPM (`405117` 140 vs 139.7, `405118` 203 vs 203.0,
     `405120` 172 vs 171.6, `405123` 171 vs 171.0, `405129` 130 vs 130.4).
   - **Fes×LIVE alignment (`scripts/align_charts.py`, `live/charts/alignments.json`)**: checked across all
-    20 Fes×LIVE concerts (97 songs total: 74 have rhythm-game charts, 23 older songs have none in the
-    dump). All 74/74 align cleanly with zero mismatches (`0` mismatch): **34 `full`** (the game track is
+    20 Fes×LIVE concerts (97 performances: 74 have a rhythm-game chart; 23 performances of 21 titles have
+    none in the dump, and not only older songs: 月夜見海月, AURORA FLOWER, COMPASS and いつでも、いつまでも are
+    2024–2025 songs, and 365 Days isn't in `musics.tsv` at all). All 74/74 align cleanly with zero mismatches (`0` mismatch): **34 `full`** (the game track is
     an unbroken opening segment of the full-size live performance, 48-band spectral cosine similarity
     0.74–0.92; e.g. `fes-20251228` 雪舞う空と二秒の永遠 `405129`, シアター生き様 `405123`, バイタルサイン
     `405118`) and **40 `split`** (the game track skips verse 2 / bridge and splices straight to the outro,
-    so `alignments.json` gives two exact segments `[0..spliceChartSec]` at `audioOffsetSec` and
-    `[spliceChartSec..chartEndSec]` at `outroAudioOffsetSec`, e.g. Dream Believers `105101` splices at
-    `99 s` with `+177.8 s` skipped across 7 concerts). Median note-to-onset distance across all 74 aligned
+    so `alignments.json` gives two segments `[0..spliceChartSec]` at `audioOffsetSec` and
+    `[spliceChartSec..chartEndSec]` at `outroAudioOffsetSec`; the splice is found to one 20 ms spectrum
+    frame (since 2026-12-23; before, to the whole second), e.g. Dream Believers `105101` splices at
+    99.20–99.32 s with `+177.8 s` skipped in all 9 of its performances). Median note-to-onset distance across all 74 aligned
     performances is ~4.6 ms (range 3.2–20.2 ms, onset enrichment 1.62–3.28× baseline).
+  - **24 of the 74 use another version's chart** (`titleMatch: "version_variant"`): the dump charts only
+    104期-and-later versions, so a performance titled without its version (20: 17 from October 2023 to March 2024,
+    the 103期 year, and Dream Believers three times in 2025–26), `夏めきペイン（105期Ver.）` (405111 has no chart) or `Dream Believers（SAKURA Ver.）` (104119, none) gets the
+    charted version of the same song (the title without its bracket, `bare_title`). A stand-in:
+    `docs/data-not-from-the-dump.md`.
 
 ## The game's code (`data-inspect/client-dump-5.1.0/`)
 

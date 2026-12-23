@@ -7,17 +7,18 @@ For every song in `public/assets/live/fes-*/index.json` that has a matching rhyt
    via `scripts/vgmstream_wasm.cjs`) and extracts the song's window from `fes-<id>/audio.m4a`
    (via `ffmpeg`, 22,050 Hz mono).
 2. Computes centered-STFT spectral-flux onset envelopes (`n_fft=1024`, `hop=220` ≈ 9.98 ms) for
-   both tracks and cross-correlates the opening 35 s of the game track against the live segment
-   (searching around `timeline.start`, with parabolic sub-frame peak refinement) to find the exact
-   `audioOffsetSec` where chart `t = 0` starts in `audio.m4a`.
-3. Tracks correlation across 15 s windows over the full chart duration (`0..chartEndSec`) to
-   distinguish:
-   - `full`: the Fes×LIVE plays the same game-size cut as `bgm_live_<soundId>.acb` (every 15 s
-     window stays locked within ±80 ms of `audioOffsetSec`, and notes align across the full chart);
-   - `partial`: the opening matches at `audioOffsetSec`, then the live diverges (e.g. plays a full
-     4-minute arrangement with verse 2 / guitar solo while the game chart is a 2-minute cut),
-     recording `validUntilSec` where continuous alignment ends;
-   - `mismatch`: different tempo or arrangement (e.g. acoustic/ballad version).
+   both tracks and cross-correlates the opening 45 s of the game track against the live segment
+   (searching around `timeline.start`, with parabolic sub-frame peak refinement), then refines it by
+   the median drift of 10 s windows over the first 60 s, to find `audioOffsetSec`, where chart `t = 0`
+   starts in `audio.m4a`.
+3. Compares 48-band spectra second by second at that offset and at the best later shift of the game
+   track's last 12 s, to classify:
+   - `full`: the Fes×LIVE plays the same game-size cut as `bgm_live_<soundId>.acb`: one segment;
+   - `split`: the live plays a longer arrangement and the game's cut is spliced from it: the chart
+     plays at `audioOffsetSec` up to `spliceChartSec` (found to one 20 ms spectrum frame), then at
+     `outroAudioOffsetSec` (`extraLiveSec` later). `segments` lists both; `validUntilSec` is the
+     splice, where the first segment ends, not where the chart stops;
+   - `mismatch`: different tempo or arrangement (e.g. acoustic/ballad version): no segments.
 4. Scores Master-chart note times against the live audio's onset peaks (onset enrichment ratio,
    median distance to nearest peak, % within 35 ms / 50 ms) and writes the alignment table to JSON.
 
@@ -177,6 +178,9 @@ def score_notes_on_odf(
     }
 
 
+MAX_WAV_BYTES = 600 * SR * 2 + 1_000_000  # 10 minutes of 22,050 Hz mono s16
+
+
 def decode_acb_to_wav22k(
     acb_src: Path,
     sound_id: int,
@@ -212,7 +216,9 @@ def decode_acb_to_wav22k(
         )
         tmp_out = out_wav.with_suffix(".tmp.wav")
         subprocess.run(
-            [ffmpeg_bin, "-y", "-v", "error", "-i", str(td_path / "out.wav"), "-ac", "1", "-ar", str(SR), str(tmp_out)],
+            # bounded (a song is under 10 minutes): -t and -fs, so a bad decode can't fill the disk
+            [ffmpeg_bin, "-y", "-v", "error", "-i", str(td_path / "out.wav"), "-t", "600", "-ac", "1", "-ar", str(SR),
+             "-fs", str(MAX_WAV_BYTES), str(tmp_out)],
             check=True,
         )
         tmp_out.replace(out_wav)
@@ -238,6 +244,8 @@ def extract_live_segment(
             "1",
             "-ar",
             str(SR),
+            "-fs",
+            str(int(dur_s * SR * 2) + 1_000_000),
             str(out_wav),
         ],
         check=True,
@@ -251,11 +259,18 @@ def match_music_id(
     exact = [c for c in by_title.get(nt, []) if c["hasChart"]]
     if exact:
         return exact[0], "exact"
-    base = norm_title(title_ja.split("（")[0].split("(")[0])
-    pref = [c for k, v in by_title.items() if k.startswith(base) for c in v if c["hasChart"]]
+    # another version of the same song (its title without the version in brackets), standing in for one the dump
+    # has no chart for (docs/data-not-from-the-dump.md); the same bare title, not a prefix (マハラジャンボリーⅡ)
+    base = bare_title(title_ja)
+    pref = [c for k, v in by_title.items() if bare_title(k) == base for c in v if c["hasChart"]]
     if pref:
         return pref[0], "version_variant"
     return None, "none"
+
+
+def bare_title(title: str) -> str:
+    """A song title without its version: `Dream Believers（104期Ver.）` → `dreambelievers`."""
+    return norm_title(title).split("(")[0]
 
 
 def find_ffmpeg() -> str:
@@ -330,7 +345,7 @@ def align_one_performance(
         audio_offset_sec += float(np.median(drifts)) / 1000.0
     delta_from_tl = audio_offset_sec - tl_start
 
-    # 2. Spectral cosine similarity per second at shift=0 vs best later outro shift (detects exact game-cut splice!)
+    # 2. Spectral cosine similarity per second at shift=0 vs best later outro shift (finds a game-cut splice)
     off_f = max(0, int(round((audio_offset_sec - win_start) * spec_fps)))
     live_from_off = live_spec[off_f:]
     n_sec = int(min(len(game_spec), len(live_from_off)) // spec_fps)
@@ -402,12 +417,23 @@ def align_one_performance(
         lo_k = min(20, max(5, n_sec // 4))
         hi_k = max(lo_k + 1, n_sec - 3)
         best_k = max(range(lo_k, hi_k), key=lambda k: sum(sims_0[:k]) + sum(sims_outro[k:]))
+        # Then to one spectrum frame (20 ms) within a second either side: the same prefix + suffix sum, frame by frame
+        # (frames outside [a, b) count the same wherever the cut falls in it)
+        a = max(0, int(round((best_k - 1) * spec_fps)))
+        b = min(int(round((best_k + 1) * spec_fps)), len(game_spec), len(live_from_off) - shift_f)
+        splice_sec = float(best_k)
+        if b > a:
+            g = game_spec[a:b]
+            f0 = np.sum(g * live_from_off[a:b], axis=1)
+            fo = np.sum(g * live_from_off[a + shift_f : b + shift_f], axis=1)
+            score = np.concatenate([[0.0], np.cumsum(f0)]) + (fo.sum() - np.concatenate([[0.0], np.cumsum(fo)]))
+            splice_sec = (a + int(np.argmax(score))) / spec_fps
         prefix_sim = float(np.mean(sims_0[:best_k]))
         tail_sim_at_0 = float(np.mean(sims_0[best_k:]))
         tail_sim_at_outro = float(np.mean(sims_outro[best_k:]))
         if tail_sim_at_outro - tail_sim_at_0 >= 0.08:
             outro_re_lock = {
-                "spliceChartSec": float(best_k),
+                "spliceChartSec": round(splice_sec, 3),
                 "outroAudioOffsetSec": round(outro_offset, 4),
                 "extraLiveSec": round(best_shift_s, 3),
                 "prefixSpecSim": round(prefix_sim, 3),
@@ -500,7 +526,7 @@ def main() -> None:
         type=Path,
         default=main_root / ".inspect-tmp" / "tools" / "vgmstream-wasm" / "vgmstream-cli.js",
     )
-    ap.add_argument("--bgm-cache", type=Path, default=ROOT / ".inspect-tmp" / "charts" / "_bgm_cache")
+    ap.add_argument("--bgm-cache", type=Path, default=dc.shared_cache(main_root, "_bgm_cache"))
     ap.add_argument("--out", type=Path, default=ROOT / ".inspect-tmp" / "charts" / "alignments.json")
     ap.add_argument("--lives", nargs="*", help="optional subset of live ids (e.g. fes-20251228)")
     args = ap.parse_args()
@@ -508,10 +534,11 @@ def main() -> None:
     ffmpeg_bin = find_ffmpeg()
     driver_cjs = ROOT / "scripts" / "vgmstream_wasm.cjs"
 
+    # songs with a Master chart, the one aligned
     chart_mids = {
         int(p.stem.split("_")[2])
-        for p in args.charts.glob("rhythmgame_chart_*.json")
-        if len(p.stem.split("_")) >= 4 and p.stem.split("_")[2].isdigit()
+        for p in args.charts.glob("rhythmgame_chart_*_04.json")
+        if p.stem.split("_")[2].isdigit()
     }
     if not chart_mids:
         raise SystemExit(f"No decoded charts found in {args.charts}; run scripts/decode_charts.py --all first")
@@ -627,7 +654,7 @@ def main() -> None:
         if res["status"] == "split":
             o = res["outroReLock"]
             extra = (
-                f" splice@{o['spliceChartSec']:.0f}s (+{o['extraLiveSec']:.1f}s live, "
+                f" splice@{o['spliceChartSec']:.2f}s (+{o['extraLiveSec']:.1f}s live, "
                 f"sim {o['tailSpecSimAtZero']:.2f}->{o['tailSpecSimAtOutro']:.2f})"
             )
         print(

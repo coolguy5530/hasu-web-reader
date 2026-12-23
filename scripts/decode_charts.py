@@ -555,6 +555,12 @@ def resolve_targets(
     return selected
 
 
+def shared_cache(main_root: Path, name: str) -> Path:
+    """`.inspect-tmp/charts/<name>`: the main checkout's when it has one (worktrees share it), else this worktree's."""
+    shared = main_root / ".inspect-tmp" / "charts" / name
+    return shared if shared.is_dir() else ROOT / ".inspect-tmp" / "charts" / name
+
+
 def main() -> None:
     main_root = find_main_repo(ROOT)
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -576,8 +582,8 @@ def main() -> None:
     ap.add_argument(
         "--raw-dir",
         type=Path,
-        default=ROOT / ".inspect-tmp" / "charts" / "raw",
-        help="cache directory holding extracted encrypted raw/xx/<name> files",
+        default=shared_cache(main_root, "raw"),
+        help="cache directory holding extracted encrypted raw/xx/<name> files (default: the main checkout's, if it has one)",
     )
     ap.add_argument(
         "--masterdata",
@@ -592,12 +598,14 @@ def main() -> None:
         help="output directory for decoded JSON files (must be git-ignored)",
     )
     ap.add_argument("--pretty", action="store_true", help="pretty-print output JSON")
-    ap.add_argument("--write-index", action="store_true", help="write index.json summarizing all decoded charts in --out")
+    ap.add_argument("--write-index", action="store_true", help="write index.json summarizing every chart (needs --all, every difficulty)")
     ap.add_argument("--no-verify", action="store_true", help="do not fail if maxCombo differs from musicscores.tsv")
     args = ap.parse_args()
 
     if not args.all and not args.targets:
         ap.error("specify one or more targets (e.g. 405129) or --all")
+    if args.write_index and (not args.all or args.difficulty):
+        ap.error("--write-index lists every chart: run it with --all and no --difficulty")
 
     if not args.manifest.is_file():
         raise SystemExit(f"manifest not found: {args.manifest}")
