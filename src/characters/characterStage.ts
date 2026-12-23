@@ -61,6 +61,11 @@ export const DEFAULT_FOV = 31;
 /** How long of the motion before a jump the cloth is run through, so a paused frame shows it settled. */
 const CLOTH_LEAD_S = 0.6;
 const CLOTH_STEP_S = 1 / 60;
+/**
+ * Seated coats and skirts drape (seatedDrape, an approved exception: docs/data-not-from-the-dump.md); dev ?drape=0 builds
+ * the game's, to compare. Read as the page opens: the viewer rewrites the address without it.
+ */
+const SEATED_DRAPE = !(import.meta.env.DEV && new URLSearchParams(location.search).get("drape") === "0");
 /** While the play bar is dragged the cloth only resets; the run-up waits until the drag has been still this long (LiveStage SCRUB_HOLD_MS). */
 const SCRUB_HOLD_MS = 200;
 /** A shot or angle picked on the page: how long the camera takes to swing round to it (s). */
@@ -2186,8 +2191,8 @@ export class CharacterStage {
         const outfitAv = await this.kit.avatar(outfit);
         // a grafted head's body stands at the head's height, as in the live viewer (CostumeKit.bodyScale, #280)
         // a seated coat or skirt drapes over her knees, where the game's stands out (it never framed it): an approved
-        // exception for this viewer only (createUtjSpringBonesFromJson, docs/data-not-from-the-dump.md)
-        const built = await this.kit.buildModel(key, outfitAv, "viewer", "#ffffff", await this.kit.bodyScale(key, outfitAv), { seatedDrape: true });
+        // exception for this viewer only (createUtjSpringBonesFromJson, docs/data-not-from-the-dump.md; SEATED_DRAPE)
+        const built = await this.kit.buildModel(key, outfitAv, "viewer", "#ffffff", await this.kit.bodyScale(key, outfitAv), { seatedDrape: SEATED_DRAPE });
         if (!built) return null;
         if (this.disposed) {
           built.cloth?.dispose();
