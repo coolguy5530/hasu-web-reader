@@ -194,6 +194,18 @@ interface EffectsJson {
   animations: Record<string, Animation>;
 }
 
+/**
+ * Where the bindings were at an earlier song time (MvStage): the MV camera then (null: not known, e.g. under the free
+ * camera), and a stage node, the sub camera or a dancer's bone then, as an object whose matrixWorld is that pose. A
+ * world-space particle stays where its emitter was at its birth, wherever the binding has moved since.
+ */
+export interface PastBindings {
+  camera(t: number): THREE.PerspectiveCamera | null;
+  resolve(binding: string, nodeName: string, t: number): THREE.Object3D | null;
+  /** whether the binding can be somewhere else at another time (a stage node no track moves can't) */
+  moves(binding: string, nodeName: string): boolean;
+}
+
 export interface MvEffects {
   root: THREE.Object3D;
   /**
@@ -201,7 +213,7 @@ export interface MvEffects {
    * sorting); `resolveParent` finds a stage node (binding "StageDecoration0", node name) or a dancer's bone
    * ("Character<n>") for entries bound to one (null: not there, the entry isn't shown).
    */
-  update(t: number, camera: THREE.PerspectiveCamera, resolveParent?: (binding: string, nodeName: string) => THREE.Object3D | null): void;
+  update(t: number, camera: THREE.PerspectiveCamera, resolveParent?: (binding: string, nodeName: string) => THREE.Object3D | null, past?: PastBindings): void;
   /**
    * The effect prefabs' LiveMonitor renderers (supernova's firework screens show the sub camera): the stage adopts them
    * (MvEnvironment.adoptMonitors), as its own monitors; `base` the folder their textures are in
@@ -1727,6 +1739,10 @@ interface Instance {
   authored: THREE.Matrix4;
   /** its binding's world matrix this frame */
   bind: THREE.Matrix4;
+  /** this frame's song time, its entry's clip time and time scale (a past clip time's song time) */
+  song: number;
+  local: number;
+  scale: number;
   /** each node's rest transform */
   restOf: Map<THREE.Object3D, Instance["rest"][number]>;
   nodes: Map<string, THREE.Object3D>;
@@ -1972,7 +1988,7 @@ export async function loadMvEffects(base: string, signal?: AbortSignal): Promise
       }
     }
     root.add(object);
-    return { object, authored, bind: new THREE.Matrix4(), restOf: new Map(rest.map((r) => [r.node, r])), nodes, rest, materials, systems };
+    return { object, authored, bind: new THREE.Matrix4(), song: 0, local: 0, scale: 1, restOf: new Map(rest.map((r) => [r.node, r])), nodes, rest, materials, systems };
   };
 
   // clips of a prefab that never overlap share an instance
@@ -2188,8 +2204,37 @@ export async function loadMvEffects(base: string, signal?: AbortSignal): Promise
   const pastS = new THREE.Vector3();
   const pastM = new THREE.Matrix4();
   const pastW = new THREE.Matrix4();
+  /** this frame's past bindings (update's `past`) and the camera drawn with */
+  let pastNow: PastBindings | undefined;
+  let cameraNow: THREE.PerspectiveCamera | null = null;
+  /** whether an entry's binding can move (a dancer, a camera, a stage node a track moves), so its past pose counts */
+  const movesOf = new Map<string, boolean>();
+  const bindingMoves = (e: Entry) => {
+    if (!pastNow || (LIVE_EFFECT.test(e.binding ?? "") && !e.parentNodeName)) return false;
+    let v = movesOf.get(e.id);
+    if (v === undefined) movesOf.set(e.id, (v = pastNow.moves(e.binding ?? "", e.parentNodeName ?? "")));
+    return v;
+  };
+  /** the bindings' past world matrices this frame, by entry and 1/240 s of song time (shared by the entry's systems) */
+  const pastBinds = new Map<string, THREE.Matrix4 | null>();
+  /** the entry's binding at clip time `local` (its song time from this frame's): where it was then, else as now */
+  const bindAt = (inst: Instance, e: Entry, local: number, out: THREE.Matrix4) => {
+    if (!bindingMoves(e) || Math.abs(local - inst.local) < 1e-9) return out.copy(inst.bind);
+    const song = Math.round((inst.song - (inst.local - local) / (inst.scale || 1)) * 240);
+    const key = `${e.id}|${song}`;
+    let m = pastBinds.get(key);
+    if (m === undefined) {
+      const at = song / 240;
+      // (the MV camera then only where it's what places the entry: MainCamera, a camera decoration's size)
+      const cam = e.binding === "MainCamera" || e.parentNodeName === "CameraDecoration" ? pastNow!.camera(at) : null;
+      const found = bindingMatrix(e, cam ?? cameraNow!, (b, n) => pastNow!.resolve(b, n, at));
+      m = found ? found.clone() : null;
+      pastBinds.set(key, m);
+    }
+    return out.copy(m ?? inst.bind);
+  };
   /**
-   * A system's simulation space at clip time `local` of the entry (its prefab's animation then, the binding as now),
+   * A system's simulation space at clip time `local` of the entry (its prefab's animation then, its binding then),
    * as the animate pass would have left it.
    */
   const simAt = (inst: Instance, e: Entry, sd: SystemDraw, local: number, out: THREE.Matrix4) => {
@@ -2197,7 +2242,7 @@ export async function loadMvEffects(base: string, signal?: AbortSignal): Promise
     const byNode = e.animation ? channelsOf(e.animation) : null;
     const fps = anim?.fps ?? 30;
     const time = anim?.loop && (anim.duration ?? 0) > 0 ? mod(local, anim.duration!) : local;
-    pastW.copy(inst.bind);
+    bindAt(inst, e, local, pastW);
     for (const n of chainOf(inst, sd.node)) {
       const rest = inst.restOf.get(n);
       pastP.copy(rest?.p ?? n.position);
@@ -2223,12 +2268,12 @@ export async function loadMvEffects(base: string, signal?: AbortSignal): Promise
     Math.min(local, Math.max(0, em.speed > 0 ? (clock - em.prewarm) / em.speed + em.delay : local));
   /**
    * A world-space system's birth → now map (Unity axes): Unity keeps a world-space particle where it was born, so
-   * where the prefab's animation has moved the emitter since, the particle stays behind. Only the animation's motion
-   * is known at a past time: the binding (a stage node, a dancer, the camera) is taken as now.
+   * where the emitter has moved since (its prefab's animation, its binding: a dancer's bone, a camera, a stage node, at
+   * their past poses from `past`), the particle stays behind.
    */
   const setToNow = (inst: Instance, e: Entry, sd: SystemDraw, local: number) => {
     sd.toNowCache.clear();
-    if (sd.em.isSub || sd.em.def.simulation?.space !== 1 || !chainMoves(inst, e, sd.node)) {
+    if (sd.em.isSub || sd.em.def.simulation?.space !== 1 || (!chainMoves(inst, e, sd.node) && !bindingMoves(e))) {
       sd.toNow = undefined;
       return;
     }
@@ -2253,8 +2298,10 @@ export async function loadMvEffects(base: string, signal?: AbortSignal): Promise
   const rodTables = new Map<string, number[]>();
   const rodBirths = (inst: Instance, e: Entry, sd: SystemDraw, local: number, first: number, last: number, out: Births) => {
     const em = sd.em;
-    if (!em.rod || em.speed <= 0 || !chainMoves(inst, e, sd.node)) return;
-    const key = `${e.id}|${sd.node.id}`;
+    if (!em.rod || em.speed <= 0 || (!chainMoves(inst, e, sd.node) && !bindingMoves(e))) return;
+    // (a camera-bound one's table under the free camera, its past unknown, apart from the MV camera's)
+    const free = e.binding === "MainCamera" && !!pastNow && !pastNow.camera(inst.song);
+    const key = `${e.id}|${sd.node.id}${free ? "|free" : ""}`;
     let table = rodTables.get(key);
     if (!table) rodTables.set(key, (table = [0]));
     const h = 1 / 60;
@@ -2605,8 +2652,11 @@ export async function loadMvEffects(base: string, signal?: AbortSignal): Promise
     root,
     monitors,
     base,
-    update(t, camera, resolveParent) {
+    update(t, camera, resolveParent, past) {
       if (disposed) return;
+      pastNow = past;
+      cameraNow = camera;
+      pastBinds.clear();
       smokeTime.value = t;
       camera.updateMatrixWorld();
       root.updateWorldMatrix(true, false);
@@ -2632,6 +2682,9 @@ export async function loadMvEffects(base: string, signal?: AbortSignal): Promise
         // the prefab root's own (possibly animated) transform, under its binding
         inst.authored.compose(inst.object.position, inst.object.quaternion, inst.object.scale);
         inst.bind.copy(parent);
+        inst.song = t;
+        inst.local = local;
+        inst.scale = entry.timeScale ?? 1;
         inst.object.matrix.copy(rootInv).multiply(parent).multiply(inst.authored);
         inst.object.visible = true;
         inst.object.updateMatrixWorld(true);

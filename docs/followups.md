@@ -466,11 +466,8 @@ Other sessions have these. Check before starting something that overlaps.
 - **MV field audit** (#398, 2026-12-22): the exports checked field by field against the player (`docs/pjsk-mv.md`, "The
   field-by-field audit"). Fixed on the branch and in beta: fog, foreground blur, floor reflections (planar too),
   effect light and keywords, clip choice, post track types, int curves, CopyTransform and StageObjDrawCameraSelect,
-  material channels, texture-only shaders, particle modes, Unity's built-in meshes, monitors and sprites in effect
-  prefabs, effects on the sub camera's rig. Left:
-  - **Particles on a moving binding** (world space, Rate over Distance): 1,479 systems on a dancer's bone in 31 MVs
-    (0252's fingertip star trails, 0539's toe ripples, 0015), about 300 on cameras and stage nodes. They move rigidly
-    with the emitter; their past poses need the binding evaluated at past times (needs a decision, see the PR).
+  material channels, texture-only shaders, particle modes (world-space ones on a moving binding too), Unity's built-in
+  meshes, monitors and sprites in effect prefabs, effects on the sub camera's rig. Left:
   - **0509's monitor fields animated by effect clips** (`eff_0509_mb_*`, 107 MonoBehaviour channels, not exported).
   - **Skinned meshes in effect prefabs** (not exported; お気に召すまま [0106]'s two effect monitors among them).
   - The stretched billboards' camera velocity scale, the `m_Loop` and `MeshEnable_*` clips, Point filtering.

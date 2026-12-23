@@ -813,9 +813,16 @@ from the effect timeline bundle (`live_pv/timeline/<mv>/effect`), whose prefabs 
     simulation space then, the binding as now) and maps the start point and the start-velocity travel from there into
     now's simulation space (Velocity over Lifetime and gravity stay as now has them, as Unity applies them each frame);
     a still emitter's particles are unchanged. 熱風's ribbon emitters (A001–A005) now leave their sparkles along the
-    path where the official video draws its trails (`.inspect-tmp/mv-particles/off/0489/grid.png`). Not played: the
-    binding's own motion (783 systems on a dancer's bone, 217 on stage nodes, 75 on the camera: their past poses
-    would need the dancers and the stage evaluated at past times, or a history that a seek loses).
+    path where the official video draws its trails (`.inspect-tmp/mv-particles/off/0489/grid.png`). The binding's own
+    motion too, since 2026-12-22 (1,479 systems on a dancer's bone in 31 MVs, about 300 on cameras and stage nodes):
+    MvStage hands the effects the bindings at any earlier song time (`PastBindings`): the MV camera and the sub camera
+    posed from their clips then, a stage node from the stage's tracks (`MvEnvironment.nodeWorldAt`; CopyTransform and
+    LookAt left out), a dancer's anchor from her body posed then (`poseBody`, the humanoid solve and formation only),
+    sampled at 30 Hz per anchor, interpolated, her pose now put back after (`anchorAt`). Stateless: a seek gives the
+    same particles as playing up to the time. Under the free camera, a MainCamera-bound system's past isn't known (taken
+    as now). A particle's song time is its clip time's from now's on a straight line (a held or looped clip's
+    extrapolation bends it), and a Character track's dancer is the one playing it now (one an override handed it to
+    since is taken as hers then too). 0252 DREAM PLACE's fingertip stars at 46 s now rise and spread above the dancers as in its official video.
 - **Unity's built-in meshes** (2026-12-22): prefabs reference Unity's own Cube (path id 10202) and Plane (10209) in
   `Library/unity default resources`, which ships with the engine (the APK carries it), not in a bundle. The exporters
   couldn't resolve them and left the renderers out: 気まぐれメルシィ [0281]'s cyan cube particles at 11 s, 0585's 865
