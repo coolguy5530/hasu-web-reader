@@ -55,7 +55,24 @@ namespace HasuCampus
         readonly int player;
         readonly bool perPlayer;
 
-        public static string DataDir => Path.Combine(Application.dataPath, "..", "..", "..", "public", "data", "campus");
+        /// <summary>
+        /// Where the browser's campus data is: HASU_CAMPUS_DATA, else the hasu-web-reader main checkout's, else its
+        /// campus-walk worktree's (the order of hasu-campus-unity's HasuPaths), the first with npcs.json.
+        /// </summary>
+        public static string DataDir
+        {
+            get
+            {
+                var web = Path.Combine(System.Environment.GetFolderPath(System.Environment.SpecialFolder.Personal), "github", "hasu-web-reader");
+                var dirs = new[]
+                {
+                    System.Environment.GetEnvironmentVariable("HASU_CAMPUS_DATA"),
+                    Path.Combine(web, "public", "data", "campus"),
+                    Path.Combine(web, ".claude", "worktrees", "campus-walk", "public", "data", "campus"),
+                };
+                return dirs.FirstOrDefault(d => !string.IsNullOrEmpty(d) && File.Exists(Path.Combine(d, "npcs.json"))) ?? dirs[1];
+            }
+        }
 
         CampusTalks(int player, bool perPlayer)
         {
