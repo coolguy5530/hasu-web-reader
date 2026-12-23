@@ -1,7 +1,7 @@
 import { dataUrl } from "./remoteAssets";
 import type { StoryIndex, StoryIndexPart, StoryIndexSeries } from "./types/storyIndex";
 import type { LiveIndexEntry } from "./live/LiveBrowser";
-import { liveLink } from "./live/format";
+import { jstDate, liveLink } from "./live/format";
 
 /**
  * The story and the Fes×LIVEs in the order they happened. The game released each chapter a few parts at a time and
@@ -10,8 +10,9 @@ import { liveLink } from "./live/format";
  * scripts/build_story_lives.py from the masterdata's AdvDatasRecord.StartTime and the archive's liveStart
  * (docs/story-reader.md, "The Fes×LIVEs in the timeline"). That file holds only the placement (archiveId, after); a
  * live's name, date, thumbnail and viewer id are joined from live_index.json here, so a rebuilt live index (a live newly
- * in the viewer) needs no second export. The reader's Up next (src/App.tsx, src/components/UpNext.tsx) and the script's
- * foot offer what comes after the part being read.
+ * in the viewer) needs no second export. The reader's chapter menu and the front page's Story tab
+ * (src/components/StorySelector.tsx) show them among the chapters, and the reader's Up next (src/App.tsx,
+ * src/components/UpNext.tsx) and the script's foot offer what comes after the part being read.
  */
 
 /** A Fes×LIVE in the timeline: story_lives.json's placement joined with its live_index.json entry. */
@@ -62,6 +63,8 @@ export const loadStoryIndex = storyIndex.load;
 let joined: StoryLive[] | null = null;
 /** Whether the joined lives are final: false until they've loaded with their YouTube links (a later load tries again). */
 export const storyLivesComplete = () => joined !== null;
+/** The joined lives once they're final (the chapter menu's first render), else null. */
+export const cachedStoryLives = () => joined;
 /** The placed lives with their live_index.json details (a placement whose live the index no longer has is dropped). */
 export function loadStoryLives(): Promise<StoryLive[]> {
   if (joined) return Promise.resolve(joined);
@@ -100,12 +103,20 @@ export function liveTarget(live: StoryLive): { href: string; external: boolean }
   if (live.youtube) return { href: live.youtube, external: true };
   return null;
 }
+/** A live's link title and its short label under it (the card, the line's stop): the date, "· YouTube", or locked. */
+export function liveLabels(live: StoryLive): { title: string; note: string; external: boolean } {
+  const t = liveTarget(live);
+  if (!t) return { title: `${live.name}: not in the 3D viewer`, note: "Not in the 3D viewer", external: false };
+  return t.external
+    ? { title: `${live.name}: watch on YouTube`, note: `${jstDate(live.liveStart)} · YouTube`, external: true }
+    : { title: `${live.name}: watch in the 3D viewer`, note: jstDate(live.liveStart), external: false };
+}
 /** The attributes a link to `liveTarget` needs (a new tab for YouTube). */
 export const targetAttrs = (t: { href: string; external: boolean }) =>
   t.external ? { href: t.href, target: "_blank", rel: "noopener noreferrer" } : { href: t.href };
 
 /** The lives after each part, by its script id, in the order they were streamed. */
-function livesByPart(lives: StoryLive[] | null): Map<string, StoryLive[]> {
+export function livesByPart(lives: StoryLive[] | null): Map<string, StoryLive[]> {
   const out = new Map<string, StoryLive[]>();
   for (const l of lives ?? []) out.set(l.after, [...(out.get(l.after) ?? []), l]);
   return out;

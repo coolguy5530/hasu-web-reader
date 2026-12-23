@@ -1,10 +1,12 @@
-import React from "react";
-import { Bookmark, Check, Lock } from "lucide-react";
+import React, { useState } from "react";
+import { Bookmark, Check, ExternalLink, Lock, Play } from "lucide-react";
 import { assetUrl } from "../remoteAssets";
-import type { StoryIndexSeries } from "../types/storyIndex";
+import type { StoryIndexPart, StoryIndexSeries } from "../types/storyIndex";
+import { liveLabels, liveTarget, targetAttrs, type StoryLive } from "../storyTimeline";
 import type { EpisodeSummary } from "../types/scenario";
 import { isMidPart, type LibraryV1 } from "../readerLibrary";
 import { FOCUS_INSET } from "./readerFocus";
+import { EdgeArrows, useEdgeEnds } from "./EdgeArrows";
 
 /**
  * The episode picker, laid out like the game's 活動記録 screen turned sideways: per monthly episode a
@@ -23,6 +25,7 @@ export const EpisodeTimeline: React.FC<{
   formatDuration: (sec: number) => string;
 }> = ({ series, catalog, activeScriptId, library, onSelect, onPrewarm, formatDuration }) => {
   const byScript = new Map(catalog.map((ep) => [ep.scriptId, ep]));
+  const readable = new Set(byScript.keys());
   // monthly episodes that have at least one readable part, in the game's order
   const indexed = series.filter((s) => s.parts.some((p) => byScript.has(p.scriptId)));
   // catalog episodes the index doesn't cover (or every episode, if it failed to load) still get a
@@ -86,11 +89,12 @@ export const EpisodeTimeline: React.FC<{
             <div className="px-4 pb-3">
               <PartTimeline
                 series={s}
+                readable={readable}
                 catalogByScript={byScript}
                 activeScriptId={activeScriptId}
                 library={library}
-                onSelect={onSelect}
-                onPrewarm={onPrewarm}
+                onSelect={(id) => { const ep = byScript.get(id); if (ep) onSelect(ep); }}
+                onPrewarm={(id) => { const ep = byScript.get(id); if (ep) onPrewarm(ep); }}
                 formatDuration={formatDuration}
               />
             </div>
@@ -103,128 +107,243 @@ export const EpisodeTimeline: React.FC<{
 
 /**
  * One series' parts as a horizontal timeline: the part's thumbnail above its node on the line,
- * "PART n" below. Parts the reader has (in the catalog) are clickable; the others are shown locked.
- * Reading progress (src/readerLibrary.ts) shows as a bar under a part left mid-way and a check on
- * the node of a finished one, with a chip for the part's bookmarks.
+ * "PART n" below. Parts the reader has are clickable (buttons, or links with `hrefFor`); the others
+ * are shown locked. Reading progress (src/readerLibrary.ts) shows as a bar under a part left mid-way
+ * and a check on the node of a finished one, with a chip for the part's bookmarks. A Fes×LIVE
+ * streamed between two parts (`lives`, src/storyTimeline.ts) is a stop of its own on the line, after
+ * the part it followed: its archive thumbnail, a play mark on the line, and its date.
  */
 export const PartTimeline: React.FC<{
   series: StoryIndexSeries;
-  catalogByScript: Map<string, EpisodeSummary>;
+  /** the parts the reader can open */
+  readable: Set<string>;
+  /** the reader's catalog entries, for each part's length and English title (the front page has none) */
+  catalogByScript?: Map<string, EpisodeSummary>;
   activeScriptId: string | null;
   library: LibraryV1;
-  onSelect: (ep: EpisodeSummary) => void;
-  onPrewarm: (ep: EpisodeSummary) => void;
-  formatDuration: (sec: number) => string;
-}> = ({ series: s, catalogByScript: byScript, activeScriptId, library, onSelect, onPrewarm, formatDuration }) => (
-  <div className="relative overflow-x-auto">
-    <div className="flex gap-3">
-      {s.parts.map((p, i) => {
-          const ep = byScript.get(p.scriptId);
-          const selected = p.scriptId === activeScriptId;
-          const progress = ep ? library.progress[p.scriptId] : undefined;
-          const finished = Boolean(progress?.finished);
-          const midway = isMidPart(progress);
-          const bookmarks = ep ? library.bookmarks.filter((b) => b.scriptId === p.scriptId).length : 0;
-          const progressNote = midway ? ` · line ${progress.lineNumber} of ${progress.totalTurns}` : finished ? " · read" : "";
-          const num = p.label.replace(/^PART\s*/i, "");
-          const isPartN = /^PART\s*\d+$/i.test(p.label);
-          return (
-            <button
-              key={p.scriptId}
-              type="button"
-              disabled={!ep}
-              onClick={() => ep && onSelect(ep)}
-              onMouseEnter={() => ep && onPrewarm(ep)}
-              onFocus={() => ep && onPrewarm(ep)}
-              title={ep ? `${ep.partTitleEn}${progressNote}` : `${p.label}: not in the reader yet`}
-              className={`group relative flex min-w-[9.5rem] flex-1 basis-0 flex-col items-center rounded-xl text-center disabled:cursor-not-allowed ${FOCUS_INSET}`}
-            >
-              <div
-                className={`relative aspect-[828/238] w-full overflow-hidden rounded-xl border transition ${
-                  selected
-                    ? "border-action shadow-[0_0_18px_var(--tw-shadow-color)] shadow-action/45"
-                    : ep
-                      ? "border-slate-700 group-hover:border-action/50"
-                      : "border-slate-800"
-                }`}
-              >
-                {!p.thumbnail && <span className="absolute inset-0 bg-slate-900" />}
-                {p.thumbnail && (
-                  <img
-                    src={assetUrl(p.thumbnail)}
-                    alt=""
-                    loading="lazy"
-                    className={`h-full w-full object-cover transition ${ep ? "group-hover:scale-[1.03]" : "opacity-35 grayscale"}`}
-                  />
-                )}
-                {!ep && (
-                  <span className="absolute inset-0 flex items-center justify-center text-slate-400">
-                    <Lock className="h-4 w-4" />
-                  </span>
-                )}
-                {bookmarks > 0 && (
-                  <span
-                    className="absolute right-1 top-1 inline-flex items-center gap-0.5 rounded-full bg-black/70 px-1.5 py-0.5 text-[10px] font-medium leading-none text-action"
-                    title={`${bookmarks} bookmark${bookmarks === 1 ? "" : "s"}`}
-                  >
-                    <Bookmark className="h-2.5 w-2.5 fill-current" />
-                    {bookmarks}
-                  </span>
-                )}
-                {midway && (
-                  <span className="absolute inset-x-0 bottom-0 h-1.5 bg-black/70">
-                    <span
-                      className="block h-full bg-action-gradient"
-                      style={{ width: `${Math.max(4, (100 * progress.lineNumber) / progress.totalTurns)}%` }}
-                    />
-                  </span>
-                )}
-              </div>
-              {/* node on the line; each column draws its stretch of the line (bridging the gap) */}
-              <span aria-hidden="true" className="relative mt-1.5 flex w-full justify-center">
-                <span
-                  className={`absolute top-1/2 h-0.5 -translate-y-1/2 bg-action/50 ${
-                    i === 0 ? "left-0" : "-left-1.5"
-                  } ${i === s.parts.length - 1 ? "right-0" : "-right-1.5"}`}
-                />
+  onSelect?: (scriptId: string) => void;
+  onPrewarm?: (scriptId: string) => void;
+  /** links instead of buttons (the front page: the reader's own link for each part) */
+  hrefFor?: (part: StoryIndexPart) => string;
+  formatDuration?: (sec: number) => string;
+  /** the Fes×LIVEs after each part, by script id */
+  lives?: Map<string, StoryLive[]>;
+}> = ({ series: s, readable, catalogByScript: byScript, activeScriptId, library, onSelect, onPrewarm, hrefFor, formatDuration, lives }) => {
+  const [rowEl, setRowEl] = useState<HTMLDivElement | null>(null);
+  const paging = useEdgeEnds(rowEl);
+  const stops: ({ part: StoryIndexPart } | { live: StoryLive })[] = s.parts.flatMap((part) => [
+    { part },
+    ...(lives?.get(part.scriptId) ?? []).map((live) => ({ live })),
+  ]);
+  return (
+    // paging arrows for a mouse where the parts run past the edge (EdgeArrows), over the thumbnails' row
+    <div className="relative">
+      <EdgeArrows ends={paging.ends} page={paging.page} labels={["Earlier parts", "Later parts"]} className="top-1" />
+      <div ref={setRowEl} className="overflow-x-auto">
+        <div className="flex gap-3">
+          {stops.map((stop, i) => {
+            // each column draws its stretch of the line (bridging the gap)
+            const line = (
               <span
-                className={`relative z-10 flex h-[15px] w-[15px] items-center justify-center rounded-full border-2 ${
-                  // the part being read solid; a finished one a lighter fill, so the two stay apart
-                  selected
-                    ? "border-transparent bg-action-gradient bg-origin-border text-white"
-                    : finished
-                      ? "border-action/60 bg-action/45 text-white"
-                      : ep
-                        ? "border-action bg-slate-950 group-hover:bg-action/40"
-                        : "border-slate-600 bg-slate-950"
+                className={`absolute top-1/2 h-0.5 -translate-y-1/2 bg-action/50 ${i === 0 ? "left-0" : "-left-1.5"} ${
+                  i === stops.length - 1 ? "right-0" : "-right-1.5"
                 }`}
-              >
-                {finished && <Check className="h-2.5 w-2.5 stroke-[3.5]" />}
-              </span>
-              </span>
-              <span className={`mt-1 font-medium ${ep ? "text-action" : "text-slate-500"}`}>
-                {isPartN ? (
-                  <>
-                    <span className="text-[10px] tracking-wider">PART</span>
-                    <span className="ml-0.5 text-lg leading-none">{num}</span>
-                  </>
-                ) : (
-                  <span className="text-xs">{p.label}</span>
-                )}
-              </span>
-              {ep && (
-                <span className="mt-0.5 text-[11px] text-slate-400">
-                  {formatDuration(ep.totalDurationSec)}
-                  {midway && (
-                    <span className="text-action">
-                      {" "}· line {progress.lineNumber}/{progress.totalTurns}
+              />
+            );
+            if ("live" in stop) return <LiveStop key={stop.live.archiveId} live={stop.live} line={line} />;
+            const p = stop.part;
+            const ep = byScript?.get(p.scriptId);
+            const canOpen = readable.has(p.scriptId);
+            const selected = p.scriptId === activeScriptId;
+            const progress = canOpen ? library.progress[p.scriptId] : undefined;
+            const finished = Boolean(progress?.finished);
+            const midway = isMidPart(progress);
+            const bookmarks = canOpen ? library.bookmarks.filter((b) => b.scriptId === p.scriptId).length : 0;
+            const progressNote = midway ? ` · line ${progress.lineNumber} of ${progress.totalTurns}` : finished ? " · read" : "";
+            const num = p.label.replace(/^PART\s*/i, "");
+            const isPartN = /^PART\s*\d+$/i.test(p.label);
+            const className = `group relative flex min-w-[9.5rem] flex-1 basis-0 flex-col items-center rounded-xl text-center ${
+              canOpen ? "" : "cursor-not-allowed"
+            } ${FOCUS_INSET}`;
+            const title = canOpen ? `${ep?.partTitleEn ?? p.titleEn ?? p.label}${progressNote}` : `${p.label}: not in the reader yet`;
+            const body = (
+              <>
+                <div
+                  className={`relative aspect-[828/238] w-full overflow-hidden rounded-xl border transition ${
+                    selected
+                      ? "border-action shadow-[0_0_18px_var(--tw-shadow-color)] shadow-action/45"
+                      : canOpen
+                        ? "border-slate-700 group-hover:border-action/50"
+                        : "border-slate-800"
+                  }`}
+                >
+                  {!p.thumbnail && <span className="absolute inset-0 bg-slate-900" />}
+                  {p.thumbnail && (
+                    <img
+                      src={assetUrl(p.thumbnail)}
+                      alt=""
+                      loading="lazy"
+                      className={`h-full w-full object-cover transition ${canOpen ? "group-hover:scale-[1.03]" : "opacity-35 grayscale"}`}
+                    />
+                  )}
+                  {!canOpen && (
+                    <span className="absolute inset-0 flex items-center justify-center text-slate-400">
+                      <Lock className="h-4 w-4" />
                     </span>
                   )}
+                  {bookmarks > 0 && (
+                    <span
+                      className="absolute right-1 top-1 inline-flex items-center gap-0.5 rounded-full bg-black/70 px-1.5 py-0.5 text-[10px] font-medium leading-none text-action"
+                      title={`${bookmarks} bookmark${bookmarks === 1 ? "" : "s"}`}
+                    >
+                      <Bookmark className="h-2.5 w-2.5 fill-current" />
+                      {bookmarks}
+                    </span>
+                  )}
+                  {midway && (
+                    <span className="absolute inset-x-0 bottom-0 h-1.5 bg-black/70">
+                      <span
+                        className="block h-full bg-action-gradient"
+                        style={{ width: `${Math.max(4, (100 * progress.lineNumber) / progress.totalTurns)}%` }}
+                      />
+                    </span>
+                  )}
+                </div>
+                {/* node on the line */}
+                <span aria-hidden="true" className="relative mt-1.5 flex w-full justify-center">
+                  {line}
+                  <span
+                    className={`relative z-10 flex h-[15px] w-[15px] items-center justify-center rounded-full border-2 ${
+                      // the part being read solid; a finished one a lighter fill, so the two stay apart
+                      selected
+                        ? "border-transparent bg-action-gradient bg-origin-border text-white"
+                        : finished
+                          ? "border-action/60 bg-action/45 text-white"
+                          : canOpen
+                            ? "border-action bg-slate-950 group-hover:bg-action/40"
+                            : "border-slate-600 bg-slate-950"
+                    }`}
+                  >
+                    {finished && <Check className="h-2.5 w-2.5 stroke-[3.5]" />}
+                  </span>
                 </span>
-              )}
-            </button>
-          );
-        })}
+                <span className={`mt-1 font-medium ${canOpen ? "text-action" : "text-slate-500"}`}>
+                  {isPartN ? (
+                    <>
+                      <span className="text-[10px] tracking-wider">PART</span>
+                      <span className="ml-0.5 text-lg leading-none">{num}</span>
+                    </>
+                  ) : (
+                    <span className="text-xs">{p.label}</span>
+                  )}
+                </span>
+                {(ep || midway) && (
+                  <span className="mt-0.5 text-[11px] text-slate-400">
+                    {ep && formatDuration?.(ep.totalDurationSec)}
+                    {midway && (
+                      <span className="text-action">
+                        {ep ? " · " : ""}line {progress.lineNumber}/{progress.totalTurns}
+                      </span>
+                    )}
+                  </span>
+                )}
+              </>
+            );
+            return hrefFor && canOpen ? (
+              <a
+                key={p.scriptId}
+                href={hrefFor(p)}
+                onClick={
+                  onSelect
+                    ? (e) => {
+                        // a modified or middle click follows the link (a new tab or window)
+                        if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+                        e.preventDefault();
+                        onSelect(p.scriptId);
+                      }
+                    : undefined
+                }
+                onMouseEnter={() => onPrewarm?.(p.scriptId)}
+                onFocus={() => onPrewarm?.(p.scriptId)}
+                title={title}
+                className={className}
+              >
+                {body}
+              </a>
+            ) : (
+              <button
+                key={p.scriptId}
+                type="button"
+                disabled={!canOpen}
+                onClick={() => canOpen && onSelect?.(p.scriptId)}
+                onMouseEnter={() => canOpen && onPrewarm?.(p.scriptId)}
+                onFocus={() => canOpen && onPrewarm?.(p.scriptId)}
+                title={title}
+                className={className}
+              >
+                {body}
+              </button>
+            );
+          })}
+        </div>
+      </div>
     </div>
-  </div>
-);
+  );
+};
+
+/**
+ * A Fes×LIVE on a chapter's line: the archive's thumbnail (16:9, with its date frame) in the parts' thumbnail row, a
+ * play mark on the line, "Fes×LIVE" and the day it was streamed (in Japan) under it. A link to the 3D viewer, or to its
+ * archive upload on YouTube where the viewer doesn't have it, else locked.
+ */
+function LiveStop({ live, line }: { live: StoryLive; line: React.ReactNode }) {
+  // as wide as a part's column, so its thumbnail row is as tall and the line runs straight through
+  const target = liveTarget(live);
+  const labels = liveLabels(live);
+  const open = !!target;
+  const Tag = open ? "a" : "div";
+  return (
+    <Tag
+      {...(target ? targetAttrs(target) : { "aria-disabled": true })}
+      title={labels.title}
+      className={`group relative flex min-w-[9.5rem] flex-1 basis-0 flex-col items-center rounded-xl text-center ${
+        open ? "" : "cursor-not-allowed"
+      } ${FOCUS_INSET}`}
+    >
+      <div
+        className={`relative flex aspect-[828/238] w-full items-center justify-center overflow-hidden rounded-xl border bg-[#0b1220] transition ${
+          open ? "border-action/40 group-hover:border-action" : "border-slate-800"
+        }`}
+      >
+        {live.thumbnail && (
+          <img
+            src={assetUrl(`/assets/${live.thumbnail}`)}
+            alt=""
+            loading="lazy"
+            className={`h-full w-auto object-contain ${open ? "" : "opacity-35 grayscale"}`}
+          />
+        )}
+        {!open && (
+          <span className="absolute inset-0 flex items-center justify-center text-slate-400">
+            <Lock className="h-4 w-4" />
+          </span>
+        )}
+      </div>
+      <span aria-hidden="true" className="relative mt-1.5 flex w-full justify-center">
+        {line}
+        <span
+          className={`relative z-10 flex h-[15px] w-[15px] items-center justify-center rounded-[4px] ${
+            open ? "bg-action-gradient text-white" : "border-2 border-slate-600 bg-slate-950 text-slate-500"
+          }`}
+        >
+          <Play className="h-2 w-2 translate-x-[0.5px] fill-current" />
+        </span>
+      </span>
+      <span className={`mt-1 text-xs font-medium ${open ? "text-action" : "text-slate-500"}`}>Fes×LIVE</span>
+      <span className="mt-0.5 flex items-center gap-1 text-[11px] text-slate-400">
+        {labels.note}
+        {labels.external && <ExternalLink className="h-2.5 w-2.5 shrink-0" aria-hidden />}
+      </span>
+    </Tag>
+  );
+}

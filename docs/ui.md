@@ -157,6 +157,67 @@ dated list, the footer. On 2026-12-17, 304 of the year's 366 days have a live or
 middle five sit beside the montage and the list. The footer's "The cast in 3D" link went with the Members row (its
 heading opens the same page).
 
+**The whole width** (2026-12-22, on the beta, then the site the same day; the user: a desktop used "maybe two-thirds of the screen", letterboxed left and
+right). The page and its header had been a 1024 px column (`max-w-5xl`), 53 % of a 1920 px screen. Now they run edge to
+edge with 24 px gutters (40 px from 1280 px, `PAGE_X` in `src/Home.tsx`), and each tab takes more columns as the screen
+widens instead of growing what it has:
+
+- **Lives**: up to 1279 px the montage over the concerts with the rest beside them (320 px). From 1280 px (`xl`; the
+  user picked this from the K-STAGE study, 2026-12-22: a 1440 × 900 laptop showed no setlist) the montage sits beside the
+  concerts, 1.25 : 1, held in view (sticky) while the concerts it previews scroll by, with With×MEETS and This week in a
+  band of two columns under both; from 1536 px (`2xl`) that band is a third column, 5 : 3 : 2.4 (at least 340 and 320 px
+  for the last two). Not one montage across the page: the clips are 960 × 540, and at 1920 px a 1fr montage would be
+  about 1 360 px wide; in three columns it's about 790.
+  - **Any concert on stage.** Pointing at a concert puts it on the stage: its clip for the 6 that have one (the 8
+    moments), its archive picture for the other 14 (the 2023 concerts have none: their name holds the frame; the
+    montage stays mounted under it, holding its clip), each with its date, who's in it
+    (`characters`), the ribbon and the setlist (`public/data/home_lives.json`, `scripts/build_home_lives.py`: every
+    concert's titled song timelines, length and story place, 12 KB). The pointer has 400 ms to cross from the list to
+    the stage, so the setlist can be reached.
+  - **Under the montage**: a line with the venue and where the concert falls in the story, "After 103期 Episode 7, Part
+    2" (story_lives.json's `after`, linking that part in the reader); then, from 1280 px, the montage's **moments**: their
+    8 posters in one sideways row, five to a view (about 160 px each at 1920 px; at 8 to a row, 100 px, they were too
+    small and unnamed: the user, 2026-12-22, "a bit larger and say what live + song"), each with its song (Japanese) and
+    live (two lines: cut to one, the 105期 names read alike) under it, paged by arrows for a mouse; the one on stage
+    outlined in `action` and scrolled into view when it is outside the view (the montage moving on, or a concert held
+    from the list; not while the pointer or focus is in the row); a tap puts it on stage. While the pointer or focus is
+    in them, the montage holds its clip. The setlist was a row of the game's song jackets under the montage for a day;
+    with the moments under it, it repeated them (the user, 2026-12-22: "kind of redundant ... consolidate to just the
+    thumbnails"), so the stage has the ribbon and the moments, and the jackets stay in the phone's setlist sheet (below).
+    The jackets are each performance's `image_music_thumbnail_<JacketId>` (the 5.1.0 masterdata musics.tsv by title,
+    and for a title that names no version where the game has several, by the live's own livemusic.tsv name: 105期 竜胆祭
+    opens with Dream Believers（105期Ver.）, not the 103期 jacket its plain title matched; 97 of 97 Fes×LIVE songs, 78
+    jackets, on 2026-12-22; bucket `live/jacket/`, `scripts/export_song_jackets.py`; a composed join, approved, in
+    `docs/data-not-from-the-dump.md`), each with its place in the show, English title and start, opening the viewer at
+    that song.
+  - **The montage slides** from one moment to the next (2026-12-22, the user: "instead of just instantly switching to
+    1/8, 2/8 ... animate sliding"): the frame on screen, drawn into a canvas the moment it's left (the video's own frame,
+    or its poster before it has one), slides out while the next clip slides in from the side it comes from (the arrows,
+    the moments row by its place, the montage moving on by itself), 500 ms, ease-out; the song and the live's line fade
+    in over 350 ms. Under reduced motion it cuts, as before. The montage's own motion, so within the dials.
+  - **The concert on stage is marked in the list** (from 1280 px, where the list sits beside the stage): its thumbnail
+    outlined in `action` and "On stage" by its date. Not where the montage is above the list and scrolled away, as the
+    mark would move down the list by itself.
+  - **A phone's setlist sheet**: each concert's row has a setlist button (44 px, `ListMusic`) that opens a sheet from the
+    foot of the screen (`src/home/setlistSheet.tsx`): the name, date, who's in it, venue and story place, the archive
+    picture, the jackets 4 across, and Watch. Escape, the ✕ or a tap outside closes it; focus stays in it and goes back
+    to the button.
+  - **Sticking**: with the moments the column can be taller than the window (about 665 px at 1920 px wide, more on a
+    short laptop window: a 1536 × 864 laptop's is about 730): it then sticks higher, so more of
+    its foot shows, but never so high that the header covers the montage (`stageTop` in `src/Home.tsx`); in a short
+    window the moments' row stays below the fold (the montage's arrows do the same).
+- **Story**: the reader's chapter menu (`StorySelector` inline) drops its own 1024 px column on the front page (the
+  reader's drawer keeps it), its synopsis held to `max-w-4xl` for the line length, the special chapters' cards 4 across
+  from 1280 px and 5 from 1536 px; the count and Continue reading share a row from 1024 px (the card 576 px).
+- **3D Viewer** (the beta only, as the tab is): the demo's side column 320 px from 1280 px. From 1536 px the members sit beside the demo (a 688 px
+  column, `MembersRow wrapWide`: two unit boxes a row, wrapping, no paging) and the demo's caption and steps go under
+  its picture: across the page the demo (960 × 540 too) was 1 470 px wide at 1920 px and pushed the members below the
+  fold; beside them it's about 1 100.
+- **SEKAI** (the beta only, as the tab is): from 1280 px the jackets fill the row at 208 px or more: 6 across at 1920 px (about 225 px each), 3 at
+  1280 px, more columns rather than bigger jackets on wider screens (the jackets are 256 px). At 144 px, 9 across at
+  1920 px, they were too small to tell apart (the user, 2026-12-22: "only like 6 per row"). The list view 3 columns from
+  1536 px.
+
 Kept from before: every link (`?resume=1`, `?menu=1`, `live.html`, `live.html?live=`, `?credits=1`, GitHub, the
 Project SEKAI stamp), the entrance's rules (`shouldPlayIntro`), the counts from the data files, the tagline. New: a
 note with a reload link when a data file fails to load (the old page stayed blank).
@@ -170,13 +231,16 @@ since 2026-12-22, with the Gacha and Cards links, the menu and light mode; 3D Vi
 sections' modules are only on the beta lane, so `src/Home.tsx` looks them up with `import.meta.glob` rather than importing
 them, and This week's mini calendar the same way). They switch the page in place (the user's
 pick over tabs that link straight to the viewers) and on the front page only (the viewers keep their full screen). What
-each holds: Lives the montage, the featured With×MEETS, This week and the Fes×LIVE list; Story the 活動記録 button, Continue reading and the
-活動記録 carousel ("The Story tab" below); 3D Viewer the viewer's demo (below) and the Members row; SEKAI the 170 song MVs the MV player plays (`live.html?mv=<id>`), by id, with a box that finds a
+each holds: Lives the montage, the featured With×MEETS, This week and the Fes×LIVE list; Story Continue reading and the reader's own chapter
+menu ("The Story tab" below); 3D Viewer the viewer's demo (below) and the Members row; SEKAI the 170 song MVs the MV player plays (`live.html?mv=<id>`), by id, with a box that finds a
 title in English or Japanese (katakana and hiragana alike), from `public/data/pjsk_mv_index.json`
 (`scripts/build_pjsk_mv_index.py` over each MV's `mv.json`; the 58 cut-ins play inside their parent MV and aren't listed).
-No covers: the bucket has none of the songs' jackets. Each tab's way into its viewer is the game home menu's own button:
-the lives' スクールアイドルコネクト (`launcher_1_0`) and the story's 活動記録 (`launcher_2_0`; on the beta until 2026-12-20, when the reader's menu took the tab) pictures, drawn with their glow
-spilling past the column so the button's body lines up with it. The character
+No covers: the bucket has none of the songs' jackets. The game home menu's buttons, the lives' スクールアイドルコネクト
+(`launcher_1_0`) and the story's 活動記録 (`launcher_2_0`), are in MENU only (the user, 2026-12-22: not in the page as
+well); Lives has a "Full archive" link to the archive list (every live and stream, in 3D or not) beside its Fes×LIVE
+heading, which shows even when the list doesn't load. On a phone that link comes after With×MEETS and This week; the
+same button is in MENU, in the bar at the foot. (Until then the Lives tab led with the スクールアイドルコネクト picture; the Story tab had 活動記録 until
+2026-12-20, when the reader's menu took the tab.) The character
 viewer's way in is its demo (below), with a plain button in the game's gradient as the fallback when the demo's data
 doesn't load.
 
@@ -206,8 +270,12 @@ the page (one set of ids for the panel's `aria-labelledby`):
 - **Wide** (`md` and up): the page's top header, 56 px, `ink` with a `line` foot, sticking to the top as the page scrolls:
   the title on the left, the sections as 14 px text tabs (two on the site, four on the beta) and then the Gacha and Cards links (the chosen one in `fg` over a 2 px foot in the game's tab
   blue, `ui_common_tab_base_on` #7cb5fd; the others `muted`), and MENU at its right. The tagline stays in the page under it.
+  From 1024 px each tab and link has the phone bar's icon before its label (the user, 2026-12-22: "use an icon too like
+  we do for the mobile version"), 22 × 18 px: the chosen tab's in the game's gradient, the others' shape in `muted`
+  (`TabIcon`, `HEADER_ICON`). Not at 768 px, where the text alone only just fits.
   At 768 px they fit: the beta's four tabs and two links only with the header's gaps at 20 px below `lg` (32 px from
-  there; measured 2026-12-22, MENU's right edge at 744 px).
+  there; measured 2026-12-22, MENU's right edge at 744 px). The header spans the screen with the page's gutters (the
+  title at the left edge, MENU at the right; "The whole width" above).
 
 The tab icons are the game's own line icons (the game has none for these sections, so they're its nearest in the style of
 its ARCHIVES screen's `ui_idolmeet_tab_icon_*`): the With×STATION tab's video camera (lives), the home menu's collection
@@ -297,12 +365,10 @@ lines switch without moving.
   and from there on into the page, which closes the menu. Not `aria-modal`: MENU stays outside it and reachable. The page
   doesn't scroll while it's open.
 
-**The Story tab** on the site is the 活動記録 carousel above (`src/home/story.tsx`), which keeps a phone's width (440 px at
-most: blown up to a wide screen its years and cards grew huge), under the game's own title bar (`ui_common_title_bg`, 9-sliced,
-活動記録 in white on its left, full width on a phone); on a wide screen the 活動記録 button (`?menu=1`) and Continue reading
-sit beside it. On the beta (2026-12-20; the user: "the story tab alone looks really ugly; design it wider like the story
-reader's menu itself, with Continue at the top above it"), which waits for the reader's story timeline (the Fes×LIVEs among
-the chapters, Up next) to come to the site: a count line ("398 parts, 102期–105期, voiced and in 3D, with the
+**The Story tab** is the reader's own chapter menu (on the beta from 2026-12-20, the user: "the story tab alone looks
+really ugly; design it wider like the story reader's menu itself, with Continue at the top above it"; on the site from
+2026-12-22, with the reader's story timeline, the Fes×LIVEs among the chapters, released with it; until then the site's
+was the 440 px 活動記録 carousel with the 活動記録 button beside it): a count line ("398 parts, 102期–105期, voiced and in 3D, with the
 Fes×LIVEs where they happened"), Continue reading (the part left mid-way: its thumbnail, the chapter, the part and line;
 `?resume=1`), then the reader's chapter menu itself, `StorySelector`'s inline variant, the width of the page's column
 (edge to edge on a phone): its 活動記録 header with the segments, the years, the monthly cards with the Fes×LIVEs among

@@ -277,6 +277,11 @@ live/
                                                 hand-picked moments (render_home_clips.mjs; docs/live-viewer.md,
                                                 "Front page clips"). Also 128 unused wm-*-line / wm-*-room clips from
                                                 a dropped try on 2026-12-17 (about 20 MB), kept at the user's word
+  jacket/<JacketId>.webp                        the game's song jackets (image_music_thumbnail_<JacketId>, 288 px,
+                                                WebP q85, about 24 KB each): the 78 the Fes×LIVE setlists use, for
+                                                the front page's phone setlist sheet (export_song_jackets.py, which
+                                                also writes public/data/song_jackets.json; docs/ui.md, "The whole
+                                                width"). Uploaded 2026-12-22 with the user's OK
   effect_forms.json
 ```
 
