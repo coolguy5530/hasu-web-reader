@@ -6,6 +6,7 @@ using System.Text;
 using HasuCampus;
 using NUnit.Framework;
 using UnityEngine;
+using UnityEngine.SceneManagement;
 using UnityEngine.TestTools;
 
 /// <summary>
@@ -101,6 +102,7 @@ public class CampusFaceTest
             Log($"face {label}: clock {t:F3}, blink {FaceRig.BlinkAt(p.Cid, t):F2}");
             Shot(cam, "unity_face_" + label);
         }
+        p.clock = open; // her eyes open for the rest
 
         // the run's @a at 1.5 s, held: the helper bones driven and as the prefab has them
         p.Hold(true, RunAt);
@@ -141,5 +143,30 @@ public class CampusFaceTest
         }
         p.helperBones = true;
         Time.timeScale = 1;
+    }
+
+    /// <summary>
+    /// Take down what the test built, so a test after it in the same run starts clean (members left standing fired their
+    /// motions' AnimationEvents into the next test). The bundles stay loaded: MagicaCloth doesn't recover after
+    /// AssetBundle.UnloadAllAssetBundles, and BundleStore loads each once.
+    /// </summary>
+    [UnityTearDown]
+    public IEnumerator TearDown()
+    {
+        Time.timeScale = 1;
+        var boot = Object.FindObjectOfType<CampusBootstrap>();
+        if (boot != null)
+        {
+            foreach (var m in boot.Members) if (m != null) Object.Destroy(m.gameObject);
+            if (boot.Player != null) Object.Destroy(boot.Player.gameObject);
+            Object.Destroy(boot.gameObject);
+        }
+        if (Camera.main != null) Object.Destroy(Camera.main.gameObject);
+        for (int i = SceneManager.sceneCount - 1; i >= 0; i--)
+        {
+            var scene = SceneManager.GetSceneAt(i);
+            if (scene.path.StartsWith("Assets/school-resources")) yield return SceneManager.UnloadSceneAsync(scene);
+        }
+        for (int i = 0; i < 5; i++) yield return null;
     }
 }
