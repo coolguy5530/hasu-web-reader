@@ -128,8 +128,9 @@ later edit on either side conflicted again.
 change. Land it with `services/beta/land.sh <PR>`, not GitHub's merge: each changed file goes to the slice that owns it
 (a 3-way apply onto `beta-slice/<name>`), the PR is commented on and closed, and the beta is rebuilt and deployed. A
 landing stops before pushing anything if a part doesn't apply: bring the branch up to date with `origin/beta` and land it
-again. Doc changes go to `main` as their own PR (docs-only can go straight there); `land.sh` sends them nowhere. A new
-file lands in `shared` unless `owners.py` has a rule for it.
+again. Doc changes go to `main` as their own PR (docs-only can go straight there): `land.sh` stops on a change that has
+them. A new file lands in `shared` unless `owners.py` has a rule for it. `rebuild.sh` refuses to push over commits on
+`beta` that no rebuild made (they'd be lost): land them in their slices first (`--replace` was for the switch only).
 
 **Never commit, merge or push to `beta` itself**: the next rebuild drops it. A checkout of `beta` follows with
 `git fetch && git reset --hard origin/beta`.

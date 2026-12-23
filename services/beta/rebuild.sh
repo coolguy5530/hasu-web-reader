@@ -6,6 +6,8 @@
 #   services/beta/rebuild.sh                 rebuild, push and deploy
 #   services/beta/rebuild.sh --no-push       rebuild and check only (the result is left in the work tree below)
 #   services/beta/rebuild.sh --no-deploy     rebuild and push, deploy later (services/beta/deploy-site.sh)
+#   services/beta/rebuild.sh --replace       push over a beta holding commits no rebuild made (only for the switch from
+#                                            the old, merged-into beta: anything else on beta belongs in a slice first)
 #
 # The slices own disjoint files (services/beta/owners.py), so they can't conflict with each other. A slice can conflict
 # with main, when main changed a file the slice also changed: the script stops and names it; merge origin/main into
@@ -16,21 +18,39 @@ set -euo pipefail
 
 PUSH=1
 DEPLOY=1
+REPLACE=0
 for a in "$@"; do
   case "$a" in
     --no-push) PUSH=0; DEPLOY=0 ;;
     --no-deploy) DEPLOY=0 ;;
+    --replace) REPLACE=1 ;;
     *) echo "rebuild.sh: unknown option $a" >&2; exit 2 ;;
   esac
 done
 
 die() { echo "rebuild.sh: $*" >&2; exit 1; }
 REPO="$(git rev-parse --show-toplevel)"
-# the list in the checkout this runs from (main's once it's merged there)
-SLICES="$REPO/services/beta/slices.txt"
 DIR="${BETA_REBUILD_DIR:-$HOME/.cache/hasu-web-reader/beta-rebuild}"
 
 git -C "$REPO" fetch -q origin
+# main's slice list, not this checkout's (a stale checkout would rebuild the wrong set); this checkout's only until main
+# has one
+SLICES="$(mktemp)"
+trap 'rm -f "$SLICES"' EXIT
+git -C "$REPO" show origin/main:services/beta/slices.txt > "$SLICES" 2>/dev/null || cp "$REPO/services/beta/slices.txt" "$SLICES"
+
+# commits on beta that no rebuild made would be lost: they belong in a slice first (land.sh)
+refs="origin/main"
+while read -r name; do
+  case "$name" in "" | \#*) continue ;; esac
+  git -C "$REPO" rev-parse -q --verify "origin/beta-slice/$name" >/dev/null && refs="$refs origin/beta-slice/$name"
+done < "$SLICES"
+# shellcheck disable=SC2086
+foreign="$(git -C "$REPO" log --no-merges --format='%h %s' origin/beta --not $refs | grep -v -E '^[0-9a-f]+ Asset versions for the beta' || true)"
+if [ -n "$foreign" ] && [ "$REPLACE" = 0 ]; then
+  die "origin/beta has commits no rebuild made; land them in their slices first (services/beta/land.sh), or --replace:
+$(echo "$foreign" | head -20)"
+fi
 if [ ! -d "$DIR" ]; then
   git -C "$REPO" worktree add -q --detach "$DIR" origin/main
 fi
@@ -55,6 +75,7 @@ done < "$SLICES"
 
 # node_modules for the typecheck and the deploy's build
 if [ -n "${BETA_NODE_MODULES:-}" ]; then
+  [ -L node_modules ] || rm -rf node_modules
   ln -sfn "$BETA_NODE_MODULES" node_modules
 else
   # installed again only when package-lock.json changed (its hash kept beside the install)
