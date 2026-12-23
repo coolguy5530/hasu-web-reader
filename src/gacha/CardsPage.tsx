@@ -28,6 +28,10 @@ const FOCUS = "focus-visible:outline focus-visible:outline-2 focus-visible:outli
 
 const BASE = import.meta.env.BASE_URL;
 
+/** A group's members: "Kozue, Tsuzuri & Megumi"; in Japanese 乙宗梢・夕霧綴理・藤島慈, as the site writes them elsewhere. */
+const joinNames = (names: string[], lang: Lang) =>
+  lang === "en" && names.length > 1 ? `${names.slice(0, -1).join(", ")} & ${names[names.length - 1]}` : names.join("・");
+
 /** The list's state and the card from the address: a card is card/<series>.html (its own page, with its link preview;
  * cards.html?c=<series>, the first version's links, still opens it), the list's state rides in the query. */
 function fromUrl(pathname: string, search: string): { f: Filters; card: number | null } {
@@ -132,18 +136,22 @@ export default function CardsPage() {
     // by member, rarest first, then the game's series order. A duo or trio card is a group of its own ("Kozue & Megumi"),
     // after the members' own groups, so a member's filter opens on her cards, not on a group named for someone else
     // (the user, 2026-12-23)
-    const rank = (m: number) => (MEMBER_ORDER.includes(m) ? MEMBER_ORDER.indexOf(m) : MEMBER_ORDER.length + m);
-    const by = new Map<string, { m: number[]; list: (readonly [number, CardEntry])[] }>();
+    const rank = (m: number) => {
+      const i = MEMBER_ORDER.indexOf(m);
+      return i < 0 ? MEMBER_ORDER.length + m : i;
+    };
+    const by = new Map<string, { m: number[]; order: number[]; list: (readonly [number, CardEntry])[] }>();
     for (const e of list) {
       const m = [...e[1].m].sort((a, b) => rank(a) - rank(b));
-      const g = by.get(m.join());
+      const key = m.join();
+      const g = by.get(key);
       if (g) g.list.push(e);
-      else by.set(m.join(), { m, list: [e] });
+      else by.set(key, { m, order: [m.length > 1 ? 1 : 0, ...m.map(rank)], list: [e] });
     }
+    const first = (a: number[], b: number[]) => a.findIndex((x, i) => x !== b[i]);
     const groups: { m: number[] | null; list: (readonly [number, CardEntry])[] }[] = [...by.values()].sort((a, b) => {
-      if ((a.m.length > 1) !== (b.m.length > 1)) return a.m.length > 1 ? 1 : -1;
-      for (let i = 0; i < Math.min(a.m.length, b.m.length); i++) if (a.m[i] !== b.m[i]) return rank(a.m[i]) - rank(b.m[i]);
-      return a.m.length - b.m.length;
+      const i = first(a.order, b.order);
+      return i < 0 ? a.order.length - b.order.length : (a.order[i] ?? -1) - (b.order[i] ?? -1);
     });
     for (const g of groups) g.list.sort(byRarity);
     return { groups, order: groups.flatMap((g) => g.list.map(([k]) => k)) };
@@ -196,7 +204,7 @@ export default function CardsPage() {
             {s.switchLang}
           </button>
         </div>
-        <div className="mx-auto max-w-6xl space-y-1 px-3 pb-1.5">
+        <div className="mx-auto max-w-6xl px-3 pb-1">
           <label className="relative block">
             <Search size={15} aria-hidden className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted" />
             <input
@@ -214,7 +222,7 @@ export default function CardsPage() {
             )}
           </label>
           {/* room around both rows for the chosen member's ring and the focus ring, which the sideways scroll would clip */}
-          <div className="-mx-1 flex gap-1 overflow-x-auto p-1 [scrollbar-width:none]">
+          <div className="-mx-1 mt-1 flex gap-1 overflow-x-auto p-1 [scrollbar-width:none]">
             {MEMBER_ORDER.map((m) => (
               <button
                 key={m}
@@ -290,7 +298,7 @@ export default function CardsPage() {
                       <MemberBadge key={x} characterId={x} size={18} decorative />
                     ))}
                   </span>
-                  <span className="min-w-0 truncate">{m.map((x) => (lang === "en" ? NAMES_EN[x] : (cards.members[x] ?? "").replace(/\s+/g, ""))).join(lang === "en" ? " & " : "・")}</span>
+                  <span className="min-w-0 truncate">{joinNames(m.map((x) => (lang === "en" ? NAMES_EN[x] : cards.members[x]?.replace(/\s+/g, "")) ?? "").filter(Boolean), lang)}</span>
                   <span className="ml-auto text-xs font-normal tabular-nums text-muted">{list.length}</span>
                 </h2>
               )}
