@@ -8,8 +8,12 @@ import { urGetMovie } from "./movieVariant";
  * animated, a 4 s loop) and the banners it was on.
  */
 
+import type { Lang } from "./strings";
+
 export interface CardEntry {
   name: string;
+  /** English card title (when different from `name`) */
+  en?: string;
   m: number[];
   r: string;
   /** rarity frame, `<rarity>_<style>` */
@@ -38,6 +42,8 @@ export interface CardEntry {
   rap?: number;
   /** its skill names, both modes, for the search */
   sn: string[];
+  /** English skill names (excluding ones identical to `sn`), for search */
+  sne?: string[];
   /** first in a gacha (YYYY-MM-DD) */
   d?: string;
   /** given out as a GP PRIZE exchange, for a select ticket */
@@ -82,6 +88,8 @@ export function homeFor(card: CardEntry, after: boolean): number | null {
   if (!card.home?.length) return null;
   return after ? (card.home[card.home.length - 1] ?? null) : card.home[0];
 }
+
+export const cardTitle = (card: { name: string; en?: string }, lang: Lang) => (lang === "en" && card.en ? card.en : card.name);
 
 export const RARITY_ORDER = ["LR", "BR", "mBR", "UR", "mUR", "DR", "SR", "mSR", "R", "mR"];
 export const RARITY_TEXT: Record<string, string> = {

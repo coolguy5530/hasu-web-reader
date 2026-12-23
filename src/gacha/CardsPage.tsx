@@ -7,7 +7,7 @@ import { Popup } from "../components/GamePopup";
 import { MEMBER_ORDER, loadGachaIndex, type GachaIndex } from "./catalog";
 import { NAMES_EN } from "./listState";
 import { CardCorner } from "./CardCorner";
-import { frameOf, loadCards, RARITY_ORDER, listThumb, type CardEntry, type CardsFile } from "./cards";
+import { cardTitle, frameOf, loadCards, RARITY_ORDER, listThumb, type CardEntry, type CardsFile } from "./cards";
 import { CardHoverLayer, cardHover, hideCardHover } from "./CardViewer";
 import { CardPage } from "./CardPage";
 import { CardFilterRows } from "./CardFilterRows";
@@ -78,8 +78,8 @@ export default function CardsPage() {
     return () => removeEventListener("popstate", onPop);
   }, []);
   useEffect(() => {
-    document.title = `${card && cards?.cards[card] ? `${cards.cards[card].name} · ` : ""}${t.title} — Hasunosora Archive`;
-  }, [card, cards, t.title]);
+    document.title = `${card && cards?.cards[card] ? `${cardTitle(cards.cards[card], lang)} · ` : ""}${t.title} — Hasunosora Archive`;
+  }, [card, cards, lang, t.title]);
   // back on the list where it was left
   useLayoutEffect(() => {
     if (!card) scrollTo({ top: listScroll.current });
@@ -119,7 +119,7 @@ export default function CardsPage() {
         if (!matchesFilters(c, f)) return false;
         if (f.own && !(k in save.owned)) return false;
         if (!words.length) return true;
-        const hay = fold([c.name, ...c.m.flatMap((m) => [cards.members[m] ?? "", NAMES_EN[m] ?? ""]), ...(c.sn ?? [])].join("\u0000"));
+        const hay = fold([c.name, c.en ?? "", ...c.m.flatMap((m) => [cards.members[m] ?? "", NAMES_EN[m] ?? ""]), ...(c.sn ?? []), ...(c.sne ?? [])].join("\u0000"));
         return words.every((w) => hay.includes(w));
       });
     const byRarity = (a: readonly [number, CardEntry], b: readonly [number, CardEntry]) => RARITY_ORDER.indexOf(a[1].r) - RARITY_ORDER.indexOf(b[1].r) || a[0] - b[0];
@@ -289,14 +289,14 @@ export default function CardsPage() {
                       }}
                       {...cardHover(k)}
                       className={`group block w-full ${FOCUS}`}
-                      title={`${c.r} ${c.name}`}
+                      title={`${c.r} ${cardTitle(c, lang)}`}
                     >
                       <div className="relative overflow-hidden rounded-md" style={{ aspectRatio: "512 / 704" }}>
                         <img src={assetUrl(listThumb(k, c))} alt="" loading="lazy" decoding="async" className="absolute inset-0 h-full w-full object-cover transition group-hover:scale-105" />
                         <img src={assetUrl(frameOf(c))} alt="" loading="lazy" className="absolute inset-0 h-full w-full" />
                         <CardCorner sk={c.sk} mood={c.mo} ap={c.ap} />
                       </div>
-                      <div className="mt-1 truncate font-jp text-[11px] leading-tight text-fg/90 group-hover:underline">{c.name}</div>
+                      <div className="mt-1 truncate font-jp text-[11px] leading-tight text-fg/90 group-hover:underline">{cardTitle(c, lang)}</div>
                       {f.sort && f.sort !== "rarity" && <div className="font-sans text-[10px] tabular-nums text-muted">{sortValue(f.sort, c, lang)}</div>}
                     </a>
                   </li>
