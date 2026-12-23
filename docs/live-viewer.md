@@ -2272,7 +2272,21 @@ copy a link. Linked from the front page's footer.
     give the same skirt bit for bit; standing up (`20880`) moves a vertex at most 2.5 cm in a frame (2.2 without it), and
     standing again it is within 1.3 cm of the game's skirt. Other
     seated vertex-cloth skirts: Tsuzuri `1002102201` (median 3.9 cm, p90 7.4 → 7.0), Sayaka's `3001102102` (8.6 → 7.7),
-    Hime `1002104301` (already on her thighs), the long `2007104101` and `2023102112` (within 0.5 cm). Bone
+    Hime `1002104301` (already on her thighs), the long `2007104101` and `2023102112` (within 0.5 cm). **The drawn
+    skirt over draped particles** (2026-12-22, a tester's report of a bump on Tsuzuri's `3001102201` seated in
+    `mot_00_20440`: the white striped front panel stood off her lap like a lid). The particles lay on the thighs (median
+    10.1 cm from the thigh bones, the collider's 8 plus the cloth's 2), and no collider, the backstop, angle restoration
+    or 50× gravity moved the panel: it was the drawing. A vertex is drawn as each of its particles plus its offset from
+    it in the animated pose, turned with the particle (as MagicaCloth draws it); those offsets are long (8 cm median, up
+    to 19), seated the skin bends them up along the thighs, and where the lap bends the cloth the particles either side
+    turn apart. Pinned to its particles' weighted middle the panel lay flat, but its pleat layers met and showed through
+    each other. So a draped vertex (by its particles' drape weights) goes to its particles' middle plus its relief in the
+    build pose: its offset from that middle less what its particles' vertices share (the standing skirt's curve, by
+    which every offset pointed out, up to 5.8 cm), turned as its particles have turned from the build pose
+    (`MeshClothSim.captureBuildPose`, a second rotation fit for draped particles). Kept whole, that relief still stood
+    the panel up (its layers sit several centimetres over the skirt under them); the user picked a quarter of it
+    (`DRAPE_RELIEF`) from renders at 1, ½, ¼ and 0. With nothing draped the drawing takes the game's path unchanged.
+    Pictures: `.inspect-tmp/tsuzuri-panel/` (the character viewer's worktree). Bone
     cloth isn't draped: laid down, a bone skirt's skin between its chains cut into the thighs (`3019102201` seated: render
     vertices inside a leg collider 159 → 257, up to 8 cm deep; Ceras `3024105201` 0 → 37). Of the 173 costumes with a
     vertex cloth that collides with the legs, 162 are `Skirt`s; the test may also take a cardigan, a hoodie, a mantle and
