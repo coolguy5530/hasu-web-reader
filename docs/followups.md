@@ -431,6 +431,10 @@ Other sessions have these. Check before starting something that overlaps.
 
 - **Gacha list: the member chips need arrows for a mouse** (#471) (2026-12-23): `src/gacha/GachaPage.tsx`'s member row
   shows 271 of 416 px at 1024 and 1440 px, with no arrows and a hidden scrollbar (docs/ui.md, "A mouse can't swipe").
+- **Card page: a duo or trio card's "her cards" row shows only its first member** (#476) (2026-12-23): `CardPage.tsx`
+  builds the row and See all from `card.m[0]`; the list groups these cards under all their members since #474.
+- **Cards list: card 1953401 (member 1053) has a blank group heading** (#477) (2026-12-23): 1053 has no name in
+  `cards.json`; check the master data before labelling it.
 - **Gacha animation: its see-through canvas makes glows darker than the game's?** (#437) (2026-12-22, from the three
   r187 upgrade): the canvas is transparent over a black page, so an additive glow over its empty parts shows about
   src·a³ (r170's AdditiveBlending alpha, kept) where the game's opaque frame shows src·a. Check against the footage; an

@@ -28,6 +28,10 @@ const FOCUS = "focus-visible:outline focus-visible:outline-2 focus-visible:outli
 
 const BASE = import.meta.env.BASE_URL;
 
+/** A group's members: "Kozue, Tsuzuri & Megumi"; in Japanese 乙宗梢・夕霧綴理・藤島慈, as the site writes them elsewhere. */
+const joinNames = (names: string[], lang: Lang) =>
+  lang === "en" && names.length > 1 ? `${names.slice(0, -1).join(", ")} & ${names[names.length - 1]}` : names.join("・");
+
 /** The list's state and the card from the address: a card is card/<series>.html (its own page, with its link preview;
  * cards.html?c=<series>, the first version's links, still opens it), the list's state rides in the query. */
 function fromUrl(pathname: string, search: string): { f: Filters; card: number | null } {
@@ -127,13 +131,29 @@ export default function CardsPage() {
       const key = SORT_KEY[f.sort];
       const dir = f.asc ? 1 : -1;
       list.sort((a, b) => dir * (key(a[1]) - key(b[1])) || byRarity(a, b));
-      return { groups: [{ m: null as number | null, list }], order: list.map(([k]) => k) };
+      return { groups: [{ m: null as number[] | null, list }], order: list.map(([k]) => k) };
     }
-    // by member (a duo or trio card under its first member), rarest first, then the game's series order
-    const by = new Map<number, (readonly [number, CardEntry])[]>();
-    for (const e of list) by.set(e[1].m[0], [...(by.get(e[1].m[0]) ?? []), e]);
-    for (const l of by.values()) l.sort(byRarity);
-    const groups = [...MEMBER_ORDER, ...[...by.keys()].filter((m) => !MEMBER_ORDER.includes(m))].filter((m) => by.has(m)).map((m) => ({ m: m as number | null, list: by.get(m)! }));
+    // by member, rarest first, then the game's series order. A duo or trio card is a group of its own ("Kozue & Megumi"),
+    // after the members' own groups, so a member's filter opens on her cards, not on a group named for someone else
+    // (the user, 2026-12-23)
+    const rank = (m: number) => {
+      const i = MEMBER_ORDER.indexOf(m);
+      return i < 0 ? MEMBER_ORDER.length + m : i;
+    };
+    const by = new Map<string, { m: number[]; order: number[]; list: (readonly [number, CardEntry])[] }>();
+    for (const e of list) {
+      const m = [...e[1].m].sort((a, b) => rank(a) - rank(b));
+      const key = m.join();
+      const g = by.get(key);
+      if (g) g.list.push(e);
+      else by.set(key, { m, order: [m.length > 1 ? 1 : 0, ...m.map(rank)], list: [e] });
+    }
+    const first = (a: number[], b: number[]) => a.findIndex((x, i) => x !== b[i]);
+    const groups: { m: number[] | null; list: (readonly [number, CardEntry])[] }[] = [...by.values()].sort((a, b) => {
+      const i = first(a.order, b.order);
+      return i < 0 ? a.order.length - b.order.length : (a.order[i] ?? -1) - (b.order[i] ?? -1);
+    });
+    for (const g of groups) g.list.sort(byRarity);
     return { groups, order: groups.flatMap((g) => g.list.map(([k]) => k)) };
   }, [cards, f, save]);
   const filtered = f.rarity || f.limited || f.style || f.mood || f.ap || f.source || f.own;
@@ -184,7 +204,7 @@ export default function CardsPage() {
             {s.switchLang}
           </button>
         </div>
-        <div className="mx-auto max-w-6xl space-y-2 px-3 pb-2">
+        <div className="mx-auto max-w-6xl px-3 pb-1">
           <label className="relative block">
             <Search size={15} aria-hidden className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted" />
             <input
@@ -201,7 +221,8 @@ export default function CardsPage() {
               </button>
             )}
           </label>
-          <div className="flex gap-1 overflow-x-auto [scrollbar-width:none]">
+          {/* room around both rows for the chosen member's ring and the focus ring, which the sideways scroll would clip */}
+          <div className="-mx-1 mt-1 flex gap-1 overflow-x-auto p-1 [scrollbar-width:none]">
             {MEMBER_ORDER.map((m) => (
               <button
                 key={m}
@@ -215,7 +236,7 @@ export default function CardsPage() {
               </button>
             ))}
           </div>
-          <div className="flex gap-1.5 overflow-x-auto [scrollbar-width:none]">
+          <div className="-mx-1 flex gap-1.5 overflow-x-auto p-1 [scrollbar-width:none]">
             <button type="button" className={chip(!!filtered)} onClick={() => setDraft(f)}>
               <SlidersHorizontal size={14} aria-hidden />
               {t.filter}
@@ -269,11 +290,15 @@ export default function CardsPage() {
         )}
         {cards &&
           groups.map(({ m, list }) => (
-            <section key={m ?? "all"} className="mt-4">
+            <section key={m?.join() ?? "all"} className="mt-4">
               {m !== null && (
                 <h2 className="mb-2 flex items-center gap-2 border-b border-line pb-1.5 font-jp text-sm font-medium">
-                  <MemberBadge characterId={m} size={18} decorative />
-                  {lang === "en" ? NAMES_EN[m] : (cards.members[m] ?? "").replace(/\s+/g, "")}
+                  <span className="flex shrink-0 -space-x-1">
+                    {m.map((x) => (
+                      <MemberBadge key={x} characterId={x} size={18} decorative />
+                    ))}
+                  </span>
+                  <span className="min-w-0 truncate">{joinNames(m.map((x) => (lang === "en" ? NAMES_EN[x] : cards.members[x]?.replace(/\s+/g, "")) ?? "").filter(Boolean), lang)}</span>
                   <span className="ml-auto text-xs font-normal tabular-nums text-muted">{list.length}</span>
                 </h2>
               )}
