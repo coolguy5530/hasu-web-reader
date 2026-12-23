@@ -47,7 +47,7 @@ import { GLTFLoader, type GLTFParser } from "three/examples/jsm/loaders/GLTFLoad
 import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js";
 import { sampleSpan } from "../schedule";
 import { toonGlobals } from "../../engine/gameToonMaterial";
-import { brightnessScale, FOG_GLSL, fogKind, lightKind, stageLight, unityWrap } from "./MvEnvironment";
+import { type AdoptedMonitor, brightnessScale, FOG_GLSL, fogKind, lightKind, stageLight, unityWrap } from "./MvEnvironment";
 
 // ---------------------------------------------------------------- data
 
@@ -150,6 +150,8 @@ interface NodeDef {
   active?: boolean;
   rendererEnabled?: boolean;
   rendererMaterials?: { rendererType?: number; materials?: string[]; materialSlots?: { index: number; material: string; renderQueue?: number; renderState?: RenderState }[]; sorting?: { m_SortingOrder?: number } }[];
+  /** its LiveMonitor (export_pjsk_mv_effects.py): the picture by imageType, as the stage's monitors */
+  monitor?: { imageType?: number; controls?: Record<string, unknown> };
 }
 
 interface Channel {
@@ -200,6 +202,12 @@ export interface MvEffects {
    * ("Character<n>") for entries bound to one (null: not there, the entry isn't shown).
    */
   update(t: number, camera: THREE.PerspectiveCamera, resolveParent?: (binding: string, nodeName: string) => THREE.Object3D | null): void;
+  /**
+   * The effect prefabs' LiveMonitor renderers (supernova's firework screens show the sub camera): the stage adopts them
+   * (MvEnvironment.adoptMonitors), as its own monitors; `base` the folder their textures are in
+   */
+  monitors: AdoptedMonitor[];
+  base: string;
   dispose(): void;
 }
 
@@ -1136,7 +1144,7 @@ function evaluate(em: Emitter, birth: number, id: number, si: number, sc: number
 // (from their GLES3 programs, 2026-12-22: not Default/Add or Default/ColorMap-Add, which read none)
 const VERTEX_COLOR = /\/(Default\/(Transparent|Soft-Transparent)|Particle\/(Uber-Transparent|ColorMap-Transparent|Uber-Brightness|Mesh\/Brightness\/Add)|Brightness\/(Add|Transparent|Billboard-Transparent)|Particles\/Unlit|Particles\/(Additive(\+AlphaBlend)?|AlphaBlended)|Specular\/Transparent|Stage\/LightMap(-Cutout|-Transparent|-Emission)?)$/;
 // (and _Color on Specular/Transparent and CameraProp/Transparent, _BaseColor on URP Lit: their albedo, no URP light here)
-const USES_COLOR = /\/(Default\/(Transparent|Soft-Transparent)|Particle\/(Uber-Transparent|ColorMap-Transparent)|Brightness\/(Transparent|Billboard-Add|Billboard-Transparent)|Particles\/Unlit|Specular\/Transparent|CameraProp\/Transparent)$|^Universal Render Pipeline\/Lit$/;
+const USES_COLOR = /\/(Default\/(Transparent|Soft-Transparent)|Particle\/(Uber-Transparent|ColorMap-Transparent)|Brightness\/(Transparent|Billboard-Add|Billboard-Transparent)|Particles\/Unlit|Specular\/Transparent|CameraProp\/Transparent)$|^Universal Render Pipeline\/Lit$|^Sprites\/Default$/;
 
 /** UnityEngine.Rendering.BlendMode -> three blend factor */
 const BLEND = [
@@ -1570,7 +1578,8 @@ function effectMaterial(def: MaterialDef, state: RenderState | undefined, kind: 
   if ((VERTEX_COLOR.test(shader) || isSmoke || colorMapped) && (kind !== "mesh" || vertexColors || colorMapped)) defines.PARTICLE_COLOR = "";
   // (Sekai/Particles/Additive+AlphaBlend (shader/particles) too: rgb × alpha under One / OneMinusSrcAlpha; its alpha kept
   // where the particle's custom stream uv0.z is under .5, which ours, without custom streams, always is)
-  if (/(Brightness\/Add|Uber-Brightness|Particles\/Additive\+AlphaBlend)$/.test(shader)) defines.PREMULTIPLY = "";
+  // (Unity's Sprites/Default too: texture × the renderer's colour, rgb × alpha, One / OneMinusSrcAlpha; supernova's sky card)
+  if (/(Brightness\/Add|Uber-Brightness|Particles\/Additive\+AlphaBlend|^Sprites\/Default)$/.test(shader)) defines.PREMULTIPLY = "";
   if (/Soft-Transparent$/.test(shader) || (uber && keywords.includes("SOFT"))) defines.SOFT_FLOOR = "";
   if (/Uber-Opaque$/.test(shader)) defines.ALPHA_CLIP = "";
   // the stage's lit shaders on an effect mesh (their lightmap on the second uv set), Cutout's texture-alpha test
@@ -1852,6 +1861,7 @@ export async function loadMvEffects(base: string, signal?: AbortSignal): Promise
   const plane = new THREE.PlaneGeometry(1, 1);
   ownedGeometries.add(plane);
 
+  const monitors: AdoptedMonitor[] = [];
   const buildInstance = (prefabKey: string): Instance | null => {
     const prefab = data.prefabs[prefabKey];
     const template = templates.get(prefab.root);
@@ -1875,9 +1885,13 @@ export async function loadMvEffects(base: string, signal?: AbortSignal): Promise
       const ownerId = id ?? (o.parent?.userData.stageId ? String(o.parent.userData.stageId) : "");
       const nodeDef = nodeDefs.get(ownerId);
       const renderer = nodeDef?.rendererMaterials?.find((x) => x.rendererType !== 199);
-      const swap = (src: THREE.Material) => {
+      const swap = (src: THREE.Material, index: number | null) => {
         const def = data.materials[src.name];
         if (!def) return src;
+        // a LiveMonitor's screen: drawn with its texture until the stage adopts it (the camera pictures)
+        if (nodeDef?.monitor && /\/Brightness\/Monitor$/.test(def.shader)) {
+          monitors.push({ mesh, slot: index, def: def as unknown as AdoptedMonitor["def"], imageType: nodeDef.monitor.imageType ?? 0, controls: (nodeDef.monitor.controls ?? {}) as AdoptedMonitor["controls"] });
+        }
         const slot = renderer?.materialSlots?.find((x) => x.material === src.name);
         const m = effectMaterial(def, slot?.renderState, "mesh", texOf.get(src.name) ?? null, undefined, !!mesh.geometry.getAttribute("color"), smokeOf.get(src.name));
         ownedMaterials.add(m);
@@ -1886,7 +1900,7 @@ export async function loadMvEffects(base: string, signal?: AbortSignal): Promise
         if (nodeDef?.rendererEnabled === false) m.visible = false;
         return m;
       };
-      mesh.material = Array.isArray(mesh.material) ? mesh.material.map(swap) : swap(mesh.material);
+      mesh.material = Array.isArray(mesh.material) ? mesh.material.map((m, i) => swap(m, i)) : swap(mesh.material, null);
       mesh.frustumCulled = false;
     });
     // the particle systems: one instanced draw per renderer mesh
@@ -2006,9 +2020,12 @@ export async function loadMvEffects(base: string, signal?: AbortSignal): Promise
     const name = e.parentNodeName ?? "";
     if (LIVE_EFFECT.test(binding) && !name) return parentWorld.identity();
     if (binding === "MainCamera" || binding.startsWith("SubCamera")) {
-      if (binding !== "MainCamera") return null;
+      // (the sub camera's rig: the host's posed sub camera, none without one)
+      const cam = binding === "MainCamera" ? camera : resolve?.(binding, name) ?? null;
+      if (!cam) return null;
       // Unity's camera looks along its +Z; three's along −Z
-      parentWorld.copy(camera.matrixWorld).multiply(Y180);
+      cam.updateMatrixWorld();
+      parentWorld.copy(cam.matrixWorld).multiply(Y180);
       if (name === "CameraDecoration") {
         // Sekai.CameraDecoration: 0.15 m ahead of the lens, scaled by 0.15 · tan(vfov / 2)
         // of the FOV at 16:9, as MvEnvironment's decoration (CameraDecoration.LateUpdate undoes the narrow-screen widening)
@@ -2583,6 +2600,8 @@ export async function loadMvEffects(base: string, signal?: AbortSignal): Promise
   let disposed = false;
   return {
     root,
+    monitors,
+    base,
     update(t, camera, resolveParent) {
       if (disposed) return;
       smokeTime.value = t;

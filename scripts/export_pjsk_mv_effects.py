@@ -41,7 +41,7 @@ warnings.filterwarnings("ignore", module="UnityPy")
 import pygltflib as G  # noqa: E402
 import unity_assets as UA  # noqa: E402
 from export_pjsk_mv_stage import MvStageExporter, closure, load_env, r6  # noqa: E402
-from unity_gltf import ref_key, try_deref  # noqa: E402
+from unity_gltf import FLOAT, USHORT, ref_key, try_deref  # noqa: E402
 
 FORMAT = "pjsk-3d-effects/1"
 FPS = 30
@@ -148,8 +148,18 @@ class EffectsExporter(MvStageExporter):
             t = o.type.name
             if t == "Transform":
                 self.trs[o.path_id] = o
-            elif t in ("MeshRenderer", "MeshFilter", "ParticleSystem", "ParticleSystemRenderer", "SkinnedMeshRenderer", "Animator"):
+            elif t in ("MeshRenderer", "MeshFilter", "ParticleSystem", "ParticleSystemRenderer", "SkinnedMeshRenderer", "Animator",
+                       "SpriteRenderer"):
                 self.by_go[o.read_typetree()["m_GameObject"]["m_PathID"]][t] = o
+            elif t == "MonoBehaviour":
+                # LiveMonitor screens inside effect prefabs (supernova's fireworks show on two, through the sub camera;
+                # 12 MVs): the player feeds them as the stage's monitors
+                try:
+                    mb = o.read()
+                    if mb.m_Script.read().m_ClassName == "LiveMonitor":
+                        self.by_go[mb.m_GameObject.m_PathID]["LiveMonitor"] = o
+                except Exception:
+                    pass
 
     def material(self, mat_reader) -> int:
         i = super().material(mat_reader)
@@ -179,6 +189,52 @@ class EffectsExporter(MvStageExporter):
             out.append({"index": i, "material": name, "renderQueue": self.mat_defs[name]["renderQueue"],
                         "renderState": self.render_state(name)})
         return out
+
+    def sprite(self, sr_o, node: G.Node, go_name: str) -> dict | None:
+        """A SpriteRenderer (simple draw mode) as a quad of its sprite's rect / pixels per unit round its pivot, with a
+        material of its own: Unity's Sprites/Default (texture × the renderer's colour, rgb × alpha under One /
+        OneMinusSrcAlpha, no culling, no depth write) and the renderer's sorting order. Only supernova [0457] has any
+        (2026-12-22): the dark sky card 0.1 m before its sub camera, sorting order −1, under the fireworks."""
+        tt = sr_o.read_typetree()
+        sp_r = try_deref(sr_o.read().m_Sprite)
+        if sp_r is None or not tt.get("m_Enabled", 1):
+            return None
+        sp = sp_r.read()
+        tex_r = try_deref(sp.m_RD.texture)
+        if tex_r is None:
+            return None
+        rect, tr = sp.m_Rect, sp.m_RD.textureRect
+        tex = tex_r.read()
+        w, h = rect.width / sp.m_PixelsToUnits, rect.height / sp.m_PixelsToUnits
+        px, py = sp.m_Pivot.x, sp.m_Pivot.y
+        if tt.get("m_DrawMode", 0) != 0:
+            self.stats["sprites in a sliced or tiled draw mode (as simple)"] += 1
+        xs = np.array([-px, 1 - px, 1 - px, -px]) * w * (-1 if tt.get("m_FlipX") else 1)
+        ys = np.array([-py, -py, 1 - py, 1 - py]) * h * (-1 if tt.get("m_FlipY") else 1)
+        pos = np.stack([-xs, ys, np.zeros(4)], axis=1)  # (x mirrored into glTF, as the meshes)
+        u0, v0 = tr.x / tex.m_Width, tr.y / tex.m_Height
+        u1, v1 = (tr.x + tr.width) / tex.m_Width, (tr.y + tr.height) / tex.m_Height
+        uv = np.array([[u0, 1 - v0], [u1, 1 - v0], [u1, 1 - v1], [u0, 1 - v1]])
+        tri = np.array([[0, 2, 1], [0, 3, 2]])
+        c = tt.get("m_Color", {})
+        name = f"Effect/sprite {go_name} #{len(self.mat_defs)}"
+        self.out.g.materials.append(G.Material(name=name, doubleSided=True))
+        uri = self.texture_file(tex_r)
+        color = [c.get("r", 1), c.get("g", 1), c.get("b", 1), c.get("a", 1)]
+        self.mat_defs[name] = {"name": name, "shader": "Sprites/Default", "renderQueue": 3000,
+                               "color": color, "colors": {"_Color": color}, "floats": {},
+                               "textures": {"_MainTex": {"uri": uri, "scale": [1, 1], "offset": [0, 0]}} if uri else {},
+                               "side": "double", "depthWrite": False, "depthTest": True, "transparent": True,
+                               "blend": {"src": 1, "dst": 10}}
+        prim = G.Primitive(attributes=G.Attributes(POSITION=self.out.accessor(pos, FLOAT, "VEC3", 34962, minmax=True),
+                                                   TEXCOORD_0=self.out.accessor(uv, FLOAT, "VEC2", 34962)),
+                           indices=self.out.accessor(tri.reshape(-1, 1), USHORT, "SCALAR", 34963),
+                           material=len(self.out.g.materials) - 1, mode=4)
+        self.out.g.meshes.append(G.Mesh(name=sp.m_Name, primitives=[prim]))
+        node.mesh = len(self.out.g.meshes) - 1
+        self.stats["sprites"] += 1
+        return {"rendererType": 212, "materials": [name], "sorting": {"m_SortingOrder": tt.get("m_SortingOrder", 0)},
+                "materialSlots": [{"index": 0, "material": name, "renderQueue": 3000, "renderState": self.render_state(name)}]}
 
     def particle_mesh(self, mesh_r) -> str | None:
         """A particle renderer's mesh as its own node (extras.effectsMesh), once per mesh."""
@@ -276,6 +332,16 @@ class EffectsExporter(MvStageExporter):
                 slots = self.slots(list(mr_o.read().m_Materials))
                 nd["rendererMaterials"] = [{"rendererType": RENDERER, "materials": [s["material"] for s in slots],
                                             "materialSlots": slots, "sorting": {"m_SortingOrder": rt.get("m_SortingOrder", 0)}}]
+                if "LiveMonitor" in comp:
+                    tt = comp["LiveMonitor"].read_typetree()
+                    if tt.get("m_Enabled", 1):
+                        controls = {k: v for k, v in tt.items() if not k.startswith("m_")}
+                        nd["monitor"] = {"imageType": controls.get("imageType", 0), "controls": controls}
+                        self.stats["monitors"] += 1
+            if "SpriteRenderer" in comp and mr_o is None:
+                rm = self.sprite(comp["SpriteRenderer"], node, g.m_Name)
+                if rm:
+                    nd["rendererMaterials"] = [rm]
             if "SkinnedMeshRenderer" in comp:
                 self.stats["skinned meshes (not exported)"] += 1
             if "ParticleSystem" in comp:

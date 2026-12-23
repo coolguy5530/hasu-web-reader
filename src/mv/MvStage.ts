@@ -186,6 +186,10 @@ export class MvStage implements PreviewSource {
   private effectParents = new Map<string, THREE.Object3D | null>();
   /** the sub camera and its target, when a monitor shows it (LiveMonitor imageType 1) */
   private sub: { camera: THREE.PerspectiveCamera; target: THREE.WebGLRenderTarget } | null = null;
+  /** the sub camera was posed for this frame (poseSubCamera) */
+  private subPosed = false;
+  /** the effect prefabs' monitors were handed to the stage (adoptEffectMonitors) */
+  private monitorsAdopted = false;
   /** the camera rigs' height adjustment for the framed dancers (from the stage export) */
   private adjust: { main: CameraAdjustment; sub: CameraAdjustment } | null = null;
   /** the last finished frame, for the monitors showing the main camera (imageType 0) */
@@ -502,14 +506,8 @@ export class MvStage implements PreviewSource {
       this.env = env;
       this.adjust = { main: new CameraAdjustment(env.cameraAdjustment, "MainCameraAdjustment"), sub: new CameraAdjustment(env.cameraAdjustment, "SubCameraAdjustment") };
       this.scene.add(env.root);
-      if (env.hasSubMonitors && this.meta?.camera.subTrack?.length) {
-        // the game's target (pjsk_mv_package.py's subTarget: cameraInfo's custom size, else 256 x 128)
-        const [w, h] = this.meta.camera.subTarget ?? [256, 128];
-        const camera = new THREE.PerspectiveCamera(30, w / h, SUB_NEAR, SUB_FAR);
-        const target = new THREE.WebGLRenderTarget(w, h, { depthBuffer: true, colorSpace: THREE.NoColorSpace });
-        this.sub = { camera, target };
-        env.setSubFeed(target.texture, w / h);
-      }
+      await this.adoptEffectMonitors();
+      this.ensureSubFeed();
       this.applyStageVisibility();
     } catch (e) {
       console.warn("[mv] stage:", e);
@@ -582,9 +580,31 @@ export class MvStage implements PreviewSource {
       if (!effects || this.disposed) return effects?.dispose();
       this.effects = effects;
       this.scene.add(effects.root);
+      await this.adoptEffectMonitors();
+      this.ensureSubFeed();
     } catch (e) {
       console.warn("[mv] effects:", e);
     }
+  }
+
+  /** The effect prefabs' monitors handed to the stage, once both are loaded (whichever loads second does it). */
+  private async adoptEffectMonitors() {
+    const env = this.env, effects = this.effects;
+    if (!env || !effects || this.monitorsAdopted) return;
+    this.monitorsAdopted = true;
+    await env.adoptMonitors(effects.monitors, effects.base).catch((e) => console.warn("[mv] effect monitors:", e));
+  }
+
+  /** The sub camera's target, when a monitor (the stage's or an effect's) shows it and the MV has a sub camera clip. */
+  private ensureSubFeed() {
+    const env = this.env;
+    if (!env || this.sub || this.disposed || !env.hasSubMonitors || !this.meta?.camera.subTrack?.length) return;
+    // the game's target (pjsk_mv_package.py's subTarget: cameraInfo's custom size, else 256 x 128)
+    const [w, h] = this.meta.camera.subTarget ?? [256, 128];
+    const camera = new THREE.PerspectiveCamera(30, w / h, SUB_NEAR, SUB_FAR);
+    const target = new THREE.WebGLRenderTarget(w, h, { depthBuffer: true, colorSpace: THREE.NoColorSpace });
+    this.sub = { camera, target };
+    env.setSubFeed(target.texture, w / h);
   }
 
   /**
@@ -593,6 +613,8 @@ export class MvStage implements PreviewSource {
    * a PJSK body node stood in for by her humanoid bone (PJSK_NODE), at the bone and turned as the PJSK bone would be.
    */
   private effectParent(binding: string, name: string): THREE.Object3D | null {
+    // the SubCamera rig's nodes (subCam, its Camera at the identity under it): the posed sub camera, where there is one
+    if (binding.startsWith("SubCamera")) return this.sub && this.subPosed ? this.sub.camera : null;
     const ch = /^Character(\d+)(_insert)?$/.exec(binding);
     if (ch) {
       const key = trackKey(Number(ch[1]), !!ch[2]);
@@ -879,11 +901,13 @@ export class MvStage implements PreviewSource {
       s.performer.syncReflection(!!env && env.reflectiveFloor && !this.reflectionOff(key as TrackKey, t));
       s.performer.setFog(!!env);
     }
+    const subPosed = !!env && !!this.sub && this.poseSubCamera(t);
+    this.subPosed = subPosed;
     if (this.effects) {
       this.effects.root.visible = !!env && this.showEffects;
       if (env && this.showEffects) this.effects.update(t, this.camera, (binding, name) => this.effectParent(binding, name));
     }
-    if (env && this.sub && env.wantsSubFeed) {
+    if (env && subPosed && env.wantsSubFeed) {
       env.cameraPass(true);
       this.renderSubFeed(t);
     }
@@ -1078,13 +1102,16 @@ export class MvStage implements PreviewSource {
     this.renderer.autoClear = auto;
   }
 
-  /** The sub camera's frame for the monitors that show it; held while the camera is off (its clip's `off` runs). */
-  private renderSubFeed(t: number) {
-    const { camera, target } = this.sub!;
+  /**
+   * The sub camera at t (before the effects: those on its rig follow it), false where it isn't drawn: no clip, or its
+   * clip's `off` runs (the feed then holds its last frame).
+   */
+  private poseSubCamera(t: number): boolean {
+    const { camera } = this.sub!;
     const track = this.meta!.camera.subTrack!;
     const entry = activeClip(track, t);
     const info = entry && this.meta!.camera.clips[entry.clip];
-    if (!entry || !info) return;
+    if (!entry || !info) return false;
     // a clip whose extrapolation is None (0) lets go of the camera outside it: Timeline stops driving the SubCamera
     // rig, which is back at its prefab pose (subCam and Camera at the identity under the root at the origin, FOV 30;
     // docs/pjsk-mv.md "The game's camera rigs"). お気に召すまま's sub_Camera_0106 ends at 69.9 s, its main monitor shows
@@ -1099,12 +1126,18 @@ export class MvStage implements PreviewSource {
       }
     } else {
       const f = Math.round(clipTimeOf(entry, (info.frames - 1) / info.fps, t) * info.fps);
-      if (info.off?.some(([a, b]) => f >= a && f <= b)) return;
-      if (applyMvCamera(camera, track, this.cameras, t, false) === null) return;
+      if (info.off?.some(([a, b]) => f >= a && f <= b)) return false;
+      if (applyMvCamera(camera, track, this.cameras, t, false) === null) return false;
     }
     camera.position.y += this.rigOffset("sub", t);
     camera.updateMatrixWorld();
     this.env?.followSubCamera(camera);
+    return true;
+  }
+
+  /** The sub camera's frame for the monitors that show it (posed by poseSubCamera). */
+  private renderSubFeed(t: number) {
+    const { camera, target } = this.sub!;
     // (the reflection pass runs for each camera the URP renderer draws, the sub camera's too)
     if (this.env?.planarReflection) this.renderPlanar(this.env, camera, t);
     const background = this.scene.background;

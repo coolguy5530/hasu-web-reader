@@ -733,8 +733,13 @@ export interface MvEnvironment {
    * colour and blending; with Character<n>RimLight tracks, the rim light (direction in three world space).
    */
   characterLight(n: number, t: number, insert?: boolean): CharacterLight;
-  /** whether a monitor ever shows the sub camera (Sekai monitor imageType 1) */
-  hasSubMonitors: boolean;
+  /** whether a monitor ever shows the sub camera (Sekai monitor imageType 1), the stage's or an adopted effect's */
+  readonly hasSubMonitors: boolean;
+  /**
+   * An effect prefab's LiveMonitors (MvEffects' `monitors`): their meshes drawn with the stage's Monitor material and fed
+   * like the stage's own (the camera pictures by imageType); `from` the effects folder their textures are in.
+   */
+  adoptMonitors(list: AdoptedMonitor[], from: string): Promise<void>;
   /**
    * Whether a monitor on screen shows the main camera now (imageType 0; ask after drawing the frame): the finished
    * frame is then copied for it (setMainFeed)
@@ -867,6 +872,15 @@ function trackNumbers(tr: Track): number[] {
   return out;
 }
 
+/** An effect prefab's LiveMonitor renderer (MvEffects): its mesh, the material slot (null: its only one), the material. */
+export interface AdoptedMonitor {
+  mesh: THREE.Mesh;
+  slot: number | null;
+  def: MaterialDef;
+  imageType: number;
+  controls: MonitorControls;
+}
+
 export async function loadMvEnvironment(base: string, signal?: AbortSignal): Promise<MvEnvironment | null> {
   const r = await fetch(`${base}/stage.json`, { signal });
   if (r.status === 404) return null;
@@ -921,15 +935,15 @@ export async function loadMvEnvironment(base: string, signal?: AbortSignal): Pro
       }).catch(() => null)
     : null;
   /** A stage texture as the game samples it: raw texels, its wrap modes, its _ST, glTF's v (no flip). */
-  const loadStageTexture = async (spec: TextureSpec & { uri: string }, channel = 0) => {
+  const loadStageTexture = async (spec: TextureSpec & { uri: string }, channel = 0, from = base) => {
     // the game's ASTC blocks where the GPU takes them (a tenth of an RGBA texture's memory), else the WebP
     const tex = spec.ktx2 && astcSupported()
-      ? await costumeKtx2Loader().loadAsync(`${base}/${spec.ktx2}`).then((t) => {
+      ? await costumeKtx2Loader().loadAsync(`${from}/${spec.ktx2}`).then((t) => {
         t.userData.unityRows = true;
         if (t.mipmaps && t.mipmaps.length <= 1) t.minFilter = THREE.LinearFilter;
         return t as THREE.Texture;
-      }).catch(() => texLoader.loadAsync(`${base}/${spec.uri}`))
-      : await texLoader.loadAsync(`${base}/${spec.uri}`);
+      }).catch(() => texLoader.loadAsync(`${from}/${spec.uri}`))
+      : await texLoader.loadAsync(`${from}/${spec.uri}`);
     tex.flipY = false;
     tex.colorSpace = THREE.NoColorSpace; // raw: the game multiplies texels as stored
     tex.wrapS = unityWrap(spec.sampler?.m_WrapU);
@@ -1319,13 +1333,52 @@ export async function loadMvEnvironment(base: string, signal?: AbortSignal): Pro
   }[] = [];
   // the dot screens, one texture per material (shared by its copies)
   const dotTextures = new Map<MaterialDef, Promise<THREE.Texture | null>>();
-  const dotsOf = (def: MaterialDef) => {
+  const dotsOf = (def: MaterialDef, from = base) => {
     const spec = def.textures?._SubTex;
     if (!spec?.uri) return Promise.resolve(null);
-    if (!dotTextures.has(def)) dotTextures.set(def, loadStageTexture({ ...spec, uri: spec.uri }).catch(() => null));
+    if (!dotTextures.has(def)) dotTextures.set(def, loadStageTexture({ ...spec, uri: spec.uri }, 0, from).catch(() => null));
     return dotTextures.get(def)!;
   };
+  type OwnMaterial = { mat: THREE.MeshBasicMaterial; def: MaterialDef; state: MaterialState };
+  /** a monitor's materials made Monitor-shaded (dots, background), and the monitor played from then on */
+  const addMonitor = async (list: OwnMaterial[], node: THREE.Object3D, meshes: THREE.Mesh[], imageType: number, controls: MonitorControls, tracks: Track[][], from = base) => {
+    const modes = new Set([imageType, controls.imageType ?? imageType]);
+    for (const g of tracks) if (g[0].property === "imageType") for (const tr of g) for (const v of trackNumbers(tr)) modes.add(v);
+    const mats = await Promise.all(
+      list.map(async (a) => {
+        const dots = await dotsOf(a.def, from);
+        // _MANY_CHARACTER: the picture over _BgTex by its alpha (third uv set, _BgTex_ST; 1000年生きている's monitors)
+        const bgSpec = a.def.keywords?.includes("_MANY_CHARACTER") ? a.def.textures?._BgTex : undefined;
+        const bg = bgSpec?.uri ? await loadStageTexture({ ...bgSpec, uri: bgSpec.uri }, 0, from).catch(() => null) : null;
+        const u: Record<string, THREE.IUniform> = {
+          monitorBg: { value: bg }, monitorBgMatrix: { value: new THREE.Matrix3() },
+          monitorDots: { value: dots }, monitorDotMatrix: { value: new THREE.Matrix3() }, monitorBase: { value: new THREE.Vector3() },
+          monitorBrightness: { value: 1 }, monitorFade: { value: 0 }, monitorFadeColor: { value: new THREE.Vector3(1, 1, 1) },
+        };
+        if (dots) {
+          dots.updateMatrix();
+          u.monitorDotMatrix.value.copy(dots.matrix);
+          for (const mesh of meshes) {
+            const g = mesh.geometry;
+            if (!g.getAttribute("monitorUv")) g.setAttribute("monitorUv", g.getAttribute("uv1") ?? g.getAttribute("uv"));
+          }
+        }
+        if (bg) {
+          bg.updateMatrix();
+          u.monitorBgMatrix.value.copy(bg.matrix);
+          for (const mesh of meshes) {
+            const g = mesh.geometry;
+            if (!g.getAttribute("monitorBgUv")) g.setAttribute("monitorBgUv", g.getAttribute("uv2") ?? g.getAttribute("uv"));
+          }
+        }
+        monitorShader(a.mat, u, !!dots, !!bg);
+        return { a, sheet: a.mat.map, u };
+      }),
+    );
+    monitors.push({ controls, tracks, modes, node, meshes, mats, imageType });
+  };
   const shaded = new Set<THREE.Material>();
+  const adopted: THREE.MeshBasicMaterial[] = [];
   await Promise.all(
     (data.monitors ?? []).map(async (mon) => {
       const state = states.get(String(mon.node));
@@ -1336,40 +1389,7 @@ export async function loadMvEnvironment(base: string, signal?: AbortSignal): Pro
       if (!list.length) return;
       for (const a of list) shaded.add(a.mat);
       const tracks = groupTracks((mon.controlTracks ?? []).map((i) => data.tracks?.[i]).filter((x): x is Track => !!x));
-      const modes = new Set([mon.imageType, mon.controls?.imageType ?? mon.imageType]);
-      for (const g of tracks) if (g[0].property === "imageType") for (const tr of g) for (const v of trackNumbers(tr)) modes.add(v);
-      const mats = await Promise.all(
-        list.map(async (a) => {
-          const dots = await dotsOf(a.def);
-          // _MANY_CHARACTER: the picture over _BgTex by its alpha (third uv set, _BgTex_ST; 1000年生きている's monitors)
-          const bgSpec = a.def.keywords?.includes("_MANY_CHARACTER") ? a.def.textures?._BgTex : undefined;
-          const bg = bgSpec?.uri ? await loadStageTexture({ ...bgSpec, uri: bgSpec.uri }).catch(() => null) : null;
-          const u: Record<string, THREE.IUniform> = {
-            monitorBg: { value: bg }, monitorBgMatrix: { value: new THREE.Matrix3() },
-            monitorDots: { value: dots }, monitorDotMatrix: { value: new THREE.Matrix3() }, monitorBase: { value: new THREE.Vector3() },
-            monitorBrightness: { value: 1 }, monitorFade: { value: 0 }, monitorFadeColor: { value: new THREE.Vector3(1, 1, 1) },
-          };
-          if (dots) {
-            dots.updateMatrix();
-            u.monitorDotMatrix.value.copy(dots.matrix);
-            for (const mesh of state.meshes) {
-              const g = mesh.geometry;
-              if (!g.getAttribute("monitorUv")) g.setAttribute("monitorUv", g.getAttribute("uv1") ?? g.getAttribute("uv"));
-            }
-          }
-          if (bg) {
-            bg.updateMatrix();
-            u.monitorBgMatrix.value.copy(bg.matrix);
-            for (const mesh of state.meshes) {
-              const g = mesh.geometry;
-              if (!g.getAttribute("monitorBgUv")) g.setAttribute("monitorBgUv", g.getAttribute("uv2") ?? g.getAttribute("uv"));
-            }
-          }
-          monitorShader(a.mat, u, !!dots, !!bg);
-          return { a, sheet: a.mat.map, u };
-        }),
-      );
-      monitors.push({ controls: mon.controls ?? {}, tracks, modes, node: state.node, meshes: state.meshes, mats, imageType: mon.imageType });
+      await addMonitor(list, state.node, state.meshes, mon.imageType, mon.controls ?? {}, tracks);
     }),
   );
   // StageObjDrawCameraSelect (pjsk.cleista.cc's mv-camera-visibility.js): a node's draw camera by its strongest
@@ -1503,7 +1523,23 @@ export async function loadMvEnvironment(base: string, signal?: AbortSignal): Pro
     },
     planarReflection,
     reflectiveFloor: !planarReflection && Object.values(data.materials).some((m) => /\/Stage\/LightMap-Reflection$/.test(m.shader)),
-    hasSubMonitors: monitors.some((m) => m.modes.has(1)),
+    get hasSubMonitors() {
+      return monitors.some((m) => m.modes.has(1));
+    },
+    async adoptMonitors(list, from) {
+      await Promise.all(
+        list.map(async (x) => {
+          const m = stageMaterial(x.def, false, null, false);
+          adopted.push(m);
+          const spec = x.def.textures?._MainTex;
+          if (spec?.uri) m.map = await loadStageTexture({ ...spec, uri: spec.uri }, 0, from).catch(() => null);
+          if (Array.isArray(x.mesh.material) && x.slot !== null) x.mesh.material[x.slot] = m;
+          else x.mesh.material = m;
+          x.mesh.renderOrder = x.def.renderQueue ?? x.mesh.renderOrder;
+          await addMonitor([{ mat: m, def: x.def, state: baseState(x.def) }], x.mesh, [x.mesh], x.imageType, x.controls, [], from);
+        }),
+      );
+    },
     get wantsMainFeed() {
       // copied only for a monitor on screen: a drawn mesh in the camera's view (matrices current after drawing)
       if (!mainMonitors.length || !viewer) return false;
@@ -1799,7 +1835,7 @@ export async function loadMvEnvironment(base: string, signal?: AbortSignal): Pro
     dispose() {
       root.removeFromParent();
       root.traverse((o) => (o as THREE.Mesh).geometry?.dispose());
-      for (const m of [...materials.values(), ...colored.values()]) m.dispose();
+      for (const m of [...materials.values(), ...colored.values(), ...adopted]) m.dispose();
       heightFog?.dispose();
       lensFlares?.dispose();
       planar?.dispose();
