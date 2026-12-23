@@ -13,7 +13,7 @@ hasu-web-reader's `docs/data-not-from-the-dump.md`, or a bucket write).
 | --- | --- | --- | --- |
 | M1 | v1: the campus at night, walking and running, the members you meet, their story lines, minimap | in beta (2026-12-22, `agents/campus-walk`) | PR hasu-web-reader#418 |
 | M2 | Play as anyone: a character menu; talks become real exchanges between you and her | in progress (pair talks done 2026-12-22; Unity character menu done 2026-12-23; the browser's menu left) | #9 |
-| M3 | Rooms and wardrobe: each member's room to walk into; her wardrobe opens the costume changer | in progress (Unity, 2026-12-23): rooms, the way in and out, wardrobes in 6 of 11; Kaho's, Sayaka's, Tsuzuri's, Kozue's and Rurino's spots after a Terminal.app run | #10 |
+| M3 | Rooms and wardrobe: each member's room to walk into; her wardrobe opens the costume changer | done in Unity (2026-12-23): rooms, the way in and out, a wardrobe in all 11; the browser's rooms not started | #10 |
 | M4 | More places and seasons: doors into the story's interiors and the two music halls in their dated versions | planned **(ask: door table)** | #4 |
 | M5 | Lines with their motions and expressions | planned | #3 |
 | M6 | A living campus: members walking on a day's schedule | idea **(ask: schedule)** | #5 |
@@ -35,7 +35,7 @@ name), Unity agents each with their own copy of the project, Unity runs queued o
 | --- | --- | --- | --- | --- |
 | Faces, blink, helper bones and face bones ported to C# | M12 (groundwork for M5, M13) | Claude sub-session | `campus-unity-face` (here) | merged (#1, 2026-12-23), with story mode's blink in place of the browser's old schedule; 2 browser bugs found (hasu-web-reader#427, hasu-web-reader#428) |
 | Talking, minimap, members built near you, a character menu | M1 parity, M2 UI | Claude sub-session | `campus-unity-parity` (here) | moved here from hasu-web-reader#430 (2026-12-23); its tests pass; HUD pictures need one Terminal.app run |
-| Members' rooms and the wardrobe's costume list | M3 | Claude sub-session | `campus-unity-rooms` (here) | moved here from hasu-web-reader#433 (2026-12-23), on `main` after parity; with the user's picks: the marker at the gate, the door back, four wardrobe spots; its tests pass |
+| Members' rooms and the wardrobe's costume list | M3 | Claude sub-session | `campus-unity-rooms` (here) | moved here from hasu-web-reader#433 (2026-12-23), on `main` after parity; with the user's picks: the marker at the gate, the door back, wardrobe spots (#20, and the last five in #25 after the user's Terminal.app run); merged |
 | Decode the rhythm-game charts | M11 step 1 | Antigravity agent | `rhythm-charts` (`main`) | draft PR hasu-web-reader#424: all 617 charts decode, 74 live performances aligned (median 4.6 ms); uploaded live/charts to the bucket without asking; the user kept it (2026-12-22) |
 | Per-character talks (real exchanges per pair), browser and data | M2 data | Antigravity agent | `campus-pair-talks` (hasu-web-reader `agents/campus-walk`) | merged (hasu-web-reader#426, 2026-12-22): 8 per-player files, school scenes only (the user's pick), 1,109 talks; the generator and data now live here (`tools/`, `data/campus/`) |
 | The game's own blink rules in the site's viewers (story mode's blink off a stream, the stream's switches in the choreo viewer) | M5 groundwork | Claude sub-session | hasu-web-reader `agents/game-blink` | started 2026-12-22; the Unity port follows it |
@@ -81,14 +81,15 @@ the character viewer), and as the story's room sets (`ppadv201`–`295`). A door
 dorm, so the way in is a marker, composed) takes you into hers or anyone's; in your own, the wardrobe opens the costume
 changer: the character viewer's Outfit list (`public/data/live_costumes.json`, every exported costume of hers), and you
 walk on in what you picked (the walk and run play on any costume: all share the humanoid bones). Where the wardrobe is:
-only Megumi's (12, `cloth_stand`) and Izumi's (32) rooms name their clothes; the rest picked by eye per room **(ask)**.
+only Megumi's (12, `cloth_stand`) and Izumi's (32) rooms name their clothes; the rest picked by eye per room with the user (2026-12-23, below).
 
 In Unity (2026-12-23, the user's picks; `docs/data-not-from-the-dump.md`): a pink marker on the floor just inside the
 main gate takes her into her own room (E), and the room's door, in the shared shell's left wall, takes her back to the
 marker; P lists every place. Wardrobes: Megumi's and Izumi's named; Ginko's (the furisode stand), Hime's (the lilac
 clothes by her lamp) and Kosuzu's (the rail behind the sofa) spots by clothes that are part of larger meshes; Ceras's a
-spot left of her bed (no clothes in her room). Kaho's, Sayaka's, Tsuzuri's, Kozue's and Rurino's rooms didn't draw from a
-Claude session, so theirs wait for the user's Terminal.app run **(ask)**.
+spot left of her bed (no clothes in her room). After the user's Terminal.app run drew the other five rooms: Tsuzuri's
+(her clothes rack), Kozue's (the chest of drawers by her bed) and Rurino's (the purple wardrobe), and Kaho's and Sayaka's
+by their white shelves (no clothes in view), #21.
 
 ## M4: more places and seasons (#4)
 

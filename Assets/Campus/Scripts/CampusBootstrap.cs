@@ -79,7 +79,7 @@ namespace HasuCampus
         public bool AtDoor => Place != Campus && Flat(Player.transform.position, RoomDoor) < DoorReach;
         static float Flat(Vector3 a, Vector3 b) => Vector2.Distance(new Vector2(a.x, a.z), new Vector2(b.x, b.z));
         /// <summary>Whether she's near enough her wardrobe to open it.</summary>
-        public bool AtWardrobe => WardrobeBounds is Bounds w && Mathf.Sqrt(w.SqrDistance(new Vector3(Player.transform.position.x, w.center.y, Player.transform.position.z))) < WardrobeReach;
+        public bool AtWardrobe => WardrobeBounds is Bounds w && CampusRooms.Reaches(CampusRooms.Of(Place), w, Player.transform.position);
 
         /// <summary>Movement asked for by a test instead of the keys (x right, y forward, 0-1), and whether it runs.</summary>
         public static Vector2? VirtualStick;
@@ -111,8 +111,6 @@ namespace HasuCampus
 
         /// <summary>The campus's place id (stage 38).</summary>
         public const string Campus = "38";
-        /// <summary>How near her wardrobe she opens it (m, from its footprint).</summary>
-        const float WardrobeReach = 0.8f;
         /// <summary>
         /// The way into her room: a marker near here (the open floor nearest it), just inside the main gate beside where
         /// you start, and how near it she goes in (m). Composed, not the game's (docs/data-not-from-the-dump.md).

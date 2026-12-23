@@ -1,4 +1,5 @@
 using System.Collections;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using HasuCampus;
@@ -20,6 +21,52 @@ public class CampusRoomsTest
     const string Izumi = "3d_costume_1006105101";
 
     static void Log(string s) => Debug.Log("ROOMS " + s);
+
+    /// <summary>
+    /// The floor she can walk to from where she stands, on a 0.1 m grid over the room: a cell is open where a ray from
+    /// just under the ceiling meets the floor, a rug or the tatami (not furniture, however tall) and her controller fits
+    /// above it (radius 0.25 m + 0.03 m skin, from her 0.3 m step up to 1.5 m); then those joined to hers, four ways.
+    /// Her own controller is off meanwhile, so it doesn't count.
+    /// </summary>
+    static List<Vector3> WalkableFrom(CampusMember her)
+    {
+        var body = her.GetComponent<CharacterController>();
+        bool was = body != null && body.enabled;
+        if (body != null) body.enabled = false;
+        const float Step = 0.1f, R = 0.28f;
+        int nx = 62, nz = 33;
+        var open = new Vector3?[nx, nz];
+        for (int i = 0; i < nx; i++)
+            for (int k = 0; k < nz; k++)
+            {
+                var q = new Vector3(-2.3f + i * Step, 2.5f, -1.4f + k * Step);
+                if (!Physics.Raycast(q, Vector3.down, out var hit, 3f, ~0, QueryTriggerInteraction.Ignore) || hit.normal.y < 0.7f || hit.point.y > 0.15f) continue;
+                var f = hit.point;
+                if (!Physics.CheckCapsule(f + Vector3.up * (0.3f + R), f + Vector3.up * (1.5f - R), R, ~0, QueryTriggerInteraction.Ignore)) open[i, k] = f;
+            }
+        if (body != null) body.enabled = was;
+        // from the open cell nearest her
+        var p = her.transform.position;
+        (int, int)? start = null;
+        float best = float.MaxValue;
+        for (int i = 0; i < nx; i++)
+            for (int k = 0; k < nz; k++)
+                if (open[i, k] is Vector3 c && (c - p).sqrMagnitude < best) { best = (c - p).sqrMagnitude; start = (i, k); }
+        var reached = new List<Vector3>();
+        if (start == null) return reached;
+        var seen = new bool[nx, nz];
+        var todo = new Queue<(int, int)>();
+        todo.Enqueue(start.Value);
+        seen[start.Value.Item1, start.Value.Item2] = true;
+        while (todo.Count > 0)
+        {
+            var (i, k) = todo.Dequeue();
+            reached.Add(open[i, k].Value);
+            foreach (var (a, b) in new[] { (i + 1, k), (i - 1, k), (i, k + 1), (i, k - 1) })
+                if (a >= 0 && b >= 0 && a < nx && b < nz && !seen[a, b] && open[a, b] != null) { seen[a, b] = true; todo.Enqueue((a, b)); }
+        }
+        return reached;
+    }
 
     static void Write(RenderTexture rt, string name)
     {
@@ -135,7 +182,12 @@ public class CampusRoomsTest
             // its wardrobe (named, or a spot picked with the user), whoever she is
             var w = CampusRooms.Wardrobe(room, boot.PlaceScene);
             Log($"wardrobe {room.id}: {(w is Bounds b ? $"{b.center:F2} size {b.size:F2}" : "none")}");
-            if (new[] { "12", "27", "28", "29", "32", "34" }.Contains(room.id)) Assert.IsTrue(w.HasValue, $"room {room.id} has no wardrobe");
+            Assert.IsTrue(w.HasValue, $"room {room.id} has no wardrobe");
+            // somewhere she can walk to from where she comes in, near enough to open it
+            var walk = WalkableFrom(boot.Player);
+            var stand = walk.Where(q => CampusRooms.Reaches(room, w.Value, q)).OrderBy(q => w.Value.SqrDistance(q)).Cast<Vector3?>().FirstOrDefault();
+            Log($"wardrobe {room.id}: {walk.Count} cells walkable from her; within its reach ({room.reach:F1} m) at {(stand is Vector3 q ? q.ToString("F2") : "none")}");
+            Assert.IsTrue(stand.HasValue, $"she can't walk to room {room.id}'s wardrobe");
             // the door on the left wall, from the room's middle
             still.orthographic = false;
             still.fieldOfView = 60;

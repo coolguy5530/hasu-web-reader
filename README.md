@@ -115,11 +115,11 @@ the motions (`MOTIONS` in `tools/make_manifest.py`), run `make_manifest.py` agai
 - The way in (the user's pick, 2026-12-23; composed, `docs/data-not-from-the-dump.md`): a pink marker on the floor just
   inside the main gate, beside where you start; by it, E takes her into her own room. The room's door, in its left wall,
   takes her back to the marker. P lists every place.
-- Wardrobes in six rooms: Megumi's and Izumi's named in their scenes; Ginko's, Hime's and Kosuzu's a spot by the clothes
-  their rooms show, and Ceras's a spot left of her bed, picked by eye with the user (2026-12-23).
+- A wardrobe in every room: Megumi's and Izumi's named in their scenes; the other nine spots picked by eye with the user
+  (2026-12-23): by the clothes or clothes furniture Ginko's, Hime's, Kosuzu's, Tsuzuri's, Kozue's and Rurino's rooms show,
+  and by the bed or shelves in Ceras's, Kaho's and Sayaka's, which show none.
 
-Not yet: the wardrobes of Kaho, Sayaka, Tsuzuri, Kozue and Rurino (their rooms didn't draw from a Claude session: picked
-after a Terminal.app run), touch controls,
+Not yet: touch controls,
 the show's lighting (its timeline's own tracks don't load). The message window can't set the game's line spacing (−26:
 UI Toolkit 2022 has no line height), so two-line lines sit a little further apart (#16).
 
