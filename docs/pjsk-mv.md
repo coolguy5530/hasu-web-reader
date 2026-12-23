@@ -816,6 +816,29 @@ from the effect timeline bundle (`live_pv/timeline/<mv>/effect`), whose prefabs 
     path where the official video draws its trails (`.inspect-tmp/mv-particles/off/0489/grid.png`). Not played: the
     binding's own motion (783 systems on a dancer's bone, 217 on stage nodes, 75 on the camera: their past poses
     would need the dancers and the stage evaluated at past times, or a history that a seek loses).
+- **Unity's built-in meshes** (2026-12-22): prefabs reference Unity's own Cube (path id 10202) and Plane (10209) in
+  `Library/unity default resources`, which ships with the engine (the APK carries it), not in a bundle. The exporters
+  couldn't resolve them and left the renderers out: 気まぐれメルシィ [0281]'s cyan cube particles at 11 s, 0585's 865
+  cubes, 0521's 101, 熱風's 95, 征け's 63; 1,311 cubes, 239 planes and 75 particle systems in 47 MVs (stage and effect
+  prefabs). `load_env` (export_pjsk_mv_stage.py) loads the game's own copy (the 7.2.0 APK's data,
+  `~/.cache/sekai-re/scratch/apkdata/`), else a Unity 2022.3 editor's (byte-identical exports, 2026-12-22), and stops
+  the export without either.
+- **Monitors inside effect prefabs** (2026-12-22): 12 MVs' effect prefabs carry `LiveMonitor` screens. The effects
+  exporter writes them on their node (`monitor`: imageType, controls); the player hands their meshes to the stage
+  (`MvEnvironment.adoptMonitors`), which feeds them like its own (the main or sub camera's picture, or the sheet), and
+  makes the sub camera's target when one shows it. supernova [0457]'s fireworks are laid out 106–1,111 m along +x and
+  filmed by its sub camera (at x 200, looking down −z) onto two such screens behind the dancers; over the sky card
+  below they show as in the official video (93–106 s). Left: a monitor whose field an effect clip animates (0509's
+  `eff_0509_mb_*`: 107 MonoBehaviour channels, not exported), and monitors on a SkinnedMeshRenderer (お気に召すまま
+  [0106]'s `main_moni10` / `11`: skinned effect meshes aren't exported).
+- **Effects on the sub camera's rig** (2026-12-22): a clip bound to `SubCamera` (its `Camera` or `subCam` node, 33 clips
+  in 11 MVs) goes on the posed sub camera (posed before the effects each frame, `MvStage.poseSubCamera`); they had
+  been left out. `LiveEffectBehaviour.OnPlayableCreate` puts every instance on one effect layer
+  (`GameObjectUtility.ChangeLayer`, children too), so the main camera draws them as well, as ours does.
+- **SpriteRenderers** (2026-12-22): only supernova's effect prefabs have any (2): exported as a quad of the sprite's rect
+  / pixels per unit round its pivot, with Unity's Sprites/Default (texture × the renderer's colour, rgb × alpha, One /
+  OneMinusSrcAlpha, both sides) and its sorting order: the dark sky card (0.05, 0.06, 0.09) 0.1 m before the sub
+  camera, sorting order −1, under the fireworks.
 - **Not yet:** the effect timeline's own AnimationTrack (KILLER's `ground_EF` group plays `ani_eff_0474_gr` on a
   track as well as in its LiveEffectClip) and the modules above.
 

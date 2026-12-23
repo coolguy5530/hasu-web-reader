@@ -151,7 +151,7 @@ class EffectsExporter(MvStageExporter):
             elif t in ("MeshRenderer", "MeshFilter", "ParticleSystem", "ParticleSystemRenderer", "SkinnedMeshRenderer", "Animator",
                        "SpriteRenderer"):
                 self.by_go[o.read_typetree()["m_GameObject"]["m_PathID"]][t] = o
-            elif t == "MonoBehaviour":
+            elif t == "MonoBehaviour" and "default resources" not in o.assets_file.name:
                 # LiveMonitor screens inside effect prefabs (supernova's fireworks show on two, through the sub camera;
                 # 12 MVs): the player feeds them as the stage's monitors
                 try:
