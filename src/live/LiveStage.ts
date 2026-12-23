@@ -15,7 +15,7 @@ import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { HumanoidSolver, qmul, qrot, scaleBody, toGltfQ, toGltfT, type AvatarJson, type Pose, type Quat, type Vec3 } from "./humanoid";
 import { createSubBoneController } from "../engine/subBoneController";
 import { ChunkStore, LEGACY_ROOT, MUSCLE_COUNT, type LiveIndex } from "./motion";
-import { FaceRig, LipStore, expressionAt, switchBlink, type ExpressionTrack, type FaceJson } from "./face";
+import { FaceRig, LipStore, recordedFace, type ExpressionTrack, type FaceJson } from "./face";
 import { SubBoneStore } from "./subbones";
 import { InspixBloom } from "./bloom";
 import type { RendererTrack, AvatarValues } from "./stageLighting";
@@ -1287,10 +1287,8 @@ export class LiveStage {
    * face (the costume she wore at t), which is loaded on first use (identity until it arrives).
    */
   private faceAt(rig: Rig, source: Member, t: number) {
-    const tr = this.expressions[String(source.cid)];
-    const e = expressionAt(tr, t);
     const face = rig.face!;
-    let map = (i: number) => i;
+    let table: Int16Array | null = null;
     const from = this.entryAt(source.costumes, t)?.costume;
     if (from && characterOf(from) !== characterOf(rig.faceCostume)) {
       if (rig.remap?.from !== from || !rig.remap.table) {
@@ -1298,13 +1296,9 @@ export class LiveStage {
         if (src === undefined) void this.faceJson(from);
         rig.remap = { from, table: src ? expressionRemap(src, face.face) : null };
       }
-      const table = rig.remap.table;
-      if (table) map = (i) => table[i] ?? 0;
+      table = rig.remap.table;
     }
-    return {
-      expr: { next: map(e.next), last: map(e.last), w: e.w },
-      blink: switchBlink(tr, t, (next, last) => face.ableBlink(map(next)) && face.ableBlink(map(last))),
-    };
+    return recordedFace(face, this.expressions[String(source.cid)], t, table);
   }
 
   /** The costume a member wears in the recording at the time last drawn (the picker's "As recorded"). */

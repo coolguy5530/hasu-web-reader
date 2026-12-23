@@ -10,9 +10,9 @@
  */
 import * as THREE from "three";
 import { ChunkCache, type ChunkCacheStats } from "./chunkCache";
-import { easeInOut } from "./faceTiming";
+import { easeInOut, expressionAt, switchBlink, type ExpressionTrack } from "./faceTiming";
 
-export { expressionAt, switchBlink, type ExpressionTrack } from "./faceTiming";
+export type { ExpressionTrack } from "./faceTiming";
 
 export interface FaceJson {
   character: string;
@@ -116,6 +116,20 @@ export class LipStore {
     }
     return out;
   }
+}
+
+/**
+ * A recording's expression and blink on this face at t (expressionAt, switchBlink): its expression indices as they are,
+ * or through `table` (expressionRemap: another character's indices -> this face's), the blink allowed by this face's
+ * slots for them.
+ */
+export function recordedFace(face: FaceRig, tr: ExpressionTrack | undefined, t: number, table: ArrayLike<number> | null) {
+  const map = (i: number) => (table ? (table[i] ?? 0) : i);
+  const e = expressionAt(tr, t);
+  return {
+    expr: { next: map(e.next), last: map(e.last), w: e.w },
+    blink: switchBlink(tr, t, (next, last) => face.ableBlink(map(next)) && face.ableBlink(map(last))),
+  };
 }
 
 export class FaceRig {

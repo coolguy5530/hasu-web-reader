@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { ChunkStore, LEGACY_ROOT, MUSCLE_COUNT, type LiveIndex } from "../live/motion";
 import { RETRY_MS } from "../live/chunkCache";
-import { FaceRig, LipStore, expressionAt, switchBlink, type ExpressionTrack, type FaceJson } from "../live/face";
+import { FaceRig, LipStore, recordedFace, type ExpressionTrack, type FaceJson } from "../live/face";
 import { SubBoneStore } from "../live/subbones";
 import { HumanoidSolver, qmul, qrot, type AvatarJson, type Pose, type Quat, type Vec3 } from "../live/humanoid";
 import { handGoals, solveHandIk } from "../live/handIk";
@@ -486,22 +486,18 @@ export class Performance {
    * choreo viewer plays them (faceTiming.ts expressionAt, switchBlink).
    */
   private faceAt(target: PerformanceTarget, v: number, recorded: string | null) {
-    const face = target.face;
-    if (!face || !target.faceJson) return;
-    const tr = this.expressions[String(this.performer)];
-    const e = expressionAt(tr, v);
-    let map = (i: number) => i;
+    if (!target.face || !target.faceJson) return;
+    let table: Int16Array | null = null;
     if (recorded && characterOf(recorded) !== characterOf(target.faceCostume)) {
       const key = `${recorded}>${target.faceCostume}`;
       if (!this.remaps.has(key)) {
         const src = this.faceOf(recorded);
         if (src !== undefined) this.remaps.set(key, src ? expressionRemap(src, target.faceJson) : null);
       }
-      const table = this.remaps.get(key);
-      if (table) map = (i) => table[i] ?? 0;
+      table = this.remaps.get(key) ?? null;
     }
-    const blink = switchBlink(tr, v, (next, last) => face.ableBlink(map(next)) && face.ableBlink(map(last)));
-    face.apply({ next: map(e.next), last: map(e.last), w: e.w }, this.lips.sample(this.performer, v), blink);
+    const face = recordedFace(target.face, this.expressions[String(this.performer)], v, table);
+    target.face.apply(face.expr, this.lips.sample(this.performer, v), face.blink);
   }
 
   /**

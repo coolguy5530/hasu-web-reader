@@ -93,7 +93,9 @@ export interface BlinkTiming {
 /**
  * EmotionHandler.ManagedUpdate's blink at time t on a clock that starts when she appears (its timer starts at 0): every
  * BlinkInterval seconds the eyelids close linearly over CloseTime, stay shut for CloseStayTime and snap open on the
- * first frame of OpenFadeTime; the interval's timer waits until that phase is over. 0 = open, 1 = shut.
+ * first frame of OpenFadeTime; the interval's timer waits until that phase is over. 0 = open, 1 = shut. The game's
+ * timer also stands still while her expression doesn't allow blinking (OverrideBlink) or is fading; here the phase
+ * runs on, so a page that switches expressions can blink sooner after a switch than the game would.
  */
 export function storyBlinkAt(b: BlinkTiming, t: number): number {
   const period = b.BlinkInterval + b.CloseTime + b.CloseStayTime + b.OpenFadeTime;
