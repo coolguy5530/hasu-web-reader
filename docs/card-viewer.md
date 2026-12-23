@@ -96,6 +96,16 @@ displayed under each playable voice line on the card page (credited and linked b
     `LLLLVoices` and linked directly to `ginkle.top/card/<series>/`.
   - **AI fills**: 3,309 remaining cues (the other 351 cards and short live/skill lines), translated in the terminology
     and character-voice style of the Idol Story / Riimuda fan translations and labeled `AI`.
+- **Forced-aligned voice subtitles** (added 2026-12-22): phrase-level timestamps for all 4,216 voiced cues across all
+  538 cards (`data_cache/card_voice_subs.json`, `scripts/align_card_voices.py`), aligned directly on the clean dry card
+  voice audio with the Fes×LIVE karaoke forced aligner (`NextFire/mms-300m-ForcedAligner-karaoke-ja-Latn`, no Demucs
+  needed) and stored compactly in `voiceSubs`. Multi-speaker cards (`1011501`, `1020501`, etc.) preserve per-turn
+  speaker character IDs for member-coloured subtitles. Rendered with `LiveSubtitles`-style member-tinted dark boxes
+  (`src/gacha/CardVoiceSubtitles.tsx`) both over the hero stage (for the get movie and any manually played voice) and
+  inline inside the active voice row (with active-phrase highlight and progress bar). All card voices share `gachaSound`'s
+  Web Audio `voiceBus` with smooth fade-out/fade-in cross-fades; playing a manual voice during an active get movie
+  cancels pending get-voice timers, seamlessly cross-fades audio and subtitles to the manual line, keeps the get movie's
+  BGM ducked underneath, and fades the BGM out when the manual line ends.
 
 ## The page
 
@@ -104,9 +114,11 @@ displayed under each playable voice line on the card page (credited and linked b
 - Header: back to the list, the name, its place in the list, prev / next (arrow keys; a horizontal swipe on the art).
 - The art (landscape, full width on a phone) with 特訓前 / 特訓後 (not on the 64 series whose art training doesn't change: every
   LR, DR and BR and 12 URs, whose two arts and home movies are the same picture in two copies, 2026-12-20; their stats
-  still go through the stages) and a full-screen view (pinch to zoom; 回転 or R turns it a
-  quarter clockwise, animated, rotation and fit as one transform so it always fits; a BR opens upright), and a row of thumbnails:
-  イラスト, ホーム (before / after), 獲得演出, 特訓演出 (movies play portrait over the art blurred; get and training
+  still go through the stages), a captions toggle, and full-screen views for both the art (pinch to zoom; 回転 or R turns it a
+  quarter clockwise, animated, rotation and fit as one transform so it always fits; a BR opens upright) and the movies
+  (ホーム, 獲得演出, 特訓演出 — promotes the stage container in-place to full viewport / Fullscreen API so playback, BGM,
+  voice audio, and synced subtitles continue seamlessly without restarting, with replay and auto-hiding controls; #412),
+  and a row of thumbnails: イラスト, ホーム (before / after), 獲得演出, 特訓演出 (movies play portrait over the art blurred; get and training
   movies play the intro, then loop). A switch keeps the view on screen until the next has a frame, with the loading pill
   in the picture's top-right corner while it waits (2026-12-20; `src/gacha/cardMedia.tsx`, shared with the popup).
 - Rarity, name, member(s) with the game's symbols (`icon_charasymbol`; Sachi has none, so her badge), style and mood
