@@ -37,7 +37,7 @@ ffmpeg and compositor binaries).
 
 ## The gacha trailer (`GachaTrailer`)
 
-A ~2 min (124.5 s) sibling for `gacha.html` and the card view (#156), in `src/gacha/` (the same components, beat grid and music
+A ~2 min (113 s) sibling for `gacha.html` and the card view (#156), in `src/gacha/` (the same components, beat grid and music
 hook). Its captures and renders live in `~/.cache/hasu-web-reader/trailer156/`.
 
 - `capture/gacha-takes.mjs`: the takes, from a dev server of `agents/156-gacha` on port 5298 (see the file's header). It
@@ -46,7 +46,10 @@ hook). Its captures and renders live in `~/.cache/hasu-web-reader/trailer156/`.
   BGMs, the get movies) and every pointer event it gets (`input.json`), and seeks each banner's top movie to its last
   shot. Phone takes are 430 x 932 at 2x, no cursor drawn in the page. Desk takes are a 1920 x 1080 layout drawn into
   3840 x 2160 (`launch`'s `zoom`: a CDP screencast sends CSS-size frames whatever the device scale factor), so the
-  trailer's zooms stay sharp. Then `TRAILER_NAME=trailer156 node
+  trailer's zooms stay sharp. The pull's results are stepped: from the LR's last tap the screencast stops and the
+  page's clock (performance.now, requestAnimationFrame) moves 1/30 s a screenshot, so the rAF-driven fly-in has every
+  frame (the screencast had caught it at 17 fps). encode.mjs reads the frames at a 1000 fps time base (plain concat
+  reads images at 25 fps and rounded every frame's time to 40 ms). Then `TRAILER_NAME=trailer156 node
   capture/encode.mjs` and `node capture/gacha-inputs.mjs` (the pointer events as `src/gacha/inputs.json`, which
   `src/gacha/Touch.tsx` draws as the touch indicator on every tap and swipe).
 - `src/gacha/beats.ts`: the sections' lengths; `src/gacha/cuts.ts`: every stretch of a take each section shows, the get
@@ -67,4 +70,4 @@ node render.mjs --comp GachaTrailer --props ~/.cache/hasu-web-reader/trailer156/
 ```
 
 The movie files go in `trailer156/public/movies/` (copies of the store's `gacha/ur-get/`); the track in
-`trailer156/public/music/`, the props file as above (249 beats).
+`trailer156/public/music/`, the props file as above (226 beats).

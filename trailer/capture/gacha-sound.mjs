@@ -129,8 +129,8 @@ for (const e of lr) {
   const cv = SOUND.cardVoice;
   const at = shown(cv.clip, marks[cv.clip].marks.find((m) => m.label === cv.mark).t + cv.lag);
   const file = join(STORE, "voice", `${cv.series}_${cv.n}.webm`);
-  // the first sentence: up to the first pause longer than 0.35 s after the voice starts (bounded at 6 s)
-  const log = execFileSync("sh", ["-c", `ffmpeg -nostats -i "${file}" -af silencedetect=noise=-38dB:d=0.35 -f null - 2>&1 | grep silence_`], { encoding: "utf8" });
+  // the first sentence: up to the first pause longer than cv.pause s (0.35 by default) after the voice starts (bounded)
+  const log = execFileSync("sh", ["-c", `ffmpeg -nostats -i "${file}" -af silencedetect=noise=-38dB:d=${cv.pause ?? 0.35} -f null - 2>&1 | grep silence_`], { encoding: "utf8" });
   const starts = [...log.matchAll(/silence_start: ([\d.]+)/g)].map((m) => Number(m[1]));
   const ends = [...log.matchAll(/silence_end: ([\d.]+)/g)].map((m) => Number(m[1]));
   const onset = ends.length && starts[0] < 0.05 ? ends[0] : 0;

@@ -28,10 +28,22 @@ async function prep(page) {
   page.__input = [];
   await page.exposeFunction("__logInput", (e) => page.__input.push(e));
   await page.addInitScript(() => {
+    // a page clock the capture can step (window.__v): off, the page runs on its own; on (__vstart), performance.now and
+    // requestAnimationFrame stand still until __vstep(seconds) moves them, so a stepped capture gets every frame of a
+    // rAF-driven animation (the result screen's) however long each screenshot takes
+    const now = performance.now.bind(performance), raf = requestAnimationFrame.bind(window), caf = cancelAnimationFrame.bind(window);
+    const v = (window.__v = { on: false, t: 0, wall: 0, q: new Map(), id: 1e7 });
+    performance.now = () => (v.on ? v.t : now());
+    window.requestAnimationFrame = (cb) => { if (!v.on) return raf(cb); v.q.set(++v.id, cb); return v.id; };
+    window.cancelAnimationFrame = (id) => { v.q.delete(id); caf(id); };
+    window.__vstart = (wall) => { v.t = now(); v.wall = wall; v.on = true; };
+    window.__vstep = (dt) => { v.t += dt * 1000; v.wall += dt; const q = [...v.q.values()]; v.q.clear(); for (const cb of q) cb(v.t); };
+    // after a step: React's render (its scheduler's tasks), then two real frames, so the screenshot has the new state
+    window.__vsettle = () => new Promise((r) => setTimeout(() => raf(() => raf(r)), 0));
     for (const type of ["pointerdown", "pointermove", "pointerup"]) {
       addEventListener(type, (e) => {
         if (e.isPrimary === false) return;
-        window.__logInput({ t: Date.now() / 1000, type: type.slice(7), x: e.clientX, y: e.clientY });
+        window.__logInput({ t: v.on ? v.wall : Date.now() / 1000, type: type.slice(7), x: e.clientX, y: e.clientY });
       }, true);
     }
   });
@@ -158,9 +170,15 @@ const TAKES = {
       await clickOn(page, btn(page, "前のガチャ"), { ms: 380 }); rec.mark("step");
       mv = await topMovieEnding(page, mv.src); rec.mark(`end${i + 1}`); await sleep(2500);
     }
-    // search: a member's name, the banner list narrowing to hers, held
+    // search: a member's name, the banner list narrowing to hers (from the top of the list: it was scrolled to the
+    // banner on screen), held; then one of hers tapped, O.N.G.E.K.I. Re:Fresh, its movie's last shot on her UR
     await clickOn(page, btn(page, "検索"), { ms: 600 }); rec.mark("search"); await sleep(500);
-    await page.keyboard.type("夕霧綴理", { delay: 160 }); rec.mark("typed"); await sleep(3400); rec.mark("held");
+    await page.keyboard.type("夕霧綴理", { delay: 160 });
+    await page.evaluate(() => { const l = document.querySelector(".overflow-y-auto.overscroll-contain"); if (l) l.scrollTop = 0; });
+    rec.mark("typed"); await sleep(1600); rec.mark("held");
+    const prev = mv.src;
+    await clickOn(page, page.locator('button:has(img[src*="banner/1050324."])'), { ms: 550 }); rec.mark("pick");
+    mv = await topMovieEnding(page, prev, 3.0); rec.mark("her"); await sleep(2300); rec.mark("herHeld");
     await finish(page, rec); await ctx.close();
   },
 
@@ -173,12 +191,12 @@ const TAKES = {
     await page.goto(SITE + "gacha.html?g=1050409", { waitUntil: "domcontentloaded" });
     await sleep(8000);
     const rec = await startRecording(page, "g02_top_phone", PHONE_REC);
-    // the first banner held ~2 s on its movie's last shot, then two slow swipes (0.9 s each), each new banner left to
-    // settle before the next
+    // the first banner held ~2 s on its movie's last shot, then two flicks (0.45 s each), each new banner left to settle
+    // before the next
     let mv = await topMovieEnding(page, "", 5.0); rec.mark("end0");
     await sleep(1900); rec.mark("hold");
     for (let i = 0; i < 2; i++) {
-      await dragPath(page, (k) => ({ x: 340 - 260 * k, y: 862 }), 900); rec.mark("swipe");
+      await dragPath(page, (k) => ({ x: 340 - 260 * k, y: 862 }), 450); rec.mark("swipe");
       mv = await topMovieEnding(page, mv.src, 3.0); rec.mark(`end${i + 1}`); await sleep(900);
     }
     await finish(page, rec); await ctx.close();
@@ -220,14 +238,28 @@ const TAKES = {
       rec.mark(shown ? `card${i + 1}` : `card${i + 1}-noinfo`);
       // a reveal held a while (the trailer stays on them), the LR's loop a few seconds
       await sleep(i === 9 ? 3500 : 2600);
+      // from the LR's last tap on, stepped: the screencast caught the result's fly-in at 17 fps (a 367 ms gap) while
+      // the page itself drew it at a steady 60 (rAF deltas 16.7 ms, with or without a screencast running)
+      if (i === 9) {
+        // a tap to the loop if it isn't there yet, another to end the card: tapped until the result's ten cards are up
+        await vstart(page, rec);
+        const up = () => page.evaluate(() => document.querySelectorAll('img[src*="/assets/gacha/card/"]').length >= 10);
+        for (let k = 0; k < 4 && !(await up()); k++) {
+          await vclick(page, rec, { x: 215, y: 420 });
+          for (let f = 0; f < 45 && !(await up()); f++) await vsteps(page, rec, 1);
+        }
+        rec.mark("resultIn");
+        break;
+      }
       await page.mouse.click(215, 420);
       await wait(page, async () => (await info.count()) === 0, 8000);
       if (await page.getByRole("button", { name: /^(次へ|OK)$/ }).count()) break;
     }
-    for (let i = 0; i < 8 && !(await page.getByRole("button", { name: /^(次へ|OK)$/ }).count()); i++) { await page.mouse.click(215, 420); await sleep(1300); }
-    rec.mark("result"); await sleep(3500);
+    // the result's fly-in, every 1/30 s, until 次へ shows; held 3.5 s; 次へ; the gifts 3.5 s
+    for (let i = 0; i < 300 && !(await page.getByRole("button", { name: /^(次へ|OK)$/ }).count()); i++) await vsteps(page, rec, 1);
+    rec.mark("result"); await vsteps(page, rec, 105);
     const next = page.getByRole("button", { name: /^次へ$/ });
-    if (await next.count()) { await clickOn(page, next, { ms: 450 }); rec.mark("gift"); await sleep(3500); }
+    if (await next.count()) { await vclick(page, rec, next); rec.mark("gift"); await vsteps(page, rec, 105); }
     const t1 = await rec.stop();
     const at = await saveAudio(page, rec.dir);
     writeFileSync(join(rec.dir, "sound.json"), JSON.stringify({ audioStartWall: at }));
@@ -246,6 +278,31 @@ async function finish(page, rec) {
   const at = await saveAudio(page, rec.dir);
   writeFileSync(join(rec.dir, "sound.json"), JSON.stringify({ audioStartWall: at }));
   saveInput(page, rec.dir);
+}
+/** Stepped capture: the screencast off, the page's clock held (window.__v) from the take's own clock on. */
+async function vstart(page, rec) {
+  const wall = await rec.virtualOn();
+  await page.evaluate((w) => window.__vstart(w), wall);
+}
+/** n stepped frames: the page's clock on 1/30 s, its rAF callbacks run, a moment for React to render, a screenshot. */
+async function vsteps(page, rec, n) {
+  for (let i = 0; i < n; i++) {
+    await page.evaluate(async () => { window.__vstep(1 / 30); await window.__vsettle(); });
+    await rec.vframe();
+  }
+}
+/** A tap in stepped capture: the pointer glides there over 12 frames, presses for 3, releases. */
+async function vclick(page, rec, target) {
+  const p = typeof target.x === "number" ? target : await (async () => { const b = await target.first().boundingBox(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; })();
+  const from = page.__vmouse ?? { x: p.x + 60, y: p.y + 90 };
+  for (let k = 1; k <= 12; k++) {
+    const e = k / 12 < 0.5 ? 4 * (k / 12) ** 3 : 1 - (-2 * (k / 12) + 2) ** 3 / 2;
+    await page.mouse.move(from.x + (p.x - from.x) * e, from.y + (p.y - from.y) * e);
+    await vsteps(page, rec, 1);
+  }
+  await page.mouse.down(); await vsteps(page, rec, 3);
+  await page.mouse.up(); await vsteps(page, rec, 1);
+  page.__vmouse = p;
 }
 /** The take's pointer events (input.json: wall-clock t like take.json's t0, CSS px, down / move / up). */
 function saveInput(page, dir) {

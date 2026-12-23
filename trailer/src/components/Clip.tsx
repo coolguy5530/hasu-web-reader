@@ -3,7 +3,7 @@
 // the frame, s the zoom. Overlays given as children sit in the take's own pixels, so they follow the zoom.
 import React from "react";
 import { Video } from "@remotion/media";
-import { Easing, interpolate, Sequence, staticFile, useCurrentFrame } from "remotion";
+import { Easing, Img, interpolate, Sequence, staticFile, useCurrentFrame } from "remotion";
 import { FPS, HEIGHT, WIDTH } from "../beats";
 import { useBeats } from "./beat";
 import { CaptionsOnly } from "./captionsOnly";
@@ -43,7 +43,7 @@ function clamp(x: number, y: number, s: number) {
   return { x: Math.min(WIDTH - hw, Math.max(hw, x)), y: Math.min(HEIGHT - hh, Math.max(hh, y)) };
 }
 
-export function Clip({ src, from, at, until, keys = [], rate = 1, punch = true, children, style }: {
+export function Clip({ src, from, at, until, keys = [], rate = 1, punch = true, children, style, still }: {
   /** Clip file in the public dir, `clips/<name>.mp4`. */
   src: string;
   /** Seconds into the clip where this stretch starts. */
@@ -57,22 +57,24 @@ export function Clip({ src, from, at, until, keys = [], rate = 1, punch = true, 
   punch?: boolean;
   children?: React.ReactNode;
   style?: React.CSSProperties;
+  /** A still image (public dir) shown instead of the video: a frame of the take held. */
+  still?: string;
 }) {
   const { f } = useBeats();
   const start = f(at);
   const dur = Math.max(1, f(until) - start);
   return (
     <Sequence from={start} durationInFrames={dur} layout="none">
-      <ClipBody src={src} from={from} start={start} keys={keys} rate={rate} punch={punch} style={style}>
+      <ClipBody src={src} from={from} start={start} keys={keys} rate={rate} punch={punch} style={style} still={still}>
         {children}
       </ClipBody>
     </Sequence>
   );
 }
 
-function ClipBody({ src, from, start, keys, rate, punch, children, style }: {
+function ClipBody({ src, from, start, keys, rate, punch, children, style, still }: {
   src: string; from: number; start: number; keys: CamKey[]; rate: number; punch: boolean; children?: React.ReactNode;
-  style?: React.CSSProperties;
+  style?: React.CSSProperties; still?: string;
 }) {
   const local = useCurrentFrame();
   const { f } = useBeats();
@@ -86,7 +88,8 @@ function ClipBody({ src, from, start, keys, rate, punch, children, style }: {
   return (
     <div style={{ position: "absolute", inset: 0, overflow: "hidden", background: bare ? "#000" : "#0d1020", ...style }}>
       <div style={{ position: "absolute", left: 0, top: 0, width: WIDTH, height: HEIGHT, transformOrigin: "0 0", transform: `translate(${tx}px, ${ty}px) scale(${s})` }}>
-        {!bare && <Video disallowFallbackToOffthreadVideo src={src.startsWith("http") ? src : staticFile(src)} trimBefore={Math.round(from * FPS)} playbackRate={rate} muted
+        {!bare && still && <Img src={staticFile(still)} style={{ width: WIDTH, height: HEIGHT, display: "block" }} />}
+        {!bare && !still && <Video disallowFallbackToOffthreadVideo src={src.startsWith("http") ? src : staticFile(src)} trimBefore={Math.round(from * FPS)} playbackRate={rate} muted
           style={{ width: WIDTH, height: HEIGHT, display: "block" }} />}
         <ClipStart.Provider value={start}>{children}</ClipStart.Provider>
       </div>

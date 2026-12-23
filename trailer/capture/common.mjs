@@ -222,20 +222,44 @@ export async function startRecording(page, name, { maxWidth = W, maxHeight = H }
   // every 2nd compositor frame: ~30 fps, what the trailer is cut at
   await cdp.send("Page.startScreencast", { format: "jpeg", quality: 93, maxWidth, maxHeight, everyNthFrame: 2 });
   const marks = [];
+  // stepped capture (virtualOn): the screencast stopped, each frame a screenshot taken after the page's clock has moved
+  // 1/30 s, on a timeline continuing the screencast's (vt, in the same wall-clock seconds)
+  let vt = null;
   return {
     dir,
     /** A named moment in the take (seconds from its first frame, worked out at stop). */
-    mark(label) { marks.push({ label, at: Date.now() / 1000 }); },
+    mark(label) { marks.push({ label, at: vt ?? Date.now() / 1000 }); },
+    /** The take's clock: wall-clock seconds, or the stepped timeline's once virtualOn has been called. */
+    now() { return vt ?? Date.now() / 1000; },
+    /** Stop the screencast; frames come from vframe() from here on, 1/30 s apart. */
+    async virtualOn() {
+      await cdp.send("Page.stopScreencast").catch(() => {});
+      await sleep(200);
+      // on the 30 fps grid of the clip encode.mjs makes (its fps filter takes the frame nearest each 1/30 s): a frame
+      // between two grid points can go to either, and doubles one and drops the next
+      const t0 = raw[0]?.t ?? Date.now() / 1000;
+      const from = Math.max(Date.now() / 1000, (raw[raw.length - 1]?.t ?? 0) + 1 / 30);
+      vt = t0 + Math.ceil((from - t0) * 30) / 30;
+      return vt;
+    },
+    /** One stepped frame: a fresh screenshot of the page as it is now, at the stepped timeline's next 1/30 s. */
+    async vframe() {
+      const { data } = await cdp.send("Page.captureScreenshot", { format: "jpeg", quality: 93, captureBeyondViewport: false });
+      const file = join(dir, `f${String(raw.length).padStart(5, "0")}.jpg`);
+      raw.push({ file, t: vt });
+      writeFileSync(file, Buffer.from(data, "base64"));
+      vt += 1 / 30;
+    },
     async stop() {
       // a still page sends few frames: keep the last one on screen until now
-      const end = Date.now() / 1000;
+      const end = vt ?? Date.now() / 1000;
       await cdp.send("Page.stopScreencast").catch(() => {});
       await sleep(300);
       await Promise.all(writes);
       let list = "";
       raw.forEach(({ file, t }, i) => {
         const d = i + 1 < raw.length ? raw[i + 1].t - t : Math.max(1 / 30, end - t);
-        list += `file '${file}'\nduration ${d.toFixed(4)}\n`;
+        list += `file '${file}'\nduration ${d.toFixed(6)}\n`;
       });
       if (raw.length) list += `file '${raw[raw.length - 1].file}'\n`;
       writeFileSync(join(dir, "list.txt"), list);

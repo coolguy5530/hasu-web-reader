@@ -7,7 +7,7 @@ import { BeatProvider } from "../components/beat";
 import { CaptionsOnly } from "../components/captionsOnly";
 import { RibbonWipe } from "../components/Flourish";
 import { GACHA_SECTIONS, type GachaSectionId } from "./beats";
-import { Card, Cards, EndCard, Exchange, Petal, Prizes, Pull, Result, Share, Tickets, Title, Top } from "./sections";
+import { Card, Cards, EndCard, Exchange, Pull, Result, Share, Tickets, Title, Top } from "./sections";
 
 export type GachaTrailerProps = { music: Music | null; captionsOnly?: boolean };
 
@@ -17,9 +17,7 @@ const SECTION_COMPONENTS: Record<GachaSectionId, React.FC> = {
   pull: Pull,
   result: Result,
   exchange: Exchange,
-  prizes: Prizes,
   tickets: Tickets,
-  petal: Petal,
   cards: Cards,
   card: Card,
   share: Share,
@@ -27,7 +25,7 @@ const SECTION_COMPONENTS: Record<GachaSectionId, React.FC> = {
 };
 
 /** Section changes that get the ribbon wipe (the others cut hard on the beat). */
-const WIPE_INTO: GachaSectionId[] = ["top", "pull", "result", "exchange", "cards", "share", "end"];
+const WIPE_INTO: GachaSectionId[] = ["top", "pull", "result", "exchange", "tickets", "cards", "share", "end"];
 
 export const GachaTrailer: React.FC<GachaTrailerProps> = ({ music, captionsOnly = false }) => {
   const { durationInFrames } = useVideoConfig();

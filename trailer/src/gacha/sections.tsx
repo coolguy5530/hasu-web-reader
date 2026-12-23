@@ -25,7 +25,7 @@ function Cuts({ cuts }: { cuts: Cut[] }) {
             <Backdrop src={clipSrc(c)} from={c.from} blur={26} dim={0.45} />
           </Sequence>
         ) : (
-          <Clip key={i} src={clipSrc(c)} from={c.from} at={c.at} until={c.until} keys={c.keys} punch={c.punch ?? true}>
+          <Clip key={i} src={clipSrc(c)} from={c.from} at={c.at} until={c.until} keys={c.keys} punch={c.punch ?? true} still={c.still}>
             <Touches clip={c.clip} from={c.from} r={26} />
           </Clip>
         ),
@@ -82,10 +82,10 @@ export const Title: React.FC = () => {
 export const Top: React.FC = () => (
   <>
     <Cuts cuts={CUTS.top} />
-    <CornerLabel index="01" label="Banners" until={27} />
+    <CornerLabel index="01" label="Banners" until={31} />
     <Telop text="215 banners" at={0.4} until={7.7} variant="stamp" x={1830} y={880} align="right" size={110} fill="grad" sub="each with its own movie" />
     <Telop text="Swipe, like in the game" at={8.5} until={16.7} variant="slide" x={110} y={540} align="left" size={84} />
-    <Telop text="Search any member" at={17.5} until={26.7} variant="pop" x={1840} y={940} align="right" size={84} />
+    <Telop text="Search any member" at={17.5} until={30.7} variant="pop" x={1840} y={940} align="right" size={84} />
   </>
 );
 
@@ -157,14 +157,14 @@ export const Cards: React.FC = () => (
   </>
 );
 
-// 9. A card's page: trained and untrained, its home movie, full screen, the level slider, voices, skills.
+// 9. A card's page: trained and untrained, its home movie, full screen, the level slider, a voice with the skills.
 export const Card: React.FC = () => (
   <>
     <Cuts cuts={CUTS.card} />
-    <CornerLabel index="04" label="Cards" until={26} />
+    <CornerLabel index="04" label="Cards" until={27} />
     <Telop text="Before & after training" at={0.5} until={6.7} variant="pop" x={90} y={960} align="left" size={78} />
-    <Telop text="Its movies, full screen" at={7.4} until={17.7} variant="slide" x={90} y={960} align="left" size={78} />
-    <Telop text="Levels, skills, voices" at={18.4} until={25.7} variant="pop" x={90} y={960} align="left" size={78} />
+    <Telop text="Its movies, full screen" at={7.4} until={14.7} variant="slide" x={90} y={960} align="left" size={78} />
+    <Telop text="Levels, skills, voices" at={15.4} until={26.7} variant="pop" x={90} y={960} align="left" size={78} />
   </>
 );
 
