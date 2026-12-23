@@ -590,7 +590,7 @@ export class MvStage implements PreviewSource {
   /** The effect prefabs' monitors handed to the stage, once both are loaded (whichever loads second does it). */
   private async adoptEffectMonitors() {
     const env = this.env, effects = this.effects;
-    if (!env || !effects || this.monitorsAdopted) return;
+    if (!env || !effects || this.monitorsAdopted || this.disposed) return;
     this.monitorsAdopted = true;
     await env.adoptMonitors(effects.monitors, effects.base).catch((e) => console.warn("[mv] effect monitors:", e));
   }
