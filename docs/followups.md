@@ -439,22 +439,6 @@ Other sessions have these. Check before starting something that overlaps.
   MEGA folder's other files, the 5.1.0 code (no remap) and the recordings (the id only). Leads: the Android catalog
   and bundle dump (`data-inspect/android-dl/`, never indexed), the 4.12.0/5.0.1 apps in MEGA `Apps/`, a 2023–early
   2024 catalog or masterdata from the community (never the `llll-card` bucket), and the story's club-room sets.
-- **Gacha simulator** (#156) (asked for 2026-12-16; built 2026-12-18 on branch `agents/156-gacha`, worktree
-  `.claude/worktrees/156-gacha`, for the beta lane; docs/gacha.md). Banners from jayjayli's `gacha_details.zip` and the
-  masterdata, the game's top screen (a strip on desktop, the game's own carousel on a phone), the full pull animation
-  with sound, the result, extras (SIsCa tally, exchange points, history, collection) and the card viewer. Its 2.2 GB of
-  files went to the bucket's `gacha/` on 2026-12-18; the signer serves that prefix since revision 00012 (2026-12-19).
-  An LR pull was checked against a recording of the game on 2026-12-20 (docs/gacha.md). The pull-count prizes (PR #294),
-  the card face cropped from the full art (PR #295) and select tickets (docs/gacha.md "Select tickets") went in
-  2026-12-20, their entries on the gacha screen and the exchange's BGM 2026-12-21 (#299; the shop's footer banner has
-  no row for shop 7001, so none; a ticket's time left isn't shown, there being no clock here, docs/gacha.md).
-  Release to the site: PR #265 (2026-12-21, the user's scope): the simulator and the card view go live, the collection
-  and the calendar stay on the beta (`VITE_BETA` builds only), 解放 waits on its rework (#379, #381); the merge waits on
-  the user's go.
-- **Card pages** (#156) (asked for 2026-12-19; branch `agents/156-card-viewer`, stacked on `agents/156-gacha`;
-  docs/card-viewer.md). Built: each card's page with its link preview, the list with the game's filters and sorts.
-  Its files (`gacha/icon`, `card-voice`, `ur-training`, `og`, 1.1 GB) and the signer's `PUBLIC_PREFIXES` are live since
-  2026-12-19 (revision 00013). The after-training list art went in 2026-12-19; the special appeal cut-ins are skipped (the user, 2026-12-19).
 - **Card page: full screen for the get movie** (#412) (2026-12-22, the user): the card page's full-screen button shows
   only on Art (`media === "art"` in `src/gacha/CardPage.tsx`). The get movie (intro, loop, its BGM and get voice) needs
   one too, and likely the home and training movies; on phones the video's own full screen, so a portrait movie fills it.
