@@ -47,6 +47,7 @@ import { GLTFLoader, type GLTFParser } from "three/examples/jsm/loaders/GLTFLoad
 import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js";
 import { sampleSpan } from "../schedule";
 import { toonGlobals } from "../../engine/gameToonMaterial";
+import { AUTO_DISABLE_ALPHA } from "./controllers";
 import { type AdoptedMonitor, brightnessScale, FOG_GLSL, fogKind, lightKind, stageLight, unityWrap } from "./MvEnvironment";
 
 // ---------------------------------------------------------------- data
@@ -152,6 +153,10 @@ interface NodeDef {
   rendererMaterials?: { rendererType?: number; materials?: string[]; materialSlots?: { index: number; material: string; renderQueue?: number; renderState?: RenderState }[]; sorting?: { m_SortingOrder?: number } }[];
   /** its LiveMonitor (export_pjsk_mv_effects.py): the picture by imageType, as the stage's monitors */
   monitor?: { imageType?: number; controls?: Record<string, unknown> };
+  /** a boneless SkinnedMeshRenderer's blend shape weights (0–1), its mesh's morph targets */
+  morphWeights?: number[];
+  /** its ShaderProperty: its renderer's materials' `_Color` = color × intensity; autoDisableRenderer */
+  shaderProperty?: { enabled?: boolean; color?: number[]; intensity?: number; autoDisableRenderer?: boolean };
 }
 
 interface Channel {
@@ -159,7 +164,8 @@ interface Channel {
   property: string;
   values?: (number | number[])[];
   interpolation?: string;
-  target?: { property?: string; component?: string; materialName?: string; rendererType?: number; materialIndex?: number | null };
+  /** a material channel's property; a component channel's class and field ("color.r", "fade", …); a morph's target */
+  target?: { property?: string; component?: string; materialName?: string; rendererType?: number; materialIndex?: number | null; class?: string; field?: string; index?: number };
   /** 199: the node's ParticleSystemRenderer (its material, its enabled), else its MeshRenderer */
   renderer?: number;
   curve?: { keys?: number[][]; stepped?: boolean; linear?: boolean; coefficients?: number[][] | Record<string, number[]> };
@@ -1354,6 +1360,8 @@ void main() {
 }`;
 
 const MESH_VERTEX = /* glsl */ `
+#include <morphtarget_pars_vertex>
+#include <skinning_pars_vertex>
 uniform vec4 texST;
 #ifdef STAGE_LIT
 attribute vec2 uv1;
@@ -1378,7 +1386,13 @@ uniform vec2 sekaiFogFactor;
 varying float vSekaiFog;
 #endif
 void main() {
-  vec4 world = modelMatrix * vec4(position, 1.0);
+  // (a SkinnedMeshRenderer's mesh on its bones, which the clip moves: three's skinning, its USE_SKINNING on a skinned mesh)
+#include <morphinstance_vertex>
+  vec3 transformed = position;
+#include <morphtarget_vertex>
+#include <skinbase_vertex>
+#include <skinning_vertex>
+  vec4 world = modelMatrix * vec4(transformed, 1.0);
   gl_Position = projectionMatrix * viewMatrix * world;
 #ifdef SMOKE
   vSmokeUv = vec2(uv.x, 1.0 - uv.y);
@@ -1749,6 +1763,12 @@ interface Instance {
   rest: { node: THREE.Object3D; p: THREE.Vector3; q: THREE.Quaternion; s: THREE.Vector3; visible: boolean }[];
   /** the renderers' materials, the effect meshes' and (particles) the particle systems' */
   materials: { node: string; name: string; state: MaterialState; mesh: THREE.Mesh; particles: boolean }[];
+  /** its ShaderProperty components (by node) as their clips leave them this frame */
+  shaderProps: Map<string, { color: number[]; intensity: number; enabled: boolean }>;
+  /** each node's own meshes with morph targets (a boneless SkinnedMeshRenderer's) */
+  morphs: Map<string, THREE.Mesh[]>;
+  /** its monitors' controls (by node): the prefab's, and the object the stage reads, which their clips change */
+  monitorControls: Map<string, { base: Record<string, unknown>; live: Record<string, unknown> }>;
   systems: SystemDraw[];
 }
 
@@ -1878,6 +1898,15 @@ export async function loadMvEffects(base: string, signal?: AbortSignal): Promise
   ownedGeometries.add(plane);
 
   const monitors: AdoptedMonitor[] = [];
+  // the imageTypes the clips switch each monitor to
+  const monitorModes = new Map<string, number[]>();
+  for (const a of Object.values(data.animations ?? {})) {
+    for (const ch of a.channels ?? []) {
+      if (ch.property !== "component" || ch.target?.class !== "LiveMonitor" || ch.target.field !== "imageType") continue;
+      const vs = (ch.values ?? []).filter((v): v is number => typeof v === "number").map(Math.round);
+      monitorModes.set(ch.node, [...new Set([...(monitorModes.get(ch.node) ?? []), ...vs])]);
+    }
+  }
   const buildInstance = (prefabKey: string): Instance | null => {
     const prefab = data.prefabs[prefabKey];
     const template = templates.get(prefab.root);
@@ -1885,6 +1914,7 @@ export async function loadMvEffects(base: string, signal?: AbortSignal): Promise
     const object = cloneSkinned(template);
     const authored = new THREE.Matrix4().compose(object.position, object.quaternion, object.scale);
     object.matrixAutoUpdate = false;
+    const monitorControls: Instance["monitorControls"] = new Map();
     const nodes = new Map<string, THREE.Object3D>();
     const rest: Instance["rest"] = [];
     const materials: Instance["materials"] = [];
@@ -1906,7 +1936,9 @@ export async function loadMvEffects(base: string, signal?: AbortSignal): Promise
         if (!def) return src;
         // a LiveMonitor's screen: drawn with its texture until the stage adopts it (the camera pictures)
         if (nodeDef?.monitor && /\/Brightness\/Monitor$/.test(def.shader)) {
-          monitors.push({ mesh, slot: index, def: def as unknown as AdoptedMonitor["def"], imageType: nodeDef.monitor.imageType ?? 0, controls: (nodeDef.monitor.controls ?? {}) as AdoptedMonitor["controls"] });
+          let mc = monitorControls.get(ownerId);
+          if (!mc) monitorControls.set(ownerId, (mc = { base: nodeDef.monitor.controls ?? {}, live: { ...(nodeDef.monitor.controls ?? {}) } }));
+          monitors.push({ mesh, slot: index, def: def as unknown as AdoptedMonitor["def"], imageType: nodeDef.monitor.imageType ?? 0, controls: mc.live as AdoptedMonitor["controls"], modes: monitorModes.get(ownerId) });
         }
         const slot = renderer?.materialSlots?.find((x) => x.material === src.name);
         const m = effectMaterial(def, slot?.renderState, "mesh", texOf.get(src.name) ?? null, undefined, !!mesh.geometry.getAttribute("color"), smokeOf.get(src.name));
@@ -1988,7 +2020,15 @@ export async function loadMvEffects(base: string, signal?: AbortSignal): Promise
       }
     }
     root.add(object);
-    return { object, authored, bind: new THREE.Matrix4(), song: 0, local: 0, scale: 1, restOf: new Map(rest.map((r) => [r.node, r])), nodes, rest, materials, systems };
+    const shaderProps: Instance["shaderProps"] = new Map();
+    const morphs: Instance["morphs"] = new Map();
+    for (const [id, node] of nodes) {
+      const sp = nodeDefs.get(id)?.shaderProperty;
+      if (sp) shaderProps.set(id, { color: [...(sp.color ?? [1, 1, 1, 1])], intensity: sp.intensity ?? 1, enabled: sp.enabled !== false });
+      const own = morphMeshes(node);
+      if (own.length) morphs.set(id, own);
+    }
+    return { object, authored, bind: new THREE.Matrix4(), song: 0, local: 0, scale: 1, restOf: new Map(rest.map((r) => [r.node, r])), nodes, rest, materials, systems, shaderProps, monitorControls, morphs };
   };
 
   // clips of a prefab that never overlap share an instance
@@ -2077,9 +2117,52 @@ export async function loadMvEffects(base: string, signal?: AbortSignal): Promise
       else m.state.material.visible = true;
     }
     const anim = e.animation ? data.animations[e.animation] : undefined;
+    const fps = anim?.fps ?? 30;
+    const time = anim?.loop && (anim.duration ?? 0) > 0 ? mod(local, anim.duration!) : local;
+    // the components' fields at the prefab's values, then as the clip sets them (ShaderProperty, LiveMonitor)
+    for (const [id, sp] of inst.shaderProps) {
+      const d = nodeDefs.get(id)!.shaderProperty!;
+      for (let k = 0; k < 4; k++) sp.color[k] = d.color?.[k] ?? 1;
+      sp.intensity = d.intensity ?? 1;
+      sp.enabled = d.enabled !== false;
+    }
+    for (const mc of inst.monitorControls.values()) {
+      for (const k of Object.keys(mc.live)) delete mc.live[k];
+      Object.assign(mc.live, structuredClone(mc.base));
+    }
+    // blend shape weights: the renderer's, then the clip's (a boneless SkinnedMeshRenderer's mesh, its morph targets)
+    for (const [id, own] of inst.morphs) {
+      const w = nodeDefs.get(id)?.morphWeights ?? [];
+      for (const m of own) m.morphTargetInfluences!.forEach((_, k) => (m.morphTargetInfluences![k] = w[k] ?? 0));
+    }
+    for (const ch of anim?.channels ?? []) {
+      if (ch.property === "morph" && ch.target?.index !== undefined) {
+        const v = materialChannel(ch, time, fps);
+        if (v !== undefined) for (const m of inst.morphs.get(ch.node) ?? []) m.morphTargetInfluences![ch.target.index] = v;
+        continue;
+      }
+      if (ch.property !== "component" || !ch.target?.field) continue;
+      const v = materialChannel(ch, time, fps);
+      if (v === undefined) continue;
+      const path = ch.target.field.split(".");
+      if (ch.target.class === "ShaderProperty") {
+        const sp = inst.shaderProps.get(ch.node);
+        if (!sp) continue;
+        if (path[0] === "intensity") sp.intensity = v;
+        else if (path[0] === "m_Enabled") sp.enabled = v > 0.5;
+        else if (path[0] === "color" && "rgba".includes(path[1])) sp.color["rgba".indexOf(path[1])] = v;
+      } else if (ch.target.class === "LiveMonitor") {
+        const live = inst.monitorControls.get(ch.node)?.live;
+        if (live) setPath(live, path, v);
+      }
+    }
+    // ShaderProperty.OnUpdate (0x56194AC), while enabled: its renderer's materials' _Color = color × intensity (a
+    // clip's own _Color, written through the renderer's property block, wins after)
+    for (const [id, sp] of inst.shaderProps) {
+      if (!sp.enabled) continue;
+      for (const m of inst.materials) if (m.node === id && USES_COLOR.test(m.state.def.shader)) for (let k = 0; k < 4; k++) m.state.color[k] = sp.color[k] * sp.intensity;
+    }
     if (anim?.channels?.length) {
-      const fps = anim.fps ?? 30;
-      const time = anim.loop && (anim.duration ?? 0) > 0 ? mod(local, anim.duration!) : local;
       for (const ch of anim.channels) {
         const node = inst.nodes.get(ch.node);
         if (ch.property === "material") {
@@ -2121,6 +2204,12 @@ export async function loadMvEffects(base: string, signal?: AbortSignal): Promise
           else for (const m of inst.materials) if (m.node === ch.node && m.particles === (ch.renderer === 199)) m.state.material.visible = active;
         }
       }
+    }
+    // its autoDisableRenderer after the clip (OnUpdate runs after the animation): the renderer on only while alpha ×
+    // intensity is above AUTO_DISABLE_ALPHA, whatever the clip's m_Enabled says
+    for (const [id, sp] of inst.shaderProps) {
+      if (!sp.enabled || !nodeDefs.get(id)!.shaderProperty!.autoDisableRenderer || sp.color[3] * sp.intensity > AUTO_DISABLE_ALPHA) continue;
+      for (const m of inst.materials) if (m.node === id) m.state.material.visible = false;
     }
     for (const m of inst.materials) {
       // (a monitor the stage adopted draws its own material: it follows this one's on / off)
@@ -2737,6 +2826,23 @@ export async function loadMvEffects(base: string, signal?: AbortSignal): Promise
       for (const p of textures.values()) p.then((tex) => tex?.dispose());
     },
   };
+}
+
+/** A node's own meshes with morph targets (GLTFLoader makes the node the mesh, or a group of one per primitive). */
+function morphMeshes(node: THREE.Object3D): THREE.Mesh[] {
+  const own = (node as THREE.Mesh).isMesh ? [node as THREE.Mesh] : (node.children.filter((c) => (c as THREE.Mesh).isMesh && !c.userData.stageId) as THREE.Mesh[]);
+  return own.filter((m) => m.morphTargetInfluences?.length);
+}
+
+/** Set a field path ("fadeColor.r", "a.b.x") on a component's controls, copying the objects along it. */
+function setPath(o: Record<string, unknown>, path: string[], v: number) {
+  if (path.length === 1) {
+    o[path[0]] = v;
+    return;
+  }
+  const next = { ...((o[path[0]] as Record<string, unknown>) ?? {}) };
+  setPath(next, path.slice(1), v);
+  o[path[0]] = next;
 }
 
 /** a material channel at clip time: its curve (stepped / linear / cubic coefficients) or its frames */

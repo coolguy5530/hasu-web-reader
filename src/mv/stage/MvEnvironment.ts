@@ -887,6 +887,8 @@ export interface AdoptedMonitor {
   def: MaterialDef;
   imageType: number;
   controls: MonitorControls;
+  /** the imageTypes its effect clips switch it to (the feeds it may need) */
+  modes?: number[];
 }
 
 export async function loadMvEnvironment(base: string, signal?: AbortSignal): Promise<MvEnvironment | null> {
@@ -1355,8 +1357,8 @@ export async function loadMvEnvironment(base: string, signal?: AbortSignal): Pro
   };
   type OwnMaterial = { mat: THREE.MeshBasicMaterial; def: MaterialDef; state: MaterialState };
   /** a monitor's materials made Monitor-shaded (dots, background), and the monitor played from then on */
-  const addMonitor = async (list: OwnMaterial[], node: THREE.Object3D, meshes: THREE.Mesh[], imageType: number, controls: MonitorControls, tracks: Track[][], from = base) => {
-    const modes = new Set([imageType, controls.imageType ?? imageType]);
+  const addMonitor = async (list: OwnMaterial[], node: THREE.Object3D, meshes: THREE.Mesh[], imageType: number, controls: MonitorControls, tracks: Track[][], from = base, extraModes: number[] = []) => {
+    const modes = new Set([imageType, controls.imageType ?? imageType, ...extraModes]);
     for (const g of tracks) if (g[0].property === "imageType") for (const tr of g) for (const v of trackNumbers(tr)) modes.add(v);
     const mats = await Promise.all(
       list.map(async (a) => {
@@ -1589,7 +1591,7 @@ export async function loadMvEnvironment(base: string, signal?: AbortSignal): Pro
           m.visible = was.visible;
           if (Array.isArray(x.mesh.material) && x.slot !== null) x.mesh.material[x.slot] = m;
           else x.mesh.material = m;
-          await addMonitor([{ mat: m, def: x.def, state: baseState(x.def) }], x.mesh, [x.mesh], x.imageType, x.controls, [], from);
+          await addMonitor([{ mat: m, def: x.def, state: baseState(x.def) }], x.mesh, [x.mesh], x.imageType, x.controls, [], from, x.modes);
         }),
       );
     },

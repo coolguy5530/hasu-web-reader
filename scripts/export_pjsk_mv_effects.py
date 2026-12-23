@@ -40,12 +40,15 @@ warnings.filterwarnings("ignore", module="UnityPy")
 
 import pygltflib as G  # noqa: E402
 import unity_assets as UA  # noqa: E402
-from export_pjsk_mv_stage import MvStageExporter, closure, load_env, r6  # noqa: E402
+from export_pjsk_mv_stage import MvStageExporter, closure, load_env, r6, typetree_field_names  # noqa: E402
 from unity_gltf import FLOAT, USHORT, ref_key, try_deref  # noqa: E402
 
 FORMAT = "pjsk-3d-effects/1"
 FPS = 30
-TRANSFORM, GAMEOBJECT, RENDERER, PS_RENDERER = 4, 1, 23, 199
+TRANSFORM, GAMEOBJECT, RENDERER, PS_RENDERER, MONOBEHAVIOUR, SKINNED_RENDERER = 4, 1, 23, 199, 114, 137
+# the components on effect prefabs the player plays, with their animated fields: LiveMonitor (the stage's monitors),
+# ShaderProperty (its renderer's colour = color × intensity; autoDisableRenderer)
+COMPONENT_CLASSES = ("LiveMonitor", "ShaderProperty")
 ANY_RENDERER = 25  # a binding on the Renderer base class (export_pjsk_mv_stage.py)
 M_ISACTIVE, M_ENABLED = zlib.crc32(b"m_IsActive"), zlib.crc32(b"m_Enabled")
 
@@ -140,6 +143,13 @@ class EffectsExporter(MvStageExporter):
         self.prefabs: dict[str, dict] = {}
         self.mesh_nodes: dict[str, int] = {}  # particle render mesh name -> its glTF node
         self.by_go: dict[int, dict] = collections.defaultdict(dict)
+        # the played components' animatable fields by CRC32 (an AnimationClip's MonoBehaviour bindings name them so)
+        self.component_fields: dict[str, dict[int, str]] = {}
+        # a boneless skinned mesh's node -> CRC32("blendShape.<name>") -> its morph target, and the weight that's its
+        # full shape (Unity's per-frame full weight, 100 by default)
+        self.shape_names: dict[str, dict[int, int]] = {}
+        self.shape_full: dict[str, list[float]] = {}
+        self.script_classes: dict[tuple, str | None] = {}
         self.trs: dict[int, object] = {}
         # prefab key -> CRC32(path under its Animator's GameObject, or its root without one) -> stageId: what the
         # LiveEffectBehaviour's clip binds (KILLER's eff_0474_gr has its Animator on the child `root`)
@@ -156,8 +166,10 @@ class EffectsExporter(MvStageExporter):
                 # 12 MVs): the player feeds them as the stage's monitors
                 try:
                     mb = o.read()
-                    if mb.m_Script.read().m_ClassName == "LiveMonitor":
-                        self.by_go[mb.m_GameObject.m_PathID]["LiveMonitor"] = o
+                    cls = mb.m_Script.read().m_ClassName
+                    if cls in COMPONENT_CLASSES:
+                        self.by_go[mb.m_GameObject.m_PathID][cls] = o
+                        self.component_fields.setdefault(cls, {}).update(typetree_field_names(o.read_typetree()))
                 except Exception:
                     self.stats["MonoBehaviours not readable (a LiveMonitor among them would be missed)"] += 1
 
@@ -189,6 +201,73 @@ class EffectsExporter(MvStageExporter):
             out.append({"index": i, "material": name, "renderQueue": self.mat_defs[name]["renderQueue"],
                         "renderState": self.render_state(name)})
         return out
+
+    def boneless(self, smr_o, node: G.Node, nd: dict) -> bool:
+        """A SkinnedMeshRenderer without bones (Unity draws its mesh at its own node) as a plain mesh, its blend shapes as
+        glTF morph targets (each channel's full-weight frame; positions only), the renderer's weights as the node's
+        `morphWeights` (0–1) and their names for the clips' blendShape.<name> bindings (0610's gold lines, 征け's
+        pillars)."""
+        r = smr_o.read()
+        mesh_r = try_deref(r.m_Mesh)
+        if mesh_r is None:
+            return False
+        mesh, h, tris = self.handler(mesh_r)
+        subs = list(range(len(mesh.m_SubMeshes)))
+        gm, n = self.primitive_set(mesh_r, subs, list(r.m_Materials))
+        if gm is None:
+            return False
+        shapes = getattr(mesh, "m_Shapes", None)
+        channels = list(getattr(shapes, "channels", None) or [])
+        if channels:
+            V = h.m_VertexCount
+            used = np.unique(np.concatenate([
+                (np.asarray(tris[k], np.int64).reshape(-1, 3) + int(getattr(mesh.m_SubMeshes[k], "baseVertex", 0) or 0)).reshape(-1)
+                for k in subs if k < len(tris) and len(tris[k])]))
+            targets, names, full = [], [], []
+            fulls = list(getattr(shapes, "fullWeights", None) or [])
+            for ch in channels:
+                delta = np.zeros((V, 3), np.float64)
+                last = ch.frameIndex + ch.frameCount - 1
+                if ch.frameCount > 0:
+                    # (the last frame, at its full weight: a channel with several frames blends between them in Unity,
+                    # straight to the last here; none in the MVs, 2026-12-23)
+                    frame = shapes.shapes[last]
+                    for bv in shapes.vertices[frame.firstVertex:frame.firstVertex + frame.vertexCount]:
+                        delta[bv.index] = (-bv.vertex.x, bv.vertex.y, bv.vertex.z)
+                    if ch.frameCount > 1:
+                        self.stats["blend shape channels with several frames (as their last)"] += 1
+                targets.append(G.Attributes(POSITION=self.out.accessor(delta[used], FLOAT, "VEC3", 34962, minmax=True)))
+                names.append(ch.name)
+                full.append(float(fulls[last]) if ch.frameCount > 0 and last < len(fulls) and fulls[last] else 100.0)
+            for prim in gm.primitives:
+                prim.targets = targets
+            gm.weights = [0.0] * len(targets)
+            gm.extras = {"targetNames": names}
+            sid = node.extras["stageId"]
+            self.shape_names[sid] = {zlib.crc32(f"blendShape.{nm}".encode()): i for i, nm in enumerate(names)}
+            self.shape_full[sid] = full
+            weights = smr_o.read_typetree().get("m_BlendShapeWeights") or []
+            nd["morphWeights"] = [r6((weights[i] if i < len(weights) else 0) / full[i]) for i in range(len(names))]
+            self.stats["blend shapes"] += len(names)
+        self.out.g.meshes.append(gm)
+        node.mesh = len(self.out.g.meshes) - 1
+        self.stats["skinned meshes without bones (as meshes)"] += 1
+        self.stats["triangles"] += n
+        return True
+
+    def renderer_entry(self, r_o, comp: dict, nd: dict) -> None:
+        """A MeshRenderer's or SkinnedMeshRenderer's materials, slots and sorting on its node def (enabled while playing,
+        as the particles' renderers), and the node's LiveMonitor."""
+        rt = r_o.read_typetree()
+        slots = self.slots(list(r_o.read().m_Materials))
+        nd["rendererMaterials"] = [{"rendererType": RENDERER, "materials": [s["material"] for s in slots],
+                                    "materialSlots": slots, "sorting": {"m_SortingOrder": rt.get("m_SortingOrder", 0)}}]
+        if "LiveMonitor" in comp:
+            tt = comp["LiveMonitor"].read_typetree()
+            if tt.get("m_Enabled", 1):
+                controls = {k: v for k, v in tt.items() if not k.startswith("m_")}
+                nd["monitor"] = {"imageType": controls.get("imageType", 0), "controls": controls}
+                self.stats["monitors"] += 1
 
     def sprite(self, sr_o, node: G.Node, go_name: str) -> dict | None:
         """A SpriteRenderer (simple draw mode) as a quad of its sprite's rect / pixels per unit round its pivot, with a
@@ -332,25 +411,26 @@ class EffectsExporter(MvStageExporter):
             if not g.m_IsActive:
                 nd["active"] = False
             comp = self.by_go.get(t.m_GameObject.m_PathID, {})
+            node_of[t_o.path_id] = i
             mr_o, mf_o = comp.get("MeshRenderer"), comp.get("MeshFilter")
             if mr_o is not None and mf_o is not None:
                 self.renderer(mr_o, mf_o, node, here, set(), [])
-                rt = mr_o.read_typetree()  # (enabled while playing, as the particles' renderers)
-                slots = self.slots(list(mr_o.read().m_Materials))
-                nd["rendererMaterials"] = [{"rendererType": RENDERER, "materials": [s["material"] for s in slots],
-                                            "materialSlots": slots, "sorting": {"m_SortingOrder": rt.get("m_SortingOrder", 0)}}]
-                if "LiveMonitor" in comp:
-                    tt = comp["LiveMonitor"].read_typetree()
-                    if tt.get("m_Enabled", 1):
-                        controls = {k: v for k, v in tt.items() if not k.startswith("m_")}
-                        nd["monitor"] = {"imageType": controls.get("imageType", 0), "controls": controls}
-                        self.stats["monitors"] += 1
+                self.renderer_entry(mr_o, comp, nd)
+            if "ShaderProperty" in comp:
+                # ShaderProperty.OnUpdate (7.2.0, 0x56194AC): every material of its node's Renderer gets
+                # SetColor(COLOR_ID, color × intensity, alpha too) and SetVector(Y_AXIS_ID, transform.up); with
+                # autoDisableRenderer the renderer is on only while alpha × intensity is above a threshold
+                tt = comp["ShaderProperty"].read_typetree()
+                c = tt.get("color", {})
+                nd["shaderProperty"] = {"enabled": bool(tt.get("m_Enabled", 1)), "color": [c.get(k, 1) for k in "rgba"],
+                                        "intensity": tt.get("intensity", 1), "autoDisableRenderer": bool(tt.get("autoDisableRenderer", 0))}
+                self.stats["shader properties"] += 1
             if "SpriteRenderer" in comp and mr_o is None:
                 rm = self.sprite(comp["SpriteRenderer"], node, g.m_Name)
                 if rm:
                     nd["rendererMaterials"] = [rm]
-            if "SkinnedMeshRenderer" in comp:
-                self.stats["skinned meshes (not exported)"] += 1
+            if "SkinnedMeshRenderer" in comp and mr_o is None:
+                skins.append((comp, node, nd))
             if "ParticleSystem" in comp:
                 systems.append(self.system(comp["ParticleSystem"], comp.get("ParticleSystemRenderer"), sid))
             self.node_defs.append(nd)
@@ -359,10 +439,41 @@ class EffectsExporter(MvStageExporter):
                 if co is not None:
                     visit(co, i, here, rel, arel)
 
+        node_of: dict[int, int] = {}
+        skins: list = []
         visit(root_t, 0, "", None, None)
+        # SkinnedMeshRenderers once every node is made (their bones are the prefab's nodes, which its clip moves):
+        # 104 in 9 MVs (0610's 55, 征け's 24, お気に召すまま's two monitors) were left out until 2026-12-23
+        for comp, node, nd in skins:
+            smr_o = comp["SkinnedMeshRenderer"]
+            ok = self.boneless(smr_o, node, nd) if not smr_o.read_typetree().get("m_Bones") else \
+                self.skinned(smr_o, node, node_of, self.nodes)
+            if ok:
+                self.renderer_entry(smr_o, comp, nd)
         self.paths[key] = anim_paths or root_paths
         self.prefabs[key] = {"name": go.m_Name, "root": f"{key}:{go.m_Name}", "systems": systems}
         return key
+
+    def binding_class(self, clip_r, b: dict) -> str | None:
+        """A MonoBehaviour binding's script class (its MonoScript, in the clip's file or one it names)."""
+        s = b.get("script") or {}
+        if not s.get("m_PathID"):
+            return None
+        key = (clip_r.assets_file.name, s.get("m_FileID", 0), s["m_PathID"])
+        if key not in self.script_classes:
+            self.script_classes[key] = self.script_class(clip_r, s)
+        return self.script_classes[key]
+
+    def script_class(self, clip_r, s: dict) -> str | None:
+        try:
+            f = clip_r.assets_file
+            if s.get("m_FileID"):
+                name = f.externals[s["m_FileID"] - 1].path.split("/")[-1].lower()
+                return next((o.read().m_ClassName for o in self.env.objects if o.path_id == s["m_PathID"]
+                             and o.assets_file.name.lower() == name and o.type.name == "MonoScript"), None)
+            return f.objects[s["m_PathID"]].read().m_ClassName
+        except Exception:  # noqa: BLE001
+            return None
 
     def animation(self, clip_r, key: str) -> dict:
         """A prefab's AnimationClip sampled at FPS: per animated node its position / quaternion / scale (glTF axes),
@@ -374,10 +485,12 @@ class EffectsExporter(MvStageExporter):
         paths = self.paths[key]
         rows: dict[tuple, int] = {}
         orders: dict[tuple, int] = {}
+        b_of: dict[tuple, dict] = {}
         i = 0
         for b in ct["m_ClipBindingConstant"]["genericBindings"]:
             n = {1: 3, 2: 4, 3: 3, 4: 3}.get(b["attribute"], 1) if b["typeID"] == TRANSFORM else 1
             rows[(b["path"], b["typeID"], b["attribute"])] = i
+            b_of[(b["path"], b["typeID"], b["attribute"])] = b
             orders[(b["path"], b["typeID"], b["attribute"])] = b.get("customType", 4)
             i += n
         channels, unknown = [], collections.Counter()
@@ -412,10 +525,23 @@ class EffectsExporter(MvStageExporter):
                                  "values": collapsed([[r6(vals[r + k, f]) for k in range(3)] for f in range(len(times))])})
             elif ty == GAMEOBJECT and at == M_ISACTIVE:
                 channels.append({"node": node, "property": "m_IsActive", "values": collapsed([int(v > 0.5) for v in vals[r]])})
-            elif ty in (RENDERER, ANY_RENDERER, PS_RENDERER) and at == M_ENABLED:
+            elif ty in (RENDERER, ANY_RENDERER, PS_RENDERER, SKINNED_RENDERER) and at == M_ENABLED:
                 channels.append({"node": node, "property": "m_Enabled", "values": collapsed([int(v > 0.5) for v in vals[r]]),
                                  **({"renderer": PS_RENDERER} if ty == PS_RENDERER else {})})
-            elif ty in (RENDERER, ANY_RENDERER, PS_RENDERER):
+            elif ty == SKINNED_RENDERER and at in self.shape_names.get(node, {}):
+                k = self.shape_names[node][at]
+                channels.append({"node": node, "property": "morph", "target": {"index": k},
+                                 "values": collapsed([r6(v / self.shape_full[node][k]) for v in vals[r]])})
+            elif ty == MONOBEHAVIOUR:
+                cls = self.binding_class(clip_r, b_of[(path, ty, at)])
+                # (a component switched on and off: its m_Enabled, which the field list leaves out)
+                field = "m_Enabled" if at == M_ENABLED and cls in COMPONENT_CLASSES else self.component_fields.get(cls, {}).get(at)
+                if field is None:
+                    unknown[f"typeID 114 ({cls or 'unknown class'})"] += 1
+                    continue
+                channels.append({"node": node, "property": "component", "target": {"class": cls, "field": field},
+                                 "values": collapsed([r6(v) for v in vals[r]])})
+            elif ty in (RENDERER, ANY_RENDERER, PS_RENDERER, SKINNED_RENDERER):
                 prop = names.get(at & 0x0FFFFFFF)
                 comp = at >> 28
                 if prop is None or comp > 7:
