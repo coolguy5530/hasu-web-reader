@@ -52,7 +52,8 @@ metric, the signer-5xx alert and the `hasu-web-reader` dashboard. Before that, e
 after the move was checked against the new ones (the old assets bucket's 9,995 were all there, the same or newer;
 3,316 `pjsk/mv` files had gone to it on 2026-12-19 from a stale checkout), the 14 docs images only the old docs bucket
 had were copied to `gs://hasu-archive-docs`, and the 41 PR, issue and comment images that loaded from the old docs
-bucket's URL were relinked to the new one. The old project's budget and its non-hasu services stay.
+bucket's URL were relinked to the new one. The user deleted the old "Hasu Admin" OAuth client in the console the
+same day. The old project's budget and its non-hasu services stay.
 
 The CORS rule (on the bucket, and on the signer's redirect) is required: the live viewer loads its
 audio with `crossOrigin="anonymous"` so offline MP4 export (`src/live/videoExport.ts`) can fetch and decode

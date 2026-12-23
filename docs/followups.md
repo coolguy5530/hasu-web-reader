@@ -506,9 +506,6 @@ Other sessions have these. Check before starting something that overlaps.
   kept for reference), `vr-spike`, `wm-megumi-airi`, `hime-renders` (WIP render tools), `fes-subs` (above)
   and `pjsk-cast-swap-port` (the Project SEKAI story videos, below; its commits carry the old identity,
   so a port rewrites them). `live-export` was deleted on 2026-12-14: `src/live/videoExport.ts` replaced it.
-- **Delete the old "Hasu Admin" OAuth client** (#158) (2026-12-23, the user, console only): Google Auth Platform >
-  Clients in `future-name-201021`. The rest of the old project's hasu stack was deleted on 2026-12-23
-  (`docs/asset-server.md`, "The old project").
 - **Cloud CDN, after cutover (ask)** (2026-12-18): live since 01:15 UTC (`docs/asset-server.md`, "Cloud CDN"). Report
   the first 24 h (byte/request hit ratio, fill bytes, egress vs the $275.86 of Dec 8–16, 403s, signer 5xx), keeping
   in mind that day 1 starts cold and every returning viewer re-downloads once; judge the hit ratio on days 2–7. A week after a stable
