@@ -510,8 +510,17 @@ them, which isn't the build's clock (`carriedMove` in `StageCanvas.tsx`): a move
 jump it ahead after a quick tap), a move the line opens with starts from where the stage is, and a `背景表示` that kills a
 running move (`killsMove`) keeps the background where the stage's tween has got to. Except after a cut: a move the line
 opens with after an instant command on its field in the same opening (`[カメラ移動 … 0]`, `[カメラ回転]` with no time,
-`背景移動 … 0`, a `背景表示` with a position) starts from that cut, as DOMove from the current value does, so the build
-gives it `from` (`opening_cut` in `add_line_start_event`) and `carriedMove` leaves it alone. Until 2026-12-24 (#504) it
+`背景移動 … 0`, a `背景表示` with a position) starts from that cut, so the build gives it `from` (`opening_cut` in
+`add_line_start_event`) and `carriedMove` leaves it alone. In the game's code (5.1.0, read 2026-12-24):
+`CameraMoveCommand.DoExecute` (0x41300A0) runs `ReStart` (0x41300F4), which with no time sets the camera's
+`localPosition` at once and with a time starts `DoMove` (0x4130360: `transform.DOLocalMove`) and `Goto`es the elapsed
+time; `CameraRotateCommand.ReStart` (0x41307E8, `localEulerAngles`) and `BackgroundMoveCommand.ReStart` (0x412D6D8,
+`localPosition`; `DoMove` 0x412DA14 is `DOLocalMove` too) do the same. A `DOLocal*` tween starts from where the
+transform is when it starts (DOTween's rule, not the game's code; the `Goto` right after creating it starts it), which
+after a cut is the cut. `BackgroundShowCommand.DoExecute` (0x412E594) reads the background's `localPosition`,
+`localScale` and `localEulerAngles` and takes the command's vectors 0–2 only where it has them, then `DOKill`s and calls
+`SetBackgroundSprite`, so a show with no position keeps the background where its tween had got to: not a cut. Until
+2026-12-24 (#504) it
 started from the line before's camera or background: 1,061 opening moves in 283 parts have a cut before them (842 camera
 moves, 110 camera turns, 109 background moves), and on about 1,030 the line before had left the camera or background
 elsewhere. 105 Episode 8 Part 3 line 61 (`#カメラ移動（姫芽～小鈴）`: a cut 2.7 m back onto Hime and Ginko, then 9 s
