@@ -86,9 +86,10 @@ public class CampusRoomsTest
     static void Shot(Camera cam, string name)
     {
         var rt = new RenderTexture(1280, 720, 24);
+        var was = cam.targetTexture; // (a clip may be recording it: ClipRecorder)
         cam.targetTexture = rt;
         cam.Render();
-        cam.targetTexture = null;
+        cam.targetTexture = was;
         Write(rt, name);
         rt.Release();
     }
@@ -100,9 +101,10 @@ public class CampusRoomsTest
     static IEnumerator ShotWithUI(Camera cam, string name)
     {
         var rt = new RenderTexture(1280, 720, 24);
+        var was = cam.targetTexture; // (a clip may be recording it: ClipRecorder)
         cam.targetTexture = rt;
         for (int i = 0; i < 3; i++) yield return null;
-        cam.targetTexture = null;
+        cam.targetTexture = was;
         Write(rt, name);
         rt.Release();
     }
@@ -129,6 +131,7 @@ public class CampusRoomsTest
     [UnityTearDown]
     public IEnumerator TearDown()
     {
+        ClipRecorder.EndAll();
         CampusBootstrap.VirtualStick = null;
         foreach (var b in Object.FindObjectsOfType<CampusBootstrap>()) Object.Destroy(b.gameObject);
         foreach (var c in Object.FindObjectsOfType<Camera>()) Object.Destroy(c.gameObject);
@@ -207,13 +210,16 @@ public class CampusRoomsTest
         boot.Follow.yaw = 200;
         boot.Follow.distance = 2.8f;
         for (int i = 0; i < 20; i++) yield return null;
+        var clip = ClipRecorder.Begin("wardrobe", cam); // (for the PR: CLAUDE.md)
         yield return ShotWithUI(cam, "wardrobe_hint");
+        for (int i = 0; i < 30; i++) yield return null;
         boot.ShowWardrobe();
         int count = boot.Menu.Count;
         Log($"wardrobe: {count} outfits");
         Assert.Greater(count, 1);
         boot.Menu.Select(count / 2);
         yield return ShotWithUI(cam, "wardrobe_list");
+        for (int i = 0; i < 30; i++) yield return null;
         var was = boot.Player;
         boot.Menu.Pick(count / 2);
         yield return null;
@@ -230,14 +236,16 @@ public class CampusRoomsTest
         yield return ShotWithUI(cam, "wardrobe_walk");
         yield return Hold(new Vector2(-1, 0), true, 1.5f, boot.Player, "run in it");
         yield return ShotWithUI(cam, "wardrobe_run");
+        clip.End();
         yield return Hold(new Vector2(0, -1), true, 4f, boot.Player, "run at the front wall");
         Log($"her z after running at the front wall: {boot.Player.transform.position.z:F2} (the wall, drawn from inside only, at 1.8)");
         Assert.Less(boot.Player.transform.position.z, 1.8f, "she went through the room's front wall");
 
         // back out through the door, to the marker by the gate
+        clip = ClipRecorder.Begin("door-marker", cam, pause: () => boot.Busy); // (not the places loading)
         boot.Player.PlaceAt(CampusBootstrap.RoomDoor + Vector3.left * 0.3f, 90);
         boot.Follow.yaw = 90;
-        for (int i = 0; i < 10; i++) yield return null;
+        for (int i = 0; i < 40; i++) yield return null; // (time to read the hint in the clip)
         Log($"by the door at {boot.Player.transform.position:F2}: {boot.AtDoor}");
         Assert.IsTrue(boot.AtDoor, "she isn't by the door");
         yield return ShotWithUI(cam, "door_hint");
@@ -248,13 +256,15 @@ public class CampusRoomsTest
         var p = boot.Player.transform.position;
         Log($"back on the campus at {p:F2}, the marker at {boot.MarkerAt:F2} (her start {onCampus:F2}), {BundleStore.LoadedCount} bundles loaded");
         Assert.IsTrue(boot.AtMarker, "she isn't back by the marker");
-        for (int i = 0; i < 20; i++) yield return null;
+        for (int i = 0; i < 50; i++) yield return null;
         yield return ShotWithUI(cam, "campus_marker");
         // and in again by the marker
         Assert.IsTrue(boot.Use(), "the marker didn't take her in");
         yield return null;
         yield return Wait(boot);
         Assert.AreEqual("32", boot.Place, "the marker didn't take her to her own room");
+        for (int i = 0; i < 30; i++) yield return null;
+        clip.End();
         yield return boot.GoTo("38");
         yield return Wait(boot);
         Assert.AreEqual("38", boot.Place);

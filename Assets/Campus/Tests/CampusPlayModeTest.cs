@@ -9,6 +9,7 @@ public abstract class CampusPlayModeTest
     protected static void Shot(Camera cam, string name, int w = 960, int h = 720, System.Action<Texture2D> check = null)
     {
         var rt = new RenderTexture(w, h, 24);
+        var was = cam.targetTexture; // (a clip may be recording it: ClipRecorder)
         cam.targetTexture = rt;
         cam.Render();
         RenderTexture.active = rt;
@@ -16,7 +17,7 @@ public abstract class CampusPlayModeTest
         tex.ReadPixels(new Rect(0, 0, w, h), 0, 0);
         tex.Apply();
         RenderTexture.active = null;
-        cam.targetTexture = null;
+        cam.targetTexture = was;
         Directory.CreateDirectory(BundleStore.OutDir);
         var path = Path.Combine(BundleStore.OutDir, name + ".png");
         try
@@ -41,6 +42,7 @@ public abstract class CampusPlayModeTest
     [UnityTearDown]
     public IEnumerator TearDown()
     {
+        ClipRecorder.EndAll();
         CampusBootstrap.VirtualStick = null;
         CampusBootstrap.VirtualRun = false;
         Time.timeScale = 1;

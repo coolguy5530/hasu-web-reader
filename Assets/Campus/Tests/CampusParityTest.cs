@@ -19,12 +19,6 @@ public class CampusParityTest
 {
     const int W = 1280, H = 720;
     static RenderTexture ui;
-    /// <summary>
-    /// Whether the pictures include the HUD (CAMPUS_HUD_SHOTS=1). Its shaders (UI Toolkit's, the SDF text) compile only
-    /// outside a Claude session (the Metal compiler can't write its cache there): run from Terminal.app once to warm it.
-    /// Drawing them uncompiled draws the error shader, then crashed Metal (2026-12-22).
-    /// </summary>
-    static bool HudShots => System.Environment.GetEnvironmentVariable("CAMPUS_HUD_SHOTS") == "1";
 
     static void Log(string s) => Debug.Log("CAMPUS " + s);
 
@@ -32,25 +26,13 @@ public class CampusParityTest
     static void Shot(Camera cam, string name)
     {
         var rt = new RenderTexture(W, H, 24);
+        var was = cam.targetTexture; // (a clip may be recording it: ClipRecorder)
         cam.targetTexture = rt;
         cam.Render();
-        cam.targetTexture = null;
-        var scene = Read(rt);
+        cam.targetTexture = was;
+        var scene = CampusPictures.Read(rt, W, H);
         rt.Release();
-        if (!HudShots) { Save(scene, name); return; }
-        // (batch mode renders no panels on its own: lay out and draw the HUD's into its texture now)
-        var runtime = typeof(UnityEngine.UIElements.PanelSettings).Assembly.GetType("UnityEngine.UIElements.UIElementsRuntimeUtility");
-        runtime.GetMethod("UpdateRuntimePanels").Invoke(null, null);
-        runtime.GetMethod("RepaintOffscreenPanels").Invoke(null, null);
-        var over = Read(ui);
-        var a = scene.GetPixels32();
-        var b = over.GetPixels32();
-        for (int i = 0; i < a.Length; i++)
-        {
-            float k = 1 - b[i].a / 255f;
-            a[i] = new Color32((byte)Mathf.Min(255, b[i].r + a[i].r * k), (byte)Mathf.Min(255, b[i].g + a[i].g * k), (byte)Mathf.Min(255, b[i].b + a[i].b * k), 255);
-        }
-        scene.SetPixels32(a);
+        if (CampusPictures.HudShots) CampusPictures.DrawHud(scene, ui);
         Save(scene, name);
     }
 
@@ -59,17 +41,8 @@ public class CampusParityTest
         Directory.CreateDirectory(BundleStore.OutDir);
         var path = Path.Combine(BundleStore.OutDir, name + ".png");
         File.WriteAllBytes(path, scene.EncodeToPNG());
+        Object.Destroy(scene);
         Log("wrote " + path);
-    }
-
-    static Texture2D Read(RenderTexture rt)
-    {
-        RenderTexture.active = rt;
-        var tex = new Texture2D(W, H, TextureFormat.RGBA32, false);
-        tex.ReadPixels(new Rect(0, 0, W, H), 0, 0);
-        tex.Apply();
-        RenderTexture.active = null;
-        return tex;
     }
 
     static IEnumerator Frames(int n)
@@ -111,7 +84,7 @@ public class CampusParityTest
         CampusBootstrap.VirtualStick = Vector2.zero;
         yield return null;
         ui = new RenderTexture(W, H, 24);
-        if (HudShots) boot.Hud.Panel.targetTexture = ui;
+        if (CampusPictures.HudShots) boot.Hud.Panel.targetTexture = ui;
         float waited = 0;
         while (boot.state == CampusBootstrap.State.Loading && waited < 900) { yield return null; waited += Time.unscaledDeltaTime; }
         Assert.AreEqual(CampusBootstrap.State.Ready, boot.state, "the campus didn't load");
@@ -142,6 +115,8 @@ public class CampusParityTest
         Assert.AreSame(ginko, boot.Near, "Ginko isn't near enough to talk to");
         Shot(cam, "unity_talk_prompt");
         float pitch = boot.Follow.pitch, distance = boot.Follow.distance;
+        var clip = ClipRecorder.Begin("talk-ginko", cam, ui); // (for the PR: CLAUDE.md)
+        yield return Frames(30);
         boot.StartTalk();
         Assert.AreSame(ginko, boot.Talking, "the talk didn't start");
         yield return Frames(45);
@@ -152,10 +127,13 @@ public class CampusParityTest
         Assert.Less(off, 15f, "she didn't turn to you");
         OnScreen(hud, hud.WindowBounds, 1000, 200, "the message window");
         Shot(cam, "unity_talk");
-        while (hud.Talking) { int i = hud.LineIndex; hud.Next(); if (hud.LineIndex == i) break; }
+        // (a line every 1.5 s, so the clip can be read)
+        while (hud.Talking) { int i = hud.LineIndex; hud.Next(); if (hud.LineIndex == i) break; yield return Frames(45); }
         yield return Frames(2);
         Shot(cam, "unity_talk_last");
         boot.EndTalk();
+        yield return Frames(30);
+        clip.End();
         Assert.IsFalse(hud.Talking);
         Assert.AreEqual(pitch, boot.Follow.pitch, 1e-3f, "the camera's pitch didn't come back");
         Assert.AreEqual(distance, boot.Follow.distance, 1e-3f, "the camera's distance didn't come back");
@@ -199,6 +177,7 @@ public class CampusParityTest
     [UnityTearDown]
     public IEnumerator TearDown()
     {
+        ClipRecorder.EndAll();
         Time.captureFramerate = 0;
         CampusBootstrap.VirtualStick = null;
         var boot = Object.FindObjectOfType<CampusBootstrap>();

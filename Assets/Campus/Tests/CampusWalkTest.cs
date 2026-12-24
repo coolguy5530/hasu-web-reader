@@ -30,6 +30,7 @@ public class CampusWalkTest
     static (float magenta, float oneColour) Shot(Camera cam, string name)
     {
         var rt = new RenderTexture(1280, 720, 24);
+        var was = cam.targetTexture; // (a clip may be recording it: ClipRecorder)
         cam.targetTexture = rt;
         cam.Render();
         RenderTexture.active = rt;
@@ -37,7 +38,7 @@ public class CampusWalkTest
         tex.ReadPixels(new Rect(0, 0, 1280, 720), 0, 0);
         tex.Apply();
         RenderTexture.active = null;
-        cam.targetTexture = null;
+        cam.targetTexture = was;
         rt.Release();
         Object.Destroy(rt);
         Directory.CreateDirectory(BundleStore.OutDir);
@@ -127,6 +128,7 @@ public class CampusWalkTest
         var shots = new Dictionary<string, (float magenta, float oneColour)>();
         shots["unity_start"] = Shot(cam, "unity_start");
 
+        var clip = ClipRecorder.Begin("walk-run", cam); // (for the PR: CLAUDE.md)
         yield return Hold(new Vector2(0, 1), false, 4f, p, "walk forward");
         shots["unity_walk"] = Shot(cam, "unity_walk");
         yield return Hold(new Vector2(0, 1), true, 3f, p, "run forward");
@@ -141,6 +143,7 @@ public class CampusWalkTest
         p.PlaceAt(new Vector3(-4f, p.transform.position.y, 30f), 180f);
         boot.Follow.yaw = 180f;
         yield return Hold(new Vector2(-1, 0), true, 3f, p, "run into the hedge");
+        clip.End();
 
         // the members: in front of Ginko at the gate
         // (built once you're within 48 m of her: she's 16 m from the start)
@@ -174,5 +177,14 @@ public class CampusWalkTest
         Assert.IsNull(boot.SkyStandIn, "the sky fell back to its stand-in");
         Assert.LessOrEqual(magenta.Value.magenta, MaxMagenta, $"{magenta.Key} has Unity's magenta error shader in it");
         Assert.LessOrEqual(blank.Value.oneColour, MaxOneColour, $"{blank.Key} is one colour: nothing was drawn");
+    }
+
+    /// <summary>A clip a failed assert left running is closed (ClipRecorder).</summary>
+    [UnityTearDown]
+    public IEnumerator TearDown()
+    {
+        ClipRecorder.EndAll();
+        CampusBootstrap.VirtualStick = null;
+        yield return null;
     }
 }

@@ -239,6 +239,13 @@ retargeting against the browser's port of it).
 socket is in `$TMPDIR` under one name for every Unity from this install, so a compile could go to a server another
 session's Unity had started, in that session's sandbox, and fail to write this project's `Library` ("Access … denied").
 
+**Clips for PRs** (CLAUDE.md: PRs show the change on video). `ClipRecorder` (in the tests) saves every frame a camera draws
+between `Begin` and `End` as JPEGs in `out/clips/<name>/`, at the tests' 30 frames a second of game time, with the HUD
+over them when `CAMPUS_HUD_SHOTS=1`. It leaves out frames the camera drew elsewhere, and any while its `pause` holds (a
+place loading). `python3 tools/make_clip.py [name ...]` joins each into `out/clips/<name>.mp4` with ffmpeg. The tests
+record `walk-run` (CampusWalkTest), `talk-ginko` (CampusParityTest), `wardrobe` and `door-marker` (CampusRoomsTest). A
+new visible change records its own. Upload the MP4 to the docs bucket and link it in the PR, like the pictures.
+
 A Unity project opens in one process at a time: working in another worktree, give it its own copy (its `Library/`
 can be copied from here with `rsync -a` to skip the first import, and `Assets/MagicaCloth2/` copied too). If a batch
 compile then fails with "Cannot open … `Library/Bee/artifacts/…/HasuCampus.dll` for writing … denied", delete the
