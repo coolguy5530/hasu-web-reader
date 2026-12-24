@@ -32,7 +32,7 @@ SHADERS_HANDLED = re.compile(r"^Sekai/Live/(Stage/(LightMap|LightMap-Cutout|Ligh
                              r"|ColorMap-Smoke|Soft-Transparent|Texture|Transparent)|Flare/ColorMap-Add|Particle/(ColorMap-Transparent"
                              r"|Mesh/Brightness/Add|Mesh/Texture|Uber-Brightness|Uber-Opaque|Uber-Transparent)|CameraProp/(Default"
                              r"|DefaultTransparentAdd|Transparent|TransparentPure)|Character/Toon|Specular/Transparent)$|^Sekai/Particles/(Additive|Additive\+AlphaBlend|AlphaBlended)$"
-                             r"|^Universal Render Pipeline/Lit$")
+                             r"|^Universal Render Pipeline/Lit$|^Sprites/Default$")
 SHADER_GAPS = {
     "Sekai/Live/Default/ColorMap-Mask-Distortion": "drawn texture-only (the distortion buffer isn't)",
     "Universal Render Pipeline/Particles/Unlit": "drawn as Particles/Unlit",
@@ -44,10 +44,10 @@ SHADER_GAPS = {
 }
 # Material keywords (m_ValidKeywords): Particle/Uber-*'s variants, the stage's
 # (_USE_PLANAR_REFLECTION: the planar floor reflection, stage/planarReflection.ts, 2026-12-22)
-KEYWORDS_HANDLED = {"BRIGHTNESS", "SOFT", "COLORMAP", "APPLY_FOG", "_USE_OVERLAY_FLIPBOOK", "_USE_PLANAR_REFLECTION"}
+# (_MANY_CHARACTER: Brightness/Monitor's picture over _BgTex by its alpha, MvEnvironment's monitorShader, 2026-12-22)
+KEYWORDS_HANDLED = {"BRIGHTNESS", "SOFT", "COLORMAP", "APPLY_FOG", "_USE_OVERLAY_FLIPBOOK", "_USE_PLANAR_REFLECTION", "_MANY_CHARACTER"}
 KEYWORD_GAPS = {
     "CALC_DEPTH": "the particle's depth into the depth-of-field target isn't written",
-    "_MANY_CHARACTER": "Brightness/Monitor's _BgTex mix isn't drawn",
     "_SURFACE_TYPE_TRANSPARENT": "URP surface keyword (URP shaders are drawn plainly)",
     "_ALPHABLEND_ON": "Standard shader keyword (drawn plainly)",
     "_ALPHAPREMULTIPLY_ON": "Standard shader keyword (drawn plainly)",
@@ -67,9 +67,14 @@ LIGHT_GAPS = re.compile(r"\.(enabled|position|scale)$|^DirectionalLight\.|^Sekai
 STAGE_HANDLED = {"position", "quaternion", "scale", "active", "visible", "rendererEnabled", "imageType", "brightness", "fade", "fadeColor",
                  "baseColor", "color", "fps", "tileX", "tileY", "overrideColor", "overrideIntensity", "intensity", "globalTintColor",
                  "globalScale", "material._Color", "material._MainTex_ST", "material._LightMapTex_ST", "material._ColorTex_ST",
-                 "material._Intensity"}
+                 "material._Intensity",
+                 # the monitors' clip-set properties and transforms, LightMap-Emission's range, UV rotation, CopyTransform's
+                 # switch (2026-12-22, MvEnvironment)
+                 "material._SubTex_ST", "material._BgTex_ST", "material._Brightness", "material._Fade", "material._FadeColor",
+                 "material._BaseColor", "material._LightIntensityMax", "material._LightIntensityMin", "material._RotateTheta",
+                 "material._RotateOffset", "CopyTransform.enabled"}
 STAGE_GAPS = {"behaviourEnabled": "MusicItemModel / component enabled", "MusicItemModel.enabled": "a prop's model switched off (its Item active track hides it too)", "autoDisableRenderer": "controllers' renderer switch",
-              "_formationId": "", "LensFlareSettings.enabled": "", "CameraDecoration.enabled": "", "CopyTransform.enabled": "CopyTransform isn't exported",
+              "_formationId": "", "LensFlareSettings.enabled": "", "CameraDecoration.enabled": "", 
               "LookAtAxis.enabled": ""}
 STAGE_MATERIAL_GAP = "material channel the player doesn't apply"
 # Post tracks (MvPost)
