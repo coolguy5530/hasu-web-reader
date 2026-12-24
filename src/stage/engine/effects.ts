@@ -313,7 +313,7 @@ class TokenCard extends Effect {
     const series = this.list("TOKEN_CARD_SERIES_ID");
     const key = (s: number, l: number) => (s ? this.live.skillKey(s, l) : null);
     const def = {
-      id: v("TOKEN_CARD_RESOURCE_ID", 0), series: 0, name: "", chara: 0, mood: v("TOKEN_CARD_MOOD_TYPE", 1), style: v("TOKEN_CARD_STYLE_TYPE", 1),
+      id: v("TOKEN_CARD_RESOURCE_ID", 0), series: 0, name: "", chara: 0, rarity: 0, mood: v("TOKEN_CARD_MOOD_TYPE", 1), style: v("TOKEN_CARD_STYLE_TYPE", 1),
       bp: 0, smile: 0, pure: 0, cool: 0, mental: 0, tokenSeries: series,
       skill: key(v("TOKEN_CARD_SKILL_CARD_SKILL_SERIES_ID", 0), level), ability: key(v("TOKEN_CARD_ABILITY_CARD_SKILL_SERIES_ID", 0), 1),
     };

@@ -114,7 +114,7 @@ export class Hearts {
       this.batches.push(batch);
       this.live.on.heartsMade.next(batch);
     }
-    if (over > 0) this.live.onCollect(over, this.live.heartRank, true);
+    if (over > 0) this.live.onCollect(over, this.live.heartRank, true, 0);
     return fits;
   }
   /** The hearts still there go to the score at the rank they have together */

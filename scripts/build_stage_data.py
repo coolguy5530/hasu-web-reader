@@ -109,10 +109,11 @@ def card(cid: int, c: Closure, stats: str, level: int) -> dict:
     r = rows("CardDatas")[str(cid)]
     n = lambda k: int(r[f"{stats}{k}"])
     sk = {"sa": r["SpecialAppealSeriesId"], "skill": r["SkillSeriesId"], "ability": r["AttributeId"]}
+    skills = {k: c.skill(int(v), level) for k, v in sk.items() if int(v or 0)}
     return {"id": cid, "series": int(r["CardSeriesId"]), "name": r["Name"], "chara": int(r["CharactersId"]),
-            "mood": int(r["Mood"]), "style": int(r["Style"]), "bp": int(r["BeatPoint"]),
+            "rarity": int(r["Rarity"]), "mood": int(r["Mood"]), "style": int(r["Style"]), "bp": int(r["BeatPoint"]),
             "smile": n("Smile"), "pure": n("Pure"), "cool": n("Cool"), "mental": n("Mental"),
-            **{k: c.skill(int(v), level) for k, v in sk.items() if int(v or 0)}}
+            **skills}
 
 
 def chart(music: int) -> list[list[int]]:

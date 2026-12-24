@@ -32,6 +32,8 @@ export class Presenter {
   heartsTaken = new Subject();
   heartsLapsed = new Subject<HeartBatch>();
   heartsTrimmed = new Subject();
+  /** LOVE from hearts: `delay` seconds until the board shows it (COLLECT_DELAY 0.8, LAPSE_DELAY 0.5, none for hearts that didn't fit) */
+  love = new Subject<{ amount: bigint; hearts: number; rank: number; lapsed: boolean; delay: number }>();
   beatHeartBuff = new Subject<Buff>();
   beatHeartBuffEnd = new Subject<Buff>();
   voltageAdd = new Subject<VoltageAdd>(); // OnSkillVoltageUp
@@ -154,6 +156,12 @@ export class Live {
     return best;
   }
 
+  /** the icon of the `i`th section as it's played */
+  sectionIcon(i: number): number {
+    const { sections } = this.set;
+    return i === this.fever ? sections[0]?.icon ?? 0 : sections[i < this.fever ? i + 1 : i]?.icon ?? 0;
+  }
+
   start(): void {
     this.state = "playing";
     this.on.stageStart.next();
@@ -241,9 +249,11 @@ export class Live {
   }
 
   /** OnCollectHeart (0x43420DC) */
-  onCollect(n: number, rank: number, lapsed: boolean): void {
+  onCollect(n: number, rank: number, lapsed: boolean, delay = lapsed ? 0.5 : 0.8): void {
     if (n < 1) return;
-    this.score.add(this.score.worth(n, rank, lapsed));
+    const amount = this.score.worth(n, rank, lapsed);
+    this.score.add(amount);
+    this.on.love.next({ amount, hearts: n, rank, lapsed, delay });
     this.report.push({ time: toInt(f(this.songTime * 1000)), score: this.score.total, hearts: n, rank, lapsed });
     if (!lapsed) this.on.heartCollect.next(n);
   }

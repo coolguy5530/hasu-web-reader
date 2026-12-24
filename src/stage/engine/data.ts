@@ -24,6 +24,8 @@ export interface CardDef {
   series: number;
   name: string;
   chara: number;
+  /** 0 for a token card */
+  rarity: number;
   mood: number;
   style: number;
   bp: number;
@@ -64,4 +66,23 @@ export interface StageSet {
 export interface LiveBonus {
   /** love_correction_value, in 1/10000 */
   love: number;
+}
+
+/**
+ * Which gauge a card's frame has room for (eCardFrame; CardSkill.GetCardFrame 0x42EA760, CardSkillEffect.GetCardFrame 0x42EB5D8):
+ * by its 特性's first effect of a kind, and whether that one is limited.
+ */
+export function cardFrame(set: StageSet, c: CardDef): number {
+  for (const id of c.ability ? set.skills[c.ability].effects : []) {
+    const e = set.effects[id];
+    const n = (k: string) => e.d[k]?.[1] ?? 0;
+    if (e.a === 903) return Number(n("HAND_INDUCE_LIMIT_NUM") > 0);
+    if (e.a === 905) return Number(n("USE_INDUCE_LIMIT_NUM") > 0);
+    if (e.a === 906) return 2 + Number(n("USE_COUNT_INDUCE_LIMIT_NUM") > 0);
+    if (e.a === 908) {
+      const limited = n("EFFECT_INDUCE_LIMIT_NUM") > 0;
+      return limited ? (n("EFFECT_INDUCE_REQUIRE_NUM") > 1 ? 3 : 1) : 2;
+    }
+  }
+  return 0;
 }

@@ -20,8 +20,9 @@ async function start(): Promise<void> {
   let held = new URLSearchParams(location.search).get("t");
   const [sound] = await Promise.all([
     held === null ? StageSound.load(set.music.sound) : null,
-    view.load({ music: set.music.id, background: set.stage.bg, models: set.dancers }),
+    view.load({ music: set.music.id, background: set.stage.bg, models: set.dancers }, set),
   ]);
+  view.onSound = (cue) => sound?.effect(cue);
   const fit = () => view.resize(root.clientWidth, root.clientHeight, Math.min(devicePixelRatio, 2));
   fit();
   new ResizeObserver(fit).observe(root);
@@ -30,7 +31,7 @@ async function start(): Promise<void> {
   let t = 0;
   const begin = () => {
     live = new Live(set, { love: 0 }, (n) => Math.floor(Math.random() * n));
-    view.bind(live, (cue) => sound?.effect(cue));
+    view.bind(live);
     live.start();
     t = 0;
     view.seek(0);
@@ -62,6 +63,29 @@ async function start(): Promise<void> {
       playing = true;
     });
   });
+  // the game's touches: a finger on the hand, a button or the stage
+  const canvas = view.canvas;
+  let finger: number | null = null;
+  const at = (e: PointerEvent) => {
+    const r = canvas.getBoundingClientRect();
+    return view.at(e.clientX - r.left, e.clientY - r.top);
+  };
+  canvas.addEventListener("pointerdown", (e) => {
+    if (finger !== null || !playing) return;
+    finger = e.pointerId;
+    canvas.setPointerCapture(e.pointerId);
+    view.screen.down(...at(e));
+  });
+  canvas.addEventListener("pointermove", (e) => {
+    if (e.pointerId === finger) view.screen.hand.move(...at(e));
+  });
+  for (const type of ["pointerup", "pointercancel"] as const) {
+    canvas.addEventListener(type, (e) => {
+      if (e.pointerId !== finger) return;
+      finger = null;
+      view.screen.hand.up(...at(e), type === "pointerup");
+    });
+  }
   document.addEventListener("visibilitychange", () => sound?.pause(document.hidden));
 
   let last = performance.now();

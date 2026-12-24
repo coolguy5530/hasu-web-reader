@@ -4,8 +4,12 @@ import { dataUrl } from "../../remoteAssets";
 import { Background } from "./background";
 import { fitCamera, liveCamera } from "./camera";
 import { Dancer, type Dance } from "./dance";
+import type { StageSet } from "../engine/data";
 import type { Live } from "../engine/live";
 import { HeartsView } from "./hearts";
+import { CardPictures } from "./ui/cards";
+import { LiveScreen } from "./ui/liveScreen";
+import { Screen } from "./ui/screen";
 import { SpineMesh, loadDancer } from "./spine";
 
 export interface StageCast {
@@ -23,6 +27,14 @@ export class StageView {
   private dancers: Dancer[] = [];
   private background: Background | null = null;
   private hearts: HeartsView | null = null;
+  /** the live's own screen, over the stage (UiCamera: orthographic, 9.6 high either way) */
+  ui!: Screen;
+  screen!: LiveScreen;
+  /** the game's own sound effects, by cue */
+  onSound: (cue: string) => void = () => {};
+  private readonly uiScene = new THREE.Scene();
+  private readonly uiCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 10);
+  private canvasSize = { width: 1080, height: 1920 };
 
   constructor(readonly canvas: HTMLCanvasElement) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
@@ -31,8 +43,10 @@ export class StageView {
     this.renderer.toneMapping = THREE.NoToneMapping;
   }
 
-  async load(cast: StageCast): Promise<void> {
-    const [background, hearts, dance, models] = await Promise.all([
+  async load(cast: StageCast, set: StageSet): Promise<void> {
+    const [ui, cards, background, hearts, dance, models] = await Promise.all([
+      Screen.load("live"),
+      CardPictures.load(),
       Background.load(cast.background),
       HeartsView.load(),
       fetch(dataUrl(`idol-stage/dance/${cast.music}.json`)).then((r) => {
@@ -43,6 +57,11 @@ export class StageView {
     ]);
     this.background = background;
     this.hearts = hearts;
+    this.ui = ui;
+    this.uiScene.add(ui.object);
+    await cards.ready(set.deck.flatMap((d) => (d.main ? [d.main, ...d.sides] : d.sides)), Object.values(set.skills).map((s) => s.icon));
+    this.screen = new LiveScreen(ui, cards, (cue) => this.onSound(cue));
+    hearts.onSound = (cue) => this.onSound(cue);
     this.scene.add(background.object, hearts.object);
     background.fit(this.camera);
     models.forEach((m, i) => {
@@ -54,9 +73,9 @@ export class StageView {
   }
 
   /** Show a live as it's played. */
-  bind(live: Live, onSound: (cue: string) => void = () => {}): void {
-    this.hearts!.onSound = onSound;
+  bind(live: Live): void {
     this.hearts!.bind(live);
+    this.screen.bind(live);
   }
 
   resize(width: number, height: number, dpr: number): void {
@@ -65,6 +84,14 @@ export class StageView {
     fitCamera(this.camera, width / height);
     this.background?.fit(this.camera);
     this.hearts?.fit(this.camera, width, height);
+    // UICanvas's scaler: all of 1080 x 1920 always in view
+    const unit = Math.min(width / 1080, height / 1920);
+    const [w, h] = [width / unit, height / unit];
+    this.canvasSize = { width: w, height: h };
+    Object.assign(this.uiCamera, { left: -w / 2, right: w / 2, top: h / 2, bottom: -h / 2 });
+    this.uiCamera.updateProjectionMatrix();
+    this.ui.pixels = unit * dpr;
+    this.ui.unit = 19.2 / h;
   }
 
   seek(t: number): void {
@@ -75,6 +102,8 @@ export class StageView {
   advance(t: number, dt: number): void {
     this.background?.advance(dt);
     this.hearts?.update(dt);
+    this.screen.update(dt);
+    this.ui.update(dt);
     for (const d of this.dancers) d.advance(t);
   }
 
@@ -82,9 +111,24 @@ export class StageView {
   idle(dt: number): void {
     this.background?.advance(dt);
     this.hearts?.update(dt);
+    this.screen.update(dt);
+    this.ui.update(dt);
+  }
+
+  /** a point of the page's canvas (CSS pixels from its corner) in the screen's units */
+  at(x: number, y: number): [number, number] {
+    const { width, height } = this.canvasSize;
+    const { clientWidth, clientHeight } = this.canvas;
+    return [(x / clientWidth - 0.5) * width, (0.5 - y / clientHeight) * height];
   }
 
   render(): void {
+    this.renderer.autoClear = true;
     this.renderer.render(this.scene, this.camera);
+    const { width, height } = this.canvasSize;
+    const root = this.ui.nodes.find((n) => n.name === "SafeArea")!;
+    this.ui.draw([{ node: root, m: [1, 0, 0, 1, 0, 0], width, height }]);
+    this.renderer.autoClear = false;
+    this.renderer.render(this.uiScene, this.uiCamera);
   }
 }

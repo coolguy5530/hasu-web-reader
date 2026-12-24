@@ -9,6 +9,12 @@ export const outQuad = (t: number): number => {
 };
 export const outExpo = (t: number): number => (t >= 1 ? 1 : 1 - 2 ** (-10 * Math.max(0, t)));
 
+/** Ease.OutBack with DOTween's default overshoot */
+export const outBack = (t: number): number => {
+  t = clamp(t) - 1;
+  return t * t * (2.70158 * t + 1.70158) + 1;
+};
+
 /**
  * Ease.InOutFlash with period 0 (Flash.EaseInOut 0x5168820, WeightedEase 0x516AAA8): there and back, each way eased in and
  * out, `flashes` ways in all. `t` is 0..1.

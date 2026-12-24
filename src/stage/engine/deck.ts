@@ -121,6 +121,9 @@ export class Hand {
   private steps: Step[] = [];
   /** seconds until the next skill: a 256th of the song */
   private readonly baseCooldown: number;
+  get cooldownLength(): number {
+    return this.baseCooldown;
+  }
   cooldown = 0;
   drawType: number = Draw.LiveStart;
   useCard: CardModel | null = null;
@@ -275,6 +278,7 @@ export class Hand {
     const c = this.live.deck.next(this.drawType === Draw.LiveStart && this.cards.length === 0);
     if (!c) return null;
     c.toHand();
+    c.draws++;
     this.cards.splice(index, 0, c);
     this.live.on.handChange.next();
     return c;

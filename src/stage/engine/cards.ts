@@ -185,6 +185,8 @@ export class CardModel {
   private leaveTo: number = Board.Graveyard;
   private afterUse: number = Board.Graveyard;
   drawWeight = 10000;
+  /** times it has come into the hand: how the picture tells a new arrival from a card that stayed */
+  draws = 0;
   reshuffled = false;
   handChanged = false;
   handChangeUp = false;

@@ -139,6 +139,18 @@ export class VoltageGauge {
   get speed(): BuffValue {
     return this.upTime;
   }
+  /** what the gauge writes: the level the points alone give */
+  get baseLevel(): number {
+    return toInt(this.levelValue.baseValue);
+  }
+  /** SetGauge (0x432EC68): how far to the next level */
+  get fill(): number {
+    const level = this.baseLevel;
+    if (level >= this.levels[0][0]) return 1;
+    const [from, to] = [this.threshold(level), this.threshold(level + 1)];
+    const t = this.increaseTime();
+    return (this.points - from + (t > 0 ? this.timer / t : 0)) / (to - from);
+  }
   /** get_CurrentVoltageLevel (0x432D674) */
   get level(): number {
     return ceilToInt(this.levelValue.value);
@@ -252,6 +264,13 @@ export class MentalGauge {
   }
   get speed(): BuffValue {
     return this.downTime;
+  }
+  /** SetFillAmount (0x4326268): it runs down smoothly between points, unless a barrier holds it */
+  get fill(): number {
+    let v = this.isDown ? this.value : toInt(this.value);
+    const t = this.decreaseTime();
+    if (!this.isDown && !this.barrier(1) && t > 0) v -= this.timer / t;
+    return v / this.max;
   }
   get percent(): number {
     return f(f(toInt(this.value)) / f(this.max));
