@@ -2960,7 +2960,12 @@ again: the viewer's entry for every build, the placeholder plugin gone, the Memb
   `loadVenueRoom` in `src/characters/room.ts`; before, room.ts had a copy of `prepareVenue`'s room rules, which left out
   the `URP Particles/Unlit` glass, trophies and stands of rooms 12, 27, 28 and 29 that the choreo viewer draws), and they
   sit on the floor's group, in the game's space where members stand at the origin, lit as the live viewer lights members
-  in them (ChLight white ×1 at (45, 180, 0)). A picture or None leaves the room (the picture comes back), the Floor
+  in them (ChLight white ×1 at (45, 180, 0)). **A change of place shows nothing blank** (2026-12-24, #506, the user: a
+  stage switched mid-song cut through a blank second): what shows (the picture, a room, the live's stage) stays until
+  what replaces it is ready, and the two swap in one frame (`CharacterStage.settlePlace`); 0 blank frames in 839 through
+  picture → the live's stage → Tsuzumi Gate → Kaho's room → picture. Held at most 8 s (a live with no stage, a load that
+  never ends), and not on touch devices, where two rooms at once (50–413 MB each) risk Safari reloading the tab: the old
+  one goes first there, as before. A picture or None leaves the room (the picture comes back), the Floor
   controls hide while one is on, see-through Save leaves it out, links carry `room=NN`.
   **The concert stages and 31** (2026-12-21, #161's remaining work): 31 (八重咲ステージ_with用, the With×MEETS
   version of the concert stage, among the With×MEETS rooms) and the 17 Fes×LIVE venues with an export (`CONCERT_STAGES`
@@ -3382,7 +3387,9 @@ again: the viewer's entry for every build, the placeholder plugin gone, the Memb
   right. A shot or angle picked (and Reset view) swings the camera round to it over 0.6 s, eased in and out, as
   Cleista's framing buttons do (2026-12-22, the user's ask; `CharacterStage.frame`'s `glide`): the angle round her the
   short way, the distance and target eased between, and it lands where the cut would; a press on the stage stops it
-  where it is, and reduced motion cuts. The lens slider is Photo Studio's (`src/live/photo.ts`). With others on the stage, Everyone fits all of them
+  where it is, and reduced motion cuts. On a dancing performer the glide's two ends follow her as it goes (2026-12-24,
+  #506): before, it eased to a stop where she had been (0.04 m/s) and the follow then pulled it on at 0.1–0.3 m/s, a
+  bounce. The lens slider is Photo Studio's (`src/live/photo.ts`). With others on the stage, Everyone fits all of them
   (above, "Several members on stage"). **Keep her size** (on by default, 2026-12-21,
   `CharacterStage.setLens`; localStorage `characters:keep-size`): the lens dollies the camera along its line to the
   view's target so distance × tan(half the field of view) stays, a dolly zoom: she stays the same size and only the
