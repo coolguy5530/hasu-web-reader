@@ -724,6 +724,13 @@ const DRAPE_GRAVITY = 5;
  * renders at 1, ½, ¼ and 0 (2026-12-22).
  */
 const DRAPE_RELIEF = 0.25;
+/**
+ * seatedDrape (setUpMagicaDrape): how far down the thighs a cloth's front hem must hang at rest to drape, as a share of
+ * the way from the hips to the knees. A cardigan's front (5%), a shirt's tails and a tailcoat's front flaps (above the
+ * hips) end at the hips; draped, the cardigan's front stood out flat over the lap like a lid and the tailcoat's flaps
+ * lifted off it (2014104103, 3026105101 seated, #403, 2026-12-23). The shortest skirt's front reaches 13%.
+ */
+const DRAPE_HEM = 0.1;
 const TETHER_STIFFNESS_WIDTH = 0.3;
 const TETHER_VELOCITY_ATTENUATION = 0.7;
 const DISTANCE_VELOCITY_ATTENUATION = 0.3;
@@ -3692,10 +3699,11 @@ export function bodyScaleAt(o: THREE.Object3D | null | undefined, model: THREE.O
  * seatedDrape for one MagicaCloth vertex cloth (createCostumeCloth, the character viewer's; an approved exception,
  * docs/data-not-from-the-dump.md): give the particles that would lie on a seated lap their thigh (`sys.drapeSide`),
  * picked by shape and place, not by name. The cloth collides with a thigh or shin collider, has fixed particles above the
- * knees and below the neck (not long hair that reaches the thighs), its moving particles hang below their roots at rest
- * and go round both legs (a skirt, not a trouser leg); of those, the moving particles ahead of the hips and between the
- * knees and the lap's top at rest drape, each with the thigh on its side (either thigh for those down the middle). Call
- * at rest, after captureAnim. False when the cloth isn't one.
+ * knees and below the neck (not long hair that reaches the thighs), its moving particles hang below their roots at rest,
+ * its front down onto the thighs (DRAPE_HEM: not a top whose hem ends at the hips), and round both legs (a skirt, not a
+ * trouser leg); of those, the moving particles ahead of the hips and between the knees and the lap's top at rest drape,
+ * each with the thigh on its side (either thigh for those down the middle). Call at rest, after captureAnim. False when
+ * the cloth isn't one.
  */
 function setUpMagicaDrape(
   model: THREE.Object3D, lift: ThighLift, hips: THREE.Object3D, neck: THREE.Object3D, sys: PbdParticleSystem,
@@ -3711,21 +3719,24 @@ function setUpMagicaDrape(
   const P = (i: number) => inModel(new THREE.Vector3(sys.animPos[i * 3], sys.animPos[i * 3 + 1], sys.animPos[i * 3 + 2]));
   const kneeY = (at(lift.legs[0].knee).y + at(lift.legs[1].knee).y) / 2;
   const neckY = at(neck).y;
-  let fixedAbove = false, fixedBelowNeck = false, drop = 0, moving = 0;
+  const hipsAt = at(hips);
+  let fixedAbove = false, fixedBelowNeck = false, drop = 0, moving = 0, hem = Infinity;
   for (let i = 0; i < sys.count; i++) {
+    const p = P(i);
     if (sys.invMass[i] === 0) {
-      const y = P(i).y;
-      if (y > kneeY) fixedAbove = true;
-      if (y < neckY) fixedBelowNeck = true;
+      if (p.y > kneeY) fixedAbove = true;
+      if (p.y < neckY) fixedBelowNeck = true;
       continue;
     }
+    if (p.z > hipsAt.z) hem = Math.min(hem, p.y); // its front, the part that drapes
     const r = sys.rootIdx[i];
     if (r < 0) continue;
-    drop += P(r).y - P(i).y;
+    drop += P(r).y - p.y;
     moving++;
   }
   if (!fixedAbove || !fixedBelowNeck || moving === 0 || drop <= 0) return false;
-  const hipsAt = at(hips);
+  // its front hangs onto the thighs, not a top's that ends at the hips
+  if (hipsAt.y - hem < DRAPE_HEM * (hipsAt.y - kneeY)) return false;
   // what lies on a seated lap: from the knees up to half way from the hips to the waist line above them (a coat's
   // chest and a long skirt's hem below the knees keep the game's)
   const lapTop = hipsAt.y + (hipsAt.y - kneeY) * 0.5;
