@@ -1060,6 +1060,12 @@ def compile_script(
                 # they're kept while the costume stays the same
                 "items": prev_items if prev_costume == costume_id else {},
             }
+            if prev_costume and prev_costume != costume_id:
+                # hers stay on the old model, hidden or not, and aren't drawn (item_holder keeps them there; a
+                # [3Dオブジェクト表示] of one shows nothing). Not checked against CharaShowCommand: none of the 66 costume
+                # changes while a member holds a key has a later command on that key but her own hide (2026-12-24).
+                for k in [k for k, h in item_holder.items() if h == char_name]:
+                    hidden_held.pop(k, None)
             attach_event({"type": "char_spawn", "character": char_name, "costumeId": costume_id, "position": pos, "rotation": rot,
                           "motionCmd": state["characters"][char_name]["motionCmd"]})
             continue
@@ -1354,23 +1360,25 @@ def compile_script(
                     print(f"  [warn] {script_id}:{line_num}: socket {where} isn't in {ITEM_SOCKETS_PATH.name}")
                 item = socket and {"bone": None, "socketPath": socket["targetBone"], "position": socket["position"],
                                    "rotation": socket["rotation"], "scale": socket["scale"]}
+            # (loaded as the script loads, whoever is on stage then)
+            prop_id = prop_by_alias.setdefault(key, prop_id)
             if char_name not in state["characters"]:
                 continue
-            prop_id = prop_by_alias.setdefault(key, prop_id)
             held = state["characters"][char_name]["items"]
-            model = prop_model(prop_id) if item else None
-            if model is None:
-                # can't be placed: the key is emptied, not left with an older prop
-                if held.pop(key, None) is not None:
-                    attach_event({"type": "char_item", "character": char_name, "key": key, "id": None})
-                continue
+            # the instance moves to her: off the stage, off another member's bone
             if state["props"].pop(key, None) is not None:
                 attach_event({"type": "prop_hide", "alias": key})
             if item_holder.get(key) != char_name:
                 take_item(key)
             hidden_held.pop(key, None)
-            held[key] = {"id": prop_id, "key": key, **model, **item}
             item_holder[key] = char_name
+            model = prop_model(prop_id) if item else None
+            if model is None:
+                # can't be drawn (not in the store, or an unknown socket): the key is emptied, not left with an older prop
+                if held.pop(key, None) is not None:
+                    attach_event({"type": "char_item", "character": char_name, "key": key, "id": None})
+                continue
+            held[key] = {"id": prop_id, "key": key, **model, **item}
             attach_event({"type": "char_item", "character": char_name, "key": key, "id": prop_id})
             continue
 
