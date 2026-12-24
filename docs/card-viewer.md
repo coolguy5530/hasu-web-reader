@@ -89,26 +89,35 @@ displayed under each playable voice line on the card page (credited and linked b
   voices under `クロスボイス`; `whisper-large-v3-mlx` was run over the short `gacha_0001` and `spappeal_0101` clips solely
   to locate the exact split boundary inside the human-written text (keeping 100% of the human transcription), and to
   transcribe the 2 unused duet cues on `1021506` (`spappeal_0101` / `spduet_0101`).
-- **English voice translations** (added 2026-12-22): 4,216/4,216 cues (`data_cache/card_voices_en.json`,
-  `scripts/import_card_voices_en.py`), stored in `voiceEn` with `voiceEnHuman` marking human-translated cues:
-  - **LLLL Voices** (`ginkle.top` — Afi, Penggu, Alex, Riimuda, Toad, Luna): 907 human fan-translated cues across 187 cards
-    (Acquisition Voice split cleanly across `gacha_0001`/`gacha_0002`, Idolization 1 & 2, and Cross Voice), labeled
-    per line as `LLLL Voices` and linked directly to `ginkle.top/card/<series>/` inside expanded rows (ginkle.top does
-    not publish per-card or per-line translator names, only the team list on `/about`).
-  - **AI fills**: 3,309 remaining cues (the other 351 cards and short live/skill lines), translated in the terminology
-    and character-voice style of the Idol Story / Riimuda fan translations and labeled per line as `AI` / `AI translation`.
-- **Forced-aligned voice subtitles** (added 2026-12-22): phrase-level timestamps for all 4,216 voiced cues across all
-  538 cards (`data_cache/card_voice_subs.json`, `scripts/align_card_voices.py`), aligned directly on the clean dry card
-  voice audio with the Fes×LIVE karaoke forced aligner (`NextFire/mms-300m-ForcedAligner-karaoke-ja-Latn`, no Demucs
-  needed) and stored compactly in `voiceSubs`. Multi-speaker cards (`1011501`, `1020501`, etc.) preserve per-turn
-  speaker character IDs for member-coloured subtitles. Rendered with `LiveSubtitles`-style member-tinted dark boxes
-  (`src/gacha/CardVoiceSubtitles.tsx`) both over the hero stage (for the get movie and any manually played voice) and
-  inline inside the active voice row (with active-phrase highlight and progress bar; full transcripts start collapsed per
-  row with an expand/collapse chevron and an Expand all / Collapse all section toggle so long monologues don't bloat
-  the page). All card voices share `gachaSound`'s
-  Web Audio `voiceBus` with smooth fade-out/fade-in cross-fades; playing a manual voice during an active get movie
-  cancels pending get-voice timers, seamlessly cross-fades audio and subtitles to the manual line, keeps the get movie's
-  BGM ducked underneath, and fades the BGM out when the manual line ends.
+- **English voice translations** (beta only until LLLL Voices' owner agrees, 2026-12-23): 4,216/4,216 cues
+  (`data_cache/card_voices_en.json`, `scripts/import_card_voices_en.py`, `voiceEn` / `voiceEnHuman`): 907 human
+  translations across 187 cards from **LLLL Voices** (`ginkle.top`; Afi, Penggu, Alex, Riimuda, Toad, Luna; no
+  per-card or per-line translator names published), the other 3,309 by AI, each line labelled with its source. None of
+  it is on `main`, not even inside the subtitle data.
+- **Subtitles** (main since 2026-12-23): each line's phrases timed by forced-aligning the transcript to the card's own
+  voice file with the Fes×LIVE karaoke's aligner (`NextFire/mms-300m-ForcedAligner-karaoke-ja-Latn`, no Demucs: the
+  voices are dry). `scripts/align_card_voices.py --ja-only` writes `data_cache/card_voice_subs_ja.json` (19,464
+  phrases, at most 53 characters; 14 min on this Mac's GPU (MPS) for 24.7 h of audio), which `card_details.py` stores as
+  `voiceSubs` (about 0.5 KB gzipped a card). Beta pairs the phrases with the English instead
+  (`data_cache/card_voice_subs.json`), which merges Japanese phrases to fit the English sentences (3,433 of 15,588
+  boxes hold two or more, up to 123 characters): that's why `main` has its own alignment. Lines with several speakers
+  carry each phrase's speaker for its colour.
+- **Where they show** (`src/gacha/CardVoiceSubtitles.tsx`): LiveSubtitles' box (the speaker's colour on black) over
+  the card page's picture, with a 字幕 / Subtitles toggle in its corner, and over the popup's get movie. Every card voice
+  plays on `gachaSound`'s one voice channel (`playCardVoice`, `src/gacha/sound.ts`), timed off its audio clock: the get
+  movie's `gacha_0002` 5 s into the intro, the training movie's line (below), and a line tapped in Voices, which fades
+  out a movie's line (cancelling its timer) and takes over the subtitles; the get movie's BGM stays under it and fades
+  out when it ends. A tap on the page's 獲得演出 / 特訓演出 plays sound even with the gacha's sound off (its mute button
+  isn't on the card page); the popup, which is in the gacha, keeps to it.
+  Those taps also set `navigator.audioSession.type` to `playback`: Web Audio on an iPhone otherwise follows the ringer
+  switch, which the old `<audio>` element of Voices didn't. A card voice's file is let go once it has played (a 70 s
+  line is about 13 MB decoded); the pull's own preloaded voices stay.
+- **The training movie's line** (#489, `TrainingMovieAnimationSceneController.StartTrainingVideo`, 5.1.0 RVA
+  0x4220524): 特訓1回目 (`EvolveTimes` 1) plays `_in`, then `_loop`, with `training_0001` 4 s in (a 1 s wait and the
+  cover's 3 s fade); the voice message (`EvolveTimes` 2) plays `_loop` alone with `message_0001` 1 s in. Cards with
+  both get a 特訓1回目 / ボイスメッセージ switch on the picture; a card with only `message_0001` plays it as the first.
+- Beta only besides the English: the playing line's subtitles inside its Voices row with the phrase highlighted,
+  transcripts collapsed by default, and full screen for the movies (#412).
 
 ## The page
 
@@ -117,11 +126,9 @@ displayed under each playable voice line on the card page (credited and linked b
 - Header: back to the list, the name, its place in the list, prev / next (arrow keys; a horizontal swipe on the art).
 - The art (landscape, full width on a phone) with 特訓前 / 特訓後 (not on the 64 series whose art training doesn't change: every
   LR, DR and BR and 12 URs, whose two arts and home movies are the same picture in two copies, 2026-12-20; their stats
-  still go through the stages), a captions toggle, and full-screen views for both the art (pinch to zoom; 回転 or R turns it a
-  quarter clockwise, animated, rotation and fit as one transform so it always fits; a BR opens upright) and the movies
-  (ホーム, 獲得演出, 特訓演出 — promotes the stage container in-place to full viewport / Fullscreen API so playback, BGM,
-  voice audio, and synced subtitles continue seamlessly without restarting, with replay and auto-hiding controls; #412),
-  and a row of thumbnails: イラスト, ホーム (before / after), 獲得演出, 特訓演出 (movies play portrait over the art blurred; get and training
+  still go through the stages), the subtitles toggle (above), a full-screen view of the art (pinch to zoom; 回転 or R
+  turns it a quarter clockwise, animated, rotation and fit as one transform so it always fits; a BR opens upright; the
+  movies' full screen is beta's, #412), and a row of thumbnails: イラスト, ホーム (before / after), 獲得演出, 特訓演出 (movies play portrait over the art blurred; get and training
   movies play the intro, then loop). A switch keeps the view on screen until the next has a frame, with the loading pill
   in the picture's top-right corner while it waits (2026-12-20; `src/gacha/cardMedia.tsx`, shared with the popup).
 - Rarity, name, member(s) with the game's symbols (`icon_charasymbol`; Sachi has none, so her badge), style and mood
