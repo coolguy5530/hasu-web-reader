@@ -286,8 +286,9 @@ the formats are in `scripts/mrs_export.py`'s docstring. In short:
     archive videos (iris pixels per frame, frame strips): in wm-20231102's AFTER close-ups all 15 eye closures (Rurino
     12, Kaho 3) come 0.06–0.13 s after one of her switches, where chance would put one in that window about 3% of the
     time (her switches come every 3 s or so); in fes-20231129's MC close-up all 6 of Kozue's visible switches have a
-    closure 0.13–0.17 s before them, so that live's expression packets sit about 0.25 s late on its video (Kaho's
-    388.37 s closure is one: her switch to slot 1 at 388.60 s, a blink over her smile, so it looks like `^^`; #468).
+    closure 0.13–0.17 s before them: that live's expression packets sit late on its video (below, "The 2023 expression
+    packets sit late on the video"; Kaho's 388.37 s closure is one: her switch to slot 1 at 388.60 s, a blink over her
+    smile, so it looks like `^^`).
     `mrs_export.py --faces-only` rewrites a live's expressions.json on its index's stored clock without the full
     export's `--sync` / `--avatars` (it matches the full export: fes-20240229's file is #466's re-upload row for row,
     but for the state at 0, which it writes as #467 does). Both keep a switch and a slider step that share a record
@@ -295,6 +296,29 @@ the formats are in `scripts/mrs_export.py`'s docstring. In short:
     `expressions.json` were re-exported with it and uploaded on 2026-12-23 (the user's OK): each is the bucket's old file plus
     its switch rows, 581–4298 of the 590–4323 (those from more than 1 s before the video only set the state at 0, written
     as #467 writes it, so the files differ there too).
+  - **The 2023 expression packets sit late on the video** (#468, measured 2026-12-24 with `scripts/live_blink_sync.py`).
+    The members' eyes shut before their switches in the archive videos, by a different amount per live, while their
+    lips (also CommandPackets on the same record clock) measure in sync ("Audio sync", below): the operators' expression
+    packets reached the recorder late. `mrs_export.py` moves the 2023 expression packets (slider and switch) earlier by
+    `EXPR_DELAY` (recorded in index.json `clock.exprDelay` by a full export); the lips and the body keep their clocks.
+    Lateness on the video (the game shuts the eyes 0.1 s after a switch, so late = 0.1 s − the closure's delay):
+
+    | Live | Packets late | How measured |
+    | --- | --- | --- |
+    | fes-20231030 | 0.235 s at 300 s, rising to 0.419 s at 3900 s (pairs) | whole live, 600 s windows (Sayaka's opening close-up: 50 of 54 at 0.233) |
+    | fes-20231030-2 | 0.22 s | Kozue's close-ups at 75–115 and 870–895 s: 0.217 both |
+    | fes-20231129 | 0.31 s at 420 s, 0.233 s at 2650 s, 0.30 s at 3530 s (pairs) | close-ups: four members 0.30–0.333 at 386–475 s, Kozue 0.233 (6 of 7) at 2636–2662 s, Kozue and Rurino 0.30 at 3509–3564 s |
+    | fes-20231228 | 0.406 s at 300 s, 0.444 s at 900 s, 0.467 s at 1170 s (pairs) | windows, then Kaho's close-up at 1162–1181 s (7 of 7) |
+    | fes-20240131 | 0.375 s at 300 s, rising to 0.436 s (pairs) | whole live, every window trusted |
+    | wm-20231102 | on time (0.01 windows, 0.03–0.07 close-ups) | not shifted |
+    | wm-20231116 | unmeasured: too few clean closures (group shots; red decorations against Tsuzuri's eyes) | not shifted |
+    | wm-20231130 | 0.23 s | the AFTER close-ups: Kaho 0.233, Sayaka 0.20, Rurino 0.233, Kozue 0.267 |
+    | wm-20231231 | 0.234 s at 300 s, 0.183 s at 900 s (pairs) | windows |
+
+    Re-exported with the delays, the windows measure 0.00 ± 0.04 s but for a few where the most common delay is a cluster
+    of false closures (under a third agreeing, Fes×LIVE songs). fes-20231228 and fes-20240131 are the two lives whose
+    bodies run 0.30 s late too (`--body-delay`, "The 2023 SyncMotionData body"). The 2023 With×MEETS lips sit 0.07–0.09 s
+    behind their audio (`live_lip_sync.py`, 2026-12-24), about the 0.08 s past which a live is re-synced; not changed.
 - **103期2月度 packs muscles as (value + 1) × 10000** instead of value × 1000 (every other MRS
   recording, even 3月度, uses ALST's packing). `mrs_export.py` spots it by the raw median (≈10000 at
   rest instead of ≈0) and re-packs; decoded the plain way the members fold over with their legs up.

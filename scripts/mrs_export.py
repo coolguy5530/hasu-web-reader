@@ -76,6 +76,25 @@ RPC, COMMAND, SPAWN, DESTROY = 11, 12, 13, 14
 # --body-delay measured per live (scripts/live_beat_sync.py against the archive video's music, docs/live-viewer.md "The
 # 2023 SyncMotionData body"), by output folder name: the default when neither the flag nor the folder's index.json says
 BODY_DELAY = {"fes-20231228": 0.30, "fes-20240131": 0.30}
+# How late the 2023 recordings' expression CommandPackets (the slider's and the switch) sit on their archive video, by
+# output folder: seconds, or [video s, seconds] pairs (linear between, held outside), moved that much earlier. Measured
+# with scripts/live_blink_sync.py from the members' eye closures after their switches (the game shuts the eyes 0.1 s after
+# a switch; #468, docs/live-viewer.md "The 2023 expression packets sit late on the video"); the lips and the body keep
+# their own clocks. index.json clock.exprDelay, where a full export recorded it, wins.
+EXPR_DELAY: dict = {
+    # whole-live windows (600 s, the most common delay where at least 6 closures and a quarter of them agree): rising
+    "fes-20231030": [[300, 0.235], [900, 0.234], [1500, 0.272], [2700, 0.363], [3300, 0.36], [3900, 0.419]],
+    "fes-20231030-2": 0.22,  # Kozue's close-ups at 75-115 and 870-895 s: 0.217 both
+    # close-ups: Kaho, Sayaka, Rurino, Kozue 0.30-0.333 at 386-475 s, Kozue 0.233 at 2636-2662 s, Kozue and Rurino 0.30
+    # at 3509-3564 s
+    "fes-20231129": [[420, 0.31], [2650, 0.233], [3530, 0.30]],
+    "fes-20231228": [[300, 0.406], [900, 0.444], [1170, 0.467]],  # windows; Kaho's close-up at 1162-1181 s (7 of 7)
+    "fes-20240131": [[300, 0.375], [900, 0.401], [1500, 0.404], [2100, 0.413], [2700, 0.436], [3300, 0.432]],
+    "wm-20231130": 0.23,  # the AFTER close-ups (1400-1700 s): Kaho 0.233, Sayaka 0.20, Rurino 0.233, Kozue 0.267
+    "wm-20231231": [[300, 0.234], [900, 0.183]],  # windows
+    # wm-20231102 is on time: 0.01 in its windows, 0.03-0.07 in its AFTER close-ups
+    # wm-20231116: unmeasured (too few clean closures: crowded group shots, red birthday decorations against Tsuzuri's eyes)
+}
 RECORD_TYPES = {10, RPC, COMMAND, SPAWN, DESTROY, 18}
 MOTION_BYTES = 542
 SMD_SIZES = (668, 672)  # 2023 recordings' SyncMotionData, 672 with a Jaw word (mrs_smd.SMD_SIZES)
@@ -593,11 +612,32 @@ def merge_pre_video(expr: dict, pre_expr: dict) -> None:
             events[0.0] = (e[0], e[1], 1.0, False) if e[3] else e
 
 
+def expr_delay_of(out_dir: Path):
+    """The 2023 expression packets' delay for a live folder: its index.json clock.exprDelay, else EXPR_DELAY's."""
+    ix = out_dir / "index.json"
+    stored = json.loads(ix.read_text()).get("clock", {}).get("exprDelay") if ix.exists() else None
+    return stored if stored is not None else EXPR_DELAY.get(out_dir.name, 0.0)
+
+
+def expr_delay_at(spec, t: float) -> float:
+    """EXPR_DELAY's seconds at video time t (a number, or pairs: linear between, held outside)."""
+    if not isinstance(spec, list):
+        return float(spec or 0.0)
+    pts = sorted(spec)
+    if t <= pts[0][0]:
+        return pts[0][1]
+    for (t0, d0), (t1, d1) in zip(pts, pts[1:]):
+        if t <= t1:
+            return d0 + (d1 - d0) * (t - t0) / (t1 - t0)
+    return pts[-1][1]
+
+
 def faces_only(mrs_dir: Path, out_dir: Path) -> None:
     """--faces-only: expressions.json from the recording, on the clock the index stores, as the full export writes it
     (ReceiveExpression RPCs, the 2023 expression and switch CommandPackets); the lip chunks and everything else stay."""
     index = json.loads((out_dir / "index.json").read_text())
     clock = Clock(index["clock"]["sendMinusTimelineMs"], [tuple(p) for p in index["clock"]["sync"]])
+    delay = expr_delay_of(out_dir)
     objects: dict[int, tuple[str, int | None]] = {}
     expr: dict = {}
     pre_expr: dict = {}
@@ -626,7 +666,8 @@ def faces_only(mrs_dir: Path, out_dir: Path) -> None:
                     continue
                 prefab, cid = objects.get(ex[0], ("", None))
                 if cid and prefab == "ExpressionCommunicator":
-                    add_expression(expr, pre_expr, cid, clock.at(t_ms, None), ex[1])
+                    t = clock.at(t_ms, None)
+                    add_expression(expr, pre_expr, cid, round(t - expr_delay_at(delay, t), 4), ex[1])
             elif pt == RPC and len(body) >= 13 and b"ReceiveExpression" in body[13:40]:
                 uid, name, vals, sent = rpc(body)
                 cid = objects.get(uid, ("", None))[1]
@@ -804,6 +845,7 @@ def main() -> None:
         a.body_delay = (json.loads(prev_ix.read_text()).get("clock", {}).get("bodyDelay") if prev_ix.exists() else None)
         if a.body_delay is None:
             a.body_delay = BODY_DELAY.get(a.out_dir.name, 0.0)
+    expr_delay = expr_delay_of(a.out_dir)  # the 2023 expression packets' (EXPR_DELAY)
     segments = sorted(a.mrs_dir.glob("segment_*.ias"))
     if not segments:
         sys.exit(f"no segment_*.ias in {a.mrs_dir}")
@@ -957,7 +999,8 @@ def main() -> None:
                     # blinks on the switches; the 2023 client that read them isn't in any dump)
                     prefab, cid = objects.get(ex[0], ("", None))
                     if cid and prefab == "ExpressionCommunicator":
-                        add_expression(faces["expr"], pre_expr, cid, clock.at(t_ms, None), ex[1])
+                        t = clock.at(t_ms, None)
+                        add_expression(faces["expr"], pre_expr, cid, round(t - expr_delay_at(expr_delay, t), 4), ex[1])
                     continue
                 j = tail.find(b"\xc0\x02\x00\x00\x00\x86")
                 if j >= 0 and len(body) == 102:
@@ -1116,7 +1159,8 @@ def main() -> None:
         "video": a.video,
         "liveStart": a.live_start,
         "clock": {"sendMinusTimelineMs": send_offset, "sync": [list(p) for p in sync],
-                  **({"bodyDelay": a.body_delay} if converters and a.body_delay else {})},
+                  **({"bodyDelay": a.body_delay} if converters and a.body_delay else {}),
+                  **({"exprDelay": expr_delay} if converters and expr_delay else {})},
         "duration": last_t,
         "chunkSeconds": a.chunk_seconds,
         "fps": fps,
