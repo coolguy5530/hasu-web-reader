@@ -845,9 +845,31 @@ from the effect timeline bundle (`live_pv/timeline/<mv>/effect`), whose prefabs 
   gets `SetColor(COLOR_ID, color × intensity)` (alpha too) and `SetVector(Y_AXIS_ID, transform.up)`; with
   autoDisableRenderer the renderer is on only while alpha × intensity > 0.01 (rodata `0x1FAEA00`), set after the
   animation. The player applies the colour before the clip's own `_Color` (a renderer property block, which wins) and
-  the switch after. Not read yet (2026-12-23 survey of the effect prefabs): LookAtAxis 103, ParticleShaderSettings
-  110, BrightnessMaterial 24, EffectDrawCameraSelectController 25 (17 bindings), and clips' SekaiCharacterEye (107)
-  and CameraAdjustment (5) bindings.
+  the switch after. Also read since 2026-12-23 (the survey's counts included the stage bundles the effects depend on; the effect
+  prefabs' own are smaller):
+  - **LookAtAxis** (0662's 24 candle flames, 0509, 0571, 0621): turned to the camera about its axis each frame, the
+    stage's rule (`controllers.ts`'s `aimLookAt`, now shared). The game's `UpdateCamera` (`0x562B0C4`, at each
+    camera's render) aims at the rendering camera unless `RenderConfig.lookAtTargetCamera` is set, then only at that
+    one; who sets it wasn't traced, and both the stage and the effects aim at the MV camera.
+  - **EffectDrawCameraSelectController** (0662, 0680, 0681, 0705, 0728): which camera draws it,
+    `ObjectDisplayCameraLayerUtility.SetLayer` (`0x56A9A58`): 0 `LayerID.MainCamera`, 1 `SubCamera`, 2 `LiveMV`
+    (both), children too. Its `Update` changes the layer only once `_displayCameraLayerKind` differs from its value at
+    `Start`, so until a clip changes it the instance keeps `LiveEffectBehaviour`'s `LiveMV`. `MvEffects.cameraPass`
+    hides it from the other camera's pass. 0662's clips switch effects to "MV camera only" and back: the sub camera's
+    screens lose them, the main picture doesn't change.
+  - **ParticleShaderSettings** (98 systems in 10 MVs): its `UpdateMode` (`0x564A834`) turns on custom data stream 1 =
+    1 (Additive) or 0 (AlphaBlend), which `Sekai/Particles/Additive+AlphaBlend` reads as `uv0.z` (alpha kept only
+    where ≤ .5, so Additive adds). Played, but every one sits on a system drawn with `Default/Transparent`,
+    `Brightness/Transparent`, `Brightness/Add` or `Specular/Transparent`, none of which reads the stream: no visible
+    change in any MV (2026-12-23).
+  - **BrightnessMaterial** (0001's 24 systems): its `Update` (`0x56BCF78`) puts `intensity` and `mainTexST` in the
+    renderer's property block as `_Intensity` and `_MainTex_ST` (the clip's own material channels go on top). Three
+    of 0001's have 0.1 where their material has 2.0: their bloom 20× dimmer at 111–119 s.
+  - Clip bindings to `SekaiCharacterEye` (107), `CameraAdjustment` (5) and `SekaiCharacterRimLight` (1) target classes
+    no effect prefab carries: Unity skips them, nothing to play.
+  - Stretched billboards' camera velocity (`m_CameraVelocityScale`, 6 systems in 0368, 2.0): Unity takes it from
+    `Camera.velocity`, the camera's movement between rendered frames, which a batchmode oracle doesn't advance; not
+    measured, so not played.
 - **Skinned meshes in effect prefabs** (2026-12-23): 104 in 9 MVs had been left out. All are boneless (Unity draws the
   mesh at its own node): exported as meshes, their blend shapes as glTF morph targets (each channel's last frame at
   Unity's full weight; positions only), the renderer's weights as `morphWeights`, the clips' `blendShape.<name>`

@@ -196,8 +196,6 @@ export function createStageControllers(
     return k;
   };
   look.sort((a, b) => depth(a.node) - depth(b.node));
-  const pos = new THREE.Vector3(), cam = new THREE.Vector3(), dir = new THREE.Vector3(), right = new THREE.Vector3(), up = new THREE.Vector3();
-  const basis = new THREE.Matrix4(), q = new THREE.Quaternion(), parent = new THREE.Quaternion(), euler = new THREE.Euler();
   const groupColor = [0, 0, 0, 0];
 
   return {
@@ -245,31 +243,43 @@ export function createStageControllers(
       return !!p && p.enabled && p.autoDisable && !(p.output[3] > AUTO_DISABLE_ALPHA);
     },
     aim(camera) {
-      camera.getWorldPosition(cam);
-      for (const { node, axis } of look) {
-        node.getWorldPosition(pos);
-        // in Unity space (x negated): the node's +z away from the camera, kept to the one axis
-        dir.set(-(pos.x - cam.x), pos.y - cam.y, pos.z - cam.z);
-        if (dir.lengthSq() < 1e-12) continue;
-        dir.normalize();
-        right.crossVectors(up.set(0, 1, 0), dir);
-        if (right.lengthSq() < 1e-12) right.set(1, 0, 0);
-        right.normalize();
-        up.crossVectors(dir, right).normalize();
-        q.setFromRotationMatrix(basis.makeBasis(right, up, dir));
-        if (node.parent) {
-          node.parent.getWorldQuaternion(parent);
-          parent.set(parent.x, -parent.y, -parent.z, parent.w);
-        } else parent.identity();
-        q.premultiply(parent.invert());
-        // Unity's ZXY Euler (its eulerAngles), three's "YXZ"
-        euler.setFromQuaternion(q, "YXZ");
-        const all = axis !== 0 && axis !== 1 && axis !== 2;
-        euler.set(all || axis === 0 ? euler.x : 0, all || axis === 1 ? euler.y : 0, all || axis === 2 ? euler.z : 0, "YXZ");
-        q.setFromEuler(euler);
-        node.quaternion.set(q.x, -q.y, -q.z, q.w);
-        node.updateMatrixWorld(true);
-      }
+      aimLookAt(look, camera);
     },
   };
+}
+
+const _cam = new THREE.Vector3(), _pos = new THREE.Vector3(), _dir = new THREE.Vector3(), _right = new THREE.Vector3(), _up = new THREE.Vector3();
+const _q = new THREE.Quaternion(), _parent = new THREE.Quaternion(), _basis = new THREE.Matrix4(), _euler = new THREE.Euler();
+
+/**
+ * LookAtAxis (7.2.0, UpdateCamera 0x562B0C4, at each camera's render): the node's rotation = LookRotation(node − camera)
+ * in its parent's space, its Unity Euler angles kept on `axis` only (0 x, 1 y, 2 z, else all). The stage's and the
+ * effects' (their matrices current).
+ */
+export function aimLookAt(look: readonly { node: THREE.Object3D; axis: number }[], camera: THREE.Camera) {
+  camera.getWorldPosition(_cam);
+  for (const { node, axis } of look) {
+    node.getWorldPosition(_pos);
+    // in Unity space (x negated): the node's +z away from the camera, kept to the one axis
+    _dir.set(-(_pos.x - _cam.x), _pos.y - _cam.y, _pos.z - _cam.z);
+    if (_dir.lengthSq() < 1e-12) continue;
+    _dir.normalize();
+    _right.crossVectors(_up.set(0, 1, 0), _dir);
+    if (_right.lengthSq() < 1e-12) _right.set(1, 0, 0);
+    _right.normalize();
+    _up.crossVectors(_dir, _right).normalize();
+    _q.setFromRotationMatrix(_basis.makeBasis(_right, _up, _dir));
+    if (node.parent) {
+      node.parent.getWorldQuaternion(_parent);
+      _parent.set(_parent.x, -_parent.y, -_parent.z, _parent.w);
+    } else _parent.identity();
+    _q.premultiply(_parent.invert());
+    // Unity's ZXY Euler (its eulerAngles), three's "YXZ"
+    _euler.setFromQuaternion(_q, "YXZ");
+    const all = axis !== 0 && axis !== 1 && axis !== 2;
+    _euler.set(all || axis === 0 ? _euler.x : 0, all || axis === 1 ? _euler.y : 0, all || axis === 2 ? _euler.z : 0, "YXZ");
+    _q.setFromEuler(_euler);
+    node.quaternion.set(_q.x, -_q.y, -_q.z, _q.w);
+    node.updateMatrixWorld(true);
+  }
 }

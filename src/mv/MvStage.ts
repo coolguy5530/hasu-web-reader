@@ -1019,9 +1019,11 @@ export class MvStage implements PreviewSource {
     }
     if (env && subPosed && env.wantsSubFeed) {
       env.cameraPass(true);
+      this.effects?.cameraPass(true);
       this.renderSubFeed(t);
     }
     env?.cameraPass(false);
+    this.effects?.cameraPass(false);
     // the planar floor reflection for this camera, before the frame that samples it (PlanarReflectionPass: before the opaques)
     if (env?.planarReflection) this.renderPlanar(env, this.camera, t);
     if (env && this.post && this.showPost) {
@@ -1031,6 +1033,7 @@ export class MvStage implements PreviewSource {
       this.post.render(this.renderer, this.scene, this.camera, t, glowing, env.decoration, env.heightFog, env.lensFlares);
     } else this.renderer.render(this.scene, this.camera);
     env?.cameraPass(null);
+    this.effects?.cameraPass(null);
     if (env?.wantsMainFeed) this.copyMainFeed(env);
   }
 

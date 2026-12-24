@@ -468,10 +468,9 @@ Other sessions have these. Check before starting something that overlaps.
   effect light and keywords, clip choice, post track types, int curves, CopyTransform and StageObjDrawCameraSelect,
   material channels, texture-only shaders, particle modes (world-space ones on a moving binding too), Unity's built-in
   meshes, monitors, sprites, ShaderProperty and skinned meshes in effect prefabs, effects on the sub camera's rig. Left:
-  - **Effect-prefab components not read yet** (2026-12-23): LookAtAxis (103), ParticleShaderSettings (110),
-    BrightnessMaterial (24), EffectDrawCameraSelectController (25, 17 clip bindings); clips' SekaiCharacterEye (107)
-    and CameraAdjustment (5) bindings (`docs/pjsk-mv.md`, "Components in effect prefabs").
-  - The stretched billboards' camera velocity scale, the `m_Loop` and `MeshEnable_*` clips, Point filtering.
+  - **Stretched billboards' camera velocity** (6 systems in 0368): Unity's `Camera.velocity` needs frames a batchmode
+    oracle doesn't run; measure it in a played scene, then play it.
+  - The `m_Loop` and `MeshEnable_*` clips, Point filtering.
     `scripts/check_mv_coverage.py` lists them and fails on a value nobody has checked; run it after each export.
 - **Insert copies against the official videos** (#392, 2026-12-22): the copies and override tracks of 26 MVs play
   (`docs/pjsk-mv.md`, "Insert copies"); 0091 and 0277 match their videos, the other 24 have no official upload yet

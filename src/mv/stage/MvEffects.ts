@@ -47,7 +47,7 @@ import { GLTFLoader, type GLTFParser } from "three/examples/jsm/loaders/GLTFLoad
 import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js";
 import { sampleSpan } from "../schedule";
 import { toonGlobals } from "../../engine/gameToonMaterial";
-import { AUTO_DISABLE_ALPHA } from "./controllers";
+import { AUTO_DISABLE_ALPHA, aimLookAt } from "./controllers";
 import { type AdoptedMonitor, brightnessScale, FOG_GLSL, fogKind, lightKind, stageLight, unityWrap } from "./MvEnvironment";
 
 // ---------------------------------------------------------------- data
@@ -111,6 +111,8 @@ interface RenderState {
 }
 
 interface RendererDef {
+  /** its ParticleShaderSettings' mode (0 Additive, 1 AlphaBlend), where it has one */
+  shaderMode?: number;
   enabled?: boolean;
   renderMode?: number;
   sortMode?: number;
@@ -153,6 +155,12 @@ interface NodeDef {
   rendererMaterials?: { rendererType?: number; materials?: string[]; materialSlots?: { index: number; material: string; renderQueue?: number; renderState?: RenderState }[]; sorting?: { m_SortingOrder?: number } }[];
   /** its LiveMonitor (export_pjsk_mv_effects.py): the picture by imageType, as the stage's monitors */
   monitor?: { imageType?: number; controls?: Record<string, unknown> };
+  /** its LookAtAxis: turned to the camera about one axis */
+  lookAt?: { axis?: number; enabled?: boolean };
+  /** its EffectDrawCameraSelectController's kind at Start (0 the MV camera only, 1 the sub camera only, 2 both) */
+  cameraSelect?: { kind?: number };
+  /** its BrightnessMaterial: its renderer's _Intensity and _MainTex_ST */
+  brightnessMaterial?: { intensity?: number; mainTexST?: number[] };
   /** a boneless SkinnedMeshRenderer's blend shape weights (0–1), its mesh's morph targets */
   morphWeights?: number[];
   /** its ShaderProperty: its renderer's materials' `_Color` = color × intensity; autoDisableRenderer */
@@ -226,6 +234,11 @@ export interface MvEffects {
    */
   monitors: AdoptedMonitor[];
   base: string;
+  /**
+   * The camera about to draw (true the sub camera, false the MV camera; null after): an effect its
+   * EffectDrawCameraSelectController keeps to the other camera is hidden for the pass.
+   */
+  cameraPass(sub: boolean | null): void;
   dispose(): void;
 }
 
@@ -1536,6 +1549,9 @@ void main() {
 #else
   if (sekaiBright > 0.5) c.rgb = vec3(0.0);
 #endif
+#ifdef ALPHA_ZERO
+  c.a = 0.0; // (Additive+AlphaBlend with its ParticleShaderSettings on Additive: the custom stream 1 zeroes the alpha)
+#endif
   gl_FragColor = c;
 }`;
 
@@ -1603,7 +1619,9 @@ function effectMaterial(def: MaterialDef, state: RenderState | undefined, kind: 
   if (colorMapped) defines.UBER_COLOR_MAP = "";
   if ((VERTEX_COLOR.test(shader) || isSmoke || colorMapped) && (kind !== "mesh" || vertexColors || colorMapped)) defines.PARTICLE_COLOR = "";
   // (Sekai/Particles/Additive+AlphaBlend (shader/particles) too: rgb × alpha under One / OneMinusSrcAlpha; its alpha kept
-  // where the particle's custom stream uv0.z is under .5, which ours, without custom streams, always is)
+  // where the particle's custom stream uv0.z is ≤ .5: 0 without a ParticleShaderSettings or with it on AlphaBlend, 1 on
+  // Additive (its UpdateMode, 0x564A834), which zeroes the alpha: the colour adds)
+  if (/Particles\/Additive\+AlphaBlend$/.test(shader) && rd?.shaderMode === 0) defines.ALPHA_ZERO = "";
   // (Unity's Sprites/Default too: texture × the renderer's colour, rgb × alpha, One / OneMinusSrcAlpha; supernova's sky card)
   if (/(Brightness\/Add|Uber-Brightness|Particles\/Additive\+AlphaBlend|^Sprites\/Default)$/.test(shader)) defines.PREMULTIPLY = "";
   if (/Soft-Transparent$/.test(shader) || (uber && keywords.includes("SOFT"))) defines.SOFT_FLOOR = "";
@@ -1767,6 +1785,10 @@ interface Instance {
   shaderProps: Map<string, { color: number[]; intensity: number; enabled: boolean }>;
   /** each node's own meshes with morph targets (a boneless SkinnedMeshRenderer's) */
   morphs: Map<string, THREE.Mesh[]>;
+  /** its LookAtAxis nodes, parents first */
+  looks: { node: THREE.Object3D; axis: number }[];
+  /** its camera-select nodes: the meshes under each and the kind this frame (2 both until the clip changes it) */
+  selects: { id: string; meshes: THREE.Mesh[]; kind: number }[];
   /** its monitors' controls (by node): the prefab's, and the object the stage reads, which their clips change */
   monitorControls: Map<string, { base: Record<string, unknown>; live: Record<string, unknown> }>;
   systems: SystemDraw[];
@@ -2028,7 +2050,15 @@ export async function loadMvEffects(base: string, signal?: AbortSignal): Promise
       const own = morphMeshes(node);
       if (own.length) morphs.set(id, own);
     }
-    return { object, authored, bind: new THREE.Matrix4(), song: 0, local: 0, scale: 1, restOf: new Map(rest.map((r) => [r.node, r])), nodes, rest, materials, systems, shaderProps, monitorControls, morphs };
+    const depth = (n: THREE.Object3D) => { let k = 0; for (let q = n.parent; q; q = q.parent) k++; return k; };
+    const looks = [...nodes].filter(([id]) => { const l = nodeDefs.get(id)?.lookAt; return l && l.enabled !== false; })
+      .map(([id, node]) => ({ node, axis: nodeDefs.get(id)!.lookAt!.axis ?? 0 })).sort((a, b) => depth(a.node) - depth(b.node));
+    const selects = [...nodes].filter(([id]) => nodeDefs.get(id)?.cameraSelect).sort((a, b) => depth(a[1]) - depth(b[1])).map(([id, node]) => {
+      const meshes: THREE.Mesh[] = [];
+      node.traverse((o) => (o as THREE.Mesh).isMesh && meshes.push(o as THREE.Mesh));
+      return { id, meshes, kind: 2 };
+    });
+    return { object, authored, bind: new THREE.Matrix4(), song: 0, local: 0, scale: 1, restOf: new Map(rest.map((r) => [r.node, r])), nodes, rest, materials, systems, shaderProps, monitorControls, morphs, looks, selects };
   };
 
   // clips of a prefab that never overlap share an instance
@@ -2134,6 +2164,26 @@ export async function loadMvEffects(base: string, signal?: AbortSignal): Promise
     for (const [id, own] of inst.morphs) {
       const w = nodeDefs.get(id)?.morphWeights ?? [];
       for (const m of own) m.morphTargetInfluences!.forEach((_, k) => (m.morphTargetInfluences![k] = w[k] ?? 0));
+    }
+    // EffectDrawCameraSelectController.Update (0x56A9A18): the layer follows _displayCameraLayerKind only once it has
+    // differed from its value at Start; until then the instance's own LiveMV layer (both cameras)
+    for (const sel of inst.selects) {
+      const start = nodeDefs.get(sel.id)!.cameraSelect!.kind ?? 2;
+      sel.kind = 2;
+      const ch = anim?.channels?.find((c) => c.node === sel.id && c.property === "component" && c.target?.field === "_displayCameraLayerKind");
+      const values = ch?.values as number[] | undefined;
+      if (!values?.length) continue;
+      const f = Math.min(values.length - 1, Math.max(0, Math.floor(time * fps + 1e-4)));
+      const first = (ch as Channel & { firstChange?: number }).firstChange ??= ((i) => (i < 0 ? Infinity : i))(values.findIndex((v) => Math.round(v) !== start));
+      if (f >= first) sel.kind = Math.round(values[f]);
+    }
+    // BrightnessMaterial.Update (0x56BCF78): its renderer's _Intensity and _MainTex_ST (a property block; the clip's own
+    // material channels go after)
+    for (const m of inst.materials) {
+      const bm = nodeDefs.get(m.node)?.brightnessMaterial;
+      if (!bm) continue;
+      m.state.floats._Intensity = bm.intensity ?? 1;
+      if (bm.mainTexST) m.state.st = [...bm.mainTexST];
     }
     for (const ch of anim?.channels ?? []) {
       if (ch.property === "morph" && ch.target?.index !== undefined) {
@@ -2737,10 +2787,22 @@ export async function loadMvEffects(base: string, signal?: AbortSignal): Promise
   };
 
   let disposed = false;
+  const hiddenForPass: THREE.Object3D[] = [];
   return {
     root,
     monitors,
     base,
+    cameraPass(sub) {
+      for (const o of hiddenForPass) o.visible = true;
+      hiddenForPass.length = 0;
+      if (sub === null) return;
+      for (const lane of lanes) {
+        for (const sel of lane.instance?.selects ?? []) {
+          if (sel.kind === 2 || (sel.kind === 1) === sub) continue;
+          for (const m of sel.meshes) if (m.visible) (m.visible = false), hiddenForPass.push(m);
+        }
+      }
+    },
     update(t, camera, resolveParent, past) {
       if (disposed) return;
       pastNow = past;
@@ -2777,6 +2839,8 @@ export async function loadMvEffects(base: string, signal?: AbortSignal): Promise
         inst.object.matrix.copy(rootInv).multiply(parent).multiply(inst.authored);
         inst.object.visible = true;
         inst.object.updateMatrixWorld(true);
+        // LookAtAxis, to the camera drawn with (RenderConfig.lookAtTargetCamera, as the stage's controllers do)
+        if (inst.looks.length) aimLookAt(inst.looks, camera);
         // systems: their space this frame, then their particles
         for (const sd of inst.systems) {
           let live = true;
