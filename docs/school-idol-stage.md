@@ -7,8 +7,8 @@ story mode, drops and levelling (every card is at max level).
 The code is on `beta-slice/idol-stage` (`docs/beta.md`), not `main`; this page is `main`'s.
 
 **Status (2026-12-23):** the engine plays ハートにQ on stage 1-01 with the captured starter deck, and matches the one recorded
-play to the last LOVE. The picture has its two dancers and the classroom (`stage.html`, a bare page for now); hearts, skill
-effects, cut-ins, cards and gauges are next (#492). Then Dream Believers (103112) with the game's `[103期]レンタルデッキ01`
+play to the last LOVE. The picture has its two dancers, the classroom and the hearts, with the song
+(`stage.html`: a play button, then the game's own auto play). Skill effects, cut-ins, cards and gauges are next (#492). Then Dream Believers (103112) with the game's `[103期]レンタルデッキ01`
 (12 more effects), then the beta's Stage tab.
 
 ## Rules for working on it
@@ -28,8 +28,8 @@ effects, cut-ins, cards and gauges are next (#492). Then Dream Believers (103112
 | Engine | `src/stage/engine/`, no DOM: `new Live(set, bonus, rng)`, `start()`, `tick(songTime)`, `use(i)`, `collect()`, `specialAppeal()` |
 | Tests | `node --experimental-strip-types --test src/stage/engine/engine.test.mjs` (in CI) |
 | A playable set's data | `public/data/idol-stage/<set>.json`, by `scripts/build_stage_data.py` |
-| Picture | `src/stage/view/`; `node src/stage/tools/shots.mjs <out> 450x800:0,30` takes pictures at song times |
-| Its assets | `idol-stage/` in the store (`spine/`, `bg/`, `heart/`), by `scripts/export_stage_{spine,background,hearts}.py`; dances in `public/data/idol-stage/dance/` |
+| Picture | `src/stage/view/`; `node src/stage/tools/shots.mjs <out> 450x800:0,30` takes pictures at song times, `play.mjs <seconds> [CPU slowdown]` presses play and measures |
+| Its assets | `idol-stage/` in the local store (`spine/`, `bg/`, `heart/`, `sound/`), not in the bucket yet, by `scripts/export_stage_{spine,background,hearts,sound}.py`; dances in `public/data/idol-stage/dance/` |
 | Charts | `musicscore_<id>.csv`, 236: when hearts, mood changes and sections come |
 | The recorded play | `src/stage/engine/fixtures/recorded-play.json`, from the MEGA captures (all six that hold a play have the same one) |
 | Live screen, result screen | `QuestLive.unity` and `QuestLiveResult.unity`: level5 and level6 of the client's `data.unity3d` |
@@ -94,6 +94,17 @@ rounded to a whole number) and gives each a playable of animation clips.
 - mesh particles turn on all three axes: basis × system scale × Euler(x, y, z) × size. Without it the light shafts are edge-on;
 - size limits are a fraction of the view's width at the particle's distance, not its height;
 - prewarm goes on until the longest-lived particle would have died.
+
+**Hearts.** `QuestLiveHeartObject` (0x433578C..0x4337448) moves them with DOTween; `src/stage/view/hearts.ts` does the same sums,
+`tween.ts` has the eases as the client's DOTween has them (default OutQuad; the swelling is InOutFlash, a second there and back).
+- Up to 50 stay on stage and 50 of a batch are drawn (`HeartShowLimitCount` 50 in a new save); the rest pass and fade, or are only
+  counted. Each instance keeps one place on the floor, which curves up and back towards the sides (0x4335810).
+- A beat's hearts rise unseen and then appear; a skill's fly in from beside the camera. With under 3 s left they blink every 0.2 s.
+- Collected ones jump to the middle of the score board, 50 of the screen's pixels up. We count those 50 at 1080 wide.
+- Their colours are the rank's: blue, green, orange, pink, purple.
+
+**Sound.** The song's timeline plays its cue from 0, so the song is the clock (`sound.ts`). `sound.json` has each sheet's AcbVolume (the
+song's 0.31), which the game's CRI runtime applies. Not looked at yet: whether the bank limits how many heart chimes sound at once.
 
 **Checked in Unity 2022.3** (2026-12-24, spine-unity 4.2 and the game's bundles, `.inspect-tmp/idol-stage/unity/`): at eight
 moments of ハートにQ both dancers have the same clip, time and draw order, places within 0.001 and all 96 bones within 0.005
