@@ -294,7 +294,10 @@ def dancer_tracks(m: dict, insert: bool) -> list[dict]:
         tracks.append({
             "position": int(g.group(1)), "variant": (g.group(3) or "").lower() or None,
             "kind": "motion" if kinds == {"motion"} else "face" if kinds == {"face"} else "mixed",
-            "clips": [{k: c[k] for k in ("clip", "start", "clipIn", "timeScale", "duration", "pre", "post")} for c in clips],
+            # (loop: AnimationPlayableAsset.m_Loop On, the clip wraps within its asset; no packaged AnimationClip sets
+            # m_LoopTime, so Off and the clip's own setting both hold: 2026-12-22)
+            "clips": [{k: c[k] for k in ("clip", "start", "clipIn", "timeScale", "duration", "pre", "post")}
+                      | ({"loop": True} if c.get("loop") == 1 else {}) for c in clips],
         })
     return tracks
 

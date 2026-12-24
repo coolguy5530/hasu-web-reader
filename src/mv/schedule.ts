@@ -13,11 +13,14 @@ export function activeClip(clips: TimelineClip[], t: number): TimelineClip | nul
 
 /**
  * The clip's own time at song time t: held at its first frame before it starts and at its last after it ends (the MVs'
- * clips all hold), i.e. within [clipIn, clipIn + duration · timeScale], not the whole asset; then within the asset.
+ * clips all hold), i.e. within [clipIn, clipIn + duration · timeScale], not the whole asset; then within the asset,
+ * held at its end, or wrapped for a clip set to loop (AnimationPlayableAsset.m_Loop On: the clip playable's loop time
+ * overridden; one insert clip in 0682 あなたしか見えないの, 2026-12-22).
  */
-export function clipTimeOf(c: TimelineClip, length: number, t: number): number {
+export function clipTimeOf(c: Pick<TimelineClip, "start" | "duration" | "timeScale" | "clipIn" | "loop">, length: number, t: number): number {
   const local = Math.min(Math.max(t - c.start, 0), c.duration);
-  return Math.min(Math.max(local * (c.timeScale || 1) + (c.clipIn || 0), 0), length);
+  const time = Math.max(local * (c.timeScale || 1) + (c.clipIn || 0), 0);
+  return c.loop && length > 0 ? time % length : Math.min(time, length);
 }
 
 /** The frames around clip time t: indices i, j and the weight of j. */

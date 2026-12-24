@@ -40,7 +40,7 @@ warnings.filterwarnings("ignore", module="UnityPy")
 
 import pygltflib as G  # noqa: E402
 import unity_assets as UA  # noqa: E402
-from export_pjsk_mv_stage import MvStageExporter, closure, load_env, r6, typetree_field_names  # noqa: E402
+from export_pjsk_mv_stage import MvStageExporter, closure, load_env, r6, texture_sampling, typetree_field_names  # noqa: E402
 from unity_gltf import FLOAT, USHORT, ref_key, try_deref  # noqa: E402
 
 FORMAT = "pjsk-3d-effects/1"
@@ -186,8 +186,7 @@ class EffectsExporter(MvStageExporter):
             for slot, env in m.m_SavedProperties.m_TexEnvs:
                 tr = try_deref(env.m_Texture)
                 if tr is not None and slot in d["textures"] and tr.type.name == "Texture2D":
-                    ts = tr.read_typetree().get("m_TextureSettings", {})
-                    d["textures"][slot]["sampler"] = {"m_WrapU": ts.get("m_WrapU", 0), "m_WrapV": ts.get("m_WrapV", 0)}
+                    d["textures"][slot].update(texture_sampling(tr.read_typetree(), every=True))
         return i
 
     def render_state(self, name: str) -> dict:
