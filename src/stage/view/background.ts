@@ -52,12 +52,15 @@ function prewarm(sim: SystemSim): void {
 export class Background {
   readonly object = new THREE.Group();
   private readonly canvas = new THREE.Group();
-  /** the particle draws write (-x, y, z), the live viewer's way round; a half turn makes that ours, (x, y, -z) */
-  private readonly turned = new THREE.Group();
   private readonly textures = new Map<string, THREE.Texture>();
   private playing: { sim: SystemSim; draw: SystemDraw }[] = [];
-  private camera: CameraBasis = { pos: [0, 0, 0], right: [1, 0, 0], up: [0, 1, 0], fwd: [0, 0, 1] };
-  private scale = 0;
+  /**
+   * The particle draws write Unity's (x, y, z) as (-x, y, z), the live viewer's way round, straight into the view (their
+   * shaders skip the mesh's own matrix). Ours is (x, y, -z), so the systems and their camera are handed over turned half
+   * way round the y axis.
+   */
+  private camera: CameraBasis = { pos: [0, 0, 0], right: [-1, 0, 0], up: [0, 1, 0], fwd: [0, 0, -1] };
+  private placedAt = "";
   private left = 0;
 
   private constructor(private readonly data: BackgroundJson, private readonly tex: (name: string) => THREE.Texture) {
@@ -68,8 +71,7 @@ export class Background {
     const mesh = new THREE.Mesh(plane, picture(tex(image.tex), image.color));
     mesh.position.set(image.pos[0], image.pos[1], 0);
     this.canvas.add(mesh);
-    this.turned.rotation.y = Math.PI;
-    this.object.add(this.canvas, this.turned);
+    this.object.add(this.canvas);
   }
 
   static async load(id: number): Promise<Background> {
@@ -92,7 +94,7 @@ export class Background {
     return bg;
   }
 
-  /** Put the canvas in front of the camera. A change of its scale starts the particles again. */
+  /** Put the canvas in front of the camera. A change of shape starts the particles again. */
   fit(camera: THREE.PerspectiveCamera): void {
     const tan = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
     const height = 2 * PLANE * tan;
@@ -101,21 +103,25 @@ export class Background {
     const z = -camera.position.z; // Unity's
     this.canvas.position.set(0, 0, camera.position.z - PLANE);
     this.canvas.scale.setScalar(scale);
-    this.camera = { ...this.camera, pos: [0, 0, z], tanHalfFov: tan, aspect: camera.aspect };
-    if (scale === this.scale) return;
-    this.scale = scale;
+    this.camera = { ...this.camera, pos: [0, 0, -z], tanHalfFov: tan, aspect: camera.aspect };
+    const at = `${scale} ${z}`;
+    if (at === this.placedAt) return;
+    this.placedAt = at;
     this.stop();
     this.playing = this.data.systems.map((s, i) => {
       if (s.sim !== 0) throw new Error(`${s.path}: only Local simulation space is handled`);
+      if (s.velocity?.world || s.force?.world) throw new Error(`${s.path}: world-space velocity or force isn't handled`);
       const [x, y, dz] = s.pos;
+      const [qx, qy, qz, qw] = s.rot;
       const placed: SystemJson = {
         ...s,
-        pos: [x * scale, y * scale, dz * scale + z + PLANE],
+        pos: [-x * scale, y * scale, -(dz * scale + z + PLANE)],
+        rot: [qz, qw, -qx, -qy], // a half turn about y, then its own
         scale: s.scaling === 0 ? [s.scale[0] * scale, s.scale[1] * scale, s.scale[2] * scale] : s.scale,
       };
       const draw = new SystemDraw(placed, this.data.meshes, this.tex, 0);
       draw.mesh.renderOrder = 1 + i;
-      this.turned.add(draw.mesh);
+      this.object.add(draw.mesh);
       const sim = new SystemSim(placed, hash(s.path));
       prewarm(sim);
       return { sim, draw };
@@ -133,7 +139,7 @@ export class Background {
 
   private stop(): void {
     for (const p of this.playing) {
-      this.turned.remove(p.draw.mesh);
+      this.object.remove(p.draw.mesh);
       p.draw.dispose();
     }
     this.playing = [];
