@@ -33,7 +33,11 @@ export interface SystemJson {
   pos: V3; rot: [number, number, number, number]; scale: V3;
   duration: number; looping: boolean; prewarm: boolean; delay: MinMax; sim: number; scaling: number;
   life: MinMax; speed: MinMax; size: MinMax; size3D: boolean; sizeY: MinMax; sizeZ: MinMax;
-  rotation: MinMax; rotation3D: boolean; flip: number; color: MinMaxColor; gravity: MinMax; max: number;
+  rotation: MinMax; rotation3D: boolean;
+  /** 3D start rotation's other two angles, for mesh particles (School Idol Stage's light shafts; radians, Unity's Euler
+   * order). The live exports leave them out. */
+  rotationX?: MinMax; rotationY?: MinMax;
+  flip: number; color: MinMaxColor; gravity: MinMax; max: number;
   emission: { on: boolean; rate: MinMax; bursts: [number, MinMax, number, number, number][] };
   shape: {
     type: number; angle: number; radius: number; thickness: number; arc: number; length: number;
@@ -59,7 +63,7 @@ export interface SystemJson {
   sizeOverLife?: { x: MinMax; y: MinMax; z: MinMax; sep: boolean };
   rotationOverLife?: { x: MinMax; y: MinMax; z: MinMax; sep: boolean };
   uv?: { tilesX: number; tilesY: number; anim: number; rowMode: number; row: number; frame: MinMax; start: MinMax; cycles: number };
-  renderer: { mode: number; align: number; lenScale: number; velScale: number; maxSize?: number; mesh: string | null };
+  renderer: { mode: number; align: number; lenScale: number; velScale: number; maxSize?: number; minSize?: number; mesh: string | null };
   material: {
     name: string; tex: string; emissionTex: string | null; st: number[]; base: number[]; emission: number[] | null;
     src: number; dst: number; cutoff: number | null; cull: number;
@@ -240,6 +244,8 @@ export interface Particle {
   /** -1 for the share of particles Flip Rotation turns the other way */
   spin: number;
   size0: V3; color0: number[]; force: V3;
+  /** 3D start rotation about x and y, where the system has one */
+  rotXY?: [number, number];
   /** this particle's randoms for the over-lifetime curves */
   r: Float32Array; row: number;
 }
@@ -540,6 +546,7 @@ export class SystemSim {
       pos: lp, vel, anim: [0, 0, 0], total: [0, 0, 0],
       age: 0, life: mm(this.cur.life, t, R()), rot, angVel: ro && constant(ro.z) ? mm(ro.z, 0, r[9]) * spin : 0, spin,
       size0: [size, sizeY, sizeZ], color0: color, force, r,
+      ...(s.rotationX !== undefined && s.rotationY !== undefined ? { rotXY: [mm(s.rotationX, t, R()), mm(s.rotationY, t, R())] as [number, number] } : {}),
       row: s.uv && s.uv.anim === 1 ? (s.uv.rowMode === 1 ? Math.floor(R() * s.uv.tilesY) : s.uv.row) : 0,
     };
     p.total = [...p.vel];
@@ -678,18 +685,24 @@ export class SystemSim {
 }
 
 /** A camera in Unity world space: position, its right / up / forward axes, and tan(vertical fov / 2). */
-export interface CameraBasis { pos: V3; right: V3; up: V3; fwd: V3; tanHalfFov?: number }
+export interface CameraBasis { pos: V3; right: V3; up: V3; fwd: V3; tanHalfFov?: number;
+  /** width / height; with it a particle's size limits go by the view's width (capSize) */
+  aspect?: number }
 
 /**
  * The renderer's Max Particle Size: a particle at most this fraction of the view's height at its distance. The
  * exact rule isn't pinned down (BakeMesh in batchmode has no real screen); most widths Unity clamped came out at
  * 1.0-1.1 × maxSize × the view height at the particle's distance. Stretched particles keep their length.
+ * With a camera that gives its aspect, the limits are Unity's as measured 2026-12-24: the fraction of the view's *width*
+ * at the particle's distance (Min Particle Size 0.02 drew 0.1809 = 0.02 × 12.79 / √2 at 450 × 800, 0.1255 = 0.02 × 8.885 / √2
+ * at 1000 × 800; School Idol Stage's dust). The live viewer still passes none (docs/followups.md).
  */
 function capSize(sim: SystemSim, c: V3, cam: CameraBasis, size: number): number {
-  const max = sim.sys.renderer.maxSize;
-  if (max === undefined || max >= 1 || !cam.tanHalfFov) return size;
+  const { maxSize: max = 1, minSize: min = 0 } = sim.sys.renderer;
+  if ((max >= 1 && min <= 0) || !cam.tanHalfFov) return size;
   const d = Math.hypot(c[0] - cam.pos[0], c[1] - cam.pos[1], c[2] - cam.pos[2]);
-  return Math.min(size, max * 2 * d * cam.tanHalfFov);
+  const view = 2 * d * cam.tanHalfFov * (cam.aspect ?? 1);
+  return Math.max(max >= 1 ? size : Math.min(size, max * view), min * view);
 }
 
 const add = (a: V3, b: V3, k = 1): V3 => [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k];
@@ -770,6 +783,17 @@ export function particleMesh(sim: SystemSim, p: Particle, cam: CameraBasis, out:
     bx = cam.right; by = cam.up; bz = cam.fwd;
   } else {
     bx = [1, 0, 0]; by = [0, 1, 0]; bz = [0, 0, 1];
+  }
+  if (p.rotXY) {
+    // 3D start rotation: the basis × the system's scale × Euler(x, y, z) × the size (BakeMesh of a stand-in mesh, 2026-12-24)
+    const E = eulerMatrix([(p.rotXY[0] * 180) / Math.PI, (p.rotXY[1] * 180) / Math.PI, (p.rot * 180) / Math.PI]);
+    const s: V3 = r.align === 2 ? sim.sys.scale : [k, k, k];
+    const axis = (i: number, size: number): V3 =>
+      scaleV(add(add(scaleV(bx, E[i] * s[0]), by, E[i + 3] * s[1]), bz, E[i + 6] * s[2]), size);
+    out.x = axis(0, sx);
+    out.y = axis(1, sy);
+    out.z = axis(2, sz);
+    return;
   }
   const cs = Math.cos(p.rot), sn = Math.sin(p.rot);
   out.x = scaleV(add(scaleV(bx, cs), by, sn), sx * k);
