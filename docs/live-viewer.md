@@ -233,8 +233,10 @@ the formats are in `scripts/mrs_export.py`'s docstring. In short:
   - 12月度 after the costume change (`3d_costume_3013102206`): 672-byte packets with a Jaw word (the
     packed list is HumanBodyBones order over the Avatar's bones; the final Avatar has no jaw). The
     exporter took only 668-byte packets, so she had no motion after the change; word 18 is now dropped.
-  Their lip-sync and expressions are CommandPackets (object[6] / object[4], first value the
-  communicator's object id << 16 as a u32); the expression one is `ReceiveExpression` without IsSwitchControl.
+  Their lip-sync and expressions are CommandPackets (object[6] / object[4] / object[3], first value the
+  communicator's object id << 16 as a u32). An expression comes two ways: the operator's slider, object[4] {NextId,
+  LastId, Weight 0–100}, a ramp of packets over about 0.2 s, and the button, object[3] {NextId, LastId}, the switch
+  packet (below, "The 2023 format's switch packet").
 - **Expression ids are `expressionData` slot indices** (`ExpressionSettings.GetExpressionKey` indexes
   the array), and some slots in use until mid-2024 are disabled (`空欄`) in the 5.1.0 costumes, with a
   placeholder key: Tsuzuri 3 (20–30 min per live, 2023-11 to 2024-07; `wink-r`, blink off), Kaho 6
@@ -255,18 +257,44 @@ the formats are in `scripts/mrs_export.py`'s docstring. In short:
   1 − curve(w)). AutoBlink has no timer: **a live costume blinks only on a switch packet**, and the operators blink a
   member by sending the expression she already has again. In fes-20260330, 2528 of the 6766 switch packets repeat the
   previous packet; their gaps are irregular (5th / 50th / 95th percentile 1.5 / 3.9 / 9.8 s). `alst_export.py`'s
-  `write_faces` dropped them as duplicates until 2026-12-22, so the exports in the bucket miss those blinks until they
-  are re-exported (#457). Checked against the archive video: in that live's long MC (1880–2800 s), 57 of 73
+  `write_faces` dropped them as duplicates until 2026-12-22. On 2026-12-23 (#457) the 143 recordings whose exports carry
+  the flag (every Fes×LIVE from fes-20240229 on and the With×MEETS with members: 15 + 128, 76 ALST and 67 MRS) were
+  re-exported from their raw recordings and their `expressions.json` uploaded: each differed from the bucket's only by
+  the repeats (74,426 of their 224,888 switch packets). Checked against the archive video: in that live's long MC (1880–2800 s), 57 of 73
   eye closures measured in the video (iris pixels per frame) sit on a blinkable switch 0.33 ± 0.04 s earlier (the
   archive's picture lead), against 8–16 at wrong leads. Ten of the 57 are repeat packets. Before 2026-12-22 the viewer
   drew the last expression after every switch (weight 0), one switch behind, and blinked on a schedule of its own.
   `MotionType.SyncTime` (`InGameOption`) would buffer the packets and lerp them every frame (`MrsReceiveDataBuffer`,
   `GetLerpData` keeps the earlier packet's ids and flag), which would restart both tweens every frame while a switch is
   the earlier packet. The archive video shows clean blinks, so the viewer plays each packet once.
-  - **The 2023 format has no flag**, so recordings up to 2024-01-31 (fes-20231030 to fes-20240131, wm-20231102 to
-    wm-20231231) never blink in the viewer. Their broadcasts do blink, e.g. fes-20231129 at 388.37 s: Kaho shuts her
-    eyes for two frames with no packet anywhere near (she holds slot 1 from 385.4 to 390.0 s). The 2023 client isn't in
-    any dump, and the recording may carry a blink command `mrs_export.py` doesn't decode (#458).
+  - **Packets from before the video** (#467, 2026-12-23). `mrs_export.py` puts each member's last packet from more than
+    1 s before the video at 0, as the state the video opens on. Until 2026-12-23 it kept that packet's switch flag, so
+    the viewer faded and blinked at 0: 85 entries in 50 MRS recordings in the bucket, all at exactly 0. The exporter
+    now writes it as a plain state (weight 1, no flag), and `faceTiming.ts` takes any packet at exactly 0 as that
+    state (no fade, no blink, no weight ramp from it), so the bucket's files weren't re-uploaded. Packets in the last
+    second before the video keep their times (ALST keeps every packet before 0): by the game's rule, one in the last
+    0.2 s is still blinking at 0.
+  - **The 2023 format's switch packet** (#458, 2026-12-23). The recordings up to 2024-01-31 (fes-20231030 to
+    fes-20240131, wm-20231102 to wm-20231231) have no IsSwitchControl; they send a switch as its own CommandPacket on
+    the ExpressionCommunicator, object[3] {u32 id << 16, i32 NextId, i32 LastId} (header
+    `1a000000020000008101c00300000089`, 103 bytes), which `mrs_export.py` didn't decode until then, so these lives
+    neither blinked nor showed the button's expression changes. All 9 recordings carry it (590–4323 each). Its LastId is
+    the previous switch's NextId (3890 of 3949 in fes-20231129; before the show an operator steps through every slot,
+    (1,0), (2,1) … (0,11)), and 66–75% per recording re-send the expression she has (fes-20231129: 2661 of 4022), like
+    ALST's repeats. The 2023 client isn't in
+    any dump, so `mrs_export.py` writes it as what it carries in 5.1.0, a switch packet (weight 0). Checked against the
+    archive videos (iris pixels per frame, frame strips): in wm-20231102's AFTER close-ups all 15 eye closures (Rurino
+    12, Kaho 3) come 0.06–0.13 s after one of her switches, where chance would put one in that window about 3% of the
+    time (her switches come every 3 s or so); in fes-20231129's MC close-up all 6 of Kozue's visible switches have a
+    closure 0.13–0.17 s before them, so that live's expression packets sit about 0.25 s late on its video (Kaho's
+    388.37 s closure is one: her switch to slot 1 at 388.60 s, a blink over her smile, so it looks like `^^`; #468).
+    `mrs_export.py --faces-only` rewrites a live's expressions.json on its index's stored clock without the full
+    export's `--sync` / `--avatars` (it matches the full export: fes-20240229's file is #466's re-upload row for row,
+    but for the state at 0, which it writes as #467 does). Both keep a switch and a slider step that share a record
+    time (the 2023 CommandPackets have no send time; 146 in the 9 recordings) 1 ms apart, the later one second. The 9 lives'
+    `expressions.json` were re-exported with it and uploaded on 2026-12-23 (the user's OK): each is the bucket's old file plus
+    its switch rows, 581–4298 of the 590–4323 (those from more than 1 s before the video only set the state at 0, written
+    as #467 writes it, so the files differ there too).
 - **103期2月度 packs muscles as (value + 1) × 10000** instead of value × 1000 (every other MRS
   recording, even 3月度, uses ALST's packing). `mrs_export.py` spots it by the raw median (≈10000 at
   rest instead of ≈0) and re-packs; decoded the plain way the members fold over with their legs up.
@@ -528,10 +556,12 @@ streams too (below).
     the broadcast shows); 118 sits within 0.1 m of 006, Hyakumansan on the left shelf. 114/115 are wm-20231102's Halloween
     balloons and garland, 079 (`Sc_pp096_Halloween_bloom`) and 078 (`Sc_pp097_Halloween_flag`): the garland is still up
     at 1892 s, so 114, taken away at 1586 s, is the balloons. 114 has no recorded Move, and 079 at its own pose stands
-    among the members' feet where the broadcast has the balloons at the front of the room, so only the garland is
-    drawn. With the user's go-ahead (2026-12-23, #171;
+    among the members' feet where the broadcast has the balloons at the front of the room; at the user's ask
+    (2026-12-23) its root is placed at (−0.05, 0, 2.6), fitted to the broadcast: the balloons projected through the
+    cameraman camera on air at 678 s (one pose for the whole stream) against the frame's orange and purple pixels in its
+    bottom 180 rows, IoU 0.59 against 0 at the prefab's pose (`OLD_CLUB_ROOM_POSES`). With the user's go-ahead (2026-12-23, #171;
     docs/data-not-from-the-dump.md) `mrs_export.py` writes those final ids (`OLD_CLUB_ROOM_PROPS`; the old id is kept
-    as `was`) for a recording that spawns any id above 106, and the venue check then passes them. Still out: 114, 112/113,
+    as `was`) for a recording that spawns any id above 106, and the venue check then passes them. Still out: 112/113,
     wm-20231116's red balloons on the floor in front and the red bunting for Tsuzuri's birthday (077,
     `Sc_pp136_Tsu_birthday`, has both textures, `Sc_pp094_Tsu_bloom` for the balloons, but adds the later HAPPY BIRTHDAY
     letter balloons and keeps the balloons at the back wall, while 112's Move puts them 3 m forward), 129 (in the two
@@ -865,6 +895,97 @@ MC `subs.json`) holds its songs' lines, each mora with a start and length on the
   rAF loop, no React render per frame. Off by default; `K`, the play bar's ♪, or View → Lyrics (Kana with furigana /
   Romaji / Off) turns them on, and the choice is remembered.
 
+## Calls (MIX) over the karaoke (`src/live/mix.ts`, `src/live/mixData.ts`; beta only, 2026-12-19)
+
+The audience MIX, 口上 and calls fans shout at real lives, shown over the Fes×LIVE karaoke songs as a call guide to
+practise with. The placements come from fan guides written for **real lives**, not from these broadcasts (in-game
+virtual lives, whose audience is the game's): the UI says "From fan guides for real lives", never that this audience
+did it. View → Calls: Off (default) / Calls (what's shouted during the singing: placements on the `call` layer) /
+Calls + MIX (also the chants in the instrumental gaps, the `mix` layer, with their lead-ins and previews), remembered as
+`live-viewer:mix-mode` (the first beta's "on" / "all" read as Calls + MIX); works with lyrics off. The user picked these
+two over a tier choice (Calls / All calls) on 2026-12-19: tiers confused.
+
+- **Sources** (`MIX_SOURCES`, linked in the View panel; downloaded 2026-12-19): hasu_mix's notes on Dream Believers,
+  ド！ド！ド！ and 全方位キュン♡ (interwoven with lyric cues: the best anchors); 高卒's 蓮ノ空 mix一覧 (27 songs, one
+  fan's list, updated 2026-05-12); 音質派's post (2025-02-15, pre-105期, the most hardcore); lovelivecall (track and
+  cast calls only, no MIX: the "mainstream" tier); ハスソラコネクト (コールなし / 裏打ちのみ lists). MIXDEX
+  (hamproductions) is credited for the codex shape (paired kana/romaji rows); none of its data is copied (no licence).
+  English names and romaji follow the **Wota Database** (Midnight Aerie, Ashes, Dracil; tinyurl.com/WotaDatabase; the
+  user's pick, 2026-12-19) where it has the chant: Standard MIX "Taigā! Faiyā! … Jyā-Jyā!", Japanese MIX "Tora! Hi!
+  Jinzō! Seni! …", Variable MIX (Myōhontusuke Plaza), World Chaos MIX "Wā! … Shoushuusha!", Triple Variable MIX,
+  Gachikoi / Bismarck Koujou, Hogwarts MIX, Japanese Derivative MIX, Spanish MIX's words. Chants it doesn't have are
+  written in its style (macrons, "!" after each word); a space inside a word becomes a hyphen, since a row's kana and
+  romaji must have the same number of tokens.
+- **Tiers.** mainstream: what call guides that skip MIX keep (ズッキュン/バッキュン, Dream Believers' la-la and
+  interlude claps); established: the standard MIX and 口上 forms a guide places (スタンダード, 日本語, 混沌, ビスマルク,
+  ガチ恋…); hardcore, kept in the data but in neither view since 2026-12-19 (`MixFilter.hardcore`): joke MIX (総武快速 and 半蔵門線, 富士急, パン; ド！ド！ド！'s
+  Hogwarts MIX stays established: two guides place it), calls a guide says not to do (ド！ド！ド！'s ラスサビ2), and single-guide calls a mainstream
+  guide calls disputed (Dream Believers' オーイング, オレモー). A `slot` holds alternatives: the highest tier allowed
+  wins, then the first listed.
+- **Left out entirely**, not even in the data: vulgar chants (several みらくらぱーく！ spots, the マン毛エターナル
+  tails), and chants naming real people (菅叶和mix in Dream Believers' interlude, パンmix's 松たか子 row). A comment
+  in mixData.ts marks each spot. Dream Believers' fufu / fuwa / 大高コール (hasu_mix only, 賛否両論 per lovelivecall)
+  aren't in yet.
+- **States.** Every songId in a karaoke.json has one (70 songs, 91 performances as of 2026-12-19): `placements` (6
+  songs: Dream Believers ×7 performances, ド！ド！ド！, 全方位キュン♡, アイデンティティ 104期NEW only (its 103期
+  version has claps only), ファンファーレ！！！, ハッピー至上主義！), `no-call` (14: a "Just listen" note for 6 s at the
+  song's start), `ura-only` (9: "Claps only"), `unknown` (41: nothing shown; 18 of them have a single guide or image
+  call tables, docs/followups.md).
+- **Timing.** Guides place chants by section and lyric, so each placement names a lyric cue (a few words, never a
+  line) and is resolved per performance against karaoke.json: `gapAfter` the nth sung line containing a cue, `intro`,
+  `outro`, `from`/`to` points (a line or a word in it: start, end, last syllable, next line), `at` a point with a
+  `dur`, or `word` (every sung ズッキュン). Gaps come from the sung morae (first `m.t` to last `m.t + m.d`): a line's
+  `s`/`e` often runs on into the next line (gap 0.00 in Dream Believers SAKURA, where the morae give the 11.4 s 1in
+  gap, about 8 bars at 168 BPM). Placements sharing a gap play in order (a fixed `dur` first, the rest by token count,
+  later ones saying their lead-in inside the gap, never past its end). A short call (stretched to 0.9 s or given a `dur`)
+  stops where the next placement starts. **Counted in beats** (the user, 2026-12-19): スタンダード, 日本語 and アイヌ語
+  ゼンキョウ carry beats per token, and so do their lead-ins: うりゃおい×4 two bars, five claps a bar, しゃー行くぞ a
+  bar, then the MIX's 16 beats (20 with ファイボ ワイパー), ending as the next sung line starts (its first syllable taken as
+  the bar line). In those 16 the words fall on beats 2 and 4 (the row's `rest: 1`, then each word said in a beat and a
+  beat's rest: parts `[1, -1]`) and the last word starts on the last
+  bar's 2nd beat with its second half held to the verse (ジャー|ジャー, 化|繊: parts `[1, 2]`, drawn as a wipe path); its
+  lead-in takes the 16 beats before, over the end of the line before if need be (never over another placement), and
+  the gap's other placements fit before that. After the last line it's counted forward (lead-in from the first beat
+  after the line). 混沌MIX is counted too, back from the end of its window over the 落ちサビ: わ！×6 two beats each on
+  the downbeats (three bars) and ワールドカオス the 4th; 諸行 木暮 時雨 神楽 a beat each on beats 2 and 4 (parts
+  `[1, -1]`: a negative part is a rest); 金剛山 翔襲叉 from the next bar's 2nd beat, a beat a syllable, しゃ two; then
+  黒雲 無常 世界混沌 over the last two bars, 世界混沌's せ a half-beat pickup into the last (かい, こん a beat, とん
+  two). The short version (ド！ド！ド！, アイデンティティ) stops after 翔襲叉: 8 bars against 10. The tempo is the song's `bpm`, from the game's rhythm-game charts (`rhythmgame_chart_<musicId>_<n>`:
+  after the usual decryption a raw-deflate JSON with `Bpms` / `Beats` / `Offset` / `Notes`, `ChartResolver.ToBuildData`
+  0x4AF1984); songs with no chart in the final catalog, from their heart score (`musicscore_<musicId>.csv`: in every
+  charted song checked, one heart every 4 beats from beat 8). As of 2026-12-19: Dream Believers 162 (chart 105101),
+  ド！ド！ド！ 197, 全方位キュン♡ 190, アイデンティティ 104期NEW 202 (chart 204101), ハッピー至上主義！ 173 (chart 103119);
+  ファンファーレ！！！ changes tempo (168, then 220 from 5.7 s) and has no counted chant. Only the tempo is used: a grid
+  from the karaoke's song start (where each chart's single 4/4 entry at 0 would put it) isn't on the music. Dream
+  Believers' 1in verse falls at grid beat 69.47 / 99.17 / 69.96 / 69.04 / 70.33 across its performances (every position
+  in the bar, half a beat off in fes-20240429), though 1in and 2in agree within each one; snapping to it put the MIX on
+  the off-beats there (the user, 2026-12-19). So a counted chant is counted from the line it leads into, at its bar
+  line: its first syllable, or a `gapAfter`'s `barLine` (a word of that line and beats from it). Dream Believers' bar
+  line is 4 beats before 舞 / 出 (by ear, the user, 2026-12-19: on the first syllable it came in a little early, on 舞 a
+  bar late). Its first syllables' alignment wanders (むねに sits 4.7–5.0 beats before 舞 in most performances, 1.4 in
+  SAKURA's 2in), 舞's doesn't: from it the 1in and 2in MIX end 232 beats (58 bars) apart in all seven performances. The
+  other songs' bar lines aren't checked yet (one performance each, nothing to compare). Other rows wipe
+  evenly (their tokens one share each).
+  A lone uncounted chant's lead-in shows in the 3.2 s before it (inside its window when the previous placement leaves
+  under 1.2 s, as 全方位キュン♡'s ending after its I love you), and the next MIX is previewed (dimmed, with its name)
+  up to 7 s ahead. Outro chants carry a `dur` (12–24 s): a song's `end` can run on into the MC (162 s after Dream
+  Believers in `fes-20250126-2`), and an outro can name a line it needs (`after`), so a performance cut short gets none.
+  Times follow the song's `offset` as the lyrics do. The timing is only as good as the karaoke's alignment, which nobody has checked by
+  ear (ファンファーレ！！！'s first line stretches 盛り上 over 6 s, so its 倍速 MIX get under 2 s).
+- **Drawing** (`src/live/mixCanvas.ts`, also burned into an MP4 export with "Burn calls"): one row above the lyric
+  rows, rendered once into two bitmaps (unsung, sung) as the lyrics are (at their place when lyrics are off), Noto Sans JP 600, a chip with the chant's name, dark outline and white
+  fill, wiped in the game's cyan `#65defc` (violet `#938aff` for hardcore). Romaji follows the lyrics' mode (the last
+  one picked when lyrics are off). The sr-only mirror reads the chant before the lyric.
+- **Checking.** `node --experimental-strip-types --test src/live/mix.test.mjs` (CI) tests the engine on a synthetic
+  song and the data's shape; `node --experimental-strip-types scripts/check_mix.mjs [live dir]` (local: CI has no
+  karaoke data) resolves every placement in every performance of the main checkout's store, prints the windows and
+  fails on a missing state, a lyric not found, a MIX window under 1.5 s, kana/romaji token counts that differ or a
+  missing source, and on a call window under 0.6 s. `fes-20251031`'s first Dream Believers stops in verse 2
+  (`SONG_FIXES`): its later placements and its outro (`after: "いつでも夢見"`) never resolve, and check_mix expects
+  that.
+- **Adding a song**: read the guide, write placements with cues from the song's karaoke lines (all its performances:
+  check_mix lists them), put the source in `MIX_SOURCES`, run check_mix and look at it in the viewer.
+
 ## Timeline cameras (`export_live_timeline_camera.py`, `src/live/timelineCamera.ts`)
 
 While a song plays the switcher is usually on CameraType 10 (Timeline): the song's own camera work, the
@@ -933,6 +1054,138 @@ The viewer's fan cam is the game's idol camera, and On air plays the switcher's 
   `OrbitControls` with damping, so it glides on after a drag. View > Camera glide turns that off (saved on the
   device, `live-viewer:glide`), so the view stops where you let go, for lining up a screenshot (#43,
   2026-12-15). The fan cam's own easing (above) is the game's and stays either way.
+
+## My camera: your own camera work (`src/live/myCamera.ts`, `MyCameraPanel.tsx`; #187, beta)
+
+The View menu's **My camera** (its fifth cell, after Focus; or the 9 key) plays camera work someone made for a live
+(the user's decisions, 2026-12-18; in the beta lane first, `docs/beta.md`). It is not a second camera system: the work
+is compiled into the song cameras' own shape (`TimelineCameraJson`, above: rigs animated by clips, and ActiveCameraTrack
+clips that put a rig on air) and played by the same `TimelineCameraPlayer` the On air view uses, with video time as
+its timeline time. So playback, the file and the MP4 render (`videoExport.ts` films whatever `LiveStage.update` shows)
+each handle one kind of thing.
+
+The first version (the same day) had a separate 60-second strip over the seek bar, tap-twice and drag gestures and
+"moves" with durations; a tester found it confusing. It was redone as an **action list**, the way the game's camera
+switcher and a video editor's keyframes work (and Minecraft's Replay Mod, MMD's camera keys, Cinemachine and
+Sequencer shot lists): one camera with values (position, angles, fov) and actions that set them at times.
+
+**Actions** (sorted by time; seconds with decimals):
+
+| action | what it does | how it compiles |
+| --- | --- | --- |
+| `KEY` | sets the camera's values at a time; between two keys they interpolate as the earlier key says: **linear** (the default, a plain lerp), **ease** (3k² − 2k³, Timeline's default mix curve) or **hold** (stay, then jump at the next key: a cut). Angles go the shortest way (each key's euler unwrapped to the nearest turn of the one before). | keys in a row make a run: an animated rig (`Cam_Move/Cam`'s position, euler and `field of view`) with one clip per segment, a linear segment its two ends (the player interpolates between frames as the key does), an eased one baked at 30 fps (the song cameras' clip rate; at most 600 frames), under one ActiveCameraTrack clip, `trackingMode` 0 with `useComplexBasePoint` false (root at the world origin). A hold ends its run at that key: the game holds a clip past its end, so the camera stays, and the next run comes on at its first key. The work's first run is on air from 0 s, so its first key holds before it. |
+| `SWITCH` | puts the camera on one of the venue's fixed cameras (it jumps there and stays) | a run of one key with the camera's pose and fov |
+| `PUSH` | push in / pull back on a member from one shot size to another over a duration | the song cameras' `Cam_X` chain round her base point: `trackingPoints` [(member, Head, 1)], `useComplexBasePoint` true, `ignoreHeight` false (her head followed up and down), `smoothTimeSec` 0.25, `shouldUpdateTracePoint` true; `Cam_Move` y, `Cam_RotX` and `Cam` fov eased from one shot's to the other's; `Cam_PosZ` 5.5 m, `Cam_Offset` 180° |
+| `ORBIT` | N° round a member over a duration | as `PUSH`; `Cam_RotY` eased from 0° (the audience side) to N° (positive: clockwise seen from above); the shot's `Cam_Move` y, `Cam_RotX` and fov |
+
+A recording is `KEY` actions: the samples simplified into linear keys that share a group (`r1`, `r2`, …), shown as one
+row ("Recorded, 82 keys, 0:21:17.0–0:21:25.4") that opens to its keys and is moved, re-timed or deleted as one. A
+key or shot added inside a recording splits it: the part after goes on as a group of its own. The new
+action wins where they meet: a key or switch replaces another at the same moment and cuts a push or orbit it lands in
+short there; a push, orbit or recording removes the keys and switches inside its span and trims the shots it overlaps
+(the part before stays, else the part after). Between and after clips the last one holds, as in the game; before the
+first action there is no camera work unless it's a key or switch (above), so the free camera stays where it is.
+
+The song timelines set the shots' numbers. Over fes-20260330's and fes-20251031's 14 timelines (1,672 rig clips,
+counted 2026-12-18), 80% have `Cam_Move` y 0.8–1.4 m above the floor (median 1.2), `Cam_RotX` −3.5° to 7.6° (median
+0.8°; positive puts the camera below the pivot, looking up) and 8–44° of fov; their near cameras (fes-20260330
+`EdelNote_2603Camera/Cam_Near_*`) sit at `Cam_PosZ` 5.5–5.76 m. Most single-member clips (418) track the hips at a fixed
+height (`ignoreHeight`), but those go no tighter than 8.6° in 90% of cases (median 14°); the face-tight ones track
+higher and follow the height: 15 look at the Head (median 8.2°, 10% under 3.5°), 53 the Neck (median 19°). So a push or
+orbit tracks her **Head bone, following its height**, as those clips and the game's fan cam do, with the fan cam's
+0.25 s follow (`IdolCamera` `followSpeed`). A shot is the frame's height at 5.5 m (fov = 2·atan(h / 2 / 5.5)), the pivot's
+height above her Head bone (`Cam_Move` y, the frame's centre) and `Cam_RotX`: Face 0.77 m (8.0°), +0.13 m, 2°; Bust
+1.1 m, −0.09 m, 3°; Full 2.3 m, −0.44 m, 0°; Wide 5 m, −0.29 m, −4°. The heights keep the framing of the first version's
+floor-based numbers for a member whose head stands at 1.29 m (Ceras's median in fes-20250629); Izumi's stands at 1.44 m,
+which a fixed height framed 14 cm low. The first version tracked the hips at a fixed height with Face at 0.45 m (4.7°,
+tighter than 99.3% of the timelines' frames): a tester saw Ceras's face drop out of a push-in, and in the tight part of
+that push (fes-20250629, 1251 s) her head went past the frame's edge in 25 of 150 frames; with the head followed and
+Face at 8°, 0 of 150, and 0 over five push-ins and an orbit across the song (`.inspect-tmp/my-camera/push-track*.mjs`).
+An earlier try tracked her Head with `Cam_RotX` 7° (the near cameras' value) and a Full shot put the camera at the
+crowd's height on fes-20250629's hall stage, behind their penlights. The fixed cameras are the venue's Arena and
+Stand views at their default framing (`stageCameras.json`) and the stream's own created fixed cameras (`index.json`
+`cameras`), where the live has them. A new shot picks the member nearest the stage's centre line among those the game's
+cameras could focus (`IsFocusableChecker`, `LiveStage.focusableMembers`); in fes-20250629 the members not singing wait
+in the wings at x ±6.7 m, still drawn. What the game's clips have that My camera doesn't use: look-at tracking
+(`trackingMode` 1), several tracking points, overlapping clips (blends, and the cross-dissolve the viewer already cuts
+at halfway).
+
+**Controls.** A panel lists the actions in time order, each row an instruction in plain words with its time
+("0:20:49.0  Key · linear", "0:20:59.0  Push in on Ceras, Full → Bust, 4 s", "0:21:05.0  Switch to Stand"): a tap on
+the row jumps there, Edit opens its fields (its time in seconds, "Move to here" for the playhead; a key's
+interpolation and "Use this view"; a shot's member, shots, turn, camera, length), Delete removes it, all 44 px targets.
+At the top, **Add key** (the view on screen at the playhead) and **Add shot** (push in, pull back, orbit, switch);
+under them "Record: fly the camera while it plays", and a menu with Save file, Load file and Clear all. To frame a key:
+pause and drag the view; it's then the visitor's ("Your view." in the panel) until the clock moves, when the camera
+goes back to the work. A first-use line ("Pause, frame the shot, Add key. Add another later and it moves between
+them.") shows until dismissed (`live-viewer:mycam-hint`) or the first key is added. The panel is the sidebar's first
+section (beside the picture on wide screens, under it on phones); in full screen it lies over the picture's right side,
+under the camera row and above the controls, fading with them while it plays, and a "My camera" chip in the camera row
+puts it away. On the seek bar (and in full screen) keys show as diamonds, switches as squares and pushes and orbits as
+spans at least 3 px wide, lined up with the live's time; marks closer than 9 px at the bar's width merge into one with a
+count. While the playhead is in a song the bar spans just that song (its start at the left edge, its end at the
+right; added 2026-12-18 at the user's request), so keys a second apart sit clearly apart and a tap or drag seeks within
+the song; a drag keeps the range it started with, so it doesn't change under the finger at the song's end. Playback
+into the next song moves the zoom with it. Between songs (an MC, the waiting) the bar is the whole live: a gap's own span
+would be a stretch with nothing to place, and the whole live shows where the songs are. A chip at the bar's left end
+says which (♪ and the song's title, or Whole live; icons only under 430 px wide) and switches; the choice is kept for the
+session (`sessionStorage` `live-viewer:mycam-zoom`). Other views keep the whole-live bar, and the time readout stays in
+live time (`myCamera.ts` `barRange`, `barFrac`, `barTime`). The MP4 export dialog offers the work's span as a range.
+
+**Recording.** Record starts playback and hands the view to the free camera (drag, pinch, wheel); every drawn frame at
+least 1/30 s after the last is a sample (position, euler unwrapped to stay continuous, fov). Stop, a seek, the loop's
+wrap or a gap over 5 s ends it (a stall on a slow phone, or the clock settling a few milliseconds back as the audio
+starts, doesn't). The samples are simplified
+(Ramer–Douglas–Peucker against linear interpolation: 5 mm, 0.1°, 0.1° of fov, and a key kept at least every 90° of
+turn, since keys go the shortest way) and become the group's keys.
+
+**File** (Save file / Load file): a CSV of the actions, one per line, human-readable and editable in a text editor or a
+spreadsheet. Version 2 (2026-12-18):
+
+```
+# hasu-my-camera 2, live fes-20250629
+time,action,a,b,c,d,e,f,g,h,i
+1249,KEY,0,1.4,12,1.909,180,0,32,linear,
+1251,KEY,-1.0495,1.6693,11.7877,7.069,159.359,0,32,ease,
+1259,PUSH,ceras,full,bust,4
+1262,ORBIT,ceras,90,bust,6
+1270,SWITCH,arena
+1277,KEY,-0.4181,1.8335,11.9241,10.244,171.859,0,32,linear,r1
+```
+
+| action | a | b | c | d | e | f | g | h | i |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `KEY` | x | y | z | angle x | angle y | angle z | fov | `linear`, `ease` or `hold` (blank: linear) | group (blank: none) |
+| `PUSH` | member | from shot | to shot | seconds | | | | | |
+| `ORBIT` | member | degrees (+ clockwise from above) | shot | seconds | | | | | |
+| `SWITCH` | `arena`, `stand` or `f<index>` | | | | | | | | |
+
+Positions are metres in Unity world space, angles Unity euler degrees (ZXY), fov vertical degrees; shots `face`,
+`bust`, `full`, `wide`. A member is her English given name in any case (as written: `ceras`) or her character id.
+Commas, tabs or semicolons separate; the header, blank lines and `#` comments are skipped. A line that can't be read is
+left out and reported with its number and why ("1 line left out (line 4: unknown action "FLY")"); the rest loads,
+in time order, as if added one by one (a file saved from the panel loads back as it was). A
+`#` line naming a newer version is refused. Load also takes the version 1 JSON files of the first version (zoom → PUSH,
+cut → SWITCH, a recorded path → its keys, linear and grouped). The current work is kept per live on the device
+(`localStorage` `live-viewer:<live>:mycam`, the same CSV with member ids; the version 1 JSON a first-version build kept
+still loads).
+
+**Links.** The Share button's link carries the actions (`mycam=`) and `view=mycam`; the keys go in only when there are
+at most 8 (a recording stays file-only, and the Share box says so). `mycam` is `2` then one `_`-separated item per
+action, fields `.`-separated, numbers in base 36, times in centiseconds, positions in centimetres, angles, an orbit's
+degrees and fov in tenths of a degree, shots as 0–3 (Face, Bust, Full, Wide): `k.<time>.<x>.<y>.<z>.<ax>.<ay>.<az>.<fov>[.e|.h]` (ease,
+hold), `p.<start>.<duration>.<member>.<from><to>`, `o.<start>.<duration>.<member>.<degrees>.<shot>`,
+`s.<time>.<a | s | f<index>>`; four keys and a push came to 134 characters. Version 1 links (`z.` zoom, `c.` cut) still
+open. Opening one selects My camera with those actions and takes `mycam` out of the address bar; they become the
+visitor's work for that live, unless they already have some, which the link's replace only once they edit them.
+
+**Checked** (2026-12-18, headless Chrome on Metal against the local store, fes-20250629 at 1249–1285 s): three keys
+added by framing and Add key, played back gliding; ease and hold set from the panel, a hold followed by a key (the
+camera stays, then jumps); a push and a switch added with Add shot; edit, delete and Move to here from the panel; a
+recording as a group of keys; save (CSV), reload, clear, load, and a hand-edited CSV with a bad line; a share link with
+its keys opened in a fresh profile; an MP4 render through the keys and the push (`__liveExport`); layouts at
+1280×800, 390×844, 320×568 and 844×390 in full screen. Not compared with any archive video: no broadcast has these
+shots.
 
 ## Eyes on the camera (Photo Studio gaze, `src/live/eyeLookAt.ts`)
 
@@ -1995,6 +2248,44 @@ rest of the quality). RVAs are 5.1.0.
   divides the UVs by `_GridSize`, which every venue's material leaves at (1, 1) and no code sets, so the cell
   offsets are whole numbers and change nothing.
 
+## Otaku mode: the player at the front row (`src/live/player/`, beta only)
+
+The choreo viewer's player character ("otaku mode", the Player (otaku mode) checkbox / O key, off on each visit) is a
+side quest in the beta lane (`docs/beta.md`) since 2026-12-19, not on `main`. It's ported from
+idol-live-house-simulator.ai.studio by @sofran_YR15 ([announcement](https://x.com/sofran_YR15/status/2130621981020295626);
+credited under Inspiration in `src/credits.ts` and in the player's help panel). Its source isn't published: the
+host serves only the Vite `dist/` (no source map; `package.json`: React 19, three 0.187, Tailwind). The player is built from three.js
+primitives in code, so "its model" means its builder functions, not a file.
+- **Local mirror** (was in `/tmp/idol-live-house/` on 2026-12-11; keep a new one in the main checkout's
+  `.inspect-tmp/idol-live-house/`, since macOS empties `/tmp`): `index.html`, `assets/index-AxFp6_Mg.js` (+ `.css`),
+  `package.json`, and `index.pretty.js` (the bundle through `node_modules/.bin/esbuild --loader=js` with
+  `\uXXXX` decoded). Refetch a missing file with one `curl -s --max-time 30 -A "Mozilla/5.0 Chrome/158"`.
+  Grep `index.pretty.js` first and read line ranges: it's 23,000 lines, mostly three.js.
+- **Module map** (minified names, `index.pretty.js` lines): `ne` colours and `I` venue constants (8183),
+  `le` the HUD (8194–8251), `gd` the Web Audio SFX (21970–22071), `wd` the 光害 fan (22170), `Td` blob
+  shadow (22193), `Od` the otaku rig (22266), `kd` first-person arms (22323), `Vd` the engine (22455–22943:
+  key handlers, `startJump`…`toggleSubAction`, `updatePlayer` with the pose table at 22702, `updateCamera`
+  at 22887). Port: `rig.ts` (`Od`/`kd`/`wd`/`Td`), `state.ts` (the engine's state machine and pose, no
+  three.js: `scripts/check_live_player.mjs` steps it headlessly against the site's jump heights, 跳びポ arc,
+  UO cycle and clap tempo), `player.ts` (pose onto the rig, penlight glow, camera), `placement.ts` (front
+  row from rays down the venue's centre line; ceiling for 跳びポ), `sfx.ts`, `PlayerHud.tsx`.
+- **Keys** stay off the viewer's playback ones (Space, ← →, R): jump is J (the site's Space), the arms Q / E
+  (its J / L), roll X; the site's C H A B P U T V (and K for 光害) take the viewer's keys while the player is
+  on. On a phone (outside full screen) the controls sit under the stage's box (`PlayerHud part="controls"`; the
+  phone's transport is drawn over the stage's bottom), since over the stage they covered all of it. The beach
+  (stage 36) stands behind its rope barrier (`OVERRIDES`).
+- **Unreachable on the site**: its 光害 (`kougai`) play mode (the port makes it a toggle, K), the BGM
+  sequencer and mute toggle (silent), crowd bump reactions and NPC jumps (the player is pinned in place),
+  walking around (despite its description).
+
+## Up next at a live's end (`src/live/LiveViewer.tsx`)
+
+In a live's last 20 s: the live's next part where it was held in several (live_index.json `slots`: "Up next 第2部"), and,
+since 2026-12-20, the story part that came right after the live when it's a Fes×LIVE in the story's timeline (its part
+thumbnail; 103期10月度 第1部 → ED1, 第2部 → ED2). Over the picture beside the sidebar and in full screen, else the sidebar's
+first rows under it. The story's rule and what's left out: `docs/story-reader.md`, "The Fes×LIVEs in the timeline, and Up
+next".
+
 ## Live archive list (`Tecotec.SchoolConnectArchiveList*`, `src/live/LiveBrowser.tsx`)
 
 The choreo viewer's live browser (`live.html` without `?live=`, or its header's Archive button)
@@ -2253,7 +2544,12 @@ work, and the traps:
   matched the store's files, and the new objects checked to be those files gzipped (`gzip_live_chunks.py`). Likewise a folder that
   changed only in files a thumbnail never reads: on 2026-12-21 fes-20251031's `dmx.json`, `renderers.json` and `screens.json` were
   rewritten to the venue textures' WebP names, and thumbnails draw without the venue (`stage=0`, `setStage(false)`; those three
-  load only once a venue is in, LiveStage.ts), so `live/fes-20251031`'s recorded version was updated. Likewise code that can't change a picture: on 2026-12-21 (#369) `deferredMip0.ts` gained a function only the story reader calls and `gamePropMaterial.ts` an argument the live viewer never passes; four thumbnails re-rendered with them matched the bucket's (0 changed), and the two files' recorded hashes were updated. On 2026-12-22 (the manifest's 2026-12-23, UTC) three r170 → r187 (a new three version is an input) re-rendered all 474: 473 matched the bucket's; `3019104301` crossed the patch threshold (0.41%) on cloth settling half a pixel apart, which main's own re-render already shows below it (a 31-costume sample on main against the branch: 10 byte-identical, the rest at most 31/255 in speckles), so it was recorded stale, then uploaded at the user's word (#440; the old one is in the bucket's `tools/backups/live/costume-thumb-2026-12-22-before-440/`). On 2026-12-22 the switch-packet blinks and fades (`face.ts`, `LiveStage.ts`) left the thumbnails' face as it was: at fes-20251031 900 s Kaho holds slot 0 (next = last, since a switch at 787.9 s) with no blink under either rule; four re-rendered (Kaho, Kozue, Hime, Ceras costumes) matched the bucket's (0 changed), and `face.ts`'s and `LiveStage.ts`'s hashes were updated, with `faceTiming.ts` (the timing rules moved out of `face.ts`) added. A change outside the hashed files that still
+  load only once a venue is in, LiveStage.ts), so `live/fes-20251031`'s recorded version was updated. Likewise code that can't change a picture: on 2026-12-21 (#369) `deferredMip0.ts` gained a function only the story reader calls and `gamePropMaterial.ts` an argument the live viewer never passes; four thumbnails re-rendered with them matched the bucket's (0 changed), and the two files' recorded hashes were updated. On 2026-12-22 (the manifest's 2026-12-23, UTC) three r170 → r187 (a new three version is an input) re-rendered all 474: 473 matched the bucket's; `3019104301` crossed the patch threshold (0.41%) on cloth settling half a pixel apart, which main's own re-render already shows below it (a 31-costume sample on main against the branch: 10 byte-identical, the rest at most 31/255 in speckles), so it was recorded stale, then uploaded at the user's word (#440; the old one is in the bucket's `tools/backups/live/costume-thumb-2026-12-22-before-440/`). On 2026-12-22 the switch-packet blinks and fades (`face.ts`, `LiveStage.ts`) left the thumbnails' face as it was: at fes-20251031 900 s Kaho holds slot 0 (next = last, since a switch at 787.9 s) with no blink under either rule; four re-rendered (Kaho, Kozue, Hime, Ceras costumes) matched the bucket's (0 changed), and `face.ts`'s and `LiveStage.ts`'s hashes were updated, with `faceTiming.ts` (the timing rules moved out of `face.ts`) added. On 2026-12-23 (#457) fes-20251031's re-exported
+  `expressions.json` (repeated switch packets kept) gave `live/fes-20251031` a new version; at 900 s every member's newest
+  packet is still 58 s or more earlier with the same expressions in both files (no blink, no fade), so the recorded
+  version was updated. Later that day (#467) `faceTiming.ts` stopped fading and blinking on a switch at exactly 0 s;
+  fes-20251031 (ALST) has none, so its recorded hash was updated. On 2026-12-23 (#458) a comment in `faceTiming.ts`: four
+  re-rendered (Kozue, Kaho, Ginko, Hime costumes) matched the bucket's, and its hash was updated. A change outside the hashed files that still
   reaches the picture (a new shader chunk imported only through a skipped module, say) isn't caught.
 - **Preview** (`src/live/costumePreview.ts`), modelled on Project Sekai's costume screen as its code shows it.
   `ScreenLayerLiveCostumeSelect` and `UIParts3DCharacterViewer` were read from the 7.1.1 client's Il2Cpp dump
@@ -2339,6 +2635,16 @@ is copied: it's a paid asset and this repo is public) and checked against Unity 
   camera culling is `AnimatorLinkage` (91 of 91 in 41 sampled costumes), which follows the nearest parent Animator, and
   `Inspix.AvatarSettings.Start` sets the body and face Animators to `AlwaysAnimate` (culling off), including the 9 of 24
   sampled bodies the prefab has at `CullUpdateTransforms`.
+- **UTJ SpringBone oracle** (2026-12-21): the game's springs are `Unity.Animations.SpringBones` in assembly
+  `com.unity.animations.springbone`, upstream UnityChanSpringBone release/1.2 (MIT) plus fields the 5.1.0 build adds
+  (`springType`, `index`, `enabledJobSystem`, `jobColliders`, `PrioritizePhysics`, `explicitlyChild`; the job path is off on
+  the costumes read). Its `UpdateDynamics` (0x4E24178) steps once a LateUpdate by 1/`simulationFrameRate`,
+  `SatisfyConstraintsAndComputeRotation` (0x4E2202C) runs length limits, ground, collision, then angle limits unless
+  `PrioritizePhysics`, and `ApplyAngleLimits` uses the negated pivot axes, all as upstream and our port. A local Unity
+  copy (`.inspect-tmp/unity-bundles/BundleProbe-utjspring`, the package embedded with those fields, test
+  `scripts/unity_cloth_export/UtjSpringOracleProbe.cs`) binds the game's prefabs (Megumi's School coat: 84 SpringBones, 31 colliders, 100 pivots, 5
+  RotationConstraints) and plays a story motion: seated (`mot_00_20911`, 60 and 30 fps alike) the coat's front tips land
+  within 1 cm of ours. The upstream source (MIT) lives in that local copy only, not in this repo.
 - **The game's topology** (`proxy` in each cloth's JSON): `scripts/unity_cloth_export/ClothTopologyProbe.cs` dumps what
   MagicaCloth builds from the prebuilt data: proxy vertices, fixed / simulated, parents, depths (path length to the
   nearest fixed ancestor over the cloth's longest), roots, base lines, distance links and triangle-bending pairs.
@@ -2543,13 +2849,118 @@ again: the viewer's entry for every build, the placeholder plugin gone, the Memb
   (23 songs, 42 talks) has a `ShadowFather_Face` track setting the faces' `_1stShadowStep` −1 and `_1stShadowFather`
   0 for the whole segment, which removes it; fes-20231030 is among the 14 without lighting. Offered the face's step
   alone or no shading at all, the user chose none. The live viewer and the story reader keep the game's shading.
+- **Seated coats drape** (2026-12-21, the user's call, an approved exception: `docs/data-not-from-the-dump.md`): a tester
+  saw Megumi's School coat (`3d_costume_1007102301`) seated with its front standing out straight from her lap over her
+  knees. That is the game's: its front chains (UTJ SpringBone) have stiffness 200–800 below the first joint, which keeps
+  each bone in line with its parent against gravity 10, z limits from 0 (they may only bend away from the body), and
+  thigh capsules of radius 0.12 and height 0.5 that reach about 10 cm past the knee; the RotationConstraints turn the
+  chains' roots half way with the thighs. Unity running the game's own SpringBone (below, "UTJ SpringBone oracle") puts
+  the centre front tip 0.584 m high and 0.574 m ahead, ours 0.594 / 0.575, her knee at 0.455 / 0.334; no story camera
+  frames a seated coat's lap (26 lines checked against the recordings: 103-ep14-part5/6/7, 103-ep16-part2,
+  104-ep10-part4). The character viewer builds its cloth with `seatedDrape` (`createUtjSpringBonesFromJson`; the story
+  reader and the live viewer keep the game's). It drapes the chains that would lie on a seated lap, picked by shape, not
+  name: spring chains that hang down at rest, start above the knees and collide with a thigh or shin collider (skirts,
+  and the coats, hems, jackets and hoodies that hang from the spine: `_SP_*Coat*`, `*Hem*`, `*Jacket*`, `*Hoodie*`,
+  `*Trenchcoat*`), back chains included (on Megumi's seated School coat the back tip moves under 7 mm: it hangs behind
+  the seat either way, with no seat collider in the game or here). As the thigh on a chain's side comes up (on past 75°
+  off its rest direction in the model's frame, off under 60°, eased over 0.4 s of simulated time; seated thighs are about
+  84°, a run's knee drive about 45°: measured in the hips' frame, which a run pitches forward, it passed 65° and moved the
+  coat 6 cm), its bones aim their spring at their rest direction in the hips' frame at a fifth of the game's stiffness
+  (at full stiffness a 1/30 s step covers 10–40% of the way to that aim, which runs through the legs, so a contact letting
+  go for a step dropped the tip into the leg and the next threw it out: Megumi's seated right front snapped 5–8 cm every
+  second or so with her body still; softened, it moves under 1 mm a step), lose their z limits below the chain's first
+  joint (the y limits stay: without them the centre panel slid 22 cm sideways), keep their whole length out of their
+  colliders (collideSegment, with three changes for draped bones: the pushes of every collider touched averaged from the
+  same tip, as MagicaCloth's point constraint does, and the velocity stopped on contact, as UTJ's own tip response does
+  with these managers' friction 1 and bounce 0, or the centre front's last bone, drag 0.1, went 3 cm into a knee and
+  back every step; and contacts in the first 30% of the bone left to its parent's far end, or a contact moving off the
+  head cleared 3 cm at once each loop), and see their thigh capsules end at the knee joint. Seated, every draped bone of
+  Megumi's coat then moves under 6 mm a step (1/30 s), following her. A restart (a jump, the play bar scrubbed) lays the tips along the draped aim, so a
+  scrubbed seated coat stays draped. The centre front tip then sits at 0.460 / 0.514. Standing, walking, running, a dance
+  and a jump are the game's springs exactly (0 bone change).
+  Before/after pictures: `.inspect-tmp/coat-cloth/fix/` and `motion/` (scrub, stand-up).
+  - **MagicaCloth skirts** (2026-12-22, the same exception, extended at the user's ask): Sayaka's ライブ衣装01
+    (`3d_costume_3001103209`) seated (`mot_00_20940`) showed its striped front panel standing up in a ridge over the
+    thighs before the knees. That is the game's too: Unity running the game's MagicaCloth at 50 Hz puts the skirt within
+    0.63 cm RMS of ours (Costume cloth, motion oracle). A vertex cloth (MeshCloth) built with `seatedDrape`
+    (`setUpMagicaDrape` in `cloth.ts`) drapes its particles that would lie on a seated lap, picked by shape and place:
+    the cloth collides with a thigh or shin collider, its fixed particles are above the knees and below the neck (not
+    long hair) and its moving ones hang below their roots at rest, their front down onto the thighs (its lowest a tenth
+    of the way from the hips to the knees or more, `DRAPE_HEM`: not a top whose hem ends at the hips, below) and round
+    both legs (a trouser leg or a hanging belt end follows its leg); the moving particles ahead of the hips at rest,
+    from the knees up to half way from the hips to the waist (a coat's chest and a long skirt's hem below the knees keep
+    the game's), take the thigh on their side
+    (either, down the middle), with the UTJ drape's thresholds and easing (`seatedDrape.ts`, shared with it). A
+    draped particle loses its bending, its angle limit and the tether's limit on coming nearer its root, keeps a fifth of
+    its angle restoration and feels five times its cloth's gravity (0.2 on Sayaka's skirt: too light to lay the panel
+    down). Each was measured by switching it alone, on Sayaka's skirt over the thighs (median / 90th percentile of the
+    render vertices' distance from the leg colliders): the game's 5.0 / 7.3 cm, draped 3.0 / 4.6; keeping the bending
+    (even at 20%), the limit (opened to 90°) or the tether's compression left 3.8–5.3 / 6.7–8.5; restoration at 0, 20% or
+    50%: 3.0 / 2.9 / 3.7 median; gravity × 3 / 5 / 10: p90 5.2 / 4.5 / 4.6. Aiming at the rest shape instead of the
+    game's basic pose, rest lengths for the distance links and no backstop each moved it under 0.1 cm, so they stay the
+    game's. The skirt can't reach over her knees: standing it ends 8 cm above them, and seated its front reaches the knee
+    either way (z 0.31 m, knee 0.34). Seated, it holds still (0.01 mm in 3 s of the held pose) and no vertex goes into a
+    leg collider (deepest 1 mm); standing (`mot_00_00010`), running (`01280`), a jump (`04560`), a dance (`07060`) and 慌てる (`06660`)
+    give the same skirt bit for bit; standing up (`20880`) moves a vertex at most 2.5 cm in a frame (2.2 without it), and
+    standing again it is within 1.3 cm of the game's skirt. Other
+    seated vertex-cloth skirts: Tsuzuri `1002102201` (median 3.9 cm, p90 7.4 → 7.0), Sayaka's `3001102102` (8.6 → 7.7),
+    Hime `1002104301` (already on her thighs), the long `2007104101` and `2023102112` (within 0.5 cm). **The drawn
+    skirt over draped particles** (2026-12-22, a tester's report of a bump on Tsuzuri's `3001102201` seated in
+    `mot_00_20440`: the white striped front panel stood off her lap like a lid). The particles lay on the thighs (median
+    10.1 cm from the thigh bones, the collider's 8 plus the cloth's 2), and no collider, the backstop, angle restoration
+    or 50× gravity moved the panel: it was the drawing. A vertex is drawn as each of its particles plus its offset from
+    it in the animated pose, turned with the particle (as MagicaCloth draws it); those offsets are long (8 cm median, up
+    to 19), seated the skin bends them up along the thighs, and where the lap bends the cloth the particles either side
+    turn apart. Pinned to its particles' weighted middle the panel lay flat, but its pleat layers met and showed through
+    each other. So a draped vertex (by its particles' drape weights) goes to its particles' middle plus its relief in the
+    build pose: its offset from that middle less what its particles' vertices share (the standing skirt's curve, by
+    which every offset pointed out, up to 5.8 cm), turned as its particles have turned from the build pose
+    (`MeshClothSim.captureBuildPose`, a second rotation fit for draped particles). Kept whole, that relief still stood
+    the panel up (its layers sit several centimetres over the skirt under them); the user picked a quarter of it
+    (`DRAPE_RELIEF`) from renders at 1, ½, ¼ and 0
+    ([sheet](https://storage.googleapis.com/hasu-archive-docs/docs/media/skirt-pleats-relief.jpg)). With nothing draped
+    the drawing takes the game's path unchanged (Tsuzuri standing: 0 of 810,000 pixels differ). Before and after,
+    Tsuzuri's link and Sayaka's `3001103209` seated:
+    [sheet](https://storage.googleapis.com/hasu-archive-docs/docs/media/skirt-pleats-before-after.jpg). Bone
+    cloth isn't draped: laid down, a bone skirt's skin between its chains cut into the thighs (`3019102201` seated: render
+    vertices inside a leg collider 159 → 257, up to 8 cm deep; Ceras `3024105201` 0 → 37), and `3019102201`'s skirt
+    already collides by its links (MagicaCloth's edge mode, between chains too), so no setting is left to keep that skin
+    out. Pictures: `.inspect-tmp/seated-ridge/` (main checkout).
+    - **What else the test takes** (2026-12-23, #403): of the 176 costumes with MagicaCloth vertex cloth, it took 168
+      cloths: 164 skirts (`Skirt`, `Skirt_mesh`), a hoodie and four cloths whose front ends at the hips: the cardigan of
+      `2014104103` (its lowest moving particle ahead of the hips 5% of the way from the hips to the knees), the shirt
+      tails of `2004104305` (just above the hips) and `2007901101` (well above), and the `Skirt` of `3026105101`, a
+      tailcoat's short front flaps over trousers with long tails behind (above). The mantle (`3024105101`) never was:
+      none of its moving particles is ahead of the hips between the knees and the lap. Each was rendered seated
+      (`mot_00_20940`, `mot_00_20440`, held at 5 s) with the drape on and off (dev `?drape=0`) and measured on its own
+      leg colliders. Draped, the cardigan's front stood out flat over the lap like a lid
+      ([sheet](https://storage.googleapis.com/hasu-archive-docs/docs/media/drape403-cardigan.jpg)); `2004104305`'s shirt
+      moved at most 3.4 cm (clearance over the thighs median 1.1 → 1.2 cm) and `2007901101`'s not at all; the tailcoat's
+      front flaps lifted off the lap (up to 5.7 cm; vertices inside a leg collider 13 → 20). So a cloth's front has to
+      reach a tenth of the way down the thighs (`DRAPE_HEM`); the shortest skirt's reaches 13% (`3021102203`). Its
+      lowest particle overall wouldn't do: the tailcoat's tails hang far lower than its front. The hoodie (`2014104302`,
+      a long open one hanging at her sides) keeps the drape: it moves under 2.2 cm, nothing over the thighs, and it
+      holds still after 10 s of the held pose (in the first 3 s it settled 1.4 mm in a second, the game's 0.01). Short
+      skirts, by the same renders (vertices inside a leg collider, game's → draped): `3015104101` 91 → 0, `3021103205`
+      26 → 0 (`mot_00_20940`), `2014104103` 85 → 0 (`mot_00_20440`: the game's front panel lay 9–10 cm under the thigh
+      line, draped it lies on them, 0.3 cm median off, so the layer under it shows; still after 10 s, though it took
+      over 3 s to settle), `2023102311` and `2024102311` about 90 either way (the game's skirt already in the legs), the
+      rest 0 → 0 and nearer the thighs. The shortest, `3021102203`, slides its front about 3 cm back toward the hips in
+      `mot_00_20440` and its hem still creeps 3.3 mm a second after 10 s held (at most 1.3 mm a step; the game's 0.04
+      mm): #483. Leaving out the four changes nothing else: the other 164 cloths' vertices are bit for bit as before
+      (Unity's seated `mot_00_20940` capture replayed), and Tsuzuri's `3001102201` and Sayaka's `3001103209` seated in
+      both motions and all six costumes standing (`mot_00_00010`) render the same pixels as before. Tools and sheets:
+      `~/.cache/hasu-web-reader/drape403/` (`lap403.mjs` renders and measures in the viewer, `scan.ts` lists what the
+      test takes, `eqv.ts` compares two builds).
 - **Rooms** (View → Room, 2026-12-18 at the user's ask): the With×MEETS rooms in 3D around the members instead of a
   picture, the masterdata's livelocations names (`部室`, `梢自室`, `撮影スタジオ`…), the 14 with a room-shader export
-  (`live/stage/3d_stage_NN.glb`, 2–18 MB, loaded when picked, about 1.5 s from the local store). `src/characters/room.ts`
-  converts their materials as `LiveVenue.prepareVenue` does for a room (the room background shader, URP Unlit and
-  Unity's built-in Unlit/Texture; additive lights and the moving lights' bodies, `Fixture`, left out) and they sit on
-  the floor's group, in the game's space where members stand at the origin, lit as the live viewer lights members in
-  them (ChLight white ×1 at (45, 180, 0)). A picture or None leaves the room (the picture comes back), the Floor
+  (`live/stage/3d_stage_NN.glb`, 2–18 MB, loaded when picked, under 0.7 s from the local store in headless Chrome on
+  2026-12-23, about 0.3 s more than the copy took; the same memory, 89 MB of textures for 34). Since 2026-12-23 (#386)
+  each is drawn by the choreo viewer's own venue code, as the concert stages below are (`LiveVenue` as a still venue,
+  `loadVenueRoom` in `src/characters/room.ts`; before, room.ts had a copy of `prepareVenue`'s room rules, which left out
+  the `URP Particles/Unlit` glass, trophies and stands of rooms 12, 27, 28 and 29 that the choreo viewer draws), and they
+  sit on the floor's group, in the game's space where members stand at the origin, lit as the live viewer lights members
+  in them (ChLight white ×1 at (45, 180, 0)). A picture or None leaves the room (the picture comes back), the Floor
   controls hide while one is on, see-through Save leaves it out, links carry `room=NN`.
   **The concert stages and 31** (2026-12-21, #161's remaining work): 31 (八重咲ステージ_with用, the With×MEETS
   version of the concert stage, among the With×MEETS rooms) and the 17 Fes×LIVE venues with an export (`CONCERT_STAGES`
@@ -2796,9 +3207,19 @@ again: the viewer's entry for every build, the placeholder plugin gone, the Memb
   handle / floor grid act on the chosen one; the page keeps the others' outfit, motion, expression and blink and swaps
   them in when one is chosen (her motion goes on, not restarted). The stage (`characterStage.ts`) holds an `Actor` per
   member (her models, what drives her, her stand, shadow, expression and her own motion clock); play / pause, speed,
-  camera, background and controls are shared. **Each member's motion runs on its own clock** (2026-12-19, the user's
+  camera, background and controls are shared. **Members in the same outfit share its GLB** (#387, 2026-12-23, PR #475 on `agents/p2-161`, in
+  the beta): `CostumeKit`'s `share` (the character viewer only) loads each costume GLB once, keeps it at rest undrawn,
+  and gives every model a copy (`copyOf`: SkeletonUtils clone, materials copied with the same textures, object space
+  rebound, skeletons shared within the copy as in the GLB); cloth, face rig and pose are each model's. The GLB is freed
+  with the last model holding it, a grafted head's donor GLB with it. Measured in Chrome (Metal, ASTC), Kozue's
+  3001102102 twice: GPU textures 69 → 46 (the second member's 9 bone textures and her shadow remain), costume textures
+  30.2 → 18.2 MB, geometries 22 → 14, JS heap 146 → 102 MB, the second member ready in 37 ms against 58 ms from a
+  local server; one changing outfit (with phones' one kept model) or leaving disposed none of the other's 21
+  textures and 10 geometries. **Each member's motion runs on its own clock** (2026-12-19, the user's
   ask): a motion starts from its beginning when it's picked, whatever the others are at, loops on its own length,
-  and the play bar shows and scrubs the chosen member's (a performance's clock is its song's). With Repeat off each
+  and the play bar shows and scrubs the chosen member's (a performance's clock is its song's). A motion, a song or a saved look picked while paused plays
+  (2026-12-21, the user: so it's seen whole); a link or a saved scene opened paused stays paused, and a dancer's part
+  switched mid-song keeps the pause. With Repeat off each
   one holds at her end and the stage pauses when all have; play then starts again whoever is at her end. Each one's
   blink runs on her own clock. At most 3 members on touch screens, 6 elsewhere (Cleista:
   2 / 4 / 6 by its graphics setting); no height scaling (the game's models are at their own heights). Links carry the
@@ -2822,7 +3243,9 @@ again: the viewer's entry for every build, the placeholder plugin gone, the Memb
   recording's member order; with none left she keeps her story motion), all on the song's one audio and clock (the
   play bar and a seek move them together). Whose part sets the chosen member's: whoever danced it takes hers, from
   where the song is (a chip marks the parts others dance). A member who picks a story motion leaves the live alone,
-  standing where she was dancing, turned as she was, while the others dance on; one added mid-song comes on in her
+  standing where she was dancing, turned as she was, while the others dance on, and the play bar shows her motion's
+  name, length and clock while she's chosen (2026-12-21, the user; the song's audio and the live's stage go on by the
+  dancers' clock); one added mid-song comes on in her
   own part (or a free one) at the song's clock; the last one out ends it. Each is a `Performance` of her own sharing
   the live's chunks (releaseLive waits until no member dances it), so members in someone else's costume dance with
   hand IK as one alone does. With two or more dancing, each stands where her recording puts her on the live's stage,
@@ -2956,7 +3379,10 @@ again: the viewer's entry for every build, the placeholder plugin gone, the Memb
 - **View**: Full body / Upper body / Face fit a box measured from her bones (feet or the floor to the top of the
   head or a raised hand; hips up; neck up), in the part of the stage the header, window, rail, play bar and tabs
   leave open. Angles are relative to the way her shoulders face; ¾ right and Side put the camera to the viewer's
-  right. The lens slider is Photo Studio's (`src/live/photo.ts`). With others on the stage, Everyone fits all of them
+  right. A shot or angle picked (and Reset view) swings the camera round to it over 0.6 s, eased in and out, as
+  Cleista's framing buttons do (2026-12-22, the user's ask; `CharacterStage.frame`'s `glide`): the angle round her the
+  short way, the distance and target eased between, and it lands where the cut would; a press on the stage stops it
+  where it is, and reduced motion cuts. The lens slider is Photo Studio's (`src/live/photo.ts`). With others on the stage, Everyone fits all of them
   (above, "Several members on stage"). **Keep her size** (on by default, 2026-12-21,
   `CharacterStage.setLens`; localStorage `characters:keep-size`): the lens dollies the camera along its line to the
   view's target so distance × tan(half the field of view) stays, a dolly zoom: she stays the same size and only the
@@ -2967,6 +3393,10 @@ again: the viewer's entry for every build, the placeholder plugin gone, the Memb
   camera past the orbit's 30 m (a phone's full shot at 200 mm is 36 m out; up to 80 m, the far plane's 100), so in a
   room the camera can end up outside its walls. Measured 2026-12-21 (1280 x 800, a still pose): her height on screen
   484 px at 31 mm, 486 at 85 mm, 477 at 14 mm, 487 at 200 mm, 483 at 35 mm; with it off, 85 mm made her 1173 px.
+- **Big pictures are drawn in tiles** (captureStagePng, `camera.setViewOffset` per tile, past 4,096 px with the
+  supersampling): the backdrop keeps the placement it has on screen while they're drawn (`renderOnce`'s `tile`), where it
+  was fitted to each tile and so drawn again in every one, side by side (the user's report, 2026-12-21; reproduced by
+  capping the tile size at 1,024 px, fixed the same way).
 - **Save PNG** is `captureStagePng` (the choreo viewer's), see-through when View → Background is **Transparent**
   (2026-12-20, the user's ask, after a tester asked for transparent screenshots: a background choice, not a Save
   option; the stage then shows a checkerboard, 10 px squares, instead of its colour; links say `bg=transparent`): each tile drawn over black
@@ -3072,3 +3502,27 @@ again: the viewer's entry for every build, the placeholder plugin gone, the Memb
   her outfit, at 0.7 m), her add undone and redone, a 1.5 m move by the arrow keys undone to her place before.
 - Units and full names come from the masterdata (`units.tsv`, `unitcharacters.tsv`, `characters.tsv`) in
   `src/characters/cast.ts`.
+
+## SIFAS dances in the viewer (`sifas_export.py`, experimental, beta only)
+
+`scripts/sifas_export.py <music id> public/assets/live/sifas-so<id>` turns a SIFAS (School Idol Festival ALL
+STARS) MV into a live folder that Hasu costumes perform (motion chunks, the MV's camera work as `camera.json`
+for the On air view, the MV's lip-sync as lip/ chunks, an empty sub/ chunk, `audio.m4a`; no venue, eyes or
+expressions). `--members` picks who dances which
+part (centre first). A side quest: it's in the beta lane (`docs/beta.md`), not on `main`. Since 2026-12-19
+`live/sifas-so1060` is in the bucket so testers can open `live.html?live=sifas-so1060` (the user's call; before
+that SIFAS data stayed local, since the signer serves `live/` to anyone). Nothing on `main` links to it. The
+sources and every format detail are in the script's docstring:
+- Data: archive.org `ll-sifas-cdn-data` (decrypted JP masterdata, 51 MB: `masterdata.db`, `asset_a_ja.db`) and
+  `love-live-all-stars` (the CDN packs one by one; a song's are ~25 MB). Cache in `.inspect-tmp/sifas/`. Never
+  the 20 GB asset tars without asking.
+- The member clips are **Transform curves on a generic rig, not humanoid muscle clips** (an earlier note said
+  otherwise), so they're retargeted by world rotation onto each costume's Avatar and solved to muscles with
+  `mrs_smd.HumanPoseSolver`. The formation is each skeleton's `Move` node, in metres.
+- The MV's main timeline (`m_live_3d_asset.timeline`) holds one camera clip per shot (position, euler, fov; the
+  camera looks down the animated object's **-z**) and a `Member<n>` group per position whose LipSync track's
+  clips are `MemberLipSyncClip {index, weight}` (index 1-5 A/I/U/E/O, 6 N closed, 13 E2, 7/8 Smile/Laugh). The
+  live costumes' face rigs play them (no expressions.json: the normal face). Eye, gaze and cheek aren't read yet. Some
+  stretches have the legs keyed only every 0.82 s while members travel (1:26-1:31 in so1060: they glide); the
+  MV's close-up shots there keep the legs out of frame.
+- Song audio is a plain CRI ACB/AWB inside a metapack (no encryption, no HCA key).

@@ -45,6 +45,8 @@ export function useActiveVoiceSub(series: number, detail: CardDetail | null, def
     () => (active ? voiceCuesFor(detail, active.cue, defaultCid) : []),
     [active?.cue, detail, defaultCid],
   );
+  // the line's length from the card's data (sound.ts's ActiveVoice carries none), for the progress bar
+  const duration = active ? detail?.voiceLen?.[active.cue] ?? 0 : 0;
   const [cueIdx, setCueIdx] = useState(-1);
   const barRef = useRef<HTMLDivElement | null>(null);
 
@@ -63,15 +65,15 @@ export function useActiveVoiceSub(series: number, detail: CardDetail | null, def
         lastIdx = idx;
         setCueIdx(idx);
       }
-      if (barRef.current && active.duration > 0) {
-        const pct = Math.min(100, Math.max(0, (t / active.duration) * 100));
+      if (barRef.current && duration > 0) {
+        const pct = Math.min(100, Math.max(0, (t / duration) * 100));
         barRef.current.style.width = `${pct.toFixed(2)}%`;
       }
       raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [active?.id, active?.startedAt, active?.duration, cues]);
+  }, [active?.id, active?.startedAt, duration, cues]);
 
   return { active, cues, cueIdx, barRef };
 }

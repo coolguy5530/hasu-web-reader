@@ -9,6 +9,11 @@ Outputs:
   - Per-card checkpoint cache: `.inspect-tmp/card-voices-cache/voice_subs/<series>.json`
   - Merged cache committed to repo: `data_cache/card_voice_subs.json`
 
+`--ja-only` aligns the Japanese alone (`voice_subs_ja/`, `data_cache/card_voice_subs_ja.json`): every Japanese phrase
+keeps its own timing (pairing with English merges phrases to match its sentences), and rows carry no English:
+`[start, end, ja]` or `[start, end, ja, speaker_cid]`. It's what the site's own build uses while the English is held
+for LLLL Voices' permission (beta only).
+
 Format per cue in `card_voice_subs.json`:
   - Single-phrase cue: `[[start, end]]` (uses full `voiceText[cue]` / `voiceEn[cue]`; optional 3rd
     element `speaker_cid` only when a multi-speaker card has a single named speaker)
@@ -18,6 +23,7 @@ Format per cue in `card_voice_subs.json`:
 Usage:
   uv run --group karaoke scripts/align_card_voices.py --cards 1022527 1020501 1011501
   uv run --group karaoke scripts/align_card_voices.py               # align all 538 voiced cards
+  uv run --group karaoke scripts/align_card_voices.py --ja-only     # Japanese alone
 """
 from __future__ import annotations
 
@@ -734,7 +740,7 @@ class MMSAligner:
 
         result: list[list[Any]] = []
         for s_r, e_r, ja, en, cid in cleaned:
-            row: list[Any] = [s_r, e_r, ja, en]
+            row: list[Any] = [s_r, e_r, ja] if en_text is None else [s_r, e_r, ja, en]
             if cid is not None:
                 row.append(cid)
             result.append(row)
@@ -757,11 +763,14 @@ def main() -> None:
     ap.add_argument("--cards", nargs="*", type=int, help="Specific card series IDs to align")
     ap.add_argument("--force", action="store_true", help="Re-align even if per-card cache exists")
     ap.add_argument("--no-write-merged", action="store_true", help="Skip writing data_cache/card_voice_subs.json")
+    ap.add_argument("--ja-only", action="store_true", help="Japanese alone, each phrase timed on its own (card_voice_subs_ja.json)")
     args = ap.parse_args()
 
     ja_all = json.loads(VOICES_JA.read_text(encoding="utf-8"))["cards"]
-    en_all = json.loads(VOICES_EN.read_text(encoding="utf-8"))["cards"]
-    CACHE_DIR.mkdir(parents=True, exist_ok=True)
+    en_all = {} if args.ja_only else json.loads(VOICES_EN.read_text(encoding="utf-8"))["cards"]
+    cache_dir = CACHE_DIR.with_name("voice_subs_ja") if args.ja_only else CACHE_DIR
+    out_path = OUT_PATH.with_name("card_voice_subs_ja.json") if args.ja_only else OUT_PATH
+    cache_dir.mkdir(parents=True, exist_ok=True)
 
     card_files = sorted(CARDS_DIR.glob("*.json"))
     if args.cards:
@@ -776,7 +785,7 @@ def main() -> None:
         d = json.loads(p.read_text(encoding="utf-8"))
         if not d.get("voices"):
             continue
-        cache_p = CACHE_DIR / f"{series}.json"
+        cache_p = cache_dir / f"{series}.json"
         if cache_p.exists() and not args.force:
             cached_count += 1
             continue
@@ -803,11 +812,11 @@ def main() -> None:
                 audio_p = resolve_audio_path(series, v)
                 if not audio_p:
                     continue
-                card_out[cue] = aligner.align_cue(audio_p, ja_txt, en_map.get(cue))
+                card_out[cue] = aligner.align_cue(audio_p, ja_txt, None if args.ja_only else en_map.get(cue))
                 cues_done += 1
                 audio_sec_done += float(vlen_map.get(cue, 0.0))
 
-            (CACHE_DIR / f"{series}.json").write_text(
+            (cache_dir / f"{series}.json").write_text(
                 json.dumps(card_out, ensure_ascii=False, separators=(",", ":")) + "\n",
                 encoding="utf-8",
             )
@@ -829,7 +838,7 @@ def main() -> None:
     merged: dict[str, Any] = {}
     total_cues = 0
     total_segs = 0
-    for cp in sorted(CACHE_DIR.glob("*.json")):
+    for cp in sorted(cache_dir.glob("*.json")):
         data = json.loads(cp.read_text(encoding="utf-8"))
         if data:
             merged[cp.stem] = data
@@ -840,9 +849,9 @@ def main() -> None:
         "aligner": DEFAULT_MODEL_ID,
         "cards": merged,
     }
-    OUT_PATH.write_text(json.dumps(doc, ensure_ascii=False, separators=(",", ":")) + "\n", encoding="utf-8")
-    size_mb = OUT_PATH.stat().st_size / (1024 * 1024)
-    print(f"[align] wrote {OUT_PATH.relative_to(ROOT)}: {len(merged)} cards, {total_cues} cues, {total_segs} segments ({size_mb:.2f} MB)", flush=True)
+    out_path.write_text(json.dumps(doc, ensure_ascii=False, separators=(",", ":")) + "\n", encoding="utf-8")
+    size_mb = out_path.stat().st_size / (1024 * 1024)
+    print(f"[align] wrote {out_path.relative_to(ROOT)}: {len(merged)} cards, {total_cues} cues, {total_segs} segments ({size_mb:.2f} MB)", flush=True)
 
 
 if __name__ == "__main__":

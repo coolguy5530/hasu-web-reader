@@ -32,6 +32,7 @@ jobs:
           node services/asset-signer/server.test.mjs
           node services/admin/server.test.mjs
           node services/beta/server.test.mjs
+          node services/beta/feedbackIssue.test.mjs
 
       # scripts/check_live_dmx.mjs and check_live_particles.mjs run these under Node's type stripping, which
       # resolves only imports that name their .ts file
@@ -59,6 +60,12 @@ jobs:
 
       - name: Gacha draw tests
         run: node --experimental-strip-types --test src/gacha/rng.test.mjs src/gacha/anim/timeline.test.mjs
+
+      - name: School Idol Stage engine tests (its code is on beta-slice/idol-stage, so only where that's in)
+        run: |
+          if [ -f src/stage/engine/engine.test.mjs ]; then
+            node --experimental-strip-types --test src/stage/engine/engine.test.mjs
+          fi
 
       - name: Calendar tests
         run: node --experimental-strip-types --test src/calendar/model.test.mjs

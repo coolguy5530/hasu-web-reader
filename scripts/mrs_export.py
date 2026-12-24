@@ -34,7 +34,13 @@ The members' streams are the same as ALST's, as RPCs on their communicators:
 The 2023 recordings send motion as SyncMotionData(byte[668], 672 with a Jaw) on the costume (mrs_smd.py) and lip-sync
 and expressions as CommandPackets whose first value is the communicator's object id << 16:
   lip-sync     object[6] {u32 id << 16, byte A, I, U, E, O}
-  expression   object[4] {u32 id << 16, i32 NextId, i32 LastId, f32 Weight 0-100}
+  expression   object[4] {u32 id << 16, i32 NextId, i32 LastId, f32 Weight 0-100}: the operator's slider, a ramp of
+               packets over about 0.2 s
+  switch       object[3] {u32 id << 16, i32 NextId, i32 LastId}: the operator's button, ReceiveExpression with
+               IsSwitchControl (written as a switch packet, weight 0). In fes-20231129 its LastId is the previous switch's
+               NextId for 3890 of the 3949 after the video starts, and 2661 of all 4022 re-send the same expression (66-75%
+               per recording); the archive videos' eye closures follow them as they follow ALST's switch packets (#458,
+               docs/live-viewer.md)
 
 Times: each RPC's send time (the sender's clock, jitter-free) is mapped onto the timeline clock by
 the median of (send - time_ms), then onto the archive video's clock with --sync: the
@@ -46,6 +52,8 @@ Usage:
       [--live-start ISO] [--video archive/hls/<date>/index.m3u8] [--chunk-seconds 60]
   mrs_export.py <archive/mrs/<rec> dir> <out dir> --reactions-only   (adds audienceReactions to an existing
       index.json, on its stored clock)
+  mrs_export.py <archive/mrs/<rec> dir> <out dir> --faces-only   (rewrites expressions.json from an existing
+      index.json's stored clock; nothing else)
 """
 from __future__ import annotations
 
@@ -62,7 +70,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import alst_decode as A  # noqa: E402
 from alst_export import (carry_timeline_notes, details_fields, drop_reset_frames, unity_euler_quat,  # noqa: E402
-                         write_chunk, write_faces, write_items, write_sub_chunk)
+                         write_chunk, write_expressions, write_faces, write_items, write_sub_chunk)
 
 RPC, COMMAND, SPAWN, DESTROY = 11, 12, 13, 14
 # --body-delay measured per live (scripts/live_beat_sync.py against the archive video's music, docs/live-viewer.md "The
@@ -73,6 +81,7 @@ MOTION_BYTES = 542
 SMD_SIZES = (668, 672)  # 2023 recordings' SyncMotionData, 672 with a Jaw word (mrs_smd.SMD_SIZES)
 LIP_COMMAND = bytes.fromhex("1a000000020000008101c00600000089")  # 2023 lip-sync CommandPacket
 EXPR_COMMAND = bytes.fromhex("1f000000020000008101c00400000089")  # 2023 expression CommandPacket
+SWITCH_COMMAND = bytes.fromhex("1a000000020000008101c00300000089")  # 2023 expression switch CommandPacket
 GAP_SECONDS = 2.0  # slack when snapping a missing segment's span to the motion frames around it
 SEND_TIME = bytes.fromhex("e10100000087008a")  # Hashtable, 1 entry, byte key 0, long value
 # an init-list spawn entry: u32 object id, u32 len + name, u32 len + params
@@ -346,7 +355,12 @@ def init_prop_states(data: bytes, start: int):
 # the final liveprops' 106 (which no final prefab has, so a later recording can't spawn them) alongside 10, 16 and 21,
 # which meant other things then. Each mapped id's recorded Move is its final prefab's own pose; why each id maps where it
 # does, and which stay out: docs/live-viewer.md, "Room props" (approved by the user 2026-12-23, #171).
-OLD_CLUB_ROOM_PROPS = {10: 5, 16: 7, 21: 10, 120: 4, 118: 6, 115: 78}
+OLD_CLUB_ROOM_PROPS = {10: 5, 16: 7, 21: 10, 120: 4, 118: 6, 114: 79, 115: 78}
+# Where a mapped prop stood when the recording has no Move for it and the final prefab's own pose is wrong for it, fitted
+# to the archive video (the user's ask, 2026-12-23): 114, wm-20231102's Halloween balloons (079), its root moved so
+# the balloons projected through the cameraman camera on air at 678 s overlap the broadcast's (orange/purple pixels in
+# the frame's bottom 180 rows: IoU 0.59, 0 at the prefab's pose); docs/live-viewer.md, "Room props".
+OLD_CLUB_ROOM_POSES = {114: [-0.05, 0.0, 2.6]}
 LAST_PROP_ID = 106  # the final masterdata's liveprops
 
 
@@ -355,6 +369,8 @@ def write_props(out_dir: Path, props: dict) -> list:
     if any(o["prop"] > LAST_PROP_ID for o in rows):  # the 2023 numbering: final ids, the recorded one kept as "was"
         rows = [{**o, "prop": OLD_CLUB_ROOM_PROPS[o["prop"]], "was": o["prop"]} if o["prop"] in OLD_CLUB_ROOM_PROPS else o
                 for o in rows]
+        rows = [{**o, "position": [[o["from"], OLD_CLUB_ROOM_POSES[o["was"]]]]}
+                if o.get("was") in OLD_CLUB_ROOM_POSES and not o["position"] else o for o in rows]
     rows.sort(key=lambda o: (o["prop"], o["from"]))
     (out_dir / "props.json").write_text(json.dumps({"format": "live-props/1", "props": rows},
                                                    ensure_ascii=False, separators=(",", ":")))
@@ -413,6 +429,94 @@ def room_only(mrs_dir: Path, out_dir: Path) -> None:
             (out_dir / "index.json").write_text(json.dumps(index, ensure_ascii=False, separators=(",", ":")))
         print(f"wrote props.json: {len(rows)} props, {sum(len(r['position']) for r in rows)} moves, "
               f"{sum(len(r['visible']) - 1 for r in rows)} visibility changes, {sum(r['until'] is not None for r in rows)} removed")
+
+
+def expression_command(tail: bytes) -> tuple[int, tuple] | None:
+    """A 2023 expression CommandPacket (the bytes after "CommandPacket") -> (ExpressionCommunicator object id,
+    (NextId, LastId, weight 0-1, IsSwitchControl)), or None: the slider's object[4] with its weight, or the button's
+    object[3], a switch packet (weight 0, as ReceiveExpression sends one)."""
+    if tail.startswith(EXPR_COMMAND) and len(tail) >= 35 and tail[20:21] == tail[25:26] == b"\x85" \
+            and tail[30:31] == b"\x8b":
+        w, switch = struct.unpack_from("<f", tail, 31)[0] / 100, False
+    elif tail.startswith(SWITCH_COMMAND) and len(tail) >= 30 and tail[20:21] == tail[25:26] == b"\x85":
+        w, switch = 0.0, True
+    else:
+        return None
+    return (struct.unpack_from("<I", tail, 16)[0] >> 16,
+            (struct.unpack_from("<i", tail, 21)[0], struct.unpack_from("<i", tail, 26)[0], w, switch))
+
+
+def rpc_expression(v: bytes) -> tuple:
+    """ReceiveExpression's byte[4] (NextId, LastId, Weight 0-100, IsSwitchControl) -> (next, last, weight 0-1, switch)."""
+    return v[0], v[1], v[2] / 100, bool(v[3])
+
+
+def add_expression(expr: dict, pre_expr: dict, cid: int, t: float, e: tuple) -> None:
+    """One expression packet at video time t: kept, or before the video starts (t < -1 s) remembered as the state at its
+    start (the latest one). The 2023 CommandPackets have no send time and a burst's records share their time_ms, so a
+    switch and a slider step can land on the same time (146 times in the 9 recordings): the later one in the recording
+    goes 1 ms after the other, so neither is lost. Packets of one kind at one time keep the last (a burst of slider
+    steps; the same packet again where segments overlap)."""
+    if t >= -1.0:
+        events = expr.setdefault(cid, {})
+        while t in events and events[t][3] != e[3] and events[t] != e:
+            t = round(t + 0.001, 4)
+        events[t] = e
+    elif t >= pre_expr.get(cid, (-1e9, None))[0]:
+        pre_expr[cid] = (t, e)
+
+
+def merge_pre_video(expr: dict, pre_expr: dict) -> None:
+    """The state at the video's start (t = 0) from the last packet before it, unless one from its last second is kept.
+    A switch packet is written as the cross-fade it had finished (weight 1, no switch): its fade and blink were over a
+    second before the video, so they mustn't play again at its start."""
+    for cid, (_, e) in pre_expr.items():
+        events = expr.setdefault(cid, {})
+        if not any(t <= 0 for t in events):
+            events[0.0] = (e[0], e[1], 1.0, False) if e[3] else e
+
+
+def faces_only(mrs_dir: Path, out_dir: Path) -> None:
+    """--faces-only: expressions.json from the recording, on the clock the index stores, as the full export writes it
+    (ReceiveExpression RPCs, the 2023 expression and switch CommandPackets); the lip chunks and everything else stay."""
+    index = json.loads((out_dir / "index.json").read_text())
+    clock = Clock(index["clock"]["sendMinusTimelineMs"], [tuple(p) for p in index["clock"]["sync"]])
+    objects: dict[int, tuple[str, int | None]] = {}
+    expr: dict = {}
+    pre_expr: dict = {}
+
+    def spawned(uid: int, name: str, params: bytes) -> None:
+        vals = spawn_params(params)[0]
+        objects[uid] = (name, vals[0] if vals and vals[0] in A.CHARACTERS else None)
+
+    for seg in sorted(mrs_dir.glob("segment_*.ias")):
+        data = seg.read_bytes()
+        start, recs = records(data)
+        for m in INIT_SPAWN.finditer(data, 0, start):
+            uid = struct.unpack("<I", m.group(1))[0] & 0xFFFF
+            if struct.unpack("<I", m.group(2))[0] == len(m.group(3)) and uid not in objects:
+                plen = struct.unpack("<I", m.group(4))[0]
+                spawned(uid, m.group(3).decode(), data[m.end():m.end() + plen])
+        for t_ms, pt, body in recs:
+            if pt == SPAWN and len(body) >= 8:
+                uid, nl = struct.unpack_from("<II", body, 0)
+                plen = struct.unpack_from("<I", body, 8 + nl)[0]
+                spawned(uid & 0xFFFF, body[8:8 + nl].decode("ascii", "replace"), body[12 + nl:12 + nl + plen])
+            elif pt == DESTROY and len(body) >= 4:
+                objects.pop(struct.unpack_from("<I", body, 0)[0] & 0xFFFF, None)
+            elif pt == COMMAND and b"CommandPacket" in body:
+                if (ex := expression_command(body[body.find(b"CommandPacket") + 13:])) is None:
+                    continue
+                prefab, cid = objects.get(ex[0], ("", None))
+                if cid and prefab == "ExpressionCommunicator":
+                    add_expression(expr, pre_expr, cid, clock.at(t_ms, None), ex[1])
+            elif pt == RPC and len(body) >= 13 and b"ReceiveExpression" in body[13:40]:
+                uid, name, vals, sent = rpc(body)
+                cid = objects.get(uid, ("", None))[1]
+                if name == "ReceiveExpression" and cid and vals and len(vals[0]) == 4:
+                    add_expression(expr, pre_expr, cid, clock.at(t_ms, sent), rpc_expression(vals[0]))
+    merge_pre_video(expr, pre_expr)
+    write_expressions(out_dir, expr, 0.0)
 
 
 def reactions_only(mrs_dir: Path, out_dir: Path) -> None:
@@ -563,12 +667,17 @@ def main() -> None:
                          "stored clock")
     ap.add_argument("--reactions-only", action="store_true",
                     help="only add the crowd reactions (audienceReactions) to the out dir's index.json")
+    ap.add_argument("--faces-only", action="store_true",
+                    help="rewrite only expressions.json from the recording, on the out dir's index.json's stored clock")
     a = ap.parse_args()
     if a.room_only:
         room_only(a.mrs_dir, a.out_dir)
         return
     if a.reactions_only:
         reactions_only(a.mrs_dir, a.out_dir)
+        return
+    if a.faces_only:
+        faces_only(a.mrs_dir, a.out_dir)
         return
     if not a.sync:
         ap.error("--sync is required")
@@ -718,22 +827,12 @@ def main() -> None:
                     if cid and prefab == "LipCommunicator" and t >= -1.0:
                         faces["lip"].setdefault(cid, {})[t] = [x / 100 for x in mouth] + [0.0]
                     continue
-                if tail.startswith(EXPR_COMMAND) and len(tail) >= 35 and tail[20:21] == tail[25:26] == b"\x85" \
-                        and tail[30:31] == b"\x8b":
-                    # 2023 expression: object[4] {u32 ExpressionCommunicator object id << 16, i32 NextId,
-                    # i32 LastId, f32 Weight 0-100}; no IsSwitchControl, so these recordings never blink in the viewer
-                    # (faceTiming.ts switchBlink; the 2023 client that read them isn't in any dump)
-                    uid = struct.unpack_from("<I", tail, 16)[0] >> 16
-                    nxt, last, w = struct.unpack_from("<i", tail, 21)[0], struct.unpack_from("<i", tail, 26)[0], \
-                        struct.unpack_from("<f", tail, 31)[0]
-                    prefab, cid = objects.get(uid, ("", None))
+                if (ex := expression_command(tail)) is not None:
+                    # 2023 expression: the slider's weight or the button's switch packet (faceTiming.ts switchBlink
+                    # blinks on the switches; the 2023 client that read them isn't in any dump)
+                    prefab, cid = objects.get(ex[0], ("", None))
                     if cid and prefab == "ExpressionCommunicator":
-                        t = clock.at(t_ms, None)
-                        e = (nxt, last, w / 100, False)
-                        if t >= -1.0:
-                            faces["expr"].setdefault(cid, {})[t] = e
-                        elif t >= pre_expr.get(cid, (-1e9, None))[0]:
-                            pre_expr[cid] = (t, e)
+                        add_expression(faces["expr"], pre_expr, cid, clock.at(t_ms, None), ex[1])
                     continue
                 j = tail.find(b"\xc0\x02\x00\x00\x00\x86")
                 if j >= 0 and len(body) == 102:
@@ -791,8 +890,7 @@ def main() -> None:
                         if t >= pre_video.get(cid, (-1e9, None))[0]:
                             pre_video[cid] = (t, bool(v))
                     elif name == "ReceiveExpression" and len(v) == 4:
-                        if t >= pre_expr.get(cid, (-1e9, None))[0]:
-                            pre_expr[cid] = (t, (v[0], v[1], v[2] / 100, bool(v[3])))
+                        add_expression(faces["expr"], pre_expr, cid, t, rpc_expression(v))
                     elif name == "ReceiveItemVisible":
                         item_visible(items, uid, v, t)
                     continue
@@ -818,7 +916,7 @@ def main() -> None:
                 elif name == "ReceiveLipSync" and len(v) == 6:
                     faces["lip"].setdefault(cid, {})[t] = [x / 100 for x in v]
                 elif name == "ReceiveExpression" and len(v) == 4:
-                    faces["expr"].setdefault(cid, {})[t] = (v[0], v[1], v[2] / 100, bool(v[3]))
+                    add_expression(faces["expr"], pre_expr, cid, t, rpc_expression(v))
                 elif name == "UpdateAvatarVisibility" and prefab == "VisibleCommunicator":
                     visibility.setdefault(cid, set()).add((t, bool(v)))
                 elif name == "ReceiveItemVisible":
@@ -831,10 +929,7 @@ def main() -> None:
     fix_offset_muscles(motion, a.muscle_packing)
     for cid, (_, vis) in pre_video.items():
         visibility.setdefault(cid, set()).add((0.0, vis))
-    for cid, (_, e) in pre_expr.items():
-        events = faces["expr"].setdefault(cid, {})
-        if not any(t <= 0 for t in events):  # one kept from the last second before the video is newer
-            events[0.0] = e
+    merge_pre_video(faces["expr"], pre_expr)
     # setlist: each (timeline, start) once, in time order (retransmitted commands repeat)
     timelines = [dict(start=s, timeline=tl) for s, tl in sorted({(t["start"], t["timeline"]) for t in timelines})]
     (a.out_dir / "motion").mkdir(parents=True, exist_ok=True)

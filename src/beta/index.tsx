@@ -201,6 +201,7 @@ function BetaFeedback() {
             <p className="mt-3 text-xs text-muted">
               Also sent: this page's link, your device and browser, and recent errors{me ? `, from ${me}` : ""}.
             </p>
+            <p className="mt-1 text-xs text-muted">What you write becomes a public GitHub issue, without your name or the picture.</p>
             {state === "error" && <p className="mt-2 text-xs text-amber-300">{error}</p>}
             <div className="mt-4 flex justify-end gap-2">
               <button type="button" onClick={() => setOpen(false)} className={`min-h-11 rounded-md px-4 text-muted hover:text-fg ${FOCUS}`}>

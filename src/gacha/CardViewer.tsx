@@ -179,6 +179,7 @@ export function CardViewer({ series, lang, save, titles, onClose, gachaHref, nav
 }) {
   const v = VIEWER[lang];
   const [cards, setCards] = useState<CardsFile | null>(null);
+  // the card's voice line words, for the get movie's subtitles
   const [detail, setDetail] = useState<CardDetail | null>(null);
   const [view, setView] = useState<View>({ kind: "art", after: false });
   const [getPart, setGetPart] = useState<"in" | "loop">("in");
@@ -211,6 +212,7 @@ export function CardViewer({ series, lang, save, titles, onClose, gachaHref, nav
     gachaSound.startMoment(series);
     return () => {
       live = false;
+      setDetail(null);
       gachaSound.endMoment();
     };
   }, [view.kind, series]);
@@ -292,7 +294,8 @@ export function CardViewer({ series, lang, save, titles, onClose, gachaHref, nav
               )
             }
           />
-          <HeroVoiceSubtitles series={series} detail={detail} defaultCid={card.m[0] ?? null} lang={lang} lift={14} />
+          {/* above the loading pill in the bottom-right corner (the get movie's loop loads while its line plays) */}
+          <HeroVoiceSubtitles series={series} detail={detail} defaultCid={card.m[0] ?? null} lang={lang} lift={56} />
           <CornerLoading waiting={held.waiting} progress={held.progress} />
           <button type="button" onClick={onClose} aria-label={v.close} title={v.close} className={`absolute right-2 top-2 flex h-10 w-10 items-center justify-center rounded-full bg-black/50 text-white hover:bg-black/70 ${FOCUS}`}>
             <X size={18} />

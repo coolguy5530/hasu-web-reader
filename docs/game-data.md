@@ -75,8 +75,75 @@ and its notes are in `.inspect-tmp/tools/hailstorm/`.
   Bytes 0–15 are the AES-128 key and 16–31 the IV; decrypt with AES-CBC/PKCS7, then decompress an
   LZ4 frame. `blob64` is a `<PrivateImplementationDetails>` `FieldRVA` array: 5.1.0
   `global-metadata.dat` field-default entry 5121 (it's in `hailstorm.py`). Masterdata `.tsv`
-  decode to a binary table format, and rhythm-game `.bytes` charts still look scrambled after this
-  step (another layer, not looked at yet).
+  decode to a binary table format, and rhythm-game `.bytes` charts carry one more raw-deflate layer
+  (below). The beta's Calls (MIX) overlay takes its tempos from them (`docs/live-viewer.md`, "Calls (MIX)").
+
+**Rhythm-game charts (`scripts/decode_charts.py`).** Verified 2026-12-22 against client 5.1.0 (`dump.cs` /
+`libil2cpp.so`) and the R2606002 catalog (617 `.bytes` records: 154 songs × 4 difficulties +
+`rhythmgame_chart_system_preview.bytes`).
+- **Naming (`RhythmGameAddresses.Chart.Address`, RVA `0x4996E04`)**:
+  `rhythmgame_chart_{musicsId}_{difficulty:D2}.bytes` (`MusicScoreDifficulty`: `01` Normal, `02` Hard,
+  `03` Expert, `04` Master). `musicsId` is the 6-digit id in `musics.tsv` (distinct from a live
+  `index.json`'s `songId`, e.g. 雪舞う空と二秒の永遠 is `songId` 859 in `fes-20251228` and `musicsId`
+  `405129`).
+- **Decompression (`ChartResolver..ctor` `0x4AF19E4` → `ToBuildData` `0x4AF1984` → `DeflateCompressor.Decompress` `0x4C3E52C`)**:
+  after `AssetDecoder.DecodeRaw` (Hailstorm `resource_type` 192: AES-128-CBC/PKCS7 + LZ4 frame),
+  the payload is raw RFC 1951 deflate (`System.IO.Compression.DeflateStream`, Python
+  `zlib.decompress(payload, -15)`) encoding a UTF-8 JSON string parsed by
+  `JsonUtility.FromJson<ChartBuildData>` (`0x56FB3B4`).
+- **JSON layout**:
+  - Top-level keys: `Notes`, `Bpms` (`[{Bpm, Time}]`; 44 charts have BPM changes), plus authoring
+    fields `Beats` (`[{Numerator, Denominator, Time}]`; 37 charts have non-4/4 meters) and `Offset`
+    (non-zero on 8 charts: `-0.01` or `+0.05`, already baked into `just`/`holds`/`Bpms[].Time` and
+    ignored by `ChartBuildData` at runtime).
+  - `ChartNoteUnit` (`OnAfterDeserialize`, `0x4999A74`): `Uid` (`ushort`), `just` (string → `float`
+    seconds), `holds` (`string[]` → `float[]` tick/end seconds; empty on non-Hold notes), and `Flags`
+    (`ulong` bitfield, 28 bits used; bits 28–63 are 0 across all 388,183 raw segments).
+  - `Flags` bit layout (`NoteFlagsResolver..ctor`, `0x4990570`):
+    bits 0–3 `Type` (`NoteTypes`: `0` Single, `1` Hold, `2` Flick, `3` Trace),
+    bits 4–9 `R1Raw`, bits 10–15 `R2Raw`, bits 16–21 `L1Raw`, bits 22–27 `L2Raw`.
+    The playfield has 60 sub-lanes `0..59` left-to-right (`SlopeResolver.Inject`, `0x4C31028`, pivot
+    `29.5`, `RhythmGameConsts.Mirror(x) = 59 - x`). `L1..R1` is the start span (`L1Raw < R1Raw` on
+    all 388,183 notes, width `R1 - L1 + 1`); `L2..R2` is the end span on Hold notes (`0` otherwise).
+  - **Hold/slide chains and combo count** (`ChartResolver.Prepare` `0x4AF11A4`, `RhythmGameConsts.IsCombine`
+    `0x4996FAC`, `GetHolds` `0x49970CC`, `ChartResolver.Inject` `0x4AF0CF8`): consecutive Hold
+    segments (`next.Uid > prev.Uid`, `prev.L2Raw == next.L1Raw`, `prev.R2Raw == next.R1Raw`,
+    `|prev.holds[-1] - next.just| < 0.0001f`) link via `Prev`/`Next` (15,964 chains across the 617
+    charts, up to 314 segments long). The chain head's `Holds` is regenerated in `float32` every half
+    beat (`30 / bpm` s) from `head.Just` to `tail.Holds[-1]`, dropping the last mid-tick if
+    `trunc(|end - tick| × 10000) <= 1`. `AllNoteSize` sums `1 + len(Holds)` over notes with `Prev == null`.
+- **Checks (2026-12-22)**:
+  - All 617/617 charts decode with `uv run --group data python -I scripts/decode_charts.py --all --write-index`
+    (writes to git-ignored `.inspect-tmp/charts/` by default; uploaded 2026-12-22 to
+    `gs://hasu-archive-assets/live/charts/`, 619 JSON files, 7.7 MiB gzipped); all 616/616 song charts
+    match `musicscores.tsv`'s `NormalMaxCombo`–`MasterMaxCombo` exactly (0 mismatches).
+  - Audio check on 雪舞う空と二秒の永遠 (`405129`, BPM 130, 120.00 s; Normal 193 / Hard 460 / Expert 628 /
+    Master 981 combo): against the game's own `bgm_live_40512901.acb` (stream `…_bpm130`, audio BPM
+    129.9), at 0 ms offset note times have 2.72–3.42× baseline onset energy and 14.2–14.7 ms median
+    distance to the nearest onset peak (80.3–85.8% within 50 ms). Against
+    `public/assets/live/fes-20251228/audio.m4a` (`start = 2536.96 s`, live BPM 130.4), onset-envelope
+    cross-correlation locks all six 20 s chunks of `bgm_live_40512901.acb` at `+5.857 s` (`±10 ms`,
+    i.e. `2542.82 s` in `audio.m4a` after the stage intro), where all 4 difficulties score 2.19–2.62×
+    baseline with 14.0–18.0 ms median onset distance (79.8–87.5% within 50 ms). All 5 songs in
+    `fes-20251228` match live audio BPM within 0.4 BPM (`405117` 140 vs 139.7, `405118` 203 vs 203.0,
+    `405120` 172 vs 171.6, `405123` 171 vs 171.0, `405129` 130 vs 130.4).
+  - **Fes×LIVE alignment (`scripts/align_charts.py`, `live/charts/alignments.json`)**: checked across all
+    20 Fes×LIVE concerts (97 performances: 74 have a rhythm-game chart; 23 performances of 21 titles have
+    none in the dump, and not only older songs: 月夜見海月, AURORA FLOWER, COMPASS and いつでも、いつまでも are
+    2024–2025 songs, and 365 Days isn't in `musics.tsv` at all). All 74/74 align cleanly with zero mismatches (`0` mismatch): **34 `full`** (the game track is
+    an unbroken opening segment of the full-size live performance, 48-band spectral cosine similarity
+    0.74–0.92; e.g. `fes-20251228` 雪舞う空と二秒の永遠 `405129`, シアター生き様 `405123`, バイタルサイン
+    `405118`) and **40 `split`** (the game track skips verse 2 / bridge and splices straight to the outro,
+    so `alignments.json` gives two segments `[0..spliceChartSec]` at `audioOffsetSec` and
+    `[spliceChartSec..chartEndSec]` at `outroAudioOffsetSec`; the splice is found to one 20 ms spectrum
+    frame (since 2026-12-23; before, to the whole second), e.g. Dream Believers `105101` splices at
+    99.20–99.32 s with `+177.8 s` skipped in all 9 of its performances). Median note-to-onset distance across all 74 aligned
+    performances is ~4.6 ms (range 3.2–20.2 ms, onset enrichment 1.62–3.28× baseline).
+  - **24 of the 74 use another version's chart** (`titleMatch: "version_variant"`): the dump charts only
+    104期-and-later versions, so a performance titled without its version (20: 17 from October 2023 to March 2024,
+    the 103期 year, and Dream Believers three times in 2025–26), `夏めきペイン（105期Ver.）` (405111 has no chart) or `Dream Believers（SAKURA Ver.）` (104119, none) gets the
+    charted version of the same song (the title without its bracket, `bare_title`). A stand-in:
+    `docs/data-not-from-the-dump.md`.
 
 ## The game's code (`data-inspect/client-dump-5.1.0/`)
 

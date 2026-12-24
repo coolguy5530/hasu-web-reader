@@ -3,6 +3,8 @@ import { ArrowLeft, Captions, ChevronDown, ChevronLeft, ChevronRight, Expand, Pa
 import { assetUrl } from "../remoteAssets";
 import { GameRange } from "../components/GameRange";
 import { MemberBadge } from "../components/MemberBadge";
+import { EdgeArrows, useEdgeEnds } from "../components/EdgeArrows";
+import { scrollCarouselTo } from "../components/scrollCarousel";
 import { useEscape } from "./escape";
 import type { GachaIndex } from "./catalog";
 import { NAMES_EN } from "./listState";
@@ -59,7 +61,7 @@ export const PAGE_TEXT = {
     morePool: (n: number) => `ほか ${n} 件のガチャで排出`, gp: "GP PRIZE交換", gpCost: (n: number, from: string) => `GP PRIZE交換チケット ×${n}（${from}〜）`,
     tickets: "セレクトチケット", moreTickets: (n: number) => `ほか ${n} 件`, noSource: "入手方法はデータにありません",
     pulled: (d: string) => `入手日時 ${d}`, notPulled: "まだガチャで引いていません",
-    memberCards: (n: string) => `${n}のカード`, all: "すべて見る", loading: "読み込み中…", failed: "読み込めませんでした", retry: "再読み込み",
+    memberCards: (n: string) => `${n}のカード`, all: "すべて見る", morePrev: "左へスクロール", moreNext: "右へスクロール", loading: "読み込み中…", failed: "読み込めませんでした", retry: "再読み込み",
     voiceCredit: (
       <>
         ボイスの文字起こし:{" "}
@@ -89,7 +91,7 @@ export const PAGE_TEXT = {
     morePool: (n: number) => `in ${n} more gachas`, gp: "GP PRIZE exchange", gpCost: (n: number, from: string) => `${n} GP PRIZE tickets (from ${from})`,
     tickets: "Select tickets", moreTickets: (n: number) => `${n} more`, noSource: "How it was given out isn't in the data",
     pulled: (d: string) => `Obtained ${d}`, notPulled: "Not pulled in the gacha yet",
-    memberCards: (n: string) => `${n}'s cards`, all: "See all", loading: "Loading…", failed: "Couldn't load this card", retry: "Try again",
+    memberCards: (n: string) => `${n}'s cards`, all: "See all", morePrev: "Scroll left", moreNext: "Scroll right", loading: "Loading…", failed: "Couldn't load this card", retry: "Try again",
     voiceCredit: (
       <>
         Japanese voice transcripts from{" "}
@@ -128,7 +130,10 @@ export function CardPage({ series, cards, index, lang, save, list, onBack, onOpe
 }) {
   const p = PAGE_TEXT[lang];
   const card = cards.cards[series];
-  const [detail, setDetail] = useState<CardDetail | null>(null);
+  // the details with the card they're for: on the render that moves to another card, the last card's aren't taken for
+  // its (a file named with the new card and the old card's cue, say)
+  const [loaded, setLoaded] = useState<{ series: number; detail: CardDetail } | null>(null);
+  const detail = loaded?.series === series ? loaded.detail : null;
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [after, setAfter] = useState(false);
@@ -147,10 +152,10 @@ export function CardPage({ series, cards, index, lang, save, list, onBack, onOpe
 
   useEffect(() => {
     let live = true;
-    setDetail(null);
+    setLoaded(null);
     setFailed(false);
     loadCardDetail(series).then(
-      (d) => live && setDetail(d),
+      (d) => live && setLoaded({ series, detail: d }),
       () => live && setFailed(true),
     );
     return () => {
@@ -182,7 +187,8 @@ export function CardPage({ series, cards, index, lang, save, list, onBack, onOpe
   );
 
   // the get movie's sound, as the gacha popup plays it: the pull's BGM under the movie and the card's get voice
-  // (`gacha_0002`, 5 s into the intro; gachaSound.startMoment / endMoment, src/gacha/sound.ts)
+  // (gacha_0002, 5 s into the intro; gachaSound.startMoment / endMoment, src/gacha/sound.ts). A tap on the page's Get
+  // movie plays it even with the gacha's sound off: its mute button isn't on this page
   useEffect(() => {
     if (media !== "get") return;
     gachaSound.startMoment(series, { forceAudio: true });
@@ -213,14 +219,29 @@ export function CardPage({ series, cards, index, lang, save, list, onBack, onOpe
       return;
     }
     const delayS = trainingStartsLoop ? 1.0 : 4.0;
-    gachaSound.startTrainingMoment(series, voiceUrl(series, v), v[0], delayS, detail?.voiceLen?.[v[0]]);
+    gachaSound.startTrainingMoment(series, voiceUrl(series, v), v[0], delayS);
     return () => gachaSound.endTrainingMoment(0.22);
-  }, [media, series, effectiveTrainMode, trainingVoice, messageVoice, trainingStartsLoop, detail?.voiceLen, replayRun]);
+  }, [media, series, effectiveTrainMode, trainingVoice, messageVoice, trainingStartsLoop, replayRun]);
 
   const replayMovie = useCallback(() => {
     if (media === "get" || media === "training") gachaSound.unlock(true);
     setReplayRun((n) => n + 1);
   }, [media]);
+
+  // the training movie's line (TrainingMovieAnimationSceneController.StartTrainingVideo, 5.1.0 RVA 0x4220524):
+  // EvolveTimes 1 plays picture_ur_training_<series>_in, then _loop, with training_0001 4 s in (a 1 s wait and the
+  // cover's 3 s fade); EvolveTimes 2 plays _loop with message_0001 1 s in. A card with only message_0001 plays it as
+  // the first
+  const trainingVoice = detail?.voices?.find((v) => v[0] === "training_0001") ?? null;
+  const messageVoice = detail?.voices?.find((v) => v[0] === "message_0001") ?? null;
+  const bothTrainVoices = !!(trainingVoice && messageVoice);
+  const trainVoice = bothTrainVoices ? (trainMode === "message" ? messageVoice : trainingVoice) : (trainingVoice ?? messageVoice);
+  const trainingStartsLoop = bothTrainVoices && trainMode === "message";
+  useEffect(() => {
+    if (media !== "training" || !trainVoice) return;
+    gachaSound.startTrainingMoment(series, voiceUrl(series, trainVoice), trainVoice[0], trainingStartsLoop ? 1 : 4);
+    return () => gachaSound.endTrainingMoment(0.22);
+  }, [media, series, trainVoice, trainingStartsLoop]);
 
   const pos = list.indexOf(series);
   const prev = pos > 0 ? list[pos - 1] : null;
@@ -371,6 +392,25 @@ export function CardPage({ series, cards, index, lang, save, list, onBack, onOpe
                 </button>
               </div>
             )}
+            <div className="absolute bottom-2.5 right-2.5 z-30 flex gap-1.5">
+              {detail?.voiceText && (
+                <button
+                  type="button"
+                  onClick={() => setSubsOn((on) => !on)}
+                  aria-pressed={subsOn}
+                  aria-label={p.subs}
+                  title={p.subs}
+                  className={`flex h-10 w-10 items-center justify-center rounded-full backdrop-blur ${subsOn ? "bg-black/55 text-white hover:bg-black/70" : "bg-black/40 text-white/45 hover:bg-black/60"} ${FOCUS}`}
+                >
+                  <Captions size={16} />
+                </button>
+              )}
+              {media === "art" && (
+                <button type="button" onClick={() => setZoom(true)} aria-label={p.zoom} title={p.zoom} className={`flex h-10 w-10 items-center justify-center rounded-full bg-black/55 text-white backdrop-blur hover:bg-black/70 ${FOCUS}`}>
+                  <Expand size={16} />
+                </button>
+              )}
+            </div>
           </Stage>
           {/* what the picture shows (the popup's Show segment): only where there's more than the art */}
           {!!(card.home?.length || card.movie || detail?.training) && (
@@ -517,7 +557,7 @@ export function CardPage({ series, cards, index, lang, save, list, onBack, onOpe
 
           {memberCards.length > 1 && (
             <Section title={p.memberCards(memberName(card.m[0]))} action={<button type="button" onClick={() => onMember(card.m[0])} className={`font-jp text-xs text-action ${FOCUS}`}>{p.all}</button>}>
-              <MemberStrip list={memberCards} current={series} cards={cards} lang={lang} onOpen={onOpen} />
+              <MemberStrip list={memberCards} current={series} cards={cards} lang={lang} onOpen={onOpen} labels={[p.morePrev, p.moreNext]} />
             </Section>
           )}
 
@@ -951,6 +991,8 @@ function SkillCredit({ mode, src }: { mode: "sis" | "rg"; src?: string[] }) {
   );
 }
 
+/** The card's voice lines: one plays at a time on gachaSound's voice channel, so a tapped line takes over from a movie's
+ *  (fading it out) and is subtitled over the picture; the movie's own line shows here as playing too. */
 function Voices({ series, detail, defaultCid, lang, p }: { series: number; detail: CardDetail; defaultCid: number | null; lang: Lang; p: (typeof PAGE_TEXT)["ja"] | (typeof PAGE_TEXT)["en"] }) {
   const { active, cues, cueIdx, barRef } = useActiveVoiceSub(series, detail, defaultCid);
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
@@ -961,10 +1003,7 @@ function Voices({ series, detail, defaultCid, lang, p }: { series: number; detai
       gachaSound.stopCardVoice();
       return;
     }
-    gachaSound.playCardVoice(series, voiceUrl(series, v), v[0], {
-      source: "manual",
-      duration: detail.voiceLen?.[v[0]],
-    });
+    gachaSound.playCardVoice(series, voiceUrl(series, v), v[0], { source: "manual" });
   };
   const toggleExpand = (cue: string) => {
     setExpanded((prev) => {
@@ -1134,31 +1173,37 @@ function Tickets({ label, more, tickets, lang }: { label: string; more: (n: numb
   );
 }
 
-function MemberStrip({ list, current, cards, lang, onOpen }: { list: number[]; current: number; cards: CardsFile; lang: Lang; onOpen: (s: number) => void }) {
-  const ref = useRef<HTMLUListElement>(null);
+/** The member's other cards in a sideways row (a swipe), with paging arrows for a mouse, which can't (EdgeArrows). */
+function MemberStrip({ list, current, cards, lang, onOpen, labels }: { list: number[]; current: number; cards: CardsFile; lang: Lang; onOpen: (s: number) => void; labels: [string, string] }) {
+  const [row, setRow] = useState<HTMLUListElement | null>(null);
+  const paging = useEdgeEnds(row);
   useEffect(() => {
-    const el = ref.current?.querySelector<HTMLElement>("[aria-current=true]");
-    if (el && ref.current) ref.current.scrollLeft = el.offsetLeft - ref.current.clientWidth / 2 + el.clientWidth / 2;
-  }, [current]);
+    const el = row?.querySelector<HTMLElement>("[aria-current=true]");
+    if (el && row) scrollCarouselTo(row, el, "center", false);
+  }, [row, current]);
   return (
-    <ul ref={ref} className="flex gap-2 overflow-x-auto pb-1 [scrollbar-width:none]">
-      {list.map((s) => {
-        const c = cards.cards[s];
-        const label = cardTitle(c, lang);
-        return (
-          <li key={s} className="w-[84px] shrink-0">
-            <button type="button" onClick={() => onOpen(s)} aria-current={s === current} title={`${c.r} ${label}`} className={`block w-full text-left ${FOCUS}`}>
-              <span className={`relative block overflow-hidden rounded-md ring-2 ${s === current ? "ring-action" : "ring-transparent"}`} style={{ aspectRatio: "512 / 704" }}>
-                <img src={assetUrl(listThumb(s, c))} alt="" loading="lazy" className="absolute inset-0 h-full w-full object-cover" />
-                <img src={assetUrl(frameOf(c))} alt="" loading="lazy" className="absolute inset-0 h-full w-full" />
-                <CardCorner sk={c.sk} mood={c.mo} ap={c.ap} />
-              </span>
-              <span className="mt-1 block truncate font-jp text-[11px] text-fg/85">{label}</span>
-            </button>
-          </li>
-        );
-      })}
-    </ul>
+    <div className="relative">
+      {/* the arrows sit on the cards' middle (84 px wide at 512:704 is 115 high), not the names under them */}
+      <EdgeArrows ends={paging.ends} page={paging.page} labels={labels} className="top-[58px] -translate-y-1/2" />
+      <ul ref={setRow} className="flex gap-2 overflow-x-auto pb-1 [scrollbar-width:none]">
+        {list.map((s) => {
+          const c = cards.cards[s];
+          const label = cardTitle(c, lang);
+          return (
+            <li key={s} className="w-[84px] shrink-0">
+              <button type="button" onClick={() => onOpen(s)} aria-current={s === current} title={`${c.r} ${label}`} className={`block w-full text-left ${FOCUS}`}>
+                <span className={`relative block overflow-hidden rounded-md ring-2 ${s === current ? "ring-action" : "ring-transparent"}`} style={{ aspectRatio: "512 / 704" }}>
+                  <img src={assetUrl(listThumb(s, c))} alt="" loading="lazy" className="absolute inset-0 h-full w-full object-cover" />
+                  <img src={assetUrl(frameOf(c))} alt="" loading="lazy" className="absolute inset-0 h-full w-full" />
+                  <CardCorner sk={c.sk} mood={c.mo} ap={c.ap} />
+                </span>
+                <span className="mt-1 block truncate font-jp text-[11px] text-fg/85">{label}</span>
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+    </div>
   );
 }
 
