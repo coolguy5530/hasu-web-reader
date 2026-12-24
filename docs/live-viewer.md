@@ -2604,7 +2604,11 @@ is copied: it's a paid asset and this repo is public) and checked against Unity 
   (`ClothSerializeData.GetClothParameters`, `AngleConstraint`); the tether stops compression past `tether.compression`
   and stretch past 3%; distance links average per particle, mass `1 + 5·(1 − depth)²` (fixed 50), horizontal links at half
   stiffness; collider pushes stay in the velocity, as in MagicaCloth (see below). Before these,
-  damping was 5× too strong and the cloth hung dead after a move.
+  damping was 5× too strong and the cloth hung dead after a move. The max distance and backstop (MotionConstraint) move a
+  particle only by `motion.stiffness` of the way (under 1 on 682 of the 1,655 cloths that use either; 0.013 on Izumi's
+  `3024105101` mantle) and 95% of that move is kept out of the velocity; ours applied it all and kept it in the velocity
+  until 2026-12-23 (#136): Sayaka `3001103209`'s SP bones in `mot_00_01280` 1.49 → 0.44 cm RMS off Unity, `mot_00_20880`
+  0.45 → 0.09, in 慌てる 0.29 → 0.14; Ceras `3024105201` seated 0.24 → 0.14.
 - **Simulation power**: at a rate under its 90 Hz default MagicaCloth makes up for the longer steps
   (`TimeManager.FrameUpdate`, t = 90 / 50 = 1.8): damping × t^0.3, distance and triangle-bending stiffness × t^0.5,
   angle restoration × t^1.8, each clamped to 1. Checked against Unity running the game's cloth at 50 Hz
@@ -2682,12 +2686,22 @@ is copied: it's a paid asset and this repo is public) and checked against Unity 
   pose, stretched along the thighs (the plain skirt's edges stretch about 50% there), and the game's hangs down at the
   back: 4.5–7.1 cm RMS off Unity on three seated captures, 0.6–0.9 with it. Hair is unaffected (SP bones aren't animated,
   so the two poses agree).
-- **The backstop pushes along the proxy's own normal** (where the cloth has one): the sum of each proxy vertex's triangle
-  normals, the triangles already turned to the convex side by MagicaCloth's `OptimizeTriangleDirection` (the exported
-  `tri` is that build; negated for our mirrored space), as `Proxy_CalcVertexNormalTangentFromTriangleJob` makes them for
-  a cloth without normal alignment (every skirt read so far has `normalAlignmentSetting.alignmentMode` 0; hair is 2).
-  The nearest render vertex's normal sat on a skirt's inner lining for most particles (Tsuzuri's `1002102201`: 142 of
-  180 facing in), and the backstop then pinned the skirt to the body instead of keeping it out of it.
+- **The backstop pushes along the proxy's own normal** (where the cloth has one), which is MagicaCloth's in one of three
+  ways (checked 2026-12-23 against the base rotations MagicaCloth holds, `baseRot` in the motion captures: 0° off on every
+  cloth of all 22 captures, against up to 164° before):
+  - a cloth MagicaCloth builds at run time with normal alignment (`normalAlignment` in the JSON; `alignmentMode` 2 on 161 of
+    the 201 mesh cloths and on 680 bone cloths, mostly from the hips, the cloth's own transform where none is set; 1, the
+    proxy's box centre, on 6): each vertex normal points away from that centre (`VirtualMesh.ProxyNormalAdjustment`);
+  - a prebuilt mesh cloth (60): the normals MagicaCloth baked into its `__magicaprebuild_*` data (`proxy.nor`,
+    `localNormals`), whatever the setting says now (Kaho's `1001103101` skirt says 2 but its normals aren't radial);
+  - otherwise the sum of each proxy vertex's triangle normals, the triangles already turned to the convex side by
+    MagicaCloth's `OptimizeTriangleDirection` (the exported `tri` is that build; negated for our mirrored space), as
+    `Proxy_CalcVertexNormalTangentFromTriangleJob` makes them (a prebuilt bone cloth: its vertex frames, below).
+  Until 2026-12-23 every cloth took the triangle sums (the alignment setting was thought to be 0 on skirts; it was read on
+  only a few). Seated skirts, skirt vertices RMS off Unity: Kozue `2023102112` 2.95 → 0.83 cm, Kozue `3001102102` 1.97 →
+  0.80, Ginko `2007104101` 0.52 → 0.25; Tsuzuri `3019102201`'s bone skirt ends on the seat 3.15 → 0.43 cm; Hime `1002104301`'s Hem (all
+  SP bones) 1.59 → 0.04. Before the triangle sums the nearest render vertex's normal sat on a skirt's inner lining for
+  most particles (Tsuzuri's `1002102201`: 142 of 180 facing in), and the backstop then pinned the skirt to the body.
 - **A mesh-cloth particle's turn comes from its orthonormalized skin matrix**: the blend of its bones' matrices is no
   rotation where they disagree (a seated skirt between hips and thighs), and `setFromRotationMatrix` on it gave a turn
   that depended on which way the character faced. Seated skirts fluttered 5–20 cm per 100 ms in the story reader (its
@@ -2700,7 +2714,12 @@ is copied: it's a paid asset and this repo is public) and checked against Unity 
   error per phase (`CLOTH_DIR` points it at unuploaded cloth JSONs). On the seven captured costumes (2026-12-14) bones are
   1.6–2.3 cm and MeshCloth skirt vertices 1.3–2.2 cm RMS off Unity, against 3.3–5.7 / 4.6–8.5 for the first port and
   2.5–5 for no simulation at all. Not ported yet: proxy-less cloths' normals, wind, springs, local speed limits (unused
-  by these costumes), and MagicaCloth's proxy-to-render mapping (our kernel above).
+  by these costumes), and MagicaCloth's proxy-to-render mapping (our kernel above). Known differences measured and left
+  (2026-12-23): MagicaCloth moves each collider's previous-step pose part way to its current one by `1 − localInertia`
+  (`ColliderManager.SimulationStartStep`; 25 colliding cloths have local inertia under 1), ours doesn't: no change on
+  the captures that have such cloths (Ginko `2007104101`, `2014104103`, Hime `1002104301`, all seated). MagicaCloth
+  doesn't scale the backstop or max distance by the cloth's scale, ours does (the same at scale 1). It samples curves
+  at 16 points, the export keeps 9 (about 0.1 cm in a 10 cm radius).
 - **Gravity falloff starts from gravity turned by the cloth component's world rotation.** MagicaCloth builds its starting
   center frame from the proxy's local (component-space) normals (InertiaConstraint `initLocalGravityDirection`) but the
   running one from world rotations times their local inverses (TeamManager `centerWorldRot`, `vertexBindPoseRotations`
@@ -2729,7 +2748,7 @@ is copied: it's a paid asset and this repo is public) and checked against Unity 
   <out.json> <outDir> <costume> <motion>`, costume group first) and records, per frame, the animated pose MagicaCloth
   simulated from (every non-SP node, in `OnPreSimulation`), the SP bones, every 5th skirt vertex and the skirt's proxy
   particles (MagicaCloth's base and simulated positions, in its own particle order: match them to ours by rest position).
-  `HASU_ORACLE_BREATHING=0.2` adds the story's additive breathing layer; `HASU_ORACLE_ABLATE=restore,limit,bend,collide,
+  `HASU_ORACLE_BREATHING=0.2` adds the story's additive breathing layer; `HASU_ORACLE_ABLATE=restore,limit,bend,collide,friction,
   backstop,gravity` switches constraints off on one cloth (`HASU_ORACLE_ABLATE_TARGET`, default the skirt), paired with
   `cloth_check.ts`'s `ORACLE_ABLATE`: switching the same constraint off on both sides found the step basic pose, the
   falloff reference and the point collisions when reading the formulas didn't. It also logs each cloth's `gravityDot` /
@@ -2749,7 +2768,18 @@ is copied: it's a paid asset and this repo is public) and checked against Unity 
     topology export): bones 1.3–2.0 cm (1.5–2.3 before); MeshCloth skirts unchanged.
   - Mesh-connected bone-cloth skirts (`connectionMode` 1; below): Ceras `3024105201` seated 0.62 cm (5.99 before),
     in 慌てる 0.08 cm (0.26); Kaho `3027103108` seated 0.95 cm (7.61), all at 90 Hz. At the game's 50 Hz with
-    MagicaCloth's edge collisions (2026-12-17, above): Ceras seated 0.24 cm, in 慌てる 0.11 cm.
+    MagicaCloth's edge collisions (2026-12-17, above): Ceras seated 0.24 cm, in 慌てる 0.11 cm. Kaho `3027103108` seated at 50 Hz
+    (captured 2026-12-23): 0.25 cm; both 0.14 / 0.25 cm after the backstop fixes above.
+  - The frames just after a reset (2026-12-23, #136): with the 90 Hz solver they were a few cm off, up to 8.1 cm at Ceras
+    `3024105201`'s back skirt (`SP_BSkirt01_End`, 5 frames after it); at 50 Hz (#116) they are 0.00–0.25 cm RMS, worst
+    1.5 cm, no more than later on every capture (Kaho `1001103101` seated recaptured at 50 Hz: skirt 0.44–0.68 cm in them).
+  - A cloth on `ClothUpdateMode.Unscaled` (3 in the game: Tsuzuri's WaistRibbon02 on `3019102201`, `3019103202`,
+    `3019104201`) runs on `Time.unscaledDeltaTime`, the wall clock in the probe (its `captureFramerate` fixes only game time),
+    so it stepped every ~4 frames there and looked 15 cm off ours. The probe runs such cloths on game time since
+    2026-12-23, as the game does at timeScale 1: those ribbons 0.6 cm off ours. `AnimatorLinkage` (62 cloths) follows the
+    Animator's clock, game time in the probe.
+  - A mesh cloth's particles can be several cm off Unity's while its vertices match (Sayaka `3001103209` seated: particles
+    3.3 cm RMS, vertices 0.63): they slide along the surface. Compare a mesh cloth by its vertices.
   - Unity's skirt vertices of a bone-cloth skirt are not its result: the capture bakes them at the start of the next
     frame, after MagicaCloth has put the bones back to their initial local poses (our restored pose matches them to
     0.00 cm), so `cloth_check` flags them.
@@ -2760,6 +2790,13 @@ is copied: it's a paid asset and this repo is public) and checked against Unity 
   under 0.1% dropped; they match Unity's proxy weights). The base pose is where a reset puts the particles, what the
   backstop and max distance measure from and what a cloth fades from: before, a seated skirt's base hung straight down
   from the hips while the game's lay on the thighs, 13–57 cm apart.
+  Two mesh cloths have it on too (since 2026-12-23, #136; `VirtualMesh.ConvertProxyMesh` runs it on any proxy): Ginko's
+  `2014104103` skirt (thighs, shins, hips, spine) and Izumi's `3024105101` mantle (`SP_Mant01_01`). A custom-skinned
+  particle's base pose then isn't where the mesh's own skin puts the render vertices near it, so it carries them by their
+  offset in the build pose, turned with it, as MagicaCloth's render mapping carries a vertex by its offset from the proxy
+  vertex. Ginko's seated skirt (`mot_00_20911`): particles 6.70 → 0.52 cm RMS off Unity, skirt vertices 5.75 → 0.78; the
+  mantle's base pose 1.2 → 0.00 cm off MagicaCloth's at most, its particles in 慌てる 1.44 → 0.25 cm (with the backstop
+  fixes above). Seated, the mantle is still 1.2 cm off with every constraint on, though each one alone pairs within 0.5 cm.
 - **A chain whose root particle moves keeps its root bone animated** (`SimulationPostProxyMeshUpdateLocalTransform`
   computes no local pose for a particle without a proxy parent), and every simulated bone's local pose comes from its
   parent's *particle* (shown position, line-pass rotation), so a moving root's children are written under its
@@ -2783,7 +2820,8 @@ is copied: it's a paid asset and this repo is public) and checked against Unity 
   normal adjustment and vertex-to-transform rotations. A prebuilt bone proxy's UVs aren't zero, so the tangents only make
   sense from that data. Without it the skirt bones were 20–37° off the game's while sitting on the right positions.
 - **The backstop direction is the base rotation's `normalAxis`** (MotionConstraint): the vertex frame's axis for a
-  prebuilt cloth, else the triangle-normal estimate on a mesh-connected one, else the bone's axis. Ours was a horizontal
+  prebuilt cloth, else the aligned normal (above), else the triangle-normal estimate on a mesh-connected one, else the
+  bone's axis. Ours was a horizontal
   radial direction from the cloth's host; ribbons were up to 3 cm off. Particles with `Flag_InvalidMotion` (proxy attr
   `0x08`, e.g. Ceras's back skirt layer) get no backstop or max distance.
 - **Unity RotationConstraints** (`rotationConstraints` in the JSON, read from the prefab; 863 on 169 costumes): skirt

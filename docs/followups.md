@@ -453,17 +453,11 @@ Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk")
   the same model share one face-shadow state.
 - **pjsk-hasu's vendored `cloth.ts`** (#160) needs a resync with `src/engine/cloth.ts` (moved from `src/live/` in #8)
   since #3; it has changed again in #19, #20 and #24.
-- **Costume cloth, what's left after #24 (2026-12-15)** (#136) ("Costume cloth" in `docs/live-viewer.md`; the Unity
-  oracle captures are in `.inspect-tmp/cloth-seated/`):
-  - Edge-mode collision is MagicaCloth's since #116 (2026-12-17, at the game's 50 Hz): Ceras seated 0.24 cm. Kaho
-    `3027103108` seated isn't re-captured at 50 Hz yet; Sayaka `3001103209`'s hair is 0.4 cm off in the action (0.2 at
-    90 Hz). MagicaCloth 2.18.5 clears a particle's collision normal only on a reset (`SimulationManagerNormal`, read 2026-12-17);
-    ours clears it each step: no measurable difference on the five captures. Sayaka `3001103209` seated, captured
-    2026-12-22 at 50 Hz (`mot_00_20940`, `mot_00_20911`): skirt 0.63 cm off Unity, and its raised front panel is the
-    game's too (`docs/live-viewer.md`, motion oracle results).
-  - The first ~5 frames after a reset: a few cm off, up to 8 cm at one skirt hem (frame 15 of the seated
-    captures), before it settles.
-  - Custom skinning is ported for bone cloth only; two vertex-cloth (MeshCloth) skirts have it on too.
+- **Costume cloth, what's left after #136 (2026-12-23)** (#501) ("Costume cloth" in `docs/live-viewer.md`; Unity oracle
+  captures of #136 in that worktree's `.inspect-tmp/b136/cap/out/`, older ones in `.inspect-tmp/cloth-seated/`, `cloth50/`,
+  `seated-ridge/`):
+  - Izumi's `3024105101` mantle seated (`mot_00_20911`) is 1.2 cm RMS off Unity with every constraint on, though each one
+    alone pairs within 0.5 cm (collision the most, 0.43–0.50); in 慌てる 0.25 cm.
   - The PJSK cast swap's RotationConstraint in `castSwap.ts` (#21) could reuse the oracle-checked
     `RotationConstraints` in `cloth.ts`, which also handles unaffected axes and weights from the rest pose.
 
