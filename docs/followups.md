@@ -338,6 +338,9 @@ Other sessions have these. Check before starting something that overlaps.
 - **Concert stages 01 and 18's realtime probes reflect the members** (#480, 2026-12-23, from PR #479's review): a room's
   venue sits under the ground with the members, so `LiveVenue.probeRoot()` captures them too; give it a parent that
   follows the ground, as `LiveSetting.root` does.
+- **The DR cards' rarity frames** (#512, 2026-12-24): `gacha/frame/08_01`–`08_04` (26 DR cards) and `94_02` (1953401)
+  aren't in the bucket, so those cards are drawn without their frame, on the site and the beta (Chrome blocks the
+  reply: `ERR_BLOCKED_BY_ORB`). Export them as the other 23 were and upload (a bucket write: needs the user's OK).
 - **The seated drape on the shortest skirt** (#483, 2026-12-23): `seatedDrape` on `3021102203` seated in
   `mot_00_20440` slides its front about 3 cm back toward the hips and its hem still creeps 3.3 mm a second after 10 s
   of the held pose (the game's 0.04 mm); nothing goes into the legs. No shape test separates it from the short skirts
