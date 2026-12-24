@@ -902,6 +902,15 @@ from the effect timeline bundle (`live_pv/timeline/<mv>/effect`), whose prefabs 
   depth of field, which reads the depth buffer, blurs each as the game does. Also: `unity_builtin_extra` loads with the
   built-in meshes (0123's hearts' `Mobile/Particles/Alpha Blended`, path id 10721), and `shader/unlit` is fetched
   (0681's jewels' `Sekai/Unlit/TextureColor`: texture × `_Color`, opaque).
+- **Sitting and guitar bodies** (2026-12-24): a position's `prefabType` (ModelPrefabType: 0 Default, 1 Sit, 2 Guitar;
+  35 and 42 MVs) makes `CharacterModelUtility.CreateCharacterModelPartsGroup` (`0x5282BB0`) load `sit_body` or
+  `guitar_body` instead of `body` from the same PJSK body bundle. Ichika's (`characterv2/body/01/0001/ladies_m`):
+  the same mesh and bones; the seated one turns some skirt and accessory SekaiSpringBones off and changes their
+  colliders, the guitar one gives the skirt other sphere colliders and a smaller radius (clear of the instrument), and
+  both add Unity CapsuleColliders on the legs and torso. The pose is the clip's either way. It matters only for the
+  Original tile's PJSK dancers (the Hasu stand-ins have no such variants; their cloth simulates against their own
+  pose), which wear each character's base costume anyway; not exported (52 more GLBs, or the variants' collider nodes
+  mapped onto the base GLB).
 - **Skinned meshes in effect prefabs** (2026-12-23): 104 in 9 MVs had been left out. All are boneless (Unity draws the
   mesh at its own node): exported as meshes, their blend shapes as glTF morph targets (each channel's last frame at
   Unity's full weight; positions only), the renderer's weights as `morphWeights`, the clips' `blendShape.<name>`

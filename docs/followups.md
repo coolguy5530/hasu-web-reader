@@ -468,6 +468,8 @@ Other sessions have these. Check before starting something that overlaps.
   effect light and keywords, clip choice, post track types, int curves, CopyTransform and StageObjDrawCameraSelect,
   material channels, texture-only shaders, particle modes (world-space ones on a moving binding too), Unity's built-in
   meshes, monitors, sprites, ShaderProperty and skinned meshes in effect prefabs, effects on the sub camera's rig. Left:
+  - **Sitting and guitar bodies** for the Original tile's PJSK dancers (35 and 42 MVs): `sit_body` / `guitar_body`
+    spring-bone settings (`docs/pjsk-mv.md`, "Sitting and guitar bodies"); low value while that tile wears base costumes.
   - **Stretched billboards' camera velocity** (6 systems in 0368): Unity's `Camera.velocity` needs frames a batchmode
     oracle doesn't run; measure it in a played scene, then play it.
   - The `m_Loop` and `MeshEnable_*` clips, Point filtering.
