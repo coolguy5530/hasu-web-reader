@@ -25,6 +25,8 @@ export interface CardEntry {
   movie?: 1;
   /** StyleMovies.OverrideBgm for the acquisition movie, when different from the standard cue */
   getBgm?: number;
+  /** StyleMovies.OverrideBgm for the training movie, when it has one (DR cards, and the URs with a getBgm) */
+  trainBgm?: number;
   /** card ids with a home movie (picture_ur_home), before and after training */
   home?: number[];
   /** banners that featured it (PickUpCardSeriesId) */

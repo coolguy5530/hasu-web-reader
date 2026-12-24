@@ -22,6 +22,7 @@ Usage: uv run scripts/export_bgm.py [bgm_adv_morning_0001 ...]
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import mmap
 import os
@@ -92,6 +93,13 @@ def find_awb(acb: bytes, awbs: list[tuple[Path, bytes]]) -> Path | None:
         matches = [p for p, head in awbs if head[: len(header)] == header]
         if len(matches) == 1:
             return matches[0]
+        # a one-wave header is the same for banks of the same size (bgm_collection_gacha_10000001 shares its 32 bytes with
+        # two dreamlive banks, 2026-12-24): the sheet's StreamAwbHash holds its AWB's MD5
+        if len(matches) > 1 and sheet.get("StreamAwbHash"):
+            md5s = {r["Hash"] for r in cri_acb.read_utf(sheet["StreamAwbHash"])}
+            hit = [p for p in matches if hashlib.md5(p.read_bytes()).digest() in md5s]
+            if hit:
+                return hit[0]
     return None
 
 
