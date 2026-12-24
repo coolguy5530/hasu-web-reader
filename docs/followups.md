@@ -22,11 +22,6 @@ Other sessions have these. Check before starting something that overlaps.
 - **Particle size limits, 3D rotation and long prewarms** (#505) (2026-12-24): measured in Unity for School Idol Stage; the live
   viewer caps sizes by the view's height (Unity: width), leaves out two start angles (five cloud systems on stages 04, 21, 38)
   and starts long-lived systems thin. Fix, then check against the archive video.
-- **2023 recordings: upload their expression packets moved earlier** (#468) **(ask)** (2026-12-23; measured 2026-12-24):
-  the 2023 lives' expression packets sit 0.18–0.47 s late on their videos (docs/live-viewer.md, "The 2023 expression
-  packets sit late on the video"); `mrs_export.py` `EXPR_DELAY` moves them. Re-export the 7 lives' `expressions.json` with
-  `--faces-only` (fes-20231030, fes-20231030-2, fes-20231129, fes-20231228, fes-20240131, wm-20231130, wm-20231231) and
-  upload them.
 - **Exports and screenshots leave out the cover still** (#400) (2026-12-22, from #399's review): a cover is a DOM image over
   the canvas, so MP4 export, screenshots and Photo Studio save the 3D stage under it (the 13 audio-only streams, and
   since #399 the On air view of any stream with covers). Draw the active cover into the captured frame.
