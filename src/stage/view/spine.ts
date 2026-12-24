@@ -6,7 +6,7 @@
  */
 import {
   AnimationState, AnimationStateData, AtlasAttachmentLoader, ClippingAttachment, MeshAttachment, Physics, RegionAttachment, Skeleton,
-  SkeletonBinary, Texture, TextureAtlas, type SkeletonData, type TextureAtlasRegion,
+  SkeletonBinary, SkeletonClipping, Texture, TextureAtlas, type SkeletonData, type TextureAtlasRegion,
 } from "@esotericsoftware/spine-core";
 import * as THREE from "three";
 import { assetUrl } from "../../remoteAssets";
@@ -49,9 +49,6 @@ export async function loadDancer(key: string): Promise<DancerModel> {
   const reader = new SkeletonBinary(new AtlasAttachmentLoader(atlas));
   reader.scale = SCALE;
   const data = reader.readSkeletonData(new Uint8Array(await skelFile));
-  for (const s of data.skins) {
-    for (const e of s.getAttachments()) if (e.attachment instanceof ClippingAttachment) throw new Error(`${key}: clipping isn't drawn yet`);
-  }
   const maps = images.map((image) => {
     const map = new THREE.Texture(image);
     map.flipY = false;
@@ -98,6 +95,9 @@ export class SpineMesh {
   private color = new Uint8Array(0);
   private index = new Uint16Array(0);
   private readonly pageOf: Map<unknown, number>;
+  /** 43 models mask parts of themselves: what's drawn between the mask's slot and its end slot is cut to its shape */
+  private readonly clipper = new SkeletonClipping();
+  private world: number[] = [];
 
   constructor(model: DancerModel) {
     this.pageOf = new Map(model.maps.map((m, i) => [m.image, i]));
@@ -127,10 +127,12 @@ export class SpineMesh {
     const g = this.mesh.geometry;
     g.dispose(); // three.js can't grow a buffer it has uploaded
     const v = Math.ceil(vertices * 1.25);
-    this.position = new Float32Array(v * 2);
-    this.uv = new Float32Array(v * 2);
-    this.color = new Uint8Array(v * 4);
-    this.index = new Uint16Array(Math.ceil(indices * 1.25));
+    // a mask can cut a part into more pieces than were counted, half way through: what's written stays
+    const more = <T extends Float32Array | Uint8Array | Uint16Array>(old: T, fresh: T): T => (fresh.set(old.subarray(0, fresh.length)), fresh);
+    this.position = more(this.position, new Float32Array(v * 2));
+    this.uv = more(this.uv, new Float32Array(v * 2));
+    this.color = more(this.color, new Uint8Array(v * 4));
+    this.index = more(this.index, new Uint16Array(Math.ceil(indices * 1.25)));
     g.setAttribute("position", new THREE.BufferAttribute(this.position, 2).setUsage(THREE.DynamicDrawUsage));
     g.setAttribute("uv", new THREE.BufferAttribute(this.uv, 2).setUsage(THREE.DynamicDrawUsage));
     g.setAttribute("color", new THREE.BufferAttribute(this.color, 4, true).setUsage(THREE.DynamicDrawUsage));
@@ -138,7 +140,7 @@ export class SpineMesh {
   }
 
   private draw(): void {
-    const { skeleton } = this;
+    const { skeleton, clipper } = this;
     let vertices = 0;
     let indices = 0;
     for (const slot of skeleton.drawOrder) {
@@ -157,22 +159,44 @@ export class SpineMesh {
       const a = slot.bone.active ? slot.getAttachment() : null;
       let n: number;
       let triangles: ArrayLike<number>;
+      if (a instanceof ClippingAttachment) {
+        clipper.clipStart(slot, a);
+        continue;
+      }
+      if (!(a instanceof RegionAttachment || a instanceof MeshAttachment)) {
+        clipper.clipEndWithSlot(slot);
+        continue;
+      }
+      let uvs = a.uvs as ArrayLike<number>;
+      const cut = clipper.isClipping();
+      const to = cut ? this.world : this.position;
+      const at = cut ? 0 : v * 2;
       if (a instanceof RegionAttachment) {
         n = 4;
         triangles = QUAD;
-        a.computeWorldVertices(slot, this.position, v * 2, 2);
-      } else if (a instanceof MeshAttachment) {
+        a.computeWorldVertices(slot, to, at, 2);
+      } else {
         n = a.worldVerticesLength >> 1;
         triangles = a.triangles;
-        a.computeWorldVertices(slot, 0, a.worldVerticesLength, this.position, v * 2, 2);
-      } else continue;
+        a.computeWorldVertices(slot, 0, a.worldVerticesLength, to, at, 2);
+      }
+      if (cut) {
+        clipper.clipTrianglesUnpacked(this.world, triangles as number[], triangles.length, uvs as number[]);
+        n = clipper.clippedVertices.length >> 1;
+        triangles = clipper.clippedTriangles;
+        uvs = clipper.clippedUVs;
+        this.grow(v + n, i + triangles.length);
+        this.position.set(clipper.clippedVertices, v * 2);
+      }
+      clipper.clipEndWithSlot(slot);
+      if (!n) continue;
       const on = this.pageOf.get((a.region as TextureAtlasRegion).page.texture!.getImage())!;
       if (on !== page) {
         if (i > from) geo.addGroup(from, i - from, page);
         page = on;
         from = i;
       }
-      this.uv.set(a.uvs as ArrayLike<number>, v * 2);
+      this.uv.set(uvs, v * 2);
       // MeshGenerator: premultiplied vertex colours, cut to bytes
       const alpha = skeleton.color.a * slot.color.a * a.color.a * 255;
       const r = skeleton.color.r * slot.color.r * a.color.r * alpha;
@@ -187,6 +211,7 @@ export class SpineMesh {
       for (let k = 0; k < triangles.length; k++) this.index[i++] = triangles[k] + v;
       v += n;
     }
+    clipper.clipEnd();
     if (i > from) geo.addGroup(from, i - from, page);
     for (const name of ["position", "uv", "color"]) geo.getAttribute(name).needsUpdate = true;
     geo.index!.needsUpdate = true;

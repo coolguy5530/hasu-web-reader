@@ -265,6 +265,8 @@ def all_cards() -> dict:
     c = Closure()
     out = []
     for r in sorted(last.values(), key=lambda r: int(r["Id"])):
+        if r["Name"] == "？？？":  # two placeholders, with no picture
+            continue
         s = rows("CardSeries")[r["CardSeriesId"]]
         d = card(int(r["Id"]), c, "Max", TOP)
         # CardSeriesMaster.eStyleSettingType: 2 only goes in side slots, 3 in either; both also with the members its rows name

@@ -1,12 +1,12 @@
-// Plays a live from the menu in the installed Chrome and takes a picture at each step:
-//   node src/stage/tools/flow.mjs <out dir> <width>x<height> [skip to second]
+// Opens a stage's page in the installed Chrome, plays it and takes a picture at each step:
+//   node src/stage/tools/flow.mjs <out dir> <width>x<height> [skip to second] [the page's query]
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { chromium } from "playwright";
 import { createServer } from "vite";
 import { holdHeavyLock } from "../../../scripts/heavy_lock.mjs";
 
-const [out, size, skip] = process.argv.slice(2);
+const [out, size, skip, query] = process.argv.slice(2);
 const [width, height] = size.split("x").map(Number);
 mkdirSync(out, { recursive: true });
 await holdHeavyLock();
@@ -17,12 +17,16 @@ try {
   const page = await browser.newPage({ viewport: { width, height } });
   page.on("console", (m) => m.type() === "error" && console.log("console:", m.text().slice(0, 600)));
   page.on("pageerror", (e) => console.log("page error:", e.message));
-  await page.goto(`${server.resolvedUrls.local[0]}stage.html`);
-  await page.waitForFunction(() => { const d = document.getElementById("stage").dataset; return d.ready || d.error; }, null, { timeout: 60_000 });
+  await page.goto(`${server.resolvedUrls.local[0]}stage.html?${query ?? "mode=standard&group=1050101&stage=105010101"}`);
   const shot = (n) => page.screenshot({ path: join(out, `${n}.png`) });
-  const phase = (p) => page.waitForFunction((x) => window.__stage.now().phase === x, p, { timeout: 30_000 });
-  await shot("1-menu");
-  await page.click("#play");
+  const phase = (p, timeout = 30_000) => page.waitForFunction((x) => window.__stage?.now().phase === x, p, { timeout });
+  await page.getByRole("button", { name: "Play" }).waitFor({ timeout: 60_000 });
+  await page.waitForLoadState("networkidle");
+  await shot("1-setup");
+  await page.getByRole("button", { name: "Play" }).click();
+  await page.waitForFunction(() => { const d = document.getElementById("stage")?.dataset; return d?.ready || d?.error; }, null, { timeout: 120_000 });
+  await shot("2-ready");
+  await page.getByRole("button", { name: "Start" }).click();
   await page.waitForTimeout(1400);
   await shot("2-countdown");
   await phase("playing");
@@ -35,7 +39,7 @@ try {
   await page.waitForTimeout(400);
   await shot("4-card");
   if (skip) {
-    await page.evaluate((s) => window.__stage.game.sound.skip(s), Number(skip));
+    await page.evaluate((s) => window.__stage.play.sound.skip(s), Number(skip));
     await phase("clear");
     await page.waitForTimeout(900);
     await shot("5-clear");
