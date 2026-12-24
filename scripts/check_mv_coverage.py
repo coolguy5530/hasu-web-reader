@@ -32,7 +32,11 @@ SHADERS_HANDLED = re.compile(r"^Sekai/Live/(Stage/(LightMap|LightMap-Cutout|Ligh
                              r"|ColorMap-Smoke|Soft-Transparent|Texture|Transparent)|Flare/ColorMap-Add|Particle/(ColorMap-Transparent"
                              r"|Mesh/Brightness/Add|Mesh/Texture|Uber-Brightness|Uber-Opaque|Uber-Transparent)|CameraProp/(Default"
                              r"|DefaultTransparentAdd|Transparent|TransparentPure)|Character/Toon|Specular/Transparent)$|^Sekai/Particles/(Additive|Additive\+AlphaBlend|AlphaBlended)$"
-                             r"|^Universal Render Pipeline/Lit$|^Sprites/Default$")
+                             r"|^Universal Render Pipeline/Lit$|^Sprites/Default$|^Sekai/Live/Default/ColorMap-Mask-Distortion$"
+                             # (2026-12-24, docs/pjsk-mv.md "Shaders … settled": exact, or URP never draws them)
+                             r"|^Sekai/RankLive/UI/AlphaClip$|^Mobile/Particles/Multiply$|^Standard$"
+                             r"|^Universal Render Pipeline/Particles/Unlit$|^Particles/Standard Unlit$|^Sandbox/Standard$"
+                             r"|^Unlit/Texture$|^Unlit/Transparent Cutout$")
 SHADER_GAPS = {
     "Sekai/Live/Default/ColorMap-Mask-Distortion": "drawn texture-only (the distortion buffer isn't)",
     "Universal Render Pipeline/Particles/Unlit": "drawn as Particles/Unlit",
@@ -45,7 +49,9 @@ SHADER_GAPS = {
 # Material keywords (m_ValidKeywords): Particle/Uber-*'s variants, the stage's
 # (_USE_PLANAR_REFLECTION: the planar floor reflection, stage/planarReflection.ts, 2026-12-22)
 # (_MANY_CHARACTER: Brightness/Monitor's picture over _BgTex by its alpha, MvEnvironment's monitorShader, 2026-12-22)
-KEYWORDS_HANDLED = {"BRIGHTNESS", "SOFT", "COLORMAP", "APPLY_FOG", "_USE_OVERLAY_FLIPBOOK", "_USE_PLANAR_REFLECTION", "_MANY_CHARACTER"}
+# (the URP / Standard surface keywords: their shaders' uses are settled above)
+KEYWORDS_HANDLED = {"BRIGHTNESS", "SOFT", "COLORMAP", "APPLY_FOG", "_USE_OVERLAY_FLIPBOOK", "_USE_PLANAR_REFLECTION", "_MANY_CHARACTER",
+                    "_SURFACE_TYPE_TRANSPARENT", "_ALPHABLEND_ON", "_ALPHAPREMULTIPLY_ON"}
 KEYWORD_GAPS = {
     "CALC_DEPTH": "the particle's depth into the depth-of-field target isn't written",
     "_SURFACE_TYPE_TRANSPARENT": "URP surface keyword (URP shaders are drawn plainly)",

@@ -25,7 +25,7 @@ import { clonePerformer, loadHasuPerformer, type HasuPerformer, performerPreview
 import { FaceDriver } from "./faceTransfer";
 import { applyMvCamera, CameraAdjustment } from "./mvCamera";
 import { loadMvEnvironment, setToonLightDirection, stageLight, type MvEnvironment } from "./stage/MvEnvironment";
-import { loadMvEffects, type MvEffects, type PastBindings } from "./stage/MvEffects";
+import { DISTORTION_LAYER, loadMvEffects, type MvEffects, type PastBindings } from "./stage/MvEffects";
 import { loadMvPost, type MvPost } from "./stage/MvPost";
 import { MvItems, type BonePair, type Contact, type ItemInfo } from "./stage/MusicItems";
 import type { CasterSet } from "./stage/planarReflection";
@@ -156,6 +156,7 @@ const ANCHOR_HZ = 30;
 const _pa = new THREE.Vector3(), _pb = new THREE.Vector3(), _sa = new THREE.Vector3(), _sb = new THREE.Vector3();
 const _qa = new THREE.Quaternion(), _qb = new THREE.Quaternion();
 const _anchor = new THREE.Object3D();
+const _size2 = new THREE.Vector2();
 const _m4 = new THREE.Matrix4(), _scale = new THREE.Vector3();
 
 export class MvStage implements PreviewSource {
@@ -1030,6 +1031,7 @@ export class MvStage implements PreviewSource {
       this.post.noBloom = this.suppressBloom;
       // the bloom's sources: the stage, the effects, and the dancers (their rim × emission, hasuPerformer.ts)
       const glowing = [env.root, ...(this.effects && this.showEffects ? [this.effects.root] : []), ...this.slots.flatMap((s) => (s.performer ? [s.performer.model, s.performer.reflection] : []))];
+      this.post.effectDistortion = env.effectDistortion && this.effects?.hasDistortion && this.showEffects ? this.renderEffectDistortion() : null;
       this.post.render(this.renderer, this.scene, this.camera, t, glowing, env.decoration, env.heightFog, env.lensFlares);
     } else this.renderer.render(this.scene, this.camera);
     env?.cameraPass(null);
@@ -1286,6 +1288,37 @@ export class MvStage implements PreviewSource {
   private pastCamera: THREE.PerspectiveCamera | null = null;
   private pastSubCamera: THREE.PerspectiveCamera | null = null;
 
+  /**
+   * The effect distortion buffer (EffectDistortionManager, stageInfo.enableEffectDistortion: 0728's water, 0538's and
+   * 0597's draw nothing): ColorMap-Mask-Distortion's DistortedUvBuffer twins (MvEffects' DISTORTION_LAYER) added up
+   * through the MV camera into a half-size float target cleared to 0, for the post's ApplyDistortion.
+   */
+  private renderEffectDistortion(): THREE.Texture {
+    const size = this.renderer.getDrawingBufferSize(_size2);
+    const w = Math.max(1, Math.floor(size.x / 2)), h = Math.max(1, Math.floor(size.y / 2));
+    if (!this.distortionTarget || this.distortionTarget.width !== w || this.distortionTarget.height !== h) {
+      this.distortionTarget?.dispose();
+      this.distortionTarget = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, depthBuffer: false, colorSpace: THREE.NoColorSpace });
+    }
+    const cam = (this.distortionCamera ??= new THREE.PerspectiveCamera());
+    cam.copy(this.camera);
+    cam.layers.set(DISTORTION_LAYER);
+    const background = this.scene.background;
+    const clear = this.renderer.getClearColor(new THREE.Color());
+    const alpha = this.renderer.getClearAlpha();
+    this.scene.background = null;
+    this.renderer.setRenderTarget(this.distortionTarget);
+    this.renderer.setClearColor(0x000000, 0);
+    this.renderer.clear(true, false, false);
+    this.renderer.render(this.scene, cam);
+    this.renderer.setRenderTarget(null);
+    this.renderer.setClearColor(clear, alpha);
+    this.scene.background = background;
+    return this.distortionTarget.texture;
+  }
+  private distortionTarget: THREE.WebGLRenderTarget | null = null;
+  private distortionCamera: THREE.PerspectiveCamera | null = null;
+
   /** The sub camera's frame for the monitors that show it (posed by poseSubCamera). */
   private renderSubFeed(t: number) {
     const { camera, target } = this.sub!;
@@ -1496,6 +1529,7 @@ export class MvStage implements PreviewSource {
     this.items?.dispose();
     this.post?.dispose();
     this.sub?.target.dispose();
+    this.distortionTarget?.dispose();
     this.mainFeed?.dispose();
     if (this.host) return; // (the renderer and its canvas are the host's)
     this.renderer.dispose();
