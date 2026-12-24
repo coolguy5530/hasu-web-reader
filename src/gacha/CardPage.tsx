@@ -11,8 +11,8 @@ import { NAMES_EN } from "./listState";
 import { CardCorner } from "./CardCorner";
 import { cardTitle, frameOf, fullArt, getMovie, homeFor, homeMovie, RARITY_ORDER, RARITY_TEXT, thumb, listThumb, type CardEntry, type CardsFile } from "./cards";
 import { isVertical, Segmented } from "./CardViewer";
-import { gachaSound } from "./sound";
-import { HeroVoiceSubtitles, useActiveVoiceSub } from "./CardVoiceSubtitles";
+import { gachaSound, useActiveVoice } from "./sound";
+import { HeroVoiceSubtitles } from "./CardVoiceSubtitles";
 import { obtainedAt } from "./cardList";
 import { CornerLoading, HeldLayers, useHeldView, useImageReady, ViewVideo } from "./cardMedia";
 import {
@@ -130,7 +130,10 @@ export function CardPage({ series, cards, index, lang, save, list, onBack, onOpe
 }) {
   const p = PAGE_TEXT[lang];
   const card = cards.cards[series];
-  const [detail, setDetail] = useState<CardDetail | null>(null);
+  // the details with the card they're for: on the render that moves to another card, the last card's aren't taken for
+  // its (a file named with the new card and the old card's cue, say)
+  const [loaded, setLoaded] = useState<{ series: number; detail: CardDetail } | null>(null);
+  const detail = loaded?.series === series ? loaded.detail : null;
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [after, setAfter] = useState(false);
@@ -147,10 +150,10 @@ export function CardPage({ series, cards, index, lang, save, list, onBack, onOpe
 
   useEffect(() => {
     let live = true;
-    setDetail(null);
+    setLoaded(null);
     setFailed(false);
     loadCardDetail(series).then(
-      (d) => live && setDetail(d),
+      (d) => live && setLoaded({ series, detail: d }),
       () => live && setFailed(true),
     );
     return () => {
@@ -191,9 +194,9 @@ export function CardPage({ series, cards, index, lang, save, list, onBack, onOpe
   const trainingStartsLoop = bothTrainVoices && trainMode === "message";
   useEffect(() => {
     if (media !== "training" || !trainVoice) return;
-    gachaSound.startTrainingMoment(series, voiceUrl(series, trainVoice), trainVoice[0], trainingStartsLoop ? 1 : 4, detail?.voiceLen?.[trainVoice[0]]);
+    gachaSound.startTrainingMoment(series, voiceUrl(series, trainVoice), trainVoice[0], trainingStartsLoop ? 1 : 4);
     return () => gachaSound.endTrainingMoment(0.22);
-  }, [media, series, trainVoice, trainingStartsLoop, detail?.voiceLen]);
+  }, [media, series, trainVoice, trainingStartsLoop]);
 
   const pos = list.indexOf(series);
   const prev = pos > 0 ? list[pos - 1] : null;
@@ -434,7 +437,7 @@ export function CardPage({ series, cards, index, lang, save, list, onBack, onOpe
         </div>
 
         <div className="px-3.5 pb-10 lg:col-start-1 lg:row-start-2 lg:px-0">
-          {detail?.voices && <Voices series={series} detail={detail} defaultCid={card.m[0] ?? null} p={p} />}
+          {detail?.voices && <Voices series={series} detail={detail} p={p} />}
 
           <Section title={p.obtain}>
             <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 font-jp text-sm">
@@ -724,11 +727,12 @@ function SkillCredit({ mode, src }: { mode: "sis" | "rg"; src?: string[] }) {
 
 /** The card's voice lines: one plays at a time on gachaSound's voice channel, so a tapped line takes over from a movie's
  *  (fading it out) and is subtitled over the picture; the movie's own line shows here as playing too. */
-function Voices({ series, detail, defaultCid, p }: { series: number; detail: CardDetail; defaultCid: number | null; p: (typeof PAGE_TEXT)["ja"] | (typeof PAGE_TEXT)["en"] }) {
-  const playing = useActiveVoiceSub(series, detail, defaultCid).active?.cue ?? null;
+function Voices({ series, detail, p }: { series: number; detail: CardDetail; p: (typeof PAGE_TEXT)["ja"] | (typeof PAGE_TEXT)["en"] }) {
+  const voice = useActiveVoice();
+  const playing = voice?.series === series ? voice.cue : null;
   const toggle = (v: [string, string | null, 1?]) => {
     if (playing === v[0]) gachaSound.stopCardVoice();
-    else gachaSound.playCardVoice(series, voiceUrl(series, v), v[0], { source: "manual", duration: detail.voiceLen?.[v[0]] });
+    else gachaSound.playCardVoice(series, voiceUrl(series, v), v[0], { source: "manual" });
   };
   const hasText = !!detail.voiceText && Object.keys(detail.voiceText).length > 0;
   return (

@@ -22,16 +22,16 @@ function cueAt(cues: VoiceSubCue[], t: number): number {
   return -1;
 }
 
-/** The line of `series` playing now, its subtitles, and the one being said (-1 between them); state changes only when
- *  that index does, not every frame. */
-export function useActiveVoiceSub(series: number, detail: CardDetail | null, defaultCid: number | null) {
+/** The line of `series` playing now, its subtitles, and the one being said (-1 between them, or while `enabled` is
+ *  off, when nothing ticks); state changes only when that index does, not every frame. */
+export function useActiveVoiceSub(series: number, detail: CardDetail | null, defaultCid: number | null, enabled = true) {
   const voice = useActiveVoice();
   const active = voice && voice.series === series ? voice : null;
   const cues = useMemo(() => (active ? voiceCuesFor(detail, active.cue, defaultCid) : []), [active?.cue, detail, defaultCid]);
   const [cueIdx, setCueIdx] = useState(-1);
   useEffect(() => {
     setCueIdx(-1);
-    if (!active || active.startedAt === null || !cues.length) return;
+    if (!enabled || !active || active.startedAt === null || !cues.length) return;
     let raf = 0;
     const tick = () => {
       setCueIdx(cueAt(cues, gachaSound.voiceTime(active)));
@@ -39,7 +39,7 @@ export function useActiveVoiceSub(series: number, detail: CardDetail | null, def
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [active?.id, active?.startedAt, cues]);
+  }, [active?.id, active?.startedAt, cues, enabled]);
   return { active, cues, cueIdx };
 }
 
@@ -54,15 +54,18 @@ export function HeroVoiceSubtitles({ series, detail, defaultCid, enabled = true,
   enabled?: boolean;
   lift?: number;
 }) {
-  const { active, cues, cueIdx } = useActiveVoiceSub(series, detail, defaultCid);
+  const { active, cues, cueIdx } = useActiveVoiceSub(series, detail, defaultCid, enabled);
   const wanted: Shown | null = enabled && active && cueIdx >= 0 && cues[cueIdx] ? { voiceId: active.id, cueIdx, cue: cues[cueIdx] } : null;
   const [shown, setShown] = useState<Shown | null>(null);
   const [visible, setVisible] = useState(false);
   const timer = useRef<number | null>(null);
+  const raf = useRef(0);
 
   useEffect(() => {
+    // a fade-in queued by the last swap mustn't land after this run hides the box
     if (timer.current !== null) clearTimeout(timer.current);
     timer.current = null;
+    cancelAnimationFrame(raf.current);
     if (!wanted) {
       setVisible(false);
       timer.current = window.setTimeout(() => setShown(null), 220);
@@ -77,16 +80,16 @@ export function HeroVoiceSubtitles({ series, detail, defaultCid, enabled = true,
       timer.current = window.setTimeout(() => {
         timer.current = null;
         setShown(wanted);
-        requestAnimationFrame(() => setVisible(true));
+        raf.current = requestAnimationFrame(() => setVisible(true));
       }, shown.voiceId !== wanted.voiceId ? 180 : 110);
       return;
     }
     setShown(wanted);
-    const raf = requestAnimationFrame(() => setVisible(true));
-    return () => cancelAnimationFrame(raf);
+    raf.current = requestAnimationFrame(() => setVisible(true));
   }, [wanted?.voiceId, wanted?.cueIdx, enabled]);
   useEffect(() => () => {
     if (timer.current !== null) clearTimeout(timer.current);
+    cancelAnimationFrame(raf.current);
   }, []);
 
   if (!shown?.cue.ja) return null;
