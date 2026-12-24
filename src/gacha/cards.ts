@@ -25,7 +25,7 @@ export interface CardEntry {
   movie?: 1;
   /** StyleMovies.OverrideBgm for the acquisition movie, when different from the standard cue */
   getBgm?: number;
-  /** StyleMovies.OverrideBgm for the training movie, when it has one (DR cards, and the 11 URs whose dump rows set a getBgm) */
+  /** StyleMovies.OverrideBgm for the training movie, when it has one (DR cards, the 11 URs whose dump rows set a getBgm, and the two 車窓 cards) */
   trainBgm?: number;
   /** card ids with a home movie (picture_ur_home), before and after training */
   home?: number[];

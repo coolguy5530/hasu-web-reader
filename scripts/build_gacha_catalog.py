@@ -599,10 +599,6 @@ def main() -> None:
         for r in style_movies
         if r["MovieType"] == "1" and int(r["OverrideBgm"]) > 1 and int(r["CardSeriesId"]) in movies
     }
-    # 廻天の車窓 / 再臨の車窓 (the second 2025 PARTY!, 1050418): the dump gives them the standard cue (OverrideBgm 1, and
-    # GachaStartBgm 0 on their banner), but the game played 絢爛たる舞台, the PARTY! track. The user's call (#515,
-    # docs/data-not-from-the-dump.md)
-    get_movie_bgm |= {1051511: 10501101, 1052511: 10501101}
     # The training movie's BGM (MovieType 2; a MovieType 3 row has the same value). The 26 DR cards set 10000001
     # (Link-Like System) and the 11 URs with their own get movie BGM repeat it. Every other card has 0, so no BGM plays
     # (docs/card-viewer.md, "Get movie BGM")
@@ -611,6 +607,12 @@ def main() -> None:
     for r in style_movies:
         if r["MovieType"] == "3" and int(r["CardSeriesId"]) in train_bgm and int(r["OverrideBgm"]) != train_bgm[int(r["CardSeriesId"])]:
             sys.exit(f"{r['CardSeriesId']}: StyleMovies' two training rows set different OverrideBgm")
+    # 廻天の車窓 / 再臨の車窓 (the second 2025 PARTY!, 1050418): the dump gives their Get movie the standard cue
+    # (OverrideBgm 1) and their training movies none (0), but a recording of the game's gallery plays 絢爛たる舞台, the
+    # PARTY! track, under 再臨の車窓's 特訓2回目, as the first PARTY!'s cards set on all three rows (#515,
+    # docs/data-not-from-the-dump.md)
+    for sid in (1051511, 1052511):
+        get_movie_bgm[sid] = train_bgm[sid] = 10501101
     full_art = ROOT / "public" / "assets" / "gacha" / "card-full"
     one_art = 0
     for sid in sorted(series_info):

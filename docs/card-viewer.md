@@ -128,8 +128,8 @@ displayed under each playable voice line on the card page (credited and linked b
   under its own name. Its 32-byte AFS2 header matches three banks, so `export_bgm.find_awb` picks by the sheet's
   `StreamAwbHash` (the AWB's MD5). The 11 URs above repeat their Get movie value on their training rows. The card page's
   training movie plays `trainBgm` under its line, faded in and out over 0.4 s.
-  廻天の車窓 and 再臨の車窓 (1051511, 1052511) play 絢爛たる舞台 (`10501101`) for their Get movie, which the dump doesn't give
-  (#515, `docs/data-not-from-the-dump.md`).
+  廻天の車窓 and 再臨の車窓 (1051511, 1052511) play 絢爛たる舞台 (`10501101`) for their Get and training movies, which the
+  dump doesn't give and a recording of the game's gallery does (#515, `docs/data-not-from-the-dump.md`).
 - **The training movie's line** (#489, `TrainingMovieAnimationSceneController.StartTrainingVideo`, 5.1.0 RVA
   0x4220524): 特訓1回目 (`EvolveTimes` 1) plays `_in`, then `_loop`, with `training_0001` 4 s in (a 1 s wait and the
   cover's 3 s fade); the voice message (`EvolveTimes` 2) plays `_loop` alone with `message_0001` 1 s in. Cards with
