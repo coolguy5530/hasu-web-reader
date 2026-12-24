@@ -2926,11 +2926,13 @@ again: the viewer's entry for every build, the placeholder plugin gone, the Memb
     two shirts' tails, not looked at seated (#403). Pictures: `.inspect-tmp/seated-ridge/` (main checkout).
 - **Rooms** (View → Room, 2026-12-18 at the user's ask): the With×MEETS rooms in 3D around the members instead of a
   picture, the masterdata's livelocations names (`部室`, `梢自室`, `撮影スタジオ`…), the 14 with a room-shader export
-  (`live/stage/3d_stage_NN.glb`, 2–18 MB, loaded when picked, about 1.5 s from the local store). `src/characters/room.ts`
-  converts their materials as `LiveVenue.prepareVenue` does for a room (the room background shader, URP Unlit and
-  Unity's built-in Unlit/Texture; additive lights and the moving lights' bodies, `Fixture`, left out) and they sit on
-  the floor's group, in the game's space where members stand at the origin, lit as the live viewer lights members in
-  them (ChLight white ×1 at (45, 180, 0)). A picture or None leaves the room (the picture comes back), the Floor
+  (`live/stage/3d_stage_NN.glb`, 2–18 MB, loaded when picked, under 0.7 s from the local store in headless Chrome on
+  2026-12-23, about 0.3 s more than the copy took; the same memory, 89 MB of textures for 34). Since 2026-12-23 (#386)
+  each is drawn by the choreo viewer's own venue code, as the concert stages below are (`LiveVenue` as a still venue,
+  `loadVenueRoom` in `src/characters/room.ts`; before, room.ts had a copy of `prepareVenue`'s room rules, which left out
+  the `URP Particles/Unlit` glass, trophies and stands of rooms 12, 27, 28 and 29 that the choreo viewer draws), and they
+  sit on the floor's group, in the game's space where members stand at the origin, lit as the live viewer lights members
+  in them (ChLight white ×1 at (45, 180, 0)). A picture or None leaves the room (the picture comes back), the Floor
   controls hide while one is on, see-through Save leaves it out, links carry `room=NN`.
   **The concert stages and 31** (2026-12-21, #161's remaining work): 31 (八重咲ステージ_with用, the With×MEETS
   version of the concert stage, among the With×MEETS rooms) and the 17 Fes×LIVE venues with an export (`CONCERT_STAGES`
