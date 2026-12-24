@@ -16,17 +16,19 @@ const T = {
 };
 
 const C = CLIPS.customize;
-/** The take from just before the first click to the end, in the section's 28 beats (14 s). */
+/** The take from just before the first click to the end, in the section's 32 beats (16 s). */
 const FROM = C.full - 0.4;
-const RATE = (C.end - FROM) / 14;
+const RATE = (C.end - FROM) / 16;
+/** The beat a moment of the take lands on. */
+const beatOf = (t: number) => ((t - FROM) / RATE) * 2;
 
 export const Lives: React.FC = () => (
   <>
-    <Clip src={C.src} from={FROM} at={0} until={28} rate={RATE} />
+    <Clip src={C.src} from={FROM} at={0} until={32} rate={RATE} />
 
-    <CornerLabel index="07" label={T.label} until={28} />
-    <Telop text={T.play} at={0.4} until={7.6} variant="pop" x={90} y={900} align="left" size={88} />
-    <Telop text={T.shot} at={8} until={16.2} variant="slide" x={90} y={900} align="left" size={84} />
-    <Telop text={T.stage} at={16.8} until={27.6} variant="rise" x={90} y={930} align="left" size={80} band={false} />
+    <CornerLabel index="07" label={T.label} until={32} />
+    <Telop text={T.play} at={0.4} until={beatOf(C.right) - 0.2} variant="pop" x={90} y={900} align="left" size={88} />
+    <Telop text={T.shot} at={beatOf(C.right)} until={beatOf(C.liveStage) - 0.6} variant="slide" x={90} y={900} align="left" size={84} />
+    <Telop text={T.stage} at={beatOf(C.liveStage) - 0.2} until={31.6} variant="rise" x={90} y={930} align="left" size={80} band={false} />
   </>
 );

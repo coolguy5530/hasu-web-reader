@@ -24,30 +24,27 @@ const S = CLIPS.save;
 export const Save: React.FC = () => (
   <>
     {/* With a line → one of her story lines → it shows over the stage as the game's message window draws it */}
-    <Clip src={S.src} from={S.linePicked - 1.0} at={0} until={6}
-      keys={[{ b: 0, x: 1600, y: 380, s: 1.6 }, { b: 2.4, x: 760, y: 720, s: 1.15 }]}>
-      <Spot x={1446} y={290} w={366} h={74} at={0.1} until={2.2} />
-    </Clip>
+    <Clip src={S.src} from={S.linePicked - 1.0} at={0} until={8} />
     {/* the PNG Save wrote (3840 x 2160) */}
-    <Still at={6} until={10}>
+    <Still at={8} until={13}>
       <Img src={staticFile(S.picture)} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
     </Still>
-    <Flash at={6} dur={7} strength={1} />
+    <Flash at={8} dur={7} strength={1} />
     {/* the turnaround sheet */}
-    <Card at={10} until={15} width={1720} aspect={3393 / 1548} white>
+    <Card at={13} until={19.5} width={1720} aspect={3393 / 1548} white>
       <Img src={staticFile(S.sheet)} style={{ width: "100%", height: "100%", objectFit: "contain" }} />
     </Card>
     {/* the clip: one turn round her, as recorded */}
-    <Card at={15} until={20} width={1240} aspect={16 / 9} badge="MP4">
+    <Card at={19.5} until={26} width={1240} aspect={16 / 9} badge="MP4">
       <Video disallowFallbackToOffthreadVideo src={staticFile(S.clip)} muted style={{ width: "100%", height: "100%" }} />
     </Card>
 
-    <CornerLabel index="08" label={T.label} until={20} />
-    <Telop text={T.line} at={0.4} until={5.8} variant="pop" x={90} y={180} align="left" size={80} />
-    <Telop text={T.picture} at={6.4} until={9.8} variant="stamp" x={1830} y={180} align="right" size={92} fill="grad" />
-    <Telop text={T.sheet} at={10.4} until={14.8} variant="slide" x={960} y={930} size={88} />
-    <Sparkles at={10.5} x={960} y={500} spread={800} count={12} />
-    <Telop text={T.clip} at={15.4} until={19.8} variant="pop" x={960} y={960} size={84} />
+    <CornerLabel index="08" label={T.label} until={26} />
+    <Telop text={T.line} at={0.4} until={7.7} variant="pop" x={90} y={180} align="left" size={80} />
+    <Telop text={T.picture} at={8.4} until={12.8} variant="stamp" x={1830} y={180} align="right" size={92} fill="grad" />
+    <Telop text={T.sheet} at={13.4} until={19.3} variant="slide" x={960} y={930} size={88} />
+    <Sparkles at={13.5} x={960} y={500} spread={800} count={12} />
+    <Telop text={T.clip} at={19.9} until={25.8} variant="pop" x={960} y={960} size={84} />
   </>
 );
 
