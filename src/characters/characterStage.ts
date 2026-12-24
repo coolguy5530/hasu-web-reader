@@ -65,6 +65,10 @@ const CLOTH_STEP_S = 1 / 60;
 const SCRUB_HOLD_MS = 200;
 /** A shot or angle picked on the page: how long the camera takes to swing round to it (s). */
 const GLIDE_S = 0.6;
+/** The longest a place stays up waiting for the one replacing it (settlePlace). */
+const PLACE_HOLD_MAX_MS = 8000;
+/** Whether a place may stay up while the next loads: two at once only where memory allows (not touch devices). */
+const HOLD_PLACES = () => matchMedia("(pointer: fine)").matches;
 const MATTE_BLACK = new THREE.Color("#000000");
 const MATTE_WHITE = new THREE.Color("#ffffff");
 /** Behind the live's venue: the choreo viewer's background (LiveStage). */
@@ -391,16 +395,22 @@ export class CharacterStage {
   private setting: LiveSetting;
   private liveStageWanted = false;
   /**
-   * A change of place settled each frame (settlePlace), so what shows stays until what replaces it is ready and the
-   * two swap in one frame, the song going on (the user, 2026-12-23: a stage switched mid-song cut through a blank
-   * second): the live's stage asked for (setLiveStage, kept on while a room loads), the picture to go once a room or
-   * the live's stage is up (setBackground(null)), and the room to go once the live's stage is up (setRoom(null)).
+   * A change of place, settled each frame (settlePlace) so what shows stays until what replaces it is ready and the two
+   * swap in one frame, the song going on (the user, 2026-12-23: a stage switched mid-song cut through a blank second).
+   * `liveStageRequested` is what the page asked for (setLiveStage); liveStageWanted, what's drawn, follows it once
+   * nothing has to wait. `clearBackdrop`: the picture (or the checkerboard) goes once a room or the live's stage is up;
+   * `roomLeaving`: the room goes once the live's stage or the picture is up; `roomLoadingId`: the room loading, the
+   * place shown staying until it's in; `backdropLoading`: a picture loading, the 3D place staying until it's in. Held
+   * PLACE_HOLD_MAX_MS at most (a live with no stage, a load that never ends), and only where memory allows two places at
+   * once (HOLD_PLACES: not on touch devices, where a room is 50-413 MB and Safari reloads a tab it runs out on, #211).
    */
-  private liveStageAsked = false;
+  private liveStageRequested = false;
   private clearBackdrop = false;
   private roomLeaving = false;
-  /** The room being loaded (setRoom), the one shown staying until it's in. */
   private roomLoadingId: string | null = null;
+  private backdropLoading = false;
+  /** When the place change waiting now began (performance.now()), 0 for none. */
+  private placeHoldSince = 0;
   private liveCam: LiveCamera | null = null;
   private fovBeforeLiveCam = 0;
   /** A performance played at the last step (its end leaves the live camera). */
@@ -903,17 +913,20 @@ export class CharacterStage {
   setBackground(id: string | null) {
     const token = ++this.backgroundToken;
     this.clearBackdrop = false;
+    this.backdropLoading = false;
+    if (!id) {
+      // (a room or the live's stage coming: the picture or the checkerboard stays until it's up: settlePlace)
+      this.clearBackdrop = true;
+      this.dirty = true;
+      return;
+    }
     this.checkered = id === "transparent";
     if (this.checkered) {
       this.showBackdrop(null);
       return;
     }
-    if (!id) {
-      // (a room or the live's stage coming: the picture stays until it's up: settlePlace)
-      this.clearBackdrop = true;
-      this.dirty = true;
-      return;
-    }
+    // (the 3D place stays until it's in: settlePlace)
+    this.backdropLoading = true;
     // a story background's id, or a picture of the viewer's own (a data URL: ownPicture.ts)
     const own = id.startsWith("data:");
     const url = own ? id : assetUrl(`/assets/story/backgrounds/${id}.webp`);
@@ -931,11 +944,14 @@ export class CharacterStage {
       (tex) => {
         if (token !== this.backgroundToken || this.disposed) return tex.dispose();
         tex.colorSpace = THREE.SRGBColorSpace;
+        this.backdropLoading = false;
         this.showBackdrop(tex);
       },
       (e) => {
         console.warn(`[viewer] background ${id.slice(0, 40)}:`, e);
-        if (token === this.backgroundToken && !this.disposed) this.onBackgroundFailed?.(id.startsWith("data:"));
+        if (token !== this.backgroundToken || this.disposed) return;
+        this.backdropLoading = false;
+        this.onBackgroundFailed?.(id.startsWith("data:"));
       },
     );
   }
@@ -1564,13 +1580,14 @@ export class CharacterStage {
     this.roomLeaving = false;
     this.roomLoadingId = null;
     if (!id) {
-      // none: it goes now, or once the live's stage replacing it is up (settlePlace)
+      // none: it goes next frame, or once the live's stage or the picture replacing it is up (settlePlace)
       if (this.room) this.roomLeaving = true;
-      this.settlePlace();
+      this.dirty = true;
       return true;
     }
     if (this.room?.id === id) return true;
-    // the room shown stays until this one is in, and the two swap in one frame
+    // the room shown stays until this one is in, and the two swap in one frame (where two at once fit in memory)
+    if (!HOLD_PLACES()) this.dropRoom();
     this.roomLoadingId = id;
     try {
       const set = storySet(id);
@@ -1593,7 +1610,7 @@ export class CharacterStage {
       }, (e) => console.warn(`[viewer] room ${id}'s full textures:`, e));
       return true;
     } catch (e) {
-      if (token === this.roomToken) this.roomLoadingId = null;
+      // (the place shown stays: the page asks for another, or settlePlace lets go after PLACE_HOLD_MAX_MS)
       console.warn(`[viewer] room ${id}:`, e);
       return false;
     }
@@ -1610,23 +1627,39 @@ export class CharacterStage {
   }
 
   /**
-   * Each frame: a change of place carried out once what replaces it is ready (liveStageAsked and friends, above). The
-   * live's stage goes off only when no room is loading to replace it; the room asked to go, once the live's stage is up;
-   * the picture, once a room or the live's stage is up (or at once, with neither coming).
+   * Each frame: a change of place carried out once what replaces it is ready (liveStageRequested and friends, above).
+   * The live's stage goes off once no room or picture replacing it is loading; the room asked to go, once the live's
+   * stage or the picture is up; the picture, once a room or the live's stage is up (at once, with neither coming).
    */
   private settlePlace() {
-    const roomLoading = this.roomLoadingId !== null;
-    if (this.liveStageWanted !== this.liveStageAsked && (this.liveStageAsked || !roomLoading)) {
-      this.liveStageWanted = this.liveStageAsked;
-      this.dirty = true;
+    const hold = HOLD_PLACES() && (!this.placeHoldSince || performance.now() - this.placeHoldSince < PLACE_HOLD_MAX_MS);
+    const roomLoading = hold && this.roomLoadingId !== null;
+    const backdropLoading = hold && this.backdropLoading;
+    let waiting = false;
+    if (this.liveStageWanted !== this.liveStageRequested) {
+      if (this.liveStageRequested || !(roomLoading || backdropLoading)) {
+        this.liveStageWanted = this.liveStageRequested;
+        this.dirty = true;
+      } else waiting = true;
     }
-    const liveLoading = this.liveStageLoading;
-    if (this.roomLeaving && !liveLoading) this.dropRoom();
-    if (this.clearBackdrop && !roomLoading && !liveLoading) {
-      this.clearBackdrop = false;
-      this.showBackdrop(null);
+    // (the live's stage counts as coming only for a performance whose live has one)
+    const liveLoading = hold && this.liveStageLoading && !!this.livePerf?.live.index.stage;
+    if (this.roomLeaving) {
+      if (liveLoading || backdropLoading) waiting = true;
+      else this.dropRoom();
     }
+    if (this.clearBackdrop) {
+      if (roomLoading || liveLoading) waiting = true;
+      else {
+        this.clearBackdrop = false;
+        this.checkered = false;
+        this.showBackdrop(null);
+      }
+    }
+    if (!waiting) this.placeHoldSince = 0;
+    else if (!this.placeHoldSince) this.placeHoldSince = performance.now();
   }
+
 
   /**
    * The floor's tilt (and, with `lens`, the lens) that fits a background picture's floor, from two pairs of lines drawn
@@ -2455,6 +2488,7 @@ export class CharacterStage {
 
   private tick = (now: number) => {
     this.raf = requestAnimationFrame(this.tick);
+    this.settlePlace(); // (a clip being recorded too: its frames draw the place)
     if (this.clip) {
       this.last = now; // a clip being recorded drives the stage (beginClip)
       return;
@@ -2462,7 +2496,6 @@ export class CharacterStage {
     const frameS = (now - this.last) / 1000;
     const dt = Math.min(0.1, frameS);
     this.last = now;
-    this.settlePlace();
     if (this.glide && !this.fanCamOn && !this.liveCam) this.stepGlide(dt);
     if (!this.fanCamOn && !this.liveCam && this.controls.update()) this.dirty = true;
     const s = this.current;
@@ -2684,7 +2717,9 @@ export class CharacterStage {
    * the room and the picture waits). Freed whole when it's turned off or the performance ends.
    */
   setLiveStage(on: boolean) {
-    this.liveStageAsked = on;
+    this.liveStageRequested = on;
+    // (where two places don't fit at once, the room it replaces goes first, as it always did)
+    if (!on && !HOLD_PLACES()) this.liveStageWanted = false;
     this.dirty = true;
   }
 
