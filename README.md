@@ -58,8 +58,14 @@ once more to restore the floral opening. The short steps beside each round end l
 front of the curtain to change sets. This stage is [an approved addition from the film](docs/data-not-from-the-dump.md).
 
 **Hikari no Naka de Hana Saite** is at the open-air theater in the lower left of the map. Walk down the
-terraces and up the two low steps to the round deck. Its cherry blossoms, speakers and warm lighting are
-[an approved arrangement](docs/data-not-from-the-dump.md) on the existing campus. Run
+terraces and up the two low steps to the round deck. Its cherry blossoms, speakers, warm lighting and
+interactive lighting/flower-field performance are [an approved arrangement](docs/data-not-from-the-dump.md)
+on the existing campus. While on the deck or terraces, press **E** (or click **Start performance**) to watch
+the warm set crossfade into a blooming blue flower field and then sweep radially into gold; press **Esc** (or
+**Exit performance**) at any time to return to your exact view, walk position and outfit. Audio is optional
+and private (never committed): place a local track at `Local/audio/hikari.{wav,ogg,mp3,m4a}` or point
+`HASU_HIKARI_AUDIO` to it (with optional `HASU_HIKARI_CUE_BLUE` / `HASU_HIKARI_CUE_GOLD` cue seconds);
+without a private file (or with `HASU_HIKARI_SILENT=1`), the performance runs silent on its own clock. Run
 `uv run tools/make_manifest.py` again if you still see the bare stage.
 
 ## What's in it (2026-12-22)
@@ -225,8 +231,10 @@ Unity or headless Chrome, across every session and agent), then runs this projec
 
 `CampusFieldStageTest` approaches on foot, sends E through the walk’s interaction handler, checks the curtain,
 screen and barrier, climbs to the landing and visits a room. Its views are `out/unity_stage_*.png`.
-`CampusHikariStageTest` records the `hikari` clip, checks the blossoms, lighting and speaker colliders, walks
-from the terraces to the center of the deck and visits a room. Its pictures are `out/unity_hikari*.png`. Omit
+`CampusHikariStageTest` records the `hikari` and silent `hikari-show` clips, checks the blossoms, lighting and
+speaker colliders, walks from the terraces to the center of the deck, verifies starting the performance with E
+and the HUD prompt across the warm, blue flower field and gold-spread phases, checks Esc exit, natural track
+end and failed audio-load restoration, and visits a room. Its pictures are `out/unity_hikari*.png`. Omit
 `-testFilter CampusWalkTest` above to run all the play-mode tests together.
 
 `CampusWalkTest` also checks the sky. The test fails if stage 38 has no sky dome, if the sky fell back to its stand-in, if more than
@@ -250,8 +258,8 @@ session's Unity had started, in that session's sandbox, and fail to write this p
 between `Begin` and `End` as JPEGs in `out/clips/<name>/`, at the tests' 30 frames a second of game time, with the HUD
 over them when `CAMPUS_HUD_SHOTS=1`. It leaves out frames the camera drew elsewhere, and any while its `pause` holds (a
 place loading). `python3 tools/make_clip.py [name ...]` joins each into `out/clips/<name>.mp4` with ffmpeg. The tests
-record `walk-run` (CampusWalkTest), `talk-ginko` (CampusParityTest), `wardrobe` and `door-marker` (CampusRoomsTest)
-and `hikari` (CampusHikariStageTest). A
+record `walk-run` (CampusWalkTest), `talk-ginko` (CampusParityTest), `wardrobe` and `door-marker` (CampusRoomsTest),
+and `hikari` and `hikari-show` (CampusHikariStageTest). A
 new visible change records its own. Upload the MP4 to the docs bucket and link it in the PR, like the pictures.
 
 A Unity project opens in one process at a time: working in another worktree, give it its own copy (its `Library/`

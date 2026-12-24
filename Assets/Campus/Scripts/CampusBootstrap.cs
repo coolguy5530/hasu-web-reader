@@ -44,9 +44,15 @@ namespace HasuCampus
         public CampusHud Hud { get; private set; }
         public FieldStage Stage { get; private set; }
         public HikariStage Hikari { get; private set; }
+        public HikariPerformance Performance { get; private set; }
+        public bool Performing => Performance != null && Performance.IsRunning;
+        public bool hikariSilent;
+        public string hikariAudioOverride;
+        public HikariPerformance.CueConfig? hikariCues;
         FieldStage.Set savedSet;
         public System.Func<KeyCode, bool> KeyDown = Input.GetKeyDown;
         bool AtStage => Stage != null && !Stage.Moving && Near == null && Stage.InReach(Player.transform.position);
+        bool AtHikari => Place == Campus && Hikari != null && !Performing && Near == null && Hikari.InReach(Player.transform.position);
         public CampusTalks Talks { get; private set; }
         public CampusMap Map { get; private set; }
 
@@ -123,6 +129,7 @@ namespace HasuCampus
         readonly Dictionary<string, AnimationClip> idles = new Dictionary<string, AnimationClip>();
         readonly Dictionary<int, Vector3> spots = new Dictionary<int, Vector3>();
         (float pitch, float distance)? beforeTalk;
+        PerformanceSnapshot perfSnapshot;
         bool switching, moving;
         float nearCheck;
 
@@ -270,6 +277,7 @@ namespace HasuCampus
             if (Busy || state != State.Ready || id == Place || (id != Campus && CampusRooms.Of(id) == null)) yield break;
             moving = true;
             state = State.Loading;
+            StopPerformance(HikariPerformance.EndReason.Aborted);
             Menu.Hide();
             EndTalk();
             Near = null;
@@ -319,17 +327,19 @@ namespace HasuCampus
         }
 
         /// <summary>What E, or the HUD's prompt button, does where she is.</summary>
-        public enum Act { None, Talk, Curtain, IntoRoom, OutToCampus, Wardrobe }
+        public enum Act { None, Talk, Curtain, Hikari, IntoRoom, OutToCampus, Wardrobe }
 
         /// <summary>
         /// What E does here, the one place that decides it for the key, the button's words (Prompt) and its click
         /// (Interact): talking to the member near her first (as the browser's CampusGame.tsx), then the field stage's
-        /// curtain, the gate marker into her room, a room's door back to the campus, her wardrobe in her own room.
+        /// curtain, the outdoor theater's performance, the gate marker into her room, a room's door back to the campus,
+        /// her wardrobe in her own room.
         /// </summary>
         public Act Here =>
-            Busy || state != State.Ready || Player == null || Talking != null || (Menu != null && Menu.Open) ? Act.None :
+            Busy || state != State.Ready || Player == null || Performing || Talking != null || (Menu != null && Menu.Open) ? Act.None :
             Near != null && Near.member != null ? Act.Talk :
             AtStage ? Act.Curtain :
+            AtHikari ? Act.Hikari :
             AtMarker ? Act.IntoRoom :
             AtDoor ? Act.OutToCampus :
             AtWardrobe && MyRoom?.id == Place ? Act.Wardrobe : Act.None;
@@ -343,6 +353,7 @@ namespace HasuCampus
                 {
                     case Act.Talk: return Near.TalkLabel;
                     case Act.Curtain: return Stage.Prompt;
+                    case Act.Hikari: return Hikari.Prompt;
                     case Act.IntoRoom: return MyRoom.GoLabel;
                     case Act.OutToCampus: return "Back to the campus";
                     case Act.Wardrobe: return "Open the wardrobe";
@@ -358,6 +369,7 @@ namespace HasuCampus
             {
                 case Act.Talk: StartTalk(); return true;
                 case Act.Curtain: Stage.Cycle(); return true;
+                case Act.Hikari: StartPerformance(); return true;
                 case Act.IntoRoom: StartCoroutine(GoTo(MyRoom.id)); return true;
                 case Act.OutToCampus:
                     returnAt = markerAt;
@@ -379,6 +391,7 @@ namespace HasuCampus
         /// <summary>The places: the campus and every room.</summary>
         public void ShowPlaces()
         {
+            if (Performing) return;
             var items = new List<CampusMenu.Item>
             {
                 new CampusMenu.Item { label = "Campus", sub = "学校前2512", on = Place == Campus, pick = () => StartCoroutine(GoTo(Campus)) },
@@ -405,6 +418,7 @@ namespace HasuCampus
         /// </summary>
         public void ShowWardrobe()
         {
+            if (Performing) return;
             var mine = Catalog["costumes"].Where(c => (int)c["characterId"] == PlayerCid).ToList();
             int usualHair = mine.GroupBy(c => (int)c["hair"]).OrderByDescending(g => g.Count()).First().Key;
             var items = new List<CampusMenu.Item>();
@@ -481,7 +495,7 @@ namespace HasuCampus
             var wait = new WaitForSeconds(0.5f);
             while (true)
             {
-                if (Player != null && !switching && !moving && Place == Campus)
+                if (Player != null && !switching && !moving && !Performing && Place == Campus)
                 {
                     var p = Player.transform.position;
                     foreach (var s in Slots)
@@ -609,7 +623,7 @@ namespace HasuCampus
         public void StartTalk()
         {
             var s = Near;
-            if (s == null || Talking != null || Busy || s.member == null) return;
+            if (s == null || Talking != null || Busy || Performing || s.member == null) return;
             var talk = Talks.NextTalk(s.data);
             if (talk == null) return;
             Talking = s;
@@ -632,6 +646,99 @@ namespace HasuCampus
             Hud.HideTalk();
         }
 
+        // ------------------------------------------------------------------ hikari performance
+
+        struct PerformanceSnapshot
+        {
+            public bool valid;
+            public bool followEnabled;
+            public float followYaw, followPitch, followDistance;
+            public int followCastMask;
+            public Vector3 camPos;
+            public Quaternion camRot;
+            public float camFov;
+            public Vector3 playerPos;
+            public float playerYaw;
+            public bool playerHeld;
+            public string costume;
+        }
+
+        /// <summary>Start the Hikari no Naka de Hana Saite spectator performance at the outdoor theater.</summary>
+        public bool StartPerformance()
+        {
+            if (Busy || state != State.Ready || Place != Campus || Player == null || Hikari == null || Performing || Talking != null)
+                return false;
+            var cam = Camera.main;
+            if (cam == null || Follow == null) return false;
+
+            Menu?.Hide();
+            if (Hud != null)
+            {
+                if (Hud.MenuOpen) Hud.ToggleMenu();
+                if (Hud.MapOpen) Hud.ToggleMap();
+            }
+
+            perfSnapshot = new PerformanceSnapshot
+            {
+                valid = true,
+                followEnabled = Follow.enabled,
+                followYaw = Follow.yaw,
+                followPitch = Follow.pitch,
+                followDistance = Follow.distance,
+                followCastMask = Follow.castMask,
+                camPos = cam.transform.position,
+                camRot = cam.transform.rotation,
+                camFov = cam.fieldOfView,
+                playerPos = Player.transform.position,
+                playerYaw = Player.transform.eulerAngles.y,
+                playerHeld = Player.held,
+                costume = playerCostume,
+            };
+
+            Player.held = true;
+            Player.wantSpeed = 0;
+            Follow.enabled = false;
+
+            if (Performance == null) Performance = gameObject.AddComponent<HikariPerformance>();
+            var audioPath = HikariPerformance.ResolveAudioPath(hikariSilent, hikariAudioOverride);
+            Performance.Begin(Hikari, cam, audioPath, hikariCues, reason => StopPerformance(reason));
+            return Performing;
+        }
+
+        /// <summary>Stop the outdoor theater performance and restore camera, walk position, outfit and stage lights. Idempotent.</summary>
+        public void StopPerformance(HikariPerformance.EndReason reason = HikariPerformance.EndReason.UserExit)
+        {
+            if (!perfSnapshot.valid && (Performance == null || !Performance.IsRunning)) return;
+            var snap = perfSnapshot;
+            perfSnapshot.valid = false;
+
+            Performance?.StopShow(reason);
+            if (Hikari != null) Hikari.RestoreRestingVisuals();
+
+            if (!snap.valid) return;
+            var cam = Camera.main;
+            if (cam != null)
+            {
+                cam.fieldOfView = snap.camFov;
+                cam.transform.SetPositionAndRotation(snap.camPos, snap.camRot);
+            }
+            if (Follow != null)
+            {
+                Follow.yaw = snap.followYaw;
+                Follow.pitch = snap.followPitch;
+                Follow.distance = snap.followDistance;
+                Follow.castMask = snap.followCastMask;
+                Follow.enabled = snap.followEnabled;
+            }
+            if (Player != null)
+            {
+                Player.PlaceAt(snap.playerPos, snap.playerYaw);
+                Player.wantSpeed = 0;
+                Player.held = snap.playerHeld;
+            }
+            if (!string.IsNullOrEmpty(snap.costume)) playerCostume = snap.costume;
+        }
+
         // ------------------------------------------------------------------ who you walk as
 
         /// <summary>Walk as another member (a character id): she takes your place; whoever you were goes back to her spot.</summary>
@@ -644,6 +751,7 @@ namespace HasuCampus
         IEnumerator SwitchTo(int cid)
         {
             switching = true;
+            StopPerformance(HikariPerformance.EndReason.Aborted);
             EndTalk();
             Near = null;
             var at = Player.transform.position;
@@ -797,6 +905,12 @@ namespace HasuCampus
         void Update()
         {
             if (state != State.Ready || Player == null) return;
+            if (Performing)
+            {
+                Player.wantSpeed = 0;
+                if (KeyDown(KeyCode.Escape)) StopPerformance(HikariPerformance.EndReason.UserExit);
+                return;
+            }
             var room = CampusRooms.Of(Place);
             bool mine = room != null && room.cid == PlayerCid;
             bool free = Talking == null && !Hud.MenuOpen && !Hud.MapOpen;
@@ -854,6 +968,7 @@ namespace HasuCampus
         /// <summary>Everything it made goes with it: her, the members, the colliders, the menu, the place's scene.</summary>
         void OnDestroy()
         {
+            StopPerformance(HikariPerformance.EndReason.Aborted);
             Application.logMessageReceived -= SkyVariantFellBack;
             FreeStandIns();
             if (Player != null) Destroy(Player.gameObject);

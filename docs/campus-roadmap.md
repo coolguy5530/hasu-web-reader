@@ -25,6 +25,24 @@ hasu-web-reader's `docs/data-not-from-the-dump.md`, or a bucket write).
 | M12 | A Unity version, after browser v1 (the browser stays the shared-link version) | in progress (this repo): faces (#1), talking, minimap, members near you, character menu (2026-12-23); walk and run on the story's own loops (no seam, run 2.87 m/s; 2026-12-23) | #14 |
 | M14 | Bloom Garden Party on the sports field, with three sets to cycle through | Unity walk (2026-12-23) | #19 |
 | M15 | Hikari no Naka de Hana Saite at the outdoor amphitheater | Unity walk (2026-12-24) | #28 |
+| M16 | Start Hikari no Naka de Hana Saite spectator performance at the outdoor theater | Unity walk (2026-12-24, `m16-hikari-show`) | #35 |
+
+## M16 — Start Hikari no Naka de Hana Saite at the outdoor theater (#35)
+
+Extends M15's amphitheater set with an interactive spectator performance (`HikariPerformance`, `HikariStage`).
+Standing on the deck, apron or audience terraces surfaces the **Start performance** prompt (`E` or the HUD
+button), locks walking and campus overlays, and frames the amphitheater from a composed spectator arc across
+the terraces. Three lighting and flower-field phases progress on cue: the resting warm set, a crossfade into
+deep blue stage/fixture lighting with a non-colliding procedural flower field rising across the deck, apron
+and terraces, and a radial gold spread sweeping outward from the center of the deck.
+
+This pass is music and lighting only — *Hikari no Naka de Hana Saite* has no matching recorded dance in the
+archive, and the cues, procedural blossoms and spectator framing are composed
+([exception](data-not-from-the-dump.md)). Optional private local audio loads from `HASU_HIKARI_AUDIO` or
+git-ignored `Local/audio/hikari.{wav,ogg,mp3,m4a}` via `UnityWebRequestMultimedia`, with a silent clock
+fallback when no private file is present (and in the Unity play-mode test/PR clip). Pressing `Esc` (or the
+HUD exit button), reaching the end of the track, failing to load audio, or leaving the campus restores the
+camera view, walk position, outfit and resting warm stage visuals verbatim.
 
 ## M15 — Hikari no Naka de Hana Saite at the amphitheater (#28)
 
@@ -36,7 +54,7 @@ The [opening of the song](https://www.youtube.com/watch?v=U9hVPtge3_A) inspired 
 [approved arrangement](data-not-from-the-dump.md). `HikariStage` borrows the two broad sprays and material from
 Stage 33, the speaker pair from `__speaker_set.fbx` and floor lights from `__moivngspot2501_001.fbx`. The warm
 wash on the deck and wall is applied to this renderer’s own copy of the lightmap. The set stays in place as
-you walk. There is no performance, audience or second scene in the field of flowers.
+you walk. M16 (#35) adds the interactive spectator lighting and flower-field performance on top of this set.
 
 ## M14 — Bloom Garden Party on the sports field (#19)
 

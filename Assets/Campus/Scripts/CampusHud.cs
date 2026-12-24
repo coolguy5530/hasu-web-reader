@@ -38,7 +38,7 @@ namespace HasuCampus
             [1051] = Hex("#1ebecd"), [1052] = Hex("#f08a5d"),
         };
 
-        VisualElement root, prompt, window, buttons, menu, menuGrid, mapLayer, mapBox, mapImage, arrow, loading;
+        VisualElement root, prompt, exitPerformance, window, buttons, whoButton, menu, menuGrid, mapLayer, mapBox, mapImage, arrow, loading;
         Label promptLabel, nameLabel, jaLabel, enLabel, footLabel, loadingLabel;
         /// <summary>The prompt button's words now (CampusBootstrap.Prompt), or null while it's hidden.</summary>
         public string PromptText { get; private set; }
@@ -113,7 +113,7 @@ namespace HasuCampus
             root.style.color = Color.white;
 
             // the prompt, bottom right (CampusGame.tsx's talk button): what E does here, as CampusBootstrap.Here decides it
-            // (talking to her near you, the stage's curtain, into her room, back to the campus, the wardrobe)
+            // (talking to her near you, the stage's curtain, the outdoor theater's performance, into her room, back to the campus, the wardrobe)
             prompt = Pill(gradient, Color.white);
             prompt.style.position = Position.Absolute;
             prompt.style.right = 48;
@@ -122,6 +122,17 @@ namespace HasuCampus
             prompt.RegisterCallback<ClickEvent>(e => { e.StopPropagation(); boot.Interact(); });
             prompt.style.display = DisplayStyle.None;
             root.Add(prompt);
+
+            exitPerformance = Pill(null, Color.white);
+            exitPerformance.style.backgroundColor = new Color(0.06f, 0.08f, 0.14f, 0.72f);
+            Border(exitPerformance, 2, new Color(1, 1, 1, 0.45f));
+            exitPerformance.style.position = Position.Absolute;
+            exitPerformance.style.right = 48;
+            exitPerformance.style.bottom = 56;
+            Text("Exit performance  (Esc)", 26, exitPerformance);
+            exitPerformance.RegisterCallback<ClickEvent>(e => { e.StopPropagation(); boot.StopPerformance(HikariPerformance.EndReason.UserExit); });
+            exitPerformance.style.display = DisplayStyle.None;
+            root.Add(exitPerformance);
 
             // the message window, across the foot (Dialogue.tsx)
             window = new VisualElement();
@@ -194,14 +205,14 @@ namespace HasuCampus
             root.Add(mapLayer);
 
             // who you walk as: the button top right (where the browser has Home) and the menu
-            var who = Pill(null, Ink);
-            who.style.backgroundColor = Color.white;
-            who.style.position = Position.Absolute;
-            who.style.right = 24;
-            who.style.top = 24;
-            Text("Characters", 26, who);
-            who.RegisterCallback<ClickEvent>(e => { e.StopPropagation(); ToggleMenu(); });
-            root.Add(who);
+            whoButton = Pill(null, Ink);
+            whoButton.style.backgroundColor = Color.white;
+            whoButton.style.position = Position.Absolute;
+            whoButton.style.right = 24;
+            whoButton.style.top = 24;
+            Text("Characters", 26, whoButton);
+            whoButton.RegisterCallback<ClickEvent>(e => { e.StopPropagation(); ToggleMenu(); });
+            root.Add(whoButton);
             menu = new VisualElement();
             menu.style.position = Position.Absolute;
             menu.style.left = menu.style.right = menu.style.top = menu.style.bottom = 0;
@@ -235,14 +246,33 @@ namespace HasuCampus
             root.Add(loading);
         }
 
+        public bool ExitButtonShown => exitPerformance != null && exitPerformance.style.display == DisplayStyle.Flex;
+
         void Update()
         {
             if (boot == null) return;
             bool failed = boot.state == CampusBootstrap.State.Failed;
             loading.style.display = boot.Busy || failed ? DisplayStyle.Flex : DisplayStyle.None;
             if (failed) loadingLabel.text = "Couldn't load the campus.";
-            if (boot.state != CampusBootstrap.State.Ready) { ShowPrompt(null); return; }
+            if (boot.state != CampusBootstrap.State.Ready)
+            {
+                exitPerformance.style.display = DisplayStyle.None;
+                ShowPrompt(null);
+                return;
+            }
             if (map == null && boot.Map != null) SetMap(boot.Map);
+            if (boot.Performing)
+            {
+                if (MenuOpen) ToggleMenu();
+                if (fullMap) ToggleMap();
+                whoButton.style.display = DisplayStyle.None;
+                mapLayer.style.display = DisplayStyle.None;
+                exitPerformance.style.display = DisplayStyle.Flex;
+                ShowPrompt(null);
+                return;
+            }
+            whoButton.style.display = DisplayStyle.Flex;
+            exitPerformance.style.display = DisplayStyle.None;
             // (the places and the wardrobe, CampusMenu, take the keys while open)
             if (boot.Menu != null && boot.Menu.Open) { ShowPrompt(null); UpdateMap(); return; }
             if (Input.GetKeyDown(KeyCode.C)) ToggleMenu();
@@ -327,6 +357,7 @@ namespace HasuCampus
 
         public void ToggleMap()
         {
+            if (!fullMap && boot != null && boot.Performing) return;
             fullMap = !fullMap;
             // the whole map: over a dark screen, 86% of its shorter side (Minimap.tsx); a click anywhere closes it
             var s = mapLayer.style;
@@ -391,7 +422,7 @@ namespace HasuCampus
         public void ToggleMenu()
         {
             bool open = !MenuOpen;
-            if (open && (Talking || boot.Busy)) return;
+            if (open && (Talking || boot.Busy || boot.Performing)) return;
             menu.style.display = open ? DisplayStyle.Flex : DisplayStyle.None;
             if (!open) return;
             menuGrid.Clear();
