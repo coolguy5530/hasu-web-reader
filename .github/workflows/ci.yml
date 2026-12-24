@@ -61,6 +61,9 @@ jobs:
       - name: Gacha draw tests
         run: node --experimental-strip-types --test src/gacha/rng.test.mjs src/gacha/anim/timeline.test.mjs
 
+      - name: School Idol Stage engine tests (against the one recorded play)
+        run: node --experimental-strip-types --test src/stage/engine/engine.test.mjs
+
       - name: Calendar tests
         run: node --experimental-strip-types --test src/calendar/model.test.mjs
 

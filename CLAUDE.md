@@ -129,6 +129,8 @@ beta since 2026-12-21).
   script commands, the scenario build, translations, bookmarks, Cleista, known gaps.
 - `docs/live-viewer.md`: which lives exist, ALST and MRS recordings, With×MEETS and subtitles,
   cameras, venues, lighting and moving lights, the crowd, the archive list, the cast editor, the character viewer.
+- `docs/school-idol-stage.md`: the card game being rebuilt for the beta (`src/stage/`): its rules, effects, data and how
+  to read its code.
 - `docs/asset-server.md`: the bucket, the `hasu-asset-signer` service, uploading, asset versions
   and caching, local capture & offline MP4 export.
 - `docs/pjsk-cast-swap.md`: Project SEKAI models standing in for the Hasu cast (the reader's cast setting
