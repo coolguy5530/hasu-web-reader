@@ -307,6 +307,32 @@ const TAKES = {
     await shot(page, "t10-end");
   },
 
+  /**
+   * One lit concert stage for the rooms section (the user, 2026-12-24: the dome, a still room without its show, came
+   * out dark): 音楽堂ライブステージ(秋装飾Ver), picked from renders of every Fes×LIVE stage as a room. As t06_rooms
+   * shoots each room: the controls hidden, then a slow turn of the view.
+   */
+  async t11_stage(page) {
+    await fresh(page);
+    await openTab(page, "View", { ms: 350 });
+    const tile = win(page, "View").locator('button[title="音楽堂ライブステージ(秋装飾Ver)"]');
+    await tile.first().scrollIntoViewIfNeeded();
+    await tile.first().click();
+    await page.waitForFunction(() => window.__characterStage?.room?.id === "18", null, { timeout: 60000 });
+    await waitReady(page, { settle: 1500 });
+    await closeWindow(page, { ms: 300 });
+    await hideCursor(page);
+    await setChrome(page, false, { x: 1600, y: 800 });
+    await dragPath(page, (k) => ({ x: 1600 - 70 * k, y: 800 }), 500);
+    const rec = await startRecording(page, "t11_stage");
+    await sleep(300);
+    rec.mark("clean");
+    await dragPath(page, (k) => ({ x: 1530 + 150 * Math.sin(k * Math.PI / 2), y: 800 }), 4200);
+    await sleep(500);
+    rec.mark("done");
+    await rec.stop();
+  },
+
   /** Story motions on her own clock, then Edit pose bending joints over the motion. */
   async t05_motion(page) {
     await fresh(page);

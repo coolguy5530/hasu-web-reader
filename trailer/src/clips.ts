@@ -24,6 +24,8 @@ export const CLIPS = {
     src: "clips/t10_customize.mp4",
     full: 2.01, right: 4.62, everyone: 7.3, front: 9.52, liveStage: 12.22, station: 15.14, kahoroom: 17.81, end: 19.2,
   },
+  // one lit concert stage as a room (t11_stage, 2026-12-24): 音楽堂ライブステージ(秋装飾Ver), the view turning slowly
+  stage: { src: "clips/t11_stage.mp4", clean: 0.26, done: 5.71 },
   // the Stream camera, the UI hidden: Fushigi to Kimi to Library from 18 s, 62 s and 120 s into the song
   stream: { src: "clips/t04_live_stream1.mp4", title: 2.0, end: 9.0 },
   stream2: { src: "clips/t04_live_stream2.mp4" },

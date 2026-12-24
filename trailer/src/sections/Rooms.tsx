@@ -1,4 +1,4 @@
-// 4. Rooms: two With×MEETS rooms, one of the story's 3D sets and a concert stage.
+// 4. Rooms: two With×MEETS rooms, one of the story's 3D sets and a concert stage (the autumn music hall).
 import React from "react";
 import { Clip } from "../components/Clip";
 import { CornerLabel } from "../components/Flourish";
@@ -22,14 +22,17 @@ const SHOTS: { from: number; at: number; until: number }[] = [
   { from: R.clubroom + 0.3, at: 0, until: 7 },
   { from: R.studio + 0.1, at: 7, until: 12 },
   { from: R.courtyard + 0.3, at: 12, until: 20 },
-  { from: R.dome + 0.1, at: 20, until: 28 },
 ];
+// the concert stage: the autumn music hall, lit (the dome, a still room without its show, came out dark: the user,
+// 2026-12-24), from its own take
+const STAGE = CLIPS.stage;
 
 export const Rooms: React.FC = () => (
   <>
     {SHOTS.map((s, i) => (
       <Clip key={i} src={R.src} from={s.from} at={s.at} until={s.until} keys={[{ b: s.at, x: 960, y: 550, s: 1.06 }, { b: s.until, x: 960, y: 540, s: 1.0 }]} />
     ))}
+    <Clip src={STAGE.src} from={STAGE.clean} at={20} until={28} keys={[{ b: 20, x: 960, y: 550, s: 1.06 }, { b: 28, x: 960, y: 540, s: 1.0 }]} />
 
     <CornerLabel index="04" label={T.label} until={28} />
     <Telop text={T.withMeets} at={0.3} until={11.8} variant="slide" x={90} y={900} align="left" size={88} />
