@@ -18,6 +18,8 @@ export const BAR_TEXT = {
 const FOCUS = "focus-visible:outline focus-visible:outline-2 focus-visible:outline-action";
 
 const fmt = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
+/** a line's length as the Voices list shows it: tenths under a minute (a 1 s line isn't "0:00"), m:ss above */
+const fmtLength = (s: number) => (s < 60 ? `${s.toFixed(1)}s` : fmt(Math.round(s)));
 
 /** Where the clock stands over its whole run (a movie's from its start), 0..1, and the run's length. */
 function span(v: ActiveVoice) {
@@ -49,7 +51,8 @@ export function VoiceBar({ voice, lang, name, onInteract, className = "" }: {
       const f = total ? at / total : 0;
       if (fill.current) fill.current.style.width = `${f * 100}%`;
       if (knob.current) knob.current.style.left = `${f * 100}%`;
-      if (time.current) time.current.textContent = `${fmt(at)} / ${total ? fmt(total) : "-:--"}`;
+      // (the total rounded up, so a 1.8 s line ends at 0:02, not past its own 0:01)
+      if (time.current) time.current.textContent = `${fmt(at)} / ${total ? fmt(Math.ceil(total)) : "-:--"}`;
       track.current?.setAttribute("aria-valuenow", String(Math.round(at)));
     };
     draw();
@@ -160,7 +163,7 @@ export function VoicePicker({ lines, current, lang, onPick, onClose }: {
                   {on && current?.playing ? <Pause size={11} className="fill-white" /> : <Play size={11} className="ml-px fill-white" />}
                 </span>
                 <span className="min-w-0 flex-1 truncate">{l.name}</span>
-                {l.length !== undefined && <span className="shrink-0 font-sans text-[11px] tabular-nums text-white/60">{fmt(l.length)}</span>}
+                {l.length !== undefined && <span className="shrink-0 font-sans text-[11px] tabular-nums text-white/60">{fmtLength(l.length)}</span>}
               </button>
             </li>
           );
