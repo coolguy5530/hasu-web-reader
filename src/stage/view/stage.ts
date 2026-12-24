@@ -54,7 +54,8 @@ export class StageView {
   }
 
   /** Show a live as it's played. */
-  bind(live: Live): void {
+  bind(live: Live, onSound: (cue: string) => void = () => {}): void {
+    this.hearts!.onSound = onSound;
     this.hearts!.bind(live);
   }
 
@@ -75,6 +76,12 @@ export class StageView {
     this.background?.advance(dt);
     this.hearts?.update(dt);
     for (const d of this.dancers) d.advance(t);
+  }
+
+  /** Between songs: the background and the last hearts, with the dancers still. */
+  idle(dt: number): void {
+    this.background?.advance(dt);
+    this.hearts?.update(dt);
   }
 
   render(): void {

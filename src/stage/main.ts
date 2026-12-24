@@ -1,10 +1,11 @@
 /**
  * stage.html: School Idol Stage (beta only, docs/school-idol-stage.md). For now the game's own auto play runs ハートにQ,
- * without its cards, gauges or sound. `?t=<seconds>` holds the live at a moment.
+ * without its cards or gauges. `?t=<seconds>` holds the live at a moment.
  */
 import { dataUrl, installRemoteAssets } from "../remoteAssets";
 import type { StageSet } from "./engine/data";
 import { Live } from "./engine/live";
+import { StageSound } from "./view/sound";
 import { StageView } from "./view/stage";
 
 installRemoteAssets();
@@ -16,7 +17,11 @@ async function start(): Promise<void> {
   const root = document.getElementById("stage")!;
   const set = (await (await fetch(dataUrl("idol-stage/heart-ni-q.json"))).json()) as SetData;
   const view = new StageView(root.querySelector("canvas")!);
-  await view.load({ music: set.music.id, background: set.stage.bg, models: set.dancers });
+  let held = new URLSearchParams(location.search).get("t");
+  const [sound] = await Promise.all([
+    held === null ? StageSound.load(set.music.sound) : null,
+    view.load({ music: set.music.id, background: set.stage.bg, models: set.dancers }),
+  ]);
   const fit = () => view.resize(root.clientWidth, root.clientHeight, Math.min(devicePixelRatio, 2));
   fit();
   new ResizeObserver(fit).observe(root);
@@ -25,7 +30,7 @@ async function start(): Promise<void> {
   let t = 0;
   const begin = () => {
     live = new Live(set, { love: 0 }, (n) => Math.floor(Math.random() * n));
-    view.bind(live);
+    view.bind(live, (cue) => sound?.effect(cue));
     live.start();
     t = 0;
     view.seek(0);
@@ -34,22 +39,42 @@ async function start(): Promise<void> {
     t += dt;
     live.tick(t);
     view.advance(t, dt);
-    if (live.state === "finished") begin();
   };
   /** play through to a moment, without drawing */
   const reach = (at: number) => {
     begin();
     while (t + FRAME <= at) step(FRAME);
   };
-  begin();
-
-  let held = new URLSearchParams(location.search).get("t");
   if (held !== null) reach(Number(held));
-  // for src/stage/tools/shots.mjs: hold the live at a moment
-  if (import.meta.env.DEV) Object.assign(window, { __stage: { hold: (at: number) => { held = String(at); reach(at); } } });
+  // for src/stage/tools: hold the live at a moment, or read where it is
+  if (import.meta.env.DEV) {
+    const now = () => ({ t, sound: sound?.time, score: String(live?.score.total), hearts: live?.hearts.count, state: live?.state });
+    Object.assign(window, { __stage: { hold: (at: number) => { held = String(at); reach(at); }, now } });
+  }
+
+  const play = document.getElementById("play")!;
+  play.hidden = held !== null;
+  let playing = false;
+  play.addEventListener("click", () => {
+    play.hidden = true;
+    void sound!.start().then(() => {
+      begin();
+      playing = true;
+    });
+  });
+  document.addEventListener("visibilitychange", () => sound?.pause(document.hidden));
+
   let last = performance.now();
   const frame = (now: number) => {
-    if (held === null) step(Math.min((now - last) / 1000, 0.1));
+    // while a song plays it's the clock; before and after, the stage idles
+    if (playing && live.state === "playing") {
+      const at = sound!.time;
+      if (at > t) step(at - t);
+    } else if (held === null) view.idle(Math.min((now - last) / 1000, 0.1));
+    if (playing && live.state === "finished") {
+      playing = false;
+      play.hidden = false;
+    }
     last = now;
     view.render();
     root.dataset.ready = "1";

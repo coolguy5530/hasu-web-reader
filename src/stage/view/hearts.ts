@@ -188,10 +188,14 @@ class Heart {
     this.object.play();
     this.object.shine = RANK_COLOR[Math.min(this.rank, 4)];
     this.burst(this.batch.beat ? 2 : 4);
+    this.chimeAt = this.random(0.7, 1);
     this.exit = { kind: "collect", t: 0, seconds: this.random(0.9, 1.1), from: [...this.position], power: this.random(0.5, 1), scale: this.scale, alpha: this.alpha };
     this.to = at;
   }
   private to: P3 = [0, 0, 0];
+  /** when in the flight se_quest_heartget_0001 plays, 0..1; past it once it has */
+  private chimeAt = Infinity;
+  onChime: (() => void) | null = null;
   lapse(): void {
     if (this.state !== State.Throw && this.state !== State.Wait && this.state !== State.Flash) return this.vanish();
     this.entrance = null;
@@ -263,6 +267,10 @@ class Heart {
     x.t += dt;
     const t = x.t / x.seconds;
     if (x.kind === "collect") {
+      if (t >= this.chimeAt) {
+        this.chimeAt = Infinity;
+        this.onChime?.();
+      }
       this.position = jump(x.from, this.to, x.power, t);
       this.scale = mix(x.scale, 0.5, outQuad((t - 0.5) * 2));
     } else if (x.kind === "lapse") this.scale = mix(x.scale, 0, outQuad(t));
@@ -283,6 +291,9 @@ export class HeartsView {
   /** where collected hearts go, in the world (Unity's x, y, z) */
   private goal: P3 = [0, 10, 0];
   private live: Live | null = null;
+
+  /** plays a sound effect */
+  onSound: (cue: string) => void = () => {};
 
   private constructor(private readonly data: HeartJson, maps: Record<"sprites" | "aura" | "shine", THREE.Texture>) {
     this.aura = new Quads(maps.aura, LOOK.additive, PARTICLES_ORDER);
@@ -340,8 +351,11 @@ export class HeartsView {
     const { heartRank, hearts } = this.live!;
     for (let i = 0; i < b.single; i++) {
       const object = this.pool.shift() ?? new HeartObject(this.random);
-      this.hearts.push(new Heart(b, object, i < stay, heartRank, hearts.cooldown, this.random));
+      const h = new Heart(b, object, i < stay, heartRank, hearts.cooldown, this.random);
+      h.onChime = () => this.onSound("se_quest_heartget_0001");
+      this.hearts.push(h);
     }
+    this.onSound("se_quest_heartpop_0001");
   }
 
   /** `width` × `height`: the picture's size, for where the score board is (UICanvas: 1080 × 1920, all of it always in view) */
