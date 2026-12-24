@@ -10,7 +10,7 @@ or change GCP, so they need the user's go-ahead first (CLAUDE.md, "Workflow").
 
 Other sessions have these. Check before starting something that overlaps.
 
-- **School Idol Stage in the browser** (#490) (2026-12-23, `docs/school-idol-stage.md`): the engine is on `beta-slice/idol-stage`; next the picture for
+- **School Idol Stage in the browser** (#490) (2026-12-23, `docs/school-idol-stage.md`): the engine, dancers and background are on `beta-slice/idol-stage`; next the rest of the picture for
   ハートにQ (#492), Dream Believers' deck (#493), the beta tab (#494), then the other effects (#495) and songs, decks and modes (#496).
 - **Akiba Dome floor** (`fes-20250126`): the venue scene holds two venue sets,
   `Sc_bg030_AkibaDome` and `Sc_bg030_AkibaDome_AfterMC`, at the same place, so their floors z-fight. Which
@@ -19,6 +19,9 @@ Other sessions have these. Check before starting something that overlaps.
 
 ## Choreo viewer (`live.html`)
 
+- **Particle size limits, 3D rotation and long prewarms** (#505) (2026-12-24): measured in Unity for School Idol Stage; the live
+  viewer caps sizes by the view's height (Unity: width), leaves out two start angles (five cloud systems on stages 04, 21, 38)
+  and starts long-lived systems thin. Fix, then check against the archive video.
 - **2023 Fes×LIVE: expression packets about 0.25 s late on the video** (#468) (2026-12-23): in fes-20231129 the eyes shut
   0.13–0.17 s before each switch instead of 0.1 s after (wm-20231102 is on time). Measure the other 2023 lives and shift
   their expression packets per live if it's steady.
