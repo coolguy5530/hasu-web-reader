@@ -1252,7 +1252,29 @@ and 105-ep8-part8 monochrome; 2026-12-16, 5.1.0 code):
     `scripts/export_item_sockets.py` exports the ones the scripts use to `data_cache/item_sockets.json`.
     Its `OverrideSettings` would set an Animator hand layer (`OverrideAnimation`, RVA 0x497A728),
     but only with a `LayerName`, and that is empty in all 69.
-  - `[キャラ小物非表示 <char> <key>]` removes it.
+  - `[キャラ小物非表示 <char> <key>]` lets it go (below).
+- **Hand props and set props share their keys** (5.1.0, #503, 2026-12-24). `StoryModelSpace.itemList` is one
+  `Dictionary<string, ItemData>` for both. `CharaItemBoneShowCommand` / `CharaItemShowCommand.LoadedResource` (RVAs
+  0x4131B24 / 0x41327DC) key a hand prop by its 4th string and instantiate it only if the key isn't there yet, like
+  `ItemShowCommand`'s, so the first command in the script naming a key decides its prop (200-ep3-part2's `kahosp` is
+  the `ppadv416_sp_kaho_2604` phone it loaded first, though a later show names `ppadv411_sp_kaho`). Then:
+  - `StoryModelSpace.CharaItemShow` (RVA 0x4154708) attaches whatever instance holds the key, so a set prop under it
+    moves into the hand (103 Episode 17 Part 4 line 91: Kozue picks up the cup Rurino left on the table, `teacup04`).
+  - `CharaItemHide` (RVA 0x415483C) is an exact lookup. Found, it `DetachItem`s (`ModelAttachItemHandler.Detach`, RVA
+    0x497B2A4: `SetParent(null, false)`) and deactivates the instance; a key on another member's bone stays there,
+    hidden, and a set prop's key hides it. Not found, nothing happens: 10 of the scripts' 740 hides name a key the
+    script never loads (`teacup` for the cups held as `teacup02/03`, `pape02` for `paper02`…), and a prop held under
+    the real key stays in the hand, as in the game.
+  - `ItemShow` (`3Dオブジェクト表示`, RVA 0x4154B10) activates the instance and sets its local position / scale /
+    angles with no `SetParent`: a key still on a hand takes the set prop's transform in the bone's space. 103 Episode 17
+    Part 4: Sayaka's cup `teacup02`, never let go, goes about 2.5 m off her hand at line 14 instead of onto the table,
+    and Rurino's `teacup03` the same way as she's given it, so neither holds a cup afterwards. The recording agrees:
+    line 43's Sayaka and line 57's Rurino have empty hands (the reader kept both cups on until then).
+  - `ItemHide` (`3Dオブジェクト非表示`, RVA 0x4154C90) only deactivates, so it hides a hand prop on its bone: 105
+    Episode 2 Part 5's `[3Dオブジェクト非表示 pen01]` takes the pen out of Ceras's hand for the rest of the part
+    (the recording's lines 41 and 71).
+  `build_scenarios.py` keeps the one table (`item_holder`, `hidden_held`). 10 keys in 8 scripts are used by both kinds;
+  with the hides, 45 parts changed when it came in.
 - `StoryMnemonic` keeps vector arguments (`x,y,z`) in a separate list from the strings, so stray
   tokens (`… sayakasp  kahosp pos rot scale`) shift the strings but not pos/rot/scale
   (`split_mnemonic` in `build_scenarios.py`).
