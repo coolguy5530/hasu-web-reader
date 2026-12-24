@@ -37,7 +37,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from build_live_index import DATA
-from card_details import CardDetails
+from card_details import CardDetails, table as master_rows
 
 ROOT = Path(__file__).resolve().parent.parent
 MASTER = DATA / ".inspect-tmp" / "gam0454" / "dl" / "masterdata-decoded"
@@ -591,6 +591,13 @@ def main() -> None:
             for c, *_ in t["cards"]:
                 pool_of[c].append(gid)
     all_cards = {}
+    # Get movie (MovieType 1 in the card gallery). OverrideBgm 1 is the standard cue; the other cues for playable
+    # movies share audio with bgm_gacha_start files (docs/card-viewer.md, "Get movie BGM").
+    get_movie_bgm = {
+        int(r["CardSeriesId"]): int(r["OverrideBgm"])
+        for r in master_rows("StyleMovies")
+        if r["MovieType"] == "1" and int(r["OverrideBgm"]) > 1 and int(r["CardSeriesId"]) in movies
+    }
     full_art = ROOT / "public" / "assets" / "gacha" / "card-full"
     one_art = 0
     for sid in sorted(series_info):
@@ -615,6 +622,7 @@ def main() -> None:
             "r": rarity, "f": f"{rarity_no[sid]:02d}_{style[sid]:02d}",
             "lt": LIMITED.get(series_limited.get(sid, 0), None), "art": [art[0], art[-1]] if len(art) > 1 else art,
             **({"movie": 1} if sid in movies else {}),
+            **({"getBgm": get_movie_bgm[sid]} if sid in get_movie_bgm else {}),
             # its home movies (picture_ur_home), before and after training
             **({"home": homes} if homes else {}),
             **({"fb": featured_in[sid]} if featured_in.get(sid) else {}),
