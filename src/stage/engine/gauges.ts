@@ -397,7 +397,7 @@ export class ScoreGauge {
       (lapsed ? f(0.2) : 1) * (Math.ceil(appeal * 120000) * HEART_RANK_LOVE[rank] * count * (bonus.love >= 1 ? love : 1) * factor),
     );
     if (v <= 0) return 0n;
-    const cap = lapsed ? (1n << 63n) - 1n : this.cap(count);
+    const cap = lapsed ? 2147483647n : this.cap(count);
     const n = BigInt(v);
     return n < cap ? n : cap;
   }

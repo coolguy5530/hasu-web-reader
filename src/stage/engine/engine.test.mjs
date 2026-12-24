@@ -23,8 +23,8 @@ const rng = (seed) => {
 };
 
 /** plays the song through on auto; the score after each change, by the song's ms (one a moment, as the play report) */
-function autoPlay(seed, change = () => {}) {
-  const live = new Live(set, { love: recorded.love }, rng(seed));
+function autoPlay(seed, change = () => {}, data = set) {
+  const live = new Live(data, { love: recorded.love }, rng(seed));
   change(live);
   const used = [];
   live.on.cardUsed.subscribe(({ card }) => used.push([card.def.id, live.songTime]));
@@ -87,6 +87,28 @@ test("mood raises the beats of the singers who like it", () => {
   assert.equal(h.beatValue(), 3);
   live.moodValue.baseValue = 50;
   assert.equal(h.beatValue(), 2);
+});
+
+test("details the data leaves out take the game's defaults", () => {
+  // 84 HeartUp effects have no target, and 34 sections lack details; the captured deck's HeartUp gives them all as 0 anyway
+  const less = structuredClone(set);
+  for (const e of Object.values(less.effects)) for (const k of Object.keys(e.d)) if (/^HEART_UP_TARGET/.test(k)) delete e.d[k];
+  for (let seed = 1; seed <= 40; seed++) assert.deepEqual(autoPlay(seed, () => {}, less).live.report, autoPlay(seed).live.report);
+  // a voltage section with nothing filled in is one level more
+  const bare = structuredClone(set);
+  bare.sections[1].effects = [{ a: 1001, d: {} }];
+  const live = new Live(bare, { love: 0 }, rng(1));
+  live.start();
+  assert.equal(live.voltage.level, 2);
+});
+
+test("lapsed hearts add 2^31 - 1 at most", () => {
+  const live = new Live(set, { love: 0 }, rng(1));
+  const score = new ScoreGauge(live);
+  // 102 x 3.5 x 10,000,000 x the game's fifth, a float: 0.20000000298
+  assert.equal(score.worth(10_000_000, 4, true), 714_000_011n);
+  live.singers.forEach((p) => (p.appeal *= 1000));
+  assert.equal(score.worth(10_000_000, 4, true), 2_147_483_647n);
 });
 
 test("an effect that isn't ported stops the deck from loading", () => {

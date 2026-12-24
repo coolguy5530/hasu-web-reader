@@ -34,23 +34,36 @@ export function createSection(live: Live, data: StageSet["sections"][number]): S
   };
 }
 
+/**
+ * GetEffectValue (0x435DCF0) for a detail the data leaves out: each class's get_DefaultDetailParams, else 0. 34 of the
+ * game's sections rely on them.
+ */
+const DEFAULTS: Record<string, number> = {
+  CHANGE_VOLTAGE_LEVEL_CALC_TYPE: 1, CHANGE_VOLTAGE_LEVEL_NUM: 10000, // 0x437A454
+  CHANGE_MENTAL_VALUE_CALC_TYPE: 1, CHANGE_MENTAL_VALUE_NUM: 500000, // 0x4377C54
+  CHANGE_MENTAL_DECREASE_SPEED_CALC_TYPE: 1, CHANGE_MENTAL_DECREASE_SPEED_NUM: -200, // 0x43776D0
+  CHANGE_VOLTAGE_INCREASE_SPEED_CALC_TYPE: 1, CHANGE_VOLTAGE_INCREASE_SPEED_NUM: -100, // 0x4379ED0
+};
+/** a calculation the game doesn't know does nothing */
+const NOTHING: Part = { begin() {} };
+
 function part(live: Live, e: StageSet["sections"][number]["effects"][number]): Part {
-  const n = (k: string) => {
-    const d = e.d[k];
-    if (!d) throw new Error(`section effect ${e.a} has no ${k}`);
-    return d[1];
-  };
+  const n = (k: string) => e.d[k]?.[1] ?? DEFAULTS[k] ?? 0;
   const value = (k: string) => f(f(n(k)) / 10000);
   const G = BuffGroup.Section;
   switch (e.a) {
     // QuestLiveChangeVoltageLevelSection 0x437A640
     case SectionAction.ChangeVoltageLevel: {
-      const b = new Buff(n("CHANGE_VOLTAGE_LEVEL_CALC_TYPE") === 1 ? BuffType.Add : BuffType.Multiply, value("CHANGE_VOLTAGE_LEVEL_NUM"), G);
+      const calc = n("CHANGE_VOLTAGE_LEVEL_CALC_TYPE");
+      if (calc !== 1 && calc !== 2) return NOTHING;
+      const b = new Buff(calc === 1 ? BuffType.Add : BuffType.Multiply, value("CHANGE_VOLTAGE_LEVEL_NUM"), G);
       return { begin: () => live.voltage.levelValue.add(b), end: () => live.voltage.levelValue.remove(b) };
     }
     // QuestLiveChangeMentalValueSection 0x4377E44
     case SectionAction.ChangeMentalValue: {
-      const on = n("CHANGE_MENTAL_VALUE_CALC_TYPE") === 1 ? live.on.sectionMentalAdd : live.on.sectionMentalMultiply;
+      const calc = n("CHANGE_MENTAL_VALUE_CALC_TYPE");
+      if (calc !== 1 && calc !== 2) return NOTHING;
+      const on = calc === 1 ? live.on.sectionMentalAdd : live.on.sectionMentalMultiply;
       return { begin: () => on.next(value("CHANGE_MENTAL_VALUE_NUM")) };
     }
     // QuestLiveChangeMentalDecreaseSpeedSection 0x43778BC: an add is in milliseconds, not divided
@@ -73,6 +86,7 @@ function part(live: Live, e: StageSet["sections"][number]["effects"][number]): P
 }
 
 function speed(gauge: Live["mental"] | Live["voltage"], calc: number, ms: number, times: number): Part {
+  if (calc !== 1 && calc !== 2) return NOTHING;
   const b = calc === 1 ? new Buff(BuffType.Add, ms, BuffGroup.Section) : new Buff(BuffType.Multiply, times, BuffGroup.Section);
   return {
     begin: () => gauge.changeSpeed(() => gauge.speed.add(b)),

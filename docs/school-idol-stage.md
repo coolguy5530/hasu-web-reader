@@ -65,7 +65,9 @@ whichever is first (0x43748B8): ハートにQ's timeline is 106.0 s, its chart 1
 - **Auto** (0x4314240) is on by default. It uses the cheapest card, the first in the hand, twice a second at most, and
   collects when hearts are about to run out or 100 are waiting.
 
-Fixed numbers: skill values are over 10000, percentages over 100.
+Fixed numbers: skill values are over 10000, percentages over 100. A detail the masterdata leaves out takes its class's default
+(`DefaultDetailList` in the constructor, `get_DefaultDetailParams` for sections), else 0: port those lists with the effect. A
+section with no voltage-level details is one level more, not nothing.
 
 ## The recorded play
 

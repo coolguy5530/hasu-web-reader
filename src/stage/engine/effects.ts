@@ -71,10 +71,10 @@ export abstract class Effect {
   }
   protected abstract activate(): void;
 
-  /** GetEffectValue (0x4360268): the number, after any 特性 that multiplies it */
+  /** GetEffectValue (0x4360268): the number, after any 特性 that multiplies it; the effect's default when the data has none */
   protected num(type: string): number {
     const d = this.data.d[type];
-    if (!d) throw new Error(`${actionName(this.action)} ${this.id} has no ${type}`);
+    if (!d) return DEFAULTS[type] ?? 0;
     const b = this.skill.card.paramBuffs.get(paramKey(d[2]!));
     return b ? ceilToInt(b.apply(d[1])) : d[1];
   }
@@ -119,6 +119,25 @@ export abstract class Effect {
     }
   }
 }
+
+/**
+ * DefaultDetailList: what each effect class's constructor fills in for a detail its data leaves out. The others are 0, and
+ * every default's target mood is 0 (none).
+ */
+const DEFAULTS: Record<string, number> = {
+  HEART_CALC_TYPE: 1, HEART_DISPLAY_TIME_TYPE: 1, HEART_DISPLAY_TIME: 1000, // 0x4382A94
+  RECOVER_MENTAL_NUM_TYPE: 1,
+  MENTAL_BARRIER_TYPE: 1, MENTAL_BARRIER_ENDURANCE_TYPE: 1, MENTAL_BARRIER_DISPLAY_TIME_TYPE: 1,
+  ADD_VOLTAGE_NUM_TYPE: 1,
+  HEART_UP_CALC_TYPE: 1, HEART_UP_DISPLAY_TIME_TYPE: 1, // 0x4396400
+  CARD_MOVE_TYPE: 1,
+  CHANGE_HAND_CARD_COUNT_CALC_TYPE: 1, CHANGE_HAND_CARD_COUNT_DISPLAY_TIME_TYPE: 3,
+  TOKEN_CARD_CARD_COUNT: 1, // 0x43A8768
+  PROXY_SKILL_ABSORB_LIMIT: 1, PROXY_SKILL_ABSORB_PERIOD_TYPE: 1, PROXY_SKILL_INDUCE_TIMING: 1, PROXY_SKILL_INDUCE_CONDITION: 1,
+  PROXY_SKILL_INDUCE_POWER_TYPE: 1,
+  CHANGE_BEAT_HEART_VALUE_CALC_TYPE: 1, CHANGE_BEAT_HEART_VALUE_DISPLAY_TIME_TYPE: 1,
+  CHANGE_MOOD_VALUE_CALC_TYPE: 1, CHANGE_MOOD_VALUE_DISPLAY_TIME_TYPE: 1,
+};
 
 /** RemoveLevelFromDetailsId (0x4310828): a detail's id without its skill level's two digits */
 export const paramKey = (id: number) => (id % 100) + Math.trunc(id / 10000) * 10000;
