@@ -143,7 +143,10 @@ def load_env(files: list[Path]):
         plist = res.parent.parent / "Info.plist"  # (an editor's: its version)
         if plist.exists() and not plistlib.loads(plist.read_bytes()).get("CFBundleVersion", "").startswith("2022.3"):
             continue
-        return UnityPy.load(*map(str, [*files, res]))
+        # (and its unity_builtin_extra beside it: the built-in shaders a bundle references, 0123's Mobile/Particles/Alpha
+        # Blended at path id 10721)
+        extra = res.with_name("unity_builtin_extra")
+        return UnityPy.load(*map(str, [*files, res, *([extra] if extra.is_file() else [])]))
     raise SystemExit("Unity's built-in resources not found (the PJSK APK's 'unity default resources', or a Unity 2022.3 "
                      "editor's): set UNITY_DEFAULT_RESOURCES")
 

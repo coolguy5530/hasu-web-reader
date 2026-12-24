@@ -36,7 +36,7 @@ SHADERS_HANDLED = re.compile(r"^Sekai/Live/(Stage/(LightMap|LightMap-Cutout|Ligh
                              # (2026-12-24, docs/pjsk-mv.md "Shaders … settled": exact, or URP never draws them)
                              r"|^Sekai/RankLive/UI/AlphaClip$|^Mobile/Particles/Multiply$|^Standard$"
                              r"|^Universal Render Pipeline/Particles/Unlit$|^Particles/Standard Unlit$|^Sandbox/Standard$"
-                             r"|^Unlit/Texture$|^Unlit/Transparent Cutout$")
+                             r"|^Unlit/Texture$|^Unlit/Transparent Cutout$|^Mobile/Particles/Alpha Blended$|^Sekai/Unlit/TextureColor$")
 SHADER_GAPS = {
     "Sekai/Live/Default/ColorMap-Mask-Distortion": "drawn texture-only (the distortion buffer isn't)",
     "Universal Render Pipeline/Particles/Unlit": "drawn as Particles/Unlit",
@@ -51,9 +51,11 @@ SHADER_GAPS = {
 # (_MANY_CHARACTER: Brightness/Monitor's picture over _BgTex by its alpha, MvEnvironment's monitorShader, 2026-12-22)
 # (the URP / Standard surface keywords: their shaders' uses are settled above)
 KEYWORDS_HANDLED = {"BRIGHTNESS", "SOFT", "COLORMAP", "APPLY_FOG", "_USE_OVERLAY_FLIPBOOK", "_USE_PLANAR_REFLECTION", "_MANY_CHARACTER",
-                    "_SURFACE_TYPE_TRANSPARENT", "_ALPHABLEND_ON", "_ALPHAPREMULTIPLY_ON"}
+                    "_SURFACE_TYPE_TRANSPARENT", "_ALPHABLEND_ON", "_ALPHAPREMULTIPLY_ON",
+                    # (the Uber shaders write their depth-of-field CoC only with it; every CALC_DEPTH material writes depth,
+                    # which the player's depth of field reads, and the others' programs write CoC × _ZWrite: 2026-12-24)
+                    "CALC_DEPTH"}
 KEYWORD_GAPS = {
-    "CALC_DEPTH": "the particle's depth into the depth-of-field target isn't written",
     "_SURFACE_TYPE_TRANSPARENT": "URP surface keyword (URP shaders are drawn plainly)",
     "_ALPHABLEND_ON": "Standard shader keyword (drawn plainly)",
     "_ALPHAPREMULTIPLY_ON": "Standard shader keyword (drawn plainly)",
