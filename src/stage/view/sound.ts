@@ -49,6 +49,10 @@ export class StageSound {
     return s;
   }
 
+  async close(): Promise<void> {
+    this.stop();
+    await this.ctx.close();
+  }
   /** Call it from a tap, or the browser keeps everything silent. */
   async unlock(): Promise<void> {
     await this.ctx.resume();

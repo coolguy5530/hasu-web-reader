@@ -1,0 +1,14 @@
+/** stage.html: School Idol Stage (beta only, docs/school-idol-stage.md): pick a stage, a song and a deck, and play. */
+import ReactDOM from "react-dom/client";
+import "../index.css";
+import { betaEarly } from "../beta/early";
+import { installRemoteAssets } from "../remoteAssets";
+import { App } from "./page/App";
+
+if (__BETA__) {
+  betaEarly();
+  void import("../beta").then((m) => m.installBeta());
+}
+installRemoteAssets();
+// no StrictMode: its second mount in development would start a live's WebGL and audio twice
+ReactDOM.createRoot(document.getElementById("root")!).render(<App />);

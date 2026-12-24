@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """School Idol Stage's sound for the browser (docs/school-idol-stage.md), as Opus WebM, from the game's CRI banks.
 
-  uv run --group data scripts/export_stage_sound.py [--songs-only]
+  uv run --group data scripts/export_stage_sound.py [--songs-only | --no-songs]
 
 Same banks, decoder and encoder as scripts/export_gacha_sound.py. Writes public/assets/idol-stage/sound/:
-- <cue>.webm: the `se_quest_*` effects (one sheet; of its 1,044 special appeals, one a card, only the sets' cards'), and each set's song, bgm_live_<SoundId>, which its timeline plays from 0;
+- <cue>.webm: the `se_quest_*` effects (one sheet; of its 1,044 special appeals only the ones the cards at their last stage
+  and the recorded deck use), and every song, bgm_live_<SoundId>, which its timeline plays from 0. Songs already there stay;
 - sound.json: {"se": {cue: seconds}, "song": {SoundId: seconds}, "vol": {"se": x, SoundId: x}}, vol = the sheet's AcbVolume,
   which the game's CRI runtime applies and the decoder doesn't.
 """
@@ -16,29 +17,52 @@ import re
 import shutil
 import sys
 import tempfile
+from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 import cri_acb
 import export_bgm as BGM
 import export_voices as VO
 from build_live_index import DATA
-from build_stage_data import SETS, build
+from build_stage_data import CAPTURE, rows
+from build_stage_data import OUT as DATA_OUT
 from card_details import ROOT
-from unity_assets import BundleIndex
 
 OUT = ROOT / "public" / "assets" / "idol-stage" / "sound"
 PROBE = "se_quest_heartpop_0001"
 APPEAL = re.compile(r"se_quest_spappeal_(\d{8})")
 
 
-def song_cue(music: int) -> str:
-    """The cue the song's timeline plays (its CriAtomClip): bgm_live_40511301@heartniq_bpm128. It has to start with the song."""
-    env, _ = BundleIndex(DATA / ".inspect-tmp" / "ios_index.jsonl").load_closure(f"music_timeline_{music}")
-    trees = {o.path_id: o.read_typetree() for o in env.objects if o.type.name == "MonoBehaviour"}
-    clips = [(c, trees[c["m_Asset"]["m_PathID"]]) for t in trees.values() for c in t.get("m_Clips") or [] if "cueName" in trees.get(c["m_Asset"]["m_PathID"], {})]
-    if len(clips) != 1 or clips[0][0]["m_Start"] or clips[0][0]["m_ClipIn"]:
-        raise SystemExit(f"{music}: its song isn't one clip from 0")
-    return clips[0][1]["cueName"]
+def song_cue(sid: str, acbs: list[Path]) -> str:
+    """The song's cue, `bgm_live_<SoundId>` and a note after an @. The timeline's own cue isn't it: BindMusicTrack (0x4373A14)
+    puts this one in its place, and some timelines were left with another song's, or none."""
+    cues = {m.decode() for p in acbs for m in re.findall(rb"\0(bgm_live_%s(?:@[^\0]*)?)\0" % sid.encode(), p.read_bytes())}
+    if len(cues) != 1:
+        raise SystemExit(f"{sid}: {cues or 'no cue'}")
+    return cues.pop()
+
+
+banks: tuple = ()
+
+
+def start(*b) -> None:
+    global banks
+    banks = b
+
+
+def one_song(m: dict) -> tuple[str, tuple[float, float] | str]:
+    sid = m["SoundId"]
+    try:
+        cue = song_cue(sid, banks[0])
+        with tempfile.TemporaryDirectory() as tmp:
+            BGM.OUT_DIR = Path(tmp)
+            info = BGM.export(cue, *banks)
+            if not info:
+                return sid, f"{cue}: not exported"
+            shutil.move(Path(tmp) / f"{cue}.webm", OUT / f"bgm_live_{sid}.webm")
+        return sid, (round(info["samples"] / info["sampleRate"], 3), round(cri_acb.acb_volume(BGM.find_acb(banks[0], cue)[1]), 4))
+    except (SystemExit, Exception) as e:
+        return sid, f"{m['Title']}: {e!r}"
 
 
 if __name__ == "__main__":
@@ -47,8 +71,10 @@ if __name__ == "__main__":
     OUT.mkdir(parents=True, exist_ok=True)
     path = OUT / "sound.json"
     sound = json.loads(path.read_text()) if path.exists() else {"se": {}, "song": {}, "vol": {}}
-    sets = {n: build(n, spec) for n, spec in SETS.items()}
-    cards = {d["main"]["id"] for s in sets.values() for d in s["deck"] if d["main"]}
+    lib = json.loads((DATA_OUT / "cards.json").read_text())
+    looks = {lib["skills"][c["sa"]]["look"] for c in lib["cards"] if c.get("sa")}
+    looks |= {k["look"] for ts in lib["appealTokens"].values() for t in ts for key, k in lib["skills"].items() if key.startswith(f"{t['skill']}:")}
+    cards = looks | {int(rows("CardDatas")[str(c)]["SpecialAppealSeriesId"]) for c in CAPTURE["deck"].values()}
     if "--songs-only" not in sys.argv:
         sound["se"] = {}
         sheet = VO.sheet_index(acbs, {PROBE})[PROBE]
@@ -60,17 +86,15 @@ if __name__ == "__main__":
         sound["vol"]["se"] = round(cri_acb.acb_volume(sheet.read_bytes()), 4)
         path.write_text(json.dumps(sound, indent=1, sort_keys=True) + "\n")
         print(sound["se"], "vol", sound["vol"]["se"], sorted(cri_acb.categories(sheet.read_bytes())))
-    for name, spec in SETS.items():
-        sid = sets[name]["music"]["sound"]
-        cue = song_cue(spec["music"])
-        assert cue.split("@")[0] == f"bgm_live_{sid}", cue
-        BGM.OUT_DIR = OUT
-        info = BGM.export(cue, acbs, awbs, js)
-        if not info:
-            raise SystemExit(f"{cue}: not exported")
-        shutil.move(OUT / f"{cue}.webm", OUT / f"bgm_live_{sid}.webm")
-        sound["song"][str(sid)] = round(info["samples"] / info["sampleRate"], 3)
-        acb = BGM.find_acb(acbs, cue)[1]
-        sound["vol"][str(sid)] = round(cri_acb.acb_volume(acb), 4)
-        print(cue, sound["song"][str(sid)], "s, vol", sound["vol"][str(sid)], sorted(cri_acb.categories(acb)))
+    if "--no-songs" not in sys.argv:
+        songs = [m for m in rows("Musics").values() if not (OUT / f"bgm_live_{m['SoundId']}.webm").exists() or m["SoundId"] not in sound["song"]]
+        with ProcessPoolExecutor(4, initializer=start, initargs=(acbs, awbs, js)) as pool:
+            for n, (sid, out) in enumerate(pool.map(one_song, songs)):
+                if isinstance(out, str):
+                    print(sid, out)
+                    continue
+                sound["song"][sid], sound["vol"][sid] = out
+                if n % 10 == 0:
+                    path.write_text(json.dumps(sound, indent=1, sort_keys=True) + "\n")
+                    print(n, "of", len(songs), flush=True)
     path.write_text(json.dumps(sound, indent=1, sort_keys=True) + "\n")

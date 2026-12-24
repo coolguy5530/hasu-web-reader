@@ -1,17 +1,20 @@
 /**
  * A song's dance: which animation each dancer plays when, where they stand and who is in front, from the song's own
- * timeline (public/data/idol-stage/dance/<music>.json, scripts/export_stage_spine.py).
+ * timeline (public/assets/idol-stage/dance/<music>.json, scripts/export_stage_spine.py).
  *
  * The clip rules are SpineAnimationStateMixerBehaviour.ProcessFrame's (client 5.1.0, RVA 0x82F6ED4).
  */
 import type * as THREE from "three";
 import type { SpineMesh } from "./spine";
 
-/** [start, length, clip in, speed, animation, loops, mix seconds (null: the skeleton's default)] */
-export type DanceClip = [number, number, number, number, string, 0 | 1, number | null];
+/**
+ * [start, length, clip in, speed, animation, loops, mix seconds (null: the skeleton's default), holds the one before, alpha].
+ * No animation: nothing plays from there on, faded out over the mix or stopped still when that's below 0 (HandleClipEnd).
+ */
+export type DanceClip = [number, number, number, number, string | null, 0 | 1, number | null, (0 | 1)?, number?];
 type Keys = [number, number][];
 export interface Dance {
-  positions: { x: Keys; y: Keys; z: Keys; order: Keys; clips: DanceClip[] }[];
+  positions: { x: Keys; y: Keys; z: Keys; order: Keys; sx?: Keys; sy?: Keys; clips: DanceClip[] }[];
 }
 
 /** The game's threshold for attachment, event and draw-order changes while two clips mix (every clip has 0.5). */
@@ -44,7 +47,7 @@ export class Dancer {
     private readonly part: Dance["positions"][number],
   ) {
     for (const c of part.clips) {
-      if (!spine.skeleton.data.findAnimation(c[4])) throw new Error(`the dance needs ${c[4]}, which the model doesn't have`);
+      if (c[4] !== null && !spine.skeleton.data.findAnimation(c[4])) throw new Error(`the dance needs ${c[4]}, which the model doesn't have`);
     }
     this.seek(0);
   }
@@ -82,17 +85,28 @@ export class Dancer {
     } else {
       state.update(dt);
       for (; this.next < clips.length && clips[this.next][0] <= t; this.next++) {
-        const [start, , clipIn, speed, name, loops, mix] = clips[this.next];
-        const e = state.setAnimation(0, name, !!loops);
+        const [start, , clipIn, speed, name, loops, mix, hold = 0, alpha = 1] = clips[this.next];
+        const current = state.getCurrent(0);
+        if (name === null) {
+          if (mix! >= 0) state.setEmptyAnimation(0, mix!);
+          else if (current) current.timeScale = 0;
+          continue;
+        }
+        // one that eases in with nothing before it eases in from the setup pose
+        const e = !current && mix ? (state.setEmptyAnimation(0, 0), state.addAnimation(0, name, !!loops, 0)) : state.setAnimation(0, name, !!loops);
         e.trackTime = Math.fround((t - start) * speed + clipIn);
         e.timeScale = speed;
         e.eventThreshold = e.mixDrawOrderThreshold = e.mixAttachmentThreshold = THRESHOLD;
+        e.holdPrevious = !!hold;
+        e.alpha = alpha;
         if (mix !== null) e.mixDuration = mix;
       }
       this.spine.update(0);
     }
     const { mesh } = this.spine;
     mesh.position.set(sample(this.part.x, t), sample(this.part.y, t), -sample(this.part.z, t)); // -z: camera.ts
+    if (this.part.sx) mesh.scale.x = sample(this.part.sx, t);
+    if (this.part.sy) mesh.scale.y = sample(this.part.sy, t);
     // SortingGroupControl.OrderInLayer is an int the timeline animates
     mesh.renderOrder = STAGE_LAYER + Math.round(sample(this.part.order, t));
   }

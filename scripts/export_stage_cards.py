@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 """School Idol Stage's card pictures for the browser (docs/school-idol-stage.md).
 
-  uv run --group data scripts/export_stage_cards.py [--art all] [--art-only]
+  uv run --group data scripts/export_stage_cards.py [--art-only]
 
 Writes public/assets/idol-stage/cards/:
 - cards.json {"sprites", "digits", "pages"} and cards-<n>.webp: every small card frame (image_card_frame_small_*), section icon and
   the three sets of cost digits, as in export_stage_ui.py;
-- icon/<SkillIcon>.webp: skill icons (icon_skill_*), of the same cards' skills;
-- art/<CardDatas id>.webp: the card's middle vertical picture (CardDatasRecord.GetCardImageMiddleVerticalAddress), for the sets' cards,
-  or every card's.
+- icon/<SkillIcon>.webp: skill icons (icon_skill_*), of the library's skills;
+- art/<CardDatas id>.webp: the card's middle vertical picture, for the library's cards and the ones they add;
+- jacket/<JacketId>.webp: the songs'.
 """
 
 from __future__ import annotations
@@ -19,7 +19,8 @@ import sys
 from concurrent.futures import ThreadPoolExecutor
 
 from build_live_index import DATA
-from build_stage_data import SETS, build, rows
+from build_stage_data import CAPTURE, rows
+from build_stage_data import OUT as DATA_OUT
 from card_details import ROOT
 from export_stage_scene import Sheet, digit_sheet
 from glb_webp_textures import save_webp
@@ -77,20 +78,24 @@ def single(kind: str, name: str, i: int) -> None:
 
 
 if __name__ == "__main__":
-    for d in ("art", "icon"):
+    for d in ("art", "icon", "jacket"):
         (OUT / d).mkdir(parents=True, exist_ok=True)
     if "--art-only" not in sys.argv:
         sheet()
-    if "all" in sys.argv:
-        cards = {int(k) for k in rows("CardDatas")}
-        icons = {int(r["SkillIcon"]) for r in rows("CardSkillSeries").values()}
-    else:
-        built = [build(n, spec) for n, spec in SETS.items()]
-        cards = {c["id"] for s in built for d in s["deck"] for c in (d["main"], *d["sides"]) if c}
-        icons = {k["icon"] for s in built for k in s["skills"].values()}
-    work = [("art", f"image_card_middle_vertical_{c:08d}", c) for c in sorted(cards)] + [("icon", f"icon_skill_{i:08d}", i) for i in sorted(icons)]
+    lib = json.loads((DATA_OUT / "cards.json").read_text())
+    # the library's cards, the ドレスカード and extra special appeals they add, and the recorded deck
+    cards = {c["id"] for c in lib["cards"]} | set(CAPTURE["deck"].values()) | {t["card"] for ts in lib["appealTokens"].values() for t in ts}
+    cards |= {e["d"]["TOKEN_CARD_RESOURCE_ID"][1] for e in lib["effects"].values() if "TOKEN_CARD_RESOURCE_ID" in e["d"]}
+    icons = {k["icon"] for k in lib["skills"].values()} | {int(r["SkillIcon"]) for r in rows("SectionSkills").values()}
+    # from its third training on a card keeps the second's picture (CardDatasMasterExtension.GetCardImageMiddleVerticalAddressExists)
+    second = {r["CardSeriesId"]: r["Id"] for r in rows("CardDatas").values() if r["EvolveTimes"] == "2"}
+    def picture(c: int) -> int:
+        r = rows("CardDatas").get(str(c))
+        return int(second[r["CardSeriesId"]]) if r and int(r["EvolveTimes"]) >= 3 else c
+    work = [("art", f"image_card_middle_vertical_{picture(c):08d}", c) for c in sorted(cards)] + [("icon", f"icon_skill_{i:08d}", i) for i in sorted(icons)] + [
+        ("jacket", f"image_music_thumbnail_{m['JacketId']}", int(m["JacketId"])) for m in rows("Musics").values()]
     with ThreadPoolExecutor(6) as pool:
         list(pool.map(lambda w: single(*w), work))
-    for d in ("art", "icon"):
+    for d in ("art", "icon", "jacket"):
         a = list((OUT / d).glob("*.webp"))
         print(f"{len(a)} {d}, {sum(p.stat().st_size for p in a) // 1024} KB")

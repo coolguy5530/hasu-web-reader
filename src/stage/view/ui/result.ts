@@ -46,21 +46,21 @@ export class ResultScreen {
     if (o.cleared) this.play(clear, "Fx_ResultTitleClear", 0);
     else this.play(failed.find("FailedText"), "Failed", 0);
     const stars = v.list("rankStarObj");
-    // the three-star row and its lit stars; the one-star row is the challenge's
+    // the three-star row and its lit stars, or the one-star row and its own for a stage with one target (InitializeDream 0x42CB514)
     stars.forEach((n) => (n.active = false));
-    stars[0].active = true;
-    this.stars = o.scores.map((score, i) => {
-      stars[2 + i].active = false;
-      return { node: stars[2 + i], at: Math.min(1, score / o.scores[2]) };
-    });
+    const one = o.scores.length === 1;
+    const top = o.scores[o.scores.length - 1];
+    stars[one ? 1 : 0].active = true;
+    this.stars = o.scores.map((score, i) => ({ node: stars[one ? 5 : 2 + i], at: Math.min(1, score / top) }));
     v.to("stageNameLabel").txt!.text = o.stage;
     v.to("newRecordObj").active = o.isBest;
     v.to("bestScoreLabel").txt!.text = o.best.toLocaleString("en-US");
     const g = screen.script("ScoreGauge");
     // ScoreRankSetting: each mark's strip is scaled to its place, and the mark itself back
     (["B", "A", "S"] as const).forEach((k, i) => {
-      const rate = Math.max(0.001, o.scores[i] / o.scores[2]);
-      g.to(`gauge${k}obj`).active = true;
+      g.to(`gauge${k}obj`).active = i < o.scores.length;
+      if (i >= o.scores.length) return;
+      const rate = Math.max(0.001, o.scores[i] / top);
       g.to(`gauge${k}`).scale[0] = rate;
       g.to(`gauge${k}Point`).scale[0] = 1 / rate;
     });
@@ -83,7 +83,7 @@ export class ResultScreen {
       c.clip.update(dt);
     }
     // ScoreGauge.Initialize (0x42DFEF4): five seconds to its length, and a star lights as it's passed
-    const amount = Math.min(1, Number(o.love) / o.scores[2]) * outQuad(this.t / 5);
+    const amount = Math.min(1, Number(o.love) / o.scores[o.scores.length - 1]) * outQuad(this.t / 5);
     this.screen.script("ScoreGauge").to("gauge").scale[0] = amount;
     for (const s of this.stars) {
       if (s.node.active || amount < s.at - 1e-6) continue;

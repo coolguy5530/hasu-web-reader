@@ -15,7 +15,8 @@ const REFERENCE = 864;
 
 interface BackgroundJson {
   image: { tex: string; pos: [number, number]; size: [number, number]; uv: [number, number, number, number]; color: [number, number, number, number] };
-  systems: SystemJson[];
+  /** `steps`: a system's simulationSpeed, 2 where it isn't 1: that many steps of the clock a step */
+  systems: (SystemJson & { steps?: number })[];
   meshes: EffectsTimelineJson["meshes"];
 }
 
@@ -54,7 +55,7 @@ export class Background {
   readonly object = new THREE.Group();
   private readonly canvas = new THREE.Group();
   private readonly textures = new Map<string, THREE.Texture>();
-  private playing: { sim: SystemSim; draw: SystemDraw }[] = [];
+  private playing: { sim: SystemSim; draw: SystemDraw; steps: number }[] = [];
   /**
    * The particle draws write Unity's (x, y, z) as (-x, y, z), the live viewer's way round, straight into the view (their
    * shaders skip the mesh's own matrix). Ours is (x, y, -z), so the systems and their camera are handed over turned half
@@ -125,7 +126,7 @@ export class Background {
       this.object.add(draw.mesh);
       const sim = new SystemSim(placed, hash(s.path));
       prewarm(sim);
-      return { sim, draw };
+      return { sim, draw, steps: s.steps ?? 1 };
     });
   }
 
@@ -133,7 +134,7 @@ export class Background {
     this.left += dt;
     while (this.left >= STEP) {
       this.left -= STEP;
-      for (const p of this.playing) p.sim.step(STEP);
+      for (const p of this.playing) for (let i = 0; i < p.steps; i++) p.sim.step(STEP);
     }
     for (const p of this.playing) p.draw.fill(p.sim, this.camera);
   }

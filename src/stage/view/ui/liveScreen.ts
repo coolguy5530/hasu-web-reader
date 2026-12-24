@@ -95,9 +95,19 @@ export class LiveScreen {
 
     const show = () => {
       text.text = digits(grouped(shown, 12), true);
-      const [b, a, top] = this.live.set.stage.scores;
+      const { scores } = this.live.set.stage;
+      const [b, a, top] = scores;
       const v = Number(shown);
-      [v / b, (v - b) / (a - b), (v - a) / (top - a)].forEach((rate, i) => {
+      // one target runs the whole arc (TurnOnLightOnSingleTarget 0x432AFC8), three a stretch each (TurnOnLight 0x432AEF0)
+      const all = rows.reduce((n, r) => n + r.length, 0);
+      const on = scores.length === 1 ? Math.floor(Math.min(v / b, 1) * all) : 0;
+      let before = 0;
+      const rates = scores.length === 1 ? rows.map((r) => {
+        const rate = Math.min(1, (on - before) / r.length);
+        before += r.length;
+        return rate;
+      }) : [v / b, (v - b) / (a - b), (v - a) / (top - a)];
+      rates.forEach((rate, i) => {
         if (rate < 0) return;
         const n = Math.floor(Math.min(rate, 1) * rows[i].length);
         for (; lit[i] < n; lit[i]++) {
@@ -111,8 +121,10 @@ export class LiveScreen {
       shown = 0n;
       waiting = [];
       lit.fill(0);
+      const one = live.set.stage.scores.length === 1;
+      s.list("_iconStars").forEach((n, i) => (n.active = !one || i === 2));
       rows.forEach((r, i) => r.forEach((n) => {
-        n.img!.sprite = sprites[i];
+        n.img!.sprite = sprites[one ? 0 : i];
         n.img!.on = false;
       }));
       show();

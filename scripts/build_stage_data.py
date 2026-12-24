@@ -132,7 +132,7 @@ class Closure:
             s = rows("CardSkillSeries")[str(series)]
             es = sorted(ids(r["CardSkillEffectId"]), key=lambda e: int(rows("CardSkillEffects")[str(e)]["OrderId"]))
             self.skills[key] = {"name": s["Name"], "cost": int(r["SkillCost"]), "icon": int(s["SkillIcon"]),
-                                "main": int(s["SkillMainEffect"]), "ex": int(s["IsExSpecialAppeal"]) or None,
+                                "main": int(s["SkillMainEffect"]), "look": int(r["ApperanceType"]), "ex": int(s["IsExSpecialAppeal"]) or None,
                                 "text": r["Description"], "effects": es}
             for e in es:
                 self.effect(e, level, own)
@@ -198,7 +198,8 @@ def song(m: dict) -> dict:
     return {"id": int(m["Id"]), "title": m["Title"], "term": int(m["GenerationsId"]), "center": int(m["CenterCharacterId"]),
             "singers": ids(m["SingerCharacterId"]), "type": int(m["MusicType"]), "beatPoint": int(m["BeatPointCoefficient"]),
             "apIncrement": int(m["ApIncrement"]), "songTime": int(m["SongTime"]), "playTime": int(m["PlayTime"]),
-            "fever": int(m["FeverSectionNo"]), "maxAp": int(m["MaxAp"]), "sound": int(m["SoundId"]), "timeline": timeline_seconds(m)}
+            "fever": int(m["FeverSectionNo"]), "maxAp": int(m["MaxAp"]), "sound": int(m["SoundId"]), "jacket": int(m["JacketId"]),
+            "timeline": timeline_seconds(m)}
 
 
 @cache
@@ -318,6 +319,17 @@ MODES = {
 }
 
 
+def targets(mode: str, r: dict) -> list[int]:
+    """A stage's LOVE targets, as QuestLiveSceneModel.GetMasterData (0x434D554) takes them: three to light up, or one. A grade's
+    is always 5,000,000; a challenge's come from its rewards (GradeChallengeMasterExtension.GetChallengeScores 0x4B94498)."""
+    if mode == "grade":
+        return [5_000_000]
+    if mode == "challenge":
+        mine = grouped("GradeChalQuestStagesRewards", "GradeChalQuestStagesId")[r["Id"]]
+        return sorted(n for n in (int(list(x.values())[-1]) for x in mine) if n)[:3]
+    return [int(r[k]) for k in ("Score1", "Score2", "Score3") if int(r.get(k) or 0)]
+
+
 def stages(mode: str, used: list[dict], lives: set[str]) -> dict:
     index = lambda s: used.index(s) if s in used else used.append(s) or len(used) - 1
     kind, group, key = MODES[mode]
@@ -345,7 +357,7 @@ def stages(mode: str, used: list[dict], lives: set[str]) -> dict:
         lives.add(r["LiveStagesId"])
         groups[g]["stages"].append({
             "id": int(r["Id"]), "name": r["Name"], "live": int(r["LiveStagesId"]), "songs": [int(r["QuestMusicsType"]), int(r["QuestMusicsDetail"])],
-            "sections": [index(section(x["SectionSkillsId"])) for x in section_rows()[r["Id"]]], "scores": [int(r[k]) for k in ("Score1", "Score2", "Score3") if int(r.get(k) or 0)]})
+            "sections": [index(section(x["SectionSkillsId"])) for x in section_rows()[r["Id"]]], "scores": targets(mode, r)})
     return {"groups": [g for g in groups.values() if g["stages"]]}
 
 

@@ -27,7 +27,8 @@ export class CardPictures {
   async ready(cards: CardDef[], icons: number[]): Promise<void> {
     await Promise.all([
       ...cards.map((c) => this.fetch(`art/${c.id}`)),
-      ...icons.map((i) => this.fetch(`icon/${i}`)),
+      // 33 skills name an icon the game has no picture for; they show none
+      ...icons.map((i) => this.fetch(`icon/${i}`).catch(() => {})),
     ]);
   }
   private async fetch(name: string): Promise<void> {

@@ -1,10 +1,10 @@
 /** The live's picture: QuestLive.unity's 3D part (the background, the dancers and the hearts for now), driven by the song's time. */
 import * as THREE from "three";
-import { dataUrl } from "../../remoteAssets";
+import { assetUrl } from "../../remoteAssets";
 import { Background } from "./background";
 import { fitCamera, liveCamera } from "./camera";
 import { Dancer, type Dance } from "./dance";
-import type { StageSet } from "../engine/data";
+import type { CardDef, StageSet } from "../engine/data";
 import type { Live } from "../engine/live";
 import { HeartsView } from "./hearts";
 import { CardPictures } from "./ui/cards";
@@ -19,6 +19,47 @@ export interface StageCast {
   background: number;
   /** each position's model, `<chara>_<spine id>`, in the timeline's positionId order; null: nobody there */
   models: (string | null)[];
+}
+
+/** the cards a deck can show, with the ドレスカード and extra special appeals its skills add, and their skills' icons */
+function cardsOf(set: StageSet): { cards: CardDef[]; icons: number[] } {
+  const cards = new Map<number, CardDef>();
+  const icons = new Set<number>();
+  const effects = new Set<number>();
+  const skills = new Set<string>();
+  const bare = (id: number) => id && !cards.has(id) && cards.set(id, { id } as CardDef);
+  const skill = (key: string | null | undefined) => {
+    if (!key || skills.has(key)) return;
+    skills.add(key);
+    icons.add(set.skills[key].icon);
+    for (const e of set.skills[key].effects) effect(e);
+  };
+  const every = (series: number) => {
+    for (const key of Object.keys(set.skills)) if (key.startsWith(`${series}:`)) skill(key);
+  };
+  const effect = (id: number) => {
+    const e = set.effects[id];
+    if (!e || effects.has(id)) return;
+    effects.add(id);
+    for (const [k, [, v]] of Object.entries(e.d)) {
+      if (k === "TOKEN_CARD_RESOURCE_ID") bare(v);
+      else if (k.includes("SKILL_SERIES_ID")) every(v);
+      else if (k === "SPECIAL_APPEAL_TOKEN_SET_ID")
+        for (const t of set.appealTokens?.[v] ?? []) {
+          bare(t.card);
+          every(t.skill);
+        }
+      else if (set.effects[v]) effect(v);
+    }
+    for (const list of Object.values(e.p ?? {})) for (const v of list) effect(v);
+  };
+  for (const d of set.deck)
+    for (const c of [d.main, ...d.sides]) {
+      if (!c) continue;
+      cards.set(c.id, c);
+      for (const key of [c.sa, c.skill, c.ability]) skill(key);
+    }
+  return { cards: [...cards.values()], icons: [...icons] };
 }
 
 export class StageView {
@@ -54,7 +95,7 @@ export class StageView {
       CardPictures.load(),
       Background.load(cast.background),
       HeartsView.load(),
-      fetch(dataUrl(`idol-stage/dance/${cast.music}.json`)).then((r) => {
+      fetch(assetUrl(`/assets/idol-stage/dance/${cast.music}.json`)).then((r) => {
         if (!r.ok) throw new Error(`no dance for song ${cast.music}: ${r.status}`);
         return r.json() as Promise<Dance>;
       }),
@@ -64,7 +105,8 @@ export class StageView {
     this.hearts = hearts;
     this.ui = ui;
     this.uiScene.add(ui.object);
-    await cards.ready(set.deck.flatMap((d) => (d.main ? [d.main, ...d.sides] : d.sides)), Object.values(set.skills).map((s) => s.icon));
+    const shown = cardsOf(set);
+    await cards.ready(shown.cards, shown.icons);
     this.screen = new LiveScreen(ui, cards, (cue) => this.onSound(cue));
     hearts.onSound = (cue) => this.onSound(cue);
     this.scene.add(background.object, hearts.object);
@@ -81,6 +123,14 @@ export class StageView {
   bind(live: Live): void {
     this.hearts!.bind(live);
     this.screen.bind(live);
+  }
+
+  /** Let go of the picture's memory; the canvas can't be drawn on again. */
+  dispose(): void {
+    for (const d of this.dancers) d.spine.dispose();
+    this.background?.dispose();
+    this.renderer.dispose();
+    this.renderer.forceContextLoss();
   }
 
   resize(width: number, height: number, dpr: number): void {

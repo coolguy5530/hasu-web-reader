@@ -16,6 +16,8 @@ export interface SkillData {
   /** CardSkillSeries.SkillMainEffect: what card searches and triggers match */
   main: number;
   ex: number | null;
+  /** CardSkills.ApperanceType: which effect plays as it's used */
+  look: number;
   text: string;
   effects: number[];
 }
@@ -66,7 +68,7 @@ export interface AppealToken {
 export interface StageSet {
   music: {
     id: number; title: string; term: number; center: number; singers: number[]; type: number; beatPoint: number;
-    apIncrement: number; songTime: number; playTime: number; fever: number; maxAp: number; sound: number;
+    apIncrement: number; songTime: number; playTime: number; fever: number; maxAp: number; sound: number; jacket?: number;
     /** the song's timeline in seconds: the live ends with it, or with the chart if that's first */
     timeline: number;
   };
