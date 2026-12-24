@@ -12,7 +12,8 @@ writes <out>/<stage>.glb and <out>/<stage>_report.json (textures as lossless Web
   the four-channel light-layer map (_A_Lightmap) on uv2. Static-batched renderers point at a
   combined world-space mesh; their submeshes are cut out into a root-level node
   "<name> (batched)" with extras.renderer = the renderer's scene path. Renderers in LOD 1+ of a
-  LODGroup are skipped; disabled renderers get extras.rendererEnabled = false.
+  LODGroup are skipped; disabled renderers get extras.rendererEnabled = false. --keep-inactive keeps named inactive
+  subtrees, their root node marked extras.active = false.
 - Reflection probes: scenes[0].extras.reflectionProbes (position, box, intensity, importance, the six
   cubemap faces as glTF images and "decode" (how to read them: cube_decode; since 2026-12-15), or a realtime
   probe's capture settings), reflected by the URP Lit variants; scenes[0].extras.skyboxReflection, what URP
@@ -118,7 +119,8 @@ def cube_decode(cube_r) -> list[float]:
 
 
 class StageExporter:
-    def __init__(self, stage: str, env, scene):
+    def __init__(self, stage: str, env, scene, keep_inactive: frozenset[str] = frozenset()):
+        self.keep_inactive = keep_inactive
         self.stage, self.env, self.scene = stage, env, scene
         self.out = Gltf()
         self.out.g.asset.generator = "hasu-web-reader export_live_stage.py (UnityPy)"
@@ -325,11 +327,15 @@ class StageExporter:
         def visit(o, parent: int, path: str):
             t = o.read()
             go = t.m_GameObject.read()
-            if not go.m_IsActive:
+            kept = not go.m_IsActive and go.m_Name in self.keep_inactive
+            if not go.m_IsActive and not kept:
                 self.stats["inactive subtrees skipped"] += 1
                 return
             i = len(nodes)
             node = G.Node(name=go.m_Name, children=[], extras={"pid": o.path_id})
+            if kept:  # --keep-inactive: exported, marked so the viewer leaves it hidden unless a live shows it
+                node.extras["active"] = False
+                self.stats["inactive subtrees kept"] = self.stats.get("inactive subtrees kept", 0) + 1
             if go.m_Layer:  # for the main light's culling mask (scenes[0].extras.mainLight)
                 node.extras["layer"] = int(go.m_Layer)
             lp, lr, ls = t.m_LocalPosition, t.m_LocalRotation, t.m_LocalScale
@@ -624,6 +630,8 @@ def main():
     ap.add_argument("stage", help="venue id, e.g. 3d_stage_39")
     ap.add_argument("--out", type=Path, default=Path("public/assets/live/stage"))
     ap.add_argument("--compare", type=Path, help="earlier export of the same venue to compare with")
+    ap.add_argument("--keep-inactive", default="", help="comma-separated GameObject names whose inactive subtrees are "
+                    "exported anyway, with extras.active = false (3d_stage_11: Shelf_Objects, src/live/venueDressing.ts)")
     a = ap.parse_args()
     main_dir = Path(__file__).resolve().parent
     for p in [main_dir.parent, *main_dir.parents]:
@@ -635,7 +643,8 @@ def main():
     container = f"Assets/school-resources/AssetBundles/Live/3d/Scenes/{a.stage}.unity"
     env, scene, n_bundles, missing = load_closure(index, container)
     print(f"{a.stage}: {n_bundles} bundles" + (f", missing deps {missing}" if missing else ""))
-    glb, rep = StageExporter(a.stage, env, scene).run(a.out)
+    keep = frozenset(n for n in a.keep_inactive.split(",") if n)
+    glb, rep = StageExporter(a.stage, env, scene, keep).run(a.out)
     print(f"wrote {glb} ({glb.stat().st_size / 1e6:.1f} MB) and {rep}")
     print(rep.read_text())
     if a.compare:
