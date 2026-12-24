@@ -67,7 +67,7 @@ interface MaterialDef {
 interface StageJson {
   format: "pjsk-3d-stage/1";
   /** MusicVideoData.stageInfo (enablePlanarReflection: the planar floor reflection instead of the dancers' mirrored pass) */
-  stageInfo?: { enablePlanarReflection?: number | boolean };
+  stageInfo?: { enablePlanarReflection?: number | boolean; enableEffectDistortion?: number | boolean };
   /** the props' export (export_pjsk_mv_items.py): which prop each root is (MusicItems.ts's ItemInfo) */
   items?: unknown[];
   /** the camera rigs' CameraAdjustment tracks (targets MainCameraAdjustment / SubCameraAdjustment; mvCamera.ts) */
@@ -543,6 +543,10 @@ function stageMaterial(def: MaterialDef, caustics = false, planar: THREE.IUnifor
   m.toneMapped = false;
   m.name = def.name;
   m.userData.def = def;
+  // (built-in Standard and the game's copy Sandbox/Standard: their passes are ForwardBase / ForwardAdd / Deferred, which
+  // URP never draws (its error shader only in development builds): the Maya default lambert1 on 0001's, 0076's and
+  // 0077's stages shows nothing in the game)
+  if (/^(Sandbox\/)?Standard$/.test(def.shader)) m.visible = false;
   // gamma space, like the game: no linear -> sRGB conversion of the (raw) product; then the shader's own light
   const kind = lightKind(def.shader);
   m.userData.intensity = { value: def.floats?._Intensity ?? 1 };
@@ -770,6 +774,8 @@ export interface MvEnvironment {
    * (SekaiOpaqueReflectionRendererFeature skips them) but a mirrored camera's picture on the floor (renderPlanarReflection)
    */
   planarReflection: boolean;
+  /** stageInfo.enableEffectDistortion: the effects' distortion passes move the frame (EffectDistortionManager) */
+  effectDistortion: boolean;
   /** this stage's meshes the planar reflection draws (planarReflection.ts's casterKind: stage LightMap and monitors, props) */
   casters: CasterSet[];
   /**
@@ -1571,6 +1577,7 @@ export async function loadMvEnvironment(base: string, signal?: AbortSignal): Pro
       root.updateMatrixWorld(true);
     },
     planarReflection,
+    effectDistortion: !!data.stageInfo?.enableEffectDistortion,
     reflectiveFloor: !planarReflection && Object.values(data.materials).some((m) => /\/Stage\/LightMap-Reflection$/.test(m.shader)),
     get hasSubMonitors() {
       return monitors.some((m) => m.modes.has(1));

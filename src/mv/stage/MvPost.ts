@@ -84,6 +84,8 @@ export interface MvPost {
   ): void;
   /** leave the bloom out (a tiled screenshot: each tile would blur its own edges); the rest of the post pass stays */
   noBloom: boolean;
+  /** the effect distortion buffer (MvStage, ColorMap-Mask-Distortion's twins), or null */
+  effectDistortion: THREE.Texture | null;
   dispose(): void;
 }
 
@@ -143,8 +145,19 @@ uniform vec4 frontPosition, backPosition;
 uniform float saturation;
 uniform vec3 brightColor, darkColor;
 uniform vec2 brightPosition, darkPosition;
+uniform sampler2D effectDistortion;
+uniform float effectDistortionOn;
 varying vec2 vUv;
 ${DISTORTION_GLSL}
+// Hidden/Sekai/Live/ApplyDistortion (the APK's asset pack, GLES3): the frame read (2·xy − 1) × .01 off from the effect
+// distortion buffer's (xy + .5) — 2·xy — where its z, a footprint further on, is ≥ .001; before the post, on the colour
+// only (the bloom's source isn't moved)
+vec2 effectDistortUv(vec2 uv) {
+  if (effectDistortionOn < .5) return uv;
+  vec2 off = ((texture2D(effectDistortion, uv).xy + .5) * 2. - 1.) * .01;
+  float w = texture2D(effectDistortion, uv + off + abs(dFdx(uv)) + abs(dFdy(uv))).z;
+  return w < .001 ? uv : uv + off;
+}
 float spatial(vec2 uv, vec2 from, vec2 to) {
   vec2 axis = from - to;
   return clamp(dot(uv - to, axis) / max(dot(axis, axis), .00001), 0., 1.);
@@ -161,9 +174,10 @@ void main() {
   vec2 uv = deferDistortion > .5 ? vUv : distortPostUv(vUv);
   vec2 q = 2. * uv - 1.;
   vec2 radial = -q * dot(q, q) / 30. * chromaticType;
-  vec3 c = vec3(texture2D(source, uv - redOffset + radial * channelScale.r).r,
-    texture2D(source, uv - greenOffset + radial * channelScale.g).g,
-    texture2D(source, uv - blueOffset + radial * channelScale.b).b);
+  vec2 su = effectDistortUv(uv);
+  vec3 c = vec3(texture2D(source, su - redOffset + radial * channelScale.r).r,
+    texture2D(source, su - greenOffset + radial * channelScale.g).g,
+    texture2D(source, su - blueOffset + radial * channelScale.b).b);
   if (bloomOn > .5) {
     vec3 b = texture2D(bloomTex, uv).rgb;
     c = c + b - c * b * bloomScreen; // unclamped until after the saturation blur, as Hidden/Sekai/V2/UberPost
@@ -438,6 +452,7 @@ export async function loadMvPost(base: string, signal?: AbortSignal): Promise<Mv
     fragmentShader: GRADE_FRAGMENT,
     uniforms: {
       ...distortionUniforms(),
+      effectDistortion: { value: null }, effectDistortionOn: { value: 0 },
       deferDistortion: { value: 0 },
       chromaticType: { value: 0 },
       redOffset: { value: new THREE.Vector2() },
@@ -589,7 +604,10 @@ export async function loadMvPost(base: string, signal?: AbortSignal): Promise<Mv
 
   const post: MvPost = {
     noBloom: false,
+    effectDistortion: null,
     render(renderer, scene, camera, t, glowing, decoration, fog = null, lens = null) {
+      grade.uniforms.effectDistortion.value = post.effectDistortion;
+      grade.uniforms.effectDistortionOn.value = post.effectDistortion ? 1 : 0;
       // the camera decoration: after the post effects (the game's default), before them while a clip says so
       const decorationBefore = (data.cameraDecorationBoundary?.schedules ?? []).some(
         (e) => !e.muted && t >= e.start && t < e.start + e.duration && (e.enabled ?? e.value ?? true),

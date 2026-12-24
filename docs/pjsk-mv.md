@@ -870,6 +870,32 @@ from the effect timeline bundle (`live_pv/timeline/<mv>/effect`), whose prefabs 
   - Stretched billboards' camera velocity (`m_CameraVelocityScale`, 6 systems in 0368, 2.0): Unity takes it from
     `Camera.velocity`, the camera's movement between rendered frames, which a batchmode oracle doesn't advance; not
     measured, so not played.
+- **Shaders drawn texture-only or approximately, settled** (2026-12-24):
+  - **`ColorMap-Mask-Distortion`** (shader/live, read now that `pjsk_shader_to_glsl.py` cuts a program's text at its
+    first non-text byte: this one has binary right after it). Colour pass: `_MaskTex` on uv0 pushed by
+    (`_MaskDistortionTex` − uv) × amount, × `_NoiseTex` (uv2) pushed by `_NoiseDistortionTex` × amount, both scrolled by
+    time × .05 × their speeds, × `_Intensity` × vertex colour × `_MainColor`, the soft floor fade, glow × all-light and
+    the scaled fog. The particles' renderers stream only position, normal, colour and uv0, so their uv1–uv3 read 0. 0478
+    フューエル's fire, white cards before, now burns as in its official video (65–90 s); also 0682, 0728, 102670,
+    104780 (0538's and 0597's renderers are render mode None). Its `DistortedUvBuffer` pass adds (noise × mask).x ×
+    `_EffectDistortionIntensity` (xy) and the colour pass's alpha weight (z) into a buffer that
+    `Hidden/Sekai/Live/ApplyDistortion` (the APK's asset pack) reads: the frame offset by 2·xy × .01 where z ≥ .001,
+    before the post (the bloom's source not moved). Only where `stageInfo.enableEffectDistortion`: 0538, 0597, 0728;
+    of those only 0728's water draws. The player: a twin of each draw on layer 30 (`DISTORTION_LAYER`), added into a
+    half-size half-float target through the MV camera, the offset in the post's grade pass on the frame reads.
+  - **`Sekai/RankLive/UI/AlphaClip`** (0471, 103685): a UI shader, alpha × (object position inside `_ClipRect`), a
+    global only the UI sets and zero for an effect: drawn nowhere. 0471 ULTRA C's white cards at 65 s are gone, as in
+    its official video.
+  - **`Mobile/Particles/Multiply`** (0110, 8 systems): mix(white, texture × vertex colour, their alpha), Zero / SrcColor.
+  - **`Standard`** (5 MVs' `Plane_colli`) and the game's copy **`Sandbox/Standard`** (the `lambert1` material on 0001's,
+    0076's and 0077's stages): their passes are ForwardBase/ForwardAdd/Deferred, which URP never draws (the error
+    shader only in development builds): the stage hides them; the effects' all sit on inactive collision planes.
+  - **`Unlit/Texture`** and **`Unlit/Transparent Cutout`** (0621's stage): texture only, the latter with `_Cutoff`:
+    drawn exactly.
+  - **URP `Particles/Unlit`** (48 MVs): every use is Unity's default particle material (white, alpha blend, multiply
+    colour mode, no soft particles, fading or distortion): texture × vertex colour, drawn exactly.
+  - **`Particles/Standard Unlit`** (0213): the shipped pass has fixed One / Zero, not Unity's source's property-bound
+    blend; its sparkles at 147–152 s match the official video as drawn.
 - **Skinned meshes in effect prefabs** (2026-12-23): 104 in 9 MVs had been left out. All are boneless (Unity draws the
   mesh at its own node): exported as meshes, their blend shapes as glTF morph targets (each channel's last frame at
   Unity's full weight; positions only), the renderer's weights as `morphWeights`, the clips' `blendShape.<name>`
