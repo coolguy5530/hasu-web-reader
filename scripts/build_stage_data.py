@@ -158,7 +158,13 @@ def build(name: str, spec: dict) -> dict:
              "d": {x["SkillEffectDetailType"]: [int(x["TargetMood"]), int(x["EffectValue"])]
                    for x in details("SectionSkillEffectDetails")[e]}} for e in ids(k["SectionSkillsEffectId"])]})
     num = lambda t, *ks: [[int(r[k]) for k in ks] for r in table(t)]
+    # who stands where: the center at position 0, then the singers in the song's order (QuestLiveSceneModel.
+    # SingerCharacterPositionId, 0x4351B2C); the model is their main card's (SpineId 0: none)
+    main = {d["chara"]: d["main"] for d in deck if d["main"]}
+    spine = lambda ch: int(rows("CardDatas")[str(main[ch]["id"])]["SpineId"]) if ch in main else 0
+    cast = [int(m["CenterCharacterId"]), *ids(m["SingerCharacterId"])]
     return {
+        "dancers": [f"{ch:04d}_{spine(ch):03d}" if spine(ch) else None for ch in cast],
         "music": {"id": int(m["Id"]), "title": m["Title"], "term": int(m["GenerationsId"]), "center": int(m["CenterCharacterId"]),
                   "singers": ids(m["SingerCharacterId"]), "type": int(m["MusicType"]), "beatPoint": int(m["BeatPointCoefficient"]),
                   "apIncrement": int(m["ApIncrement"]), "songTime": int(m["SongTime"]), "playTime": int(m["PlayTime"]),
