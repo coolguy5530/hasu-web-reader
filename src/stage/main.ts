@@ -49,7 +49,7 @@ async function start(): Promise<void> {
   // for src/stage/tools: hold the live at a moment, or read where it is
   if (import.meta.env.DEV) {
     const now = () => ({ t, sound: sound?.time, score: String(live?.score.total), hearts: live?.hearts.count, state: live?.state });
-    Object.assign(window, { __stage: { hold: (at: number) => { held = String(at); reach(at); }, now } });
+    Object.assign(window, { __stage: { hold: (at: number) => { held = String(at); reach(at); }, now, view } });
   }
 
   const play = document.getElementById("play")!;

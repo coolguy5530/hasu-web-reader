@@ -19,7 +19,10 @@ interface BackgroundJson {
   meshes: EffectsTimelineJson["meshes"];
 }
 
-/** UI/Default: the texture as stored × the graphic's colour, plain alpha blend. */
+/**
+ * The picture's own material, URP's Unlit as an opaque surface: the texture as stored × the graphic's colour, no blending,
+ * and depth written, so particles that drift behind its plane are hidden.
+ */
 function picture(map: THREE.Texture, color: number[]): THREE.RawShaderMaterial {
   return new THREE.RawShaderMaterial({
     uniforms: { map: { value: map }, color: { value: new THREE.Vector4(...color) } },
@@ -31,8 +34,6 @@ function picture(map: THREE.Texture, color: number[]): THREE.RawShaderMaterial {
       precision mediump float;
       uniform sampler2D map; uniform vec4 color; varying vec2 vUv;
       void main() { gl_FragColor = texture2D(map, vUv) * color; }`,
-    transparent: true,
-    depthWrite: false,
   });
 }
 

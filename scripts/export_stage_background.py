@@ -75,6 +75,13 @@ def background(index: BundleIndex, bg: int) -> dict:
             continue
         by_pid = dict(pf.by_pid)
         mesh = ren.read().m_Mesh
+        if rt["m_RenderMode"] == 4 and mesh and mesh.m_PathID and not mesh.deref().read_typetree()["m_IsReadable"]:
+            # Unity draws mesh particles on the CPU, from a readable mesh, or instanced on the GPU, with a shader made for it
+            # (additive() lets through only one that isn't). With neither it draws nothing: the game's light shafts, glow and
+            # flare never show (Unity 2022.3 with these bundles, 2026-12-24)
+            print(f"  {pf.path(tp)}: a mesh the game can't draw, left out")
+            additive(ren, {})
+            continue
         if rt["m_RenderMode"] == 4 and mesh and mesh.m_PathID:
             by_pid[mesh.m_PathID] = mesh.deref()
         # (exported with the shader's own values; system() looks for URP particle properties)
