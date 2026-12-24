@@ -13,11 +13,12 @@
  *                         flutter: positions are then off by the placement; ORACLE_ROOT_FIRST=1 places it before the build)
  *       ORACLE_POSE_OVERRIDE=<file, json {pose: {name: [p, q]}}> [ORACLE_OVERRIDE_FILTER=regex]  hold that pose from the
  *                         motion's first frame (bisecting pose differences)
- *       ORACLE_DUMP_LAST=<file> [ORACLE_DUMP_FRAME=f]  write our and Unity's skirt vertices and SP bones at the last (or
- *                         f-th) frame
+ *       ORACLE_DUMP_LAST=<file> [ORACLE_DUMP_FRAME=f]  write our and Unity's skirt vertices (and every one of ours, `all`)
+ *                         and SP bones at the last (or f-th) frame
  *       ORACLE_SP_DETAIL=1  RMS per SP chain and phase
  *       ORACLE_SP_ALL=1     every SP bone the capture has, not just hair, skirts, ties and ribbons by name (foot ribbons `*Rbn`,
  *                         sleeves, headwear)
+ *       ORACLE_DRAPE=1    build the cloth with the character viewer's seatedDrape (an approved exception, not the game's)
  *       ORACLE_ABLATE=restore,limit,bend,collide,backstop,gravity [ORACLE_ABLATE_TARGET=<cloth>]  switch those off on
  *                         one cloth (`Skirt` or a full `Extension_*` name), paired with the probe's HASU_ORACLE_ABLATE
  *   - `smoke <costumeId> ...`            : runs rest -> sway+kick -> settle -> teleport check
@@ -194,7 +195,8 @@ function runOracle(costumesDir: string, clothDir: string, cid: string, oraclePat
   };
   const rootFirst = process.env.ORACLE_ROOT_FIRST === "1";
   if (process.env.ORACLE_ROOT && rootFirst) placeRoot();
-  const cloth = createCostumeCloth(model, clothJson);
+  // ORACLE_DRAPE=1: the character viewer's seatedDrape (createCostumeCloth's option; off in the game's behaviour)
+  const cloth = createCostumeCloth(model, clothJson, undefined, { seatedDrape: process.env.ORACLE_DRAPE === "1" });
   if (!cloth) throw new Error(`createCostumeCloth returned null for ${cid}`);
   if (process.env.ORACLE_ROOT && !rootFirst) placeRoot();
 
@@ -350,7 +352,10 @@ function runOracle(costumesDir: string, clothDir: string, cid: string, oraclePat
       const sk = skirtSm as THREE.SkinnedMesh;
       const si = sk.geometry.getAttribute("skinIndex"), sw = sk.geometry.getAttribute("skinWeight");
       const skin = fr.skirtVerts.map((_: unknown, k: number) => [0, 1, 2, 3].filter((j) => sw.getComponent(k * skirtStride, j) > 0.01).map((j) => [(sk.skeleton.bones[si.getComponent(k * skirtStride, j)].userData.__origName as string) ?? sk.skeleton.bones[si.getComponent(k * skirtStride, j)].name, +sw.getComponent(k * skirtStride, j).toFixed(2)]));
-      fs.writeFileSync(process.env.ORACLE_DUMP_LAST, JSON.stringify({ f, ours, unity: fr.skirtVerts.flat(), spOurs, spUnity: fr.spPos, spNames: oracle.spNames, skin }));
+      // every skirt vertex of ours too (`all`: to measure a drape, not to compare with Unity's every 5th)
+      const all: number[] = [];
+      for (let k = 0; k < sk.geometry.getAttribute("position").count; k++) { evalSkinnedWorld(sk, k, sv); all.push(sv.x, sv.y, sv.z); }
+      fs.writeFileSync(process.env.ORACLE_DUMP_LAST, JSON.stringify({ f, ours, unity: fr.skirtVerts.flat(), spOurs, spUnity: fr.spPos, spNames: oracle.spNames, skin, all }));
     }
   }
   // Version 1 captures: 20 rest, 40 motion, 30 settle frames; version 2 names its phases
