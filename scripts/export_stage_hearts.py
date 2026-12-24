@@ -4,8 +4,8 @@
   uv run --group data scripts/export_stage_hearts.py
 
 Writes public/assets/idol-stage/heart/heart.json and its textures:
-  {"sprites": [{"tex", "size", "offset"} per rank, smallest first (_heartSpriteArray; size and the center's offset in
-               world units: 100 pixels a unit)],
+  {"sprites": [{"uv", "size", "offset"} per rank, smallest first (_heartSpriteArray): its rectangle in sprites.webp
+               [u, v, du, dv] from the bottom left, its size and its center's offset in world units (100 pixels each)],
    "aura", "shine": the prefab's two particle systems (src/live/particles.ts's SystemJson), placed about the heart}
 """
 
@@ -16,6 +16,7 @@ import os
 import struct
 
 import UnityPy
+from PIL import Image
 
 from build_live_index import DATA
 from card_details import ROOT
@@ -35,14 +36,23 @@ if __name__ == "__main__":
     files = next(iter(env.files.values())).files
     own = files["sharedassets5.assets"]
     OUT.mkdir(parents=True, exist_ok=True)
-    sprites = []
+    sprites, images = [], []
     for p in SPRITES:
         s = own.objects[p].read()
         assert s.m_Name.startswith("ef_voltage_heart_") and s.m_Pivot.x == s.m_Pivot.y == 0.5, s.m_Name
         im, ppu, at = s.image, s.m_PixelsToUnits, s.m_RD.textureRectOffset
-        save_webp(im, OUT / f"{s.m_Name}.webp")
-        sprites.append({"tex": s.m_Name, "size": [r6(im.width / ppu), r6(im.height / ppu)],
+        images.append(im)
+        sprites.append({"size": [r6(im.width / ppu), r6(im.height / ppu)],
                         "offset": [r6((at.x + im.width / 2 - s.m_Rect.width / 2) / ppu), r6((at.y + im.height / 2 - s.m_Rect.height / 2) / ppu)]})
+
+    # side by side, 2 clear pixels round each
+    sheet = Image.new("RGBA", (sum(i.width + 4 for i in images), max(i.height for i in images) + 4))
+    x = 2
+    for im, sp in zip(images, sprites):
+        sheet.paste(im, (x, 2))
+        sp["uv"] = [r6(x / sheet.width), r6(1 - (2 + im.height) / sheet.height), r6(im.width / sheet.width), r6(im.height / sheet.height)]
+        x += im.width + 4
+    save_webp(sheet, OUT / "sprites.webp")
 
     class Only:
         objects = [o for o in own.objects.values() if o.type.name in ("GameObject", "Transform", "ParticleSystem", "ParticleSystemRenderer")]

@@ -1,9 +1,11 @@
-/** The live's picture: QuestLive.unity's 3D part (the background and the dancers for now), driven by the song's time. */
+/** The live's picture: QuestLive.unity's 3D part (the background, the dancers and the hearts for now), driven by the song's time. */
 import * as THREE from "three";
 import { dataUrl } from "../../remoteAssets";
 import { Background } from "./background";
 import { fitCamera, liveCamera } from "./camera";
 import { Dancer, type Dance } from "./dance";
+import type { Live } from "../engine/live";
+import { HeartsView } from "./hearts";
 import { SpineMesh, loadDancer } from "./spine";
 
 export interface StageCast {
@@ -20,6 +22,7 @@ export class StageView {
   private readonly camera = liveCamera();
   private dancers: Dancer[] = [];
   private background: Background | null = null;
+  private hearts: HeartsView | null = null;
 
   constructor(readonly canvas: HTMLCanvasElement) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
@@ -29,8 +32,9 @@ export class StageView {
   }
 
   async load(cast: StageCast): Promise<void> {
-    const [background, dance, models] = await Promise.all([
+    const [background, hearts, dance, models] = await Promise.all([
       Background.load(cast.background),
+      HeartsView.load(),
       fetch(dataUrl(`idol-stage/dance/${cast.music}.json`)).then((r) => {
         if (!r.ok) throw new Error(`no dance for song ${cast.music}: ${r.status}`);
         return r.json() as Promise<Dance>;
@@ -38,7 +42,8 @@ export class StageView {
       Promise.all(cast.models.map((k) => (k ? loadDancer(k) : null))),
     ]);
     this.background = background;
-    this.scene.add(background.object);
+    this.hearts = hearts;
+    this.scene.add(background.object, hearts.object);
     background.fit(this.camera);
     models.forEach((m, i) => {
       if (!m) return;
@@ -48,21 +53,31 @@ export class StageView {
     });
   }
 
+  /** Show a live as it's played. */
+  bind(live: Live): void {
+    this.hearts!.bind(live);
+  }
+
   resize(width: number, height: number, dpr: number): void {
     this.renderer.setPixelRatio(dpr);
     this.renderer.setSize(width, height, false);
     fitCamera(this.camera, width / height);
     this.background?.fit(this.camera);
+    this.hearts?.fit(this.camera, width, height);
   }
 
   seek(t: number): void {
     for (const d of this.dancers) d.seek(t);
   }
 
-  /** Draw song time `t`; `dt` is the time since the last picture (the background runs on its own clock). */
-  render(t: number, dt = 0): void {
+  /** Move everything on by `dt`, to song time `t`. */
+  advance(t: number, dt: number): void {
     this.background?.advance(dt);
+    this.hearts?.update(dt);
     for (const d of this.dancers) d.advance(t);
+  }
+
+  render(): void {
     this.renderer.render(this.scene, this.camera);
   }
 }

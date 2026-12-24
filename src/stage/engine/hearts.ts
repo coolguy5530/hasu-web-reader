@@ -20,6 +20,15 @@ export interface SkillHearts {
 const SHOWN = 50;
 const drawn = (n: number) => Math.min(Math.ceil(f(f(SHOWN * n) * f(0.01))), Math.ceil(f(f(SHOWN * 100) * f(0.01))));
 
+/** Hearts made together: `single` of them are drawn one by one, and run out one by one: each is rounded on its own */
+export interface HeartBatch {
+  count: number;
+  single: number;
+  life: number;
+  /** a beat's, or a skill's */
+  beat: boolean;
+}
+
 /**
  * QuestLiveHeartController: hearts wait on the stage until they're collected, run out or don't fit. The game draws at
  * most 50 of a batch and keeps the rest as a count (`_hiddenHeartBatches`); here a batch is both, the same sums.
@@ -28,8 +37,7 @@ const drawn = (n: number) => Math.min(Math.ceil(f(f(SHOWN * n) * f(0.01))), Math
  */
 export class Hearts {
   private live: Live;
-  /** `single` of a batch's hearts are drawn one by one, and run out one by one: each is rounded on its own */
-  private batches: { count: number; single: number; life: number }[] = [];
+  private batches: HeartBatch[] = [];
   private beatLife: number;
   private musicBeatPoint: number;
   readonly beatPointBuffs = new BuffList();
@@ -86,7 +94,7 @@ export class Hearts {
     return ceilToInt(this.beatValue(this.lastRatio));
   }
   beat(ratio: number): void {
-    this.make(ceilToInt(this.beatValue(ratio)), this.beatLife);
+    this.make(ceilToInt(this.beatValue(ratio)), this.beatLife, true);
     this.lastRatio = ratio;
     this.live.on.beatHeart.next();
   }
@@ -94,14 +102,18 @@ export class Hearts {
     const v = o.count >= 1 ? f(o.count) : f(o.beats * f(ceilToInt(this.beatValue(1))));
     const n = ceilToInt(Math.ceil(this.skillHeartBuffs.buffValue(v)) * o.power);
     const life = o.lasts === Lasts.Msec ? milliSecToSec(o.time) : 9999;
-    o.made = this.make(Math.max(n, 1), life);
+    o.made = this.make(Math.max(n, 1), life, false);
   }
-  private make(n: number, life: number): number {
+  private make(n: number, life: number, beat: boolean): number {
     const absorbed = this.live.proxy.absorb(Action.GetHeart, n);
     if (n === 0 || absorbed) return 0;
     const over = Math.max(0, this.count + n - this.limit);
     const fits = n - over;
-    if (fits > 0) this.batches.push({ count: fits, single: drawn(fits), life });
+    if (fits > 0) {
+      const batch: HeartBatch = { count: fits, single: drawn(fits), life, beat };
+      this.batches.push(batch);
+      this.live.on.heartsMade.next(batch);
+    }
     if (over > 0) this.live.onCollect(over, this.live.heartRank, true);
     return fits;
   }
@@ -114,6 +126,7 @@ export class Hearts {
     const rank = this.live.heartRank;
     const n = this.count;
     this.batches = [];
+    this.live.on.heartsTaken.next();
     this.live.onCollect(n, rank, false);
     if (n >= 1) this.live.on.afterCollect.next(n);
     return n;
@@ -139,6 +152,7 @@ export class Hearts {
           continue;
         }
         this.batches.splice(this.batches.indexOf(b), 1);
+        this.live.on.heartsLapsed.next(b);
         for (let i = 0; i < b.single; i++) this.live.onCollect(1, rank, true);
         if (b.count > b.single) this.live.onCollect(b.count - b.single, rank, true);
       }
@@ -162,20 +176,28 @@ export class Hearts {
     this.limitValue.remove(b);
     this.trim();
   }
+  /**
+   * OnChangeHeartLimitValue (0x4332A40): the drawn hearts go first, the shortest-lived of them first, then the ones only
+   * counted, the newest first (RemoveHiddenHearts, 0x4334D18)
+   */
   private trim(): void {
-    let over = this.count - this.limit;
+    const over = this.count - this.limit;
     if (over <= 0) return;
     const rank = this.live.heartRank;
-    const lost = over;
-    this.batches.sort((a, b) => b.life - a.life);
-    while (over > 0) {
-      const last = this.batches[this.batches.length - 1];
-      const n = Math.min(over, last.count);
-      last.count -= n;
-      last.single = Math.min(last.single, last.count);
-      over -= n;
-      if (last.count === 0) this.batches.pop();
+    let left = over;
+    for (const b of [...this.batches].sort((x, y) => x.life - y.life)) {
+      const n = Math.min(left, b.single);
+      b.single -= n;
+      b.count -= n;
+      left -= n;
     }
-    this.live.onCollect(lost, rank, true);
+    for (const b of [...this.batches].reverse()) {
+      const n = Math.min(left, b.count - b.single);
+      b.count -= n;
+      left -= n;
+    }
+    this.batches = this.batches.filter((b) => b.count > 0);
+    this.live.on.heartsTrimmed.next();
+    this.live.onCollect(over, rank, true);
   }
 }

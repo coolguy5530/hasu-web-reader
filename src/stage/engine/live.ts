@@ -6,7 +6,7 @@ import { CardModel, CardParameter, SkillModel, SkillType } from "./cards.ts";
 import { type CardSearch, Deck, Hand, type Rng } from "./deck.ts";
 import { Subject } from "./events.ts";
 import { HEART_RANK_AT, MentalGauge, type MentalAdd, type MentalBarrier, ScoreGauge, SkillGauge, VoltageGauge, type VoltageAdd } from "./gauges.ts";
-import { Hearts, type SkillHearts } from "./hearts.ts";
+import { type HeartBatch, Hearts, type SkillHearts } from "./hearts.ts";
 import { Boosts, Proxy } from "./proxy.ts";
 import { type Section, createSection } from "./sections.ts";
 import { f, toInt } from "./num.ts";
@@ -27,6 +27,11 @@ export class Presenter {
   heartCollect = new Subject<number>(); // ForSkillHeartCollectSubject
   afterCollect = new Subject<number>(); // AfterHeartCollectSubject
   skillHearts = new Subject<SkillHearts>(); // OnSkillHeartCreate
+  // for the picture: hearts put on stage, all collected, one batch run out, and some gone to a lower limit (their batches' `single`)
+  heartsMade = new Subject<HeartBatch>();
+  heartsTaken = new Subject();
+  heartsLapsed = new Subject<HeartBatch>();
+  heartsTrimmed = new Subject();
   beatHeartBuff = new Subject<Buff>();
   beatHeartBuffEnd = new Subject<Buff>();
   voltageAdd = new Subject<VoltageAdd>(); // OnSkillVoltageUp
