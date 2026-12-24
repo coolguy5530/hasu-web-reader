@@ -295,6 +295,29 @@ the formats are in `scripts/mrs_export.py`'s docstring. In short:
     `expressions.json` were re-exported with it and uploaded on 2026-12-23 (the user's OK): each is the bucket's old file plus
     its switch rows, 581–4298 of the 590–4323 (those from more than 1 s before the video only set the state at 0, written
     as #467 writes it, so the files differ there too).
+  - **The 2023 expression packets sit late on the video** (#468, measured 2026-12-24 with `scripts/live_blink_sync.py`).
+    The members' eyes shut before their switches in the archive videos, by a different amount per live, while their
+    lips (also CommandPackets on the same record clock) measure in sync (Audio sync, above): the operators' expression
+    packets reached the recorder late. `mrs_export.py` moves the 2023 expression packets (slider and switch) earlier by
+    `EXPR_DELAY` (recorded in index.json `clock.exprDelay` by a full export); the lips and the body keep their clocks.
+    Lateness on the video (the game shuts the eyes 0.1 s after a switch, so late = 0.1 s − the closure's delay):
+
+    | Live | Packets late | How measured |
+    | --- | --- | --- |
+    | fes-20231030 | 0.235 s at 300 s, rising to 0.412 s at 3900 s (pairs) | whole live, 600 s windows (Sayaka's opening close-up: 50 of 54 at 0.233) |
+    | fes-20231030-2 | 0.22 s | Kozue's close-ups at 75–115 and 870–895 s: 0.217 both |
+    | fes-20231129 | 0.30 s | close-ups: 0.30–0.33 at 386–475 s, 0.233 at 2636–2662 s, 0.30 at 3509–3564 s |
+    | fes-20231228 | 0.43 s | windows 0.405 / 0.444, Kaho's close-up at 1162–1181 s 0.467 (7 of 7) |
+    | fes-20240131 | 0.373 s at 300 s, rising to 0.433 s (pairs) | whole live, every window trusted |
+    | wm-20231102 | on time (0.00 windows, 0.03–0.07 close-ups) | not shifted |
+    | wm-20231116 | unmeasured: too few clean closures (group shots; red decorations against Tsuzuri's eyes) | not shifted |
+    | wm-20231130 | 0.23 s | the AFTER close-ups: Kaho 0.233, Sayaka 0.20, Rurino 0.233, Kozue 0.267 |
+    | wm-20231231 | 0.20 s | windows 0.237, 0.177 |
+
+    Re-exported with the delays, the windows measure 0.00 ± 0.04 s but for a few where the most common delay is a cluster
+    of false closures (under a third agreeing, Fes×LIVE songs). fes-20231228 and fes-20240131 are the two lives whose
+    bodies run 0.30 s late too (`--body-delay`, "The 2023 SyncMotionData body"). The 2023 With×MEETS lips sit 0.07–0.09 s
+    behind their audio (`live_lip_sync.py`, 2026-12-24), about the 0.08 s past which a live is re-synced; not changed.
 - **103期2月度 packs muscles as (value + 1) × 10000** instead of value × 1000 (every other MRS
   recording, even 3月度, uses ALST's packing). `mrs_export.py` spots it by the raw median (≈10000 at
   rest instead of ≈0) and re-packs; decoded the plain way the members fold over with their legs up.
