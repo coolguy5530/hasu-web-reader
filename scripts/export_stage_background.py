@@ -17,7 +17,7 @@ import sys
 from build_live_index import DATA
 from build_stage_data import SETS, build
 from card_details import ROOT
-from export_live_effects import Prefab, material_props, r6, system
+from export_live_effects import Prefab, material_props, mm, r6, system
 from glb_webp_textures import save_webp
 from unity_assets import BundleIndex
 
@@ -80,6 +80,9 @@ def background(index: BundleIndex, bg: int) -> dict:
         # (exported with the shader's own values; system() looks for URP particle properties)
         s = system(pf, tp, ps, ren, [[0.0, None]], {}, meshes, by_pid)
         s["material"] = additive(ren, textures)
+        i = d["InitialModule"]
+        if i["rotation3D"]:
+            s["rotationX"], s["rotationY"] = mm(i["startRotationX"]), mm(i["startRotationY"])
         if rt["m_MinParticleSize"]:
             s["renderer"]["minSize"] = r6(rt["m_MinParticleSize"])
         s["unported"] = [u for u in s.get("unported", []) if u != "opaque surface" and not (u.startswith("renderer min") and not rt["m_CameraVelocityScale"])]
