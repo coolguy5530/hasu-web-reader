@@ -33,7 +33,7 @@ play to the last LOVE. The picture has its two dancers, the classroom and the he
 | Charts | `musicscore_<id>.csv`, 236: when hearts, mood changes and sections come |
 | The recorded play | `src/stage/engine/fixtures/recorded-play.json`, from the MEGA captures (all six that hold a play have the same one) |
 | Live screen, result screen | `QuestLive.unity` and `QuestLiveResult.unity`: level5 and level6 of the client's `data.unity3d` |
-| Sound effects | `quest.acb`: 31 `se_quest_*` cues, named by use |
+| Sound effects | `quest.acb`: 1,095 `se_quest_*` cues, named by use; 1,044 are special appeals, one a card |
 
 **Reading the code.** `.inspect-tmp/idol-stage/` (not in git) turns the compiled methods into readable statements with the
 game's own names: `rd.sh <Class::Method | 0xRVA>` reads one, `view/<Class>.txt` has every class of the card game,
