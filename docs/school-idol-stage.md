@@ -7,8 +7,9 @@ story mode, drops and levelling (every card is at max level).
 The code is on `beta-slice/idol-stage` (`docs/beta.md`), not `main`; this page is `main`'s.
 
 **Status (2026-12-23):** the engine plays ハートにQ on stage 1-01 with the captured starter deck, and matches the one recorded
-play to the last LOVE. No picture yet. Next: the graphics for that song, then Dream Believers (103112) with the game's
-`[103期]レンタルデッキ01` (12 more effects), then the beta's Stage tab.
+play to the last LOVE. The picture has its two dancers, the classroom and the hearts, with the song
+(`stage.html`: a play button, then the game's own auto play). Skill effects, cut-ins, cards and gauges are next (#492). Then Dream Believers (103112) with the game's `[103期]レンタルデッキ01`
+(12 more effects), then the beta's Stage tab.
 
 ## Rules for working on it
 
@@ -27,10 +28,12 @@ play to the last LOVE. No picture yet. Next: the graphics for that song, then Dr
 | Engine | `src/stage/engine/`, no DOM: `new Live(set, bonus, rng)`, `start()`, `tick(songTime)`, `use(i)`, `collect()`, `specialAppeal()` |
 | Tests | `node --experimental-strip-types --test src/stage/engine/engine.test.mjs` (in CI) |
 | A playable set's data | `public/data/idol-stage/<set>.json`, by `scripts/build_stage_data.py` |
+| Picture | `src/stage/view/`; `node src/stage/tools/shots.mjs <out> 450x800:0,30` takes pictures at song times, `play.mjs <seconds> [CPU slowdown]` presses play and measures |
+| Its assets | `idol-stage/` in the local store (`spine/`, `bg/`, `heart/`, `sound/`), not in the bucket yet, by `scripts/export_stage_{spine,background,hearts,sound}.py`; dances in `public/data/idol-stage/dance/` |
 | Charts | `musicscore_<id>.csv`, 236: when hearts, mood changes and sections come |
 | The recorded play | `src/stage/engine/fixtures/recorded-play.json`, from the MEGA captures (all six that hold a play have the same one) |
 | Live screen, result screen | `QuestLive.unity` and `QuestLiveResult.unity`: level5 and level6 of the client's `data.unity3d` |
-| Sound effects | `quest.acb`: 31 `se_quest_*` cues, named by use |
+| Sound effects | `quest.acb`: 1,095 `se_quest_*` cues, named by use; 1,044 are special appeals, one a card |
 
 **Reading the code.** `.inspect-tmp/idol-stage/` (not in git) turns the compiled methods into readable statements with the
 game's own names: `rd.sh <Class::Method | 0xRVA>` reads one, `view/<Class>.txt` has every class of the card game,
@@ -71,6 +74,47 @@ Fixed numbers: skill values are over 10000, percentages over 100. A detail the m
 (`DefaultDetailList` in the constructor, `get_DefaultDetailParams` for sections), else 0: port those lists with the effect. A
 section with no voltage-level details is one level more, not nothing.
 
+## The picture
+
+Everything 3D is one camera, `LiveCamera`: 36° at (0, 0, −35) for 9:16, and `CameraAdjuster.Adjust` (0x427CFD0) moves it for
+other shapes. The project is in gamma space: colours go to the screen as stored. Sorting layers, back to front: Default (the
+background), QuestLiveStage (dancers, hearts), QuestLiveUi, QuestLiveTapEffect, TopObject.
+
+**Dancers.** `ingame_chara_sd_spine_<chara>_<SpineId of the singer's main card>`: a Spine 4.2.43 skeleton, one or more atlas
+pages, premultiplied. The center stands at position 0 and the others follow in the song's singer order
+(`SingerCharacterPositionId`, 0x4351B2C). The song's prefab `music_timeline_<id>` moves them (position and `OrderInLayer`,
+rounded to a whole number) and gives each a playable of animation clips.
+- A clip starts with the skeleton's own 0.2 s mix. The `mixDuration` stored in the clip only counts when `customDuration` is set
+  (four clips in ハートにQ: 0, a hard cut).
+- The slots marked multiply draw as normal ones: the skeleton assets have no blend-mode materials. So `spine-core` with our own
+  mesh, not `spine-threejs`, which would honour them (and wants three under 0.185).
+
+**Background.** `quest_bg_<BackGroundId>`, a picture and particle systems on `StageCanvas`: a plane 100 from the camera, scaled so
+864 × 864 always fits. The picture is opaque and writes depth (URP Unlit), so particles behind its plane are hidden. The
+classroom's light shafts, glow and flare never show in the game: their meshes aren't readable and the stock additive shader
+can't draw them instanced, so Unity draws nothing. The exporter leaves such systems out and says so. `src/live/particles.ts` plays the particles. This is what its live exports leave out (#505):
+- mesh particles turn on all three axes: basis × system scale × Euler(x, y, z) × size;
+- size limits are a fraction of the view's width at the particle's distance, not its height;
+- prewarm goes on until the longest-lived particle would have died.
+
+**Hearts.** `QuestLiveHeartObject` (0x433578C..0x4337448) moves them with DOTween; `src/stage/view/hearts.ts` does the same sums,
+`tween.ts` has the eases as the client's DOTween has them (default OutQuad; the swelling is InOutFlash, a second there and back).
+- Up to 50 stay on stage and 50 of a batch are drawn (`HeartShowLimitCount` 50 in a new save); the rest pass and fade, or are only
+  counted. Each instance keeps one place on the floor, which curves up and back towards the sides (0x4335810).
+- A beat's hearts rise unseen and then appear; a skill's fly in from beside the camera. With under 3 s left they blink every 0.2 s.
+- Collected ones jump to the middle of the score board, 50 of the screen's pixels up. We count those 50 at 1080 wide.
+- Their colours are the rank's: blue, green, orange, pink, purple.
+
+**Sound.** The song's timeline plays its cue from 0, so the song is the clock (`sound.ts`). `sound.json` has each sheet's AcbVolume (the
+song's 0.31), which the game's CRI runtime applies. Not looked at yet: whether the bank limits how many heart chimes sound at once.
+
+**Checked in Unity 2022.3** (2026-12-24, spine-unity 4.2 and the game's bundles, `.inspect-tmp/idol-stage/unity/`): at eight
+moments of ハートにQ both dancers have the same clip, time and draw order, places within 0.001 and all 96 bones within 0.005
+units (under half a pixel on a phone); mesh particles are placed the same to 5 digits, and counts are the same within one
+burst. Pictures: `render.sh` (the client
+renders with URP; without it the background is magenta). A first run from Terminal.app warms Unity's Metal cache; after that a
+Claude session can render too.
+
 ## The recorded play
 
 ハートにQ, 1-01, eight ノヴァホワイト cards at level 1, on auto: 14,562 LOVE. The capture has the score and mood over time and how often
@@ -105,4 +149,8 @@ How many of the 551 cards use each, at their last training stage (direct links o
 - **Waiting for card animations.** The game takes no skill while cards are moving (`_isWaitAnimation`), and a card that absorbed
   its fill leaves the stage after its animation. The engine does both at once until those clips are exported.
 - **Spine.** The dancers are Spine 4.2.43 skeletons. The official web runtime needs whoever ships it to hold a Spine Editor
-  licence; the user will (2026-12-23) before testers get it. `spine-threejs` 4.2 asks for three under 0.185, and the site has 0.187.
+  licence at the time of integration; the user will get one (2026-12-23) and chose to leave the slice on the beta meanwhile
+  (2026-12-24). The page ships the runtime's licence text (`public/data/idol-stage/SPINE-LICENSE.txt`). Anyone building their own
+  site from the beta branches needs their own Spine licence.
+- **Particle noise.** Orbs, dust and prisms drift on Unity's noise module, which `particles.ts` approximates (value noise, no
+  damping): the strength and speed are the data's, the exact paths aren't.

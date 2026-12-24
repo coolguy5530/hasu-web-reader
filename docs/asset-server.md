@@ -238,8 +238,9 @@ live/
                                  203 UTJ SpringBone via UnityPy + 264 MagicaCloth 2 via BundleProbe batchmode,
                                  each MagicaCloth cloth with the game's proxy topology from ClothTopologyProbe,
                                  plus, read from the prefab with UnityPy (--extras-only refreshes just these):
-                                 custom skinning bones, the prebuilt proxy's vertex rotations, and the
-                                 prefab's Unity RotationConstraints; the story reader reads them too)
+                                 custom skinning bones, a non-prebuilt cloth's normal alignment, the prebuilt
+                                 proxy's vertex rotations (bone) or normals (mesh), and the prefab's Unity
+                                 RotationConstraints; the story reader reads them too)
   stage/3d_stage_NN.glb (+ _report.json)   venue models and With×MEETS rooms (export_live_stage.py)
   stage/probe-decode.json  how each venue's probe cubemaps decode (RGBM, double-LDR), for the GLBs exported before
                            their probes carried it (scripts/export_probe_decode.py; 2026-12-15, ~2 KB)
@@ -381,6 +382,10 @@ since `gacha/` joined `ALLOWED_PREFIXES` (signer revision `hasu-asset-signer-000
 | `bg/top_background_1.webp` | the collection's background, the Training scene's DeckEditBackground (`top_background_000000001`, `export_gacha_art.py --set bg`; docs/card-viewer.md "Background"); uploaded 2026-12-21 with the user's OK | 0.03 MB |
 | `ui/` | the gacha screens' sprites (`ui.json`: their 9-slice borders); `result_anim.json`, the result screen's Animator clips (`export_gacha_result_anim.py`, 134.5 KB, uploaded 2026-12-20 with the user's OK); the menu's and the exchange's close sprites (`ui_homemenu_*`, `ui_footer_*`, `ui_profile_btn_close`: 11, 19 KB, uploaded 2026-12-21 with the user's OK); the collection's 14 `ui_sukusute_*` sprites (52 KB, uploaded 2026-12-21; their border rows reached the bucket's `ui.json` with the petal exchange's upload the same day) | 1.1 MB |
 | `sound/`, `voice/`, `sound.json` | the gacha BGMs and SEs, each card's two gacha voices, their durations; the home screen's eight BGMs the select-ticket exchange plays (`bgm_home_<id>`, 9.7 MB, uploaded 2026-12-21 with the user's OK) | 78 MB |
+
+The 28 rarity frames in `gacha/frame/` come from the game's `image_card_frame_small_<rarity>_<style>` sprites.
+`export_gacha_art.py --set frame` reads both the gacha pool and full card catalogs. The five frames used only by 26 DR cards
+and mSR 1953401 were added on 2026-12-24 (#512).
 
 The card pages (#156, docs/card-viewer.md) add four folders, exported and uploaded 2026-12-19 (`upload_assets_gcs.sh`, run by the user):
 

@@ -112,6 +112,13 @@ displayed under each playable voice line on the card page (credited and linked b
   Those taps also set `navigator.audioSession.type` to `playback`: Web Audio on an iPhone otherwise follows the ringer
   switch, which the old `<audio>` element of Voices didn't. A card voice's file is let go once it has played (a 70 s
   line is about 13 MB decoded); the pull's own preloaded voices stay.
+- **Get movie BGM** (#508, 2026-12-24): the game gallery's `MemberMovieListScrollCell.OpenCharaMoviePopupAsync`
+  (5.1.0 RVA 0x4CEB1CC) uses the selected `StyleMoviesRecord`. For an acquisition movie (`MovieType = 1`),
+  `GetCueOverrideBGMNameAddress` (0x4ED49CC) formats `OverrideBgm` as `bgm_collection_gacha_<id:D8>`.
+  The standard value is 1. Eleven cards with playable Get movies specify another value, including Kozue's
+  「いつでも、いつまでも」 (`1021527`, cue `01040051`). Their three collection cues and the standard cue have
+  byte-identical HCA waves and matching loop points, sheet volumes and categories in the corresponding
+  `bgm_gacha_start` banks. The card page and gacha popup reuse those exports.
 - **The training movie's line** (#489, `TrainingMovieAnimationSceneController.StartTrainingVideo`, 5.1.0 RVA
   0x4220524): 特訓1回目 (`EvolveTimes` 1) plays `_in`, then `_loop`, with `training_0001` 4 s in (a 1 s wait and the
   cover's 3 s fade); the voice message (`EvolveTimes` 2) plays `_loop` alone with `message_0001` 1 s in. Cards with

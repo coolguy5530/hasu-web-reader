@@ -99,6 +99,7 @@ ANIM_ART: set[str] = set()
 def sets(catalog: dict, cards: dict) -> dict[str, list[tuple[str, str]]]:
     """Each set's (bundle container, output path under gacha/)."""
     ids = [b["id"] for b in catalog["banners"]]
+    frames = {card["f"] for index in (catalog, cards) for card in index["cards"].values()}
     return {
         "banner": [(f"image_gacha_banner_{g}", f"banner/{g}.webp") for g in ids],
         "top": [(f"image_gacha_top_{b['id']}", f"top/{b['id']}.webp") for b in catalog["banners"] if b["bg"] == 1],
@@ -123,8 +124,8 @@ def sets(catalog: dict, cards: dict) -> dict[str, list[tuple[str, str]]]:
         # screen's still where BgType is 1 (GetSelectticketTopImageAddress, image_selectticket_top_<id:D7>)
         "ticket": [(f"image_selectticket_banner_{t['id']:07d}", f"ticket/banner/{t['id']}.webp") for t in catalog.get("tickets", [])]
         + [(f"image_selectticket_top_{t['id']:07d}", f"ticket/top/{t['id']}.webp") for t in catalog.get("tickets", []) if t["bg"] == 1],
-        # the rarity frames the cards wear (CardView._imageCardFrame), each (rarity, style) the cards use
-        "frame": [(f"image_card_frame_small_{f}", f"frame/{f}.webp") for f in sorted({c["f"] for c in catalog["cards"].values()})],
+        # CardView._imageCardFrame also draws cards from the gallery that never appeared in a gacha pool.
+        "frame": [(f"image_card_frame_small_{f}", f"frame/{f}.webp") for f in sorted(frames)],
         # the home menu's gacha button (HomeMenu GachaButton > GachaBanner: LauncherBannersRecord.GetLauncherBannerImageAddress)
         "launcher": [(f"launcher_{img:04d}", f"launcher/{img}.webp") for img in sorted({row[1] for row in catalog["launcher"]})],
         "card": [(f"image_card_middle_vertical_{c['art'][0]}", f"card/{s}.webp") for s, c in cards["cards"].items()],

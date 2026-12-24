@@ -200,19 +200,20 @@ export function CardViewer({ series, lang, save, titles, onClose, gachaHref, nav
     setGetPart("in");
   }
   useEffect(() => ref.current?.focus({ preventScroll: true }), []);
+  const card = cards?.cards[series];
   // the get movie's sound: its BGM over the screen's (faded) and the card's get voice (sound.ts); ends when the view
   // changes or the viewer closes
   useEffect(() => {
     if (view.kind !== "get") return;
     let live = true;
     loadCardDetail(series).then((d) => live && setDetail(d), () => {});
-    gachaSound.startMoment(series);
+    gachaSound.startMoment(series, card?.getBgm);
     return () => {
       live = false;
       setDetail(null);
       gachaSound.endMoment();
     };
-  }, [view.kind, series]);
+  }, [view.kind, series, card?.getBgm]);
   // Escape closes the viewer alone (escape.ts: over a list or a result, not them too)
   useEscape(onClose);
   useEffect(() => {
@@ -223,7 +224,6 @@ export function CardViewer({ series, lang, save, titles, onClose, gachaHref, nav
     addEventListener("keydown", onKey);
     return () => removeEventListener("keydown", onKey);
   }, [onClose, nav]);
-  const card = cards?.cards[series];
   const owned = save?.owned[series];
   const banners = useMemo(() => {
     if (!card) return { fb: [], pool: [] };

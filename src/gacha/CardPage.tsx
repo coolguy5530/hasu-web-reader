@@ -174,14 +174,14 @@ export function CardPage({ series, cards, index, lang, save, list, onBack, onOpe
   }, [series]);
   useEffect(() => () => gachaSound.stopCardVoice(0.1), []);
 
-  // the get movie's sound, as the gacha popup plays it: the pull's BGM under the movie and the card's get voice
+  // the get movie's sound, as the gacha popup plays it: the card's collection BGM and get voice
   // (gacha_0002, 5 s into the intro; gachaSound.startMoment / endMoment, src/gacha/sound.ts). A tap on the page's Get
   // movie plays it even with the gacha's sound off: its mute button isn't on this page
   useEffect(() => {
     if (media !== "get") return;
-    gachaSound.startMoment(series, { forceAudio: true });
+    gachaSound.startMoment(series, card?.getBgm, { forceAudio: true });
     return () => gachaSound.endMoment(0.22);
-  }, [media, series]);
+  }, [media, series, card?.getBgm]);
 
   // the training movie's line (TrainingMovieAnimationSceneController.StartTrainingVideo, 5.1.0 RVA 0x4220524):
   // EvolveTimes 1 plays picture_ur_training_<series>_in, then _loop, with training_0001 4 s in (a 1 s wait and the
