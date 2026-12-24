@@ -40,6 +40,8 @@ namespace HasuCampus
 
         VisualElement root, prompt, window, buttons, menu, menuGrid, mapLayer, mapBox, mapImage, arrow, loading;
         Label promptLabel, nameLabel, jaLabel, enLabel, footLabel, loadingLabel;
+        /// <summary>The prompt button's words now (CampusBootstrap.Prompt), or null while it's hidden.</summary>
+        public string PromptText { get; private set; }
         readonly Dictionary<int, VisualElement> pins = new Dictionary<int, VisualElement>();
         readonly Dictionary<int, Texture2D> icons = new Dictionary<int, Texture2D>();
         FontDefinition? story;
@@ -110,13 +112,14 @@ namespace HasuCampus
             if (ui.fontAsset != null) root.style.unityFontDefinition = ui;
             root.style.color = Color.white;
 
-            // the talk prompt, bottom right (CampusGame.tsx)
+            // the prompt, bottom right (CampusGame.tsx's talk button): what E does here, as CampusBootstrap.Here decides it
+            // (talking to her near you, the stage's curtain, into her room, back to the campus, the wardrobe)
             prompt = Pill(gradient, Color.white);
             prompt.style.position = Position.Absolute;
             prompt.style.right = 48;
             prompt.style.bottom = 56;
             promptLabel = Text("", 30, prompt);
-            prompt.RegisterCallback<ClickEvent>(e => { e.StopPropagation(); boot.StartTalk(); });
+            prompt.RegisterCallback<ClickEvent>(e => { e.StopPropagation(); boot.Interact(); });
             prompt.style.display = DisplayStyle.None;
             root.Add(prompt);
 
@@ -238,10 +241,10 @@ namespace HasuCampus
             bool failed = boot.state == CampusBootstrap.State.Failed;
             loading.style.display = boot.Busy || failed ? DisplayStyle.Flex : DisplayStyle.None;
             if (failed) loadingLabel.text = "Couldn't load the campus.";
-            if (boot.state != CampusBootstrap.State.Ready) return;
+            if (boot.state != CampusBootstrap.State.Ready) { ShowPrompt(null); return; }
             if (map == null && boot.Map != null) SetMap(boot.Map);
             // (the places and the wardrobe, CampusMenu, take the keys while open)
-            if (boot.Menu != null && boot.Menu.Open) { prompt.style.display = DisplayStyle.None; UpdateMap(); return; }
+            if (boot.Menu != null && boot.Menu.Open) { ShowPrompt(null); UpdateMap(); return; }
             if (Input.GetKeyDown(KeyCode.C)) ToggleMenu();
             else if (Input.GetKeyDown(KeyCode.Escape))
             {
@@ -250,13 +253,19 @@ namespace HasuCampus
                 else if (Talking) boot.EndTalk();
             }
             else if (Talking && (Input.GetKeyDown(KeyCode.Space) || Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter))) Next();
-            else if (!Talking && !MenuOpen && !fullMap && Input.GetKeyDown(KeyCode.E)) boot.StartTalk();
             else if (!MenuOpen && OnCampus && Input.GetKeyDown(KeyCode.M)) ToggleMap();
 
-            var near = Talking || MenuOpen || fullMap || boot.Busy ? null : boot.Near;
-            prompt.style.display = near != null ? DisplayStyle.Flex : DisplayStyle.None;
-            if (near != null) promptLabel.text = $"Talk to {near.data.name}  (E)";
+            ShowPrompt(Talking || MenuOpen || fullMap ? null : boot.Prompt);
             UpdateMap();
+        }
+
+        /// <summary>The prompt button with these words (E's), or hidden for null; its text set only when they change.</summary>
+        void ShowPrompt(string label)
+        {
+            if (label == PromptText) return;
+            PromptText = label;
+            prompt.style.display = label != null ? DisplayStyle.Flex : DisplayStyle.None;
+            if (label != null) promptLabel.text = label + "  (E)";
         }
 
         // ------------------------------------------------------------------ talk

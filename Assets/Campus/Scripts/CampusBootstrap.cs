@@ -56,6 +56,9 @@ namespace HasuCampus
             public Vector3 spot;
             public CampusMember member;
             public bool building;
+            string talkLabel;
+            /// <summary>The prompt button's words for talking to her.</summary>
+            public string TalkLabel => talkLabel ??= $"Talk to {data.name}";
             /// <summary>Her costume didn't load or set up: she isn't tried again.</summary>
             public bool failed;
         }
@@ -75,7 +78,16 @@ namespace HasuCampus
         /// <summary>Her wardrobe's bounds, in her own room where it has one.</summary>
         public Bounds? WardrobeBounds { get; private set; }
         /// <summary>The room of the member she is, if she has one.</summary>
-        public CampusRooms.Room MyRoom => CampusRooms.All.FirstOrDefault(r => r.cid == PlayerCid);
+        public CampusRooms.Room MyRoom
+        {
+            get
+            {
+                if (myRoomCid != PlayerCid) { myRoomCid = PlayerCid; myRoom = CampusRooms.All.FirstOrDefault(r => r.cid == PlayerCid); }
+                return myRoom;
+            }
+        }
+        CampusRooms.Room myRoom;
+        int myRoomCid = -1;
         /// <summary>Where the marker into her room stands on the campus.</summary>
         public Vector3 MarkerAt => markerAt;
         /// <summary>Whether she's by the marker (on the campus, with a room of her own) or by a room's door.</summary>
@@ -251,7 +263,6 @@ namespace HasuCampus
             moving = true;
             state = State.Loading;
             Menu.Hide();
-            Menu.Hint(null);
             EndTalk();
             Near = null;
             Player.held = true;
@@ -299,24 +310,55 @@ namespace HasuCampus
             return go;
         }
 
+        /// <summary>What E, or the HUD's prompt button, does where she is.</summary>
+        public enum Act { None, Talk, Curtain, IntoRoom, OutToCampus, Wardrobe }
+
         /// <summary>
-        /// E by the field stage, marker, room door or wardrobe. True if it did something.
+        /// What E does here, the one place that decides it for the key, the button's words (Prompt) and its click
+        /// (Interact): talking to the member near her first (as the browser's CampusGame.tsx), then the field stage's
+        /// curtain, the gate marker into her room, a room's door back to the campus, her wardrobe in her own room.
         /// </summary>
-        public bool Use()
+        public Act Here =>
+            Busy || state != State.Ready || Player == null || Talking != null || (Menu != null && Menu.Open) ? Act.None :
+            Near != null && Near.member != null ? Act.Talk :
+            AtStage ? Act.Curtain :
+            AtMarker ? Act.IntoRoom :
+            AtDoor ? Act.OutToCampus :
+            AtWardrobe && MyRoom?.id == Place ? Act.Wardrobe : Act.None;
+
+        /// <summary>The prompt button's words for what E does here (CampusHud), or null where it does nothing.</summary>
+        public string Prompt
         {
-            if (Busy || state != State.Ready) return false;
-            if (AtStage) { Stage.Cycle(); return true; }
-            if (AtMarker) { StartCoroutine(GoTo(MyRoom.id)); return true; }
-            if (AtDoor)
+            get
             {
-                returnAt = markerAt;
-                returnYaw = startYaw;
-                StartCoroutine(GoTo(Campus));
-                return true;
+                switch (Here)
+                {
+                    case Act.Talk: return Near.TalkLabel;
+                    case Act.Curtain: return Stage.Prompt;
+                    case Act.IntoRoom: return MyRoom.GoLabel;
+                    case Act.OutToCampus: return "Back to the campus";
+                    case Act.Wardrobe: return "Open the wardrobe";
+                    default: return null;
+                }
             }
-            var room = CampusRooms.Of(Place);
-            if (AtWardrobe && room != null && room.cid == PlayerCid) { ShowWardrobe(); return true; }
-            return false;
+        }
+
+        /// <summary>Do what E does here (the key and the HUD's button). True if it did something.</summary>
+        public bool Interact()
+        {
+            switch (Here)
+            {
+                case Act.Talk: StartTalk(); return true;
+                case Act.Curtain: Stage.Cycle(); return true;
+                case Act.IntoRoom: StartCoroutine(GoTo(MyRoom.id)); return true;
+                case Act.OutToCampus:
+                    returnAt = markerAt;
+                    returnYaw = startYaw;
+                    StartCoroutine(GoTo(Campus));
+                    return true;
+                case Act.Wardrobe: ShowWardrobe(); return true;
+                default: return false;
+            }
         }
 
         /// <summary>Her wardrobe, in her own room where it has one.</summary>
@@ -750,8 +792,6 @@ namespace HasuCampus
             var room = CampusRooms.Of(Place);
             bool mine = room != null && room.cid == PlayerCid;
             bool free = Talking == null && !Hud.MenuOpen && !Hud.MapOpen;
-            Menu.Hint(Menu.Open || !free || Busy ? null : AtMarker ? $"E   {MyRoom.en}" :
-                AtDoor ? "E   Back to the campus" : AtWardrobe ? "E   Wardrobe" : AtStage ? Stage.Prompt : null);
             if (Menu.Open)
             {
                 Menu.Keys();
@@ -759,7 +799,7 @@ namespace HasuCampus
                 return;
             }
             if (free && Input.GetKeyDown(KeyCode.P)) { ShowPlaces(); return; }
-            if (free && KeyDown(KeyCode.E) && Use()) return;
+            if (free && KeyDown(KeyCode.E) && Interact()) return;
             if (free && mine && Input.GetKeyDown(KeyCode.F)) { ShowWardrobe(); return; }
             // who's near enough to talk to, a few times a second (as the browser's onTick)
             nearCheck -= Time.deltaTime;

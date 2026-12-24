@@ -19,8 +19,9 @@ namespace HasuCampus
         const float PlaybackSpeed = 5f;
         const float Reach = 3f;
 
-        public string Prompt => Current == Set.Opening ? "E   Close curtain" :
-            Current == Set.Closed ? "E   Open curtain" : "E   Restore opening set";
+        /// <summary>What E does by the stage, as the HUD's button says it.</summary>
+        public string Prompt => Current == Set.Opening ? "Close the curtain" :
+            Current == Set.Closed ? "Open the curtain" : "Restore the opening set";
         GameObject screen;
         PlayableGraph graph;
         AnimationPlayableOutput output;

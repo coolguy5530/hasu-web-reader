@@ -32,6 +32,9 @@ namespace HasuCampus
             /// </summary>
             public float reach = Reach;
             public string Stage => $"3d_stage_{id}";
+            string goLabel;
+            /// <summary>The prompt button's words by the gate marker (CampusBootstrap.Prompt).</summary>
+            public string GoLabel => goLabel ??= $"Go to {en}";
         }
 
         /// <summary>How near a wardrobe's footprint she opens it (m), unless its room says more.</summary>

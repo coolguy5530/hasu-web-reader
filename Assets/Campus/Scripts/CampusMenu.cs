@@ -30,7 +30,7 @@ namespace HasuCampus
         readonly GameObject root, panel;
         readonly RectTransform content;
         readonly ScrollRect scroll;
-        readonly Text title, hint;
+        readonly Text title;
         readonly List<(Image bg, Item item)> rows = new List<(Image, Item)>();
         int selected;
 
@@ -98,17 +98,6 @@ namespace HasuCampus
             scroll.movementType = ScrollRect.MovementType.Clamped;
             scroll.scrollSensitivity = 30;
             panel.SetActive(false);
-
-            var hintBox = Box("Hint", root.transform, Panel);
-            var hr = (RectTransform)hintBox.transform;
-            hr.anchorMin = hr.anchorMax = new Vector2(0.5f, 0);
-            hr.pivot = new Vector2(0.5f, 0);
-            hr.sizeDelta = new Vector2(320, 52);
-            hr.anchoredPosition = new Vector2(0, 40);
-            hint = Label("Text", hintBox.transform, 24, Color.white);
-            hint.alignment = TextAnchor.MiddleCenter;
-            Fill(hint.rectTransform);
-            hintBox.SetActive(false);
         }
 
         /// <summary>Show a list: its title, its items (the one that's on marked and picked first).</summary>
@@ -157,13 +146,6 @@ namespace HasuCampus
         public void Hide() => panel.SetActive(false);
 
         public void Destroy() => UnityEngine.Object.Destroy(root);
-
-        /// <summary>The one-line hint at the bottom (null hides it).</summary>
-        public void Hint(string text)
-        {
-            hint.transform.parent.gameObject.SetActive(text != null);
-            if (text != null) hint.text = text;
-        }
 
         /// <summary>The keys while a list is open: up and down move, Enter picks, Esc closes.</summary>
         public void Keys()
