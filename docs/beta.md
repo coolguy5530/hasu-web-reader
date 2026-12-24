@@ -125,7 +125,7 @@ later edit on either side conflicted again.
 - **The slices**: `shared`, `character-viewer` (the viewer's newer code and seated drapes), `gacha` (the card pages' held
   work, #432, #451, #459, waiting on LLLLVoices' permission; the collection; This day's badge), `calendar`, `read-on` (Read
   on and the live viewer's way back to the story), `calls-mix`, `my-camera`, and the side quests `otaku-mode`,
-  `sifas-motion`, `pjsk-mv` (the MV player and the SEKAI tab) and `campus-walk`.
+  `sifas-motion`, `pjsk-mv` (the MV player and the SEKAI tab) and `campus-walk`; `idol-stage` (School Idol Stage, #490).
 - **Each file that differs from `main` belongs to one slice** (`services/beta/owners.py`): a feature's own files to its
   slice, a file several beta features change (the live viewer, the exports and screenshots, the build config, a few
   scripts) to `shared`. Slices never share a file, so merging them all into `main` can't conflict. Docs and `CLAUDE.md`

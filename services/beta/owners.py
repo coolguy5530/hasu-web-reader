@@ -23,6 +23,7 @@ RULES: list[tuple[str, str]] = [
                 r"|scripts/(pjsk_|export_pjsk_|build_pjsk_|check_mv_|compare_mv|mv_frames|render_mv)"
                 r"|scripts/launchd/|public/data/pjsk|docs/pjsk-mv|src/live/(CastEditor|ScreenshotPopover)\.tsx"
                 r"|src/live/(captureStage|costumeCatalog|humanoidPose)\.ts$|tools/unity-retarget/Assets/Editor/Mv)"),
+    ("idol-stage", r"^(src/stage/|stage\.html|public/data/idol-stage/|scripts/(build_stage_data|export_stage))"),
     ("campus-walk", r"^(src/campus/|campus\.html|public/data/campus/|scripts/make_campus|docs/campus)"),
     ("otaku-mode", r"^(src/live/player/|src/live/playerChrome|scripts/check_live_player)"),
     ("sifas-motion", r"^(scripts/(sifas_|export_live_avatar\.py|mrs_smd\.py)|src/live/sifas|public/data/sifas"
