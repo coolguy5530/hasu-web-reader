@@ -19,10 +19,11 @@ Coordinate convention (Unity left-handed -> glTF right-handed, matching export_c
     duplicate sibling names disambiguated by "#<occ>" (0-based occurrence among earlier same-named
     siblings), matching glTF node names in child order.
 
-Both systems also get two things read straight from the prefab with UnityPy (prefab_extras): each MagicaCloth's
-custom skinning bones (`customSkinning`, the body bones its moving particles' base pose follows) and the prefab's
-Unity RotationConstraints (`rotationConstraints`, angles in Unity space). `--extras-only` refreshes just those in
-the JSONs already in --out, without Unity.
+Both systems also get things read straight from the prefab with UnityPy (prefab_extras): each MagicaCloth's
+custom skinning bones (`customSkinning`, the body bones its moving particles' base pose follows), a non-prebuilt cloth's
+normal alignment (`normalAlignment`: mode, and for mode 2 the transform its proxy normals point away from) and the
+prefab's Unity RotationConstraints (`rotationConstraints`, angles in Unity space). `--extras-only` refreshes just those
+in the JSONs already in --out, without Unity.
 
 Usage:
   uv run python -I scripts/export_live_cloth.py [--out public/assets/live/cloth] \
@@ -210,6 +211,16 @@ def _prebuild_rotations(pm: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _prebuild_normals(pm: dict[str, Any]) -> dict[str, Any]:
+    """Per proxy vertex of a prebuilt mesh cloth proxy: its normal in the cloth's space as MagicaCloth baked it
+    (localNormals, after any normal alignment the cloth was built with), in glTF space (x negated) like `pos`. A
+    prebuilt cloth keeps these at run time; only one built in the game aligns them (normalAlignment)."""
+    raw = pm["localNormals"]
+    nv = int(raw["count"])
+    v = struct.unpack(f"<{nv * 3}f", bytes(raw["arrayBytes"])[: nv * 12])
+    return {"nor": [_r(-x if k % 3 == 0 else x) for k, x in enumerate(v)]}
+
+
 def prefab_extras(cid: str, main_file: str, files: list[str] | None = None) -> dict[str, Any]:
     """What the solver needs beyond the cloth components themselves, read from the prefab with UnityPy:
     each MagicaCloth's custom skinning bones (CustomSkinningSettings: the moving particles' base pose follows these
@@ -228,6 +239,7 @@ def prefab_extras(cid: str, main_file: str, files: list[str] | None = None) -> d
         return rel_path.get(go_to_tr.get(pid, 0))
 
     skinning: dict[str, list[str]] = {}
+    align: dict[str, dict[str, Any]] = {}
     constraints: list[dict[str, Any]] = []
     for o in env.objects:
         if o.type.name == "MonoBehaviour":
@@ -241,6 +253,16 @@ def prefab_extras(cid: str, main_file: str, files: list[str] | None = None) -> d
             host = rel_path.get(go_to_tr.get(tt["m_GameObject"]["m_PathID"], 0))
             if not host:
                 continue
+            # NormalAlignmentSettings (1 BoundingBoxCenter, 2 Transform): a cloth MagicaCloth builds at run time
+            # points its proxy normals away from a centre (VirtualMesh.ProxyNormalAdjustment); a prebuilt one has its
+            # normals baked in (`proxy.nor`, read below), whatever the setting says now
+            na = sd.get("normalAlignmentSetting") or {}
+            built = ((tt.get("serializeData2") or {}).get("preBuildData") or {}).get("enabled")
+            if sd.get("clothType") in (0, 1) and not built and na.get("alignmentMode") in (1, 2):
+                align[host] = {"mode": na["alignmentMode"]}
+                if na["alignmentMode"] == 2:
+                    # none set: the cloth's own transform (ClothProcess)
+                    align[host]["transform"] = tr_path(na.get("adjustmentTransform") or {}) or host
             cs = sd.get("customSkinningSetting")
             # BoneSpring (clothType 2) ignores it (VirtualMesh.ConvertProxyMesh)
             if cs and cs.get("enable") and sd.get("clothType") != 2:
@@ -248,7 +270,7 @@ def prefab_extras(cid: str, main_file: str, files: list[str] | None = None) -> d
                 if bones:
                     skinning[host] = bones
             pb = (tt.get("serializeData2") or {}).get("preBuildData") or {}
-            if pb.get("enabled") and sd.get("clothType") == 1 and files:
+            if pb.get("enabled") and sd.get("clothType") in (0, 1) and files:
                 if shared is None:
                     shared = {}
                     for f in files:
@@ -264,7 +286,7 @@ def prefab_extras(cid: str, main_file: str, files: list[str] | None = None) -> d
                                 shared[d.path_id] = {e["buildId"]: e["proxyMesh"] for e in dt["sharePreBuildDataList"]}
                 pm = shared.get(pb["preBuildScriptableObject"]["m_PathID"], {}).get(pb.get("buildId"))
                 if pm:
-                    prebuilt[host] = _prebuild_rotations(pm)
+                    prebuilt[host] = _prebuild_rotations(pm) if sd.get("clothType") == 1 else _prebuild_normals(pm)
         elif o.type.name == "RotationConstraint":
             tt = o.read_typetree()
             host = rel_path.get(go_to_tr.get(tt["m_GameObject"]["m_PathID"], 0))
@@ -282,22 +304,25 @@ def prefab_extras(cid: str, main_file: str, files: list[str] | None = None) -> d
                 "offset": [_r(off["x"]), _r(off["y"]), _r(off["z"])],
                 "axes": [bool(tt["m_AffectRotationX"]), bool(tt["m_AffectRotationY"]), bool(tt["m_AffectRotationZ"])],
             })
-    return {"customSkinning": skinning, "prebuilt": prebuilt, "rotationConstraints": constraints}
+    return {"customSkinning": skinning, "normalAlignment": align, "prebuilt": prebuilt, "rotationConstraints": constraints}
 
 
 def merge_extras(doc: dict[str, Any], extras: dict[str, Any]) -> None:
     for cl in doc.get("cloths", []):
         cl.pop("customSkinning", None)
         bones = extras["customSkinning"].get(cl["path"])
-        if bones and cl["type"] == "bone":
+        if bones:
             cl["customSkinning"] = bones
+        cl.pop("normalAlignment", None)
+        if cl["path"] in extras["normalAlignment"]:
+            cl["normalAlignment"] = extras["normalAlignment"][cl["path"]]
         px = cl.get("proxy")
         if px is not None:
-            for k in ("v2t", "nadj", "uv", "vtri"):
+            for k in ("v2t", "nadj", "uv", "vtri", "nor"):
                 px.pop(k, None)
             pre = extras["prebuilt"].get(cl["path"])
             # the topology probe read the same prebuilt proxy, so the vertex order is the same
-            if pre and len(pre["uv"]) == len(px["attr"]) * 2:
+            if pre and len(pre.get("uv", pre.get("nor", []))) == len(px["attr"]) * (2 if "uv" in pre else 3):
                 px.update(pre)
     doc.pop("rotationConstraints", None)
     if extras["rotationConstraints"]:
@@ -684,6 +709,9 @@ def check_costume(cloth_json: dict[str, Any], costume_dir: Path) -> list[str]:
             for r in cl.get("customSkinning", []):
                 if r not in paths:
                     missing.append(f"skinning:{r}")
+            na = cl.get("normalAlignment", {}).get("transform")
+            if na and na not in paths:
+                missing.append(f"normalAlignment:{na}")
     return missing
 
 

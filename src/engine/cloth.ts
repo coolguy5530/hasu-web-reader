@@ -117,10 +117,15 @@ export interface MagicaClothComponentJson {
   };
   proxy?: MagicaProxyJson;
   /**
-   * CustomSkinningSettings.skinningBones (bone cloth): the body bones the moving particles' base pose follows
-   * instead of their own transforms (BoneClothSim.setupCustomSkinning).
+   * CustomSkinningSettings.skinningBones: the body bones the moving particles' base pose follows instead of their own
+   * transforms (bone cloth) or the mesh's skin (mesh cloth); customSkinningWeights.
    */
   customSkinning?: string[];
+  /**
+   * NormalAlignmentSettings of a cloth MagicaCloth builds at run time (not prebuilt), when not None: its proxy normals
+   * point away from the proxy's box centre (mode 1) or from `transform` (mode 2; a path).
+   */
+  normalAlignment?: { mode: 1 | 2; transform?: string };
 }
 
 /**
@@ -152,6 +157,8 @@ export interface MagicaProxyJson {
   nadj?: number[];
   uv?: number[];
   vtri?: { index: number[]; data: number[] };
+  /** A prebuilt mesh cloth's vertex normals as MagicaCloth baked them (3 each, the cloth's space, like `pos`). */
+  nor?: number[];
 }
 
 export interface MagicaClothJson {
@@ -708,6 +715,7 @@ const TETHER_STIFFNESS_WIDTH = 0.3;
 const TETHER_VELOCITY_ATTENUATION = 0.7;
 const DISTANCE_VELOCITY_ATTENUATION = 0.3;
 const DISTANCE_HORIZONTAL_STIFFNESS = 0.5;
+const MOTION_VELOCITY_ATTENUATION = 0.95;
 /** Mass grows towards the root: 1 + DEPTH_MASS * (1 - depth)^2; fixed particles weigh FIXED_MASS. */
 const DEPTH_MASS = 5;
 const FIXED_MASS = 50;
@@ -743,6 +751,57 @@ function fromToScaled(ax: number, ay: number, az: number, bx: number, by: number
   return out;
 }
 const _qIdentity = new THREE.Quaternion();
+
+/**
+ * MagicaCloth's custom skinning weights (CustomSkinningSettings; VirtualMesh.CreateCustomSkinning with the V2 weights the
+ * game's build has), for bone and mesh cloth alike: each moving particle (`invMass` not 0) follows up to four of the
+ * listed body bones, by rest distance: the four nearest, each distance less 60% of the nearest one's, squared and
+ * inverted, normalized, those under 0.1% dropped. One slot per listed bone, repeats included (CreateCustomSkinning keys
+ * them by list index); -1 marks an empty slot. Null when no particle gets any.
+ */
+function customSkinningWeights(bones: THREE.Object3D[], restWorld: THREE.Vector3[], invMass: Float32Array): { idx: Int32Array; w: Float32Array } | null {
+  const n = restWorld.length;
+  const idx = new Int32Array(n * 4).fill(-1);
+  const w = new Float32Array(n * 4);
+  const bonePos = bones.map((b) => new THREE.Vector3().setFromMatrixPosition(b.matrixWorld));
+  let any = false;
+  for (let i = 0; i < n; i++) {
+    if (invMass[i] === 0) continue;
+    // ExCostSortedList4: ascending, a cost equal to the fourth doesn't get in
+    const cost = [-1, -1, -1, -1], item = [0, 0, 0, 0];
+    for (let k = 0; k < bones.length; k++) {
+      const d = restWorld[i].distanceTo(bonePos[k]);
+      if (cost[3] >= 0 && d > cost[3]) continue;
+      for (let j = 0; j < 4; j++) {
+        if (cost[j] < 0) { cost[j] = d; item[j] = k; break; }
+        if (d < cost[j]) {
+          for (let m = 2; m >= j; m--) { cost[m + 1] = cost[m]; item[m + 1] = item[m]; }
+          cost[j] = d; item[j] = k;
+          break;
+        }
+      }
+    }
+    const cnt = cost.filter((c) => c >= 0).length;
+    if (cnt === 0) continue;
+    const min = cost[0] * 0.6;
+    for (let j = 0; j < cnt; j++) cost[j] = (cost[j] - min) ** 2;
+    if (cost[0] < 1e-8) {
+      idx[i * 4] = item[0]; w[i * 4] = 1;
+    } else {
+      let sum = 0;
+      for (let j = 0; j < cnt; j++) sum += 1 / cost[j];
+      let kept = 0;
+      for (let j = 0; j < cnt; j++) {
+        const wj = 1 / cost[j] / sum;
+        if (wj < 0.001) continue;
+        idx[i * 4 + j] = item[j]; w[i * 4 + j] = wj; kept += wj;
+      }
+      for (let j = 0; j < 4; j++) w[i * 4 + j] /= kept;
+    }
+    any = true;
+  }
+  return any ? { idx, w } : null;
+}
 
 /** Proxy vertex v's particle through `map` (-1: none). */
 function mapProxy(map: Int32Array, v: number): number {
@@ -2028,12 +2087,16 @@ class PbdParticleSystem {
 
   /** Max distance from the animated position, and the backstop sphere behind it along the normal. */
   private solveMotion(scale: number): void {
-    const { cfg, pos, stepBase, invMass } = this;
+    const { cfg, pos, velPos, stepBase, invMass } = this;
     if (!cfg.motion.useMaxDistance && !cfg.motion.useBackstop) return;
     const bR = Math.max(0, cfg.motion.backstopRadius) * scale;
+    // MotionConstraint: the correction is applied by the stiffness (0.013 on Izumi's 3024105101 mantle; under 1 on 682 of
+    // the 1,655 cloths with a max distance or backstop) and 95% of it is kept out of the velocity
+    const stiff = Math.max(0, Math.min(1, cfg.motion.stiffness));
     for (let i = 0; i < this.count; i++) {
       if (invMass[i] === 0 || this.noMotion[i]) continue;
       const o = i * 3;
+      const ox = pos[o], oy = pos[o + 1], oz = pos[o + 2];
       if (cfg.motion.useMaxDistance) {
         const maxD = this.maxDistPerParticle[i] * scale;
         const dx = pos[o] - stepBase[o], dy = pos[o + 1] - stepBase[o + 1], dz = pos[o + 2] - stepBase[o + 2];
@@ -2055,6 +2118,9 @@ class PbdParticleSystem {
           pos[o] = cx + vx * s; pos[o + 1] = cy + vy * s; pos[o + 2] = cz + vz * s;
         }
       }
+      const ax = (pos[o] - ox) * stiff, ay = (pos[o + 1] - oy) * stiff, az = (pos[o + 2] - oz) * stiff;
+      pos[o] = ox + ax; pos[o + 1] = oy + ay; pos[o + 2] = oz + az;
+      velPos[o] += ax * MOTION_VELOCITY_ATTENUATION; velPos[o + 1] += ay * MOTION_VELOCITY_ATTENUATION; velPos[o + 2] += az * MOTION_VELOCITY_ATTENUATION;
     }
   }
 
@@ -2122,6 +2188,8 @@ class BoneClothSim {
     colliders: PbdCollider[],
     /** cfg.customSkinning resolved */
     skinBones: THREE.Object3D[] = [],
+    /** cfg.normalAlignment.transform resolved */
+    alignNode: THREE.Object3D | null = null,
   ) {
     // Collect selection attributes in world space (at rest) to honor fixed/invalid bone flags
     const selPoints: { pos: THREE.Vector3; attr: number }[] = [];
@@ -2321,7 +2389,7 @@ class BoneClothSim {
       }
       if (px!.tri.length >= 3 && px!.uv && px!.nadj && px!.vtri) this.setupTriangleRotations(px!, proxyMap!);
     }
-    this.setupNormals(cfg, restWorld, prebuilt ? null : px && proxyMap ? px.tri : null, proxyMap);
+    this.setupNormals(cfg, restWorld, prebuilt ? null : px && proxyMap ? px.tri : null, proxyMap, prebuilt ? null : alignNode);
     if (skinBones.length > 0) this.setupCustomSkinning(skinBones, restWorld);
   }
   /** glTF-space rotation from each particle's MagicaCloth vertex frame to its bone's (identity without prebuilt data) */
@@ -2415,7 +2483,7 @@ class BoneClothSim {
    * (the sum of each vertex's triangle normals, Proxy_CalcVertexNormalTangentFromTriangleJob; negated, as the scene
    * is Unity's mirrored) and a line's frame is its bone's.
    */
-  private setupNormals(cfg: MagicaClothComponentJson, restWorld: THREE.Vector3[], tri: number[] | null, map: Int32Array | null): void {
+  private setupNormals(cfg: MagicaClothComponentJson, restWorld: THREE.Vector3[], tri: number[] | null, map: Int32Array | null, alignNode: THREE.Object3D | null): void {
     const n = this.entries.length;
     const axis = cfg.normalAxis ?? 1;
     // Unity's axes in the mirrored glTF frame: right is -x
@@ -2438,6 +2506,28 @@ class BoneClothSim {
         if (i >= 0 && sum[v].lengthSq() > 1e-12) triN[i] = sum[v].normalize().multiplyScalar(axis === 4 ? -1 : 1);
       }
     }
+    // Normal alignment on a cloth MagicaCloth builds at run time (VirtualMesh.ProxyNormalAdjustment; mesh cloths alike):
+    // the vertex normals point away from the proxy's box centre (mode 1: its moving vertices and the fixed ones next to
+    // them) or the alignment transform (mode 2). Up to 34° off MagicaCloth's on 3019102201's skirt without it.
+    const align = cfg.normalAlignment;
+    if (align && (align.mode === 1 || alignNode) && (axis === 1 || axis === 4)) {
+      const center = new THREE.Vector3();
+      if (alignNode) center.setFromMatrixPosition(alignNode.matrixWorld);
+      else {
+        const near = new Uint8Array(n);
+        for (const e of this.sys.edges) {
+          if (this.sys.invMass[e.b] !== 0) near[e.a] = 1;
+          if (this.sys.invMass[e.a] !== 0) near[e.b] = 1;
+        }
+        const box = new THREE.Box3();
+        for (let i = 0; i < n; i++) if (this.sys.invMass[i] !== 0 || near[i]) box.expandByPoint(restWorld[i]);
+        box.getCenter(center);
+      }
+      for (let i = 0; i < n; i++) {
+        const r = _vA.subVectors(restWorld[i], center);
+        if (r.lengthSq() > 1e-16) triN[i] = r.normalize().multiplyScalar(axis === 4 ? -1 : 1).clone();
+      }
+    }
     this.normalLocal = new Float32Array(n * 3);
     // a mesh-connected cloth with neither: outward from the host, horizontally
     this.radialNormals = !map && cfg.connectionMode >= 1;
@@ -2456,55 +2546,15 @@ class BoneClothSim {
   private radialNormals = false;
 
   /**
-   * MagicaCloth's custom skinning (CustomSkinningSettings; VirtualMesh.CreateCustomSkinning with the V2 weights the
-   * game's build has): a moving particle's base pose follows up to four of the listed body bones instead of its own
-   * transform, so a skirt's base pose stays on the thighs when she sits or kicks. Weights from the rest distances: the
-   * four nearest bones, each distance less 60% of the nearest one's, squared and inverted, normalized, those under 0.1%
-   * dropped. Fixed particles keep their own transforms.
+   * MagicaCloth's custom skinning (customSkinningWeights): a moving particle's base pose follows up to four of the
+   * listed body bones instead of its own transform, so a skirt's base pose stays on the thighs when she sits or kicks.
+   * Fixed particles keep their own transforms.
    */
   private setupCustomSkinning(bones: THREE.Object3D[], restWorld: THREE.Vector3[]): void {
-    // one weight slot per listed bone, repeats included (CreateCustomSkinning keys them by list index)
     const n = this.entries.length;
-    const idx = new Int32Array(n * 4).fill(-1);
-    const w = new Float32Array(n * 4);
-    const bonePos = bones.map((b) => new THREE.Vector3().setFromMatrixPosition(b.matrixWorld));
-    let any = false;
-    for (let i = 0; i < n; i++) {
-      if (this.sys.invMass[i] === 0) continue;
-      // ExCostSortedList4: ascending, a cost equal to the fourth doesn't get in
-      const cost = [-1, -1, -1, -1], item = [0, 0, 0, 0];
-      for (let k = 0; k < bones.length; k++) {
-        const d = restWorld[i].distanceTo(bonePos[k]);
-        if (cost[3] >= 0 && d > cost[3]) continue;
-        for (let j = 0; j < 4; j++) {
-          if (cost[j] < 0) { cost[j] = d; item[j] = k; break; }
-          if (d < cost[j]) {
-            for (let m = 2; m >= j; m--) { cost[m + 1] = cost[m]; item[m + 1] = item[m]; }
-            cost[j] = d; item[j] = k;
-            break;
-          }
-        }
-      }
-      const cnt = cost.filter((c) => c >= 0).length;
-      if (cnt === 0) continue;
-      const min = cost[0] * 0.6;
-      for (let j = 0; j < cnt; j++) cost[j] = (cost[j] - min) ** 2;
-      if (cost[0] < 1e-8) {
-        idx[i * 4] = item[0]; w[i * 4] = 1;
-      } else {
-        let sum = 0;
-        for (let j = 0; j < cnt; j++) sum += 1 / cost[j];
-        let kept = 0;
-        for (let j = 0; j < cnt; j++) {
-          const wj = 1 / cost[j] / sum;
-          if (wj < 0.001) continue;
-          idx[i * 4 + j] = item[j]; w[i * 4 + j] = wj; kept += wj;
-        }
-        for (let j = 0; j < 4; j++) w[i * 4 + j] /= kept;
-      }
-      any = true;
-    }
-    if (!any) return;
+    const sw = customSkinningWeights(bones, restWorld, this.sys.invMass);
+    if (!sw) return;
+    const { idx, w } = sw;
     // Each particle's rest position and its vertex frame's normal (up) and tangent (forward), what MagicaCloth skins
     const pos = new Float32Array(n * 3), nor = new Float32Array(n * 3), tan = new Float32Array(n * 3);
     for (let i = 0; i < n; i++) {
@@ -2702,10 +2752,12 @@ class BoneClothSim {
 // ---- MeshCloth (clothType: 0, boneless vertex skirts / sleeves / belts) --------------------------
 
 interface ControlSkinBind {
+  /** the control mesh's skeleton bones, or the custom skinning bones when `custom` (then the rest pose is in world space) */
   j0: number; j1: number; j2: number; j3: number;
   w0: number; w1: number; w2: number; w3: number;
   restLocalPos: THREE.Vector3;
   restLocalNormal: THREE.Vector3;
+  custom?: boolean;
 }
 
 interface TargetMeshBinding {
@@ -2729,6 +2781,8 @@ interface TargetMeshBinding {
   wStart: Int32Array;
   wIdx: Int32Array;
   wVal: Float32Array;
+  /** Per entry of wIdx (x y z), for a custom-skinned particle: the vertex's world offset from it in the build pose */
+  wOff: Float32Array | null;
   /** Cached bone skinning matrices per frame (bones.length * 16) */
   boneMats: Float32Array;
 }
@@ -2783,6 +2837,8 @@ class MeshClothSim {
     hostNode: THREE.Object3D,
     meshes: THREE.SkinnedMesh[],
     colliders: PbdCollider[],
+    skinBones: THREE.Object3D[] = [],
+    alignNode: THREE.Object3D | null = null,
   ) {
     this.controlSourceMesh = meshes[0];
     const sel = cfg.selection;
@@ -2949,6 +3005,46 @@ class MeshClothSim {
       }
       proxyNormals = perParticle.map((v) => (v.lengthSq() > 1e-12 ? v.normalize() : null));
     }
+    // A prebuilt cloth's normals are the ones MagicaCloth baked into it (they replace the triangles' as they do there)
+    if (px?.nor && proxyMap && px.nor.length === proxyMap.length * 3) {
+      const perParticle = Array.from({ length: n }, () => new THREE.Vector3());
+      for (let k = 0; k < proxyMap.length; k++) {
+        const i = proxyMap[k];
+        _vA.set(px.nor[k * 3], px.nor[k * 3 + 1], px.nor[k * 3 + 2]);
+        if (i >= 0 && _vA.lengthSq() > 1e-12) perParticle[i].add(_vA.normalize());
+      }
+      proxyNormals = perParticle.map((v, i) => (v.lengthSq() > 1e-12 ? v.normalize() : proxyNormals?.[i] ?? null));
+    }
+    // Normal alignment (VirtualMesh.ProxyNormalAdjustment) on a cloth MagicaCloth builds at run time: each proxy
+    // vertex's normal points away from a centre instead, the proxy's box (mode 1: its moving vertices and the fixed ones
+    // next to them) or the alignment transform where the cloth was built (mode 2, the hips on the skirts)
+    const align = cfg.normalAlignment;
+    if (px && proxyMap && align && (align.mode === 1 || alignNode)) {
+      const nv = proxyMap.length;
+      const p = (k: number) => new THREE.Vector3(px.pos[k * 3], px.pos[k * 3 + 1], px.pos[k * 3 + 2]);
+      const center = new THREE.Vector3();
+      if (align.mode === 2) {
+        center.setFromMatrixPosition(alignNode!.matrixWorld).applyMatrix4(_mA.copy(hostNode.matrixWorld).invert());
+      } else {
+        const moving = (k: number) => ((px.attr[k] ?? 0) & 2) !== 0;
+        const nearMoving = new Uint8Array(nv);
+        for (let k = 0; k * 2 + 1 < px.edges.length; k++) {
+          const a = px.edges[k * 2], b = px.edges[k * 2 + 1];
+          if (moving(b)) nearMoving[a] = 1;
+          if (moving(a)) nearMoving[b] = 1;
+        }
+        const box = new THREE.Box3();
+        for (let k = 0; k < nv; k++) if (px.attr[k] && (moving(k) || nearMoving[k])) box.expandByPoint(p(k));
+        box.getCenter(center);
+      }
+      const perParticle = Array.from({ length: n }, () => new THREE.Vector3());
+      for (let k = 0; k < nv; k++) {
+        const i = proxyMap[k];
+        const r = p(k).sub(center);
+        if (i >= 0 && r.lengthSq() > 1e-16) perParticle[i].add(r.normalize());
+      }
+      proxyNormals = perParticle.map((v, i) => (v.lengthSq() > 1e-12 ? v.normalize() : proxyNormals?.[i] ?? null));
+    }
 
     // Bind each control particle to the nearest rest vertex on controlSourceMesh for exact LBS animation
     const sm = this.controlSourceMesh;
@@ -2990,6 +3086,28 @@ class MeshClothSim {
         restLocalPos: localP,
         restLocalNormal: localN,
       });
+    }
+
+    // Custom skinning (customSkinningWeights; VirtualMesh.ConvertProxyMesh runs it on a mesh cloth's proxy too): a
+    // moving particle's base pose follows the listed body bones, from where they and it stand in the pose it was built in
+    const sw = skinBones.length > 0 ? customSkinningWeights(skinBones, restWorld, this.sys.invMass) : null;
+    if (sw) {
+      const meshToWorldNormal = new THREE.Matrix3().getNormalMatrix(sm.matrixWorld);
+      for (let i = 0; i < n; i++) {
+        if (sw.idx[i * 4] < 0) continue;
+        const k = (j: number) => Math.max(0, sw.idx[i * 4 + j]);
+        const cb = this.controlBinds[i];
+        cb.j0 = k(0); cb.j1 = k(1); cb.j2 = k(2); cb.j3 = k(3);
+        cb.w0 = sw.w[i * 4]; cb.w1 = sw.w[i * 4 + 1]; cb.w2 = sw.w[i * 4 + 2]; cb.w3 = sw.w[i * 4 + 3];
+        cb.restLocalPos = restWorld[i].clone();
+        cb.restLocalNormal.applyMatrix3(meshToWorldNormal).normalize();
+        cb.custom = true;
+      }
+      this.customBones = skinBones;
+      this.customRestInv = skinBones.map((b) => b.matrixWorld.clone().invert());
+      this.customMats = new Float32Array(skinBones.length * 16);
+      this.customTurn = new Float32Array(n * 9);
+      for (let i = 0; i < n; i++) this.customTurn.set([1, 0, 0, 0, 1, 0, 0, 0, 1], i * 9);
     }
 
     this.adj = adj;
@@ -3076,6 +3194,20 @@ class MeshClothSim {
           skinW[k * 4 + c] = skinWt.getComponent(v, c);
         }
       });
+      // A custom-skinned particle's base pose isn't where the mesh's own skin puts its vertices (a seated skirt's lies on
+      // the thighs): it carries them by their offset in the build pose, turned with it, as MagicaCloth's render mapping
+      // carries a vertex by its offset from the proxy vertex
+      let wOff: Float32Array | null = null;
+      if (this.customBones.length > 0) {
+        wOff = new Float32Array(wIdxList.length * 3);
+        activeList.forEach((v, k) => {
+          _vA.set(restArr[v * 3], restArr[v * 3 + 1], restArr[v * 3 + 2]).applyMatrix4(mesh.matrixWorld);
+          for (let c = wStartList[k]; c < wStartList[k + 1]; c++) {
+            const p = wIdxList[c];
+            if (this.controlBinds[p].custom) _vB.subVectors(_vA, restWorld[p]).toArray(wOff!, c * 3);
+          }
+        });
+      }
 
       this.targets.push({
         mesh,
@@ -3090,6 +3222,7 @@ class MeshClothSim {
         wStart: new Int32Array(wStartList),
         wIdx: new Int32Array(wIdxList),
         wVal: new Float32Array(wValList),
+        wOff,
         boneMats: new Float32Array(mesh.skeleton.bones.length * 16),
       });
     }
@@ -3108,15 +3241,26 @@ class MeshClothSim {
     }
   }
 
+  /** custom skinning (constructor): the bones, their inverse world matrices in the build pose, their turns since */
+  private customBones: THREE.Object3D[] = [];
+  private customRestInv: THREE.Matrix4[] = [];
+  private customMats = new Float32Array(0);
+  private customTurn = new Float32Array(0);
+
   captureAnim(): void {
     const t0 = this.targets[0];
     if (!t0) return;
     this.updateBoneMatrices(t0);
-    const bm = t0.boneMats;
+    const meshMats = t0.boneMats;
+    for (let k = 0; k < this.customBones.length; k++) {
+      _mA.multiplyMatrices(this.customBones[k].matrixWorld, this.customRestInv[k]);
+      this.customMats.set(_mA.elements, k * 16);
+    }
     const { animPos, animNormal } = this.sys;
 
     for (let i = 0; i < this.controlBinds.length; i++) {
       const cb = this.controlBinds[i];
+      const bm = cb.custom ? this.customMats : meshMats;
       const o0 = cb.j0 * 16, o1 = cb.j1 * 16, o2 = cb.j2 * 16, o3 = cb.j3 * 16;
       const w0 = cb.w0, w1 = cb.w1, w2 = cb.w2, w3 = cb.w3;
       const m00 = bm[o0] * w0 + bm[o1] * w1 + bm[o2] * w2 + bm[o3] * w3;
@@ -3156,6 +3300,8 @@ class MeshClothSim {
           _mA.set(ax, bx, cx, 0, ay, by, cy, 0, az, bz, cz, 0, 0, 0, 0, 1);
           _qA.setFromRotationMatrix(_mA);
           this.sys.animRot[q4] = _qA.x; this.sys.animRot[q4 + 1] = _qA.y; this.sys.animRot[q4 + 2] = _qA.z; this.sys.animRot[q4 + 3] = _qA.w;
+          // a custom-skinned particle's turn since the build pose, row-major, for applyToMeshes
+          if (cb.custom) this.customTurn.set([ax, bx, cx, ay, by, cy, az, bz, cz], i * 9);
         }
       }
 
@@ -3261,6 +3407,7 @@ class MeshClothSim {
       const dst = t.posAttr.array as Float32Array;
       const rest = t.restPos;
       const { activeVerts, wStart, wIdx, wVal, skinBone, skinW } = t;
+      const wOff = t.wOff, ct = this.customTurn;
 
       for (let k = 0; k < activeVerts.length; k++) {
         const v = activeVerts[k];
@@ -3281,7 +3428,8 @@ class MeshClothSim {
         const m23 = bm[o0 + 14] * w0 + bm[o1 + 14] * w1 + bm[o2 + 14] * w2 + bm[o3 + 14] * w3;
 
         // The vertex as plain skinning places it, then carried by its particles: each one's
-        // displacement plus its neighbourhood's rotation of the vertex's offset from it.
+        // displacement plus its neighbourhood's rotation of the vertex's offset from it (a custom-skinned
+        // particle's: the build pose's offset, turned with it).
         const rx = rest[v3], ry = rest[v3 + 1], rz = rest[v3 + 2];
         const vx = m00 * rx + m01 * ry + m02 * rz + m03;
         const vy = m10 * rx + m11 * ry + m12 * rz + m13;
@@ -3290,7 +3438,13 @@ class MeshClothSim {
         for (let c = wStart[k]; c < wStart[k + 1]; c++) {
           const p = wIdx[c], wt = wVal[c];
           const p3 = p * 3, r9 = p * 9;
-          const ux = vx - animPos[p3], uy = vy - animPos[p3 + 1], uz = vz - animPos[p3 + 2];
+          let ux = vx - animPos[p3], uy = vy - animPos[p3 + 1], uz = vz - animPos[p3 + 2];
+          if (wOff && this.controlBinds[p].custom) {
+            const ox = wOff[c * 3], oy = wOff[c * 3 + 1], oz = wOff[c * 3 + 2];
+            ux = ct[r9] * ox + ct[r9 + 1] * oy + ct[r9 + 2] * oz;
+            uy = ct[r9 + 3] * ox + ct[r9 + 4] * oy + ct[r9 + 5] * oz;
+            uz = ct[r9 + 6] * ox + ct[r9 + 7] * oy + ct[r9 + 8] * oz;
+          }
           tx += wt * (pos[p3] + rm[r9] * ux + rm[r9 + 1] * uy + rm[r9 + 2] * uz);
           ty += wt * (pos[p3 + 1] + rm[r9 + 3] * ux + rm[r9 + 4] * uy + rm[r9 + 5] * uz);
           tz += wt * (pos[p3 + 2] + rm[r9 + 6] * ux + rm[r9 + 7] * uy + rm[r9 + 8] * uz);
@@ -3525,7 +3679,8 @@ export function createCostumeCloth(
       const roots = (cl.roots ?? []).map((r) => resolve(r));
       if (!roots.some((o) => o !== null)) continue;
       const skinBones = (cl.customSkinning ?? []).map((r) => resolve(r)).filter((o): o is THREE.Object3D => o !== null);
-      boneSims.push(new BoneClothSim(cl, hostNode, roots, clColliders, skinBones));
+      const alignNode = cl.normalAlignment?.transform ? resolve(cl.normalAlignment.transform) : null;
+      boneSims.push(new BoneClothSim(cl, hostNode, roots, clColliders, skinBones, alignNode));
     } else if (cl.type === "mesh" && (cl.proxy ? cl.proxy.attr.filter(Boolean).length >= 3 : (cl.selection?.positions.length ?? 0) >= 3)) {
       const meshes: THREE.SkinnedMesh[] = [];
       for (const rp of cl.renderers ?? []) {
@@ -3533,7 +3688,9 @@ export function createCostumeCloth(
         if (node) meshes.push(...collectSkinnedMeshes(node));
       }
       if (meshes.length === 0) continue;
-      meshSims.push(new MeshClothSim(cl, hostNode, meshes, clColliders));
+      const skinBones = (cl.customSkinning ?? []).map((r) => resolve(r)).filter((o): o is THREE.Object3D => o !== null);
+      const alignNode = cl.normalAlignment?.transform ? resolve(cl.normalAlignment.transform) : null;
+      meshSims.push(new MeshClothSim(cl, hostNode, meshes, clColliders, skinBones, alignNode));
     }
   }
 
