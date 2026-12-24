@@ -79,6 +79,9 @@ def main():
     wanted += [(m, m) for m in dict.fromkeys(MOTIONS + [n["idle"] for n in npcs["npcs"]])]
     # The field stage borrows the skinned panels and both sub-clips from one FBX. No second venue scene.
     wanted += [(asset, asset) for asset in ("__curtain_anm.fbx", "ppadv089_flower")]
+    # The amphitheater is part of Stage 38. Only its decorations come from other bundles.
+    wanted += [(asset, asset) for asset in ("__sc_bg033_sakura.fbx", "__sc_bg033_sakura.mat",
+                                           "__speaker_set.fbx", "__moivngspot2501_001.fbx")]
     groups = []
     for name, container in wanted:
         main_file = by_container.get(container)

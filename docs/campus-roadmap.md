@@ -24,6 +24,19 @@ hasu-web-reader's `docs/data-not-from-the-dump.md`, or a bucket write).
 | M13 | Scenes in place with the story's own cameras: roaming blends into the scene's shot, no jump to the reader | idea | #15 |
 | M12 | A Unity version, after browser v1 (the browser stays the shared-link version) | in progress (this repo): faces (#1), talking, minimap, members near you, character menu (2026-12-23); walk and run on the story's own loops (no seam, run 2.87 m/s; 2026-12-23) | #14 |
 | M14 | Bloom Garden Party on the sports field, with three sets to cycle through | Unity walk (2026-12-23) | #19 |
+| M15 | Hikari no Naka de Hana Saite at the outdoor amphitheater | Unity walk (2026-12-24) | #28 |
+
+## M15 — Hikari no Naka de Hana Saite at the amphitheater (#28)
+
+The character viewer’s `bg=067` selects `story_bg_image_067`, a 1940 × 1100 picture. Stage 38 has a matching
+3D space. Its `02_yagaistage` mesh includes the 9 m round deck at (80.085, −9.885, 123.545) in Unity, two steps,
+the curved wall and the audience terraces. The walk already has their collision geometry.
+
+The [opening of the song](https://www.youtube.com/watch?v=U9hVPtge3_A) inspired the
+[approved arrangement](data-not-from-the-dump.md). `HikariStage` borrows the two broad sprays and material from
+Stage 33, the speaker pair from `__speaker_set.fbx` and floor lights from `__moivngspot2501_001.fbx`. The warm
+wash on the deck and wall is applied to this renderer’s own copy of the lightmap. The set stays in place as
+you walk. There is no performance, audience or second scene in the field of flowers.
 
 ## M14 — Bloom Garden Party on the sports field (#19)
 

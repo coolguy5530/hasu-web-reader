@@ -43,6 +43,7 @@ namespace HasuCampus
         public FollowCamera Follow { get; private set; }
         public CampusHud Hud { get; private set; }
         public FieldStage Stage { get; private set; }
+        public HikariStage Hikari { get; private set; }
         FieldStage.Set savedSet;
         public System.Func<KeyCode, bool> KeyDown = Input.GetKeyDown;
         bool AtStage => Stage != null && !Stage.Moving && Near == null && Stage.InReach(Player.transform.position);
@@ -222,6 +223,7 @@ namespace HasuCampus
                 if (campusCollider == null) { Fail(report); yield break; }
                 WatchSky(scene);
                 yield return FieldStage.Load(savedSet, s => Stage = s);
+                yield return HikariStage.Load(s => Hikari = s);
             }
             else if ((roomCollider = Keep(CampusColliders.Load(id, true, out report))) == null) { Fail(report); yield break; }
             if (report != null) Debug.Log("[campus] " + report);
@@ -233,6 +235,7 @@ namespace HasuCampus
         IEnumerator UnloadPlace()
         {
             bool releaseStage = Stage != null;
+            bool releaseHikari = Hikari != null;
             if (releaseStage) savedSet = Stage.Current;
             var op = SceneManager.UnloadSceneAsync(PlaceScene);
             while (op != null && !op.isDone) yield return null;
@@ -240,6 +243,11 @@ namespace HasuCampus
             {
                 Stage = null;
                 FieldStage.Release();
+            }
+            if (releaseHikari)
+            {
+                Hikari = null;
+                HikariStage.Release();
             }
             BundleStore.Release($"3d_stage_{Place}");
             if (Place == Campus) campusCollider.SetActive(false);
