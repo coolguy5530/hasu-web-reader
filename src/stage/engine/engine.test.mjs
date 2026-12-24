@@ -8,7 +8,7 @@ import { ScoreGauge } from "./gauges.ts";
 import { Hearts } from "./hearts.ts";
 
 const json = (p) => JSON.parse(readFileSync(new URL(p, import.meta.url)));
-const set = json("../../../public/data/idol-stage/heart-ni-q.json");
+const set = json("./fixtures/recorded-set.json");
 const recorded = json("./fixtures/recorded-play.json");
 
 /** a repeatable stand-in for UnityEngine.Random.Range (mulberry32) */

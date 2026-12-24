@@ -1,6 +1,6 @@
 /** What scripts/build_stage_data.py writes: masterdata rows under the game's own names, and the song's chart */
 
-/** an effect's details: the game's detail name -> [target mood, value, the detail row's id] */
+/** an effect's details: the game's detail name -> [target mood, value, the last digit of the detail row's id, which is the effect's and that] */
 export type Details = Record<string, [number, number, number?]>;
 export interface EffectData {
   /** GameDefine.eActionType */
@@ -71,7 +71,7 @@ export interface StageSet {
     timeline: number;
   };
   stage: {
-    id: number; name: string; place: string; bg: number; mental: number; voltage: number; stageSkills: string;
+    id: number; name: string; place: string; bg: number; mental: number; voltage: number;
     collectCooldown: number; scores: number[];
   };
   sections: { text: string; icon: number; effects: { a: number; d: Record<string, [number, number]> }[] }[];

@@ -1,8 +1,19 @@
 #!/usr/bin/env python3
-"""School Idol Stage's data for the browser engine (docs/school-idol-stage.md): one JSON per playable set (a song, a stage
-and a deck), with every skill, effect, section and chart row that set can reach.
+"""School Idol Stage's data for the browser engine (docs/school-idol-stage.md).
 
-  uv run --group data scripts/build_stage_data.py            # writes public/data/idol-stage/<set>.json
+  uv run --group data scripts/build_stage_data.py            # everything below
+  uv run --group data scripts/build_stage_data.py --set      # only the recorded play's, for the engine's tests
+
+Under public/data/idol-stage/:
+  cards.json           every card at its last training stage and highest level, with every skill, effect, ドレスカード,
+                       mission and extra special appeal they can reach; who stands where; which cards go in whose side slots
+  songs.json           every song's numbers, its singers and the length of its timeline
+  chart/<song>.json    its beats, mood and sections
+  stages/<mode>.json   the solo modes: standard, learning, dream, daily, grade, challenge
+  sections.json        what those stages name: the 119 different section skills (by place in the list), the live stages with
+                       their own skills, and the skills grades add
+  rental.json          the ten decks the game lends
+and src/stage/engine/fixtures/recorded-set.json: the captured play's song, stage and level 1 deck in one piece.
 
 Everything is masterdata (5.1.0, read by record class field like scripts/card_details.py) or the game's own chart
 (musicscore_<id>.csv, decoded from llll-assets-raw.7z; docs/game-data.md, "Decoding raw assets"). Effects keep the game's
@@ -14,6 +25,7 @@ from __future__ import annotations
 import csv
 import json
 import re
+import sys
 from collections import defaultdict
 from functools import cache
 
@@ -24,12 +36,13 @@ from card_details import ROOT, table
 
 CHARTS = DATA / ".inspect-tmp" / "idol-stage" / "raw192"
 OUT = ROOT / "public" / "data" / "idol-stage"
+FIXTURE = ROOT / "src" / "stage" / "engine" / "fixtures" / "recorded-set.json"
+# スペシャルアピール and スキル go to 14 with every limit break; a 特性 has one level
+TOP = 14
 
 # the captured play (data-inspect/mega-metadata/captures): 105th WINTER 1-01, a starter deck at level 1, no side styles
 CAPTURE_DECK = {1: 10523010, 2: 10513010, 4: 10413030, 5: 10423030, 6: 10433030, 7: 10313050, 8: 10323050, 9: 10333050}
-SETS = {
-    "heart-ni-q": {"music": 405113, "stage": ("StandardQuestStages", 105040101), "deck": CAPTURE_DECK},
-}
+CAPTURE = {"music": 405113, "stage": ("StandardQuestStages", 105040101), "deck": CAPTURE_DECK}
 
 
 @cache
@@ -64,30 +77,51 @@ class Closure:
     def __init__(self) -> None:
         self.effects: dict[str, dict] = {}
         self.skills: dict[str, dict] = {}
+        self.missions: dict[str, list[dict]] = {}
+        self.appeals: dict[str, list[dict]] = {}
+        self.seen: set = set()
 
-    def effect(self, eid: int, level: int) -> None:
-        if str(eid) in self.effects:
+    def effect(self, eid: int, level: int, own: tuple[int, int] = (0, 0)) -> None:
+        """`own` is what a 特性 needs of its card: its スペシャルアピール's and スキル's levels, (0, 0) for the others."""
+        if (eid, level, own) in self.seen:
             return
+        self.seen.add((eid, level, own))
         r = rows("CardSkillEffects")[str(eid)]
         d, p = {}, {}
         for x in details("CardSkillEffectDetails")[eid]:
-            d[x["SkillEffectDetailType"]] = [int(x["TargetMood"]), int(x["EffectValue"]), int(x["Id"])]
+            d[x["SkillEffectDetailType"]] = [int(x["TargetMood"]), int(x["EffectValue"]), int(x["Id"]) % 10]
             # a detail whose value names a params row (…_PARAMS_ID, TOKEN_CARD_SERIES_ID) has its list there
             q = rows("CardSkillEffectDetailParams").get(x["EffectValue"])
             if q:
                 p[x["SkillEffectDetailType"]] = [int(v) for v in list(q.values())[-1].split(",")]
         self.effects[str(eid)] = {"a": int(r["ActionType"]), "d": d, **({"p": p} if p else {})}
+        # a 特性 that adds a ドレスカード can have it follow another skill's level (CardSkillEffect.CreateCardSkillEffect 0x42EBEF4)
+        ref = d.get("TOKEN_CARD_ABILITY_LEVEL_REFERENCE", [0, 0])[1]
+        token = (own[ref - 1] if ref in (1, 2) else 0) or level
         for k, (_, value, _id) in d.items():
-            if re.search(r"EFFECT_ID\d?$", k) and str(value) in rows("CardSkillEffects"):
-                self.effect(value, level)
-            if re.search(r"CARD_SKILL_SERIES_ID$", k) and value:
-                self.skill(value, level)
+            if (re.search(r"EFFECT_ID\d?$", k) or k == "EFFECT_INDUCE_ACTION") and str(value) in rows("CardSkillEffects"):
+                self.effect(value, level, own)
+            if k == "TOKEN_CARD_SKILL_CARD_SKILL_SERIES_ID" and value:
+                self.skill(value, token)
+            if k == "TOKEN_CARD_ABILITY_CARD_SKILL_SERIES_ID" and value:
+                self.skill(value, 1, (0, token))
+            if k.startswith("MODE_SKILL_CHANGE_CARD_SKILL_SERIES_ID"):
+                self.skill(value, level, own)
+            if k == "INGAME_MISSION_SKILL_GROUP_ID":
+                self.missions[str(value)] = [mission(m) for m in table("IngameMissionSkillDetails") if m["GroupId"] == str(value)]
+            if k == "SPECIAL_APPEAL_TOKEN_SET_ID":
+                self.appeals[str(value)] = [
+                    {"id": int(t["Id"]), "card": int(t["SpecialAppealTokenResourceId"]), "chara": int(t["TargetParameter"]),
+                     "skill": int(t["SkillSeriesId"]), "mood": int(t["Mood"]), "style": int(t["Style"])}
+                    for t in table("SpecialappealTokenCardSets") if t["SpecialAppealTokenSetId"] == str(value)]
+                for t in self.appeals[str(value)]:
+                    self.skill(t["skill"], (own[0] if d.get("SPECIAL_APPEAL_TOKEN_LEVEL_TYPE", [0, 0])[1] == 1 else level) or level)
         for k, v in p.items():
-            if k.endswith("INDUCE_EFFECT_PARAMS_ID"):
+            if k.endswith("INDUCE_EFFECT_PARAMS_ID") or k in ("INDUCE_SKILL_EFFECT_PARAMS_ID", "COMBO_INDUCE_EFFECT_PARAMS"):
                 for e in v:
-                    self.effect(e, level)
+                    self.effect(e, level, own)
 
-    def skill(self, series: int, level: int) -> str | None:
+    def skill(self, series: int, level: int, own: tuple[int, int] = (0, 0)) -> str | None:
         """The series' row at a level, or its top one when it has fewer; its key in `skills`."""
         rs = sorted(grouped("CardSkills", "CardSkillSeriesId").get(str(series), []), key=lambda r: int(r["SkillLevel"]))
         if not rs:
@@ -101,18 +135,26 @@ class Closure:
                                 "main": int(s["SkillMainEffect"]), "ex": int(s["IsExSpecialAppeal"]) or None,
                                 "text": r["Description"], "effects": es}
             for e in es:
-                self.effect(e, level)
+                self.effect(e, level, own)
         return key
+
+
+def mission(r: dict) -> dict:
+    n = lambda k: int(r[k])
+    return {"rare": n("RareFlag") != 0, "type": n("MissionType"), "param1": n("Param1"), "param2": n("Param2"), "addParam": n("AddParam"),
+            "baseScore": n("BaseScore"), "addScore": n("AddScore"), "weight": n("Probability"), "text": r["MissionText"]}
 
 
 def card(cid: int, c: Closure, stats: str, level: int) -> dict:
     r = rows("CardDatas")[str(cid)]
     n = lambda k: int(r[f"{stats}{k}"])
     sk = {"sa": r["SpecialAppealSeriesId"], "skill": r["SkillSeriesId"], "ability": r["AttributeId"]}
-    skills = {k: c.skill(int(v), level) for k, v in sk.items() if int(v or 0)}
+    # an initial card's are all at 1, and so is every 特性
+    skills = {k: c.skill(int(v), 1 if k == "ability" else level, (level, level) if k == "ability" else (0, 0))
+              for k, v in sk.items() if int(v or 0)}
     return {"id": cid, "series": int(r["CardSeriesId"]), "name": r["Name"], "chara": int(r["CharactersId"]),
             "rarity": int(r["Rarity"]), "mood": int(r["Mood"]), "style": int(r["Style"]), "bp": int(r["BeatPoint"]),
-            "smile": n("Smile"), "pure": n("Pure"), "cool": n("Cool"), "mental": n("Mental"),
+            "smile": n("Smile"), "pure": n("Pure"), "cool": n("Cool"), "mental": n("Mental"), "levels": [level, level],
             **skills}
 
 
@@ -122,69 +164,230 @@ def chart(music: int) -> list[list[int]]:
                 for r in csv.DictReader(f)]
 
 
-def timeline_seconds(music: int) -> float:
+@cache
+def timelines() -> dict[str, str]:
+    """Each song's timeline and the bundle it's in: __live_<song or sound id>_timeline.playable (Blessing's is …_livetimeline)"""
+    out = {}
+    with open(DATA / ".inspect-tmp" / "ios_index.jsonl") as f:
+        for l in f:
+            for m in re.finditer(r'"__live_(\d+)_(?:live)?timeline\.playable"', l):
+                out[m[1]] = json.loads(l)["file"]
+    return out
+
+
+def timeline_seconds(m: dict) -> float:
     """How long the song's timeline runs, the end of its last clip (its duration mode is BasedOnClips): the live ends there
     when it's before the chart's end (QuestLiveTimelineController.IsFinish, 0x43748B8)."""
-    name = f"__live_{music}_timeline.playable"
-    with open(DATA / ".inspect-tmp" / "ios_index.jsonl") as f:
-        file = next(json.loads(l)["file"] for l in f if f'"{name}"' in l)
+    file = timelines().get(m["Id"]) or timelines().get(m["SoundId"])
+    if not file:
+        raise SystemExit(f"{m['Id']} {m['Title']}: no timeline")
     b = next(p for p in (DATA / "data-inspect/ios-full/ios" / file, DATA / "data-inspect/ios-full" / file) if p.exists()).read_bytes()
     end = 0.0
     for o in UnityPy.load(b[2:] if b[:2] == b"\xab\x00" else b).objects:
         if o.type.name == "MonoBehaviour":
             t = o.read_typetree()
             if t.get("m_DurationMode"):
-                raise SystemExit(f"{name}: a fixed duration, not handled")
+                raise SystemExit(f"{m['Id']}: a fixed duration, not handled")
             end = max([end, *(c["m_Start"] + c["m_Duration"] for c in t.get("m_Clips") or [])])
     if not end:
-        raise SystemExit(f"{name}: no clips")
+        raise SystemExit(f"{m['Id']}: no clips")
     return end
 
 
-def build(name: str, spec: dict) -> dict:
-    m = rows("Musics")[str(spec["music"])]
-    kind, sid = spec["stage"]
-    q = rows(kind)[str(sid)]
-    st = rows("LiveStages")[q["LiveStagesId"]]
-    c = Closure()
-    slots = {int(r["OrderId"]): int(r["CharactersId"]) for r in table("DeckMemberPositions")
-             if r["GenerationsId"] == m["GenerationsId"]}
-    deck = [{"slot": s, "chara": ch, "main": card(spec["deck"][s], c, "Initial", 1) if s in spec["deck"] else None, "sides": []}
-            for s, ch in sorted(slots.items())]
-    sections = []
-    for r in sorted((r for r in table("QuestSections") if r["QuestStagesId"] == str(sid)), key=lambda r: int(r["SectionNo"])):
-        k = rows("SectionSkills")[r["SectionSkillsId"]]
-        sections.append({"text": k["Description"], "icon": int(k["SkillIcon"]), "effects": [
-            {"a": int(rows("SectionSkillEffects")[str(e)]["ActionType"]),
-             "d": {x["SkillEffectDetailType"]: [int(x["TargetMood"]), int(x["EffectValue"])]
-                   for x in details("SectionSkillEffectDetails")[e]}} for e in ids(k["SectionSkillsEffectId"])]})
+def song(m: dict) -> dict:
+    return {"id": int(m["Id"]), "title": m["Title"], "term": int(m["GenerationsId"]), "center": int(m["CenterCharacterId"]),
+            "singers": ids(m["SingerCharacterId"]), "type": int(m["MusicType"]), "beatPoint": int(m["BeatPointCoefficient"]),
+            "apIncrement": int(m["ApIncrement"]), "songTime": int(m["SongTime"]), "playTime": int(m["PlayTime"]),
+            "fever": int(m["FeverSectionNo"]), "maxAp": int(m["MaxAp"]), "sound": int(m["SoundId"]), "timeline": timeline_seconds(m)}
+
+
+@cache
+def section(skill: str) -> dict:
+    k = rows("SectionSkills")[skill]
+    return {"text": k["Description"], "icon": int(k["SkillIcon"]), "effects": [
+        {"a": int(rows("SectionSkillEffects")[str(e)]["ActionType"]),
+         "d": {x["SkillEffectDetailType"]: [int(x["TargetMood"]), int(x["EffectValue"])]
+               for x in details("SectionSkillEffectDetails")[e]}} for e in ids(k["SectionSkillsEffectId"])]}
+
+
+@cache
+def section_rows() -> dict[str, list[dict]]:
+    out = defaultdict(list)
+    for r in table("QuestSections"):
+        out[r["QuestStagesId"]].append(r)
+    for v in out.values():
+        v.sort(key=lambda r: int(r["SectionNo"]))
+    return out
+
+
+def live_stage(sid: str) -> dict:
+    st = rows("LiveStages")[sid]
+    return {"place": st["Name"], "bg": int(st["BackGroundId"]), "mental": int(st["BaseUseMental"]), "voltage": int(st["BaseGainVoltage"]),
+            "stageSkills": st["StageSkillSetIds"], "collectCooldown": int(st["IsHeartCollectCTAvailable"])}
+
+
+def shared() -> dict:
+    """The tables every live reads."""
     num = lambda t, *ks: [[int(r[k]) for k in ks] for r in table(t)]
-    # who stands where: the center at position 0, then the singers in the song's order (QuestLiveSceneModel.
-    # SingerCharacterPositionId, 0x4351B2C); the model is their main card's (SpineId 0: none)
-    main = {d["chara"]: d["main"] for d in deck if d["main"]}
-    spine = lambda ch: int(rows("CardDatas")[str(main[ch]["id"])]["SpineId"]) if ch in main else 0
-    cast = [int(m["CenterCharacterId"]), *ids(m["SingerCharacterId"])]
     return {
-        "dancers": [f"{ch:04d}_{spine(ch):03d}" if spine(ch) else None for ch in cast],
-        "music": {"id": int(m["Id"]), "title": m["Title"], "term": int(m["GenerationsId"]), "center": int(m["CenterCharacterId"]),
-                  "singers": ids(m["SingerCharacterId"]), "type": int(m["MusicType"]), "beatPoint": int(m["BeatPointCoefficient"]),
-                  "apIncrement": int(m["ApIncrement"]), "songTime": int(m["SongTime"]), "playTime": int(m["PlayTime"]),
-                  "fever": int(m["FeverSectionNo"]), "maxAp": int(m["MaxAp"]), "sound": int(m["SoundId"]),
-                  "timeline": timeline_seconds(spec["music"])},
-        "stage": {"id": sid, "name": q["Name"], "place": st["Name"], "bg": int(st["BackGroundId"]), "mental": int(st["BaseUseMental"]),
-                  "voltage": int(st["BaseGainVoltage"]), "stageSkills": st["StageSkillSetIds"],
-                  "collectCooldown": int(st["IsHeartCollectCTAvailable"]), "scores": [int(q[f"Score{i}"]) for i in (1, 2, 3)]},
-        "sections": sections, "chart": chart(spec["music"]), "deck": deck, "skills": c.skills, "effects": c.effects,
         "voltageLevels": num("StageVoltageLevelThresholds", "VoltageLevel", "RequiredVoltagePoint"),
         "voltageRanks": num("StageVoltageLevelSettings", "VoltageLevel", "MinHeartRank", "MaxHeartRank", "ScoreMultiplier"),
         "scoreCaps": num("StageScoreMultiplierSettings", "MinTargetNum", "MaxTargetNum", "BaseMultiplier", "AdditionalMultiplier"),
     }
 
 
+def places(term: str) -> list[list[int]]:
+    """a generation's nine places in a deck: [order, member]"""
+    return sorted([int(r["OrderId"]), int(r["CharactersId"])] for r in table("DeckMemberPositions") if r["GenerationsId"] == term)
+
+
+def build(spec: dict) -> dict:
+    """One song, stage and deck in one piece."""
+    m = rows("Musics")[str(spec["music"])]
+    kind, sid = spec["stage"]
+    q = rows(kind)[str(sid)]
+    c = Closure()
+    deck = [{"slot": s, "chara": ch, "main": card(spec["deck"][s], c, "Initial", 1) if s in spec["deck"] else None, "sides": []}
+            for s, ch in places(m["GenerationsId"])]
+    return {
+        "music": song(m), "stage": {"id": sid, "name": q["Name"], **live_stage(q["LiveStagesId"]), "scores": [int(q[f"Score{i}"]) for i in (1, 2, 3)]},
+        "sections": [section(r["SectionSkillsId"]) for r in section_rows()[str(sid)]],
+        "chart": chart(spec["music"]), "deck": deck, "skills": c.skills, "effects": c.effects, **shared(),
+    }
+
+
+def all_cards() -> dict:
+    last: dict[str, dict] = {}
+    for r in table("CardDatas"):
+        if int(r["EvolveTimes"]) >= int(last.get(r["CardSeriesId"], r)["EvolveTimes"]):
+            last[r["CardSeriesId"]] = r
+    c = Closure()
+    out = []
+    for r in sorted(last.values(), key=lambda r: int(r["Id"])):
+        s = rows("CardSeries")[r["CardSeriesId"]]
+        d = card(int(r["Id"]), c, "Max", TOP)
+        # CardSeriesMaster.eStyleSettingType: 2 only goes in side slots, 3 in either; both also with the members its rows name
+        if s["StyleSettingType"] != "1":
+            d["fits"] = int(s["StyleSettingType"])
+        d["limited"] = int(s["LimitedType"])
+        d["spine"] = int(r["SpineId"])
+        out.append(d)
+    side = defaultdict(dict)
+    for r in table("SideStyleSettings"):
+        side[r["CardSeriesId"]][r["GenerationsId"]] = ids(r["SideStyleSetCharacterIds"])
+    units = defaultdict(list)
+    for r in table("UnitCharacters"):
+        units[r["UnitsId"] if "UnitsId" in r else r["UnitId"]].append(int(r["CharactersId"]))
+    # extra special appeals come in the members' order for the song's generation (AddSpecialAppealTokenSkill 0x43835E4)
+    return {"cards": out, "side": side, "units": units, "missions": c.missions, "appealTokens": c.appeals,
+            "places": {g["GenerationsId"]: places(g["GenerationsId"]) for g in table("DeckMemberPositions")},
+            "skills": c.skills, "effects": c.effects, **shared()}
+
+
+def stage_skills(text: str) -> list[dict]:
+    """A live stage's own skills, one condition and one effect each"""
+    out = []
+    for sid in ids(text):
+        r = rows("StageSkillSets")[str(sid)]
+        when, effect = r["StageSkillConditionId"], r["StageSkillEffectId"]
+        out.append({
+            "when": {"a": int(rows("StageSkillConditions")[when]["ConditionType"]),
+                     "d": {x["SkillConditionDetailType"]: int(x["ConditionValue"]) for x in grouped("StageSkillConditionDetails", "StageSkillConditionId").get(when, [])}},
+            "effect": {"a": int(rows("StageSkillEffects")[effect]["ActionType"]),
+                       "d": {x["SkillEffectDetailType"]: int(x["EffectValue"]) for x in grouped("StageSkillEffectDetails", "StageSkillEffectId").get(effect, [])}}})
+    return out
+
+
+def grade_skill(sid: str) -> dict:
+    r = rows("GradeAddSkills")[sid]
+    es = ids(r[next(k for k in r if k.startswith("GradeAddSkillEffect"))])
+    return {"name": r["Name"], "text": r["Description"], "effects": [
+        {"a": int(rows("GradeAddSkillEffects")[str(e)]["ActionType"]),
+         "d": {x["SkillEffectDetailType"]: [int(x["TargetMood"]), int(x["EffectValue"])] for x in details("GradeAddSkillEffectDetails")[e]}}
+        for e in sorted(es, key=lambda e: int(rows("GradeAddSkillEffects")[str(e)]["OrderId"]))]}
+
+
+# each mode: its stages, the table its groups are in, and which column of a stage names its group
+MODES = {
+    "standard": ("StandardQuestStages", "StandardQuestAreas", "StandardQuestAreasId"),
+    "learning": ("MusicLearningQuestStages", "MusicLearningQuestSeries", "LearningLiveSeriesId"),
+    "dream": ("DreamQuestStages", "DreamQuestSeries", "DreamQuestSeriesId"),
+    "daily": ("DailyQuestStages", "DailyQuestSeries", "DailyQuestSeriesId"),
+    "grade": ("GradeQuestStages", "GradeQuestSeries", None),
+    "challenge": ("GradeChalQuestStages", "GradeChalSeason", "GradeChalSeasonId"),
+}
+
+
+def stages(mode: str, used: list[dict], lives: set[str]) -> dict:
+    index = lambda s: used.index(s) if s in used else used.append(s) or len(used) - 1
+    kind, group, key = MODES[mode]
+    groups = {}
+    for g in table(group):
+        groups[g["Id"]] = {"id": int(g["Id"]), "name": g["Name"], "stages": [],
+                           **({"term": int(g["GenerationsId"])} if g.get("GenerationsId") else {}),
+                           **({"chara": int(g["CharactersId"])} if g.get("CharactersId") else {}),
+                           **({"song": int(g["MusicsId"])} if g.get("MusicsId") else {})}
+    # a grade's stages are squares of its map, which name them (SquareType 2 and up, TargetId)
+    owner = {}
+    if mode == "grade":
+        for sq in table("GradeQuestSquare"):
+            t = rows("GradeQuestSquareDatas")[sq["SquareId"]]["TargetId"]
+            if t in rows(kind):
+                owner[t] = sq["GradeQuestSeriesId"]
+        season = rows("GradeQuestSeason")
+        for g in table(group):
+            groups[g["Id"]]["name"] = f"{season[g['GradeQuestSeasonId']]['Name']} {g['Name']}"
+            groups[g["Id"]]["skills"] = ids(g["DefaultGradeAddSkillsId"])
+    for r in sorted(table(kind), key=lambda r: int(r["Id"])):
+        g = owner.get(r["Id"]) if key is None else r[key]
+        if g not in groups:
+            continue
+        lives.add(r["LiveStagesId"])
+        groups[g]["stages"].append({
+            "id": int(r["Id"]), "name": r["Name"], "live": int(r["LiveStagesId"]), "songs": [int(r["QuestMusicsType"]), int(r["QuestMusicsDetail"])],
+            "sections": [index(section(x["SectionSkillsId"])) for x in section_rows()[r["Id"]]], "scores": [int(r[k]) for k in ("Score1", "Score2", "Score3") if int(r.get(k) or 0)]})
+    return {"groups": [g for g in groups.values() if g["stages"]]}
+
+
+def write(path, data) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")) + "\n", encoding="utf-8")
+    print(f"{path.relative_to(ROOT)}  {path.stat().st_size / 1000:.0f} KB")
+
+
+def main() -> None:
+    write(FIXTURE, build(CAPTURE))
+    if "--set" in sys.argv:
+        return
+    cards = all_cards()
+    write(OUT / "cards.json", cards)
+    print(len(cards["cards"]), "cards,", len(cards["skills"]), "skills,", len(cards["effects"]), "effects, actions",
+          sorted({e["a"] for e in cards["effects"].values()}))
+    songs = [song(m) for m in sorted(table("Musics"), key=lambda m: int(m["OrderId"]))]
+    write(OUT / "songs.json", songs)
+    for m in songs:
+        write(OUT / "chart" / f"{m['id']}.json", chart(m["id"]))
+    used: list[dict] = []
+    lives: set[str] = set()
+    for mode in MODES:
+        d = stages(mode, used, lives)
+        write(OUT / "stages" / f"{mode}.json", d)
+        print(mode, len(d["groups"]), "groups,", sum(len(g["stages"]) for g in d["groups"]), "stages")
+    write(OUT / "sections.json", {
+        "sections": used,
+        "lives": {k: {**(v := live_stage(k)), "stageSkills": stage_skills(v["stageSkills"]), "text": rows("LiveStages")[k]["StageSkillDescription"]} for k in sorted(lives)},
+        "gradeSkills": {r["Id"]: grade_skill(r["Id"]) for r in table("GradeAddSkills")}})
+    # lent at a lower level; here every card is the library's, so the same card at its last stage
+    top = {str(d["series"]): d["id"] for d in cards["cards"]}
+    lent = lambda i: top[rows("CardDatas")[rows("RentalCardDatas")[i]["CardDatasId"]]["CardSeriesId"]] if i in rows("RentalCardDatas") else 0
+    decks = []
+    for r in table("RentalDecks"):
+        slots = [[int(x["CharactersId"]), *(lent(x[k])
+                  for k in ("RentalCardId_Main", "RentalCardId_Side1", "RentalCardId_Side2"))]
+                 for x in table("RentalDeckCards") if x["RentalDecksId"] == r["Id"]]
+        decks.append({"id": int(r["Id"]), "name": r["DeckName"], "term": int(r["GenerationsId"]), "ace": lent(r["AceCardId"]), "slots": slots})
+    write(OUT / "rental.json", decks)
+
+
 if __name__ == "__main__":
-    OUT.mkdir(parents=True, exist_ok=True)
-    for name, spec in SETS.items():
-        d = build(name, spec)
-        (OUT / f"{name}.json").write_text(json.dumps(d, ensure_ascii=False, separators=(",", ":")) + "\n", encoding="utf-8")
-        print(name, d["music"]["title"], "|", d["stage"]["name"], "|", sum(1 for s in d["deck"] if s["main"]), "cards |",
-              len(d["skills"]), "skills |", len(d["effects"]), "effects | actions", sorted({e["a"] for e in d["effects"].values()}))
+    main()

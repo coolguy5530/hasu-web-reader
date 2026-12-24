@@ -92,7 +92,7 @@ export abstract class Effect {
   num(type: string): number {
     const d = this.data.d[type];
     if (!d) return DEFAULTS[type] ?? 0;
-    const b = this.skill.card.paramBuffs.get(paramKey(d[2]!));
+    const b = this.skill.card.paramBuffs.get(paramKey(this.id * 10 + d[2]!));
     return b ? ceilToInt(b.apply(d[1])) : d[1];
   }
   protected has(type: string): boolean {
