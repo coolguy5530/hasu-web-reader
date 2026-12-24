@@ -178,7 +178,7 @@ recordings: the show timelines (`3d_timeline_*`) hold stage and camera clips, no
   `alst_export.py` writes costumes[].root / rootRotation into index.json).
   That gives the even MC lines the video shows with no fitted parameters. Anchors could move via
   `PositionController.SetPosition/UpdateAnchor`, but its only callers are `PositionReceiver`
-  (`CharacterPositionCommunicator`, spawned but never updated in the recording) and
+  (`CharacterPositionCommunicator`, spawned but never updated in the ALST recordings; one MRS stream sets it, below) and
   `Inspix.Timeline.Avatar.CharacterMoveMixerBehaviour` (no bundle uses a CharacterMove track).
   Read from the 5.1.0 `libil2cpp.so` (in `.inspect-tmp/llll-alfa/`) with an Il2CppDumper run on its
   own metadata; its file offset = RVA - 0x4000, unlike 5.0.1's `dump.cs`.
@@ -492,9 +492,18 @@ streams too (below).
   each export and the batch re-exports once with the measured lag added past 0.08 s (not for the four 2023
   SyncMotionData streams, whose lips are timed apart from the body). 14 of the 61 are upright (`--portrait`).
   In the viewer since 2026-12-15, checked against the archive video (positions, poses, the fixed, cameraman and
-  virtual cameras at 6 streams). The 2023 recordings have no FootShadowManipulator spawn (their
-  `ReceiveFootShadowActive` only switches the shadows off at the end), so their shadows are on throughout, as the
-  video shows. Eight streams from 2023-11 to 2024-05 have no venue in their details (`live_location_id` 0), matched
+  virtual cameras at 6 streams). The recordings up to 2024-05-02 have no FootShadowManipulator: each member's shadow is
+  a `3d_footshadow_radiotower` (spawn params [characterId]; no dump has the prefab, so the viewer draws the With×MEETS
+  metaball shadow) switched by `ReceiveFootShadowActive`, buffered on in the init lists and sent off once in the last
+  seconds, so the shadows are on throughout, as the video shows. Until 2026-12-24 the exporter knew neither the prefab
+  nor the buffered switch: wm-20240302, -0330, -0427 and -0502 had no shadows (#447), and the 2023 ones were on only by
+  a fallback. **Members' placement**: `CharacterPositionCommunicator` (`PositionReceiver`, spawn params [characterId])
+  `ReceivePosition` (Vector3) goes to `PositionController.SetPosition` (5.1.0 RVA 0x4FCFE6C), which sets an anchor's
+  world position; `Initialize` (0x4FCF888) has the avatar follow it by a `ParentConstraint` whose translation offset is
+  her starting position, so her root is the spawn root ((100, 0, 0)) plus the value. Only wm-20241207 sends any, in the
+  init lists for the whole stream (Ginko −0.3, Kosuzu 0, Hime +0.35 along x, a few cm down); without them Ginko and
+  Hime stood 0.3 m too far out, cut off by the frame (#447). `mrs_export.py` adds it to index.json `costumes[].root`,
+  also with `--room-only`. Eight streams from 2023-11 to 2024-05 have no venue in their details (`live_location_id` 0), matched
   by eye against the archive video (`STAGE_BY_EYE` in `withmeets_batch.py`; approved, CLAUDE.md): seven are the club
   room (stage 03) and 2024-04-27's interview is Ginko's room (stage 27). Six of the club-room ones (wm-20231102 to
   wm-20240330) spawn props from an older numbering, below (Room props). **The room's state is in each segment's init
