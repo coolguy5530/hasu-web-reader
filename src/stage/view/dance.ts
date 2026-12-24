@@ -16,6 +16,8 @@ export interface Dance {
 
 /** The game's threshold for attachment, event and draw-order changes while two clips mix (every clip has 0.5). */
 const THRESHOLD = 0.5;
+/** The dancers' sorting layer, QuestLiveStage: over everything on Default (the background). */
+const STAGE_LAYER = 100_000;
 
 function sample(keys: Keys, t: number): number {
   let lo = 0;
@@ -92,6 +94,6 @@ export class Dancer {
     const { mesh } = this.spine;
     mesh.position.set(sample(this.part.x, t), sample(this.part.y, t), -sample(this.part.z, t)); // -z: camera.ts
     // SortingGroupControl.OrderInLayer is an int the timeline animates
-    mesh.renderOrder = Math.round(sample(this.part.order, t));
+    mesh.renderOrder = STAGE_LAYER + Math.round(sample(this.part.order, t));
   }
 }
