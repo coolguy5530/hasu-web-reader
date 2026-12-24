@@ -13,7 +13,7 @@ import { cardTitle, frameOf, fullArt, getMovie, homeFor, homeMovie, RARITY_ORDER
 import { isVertical, Segmented } from "./CardViewer";
 import { gachaSound, useActiveVoice, type ActiveVoice } from "./sound";
 import { HeroVoiceSubtitles, useActiveVoiceSub } from "./CardVoiceSubtitles";
-import { BAR_TEXT, VoiceBar, VoiceDock, VoicePicker } from "./VoiceBar";
+import { BAR_TEXT, fmtLength, VoiceBar, VoiceDock, VoicePicker } from "./VoiceBar";
 import { obtainedAt } from "./cardList";
 import { CornerLoading, HeldLayers, useHeldView, useImageReady, ViewVideo } from "./cardMedia";
 import {
@@ -642,8 +642,9 @@ function Stage({ card, series, media, artId, homeId, prev, next, onOpen, trainin
   const [partsFor, setPartsFor] = useState(parts);
   // each pick of a movie is a new element, so it plays from its intro (a held, ended intro would be reused, frozen)
   const [run, setRun] = useState(0);
-  // the movie's parts' lengths (for a seek's point), its elements by layer, and where a part loaded by a seek starts
-  const lengths = useRef<{ in?: number; loop?: number }>({});
+  // the movies' parts' lengths by card, movie and part (for the clock's point), the movie elements by layer, and where
+  // a part loaded by a seek starts
+  const lengths = useRef(new Map<string, number>());
   const els = useRef(new Map<string, HTMLVideoElement>());
   const seekStart = useRef<{ key: string; t: number } | null>(null);
   if (partsFor !== parts) {
@@ -651,7 +652,6 @@ function Stage({ card, series, media, artId, homeId, prev, next, onOpen, trainin
     setGetPart("in");
     setTrainPart(trainingStartsLoop ? "loop" : "in");
     setRun((n) => n + 1);
-    lengths.current = {};
   }
   const base = { series, name: card.name, art: artId };
   const wanted: StageLayer =
@@ -667,30 +667,37 @@ function Stage({ card, series, media, artId, homeId, prev, next, onOpen, trainin
   const swiped = useRef(false);
   const video = "h-full max-h-full w-auto max-w-full object-contain";
 
-  // held with the line (one still loading or past its end plays on: its loop keeps going; so does a movie whose line a
-  // tapped one took over)
+  // the clock's point in the movie on screen: its intro up to the intro's length (a training voice message has none),
+  // then around its loop
+  const pointAt = (t: number): { part: "in" | "loop"; at: number } => {
+    const kind = media === "get" ? "get" : "training";
+    const noIntro = kind === "training" && trainingStartsLoop;
+    const intro = noIntro ? 0 : lengths.current.get(`${series}:${kind}:in`);
+    if (!noIntro && (intro === undefined || t < intro)) return { part: "in", at: t };
+    const loop = lengths.current.get(`${series}:${kind}:loop`);
+    const into = t - (intro ?? 0);
+    return { part: "loop", at: loop ? into % loop : into };
+  };
+  const live = useRef({ movieVoice, pointAt });
+  live.current = { movieVoice, pointAt };
+  // held with the line (one past its end plays on: its loop keeps going; so does a movie whose line a tapped one took
+  // over). Only the movie on screen: one still loading plays hidden to load (a paused one stops loading in Safari, and
+  // pausing it mid-start drops its seek), and is held and put on the clock as it's shown (movieReady)
   const hold = !!movieVoice?.paused;
-  const holdRef = useRef(hold);
-  holdRef.current = hold;
+  const shownKey = held.shown?.key;
   useEffect(() => {
+    if (shownKey !== wanted.key) return;
     const el = els.current.get(wanted.key);
     if (!el) return;
     if (hold) el.pause();
     else if (el.paused) void el.play().catch(() => {});
-  }, [hold, wanted.key]);
-  // a seek: the same point in the movie, its intro up to the intro's length (a training voice message has none), then
-  // around its loop
+  }, [hold, wanted.key, shownKey]);
+  // a seek: the movie to the clock's point, now in the part on screen, or by loading the other part from it
   useEffect(() => {
     if (!movieVoice?.seeks || (media !== "get" && media !== "training")) return;
-    const t = gachaSound.position();
-    const noIntro = media === "training" && trainingStartsLoop;
-    const intro = noIntro ? 0 : lengths.current.in;
-    const part = !noIntro && (intro === undefined || t < intro) ? "in" : "loop";
-    const loopLen = lengths.current.loop;
-    const at = part === "in" ? t : loopLen ? (t - (intro ?? 0)) % loopLen : t - (intro ?? 0);
-    const current = media === "get" ? getPart : trainPart;
+    const { part, at } = pointAt(gachaSound.position());
     const el = els.current.get(wanted.key);
-    if (current === part && el) {
+    if ((media === "get" ? getPart : trainPart) === part && el) {
       el.currentTime = at;
       return;
     }
@@ -698,18 +705,37 @@ function Stage({ card, series, media, artId, homeId, prev, next, onOpen, trainin
     (media === "get" ? setGetPart : setTrainPart)(part);
     setRun((n) => n + 1);
   }, [movieVoice?.seeks]);
-  /** a movie layer's element: kept for the line's clock, its part's length noted */
-  const movieEl = (key: string, part: "in" | "loop") => (el: HTMLVideoElement | null) => {
-    if (!el) return void els.current.delete(key);
-    els.current.set(key, el);
-    const note = () => el.duration && (lengths.current[part] = el.duration);
-    if (el.readyState >= HTMLMediaElement.HAVE_METADATA) note();
-    else el.addEventListener("loadedmetadata", note, { once: true });
+  /** a movie layer's element (one callback per layer, so a render doesn't re-register it): kept for the clock, its
+   *  part's length noted under its own card and movie */
+  const refs = useRef(new Map<string, (el: HTMLVideoElement | null) => void>());
+  const movieEl = (l: { key: string; series: number; kind: string; part: "in" | "loop" }) => {
+    let cb = refs.current.get(l.key);
+    if (!cb) {
+      cb = (el) => {
+        if (!el) {
+          els.current.delete(l.key);
+          refs.current.delete(l.key);
+          return;
+        }
+        els.current.set(l.key, el);
+        const note = () => el.duration && lengths.current.set(`${l.series}:${l.kind}:${l.part}`, el.duration);
+        if (el.readyState >= HTMLMediaElement.HAVE_METADATA) note();
+        else el.addEventListener("loadedmetadata", note, { once: true });
+      };
+      refs.current.set(l.key, cb);
+    }
+    return cb;
   };
-  /** a movie layer shown: held at once if the line is held */
-  const movieReady = (key: string, onReady: () => void) => () => {
+  /** a movie layer shown: on the line's clock (a part loaded by a seek, or one that loaded while the clock ran on, is
+   *  put where the clock is now), and held if the line is held */
+  const movieReady = (key: string, part: "in" | "loop", onReady: () => void) => () => {
     onReady();
-    if (holdRef.current) els.current.get(key)?.pause();
+    const el = els.current.get(key);
+    const { movieVoice: v, pointAt: point } = live.current;
+    if (!el || !v) return;
+    const p = point(gachaSound.position());
+    if (p.part === part && Math.abs(el.currentTime - p.at) > 0.15) el.currentTime = p.at;
+    if (v.paused) el.pause();
   };
   const startFor = (key: string) => (seekStart.current?.key === key ? seekStart.current.t : 0);
   return (
@@ -753,11 +779,11 @@ function Stage({ card, series, media, artId, homeId, prev, next, onOpen, trainin
               loop={l.part === "loop"}
               className={video}
               startAt={startFor(l.key)}
-              elRef={movieEl(l.key, l.part)}
+              elRef={movieEl(l)}
               // the movie's clock starts (the card's get voice 5 s in, as the pull plays it; gachaSound.movieStarted)
               onPlaying={() => l.part === "in" && gachaSound.movieStarted()}
               onEnded={() => l.part === "in" && isWanted() && setGetPart("loop")}
-              onReady={movieReady(l.key, onReady)}
+              onReady={movieReady(l.key, l.part, onReady)}
               onProgress={onProgress}
             />
           ) : (
@@ -766,11 +792,11 @@ function Stage({ card, series, media, artId, homeId, prev, next, onOpen, trainin
               loop={l.part === "loop"}
               className={video}
               startAt={startFor(l.key)}
-              elRef={movieEl(l.key, l.part)}
+              elRef={movieEl(l)}
               // the movie's clock starts from the first part's start (its line 4 s or 1 s in; gachaSound.trainingMovieStarted)
               onPlaying={() => l.part === (trainingStartsLoop ? "loop" : "in") && gachaSound.trainingMovieStarted()}
               onEnded={() => l.part === "in" && isWanted() && setTrainPart("loop")}
-              onReady={movieReady(l.key, onReady)}
+              onReady={movieReady(l.key, l.part, onReady)}
               onProgress={onProgress}
             />
           )
@@ -923,7 +949,7 @@ function Voices({ series, detail, p }: { series: number; detail: CardDetail; p: 
                   {on && current?.playing ? <Pause size={11} className="fill-white" /> : <Play size={11} className="ml-px fill-white" />}
                 </span>
                 <span className="min-w-0 flex-1 truncate font-medium">{p.voiceName(v[0], v[1])}</span>
-                {len !== undefined && <span className="shrink-0 font-sans text-[11px] tabular-nums text-muted">{len < 60 ? `${len.toFixed(1)}s` : `${Math.floor(len / 60)}:${String(Math.round(len % 60)).padStart(2, "0")}`}</span>}
+                {len !== undefined && <span className="shrink-0 font-sans text-[11px] tabular-nums text-muted">{fmtLength(len)}</span>}
               </button>
               {text && (
                 <p className="whitespace-pre-line border-t border-line/60 px-3 py-2 font-jp text-[13px] leading-relaxed text-fg/85">

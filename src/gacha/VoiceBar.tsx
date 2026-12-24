@@ -18,8 +18,8 @@ export const BAR_TEXT = {
 const FOCUS = "focus-visible:outline focus-visible:outline-2 focus-visible:outline-action";
 
 const fmt = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
-/** a line's length as the Voices list shows it: tenths under a minute (a 1 s line isn't "0:00"), m:ss above */
-const fmtLength = (s: number) => (s < 60 ? `${s.toFixed(1)}s` : fmt(Math.round(s)));
+/** a line's length, in Voices and the list on the picture: tenths under a minute (a 1 s line isn't "0:00"), m:ss above */
+export const fmtLength = (s: number) => (s < 60 ? `${s.toFixed(1)}s` : fmt(Math.round(s)));
 
 /** Where the clock stands over its whole run (a movie's from its start), 0..1, and the run's length. */
 function span(v: ActiveVoice) {
@@ -45,9 +45,14 @@ export function VoiceBar({ voice, lang, name, onInteract, className = "" }: {
   const fill = useRef<HTMLDivElement>(null);
   const knob = useRef<HTMLDivElement>(null);
   const time = useRef<HTMLSpanElement>(null);
+  // a drag's point, s: the knob and time follow it, and the line seeks there once, on release (a seek per move would
+  // restart the voice and re-render the page a hundred times a second)
+  const drag = useRef<number | null>(null);
+  const draw = useRef(() => {});
   useEffect(() => {
-    const draw = () => {
-      const { total, at } = span(voice);
+    draw.current = () => {
+      const { total, at: now } = span(voice);
+      const at = drag.current ?? now;
       const f = total ? at / total : 0;
       if (fill.current) fill.current.style.width = `${f * 100}%`;
       if (knob.current) knob.current.style.left = `${f * 100}%`;
@@ -55,24 +60,24 @@ export function VoiceBar({ voice, lang, name, onInteract, className = "" }: {
       if (time.current) time.current.textContent = `${fmt(at)} / ${total ? fmt(Math.ceil(total)) : "-:--"}`;
       track.current?.setAttribute("aria-valuenow", String(Math.round(at)));
     };
-    draw();
+    draw.current();
     if (!voice.playing) return;
     let raf = 0;
     const tick = () => {
-      draw();
+      draw.current();
       raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
   }, [voice]);
 
-  const scrubTo = (x: number) => {
+  /** the point under `x` on the playhead, s */
+  const pointAt = (x: number) => {
     const el = track.current;
     const { total } = span(voice);
-    if (!el || !total) return;
+    if (!el || !total) return null;
     const r = el.getBoundingClientRect();
-    gachaSound.seek(((x - r.left) / r.width) * total);
-    onInteract?.();
+    return Math.min(total, Math.max(0, ((x - r.left) / r.width) * total));
   };
   const toggle = () => {
     if (voice.playing) gachaSound.pause();
@@ -110,9 +115,26 @@ export function VoiceBar({ voice, lang, name, onInteract, className = "" }: {
         onPointerDown={(e) => {
           e.stopPropagation();
           e.currentTarget.setPointerCapture(e.pointerId);
-          scrubTo(e.clientX);
+          drag.current = pointAt(e.clientX);
+          draw.current();
+          onInteract?.();
         }}
-        onPointerMove={(e) => e.buttons & 1 && scrubTo(e.clientX)}
+        onPointerMove={(e) => {
+          if (drag.current === null) return;
+          drag.current = pointAt(e.clientX);
+          draw.current();
+          onInteract?.();
+        }}
+        onPointerUp={(e) => {
+          e.stopPropagation();
+          const to = drag.current;
+          drag.current = null;
+          if (to !== null) gachaSound.seek(to);
+        }}
+        onPointerCancel={() => {
+          drag.current = null;
+          draw.current();
+        }}
         onKeyDown={(e) => {
           const step = e.key === "ArrowLeft" ? -5 : e.key === "ArrowRight" ? 5 : 0;
           if (!step) return;

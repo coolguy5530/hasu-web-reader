@@ -115,6 +115,13 @@ export function ViewVideo({ src, loop, className = "h-full w-full object-contain
 }) {
   const el = useRef<HTMLVideoElement | null>(null);
   const from = useRef(startAt);
+  const onEl = useRef(elRef);
+  onEl.current = elRef;
+  // one callback for the element's life (a new one each render would detach and reattach it every render)
+  const setEl = useCallback((v: HTMLVideoElement | null) => {
+    el.current = v;
+    onEl.current?.(v);
+  }, []);
   const st = useRef({ shown: false, seeking: false });
   const cbs = useRef({ onReady, onPlaying });
   cbs.current = { onReady, onPlaying };
@@ -154,10 +161,7 @@ export function ViewVideo({ src, loop, className = "h-full w-full object-contain
   };
   return (
     <video
-      ref={(v) => {
-        el.current = v;
-        elRef?.(v);
-      }}
+      ref={setEl}
       src={src}
       muted
       autoPlay
