@@ -269,7 +269,8 @@ function runOracle(costumesDir: string, clothDir: string, cid: string, oraclePat
   let seed = 12345;
   const rnd = () => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff);
   let nextF = 0;
-  const frameRange = process.env.ORACLE_FRAMES?.split("-").map(Number) ?? null;
+  // (a lone frame number is that frame)
+  const frameRange = process.env.ORACLE_FRAMES ? (([a, b]) => [a, b ?? a])(process.env.ORACLE_FRAMES.split("-").map(Number)) : null;
   for (const fr of oracle.frames) {
     // The capture skips frames where Unity ran no simulation: step by the frames that passed
     const f: number = fr.f ?? prevF + 1;

@@ -215,9 +215,12 @@ def _prebuild_normals(pm: dict[str, Any]) -> dict[str, Any]:
     """Per proxy vertex of a prebuilt mesh cloth proxy: its normal in the cloth's space as MagicaCloth baked it
     (localNormals, after any normal alignment the cloth was built with), in glTF space (x negated) like `pos`. A
     prebuilt cloth keeps these at run time; only one built in the game aligns them (normalAlignment)."""
-    raw = pm["localNormals"]
-    nv = int(raw["count"])
-    v = struct.unpack(f"<{nv * 3}f", bytes(raw["arrayBytes"])[: nv * 12])
+    src = pm["localNormals"]
+    data = bytes(src["arrayBytes"] if isinstance(src, dict) else src)
+    nv = int(pm["localPositions"]["count"])
+    if len(data) < nv * 12:
+        return {}  # not this layout: leave the cloth without baked normals rather than stop the run
+    v = struct.unpack(f"<{nv * 3}f", data[: nv * 12])
     return {"nor": [_r(-x if k % 3 == 0 else x) for k, x in enumerate(v)]}
 
 
@@ -322,7 +325,7 @@ def merge_extras(doc: dict[str, Any], extras: dict[str, Any]) -> None:
                 px.pop(k, None)
             pre = extras["prebuilt"].get(cl["path"])
             # the topology probe read the same prebuilt proxy, so the vertex order is the same
-            if pre and len(pre.get("uv", pre.get("nor", []))) == len(px["attr"]) * (2 if "uv" in pre else 3):
+            if pre and len(pre.get("uv", pre.get("nor", []))) == len(px["attr"]) * (2 if "uv" in pre else 3) > 0:
                 px.update(pre)
     doc.pop("rotationConstraints", None)
     if extras["rotationConstraints"]:

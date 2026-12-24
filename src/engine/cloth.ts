@@ -803,6 +803,31 @@ function customSkinningWeights(bones: THREE.Object3D[], restWorld: THREE.Vector3
   return any ? { idx, w } : null;
 }
 
+/**
+ * MagicaCloth's normal alignment (NormalAlignmentSettings; VirtualMesh.ProxyNormalAdjustment), on a cloth it builds at
+ * run time: each vertex normal points away from `center` (mode 2, the alignment transform where the cloth was built) or,
+ * with none, from the centre of the box around the moving vertices and the ones linked to them (mode 1). `edges` are
+ * vertex pairs; null where a vertex sits on the centre.
+ */
+function alignmentNormals(points: THREE.Vector3[], center: THREE.Vector3 | null, moving: (i: number) => boolean, edges: ArrayLike<number>): (THREE.Vector3 | null)[] {
+  let c = center;
+  if (!c) {
+    const near = new Uint8Array(points.length);
+    for (let k = 0; k * 2 + 1 < edges.length; k++) {
+      const a = edges[k * 2], b = edges[k * 2 + 1];
+      if (moving(b)) near[a] = 1;
+      if (moving(a)) near[b] = 1;
+    }
+    const box = new THREE.Box3();
+    for (let i = 0; i < points.length; i++) if (moving(i) || near[i]) box.expandByPoint(points[i]);
+    c = box.getCenter(new THREE.Vector3());
+  }
+  return points.map((p) => {
+    const r = p.clone().sub(c!);
+    return r.lengthSq() > 1e-16 ? r.normalize() : null;
+  });
+}
+
 /** Proxy vertex v's particle through `map` (-1: none). */
 function mapProxy(map: Int32Array, v: number): number {
   return v >= 0 && v < map.length ? map[v] : -1;
@@ -2106,9 +2131,8 @@ class PbdParticleSystem {
           pos[o] = stepBase[o] + dx * s; pos[o + 1] = stepBase[o + 1] + dy * s; pos[o + 2] = stepBase[o + 2] + dz * s;
         }
       }
-      if (cfg.motion.useBackstop && bR > 0) {
-        const nx = this.animNormal[o], ny = this.animNormal[o + 1], nz = this.animNormal[o + 2];
-        if (nx * nx + ny * ny + nz * nz < 0.25) continue;
+      const nx = this.animNormal[o], ny = this.animNormal[o + 1], nz = this.animNormal[o + 2];
+      if (cfg.motion.useBackstop && bR > 0 && nx * nx + ny * ny + nz * nz >= 0.25) {
         const off = this.backstopDistPerParticle[i] * scale + bR;
         const cx = stepBase[o] - nx * off, cy = stepBase[o + 1] - ny * off, cz = stepBase[o + 2] - nz * off;
         const vx = pos[o] - cx, vy = pos[o + 1] - cy, vz = pos[o + 2] - cz;
@@ -2510,27 +2534,17 @@ class BoneClothSim {
     // the vertex normals point away from the proxy's box centre (mode 1: its moving vertices and the fixed ones next to
     // them) or the alignment transform (mode 2). Up to 34° off MagicaCloth's on 3019102201's skirt without it.
     const align = cfg.normalAlignment;
-    if (align && (align.mode === 1 || alignNode) && (axis === 1 || axis === 4)) {
-      const center = new THREE.Vector3();
-      if (alignNode) center.setFromMatrixPosition(alignNode.matrixWorld);
-      else {
-        const near = new Uint8Array(n);
-        for (const e of this.sys.edges) {
-          if (this.sys.invMass[e.b] !== 0) near[e.a] = 1;
-          if (this.sys.invMass[e.a] !== 0) near[e.b] = 1;
-        }
-        const box = new THREE.Box3();
-        for (let i = 0; i < n; i++) if (this.sys.invMass[i] !== 0 || near[i]) box.expandByPoint(restWorld[i]);
-        box.getCenter(center);
-      }
-      for (let i = 0; i < n; i++) {
-        const r = _vA.subVectors(restWorld[i], center);
-        if (r.lengthSq() > 1e-16) triN[i] = r.normalize().multiplyScalar(axis === 4 ? -1 : 1).clone();
-      }
+    const aligned = !!align && (align.mode === 1 || !!alignNode) && (axis === 1 || axis === 4);
+    if (aligned) {
+      const center = alignNode ? new THREE.Vector3().setFromMatrixPosition(alignNode.matrixWorld) : null;
+      const pairs = this.sys.edges.flatMap((e) => [e.a, e.b]);
+      alignmentNormals(restWorld, center, (i) => this.sys.invMass[i] !== 0, pairs).forEach((v, i) => {
+        if (v) triN[i] = v.multiplyScalar(axis === 4 ? -1 : 1);
+      });
     }
     this.normalLocal = new Float32Array(n * 3);
     // a mesh-connected cloth with neither: outward from the host, horizontally
-    this.radialNormals = !map && cfg.connectionMode >= 1;
+    this.radialNormals = !map && !aligned && cfg.connectionMode >= 1;
     for (let i = 0; i < n; i++) {
       if (triN[i]) {
         _qA.setFromRotationMatrix(_mA.extractRotation(this.entries[i].node.matrixWorld)).invert();
@@ -3021,27 +3035,15 @@ class MeshClothSim {
     const align = cfg.normalAlignment;
     if (px && proxyMap && align && (align.mode === 1 || alignNode)) {
       const nv = proxyMap.length;
-      const p = (k: number) => new THREE.Vector3(px.pos[k * 3], px.pos[k * 3 + 1], px.pos[k * 3 + 2]);
-      const center = new THREE.Vector3();
-      if (align.mode === 2) {
-        center.setFromMatrixPosition(alignNode!.matrixWorld).applyMatrix4(_mA.copy(hostNode.matrixWorld).invert());
-      } else {
-        const moving = (k: number) => ((px.attr[k] ?? 0) & 2) !== 0;
-        const nearMoving = new Uint8Array(nv);
-        for (let k = 0; k * 2 + 1 < px.edges.length; k++) {
-          const a = px.edges[k * 2], b = px.edges[k * 2 + 1];
-          if (moving(b)) nearMoving[a] = 1;
-          if (moving(a)) nearMoving[b] = 1;
-        }
-        const box = new THREE.Box3();
-        for (let k = 0; k < nv; k++) if (px.attr[k] && (moving(k) || nearMoving[k])) box.expandByPoint(p(k));
-        box.getCenter(center);
-      }
+      const points = Array.from({ length: nv }, (_, k) => new THREE.Vector3(px.pos[k * 3], px.pos[k * 3 + 1], px.pos[k * 3 + 2]));
+      // the proxy's positions are in the host's space
+      const center = alignNode ? new THREE.Vector3().setFromMatrixPosition(alignNode.matrixWorld).applyMatrix4(_mA.copy(hostNode.matrixWorld).invert()) : null;
+      const used = (k: number) => !!px.attr[k];
+      const radial = alignmentNormals(points, center, (k) => used(k) && ((px.attr[k] ?? 0) & 2) !== 0, px.edges);
       const perParticle = Array.from({ length: n }, () => new THREE.Vector3());
       for (let k = 0; k < nv; k++) {
         const i = proxyMap[k];
-        const r = p(k).sub(center);
-        if (i >= 0 && r.lengthSq() > 1e-16) perParticle[i].add(r.normalize());
+        if (i >= 0 && radial[k]) perParticle[i].add(radial[k]!);
       }
       proxyNormals = perParticle.map((v, i) => (v.lengthSq() > 1e-12 ? v.normalize() : proxyNormals?.[i] ?? null));
     }
@@ -3092,6 +3094,7 @@ class MeshClothSim {
     // moving particle's base pose follows the listed body bones, from where they and it stand in the pose it was built in
     const sw = skinBones.length > 0 ? customSkinningWeights(skinBones, restWorld, this.sys.invMass) : null;
     if (sw) {
+      this.customP = new Uint8Array(n);
       const meshToWorldNormal = new THREE.Matrix3().getNormalMatrix(sm.matrixWorld);
       for (let i = 0; i < n; i++) {
         if (sw.idx[i * 4] < 0) continue;
@@ -3102,7 +3105,9 @@ class MeshClothSim {
         cb.restLocalPos = restWorld[i].clone();
         cb.restLocalNormal.applyMatrix3(meshToWorldNormal).normalize();
         cb.custom = true;
+        this.customP[i] = 1;
       }
+      this.customBuildScale = _vE.setFromMatrixScale(hostNode.matrixWorld).x || 1;
       this.customBones = skinBones;
       this.customRestInv = skinBones.map((b) => b.matrixWorld.clone().invert());
       this.customMats = new Float32Array(skinBones.length * 16);
@@ -3204,7 +3209,7 @@ class MeshClothSim {
           _vA.set(restArr[v * 3], restArr[v * 3 + 1], restArr[v * 3 + 2]).applyMatrix4(mesh.matrixWorld);
           for (let c = wStartList[k]; c < wStartList[k + 1]; c++) {
             const p = wIdxList[c];
-            if (this.controlBinds[p].custom) _vB.subVectors(_vA, restWorld[p]).toArray(wOff!, c * 3);
+            if (this.customP[p]) _vB.subVectors(_vA, restWorld[p]).toArray(wOff!, c * 3);
           }
         });
       }
@@ -3246,6 +3251,11 @@ class MeshClothSim {
   private customRestInv: THREE.Matrix4[] = [];
   private customMats = new Float32Array(0);
   private customTurn = new Float32Array(0);
+  /** 1 for a custom-skinned particle */
+  private customP = new Uint8Array(0);
+  /** the host's scale when the cloth was built, and now (captureAnim): the build pose's offsets (wOff) follow it */
+  private customBuildScale = 1;
+  private customScale = 1;
 
   captureAnim(): void {
     const t0 = this.targets[0];
@@ -3256,6 +3266,7 @@ class MeshClothSim {
       _mA.multiplyMatrices(this.customBones[k].matrixWorld, this.customRestInv[k]);
       this.customMats.set(_mA.elements, k * 16);
     }
+    if (this.customBones.length > 0) this.customScale = (_vE.setFromMatrixScale(this.sys.hostNode.matrixWorld).x || 1) / this.customBuildScale;
     const { animPos, animNormal } = this.sys;
 
     for (let i = 0; i < this.controlBinds.length; i++) {
@@ -3301,7 +3312,11 @@ class MeshClothSim {
           _qA.setFromRotationMatrix(_mA);
           this.sys.animRot[q4] = _qA.x; this.sys.animRot[q4 + 1] = _qA.y; this.sys.animRot[q4 + 2] = _qA.z; this.sys.animRot[q4 + 3] = _qA.w;
           // a custom-skinned particle's turn since the build pose, row-major, for applyToMeshes
-          if (cb.custom) this.customTurn.set([ax, bx, cx, ay, by, cy, az, bz, cz], i * 9);
+          if (cb.custom) {
+            const ct = this.customTurn, r9 = i * 9;
+            ct[r9] = ax; ct[r9 + 1] = bx; ct[r9 + 2] = cx; ct[r9 + 3] = ay; ct[r9 + 4] = by; ct[r9 + 5] = cy;
+            ct[r9 + 6] = az; ct[r9 + 7] = bz; ct[r9 + 8] = cz;
+          }
         }
       }
 
@@ -3407,7 +3422,7 @@ class MeshClothSim {
       const dst = t.posAttr.array as Float32Array;
       const rest = t.restPos;
       const { activeVerts, wStart, wIdx, wVal, skinBone, skinW } = t;
-      const wOff = t.wOff, ct = this.customTurn;
+      const wOff = t.wOff, ct = this.customTurn, cp = this.customP, cs = this.customScale;
 
       for (let k = 0; k < activeVerts.length; k++) {
         const v = activeVerts[k];
@@ -3439,8 +3454,8 @@ class MeshClothSim {
           const p = wIdx[c], wt = wVal[c];
           const p3 = p * 3, r9 = p * 9;
           let ux = vx - animPos[p3], uy = vy - animPos[p3 + 1], uz = vz - animPos[p3 + 2];
-          if (wOff && this.controlBinds[p].custom) {
-            const ox = wOff[c * 3], oy = wOff[c * 3 + 1], oz = wOff[c * 3 + 2];
+          if (wOff && cp[p]) {
+            const ox = wOff[c * 3] * cs, oy = wOff[c * 3 + 1] * cs, oz = wOff[c * 3 + 2] * cs;
             ux = ct[r9] * ox + ct[r9 + 1] * oy + ct[r9 + 2] * oz;
             uy = ct[r9 + 3] * ox + ct[r9 + 4] * oy + ct[r9 + 5] * oz;
             uz = ct[r9 + 6] * ox + ct[r9 + 7] * oy + ct[r9 + 8] * oz;
