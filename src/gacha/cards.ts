@@ -23,6 +23,8 @@ export interface CardEntry {
   art: number[];
   /** has a UR get movie (picture_ur_get_<series>_in / _loop) */
   movie?: 1;
+  /** StyleMovies.OverrideBgm for the acquisition movie, when different from the standard cue */
+  getBgm?: number;
   /** card ids with a home movie (picture_ur_home), before and after training */
   home?: number[];
   /** banners that featured it (PickUpCardSeriesId) */

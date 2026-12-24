@@ -28,16 +28,15 @@ export function loadSoundJson(): Promise<SoundJson | null> {
 export const bgmPath = (id: string) => `/assets/gacha/sound/${id}.webm`;
 /** what every bgmPath starts with (the BGMs are bgm_gacha_*) */
 const BGM_PREFIX = bgmPath("bgm_").slice(0, -".webm".length);
-/** the pull's BGM (InitializeGachaAnimation, BgmPlayManager.PlayGachaStart): the banner's GachaStartBgm when it sets one
- * (GachaSeriesRecord.GetCueBGMGachaStartNameAddress, "bgm_gacha_start_{0:D7}"), else bgm_gacha_start_0001 */
-export const startBgm = (gachaStartBgm: number | undefined) =>
-  gachaStartBgm ? `bgm_gacha_start_${String(gachaStartBgm).padStart(7, "0")}` : "bgm_gacha_start_0001";
+/** The banner pull cue, also used for a collection override with the same ID and audio (docs/card-viewer.md). */
+const DEFAULT_START_BGM = "bgm_gacha_start_0001";
+export const startBgm = (id: number | undefined) =>
+  id ? `bgm_gacha_start_${String(id).padStart(7, "0")}` : DEFAULT_START_BGM;
 export const sePath = (key: string) => `/assets/gacha/sound/${key}.webm`;
 export const voicePath = (series: number, k: 1 | 2) => `/assets/gacha/voice/${series}_${k}.webm`;
 
 const STORE = "gacha:sound";
-/** the card viewer's get movie: the pull's BGM under the movie, its fades, and when the get voice starts */
-const MOMENT_BGM = "bgm_gacha_start_0001";
+/** The card viewer's get movie fades and get voice timing. */
 const FADE_S = 0.4;
 const VOICE_DELAY_S = 5;
 /** the BGM's ducking under a voice: its ramps, and the wait after the voice ends before it comes back */
@@ -401,12 +400,12 @@ class GachaSound {
   }
 
   /**
-   * Start a card's get movie sound (the card viewer's "Get movie"): the screen's BGM fades out while the pull's own BGM
-   * under the movie (bgm_gacha_start_0001) fades in. `movieStarted` then times the get voice (`gacha_0002`) as the pull
+   * Start a card's get movie sound (the card viewer's "Get movie"): the screen's BGM fades out while the card's
+   * collection BGM fades in. `movieStarted` then times the get voice (`gacha_0002`) as the pull
    * does (5 s into the movie: EndCardGet at 26.5 s, the Start state at 21.5 s), and the moment ends when the voice does.
    * `forceAudio`: a tap on the card page, which has no sound button, plays it with the gacha's sound off.
    */
-  startMoment(series: number, opts: { forceAudio?: boolean } = {}): void {
+  startMoment(series: number, override: number | undefined, opts: { forceAudio?: boolean } = {}): void {
     this.clearCardSound();
     const forceAudio = !!opts.forceAudio;
     if (forceAudio) {
@@ -425,12 +424,16 @@ class GachaSound {
       screen.fadeTo(0, FADE_S);
       this.moment.timers.push(window.setTimeout(() => this.moment?.token === token && screen.pause(), FADE_S * 1000));
     }
-    void Promise.all([this.buffer(bgmPath(MOMENT_BGM)), loadSoundJson()]).then(([buf, json]) => {
+    const cue = startBgm(override);
+    void Promise.all([this.buffer(bgmPath(cue)), loadSoundJson()]).then(async ([buf, json]) => {
+      if (this.moment?.token !== token) return;
+      const id = buf ? cue : DEFAULT_START_BGM;
+      if (!buf && id !== cue) buf = await this.buffer(bgmPath(id));
       if (!buf || this.moment?.token !== token) return;
-      const loop = new BgmLoop(ctx, bus, buf, json?.bgm[MOMENT_BGM]?.loop ?? null);
+      const loop = new BgmLoop(ctx, bus, buf, json?.bgm[id]?.loop ?? null);
       loop.volume = 0;
       loop.play();
-      loop.fadeTo(json?.bgm[MOMENT_BGM]?.vol ?? 1, FADE_S);
+      loop.fadeTo(json?.bgm[id]?.vol ?? 1, FADE_S);
       this.moment.loop = loop;
     });
   }
