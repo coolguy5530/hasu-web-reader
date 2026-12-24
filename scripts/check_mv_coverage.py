@@ -90,7 +90,10 @@ POST_HANDLED = {"ChromaticAberrationTrack", "DirectionalBlurTrack", "FadeOutTrac
                 "LightOverlayTrack", "LutTrack", "MeshFlareParaTrack", "SaturationBlurTrack", "SaturationTrack", "ScreenDistortionTrack",
                 "SekaiDofTrack", "SolarizationTrack", "VignetteTrack"}
 # mv.json
-PREFAB_HANDLED, PREFAB_GAPS = {0}, {1: "sitting: posed as standing", 2: "guitar: posed as standing"}
+# (ModelPrefabType: CreateCharacterModelPartsGroup loads "<type>_body" from the same body bundle: the same mesh and pose,
+# other spring-bone settings; only the PJSK Original dancers' would change, docs/pjsk-mv.md "Sitting and guitar bodies")
+PREFAB_HANDLED, PREFAB_GAPS = {0}, {1: "sit_body: other skirt springs on a PJSK Original dancer, not exported",
+                                    2: "guitar_body: other skirt colliders on a PJSK Original dancer, not exported"}
 EXTRAPOLATION_HANDLED = {1}  # schedule.ts's clipTimeOf holds (Unity's Hold); the packaged dancer clips all hold (2026-12-22)
 # (the sub camera's None: MvStage.renderSubFeed puts the rig back at its prefab pose outside the clip)
 CAMERA_EXTRAPOLATION_HANDLED = {0, 1}
