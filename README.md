@@ -35,8 +35,9 @@ game dump, the bundle index, the asset store and the Mac's heavy-job lock; the c
 2. **MagicaCloth 2** (Asset Store, paid; the game's cloth): import your own copy so it lands in `Assets/MagicaCloth2/`
    (git-ignored, never commit it). Without it the costumes load with their cloth as missing scripts.
 3. From this repo's root, with hasu-web-reader's dump (`data-inspect/ios-full`) and bundle index (`.inspect-tmp/ios_index.jsonl`):
-   - `uv run tools/make_manifest.py`: which bundles to load → `campus_manifest.json` (stage 38, the
-     eleven rooms, every exported costume of the members: 486 assets, 7 MB)
+   - `uv run tools/make_manifest.py` lists the bundles in `campus_manifest.json` for stage 38, eleven rooms,
+     the members' exported costumes, motions and the field stage (489 groups, 7 MB). Run it again if you set
+     up before M14 so the walk can find the curtain and flowers.
    - `uv run --with numpy --with brotli python -I tools/make_collision.py`: each place's collision
      mesh from our exports of stage 38 and the rooms → `Local/collision_NN.bin` (the game's own meshes are unreadable to
      scripts)
@@ -50,6 +51,11 @@ Near a member, **E** (or the Talk button) talks to her; Space, Enter or a click 
 **M** (or a click on the minimap) opens the whole map; **C** (or Characters) picks who you walk as. **P**: the places
 (the campus and the rooms). In her own room, E by her wardrobe (or F anywhere in it, for now): her outfits. In a list,
 the arrow keys and Enter, or a click; Esc closes it.
+
+**Bloom Garden Party** is on the running track opposite the gym, on the left of the full map. Walk up to a runway
+or onto the red deck. Press **E** to close the curtain, again to reveal the gold staircase, and
+once more to restore the floral opening. The short steps beside each round end lead onto the deck. Come back in
+front of the curtain to change sets. This stage is [an approved addition from the film](docs/data-not-from-the-dump.md).
 
 ## What's in it (2026-12-22)
 
@@ -212,7 +218,11 @@ Unity or headless Chrome, across every session and agent), then runs this projec
 
 (Absolute paths: Unity resolves a relative `-testResults` inside the project.)
 
-It also checks the sky. The test fails if stage 38 has no sky dome, if the sky fell back to its stand-in, if more than
+`CampusFieldStageTest` approaches on foot, sends E through the walk’s interaction handler, checks the curtain,
+screen and barrier, climbs to the landing and visits a room. Its views are `out/unity_stage_*.png`. Omit
+`-testFilter CampusWalkTest` above to run all the play-mode tests together.
+
+`CampusWalkTest` also checks the sky. The test fails if stage 38 has no sky dome, if the sky fell back to its stand-in, if more than
 0.2% of any of its pictures is the error shader's magenta, or if one colour covers more than 95% of one (nothing
 drawn). The sky is in `unity_ginko` and `unity_run_side`. When the run's own log shows that the Metal compiler couldn't write its cache, the test is
 inconclusive instead. From a Claude session it stays inconclusive until one run from Terminal.app has warmed the cache.

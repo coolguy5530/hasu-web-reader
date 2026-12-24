@@ -23,6 +23,27 @@ hasu-web-reader's `docs/data-not-from-the-dump.md`, or a bucket write).
 | M11 | The rhythm game on a stage, the live behind the notes (flagship) | idea **(ask)**; charts to decode first | #13 |
 | M13 | Scenes in place with the story's own cameras: roaming blends into the scene's shot, no jump to the reader | idea | #15 |
 | M12 | A Unity version, after browser v1 (the browser stays the shared-link version) | in progress (this repo): faces (#1), talking, minimap, members near you, character menu (2026-12-23); walk and run on the story's own loops (no seam, run 2.87 m/s; 2026-12-23) | #14 |
+| M14 | Bloom Garden Party on the sports field, with three sets to cycle through | Unity walk (2026-12-23) | #19 |
+
+## M14 — Bloom Garden Party on the sports field (#19)
+
+Approved on 2026-12-23 for the Unity walk ([exception](data-not-from-the-dump.md)). Stage 38 has the track and
+the gym facing it. The field stage is our model. The Buds' smaller stage by the school steps stays where it is.
+
+- The [song clip](https://www.youtube.com/watch?v=w1gp3F1zKS8) shows the floral panel at the start, the runway
+  at 1:05, the three round ends facing the gym at 1:51 and 3:23, and the centre seam parting at 1:56–1:58.
+  At 1:57 the gap shows 18 stair edges. The [trailer](https://www.youtube.com/watch?v=n31kKxZ0-mQ) at 0:11
+  shows the small access steps either side of the round end.
+- Estimated from the people, fitted to the 27.9 m between the inside edges of the straights in
+  `Ground_outfield_track_inside`. The set spans 34 m along the track and 24 m towards `04_taikukan`.
+  The deck stands 1.26 m above the field, seven short steps up. The main stairs rise 18 cm per 35 cm tread
+  to a landing 3.24 m above the deck. Stage 30's 11-tread flight has different proportions.
+- `StageScenery` builds the decks, proscenium, trim, floral screen and arched windows. The flower medallions
+  are original motifs. The gerbera accents load from `ppadv089_flower`. The walk keeps the campus at night.
+- Stage 22's `Curtain_anm` has an Animator without a controller. None of the 48 surviving show timelines
+  (venues 37–39) binds that rig. The `__curtain_anm.fbx` bundle itself has both skinned panels and two
+  ten-second clips bound to their twelve transforms. `FieldStage` samples `Close` and `Open` at five times
+  speed. The floral panel comes away behind the closed curtain. The player can only restore it from the front.
 
 ## Who's on what (2026-12-22)
 

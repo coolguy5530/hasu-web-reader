@@ -42,6 +42,10 @@ namespace HasuCampus
         public readonly List<CampusMember> Members = new List<CampusMember>();
         public FollowCamera Follow { get; private set; }
         public CampusHud Hud { get; private set; }
+        public FieldStage Stage { get; private set; }
+        FieldStage.Set savedSet;
+        public System.Func<KeyCode, bool> KeyDown = Input.GetKeyDown;
+        bool AtStage => Stage != null && !Stage.Moving && Near == null && Stage.InReach(Player.transform.position);
         public CampusTalks Talks { get; private set; }
         public CampusMap Map { get; private set; }
 
@@ -205,6 +209,7 @@ namespace HasuCampus
                 else campusCollider.SetActive(true);
                 if (campusCollider == null) { Fail(report); yield break; }
                 WatchSky(scene);
+                yield return FieldStage.Load(savedSet, s => Stage = s);
             }
             else if ((roomCollider = Keep(CampusColliders.Load(id, true, out report))) == null) { Fail(report); yield break; }
             if (report != null) Debug.Log("[campus] " + report);
@@ -215,8 +220,15 @@ namespace HasuCampus
         /// <summary>Unload the place she's in: its scene, the bundles only it uses, its collider (the campus's is kept, off).</summary>
         IEnumerator UnloadPlace()
         {
+            bool releaseStage = Stage != null;
+            if (releaseStage) savedSet = Stage.Current;
             var op = SceneManager.UnloadSceneAsync(PlaceScene);
             while (op != null && !op.isDone) yield return null;
+            if (releaseStage)
+            {
+                Stage = null;
+                FieldStage.Release();
+            }
             BundleStore.Release($"3d_stage_{Place}");
             if (Place == Campus) campusCollider.SetActive(false);
             else if (roomCollider != null)
@@ -288,12 +300,12 @@ namespace HasuCampus
         }
 
         /// <summary>
-        /// What E does by the marker, a room's door or her wardrobe (true if it did something): into her room, back to the
-        /// campus by the marker, or her outfits.
+        /// E by the field stage, marker, room door or wardrobe. True if it did something.
         /// </summary>
         public bool Use()
         {
             if (Busy || state != State.Ready) return false;
+            if (AtStage) { Stage.Cycle(); return true; }
             if (AtMarker) { StartCoroutine(GoTo(MyRoom.id)); return true; }
             if (AtDoor)
             {
@@ -737,16 +749,17 @@ namespace HasuCampus
             if (state != State.Ready || Player == null) return;
             var room = CampusRooms.Of(Place);
             bool mine = room != null && room.cid == PlayerCid;
-            Menu.Hint(Menu.Open ? null : AtMarker ? $"E   {MyRoom.en}" : AtDoor ? "E   Back to the campus" : AtWardrobe ? "E   Wardrobe" : null);
+            bool free = Talking == null && !Hud.MenuOpen && !Hud.MapOpen;
+            Menu.Hint(Menu.Open || !free || Busy ? null : AtMarker ? $"E   {MyRoom.en}" :
+                AtDoor ? "E   Back to the campus" : AtWardrobe ? "E   Wardrobe" : AtStage ? Stage.Prompt : null);
             if (Menu.Open)
             {
                 Menu.Keys();
                 Player.wantSpeed = 0;
                 return;
             }
-            bool free = Talking == null && !Hud.MenuOpen && !Hud.MapOpen;
             if (free && Input.GetKeyDown(KeyCode.P)) { ShowPlaces(); return; }
-            if (free && Input.GetKeyDown(KeyCode.E) && Use()) return;
+            if (free && KeyDown(KeyCode.E) && Use()) return;
             if (free && mine && Input.GetKeyDown(KeyCode.F)) { ShowWardrobe(); return; }
             // who's near enough to talk to, a few times a second (as the browser's onTick)
             nearCheck -= Time.deltaTime;
