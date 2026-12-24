@@ -19,7 +19,7 @@ hasu-web-reader's `docs/data-not-from-the-dump.md`, or a bucket write).
 | M6 | A living campus: members walking on a day's schedule | idea **(ask: schedule)** | #5 |
 | M7 | Performances on the campus; The Buds' crowd | idea **(ask)** | #6, #7 |
 | M8 | Story quests: the chapters as quests with waypoints, chapter 1 first | scoped | #11 |
-| M10 | Minigames from the story: brewing tea, fishing, carrying boxes, rafting, where the story has them | idea **(ask: each game's rules)** | #12 |
+| M10 | Minigames from the story: brewing tea, fishing, carrying boxes, rafting, where the story has them | scoped (2026-12-24): tea first, rules borrowed from open-source games **(ask: each game's rules row)** | #12 |
 | M11 | The rhythm game on a stage, the live behind the notes (flagship) | idea **(ask)**; charts to decode first | #13 |
 | M13 | Scenes in place with the story's own cameras: roaming blends into the scene's shot, no jump to the reader | idea | #15 |
 | M12 | A Unity version, after browser v1 (the browser stays the shared-link version) | in progress (this repo): faces (#1), talking, minimap, members near you, character menu (2026-12-23); walk and run on the story's own loops (no seam, run 2.87 m/s; 2026-12-23) | #14 |
@@ -171,6 +171,89 @@ fishing (`ppadv302`/`303`, Rurino's and Tsuzuri's rods; `025_fish`, `613_getfish
 no lake (its far layer `enkei` is mountains, trees and street lights; 蓮ノ湖 is in the story's 2D backgrounds
 `story_bg_image_199`, `512`, `169`), so the lake games are their own places built from the story's raft and fishing
 scenes. The story shows these happening but has no rules for them: each game's rules are ours **(ask)**, a row each.
+
+### Scope (2026-12-24)
+
+**The game has no minigames.**
+- `dump.cs` 5.1.0 has no minigame classes. `GameContentsType` is only SchoolStage and RhythmGame, and
+  `GameDefine.eContentsId` lists no game modes besides the live ones.
+- None of the 262 decoded master tables has a minigame, and nor do the API groups.
+- The story engine has no input or branch command.
+
+So the rules come from elsewhere. The user picked arcade games, borrowed from open-source games rather than invented
+(2026-12-24). An Antigravity agent surveyed them (the report is git-ignored, in `out/minigames-research.md`).
+- Each game gets one "borrowed" row naming its source and our changes, and needs the user's OK.
+- Ported code keeps its licence notice (CLAUDE.md).
+- The way into each game is a marker on the campus (E) plus a P-list entry, as for the rooms (composed, a row).
+- The lake comes from the private 蓮を散歩 mirror backup (CLAUDE.md's source order).
+
+**What the story gives each game** (`data_cache/motions_meta.json`, the scenarios). The story puts props on bones
+with its own offsets (`CharaItemBoneShowCommand`).
+
+| Game | Scene | Motions | Props, sounds |
+| --- | --- | --- | --- |
+| Tea | `104-ep13-part11` turn 4, set `ppadv133_clubroom_9_nopot` | pour `06190`, finish `06191`, saucer wait `06200`, serve `06201`; seated drink `22850` | teapot `740`, swapped to `741` (with the stream); cup and saucer `737`; `se_adv_pour_tea_0001`, `se_adv_teacup_put_0001` |
+| Boxes | `104-ep1-part17`, `103-ep1-part2` | lift `02160`, hold `04490` (a held pose), put down `02161`; no carry-walk | `066`, `320`, `365`, `765` |
+| Fishing | `104-ep6-part4` (2D pond) | snatch the rod `05270` (loop), lift `03250`, look `05280`, hold to the front `05281`; no cast or reel | rods `302`/`303` (line already cast), `613_getfish`; the bite and splash SEs |
+| Rafting | `104-ep1-part7/8`, `104-ep5-part2` (2D lake) | paddle `04320` (loop, its boat sound built in), capsize `04321`, float `04330`, finishing lunge `04322` | raft `328` on LeftFoot, paddle `330`, branch `329` (breaks into `331`), water `339`/`606` (Plane + `RS_Ocean`, empty in our GLB export) |
+
+**M10.0, the groundwork** (lands with tea):
+- **Story motions on a member**: @a, then @l, then @o, then back to the gait, plus holding or scrubbing a clip.
+  `CampusMember.Hold` freezes the gait for good today.
+- **Props on bones**: a port of `CharaItemBoneShow`, read from the scenario turn.
+- **Sound effects**: `se_adv_*`. First check that the archive has them as audio; if not, it's a hasu-web-reader export.
+- **A minigame frame**: a spot in `Use()`, the P list, a HUD meter, timer, score and result card, and the best score
+  kept in PlayerPrefs.
+- **A place kind for prop-built sets**, like `FieldStage`.
+- **Rules as pure C#** with EditMode tests.
+
+**M10a, tea (first).** The set and seats are `104-ep13-part11`'s; the club (minus you) sits at the chairs. Rules from
+[JustKesha/coffee-shop-game](https://github.com/JustKesha/coffee-shop-game) and
+[LiteFeather1/pumpkin-cafe](https://github.com/LiteFeather1/pumpkin-cafe) (both MIT):
+- **Orders**: a member asks for half, standard or full (100, 175 or 225 ml of a 250 ml cup).
+- **Pour**: hold Space. After 0.35 s she pours at 50 ml/s (`06190` held, `741`, the pour SE).
+- **Stop**: release to stop (`06191`). Going over 250 ml spills the cup.
+- **Accuracy** is `100 − |v − target| / 250 × 100`: 92 or more is Perfect (100 points), 80 or more is Good (70).
+- **Serve**: A/D picks the member, Space serves (`06200`, `06201`), and she drinks (`22850`).
+- **Patience** runs 25, then 20, then 16 s. The tip is `clamp(p / 0.7P, 0.33, 1)`, and the streak adds +10% per
+  cup.
+- **A round** is 6 orders or 120 s.
+- **Our changes**: one liquid to a target instead of ingredient ratios; the pour rate doubled to fit `06190`'s
+  5.1 s; the readout fades as orders go on.
+
+**M10b, boxes.** Rules from [oli-broughton/open-stack-game](https://github.com/oli-broughton/open-stack-game) (MIT),
+standing in place, since the story has no carry-walk:
+- **Lift** with `02160`, then a marker sweeps (1.25 s at first, down to 0.65 s) while she holds `04490`.
+- **Put down** with `02161`.
+- **Placement**: within 7.5% is Perfect; within 45% is Good, but the stack wobbles. A miss or a full wobble costs one
+  of 3 lives.
+- **A/D** picks the single-box or double-box pallet. A round is 15 boxes.
+
+**The lake place** comes before fishing and rafting:
+- Convert the mirror backup's 蓮ノ湖, its pier and shore (about 46 × 97 m) into a git-ignored Unity asset, aligned
+  with stage 38. Check whether its x is mirrored.
+- Its own water if it draws in Unity; otherwise `RS_Ocean` ported onto the story's plane.
+
+**M10c, fishing at the pier.** Rules from [masafykun/sea-fishing](https://github.com/masafykun/sea-fishing) (MIT) and
+Animal Crossing (at most 4 nibbles, then the bite):
+- **Wait** 1.8 to 5.2 s; pressing early scares the fish.
+- **Bite**: press within 0.55 to 1.36 s (the bite SE, `05270`).
+- **Fight**: hold and release to keep the tension in a drifting safe zone. At 0.97 the line snaps; slack fills an
+  escape meter.
+- **Land it**: the splash, `03250`, `05280`, `05281` with `613`.
+- **A session** is 120 s, with the combo capped at 2.8×. No cast, as in the story.
+
+**M10d, rafting across the lake.** Stroke physics from
+[suhasaraos/local-ai-agent-team-game](https://github.com/suhasaraos/local-ai-agent-team-game) (MIT):
+- **Strokes**: A/D, thrust 3.4 m/s², stamina, drag that's stronger sideways than forwards.
+- **Capsizing**: `04321` into `04330`; tapping Space climbs back on.
+- **The branch oar** wears out and snaps into `331`.
+- **The finish**: the lunge `04322`.
+- **Open question**: its 265 m slalom is longer than the lake. Either a shorter crossing with gates, which are
+  composed unless the game has a buoy prop, or a race to the far shore.
+
+**After M10** (noted only): the batting center (`03030`–`03032`), cleaning (`05480`–`05484` loops), skating (the rink
+is 2D only), the pillow fight (`03210`/`03211`, villa `ppadv222`).
 
 ## M11: the rhythm game (#13)
 

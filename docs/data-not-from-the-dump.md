@@ -4,7 +4,8 @@ hasu-web-reader's first rule holds here too: everything comes from the dump and 
 is left out and said so. This is the running list of where the campus walk shows something the dump doesn't give
 directly. The campus walk keeps its own list here (the user, 2026-12-23: it's a campus-only feature); the site's is
 hasu-web-reader's `docs/data-not-from-the-dump.md`. Add a row in the same change that adds one, with whether the user
-approved it. The kinds are the site's: "borrowed", "picked by the archive", "picked by eye", "outside the game" and
+approved it. Pieces taken from the private backup of the 蓮を散歩 mirror and minigame rules borrowed from other games
+(with their source and our changes) are listed here too. The kinds are the site's: "borrowed", "picked by the archive", "picked by eye", "outside the game" and
 "composed" (the strongest departure).
 
 | What | Where it shows | How it's made | Kind | Approved |

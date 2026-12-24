@@ -7,6 +7,18 @@ The Hasunosora Archive's campus walk: its plans, its data and the Unity version 
 - **Faithful to the game, built only from the game's own data and code.** Read the game's code before guessing (its
   `dump.cs` and `docs/game-data.md`); what isn't in the data is left out and said so. Anything made up (a spot, a
   schedule, a stand-in) needs the user's OK and a row in this repo's `docs/data-not-from-the-dump.md` (the campus walk's own list; the user, 2026-12-23).
+- **Where the game has nothing** (the user, 2026-12-24), take it in this order:
+  1. the private backup of the 蓮を散歩 mirror (`~/.cache/hasu-campus/site-mirror-backup/`, e.g. its 蓮ノ湖);
+  2. pieces we compose ourselves.
+
+  Each piece gets a row (kind "outside the game", source "蓮を散歩 mirror"). The mirror's files are never committed:
+  they stay git-ignored and load locally, like the game's bundles.
+- **Minigame rules are borrowed from open-source games** (the game has none), with each game's source named in its row.
+  Code ported from an MIT, BSD, Apache, zlib, Unlicense or CC0 project:
+  - keeps its copyright notice in the file header and in `THIRD_PARTY_NOTICES.md`;
+  - is pinned to the commit it came from, after re-reading that commit's LICENSE.
+
+  GPL or unlicensed games are borrowed for their rules only.
 - **Never commit game data** (this repo is public): bundles, decoded tables, fonts, icons and anything generated from
   them stay in git-ignored folders (`Local/`, `campus_manifest.json`, `out/`). Never commit MagicaCloth 2 (paid).
 - **Never upload images or videos to Pixelcloud.** PR pictures and videos go to hasu-web-reader's docs bucket
