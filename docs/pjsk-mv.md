@@ -896,6 +896,12 @@ from the effect timeline bundle (`live_pv/timeline/<mv>/effect`), whose prefabs 
     colour mode, no soft particles, fading or distortion): texture × vertex colour, drawn exactly.
   - **`Particles/Standard Unlit`** (0213): the shipped pass has fixed One / Zero, not Unity's source's property-bound
     blend; its sparkles at 147–152 s match the official video as drawn.
+- **Depth of field and effects** (2026-12-24): the effect programs write the depth-of-field CoC target as CoC × `_ZWrite`
+  (Default/Transparent, Mask-Distortion …); the Particle/Uber shaders only with `CALC_DEPTH`, else 0. Every
+  `CALC_DEPTH` material (83, 36 MVs) has `_ZWrite` on, and no depth-writing Uber material lacks it, so the player's
+  depth of field, which reads the depth buffer, blurs each as the game does. Also: `unity_builtin_extra` loads with the
+  built-in meshes (0123's hearts' `Mobile/Particles/Alpha Blended`, path id 10721), and `shader/unlit` is fetched
+  (0681's jewels' `Sekai/Unlit/TextureColor`: texture × `_Color`, opaque).
 - **Skinned meshes in effect prefabs** (2026-12-23): 104 in 9 MVs had been left out. All are boneless (Unity draws the
   mesh at its own node): exported as meshes, their blend shapes as glTF morph targets (each channel's last frame at
   Unity's full weight; positions only), the renderer's weights as `morphWeights`, the clips' `blendShape.<name>`
