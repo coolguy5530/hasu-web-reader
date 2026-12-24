@@ -109,6 +109,9 @@ displayed under each playable voice line on the card page (credited and linked b
   out a movie's line (cancelling its timer) and takes over the subtitles; the get movie's BGM stays under it and fades
   out when it ends. A tap on the page's 獲得演出 / 特訓演出 plays sound even with the gacha's sound off (its mute button
   isn't on the card page); the popup, which is in the gacha, keeps to it.
+  Those taps also set `navigator.audioSession.type` to `playback`: Web Audio on an iPhone otherwise follows the ringer
+  switch, which the old `<audio>` element of Voices didn't. A card voice's file is let go once it has played (a 70 s
+  line is about 13 MB decoded); the pull's own preloaded voices stay.
 - **The training movie's line** (#489, `TrainingMovieAnimationSceneController.StartTrainingVideo`, 5.1.0 RVA
   0x4220524): 特訓1回目 (`EvolveTimes` 1) plays `_in`, then `_loop`, with `training_0001` 4 s in (a 1 s wait and the
   cover's 3 s fade); the voice message (`EvolveTimes` 2) plays `_loop` alone with `message_0001` 1 s in. Cards with
