@@ -119,6 +119,17 @@ displayed under each playable voice line on the card page (credited and linked b
   「いつでも、いつまでも」 (`1021527`, cue `01040051`). Their three collection cues and the standard cue have
   byte-identical HCA waves and matching loop points, sheet volumes and categories in the corresponding
   `bgm_gacha_start` banks. The card page and gacha popup reuse those exports.
+  The training movies work the same way (#514): a non-empty name goes to `BgmPlayManager.PlayCollectionBgm` (0x4CA4E14,
+  `PlayBgm` if `IsExistCue` finds it) from the popup's `PlayAnimation`, before the animation, and plays until the popup
+  closes (`PlayHome`). An empty one (`OverrideBgm` 0, every other UR) leaves the BGM stopped (`SoundManager.Stop`). The 26
+  DR cards set `10000001` on both rows (入手時 and 特訓時, the DR popups `TPopupMemberGetDrCardAnimation` /
+  `TPopupMemberEvolveCardAnimation`). Its sheet is `bgm_collection_gacha_10000001@quest_dreamlive_0001`, Link-Like System,
+  whose AWB is byte-identical to `bgm_quest_dreamlive_0001`'s. No pull uses it, so `export_gacha_sound.py` exports it
+  under its own name. Its 32-byte AFS2 header matches three banks, so `export_bgm.find_awb` picks by the sheet's
+  `StreamAwbHash` (the AWB's MD5). The 11 URs above repeat their Get movie value on their training rows. The card page's
+  training movie plays `trainBgm` under its line, faded in and out over 0.4 s.
+  廻天の車窓 and 再臨の車窓 (1051511, 1052511) play 絢爛たる舞台 (`10501101`) for their Get and training movies, which the
+  dump doesn't give and a recording of the game's gallery does (#515, `docs/data-not-from-the-dump.md`).
 - **The training movie's line** (#489, `TrainingMovieAnimationSceneController.StartTrainingVideo`, 5.1.0 RVA
   0x4220524): 特訓1回目 (`EvolveTimes` 1) plays `_in`, then `_loop`, with `training_0001` 4 s in (a 1 s wait and the
   cover's 3 s fade); the voice message (`EvolveTimes` 2) plays `_loop` alone with `message_0001` 1 s in. Cards with

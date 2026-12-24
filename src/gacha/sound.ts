@@ -32,6 +32,10 @@ const BGM_PREFIX = bgmPath("bgm_").slice(0, -".webm".length);
 const DEFAULT_START_BGM = "bgm_gacha_start_0001";
 export const startBgm = (id: number | undefined) =>
   id ? `bgm_gacha_start_${String(id).padStart(7, "0")}` : DEFAULT_START_BGM;
+/** A card movie's BGM (StyleMovies.OverrideBgm, bgm_collection_gacha_<id:D8>): the pull cue with the same id and audio
+ * where one is exported, else the collection cue's own file (the DR cards' 10000001). Without sound.json, the pull cue. */
+const collectionBgm = (id: number | undefined, json: SoundJson | null) =>
+  !id || !json || json.bgm[startBgm(id)] ? startBgm(id) : `bgm_collection_gacha_${String(id).padStart(8, "0")}`;
 export const sePath = (key: string) => `/assets/gacha/sound/${key}.webm`;
 export const voicePath = (series: number, k: 1 | 2) => `/assets/gacha/voice/${series}_${k}.webm`;
 
@@ -97,6 +101,9 @@ export async function fetchWithProgress(url: string, onProgress: (loaded: number
   }
   return all.buffer;
 }
+
+/** A card movie's BGM and its file. */
+type MovieBgm = { loop: BgmLoop; path: string };
 
 /** what counts as the first interaction that lets sound start (pointerdown alone misses a keyboard or a scroll-free tap) */
 const GESTURES = ["pointerdown", "touchend", "click", "keydown"] as const;
@@ -384,12 +391,12 @@ class GachaSound {
 
 
   /** The card viewer's get movie: its own BGM and the card's get voice, the screen's BGM faded under it. */
-  private moment: { series: number; loop: BgmLoop | null; timers: number[]; voiceTimer: number | null; token: number; started?: boolean; overridden?: boolean; forceAudio?: boolean } | null = null;
+  private moment: { series: number; bgm: MovieBgm | null; timers: number[]; voiceTimer: number | null; token: number; started?: boolean; overridden?: boolean; forceAudio?: boolean } | null = null;
   private momentToken = 0;
 
   /** The card page's training movie (`TrainingMovieAnimationSceneController.StartTrainingVideo`): plays `training_0001`
    * (EvolveTimes 1) or `message_0001` (EvolveTimes 2) on a timer once the movie starts playing. */
-  private trainingMoment: { series: number; path: string; cue: string; delayS: number; timer: number | null; started?: boolean; overridden?: boolean } | null = null;
+  private trainingMoment: { series: number; path: string; cue: string; delayS: number; timer: number | null; bgm: MovieBgm | null; started?: boolean; overridden?: boolean } | null = null;
 
   /** Before a movie's sound starts: the get movie's and training movie's moments end and any card voice fades out. */
   private clearCardSound(): void {
@@ -416,7 +423,7 @@ class GachaSound {
     const bus = this.bgmBus;
     if ((!forceAudio && !this.on) || !ctx || !bus) return;
     const token = ++this.momentToken;
-    this.moment = { series, loop: null, timers: [], voiceTimer: null, token, forceAudio };
+    this.moment = { series, bgm: null, timers: [], voiceTimer: null, token, forceAudio };
     // the voice on hand by the time it's due, 5 s on (a slow link would start it late, the line running behind)
     void this.fetchBytes(voicePath(series, 2));
     if (this.bgm) {
@@ -424,17 +431,26 @@ class GachaSound {
       screen.fadeTo(0, FADE_S);
       this.moment.timers.push(window.setTimeout(() => this.moment?.token === token && screen.pause(), FADE_S * 1000));
     }
-    const cue = startBgm(override);
-    void Promise.all([this.buffer(bgmPath(cue)), loadSoundJson()]).then(async ([buf, json]) => {
-      if (this.moment?.token !== token) return;
-      const id = buf ? cue : DEFAULT_START_BGM;
-      if (!buf && id !== cue) buf = await this.buffer(bgmPath(id));
-      if (!buf || this.moment?.token !== token) return;
+    const m = this.moment;
+    this.playMovieBgm(override, DEFAULT_START_BGM, () => this.moment === m, (b) => (m.bgm = b));
+  }
+
+  /** A card movie's BGM fading in (BgmPlayManager.PlayCollectionBgm), or `fallback` when it can't load; `set` hands it
+   * to the movie if `live` says the movie is still on. */
+  private playMovieBgm(override: number | undefined, fallback: string | null, live: () => boolean, set: (bgm: MovieBgm) => void): void {
+    const ctx = this.ctx;
+    const bus = this.bgmBus;
+    if (!ctx || !bus) return;
+    void loadSoundJson().then(async (json) => {
+      let id = collectionBgm(override, json);
+      let buf = await this.buffer(bgmPath(id));
+      if (!buf && fallback && fallback !== id && live()) buf = await this.buffer(bgmPath((id = fallback)));
+      if (!buf || !live()) return;
       const loop = new BgmLoop(ctx, bus, buf, json?.bgm[id]?.loop ?? null);
+      set({ loop, path: bgmPath(id) });
       loop.volume = 0;
       loop.play();
       loop.fadeTo(json?.bgm[id]?.vol ?? 1, FADE_S);
-      this.moment.loop = loop;
     });
   }
 
@@ -461,11 +477,7 @@ class GachaSound {
     if (m.voiceTimer !== null) clearTimeout(m.voiceTimer);
     if (this.currentVoice?.source === "get" || !this.currentVoice) this.stopVoice(voiceFadeS);
     this.forget(voicePath(m.series, 2));
-    if (m.loop) {
-      const loop = m.loop;
-      loop.fadeTo(0, FADE_S);
-      window.setTimeout(() => loop.destroy(), FADE_S * 1000 + 50);
-    }
+    if (m.bgm) this.endMovieBgm(m.bgm);
     if (this.bgm && this.on) {
       const screen = this.bgm.loop;
       if (screen.paused) {
@@ -479,14 +491,17 @@ class GachaSound {
   /**
    * Prepare the training movie's line (`training_0001` or `message_0001`, as
    * `TrainingMovieAnimationSceneController.StartTrainingVideo` plays them), fetching it ahead; `trainingMovieStarted()`
-   * starts its timer once the movie plays.
+   * starts its timer once the movie plays. `bgm`: the movie's StyleMovies.OverrideBgm (DR cards and a few URs), which the
+   * gallery's popup starts with the movie and keeps until it closes; without one, no BGM plays.
    */
-  startTrainingMoment(series: number, path: string, cue: string, delayS: number): void {
+  startTrainingMoment(series: number, path: string, cue: string, delayS: number, bgm?: number): void {
     this.clearCardSound();
     playbackSession();
     this.unlock(true);
-    this.trainingMoment = { series, path, cue, delayS, timer: null };
+    const tm = { series, path, cue, delayS, timer: null, bgm: null as MovieBgm | null };
+    this.trainingMoment = tm;
     void this.fetchBytes(path);
+    if (bgm) this.playMovieBgm(bgm, null, () => this.trainingMoment === tm, (b) => (tm.bgm = b));
   }
 
   /** The training movie has started playing: its line after `delayS`. */
@@ -509,6 +524,15 @@ class GachaSound {
     if (tm.timer !== null) clearTimeout(tm.timer);
     if (this.currentVoice?.source === "training") this.stopVoice(voiceFadeS);
     this.forget(tm.path);
+    if (tm.bgm) this.endMovieBgm(tm.bgm);
+  }
+
+  /** A movie's BGM ending with it: faded out, then let go, its decoded copy too (40 MB or so for two minutes; the bytes
+   *  stay for a replay), unless the screen plays it. */
+  private endMovieBgm({ loop, path }: MovieBgm): void {
+    loop.fadeTo(0, FADE_S);
+    window.setTimeout(() => loop.destroy(), FADE_S * 1000 + 50);
+    if (!this.wantBgm || path !== bgmPath(this.wantBgm)) this.decoded.delete(path);
   }
 
   /** Let a card voice's file go (isCardVoice); one playing keeps its own buffer until it ends. */

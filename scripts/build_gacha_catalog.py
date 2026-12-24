@@ -593,11 +593,26 @@ def main() -> None:
     all_cards = {}
     # Get movie (MovieType 1 in the card gallery). OverrideBgm 1 is the standard cue; the other cues for playable
     # movies share audio with bgm_gacha_start files (docs/card-viewer.md, "Get movie BGM").
+    style_movies = master_rows("StyleMovies")
     get_movie_bgm = {
         int(r["CardSeriesId"]): int(r["OverrideBgm"])
-        for r in master_rows("StyleMovies")
+        for r in style_movies
         if r["MovieType"] == "1" and int(r["OverrideBgm"]) > 1 and int(r["CardSeriesId"]) in movies
     }
+    # The training movie's BGM (MovieType 2; a MovieType 3 row has the same value). The 26 DR cards set 10000001
+    # (Link-Like System) and the 11 URs with their own get movie BGM repeat it. Every other card has 0, so no BGM plays
+    # (docs/card-viewer.md, "Get movie BGM")
+    train_bgm = {int(r["CardSeriesId"]): int(r["OverrideBgm"]) for r in style_movies if r["MovieType"] == "2" and int(r["OverrideBgm"]) > 1}
+    # the card page plays it for the voice message too (the MovieType 3 row), so the two must agree
+    for r in style_movies:
+        if r["MovieType"] == "3" and int(r["CardSeriesId"]) in train_bgm and int(r["OverrideBgm"]) != train_bgm[int(r["CardSeriesId"])]:
+            sys.exit(f"{r['CardSeriesId']}: StyleMovies' two training rows set different OverrideBgm")
+    # 廻天の車窓 / 再臨の車窓 (the second 2025 PARTY!, 1050418): the dump gives their Get movie the standard cue
+    # (OverrideBgm 1) and their training movies none (0), but a recording of the game's gallery plays 絢爛たる舞台, the
+    # PARTY! track, under 再臨の車窓's 特訓2回目, as the first PARTY!'s cards set on all three rows (#515,
+    # docs/data-not-from-the-dump.md)
+    for sid in (1051511, 1052511):
+        get_movie_bgm[sid] = train_bgm[sid] = 10501101
     full_art = ROOT / "public" / "assets" / "gacha" / "card-full"
     one_art = 0
     for sid in sorted(series_info):
@@ -623,6 +638,7 @@ def main() -> None:
             "lt": LIMITED.get(series_limited.get(sid, 0), None), "art": [art[0], art[-1]] if len(art) > 1 else art,
             **({"movie": 1} if sid in movies else {}),
             **({"getBgm": get_movie_bgm[sid]} if sid in get_movie_bgm else {}),
+            **({"trainBgm": train_bgm[sid]} if sid in train_bgm else {}),
             # its home movies (picture_ur_home), before and after training
             **({"home": homes} if homes else {}),
             **({"fb": featured_in[sid]} if featured_in.get(sid) else {}),
