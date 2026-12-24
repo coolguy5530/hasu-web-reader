@@ -35,13 +35,34 @@ interface TextureSpec {
   ktx2?: string;
   scale?: number[];
   offset?: number[];
-  /** the texture's wrap modes where they aren't Repeat (export_pjsk_mv_stage.py; stages exported before 2026-12-22 lack it) */
-  sampler?: { m_WrapU?: number; m_WrapV?: number };
+  /** the texture's wrap modes where they aren't Repeat, its filter mode where it's Point (export_pjsk_mv_stage.py's
+   * texture_sampling; stages exported before 2026-12-22 lack it, before 2026-12-24 the filter) */
+  sampler?: UnitySampler;
+  /** 1: the texture has no mip levels in the game (exports before 2026-12-24 lack it) */
+  mipCount?: number;
 }
+
+export type UnitySampler = { m_WrapU?: number; m_WrapV?: number; m_FilterMode?: number };
 
 /** UnityEngine.TextureWrapMode (Repeat, Clamp, Mirror, MirrorOnce: WebGL has no mirror-once, mirrored) as three's */
 export function unityWrap(mode: number | undefined): THREE.Wrapping {
   return [THREE.RepeatWrapping, THREE.ClampToEdgeWrapping, THREE.MirroredRepeatWrapping, THREE.MirroredRepeatWrapping][mode ?? 0] ?? THREE.RepeatWrapping;
+}
+
+/**
+ * A loaded texture filtered as the game's: Point (FilterMode 0) nearest, and one without mip levels in the game sampled
+ * as stored (no generated mips, which drew distant WebP textures softer than the game's; the KTX2 path carries the
+ * game's own levels). Before it's first uploaded.
+ */
+export function unityFiltering(tex: THREE.Texture, spec: { sampler?: UnitySampler; mipCount?: number }) {
+  if (spec.mipCount === 1) {
+    tex.generateMipmaps = false;
+    tex.minFilter = THREE.LinearFilter;
+  }
+  if (spec.sampler?.m_FilterMode === 0) {
+    tex.generateMipmaps = false;
+    tex.magFilter = tex.minFilter = THREE.NearestFilter;
+  }
 }
 
 interface MaterialDef {
@@ -964,6 +985,7 @@ export async function loadMvEnvironment(base: string, signal?: AbortSignal): Pro
     tex.colorSpace = THREE.NoColorSpace; // raw: the game multiplies texels as stored
     tex.wrapS = unityWrap(spec.sampler?.m_WrapU);
     tex.wrapT = unityWrap(spec.sampler?.m_WrapV);
+    unityFiltering(tex, spec);
     tex.channel = channel;
     applyTransform(tex, spec);
     textures.add(tex);

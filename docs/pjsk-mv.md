@@ -443,10 +443,36 @@ The exporter writes `pjsk/mv/<id>/stage/` in the shape pjsk-hasu's stage player 
 - **`--keep-textures`** reuses the texture files an earlier export of the MV wrote: stage.json and stage.glb only, 1.4 s
   an MV instead of minutes (used for the controller and camera-adjustment re-export of all 245 stages, 2026-12-21).
 - **Not yet:**
-  - Height fog and lens flares (the player reads `heightFog` / `lensFlares`, the exporter doesn't write them), water
-    caustics, and the effect and penlight timelines.
+  - Lens flares (the player reads `lensFlares`, the exporter doesn't write them), water caustics
+    (live_pv/model/water_caustics/<mv>, not fetched), and the effect and penlight timelines.
   - The light components' authored values: the scene that holds them isn't in any bundle, so a field without a track
     keeps the player's default.
+
+## Height fog (2026-12-24)
+
+- **Its own bundle:** `live_pv/model/height_fog/<mv>` (AssetBundleNames.GetLiveHeightFogPath), loaded by
+  `MVDataLoader.LoadHeightFog` (0x56145D4) when `stageInfo.enableHeightFog`: 29 MVs (0423, 0441, 0442, 0471, 0473, 0474,
+  0478, 0484, 0489, 0500, 0539, 0550, 0560, 0571, 0572, 0586, 0597, 0600, 0610, 0643, 0706, 0728, 104740,
+  204840–204845); 0570 has a bundle but the flag off. Not in the stage bundles, so it was never fetched before.
+  `pjsk_mv_ingest.py` fetches it with the stage now.
+- **The volume:** one `HeightFog` GameObject, a MeshRenderer on Unity's built-in Cube (path id 10202) and a
+  `HeightFogController`, put under the MV's root with its local transform. The controller makes its material from
+  `Hidden/Sekai/Live/HeightFog` (in the APK's asset pack, not a bundle) and, unless `lockPositionAndScale`, puts the
+  box on the camera at scale 1 every LateUpdate. Only 0423 locks it (25 × 4 × 41 m at (0, 1.7, 2)).
+- **The track:** the stage timeline's `HeightFogTrack` in 24 of them (0474, 0539, 0550, 0597 and 104740 have none, and
+  their controllers' intensity is 0, so no fog). `HeightFogMixerBehaviour`: no clip with weight above 0 sets the
+  intensity to 0; the strongest clip sets every field but the noise (the controller's header says noise can't be
+  changed from the timeline), its `axisMode` too (0423 switches between x, y and z). Each `Reference*Blend` is
+  `BlendBase.CalcBlend` over the clip's span, `Mathf.Lerp` clamped. No clip has ease or blend; no controller uses the
+  day / night preset blend (`fogMode` 1) or `useDirectParams`.
+- **The player** (`src/mv/stage/heightFog.ts`, first ported from Cleista's) matches the game's shader line for line:
+  the world position from the depth, the height bend past `distanceEnd`, the distance and noise terms, the colour
+  towards `_SekaiShadowColor` facing along the light, back faces with ZTest Always and alpha blending, and the
+  controller's uniforms (`_HeightParams` = heightStart, heightEnd, farDistanceHeight, farDistanceOffset;
+  `_NoiseParams.w` = 1 / noiseScale; `_FogAxisOption` the axis). The exporter writes `heightFog` in stage.json: the
+  controller's fields, the cube in glTF axes, the transform, the render queue and the clips as serialized.
+- **Not the same:** the player draws the fog over the whole frame after the scene, where the game draws it at its
+  render queue (3001 or 3107), so effects drawn after it in the game get fogged here.
 
 ## Hidden dancers and props (2026-12-21)
 
@@ -459,8 +485,19 @@ The exporter writes `pjsk/mv/<id>/stage/` in the shape pjsk-hasu's stage player 
   GameObject's `m_IsActive` and SkinnedMeshRenderer `m_Enabled`), switched off with its dancer;
   `export_pjsk_mv_items.py` resolves them as the prop's own (they were skipped before).
 - **Not played:** `AccessoryActiveTrack` (27 MVs: a PJSK costume's head accessories), `MeshEnable_<mv>_<nn>` on
-  `Character<n>_MV` (the PJSK body's own MeshRenderers), `CharacterShadowTrack`, `CharacterReflectionOffTrack`,
-  `CharacterHeightOverrideTrack`, `CharacterHeelOffsetOffTrack`.
+  `Character<n>_MV`, `CharacterShadowTrack`, `CharacterReflectionOffTrack`, `CharacterHeightOverrideTrack`,
+  `CharacterHeelOffsetOffTrack`.
+- **`MeshEnable_*` on the Character tracks** (13 MVs, 89 clips; checked 2026-12-24): every clip binds the same two
+  paths (crc32 379418216 and 4172224014: `m_Enabled` of a MeshRenderer, typeID 23, or `m_IsActive`; 0630 four), and
+  every dancer of an MV switches at the same moments (0500 off until 41.57 s, on to 81.2, on 99.3–111.4; 0680 off
+  66.7–74.6 s; 0583 off 46.8–58.4 s). MeshRenderers, so not the skinned body. Neither path is any sub-path of a
+  PJSK body (`03/0001/ladies_l`, 0500's own `19/9001/ladies_m`) or face bundle, nor any string literal of the 7.2.0
+  client: they're objects the game builds under the character at runtime, so what they show is unknown. Left out.
+- **`m_Loop`** (AnimationPlayableAsset.LoopMode: 0 the clip's own setting, 1 on, 2 off): one clip pair sets it,
+  0682 あなたしか見えないの's insert copy 5 (`motion_0682_05_insB` / `face_0682_05_insB` at 105.38 s, a 1.63 s asset
+  played for 13.23 s). `pjsk_mv_export.py` records it, the packager writes `loop: true` and `schedule.ts` wraps the
+  clip time within the asset (it froze for 12.8 s before). No packaged AnimationClip sets `m_LoopTime`, so the rest
+  hold.
 
 ## Insert copies (2026-12-22)
 
@@ -687,6 +724,10 @@ the game's raw blocks, every mip level (export_astc.py's `astc_levels` and `ktx2
 stores them, which the player's texture transform takes: t = v·s + o instead of 1 − (v·s + o)). The player loads the
 KTX2 where the GPU has ASTC (`astcSupported()`, as the costumes; `?astc=0` turns it off) and the WebP elsewhere.
 Effect textures and the mesh flares are WebP only (MvEffects samples top-down images).
+- **Filtering (2026-12-24):** 397 of 400 sampled stage textures have no mip levels in the game (`m_MipCount` 1). The
+  KTX2 path samples them as stored; the WebP path made mips and drew distant ones softer. Both exporters now write
+  `mipCount: 1` for those and the filter mode where it's Point (`sampler.m_FilterMode` 0: 18 effect textures), and the
+  player samples them so (`unityFiltering`).
 - KILLER: 9.5 MB of PNG became 2.8 MB of WebP; the KTX2s are 23.7 MB raw, 4.1 MB gzipped (the upload script now
   gzips `.ktx2`), and take about a tenth of an RGBA texture's GPU memory (what runs iPhones out of memory). Visible
   colour (alpha-weighted) is 35 dB or better against the PNGs, median 48 dB; alpha is exact. Both paths render the

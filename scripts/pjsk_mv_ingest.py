@@ -98,7 +98,7 @@ def bundle_list(mv: str) -> list[str]:
 
 
 def stage_bundles(mv: str) -> list[str]:
-    """The stage, decorations, override textures, camera decoration and flare textures an MV's stage needs."""
+    """The stage, decorations, override textures, camera decoration, height fog and flare textures an MV's stage needs."""
     import UnityPy
 
     UnityPy.config.FALLBACK_UNITY_VERSION = "2022.3.52f1"
@@ -116,6 +116,8 @@ def stage_bundles(mv: str) -> list[str]:
         names.append(f"live_pv/model/stage_override_texture/{mv}")
     if data.get("cameraInfo", {}).get("hasCameraDecoration"):
         names.append(f"live_pv/model/camera_decoration/{mv}")
+    if s.get("enableHeightFog"):
+        names.append(f"live_pv/model/height_fog/{mv}")
     names.append(f"live_pv/model/mesh_flare_para/textures/{mv}")
     return names
 

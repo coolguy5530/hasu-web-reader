@@ -459,8 +459,8 @@ Other sessions have these. Check before starting something that overlaps.
   light controllers, light-shaft alpha, hidden dancers, smoke shaders, the camera's height adjustment, Euler rotation
   orders (upright guitars) and int fields (screens showing the dancers). Left, per the report in the main checkout's
   `.inspect-tmp/mv-compare/all-1220/REPORT.md`:
-  - **Backdrops and set pieces** (#365): blank or black backdrops, chroma-green panels, extra set pieces, height fog
-    and lens flares not exported.
+  - **Backdrops and set pieces** (#365): blank or black backdrops, chroma-green panels, extra set pieces, lens flares
+    not exported (height fog is since 2026-12-24, #398).
   - **Crowds, penlights, single effects** (#366).
   - **Lighting and post differences** (#367). (CharacterOverrideTrack is played since 2026-12-22, PR #391.)
 - **MV field audit** (#398, 2026-12-22): the exports checked field by field against the player (`docs/pjsk-mv.md`, "The
@@ -472,8 +472,12 @@ Other sessions have these. Check before starting something that overlaps.
     spring-bone settings (`docs/pjsk-mv.md`, "Sitting and guitar bodies"); low value while that tile wears base costumes.
   - **Stretched billboards' camera velocity** (6 systems in 0368): Unity's `Camera.velocity` needs frames a batchmode
     oracle doesn't run; measure it in a played scene, then play it.
-  - The `m_Loop` and `MeshEnable_*` clips, Point filtering.
-    `scripts/check_mv_coverage.py` lists them and fails on a value nobody has checked; run it after each export.
+  - **The dancers' light and character tracks** (2026-12-24): DirectionalLight shadow colour, threshold and HSV,
+    specular colour, `CharacterPartsAmbientLightTrack` (28 MVs), `SpringBoneSlowTrack` (7), `WaterEyeTrack` (52):
+    the game's values are for PJSK shading, not the Hasu toon; the user's call whether and how to map them.
+  - `MeshEnable_*` clips on the Character tracks (13 MVs): two objects the game builds at runtime, unknown
+    (`docs/pjsk-mv.md`, "Hidden dancers and props").
+    `scripts/check_mv_coverage.py` lists what's left and fails on a value nobody has checked; run it after each export.
 - **Insert copies against the official videos** (#392, 2026-12-22): the copies and override tracks of 26 MVs play
   (`docs/pjsk-mv.md`, "Insert copies"); 0091 and 0277 match their videos, the other 24 have no official upload yet
   (mostly JP-only songs). Compare them when the videos are downloaded.

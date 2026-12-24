@@ -48,7 +48,7 @@ import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js
 import { sampleSpan } from "../schedule";
 import { toonGlobals } from "../../engine/gameToonMaterial";
 import { AUTO_DISABLE_ALPHA, aimLookAt } from "./controllers";
-import { type AdoptedMonitor, brightnessScale, FOG_GLSL, fogKind, lightKind, stageLight, unityWrap } from "./MvEnvironment";
+import { type AdoptedMonitor, brightnessScale, FOG_GLSL, fogKind, lightKind, stageLight, unityFiltering, type UnitySampler, unityWrap } from "./MvEnvironment";
 
 // ---------------------------------------------------------------- data
 
@@ -133,7 +133,7 @@ interface RendererDef {
 /** stretched billboards and velocity-aligned billboards and meshes need each particle's velocity */
 const needsVelocity = (rd: RendererDef) => rd.renderMode === 1 || (rd.m_RenderAlignment === 4 && ((rd.renderMode ?? 0) === 0 || rd.renderMode === 4));
 
-interface TextureSpec { uri?: string; scale?: number[]; offset?: number[]; sampler?: { m_WrapU?: number; m_WrapV?: number } }
+interface TextureSpec { uri?: string; scale?: number[]; offset?: number[]; sampler?: UnitySampler; mipCount?: number }
 
 interface MaterialDef {
   name: string;
@@ -1946,7 +1946,7 @@ export async function loadMvEffects(base: string, signal?: AbortSignal): Promise
     // Unity's wrap modes (a quarter ring tiled 2 x 2 and mirrored is a whole ring: cir_07_rap, Lens flare_03)
     const wrapS = unityWrap(spec.sampler?.m_WrapU);
     const wrapT = unityWrap(spec.sampler?.m_WrapV);
-    const key = `${spec.uri}|${wrapS}|${wrapT}`;
+    const key = `${spec.uri}|${wrapS}|${wrapT}|${spec.sampler?.m_FilterMode ?? 1}|${spec.mipCount ?? 0}`;
     let p = textures.get(key);
     if (!p) {
       p = texLoader.loadAsync(`${base}/${spec.uri}`).then(
@@ -1955,6 +1955,7 @@ export async function loadMvEffects(base: string, signal?: AbortSignal): Promise
           tex.colorSpace = THREE.NoColorSpace;
           tex.wrapS = wrapS;
           tex.wrapT = wrapT;
+          unityFiltering(tex, spec);
           return tex;
         },
         (e) => {
