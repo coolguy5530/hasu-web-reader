@@ -2885,9 +2885,11 @@ again: the viewer's entry for every build, the placeholder plugin gone, the Memb
     0.63 cm RMS of ours (Costume cloth, motion oracle). A vertex cloth (MeshCloth) built with `seatedDrape`
     (`setUpMagicaDrape` in `cloth.ts`) drapes its particles that would lie on a seated lap, picked by shape and place:
     the cloth collides with a thigh or shin collider, its fixed particles are above the knees and below the neck (not
-    long hair) and its moving ones hang below their roots at rest and go round both legs (a trouser leg or a hanging belt
-    end follows its leg); the moving particles ahead of the hips at rest, from the knees up to half way from the hips to
-    the waist (a coat's chest and a long skirt's hem below the knees keep the game's), take the thigh on their side
+    long hair) and its moving ones hang below their roots at rest, their front down onto the thighs (its lowest a tenth
+    of the way from the hips to the knees or more, `DRAPE_HEM`: not a top whose hem ends at the hips, below) and round
+    both legs (a trouser leg or a hanging belt end follows its leg); the moving particles ahead of the hips at rest,
+    from the knees up to half way from the hips to the waist (a coat's chest and a long skirt's hem below the knees keep
+    the game's), take the thigh on their side
     (either, down the middle), with the UTJ drape's thresholds and easing (`seatedDrape.ts`, shared with it). A
     draped particle loses its bending, its angle limit and the tether's limit on coming nearer its root, keeps a fifth of
     its angle restoration and feels five times its cloth's gravity (0.2 on Sayaka's skirt: too light to lay the panel
@@ -2921,9 +2923,35 @@ again: the viewer's entry for every build, the placeholder plugin gone, the Memb
     Tsuzuri's link and Sayaka's `3001103209` seated:
     [sheet](https://storage.googleapis.com/hasu-archive-docs/docs/media/skirt-pleats-before-after.jpg). Bone
     cloth isn't draped: laid down, a bone skirt's skin between its chains cut into the thighs (`3019102201` seated: render
-    vertices inside a leg collider 159 → 257, up to 8 cm deep; Ceras `3024105201` 0 → 37). Of the 173 costumes with a
-    vertex cloth that collides with the legs, 162 are `Skirt`s; the test may also take a cardigan, a hoodie, a mantle and
-    two shirts' tails, not looked at seated (#403). Pictures: `.inspect-tmp/seated-ridge/` (main checkout).
+    vertices inside a leg collider 159 → 257, up to 8 cm deep; Ceras `3024105201` 0 → 37), and `3019102201`'s skirt
+    already collides by its links (MagicaCloth's edge mode, between chains too), so no setting is left to keep that skin
+    out. Pictures: `.inspect-tmp/seated-ridge/` (main checkout).
+    - **What else the test takes** (2026-12-23, #403): of the 176 costumes with MagicaCloth vertex cloth, it took 168
+      cloths: 164 skirts (`Skirt`, `Skirt_mesh`), a hoodie and four cloths whose front ends at the hips: the cardigan of
+      `2014104103` (its lowest moving particle ahead of the hips 5% of the way from the hips to the knees), the shirt
+      tails of `2004104305` (just above the hips) and `2007901101` (well above), and the `Skirt` of `3026105101`, a
+      tailcoat's short front flaps over trousers with long tails behind (above). The mantle (`3024105101`) never was:
+      none of its moving particles is ahead of the hips between the knees and the lap. Each was rendered seated
+      (`mot_00_20940`, `mot_00_20440`, held at 5 s) with the drape on and off (dev `?drape=0`) and measured on its own
+      leg colliders. Draped, the cardigan's front stood out flat over the lap like a lid
+      ([sheet](https://storage.googleapis.com/hasu-archive-docs/docs/media/drape403-cardigan.jpg)); `2004104305`'s shirt
+      moved at most 3.4 cm (clearance over the thighs median 1.1 → 1.2 cm) and `2007901101`'s not at all; the tailcoat's
+      front flaps lifted off the lap (up to 5.7 cm; vertices inside a leg collider 13 → 20). So a cloth's front has to
+      reach a tenth of the way down the thighs (`DRAPE_HEM`); the shortest skirt's reaches 13% (`3021102203`). Its
+      lowest particle overall wouldn't do: the tailcoat's tails hang far lower than its front. The hoodie (`2014104302`,
+      a long open one hanging at her sides) keeps the drape: it moves under 2.2 cm, nothing over the thighs, and it
+      holds still after 10 s of the held pose (in the first 3 s it settled 1.4 mm in a second, the game's 0.01). Short
+      skirts, by the same renders (vertices inside a leg collider, game's → draped): `3015104101` 91 → 0, `3021103205`
+      26 → 0 (`mot_00_20940`), `2014104103` 85 → 0 (`mot_00_20440`: the game's front panel lay 9–10 cm under the thigh
+      line, draped it lies on them, 0.3 cm median off, so the layer under it shows; still after 10 s, though it took
+      over 3 s to settle), `2023102311` and `2024102311` about 90 either way (the game's skirt already in the legs), the
+      rest 0 → 0 and nearer the thighs. The shortest, `3021102203`, slides its front about 3 cm back toward the hips in
+      `mot_00_20440` and its hem still creeps 3.3 mm a second after 10 s held (at most 1.3 mm a step; the game's 0.04
+      mm): #483. Leaving out the four changes nothing else: the other 164 cloths' vertices are bit for bit as before
+      (Unity's seated `mot_00_20940` capture replayed), and Tsuzuri's `3001102201` and Sayaka's `3001103209` seated in
+      both motions and all six costumes standing (`mot_00_00010`) render the same pixels as before. Tools and sheets:
+      `~/.cache/hasu-web-reader/drape403/` (`lap403.mjs` renders and measures in the viewer, `scan.ts` lists what the
+      test takes, `eqv.ts` compares two builds).
 - **Rooms** (View → Room, 2026-12-18 at the user's ask): the With×MEETS rooms in 3D around the members instead of a
   picture, the masterdata's livelocations names (`部室`, `梢自室`, `撮影スタジオ`…), the 14 with a room-shader export
   (`live/stage/3d_stage_NN.glb`, 2–18 MB, loaded when picked, under 0.7 s from the local store in headless Chrome on

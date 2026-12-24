@@ -335,11 +335,10 @@ Other sessions have these. Check before starting something that overlaps.
 - **Concert stages 01 and 18's realtime probes reflect the members** (#480, 2026-12-23, from PR #479's review): a room's
   venue sits under the ground with the members, so `LiveVenue.probeRoot()` captures them too; give it a parent that
   follows the ground, as `LiveSetting.root` does.
-- **The seated MagicaCloth drape beyond skirts** (#403, 2026-12-22): `seatedDrape`'s vertex-cloth test (leg collider,
-  fixed above the knees and below the neck, round both legs) may also take a cardigan, a hoodie, a mantle and two shirts'
-  tails (of 173 costumes), between the knees and the lap; none was looked at seated. Bone-cloth MagicaCloth skirts keep
-  the game's: laid down, their skin between chains cut into the thighs (`3019102201` seated: render vertices inside a
-  leg collider 159 → 257, up to 8 cm deep). `docs/live-viewer.md`, "Seated coats drape".
+- **The seated drape on the shortest skirt** (#483, 2026-12-23): `seatedDrape` on `3021102203` seated in
+  `mot_00_20440` slides its front about 3 cm back toward the hips and its hem still creeps 3.3 mm a second after 10 s
+  of the held pose (the game's 0.04 mm); nothing goes into the legs. No shape test separates it from the short skirts
+  that drape well. `docs/live-viewer.md`, "Seated coats drape".
 - **More 3D sets for the character viewer** (#161, after the With×MEETS rooms, 2026-12-18): the story's sets are in
   (77, 2026-12-20, `docs/live-viewer.md` "Rooms"), 152 since 2026-12-21 (with the open-floor search, seen from 270°);
   9 are left out for want of a room round her or for being pieces (222, 295, 123, retried 2026-12-21; 156, 117, 118,
