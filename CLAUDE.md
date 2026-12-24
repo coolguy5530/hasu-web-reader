@@ -9,8 +9,8 @@ The Hasunosora Archive's campus walk: its plans, its data and the Unity version 
   schedule, a stand-in) needs the user's OK and a row in this repo's `docs/data-not-from-the-dump.md` (the campus walk's own list; the user, 2026-12-23).
 - **Never commit game data** (this repo is public): bundles, decoded tables, fonts, icons and anything generated from
   them stay in git-ignored folders (`Local/`, `campus_manifest.json`, `out/`). Never commit MagicaCloth 2 (paid).
-- **Never upload images to Pixelcloud.** PR pictures go to hasu-web-reader's docs bucket (its
-  `scripts/upload_docs_media.sh`).
+- **Never upload images or videos to Pixelcloud.** PR pictures and videos go to hasu-web-reader's docs bucket
+  (`gs://hasu-archive-docs/docs/media/`, as its `scripts/upload_docs_media.sh` does).
 - **One heavy thing at a time on the Mac:** run Unity only through `node tools/run_unity.mjs` (the shared heavy lock).
 
 Here:
@@ -25,6 +25,13 @@ Here:
 - `data/campus/` comes from `tools/make_campus_npcs.py`; regenerate it rather than editing it. Don't run `--site` from
   here: when the browser version should get the new data, tell the user, and a session in hasu-web-reader copies it
   over (`--site` into its worktree, then a PR there).
+- **PRs show the change on video, recorded from headless Unity** (as hasu-web-reader's PRs carry frames and grids from
+  headless Chrome). Anything you can see (walking, a room, the HUD or a menu, faces, the sky, a member's motion) gets a
+  short MP4 in its PR: the play-mode test writes frames at a fixed `Time.captureFramerate` in a batch run through
+  `node tools/run_unity.mjs`, and ffmpeg joins them (into the git-ignored `out/`). Show before and after when the change
+  alters something that's already there. Upload it to the public docs bucket like the pictures, and link it from the
+  PR. A session can't render until the Metal cache is warm, so if frames come out empty or the sky is on its stand-in,
+  say so and ask the user for one Terminal.app run. Don't claim a visual change works without the video or pictures.
 - When a change is done: a PR here, one `/code-review`, the play-mode tests pass, then squash-merge; keep the branch.
   A change that is only docs is committed and pushed straight to main, with no branch or PR.
 - Unity 2022.3.62f2 only (the version that loads the game's bundles); the user's game-dev skills are written for Unity 6.
