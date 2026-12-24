@@ -228,21 +228,6 @@ export function CardPage({ series, cards, index, lang, save, list, onBack, onOpe
     setReplayRun((n) => n + 1);
   }, [media]);
 
-  // the training movie's line (TrainingMovieAnimationSceneController.StartTrainingVideo, 5.1.0 RVA 0x4220524):
-  // EvolveTimes 1 plays picture_ur_training_<series>_in, then _loop, with training_0001 4 s in (a 1 s wait and the
-  // cover's 3 s fade); EvolveTimes 2 plays _loop with message_0001 1 s in. A card with only message_0001 plays it as
-  // the first
-  const trainingVoice = detail?.voices?.find((v) => v[0] === "training_0001") ?? null;
-  const messageVoice = detail?.voices?.find((v) => v[0] === "message_0001") ?? null;
-  const bothTrainVoices = !!(trainingVoice && messageVoice);
-  const trainVoice = bothTrainVoices ? (trainMode === "message" ? messageVoice : trainingVoice) : (trainingVoice ?? messageVoice);
-  const trainingStartsLoop = bothTrainVoices && trainMode === "message";
-  useEffect(() => {
-    if (media !== "training" || !trainVoice) return;
-    gachaSound.startTrainingMoment(series, voiceUrl(series, trainVoice), trainVoice[0], trainingStartsLoop ? 1 : 4);
-    return () => gachaSound.endTrainingMoment(0.22);
-  }, [media, series, trainVoice, trainingStartsLoop]);
-
   const pos = list.indexOf(series);
   const prev = pos > 0 ? list[pos - 1] : null;
   const next = pos >= 0 && pos < list.length - 1 ? list[pos + 1] : null;
@@ -392,25 +377,6 @@ export function CardPage({ series, cards, index, lang, save, list, onBack, onOpe
                 </button>
               </div>
             )}
-            <div className="absolute bottom-2.5 right-2.5 z-30 flex gap-1.5">
-              {detail?.voiceText && (
-                <button
-                  type="button"
-                  onClick={() => setSubsOn((on) => !on)}
-                  aria-pressed={subsOn}
-                  aria-label={p.subs}
-                  title={p.subs}
-                  className={`flex h-10 w-10 items-center justify-center rounded-full backdrop-blur ${subsOn ? "bg-black/55 text-white hover:bg-black/70" : "bg-black/40 text-white/45 hover:bg-black/60"} ${FOCUS}`}
-                >
-                  <Captions size={16} />
-                </button>
-              )}
-              {media === "art" && (
-                <button type="button" onClick={() => setZoom(true)} aria-label={p.zoom} title={p.zoom} className={`flex h-10 w-10 items-center justify-center rounded-full bg-black/55 text-white backdrop-blur hover:bg-black/70 ${FOCUS}`}>
-                  <Expand size={16} />
-                </button>
-              )}
-            </div>
           </Stage>
           {/* what the picture shows (the popup's Show segment): only where there's more than the art */}
           {!!(card.home?.length || card.movie || detail?.training) && (
