@@ -200,6 +200,9 @@ export function CardViewer({ series, lang, save, titles, onClose, gachaHref, nav
     setGetPart("in");
   }
   useEffect(() => ref.current?.focus({ preventScroll: true }), []);
+  useEffect(() => {
+    setDetail(null);
+  }, [series]);
   // the get movie's sound: its BGM over the screen's (faded) and the card's get voice (sound.ts); ends when the view
   // changes or the viewer closes
   useEffect(() => {
@@ -292,7 +295,7 @@ export function CardViewer({ series, lang, save, titles, onClose, gachaHref, nav
             }
           />
           {/* above the loading pill in the bottom-right corner (the get movie's loop loads while its line plays) */}
-          <HeroVoiceSubtitles series={series} detail={detail} defaultCid={card.m[0] ?? null} lift={56} />
+          <HeroVoiceSubtitles series={series} detail={detail} defaultCid={card.m[0] ?? null} lang={lang} lift={56} />
           <CornerLoading waiting={held.waiting} progress={held.progress} />
           <button type="button" onClick={onClose} aria-label={v.close} title={v.close} className={`absolute right-2 top-2 flex h-10 w-10 items-center justify-center rounded-full bg-black/50 text-white hover:bg-black/70 ${FOCUS}`}>
             <X size={18} />
