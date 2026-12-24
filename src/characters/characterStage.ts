@@ -390,6 +390,17 @@ export class CharacterStage {
    */
   private setting: LiveSetting;
   private liveStageWanted = false;
+  /**
+   * A change of place settled each frame (settlePlace), so what shows stays until what replaces it is ready and the
+   * two swap in one frame, the song going on (the user, 2026-12-23: a stage switched mid-song cut through a blank
+   * second): the live's stage asked for (setLiveStage, kept on while a room loads), the picture to go once a room or
+   * the live's stage is up (setBackground(null)), and the room to go once the live's stage is up (setRoom(null)).
+   */
+  private liveStageAsked = false;
+  private clearBackdrop = false;
+  private roomLeaving = false;
+  /** The room being loaded (setRoom), the one shown staying until it's in. */
+  private roomLoadingId: string | null = null;
   private liveCam: LiveCamera | null = null;
   private fovBeforeLiveCam = 0;
   /** A performance played at the last step (its end leaves the live camera). */
@@ -891,9 +902,16 @@ export class CharacterStage {
    */
   setBackground(id: string | null) {
     const token = ++this.backgroundToken;
+    this.clearBackdrop = false;
     this.checkered = id === "transparent";
-    if (!id || this.checkered) {
+    if (this.checkered) {
       this.showBackdrop(null);
+      return;
+    }
+    if (!id) {
+      // (a room or the live's stage coming: the picture stays until it's up: settlePlace)
+      this.clearBackdrop = true;
+      this.dirty = true;
       return;
     }
     // a story background's id, or a picture of the viewer's own (a data URL: ownPicture.ts)
@@ -1158,11 +1176,23 @@ export class CharacterStage {
   /** A shot on a dancing performer (or a dancing group) keeps them in it: the view slides across the floor after her hips. */
   private followHer(dt: number) {
     const hips = this.followPoint();
-    if (!hips || !this.follow || this.glide) return;
+    if (!hips || !this.follow) return;
     const k = 1 - Math.exp(-dt / 0.3);
-    const dx = (hips.x + this.follow.x - this.controls.target.x) * k;
-    const dz = (hips.z + this.follow.y - this.controls.target.z) * k;
+    // on its way to a shot (a glide) the shot's two ends follow her, so the camera never comes to a stop and then
+    // catches up with her after it (it eased to 0.04 m/s, then the follow pulled it on at 0.1–0.3: a bounce, 2026-12-23)
+    const g = this.glide;
+    const at = g ? g.toTarget : this.controls.target;
+    const dx = (hips.x + this.follow.x - at.x) * k;
+    const dz = (hips.z + this.follow.y - at.z) * k;
     if (Math.abs(dx) < 1e-5 && Math.abs(dz) < 1e-5) return;
+    if (g) {
+      g.toTarget.x += dx;
+      g.toTarget.z += dz;
+      g.fromTarget.x += dx;
+      g.fromTarget.z += dz;
+      this.dirty = true;
+      return;
+    }
     this.controls.target.x += dx;
     this.controls.target.z += dz;
     this.camera.position.x += dx;
@@ -1531,13 +1561,17 @@ export class CharacterStage {
    */
   async setRoom(id: string | null): Promise<boolean> {
     const token = ++this.roomToken;
-    if (this.room && this.room.id !== id) {
-      this.ground.remove(this.room.scene);
-      disposeRoom(this.room.scene);
-      this.room = null;
-      this.dirty = true;
+    this.roomLeaving = false;
+    this.roomLoadingId = null;
+    if (!id) {
+      // none: it goes now, or once the live's stage replacing it is up (settlePlace)
+      if (this.room) this.roomLeaving = true;
+      this.settlePlace();
+      return true;
     }
-    if (!id || this.room) return true;
+    if (this.room?.id === id) return true;
+    // the room shown stays until this one is in, and the two swap in one frame
+    this.roomLoadingId = id;
     try {
       const set = storySet(id);
       const scene = set ? await loadStorySet(this.loader, set)
@@ -1546,9 +1580,12 @@ export class CharacterStage {
         disposeRoom(scene);
         return false;
       }
+      this.roomLoadingId = null;
+      this.dropRoom();
       this.room = { id, scene, venue: (scene.userData.venue as LiveVenue | undefined) ?? null };
       this.ground.add(scene);
       this.dirty = true;
+      this.settlePlace();
       // a story set's half-size ASTC textures: their top levels now it's shown (loadStorySet)
       const upgrade = scene.userData.__upgradeMip0 as (() => Promise<void>) | undefined;
       void upgrade?.().then(() => {
@@ -1556,8 +1593,38 @@ export class CharacterStage {
       }, (e) => console.warn(`[viewer] room ${id}'s full textures:`, e));
       return true;
     } catch (e) {
+      if (token === this.roomToken) this.roomLoadingId = null;
       console.warn(`[viewer] room ${id}:`, e);
       return false;
+    }
+  }
+
+  /** The room shown taken down and freed. */
+  private dropRoom() {
+    if (!this.room) return;
+    this.ground.remove(this.room.scene);
+    disposeRoom(this.room.scene);
+    this.room = null;
+    this.roomLeaving = false;
+    this.dirty = true;
+  }
+
+  /**
+   * Each frame: a change of place carried out once what replaces it is ready (liveStageAsked and friends, above). The
+   * live's stage goes off only when no room is loading to replace it; the room asked to go, once the live's stage is up;
+   * the picture, once a room or the live's stage is up (or at once, with neither coming).
+   */
+  private settlePlace() {
+    const roomLoading = this.roomLoadingId !== null;
+    if (this.liveStageWanted !== this.liveStageAsked && (this.liveStageAsked || !roomLoading)) {
+      this.liveStageWanted = this.liveStageAsked;
+      this.dirty = true;
+    }
+    const liveLoading = this.liveStageLoading;
+    if (this.roomLeaving && !liveLoading) this.dropRoom();
+    if (this.clearBackdrop && !roomLoading && !liveLoading) {
+      this.clearBackdrop = false;
+      this.showBackdrop(null);
     }
   }
 
@@ -2395,6 +2462,7 @@ export class CharacterStage {
     const frameS = (now - this.last) / 1000;
     const dt = Math.min(0.1, frameS);
     this.last = now;
+    this.settlePlace();
     if (this.glide && !this.fanCamOn && !this.liveCam) this.stepGlide(dt);
     if (!this.fanCamOn && !this.liveCam && this.controls.update()) this.dirty = true;
     const s = this.current;
@@ -2616,7 +2684,7 @@ export class CharacterStage {
    * the room and the picture waits). Freed whole when it's turned off or the performance ends.
    */
   setLiveStage(on: boolean) {
-    this.liveStageWanted = on;
+    this.liveStageAsked = on;
     this.dirty = true;
   }
 
