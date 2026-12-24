@@ -89,7 +89,7 @@ INIT_SPAWN = re.compile(
     rb"(....)([\x0f-\x20]\x00\x00\x00)(MotionCommunicator|LipCommunicator|ExpressionCommunicator|"
     rb"VisibleCommunicator|CharacterItemManipulator|3d_costume_\d{10}|"
     rb"Prefabs/Camera/FixedCamera|Prefabs/Camera/Cameraman|Prefabs/Camera/VirtualCamera|VirtualCameraContainer|"
-    rb"Prefabs/ScenePropManipulator|FootShadowManipulator)(....)", re.S)
+    rb"Prefabs/ScenePropManipulator|FootShadowManipulator|CharacterPositionCommunicator|3d_footshadow_[a-z]+)(....)", re.S)
 # a With×MEETS room's scene-level state, buffered at the start of every segment like the spawns: u32 length + name,
 # u32 length + the RPC's data (object[1])
 SCENE_STATE = re.compile(rb"(\x11\x00\x00\x00SyncDynamicCamera|\x0e\x00\x00\x00SyncCoverImage)(....)", re.S)
@@ -105,6 +105,18 @@ PROP_RPCS = ("Move", "Rotate", "SwitchVisible", "ShowTvScreen")
 # A hand item's buffered visibility in the init lists, like the props' (wm-20250113: object 129's Santa hat is
 # ReceiveItemVisible(false) for the whole stream; without it Sayaka wore it over her party cone).
 ITEM_STATE = re.compile(rb"(..)\x12\x00\x00\x00ReceiveItemVisible(....)", re.S)
+# A member's buffered stage placement, CharacterPositionCommunicator (Inspix.CharacterPosition.PositionReceiver, spawn
+# params [characterId]) ReceivePosition (Vector3): PositionController.SetPosition (5.1.0 RVA 0x4FCFE6C) sets an anchor's
+# world position, and Initialize (RVA 0x4FCF888) has the avatar follow that anchor by a ParentConstraint with her own
+# starting position as the translation offset, so her root is her spawn position plus this. Of the 61 MRS streams only
+# wm-20241207 sends any (Ginko -0.3, Kosuzu 0, Hime 0.35 along x, for the whole stream): without it the two stood
+# 0.3 m too far out at either side, cut off by the frame.
+POSITION_STATE = re.compile(rb"(..)\x0f\x00\x00\x00ReceivePosition(....)", re.S)
+# A member's foot shadow switch, buffered like the rest: ReceiveFootShadowActive (bool) on the 2023-24 recordings' shadow
+# object, a `3d_footshadow_radiotower` spawned with [characterId] (in no dump; the viewer draws the With×MEETS metaball
+# shadow), or FootShadowManipulator's ReceiveVisible (2024-05 on). wm-20240302, -0330, -0427 and -0502 state theirs only
+# here (on for the whole stream, off in the last seconds); until 2026-12-24 they had no shadow at all.
+SHADOW_STATE = re.compile(rb"(..)(\x17\x00\x00\x00ReceiveFootShadowActive|\x0e\x00\x00\x00ReceiveVisible)(....)", re.S)
 
 
 def records(data: bytes) -> tuple[int, list[tuple[int, int, bytes]]]:
@@ -364,6 +376,57 @@ OLD_CLUB_ROOM_POSES = {114: [-0.05, 0.0, 2.6]}
 LAST_PROP_ID = 106  # the final masterdata's liveprops
 
 
+def init_positions(data: bytes, start: int):
+    """-> (object id, position) of the CharacterPositionCommunicators' ReceivePosition in a segment's init lists."""
+    for m in POSITION_STATE.finditer(data, 0, start):
+        blob = data[m.end():m.end() + struct.unpack("<I", m.group(2))[0]]
+        try:
+            v = tagged(blob, 4)[0] if len(blob) > 4 else None
+        except (ValueError, struct.error, IndexError):
+            continue
+        if isinstance(v, (list, tuple)) and len(v) == 3:
+            yield struct.unpack("<H", m.group(1))[0], [round(x, 4) for x in v]
+
+
+def init_shadow_states(data: bytes, start: int):
+    """-> (object id, method, on) of the foot shadow switches in a segment's init lists (SHADOW_STATE)."""
+    for m in SHADOW_STATE.finditer(data, 0, start):
+        blob = data[m.end():m.end() + struct.unpack("<I", m.group(3))[0]]
+        try:
+            v = tagged(blob, 4)[0] if len(blob) > 4 else None
+        except (ValueError, struct.error, IndexError):
+            continue
+        if v in (0, 1):
+            yield struct.unpack("<H", m.group(1))[0], m.group(2)[4:].decode(), int(v)
+
+
+def is_shadow_switch(prefab: str, method: str) -> bool:
+    return (method == "ReceiveVisible" and prefab == "FootShadowManipulator") or (
+        method == "ReceiveFootShadowActive")
+
+
+def shadow_switch(shadow: dict, cid: int, on: int, t: float) -> None:
+    """A member's foot shadow on or off at t: on from the start (the archive videos show them) until switched."""
+    set_row(shadow.setdefault(cid, [[0.0, 1]]), round(max(0.0, t), 3), on)
+
+
+def set_offset(offsets: dict, cid: int | None, pos: list) -> None:
+    """A member's placement (POSITION_STATE): one per stream so far; say so if a recording moves someone mid-stream."""
+    if cid is None:
+        return
+    if offsets.get(cid, pos) != pos:
+        print(f"warning: {cid} moved from {offsets[cid]} to {pos}; index.json roots keep the first")
+        return
+    offsets[cid] = pos
+
+
+def placed_root(root: list | None, offset: list | None) -> list | None:
+    """A costume's root: its spawn position plus the member's placement (POSITION_STATE)."""
+    if not offset or not any(offset):
+        return root
+    return [round(a + b, 4) for a, b in zip(root or [0.0, 0.0, 0.0], offset)]
+
+
 def write_props(out_dir: Path, props: dict) -> list:
     rows = list(props.values())
     if any(o["prop"] > LAST_PROP_ID for o in rows):  # the 2023 numbering: final ids, the recorded one kept as "was"
@@ -379,18 +442,32 @@ def write_props(out_dir: Path, props: dict) -> list:
 
 def room_only(mrs_dir: Path, out_dir: Path) -> None:
     """--room-only: props.json (room props: spawns, Move / Rotate / SwitchVisible / ShowTvScreen, destroys) and items.json
-    (hand items: spawns, ReceiveItemVisible, destroys) from the recording, on the clock the index stores; nothing else is
+    (hand items: spawns, ReceiveItemVisible, destroys) and the members' roots (spawn position plus placement, POSITION_STATE)
+    from the recording, on the clock the index stores; nothing else is
     touched."""
     index = json.loads((out_dir / "index.json").read_text())
     clock = Clock(index["clock"]["sendMinusTimelineMs"], [tuple(p) for p in index["clock"]["sync"]])
     props: dict = {}
     items: dict = {"open": {}, "all": []}
+    placers: dict[int, int] = {}  # CharacterPositionCommunicator object id -> character id
+    shadows: dict[int, tuple[str, int]] = {}  # foot shadow object id -> (prefab, character id)
+    shadow: dict[int, list] = {}
+    offsets: dict[int, list] = {}
+    roots: dict[tuple[int, str], tuple] = {}  # the first spawn root of each (member, costume), as a full export keeps
 
     def spawned(uid: int, name: bytes, params: bytes, t: float) -> None:
         if name == b"Prefabs/ScenePropManipulator":
             prop_spawn(props, uid, spawn_params(params)[0], t)
         elif name == b"CharacterItemManipulator":
             item_spawn(items, uid, spawn_params(params)[0], t)
+        elif name == b"CharacterPositionCommunicator" and (vals := spawn_params(params)[0]):
+            placers[uid] = vals[0]
+        elif (name == b"FootShadowManipulator" or name.startswith(b"3d_footshadow_")) and (vals := spawn_params(params)[0]):
+            shadows.setdefault(uid, (name.decode(), vals[0]))
+        elif name.startswith(b"3d_costume_"):
+            vals, root = spawn_params(params)
+            if vals and root:
+                roots.setdefault((vals[0], name.decode()), root)
 
     for seg in sorted(mrs_dir.glob("segment_*.ias")):
         data = seg.read_bytes()
@@ -404,6 +481,11 @@ def room_only(mrs_dir: Path, out_dir: Path) -> None:
             prop_state(props, uid, name, vals, seg_t)
         for uid, v in init_item_states(data, start):
             item_visible(items, uid, v, seg_t)
+        for uid, pos in init_positions(data, start):
+            set_offset(offsets, placers.get(uid), pos)
+        for uid, method, on in init_shadow_states(data, start):
+            if uid in shadows and is_shadow_switch(shadows[uid][0], method):
+                shadow_switch(shadow, shadows[uid][1], on, seg_t)
         for t_ms, pt, body in recs:
             if pt == SPAWN and len(body) >= 8:
                 uid, nl = struct.unpack_from("<II", body, 0)
@@ -420,15 +502,35 @@ def room_only(mrs_dir: Path, out_dir: Path) -> None:
                     prop_state(props, uid, name, vals, clock.at(t_ms, sent))
                 elif name == "ReceiveItemVisible" and vals:
                     item_visible(items, uid, vals[0], clock.at(t_ms, sent))
+                elif name == "ReceivePosition" and vals and uid in placers:
+                    set_offset(offsets, placers[uid], [round(x, 4) for x in vals[0]])
+                elif vals and uid in shadows and is_shadow_switch(shadows[uid][0], name):
+                    shadow_switch(shadow, shadows[uid][1], int(bool(vals[0])), clock.at(t_ms, sent))
     if items["all"] or (out_dir / "items.json").exists():  # an old file's items mustn't outlive a fix
         write_items(items, out_dir)
+    changed = False
+    for m in index.get("members", []):
+        for c in m["costumes"]:
+            spawn = roots.get((m["characterId"], c["costume"]))
+            root = placed_root(list(spawn[0]) if spawn else None, offsets.get(m["characterId"]))
+            if root is not None and c.get("root") != root:
+                c["root"] = root
+                c.setdefault("rootRotation", list(spawn[1]) if spawn else [0.0, 0.0, 0.0, 1.0])
+                changed = True
+        if shadow.get(m["characterId"]) and m.get("footShadow") != shadow[m["characterId"]]:
+            m["footShadow"] = shadow[m["characterId"]]
+            changed = True
+    if offsets:
+        print(f"members placed: {offsets}")
     if props or (out_dir / "props.json").exists():
         rows = write_props(out_dir, props)
         if index.get("props") != len(rows):
             index["props"] = len(rows)
-            (out_dir / "index.json").write_text(json.dumps(index, ensure_ascii=False, separators=(",", ":")))
+            changed = True
         print(f"wrote props.json: {len(rows)} props, {sum(len(r['position']) for r in rows)} moves, "
               f"{sum(len(r['visible']) - 1 for r in rows)} visibility changes, {sum(r['until'] is not None for r in rows)} removed")
+    if changed:
+        (out_dir / "index.json").write_text(json.dumps(index, ensure_ascii=False, separators=(",", ":")))
 
 
 def expression_command(tail: bytes) -> tuple[int, tuple] | None:
@@ -663,7 +765,7 @@ def main() -> None:
     ap.add_argument("--avatars", type=Path,
                     help="costume dir (<id>/<id>_avatar.json + .glb) for 2023 SyncMotionData recordings")
     ap.add_argument("--room-only", action="store_true",
-                    help="rewrite only props.json (and index.json props) and items.json from the recording, on the index's "
+                    help="rewrite only props.json (and index.json props and members' roots) and items.json from the recording, on the index's "
                          "stored clock")
     ap.add_argument("--reactions-only", action="store_true",
                     help="only add the crowd reactions (audienceReactions) to the out dir's index.json")
@@ -711,6 +813,7 @@ def main() -> None:
     objects: dict[int, tuple[str, int | None]] = {}  # object id -> (prefab, character id)
     costumes: dict[int, dict[str, float]] = {}
     roots: dict[tuple[int, str], set] = {}
+    offsets: dict[int, list] = {}  # character id -> placement (POSITION_STATE)
     motion: dict[int, dict[int, list]] = {}  # chunk -> character -> frames
     seen: set[tuple[int, int]] = set()
     faces = {"lip": {}, "expr": {}}
@@ -803,6 +906,13 @@ def main() -> None:
             prop_state(room["props"], uid, name, vals, seg_t)
         for uid, v in init_item_states(data, start):
             item_visible(items, uid, v, seg_t)
+        for uid, pos in init_positions(data, start):
+            if objects.get(uid, ("",))[0] == "CharacterPositionCommunicator":
+                set_offset(offsets, objects[uid][1], pos)
+        for uid, method, on in init_shadow_states(data, start):
+            prefab, cid = objects.get(uid, ("", None))
+            if cid and is_shadow_switch(prefab, method):
+                shadow_switch(room["shadow"], cid, on, seg_t)
         for t_ms, pt, body in recs:
             if pt == SPAWN and len(body) >= 8:
                 uid, nl = struct.unpack_from("<II", body, 0)
@@ -864,6 +974,9 @@ def main() -> None:
                 if name in PROP_RPCS and uid in room["props"]:
                     prop_state(room["props"], uid, name, vals, clock.at(t_ms, sent))
                     continue
+                if name == "ReceivePosition" and vals and objects.get(uid, ("",))[0] == "CharacterPositionCommunicator":
+                    set_offset(offsets, objects[uid][1], [round(x, 4) for x in vals[0]])
+                    continue
                 if name == "ReceiveTransform" and objects.get(uid, ("",))[0] == "VirtualCameraContainer" and vals \
                         and isinstance(vals[0], bytes) and len(vals[0]) >= 16:
                     # the 2025 recordings' virtual camera: ALST's VirtualCameraSyncParameter (position and rotation longs
@@ -875,13 +988,9 @@ def main() -> None:
                 prefab, cid = objects.get(uid, ("", None))
                 if not cid or not vals:
                     continue
-                if (name == "ReceiveVisible" and prefab == "FootShadowManipulator") or name == "ReceiveFootShadowActive":
-                    # 2023 recordings: ReceiveFootShadowActive on the member's own object, no FootShadowManipulator
-                    # spawn: the shadow is on from the start (the archive video shows it) until switched off
-                    t = clock.at(t_ms, sent)
-                    ch = room["shadow"].setdefault(cid, [[0.0, 1]])
-                    if not ch or ch[-1][1] != int(bool(vals[0])):
-                        ch.append([round(max(0.0, t), 3), int(bool(vals[0]))])
+                if is_shadow_switch(prefab, name):
+                    # 2023-24 recordings: ReceiveFootShadowActive on a 3d_footshadow_radiotower (SHADOW_STATE)
+                    shadow_switch(room["shadow"], cid, int(bool(vals[0])), clock.at(t_ms, sent))
                     continue
                 t = clock.at(t_ms, sent)
                 v = vals[0]
@@ -972,6 +1081,9 @@ def main() -> None:
             print(f"warning: {costume} ({cid}) spawned at {len(seen_roots)} different roots; using the first")
         if seen_roots:
             entry["root"], entry["rootRotation"] = list(seen_roots[0][0]), list(seen_roots[0][1])
+        if (root := placed_root(entry.get("root"), offsets.get(cid))) is not None:
+            entry["root"] = root
+            entry.setdefault("rootRotation", [0.0, 0.0, 0.0, 1.0])
         return entry
 
     gaps = missing_spans(a.mrs_dir, clock, motion)
