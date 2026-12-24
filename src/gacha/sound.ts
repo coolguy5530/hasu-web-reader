@@ -607,8 +607,12 @@ class GachaSound {
     void this.buffer(path).then((buf) => {
       if (!line.keep) this.forget(path);
       if (token !== this.voiceToken) return;
+      // a file that didn't load or decode: no line (no bar showing it played); a get movie it took over ends, and a get
+      // movie's own BGM goes on as a music card's does
       if (!buf) {
-        this.finish();
+        const overrode = source === "manual" && !!this.moment?.overridden;
+        this.stopVoice(0);
+        if (overrode) this.endMoment();
         return;
       }
       line.buf = buf;
@@ -736,7 +740,7 @@ class GachaSound {
     };
   }
 
-  /** The line has reached its end (or its file failed): a movie's stays, ended, its picture looping on (the get movie's
+  /** The line has reached its end: a movie's stays, ended, its picture looping on (the get movie's
    *  BGM fades out, as the game ends the moment with the voice); a line on its own is done, and a get movie it took
    *  over ends with it. */
   private finish(): void {
