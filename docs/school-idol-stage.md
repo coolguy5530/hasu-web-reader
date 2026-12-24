@@ -135,6 +135,8 @@ How many of the 551 cards use each, at their last training stage (direct links o
 - **Waiting for card animations.** The game takes no skill while cards are moving (`_isWaitAnimation`), and a card that absorbed
   its fill leaves the stage after its animation. The engine does both at once until those clips are exported.
 - **Spine.** The dancers are Spine 4.2.43 skeletons. The official web runtime needs whoever ships it to hold a Spine Editor
-  licence; the user will (2026-12-23) before testers get it.
+  licence at the time of integration; the user will get one (2026-12-23) and chose to leave the slice on the beta meanwhile
+  (2026-12-24). The page ships the runtime's licence text (`public/data/idol-stage/SPINE-LICENSE.txt`). Anyone building their own
+  site from the beta branches needs their own Spine licence.
 - **Particle noise.** Orbs, dust and prisms drift on Unity's noise module, which `particles.ts` approximates (value noise, no
   damping): the strength and speed are the data's, the exact paths aren't.
