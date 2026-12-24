@@ -1069,7 +1069,7 @@ export const ASSET_VERSIONS: Record<string, string> = {
   "live": "13daa1fe",
   "live/charts": "ec17a4cb",
   "live/clips": "0a4a0a3e",
-  "live/cloth": "148a6a00",
+  "live/cloth": "7a0d0206",
   "live/costume-thumb": "a2184e9c",
   "live/costume/3d_costume_1001102101": "4c524301",
   "live/costume/3d_costume_1001102113": "ee405056",
