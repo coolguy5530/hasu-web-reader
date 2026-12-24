@@ -11,7 +11,7 @@ import { NAMES_EN } from "./listState";
 import { CardCorner } from "./CardCorner";
 import { cardTitle, frameOf, fullArt, getMovie, homeFor, homeMovie, RARITY_ORDER, RARITY_TEXT, thumb, listThumb, type CardEntry, type CardsFile } from "./cards";
 import { isVertical, Segmented } from "./CardViewer";
-import { gachaSound, useActiveVoice } from "./sound";
+import { gachaSound, loadSoundJson, useActiveVoice } from "./sound";
 import { HeroVoiceSubtitles } from "./CardVoiceSubtitles";
 import { obtainedAt } from "./cardList";
 import { CornerLoading, HeldLayers, useHeldView, useImageReady, ViewVideo } from "./cardMedia";
@@ -173,6 +173,10 @@ export function CardPage({ series, cards, index, lang, save, list, onBack, onOpe
     scrollTo({ top: 0 });
   }, [series]);
   useEffect(() => () => gachaSound.stopCardVoice(0.1), []);
+  // which file a movie's BGM is comes from sound.json: on hand before the tap, so the BGM's download starts with it
+  useEffect(() => {
+    if (card?.movie || card?.trainBgm) void loadSoundJson();
+  }, [card?.movie, card?.trainBgm]);
 
   // the get movie's sound, as the gacha popup plays it: the card's collection BGM and get voice
   // (gacha_0002, 5 s into the intro; gachaSound.startMoment / endMoment, src/gacha/sound.ts). A tap on the page's Get

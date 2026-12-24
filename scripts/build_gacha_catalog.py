@@ -606,7 +606,11 @@ def main() -> None:
     # The training movie's BGM (MovieType 2; a MovieType 3 row has the same value). The 26 DR cards set 10000001
     # (Link-Like System) and the 11 URs with their own get movie BGM repeat it. Every other card has 0, so no BGM plays
     # (docs/card-viewer.md, "Get movie BGM")
-    train_bgm = {int(r["CardSeriesId"]): int(r["OverrideBgm"]) for r in style_movies if r["MovieType"] == "2" and int(r["OverrideBgm"]) > 0}
+    train_bgm = {int(r["CardSeriesId"]): int(r["OverrideBgm"]) for r in style_movies if r["MovieType"] == "2" and int(r["OverrideBgm"]) > 1}
+    # the card page plays it for the voice message too (the MovieType 3 row), so the two must agree
+    for r in style_movies:
+        if r["MovieType"] == "3" and int(r["CardSeriesId"]) in train_bgm and int(r["OverrideBgm"]) != train_bgm[int(r["CardSeriesId"])]:
+            sys.exit(f"{r['CardSeriesId']}: StyleMovies' two training rows set different OverrideBgm")
     full_art = ROOT / "public" / "assets" / "gacha" / "card-full"
     one_art = 0
     for sid in sorted(series_info):
