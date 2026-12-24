@@ -34,6 +34,19 @@ export interface CardSkill {
   ex?: 1;
 }
 
+/** One subtitle of a voice line (scripts/align_card_voices.py --ja-only), times in seconds into the voice file:
+ * `[start, end]` or `[start, end, speaker]` where the line is one phrase (the whole `voiceText[cue]`), else
+ * `[start, end, ja]` or `[start, end, ja, speaker]`; the speaker (a chara id) only on lines with several. */
+export type VoiceSubEntry = [number, number] | [number, number, number] | [number, number, string] | [number, number, string, number];
+
+export interface VoiceSubCue {
+  s: number;
+  e: number;
+  ja: string;
+  /** who says it, for the member colour */
+  c: number | null;
+}
+
 export interface CardDetail {
   style: number;
   mood: number;
@@ -44,6 +57,8 @@ export interface CardDetail {
   voiceLen?: Record<string, number>;
   /** Japanese voice line transcriptions keyed by cue (irodori-drop.com / wikiwiki.jp/llll_wiki) */
   voiceText?: Record<string, string>;
+  /** each line's subtitles, forced-aligned to its voice file */
+  voiceSubs?: Record<string, VoiceSubEntry[]>;
   /** has a training movie (picture_ur_training) */
   training?: 1;
   movies?: string[];
@@ -131,3 +146,16 @@ export const trainingMovie = (series: number, part: "in" | "loop") => `/assets/g
  * the rest are scripts/export_card_voices.py's. */
 export const voiceUrl = (series: number, [cue, , gacha]: [string, string | null, 1?]) =>
   gacha ? `/assets/gacha/voice/${series}_${cue.slice(-1)}.webm` : `/assets/gacha/card-voice/${series}/${cue}.webm`;
+
+/** A voice line's subtitles; one over the whole file where it has no timings. */
+export function voiceCuesFor(detail: CardDetail | null, cue: string, defaultCid: number | null): VoiceSubCue[] {
+  const full = detail?.voiceText?.[cue];
+  if (!detail || !full) return [];
+  const rows = detail.voiceSubs?.[cue];
+  if (!rows?.length) return [{ s: 0, e: detail.voiceLen?.[cue] ?? 10, ja: full, c: defaultCid }];
+  return rows.map(([s, e, a, b]) =>
+    typeof a === "string"
+      ? { s, e, ja: a, c: typeof b === "number" ? b : defaultCid }
+      : { s, e, ja: full, c: typeof a === "number" ? a : defaultCid },
+  );
+}

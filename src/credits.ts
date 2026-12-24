@@ -137,6 +137,22 @@ export const CREDITS: CreditGroup[] = [
     ],
   },
   {
+    title: "Transcripts",
+    blurb: "The words of lines the game only voiced.",
+    items: [
+      {
+        name: "いろどり (Irodori)",
+        contribution: "Japanese transcripts of the cards' voice lines, the subtitles on the card pages.",
+        url: "https://irodori-drop.com/others/lovelive/hasunosora/linklikecard-portal/",
+      },
+      {
+        name: "Link! Like! Love Live! Wiki*",
+        contribution: "The card voice lines Irodori doesn't have.",
+        url: "https://wikiwiki.jp/llll_wiki/",
+      },
+    ],
+  },
+  {
     title: "Inspiration",
     blurb: "Things we looked at, borrowed from, or tried to live up to.",
     items: [

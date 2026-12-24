@@ -9,6 +9,8 @@ import { cardTitle, frameOf, fullArt, getMovie, homeFor, loadCards, RARITY_TEXT,
 import type { GachaSave } from "./state";
 import type { Lang } from "./strings";
 import { gachaSound } from "./sound";
+import { loadCardDetail, type CardDetail } from "./cardDetail";
+import { HeroVoiceSubtitles } from "./CardVoiceSubtitles";
 import { obtainedAt } from "./cardList";
 import { CornerLoading, HeldLayers, useHeldView, useImageReady, ViewVideo } from "./cardMedia";
 
@@ -177,6 +179,8 @@ export function CardViewer({ series, lang, save, titles, onClose, gachaHref, nav
 }) {
   const v = VIEWER[lang];
   const [cards, setCards] = useState<CardsFile | null>(null);
+  // the card's voice line words, for the get movie's subtitles
+  const [detail, setDetail] = useState<CardDetail | null>(null);
   const [view, setView] = useState<View>({ kind: "art", after: false });
   const [getPart, setGetPart] = useState<"in" | "loop">("in");
   // each time the get movie is picked: a new element, so it plays again from its intro (a held, ended intro would be
@@ -200,8 +204,14 @@ export function CardViewer({ series, lang, save, titles, onClose, gachaHref, nav
   // changes or the viewer closes
   useEffect(() => {
     if (view.kind !== "get") return;
+    let live = true;
+    loadCardDetail(series).then((d) => live && setDetail(d), () => {});
     gachaSound.startMoment(series);
-    return () => gachaSound.endMoment();
+    return () => {
+      live = false;
+      setDetail(null);
+      gachaSound.endMoment();
+    };
   }, [view.kind, series]);
   // Escape closes the viewer alone (escape.ts: over a list or a result, not them too)
   useEscape(onClose);
@@ -281,6 +291,8 @@ export function CardViewer({ series, lang, save, titles, onClose, gachaHref, nav
               )
             }
           />
+          {/* above the loading pill in the bottom-right corner (the get movie's loop loads while its line plays) */}
+          <HeroVoiceSubtitles series={series} detail={detail} defaultCid={card.m[0] ?? null} lift={56} />
           <CornerLoading waiting={held.waiting} progress={held.progress} />
           <button type="button" onClick={onClose} aria-label={v.close} title={v.close} className={`absolute right-2 top-2 flex h-10 w-10 items-center justify-center rounded-full bg-black/50 text-white hover:bg-black/70 ${FOCUS}`}>
             <X size={18} />

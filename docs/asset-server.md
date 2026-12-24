@@ -52,7 +52,8 @@ metric, the signer-5xx alert and the `hasu-web-reader` dashboard. Before that, e
 after the move was checked against the new ones (the old assets bucket's 9,995 were all there, the same or newer;
 3,316 `pjsk/mv` files had gone to it on 2026-12-19 from a stale checkout), the 14 docs images only the old docs bucket
 had were copied to `gs://hasu-archive-docs`, and the 41 PR, issue and comment images that loaded from the old docs
-bucket's URL were relinked to the new one. The old project's budget and its non-hasu services stay.
+bucket's URL were relinked to the new one. The user deleted the old "Hasu Admin" OAuth client in the console the
+same day. The old project's budget and its non-hasu services stay.
 
 The CORS rule (on the bucket, and on the signer's redirect) is required: the live viewer loads its
 audio with `crossOrigin="anonymous"` so offline MP4 export (`src/live/videoExport.ts`) can fetch and decode
@@ -260,8 +261,20 @@ live/
                            data (data.unity3d resources.assets); 8 files, ~6 KB
     home/                  the front page (src/Home.tsx): image_home_wallpaper_default.webp (the game's default
                            wallpaper, 1600 px) and its easter egg, Project SEKAI's stamp0488 (sekai_stamp0488.webp). Also
-                           the game home menu's launcher_1_0.webp / launcher_2_0.webp and its footer button's
-                           ui_footer_menubtn_line.png, which nothing uses since that menu was dropped; ~330 KB
+                           the game home menu's launcher_1_0.webp / launcher_2_0.webp (on the beta, MENU's buttons
+                           into the lives and the story; in the page until 2026-12-22) and its footer button's ui_footer_menubtn_line.png (196
+                           bytes, the beta's MENU button); ~330 KB. The beta's navigation (src/home/HomeNav.tsx,
+                           scripts/export_home_tabs_ui.py, 2026-12-20): the five tab icons
+                           tab_icon_{lives,story,characters,gacha,sekai}.png and the screens' title bar ui_common_title_bg.png (the
+                           Story row's heading); 6 files, ~14 KB. The beta's home menu (uploaded 2026-12-20 with the user's OK):
+                           the badges ui_homemenu_batch_feslive.png (8,007
+                           bytes) and ui_homemenu_batch_withmeets.png (10,585), and the Icons grid's icons
+                           ui_homemenu_missionicon.png (12,638), _presenticon (5,514), _shopicon (5,515), _collection
+                           (4,727), _circleicon (8,063), _announceicon (4,762), _friendicon (7,359), _itemicon_mini
+                           (1,274), _soundsettingicon_mini (1,740), _settingicon_mini (2,564) and _etcicon_mini (973);
+                           13 files, 73,721 bytes; and the menu window ui_homemenu_contentwindow_kado60.png (6,206; light mode's
+                           window, the dark one is the page's panel). (The exporter writes
+                           ui_footer_menubtn_line.png as RGBA, 187 bytes with the same pixels: keep the bucket's.)
     face/icon_face_<id>_01.webp  the members' normal face icons the camera dial's idol list shows
                            (the icon_face_* atlas bundle, each sprite on its full 256 px canvas), plus
                            icon_face_<id>_01_{64,96,128,192}.webp: Lanczos-shrunk copies for the dial's
@@ -283,6 +296,11 @@ live/
                                                 hand-picked moments (render_home_clips.mjs; docs/live-viewer.md,
                                                 "Front page clips"). Also 128 unused wm-*-line / wm-*-room clips from
                                                 a dropped try on 2026-12-17 (about 20 MB), kept at the user's word
+  clips/viewer-demo.mp4 + viewer-demo.webp      uploaded 2026-12-20 with the user's OK (1,596,645 + 67,248 bytes):
+                                                the beta front page's 3D Viewer demo, a screen recording of the
+                                                character viewer, silent H.264 960×540, and its finished scene as the
+                                                poster (render_viewer_demo.mjs; docs/ui.md, "Tabs"). Its link timeline
+                                                ships with the site (public/data/home_viewer_demo.json)
   jacket/<JacketId>.webp                        the game's song jackets (image_music_thumbnail_<JacketId>, 288 px,
                                                 WebP q85, about 24 KB each): the 78 the Fes×LIVE setlists use, for
                                                 the front page's phone setlist sheet (export_song_jackets.py, which
@@ -328,6 +346,17 @@ reader's Project SEKAI cast swap (docs/pjsk-cast-swap.md; the front page's stamp
 (its Unity-built humanoid Avatar, `scripts/export_pjsk_avatars.py`), which the live viewer's stand-ins solve the stream
 on. Upload a single file with `upload_assets_gcs.sh pjsk/3d/model/<NN><name>/<file>` rather than the whole
 `pjsk/3d/model`, which re-uploads every GLB and JSON (JSON's gzip timestamps: new versions, re-downloads).
+
+`pjsk/ui/` (45 WebPs, about 300 KB, 2026-12-21) holds the front page's Project SEKAI tab icons (beta): `chr_ts_<1-26>_g2.webp`,
+the game's round character icons, `unit_<unit>.webp`, its square unit icons, and from 2026-12-21 `tab_<unit>_<on|off>.webp`
+(the music select's unit tabs) and `jacket_empty.webp` (its empty jacket), cut from the app's CommonAtlas. They are built into the app rather
+than on the CDN, so `scripts/export_pjsk_ui_icons.py` reads them from the app's asset pack (docs/pjsk-mv.md).
+
+`pjsk/mv/<id>/items/` (72 MVs: 63 on 2026-12-20, then 9 of the JP-only ones; about 6 MB each before gzip): an MV's props in the stage's format
+(`stage.json` + `stage.glb` + `tex/`, `scripts/export_pjsk_mv_items.py`); MVs without props have none.
+
+`pjsk/jacket/<music id>.webp` (187 WebPs, about 3 MB, exported 2026-12-20 (the 17 JP-only songs' from the JP CDN) by `scripts/export_pjsk_jackets.py` from the EN
+CDN's `music/jacket/` bundles, 256 px): the song jackets of the Project SEKAI MVs, for the MV player's Up next card.
 
 ### Gacha simulator (`gacha/`)
 
@@ -513,7 +542,8 @@ scripts/update_store_manifest.sh
 - Brotli-encodes `.glb` (`scripts/glb_brotli.py stage` writes quality 11 copies, checked by decoding them, uploaded with
   `--content-encoding=br`, `Content-Type: model/gltf-binary` and `no-transform`; an ASTC costume is about 21% smaller
   than as gzip, a plain one 8%), gzip-encodes a live's chunks, the MV data and the story backgrounds' `.ktx2` (`glb_brotli.py stored_gzipped`, `gzip_chunk`, the same bytes every time, sent
-  with `gcloud storage rsync --checksums-only` so unchanged ones aren't; #302) and `.json` (`--gzip-local=json`);
+  with `gcloud storage rsync --checksums-only` so unchanged ones aren't; #302) and `.json` and `.ktx2` (`--gzip-local=json,ktx2`; the MV stages' raw
+  ASTC KTX2s shrink to about 17%);
 - removes a costume's `_astc_lo.glb` / `_astc_mip0.glb` from the bucket when the folder it uploads no longer has them
   (the viewers load them before `_astc.glb`, so a stale pair would show the old model);
 - sets `Cache-Control: public, max-age=604800`, 7 days (`HASU_ASSET_CACHE_CONTROL` to override). Safe

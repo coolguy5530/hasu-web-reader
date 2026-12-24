@@ -76,7 +76,7 @@ function fromUrl(search: string): State {
 }
 
 function toUrl(s: State): string {
-  const q = filtersToParams({ ...s.f, q: "", own: false, sort: "", asc: false });
+  const q = filtersToParams({ ...s.f, q: "", own: false, sort: "", asc: false, group: "rarity" });
   if (s.sort !== "time") q.set("sort", s.sort);
   if (s.asc) q.set("dir", "asc");
   if (s.card) q.set("c", String(s.card));
