@@ -18,6 +18,13 @@ export const CLIPS = {
     src: "clips/t04_live_ui.mp4",
     lives: 3.5, live: 5.9, song: 8.23, dancing: 8.74, stage: 14.82, stageReady: 16.12, stream: 19.73, clean: 25.01,
   },
+  // the song playing while the shots, angles and stage change (t10_customize, recorded from the beta's code 2026-12-23):
+  // each shot or angle clicked (the camera swings round to it), each stage clicked and the moment it was up
+  customize: {
+    src: "clips/t10_customize.mp4",
+    upper: 2.4, left: 5.83, side: 9.27, face: 12.5, full: 15.93, front: 18.97, everyone: 21.6,
+    liveStageClick: 24.66, liveStage: 25.97, stationClick: 29.84, station: 30.61, kahoroomClick: 34.33, kahoroom: 34.83, clean: 39.67,
+  },
   // the Stream camera, the UI hidden: Fushigi to Kimi to Library from 18 s, 62 s and 120 s into the song
   stream: { src: "clips/t04_live_stream1.mp4", title: 2.0, end: 9.0 },
   stream2: { src: "clips/t04_live_stream2.mp4" },

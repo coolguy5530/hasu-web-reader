@@ -23,14 +23,14 @@ export type Music = {
 };
 
 /**
- * The sections in order, with their length in beats (4 beats = one bar). 168 beats at 120 BPM = 84 s.
+ * The sections in order, with their length in beats (4 beats = one bar). 172 beats at 120 BPM = 86 s.
  * Change a length here and everything after it moves.
  */
 export const SECTIONS = [
   { id: "title", beats: 12 },
   { id: "members", beats: 24 },
   { id: "group", beats: 16 },
-  { id: "lives", beats: 16 },
+  { id: "lives", beats: 20 },
   { id: "motion", beats: 20 },
   { id: "rooms", beats: 20 },
   { id: "lightVoice", beats: 16 },

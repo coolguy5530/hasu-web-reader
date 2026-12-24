@@ -252,6 +252,52 @@ const TAKES = {
     void song;
   },
 
+  /**
+   * Change anything while it plays (the user's idea, 2026-12-23): the three dance Fushigi to Kimi to Library and the
+   * song never stops while the shots and angles are picked (the camera swings round to each, then follows her as she
+   * dances) and the stage under them changes: the live's own, Kanazawa Station's gate, Kaho's room. Recorded from the beta's
+   * code (the framing glide, beta 397e5e4e), not the branch this script is on.
+   */
+  async t10_customize(page) {
+    await fresh(page, "?c=333d10&live=fes-20260330&song=4&by=d&w=333a11~@a&w=333g4~@g&t=24");
+    await page.waitForFunction(() => (window.__characterStage?.actors ?? []).filter((a) => a.source?.kind === "live").length === 3, null, { timeout: 120000 });
+    await waitReady(page, { settle: 1500 });
+    await setChrome(page, true);
+    await openTab(page, "View");
+    // set-up, unrecorded: everyone in the shot, from the front
+    await win(page, "View").getByRole("button", { name: "Everyone", exact: true }).click();
+    await win(page, "View").getByRole("button", { name: "Front", exact: true }).click();
+    await page.mouse.move(1900, 540);
+    await sleep(1500);
+    const rec = await startRecording(page, "t10_customize");
+    await sleep(1200);
+    const view = (name) => win(page, "View").getByRole("button", { name, exact: true });
+    for (const [label, mark, wait] of [
+      ["Upper body", "upper", 2200], ["¾ left", "left", 2200], ["Side", "side", 2000], ["Face", "face", 2200], ["Full body", "full", 1800],
+      ["Front", "front", 1400], ["Everyone", "everyone", 1800],
+    ]) {
+      await clickOn(page, view(label), { ms: 420 });
+      rec.mark(mark);
+      await sleep(wait);
+    }
+    // the stage under them, the song going on
+    // (bright, different places: the dome and the hall read as a dark empty room without their show's lighting)
+    for (const [name, mark] of [["The live's stage", "liveStage"], ["金沢駅東広場(鼓門)", "station"], ["Kaho's room \u00b7 202", "kahoroom"]]) {
+      await clickOn(page, view(name), { ms: 520 });
+      rec.mark(`${mark}-click`);
+      await waitReady(page, { settle: 300 });
+      rec.mark(mark);
+      await sleep(2400);
+    }
+    await closeWindow(page);
+    await hideCursor(page);
+    await setChrome(page, false);
+    rec.mark("clean");
+    await sleep(3500);
+    await rec.stop();
+    await shot(page, "t10-end");
+  },
+
   /** Story motions on her own clock, then Edit pose bending joints over the motion. */
   async t05_motion(page) {
     await fresh(page);
