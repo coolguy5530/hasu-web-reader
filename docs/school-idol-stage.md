@@ -90,8 +90,10 @@ rounded to a whole number) and gives each a playable of animation clips.
   mesh, not `spine-threejs`, which would honour them (and wants three under 0.185).
 
 **Background.** `quest_bg_<BackGroundId>`, a picture and particle systems on `StageCanvas`: a plane 100 from the camera, scaled so
-864 × 864 always fits. `src/live/particles.ts` plays the particles. This is what its live exports leave out (#505):
-- mesh particles turn on all three axes: basis × system scale × Euler(x, y, z) × size. Without it the light shafts are edge-on;
+864 × 864 always fits. The picture is opaque and writes depth (URP Unlit), so particles behind its plane are hidden. The
+classroom's light shafts, glow and flare never show in the game: their meshes aren't readable and the stock additive shader
+can't draw them instanced, so Unity draws nothing. The exporter leaves such systems out and says so. `src/live/particles.ts` plays the particles. This is what its live exports leave out (#505):
+- mesh particles turn on all three axes: basis × system scale × Euler(x, y, z) × size;
 - size limits are a fraction of the view's width at the particle's distance, not its height;
 - prewarm goes on until the longest-lived particle would have died.
 
@@ -109,8 +111,9 @@ song's 0.31), which the game's CRI runtime applies. Not looked at yet: whether t
 **Checked in Unity 2022.3** (2026-12-24, spine-unity 4.2 and the game's bundles, `.inspect-tmp/idol-stage/unity/`): at eight
 moments of ハートにQ both dancers have the same clip, time and draw order, places within 0.001 and all 96 bones within 0.005
 units (under half a pixel on a phone); mesh particles are placed the same to 5 digits, and counts are the same within one
-burst. Unity's own picture hasn't been compared yet: its Metal compiler can't write its cache from a Claude session, so
-that run needs Terminal.app.
+burst. Pictures: `render.sh` (the client
+renders with URP; without it the background is magenta). A first run from Terminal.app warms Unity's Metal cache; after that a
+Claude session can render too.
 
 ## The recorded play
 
