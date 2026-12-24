@@ -393,12 +393,23 @@ def timeline_tracks(path: Path, resolve, notes: list[str], label: str) -> list[d
     timelines = [tt for o in env.objects if o.type.name == "MonoBehaviour"
                  for tt in [o.read_typetree()] if script(tt) == "TimelineAsset"]
 
-    def walk(pid: int, index: str, muted: bool = False):
+    def walk(pid: int, index: str, muted: bool = False, parent_anim: str | None = None):
         tr = objs[pid].read_typetree()
         kind, name = script(tr), tr["m_Name"]
         muted = muted or bool(tr.get("m_Muted"))  # a muted group mutes the tracks under it
+        # an AnimationTrack's children are its override tracks ("Override 0"): bound with the parent's binding, layered
+        # after it (Timeline: AnimationTrack.isSubTrack; 0001's 20 bindings, 2026-12-24); so the parent's clips first
+        if kind == "AnimationTrack":
+            bind_name = parent_anim or name
+            own(tr, kind, bind_name, index, muted)
+            for k, child in enumerate(tr.get("m_Children", [])):
+                walk(child["m_PathID"], f"{index}.{k}", muted, bind_name)
+            return
         for k, child in enumerate(tr.get("m_Children", [])):
             walk(child["m_PathID"], f"{index}.{k}", muted)
+        own(tr, kind, name, index, muted)
+
+    def own(tr: dict, kind: str, name: str, index: str, muted: bool):
         if kind != "AnimationTrack":
             # (StageObjDrawCameraSelectTracks are read apart: camera_select_tracks)
             if kind not in ("GroupTrack", "StageObjDrawCameraSelectTrack"):
