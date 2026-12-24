@@ -7,15 +7,16 @@ import { Popup, RadioRow, SectionLabel } from "../components/GamePopup";
 import { bannerArt, MEMBER_ORDER, type LimitedType } from "../gacha/catalog";
 import { KINDS, LIMITED, NAMES_EN } from "../gacha/listState";
 import { STRINGS } from "../gacha/strings";
-import { loadLiveIndex, type LiveIndexEntry } from "../live/LiveBrowser";
+import { loadLiveIndex } from "../live/LiveBrowser";
 import { jstToday, type HomeCalendar } from "../home/calendar";
 import {
-  alwaysOn, bannerSpan, formatD, jstDay, monthFirst, monthLast, monthName, monthOfDay, monthYm, packLanes, parseD, period,
-  shortMonth, termOfMonth, termStartingOn, termsIn, todayIn, type CalendarBanner, type Day, type GachaCalendar, type Month,
+  alwaysOn, bannerSpan, daysCovered, formatD, jstDay, monthFirst, monthLast, monthName, monthOfDay, monthYm, packLanes, parseD, period,
+  shortMonth, termOfMonth, termsIn, todayIn, type CalendarBanner, type Day, type GachaCalendar, type Month,
 } from "./model";
-import { bannerInGrid, bannerShown, birthdayShown, DEFAULT_FILTER, filterFromUrl, filterToUrl, isFiltering, liveShown, type CalendarFilter, type Show } from "./filters";
+import { bannerInGrid, DEFAULT_FILTER, filterFromUrl, filterToUrl, isFiltering, type CalendarFilter, type Show } from "./filters";
 import { MonthGrid } from "./MonthGrid";
-import { AlwaysOn, DayEntry, isEmpty, type DayItems } from "./DayPanel";
+import { AlwaysOn, DayEntry, isEmpty } from "./DayPanel";
+import { collectDays, shownBanners, type CalendarData } from "./days";
 
 /**
  * The calendar (calendar.html; docs/ui.md "Calendar"): the gacha banners, Fes×LIVE and With×MEETS and the members'
@@ -45,11 +46,7 @@ async function fetchJson<T>(file: string): Promise<T> {
   return r.json() as Promise<T>;
 }
 
-interface Data {
-  cal: GachaCalendar;
-  lives: LiveIndexEntry[];
-  home: HomeCalendar | null;
-}
+type Data = CalendarData;
 
 function readUrl() {
   const p = new URLSearchParams(location.search);
@@ -86,8 +83,7 @@ export default function CalendarPage() {
   // the days the calendar covers: the first banner or live to the end of service
   const range = useMemo(() => {
     if (!data) return null;
-    const first = Math.min(...data.cal.banners.map((b) => jstDay(b.start)), ...data.lives.map((l) => jstDay(l.liveStart!)));
-    const last = Math.max(jstDay(data.cal.serviceEnd), ...data.lives.map((l) => jstDay(l.liveStart!)));
+    const { first, last } = daysCovered(data.cal, data.lives.map((l) => l.liveStart!));
     return { first, last, today: todayIn(jstToday(), first, last) };
   }, [data]);
   const shownMonth = range ? Math.min(Math.max(month ?? monthOfDay(range.today), monthOfDay(range.first)), monthOfDay(range.last)) : null;
@@ -180,47 +176,13 @@ export default function CalendarPage() {
   // the month's banners, lanes and days
   const view = useMemo(() => {
     if (!data || shownMonth === null) return null;
-    const { cal, lives, home } = data;
     const lo = monthFirst(shownMonth);
     const hi = monthLast(shownMonth);
-    const banners = cal.banners
-      .filter((b) => bannerShown(b, filter))
-      .map((b) => {
-        const [a, z] = bannerSpan(b, cal.serviceEnd);
-        return { item: b, a, b: z };
-      });
+    const banners = shownBanners(data.cal, filter);
     const grid = banners.filter((x) => bannerInGrid(x.item, filter));
     const placed = packLanes(grid, shownMonth);
     const always = banners.filter((x) => !bannerInGrid(x.item, filter) && x.a <= hi && x.b >= lo);
-    const items = new Map<Day, DayItems>();
-    const at = (d: Day) => {
-      let it = items.get(d);
-      if (!it) items.set(d, (it = { births: [], lives: [], starts: [], lasts: [], term: null }));
-      return it;
-    };
-    const [, m] = monthYm(shownMonth);
-    for (const b of home?.birthdays ?? []) {
-      const d = monthFirst(shownMonth) + b.day - 1;
-      // from when she was in the game (no birthday for Izumi in 2023)
-      const from = cal.joined[b.c];
-      if (b.month === m && birthdayShown(b.c, filter) && (!from || d >= jstDay(from))) at(d).births.push(b);
-    }
-    for (const l of lives) {
-      const d = jstDay(l.liveStart!);
-      if (d >= lo && d <= hi && liveShown(l, filter)) at(d).lives.push(l);
-    }
-    for (const x of banners) {
-      if (x.a >= lo && x.a <= hi) at(x.a).starts.push(x.item);
-      if (x.item.end && x.b >= lo && x.b <= hi) at(x.b).lasts.push(x.item);
-    }
-    for (let d = lo; d <= hi; d++) {
-      const t = termStartingOn(cal.terms, d);
-      if (t) at(d).term = t;
-    }
-    for (const it of items.values()) {
-      it.lives.sort((a, b) => a.liveStart!.localeCompare(b.liveStart!));
-      it.starts.sort((a, b) => a.start.localeCompare(b.start) || a.id - b.id);
-    }
+    const items = collectDays(data, banners, lo, hi, filter);
     return { lo, hi, banners, placed, always, items };
   }, [data, shownMonth, filter]);
 
