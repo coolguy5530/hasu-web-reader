@@ -1,0 +1,55 @@
+// Plays a live from the menu in the installed Chrome and takes a picture at each step:
+//   node src/stage/tools/flow.mjs <out dir> <width>x<height> [skip to second]
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
+import { chromium } from "playwright";
+import { createServer } from "vite";
+import { holdHeavyLock } from "../../../scripts/heavy_lock.mjs";
+
+const [out, size, skip] = process.argv.slice(2);
+const [width, height] = size.split("x").map(Number);
+mkdirSync(out, { recursive: true });
+await holdHeavyLock();
+const server = await createServer({ server: { port: 5293, host: "127.0.0.1", strictPort: false }, logLevel: "error" });
+await server.listen();
+const browser = await chromium.launch({ channel: "chrome", args: ["--use-angle=metal", "--enable-gpu"] });
+try {
+  const page = await browser.newPage({ viewport: { width, height } });
+  page.on("console", (m) => m.type() === "error" && console.log("console:", m.text().slice(0, 600)));
+  page.on("pageerror", (e) => console.log("page error:", e.message));
+  await page.goto(`${server.resolvedUrls.local[0]}stage.html`);
+  await page.waitForFunction(() => { const d = document.getElementById("stage").dataset; return d.ready || d.error; }, null, { timeout: 60_000 });
+  const shot = (n) => page.screenshot({ path: join(out, `${n}.png`) });
+  const phase = (p) => page.waitForFunction((x) => window.__stage.now().phase === x, p, { timeout: 30_000 });
+  await shot("1-menu");
+  await page.click("#play");
+  await page.waitForTimeout(1400);
+  await shot("2-countdown");
+  await phase("playing");
+  await page.waitForTimeout(300);
+  await shot("3-start");
+  // choose a card, then look
+  const at = (x, y) => page.mouse.click(width * x, height * y);
+  await page.waitForTimeout(2500);
+  await at(0.5, 0.9);
+  await page.waitForTimeout(400);
+  await shot("4-card");
+  if (skip) {
+    await page.evaluate((s) => window.__stage.game.sound.skip(s), Number(skip));
+    await phase("clear");
+    await page.waitForTimeout(900);
+    await shot("5-clear");
+    await phase("result");
+    await page.waitForTimeout(1500);
+    await shot("6-result");
+    await page.waitForTimeout(4000);
+    await shot("7-result");
+    await page.screenshot({ path: join(out, "7-result.png") });
+  }
+  console.log(JSON.stringify(await page.evaluate(() => window.__stage.now())));
+} catch (e) {
+  console.log(String(e));
+}
+await browser.close();
+await server.close();
+process.exit(0);

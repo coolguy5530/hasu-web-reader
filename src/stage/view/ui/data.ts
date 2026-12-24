@@ -1,5 +1,6 @@
 /** A screen of the game as scripts/export_stage_ui.py writes it (its header says what each field is). */
 import type { SystemJson } from "../../../live/particles";
+import type { ClipDef } from "./clip";
 import type { EffectsTimelineJson } from "../../../live/timelineEffects";
 
 export type RGBA = [number, number, number, number];
@@ -46,4 +47,6 @@ export interface ScreenJson {
   systems: UiSystem[];
   meshes: EffectsTimelineJson["meshes"];
   pages: [string, number, number][];
+  /** animator controller -> its clips */
+  clips: Record<string, Record<string, ClipDef>>;
 }

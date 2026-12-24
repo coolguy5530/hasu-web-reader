@@ -12,7 +12,7 @@ interface SoundJson {
 }
 const base = "/assets/idol-stage/sound";
 /** what the picture so far plays */
-const EFFECTS = ["se_quest_heartpop_0001", "se_quest_heartget_0001"];
+const EFFECTS = ["heartpop", "heartget", "countdown", "start", "livefinish", "result", "tap", "mentaldown"].map((n) => `se_quest_${n}_0001`);
 
 export class StageSound {
   private readonly ctx = new AudioContext({ latencyHint: "interactive" });
@@ -49,10 +49,12 @@ export class StageSound {
     return s;
   }
 
-  /** From the song's start; call it from a tap, or the browser keeps it silent. */
-  async start(): Promise<void> {
-    this.stop();
+  /** Call it from a tap, or the browser keeps everything silent. */
+  async unlock(): Promise<void> {
     await this.ctx.resume();
+  }
+  start(): void {
+    this.stop();
     this.playing = new AudioBufferSourceNode(this.ctx, { buffer: this.song });
     this.playing.connect(this.songOut);
     this.from = this.ctx.currentTime + 0.05;
@@ -62,6 +64,14 @@ export class StageSound {
     this.playing?.stop();
     this.playing?.disconnect();
     this.playing = null;
+  }
+  /** Jump on in the song (for src/stage/tools). */
+  skip(to: number): void {
+    this.playing?.stop();
+    this.playing = new AudioBufferSourceNode(this.ctx, { buffer: this.song });
+    this.playing.connect(this.songOut);
+    this.from = this.ctx.currentTime - to;
+    this.playing.start(0, to);
   }
   /** Hold everything where it is, clock and all, and go on again. */
   pause(on: boolean): void {

@@ -9,6 +9,7 @@ import type { Live } from "../engine/live";
 import { HeartsView } from "./hearts";
 import { CardPictures } from "./ui/cards";
 import { LiveScreen } from "./ui/liveScreen";
+import { ResultScreen } from "./ui/result";
 import { Screen } from "./ui/screen";
 import { SpineMesh, loadDancer } from "./spine";
 
@@ -30,10 +31,14 @@ export class StageView {
   /** the live's own screen, over the stage (UiCamera: orthographic, 9.6 high either way) */
   ui!: Screen;
   screen!: LiveScreen;
+  result: ResultScreen | null = null;
+  /** the result's up, over the stage */
+  showResult = false;
   /** the game's own sound effects, by cue */
   onSound: (cue: string) => void = () => {};
   private readonly uiScene = new THREE.Scene();
   private readonly uiCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 10);
+  private pixels = 1;
   private canvasSize = { width: 1080, height: 1920 };
 
   constructor(readonly canvas: HTMLCanvasElement) {
@@ -90,8 +95,7 @@ export class StageView {
     this.canvasSize = { width: w, height: h };
     Object.assign(this.uiCamera, { left: -w / 2, right: w / 2, top: h / 2, bottom: -h / 2 });
     this.uiCamera.updateProjectionMatrix();
-    this.ui.pixels = unit * dpr;
-    this.ui.unit = 19.2 / h;
+    this.pixels = unit * dpr;
   }
 
   seek(t: number): void {
@@ -107,12 +111,26 @@ export class StageView {
     for (const d of this.dancers) d.advance(t);
   }
 
+  /** The result screen's own scene, fetched while the song plays. */
+  async loadResult(): Promise<ResultScreen> {
+    if (!this.result) {
+      this.result = new ResultScreen(await Screen.load("result"));
+      this.uiScene.add(this.result.screen.object);
+      this.result.screen.object.visible = false;
+    }
+    return this.result;
+  }
+
   /** Between songs: the background and the last hearts, with the dancers still. */
   idle(dt: number): void {
     this.background?.advance(dt);
     this.hearts?.update(dt);
     this.screen.update(dt);
     this.ui.update(dt);
+    if (this.showResult && this.result) {
+      this.result.update(dt);
+      this.result.screen.update(dt);
+    }
   }
 
   /** a point of the page's canvas (CSS pixels from its corner) in the screen's units */
@@ -126,8 +144,19 @@ export class StageView {
     this.renderer.autoClear = true;
     this.renderer.render(this.scene, this.camera);
     const { width, height } = this.canvasSize;
-    const root = this.ui.nodes.find((n) => n.name === "SafeArea")!;
-    this.ui.draw([{ node: root, m: [1, 0, 0, 1, 0, 0], width, height }]);
+    const result = this.showResult ? this.result : null;
+    const screen = result?.screen ?? this.ui;
+    screen.pixels = this.pixels;
+    screen.unit = 19.2 / height;
+    this.ui.object.visible = !result;
+    if (this.result) this.result.screen.object.visible = !!result;
+    if (result) {
+      screen.draw(result.root.children.map((node) => ({ node, m: [1, 0, 0, 1, 0, 0] as [number, number, number, number, number, number], width, height })));
+    } else {
+      const root = this.ui.nodes.find((n) => n.name === "SafeArea")!;
+      const over = this.ui.nodes.find((n) => n.name === "Overlay")!;
+      screen.draw([root, over].map((node) => ({ node, m: [1, 0, 0, 1, 0, 0] as [number, number, number, number, number, number], width, height })));
+    }
     this.renderer.autoClear = false;
     this.renderer.render(this.uiScene, this.uiCamera);
   }

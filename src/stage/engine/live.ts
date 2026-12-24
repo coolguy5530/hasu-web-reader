@@ -1,14 +1,16 @@
-import type { CardDef, LiveBonus, StageSet } from "./data.ts";
-import type { Buff, MoodOrderBuff } from "./buffs.ts";
-import { MoodBuffValue } from "./buffs.ts";
+import type { AppealToken, CardDef, LiveBonus, StageSet } from "./data.ts";
+import { type Buff, BuffType, MoodBuffValue, type MoodOrderBuff } from "./buffs.ts";
 import { Action, Board, ChartKey } from "./actions.ts";
-import { CardModel, CardParameter, SkillModel, SkillType } from "./cards.ts";
+import { CardModel, CardParameter, SkillModel, SkillType, modeSkills } from "./cards.ts";
+import "./effects.ts";
 import { type CardSearch, Deck, Hand, type Rng } from "./deck.ts";
 import { Subject } from "./events.ts";
-import { HEART_RANK_AT, MentalGauge, type MentalAdd, type MentalBarrier, ScoreGauge, SkillGauge, VoltageGauge, type VoltageAdd } from "./gauges.ts";
+import { Combo, Converts, Genesis, Limits, Missions, Modes } from "./managers.ts";
+import { FLOWER_RANK_AT, HEART_RANK_AT, MentalGauge, type MentalAdd, type MentalBarrier, ScoreGauge, SkillGauge, VoltageGauge, type VoltageAdd } from "./gauges.ts";
 import { type HeartBatch, Hearts, type SkillHearts } from "./hearts.ts";
 import { Boosts, Proxy } from "./proxy.ts";
 import { type Section, createSection } from "./sections.ts";
+import { StageSkills } from "./stageSkills.ts";
 import { f, toInt } from "./num.ts";
 
 /** QuestLiveLivePresenter's subjects, the ones used so far; the comment is the game's name where it differs */
@@ -18,12 +20,13 @@ export class Presenter {
   sectionStart = new Subject<number>(); // ForSkillSectionStartSubject
   stageStart = new Subject();
   beforeUseSkill = new Subject<SkillModel>();
-  useSkill = new Subject<{ skill: SkillModel; cost: number; isSkill: boolean }>();
+  useSkill = new Subject<{ skill: SkillModel; cost: number; isSkill: boolean; mission: boolean }>();
   skillEffect = new Subject<{ action: number; amount: number }>(); // ForSkillUseSkillEffectSubject
-  apSpent = new Subject<{ cost: number; skill: SkillModel }>(); // ForSkillUseSkillPointSubject
+  apSpent = new Subject<{ cost: number; skill: SkillModel; isSkill: boolean }>(); // ForSkillUseSkillPointSubject
   skillUsed = new Subject(); // OnSkillUseCountSubject
   skillUsedBy = new Subject<{ main: number; chara: number }>(); // OnSkillIdUseSubject
   beatHeart = new Subject(); // ForSkillCreateBeatHeartSubject
+  beatHeartValue = new Subject<number>(); // OnUpdateBeatHeartValue
   heartCollect = new Subject<number>(); // ForSkillHeartCollectSubject
   afterCollect = new Subject<number>(); // AfterHeartCollectSubject
   skillHearts = new Subject<SkillHearts>(); // OnSkillHeartCreate
@@ -37,7 +40,17 @@ export class Presenter {
   beatHeartBuff = new Subject<Buff>();
   beatHeartBuffEnd = new Subject<Buff>();
   voltageAdd = new Subject<VoltageAdd>(); // OnSkillVoltageUp
+  sectionVoltageAdd = new Subject<number>();
+  sectionVoltageMultiply = new Subject<number>();
   voltageBaseLevel = new Subject<number>();
+  voltageZero = new Subject(); // ForSkillVoltagePointZeroSubject
+  bonusScore = new Subject<number>(); // ForSkillBonusScoreValueSubject
+  modeChange = new Subject<number>(); // OnAfterModeStateChange
+  genesis = new Subject<boolean>(); // OnSkillGenesis and OnFinishSkillGenesis
+  mission = new Subject<"new" | "clear">();
+  cardGauge = new Subject<CardModel>(); // OnSkillCardGaugeUpdate
+  deckSplit = new Subject<boolean>();
+  appealsChange = new Subject(); // OnSkillAddSpecialAppealToken
   voltageInduce = new Subject<number>();
   mentalAdd = new Subject<MentalAdd>(); // OnSkillMentalUp
   mentalBarrier = new Subject<MentalBarrier>();
@@ -49,7 +62,7 @@ export class Presenter {
   sectionMentalAdd = new Subject<number>();
   sectionMentalMultiply = new Subject<number>();
   sectionApMultiply = new Subject<number>();
-  reshuffle = new Subject<{ to: number; reload: boolean; keepReloads: boolean; by: CardModel | null }>();
+  reshuffle = new Subject<{ to: number; reload: boolean; keepReloads: boolean; by: CardModel | null; skill: SkillModel | null }>();
   handAdd = new Subject<{ n: number; amount: number }>();
   handAddEnd = new Subject<number>();
   handChange = new Subject();
@@ -62,6 +75,35 @@ export class Presenter {
 }
 
 export type LiveState = "ready" | "playing" | "finished";
+
+/** QuestLiveSpecialAppealModel: the center's own, or a card's extra one, which waits instead of being used up */
+export class Appeal {
+  used = false;
+  private readonly skills: SkillModel[];
+  private readonly mode: number;
+  private readonly live: Live;
+  /** SpecialAppealTokenData: seconds it waits after a use, and has left to */
+  readonly token: { set: number; cool: number; left: number; from: AppealToken } | null;
+  constructor(live: Live, card: CardModel, key: string, token: Appeal["token"] = null) {
+    this.live = live;
+    this.token = token;
+    const { list, mode } = modeSkills(live, card, key, SkillType.SpecialAppeal);
+    [this.skills, this.mode] = [list, mode];
+  }
+  get skill(): SkillModel {
+    return this.skills[this.live.modes.index(this.mode)];
+  }
+  get card(): CardModel {
+    return this.skills[0].card;
+  }
+  /** its cost is its own: a change to the card's leaves it alone (AddSkillCostBuff 0x436E88C) */
+  addCost(b: Buff): void {
+    for (const s of this.skills) s.costValue.add(b);
+  }
+  removeCost(b: Buff): void {
+    for (const s of this.skills) s.costValue.remove(b);
+  }
+}
 
 /**
  * A live, without its picture: QuestLiveController (Initialize 0x433EAD8, AlterUpdate 0x433F688, AlterUpdateHeart
@@ -77,6 +119,13 @@ export class Live {
   readonly sectionTimes: number[];
   readonly boosts: Boosts;
   readonly proxy = new Proxy();
+  readonly genesis = new Genesis(this);
+  readonly converts = new Converts(this);
+  readonly modes = new Modes(this);
+  readonly limits = new Limits(this);
+  readonly combo = new Combo(this);
+  readonly missions: Missions;
+  readonly stageSkills: StageSkills;
   readonly moodValue = new MoodBuffValue(0);
   readonly ap: SkillGauge;
   readonly voltage: VoltageGauge;
@@ -86,7 +135,14 @@ export class Live {
   readonly deck: Deck;
   readonly hand: Hand;
   /** the center's スペシャルアピール: once a live */
-  readonly appeal: { skill: SkillModel; used: boolean } | null;
+  readonly appeal: Appeal | null;
+  /** the ones skills add, in the members' order */
+  readonly moreAppeals: Appeal[] = [];
+  get appeals(): Appeal[] {
+    return this.appeal ? [this.appeal, ...this.moreAppeals] : this.moreAppeals;
+  }
+  /** how many cards a full deck has: three a member in 103rd songs, two since (get_DeckCardMax 0x434CB6C) */
+  readonly deckMax: number;
   private readonly sections: Section[];
   /** the fever section's place, from 0 */
   readonly fever: number;
@@ -104,16 +160,14 @@ export class Live {
   constructor(set: StageSet, bonus: LiveBonus, rng: Rng) {
     this.set = set;
     this.bonus = bonus;
-    if (set.stage.stageSkills) throw new Error("this stage's own skills aren't ported yet, so it can't be played");
     const { music, deck } = set;
     const end = set.chart.find((k) => k[1] === ChartKey.MusicEnd);
     this.endTime = f(f(end ? end[0] : music.playTime) / 1000);
     this.sectionTimes = set.chart.filter((k) => k[1] === ChartKey.SectionChange).map((k) => f(f(k[0]) / 1000));
     const sings = (c: number) => c === music.center || music.singers.includes(c);
     this.singers = deck.filter((d) => sings(d.chara) && d.main).map((d) => new CardParameter(d.main!, d.sides, music.type, this.endTime));
-    this.boosts = new Boosts((unit) => {
-      throw new Error(`unit ${unit}'s members aren't in the data yet`);
-    });
+    this.boosts = new Boosts((unit, chara) => this.isUnitMember(unit, chara));
+    this.deckMax = (music.term <= 103 ? 3 : 2) * deck.length;
     this.moodValue.min = -100;
     this.moodValue.max = 100;
 
@@ -123,25 +177,56 @@ export class Live {
     this.deck = new Deck(this, rng);
     this.hand = new Hand(this);
     const center = deck.find((d) => d.chara === music.center)?.main;
-    this.appeal = center?.sa ? { skill: new SkillModel(this, new CardModel(this, center), center.sa, SkillType.SpecialAppeal), used: false } : null;
     this.score = new ScoreGauge(this);
     const sideMax = music.term <= 103 ? 2 : 1;
     this.ap = new SkillGauge(this, deck.reduce((n, d) => n + sideMax + (d.main ? 0 : 1) - d.sides.length, 0));
     this.mental = new MentalGauge(this);
-    for (const d of deck) for (const c of [d.main, ...d.sides]) if (c) this.deck.cards.push(new CardModel(this, c, c.id === set.ace));
+    this.missions = new Missions(this);
+    this.stageSkills = new StageSkills(this);
+    const cards = new Map<CardDef, CardModel>();
+    for (const d of deck)
+      for (const c of [d.main, ...d.sides])
+        if (c) {
+          const m = new CardModel(this, c, c.id === set.ace);
+          cards.set(c, m);
+          this.deck.add(m);
+        }
+    // Initialize (0x436CDCC) takes the center's card from the deck itself
+    this.appeal = center?.sa ? new Appeal(this, cards.get(center)!, center.sa) : null;
     // CreateQuestSectionDataArray (0x43518C8): the stage's section 0 is the fever's, played in the song's fever section
     // (FeverSectionNo, from 1); the others follow in order around it
     const [feverSkill, ...others] = set.sections;
     this.fever = music.fever - 1;
     this.sections = set.sections.map((_, i) => createSection(this, i === this.fever ? feverSkill : others.shift()!));
+    // a grade's added skills are section effects that start with the live and never end (QuestLiveGradeAddSkillModel 0x433089C)
+    if (set.gradeSkills?.length) createSection(this, { text: "", icon: 0, effects: set.gradeSkills }, false).begin();
     this.hand.drawInitial();
   }
 
   get mood(): number {
     return toInt(this.moodValue.value);
   }
-  /** GetCurrentHeartRank (0x4340518): voltage level x hearts on stage against 100 / 200 / 360 / 720, inside the level's range */
+  /** IsUnitMember (0x434CF94) */
+  isUnitMember(unit: number, chara: number): boolean {
+    const { units } = this.set;
+    if (!units) throw new Error("the units' members aren't in the data");
+    return !!units[unit]?.includes(chara);
+  }
+  /** GetTargetMemberFanLevelTotal (0x434CDF0) */
+  fanLevels(charas: number[]): number {
+    return charas.reduce((s, c) => s + (this.bonus.fanLevels?.[c] ?? 0), 0);
+  }
+  /**
+   * GetCurrentHeartRank (0x4340518): voltage level x hearts on stage against 100 / 200 / 360 / 720, inside the level's range;
+   * the top one while voltage has no end. During 開花宣言 GetCurrentFlowerRank (0x43406AC): the flowers' square root instead.
+   */
   get heartRank(): number {
+    if (this.genesis.active) {
+      const { gauge } = this.genesis;
+      const v = gauge > 0 ? f(f(Math.sqrt(f(gauge))) * f(this.hearts.count)) : 0;
+      return FLOWER_RANK_AT.filter((n) => v >= n).length;
+    }
+    if (this.voltage.infinity) return HEART_RANK_AT.length;
     const v = this.voltage.level * this.hearts.count;
     let rank = 0;
     while (rank < HEART_RANK_AT.length && v >= HEART_RANK_AT[rank]) rank++;
@@ -203,6 +288,9 @@ export class Live {
       else if (kind === ChartKey.SectionChange) this.enterSection(false);
     }
     this.hearts.update(dt);
+    this.combo.update(dt);
+    this.missions.update(dt);
+    for (const a of this.moreAppeals) if (a.token) a.token.left = Math.max(0, f(a.token.left - dt));
     this.on.update.next(dt);
     this.last = this.songTime;
   }
@@ -217,7 +305,7 @@ export class Live {
     const cheapest = (list: typeof cards) => list.find((c) => c.cost === Math.min(...list.map((x) => x.cost)))!;
     const keep = cards.filter((c) => c.skill?.data.main !== Action.Reshuffle && !c.skill?.effects.some((e) => e.action === Action.Reshuffle));
     let c = keep.length ? cheapest(keep) : cheapest(cards);
-    if (keep.length && c.cost > this.ap.point && this.ap.point === this.ap.max) c = cheapest(cards);
+    if (keep.length && !this.ap.pays(c.cost) && this.ap.point === this.ap.max) c = cheapest(cards);
     if (this.use(cards.indexOf(c))) this.lastAutoUse = this.songTime;
   }
 
@@ -227,25 +315,45 @@ export class Live {
   }
   canUse(index: number): boolean {
     const c = this.hand.cards[index];
-    return this.state === "playing" && !!c && this.hand.ready && !this.mental.isDown && c.cost <= this.ap.point && c.board === Board.Hand;
+    return this.state === "playing" && !!c && this.hand.ready && !this.mental.isDown && this.ap.pays(c.cost) && c.board === Board.Hand;
   }
   use(index: number): boolean {
     if (!this.canUse(index)) return false;
     this.hand.use(index);
     return true;
   }
-  canAppeal(): boolean {
-    return this.state === "playing" && !!this.appeal && !this.appeal.used && !this.mental.isDown && this.appeal.skill.cost <= this.ap.point;
+  canAppeal(a: Appeal | null = this.appeal): boolean {
+    if (this.state !== "playing" || !a || this.mental.isDown || !this.ap.pays(a.skill.cost)) return false;
+    return a.token ? a.token.left <= 0 : !a.used;
   }
-  /** QuestLiveSpecialAppealModel.SkillActivate (0x436BF9C) */
-  specialAppeal(): boolean {
-    if (!this.canAppeal()) return false;
-    const a = this.appeal!;
+  /** QuestLiveSpecialAppealModel.SkillActivate (0x436BF9C); an added one makes its whole set wait (OnUseSpecialAppealSkill 0x43849E0) */
+  specialAppeal(a: Appeal | null = this.appeal): boolean {
+    if (!a || !this.canAppeal(a)) return false;
     a.used = true;
-    const { cost } = a.skill;
+    const { skill } = a;
+    const { cost } = skill;
     this.ap.use(cost);
-    a.skill.activate(cost, false);
+    skill.activate(cost, false);
+    if (a.token) {
+      const wait = f(a.token.cool * f(f(this.set.music.songTime) / 10000));
+      for (const x of this.moreAppeals) if (x.token?.set === a.token.set) x.token.left = Math.max(x.token.left, wait);
+    }
     return true;
+  }
+  /** What AddSpecialAppealToken adds (0x43835E4): one for each row of the set not there yet, in the members' order */
+  addAppealTokens(set: number, cool: number, level: number): void {
+    const rows = this.set.appealTokens?.[set];
+    if (!rows) throw new Error(`no special appeal set ${set} in the data`);
+    const left = this.moreAppeals.reduce((m, a) => Math.max(m, a.token?.left ?? 0), 0);
+    for (const r of rows) {
+      if (this.moreAppeals.some((a) => a.token?.from === r)) continue;
+      const def: CardDef = {
+        id: r.card, series: 0, name: "", chara: 0, rarity: 0, mood: r.mood, style: r.style, bp: 0, smile: 0, pure: 0, cool: 0, mental: 0,
+      };
+      const key = this.skillKey(r.skill, level);
+      this.moreAppeals.push(new Appeal(this, new CardModel(this, def), key, { set, cool, left, from: r }));
+    }
+    this.on.appealsChange.next();
   }
 
   /** OnCollectHeart (0x43420DC) */
@@ -259,7 +367,9 @@ export class Live {
   }
   /** OnChangeMentalStatus (0x43410B8) */
   onMentalStatus(down: boolean): void {
-    if (down) this.voltage.onMentalDown();
+    if (!down) return;
+    this.voltage.onMentalDown();
+    this.missions.mentalDown();
   }
   /** QuestLiveCurrentMood.ChangeMoodValueSkill (0x434894C): false when a card on stage took it */
   changeMood(b: MoodOrderBuff, absorb: boolean): boolean {
@@ -273,6 +383,17 @@ export class Live {
     }
     return true;
   }
+  /** ChangeMoodValueSection (0x43487F8): a multiply under 1 isn't something a card can take */
+  changeMoodSection(b: Buff): boolean {
+    const before = Math.trunc(this.moodValue.valueWithoutLimit);
+    this.moodValue.add(b);
+    if (b.type === BuffType.Multiply && b.value < 1) return true;
+    const by = Math.trunc(this.moodValue.valueWithoutLimit) - before;
+    this.moodValue.remove(b);
+    if (this.proxy.absorb(Action.ChangeMoodValue, by)) return false;
+    this.moodValue.add(b);
+    return true;
+  }
   tokenCount(card: CardDef, n: number, series: number[]): number {
     return Math.ceil(this.boosts.apply(Action.TokenCard, card, n, series));
   }
@@ -280,8 +401,11 @@ export class Live {
     this.addToDeck(Array.from({ length: n }, () => new CardModel(this, def)));
   }
   addToDeck(cards: CardModel[]): void {
-    this.deck.cards.push(...cards);
+    for (const c of cards) this.deck.add(c);
+    // AddDeckCardModelsToDeckList (0x4340B20): what's running changes the new cards' costs too, in the order it began
+    for (const c of cards) this.stageSkills.newCard(c, 0, this.section - 1);
     for (const c of cards) this.sections[this.section]?.newCard(c);
+    for (const c of cards) this.stageSkills.newCard(c, this.section, this.set.sections.length - 1);
   }
   skillKey(series: number, level: number): string {
     const keys = Object.keys(this.set.skills).filter((k) => k.startsWith(`${series}:`));
@@ -290,9 +414,9 @@ export class Live {
     return k;
   }
   matches(c: CardModel, s: CardSearch): boolean {
-    if (s.type === 1) return c.skill?.data.main === s.id;
+    if (s.type === 1) return c.main === s.id;
     if (s.type === 2) return c.def.chara === s.id;
-    if (s.type === 4) return !!c.def.tokenSeries?.includes(s.id);
-    throw new Error("searching by unit isn't ported yet");
+    if (s.type === 3) return this.isUnitMember(s.id, c.def.chara);
+    return s.type === 4 && !!c.def.tokenSeries?.includes(s.id);
   }
 }

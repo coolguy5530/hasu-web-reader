@@ -89,6 +89,7 @@ const FONTS: Record<string, string> = {
   "Poppins-Regular SDF": "400 {}px Poppins, 'Noto Sans JP', sans-serif",
   "Poppins-SemiBold SDF": "600 {}px Poppins, 'Noto Sans JP', sans-serif",
   "FOT-RODINPRO-B SDF": "700 {}px 'Noto Sans JP', sans-serif",
+  "FOT-RODINPRO-EB SDF": "800 {}px 'Noto Sans JP', sans-serif",
 };
 const fontOf = (t: TextDef, size: number) => {
   const f = FONTS[t.font];

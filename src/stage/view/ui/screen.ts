@@ -535,7 +535,23 @@ export class Screen {
 
   /** HorizontalLayoutGroup and VerticalLayoutGroup, with ContentSizeFitter (UnityEngine.UI, as the screens use them) */
   private arrange(n: UiNode, lay: LayoutDef): void {
-    if (lay.k === "G") throw new Error("grid layouts aren't here yet");
+    if (lay.k === "G") {
+      // GridLayoutGroup, filled row by row from the top left, as many a row as fit
+      const kids = n.children.filter((c) => c.active && c.def.r);
+      const [cw, ch] = lay.CellSize!;
+      const [gx, gy] = lay.Spacing as number[];
+      const { m_Left, m_Right, m_Top } = lay.Padding;
+      const columns = lay.Constraint === 1 ? lay.ConstraintCount! : Math.max(1, Math.floor((n.width - m_Left - m_Right + gx + 0.001) / (cw + gx)));
+      kids.forEach((c, i) => {
+        const r = c.def.r!;
+        const [px, py] = c.pivot;
+        c.w = cw - (r[2] - r[0]) * n.width;
+        c.h = ch - (r[3] - r[1]) * n.height;
+        c.x = m_Left + (i % columns) * (cw + gx) + cw * px - (r[0] + (r[2] - r[0]) * px) * n.width;
+        c.y = -(m_Top + Math.floor(i / columns) * (ch + gy) + ch * (1 - py)) + (1 - (r[1] + (r[3] - r[1]) * py)) * n.height;
+      });
+      return;
+    }
     const row = lay.k === "H";
     const kids = n.children.filter((c) => c.active && c.def.r);
     if (lay.ReverseArrangement) kids.reverse();

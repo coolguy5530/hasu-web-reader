@@ -111,8 +111,9 @@ test("lapsed hearts add 2^31 - 1 at most", () => {
   assert.equal(score.worth(10_000_000, 4, true), 2_147_483_647n);
 });
 
-test("an effect that isn't ported stops the deck from loading", () => {
+test("an effect the engine doesn't know stops the deck from loading", () => {
+  // 4 is the one number between 1 and 58 the game's own switch throws for, besides the three it never gave a class
   const bad = structuredClone(set);
-  bad.effects[bad.skills["20423030:1"].effects[0]].a = 51;
-  assert.throws(() => new Live(bad, { love: 0 }, rng(1)), /GenesisSkill .* isn't ported yet/);
+  bad.effects[bad.skills["20423030:1"].effects[0]].a = 4;
+  assert.throws(() => new Live(bad, { love: 0 }, rng(1)), /action 4 .* isn't ported yet/);
 });

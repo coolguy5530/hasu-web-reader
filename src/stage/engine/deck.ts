@@ -1,7 +1,7 @@
 import type { Live } from "./live.ts";
-import type { CardModel } from "./cards.ts";
+import type { CardModel, SkillModel } from "./cards.ts";
 import { Action, Board, Draw } from "./actions.ts";
-import { f, milliSecToSec } from "./num.ts";
+import { f, milliSecToSec, toInt } from "./num.ts";
 
 /** UnityEngine.Random.Range(int, int): a whole number from 0 up to but not including n */
 export type Rng = (n: number) => number;
@@ -14,12 +14,15 @@ export interface CardSearch {
 
 /**
  * QuestLiveDeck: every card that isn't in play, and which comes next. LotNextCard 0x42F1814, RandomSelectCard 0x42F1F70,
- * GetSearchDeckCardList 0x42F1EC0 / 0x42F25E0, GetAddableCardCount 0x42F16EC.
+ * GetSearchDeckCardList 0x42F1EC0 / 0x42F25E0, GetAddableCardCount 0x42F16EC, SplitDeck 0x42F12E4, MergeDeck 0x42F1478.
  */
 export class Deck {
   private live: Live;
   private rng: Rng;
-  readonly cards: CardModel[] = [];
+  /** the deck, and the ドレスカード split off from it; the one being played from is `lists[side]` */
+  private readonly lists: [CardModel[], CardModel[]] = [[], []];
+  private splitBy: number[] | null = null;
+  side = 0;
   readonly excluded: CardModel[] = [];
   reloads = 0;
   /** what the next draws look for, the last asked first: grade, section, skill */
@@ -29,37 +32,80 @@ export class Deck {
     this.live = live;
     this.rng = rng;
   }
+  /** the deck being played from (get_CurrentDeckCardList) */
+  get cards(): readonly CardModel[] {
+    return this.lists[this.side];
+  }
+  /** both decks (get_AllDeckCardList), without the cards taken out of play */
+  get all(): readonly CardModel[] {
+    return this.lists[1].length ? [...this.lists[0], ...this.lists[1]] : this.lists[0];
+  }
+  /** the split-off cards (get_SubDeckCardList) */
+  get second(): readonly CardModel[] {
+    return this.lists[1];
+  }
+  get isSplit(): boolean {
+    return this.splitBy !== null;
+  }
   get room(): number {
-    return 100 - this.cards.length;
+    return 100 - this.all.length;
+  }
+  /** AddDeckCardModel (0x42F1740) */
+  add(c: CardModel): void {
+    this.lists[this.belongs(c) ? 1 : 0].push(c);
+  }
+  /** whether a card is one of those split off (IsTokenCardSeriesIdCard 0x42F09C0) */
+  belongs(c: CardModel, series = this.splitBy): boolean {
+    return !!series && !!c.def.tokenSeries?.some((s) => series.includes(s));
   }
   exclude(c: CardModel): void {
-    const i = this.cards.indexOf(c);
-    if (i < 0) return;
-    this.cards.splice(i, 1);
+    const list = this.lists.find((l) => l.includes(c));
+    if (!list) return;
+    list.splice(list.indexOf(c), 1);
     this.excluded.push(c);
   }
-  inState(b: number): CardModel[] {
-    return this.cards.filter((c) => c.board === b);
+  split(series: number[]): void {
+    if (this.splitBy) return;
+    this.splitBy = series;
+    for (const c of this.lists[0].filter((x) => this.belongs(x))) {
+      this.lists[0].splice(this.lists[0].indexOf(c), 1);
+      c.setBoard(Board.Deck);
+      this.lists[1].push(c);
+    }
   }
-  reload(): void {
-    for (const c of this.inState(Board.Graveyard)) c.setBoard(Board.Deck);
+  switchSide(): void {
+    if (this.splitBy) this.side = 1 - this.side;
   }
-  next(aceFirst: boolean): CardModel | null {
-    const ace = aceFirst && this.cards.find((c) => c.isAce);
+  merge(): void {
+    if (!this.splitBy) return;
+    this.splitBy = null;
+    const back = this.lists[1].splice(0);
+    this.lists[0].push(...back);
+    for (const c of back) if (c.board !== Board.Graveyard) c.setBoard(Board.Deck);
+    this.side = 0;
+  }
+  inState(b: number, from: readonly CardModel[] = this.cards): CardModel[] {
+    return from.filter((c) => c.board === b);
+  }
+  reload(from: readonly CardModel[] = this.cards): void {
+    for (const c of this.inState(Board.Graveyard, from)) c.setBoard(Board.Deck);
+  }
+  next(aceFirst: boolean, from: readonly CardModel[] = this.cards): CardModel | null {
+    const ace = aceFirst && from.find((c) => c.isAce);
     if (ace) return ace;
     // a card's 特性 can change how likely it is each time
-    for (const c of [...this.cards]) {
+    for (const c of [...from]) {
       c.drawWeight = 10000;
       c.trigger(Action.OnDrawInduce);
     }
-    let lot = this.inState(Board.Deck);
+    let lot = this.inState(Board.Deck, from);
     if (lot.every((c) => c.drawWeight === 0)) {
-      this.reload();
-      lot = this.inState(Board.Deck);
+      this.reload(from);
+      lot = this.inState(Board.Deck, from);
       if (!lot.length) return null;
       this.reloads++;
     }
-    const found = this.searched(lot);
+    const found = this.searched(lot, from);
     return (found && this.pick(found)) ?? this.pick(lot) ?? lot[this.rng(lot.length)];
   }
   /** By weight; a weight under 0 comes before any other card */
@@ -77,14 +123,14 @@ export class Deck {
     return null;
   }
   /** Each search is used once, found or not; grade and section ones also look in the discards */
-  private searched(lot: CardModel[]): CardModel[] | null {
+  private searched(lot: CardModel[], from: readonly CardModel[]): CardModel[] | null {
     for (const [list, discards] of [[this.searches[0], true], [this.searches[1], true], [this.searches[2], false]] as const) {
       const s = list.pop();
       if (!s) continue;
       const hit = lot.filter((c) => this.live.matches(c, s));
       if (hit.length) return hit;
       if (!discards) continue;
-      const old = this.inState(Board.Graveyard).filter((c) => this.live.matches(c, s));
+      const old = this.inState(Board.Graveyard, from).filter((c) => this.live.matches(c, s));
       if (old.length) return old;
     }
     return null;
@@ -98,25 +144,40 @@ type Step =
   | { do: "addCount"; n: number }
   | { do: "resetCount"; n: number }
   | { do: "checkReset" }
-  | { do: "reshuffle"; to: number; reload: boolean; keepReloads: boolean; by: CardModel | null }
+  | { do: "reshuffle"; to: number; reload: boolean; keepReloads: boolean; by: CardModel | null; skill: SkillModel | null }
   | { do: "finishUse"; card: CardModel }
+  | { do: "drawAll"; card: CardModel }
+  | { do: "endAll" }
+  | { do: "split"; series: number[] | null }
+  | { do: "switch"; merging: boolean }
+  | { do: "switchCount" }
+  | { do: "merge" }
   | { do: "clearSearch" }
   | { do: "checkReloads" };
 
 /** The hand never holds fewer than 3 or more than 8 (QuestLiveDeckManager.SetHandCardCount) */
+/** _initialCardCount */
+const INITIAL = 5;
 export const HAND_MIN = 3;
 export const HAND_MAX = 8;
 
 /**
  * QuestLiveDeckManager: the hand, using a skill and what follows, one step at a time. ActiveSkill 0x4311B38,
  * AlterUpdate 0x4313114, DrawCard 0x4315384, SetHandCardCount 0x4314E04, ReshuffleHandCard 0x4314588,
- * AddHandCardCount 0x4314450, ResetAddHandCardCount 0x4314170, _initialCardCount 5 (constructor 0x43163D4).
+ * AddHandCardCount 0x4314450, ResetAddHandCardCount 0x4314170, _initialCardCount 5 (constructor 0x43163D4). A whole hand at
+ * once: ActiveAllHandSkill 0x4315864, DrawAllHandCard 0x431370C, GetAllHandSkillCost 0x430DDE8. Two decks: DeckAction_SplitDeck
+ * 0x4313944, DeckAction_SwitchDeck 0x4313D00, DeckAction_MergeDeck 0x4313FF4.
  */
 export class Hand {
   private live: Live;
   readonly cards: CardModel[] = [];
+  /** the other deck's hand, and the target each deck's hand had when it was last left */
+  private other: CardModel[] = [];
+  private leftTarget: [number, number] = [INITIAL, INITIAL];
+  /** while the decks change places */
+  private switching = false;
   /** how many it aims for; skills move it past the limits and back */
-  target = 5;
+  target = INITIAL;
   private reset = 0;
   private steps: Step[] = [];
   /** seconds until the next skill: a 256th of the song */
@@ -125,14 +186,25 @@ export class Hand {
     return this.baseCooldown;
   }
   cooldown = 0;
+  /** the length the running cooldown started at */
+  cooldownFrom = 0;
+  /** what skills make it instead: the shortest counts */
+  readonly coolTimes: { time: number }[] = [];
   drawType: number = Draw.LiveStart;
   useCard: CardModel | null = null;
+  useSkill: SkillModel | null = null;
+  /** a whole hand is being played: what its cards do to the hand waits for the last one */
+  private playingAll = false;
+  private reloadAfterAll = false;
+  /** skills that keep the hand at 8, and the target underneath them */
+  private maxes = 0;
+  private underMax = 0;
 
   constructor(live: Live) {
     this.live = live;
     this.baseCooldown = milliSecToSec(f(f(live.set.music.playTime) * f(1 / 256)));
     const { on } = live;
-    on.reshuffle.subscribe((r) => this.steps.push({ do: "reshuffle", to: r.to, reload: r.reload, keepReloads: r.keepReloads, by: r.by }));
+    on.reshuffle.subscribe((r) => this.steps.push({ do: "reshuffle", ...r }));
     on.checkReloads.subscribe(() => this.steps.push({ do: "checkReloads" }));
     on.clearSearch.subscribe(() => this.steps.push({ do: "clearSearch" }));
     on.handAdd.subscribe((p) => {
@@ -141,9 +213,13 @@ export class Hand {
         return;
       }
       p.amount = p.n;
-      this.steps.push({ do: "addCount", n: p.n });
+      if (this.maxes >= 1) this.underMax += p.n;
+      else this.steps.push({ do: "addCount", n: p.n });
     });
-    on.handAddEnd.subscribe((n) => this.steps.push({ do: "resetCount", n }));
+    on.handAddEnd.subscribe((n) => {
+      if (this.switching) this.reset += n;
+      else this.steps.push({ do: "resetCount", n });
+    });
   }
   get busy(): boolean {
     return this.steps.length > 0;
@@ -153,19 +229,19 @@ export class Hand {
   }
 
   drawInitial(): void {
-    this.drawType = Draw.LiveStart;
-    this.useCard = null;
+    this.drawFor(Draw.LiveStart, null);
     this.setCount(this.target);
   }
 
   /** ActiveSkill: the AP goes, the skill runs, its ability's use triggers fire, then the hand is made up again */
   use(index: number): void {
     const card = this.cards[index];
-    this.cooldown = this.baseCooldown;
+    this.cooldown = this.cooldownFrom = this.coolTimes.length ? Math.min(...this.coolTimes.map((c) => c.time)) : this.baseCooldown;
     card.setBoard(Board.Extra);
+    card.lockModes(true);
     const cost = card.cost;
     this.live.ap.use(cost);
-    this.live.on.apSpent.next({ cost, skill: card.skill! });
+    this.live.on.apSpent.next({ cost, skill: card.skill!, isSkill: true });
     card.reshuffled = false;
     card.handChanged = false;
     card.handChangeUp = false;
@@ -173,7 +249,9 @@ export class Hand {
     card.useSkill(cost);
     card.trigger(Action.UseInduce);
     card.trigger(Action.UseCountInduce);
-    if (card.reshuffled) {
+    if (card.skill!.usesAll) {
+      this.steps.push({ do: "drawAll", card }, { do: "endAll" });
+    } else if (card.reshuffled) {
       this.steps.push({ do: "finishUse", card });
     } else if (card.handChanged) {
       this.drawAfterUse(index, card, !card.handChangeUp);
@@ -184,10 +262,140 @@ export class Hand {
     }
     this.steps.push({ do: "clearSearch" }, { do: "checkReloads" }, { do: "checkReset" });
     this.live.on.cardUsed.next({ card, cost });
+    card.lockModes(false);
+  }
+  /** GetAllHandSkillCost: every card's together, with what changes the playing card's own cost applied to the sum */
+  allCost(card: CardModel): number {
+    const s = card.skill!;
+    const sum = this.cards.reduce((n, c) => n + (c === card ? s.addAp + toInt(s.costValue.baseValue) : c.skill?.cost ?? 0), 0);
+    return Math.max(1, toInt(s.costValue.buffValue(sum)));
+  }
+  /** every other card's skill, one after another, before anything else happens */
+  useRest(card: CardModel): void {
+    const { live } = this;
+    this.playingAll = true;
+    this.reloadAfterAll = false;
+    live.mental.hold = true;
+    live.modes.hold(true);
+    live.combo.held = true;
+    for (const c of [...this.cards]) {
+      if (c === card) continue;
+      c.setBoard(Board.Extra2);
+      const cost = c.cost;
+      live.on.apSpent.next({ cost, skill: c.skill!, isSkill: true });
+      c.useSkill(cost, true);
+      c.trigger(Action.UseInduce);
+      c.trigger(Action.UseCountInduce);
+    }
+    live.combo.held = false;
+    live.modes.hold(false);
+    live.mental.hold = false;
+  }
+  private drawAll(card: CardModel): void {
+    if (this.reloadAfterAll) this.live.deck.reload();
+    this.drawFor(Draw.UseSkill, card);
+    const want = Math.min(Math.max(Math.min(this.target, HAND_MAX), HAND_MIN), this.live.deck.cards.length);
+    for (let i = this.cards.length - 1; i >= 0; i--) {
+      const c = this.cards[i];
+      this.removeAt(i);
+      if (c !== card) c.finishUse();
+    }
+    for (let i = 0; i < want; i++) if (!this.draw(i)) break;
+    for (const c of [...this.cards]) this.arrive(c);
+    card.finishUse();
+  }
+  /** ChangeHandMaxCard's handler (0x4316AAC): the hand fills to 8 and stays there */
+  toMax(): void {
+    this.underMax = this.target;
+    this.target = HAND_MAX;
+    this.setCount(HAND_MAX + 1);
+    this.maxes++;
+  }
+  endMax(): void {
+    this.maxes = Math.max(0, this.maxes - 1);
+    if (this.maxes > 0) return;
+    this.target = this.underMax;
+  }
+
+  split(series: number[] | null): void {
+    this.steps.push({ do: "split", series });
+  }
+  merge(): void {
+    this.steps.push({ do: "switch", merging: true }, { do: "switchCount" }, { do: "merge" });
+  }
+  /** SwitchDeck (0x43152C8): what the switch button does */
+  switchDeck(): void {
+    this.steps.push({ do: "switch", merging: false }, { do: "switchCount" });
+  }
+  private splitDeck(series: number[] | null): void {
+    const { deck } = this.live;
+    if (deck.isSplit || !series) return;
+    const had = this.cards.length;
+    for (let i = had - 1; i >= 0; i--) if (deck.belongs(this.cards[i], series)) this.removeAt(i);
+    deck.split(series);
+    const kept = this.cards.length;
+    for (let i = kept; i < had; i++) if (!this.draw(i)) break;
+    for (const c of this.cards.slice(kept)) this.arrive(c);
+    this.steps.push({ do: "checkReloads" });
+    // the second deck's hand is dealt face down: its 特性 wait until it's switched to
+    this.drawFor(Draw.SubDeckStart, null);
+    const from = deck.second;
+    const want = Math.min(this.leftTarget[1], from.length);
+    for (let i = 0; i < want; i++) {
+      const c = deck.next(false, from);
+      if (!c) break;
+      c.toHand();
+      c.draws++;
+      c.inHand.active = false;
+      this.other.push(c);
+    }
+    this.live.on.deckSplit.next(true);
+  }
+  private switchSide(merging: boolean): void {
+    const { deck } = this.live;
+    if (!deck.isSplit || (merging && deck.side === 0)) return;
+    this.switching = true;
+    for (const c of this.cards) {
+      c.untriggerAll();
+      c.inHand.active = false;
+    }
+    this.applyReset();
+    this.leftTarget[deck.side] = this.target;
+    const back = this.other;
+    this.other = this.cards.splice(0);
+    this.cards.push(...back);
+    deck.switchSide();
+    for (const c of this.cards) {
+      c.inHand.active = true;
+      c.triggerInHand();
+    }
+    this.switching = false;
+    this.steps.unshift({ do: "checkReloads" });
+    this.live.on.handChange.next();
+  }
+  private switchCount(): void {
+    const left = this.leftTarget[this.live.deck.side];
+    const extra = Math.max(0, this.cards.length - Math.max(left, HAND_MIN));
+    if (this.cards.length !== this.target + extra) this.setCount(this.target + extra);
+  }
+  private mergeDeck(): void {
+    const { deck } = this.live;
+    if (!deck.isSplit) return;
+    for (const c of this.other.splice(0)) {
+      c.leaveHandTo(Board.Deck);
+      c.leaveHand();
+    }
+    this.leftTarget = [INITIAL, INITIAL];
+    deck.merge();
+    this.live.on.deckSplit.next(false);
+  }
+  private drawFor(type: number, card: CardModel | null, skill: SkillModel | null = null): void {
+    this.drawType = type;
+    this.useCard = card;
+    this.useSkill = skill;
   }
   private drawAfterUse(index: number, card: CardModel, noDraw: boolean): void {
-    this.drawType = Draw.UseSkill;
-    this.useCard = card;
+    this.drawFor(Draw.UseSkill, card);
     if (noDraw || (this.cards.length > this.target && this.cards.length > HAND_MIN)) {
       this.removeAt(index);
       return;
@@ -209,6 +417,10 @@ export class Hand {
   private run(s: Step): boolean {
     switch (s.do) {
       case "addCount":
+        if (this.playingAll) {
+          this.target += s.n;
+          return false;
+        }
         this.addCount(s.n);
         return true;
       case "resetCount":
@@ -216,12 +428,41 @@ export class Hand {
         return false;
       case "checkReset":
         if (this.reset === 0) return false;
+        if (this.playingAll) {
+          this.target += this.reset;
+          this.reset = 0;
+          return false;
+        }
         this.applyReset();
         return true;
+      case "drawAll":
+        this.drawAll(s.card);
+        return true;
+      case "endAll":
+        this.playingAll = false;
+        return false;
+      case "split":
+        this.splitDeck(s.series);
+        return true;
+      case "switch":
+        this.switchSide(s.merging);
+        return true;
+      case "switchCount":
+        this.switchCount();
+        return true;
+      case "merge":
+        this.mergeDeck();
+        return true;
       case "reshuffle": {
+        if (this.playingAll) {
+          // AllHandSkillReshuffle (0x43144E8): the cards just played go back to the deck instead
+          if (s.reload) this.reloadAfterAll = true;
+          if (s.to === Board.Deck) for (const c of this.cards) if (c !== s.by) c.backToDeck();
+          return false;
+        }
         const before = this.live.deck.reloads;
         if (s.reload) this.live.deck.reload();
-        this.reshuffle(s.to, s.by);
+        this.reshuffle(s.to, s.by, s.skill);
         if (!s.keepReloads) this.live.deck.reloads = before;
         return true;
       }
@@ -238,8 +479,7 @@ export class Hand {
     }
   }
   private addCount(n: number): void {
-    this.drawType = Draw.Others;
-    this.useCard = null;
+    this.drawFor(Draw.Others, null);
     const was = this.target;
     this.target = was + n;
     const extra = Math.max(0, this.cards.length - Math.max(was, HAND_MIN));
@@ -247,17 +487,20 @@ export class Hand {
   }
   private applyReset(): void {
     const n = this.reset;
+    if (n === 0) return;
     this.reset = 0;
-    this.drawType = Draw.Others;
-    this.useCard = null;
+    this.drawFor(Draw.Others, null);
     const was = this.target;
     this.target = was + n;
+    if (this.maxes >= 1) {
+      this.target = HAND_MAX;
+      this.underMax += n;
+    }
     const change = Math.min(0, was - HAND_MIN) + n;
     if (change >= 1) this.setCount(this.cards.length + change);
   }
-  private reshuffle(to: number, by: CardModel | null): void {
-    this.drawType = by ? Draw.UseSkill : Draw.Others;
-    this.useCard = by;
+  private reshuffle(to: number, by: CardModel | null, skill: SkillModel | null): void {
+    this.drawFor(by ? Draw.UseSkill : Draw.Others, by, skill);
     const n = this.cards.length;
     for (let i = n - 1; i >= 0; i--) {
       if (to !== Board.Graveyard) this.cards[i].leaveHandTo(to);

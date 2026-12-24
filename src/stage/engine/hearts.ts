@@ -62,14 +62,25 @@ export class Hearts {
       for (const b of this.batches) b.life = f(b.life + more);
     });
     on.skillHearts.subscribe((o) => this.makeForSkill(o));
-    on.beatHeartBuff.subscribe((b) => this.beatHeartBuffs.add(b));
-    on.beatHeartBuffEnd.subscribe((b) => this.beatHeartBuffs.remove(b));
+    const shown = () => on.beatHeartValue.next(this.beatDisplay);
+    on.beatHeartBuff.subscribe((b) => {
+      this.beatHeartBuffs.add(b);
+      shown();
+    });
+    on.beatHeartBuffEnd.subscribe((b) => {
+      this.beatHeartBuffs.remove(b);
+      shown();
+    });
   }
   get count(): number {
     return this.batches.reduce((s, b) => s + b.count, 0);
   }
   get limit(): number {
     return ceilToInt(this.limitValue.value);
+  }
+  /** get_HeartLimitValueWithoutLimit (0x43316FC) */
+  get limitWithoutLimit(): number {
+    return Math.max(0, ceilToInt(this.limitValue.valueWithoutLimit));
   }
 
   /** One beat's hearts before rounding: each singer's beat points, raised when the mood is hers, averaged */
@@ -97,6 +108,7 @@ export class Hearts {
     this.make(ceilToInt(this.beatValue(ratio)), this.beatLife, true);
     this.lastRatio = ratio;
     this.live.on.beatHeart.next();
+    this.live.on.beatHeartValue.next(this.beatDisplay);
   }
   private makeForSkill(o: SkillHearts): void {
     const v = o.count >= 1 ? f(o.count) : f(o.beats * f(ceilToInt(this.beatValue(1))));

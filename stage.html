@@ -16,13 +16,17 @@
       /* the game is portrait: the whole screen on a phone, 9:16 in the middle of a wide one */
       #stage { position: relative; height: 100dvh; width: min(100vw, calc(100dvh * 9 / 16)); margin: 0 auto; }
       #stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; user-select: none; -webkit-user-select: none; }
-      #play { position: absolute; inset: 0; margin: auto; width: 88px; height: 88px; border: 0; border-radius: 50%; cursor: pointer;
-        background: rgb(0 0 0 / 0.6); color: #fff; font: 34px/88px system-ui, sans-serif; padding: 0 0 0 6px; }
-      #play[hidden] { display: none; }
+      #stage > div { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 12px; font: 600 16px/1.4 system-ui, sans-serif;
+        color: #fff; background: rgb(0 0 0 / 0.45); text-align: center; }
+      #stage > div[hidden] { display: none; }
+      #stage h1 { margin: 0; font-size: 22px; }
+      #stage button { min-width: 180px; padding: 12px 20px; border: 0; border-radius: 999px; font: inherit; color: #0b0e14; background: #9db8ff; cursor: pointer; }
+      #stage button.quiet { background: rgb(255 255 255 / 0.16); color: #fff; }
     </style>
   </head>
   <body>
-    <div id="stage"><canvas></canvas><button id="play" type="button" aria-label="Play" hidden>&#9654;&#xFE0E;</button></div>
+    <div id="stage"><canvas></canvas><div id="menu" hidden><h1>School Idol Stage</h1><button id="play" type="button">Play</button></div>
+      <div id="pause" hidden><h1>Paused</h1><button id="resume" type="button">Resume</button><button id="restart" class="quiet" type="button">Start over</button><button id="quit" class="quiet" type="button">Quit</button></div></div>
     <script type="module" src="/src/stage/main.ts"></script>
   </body>
 </html>

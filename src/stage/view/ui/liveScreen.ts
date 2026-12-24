@@ -11,6 +11,7 @@ import type { Batch } from "./batch";
 import type { CardPictures } from "./cards";
 import { digits, grouped, number } from "./digits";
 import { HandView } from "./hand";
+import { Overlays } from "./overlay";
 import { simple } from "./pictures";
 import type { Screen, UiNode } from "./screen";
 
@@ -32,12 +33,14 @@ export class LiveScreen {
   /** the pause button */
   onPause: () => void = () => {};
   private readonly begin: ((live: Live) => void)[] = [];
+  readonly overlays: Overlays;
 
   constructor(readonly screen: Screen, private readonly pictures: CardPictures, private readonly onSound: (cue: string) => void) {
     this.root = screen.script("QuestLiveController");
     screen.extra = { digits: pictures.digits, sprite: (n) => pictures.sprite(n) };
     this.hand = new HandView(screen, pictures);
     this.hide();
+    this.overlays = new Overlays(screen, onSound);
     this.scoreBoard();
     this.speakers();
     this.hearts();
@@ -54,6 +57,7 @@ export class LiveScreen {
     for (const f of this.begin) f(live);
   }
   update(dt: number): void {
+    this.overlays.update(dt);
     if (!this.live) return;
     this.hand.update(dt);
     for (const t of this.ticks) t(dt);
@@ -75,7 +79,7 @@ export class LiveScreen {
       root.to("_cancelWaitButton"), root.to("_cancelWaitObject"), root.to("_switchDeckButton"), root.to("_countDown"), root.to("_ingameMissionUI"),
       root.to("_comboInduceUI"), root.to("_liveCanvas"), genesis.to("genesisObject"), genesis.to("genesisLeftGaugeObject"),
       genesis.to("genesisRightGaugeObject"), genesis.to("genesisFlowerCountMark"), mode.to("_background"), mode.to("_modeIcon"), mode.to("_modeChangeInduceObj"),
-      root.to("_liveClear").parent!, screen.script("SectionNoticeComponent").to("_canvas"),
+      screen.script("SectionNoticeComponent").to("_canvas"),
     ]) n.active = false;
   }
 

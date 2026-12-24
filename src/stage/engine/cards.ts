@@ -48,6 +48,10 @@ export class SkillModel {
   readonly effects: Effect[];
   useCount = 0;
   private onceCost: Buff[] = [];
+  /** 42 in it: the rest of the hand is played with it, for this much AP more */
+  readonly usesAll: boolean;
+  /** one that starts missions doesn't count for them */
+  mission = false;
   /** cards the running skill adds, put in the deck together when it ends */
   tokens: { def: CardDef; count: number; series: number[] }[] | null = null;
   inTokenGroup = false;
@@ -62,6 +66,10 @@ export class SkillModel {
     this.costValue = new BuffValue(data.cost);
     this.costValue.min = 0;
     this.effects = data.effects.map((id) => createEffect(live, this, id));
+    this.usesAll = this.effects.some((e) => e.action === Action.UseAllHandSkill);
+  }
+  get addAp(): number {
+    return this.effects.find((e) => e.action === Action.UseAllHandSkill)?.num("USE_ALL_HAND_SKILL_ADD_AP") ?? 0;
   }
   get cost(): number {
     const v = this.costValue.value;
@@ -74,15 +82,15 @@ export class SkillModel {
   clearOnceCost(): void {
     for (const b of this.onceCost.splice(0)) this.costValue.remove(b);
   }
-  activate(cost: number, isSkill: boolean): void {
+  activate(cost: number, isSkill: boolean, withAll = false): void {
     const { on } = this.live;
     on.beforeUseSkill.next(this);
     this.tokens = null;
     this.inTokenGroup = true;
-    for (const e of this.effects) e.run({ notify: true });
+    for (const e of this.effects) if (e.action !== Action.UseAllHandSkill || (isSkill && !withAll)) e.run({ notify: true });
     this.endTokens(isSkill);
     this.useCount++;
-    on.useSkill.next({ skill: this, cost, isSkill });
+    on.useSkill.next({ skill: this, cost, isSkill, mission: this.mission });
   }
   /** Runs the ability's effects of one trigger; hand ones keep a way to undo them */
   trigger(action: number): void {
@@ -126,6 +134,21 @@ export class SkillModel {
 }
 
 /**
+ * get_ModeSkillChangeCardSkillEffect (0x42EABDC): a skill whose first effect is ModeSkillChange is two, the one for its mode
+ * off and the one for it on, both at its own level
+ */
+export function modeSkills(live: Live, card: CardModel, key: string | null | undefined, type: number): { list: SkillModel[]; mode: number } {
+  if (!key) return { list: [], mode: -1 };
+  const e = live.set.effects[live.set.skills[key].effects[0]];
+  if (e?.a !== Action.ModeSkillChange) return { list: [new SkillModel(live, card, key, type)], mode: -1 };
+  const level = Number(key.split(":")[1]);
+  const of = (n: 1 | 2) => new SkillModel(live, card, live.skillKey(e.d[`MODE_SKILL_CHANGE_CARD_SKILL_SERIES_ID_${n}`][1], level), type);
+  const mode = e.d.MODE_SKILL_CHANGE_MODE_ID[1];
+  if (!live.modes.state.has(mode)) live.modes.state.set(mode, false);
+  return { list: [of(1), of(2)], mode };
+}
+
+/**
  * QuestLiveHandCardStats (Initialize 0x3F9F4F0): what has happened since the card came into the hand. A 特性 that lasts
  * while its card is in the hand watches `left` and ends itself; the game doesn't end them for it.
  */
@@ -133,6 +156,8 @@ export class InHand {
   private live: Live;
   private off: (() => void)[] = [];
   private from = 0;
+  /** off while its deck is the one put aside */
+  active = true;
   sections = 0;
   usesByChara = new Map<number, number>();
   usesByMain = new Map<number, number>();
@@ -143,6 +168,7 @@ export class InHand {
   }
   start(): void {
     this.from = this.live.section;
+    this.active = true;
     this.sections = 0;
     this.usesByChara = new Map();
     this.usesByMain = new Map();
@@ -151,11 +177,12 @@ export class InHand {
     const count = (m: Map<number, number>, k: number) => m.set(k, (m.get(k) ?? 0) + 1);
     this.off = [
       this.live.on.sectionChange.subscribe((n) => {
+        if (!this.active) return;
         this.sections = n - this.from;
         this.update.next({ section: true, chara: -1, main: -1 });
       }),
       this.live.on.useSkill.subscribe(({ skill, isSkill }) => {
-        if (!isSkill) return;
+        if (!isSkill || !this.active) return;
         const { chara } = skill.card.def;
         count(this.usesByChara, chara);
         count(this.usesByMain, skill.data.main);
@@ -177,8 +204,11 @@ export class InHand {
 export class CardModel {
   readonly live: Live;
   readonly def: CardDef;
-  readonly skill: SkillModel | null;
-  readonly ability: SkillModel | null;
+  /** its スキル and 特性, each one of two when a mode decides (get_SkillModel 0x430DD98) */
+  private readonly skills: SkillModel[];
+  private readonly abilities: SkillModel[];
+  private readonly modes: [number, number];
+  private locked: [number, number] | null = null;
   readonly isAce: boolean;
   board: number = Board.Deck;
   /** where it goes when it leaves the hand, and when its skill ends */
@@ -199,12 +229,41 @@ export class CardModel {
     this.def = def;
     this.isAce = isAce;
     this.inHand = new InHand(live);
-    const make = (key: string | null | undefined, type: number) => (key ? new SkillModel(live, this, key, type) : null);
-    this.skill = make(def.skill, SkillType.Skill);
-    this.ability = make(def.ability, SkillType.Ability);
+    const skill = modeSkills(live, this, def.skill, SkillType.Skill);
+    const ability = modeSkills(live, this, def.ability, SkillType.Ability);
+    [this.skills, this.abilities, this.modes] = [skill.list, ability.list, [skill.mode, ability.mode]];
+  }
+  private pick(list: SkillModel[], which: 0 | 1): SkillModel | null {
+    return list[this.locked?.[which] ?? this.live.modes.index(this.modes[which])] ?? null;
+  }
+  get skill(): SkillModel | null {
+    return this.pick(this.skills, 0);
+  }
+  get ability(): SkillModel | null {
+    return this.pick(this.abilities, 1);
+  }
+  /** a card keeps the skill it was played with until it's done, whatever its skill does to the modes */
+  lockModes(on: boolean): void {
+    this.locked = on ? [this.live.modes.index(this.modes[0]), this.live.modes.index(this.modes[1])] : null;
+  }
+  /** CardSkillSeries.SkillMainEffect of its スキル */
+  get main(): number {
+    return this.skill?.data.main ?? 0;
   }
   get cost(): number {
-    return this.skill?.cost ?? 0;
+    const s = this.skill;
+    if (!s) return 0;
+    return s.usesAll && this.board === Board.Hand ? this.live.hand.allCost(this) : s.cost;
+  }
+  addCost(b: Buff): void {
+    for (const s of this.skills) s.costValue.add(b);
+  }
+  removeCost(b: Buff): void {
+    for (const s of this.skills) s.costValue.remove(b);
+  }
+  /** SetOnceSkillCostBuff (0x43102C0): until the card is used */
+  addOnceCost(b: Buff): void {
+    for (const s of this.skills) s.addOnceCost(b);
   }
   setBoard(b: number): void {
     this.board = b;
@@ -230,18 +289,32 @@ export class CardModel {
     if (b !== Board.Proxy && (now === Board.Proxy || now === Board.Exclusion || (now === Board.Deck && b === Board.Graveyard))) return;
     this.afterUse = b;
   }
+  /** where it goes when its skill is done (GetSkillUseAtBoardState) */
+  get nextBoard(): number {
+    return this.afterUse;
+  }
+  backToDeck(): void {
+    if (this.afterUse !== Board.Exclusion && this.afterUse !== Board.Proxy) this.afterUse = Board.Deck;
+  }
   finishUse(): void {
     this.live.on.cardLeavesStage.next(this);
     if (this.afterUse !== Board.Proxy) this.setBoard(this.afterUse);
     else if (this.board === Board.Extra || this.board === Board.Extra2) this.setBoard(Board.Proxy);
     this.afterUse = Board.Graveyard;
   }
-  useSkill(cost: number): void {
+  useSkill(cost: number, withAll = false): void {
+    for (const s of this.skills) s.clearOnceCost();
     const s = this.skill!;
-    s.clearOnceCost();
-    s.activate(cost, true);
+    s.activate(cost, true, withAll);
     this.live.on.skillUsed.next();
     this.live.on.skillUsedBy.next({ main: s.data.main, chara: this.def.chara });
+  }
+  /** AbilityActivate (0x430F95C) and AbilityDeactivate (0x430F7FC): a whole hand coming in and going out with its deck */
+  triggerInHand(): void {
+    for (const a of [Action.HandPermanent, Action.EffectInduce, Action.HandInduce]) this.trigger(a);
+  }
+  untriggerAll(): void {
+    for (const a of [Action.HandPermanent, Action.EffectInduce, Action.HandInduce]) this.ability?.untrigger(a);
   }
   trigger(action: number): void {
     this.ability?.trigger(action);

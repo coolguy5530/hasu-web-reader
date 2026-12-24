@@ -16,6 +16,9 @@ Writes public/assets/idol-stage/ui/:
   [x, y] of the packed part from the full picture's bottom left, "b": border [l, b, r, t], "ppu", "pv"}
 "scripts" are the game's own components: {"cls", "n": node, "f": its serialized fields}, links as {"n": node} / {"sp": sprite} /
 {"digits": sheet} / {"x": what it is}.
+"clips": animator controller -> {clip: {"len", "loop", "ev": [[seconds, function]], "c": [[path under the animator, what, keys]]}}, what being
+"a" active, "x" "y" "z" place, "sx" "sy" "sz" scale, "rx" "ry" "rz" Euler degrees, "cr" "cg" "cb" "ca" colour, "e" its picture on, "f" fill, "o" CanvasGroup
+opacity; keys [seconds, value] joined by straight lines.
 """
 
 from __future__ import annotations
@@ -24,11 +27,14 @@ import hashlib
 import json
 import math
 import sys
+import zlib
 
 from card_details import ROOT
 from export_live_effects import Prefab, mm, system
 from export_stage_background import ADDITIVE
+from export_stage_spine import keys
 from glb_webp_textures import save_webp
+from unity_assets import decode_clip
 from export_stage_scene import Scene, Sheet, digit_sheet, r6
 
 OUT = ROOT / "public" / "assets" / "idol-stage" / "ui"
@@ -40,6 +46,11 @@ LAYOUT = ("m_Padding", "m_ChildAlignment", "m_Spacing", "m_ChildForceExpandWidth
           "m_ChildControlHeight", "m_ChildScaleWidth", "m_ChildScaleHeight", "m_ReverseArrangement", "m_CellSize", "m_Constraint", "m_ConstraintCount")
 # Unity's own meshes by their path id in "unity default resources": the quad
 BUILTIN = {10210: {"position": [-0.5, -0.5, 0, 0.5, -0.5, 0, -0.5, 0.5, 0, 0.5, 0.5, 0], "uv": [0, 0, 1, 0, 0, 1, 1, 1], "index": [0, 3, 1, 3, 0, 2]}}
+crc = lambda s: zlib.crc32(s.encode())
+# animated float fields by their name's crc32 (Mecanim's binding attribute)
+FIELDS = {crc(k): v for k, v in {"m_IsActive": "a", "m_Color.r": "cr", "m_Color.g": "cg", "m_Color.b": "cb", "m_Color.a": "ca", "m_Alpha": "o",
+                                 "m_AnchoredPosition.x": "x", "m_AnchoredPosition.y": "y", "m_FillAmount": "f", "m_Enabled": "e", "m_SizeDelta.x": "w", "m_SizeDelta.y": "h"}.items()}
+VECTORS = {1: ("x", "y", "z"), 3: ("sx", "sy", "sz"), 4: ("rx", "ry", "rz")}
 num = lambda v: [r6(x) for x in v.values()]
 keep = lambda x: x if not isinstance(x, float) or math.isfinite(x) else None
 
@@ -59,6 +70,7 @@ class Exporter:
         self.systems: list[dict] = []
         self.system_key: dict[str, int] = {}
         self.textures: dict = {}
+        self.clips: dict[str, dict] = {}
         self.warned: set[str] = set()
 
     def warn(self, text: str):
@@ -220,6 +232,8 @@ class Exporter:
                 elif k == "Animator":
                     c = s.deref(t["m_Controller"], af)
                     n["an"] = c.read().m_Name if c else None
+                    if c and on:
+                        self.animations(c, i)
                 elif k == "ParticleSystemRenderer":
                     n["ps"] = self.particles(go, o, t, i)
                 elif o.type.name == "MonoBehaviour":
@@ -228,6 +242,39 @@ class Exporter:
                     self.scripts.append({"cls": k, "n": i, "f": f} | ({} if on else {"off": 1}))
                 else:
                     self.warn(f"{k} on {n['n']}")
+
+    def animations(self, controller, node: int):
+        t = controller.read_typetree()
+        if t["m_Name"] in self.clips:
+            return
+        # a binding's path is the crc32 of the names under the animator
+        paths = {0: ""}
+
+        def walk(i: int, path: str):
+            for k, n in enumerate(self.nodes):
+                if n["p"] == i:
+                    p = f"{path}/{n['n']}" if path else n["n"]
+                    paths[crc(p)] = p
+                    walk(k, p)
+
+        walk(node, "")
+        out = self.clips[t["m_Name"]] = {}
+        for q in t["m_AnimationClips"]:
+            a = self.s.deref(q, controller.assets_file).read_typetree()
+            times, values, _ = decode_clip(a)
+            k, curves = 0, []
+            for b in a["m_ClipBindingConstant"]["genericBindings"]:
+                path = paths.get(b["path"])
+                if b["typeID"] == 4 and b["attribute"] == 2:
+                    raise SystemExit(f"{a['m_Name']}: a quaternion curve, not handled")
+                for w in VECTORS[b["attribute"]] if b["typeID"] == 4 else (FIELDS.get(b["attribute"]),):
+                    if w is None or path is None:
+                        self.warn(f"clip {a['m_Name']}: {b} isn't handled")
+                    else:
+                        curves.append([path, w, keys(times, values[k])])
+                    k += 1
+            out[a["m_Name"]] = {"len": r6(a["m_MuscleClip"]["m_StopTime"]), "loop": int(a["m_MuscleClip"]["m_LoopTime"]),
+                                "ev": [[r6(e["time"]), e["functionName"]] for e in a["m_Events"]], "c": curves}
 
     def particles(self, go: int, ren, rt: dict, node: int) -> dict | None:
         """The system beside this renderer; many are the same one copied, so they're kept once."""
@@ -312,7 +359,7 @@ class Exporter:
         pages = self.sheet.pack(OUT, name)
         for k, t in self.textures.items():
             save_webp(t.image, OUT / f"{k}.webp")
-        d = {"nodes": self.nodes, "sprites": self.sheet.sprites, "digits": self.digits, "scripts": self.scripts, "systems": self.systems, "meshes": self.meshes, "pages": pages}
+        d = {"nodes": self.nodes, "sprites": self.sheet.sprites, "digits": self.digits, "scripts": self.scripts, "systems": self.systems, "meshes": self.meshes, "pages": pages, "clips": self.clips}
         path = OUT / f"{name}.json"
         path.write_text(json.dumps(d, ensure_ascii=False, separators=(",", ":"), allow_nan=False))
         print(f"{name}: {len(self.nodes)} nodes, {len(self.sheet.sprites)} sprites on {len(pages)} pages, {len(self.digits)} digit sheets, {len(self.scripts)} scripts, "

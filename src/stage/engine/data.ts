@@ -38,6 +38,30 @@ export interface CardDef {
   skill?: string | null;
   ability?: string | null;
   tokenSeries?: number[];
+  /** the levels its スペシャルアピール and スキル are at */
+  levels?: [number, number];
+}
+/** IngameMissionSkillDetails: one of a card's own missions */
+export interface MissionRow {
+  rare: boolean;
+  /** 1 hearts collected, 2 an effect, 3 a member's skills, 4 mental down, 5 voltage at 0 */
+  type: number;
+  param1: number;
+  param2: number;
+  addParam: number;
+  baseScore: number;
+  addScore: number;
+  weight: number;
+  text: string;
+}
+/** SpecialappealTokenCardSets, in the order of the members' places */
+export interface AppealToken {
+  id: number;
+  card: number;
+  chara: number;
+  skill: number;
+  mood: number;
+  style: number;
 }
 export interface StageSet {
   music: {
@@ -56,6 +80,14 @@ export interface StageSet {
   /** the deck's エースカード, the first card drawn */
   ace?: number;
   deck: { slot: number; chara: number; main: CardDef | null; sides: CardDef[] }[];
+  /** the units' members (UnitCharacters), for what names a unit */
+  units?: Record<string, number[]>;
+  missions?: Record<string, MissionRow[]>;
+  appealTokens?: Record<string, AppealToken[]>;
+  /** the stage's own skills: when, and what */
+  stageSkills?: { when: { a: number; d: Record<string, number> }; effect: { a: number; d: Record<string, number> } }[];
+  /** the grade's added skills: section effects that last the whole live */
+  gradeSkills?: { a: number; d: Record<string, [number, number]> }[];
   skills: Record<string, SkillData>;
   effects: Record<string, EffectData>;
   voltageLevels: [number, number][];
@@ -66,6 +98,8 @@ export interface StageSet {
 export interface LiveBonus {
   /** love_correction_value, in 1/10000 */
   love: number;
+  /** each member's fan level, for the skills that go by it */
+  fanLevels?: Record<number, number>;
 }
 
 /**
