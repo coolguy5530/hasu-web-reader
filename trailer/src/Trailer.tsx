@@ -13,6 +13,7 @@ import { Rooms } from "./sections/Rooms";
 import { LightVoice } from "./sections/LightVoice";
 import { Save } from "./sections/Save";
 import { Touches } from "./sections/Touches";
+import { Place } from "./sections/Place";
 import { EndCard } from "./sections/EndCard";
 
 export type TrailerProps = { music: Music | null };
@@ -21,6 +22,7 @@ const SECTION_COMPONENTS: Record<SectionId, React.FC> = {
   title: Title,
   members: Members,
   group: Group,
+  place: Place,
   lives: Lives,
   motion: MotionPose,
   rooms: Rooms,
@@ -31,7 +33,7 @@ const SECTION_COMPONENTS: Record<SectionId, React.FC> = {
 };
 
 /** Section changes that get the ribbon wipe (the others cut hard on the beat). */
-const WIPE_INTO: SectionId[] = ["members", "lives", "rooms", "save", "end"];
+const WIPE_INTO: SectionId[] = ["members", "rooms", "motion", "lives", "save", "end"];
 
 export const Trailer: React.FC<TrailerProps> = ({ music }) => {
   const { durationInFrames } = useVideoConfig();

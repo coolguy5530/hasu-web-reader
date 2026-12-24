@@ -259,41 +259,50 @@ const TAKES = {
    * code (the framing glide, beta 397e5e4e), not the branch this script is on.
    */
   async t10_customize(page) {
-    await fresh(page, "?c=333d10&live=fes-20260330&song=4&by=d&w=333a11~@a&w=333g4~@g&t=24");
+    // from 40 s in: the live's stage comes up with its lights on (at 34 s it was nearly dark)
+    await fresh(page, "?c=333d10&live=fes-20260330&song=4&by=d&w=333a11~@a&w=333g4~@g&t=36");
     await page.waitForFunction(() => (window.__characterStage?.actors ?? []).filter((a) => a.source?.kind === "live").length === 3, null, { timeout: 120000 });
     await waitReady(page, { settle: 1500 });
     await setChrome(page, true);
     await openTab(page, "View");
-    // set-up, unrecorded: everyone in the shot, from the front
-    await win(page, "View").getByRole("button", { name: "Everyone", exact: true }).click();
-    await win(page, "View").getByRole("button", { name: "Front", exact: true }).click();
-    await page.mouse.move(1900, 540);
-    await sleep(1500);
-    const rec = await startRecording(page, "t10_customize");
-    await sleep(1200);
     const view = (name) => win(page, "View").getByRole("button", { name, exact: true });
-    for (const [label, mark, wait] of [
-      ["Upper body", "upper", 2200], ["¾ left", "left", 2200], ["Side", "side", 2000], ["Face", "face", 2200], ["Full body", "full", 1800],
-      ["Front", "front", 1400], ["Everyone", "everyone", 1800],
-    ]) {
-      await clickOn(page, view(label), { ms: 420 });
+    // each stage with what says it's showing: the live's venue, or the room by its id
+    const STAGES = [["The live's stage", "liveStage", null], ["金沢駅東広場(鼓門)", "station", "02"], ["Kaho's room \u00b7 202", "kahoroom", "202_kahoroom"]];
+    const shown = (room) => page.waitForFunction((r) => {
+      const s = window.__characterStage;
+      return r ? s.room?.id === r : !!s.setting?.venueShown;
+    }, room, { timeout: 60000 });
+    // set-up, unrecorded: each stage loaded once (so each switch on camera happens as it's clicked), then none again;
+    // everyone in the shot, from the front
+    for (const [name] of STAGES) {
+      await view(name).click();
+      await waitReady(page, { settle: 600 });
+    }
+    await view("Kaho's room \u00b7 202").click(); // a picked room's tile again leaves it
+    await waitReady(page, { settle: 600 });
+    await view("Everyone").click();
+    await view("Front").click();
+    await win(page, "View").evaluate((el) => el.querySelector("[class*=overflow-y]")?.scrollTo?.(0, 0));
+    await page.mouse.move(1900, 540);
+    await sleep(2000);
+    // one continuous take: the song goes on through every change
+    const rec = await startRecording(page, "t10_customize");
+    await sleep(900);
+    // full-body distance (at Upper body a ¾ swing passed close by her arms), and the front again for the rooms (Everyone
+    // keeps the angle: from the side, Kaho's room showed its edge)
+    for (const [label, mark, wait] of [["Full body", "full", 1500], ["\u00be right", "right", 1600], ["Everyone", "everyone", 1100], ["Front", "front", 1400]]) {
+      await clickOn(page, view(label), { ms: 380 });
       rec.mark(mark);
       await sleep(wait);
     }
-    // the stage under them, the song going on
-    // (bright, different places: the dome and the hall read as a dark empty room without their show's lighting)
-    for (const [name, mark] of [["The live's stage", "liveStage"], ["金沢駅東広場(鼓門)", "station"], ["Kaho's room \u00b7 202", "kahoroom"]]) {
-      await clickOn(page, view(name), { ms: 520 });
+    // each stage clicked, then held a moment once it shows (a click before it was up skipped it: the gate was never seen)
+    for (const [name, mark, room] of STAGES) {
+      await clickOn(page, view(name), { ms: 420 });
       rec.mark(`${mark}-click`);
-      await waitReady(page, { settle: 300 });
+      await shown(room);
       rec.mark(mark);
-      await sleep(2400);
+      await sleep(1400);
     }
-    await closeWindow(page);
-    await hideCursor(page);
-    await setChrome(page, false);
-    rec.mark("clean");
-    await sleep(3500);
     await rec.stop();
     await shot(page, "t10-end");
   },

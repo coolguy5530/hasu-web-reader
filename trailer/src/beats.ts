@@ -23,19 +23,21 @@ export type Music = {
 };
 
 /**
- * The sections in order, with their length in beats (4 beats = one bar). 172 beats at 120 BPM = 86 s.
+ * The sections in order, with their length in beats (4 beats = one bar). 182 beats at 120 BPM = 91 s. In the order the user asked for (2026-12-24): the
+ * members and placing them, then the places around them, then motions, then lives.
  * Change a length here and everything after it moves.
  */
 export const SECTIONS = [
   { id: "title", beats: 12 },
   { id: "members", beats: 24 },
   { id: "group", beats: 16 },
-  { id: "lives", beats: 20 },
-  { id: "motion", beats: 20 },
+  { id: "place", beats: 8 },
   { id: "rooms", beats: 20 },
   { id: "lightVoice", beats: 16 },
+  { id: "motion", beats: 20 },
+  { id: "lives", beats: 28 },
   { id: "save", beats: 20 },
-  { id: "touches", beats: 12 },
+  { id: "touches", beats: 6 },
   { id: "end", beats: 12 },
 ] as const;
 

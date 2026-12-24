@@ -1,4 +1,4 @@
-// 4. Story motions and posing: a motion from the story playing on her own clock, then Edit pose: her arms bent into a
+// 6. Story motions and posing: a motion from the story playing on her own clock, then Edit pose: her arms bent into a
 // wave with the joints' sliders (the head left alone: a bent neck looked unnatural, the user's call 2026-12-21).
 import React from "react";
 import { Clip, Spot } from "../components/Clip";
@@ -27,7 +27,7 @@ export const MotionPose: React.FC = () => (
     <Clip src={M.src} from={POSE_FROM} at={6} until={20} rate={POSE_RATE}
       keys={[{ b: 6, x: 700, y: 440, s: 1.35 }, { b: 17.8, x: 700, y: 440, s: 1.35 }, { b: 18.6, x: 920, y: 500, s: 1.15 }]} />
 
-    <CornerLabel index="04" label={T.label} until={20} />
+    <CornerLabel index="06" label={T.label} until={20} />
     <Telop text={T.motions} at={0.5} until={5.7} variant="pop" x={90} y={900} align="left" size={88} />
     <Telop text={T.pose} at={6.5} until={19.7} variant="stamp" x={1830} y={190} align="right" size={100} fill="grad" />
     <Sparkles at={18.6} x={760} y={260} spread={260} />

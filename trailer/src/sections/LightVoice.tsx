@@ -1,4 +1,4 @@
-// 6. Light presets (the game's own lights), then a voice line: her line plays and her mouth moves with it.
+// 5. Light presets (the game's own lights), then a voice line: her line plays and her mouth moves with it.
 import React from "react";
 import { Clip, Spot } from "../components/Clip";
 import { CornerLabel, Sparkles } from "../components/Flourish";
@@ -27,7 +27,7 @@ export const LightVoice: React.FC = () => (
       <Spot x={1300} y={196} w={510} h={74} at={8.05} until={9.1} />
     </Clip>
 
-    <CornerLabel index="06" label={T.label} until={16} />
+    <CornerLabel index="05" label={T.label} until={16} />
     <Telop text={T.light} at={0.4} until={7.7} variant="pop" x={90} y={900} align="left" size={88} />
     <Telop text={T.voice} at={9} until={15.7} variant="stamp" x={1390} y={860} size={100} fill="grad" sub={T.voiceSub} />
     <Sparkles at={9.2} x={1390} y={860} spread={320} />

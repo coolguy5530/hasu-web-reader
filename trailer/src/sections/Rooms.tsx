@@ -1,4 +1,4 @@
-// 5. Rooms: the With×MEETS rooms, the story's 3D sets and the concert stages, two of each.
+// 4. Rooms: the With×MEETS rooms, the story's 3D sets and the concert stages, two of each.
 import React from "react";
 import { Clip } from "../components/Clip";
 import { CornerLabel, Flash } from "../components/Flourish";
@@ -31,7 +31,7 @@ export const Rooms: React.FC = () => (
     ))}
     {SHOTS.slice(1).map((s, i) => <Flash key={i} at={s.at} dur={4} strength={0.45} />)}
 
-    <CornerLabel index="05" label={T.label} until={20} />
+    <CornerLabel index="04" label={T.label} until={20} />
     <Telop text={T.withMeets} at={0.3} until={6.8} variant="slide" x={90} y={900} align="left" size={88} />
     <Telop text={T.story} at={7.2} until={13.3} variant="slide" x={90} y={900} align="left" size={88} />
     <Telop text={T.stages} at={13.7} until={19.8} variant="slide" x={90} y={900} align="left" size={88} />
