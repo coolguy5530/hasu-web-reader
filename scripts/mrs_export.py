@@ -79,18 +79,20 @@ BODY_DELAY = {"fes-20231228": 0.30, "fes-20240131": 0.30}
 # How late the 2023 recordings' expression CommandPackets (the slider's and the switch) sit on their archive video, by
 # output folder: seconds, or [video s, seconds] pairs (linear between, held outside), moved that much earlier. Measured
 # with scripts/live_blink_sync.py from the members' eye closures after their switches (the game shuts the eyes 0.1 s after
-# a switch; #468, docs/live-viewer.md "The 2023 format's switch packet"); the lips and the body keep their own clocks.
-# index.json clock.exprDelay, where a full export recorded it, wins.
+# a switch; #468, docs/live-viewer.md "The 2023 expression packets sit late on the video"); the lips and the body keep
+# their own clocks. index.json clock.exprDelay, where a full export recorded it, wins.
 EXPR_DELAY: dict = {
     # whole-live windows (600 s, the most common delay where at least 6 closures and a quarter of them agree): rising
-    "fes-20231030": [[300, 0.235], [900, 0.233], [1500, 0.271], [2700, 0.359], [3300, 0.364], [3900, 0.412]],
+    "fes-20231030": [[300, 0.235], [900, 0.234], [1500, 0.272], [2700, 0.363], [3300, 0.36], [3900, 0.419]],
     "fes-20231030-2": 0.22,  # Kozue's close-ups at 75-115 and 870-895 s: 0.217 both
-    "fes-20231129": 0.30,  # close-ups: 0.30-0.33 at 386-475 s, 0.233 at 2636-2662 s, 0.30 at 3509-3564 s
-    "fes-20231228": 0.43,  # windows 0.405 / 0.444 (0-1200 s), Kaho's close-up at 1162-1181 s 0.467
-    "fes-20240131": [[300, 0.373], [900, 0.4], [1500, 0.404], [2100, 0.411], [2700, 0.433], [3300, 0.433]],
+    # close-ups: Kaho, Sayaka, Rurino, Kozue 0.30-0.333 at 386-475 s, Kozue 0.233 at 2636-2662 s, Kozue and Rurino 0.30
+    # at 3509-3564 s
+    "fes-20231129": [[420, 0.31], [2650, 0.233], [3530, 0.30]],
+    "fes-20231228": [[300, 0.406], [900, 0.444], [1170, 0.467]],  # windows; Kaho's close-up at 1162-1181 s (7 of 7)
+    "fes-20240131": [[300, 0.375], [900, 0.401], [1500, 0.404], [2100, 0.413], [2700, 0.436], [3300, 0.432]],
     "wm-20231130": 0.23,  # the AFTER close-ups (1400-1700 s): Kaho 0.233, Sayaka 0.20, Rurino 0.233, Kozue 0.267
-    "wm-20231231": 0.20,  # windows 0.237 (0-600 s), 0.177 (600-1200 s)
-    # wm-20231102 is on time: 0.00 in its windows, 0.03-0.07 in its AFTER close-ups
+    "wm-20231231": [[300, 0.234], [900, 0.183]],  # windows
+    # wm-20231102 is on time: 0.01 in its windows, 0.03-0.07 in its AFTER close-ups
     # wm-20231116: unmeasured (too few clean closures: crowded group shots, red birthday decorations against Tsuzuri's eyes)
 }
 RECORD_TYPES = {10, RPC, COMMAND, SPAWN, DESTROY, 18}

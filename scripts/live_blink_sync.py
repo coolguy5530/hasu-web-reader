@@ -9,7 +9,7 @@ so a live re-exported with the measured delay should measure about 0.
 
 Closures are counted as the members' iris pixels (hue and saturation ranges) per frame:
   - whole live (the default): one pass over the video's centre (1200 x 600 at half size, cached in
-    .inspect-tmp/blink-sync/<live>.npy) counting four members' irises (Kaho teal, Sayaka blue, Rurino light blue, Kozue
+    .inspect-tmp/blink-sync/<live>-<key>.npy) counting four members' irises (Kaho teal, Sayaka blue, Rurino light blue, Kozue
     green; the hue classes don't separate every member, and another member's closure seldom lands at the same offset from
     this one's switches). For each switch, the deepest clean dip in any class from 0.6 s before to 0.4 s after (under
     15% of the window's median, back above 60% within 6 frames); per window, the most common delay (1/30 s bins, +-1 bin)
@@ -19,7 +19,7 @@ Closures are counted as the members' iris pixels (hue and saturation ranges) per
   - one close-up (--member, --range, --crop, --hue): that member's switches in a stretch where her face fills a fixed
     crop, her iris hue only (dip under half the median).
 
-Measured 2026-12-24 for the 2023-format recordings (docs/live-viewer.md, "The 2023 format's switch packet").
+Measured 2026-12-24 for the 2023-format recordings (docs/live-viewer.md, "The 2023 expression packets sit late on the video").
 
 Usage:
   uv run --with numpy scripts/live_blink_sync.py fes-20240131 [--window 600]
@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import argparse
 import collections
+import hashlib
 import json
 import statistics
 import subprocess
@@ -54,15 +55,19 @@ def data_root() -> Path:
         return here.parent
 
 
-def iris_count(f: np.ndarray, lo: float, hi: float, sat_min: float) -> np.ndarray:
-    """Pixels of f (..., H, W, 3 floats 0-1) in the hue range [lo, hi] (wrapping through 0 when lo > hi), saturated and
-    bright enough to be an iris, per frame."""
+def iris_masks(f: np.ndarray):
+    """(hue in degrees, saturation, bright enough to be an iris) of f's pixels (H, W, 3 floats 0-1)."""
     mx, mn = f.max(axis=-1), f.min(axis=-1)
-    sat = (mx - mn) / np.maximum(mx, 1e-6)
     r, g, b = f[..., 0], f[..., 1], f[..., 2]
     hue = np.degrees(np.arctan2(np.sqrt(3) * (g - b), 2 * r - g - b)) % 360
+    return hue, (mx - mn) / np.maximum(mx, 1e-6), mx > 0.25
+
+
+def iris_count(masks, lo: float, hi: float, sat_min: float) -> int:
+    """Pixels in the hue range [lo, hi] (wrapping through 0 when lo > hi), saturated and bright enough."""
+    hue, sat, bright = masks
     inr = (hue >= lo) & (hue <= hi) if lo <= hi else (hue >= lo) | (hue <= hi)
-    return (inr & (sat > sat_min) & (mx > 0.25)).sum(axis=(-2, -1))
+    return int((inr & (sat > sat_min) & bright).sum())
 
 
 def frames(video: Path, crop: str, scale: tuple[int, int] | None, start: float = 0.0, dur: float | None = None):
@@ -77,10 +82,15 @@ def frames(video: Path, crop: str, scale: tuple[int, int] | None, start: float =
     p.wait()
 
 
+SCAN_CROP = "1200:600:360:60"
+# the cache's name carries what its counts depend on, so a changed class or crop scans again
+SCAN_KEY = hashlib.sha1(repr((CLASSES, SCAN_CROP, SCAN_W, SCAN_H)).encode()).hexdigest()[:8]
+
+
 def scan(video: Path, cache: Path) -> np.ndarray:
     if cache.exists():
         return np.load(cache)
-    rows = [[int(iris_count(f, *c)) for c in CLASSES] for f in frames(video, "1200:600:360:60", (SCAN_W, SCAN_H))]
+    rows = [[iris_count(m, *c) for c in CLASSES] for m in map(iris_masks, frames(video, SCAN_CROP, (SCAN_W, SCAN_H)))]
     cache.parent.mkdir(parents=True, exist_ok=True)
     np.save(cache, np.array(rows, np.int32))
     return np.array(rows)
@@ -105,25 +115,25 @@ def switches(expr: dict, cid: int | None = None) -> list[float]:
 
 def whole_live(live: str, video: Path, expr: dict, cache: Path, win: float) -> None:
     trace = scan(video, cache).astype(float)
-    found = []  # (switch time, closure frame from 0.6 s before it)
+    found = []  # (switch time, closure's delay after it in s)
     for s in switches(expr):
-        a = int(round((s - 0.6) * 30))
+        a = int(round((s - 0.6) * 30))  # the window's first frame (frame n is at n / 30 s)
         hits = [h for col in range(trace.shape[1]) if len(trace[a:a + 30, col]) == 30
                 and (h := closure(trace[a:a + 30, col], 0.15))]
         if hits:
-            found.append((s, min(hits, key=lambda h: h[1])[0]))
+            found.append((s, (a + min(hits, key=lambda h: h[1])[0]) / 30 - s))
     print(f"{live}: {len(found)} closures after {len(switches(expr))} switches")
     trusted = []
     for w in np.arange(0, max((t for t, _ in found), default=0) + win, win):
-        ks = [k for t, k in found if w <= t < w + win]
-        if not ks:
+        ds = [d for t, d in found if w <= t < w + win]
+        if not ds:
             continue
-        c = collections.Counter(ks)
+        c = collections.Counter(round(d * 30) for d in ds)  # 1/30 s bins
         mode = max(c, key=lambda k: c[k - 1] + c[k] + c[k + 1])
-        agree = [k for k in ks if abs(k - mode) <= 1]
-        late = GAME_DELAY - (statistics.mean(agree) / 30 - 0.6)
-        ok = len(agree) >= MIN_AGREE and len(agree) >= len(ks) / 4
-        print(f" {'*' if ok else ' '}{w:6.0f}-{w + win:<6.0f} {len(agree):3d} of {len(ks):3d} closures agree: "
+        agree = [d for d in ds if abs(round(d * 30) - mode) <= 1]
+        late = GAME_DELAY - statistics.mean(agree)
+        ok = len(agree) >= MIN_AGREE and len(agree) >= len(ds) / 4
+        print(f" {'*' if ok else ' '}{w:6.0f}-{w + win:<6.0f} {len(agree):3d} of {len(ds):3d} closures agree: "
               f"packets {late:+.3f} s late")
         if ok:
             trusted.append([round(float(w + win / 2)), round(late, 3)])
@@ -137,7 +147,7 @@ def close_up(video: Path, expr: dict, cid: int, rng: str, crop: str, hue: str) -
     delays = []
     sw = [s for s in switches(expr, cid) if t0 <= s <= t1]
     for s in sw:
-        n = np.array([iris_count(f, lo, hi, float(sat or 0.35))
+        n = np.array([iris_count(iris_masks(f), lo, hi, float(sat or 0.35))
                       for f in frames(video, crop, None, s - 0.6, 1.0)], float)
         hit = closure(n[:30], 0.5) if len(n) >= 30 else None
         delay = hit[0] / 30 - 0.6 if hit else None
@@ -169,7 +179,7 @@ def main() -> None:
     if a.member:
         close_up(video, expr, a.member, a.range, a.crop, a.hue)
     else:
-        whole_live(a.live, video, expr, root / ".inspect-tmp/blink-sync" / f"{a.live}.npy", a.window)
+        whole_live(a.live, video, expr, root / ".inspect-tmp/blink-sync" / f"{a.live}-{SCAN_KEY}.npy", a.window)
 
 
 if __name__ == "__main__":

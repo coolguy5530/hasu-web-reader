@@ -23,7 +23,7 @@ Other sessions have these. Check before starting something that overlaps.
   viewer caps sizes by the view's height (Unity: width), leaves out two start angles (five cloud systems on stages 04, 21, 38)
   and starts long-lived systems thin. Fix, then check against the archive video.
 - **2023 recordings: upload their expression packets moved earlier** (#468) **(ask)** (2026-12-23; measured 2026-12-24):
-  the 2023 lives' expression packets sit 0.20–0.43 s late on their videos (docs/live-viewer.md, "The 2023 expression
+  the 2023 lives' expression packets sit 0.18–0.47 s late on their videos (docs/live-viewer.md, "The 2023 expression
   packets sit late on the video"); `mrs_export.py` `EXPR_DELAY` moves them. Re-export the 7 lives' `expressions.json` with
   `--faces-only` (fes-20231030, fes-20231030-2, fes-20231129, fes-20231228, fes-20240131, wm-20231130, wm-20231231) and
   upload them.
