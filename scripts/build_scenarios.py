@@ -45,6 +45,9 @@ SE_ENVIRONMENT = DATA_CACHE_DIR / "story_seenvironment.json"
 # Some exported "ambience" cues are a single sub-second fragment (e.g. one footstep);
 # looping those turns into an endless tapping sound, so only real beds loop.
 MIN_LOOP_SE_SEC = 3.0
+# The timed moves that run on across messages, which a line resumes (resumed_moves), a later move on the field starts
+# from (running_value) and a cut in a line's opening sets the start of (opening_cut)
+CARRIED_MOVES = ("camera_move", "camera_rotate", "bg_move")
 
 
 def load_lexer() -> jp_lexer.Lexer | None:
@@ -785,6 +788,8 @@ def compile_script(
     # and the timed commands scheduled on it.
     line_start_overrides: dict[str, Any] = {}
     opening_timed: dict[str, list[dict[str, Any]]] = {}
+    # the camera and background fields an instant command of the opening set (a cut): see `from` below
+    opening_cut: set[str] = set()
 
     def add_line_start_event(turn: dict[str, Any], ev: dict[str, Any]) -> None:
         """A command of the line's opening moment (with its message, before its first wait).
@@ -801,12 +806,23 @@ def compile_script(
             field = anim_field_of(ev)
             line_start_overrides.setdefault(field, ev.get("_animFrom"))
             opening_timed.setdefault(field, []).append(ev)
+            if field in opening_cut and "elapsedSec" not in ev:
+                # A move the line opens with after a cut on its field starts from the cut (DOMove from the current
+                # value): `from` tells the reader, which read in order otherwise starts such a move from where its own
+                # camera or background is (StageCanvas carriedMove). 105-ep8-part3 line 61 cuts the camera from in
+                # front of Kosuzu's face to 2.7 m back, then pans for 9 s; started from the line before's camera, the
+                # pan began inside her face.
+                ev["from"] = copy.deepcopy(ev.get("_animFrom"))
             turn["intraEvents"].append(ev)
             return
         for field in fields_set_by(ev):
             line_start_overrides.pop(field, None)
             for timed in opening_timed.pop(field, []):
                 turn["intraEvents"].remove(timed)
+            # a cut: an instant camera or background move, or a 背景表示 that gives the position (one without keeps the
+            # background's position as it is, which read in order is where the reader's own background is)
+            if ev["type"] in CARRIED_MOVES or ev.get("_setsPosition"):
+                opening_cut.add(field)
         # (a novel frame captured as the line opens is drawn then: the reader holds the old one until it runs; a bus
         # snapshot switches with the line's message and its sounds, not before the stage is in)
         if ev["type"] == "bgm_play":
@@ -909,12 +925,12 @@ def compile_script(
         if is_timed(ev):
             field = anim_field_of(ev)
             # a move started while another on its field runs starts where that one has got to, not at its target
-            mid = running_value(field) if ev["type"] in ("camera_move", "camera_rotate", "bg_move") else None
+            mid = running_value(field) if ev["type"] in CARRIED_MOVES else None
             ev["_animFrom"] = mid if mid is not None else prev_anim.get(field)
         prev_anim = anim_fields(state)
         for field in fields_set_by(ev):
             running_moves.pop(field, None)
-        if is_timed(ev) and ev["type"] in ("camera_move", "camera_rotate", "bg_move"):
+        if is_timed(ev) and ev["type"] in CARRIED_MOVES:
             running_moves[anim_field_of(ev)] = ev
         if novel_stop:
             ev["turnOffsetSec"] = round(lead_in_sec, 3)
@@ -1341,7 +1357,8 @@ def compile_script(
             # a move still running (on this line or from an earlier one) is killed where it is (DOKill): the show keeps
             # that position (the reader, read in order, where its own tween has got to: `killsMove`)
             killed = running_value("background.position")
-            if len(vecs) >= 1 and len(vecs[0]) == 3:
+            positioned = len(vecs) >= 1 and len(vecs[0]) == 3
+            if positioned:
                 pos = vecs[0]
             else:
                 pos = killed or copy.deepcopy(state["background"]["position"])
@@ -1358,7 +1375,9 @@ def compile_script(
             if comment:
                 state["background"]["comment"] = comment
             attach_event({"type": "bg_show", "bgId": bg_id, "url": bg_url, "position": pos, "scale": scale, "size": size, "comment": comment,
-                          **({"killsMove": True} if killed is not None and not (vecs and len(vecs[0]) == 3) else {})})
+                          **({"killsMove": True} if killed is not None and not positioned else {}),
+                          # (stripped before output: a cut for a move the line opens with, add_line_start_event)
+                          **({"_setsPosition": True} if positioned else {})})
             continue
 
         if cmd == "背景移動" and args:
@@ -1860,6 +1879,7 @@ def compile_script(
             # open this line (a motion among them starts on this line, not the one before).
             line_start_overrides.clear()
             opening_timed.clear()
+            opening_cut.clear()
             opening = [*resumed_moves(), *tail]
             tail.clear()
             if idx == 0:
@@ -1911,6 +1931,7 @@ def compile_script(
         for ev in t["preEvents"] + t["intraEvents"] + t.get("postEvents", []):
             ev.pop("_animFrom", None)
             ev.pop("_poses", None)
+            ev.pop("_setsPosition", None)
             for key in ("still", "video"):
                 if ev.get(key, 0) is None:
                     ev.pop(key)
