@@ -12,3 +12,4 @@ otaku-mode
 sifas-motion
 pjsk-mv
 campus-walk
+idol-stage

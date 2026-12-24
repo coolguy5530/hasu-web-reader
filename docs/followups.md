@@ -10,6 +10,8 @@ or change GCP, so they need the user's go-ahead first (CLAUDE.md, "Workflow").
 
 Other sessions have these. Check before starting something that overlaps.
 
+- **School Idol Stage in the browser** (#490) (2026-12-23, `docs/school-idol-stage.md`): the engine is on `beta-slice/idol-stage`; next the picture for
+  ハートにQ (#492), Dream Believers' deck (#493), the beta tab (#494), then the other effects (#495) and songs, decks and modes (#496).
 - **Akiba Dome floor** (`fes-20250126`): the venue scene holds two venue sets,
   `Sc_bg030_AkibaDome` and `Sc_bg030_AkibaDome_AfterMC`, at the same place, so their floors z-fight. Which
   set shows when has to come from the game's code, not a guess (worktree `stage-floor`). The same session
