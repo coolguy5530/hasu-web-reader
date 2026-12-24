@@ -238,8 +238,9 @@ live/
                                  203 UTJ SpringBone via UnityPy + 264 MagicaCloth 2 via BundleProbe batchmode,
                                  each MagicaCloth cloth with the game's proxy topology from ClothTopologyProbe,
                                  plus, read from the prefab with UnityPy (--extras-only refreshes just these):
-                                 custom skinning bones, the prebuilt proxy's vertex rotations, and the
-                                 prefab's Unity RotationConstraints; the story reader reads them too)
+                                 custom skinning bones, a non-prebuilt cloth's normal alignment, the prebuilt
+                                 proxy's vertex rotations (bone) or normals (mesh), and the prefab's Unity
+                                 RotationConstraints; the story reader reads them too)
   stage/3d_stage_NN.glb (+ _report.json)   venue models and With×MEETS rooms (export_live_stage.py)
   stage/probe-decode.json  how each venue's probe cubemaps decode (RGBM, double-LDR), for the GLBs exported before
                            their probes carried it (scripts/export_probe_decode.py; 2026-12-15, ~2 KB)
