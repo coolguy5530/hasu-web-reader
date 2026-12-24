@@ -785,6 +785,8 @@ def compile_script(
     # and the timed commands scheduled on it.
     line_start_overrides: dict[str, Any] = {}
     opening_timed: dict[str, list[dict[str, Any]]] = {}
+    # the camera and background fields an instant command of the opening set (a cut): see `from` below
+    opening_cut: set[str] = set()
 
     def add_line_start_event(turn: dict[str, Any], ev: dict[str, Any]) -> None:
         """A command of the line's opening moment (with its message, before its first wait).
@@ -801,12 +803,22 @@ def compile_script(
             field = anim_field_of(ev)
             line_start_overrides.setdefault(field, ev.get("_animFrom"))
             opening_timed.setdefault(field, []).append(ev)
+            if field in opening_cut and "elapsedSec" not in ev:
+                # A move the line opens with after a cut on its field starts from the cut (DOMove from the current
+                # value): `from` tells the reader, which read in order otherwise starts such a move from where its own
+                # camera or background is (StageCanvas carriedMove). 105-ep8-part3 line 61 cuts the camera from in
+                # front of Kosuzu's face to 2.7 m back, then pans for 9 s; started from the line before's camera, the
+                # pan began inside her face.
+                ev["from"] = copy.deepcopy(ev.get("_animFrom"))
             turn["intraEvents"].append(ev)
             return
         for field in fields_set_by(ev):
             line_start_overrides.pop(field, None)
             for timed in opening_timed.pop(field, []):
                 turn["intraEvents"].remove(timed)
+            # (a 背景表示 with no position that kills a move keeps where the reader's own tween has got to: no cut)
+            if field in ("camera.position", "camera.rotation", "background.position") and not ev.get("killsMove"):
+                opening_cut.add(field)
         # (a novel frame captured as the line opens is drawn then: the reader holds the old one until it runs; a bus
         # snapshot switches with the line's message and its sounds, not before the stage is in)
         if ev["type"] == "bgm_play":
@@ -1860,6 +1872,7 @@ def compile_script(
             # open this line (a motion among them starts on this line, not the one before).
             line_start_overrides.clear()
             opening_timed.clear()
+            opening_cut.clear()
             opening = [*resumed_moves(), *tail]
             tail.clear()
             if idx == 0:

@@ -508,7 +508,15 @@ started). Read in order, the stage's own camera and background go on where the r
 them, which isn't the build's clock (`carriedMove` in `StageCanvas.tsx`): a move the line resumes that the stage played
 (still running or finished) carries on rather than being re-sought (which would wind a pan back after a long read or
 jump it ahead after a quick tap), a move the line opens with starts from where the stage is, and a `背景表示` that kills a
-running move (`killsMove`) keeps the background where the stage's tween has got to. The renderer used to guess an opening pan from `preEvents` instead:
+running move (`killsMove`) keeps the background where the stage's tween has got to. Except after a cut: a move the line
+opens with after an instant command on its field in the same opening (`[カメラ移動 … 0]`, `[カメラ回転]` with no time,
+`背景移動 … 0`, a `背景表示` that kills no move) starts from that cut, as DOMove from the current value does, so the build
+gives it `from` (`opening_cut` in `add_line_start_event`) and `carriedMove` leaves it alone. Until 2026-12-24 (#504) it
+started from the line before's camera or background: 1,062 opening moves in 283 parts have a cut before them (842 camera
+moves, 110 camera turns, 110 background moves), and on about 1,030 the line before had left the camera or background
+elsewhere. 105 Episode 8 Part 3 line 61 (`#カメラ移動（姫芽～小鈴）`: a cut 2.7 m back onto Hime and Ginko, then 9 s
+left to Kosuzu) began 0.2 m in front of Kosuzu's face, where line 60's over-the-shoulder shot was, and pulled back. A
+jump or a link always cut to the snapshot first, so only reading in order showed it. The renderer used to guess an opening pan from `preEvents` instead:
 the last timed move over at most 2.5 s, from wherever the camera was (on a first load the default, outside the set),
 even after later cuts.
 That seek is what a jump to line 1 does (Prev from line 2, the slider). The motions the opening started seek the
