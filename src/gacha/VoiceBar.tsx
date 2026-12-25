@@ -118,7 +118,7 @@ export function VoiceBar({ voice, lang, name, onInteract, className = "", childr
   };
   const icon = "flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-white hover:bg-white/15";
   return (
-    <div className={`flex items-center gap-1 ${className}`} {...keep}>
+    <div data-voice-bar className={`flex items-center gap-1 ${className}`} {...keep}>
       {name}
       <button type="button" onClick={toggle} aria-label={voice.ended ? t.replay : voice.playing || waiting ? t.pause : t.play} title={voice.ended ? t.replay : voice.playing || waiting ? t.pause : t.play} aria-busy={waiting || undefined} className={`${icon} ${FOCUS}`}>
         {voice.ended ? <RotateCcw size={16} /> : waiting ? <LoaderCircle size={16} className="animate-spin" /> : voice.playing ? <Pause size={16} className="fill-white" /> : <Play size={16} className="ml-0.5 fill-white" />}
