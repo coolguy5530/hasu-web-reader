@@ -5,19 +5,20 @@ import { sharePath } from "../gacha/share";
 import { launchersOnThisDay, loadLaunchers } from "../gacha/onThisDay";
 
 /**
- * The front page's navigation (docs/ui.md "Navigation"): the sections switch the page below in place (`?tab=`), and
- * the game's MENU button opens the game's home menu, whose boxes lead into the viewers.
+ * Site-wide navigation (docs/ui.md "Navigation"): consistent, always-accessible tabs across the front page and every
+ * subpage, with the game's MENU button opening the game's home menu.
+ * - On the front page (src/Home.tsx), Lives, Story and 3D Viewer (plus SEKAI on the beta) switch the page below in
+ *   place (`?tab=`), while Gacha and Cards open their own pages.
+ * - On every other page, every tab links straight to its section with the current section highlighted (`aria-current="page"`).
  * - On a phone (below `md`), a bar flush with the screen's foot: Lives · Story · MENU · Gacha · Cards, each the game's
  *   line icon over a Poppins label (in the game's #65defc -> #938aff gradient when chosen, the icon as a mask in `muted`
- *   when not; the icons are scripts/export_home_tabs_ui.py's), MENU in the middle as in the game's footer. Gacha and
- *   Cards are links to their own pages (gacha.html at its This day section, cards.html), not tabs (the user,
- *   2026-12-22: a Gacha tab of its own was "useless"); SEKAI is a tab on a wide screen only (the user, 2026-12-21).
- * - On a wide screen, the page's own header: the title, the sections as text tabs, then the Gacha and Cards links, and
- *   MENU at its right.
+ *   when not; the icons are scripts/export_home_tabs_ui.py's), MENU in the middle as in the game's footer.
+ * - On a wide screen (`md` and up), a sticky top header: the site title, the sections as text tabs (with icons from `lg`),
+ *   then the Gacha and Cards links, and MENU at its right.
  * The menu is the game's HomeMenu window (HeadFootCanvas/Footer/HomeMenu in the client's data.unity3d): スクールアイドル
  * コネクト (the lives), 活動記録 (the story), the gacha button with this day's picture, and the game's eight icon tiles (Collection:
- * the card view, and on the beta the 3D Viewer, which has no slot in the phone's bar), with the game's open and close
- * tweens and MENU's own clips. The beta has two more tabs, 3D Viewer and SEKAI (docs/beta.md).
+ * the 3D Viewer, which has no slot in the phone's bar), with the game's open and close
+ * tweens and MENU's own clips. The beta has one more tab, SEKAI (docs/beta.md).
  * In the front page's light mode (src/home/theme.ts; docs/ui.md "Light mode") the bar and the header are the game's white
  * (`surface`) on its #e7e9ea (`line`), the unchosen icons the _gray twins' #9cacb4, the labels `muted` and `fg` when chosen
  * (the gradient and #9cacb4 are 2.3:1 and under on white), and the menu is the game's own window and backdrop.
@@ -26,17 +27,17 @@ import { launchersOnThisDay, loadLaunchers } from "../gacha/onThisDay";
 const BASE = import.meta.env.BASE_URL;
 const UI = "/assets/live/ui/home";
 const ALL_TABS = [
-  { id: "lives", label: "Lives" },
-  { id: "story", label: "Story" },
+  { id: "lives", label: "Lives", href: `${BASE}` },
+  { id: "story", label: "Story", href: `${BASE}?tab=story` },
   // the character viewer (characters.html); the id stays "characters" so ?tab=characters links (and the icon) keep working
-  { id: "characters", label: "3D Viewer" },
+  { id: "characters", label: "3D Viewer", href: `${BASE}?tab=characters` },
   // Project SEKAI's MVs (the MV player, live.html?mv=); short so it fits a fifth of a 360 px phone
-  { id: "sekai", label: "SEKAI", name: "Project SEKAI MVs" },
+  { id: "sekai", label: "SEKAI", name: "Project SEKAI MVs", href: `${BASE}?tab=sekai` },
 ] as const;
 type TabDef = (typeof ALL_TABS)[number];
 export type HomeTab = TabDef["id"];
-/** The character viewer and the MV player are on the beta only (docs/beta.md), and so are their tabs (the user, 2026-12-22) */
-const HOME_TABS: readonly TabDef[] = __BETA__ ? ALL_TABS : ALL_TABS.filter((t) => t.id !== "characters" && t.id !== "sekai");
+/** The MV player is on the beta only (docs/beta.md), and so is its tab */
+const HOME_TABS: readonly TabDef[] = __BETA__ ? ALL_TABS : ALL_TABS.filter((t) => t.id !== "sekai");
 /**
  * The phone's bar has four slots around MENU, the tabs left of it and the Gacha and Cards links right of it: the 3D Viewer
  * is the menu's Collection tile there, and SEKAI gave its slot to the card view's link (the user, 2026-12-21)
@@ -50,6 +51,8 @@ const LINKS = [
   { id: "gacha", label: "Gacha", href: `${BASE}gacha.html?today=1` },
   { id: "cards", label: "Cards", href: `${BASE}cards.html` },
 ] as const;
+/** Any top-level section highlighted in the site navigation (tabs and linked pages alike). */
+export type SiteSection = HomeTab | (typeof LINKS)[number]["id"];
 
 const isTab = (v: string | null): v is HomeTab => HOME_TABS.some((t) => t.id === v);
 
@@ -98,8 +101,11 @@ export function useWide(query = WIDE): boolean {
 
 /** The phone bar's height (the game's footer panel is 160 of its 1080 units: 58 px on a 390 px phone) */
 export const BAR_PX = 56;
-/** The wide header's height */
+/** The wide header's height (inner content; outer height with its 1 px bottom border is HEADER_OUTER_PX) */
 export const HEADER_PX = 56;
+export const HEADER_OUTER_PX = HEADER_PX + 1;
+/** CSS length covering the fixed phone bottom bar (its height, top border, and safe area) */
+export const PHONE_BAR_SPACE = `calc(${BAR_PX + 1}px + env(safe-area-inset-bottom))`;
 /**
  * The wide page's gutters, 24 px (40 px from 1280 px): the page's (Home.tsx, phones keep their own), the header's, and
  * the menu window's right edge under MENU. One set here so they line up; whole class names, for Tailwind to find.
@@ -115,9 +121,10 @@ const reducedMotion = () => matchMedia("(prefers-reduced-motion: reduce)").match
  * The arrow keys, Home and End move between the tabs and open the one they land on (WAI-ARIA tabs, automatic
  * activation).
  */
-function useTabKeys(tabs: readonly TabDef[], tab: HomeTab, onChange: (t: HomeTab) => void) {
+function useTabKeys(tabs: readonly TabDef[], tab: SiteSection | null, onChange?: (t: HomeTab) => void) {
   const list = useRef<HTMLDivElement>(null);
   const onKeyDown = (e: KeyboardEvent) => {
+    if (!onChange) return;
     const i = Math.max(
       0,
       tabs.findIndex((t) => t.id === tab),
@@ -137,8 +144,11 @@ function useTabKeys(tabs: readonly TabDef[], tab: HomeTab, onChange: (t: HomeTab
   return { list, onKeyDown };
 }
 
+/** Optional accessible name for a tab whose short label is abbreviated (e.g. SEKAI -> Project SEKAI MVs). */
+const tabAriaLabel = (t: TabDef): string | undefined => ("name" in t ? t.name : undefined);
+
 /** A tab's shared attributes; with no tab of the list open (the 3D Viewer on a phone), the first takes the focus stop. */
-const tabProps = (t: TabDef, tab: HomeTab, tabs: readonly TabDef[], onChange: (t: HomeTab) => void) => {
+const tabProps = (t: TabDef, tab: SiteSection | null, tabs: readonly TabDef[], onChange: (t: HomeTab) => void) => {
   const on = t.id === tab;
   const stop = on || (!tabs.some((x) => x.id === tab) && t === tabs[0]);
   return {
@@ -148,7 +158,7 @@ const tabProps = (t: TabDef, tab: HomeTab, tabs: readonly TabDef[], onChange: (t
     "aria-selected": on,
     // only the open tab's panel is mounted
     "aria-controls": on ? panelId(t.id) : undefined,
-    "aria-label": "name" in t ? t.name : undefined,
+    "aria-label": tabAriaLabel(t),
     tabIndex: stop ? 0 : -1,
     onClick: () => onChange(t.id),
   };
@@ -304,12 +314,14 @@ const HEADER_ICON = "hidden h-[18px] w-[22px] lg:block";
 export function PhoneTabBar({
   tab,
   onChange,
+  onLeave,
   menu,
   className,
   style,
 }: {
-  tab: HomeTab;
-  onChange: (t: HomeTab) => void;
+  tab: SiteSection | null;
+  onChange?: (t: HomeTab) => void;
+  onLeave?: (e: React.MouseEvent) => void;
   menu: ReactNode;
   className?: string;
   style?: CSSProperties;
@@ -317,38 +329,51 @@ export function PhoneTabBar({
   const { list, onKeyDown } = useTabKeys(BAR_TABS, tab, onChange);
   // the tabs, then MENU's slot in the middle (the third of five), then the links
   const slots = BAR_TABS.length + 1 + LINKS.length;
+  const labelClass = (on: boolean) =>
+    `font-poppins text-[10px] font-medium uppercase leading-none tracking-[0.02em] ${
+      on ? "bg-game-grad bg-clip-text text-transparent light:bg-none light:text-fg" : "text-muted"
+    }`;
   return (
     <nav
       aria-label="Sections"
-      className={`fixed inset-x-0 bottom-0 z-40 border-t border-line bg-ink pb-[env(safe-area-inset-bottom)] light:bg-surface ${className ?? ""}`}
+      className={`fixed inset-x-0 bottom-0 z-[48] border-t border-line bg-ink pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] light:bg-surface ${className ?? ""}`}
       style={style}
     >
       <div className="relative mx-auto max-w-md" style={{ height: BAR_PX }}>
         {/* the tabs fill the slots left of MENU's, which sits in the middle (outside the tablist: it isn't a tab) */}
         <div
-          ref={list}
-          role="tablist"
-          aria-label="Sections"
-          onKeyDown={onKeyDown}
+          ref={onChange ? list : undefined}
+          role={onChange ? "tablist" : undefined}
+          aria-label={onChange ? "Sections" : undefined}
+          onKeyDown={onChange ? onKeyDown : undefined}
           className="grid h-full"
           style={{ gridTemplateColumns: `repeat(${slots}, minmax(0, 1fr))` }}
         >
           {BAR_TABS.map((t, i) => {
             const on = t.id === tab;
-            return (
-              <button
-                key={t.id}
-                {...tabProps(t, tab, BAR_TABS, onChange)}
-                style={{ gridColumnStart: i + 1 }}
-                className={`flex min-w-0 flex-col items-center justify-center gap-1 ${FOCUS} focus-visible:-outline-offset-2`}
-              >
+            const inner = (
+              <>
                 <TabIcon id={t.id} on={on} />
-                <span
-                  className={`font-poppins text-[10px] font-medium uppercase leading-none tracking-[0.02em] ${on ? "bg-game-grad bg-clip-text text-transparent light:bg-none light:text-fg" : "text-muted"}`}
-                >
-                  {t.label}
-                </span>
+                <span className={labelClass(on)}>{t.label}</span>
+              </>
+            );
+            const itemClass = `flex min-w-0 flex-col items-center justify-center gap-1 ${FOCUS} focus-visible:-outline-offset-2`;
+            return onChange ? (
+              <button key={t.id} {...tabProps(t, tab, BAR_TABS, onChange)} style={{ gridColumnStart: i + 1 }} className={itemClass}>
+                {inner}
               </button>
+            ) : (
+              <a
+                key={t.id}
+                href={t.href}
+                onClick={onLeave}
+                aria-current={on ? "page" : undefined}
+                aria-label={tabAriaLabel(t)}
+                style={{ gridColumnStart: i + 1 }}
+                className={itemClass}
+              >
+                {inner}
+              </a>
             );
           })}
         </div>
@@ -356,17 +381,22 @@ export function PhoneTabBar({
           {menu}
         </div>
         {/* the gacha and the card view, their own pages (outside the tablist, as MENU is) */}
-        {LINKS.map((l, i) => (
-          <a
-            key={l.id}
-            href={l.href}
-            className={`absolute inset-y-0 flex flex-col items-center justify-center gap-1 ${FOCUS} focus-visible:-outline-offset-2`}
-            style={{ left: `${(100 * (BAR_TABS.length + 1 + i)) / slots}%`, width: `${100 / slots}%` }}
-          >
-            <TabIcon id={l.id} on={false} />
-            <span className="font-poppins text-[10px] font-medium uppercase leading-none tracking-[0.02em] text-muted">{l.label}</span>
-          </a>
-        ))}
+        {LINKS.map((l, i) => {
+          const on = l.id === tab;
+          return (
+            <a
+              key={l.id}
+              href={l.href}
+              onClick={onLeave}
+              aria-current={on ? "page" : undefined}
+              className={`absolute inset-y-0 flex flex-col items-center justify-center gap-1 ${FOCUS} focus-visible:-outline-offset-2`}
+              style={{ left: `${(100 * (BAR_TABS.length + 1 + i)) / slots}%`, width: `${100 / slots}%` }}
+            >
+              <TabIcon id={l.id} on={on} />
+              <span className={labelClass(on)}>{l.label}</span>
+            </a>
+          );
+        })}
       </div>
     </nav>
   );
@@ -380,47 +410,76 @@ export function PhoneTabBar({
 export function WideHeader({
   tab,
   onChange,
+  onLeave,
+  homeHeading = false,
   menu,
   className,
   style,
 }: {
-  tab: HomeTab;
-  onChange: (t: HomeTab) => void;
+  tab: SiteSection | null;
+  onChange?: (t: HomeTab) => void;
+  onLeave?: (e: React.MouseEvent) => void;
+  homeHeading?: boolean;
   menu: ReactNode;
   className?: string;
   style?: CSSProperties;
 }) {
   const { list, onKeyDown } = useTabKeys(HOME_TABS, tab, onChange);
+  const itemClass = (on: boolean) =>
+    `relative flex items-center gap-1.5 whitespace-nowrap px-3 text-sm font-medium transition-colors ${
+      on ? "text-fg" : "text-muted hover:text-fg"
+    } ${FOCUS} focus-visible:-outline-offset-2`;
+  const renderLink = (l: { id: SiteSection; label: string; href: string; name?: string }) => {
+    const on = l.id === tab;
+    return (
+      <a key={l.id} href={l.href} onClick={onLeave} aria-current={on ? "page" : undefined} aria-label={l.name} className={itemClass(on)}>
+        <TabIcon id={l.id} on={on} size={HEADER_ICON} />
+        {l.label}
+        {on && <span aria-hidden className="absolute inset-x-3 -bottom-px h-0.5 bg-game-tab" />}
+      </a>
+    );
+  };
   return (
-    <header className={`sticky top-0 z-40 border-b border-line bg-ink light:bg-surface ${className ?? ""}`} style={style}>
+    <header
+      className={`sticky top-0 z-[48] shrink-0 border-b border-line bg-ink pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] text-fg light:bg-surface ${className ?? ""}`}
+      style={style}
+    >
       {/* the page's whole width, with its gutters; the gaps 20 px below `lg`, so the beta's tabs and links fit at 768 px */}
       <div className={`flex items-stretch gap-5 lg:gap-8 ${HEADER_X}`} style={{ height: HEADER_PX }}>
-        <h1 className="flex shrink-0 items-center text-lg font-medium tracking-tight">Hasunosora Archive</h1>
-        <div className="flex min-w-0 flex-1 items-stretch gap-1">
-          <div ref={list} role="tablist" aria-label="Sections" onKeyDown={onKeyDown} className="flex items-stretch gap-1">
-            {HOME_TABS.map((t) => {
-              const on = t.id === tab;
-              return (
-                <button
-                  key={t.id}
-                  {...tabProps(t, tab, HOME_TABS, onChange)}
-                  className={`relative flex items-center gap-1.5 whitespace-nowrap px-3 text-sm font-medium transition-colors ${on ? "text-fg" : "text-muted hover:text-fg"} ${FOCUS} focus-visible:-outline-offset-2`}
-                >
-                  {/* the phone bar's icons (the user, 2026-12-22) */}
-                  <TabIcon id={t.id} on={on} size={HEADER_ICON} />
-                  {t.label}
-                  {on && <span aria-hidden className="absolute inset-x-3 -bottom-px h-0.5 bg-game-tab" />}
-                </button>
-              );
-            })}
+        {homeHeading ? (
+          <h1 className="flex shrink-0 items-center text-lg font-medium tracking-tight">Hasunosora Archive</h1>
+        ) : (
+          <a
+            href={BASE}
+            onClick={onLeave}
+            className={`flex shrink-0 items-center text-lg font-medium tracking-tight text-fg transition-colors hover:text-action ${FOCUS} focus-visible:-outline-offset-2`}
+          >
+            Hasunosora Archive
+          </a>
+        )}
+        {onChange ? (
+          <div className="flex min-w-0 flex-1 items-stretch gap-1">
+            <div ref={list} role="tablist" aria-label="Sections" onKeyDown={onKeyDown} className="flex items-stretch gap-1">
+              {HOME_TABS.map((t) => {
+                const on = t.id === tab;
+                return (
+                  <button key={t.id} {...tabProps(t, tab, HOME_TABS, onChange)} className={itemClass(on)}>
+                    {/* the phone bar's icons (the user, 2026-12-22) */}
+                    <TabIcon id={t.id} on={on} size={HEADER_ICON} />
+                    {t.label}
+                    {on && <span aria-hidden className="absolute inset-x-3 -bottom-px h-0.5 bg-game-tab" />}
+                  </button>
+                );
+              })}
+            </div>
+            {LINKS.map(renderLink)}
           </div>
-          {LINKS.map((l) => (
-            <a key={l.id} href={l.href} className={`flex items-center gap-1.5 whitespace-nowrap px-3 text-sm font-medium text-muted transition-colors hover:text-fg ${FOCUS} focus-visible:-outline-offset-2`}>
-              <TabIcon id={l.id} on={false} size={HEADER_ICON} />
-              {l.label}
-            </a>
-          ))}
-        </div>
+        ) : (
+          <nav aria-label="Sections" className="flex min-w-0 flex-1 items-stretch gap-1">
+            {HOME_TABS.map((t) => renderLink({ id: t.id, label: t.label, href: t.href, name: tabAriaLabel(t) }))}
+            {LINKS.map(renderLink)}
+          </nav>
+        )}
         {menu}
       </div>
     </header>
@@ -490,15 +549,14 @@ const sliced = (sprite: string, slice: number): CSSProperties => ({
 /**
  * The Icons grid's tiles (HomeMenuCommonIcons), each a white 168 x 168 ProceduralImage (corner 40) over a soft black
  * shadow (150 x 150 at 11.76 %, its edge falling off over 50), with its icon (its name drawn in under it) at the sprite's
- * own size, nudged as the prefab places it. The site has one of their screens: Collection, here the card view (on the beta,
- * the 3D viewer).
+ * own size, nudged as the prefab places it. The site has one of their screens: Collection, here the 3D viewer.
  */
 type IconTile = { name: string; label: string; x: number; y: number; icon?: { sprite: string; w: number; h: number; dx: number; dy: number } };
 const ICON_TILES: IconTile[] = [
   { name: "Mission", label: "ミッション (missions)", x: -357, y: 84, icon: { sprite: "missionicon", w: 138, h: 115, dx: 1.5, dy: 0 } },
   { name: "PresentBox", label: "プレゼント (presents)", x: -119, y: 84, icon: { sprite: "presenticon", w: 141, h: 112, dx: 0, dy: 0 } },
   { name: "Shop", label: "ショップ (shop)", x: 119, y: 84, icon: { sprite: "shopicon", w: 112, h: 107, dx: 4.5, dy: 0 } },
-  { name: "Collection", label: __BETA__ ? "コレクション: the 3D viewer" : "コレクション: every card", x: 357, y: 84, icon: { sprite: "collection", w: 139, h: 120, dx: 2, dy: 0 } },
+  { name: "Collection", label: "コレクション: the 3D viewer", x: 357, y: 84, icon: { sprite: "collection", w: 139, h: 120, dx: 2, dy: 0 } },
   { name: "Circle", label: "サークル (circle)", x: -357, y: 312, icon: { sprite: "circleicon", w: 115, h: 125, dx: 1, dy: 5 } },
   { name: "Announce", label: "お知らせ (notices)", x: -119, y: 312, icon: { sprite: "announceicon", w: 116, h: 110, dx: 0.5, dy: -2.5 } },
   { name: "Friend", label: "フレンド (friends)", x: 119, y: 312, icon: { sprite: "friendicon", w: 106, h: 114, dx: 0.5, dy: 0.5 } },
@@ -577,7 +635,7 @@ function IconGrid({ top, onCollection }: { top: number; onCollection?: (e: React
           <li key={t.name} className="absolute" style={place}>
             {live ? (
               <a
-                href={__BETA__ ? `${BASE}?tab=characters` : `${BASE}cards.html`}
+                href={`${BASE}?tab=characters`}
                 aria-label={t.label}
                 onClick={onCollection}
                 // pressed: ButtonCommon's tint (#c8c8c8, 78 %, 0.1 s); hovered, its highlight (#f5f5f5)
@@ -688,6 +746,7 @@ export function GameMenu({
   wide,
   onClose,
   onTab,
+  onLeave,
   returnFocus,
 }: {
   open: boolean;
@@ -695,7 +754,8 @@ export function GameMenu({
   primed: boolean;
   wide: boolean;
   onClose: (refocus: boolean) => void;
-  onTab: (t: HomeTab) => void;
+  onTab?: (t: HomeTab) => void;
+  onLeave?: (e: React.MouseEvent) => void;
   returnFocus: RefObject<HTMLButtonElement>;
 }) {
   const [shown, setShown] = useState(open);
@@ -791,8 +851,13 @@ export function GameMenu({
         fill: "both",
       });
       box.querySelector<HTMLElement>("a")?.focus({ preventScroll: true });
-      const onKey = (e: globalThis.KeyboardEvent) => e.key === "Escape" && onClose(true);
-      document.addEventListener("keydown", onKey);
+      const onKey = (e: globalThis.KeyboardEvent) => {
+        if (e.key !== "Escape") return;
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        onClose(true);
+      };
+      window.addEventListener("keydown", onKey, { capture: true });
       // focus gone on into the page (Tab on from MENU): closed, where the focus went
       const onFocus = (e: FocusEvent) => {
         const to = e.target as Node;
@@ -805,7 +870,7 @@ export function GameMenu({
       // keep the scrollbar's room, or the page shifts sideways while the menu is open
       html.style.scrollbarGutter = "stable";
       return () => {
-        document.removeEventListener("keydown", onKey);
+        window.removeEventListener("keydown", onKey, { capture: true });
         document.removeEventListener("focusin", onFocus);
         html.style.overflow = overflow;
         html.style.scrollbarGutter = scrollbarGutter;
@@ -847,10 +912,10 @@ export function GameMenu({
     ? `min(${WIDE_U}px, calc((100dvh - ${HEADER_PX + 24}px) / ${panelH}))`
     : `min(calc(min(100vw, 540px) / 1080), calc((100dvh - ${BAR_PX + 24}px - env(safe-area-inset-bottom)) / ${panelH}))`;
   // a box's link leaves the menu as it is while the next page loads (see the pageshow effect); the beta's 3D Viewer
-  // switches the tab in place and closes it; a new-tab click leaves it open
+  // switches the tab in place on the front page and closes it; a new-tab click leaves it open
   const plain = (e: React.MouseEvent) => !(e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0);
   const toTab = (t: HomeTab) => (e: React.MouseEvent) => {
-    if (!plain(e)) return;
+    if (!onTab || !plain(e)) return;
     e.preventDefault();
     onTab(t);
     onClose(true);
@@ -862,7 +927,7 @@ export function GameMenu({
       id={MENU_ID}
       role="dialog"
       aria-label="Menu"
-      className="fixed inset-0 z-30"
+      className="fixed inset-0 z-[45]"
       style={{ "--u": unit, top: wide ? HEADER_PX : 0 } as CSSProperties}
       onKeyDown={(e) => {
         // the menu sits at the end of the page's order (a portal), so Tab out of it, either way, goes back to MENU, which
@@ -924,6 +989,7 @@ export function GameMenu({
             href={`${BASE}live.html`}
             label="スクールアイドルコネクト: every Fes×LIVE and With×MEETS"
             pic={{ src: assetUrl(`${UI}/launcher_1_0.webp`), ...LAUNCHER_PIC }}
+            onClick={onLeave}
           >
             {/* its badges at its top right, as SchoolConnectBadgeChanger shows them (one at a time in the game: here both,
                 as the archive list has both) */}
@@ -939,6 +1005,7 @@ export function GameMenu({
             href={`${BASE}?menu=1`}
             label="活動記録: the story, every chapter"
             pic={{ src: assetUrl(`${UI}/launcher_2_0.webp`), ...LAUNCHER_PIC }}
+            onClick={onLeave}
           />
           {launcher && (
             <MenuBox
@@ -952,13 +1019,14 @@ export function GameMenu({
                 src: assetUrl(`/assets/gacha/launcher/${launcher.image}.webp`),
                 ...GACHA_PIC,
               }}
+              onClick={onLeave}
             >
               {/* the year it's from, in the look of the lives box's badges */}
               <TextBadge>On this day in {launcher.year}</TextBadge>
             </MenuBox>
           )}
-          {/* the Icons grid; Collection opens the card view (on the beta, the 3D Viewer tab in place) */}
-          <IconGrid top={iconsTop} onCollection={__BETA__ ? toTab("characters") : undefined} />
+          {/* the Icons grid; Collection opens the 3D Viewer tab (in place on the front page) */}
+          <IconGrid top={iconsTop} onCollection={onTab ? toTab("characters") : onLeave} />
         </div>
       </div>
     </div>,
@@ -967,7 +1035,7 @@ export function GameMenu({
 }
 
 /** MENU and its menu, wired: the button for a bar or header, and the menu portalled over the page. */
-export function useGameMenu(wide: boolean, onTab: (t: HomeTab) => void) {
+export function useGameMenu(wide: boolean, onTab?: (t: HomeTab) => void, onLeave?: (e: React.MouseEvent) => void) {
   const [open, setOpen] = useState(false);
   const [primed, setPrimed] = useState(false);
   const buttonRef = useRef<HTMLButtonElement>(null);
@@ -988,6 +1056,92 @@ export function useGameMenu(wide: boolean, onTab: (t: HomeTab) => void) {
       className={wide ? "w-14 shrink-0" : "h-full w-full"}
     />
   );
-  const menu = <GameMenu open={open} primed={primed} wide={wide} onClose={onClose} onTab={onTab} returnFocus={buttonRef} />;
+  const menu = <GameMenu open={open} primed={primed} wide={wide} onClose={onClose} onTab={onTab} onLeave={onLeave} returnFocus={buttonRef} />;
   return { open, close: onClose, button, menu };
+}
+
+/**
+ * The site-wide navigation bar for any page (WideHeader on `md+`, PhoneTabBar below `md`, plus MENU's HomeMenu):
+ * keeps scroll padding clear of the bar and hides cleanly when `enabled` is false (e.g. fullscreen / Hide UI).
+ */
+export function useSiteNav(
+  active: SiteSection | null,
+  {
+    onTab,
+    onLeave,
+    homeHeading = false,
+    extraRight,
+    enabled = true,
+    headerClassName,
+    headerStyle,
+    barClassName,
+    barStyle,
+  }: {
+    onTab?: (t: HomeTab) => void;
+    onLeave?: (e: React.MouseEvent) => void;
+    homeHeading?: boolean;
+    extraRight?: ReactNode;
+    enabled?: boolean;
+    headerClassName?: string;
+    headerStyle?: CSSProperties;
+    barClassName?: string;
+    barStyle?: CSSProperties;
+  } = {},
+) {
+  const wide = useWide();
+  const menu = useGameMenu(wide, onTab, onLeave);
+  const closeMenu = menu.close;
+
+  // entering fullscreen / Hide UI closes the menu so it never lingers behind or over a clean view
+  useEffect(() => {
+    if (!enabled) closeMenu(false);
+  }, [enabled, closeMenu]);
+
+  // keyboard focus and in-page scrolls stop clear of the wide header and the phone's bar, not under them (WCAG 2.4.11)
+  useEffect(() => {
+    if (!enabled) return;
+    const root = document.documentElement;
+    root.style.scrollPaddingTop = wide ? `${HEADER_PX}px` : "";
+    root.style.scrollPaddingBottom = wide ? "" : `calc(${BAR_PX}px + env(safe-area-inset-bottom))`;
+    return () => {
+      root.style.scrollPaddingTop = "";
+      root.style.scrollPaddingBottom = "";
+    };
+  }, [wide, enabled]);
+
+  const header =
+    enabled && wide ? (
+      <WideHeader
+        tab={active}
+        onChange={onTab}
+        onLeave={onLeave}
+        homeHeading={homeHeading}
+        menu={
+          extraRight ? (
+            <div className="flex shrink-0 items-stretch gap-1">
+              {extraRight}
+              {menu.button}
+            </div>
+          ) : (
+            menu.button
+          )
+        }
+        className={headerClassName}
+        style={headerStyle}
+      />
+    ) : null;
+
+  const phoneBar =
+    enabled && !wide ? (
+      <PhoneTabBar tab={active} onChange={onTab} onLeave={onLeave} menu={menu.button} className={barClassName} style={barStyle} />
+    ) : null;
+
+  return {
+    wide,
+    header,
+    phoneBar,
+    menu: enabled ? menu.menu : null,
+    closeMenu,
+    menuOpen: menu.open,
+  };
 }

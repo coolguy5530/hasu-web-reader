@@ -2612,7 +2612,10 @@ work, and the traps:
   packet is still 58 s or more earlier with the same expressions in both files (no blink, no fade), so the recorded
   version was updated. Later that day (#467) `faceTiming.ts` stopped fading and blinking on a switch at exactly 0 s;
   fes-20251031 (ALST) has none, so its recorded hash was updated. On 2026-12-23 (#458) a comment in `faceTiming.ts`: four
-  re-rendered (Kozue, Kaho, Ginko, Hime costumes) matched the bucket's, and its hash was updated. A change outside the hashed files that still
+  re-rendered (Kozue, Kaho, Ginko, Hime costumes) matched the bucket's, and its hash was updated. On 2026-12-25 (#464,
+  character viewer re-release) `cloth.ts`, `utjSpringBone.ts`, `headGraft.ts`, `sceneGraph.ts`, `seatedDrape.ts` and
+  `costumeKit.ts` gained character-viewer-only options (`seatedDrape` and `share`, both off by default and never passed
+  by `LiveStage`), so their recorded hashes were updated. A change outside the hashed files that still
   reaches the picture (a new shader chunk imported only through a skipped module, say) isn't caught.
 - **Preview** (`src/live/costumePreview.ts`), modelled on Project Sekai's costume screen as its code shows it.
   `ScreenLayerLiveCostumeSelect` and `UIParts3DCharacterViewer` were read from the 7.1.1 client's Il2Cpp dump
@@ -2901,13 +2904,11 @@ is copied: it's a paid asset and this repo is public) and checked against Unity 
 
 A page of its own (#161, 2026-12-16) for one character outside a story or a live: pick her and an outfit, play
 one of the game's story motions, choose her expression and a story background, frame the shot, save a picture or
-copy a link. Linked from the front page's Members row. Tried by the beta's testers from 2026-12-17
-(#206), released to the site on 2026-12-21 (the user, ahead of its trailer) and taken back off it the same night (the
-user: "there's still a lot of bugs we have to fix"): the code stays on `main`, but only the beta build makes
-`characters.html` (vite.config.ts) and shows the front page's Members row (`__BETA__` in Home.tsx); the site's build
-writes a placeholder `characters.html` instead ("coming back soon", a link home), so links shared that day don't 404,
-and CI builds the beta too, so a break in the viewer still shows. A dev server serves the viewer either way. Releasing it
-again: the viewer's entry for every build, the placeholder plugin gone, the Members row unconditional.
+copy a link. Linked from the front page's 3D Viewer tab (demo and Members row). Tried by the beta's testers from 2026-12-17
+(#206), released to the site on 2026-12-21 (the user, ahead of its trailer), taken back off it the same night (#388,
+"there's still a lot of bugs we have to fix"), and re-released to the main site on 2026-12-25 (#464) with the
+beta-slice fixes (seated drape, shared GLBs, LiveVenue rooms, shots following dancers, gapless stage switches, and the
+3D Viewer front-page tab).
 
 - **Look** (redone 2026-12-17 after the user found the first one "vibe coded" and asked for Cleista's fun and the
   game's own pictures): the page wears the member shown. The game's sprites (`live/ui/chara/`,
