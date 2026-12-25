@@ -109,7 +109,7 @@ function LiveCard({ lib, card, onClose }: { lib: Library; card: CardModel; onClo
     <Sheet title={own?.name || card.skill?.data.name || "Card"} onClose={onClose}>
       <div className="p-4">
         <p className="mb-3 text-sm">Costs <span className="font-medium tabular-nums">{card.cost} AP</span> now</p>
-        {own ? <CardDetail lib={lib} card={own} /> : (
+        {own ? <CardDetail lib={lib} card={own} cost={card.cost} /> : (
           <div className="flex gap-4">
             <img src={artUrl(card.def.id)} alt="" className="h-[136px] w-24 shrink-0 rounded-md object-cover" />
             <p className="min-w-0 flex-1 font-jp text-sm" lang="ja">{plain(card.skill?.data.text ?? "")}</p>

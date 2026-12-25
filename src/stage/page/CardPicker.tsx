@@ -17,8 +17,12 @@ const SORTS: Record<Sort, string> = {
 };
 type Group = "none" | "rarity" | "style" | "mood";
 const GROUPS: Record<Group, string> = { none: "No groups", rarity: "By rarity", style: "By style", mood: "By mood" };
-/** highest first */
-const ORDER = [9, 7, 8, 99, 5, 95, 94, 4, 93, 3];
+/** the rarities as the game sorts them, highest first: by their number (PopupCardSelectSortFilterView b__17_2, 0x4000D74) */
+const ORDER = [99, 95, 94, 93, 9, 8, 7, 5, 4, 3];
+const appeal = (c: LibraryCard) => c.smile + c.pure + c.cool;
+/** what each sort orders by, highest first; the AP the other way, the fewest first */
+const sortValue = (sort: Sort, c: LibraryCard, cost: number): number =>
+  sort === "new" ? c.series % 100000 : sort === "rarity" ? c.rarity : sort === "appeal" ? appeal(c) : sort === "cost" ? -cost : c[sort];
 /** the card pages' colours for the stats (src/gacha/CardPage.tsx) */
 const STATS = [
   { key: "smile", label: "Smile", color: "#ff7eb3" }, { key: "pure", label: "Pure", color: "#6fdca0" },
@@ -69,24 +73,23 @@ export function CardPicker({ lib, deck, chara, place: first, onPick, onClose }: 
     return m;
   }, [deck, byId, chara, place]);
   const fits = useMemo(() => lib.cards.cards.filter((c) => canPlace(lib, c, deck.term, chara, place > 1)), [lib, deck.term, chara, place]);
-  const value: Record<Sort, (c: LibraryCard) => number> = {
-    new: (c) => c.series % 100000, rarity: (c) => -ORDER.indexOf(c.rarity), appeal: (c) => c.smile + c.pure + c.cool,
-    smile: (c) => c.smile, pure: (c) => c.pure, cool: (c) => c.cool, mental: (c) => c.mental, bp: (c) => c.bp, cost: (c) => -costOf(c),
-  };
   const list = useMemo(() => {
     const words = q.trim().toLowerCase();
-    const key = value[sort];
-    return fits
+    const cost = (c: LibraryCard) => (c.skill ? lib.cards.skills[c.skill].cost : 0);
+    const sorted = fits
       .filter((c) => (!rarities.length || rarities.includes(c.rarity)) && (!styles.length || styles.includes(c.style)) && (!moods.length || moods.includes(c.mood)))
       .filter((c) => !words || c.name.toLowerCase().includes(words) || (!!c.skill && lib.cards.skills[c.skill].text.toLowerCase().includes(words)))
-      // the best first (the fewest AP), or the other way round
-      .sort((a, b) => (flip ? -1 : 1) * (key(b) - key(a)) || b.id - a.id);
+      // the best first, ties in the cards' order (the game's ThenBy OrderId); the arrow turns the whole list round (its Reverse)
+      .sort((a, b) => sortValue(sort, b, cost(b)) - sortValue(sort, a, cost(a)) || a.id - b.id);
+    return flip ? sorted.reverse() : sorted;
   }, [fits, lib, q, rarities, styles, moods, sort, flip]);
   const groups = useMemo(() => {
     if (group === "none") return [{ title: "", key: 0, cards: list }];
     const of = (c: LibraryCard) => (group === "rarity" ? c.rarity : group === "style" ? c.style : c.mood);
-    const keys = group === "rarity" ? ORDER : group === "style" ? [1, 2, 3, 4] : [1, 2, 3];
-    const title = (k: number) => (group === "rarity" ? RARITY[k] : group === "style" ? STYLES[k] : MOODS[k]);
+    const known = group === "rarity" ? ORDER : group === "style" ? [1, 2, 3, 4] : [1, 2, 3];
+    // a value the lists don't have still gets a group, after theirs
+    const keys = [...known, ...new Set(list.map(of).filter((k) => !known.includes(k)))];
+    const title = (k: number) => (group === "rarity" ? RARITY[k] : group === "style" ? STYLES[k] : MOODS[k]) ?? String(k);
     return keys.map((k) => ({ title: title(k), key: k, cards: list.filter((c) => of(c) === k) })).filter((g) => g.cards.length);
   }, [list, group]);
   const card = byId.get(chosen);
@@ -172,7 +175,7 @@ export function CardPicker({ lib, deck, chara, place: first, onPick, onClose }: 
           </div>
           {filtering && (
             <div className="space-y-2 border-b border-line px-4 py-3">
-              <Chips label="Rarity" all={ORDER.filter((r) => fits.some((c) => c.rarity === r))} on={rarities} set={setRarities} text={(r) => RARITY[r]} />
+              <Chips label="Rarity" all={ORDER.filter((r) => rarities.includes(r) || fits.some((c) => c.rarity === r))} on={rarities} set={setRarities} text={(r) => RARITY[r]} />
               <Chips label="Style" all={[1, 2, 3, 4]} on={styles} set={setStyles} text={(s) => STYLES[s]} icon={(s) => assetUrl(styleIcon(s))} />
               <Chips label="Mood" all={[1, 2, 3]} on={moods} set={setMoods} text={(m) => MOODS[m]} icon={(m) => assetUrl(moodIcon(m))} />
               {filters > 0 && (
@@ -223,7 +226,7 @@ export function CardPicker({ lib, deck, chara, place: first, onPick, onClose }: 
 /** what a card is sorted by, under it, as the game's grid writes it under its cards (PopupCardSelectGridCell's sort views) */
 function SortValue({ sort, card, cost }: { sort: Sort; card: LibraryCard; cost: number }) {
   const stat = STATS.find((s) => s.key === sort);
-  const v = sort === "appeal" ? card.smile + card.pure + card.cool : sort === "bp" ? card.bp : sort === "cost" ? cost : card[stat!.key];
+  const v = Math.abs(sortValue(sort, card, cost));
   return (
     <span className="mt-0.5 flex items-center justify-center gap-1 text-[11px] tabular-nums text-muted">
       {stat && <span className="h-1.5 w-1.5 rounded-full" style={{ background: stat.color }} aria-hidden />}
@@ -300,7 +303,7 @@ function useTops(lib: Library): Record<(typeof STATS)[number]["key"], number> {
 }
 
 /** a card as the game's popup shows the chosen one (PopupCardSelectParameterView): what it is, its stats, its skills */
-export function CardDetail({ lib, card }: { lib: Library; card: LibraryCard }) {
+export function CardDetail({ lib, card, cost }: { lib: Library; card: LibraryCard; /** the skill's AP now, in a live */ cost?: number }) {
   const en = useEnglish(card, lib);
   const tops = useTops(lib);
   const rows = [["Special appeal", card.sa], ["Skill", card.skill], ["Ability", card.ability]] as const;
@@ -308,7 +311,7 @@ export function CardDetail({ lib, card }: { lib: Library; card: LibraryCard }) {
   return (
     <div>
       <div className="flex gap-3">
-        <span className="w-16 shrink-0"><CardFace card={card} lib={lib} cost={card.skill ? lib.cards.skills[card.skill].cost : undefined} /></span>
+        <span className="w-16 shrink-0"><CardFace card={card} lib={lib} cost={cost ?? (card.skill ? lib.cards.skills[card.skill].cost : undefined)} /></span>
         <div className="min-w-0">
           <p className="text-xs">
             <span className={`font-medium ${RARITY_TEXT[r] ?? "text-fg"}`}>{r}</span>
@@ -335,7 +338,7 @@ export function CardDetail({ lib, card }: { lib: Library; card: LibraryCard }) {
         ))}
       </div>
       <p className="mt-2 flex gap-4 text-xs text-muted">
-        <span>Appeal <span className="tabular-nums text-fg">{(card.smile + card.pure + card.cool).toLocaleString("en-US")}</span></span>
+        <span>Appeal <span className="tabular-nums text-fg">{appeal(card).toLocaleString("en-US")}</span></span>
         <span>BP <span className="tabular-nums text-fg">{card.bp}</span></span>
       </p>
       <ul className="mt-3 space-y-2">
@@ -345,8 +348,8 @@ export function CardDetail({ lib, card }: { lib: Library; card: LibraryCard }) {
             <div className="min-w-0 text-xs">
               <p className="flex items-center gap-2 text-muted">
                 {label}
-                {lib.cards.skills[key].cost > 0 && label !== "Ability" && (
-                  <span className="rounded bg-black/40 px-1.5 text-[11px] tabular-nums text-fg">{lib.cards.skills[key].cost} AP</span>
+                {label !== "Ability" && (label === "Skill" && cost !== undefined ? cost : lib.cards.skills[key].cost) > 0 && (
+                  <span className="rounded bg-black/40 px-1.5 text-[11px] tabular-nums text-fg">{label === "Skill" && cost !== undefined ? cost : lib.cards.skills[key].cost} AP</span>
                 )}
               </p>
               <p className="mt-0.5 leading-relaxed">{en[key] ? en[key] : <span className="font-jp" lang="ja">{plain(lib.cards.skills[key].text)}</span>}</p>

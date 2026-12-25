@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Check, Copy, Pencil, Plus, Star, Trash2, Wand2 } from "lucide-react";
 import { MemberBadge } from "../../components/MemberBadge";
 import { FOCUS } from "../../components/readerFocus";
@@ -30,6 +30,13 @@ export function DeckPanel({ lib, term, decks, deck, support, onChoose, onSave, o
   const [naming, setNaming] = useState<string | null>(null);
   // Escape leaves the old name: the field's blur as it goes mustn't save it
   const keepName = useRef(false);
+  // after Enter or Escape the field goes: focus goes back to the rename button, not to the page
+  const renameButton = useRef<HTMLButtonElement>(null);
+  const backToButton = useRef(false);
+  useEffect(() => {
+    if (naming === null && backToButton.current) renameButton.current?.focus();
+    backToButton.current = false;
+  }, [naming]);
   const byId = useMemo(() => new Map(lib.cards.cards.map((c) => [c.id, c])), [lib]);
   const places = lib.cards.places[term].map((p) => p[1]).filter((c) => c !== CLOSED);
   const slot = (chara: number): DeckSlot => deck.slots.find((s) => s[0] === chara) ?? [chara, 0, 0, 0];
@@ -68,9 +75,9 @@ export function DeckPanel({ lib, term, decks, deck, support, onChoose, onSave, o
     <section aria-label="Deck">
       <div className="flex flex-wrap items-center gap-2">
         {naming !== null ? (
-          <form className="flex min-w-[14rem] flex-1 gap-2" onSubmit={(e) => (e.preventDefault(), rename())}>
+          <form className="flex min-w-[14rem] flex-1 gap-2" onSubmit={(e) => (e.preventDefault(), (backToButton.current = true), rename())}>
             <input value={naming} onChange={(e) => setNaming(e.target.value.slice(0, 40))} aria-label="Deck name" autoFocus onFocus={(e) => e.target.select()}
-              onKeyDown={(e) => e.key === "Escape" && ((keepName.current = true), setNaming(null))} onBlur={rename}
+              onKeyDown={(e) => e.key === "Escape" && !e.nativeEvent.isComposing && ((keepName.current = true), (backToButton.current = true), setNaming(null))} onBlur={rename}
               className={`h-11 min-w-0 flex-1 rounded-md border border-action bg-transparent px-3 font-jp text-sm ${FOCUS}`} />
             <button type="submit" aria-label="Save name" className={button}><Check size={14} aria-hidden /></button>
           </form>
@@ -83,7 +90,7 @@ export function DeckPanel({ lib, term, decks, deck, support, onChoose, onSave, o
               </select>
             </label>
             {!deck.lent && (
-              <button type="button" className={button} aria-label={`Rename ${deck.name}`} title="Rename" onClick={() => ((keepName.current = false), setNaming(deck.name))}><Pencil size={14} aria-hidden /></button>
+              <button ref={renameButton} type="button" className={button} aria-label={`Rename ${deck.name}`} title="Rename" onClick={() => ((keepName.current = false), setNaming(deck.name))}><Pencil size={14} aria-hidden /></button>
             )}
           </div>
         )}
