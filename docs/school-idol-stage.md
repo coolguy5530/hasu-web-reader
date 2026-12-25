@@ -35,6 +35,7 @@ game's is under "What stands in", below.
 | The recorded play | `src/stage/engine/fixtures/recorded-play.json`, from the MEGA captures (all six that hold a play have the same one) |
 | Live screen, result screen | `QuestLive.unity` and `QuestLiveResult.unity`: level5 and level6 of the client's `data.unity3d` |
 | Sound effects | `quest.acb`: 1,095 `se_quest_*` cues, named by use; 1,044 are special appeals, one a card |
+| English | `public/data/idol-stage/en.json` by `scripts/translate_stage_text.py` from `data_cache/stage_text_en/`; `src/stage/english.ts` looks text up (below, "English") |
 
 **Reading the code.** `.inspect-tmp/idol-stage/` (not in git) turns the compiled methods into readable statements with the
 game's own names: `rd.sh <Class::Method | 0xRVA>` reads one, `view/<Class>.txt` has every class of the card game,
@@ -199,6 +200,36 @@ How many of the 551 cards use each, at their last training stage (direct links o
 | Logic and boosts | Branch 293 (13 conditions), ChangeParamValue 60, SkillBoost 27, ProxySkill 21, ComboInduce 11, InduceSkillEffect 11, InfinityGauge 11, FixedParameterExtend 6, SkillCoolTime 2, IngameMissionSkill 2, ProxySkillForcedActivation 0 |
 | Modes and special appeal | ModeSkillChange 20, ChangeMode 17, ResetSpecialAppealCount 4, AddSpecialAppealTokenSkill 3, ModeChangeInduce 2, GenesisSkill 1 |
 | Triggers (特性) | HandInduce 251, DrawSuccessInduce 234, HandPermanent 140, OnDrawInduce 101, UseCountInduce 28, UseInduce 16, EffectInduce 1, CardMoveInduce 1 |
+
+## English
+
+The page and the live show the game's text in English (#528, 2026-12-25), built from the game's own Japanese so that the
+same effect, term and clause read the same on every card. `scripts/translate_stage_text.py` reads the built
+`public/data/idol-stage/` files (no dump) and writes `en.json`, keyed by a hash of each Japanese text (FNV-1a over its UTF-16
+code units, base 36; `src/stage/english.ts` does the same), so anything the page or the live shows is looked up by the
+Japanese it already has. It's 69 KB gzipped and loads with `cards.json`; what it lacks shows in Japanese, in the Japanese font.
+
+- **How a text is put into English.** Numbers, members, units, card kinds, moods and 《titles》 become holes. Each sentence (。) is
+  cut at its commas into conditions (〜とき, 〜たび, 〜場合: "when…", "if…"), scopes (このステージ中 "for the duration of the live",
+  このセクション中, N回の間 "for the next N uses") and items, and each is matched against `clauses.json` (471 patterns). An item
+  "<term>を<value>" whose term is in `glossary.json` needs no pattern of its own. Items in a row share their verb ("increase LOVE
+  earned by 40% and heart limit by 60"), a condition after items starts a new sentence and a scope after them follows a semicolon.
+- **The checks** (the run fails on either): a segment no pattern matches, listed with how often it comes up; and an English text
+  that doesn't use every number of its Japanese exactly once. On 2026-12-25 everything is covered: 1,902 skill rows (1,500 texts),
+  119 section effects, 353 stage skills, 164 grade skills, 13 challenges, 2,076 names, 236 songs, 14 venues and the screens'
+  words (`ui.json`; the six strings the game always overwrites stay).
+- **Terms** are the user's picks (2026-12-25): the game's own "skill" and "use", "for the duration of the live" and "cooldown"
+  (kachagain's), the deck (デッキ) kept apart from the draw pile (山札), 開花宣言 "Bloom Declaration". Members by given name, as
+  `MEMBER_NAMES_EN`.
+- **Names** (`names.json`): a katakana run is split into words of its table, covering it exactly (ドリーミングサポート "Dreaming
+  Support"); エクステ is the game's short エクステンド, "Extend": all 39 names with it raise the hand limit, as all 20 with
+  エクステンド do. Card titles are the card pages' (`card_titles_en.json`), Hasunosora's songs `hasu_song_titles.json`'s; other
+  Love Live! groups' songs come from the same song database (llernote `data/song-info.json`) and the covers of other artists'
+  songs are titles the user gave (2026-12-25).
+- **Not the card pages' wording.** The card pages keep kachagain's and linkura's English; using this wording there too is the
+  user's call, put off.
+- lltcgweb, the reference #528 named, is the physical Love Live! card game: only its way of working (one fixed text per card,
+  a fixed set of terms, coverage checks) was taken, no wording.
 
 ## What stands in, and what's left out
 
