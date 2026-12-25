@@ -6,7 +6,7 @@ import { CAST_NAMES_EN } from "../../live/memberColors";
 import { type DeckSlot, type Library, CLOSED, isFree, sideSlots } from "../library";
 import { CardPicker } from "./CardPicker";
 import { type NamedDeck, fill } from "./decks";
-import { CAPTION, CardFace } from "./parts";
+import { CardFace, rarityName } from "./parts";
 
 const button = `flex h-10 items-center gap-1.5 rounded-md bg-surface px-3 text-xs text-muted hover:text-fg ${FOCUS}`;
 
@@ -79,9 +79,9 @@ export function DeckPanel({ lib, term, decks, deck, onChoose, onSave, onDelete }
             const c = byId.get(id);
             return (
               <button key={place} type="button" onClick={() => setOpen({ chara, place })} className={`block ${className} rounded-md ${FOCUS}`}
-                aria-label={`${name}, ${place === 1 ? "main card" : "side card"}: ${c?.name ?? "empty"}`}>
-                {c ? <CardFace card={c} cost={cost(id)} caption />
-                  : <><span className="flex aspect-[17/24] items-center justify-center rounded-md border border-dashed border-line text-muted"><Plus size={16} aria-hidden /></span><span className={CAPTION} /></>}
+                aria-label={`${name}, ${place === 1 ? "main card" : "side card"}: ${c ? `${c.name}, ${rarityName(c)}${cost(id) !== undefined ? `, ${cost(id)} AP` : ""}` : "empty"}`}>
+                {c ? <CardFace card={c} lib={lib} cost={cost(id)} />
+                  : <span className="flex aspect-[168/228] items-center justify-center rounded-md border border-dashed border-line text-muted"><Plus size={16} aria-hidden /></span>}
               </button>
             );
           };

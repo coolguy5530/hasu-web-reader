@@ -110,7 +110,7 @@ export interface LiveBonus {
  * Which gauge a card's frame has room for (eCardFrame; CardSkill.GetCardFrame 0x42EA760, CardSkillEffect.GetCardFrame 0x42EB5D8):
  * by its 特性's first effect of a kind, and whether that one is limited.
  */
-export function cardFrame(set: StageSet, c: CardDef): number {
+export function cardFrame(set: Pick<StageSet, "skills" | "effects">, c: CardDef): number {
   for (const id of c.ability ? set.skills[c.ability].effects : []) {
     const e = set.effects[id];
     const n = (k: string) => e.d[k]?.[1] ?? 0;
