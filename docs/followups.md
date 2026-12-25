@@ -476,8 +476,6 @@ Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk")
 
 ## Front page (`src/Home.tsx`)
 
-- **Gacha list: the member chips need arrows for a mouse** (#471) (2026-12-23): `src/gacha/GachaPage.tsx`'s member row
-  shows 271 of 416 px at 1024 and 1440 px, with no arrows and a hidden scrollbar (docs/ui.md, "A mouse can't swipe").
 - **Card page: a duo or trio card's "her cards" row shows only its first member** (#476) (2026-12-23): `CardPage.tsx`
   builds the row and See all from `card.m[0]`; the list groups these cards under all their members since #474.
 - **Cards list: card 1953401 (member 1053) has a blank group heading** (#477) (2026-12-23): 1053 has no name in
