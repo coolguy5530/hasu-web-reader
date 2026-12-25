@@ -292,6 +292,11 @@ export class LiveVenue {
     return o;
   }
 
+  /** The venue GLB's meshes as loaded (otaku mode's spot search reads them, beta). */
+  get meshes(): THREE.Mesh[] {
+    return this.venueMeshes;
+  }
+
   /** It's on and in: drawn this frame. */
   get visible(): boolean {
     return !!this.venue?.visible;
