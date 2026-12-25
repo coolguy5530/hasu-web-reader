@@ -126,6 +126,74 @@ function lines(t: TextDef, text: string, size: number, inner: number): { rows: s
   return { rows, width };
 }
 
+/** How far each pixel is from the nearest one with a 0 (squared; Felzenszwalb & Huttenlocher), a row or column at a time */
+function spread(f: Float64Array, from: number, step: number, n: number, d: Float64Array, v: Int32Array, z: Float64Array): void {
+  for (let i = 0; i < n; i++) d[i] = f[from + i * step];
+  v[0] = 0;
+  z[0] = -Infinity;
+  z[1] = Infinity;
+  for (let q = 1, k = 0; q < n; q++) {
+    let s: number;
+    do {
+      const r = v[k];
+      s = (d[q] - d[r] + q * q - r * r) / (q - r) / 2;
+    } while (s <= z[k] && --k > -1);
+    k++;
+    v[k] = q;
+    z[k] = s;
+    z[k + 1] = Infinity;
+  }
+  for (let q = 0, k = 0; q < n; q++) {
+    while (z[k + 1] < q) k++;
+    f[from + q * step] = d[v[k]] + (q - v[k]) ** 2;
+  }
+}
+
+interface Look {
+  face: number[]; outline: number[];
+  /** units the letters are grown by, and how far the outline goes out and in from there */
+  wide: number; out: number;
+  under: { x: number; y: number; wide: number; color: number[] } | null;
+}
+/** The letters on the canvas (their alpha) coloured by how far each pixel is from their edge, as TMP_SDF.shader does with its atlas */
+function dress(c: CanvasRenderingContext2D, w: number, h: number, scale: number, { face, outline, wide, out, under }: Look): void {
+  const img = c.getImageData(0, 0, w, h);
+  const { data } = img;
+  const far = 1e10;
+  const [outer, inner] = [new Float64Array(w * h), new Float64Array(w * h)];
+  for (let i = 0; i < w * h; i++) {
+    const a = data[i * 4 + 3] / 255;
+    const e = 0.5 - a; // an edge pixel: how far its middle is from the edge
+    outer[i] = a === 0 ? far : a === 1 ? 0 : Math.max(0, e) ** 2;
+    inner[i] = a === 0 ? 0 : a === 1 ? far : Math.max(0, -e) ** 2;
+  }
+  const n = Math.max(w, h);
+  const [d, v, z] = [new Float64Array(n), new Int32Array(n), new Float64Array(n + 1)];
+  for (const f of [outer, inner]) {
+    for (let x = 0; x < w; x++) spread(f, x, w, h, d, v, z);
+    for (let y = 0; y < h; y++) spread(f, y * w, 1, w, d, v, z);
+  }
+  /** how much of a pixel is inside the letters grown by `by` units */
+  const cover = (i: number, by: number) => Math.min(1, Math.max(0, 0.5 - (Math.sqrt(outer[i]) - Math.sqrt(inner[i])) + by * scale));
+  const [ux, uy] = under ? [Math.round(under.x * scale), Math.round(under.y * scale)] : [0, 0];
+  for (let y = 0; y < h; y++)
+    for (let x = 0; x < w; x++) {
+      const i = y * w + x;
+      const f = out ? cover(i, wide - out) : 1;
+      const o = cover(i, wide + out);
+      let a = (outline[3] + (face[3] - outline[3]) * f) * o;
+      const rgb = [0, 1, 2].map((k) => (outline[k] * outline[3] * (1 - f) + face[k] * face[3] * f) * o);
+      if (under && a < 1 && x >= ux && y >= uy && x - ux < w && y - uy < h) {
+        const s = cover((y - uy) * w + x - ux, under.wide) * under.color[3] * (1 - a);
+        for (let k = 0; k < 3; k++) rgb[k] += under.color[k] * s;
+        a += s;
+      }
+      for (let k = 0; k < 3; k++) data[i * 4 + k] = a ? (rgb[k] / a) * 255 : 0;
+      data[i * 4 + 3] = a * 255;
+    }
+  c.putImageData(img, 0, 0);
+}
+
 /** Words drawn into a picture of their own, sharp at `scale` screen pixels a unit. */
 export function drawWords(t: TextDef, text: string, w: number, h: number, pivot: [number, number], scale: number): Words | null {
   const s = strip(text);
@@ -174,34 +242,14 @@ export function drawWords(t: TextDef, text: string, w: number, h: number, pivot:
   c.letterSpacing = `${((t.face[7] + t.cs) * size) / 100}px`;
   c.textBaseline = "alphabetic";
   const face = t.matc?._FaceColor ?? [1, 1, 1, 1];
-  const ink = (v: number[]) => `rgb(${v.slice(0, 3).map((k) => k * 255).join(" ")} / ${v[3]})`;
-  c.lineJoin = "round";
-  /** the row's letters grown by `by` units all round */
-  const grown = (row: string, x: number, y: number, by: number, color: number[]) => {
-    c.fillStyle = c.strokeStyle = ink(color);
-    if (by > 0) {
-      c.lineWidth = by * 2;
-      c.strokeText(row, x, y);
-    }
-    c.fillText(row, x, y);
-  };
+  const plain = !out && !wide && !under;
+  c.fillStyle = plain ? `rgb(${face.slice(0, 3).map((k) => k * 255).join(" ")} / ${face[3]})` : "#000";
   set.rows.forEach((row, i) => {
     const rw = c.measureText(row).width;
     const x = pad + (t.ha === 2 || t.ha === 32 ? (set.width - rw) / 2 : t.ha === 4 ? set.width - rw : 0);
-    const y = pad + ascent * unit * size + i * step;
-    if (under) grown(row, x + under.x, y + under.y, under.wide, t.matc!._UnderlayColor);
-    if (out > 0) {
-      const o = t.matc?._OutlineColor ?? [0, 0, 0, 1];
-      grown(row, x, y, wide + out, o);
-      grown(row, x, y, wide - out, face);
-      if (wide < out) {
-        // the outline comes further in than the letter was grown: its inner half over the face
-        c.strokeStyle = ink(o);
-        c.lineWidth = (out - wide) * 2;
-        c.strokeText(row, x, y);
-      }
-    } else grown(row, x, y, wide, face);
+    c.fillText(row, x, pad + ascent * unit * size + i * step);
   });
+  if (!plain) dress(c, canvas.width, canvas.height, scale, { face, wide, out, outline: t.matc?._OutlineColor ?? [0, 0, 0, 1], under: under && { ...under, color: t.matc!._UnderlayColor } });
   const map = new THREE.Texture(canvas);
   map.colorSpace = THREE.NoColorSpace;
   map.generateMipmaps = false;

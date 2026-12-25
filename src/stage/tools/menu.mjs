@@ -12,7 +12,7 @@ mkdirSync(out, { recursive: true });
 await holdHeavyLock();
 const server = await createServer({ server: { port: 5293, host: "127.0.0.1", strictPort: false, hmr: false, watch: null }, logLevel: "error" });
 await server.listen();
-const browser = await chromium.launch({ channel: "chrome", args: ["--use-angle=metal", "--enable-gpu", "--mute-audio"] });
+const browser = await chromium.launch({ channel: "chrome", proxy: process.env.HTTPS_PROXY ? { server: process.env.HTTPS_PROXY, bypass: "localhost,127.0.0.1" } : undefined, args: ["--use-angle=metal", "--enable-gpu", "--mute-audio"] });
 try {
   const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: 2 });
   page.on("console", (m) => m.type() === "error" && console.log("console:", m.text().slice(0, 600)));
