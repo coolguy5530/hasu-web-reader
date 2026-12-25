@@ -478,9 +478,8 @@ Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk")
   story's chapters, events and campaigns, and the home menu's launcher picture for the selected day are put off.
   Which of them and how is the user's call.
 - **The 2023 club-room props left out** (#175) (2026-12-17; narrowed 2026-12-23 when #171 mapped 10, 16, 21, 114, 115,
-  118 and 120 onto final prefabs, 114 at a position fitted to the broadcast): 112/113, wm-20231116's red floor balloons and bunting for
-  Tsuzuri's birthday (077 has their textures but adds the later HAPPY BIRTHDAY letters and keeps the balloons at the
-  back), 129 (wm-20240302, -0330; not identified) and 27. The game's own data for those ids would settle them. Ruled
+  118 and 120 onto final prefabs, 114 at a position fitted to the broadcast, and 2026-12-25 when 112/113 became parts of
+  077): 129 (wm-20240302, -0330; not identified) and 27. The game's own data for those ids would settle them. Ruled
   out: the final liveprops (1–106), the iOS dump and R2606002 iOS catalog (`3d_prop_` up to 106), the MEGA folder's
   other files, the 5.1.0 code (no remap). Leads: the Android catalog and bundle dump (`data-inspect/android-dl/`, never
   indexed), the 4.12.0/5.0.1 apps in MEGA `Apps/`, a 2023–early 2024 catalog or masterdata from the community (never

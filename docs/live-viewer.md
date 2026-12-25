@@ -598,12 +598,16 @@ streams too (below).
     cameraman camera on air at 678 s (one pose for the whole stream) against the frame's orange and purple pixels in its
     bottom 180 rows, IoU 0.59 against 0 at the prefab's pose (`OLD_CLUB_ROOM_POSES`). With the user's go-ahead (2026-12-23, #171;
     docs/data-not-from-the-dump.md) `mrs_export.py` writes those final ids (`OLD_CLUB_ROOM_PROPS`; the old id is kept
-    as `was`) for a recording that spawns any id above 106, and the venue check then passes them. Still out: 112/113,
-    wm-20231116's red balloons on the floor in front and the red bunting for Tsuzuri's birthday (077,
-    `Sc_pp136_Tsu_birthday`, has both textures, `Sc_pp094_Tsu_bloom` for the balloons, but adds the later HAPPY BIRTHDAY
-    letter balloons and keeps the balloons at the back wall, while 112's Move puts them 3 m forward), 129 (in the two
-    2024-03 streams; not identified) and 27. wm-20231102's board picture isn't rebuilt: that stream never cuts to a
-    fixed camera (VirtualCamera only).
+    as `was`) for a recording that spawns any id above 106, and the venue check then passes them. 112/113 are
+    wm-20231116's red floor balloons and red bunting for Tsuzuri's birthday, parts of 077 (`Sc_pp136_Tsu_birthday`), which
+    also has the later HAPPY BIRTHDAY letter balloons: at the user's OK (2026-12-25, #175) the rows get `parts`
+    (`OLD_CLUB_ROOM_PARTS`) and the viewer draws only those subtrees, 112 `Him_balloon` (the balloons and hearts, texture
+    `Sc_pp094_Tsu_bloom`) and 113 `Him_flag` (the bunting). 113 has no Move and 077's bunting matches the broadcast where
+    it stands. 112's Move (0.536, 0.018, 3.018) placed as 077's root put the balloons 1 m behind the broadcast's; as the
+    part's own origin (its height in 077 is 0.02 m, the Move's 0.018: the old prefab was probably the balloons alone,
+    pp094) they peek in along the frame's bottom edge as on air (630 s; gone at 1748 s, as the recording hides 112 from
+    1347 s). Still out: 129 (in the two 2024-03 streams; not identified) and 27. wm-20231102's board picture isn't
+    rebuilt: that stream never cuts to a fixed camera (VirtualCamera only).
 - **Room dressing the recordings don't spawn** (2026-12-24, #444; `src/live/venueDressing.ts`, rows in
   docs/data-not-from-the-dump.md). Three rooms showed more in their broadcasts than the final data draws. Kozue's room
   (3d_stage_11) has `Shelf_Objects` (flowers, a cookie package, a ribbon above the curtain) inactive, the only inactive
