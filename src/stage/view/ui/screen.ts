@@ -10,6 +10,7 @@ import { Batch, MASK, MIX, type Clip, type Point } from "./batch";
 import type { Field, LayoutDef, Material, NodeDef, RGBA, ScreenJson, ScriptDef, TextDef, UiSystem } from "./data";
 import { filled, simple, sliced, tiled, type Picture } from "./pictures";
 import { drawWords, layoutDigits, spriteChars, WEB_FONTS, type Glyph, type Words } from "./text";
+import { en } from "../../english";
 
 /** SortingLayers, back to front (TagManager) */
 const LAYERS = new Map([[0, 0], [113535743, 1], [67446675, 2], [224605143, 3], [505732573, 4]]);
@@ -69,7 +70,8 @@ export class TextState {
   /** DOTweenTMPAnimator: how each digit is moved, scaled about its middle and faded */
   each: ((i: number) => { dy: number; scale: number; alpha: number }) | null = null;
   constructor(readonly def: TextDef, public digits: string | null) {
-    this.text = def.s;
+    // the scene's own words in English (english.ts); digits and the game's placeholders stay
+    this.text = digits ? def.s : en(def.s);
     this.color = [...def.c];
     this.on = !def.off;
   }

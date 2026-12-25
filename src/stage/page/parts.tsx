@@ -7,6 +7,7 @@ import { frameName } from "../view/ui/cards";
 import type { ScreenJson, TextDef } from "../view/ui/data";
 import { number } from "../view/ui/digits";
 import { layoutDigits, spriteChars } from "../view/ui/text";
+import { lookup } from "../english";
 
 const CARDS = "/assets/live/idol-stage/cards";
 export const jacketUrl = (s: Song) => assetUrl(`${CARDS}/jacket/${s.jacket ?? s.id}.webp`);
@@ -23,7 +24,14 @@ export const rarityName = (c: LibraryCard) => RARITY[c.rarity] ?? "";
 export const STYLES: Record<number, string> = { 1: "Performer", 2: "Mood Maker", 3: "Cheerleader", 4: "Trickstar" };
 export const MOODS: Record<number, string> = { 1: "Happy", 2: "Neutral", 3: "Mellow" };
 
+/** The game's Japanese in English (english.ts), or the Japanese in its font where there's none */
+export function Words({ ja, className = "" }: { ja: string; className?: string }) {
+  const english = lookup(ja);
+  return <span className={`${english !== undefined ? "" : "font-jp "}${className}`} lang={english !== undefined ? undefined : "ja"}>{english ?? plain(ja)}</span>;
+}
+
 /** what each section does, in the order they're played: the stage's first is the fever's, and the others follow around it */
+
 export function SectionList({ texts, fever }: { texts: string[]; fever: number }) {
   const [first, ...others] = texts;
   let n = 0;
@@ -34,7 +42,7 @@ export function SectionList({ texts, fever }: { texts: string[]; fever: number }
         return (
           <li key={i} className="flex gap-3 border-b border-line py-2 text-sm">
             <span className={`w-12 shrink-0 ${at ? "text-action" : "text-muted"}`}>{at ? "Fever" : ++n}</span>
-            <span className="font-jp" lang="ja">{plain(at ? first : others.shift()!)}</span>
+            <Words ja={at ? first : others.shift()!} />
           </li>
         );
       })}

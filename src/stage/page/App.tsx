@@ -11,7 +11,8 @@ import { DeckPanel } from "./DeckPanel";
 import { LiveView } from "./LiveView";
 import { type Lent, type NamedDeck, chooseDeck, chooseSupport, chosenDeck, decksFor, saveDecks, savedDecks, supportCard } from "./decks";
 import { MODES, type Mode, loadChart, loadLibrary, loadStages } from "./load";
-import { SectionList, Sheet, chip, jacketUrl, plain } from "./parts";
+import { SectionList, Sheet, Words, chip, jacketUrl } from "./parts";
+import { matches } from "../english";
 
 /** what's open, kept in the address so a link or a reload comes back to it */
 interface Place { mode: Mode; group: number; stage: number; song: number }
@@ -73,7 +74,7 @@ export function App() {
           {stage ? (
             <button type="button" onClick={leaveStage} aria-label="Back to the stages" className={`flex h-11 w-11 items-center justify-center rounded-md text-muted hover:text-fg ${FOCUS}`}><ChevronLeft size={20} aria-hidden /></button>
           ) : <HomeLink size={18} className={`h-11 w-11 rounded-md text-muted hover:text-fg ${FOCUS}`} />}
-          <h1 className="min-w-0 truncate text-base font-medium">{stage && group ? <span className="font-jp" lang="ja">{stage.name}</span> : "School Idol Stage"}</h1>
+          <h1 className="min-w-0 truncate text-base font-medium">{stage && group ? <Words ja={stage.name} /> : "School Idol Stage"}</h1>
         </div>
       </header>
       <main className="mx-auto max-w-5xl px-4 pb-24 pt-4">
@@ -107,7 +108,7 @@ function Stages({ lib, mode, groups, group, onMode, onGroup, onStage }: {
   const [q, setQ] = useState("");
   const songs = useMemo(() => new Map(lib.songs.map((s) => [s.id, s])), [lib]);
   const words = q.trim().toLowerCase();
-  const list = groups.filter((g) => !words || g.name.toLowerCase().includes(words) || (!!g.chara && (CAST_NAMES_EN[g.chara] ?? "").toLowerCase().includes(words)));
+  const list = groups.filter((g) => !words || matches(g.name, words) || (!!g.chara && (CAST_NAMES_EN[g.chara] ?? "").toLowerCase().includes(words)));
   const sections: [string, StageGroup[]][] = mode === "standard"
     ? [105, 104, 103].map((t) => [`${terms[t]} term`, list.filter((g) => g.term === t)]) : [["", list]];
   return (
@@ -135,7 +136,7 @@ function Stages({ lib, mode, groups, group, onMode, onGroup, onStage }: {
                       <button type="button" onClick={() => onGroup(g.id)} aria-current={group?.id === g.id || undefined} className={`${line} ${group?.id === g.id ? "text-action" : ""}`}>
                         {song && <img src={jacketUrl(song)} alt="" width={44} height={44} loading="lazy" className="h-11 w-11 shrink-0 rounded object-cover" />}
                         <span className="min-w-0 flex-1">
-                          <span className="block truncate font-jp text-sm" lang="ja">{g.name}</span>
+                          <Words ja={g.name} className="block truncate text-sm" />
                           <span className="block text-xs text-muted">{song ? `${CAST_NAMES_EN[song.center] ?? ""} center, ${terms[song.term] ?? "special"} deck` : `${g.stages.length} stages`}</span>
                         </span>
                       </button>
@@ -151,7 +152,7 @@ function Stages({ lib, mode, groups, group, onMode, onGroup, onStage }: {
           {group ? (
             <>
               <button type="button" onClick={() => onGroup(0)} className={`-ml-2 mb-1 flex h-11 items-center gap-1 rounded-md px-2 text-sm text-muted hover:text-fg md:hidden ${FOCUS}`}><ChevronLeft size={16} aria-hidden /> All {MODES.find((m) => m.id === mode)!.label.toLowerCase()} stages</button>
-              <h2 className="pb-1 font-jp text-base font-medium" lang="ja">{group.name}</h2>
+              <h2 className="pb-1 text-base font-medium"><Words ja={group.name} /></h2>
               <ul>
                 {group.stages.map((s, i) => {
                   const song = s.songs[0] === 2 ? songs.get(s.songs[1]) : undefined;
@@ -161,8 +162,9 @@ function Stages({ lib, mode, groups, group, onMode, onGroup, onStage }: {
                       <button type="button" onClick={() => onStage(group.id, s.id)} className={line}>
                         {song && mode !== "learning" && <img src={jacketUrl(song)} alt="" width={44} height={44} loading="lazy" className="h-11 w-11 shrink-0 rounded object-cover" />}
                         <span className="min-w-0 flex-1">
-                          <span className="block truncate font-jp text-sm" lang="ja">{mode === "learning" ? `Lv. ${i + 1}` : s.name}</span>
-                          <span className="block truncate font-jp text-xs text-muted">{mode === "learning" ? lib.sections.lives[s.live].place : song ? song.title : s.songs[0] === 3 ? `Any song with ${CAST_NAMES_EN[s.songs[1]]} in the center` : "Any song"}</span>
+                          {mode === "learning" ? <span className="block truncate text-sm">Lv. {i + 1}</span> : <Words ja={s.name} className="block truncate text-sm" />}
+                          {mode === "learning" || song ? <Words ja={mode === "learning" ? lib.sections.lives[s.live].place : song!.title} className="block truncate text-xs text-muted" />
+                            : <span className="block truncate text-xs text-muted">{s.songs[0] === 3 ? `Any song with ${CAST_NAMES_EN[s.songs[1]]} in the center` : "Any song"}</span>}
                         </span>
                         <Reached scores={s.scores} love={best} />
                       </button>
@@ -245,17 +247,17 @@ function Setup({ lib, lent, group, stage, song: asked, onSong, onPlay }: {
         <div className="flex items-center gap-4">
           <img src={jacketUrl(song)} alt="" width={96} height={96} className="h-24 w-24 shrink-0 rounded-md object-cover" />
           <div className="min-w-0">
-            <p className="font-jp text-base font-medium" lang="ja">{song.title}</p>
+            <p className="text-base font-medium"><Words ja={song.title} /></p>
             <p className="text-xs text-muted">{CAST_NAMES_EN[song.center]} center, {Math.floor(song.playTime / 60000)}:{String(Math.floor(song.playTime / 1000) % 60).padStart(2, "0")}</p>
             {allowed.length > 1 && <button type="button" onClick={() => setPicking(true)} className={`mt-2 h-10 rounded-md bg-surface px-3 text-xs ${FOCUS}`}>Change song</button>}
           </div>
         </div>
         <dl className="mt-4">
-          <Fact label="Stage"><span className="font-jp" lang="ja">{live.place}</span></Fact>
+          <Fact label="Stage"><Words ja={live.place} /></Fact>
           <Fact label={stage.scores.length > 1 ? "Targets" : "Target"}><span className="tabular-nums">{stage.scores.map((s) => s.toLocaleString("en-US")).join(" / ")}</span></Fact>
           {best > 0n && <Fact label="Your best"><span className="tabular-nums">{best.toLocaleString("en-US")} LOVE</span></Fact>}
-          {live.text && <Fact label="Stage skill"><span className="whitespace-pre-line font-jp" lang="ja">{plain(live.text.replaceAll("\\n", "\n"))}</span></Fact>}
-          {group.skills && group.skills.length > 0 && <Fact label="Grade skills"><span className="font-jp" lang="ja">{group.skills.map((id) => lib.sections.gradeSkills[id]?.name).join("、")}</span></Fact>}
+          {live.text && <Fact label="Stage skill"><Words ja={live.text} className="whitespace-pre-line" /></Fact>}
+          {group.skills && group.skills.length > 0 && <Fact label="Grade skills">{group.skills.map((id, i) => <span key={id}>{i > 0 && ", "}<Words ja={lib.sections.gradeSkills[id]?.name ?? ""} /></span>)}</Fact>}
         </dl>
         <h2 className="mt-4 text-sm font-medium text-muted">Sections</h2>
         <SectionList texts={stage.sections.map((i) => lib.sections.sections[i].text)} fever={song.fever} />
@@ -296,11 +298,11 @@ function SongSheet({ songs, song, onPick, onClose }: { songs: Song[]; song: Song
         <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Song title" aria-label="Search songs"
           className={`h-11 w-full rounded-md border border-line bg-surface px-3 font-jp text-sm placeholder:text-muted ${FOCUS}`} />
         <ul className="mt-2">
-          {songs.filter((s) => !words || s.title.toLowerCase().includes(words)).map((s) => (
+          {songs.filter((s) => !words || matches(s.title, words)).map((s) => (
             <li key={s.id}>
               <button type="button" onClick={() => onPick(s)} aria-current={s.id === song.id || undefined} className={`${line} ${s.id === song.id ? "text-action" : ""}`}>
                 <img src={jacketUrl(s)} alt="" width={44} height={44} loading="lazy" className="h-11 w-11 shrink-0 rounded object-cover" />
-                <span className="min-w-0"><span className="block truncate font-jp text-sm" lang="ja">{s.title}</span><span className="block text-xs text-muted">{CAST_NAMES_EN[s.center]} center, {terms[s.term] ?? "special"} deck</span></span>
+                <span className="min-w-0"><Words ja={s.title} className="block truncate text-sm" /><span className="block text-xs text-muted">{CAST_NAMES_EN[s.center]} center, {terms[s.term] ?? "special"} deck</span></span>
               </button>
             </li>
           ))}

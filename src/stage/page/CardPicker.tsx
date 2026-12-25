@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { ArrowDownWideNarrow, ArrowUpNarrowWide, ChevronUp, Search, SlidersHorizontal } from "lucide-react";
-import { assetUrl, dataUrl } from "../../remoteAssets";
+import { assetUrl } from "../../remoteAssets";
 import { FOCUS } from "../../components/readerFocus";
 import { CAST_NAMES_EN } from "../../live/memberColors";
 import { moodIcon, styleIcon } from "../../gacha/cardDetail";
@@ -8,7 +8,8 @@ import { RARITY_TEXT } from "../../gacha/cards";
 import { useMedia } from "../../useMedia";
 import { FRIEND } from "../engine/data";
 import { type Deck, type Library, type LibraryCard, canPlace, isFree, sideSlots } from "../library";
-import { CardFace, MOODS, RARITY, STYLES, Sheet, chip, plain, rarityName, skillIconUrl } from "./parts";
+import { CardFace, MOODS, RARITY, STYLES, Sheet, Words, chip, rarityName, skillIconUrl } from "./parts";
+import { en, matches } from "../english";
 
 /** the game's sorts (GameDefine.CardSortType, less level and skill rank: every card here is at one level), and AP */
 type Sort = "new" | "rarity" | "appeal" | "smile" | "pure" | "cool" | "mental" | "bp" | "cost";
@@ -78,7 +79,7 @@ export function CardPicker({ lib, deck, chara, place: first, onPick, onClose }: 
     const cost = (c: LibraryCard) => (c.skill ? lib.cards.skills[c.skill].cost : 0);
     const sorted = fits
       .filter((c) => (!rarities.length || rarities.includes(c.rarity)) && (!styles.length || styles.includes(c.style)) && (!moods.length || moods.includes(c.mood)))
-      .filter((c) => !words || c.name.toLowerCase().includes(words) || (!!c.skill && lib.cards.skills[c.skill].text.toLowerCase().includes(words)))
+      .filter((c) => !words || matches(c.name, words) || (!!c.skill && matches(lib.cards.skills[c.skill].text, words)))
       // the best first, ties in the cards' order (the game's ThenBy OrderId); the arrow turns the whole list round (its Reverse)
       .sort((a, b) => sortValue(sort, b, cost(b)) - sortValue(sort, a, cost(a)) || a.id - b.id);
     return flip ? sorted.reverse() : sorted;
@@ -122,7 +123,7 @@ export function CardPicker({ lib, deck, chara, place: first, onPick, onClose }: 
               {!reading && <span className="w-9 shrink-0"><CardFace card={card} lib={lib} /></span>}
               <span className="min-w-0 flex-1">
                 <span className="block text-xs text-muted">{reading ? "Less" : `${rarityName(card)} · ${costOf(card)} AP · ${STYLES[card.style]}`}</span>
-                {!reading && <span className="block truncate font-jp text-sm">{card.name}</span>}
+                {!reading && <Words ja={card.name} className="block truncate text-sm" />}
               </span>
               <ChevronUp size={18} aria-hidden className={`shrink-0 text-muted transition-transform ${reading ? "rotate-180" : ""}`} />
             </button>
@@ -145,7 +146,7 @@ export function CardPicker({ lib, deck, chara, place: first, onPick, onClose }: 
                       <span className="w-7 shrink-0">{c ? <CardFace card={c} lib={lib} /> : <span className="block aspect-[168/228] rounded-sm border border-dashed border-line" />}</span>
                       <span className="min-w-0">
                         <span className="block">{PLACE_NAMES[p]}</span>
-                        <span className="block truncate font-jp text-[11px] text-muted">{c?.name ?? "Empty"}</span>
+                        {c ? <Words ja={c.name} className="block truncate text-[11px] text-muted" /> : <span className="block truncate text-[11px] text-muted">Empty</span>}
                       </span>
                     </button>
                   );
@@ -199,7 +200,7 @@ export function CardPicker({ lib, deck, chara, place: first, onPick, onClose }: 
                   return (
                     <li key={c.id}>
                       <button type="button" onClick={() => setChosen(c.id)} aria-pressed={chosen === c.id}
-                        aria-label={`${c.name}, ${rarityName(c)}, ${costOf(c)} AP${where ? `, in the deck: ${where}` : ""}`}
+                        aria-label={`${en(c.name)}, ${rarityName(c)}, ${costOf(c)} AP${where ? `, in the deck: ${where}` : ""}`}
                         className={`block w-full rounded-md ${FOCUS} ${chosen === c.id ? "outline outline-2 outline-offset-2 outline-action" : ""}`}>
                         <CardFace card={c} lib={lib} cost={costOf(c)} dim={!!where && where !== "Here"} label={where} />
                         {shown && <SortValue sort={shown} card={c} cost={costOf(c)} />}
@@ -265,34 +266,6 @@ function Chips({ label, all, on, set, text, icon }: { label: string; all: number
   );
 }
 
-/** the English the card pages have for its skills (public/data/cards/<series>.json), with the level's own numbers put in */
-function useEnglish(card: LibraryCard, lib: Library): Record<string, string> {
-  const [en, setEn] = useState<Record<string, string>>({});
-  useEffect(() => {
-    let gone = false;
-    setEn({});
-    fetch(dataUrl(`cards/${card.series}.json`))
-      .then((r) => (r.ok ? (r.json() as Promise<{ en?: { skills?: Record<string, { n: string; t: string }> } }>) : null))
-      .then((d) => {
-        if (gone || !d?.en?.skills) return;
-        const out: Record<string, string> = {};
-        for (const key of [card.sa, card.skill, card.ability]) {
-          const e = key && d.en.skills[key.split(":")[0]];
-          if (!key || !e) continue;
-          const values = [...lib.cards.skills[key].text.matchAll(/\$([^$]*)\$/g)].map((m) => m[1].replace(/[^\d.+-]/g, "").replace(/^\+/, ""));
-          if (values.length < (e.t.match(/\{\d+\}/g)?.length ?? 0)) continue;
-          out[key] = e.t.replace(/\{(\d+)\}/g, (_, i: string) => values[Number(i)] ?? "");
-        }
-        setEn(out);
-      })
-      .catch(() => {});
-    return () => {
-      gone = true;
-    };
-  }, [card, lib]);
-  return en;
-}
-
 /** the highest of each stat among the cards, for the bars */
 function useTops(lib: Library): Record<(typeof STATS)[number]["key"], number> {
   return useMemo(() => {
@@ -304,7 +277,6 @@ function useTops(lib: Library): Record<(typeof STATS)[number]["key"], number> {
 
 /** a card as the game's popup shows the chosen one (PopupCardSelectParameterView): what it is, its stats, its skills */
 export function CardDetail({ lib, card, cost }: { lib: Library; card: LibraryCard; /** the skill's AP now, in a live */ cost?: number }) {
-  const en = useEnglish(card, lib);
   const tops = useTops(lib);
   const rows = [["Special appeal", card.sa], ["Skill", card.skill], ["Ability", card.ability]] as const;
   const r = rarityName(card);
@@ -317,7 +289,7 @@ export function CardDetail({ lib, card, cost }: { lib: Library; card: LibraryCar
             <span className={`font-medium ${RARITY_TEXT[r] ?? "text-fg"}`}>{r}</span>
             {CAST_NAMES_EN[card.chara] && <span className="text-muted"> · {CAST_NAMES_EN[card.chara]}</span>}
           </p>
-          <p className="font-jp text-sm font-medium leading-snug">{card.name}</p>
+          <p className="text-sm font-medium leading-snug"><Words ja={card.name} /></p>
           <div className="mt-1.5 flex flex-wrap gap-1.5">
             <Tag icon={assetUrl(styleIcon(card.style))}>{STYLES[card.style]}</Tag>
             <Tag icon={assetUrl(moodIcon(card.mood))}>{MOODS[card.mood]}</Tag>
@@ -352,7 +324,7 @@ export function CardDetail({ lib, card, cost }: { lib: Library; card: LibraryCar
                   <span className="rounded bg-black/40 px-1.5 text-[11px] tabular-nums text-fg">{label === "Skill" && cost !== undefined ? cost : lib.cards.skills[key].cost} AP</span>
                 )}
               </p>
-              <p className="mt-0.5 leading-relaxed">{en[key] ? en[key] : <span className="font-jp" lang="ja">{plain(lib.cards.skills[key].text)}</span>}</p>
+              <p className="mt-0.5 leading-relaxed"><Words ja={lib.cards.skills[key].text} /></p>
             </div>
           </li>
         ))}

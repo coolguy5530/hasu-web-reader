@@ -15,6 +15,7 @@ import { moodGraph } from "./graph";
 import { showCard, type Face } from "./hand";
 import type { MenuPage } from "./liveScreen";
 import { Screen, type UiNode } from "./screen";
+import { en } from "../../english";
 
 /** PopupScaleAnimation (0x45128E8, 0x4512AA4), as the prefabs set it: fades in 0.1 s, grows from a fifth in 0.2; out in 0.15 */
 const FADE_IN = 0.1;
@@ -380,7 +381,7 @@ export class Popups {
     let discards = 0;
     heads.forEach(([title, board], i) => {
       if (i === 1) discards = y;
-      row(i ? "_deckHeaderPrefab" : "_deckHeader0Prefab").find("TextTitle").txt!.text = title;
+      row(i ? "_deckHeaderPrefab" : "_deckHeader0Prefab").find("TextTitle").txt!.text = en(title);
       const cards = all.filter((c) => c.board === board);
       for (let k = 0; k < cards.length; k += 4) {
         const n = row("_deckCardsPrefab");
@@ -428,14 +429,14 @@ export class Popups {
       return n;
     };
     if (live.deck.isSplit) {
-      const n = add("_prefabSwitchDeckButtonItem", "Button", "デッキを切り替える。", live.hand.canSwitch ? () => this.onSwitchDeck() : null);
+      const n = add("_prefabSwitchDeckButtonItem", "Button", en("デッキを切り替える。"), live.hand.canSwitch ? () => this.onSwitchDeck() : null);
       const face = this.deckFace();
       if (face) n.find("Button").img!.sprite = face;
     }
     const card = (p: Appeal) => {
       const { data, cost } = p.skill;
       const can = live.canAppeal(p);
-      const n = add("_prefabCardButtonItem", "CardView", data.text.replaceAll("$", ""), can ? () => this.onAppeal(p) : null);
+      const n = add("_prefabCardButtonItem", "CardView", en(data.text).replaceAll("$", ""), can ? () => this.onAppeal(p) : null);
       const f = face(n.find("CardView"));
       showCard(f, p.card, this.pictures, cost, null); // (a special appeal's cards have none)
       const icon = this.pictures.icon(data.icon);

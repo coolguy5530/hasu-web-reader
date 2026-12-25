@@ -10,6 +10,7 @@ import { Voices } from "./view/voices";
 import { StageSound } from "./view/sound";
 import { StageView, type StageCast } from "./view/stage";
 import type { MenuPage } from "./view/ui/liveScreen";
+import { en } from "./english";
 
 export type Phase = "loading" | "ready" | "countdown" | "playing" | "paused" | "clear" | "result";
 const FRAME = 1 / 60;
@@ -233,7 +234,7 @@ export class Play {
     const before = bestLove(stage.id);
     const best = love > before ? love : before;
     localStorage.setItem(bestKey(stage.id), String(best));
-    screen.show({ stage: `${stage.name} ${music.title}`, love, best, isBest: love > before, scores: stage.scores, cleared: love >= BigInt(stage.scores[0]) });
+    screen.show({ stage: `${en(stage.name)} ${en(music.title)}`, love, best, isBest: love > before, scores: stage.scores, cleared: love >= BigInt(stage.scores[0]) });
     this.go("result");
     this.sound?.effect("se_quest_result_0001");
   }

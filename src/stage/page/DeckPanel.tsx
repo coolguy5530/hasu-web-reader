@@ -7,7 +7,8 @@ import { type DeckSlot, type Library, CLOSED, isFree, sideSlots } from "../libra
 import { CardPicker } from "./CardPicker";
 import { FRIEND } from "../engine/data";
 import { type NamedDeck, fill } from "./decks";
-import { CardFace, rarityName } from "./parts";
+import { CardFace, Words, rarityName } from "./parts";
+import { en } from "../english";
 
 const button = `flex h-10 items-center gap-1.5 rounded-md bg-surface px-3 text-xs text-muted hover:text-fg ${FOCUS}`;
 
@@ -86,7 +87,7 @@ export function DeckPanel({ lib, term, decks, deck, support, onChoose, onSave, o
             <label className="min-w-0 flex-1">
               <span className="sr-only">Deck</span>
               <select value={deck.id} onChange={(e) => onChoose(e.target.value)} className={`h-11 w-full rounded-md border border-line bg-surface px-3 font-jp text-sm ${FOCUS}`}>
-                {decks.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+                {decks.map((d) => <option key={d.id} value={d.id}>{en(d.name)}</option>)}
               </select>
             </label>
             {!deck.lent && (
@@ -112,7 +113,7 @@ export function DeckPanel({ lib, term, decks, deck, support, onChoose, onSave, o
             const c = byId.get(id);
             return (
               <button key={place} type="button" onClick={() => setOpen({ chara, place })} className={`block ${className} rounded-md ${FOCUS}`}
-                aria-label={`${name}, ${place === 1 ? "main card" : "side card"}: ${c ? `${c.name}, ${rarityName(c)}${cost(id) !== undefined ? `, ${cost(id)} AP` : ""}` : "empty"}`}>
+                aria-label={`${name}, ${place === 1 ? "main card" : "side card"}: ${c ? `${en(c.name)}, ${rarityName(c)}${cost(id) !== undefined ? `, ${cost(id)} AP` : ""}` : "empty"}`}>
                 {c ? <CardFace card={c} lib={lib} cost={cost(id)} />
                   : <span className="flex aspect-[168/228] items-center justify-center rounded-md border border-dashed border-line text-muted"><Plus size={16} aria-hidden /></span>}
               </button>
@@ -140,17 +141,17 @@ export function DeckPanel({ lib, term, decks, deck, support, onChoose, onSave, o
         <select value={deck.ace} onChange={(e) => onSave(mine(places.map(slot), Number(e.target.value)))} className={`h-10 min-w-0 flex-1 rounded-md border border-line bg-surface px-2 font-jp text-xs text-fg ${FOCUS}`}>
           <option value={0}>Any</option>
           {places.flatMap((c) => slot(c).slice(1)).map((id) => byId.get(id)).filter((c) => c !== undefined)
-            .map((c) => <option key={c.id} value={c.id}>{c.name} ({CAST_NAMES_EN[c.chara]})</option>)}
+            .map((c) => <option key={c.id} value={c.id}>{en(c.name)} ({CAST_NAMES_EN[c.chara]})</option>)}
         </select>
       </label>
       <div className="mt-4 flex items-center gap-3 border-t border-line pt-4">
-        <button type="button" onClick={() => setLending(true)} aria-label={`Support card: ${lent?.name ?? "none"}`} className={`block w-[68px] shrink-0 rounded-md ${FOCUS}`}>
+        <button type="button" onClick={() => setLending(true)} aria-label={`Support card: ${lent ? en(lent.name) : "none"}`} className={`block w-[68px] shrink-0 rounded-md ${FOCUS}`}>
           {lent ? <CardFace card={lent} lib={lib} cost={cost(support)} />
             : <span className="flex aspect-[168/228] items-center justify-center rounded-md border border-dashed border-line text-muted"><Plus size={16} aria-hidden /></span>}
         </button>
         <div className="min-w-0 text-xs text-muted">
           <p className="text-sm font-medium text-fg">Support card</p>
-          <p className="truncate font-jp">{lent ? `${lent.name} (${CAST_NAMES_EN[lent.chara]})` : "One more card for the deck, from any member"}</p>
+          <p className="truncate">{lent ? <><Words ja={lent.name} /> ({CAST_NAMES_EN[lent.chara]})</> : "One more card for the deck, from any member"}</p>
         </div>
       </div>
       {lending && (
