@@ -16,6 +16,6 @@ export const Place: React.FC = () => (
   <>
     <Clip src={X.src} from={X.moveOn + 0.3} at={0} until={12} rate={(X.turned + 2.5 - (X.moveOn + 0.3)) / 6} />
     <CornerLabel index="03" label={T.label} until={12} />
-    <Telop text={T.move} at={0.3} until={11.7} variant="pop" x={90} y={930} align="left" size={80} />
+    <Telop text={T.move} at={0.3} until={11.7} variant="pop" x={90} y={190} align="left" size={80} />
   </>
 );
