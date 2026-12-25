@@ -2114,7 +2114,7 @@ export default function App() {
           <div
             className={
               twoColPageLayout
-                ? "xl:col-span-7 xl:sticky xl:top-16 flex flex-col gap-3"
+                ? "xl:col-span-7 xl:sticky xl:top-[121px] flex flex-col gap-3"
                 : "flex flex-col gap-3"
             }
           >
