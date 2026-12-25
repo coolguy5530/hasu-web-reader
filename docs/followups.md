@@ -14,9 +14,10 @@ Other sessions have these. Check before starting something that overlaps.
   in, with the cut-ins, special appeals, voices and the page (2026-12-24). Left: what `docs/school-idol-stage.md` lists under "What stands in".
 - **Logging for School Idol Stage** (#543) (asked for 2026-12-25, not started): lives played, finished and failed, script and WebGL errors, load
   times and slow frames on phones, through the site's own events and the admin page (`docs/monitoring.md`).
-- **Translate the card game systematically** (#528) (asked for 2026-12-24, not started): skills, sections, stage skills and the live screen's
-  words, with the same English for the same effect, term and clause on every card ("draw X cards", "reduce AP cost by X"). Look at
-  https://github.com/Yumegipsu/lltcgweb first.
+- **Translate the card game systematically** (#528) (asked for 2026-12-24, in progress 2026-12-25): built on `agents/idol-stage-i18n`,
+  not on the beta yet; `docs/school-idol-stage.md`, "English".
+- **Card pages in the card game's English?** (#547) (put off 2026-12-25): whether the card pages switch from kachagain's and linkura's
+  wording to the card game's own, so a card reads the same on both (the user's call).
 - **Subtitles for the voices in a School Idol Stage live** (#545) (asked for 2026-12-25, not started): the card's line with its cut-in, and the
   singers' cheers and section words (`src/stage/view/voices.ts`). Card lines can reuse the card pages' timed transcripts (#498, `voiceSubs`);
   the singers' lines have none yet. English stays beta-only, as on the card pages.
