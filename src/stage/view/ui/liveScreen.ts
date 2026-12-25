@@ -34,6 +34,7 @@ export class LiveScreen {
   /** the pause button */
   onPause: () => void = () => {};
   onSkip: () => void = () => {};
+  onAppeals: () => void = () => {};
   /** on with the song it's holding */
   onGoOn: () => void = () => {};
   onSwitch: (what: "skills" | "collect" | "wait", on: boolean) => void = () => {};
@@ -377,11 +378,15 @@ export class LiveScreen {
       s.to("_imageCardCharacter").img!.sprite = this.pictures.art(card);
       s.to("_imageSkillIcon").img!.sprite = this.pictures.icon(live.appeal.skill.data.icon);
     });
-    this.buttons.push({ node: s.node.find("Root"), press: () => this.live.specialAppeal() });
+    this.buttons.push({ node: s.node.find("Root"), press: () => {
+      // with ones a skill added, it opens the list of them all (TPopupQuestLiveExSpecialAppeal)
+      if (this.live.moreAppeals.length) this.onAppeals();
+      else this.live.specialAppeal();
+    } });
     this.ticks.push((dt) => {
       const { live } = this;
       if (!live.appeal) return;
-      if (live.appeal.used) {
+      if (live.appeal.used && !live.moreAppeals.length) {
         s.node.active = false;
         return;
       }

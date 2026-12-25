@@ -4,7 +4,7 @@
   uv run --group data scripts/export_stage_background.py [<id> ...]    # default: every set in build_stage_data.py
 
 QuestLiveBackground.Initialize (0x42E4704) puts the prefab on the live's StageCanvas: a RawImage and a few particle
-systems that play as soon as they're there. Writes public/assets/idol-stage/bg/<id>.json and bg/<id>/<texture>.webp:
+systems that play as soon as they're there. Writes public/assets/live/idol-stage/bg/<id>.json and bg/<id>/<texture>.webp:
   {"image": {"tex", "pos", "size", "uv", "color"} (canvas units from the canvas's center),
    "systems": [src/live/particles.ts's SystemJson, placed in canvas units], "meshes"}
 """
@@ -21,7 +21,7 @@ from export_live_effects import Prefab, material_props, mm, r6, system
 from glb_webp_textures import save_webp
 from unity_assets import BundleIndex
 
-OUT = ROOT / "public" / "assets" / "idol-stage" / "bg"
+OUT = ROOT / "public" / "assets" / "live" / "idol-stage" / "bg"
 # Unity's built-in Mobile/Particles/Additive: texture × the particle's colour (no tint), Blend SrcAlpha One, Cull Off
 ADDITIVE = "Mobile/Particles/Additive"
 

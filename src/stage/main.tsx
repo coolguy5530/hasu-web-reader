@@ -1,4 +1,5 @@
 /** stage.html: School Idol Stage (beta only, docs/school-idol-stage.md): pick a stage, a song and a deck, and play. */
+import "../gacha/versions";
 import ReactDOM from "react-dom/client";
 import "../index.css";
 import { betaEarly } from "../beta/early";

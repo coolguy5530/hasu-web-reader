@@ -401,7 +401,7 @@ export class Screen {
   }
 
   static async load(name: string): Promise<Screen> {
-    const base = "/assets/idol-stage/ui";
+    const base = "/assets/live/idol-stage/ui";
     const r = await fetch(assetUrl(`${base}/${name}.json`));
     if (!r.ok) throw new Error(`no screen ${name}: ${r.status}`);
     const json = (await r.json()) as ScreenJson;
@@ -424,7 +424,7 @@ export class Screen {
 
   /** A cut-in, whose pictures are files of their own that many share. */
   static async cutin(name: string): Promise<Screen> {
-    const base = "/assets/idol-stage/fx";
+    const base = "/assets/live/idol-stage/fx";
     const r = await fetch(assetUrl(`${base}/${name}.json`));
     if (!r.ok) throw new Error(`no cut-in ${name}: ${r.status}`);
     const json = (await r.json()) as ScreenJson;

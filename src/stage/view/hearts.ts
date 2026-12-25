@@ -306,7 +306,7 @@ export class HeartsView {
   }
 
   static async load(): Promise<HeartsView> {
-    const base = "/assets/idol-stage/heart";
+    const base = "/assets/live/idol-stage/heart";
     const r = await fetch(assetUrl(`${base}/heart.json`));
     if (!r.ok) throw new Error(`no hearts: ${r.status}`);
     const data = (await r.json()) as HeartJson;

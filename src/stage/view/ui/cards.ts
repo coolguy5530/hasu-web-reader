@@ -6,7 +6,7 @@ import type { ScreenJson } from "./data";
 import type { Picture } from "./pictures";
 import { Screen } from "./screen";
 
-const base = "/assets/idol-stage/cards";
+const base = "/assets/live/idol-stage/cards";
 
 export class CardPictures {
   private readonly single = new Map<string, Picture>();

@@ -3,7 +3,7 @@
 
   uv run --group data scripts/export_stage_hearts.py
 
-Writes public/assets/idol-stage/heart/heart.json and its textures:
+Writes public/assets/live/idol-stage/heart/heart.json and its textures:
   {"sprites": [{"uv", "size", "offset"} per rank, smallest first (_heartSpriteArray): its rectangle in sprites.webp
                [u, v, du, dv] from the bottom left, its size and its center's offset in world units (100 pixels each)],
    "aura", "shine": the prefab's two particle systems (src/live/particles.ts's SystemJson), placed about the heart}
@@ -24,7 +24,7 @@ from export_live_effects import Prefab, r6, system
 from export_stage_background import additive
 from glb_webp_textures import save_webp
 
-OUT = ROOT / "public" / "assets" / "idol-stage" / "heart"
+OUT = ROOT / "public" / "assets" / "live" / "idol-stage" / "heart"
 CLIENT = DATA / ".inspect-tmp" / "llll-alfa" / "apkdata" / "assets" / "bin" / "Data" / "data.unity3d"
 # sharedassets5.assets: QuestLiveHeartObject's _heartSpriteArray, smallest first, and the prefab's own script. The ids are
 # the scene's (QuestLive.unity, HeartController/QuestLiveHeart and _baseHeartObject).

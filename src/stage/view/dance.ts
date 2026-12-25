@@ -1,6 +1,6 @@
 /**
  * A song's dance: which animation each dancer plays when, where they stand and who is in front, from the song's own
- * timeline (public/assets/idol-stage/dance/<music>.json, scripts/export_stage_spine.py).
+ * timeline (public/assets/live/idol-stage/dance/<music>.json, scripts/export_stage_spine.py).
  *
  * The clip rules are SpineAnimationStateMixerBehaviour.ProcessFrame's (client 5.1.0, RVA 0x82F6ED4).
  */

@@ -4,9 +4,9 @@ import { assetUrl } from "../../remoteAssets";
 import { FOCUS } from "../../components/readerFocus";
 import type { LibraryCard, Song } from "../library";
 
-export const jacketUrl = (s: Song) => assetUrl(`/assets/idol-stage/cards/jacket/${s.jacket ?? s.id}.webp`);
-export const artUrl = (card: number) => assetUrl(`/assets/idol-stage/cards/art/${card}.webp`);
-export const skillIconUrl = (icon: number) => assetUrl(`/assets/idol-stage/cards/icon/${icon}.webp`);
+export const jacketUrl = (s: Song) => assetUrl(`/assets/live/idol-stage/cards/jacket/${s.jacket ?? s.id}.webp`);
+export const artUrl = (card: number) => assetUrl(`/assets/live/idol-stage/cards/art/${card}.webp`);
+export const skillIconUrl = (icon: number) => assetUrl(`/assets/live/idol-stage/cards/icon/${icon}.webp`);
 /** the game marks a skill's own numbers with $…$ and its colours with [..] */
 export const plain = (text: string) => text.replaceAll("$", "").replace(/\[[^\]]*\]/g, "");
 

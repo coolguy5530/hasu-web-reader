@@ -5,6 +5,7 @@
 import type { StageSet } from "./engine/data";
 import { Live } from "./engine/live";
 import { Wait } from "./wait";
+import { Voices } from "./view/voices";
 import { StageSound } from "./view/sound";
 import { StageView, type StageCast } from "./view/stage";
 
@@ -30,11 +31,14 @@ export interface PlayOptions {
   onPhase(p: Phase): void;
   /** back to the page, from the result's own button */
   onLeave(): void;
+  /** the special appeal's button, when skills have added more of them */
+  onAppeals(): void;
 }
 
 export class Play {
   private live!: Live;
   private wait!: Wait;
+  private readonly voices: Voices | null;
   private skipping = false;
   /** song time, seconds */
   private t = 0;
@@ -47,7 +51,9 @@ export class Play {
 
   private constructor(readonly view: StageView, readonly sound: StageSound | null, private readonly o: PlayOptions, private readonly root: HTMLElement) {
     view.onSound = (cue) => sound?.effect(cue);
+    this.voices = sound && new Voices(sound);
     view.screen.onPause = () => this.pause();
+    view.screen.onAppeals = () => o.onAppeals();
     view.screen.onSkip = () => this.skip();
     view.screen.onGoOn = () => this.wait.release();
     view.screen.onSwitch = (what, on) => {
@@ -86,6 +92,7 @@ export class Play {
     try {
       [sound] = await loads;
       signal.throwIfAborted();
+      void sound?.ready([...view.cues, "se_quest_icon_0001", "se_quest_icon_0002", "se_quest_missionok_0001", "se_quest_cardchange_0001"]);
       return new Play(view, sound, o, root);
     } catch (e) {
       view.dispose();
@@ -108,6 +115,7 @@ export class Play {
       this.view.screen.waiting = on;
     });
     this.view.bind(this.live);
+    this.voices?.bind(this.live);
     this.view.screen.waiting = false;
     this.skipping = false;
     this.switch(switches());
@@ -129,10 +137,13 @@ export class Play {
     Object.assign(this.live.auto, { skills: true, collect: true });
     this.skipping = true;
     this.view.quiet(true);
+    this.sound?.pause(true); // (nothing's said either)
     while (this.live.state !== "finished") {
       this.t += SKIP_STEP;
       this.live.tick(this.t);
     }
+    this.sound?.hush();
+    this.sound?.pause(false);
     this.view.quiet(false);
     this.view.seek(this.t);
     this.view.advance(this.t, 0);
@@ -195,6 +206,8 @@ export class Play {
     this.live.tick(this.t);
     this.view.advance(this.t, dt);
     this.wait.update(dt);
+    this.voices?.update(dt);
+    if (this.voices) for (const cue of this.voices.ready()) void this.sound!.line(cue);
   }
   /** play through to a moment, without drawing */
   reach(at: number): void {
@@ -251,6 +264,16 @@ export class Play {
         finger = null;
         this.view.screen.hand.up(...at(e), type === "pointerup" && this.phase === "playing");
       });
+  }
+  /** every special appeal there is now, the center's first */
+  appeals(): { name: string; card: number; cost: number; can: boolean; left: number }[] {
+    return this.live.appeals.filter((a) => !a.used || a.token).map((a) => ({
+      name: a.skill.data.name, card: a.card.def.id, cost: a.skill.cost, can: this.phase === "playing" && this.live.canAppeal(a), left: Math.max(0, a.token?.left ?? 0),
+    }));
+  }
+  appeal(i: number): void {
+    const a = this.live.appeals.filter((x) => !x.used || x.token)[i];
+    if (a && this.phase === "playing") this.live.specialAppeal(a);
   }
   /** for src/stage/tools */
   now() {

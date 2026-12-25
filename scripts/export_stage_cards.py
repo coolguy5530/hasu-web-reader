@@ -3,7 +3,7 @@
 
   uv run --group data scripts/export_stage_cards.py [--art-only]
 
-Writes public/assets/idol-stage/cards/:
+Writes public/assets/live/idol-stage/cards/:
 - cards.json {"sprites", "digits", "pages"} and cards-<n>.webp: every small card frame (image_card_frame_small_*), section icon, mode icon,
   a member's in the combo's row, and the three sets of cost digits, as in export_stage_ui.py;
 - icon/<SkillIcon>.webp: skill icons (icon_skill_*), of the library's skills;
@@ -26,7 +26,7 @@ from export_stage_scene import Sheet, digit_sheet
 from glb_webp_textures import save_webp
 from unity_assets import BundleIndex
 
-OUT = ROOT / "public" / "assets" / "idol-stage" / "cards"
+OUT = ROOT / "public" / "assets" / "live" / "idol-stage" / "cards"
 INDEX = BundleIndex(DATA / ".inspect-tmp" / "ios_index.jsonl")
 
 

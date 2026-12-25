@@ -10,7 +10,7 @@ interface SoundJson {
   /** each sheet's AcbVolume */
   vol: Record<string, number>;
 }
-const base = "/assets/idol-stage/sound";
+const base = "/assets/live/idol-stage/sound";
 /** what the picture so far plays */
 const EFFECTS = ["heartpop", "heartget", "countdown", "start", "livefinish", "result", "tap", "mentaldown"].map((n) => `se_quest_${n}_0001`);
 
@@ -19,6 +19,7 @@ export class StageSound {
   private readonly effects = new Map<string, AudioBuffer>();
   private readonly seOut: GainNode;
   private readonly songOut: GainNode;
+  private readonly voiceOut: GainNode;
   private song: AudioBuffer | null = null;
   private playing: AudioBufferSourceNode | null = null;
   private from = 0;
@@ -26,6 +27,8 @@ export class StageSound {
   private constructor(private readonly json: SoundJson, private readonly soundId: number) {
     this.seOut = new GainNode(this.ctx, { gain: json.vol.se ?? 1 });
     this.songOut = new GainNode(this.ctx, { gain: json.vol[soundId] ?? 1 });
+    this.voiceOut = new GainNode(this.ctx, { gain: json.vol.voice ?? 1 });
+    this.voiceOut.connect(this.ctx.destination);
     this.seOut.connect(this.ctx.destination);
     this.songOut.connect(this.ctx.destination);
   }
@@ -65,6 +68,7 @@ export class StageSound {
     this.playing.start(this.from);
   }
   stop(): void {
+    this.hush();
     this.playing?.stop();
     this.playing?.disconnect();
     this.playing = null;
@@ -85,6 +89,41 @@ export class StageSound {
   get time(): number {
     if (!this.playing) return 0;
     return Math.max(0, this.ctx.currentTime - this.from - (this.ctx.outputLatency || this.ctx.baseLatency || 0));
+  }
+
+  private voice: AudioBufferSourceNode | null = null;
+  private readonly voices = new Map<string, Promise<AudioBuffer | null>>();
+  /** A singer's line (their own bank's), or a card's: `card/<series>/<cue>`, as the card pages have them. */
+  line(cue: string): Promise<AudioBuffer | null> {
+    let v = this.voices.get(cue);
+    if (!v) {
+      const url = cue.startsWith("card/") ? `/assets/gacha/card-voice/${cue.slice(5)}.webm` : `${base}/${cue}.webm`;
+      v = fetch(assetUrl(url)).then(async (r) => (r.ok ? this.ctx.decodeAudioData(await r.arrayBuffer()) : null)).catch(() => null);
+      this.voices.set(cue, v);
+    }
+    return v;
+  }
+  get speaking(): boolean {
+    return !!this.voice;
+  }
+  speak(cue: string): void {
+    if (this.ctx.state !== "running") return;
+    const n = new AudioBufferSourceNode(this.ctx);
+    this.voice = n;
+    const done = () => {
+      if (this.voice === n) this.voice = null;
+    };
+    n.onended = done;
+    void this.line(cue).then((buffer) => {
+      if (!buffer || this.voice !== n) return done();
+      n.buffer = buffer;
+      n.connect(this.voiceOut);
+      n.start();
+    });
+  }
+  hush(): void {
+    this.voice?.disconnect();
+    this.voice = null;
   }
 
   /** Fetch sounds that will be wanted. A cue's name can go on after an "@" (SoundManager.GetCueNameOffset). */

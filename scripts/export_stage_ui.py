@@ -3,7 +3,7 @@
 
   uv run --group data --with TypeTreeGeneratorAPI scripts/export_stage_ui.py [live | result ...]
 
-Writes public/assets/idol-stage/ui/:
+Writes public/assets/live/idol-stage/ui/:
 - <scene>.json {"nodes", "sprites", "digits", "scripts", "systems", "meshes", "pages"}
   A node is {"n": name, "p": parent's index, "off": 1 if inactive, "t": [x, y, z], "s": scale, "q": rotation, "r": [anchor min x, y,
   anchor max x, y, anchored x, y, size w, h, pivot x, y] (RectTransforms), "l": layer} and what's on it:
@@ -37,7 +37,7 @@ from glb_webp_textures import save_webp
 from unity_assets import decode_clip
 from export_stage_scene import Scene, Sheet, digit_sheet, r6
 
-OUT = ROOT / "public" / "assets" / "idol-stage" / "ui"
+OUT = ROOT / "public" / "assets" / "live" / "idol-stage" / "ui"
 SCENES = {"live": "level5", "result": "level6"}
 BLEND = "Mobile/Particles/Alpha Blended"
 UNITY_UI = {"Image", "ProceduralImage", "TextMeshProUGUI", "TextMeshPro", "Mask", "RectMask2D", "HorizontalLayoutGroup", "VerticalLayoutGroup",

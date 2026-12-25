@@ -114,7 +114,7 @@ export class StageView {
       CardPictures.load(),
       Background.load(cast.background),
       HeartsView.load(),
-      fetch(assetUrl(`/assets/idol-stage/dance/${cast.music}.json`)).then((r) => {
+      fetch(assetUrl(`/assets/live/idol-stage/dance/${cast.music}.json`)).then((r) => {
         if (!r.ok) throw new Error(`no dance for song ${cast.music}: ${r.status}`);
         return r.json() as Promise<Dance>;
       }),
@@ -131,6 +131,7 @@ export class StageView {
     this.sections = new SectionEffects(ui, (cue) => !this.hush && this.onSound(cue));
     await Promise.all([this.cutins.prepare(set, shown.appeals), this.sections.load(set), this.screen.panels.load(actionsOf(set))]);
     this.scene.add(this.behind.object, this.front.object);
+    this.cues = [...shown.appeals.map((a) => `se_quest_spappeal_${a}`), ...set.sections.flatMap((s) => s.effects.map((e) => `se_quest_section_${e.a}`))];
     hearts.onSound = (cue) => !this.hush && this.onSound(cue);
     this.scene.add(background.object, hearts.object);
     background.fit(this.camera);
@@ -141,6 +142,9 @@ export class StageView {
       this.scene.add(d.object);
     });
   }
+
+  /** the sounds this live's own effects make */
+  cues: string[] = [];
 
   /** Show a live as it's played. */
   bind(live: Live): void {

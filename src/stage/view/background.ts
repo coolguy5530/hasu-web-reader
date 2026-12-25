@@ -77,7 +77,7 @@ export class Background {
   }
 
   static async load(id: number): Promise<Background> {
-    const base = `/assets/idol-stage/bg/${id}`;
+    const base = `/assets/live/idol-stage/bg/${id}`;
     const r = await fetch(assetUrl(`${base}.json`));
     if (!r.ok) throw new Error(`no background ${id}: ${r.status}`);
     const cache = new Map<string, THREE.Texture>();

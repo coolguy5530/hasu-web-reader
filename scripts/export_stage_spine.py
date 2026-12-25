@@ -5,9 +5,9 @@
 
 For every song and every costume a card can put on the stage (run build_stage_data.py first). A model that's there already
 is left alone without --force. Writes:
-- public/assets/idol-stage/spine/<chara>_<id>.{skel,atlas} and one <chara>_<id>[_<n>].webp per atlas page: the model as the bundle has it (Spine 4.2.43 binary, its
+- public/assets/live/idol-stage/spine/<chara>_<id>.{skel,atlas} and one <chara>_<id>[_<n>].webp per atlas page: the model as the bundle has it (Spine 4.2.43 binary, its
   atlas, its textures). They are premultiplied; the WebP is lossless and keeps the colour under clear pixels.
-- public/assets/idol-stage/dance/<music>.json: each position's place, draw order and animation clips, from the song's
+- public/assets/live/idol-stage/dance/<music>.json: each position's place, draw order and animation clips, from the song's
   timeline prefab (music_timeline_<id>) and the playables it points to. A clip is [start, length, clip in, speed,
   animation, loops, mix, holds the one before it, alpha], as SpineAnimationStateMixerBehaviour.ProcessFrame (0x82F6ED4)
   reads it; the last two are left out at 0 and 1. mix null = the skeleton's own 0.2 s (the clip's mixDuration only counts
@@ -29,8 +29,8 @@ from build_stage_data import CAPTURE, OUT, rows
 from card_details import ROOT
 from unity_assets import BundleIndex, decode_clip
 
-SPINE = ROOT / "public" / "assets" / "idol-stage" / "spine"
-DANCE = ROOT / "public" / "assets" / "idol-stage" / "dance"
+SPINE = ROOT / "public" / "assets" / "live" / "idol-stage" / "spine"
+DANCE = ROOT / "public" / "assets" / "live" / "idol-stage" / "dance"
 INDEX = BundleIndex(DATA / ".inspect-tmp" / "ios_index.jsonl")
 ORDER = 3216266323  # crc32("OrderInLayer"), SortingGroupControl's animated field
 

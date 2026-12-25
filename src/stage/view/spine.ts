@@ -38,7 +38,7 @@ async function get(url: string): Promise<Response> {
 
 /** `key` is `<chara>_<spine id>`, e.g. 1033_045 (scripts/export_stage_spine.py). */
 export async function loadDancer(key: string): Promise<DancerModel> {
-  const base = `/assets/idol-stage/spine/${key}`;
+  const base = `/assets/live/idol-stage/spine/${key}`;
   const skelFile = get(`${base}.skel`).then((r) => r.arrayBuffer());
   const atlas = new TextureAtlas(await (await get(`${base}.atlas`)).text());
   // premultiplied already: take the values as they are

@@ -7,7 +7,7 @@ while a section's own rule is on, and what some skills hang on a gauge or a wait
 By default every one the cards in public/data/idol-stage/cards.json can play (run build_stage_data.py first). Each is a prefab whose
 timeline starts others inside it. This lays them all out on one clock:
 
-public/assets/idol-stage/fx/<name>.json is a screen like export_stage_ui.py's ("nodes", "sprites", "systems", "meshes", "pages"; empty
+public/assets/live/idol-stage/fx/<name>.json is a screen like export_stage_ui.py's ("nodes", "sprites", "systems", "meshes", "pages"; empty
 "scripts", "digits", "clips"), whose particle systems can have "subs", the nodes whose systems each particle carries (those have "sub": 1), and whose nodes can also have "sm": a sprite mask {"sp", "cut"}, "mi": 1 drawn only inside masks, "sp3": a
 Spine model {"k": <chara>_<id>, "skin", "o": [sorting layer, order], "still": the animation it has on its own}, with "time":
 - "len": seconds
@@ -40,7 +40,7 @@ from export_stage_spine import keys
 from glb_webp_textures import save_webp
 from unity_assets import BundleIndex, _streamed_keys, decode_clip
 
-OUT = ROOT / "public" / "assets" / "idol-stage" / "fx"
+OUT = ROOT / "public" / "assets" / "live" / "idol-stage" / "fx"
 INDEX = BundleIndex(DATA / ".inspect-tmp" / "ios_index.jsonl")
 UI_LAYERS = {5, 7, 8}  # what UiCamera draws; a special appeal switches the live's own camera off
 BLEND, MULTIPLY, STANDARD = "Mobile/Particles/Alpha Blended", "Mobile/Particles/Multiply", "Particles/Standard Unlit"
