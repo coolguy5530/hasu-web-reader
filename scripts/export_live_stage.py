@@ -324,7 +324,7 @@ class StageExporter:
         batched: list[G.Node] = []
         trs = {o.path_id: o for o in by_type["Transform"]}
 
-        def visit(o, parent: int, path: str):
+        def visit(o, parent: int, path: str, inactive_root: str | None = None):
             t = o.read()
             go = t.m_GameObject.read()
             kept = not go.m_IsActive and go.m_Name in self.keep_inactive
@@ -335,6 +335,7 @@ class StageExporter:
             node = G.Node(name=go.m_Name, children=[], extras={"pid": o.path_id})
             if kept:  # --keep-inactive: exported, marked so the viewer leaves it hidden unless a live shows it
                 node.extras["active"] = False
+                inactive_root = go.m_Name
                 self.stats["inactive subtrees kept"] = self.stats.get("inactive subtrees kept", 0) + 1
             if go.m_Layer:  # for the main light's culling mask (scenes[0].extras.mainLight)
                 node.extras["layer"] = int(go.m_Layer)
@@ -355,11 +356,15 @@ class StageExporter:
             comp = go_comp.get(t.m_GameObject.m_PathID, {})
             mr_o, mf_o = comp.get("MeshRenderer"), comp.get("MeshFilter")
             if mr_o is not None and mf_o is not None:
+                n_batched = len(batched)
                 self.renderer(mr_o, mf_o, node, here, lod_skip, batched)
+                for b in batched[n_batched:]:  # a root-level "(batched)" node: hidden with its kept subtree
+                    if inactive_root:
+                        b.extras.update(active=False, inactiveRoot=inactive_root)
             for c in t.m_Children:
                 co = trs.get(c.m_PathID)
                 if co is not None:
-                    visit(co, i, here)
+                    visit(co, i, here, inactive_root)
 
         roots = [o for o in by_type["Transform"] if not o.read().m_Father.m_PathID]
         roots.sort(key=lambda o: o.read().m_RootOrder if hasattr(o.read(), "m_RootOrder") else o.path_id)

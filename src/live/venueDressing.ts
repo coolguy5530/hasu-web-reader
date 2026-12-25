@@ -23,7 +23,8 @@ const SHOWN_BY_ARCHIVE: Record<string, readonly string[]> = {
  */
 export interface ArchiveProp {
   prop: number;
-  /** Submeshes left out, by material name. */
+  /** Submeshes left out, by material name. Only the room-bg-shader materials keep their name through prepareProp (its
+   * URP Unlit / built-in Unlit conversion doesn't copy it). */
   hideMaterials?: readonly string[];
 }
 const SAYAKA_2024_SHELVES: ArchiveProp = { prop: 83, hideMaterials: ["Sc_bg006_Ownroom_SayB_cloth"] };

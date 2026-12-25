@@ -32,7 +32,9 @@ import withmeets_tv_images as T  # noqa: E402
 LIVE = T.LIVE
 # the plaque and its string on the pillar's face (Unity world), 5 mm in front of it: from `ray` on wm-20241230's camera 9
 X0, X1, Y0, Y1, Z = -1.735, -1.525, 1.40, 1.61, -1.245
-# measured on the 320 x 320 median (brightness edges against the pillar, colour against the wall on the right)
+# measured on the 320 x 320 median, in its pixels (brightness edges against the pillar, colour against the wall on the
+# right); scaled to the median's size, which follows the quad's aspect
+OUTLINE_SIZE = 320
 PLAQUE = [(150, 151), (256, 165), (261, 276), (54, 298), (48, 185)]
 STRING = (146, 50, 154, 158)
 
@@ -100,23 +102,24 @@ def glb(median: Path, out: Path) -> None:
     import pygltflib
     src = Image.open(median).convert("RGB")
     w, h = src.size
-    s = 4  # supersampled mask for soft edges
-    mask = Image.new("L", (w * s, h * s), 0)
+    sx, sy = w / OUTLINE_SIZE, h / OUTLINE_SIZE
+    mask = Image.new("L", (w, h), 0)  # alphaMode MASK: a hard cut, so a plain mask at the picture's size
     d = ImageDraw.Draw(mask)
-    d.polygon([(x * s, y * s) for x, y in PLAQUE], fill=255)
-    d.rectangle([c * s for c in STRING], fill=255)
+    d.polygon([(x * sx, y * sy) for x, y in PLAQUE], fill=255)
+    d.rectangle([STRING[0] * sx, STRING[1] * sy, STRING[2] * sx, STRING[3] * sy], fill=255)
     rgba = src.copy()
-    rgba.putalpha(mask.resize((w, h), Image.LANCZOS))
-    up = rgba.resize((w * 2, h * 2), Image.LANCZOS)
+    rgba.putalpha(mask)
     buf = io.BytesIO()
-    up.save(buf, "PNG")
+    rgba.save(buf, "PNG")
     png = buf.getvalue()
     # the quad in glTF space (x mirrored); u = 0 at Unity X1, the picture's left as the cameras see it
     pos = np.array([[-X1, Y1, Z], [-X0, Y1, Z], [-X0, Y0, Z], [-X1, Y0, Z]], np.float32)
     nrm = np.array([[0, 0, 1]] * 4, np.float32)
     uv = np.array([[0, 0], [1, 0], [1, 1], [0, 1]], np.float32)
     idx = np.array([0, 3, 2, 0, 2, 1], np.uint16)
-    blob = pos.tobytes() + nrm.tobytes() + uv.tobytes() + idx.tobytes()
+    parts = [pos, nrm, uv, idx]
+    offsets = np.cumsum([0] + [a.nbytes for a in parts]).tolist()
+    blob = b"".join(a.tobytes() for a in parts)
     img_at = len(blob)
     blob += png
     blob += b"\0" * (-len(blob) % 4)
@@ -135,10 +138,8 @@ def glb(median: Path, out: Path) -> None:
         textures=[G.Texture(source=0, sampler=0)], samplers=[G.Sampler(magFilter=9729, minFilter=9987)],
         images=[G.Image(bufferView=4, mimeType="image/png")],
         buffers=[G.Buffer(byteLength=len(blob))],
-        bufferViews=[G.BufferView(buffer=0, byteOffset=0, byteLength=48, target=34962),
-                     G.BufferView(buffer=0, byteOffset=48, byteLength=48, target=34962),
-                     G.BufferView(buffer=0, byteOffset=96, byteLength=32, target=34962),
-                     G.BufferView(buffer=0, byteOffset=128, byteLength=12, target=34963),
+        bufferViews=[*(G.BufferView(buffer=0, byteOffset=o, byteLength=a.nbytes, target=34963 if a is idx else 34962)
+                       for o, a in zip(offsets, parts)),
                      G.BufferView(buffer=0, byteOffset=img_at, byteLength=len(png))],
         accessors=[G.Accessor(bufferView=0, componentType=5126, count=4, type="VEC3",
                               min=pos.min(0).tolist(), max=pos.max(0).tolist()),

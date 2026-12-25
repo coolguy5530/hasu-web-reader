@@ -258,7 +258,7 @@ export class LiveVenue {
 
   /** The live's folder name (wm-20241114), from liveBase; null for a venue without a live. */
   private get liveId(): string | null {
-    return this.liveBase?.split("/").filter(Boolean).pop() ?? null;
+    return this.liveBase?.split(/[?#]/)[0].split("/").filter(Boolean).pop() ?? null;
   }
 
   private invalidate() {
@@ -797,7 +797,9 @@ export class LiveVenue {
     // stream's broadcast shows them (venueDressing.ts)
     gltf.scene.traverse((o) => {
       if (o.userData.rendererEnabled === false) o.visible = false;
-      if (o.userData.active === false && !showsInactive(this.liveId, (o.userData.name as string | undefined) ?? o.name)) o.visible = false;
+      // a kept subtree's node, or a static-batched renderer from inside one (extras.inactiveRoot)
+      const root = (o.userData.inactiveRoot as string | undefined) ?? (o.userData.name as string | undefined) ?? o.name;
+      if (o.userData.active === false && !showsInactive(this.liveId, root)) o.visible = false;
     });
     if (!timed) this.venuePaths = venuePaths(gltf); // the timed objects' GLB (loadTimed) borrows only the materials
     // every texture its GLB made (release frees them: some end up only on the batches' or the shared source materials)
@@ -829,11 +831,6 @@ export class LiveVenue {
     this.invalidate();
   }
 
-  /**
-   * The room props the recording spawns (props.json, scripts/alst_export.py; With×MEETS only), from
-   * live/prop/<3d_prop_NNN>/ (export_costume.py), only those the venue lists, as in the game. They go under
-   * the venue, so they show with it.
-   */
   /** Dressing rebuilt from the archive video (venueDressing.ts RECON_BY_ARCHIVE): part of the venue, shown with it. */
   private async loadRecon(venue: THREE.Object3D) {
     for (const name of reconByArchive(this.liveId)) {
@@ -841,11 +838,17 @@ export class LiveVenue {
       if (this.disposed) return gltf && freeTree(gltf.scene);
       if (!gltf) continue;
       await this.warm(gltf.scene);
+      if (this.disposed) return freeTree(gltf.scene); // let go of during the warm-up: what it uploaded goes too
       venue.add(gltf.scene);
       this.invalidate();
     }
   }
 
+  /**
+   * The room props the recording spawns (props.json, scripts/alst_export.py; With×MEETS only), from
+   * live/prop/<3d_prop_NNN>/ (export_costume.py), only those the venue lists, as in the game. They go under
+   * the venue, so they show with it.
+   */
   private async loadProps(venue: THREE.Object3D) {
     if (!this.parts.props || !this.index.props) return;
     const { json: data } = await this.liveFile<PropsJson>("props.json");

@@ -615,8 +615,8 @@ streams too (below).
   2025-02-06) is in no bundle (the room's `itemA_B` variant is the same picture): rebuilt from the archive video, its quad
   where rays from the fixed cameras through its pixels meet the pillar's face (z −1.25, 1.40–1.61 m up, about 13 × 8 cm
   plus the string), its picture the per-pixel median of 302 frames of five streams warped onto that quad, cut out to the
-  plaque's outline and string (`live/recon/recon_ema_clubroom.glb`, one unlit quad; scripts in
-  `~/.cache/hasu-web-reader/wm-step2/ema/`, not in the repo).
+  plaque's outline and string (`live/recon/recon_ema_clubroom.glb`, one unlit quad; `scripts/recon_ema.py` ray / picture /
+  glb).
 - **Cameras** (`camera.json`, the viewer's "On air" view, key 6; `src/live/broadcastCamera.ts`):
   `Prefabs/Camera/FixedCamera` InitData is a MemoryPack `CreatedFixedCameraInitialParam` after a 20-byte
   SyncProperty header (name, position, euler, viewSize = vertical fov, bool, Index; `index.json` `cameras`).
