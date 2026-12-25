@@ -50,6 +50,8 @@ const LINKS = [
   { id: "gacha", label: "Gacha", href: `${BASE}gacha.html?today=1` },
   { id: "cards", label: "Cards", href: `${BASE}cards.html` },
 ] as const;
+/** School Idol Stage, the card game (stage.html, #490): on the beta only. In the wide header, and a row of the menu, which is where phones find it */
+const STAGE_HREF = `${BASE}stage.html`;
 
 const isTab = (v: string | null): v is HomeTab => HOME_TABS.some((t) => t.id === v);
 
@@ -420,6 +422,11 @@ export function WideHeader({
               {l.label}
             </a>
           ))}
+          {__BETA__ && (
+            <a href={STAGE_HREF} className={`flex items-center whitespace-nowrap px-3 text-sm font-medium text-muted transition-colors hover:text-fg ${FOCUS} focus-visible:-outline-offset-2`}>
+              Stage
+            </a>
+          )}
         </div>
         {menu}
       </div>
@@ -441,6 +448,8 @@ const BOX = { w: 882, h: 218, top: 42, gap1: 60, gap2: 57 };
 /** The Icons grid: 962 x 436 on the window's foot, eight 168 x 168 tiles (their centres 84 and 312 under its top) */
 const ICONS_H = 436;
 const ICONS_GAP = 60;
+/** The beta's School Idol Stage row, over the grid */
+const STAGE_H = 120;
 /** スクールアイドルコネクト's badges (TodayBadge: 29 units over the button's top right corner, its pivot top right) */
 const BADGE_RISE = 29;
 const BADGE_GAP = 16;
@@ -756,7 +765,8 @@ export function GameMenu({
 
   const gachaTop = BOX.top + 2 * BOX.h + BOX.gap1 + BOX.gap2;
   // the Icons grid 60 under the last box (the gacha button, once its picture is in, or 活動記録)
-  const iconsTop = (launcher ? gachaTop + BOX.h : gachaTop - BOX.gap2) + ICONS_GAP;
+  const stageTop = (launcher ? gachaTop + BOX.h : gachaTop - BOX.gap2) + ICONS_GAP;
+  const iconsTop = __BETA__ ? stageTop + STAGE_H + ICONS_GAP : stageTop;
   const panelH = iconsTop + ICONS_H;
 
   // the open and close tweens (HomeMenu.PlayOpenAnimation / PlayCloseAnimation), set before the first paint so the window
@@ -956,6 +966,15 @@ export function GameMenu({
               {/* the year it's from, in the look of the lives box's badges */}
               <TextBadge>On this day in {launcher.year}</TextBadge>
             </MenuBox>
+          )}
+          {__BETA__ && (
+            <a
+              href={STAGE_HREF}
+              className="absolute flex items-center justify-center bg-white font-poppins font-medium text-[#2c3e50] transition-[filter] duration-100 hover:brightness-[0.96] active:brightness-[0.784] focus-visible:outline focus-visible:outline-[3px] focus-visible:outline-offset-2 focus-visible:outline-game-accent"
+              style={{ top: u(stageTop), left: `calc(50% - ${u(BOX.w / 2)})`, width: u(BOX.w), height: u(STAGE_H), borderRadius: u(40), fontSize: u(44) }}
+            >
+              School Idol Stage
+            </a>
           )}
           {/* the Icons grid; Collection opens the card view (on the beta, the 3D Viewer tab in place) */}
           <IconGrid top={iconsTop} onCollection={__BETA__ ? toTab("characters") : undefined} />
