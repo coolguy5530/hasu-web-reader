@@ -11,7 +11,7 @@ import { NAMES_EN } from "./listState";
 import { CardCorner } from "./CardCorner";
 import { cardTitle, frameOf, fullArt, getMovie, homeFor, homeMovie, RARITY_ORDER, RARITY_TEXT, thumb, listThumb, type CardEntry, type CardsFile } from "./cards";
 import { isVertical, Segmented } from "./CardViewer";
-import { gachaSound, useActiveVoice, type ActiveVoice } from "./sound";
+import { gachaSound, loadSoundJson, useActiveVoice, type ActiveVoice } from "./sound";
 import { HeroVoiceSubtitles, useActiveVoiceSub } from "./CardVoiceSubtitles";
 import { BAR_TEXT, fmtLength, VoiceBar, VoiceDock, VoicePicker } from "./VoiceBar";
 import { obtainedAt } from "./cardList";
@@ -204,6 +204,10 @@ export function CardPage({ series, cards, index, lang, save, list, onBack, onOpe
     scrollTo({ top: 0 });
   }, [series]);
   useEffect(() => () => gachaSound.stopCardVoice(0.1), []);
+  // which file a movie's BGM is comes from sound.json: on hand before the tap, so the BGM's download starts with it
+  useEffect(() => {
+    if (card?.movie || card?.trainBgm) void loadSoundJson();
+  }, [card?.movie, card?.trainBgm]);
 
   // the get movie's sound, as the gacha popup plays it: the card's collection BGM and get voice
   // (gacha_0002, 5 s into the intro; gachaSound.startMoment / endMoment, src/gacha/sound.ts). A tap on the page's Get
@@ -217,7 +221,7 @@ export function CardPage({ series, cards, index, lang, save, list, onBack, onOpe
   // the training movie's line (TrainingMovieAnimationSceneController.StartTrainingVideo, 5.1.0 RVA 0x4220524):
   // EvolveTimes 1 plays picture_ur_training_<series>_in, then _loop, with training_0001 4 s in (a 1 s wait and the
   // cover's 3 s fade); EvolveTimes 2 plays _loop with message_0001 1 s in. A card with only message_0001 plays it as
-  // the first
+  // the first. Under it, the card's training movie BGM if it has one (DR cards: Link-Like System)
   const trainingVoice = detail?.voices?.find((v) => v[0] === "training_0001") ?? null;
   const messageVoice = detail?.voices?.find((v) => v[0] === "message_0001") ?? null;
   const bothTrainVoices = !!(trainingVoice && messageVoice);
@@ -225,9 +229,9 @@ export function CardPage({ series, cards, index, lang, save, list, onBack, onOpe
   const trainingStartsLoop = bothTrainVoices && trainMode === "message";
   useEffect(() => {
     if (media !== "training" || !trainVoice) return;
-    gachaSound.startTrainingMoment(series, voiceUrl(series, trainVoice), trainVoice[0], trainingStartsLoop ? 1 : 4);
+    gachaSound.startTrainingMoment(series, voiceUrl(series, trainVoice), trainVoice[0], trainingStartsLoop ? 1 : 4, card?.trainBgm);
     return () => gachaSound.endTrainingMoment(0.22);
-  }, [media, series, trainVoice, trainingStartsLoop]);
+  }, [media, series, trainVoice, trainingStartsLoop, card?.trainBgm]);
 
   const pos = list.indexOf(series);
   const prev = pos > 0 ? list[pos - 1] : null;

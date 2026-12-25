@@ -22,17 +22,19 @@ Other sessions have these. Check before starting something that overlaps.
 - **Particle size limits, 3D rotation and long prewarms** (#505) (2026-12-24): measured in Unity for School Idol Stage; the live
   viewer caps sizes by the view's height (Unity: width), leaves out two start angles (five cloud systems on stages 04, 21, 38)
   and starts long-lived systems thin. Fix, then check against the archive video.
-- **2023 Fes×LIVE: expression packets about 0.25 s late on the video** (#468) (2026-12-23): in fes-20231129 the eyes shut
-  0.13–0.17 s before each switch instead of 0.1 s after (wm-20231102 is on time). Measure the other 2023 lives and shift
-  their expression packets per live if it's steady.
 - **Exports and screenshots leave out the cover still** (#400) (2026-12-22, from #399's review): a cover is a DOM image over
   the canvas, so MP4 export, screenshots and Photo Studio save the 3D stage under it (the 13 audio-only streams, and
   since #399 the On air view of any stream with covers). Draw the active cover into the captured frame.
-- **MRS With×MEETS against their archive videos, the rest of what's off** (2026-12-23, all 61 compared, two moments each;
-  grids and REPORT.md in `~/.cache/hasu-web-reader/wm-step2/`; the user: none expected, tackle them): room dressing
-  missing (#444); costume, hair and cloth glitches (#446); member spacing, a black hall floor, shadows (#447); the
-  club-room props still out #175. Props that never moved (#443), blank boards (#394) and hidden items worn (#445) were the MRS
-  export ignoring the init lists, fixed 2026-12-23; the club-room ids mapped the same day (#171).
+- **MRS With×MEETS room dressing the final dump doesn't have** (#444) (2026-12-23, from comparing all 61 with their
+  archive videos; grids in `~/.cache/hasu-web-reader/wm-step2/`). After #454 the tablets, the gaming chair and the hall
+  floor match. Left, none of it in the recordings: Sayaka's shelf in wm-20241102 and -1121 holds exactly prop 083's
+  contents (avocado and eggplant plushes, books, drawer box, hangers, baskets), which no 2024 Sayaka stream spawns while
+  every one from 2025-05 spawns 082 or 083, so in 2024 they were part of the room, whose final bundle no longer has
+  them: drawing 083 there would be a stand-in **(ask)**; the ema on the club room's pillar (wm-20241230, -0113, -0129,
+  -0206) is in no bundle (the room's `itemA_B` variant, used by the story's club rooms, is the same picture); Kozue's
+  top shelf (wm-20250215, -1114), the cords on Izumi's clothes rack (wm-20250417, -0519) and wm-20250505's small green
+  object are still to check. The framing of wm-20231102 at 1892 s and wm-20231231 (wider and lower; the 2023 virtual
+  camera sends no fov, so the viewer's 40°) is #447's last item. The 2023 club-room props still out are #175.
 - **My camera: camera work people script themselves** (#187) (2026-12-18): built, in the beta lane (`docs/beta.md`); its PR was closed (2026-12-19), so it lives only in `beta`. Redone the same day as an action list after a tester found the first controls confusing: KEY (linear, ease, hold), SWITCH, PUSH, ORBIT, recordings as keys; a panel, marks on the seek bar, a CSV instructions file, links (`docs/live-viewer.md`, "My camera"). Left for later: look-at shots, blends between shots, a push starting from the view on screen, undo.
 - **Cry eyes** (#324) (2026-12-20, found checking #125): the game turns a member's cry eyes on from the stream
   (`ExpressionReceiver.cryEyeDataProp`, ALST RPC 2; `docs/alst-live-stream.md`): the highlight shader's `_CryTexture`
@@ -378,6 +380,11 @@ Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk")
 
 ## Story reader (`index.html`)
 
+- **103-ep17-part4's cake and baskets: a third string before the vectors** (#510) (2026-12-24, found checking #503):
+  `[3Dオブジェクト表示 ppadv306_applepie applepie 01 0,-0.303,-2.777 1,1,1 0,0,0]` and the two baskets are read by position,
+  so they get position 0, scale (0, −0.303, −2.777) and rotation 1: a brown shape in front of line 57's camera the
+  recording doesn't have. Split the strings from the vectors (`split_mnemonic`); check what parent `GameObject.Find("01")`
+  finding nothing gives. The only 3 such shows in the scripts.
 - **Top mip levels upload during the opening** (#385) (2026-12-21; docs/story-reader.md "What ASTC costs the CPU"): with
   ASTC sets, props and backgrounds (#369, #377), 103-ep15-part1's line 1 voice came 1 s later than with `?astc=0` (6.6 vs
   5.6 s, CPU slowed 4×), its main thread busier and with more long tasks; 105-ep6-part5 showed no delay. Suspected: the

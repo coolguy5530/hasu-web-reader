@@ -45,6 +45,9 @@ SE_ENVIRONMENT = DATA_CACHE_DIR / "story_seenvironment.json"
 # Some exported "ambience" cues are a single sub-second fragment (e.g. one footstep);
 # looping those turns into an endless tapping sound, so only real beds loop.
 MIN_LOOP_SE_SEC = 3.0
+# The timed moves that run on across messages, which a line resumes (resumed_moves), a later move on the field starts
+# from (running_value) and a cut in a line's opening sets the start of (opening_cut)
+CARRIED_MOVES = ("camera_move", "camera_rotate", "bg_move")
 
 
 def load_lexer() -> jp_lexer.Lexer | None:
@@ -531,8 +534,32 @@ def compile_script(
     # the expressions each character played, latest last: a jump puts the tears' Expression_* floats where the
     # emotions since the part's start left them (TearsAnimator.SetExpression from EmotionHandler.TransitionEmotions)
     emotion_history: dict[str, list[str]] = {}
-    # the prop each alias was first loaded with: the game keeps that instance for the whole script (see 3Dオブジェクト表示)
+    # the prop each alias was first loaded with, set props and hand props alike: the game keeps that instance for the
+    # whole script (see 3Dオブジェクト表示 and the hand props)
     prop_by_alias: dict[str, str] = {}
+    # Set props and hand props are one table, StoryModelSpace.itemList, keyed by alias: the member whose bone holds each
+    # key's instance (none: on the stage, or let go), and the instances deactivated on a bone ([3Dオブジェクト非表示], or
+    # [キャラ小物非表示] naming another member), which a [3Dオブジェクト表示] shows there again
+    item_holder: dict[str, str] = {}
+    hidden_held: dict[str, dict[str, Any]] = {}
+
+    def take_item(key: str) -> None:
+        """Take a key's instance off the member holding it, shown or hidden there."""
+        holder = item_holder.pop(key, None)
+        hidden_held.pop(key, None)
+        c = state["characters"].get(holder) if holder else None
+        if c is not None and c["items"].pop(key, None) is not None:
+            attach_event({"type": "char_item", "character": holder, "key": key, "id": None})
+
+    def hide_held(key: str) -> bool:
+        """Deactivate a key's instance on the bone holding it (it stays there): whether it was shown on one."""
+        holder = item_holder.get(key)
+        c = state["characters"].get(holder) if holder else None
+        if c is None or key not in c["items"]:
+            return False
+        hidden_held[key] = c["items"].pop(key)
+        attach_event({"type": "char_item", "character": holder, "key": key, "id": None})
+        return True
 
     def tears_level_fields(char_name: str) -> dict[str, Any]:
         store, flow = tears_levels.get(char_name, (0, 0))
@@ -785,6 +812,8 @@ def compile_script(
     # and the timed commands scheduled on it.
     line_start_overrides: dict[str, Any] = {}
     opening_timed: dict[str, list[dict[str, Any]]] = {}
+    # the camera and background fields an instant command of the opening set (a cut): see `from` below
+    opening_cut: set[str] = set()
 
     def add_line_start_event(turn: dict[str, Any], ev: dict[str, Any]) -> None:
         """A command of the line's opening moment (with its message, before its first wait).
@@ -801,12 +830,23 @@ def compile_script(
             field = anim_field_of(ev)
             line_start_overrides.setdefault(field, ev.get("_animFrom"))
             opening_timed.setdefault(field, []).append(ev)
+            if field in opening_cut and "elapsedSec" not in ev:
+                # A move the line opens with after a cut on its field starts from the cut (DOMove from the current
+                # value): `from` tells the reader, which read in order otherwise starts such a move from where its own
+                # camera or background is (StageCanvas carriedMove). 105-ep8-part3 line 61 cuts the camera from in
+                # front of Kosuzu's face to 2.7 m back, then pans for 9 s; started from the line before's camera, the
+                # pan began inside her face.
+                ev["from"] = copy.deepcopy(ev.get("_animFrom"))
             turn["intraEvents"].append(ev)
             return
         for field in fields_set_by(ev):
             line_start_overrides.pop(field, None)
             for timed in opening_timed.pop(field, []):
                 turn["intraEvents"].remove(timed)
+            # a cut: an instant camera or background move, or a 背景表示 that gives the position (one without keeps the
+            # background's position as it is, which read in order is where the reader's own background is)
+            if ev["type"] in CARRIED_MOVES or ev.get("_setsPosition"):
+                opening_cut.add(field)
         # (a novel frame captured as the line opens is drawn then: the reader holds the old one until it runs; a bus
         # snapshot switches with the line's message and its sounds, not before the stage is in)
         if ev["type"] == "bgm_play":
@@ -909,12 +949,12 @@ def compile_script(
         if is_timed(ev):
             field = anim_field_of(ev)
             # a move started while another on its field runs starts where that one has got to, not at its target
-            mid = running_value(field) if ev["type"] in ("camera_move", "camera_rotate", "bg_move") else None
+            mid = running_value(field) if ev["type"] in CARRIED_MOVES else None
             ev["_animFrom"] = mid if mid is not None else prev_anim.get(field)
         prev_anim = anim_fields(state)
         for field in fields_set_by(ev):
             running_moves.pop(field, None)
-        if is_timed(ev) and ev["type"] in ("camera_move", "camera_rotate", "bg_move"):
+        if is_timed(ev) and ev["type"] in CARRIED_MOVES:
             running_moves[anim_field_of(ev)] = ev
         if novel_stop:
             ev["turnOffsetSec"] = round(lead_in_sec, 3)
@@ -1036,6 +1076,12 @@ def compile_script(
                 # they're kept while the costume stays the same
                 "items": prev_items if prev_costume == costume_id else {},
             }
+            if prev_costume and prev_costume != costume_id:
+                # hers stay on the old model, hidden or not, and aren't drawn (item_holder keeps them there; a
+                # [3Dオブジェクト表示] of one shows nothing). Not checked against CharaShowCommand: none of the 66 costume
+                # changes while a member holds a key has a later command on that key but her own hide (2026-12-24).
+                for k in [k for k, h in item_holder.items() if h == char_name]:
+                    hidden_held.pop(k, None)
             attach_event({"type": "char_spawn", "character": char_name, "costumeId": costume_id, "position": pos, "rotation": rot,
                           "motionCmd": state["characters"][char_name]["motionCmd"]})
             continue
@@ -1257,12 +1303,24 @@ def compile_script(
         # (ContainsKey), and nothing removes it (ItemHide only deactivates). So a later show naming another prefab under
         # the same alias shows the first one at its transform: 105-ep5-part2's sea (`ppadv112_beach beach`) is the forest
         # beach `ppadv145_beach` loaded under `beach` before it. 28 shows in 17 scripts name another prefab.
+        # StoryModelSpace.ItemShow (RVA 0x4154B10) activates the instance and sets its local position / scale / angles,
+        # with no SetParent: an instance a hand prop command attached (the same table, below) takes them in the bone's
+        # space. 103-ep17-part4: Sayaka's hand cup `teacup02`, never let go (the hide names `teacup`), goes 2.5 m off her
+        # hand at line 14 instead of onto the table, and Rurino's `teacup03` the same way as she's given it.
         if cmd == "3Dオブジェクト表示" and len(args) >= 2:
             alias = args[1]
             prop_id = prop_by_alias.setdefault(alias, args[0])
             pos = parse_vec(args[2], [0.0, 0.0, 0.0]) if len(args) >= 3 else [0.0, 0.0, 0.0]
             scale = parse_vec(args[3], [1.0, 1.0, 1.0]) if len(args) >= 4 else [1.0, 1.0, 1.0]
             rot = parse_vec(args[4], [0.0, 0.0, 0.0]) if len(args) >= 5 else [0.0, 0.0, 0.0]
+            holder = item_holder.get(alias)
+            if holder is not None:
+                c = state["characters"].get(holder)
+                item = hidden_held.pop(alias, None) or (c["items"].get(alias) if c else None)
+                if c is not None and item is not None:
+                    c["items"][alias] = {**item, "position": pos, "rotation": rot, "scale": scale}
+                    attach_event({"type": "char_item", "character": holder, "key": alias, "id": item["id"]})
+                continue  # (on a model off the stage: the costume changed since)
             model = prop_model(prop_id)
             if model is None:
                 state["props"].pop(alias, None)  # the slot is emptied, not left with an older prop
@@ -1281,6 +1339,9 @@ def compile_script(
 
         if cmd == "3Dオブジェクト非表示" and args:
             alias = args[0]
+            # (StoryModelSpace.ItemHide, RVA 0x4154C90: SetActive(false) only, so a hand prop stays on its bone)
+            if hide_held(alias):
+                continue
             if alias in state["props"]:
                 state["props"].pop(alias, None)
             attach_event({"type": "prop_hide", "alias": alias})
@@ -1294,6 +1355,12 @@ def compile_script(
         #   [キャラ小物表示 <char> <socket> <prop> <key>]: the same with a ModelSocketData asset
         #     (bone path under the costume root + offsets, data_cache/item_sockets.json)
         #   [キャラ小物非表示 <char> <key>]
+        # The key is the set props' alias too: CharaItemBoneShowCommand / CharaItemShowCommand.LoadedResource (RVAs
+        # 0x4131B24 / 0x41327DC) instantiate the prop only if StoryModelSpace.itemList doesn't hold the key yet, like
+        # ItemShowCommand's, so the first command in the script naming a key decides its prop, and attaching
+        # (StoryModelSpace.CharaItemShow, RVA 0x4154708) takes that instance off the stage or another member's bone.
+        # 10 keys in 8 scripts are shared: 103-ep17-part4 line 91's teacup04 is the cup Rurino left on the table,
+        # 105-ep9-part9's kahosp goes from Kaho's hand to the stage and back.
         if cmd in ("キャラ小物直接表示", "キャラ小物表示") and len(args) >= 4:
             strings, vectors = split_mnemonic(args)
             if len(strings) < 4:
@@ -1309,12 +1376,21 @@ def compile_script(
                     print(f"  [warn] {script_id}:{line_num}: socket {where} isn't in {ITEM_SOCKETS_PATH.name}")
                 item = socket and {"bone": None, "socketPath": socket["targetBone"], "position": socket["position"],
                                    "rotation": socket["rotation"], "scale": socket["scale"]}
+            # (loaded as the script loads, whoever is on stage then)
+            prop_id = prop_by_alias.setdefault(key, prop_id)
             if char_name not in state["characters"]:
                 continue
             held = state["characters"][char_name]["items"]
+            # the instance moves to her: off the stage, off another member's bone
+            if state["props"].pop(key, None) is not None:
+                attach_event({"type": "prop_hide", "alias": key})
+            if item_holder.get(key) != char_name:
+                take_item(key)
+            hidden_held.pop(key, None)
+            item_holder[key] = char_name
             model = prop_model(prop_id) if item else None
             if model is None:
-                # can't be placed: the key is emptied, not left with an older prop
+                # can't be drawn (not in the store, or an unknown socket): the key is emptied, not left with an older prop
                 if held.pop(key, None) is not None:
                     attach_event({"type": "char_item", "character": char_name, "key": key, "id": None})
                 continue
@@ -1322,11 +1398,18 @@ def compile_script(
             attach_event({"type": "char_item", "character": char_name, "key": key, "id": prop_id})
             continue
 
+        # StoryModelSpace.CharaItemHide (RVA 0x415483C) looks the key up in itemList as it is: found, the instance is let
+        # go from the member's bone (ModelAttachItemHandler.Detach, RVA 0x497B2A4: SetParent(null)) and deactivated,
+        # so another member's stays on her bone, hidden, and a set prop under the key is hidden. A key the script never
+        # loads does nothing: 10 of the scripts' 740 hides, among them 103-ep17-part4's `[キャラ小物非表示 さやか teacup]`
+        # for the cup she holds as `teacup02`.
         if cmd == "キャラ小物非表示" and len(args) >= 2:
             char_name, key = args[0], args[1]
-            if char_name in state["characters"]:
-                state["characters"][char_name]["items"].pop(key, None)
-            attach_event({"type": "char_item", "character": char_name, "key": key, "id": None})
+            if char_name in state["characters"]:  # (no model to detach from: ActiveModelHandler is null and it throws)
+                if item_holder.get(key) == char_name:
+                    take_item(key)
+                elif not hide_held(key) and state["props"].pop(key, None) is not None:
+                    attach_event({"type": "prop_hide", "alias": key})
             continue
 
         # 3. Background Display & Movement: [背景表示 story_bg_image_049 0.00,2.00,50.00 1.50,1.50]
@@ -1341,7 +1424,8 @@ def compile_script(
             # a move still running (on this line or from an earlier one) is killed where it is (DOKill): the show keeps
             # that position (the reader, read in order, where its own tween has got to: `killsMove`)
             killed = running_value("background.position")
-            if len(vecs) >= 1 and len(vecs[0]) == 3:
+            positioned = len(vecs) >= 1 and len(vecs[0]) == 3
+            if positioned:
                 pos = vecs[0]
             else:
                 pos = killed or copy.deepcopy(state["background"]["position"])
@@ -1358,7 +1442,9 @@ def compile_script(
             if comment:
                 state["background"]["comment"] = comment
             attach_event({"type": "bg_show", "bgId": bg_id, "url": bg_url, "position": pos, "scale": scale, "size": size, "comment": comment,
-                          **({"killsMove": True} if killed is not None and not (vecs and len(vecs[0]) == 3) else {})})
+                          **({"killsMove": True} if killed is not None and not positioned else {}),
+                          # (stripped before output: a cut for a move the line opens with, add_line_start_event)
+                          **({"_setsPosition": True} if positioned else {})})
             continue
 
         if cmd == "背景移動" and args:
@@ -1860,6 +1946,7 @@ def compile_script(
             # open this line (a motion among them starts on this line, not the one before).
             line_start_overrides.clear()
             opening_timed.clear()
+            opening_cut.clear()
             opening = [*resumed_moves(), *tail]
             tail.clear()
             if idx == 0:
@@ -1911,6 +1998,7 @@ def compile_script(
         for ev in t["preEvents"] + t["intraEvents"] + t.get("postEvents", []):
             ev.pop("_animFrom", None)
             ev.pop("_poses", None)
+            ev.pop("_setsPosition", None)
             for key in ("still", "video"):
                 if ev.get(key, 0) is None:
                     ev.pop(key)
