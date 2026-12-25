@@ -1,5 +1,5 @@
-import { useMemo, useState } from "react";
-import { Copy, Plus, Star, Trash2, Wand2 } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Check, Copy, Pencil, Plus, Star, Trash2, Wand2 } from "lucide-react";
 import { MemberBadge } from "../../components/MemberBadge";
 import { FOCUS } from "../../components/readerFocus";
 import { CAST_NAMES_EN } from "../../live/memberColors";
@@ -26,6 +26,17 @@ export function DeckPanel({ lib, term, decks, deck, support, onChoose, onSave, o
 }) {
   const [open, setOpen] = useState<{ chara: number; place: 1 | 2 | 3 } | null>(null);
   const [lending, setLending] = useState(false);
+  /** the name being typed, while renaming */
+  const [naming, setNaming] = useState<string | null>(null);
+  // Escape leaves the old name: the field's blur as it goes mustn't save it
+  const keepName = useRef(false);
+  // after Enter or Escape the field goes: focus goes back to the rename button, not to the page
+  const renameButton = useRef<HTMLButtonElement>(null);
+  const backToButton = useRef(false);
+  useEffect(() => {
+    if (naming === null && backToButton.current) renameButton.current?.focus();
+    backToButton.current = false;
+  }, [naming]);
   const byId = useMemo(() => new Map(lib.cards.cards.map((c) => [c.id, c])), [lib]);
   const places = lib.cards.places[term].map((p) => p[1]).filter((c) => c !== CLOSED);
   const slot = (chara: number): DeckSlot => deck.slots.find((s) => s[0] === chara) ?? [chara, 0, 0, 0];
@@ -40,6 +51,12 @@ export function DeckPanel({ lib, term, decks, deck, support, onChoose, onSave, o
     if (!deck.lent) return { ...deck, slots, ace: kept };
     const n = decks.filter((d) => !d.lent).length + 1;
     return { id: `mine-${Date.now().toString(36)}`, name: `My deck ${n}`, term, ace: kept, slots, lent: false };
+  };
+  const rename = () => {
+    const name = naming?.trim();
+    if (name && name !== deck.name && !keepName.current) onSave({ ...deck, name });
+    keepName.current = false;
+    setNaming(null);
   };
   const put = (chara: number, place: 1 | 2 | 3, id: number) => {
     const series = byId.get(id)?.series;
@@ -57,12 +74,26 @@ export function DeckPanel({ lib, term, decks, deck, support, onChoose, onSave, o
   return (
     <section aria-label="Deck">
       <div className="flex flex-wrap items-center gap-2">
-        <label className="min-w-0 flex-1">
-          <span className="sr-only">Deck</span>
-          <select value={deck.id} onChange={(e) => onChoose(e.target.value)} className={`h-11 w-full rounded-md border border-line bg-surface px-3 font-jp text-sm ${FOCUS}`}>
-            {decks.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
-          </select>
-        </label>
+        {naming !== null ? (
+          <form className="flex min-w-[14rem] flex-1 gap-2" onSubmit={(e) => (e.preventDefault(), (backToButton.current = true), rename())}>
+            <input value={naming} onChange={(e) => setNaming(e.target.value.slice(0, 40))} aria-label="Deck name" autoFocus onFocus={(e) => e.target.select()}
+              onKeyDown={(e) => e.key === "Escape" && !e.nativeEvent.isComposing && ((keepName.current = true), (backToButton.current = true), setNaming(null))} onBlur={rename}
+              className={`h-11 min-w-0 flex-1 rounded-md border border-action bg-transparent px-3 font-jp text-sm ${FOCUS}`} />
+            <button type="submit" aria-label="Save name" className={button}><Check size={14} aria-hidden /></button>
+          </form>
+        ) : (
+          <div className="flex min-w-[14rem] flex-1 gap-2">
+            <label className="min-w-0 flex-1">
+              <span className="sr-only">Deck</span>
+              <select value={deck.id} onChange={(e) => onChoose(e.target.value)} className={`h-11 w-full rounded-md border border-line bg-surface px-3 font-jp text-sm ${FOCUS}`}>
+                {decks.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+              </select>
+            </label>
+            {!deck.lent && (
+              <button ref={renameButton} type="button" className={button} aria-label={`Rename ${deck.name}`} title="Rename" onClick={() => ((keepName.current = false), setNaming(deck.name))}><Pencil size={14} aria-hidden /></button>
+            )}
+          </div>
+        )}
         <button type="button" className={button} onClick={() => onSave({ ...mine(places.map(slot)), id: `mine-${Date.now().toString(36)}`, name: `My deck ${decks.filter((d) => !d.lent).length + 1}`, lent: false })}>
           <Copy size={14} aria-hidden /> Copy
         </button>
@@ -71,10 +102,6 @@ export function DeckPanel({ lib, term, decks, deck, support, onChoose, onSave, o
           <button type="button" className={button} aria-label={`Delete ${deck.name}`} onClick={() => confirm(`Delete ${deck.name}?`) && onDelete(deck.id)}><Trash2 size={14} aria-hidden /></button>
         )}
       </div>
-      {!deck.lent && (
-        <input value={deck.name} onChange={(e) => onSave({ ...deck, name: e.target.value.slice(0, 40) })} aria-label="Deck name"
-          className={`mt-2 h-10 w-full rounded-md border border-line bg-transparent px-3 text-sm ${FOCUS}`} />
-      )}
       <ul className="mt-3 grid grid-cols-3 gap-x-3 gap-y-4 sm:grid-cols-5 md:grid-cols-3 lg:grid-cols-5">
         {places.map((chara) => {
           const [, main, ...sides] = slot(chara);
@@ -132,7 +159,7 @@ export function DeckPanel({ lib, term, decks, deck, support, onChoose, onSave, o
       )}
       {open && (
         <CardPicker lib={lib} deck={deck} chara={open.chara} place={open.place} onClose={() => setOpen(null)}
-          onPick={(c) => put(open.chara, open.place, c?.id ?? 0)} />
+          onPick={(c, place) => put(open.chara, place, c?.id ?? 0)} />
       )}
     </section>
   );
