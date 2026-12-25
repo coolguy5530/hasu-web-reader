@@ -56,7 +56,7 @@ export function useActiveVoiceSub(series: number, detail: CardDetail | null, def
   return { active, cues, cueIdx, barRef };
 }
 
-type Shown = { voiceId: number; cueIdx: number; cue: VoiceSubCue };
+export type Shown = { voiceId: number; cueIdx: number; cue: VoiceSubCue };
 
 /** The subtitle over the picture: the outgoing line fades out before the next fades in, a quicker fade between two
  *  phrases of one line than when another line takes over. `lift` keeps it above the picture's bottom buttons. */
@@ -73,6 +73,12 @@ export function HeroVoiceSubtitles({ series, detail, defaultCid, lang, enabled =
 }) {
   const { active, cues, cueIdx } = useActiveVoiceSub(series, detail, defaultCid, enabled);
   const wanted: Shown | null = enabled && active && cueIdx >= 0 && cues[cueIdx] ? { voiceId: active.id, cueIdx, cue: cues[cueIdx] } : null;
+  return <VoiceSubBox wanted={wanted} lang={lang} lift={lift} fullscreen={fullscreen} />;
+}
+
+/** The box itself (LiveSubtitles' look: the speaker's colour on black, the English over the Japanese), fading between
+ *  the lines it's given; the card game's live shows its cards' lines in it too (src/stage/page/LiveView.tsx). */
+export function VoiceSubBox({ wanted, lang, lift = 12, fullscreen = false }: { wanted: Shown | null; lang: Lang; lift?: number | string; fullscreen?: boolean }) {
   const [shown, setShown] = useState<Shown | null>(null);
   const [visible, setVisible] = useState(false);
   const timer = useRef<number | null>(null);
@@ -103,7 +109,7 @@ export function HeroVoiceSubtitles({ series, detail, defaultCid, lang, enabled =
     }
     setShown(wanted);
     raf.current = requestAnimationFrame(() => setVisible(true));
-  }, [wanted?.voiceId, wanted?.cueIdx, enabled]);
+  }, [wanted?.voiceId, wanted?.cueIdx]);
   useEffect(() => () => {
     if (timer.current !== null) clearTimeout(timer.current);
     cancelAnimationFrame(raf.current);

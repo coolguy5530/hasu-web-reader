@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { type RefObject, useEffect, useRef, useState } from "react";
 import { FOCUS } from "../../components/readerFocus";
 import type { StageSet } from "../engine/data";
 import { type Phase, Play } from "../play";
@@ -8,11 +8,57 @@ import type { Library } from "../library";
 import { CardDetail } from "./CardPicker";
 import { SectionList, Sheet, Words, artUrl } from "./parts";
 import { en } from "../english";
+import { type CardDetail as CardData, loadCardDetail, voiceCuesFor } from "../../gacha/cardDetail";
+import { type Shown, VoiceSubBox } from "../../gacha/CardVoiceSubtitles";
+
+const SUBTITLES = "idol-stage:subtitles";
+/** Whether the cards' lines show as subtitles in a live (the page's own switch, on unless turned off) */
+export const subtitlesOn = (): boolean => localStorage.getItem(SUBTITLES) !== "off";
+export const showSubtitles = (on: boolean): void => localStorage.setItem(SUBTITLES, on ? "on" : "off");
+
+/**
+ * The cards' lines as subtitles over the live (#545): what a card says as its skill or special appeal is used, from the
+ * card pages' timed transcripts (`voiceSubs`, English over the Japanese on the beta), in their box, timed off the line's
+ * audio clock (held while paused). The singers' cheers and section words have none: the dump only labels them
+ * (MemberVoices), no transcript.
+ */
+function LineSubtitles({ play, set }: { play: RefObject<Play | null>; set: StageSet }) {
+  const [wanted, setWanted] = useState<Shown | null>(null);
+  const details = useRef(new Map<number, CardData>());
+  useEffect(() => {
+    const charas = new Map<number, number>();
+    for (const d of set.deck) for (const c of [d.main, ...d.sides]) if (c?.chara) charas.set(c.series, c.chara);
+    // the deck's cards' lines, fetched as the live loads (a few KB each)
+    for (const series of charas.keys()) void loadCardDetail(series).then((x) => details.current.set(series, x)).catch(() => {});
+    let raf = 0;
+    let last = "";
+    const tick = () => {
+      raf = requestAnimationFrame(tick);
+      const s = play.current?.sound?.saying();
+      const m = s && /^card\/(\d+)\/(.+)$/.exec(s.cue);
+      let next: Shown | null = null;
+      if (s && m) {
+        const series = Number(m[1]);
+        const cues = voiceCuesFor(details.current.get(series) ?? null, m[2], charas.get(series) ?? null);
+        const i = cues.findIndex((c) => s.t >= c.s && s.t <= c.e);
+        if (i >= 0) next = { voiceId: s.at, cueIdx: i, cue: cues[i] };
+      }
+      const key = next ? `${next.voiceId}/${next.cueIdx}` : "";
+      if (key !== last) setWanted(next);
+      last = key;
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [play, set]);
+  // under the LOVE counter: the lower half is the game's controls and gauges, the middle the cut-ins
+  return <VoiceSubBox wanted={wanted} lang="en" lift="77%" />;
+}
 
 const big = `h-12 min-w-48 rounded-md px-5 text-sm font-medium ${FOCUS}`;
 
 /** The live itself: the game's own screen on a canvas, with the page's few buttons over it (loading, start, pause) */
 export function LiveView({ lib, set, cast, onLeave }: { lib: Library; set: StageSet; cast: StageCast; onLeave: () => void }) {
+  const [subtitles] = useState(subtitlesOn);
   const root = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const play = useRef<Play | null>(null);
@@ -65,6 +111,7 @@ export function LiveView({ lib, set, cast, onLeave }: { lib: Library; set: Stage
       <div id="stage" ref={root} className="relative h-dvh w-[min(100vw,calc(100dvh*9/16))]">
         {/* a new canvas a try: one whose context is gone can't have another */}
         <canvas key={tries} ref={canvas} className="absolute inset-0 h-full w-full touch-none select-none" />
+        {subtitles && <LineSubtitles play={play} set={set} />}
         {over && !new URLSearchParams(location.search).has("t") && (
           <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-black/55 px-6 text-center text-white">
             <p className="text-lg font-medium"><Words ja={set.music.title} /></p>

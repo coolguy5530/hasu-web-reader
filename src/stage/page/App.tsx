@@ -8,7 +8,7 @@ import { type Library, type Song, type StageGroup, type StageRef, buildSet, canP
 import { bestLove, collectFrom, switches } from "../play";
 import type { StageCast } from "../view/stage";
 import { DeckPanel } from "./DeckPanel";
-import { LiveView } from "./LiveView";
+import { LiveView, showSubtitles, subtitlesOn } from "./LiveView";
 import { type Lent, type NamedDeck, chooseDeck, chooseSupport, chosenDeck, decksFor, saveDecks, savedDecks, supportCard } from "./decks";
 import { MODES, type Mode, loadChart, loadLibrary, loadStages } from "./load";
 import { SectionList, Sheet, Words, chip, jacketUrl } from "./parts";
@@ -273,6 +273,10 @@ function Setup({ lib, lent, group, stage, song: asked, onSong, onPlay }: {
           <select defaultValue={switches().collectAt} onChange={(e) => collectFrom(Number(e.target.value))} className={`h-11 rounded-md border border-line bg-surface px-3 text-sm tabular-nums ${FOCUS}`}>
             {[50, 60, 70, 80, 90, 100].map((v) => <option key={v} value={v}>{v} hearts</option>)}
           </select>
+        </label>
+        <label className="mt-3 flex items-center gap-3 text-sm">
+          <span className="min-w-0 flex-1">Show subtitles</span>
+          <input type="checkbox" defaultChecked={subtitlesOn()} onChange={(e) => showSubtitles(e.target.checked)} className={`game-check h-4 w-4 rounded ${FOCUS}`} />
         </label>
       </div>
       <div className="fixed inset-x-0 bottom-0 z-10 border-t border-line bg-ink px-4 pb-[max(12px,env(safe-area-inset-bottom))] pt-3">
