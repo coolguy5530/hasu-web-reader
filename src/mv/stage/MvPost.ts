@@ -84,8 +84,9 @@ export interface MvPost {
   ): void;
   /** leave the bloom out (a tiled screenshot: each tile would blur its own edges); the rest of the post pass stays */
   noBloom: boolean;
-  /** the effect distortion buffer (MvStage, ColorMap-Mask-Distortion's twins), or null */
-  effectDistortion: THREE.Texture | null;
+  /** draws the effect distortion buffer (MvStage, ColorMap-Mask-Distortion's twins) against the scene's depth after the
+   * scene pass, or null */
+  effectDistortion: ((depth: THREE.Texture) => THREE.Texture) | null;
   dispose(): void;
 }
 
@@ -606,8 +607,6 @@ export async function loadMvPost(base: string, signal?: AbortSignal): Promise<Mv
     noBloom: false,
     effectDistortion: null,
     render(renderer, scene, camera, t, glowing, decoration, fog = null, lens = null) {
-      grade.uniforms.effectDistortion.value = post.effectDistortion;
-      grade.uniforms.effectDistortionOn.value = post.effectDistortion ? 1 : 0;
       // the camera decoration: after the post effects (the game's default), before them while a clip says so
       const decorationBefore = (data.cameraDecorationBoundary?.schedules ?? []).some(
         (e) => !e.muted && t >= e.start && t < e.start + e.duration && (e.enabled ?? e.value ?? true),
@@ -643,7 +642,8 @@ export async function loadMvPost(base: string, signal?: AbortSignal): Promise<Mv
       const coefficient =
         typeof focusM === "number" ? (focalM * focalM * 1000) / (Math.max(0.1, finite(df.aperture, 32)) * (focus - focalM)) : 0;
       const fogging = !!fog?.active, flaring = !!lens?.active;
-      target.resolveDepthBuffer = coefficient > 0 || fogging || flaring; // the depth texture: DOF, fog, lens flares
+      // the depth texture: DOF, fog, lens flares, the effect distortion buffer
+      target.resolveDepthBuffer = coefficient > 0 || fogging || flaring || !!post.effectDistortion;
 
       renderer.setRenderTarget(target);
       renderer.render(scene, camera);
@@ -652,6 +652,11 @@ export async function loadMvPost(base: string, signal?: AbortSignal): Promise<Mv
       // the lens flares (the game's event 500, before the post effects)
       if (flaring) lens!.draw(renderer, camera, target.depthTexture!);
       if (shown && decorationBefore) drawDecoration(renderer, decoration!, camera, target, false);
+      // the effect distortion buffer, against the scene's depth (DistortedUvBufferPass), for the grade's ApplyDistortion
+      const distortion = post.effectDistortion ? post.effectDistortion(target.depthTexture!) : null;
+      if (distortion) renderer.setRenderTarget(target);
+      grade.uniforms.effectDistortion.value = distortion;
+      grade.uniforms.effectDistortionOn.value = distortion ? 1 : 0;
 
       // the glows, farthest first
       let any = false;

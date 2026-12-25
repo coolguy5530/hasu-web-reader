@@ -240,7 +240,7 @@ export interface MvEffects {
    * The camera about to draw (true the sub camera, false the MV camera; null after): an effect its
    * EffectDrawCameraSelectController keeps to the other camera is hidden for the pass.
    */
-  cameraPass(sub: boolean | null): void;
+  cameraPass(sub: boolean | null, camera?: THREE.Camera): void;
   dispose(): void;
 }
 
@@ -1503,6 +1503,10 @@ uniform vec2 noiseSpeed;
 uniform vec3 maskAmounts; // _MaskDistortionAmount, _NoiseDistortionAmount, _Intensity
 uniform float maskDistIntensity, smokeTime;
 varying vec2 vSmokeUv, vMaskUv1, vMaskUv2;
+#ifdef DISTORTION_PASS
+uniform sampler2D distortionDepth; // the scene's depth (DistortedUvBufferPass draws against the camera's depth target)
+uniform vec2 distortionSize; // the distortion buffer's size in pixels
+#endif
 vec4 maskSample(sampler2D t, vec2 u) { return texture2D(t, vec2(u.x, 1.0 - u.y)); }
 vec4 maskNoise() {
   float tt = smokeTime * 0.05;
@@ -1523,6 +1527,7 @@ void main() {
 #ifdef DISTORTION_PASS
   { // its DistortedUvBuffer pass, added up (One / One) in the effect distortion buffer: xy (noise × mask).x ×
     // _EffectDistortionIntensity, z the colour pass's alpha weight (Hidden/Sekai/Live/ApplyDistortion reads both)
+    if (gl_FragCoord.z > texture2D(distortionDepth, gl_FragCoord.xy / distortionSize).r + 1e-5) discard;
     vec4 nm = maskNoise();
     float w = nm.w * maskAmounts.z * vColor.a * maskColor.a;
     if (softRgb < 0.5) w *= clamp(vWorldY * soft.y + soft.x, 0.0, 1.0);
@@ -1664,6 +1669,8 @@ const STAGE_LIT = /\/Stage\/LightMap(-Cutout|-Transparent|-Emission)?$/;
 const MASK_DISTORTION = /\/Default\/ColorMap-Mask-Distortion$/;
 /** the layer of ColorMap-Mask-Distortion's distortion-pass twins: drawn only into the effect distortion buffer */
 export const DISTORTION_LAYER = 30;
+/** the distortion pass's scene depth and buffer size (set by MvStage before it draws the buffer) */
+export const distortionUniforms = { distortionDepth: { value: null as THREE.Texture | null }, distortionSize: { value: new THREE.Vector2(1, 1) } };
 
 /** the particle Uber shaders that switch parts of their program on the material's keywords */
 const UBER = /\/Particle\/Uber-(Transparent|Brightness)$/;
@@ -1833,7 +1840,7 @@ function effectMaterial(def: MaterialDef, state: RenderState | undefined, kind: 
   m.side = kind === "billboard" || state?.side === "double" ? THREE.DoubleSide : state?.side === "back" ? THREE.BackSide : THREE.FrontSide;
   m.userData.bloomScale = bs;
   if (distortionPass) {
-    // the DistortedUvBuffer pass: added up in the distortion buffer, alone (no depth there)
+    // the DistortedUvBuffer pass: added up in the distortion buffer (no depth attachment: the shader tests the scene's)
     m.transparent = true;
     m.blending = THREE.CustomBlending;
     m.blendSrc = THREE.OneFactor;
@@ -2044,11 +2051,18 @@ export async function loadMvEffects(base: string, signal?: AbortSignal): Promise
   const addDistortionTwin = (mesh: THREE.Mesh, def: MaterialDef, state: RenderState | undefined, kind: DrawKind, rd: RendererDef | undefined, name: string, color?: THREE.ShaderMaterial) => {
     const colour = color ?? (mesh.material as THREE.ShaderMaterial);
     if (colour.defines?.MASK_DIST === undefined) return;
-    const twin = effectMaterial(def, state, kind, null, rd, false, smokeOf.get(name), true);
-    twin.uniforms = colour.uniforms;
+    const twin = effectMaterial(def, state, kind, null, rd, colour.vertexColors, smokeOf.get(name), true);
+    twin.uniforms = { ...colour.uniforms, ...distortionUniforms };
     ownedMaterials.add(twin);
     colour.userData.distortionTwin = twin;
-    const t = new THREE.Mesh(mesh.geometry, twin);
+    // (the same kind of mesh: a skinned one on the same skeleton, a morphed one on the same weights)
+    const skinned = mesh as THREE.SkinnedMesh;
+    const t = skinned.isSkinnedMesh ? new THREE.SkinnedMesh(mesh.geometry, twin) : new THREE.Mesh(mesh.geometry, twin);
+    if (skinned.isSkinnedMesh) (t as unknown as THREE.SkinnedMesh).bind(skinned.skeleton, skinned.bindMatrix);
+    if (mesh.morphTargetInfluences) {
+      t.morphTargetInfluences = mesh.morphTargetInfluences;
+      t.morphTargetDictionary = mesh.morphTargetDictionary;
+    }
     t.frustumCulled = false;
     t.layers.set(DISTORTION_LAYER);
     t.userData.distortionTwin = true; // (skipped by the walks over the instance's meshes)
@@ -2195,6 +2209,10 @@ export async function loadMvEffects(base: string, signal?: AbortSignal): Promise
     const selects = [...nodes].filter(([id]) => nodeDefs.get(id)?.cameraSelect).sort((a, b) => depth(a[1]) - depth(b[1])).map(([id, node]) => {
       const meshes: THREE.Mesh[] = [];
       node.traverse((o) => (o as THREE.Mesh).isMesh && meshes.push(o as THREE.Mesh));
+      // (and its subtree's particle draws, which sit under the effects root: Unity's SetLayer takes the whole subtree)
+      const under = new Set<THREE.Object3D>();
+      node.traverse((o) => under.add(o));
+      for (const sd of systems) if (under.has(sd.node)) meshes.push(...sd.meshes);
       return { id, meshes, kind: 2 };
     });
     return { object, authored, bind: new THREE.Matrix4(), song: 0, local: 0, scale: 1, restOf: new Map(rest.map((r) => [r.node, r])), nodes, rest, materials, systems, shaderProps, monitorControls, morphs, looks, selects };
@@ -2401,6 +2419,8 @@ export async function loadMvEffects(base: string, signal?: AbortSignal): Promise
       for (const m of inst.materials) if (m.node === id) m.state.material.visible = false;
     }
     for (const m of inst.materials) {
+      // (UI AlphaClip draws nothing in an effect, whatever its clip says: skip the draw)
+      if (m.state.material.defines?.UI_CLIP_RECT !== undefined) m.state.material.visible = false;
       // (a monitor the stage adopted draws its own material: it follows this one's on / off)
       const drawn = Array.isArray(m.mesh.material) ? null : m.mesh.material;
       if (drawn && drawn !== m.state.material) drawn.visible = m.state.material.visible;
@@ -2423,6 +2443,13 @@ export async function loadMvEffects(base: string, signal?: AbortSignal): Promise
       u.alphaClip.value = fl[clip] ?? def.floats?.[clip] ?? (clip === "_Cutoff" ? 0.5 : 0);
       const bs = m.state.material.userData.bloomScale as { intensity: boolean; half: boolean } | undefined;
       if (bs?.intensity) u.sekaiIntensity.value = (fl._Intensity ?? def.floats?._Intensity ?? 1) * (bs.half ? 0.5 : 1);
+      if (u.maskAmounts) {
+        // ColorMap-Mask-Distortion's own channels (no clip animates them in 7.2.0, 2026-12-24)
+        const num = (k: string, d: number) => fl[k] ?? def.floats?.[k] ?? d;
+        (u.maskAmounts.value as THREE.Vector3).set(num("_MaskDistortionAmount", 0), num("_NoiseDistortionAmount", 0), num("_Intensity", 1));
+        u.maskDistIntensity.value = num("_EffectDistortionIntensity", 0);
+        (u.maskColor.value as THREE.Vector4).fromArray(vec._MainColor ?? def.colors?._MainColor ?? [1, 1, 1, 1]);
+      }
     }
   };
 
@@ -2936,10 +2963,12 @@ export async function loadMvEffects(base: string, signal?: AbortSignal): Promise
     get hasDistortion() {
       return distortionTwins > 0;
     },
-    cameraPass(sub) {
+    cameraPass(sub, camera) {
       for (const o of hiddenForPass) o.visible = true;
       hiddenForPass.length = 0;
       if (sub === null) return;
+      // (LookAtAxis.UpdateCamera runs for each camera's render: the nodes face the camera drawing them)
+      if (camera) for (const lane of lanes) if (lane.instance?.looks.length) aimLookAt(lane.instance.looks, camera);
       for (const lane of lanes) {
         for (const sel of lane.instance?.selects ?? []) {
           if (sel.kind === 2 || (sel.kind === 1) === sub) continue;

@@ -60,8 +60,9 @@ export function unityFiltering(tex: THREE.Texture, spec: { sampler?: UnitySample
     tex.minFilter = THREE.LinearFilter;
   }
   if (spec.sampler?.m_FilterMode === 0) {
-    tex.generateMipmaps = false;
-    tex.magFilter = tex.minFilter = THREE.NearestFilter;
+    // (nearest within the nearest mip level where it has mips, as Unity's Point)
+    tex.magFilter = THREE.NearestFilter;
+    tex.minFilter = spec.mipCount === 1 ? THREE.NearestFilter : THREE.NearestMipmapNearestFilter;
   }
 }
 
@@ -811,7 +812,7 @@ export interface MvEnvironment {
    * Draw for the main camera (false), the sub camera (true), or restore (null): StageObjDrawCameraSelect's nodes
    * hidden from the cameras that don't draw them now (after update)
    */
-  cameraPass(sub: boolean | null): void;
+  cameraPass(sub: boolean | null, camera?: THREE.Camera): void;
   /** the height fog volume (heightFog.ts), drawn by the post effects over the scene */
   heightFog: HeightFog | null;
   /** the lens flares (lensFlares.ts), drawn by the post effects over the scene */
@@ -1634,10 +1635,12 @@ export async function loadMvEnvironment(base: string, signal?: AbortSignal): Pro
     decoration: plane,
     heightFog,
     lensFlares,
-    cameraPass(sub) {
+    cameraPass(sub, camera) {
       for (const o of hiddenForPass) o.visible = true;
       hiddenForPass.length = 0;
       if (sub === null) return;
+      // (LookAtAxis.UpdateCamera runs for each camera's render: beams face the camera drawing them)
+      if (camera && controllers.hasLook) controllers.aim(camera);
       for (const { mesh, layer } of layered) {
         const drawn = sub ? layer === 22 : layer !== 22;
         if (!drawn && mesh.visible) (mesh.visible = false), hiddenForPass.push(mesh);

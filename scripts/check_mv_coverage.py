@@ -38,11 +38,6 @@ SHADERS_HANDLED = re.compile(r"^Sekai/Live/(Stage/(LightMap|LightMap-Cutout|Ligh
                              r"|^Universal Render Pipeline/Particles/Unlit$|^Particles/Standard Unlit$|^Sandbox/Standard$"
                              r"|^Unlit/Texture$|^Unlit/Transparent Cutout$|^Mobile/Particles/Alpha Blended$|^Sekai/Unlit/TextureColor$")
 SHADER_GAPS = {
-    "Sekai/Live/Default/ColorMap-Mask-Distortion": "drawn texture-only (the distortion buffer isn't)",
-    "Universal Render Pipeline/Particles/Unlit": "drawn as Particles/Unlit",
-    "Sandbox/Standard": "drawn texture-only", "Standard": "drawn texture-only", "Particles/Standard Unlit": "drawn texture-only",
-    "Mobile/Particles/Multiply": "drawn texture-only", "Unlit/Texture": "drawn texture-only",
-    "Unlit/Transparent Cutout": "drawn texture-only", "Sekai/RankLive/UI/AlphaClip": "drawn texture-only",
     "Sekai/Live/Character/Toon-v3": "a prop on the character shader: drawn as the stage's plain material",
     "": "shader not resolved (unity_builtin_extra or an unfetched bundle): drawn opaque",
 }
@@ -56,9 +51,6 @@ KEYWORDS_HANDLED = {"BRIGHTNESS", "SOFT", "COLORMAP", "APPLY_FOG", "_USE_OVERLAY
                     # which the player's depth of field reads, and the others' programs write CoC × _ZWrite: 2026-12-24)
                     "CALC_DEPTH"}
 KEYWORD_GAPS = {
-    "_SURFACE_TYPE_TRANSPARENT": "URP surface keyword (URP shaders are drawn plainly)",
-    "_ALPHABLEND_ON": "Standard shader keyword (drawn plainly)",
-    "_ALPHAPREMULTIPLY_ON": "Standard shader keyword (drawn plainly)",
     "_ENABLE_SPECULAR": "character-shader prop keyword (props drawn with the stage's plain material)",
     "_LAMBERT": "character-shader prop keyword (props drawn with the stage's plain material)",
 }
