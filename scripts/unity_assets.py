@@ -126,12 +126,27 @@ def _streamed_keys(words: list[int]) -> dict[int, tuple[np.ndarray, np.ndarray]]
     return out
 
 
+def streamed_discrete(sc: dict, keys: dict | None = None) -> list[tuple[np.ndarray, np.ndarray]]:
+    """A StreamedClip's discrete (int) curves (Unity 2022: `discreteCurveCount`, curve indices after its float curves),
+    each (key times, int values): a key's last word is its int. The leading -FLT_MAX key is kept, as for the floats.
+    `keys`: _streamed_keys(sc["data"]) if the caller has it already."""
+    nf, nd = sc["curveCount"], sc.get("discreteCurveCount", 0)
+    if keys is None:
+        keys = _streamed_keys(sc["data"]) if nd else {}
+    out = []
+    for k in range(nd):
+        kt, co = keys.get(nf + k, (np.zeros(1), np.zeros((1, 4))))
+        out.append((kt, np.asarray(co[:, 3], np.float32).view(np.int32).astype(np.int64)))
+    return out
+
+
 def decode_clip(clip: dict, fps: float | None = None) -> tuple[np.ndarray, np.ndarray, list[int]]:
     """Sample a Mecanim AnimationClip typetree on its frame grid.
 
-    Returns (times[F], values[C, F], attributes[C]). Curve order is streamed, then dense, then
-    constant, matching m_ClipBindingConstant.genericBindings. For humanoid clips every binding
-    is an Animator (typeID 95) float whose `attribute` is the humanoid channel number.
+    Returns (times[F], values[C, F], attributes[C]). Curve order is the streamed float curves, the streamed discrete
+    (int) ones (stepped; Unity 2022), the dense, then the constant, matching m_ClipBindingConstant.genericBindings
+    (0585's monitor imageType bindings sit between the streamed floats and the constants; 2026-12-22). For humanoid
+    clips every binding is an Animator (typeID 95) float whose `attribute` is the humanoid channel number.
     """
     mc = clip["m_MuscleClip"]
     data = mc["m_Clip"].get("data", mc["m_Clip"])
@@ -142,10 +157,13 @@ def decode_clip(clip: dict, fps: float | None = None) -> tuple[np.ndarray, np.nd
     times = start + np.arange(n_frames) / rate
 
     n_stream, n_dense, const = sc["curveCount"], dc["m_CurveCount"], list(cc["data"])
-    values = np.zeros((n_stream + n_dense + len(const), n_frames))
+    streamed = _streamed_keys(sc["data"])
+    discrete = streamed_discrete(sc, streamed)
+    n_disc = len(discrete)
+    values = np.zeros((n_stream + n_disc + n_dense + len(const), n_frames))
 
     # Streamed: each key starts a cubic segment f(dt) = ((c0*dt + c1)*dt + c2)*dt + c3
-    for idx, (kt, coeffs) in _streamed_keys(sc["data"]).items():
+    for idx, (kt, coeffs) in streamed.items():
         if idx >= n_stream:
             continue
         seg = np.clip(np.searchsorted(kt, times, side="right") - 1, 0, len(kt) - 1)
@@ -154,14 +172,17 @@ def decode_clip(clip: dict, fps: float | None = None) -> tuple[np.ndarray, np.nd
         c = coeffs[seg]
         values[idx] = ((c[:, 0] * dt + c[:, 1]) * dt + c[:, 2]) * dt + c[:, 3]
 
+    for k, (kt, iv) in enumerate(discrete):
+        values[n_stream + k] = iv[np.clip(np.searchsorted(kt, times, side="right") - 1, 0, len(kt) - 1)]
+
     if n_dense:
         samples = np.asarray(dc["m_SampleArray"], dtype=np.float64).reshape(dc["m_FrameCount"], n_dense)
         ftimes = dc["m_BeginTime"] + np.arange(dc["m_FrameCount"]) / dc["m_SampleRate"]
         for k in range(n_dense):
-            values[n_stream + k] = np.interp(times, ftimes, samples[:, k])
+            values[n_stream + n_disc + k] = np.interp(times, ftimes, samples[:, k])
 
     for k, v in enumerate(const):
-        values[n_stream + n_dense + k] = v
+        values[n_stream + n_disc + n_dense + k] = v
 
     attrs = [b["attribute"] for b in clip["m_ClipBindingConstant"]["genericBindings"]]
     return times, values, attrs
@@ -570,6 +591,32 @@ class HumanoidBaker:
                 goal = np.array([ch[base + k][f] for k in range(3)]) * av.scale
                 errs.append(np.linalg.norm(g[av.bone_node(bone)] - (root_t[f] + qrot(root_q[f], goal))))
         return float(np.mean(errs))
+
+
+def avatar_json(av: Avatar, **extra) -> dict:
+    """The humanoid part of an avatar JSON (export_live_avatar.py's format, which src/live/humanoid.ts and
+    mrs_smd.HumanPoseSolver read): human skeleton, muscle axes, muscle -> node map, masses, twist; `extra` goes first."""
+    muscles: list = [None] * 95
+    for node, chans in HumanoidBaker(av).driven.items():
+        for attr, axis in chans:
+            muscles[attr - MUSCLE_BASE] = [node, axis]
+    rnd = lambda xs: [round(float(x), 7) for x in xs]  # noqa: E731
+    return {
+        **extra,
+        "avatar": av.name,
+        "scale": float(av.scale),
+        "hips": int(av.hips),
+        "nodes": [{"name": av.node_names[av.h_to_node[i]], "parent": int(av.h_parent[i]),
+                   "t": rnd(av.h_t[i]), "r": rnd(av.h_r[i]), "axes": int(av.h_axes_id[i])}
+                  for i in range(len(av.h_parent))],
+        "axes": [{"pre": rnd(a.pre), "post": rnd(a.post), "sgn": rnd(a.sgn), "min": rnd(a.lo), "max": rnd(a.hi)}
+                 for a in av.axes],
+        "muscles": muscles,
+        "bones": {b: int(av.bone_index[i]) for i, b in enumerate(BONES) if av.bone_index[i] >= 0},
+        "mass": {b: float(av.mass[i]) for i, b in enumerate(BONES) if av.bone_index[i] >= 0},
+        # share of each limb bone's roll it keeps (upper arm, lower arm, upper leg, lower leg; distribute_twist)
+        "twist": [round(float(av.twist[k]), 4) for k in ("UpperArm", "LowerArm", "UpperLeg", "LowerLeg")],
+    }
 
 
 def _ancestors(parent: list[int], node: int) -> set[int]:
