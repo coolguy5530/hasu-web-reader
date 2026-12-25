@@ -2,8 +2,8 @@ import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { X } from "lucide-react";
 import { assetUrl } from "../../remoteAssets";
 import { FOCUS } from "../../components/readerFocus";
-import { cardFrame } from "../engine/data";
 import type { Library, LibraryCard, Song } from "../library";
+import { frameName } from "../view/ui/cards";
 import type { ScreenJson, TextDef } from "../view/ui/data";
 import { number } from "../view/ui/digits";
 import { layoutDigits, spriteChars } from "../view/ui/text";
@@ -98,27 +98,25 @@ const COST_TEXT: TextDef = {
 export function CardFace({ card, lib, cost, label, dim = false, className = "" }: { card: LibraryCard; lib: Library; cost?: number; label?: string; dim?: boolean; className?: string }) {
   const sheet = useCardSheet();
   const icon = card.skill ? lib.cards.skills[card.skill].icon : 0;
-  const [iconHidden, setIconHidden] = useState(false);
+  const [missing, setMissing] = useState(0);
   const digits = useMemo(() => {
     if (!sheet || cost === undefined) return [];
     const w = (COST[2] - COST[0]) * VIEW[0];
     const h = (COST[3] - COST[1]) * VIEW[1];
     // CardDatasRecord.GetCardViewSpriteAssetAddress: the digits' colour is the card's mood
-    const chars = spriteChars(number(cost), sheet.digits[`spriteasset_card_view_num_card_ap_${card.mood}`]?.chars ?? []);
+    const set = sheet.digits[`spriteasset_card_view_num_card_ap_${card.mood}`];
+    const chars = set ? spriteChars(number(cost), set.chars) : null;
     // the text's pivot is its top left corner, the card's top left
     return (chars ? layoutDigits(COST_TEXT, chars, w, h, [0, 1]).glyphs : [])
       .map((g) => ({ sp: g.sp, box: [g.x / VIEW[0], -(g.y + g.h) / VIEW[1], g.w / VIEW[0], g.h / VIEW[1]] as [number, number, number, number] }));
   }, [sheet, cost, card.mood]);
-  const n = (v: number) => String(v).padStart(2, "0");
-  const kind = cardFrame(lib.cards, card);
-  const frame = kind ? `image_card_frame_small_gauge_${n(card.rarity)}_${n(kind)}_${n(card.style)}` : `image_card_frame_small_${n(card.rarity)}_${n(card.style)}`;
   return (
     <span className={`relative block aspect-[168/228] overflow-hidden bg-surface ${dim ? "opacity-40" : ""} ${className}`}>
       <img src={artUrl(card.id)} alt="" loading="lazy" decoding="async" className="h-full w-full" />
-      {sheet && <SheetPicture sheet={sheet} name={frame} box={[0, 0, 1, 1]} />}
+      {sheet && <SheetPicture sheet={sheet} name={frameName(card, lib.cards)} box={[0, 0, 1, 1]} />}
       {/* 33 skills name an icon the game has no picture for; they show none */}
-      {icon > 0 && !iconHidden && (
-        <img src={skillIconUrl(icon)} alt="" loading="lazy" decoding="async" onError={() => setIconHidden(true)} className="absolute"
+      {icon > 0 && icon !== missing && (
+        <img src={skillIconUrl(icon)} alt="" loading="lazy" decoding="async" onError={() => setMissing(icon)} className="absolute"
           style={{ left: `${ICON[0] * 100}%`, top: `${(1 - ICON[3]) * 100}%`, width: `${(ICON[2] - ICON[0]) * 100}%`, height: `${(ICON[3] - ICON[1]) * 100}%` }} />
       )}
       {sheet && digits.map((g, i) => <SheetPicture key={i} sheet={sheet} name={g.sp} box={g.box} />)}
