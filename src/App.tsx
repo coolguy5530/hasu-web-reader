@@ -49,7 +49,7 @@ import { BookmarksPanel } from "./components/BookmarksPanel";
 import { StorySelector } from "./components/StorySelector";
 import { UpNextCard } from "./components/UpNext";
 import { useMedia } from "./useMedia";
-import { liveTarget, loadStoryIndex, loadStoryLives, nextItem, targetAttrs, type StoryLive } from "./storyTimeline";
+import { liveTarget, loadStoryIndex, loadStoryLives, nextItem, storyLivesComplete, targetAttrs, type StoryLive } from "./storyTimeline";
 import type { StoryIndex } from "./types/storyIndex";
 import { CastPanel, CastStrip } from "./components/CastStrip";
 import { castParam, useCastState } from "./castSwapStore";
@@ -148,13 +148,13 @@ function translateSceneComment(commentJp: string | null): string {
 
 // a line's voice that doesn't start (a stalled download) holds its stage this long at most
 const LINE_START_TIMEOUT_MS = 2000;
+/** Up next shows in a part's last this many lines. */
+const UP_NEXT_LINES = 3;
 // auto mode reading on into the next part of the same recording: the voice plays on into the line while its stage comes
 // in for this long, then holds until it's ready (a cached line's gate settles well within it)
 const VOICE_HOLD_MS = 150;
 /** localStorage: the reader's Read on setting ("1" on). */
 const READ_ON_KEY = "hasu-reader.read-on";
-/** Up next shows in a part's last this many lines. */
-const UP_NEXT_LINES = 3;
 
 // the stage subtitles' languages, picked in the drawer, the full-screen settings and the panel under the progress bar
 const SUBTITLE_LANGUAGE_OPTIONS = (
@@ -795,14 +795,17 @@ export default function App() {
   // (src/storyTimeline.ts: the next part, the next chapter, or a Fes×LIVE streamed in between), as the live viewer and the
   // MV player offer what follows in their last seconds. The reader steps by lines, not a clock: three lines are about the
   // live viewer's 20 s. The script's foot offers the same. The timeline's files (story_index, the chapter menu's too,
-  // story_lives and live_index) load with the first part; after a failure they're tried again with the next part and
-  // once the end is near, as the chapter menu tries again when it reopens
+  // story_lives, live_index and live_youtube) load once the first part's first line is up, so they don't hold up its
+  // download on a slow phone; after a failure they're tried again with the next part and once the end is near, as the
+  // chapter menu tries again when it reopens
   const [timelineData, setTimelineData] = useState<{ index: StoryIndex; lives: StoryLive[] | null } | null>(null);
   const scenarioScriptId = scenario?.scriptId ?? null;
   const nearEnd = !!scenario && currentTurnIndex >= scenario.turns.length - UP_NEXT_LINES;
-  const timelineComplete = !!timelineData?.lives;
+  const timelineComplete = !!timelineData?.lives && storyLivesComplete();
+  // (Auto mode's Read on waits for it to arrive, not for each reload after a failed part of it: that would restart its wait)
+  const timelineLoaded = !!timelineData;
   useEffect(() => {
-    if (!scenarioScriptId || timelineComplete) return;
+    if (!scenarioScriptId || !firstTurnReady || timelineComplete) return;
     let live = true;
     Promise.all([loadStoryIndex(), loadStoryLives().catch(() => null)]).then(
       ([index, lives]) => live && setTimelineData({ index, lives }),
@@ -811,7 +814,7 @@ export default function App() {
     return () => {
       live = false;
     };
-  }, [scenarioScriptId, nearEnd, timelineComplete]);
+  }, [scenarioScriptId, firstTurnReady, nearEnd, timelineComplete]);
   // what the reader opens is its catalog: a part the index lists but the catalog lacks isn't offered
   const catalogIds = useMemo(() => new Set(catalog.map((e) => e.scriptId)), [catalog]);
   const upNextFound = useMemo(
@@ -826,8 +829,9 @@ export default function App() {
     () => timelineData?.index.series.find((s) => s.parts.some((p) => p.scriptId === scenarioScriptId))?.id ?? null,
     [timelineData, scenarioScriptId]
   );
-  // the part whose Up next was hidden with its X (it comes back in the next part)
+  // the part whose Up next was hidden with its X (it comes back in the next part, and in this one when it's opened again)
   const [upNextHiddenFor, setUpNextHiddenFor] = useState<string | null>(null);
+  useEffect(() => setUpNextHiddenFor(null), [scenarioScriptId]);
   // a short stage (a phone either way up) outside full screen: Up next as one compact row (a hook: up here with the
   // others, above the reader's early return for a part still loading)
   const shortStage = useMedia("(max-width: 639px), (max-height: 500px)");
@@ -1097,7 +1101,7 @@ export default function App() {
     // Auto stops (but while Read on is on and the timeline is still loading, it waits for it: this effect runs again when
     // it arrives)
     if (last && !closingAhead && !readOnWouldContinueRef.current) {
-      if (readOn && !timelineData) return;
+      if (readOn && !timelineLoaded) return;
       setAutoPlay(false);
       return;
     }
@@ -1126,7 +1130,7 @@ export default function App() {
       setCurrentTurnIndex((i) => Math.min(i + 1, scenario.turns.length - 1));
     }, waitMs);
     return () => window.clearTimeout(timer);
-  }, [autoPlay, lineFinished, currentTurn, scenario, settings.autoPlayDelaySec, sharesVoiceWithNext, stageReady, closingAhead, readOn, timelineData]);
+  }, [autoPlay, lineFinished, currentTurn, scenario, settings.autoPlayDelaySec, sharesVoiceWithNext, stageReady, closingAhead, readOn, timelineLoaded]);
 
   // Keep a shared multi-line recording running past the split point only in auto mode
   useEffect(() => {
@@ -1519,7 +1523,7 @@ export default function App() {
       ? catalog[currentEpisodeIdx + 1]
       : null;
 
-  /** A part picked in the chapter menu or Up next. */
+  /** A part picked in the chapter menu, Up next or the script's foot. */
   const openPart = (scriptId: string, fromStart = false) => {
     // Picking a part is the gesture that starts it: release the start hold, but don't start
     // the held line first when it belongs to the part being left.
@@ -1541,7 +1545,7 @@ export default function App() {
   const footerNext = (upNextFound?.part && catalog.find((e) => e.scriptId === upNextFound.part!.part.scriptId)) || nextEpisode;
   const showUpNext =
     !!upNext &&
-    currentTurnIndex >= scenario.turns.length - UP_NEXT_LINES &&
+    nearEnd &&
     upNextHiddenFor !== scenario.scriptId &&
     firstTurnReady &&
     !openingPlaying &&
@@ -1567,7 +1571,7 @@ export default function App() {
       <UpNextCard
         item={upNext}
         passed={upNextFound?.passed ?? []}
-        partAfterLive={upNext?.kind === "live" ? upNextFound?.part ?? null : null}
+        partAfterLive={upNext.kind === "live" ? upNextFound?.part ?? null : null}
         currentSeriesId={currentSeriesId}
         onOpenPart={openPart}
         onDismiss={() => setUpNextHiddenFor(scenario.scriptId)}
