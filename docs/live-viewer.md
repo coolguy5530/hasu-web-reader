@@ -319,6 +319,10 @@ the formats are in `scripts/mrs_export.py`'s docstring. In short:
     of false closures (under a third agreeing, Fes×LIVE songs). fes-20231228 and fes-20240131 are the two lives whose
     bodies run 0.30 s late too (`--body-delay`, "The 2023 SyncMotionData body"). The 2023 With×MEETS lips sit 0.07–0.09 s
     behind their audio (`live_lip_sync.py`, 2026-12-24), about the 0.08 s past which a live is re-synced; not changed.
+    The 7 shifted lives' `expressions.json` were re-exported with `--faces-only` and uploaded on 2026-12-24 (the user's OK):
+    each is the bucket's file with every packet moved earlier by its live's delay at that time (a constant, or interpolated
+    between the pairs), rows otherwise identical. `--faces-only` leaves index.json as it was, so their `clock` has no
+    `exprDelay`: `EXPR_DELAY` in `mrs_export.py` is the record of what they use.
 - **103期2月度 packs muscles as (value + 1) × 10000** instead of value × 1000 (every other MRS
   recording, even 3月度, uses ALST's packing). `mrs_export.py` spots it by the raw median (≈10000 at
   rest instead of ≈0) and re-packs; decoded the plain way the members fold over with their legs up.
