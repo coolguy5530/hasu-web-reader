@@ -19,7 +19,7 @@ import { InspixBloom } from "./bloom";
 import {
   StageLighting, copyGlassMaterial, copyLightbakeMaterial, createGlassMaterial, createLightbakeMaterial, createRoomBgMaterial,
   bindProbe, decodeProbeCube, readsProbe, copyOceanMaterial, createOceanMaterial, createSkyDomeMaterial, createVenueShaderMaterial, createUnlitGraphMaterial, RealtimeProbe, type RealtimeProbeJson, isGlass, isGlow, isLightbake, isOcean, isRoomBg,
-  isSkyDome, isVertexWindAlpha, lightReaches, probeFor, UNITY_PROBES, type MainLight, type ReflectionProbe, type RendererTrack,
+  isSkyDome, isVertexWindAlpha, lightReaches, probeFor, UNITY_PROBES, URP_LIT_SHADER, type MainLight, type ReflectionProbe, type RendererTrack,
   type RenderersJson, type AvatarValues,
 } from "./stageLighting";
 import { DmxEngine, type DmxJson, type DmxTimelineJson } from "./dmx";
@@ -735,7 +735,7 @@ export class LiveVenue {
         if (src.alphaTest > 0) m.opacity = 1;
         return m;
       }
-      // Anything else is a shader the viewer hasn't ported (RS_Ocean, RS_Glow, URP Lit, ...): left out
+      // Anything else is a shader the viewer hasn't ported: left out
       // rather than drawn as a flat texture, like the story reader's prepareGameCostume. Listed in the
       // diagnostics (scripts/audit_live_shaders.py lists them for every venue).
       hidden[shader || "(no shader)"] = (hidden[shader || "(no shader)"] ?? 0) + 1;
@@ -747,6 +747,13 @@ export class LiveVenue {
       (mesh.userData.layer ?? (mesh.userData.pid === undefined && mesh.userData.renderer === undefined ? mesh.parent?.userData.layer : 0)) ?? 0;
     const converted = new Map<string, Promise<THREE.Material>>();
     const probeIds = new Map<ReflectionProbe, number>();
+    // A mesh on a character's rig (an ancestor `…Hips`): the stage export leaves the character's skinned body out, so
+    // what hangs off its bones stays at the bind pose with nothing under it. The URP Lit ones (金沢's background people's
+    // hair, the halls' penlight holders) are left out with their character; the crowd draws the audience (audience.ts).
+    const onRig = (mesh: THREE.Object3D) => {
+      for (let o = mesh.parent; o; o = o.parent) if (/(^|[_:])Hips$/.test((o.userData.name as string | undefined) ?? o.name)) return true;
+      return false;
+    };
     await Promise.all(
       meshes.map(async (mesh) => {
         const srcs = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
@@ -760,8 +767,13 @@ export class LiveVenue {
         const unityProbe = named !== undefined ? probes.find((p) => p.name === named) : undefined;
         if (unityProbe) unityMatched.add(path!);
         const probe = unityProbe ?? probeFor(probes, bounds(mesh), sky);
+        const rigged = onRig(mesh);
         const mats = await Promise.all(
           srcs.map(async (s) => {
+            if (rigged && s.userData.unityShader === URP_LIT_SHADER) {
+              hidden["URP Lit on a character"] = (hidden["URP Lit on a character"] ?? 0) + 1;
+              return off;
+            }
             // one conversion per material, light state and (for the materials that reflect one) probe:
             // batches group renderers by it (batchVenue). By probe object, not name: stage 18 has two
             // probes called "Reflection Probe"

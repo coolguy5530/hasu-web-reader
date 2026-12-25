@@ -32,8 +32,9 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from glb_brotli import decode_glb  # noqa: E402
 
-# keep in step with stageLighting.ts isLightbake (LIGHTBAKE_SHADER plus BYOUBU_SHADER) and LiveStage.prepareVenue
-LIGHTBAKE = re.compile(r"(^|/)(RS_LightBake_|RS_LightMap_Unlit|RS_FlowerSeal|RS_Kirakira_Byoubu_2510$)")
+# keep in step with stageLighting.ts isLightbake (LIGHTBAKE_SHADER plus BYOUBU_SHADER and URP_LIT_SHADER) and
+# LiveStage.prepareVenue
+LIGHTBAKE = re.compile(r"(^|/)(RS_LightBake_|RS_LightMap_Unlit|RS_FlowerSeal|RS_Kirakira_Byoubu_2510$)|^Universal Render Pipeline/Lit$")
 VENUE_PORTED = {"Ip0013/BG/unlit_lightmap_uv2_cull": "room background", "Shader Graphs/RS_Glass": "glass",
                 "Shader Graphs/RS_SkyDomeRepeat_MultiTex": "sky dome", "Shader Graphs/RS_Ocean": "ocean",
                 "Effect/RS_Glow": "glow", "Shader Graphs/RS_VertexWind_Alpha": "vertex wind (alpha)",

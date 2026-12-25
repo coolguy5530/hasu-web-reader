@@ -296,8 +296,20 @@ const vec3Of = (c: number[] | undefined, d: number): THREE.Vector3 =>
 export function isLightbake(src: THREE.Material): boolean {
   const u = src.userData.unity as UnityMaterial | undefined;
   const shader: string = src.userData.unityShader ?? "";
-  return !!u?.floats && (LIGHTBAKE_SHADER.test(shader) || shader === BYOUBU_SHADER);
+  return !!u?.floats && (LIGHTBAKE_SHADER.test(shader) || shader === BYOUBU_SHADER || shader === URP_LIT_SHADER);
 }
+
+/**
+ * URP's own Lit shader, on a few small venue objects (2026-12-24): Izumi's clothes-rack cords (`net`, cloth_line3) and
+ * floor (3d_stage_32), a shadow in the lesson room (07), 01/18's front tables, 23's mirror-ball wire and 31's fire stand.
+ * (The halls' `powa_Floor` / `*_PowaFloor` use it too, but start with their renderers disabled; 金沢's background
+ * people's hair and the halls' penlight holders hang off characters the export leaves out, LiveVenue's onRig.) It is
+ * the lighting the URP Lit variants above feed their
+ * albedo to (FRAG's PBR), here with _BaseMap × _BaseColor as the albedo and _Metallic / _Smoothness as they are (none
+ * has a _MetallicGlossMap); _Surface 1 is alpha-blended without depth writes (_ZWrite), whatever alpha mode the export
+ * gave it. Until then the viewer left them out (the cords missing in wm-20250417 and -0519, #444; #354).
+ */
+export const URP_LIT_SHADER = "Universal Render Pipeline/Lit";
 
 /**
  * 竜胆祭's gold folding screens (3d_stage_37 `Byoubu_L1/L2/R1/R2`), from the forward program (5.1.0 iOS bundle, variant
@@ -388,7 +400,7 @@ export const UNITY_PROBES: Record<string, Record<string, string>> = {
  */
 export function readsProbe(src: THREE.Material): boolean {
   const shader: string = src.userData.unityShader ?? "";
-  return /RS_LightBake_Ref|RS_FlowerSeal|RS_Kirakira_Byoubu/.test(shader) ? isLightbake(src) : isGlass(src) || isOcean(src);
+  return /RS_LightBake_Ref|RS_FlowerSeal|RS_Kirakira_Byoubu/.test(shader) || shader === URP_LIT_SHADER ? isLightbake(src) : isGlass(src) || isOcean(src);
 }
 
 /** Point a material's probe uniforms (uEnv, uEnvIntensity, uEnvFlip) at a probe, and register it. */
@@ -1261,11 +1273,13 @@ export async function createLightbakeMaterial(
   // BYOUBU); the seal and the screens reflect their own probes
   const seal = shader.includes("RS_FlowerSeal");
   const byoubu = shader === BYOUBU_SHADER;
-  const pbr = seal || byoubu || shader.includes("RS_LightBake_Ref");
+  const urpLit = shader === URP_LIT_SHADER;
+  const pbr = seal || byoubu || urpLit || shader.includes("RS_LightBake_Ref");
   // RS_LightMap_Unlit(CutOut) and RS_LightBake_Add_Both_Simple have no light layers (no _A_Lightmap
   // property; their materials can keep stale layer colours from another shader). Every other one
   // defaults an unassigned _A_Lightmap to white (the hall's stage floor and flower seal have none).
-  const layers = !lmUnlit && !shader.includes("Both_Simple");
+  const layers = !lmUnlit && !urpLit && !shader.includes("Both_Simple");
+  const transparent = urpLit ? f._Surface === 1 : src.transparent;
   const lightColor = light && pbr
     ? new THREE.Vector3(light.color[0], light.color[1], light.color[2]).multiplyScalar(light.intensity)
     : new THREE.Vector3();
@@ -1275,7 +1289,8 @@ export async function createLightbakeMaterial(
     fragmentShader: FRAG,
     // RS_FlowerSeal_2603's alpha is the base map's alone (its forward program), and every BGP timeline
     // sets its _BaseColor alpha to 0: through base.a × _BaseColor.a the seal disappeared
-    defines: { ...(pbr && probe ? { PBR: "" } : {}), ...(seal ? { ALPHA_BASE_ONLY: "" } : {}), ...(byoubu ? { BYOUBU: "" } : {}) },
+    // URP Lit is lit with or without a probe (none: its reflection is black)
+    defines: { ...(pbr && (probe || urpLit) ? { PBR: "" } : {}), ...(seal ? { ALPHA_BASE_ONLY: "" } : {}), ...(byoubu ? { BYOUBU: "" } : {}) },
     uniforms: {
       uEnv: { value: probe?.cube ?? null },
       uEnvIntensity: { value: probe?.intensity ?? 0 },
@@ -1283,7 +1298,7 @@ export async function createLightbakeMaterial(
       uMetalMap: { value: await raw(seal || byoubu ? "_Mask" : "_MetallicMap", WHITE) },
       uMetalUv2: { value: seal ? 0 : 1 }, // BYOUBU samples _Mask on uv0 itself
       uMetallic: { value: f._Metallic ?? (byoubu ? 1 : 0) },
-      uSmoothness: { value: (seal || byoubu ? f._Smoothness : f._Glossiness) ?? (byoubu ? 1 : 0.5) },
+      uSmoothness: { value: (seal || byoubu || urpLit ? f._Smoothness : f._Glossiness) ?? (byoubu ? 1 : 0.5) },
       // the screens' normal map (its shader default: white), the only lightbake shader with one
       ...(byoubu ? { uNormalMap: { value: await raw("_NormalMap", WHITE) }, uNormalScale: { value: f._NormalScale ?? 1 } } : {}),
       uBase: { value: baseSlot ? await raw(baseSlot, WHITE) : WHITE },
@@ -1301,11 +1316,11 @@ export async function createLightbakeMaterial(
       uAColor: { value: CHANNELS.map((ch) => vec3Of(c[`_A_Lightmap_${ch}`], 0)) },
       uAIntensity: { value: CHANNELS.map((ch) => f[`_A_Lightmap_${ch}_Intensity`] ?? 1) },
       uAlphaTest: { value: src.alphaTest }, // the export's alphaCutoff (export_live_stage.py picks the shader's threshold)
-      uBlend: { value: src.transparent ? 1 : 0 },
+      uBlend: { value: transparent ? 1 : 0 },
     },
-    transparent: src.transparent,
+    transparent,
     side: src.side,
-    depthWrite: src.depthWrite,
+    depthWrite: urpLit ? (f._ZWrite ?? (transparent ? 0 : 1)) > 0.5 : src.depthWrite,
   });
   m.userData = { ...src.userData, lightbake: true };
   return m;
