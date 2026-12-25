@@ -603,16 +603,11 @@ def main() -> None:
     # (Link-Like System) and the 11 URs with their own get movie BGM repeat it. Every other card has 0, so no BGM plays
     # (docs/card-viewer.md, "Get movie BGM")
     train_bgm = {int(r["CardSeriesId"]): int(r["OverrideBgm"]) for r in style_movies if r["MovieType"] == "2" and int(r["OverrideBgm"]) > 1}
-    # the card page plays it for the voice message too (the MovieType 3 row), so the two must agree
+    # the card page plays it for the voice message too (the MovieType 3 row), so the two must agree; a training row of 1
+    # (a cue the game would play, which > 1 drops) stops the build too
     for r in style_movies:
-        if r["MovieType"] == "3" and int(r["CardSeriesId"]) in train_bgm and int(r["OverrideBgm"]) != train_bgm[int(r["CardSeriesId"])]:
-            sys.exit(f"{r['CardSeriesId']}: StyleMovies' two training rows set different OverrideBgm")
-    # 廻天の車窓 / 再臨の車窓 (the second 2025 PARTY!, 1050418): the dump gives their Get movie the standard cue
-    # (OverrideBgm 1) and their training movies none (0), but a recording of the game's gallery plays 絢爛たる舞台, the
-    # PARTY! track, under 再臨の車窓's 特訓2回目, as the first PARTY!'s cards set on all three rows (#515,
-    # docs/data-not-from-the-dump.md)
-    for sid in (1051511, 1052511):
-        get_movie_bgm[sid] = train_bgm[sid] = 10501101
+        if r["MovieType"] in ("2", "3") and int(r["OverrideBgm"]) != train_bgm.get(int(r["CardSeriesId"]), 0):
+            sys.exit(f"{r['CardSeriesId']}: StyleMovies' training row {r['MovieType']} sets OverrideBgm {r['OverrideBgm']}, not {train_bgm.get(int(r['CardSeriesId']), 0)}")
     full_art = ROOT / "public" / "assets" / "gacha" / "card-full"
     one_art = 0
     for sid in sorted(series_info):
