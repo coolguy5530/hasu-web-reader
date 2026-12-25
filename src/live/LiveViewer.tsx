@@ -2046,6 +2046,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
   const loadPill = (
     <PillView
       shown
+      announcePct={false}
       tone="dark"
       compact={loadInRow}
       label={loadInRow

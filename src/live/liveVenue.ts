@@ -242,7 +242,7 @@ export class LiveVenue {
   /** The textures the venue's GLBs made (prepareVenue), freed with it. */
   private ownTextures = new Set<THREE.Texture>();
   private settle: (loaded: boolean) => void = () => undefined;
-  /** Resolves once the model is in (true) or couldn't be (false), after show(true). */
+  /** Resolves once the model is in (true) or couldn't be (false), after show(true); hidden while it downloads, not until the next show. */
   readonly whenSettled = new Promise<boolean>((resolve) => (this.settle = resolve));
 
   constructor(

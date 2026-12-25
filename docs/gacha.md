@@ -636,7 +636,7 @@ silence on the same timing. Measured 2026-12-18 on the dev server: the pack's 22
 files 35 ms after it, a UR intro 53 ms after it.
 
 **Waiting** (`src/gacha/loading.tsx`; the pill itself is `src/components/LoadingPill.tsx`'s light look, shared with the
-choreo viewer's dark one since 2026-12-25, and the streamed bytes `src/engine/download.ts`; asked for 2026-12-19: "just like Project SEKAI, loading bars in all parts of the
+choreo viewer's dark one since 2026-12-24, and the streamed bytes `src/engine/download.ts`; asked for 2026-12-19: "just like Project SEKAI, loading bars in all parts of the
 gacha"). Project SEKAI 7.2.0 has two: `ScreenLayerNetworkIndicator`, a small spinner in the bottom-right corner while
 something loads, and `ScreenLayerLoading`, a full screen with a gauge filled by (files done + the current file's
 fraction) / count, never going down, shown when a batch must arrive before a screen (research in

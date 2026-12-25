@@ -31,12 +31,12 @@ const GLB_HEADER: LengthHeader = {
 /**
  * GLTFLoader.loadAsync for a .glb, with the download's progress in bytes (glbDownloads; download.ts reads the total
  * from the GLB's header, as FileLoader's Content-Length can't give it). `signal` stops the download: the promise then
- * rejects with its AbortError.
+ * rejects with its AbortError, also when it comes while the bytes are parsed.
  */
 export async function loadGlbWithProgress(loader: GLTFLoader, url: string, signal?: AbortSignal): Promise<GLTF> {
   const progress: GlbProgress = { loaded: 0, total: 0 };
   inFlight.set(url, progress);
-  let data: ArrayBuffer | null;
+  let data: ArrayBuffer;
   try {
     data = await fetchWithProgress(loader.manager.resolveURL(url), (loaded, total) => {
       progress.loaded = loaded;
@@ -45,6 +45,7 @@ export async function loadGlbWithProgress(loader: GLTFLoader, url: string, signa
   } finally {
     if (inFlight.get(url) === progress) inFlight.delete(url);
   }
-  if (!data) throw new Error(`HTTP error: ${url}`);
-  return loader.parseAsync(data, THREE.LoaderUtils.extractUrlBase(url));
+  const gltf = await loader.parseAsync(data, THREE.LoaderUtils.extractUrlBase(url));
+  signal?.throwIfAborted(); // let go of while it parsed (parsing can't be stopped): dropped all the same
+  return gltf;
 }

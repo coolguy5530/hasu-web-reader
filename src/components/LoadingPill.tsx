@@ -38,6 +38,7 @@ export function PillView({
       role="status"
       aria-live="polite"
       aria-label={shown ? `${label} ${announcePct && pct !== null ? `${pct}%` : ""}`.trim() : undefined}
+      aria-hidden={!shown || undefined}
       className={`pointer-events-none flex min-w-0 items-center transition-opacity duration-200 ${
         light
           ? "gap-2.5 rounded-full bg-white/95 py-2 pl-3.5 pr-3 shadow-lg"

@@ -3,9 +3,11 @@
  *
  * The total is Content-Length (readable cross-origin), or, for a file that holds its own length in a header (`header`: a
  * GLB's bytes 8-11), that: the bucket's GLBs are Brotli-encoded (#196), so their Content-Length is the compressed size
- * while the body counts decoded bytes, and a kept copy (assetCache.ts) has no length at all. A known total is allocated
- * once and written into as the chunks come (a 30 MB venue isn't held twice on a phone); a body longer than it said is
- * kept whole all the same. The fetch goes through window.fetch (signing, retries, the kept copies), and `signal` stops it.
+ * while the body counts decoded bytes, and a kept copy (assetCache.ts) has no length at all. A header's length is
+ * allocated once and written into as the chunks come (a 30 MB venue isn't held twice on a phone); Content-Length isn't
+ * (it can be an encoded size, and Content-Encoding can't be read cross-origin). A body longer than its total is kept
+ * whole, its progress held at the total. The fetch goes through window.fetch (signing, retries, the kept copies), and
+ * `signal` stops it.
  */
 
 /** A header that holds the file's whole length: its size, and the length read from it (null: not this kind of file). */
@@ -18,18 +20,18 @@ export interface LengthHeader {
 const MAX_TRUSTED_LENGTH = 1 << 30;
 
 /**
- * The bytes of `url`, or null for an HTTP error. `onProgress(loaded, total)` as they arrive (total 0 while unknown;
- * loaded never past a known total), and (n, n) once all n are in.
+ * The bytes of `url` (an HTTP error throws, with its status). `onProgress(loaded, total)` as they arrive (total 0 while
+ * unknown; loaded never past a known total), and (n, n) once all n are in.
  */
 export async function fetchWithProgress(
   url: string,
   onProgress: (loaded: number, total: number) => void,
   { signal, header }: { signal?: AbortSignal; header?: LengthHeader } = {},
-): Promise<ArrayBuffer | null> {
+): Promise<ArrayBuffer> {
   const res = await fetch(url, signal ? { signal } : undefined);
   if (!res.ok) {
     void res.body?.cancel().catch(() => {});
-    return null;
+    throw new Error(`HTTP ${res.status}: ${url}`);
   }
   if (!res.body) {
     const b = await res.arrayBuffer();
@@ -38,9 +40,9 @@ export async function fetchWithProgress(
   }
   const reader = res.body.getReader();
   let total = header ? 0 : Number(res.headers.get("content-length")) || 0;
-  // the chunks while the total isn't known; then one buffer of that length, written as they come
+  // the chunks, until a header's length is known; then one buffer of that length, written as they come
   let parts: Uint8Array[] = [];
-  let whole = total && total <= MAX_TRUSTED_LENGTH ? new Uint8Array(total) : null;
+  let whole: Uint8Array | null = null;
   let loaded = 0;
   let headerRead = !header;
   for (;;) {
@@ -49,9 +51,8 @@ export async function fetchWithProgress(
     if (whole && loaded + value.byteLength <= whole.byteLength) whole.set(value, loaded);
     else {
       if (whole) {
-        parts = [whole.subarray(0, loaded)]; // longer than it said (an encoded Content-Length): keep it all
+        parts = [whole.slice(0, loaded)]; // longer than its header said: keep it all
         whole = null;
-        total = 0;
       }
       parts.push(value);
     }
