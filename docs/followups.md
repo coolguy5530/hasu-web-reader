@@ -560,6 +560,33 @@ Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk")
   they're released, as Cleista does (`docs/pjsk-mv.md`, "Ingesting new MVs"; **ask** before it writes to the bucket
   unattended). Kept off `main` on `pjsk-mv-spike` (draft PR #114) until the user says to merge. pjsk-hasu is redirected and archived last
   (**ask** before pushing there).
+- **Against the official videos (2026-12-21)**: all 147 MVs with a video compared; fixed on the branch and in beta the
+  light controllers, light-shaft alpha, hidden dancers, smoke shaders, the camera's height adjustment, Euler rotation
+  orders (upright guitars) and int fields (screens showing the dancers). Left, per the report in the main checkout's
+  `.inspect-tmp/mv-compare/all-1220/REPORT.md`:
+  - **Backdrops and set pieces** (#365): blank or black backdrops, chroma-green panels, extra set pieces, lens flares
+    not exported (height fog is since 2026-12-24, #398).
+  - **Crowds, penlights, single effects** (#366).
+  - **Lighting and post differences** (#367). (CharacterOverrideTrack is played since 2026-12-22, PR #391.)
+- **MV field audit** (#398, 2026-12-22): the exports checked field by field against the player (`docs/pjsk-mv.md`, "The
+  field-by-field audit"). Fixed on the branch and in beta: fog, foreground blur, floor reflections (planar too),
+  effect light and keywords, clip choice, post track types, int curves, CopyTransform and StageObjDrawCameraSelect,
+  material channels, texture-only shaders, particle modes (world-space ones on a moving binding too), Unity's built-in
+  meshes, monitors, sprites, ShaderProperty and skinned meshes in effect prefabs, effects on the sub camera's rig. Left:
+  - **Sitting and guitar bodies** for the Original tile's PJSK dancers (35 and 42 MVs): `sit_body` / `guitar_body`
+    spring-bone settings (`docs/pjsk-mv.md`, "Sitting and guitar bodies"); low value while that tile wears base costumes.
+  - **Stretched billboards' camera velocity** (6 systems in 0368): Unity's `Camera.velocity` needs frames a batchmode
+    oracle doesn't run; measure it in a played scene, then play it.
+  - **The dancers' light and character tracks** (2026-12-24): DirectionalLight shadow colour, threshold and HSV,
+    specular colour, `CharacterPartsAmbientLightTrack` (28 MVs), `SpringBoneSlowTrack` (7), `WaterEyeTrack` (52):
+    the game's values are for PJSK shading, not the Hasu toon. The user wants them mapped (2026-12-24): options being
+    prototyped behind the dev flag `?charLight=` on `pjsk-mv-spike`, compared with the official videos.
+  - `MeshEnable_*` clips on the Character tracks (13 MVs): two objects the game builds at runtime, unknown
+    (`docs/pjsk-mv.md`, "Hidden dancers and props").
+    `scripts/check_mv_coverage.py` lists what's left and fails on a value nobody has checked; run it after each export.
+- **Insert copies against the official videos** (#392, 2026-12-22): the copies and override tracks of 26 MVs play
+  (`docs/pjsk-mv.md`, "Insert copies"); 0091 and 0277 match their videos, the other 24 have no official upload yet
+  (mostly JP-only songs). Compare them when the videos are downloaded.
 
 ## Side quests (off `main`, CLAUDE.md "Workflow")
 
