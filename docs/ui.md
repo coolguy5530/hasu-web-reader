@@ -132,7 +132,7 @@ plain underlined tabs ("boring"), the newcomers' face icons on each term (a term
 as the specials' label (our build's segment label, unclear). The row moves on by itself every 6 s like the montage, wrapping
 after the last chapter, with a pause button by More and the arrows over the row's edges (in the carousel, not the header: the
 user, 2026-12-19); it waits off screen, in a hidden tab, under a mouse, a finger or keyboard focus
-and with More open, and starts paused under reduced motion; `src/home/story.tsx`), Members (the character viewer's entry, 2026-12-18, shown in the beta build only since 2026-12-21 while the viewer is, the
+and with More open, and starts paused under reduced motion; `src/home/story.tsx`), Members (the character viewer's entry, 2026-12-18; beta-only from 2026-12-21 until the viewer's re-release on 2026-12-25, the
 user's pick: the 13 members as the game's select-card sprites, `live/ui/chara/`, the ones the viewer's member picker shows,
 grouped by unit in the game's order under each unit's logo (28 px tall, Edel Note's square emblem 44 px so it reads, the
 cards' tops kept in line; the 106th term, in no unit, by name), each group in its own box (2026-12-18, the user found the
@@ -214,7 +214,7 @@ widens instead of growing what it has:
 - **Story**: the reader's chapter menu (`StorySelector` inline) drops its own 1024 px column on the front page (the
   reader's drawer keeps it), its synopsis held to `max-w-4xl` for the line length, the special chapters' cards 4 across
   from 1280 px and 5 from 1536 px; the count and Continue reading share a row from 1024 px (the card 576 px).
-- **3D Viewer** (the beta only, as the tab is): the demo's side column 320 px from 1280 px. From 1536 px the members sit beside the demo (a 688 px
+- **3D Viewer**: the demo's side column 320 px from 1280 px. From 1536 px the members sit beside the demo (a 688 px
   column, `MembersRow wrapWide`: two unit boxes a row, wrapping, no paging) and the demo's caption and steps go under
   its picture: across the page the demo (960 × 540 too) was 1 470 px wide at 1920 px and pushed the members below the
   fold; beside them it's about 1 100.
@@ -232,10 +232,10 @@ note with a reload link when a data file fails to load (the old page stayed blan
 On the beta the page grew to eight sections in one scroll, the gacha near the bottom, so the user asked for tabs to find
 your way around: **Lives**, **Story**, **3D Viewer** (first "Characters"; renamed 2026-12-20), **Gacha**, and (the user's
 ask the same day) **SEKAI**, Project SEKAI's MVs, which no page linked to before. The site has had Lives and Story
-since 2026-12-22, with the Gacha and Cards links, the menu and light mode; 3D Viewer and SEKAI stay on the beta (`__BETA__` in `HomeNav.tsx`; their
-sections' modules are only on the beta lane, so `src/Home.tsx` looks them up with `import.meta.glob` rather than importing
-them, and This week's mini calendar the same way). On the front page they switch the page in place (the user's
-pick over tabs that link straight to the viewers). Since 2026-12-25 (the user's ask: consistent and always accessible across the site like Cleista) `useSiteNav` mounts the same header (`md` and up), phone bar (below `md`) and `MENU` on every page — `cards.html` / `card/<series>.html`, `gacha.html` / `gacha/<id>.html`, `live.html` (both the archive list and the choreo viewer), the story reader (`/?story=`), `/?credits=1`, and the beta's `calendar.html`, `collection.html` and `characters.html` — hiding only in full screen or Hide UI, with every tab linking straight to its section and the current section lit (`Lives` on `live.html`, `Story` on the reader, `Gacha` on `gacha.html`, `Cards` on `cards.html` / `collection.html`, `3D Viewer` on `characters.html`; `aria-current="page"`). On subpages the header's title links home (`<a>`, keeping each page's own `<h1>`), each page's own sticky bar sits under the header (`HEADER_OUTER_PX`, 57 px) and full-viewport screens (`gacha.html`, `live.html`, `collection.html`, `characters.html`) size to the room left between the header or phone bar (`PHONE_BAR_SPACE`), while `WideHeader` / `PhoneTabBar` sit at `z-[48]` above `GameMenu` (`z-[45]`) and page subheaders (`z-20`–`z-[35]`) and below modals and full-screen overlays (`z-50`+). What
+since 2026-12-22, with the Gacha and Cards links, the menu and light mode, and 3D Viewer since 2026-12-25 (#464); SEKAI stays on the beta (`__BETA__` in `HomeNav.tsx`; its
+module is only on the beta lane, so `src/Home.tsx` looks it up with `import.meta.glob` rather than importing
+it, and This week's mini calendar the same way). On the front page they switch the page in place (the user's
+pick over tabs that link straight to the viewers). Since 2026-12-25 (the user's ask: consistent and always accessible across the site like Cleista) `useSiteNav` mounts the same header (`md` and up), phone bar (below `md`) and `MENU` on every page — `cards.html` / `card/<series>.html`, `gacha.html` / `gacha/<id>.html`, `live.html` (both the archive list and the choreo viewer), `characters.html`, the story reader (`/?story=`), `/?credits=1`, and the beta's `calendar.html` and `collection.html` — hiding only in full screen or Hide UI, with every tab linking straight to its section and the current section lit (`Lives` on `live.html`, `Story` on the reader, `Gacha` on `gacha.html`, `Cards` on `cards.html` / `collection.html`, `3D Viewer` on `characters.html`; `aria-current="page"`). On subpages the header's title links home (`<a>`, keeping each page's own `<h1>`), each page's own sticky bar sits under the header (`HEADER_OUTER_PX`, 57 px) and full-viewport screens (`gacha.html`, `live.html`, `collection.html`, `characters.html`) size to the room left between the header or phone bar (`PHONE_BAR_SPACE`), while `WideHeader` / `PhoneTabBar` sit at `z-[48]` above `GameMenu` (`z-[45]`) and page subheaders (`z-20`–`z-[35]`) and below modals and full-screen overlays (`z-50`+). What
 each front-page tab holds: Lives the montage, the featured With×MEETS, This week and the Fes×LIVE list; Story Continue reading and the reader's own chapter
 menu ("The Story tab" below); 3D Viewer the viewer's demo (below) and the Members row; SEKAI the 170 song MVs the MV player plays (`live.html?mv=<id>`), by id, with a box that finds a
 title in English or Japanese (katakana and hiragana alike), from `public/data/pjsk_mv_index.json`
@@ -267,13 +267,13 @@ the page (one set of ids for the panel's `aria-labelledby`):
   translucency. Five slots: Lives · Story · MENU · Gacha · Cards. Each tab is a line icon over a 10 px Poppins label, the
   chosen one in the game's #65defc → #938aff gradient, the others the same icon as a CSS mask over `muted` (the game's
   `_gray` twins are #9cacb4). Gacha and Cards are links, outside the tablist as MENU is (and lit on `gacha.html` and `cards.html` / `collection.html`); Cards took SEKAI's slot (the user, 2026-12-21: "remove project sekai from the bottom tabs on mobile, and replace with
-  the card collection"). On the beta the 3D Viewer and SEKAI have no slot: the menu's Collection tile opens the viewer, and
-  `?tab=characters` / `?tab=sekai` (and `characters.html`) still open their sections on a phone, with no tab lit (on the site they open Lives). Pages keep 56 px + the safe area clear at their foot so nothing ends under
+  the card collection"). The 3D Viewer (and on the beta SEKAI) have no slot: the menu's Collection tile opens the 3D Viewer, and
+  `?tab=characters` (and on the beta `?tab=sekai`, plus `characters.html`) still open their sections on a phone, with no tab lit. Pages keep 56 px + the safe area clear at their foot so nothing ends under
   the bar (and `CardPage`'s docked `VoiceDock` sits above it), and `scroll-padding-bottom` keeps keyboard focus above it. The beta's feedback tab sits on the left edge at
   62 % of the height and clears the bar; dragged to its lowest (92 %) on a short phone it can reach it. The montage's
   controls are inside its frame and scroll with it.
 - **Wide** (`md` and up): the page's top header, 56 px, `ink` with a `line` foot, sticking to the top as the page scrolls:
-  the title on the left (`<h1>` on the front page, link home on subpages), the sections as 14 px text tabs (two on the site, four on the beta) and then the Gacha and Cards links (the chosen one in `fg` over a 2 px foot in the game's tab
+  the title on the left (`<h1>` on the front page, link home on subpages), the sections as 14 px text tabs (three on the site, four on the beta) and then the Gacha and Cards links (the chosen one in `fg` over a 2 px foot in the game's tab
   blue, `ui_common_tab_base_on` #7cb5fd; the others `muted`), and MENU at its right. The tagline stays in the page under it on the front page.
   From 1024 px each tab and link has the phone bar's icon before its label (the user, 2026-12-22: "use an icon too like
   we do for the mobile version"), 22 × 18 px: the chosen tab's in the game's gradient, the others' shape in `muted`
@@ -287,7 +287,7 @@ its ARCHIVES screen's `ui_idolmeet_tab_icon_*`): the With×STATION tab's video c
 notebook (story), the collection screen's school-idol star (characters) and card list (Cards; Gacha's until
 2026-12-21), the gacha screen's card ticket for Gacha (the game has no gacha line icon; the user's pick, 2026-12-21), and the MUSIC VIDEO tab's note (SEKAI), cut from their
 labels by `scripts/export_home_tabs_ui.py`. The open tab is in the address
-(`?tab=lives|story`, and on the beta `characters|sekai`, replaced, not pushed, so Back leaves the page); without it, Lives, for everyone
+(`?tab=lives|story|characters`, and on the beta `sekai`, replaced, not pushed, so Back leaves the page); without it, Lives, for everyone
 (the user, 2026-12-20: not Story for someone part-way through a part). The arrow keys, Home and End move between tabs
 (WAI-ARIA tabs, automatic activation); MENU is outside the tablist (it isn't a tab). A tab picked once the page has
 scrolled past the panel's top goes back up to it. The SEKAI tab's accessible name is "Project SEKAI MVs"; the 3D Viewer tab
@@ -317,7 +317,7 @@ lines switch without moving.
   menu as it is while the next page loads (a closing tween there only started before the page changed, which looked broken:
   the user, 2026-12-20); a page restored from the back-forward cache (`pageshow`, `persisted`) has the menu shut at once,
   no tween, and the page's scroll freed, so Back never returns to a stuck menu. Crossing 768 px with the menu open only moves
-  the window (no second opening tween or refocus); the grid's Collection tile opens the card view (`cards.html`; the user, 2026-12-22), and on the beta switches the page to the 3D Viewer tab in place (it has no slot in the phone's bar). The launcher pictures are 978 × 314 with 48 px of glow each side,
+  the window (no second opening tween or refocus); the grid's Collection tile switches the page to the 3D Viewer tab in place (it has no slot in the phone's bar). The launcher pictures are 978 × 314 with 48 px of glow each side,
   the gacha's 942 × 278 with 30, centred on their 882 × 218 buttons. Pressed, a box dims to 78 % in 0.1 s and hovered to
   96 % (ButtonCommon's pressed #c8c8c8 and highlighted #f5f5f5).
 - **スクールアイドルコネクト's badges**: `ui_homemenu_batch_feslive` (280 × 48) and `ui_homemenu_batch_withmeets` (330 × 48),

@@ -546,7 +546,15 @@ export default function CharacterViewer() {
    * (`keepTime`, the Whose part chips) is a switch from where it is, whoever danced it taking hers; else the song
    * starts for everyone at `at`, each dancing her own part, or one no one has (assignParts).
    */
+  /**
+   * A motion or a song picked while paused plays, so it's seen whole (the user, 2026-12-21); a link or a saved scene
+   * that opens paused stays paused, and a dancer's part switched mid-song keeps the pause.
+   */
+  const playIfPaused = () => {
+    if (stage?.paused) stage.setPaused(false);
+  };
   const pickPerformance = (p: PerfChoice, at = 0, keepTime = false) => {
+    if (!keepTime) playIfPaused();
     loadLive(p.live).then(
       (info) => {
         const recorded = info.index.members.map((m) => m.characterId);
@@ -748,7 +756,7 @@ export default function CharacterViewer() {
           return !!p && p.live === info && p.song === song;
         };
         // a song picked starts there for everyone; else who comes on joins the song where it is (a link: its clock)
-        const at = g.at ?? (ids.some(sameSong) ? stage.time : takeLinkTime());
+        const at = g.at ?? (ids.some(sameSong) ? (stage.songTime ?? 0) : takeLinkTime());
         // several: each where her recording puts her on the stage, round the stand of one already in the formation
         // (else the stage's middle), as LiveStage places them; alone: round her own spot, as before
         // (and alone, with the live's stage or camera on: they're in the stage's own space, from its middle)
@@ -797,14 +805,15 @@ export default function CharacterViewer() {
       stage.setClock(null);
     };
     // another song of the same live, or a new point in it, moves the sound there (another performer: it's already there)
-    if (Math.abs(a.currentTime - (song.start + stage.time)) > 0.25) a.currentTime = song.start + stage.time;
+    const at = () => song.start + (stage.songTime ?? 0);
+    if (Math.abs(a.currentTime - at()) > 0.25) a.currentTime = at();
     stage.setClock(clock);
     stage.onSeek = (t) => {
       a.currentTime = song.start + t;
     };
     const tryPlay = () => {
       pending = true;
-      if (Math.abs(a.currentTime - (song.start + stage.time)) > 0.05) a.currentTime = song.start + stage.time;
+      if (Math.abs(a.currentTime - at()) > 0.05) a.currentTime = at();
       a.play().then(
         () => (pending = false),
         () => {
@@ -860,7 +869,8 @@ export default function CharacterViewer() {
   // the play bar's title: the story motion's name, or the song and whose part the chosen member dances
   const performer = perfChoice?.by;
   useEffect(() => {
-    if (liveOn) {
+    // the song's name while she dances it; a story motion's once she's left it, though the others dance on
+    if (liveOn && performer !== undefined) {
       const who = performer !== undefined ? castMember(performer) : undefined;
       setMotionLabel(`${liveOn.song.sub || liveOn.song.label}${who ? ` · ${who.ja}` : ""}`);
       return;
@@ -1070,6 +1080,14 @@ export default function CharacterViewer() {
   };
   const linkStateRef = useRef(linkState);
   linkStateRef.current = linkState;
+  // the beta build only: the scene's whole link (what Copy link writes), which scripts/render_viewer_demo.mjs samples while
+  // it records the front page's 3D Viewer demo, so a tap on the demo opens the scene on screen at that moment
+  useEffect(() => {
+    if (!__BETA__ || !stage) return;
+    const w = window as unknown as { __characterLink?: () => string };
+    w.__characterLink = () => buildLink(linkStateRef.current(), true);
+    return () => void delete w.__characterLink;
+  }, [stage]);
 
   // ---- undo and redo (sceneHistory.ts): the stage's states as the link describes them, taken once it's been still
   const history = useRef(new SceneHistory());
@@ -1256,6 +1274,7 @@ export default function CharacterViewer() {
   const currentLook = looks.find((l) => l.worn === worn && l.expression === expression && !perfChoice && l.motion?.id === motion?.id && l.motion?.intro === motion?.intro)?.id ?? null;
   const applyLook = (l: SavedLook) => {
     if (perfChoice) dropPart(selId); // she leaves the live, as a story motion picked does
+    playIfPaused();
     setWorn(l.worn);
     const mo = l.motion ?? signatureOf(characterOf(faceOf(l.worn)));
     // the same motion goes on playing
@@ -1386,7 +1405,7 @@ export default function CharacterViewer() {
   const frame = (shot: Shot | null, angle: Angle | null) => {
     const s = shot ?? framing.shot ?? "full";
     setFraming({ shot: s, angle });
-    stage?.frame(s, angle);
+    stage?.frame(s, angle, true);
   };
 
   /** `keep`: the camera moves to keep her size (View's "Keep her size"); matching a picture's floor only sets the lens. */
@@ -1618,7 +1637,7 @@ export default function CharacterViewer() {
           label={motionLabel}
           fanCam={fanCam}
           onFanCam={(on) => stage.setFanCam(on)}
-          title={liveOn ? `${liveOn.info.index.title} · ${liveOn.song.label}` : (motion?.id ?? "")}
+          title={liveOn && perfChoice ? `${liveOn.info.index.title} · ${liveOn.song.label}` : (motion?.id ?? "")}
           centre={barCentre}
           bottom={barBottom}
           abovePhoneBar={!nav.wide && navShown}
@@ -1661,6 +1680,7 @@ export default function CharacterViewer() {
                 onPick={(id, intro) => {
                   // only she leaves the live: the others dance on
                   dropPart(selId);
+                  playIfPaused();
                   setMotion({ id, intro, signature: cid !== null && id === signatureOf(cid).id });
                 }}
                 stage={stage}
@@ -2412,7 +2432,7 @@ function LivesPanel({ cid, current, playing, taken, together, stage, onPick }: {
     // takes hers); she joins it so if she wasn't dancing
     const pickMember = (m: number) => {
       setBy(m);
-      if (playingHere && m !== current?.by) onPick({ live: open, song: playingHere.song, by: m }, stage?.time ?? 0, true);
+      if (playingHere && m !== current?.by) onPick({ live: open, song: playingHere.song, by: m }, stage?.songTime ?? 0, true);
     };
     return (
       <div>
@@ -2518,8 +2538,10 @@ function SongRow({ song, on, stage, disabled, onPlay }: {
   };
   useEffect(() => {
     if (!on || !stage) return;
-    setT(stage.time);
-    return stage.addTimeListener((time) => setT((x) => (Math.abs(x - time) < 0.25 ? x : time)));
+    // (the song's place, which the play bar's isn't when the selected member has left it for a story motion)
+    const song = () => stage.songTime ?? 0;
+    setT(song());
+    return stage.addTimeListener(() => setT((x) => (Math.abs(x - song()) < 0.25 ? x : song())));
   }, [on, stage]);
   return (
     <li className={`relative rounded-md px-2 pb-1 pt-1.5 ${on ? "bg-game-pale" : ""}`}>

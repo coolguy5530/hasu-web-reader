@@ -131,30 +131,6 @@ function sharePages(basePath: string, assetBaseUrl: string, siteOriginEnv: strin
   };
 }
 
-/** The site's characters.html while the character viewer is the beta's only: it's coming back, and the way home. */
-function charactersPlaceholder(base: string): string {
-  return `<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>Characters in 3D — Hasunosora Archive</title>
-<style>
-  body { margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center; background: #0b0f14;
-    color: #e8edf2; font: 16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; text-align: center; padding: 24px; }
-  a { color: #9db8ff; }
-</style>
-</head>
-<body>
-<main>
-<p>The character viewer is coming back soon.</p>
-<p><a href="${base}">Hasunosora Archive</a></p>
-</main>
-</body>
-</html>
-`;
-}
-
 export default defineConfig(({ command, mode }) => {
   const fileEnv = loadEnv(mode, ROOT, "");
   const basePath = process.env.VITE_BASE_PATH || fileEnv.VITE_BASE_PATH || "/";
@@ -185,16 +161,6 @@ export default defineConfig(({ command, mode }) => {
       react(),
       homeThemeScript(),
       sharePages(basePath, assetBaseUrl, process.env.VITE_SITE_ORIGIN ?? fileEnv.VITE_SITE_ORIGIN),
-      {
-        // links to the character viewer shared while it was on the site (2026-12-21) get a page, not GitHub's 404,
-        // while only the beta builds the viewer (above)
-        name: "characters-placeholder",
-        apply: "build",
-        generateBundle() {
-          if (beta) return;
-          this.emitFile({ type: "asset", fileName: "characters.html", source: charactersPlaceholder(basePath) });
-        },
-      },
       {
         // The local store keeps the bucket's encoded objects as stored where gcloud didn't decompress them (gzip:
         // the stage GLBs, 2026-12-16; Brotli: any GLB downloaded since GLBs are stored that way, #196): serve those
@@ -253,16 +219,15 @@ export default defineConfig(({ command, mode }) => {
         input: {
           main: fileURLToPath(new URL("./index.html", import.meta.url)),
           live: fileURLToPath(new URL("./live.html", import.meta.url)),
+          characters: fileURLToPath(new URL("./characters.html", import.meta.url)),
           gacha: fileURLToPath(new URL("./gacha.html", import.meta.url)),
           cards: fileURLToPath(new URL("./cards.html", import.meta.url)),
           // the card collection and the calendar are beta only for now (the live site's first gacha release has the card
-          // view, not the collection: the user, 2026-12-21); so is the character viewer, taken back off the site on
-          // 2026-12-21 (the user: "still a lot of bugs we have to fix"); a dev server serves them either way
+          // view, not the collection: the user, 2026-12-21); a dev server serves them either way
           ...(beta
             ? {
                 collection: fileURLToPath(new URL("./collection.html", import.meta.url)),
                 calendar: fileURLToPath(new URL("./calendar.html", import.meta.url)),
-                characters: fileURLToPath(new URL("./characters.html", import.meta.url)),
               }
             : {}),
         },

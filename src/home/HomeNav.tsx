@@ -7,7 +7,7 @@ import { launchersOnThisDay, loadLaunchers } from "../gacha/onThisDay";
 /**
  * Site-wide navigation (docs/ui.md "Navigation"): consistent, always-accessible tabs across the front page and every
  * subpage, with the game's MENU button opening the game's home menu.
- * - On the front page (src/Home.tsx), Lives and Story (plus 3D Viewer and SEKAI on the beta) switch the page below in
+ * - On the front page (src/Home.tsx), Lives, Story and 3D Viewer (plus SEKAI on the beta) switch the page below in
  *   place (`?tab=`), while Gacha and Cards open their own pages.
  * - On every other page, every tab links straight to its section with the current section highlighted (`aria-current="page"`).
  * - On a phone (below `md`), a bar flush with the screen's foot: Lives · Story · MENU · Gacha · Cards, each the game's
@@ -17,8 +17,8 @@ import { launchersOnThisDay, loadLaunchers } from "../gacha/onThisDay";
  *   then the Gacha and Cards links, and MENU at its right.
  * The menu is the game's HomeMenu window (HeadFootCanvas/Footer/HomeMenu in the client's data.unity3d): スクールアイドル
  * コネクト (the lives), 活動記録 (the story), the gacha button with this day's picture, and the game's eight icon tiles (Collection:
- * the card view, and on the beta the 3D Viewer, which has no slot in the phone's bar), with the game's open and close
- * tweens and MENU's own clips. The beta has two more tabs, 3D Viewer and SEKAI (docs/beta.md).
+ * the 3D Viewer, which has no slot in the phone's bar), with the game's open and close
+ * tweens and MENU's own clips. The beta has one more tab, SEKAI (docs/beta.md).
  * In the front page's light mode (src/home/theme.ts; docs/ui.md "Light mode") the bar and the header are the game's white
  * (`surface`) on its #e7e9ea (`line`), the unchosen icons the _gray twins' #9cacb4, the labels `muted` and `fg` when chosen
  * (the gradient and #9cacb4 are 2.3:1 and under on white), and the menu is the game's own window and backdrop.
@@ -36,8 +36,8 @@ const ALL_TABS = [
 ] as const;
 type TabDef = (typeof ALL_TABS)[number];
 export type HomeTab = TabDef["id"];
-/** The character viewer and the MV player are on the beta only (docs/beta.md), and so are their tabs (the user, 2026-12-22) */
-const HOME_TABS: readonly TabDef[] = __BETA__ ? ALL_TABS : ALL_TABS.filter((t) => t.id !== "characters" && t.id !== "sekai");
+/** The MV player is on the beta only (docs/beta.md), and so is its tab */
+const HOME_TABS: readonly TabDef[] = __BETA__ ? ALL_TABS : ALL_TABS.filter((t) => t.id !== "sekai");
 /**
  * The phone's bar has four slots around MENU, the tabs left of it and the Gacha and Cards links right of it: the 3D Viewer
  * is the menu's Collection tile there, and SEKAI gave its slot to the card view's link (the user, 2026-12-21)
@@ -549,15 +549,14 @@ const sliced = (sprite: string, slice: number): CSSProperties => ({
 /**
  * The Icons grid's tiles (HomeMenuCommonIcons), each a white 168 x 168 ProceduralImage (corner 40) over a soft black
  * shadow (150 x 150 at 11.76 %, its edge falling off over 50), with its icon (its name drawn in under it) at the sprite's
- * own size, nudged as the prefab places it. The site has one of their screens: Collection, here the card view (on the beta,
- * the 3D viewer).
+ * own size, nudged as the prefab places it. The site has one of their screens: Collection, here the 3D viewer.
  */
 type IconTile = { name: string; label: string; x: number; y: number; icon?: { sprite: string; w: number; h: number; dx: number; dy: number } };
 const ICON_TILES: IconTile[] = [
   { name: "Mission", label: "ミッション (missions)", x: -357, y: 84, icon: { sprite: "missionicon", w: 138, h: 115, dx: 1.5, dy: 0 } },
   { name: "PresentBox", label: "プレゼント (presents)", x: -119, y: 84, icon: { sprite: "presenticon", w: 141, h: 112, dx: 0, dy: 0 } },
   { name: "Shop", label: "ショップ (shop)", x: 119, y: 84, icon: { sprite: "shopicon", w: 112, h: 107, dx: 4.5, dy: 0 } },
-  { name: "Collection", label: __BETA__ ? "コレクション: the 3D viewer" : "コレクション: every card", x: 357, y: 84, icon: { sprite: "collection", w: 139, h: 120, dx: 2, dy: 0 } },
+  { name: "Collection", label: "コレクション: the 3D viewer", x: 357, y: 84, icon: { sprite: "collection", w: 139, h: 120, dx: 2, dy: 0 } },
   { name: "Circle", label: "サークル (circle)", x: -357, y: 312, icon: { sprite: "circleicon", w: 115, h: 125, dx: 1, dy: 5 } },
   { name: "Announce", label: "お知らせ (notices)", x: -119, y: 312, icon: { sprite: "announceicon", w: 116, h: 110, dx: 0.5, dy: -2.5 } },
   { name: "Friend", label: "フレンド (friends)", x: 119, y: 312, icon: { sprite: "friendicon", w: 106, h: 114, dx: 0.5, dy: 0.5 } },
@@ -636,7 +635,7 @@ function IconGrid({ top, onCollection }: { top: number; onCollection?: (e: React
           <li key={t.name} className="absolute" style={place}>
             {live ? (
               <a
-                href={__BETA__ ? `${BASE}?tab=characters` : `${BASE}cards.html`}
+                href={`${BASE}?tab=characters`}
                 aria-label={t.label}
                 onClick={onCollection}
                 // pressed: ButtonCommon's tint (#c8c8c8, 78 %, 0.1 s); hovered, its highlight (#f5f5f5)
@@ -1026,8 +1025,8 @@ export function GameMenu({
               <TextBadge>On this day in {launcher.year}</TextBadge>
             </MenuBox>
           )}
-          {/* the Icons grid; Collection opens the card view (on the beta, the 3D Viewer tab in place on the front page) */}
-          <IconGrid top={iconsTop} onCollection={__BETA__ && onTab ? toTab("characters") : onLeave} />
+          {/* the Icons grid; Collection opens the 3D Viewer tab (in place on the front page) */}
+          <IconGrid top={iconsTop} onCollection={onTab ? toTab("characters") : onLeave} />
         </div>
       </div>
     </div>,

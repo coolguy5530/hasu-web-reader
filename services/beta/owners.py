@@ -33,11 +33,6 @@ RULES: list[tuple[str, str]] = [
     ("gacha", r"^(src/gacha/|public/data/cards/|public/data/gacha/|scripts/(card_|align_card|import_card|build_gacha)"
               r"|data_cache/card|src/assetVersionsGacha|src/components/MemberBadge\.tsx$)"),
     ("calendar", r"^(src/calendar/|calendar\.html)"),
-    ("character-viewer", r"^(src/characters/|characters\.html|src/home/(members|viewerDemo)\.tsx"
-                         r"|src/engine/(seatedDrape|sceneGraph|headGraft)\.ts$"
-                         r"|scripts/(render_viewer_demo|render_room_thumbs|render_motion_thumbs|make_story_sets|make_story_lines"
-                         r"|unity_cloth_export|cloth_check)|public/data/story_lines/|public/data/(room|story_sets|home_viewer_demo)"
-                         r"|src/live/costumeKit\.ts$)"),
     ("read-on", r"^(src/App\.tsx|src/components/UpNext\.tsx|src/storyTimeline\.ts|scripts/build_story_lives\.py)$"),
     # the docs are main's (beta features described as beta-only), but for a side quest's own (matched above)
     ("main", r"^(docs/|CLAUDE\.md$|AGENTS\.md$)"),
