@@ -559,7 +559,7 @@ export default function GachaPage() {
         )}
         {/* the members: tap for the banners featuring her; a swipe row on a touch screen, wrapped onto more lines for a
             mouse, which can't swipe (docs/ui.md, "A mouse can't swipe"; the chips are too small for EdgeArrows) */}
-        <div className="mt-1 flex shrink-0 gap-1 overflow-x-auto px-1.5 pb-1 [scrollbar-width:none] [@media(hover:hover)_and_(pointer:fine)]:flex-wrap">
+        <div className="mt-1 flex shrink-0 gap-1 overflow-x-auto px-1.5 pb-1 [scrollbar-width:none] [@media(hover:hover)_and_(pointer:fine)]:flex-wrap [@media(hover:hover)_and_(pointer:fine)]:overflow-visible">
           {index &&
             listMembers.map((m) => {
               const on = !!state.members[m];
