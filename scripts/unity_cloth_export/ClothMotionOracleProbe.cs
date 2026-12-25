@@ -29,9 +29,15 @@ using UnityEngine.TestTools;
 ///
 /// Motion (60 fps): 10 frames at rest, then the motion's @a then @l (looped) from frame 10, where the cloth is reset
 /// to the new pose (what the reader does when a character's first motion snaps her out of the rest pose).
+///
+/// A live stream's motion instead: HASU_ORACLE_POSES=<poses.json> (live_stream_poses.py: a member's recorded HumanPose
+/// at 60 fps) with a manifest of the costume group alone; each frame from 10 sets the pose with
+/// HumanPoseHandler.SetHumanPose (the Animator off). Writes <costume>_stream_<HASU_ORACLE_TAG>_oracle.json.
 /// Inspix.SubBoneController and FaceBonesCopier are missing scripts here, so helper bones stay at rest; the replay
 /// uses the same recorded pose, so both solvers see the same body.
 /// </summary>
+[Serializable] public class StreamPoseFrame { public float t; public float[] bodyPosition; public float[] bodyRotation; public float[] muscles; }
+[Serializable] public class StreamPoseFile { public float fps; public float t0; public StreamPoseFrame[] frames; }
 public class ClothMotionOracleProbe
 {
     static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
@@ -66,10 +72,15 @@ public class ClothMotionOracleProbe
         Time.captureFramerate = 60;
         var man = Probe.LoadManifest();
         Directory.CreateDirectory(man.outDir);
-        var motionName = Environment.GetEnvironmentVariable("HASU_ORACLE_MOTION");
-        int motionFrames = int.TryParse(Environment.GetEnvironmentVariable("HASU_ORACLE_FRAMES"), out var mf) ? mf : 480;
+        var posePath = Environment.GetEnvironmentVariable("HASU_ORACLE_POSES");
+        var poses = string.IsNullOrEmpty(posePath) ? null : JsonUtility.FromJson<StreamPoseFile>(File.ReadAllText(posePath));
+        var motionName = poses != null ? "stream_" + (Environment.GetEnvironmentVariable("HASU_ORACLE_TAG") ?? "poses")
+            : Environment.GetEnvironmentVariable("HASU_ORACLE_MOTION");
+        int motionFrames = poses != null ? poses.frames.Length
+            : int.TryParse(Environment.GetEnvironmentVariable("HASU_ORACLE_FRAMES"), out var mf) ? mf : 480;
         Assert.IsFalse(string.IsNullOrEmpty(motionName), "HASU_ORACLE_MOTION not set");
-        Assert.AreEqual(2, man.groups.Length, "manifest: costume group, then motion group");
+        Assert.AreEqual(poses != null ? 1 : 2, man.groups.Length,
+            poses != null ? "manifest: the costume group only" : "manifest: costume group, then motion group");
 
         var camGo = new GameObject("Main Camera");
         camGo.tag = "MainCamera";
@@ -79,19 +90,24 @@ public class ClothMotionOracleProbe
         var main = Probe.LoadGroup(g);
         Assert.IsNotNull(main, $"failed to load {g.name}");
         var prefabName = main.GetAllAssetNames().FirstOrDefault(n => main.LoadAsset<GameObject>(n) != null);
-        var motionBundle = Probe.LoadGroup(man.groups[1]);
-        Assert.IsNotNull(motionBundle, "failed to load the motion bundle");
-        var allMotion = motionBundle.LoadAllAssets();
-        Probe.Log("motion bundle assets: " + string.Join(", ", allMotion.Select(o => $"{o.GetType().Name}:{o.name}")));
-        var clips = allMotion.OfType<AnimationClip>()
-            .Concat(allMotion.OfType<RuntimeAnimatorController>().SelectMany(c => c.animationClips))
-            .Concat(Resources.FindObjectsOfTypeAll<AnimationClip>().Where(c => c.name.Contains(motionName.Substring(4))))
-            .Distinct().ToArray();
-        Probe.Log("motion clips: " + string.Join(", ", clips.Select(c => $"{c.name} {c.length:F2}s human={c.humanMotion}")));
-        var clipA = clips.FirstOrDefault(c => c.name.EndsWith("@a"));
-        var clipL = clips.FirstOrDefault(c => c.name.EndsWith("@l") && !c.name.Contains("breathing"));
-        Assert.IsNotNull(clipA, "no @a clip");
-        Assert.IsNotNull(clipL, "no @l clip");
+        AnimationClip[] clips = Array.Empty<AnimationClip>();
+        AnimationClip clipA = null, clipL = null;
+        if (poses == null)
+        {
+            var motionBundle = Probe.LoadGroup(man.groups[1]);
+            Assert.IsNotNull(motionBundle, "failed to load the motion bundle");
+            var allMotion = motionBundle.LoadAllAssets();
+            Probe.Log("motion bundle assets: " + string.Join(", ", allMotion.Select(o => $"{o.GetType().Name}:{o.name}")));
+            clips = allMotion.OfType<AnimationClip>()
+                .Concat(allMotion.OfType<RuntimeAnimatorController>().SelectMany(c => c.animationClips))
+                .Concat(Resources.FindObjectsOfTypeAll<AnimationClip>().Where(c => c.name.Contains(motionName.Substring(4))))
+                .Distinct().ToArray();
+            Probe.Log("motion clips: " + string.Join(", ", clips.Select(c => $"{c.name} {c.length:F2}s human={c.humanMotion}")));
+            clipA = clips.FirstOrDefault(c => c.name.EndsWith("@a"));
+            clipL = clips.FirstOrDefault(c => c.name.EndsWith("@l") && !c.name.Contains("breathing"));
+            Assert.IsNotNull(clipA, "no @a clip");
+            Assert.IsNotNull(clipL, "no @l clip");
+        }
 
         var go = UnityEngine.Object.Instantiate(main.LoadAsset<GameObject>(prefabName));
         var allTransforms = go.GetComponentsInChildren<Transform>(true);
@@ -112,7 +128,9 @@ public class ClothMotionOracleProbe
         animator.applyRootMotion = false;
         animator.cullingMode = AnimatorCullingMode.AlwaysAnimate;
         animator.runtimeAnimatorController = null;
-        Probe.Log($"animator on {animator.name}, avatar {animator.avatar.name}");
+        var handler = poses != null ? new HumanPoseHandler(animator.avatar, animator.transform) : null;
+        if (poses != null) animator.enabled = false; // the stream's pose comes from SetHumanPose alone
+        Probe.Log($"animator on {animator.name}, avatar {animator.avatar.name}" + (poses != null ? $"; {motionFrames} stream poses from {poses.t0} s" : ""));
 
         var cloths = go.GetComponentsInChildren<MonoBehaviour>(true)
                        .Where(b => b != null && b.GetType().FullName == "MagicaCloth2.MagicaCloth").ToArray();
@@ -212,15 +230,19 @@ public class ClothMotionOracleProbe
             }
         }
 
-        // Playables: @a, then @l looped, evaluated by hand each frame (before LateUpdate, so MagicaCloth sees it)
+        // Playables: @a, then @l looped, evaluated by hand each frame (before LateUpdate, so MagicaCloth sees it); unused
+        // with stream poses
         var graph = PlayableGraph.Create("oracle");
         graph.SetTimeUpdateMode(DirectorUpdateMode.Manual);
         var output = AnimationPlayableOutput.Create(graph, "out", animator);
         var mixer = AnimationMixerPlayable.Create(graph, 2);
-        var pa = AnimationClipPlayable.Create(graph, clipA);
-        var pl = AnimationClipPlayable.Create(graph, clipL);
-        graph.Connect(pa, 0, mixer, 0);
-        graph.Connect(pl, 0, mixer, 1);
+        var pa = poses == null ? AnimationClipPlayable.Create(graph, clipA) : default;
+        var pl = poses == null ? AnimationClipPlayable.Create(graph, clipL) : default;
+        if (poses == null)
+        {
+            graph.Connect(pa, 0, mixer, 0);
+            graph.Connect(pl, 0, mixer, 1);
+        }
         // The story's additive breathing layer (ModelHandler.ApplyLayerWeight(Breathing, w); 0.2 when the command omits it)
         float breathing = float.TryParse(Environment.GetEnvironmentVariable("HASU_ORACLE_BREATHING"), NumberStyles.Float, Inv, out var bw) ? bw : 0f;
         var clipB = clips.FirstOrDefault(c => c.name == "m_breathing@l");
@@ -228,7 +250,7 @@ public class ClothMotionOracleProbe
         graph.Connect(mixer, 0, layers, 0);
         layers.SetInputWeight(0, 1f);
         AnimationClipPlayable pb = default;
-        if (clipB != null && breathing > 0f)
+        if (clipB != null && breathing > 0f && poses == null)
         {
             pb = AnimationClipPlayable.Create(graph, clipB);
             pb.SetApplyFootIK(false);
@@ -236,10 +258,13 @@ public class ClothMotionOracleProbe
             layers.SetLayerAdditive(1, true);
             layers.SetInputWeight(1, breathing);
         }
-        output.SetSourcePlayable(layers);
+        if (poses == null) output.SetSourcePlayable(layers);
         Probe.Log($"breathing layer: {(pb.IsValid() ? breathing.ToString(Inv) : "off")}");
-        pa.SetApplyFootIK(false);
-        pl.SetApplyFootIK(false);
+        if (poses == null)
+        {
+            pa.SetApplyFootIK(false);
+            pl.SetApplyFootIK(false);
+        }
 
         var spBones = allTransforms.Where(t => t.name.Contains("_SP_")).OrderBy(t => t.name).ToArray();
         var poseBones = allTransforms.Where(t => t != go.transform && !t.name.Contains("_SP_")).ToArray();
@@ -247,11 +272,16 @@ public class ClothMotionOracleProbe
 
         var sb = new StringBuilder(1 << 24);
         sb.Append("{\"costume\":\"").Append(g.name).Append("\",\"motion\":\"").Append(motionName)
-          .Append("\",\"fps\":60,\"version\":3,\"clipA\":").Append(F(clipA.length)).Append(",\"clipL\":").Append(F(clipL.length));
+          .Append("\",\"fps\":60,\"version\":3");
+        if (poses != null) sb.Append(",\"t0\":").Append(F(poses.t0));
+        else sb.Append(",\"clipA\":").Append(F(clipA.length)).Append(",\"clipL\":").Append(F(clipL.length));
         int total = RestFrames + motionFrames;
+        // stream poses: one action phase (no clip lengths)
+        int actionEnd = poses != null ? total : RestFrames + Mathf.Min(motionFrames, Mathf.CeilToInt(clipA.length * 60f));
         sb.Append(",\"phases\":{\"rest\":[0,").Append(RestFrames).Append("],\"action\":[").Append(RestFrames).Append(',')
-          .Append(RestFrames + Mathf.Min(motionFrames, Mathf.CeilToInt(clipA.length * 60f))).Append("],\"loop\":[")
-          .Append(RestFrames + Mathf.Min(motionFrames, Mathf.CeilToInt(clipA.length * 60f))).Append(',').Append(total).Append("]}");
+          .Append(actionEnd).Append(']');
+        if (poses == null) sb.Append(",\"loop\":[").Append(actionEnd).Append(',').Append(total).Append(']');
+        sb.Append('}');
         sb.Append(",\"spNames\":[").Append(string.Join(",", spBones.Select(b => "\"" + b.name + "\""))).Append(']');
         sb.Append(",\"poseNames\":[").Append(string.Join(",", poseBones.Select(b => "\"" + b.name + "\""))).Append(']');
         sb.Append(",\"frames\":[");
@@ -352,7 +382,20 @@ public class ClothMotionOracleProbe
         int simFrames = 0;
         for (int f = 0; f < total; f++)
         {
-            if (f >= RestFrames)
+            if (f >= RestFrames && poses != null)
+            {
+                var pf = poses.frames[f - RestFrames];
+                var hp = new HumanPose
+                {
+                    bodyPosition = new Vector3(pf.bodyPosition[0], pf.bodyPosition[1], pf.bodyPosition[2]),
+                    bodyRotation = new Quaternion(pf.bodyRotation[0], pf.bodyRotation[1], pf.bodyRotation[2], pf.bodyRotation[3]),
+                    muscles = pf.muscles,
+                };
+                handler.SetHumanPose(ref hp);
+                if (f == RestFrames)
+                    foreach (var cl in cloths) cl.GetType().GetMethod("ResetCloth")?.Invoke(cl, new object[] { false });
+            }
+            else if (f >= RestFrames)
             {
                 float t = (f - RestFrames) / 60f;
                 bool inA = t < clipA.length;
@@ -395,6 +438,7 @@ public class ClothMotionOracleProbe
         Probe.Log($"motion oracle {g.name} {motionName}: {simFrames}/{total} frames simulated, {spBones.Length} SP bones, {poseBones.Length} pose bones, skirt={(skirtSmr != null)} -> {outFile}");
 
         graph.Destroy();
+        handler?.Dispose();
         if (baked != null) UnityEngine.Object.DestroyImmediate(baked);
         UnityEngine.Object.DestroyImmediate(go);
         UnityEngine.Object.DestroyImmediate(camGo);
