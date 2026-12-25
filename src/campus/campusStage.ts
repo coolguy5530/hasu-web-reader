@@ -1,0 +1,547 @@
+import * as THREE from "three";
+import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { KTX2Loader } from "three/examples/jsm/loaders/KTX2Loader.js";
+import { CostumeKit } from "../live/costumeKit";
+import { useLiveLighting } from "../live/memberToon";
+import { setToonTime } from "../engine/gameToonMaterial";
+import { TEXTURE_CAP_PX } from "../live/textureCap";
+import { isTouch } from "../live/touch";
+import { assetUrl } from "../remoteAssets";
+import { LiveSetting } from "../characters/liveSetting";
+import { disposeRoom } from "../characters/room";
+import { DEFAULT_LIGHT, applyLight } from "../characters/lightPresets";
+import { LiveVenue, type VenueParts } from "../live/liveVenue";
+import type { LiveIndex } from "../live/motion";
+import { warmUp } from "../engine/gpuWarmup";
+import { Ground } from "./ground";
+import { CampusMember } from "./member";
+import { campusCostume, type CampusData, type CampusNpc } from "./npcs";
+
+/**
+ * The campus walk's 3D stage (docs/campus.md): the game's own campus, stage 38 (学校前2512, the school building, gate,
+ * courtyard and grounds that The Buds was performed in front of), drawn as the choreo viewer draws a venue (LiveVenue,
+ * with LiveSetting's bloom) under the lighting The Buds' own timeline gave it before the show (CAMPUS_LIGHT); the
+ * member you walk, from behind; the members you meet.
+ *
+ * Space: the live's stage space, the stage's middle at the origin; +z is towards the gate.
+ */
+
+/** The campus venue: livelocations 38, 学校前2512. */
+export const CAMPUS_STAGE = "38";
+/**
+ * Its light: The Buds (fes-20251228, the one show on stage 38) at a moment of its first timeline, kyakuden_2512
+ * (客電, the house lights, −364 to 645 s), before the show. The venue's materials alone leave it black wherever only
+ * the show's lamps light it (RS_LightBake_Add's light channels, `_A_Lightmap_*`, are all 0 in the scene); this is the
+ * only light the game ever gives the campus outside a song (docs/data-not-from-the-dump.md).
+ */
+const CAMPUS_LIGHT = { live: "fes-20251228", at: 0 };
+/** What of the show comes along: its lighting tracks and the venue's own particles (snow, sky); no show. */
+const CAMPUS_PARTS: VenueParts = {
+  lighting: true, dmx: false, screens: false, effects: false, timelineProps: false, venueFx: true, crowd: false, timed: false, props: false,
+};
+/** The camera behind her: distance (m), its height over her head's, and the limits of a drag's pitch (rad). */
+const FOLLOW = { distance: 3.4, minDistance: 0.8, pitch: 0.18, minPitch: -0.35, maxPitch: 1.1 };
+/** How far a drag across the whole canvas turns the camera (rad). */
+const DRAG_TURN = Math.PI * 1.4;
+/** A joystick pushed this far (0-1) walks at full walking speed; beyond, she runs. */
+const WALK_PUSH = 0.6;
+
+/**
+ * Members you meet are built when you come within NEAR (m) of where they stand and freed past FAR, one at a time (a
+ * costume is 5-30 MB): the campus's parts are 40-150 m apart, so two or three are in memory at once. Closer on phones.
+ */
+const NEAR = { phone: 32, desktop: 48 };
+const FAR = { phone: 48, desktop: 70 };
+/**
+ * The map's square (m, the stage's space): the walkable campus from the gate (z 57) to the outdoor stage (z 136), the
+ * track (x −200) to the 2nd music hall (x 200), seen from above the tallest roof (52 m).
+ */
+const MAP = { x: 0, z: 40, size: 420, height: 120 };
+/** The camera while talking: turned off the line between you (rad), its pitch (rad) and distance (m). */
+const TALK_VIEW = { turn: 0.45, pitch: 0.08, distance: 2.4 };
+/** She can talk to someone this close (m). */
+export const TALK_DISTANCE = 2.4;
+
+export type CampusStatus = "loading" | "ready" | "failed";
+
+/** A member to meet: her data, where she stands (found at load), and her model once it's built. */
+export interface Npc {
+  data: CampusNpc;
+  spot: THREE.Vector3 | null;
+  member: CampusMember | null;
+  building: boolean;
+}
+
+export class CampusStage {
+  readonly renderer: THREE.WebGLRenderer;
+  readonly camera = new THREE.PerspectiveCamera(45, 1, 0.05, 900);
+  private scene = new THREE.Scene();
+  private ground = new THREE.Group();
+  private loader = new GLTFLoader();
+  private ktx2 = new KTX2Loader();
+  private kit: CostumeKit;
+  private setting: LiveSetting;
+  private venue: LiveVenue | null = null;
+  private room: THREE.Group | null = null;
+  private walkable: Ground | null = null;
+  private player: CampusMember | null = null;
+  private members: CampusMember[] = [];
+  /** The members to meet, and the one being talked to (she faces you; you stand still). */
+  readonly npcs: Npc[] = [];
+  talking: Npc | null = null;
+  private building = false;
+  private npcCheck = 0;
+  private raf = 0;
+  private last = performance.now();
+  private disposed = false;
+  private resizeObserver: ResizeObserver;
+  private lowMemory = isTouch();
+  /** The way the camera looks (rad about y, as her facing: 0 looks along +z; set to hers at the start) and its pitch. */
+  private camYaw = 0;
+  private camPitch = FOLLOW.pitch;
+  private camDistance = FOLLOW.distance;
+  /** The camera's pitch and distance before a talk took it over. */
+  private beforeTalk: [number, number] | null = null;
+  private drag: { id: number; x: number; y: number } | null = null;
+  private pinch: Map<number, { x: number; y: number }> = new Map();
+  private pinchFrom: number | null = null;
+  /** Movement asked for: the joystick's push (x right, y forward, length 0-1), and the keys held. */
+  stick = { x: 0, y: 0 };
+  private keys = new Set<string>();
+  onStatus?: (s: CampusStatus) => void;
+  onTick?: () => void;
+
+  constructor(private container: HTMLElement) {
+    const canvas = document.createElement("canvas");
+    const context = canvas.getContext("webgl2", {
+      alpha: false, depth: true, antialias: true, stencil: true,
+      preserveDrawingBuffer: false, powerPreference: "default", failIfMajorPerformanceCaveat: false,
+    });
+    if (!context) throw new Error("Error creating WebGL context.");
+    this.renderer = new THREE.WebGLRenderer({ canvas, context });
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    useLiveLighting();
+    applyLight(DEFAULT_LIGHT);
+    this.loader.setKTX2Loader(this.ktx2.detectSupport(this.renderer));
+    this.kit = new CostumeKit(this.renderer, this.loader, assetUrl("/assets/live"), {
+      textureCap: this.lowMemory ? TEXTURE_CAP_PX : 0,
+      stillUsed: () => ({ roots: [this.scene], looks: [] }),
+      worn: () => new Set(this.everyone().flatMap((m) => this.kit.scenesOf(m.model))),
+    });
+    canvas.style.display = "block";
+    canvas.style.width = "100%";
+    canvas.style.height = "100%";
+    canvas.style.touchAction = "none";
+    container.appendChild(canvas);
+    this.scene.add(this.ground);
+    this.scene.add(this.camera);
+    this.scene.background = new THREE.Color("#10131b");
+    this.setting = new LiveSetting({
+      renderer: this.renderer, scene: this.scene, ground: this.ground, loader: this.loader, camera: this.camera,
+      invalidate: () => {},
+      dancers: () => [],
+    });
+    canvas.addEventListener("pointerdown", this.down);
+    window.addEventListener("pointermove", this.move);
+    window.addEventListener("pointerup", this.up);
+    window.addEventListener("pointercancel", this.up);
+    canvas.addEventListener("wheel", this.wheel, { passive: false });
+    window.addEventListener("keydown", this.keyDown);
+    window.addEventListener("keyup", this.keyUp);
+    window.addEventListener("blur", this.blur);
+    this.resizeObserver = new ResizeObserver(() => this.resize());
+    this.resizeObserver.observe(container);
+    this.resize();
+    this.raf = requestAnimationFrame(this.tick);
+    (window as unknown as { __campusStage?: CampusStage }).__campusStage = this; // for debugging in devtools
+  }
+
+  private everyone(): CampusMember[] {
+    return this.player ? [this.player, ...this.members] : this.members;
+  }
+
+  /**
+   * The campus as The Buds' venue lit it before the show (CAMPUS_LIGHT): its model, its lighting tracks and the
+   * venue's own snow and sky, without the show's moving lights, screens, effects, crowd or props. In the live's stage
+   * space, its middle at the origin (where the recordings spawn the members).
+   */
+  private async loadCampus(): Promise<LiveVenue> {
+    const base = assetUrl(`/assets/live/${CAMPUS_LIGHT.live}`);
+    const res = await fetch(`${base}/index.json`);
+    if (!res.ok) throw new Error(`${CAMPUS_LIGHT.live}/index.json: ${res.status}`);
+    const index = (await res.json()) as LiveIndex;
+    if (index.stage !== `3d_stage_${CAMPUS_STAGE}`) throw new Error(`${CAMPUS_LIGHT.live} isn't on stage ${CAMPUS_STAGE}`);
+    this.room = new THREE.Group();
+    this.room.name = `campus_${CAMPUS_STAGE}`;
+    this.ground.add(this.room);
+    const r = this.renderer;
+    const venue = new LiveVenue({
+      renderer: r, parent: this.room, scene: this.scene, loader: this.loader, cameras: [this.camera],
+      invalidate: () => {},
+      warm: (root) => warmUp(r, root, this.camera, this.scene),
+      applyAvatarTrack: () => {},
+      memberMeshes: () => [],
+      bone: () => null,
+      loaded: (scene) => {
+        this.walkable = new Ground(scene);
+      },
+    }, index, assetUrl("/assets/live"), base, CAMPUS_PARTS);
+    venue.show(true);
+    if (!(await venue.whenSettled)) {
+      venue.release();
+      throw new Error(`3d_stage_${CAMPUS_STAGE} didn't load`);
+    }
+    return venue;
+  }
+
+  /**
+   * Load the campus, then her (a worn key) at `at` (the floor's height there, `y`) facing `yaw`, and the members to meet
+   * (all but her). A stage disposed meanwhile (the page gone, or React's StrictMode mounting it twice in dev) frees what
+   * came in and stops.
+   */
+  async start(playerKey: string, at: { x: number; y: number; z: number; yaw: number }, data: CampusData) {
+    this.onStatus?.("loading");
+    let player: CampusMember | null = null;
+    try {
+      const venue = await this.loadCampus();
+      if (this.disposed) {
+        venue.release();
+        return;
+      }
+      this.venue = venue;
+      player = await CampusMember.build(this.kit, playerKey);
+      if (!player) throw new Error(`${playerKey} didn't build`);
+      const [standing] = await Promise.all([player.setIdle("mot_00_00010"), player.loadGaits()]);
+      if (this.disposed) {
+        player.dispose();
+        return;
+      }
+      // without her standing motion she'd stay hidden, without a walk she couldn't move: the page says it failed
+      if (!standing || player.walkSpeed <= 0) throw new Error(`${playerKey}: no standing motion or walk`);
+      this.player = player;
+      player = null;
+      this.ground.add(this.player.stand, this.player.shadow);
+      const start = this.walkable?.openSpotNear(at.x, at.z, at.y) ?? new THREE.Vector3(at.x, at.y, at.z);
+      this.player.placeAt(start, at.yaw);
+      this.camYaw = at.yaw;
+      for (const d of data.npcs) {
+        if (d.cid === this.player.cid) continue;
+        // her spot: on open floor nearest the one the data gives, at its floor's height (not in a flower bed or a
+        // hedge, nor on a roof over it)
+        const [x, y, z] = d.at;
+        this.npcs.push({ data: d, spot: this.walkable?.openSpotNear(x, z, y) ?? null, member: null, building: false });
+      }
+      this.onStatus?.("ready");
+    } catch (e) {
+      player?.dispose();
+      console.warn("[campus]", e);
+      if (!this.disposed) this.onStatus?.("failed");
+    }
+  }
+
+  /** Build the members near her (one at a time) and free those far behind. */
+  private keepNpcs() {
+    const p = this.player;
+    if (!p) return;
+    const near = this.lowMemory ? NEAR.phone : NEAR.desktop;
+    const far = this.lowMemory ? FAR.phone : FAR.desktop;
+    for (const n of this.npcs) {
+      if (!n.spot) continue;
+      const d = n.spot.distanceTo(p.position);
+      if (n.member && d > far && n !== this.talking) {
+        this.members = this.members.filter((m) => m !== n.member);
+        n.member.dispose();
+        n.member = null;
+      }
+    }
+    if (this.building) return;
+    const next = this.npcs
+      .filter((n) => n.spot && !n.member && !n.building && n.spot.distanceTo(p.position) < near)
+      .sort((a, b) => a.spot!.distanceTo(p.position) - b.spot!.distanceTo(p.position))[0];
+    if (next) void this.buildNpc(next);
+  }
+
+  private async buildNpc(n: Npc) {
+    this.building = n.building = true;
+    try {
+      const m = await CampusMember.build(this.kit, campusCostume(n.data.cid));
+      if (!m) return;
+      if (this.disposed) {
+        m.dispose();
+        return;
+      }
+      const standing = (await m.setIdle(n.data.idle)) || (await m.setIdle("mot_00_00010"));
+      if (this.disposed || !standing) {
+        // (no standing motion: she'd be hidden, yet offered a talk; tried again when you next come near)
+        m.dispose();
+        return;
+      }
+      m.placeAt(n.spot!, THREE.MathUtils.degToRad(n.data.yaw));
+      this.ground.add(m.stand, m.shadow);
+      n.member = m;
+      this.members.push(m);
+    } catch (e) {
+      console.warn(`[campus] ${n.data.name}:`, e);
+    } finally {
+      this.building = n.building = false;
+    }
+  }
+
+  /** Talk to her (null: the talk's over): she turns to you, and the camera looks at her over your shoulder. */
+  setTalking(n: Npc | null) {
+    this.talking = n;
+    this.stick = { x: 0, y: 0 };
+    if (!n) {
+      // the follow camera as it was before the talk (the yaw stays: behind her, now facing where she looked)
+      if (this.beforeTalk) [this.camPitch, this.camDistance] = this.beforeTalk;
+      this.beforeTalk = null;
+      return;
+    }
+    const p = this.player, m = n.member;
+    if (!p || !m) return;
+    this.beforeTalk ??= [this.camPitch, this.camDistance];
+    this.camYaw = Math.atan2(m.position.x - p.position.x, m.position.z - p.position.z) + TALK_VIEW.turn;
+    this.camPitch = TALK_VIEW.pitch;
+    this.camDistance = TALK_VIEW.distance;
+  }
+
+  /** The member near enough to talk to, the nearest (null: nobody). */
+  nearestNpc(): Npc | null {
+    const p = this.player;
+    if (!p) return null;
+    let best: Npc | null = null, bestD = TALK_DISTANCE;
+    for (const n of this.npcs) {
+      if (!n.member) continue;
+      const d = n.member.position.distanceTo(p.position);
+      if (d < bestD) [best, bestD] = [n, d];
+    }
+    return best;
+  }
+
+  /**
+   * The campus from straight above (an orthographic view of MAP's square, the gate at the bottom), drawn once into a
+   * picture for the minimap, without her; `toMap` puts a stage point on it (0-1 across and down).
+   */
+  renderMap(px = 1024): { url: string; toMap: (x: number, z: number) => [number, number] } | null {
+    if (!this.room) return null;
+    const half = MAP.size / 2;
+    const cam = new THREE.OrthographicCamera(-half, half, half, -half, 1, MAP.height + 60);
+    cam.position.set(MAP.x, MAP.height, MAP.z);
+    cam.up.set(0, 0, -1); // the gate (+z) at the bottom
+    cam.lookAt(MAP.x, 0, MAP.z);
+    cam.updateMatrixWorld();
+    const target = new THREE.WebGLRenderTarget(px, px, { colorSpace: THREE.SRGBColorSpace });
+    const hidden = this.everyone().map((m) => [m.stand, m.shadow] as const);
+    for (const [a, b] of hidden) a.visible = b.visible = false;
+    try {
+      this.renderer.setRenderTarget(target);
+      this.renderer.render(this.scene, cam);
+      const pixels = new Uint8Array(px * px * 4);
+      this.renderer.readRenderTargetPixels(target, 0, 0, px, px, pixels);
+      const canvas = document.createElement("canvas");
+      canvas.width = canvas.height = px;
+      const ctx = canvas.getContext("2d")!;
+      const img = ctx.createImageData(px, px);
+      // (the target's rows are bottom-up)
+      for (let y = 0; y < px; y++) img.data.set(pixels.subarray((px - 1 - y) * px * 4, (px - y) * px * 4), y * px * 4);
+      ctx.putImageData(img, 0, 0);
+      const v = new THREE.Vector3();
+      return {
+        url: canvas.toDataURL("image/jpeg", 0.85),
+        toMap: (x, z) => {
+          v.set(x, 0, z).project(cam);
+          return [(v.x + 1) / 2, (1 - v.y) / 2];
+        },
+      };
+    } finally {
+      this.renderer.setRenderTarget(null);
+      target.dispose();
+      for (const [a, b] of hidden) a.visible = b.visible = true;
+    }
+  }
+
+  /** Where she is and which way the camera looks (for the minimap). */
+  get playerPlace(): { x: number; z: number; yaw: number; camYaw: number } | null {
+    const p = this.player;
+    return p ? { x: p.position.x, z: p.position.z, yaw: p.yaw, camYaw: this.camYaw } : null;
+  }
+
+  // ------------------------------------------------------------------ input
+
+  private down = (e: PointerEvent) => {
+    this.pinch.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (this.pinch.size === 2) {
+      const [a, b] = [...this.pinch.values()];
+      this.pinchFrom = Math.hypot(a.x - b.x, a.y - b.y) * this.camDistance;
+      this.drag = null;
+      return;
+    }
+    this.drag = { id: e.pointerId, x: e.clientX, y: e.clientY };
+  };
+
+  private move = (e: PointerEvent) => {
+    if (this.pinch.has(e.pointerId)) this.pinch.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (this.pinch.size === 2 && this.pinchFrom) {
+      const [a, b] = [...this.pinch.values()];
+      const d = Math.max(1, Math.hypot(a.x - b.x, a.y - b.y));
+      this.camDistance = THREE.MathUtils.clamp(this.pinchFrom / d, FOLLOW.minDistance, FOLLOW.distance * 2);
+      return;
+    }
+    if (!this.drag || e.pointerId !== this.drag.id) return;
+    const w = this.renderer.domElement.clientWidth || 1;
+    this.camYaw -= ((e.clientX - this.drag.x) / w) * DRAG_TURN;
+    this.camPitch = THREE.MathUtils.clamp(this.camPitch + ((e.clientY - this.drag.y) / w) * DRAG_TURN, FOLLOW.minPitch, FOLLOW.maxPitch);
+    this.drag.x = e.clientX;
+    this.drag.y = e.clientY;
+  };
+
+  private up = (e: PointerEvent) => {
+    this.pinch.delete(e.pointerId);
+    if (this.pinch.size < 2) this.pinchFrom = null;
+    if (this.drag?.id === e.pointerId) this.drag = null;
+  };
+
+  private wheel = (e: WheelEvent) => {
+    e.preventDefault();
+    this.camDistance = THREE.MathUtils.clamp(this.camDistance * Math.exp(e.deltaY * 0.001), FOLLOW.minDistance, FOLLOW.distance * 2);
+  };
+
+  private keyDown = (e: KeyboardEvent) => {
+    if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+    this.keys.add(e.code);
+  };
+  private keyUp = (e: KeyboardEvent) => this.keys.delete(e.code);
+  private blur = () => this.keys.clear();
+
+  /** The push asked for, in the camera's frame (x right, y forward, length 0-1), and whether she runs. */
+  private push(): { x: number; y: number; run: boolean } {
+    const k = this.keys;
+    const kx = (k.has("KeyD") || k.has("ArrowRight") ? 1 : 0) - (k.has("KeyA") || k.has("ArrowLeft") ? 1 : 0);
+    const ky = (k.has("KeyW") || k.has("ArrowUp") ? 1 : 0) - (k.has("KeyS") || k.has("ArrowDown") ? 1 : 0);
+    if (kx || ky) {
+      const l = Math.hypot(kx, ky);
+      // keys run; Shift walks
+      return { x: kx / l, y: ky / l, run: !(k.has("ShiftLeft") || k.has("ShiftRight")) };
+    }
+    const l = Math.hypot(this.stick.x, this.stick.y);
+    return { x: this.stick.x, y: this.stick.y, run: l > WALK_PUSH };
+  }
+
+  // ------------------------------------------------------------------ frames
+
+  private moveMember(m: CampusMember, dt: number) {
+    const dist = m.step(dt);
+    const g = this.walkable;
+    if (!g || dist <= 0) return;
+    const from = m.position;
+    // her step along her facing; against a wall or a hedge, what's left of it along each of the two level axes, so she
+    // slides along it instead of stopping dead
+    const dx = Math.sin(m.yaw) * dist, dz = Math.cos(m.yaw) * dist;
+    for (const [sx, sz] of [[dx, dz], [dx, 0], [0, dz]]) {
+      const len = Math.hypot(sx, sz);
+      if (len < 1e-4) continue;
+      const dir = new THREE.Vector3(sx / len, 0, sz / len);
+      const go = Math.min(len, g.clearance(from, dir, len));
+      if (go < len * 0.5) continue;
+      const x = from.x + dir.x * go, z = from.z + dir.z * go;
+      const y = g.floorAt(x, z, from.y);
+      if (y === null) continue; // no floor there within a step: a drop or a wall's top
+      from.set(x, y, z);
+      return;
+    }
+  }
+
+  private tick = (now: number) => {
+    this.raf = requestAnimationFrame(this.tick);
+    const dt = Math.min(0.1, (now - this.last) / 1000);
+    this.last = now;
+    const p = this.player;
+    if (p) {
+      const push = this.push();
+      const l = Math.min(1, Math.hypot(push.x, push.y));
+      if (l > 0.05 && !this.talking) {
+        // the push turned into the camera's frame: forward is away from the camera, right is the screen's right (-x
+        // when looking along +z)
+        p.wantYaw = this.camYaw - Math.atan2(push.x, push.y);
+        p.wantSpeed = push.run && p.runSpeed > 0 ? p.runSpeed : p.walkSpeed * Math.min(1, l / WALK_PUSH);
+      } else p.wantSpeed = 0;
+      this.moveMember(p, dt);
+    }
+    this.npcCheck -= dt;
+    if (this.npcCheck <= 0) {
+      this.npcCheck = 0.5;
+      this.keepNpcs();
+    }
+    for (const n of this.npcs) {
+      const m = n.member;
+      if (!m) continue;
+      m.wantSpeed = 0;
+      // the one you talk to turns to you; the others back to where they face
+      m.wantYaw = n === this.talking && p
+        ? Math.atan2(p.position.x - m.position.x, p.position.z - m.position.z)
+        : THREE.MathUtils.degToRad(n.data.yaw);
+    }
+    for (const m of this.members) this.moveMember(m, dt);
+    for (const m of this.everyone()) m.finish(dt);
+    setToonTime(now / 1000);
+    this.placeCamera(dt);
+    if (this.venue) this.venue.update(CAMPUS_LIGHT.at, { playing: true, rate: 1, dt, camera: this.camera });
+    this.setting.render(this.camera, true, this.venue);
+    this.onTick?.();
+  };
+
+  /** The camera behind her (camYaw, camPitch), pulled in where something stands between it and her. */
+  private placeCamera(dt: number) {
+    const p = this.player;
+    if (!p) return;
+    const target = p.position.clone();
+    target.y += p.headHeight() - 0.1;
+    const back = new THREE.Vector3(
+      -Math.sin(this.camYaw) * Math.cos(this.camPitch),
+      Math.sin(this.camPitch),
+      -Math.cos(this.camYaw) * Math.cos(this.camPitch),
+    );
+    let d = this.camDistance;
+    const eye = target.clone().addScaledVector(back, d);
+    const hit = this.walkable?.sightline(target, eye);
+    if (hit != null) d = Math.max(FOLLOW.minDistance * 0.5, hit - 0.15);
+    this.camera.position.copy(target).addScaledVector(back, d);
+    this.camera.lookAt(target);
+    void dt;
+  }
+
+  resize() {
+    const w = this.container.clientWidth, h = this.container.clientHeight;
+    if (!w || !h) return;
+    this.renderer.setSize(w, h, false);
+    this.camera.aspect = w / h;
+    this.camera.updateProjectionMatrix();
+  }
+
+  dispose() {
+    this.disposed = true;
+    cancelAnimationFrame(this.raf);
+    this.resizeObserver.disconnect();
+    const canvas = this.renderer.domElement;
+    canvas.removeEventListener("pointerdown", this.down);
+    window.removeEventListener("pointermove", this.move);
+    window.removeEventListener("pointerup", this.up);
+    window.removeEventListener("pointercancel", this.up);
+    canvas.removeEventListener("wheel", this.wheel);
+    window.removeEventListener("keydown", this.keyDown);
+    window.removeEventListener("keyup", this.keyUp);
+    window.removeEventListener("blur", this.blur);
+    for (const m of this.everyone()) m.dispose();
+    this.members = [];
+    this.player = null;
+    this.venue?.release();
+    if (this.room) disposeRoom(this.room);
+    this.walkable?.dispose();
+    this.setting.dispose();
+    this.kit.dispose();
+    this.ktx2.dispose();
+    this.renderer.dispose();
+    canvas.remove();
+  }
+}
