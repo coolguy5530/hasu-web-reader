@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { PillView, usePillShown, NOW_LOADING } from "./loading";
+import { PillView } from "../components/LoadingPill";
+import { usePillShown, NOW_LOADING } from "./loading";
 
 /**
  * Switching what a card's picture shows (the card viewer popup and the card page, #156): the view on screen stays until

@@ -1275,10 +1275,13 @@ at the ±0.35 rad clamp and the eyes looked to one side). The live timelines fro
 - **Loading bar** (2026-12-24): turning the 3D stage on after the first load (data saver, Practice, `?stage=0`) shows a
   pill at the top middle of the stage with the venue GLB's download in MB ("Loading the room… 4.5 / 13.3 MB", then
   "Setting up the room…" once the download is done and it's parsed and warmed). `src/engine/glbDownload.ts` streams the
-  GLB itself, reads the total from the GLB header's length (bytes 8–11) and lists the downloads under way
-  (`glbDownloads`, which the viewer reads: no LiveStage.ts change, so the costume thumbnails' inputs stay the same).
-  `Content-Length` can't be used: the bucket's GLBs are Brotli-encoded (#196), so the body counts decoded bytes, and a
-  kept copy (`assetCache.ts`) has no length. Costumes loading (cast changes) show the same pill with a sliding bar: they
+  GLB through `src/engine/download.ts` (the gacha's downloads use it too), which reads the total from the GLB header's
+  length (bytes 8–11), and lists the downloads under way (`glbDownloads`, which the viewer reads: no LiveStage.ts
+  change, so the costume thumbnails' inputs stay the same). `Content-Length` can't be used: the bucket's GLBs are
+  Brotli-encoded (#196), so the body counts decoded bytes, and a kept copy (`assetCache.ts`) has no length. The pill is
+  `src/components/LoadingPill.tsx`'s dark look (the gacha's is its light one). Since 2026-12-25 a venue download that's
+  let go of stops: the live left (LiveVenue.dispose) or the stage hidden before the GLB is in (Practice, the data
+  saver's answer during the first load); a hidden one starts over when the stage is shown again. Costumes loading (cast changes) show the same pill with a sliding bar: they
   come from several files and report no progress. On a phone's stage it sits between the camera buttons and the play
   controls (y 97–123 of a 390×844 screen); there, and in full screen on a narrow stage, the status pills (speed,
   Following, Show cards…) share that row, so while any is up the bar joins them, shorter ("Loading room", no MB).
