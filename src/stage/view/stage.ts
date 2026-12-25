@@ -23,11 +23,14 @@ export interface StageCast {
   models: (string | null)[];
 }
 
+/** the looks a skill's cut-in can have (skill_effect_<look>_<1-3>) */
+const SKILL_LOOKS = new Set([10000010, 10000020, 10000050, 10000070, 10000100, 10000130]);
+
 /** サモン's cut-in (what 「1033528001」 adds) is in no dump: those special appeals play without one */
 const NOT_IN_DUMP = 80345010;
 
 /** the cards a deck can show, with the ドレスカード and extra special appeals its skills add, their skills' icons, and the special appeals' cut-ins */
-function cardsOf(set: StageSet): { cards: CardDef[]; icons: number[]; appeals: number[] } {
+function cardsOf(set: StageSet): { cards: CardDef[]; icons: number[]; looks: number[]; appeals: number[] } {
   const appeals = new Set<number>();
   const cards = new Map<number, CardDef>();
   const icons = new Set<number>();
@@ -68,7 +71,9 @@ function cardsOf(set: StageSet): { cards: CardDef[]; icons: number[]; appeals: n
     }
   const center = set.deck.find((d) => d.chara === set.music.center)?.main?.sa;
   if (center) appeals.add(set.skills[center].look);
-  return { cards: [...cards.values()], icons: [...icons], appeals: [...appeals].filter((a) => a && a !== NOT_IN_DUMP) };
+  // SkillEffect's looks; the others are special appeals', and 0 is a 特性's
+  const looks = new Set([...skills].map((k) => set.skills[k].look).filter((l) => SKILL_LOOKS.has(l)));
+  return { cards: [...cards.values()], icons: [...icons], looks: [...looks], appeals: [...appeals].filter((a) => a && a !== NOT_IN_DUMP) };
 }
 
 /** the eActionTypes a deck's skills can have */
@@ -129,7 +134,7 @@ export class StageView {
     this.screen = new LiveScreen(ui, cards, (cue) => !this.hush && this.onSound(cue));
     this.cutins = new CutIns(ui, cards, new Map(cast.models.flatMap((k, i): [string, DancerModel][] => (k ? [[k, models[i]!]] : []))), (cue) => !this.hush && this.onSound(cue));
     this.sections = new SectionEffects(ui, (cue) => !this.hush && this.onSound(cue));
-    await Promise.all([this.cutins.prepare(set, shown.appeals), this.sections.load(set), this.screen.panels.load(actionsOf(set))]);
+    await Promise.all([this.cutins.prepare(shown.looks, shown.appeals), this.sections.load(set), this.screen.panels.load(actionsOf(set))]);
     this.scene.add(this.behind.object, this.front.object);
     this.cues = [...shown.appeals.map((a) => `se_quest_spappeal_${a}`), ...set.sections.flatMap((s) => s.effects.map((e) => `se_quest_section_${e.a}`))];
     hearts.onSound = (cue) => !this.hush && this.onSound(cue);

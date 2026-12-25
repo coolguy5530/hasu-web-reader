@@ -34,7 +34,7 @@ export class Voices {
       const kind = Math.floor(live.sectionIcon(i) / 10_000_000);
       if (kind === 1 || kind === 2) this.say(this.singer(kind === 1 ? "sectionpositive" : "sectionnegative"));
     });
-    live.on.afterMentalDown.subscribe(() => this.say(this.singer("mentaldown")));
+    live.on.mentalRunsOut.subscribe(() => this.say(this.singer("mentaldown")));
   }
   /** a line to have ready: the cards' in the hand */
   ready(): string[] {

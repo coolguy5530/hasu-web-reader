@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ChevronLeft, Play as PlayIcon, Search, Star } from "lucide-react";
 import { HomeLink } from "../../components/HomeLink";
 import { FOCUS } from "../../components/readerFocus";
@@ -214,10 +214,19 @@ function Setup({ lib, lent, group, stage, song: asked, onSong, onPlay }: {
     setSaved(next);
     redraw((n) => n + 1);
   };
+  // gone back, or on to another stage, before its chart came
+  const here = useRef<object | null>(null);
+  useEffect(() => {
+    here.current = {};
+    return () => void (here.current = null);
+  }, [stage.id, song.id]);
   const play = async () => {
+    const from = here.current;
     setStarting("busy");
     try {
-      const set = buildSet(lib, song, stage, await loadChart(song.id), deck, group);
+      const chart = await loadChart(song.id);
+      if (!from || here.current !== from) return setStarting("");
+      const set = buildSet(lib, song, stage, chart, deck, group);
       const models = [song.center, ...song.singers].map((c) => {
         const main = set.deck.find((d) => d.chara === c)?.main as { spine?: number } | null | undefined;
         return main?.spine ? `${String(c).padStart(4, "0")}_${String(main.spine).padStart(3, "0")}` : null;

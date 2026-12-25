@@ -1,5 +1,5 @@
 // Opens a stage's page in the installed Chrome, plays it and takes a picture at each step:
-//   node src/stage/tools/flow.mjs <out dir> <width>x<height> [skip to second] [the page's query]
+//   node src/stage/tools/flow.mjs <out dir> <width>x<height> [skip to second | skip] [the page's query]
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { chromium } from "playwright";
@@ -38,8 +38,9 @@ try {
   await at(0.5, 0.9);
   await page.waitForTimeout(400);
   await shot("4-card");
+  if (skip === "skip") await at(0.05, 0.03); // the game's own SKIP
+  else if (skip) await page.evaluate((s) => window.__stage.play.sound.skip(s), Number(skip));
   if (skip) {
-    await page.evaluate((s) => window.__stage.play.sound.skip(s), Number(skip));
     await phase("clear");
     await page.waitForTimeout(900);
     await shot("5-clear");

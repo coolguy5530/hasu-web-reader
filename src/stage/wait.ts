@@ -39,6 +39,7 @@ export class Wait {
   }
   set(on: boolean): void {
     this.enabled = on;
+    if (!on) this.release();
     if (this.state !== Holding) this.state = on ? Look : Off;
   }
   release(): void {

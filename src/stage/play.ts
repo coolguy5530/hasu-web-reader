@@ -75,10 +75,10 @@ export class Play {
     this.begin();
     let last = performance.now();
     const frame = (now: number) => {
+      this.frameId = requestAnimationFrame(frame);
       this.frame(Math.min((now - last) / 1000, 0.1));
       last = now;
       root.dataset.ready = "1";
-      if (!this.closed) this.frameId = requestAnimationFrame(frame);
     };
     this.frameId = requestAnimationFrame(frame);
     this.go("ready");
@@ -87,16 +87,15 @@ export class Play {
   /** Fetches everything the live needs. `signal` gives up on it (the page went back). */
   static async open(root: HTMLElement, canvas: HTMLCanvasElement, o: PlayOptions, signal: AbortSignal, silent = false): Promise<Play> {
     const view = new StageView(canvas);
-    const loads = Promise.all([silent ? null : StageSound.load(o.set.music.sound), view.load(o.cast, o.set)]);
-    let sound: StageSound | null = null;
+    const loading = silent ? Promise.resolve(null) : StageSound.load(o.set.music.sound);
     try {
-      [sound] = await loads;
+      const [sound] = await Promise.all([loading, view.load(o.cast, o.set)]);
       signal.throwIfAborted();
       void sound?.ready([...view.cues, "se_quest_icon_0001", "se_quest_icon_0002", "se_quest_missionok_0001", "se_quest_cardchange_0001"]);
       return new Play(view, sound, o, root);
     } catch (e) {
       view.dispose();
-      void sound?.close();
+      void loading.then((s) => s?.close(), () => {}); // the picture may have failed with the sound still on its way
       throw e;
     }
   }
@@ -179,7 +178,7 @@ export class Play {
   }
   resume(): void {
     if (this.phase !== "paused") return;
-    this.sound?.pause(false);
+    if (!this.wait.holding) this.sound?.pause(false); // (it may have been holding the song already)
     this.go("playing");
   }
   private finish(): void {
@@ -220,7 +219,10 @@ export class Play {
   }
   private frame(dt: number): void {
     if (this.held === null) {
-      if (this.phase === "playing" && this.wait.holding) this.view.screen.hand.update(dt);
+      if (this.phase === "playing" && this.wait.holding) {
+        this.live.hand.update(0); // what a button asked of the hand (its other deck)
+        this.view.screen.hand.update(dt);
+      }
       else if (this.phase === "playing") {
         // the song is the clock
         const at = this.sound!.time;

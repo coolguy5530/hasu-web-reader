@@ -49,6 +49,8 @@ class Button {
   /** choosing a card again is allowed while it still rises */
   selecting = false;
   private cost = -1;
+  /** the skill it shows: a mode's change can give the card its other one */
+  private skill: CardModel["skill"] = null;
   private pulse = 0;
   readonly face: Face;
   private readonly view: UiNode;
@@ -77,6 +79,7 @@ class Button {
     this.draws = card.draws;
     this.cost = card.cost;
     this.mood = "";
+    this.skill = card.skill;
     this.from = null;
     this.pull = 0;
     showCard(this.face, card, pictures);
@@ -116,6 +119,14 @@ class Button {
       n.turn = [0, 0, this.turnTo];
     }
   }
+  /** true when it has come to show another skill */
+  changed(pictures: CardPictures): boolean {
+    const { card } = this;
+    if (!card || card.skill === this.skill) return false;
+    this.skill = card.skill;
+    showCard(this.face, card, pictures);
+    return true;
+  }
   update(dt: number, live: Live): void {
     const { from, node, card } = this;
     if (from) {
@@ -146,7 +157,7 @@ class Button {
     } else {
       this.pulse = 0;
       img.color = [0, 0, 0, 0.5];
-      if (card.cost > live.ap.point) this.veil(true, -1);
+      if (!live.ap.pays(card.cost)) this.veil(true, -1);
       else if (live.hand.cooldown > 0) this.veil(true, live.hand.cooldown / live.hand.cooldownLength);
       else this.veil(false, -1);
     }
@@ -262,9 +273,15 @@ export class HandView {
   }
   update(dt: number): void {
     this.follow();
-    for (const b of this.buttons) b.update(dt, this.live);
+    this.buttons.forEach((b, i) => {
+      if (b.changed(this.pictures) && i === this.selected) this.describe(b);
+      b.update(dt, this.live);
+    });
   }
 
+  private describe(b: Button): void {
+    this.words.txt!.text = (b.card!.skill?.data.text ?? "").replaceAll("$", "");
+  }
   /** SelectHandCard */
   select(i: number): void {
     const [a, step] = this.angles();
@@ -277,7 +294,7 @@ export class HandView {
     this.note.active = i >= 0;
     if (i >= 0) {
       this.buttons[i].place(a + step * i, true, "move", true);
-      this.words.txt!.text = (this.buttons[i].card!.skill?.data.text ?? "").replaceAll("$", "");
+      this.describe(this.buttons[i]);
     }
     this.sort();
   }

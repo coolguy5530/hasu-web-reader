@@ -298,6 +298,7 @@ export class CardModel {
   }
   finishUse(): void {
     this.live.on.cardLeavesStage.next(this);
+    this.trigger(Action.CardMoveInduce); // UpdateCardBoardState (0x434016C), the deck manager's only listener to it
     if (this.afterUse !== Board.Proxy) this.setBoard(this.afterUse);
     else if (this.board === Board.Extra || this.board === Board.Extra2) this.setBoard(Board.Proxy);
     this.afterUse = Board.Graveyard;

@@ -28,7 +28,8 @@ export function createSection(live: Live, data: StageSet["sections"][number], is
     begin() {
       parts.forEach((p, i) => {
         p.begin();
-        if (shows[i] !== null) live.on.sectionEffect.next({ action: data.effects[i].a, look: shows[i]! });
+        // (OnStartSectionEffect: a grade's own skills show nothing)
+        if (isSection && shows[i] !== null) live.on.sectionEffect.next({ action: data.effects[i].a, look: shows[i]! });
       });
       live.on.checkReloads.next();
       if (data.effects.some((e) => e.a === SectionAction.Reshuffle)) live.on.clearSearch.next();
@@ -36,7 +37,7 @@ export function createSection(live: Live, data: StageSet["sections"][number], is
     end() {
       parts.forEach((p, i) => {
         p.end?.();
-        live.on.sectionEffectEnd.next(data.effects[i].a);
+        if (isSection) live.on.sectionEffectEnd.next(data.effects[i].a);
       });
     },
     newCard(c) {
@@ -113,10 +114,10 @@ function part(live: Live, e: StageSet["sections"][number]["effects"][number], is
     }
     // QuestLiveChangeMentalDecreaseSpeedSection 0x43778BC: an add is in milliseconds, not divided
     case SectionAction.ChangeMentalDecreaseSpeed:
-      return speed(live.mental, n("CHANGE_MENTAL_DECREASE_SPEED_CALC_TYPE"), n("CHANGE_MENTAL_DECREASE_SPEED_NUM"), value("CHANGE_MENTAL_DECREASE_SPEED_NUM"));
+      return speed(live.mental, n("CHANGE_MENTAL_DECREASE_SPEED_CALC_TYPE"), n("CHANGE_MENTAL_DECREASE_SPEED_NUM"), value("CHANGE_MENTAL_DECREASE_SPEED_NUM"), G);
     // QuestLiveChangeVoltageIncreaseSpeedSection 0x437A0BC
     case SectionAction.ChangeVoltageIncreaseSpeed:
-      return speed(live.voltage, n("CHANGE_VOLTAGE_INCREASE_SPEED_CALC_TYPE"), n("CHANGE_VOLTAGE_INCREASE_SPEED_NUM"), value("CHANGE_VOLTAGE_INCREASE_SPEED_NUM"));
+      return speed(live.voltage, n("CHANGE_VOLTAGE_INCREASE_SPEED_CALC_TYPE"), n("CHANGE_VOLTAGE_INCREASE_SPEED_NUM"), value("CHANGE_VOLTAGE_INCREASE_SPEED_NUM"), G);
     // QuestLiveReshuffleSection 0x437B640
     case SectionAction.Reshuffle:
       return {
@@ -251,9 +252,9 @@ function part(live: Live, e: StageSet["sections"][number]["effects"][number], is
   }
 }
 
-function speed(gauge: Live["mental"] | Live["voltage"], calc: number, ms: number, times: number): Part {
+function speed(gauge: Live["mental"] | Live["voltage"], calc: number, ms: number, times: number, group: number): Part {
   if (calc !== 1 && calc !== 2) return NOTHING;
-  const b = calc === 1 ? new Buff(BuffType.Add, ms, BuffGroup.Section) : new Buff(BuffType.Multiply, times, BuffGroup.Section);
+  const b = calc === 1 ? new Buff(BuffType.Add, ms, group) : new Buff(BuffType.Multiply, times, group);
   return {
     begin: () => gauge.changeSpeed(() => gauge.speed.add(b)),
     end: () => gauge.changeSpeed(() => gauge.speed.remove(b)),

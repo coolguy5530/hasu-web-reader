@@ -59,6 +59,8 @@ export class Presenter {
   mentalInduce = new Subject<number>(); // ForSkillMentalRecoverInduceSubject
   barrierInduce = new Subject<number>();
   afterMentalDown = new Subject();
+  /** for the picture and the sound: mental's just gone down */
+  mentalRunsOut = new Subject();
   sectionMentalAdd = new Subject<number>();
   sectionMentalMultiply = new Subject<number>();
   sectionApMultiply = new Subject<number>();
@@ -374,6 +376,7 @@ export class Live {
   /** OnChangeMentalStatus (0x43410B8) */
   onMentalStatus(down: boolean): void {
     if (!down) return;
+    this.on.mentalRunsOut.next();
     this.voltage.onMentalDown();
     this.missions.mentalDown();
   }

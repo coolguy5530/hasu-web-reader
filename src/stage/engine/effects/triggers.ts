@@ -229,19 +229,16 @@ export class HandPermanent extends Effect {
     this.active = true;
     const u = this.undoing;
     let running: Undo | null = null;
+    let stop = () => {};
     const end = () => {
-      if (!this.active) return;
+      stop(); // however it ends: a listener left behind would end the next one, with nothing to undo
       if (u) u.end = null;
       undo(running);
       running = null;
       this.active = false;
     };
     if (u) u.end = end;
-    const { left } = this.skill.card.inHand;
-    const stop = left.subscribe(() => {
-      stop();
-      end();
-    });
+    stop = this.skill.card.inHand.left.subscribe(end);
     running = this.child?.run({ undo: true }) ?? null;
   }
 }

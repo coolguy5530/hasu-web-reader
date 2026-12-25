@@ -3,7 +3,7 @@
  * skill's window slides in at the right with its name and its own dancer (QuestLiveSkillActionView 0x431C40C), and a special appeal
  * takes the whole stage (QuestLiveSkillCutIn 0x431CDA0..0x431F470).
  */
-import type { CardDef, StageSet } from "../engine/data";
+import type { CardDef } from "../engine/data";
 import type { Live } from "../engine/live";
 import type { CardModel, SkillModel } from "../engine/cards";
 import { Cutin } from "./cutin";
@@ -258,10 +258,8 @@ export class CutIns {
     this.skills = this.manager.children.map((n) => new SkillAction(n));
   }
 
-  /** The special appeals of a deck, and the looks its cards' skills have. */
-  async prepare(set: StageSet, appeals: number[]): Promise<void> {
-    const looks = new Set<number>();
-    for (const d of set.deck) for (const c of [d.main, ...d.sides]) if (c?.skill && c.spine && set.skills[c.skill].look) looks.add(set.skills[c.skill].look);
+  /** The looks a deck's skills have, and its special appeals'. */
+  async prepare(looks: number[], appeals: number[]): Promise<void> {
     for (const look of looks) if (!this.effects.has(look)) this.effects.set(look, new Effects(look));
     await Promise.all(appeals.map(async (look) => {
       const name = `special_appeal_effect_${look}`;
@@ -280,8 +278,8 @@ export class CutIns {
       const { unit } = this.screen;
       const view = this.cards[this.nextCard];
       this.nextCard = (this.nextCard + 1) % this.cards.length;
-      const mood = card.def.mood;
-      view.play(card, cost, [at.x * unit, at.y * unit, 0], at.turn, (p) => this.skill(card, mood, p));
+      const { skill } = card; // now: using it may turn the card's mode, and its skill with it
+      view.play(card, cost, [at.x * unit, at.y * unit, 0], at.turn, (p) => this.skill(card, skill, p));
     });
     live.on.appealUsed.subscribe((skill) => this.special(skill));
   }
@@ -315,8 +313,8 @@ export class CutIns {
   }
   private readonly busy = new Set<string>();
 
-  private skill(card: CardModel, mood: number, at: V3): void {
-    if (!this.enabled || !card.skill) return;
+  private skill(card: CardModel, skill: SkillModel | null, at: V3): void {
+    if (!this.enabled || !skill) return;
     const n = this.skills.length;
     const i = this.nextSkill;
     this.nextSkill = (i + 1) % n;
@@ -328,7 +326,7 @@ export class CutIns {
     }
     const key = this.key(card.def);
     const model = key ? this.stage.get(key) ?? this.ready.get(key) : undefined;
-    const effects = this.effects.get(card.skill.data.look);
+    const effects = this.effects.get(skill.data.look);
     const cutin = model && effects ? effects.take() : null;
     let dancer: Parameters<SkillAction["play"]>[3] = null;
     if (cutin && key && model) {
@@ -342,7 +340,7 @@ export class CutIns {
         effects!.give(cutin);
       } };
     }
-    this.skills[i].play(card.skill.data.name, mood, at, dancer);
+    this.skills[i].play(skill.data.name, card.def.mood, at, dancer);
   }
 
   /** PlaySpecialSkill: the live's own camera goes off, the cards' actions stop, and only the special appeal shows till it's over */

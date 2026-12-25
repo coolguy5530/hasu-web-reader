@@ -386,12 +386,10 @@ export class LiveScreen {
     this.ticks.push((dt) => {
       const { live } = this;
       if (!live.appeal) return;
-      if (live.appeal.used && !live.moreAppeals.length) {
-        s.node.active = false;
-        return;
-      }
+      s.node.active = !live.appeal.used || live.moreAppeals.length > 0; // a skill can make it usable again
+      if (!s.node.active) return;
       s.to("_skillCostText").txt!.text = number(live.appeal.skill.cost);
-      const can = !live.mental.isDown && live.appeal.skill.cost <= live.ap.point;
+      const can = !live.mental.isDown && live.ap.pays(live.appeal.skill.cost);
       s.to("_imageGlow").active = can;
       beat = live.mental.isDown ? beat + dt : 0;
       veil.color = live.mental.isDown ? [1, 0, 0, mix(0.5, 0.375, inOutFlash((beat % 2) / 2, 2))] : can ? [0, 0, 0, 0] : [0, 0, 0, 0.5];

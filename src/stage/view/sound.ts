@@ -42,10 +42,15 @@ export class StageSound {
     };
     const s = new StageSound((await (await get(`${base}/sound.json`)).json()) as SoundJson, soundId);
     const decode = async (name: string) => s.ctx.decodeAudioData(await (await get(`${base}/${name}.webm`)).arrayBuffer());
-    await Promise.all([
-      decode(`bgm_live_${soundId}`).then((b) => { s.song = b; }),
-      ...EFFECTS.map((name) => decode(name).then((b) => s.effects.set(name, b))),
-    ]);
+    try {
+      await Promise.all([
+        decode(`bgm_live_${soundId}`).then((b) => { s.song = b; }),
+        ...EFFECTS.map((name) => decode(name).then((b) => s.effects.set(name, b))),
+      ]);
+    } catch (e) {
+      void s.ctx.close(); // a browser allows only so many
+      throw e;
+    }
     // an iPhone's silent switch is for apps' beeps, not for a song someone started
     const session = (navigator as Navigator & { audioSession?: { type: string } }).audioSession;
     if (session) session.type = "playback";

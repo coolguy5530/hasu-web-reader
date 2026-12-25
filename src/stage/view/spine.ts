@@ -171,6 +171,8 @@ export class SpineMesh {
       }
       let uvs = a.uvs as ArrayLike<number>;
       const cut = clipper.isClipping();
+      // (a mask may have cut the parts before into more than were counted)
+      if (!cut) this.grow(v + (a instanceof RegionAttachment ? 4 : a.worldVerticesLength >> 1), i + (a instanceof RegionAttachment ? 6 : a.triangles.length));
       const to = cut ? this.world : this.position;
       const at = cut ? 0 : v * 2;
       if (a instanceof RegionAttachment) {
