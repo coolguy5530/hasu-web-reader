@@ -142,9 +142,12 @@ displayed under each playable voice line on the card page (credited and linked b
   cover's 3 s fade); the voice message (`EvolveTimes` 2) plays `_loop` alone with `message_0001` 1 s in. Cards with
   both get a 特訓1回目 / ボイスメッセージ switch on the picture; a card with only `message_0001` plays it as the first.
 - **The play bar** (2026-12-24, `src/gacha/VoiceBar.tsx`): the card page's picture carries the line's controls, so
-  Voices needn't be scrolled to: YouTube's play bar in one row (play / pause, stop, a playhead to tap or drag, the time)
-  above the corner buttons while a line is on the channel, hidden 3 s after a touch while it runs (a tap on the picture
-  shows or hides it; Space or K plays and pauses), and a ♪ button listing the card's lines over the picture. Scrolled
+  Voices needn't be scrolled to: YouTube's play bar (play / pause, stop, a playhead to tap or drag, the time: on a phone
+  only where it stands, none under 375 px, the whole length from 640 px) while a line is on the channel, hidden 3 s
+  after a touch whether it runs, is held or has ended (it stays while its file downloads; a tap on the picture shows or
+  hides it; Space or K plays and pauses). The picture keeps one row of controls (the user's call, 2026-12-24): the bar,
+  or else the 特訓前 / 特訓後 (or 特訓1回目 / ボイスメッセージ) switch, at its left, and the picture's ♪, subtitles and
+  full-screen buttons always at its right, in place. The ♪ button lists the card's lines over the picture. Scrolled
   away from the picture, the bar docks at the screen's bottom with the subtitle being said; a tap on it goes back.
   Underneath, each line is a transport on `gachaSound` (`ActiveVoice`): one clock that plays, pauses and seeks. A line
   on its own starts at 0 on it; a movie's line sits at the movie's wait (5 s, 4 s or 1 s), the clock counting from the
