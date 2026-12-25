@@ -2862,6 +2862,14 @@ is copied: it's a paid asset and this repo is public) and checked against Unity 
     Animator's clock, game time in the probe.
   - A mesh cloth's particles can be several cm off Unity's while its vertices match (Sayaka `3001103209` seated: particles
     3.3 cm RMS, vertices 0.63): they slide along the surface. Compare a mesh cloth by its vertices.
+  - A live stream's own motion (2026-12-25, #446): with `HASU_ORACLE_POSES=<poses.json>` (and a manifest of the costume
+    alone) the probe poses the costume with a member's recorded HumanPose (`HumanPoseHandler.SetHumanPose`, the Animator
+    off) instead of a clip; `uv run python -I scripts/unity_cloth_export/live_stream_poses.py <live dir> <character id> <t0>
+    <t1> <out.json>` samples the motion chunks at 60 fps as `motion.ts` does. Kaho `1001103101` in
+    wm-20250313, 2014–2036 s: SP bones 0.40 cm RMS over the 22 s (worst 14.4 cm, 0.35 s after the reset), 0.04 cm at
+    2034 s (0.2 at most); skirt vertices 0.31 cm. Reset on the 2034 s pose instead, ours is Unity's to 0.00 cm, and in
+    Unity the back-hair tips then sit 6–10 cm from where they hang played in: the "red shard" under her chin in a capture
+    seeked straight to 2034 s was that unsimulated back hair, which the viewer shows after a seek until it plays (#538).
   - Unity's skirt vertices of a bone-cloth skirt are not its result: the capture bakes them at the start of the next
     frame, after MagicaCloth has put the bones back to their initial local poses (our restored pose matches them to
     0.00 cm), so `cloth_check` flags them.

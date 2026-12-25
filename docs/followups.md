@@ -31,10 +31,10 @@ Other sessions have these. Check before starting something that overlaps.
 - **wm-20241128's concert-hall floor is black** (#535) (2026-12-25): the broadcast shows lit wood. #519 took it as fixed
   by #454, but that changed only props. The floor is the venue's `Sc_bg026_stage_floor` (`RS_LightBake_Ref`), so its
   lighting for a stream without a lighting timeline is the likely cause; compare with stage 26, where it's lit.
-- **MRS With×MEETS: what's left from the archive comparison** (#446) (2026-12-23, all 61 compared with their
-  archive videos; grids in `~/.cache/hasu-web-reader/wm-step2/`). The room dressing (#444) was done 2026-12-24. Still
-  to check: a red shard under Kaho's chin in wm-20250313 at 2034 s (her hair's shadow colour: probably a hair tip
-  through the collar, a cloth collision; needs the Unity cloth oracle). The 2023 club-room props still out are #175.
+- **Hair and skirts unsettled where a link or a seek lands** (#538) (2026-12-25, from #446): after a jump the viewer
+  resets the cloth to the frame's animated pose, and paused it stays there (Kaho's back hair through her collar in
+  wm-20250313 at 2034 s). It's the game's own reset state (Unity, 0.00 cm), which the game never shows. Fix: simulate the
+  second or two before the landing; choose how long and when (CPU on phones).
 - **My camera: camera work people script themselves** (#187) (2026-12-18): built, in the beta lane (`docs/beta.md`); its PR was closed (2026-12-19), so it lives only in `beta`. Redone the same day as an action list after a tester found the first controls confusing: KEY (linear, ease, hold), SWITCH, PUSH, ORBIT, recordings as keys; a panel, marks on the seek bar, a CSV instructions file, links (`docs/live-viewer.md`, "My camera"). Left for later: look-at shots, blends between shots, a push starting from the view on screen, undo.
 - **Cry eyes** (#324) (2026-12-20, found checking #125): the game turns a member's cry eyes on from the stream
   (`ExpressionReceiver.cryEyeDataProp`, ALST RPC 2; `docs/alst-live-stream.md`): the highlight shader's `_CryTexture`
