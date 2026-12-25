@@ -14,8 +14,6 @@ Other sessions have these. Check before starting something that overlaps.
   in, with the cut-ins, special appeals, voices and the page (2026-12-24). Left: what `docs/school-idol-stage.md` lists under "What stands in".
 - **Logging for School Idol Stage** (#543) (asked for 2026-12-25, not started): lives played, finished and failed, script and WebGL errors, load
   times and slow frames on phones, through the site's own events and the admin page (`docs/monitoring.md`).
-- **Card pages in the card game's English?** (#547) (put off 2026-12-25): whether the card pages switch from kachagain's and linkura's
-  wording to the card game's own, so a card reads the same on both (the user's call).
 - **Akiba Dome floor** (`fes-20250126`): the venue scene holds two venue sets,
   `Sc_bg030_AkibaDome` and `Sc_bg030_AkibaDome_AfterMC`, at the same place, so their floors z-fight. Which
   set shows when has to come from the game's code, not a guess (worktree `stage-floor`). The same session
