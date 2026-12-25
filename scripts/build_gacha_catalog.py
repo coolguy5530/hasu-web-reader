@@ -603,10 +603,11 @@ def main() -> None:
     # (Link-Like System) and the 11 URs with their own get movie BGM repeat it. Every other card has 0, so no BGM plays
     # (docs/card-viewer.md, "Get movie BGM")
     train_bgm = {int(r["CardSeriesId"]): int(r["OverrideBgm"]) for r in style_movies if r["MovieType"] == "2" and int(r["OverrideBgm"]) > 1}
-    # the card page plays it for the voice message too (the MovieType 3 row), so the two must agree
+    # the card page plays it for the voice message too (the MovieType 3 row), so the two must agree; a training row of 1
+    # (a cue the game would play, which > 1 drops) stops the build too
     for r in style_movies:
-        if r["MovieType"] == "3" and int(r["CardSeriesId"]) in train_bgm and int(r["OverrideBgm"]) != train_bgm[int(r["CardSeriesId"])]:
-            sys.exit(f"{r['CardSeriesId']}: StyleMovies' two training rows set different OverrideBgm")
+        if r["MovieType"] in ("2", "3") and int(r["OverrideBgm"]) != train_bgm.get(int(r["CardSeriesId"]), 0):
+            sys.exit(f"{r['CardSeriesId']}: StyleMovies' training row {r['MovieType']} sets OverrideBgm {r['OverrideBgm']}, not {train_bgm.get(int(r['CardSeriesId']), 0)}")
     full_art = ROOT / "public" / "assets" / "gacha" / "card-full"
     one_art = 0
     for sid in sorted(series_info):

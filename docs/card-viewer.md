@@ -137,7 +137,6 @@ displayed under each playable voice line on the card page (credited and linked b
   (`collection/get_character_info`), `OpenCharaMoviePopupAsync` reads that `StyleMovies` row and leaves the name
   `string.Empty` when `OverrideBgm` is 0, `PlayCollectionBgm` returns on an empty name, the training scene plays only
   voices and the training USM has no audio; the catalog's `stylemovies.tsv` (R2606002) decodes byte-identical to ours.
-  Il2CppDumper's `script.json` (run with `GenerateStruct`) names the metadata slots such code loads.
 - **The training movie's line** (#489, `TrainingMovieAnimationSceneController.StartTrainingVideo`, 5.1.0 RVA
   0x4220524): 特訓1回目 (`EvolveTimes` 1) plays `_in`, then `_loop`, with `training_0001` 4 s in (a 1 s wait and the
   cover's 3 s fade); the voice message (`EvolveTimes` 2) plays `_loop` alone with `message_0001` 1 s in. Cards with

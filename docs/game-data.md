@@ -172,7 +172,11 @@ segment's file offset is VA − 0x4000). Static fields are reached through `[cla
 offset from `dump.cs`. A global the code loads through `adrp`/`ldr` and passes to
 `il2cpp_codegen_initialize_runtime_metadata` is a metadata slot: `slots.py` follows its relocation to
 an encoded token (type 5 = string literal, 7 = `FieldRVA`) and `meta.py` reads the literal from
-`global-metadata.dat`. Namespaces: `Tecotec.*` = story (ADV) engine, `Inspix.*` = live/3D
+`global-metadata.dat`. To name a slot without decoding it, run Il2CppDumper (`.inspect-tmp/tools/il2cppdumper`, `config.json`
+`"GenerateStruct": true`; `DOTNET_ROLL_FORWARD=Major ~/.dotnet/dotnet Il2CppDumper.dll <libil2cpp.so> <global-metadata.dat> <out>`,
+about a minute): its `script.json` lists every global the slots point to (`ScriptMetadata`: `string_TypeInfo`,
+`ScriptMetadataMethod`: `MasterdataBase<StyleMoviesRecord>.GetRecord()`, `ScriptString`: the literal) and every method's address
+(`ScriptMethod`, for naming `bl` targets in shared generic code), checked 2026-12-24 for the card gallery's BGM (#515). Namespaces: `Tecotec.*` = story (ADV) engine, `Inspix.*` = live/3D
 characters, `Alst.Protocol` = live-stream protobuf schema, `School.*` = another set of story
 commands.
 
