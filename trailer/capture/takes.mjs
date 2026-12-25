@@ -14,6 +14,51 @@ const DEBUG = join(OUT, "debug");
 mkdirSync(SAVE_DIR, { recursive: true });
 mkdirSync(DEBUG, { recursive: true });
 
+// --- stepped capture (the gacha trailer's: capture/gacha-takes.mjs on trailer/gacha) ----------------------------------
+
+/**
+ * A page clock the capture can step (window.__v): off, the page runs on its own; on (__vstart), performance.now and
+ * requestAnimationFrame stand still until __vstep(seconds) moves them, so a stepped capture gets every frame.
+ */
+async function installVirtualClock(page) {
+  if (page.__vclock) return;
+  page.__vclock = true;
+  await page.addInitScript(() => {
+    const now = performance.now.bind(performance), raf = requestAnimationFrame.bind(window), caf = cancelAnimationFrame.bind(window);
+    const v = (window.__v = { on: false, t: 0, wall: 0, q: new Map(), id: 1e7 });
+    performance.now = () => (v.on ? v.t : now());
+    window.requestAnimationFrame = (cb) => { if (!v.on) return raf(cb); v.q.set(++v.id, cb); return v.id; };
+    window.cancelAnimationFrame = (id) => { v.q.delete(id); caf(id); };
+    window.__vstart = (wall) => { v.t = now(); v.wall = wall; v.on = true; };
+    window.__vstep = (dt) => { v.t += dt * 1000; v.wall += dt; const q = [...v.q.values()]; v.q.clear(); for (const cb of q) cb(v.t); };
+    // after a step: React's render, then two real frames, so the screenshot has the new state
+    window.__vsettle = () => new Promise((r) => setTimeout(() => raf(() => raf(r)), 0));
+  });
+}
+/** n stepped frames: the page's clock on 1/30 s, its rAF callbacks run, a moment to render, a screenshot. */
+async function vsteps(page, rec, n) {
+  for (let i = 0; i < n; i++) {
+    await page.evaluate(async () => { window.__vstep(1 / 30); await window.__vsettle(); });
+    await rec.vframe();
+  }
+}
+/** A click in stepped capture: the pointer glides there over 12 frames, presses for 3, releases. */
+async function vclick(page, rec, target) {
+  const el = target.first();
+  await el.scrollIntoViewIfNeeded().catch(() => {});
+  const b = await el.boundingBox();
+  const p = { x: b.x + b.width / 2, y: b.y + b.height / 2 };
+  const from = page.__vmouse ?? { x: p.x + 60, y: p.y + 90 };
+  for (let k = 1; k <= 12; k++) {
+    const e = k / 12 < 0.5 ? 4 * (k / 12) ** 3 : 1 - (-2 * (k / 12) + 2) ** 3 / 2;
+    await page.mouse.move(from.x + (p.x - from.x) * e, from.y + (p.y - from.y) * e);
+    await vsteps(page, rec, 1);
+  }
+  await page.mouse.down(); await vsteps(page, rec, 3);
+  await page.mouse.up(); await vsteps(page, rec, 1);
+  page.__vmouse = p;
+}
+
 // --- page helpers ---------------------------------------------------------------------------------------------------
 
 const rail = (page) => page.getByRole("navigation", { name: "Sections" }).last();
@@ -260,7 +305,13 @@ const TAKES = {
    * code (the framing glide, beta 397e5e4e), not the branch this script is on.
    */
   async t10_customize(page) {
-    // from 40 s in: the live's stage comes up with its lights on (at 34 s it was nearly dark)
+    // stepped capture (as the gacha trailer's: capture/common.mjs virtualOn): the page's clock (performance.now, rAF)
+    // moves 1/30 s a frame and each frame is a screenshot once it's drawn, so the live's stage being built mid-song
+    // can't drop frames (the screencast caught 8-10 fps for 1.4 s after it came up, the page itself ~55). The live's
+    // audio is blocked so the dance counts frames on that clock (the viewer's fallback when sound won't play); the
+    // trailer lays the song back on from the take's song mark (capture/sound.mjs)
+    await installVirtualClock(page);
+    await page.route(/\/audio\.m4a(\?|$)/, (r) => r.abort());
     await fresh(page, "?c=333d10&live=fes-20260330&song=4&by=d&w=333a11~@a&w=333g4~@g&t=36");
     await page.waitForFunction(() => (window.__characterStage?.actors ?? []).filter((a) => a.source?.kind === "live").length === 3, null, { timeout: 120000 });
     await waitReady(page, { settle: 1500 });
@@ -269,46 +320,47 @@ const TAKES = {
     const view = (name) => win(page, "View").getByRole("button", { name, exact: true });
     // each stage with what says it's showing: the live's venue, or the room by its id
     const STAGES = [["The live's stage", "liveStage", null], ["音楽堂ライブステージ", "hall", "01"], ["Beach \u00b7 112", "beach", "112_beach"]];
-    const shown = (room) => page.waitForFunction((r) => {
+    const shown = (room) => page.evaluate((r) => {
       const s = window.__characterStage;
       return r ? s.room?.id === r : !!s.setting?.venueShown;
-    }, room, { timeout: 60000 });
-    // set-up, unrecorded: each stage loaded once (so each switch on camera happens as it's clicked), then none again;
-    // everyone in the shot, from the front
-    for (const [name] of STAGES) {
+    }, room);
+    // set-up, unrecorded: each stage loaded once, then none again; everyone in the shot, from the front
+    for (const [name, , room] of STAGES) {
       await view(name).click();
+      await page.waitForFunction((r) => (r ? window.__characterStage.room?.id === r : !!window.__characterStage.setting?.venueShown), room, { timeout: 60000 });
       await waitReady(page, { settle: 600 });
     }
     await view("Beach \u00b7 112").click(); // a picked room's tile again leaves it
     await waitReady(page, { settle: 600 });
     await view("Everyone").click();
     await view("Front").click();
-    await win(page, "View").evaluate((el) => el.querySelector("[class*=overflow-y]")?.scrollTo?.(0, 0));
     await page.mouse.move(1900, 540);
     await sleep(2000);
-    // one continuous take: the song goes on through every change
     const rec = await startRecording(page, "t10_customize");
+    await rec.virtualOn();
+    await page.evaluate((w) => window.__vstart(w), rec.now());
     // where the song is, for the soundtrack (capture/sound.mjs): its time at the take's first mark
     rec.mark(`song@${(await page.evaluate(() => window.__characterStage.songTime)).toFixed(3)}`);
-    await sleep(900);
-    // full-body distance (at Upper body a ¾ swing passed close by her arms), and the front again for the rooms (Everyone
-    // keeps the angle: from the side, Kaho's room showed its edge)
-    for (const [label, mark, wait] of [["Full body", "full", 1500], ["\u00be right", "right", 1600], ["Everyone", "everyone", 1100], ["Front", "front", 1400]]) {
-      await clickOn(page, view(label), { ms: 380 });
+    await vsteps(page, rec, 27);
+    for (const [label, mark, frames] of [["Full body", "full", 45], ["\u00be right", "right", 48], ["Everyone", "everyone", 33], ["Front", "front", 42]]) {
+      await vclick(page, rec, view(label));
       rec.mark(mark);
-      await sleep(wait);
+      await vsteps(page, rec, frames);
     }
-    // each stage clicked, then held a moment once it shows (a click before it was up skipped it: the gate was never seen)
+    // each stage clicked, then held a moment once it shows
     for (const [name, mark, room] of STAGES) {
-      await clickOn(page, view(name), { ms: 420 });
+      await vclick(page, rec, view(name));
       rec.mark(`${mark}-click`);
-      await shown(room);
+      for (let k = 0; k < 300 && !(await shown(room)); k++) await vsteps(page, rec, 1);
       rec.mark(mark);
-      await sleep(1400);
+      await vsteps(page, rec, 42);
     }
     await rec.stop();
+    await page.unroute(/\/audio\.m4a(\?|$)/);
+    await page.evaluate(() => (window.__v.on = false));
     await shot(page, "t10-end");
   },
+
 
   /**
    * One lit concert stage for the rooms section (the user, 2026-12-24: the dome, a still room without its show, came
@@ -338,12 +390,13 @@ const TAKES = {
 
   /**
    * The rooms section's four places, each with another member in another outfit (the user, 2026-12-24): the club room
-   * (Kaho), Sayaka's room (Sayaka, loungewear), the courtyard (Ginko, autumn coat), the Halloween stage (Rurino, Live
+   * (Kaho), Kosuzu's room (Kosuzu, loungewear), the courtyard (Ginko, autumn coat), the Halloween stage (Rurino, Live
    * costume 27). One take each (t12_room_<n>), as t06_rooms shoots a room: the controls hidden, a slow turn of the view.
    */
   async t12_rooms(page) {
     const SHOTS = [
-      ["", "03"], ["204e1", "09"], ["221g1", "139_courtyard"], ["331f1", "19"],
+      // Kosuzu's room: the fullest of the With×MEETS rooms without a stream's props (Sayaka's showed bare shelves)
+      ["", "03"], ["204h1", "29"], ["221g1", "139_courtyard"], ["331f1", "19"],
     ];
     for (const [i, [code, room]] of SHOTS.entries()) {
       await fresh(page, `?${code ? `c=${code}&` : ""}room=${room}`);

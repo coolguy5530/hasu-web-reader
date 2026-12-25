@@ -1,4 +1,4 @@
-// 4. Rooms: two With×MEETS rooms (the club room, Sayaka's), one of the story's 3D sets (the courtyard) and a concert
+// 4. Rooms: two With×MEETS rooms (the club room, Kosuzu's), one of the story's 3D sets (the courtyard) and a concert
 // stage (Halloween), another member in another outfit in each.
 import React from "react";
 import { Clip } from "../components/Clip";

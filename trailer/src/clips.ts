@@ -22,14 +22,15 @@ export const CLIPS = {
   // one continuous take: each shot or angle clicked (the camera swings round to it), each stage the moment it showed
   customize: {
     src: "clips/t10_customize.mp4",
-    full: 1.94, right: 4.57, everyone: 7.24, front: 9.48, liveStage: 12.22, hall: 16.01, beach: 18.72, end: 20.12,
-    // where the song was at the take's first mark (its t), for the soundtrack (capture/sound.mjs)
-    song: { t: -0.04, at: 49.449 },
+    full: 1.43, right: 3.47, everyone: 5.6, front: 7.23, liveStage: 9.57, hall: 11.73, beach: 13.67, end: 15.07,
+    // where the song was at the take's first mark (its t), for the soundtrack (capture/sound.mjs); the take is stepped
+    // (1/30 s a frame on the page's clock), so the song runs with it 1:1
+    song: { t: 0, at: 49.066 },
   },
   // your own background (t13_own, 2026-12-24): the tile clicked and the photo picked; it shows about 0.8 s after
   own: { src: "clips/t13_own.mp4", picked: 2.07, shown: 2.9, clean: 5.86 },
   // the rooms section's four places, another member in another outfit in each (t12_rooms, 2026-12-24): the club room
-  // (Kaho), Sayaka's room (Sayaka, loungewear), the courtyard (Ginko), the Halloween stage (Rurino, Live costume 27)
+  // (Kaho), Kosuzu's room (Kosuzu, loungewear), the courtyard (Ginko), the Halloween stage (Rurino, Live costume 27)
   rooms12: [
     { src: "clips/t12_room_1.mp4", clean: 0.26 },
     { src: "clips/t12_room_2.mp4", clean: 0.26 },
