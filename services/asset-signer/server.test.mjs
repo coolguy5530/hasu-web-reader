@@ -619,13 +619,13 @@ assert.equal(warnLogged[2].crash, "x");
 
 // 8c. Stage reports: one run of a School Idol Stage live; known fields of known shapes, WARNING when it failed
 const stage = {
-  v: 1, page: "stage", s: "ab12cd34", n: 3, outcome: "cleared", mode: "standard", stage: 103010101, song: 103102,
+  v: 1, page: "stage", s: "ab12cd34", n: 3, outcome: "cleared", phase: "live", mode: "standard", stage: 103010101, song: 103102,
   deck: [10115014, 0, 10205014], ace: 10115014, support: 7, lent: false, loadMs: 4210.4, t: 106, songS: 106, secs: 131,
   frames: 7400, slow: 12, long: 1, skipped: false, stars: 2, errors: 0, glLost: false,
   device: "phone", os: "ios", browser: "safari", net: "4g", nav: "navigate", ip: "1.2.3.4", url: "https://x/?invite=y",
 };
 const cleanStage = {
-  page: "stage", s: "ab12cd34", n: 3, outcome: "cleared", mode: "standard", stage: 103010101, song: 103102,
+  page: "stage", s: "ab12cd34", n: 3, outcome: "cleared", phase: "live", mode: "standard", stage: 103010101, song: 103102,
   deck: [10115014, 0, 10205014], ace: 10115014, support: 7, lent: false, loadMs: 4210, t: 106, songS: 106, secs: 131,
   frames: 7400, slow: 12, long: 1, skipped: false, stars: 2, errors: 0, glLost: false,
   device: "phone", os: "ios", browser: "safari", net: "4g", nav: "navigate",
@@ -654,6 +654,9 @@ assert.equal(stageLogged[3].severity, "WARNING");
 // a run's resends while it plays (its start, each hide) don't warn again: only its last word does
 await postStage({ ...stage, outcome: "playing", errors: 1, error: "x" });
 assert.equal(stageLogged[4].severity, "INFO");
+await postStage({ ...stage, outcome: "killed", phase: "loading", t: undefined });
+assert.equal(stageLogged[5].message, "stage-report killed while loading stage 103010101 song 103102");
+assert.equal(sanitizeStageReport({ ...stage, phase: "paused" }).phase, undefined);
 // the route is on the signer
 const routed = [];
 const stageSigner = createSignerHandler({

@@ -17,8 +17,12 @@ export const STAGE_OUTCOMES = [
   "killed-hidden", // the same in the background
   "discarded", // the browser dropped the tab mid-live and reloaded it
 ];
-/** outcomes that mean the live started (the countdown ran) */
+/** outcomes that mean the live started (the countdown ran), when the report's `phase` is `live` (a reload or a kill can
+ *  come while it loads or at the Start button too) */
 export const STAGE_STARTED = ["playing", "left", "retired", "restarted", "cleared", "missed", "reloaded", "killed", "killed-hidden", "discarded"];
+/** where the run was when the report went: loading, at the Start button, or playing */
+export const STAGE_PHASES = ["loading", "ready", "live"];
+export const stageStarted = (r) => STAGE_STARTED.includes(r.outcome) && (r.phase ?? "live") === "live";
 /** outcomes that are failures: logged as WARNING */
 export const STAGE_FAILED = ["load-failed", "killed", "killed-hidden", "discarded"];
 /** the page ended mid-live without closing */

@@ -19,7 +19,7 @@
  * at most `maxPerMin` a minute so a flood can't run up the log bill.
  */
 
-import { STAGE_MODES, STAGE_OUTCOMES, STAGE_STEPS, stageWarns } from "../shared/stageReport.mjs";
+import { STAGE_MODES, STAGE_OUTCOMES, STAGE_PHASES, STAGE_STEPS, stageWarns } from "../shared/stageReport.mjs";
 import { VIEWER_BGS, VIEWER_FAILS } from "../shared/viewerReport.mjs";
 
 export const LOAD_REPORT_PATH = "/load-report";
@@ -249,6 +249,7 @@ export function sanitizeStageReport(raw) {
     s,
     n: int(raw.n, 10_000) ?? 0,
     outcome,
+    phase: oneOf(raw.phase, STAGE_PHASES),
     mode: oneOf(raw.mode, STAGE_MODES),
     stage: int(raw.stage, CARD),
     song: int(raw.song, CARD),
@@ -317,7 +318,7 @@ const REPORTS = {
   "stage-report": {
     sanitize: sanitizeStageReport,
     message: (r) =>
-      `stage-report ${r.outcome}${r.step ? ` (${r.step})` : ""} stage ${r.stage ?? "?"} song ${r.song ?? "?"}` +
+      `stage-report ${r.outcome}${r.step ? ` (${r.step})` : ""}${r.phase && r.phase !== "live" ? ` while ${r.phase}` : ""} stage ${r.stage ?? "?"} song ${r.song ?? "?"}` +
       `${r.t !== undefined ? ` at ${r.t} s` : ""}${r.error ? `: ${r.error}` : ""}${r.glLost ? ", WebGL context lost" : ""}`,
     // a failure shows on the Events tab (WARNING and up) too, within the handler's maxWarnPerMin
     severity: (r) => (stageWarns(r) ? "WARNING" : "INFO"),

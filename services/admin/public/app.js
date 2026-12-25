@@ -756,10 +756,10 @@ const STAGE_OUTCOME_NAMES = {
   restarted: "Started over",
   cleared: "Cleared",
   missed: "Finished under the first target",
-  reloaded: "Reloaded mid-live",
-  killed: "Killed mid-live, on screen",
-  "killed-hidden": "Killed mid-live, in the background",
-  discarded: "Tab discarded mid-live",
+  reloaded: "Reloaded",
+  killed: "Killed, on screen",
+  "killed-hidden": "Killed, in the background",
+  discarded: "Tab discarded",
 };
 
 let stageDays = 7;
@@ -807,7 +807,7 @@ async function renderStage() {
   panels.push(`<div class="panel"><h2>Songs</h2>${ranked(o.songs, "Song")}</div>`);
   panels.push(`<div class="panel"><h2>Cards in decks</h2>${o.cards.length ? `<table><tr><th>Card</th><th class="num">Runs</th></tr>${o.cards.map((c) => `<tr><td>${esc(c.id)}</td><td class="num">${fmtInt(c.runs)}</td></tr>`).join("")}</table>` : `<p class="dim">None.</p>`}<p class="dim">The game's ids (masterdata), as public/data/idol-stage/ has them.</p></div>`);
   panels.push(`<div class="panel wide"><h2>Latest failures</h2>${o.failures.length ? `<table><tr><th>When</th><th>What</th><th>Message</th><th>Stage · song</th><th class="num">At</th><th>Device</th></tr>${o.failures
-    .map((f) => `<tr><td class="dim" style="white-space:nowrap">${fmtTime(f.t)}</td><td>${esc(STAGE_OUTCOME_NAMES[f.outcome] ?? f.outcome)}${f.step ? ` (${esc(f.step)})` : ""}${f.glLost ? ", WebGL context lost" : ""}${f.errors ? `, ${fmtInt(f.errors)} script error${f.errors > 1 ? "s" : ""}` : ""}</td><td>${esc(f.error ?? "")}</td><td>${esc([f.stage, f.song].filter((v) => v != null).join(" · "))}</td><td class="num">${f.at == null ? "–" : `${f.at} s`}</td><td>${esc([f.device, f.os, f.browser].filter(Boolean).join(" · "))}</td></tr>`)
+    .map((f) => `<tr><td class="dim" style="white-space:nowrap">${fmtTime(f.t)}</td><td>${esc(STAGE_OUTCOME_NAMES[f.outcome] ?? f.outcome)}${f.step ? ` (${esc(f.step)})` : ""}${f.phase && f.phase !== "live" && f.outcome !== "load-failed" ? ` (while ${f.phase === "ready" ? "at Start" : "loading"})` : ""}${f.glLost ? ", WebGL context lost" : ""}${f.errors ? `, ${fmtInt(f.errors)} script error${f.errors > 1 ? "s" : ""}` : ""}</td><td>${esc(f.error ?? "")}</td><td>${esc([f.stage, f.song].filter((v) => v != null).join(" · "))}</td><td class="num">${f.at == null ? "–" : `${f.at} s`}</td><td>${esc([f.device, f.os, f.browser].filter(Boolean).join(" · "))}</td></tr>`)
     .join("")}</table>` : `<p class="dim">None in this window.</p>`}</div>`);
   el.innerHTML = el.querySelector(".toolbar").outerHTML + `<div class="grid">${panels.join("")}</div>`;
   wire();

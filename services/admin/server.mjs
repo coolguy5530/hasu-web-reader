@@ -22,7 +22,7 @@ import {
 import { createLogging, createMetadataAuth, createMonitoring, createStorage } from "../shared/gcp.mjs";
 import { cleanName, createBetaStore } from "../shared/betaStore.mjs";
 import { createFixStore } from "../shared/fixStore.mjs";
-import { STAGE_FAILED, STAGE_KILLED, STAGE_OUTCOMES, STAGE_STARTED } from "../shared/stageReport.mjs";
+import { STAGE_FAILED, STAGE_KILLED, STAGE_OUTCOMES, stageStarted } from "../shared/stageReport.mjs";
 import { VIEWER_BGS, VIEWER_FAILS } from "../shared/viewerReport.mjs";
 import { SIGNIN_PAGE_HEADERS, isLocal, log, readJsonBody, sameOriginJson, send } from "../shared/http.mjs";
 
@@ -394,7 +394,6 @@ export function summarizeViewer(entries) {
  * (didn't load, killed) and those with a script error or a lost WebGL context; and the latest of both, newest first.
  * Localhost is left out (the signer drops it too).
  */
-const STAGE_STARTED_SET = new Set(STAGE_STARTED);
 const STAGE_LOADED = (r) => Number.isFinite(r.loadMs) && r.outcome !== "load-failed" && r.outcome !== "left-loading";
 export function summarizeStage(entries) {
   const last = new Map();
@@ -423,7 +422,7 @@ export function summarizeStage(entries) {
     const d = (devices[r.device ?? "desktop"] ??= { runs: 0, started: 0, cleared: 0, missed: 0, load: [], timed: 0, fps: [], slow: [], long: 0, reloaded: 0, killed: 0 });
     d.runs++;
     if (STAGE_LOADED(r)) loadMs.push(r.loadMs), d.load.push(r.loadMs);
-    const on = STAGE_STARTED_SET.has(r.outcome);
+    const on = stageStarted(r);
     if (on) {
       started++;
       d.started++;
@@ -454,7 +453,7 @@ export function summarizeStage(entries) {
     if (isTroubled) troubled++;
     if (isFailed || isTroubled) {
       failures.push({
-        t, outcome: r.outcome, step: r.step, error: r.error, errors: r.errors, glLost: r.glLost, at: r.t,
+        t, outcome: r.outcome, phase: r.phase, step: r.step, error: r.error, errors: r.errors, glLost: r.glLost, at: r.t,
         stage: r.stage, song: r.song, device: r.device, os: r.os, browser: r.browser, site: r.site,
       });
     }

@@ -252,8 +252,10 @@ is. The outcomes and kinds are listed once in `services/shared/stageReport.mjs`,
 **A run** is one Play (or Start over, or Start again from the result, or Try again after a failed load) to how it ended.
 Its report goes out again as it goes on, cumulative, with `n` counting up: when it fails to load, when the countdown
 starts, each time the page is hidden, and when it ends. `s` is a random tag made per run, so the Stage tab keeps each
-run's last report. While a run plays, the tab's sessionStorage keeps a marker (the run's report so far, written every
-5 s and on visibility changes, closed by `pagehide`), and the next stage page in the tab tells how it ended:
+run's last report. While a run is on (loading, at the Start button, playing) the tab's sessionStorage keeps a marker (the
+run's report so far, written at each step, every 5 s while it plays and on visibility changes, closed by `pagehide`), and
+the next stage page in the tab tells how it ended. A phone's memory limit hits hardest while a live loads, so a kill or a
+reload then is told too, with `phase` saying where the run was:
 
 | `outcome` | What |
 | --- | --- |
@@ -263,8 +265,8 @@ run's last report. While a run plays, the tab's sessionStorage keeps a marker (t
 | `left` | Back, or the page closed, mid-live |
 | `retired`, `restarted` | Quit / Start over in the live's menu |
 | `cleared`, `missed` | the result, at or over the first target / under it; `stars` the targets reached |
-| `reloaded` | the page reloaded mid-live: its `pagehide` sent `left`, and the next page (a `reload` within 5 minutes) says why |
-| `killed`, `killed-hidden`, `discarded` | the page ended mid-live without closing, on screen (a crash, out of memory: iPhone Safari reloads it at once) or in the background, or the browser dropped the tab (`document.wasDiscarded`). A copy of a tab (duplicated, `window.open`) asks over a `BroadcastChannel` first, as the tab ends do |
+| `reloaded` | the page reloaded: its `pagehide` sent how it was left, and the next page (a `reload` within 5 minutes) says why |
+| `killed`, `killed-hidden`, `discarded` | the page ended without closing, on screen (a crash, out of memory: iPhone Safari reloads it at once) or in the background, or the browser dropped the tab (`document.wasDiscarded`). A copy of a tab (duplicated, `window.open`) asks over a `BroadcastChannel` first, as the tab ends do |
 
 The signer keeps only these fields (unknown keys dropped) and logs a `stage-report` event, INFO, or WARNING for
 `load-failed`, `killed`, `killed-hidden` and `discarded`, and for a run's last word (any outcome but `playing`, which a run
@@ -275,14 +277,15 @@ in `services/shared/stageReport.mjs`). Those show on the Events tab too, within 
 | --- | --- |
 | `event`, `site`, `page` | `stage-report`; the page's host (from `Origin`); `stage` |
 | `s`, `n` | the run's tag (8 characters) and its report's number |
+| `phase` | where the run was: `loading`, `ready` (the Start button) or `live`. A run counts as started only with an outcome that says so and `live` |
 | `mode`, `stage`, `song` | the mode (`standard` / `learning` / `dream` / `daily` / `grade` / `challenge`), the game's stage and song ids |
 | `deck`, `ace`, `support`, `lent` | the deck's cards (each slot's main and side cards, 0 for none, at most 40), the エースカード, the support card, whether it was one the game lends (or the page's Strongest cards) |
 | `again` | a run after the first of the same Play (Start over, Start again, Try again): no `loadMs` |
-| `loadMs` | ms from Play (chart included) to the Start button, or to the failure |
+| `loadMs` | ms from Play (chart included) to the Start button, or to the failure; none when the page was hidden while it loaded (the wait isn't load time) |
 | `t`, `songS` | song seconds reached, the song's length |
 | `secs`, `frames`, `slow`, `long` | while the live plays: seconds, frames drawn, frames over 50 ms, frames over 250 ms |
 | `skipped`, `stars` | the skip button was used; targets reached |
-| `errors`, `error` | uncaught errors and rejections during the run, and the first one's message (first line, URLs and paths cut out, 200 characters, as the viewer reports' crashes) |
+| `errors`, `error` | uncaught errors (the page's own scripts: not an extension's, nor another origin's opaque `Script error.`) and rejections during the run, and the first one's message (first line, URLs and paths cut out, 200 characters, as the viewer reports' crashes) |
 | `glLost` | the canvas's WebGL context was lost (sent at once) |
 | `device`, `os`, `browser`, `net`, `nav` | as in the load reports |
 
