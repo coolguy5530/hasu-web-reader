@@ -22,7 +22,9 @@ export const CLIPS = {
   // one continuous take: each shot or angle clicked (the camera swings round to it), each stage the moment it showed
   customize: {
     src: "clips/t10_customize.mp4",
-    full: 2.01, right: 4.62, everyone: 7.3, front: 9.52, liveStage: 12.22, station: 15.14, kahoroom: 17.81, end: 19.2,
+    full: 2.0, right: 4.67, everyone: 7.4, front: 9.54, liveStage: 12.3, station: 15.38, beach: 18.07, end: 19.47,
+    // where the song was at the take's first mark (its t), for the soundtrack (capture/sound.mjs)
+    song: { t: -0.03, at: 50.196 },
   },
   // one lit concert stage as a room (t11_stage, 2026-12-24): 音楽堂ライブステージ(秋装飾Ver), the view turning slowly
   stage: { src: "clips/t11_stage.mp4", clean: 0.26, done: 5.71 },

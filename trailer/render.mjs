@@ -29,6 +29,9 @@ const out = opt("--out") ?? join(OUT, "trailer.mp4");
 const bin = join(here, "node_modules", ".bin", "remotion");
 const propArgs = propsFile ? [`--props=${propsFile}`] : [];
 const music = propsFile ? JSON.parse(readFileSync(propsFile, "utf8")).music ?? null : null;
+// --sound: the game's own sound under it (capture/sound.mjs: the gacha BGM, her voice line, the live's song), muxed in;
+// the silent cut is written beside it (<out>-silent.mp4)
+const sound = args.includes("--sound");
 
 await holdHeavyLock();
 if (still) {
@@ -51,7 +54,14 @@ const dur = Number(n) / FPS;
 if (!(dur > 10 && dur < 300)) throw new Error(`odd length ${dur} s`);
 // every output bounded (-t, -fs): an unbounded ffmpeg once filled the disk
 const enc = ["-c:v", "libx264", "-preset", "slow", "-crf", "17", "-pix_fmt", "yuv420p", "-movflags", "+faststart"];
-if (music) {
+if (sound) {
+  const wav = join(OUT, "tmp", "soundtrack.wav");
+  execFileSync("node", [join(here, "capture", "sound.mjs"), wav, dur.toFixed(3)], { cwd: here, stdio: "inherit" });
+  execFileSync("ffmpeg", ["-y", "-loglevel", "error", "-framerate", String(FPS), "-i", pattern, ...enc, "-t", dur.toFixed(3), "-fs", "1500M",
+    out.replace(/\.mp4$/, "-silent.mp4")], { stdio: "inherit" });
+  execFileSync("ffmpeg", ["-y", "-loglevel", "error", "-framerate", String(FPS), "-i", pattern, "-i", wav, "-map", "0:v", "-map", "1:a", ...enc,
+    "-c:a", "aac", "-b:a", "256k", "-t", dur.toFixed(3), "-fs", "1500M", out], { stdio: "inherit" });
+} else if (music) {
   const src = isAbsolute(music.src) ? music.src : join(PUBLIC, music.src);
   const start = music.beats?.length ? music.beats[0] : music.offset ?? 0;
   const fade = music.fadeOut ?? 2;
@@ -65,5 +75,5 @@ if (music) {
 // the 640x360 preview
 const preview = out.replace(/\.mp4$/, "-preview-360p.mp4");
 execFileSync("ffmpeg", ["-y", "-loglevel", "error", "-i", out, "-vf", "scale=640:360:flags=lanczos", "-c:v", "libx264", "-crf", "24",
-  "-preset", "medium", ...(music ? ["-c:a", "aac", "-b:a", "128k"] : []), "-movflags", "+faststart", "-t", dur.toFixed(3), "-fs", "200M", preview], { stdio: "inherit" });
+  "-preset", "medium", ...(music || sound ? ["-c:a", "aac", "-b:a", "128k"] : []), "-movflags", "+faststart", "-t", dur.toFixed(3), "-fs", "200M", preview], { stdio: "inherit" });
 console.log(`wrote ${out} and ${preview} (${dur.toFixed(2)} s)`);

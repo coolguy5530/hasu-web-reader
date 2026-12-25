@@ -255,7 +255,7 @@ const TAKES = {
   /**
    * Change anything while it plays (the user's idea, 2026-12-23): the three dance Fushigi to Kimi to Library and the
    * song never stops while the shots and angles are picked (the camera swings round to each, then follows her as she
-   * dances) and the stage under them changes: the live's own, Kanazawa Station's gate, Kaho's room. Recorded from the beta's
+   * dances) and the stage under them changes: the live's own, Kanazawa Station's gate, the beach (the user, 2026-12-24). Recorded from the beta's
    * code (the framing glide, beta 397e5e4e), not the branch this script is on.
    */
   async t10_customize(page) {
@@ -267,7 +267,7 @@ const TAKES = {
     await openTab(page, "View");
     const view = (name) => win(page, "View").getByRole("button", { name, exact: true });
     // each stage with what says it's showing: the live's venue, or the room by its id
-    const STAGES = [["The live's stage", "liveStage", null], ["金沢駅東広場(鼓門)", "station", "02"], ["Kaho's room \u00b7 202", "kahoroom", "202_kahoroom"]];
+    const STAGES = [["The live's stage", "liveStage", null], ["金沢駅東広場(鼓門)", "station", "02"], ["Beach \u00b7 112", "beach", "112_beach"]];
     const shown = (room) => page.waitForFunction((r) => {
       const s = window.__characterStage;
       return r ? s.room?.id === r : !!s.setting?.venueShown;
@@ -278,7 +278,7 @@ const TAKES = {
       await view(name).click();
       await waitReady(page, { settle: 600 });
     }
-    await view("Kaho's room \u00b7 202").click(); // a picked room's tile again leaves it
+    await view("Beach \u00b7 112").click(); // a picked room's tile again leaves it
     await waitReady(page, { settle: 600 });
     await view("Everyone").click();
     await view("Front").click();
@@ -287,6 +287,8 @@ const TAKES = {
     await sleep(2000);
     // one continuous take: the song goes on through every change
     const rec = await startRecording(page, "t10_customize");
+    // where the song is, for the soundtrack (capture/sound.mjs): its time at the take's first mark
+    rec.mark(`song@${(await page.evaluate(() => window.__characterStage.songTime)).toFixed(3)}`);
     await sleep(900);
     // full-body distance (at Upper body a ¾ swing passed close by her arms), and the front again for the rooms (Everyone
     // keeps the angle: from the side, Kaho's room showed its edge)
