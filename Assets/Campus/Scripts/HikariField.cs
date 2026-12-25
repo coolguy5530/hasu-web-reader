@@ -22,11 +22,14 @@ namespace HasuCampus
         Texture2D atlas;
         HikariScreens screens;
         public bool HasCredits => view.HasCredits;
-        Material tracery, dust, sky, horizon, glints, heart, goldDust;
-        Transform floor, fireflies, overlook, motes;
+        Material tracery, dust, sky, horizon, glints, counter, heart, goldDust;
+        Transform floor, fireflies, overlook, motes, stars;
+        Transform clockwise, anticlockwise, nightDome;
+        readonly Camera viewer;
 
         public HikariField(Camera camera, Transform stage)
         {
+            viewer = camera;
             shader = Shader.Find("Universal Render Pipeline/Unlit");
             root = new GameObject("Hikari lights").transform;
             root.SetParent(stage, false);
@@ -73,7 +76,9 @@ namespace HasuCampus
             var rng = new System.Random(38);
             float Next() => (float)rng.NextDouble();
             var mesh = new HikariLights();
-            Dome(root, false);
+            stars = new GameObject("Star field").transform;
+            stars.SetParent(root, false);
+            Dome(stars, false);
             Dome(overlook, true);
             Sunrise(mesh);
             Terraces(mesh);
@@ -108,14 +113,17 @@ namespace HasuCampus
             tracery = Add(mesh.Finish("Luminous rim"), atlas, true, out _);
 
             // Dense dust on the two whorls and the smaller, pink centre rosette.
+            var other = new HikariLights();
             for (int i = 0; i < 13600; i++)
             {
                 float a = Next() * 2 * PI;
                 float r = i % 3 == 0 ? Sqrt(Next()) * 4.26f :
                     2.61f + Cos(8 * a + i % 2 * PI) * 1.36f + (Next() + Next() - 1) * 0.42f;
-                mesh.OnDeck(Around(a, r, 0.012f), 0.018f + Next() * 0.125f, i % 4 == 0 ? Flower : Star, a);
+                var lights = i % 2 == 0 ? mesh : other;
+                lights.OnDeck(Around(a, r, 0.012f), 0.018f + Next() * 0.125f, i % 4 == 0 ? Flower : Star, a);
             }
-            glints = Add(mesh.Finish("Deck glints"), atlas, true, out _);
+            glints = Add(mesh.Finish("Deck glints"), atlas, true, out clockwise);
+            counter = Add(other.Finish("Counter-rotating glints"), atlas, true, out anticlockwise);
             for (int i = 0; i < 2300; i++)
             {
                 float a = Next() * 2 * PI;
@@ -186,8 +194,8 @@ namespace HasuCampus
                 if (i % 10 == 0) mesh.Light(p, 2, Halo);
                 if (i % 50 == 0) mesh.Glow(p, 8 * Vector3.right, 7 * Vector3.up);
             }
-            sky = Add(mesh.Finish("Night sky"), atlas, true, out var stars);
-            stars.SetParent(root, false);
+            sky = Add(mesh.Finish("Night sky"), atlas, true, out var glows);
+            glows.SetParent(stars, false);
         }
 
         // Heights and radii measured on 02_yagaistage. Leave a stone lip
@@ -326,6 +334,7 @@ namespace HasuCampus
             Add(dome.Finish(dawn ? "Morning sky" : "Stars"),texture,false,out var node,
                 dawn ? HikariView.Overlook : Layer);
             node.SetParent(parent, false);
+            if (!dawn) nightDome = node;
         }
 
         // The closing lookout. Layer the ridges and trees behind the metal
@@ -401,6 +410,27 @@ namespace HasuCampus
             sun.color = new Color(1.2f, 0.83f, 0.42f);
         }
 
+        // Half the difference between the angular speeds of the two
+        // patterns, integrated from frame 2378. Their common rotation
+        // belongs to the camera. Both leave view on the next cut.
+        static readonly float[] FloorAngles =
+        {
+            0, 2.45f, 5.23f, 8.36f, 11.89f, 15.89f, 20.39f, 25.49f, 31.21f, 37.49f, 44.16f,
+            50.98f, 57.66f, 63.93f, 69.58f, 74.64f, 79.11f, 83.06f, 86.54f, 89.62f, 92.33f,
+            94.73f, 96.87f, 98.77f, 100.45f, 101.96f, 103.3f, 104.48f, 105.54f, 106.48f,
+            107.3f, 108.02f, 108.66f, 109.21f
+        };
+
+        static float FloorAngle(float t)
+        {
+            if (t < HikariCamera.Seconds(2378) || t >= HikariCamera.Seconds(2412)) return 0;
+            int i = 0;
+            while (i + 1 < FloorAngles.Length && t >= HikariCamera.Seconds(2379 + i)) i++;
+            if (i == FloorAngles.Length - 1) return FloorAngles[i];
+            float u = InverseLerp(HikariCamera.Seconds(2378 + i), HikariCamera.Seconds(2379 + i), t);
+            return Lerp(FloorAngles[i], FloorAngles[i + 1], u);
+        }
+
         public void Draw(float t)
         {
             fireflies.localRotation = Quaternion.Euler(0, 7 * t, 0);
@@ -424,14 +454,23 @@ namespace HasuCampus
                     flowers[i].color = amber * (pulse * wave);
                 }
                 horizon.color = Color.Lerp(blue, amber, SmoothStep(0, 1, (t - 75) / 2)) * 0.21f;
-                glints.color = color * (0.42f + 0.09f * Sin(2 * t));
+                float turn = FloorAngle(t);
+                clockwise.localRotation = Quaternion.Euler(0, -turn, 0);
+                anticlockwise.localRotation = Quaternion.Euler(0, turn, 0);
+                counter.color = glints.color = color * (0.42f + 0.09f * Sin(2 * t));
                 heart.color = new Color(1, 0.56f, 0.82f) * (0.26f + 0.05f * Cos(3 * t));
                 tracery.color = color * 1.52f;
                 goldDust.color = new Color(1, 1, 0.35f) * gold;
                 motes.localPosition = Vector3.up * (0.5f * Sin(t * 0.73f));
                 motes.localRotation = Quaternion.Euler(0, 4 * t, 0);
             }
-            screens.Draw(t, HasCredits);
+            // The plate behind the credits moves down about 12.2 px/s at
+            // 270 px high. The framed shot and type keep their own motion.
+            // Roll the dome on the last cut so neither UV pole crosses the
+            // picture during the long climb through the credits.
+            nightDome.localRotation = t < HikariCamera.Seconds(2622) ? Quaternion.identity : Quaternion.Euler(0, 0, 90);
+            stars.localRotation = Quaternion.Euler(1.52f * Max(0, t - 120), 0, 0);
+            screens.Draw(t, HasCredits, root.InverseTransformPoint(viewer.transform.position));
             view.Draw(t);
         }
 

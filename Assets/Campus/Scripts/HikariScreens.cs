@@ -11,7 +11,10 @@ namespace HasuCampus
     sealed class HikariScreens : IDisposable
     {
         const float Rise = 69.75f, GroupEnd = 115.48f;
-        readonly Panel[] gallery = new Panel[HikariMemories.Count];
+        // The long approach sees the reverse of the gallery. Complete the
+        // circle with the same camera feeds, without rendering them twice.
+        const int Columns = 16;
+        readonly Panel[] gallery = new Panel[3 * Columns];
         readonly Camera lens;
         readonly HikariMemories scenes;
         readonly RenderTexture solo = Target(640);
@@ -35,17 +38,18 @@ namespace HasuCampus
             for (int i = 0; i < gallery.Length; i++)
             {
                 int j = i % 5 == 1 ? 2 : 0;
-                gallery[i] = new Panel(parent, shader, Target(224), shapes[j], shapes[j + 1], edge);
+                var target = i < HikariMemories.Count ? Target(224) : gallery[i - HikariMemories.Count].target;
+                gallery[i] = new Panel(parent, shader, target, shapes[j], shapes[j + 1], edge);
             }
             single = new Panel(parent, shader, solo, shapes[0], shapes[1], edge);
         }
 
         static RenderTexture Target(int width) => new RenderTexture(width, width * 9 / 16, 16);
 
-        public void Draw(float t, bool lettering)
+        public void Draw(float t, bool lettering, Vector3 eye)
         {
             bool group = t >= Rise && t < GroupEnd;
-            if (group) Gallery(t);
+            if (group) Gallery(t, eye);
             else foreach (var panel in gallery) panel.Hide();
 
             float elapsed = t - HikariCamera.FirstCredit;
@@ -59,14 +63,17 @@ namespace HasuCampus
                 lettering ? 4.84f : 7.6f, 16f / 9, fade, 1 - fade);
         }
 
-        void Gallery(float t)
+        void Gallery(float t, Vector3 eye)
         {
             // Three staggered arcs. The front comes down into the crane shot.
             float lift = SmoothStep(0, 1, (t - 111.4f) / 1.8f);
+            bool orbit = HikariCamera.Orbit(t);
             float leave = SmoothStep(0, 1, (GroupEnd - t) / 0.76f);
             for (int i = 0; i < gallery.Length; i++)
             {
                 var panel = gallery[i];
+                bool reverse = i >= HikariMemories.Count;
+                if (reverse && !orbit) { panel.Hide(); continue; }
                 int row = i % 3;
                 float offset = i / 3 - (row == 0 ? 4 : 3.5f);
                 float enter = SmoothStep(0, 1, (t - Rise - 0.06f * Abs(offset) - 0.1f * row) / 0.63f);
@@ -74,17 +81,26 @@ namespace HasuCampus
                 // Refresh two distant views per frame, and the central moving
                 // pictures on every draw. The solo camera has its own larger target.
                 bool front = i == 14 && lift > 0;
-                if (!panel.target.IsCreated() || front || Abs(offset) < 1 || i == next || i == (next + 1) % gallery.Length)
+                if (!reverse && (!panel.target.IsCreated() || front || Abs(offset) < 1 ||
+                    i == next || i == (next + 1) % HikariMemories.Count))
                     scenes.Render(lens, panel.target, i, 0.5f + 0.48f * Sin(0.62f * t + i));
 
-                float drift = Sin(t * 0.67f + i * 1.9f);
-                float radius = 7.4f + row * 1.1f + 0.28f * Cos(i * 2.4f);
-                float height = 3.55f + 3.45f * SmoothStep(1, 0, (t - 72.5f) / 2.6f) + row * 2.48f + 0.22f * drift + 0.32f * Sin(i * 4);
-                float angle = offset * (23 + 15 * lift) + 6 * Sin(t * 0.28f + row);
+                // Lock the picture centers to the set throughout each sweep.
+                float radius = 7.8f + row * 0.45f;
+                float height = 3.55f + 3.45f * SmoothStep(1, 0, (t - 72.5f) / 2.6f) + row * 2.48f
+                    + 0.3f * Sin(i * 4);
+                float angle = offset * (360f / Columns + 15 * lift);
                 var arc = Quaternion.Euler(0, angle, 0);
                 var pos = arc * new Vector3(0, height + (1 - enter) * 2, radius * (1 - 0.21f * lift));
+                float opacity = enter * leave;
+                if (orbit)
+                {
+                    // Approaching from outside, only the inward faces are visible.
+                    float facing = Vector3.Dot(pos - eye, arc * Vector3.forward);
+                    opacity *= SmoothStep(0, 1, facing / 2);
+                }
                 var rotation = arc * Quaternion.Euler(-15 - row * 5 + lift * 32, -angle * lift * 0.5f,
-                    5 * Cos(i * 7) + drift * 2);
+                    5 * Cos(i * 7));
                 bool round = i % 5 == 1;
                 float aspect = round ? 1 : i % 4 == 0 ? 1.08f : 16f / 9;
                 float width = (aspect > 1.5f ? 2.68f : 1.62f) + 0.35f * Sin(i * 5);
@@ -94,9 +110,9 @@ namespace HasuCampus
                     rotation = Quaternion.Slerp(rotation, Quaternion.Euler(10, -8, 0), lift);
                     width = Lerp(width, 7.4f, lift);
                 }
-                panel.Place(pos, rotation, width, aspect, enter * leave, 1 - SmoothStep(0, 1, (t - 70.5f) / 1.9f));
+                panel.Place(pos, rotation, width, aspect, opacity, 1 - SmoothStep(0, 1, (t - 70.5f) / 1.9f));
             }
-            next = (next + 2) % gallery.Length;
+            next = (next + 2) % HikariMemories.Count;
         }
 
         // A fan for the image and a separate, feathered double rim. Put the rim
@@ -197,10 +213,13 @@ namespace HasuCampus
 
             public void Hide() => frame.gameObject.SetActive(false);
 
-            public void Release()
+            public void Release(bool ownsTexture)
             {
-                target.Release();
-                Object.Destroy(target);
+                if (ownsTexture)
+                {
+                    target.Release();
+                    Object.Destroy(target);
+                }
                 Object.Destroy(image);
                 Object.Destroy(trim);
             }
@@ -210,8 +229,8 @@ namespace HasuCampus
         {
             if (lens) lens.targetTexture = null;
             scenes.Dispose();
-            foreach (var panel in gallery) panel.Release();
-            single.Release();
+            for (int i = 0; i < gallery.Length; i++) gallery[i].Release(i < HikariMemories.Count);
+            single.Release(true);
             foreach (var shape in shapes) Object.Destroy(shape);
             Object.Destroy(edge);
         }

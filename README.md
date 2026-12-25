@@ -88,7 +88,8 @@ terraces towards the round deck. On the first terrace, front steps or deck, pres
 the blue flowers and moves up among the floating pictures. Drag to turn or scroll to zoom. After you let go,
 your adjustment eases away and the camera continues on cue. **Esc** or **Leave** restores the walk and its lens.
 The performance is an empty-stage reconstruction. There’s no Hikari dance recording in the archive.
-The camera moves through the amphitheater and the light field. The floating frames that appear during
+The camera follows [cuts and background motion](docs/campus-roadmap.md#m16--hikari-no-naka-de-hana-saite-music-and-lights-35-53)
+from the supplied movie through the amphitheater and the light field. The floating frames that appear during
 the gold wave have their own 3D sets. The ending follows the stars, 25 framed views and the sunrise lookout.
 
 Put the 4:48 recording in `Local/hikari.ogg` (Ogg Vorbis) or `~/.cache/hasu-campus/hikari.ogg` to share it
@@ -311,7 +312,8 @@ screen and barrier, climbs to the landing and visits a room. Its views are `out/
 `CampusHikariStageTest` records the `hikari` clip, checks the blossoms, lighting and speaker colliders, walks
 from the terraces to the center of the deck and visits a room. Its pictures are `out/unity_hikari*.png`.
 `CampusPerformanceTest` tests the audio sample clock separately and uses a fixed clock for the silent
-`hikari-performance` clip, skipping between the opening, reveal, gold wave, screens and return. It disables the private
+`hikari-performance` clip, skipping between the opening, reveal, gold wave,
+gallery, overhead turns, sunrise and return. It disables the private
 lettering and renders the gallery from the miniature sets.
 `CampusCrowdTest` checks the default-off roaming state, toggles The Buds' crowd via `B`, verifies animated rigs,
 records `out/unity_crowd_off.png`, `out/unity_crowd_on.png` and the 90-frame `crowd-off` and `crowd` clips (one path, before and after), walks straight through a

@@ -27,7 +27,7 @@ hasu-web-reader's `docs/data-not-from-the-dump.md`, or a bucket write).
 | M12 | A Unity version, after browser v1 (the browser stays the shared-link version) | in progress (this repo): faces (#1), talking, minimap, members near you, character menu (2026-12-23); walk and run on the story's own loops (no seam, run 2.87 m/s; 2026-12-23) | #14 |
 | M14 | Bloom Garden Party on the sports field, with three sets to cycle through | Unity walk (2026-12-23) | #19 |
 | M15 | Hikari no Naka de Hana Saite at the outdoor amphitheater | Unity walk (2026-12-24) | #28 |
-| M16 | Start Hikari at the amphitheater and watch the stage change with the song | Unity music and lights (2026-12-24), full-length empty-stage reconstruction and 3D gallery (2026-12-25) | #35, #53 |
+| M16 | Start Hikari at the amphitheater and watch the stage change with the song | Unity music and lights (2026-12-24), full-length empty stage, 3D gallery and camera fit to movie motion (2026-12-25) | #35, #53 |
 | M17 | Start recorded Fes×LIVE performances at their own walkable stages | scoped (2026-12-24), The Buds first | #34 |
 
 ## M17 — Walk to a Fes×LIVE and start it there (#34)
@@ -72,18 +72,32 @@ during a shot. It eases back onto the song’s camera path. Leave or Esc returns
 
 - The supplied movie aligns with the local 4:48 recording at 1:10:06.241 in 23 audio windows. All times
   below are relative to that recording. Camera poses, focal lengths and the sets are estimates.
-- `HikariCamera` cuts from the terraces to overhead at 0:03.33, looks back at the audience side at
-  0:07.88 and down the steps at 0:22.25. Even the close shots look directly into the 3D scene.
+- `HikariCamera` uses the supplied cut’s 24000/1001 fps presentation times. The first frame after the audio
+  origin is at 1:10:06.244. The timestamp calculation matches the first 2,830 video frames to the millisecond.
+  Each shot has its own curves for orbit, tilt, distance, lens, bank, focus height and lateral movement.
+  The camera interpolates between keys at playback speed. The main cuts include overhead at 0:03.339,
+  audience at 0:07.886 and the low angle at 0:22.233.
+- To fit motion, track background features between consecutive frames with pyramidal Lucas–Kanade,
+  dropping points that do not track back to the original position and separating the gallery from the
+  dancers and flowers. The pan from 1:42.397 to 1:45.400 uses the frame borders and the slope and height
+  of the gold horizon. Between 1:43.898 and 1:44.148 the frames travel about 60 px right and 14 px up
+  in a 576 × 324 picture. `CampusPerformanceTest` checks that movement and the clockwise overhead turns at
+  1:39.185 (20.9°) and 1:45.400 (97.7°). The two rotating floor patterns in the first overhead shot
+  move in opposite directions relative to the deck. Their mean angular displacement gives the camera
+  turn, with the remaining motion applied to the two patterns separately. The camera pose is less
+  constrained where performers hide the set.
 - At 0:25.68 the view dissolves to `HikariField`. Both views share the same projection. The replacement
   floor uses the same 18 vertices around the rim of the campus deck, 4.4991 m from the center. Stage
   39’s flower texture lights the rosette on the floor. Blue buds open into gold cups in waves from
   1:08 to 1:17. The camera pulls out, banks toward the stage and moves up through the gallery.
-- `HikariScreens` hangs 25 frames in three arcs from 1:09.75 to 1:55.48. Their pictures come from an
+- `HikariScreens` hangs frames in three arcs from 1:09.75 to 1:55.48. During the orbit from 1:15.161
+  to 1:23.878, the same views complete the far side of the circle. Their pictures come from an
   isolated camera visiting 25 miniature sets in `HikariMemories`. Each has its own framing, with a
   higher-resolution render for the single views at 2:07.5–4:18.75. These are approximations of the
   settings in the credit pictures, without people. The gallery works with just the local song.
 - `HikariView` optionally scrolls the local lettering (README) at 550 pixels per 96 movie frames.
-  It fades the stars into the 3D lookout at 4:35.5 and the lookout to black at 4:41.92. The supplied
+  The stars drift down behind the type. The view dissolves into the stationary 3D lookout at 4:35.5
+  and fades to black at 4:41.92. The supplied
   movie, soundtrack, lettering and comparison renders stay private.
 
 The three cards titled 光の中で花咲いて have the usual acquisition music. No matching song turned up in the

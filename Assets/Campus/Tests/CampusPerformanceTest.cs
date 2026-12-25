@@ -202,6 +202,45 @@ public class CampusPerformanceTest : CampusPlayModeTest
                 yield return null;
             }
             yield return Watch(85.5f, 92);
+            // Use a fixed point on the deck to separate camera rotation from
+            // the two moving floor patterns. Pitch 90 has no unique yaw/roll.
+            IEnumerator Through(float end)
+            {
+                float from = clock.seconds;
+                int frames = Mathf.RoundToInt((end - from) * 30);
+                for (int i = 1; i <= frames; i++)
+                {
+                    clock.seconds = i == frames ? end : from + i / 30f;
+                    yield return null;
+                }
+            }
+            Vector3 OnDeck() => cam.WorldToViewportPoint(At(1, 0, 0));
+            yield return Watch(99.185f, 1);
+            Assert.Less(cam.transform.forward.y, -0.999f);
+            var beforeSpin = OnDeck();
+            yield return Through(100.561f);
+            Assert.That(beforeSpin.y - OnDeck().y, Is.InRange(0.061f, 0.078f), "slow overhead rotation");
+            yield return Through(102.397f);
+            // Source frames 2455–2526. Fitted to the sweep at 1:44. A fixed
+            // point on the gallery should travel right and upward. Check both
+            // speed and direction against the six-frame reference displacement.
+            float eyeHeight = stage.transform.InverseTransformPoint(cam.transform.position).y;
+            Assert.Less(eyeHeight, 0.45f, "begin among the flowers");
+            yield return Through(103.898f);
+            var marker = At(0, 3.55f, 7.8f);
+            var start = cam.WorldToViewportPoint(marker);
+            yield return Through(104.148f);
+            var delta = cam.WorldToViewportPoint(marker) - start;
+            Assert.That(delta.x, Is.InRange(0.098f, 0.112f), "gallery pan at 1:44");
+            Assert.That(delta.y, Is.InRange(0.037f, 0.053f), "gallery rise at 1:44");
+            yield return Through(105.358f);
+            Assert.Greater(stage.transform.InverseTransformPoint(cam.transform.position).y - eyeHeight, 2.7f);
+            Assert.Greater(cam.transform.forward.y, -0.42f, "still looking across the stage");
+            yield return Watch(105.400f, 1);
+            Assert.Less(cam.transform.forward.y, -0.999f, "overhead cut at 105.400");
+            beforeSpin = OnDeck();
+            yield return Through(107.735f);
+            Assert.Less(OnDeck().y, beforeSpin.y - 0.15f, "clockwise spin");
             yield return Watch(110, 201);
             Assert.Greater(cam.transform.position.y - stage.transform.position.y, 9, "crane into the stars");
             yield return Watch(127, 94);
