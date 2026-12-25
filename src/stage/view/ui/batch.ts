@@ -13,8 +13,8 @@ export type Point = [x: number, y: number, u: number, v: number];
 export const MASK = { none: 0, set: 1, wipe: 2, inside: 3, outside: 4 } as const;
 export type MaskUse = (typeof MASK)[keyof typeof MASK];
 /** How a triangle mixes with what's under it: alpha, additive, colours premultiplied already (Spine's), multiplied (its own blend state),
- * plain added, solid */
-export const MIX = { alpha: 0, add: 1, premultiplied: 2, multiply: 3, plain: 4, solid: 5 } as const;
+ * plain added, solid; and 開花宣言's two gauges, whose shaders are the game's own (`flower`) */
+export const MIX = { alpha: 0, add: 1, premultiplied: 2, multiply: 3, plain: 4, solid: 5, wave: 6, bar: 7 } as const;
 /** A rounded rectangle everything inside a mask is cut to, in its own space: `at` maps the screen into it. */
 export interface Clip { at: number[]; half: [number, number]; radius: number }
 
@@ -33,7 +33,33 @@ precision highp float;
 uniform sampler2D map; uniform float cutoff;
 in vec2 vUv; in vec4 vColor; in float vAdd; in vec2 vIn, vHalf; in float vRadius;
 out vec4 pixel;
+float smooth1(float x) { x = clamp(x, 0.0, 1.0); return x * x * (3.0 - 2.0 * x); }
+/** the picture alone, wherever it is on its page */
+vec4 own(vec2 p) { return texture(map, vIn + clamp(p, 0.002, 0.998) * vHalf); }
+/** Shader Graphs/GenesisVerticalGauge and GenesisGaugeBarEffect, from the client's GLSL with their materials' values.
+ * vColor: the time, how full, nothing, the canvas's opacity */
+vec4 flower() {
+  float t = vColor.r;
+  if (vAdd < 6.5) {
+    // filled to a surface that waves; what's in it moves a little with it
+    float wave = 0.01 * sin(vUv.x * 2.0 * 6.28318501 + t * 3.0);
+    float deep = smooth1(vUv.y * 10.0) * 0.6;
+    vec4 c = own(vUv);
+    c.rgb = mix(c.rgb, own(vUv + vec2(0.0, wave * deep)).rgb, deep);
+    c.a *= 1.0 - smooth1((vUv.y - wave - vColor.g + 0.01) / 0.02);
+    return vec4(c.rgb * c.a, c.a) * vColor.a;
+  }
+  // only when it's full: a light that jumps along the bar 8.1 times a second, and flares now and then
+  float x = fract(vUv.x);
+  float ends = smooth1(x * 10.0) * smooth1((1.0 - x) * 10.0);
+  float beat = clamp(fract(t * 0.8) / 0.1, 0.0, 1.0);
+  float flare = fract(sin(floor(t * 0.8) * (12.9898005 + 78.2330017)) * 43758.5469) >= 0.4 ? 1.0 : 0.0;
+  flare *= smooth1(beat * 5.0) * smooth1((1.0 - beat) * 5.0) * 2.0;
+  vec4 c = own(vec2(fract(floor(t * 8.1) * 0.600000024 + vUv.x), vUv.y));
+  return vec4(c.rgb * ends * (1.0 + flare) * min(c.a * step(1.0, vColor.g), 0.8), 0.0) * vColor.a;
+}
 void main() {
+  if (vAdd > 5.5) { pixel = flower(); return; }
   vec4 c = texture(map, vUv) * vColor;
   if (c.a < cutoff) discard;
   float k = 1.0;
@@ -115,6 +141,16 @@ export class Batch {
       index[this.ni++] = first + i;
     }
     this.run(map, start, add === MIX.multiply);
+  }
+  /** 開花宣言's gauges: a whole picture over `rect`, at `time` seconds and this full */
+  flower(kind: typeof MIX.wave | typeof MIX.bar, page: [u: number, v: number, w: number, h: number], [x, y, w, h]: [number, number, number, number], m: ArrayLike<number>, time: number, full: number, opacity: number, map: THREE.Texture): void {
+    const old = this.clip;
+    const first = this.nv;
+    this.clip = null;
+    this.shape([[x, y, 0, 0], [x + w, y, 1, 0], [x + w, y + h, 1, 1], [x, y + h, 0, 1]], m, [time, full, 0, opacity], map, kind);
+    this.clip = old;
+    // (where a mask's box goes, the picture's place on its page)
+    for (let i = first; i < this.nv; i++) this.data.set(page, i * STRIDE + 9);
   }
   /** Triangles by index: `xy` and `uv` in pairs, `colors` four bytes a point. */
   triangles(xy: ArrayLike<number>, uv: ArrayLike<number>, colors: ArrayLike<number>, index: ArrayLike<number>, from: number, count: number, m: ArrayLike<number>, map: THREE.Texture, add = 0): void {

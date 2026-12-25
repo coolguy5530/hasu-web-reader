@@ -10,9 +10,11 @@ import type { AbsorbInfo } from "../engine/proxy";
 import { Cutin } from "./cutin";
 import { mix, outQuad } from "./tween";
 import type { CardPictures } from "./ui/cards";
+import { MIX } from "./ui/batch";
 import { digits, grouped, number } from "./ui/digits";
 import { gaugeNodes } from "./ui/gauge";
 import { showCard, type Face } from "./ui/hand";
+import { simple } from "./ui/pictures";
 import type { Screen, UiNode, World } from "./ui/screen";
 
 const pad = (n: number) => String(n).padStart(4, "0");
@@ -241,9 +243,20 @@ export class Panels {
     const s = screen.script("QuestLiveGenesisSkillGauge");
     const speakers = [screen.script("QuestLiveSkillGauge").to("_gaugeObject"), screen.script("QuestLiveMentalGauge").to("_gaugeObject"), screen.script("QuestLiveVoltageGauge").to("_voltageObject")];
     const bars = [s.to("genesisLeftGauge"), s.to("genesisRightGauge")];
-    for (const b of bars) b.img!.rise = true;
-    // the bright line at the top is drawn by a shader of its own, not ported: it stays off
-    for (const f of ["genesisLeftBar", "genesisRightBar"]) s.to(f).active = false;
+    let clock = 0;
+    let full = 0;
+    /** its picture, drawn by its own shader instead */
+    const flower = (n: UiNode, kind: typeof MIX.wave | typeof MIX.bar, filled: () => number) => {
+      n.img!.on = false;
+      const p = n.img!.sprite!;
+      screen.paint.set(n, (batch) => {
+        const rect: [number, number, number, number] = [-n.width / 2, -n.height / 2, n.width, n.height];
+        const [[, , u, v], , [, , u1, v1]] = simple(p, rect);
+        batch.flower(kind, [u, v, u1 - u, v1 - v], rect, n.m, clock, filled(), n.opacity, p.map);
+      });
+    };
+    for (const b of bars) flower(b, MIX.wave, () => mix(from, to, t));
+    for (const f of ["genesisLeftBar", "genesisRightBar"]) flower(s.to(f), MIX.bar, () => full);
     let on = false;
     let from = 0;
     let to = 0;
@@ -253,7 +266,7 @@ export class Panels {
       for (const f of ["genesisObject", "genesisLeftGaugeObject", "genesisRightGaugeObject", "genesisFlowerCountMark"]) s.to(f).active = v;
       for (const n of speakers) n.active = !v;
       if (v) for (const f of ["genesisLeftGaugeObject", "genesisRightGaugeObject"]) for (const n of s.to(f).all()) n.ps?.start();
-      from = to = 0;
+      from = to = full = 0;
       t = 1;
     };
     this.begin.push((live) => {
@@ -267,7 +280,8 @@ export class Panels {
       s.to("currentValueText").txt!.text = number(gauge);
       if (v !== to) [from, to, t] = [mix(from, to, t), v, 0]; // (0.2 s at one speed)
       t = Math.min(1, t + dt / 0.2);
-      for (const b of bars) b.img!.fill = mix(from, to, t);
+      clock += dt;
+      full = v;
     });
   }
 

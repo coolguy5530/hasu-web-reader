@@ -51,8 +51,6 @@ export class ImageState {
   on: boolean;
   /** filled round from the top, anticlockwise, whatever the scene has (CardView.SetCardMaskFillAmount) */
   radial = false;
-  /** filled up from its foot, whatever the scene has (開花宣言's gauge, whose shader does it) */
-  rise = false;
   /** a sprite filled by a quarter turn from its bottom left (SpriteCardView.SetFillAmount) */
   quarter = false;
   constructor(readonly def: NonNullable<NodeDef["img"]>) {
@@ -661,8 +659,7 @@ export class Screen {
       const add = img.def.mat?.[1] === "Mobile/Particles/Additive" ? 1 : 0;
       const p = img.sprite;
       const { round } = n.def;
-      if (img.rise && p) batch.shape(filled(p, rect, 1, 0, img.fill, false), n.m, c, p.map, add);
-      else if (img.radial) batch.shape(filled(p ?? Screen.whole(this.white, 1, 1), rect, 4, 2, img.fill, false), n.m, c, p?.map ?? this.white, add);
+      if (img.radial) batch.shape(filled(p ?? Screen.whole(this.white, 1, 1), rect, 4, 2, img.fill, false), n.m, c, p?.map ?? this.white, add);
       else if (!p) {
         if (!img.def.raw) {
           const old = batch.clip;
