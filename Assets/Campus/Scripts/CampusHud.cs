@@ -39,16 +39,20 @@ namespace HasuCampus
             [1051] = Hex("#1ebecd"), [1052] = Hex("#f08a5d"),
         };
 
-        VisualElement root, prompt, window, buttons, menu, menuGrid, mapLayer, mapBox, mapImage, arrow, loading, crowdButton;
+        VisualElement root, prompt, window, buttons, menu, menuGrid, mapLayer, mapBox, mapImage, arrow, loading, crowdButton, clockChip, ambientLayer;
         VisualElement who, concert, progress;
         Label elapsed;
         int lastSecond = -1;
-        Label promptLabel, nameLabel, jaLabel, enLabel, footLabel, loadingLabel, crowdLabel;
+        Label promptLabel, nameLabel, jaLabel, enLabel, footLabel, loadingLabel, crowdLabel, clockLabel, ambientJaLabel, ambientEnLabel;
         /// <summary>The prompt button's words now (CampusBootstrap.Prompt), or null while it's hidden.</summary>
         public string PromptText { get; private set; }
         /// <summary>The crowd toggle button's words now, or null while it's hidden.</summary>
         public string CrowdButtonText => crowdButton != null && crowdButton.style.display == DisplayStyle.Flex ? crowdLabel?.text : null;
         bool? crowdButtonOn;
+        /// <summary>The clock chip's text now, or null while hidden.</summary>
+        public string ClockText { get; private set; }
+        /// <summary>The ambient overheard line text now, or null while hidden.</summary>
+        public string AmbientText { get; private set; }
         readonly Dictionary<int, VisualElement> pins = new Dictionary<int, VisualElement>();
         readonly Label[] doorNames = new Label[2];
         Label schoolPin;
@@ -77,11 +81,13 @@ namespace HasuCampus
         public bool Talking => talk != null;
         public bool MenuOpen => menu != null && menu.style.display == DisplayStyle.Flex;
         public bool MapOpen => fullMap;
+        public bool AmbientVisible => ambientLayer != null && ambientLayer.style.display == DisplayStyle.Flex;
         /// <summary>Where the screen, the message window, the map and the menu's grid are laid out (panel units: for checks).</summary>
         public Rect ScreenBounds => root.worldBound;
         public Rect WindowBounds => window.worldBound;
         public Rect MapBounds => mapBox.worldBound;
         public Rect MenuBounds => menuGrid.worldBound;
+        public Rect ClockBounds => clockChip.worldBound;
         public int LineIndex => lineIndex;
         /// <summary>Whether the pointer is over something of ours (the camera's drag leaves it alone).</summary>
         public bool PointerOnUi()
@@ -214,6 +220,46 @@ namespace HasuCampus
             mapLayer.style.display = DisplayStyle.None;
             root.Add(mapLayer);
 
+            // the school-day clock chip, top left below the minimap (M6): click or K opens Time of day
+            clockChip = new VisualElement();
+            clockChip.style.position = Position.Absolute;
+            clockChip.style.left = 24;
+            clockChip.style.top = 236;
+            clockChip.style.flexDirection = FlexDirection.Row;
+            clockChip.style.alignItems = Align.Center;
+            clockChip.style.justifyContent = Justify.Center;
+            clockChip.style.minHeight = 46;
+            clockChip.style.paddingLeft = clockChip.style.paddingRight = 22;
+            clockChip.style.backgroundColor = new Color(0.05f, 0.08f, 0.14f, 0.78f);
+            Radius(clockChip, 23);
+            Border(clockChip, 2, new Color(1, 1, 1, 0.55f));
+            clockLabel = Text("", 22, clockChip);
+            clockChip.RegisterCallback<ClickEvent>(e => { e.StopPropagation(); boot.ShowClock(); });
+            clockChip.style.display = DisplayStyle.None;
+            root.Add(clockChip);
+
+            // subtle overheard subtitle chip for nearby NPC-to-NPC exchanges (bottom center, non-blocking)
+            ambientLayer = new VisualElement { pickingMode = PickingMode.Ignore };
+            ambientLayer.style.position = Position.Absolute;
+            ambientLayer.style.left = ambientLayer.style.right = 0;
+            ambientLayer.style.bottom = 40;
+            ambientLayer.style.alignItems = Align.Center;
+            var ambientBox = new VisualElement { pickingMode = PickingMode.Ignore };
+            ambientBox.style.backgroundColor = new Color(0.05f, 0.08f, 0.14f, 0.72f);
+            ambientBox.style.paddingLeft = ambientBox.style.paddingRight = 28;
+            ambientBox.style.paddingTop = ambientBox.style.paddingBottom = 12;
+            ambientBox.style.maxWidth = 1100;
+            ambientBox.style.alignItems = Align.Center;
+            Radius(ambientBox, 20);
+            Border(ambientBox, 1.5f, new Color(1, 1, 1, 0.25f));
+            ambientJaLabel = Text("", 26, ambientBox, story);
+            ambientEnLabel = Text("", 20, ambientBox);
+            ambientEnLabel.style.marginTop = 4;
+            ambientEnLabel.style.color = new Color(1, 1, 1, 0.8f);
+            ambientLayer.Add(ambientBox);
+            ambientLayer.style.display = DisplayStyle.None;
+            root.Add(ambientLayer);
+
             // who you walk as: the button top right (where the browser has Home) and the menu; beside it the opt-in
             // crowd toggle (campus only, when the crowd's data is there)
             var topRight = new VisualElement { pickingMode = PickingMode.Ignore };
@@ -308,6 +354,8 @@ namespace HasuCampus
                 UpdateCrowdButton(false);
                 loading.style.display = mapLayer.style.display = DisplayStyle.None;
                 ShowPrompt(null);
+                ShowClockChip(null);
+                ShowAmbient(null);
                 var show = boot.Performance;
                 int second = show.Duration > 0 ? (int)show.Seconds : -1;
                 if (second != lastSecond || second < 0)
@@ -323,10 +371,10 @@ namespace HasuCampus
             var error = boot.Performance != null ? boot.Performance.Error : null;
             loading.style.display = boot.Busy || failed || error != null ? DisplayStyle.Flex : DisplayStyle.None;
             loadingLabel.text = failed ? "Couldn't load the campus." : error ?? "Loading…";
-            if (boot.state != CampusBootstrap.State.Ready) { ShowPrompt(null); UpdateCrowdButton(false); return; }
+            if (boot.state != CampusBootstrap.State.Ready) { ShowPrompt(null); UpdateCrowdButton(false); ShowClockChip(null); ShowAmbient(null); return; }
             if (map == null && boot.Map != null) SetMap(boot.Map);
             // (the places and the wardrobe, CampusMenu, take the keys while open)
-            if (boot.Menu != null && boot.Menu.Open) { ShowPrompt(null); UpdateCrowdButton(false); UpdateMap(); return; }
+            if (boot.Menu != null && boot.Menu.Open) { ShowPrompt(null); UpdateCrowdButton(false); ShowClockChip(null); ShowAmbient(null); UpdateMap(); return; }
             if (Input.GetKeyDown(KeyCode.C)) ToggleMenu();
             else if (Input.GetKeyDown(KeyCode.Escape))
             {
@@ -337,9 +385,12 @@ namespace HasuCampus
             else if (Talking && (Input.GetKeyDown(KeyCode.Space) || Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter))) Next();
             else if (!MenuOpen && OnCampus && Input.GetKeyDown(KeyCode.M)) ToggleMap();
 
-            ShowPrompt(Talking || MenuOpen || fullMap ? null : boot.Prompt);
+            bool overlay = Talking || MenuOpen || fullMap;
+            ShowPrompt(overlay ? null : boot.Prompt);
             // (hidden while talking or with a menu or the whole map open, when B doesn't toggle it either)
-            UpdateCrowdButton(!Talking && !MenuOpen && !fullMap && OnCampus && boot.Crowd != null && boot.Crowd.Available);
+            UpdateCrowdButton(!overlay && OnCampus && boot.Crowd != null && boot.Crowd.Available);
+            ShowClockChip(!overlay && OnCampus && boot.enableLivingCampus && boot.Schedule != null ? boot.Schedule.ChipText : null);
+            ShowAmbient(!overlay && OnCampus && boot.enableLivingCampus ? boot.Living?.ActiveAmbient : null);
             UpdateMap();
         }
 
@@ -424,6 +475,32 @@ namespace HasuCampus
             PromptText = label;
             prompt.style.display = label != null ? DisplayStyle.Flex : DisplayStyle.None;
             if (label != null) promptLabel.text = label + "  (E)";
+        }
+
+        void ShowClockChip(string label)
+        {
+            if (label == ClockText) return;
+            ClockText = label;
+            clockChip.style.display = label != null ? DisplayStyle.Flex : DisplayStyle.None;
+            if (label != null) clockLabel.text = label + "  (K)";
+        }
+
+        void ShowAmbient(CampusLiving.AmbientBubble? bubble)
+        {
+            string next = bubble is CampusLiving.AmbientBubble b ? $"[{b.speakerJa}] {b.lineJa}" : null;
+            if (next == AmbientText) return;
+            AmbientText = next;
+            if (bubble is CampusLiving.AmbientBubble active)
+            {
+                ambientJaLabel.text = next;
+                ambientEnLabel.text = active.lineEn ?? "";
+                ambientEnLabel.style.display = string.IsNullOrEmpty(active.lineEn) ? DisplayStyle.None : DisplayStyle.Flex;
+                ambientLayer.style.display = DisplayStyle.Flex;
+            }
+            else
+            {
+                ambientLayer.style.display = DisplayStyle.None;
+            }
         }
 
         // ------------------------------------------------------------------ talk

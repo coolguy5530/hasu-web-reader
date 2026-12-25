@@ -70,6 +70,14 @@ namespace HasuCampus
         public double clock;
         /// <summary>Whether the helper bones are driven (off: as the prefab has them, for pictures without them).</summary>
         public bool helperBones = true;
+        /// <summary>Current animation and cloth LOD level (0 = near, 1 = mid, 2 = far); always 0 on the player.</summary>
+        public int LodLevel { get; private set; }
+        /// <summary>Whether MagicaCloth components on this member are currently enabled.</summary>
+        public bool ClothEnabled { get; private set; } = true;
+        /// <summary>How often helper bones and face updates run (1 = every frame, 2 = every 2nd, 4 = every 4th).</summary>
+        public int RigUpdateStride => rigStride;
+        /// <summary>How many MagicaCloth components were found on this member (0 without MagicaCloth 2).</summary>
+        public int ClothCount => clothComponents?.Length ?? 0;
 
         /// <summary>
         /// A stride, sampled: its hips' sway across and forward of her in the Animator's space (the hips less their
@@ -109,6 +117,9 @@ namespace HasuCampus
         FaceBones faceBones;
         FaceRig face;
         FaceRig.BlinkTiming? blinkTiming;
+        Behaviour[] clothComponents;
+        int rigStride = 1;
+        int lodPhase;
         /// <summary>Her story-mode blink at her clock's time t (0 open, 1 shut; 0 without blink data).</summary>
         public float BlinkAt(double t) => blinkTiming is FaceRig.BlinkTiming b ? FaceRig.StoryBlinkAt(b, t) : 0;
 
@@ -122,6 +133,10 @@ namespace HasuCampus
             if (animator == null) throw new System.InvalidOperationException($"{name}: no humanoid Animator");
             Costume = costume;
             Cid = CampusBootstrap.CharacterOf(costume);
+            lodPhase = Mathf.Abs(Cid) % 4;
+            clothComponents = GetComponentsInChildren<Behaviour>(true)
+                .Where(b => b != null && b.GetType().Name == "MagicaCloth")
+                .ToArray();
             // at rest, before any motion moves her (the browser records the helpers' rest here; the game's is the prefab's)
             subBones = SubBones.Create(gameObject);
             faceBones = FaceBones.Create(gameObject, animator);
@@ -297,6 +312,27 @@ namespace HasuCampus
         }
 
         /// <summary>
+        /// Animation and cloth LOD for NPCs (0 = near: full cloth and every-frame face/helper bones;
+        /// 1 = mid: cloth off, every 2nd frame; 2 = far: cloth off, every 4th frame). Never called on the player.
+        /// </summary>
+        public void SetLod(int level)
+        {
+            level = Mathf.Clamp(level, 0, 2);
+            LodLevel = level;
+            rigStride = level == 0 ? 1 : level == 1 ? 2 : 4;
+            bool nextCloth = level == 0;
+            if (nextCloth != ClothEnabled)
+            {
+                ClothEnabled = nextCloth;
+                if (clothComponents != null)
+                {
+                    for (int i = 0; i < clothComponents.Length; i++)
+                        if (clothComponents[i] != null) clothComponents[i].enabled = nextCloth;
+                }
+            }
+        }
+
+        /// <summary>
         /// After the pose: the costume set back by the strides' travel at their times, so she stays over her feet; then
         /// the helper bones, the face bones and her face.
         /// </summary>
@@ -305,13 +341,18 @@ namespace HasuCampus
             if (!graph.IsValid()) return;
             clock += Time.deltaTime;
             if (walkP.IsValid() && !held) KeepOverFeet();
-            if (helperBones) subBones?.Update();
-            else subBones?.Rest();
+            // (the face rig is a sibling put on the body by world position: copied every frame, or her face stays behind
+            // as she walks; only the helpers and the face's shapes are thinned out far away)
             faceBones?.Copy();
-            if (face != null)
+            if (held || rigStride <= 1 || (Time.frameCount + lodPhase) % rigStride == 0)
             {
-                int slot = face.SlotOf(expression ?? "expression_normal");
-                face.Apply(slot, slot, 1, FaceRig.RestMouth, BlinkAt(clock));
+                if (helperBones) subBones?.Update();
+                else subBones?.Rest();
+                if (face != null)
+                {
+                    int slot = face.SlotOf(expression ?? "expression_normal");
+                    face.Apply(slot, slot, 1, FaceRig.RestMouth, BlinkAt(clock));
+                }
             }
         }
 

@@ -33,6 +33,8 @@ namespace HasuCampus
         public Vector3 start = new Vector3(-4f, -1.22f, 30f);
         public float startYaw = 180f;
         public bool spawnMembers = true;
+        /// <summary>M6 living campus: runtime NavMesh, 4-slot school-day schedule, NPC walking, pair meetings, and LOD.</summary>
+        public bool enableLivingCampus = true;
 
         public enum State { Loading, Ready, Failed }
         public State state = State.Loading;
@@ -52,12 +54,16 @@ namespace HasuCampus
         bool AtStage => Stage != null && !Stage.Moving && Near == null && Stage.InReach(Player.transform.position);
         public CampusTalks Talks { get; private set; }
         public CampusMap Map { get; private set; }
+        public CampusNavMesh NavMesh { get; private set; }
+        public CampusSchedule Schedule { get; private set; }
+        public CampusLiving Living { get; private set; }
 
         /// <summary>A member to meet: her data, where she stands (the open floor nearest her spot), and her model once built.</summary>
         public class Slot
         {
             public CampusTalks.Member data;
             public Vector3 spot;
+            public float yaw;
             public CampusMember member;
             public bool building;
             string talkLabel;
@@ -65,6 +71,26 @@ namespace HasuCampus
             public string TalkLabel => talkLabel ??= $"Talk to {data.name}";
             /// <summary>Her costume didn't load or set up: she isn't tried again.</summary>
             public bool failed;
+
+            // M6 living campus state
+            public CampusSchedule.DaySlot assignedSlot;
+            public bool hasAssignedSlot;
+            public readonly List<Vector3> path = new List<Vector3>();
+            public int cornerIndex;
+            public Vector3 goal;
+            public float goalYaw;
+            public CampusLiving.AgentState agentState;
+            public Slot chatPartner;
+            public CampusTalks.Talk chatTalk;
+            /// <summary>The campus place of the chat (CampusSchedule.PlaceAt), and whether its exchange is from there.</summary>
+            public string chatPlace;
+            public bool chatAtPlace;
+            public int chatLineIndex;
+            public float chatTimer;
+            public float chatCooldownUntil;
+            public float stuckTimer;
+            public Vector3 stuckCheckPos;
+            public int stuckCount;
         }
         /// <summary>Everyone but you.</summary>
         public readonly List<Slot> Slots = new List<Slot>();
@@ -214,6 +240,18 @@ namespace HasuCampus
                 if (available.Any(r => r.id == door.destination)) entrances.Add(door);
 
             MakeSlots();
+            if (enableLivingCampus)
+            {
+                NavMesh = new CampusNavMesh();
+                yield return NavMesh.Build(campusCollider, new[] { Stage?.transform, Hikari?.transform });
+                // Night gathers outside the school's dorm door (the way to the dorm, CampusHallway.Entrance)
+                var dormDoor = CampusHallway.Entrance.FirstOrDefault(d => d.destination == CampusHallway.Dorm);
+                Schedule = new CampusSchedule(dormDoor != null ? dormDoor.outside : new Vector3(1.75f, -0.624f, -9.75f), FindCafeteriaFront());
+                Living = new CampusLiving(this, NavMesh, Schedule, p => OpenSpot(p));
+                Debug.Log($"[campus] living campus: NavMesh ready={NavMesh.IsReady}, cafeteria front at {Schedule.CafeteriaAnchor:F1}, " +
+                    $"dorm door at {Schedule.DormAnchor:F1}");
+                Living.SyncNewSlots();
+            }
             state = State.Ready;
             if (spawnMembers) StartCoroutine(KeepMembers());
             Debug.Log($"[campus] ready, walking as {Player.name}; talks from {Talks.source}");
@@ -331,6 +369,8 @@ namespace HasuCampus
             {
                 returnAt = Player.transform.position;
                 returnYaw = Player.transform.eulerAngles.y;
+                Living?.PauseForRoom();
+                NavMesh?.SetActive(false);
                 // the members go with the campus (KeepMembers builds them again when she's back)
                 foreach (var s in Slots) if (s.member != null) Free(s);
                 yield return null;
@@ -345,6 +385,11 @@ namespace HasuCampus
             var story = room as CampusRooms.StoryRoom;
             Follow.castMask = Place == Campus || story != null
                 ? ~(1 << CampusColliders.CameraLayer) : 1 << CampusColliders.CameraLayer;
+            if (Place == Campus)
+            {
+                NavMesh?.SetActive(true);
+                Schedule?.RefreshCafeteria(FindCafeteriaFront());
+            }
             // A physical exit returns to the matching threshold. Fast travel to the
             // campus keeps its old behaviour, restoring the spot where she left it.
             var threshold = throughDoor && Place == id && Doors != null
@@ -445,6 +490,114 @@ namespace HasuCampus
             Menu.Show("Places", items);
         }
 
+        /// <summary>Time-of-day picker (K, or the HUD clock chip): auto cycle, pinned slot, or pause/resume.</summary>
+        public void ShowClock()
+        {
+            if (Schedule == null || Menu == null || Busy || Place != Campus) return;
+            bool auto = !Schedule.PinnedSlot.HasValue;
+            var items = new List<CampusMenu.Item>
+            {
+                new CampusMenu.Item
+                {
+                    label = $"Auto cycle ({CampusSchedule.DayMinutes} min/day)",
+                    sub = "Morning → Lunch → After school → Night",
+                    on = auto && !Schedule.Paused,
+                    pick = () => { Schedule.SetPinned(null); Schedule.Paused = false; Living?.ReplanAll(); Menu.Hide(); },
+                },
+                new CampusMenu.Item
+                {
+                    label = "Morning",
+                    sub = "Main gate & school front",
+                    on = Schedule.PinnedSlot == CampusSchedule.DaySlot.Morning,
+                    pick = () => { Schedule.SetPinned(CampusSchedule.DaySlot.Morning); Living?.ReplanAll(); Menu.Hide(); },
+                },
+                new CampusMenu.Item
+                {
+                    label = "Lunch",
+                    sub = "Cafeteria front & courtyard",
+                    on = Schedule.PinnedSlot == CampusSchedule.DaySlot.Lunch,
+                    pick = () => { Schedule.SetPinned(CampusSchedule.DaySlot.Lunch); Living?.ReplanAll(); Menu.Hide(); },
+                },
+                new CampusMenu.Item
+                {
+                    label = "After school",
+                    sub = "School front, 2nd music hall & gym",
+                    on = Schedule.PinnedSlot == CampusSchedule.DaySlot.AfterSchool,
+                    pick = () => { Schedule.SetPinned(CampusSchedule.DaySlot.AfterSchool); Living?.ReplanAll(); Menu.Hide(); },
+                },
+                new CampusMenu.Item
+                {
+                    label = "Night",
+                    sub = "By the dorm door, the gate & courtyard",
+                    on = Schedule.PinnedSlot == CampusSchedule.DaySlot.Night,
+                    pick = () => { Schedule.SetPinned(CampusSchedule.DaySlot.Night); Living?.ReplanAll(); Menu.Hide(); },
+                },
+                new CampusMenu.Item
+                {
+                    label = Schedule.Paused ? "Resume clock" : "Pause clock",
+                    sub = Schedule.Paused ? "Continue advancing the school day" : $"Freeze at {Schedule.Label} {Schedule.DisplayTime}",
+                    on = Schedule.Paused,
+                    pick = () => { Schedule.Paused = !Schedule.Paused; Menu.Hide(); },
+                },
+            };
+            Menu.Show($"Time of day  ·  {Schedule.Label} {Schedule.DisplayTime}", items);
+        }
+
+        /// <summary>Locate a walkable spot just outside stage 38's cafeteria (05_syokudo) facing the courtyard.</summary>
+        Vector3? FindCafeteriaFront()
+        {
+            Transform found = null;
+            if (PlaceScene.IsValid() && PlaceScene.isLoaded)
+            {
+                foreach (var root in PlaceScene.GetRootGameObjects())
+                {
+                    foreach (var t in root.GetComponentsInChildren<Transform>(true))
+                    {
+                        if (t.name == "05_syokudo") { found = t; break; }
+                    }
+                    if (found != null) break;
+                }
+            }
+            if (found == null)
+            {
+                var go = GameObject.Find("05_syokudo");
+                if (go != null) found = go.transform;
+            }
+            if (found == null) return null;
+            var renderers = found.GetComponentsInChildren<Renderer>(true);
+            if (renderers.Length == 0) return OpenSpot(found.position);
+            var b = renderers[0].bounds;
+            for (int i = 1; i < renderers.Length; i++) b.Encapsulate(renderers[i].bounds);
+
+            var courtyard = CampusSchedule.CourtyardCenter;
+            var candidates = new[]
+            {
+                new Vector3(b.center.x, b.min.y, b.max.z + 3.5f),
+                new Vector3(b.center.x, b.min.y, b.min.z - 3.5f),
+                new Vector3(b.max.x + 3.5f, b.min.y, b.center.z),
+                new Vector3(b.min.x - 3.5f, b.min.y, b.center.z),
+            };
+            Vector3? best = null;
+            float bestDist = float.MaxValue;
+            foreach (var c in candidates)
+            {
+                if (NavMesh != null && NavMesh.SampleFloor(c, out var hit, 8f))
+                {
+                    if (hit.x > b.min.x + 0.2f && hit.x < b.max.x - 0.2f && hit.z > b.min.z + 0.2f && hit.z < b.max.z - 0.2f)
+                        continue;
+                    float d = Vector3.Distance(hit, courtyard);
+                    if (d < bestDist) { bestDist = d; best = hit; }
+                }
+            }
+            if (best.HasValue) return best.Value;
+
+            var dir = courtyard - b.center;
+            dir.y = 0f;
+            dir = dir.sqrMagnitude > 1e-4f ? dir.normalized : Vector3.forward;
+            float reach = Mathf.Abs(dir.x) * b.extents.x + Mathf.Abs(dir.z) * b.extents.z + 3.5f;
+            return OpenSpot(new Vector3(b.center.x + dir.x * reach, b.min.y, b.center.z + dir.z * reach));
+        }
+
         /// <summary>The costume catalog (hasu-web-reader's public/data/live_costumes.json, as the character viewer's; HasuPaths).</summary>
         JObject Catalog
         {
@@ -530,7 +683,7 @@ namespace HasuCampus
             {
                 if (m.cid == PlayerCid) continue;
                 if (old.TryGetValue(m.cid, out var s)) s.data = m;
-                else s = new Slot { data = m, spot = spots[m.cid] };
+                else s = new Slot { data = m, spot = spots[m.cid], yaw = m.yaw };
                 Slots.Add(s);
             }
         }
@@ -596,7 +749,8 @@ namespace HasuCampus
             var m = go.AddComponent<CampusMember>();
             try
             {
-                m.Init(costume, clip, breathing, null, null, moves: false);
+                if (enableLivingCampus) m.Init(costume, clip, breathing, walkStride, null, moves: true);
+                else m.Init(costume, clip, breathing, null, null, moves: false);
             }
             catch (System.Exception e)
             {
@@ -606,7 +760,7 @@ namespace HasuCampus
                 StartCoroutine(ReleaseLater(costume));
                 yield break;
             }
-            m.PlaceAt(s.spot, s.data.yaw);
+            m.PlaceAt(enableLivingCampus ? Floor(s.spot) : s.spot, enableLivingCampus ? s.yaw : s.data.yaw);
             go.name = s.data.name;
             s.member = m;
             Members.Add(m);
@@ -616,6 +770,7 @@ namespace HasuCampus
         void Free(Slot s)
         {
             Debug.Log($"[campus] freed {s.data.name}");
+            Living?.OnMemberFreed(s);
             Members.Remove(s.member);
             Destroy(s.member.gameObject);
             s.member = null;
@@ -673,6 +828,7 @@ namespace HasuCampus
             var talk = Talks.NextTalk(s.data);
             if (talk == null) return;
             Talking = s;
+            Living?.OnPlayerStartTalk(s);
             beforeTalk ??= (Follow.pitch, Follow.distance);
             var d = s.member.transform.position - Player.transform.position;
             Follow.yaw = Mathf.Atan2(d.x, d.z) * Mathf.Rad2Deg + TalkView.turn;
@@ -686,10 +842,12 @@ namespace HasuCampus
         public void EndTalk()
         {
             if (Talking == null) return;
+            var was = Talking;
             Talking = null;
             if (beforeTalk.HasValue) (Follow.pitch, Follow.distance) = beforeTalk.Value;
             beforeTalk = null;
             Hud.HideTalk();
+            Living?.OnPlayerEndTalk(was);
         }
 
         // ------------------------------------------------------------------ who you walk as
@@ -711,6 +869,7 @@ namespace HasuCampus
             var yaw = Player.transform.eulerAngles.y;
             var old = playerCostume;
             var slot = Slots.Find(s => s.data.cid == cid);
+            Living?.OnSlotRemoved(slot);
             if (slot?.member != null) Free(slot);
             Destroy(Player.gameObject);
             Player = null;
@@ -735,6 +894,7 @@ namespace HasuCampus
                 Talks = CampusTalks.For(PlayerCid);
                 MakePlayer(me, at, yaw);
                 MakeSlots();
+                Living?.SyncNewSlots();
                 FindWardrobe();
             }
             catch (System.Exception e)
@@ -861,6 +1021,8 @@ namespace HasuCampus
             if (Performing)
             {
                 if (KeyDown(KeyCode.Escape)) Performance.Leave();
+                // (the living campus waits for the show: members walking stop where they are, as with a menu open)
+                foreach (var s in Slots) if (s.member != null) s.member.wantSpeed = 0;
                 return;
             }
             var room = CampusRooms.Of(Place);
@@ -870,9 +1032,11 @@ namespace HasuCampus
             {
                 Menu.Keys();
                 Player.wantSpeed = 0;
+                foreach (var s in Slots) if (s.member != null) s.member.wantSpeed = 0;
                 return;
             }
             if (free && Input.GetKeyDown(KeyCode.P)) { ShowPlaces(); return; }
+            if (free && Place == Campus && enableLivingCampus && KeyDown(KeyCode.K)) { ShowClock(); return; }
             if (free && KeyDown(KeyCode.E) && Interact()) return;
             if (free && mine && Input.GetKeyDown(KeyCode.F)) { ShowWardrobe(); return; }
             if (free && Place == Campus && Crowd != null && Crowd.Available && KeyDown(KeyCode.B))
@@ -894,13 +1058,20 @@ namespace HasuCampus
                     if (d < best) (Near, best) = (s, d);
                 }
             }
-            // the one you talk to turns to you; the others back to where they face
-            foreach (var s in Slots)
+            if (enableLivingCampus && Place == Campus && Living != null)
             {
-                if (s.member == null) continue;
-                s.member.wantSpeed = 0;
-                var d = Player.transform.position - s.member.transform.position;
-                s.member.wantYaw = s == Talking ? Mathf.Atan2(d.x, d.z) * Mathf.Rad2Deg : s.data.yaw;
+                Living.Tick(Time.deltaTime);
+            }
+            else
+            {
+                // the one you talk to turns to you; the others back to where they face
+                foreach (var s in Slots)
+                {
+                    if (s.member == null) continue;
+                    s.member.wantSpeed = 0;
+                    var d = Player.transform.position - s.member.transform.position;
+                    s.member.wantYaw = s == Talking ? Mathf.Atan2(d.x, d.z) * Mathf.Rad2Deg : s.data.yaw;
+                }
             }
             Vector2 push;
             bool runs;
@@ -933,6 +1104,7 @@ namespace HasuCampus
                 Destroy(Crowd.gameObject);
                 Crowd = null;
             }
+            NavMesh?.Dispose();
             if (Player != null) Destroy(Player.gameObject);
             foreach (var s in Slots) if (s.member != null) Destroy(s.member.gameObject);
             foreach (var c in new[] { campusCollider, roomCollider })

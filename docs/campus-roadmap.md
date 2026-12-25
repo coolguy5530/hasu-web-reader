@@ -18,7 +18,7 @@ hasu-web-reader's `docs/data-not-from-the-dump.md`, or a bucket write).
 | M4 | Student council room (生徒会室) at warm dusk | Unity walk (2026-12-24) | #33 |
 | M3/M4 | Walk through the school entrances and along the corridors to all twelve rooms | Unity walk (2026-12-24) | #52 |
 | M5 | Lines with their motions and expressions | planned | #3 |
-| M6 | A living campus: members walking on a day's schedule | idea **(ask: schedule)** | #5 |
+| M6 | A living campus: members walking on a day's schedule | Unity walk (2026-12-25, #50): NavMesh walking on a 4-slot, 48-minute school day, pair meetings with the story's exchanges at that place, LOD; the browser's version not yet (it needs the new `data/campus/` copied over from a hasu-web-reader session) | #5 |
 | M7 | Performances on the campus; The Buds' crowd | in progress: The Buds' crowd (#7, Unity `CampusCrowd`: off while roaming, `B`/HUD opt-in, walk-through, off by default on phones; user's decisions 2026-12-25); performances (#6 / #34) left, which will call its performance hook | #6, #7 |
 | M8 | Story quests: the chapters as quests with waypoints, chapter 1 first | scoped | #11 |
 | M10 | Minigames from the story: brewing tea, fishing, carrying boxes, rafting, where the story has them | scoped (2026-12-24): tea first, rules borrowed from open-source games **(ask: each game's rules row)** | #12 (#36–#40) |
@@ -84,6 +84,30 @@ The three cards titled 光の中で花咲いて have the usual acquisition music
 236 song entries and banks, 114 live music rows, 48 surviving timelines or the available live recordings.
 The [approved arrangement](data-not-from-the-dump.md) covers a spectator view. There is no recorded Hikari
 dance to play. Adding performers would need a motion source and a separate decision.
+
+## M6 — A living campus (#5)
+
+Approved for the Unity walk ([data-not-from-the-dump.md](data-not-from-the-dump.md)): a 4-slot school day with an
+accelerated cycle and a manual override (2026-12-24, as recorded in #50); slots longer than the longest trip and as long
+again there, and each meeting's exchange from where it is in the story (the user, 2026-12-25). README, "What's in it",
+has the details.
+
+- **NavMesh (`CampusNavMesh`)**: built at load from stage 38's collision mesh and the outdoor stages' colliders with
+  Unity's built-in `NavMeshBuilder.UpdateNavMeshDataAsync` (agent radius 0.30 m, height 1.50 m, climb 0.30 m, slope
+  45°, 0.25 m voxels, 64-voxel tiles; 0.62 s on the Mac), taken down in rooms and freed with the walk.
+- **The day (`CampusSchedule`)**: 48 minutes, four slots of 12: the longest trip between two slots' spots is 196 m on
+  the NavMesh (Hime, from Lunch at the cafeteria to After school at the 2nd music hall: 338 s at 0.58 m/s), so a slot
+  is at least twice that, rounded up to whole minutes (`CampusLivingTest` measures every trip). Morning at the main
+  gate and school front, Lunch outside the cafeteria (`05_syokudo`) and in the courtyard, After school at the school
+  front, the 2nd music hall and the gym (the 105th term's units), Night outside the dorm door on the school's steps, the gate
+  and the courtyard. **K** or the clock chip pins a slot or pauses.
+- **Meetings (`CampusLiving`, `CampusTalks.LoadPairExchange`)**: every exchange's place is the story's own (the
+  background or 3D set at its lines); `tools/make_campus_npcs.py` marks those at six outdoor campus places by their own
+  names (896 of the 9,466 exchanges between The Buds' eight, 9%; 26 of the 28 pairs have some) and lists them per pair
+  (`meet`). Each slot pairs members where they have some, and a meeting plays one from where it is, else one from
+  elsewhere at school (logged).
+- **LOD**: past 18 m (12 m on phones) cloth off and helpers and face shapes every 2nd frame, every 4th past 35 m,
+  with 1.5 m of hysteresis.
 
 ## M15 — Hikari no Naka de Hana Saite at the amphitheater (#28)
 

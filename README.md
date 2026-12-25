@@ -14,7 +14,9 @@ the Unity version (the Unity project is this folder). The browser version is par
 reads the story's compiled scenarios, its index and the story sets from a hasu-web-reader checkout (`HASU_WEB_READER`,
 default the main checkout, which can lag: use a worktree off origin/main) and the asset store from the main checkout, and writes `data/campus/npcs.json` (each member's own lines
 where she stands) and `npcs-<cid>.json` (real exchanges between you and her, for each of The Buds' eight as the
-player: school scenes only, her own spot's places first). `--site` also copies them into that worktree's
+player: school scenes only, her own spot's places first; each marked `at` the outdoor campus place it happens at in
+the story, where it is one, and with `meet`, two of the pair's exchanges at each such place, for the Unity walk's
+meetings). `--site` also copies them into that worktree's
 `public/data/campus/` for the browser version: run it from a session in hasu-web-reader, not from here. Moved here
 from hasu-web-reader on 2026-12-22.
 
@@ -52,8 +54,9 @@ game dump, the bundle index, the asset store and the Mac's heavy-job lock; the c
 Near a member, **E** (or the Talk button) talks to her; Space, Enter or a click for her next line, Esc or Bye to close.
 **M** (or a click on the minimap) opens the whole map; **C** (or Characters) picks who you walk as; **B** (or the
 Crowd pill on the campus) toggles The Buds' crowd on the gate road. **P**: the places
-(the campus and the rooms). In her own room, E by her wardrobe (or F anywhere in it, for now): her outfits. In a list,
-the arrow keys and Enter, or a click; Esc closes it.
+(the campus and the rooms). **K** (or a click on the clock chip below the minimap): the time of day (the 48-minute
+auto cycle, Morning / Lunch / After school / Night pinned, or pause/resume). In her own room, E by her wardrobe (or F
+anywhere in it, for now): her outfits. In a list, the arrow keys and Enter, or a click; Esc closes it.
 
 **Walking indoors**. From the main gate, follow the road and go around the right side of the concert stage.
 Climb the steps behind it and face the school. Use **E** or click the prompt at the glass doors.
@@ -103,10 +106,27 @@ the motions (`MOTIONS` in `tools/make_manifest.py`), run `make_manifest.py` agai
   so each loop jumped back at its seam (the run's by 9 times a normal frame's pose change), the walk surged over her
   feet as its travel was taken out evenly, and the run went 1.53 m/s. The game's MagicaCloth on her uniform; a
   CharacterController (0.3 m steps) and a follow camera.
-- The Buds' other members standing in their uniforms and standing motions at the browser's spots
-  (`data/campus/npcs.json`), each on the nearest open floor, built when you come within 48 m of her spot and
-  freed (her costume's bundles unloaded) past 70 m, one at a time (`campusStage.ts` NEAR and FAR; 32 and 48 m on
-  phones).
+- The Buds' other members in their uniforms, starting at the browser's spots (`data/campus/npcs.json`) and walking
+  between places on a 4-slot school day (M6, `CampusNavMesh`, `CampusSchedule`, `CampusLiving`; composed, approved,
+  `docs/data-not-from-the-dump.md`). A NavMesh is built at run time from stage 38's collision mesh and the outdoor
+  stages' colliders (`NavMeshBuilder.UpdateNavMeshDataAsync`, Unity's built-in AI module: no package), while the
+  loading screen is up; it's taken down while she's in a room. The day runs 48 minutes: Morning, Lunch, After school and
+  Night, 12 minutes each, as the longest trip between two slots' spots is 196 m on the NavMesh (338 s at the walk's
+  0.58 m/s) and each slot gives at least as long again there. **K** or the clock chip under the minimap pins a slot or
+  pauses it. Members near you walk to their next spot on the same story walk as you (`mot_00_40420@l`) with a
+  CharacterController, at the walk's own speed on their body; those not built move along their paths at 0.58 m/s, so
+  the minimap and building them near you follow them. One blocked twice near her spot (or four times anywhere) stops
+  there until her next goal.
+- Meetings: each slot pairs the members up at a campus place where the story has exchanges between the two of them.
+  Two built members within 2.6 m stop, face each other and go through one of their exchanges from where they are (the
+  background or 3D set its lines are at in the story: `data/campus/npcs-<cid>.json`'s `at` and `meet`, from
+  `tools/make_campus_npcs.py`), else one of theirs from elsewhere at school (the log says which); a line every 3.2 s,
+  then 45 s before either chats again, overheard in a chip at the bottom when you're within 10 m. Talking to either ends
+  it, and the other walks on. The day waits while Hikari is performed (members stop where they are).
+- Far members cost less: past 18 m (12 m on phones) their MagicaCloth is off and their helper bones and face shapes
+  update every 2nd frame, every 4th past 35 m (each threshold with 1.5 m either way before it switches back; the face
+  rig follows the body every frame). Members are built within 48 m and freed past 70 m, one at a time
+  (`campusStage.ts` NEAR and FAR; 32 and 48 m on phones).
 - Talking (`CampusHud`, `CampusTalks`): within 2.4 m of a member, Talk; she turns to you and the camera looks at her
   over your shoulder (`TALK_VIEW`), and her next talk (kept in PlayerPrefs) shows in the story's message window:
   `[name]` over the line, white Klee One with a thin black outline, the reader's English under it, then "Read this
@@ -265,7 +285,14 @@ uses `out/screen-test/` for screen footage. Only put non-film test animations th
 `CampusCrowdTest` checks the default-off roaming state, toggles The Buds' crowd via `B`, verifies animated rigs,
 records `out/unity_crowd_off.png`, `out/unity_crowd_on.png` and the 90-frame `crowd-off` and `crowd` clips (one path, before and after), walks straight through a
 dense crowd cluster (zero colliders), checks the desktop/mobile performance truth table and verifies a room round-trip.
-Omit `-testFilter CampusWalkTest` above to run all the play-mode tests together.
+`CampusLivingTest` checks the NavMesh at the gate, the courtyard, the 2nd music hall and the gym, measures every trip of
+the day on it (the slot must be at least twice the longest at 0.58 m/s), checks that a meeting's exchange comes from
+where it is, the clock and the **K** picker, Ginko walking to lunch on her NavMesh path while Hime, not built, moves
+along hers, Ginko meeting someone where the story has an exchange of theirs and that exchange with the overheard chip,
+talking to Ginko ending it with her partner walking on, the LOD levels, and the NavMesh going in a room, coming back
+and being freed with the walk. It writes `out/unity_m6_walking.png`, `out/unity_m6_meeting.png` and the `m6-living`
+clip. Omit
+`-testFilter CampusWalkTest` above to run all the play-mode tests together.
 
 `CampusCouncilTest` walks from spawn around the stage to the glass doors, through the school hall to the
 council room and back. It checks all eleven dorm door prompts, a visit to Kaho's room, the stair exits, direct
@@ -294,8 +321,8 @@ between `Begin` and `End` as JPEGs in `out/clips/<name>/`, at the tests' 30 fram
 over them when `CAMPUS_HUD_SHOTS=1`. It leaves out frames the camera drew elsewhere, and any while its `pause` holds (a
 place loading). `python3 tools/make_clip.py [name ...]` joins each into `out/clips/<name>.mp4` with ffmpeg. The tests
 record `walk-run` (CampusWalkTest), `talk-ginko` (CampusParityTest), `wardrobe` and `dorm-door` (CampusRoomsTest),
-`council` and `dorm` (CampusCouncilTest), `hikari` (CampusHikariStageTest), `hikari-performance` (CampusPerformanceTest)
-and `crowd-off` and `crowd` (CampusCrowdTest).
+`council` and `dorm` (CampusCouncilTest), `hikari` (CampusHikariStageTest), `hikari-performance` (CampusPerformanceTest),
+`crowd-off` and `crowd` (CampusCrowdTest) and `m6-living` (CampusLivingTest).
 A new visible change records its own. Upload the MP4 to the docs bucket and link it in the PR, like the pictures.
 
 A Unity project opens in one process at a time: working in another worktree, give it its own copy (its `Library/`

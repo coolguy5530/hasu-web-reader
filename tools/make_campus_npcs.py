@@ -19,6 +19,12 @@ What she says when you talk to her is the story's own:
   in the story, 105th term first, with the same MIN_CHARS / MARKS / MAX_TALKS rules. Each line carries its speaker's
   characterId as a 4th element ([ja, en, motion, cid]).
 
+Where an exchange happens is the story's own too: the place its lines are at (the visible 3D set, else the 2D background,
+as above). Where that place is one of the outdoor campus's (PLACES: by the background's own note or the set's own name,
+e.g. 学校_中庭_昼, ppadv139_courtyard, 学校_学食_昼), the exchange carries it ("at"). Each member in npcs-<cid>.json also
+gets "meet": up to MEET_PER_PLACE exchanges between the two of them (either one speaking first, any term) at each campus
+place, which the Unity walk plays when two members meet there (M6).
+
 Each line keeps its English where the reader has one (the reader's order: curated, Riimuda, Idol Story, Hasu-KO), its
 line number for the reader's `?line=` link, and the motion the story gives the speaker on it (a char_motion in the line,
 else the one she's in).
@@ -90,6 +96,20 @@ ZONES = [
     },
 ]
 MAX_PER_ZONE = 2
+# The outdoor campus's places an exchange can be at, by the story's own names for them: (id, a background's note, a 3D
+# set's id). The five zones' parts of stage 38, and the cafeteria (05_syokudo, 食堂: the story's 学食), whose exchanges
+# are inside it (the walk plays them outside the building). The 2nd music hall's and the gym's insides (ppadv142_hall2,
+# 体育館_館内) aren't the outdoor campus. Notes that name another school's or the dorm's gate are left out (NOT_CAMPUS).
+PLACES = [
+    ("gate", re.compile(r"正門"), re.compile(r"schoolgate")),
+    ("front", re.compile(r"校舎前の道"), None),
+    ("courtyard", re.compile(r"中庭"), re.compile(r"courtyard")),
+    ("hall2", re.compile(r"第二音楽堂.*外観"), None),
+    ("gym", re.compile(r"体育館(_昼\(校庭\)|前)"), None),
+    ("cafeteria", re.compile(r"学食"), None),
+]
+NOT_CAMPUS = re.compile(r"寮|瑞河|高校|学校外|都内")
+MEET_PER_PLACE = 2
 # School scenes, by the story's own place names (the user's pick for the per-player talks, 2026-12-22: school scenes
 # only, her own spot's places first): a 2D background whose note names a school place (not the dorm), or a 3D set in
 # the story sets' "School" or "Club" groups (hasu-web-reader's src/characters/storySets.ts, scripts/make_story_sets.py).
@@ -103,7 +123,7 @@ SCHOOL_SET_GROUPS = ("School", "Club")
 NOT_SCHOOL_SET = re.compile(r"lounge|dorm|emptyroom")
 MAX_LINES = 3
 # talks kept per member (the first, by term): enough to come back to, small enough for a phone (npcs.json about 42 kB;
-# each per-player npcs-<cid>.json, the file a phone downloads, about 50 kB)
+# each per-player npcs-<cid>.json, the file a phone downloads, about 65 kB with the meetings' exchanges)
 MAX_TALKS = 20
 # a talk shorter than this in all (Japanese characters, less dots and marks) says too little alone ("……え？")
 MIN_CHARS = 12
@@ -273,6 +293,28 @@ def main():
     WRITTEN.append(path)
     print(f"{path.relative_to(REPO)}: {len(npcs)} members, {sum(len(n['talks']) for n in npcs)} talks, {path.stat().st_size / 1e3:.0f} kB")
 
+    def note_of(place: str) -> str:
+        return (bg_notes[place].most_common(1) or [("", 0)])[0][0]
+
+    def campus_place(place: str | None) -> str | None:
+        """The outdoor campus place (PLACES) the story's place is, by its own name, or None."""
+        if not place:
+            return None
+        if place.startswith("ppadv"):
+            return next((pid for pid, _, s in PLACES if s and s.search(place)), None)
+        note = note_of(place)
+        if not note or NOT_CAMPUS.search(note):
+            return None
+        return next((pid for pid, n, _ in PLACES if n.search(note)), None)
+
+    def talk_out(t: dict, used: dict[int, int]) -> dict:
+        p = used.setdefault(t["part"], len(used))
+        out = {"p": p, "l": t["line"], "lines": t["lines"]}
+        at = campus_place(t["place"])
+        if at:
+            out["at"] = at
+        return out
+
     def is_school(place: str | None) -> bool:
         if not place:
             return False
@@ -284,6 +326,10 @@ def main():
 
     # per-player npcs-<cid>.json: real exchanges between you (pcid) and each member on the campus, in school scenes
     # only, at her own spot's places first
+    meet_counts: dict[tuple[int, int], dict[str, int]] = {}
+    total = sum(len(v) for (a, b), v in pair_talks.items() if a in cids and b in cids)
+    at_campus = sum(1 for (a, b), v in pair_talks.items() if a in cids and b in cids for t in v if campus_place(t["place"]))
+    print(f"exchanges between The Buds' eight: {total}, {at_campus} at an outdoor campus place ({at_campus / max(1, total):.0%})")
     for pcid, pname in roster:
         p_used_parts: dict[int, int] = {}
         p_npcs = []
@@ -299,11 +345,17 @@ def main():
             )
             picked = cand[:MAX_TALKS]
             zone_hits += sum(1 for t in picked if t["zone"] == zone)
-            out_talks = []
-            for t in picked:
-                p = p_used_parts.setdefault(t["part"], len(p_used_parts))
-                out_talks.append({"p": p, "l": t["line"], "lines": t["lines"]})
-            p_npcs.append({**base, "talks": out_talks})
+            out_talks = [talk_out(t, p_used_parts) for t in picked]
+            # for two members meeting at a campus place: their exchanges there, either one speaking first
+            by_place: dict[str, list[dict]] = defaultdict(list)
+            for t in sorted(pair_talks[(pcid, ncid)] + pair_talks[(ncid, pcid)],
+                            key=lambda t: (term_rank(parts[t["part"]][0]), t["part"], t["line"])):
+                at = campus_place(t["place"])
+                if at and len(by_place[at]) < MEET_PER_PLACE:
+                    by_place[at].append(t)
+            meet = [talk_out(t, p_used_parts) for pid, _, _ in PLACES for t in by_place[pid]]
+            meet_counts[(min(pcid, ncid), max(pcid, ncid))] = {pid: len(by_place[pid]) for pid, _, _ in PLACES if by_place[pid]}
+            p_npcs.append({**base, "talks": out_talks, "meet": meet})
         p_part_list = [None] * len(p_used_parts)
         for pi, i in p_used_parts.items():
             p_part_list[i] = list(parts[pi])
@@ -313,8 +365,12 @@ def main():
         p_path.write_text(json.dumps(p_out, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
         WRITTEN.append(p_path)
         few = [f"{n['name']} {len(n['talks'])}" for n in p_npcs if n["cid"] != pcid and len(n["talks"]) < MAX_TALKS]
+        few += [f"{n['name']} meets nowhere" for n in p_npcs if n["cid"] != pcid and not n.get("meet")]
         print(f"{p_path.relative_to(REPO)} ({pname}): {sum(len(n['talks']) for n in p_npcs)} talks ({zone_hits} at her spot), "
               f"{len(p_part_list)} parts, {p_path.stat().st_size / 1e3:.0f} kB" + (f"; under {MAX_TALKS}: {', '.join(few)}" if few else ""))
+    names = dict(roster)
+    for (a, b), c in sorted(meet_counts.items()):
+        print(f"meet {names[a]} + {names[b]}: " + (", ".join(f"{k} {v}" for k, v in c.items()) or "none at a campus place"))
 
 
 def publish_to_site(site_checkout: Path):
