@@ -144,6 +144,9 @@ function useTabKeys(tabs: readonly TabDef[], tab: SiteSection | null, onChange?:
   return { list, onKeyDown };
 }
 
+/** Optional accessible name for a tab whose short label is abbreviated (e.g. SEKAI -> Project SEKAI MVs). */
+const tabAriaLabel = (t: TabDef): string | undefined => ("name" in t ? t.name : undefined);
+
 /** A tab's shared attributes; with no tab of the list open (the 3D Viewer on a phone), the first takes the focus stop. */
 const tabProps = (t: TabDef, tab: SiteSection | null, tabs: readonly TabDef[], onChange: (t: HomeTab) => void) => {
   const on = t.id === tab;
@@ -155,7 +158,7 @@ const tabProps = (t: TabDef, tab: SiteSection | null, tabs: readonly TabDef[], o
     "aria-selected": on,
     // only the open tab's panel is mounted
     "aria-controls": on ? panelId(t.id) : undefined,
-    "aria-label": "name" in t ? t.name : undefined,
+    "aria-label": tabAriaLabel(t),
     tabIndex: stop ? 0 : -1,
     onClick: () => onChange(t.id),
   };
@@ -365,7 +368,7 @@ export function PhoneTabBar({
                 href={t.href}
                 onClick={onLeave}
                 aria-current={on ? "page" : undefined}
-                aria-label={"name" in t ? t.name : undefined}
+                aria-label={tabAriaLabel(t)}
                 style={{ gridColumnStart: i + 1 }}
                 className={itemClass}
               >
@@ -473,7 +476,7 @@ export function WideHeader({
           </div>
         ) : (
           <nav aria-label="Sections" className="flex min-w-0 flex-1 items-stretch gap-1">
-            {HOME_TABS.map((t) => renderLink({ id: t.id, label: t.label, href: t.href, name: "name" in t ? t.name : undefined }))}
+            {HOME_TABS.map((t) => renderLink({ id: t.id, label: t.label, href: t.href, name: tabAriaLabel(t) }))}
             {LINKS.map(renderLink)}
           </nav>
         )}
