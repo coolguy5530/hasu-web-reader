@@ -123,7 +123,11 @@ windows moving up 2.2 (0x43184E0, 0x431C40C, 0x431F338). A special appeal switch
 - Everything's on layers the UI camera draws, orthographic and 19.2 high, so the screen's own drawer draws it all in one order: sorting
   layer and order, a SortingGroup's own inside it, then the farther first. A SpriteMask cuts only its own group (a stencil here).
 - The same exporter does the section effects (`section_effect_<action>`, `_fever`) and what skills hang on a gauge (`skill_ui_effect_*`).
-- サモン's cut-in (look 80345010, the special appeals card 1033528's skill adds) is in no dump: those play without one.
+- A special appeal a skill adds (サモン, for one) has no cut-in in the game either. `Initialize` (0x431CDA0) readies them only
+  for the center's card and the deck's EX special appeals, by card, and `PlaySpecialSkill` (0x431EDE0) returns when a card has none. サモン's
+  own look, 80345010, is in no catalog, the final R2606002 one included.
+- EXスペシャルアピール (12 cards of Kozue, Tsuzuri and Megumi): each can be used once from any place in the deck, and with one in it the button
+  opens the list from the start (0x436C9F4).
 
 Measured in Unity 2022.3 for them (2026-12-24; seven cut-ins played from the game's bundles, about 3,000 object states compared, places,
 turns, sizes, colours and what's on all the same):

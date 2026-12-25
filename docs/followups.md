@@ -12,6 +12,8 @@ Other sessions have these. Check before starting something that overlaps.
 
 - **School Idol Stage in the browser** (#490) (2026-12-23, `docs/school-idol-stage.md`): on `beta-slice/idol-stage`. Every effect, song, card and solo stage is
   in, with the cut-ins, special appeals, voices and the page (2026-12-24). Left: what `docs/school-idol-stage.md` lists under "What stands in".
+- **Logging for School Idol Stage** (#543) (asked for 2026-12-25, not started): lives played, finished and failed, script and WebGL errors, load
+  times and slow frames on phones, through the site's own events and the admin page (`docs/monitoring.md`).
 - **Translate the card game systematically** (#528) (asked for 2026-12-24, not started): skills, sections, stage skills and the live screen's
   words, with the same English for the same effect, term and clause on every card ("draw X cards", "reduce AP cost by X"). Look at
   https://github.com/Yumegipsu/lltcgweb first.
