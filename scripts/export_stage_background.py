@@ -32,6 +32,15 @@ QUAD_ID = 10210
 QUAD = {"position": [-0.5, -0.5, 0, 0.5, -0.5, 0, -0.5, 0.5, 0, 0.5, 0.5, 0], "uv": [0, 0, 1, 0, 0, 1, 1, 1], "index": [0, 3, 1, 3, 0, 2]}
 
 
+def wrap(tex, st) -> dict:
+    """{"wrap": [u, v]} (TextureWrapMode: 0 repeat, 1 clamp, 2 mirror) for a texture a material takes past its edges, else nothing."""
+    su, sv, ou, ov = st
+    if all(-0.01 <= v <= 1.01 for v in (ou, ou + su, ov, ov + sv)):
+        return {}
+    t = tex.m_TextureSettings
+    return {"wrap": [t.m_WrapU, t.m_WrapV]}
+
+
 def additive(renderer, textures: dict) -> dict:
     """Two shaders, one result: texture x particle colour, added by its alpha. URP's Particles/Unlit is only ever used here as
     an additive, double-sided transparent surface with a white base colour and none of its features on."""
@@ -47,7 +56,7 @@ def additive(renderer, textures: dict) -> dict:
         raise SystemExit(f"{m['name']}: shader {m['shader']} isn't ported")
     tex, st = m["tex"][slot]
     return {"name": m["name"], "shader": ADDITIVE, "tex": tex, "st": st, "emissionTex": None, "base": [1, 1, 1, 1], "emission": None,
-            "src": 5, "dst": 1, "cutoff": None, "cull": 0}
+            "src": 5, "dst": 1, "cutoff": None, "cull": 0, **(wrap(textures[tex], st) if tex else {})}
 
 
 def background(index: BundleIndex, bg: int) -> dict:

@@ -9,6 +9,8 @@ import * as THREE from "three";
 import { cachedTexture, SystemDraw, type EffectsTimelineJson } from "../../live/timelineEffects";
 import { hash, STEP, SystemSim, type CameraBasis, type SystemJson } from "../../live/particles";
 import { assetUrl } from "../../remoteAssets";
+import type { Material } from "./ui/data";
+import { WRAPS } from "./ui/screen";
 
 const PLANE = 100;
 const REFERENCE = 864;
@@ -93,6 +95,13 @@ export class Background {
     const bg = new Background((await r.json()) as BackgroundJson, tex);
     cache.forEach((t, k) => bg.textures.set(k, t));
     await Promise.all(waiting);
+    for (const { material: m } of bg.data.systems as { material: Material }[]) {
+      const t = m.wrap && bg.textures.get(m.tex);
+      if (t) {
+        [t.wrapS, t.wrapT] = [WRAPS[m.wrap![0]], WRAPS[m.wrap![1]]];
+        t.needsUpdate = true;
+      }
+    }
     return bg;
   }
 

@@ -4,25 +4,19 @@
  * SetFillAmount 0x4326268, 0x432EC68), the hearts' count (0x433572C), the mood graph (MoodGraphView 0x433BA8C.., QuestLiveAnalyzer
  * 0x4337B30..), the auto buttons (0x433E3C0..) and the special appeal's (0x436C9F4..).
  */
-import type * as THREE from "three";
 import type { Live } from "../../engine/live";
 import { inOutFlash, mix, outBack, outQuad } from "../tween";
-import type { Batch } from "./batch";
 import type { CardPictures } from "./cards";
 import { digits, grouped, number } from "./digits";
+import { moodGraph } from "./graph";
 import { HandView } from "./hand";
 import { Panels } from "../panels";
 import { Overlays } from "./overlay";
-import { simple } from "./pictures";
+import type { Picture } from "./pictures";
 import type { Screen, UiNode } from "./screen";
 
-/** GameDefine's line colours */
-const MOOD_LINE = [0.949, 0.949, 0.949, 1];
-const SECTION_LINE = [0.8706, 0.2392, 0.9137, 1];
-const SLIDER_LINE = [0.5098, 0.7843, 0.9529, 1];
-const LINE = 5;
-const CHART_MOOD = 10;
-
+/** TPopupQuestLiveMenu.LiveMenuType: the menu, or its card list from the top or from the discards */
+export type MenuPage = "menu" | "cards" | "discards";
 type Tick = (dt: number) => void;
 
 export class LiveScreen {
@@ -31,8 +25,8 @@ export class LiveScreen {
   private readonly ticks: Tick[] = [];
   private readonly root: ReturnType<Screen["script"]>;
   private readonly buttons: { node: UiNode; press: () => void }[] = [];
-  /** the pause button */
-  onPause: () => void = () => {};
+  /** the pause button, and the two that go straight to the menu's cards (OnClickPauseButton 0x4342198) */
+  onMenu: (what: MenuPage) => void = () => {};
   onSkip: () => void = () => {};
   onAppeals: () => void = () => {};
   /** on with the song it's holding */
@@ -65,7 +59,10 @@ export class LiveScreen {
     this.switchDeck();
     this.buttons.push({ node: this.root.to("_cancelWaitButton"), press: () => this.onGoOn() });
     this.buttons.push({ node: this.root.to("_skipButton"), press: () => this.onSkip() });
-    this.buttons.push({ node: this.root.to("_pauseButton"), press: () => this.onPause() });
+    this.buttons.push({ node: this.root.to("_pauseButton"), press: () => this.onMenu("menu") });
+    // the counts above the hand open the menu's card list: every card, or from the discards on
+    this.buttons.push({ node: this.root.to("_cardListButton"), press: () => this.onMenu("cards") });
+    this.buttons.push({ node: this.root.to("_deckButton"), press: () => this.onMenu("discards") });
   }
 
   bind(live: Live): void {
@@ -83,20 +80,26 @@ export class LiveScreen {
   }
 
   /** QuestLiveSwitchDeckButton (0x436B4B4..0x436B808): between a deck and the ドレスカード it was split into */
+  /** the switch button as it looks now */
+  deckFace: () => Picture | null = () => null;
   private switchDeck(): void {
     const s = this.screen.script("QuestLiveSwitchDeckButton");
     const button = s.to("_buttonSwitchDeck");
     const faces = s.pictures("_switchDeckButtonSprites");
+    this.deckFace = () => faces[this.live.deck.side] ?? faces[0];
     this.ticks.push(() => {
       const { deck, appeals } = this.live;
       // with added special appeals, it's in their list instead
       s.node.active = deck.isSplit && appeals.length <= 1;
       button.img!.sprite = faces[deck.side] ?? faces[0];
     });
-    this.buttons.push({ node: button, press: () => {
-      this.onSound("se_quest_cardchange_0001");
-      this.live.hand.switchDeck();
-    } });
+    this.buttons.push({ node: button, press: () => this.pressSwitch() });
+  }
+  pressSwitch(): void {
+    if (!this.live.hand.canSwitch) return;
+    this.onSound("se_quest_cardchange_0001");
+    this.live.hand.switchDeck();
+    this.onGoOn(); // (OnClickCancelWaitButton: a held song goes on)
   }
 
   // --- touch, in the canvas's units from its middle
@@ -261,62 +264,9 @@ export class LiveScreen {
   private analyzer(): void {
     const { screen } = this;
     const s = screen.script("QuestLiveAnalyzer");
-    const g = screen.script("MoodGraphView");
-    const area = g.to("_graphArea");
     const values = s.list("_moodValueTexts");
-    const [start, end, fever] = [g.to("_startObject"), g.to("_endObject"), g.to("_feverObject")];
     const beat = s.to("_beatHeartValueText").txt!;
-    let points: [number, number][] = [];
-    const level = (v: number) => (v + 100) / 200;
-
-    this.begin.push((live) => {
-      const { chart, music } = live.set;
-      // MoodGraphModel.GetGraphPoints: level until the next change, from the start to the end
-      const keys = chart.filter((k) => k[1] === CHART_MOOD).map((k): [number, number] => [k[0] / 1000 / live.endTime, level(k[2])]);
-      points = [];
-      for (const [x, y] of keys) {
-        if (points.length) points.push([x, points[points.length - 1][1]]);
-        else if (x > 0) points.push([0, y]);
-        points.push([x, y]);
-      }
-      points.push([1, points[points.length - 1][1]]);
-      const w = 710; // GraphArea: 750 less 40
-      const h = 130;
-      start.y = (points[0][1] - 0.5) * h + h / 2;
-      end.y = (points[points.length - 1][1] - 0.5) * h + h / 2;
-      const times = [0, ...live.sectionTimes, live.endTime];
-      const [a, b] = [times[music.fever - 1] / live.endTime, times[music.fever] / live.endTime];
-      fever.x = a * w;
-      fever.w = (b - a) * w;
-    });
-
-    const line = (batch: Batch, white: THREE.Texture, pts: [number, number][], color: number[]) => {
-      const { width: w, height: h } = area;
-      for (let i = 1; i < pts.length; i++) {
-        const [x0, y0] = [(pts[i - 1][0] - 0.5) * w, (pts[i - 1][1] - 0.5) * h];
-        const [x1, y1] = [(pts[i][0] - 0.5) * w, (pts[i][1] - 0.5) * h];
-        const d = Math.hypot(x1 - x0, y1 - y0) || 1;
-        const [ux, uy] = [((x1 - x0) / d) * (LINE / 2), ((y1 - y0) / d) * (LINE / 2)];
-        batch.shape([[x0 - ux + uy, y0 - uy - ux, 0, 0], [x1 + ux + uy, y1 + uy - ux, 1, 0], [x1 + ux - uy, y1 + uy + ux, 1, 1], [x0 - ux - uy, y0 - uy + ux, 0, 1]], area.m, color, white);
-      }
-    };
-    screen.paint.set(g.to("_moodLineGraph"), (batch) => {
-      const { live } = this;
-      if (!live) return;
-      [0, ...live.sectionTimes].forEach((t, i) => {
-        const x = t / live.endTime;
-        line(batch, screen.white, [[x, 0], [x, 1]], SECTION_LINE);
-        const icon = this.pictures.section(live.sectionIcon(i));
-        if (icon) batch.shape(simple(icon, [(x - 0.5) * area.width - 27.5, -area.height / 2 - 27.5 - 27.5, 55, 55]), area.m, [1, 1, 1, area.opacity], icon.map);
-      });
-      line(batch, screen.white, points, MOOD_LINE);
-    });
-    screen.paint.set(fever, (batch) => {
-      const { live } = this;
-      if (!live) return;
-      const x = Math.min(1, live.songTime / live.endTime);
-      line(batch, screen.white, [[x, 0], [x, 1]], SLIDER_LINE);
-    });
+    this.begin.push(moodGraph(screen, this.pictures, 710, 130)); // GraphArea: 750 x 170 less 40
 
     const notice = screen.script("SectionNoticeComponent");
     const [canvas, scaler, label] = [notice.to("_canvas"), notice.to("_scaler"), notice.to("_notificationLabel").txt!];

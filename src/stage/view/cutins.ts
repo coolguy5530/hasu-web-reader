@@ -11,6 +11,8 @@ import { loadDancer, SpineMesh, type DancerModel } from "./spine";
 import { jump, mix, outQuad } from "./tween";
 import type { CardPictures } from "./ui/cards";
 import type { RGBA } from "./ui/data";
+import { cardGauge, type CardGauge } from "../engine/cardGauge";
+import { gaugeNodes } from "./ui/gauge";
 import { showCard, type Face } from "./ui/hand";
 import type { Screen, UiNode } from "./ui/screen";
 
@@ -51,12 +53,12 @@ class CardAction {
     this.root = view.find("CardRoot");
     this.flash = view.find("questlive_skill_deck_flash");
     this.length = this.flash.def.ps!.len!;
-    this.face = { art: this.root.find("CardCharacter"), frame: this.root.find("CardFrame"), icon: this.root.find("SkillIcon"), cost: this.root.find("SkillCost") };
+    this.face = { art: this.root.find("CardCharacter"), frame: this.root.find("CardFrame"), icon: this.root.find("SkillIcon"), cost: this.root.find("SkillCost"), gauge: gaugeNodes(this.root) };
     node.active = false;
   }
-  play(card: CardModel, cost: number, at: V3, turn: number, then: (at: V3) => void): void {
+  play(card: CardModel, cost: number, at: V3, turn: number, then: (at: V3) => void, gauge?: CardGauge | null): void {
     this.end();
-    showCard(this.face, card, this.pictures, cost);
+    showCard(this.face, card, this.pictures, cost, gauge);
     this.root.active = true;
     this.node.active = true;
     [this.from, this.turn, this.then] = [at, turn > 180 ? turn - 360 : turn, then];
@@ -272,6 +274,9 @@ export class CutIns {
     this.enable(false);
     this.enabled = true;
     this.appeal = null;
+    // it flies with the gauge it was played with (GetGaugeTmpValue)
+    let gauge: CardGauge | null = null;
+    live.on.cardUse.subscribe((card) => (gauge = cardGauge(card)));
     live.on.cardUsed.subscribe(({ card, cost }) => {
       const at = place(card);
       if (!at || !this.enabled) return;
@@ -279,7 +284,7 @@ export class CutIns {
       const view = this.cards[this.nextCard];
       this.nextCard = (this.nextCard + 1) % this.cards.length;
       const { skill } = card; // now: using it may turn the card's mode, and its skill with it
-      view.play(card, cost, [at.x * unit, at.y * unit, 0], at.turn, (p) => this.skill(card, skill, p));
+      view.play(card, cost, [at.x * unit, at.y * unit, 0], at.turn, (p) => this.skill(card, skill, p), gauge);
     });
     live.on.appealUsed.subscribe((skill) => this.special(skill));
   }

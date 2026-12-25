@@ -1,4 +1,4 @@
-import type { AppealToken, CardDef, EffectData, MissionRow, SkillData, StageSet } from "./engine/data.ts";
+import { FRIEND, type AppealToken, type CardDef, type EffectData, type MissionRow, type SkillData, type StageSet } from "./engine/data.ts";
 
 /** A card of the library: at its last training stage and highest level */
 export interface LibraryCard extends CardDef {
@@ -115,7 +115,8 @@ export function canPlay(stage: StageRef, song: Song): boolean {
   return kind === 0;
 }
 
-export function buildSet(lib: Library, song: Song, stage: StageRef, chart: StageSet["chart"], deck: Deck, group?: StageGroup): StageSet {
+/** `support`: the card a friend lends, any one at all, in the deck beside your own (its id; 0 none) */
+export function buildSet(lib: Library, song: Song, stage: StageRef, chart: StageSet["chart"], deck: Deck, group?: StageGroup, support = 0): StageSet {
   const wrong = deck.term === song.term ? deckProblem(lib, deck) : `a ${deck.term} deck can't play a ${song.term} song`;
   if (wrong) throw new Error(wrong);
   const { cards, sections } = lib;
@@ -123,16 +124,18 @@ export function buildSet(lib: Library, song: Song, stage: StageRef, chart: Stage
   const places = cards.places[deck.term].filter((p) => p[1] !== CLOSED);
   const live = sections.lives[stage.live];
   const order = (c: number) => places.findIndex((p) => p[1] === c);
+  const lent = byId.get(support);
   const slots = [...deck.slots].sort((a, b) => order(a[0]) - order(b[0]));
   return {
     music: song,
     stage: { id: stage.id, name: stage.name, place: live.place, bg: live.bg, mental: live.mental, voltage: live.voltage, collectCooldown: live.collectCooldown, scores: stage.scores },
     sections: stage.sections.map((i) => sections.sections[i]),
     chart, ace: deck.ace || undefined,
-    deck: places.map(([slot, chara]) => {
+    deck: [...places.map(([slot, chara]) => {
       const [, main = 0, ...sides] = slots.find((s) => s[0] === chara) ?? [chara, 0, 0, 0];
       return { slot, chara, main: byId.get(main) ?? null, sides: sides.map((id) => byId.get(id)).filter((c) => c !== undefined) };
-    }),
+      // (a copy: it can be a card the deck has too)
+    }), ...(lent ? [{ slot: FRIEND, chara: FRIEND, main: null, sides: [{ ...lent }] }] : [])],
     units: cards.units, missions: cards.missions,
     // in the members' places, and only the members the generation has (AddSpecialAppealTokenSkill 0x43835E4)
     appealTokens: Object.fromEntries(Object.entries(cards.appealTokens).map(([id, rows]) => [

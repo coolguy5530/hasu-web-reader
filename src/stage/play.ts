@@ -2,12 +2,14 @@
  * One live on the page, from the countdown to the result: the engine, the picture and the sound, with the song as the clock.
  * The React page (src/stage/page) opens it on a canvas and gets told what phase it's in.
  */
+import type { CardModel } from "./engine/cards";
 import type { StageSet } from "./engine/data";
 import { Live } from "./engine/live";
 import { Wait } from "./wait";
 import { Voices } from "./view/voices";
 import { StageSound } from "./view/sound";
 import { StageView, type StageCast } from "./view/stage";
+import type { MenuPage } from "./view/ui/liveScreen";
 
 export type Phase = "loading" | "ready" | "countdown" | "playing" | "paused" | "clear" | "result";
 const FRAME = 1 / 60;
@@ -25,14 +27,20 @@ export function switches(): Switches {
   }
 }
 
+/** how many hearts are waiting when they're collected by themselves: 50 to 100, in tens (TPopupQuestLiveSettings) */
+export const collectFrom = (n: number): void => localStorage.setItem(SWITCHES, JSON.stringify({ ...switches(), collectAt: Math.min(100, Math.max(50, n)) }));
+
 export interface PlayOptions {
   set: StageSet;
   cast: StageCast;
   onPhase(p: Phase): void;
   /** back to the page, from the result's own button */
   onLeave(): void;
-  /** the special appeal's button, when skills have added more of them */
-  onAppeals(): void;
+  /** the menu asks before it starts over or quits */
+  onAsk(what: "retry" | "retire"): void;
+  /** the menu's 詳細・ヒント, and a card of its list */
+  onHint(): void;
+  onCard(card: CardModel): void;
 }
 
 export class Play {
@@ -52,8 +60,25 @@ export class Play {
   private constructor(readonly view: StageView, readonly sound: StageSound | null, private readonly o: PlayOptions, private readonly root: HTMLElement) {
     view.onSound = (cue) => sound?.effect(cue);
     this.voices = sound && new Voices(sound);
-    view.screen.onPause = () => this.pause();
-    view.screen.onAppeals = () => o.onAppeals();
+    view.screen.onMenu = (what) => this.pause(what);
+    view.screen.onAppeals = () => {
+      if (this.hold()) view.popups.openAppeals();
+    };
+    const { popups } = view;
+    popups.onSound = (cue) => sound?.effect(cue);
+    popups.onClosed = () => this.resume();
+    popups.onRetry = () => o.onAsk("retry");
+    popups.onRetire = () => o.onAsk("retire");
+    popups.onHint = () => o.onHint();
+    popups.onCard = (c) => o.onCard(c);
+    popups.onCollectAt = (n) => {
+      if (n === this.live.auto.collectAt) return;
+      collectFrom(n);
+      this.switch(switches());
+    };
+    popups.onAppeal = (a) => this.live.specialAppeal(a);
+    popups.onSwitchDeck = () => view.screen.pressSwitch();
+    popups.deckFace = () => view.screen.deckFace();
     view.screen.onSkip = () => this.skip();
     view.screen.onGoOn = () => this.wait.release();
     view.screen.onSwitch = (what, on) => {
@@ -171,10 +196,23 @@ export class Play {
       this.go("playing");
     });
   }
-  pause(): void {
-    if (this.phase !== "playing") return;
+  /** the live holds; false if it isn't on */
+  private hold(): boolean {
+    if (this.phase !== "playing") return false;
+    this.view.screen.hand.up(0, 0, false); // a finger on a card lets go of it
     this.sound?.pause(true);
     this.go("paused");
+    return true;
+  }
+  pause(what: MenuPage = "menu"): void {
+    if (this.hold()) this.view.popups.openMenu(what);
+  }
+  /** ends the pause: closing the popup that's open goes on */
+  closeMenu(): void {
+    this.view.popups.close();
+  }
+  escape(): void {
+    if (this.phase === "paused") this.view.popups.escape();
   }
   resume(): void {
     if (this.phase !== "paused") return;
@@ -219,16 +257,14 @@ export class Play {
   }
   private frame(dt: number): void {
     if (this.held === null) {
-      if (this.phase === "playing" && this.wait.holding) {
-        this.live.hand.update(0); // what a button asked of the hand (its other deck)
-        this.view.screen.hand.update(dt);
-      }
+      if (this.phase === "playing" && this.wait.holding) this.view.screen.hand.update(dt);
       else if (this.phase === "playing") {
         // the song is the clock
         const at = this.sound!.time;
         if (at > this.t) this.step(at - this.t);
         if (this.live.state === "finished") this.finish();
-      } else if (this.phase !== "paused") this.view.idle(dt);
+      } else if (this.phase === "paused") this.view.popups.update(dt);
+      else this.view.idle(dt);
     }
     this.view.render();
   }
@@ -256,26 +292,22 @@ export class Play {
           this.o.onLeave();
         }
       } else if (this.phase === "playing") this.view.screen.down(x, y);
+      else if (this.phase === "paused") this.view.popups.down(x, y);
     });
     on("pointermove", (e) => {
-      if (e.pointerId === finger && this.phase === "playing") this.view.screen.hand.move(...at(e));
+      if (e.pointerId !== finger) return;
+      if (this.phase === "playing") this.view.screen.hand.move(...at(e));
+      else if (this.phase === "paused") this.view.popups.move(...at(e));
     });
     for (const type of ["pointerup", "pointercancel"])
       on(type, (e) => {
         if (e.pointerId !== finger) return;
         finger = null;
-        this.view.screen.hand.up(...at(e), type === "pointerup" && this.phase === "playing");
+        const ok = type === "pointerup";
+        if (this.phase === "paused") this.view.popups.up(...at(e), ok);
+        this.view.screen.hand.up(...at(e), ok && this.phase === "playing");
       });
-  }
-  /** every special appeal there is now, the center's first */
-  appeals(): { name: string; card: number; cost: number; can: boolean; left: number }[] {
-    return this.live.appeals.filter((a) => !a.used || a.token).map((a) => ({
-      name: a.skill.data.name, card: a.card.def.id, cost: a.skill.cost, can: this.phase === "playing" && this.live.canAppeal(a), left: Math.max(0, a.token?.left ?? 0),
-    }));
-  }
-  appeal(i: number): void {
-    const a = this.live.appeals.filter((x) => !x.used || x.token)[i];
-    if (a && this.phase === "playing") this.live.specialAppeal(a);
+    on("wheel", (e) => this.phase === "paused" && this.view.popups.wheel(((e as unknown as WheelEvent).deltaY * 1920) / canvas.clientHeight));
   }
   /** for src/stage/tools */
   now() {

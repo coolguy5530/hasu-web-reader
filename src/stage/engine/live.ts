@@ -1,4 +1,4 @@
-import type { AppealToken, CardDef, LiveBonus, StageSet } from "./data.ts";
+import { FRIEND, type AppealToken, type CardDef, type LiveBonus, type StageSet } from "./data.ts";
 import { type Buff, BuffType, MoodBuffValue, type MoodOrderBuff } from "./buffs.ts";
 import { Action, Board, ChartKey } from "./actions.ts";
 import { CardModel, CardParameter, SkillModel, SkillType, modeSkills } from "./cards.ts";
@@ -70,6 +70,8 @@ export class Presenter {
   handChange = new Subject();
   boardChange = new Subject();
   cardLeavesStage = new Subject<CardModel>(); // ForSkillCardMoveInduceSubject
+  /** a card is about to be used, and has been */
+  cardUse = new Subject<CardModel>();
   cardUsed = new Subject<{ card: CardModel; cost: number }>();
   /** a special appeal, the center's or an added one */
   appealUsed = new Subject<SkillModel>();
@@ -186,7 +188,8 @@ export class Live {
     const center = deck.find((d) => d.chara === music.center)?.main;
     this.score = new ScoreGauge(this);
     const sideMax = music.term <= 103 ? 2 : 1;
-    this.ap = new SkillGauge(this, deck.reduce((n, d) => n + sideMax + (d.main ? 0 : 1) - d.sides.length, 0));
+    // a friend's card's place doesn't count as short of any (ExcludeFriendCardCount 0x4340240)
+    this.ap = new SkillGauge(this, deck.reduce((n, d) => (d.chara === FRIEND ? n : n + sideMax + (d.main ? 0 : 1) - d.sides.length), 0));
     this.mental = new MentalGauge(this);
     this.missions = new Missions(this);
     this.stageSkills = new StageSkills(this);
@@ -194,7 +197,7 @@ export class Live {
     for (const d of deck)
       for (const c of [d.main, ...d.sides])
         if (c) {
-          const m = new CardModel(this, c, c.id === set.ace);
+          const m = new CardModel(this, c, c.id === set.ace && d.chara !== FRIEND);
           cards.set(c, m);
           this.deck.add(m);
         }
@@ -210,6 +213,10 @@ export class Live {
     this.hand.drawInitial();
   }
 
+  /** every card of the live, wherever it is, in the deck's order (GetAllCardList 0x431207C) */
+  get allCards(): CardModel[] {
+    return [...this.deck.all, ...this.deck.excluded];
+  }
   get mood(): number {
     return toInt(this.moodValue.value);
   }
@@ -333,6 +340,10 @@ export class Live {
     if (this.state !== "playing" || !a || this.mental.isDown || !this.ap.pays(a.skill.cost)) return false;
     return a.token ? a.token.left <= 0 : !a.used;
   }
+  /** seconds an added one waits after a use */
+  appealWait(a: Appeal): number {
+    return a.token ? f(a.token.cool * f(f(this.set.music.songTime) / 10000)) : 0;
+  }
   /** QuestLiveSpecialAppealModel.SkillActivate (0x436BF9C); an added one makes its whole set wait (OnUseSpecialAppealSkill 0x43849E0) */
   specialAppeal(a: Appeal | null = this.appeal): boolean {
     if (!a || !this.canAppeal(a)) return false;
@@ -343,7 +354,7 @@ export class Live {
     this.on.appealUsed.next(skill);
     skill.activate(cost, false);
     if (a.token) {
-      const wait = f(a.token.cool * f(f(this.set.music.songTime) / 10000));
+      const wait = this.appealWait(a);
       for (const x of this.moreAppeals) if (x.token?.set === a.token.set) x.token.left = Math.max(x.token.left, wait);
     }
     return true;

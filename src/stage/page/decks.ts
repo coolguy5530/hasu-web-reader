@@ -26,6 +26,11 @@ export function saveDecks(decks: NamedDeck[]): void {
 export const chosenDeck = (term: number) => localStorage.getItem(chosenKey(term));
 export const chooseDeck = (term: number, id: string) => localStorage.setItem(chosenKey(term), id);
 
+/** the card a friend lends to every live, chosen apart from the deck as in the game; here it's any card there is */
+const SUPPORT = "idol-stage:support";
+export const supportCard = () => Number(localStorage.getItem(SUPPORT)) || 0;
+export const chooseSupport = (id: number) => localStorage.setItem(SUPPORT, String(id));
+
 const total = (c: LibraryCard) => c.smile + c.pure + c.cool;
 
 /** every empty place filled with the highest numbers that fit it and aren't in the deck: main cards first, then the side ones */

@@ -11,6 +11,7 @@ import { Cutin } from "./cutin";
 import { mix, outQuad } from "./tween";
 import type { CardPictures } from "./ui/cards";
 import { digits, grouped, number } from "./ui/digits";
+import { gaugeNodes } from "./ui/gauge";
 import { showCard, type Face } from "./ui/hand";
 import type { Screen, UiNode, World } from "./ui/screen";
 
@@ -264,9 +265,9 @@ export class Panels {
       const { gauge } = this.live.genesis;
       const v = Math.min(1, gauge / 100);
       s.to("currentValueText").txt!.text = number(gauge);
-      if (v !== to) [from, to, t] = [mix(from, to, outQuad(t)), v, 0];
-      t = Math.min(1, t + dt / 0.5);
-      for (const b of bars) b.img!.fill = mix(from, to, outQuad(t));
+      if (v !== to) [from, to, t] = [mix(from, to, t), v, 0]; // (0.2 s at one speed)
+      t = Math.min(1, t + dt / 0.2);
+      for (const b of bars) b.img!.fill = mix(from, to, t);
     });
   }
 
@@ -304,7 +305,7 @@ export class Panels {
     const views = screen.scripts("QuestLiveProxyCardView").map((s) => {
       const body = s.to("_spriteCardView");
       const root = body.find("CardRoot");
-      const face: Face = { art: root.find("CardCharacter"), frame: root.find("CardFrame"), icon: root.find("SkillIcon"), cost: root.find("SkillCost") };
+      const face: Face = { art: root.find("CardCharacter"), frame: root.find("CardFrame"), icon: root.find("SkillIcon"), cost: root.find("SkillCost"), gauge: gaugeNodes(root) };
       return { node: s.node, body, root, face, flash: body.find("questlive_skill_deck_flash"), info: null as AbsorbInfo | null, y: { from: 0, to: 0, t: 1 }, in: 1, out: Infinity, total: 0, cost: -1 };
     });
     type View = (typeof views)[number];

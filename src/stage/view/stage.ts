@@ -10,6 +10,7 @@ import { CutIns } from "./cutins";
 import { SectionEffects } from "./sections";
 import { HeartsView } from "./hearts";
 import { CardPictures } from "./ui/cards";
+import { Popups } from "./ui/popups";
 import { LiveScreen } from "./ui/liveScreen";
 import { ResultScreen } from "./ui/result";
 import { Screen, dropPictures, type Mat } from "./ui/screen";
@@ -92,6 +93,7 @@ export class StageView {
   ui!: Screen;
   screen!: LiveScreen;
   cutins!: CutIns;
+  popups!: Popups;
   private sections!: SectionEffects;
   /** the sections' effects on the stage, behind the dancers and in front of them */
   private readonly behind = Screen.blank(50_000);
@@ -129,13 +131,15 @@ export class StageView {
     this.hearts = hearts;
     this.ui = ui;
     this.uiScene.add(ui.object);
+    cards.gauge = (n) => ui.picture(n);
     const shown = cardsOf(set);
     await cards.ready(shown.cards, shown.icons);
     this.screen = new LiveScreen(ui, cards, (cue) => !this.hush && this.onSound(cue));
     this.cutins = new CutIns(ui, cards, new Map(cast.models.flatMap((k, i): [string, DancerModel][] => (k ? [[k, models[i]!]] : []))), (cue) => !this.hush && this.onSound(cue));
     this.sections = new SectionEffects(ui, (cue) => !this.hush && this.onSound(cue));
-    await Promise.all([this.cutins.prepare(shown.looks, shown.appeals), this.sections.load(set), this.screen.panels.load(actionsOf(set))]);
+    await Promise.all([this.cutins.prepare(shown.looks, shown.appeals), this.sections.load(set), this.screen.panels.load(actionsOf(set)), Popups.load(cards).then((p) => (this.popups = p))]);
     this.scene.add(this.behind.object, this.front.object);
+    this.uiScene.add(...this.popups.objects);
     this.cues = [...shown.appeals.map((a) => `se_quest_spappeal_${a}`), ...set.sections.flatMap((s) => s.effects.map((e) => `se_quest_section_${e.a}`))];
     hearts.onSound = (cue) => !this.hush && this.onSound(cue);
     this.scene.add(background.object, hearts.object);
@@ -157,6 +161,7 @@ export class StageView {
     this.hearts!.bind(live);
     this.screen.bind(live);
     this.sections.bind(live);
+    this.popups.bind(live);
     this.cutins.bind(live, (card) => this.screen.hand.where(card));
   }
 
@@ -280,6 +285,7 @@ export class StageView {
       if (appeal) all.push({ node: appeal.root, m: world });
       screen.draw(all.map((a) => ({ ...a, width, height })));
     }
+    this.popups?.draw(width, height, this.pixels);
     this.renderer.autoClear = false;
     this.renderer.render(this.uiScene, this.uiCamera);
   }

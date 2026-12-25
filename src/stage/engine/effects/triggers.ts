@@ -315,7 +315,7 @@ export class EffectInduce extends Effect {
 /** 908: as the card, on the stage, goes from there to the discards (QuestLiveCardMoveInduceAbility 0x437BE30) */
 export class CardMoveInduce extends Effect {
   readonly child = childOf(this, "EFFECT_INDUCE_ACTION", Action.CardMoveInduce);
-  private uses = 0;
+  uses = 0;
   protected activate(): void {
     const { card } = this.skill;
     if (this.num("EFFECT_INDUCE_TIMING") !== 1 || card.board !== Board.Proxy || card.nextBoard !== Board.Graveyard) return;

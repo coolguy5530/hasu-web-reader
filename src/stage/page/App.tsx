@@ -5,13 +5,13 @@ import { FOCUS } from "../../components/readerFocus";
 import { CAST_NAMES_EN } from "../../live/memberColors";
 import type { StageSet } from "../engine/data";
 import { type Library, type Song, type StageGroup, type StageRef, buildSet, canPlay, deckProblem } from "../library";
-import { bestLove } from "../play";
+import { bestLove, collectFrom, switches } from "../play";
 import type { StageCast } from "../view/stage";
 import { DeckPanel } from "./DeckPanel";
 import { LiveView } from "./LiveView";
-import { type Lent, type NamedDeck, chooseDeck, chosenDeck, decksFor, saveDecks, savedDecks } from "./decks";
+import { type Lent, type NamedDeck, chooseDeck, chooseSupport, chosenDeck, decksFor, saveDecks, savedDecks, supportCard } from "./decks";
 import { MODES, type Mode, loadChart, loadLibrary, loadStages } from "./load";
-import { Sheet, chip, jacketUrl, plain } from "./parts";
+import { SectionList, Sheet, chip, jacketUrl, plain } from "./parts";
 
 /** what's open, kept in the address so a link or a reload comes back to it */
 interface Place { mode: Mode; group: number; stage: number; song: number }
@@ -65,7 +65,7 @@ export function App() {
   const stage = group?.stages.find((s) => s.id === at.stage) ?? null;
   const leaveStage = () => (history.state?.stage ? history.back() : go({ ...at, stage: 0, song: 0 }));
 
-  if (live) return <LiveView set={live.set} cast={live.cast} onLeave={() => history.back()} />;
+  if (live) return <LiveView lib={data!.lib} set={live.set} cast={live.cast} onLeave={() => history.back()} />;
   return (
     <div className="min-h-dvh bg-ink text-fg">
       <header className="sticky top-0 z-20 border-b border-line bg-ink">
@@ -205,6 +205,7 @@ function Setup({ lib, lent, group, stage, song: asked, onSong, onPlay }: {
   const decks = useMemo(() => decksFor(lib, lent, saved, song.term), [lib, lent, saved, song.term]);
   const deck = decks.find((d) => d.id === chosenDeck(song.term)) ?? decks[0];
   const wrong = deckProblem(lib, deck);
+  const support = supportCard();
   const live = lib.sections.lives[stage.live];
   const best = bestLove(stage.id);
 
@@ -226,7 +227,7 @@ function Setup({ lib, lent, group, stage, song: asked, onSong, onPlay }: {
     try {
       const chart = await loadChart(song.id);
       if (!from || here.current !== from) return setStarting("");
-      const set = buildSet(lib, song, stage, chart, deck, group);
+      const set = buildSet(lib, song, stage, chart, deck, group, support);
       const models = [song.center, ...song.singers].map((c) => {
         const main = set.deck.find((d) => d.chara === c)?.main as { spine?: number } | null | undefined;
         return main?.spine ? `${String(c).padStart(4, "0")}_${String(main.spine).padStart(3, "0")}` : null;
@@ -238,11 +239,6 @@ function Setup({ lib, lent, group, stage, song: asked, onSong, onPlay }: {
       setStarting("failed");
     }
   };
-  // the stage's first section skill is the fever's; the others follow in order around it
-  const [fever, ...others] = stage.sections;
-  const order = stage.sections.map((_, i) => (i === song.fever - 1 ? { s: fever, name: "Fever" } : { s: others.shift()!, name: "" }));
-  let n = 0;
-
   return (
     <div className="grid gap-x-10 gap-y-6 md:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
       <div>
@@ -262,21 +258,20 @@ function Setup({ lib, lent, group, stage, song: asked, onSong, onPlay }: {
           {group.skills && group.skills.length > 0 && <Fact label="Grade skills"><span className="font-jp" lang="ja">{group.skills.map((id) => lib.sections.gradeSkills[id]?.name).join("、")}</span></Fact>}
         </dl>
         <h2 className="mt-4 text-sm font-medium text-muted">Sections</h2>
-        <ol>
-          {order.map((o, i) => (
-            <li key={i} className="flex gap-3 border-b border-line py-2 text-sm">
-              <span className={`w-12 shrink-0 ${o.name ? "text-action" : "text-muted"}`}>{o.name || ++n}</span>
-              <span className="font-jp" lang="ja">{plain(lib.sections.sections[o.s].text)}</span>
-            </li>
-          ))}
-        </ol>
+        <SectionList texts={stage.sections.map((i) => lib.sections.sections[i].text)} fever={song.fever} />
       </div>
       <div>
         <h2 className="mb-2 text-sm font-medium text-muted">Deck</h2>
-        <DeckPanel lib={lib} term={song.term} decks={decks} deck={deck}
+        <DeckPanel lib={lib} term={song.term} decks={decks} deck={deck} support={support} onSupport={(id) => (chooseSupport(id), redraw((v) => v + 1))}
           onChoose={(id) => (chooseDeck(song.term, id), redraw((v) => v + 1))}
           onSave={(d) => keep(saved.some((x) => x.id === d.id) ? saved.map((x) => (x.id === d.id ? d : x)) : [...saved, d], d.id)}
           onDelete={(id) => keep(saved.filter((d) => d.id !== id), "")} />
+        <label className="mt-4 flex items-center gap-3 border-t border-line pt-4 text-sm">
+          <span className="min-w-0 flex-1">Auto-collect hearts at</span>
+          <select defaultValue={switches().collectAt} onChange={(e) => collectFrom(Number(e.target.value))} className={`h-11 rounded-md border border-line bg-surface px-3 text-sm tabular-nums ${FOCUS}`}>
+            {[50, 60, 70, 80, 90, 100].map((v) => <option key={v} value={v}>{v} hearts</option>)}
+          </select>
+        </label>
       </div>
       <div className="fixed inset-x-0 bottom-0 z-10 border-t border-line bg-ink px-4 pb-[max(12px,env(safe-area-inset-bottom))] pt-3">
         <div className="mx-auto flex max-w-5xl items-center gap-3">

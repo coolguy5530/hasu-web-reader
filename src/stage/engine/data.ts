@@ -98,6 +98,8 @@ export interface StageSet {
   voltageRanks: [number, number, number, number][];
   scoreCaps: [number, number, number, number][];
 }
+/** whose place the card borrowed from a friend has: nobody's (DeckCardData.CreateDeckCardDataArray 0x42E8A78) */
+export const FRIEND = 9999;
 /** what the account brought to a live: ログ get_live_info's character_bonus */
 export interface LiveBonus {
   /** love_correction_value, in 1/10000 */

@@ -155,6 +155,10 @@ type Step =
   | { do: "clearSearch" }
   | { do: "checkReloads" };
 
+/** Changing decks: SetSwitchDeckAnimation (0x42EFD88) takes the hand to the middle and out below, 0.15 s each; then the other one comes
+ *  up (MoveDuration), and no card is played until it's there (_isSwitchDeck, _isWaitAnimation) */
+export const SWITCH_OUT = 0.3;
+const SWITCH_IN = 0.15;
 /** The hand never holds fewer than 3 or more than 8 (QuestLiveDeckManager.SetHandCardCount) */
 /** _initialCardCount */
 const INITIAL = 5;
@@ -176,6 +180,9 @@ export class Hand {
   private leftTarget: [number, number] = [INITIAL, INITIAL];
   /** while the decks change places */
   private switching = false;
+  /** seconds until the hand on its way out is gone, then until the other one is in place */
+  leaving = 0;
+  private coming = 0;
   /** how many it aims for; skills move it past the limits and back */
   target = INITIAL;
   private reset = 0;
@@ -225,7 +232,7 @@ export class Hand {
     return this.steps.length > 0;
   }
   get ready(): boolean {
-    return this.cooldown <= 0 && !this.busy;
+    return this.cooldown <= 0 && !this.busy && this.leaving <= 0 && this.coming <= 0;
   }
 
   drawInitial(): void {
@@ -236,6 +243,7 @@ export class Hand {
   /** ActiveSkill: the AP goes, the skill runs, its ability's use triggers fire, then the hand is made up again */
   use(index: number): void {
     const card = this.cards[index];
+    this.live.on.cardUse.next(card);
     this.cooldown = this.cooldownFrom = this.coolTimes.length ? Math.min(...this.coolTimes.map((c) => c.time)) : this.baseCooldown;
     card.setBoard(Board.Extra);
     card.lockModes(true);
@@ -323,9 +331,15 @@ export class Hand {
   merge(): void {
     this.steps.push({ do: "switch", merging: true }, { do: "switchCount" }, { do: "merge" });
   }
-  /** SwitchDeck (0x43152C8): what the switch button does */
+  /** SwitchDeck (0x43152C8): what the switch button does, once until the other hand is dealt (its button rests meanwhile) */
   switchDeck(): void {
+    if (!this.canSwitch) return;
+    this.pressed = true;
     this.steps.push({ do: "switch", merging: false }, { do: "switchCount" });
+  }
+  private pressed = false;
+  get canSwitch(): boolean {
+    return this.live.deck.isSplit && !this.pressed;
   }
   private splitDeck(series: number[] | null): void {
     const { deck } = this.live;
@@ -351,9 +365,8 @@ export class Hand {
     }
     this.live.on.deckSplit.next(true);
   }
-  private switchSide(merging: boolean): void {
+  private switchSide(): void {
     const { deck } = this.live;
-    if (!deck.isSplit || (merging && deck.side === 0)) return;
     this.switching = true;
     for (const c of this.cards) {
       c.untriggerAll();
@@ -377,6 +390,7 @@ export class Hand {
     const left = this.leftTarget[this.live.deck.side];
     const extra = Math.max(0, this.cards.length - Math.max(left, HAND_MIN));
     if (this.cards.length !== this.target + extra) this.setCount(this.target + extra);
+    this.pressed = false;
   }
   private mergeDeck(): void {
     const { deck } = this.live;
@@ -386,6 +400,7 @@ export class Hand {
       c.leaveHand();
     }
     this.leftTarget = [INITIAL, INITIAL];
+    this.pressed = false;
     deck.merge();
     this.live.on.deckSplit.next(false);
   }
@@ -407,6 +422,17 @@ export class Hand {
 
   update(dt: number): void {
     if (this.cooldown > 0) this.cooldown = f(this.cooldown - dt);
+    if (this.leaving > 0) {
+      this.leaving = f(this.leaving - dt);
+      if (this.leaving > 0) return;
+      this.switchSide();
+      this.coming = SWITCH_IN;
+      return;
+    }
+    if (this.coming > 0) {
+      this.coming = f(this.coming - dt);
+      if (this.coming > 0) return;
+    }
     while (this.steps.length) {
       const s = this.steps.shift()!;
       // the game stops for the frame after a step that moves cards
@@ -445,7 +471,10 @@ export class Hand {
         this.splitDeck(s.series);
         return true;
       case "switch":
-        this.switchSide(s.merging);
+        if (!this.live.deck.isSplit) return true;
+        // back to one deck from the first of them: nothing to change, and the count after it is dropped too
+        if (s.merging && this.live.deck.side === 0) this.steps.shift();
+        else this.leaving = SWITCH_OUT;
         return true;
       case "switchCount":
         this.switchCount();

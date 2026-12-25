@@ -97,7 +97,7 @@ const fontOf = (t: TextDef, size: number) => {
   if (!f) throw new Error(`the font ${t.font} has no web font yet`);
   return (t.st & 1 ? f.replace(/^\d+/, "700") : f).replace("{}", String(size));
 };
-export const WEB_FONTS = ["500 20px 'Noto Sans JP'", "700 20px 'Noto Sans JP'", "400 20px Poppins", "400 20px 'Mochiy Pop P One'"];
+export const WEB_FONTS = ["500 20px 'Noto Sans JP'", "700 20px 'Noto Sans JP'", "800 20px 'Noto Sans JP'", "400 20px Poppins", "400 20px 'Mochiy Pop P One'"];
 
 let pen: CanvasRenderingContext2D | null = null;
 const measure = () => (pen ??= document.createElement("canvas").getContext("2d")!);
@@ -156,7 +156,15 @@ export function drawWords(t: TextDef, text: string, w: number, h: number, pivot:
   }
   const height = heightAt(set.rows.length, size);
   const step = (lineHeight * unit + t.ls * 0.01) * size;
-  const pad = 4;
+  // the shader's distances (TMP_SDF.shader): an atlas pixel is 1 / (2 x _GradientScale) of its field (measured in the client's, 2026-12-24),
+  // so an outline goes out and in by _OutlineWidth x ratio A x that scale, dilation out the same way, and an underlay by ratio C
+  const { _OutlineWidth: ow = 0, _FaceDilate: fd = 0, _GradientScale: gs = 5, _ScaleRatioA: ra = 0.8, _ScaleRatioC: rc = 0.65 } = t.mat ?? {};
+  const px = gs * unit * size;
+  const out = ow * ra * px;
+  const wide = fd * ra * px;
+  const under = t.mat && t.matc?._UnderlayColor && (t.mat._UnderlayDilate || t.mat._UnderlayOffsetX || t.mat._UnderlayOffsetY)
+    ? { x: t.mat._UnderlayOffsetX * rc * px, y: -t.mat._UnderlayOffsetY * rc * px, wide: wide + t.mat._UnderlayDilate * rc * px } : null;
+  const pad = Math.max(4, Math.ceil(Math.max(out + wide, under ? Math.max(Math.abs(under.x), Math.abs(under.y)) + under.wide : 0)) + 1);
   const canvas = document.createElement("canvas");
   canvas.width = Math.max(1, Math.ceil((set.width + pad * 2) * scale));
   canvas.height = Math.max(1, Math.ceil((height + pad * 2) * scale));
@@ -166,20 +174,33 @@ export function drawWords(t: TextDef, text: string, w: number, h: number, pivot:
   c.letterSpacing = `${((t.face[7] + t.cs) * size) / 100}px`;
   c.textBaseline = "alphabetic";
   const face = t.matc?._FaceColor ?? [1, 1, 1, 1];
-  const outline = t.mat?._OutlineWidth ?? 0;
+  const ink = (v: number[]) => `rgb(${v.slice(0, 3).map((k) => k * 255).join(" ")} / ${v[3]})`;
+  c.lineJoin = "round";
+  /** the row's letters grown by `by` units all round */
+  const grown = (row: string, x: number, y: number, by: number, color: number[]) => {
+    c.fillStyle = c.strokeStyle = ink(color);
+    if (by > 0) {
+      c.lineWidth = by * 2;
+      c.strokeText(row, x, y);
+    }
+    c.fillText(row, x, y);
+  };
   set.rows.forEach((row, i) => {
     const rw = c.measureText(row).width;
     const x = pad + (t.ha === 2 || t.ha === 32 ? (set.width - rw) / 2 : t.ha === 4 ? set.width - rw : 0);
     const y = pad + ascent * unit * size + i * step;
-    if (outline > 0) {
+    if (under) grown(row, x + under.x, y + under.y, under.wide, t.matc!._UnderlayColor);
+    if (out > 0) {
       const o = t.matc?._OutlineColor ?? [0, 0, 0, 1];
-      c.lineJoin = "round";
-      c.lineWidth = outline * size * 0.2;
-      c.strokeStyle = `rgb(${o.slice(0, 3).map((v) => v * 255).join(" ")} / ${o[3]})`;
-      c.strokeText(row, x, y);
-    }
-    c.fillStyle = `rgb(${face.slice(0, 3).map((v) => v * 255).join(" ")} / ${face[3]})`;
-    c.fillText(row, x, y);
+      grown(row, x, y, wide + out, o);
+      grown(row, x, y, wide - out, face);
+      if (wide < out) {
+        // the outline comes further in than the letter was grown: its inner half over the face
+        c.strokeStyle = ink(o);
+        c.lineWidth = (out - wide) * 2;
+        c.strokeText(row, x, y);
+      }
+    } else grown(row, x, y, wide, face);
   });
   const map = new THREE.Texture(canvas);
   map.colorSpace = THREE.NoColorSpace;

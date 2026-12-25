@@ -18,10 +18,29 @@ export const rarityName = (c: LibraryCard) => RARITY[c.rarity] ?? "";
 export const STYLES: Record<number, string> = { 1: "Performer", 2: "Mood Maker", 3: "Cheerleader", 4: "Trickstar" };
 export const MOODS: Record<number, string> = { 1: "Happy", 2: "Neutral", 3: "Mellow" };
 
+/** what each section does, in the order they're played: the stage's first is the fever's, and the others follow around it */
+export function SectionList({ texts, fever }: { texts: string[]; fever: number }) {
+  const [first, ...others] = texts;
+  let n = 0;
+  return (
+    <ol>
+      {texts.map((_, i) => {
+        const at = i === fever - 1;
+        return (
+          <li key={i} className="flex gap-3 border-b border-line py-2 text-sm">
+            <span className={`w-12 shrink-0 ${at ? "text-action" : "text-muted"}`}>{at ? "Fever" : ++n}</span>
+            <span className="font-jp" lang="ja">{plain(at ? first : others.shift()!)}</span>
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
 /** a sheet over the page: the whole screen on a phone, a panel in the middle of a wide one */
 export function Sheet({ title, onClose, children, foot }: { title: ReactNode; onClose: () => void; children: ReactNode; foot?: ReactNode }) {
   return (
-    <div className="fixed inset-0 z-40 flex items-end justify-center bg-black/60 md:items-center" onClick={(e) => e.target === e.currentTarget && onClose()}
+    <div className="fixed inset-0 z-[60] flex items-end justify-center bg-black/60 md:items-center" onClick={(e) => e.target === e.currentTarget && onClose()}
       onKeyDown={(e) => e.key === "Escape" && onClose()}>
       <div role="dialog" aria-modal="true" aria-label={typeof title === "string" ? title : undefined}
         className="flex h-dvh w-full flex-col bg-ink text-fg md:h-[min(860px,92dvh)] md:max-w-3xl md:rounded-lg md:border md:border-line">

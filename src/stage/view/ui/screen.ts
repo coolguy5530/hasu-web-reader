@@ -7,13 +7,16 @@ import { frameRect, mm, mmc, particleMesh, particleQuad, quatMatrix, SystemSim, 
 import { assetUrl } from "../../../remoteAssets";
 import type { SpineMesh } from "../spine";
 import { Batch, MASK, MIX, type Clip, type Point } from "./batch";
-import type { Field, LayoutDef, NodeDef, RGBA, ScreenJson, ScriptDef, TextDef, UiSystem } from "./data";
+import type { Field, LayoutDef, Material, NodeDef, RGBA, ScreenJson, ScriptDef, TextDef, UiSystem } from "./data";
 import { filled, simple, sliced, tiled, type Picture } from "./pictures";
 import { drawWords, layoutDigits, spriteChars, WEB_FONTS, type Glyph, type Words } from "./text";
 
 /** SortingLayers, back to front (TagManager) */
 const LAYERS = new Map([[0, 0], [113535743, 1], [67446675, 2], [224605143, 3], [505732573, 4]]);
 const LAYER_IDS = [...LAYERS.keys()];
+/** TextureWrapMode: again, its edge, mirrored */
+export const WRAPS = [THREE.RepeatWrapping, THREE.ClampToEdgeWrapping, THREE.MirroredRepeatWrapping];
+const wrapped = new WeakMap<THREE.Texture, Map<string, THREE.Texture>>();
 export type Mat = [number, number, number, number, number, number];
 type V3 = [number, number, number];
 type Quat = [number, number, number, number];
@@ -50,6 +53,8 @@ export class ImageState {
   radial = false;
   /** filled up from its foot, whatever the scene has (開花宣言's gauge, whose shader does it) */
   rise = false;
+  /** a sprite filled by a quarter turn from its bottom left (SpriteCardView.SetFillAmount) */
+  quarter = false;
   constructor(readonly def: NonNullable<NodeDef["img"]>) {
     this.color = [...def.c];
     this.fill = def.fa ?? 1;
@@ -341,6 +346,19 @@ function facing(n: UiNode): Mat {
   return [(cy * cz + sny * snx * snz) * sx, cx * snz * sx, (-cy * snz + sny * snx * cz) * sy, cx * cz * sy, 0, 0];
 }
 
+/** A mask inside another: what both leave open, for upright ones (a list's cards in its window). */
+function within(a: Clip, b: Clip): Clip {
+  if ([a, b].some(({ at }) => Math.abs(at[1]) > 1e-6 || Math.abs(at[2]) > 1e-6)) return b;
+  const rect = ({ at, half }: Clip) => {
+    const [x, y, w, h] = [-at[4] / at[0], -at[5] / at[3], half[0] / Math.abs(at[0]), half[1] / Math.abs(at[3])];
+    return [x - w, y - h, x + w, y + h];
+  };
+  const [p, q] = [rect(a), rect(b)];
+  if (q[0] >= p[0] && q[1] >= p[1] && q[2] <= p[2] && q[3] <= p[3]) return b;
+  const [x0, y0, x1, y1] = [Math.max(p[0], q[0]), Math.max(p[1], q[1]), Math.min(p[2], q[2]), Math.min(p[3], q[3])];
+  return { at: [1, 0, 0, 1, -(x0 + x1) / 2, -(y0 + y1) / 2], half: [Math.max(0, x1 - x0) / 2, Math.max(0, y1 - y0) / 2], radius: 0 };
+}
+
 /** what: the node's picture and words, its particles, its Spine model, or a sorting group's all */
 type Item = { key: number; far: number; node: UiNode; what: 0 | 1 | 2; group?: Group };
 /** What a sorting group (or the screen) draws, in its own order, and the masks that cut it */
@@ -366,22 +384,18 @@ export class Screen {
     this.white = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
     this.white.needsUpdate = true;
     this.nodes = json.nodes.map((d, i) => new UiNode(this, d, i));
+    for (const n of this.nodes) this.dress(n);
     for (const n of this.nodes) {
       const { def } = n;
       if (def.p >= 0) {
         n.parent = this.nodes[def.p];
         n.parent.children.push(n);
       }
-      if (def.img) {
-        n.img = new ImageState(def.img);
-        n.img.sprite = def.img.sp ? this.picture(def.img.sp) : null;
-      }
       if (def.sr) {
         n.spr = new ImageState({ c: def.sr.c, sp: def.sr.sp, off: def.sr.off });
         n.spr.sprite = def.sr.sp ? this.picture(def.sr.sp) : null;
       }
       if (def.sm) n.hole = { sprite: def.sm.sp ? this.picture(def.sm.sp) : null, cut: def.sm.cut };
-      if (def.txt) n.txt = new TextState(def.txt, def.txt.digits);
       if (def.ps && def.ps.i !== undefined) n.ps = new Particles(n, json.systems[def.ps.i]);
     }
     for (const n of this.nodes) {
@@ -398,6 +412,26 @@ export class Screen {
       else this.byClass.set(s.cls, [s]);
     }
     this.object.add(this.batch.mesh);
+  }
+
+  private dress(n: UiNode): void {
+    const { img, txt } = n.def;
+    if (img) {
+      n.img = new ImageState(img);
+      n.img.sprite = img.sp ? this.picture(img.sp) : null;
+    }
+    if (txt) n.txt = new TextState(txt, txt.digits);
+  }
+  /** Instantiate: another of a node and all under it (pictures and words), on its own until it's given a parent */
+  copy(n: UiNode, r = n.def.r): UiNode {
+    const c = new UiNode(this, { ...n.def, r }, n.index);
+    this.dress(c);
+    for (const k of n.children) {
+      const kid = this.copy(k);
+      kid.parent = c;
+      c.children.push(kid);
+    }
+    return c;
   }
 
   static async load(name: string): Promise<Screen> {
@@ -439,6 +473,30 @@ export class Screen {
     return s;
   }
 
+  /** a material's picture; one that's taken past its edges, a copy that goes on there as the game's does */
+  map({ tex, wrap }: Material): THREE.Texture {
+    if (!tex) return this.white;
+    const own = this.textures.get(tex)!;
+    if (!wrap) return own;
+    let list = wrapped.get(own);
+    if (!list) wrapped.set(own, (list = new Map()));
+    const key = wrap.join();
+    let t = list.get(key);
+    if (!t) {
+      t = own.clone();
+      [t.wrapS, t.wrapT] = [WRAPS[wrap[0]], WRAPS[wrap[1]]];
+      t.needsUpdate = true;
+      list.set(key, t);
+      own.addEventListener("dispose", () => t!.dispose());
+    }
+    return t;
+  }
+  /** a node that fills whatever it's drawn in with a colour */
+  sheetOf(c: RGBA): UiNode {
+    const n = new UiNode(this, { n: "sheet", p: -1, r: [0, 0, 1, 1, 0, 0, 0, 0, 0.5, 0.5], img: { c, sp: null } }, -1);
+    this.dress(n);
+    return n;
+  }
   sheet(name: string): ScreenJson["digits"][string] {
     const d = this.json.digits[name] ?? this.extra?.digits[name];
     if (!d) throw new Error(`no digits ${name}`);
@@ -541,7 +599,8 @@ export class Screen {
         const h = n.height;
         const at = mul([1, 0, 0, 1, (px - 0.5) * w, (py - 0.5) * h], invert(n.m));
         const k = n.def.round ? Math.min(Math.max(...n.def.round), w / 2, h / 2) : 0;
-        clip = { at, half: [Math.abs(w) / 2, Math.abs(h) / 2], radius: k };
+        const own: Clip = { at, half: [Math.abs(w) / 2, Math.abs(h) / 2], radius: k };
+        clip = clip ? within(clip, own) : own;
       }
       for (const c of n.children) walk(c, n.m, n.width, n.height, [px, py], n.opacity, sort, clip, inside);
     };
@@ -625,7 +684,7 @@ export class Screen {
       const at: [number, number, number, number] = [-p.pv[0] * w, -p.pv[1] * h, w, h];
       const m = flip ? mul(n.m, [flip[0] ? -1 : 1, 0, 0, flip[1] ? -1 : 1, 0, 0]) : n.m;
       const c = [spr.color[0], spr.color[1], spr.color[2], spr.color[3] * n.opacity];
-      for (const s of dm === 1 ? sliced(p, at, true, 1, 1 / p.ppu) : dm === 2 ? tiled(p, at) : [simple(p, at)]) batch.shape(s, m, c, p.map);
+      for (const s of dm === 1 ? sliced(p, at, true, 1, 1 / p.ppu) : dm === 2 ? tiled(p, at) : [spr.quarter ? filled(p, at, 2, 0, spr.fill, false) : simple(p, at)]) batch.shape(s, m, c, p.map);
     }
     if (txt?.on && txt.text) {
       const glyphs = n.digitsAt();
@@ -648,7 +707,7 @@ export class Screen {
     const { sim, sys, color } = n.ps!;
     if (!sim) return;
     if (n.world) return this.drawWorldParticles(n);
-    const map = sys.material.tex ? this.textures.get(sys.material.tex)! : this.white;
+    const map = this.map(sys.material);
     const add = sys.material.dst === 1 ? 1 : 0;
     const world = sys.sim === 1;
     const own = world ? 1 / this.unit : n.lossy();
@@ -723,7 +782,7 @@ export class Screen {
     const { sim, sys } = n.ps!;
     const { material, renderer } = sys;
     camera.aspect = this.width / this.height;
-    const map = material.tex ? n.screen.textures.get(material.tex)! : this.white;
+    const map = n.screen.map(material);
     const add = mixOf(material);
     if (sys.trail) this.drawTrails(n);
     if (renderer.mode === 5) return;
@@ -779,7 +838,7 @@ export class Screen {
     const { batch } = this;
     const { sim, sys } = n.ps!;
     const t = sys.trail!;
-    const map = t.material.tex ? n.screen.textures.get(t.material.tex)! : this.white;
+    const map = n.screen.map(t.material);
     const add = mixOf(t.material);
     const [su, sv, ou, ov] = t.material.st;
     const u = 1 / n.screen.unit;

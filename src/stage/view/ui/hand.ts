@@ -2,11 +2,14 @@
  * The hand of cards: QuestLiveDeckManager's fan, QuestLiveCardButton's moves and QuestLiveDeckInput's touch (client 5.1.0).
  * Places 0x42EF89C, 0x4315568; choosing 0x4311538; touch 0x4311110, 0x431165C, 0x4310FE0; the mask 0x42EF5C8; the mood's glow 0x431574C.
  */
+import { cardGauge } from "../../engine/cardGauge";
 import type { CardModel } from "../../engine/cards";
 import type { Live } from "../../engine/live";
+import { SWITCH_OUT } from "../../engine/deck";
 import { mix, outQuad } from "../tween";
 import type { CardPictures } from "./cards";
 import { number } from "./digits";
+import { gaugeNodes, showGauge, type GaugeNodes } from "./gauge";
 import type { Screen, Script, UiNode } from "./screen";
 
 /** ViewPositionRadius, ViewStepAngle, twice ViewMaxAngle, ViewSelectY, ViewDrawY, MoveDuration */
@@ -19,9 +22,9 @@ const MOVE = 0.15;
 const outSine = (t: number) => Math.sin((Math.min(1, t) * Math.PI) / 2);
 
 /** What fills a card's face, on the hand's cards and on the ones that act on the stage */
-export interface Face { art: UiNode; frame: UiNode; icon: UiNode; cost: UiNode }
+export interface Face { art: UiNode; frame: UiNode; icon: UiNode; cost: UiNode; gauge: GaugeNodes }
 
-export function showCard(face: Face, card: CardModel, pictures: CardPictures, cost = card.cost): void {
+export function showCard(face: Face, card: CardModel, pictures: CardPictures, cost = card.cost, gauge = cardGauge(card)): void {
   const c = card.def;
   const set = (n: UiNode, p: ReturnType<CardPictures["art"]>) => {
     const s = n.img ?? n.spr!;
@@ -33,6 +36,7 @@ export function showCard(face: Face, card: CardModel, pictures: CardPictures, co
   set(face.icon, pictures.icon(card.skill?.data.icon ?? 0));
   face.cost.txt!.digits = pictures.costDigits(c);
   face.cost.txt!.text = number(cost);
+  showGauge(face.gauge, card, pictures.gauge, gauge);
 }
 
 class Button {
@@ -61,7 +65,7 @@ class Button {
 
   constructor(readonly node: UiNode, script: Script, view: Script, moods: Script[]) {
     this.view = view.node;
-    this.face = { art: view.to("_imageCardCharacter"), frame: view.to("_imageCardFrame"), icon: view.to("_imageSkillIcon"), cost: view.to("_textSkillCost") };
+    this.face = { art: view.to("_imageCardCharacter"), frame: view.to("_imageCardFrame"), icon: view.to("_imageSkillIcon"), cost: view.to("_textSkillCost"), gauge: gaugeNodes(view.node) };
     this.mask = view.to("_imageCardMask");
     this.glow = script.list("_flashEffects");
     this.blinks = this.glow.map((g) => moods.find((m) => m.node === g)!.list("_blinkParticles"));
@@ -81,6 +85,7 @@ class Button {
     this.mood = "";
     this.skill = card.skill;
     this.from = null;
+    this.out = null;
     this.pull = 0;
     showCard(this.face, card, pictures);
     this.node.active = true;
@@ -119,6 +124,18 @@ class Button {
       n.turn = [0, 0, this.turnTo];
     }
   }
+  /** SetSwitchDeckAnimation (0x42EFD88): to the middle and upright, then straight down out of sight; `t` seconds into it */
+  leave(t: number): void {
+    const n = this.node;
+    if (!this.out) this.out = { x: n.x, y: n.y, turn: n.turn[2] };
+    this.from = null;
+    const a = outQuad(Math.min(1, t / (SWITCH_OUT / 2)));
+    const b = outQuad(Math.min(1, Math.max(0, t / (SWITCH_OUT / 2) - 1)));
+    n.x = mix(this.out.x, 0, a);
+    n.y = mix(this.out.y, 0, a) - RADIUS * b;
+    n.turn = [0, 0, mix(this.out.turn, 0, a)];
+  }
+  private out: { x: number; y: number; turn: number } | null = null;
   /** true when it has come to show another skill */
   changed(pictures: CardPictures): boolean {
     const { card } = this;
@@ -127,7 +144,7 @@ class Button {
     showCard(this.face, card, pictures);
     return true;
   }
-  update(dt: number, live: Live): void {
+  update(dt: number, live: Live, pictures: CardPictures): void {
     const { from, node, card } = this;
     if (from) {
       from.t += dt;
@@ -141,6 +158,7 @@ class Button {
       }
     }
     if (!card) return;
+    showGauge(this.face.gauge, card, pictures.gauge);
     if (card.cost !== this.cost) {
       this.cost = card.cost;
       this.face.cost.txt!.text = number(card.cost);
@@ -273,9 +291,14 @@ export class HandView {
   }
   update(dt: number): void {
     this.follow();
+    const { leaving } = this.live.hand;
+    if (leaving > 0) {
+      if (this.selected >= 0) this.select(-1);
+      for (const b of this.buttons) if (b.card) b.leave(SWITCH_OUT - leaving);
+    }
     this.buttons.forEach((b, i) => {
       if (b.changed(this.pictures) && i === this.selected) this.describe(b);
-      b.update(dt, this.live);
+      b.update(dt, this.live, this.pictures);
     });
   }
 

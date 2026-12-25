@@ -33,7 +33,7 @@ export class CardPictures {
   }
   private async fetch(name: string): Promise<void> {
     if (this.single.has(name)) return;
-    const map = await texture(`${base}/${name}.webp`);
+    const map = await texture(`${base}/${name}.webp`, true);
     const { width, height } = map.image as HTMLImageElement;
     this.single.set(name, Screen.whole(map, width, height));
   }
@@ -61,15 +61,20 @@ export class CardPictures {
   costDigits(c: CardDef): string {
     return `spriteasset_card_view_num_card_ap_${c.mood}`;
   }
+  /** what a card's gauge is drawn with, which the live's screen has */
+  gauge: (name: string) => Picture = () => {
+    throw new Error("no gauge pictures yet");
+  };
   sprite(name: string): Picture | undefined {
     return this.sprites.get(name);
   }
 }
 
-async function texture(url: string): Promise<THREE.Texture> {
+async function texture(url: string, small = false): Promise<THREE.Texture> {
   const t = await new THREE.TextureLoader().loadAsync(assetUrl(url));
   t.colorSpace = THREE.NoColorSpace;
-  t.generateMipmaps = false;
-  t.minFilter = THREE.LinearFilter;
+  // (a card's picture is drawn at a quarter of its size and less)
+  t.generateMipmaps = small;
+  t.minFilter = small ? THREE.LinearMipmapLinearFilter : THREE.LinearFilter;
   return t;
 }

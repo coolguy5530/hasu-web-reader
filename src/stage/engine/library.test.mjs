@@ -55,7 +55,7 @@ function play(set, seed, act) {
 /** the special appeals too, and the deck's switch when it has been split */
 const push = (live) => {
   for (const a of live.appeals) live.specialAppeal(a);
-  if (live.deck.isSplit && !live.hand.busy) live.hand.switchDeck();
+  if (live.hand.canSwitch) live.hand.switchDeck();
 };
 
 test("every song plays to its end, and between them every card is in a deck", () => {
@@ -135,4 +135,46 @@ test("an ability on leaving the stage runs as a waiting card goes to the discard
     if (i < 7) assert.equal(card.board, 3);
   }
   assert.deepEqual(card.ability.effects.filter((e) => e.action === 908).map((e) => e.child.runs), [1, 1]);
+});
+
+test("a support card joins the deck: any card, even one it has, with no member's stats or AP slot of its own", () => {
+  const random = rng(11);
+  const [song] = lib.songs;
+  const g = MODES.find(([m]) => m === "learning")[1].find((x) => x.song === song.id);
+  const deck = deckOf(song.term, new Set(), random);
+  const own = deck.slots.find((s) => s[1])[1];
+  const live = (support) => new Live(buildSet(lib, song, g.stages[0], chart(song.id), { ...deck, ace: own }, g, support), { love: 0, fanLevels: {} }, rng(5));
+  const [without, with_] = [live(0), live(own)];
+  assert.equal(with_.allCards.length, without.allCards.length + 1);
+  assert.deepEqual(with_.singers, without.singers);
+  assert.equal(with_.allCards.filter((c) => c.isAce).length, 1);
+  assert.equal(with_.deckMax - without.deckMax, song.term <= 103 ? 3 : 2);
+  assert.equal(with_.allCards.filter((c) => c.def.id === own).length, 2);
+});
+
+test("changing decks: the hand is out 0.3 s, and no card is played until the other's in place", () => {
+  const random = rng(4);
+  const song = lib.songs.find((s) => s.term === 105) ?? lib.songs[0];
+  const g = MODES.find(([m]) => m === "learning")[1].find((x) => x.song === song.id);
+  const live = new Live(buildSet(lib, song, g.stages[0], chart(song.id), deckOf(song.term, new Set(), random), g), { love: 0, fanLevels: {} }, rng(5));
+  live.auto.skills = live.auto.collect = false;
+  live.start();
+  const series = 987654;
+  live.deck.cards.slice(0, 8).forEach((c) => (c.def.tokenSeries = [series]));
+  live.hand.split([series]);
+  let t = 0;
+  const run = (s) => { for (const end = t + s; t < end - 1e-9;) live.tick((t += 1 / 60)); };
+  run(0.2);
+  assert.ok(live.deck.isSplit && live.hand.canSwitch);
+  const before = [...live.hand.cards];
+  live.hand.switchDeck();
+  assert.equal(live.hand.canSwitch, false);
+  run(0.25);
+  assert.deepEqual([...live.hand.cards], before);
+  assert.equal(live.hand.ready, false);
+  run(0.1);
+  assert.equal(live.deck.side, 1);
+  assert.equal(live.hand.ready, false);
+  run(0.3);
+  assert.ok(live.hand.ready && live.hand.canSwitch);
 });

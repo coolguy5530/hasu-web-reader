@@ -5,25 +5,31 @@ import { FOCUS } from "../../components/readerFocus";
 import { CAST_NAMES_EN } from "../../live/memberColors";
 import { type DeckSlot, type Library, CLOSED, isFree, sideSlots } from "../library";
 import { CardPicker } from "./CardPicker";
+import { FRIEND } from "../engine/data";
 import { type NamedDeck, fill } from "./decks";
 import { CardFace } from "./parts";
 
 const button = `flex h-10 items-center gap-1.5 rounded-md bg-surface px-3 text-xs text-muted hover:text-fg ${FOCUS}`;
 
 /** The deck: which one, its members' cards, and changing them (a lent deck becomes a copy first) */
-export function DeckPanel({ lib, term, decks, deck, onChoose, onSave, onDelete }: {
+export function DeckPanel({ lib, term, decks, deck, support, onChoose, onSave, onDelete, onSupport }: {
   lib: Library;
   term: number;
   decks: NamedDeck[];
   deck: NamedDeck;
+  /** the card a friend lends, by id; 0 none */
+  support: number;
   onChoose: (id: string) => void;
   onSave: (d: NamedDeck) => void;
   onDelete: (id: string) => void;
+  onSupport: (id: number) => void;
 }) {
   const [open, setOpen] = useState<{ chara: number; place: 1 | 2 | 3 } | null>(null);
+  const [lending, setLending] = useState(false);
   const byId = useMemo(() => new Map(lib.cards.cards.map((c) => [c.id, c])), [lib]);
   const places = lib.cards.places[term].map((p) => p[1]).filter((c) => c !== CLOSED);
   const slot = (chara: number): DeckSlot => deck.slots.find((s) => s[0] === chara) ?? [chara, 0, 0, 0];
+  const lent = byId.get(support);
   const cost = (id: number) => {
     const c = byId.get(id);
     return c?.skill ? lib.cards.skills[c.skill].cost : undefined;
@@ -107,6 +113,20 @@ export function DeckPanel({ lib, term, decks, deck, onChoose, onSave, onDelete }
             .map((c) => <option key={c.id} value={c.id}>{c.name} ({CAST_NAMES_EN[c.chara]})</option>)}
         </select>
       </label>
+      <div className="mt-4 flex items-center gap-3 border-t border-line pt-4">
+        <button type="button" onClick={() => setLending(true)} aria-label={`Support card: ${lent?.name ?? "none"}`} className={`block w-[68px] shrink-0 rounded-md ${FOCUS}`}>
+          {lent ? <CardFace card={lent} cost={cost(support)} />
+            : <span className="flex aspect-[17/24] items-center justify-center rounded-md border border-dashed border-line text-muted"><Plus size={16} aria-hidden /></span>}
+        </button>
+        <div className="min-w-0 text-xs text-muted">
+          <p className="text-sm font-medium text-fg">Support card</p>
+          <p className="truncate font-jp">{lent ? `${lent.name} (${CAST_NAMES_EN[lent.chara]})` : "One more card for the deck, from any member"}</p>
+        </div>
+      </div>
+      {lending && (
+        <CardPicker lib={lib} deck={{ ...deck, slots: [...deck.slots, [FRIEND, 0, support, 0]] }} chara={FRIEND} place={2} onClose={() => setLending(false)}
+          onPick={(c) => (onSupport(c?.id ?? 0), setLending(false))} />
+      )}
       {open && (
         <CardPicker lib={lib} deck={deck} chara={open.chara} place={open.place} onClose={() => setOpen(null)}
           onPick={(c) => put(open.chara, open.place, c?.id ?? 0)} />

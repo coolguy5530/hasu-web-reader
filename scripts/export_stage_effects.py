@@ -35,7 +35,7 @@ from build_live_index import DATA
 from build_stage_data import OUT as DATA_OUT
 from card_details import ROOT
 from export_live_effects import Prefab, material_props, mm, mmc, r6, system
-from export_stage_background import ADDITIVE, QUAD, QUAD_ID, URP_UNLIT
+from export_stage_background import ADDITIVE, QUAD, QUAD_ID, URP_UNLIT, wrap
 from export_stage_spine import keys
 from glb_webp_textures import save_webp
 from unity_assets import BundleIndex, _streamed_keys, decode_clip
@@ -382,12 +382,13 @@ class Effect:
             src, dst = 5, 10
             extra.append(f"shader {shader}")
         slot = "_BaseMap" if shader == URP_UNLIT else "_MainTex"
-        tex, st = None, [1, 1, 0, 0]
+        tex, st, edge = None, [1, 1, 0, 0], {}
         for k, e in saved["m_TexEnvs"]:
             if k == slot and (tk := self.ref(mk[0], e["m_Texture"])) is not None:
                 tex = self.pages[self.picture(self.by[tk].read().image)][0]
                 st = [r6(e["m_Scale"]["x"]), r6(e["m_Scale"]["y"]), r6(e["m_Offset"]["x"]), r6(e["m_Offset"]["y"])]
-        return {**self.NONE, "name": mt["m_Name"], "shader": shader, "tex": tex, "st": st, "base": tint, "src": src, "dst": dst}
+                edge = wrap(self.by[tk].read(), st)
+        return {**self.NONE, **edge, "name": mt["m_Name"], "shader": shader, "tex": tex, "st": st, "base": tint, "src": src, "dst": dst}
 
     # --- timelines
     def switch(self, node: int, clock: Clock, spans: list[tuple[float, float]], after: int = 3):

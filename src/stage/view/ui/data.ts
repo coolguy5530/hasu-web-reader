@@ -41,14 +41,17 @@ export interface NodeDef {
 }
 export type Field = null | number | string | Field[] | { n: number } | { sp: string } | { digits: string } | { x: string } | { [k: string]: Field };
 export interface ScriptDef { cls: string; n: number; f: Record<string, Field> | null; off?: 1 }
-export interface UiSystem extends Omit<SystemJson, "path" | "pos" | "rot" | "scale" | "windows" | "renderer"> {
+/** with how a picture that's taken past its edges goes on (TextureWrapMode, across and up): 0 again, 1 its edge, 2 mirrored */
+export type Material = SystemJson["material"] & { wrap?: [number, number] };
+export interface UiSystem extends Omit<SystemJson, "path" | "pos" | "rot" | "scale" | "windows" | "renderer" | "material"> {
+  material: Material;
   awake: number; speedup: number;
   /** a cut-in's billboards can also be moved by a share of their size and mirrored */
   renderer: SystemJson["renderer"] & { pivot?: number[]; flip?: number[] };
   /** Trails, one behind each particle */
   trail?: {
     life: MinMax; min: number; sizeWidth: number; sizeLife: number; inherit: number; overLife: MinMaxColor; over: MinMaxColor; width: MinMax;
-    material: SystemJson["material"];
+    material: Material;
   };
 }
 export interface ScreenJson {

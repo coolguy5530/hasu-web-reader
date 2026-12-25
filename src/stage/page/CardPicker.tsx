@@ -3,6 +3,7 @@ import { Search } from "lucide-react";
 import { dataUrl } from "../../remoteAssets";
 import { FOCUS } from "../../components/readerFocus";
 import { CAST_NAMES_EN } from "../../live/memberColors";
+import { FRIEND } from "../engine/data";
 import { type Deck, type Library, type LibraryCard, canPlace, isFree } from "../library";
 import { CardFace, MOODS, STYLES, Sheet, chip, plain, rarityName } from "./parts";
 
@@ -53,7 +54,7 @@ export function CardPicker({ lib, deck, chara, place, onPick, onClose }: {
   const card = byId.get(chosen);
 
   return (
-    <Sheet title={`${isFree(chara) ? "Free slot" : CAST_NAMES_EN[chara]}, ${place === 1 ? "main card" : "side card"}`} onClose={onClose}
+    <Sheet title={chara === FRIEND ? "Support card" : `${isFree(chara) ? "Free slot" : CAST_NAMES_EN[chara]}, ${place === 1 ? "main card" : "side card"}`} onClose={onClose}
       foot={
         <div>
           {card ? <CardText lib={lib} card={card} /> : <p className="text-sm text-muted">Tap a card to read what it does.</p>}
@@ -63,7 +64,7 @@ export function CardPicker({ lib, deck, chara, place, onPick, onClose }: {
             )}
             <button type="button" disabled={!card || chosen === now} onClick={() => card && onPick(card)}
               className={`h-11 flex-1 rounded-md bg-action-gradient px-4 text-sm font-medium text-white disabled:opacity-40 ${FOCUS}`}>
-              {card && taken.get(card.series) && chosen !== now ? "Move it here" : "Use this card"}
+              {chara !== FRIEND && card && taken.get(card.series) && chosen !== now ? "Move it here" : "Use this card"}
             </button>
           </div>
         </div>

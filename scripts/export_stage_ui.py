@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """School Idol Stage's screens for the browser (docs/school-idol-stage.md): the client's own scenes as data.
 
-  uv run --group data --with TypeTreeGeneratorAPI scripts/export_stage_ui.py [live | result ...]
+  uv run --group data --with TypeTreeGeneratorAPI scripts/export_stage_ui.py [live | result | menu | appeals ...]
 
 Writes public/assets/live/idol-stage/ui/:
 - <scene>.json {"nodes", "sprites", "digits", "scripts", "systems", "meshes", "pages"}
@@ -31,7 +31,7 @@ import zlib
 
 from card_details import ROOT
 from export_live_effects import Prefab, mm, system
-from export_stage_background import ADDITIVE
+from export_stage_background import ADDITIVE, wrap
 from export_stage_spine import keys
 from glb_webp_textures import save_webp
 from unity_assets import decode_clip
@@ -39,6 +39,9 @@ from export_stage_scene import Scene, Sheet, digit_sheet, r6
 
 OUT = ROOT / "public" / "assets" / "live" / "idol-stage" / "ui"
 SCENES = {"live": "level5", "result": "level6"}
+# popups over the live: prefabs in resources.assets, by the component at their root, with the list rows they make copies of
+POPUPS = {"settings": ["TPopupQuestLiveSettings"], "menu": ["TPopupQuestLiveMenu", "QuestLiveDeckHeader", "QuestLiveDeckCards"],
+          "appeals": ["TPopupQuestLiveExSpecialAppeal", "QuestLiveExSpecialAppealItem", "QuestLiveExSpecialAppealCardButtonItem", "QuestLiveExSpecialAppealSwitchDeckButtonItem"]}
 BLEND = "Mobile/Particles/Alpha Blended"
 UNITY_UI = {"Image", "ProceduralImage", "TextMeshProUGUI", "TextMeshPro", "Mask", "RectMask2D", "HorizontalLayoutGroup", "VerticalLayoutGroup",
             "GridLayoutGroup", "ContentSizeFitter", "LayoutElement", "GraphicRaycaster", "CanvasScaler", "UniformModifier", "FreeModifier", "RawImage"}
@@ -201,7 +204,7 @@ class Exporter:
                         "cs": r6(t["m_characterSpacing"]), "ws": r6(t["m_wordSpacing"]), "ls": r6(t["m_lineSpacing"]), "wrap": t["m_enableWordWrapping"], "ov": t["m_overflowMode"],
                         "mg": num(t["m_margin"]), "tint": t["m_tintAllSprites"],
                         "face": [r6(face[k]) for k in ("m_PointSize", "m_Scale", "m_LineHeight", "m_AscentLine", "m_DescentLine", "m_CapLine", "m_Baseline")] + [r6(ft["normalSpacingOffset"])],
-                        "mat": {k: r6(v) for k, v in mt["m_SavedProperties"]["m_Floats"] if k in ("_OutlineWidth", "_FaceDilate", "_OutlineSoftness", "_UnderlayDilate", "_UnderlayOffsetX", "_UnderlayOffsetY", "_UnderlaySoftness")} if mt else None,
+                        "mat": {k: r6(v) for k, v in mt["m_SavedProperties"]["m_Floats"] if k in ("_OutlineWidth", "_FaceDilate", "_OutlineSoftness", "_UnderlayDilate", "_UnderlayOffsetX", "_UnderlayOffsetY", "_UnderlaySoftness", "_GradientScale", "_ScaleRatioA", "_ScaleRatioC")} if mt else None,
                         "matc": {k: num(v) for k, v in mt["m_SavedProperties"]["m_Colors"] if k in ("_FaceColor", "_OutlineColor", "_UnderlayColor")} if mt else None,
                     }
                     if k == "TextMeshPro":  # words in the world: its own renderer sorts it, and a size is a tenth of a unit unless it's orthographic
@@ -331,7 +334,7 @@ class Exporter:
         if rt["m_MinParticleSize"]:
             sy["renderer"]["minSize"] = r6(rt["m_MinParticleSize"])
         sy["material"] = {"name": m.m_Name, "shader": shader, "tex": name, "st": st, "emissionTex": None, "base": [1, 1, 1, 1], "emission": None,
-                          "src": 5, "dst": 1 if shader == ADDITIVE else 10, "cutoff": None, "cull": 0}
+                          "src": 5, "dst": 1 if shader == ADDITIVE else 10, "cutoff": None, "cull": 0, **(wrap(t, st) if name else {})}
         if rt["m_RenderMode"] == 4 and builtin:
             sy["renderer"]["mesh"] = f"builtin{mesh['m_PathID']}"
         # placed by its node, not by where the scene has it now
@@ -355,10 +358,27 @@ class Exporter:
     def run(self, name: str):
         self.meshes: dict = {}
         roots = [p for p, t in self.tr.items() if not t["m_Father"]["m_PathID"]]
+        if name in POPUPS:  # only the prefabs with those components, wherever in them they are
+            top = {t["m_GameObject"]["m_PathID"]: p for p, t in self.tr.items()}
+            want = []
+            for k in POPUPS[name]:
+                for o in self.objects.values():
+                    if o.type.name == "MonoBehaviour" and self.s.cls(o) == k:
+                        p = top[self.s.game_object(o)]
+                        while self.tr[p]["m_Father"]["m_PathID"]:
+                            p = self.tr[p]["m_Father"]["m_PathID"]
+                        if p not in want:
+                            want.append(p)
+            roots = want
         order = {p: t["m_RootOrder"] for p, t in self.tr.items() if "m_RootOrder" in t}
         for r in sorted(roots, key=lambda p: order.get(p, 0)):
             self.walk(r, -1)
         self.components()
+        if name == "live":  # what a card's gauge is drawn with, picked by name (CardGaugeSprites 0x4A66C6C)
+            for f in self.s.files.values():
+                for o in getattr(f, "objects", {}).values():
+                    if o.type.name == "Sprite" and o.peek_name().startswith("card_count_gauge_"):
+                        self.sheet.add(o)
         OUT.mkdir(parents=True, exist_ok=True)
         pages = self.sheet.pack(OUT, name)
         for k, t in self.textures.items():
@@ -371,5 +391,5 @@ class Exporter:
 
 
 if __name__ == "__main__":
-    for name in sys.argv[1:] or SCENES:
-        Exporter(SCENES[name]).run(name)
+    for name in sys.argv[1:] or [*SCENES, *POPUPS]:
+        Exporter(SCENES.get(name, "resources.assets")).run(name)
