@@ -165,8 +165,9 @@ displayed under each playable voice line on the card page (credited and linked b
   track fills with the download and its time shows the percentage (pulsing while there's no size to go by, or while it
   decodes), its play button spins, and the tapped Voices row spins with a thin download line (`lineLoading`). The gacha's popup has no bar
   or list (the user's call).
-- Beta only besides the English: the playing line's subtitles inside its Voices row with the phrase highlighted,
-  transcripts collapsed by default, and full screen for the movies (#412).
+- Beta only besides the English: the playing line's subtitles inside its Voices row with the phrase highlighted, and
+  transcripts collapsed by default. (Beta's slice has its own full screen for the movies from #459, a fixed overlay on
+  an iPhone; `main`'s, below, came after it, 2026-12-25.)
 
 ## The page
 
@@ -176,10 +177,19 @@ displayed under each playable voice line on the card page (credited and linked b
 - The art (landscape, full width on a phone) with 特訓前 / 特訓後 (not on the 64 series whose art training doesn't change: every
   LR, DR and BR and 12 URs, whose two arts and home movies are the same picture in two copies, 2026-12-20; their stats
   still go through the stages), the subtitles toggle (above), a full-screen view of the art (pinch to zoom; 回転 or R
-  turns it a quarter clockwise, animated, rotation and fit as one transform so it always fits; a BR opens upright; the
-  movies' full screen is beta's, #412), and a row of thumbnails: イラスト, ホーム (before / after), 獲得演出, 特訓演出 (movies play portrait over the art blurred; get and training
+  turns it a quarter clockwise, animated, rotation and fit as one transform so it always fits; a BR opens upright), full
+  screen for the home, get and training movies (#412, 2026-12-25; `src/gacha/fullscreen.ts`), and a row of thumbnails: イラスト, ホーム (before / after), 獲得演出, 特訓演出 (movies play portrait over the art blurred; get and training
   movies play the intro, then loop). A switch keeps the view on screen until the next has a frame, with the loading pill
   in the picture's top-right corner while it waits (2026-12-20; `src/gacha/cardMedia.tsx`, shared with the popup).
+- A movie's full screen: where the browser puts any element full screen (desktop, Android, iPad), the picture itself
+  goes, its sound, subtitles, play bar and buttons with it, the movie filling the screen's height (a portrait movie on a
+  phone held upright fills it); turning the phone just lays it out again. A swipe or the arrow keys don't change the
+  card while it's full screen; a card change ends it. An iPhone's Safari puts only a `<video>` full screen, so there
+  the movie on screen opens in the system's player (`webkitEnterFullscreen`): the sound (Web Audio, not the movie's)
+  plays on, the player's pause and play hold and play the line with it, and the get and training movies go on from
+  their intro into their loop in the same element (a new element would end the full screen, and only a tap can start
+  one); back on the page the loop moves to its own layer from where it was, and the movie back onto the line's clock
+  (a drag on the system's bar moves only the picture). No subtitles in the system's player.
 - Rarity, name, member(s) with the game's symbols (`icon_charasymbol`; Sachi has none, so her badge), style and mood
   with their icons, limited type, pulled in this browser's gacha.
 - ステータス: the training stage (as the game counts it), a level slider over its range, the four stats (bars against
