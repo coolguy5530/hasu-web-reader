@@ -490,7 +490,7 @@ export function CostumePickerDialog({
                   const series = group[0].seriesId;
                   const wearable = group.filter((c) => c.exported);
                   const c = group.find((x) => x.id === picked) ?? group.find((x) => x.id === worn) ?? wearable[0] ?? group[0];
-                  const { name: label, sub: ja } = costumeTitle(c, catalog);
+                  const { name: label, sub } = costumeTitle(c, catalog);
                   const selected = group.some((x) => x.id === picked);
                   const here = group.some((x) => recorded.includes(x.id) || x.wornIn.includes(liveId));
                   return (
@@ -526,7 +526,7 @@ export function CostumePickerDialog({
                         {/* the name over the picture's foot, on a shade */}
                         <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 via-black/50 to-transparent px-2 pb-1.5 pt-6">
                           <div className={`truncate text-xs font-medium ${c.exported ? "text-white" : "text-slate-500"}`}>{label}</div>
-                          {ja && <div className="hidden truncate text-[10px] text-slate-400 sm:block" title={ja}>{ja}</div>}
+                          {sub && <div className="hidden truncate text-[10px] text-slate-400 sm:block" title={sub}>{sub}</div>}
                           {(c.hair !== usualHair || wearable.length > 1) && (
                             <div className="mt-0.5 flex flex-wrap gap-1">
                               {c.hair !== usualHair && (

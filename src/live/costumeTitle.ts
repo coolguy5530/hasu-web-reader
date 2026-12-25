@@ -8,15 +8,15 @@ import type { CatalogCostume, CostumeCatalog } from "./wardrobe";
 export type NamedCostume = CatalogCostume & { song?: { ja: string; en: string } };
 
 /**
- * A costume's name and the line under it: a live costume's song, with the series' variant ("Link to the FUTURE
- * (jacket)": one song's variants are separate series) and its Japanese title (when it differs) and the series ("Live
- * costume 02") under it; any other costume, its masterdata series in English with the Japanese under it.
+ * A costume's name and the line under it. A live costume: its song, with the series' variant ("Link to the FUTURE
+ * (jacket)": one song's variants are separate series), and under it the song's Japanese title (when it differs) and
+ * the series ("水彩世界 · Live costume 02 · ライブ衣装02"). Any other costume: its masterdata series in English, with
+ * the Japanese under it.
  */
 export function costumeTitle(c: NamedCostume, catalog: CostumeCatalog): { name: string; sub: string } {
   const series = catalog.series[String(c.seriesId)];
-  if (c.song) {
-    const variant = series?.en.match(/ \([^)]*\)$/)?.[0] ?? "";
-    return { name: c.song.en + variant, sub: [c.song.ja !== c.song.en && c.song.ja, series?.en].filter(Boolean).join(" · ") };
-  }
-  return { name: series?.en ?? c.nameJa, sub: series?.ja ?? "" };
+  if (!c.song) return { name: series?.en ?? c.nameJa, sub: series?.ja ?? "" };
+  const variant = series?.en.match(/ \([^)]*\)$/)?.[0] ?? "";
+  const sub = [c.song.ja !== c.song.en && c.song.ja, series?.en.slice(0, series.en.length - variant.length), series?.ja];
+  return { name: c.song.en + variant, sub: sub.filter(Boolean).join(" · ") };
 }
