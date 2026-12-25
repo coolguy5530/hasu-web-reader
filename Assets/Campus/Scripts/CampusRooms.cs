@@ -34,8 +34,10 @@ namespace HasuCampus
             public string Stage => this is StoryRoom ? null : $"3d_stage_{id}";
             public bool OwnedBy(int character) => cid > 0 && cid == character;
             string goLabel;
-            /// <summary>The prompt button's words by the gate marker (CampusBootstrap.Prompt).</summary>
-            public string GoLabel => goLabel ??= $"Go to {en}";
+            /// <summary>The prompt on approach. A door goes back to its own hallway even after fast travel.</summary>
+            public string GoLabel => goLabel ??= this is StoryRoom story ? story.prompt : $"Enter {en}";
+            /// <summary>The place its door opens onto: the members' rooms open onto the dorm hall.</summary>
+            public string exitTo = CampusHallway.Dorm;
         }
 
         /// <summary>How near a wardrobe's footprint she opens it (m), unless its room says more.</summary>
@@ -63,29 +65,47 @@ namespace HasuCampus
             R("34", 1052, "セラス自室", "Ceras's room", spot: new Vector2(-1.6f, -0.6f)), // left of her bed
         };
 
-        // Unlike the eleven With×MEETS rooms, these have their own entry pose, door, gate
-        // marker and scene builder. Their colliders also stop the camera. No member owns one.
+        // The halls and council room have their own entry pose, door and scene builder.
+        // Their colliders also stop the camera. No member owns one.
         public sealed class StoryRoom : Room
         {
-            public string card;
-            public Vector3 entry, markerOffset;
+            /// <summary>
+            /// Its Places card, the prompt by its door and, for a hall, the prompt for going back into it (null for the
+            /// council room, which no door opens onto).
+            /// </summary>
+            public string card, prompt, back;
+            public Vector3 entry;
             public float yaw, pitch;
-            public Color markerColour;
             public System.Func<bool> available;
             public System.Func<Vector3, bool> byDoor;
-            public System.Func<System.Action, System.Collections.IEnumerator> build;
+            /// <summary>Builds its scene, then calls back with the hall it built (null for a room with no doors of its own).</summary>
+            public System.Func<System.Action<CampusHallway>, System.Collections.IEnumerator> build;
 
-            public StoryRoom() { cid = -1; }
+            public StoryRoom() { cid = -1; exitTo = CampusBootstrap.Campus; }
         }
 
         public static readonly StoryRoom Council = new StoryRoom
         {
             id = CouncilRoom.Id, ja = "生徒会室", en = "Student council room", card = "Council room",
-            markerOffset = new Vector3(1.75f, 0, -1.55f), markerColour = new Color32(255, 190, 75, 255),
+            prompt = "Enter the council room", exitTo = CampusHallway.School,
             entry = CouncilRoom.Entry, yaw = -44, pitch = 8, byDoor = CouncilRoom.ByDoor,
-            available = () => CouncilRoom.Available, build = CouncilRoom.Load
+            available = () => CouncilRoom.Available, build = ready => CouncilRoom.Load(() => ready(null))
         };
-        public static readonly StoryRoom[] Story = { Council };
+        public static readonly StoryRoom School = new StoryRoom
+        {
+            id = CampusHallway.School, ja = "校舎2階廊下", en = "School hallway", card = "School hall",
+            prompt = "Enter the school", back = "Back to the school hall", entry = new Vector3(0.25f, 0, -0.3f), yaw = 90, pitch = 6,
+            byDoor = CampusHallway.AtSchoolStairs, available = () => CampusHallway.Available(CampusHallway.School),
+            build = ready => CampusHallway.Load(CampusHallway.School, ready)
+        };
+        public static readonly StoryRoom Dorm = new StoryRoom
+        {
+            id = CampusHallway.Dorm, ja = "寮の廊下", en = "Dorm hallway", card = "Dorm hall",
+            prompt = "Enter the dorm", back = "Back to the dorm hall", entry = new Vector3(0, 0, 31.2f), yaw = 180, pitch = 6,
+            byDoor = CampusHallway.AtDormStairs, available = () => CampusHallway.Available(CampusHallway.Dorm),
+            build = ready => CampusHallway.Load(CampusHallway.Dorm, ready)
+        };
+        public static readonly StoryRoom[] Story = { School, Dorm, Council };
 
         static readonly System.Collections.Generic.Dictionary<string, Room> ById = All.Concat(Story).ToDictionary(r => r.id);
         public static Room Of(string id) => id != null && ById.TryGetValue(id, out var room) ? room : null;

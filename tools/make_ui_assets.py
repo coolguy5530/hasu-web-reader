@@ -59,6 +59,13 @@ def main():
         print(f"wrote {out}")
     thumbs(STORE / "live" / "costume-thumb", None, LOCAL / "costume-thumb")
     thumbs(STORE / "3d" / "room_thumbs", PLACES, LOCAL / "room-thumb")
+    for place, name in (("school", "148_schoolhouse_hallway2f"), ("dorm", "190_corridor_dorm")):
+        src = STORE / "3d" / "room_thumbs" / f"{name}.webp"
+        if src.exists():
+            with Image.open(src) as im:
+                im.convert("RGB").save(LOCAL / "room-thumb" / f"{place}.jpg", quality=90)
+        else:
+            print(f"missing {src}")
     # The council room has no stage thumbnail. Use the story view on its Places card.
     council = STORE / "story" / "backgrounds" / "story_bg_image_043.webp"
     if council.exists():

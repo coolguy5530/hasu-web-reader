@@ -216,37 +216,33 @@ public class CampusRoomsTest : CampusPlayModeTest
 
         // the places (P): a card for the campus and each room, the one she's in ticked
         boot.ShowPlaces();
-        Assert.AreEqual(CampusRooms.All.Length + (CouncilRoom.Available ? 2 : 1), boot.Menu.Count, "the places list");
+        Assert.AreEqual(1 + CampusRooms.All.Length + CampusRooms.Story.Count(r => r.available()), boot.Menu.Count, "the places list");
         yield return ShotWithUI(cam, "places");
         boot.Menu.Hide();
 
-        // back out through the door, to the marker by the gate
-        clip = ClipRecorder.Begin("door-marker", cam, ui, pause: () => boot.Busy); // (not the places loading)
+        // back out through the door, to the corresponding doorway in the dorm hall
+        clip = ClipRecorder.Begin("dorm-door", cam, ui, pause: () => boot.Busy); // (not the places loading)
         boot.Player.PlaceAt(CampusBootstrap.RoomDoor + Vector3.left * 0.3f, 90);
         boot.Follow.yaw = 90;
         for (int i = 0; i < 40; i++) yield return null; // (time to read the hint in the clip)
         Log($"by the door at {boot.Player.transform.position:F2}: {boot.AtDoor}");
         Assert.IsTrue(boot.AtDoor, "she isn't by the door");
-        Assert.AreEqual("Back to the campus", boot.Hud.PromptText, "the prompt by the door");
+        Assert.AreEqual("Back to the dorm hall", boot.Hud.PromptText, "the prompt by the door");
         yield return ShotWithUI(cam, "door_hint");
         Assert.IsTrue(boot.Interact(), "the door didn't take her out");
         yield return null;
         yield return Wait(boot);
-        Assert.AreEqual("38", boot.Place);
-        var p = boot.Player.transform.position;
-        Log($"back on the campus at {p:F2}, the marker at {boot.MarkerAt:F2} (her start {onCampus:F2}), {BundleStore.LoadedCount} bundles loaded");
-        Assert.IsTrue(boot.AtMarker, "she isn't back by the marker");
-        for (int i = 0; i < 3; i++) yield return null;
-        // (into her room, unless a member stands near enough to talk to: talking comes first)
-        Assert.AreEqual(boot.Near == null ? CampusBootstrap.Act.IntoRoom : CampusBootstrap.Act.Talk, boot.Here, "what E does by the marker");
-        if (boot.Near == null) Assert.AreEqual("Go to Izumi's room", boot.Hud.PromptText, "the prompt by the marker");
+        Assert.AreEqual(CampusHallway.Dorm, boot.Place);
+        Assert.AreEqual(CampusBootstrap.Act.IntoRoom, boot.Here);
+        Assert.AreEqual("Enter Izumi's room", boot.Prompt);
         for (int i = 0; i < 50; i++) yield return null;
-        yield return ShotWithUI(cam, "campus_marker");
-        // and in again by the marker
-        Assert.IsTrue(boot.Interact(), "the marker didn't take her in");
+        Assert.AreEqual(boot.Prompt, boot.Hud.PromptText);
+        yield return ShotWithUI(cam, "dorm_threshold");
+        // and in again through the same door
+        Assert.IsTrue(boot.Interact(), "the door didn't take her in");
         yield return null;
         yield return Wait(boot);
-        Assert.AreEqual("32", boot.Place, "the marker didn't take her to her own room");
+        Assert.AreEqual("32", boot.Place, "the door didn't take her to her own room");
         for (int i = 0; i < 30; i++) yield return null;
         clip.End();
         yield return boot.GoTo("38");

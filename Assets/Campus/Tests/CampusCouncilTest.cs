@@ -10,10 +10,8 @@ public class CampusCouncilTest : CampusPlayModeTest
 {
     RenderTexture ui;
 
-    [UnityTearDown]
-    public IEnumerator ReleasePanel()
+    protected override IEnumerator TearDownMore()
     {
-        ClipRecorder.EndAll();
         if (ui) { ui.Release(); Object.Destroy(ui); }
         yield break;
     }
@@ -26,23 +24,33 @@ public class CampusCouncilTest : CampusPlayModeTest
         for (int i = 0; i < 15; i++) yield return null;
     }
 
-    // Move via the normal input and gait, including the blend to a stop.
-    static IEnumerator Walk(CampusBootstrap boot, Vector3 goal, int frames)
+    /// <summary>
+    /// Move via the normal input and gait, including the blend to a stop. A walk (frames given) only has to get going,
+    /// for a few steps towards a door or a wall; a run (RunTo) runs while far off and has to arrive.
+    /// </summary>
+    static IEnumerator Walk(CampusBootstrap boot, Vector3 goal, int frames, bool run = false)
     {
         var start = boot.Player.transform.position;
+        Vector2 Left() => new Vector2(goal.x - boot.Player.transform.position.x, goal.z - boot.Player.transform.position.z);
         for (int i = 0; i < frames; i++)
         {
-            var d = Quaternion.Euler(0, -boot.Follow.yaw, 0) * (goal - boot.Player.transform.position);
-            if (new Vector2(d.x, d.z).magnitude < 0.14f) break;
-            CampusBootstrap.VirtualStick = new Vector2(d.x, d.z).normalized;
+            var d = Left();
+            if (d.magnitude < 0.11f) break;
+            var local = Quaternion.Euler(0, -boot.Follow.yaw, 0) * new Vector3(d.x, 0, d.y);
+            CampusBootstrap.VirtualStick = new Vector2(local.x, local.z).normalized;
+            CampusBootstrap.VirtualRun = run && d.magnitude > 0.65f;
             yield return null;
         }
         CampusBootstrap.VirtualStick = Vector2.zero;
+        CampusBootstrap.VirtualRun = false;
         for (int i = 0; i < 16; i++) yield return null;
         var end = boot.Player.transform.position;
-        Debug.Log($"COUNCIL walk {start:F2} to {end:F2}, aiming at {goal:F2}");
-        Assert.Greater(Vector3.Distance(start, end), 0.25f);
+        Debug.Log($"COUNCIL {(run ? "run" : "walk")} {start:F2} to {end:F2}, aiming at {goal:F2}, prompt {boot.Hud.PromptText}");
+        if (run) Assert.Less(Left().magnitude, 0.33f, $"blocked on the way to {goal:F2} at {end:F2}");
+        else Assert.Greater(Vector3.Distance(start, end), 0.25f);
     }
+
+    static IEnumerator RunTo(CampusBootstrap boot, float x, float z) => Walk(boot, new Vector3(x, 0, z), 360, run: true);
 
     static IEnumerator Look(FollowCamera follow, float yaw, float pitch, int frames)
     {
@@ -54,6 +62,13 @@ public class CampusCouncilTest : CampusPlayModeTest
             follow.pitch = Mathf.Lerp(tilt, pitch, t);
             yield return null;
         }
+    }
+
+    static IEnumerator Enter(CampusBootstrap boot, string label, string place)
+    {
+        Assert.AreEqual(label, boot.Hud.PromptText);
+        Assert.IsTrue(boot.Interact());
+        yield return Ready(boot, place);
     }
 
     static void ReferenceView()
@@ -95,15 +110,30 @@ public class CampusCouncilTest : CampusPlayModeTest
         Assert.IsTrue(CouncilRoom.Available, "Rebuild campus_manifest.json and check 103-ep12-part7");
         Assert.IsTrue(boot.HasSky);
         Assert.IsNull(boot.SkyStandIn);
-        Assert.Greater(Vector3.Distance(boot.MarkerAt, boot.MarkerFor(CampusRooms.Council)), 1.8f);
+        Assert.AreEqual(2, boot.Doors.Count, "rebuild the hallway collisions and manifest");
+        Assert.IsNull(boot.Prompt, "there should be no room shortcut at spawn");
         if (CampusPictures.HudShots) boot.Hud.Panel.targetTexture = ui = new RenderTexture(1280, 720, 24);
+
+        // Follow the road from spawn and go round the rope and speaker on the right of the stage.
+        yield return RunTo(boot, -4.25f, 10.24f);
+        yield return RunTo(boot, -10.25f, 10.24f);
+        yield return RunTo(boot, -12.6f, 11.05f);
+        yield return RunTo(boot, -12.6f, -6.97f);
+        boot.Follow.yaw = 101;
+        yield return RunTo(boot, -6.9f, -6.97f);
         var clip = ClipRecorder.Begin("council", cam, ui, pause: () => boot.Busy);
-        yield return Walk(boot, boot.MarkerFor(CampusRooms.Council), 180);
-        Assert.AreEqual(CampusBootstrap.Act.IntoRoom, boot.Here);
-        Assert.AreEqual("Go to Student council room", boot.Hud.PromptText);
+        yield return RunTo(boot, -1.55f, -6.97f);
+        yield return Look(boot.Follow, 180, 6, 36);
+        yield return RunTo(boot, -1.55f, -10.04f);
         Shot(cam, "unity_council_gate", 1280, 720);
-        Assert.IsTrue(boot.Interact());
-        yield return Ready(boot, CouncilRoom.Id);
+        yield return Enter(boot, "Enter the school", CampusHallway.School);
+        Assert.IsFalse(boot.AtDoor);
+        Shot(cam, "unity_school_hall", 1280, 720);
+        yield return RunTo(boot, 9.35f, -0.35f);
+        yield return Look(boot.Follow, 15, 5, 40);
+        yield return Walk(boot, new Vector3(10.9f, 0, 0.63f), 120);
+        Shot(cam, "unity_school_council_door", 1280, 720);
+        yield return Enter(boot, "Enter the council room", CouncilRoom.Id);
         Assert.IsFalse(boot.AtDoor);
         Assert.IsNull(boot.WardrobeBounds);
         Assert.IsFalse(CampusRooms.Council.OwnedBy(0));
@@ -142,16 +172,17 @@ public class CampusCouncilTest : CampusPlayModeTest
         yield return Look(boot.Follow, 98, 6, 110);
         Shot(cam, "unity_council_exit", 1280, 720);
         yield return Walk(boot, new Vector3(2.71f, 0, CouncilRoom.Entry.z), 110);
-        Assert.AreEqual("Back to the campus", boot.Hud.PromptText);
-        Assert.IsTrue(boot.Interact());
-        yield return Ready(boot, CampusBootstrap.Campus);
+        yield return Enter(boot, "Back to the school hall", CampusHallway.School);
         Assert.IsTrue(room == null);
+        Assert.AreEqual(CampusRooms.Council.GoLabel, boot.Prompt);
+        yield return RunTo(boot, 8.6f, -0.25f);
+        yield return RunTo(boot, -1.25f, -0.25f);
+        yield return Enter(boot, "Back to the campus", CampusBootstrap.Campus);
         Assert.IsNull(boot.SkyStandIn);
-        Assert.AreEqual(CampusBootstrap.Act.IntoRoom, boot.Here);
-        Assert.Less(Vector3.Distance(boot.MarkerFor(CampusRooms.Council), boot.Player.transform.position), 0.1f);
+        Assert.AreEqual("Enter the school", boot.Prompt);
         Shot(cam, "unity_council_return", 1280, 720);
         boot.ShowPlaces();
-        Assert.AreEqual(CampusRooms.All.Length + 2, boot.Menu.Count);
+        Assert.AreEqual(CampusRooms.All.Length + 4, boot.Menu.Count);
         boot.Menu.Select(boot.Menu.Count - 1);
         if (CampusPictures.HudShots)
             for (int i = 0; i < 48; i++) yield return null;
@@ -175,6 +206,53 @@ public class CampusCouncilTest : CampusPlayModeTest
     }
 
     [UnityTest, Timeout(1800000)]
+    public IEnumerator DormEntranceAndAllElevenDoors()
+    {
+        LogAssert.ignoreFailingMessages = true;
+        Time.captureFramerate = 30;
+        var cam = new GameObject("Main Camera") { tag = "MainCamera" }.AddComponent<Camera>();
+        var boot = new GameObject("Campus").AddComponent<CampusBootstrap>();
+        boot.spawnMembers = false;
+        yield return Ready(boot, CampusBootstrap.Campus);
+        if (CampusPictures.HudShots) boot.Hud.Panel.targetTexture = ui = new RenderTexture(1280, 720, 24);
+        boot.Player.PlaceAt(new Vector3(1.55f, -1.2f, -6.97f), 180);
+        boot.Follow.yaw = 180;
+        var clip = ClipRecorder.Begin("dorm", cam, ui, pause: () => boot.Busy);
+        yield return RunTo(boot, 1.55f, -10.04f);
+        yield return Enter(boot, "Enter the dorm", CampusHallway.Dorm);
+        Shot(cam, "unity_dorm_hall", 1280, 720);
+        Assert.IsFalse(boot.AtDoor);
+        var doors = boot.Doors.ToArray();
+        CollectionAssert.AreEquivalent(CampusRooms.All.Select(r => r.id), doors.Select(d => d.destination));
+        foreach (var door in doors)
+        {
+            // Walk to each door from the previous one, with normal collision and no placement.
+            var spot = door.outside;
+            yield return RunTo(boot, spot.x, spot.z);
+            var room = CampusRooms.Of(door.destination);
+            Assert.AreEqual(room.GoLabel, boot.Hud.PromptText);
+            if (room != boot.MyRoom) continue;
+            yield return Enter(boot, room.GoLabel, room.id);
+            Assert.IsTrue(boot.WardrobeBounds.HasValue);
+            yield return Look(boot.Follow, 90, 7, 44);
+            yield return Walk(boot, CampusBootstrap.RoomDoor, 96);
+            yield return Enter(boot, "Back to the dorm hall", CampusHallway.Dorm);
+            Assert.Less(Vector3.Distance(spot, boot.Player.transform.position), 0.1f);
+            yield return Look(boot.Follow, 180, 6, 62);
+        }
+        yield return Look(boot.Follow, 0, 6, 66);
+        yield return RunTo(boot, 0, 14);
+        yield return RunTo(boot, 0, 30.9f);
+        yield return Look(boot.Follow, 85, 8, 45);
+        yield return Walk(boot, new Vector3(1.06f, 0, 31.15f), 90);
+        Shot(cam, "unity_dorm_exit", 1280, 720);
+        yield return Enter(boot, "Back to the campus", CampusBootstrap.Campus);
+        Assert.AreEqual("Enter the dorm", boot.Prompt);
+        Assert.IsNull(boot.SkyStandIn);
+        Assert.Greater(Directory.GetFiles(clip.End(), "*.jpg").Length, 200);
+    }
+
+    [UnityTest, Timeout(1800000)]
     public IEnumerator FailedBuildReturnsToCampus()
     {
         LogAssert.ignoreFailingMessages = true;
@@ -185,7 +263,7 @@ public class CampusCouncilTest : CampusPlayModeTest
         AssetBundle bundle = null;
         bool acquired = false;
         // Fail after one real load without changing the user's manifest or scenario.
-        IEnumerator Interrupted(System.Action ready)
+        IEnumerator Interrupted(System.Action<CampusHallway> ready)
         {
             partial = new GameObject("Unfinished room");
             partial.AddComponent<BoxCollider>();

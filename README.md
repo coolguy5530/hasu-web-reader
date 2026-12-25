@@ -36,16 +36,16 @@ game dump, the bundle index, the asset store and the Mac's heavy-job lock; the c
    (git-ignored, never commit it). Without it the costumes load with their cloth as missing scripts.
 3. From this repo's root, with hasu-web-reader's dump (`data-inspect/ios-full`) and bundle index (`.inspect-tmp/ios_index.jsonl`):
    - `uv run tools/make_manifest.py` lists the bundles in `campus_manifest.json` for stage 38, eleven rooms,
-     the members' exported costumes, motions, both outdoor sets and the council room (500 groups, 7 MB).
-     Run it again for the six council room assets and Stage 39 flower material if you already have a manifest.
+     the members' exported costumes, motions, both outdoor sets, the council room and both halls (502 groups, 7 MB).
+     Rerun all three setup commands for the school and dorm routes if you already have a manifest.
    - `uv run --with numpy --with brotli python -I tools/make_collision.py`: each place's collision
-     mesh from our exports of stage 38 and the rooms → `Local/collision_NN.bin` (the game's own meshes are unreadable to
+     mesh from our exports of stage 38, the rooms and both halls → `Local/collision_NN.bin` (the game's own meshes are unreadable to
      scripts)
    - `uv run --with pillow --with fonttools --with brotli python -I tools/make_ui_assets.py`: the
      story's face icons as PNGs → `Local/charaicon/`, the costume and place thumbnails for the wardrobe's and the
      places' cards as JPEGs → `Local/costume-thumb/`, `Local/room-thumb/` (the store's are WebP, which Unity can't decode), and Klee One as
      a TTF → `Local/fonts/` (the store's is woff2, which Unity's FreeType can't open). Run it again for the
-     student council room's Places card, taken from story picture 043.
+     school hall, dorm hall and council room cards.
 4. Open this folder in Unity, open `Assets/Campus/Campus.unity` (or menu **Campus ▸ Make the scene**), press Play.
 
 **Controls**: WASD or the arrow keys (keys run, Shift walks), drag with a mouse button to turn the view, the wheel zooms.
@@ -54,6 +54,16 @@ Near a member, **E** (or the Talk button) talks to her; Space, Enter or a click 
 Crowd pill on the campus) toggles The Buds' crowd on the gate road. **P**: the places
 (the campus and the rooms). In her own room, E by her wardrobe (or F anywhere in it, for now): her outfits. In a list,
 the arrow keys and Enter, or a click; Esc closes it.
+
+**Walking indoors**. From the main gate, follow the road and go around the right side of the concert stage.
+Climb the steps behind it and face the school. Use **E** or click the prompt at the glass doors.
+
+- **Right doors · School hall** — Walk along the hall to the door on the left marked 生徒会室, beside the noticeboard and desk.
+- **Left doors · Dorm hall** — Follow the red carpet past the labelled doors to the eleven members' rooms.
+- **Going back** — Step up to the room door and press **E**. Follow the hall to the stairs and press **E** again to get outside.
+  **P** still offers direct travel, including both halls.
+
+Stage 38 has no dorm building. The [connections between the game's sets](docs/data-not-from-the-dump.md) are ours.
 
 **Bloom Garden Party** is on the running track opposite the gym, on the left of the full map. Walk up to a runway
 or onto the red deck. Press **E** to close the curtain, again to reveal the gold staircase, and
@@ -129,7 +139,7 @@ the motions (`MOTIONS` in `tools/make_manifest.py`), run `make_manifest.py` agai
 
 - The members' rooms (M3, `CampusRooms`): the eleven With×MEETS rooms (livelocations 06 花帆 … 34 セラス), each its
   own place: going in unloads stage 38's scene and the bundles only it uses (and frees the members), coming out
-  unloads the room and puts her back where she left the campus. In a room she starts where the member stands in its
+  unloads the room and returns her to the hall. In a room she starts where the member stands in its
   streams (the origin, facing the stream's camera), the camera on that side: the rooms are closed boxes drawn from
   inside, so a room has a second, one-sided collider that stops the camera only at faces looking at it, leaving it
   outside the front wall as the stream's camera is.
@@ -139,11 +149,7 @@ the motions (`MOTIONS` in `tools/make_manifest.py`), run `make_manifest.py` agai
   the one picked (the gaits are humanoid, so they play on any costume; their speeds are measured again on the new
   body), the old costume's bundles unloaded.
 
-- The way in (the user's pick, 2026-12-23; composed, `docs/data-not-from-the-dump.md`): a pink marker on the floor just
-  inside the main gate, beside where you start; by it, E takes her into her own room. The room's door, in its left wall,
-  takes her back to the marker. P lists every place.
-- **Student council room (生徒会室)**. Press **E** at the amber marker beside pink, or choose **Council room**
-  under **P**. Press **E** at the glazed sliding doors opposite the windows to return. The
+- **Student council room (生徒会室)**. The
   [room at warm dusk](docs/campus-roadmap.md#m4-more-places-and-seasons-4) uses the story's furniture
   and reads its layout from hasu-web-reader's `public/data/scenarios/103-ep12-part7.json`.
 - A wardrobe in every room: Megumi's and Izumi's named in their scenes; the other nine spots picked by eye with the user
@@ -261,11 +267,10 @@ records `out/unity_crowd_off.png`, `out/unity_crowd_on.png` and the 90-frame `cr
 dense crowd cluster (zero colliders), checks the desktop/mobile performance truth table and verifies a room round-trip.
 Omit `-testFilter CampusWalkTest` above to run all the play-mode tests together.
 
-`CampusCouncilTest` walks up to the second marker, enters, walks against the table, looks round and returns
-through the sliding doors. It checks entry through Places, teardown and recovery from a failed room load.
-Its pictures are `out/unity_council_*.png`, including the view from story picture 043. Set `CAMPUS_HUD_SHOTS=1`
-on the Unity run for the prompts and the picture card in the clip.
-Run `uv run python -I tools/make_clip.py council` to join the frames into `out/clips/council.mp4`.
+`CampusCouncilTest` walks from spawn around the stage to the glass doors, through the school hall to the
+council room and back. It checks all eleven dorm door prompts, a visit to Kaho's room, the stair exits, direct
+travel and failed scene cleanup. Set `CAMPUS_HUD_SHOTS=1` on the Unity run for the labels and prompts.
+Run `uv run python -I tools/make_clip.py council dorm` to join the frames in `out/clips/`.
 
 `CampusWalkTest` also checks the sky. The test fails if stage 38 has no sky dome, if the sky fell back to its stand-in, if more than
 0.2% of any of its pictures is the error shader's magenta, or if one colour covers more than 95% of one (nothing
@@ -288,9 +293,9 @@ session's Unity had started, in that session's sandbox, and fail to write this p
 between `Begin` and `End` as JPEGs in `out/clips/<name>/`, at the tests' 30 frames a second of game time, with the HUD
 over them when `CAMPUS_HUD_SHOTS=1`. It leaves out frames the camera drew elsewhere, and any while its `pause` holds (a
 place loading). `python3 tools/make_clip.py [name ...]` joins each into `out/clips/<name>.mp4` with ffmpeg. The tests
-record `walk-run` (CampusWalkTest), `talk-ginko` (CampusParityTest), `wardrobe` and `door-marker` (CampusRoomsTest),
-`council` (CampusCouncilTest), `hikari` (CampusHikariStageTest), `hikari-performance` (CampusPerformanceTest) and `crowd-off`
-and `crowd` (CampusCrowdTest).
+record `walk-run` (CampusWalkTest), `talk-ginko` (CampusParityTest), `wardrobe` and `dorm-door` (CampusRoomsTest),
+`council` and `dorm` (CampusCouncilTest), `hikari` (CampusHikariStageTest), `hikari-performance` (CampusPerformanceTest)
+and `crowd-off` and `crowd` (CampusCrowdTest).
 A new visible change records its own. Upload the MP4 to the docs bucket and link it in the PR, like the pictures.
 
 A Unity project opens in one process at a time: working in another worktree, give it its own copy (its `Library/`

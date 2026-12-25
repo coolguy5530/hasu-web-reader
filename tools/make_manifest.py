@@ -87,6 +87,8 @@ def main():
     wanted += [(asset, asset) for asset in ("story_bg_image_043", "story_bg_image_053",
                                            "ppadv078_seitokaitable", "ppadv079_seitokaichair",
                                            "ppadv084_cookiebox", "ppadv085_tablet")]
+    # Walk from the two pairs of school doors through the story's actual corridors.
+    wanted += [(asset, asset) for asset in ("ppadv148_schoolhouse_hallway2f", "ppadv190_corridor_dorm")]
     groups = []
     for name, container in wanted:
         main_file = by_container.get(container)

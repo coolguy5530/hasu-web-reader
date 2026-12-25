@@ -16,6 +16,7 @@ hasu-web-reader's `docs/data-not-from-the-dump.md`, or a bucket write).
 | M3 | Rooms and wardrobe: each member's room to walk into; her wardrobe opens the costume changer | done in Unity (2026-12-23): rooms, the way in and out, a wardrobe in all 11; the browser's rooms not started | #10 |
 | M4 | More places and seasons: doors into the story's interiors and the two music halls in their dated versions | in progress **(ask about the remaining doors)** | #4 |
 | M4 | Student council room (生徒会室) at warm dusk | Unity walk (2026-12-24) | #33 |
+| M3/M4 | Walk through the school entrances and along the corridors to all twelve rooms | Unity walk (2026-12-24) | #52 |
 | M5 | Lines with their motions and expressions | planned | #3 |
 | M6 | A living campus: members walking on a day's schedule | idea **(ask: schedule)** | #5 |
 | M7 | Performances on the campus; The Buds' crowd | in progress: The Buds' crowd (#7, Unity `CampusCrowd`: off while roaming, `B`/HUD opt-in, walk-through, off by default on phones; user's decisions 2026-12-25); performances (#6 / #34) left, which will call its performance hook | #6, #7 |
@@ -169,15 +170,13 @@ each line's speaker name. The character menu UI remains.
 
 Every member's room is in the dump as a whole 3D room, the With×MEETS rooms (livelocations 06 花帆, 09 さやか, 10 綴理,
 11 梢, 12 慈, 15 瑠璃乃, 27 吟子, 28 姫芽, 29 小鈴, 32 泉, 34 セラス; `ROOMS` in `src/characters/room.ts`, already drawn by
-the character viewer), and as the story's room sets (`ppadv201`–`295`). A door on the campus (the dorm; stage 38 has no
-dorm, so the way in is a marker, composed) takes you into hers or anyone's; in your own, the wardrobe opens the costume
+the character viewer), and as the story's room sets (`ppadv201`–`295`). Walk down the dorm corridor to her door or use P for fast travel.
+In your own room, the wardrobe opens the costume
 changer: the character viewer's Outfit list (`public/data/live_costumes.json`, every exported costume of hers), and you
 walk on in what you picked (the walk and run play on any costume: all share the humanoid bones). Where the wardrobe is:
 only Megumi's (12, `cloth_stand`) and Izumi's (32) rooms name their clothes; the rest picked by eye per room with the user (2026-12-23, below).
 
-In Unity (2026-12-23, the user's picks; `docs/data-not-from-the-dump.md`): a pink marker on the floor just inside the
-main gate takes her into her own room (E), and the room's door, in the shared shell's left wall, takes her back to the
-marker; P lists every place. Wardrobes: Megumi's and Izumi's named; Ginko's (the furisode stand), Hime's (the lilac
+**Wardrobes** (2026-12-23). Megumi's and Izumi's named; Ginko's (the furisode stand), Hime's (the lilac
 clothes by her lamp) and Kosuzu's (the rail behind the sofa) spots by clothes that are part of larger meshes; Ceras's a
 spot left of her bed (no clothes in her room). After the user's Terminal.app run drew the other five rooms: Tsuzuri's
 (her clothes rack), Kozue's (the chest of drawers by her bed) and Rurino's (the purple wardrobe), and Kaho's and Sayaka's
@@ -185,8 +184,19 @@ by their white shelves (no clothes in view), #21.
 
 ## M4: more places and seasons (#4)
 
-**Student council room (#33).** Use E at the amber marker by the gate or choose **Council room** in Places.
-The sliding doors opposite the windows lead back to amber. Pink still takes each member to her own room.
+**The walk indoors (#52).** Go round the concert stage to the school steps. Facing the building, the right
+glass doors lead to the second floor (`ppadv148_schoolhouse_hallway2f` in 105-ep7-part4), the left to the
+dorm (`ppadv190_corridor_dorm` at the story's 1.2 scale). These [approved links](data-not-from-the-dump.md)
+replace the gate markers. The walk changes scene at each doorway. Exits lead back to the same hallway door,
+then from the stairs to the corresponding exterior entrance. P still takes you directly to any place.
+
+The dorm stair landing faces the first pair of rooms. The game opens Izumi's `door22` in 105-ep8-part10
+(`ppadv196_corridor_dorm_izumiroom`). We assigned the rest in the walk's room order on either side of the carpet.
+The plaque beside the central door in the school hall comes from picture 053. There is no room assignment
+for that door in the story.
+
+**Student council room (#33).** Enter at the 生徒会室 plaque or choose **Council room** in Places.
+The sliding doors opposite the windows lead back to the school hall.
 The [approved reconstruction](data-not-from-the-dump.md) keeps the campus at December night.
 
 The iOS index (49,007 bundles checked 2026-12-24) has the council furniture and story pictures, with no
@@ -259,7 +269,7 @@ So the rules come from elsewhere. The user picked arcade games, borrowed from op
 (2026-12-24). An Antigravity agent surveyed them (the report is git-ignored, in `out/minigames-research.md`).
 - Each game gets one "borrowed" row naming its source and our changes, and needs the user's OK.
 - Ported code keeps its licence notice (CLAUDE.md).
-- The way into each game is a marker on the campus (E) plus a P-list entry, as for the rooms (composed, a row).
+- The way into each game is a marker on the campus (E) plus a P-list entry (composed, a row).
 - The lake comes from the private 蓮を散歩 mirror backup (CLAUDE.md's source order).
 
 **What the story gives each game** (`data_cache/motions_meta.json`, the scenarios). The story puts props on bones

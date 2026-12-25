@@ -4,7 +4,8 @@
 The places' meshes come out of the game's bundles unreadable to scripts (91 of stage 38's, 2026-12-22: Unity keeps them
 on the GPU only, and the scenes have no colliders), so each collision mesh comes from our own export of the same scene,
 public/assets/live/stage/3d_stage_NN.glb (export_live_stage.py): stage 38, the campus, and the members' With×MEETS rooms
-(make_manifest.py ROOMS). Each is cut down as the browser's floor is (src/campus/ground.ts):
+(make_manifest.py ROOMS). The two halls use the story's prop exports in 3d/ppadv.
+Each is cut down as the browser's floor is (src/campus/ground.ts):
 every mesh but the moving lights, beams, effects, the sky's effect set, the crowd, the far base plane under everything
 (Ground_outfield_base), additive materials and those Unity draws see-through (_Surface 1 or _ZWrite 0). Inactive
 objects aren't in the export.
@@ -33,6 +34,7 @@ LOCAL = HERE.parent / "Local"
 STORE = Path(os.environ.get("HASU_ASSET_STORE", Path(os.environ.get("HASU_WEB_READER", Path.home() / "github" / "hasu-web-reader")) / "public" / "assets"))
 STAGES = STORE / "live" / "stage"
 PLACES = ["38", "06", "09", "10", "11", "12", "15", "27", "28", "29", "32", "34"]  # the campus, then make_manifest.py ROOMS
+HALLS = {"school": "ppadv148_schoolhouse_hallway2f", "dorm": "ppadv190_corridor_dorm"}
 SKIP = re.compile(r"fixture|movingspot|beam|effect|skyeffect|flare|laser|outfield_base|audience|mob_", re.I)
 CT = {5126: np.float32, 5125: np.uint32, 5123: np.uint16, 5121: np.uint8}
 NC = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4}
@@ -40,7 +42,9 @@ NC = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4}
 
 def write(stage: str):
     out = LOCAL / f"collision_{stage}.bin"
-    b = (STAGES / f"3d_stage_{stage}.glb").read_bytes()
+    prop = HALLS.get(stage)
+    source = STORE / "3d" / "ppadv" / prop / f"{prop}.glb" if prop else STAGES / f"3d_stage_{stage}.glb"
+    b = source.read_bytes()
     if b[:2] == b"\x1f\x8b":
         b = gzip.decompress(b)
     if b[:4] != b"glTF":
@@ -120,7 +124,7 @@ def write(stage: str):
 
 
 def main():
-    for stage in sys.argv[1:] or PLACES:
+    for stage in sys.argv[1:] or [*PLACES, *HALLS]:
         write(stage)
 
 

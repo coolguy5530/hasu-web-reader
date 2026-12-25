@@ -60,5 +60,13 @@ namespace HasuCampus
             report = $"collision {stage}: {nv} vertices, {ni / 3} triangles";
             return go;
         }
+
+        /// <summary>A collider on a mesh an earlier Load read (a place that keeps its mesh between visits).</summary>
+        public static GameObject Wrap(string stage, Mesh mesh)
+        {
+            var go = new GameObject($"Collision {stage}");
+            go.AddComponent<MeshCollider>().sharedMesh = mesh;
+            return go;
+        }
     }
 }
