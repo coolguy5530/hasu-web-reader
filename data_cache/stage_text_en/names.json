@@ -1,5 +1,5 @@
 {
- "_": "School Idol Stage names in English (#528, scripts/translate_stage_text.py): skill, grade-skill, stage, group, deck, song and venue names. A katakana run is split into the words below (longest first, it must be covered exactly) and they are joined with spaces; titles, full names and given names come from glossary.json; patterns are the clauses.json syntax.",
+ "_": "School Idol Stage names in English (#528, scripts/translate_stage_text.py): skill, grade-skill, stage, group, deck, song and venue names. A katakana run is split into the words below (longest first, it must be covered exactly) and they are joined with spaces; titles, full names and given names come from glossary.json; patterns are the clauses.json syntax. エクステ is the game's short エクステンド: all 39 names with it raise the hand limit, as all 20 with エクステンド do (2026-12-25).",
  "words": {
   "ドロー": "Draw",
   "レデュース": "Reduce",
@@ -78,7 +78,7 @@
   "リユニオン": "Reunion",
   "チャーム": "Charm",
   "アンコール": "Encore",
-  "エクステ": "Exte",
+  "エクステ": "Extend",
   "コントロール": "Control",
   "シューター": "Shooter",
   "スタート": "Start",
