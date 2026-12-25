@@ -281,6 +281,8 @@ export interface UnityMaterial {
   floats: Record<string, number>;
   colors: Record<string, number[]>;
   textures: Record<string, number>;
+  /** a texture slot's tiling and offset (m_Scale, m_Offset), where the export carries it */
+  textureST?: Record<string, number[]>;
 }
 
 /** Unity's LinearToSRGB (Shader Graph's Colorspace Conversion), as the programs inline it: pow(c, 1/2.4) form, unclamped above 1. */
@@ -296,17 +298,30 @@ const vec3Of = (c: number[] | undefined, d: number): THREE.Vector3 =>
 export function isLightbake(src: THREE.Material): boolean {
   const u = src.userData.unity as UnityMaterial | undefined;
   const shader: string = src.userData.unityShader ?? "";
-  return !!u?.floats && (LIGHTBAKE_SHADER.test(shader) || shader === BYOUBU_SHADER || shader === URP_LIT_SHADER);
+  return !!u?.floats && (LIGHTBAKE_SHADER.test(shader) || shader === BYOUBU_SHADER || (shader === URP_LIT_SHADER && urpLitPorted(u)));
 }
 
 /**
- * URP's own Lit shader, on a few small venue objects (2026-12-24): Izumi's clothes-rack cords (`net`, cloth_line3) and
- * floor (3d_stage_32), a shadow in the lesson room (07), 01/18's front tables, 23's mirror-ball wire and 31's fire stand.
+ * The URP Lit materials the port covers: the metallic workflow (_WorkflowMode 1), no emission colour, and _BaseMap's
+ * tiling untouched. Izumi's floor is specular (0) and has an emission colour, whose _EMISSION keyword the export
+ * doesn't carry; it never shows in a broadcast to check a guess against, so it stays out.
+ */
+function urpLitPorted(u: UnityMaterial): boolean {
+  const st = u.textureST?._BaseMap;
+  return (u.floats._WorkflowMode ?? 1) === 1 && !(u.colors?._EmissionColor ?? [0, 0, 0]).slice(0, 3).some((x) => x > 0)
+    && (!st || (st[0] === 1 && st[1] === 1 && st[2] === 0 && st[3] === 0));
+}
+
+/**
+ * URP's own Lit shader, on a few small venue objects (2026-12-24): Izumi's clothes-rack cords (`net`, cloth_line3,
+ * 3d_stage_32), a shadow in the lesson room (07), 01/18's front tables, 23's mirror-ball wire and 31's fire stand.
  * (The halls' `powa_Floor` / `*_PowaFloor` use it too, but start with their renderers disabled; 金沢's background
- * people's hair and the halls' penlight holders hang off characters the export leaves out, LiveVenue's onRig.) It is
- * the lighting the URP Lit variants above feed their
- * albedo to (FRAG's PBR), here with _BaseMap × _BaseColor as the albedo and _Metallic / _Smoothness as they are (none
- * has a _MetallicGlossMap); _Surface 1 is alpha-blended without depth writes (_ZWrite), whatever alpha mode the export
+ * people's hair and the halls' penlight holders hang off characters the export leaves out, LiveVenue's onRig; Izumi's
+ * floor is a variant the port doesn't cover, urpLitPorted.) It is the lighting the URP Lit variants above feed their
+ * albedo to (FRAG's PBR), here with _BaseMap × _BaseColor as the albedo and _Metallic / _Smoothness as they are, and
+ * none of the lightbake inputs (layers, _Default_LightMap, _MetallicMap, vertex colour), which a material can keep
+ * from an earlier shader. None of these has a _MetallicGlossMap, _BumpMap, _OcclusionMap, _Blend other than alpha or
+ * _AlphaClip (2026-12-25); _Surface 1 is alpha-blended without depth writes (_ZWrite), whatever alpha mode the export
  * gave it. Until then the viewer left them out (the cords missing in wm-20250417 and -0519, #444; #354).
  */
 export const URP_LIT_SHADER = "Universal Render Pipeline/Lit";
@@ -1295,23 +1310,23 @@ export async function createLightbakeMaterial(
       uEnv: { value: probe?.cube ?? null },
       uEnvIntensity: { value: probe?.intensity ?? 0 },
       uEnvFlip: { value: probe?.flip ?? -1 },
-      uMetalMap: { value: await raw(seal || byoubu ? "_Mask" : "_MetallicMap", WHITE) },
+      uMetalMap: { value: urpLit ? WHITE : await raw(seal || byoubu ? "_Mask" : "_MetallicMap", WHITE) },
       uMetalUv2: { value: seal ? 0 : 1 }, // BYOUBU samples _Mask on uv0 itself
       uMetallic: { value: f._Metallic ?? (byoubu ? 1 : 0) },
       uSmoothness: { value: (seal || byoubu || urpLit ? f._Smoothness : f._Glossiness) ?? (byoubu ? 1 : 0.5) },
       // the screens' normal map (its shader default: white), the only lightbake shader with one
       ...(byoubu ? { uNormalMap: { value: await raw("_NormalMap", WHITE) }, uNormalScale: { value: f._NormalScale ?? 1 } } : {}),
       uBase: { value: baseSlot ? await raw(baseSlot, WHITE) : WHITE },
-      uDlm: { value: await raw("_Default_LightMap", WHITE) },
+      uDlm: { value: urpLit ? WHITE : await raw("_Default_LightMap", WHITE) },
       uALm: { value: layers ? await raw("_A_Lightmap", WHITE) : BLACK },
       uLightDir: { value: new THREE.Vector3(...((light?.direction ?? [0, 1, 0]) as [number, number, number])).normalize() },
       uLightColor: { value: lightColor },
       uBaseColor: { value: new THREE.Vector4(...((c._BaseColor ?? [1, 1, 1, 1]) as [number, number, number, number])) },
-      uBaseIntensity: { value: f._BaseColor_intensity ?? 1 },
+      uBaseIntensity: { value: urpLit ? 1 : (f._BaseColor_intensity ?? 1) },
       uSuppress: { value: shader.includes("Both_Flower") ? (f._BaseColorSuppress ?? 1) : 1 },
-      uVertexColor: { value: vec3Of(c._VertexColor, 1) },
+      uVertexColor: { value: urpLit ? new THREE.Vector3(1, 1, 1) : vec3Of(c._VertexColor, 1) },
       uVcMode: { value: cutOut ? 2 : lmUnlit ? 1 : 0 },
-      uDlmColor: { value: dlmColor },
+      uDlmColor: { value: urpLit ? new THREE.Vector3(1, 1, 1) : dlmColor },
       uRepeat: { value: new THREE.Vector4(...(repeat as [number, number, number, number])) },
       uAColor: { value: CHANNELS.map((ch) => vec3Of(c[`_A_Lightmap_${ch}`], 0)) },
       uAIntensity: { value: CHANNELS.map((ch) => f[`_A_Lightmap_${ch}_Intensity`] ?? 1) },

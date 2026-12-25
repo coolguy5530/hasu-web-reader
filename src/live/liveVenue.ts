@@ -767,10 +767,9 @@ export class LiveVenue {
         const unityProbe = named !== undefined ? probes.find((p) => p.name === named) : undefined;
         if (unityProbe) unityMatched.add(path!);
         const probe = unityProbe ?? probeFor(probes, bounds(mesh), sky);
-        const rigged = onRig(mesh);
         const mats = await Promise.all(
           srcs.map(async (s) => {
-            if (rigged && s.userData.unityShader === URP_LIT_SHADER) {
+            if (s.userData.unityShader === URP_LIT_SHADER && onRig(mesh)) {
               hidden["URP Lit on a character"] = (hidden["URP Lit on a character"] ?? 0) + 1;
               return off;
             }

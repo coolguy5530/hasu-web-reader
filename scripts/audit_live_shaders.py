@@ -32,9 +32,18 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from glb_brotli import decode_glb  # noqa: E402
 
-# keep in step with stageLighting.ts isLightbake (LIGHTBAKE_SHADER plus BYOUBU_SHADER and URP_LIT_SHADER) and
-# LiveStage.prepareVenue
-LIGHTBAKE = re.compile(r"(^|/)(RS_LightBake_|RS_LightMap_Unlit|RS_FlowerSeal|RS_Kirakira_Byoubu_2510$)|^Universal Render Pipeline/Lit$")
+# keep in step with stageLighting.ts isLightbake (LIGHTBAKE_SHADER plus BYOUBU_SHADER and URP_LIT_SHADER where
+# urpLitPorted) and LiveVenue.prepareVenue (onRig)
+LIGHTBAKE = re.compile(r"(^|/)(RS_LightBake_|RS_LightMap_Unlit|RS_FlowerSeal|RS_Kirakira_Byoubu_2510$)")
+URP_LIT = "Universal Render Pipeline/Lit"
+RIG = re.compile(r"(^|[_:])Hips$")
+
+
+def urp_lit_ported(unity: dict) -> bool:
+    """stageLighting.ts urpLitPorted: the metallic workflow, no emission colour, _BaseMap's tiling untouched."""
+    st = (unity.get("textureST") or {}).get("_BaseMap")
+    return (unity.get("floats") or {}).get("_WorkflowMode", 1) == 1 and \
+        not any(x > 0 for x in ((unity.get("colors") or {}).get("_EmissionColor") or [0, 0, 0])[:3]) and st in (None, [1, 1, 0, 0])
 VENUE_PORTED = {"Ip0013/BG/unlit_lightmap_uv2_cull": "room background", "Shader Graphs/RS_Glass": "glass",
                 "Shader Graphs/RS_SkyDomeRepeat_MultiTex": "sky dome", "Shader Graphs/RS_Ocean": "ocean",
                 "Effect/RS_Glow": "glow", "Shader Graphs/RS_VertexWind_Alpha": "vertex wind (alpha)",
@@ -69,7 +78,7 @@ def venue_class(m: dict) -> str:
         return "ported (fixture body)"  # opaque, though exports before 2026-12-20 flag it additive
     if e.get("additive"):
         return "dmx" if any(d in s for d in DMX) else "hidden (show light)"
-    if LIGHTBAKE.search(s) and (e.get("unity") or {}).get("floats"):
+    if (LIGHTBAKE.search(s) or (s == URP_LIT and urp_lit_ported(unity))) and unity.get("floats"):
         return "ported (lightbake)"
     if s in VENUE_PORTED and (s != "Shader Graphs/RS_Glass" or (e.get("unity") or {}).get("floats")):
         return f"ported ({VENUE_PORTED[s]})"
@@ -82,9 +91,20 @@ def item_class(kind: str, s: str) -> str:
     return "ported" if s in PROP_PORTED else "fallback (flat texture x colour)"
 
 
-def drawn_triangles(g: dict) -> tuple[collections.Counter, dict]:
-    tris, users = collections.Counter(), collections.defaultdict(set)
-    for node in g.get("nodes", []):
+def drawn_triangles(g: dict) -> tuple[collections.Counter, dict, set]:
+    """-> triangles and node names per material, and the materials used on a character's rig (an ancestor `…Hips`)."""
+    tris, users, rigged = collections.Counter(), collections.defaultdict(set), set()
+    nodes = g.get("nodes", [])
+    parent = {c: i for i, n in enumerate(nodes) for c in n.get("children", [])}
+
+    def on_rig(i: int) -> bool:
+        while i in parent:
+            i = parent[i]
+            if RIG.search(nodes[i].get("name", "")):
+                return True
+        return False
+
+    for ni, node in enumerate(nodes):
         if node.get("mesh") is None or (node.get("extras") or {}).get("rendererEnabled") is False:
             continue
         for p in g["meshes"][node["mesh"]]["primitives"]:
@@ -92,7 +112,9 @@ def drawn_triangles(g: dict) -> tuple[collections.Counter, dict]:
                 continue
             tris[p["material"]] += g["accessors"][p["indices"]]["count"] // 3
             users[p["material"]].add(node.get("name", ""))
-    return tris, users
+            if on_rig(ni):
+                rigged.add(p["material"])
+    return tris, users, rigged
 
 
 def main():
@@ -107,13 +129,16 @@ def main():
             if p.name.endswith("_astc.glb"):
                 continue
             g = load(p)
-            tris, users = drawn_triangles(g)
+            tris, users, rigged = drawn_triangles(g)
             for i, m in enumerate(g.get("materials", [])):
                 if not tris[i]:
                     continue
                 e = m.get("extras") or {}
                 if kind == "stage":
-                    s, c = e.get("unityShader", "") or "", venue_class(m)
+                    s = e.get("unityShader", "") or ""
+                    # LiveVenue leaves URP Lit on a rig out with the character's skinned body (a material on and
+                    # off rigs counts as on)
+                    c = "hidden (on a character)" if s == URP_LIT and i in rigged else venue_class(m)
                 else:
                     s = (e.get("unity") or {}).get("shader") or e.get("unityShader") or ""
                     c = item_class(kind, s)
