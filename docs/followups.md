@@ -12,6 +12,9 @@ Other sessions have these. Check before starting something that overlaps.
 
 - **School Idol Stage in the browser** (#490) (2026-12-23, `docs/school-idol-stage.md`): on `beta-slice/idol-stage`. Every effect, song, card and solo stage is
   in, with the cut-ins, special appeals, voices and the page (2026-12-24). Left: what `docs/school-idol-stage.md` lists under "What stands in".
+- **Translate the card game systematically** (#528) (asked for 2026-12-24, not started): skills, sections, stage skills and the live screen's
+  words, with the same English for the same effect, term and clause on every card ("draw X cards", "reduce AP cost by X"). Look at
+  https://github.com/Yumegipsu/lltcgweb first.
 - **Akiba Dome floor** (`fes-20250126`): the venue scene holds two venue sets,
   `Sc_bg030_AkibaDome` and `Sc_bg030_AkibaDome_AfterMC`, at the same place, so their floors z-fight. Which
   set shows when has to come from the game's code, not a guess (worktree `stage-floor`). The same session
@@ -305,9 +308,6 @@ Other sessions have these. Check before starting something that overlaps.
 
 ## Character viewer (`characters.html`)
 
-- **Re-release** (#464, 2026-12-23): taken off the site again on 2026-12-21 (#388, "still a lot of bugs"), beta-only
-  until the user says go. Testers' bugs against it are sub-issues of #464; it lists the re-release steps (merge
-  `agents/p2-161` and the seated-drape branches #364 / #404 / #438 into `main`, undo #388's gate). **(ask)**
 - **What's left after v1** (#161) (v1 2026-12-16, redone 2026-12-17 in the game's look: one character, outfit, story
   motions with a play bar, expressions with face pictures, story backgrounds, shot / angle / lens, Save PNG with a
   see-through option, Copy link; `docs/live-viewer.md`, "Character viewer"). Several members on stage: phases 1–2
@@ -347,9 +347,8 @@ Other sessions have these. Check before starting something that overlaps.
   260, 232, 234). 31 (八重咲ステージ_with用) and the 17 concert stages are rooms since 2026-12-21 (still venues through
   `LiveVenue`, `agents/p2-161-stages`). Their tiles' thumbnails (18 new and 152's, rendered locally into
   `.inspect-tmp/stages/room_thumbs/` of that worktree) wait for the user's go-ahead to go to `3d/room_thumbs/`.
-- **Front-page entry** (#161, 2026-12-18): the Members row after Story (`src/home/members.tsx`, docs/ui.md "Front
-  page"), each select card opening the viewer on her (`?who=<letter>`); it replaced the footer's "The cast in 3D"
-  link. On `agents/p2-161` with the viewer, so it reaches `main` with it. Her name under the card opens a menu of her
+- **Front-page entry** (#161, 2026-12-18): the Members row on the 3D Viewer tab (`src/home/members.tsx`, docs/ui.md "Front
+  page"), each select card opening the viewer on her (`?who=<letter>`). Her name under the card opens a menu of her
   outfits since 2026-12-21 (`src/home/memberOutfits.tsx`). Not done: opening her in a particular motion from there.
 
 ## Campus walk (`campus.html`, beta; `docs/campus.md`)

@@ -295,7 +295,7 @@ export function KaraokeFixSheet({
       role="dialog"
       aria-label="Fix a lyric line"
       style={style}
-      className={`fixed z-40 flex flex-col overflow-y-auto ${corners} bg-slate-900/95 p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] text-sm text-slate-200 shadow-2xl ring-1 ring-slate-700 backdrop-blur-sm`}
+      className={`fixed z-50 flex flex-col overflow-y-auto ${corners} bg-slate-900/95 p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] text-sm text-slate-200 shadow-2xl ring-1 ring-slate-700 backdrop-blur-sm`}
     >
       {compact ? (
         // two columns over a landscape phone's picture, the title left out for room (the ⚑ that opened it says what it is)

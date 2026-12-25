@@ -51,7 +51,7 @@ BETA_PREFIXES: tuple[str, ...] = ()
 # the gacha's own table (OUT_GACHA): every gacha/ folder but those the shared table keeps (the front page's)
 GACHA_PREFIX = "gacha"
 GACHA_SHARED = ("gacha/launcher",)
-BETA_FOLDERS = ("live/idol-stage/", "pjsk/mv/", "pjsk/ui/", "live/sifas-", "3d/room_thumbs/", "assets/official/", "live/jacket/")
+BETA_FOLDERS = ("live/idol-stage/", "pjsk/mv/", "pjsk/ui/", "live/sifas-")
 
 
 def is_beta(d: str) -> bool:

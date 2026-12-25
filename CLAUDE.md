@@ -3,9 +3,8 @@
 ## What this is for
 
 *Link! Like! Love Live!* (Hasunosora) is over. This site, **Hasunosora Archive**, lets people re-watch the game's story
-(a bilingual 3D story reader, `index.html`) and its streamed lives, Fes×LIVE and With×MEETS (a 3D
-choreo viewer, `live.html`), the way the game showed them, and look at the cast in 3D (`characters.html`, only on the
-beta since 2026-12-21).
+(a bilingual 3D story reader, `index.html`), its streamed lives, Fes×LIVE and With×MEETS (a 3D
+choreo viewer, `live.html`), the way the game showed them, and the cast in 3D (`characters.html`).
 
 - **Faithful to the game, built only from the game's own data.** Assets, behaviour and numbers come
   from the dump and the game's code, not from eyeballing archive videos. If the data for something

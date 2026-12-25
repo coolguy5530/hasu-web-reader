@@ -2,7 +2,6 @@
 # branch beta-slice/<name>; services/beta/owners.py says which files are whose. Add a line for a new slice (and a rule
 # in owners.py); delete one when its feature goes to main.
 shared
-character-viewer
 gacha
 calendar
 read-on
