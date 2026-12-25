@@ -244,8 +244,7 @@ export function CardPage({ series, cards, index, lang, save, list, onBack, onOpe
       const v = voiceRef.current;
       if (v && (e.key === "k" || (e.key === " " && !(e.target as HTMLElement)?.closest("button, a")))) {
         e.preventDefault();
-        if (v.playing) gachaSound.pause();
-        else gachaSound.play();
+        gachaSound.toggle();
         bumpBar();
       } else if (e.key === "ArrowLeft" && prev) onOpen(prev);
       else if (e.key === "ArrowRight" && next) onOpen(next);
@@ -366,8 +365,7 @@ export function CardPage({ series, cards, index, lang, save, list, onBack, onOpe
                 onPick={(cue) => {
                   const v = detail.voices!.find((x) => x[0] === cue)!;
                   if (pageVoice?.cue !== cue) gachaSound.playCardVoice(series, voiceUrl(series, v), cue);
-                  else if (pageVoice.playing) gachaSound.pause();
-                  else gachaSound.play();
+                  else gachaSound.toggle();
                   setPicker(false);
                 }}
               />
@@ -932,8 +930,7 @@ function Voices({ series, detail, p }: { series: number; detail: CardDetail; p: 
   const loading = !!current && !current.length;
   const toggle = (v: [string, string | null, 1?]) => {
     if (playing !== v[0]) gachaSound.playCardVoice(series, voiceUrl(series, v), v[0]);
-    else if (current?.playing) gachaSound.pause();
-    else gachaSound.play();
+    else gachaSound.toggle();
   };
   const hasText = !!detail.voiceText && Object.keys(detail.voiceText).length > 0;
   return (
@@ -953,7 +950,7 @@ function Voices({ series, detail, p }: { series: number; detail: CardDetail; p: 
                 className={`relative flex h-11 w-full items-center gap-2.5 px-2.5 text-left font-jp text-xs ${text ? "rounded-t-lg hover:bg-[#182131]" : `rounded-md bg-surface ${on ? "ring-1 ring-action" : "hover:bg-[#182131]"}`} ${FOCUS}`}
               >
                 <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-action-gradient text-white" aria-hidden>
-                  {on && loading && !current?.paused ? <LoaderCircle size={12} className="animate-spin" /> : on && current?.playing ? <Pause size={11} className="fill-white" /> : <Play size={11} className="ml-px fill-white" />}
+                  {on && gachaSound.waiting(current) ? <LoaderCircle size={12} className="animate-spin" /> : on && current?.playing ? <Pause size={11} className="fill-white" /> : <Play size={11} className="ml-px fill-white" />}
                 </span>
                 {/* its file still coming in: a thin download line along the row */}
                 {on && loading && <LineDownload />}

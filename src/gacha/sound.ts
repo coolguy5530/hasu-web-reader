@@ -153,10 +153,17 @@ class GachaSound {
   private ses = new Set<AudioBufferSourceNode>();
   private listeners = new Set<() => void>();
   private voiceListeners = new Set<() => void>();
+  /** for the line's download (useLineLoading): told when it moves, and when the line changes */
+  private lineListeners = new Set<() => void>();
 
   subscribe(fn: () => void): () => void {
     this.listeners.add(fn);
     return () => this.listeners.delete(fn);
+  }
+
+  subscribeLine(fn: () => void): () => void {
+    this.lineListeners.add(fn);
+    return () => this.lineListeners.delete(fn);
   }
 
   subscribeVoice(fn: () => void): () => void {
@@ -167,6 +174,7 @@ class GachaSound {
   private setActiveVoice(next: ActiveVoice | null): void {
     this.currentVoice = next;
     this.voiceListeners.forEach((fn) => fn());
+    this.lineListeners.forEach((fn) => fn());
   }
 
   activeVoice(): ActiveVoice | null {
@@ -186,7 +194,8 @@ class GachaSound {
     const line = this.line;
     if (!line || line.buf) return -1;
     const p = this.progress.get(line.path);
-    return p === undefined || p >= 1 ? null : p;
+    // (in hundredths: what's shown, so a listener isn't told of every chunk)
+    return p === undefined || p >= 1 ? null : Math.floor(p * 100) / 100;
   }
 
   /** How far into its line `v` is, s: negative before a movie's line starts. */
@@ -296,6 +305,7 @@ class GachaSound {
     if (!b) {
       b = fetchWithProgress(assetUrl(path), (loaded, total) => {
         this.progress.set(path, total ? loaded / total : 0);
+        if (this.line?.path === path) this.lineListeners.forEach((fn) => fn());
         this.watchers.get(path)?.(total ? loaded / total : 0);
         if (this.wantBgm && path === bgmPath(this.wantBgm)) this.notify();
       })
@@ -303,7 +313,10 @@ class GachaSound {
         .catch(() => (loadFailed(path), null))
         .then((buf) => {
           // a failed download isn't kept: the next play or preload tries again (a phone's link drops for a moment)
-          if (!buf && this.bytes.get(path) === b) this.bytes.delete(path);
+          if (!buf && this.bytes.get(path) === b) {
+            this.bytes.delete(path);
+            this.progress.delete(path); // a retry starts from nothing, not where this one stopped
+          }
           return buf;
         })
         .finally(() => {
@@ -680,6 +693,11 @@ class GachaSound {
     if (v.source === "get" && !this.line?.forceAudio && !this.on) return;
     if (v.source !== "get" || this.line?.forceAudio) playbackSession();
     if (ctx.state === "suspended") void ctx.resume().catch(() => {});
+    // a line on its own still downloading: only no longer held, it starts when its file is in (begin)
+    if (!v.movie && !this.line?.buf) {
+      this.update({ paused: false });
+      return;
+    }
     // (only a movie's line ends without being dropped)
     if (v.movie && (v.ended || !this.movieRunning(v))) {
       if (v.ended) {
@@ -694,6 +712,20 @@ class GachaSound {
     this.update({ playing: true, paused: false });
     this.syncMusic();
     this.syncLine();
+  }
+
+  /** The line will start on its own (its file is downloading, or its movie hasn't started yet). */
+  waiting(v: ActiveVoice | null = this.currentVoice): boolean {
+    return !!v && !v.playing && !v.paused && !v.ended;
+  }
+
+  /** Every control's play / pause (the bar, a Voices row, the list on the picture, Space or K): one running or about to
+   *  start on its own is held; otherwise it plays (from the end, again). */
+  toggle(): void {
+    const v = this.currentVoice;
+    if (!v) return;
+    if (v.playing || this.waiting(v)) this.pause();
+    else this.play();
   }
 
   /** Hold the clock (and the get movie's BGM) where it is. */
@@ -892,6 +924,15 @@ export function useBgmLoading(): number | null {
 }
 
 /** The card voice line currently playing on the shared Web Audio voice bus (get movie or manual). */
+/** The line's download (gachaSound.lineLoading): 0..1 in hundredths, null while there's no size to go by or it's being
+ *  decoded, -1 once it's in or with no line. */
+export function useLineLoading(): number | null {
+  return useSyncExternalStore(
+    (fn) => gachaSound.subscribeLine(fn),
+    () => gachaSound.lineLoading(),
+  );
+}
+
 export function useActiveVoice(): ActiveVoice | null {
   return useSyncExternalStore(
     (fn) => gachaSound.subscribeVoice(fn),
