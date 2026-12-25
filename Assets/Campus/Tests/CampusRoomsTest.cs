@@ -249,7 +249,7 @@ public class CampusRoomsTest
 
         // the places (P): a card for the campus and each room, the one she's in ticked
         boot.ShowPlaces();
-        Assert.AreEqual(CampusRooms.All.Length + 1, boot.Menu.Count, "the places list");
+        Assert.AreEqual(CampusRooms.All.Length + (CouncilRoom.Available ? 2 : 1), boot.Menu.Count, "the places list");
         yield return ShotWithUI(cam, "places");
         boot.Menu.Hide();
 

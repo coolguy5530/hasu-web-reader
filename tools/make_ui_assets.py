@@ -59,6 +59,14 @@ def main():
         print(f"wrote {out}")
     thumbs(STORE / "live" / "costume-thumb", None, LOCAL / "costume-thumb")
     thumbs(STORE / "3d" / "room_thumbs", PLACES, LOCAL / "room-thumb")
+    # The council room has no stage thumbnail. Use the story view on its Places card.
+    council = STORE / "story" / "backgrounds" / "story_bg_image_043.webp"
+    if council.exists():
+        with Image.open(council) as im:
+            im.thumbnail((512, 288), Image.Resampling.LANCZOS)
+            im.convert("RGB").save(LOCAL / "room-thumb" / "council.jpg", quality=90)
+    else:
+        print(f"missing {council}")
     fonts = LOCAL / "fonts"
     fonts.mkdir(parents=True, exist_ok=True)
     for name in FONTS:

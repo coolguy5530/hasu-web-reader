@@ -14,7 +14,8 @@ hasu-web-reader's `docs/data-not-from-the-dump.md`, or a bucket write).
 | M1 | v1: the campus at night, walking and running, the members you meet, their story lines, minimap | in beta (2026-12-22, `agents/campus-walk`) | PR hasu-web-reader#418 |
 | M2 | Play as anyone: a character menu; talks become real exchanges between you and her | in progress (pair talks done 2026-12-22; Unity character menu done 2026-12-23; the browser's menu left) | #9 |
 | M3 | Rooms and wardrobe: each member's room to walk into; her wardrobe opens the costume changer | done in Unity (2026-12-23): rooms, the way in and out, a wardrobe in all 11; the browser's rooms not started | #10 |
-| M4 | More places and seasons: doors into the story's interiors and the two music halls in their dated versions | planned **(ask: door table)** | #4 |
+| M4 | More places and seasons: doors into the story's interiors and the two music halls in their dated versions | in progress **(ask about the remaining doors)** | #4 |
+| M4 | Student council room (生徒会室) at warm dusk | Unity walk (2026-12-24) | #33 |
 | M5 | Lines with their motions and expressions | planned | #3 |
 | M6 | A living campus: members walking on a day's schedule | idea **(ask: schedule)** | #5 |
 | M7 | Performances on the campus; The Buds' crowd | idea **(ask)** | #6, #7 |
@@ -126,6 +127,23 @@ spot left of her bed (no clothes in her room). After the user's Terminal.app run
 by their white shelves (no clothes in view), #21.
 
 ## M4: more places and seasons (#4)
+
+**Student council room (#33).** Use E at the amber marker by the gate or choose **Council room** in Places.
+The sliding doors opposite the windows lead back to amber. Pink still takes each member to her own room.
+The [approved reconstruction](data-not-from-the-dump.md) keeps the campus at December night.
+
+The iOS index (49,007 bundles checked 2026-12-24) has the council furniture and story pictures, with no
+matching room scene or prop set. The wall junction, ceiling grid and cabinets in 043 and the furnished view
+in 044 guide a 7 × 7.5 × 2.8 m shell. The far sides are estimates. Unity loads the original 043 and 053
+textures from the local dump for surfaces including the lace, bookcases, awards and door.
+
+`CouncilRoom` reads the first visible arrangement on 043 in `103-ep12-part7`. The story frames the props
+for individual shots. At that scale the table is 1.16 m tall and the backs sit well beyond it. The walk fits
+078 uniformly to a 0.73 m tabletop, keeps 084 and 085 together on its corner and draws the four 079 backs up
+to the two occupied edges. Only the back (`semotare`) is active in 079. The seats and bases follow 044.
+The three window seats keep their story order and angles, with at least 0.60 m between centres for the
+full-size chairs. The scene releases its bundles on exit. Subsequent visits reuse the prop layout, shell
+geometry and carpet pixels held in memory.
 
 The campus outside is one season: stage 38 is December (The Buds, snow; its snow meshes `snow_kousya*`,
 `Ground_main_Snow`, `snow_seimon` are separate, so a no-snow version is possible but still at night, composed). What the

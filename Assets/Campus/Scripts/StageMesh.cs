@@ -17,14 +17,21 @@ namespace HasuCampus
 
         public Mesh Finish(string name)
         {
+            var mesh = ToMesh(name);
+            points.Clear();
+            uv.Clear();
+            triangles.Clear();
+            return mesh;
+        }
+
+        // A room can keep the vertex buffers between visits without retaining a Unity object.
+        public Mesh ToMesh(string name)
+        {
             var mesh = new Mesh { name = name };
             if (points.Count > ushort.MaxValue) mesh.indexFormat = IndexFormat.UInt32;
             mesh.SetVertices(points);
             mesh.SetUVs(0, uv);
             mesh.SetTriangles(triangles, 0);
-            points.Clear();
-            uv.Clear();
-            triangles.Clear();
             return mesh;
         }
 
@@ -72,6 +79,19 @@ namespace HasuCampus
             Vertex(b, colour, shade, to);
             Vertex(c, colour, to < 0 ? shade : 1, to);
             Vertex(d, colour, to < 0 ? shade : 1, to);
+            Triangle(i, i + 1, i + 2);
+            Triangle(i, i + 2, i + 3);
+        }
+
+        // A patch of a story texture, for a mesh drawn separately from the colour palette.
+        public void Patch(Vector3 a, Vector3 b, Vector3 c, Vector3 d, Rect region)
+        {
+            int i = points.Count;
+            points.Add(a); points.Add(b); points.Add(c); points.Add(d);
+            uv.Add(region.min);
+            uv.Add(new Vector2(region.xMax, region.yMin));
+            uv.Add(region.max);
+            uv.Add(new Vector2(region.xMin, region.yMax));
             Triangle(i, i + 1, i + 2);
             Triangle(i, i + 2, i + 3);
         }

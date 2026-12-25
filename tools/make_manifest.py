@@ -82,6 +82,10 @@ def main():
     # The amphitheater is part of Stage 38. Only its decorations come from other bundles.
     wanted += [(asset, asset) for asset in ("__sc_bg033_sakura.fbx", "__sc_bg033_sakura.mat",
                                            "__speaker_set.fbx", "__moivngspot2501_001.fbx")]
+    # M4. 043 is the empty room, 053 its door. Load the originals as textures in Unity.
+    wanted += [(asset, asset) for asset in ("story_bg_image_043", "story_bg_image_053",
+                                           "ppadv078_seitokaitable", "ppadv079_seitokaichair",
+                                           "ppadv084_cookiebox", "ppadv085_tablet")]
     groups = []
     for name, container in wanted:
         main_file = by_container.get(container)

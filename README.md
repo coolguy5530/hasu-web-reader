@@ -36,15 +36,16 @@ game dump, the bundle index, the asset store and the Mac's heavy-job lock; the c
    (git-ignored, never commit it). Without it the costumes load with their cloth as missing scripts.
 3. From this repo's root, with hasu-web-reader's dump (`data-inspect/ios-full`) and bundle index (`.inspect-tmp/ios_index.jsonl`):
    - `uv run tools/make_manifest.py` lists the bundles in `campus_manifest.json` for stage 38, eleven rooms,
-     the members' exported costumes, motions and both outdoor sets (493 groups, 7 MB). Run it again if you set
-     up before M15 so the walk can find the field stage and amphitheater props.
+     the members' exported costumes, motions, both outdoor sets and the council room (499 groups, 7 MB).
+     Run it again for the six council room assets if you already have a manifest.
    - `uv run --with numpy --with brotli python -I tools/make_collision.py`: each place's collision
      mesh from our exports of stage 38 and the rooms → `Local/collision_NN.bin` (the game's own meshes are unreadable to
      scripts)
    - `uv run --with pillow --with fonttools --with brotli python -I tools/make_ui_assets.py`: the
      story's face icons as PNGs → `Local/charaicon/`, the costume and place thumbnails for the wardrobe's and the
      places' cards as JPEGs → `Local/costume-thumb/`, `Local/room-thumb/` (the store's are WebP, which Unity can't decode), and Klee One as
-     a TTF → `Local/fonts/` (the store's is woff2, which Unity's FreeType can't open)
+     a TTF → `Local/fonts/` (the store's is woff2, which Unity's FreeType can't open). Run it again for the
+     student council room's Places card, taken from story picture 043.
 4. Open this folder in Unity, open `Assets/Campus/Campus.unity` (or menu **Campus ▸ Make the scene**), press Play.
 
 **Controls**: WASD or the arrow keys (keys run, Shift walks), drag with a mouse button to turn the view, the wheel zooms.
@@ -127,6 +128,10 @@ the motions (`MOTIONS` in `tools/make_manifest.py`), run `make_manifest.py` agai
 - The way in (the user's pick, 2026-12-23; composed, `docs/data-not-from-the-dump.md`): a pink marker on the floor just
   inside the main gate, beside where you start; by it, E takes her into her own room. The room's door, in its left wall,
   takes her back to the marker. P lists every place.
+- **Student council room (生徒会室)**. Press **E** at the amber marker beside pink, or choose **Council room**
+  under **P**. Press **E** at the glazed sliding doors opposite the windows to return. The
+  [room at warm dusk](docs/campus-roadmap.md#m4-more-places-and-seasons-4) uses the story's furniture
+  and reads its layout from hasu-web-reader's `public/data/scenarios/103-ep12-part7.json`.
 - A wardrobe in every room: Megumi's and Izumi's named in their scenes; the other nine spots picked by eye with the user
   (2026-12-23): by the clothes or clothes furniture Ginko's, Hime's, Kosuzu's, Tsuzuri's, Kozue's and Rurino's rooms show,
   and by the bed or shelves in Ceras's, Kaho's and Sayaka's, which show none.
@@ -229,6 +234,12 @@ screen and barrier, climbs to the landing and visits a room. Its views are `out/
 `CampusHikariStageTest` records the `hikari` clip, checks the blossoms, lighting and speaker colliders, walks
 from the terraces to the center of the deck and visits a room. Its pictures are `out/unity_hikari*.png`. Omit
 `-testFilter CampusWalkTest` above to run all the play-mode tests together.
+
+`CampusCouncilTest` walks up to the second marker, enters, walks against the table, looks round and returns
+through the sliding doors. It checks entry through Places, teardown and recovery from a failed room load.
+Its pictures are `out/unity_council_*.png`, including the view from story picture 043. Set `CAMPUS_HUD_SHOTS=1`
+on the Unity run for the prompts and the picture card in the clip.
+Run `uv run python -I tools/make_clip.py council` to join the frames into `out/clips/council.mp4`.
 
 `CampusWalkTest` also checks the sky. The test fails if stage 38 has no sky dome, if the sky fell back to its stand-in, if more than
 0.2% of any of its pictures is the error shader's magenta, or if one colour covers more than 95% of one (nothing

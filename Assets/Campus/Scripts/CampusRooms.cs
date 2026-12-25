@@ -31,7 +31,8 @@ namespace HasuCampus
             /// (the nearest floor she can walk to is further off).
             /// </summary>
             public float reach = Reach;
-            public string Stage => $"3d_stage_{id}";
+            public string Stage => this is StoryRoom ? null : $"3d_stage_{id}";
+            public bool OwnedBy(int character) => cid > 0 && cid == character;
             string goLabel;
             /// <summary>The prompt button's words by the gate marker (CampusBootstrap.Prompt).</summary>
             public string GoLabel => goLabel ??= $"Go to {en}";
@@ -62,7 +63,32 @@ namespace HasuCampus
             R("34", 1052, "セラス自室", "Ceras's room", spot: new Vector2(-1.6f, -0.6f)), // left of her bed
         };
 
-        public static Room Of(string id) => All.FirstOrDefault(r => r.id == id);
+        // Unlike the eleven With×MEETS rooms, these have their own entry pose, door, gate
+        // marker and scene builder. Their colliders also stop the camera. No member owns one.
+        public sealed class StoryRoom : Room
+        {
+            public string card;
+            public Vector3 entry, markerOffset;
+            public float yaw, pitch;
+            public Color markerColour;
+            public System.Func<bool> available;
+            public System.Func<Vector3, bool> byDoor;
+            public System.Func<System.Action, System.Collections.IEnumerator> build;
+
+            public StoryRoom() { cid = -1; }
+        }
+
+        public static readonly StoryRoom Council = new StoryRoom
+        {
+            id = CouncilRoom.Id, ja = "生徒会室", en = "Student council room", card = "Council room",
+            markerOffset = new Vector3(1.75f, 0, -1.55f), markerColour = new Color32(255, 190, 75, 255),
+            entry = CouncilRoom.Entry, yaw = -44, pitch = 8, byDoor = CouncilRoom.ByDoor,
+            available = () => CouncilRoom.Available, build = CouncilRoom.Load
+        };
+        public static readonly StoryRoom[] Story = { Council };
+
+        static readonly System.Collections.Generic.Dictionary<string, Room> ById = All.Concat(Story).ToDictionary(r => r.id);
+        public static Room Of(string id) => id != null && ById.TryGetValue(id, out var room) ? room : null;
 
         /// <summary>The bounds of a room's wardrobe in the loaded scene (its renderers', or 0.4 m round its spot), or null.</summary>
         public static Bounds? Wardrobe(Room room, Scene scene)

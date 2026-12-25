@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Text;
 using UnityEngine;
+using UnityEngine.SceneManagement;
 
 namespace HasuCampus
 {
@@ -49,7 +50,7 @@ namespace HasuCampus
         public static int LoadedCount => Loaded.Count;
 
         /// <summary>Load an asset's bundles (its own last), then hand over its own bundle; null if any failed.</summary>
-        public static IEnumerator LoadGroup(string name, Action<AssetBundle> done)
+        public static IEnumerator LoadGroup(string name, Action<AssetBundle> done, Scene owner = default)
         {
             var g = Array.Find(Load().groups, x => x.name == name);
             if (g == null)
@@ -58,9 +59,22 @@ namespace HasuCampus
                 done(null);
                 yield break;
             }
+            // A generated scene may disappear during a load, on failure, or when the walk is
+            // destroyed. Give it exactly the references it acquired, including a partial group.
+            int acquired = 0;
+            void Unloaded(Scene scene)
+            {
+                if (scene != owner) return;
+                SceneManager.sceneUnloaded -= Unloaded;
+                Release(g, acquired);
+            }
+            bool scoped = owner.IsValid();
+            if (scoped) SceneManager.sceneUnloaded += Unloaded;
             foreach (var f in g.files)
             {
+                if (scoped && !File.Exists(f)) { done(null); yield break; }
                 Users[f] = Users.TryGetValue(f, out var n) ? n + 1 : 1;
+                acquired++;
                 if (Loaded.ContainsKey(f)) continue;
                 // (one load per file: Unity refuses a second copy of a bundle, so a load under way is waited for)
                 if (!Pending.TryGetValue(f, out var req)) Pending[f] = req = AssetBundle.LoadFromFileAsync(f, 0, PrefixOf(f));
@@ -69,6 +83,7 @@ namespace HasuCampus
                 if (req.assetBundle == null) Debug.LogWarning($"[campus] bundle failed: {f}");
                 else Loaded[f] = req.assetBundle;
             }
+            if (scoped && !Array.TrueForAll(g.files, Loaded.ContainsKey)) { done(null); yield break; }
             done(Loaded.TryGetValue(g.main, out var b) ? b : null);
         }
 
@@ -88,9 +103,14 @@ namespace HasuCampus
         public static void Release(string name)
         {
             var g = Array.Find(Load().groups, x => x.name == name);
-            if (g == null) return;
-            foreach (var f in g.files)
+            if (g != null) Release(g, g.files.Length);
+        }
+
+        static void Release(Group g, int count)
+        {
+            for (int i = 0; i < count; i++)
             {
+                var f = g.files[i];
                 if (!Users.TryGetValue(f, out var n)) continue;
                 if (n > 1) { Users[f] = n - 1; continue; }
                 Users.Remove(f);
