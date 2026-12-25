@@ -5,7 +5,8 @@ Two things watch the deployed site, both in project `hasu-archive` (since 2026-1
 
 - **`hasu-admin`**, a private site at `https://hasu-admin-396219585185.us-central1.run.app`
   (`services/admin/`), for looking at things: which lives people open, how long real visits take to
-  load, how far people read, how the character viewer's backgrounds are used, the signer's traffic, p95 latency and
+  load, how far people read, how the character viewer's backgrounds are used, how School Idol Stage's lives end, the
+  signer's traffic, p95 latency and
   instances, bucket sizes, and service logs. Its writes are the
   beta lane's tester list and feedback reports (`docs/beta.md`) and the review of viewers' karaoke fixes.
 - **Cloud Monitoring** (`services/monitoring/setup.sh`): log-based metrics, the `hasu-web-reader`
@@ -23,12 +24,13 @@ browsers send it (below), and Cloud Monitoring metrics.
 | Reading | per story part: readers (a part opened in a page load), how many started at line 1, the median furthest line as a share of the part, how many read to the end, the median time, and a bar per tenth of the part: the share of line-1 starters still reading there; overall and by device | the signer's `read-report` events (Logging API) |
 | Gacha | the gacha simulator's loads and waits (#156), per site (the live site, the beta: the report's host): page loads, pulls, cards drawn, devices; per load kind (code, catalog data, the animation's data and textures, pack and card art, gift items, banners, top stills and movies, UR movies, BGM, sound effects, voices, UI) how many, the data, the time at p50 / p95, how many failed and how many were cut off (a movie left before it played, a page closed mid-load); per wait the loading pill covered (before a pull, a card or UR movie mid-pull, the BGM's download (before the first tap too, since 2026-12-19), the top screen, the result's art) how many, how often the pill showed (over 200 ms), p50 / p95 and how many were left mid-way, overall and by device | the signer's `gacha-report` events (Logging API): one per page load, cumulative (`s` a random tag per page load, `n` counting up; the admin keeps the last), sent when the page is hidden or closed by `src/gacha/telemetry.ts`; durations and sizes from Resource Timing, merged as histograms (100 ms … 10 s bins) |
 | Viewer | the character viewer (since 2026-12-20, "Viewer reports"), over 1–30 days: visits, the median time open, by device and by site; per background kind (Story, Room, Transparent, None, Your picture) the picks in total, per visit and the share of visits that picked it; the share of visits that uploaded their own picture; each failure with its count and the share of visits it hit; crashes, the latest 30 with their messages and times | the signer's `viewer-report` events (Logging API) |
-| Events | the signer's warnings and errors (or everything, which has its `karaoke-fix` events) over 1–30 days, each expandable to its full JSON, plus every sign-in on this site and the beta's events (`beta-login`, `beta-feedback`, `beta-feedback-issue` / `beta-feedback-issue-failed`: a report filed as a GitHub issue or not, `docs/beta.md`, "Feedback", `beta-error`, `beta-tab-end`: a beta page that ended without closing, `docs/beta.md`, "Crashes"; tester edits are `admin-beta-testers`, fix reviews `admin-karaoke-fix`); load, read and gacha reports are left out (they're the Loads, Reading and Gacha tabs'), and so are viewer reports where nothing failed (the ones with a failure or a crash are WARNINGs and show) | Logging API |
+| Stage | School Idol Stage (beta only, #543), over 1–30 days: runs (a Play to how it ended), how many started, the share of finished ones cleared, the load time (Play to the Start button) at p50 / p95, failures; how runs ended (didn't load, left while loading, never started, hidden and not heard from again, left mid-live, quit, started over, cleared, missed, reloaded, killed on screen or in the background, discarded); by device: runs, started, cleared, load p50 / p95, the median frame rate and share of slow frames (over 50 ms) while playing, runs with a frame over 250 ms, reloaded and killed; the most played stages and songs and the cards most decks had (the game's ids); the latest 30 failures with their message, stage, song, song time and device | the signer's `stage-report` events (Logging API) |
+| Events | the signer's warnings and errors (or everything, which has its `karaoke-fix` events) over 1–30 days, each expandable to its full JSON, plus every sign-in on this site and the beta's events (`beta-login`, `beta-feedback`, `beta-feedback-issue` / `beta-feedback-issue-failed`: a report filed as a GitHub issue or not, `docs/beta.md`, "Feedback", `beta-error`, `beta-tab-end`: a beta page that ended without closing, `docs/beta.md`, "Crashes"; tester edits are `admin-beta-testers`, fix reviews `admin-karaoke-fix`); load, read and gacha reports are left out (they're the Loads, Reading and Gacha tabs'), and so are viewer and stage reports where nothing failed (the ones with a failure, a crash, a killed page or a script error are WARNINGs and show) | Logging API |
 | Feedback | the beta's in-app reports, newest first (not resolved / open blockers / everything): who sent it, text, screenshot, page link, device, build, recent errors; mark one a blocker or resolved, **Make issue** opens a prefilled GitHub issue (label `beta-feedback`, no tester name: the repo is public), then paste its URL back; a report with text is filed as an issue by the beta itself since 2026-12-23 and shows its link | `reports/` in `gs://hasu-archive-beta` (`services/shared/betaStore.mjs`) |
 | Karaoke | viewers' fixes to the Fes×LIVE karaoke (#113; `docs/live-viewer.md`, "Fixes from viewers"), grouped by line (to review / accepted, not applied / everything): the line as it is (text, singers, when its first mora starts, **Play as it is**), and per report the change, the note, device and build, and **Preview** (the viewer at that moment with the fix applied, on `KARAOKE_PREVIEW_URL`, the main site); **Accept** (a timing fix's time can be adjusted first; the other new reports of that kind on the line become `merged`), **Reject**, **Reopen**. Applied by `scripts/karaoke_fixes.py`, which marks them `applied` | `karaoke/` in `gs://hasu-archive-fixes` (`services/shared/fixStore.mjs`) |
 | Testers | who's let in to the beta: add someone by name, **Copy link** for their invite link (to the site's root, or to a page pasted in the box above), remove them; takes effect within a minute | `testers.json` in `gs://hasu-archive-beta`; the links point at `BETA_SITE_URL` (`services/admin/env.yaml`) |
 
-The overview, Loads, Reading and Viewer are cached for 2 minutes. Lives opened counts the signer's requests for
+The overview, Loads, Reading, Gacha, Viewer and Stage are cached for 2 minutes. Lives opened counts the signer's requests for
 `live/<id>/index.json`, i.e. viewer loads, split by the page's host (that file stays on the signer when pages load
 everything else straight from the CDN with prefix signatures, docs/asset-server.md, so this count and
 `hasu_live_opens` don't change; the signer's request count and instances on the dashboard drop instead, to about one
@@ -237,6 +239,60 @@ report counts nothing. The report has no per-page tag (as the read reports' `s`)
 hide would count one visit several times: the viewer sends one per visit.
 The test report from the rollout has `crash: "deploy-check: a test report, not a crash"`.
 
+## Stage reports
+
+Written on 2026-12-25 (#543); not deployed yet (the signer and hasu-admin go out after this merges, then the idol-stage slice).
+
+How School Idol Stage's lives go and where they fail (the card game, beta only: `docs/school-idol-stage.md`). The page
+(`src/stage/telemetry.ts` on `beta-slice/idol-stage`) sends JSON beacons to the signer's `POST /stage-report`
+(`services/asset-signer/loadReport.mjs`: the same origin check, localhost rule, 4 KB cap and 120 a minute per instance
+shared with the load, read, viewer and gacha reports). Unlike the load reports they go out from the beta, where the game
+is. The outcomes and kinds are listed once in `services/shared/stageReport.mjs`, for the signer and the admin site.
+
+**A run** is one Play (or Start over, or Start again from the result, or Try again after a failed load) to how it ended.
+Its report goes out again as it goes on, cumulative, with `n` counting up: when it fails to load, when the countdown
+starts, each time the page is hidden, and when it ends. `s` is a random tag made per run, so the Stage tab keeps each
+run's last report. While a run plays, the tab's sessionStorage keeps a marker (the run's report so far, written every
+5 s and on visibility changes, closed by `pagehide`), and the next stage page in the tab tells how it ended:
+
+| `outcome` | What |
+| --- | --- |
+| `load-failed` | `step`: `stages` (the stage lists; no run yet, only `mode`), `chart` (the song's chart), `set` (the stage or deck uses something the engine doesn't port, which the page refuses rather than skips), `live` (the picture or sound); `error` has the message |
+| `left-loading`, `not-started` | gone back, or the page closed, while it loaded / at the Start button |
+| `playing` | started, and nothing after: the last report was the countdown's or a hide's (the page closed in the background, or killed with no stage page after it in the tab) |
+| `left` | Back, or the page closed, mid-live |
+| `retired`, `restarted` | Quit / Start over in the live's menu |
+| `cleared`, `missed` | the result, at or over the first target / under it; `stars` the targets reached |
+| `reloaded` | the page reloaded mid-live: its `pagehide` sent `left`, and the next page (a `reload` within 5 minutes) says why |
+| `killed`, `killed-hidden`, `discarded` | the page ended mid-live without closing, on screen (a crash, out of memory: iPhone Safari reloads it at once) or in the background, or the browser dropped the tab (`document.wasDiscarded`). A copy of a tab (duplicated, `window.open`) asks over a `BroadcastChannel` first, as the tab ends do |
+
+The signer keeps only these fields (unknown keys dropped) and logs a `stage-report` event, INFO, or WARNING for
+`load-failed`, `killed`, `killed-hidden`, `discarded`, any script error or a lost WebGL context (so those show on the
+Events tab too, within the 20 WARNINGs a minute per instance):
+
+| Field | What |
+| --- | --- |
+| `event`, `site`, `page` | `stage-report`; the page's host (from `Origin`); `stage` |
+| `s`, `n` | the run's tag (8 characters) and its report's number |
+| `mode`, `stage`, `song` | the mode (`standard` / `learning` / `dream` / `daily` / `grade` / `challenge`), the game's stage and song ids |
+| `deck`, `ace`, `support`, `lent` | the deck's cards (each slot's main and side cards, 0 for none, at most 40), the エースカード, the support card, whether it was one the game lends (or the page's Strongest cards) |
+| `again` | a run after the first of the same Play (Start over, Start again, Try again): no `loadMs` |
+| `loadMs` | ms from Play (chart included) to the Start button, or to the failure |
+| `t`, `songS` | song seconds reached, the song's length |
+| `secs`, `frames`, `slow`, `long` | while the live plays: seconds, frames drawn, frames over 50 ms, frames over 250 ms |
+| `skipped`, `stars` | the skip button was used; targets reached |
+| `errors`, `error` | uncaught errors and rejections during the run, and the first one's message (first line, URLs and paths cut out, 200 characters, as the viewer reports' crashes) |
+| `glLost` | the canvas's WebGL context was lost (sent at once) |
+| `device`, `os`, `browser`, `net`, `nav` | as in the load reports |
+
+**Privacy.** As the other reports: no IP, user agent, URL or id of the player. The deck is the game's card ids; it can
+tell one player's runs of the same deck apart from others', nothing about who they are. Cloud Run's request lines for
+the POST are kept out of the log bucket by the same exclusion (`services/monitoring/setup.sh`).
+
+Not counted: a run killed with no stage page after it in the tab (it stays `playing`; the beta's own `beta-tab-end`
+still has the page, `docs/beta.md`, "Crashes"), errors outside a run (the stage list's own), and frames while the live's menu is
+open.
+
 ## Cloud Monitoring (`services/monitoring/`)
 
 `services/monitoring/setup.sh [email]` creates or updates everything by name (safe to re-run):
@@ -250,7 +306,7 @@ The test report from the rollout has `crash: "deploy-check: a test report, not a
 - The `_Default` sink exclusion `hasu-load-report-requests` (Cloud Run's request lines for `POST /load-report`,
   `POST /read-report`, `POST /viewer-report` (since 2026-12-20), `POST /gacha-report` (since 2026-12-21; the gacha's
   reports had been arriving since 2026-12-19 without it, so their request lines from then are in `_Default` until it
-  ages them out) and `POST /karaoke-fix`; see "Load reports").
+  ages them out), `POST /stage-report` (once `setup.sh` is re-run for #543) and `POST /karaoke-fix`; see "Load reports").
 - The dashboard **hasu-web-reader** (`dashboard.json`): lives opened per day, signer requests, p95
   latency and instances, hasu bucket sizes, the daily p50 / p95 time to the first line / frame, and (since
   2026-12-17) the Cloud CDN: asset bytes sent per day from

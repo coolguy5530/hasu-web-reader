@@ -36,6 +36,7 @@ game's is under "What stands in", below.
 | Live screen, result screen | `QuestLive.unity` and `QuestLiveResult.unity`: level5 and level6 of the client's `data.unity3d` |
 | Sound effects | `quest.acb`: 1,095 `se_quest_*` cues, named by use; 1,044 are special appeals, one a card |
 | English | `public/data/idol-stage/en.json` by `scripts/translate_stage_text.py` from `data_cache/stage_text_en/`; `src/stage/english.ts` looks text up (below, "English") |
+| Reports | `src/stage/telemetry.ts`: each run (a Play to how it ended: cleared, quit, reloaded, killed, didn't load…) with its stage, song, deck, load time, slow frames and errors, to the signer's `/stage-report`; the admin's Stage tab (`docs/monitoring.md`, "Stage reports", #543) |
 
 **Reading the code.** `.inspect-tmp/idol-stage/` (not in git) turns the compiled methods into readable statements with the
 game's own names: `rd.sh <Class::Method | 0xRVA>` reads one, `view/<Class>.txt` has every class of the card game,
