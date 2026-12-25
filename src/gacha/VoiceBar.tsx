@@ -236,11 +236,12 @@ export function VoicePicker({ lines, current, lang, onPick, onClose }: {
 
 /** The bar docked at the bottom of the screen while the picture is scrolled away: the subtitle being said over it,
  *  the line's name; a tap on either goes back to the picture. */
-export function VoiceDock({ voice, lang, name, subtitle, onBack, abovePhoneBar }: {
+export function VoiceDock({ voice, lang, name, subtitle, subtitleLang = "ja", onBack, abovePhoneBar }: {
   voice: ActiveVoice;
   lang: Lang;
   name: string;
   subtitle: string | null;
+  subtitleLang?: Lang;
   onBack: () => void;
   abovePhoneBar?: boolean;
 }) {
@@ -253,7 +254,7 @@ export function VoiceDock({ voice, lang, name, subtitle, onBack, abovePhoneBar }
       <div className="mx-auto max-w-6xl px-2 pt-1.5">
         <button type="button" onClick={onBack} aria-label={t.back} title={t.back} className={`block w-full rounded px-1.5 text-left ${FOCUS}`}>
           <span className="block truncate font-jp text-[11px] text-muted">{name}</span>
-          <span lang="ja" className="line-clamp-2 min-h-[2.5em] font-jp text-[13px] leading-snug text-white">{subtitle ?? ""}</span>
+          <span lang={subtitleLang} className="line-clamp-2 min-h-[2.5em] font-jp text-[13px] leading-snug text-white">{subtitle ?? ""}</span>
         </button>
         <VoiceBar voice={voice} lang={lang} />
       </div>
