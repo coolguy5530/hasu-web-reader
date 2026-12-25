@@ -128,8 +128,16 @@ displayed under each playable voice line on the card page (credited and linked b
   under its own name. Its 32-byte AFS2 header matches three banks, so `export_bgm.find_awb` picks by the sheet's
   `StreamAwbHash` (the AWB's MD5). The 11 URs above repeat their Get movie value on their training rows. The card page's
   training movie plays `trainBgm` under its line, faded in and out over 0.4 s.
-  廻天の車窓 and 再臨の車窓 (1051511, 1052511) play 絢爛たる舞台 (`10501101`) for their Get and training movies, which the
-  dump doesn't give and a recording of the game's gallery does (#515, `docs/data-not-from-the-dump.md`).
+  廻天の車窓 and 再臨の車窓 (1051511, 1052511), the second 2025 PARTY!'s cards, follow the dump: 入手時 has `OverrideBgm` 1
+  (今を輝く、その瞬間) and their training rows 0 (no BGM), though the first PARTY!'s cards set `10501101` (絢爛たる舞台) on all
+  three. A recording from the card's release day (youtube.com/watch?v=-JLnIAyrY6E, 2026-02-05) matches: 今を輝く、その瞬間
+  under the Get movie (cross-correlation 0.37–0.96 per 5 s window, in step with the video), no gacha BGM under the training
+  movie (≤ 0.06). A report and an X clip of the gallery's 特訓2回目 with 絢爛たる舞台 (2026-12-24, #515) can't come from the
+  5.1.0 client with this masterdata (checked 2026-12-24): the gallery takes each button's `movies_id` from the server
+  (`collection/get_character_info`), `OpenCharaMoviePopupAsync` reads that `StyleMovies` row and leaves the name
+  `string.Empty` when `OverrideBgm` is 0, `PlayCollectionBgm` returns on an empty name, the training scene plays only
+  voices and the training USM has no audio; the catalog's `stylemovies.tsv` (R2606002) decodes byte-identical to ours.
+  Il2CppDumper's `script.json` (run with `GenerateStruct`) names the metadata slots such code loads.
 - **The training movie's line** (#489, `TrainingMovieAnimationSceneController.StartTrainingVideo`, 5.1.0 RVA
   0x4220524): 特訓1回目 (`EvolveTimes` 1) plays `_in`, then `_loop`, with `training_0001` 4 s in (a 1 s wait and the
   cover's 3 s fade); the voice message (`EvolveTimes` 2) plays `_loop` alone with `message_0001` 1 s in. Cards with
