@@ -49,6 +49,23 @@ STORY_SETS = [
 # standing (通常立ち), the walk (Kaho's 歩く loop) and the run (走る loop), and the run-out (前に走り出る) CampusFaceTest
 # holds for its comparison with the browser
 MOTIONS = ["mot_00_00010", "mot_00_40420", "mot_00_01280", "mot_00_40002"]
+# Tea in the club room (TeaParty, from 104-ep13-part11 turn 4): pour, finish, hold the saucer, serve; seated, drinking
+TEA_MOTIONS = ["mot_00_06190", "mot_00_06191", "mot_00_06200", "mot_00_06201", "mot_00_20011", "mot_00_22850"]
+# its set and props come from the scene itself, as TeaParty reads it: every prop and hand prop up to that turn's end
+TEA_SCENE, TEA_TURN = "104-ep13-part11", 4
+# and its guests beyond the campus's: Kozue, as the scene has her
+TEA_GUESTS = [1021]
+
+
+def tea_props() -> list[str]:
+    """The props and hand props of TeaParty's scene (hasu-web-reader's compiled scenario), up to its turn."""
+    scenario = json.loads((MAIN / "public" / "data" / "scenarios" / f"{TEA_SCENE}.json").read_text(encoding="utf-8"))
+    ids = []
+    for turn in scenario["turns"][: TEA_TURN + 1]:
+        for e in turn.get("preEvents", []) + turn.get("intraEvents", []):
+            if e.get("type") in ("prop_show", "char_item") and e.get("id"):
+                ids.append(e["id"])
+    return list(dict.fromkeys(ids))
 
 
 def costume(cid: int) -> str:
@@ -87,8 +104,9 @@ def main():
     wardrobe = [c["id"] for c in catalog["costumes"] if c["exported"] and c["characterId"] in wears]
     wanted = [(f"3d_stage_{n}", SCENE.format(n)) for n in ["38", *ROOMS, *EXTRA_STAGES]]
     wanted += [(s, s) for s in STORY_SETS]
-    wanted += [(c, c) for c in dict.fromkeys([costume(c) for c in cids] + wardrobe)]
-    wanted += [(m, m) for m in dict.fromkeys(MOTIONS + [n["idle"] for n in npcs["npcs"]])]
+    wanted += [(c, c) for c in dict.fromkeys([costume(c) for c in cids + TEA_GUESTS] + wardrobe)]
+    wanted += [(m, m) for m in dict.fromkeys(MOTIONS + TEA_MOTIONS + [n["idle"] for n in npcs["npcs"]])]
+    wanted += [(p, p) for p in tea_props()]
     # The field stage borrows the skinned panels and both sub-clips from one FBX. No second venue scene.
     wanted += [(asset, asset) for asset in ("__curtain_anm.fbx", "ppadv089_flower")]
     # The amphitheater is part of Stage 38. Only its decorations come from other bundles.

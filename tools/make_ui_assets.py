@@ -11,11 +11,17 @@
   scripts/export_novel_font.py), as TTFs in Local/fonts/ (Unity's FreeType can't open woff2): StoryFont takes them only
   without the whole font, which tools/make_game_fonts.py exports from the APK with the game's UI faces.
 
+- The tea's (TeaParty): its story background (the night sky behind the club room) as a PNG in Local/story_bg/, its
+  card from its set's thumbnail, and its sound effects, WebM in the store (Unity can't play it), as Ogg Vorbis in
+  Local/sound/ by ffmpeg.
+
 Usage: uv run --with pillow --with fonttools --with brotli python -I tools/make_ui_assets.py
 """
 from __future__ import annotations
 
 import os
+import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -26,7 +32,10 @@ HERE = Path(__file__).resolve().parent
 LOCAL = HERE.parent / "Local"
 STORE = Path(os.environ.get("HASU_ASSET_STORE", Path(os.environ.get("HASU_WEB_READER", Path.home() / "github" / "hasu-web-reader")) / "public" / "assets"))
 # The Buds' eight (public/data/campus/npcs.json)
-CIDS = [1031, 1032, 1033, 1041, 1042, 1043, 1051, 1052]
+CIDS = [1031, 1032, 1033, 1041, 1042, 1043, 1051, 1052, 1021]  # (and Kozue, a guest at the club room's tea)
+# the tea's (TeaParty): the night sky behind its club room, its pour and cup sounds
+BACKGROUNDS = ["story_bg_image_515"]
+SOUNDS = ["se_adv_pour_tea_0001", "se_adv_teacup_put_0001"]
 FONTS = ["KleeOne-SemiBold-message", "KleeOne-SemiBold-novel"]
 # the campus, the members' rooms, the halls' versions and the With×MEETS club rooms, and the story sets, as
 # make_manifest.py lists them (CampusRooms.cs, CampusPlaces.cs); a story set's thumbnail is 3d/room_thumbs/<id without ppadv>.webp
@@ -89,6 +98,35 @@ def main():
             im.convert("RGB").save(LOCAL / "room-thumb" / "council.jpg", quality=90)
     else:
         print(f"missing {council}")
+    # the tea's card: its club room set's thumbnail (ppadv133 has none: its sibling ppadv124_clubroom_9's, the same room)
+    tea = STORE / "3d" / "room_thumbs" / "124_clubroom_9.webp"
+    if tea.exists():
+        with Image.open(tea) as im:
+            im.convert("RGB").save(LOCAL / "room-thumb" / "tea.jpg", quality=90)
+    else:
+        print(f"missing {tea}")
+    bgs = LOCAL / "story_bg"
+    bgs.mkdir(parents=True, exist_ok=True)
+    for name in BACKGROUNDS:
+        src = STORE / "story" / "backgrounds" / f"{name}.webp"
+        if not src.exists():
+            print(f"missing {src}")
+            continue
+        out = bgs / f"{name}.png"
+        with Image.open(src) as im:
+            im.convert("RGB").save(out)
+        print(f"wrote {out}")
+    sounds = LOCAL / "sound"
+    sounds.mkdir(parents=True, exist_ok=True)
+    ffmpeg = shutil.which("ffmpeg")
+    for name in SOUNDS:
+        src = STORE / "sound" / "effects" / f"{name}.webm"
+        if not src.exists() or not ffmpeg:
+            print(f"missing {src if ffmpeg else 'ffmpeg'}")
+            continue
+        out = sounds / f"{name}.ogg"
+        subprocess.run([ffmpeg, "-loglevel", "error", "-y", "-i", str(src), "-vn", "-c:a", "libvorbis", "-q:a", "6", str(out)], check=True)
+        print(f"wrote {out}")
     fonts = LOCAL / "fonts"
     fonts.mkdir(parents=True, exist_ok=True)
     for name in FONTS:

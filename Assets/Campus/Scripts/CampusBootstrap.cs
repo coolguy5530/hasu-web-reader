@@ -47,6 +47,8 @@ namespace HasuCampus
         public CampusHud Hud { get; private set; }
         public FieldStage Stage { get; private set; }
         public HikariStage Hikari { get; private set; }
+        /// <summary>Tea in the club room, while she's there (M10a).</summary>
+        public TeaParty Tea { get; private set; }
         public HikariPerformance Performance => Hikari != null ? Hikari.Performance : null;
         public bool Performing => Performance != null && Performance.Active;
         public CampusCrowd Crowd { get; private set; }
@@ -307,7 +309,15 @@ namespace HasuCampus
             var def = CampusPlaces.Of(assetId);
             if (def == null) { Fail($"unknown place {assetId}"); yield break; }
             string failed = null;
-            if (def.kind == CampusPlaces.PlaceKind.StoryRoom && CampusRooms.Of(assetId) is CampusRooms.StoryRoom story)
+            if (def.kind == CampusPlaces.PlaceKind.Minigame)
+            {
+                // a scene of its own, the set built in it from the story's props (unloading it takes them); no doors: Esc
+                PlaceScene = SceneManager.CreateScene(assetId);
+                SceneManager.SetActiveScene(PlaceScene);
+                yield return TeaParty.Load(this, t => Tea = t);
+                if (Tea == null) failed = "the tea's scene didn't load (run tools/make_manifest.py and make_ui_assets.py?)";
+            }
+            else if (def.kind == CampusPlaces.PlaceKind.StoryRoom && CampusRooms.Of(assetId) is CampusRooms.StoryRoom story)
             {
                 PlaceScene = SceneManager.CreateScene(assetId);
                 SceneManager.SetActiveScene(PlaceScene);
@@ -397,6 +407,8 @@ namespace HasuCampus
         {
             ClearDoors();
             hall = null;
+            bool tea = currentPlaceDef != null && currentPlaceDef.kind == CampusPlaces.PlaceKind.Minigame;
+            if (Tea != null) Tea.Cleanup();
             bool releaseStage = Stage != null;
             bool releaseHikari = Hikari != null;
             if (releaseStage) savedSet = Stage.Current;
@@ -417,6 +429,14 @@ namespace HasuCampus
             {
                 Hikari = null;
                 HikariStage.Release();
+            }
+            if (tea)
+            {
+                Tea = null;
+                // (the guests went with the scene; their bundles a frame after)
+                yield return null;
+                yield return null;
+                TeaParty.Release();
             }
             // Generated rooms' and story sets' bundles follow their scene, including on teardown or failed entry.
             if (currentPlaceDef != null && currentPlaceDef.kind == CampusPlaces.PlaceKind.StageScene) BundleStore.Release($"3d_stage_{Place}");
@@ -488,6 +508,7 @@ namespace HasuCampus
                 Follow.pitch = 6;
             }
             else if (Place == Campus) { Player.PlaceAt(returnAt, returnYaw); Follow.yaw = returnYaw; }
+            else if (Tea != null) { } // (TeaParty puts her where Kaho pours)
             else if (story != null)
             {
                 Player.PlaceAt(story.entry, story.yaw);
@@ -507,9 +528,10 @@ namespace HasuCampus
                 Follow.pitch = 10;
             }
             FindWardrobe();
-            Player.held = false;
+            Player.held = Tea != null;
             state = State.Ready;
             moving = false;
+            if (Tea != null) Tea.Begin();
             Debug.Log($"[campus] at {currentPlaceDef.ja} ({Place}) after {Time.realtimeSinceStartup - t0:F1} s: " +
                 $"{BundleStore.LoadedCount} bundles loaded{(WardrobeBounds is Bounds w ? $", wardrobe at {w.center:F2}" : "")}");
         }
@@ -550,7 +572,7 @@ namespace HasuCampus
         /// curtain, a door into a hall or room, the way back, her wardrobe in her own room.
         /// </summary>
         public Act Here =>
-            Busy || state != State.Ready || Player == null || Talking != null || (Menu != null && Menu.Open) ? Act.None :
+            Busy || state != State.Ready || Player == null || Talking != null || (Menu != null && Menu.Open) || Tea != null ? Act.None :
             Near != null && Near.member != null ? Act.Talk :
             Performance != null && Hikari.InReach(Player.transform.position) ? Act.Perform :
             AtStage ? Act.Curtain :
@@ -937,8 +959,18 @@ namespace HasuCampus
             BundleStore.Release(costume);
         }
 
+        /// <summary>The standing motion's additive breathing layer, for anyone built elsewhere (TeaParty's guests).</summary>
+        public AnimationClip Breathing => breathing;
+
+        /// <summary>Back from the tea to the club room, by its disc.</summary>
+        public void LeaveTea()
+        {
+            if (Tea == null || Busy) return;
+            StartCoroutine(GoTo(CampusPlaces.Of(Place)?.parent ?? Campus, throughDoor: true));
+        }
+
         /// <summary>A costume's prefab, made (its bundles loaded: release them with BundleStore.Release when it's gone).</summary>
-        IEnumerator Spawn(string costume, System.Action<GameObject> done)
+        public IEnumerator Spawn(string costume, System.Action<GameObject> done)
         {
             AssetBundle b = null;
             yield return BundleStore.LoadGroup(costume, x => b = x);
@@ -1006,7 +1038,7 @@ namespace HasuCampus
         /// <summary>Walk as another member (a character id): she takes your place; whoever you were goes back to her spot.</summary>
         public void WalkAs(int cid)
         {
-            if (state != State.Ready || Busy || cid == PlayerCid || Talks.Of(cid) == null) return;
+            if (state != State.Ready || Busy || Tea != null || cid == PlayerCid || Talks.Of(cid) == null) return;
             StartCoroutine(SwitchTo(cid));
         }
 
@@ -1187,6 +1219,8 @@ namespace HasuCampus
                 return;
             }
             if (free && KeyDown(KeyCode.P)) { ShowPlaces(); return; }
+            // (at the tea, it takes the keys: TeaParty)
+            if (Tea != null) { Player.wantSpeed = 0; return; }
             if (free && KeyDown(KeyCode.T)) { ShowSeasons(); return; }
             if (free && Place == Campus && enableLivingCampus && KeyDown(KeyCode.K)) { ShowClock(); return; }
             if (free && KeyDown(KeyCode.E) && Interact()) return;
@@ -1249,6 +1283,7 @@ namespace HasuCampus
         void OnDestroy()
         {
             if (Performing) Performance.Leave();
+            if (Tea != null) Tea.Cleanup();
             Application.logMessageReceived -= SkyVariantFellBack;
             FreeStandIns();
             ClearDoors();

@@ -103,6 +103,14 @@ namespace HasuCampus
         CharacterController body;
         PlayableGraph graph;
         AnimationMixerPlayable mixer;
+        /// <summary>Over the gaits, a story motion (Act): `top` blends the gaits (0) with `act` (1), whose two slots crossfade.</summary>
+        AnimationMixerPlayable top, act;
+        struct ActSlot { public AnimationClipPlayable p; public AnimationClip a, l; public bool inLoop; }
+        readonly ActSlot[] slots = new ActSlot[2];
+        int actSlot = -1;
+        float topWeight, actFade = 1;
+        bool acting;
+        double actClock;
         AnimationLayerMixerPlayable layers;
         AnimationClipPlayable idleP, walkP, runP, breathP;
         Stride walk, run;
@@ -164,8 +172,14 @@ namespace HasuCampus
             graph.Connect(idleP, 0, mixer, 0);
             if (walkStride is Stride w) { walk = w; walkP = AnimationClipPlayable.Create(graph, w.clip); graph.Connect(walkP, 0, mixer, 1); }
             if (runStride is Stride r) { run = r; runP = AnimationClipPlayable.Create(graph, r.clip); graph.Connect(runP, 0, mixer, 2); }
+            act = AnimationMixerPlayable.Create(graph, 2);
+            top = AnimationMixerPlayable.Create(graph, 2);
+            graph.Connect(mixer, 0, top, 0);
+            graph.Connect(act, 0, top, 1);
+            top.SetInputWeight(0, 1);
+            top.SetInputWeight(1, 0);
             layers = AnimationLayerMixerPlayable.Create(graph, 2);
-            graph.Connect(mixer, 0, layers, 0);
+            graph.Connect(top, 0, layers, 0);
             layers.SetInputWeight(0, 1);
             if (breathing != null)
             {
@@ -252,7 +266,7 @@ namespace HasuCampus
             mixer.SetInputWeight(0, weights.x);
             if (walkP.IsValid()) mixer.SetInputWeight(1, weights.y);
             if (runP.IsValid()) mixer.SetInputWeight(2, weights.z);
-            if (breathP.IsValid()) layers.SetInputWeight(1, BreathingWeight * weights.x);
+            if (breathP.IsValid()) layers.SetInputWeight(1, BreathingWeight * weights.x * (1 - topWeight));
         }
 
         // A performance can start in mid-stride. Clear the gait blend before holding
@@ -265,9 +279,116 @@ namespace HasuCampus
             ApplyWeights();
         }
 
+        // ------------------------------------------------------------------ story motions
+
+        /// <summary>The story motion's crossfade (s): the game's switch blend (story-reader.md, "Motions").</summary>
+        public const float ActBlend = 0.5f;
+        /// <summary>Whether a story motion is playing (or fading in), and how long since it started (s).</summary>
+        public bool Acting => acting;
+        public double ActTime => actClock;
+        /// <summary>Whether the story motion has played its @a and holds its @l.</summary>
+        public bool ActInLoop => actSlot >= 0 && slots[actSlot].inLoop;
+
+        /// <summary>
+        /// Play a story motion as the scripts do (playType 2): a 0.5 s crossfade from whatever she's doing into its @a,
+        /// started `from` s in, then its @l over and over (a held end pose, for most). Without an @l she holds @a's end.
+        /// EndAct crossfades back to standing (or walking). Works while she's held.
+        /// </summary>
+        public void Act(AnimationClip a, AnimationClip l, double from = 0)
+        {
+            if (!graph.IsValid() || (a == null && l == null)) return;
+            int next = actSlot < 0 ? 0 : 1 - actSlot;
+            Fill(next, a ?? l, from);
+            slots[next].a = a;
+            slots[next].l = l;
+            slots[next].inLoop = a == null;
+            bool fromGait = topWeight <= 0.001f;
+            actSlot = next;
+            actFade = fromGait ? 1 : 0;
+            acting = true;
+            actClock = 0;
+            ApplyAct();
+        }
+
+        /// <summary>Back from the story motion to standing (or walking), over the crossfade.</summary>
+        public void EndAct() => acting = false;
+
+        /// <summary>The story motion gone at once (its clips about to be unloaded): back to the gaits, the slots freed.</summary>
+        public void ClearAct()
+        {
+            acting = false;
+            topWeight = 0;
+            for (int i = 0; i < 2; i++)
+            {
+                if (!slots[i].p.IsValid()) continue;
+                graph.Disconnect(act, i);
+                slots[i].p.Destroy();
+                slots[i] = default;
+            }
+            actSlot = -1;
+            actFade = 1;
+            ApplyAct();
+        }
+
+        /// <summary>
+        /// Standing, at once: the gaits' blend set to standing and her costume back over her. For someone held from mid-
+        /// stride (held freezes the blend, and the walk's loop stands metres ahead of her without KeepOverFeet).
+        /// </summary>
+        public void Stand()
+        {
+            weights = new Vector3(1, 0, 0);
+            ApplyWeights();
+            animator.transform.localPosition = animatorRest;
+            graph.Evaluate(0);
+        }
+
+        void Fill(int slot, AnimationClip clip, double time)
+        {
+            if (slots[slot].p.IsValid())
+            {
+                graph.Disconnect(act, slot);
+                slots[slot].p.Destroy();
+            }
+            var p = AnimationClipPlayable.Create(graph, clip);
+            p.SetTime(time);
+            graph.Connect(p, 0, act, slot);
+            slots[slot].p = p;
+        }
+
+        void ApplyAct()
+        {
+            for (int i = 0; i < 2; i++) act.SetInputWeight(i, i == actSlot ? actFade : 1 - actFade);
+            top.SetInputWeight(0, 1 - topWeight);
+            top.SetInputWeight(1, topWeight);
+            ApplyWeights();
+        }
+
+        void UpdateAct(float dt)
+        {
+            if (actSlot < 0) return;
+            actClock += dt;
+            topWeight = Mathf.MoveTowards(topWeight, acting ? 1 : 0, dt / ActBlend);
+            if (!acting && topWeight <= 0) { ClearAct(); return; }
+            actFade = Mathf.MoveTowards(actFade, 1, dt / ActBlend);
+            for (int i = 0; i < 2; i++)
+            {
+                var s = slots[i];
+                if (!s.p.IsValid() || s.inLoop || s.a == null) continue;
+                double t = s.p.GetTime();
+                if (t < s.a.length) continue;
+                // @a is over: on into @l (the controller's own state after it), or hold @a's end
+                if (s.l != null) Fill(i, s.l, t - s.a.length);
+                else { s.p.SetTime(s.a.length); s.p.SetSpeed(0); }
+                slots[i].inLoop = true;
+            }
+            ApplyAct();
+        }
+
         void Update()
         {
-            if (!graph.IsValid() || held) return;
+            if (!graph.IsValid()) return;
+            UpdateAct(Time.deltaTime);
+            if (held) return;
             float dt = Time.deltaTime;
             float yaw = transform.eulerAngles.y;
             transform.rotation = Quaternion.Euler(0, yaw + Mathf.DeltaAngle(yaw, wantYaw) * Mathf.Min(1, TurnRate * dt), 0);
@@ -340,7 +461,9 @@ namespace HasuCampus
         {
             if (!graph.IsValid()) return;
             clock += Time.deltaTime;
-            if (walkP.IsValid() && !held) KeepOverFeet();
+            // (a story motion stays where she stands: its travel, if any, is in its pose as the story has it)
+            if (topWeight > 0) animator.transform.localPosition = animatorRest;
+            else if (walkP.IsValid() && !held) KeepOverFeet();
             // (the face rig is a sibling put on the body by world position: copied every frame, or her face stays behind
             // as she walks; only the helpers and the face's shapes are thinned out far away)
             faceBones?.Copy();

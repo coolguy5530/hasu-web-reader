@@ -384,8 +384,16 @@ public class CampusPlacesTest : CampusPlayModeTest
                 bool floor = Physics.Raycast(feet + Vector3.up * 0.5f, Vector3.down, 1f, ~0, QueryTriggerInteraction.Ignore);
                 Log($"{entry.logicalId} ({asset}, {info.label}): she's at {feet:F2}, on a floor: {floor}; doors " +
                     string.Join(", ", boot.Doors.Select(d => $"{d.destination} {d.at:F2}")));
-                if (!floor) problems.Add($"no floor under her in {asset}");
-                if (!boot.Doors.Any()) problems.Add($"no way out of {asset}");
+                if (CampusPlaces.Of(asset)?.kind == CampusPlaces.PlaceKind.Minigame)
+                {
+                    // (a minigame holds her at its spot and is left with Esc: its game running is what to check)
+                    if (boot.Tea == null || boot.Tea.Round == null) problems.Add($"{asset}'s game didn't start");
+                }
+                else
+                {
+                    if (!floor) problems.Add($"no floor under her in {asset}");
+                    if (!boot.Doors.Any()) problems.Add($"no way out of {asset}");
+                }
                 Shot(cam, $"unity_m4_place_{asset}", 1280, 720);
             }
         boot.SetSeason(CampusSeason.Default);

@@ -49,6 +49,8 @@ game dump, the bundle index, the asset store and the Mac's heavy-job lock; the c
      places' cards as JPEGs → `Local/costume-thumb/`, `Local/room-thumb/` (the store's are WebP, which Unity can't decode), and the
      site's web cuts of Klee One as TTFs → `Local/fonts/` (the store's are woff2, which Unity's FreeType can't open;
      used only without the whole font, next). Run it again for the school hall, dorm hall and council room cards, and M4's places' cards.
+     It also writes the tea's story background as a PNG → `Local/story_bg/`, its card, and its sound effects as Ogg
+     Vorbis → `Local/sound/` (ffmpeg; the store's are WebM, which Unity can't play).
    - `uv run --with UnityPy==1.25.4 python -I tools/make_game_fonts.py`: the game's own fonts, whole, from the client
      APK (hasu-web-reader's `.inspect-tmp/llll-alfa/dl/*.apk`, or `--apk`) → `Local/fonts/`: Klee One SemiBold (the
      message window), Poppins Medium, Regular and Light and Noto Sans JP Medium (the HUD's UI faces); with `--rodin`
@@ -84,6 +86,13 @@ Stage 38 has no dorm building. The [connections between the game's sets](docs/da
 or onto the red deck. Press **E** to close the curtain, again to reveal the gold staircase, and
 once more to restore the floral opening. The short steps beside each round end lead onto the deck. Come back in
 front of the curtain to change sets. This stage is [an approved addition from the film](docs/data-not-from-the-dump.md).
+
+**Tea in the club room** (M10a): in the club room (its campus door, or P), the green disc "Make tea" on the right (or P,
+"Tea in the club room"). Hold **Space** to pour, let go to stop at the order's mark, **A/D** to pick who to serve,
+**Space** to serve; six cups make a round, **Space** again or **Esc** back to the club room. Its club room, props,
+motions, sounds, cameras and light are the story's (104-ep13-part11, where Kaho brews Kozue a cup); its rules are
+[borrowed from two open-source games](docs/data-not-from-the-dump.md). Run `uv run tools/make_manifest.py` and
+`tools/make_ui_assets.py` again for its bundles, its sky, its card and its sounds.
 
 **Hikari no Naka de Hana Saite** is at the open-air theater in the lower left of the map. Walk down the
 terraces towards the round deck. On the first terrace, front steps or deck, press **E** or click
@@ -357,7 +366,11 @@ and checks stage 38 keeps its snow and every scene and bundle goes when she leav
 place in every version the seasons pick and checks she's on its floor with a way out: `out/unity_m4_place_<id>.png`,
 the campus discs from above (`unity_m4_door_<to>.png`), the halls' new doors (`unity_m4_hall_door_<to>.png`) and all of
 the campus's on a map (`unity_m4_doors_map.png`). The halls' shaders are new to the Metal cache: run it once from
-Terminal.app before trusting their pictures from a Claude session (magenta there is the cache, not the place). Omit
+Terminal.app before trusting their pictures from a Claude session (magenta there is the cache, not the place).
+`CampusTeaTest` (M10a) goes into the club room, to its "Make tea" disc, plays a round (a perfect cup and its guest
+drinking, a spilled one, four more), checks the result and the best score (the user's own kept), and goes back to the
+club room by the disc: the `tea` clip and `out/unity_tea_*.png`. The tea's rules have EditMode tests of their numbers
+(`Tests/EditMode/TeaRulesTest.cs`: `-testPlatform EditMode`). Omit
 `-testFilter CampusWalkTest` above to run all the play-mode tests together.
 
 `CampusCouncilTest` walks from spawn around the stage to the glass doors, through the school hall to the
@@ -388,7 +401,8 @@ over them when `CAMPUS_HUD_SHOTS=1`. It leaves out frames the camera drew elsewh
 place loading). `python3 tools/make_clip.py [name ...]` joins each into `out/clips/<name>.mp4` with ffmpeg. The tests
 record `walk-run` (CampusWalkTest), `talk-ginko` (CampusParityTest), `wardrobe` and `dorm-door` (CampusRoomsTest),
 `council` and `dorm` (CampusCouncilTest), `hikari` (CampusHikariStageTest), `hikari-performance` (CampusPerformanceTest),
-`crowd-off` and `crowd` (CampusCrowdTest), `m6-living` (CampusLivingTest) and `m4-places` (CampusPlacesTest).
+`crowd-off` and `crowd` (CampusCrowdTest), `m6-living` (CampusLivingTest), `m4-places` (CampusPlacesTest) and `tea`
+(CampusTeaTest).
 A new visible change records its own. Upload the MP4 to the docs bucket and link it in the PR, like the pictures.
 
 A Unity project opens in one process at a time: working in another worktree, give it its own copy (its `Library/`

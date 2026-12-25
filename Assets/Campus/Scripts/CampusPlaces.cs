@@ -22,7 +22,8 @@ namespace HasuCampus
     /// </summary>
     public static class CampusPlaces
     {
-        public enum PlaceKind { StageScene, StorySet, StoryRoom }
+        /// <summary>A Unity scene (3d_stage_NN), a story set (a ppadv prefab), a story room (built), or a minigame's own place (M10).</summary>
+        public enum PlaceKind { StageScene, StorySet, StoryRoom, Minigame }
 
         public sealed class PlaceDef
         {
@@ -98,6 +99,9 @@ namespace HasuCampus
             Story("ppadv154_courtyard_night", "Courtyard, night", new Vector3(6.37f, 0f, 0f), 180, false, Campus);
             Story("ppadv157_courtyard_snow", "Courtyard, snow", new Vector3(0.37f, 0f, 1.49f), 180, false, Campus);
 
+            // M10's minigames: tea in the club room (TeaParty builds it from 104-ep13-part11), reached from the club room (03)
+            Add(new PlaceDef { id = TeaParty.PlaceId, ja = "部室・お茶", en = "Tea in the club room", kind = PlaceKind.Minigame, parent = "03" });
+
             // Places, in order, after the campus (the members' rooms and the halls' cards follow: CampusBootstrap.ShowPlaces)
             AddMenu("school_hall", "Hall", "ppadv141_hall");
             AddMenu("classroom", "Classroom", "ppadv161_classroom");
@@ -110,6 +114,7 @@ namespace HasuCampus
             AddMenu("24", "Studio", "撮影スタジオ");
             AddMenu("story_clubroom", "Club room (story)", "ppadv101_clubroom");
             AddMenu("story_lessonroom", "Lesson room (story)", "ppadv131_lessonroom");
+            AddMenu(TeaParty.PlaceId, "Tea in the club room", "部室・お茶");
             AddMenu("dorm_lounge", "Dorm lounge", "寮");
             AddMenu("dorm_bath", "Bath", "ppadv111_bath");
             AddMenu("story_gate", "School gate (story)", "正門");
