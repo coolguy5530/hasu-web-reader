@@ -13,6 +13,7 @@ import { type Lent, type NamedDeck, chooseDeck, chooseSupport, chosenDeck, decks
 import { MODES, type Mode, loadChart, loadLibrary, loadStages } from "./load";
 import { SectionList, Sheet, Words, chip, jacketUrl } from "./parts";
 import { matches } from "../english";
+import { runClosed, runFailed, runOpened } from "../telemetry";
 
 /** what's open, kept in the address so a link or a reload comes back to it */
 interface Place { mode: Mode; group: number; stage: number; song: number }
@@ -38,12 +39,12 @@ export function App() {
 
   useEffect(() => {
     setError(false);
-    loadLibrary().then(setData, (e) => (console.error(e), setError(true)));
+    loadLibrary().then(setData, (e) => (console.error(e), runFailed("stages", e, { mode: read().mode }), setError(true)));
   }, [failed]);
   useEffect(() => {
     let gone = false;
     setGroups(null);
-    loadStages(at.mode).then((g) => !gone && setGroups(g), (e) => (console.error(e), !gone && setError(true)));
+    loadStages(at.mode).then((g) => !gone && setGroups(g), (e) => (console.error(e), runFailed("stages", e, { mode: at.mode }), !gone && setError(true)));
     return () => {
       gone = true;
     };
@@ -85,7 +86,7 @@ export function App() {
           </div>
         ) : !data || !groups ? <p role="status" className="py-16 text-center text-sm text-muted">Loading…</p>
           : stage && group ? (
-            <Setup key={`${stage.id}`} {...data} group={group} stage={stage} song={at.song} onSong={(song) => go({ ...at, song })}
+            <Setup key={`${stage.id}`} {...data} mode={at.mode} group={group} stage={stage} song={at.song} onSong={(song) => go({ ...at, song })}
               onPlay={(l) => {
                 history.pushState({ live: 1 }, "", location.href);
                 setLive(l);
@@ -194,8 +195,8 @@ function Fact({ label, children }: { label: string; children: ReactNode }) {
 }
 
 /** One stage: its song, what its sections do, the deck, and the button that starts it */
-function Setup({ lib, lent, group, stage, song: asked, onSong, onPlay }: {
-  lib: Library; lent: Lent[]; group: StageGroup; stage: StageRef; song: number; onSong: (id: number) => void;
+function Setup({ lib, lent, mode, group, stage, song: asked, onSong, onPlay }: {
+  lib: Library; lent: Lent[]; mode: Mode; group: StageGroup; stage: StageRef; song: number; onSong: (id: number) => void;
   onPlay: (l: { set: StageSet; cast: StageCast }) => void;
 }) {
   const allowed = useMemo(() => lib.songs.filter((s) => canPlay(stage, s)), [lib, stage]);
@@ -226,9 +227,20 @@ function Setup({ lib, lent, group, stage, song: asked, onSong, onPlay }: {
   const play = async () => {
     const from = here.current;
     setStarting("busy");
+    runOpened({
+      mode, stage: stage.id, song: song.id, deck: deck.slots.flatMap((s) => s.slice(1)), ace: deck.ace, support, lent: deck.lent,
+      songS: Math.round(song.playTime / 1000),
+    });
+    let chart;
     try {
-      const chart = await loadChart(song.id);
-      if (!from || here.current !== from) return setStarting("");
+      chart = await loadChart(song.id);
+    } catch (e) {
+      console.error(e);
+      runFailed("chart", e);
+      return setStarting("failed");
+    }
+    if (!from || here.current !== from) return runClosed(), setStarting("");
+    try {
       const set = buildSet(lib, song, stage, chart, deck, group, support);
       const models = [song.center, ...song.singers].map((c) => {
         const main = set.deck.find((d) => d.chara === c)?.main as { spine?: number } | null | undefined;
@@ -238,6 +250,7 @@ function Setup({ lib, lent, group, stage, song: asked, onSong, onPlay }: {
       setStarting("");
     } catch (e) {
       console.error(e);
+      runFailed("set", e);
       setStarting("failed");
     }
   };
