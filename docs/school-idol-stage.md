@@ -205,29 +205,31 @@ How many of the 551 cards use each, at their last training stage (direct links o
 
 The page and the live show the game's text in English (#528, 2026-12-25), built from the game's own Japanese so that the
 same effect, term and clause read the same on every card. `scripts/translate_stage_text.py` reads the built
-`public/data/idol-stage/` files (no dump) and writes `en.json`, keyed by a hash of each Japanese text (FNV-1a over its UTF-16
+`public/data/idol-stage/` files and the exported screens in the store (`live/idol-stage/ui/*.json`, for their words) and writes `en.json`, keyed by a hash of each Japanese text (FNV-1a over its UTF-16
 code units, base 36; `src/stage/english.ts` does the same), so anything the page or the live shows is looked up by the
-Japanese it already has. It's 69 KB gzipped and loads with `cards.json`; what it lacks shows in Japanese, in the Japanese font.
+Japanese it already has. It's 69 KB gzipped and loads with `cards.json`; what it lacks, or everything if it doesn't load, shows in Japanese, in the
+Japanese font.
 
 - **How a text is put into English.** Numbers, members, units, card kinds, moods and 《titles》 become holes. Each sentence (。) is
   cut at its commas into conditions (〜とき, 〜たび, 〜場合: "when…", "if…"), scopes (このステージ中 "for the duration of the live",
   このセクション中, N回の間 "for the next N uses") and items, and each is matched against `clauses.json` (471 patterns). An item
   "<term>を<value>" whose term is in `glossary.json` needs no pattern of its own. Items in a row share their verb ("increase LOVE
   earned by 40% and heart limit by 60"), a condition after items starts a new sentence and a scope after them follows a semicolon.
-- **The checks** (the run fails on either): a segment no pattern matches, listed with how often it comes up; and an English text
-  that doesn't use every number of its Japanese exactly once. On 2026-12-25 everything is covered: 1,902 skill rows (1,500 texts),
+- **The checks** (any of them fails the run): a segment no pattern matches, listed with how often it comes up; an English text
+  that doesn't use every number of its Japanese exactly once (it stops at the first); two texts with the same key; and, when
+  the store has the exported screens, a screen word with no English (without them it says so and skips that check). On 2026-12-25 everything is covered: 1,902 skill rows (1,500 texts),
   119 section effects, 353 stage skills, 164 grade skills, 13 challenges, 2,076 names, 236 songs, 14 venues and the screens'
   words (`ui.json`; the six strings the game always overwrites stay).
 - **Terms** are the user's picks (2026-12-25): the game's own "skill" and "use", "for the duration of the live" and "cooldown"
   (kachagain's), the deck (デッキ) kept apart from the draw pile (山札), 開花宣言 "Bloom Declaration". Members by given name, as
-  `MEMBER_NAMES_EN`.
+  `CAST_NAMES_EN`.
 - **Names** (`names.json`): a katakana run is split into words of its table, covering it exactly (ドリーミングサポート "Dreaming
   Support"); エクステ is the game's short エクステンド, "Extend": all 39 names with it raise the hand limit, as all 20 with
   エクステンド do. Card titles are the card pages' (`card_titles_en.json`), Hasunosora's songs `hasu_song_titles.json`'s; other
   Love Live! groups' songs come from the same song database (llernote `data/song-info.json`) and the covers of other artists'
   songs are titles the user gave (2026-12-25).
 - **Not the card pages' wording.** The card pages keep kachagain's and linkura's English; using this wording there too is the
-  user's call, put off.
+  user's call, put off (#547).
 - lltcgweb, the reference #528 named, is the physical Love Live! card game: only its way of working (one fixed text per card,
   a fixed set of terms, coverage checks) was taken, no wording.
 
