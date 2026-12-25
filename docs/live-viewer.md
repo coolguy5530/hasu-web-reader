@@ -1544,10 +1544,26 @@ at the ±0.35 rad clamp and the eyes looked to one side). The live timelines fro
   albedo, which is why ChLight didn't reach 01/18's floors in #104.
 - **Unported shaders are left out**, not drawn as a flat texture (`LiveVenue.prepareVenue`; the
   diagnostics list them as "venue parts not drawn"). `uv run python -I scripts/audit_live_shaders.py
-  <dir with stage/ prop/ item/> --unported` lists what still needs a port. As of 2026-12-21, on venues only URP
-  Lit: 2 penlight holders per hall, 金沢's background hair, 01/18's front tables, 32's net and floor (a full PBR port for a
-  few small objects; items' glasses lenses and props still draw it flat). URP Particles/Unlit where it's additive (stage
-  30's and the beach's) counts as a show light.
+  <dir with stage/ prop/ item/> --unported` lists what still needs a port. As of 2026-12-25, on venues: URP Lit on
+  Izumi's floor (a variant the port below doesn't cover) and on characters' rigs (below), and URP Particles/Unlit
+  without a base map or blended other than by alpha; where it's additive (stage 30's and the beach's) it counts as a
+  show light.
+- **URP Lit on venues** (`stageLighting.ts` URP_LIT_SHADER, 2026-12-25, #354): Izumi's clothes-rack cords (32), the lesson
+  room's shadow (07), 01/18's front tables (under the stage's front edge), 23's mirror-ball wire and 31's fire stand go
+  through the lightbake material's PBR branch (the lighting the URP Lit variants feed their albedo to): albedo
+  `_BaseMap` × `_BaseColor`, `_Metallic` and `_Smoothness` as set, none of the lightbake inputs (light layers,
+  `_Default_LightMap`, `_MetallicMap`, vertex colour: a material can keep them from an earlier shader), `_Surface` 1
+  blended with `_ZWrite`'s depth writes. Lit with or without a reflection probe (none: no reflection). Only the variant
+  these use (`urpLitPorted`): the metallic workflow, no emission colour, `_BaseMap` untiled; none has a
+  `_MetallicGlossMap`, `_BumpMap`, `_OcclusionMap`, `_Blend` other than alpha or `_AlphaClip`. Izumi's floor
+  (`Sc_bg021_Ownroom_Floor`) is the specular workflow with an emission colour (its `_EMISSION` keyword isn't exported) and
+  never shows in a broadcast to check against, so it stays out. The halls' `powa_Floor` / `*_PowaFloor` have URP Lit too
+  but start with their renderers disabled. 金沢's background people's hair (02) and the halls' penlight holders (26, 33,
+  35, 37) stay out: they hang off characters' bones (an ancestor `…Hips`) whose skinned bodies the stage export leaves
+  out (its report's "skinned meshes (not exported)"), so drawn they float at the bind pose with nothing under them
+  (`LiveVenue` onRig; every other mesh on a rig is a penlight or has no material, hidden anyway). Before, all of these
+  were left out: the broadcast's black cords on Izumi's rack (wm-20250417, -0519) were missing. Items' glasses lenses and
+  props still draw URP Lit flat.
 - **Plain unlit venue shaders** (`stageLighting.ts` createVenueUnlitMaterial, 2026-12-20): `Effect/RS_Cutout` (104期OPENING's
   far cherry trees) = `_MainTexture`(uv0) × `_BaseColor` × vertex colour, discarded below alpha 0.5 (AlphaToMask without
   MSAA); `RS_Cutout_AddMap` adds sRGB(`_LightColor`) × `_LightTexture`(uv1), black on its one material (the export
