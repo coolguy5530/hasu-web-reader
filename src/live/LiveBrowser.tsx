@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { Activity, ArrowDownWideNarrow, ArrowUpNarrowWide, CircleHelp, Film, Filter, Lock, Play, TriangleAlert, X } from "lucide-react";
 import { assetUrl, dataUrl } from "../remoteAssets";
 import { HomeLink } from "../components/HomeLink";
-import { PHONE_BAR_SPACE, useSiteNav } from "../home/HomeNav";
+import { useSiteNav } from "../home/HomeNav";
 import { MEMBER_NAMES_EN } from "./memberColors";
 import { MemberBadge } from "../components/MemberBadge";
 import { Popup, RadioRow, SectionLabel } from "../components/GamePopup";
@@ -887,10 +887,9 @@ export default function LiveBrowser({ open, currentLiveId, onClose }: LiveBrowse
     return (
       <div className="fixed inset-0 flex flex-col bg-ink text-fg">
         {nav.header}
-        <div className="flex min-h-0 flex-1 justify-center" style={nav.wide ? undefined : { paddingBottom: PHONE_BAR_SPACE }}>
+        <div className="flex min-h-0 flex-1 justify-center">
           {panel}
         </div>
-        {nav.phoneBar}
         {nav.menu}
       </div>
     );

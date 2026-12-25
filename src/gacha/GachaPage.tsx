@@ -2,7 +2,7 @@ import { Component, createContext, lazy, Suspense, useCallback, useContext, useE
 import { ArrowDownWideNarrow, ArrowUpNarrowWide, ChevronLeft, ChevronRight, Filter, Menu, Search, Volume2, VolumeX, X } from "lucide-react";
 import { assetUrl } from "../remoteAssets";
 import { HomeLink } from "../components/HomeLink";
-import { BAR_PX, HEADER_OUTER_PX, PHONE_BAR_SPACE, useSiteNav } from "../home/HomeNav";
+import { HEADER_OUTER_PX, useSiteNav } from "../home/HomeNav";
 import { MemberBadge } from "../components/MemberBadge";
 import { GAME_GRADIENT, Popup, RadioRow, SectionLabel } from "../components/GamePopup";
 import { formatD, jstDay, monthOfDay } from "../calendar/model";
@@ -197,7 +197,7 @@ export default function GachaPage() {
     ro.observe(el);
     return () => ro.disconnect();
   }, [nav.wide, error]);
-  const view = stageSize ?? { w: win.w, h: Math.max(1, win.h - (nav.wide ? HEADER_OUTER_PX : BAR_PX + 1)) };
+  const view = stageSize ?? { w: win.w, h: Math.max(1, win.h - (nav.wide ? HEADER_OUTER_PX : 0)) };
   // wider than 4:5: the top screen is the game's portrait frame; with room for it beside the frame, the info panel too
   const wide = view.w / view.h >= 0.8;
   const stripPx = stripOpen ? Math.min(272, Math.max(124, view.w * 0.32)) : 0;
@@ -468,10 +468,7 @@ export default function GachaPage() {
 
   if (error) {
     return (
-      <div
-        className="flex min-h-dvh flex-col bg-ink text-fg"
-        style={nav.wide ? undefined : { paddingBottom: PHONE_BAR_SPACE }}
-      >
+      <div className="flex min-h-dvh flex-col bg-ink text-fg">
         {nav.header}
         <div role="alert" className="flex flex-1 items-center justify-center p-6 font-jp text-sm text-fg">
           {t.loadError(error)}
@@ -479,7 +476,6 @@ export default function GachaPage() {
             {t.retry}
           </button>
         </div>
-        {nav.phoneBar}
         {nav.menu}
       </div>
     );
@@ -489,11 +485,7 @@ export default function GachaPage() {
     <OpenCard.Provider value={setViewCard}>
     <LoadingHub>
     <BgmLoading />
-    <div
-      className="fixed inset-0 flex flex-col overflow-hidden bg-black text-fg"
-      style={nav.wide ? undefined : { paddingBottom: PHONE_BAR_SPACE }}
-      lang={lang}
-    >
+    <div className="fixed inset-0 flex flex-col overflow-hidden bg-black text-fg" lang={lang}>
     {nav.header}
     <div ref={rootRef} className="relative min-h-0 flex-1 overflow-hidden bg-black" onPointerDown={() => gachaSound.unlock()}>
       {banner && wide && <Backdrop banner={banner} live />}
@@ -531,7 +523,7 @@ export default function GachaPage() {
           width: wide ? STRIP_W : "min(86vw, 360px)",
           paddingTop: nav.wide ? undefined : "env(safe-area-inset-top)",
           paddingLeft: "env(safe-area-inset-left)",
-          paddingBottom: nav.wide ? "env(safe-area-inset-bottom)" : undefined,
+          paddingBottom: "env(safe-area-inset-bottom)",
         }}
       >
         <div className="flex shrink-0 items-center gap-0.5 px-1 pt-1">
@@ -850,7 +842,6 @@ export default function GachaPage() {
         onClose={() => setDialog(null)} />}
 
     </div>
-    {nav.phoneBar}
     {nav.menu}
     </div>
     </LoadingHub>

@@ -56,7 +56,7 @@ import { castParam, useCastState } from "./castSwapStore";
 import { setParam } from "./live/wardrobe";
 import { GameRange } from "./components/GameRange";
 import { HomeLink } from "./components/HomeLink";
-import { HEADER_OUTER_PX, PHONE_BAR_SPACE, useSiteNav } from "./home/HomeNav";
+import { HEADER_OUTER_PX, useSiteNav } from "./home/HomeNav";
 import { FOCUS, TAP_44, TAP_44_BARE } from "./components/readerFocus";
 import { TAP_MIN_44 } from "./components/tapArea";
 import { episodePartLabel, scriptIdFromSlug, slugForScriptId } from "./storySlug";
@@ -1436,10 +1436,7 @@ export default function App() {
 
   if (!scenario || !currentTurn) {
     return (
-      <div
-        className="min-h-screen bg-[#080d14] text-slate-100 flex flex-col"
-        style={nav.wide ? undefined : { paddingBottom: PHONE_BAR_SPACE }}
-      >
+      <div className="min-h-screen bg-[#080d14] text-slate-100 flex flex-col">
         {nav.header}
         <div className="flex flex-1 items-center justify-center">
           <div className="flex items-center gap-3 text-sm text-slate-300">
@@ -1447,7 +1444,6 @@ export default function App() {
             Loading Link! Like! Love Live! Bilingual 3D Scenario Player…
           </div>
         </div>
-        {nav.phoneBar}
         {nav.menu}
       </div>
     );
@@ -1615,10 +1611,7 @@ export default function App() {
   const lineBookmarked = turnBookmarks.has(currentTurn.index);
 
   return (
-    <div
-      className="min-h-screen bg-[#080d14] text-slate-100 flex flex-col"
-      style={isFullscreen || nav.wide ? undefined : { paddingBottom: PHONE_BAR_SPACE }}
-    >
+    <div className="min-h-screen bg-[#080d14] text-slate-100 flex flex-col">
       {nav.header}
       {/* Top Header Bar (modeled directly on pjsk.cleista.cc; stays anchored above the slide-down chapter drawer) */}
       <header
@@ -3479,7 +3472,6 @@ export default function App() {
           onClose={() => setCreditsOpen(false)}
         />
       )}
-      {nav.phoneBar}
       {nav.menu}
     </div>
   );

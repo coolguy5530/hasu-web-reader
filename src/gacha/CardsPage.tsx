@@ -14,7 +14,7 @@ import { CardFilterRows } from "./CardFilterRows";
 import { loadSave, onSaveChangedElsewhere } from "./state";
 import { EMPTY, GROUPS, LIST_TEXT, RARITIES, SORTS, SORT_KEY, filtersFromParams, filtersToParams, matchesFilters, sortValue, type Filters, type Group, type Sort } from "./cardList";
 import { loadLang, storeLang, STRINGS, type Lang } from "./strings";
-import { HEADER_OUTER_PX, PHONE_BAR_SPACE, useSiteNav } from "../home/HomeNav";
+import { HEADER_OUTER_PX, useSiteNav } from "../home/HomeNav";
 
 /**
  * The cards (cards.html, #156, docs/card-viewer.md): every card series the game had (public/data/cards.json; the two
@@ -195,14 +195,12 @@ export default function CardsPage() {
           }}
           gachaHref={(g) => `${import.meta.env.BASE_URL}gacha.html?g=${g}`}
           topOffset={nav.wide ? HEADER_OUTER_PX : 0}
-          abovePhoneBar={!nav.wide}
           header={
             <button type="button" onClick={toggleLang} className={`h-11 shrink-0 rounded-md px-2.5 font-jp text-xs text-muted hover:bg-surface hover:text-fg ${FOCUS}`}>
               {s.switchLang}
             </button>
           }
         />
-        {nav.phoneBar}
         {nav.menu}
       </>
     );
@@ -211,7 +209,7 @@ export default function CardsPage() {
   const chip = (on: boolean) => `flex h-9 shrink-0 items-center gap-1.5 rounded-full border px-3 font-jp text-xs transition ${FOCUS} ${on ? "border-action bg-action/15 text-fg" : "border-line text-muted hover:text-fg"}`;
 
   return (
-    <div className="min-h-dvh bg-ink text-fg" style={nav.wide ? undefined : { paddingBottom: PHONE_BAR_SPACE }} lang={lang}>
+    <div className="min-h-dvh bg-ink text-fg" lang={lang}>
       {nav.header}
       <header className="sticky top-0 z-20 border-b border-line bg-ink/95 backdrop-blur" style={nav.wide ? { top: HEADER_OUTER_PX } : undefined}>
         <div className="mx-auto flex max-w-6xl items-center gap-2 px-2 py-1">
@@ -384,7 +382,6 @@ export default function CardsPage() {
           </Popup>
         </div>
       )}
-      {nav.phoneBar}
       {nav.menu}
     </div>
   );

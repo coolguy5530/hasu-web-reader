@@ -6,13 +6,15 @@ import { launchersOnThisDay, loadLaunchers } from "../gacha/onThisDay";
 
 /**
  * Site-wide navigation (docs/ui.md "Navigation"): consistent, always-accessible tabs across the front page and every
- * subpage, with the game's MENU button opening the game's home menu.
+ * subpage on wide screens (`md` and up), with the game's MENU button opening the game's home menu.
  * - On the front page (src/Home.tsx), Lives, Story and 3D Viewer (plus SEKAI on the beta) switch the page below in
  *   place (`?tab=`), while Gacha and Cards open their own pages.
- * - On every other page, every tab links straight to its section with the current section highlighted (`aria-current="page"`).
- * - On a phone (below `md`), a bar flush with the screen's foot: Lives · Story · MENU · Gacha · Cards, each the game's
- *   line icon over a Poppins label (in the game's #65defc -> #938aff gradient when chosen, the icon as a mask in `muted`
- *   when not; the icons are scripts/export_home_tabs_ui.py's), MENU in the middle as in the game's footer.
+ * - On every other page, `useSiteNav` mounts the wide top header on `md` and up (every tab linking straight to its
+ *   section with `aria-current="page"`); on a phone (below `md`), the bottom tab bar lives on the front page only so
+ *   subpages keep their full vertical height.
+ * - On a phone (below `md`, front page), a bar flush with the screen's foot: Lives · Story · MENU · Gacha · Cards, each
+ *   the game's line icon over a Poppins label (in the game's #65defc -> #938aff gradient when chosen, the icon as a mask
+ *   in `muted` when not; the icons are scripts/export_home_tabs_ui.py's), MENU in the middle as in the game's footer.
  * - On a wide screen (`md` and up), a sticky top header: the site title, the sections as text tabs (with icons from `lg`),
  *   then the Gacha and Cards links, and MENU at its right.
  * The menu is the game's HomeMenu window (HeadFootCanvas/Footer/HomeMenu in the client's data.unity3d): スクールアイドル
@@ -104,8 +106,6 @@ export const BAR_PX = 56;
 /** The wide header's height (inner content; outer height with its 1 px bottom border is HEADER_OUTER_PX) */
 export const HEADER_PX = 56;
 export const HEADER_OUTER_PX = HEADER_PX + 1;
-/** CSS length covering the fixed phone bottom bar (its height, top border, and safe area) */
-export const PHONE_BAR_SPACE = `calc(${BAR_PX + 1}px + env(safe-area-inset-bottom))`;
 /**
  * The wide page's gutters, 24 px (40 px from 1280 px): the page's (Home.tsx, phones keep their own), the header's, and
  * the menu window's right edge under MENU. One set here so they line up; whole class names, for Tailwind to find.
@@ -1061,8 +1061,9 @@ export function useGameMenu(wide: boolean, onTab?: (t: HomeTab) => void, onLeave
 }
 
 /**
- * The site-wide navigation bar for any page (WideHeader on `md+`, PhoneTabBar below `md`, plus MENU's HomeMenu):
- * keeps scroll padding clear of the bar and hides cleanly when `enabled` is false (e.g. fullscreen / Hide UI).
+ * The site-wide navigation bar for subpages (WideHeader + MENU's HomeMenu on `md+`; omitted on phones below `md` so
+ * subpages keep their full vertical height): keeps scroll padding clear of the header and hides cleanly when `enabled`
+ * is false (e.g. fullscreen / Hide UI).
  */
 export function useSiteNav(
   active: SiteSection | null,
@@ -1074,8 +1075,6 @@ export function useSiteNav(
     enabled = true,
     headerClassName,
     headerStyle,
-    barClassName,
-    barStyle,
   }: {
     onTab?: (t: HomeTab) => void;
     onLeave?: (e: React.MouseEvent) => void;
@@ -1084,63 +1083,53 @@ export function useSiteNav(
     enabled?: boolean;
     headerClassName?: string;
     headerStyle?: CSSProperties;
-    barClassName?: string;
-    barStyle?: CSSProperties;
   } = {},
 ) {
   const wide = useWide();
+  const shown = enabled && wide;
   const menu = useGameMenu(wide, onTab, onLeave);
   const closeMenu = menu.close;
 
-  // entering fullscreen / Hide UI closes the menu so it never lingers behind or over a clean view
+  // entering fullscreen / Hide UI or narrowing below `md` closes the menu so it never lingers over a clean view
   useEffect(() => {
-    if (!enabled) closeMenu(false);
-  }, [enabled, closeMenu]);
+    if (!shown) closeMenu(false);
+  }, [shown, closeMenu]);
 
-  // keyboard focus and in-page scrolls stop clear of the wide header and the phone's bar, not under them (WCAG 2.4.11)
+  // keyboard focus and in-page scrolls stop clear of the wide header, not under it (WCAG 2.4.11)
   useEffect(() => {
-    if (!enabled) return;
+    if (!shown) return;
     const root = document.documentElement;
-    root.style.scrollPaddingTop = wide ? `${HEADER_PX}px` : "";
-    root.style.scrollPaddingBottom = wide ? "" : `calc(${BAR_PX}px + env(safe-area-inset-bottom))`;
+    root.style.scrollPaddingTop = `${HEADER_PX}px`;
     return () => {
       root.style.scrollPaddingTop = "";
-      root.style.scrollPaddingBottom = "";
     };
-  }, [wide, enabled]);
+  }, [shown]);
 
-  const header =
-    enabled && wide ? (
-      <WideHeader
-        tab={active}
-        onChange={onTab}
-        onLeave={onLeave}
-        homeHeading={homeHeading}
-        menu={
-          extraRight ? (
-            <div className="flex shrink-0 items-stretch gap-1">
-              {extraRight}
-              {menu.button}
-            </div>
-          ) : (
-            menu.button
-          )
-        }
-        className={headerClassName}
-        style={headerStyle}
-      />
-    ) : null;
-
-  const phoneBar =
-    enabled && !wide ? (
-      <PhoneTabBar tab={active} onChange={onTab} onLeave={onLeave} menu={menu.button} className={barClassName} style={barStyle} />
-    ) : null;
+  const header = shown ? (
+    <WideHeader
+      tab={active}
+      onChange={onTab}
+      onLeave={onLeave}
+      homeHeading={homeHeading}
+      menu={
+        extraRight ? (
+          <div className="flex shrink-0 items-stretch gap-1">
+            {extraRight}
+            {menu.button}
+          </div>
+        ) : (
+          menu.button
+        )
+      }
+      className={headerClassName}
+      style={headerStyle}
+    />
+  ) : null;
 
   return {
     wide,
     header,
-    phoneBar,
-    menu: enabled ? menu.menu : null,
+    menu: shown ? menu.menu : null,
     closeMenu,
     menuOpen: menu.open,
   };

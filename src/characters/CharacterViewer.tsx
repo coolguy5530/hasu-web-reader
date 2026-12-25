@@ -4,7 +4,7 @@ import {
   RotateCcw, Search, Share2, Shirt, Smile, Star, Theater, Trash2, Users, X,
 } from "lucide-react";
 import { HomeLink } from "../components/HomeLink";
-import { PHONE_BAR_SPACE, useSiteNav } from "../home/HomeNav";
+import { useSiteNav } from "../home/HomeNav";
 import { useSideScrollRow } from "../components/scrollCarousel";
 import { MemberBadge } from "../components/MemberBadge";
 import { ShortcutsDialog, type MouseHint, type ShortcutGroup } from "../live/ShortcutsDialog";
@@ -1485,10 +1485,7 @@ export default function CharacterViewer() {
     // clip, not hidden: an overflow-hidden box can still be scrolled by the browser bringing a focused element into
     // view, and the hidden file input of Your picture, focused from far down a scrolled window, scrolled the whole
     // viewer off the screen (#320: "the whole page goes blank until you reload")
-    <div
-      className="fixed inset-0 flex flex-col overflow-clip bg-ink text-fg"
-      style={!nav.wide && navShown ? { ...theme, paddingBottom: PHONE_BAR_SPACE } : theme}
-    >
+    <div className="fixed inset-0 flex flex-col overflow-clip bg-ink text-fg" style={theme}>
       {nav.header}
       <div className="relative min-h-0 flex-1 overflow-clip">
       {/* the stage */}
@@ -1640,7 +1637,6 @@ export default function CharacterViewer() {
           title={liveOn && perfChoice ? `${liveOn.info.index.title} · ${liveOn.song.label}` : (motion?.id ?? "")}
           centre={barCentre}
           bottom={barBottom}
-          abovePhoneBar={!nav.wide && navShown}
         />
       )}
 
@@ -1651,7 +1647,7 @@ export default function CharacterViewer() {
         <section
           ref={panelRef}
           aria-label={panelLabel(panel)}
-          className={`absolute inset-x-0 ${navShown ? "bottom-[56px]" : "bottom-[calc(56px+env(safe-area-inset-bottom))]"} flex ${panel === "pose" ? "max-h-[40dvh]" : "max-h-[50dvh]"} flex-col rounded-t-xl ${WINDOW} md:bottom-3 md:left-auto md:right-[92px] md:top-[68px] md:max-h-none md:w-[var(--panel-w)] md:rounded-xl`}
+          className={`absolute inset-x-0 bottom-[calc(56px+env(safe-area-inset-bottom))] flex ${panel === "pose" ? "max-h-[40dvh]" : "max-h-[50dvh]"} flex-col rounded-t-xl ${WINDOW} md:bottom-3 md:left-auto md:right-[92px] md:top-[68px] md:max-h-none md:w-[var(--panel-w)] md:rounded-xl`}
           style={{ "--panel-w": PANEL_WIDTH[panel] } as React.CSSProperties}
         >
           <div className={`flex items-center gap-2 border-b ${RULE} pl-4 pr-1`}>
@@ -1786,7 +1782,7 @@ export default function CharacterViewer() {
       <nav
         ref={tabsRef}
         aria-label="Viewer sections"
-        className={`absolute inset-x-0 bottom-0 flex border-t ${RULE} ${WINDOW} ${navShown ? "" : "pb-[env(safe-area-inset-bottom)]"} md:hidden`}
+        className={`absolute inset-x-0 bottom-0 flex border-t ${RULE} ${WINDOW} pb-[env(safe-area-inset-bottom)] md:hidden`}
       >
         {PANELS.map(({ id, label, icon: Icon }) => (
           <button
@@ -1825,7 +1821,6 @@ export default function CharacterViewer() {
         ))}
       </nav>
       </div>
-      {nav.phoneBar}
       {nav.menu}
     </div>
   );
@@ -1909,7 +1904,7 @@ function fileName(who: string | undefined, worn: string | null, motion: string |
 }
 
 /** The play bar, floating over the foot of the stage in one row: play, the clock, scrub, speed, repeat. */
-function PlayBar({ elRef, stage, visible, label, title, centre, bottom, abovePhoneBar, fanCam, onFanCam }: {
+function PlayBar({ elRef, stage, visible, label, title, centre, bottom, fanCam, onFanCam }: {
   /** The fan cam is on (the game's idol camera on her), and turning it on or off. */
   fanCam: boolean;
   onFanCam: (on: boolean) => void;
@@ -1924,8 +1919,6 @@ function PlayBar({ elRef, stage, visible, label, title, centre, bottom, abovePho
   centre: number | null;
   /** A phone's bar sitting on an open sheet: its distance from the bottom (else just above the tabs). */
   bottom: number | null;
-  /** The site-wide phone tab bar sits beneath the stage (so safe-area-inset-bottom is already accounted for). */
-  abovePhoneBar?: boolean;
 }) {
   const [clock, setClock] = useState({ time: stage.time, duration: stage.duration, paused: stage.paused });
   const [speed, setSpeed] = useState(stage.speed);
@@ -1951,7 +1944,7 @@ function PlayBar({ elRef, stage, visible, label, title, centre, bottom, abovePho
       className={`absolute z-10 px-2 transition-opacity duration-200 motion-reduce:transition-none md:px-0 ${visible ? "opacity-100" : "pointer-events-none opacity-0"}`}
       style={centre !== null
         ? { left: centre, transform: "translateX(-50%)", bottom: 16, width: width ?? undefined }
-        : { left: 0, right: 0, bottom: bottom ?? (abovePhoneBar ? 64 : "calc(56px + env(safe-area-inset-bottom) + 8px)") }}
+        : { left: 0, right: 0, bottom: bottom ?? "calc(56px + env(safe-area-inset-bottom) + 8px)" }}
       onPointerDown={(e) => e.stopPropagation()}
       onPointerUp={(e) => e.stopPropagation()}
     >

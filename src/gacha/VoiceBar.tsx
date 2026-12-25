@@ -2,7 +2,6 @@ import { useEffect, useRef, type ReactNode } from "react";
 import { LoaderCircle, Pause, Play, RotateCcw, Square, X } from "lucide-react";
 import { gachaSound, useLineLoading, type ActiveVoice } from "./sound";
 import type { Lang } from "./strings";
-import { PHONE_BAR_SPACE } from "../home/HomeNav";
 
 /**
  * The card page's voice line controls on the picture (#156): YouTube's play bar in one row (play / pause, stop, the
@@ -236,20 +235,16 @@ export function VoicePicker({ lines, current, lang, onPick, onClose }: {
 
 /** The bar docked at the bottom of the screen while the picture is scrolled away: the subtitle being said over it,
  *  the line's name; a tap on either goes back to the picture. */
-export function VoiceDock({ voice, lang, name, subtitle, onBack, abovePhoneBar }: {
+export function VoiceDock({ voice, lang, name, subtitle, onBack }: {
   voice: ActiveVoice;
   lang: Lang;
   name: string;
   subtitle: string | null;
   onBack: () => void;
-  abovePhoneBar?: boolean;
 }) {
   const t = BAR_TEXT[lang];
   return (
-    <div
-      className={`fixed inset-x-0 bottom-0 z-30 border-t border-line bg-[#0b0e14]/95 backdrop-blur ${abovePhoneBar ? "" : "pb-[env(safe-area-inset-bottom)]"}`}
-      style={abovePhoneBar ? { bottom: PHONE_BAR_SPACE } : undefined}
-    >
+    <div className="fixed inset-x-0 bottom-0 z-30 border-t border-line bg-[#0b0e14]/95 pb-[env(safe-area-inset-bottom)] backdrop-blur">
       <div className="mx-auto max-w-6xl px-2 pt-1.5">
         <button type="button" onClick={onBack} aria-label={t.back} title={t.back} className={`block w-full rounded px-1.5 text-left ${FOCUS}`}>
           <span className="block truncate font-jp text-[11px] text-muted">{name}</span>
