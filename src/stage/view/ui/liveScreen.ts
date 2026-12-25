@@ -88,9 +88,9 @@ export class LiveScreen {
     const faces = s.pictures("_switchDeckButtonSprites");
     this.deckFace = () => faces[this.live.deck.side] ?? faces[0];
     this.ticks.push(() => {
-      const { deck, appeals } = this.live;
-      // with added special appeals, it's in their list instead
-      s.node.active = deck.isSplit && appeals.length <= 1;
+      const { deck, appeal, appeals } = this.live;
+      // with a card's EX special appeal in the deck, it's in the list instead (SetActive 0x436B59C)
+      s.node.active = deck.isSplit && !appeals.some((a) => a !== appeal && !a.token);
       button.img!.sprite = faces[deck.side] ?? faces[0];
     });
     this.buttons.push({ node: button, press: () => this.pressSwitch() });
@@ -329,15 +329,22 @@ export class LiveScreen {
       s.to("_imageSkillIcon").img!.sprite = this.pictures.icon(live.appeal.skill.data.icon);
     });
     this.buttons.push({ node: s.node.find("Root"), press: () => {
-      // with ones a skill added, it opens the list of them all (TPopupQuestLiveExSpecialAppeal)
-      if (this.live.moreAppeals.length) this.onAppeals();
+      // with more than the center's, it opens the list of them all (TPopupQuestLiveExSpecialAppeal)
+      if (this.live.listsAppeals) this.onAppeals();
       else this.live.specialAppeal();
     } });
     this.ticks.push((dt) => {
       const { live } = this;
       if (!live.appeal) return;
-      s.node.active = !live.appeal.used || live.moreAppeals.length > 0; // a skill can make it usable again
+      const list = live.listsAppeals;
+      s.node.active = !live.appeal.used || list; // a skill can make it usable again
       if (!s.node.active) return;
+      // ActiveExSpecialAppealUI (0x436CD2C): only the card's picture when it opens the list
+      for (const f of ["_imageSkillIcon", "_imageFrame", "_imageGlow", "_skillCostText"]) s.to(f).active = !list;
+      if (list) {
+        veil.color = [0, 0, 0, 0];
+        return;
+      }
       s.to("_skillCostText").txt!.text = number(live.appeal.skill.cost);
       const can = !live.mental.isDown && live.ap.pays(live.appeal.skill.cost);
       s.to("_imageGlow").active = can;

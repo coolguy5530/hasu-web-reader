@@ -145,10 +145,16 @@ export class Live {
   readonly hand: Hand;
   /** the center's スペシャルアピール: once a live */
   readonly appeal: Appeal | null;
-  /** the ones skills add, in the members' order */
+  /** the EXスペシャルアピール of the deck's cards, whoever is the center, and then the ones skills add, in the members' order */
   readonly moreAppeals: Appeal[] = [];
+  /** as their list has them (TPopupQuestLiveExSpecialAppeal.InitAsync 0x436F2A0): the center's, the cards' by id, the added ones */
   get appeals(): Appeal[] {
-    return this.appeal ? [this.appeal, ...this.moreAppeals] : this.moreAppeals;
+    const own = this.moreAppeals.filter((a) => !a.token).sort((a, b) => a.card.def.id - b.card.def.id);
+    return [...(this.appeal ? [this.appeal] : []), ...own, ...this.moreAppeals.filter((a) => a.token)];
+  }
+  /** the special appeal's button opens the list instead of using the center's (_isExSpecialAppeal) */
+  get listsAppeals(): boolean {
+    return this.moreAppeals.length > 0 || this.deck.isSplit;
   }
   /** how many cards a full deck has: three a member in 103rd songs, two since (get_DeckCardMax 0x434CB6C) */
   readonly deckMax: number;
@@ -203,6 +209,8 @@ export class Live {
         }
     // Initialize (0x436CDCC) takes the center's card from the deck itself
     this.appeal = center?.sa ? new Appeal(this, cards.get(center)!, center.sa) : null;
+    // every card of the deck with an EXスペシャルアピール, main, side or lent, has it to use once (0x436C9F4); the center's own is there twice
+    for (const [c, m] of cards) if (c.sa && set.skills[c.sa].ex) this.moreAppeals.push(new Appeal(this, m, c.sa));
     // CreateQuestSectionDataArray (0x43518C8): the stage's section 0 is the fever's, played in the song's fever section
     // (FeverSectionNo, from 1); the others follow in order around it
     const [feverSkill, ...others] = set.sections;

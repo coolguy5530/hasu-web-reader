@@ -178,3 +178,24 @@ test("changing decks: the hand is out 0.3 s, and no card is played until the oth
   run(0.3);
   assert.ok(live.hand.ready && live.hand.canSwitch);
 });
+
+test("an EX special appeal can be used once from any place in the deck", () => {
+  const random = rng(8);
+  const byId = new Map(lib.cards.cards.map((c) => [c.id, c]));
+  const ex = lib.cards.cards.find((c) => c.sa && lib.cards.skills[c.sa].ex && c.fits === 3);
+  const song = lib.songs.find((s) => s.term === 103 && s.center !== ex.chara && lib.cards.places[103].some(([, m]) => canPlace(lib, ex, 103, m, true)));
+  const g = MODES.find(([m]) => m === "learning")[1].find((x) => x.song === song.id);
+  const deck = deckOf(103, new Set(), random);
+  for (const s of deck.slots) for (const i of [1, 2, 3]) if (byId.get(s[i])?.series === ex.series) s[i] = i === 1 ? s[i] : 0;
+  const slot = deck.slots.find((s) => canPlace(lib, ex, 103, s[0], true) && s[0] !== song.center);
+  slot[2] = ex.id;
+  const live = new Live(buildSet(lib, song, g.stages[0], chart(song.id), deck, g), { love: 0, fanLevels: {} }, rng(5));
+  const [mine] = live.moreAppeals.filter((a) => a.card.def.id === ex.id);
+  assert.ok(mine && live.listsAppeals && live.appeals[0] === live.appeal);
+  live.start();
+  live.tick(1);
+  live.ap.point = 99;
+  assert.ok(live.specialAppeal(mine));
+  assert.equal(live.specialAppeal(mine), false);
+  assert.equal(live.appeal.used, false);
+});

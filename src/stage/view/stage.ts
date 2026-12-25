@@ -27,9 +27,6 @@ export interface StageCast {
 /** the looks a skill's cut-in can have (skill_effect_<look>_<1-3>) */
 const SKILL_LOOKS = new Set([10000010, 10000020, 10000050, 10000070, 10000100, 10000130]);
 
-/** サモン's cut-in (what 「1033528001」 adds) is in no dump: those special appeals play without one */
-const NOT_IN_DUMP = 80345010;
-
 /** the cards a deck can show, with the ドレスカード and extra special appeals its skills add, their skills' icons, and the special appeals' cut-ins */
 function cardsOf(set: StageSet): { cards: CardDef[]; icons: number[]; looks: number[]; appeals: number[] } {
   const appeals = new Set<number>();
@@ -58,7 +55,6 @@ function cardsOf(set: StageSet): { cards: CardDef[]; icons: number[]; looks: num
         for (const t of set.appealTokens?.[v] ?? []) {
           bare(t.card);
           every(t.skill);
-          for (const [key, s] of Object.entries(set.skills)) if (key.startsWith(`${t.skill}:`)) appeals.add(s.look);
         }
       else if (set.effects[v]) effect(v);
     }
@@ -70,11 +66,13 @@ function cardsOf(set: StageSet): { cards: CardDef[]; icons: number[]; looks: num
       cards.set(c.id, c);
       for (const key of [c.sa, c.skill, c.ability]) skill(key);
     }
+  // QuestLiveSkillCutIn.Initialize (0x431CDA0) readies the center's and the deck's EX ones, by card
   const center = set.deck.find((d) => d.chara === set.music.center)?.main?.sa;
   if (center) appeals.add(set.skills[center].look);
+  for (const d of set.deck) for (const c of [d.main, ...d.sides]) if (c?.sa && set.skills[c.sa].ex) appeals.add(set.skills[c.sa].look);
   // SkillEffect's looks; the others are special appeals', and 0 is a 特性's
   const looks = new Set([...skills].map((k) => set.skills[k].look).filter((l) => SKILL_LOOKS.has(l)));
-  return { cards: [...cards.values()], icons: [...icons], looks: [...looks], appeals: [...appeals].filter((a) => a && a !== NOT_IN_DUMP) };
+  return { cards: [...cards.values()], icons: [...icons], looks: [...looks], appeals: [...appeals].filter(Boolean) };
 }
 
 /** the eActionTypes a deck's skills can have */

@@ -350,6 +350,7 @@ export class CutIns {
 
   /** PlaySpecialSkill: the live's own camera goes off, the cards' actions stop, and only the special appeal shows till it's over */
   private special(skill: SkillModel): void {
+    // (one a skill added has none: PlaySpecialSkill 0x431EDE0 finds no cut-in readied for its card, and returns)
     if (!this.enabled || this.appeal) return;
     const cutin = this.appeals.get(`special_appeal_effect_${skill.data.look}`);
     if (!cutin) return;
