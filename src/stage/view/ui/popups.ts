@@ -200,6 +200,7 @@ export class Popups {
     for (const [i, s] of screens.entries()) {
       s.extra = { digits: pictures.digits, sprite: (n) => pictures.sprite(n) };
       s.batch.mesh.renderOrder = 2_000_000 + i;
+      s.steady = true;
     }
     // --- the menu
     const m = menu.script("TPopupQuestLiveMenu");

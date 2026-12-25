@@ -399,7 +399,7 @@ export class Hand {
       c.leaveHandTo(Board.Deck);
       c.leaveHand();
     }
-    this.leftTarget = [INITIAL, INITIAL];
+    this.leftTarget[1] = INITIAL;
     this.pressed = false;
     deck.merge();
     this.live.on.deckSplit.next(false);

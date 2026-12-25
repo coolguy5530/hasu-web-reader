@@ -65,7 +65,7 @@ export class Play {
       if (this.hold()) view.popups.openAppeals();
     };
     const { popups } = view;
-    popups.onSound = (cue) => sound?.effect(cue);
+    popups.onSound = (cue) => sound?.press(cue);
     popups.onClosed = () => this.resume();
     popups.onRetry = () => o.onAsk("retry");
     popups.onRetire = () => o.onAsk("retire");
@@ -116,7 +116,7 @@ export class Play {
     try {
       const [sound] = await Promise.all([loading, view.load(o.cast, o.set)]);
       signal.throwIfAborted();
-      void sound?.ready([...view.cues, "se_quest_icon_0001", "se_quest_icon_0002", "se_quest_missionok_0001", "se_quest_cardchange_0001"]);
+      void sound?.ready([...view.cues, "se_quest_icon_0001", "se_quest_icon_0002", "se_quest_missionok_0001", "se_quest_cardchange_0001", "se_quest_cancel_0001"]);
       return new Play(view, sound, o, root);
     } catch (e) {
       view.dispose();

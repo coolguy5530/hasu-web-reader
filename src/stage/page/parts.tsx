@@ -46,7 +46,7 @@ export function SectionList({ texts, fever }: { texts: string[]; fever: number }
 export function Sheet({ title, onClose, children, foot, wide = false }: { title: ReactNode; onClose: () => void; children: ReactNode; foot?: ReactNode; wide?: boolean }) {
   return (
     <div className="fixed inset-0 z-[60] flex items-end justify-center bg-black/60 md:items-center" onClick={(e) => e.target === e.currentTarget && onClose()}
-      onKeyDown={(e) => e.key === "Escape" && onClose()}>
+      onKeyDown={(e) => e.key === "Escape" && (e.stopPropagation(), onClose())}>
       <div role="dialog" aria-modal="true" aria-label={typeof title === "string" ? title : undefined}
         className={`flex h-dvh w-full flex-col bg-ink text-fg md:h-[min(860px,92dvh)] md:rounded-lg md:border md:border-line ${wide ? "md:max-w-5xl" : "md:max-w-3xl"}`}>
         <header className="flex items-center gap-2 border-b border-line pl-4 pr-1">
@@ -68,17 +68,24 @@ let sheetLoad: Promise<Sheet> | null = null;
 /** the cards' sheet the live screen draws hands with (frames, AP digits: scripts/export_stage_cards.py); null until it's here */
 function useCardSheet(): Sheet | null {
   const [sheet, setSheet] = useState<Sheet | null>(null);
+  const [tries, setTries] = useState(0);
   useEffect(() => {
     let live = true;
-    sheetLoad ??= fetch(assetUrl(`${CARDS}/cards.json`)).then((r) => {
+    let again = 0;
+    const mine = sheetLoad ??= fetch(assetUrl(`${CARDS}/cards.json`)).then((r) => {
       if (!r.ok) throw new Error(`no card sheet: ${r.status}`);
       return r.json() as Promise<Sheet>;
     });
-    sheetLoad.then((s) => live && setSheet(s), () => (sheetLoad = null));
+    // it didn't come (a dropped connection): ask again while there's a card to draw
+    mine.then((s) => live && setSheet(s), () => {
+      if (sheetLoad === mine) sheetLoad = null;
+      if (live) again = window.setTimeout(() => setTries(tries + 1), 3000);
+    });
     return () => {
       live = false;
+      clearTimeout(again);
     };
-  }, []);
+  }, [tries]);
   return sheet;
 }
 

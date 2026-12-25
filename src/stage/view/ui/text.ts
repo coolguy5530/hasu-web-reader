@@ -176,13 +176,14 @@ function dress(c: CanvasRenderingContext2D, w: number, h: number, scale: number,
   /** how much of a pixel is inside the letters grown by `by` units */
   const cover = (i: number, by: number) => Math.min(1, Math.max(0, 0.5 - (Math.sqrt(outer[i]) - Math.sqrt(inner[i])) + by * scale));
   const [ux, uy] = under ? [Math.round(under.x * scale), Math.round(under.y * scale)] : [0, 0];
+  const rgb = [0, 0, 0];
   for (let y = 0; y < h; y++)
     for (let x = 0; x < w; x++) {
       const i = y * w + x;
       const f = out ? cover(i, wide - out) : 1;
       const o = cover(i, wide + out);
       let a = (outline[3] + (face[3] - outline[3]) * f) * o;
-      const rgb = [0, 1, 2].map((k) => (outline[k] * outline[3] * (1 - f) + face[k] * face[3] * f) * o);
+      for (let k = 0; k < 3; k++) rgb[k] = (outline[k] * outline[3] * (1 - f) + face[k] * face[3] * f) * o;
       if (under && a < 1 && x >= ux && y >= uy && x - ux < w && y - uy < h) {
         const s = cover((y - uy) * w + x - ux, under.wide) * under.color[3] * (1 - a);
         for (let k = 0; k < 3; k++) rgb[k] += under.color[k] * s;

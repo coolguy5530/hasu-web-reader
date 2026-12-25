@@ -303,7 +303,7 @@ export class UiNode {
     if (!txt) return null;
     // words in the world are a fraction of a unit high: lay them out in hundredths
     const k = txt.def.sort ? 100 : 1;
-    const scale = Math.max(0.5, Math.min(4, (this.screen.pixels * this.lossy()) / k));
+    const scale = Math.max(0.5, Math.min(4, (this.screen.pixels * (this.screen.steady ? 1 : this.lossy())) / k));
     const outline = txt.outline?.join() ?? "";
     const key = `${txt.text}|${this.width}|${this.height}|${scale.toFixed(2)}|${outline}`;
     if (this.words?.key !== key) {
@@ -370,6 +370,8 @@ export class Screen {
   unit = 0.01;
   /** screen pixels a canvas unit, for sharp words */
   pixels = 1;
+  /** words are drawn once for the size they rest at, and stretched while a popup grows (drawing them takes a while) */
+  steady = false;
   readonly white: THREE.Texture;
   private readonly byClass = new Map<string, ScriptDef[]>();
   private readonly pictures = new Map<string, Picture>();

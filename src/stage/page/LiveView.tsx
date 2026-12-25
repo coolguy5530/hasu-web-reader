@@ -83,7 +83,7 @@ export function LiveView({ lib, set, cast, onLeave }: { lib: Library; set: Stage
           </div>
         )}
         {(sheet === "retry" || sheet === "retire") && (
-          <div role="alertdialog" aria-modal="true" aria-label={sheet === "retry" ? "Start over?" : "Quit this live?"} onKeyDown={(e) => e.key === "Escape" && close()}
+          <div role="alertdialog" aria-modal="true" aria-label={sheet === "retry" ? "Start over?" : "Quit this live?"} onKeyDown={(e) => e.key === "Escape" && (e.stopPropagation(), close())}
             className="absolute inset-0 flex items-center justify-center bg-black/60 px-6">
             <div className="w-full max-w-sm rounded-lg bg-ink p-5 text-center text-white">
               <p className="text-base font-medium">{sheet === "retry" ? "Start over?" : "Quit this live?"}</p>

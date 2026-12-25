@@ -59,11 +59,23 @@ export class StageSound {
 
   async close(): Promise<void> {
     this.stop();
+    void this.menu?.close();
     await this.ctx.close();
   }
   /** Call it from a tap, or the browser keeps everything silent. */
   async unlock(): Promise<void> {
     await this.ctx.resume();
+  }
+  /** the live's own popups while it's held: that holds all of `ctx`, so they have a context of their own */
+  private menu: AudioContext | null = null;
+  press(name: string): void {
+    const buffer = this.effects.get(name);
+    if (!buffer) return void this.ready([name]).then(() => this.effects.has(name) && this.press(name));
+    this.menu ??= new AudioContext({ latencyHint: "interactive" });
+    void this.menu.resume();
+    const n = new AudioBufferSourceNode(this.menu, { buffer });
+    n.connect(new GainNode(this.menu, { gain: this.json.vol.se ?? 1 })).connect(this.menu.destination);
+    n.start();
   }
   start(): void {
     this.stop();
@@ -88,7 +100,24 @@ export class StageSound {
   }
   /** Hold everything where it is, clock and all, and go on again. */
   pause(on: boolean): void {
-    void (on ? this.ctx.suspend() : this.ctx.resume());
+    if (on) {
+      this.waking = null;
+      void this.ctx.suspend();
+      return;
+    }
+    const w = (this.waking = this.ctx.resume());
+    void w.then(() => {
+      if (this.waking === w) this.waking = null;
+    }, () => {});
+  }
+  /** going on again, which takes a moment: what's to sound meanwhile waits for it */
+  private waking: Promise<void> | null = null;
+  /** true when it can sound now; else `then` is called once it can, if it's on its way */
+  private awake(then: () => void): boolean {
+    if (this.ctx.state === "running") return true;
+    const w = this.waking;
+    void w?.then(() => this.waking === null && this.ctx.state === "running" && then(), () => {});
+    return false;
   }
   /** Song time as heard, in seconds (0 until it starts). */
   get time(): number {
@@ -112,7 +141,7 @@ export class StageSound {
     return !!this.voice;
   }
   speak(cue: string): void {
-    if (this.ctx.state !== "running") return;
+    if (!this.awake(() => this.speak(cue))) return;
     const n = new AudioBufferSourceNode(this.ctx);
     this.voice = n;
     const done = () => {
@@ -144,7 +173,7 @@ export class StageSound {
 
   effect(name: string): void {
     const buffer = this.effects.get(name);
-    if (this.ctx.state !== "running") return;
+    if (!this.awake(() => this.effect(name))) return;
     if (!buffer) return void this.ready([name]).then(() => this.effects.has(name) && this.effect(name));
     const n = new AudioBufferSourceNode(this.ctx, { buffer });
     n.connect(this.seOut);
