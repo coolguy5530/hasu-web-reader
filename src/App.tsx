@@ -148,13 +148,13 @@ function translateSceneComment(commentJp: string | null): string {
 
 // a line's voice that doesn't start (a stalled download) holds its stage this long at most
 const LINE_START_TIMEOUT_MS = 2000;
+/** Up next shows in a part's last this many lines. */
+const UP_NEXT_LINES = 3;
 // auto mode reading on into the next part of the same recording: the voice plays on into the line while its stage comes
 // in for this long, then holds until it's ready (a cached line's gate settles well within it)
 const VOICE_HOLD_MS = 150;
 /** localStorage: the reader's Read on setting ("1" on). */
 const READ_ON_KEY = "hasu-reader.read-on";
-/** Up next shows in a part's last this many lines. */
-const UP_NEXT_LINES = 3;
 
 // the stage subtitles' languages, picked in the drawer, the full-screen settings and the panel under the progress bar
 const SUBTITLE_LANGUAGE_OPTIONS = (
@@ -803,6 +803,8 @@ export default function App() {
   const scenarioScriptId = scenario?.scriptId ?? null;
   const nearEnd = !!scenario && currentTurnIndex >= scenario.turns.length - UP_NEXT_LINES;
   const timelineComplete = !!timelineData?.lives && storyLivesComplete();
+  // (Auto mode's Read on waits for it to arrive, not for each reload after a failed part of it: that would restart its wait)
+  const timelineLoaded = !!timelineData;
   useEffect(() => {
     if (!scenarioScriptId || !firstTurnReady || timelineComplete) return;
     let live = true;
@@ -1100,7 +1102,7 @@ export default function App() {
     // Auto stops (but while Read on is on and the timeline is still loading, it waits for it: this effect runs again when
     // it arrives)
     if (last && !closingAhead && !readOnWouldContinueRef.current) {
-      if (readOn && !timelineData) return;
+      if (readOn && !timelineLoaded) return;
       setAutoPlay(false);
       return;
     }
@@ -1129,7 +1131,7 @@ export default function App() {
       setCurrentTurnIndex((i) => Math.min(i + 1, scenario.turns.length - 1));
     }, waitMs);
     return () => window.clearTimeout(timer);
-  }, [autoPlay, lineFinished, currentTurn, scenario, settings.autoPlayDelaySec, sharesVoiceWithNext, stageReady, closingAhead, readOn, timelineData]);
+  }, [autoPlay, lineFinished, currentTurn, scenario, settings.autoPlayDelaySec, sharesVoiceWithNext, stageReady, closingAhead, readOn, timelineLoaded]);
 
   // Keep a shared multi-line recording running past the split point only in auto mode
   useEffect(() => {
@@ -1574,7 +1576,7 @@ export default function App() {
       <UpNextCard
         item={upNext}
         passed={upNextFound?.passed ?? []}
-        partAfterLive={upNext?.kind === "live" ? upNextFound?.part ?? null : null}
+        partAfterLive={upNext.kind === "live" ? upNextFound?.part ?? null : null}
         currentSeriesId={currentSeriesId}
         onOpenPart={openPart}
         onDismiss={() => setUpNextHiddenFor(scenario.scriptId)}
