@@ -52,6 +52,7 @@ export function VoiceBar({ voice, lang, name, onInteract, className = "", childr
   const fill = useRef<HTMLDivElement>(null);
   const knob = useRef<HTMLDivElement>(null);
   const time = useRef<HTMLSpanElement>(null);
+  const length = useRef<HTMLSpanElement>(null);
   // a drag's point, s: the knob and time follow it, and the line seeks there once, on release (a seek per move would
   // restart the voice and re-render the page a hundred times a second)
   const drag = useRef<number | null>(null);
@@ -71,6 +72,7 @@ export function VoiceBar({ voice, lang, name, onInteract, className = "", childr
         }
         if (knob.current) knob.current.style.visibility = "hidden";
         if (time.current) time.current.textContent = loading === null ? "…" : `${Math.round(loading * 100)}%`;
+        if (length.current) length.current.textContent = "";
         return;
       }
       if (fill.current) {
@@ -84,7 +86,8 @@ export function VoiceBar({ voice, lang, name, onInteract, className = "", childr
       if (fill.current) fill.current.style.width = `${f * 100}%`;
       if (knob.current) knob.current.style.left = `${f * 100}%`;
       // (the total rounded up, so a 1.8 s line ends at 0:02, not past its own 0:01)
-      if (time.current) time.current.textContent = `${fmt(at)} / ${total ? fmt(Math.ceil(total)) : "-:--"}`;
+      if (time.current) time.current.textContent = fmt(at);
+      if (length.current) length.current.textContent = ` / ${total ? fmt(Math.ceil(total)) : "-:--"}`;
       track.current?.setAttribute("aria-valuenow", String(Math.round(at)));
     };
     draw.current();
@@ -177,7 +180,12 @@ export function VoiceBar({ voice, lang, name, onInteract, className = "", childr
         <div ref={fill} className="absolute left-0 top-1/2 h-1 -translate-y-1/2 rounded bg-action-gradient" />
         <div ref={knob} className="absolute top-1/2 h-3 w-3 -translate-x-1/2 -translate-y-1/2 rounded-full bg-white shadow" />
       </div>
-      <span ref={time} className="shrink-0 pr-1 font-sans text-[11px] tabular-nums text-white/85" />
+      {/* the time: on a phone, where the playhead shares the row with the picture's buttons, only where it stands (none
+          under 375 px); the whole length from 640 px */}
+      <span className="hidden shrink-0 pr-1 font-sans text-[11px] tabular-nums text-white/85 xs:inline">
+        <span ref={time} />
+        <span ref={length} className="hidden sm:inline" />
+      </span>
       {children}
     </div>
   );
