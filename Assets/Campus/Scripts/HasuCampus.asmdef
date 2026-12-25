@@ -1,6 +1,6 @@
 {
     "name": "HasuCampus",
-    "references": ["Core", "UnityEngine.UI"],
+    "references": ["Core"],
     "includePlatforms": [],
     "excludePlatforms": [],
     "allowUnsafeCode": false,

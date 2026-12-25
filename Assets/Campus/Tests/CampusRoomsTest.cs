@@ -247,6 +247,12 @@ public class CampusRoomsTest
         Log($"her z after running at the front wall: {boot.Player.transform.position.z:F2} (the wall, drawn from inside only, at 1.8)");
         Assert.Less(boot.Player.transform.position.z, 1.8f, "she went through the room's front wall");
 
+        // the places (P): a card for the campus and each room, the one she's in ticked
+        boot.ShowPlaces();
+        Assert.AreEqual(CampusRooms.All.Length + 1, boot.Menu.Count, "the places list");
+        yield return ShotWithUI(cam, "places");
+        boot.Menu.Hide();
+
         // back out through the door, to the marker by the gate
         clip = ClipRecorder.Begin("door-marker", cam, ui, pause: () => boot.Busy); // (not the places loading)
         boot.Player.PlaceAt(CampusBootstrap.RoomDoor + Vector3.left * 0.3f, 90);

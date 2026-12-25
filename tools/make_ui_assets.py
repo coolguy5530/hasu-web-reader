@@ -4,6 +4,9 @@
 - The story's little face icons (charamini_icon_face_sd_<cid>_01, the minimap's pins and the character menu) are WebP
   in the store, which Unity can't decode (Texture2D.LoadImage reads PNG and JPEG only): each becomes a PNG in
   Local/charaicon/.
+- The costume thumbnails (live/costume-thumb/<id>.webp, 300x400, scripts/render_costume_thumbs.mjs: the character
+  viewer's Outfit cards) and the places' thumbnails (3d/room_thumbs/<NN>.webp: the rooms and stage 38), for the
+  wardrobe's and the places' cards: JPEGs in Local/costume-thumb/ and Local/room-thumb/.
 - The message window's font, Klee One SemiBold from the APK (the store's woff2 cut, scripts/export_novel_font.py), as a
   TTF in Local/fonts/: Unity's FreeType can't open woff2.
 
@@ -23,6 +26,23 @@ STORE = Path(os.environ.get("HASU_ASSET_STORE", Path(os.environ.get("HASU_WEB_RE
 # The Buds' eight (public/data/campus/npcs.json)
 CIDS = [1031, 1032, 1033, 1041, 1042, 1043, 1051, 1052]
 FONTS = ["KleeOne-SemiBold-message", "KleeOne-SemiBold-novel"]
+# the campus and the members' rooms (CampusRooms.cs)
+PLACES = ["38", "06", "09", "10", "11", "12", "15", "27", "28", "29", "32", "34"]
+
+
+def thumbs(src_dir: Path, names: list[str] | None, out_dir: Path):
+    """WebP thumbnails as JPEGs (Unity's LoadImage reads PNG and JPEG): every one in src_dir, or those named."""
+    out_dir.mkdir(parents=True, exist_ok=True)
+    srcs = [src_dir / f"{n}.webp" for n in names] if names else sorted(src_dir.glob("*.webp"))
+    n = 0
+    for src in srcs:
+        if not src.exists():
+            print(f"missing {src}")
+            continue
+        with Image.open(src) as im:
+            im.convert("RGB").save(out_dir / f"{src.stem}.jpg", quality=90)
+        n += 1
+    print(f"wrote {n} to {out_dir}")
 
 
 def main():
@@ -37,6 +57,8 @@ def main():
         with Image.open(src) as im:
             im.convert("RGBA").save(out)
         print(f"wrote {out}")
+    thumbs(STORE / "live" / "costume-thumb", None, LOCAL / "costume-thumb")
+    thumbs(STORE / "3d" / "room_thumbs", PLACES, LOCAL / "room-thumb")
     fonts = LOCAL / "fonts"
     fonts.mkdir(parents=True, exist_ok=True)
     for name in FONTS:

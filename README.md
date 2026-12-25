@@ -42,7 +42,8 @@ game dump, the bundle index, the asset store and the Mac's heavy-job lock; the c
      mesh from our exports of stage 38 and the rooms → `Local/collision_NN.bin` (the game's own meshes are unreadable to
      scripts)
    - `uv run --with pillow --with fonttools --with brotli python -I tools/make_ui_assets.py`: the
-     story's face icons as PNGs → `Local/charaicon/` (the store's are WebP, which Unity can't decode), and Klee One as
+     story's face icons as PNGs → `Local/charaicon/`, the costume and place thumbnails for the wardrobe's and the
+     places' cards as JPEGs → `Local/costume-thumb/`, `Local/room-thumb/` (the store's are WebP, which Unity can't decode), and Klee One as
      a TTF → `Local/fonts/` (the store's is woff2, which Unity's FreeType can't open)
 4. Open this folder in Unity, open `Assets/Campus/Campus.unity` (or menu **Campus ▸ Make the scene**), press Play.
 

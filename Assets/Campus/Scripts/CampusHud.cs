@@ -28,7 +28,8 @@ namespace HasuCampus
         /// <summary>The message window's text (storyLine.ts MESSAGE and NAME), and its outline: 0.05 em outside the glyph.</summary>
         const float MessageSize = 52, NameSize = 40, EnglishSize = 28, OutlineEm = 0.05f;
         /// <summary>The site's colours (docs/ui.md): the game's filled-control gradient, the minimap's arrow.</summary>
-        static readonly Color GradFrom = Hex("#65defc"), GradTo = Hex("#938aff"), Arrow = Hex("#ea6a9e"), Ink = Hex("#10131b");
+        static readonly Color GradFrom = Hex("#65defc"), GradTo = Hex("#938aff"), Arrow = Hex("#ea6a9e");
+        internal static readonly Color Ink = Hex("#10131b");
         /// <summary>Each member's colour (src/live/memberColors.ts MEMBER_COLORS).</summary>
         static readonly Dictionary<int, Color> MemberColors = new Dictionary<int, Color>
         {
@@ -47,6 +48,10 @@ namespace HasuCampus
         FontDefinition? story;
         FontDefinition ui;
         Texture2D gradient, shade;
+        /// <summary>For the parts drawn on the same panel (CampusMenu's lists): its root, the buttons' gradient, the story's font.</summary>
+        internal VisualElement Root => root;
+        internal Texture2D ButtonGradient => gradient;
+        internal FontDefinition? StoryFontDef => story;
         CampusMap map;
         bool fullMap;
 
@@ -391,7 +396,7 @@ namespace HasuCampus
         public void ToggleMenu()
         {
             bool open = !MenuOpen;
-            if (open && (Talking || boot.Busy)) return;
+            if (open && (Talking || boot.Busy || (boot.Menu != null && boot.Menu.Open))) return;
             menu.style.display = open ? DisplayStyle.Flex : DisplayStyle.None;
             if (!open) return;
             menuGrid.Clear();
@@ -425,7 +430,7 @@ namespace HasuCampus
 
         // ------------------------------------------------------------------ parts
 
-        Label Text(string s, float size, VisualElement parent, FontDefinition? font = null)
+        internal Label Text(string s, float size, VisualElement parent, FontDefinition? font = null)
         {
             var l = new Label(s) { pickingMode = PickingMode.Ignore };
             l.style.fontSize = size;
@@ -446,7 +451,7 @@ namespace HasuCampus
         }
 
         /// <summary>A rounded button: the site's gradient (or a plain colour set after), text in `ink`.</summary>
-        static VisualElement Pill(Texture2D bg, Color ink)
+        internal static VisualElement Pill(Texture2D bg, Color ink)
         {
             var p = new VisualElement();
             p.style.flexDirection = FlexDirection.Row;
@@ -473,10 +478,10 @@ namespace HasuCampus
             return f;
         }
 
-        static void Radius(VisualElement e, float r) =>
+        internal static void Radius(VisualElement e, float r) =>
             e.style.borderTopLeftRadius = e.style.borderTopRightRadius = e.style.borderBottomLeftRadius = e.style.borderBottomRightRadius = r;
 
-        static void Border(VisualElement e, float w, Color c)
+        internal static void Border(VisualElement e, float w, Color c)
         {
             e.style.borderLeftWidth = e.style.borderRightWidth = e.style.borderTopWidth = e.style.borderBottomWidth = w;
             e.style.borderLeftColor = e.style.borderRightColor = e.style.borderTopColor = e.style.borderBottomColor = c;
@@ -485,10 +490,7 @@ namespace HasuCampus
         /// <summary>The story's little face icon (charamini_icon_face_sd), from tools/make_ui_assets.py's PNG (the store's is WebP).</summary>
         static Texture2D Icon(int cid)
         {
-            var path = Path.Combine(Application.dataPath, "..", "Local", "charaicon", $"charamini_icon_face_sd_{cid}_01.png");
-            if (!File.Exists(path)) { Debug.LogWarning($"[campus] no {path}: run tools/make_ui_assets.py"); return null; }
-            var t = new Texture2D(2, 2, TextureFormat.RGBA32, false) { name = Path.GetFileName(path) };
-            return t.LoadImage(File.ReadAllBytes(path)) ? t : null;
+            return CampusMenu.Pictures.Local(Path.Combine("charaicon", $"charamini_icon_face_sd_{cid}_01.png"), TextureFormat.RGBA32);
         }
 
         static Texture2D Gradient(Color a, Color b, bool horizontal)
