@@ -153,7 +153,9 @@ displayed under each playable voice line on the card page (credited and linked b
   not on screen loads from there, `ViewVideo`'s `startAt`). The get movie's BGM holds with it and fades out at the
   line's end, as before; play or a seek back from the end brings it back. A training movie's own BGM (#516) holds
   with it too, and plays on past the line's end, as the gallery keeps it until the movie closes. Stop puts a movie back at its start, held, and
-  ends a line on its own. A Voices row's button pauses and plays its line the same way. The gacha's popup has no bar
+  ends a line on its own. A Voices row's button pauses and plays its line the same way. While a line's file downloads (seconds on a slow link), the bar's
+  track fills with the download and its time shows the percentage (pulsing while there's no size to go by, or while it
+  decodes), its play button spins, and the tapped Voices row spins with a thin download line (`lineLoading`). The gacha's popup has no bar
   or list (the user's call).
 - Beta only besides the English: the playing line's subtitles inside its Voices row with the phrase highlighted,
   transcripts collapsed by default, and full screen for the movies (#412).
