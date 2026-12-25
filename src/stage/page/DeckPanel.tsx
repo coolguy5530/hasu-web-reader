@@ -72,6 +72,7 @@ export function DeckPanel({ lib, term, decks, deck, onChoose, onSave, onDelete }
       <ul className="mt-3 grid grid-cols-3 gap-x-3 gap-y-4 sm:grid-cols-5 md:grid-cols-3 lg:grid-cols-5">
         {places.map((chara) => {
           const [, main, ...sides] = slot(chara);
+          const n = sideSlots(term, chara);
           const name = isFree(chara) ? "Free slot" : CAST_NAMES_EN[chara];
           const face = (id: number, place: 1 | 2 | 3, className: string) => {
             const c = byId.get(id);
@@ -89,10 +90,11 @@ export function DeckPanel({ lib, term, decks, deck, onChoose, onSave, onDelete }
                 {!isFree(chara) && <MemberBadge characterId={chara} size={14} decorative />}
                 <span className="truncate">{name}</span>
               </p>
+              {/* one side card is as big as the main one; two (103rd term and before) stack beside it */}
               <div className="flex items-end gap-1">
-                {!isFree(chara) && face(main, 1, "w-[62%]")}
-                <span className={`flex gap-1 ${isFree(chara) ? "w-full" : "min-w-0 flex-1 flex-col"}`}>
-                  {Array.from({ length: sideSlots(term, chara) }, (_, i) => face(sides[i] ?? 0, (2 + i) as 2 | 3, "min-w-0 flex-1"))}
+                {!isFree(chara) && face(main, 1, n === 1 ? "min-w-0 flex-1" : "w-[62%]")}
+                <span className={`flex gap-1 ${isFree(chara) ? "w-full" : n === 1 ? "min-w-0 flex-1" : "min-w-0 flex-1 flex-col"}`}>
+                  {Array.from({ length: n }, (_, i) => face(sides[i] ?? 0, (2 + i) as 2 | 3, "min-w-0 flex-1"))}
                 </span>
               </div>
             </li>
