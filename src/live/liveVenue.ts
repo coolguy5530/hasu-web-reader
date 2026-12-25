@@ -913,6 +913,23 @@ export class LiveVenue {
         });
       }
       const root = scene.children[0] ?? scene; // the prefab root: what WorldPosition/WorldRotation move
+      if (entry.parts) {
+        // the parts, their subtrees and their ancestors stay; every other branch is hidden
+        const parts: THREE.Object3D[] = [];
+        scene.traverse((o) => entry.parts!.includes(o.name) && parts.push(o));
+        if (parts.length < entry.parts.length) console.warn(`[live] prop ${propAssetId(entry.prop)}: parts ${entry.parts} not all found`);
+        const keep = new Set<THREE.Object3D>();
+        for (const p of parts) {
+          p.traverse((c) => keep.add(c));
+          for (let a = p.parent; a; a = a.parent) keep.add(a);
+        }
+        scene.traverse((o) => !keep.has(o) && (o.visible = false));
+        // the recorded Move placed the old prefab, which was the part alone: the part's origin goes to the root's
+        if (entry.partAtMove) {
+          scene.updateMatrixWorld(true);
+          for (const p of parts) p.position.copy(p.parent!.worldToLocal(root.getWorldPosition(new THREE.Vector3())));
+        }
+      }
       venue.add(scene);
       const screens = entry.images?.length ? new TvScreens(scene, this.assetBase, () => this.invalidate()) : null;
       this.roomProps.push({ entry, root, rest: { position: root.position.clone(), quaternion: root.quaternion.clone() }, screens });
