@@ -2,194 +2,129 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { atLeast } from "../live/LiveSubtitles";
 import { MEMBER_COLORS } from "../live/memberColors";
 import { voiceCuesFor, type CardDetail, type VoiceSubCue } from "./cardDetail";
-import { gachaSound, useActiveVoice, type ActiveVoice } from "./sound";
+import { gachaSound, useActiveVoice } from "./sound";
 import type { Lang } from "./strings";
 
 /**
- * Timed subtitle overlay and inline voice-row highlight for card voice lines (#156, #412).
- *
- * Uses the same member-tinted translucent dark box styling as `LiveSubtitles` (`atLeast(color, 0.42)` on
- * `bg-black/80`), driven off `gachaSound`'s Web Audio clock (`gachaSound.voiceTime`) with zero 60 fps React
- * churn (state updates only when the active phrase index changes). Handles seamless fade-out -> fade-in
- * transitions both between phrases and when a manual voice overrides an active get movie.
+ * A card's voice lines as subtitles over its picture (#156): the get movie's and training movie's lines and one played
+ * from the Voices list, all on gachaSound's one voice channel, timed off its audio clock (scripts/align_card_voices.py
+ * --ja-only). The box is LiveSubtitles' (the speaker's colour on black). On the beta the English line shows over the
+ * Japanese in the English UI, and each row in Voices has its transcript (VoiceRowBody).
  */
 
-interface ActiveSubtitleSnapshot {
-  voiceId: number;
-  cueIdx: number;
-  cue: VoiceSubCue;
-}
-
-function findCueIndex(cues: VoiceSubCue[], t: number): number {
+function cueAt(cues: VoiceSubCue[], t: number): number {
   let lo = 0;
   let hi = cues.length - 1;
   while (lo <= hi) {
     const mid = (lo + hi) >> 1;
-    const c = cues[mid];
-    if (t < c.s) hi = mid - 1;
-    else if (t > c.e) lo = mid + 1;
+    if (t < cues[mid].s) hi = mid - 1;
+    else if (t > cues[mid].e) lo = mid + 1;
     else return mid;
   }
   return -1;
 }
 
-/**
- * Tracks the currently spoken phrase of `series`'s active voice line (get movie or manual).
- * Returns the active `ActiveVoice`, its expanded `cues`, the active `cueIdx` (-1 during silence),
- * and a `progressEl` callback ref to animate an inline progress bar directly in rAF.
- */
-export function useActiveVoiceSub(series: number, detail: CardDetail | null, defaultCid: number | null) {
-  const rawActive = useActiveVoice();
-  const active: ActiveVoice | null = rawActive && rawActive.series === series ? rawActive : null;
-  const cues = useMemo(
-    () => (active ? voiceCuesFor(detail, active.cue, defaultCid) : []),
-    [active?.cue, detail, defaultCid],
-  );
-  // the line's length from the card's data (sound.ts's ActiveVoice carries none), for the progress bar
-  const duration = active ? detail?.voiceLen?.[active.cue] ?? 0 : 0;
+/** The line of `series` on the voice channel, its subtitles, and the one being said where its clock stands (-1 between
+ *  them, or while `enabled` is off, when nothing ticks); state changes only when that index does, not every frame. */
+export function useActiveVoiceSub(series: number, detail: CardDetail | null, defaultCid: number | null, enabled = true) {
+  const voice = useActiveVoice();
+  const active = voice && voice.series === series ? voice : null;
+  const cues = useMemo(() => (active ? voiceCuesFor(detail, active.cue, defaultCid) : []), [active?.cue, detail, defaultCid]);
   const [cueIdx, setCueIdx] = useState(-1);
-  const barRef = useRef<HTMLDivElement | null>(null);
-
+  // a row's thin progress line (VoiceRowBody), its width set each frame
+  const barRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (!active || active.startedAt === null || !cues.length) {
-      setCueIdx(-1);
-      if (barRef.current) barRef.current.style.width = "0%";
-      return;
-    }
+    if (!enabled || !active || !cues.length) return setCueIdx(-1);
+    // where the clock stands now (held while paused, moved by a seek), then each frame while it runs
+    const at = () => {
+      const v = gachaSound.activeVoice();
+      if (v?.id !== active.id) return -1;
+      const s = gachaSound.voiceTime(v);
+      if (barRef.current) barRef.current.style.width = `${v.length ? Math.min(100, Math.max(0, (s / v.length) * 100)) : 0}%`;
+      return cueAt(cues, s);
+    };
+    setCueIdx(at());
+    if (!active.playing) return;
     let raf = 0;
-    let lastIdx = -2;
     const tick = () => {
-      const t = gachaSound.voiceTime(active);
-      const idx = findCueIndex(cues, t);
-      if (idx !== lastIdx) {
-        lastIdx = idx;
-        setCueIdx(idx);
-      }
-      if (barRef.current && duration > 0) {
-        const pct = Math.min(100, Math.max(0, (t / duration) * 100));
-        barRef.current.style.width = `${pct.toFixed(2)}%`;
-      }
+      setCueIdx(at());
       raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [active?.id, active?.startedAt, duration, cues]);
-
+  }, [active?.id, active?.playing, active?.seeks, active?.length, cues, enabled]);
   return { active, cues, cueIdx, barRef };
 }
 
-/** Smoothly transitioning subtitle box over the hero stage / get movie (inline and fullscreen). */
-export function HeroVoiceSubtitles({
-  series,
-  detail,
-  defaultCid,
-  lang,
-  enabled = true,
-  lift = 12,
-  fullscreen = false,
-}: {
+type Shown = { voiceId: number; cueIdx: number; cue: VoiceSubCue };
+
+/** The subtitle over the picture: the outgoing line fades out before the next fades in, a quicker fade between two
+ *  phrases of one line than when another line takes over. `lift` keeps it above the picture's bottom buttons. */
+export function HeroVoiceSubtitles({ series, detail, defaultCid, lang, enabled = true, lift = 12, fullscreen = false }: {
   series: number;
   detail: CardDetail | null;
   defaultCid: number | null;
+  /** the English line, where there is one, over the Japanese in the English UI */
   lang: Lang;
   enabled?: boolean;
-  /** Bottom clearance in px (above bottom corner controls or fullscreen chrome). */
   lift?: number;
+  /** over a full-screen movie: larger */
   fullscreen?: boolean;
 }) {
-  const { active, cues, cueIdx } = useActiveVoiceSub(series, detail, defaultCid);
-  const wanted: ActiveSubtitleSnapshot | null =
-    enabled && active && cueIdx >= 0 && cues[cueIdx]
-      ? { voiceId: active.id, cueIdx, cue: cues[cueIdx] }
-      : null;
-
-  // Two-phase smooth fade: when switching voices (e.g. get movie -> manual override) or clearing,
-  // fade the outgoing line to opacity 0 first (~180 ms), then swap and fade the incoming line in cleanly.
-  const [shown, setShown] = useState<ActiveSubtitleSnapshot | null>(null);
+  const { active, cues, cueIdx } = useActiveVoiceSub(series, detail, defaultCid, enabled);
+  const wanted: Shown | null = enabled && active && cueIdx >= 0 && cues[cueIdx] ? { voiceId: active.id, cueIdx, cue: cues[cueIdx] } : null;
+  const [shown, setShown] = useState<Shown | null>(null);
   const [visible, setVisible] = useState(false);
   const timer = useRef<number | null>(null);
+  const raf = useRef(0);
 
   useEffect(() => {
-    if (timer.current !== null) {
-      clearTimeout(timer.current);
-      timer.current = null;
-    }
+    // a fade-in queued by the last swap mustn't land after this run hides the box
+    if (timer.current !== null) clearTimeout(timer.current);
+    timer.current = null;
+    cancelAnimationFrame(raf.current);
     if (!wanted) {
       setVisible(false);
-      timer.current = window.setTimeout(() => {
-        setShown(null);
-        timer.current = null;
-      }, 220);
+      timer.current = window.setTimeout(() => setShown(null), 220);
       return;
     }
-    // Same phrase already visible: keep steady
     if (shown && shown.voiceId === wanted.voiceId && shown.cueIdx === wanted.cueIdx) {
       setVisible(true);
       return;
     }
-    // Voice override or phrase swap while another line is visible: brief fade-out -> swap -> fade-in
     if (shown && visible) {
-      const fadeMs = shown.voiceId !== wanted.voiceId ? 180 : 110;
       setVisible(false);
       timer.current = window.setTimeout(() => {
-        setShown(wanted);
-        requestAnimationFrame(() => setVisible(true));
         timer.current = null;
-      }, fadeMs);
+        setShown(wanted);
+        raf.current = requestAnimationFrame(() => setVisible(true));
+      }, shown.voiceId !== wanted.voiceId ? 180 : 110);
       return;
     }
-    // Appearing from silence
     setShown(wanted);
-    const raf = requestAnimationFrame(() => setVisible(true));
-    return () => cancelAnimationFrame(raf);
+    raf.current = requestAnimationFrame(() => setVisible(true));
   }, [wanted?.voiceId, wanted?.cueIdx, enabled]);
-
   useEffect(() => () => {
     if (timer.current !== null) clearTimeout(timer.current);
+    cancelAnimationFrame(raf.current);
   }, []);
 
   if (!shown) return null;
   const { cue } = shown;
-  const primary = lang === "en" && cue.en ? cue.en : cue.ja;
-  const secondary = lang === "en" && cue.en && cue.ja ? cue.ja : null;
-  if (!primary) return null;
-
-  const rawHex = cue.c !== null ? MEMBER_COLORS[cue.c] : undefined;
-  const tint = rawHex ? atLeast(rawHex, 0.48) : "#ffffff";
-
+  const en = lang === "en" ? cue.en : "";
+  if (!en && !cue.ja) return null;
+  const hex = cue.c !== null ? MEMBER_COLORS[cue.c] : undefined;
+  const big = fullscreen ? "text-[clamp(14px,2.4vmin,22px)]" : "text-[clamp(12px,1.7vw,15px)]";
   return (
-    <div
-      aria-live="polite"
-      className="pointer-events-none absolute inset-x-0 z-20 flex justify-center px-4 transition-[bottom] duration-200 ease-out sm:px-14"
-      style={{ bottom: lift }}
-    >
-      <div
-        className={`max-w-[min(92%,42rem)] text-center transition-opacity duration-200 ease-out motion-reduce:transition-none ${
-          visible ? "opacity-100" : "opacity-0"
-        }`}
-      >
-        <div
-          className={`inline-block rounded-lg bg-black/80 px-3 py-1.5 shadow-lg backdrop-blur-[2px] ${
-            fullscreen ? "px-4 py-2" : ""
-          }`}
-        >
-          <p
-            lang={lang === "en" && cue.en ? "en" : "ja"}
-            className={`whitespace-pre-line font-medium leading-snug ${
-              lang === "en" && cue.en ? "" : "font-jp"
-            } ${fullscreen ? "text-[clamp(14px,2.4vmin,22px)]" : "text-[clamp(12px,1.7vw,15px)]"}`}
-            style={{ color: tint }}
-          >
-            {primary}
+    <div aria-live="polite" className="pointer-events-none absolute inset-x-0 z-20 flex justify-center px-4 transition-[bottom] duration-200 ease-out sm:px-14" style={{ bottom: lift }}>
+      <div className={`max-w-[min(92%,42rem)] text-center transition-opacity duration-200 ease-out motion-reduce:transition-none ${visible ? "opacity-100" : "opacity-0"}`}>
+        <div className="inline-block rounded-lg bg-black/80 px-3 py-1.5 shadow-lg">
+          <p lang={en ? "en" : "ja"} className={`whitespace-pre-line font-medium leading-snug ${en ? "" : "font-jp"} ${big}`} style={{ color: hex ? atLeast(hex, 0.48) : "#ffffff" }}>
+            {en || cue.ja}
           </p>
-          {secondary && (
-            <p
-              lang="ja"
-              className={`mt-0.5 whitespace-pre-line font-jp leading-snug text-white/80 ${
-                fullscreen ? "text-[clamp(11px,1.7vmin,16px)]" : "text-[clamp(10px,1.3vw,12px)]"
-              }`}
-            >
-              {secondary}
+          {en && cue.ja && (
+            <p lang="ja" className={`mt-0.5 whitespace-pre-line font-jp leading-snug text-white/80 ${fullscreen ? "text-[clamp(11px,1.7vmin,16px)]" : "text-[clamp(10px,1.3vw,12px)]"}`}>
+              {cue.ja}
             </p>
           )}
         </div>

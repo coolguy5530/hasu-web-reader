@@ -10,8 +10,8 @@ or change GCP, so they need the user's go-ahead first (CLAUDE.md, "Workflow").
 
 Other sessions have these. Check before starting something that overlaps.
 
-- **School Idol Stage in the browser** (#490) (2026-12-23, `docs/school-idol-stage.md`): the engine is on `beta-slice/idol-stage`; next the picture for
-  ハートにQ (#492), Dream Believers' deck (#493), the beta tab (#494), then the other effects (#495) and songs, decks and modes (#496).
+- **School Idol Stage in the browser** (#490) (2026-12-23, `docs/school-idol-stage.md`): on `beta-slice/idol-stage`. Every effect, song, card and solo stage is
+  in, with the cut-ins, special appeals, voices and the page (2026-12-24). Left: what `docs/school-idol-stage.md` lists under "What stands in".
 - **Akiba Dome floor** (`fes-20250126`): the venue scene holds two venue sets,
   `Sc_bg030_AkibaDome` and `Sc_bg030_AkibaDome_AfterMC`, at the same place, so their floors z-fight. Which
   set shows when has to come from the game's code, not a guess (worktree `stage-floor`). The same session
@@ -19,17 +19,19 @@ Other sessions have these. Check before starting something that overlaps.
 
 ## Choreo viewer (`live.html`)
 
-- **2023 Fes×LIVE: expression packets about 0.25 s late on the video** (#468) (2026-12-23): in fes-20231129 the eyes shut
-  0.13–0.17 s before each switch instead of 0.1 s after (wm-20231102 is on time). Measure the other 2023 lives and shift
-  their expression packets per live if it's steady.
+- **Particle size limits, 3D rotation and long prewarms** (#505) (2026-12-24): measured in Unity for School Idol Stage; the live
+  viewer caps sizes by the view's height (Unity: width), leaves out two start angles (five cloud systems on stages 04, 21, 38)
+  and starts long-lived systems thin. Fix, then check against the archive video.
 - **Exports and screenshots leave out the cover still** (#400) (2026-12-22, from #399's review): a cover is a DOM image over
   the canvas, so MP4 export, screenshots and Photo Studio save the 3D stage under it (the 13 audio-only streams, and
   since #399 the On air view of any stream with covers). Draw the active cover into the captured frame.
-- **MRS With×MEETS against their archive videos, the rest of what's off** (2026-12-23, all 61 compared, two moments each;
-  grids and REPORT.md in `~/.cache/hasu-web-reader/wm-step2/`; the user: none expected, tackle them): room dressing
-  missing (#444); costume, hair and cloth glitches (#446); member spacing, a black hall floor, shadows (#447); the
-  club-room props still out #175. Props that never moved (#443), blank boards (#394) and hidden items worn (#445) were the MRS
-  export ignoring the init lists, fixed 2026-12-23; the club-room ids mapped the same day (#171).
+- **MRS With×MEETS: what's left from the archive comparison** (#444, #446) (2026-12-23, all 61 compared with their
+  archive videos; grids in `~/.cache/hasu-web-reader/wm-step2/`). Done 2026-12-24: Kozue's top shelf, Sayaka's 2024
+  shelves (083) and the club room's ema (rebuilt), `src/live/venueDressing.ts`. Still to check: the cords on Izumi's
+  clothes rack (wm-20250417, -0519: the broadcast has black cords where the viewer draws a beige cloth), wm-20250505's
+  small green object at the frame's top, and a red shard under Kaho's chin in wm-20250313 at 2034 s (her hair's shadow
+  colour: probably a hair tip through the collar, a cloth collision; needs the Unity cloth oracle). The 2023 club-room
+  props still out are #175.
 - **My camera: camera work people script themselves** (#187) (2026-12-18): built, in the beta lane (`docs/beta.md`); its PR was closed (2026-12-19), so it lives only in `beta`. Redone the same day as an action list after a tester found the first controls confusing: KEY (linear, ease, hold), SWITCH, PUSH, ORBIT, recordings as keys; a panel, marks on the seek bar, a CSV instructions file, links (`docs/live-viewer.md`, "My camera"). Left for later: look-at shots, blends between shots, a push starting from the view on screen, undo.
 - **Cry eyes** (#324) (2026-12-20, found checking #125): the game turns a member's cry eyes on from the stream
   (`ExpressionReceiver.cryEyeDataProp`, ALST RPC 2; `docs/alst-live-stream.md`): the highlight shader's `_CryTexture`
@@ -375,6 +377,11 @@ Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk")
 
 ## Story reader (`index.html`)
 
+- **103-ep17-part4's cake and baskets: a third string before the vectors** (#510) (2026-12-24, found checking #503):
+  `[3Dオブジェクト表示 ppadv306_applepie applepie 01 0,-0.303,-2.777 1,1,1 0,0,0]` and the two baskets are read by position,
+  so they get position 0, scale (0, −0.303, −2.777) and rotation 1: a brown shape in front of line 57's camera the
+  recording doesn't have. Split the strings from the vectors (`split_mnemonic`); check what parent `GameObject.Find("01")`
+  finding nothing gives. The only 3 such shows in the scripts.
 - **Top mip levels upload during the opening** (#385) (2026-12-21; docs/story-reader.md "What ASTC costs the CPU"): with
   ASTC sets, props and backgrounds (#369, #377), 103-ep15-part1's line 1 voice came 1 s later than with `?astc=0` (6.6 vs
   5.6 s, CPU slowed 4×), its main thread busier and with more long tasks; 105-ep6-part5 showed no delay. Suspected: the
@@ -450,17 +457,11 @@ Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk")
   the same model share one face-shadow state.
 - **pjsk-hasu's vendored `cloth.ts`** (#160) needs a resync with `src/engine/cloth.ts` (moved from `src/live/` in #8)
   since #3; it has changed again in #19, #20 and #24.
-- **Costume cloth, what's left after #24 (2026-12-15)** (#136) ("Costume cloth" in `docs/live-viewer.md`; the Unity
-  oracle captures are in `.inspect-tmp/cloth-seated/`):
-  - Edge-mode collision is MagicaCloth's since #116 (2026-12-17, at the game's 50 Hz): Ceras seated 0.24 cm. Kaho
-    `3027103108` seated isn't re-captured at 50 Hz yet; Sayaka `3001103209`'s hair is 0.4 cm off in the action (0.2 at
-    90 Hz). MagicaCloth 2.18.5 clears a particle's collision normal only on a reset (`SimulationManagerNormal`, read 2026-12-17);
-    ours clears it each step: no measurable difference on the five captures. Sayaka `3001103209` seated, captured
-    2026-12-22 at 50 Hz (`mot_00_20940`, `mot_00_20911`): skirt 0.63 cm off Unity, and its raised front panel is the
-    game's too (`docs/live-viewer.md`, motion oracle results).
-  - The first ~5 frames after a reset: a few cm off, up to 8 cm at one skirt hem (frame 15 of the seated
-    captures), before it settles.
-  - Custom skinning is ported for bone cloth only; two vertex-cloth (MeshCloth) skirts have it on too.
+- **Costume cloth, what's left after #136 (2026-12-23)** (#501) ("Costume cloth" in `docs/live-viewer.md`; Unity oracle
+  captures of #136 in that worktree's `.inspect-tmp/b136/cap/out/`, older ones in `.inspect-tmp/cloth-seated/`, `cloth50/`,
+  `seated-ridge/`):
+  - Izumi's `3024105101` mantle seated (`mot_00_20911`) is 1.2 cm RMS off Unity with every constraint on, though each one
+    alone pairs within 0.5 cm (collision the most, 0.43–0.50); in 慌てる 0.25 cm.
   - The PJSK cast swap's RotationConstraint in `castSwap.ts` (#21) could reuse the oracle-checked
     `RotationConstraints` in `cloth.ts`, which also handles unaffected axes and weights from the rest pose.
 
@@ -559,6 +560,33 @@ Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk")
   they're released, as Cleista does (`docs/pjsk-mv.md`, "Ingesting new MVs"; **ask** before it writes to the bucket
   unattended). Kept off `main` on `pjsk-mv-spike` (draft PR #114) until the user says to merge. pjsk-hasu is redirected and archived last
   (**ask** before pushing there).
+- **Against the official videos (2026-12-21)**: all 147 MVs with a video compared; fixed on the branch and in beta the
+  light controllers, light-shaft alpha, hidden dancers, smoke shaders, the camera's height adjustment, Euler rotation
+  orders (upright guitars) and int fields (screens showing the dancers). Left, per the report in the main checkout's
+  `.inspect-tmp/mv-compare/all-1220/REPORT.md`:
+  - **Backdrops and set pieces** (#365): blank or black backdrops, chroma-green panels, extra set pieces, lens flares
+    not exported (height fog is since 2026-12-24, #398).
+  - **Crowds, penlights, single effects** (#366).
+  - **Lighting and post differences** (#367). (CharacterOverrideTrack is played since 2026-12-22, PR #391.)
+- **MV field audit** (#398, 2026-12-22): the exports checked field by field against the player (`docs/pjsk-mv.md`, "The
+  field-by-field audit"). Fixed on the branch and in beta: fog, foreground blur, floor reflections (planar too),
+  effect light and keywords, clip choice, post track types, int curves, CopyTransform and StageObjDrawCameraSelect,
+  material channels, texture-only shaders, particle modes (world-space ones on a moving binding too), Unity's built-in
+  meshes, monitors, sprites, ShaderProperty and skinned meshes in effect prefabs, effects on the sub camera's rig. Left:
+  - **Sitting and guitar bodies** for the Original tile's PJSK dancers (35 and 42 MVs): `sit_body` / `guitar_body`
+    spring-bone settings (`docs/pjsk-mv.md`, "Sitting and guitar bodies"); low value while that tile wears base costumes.
+  - **Stretched billboards' camera velocity** (6 systems in 0368): Unity's `Camera.velocity` needs frames a batchmode
+    oracle doesn't run; measure it in a played scene, then play it.
+  - **The dancers' light and character tracks** (2026-12-24): DirectionalLight shadow colour, threshold and HSV,
+    specular colour, `CharacterPartsAmbientLightTrack` (28 MVs), `SpringBoneSlowTrack` (7), `WaterEyeTrack` (52):
+    the game's values are for PJSK shading, not the Hasu toon. The user wants them mapped (2026-12-24): options being
+    prototyped behind the dev flag `?charLight=` on `pjsk-mv-spike`, compared with the official videos.
+  - `MeshEnable_*` clips on the Character tracks (13 MVs): two objects the game builds at runtime, unknown
+    (`docs/pjsk-mv.md`, "Hidden dancers and props").
+    `scripts/check_mv_coverage.py` lists what's left and fails on a value nobody has checked; run it after each export.
+- **Insert copies against the official videos** (#392, 2026-12-22): the copies and override tracks of 26 MVs play
+  (`docs/pjsk-mv.md`, "Insert copies"); 0091 and 0277 match their videos, the other 24 have no official upload yet
+  (mostly JP-only songs). Compare them when the videos are downloaded.
 
 ## Side quests (off `main`, CLAUDE.md "Workflow")
 

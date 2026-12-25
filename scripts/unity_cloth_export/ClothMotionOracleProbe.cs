@@ -119,6 +119,15 @@ public class ClothMotionOracleProbe
         foreach (var cl in cloths)
         {
             var sd = cl.GetType().GetProperty("SerializeData")?.GetValue(cl);
+            // ClothUpdateMode.Unscaled (2; e.g. 3019102201's WaistRibbon02) runs on Time.unscaledDeltaTime, which here is
+            // the wall clock, not the 60 fps captureFramerate (a batch-mode frame takes a fraction of 1/60 s, so such a
+            // cloth stepped every ~4 frames). In the game, at timeScale 1, both clocks agree: run it on game time.
+            var um = sd?.GetType().GetField("updateMode");
+            if (um != null && Convert.ToInt32(um.GetValue(sd)) == 2)
+            {
+                um.SetValue(sd, Enum.ToObject(um.FieldType, 0));
+                Probe.Log($"{cl.gameObject.name}: updateMode Unscaled -> Normal (game time)");
+            }
             var cull = sd?.GetType().GetField("cullingSettings")?.GetValue(sd);
             if (cull != null)
             {
