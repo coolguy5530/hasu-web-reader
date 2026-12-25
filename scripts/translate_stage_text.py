@@ -70,7 +70,7 @@ def join(names: list[str], word: str = "and") -> str:
 def owners() -> list[tuple[str, str]]:
     """Everything a skill can name as whose cards or what kind of card: members, units, card kinds; longest first."""
     g = GLOSSARY
-    pairs = [(k, v) for d in (g["names"], g["cards"]) for k, v in d.items() if k != "_"]
+    pairs = [(k, v) for d in (g["fullNames"], g["names"], g["cards"]) for k, v in d.items() if k != "_"]
     pairs += [(k, v) for k, v in g["terms"].items() if k.endswith("カード") and k != "カード"]
     return sorted(pairs, key=lambda p: -len(p[0]))
 
@@ -83,15 +83,22 @@ MOODS = {k: GLOSSARY["terms"][k] for k in ("ハッピー", "ニュートラル",
 def shape(text: str) -> Text:
     """Holes for titles, songs, owner lists, moods and numbers, in that order (titles hold numbers and names)."""
     t = Text(text.translate(WIDE).replace("\n", "").replace(" ", " "))
-    s = t.shaped.replace("$TargetValue$", "\x00")
+    s = t.shaped
+    if "$TargetValue$" in s:
+        s = s.replace("$TargetValue$", "\x00").replace("$", "").replace("\x00", t.hole("target", "$TargetValue$"))
     s = s.replace("$", "")
-    s = s.replace("\x00", t.hole("target", "$TargetValue$"))
+    # a list of main effects is one hole's worth of words: メイン効果がA、Bのスキル
+    while (m := re.search(r"(メイン効果が[^、。のを]*)、(?=[^。を]*?のスキル)", s)):
+        s = s[:m.start()] + m.group(1) + "・" + s[m.end():]
 
     def title(m: re.Match) -> str:
         name = m.group(1)
         en = GLOSSARY["terms"].get(name) or GLOSSARY["titles"].get(name) or TITLES.get(name) or TITLES.get(name.split("/")[0])
         return t.hole("title", f"《{en}》") if en else m.group(0)
 
+    full = "|".join(re.escape(k) for k in GLOSSARY["fullNames"] if k != "_")
+    s = re.sub(rf"ペアカード\[([^\]]*)\]({full})",
+               lambda m: t.hole("who", f"Pair Card [{TITLES.get(m.group(1), m.group(1))}] {GLOSSARY['fullNames'][m.group(2)]}"), s)
     s = re.sub(r"《([^》]*)》", title, s)
     s = re.sub(r"\[([^\]]*)\]", lambda m: t.hole("title", f"[{TITLES.get(m.group(1), m.group(1))}]"), s)
     en = dict(OWNERS)
@@ -102,8 +109,11 @@ def shape(text: str) -> Text:
         return t.hole("who", "/".join(names) if "/" in m.group(0) else join(names))
 
     s = re.sub(rf"(?:{OWNER})(?:のメンバー)?(?:[、/](?:{OWNER})(?:のメンバー)?)*", owner_list, s)
+    # a pair card in a list of other owners: one list
+    while (m := re.search(r"(⟦\d+⟧)、(⟦\d+⟧)", s)) and t.kinds[m.group(1)] == t.kinds[m.group(2)] == "who":
+        s = s[:m.start()] + t.hole("who", join([t.values[m.group(1)], t.values[m.group(2)]])) + s[m.end():]
     mood = "|".join(MOODS)
-    s = re.sub(rf"((?:{mood})(?:、(?:{mood}))+)いずれか",
+    s = re.sub(rf"((?:{mood})(?:、(?:{mood}))+)(?:いずれか)?",
                lambda m: t.hole("mood", join([MOODS[x] for x in m.group(1).split("、")], "or")), s)
     s = re.sub(mood, lambda m: t.hole("mood", MOODS[m.group(0)]), s)
     t.shaped = NUMBER.sub(lambda m: t.hole("v", m.group(0)), s)
@@ -118,6 +128,8 @@ SLOT = re.compile(r"\{(v|who|mood|title|target|term|effect)(\d?)\}|\[([^\]]*)\]"
 def compile_pattern(ja: str) -> re.Pattern:
     """A pattern's Japanese as a regex: {v} {v2} … a number, {who} an owner list, {mood}, {title}, {term} a glossary term;
     [a|b] either; everything else literal."""
+    if re.search(r"\[[^\]]*[\[{]", ja):
+        raise ValueError(f"no slots or brackets inside [a|b]: {ja}")
     out, at = [], 0
     for m in SLOT.finditer(ja):
         out.append(re.escape(ja[at:m.start()]))
@@ -140,13 +152,15 @@ TERMS = {k: v for k, v in GLOSSARY["terms"].items()}
 TERM = "|".join(re.escape(k) for k in sorted(TERMS, key=len, reverse=True))
 EFFECTS = {k: v for k, v in GLOSSARY["effects"].items() if k != "_"}
 EFFECT = "|".join(re.escape(k) for k in sorted(EFFECTS, key=len, reverse=True))
+# what can stand bare in a list that shares the next segment's verb (not the scopes the glossary also holds)
+NOUN = "|".join(re.escape(k) for k in sorted([*TERMS, *EFFECTS], key=len, reverse=True) if not k.startswith("この"))
 
 
 def table(kind: str) -> list[tuple[re.Pattern, str, str]]:
     return [(compile_pattern(ja), en, ja) for ja, en in CLAUSES[kind]]
 
 
-PATTERNS = {k: table(k) for k in ("conditions", "scopes", "items")}
+PATTERNS = {k: table(k) for k in ("conditions", "scopes", "items", "notes")}
 PATTERNS["items"] = table("missions") + PATTERNS["items"]
 
 
@@ -191,7 +205,21 @@ SIGNED = {"inc": ("increase", "decrease"), "gain": ("gain", "lose"), "more": ("m
 
 def segment(seg: str, t: Text) -> list[tuple[str, str]] | None:
     """One segment as (kind, English) parts: a condition, a scope or an item, or a condition or scope run into the rest
-    without a comma."""
+    without a comma; a note in brackets at its end, "(最大+5)", is put into English on its own and follows it."""
+    got = plain_segment(seg, t)
+    bare = ENDING.sub("", seg)
+    note = re.search(r"\(([^()]*)\)$", bare)
+    if got is not None or not note or note.start() == 0:
+        return got
+    en = match("notes", note.group(1), t)
+    rest = segment(bare[:note.start()], t) if en is not None else None
+    if rest is None:
+        return None
+    kind, last = rest[-1]
+    return [*rest[:-1], (kind, f"{last} ({en})")]
+
+
+def plain_segment(seg: str, t: Text) -> list[tuple[str, str]] | None:
     for kind in ("conditions", "scopes"):
         en = match(kind, seg, t)
         if en is not None:
@@ -204,7 +232,7 @@ def segment(seg: str, t: Text) -> list[tuple[str, str]] | None:
         for p, en, _ in PATTERNS[kind]:
             m = re.match(p.pattern, seg)
             if m and m.end() < len(seg):
-                rest = segment(seg[m.end():], t)
+                rest = segment(re.sub(r"^さらに", "", seg[m.end():]), t)
                 if rest is not None:
                     used[kind, p.pattern] += 1
                     return [(kind, fill(en, m, t)), *rest]
@@ -246,15 +274,20 @@ def sentence(parts: list[tuple[str, str]]) -> str:
         if not en:
             continue
         if had and kind == "conditions":
-            s += ". "
+            s += " " if s.endswith(".") else ". "
             glue = ""
             en = en[:1].upper() + en[1:]
         s += glue + (en[:-1] + " " if en.endswith("~") else en + ", ")
         glue = ""
     flush()
     s = s.removesuffix(", ").strip()
-    s = re.sub(r"\. (\w)", lambda m: ". " + m.group(1).upper(), s)
     return s[:1].upper() + s[1:] + ("" if s.endswith((".", "!", "?")) else ".")
+
+
+# where a comma doesn't end a segment: before または, かつ and the EX of "special appeal, EX special appeal"; after a
+# word that only makes sense with what follows (方向に, を持つ, 高い, 多い, the と of "drawn and …", このスキルを2回、8回)
+JOINS_NEXT = ("または", "かつ", "EXスペシャルアピール")
+JOINS_PREV = ("方向に", "を持つ", "高い", "多い", "時と", "メンタル自然減少")
 
 
 def comma_split(s: str) -> list[str]:
@@ -281,32 +314,46 @@ def translate(text: str) -> Result:
     t = shape(text)
     missing: list[str] = []
     sentences = []
-    for raw in re.split(r"。", t.shaped):
+    for raw in re.split(r"。", re.sub(r"。(\([^)]*\))", r"\1。", t.shaped)):
         raw = re.sub(r"^(?:さらに|また)、?", "", raw.strip())
         if not raw:
             continue
         parts: list[tuple[str, str]] = []
         segs: list[str] = []
         for seg in comma_split(raw):
-            if segs and seg.startswith(("または", "かつ")):
+            if segs and (seg.startswith(JOINS_NEXT) or segs[-1].endswith(JOINS_PREV) or re.fullmatch(r"このスキルを⟨\d+⟩回|デッキ枚数が⟨\d+⟩枚以上", segs[-1])):
                 segs[-1] += "、" + seg
             else:
                 segs.append(seg)
         lead = ""
+        nouns: list[str] = []  # bare terms sharing the next segment's verb: AP、ボルテージ、メンタルを無限に
         for seg in segs:
-            seg = seg.strip()
+            seg = re.sub(r"^さらに、?", "", seg.strip())
             if not seg:
                 continue
             # a list shares its modifier: 次に使用するAを+1、Bを+2 is the next A and the next B
             if lead and re.match(EFFECT, seg):
                 seg = lead + seg
             m = re.match(rf"(.*(?:使用する|使用による|使用の))(?:{EFFECT})", seg)
-            lead = m.group(1) if m else ""
+            lead = m.group(1) if m and "⟨" not in m.group(1) else ""  # a number is said once
+            noun = re.fullmatch(rf"(?:(⟦\d+⟧)の?使用による)?({NOUN})", seg)
+            if noun:
+                en = {**TERMS, **EFFECTS}[noun.group(2)]
+                nouns.append(f"{en} from {noun.group(1)}" if noun.group(1) else en)
+                continue
             got = segment(seg, t)
             if got is None:
                 missing.append(seg)
-            else:
-                parts += got
+                continue
+            head = re.match(rf"(?:⟦\d+⟧の?使用による)?({NOUN})", seg)
+            if nouns and head and got[0][0] == "items":
+                last = {**TERMS, **EFFECTS}[head.group(1)]
+                got[0] = ("items", got[0][1].replace(last, join(nouns + [last]), 1))
+                nouns = []
+            if nouns:
+                missing.append("、".join(nouns))
+                nouns = []
+            parts += got
         sentences.append(sentence(parts))
     if missing:
         return Result(None, [readable(m, t) for m in missing])
@@ -322,12 +369,93 @@ def translate(text: str) -> Result:
         return v.lstrip("+-") if m.group(2) == "abs" else v + (m.group(2) or "")
 
     en = re.sub(r"(⟨\d+⟩|⟦\d+⟧)(?:\x01(\w+))?", value, en)
+    en = re.sub(r"(s)'s\b", r"\1'", en)  # Cerise Bouquet members' skill
     return Result(en, [])
 
 
 def readable(seg: str, t: Text) -> str:
     """A segment as a pattern would be written: holes back as {v}, {who}, {mood}, {title}."""
     return re.sub(r"⟨\d+⟩|⟦\d+⟧", lambda m: "{" + t.kinds[m.group(0)] + "}", seg)
+
+
+# --- names -----------------------------------------------------------------------------------------------------------
+
+NAMES = load("names.json")
+WORDS = {k: v for k, v in NAMES["words"].items()}
+KATAKANA = re.compile(r"[ァ-ヶー]+")
+
+
+def split_katakana(run: str) -> list[str] | None:
+    """A katakana run as words of the table, covering it exactly, in as few words as can be."""
+    best: list[list[str] | None] = [[]] + [None] * len(run)
+    for i in range(1, len(run) + 1):
+        for j in range(i):
+            w = run[j:i]
+            if best[j] is not None and w in WORDS and (best[i] is None or len(best[j]) + 1 < len(best[i])):
+                best[i] = [*best[j], w]
+    return best[-1]
+
+
+def ordinal(n: int) -> str:
+    return f"{n}{'th' if n % 100 in (11, 12, 13) else {1: 'st', 2: 'nd', 3: 'rd'}.get(n % 10, 'th')}"
+
+
+def song_title(ja: str) -> str:
+    """The official English title (hasu_song_titles.json, card_titles_en.json) with its version in English; a song with
+    no English title in them keeps its Japanese one."""
+    s = ja.replace("\xa0", " ")
+    m = re.fullmatch(r"(.*?)（(.*)Ver\.）", s)
+    base, ver = (m.group(1), m.group(2).strip()) if m else (s, None)
+    en = TITLES.get(base) or TITLES.get(base.replace(" ", "\xa0")) or base
+    if ver is not None:
+        ver = re.sub(r"(\d+)人", r"\1-member ", ver)
+        ver = re.sub(r"(\d+)期", lambda x: ordinal(int(x.group(1))) + " term ", ver)
+        en += f" ({re.sub(' +', ' ', ver).strip()} ver.)"
+    return en
+
+
+def name(ja: str) -> Result:
+    """A name in English: a pattern of names.json, or its parts one by one (titles, full names and given names, glossary
+    terms, then katakana runs split into words). Anything Japanese left over is reported."""
+    s = ja.translate(WIDE).replace("\xa0", " ")
+    if ja in TITLES or s in TITLES:  # a skill named for its card
+        return Result(TITLES.get(ja) or TITLES[s], [])
+    for rx, en in NAMES["replace"]:
+        s = re.sub(rx, lambda m: re.sub(r"\{(\d)\|ord\}", lambda x: ordinal(int(m.group(int(x.group(1))))),
+                                      re.sub(r"\{(\d)\}", lambda x: m.group(int(x.group(1))) or "", en)), s)
+    kept: list[str] = []  # titles, put back at the end: a song with no English title may stay Japanese
+
+    def keep(en: str) -> str:
+        kept.append(en)
+        return f"\x02{len(kept) - 1}\x03"
+
+    s = re.sub(r"《([^》]*)》", lambda m: " " + keep(f"《{GLOSSARY['titles'].get(m.group(1)) or GLOSSARY['terms'].get(m.group(1)) or song_title(m.group(1))}》") + " ", s)
+    s = re.sub(r"\[([^\]]*)\]", lambda m: keep(f"[{song_title(m.group(1))}]") + " ", s)
+    s = re.sub(r"『([^』]*)』", lambda m: keep(f"“{song_title(m.group(1))}”"), s)
+    people = {**{k: v for k, v in GLOSSARY["fullNames"].items() if k != "_"},
+              **{k: v for k, v in GLOSSARY["names"].items() if k != "_" and not KATAKANA.fullmatch(k)}}
+    for k in sorted(people, key=len, reverse=True):
+        s = s.replace(k, f" {people[k]} ")
+    words = {k: v for k, v in {**TERMS, **EFFECTS}.items() if not KATAKANA.fullmatch(k) and not k.startswith("この")}
+    for k in sorted(words, key=len, reverse=True):
+        s = s.replace(k, f" {words[k]} ")
+    missing: list[str] = []
+
+    def kata(m: re.Match) -> str:
+        parts = split_katakana(m.group(0))
+        if parts is None:
+            missing.append(m.group(0))
+            return m.group(0)
+        return " " + " ".join(WORDS[w] for w in parts) + " "
+
+    s = KATAKANA.sub(kata, s)
+    s = s.replace("：", ": ").replace("＆", "&").replace("&", " & ").replace("＊", "*")
+    s = re.sub(r"\s+", " ", s)
+    s = re.sub(r" ([:/)\],!?.])", r"\1", s)
+    s = re.sub(r"([(\[/]) ", r"\1", s).strip()
+    missing += re.findall(r"[぀-ゟ一-鿿]+", s)
+    s = re.sub(r"\x02(\d+)\x03", lambda m: kept[int(m.group(1))], s)
+    return Result(None if missing else s[:1].upper() + s[1:], missing)
 
 
 # --- the texts --------------------------------------------------------------------------------------------------------
@@ -344,6 +472,20 @@ def texts() -> dict[str, dict[str, str]]:
         "gradeSkills": {k: s["text"] for k, s in sections["gradeSkills"].items()},
         "missions": {m["text"]: m["text"] for ms in cards["missions"].values() for m in ms},
     }
+
+
+def name_lists() -> tuple[set[str], set[str]]:
+    """The names the page and the live show: (names, song titles). Learning mode's groups are its songs."""
+    cards = json.loads((DATA / "cards.json").read_text())
+    sections = json.loads((DATA / "sections.json").read_text())
+    names = {s["name"] for s in cards["skills"].values()} | {s["name"] for s in sections["gradeSkills"].values()}
+    names |= {d["name"] for d in json.loads((DATA / "rental.json").read_text())}
+    songs = {s["title"] for s in json.loads((DATA / "songs.json").read_text())}
+    for f in sorted((DATA / "stages").glob("*.json")):
+        for g in json.loads(f.read_text())["groups"]:
+            (songs if f.stem == "learning" else names).add(g["name"])
+            names |= {s["name"] for s in g["stages"]}
+    return names, songs
 
 
 def main() -> None:
@@ -363,6 +505,26 @@ def main() -> None:
                 done[key] = r.en
         out[cat] = done
         print(f"{cat}: {len(done)}/{len(ts)}")
+    names, songs = name_lists()
+    out["names"] = {}
+    for ja in sorted(names):
+        r = name(ja)
+        if r.en is None:
+            unmatched.update(f"name {ja}: {m}" for m in r.missing)
+        else:
+            out["names"][ja] = r.en
+    print(f"names: {len(out['names'])}/{len(names)}")
+    out["songs"] = {ja: song_title(ja) for ja in sorted(songs)}
+    print(f"songs: {sum(1 for ja, en in out['songs'].items() if en != ja.replace(chr(0xa0), ' '))}/{len(songs)} have an English title")
+    out["places"] = {k: v for k, v in NAMES["places"].items()}
+    ui = load("ui.json")
+    out["ui"] = ui["words"]
+    store = ROOT.parent.parent.parent / "public" / "assets" if ".claude" in ROOT.parts else ROOT / "public" / "assets"
+    for f in sorted((store / "live" / "idol-stage" / "ui").glob("*.json")):
+        for n in json.loads(f.read_text()).get("nodes", []):
+            t = (n.get("txt") or {}).get("s")
+            if isinstance(t, str) and re.search(r"[぀-ヿ一-鿿]", t) and t not in ui["words"] and t not in ui["_placeholders"]:
+                unmatched[f"screen {f.stem}: {t!r}"] += 1
     if unmatched:
         print(f"\n{len(unmatched)} segments no pattern matches ({sum(unmatched.values())} uses):")
         for seg, n in unmatched.most_common(args.show):
