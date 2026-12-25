@@ -7,7 +7,7 @@ import { type DeckSlot, type Library, CLOSED, isFree, sideSlots } from "../libra
 import { CardPicker } from "./CardPicker";
 import { FRIEND } from "../engine/data";
 import { type NamedDeck, fill } from "./decks";
-import { CardFace } from "./parts";
+import { CardFace, rarityName } from "./parts";
 
 const button = `flex h-10 items-center gap-1.5 rounded-md bg-surface px-3 text-xs text-muted hover:text-fg ${FOCUS}`;
 
@@ -78,14 +78,16 @@ export function DeckPanel({ lib, term, decks, deck, support, onChoose, onSave, o
       <ul className="mt-3 grid grid-cols-3 gap-x-3 gap-y-4 sm:grid-cols-5 md:grid-cols-3 lg:grid-cols-5">
         {places.map((chara) => {
           const [, main, ...sides] = slot(chara);
+          const n = sideSlots(term, chara);
+          const stacked = !isFree(chara) && n === 2;
           const name = isFree(chara) ? "Free slot" : CAST_NAMES_EN[chara];
           const face = (id: number, place: 1 | 2 | 3, className: string) => {
             const c = byId.get(id);
             return (
               <button key={place} type="button" onClick={() => setOpen({ chara, place })} className={`block ${className} rounded-md ${FOCUS}`}
-                aria-label={`${name}, ${place === 1 ? "main card" : "side card"}: ${c?.name ?? "empty"}`}>
-                {c ? <CardFace card={c} cost={cost(id)} />
-                  : <span className="flex aspect-[17/24] items-center justify-center rounded-md border border-dashed border-line text-muted"><Plus size={16} aria-hidden /></span>}
+                aria-label={`${name}, ${place === 1 ? "main card" : "side card"}: ${c ? `${c.name}, ${rarityName(c)}${cost(id) !== undefined ? `, ${cost(id)} AP` : ""}` : "empty"}`}>
+                {c ? <CardFace card={c} lib={lib} cost={cost(id)} />
+                  : <span className="flex aspect-[168/228] items-center justify-center rounded-md border border-dashed border-line text-muted"><Plus size={16} aria-hidden /></span>}
               </button>
             );
           };
@@ -95,10 +97,11 @@ export function DeckPanel({ lib, term, decks, deck, support, onChoose, onSave, o
                 {!isFree(chara) && <MemberBadge characterId={chara} size={14} decorative />}
                 <span className="truncate">{name}</span>
               </p>
+              {/* a member's two side cards (103rd term and before) stack beside the main one; one is as big as it */}
               <div className="flex items-end gap-1">
-                {!isFree(chara) && face(main, 1, "w-[62%]")}
-                <span className={`flex gap-1 ${isFree(chara) ? "w-full" : "min-w-0 flex-1 flex-col"}`}>
-                  {Array.from({ length: sideSlots(term, chara) }, (_, i) => face(sides[i] ?? 0, (2 + i) as 2 | 3, "min-w-0 flex-1"))}
+                {!isFree(chara) && face(main, 1, stacked ? "w-[62%]" : "min-w-0 flex-1")}
+                <span className={`flex gap-1 ${isFree(chara) ? "w-full" : `min-w-0 flex-1 ${stacked ? "flex-col" : ""}`}`}>
+                  {Array.from({ length: n }, (_, i) => face(sides[i] ?? 0, (2 + i) as 2 | 3, "min-w-0 flex-1"))}
                 </span>
               </div>
             </li>
