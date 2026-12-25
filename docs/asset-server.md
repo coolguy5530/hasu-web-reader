@@ -285,6 +285,8 @@ live/
                                             Shinkansen, run on the index.json dateTime
                                             (export_live_timed.py, live_datetime.py)
   prop/<3d_prop_NNN>/<3d_prop_NNN>.glb      With×MEETS room props (export_costume.py)
+  recon/<name>.glb                          room dressing rebuilt from the archive video, in no dump (recon_ema.py;
+                                            src/live/venueDressing.ts): recon_ema_clubroom.glb, 2026-12-24
   tv/<name>.webp                            whiteboard / TV pictures recovered from the videos
   cover/<name>.webp                         the streams' full-screen stills, recovered from the videos
                                             (both: scripts/withmeets_tv_images.py)

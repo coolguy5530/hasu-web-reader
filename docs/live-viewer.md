@@ -604,6 +604,19 @@ streams too (below).
     letter balloons and keeps the balloons at the back wall, while 112's Move puts them 3 m forward), 129 (in the two
     2024-03 streams; not identified) and 27. wm-20231102's board picture isn't rebuilt: that stream never cuts to a
     fixed camera (VirtualCamera only).
+- **Room dressing the recordings don't spawn** (2026-12-24, #444; `src/live/venueDressing.ts`, rows in
+  docs/data-not-from-the-dump.md). Three rooms showed more in their broadcasts than the final data draws. Kozue's room
+  (3d_stage_11) has `Shelf_Objects` (flowers, a cookie package, a ribbon above the curtain) inactive, the only inactive
+  subtree in any room, and no component refers to it; both streams there show it, so `export_live_stage.py
+  --keep-inactive Shelf_Objects` keeps it (extras.active false, hidden by the viewer) and the viewer shows it in those two.
+  Sayaka's room in 2024 (wm-20241102, -1121) spawns no shelf prop, while every stream there from 2025-05 spawns 082 or 083:
+  the shelves' contents moved from the room into those props, and the 2024 broadcasts show 083's (its avocado and eggplant
+  without the cardigans 083 puts on them), drawn for those two. The ema on the club room's back pillar (2024-12-30 to
+  2025-02-06) is in no bundle (the room's `itemA_B` variant is the same picture): rebuilt from the archive video, its quad
+  where rays from the fixed cameras through its pixels meet the pillar's face (z −1.25, 1.40–1.61 m up, about 13 × 8 cm
+  plus the string), its picture the per-pixel median of 302 frames of five streams warped onto that quad, cut out to the
+  plaque's outline and string (`live/recon/recon_ema_clubroom.glb`, one unlit quad; `scripts/recon_ema.py` ray / picture /
+  glb).
 - **Cameras** (`camera.json`, the viewer's "On air" view, key 6; `src/live/broadcastCamera.ts`):
   `Prefabs/Camera/FixedCamera` InitData is a MemoryPack `CreatedFixedCameraInitialParam` after a 20-byte
   SyncProperty header (name, position, euler, viewSize = vertical fov, bool, Index; `index.json` `cameras`).
