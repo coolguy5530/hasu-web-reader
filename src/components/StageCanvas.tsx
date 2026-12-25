@@ -3140,7 +3140,8 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
     // game's tweens run on across a message. So a move the line resumes (build_scenarios.py resumed_moves) that the stage
     // played, still running or finished, is carried on rather than cut to the line's snapshot and re-sought (which would
     // wind a pan back or jump it ahead); and a move the line opens with starts from where the stage is (DOMove from the
-    // current value), not from the build's value for it. A jump still seeks, as ReStart does.
+    // current value), not from the build's value for it, unless a cut before it in the opening set that value (its
+    // `from`: 105-ep8-part3 line 61's pan began inside Kosuzu's face, #504). A jump still seeks, as ReStart does.
     const carriedEvent = (ev: IntraEvent) => {
       if (!arrivedInOrder || ev.elapsedSec == null) return false;
       const id = moveId(ev);
@@ -3150,7 +3151,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
     const carriedMove = (type: string) =>
       arrivedInOrder &&
       turn.intraEvents.some((ev) => ev.type === type && (carriedEvent(ev) ||
-        (ev.elapsedSec == null && Number(ev.turnOffsetSec || 0) === 0 && Number(ev.duration || 0) > 0)));
+        (ev.elapsedSec == null && ev.from == null && Number(ev.turnOffsetSec || 0) === 0 && Number(ev.duration || 0) > 0)));
     const initialFadeDur = arrivedInOrder ? Number(snap.fade?.duration ?? 0) : 0;
 
     // A part started from its beginning plays its opening before line 1 (build_scenarios.py keeps it as turn 0's

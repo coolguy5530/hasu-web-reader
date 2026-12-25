@@ -986,7 +986,8 @@ export class LiveStage {
       const thin = cull && model.visible && m.bounds.radius > 0 && this.pxTall(m.height, m.bounds.center, cam) < OUTLINE_MIN_PX;
       if (thin) culled.outlines++;
       const swapped = !!m.active!.pjsk;
-      for (const l of m.active!.looks) if (l.outline) l.outline.visible = (l.outlineOn ?? true) && !thin && !swapped;
+      // (never for a mesh the prefab has inactive: Kozue's Hair_Ponytail_FesOnly drew its outline alone in every live)
+      for (const l of m.active!.looks) if (l.outline) l.outline.visible = (l.outlineOn ?? true) && l.mesh.visible && !thin && !swapped;
     }
   }
 
