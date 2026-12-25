@@ -25,7 +25,7 @@ import { clonePerformer, loadHasuPerformer, type HasuPerformer, performerPreview
 import { FaceDriver } from "./faceTransfer";
 import { applyMvCamera, CameraAdjustment } from "./mvCamera";
 import { loadMvEnvironment, setToonLightDirection, stageLight, type MvEnvironment } from "./stage/MvEnvironment";
-import { DISTORTION_LAYER, loadMvEffects, type MvEffects, type PastBindings } from "./stage/MvEffects";
+import { DISTORTION_LAYER, distortionUniforms, loadMvEffects, type MvEffects, type PastBindings } from "./stage/MvEffects";
 import { loadMvPost, type MvPost } from "./stage/MvPost";
 import { MvItems, type BonePair, type Contact, type ItemInfo } from "./stage/MusicItems";
 import type { CasterSet } from "./stage/planarReflection";
@@ -1018,20 +1018,21 @@ export class MvStage implements PreviewSource {
       const past = import.meta.env.DEV && new URLSearchParams(location.search).has("noPastBindings") ? undefined : this.past;
       if (env && this.showEffects) this.effects.update(t, this.camera, (binding, name) => this.effectParent(binding, name), past);
     }
-    if (env && subPosed && env.wantsSubFeed) {
-      env.cameraPass(true);
-      this.effects?.cameraPass(true);
+    const subFed = !!env && subPosed && env.wantsSubFeed;
+    if (subFed) {
+      env.cameraPass(true, this.sub!.camera);
+      this.effects?.cameraPass(true, this.sub!.camera);
       this.renderSubFeed(t);
     }
-    env?.cameraPass(false);
-    this.effects?.cameraPass(false);
+    env?.cameraPass(false, subFed ? this.camera : undefined);
+    this.effects?.cameraPass(false, subFed ? this.camera : undefined);
     // the planar floor reflection for this camera, before the frame that samples it (PlanarReflectionPass: before the opaques)
     if (env?.planarReflection) this.renderPlanar(env, this.camera, t);
     if (env && this.post && this.showPost) {
       this.post.noBloom = this.suppressBloom;
       // the bloom's sources: the stage, the effects, and the dancers (their rim × emission, hasuPerformer.ts)
       const glowing = [env.root, ...(this.effects && this.showEffects ? [this.effects.root] : []), ...this.slots.flatMap((s) => (s.performer ? [s.performer.model, s.performer.reflection] : []))];
-      this.post.effectDistortion = env.effectDistortion && this.effects?.hasDistortion && this.showEffects ? this.renderEffectDistortion() : null;
+      this.post.effectDistortion = env.effectDistortion && this.effects?.hasDistortion && this.showEffects ? this.drawEffectDistortion : null;
       this.post.render(this.renderer, this.scene, this.camera, t, glowing, env.decoration, env.heightFog, env.lensFlares);
     } else this.renderer.render(this.scene, this.camera);
     env?.cameraPass(null);
@@ -1293,18 +1294,20 @@ export class MvStage implements PreviewSource {
    * 0597's draw nothing): ColorMap-Mask-Distortion's DistortedUvBuffer twins (MvEffects' DISTORTION_LAYER) added up
    * through the MV camera into a half-size float target cleared to 0, for the post's ApplyDistortion.
    */
-  private renderEffectDistortion(): THREE.Texture {
+  private readonly drawEffectDistortion = (depth: THREE.Texture): THREE.Texture => {
     const size = this.renderer.getDrawingBufferSize(_size2);
     const w = Math.max(1, Math.floor(size.x / 2)), h = Math.max(1, Math.floor(size.y / 2));
     if (!this.distortionTarget || this.distortionTarget.width !== w || this.distortionTarget.height !== h) {
       this.distortionTarget?.dispose();
       this.distortionTarget = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, depthBuffer: false, colorSpace: THREE.NoColorSpace });
     }
+    distortionUniforms.distortionDepth.value = depth;
+    distortionUniforms.distortionSize.value.set(w, h);
     const cam = (this.distortionCamera ??= new THREE.PerspectiveCamera());
-    cam.copy(this.camera);
+    cam.copy(this.camera, false);
     cam.layers.set(DISTORTION_LAYER);
     const background = this.scene.background;
-    const clear = this.renderer.getClearColor(new THREE.Color());
+    const clear = this.renderer.getClearColor(this.clearColor);
     const alpha = this.renderer.getClearAlpha();
     this.scene.background = null;
     this.renderer.setRenderTarget(this.distortionTarget);
@@ -1315,7 +1318,8 @@ export class MvStage implements PreviewSource {
     this.renderer.setClearColor(clear, alpha);
     this.scene.background = background;
     return this.distortionTarget.texture;
-  }
+  };
+  private readonly clearColor = new THREE.Color();
   private distortionTarget: THREE.WebGLRenderTarget | null = null;
   private distortionCamera: THREE.PerspectiveCamera | null = null;
 
