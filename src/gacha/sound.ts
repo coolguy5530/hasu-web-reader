@@ -51,14 +51,32 @@ const VOICE_FADE_OUT_S = 0.22;
 const VOICE_FADE_IN_S = 0.14;
 const VOICE_ANTI_CLICK_S = 0.015;
 
+/**
+ * The card voice line on the voice channel, as the card page's play bar drives it: one clock that plays, pauses and
+ * seeks. A line on its own (tapped in Voices, or a pull's) starts at 0 on its clock; a movie's line sits at the movie's
+ * wait (`lead`: 5 s into the get movie, 4 s or 1 s into the training movie), the clock counting from the movie's start,
+ * so the movie follows the clock (CardPage's Stage) and the line and picture stay together.
+ */
 export interface ActiveVoice {
-  /** Monotonic playback id (changes on every new voice play, driving smooth subtitle cross-fades). */
+  /** a new id for each line started (the subtitles fade between lines on it) */
   id: number;
   series: number;
   cue: string;
   source: "get" | "training" | "manual";
-  /** `AudioContext.currentTime` when the voice started playing, or null while downloading/decoding. */
-  startedAt: number | null;
+  /** a movie's line: the movie runs on this clock */
+  movie: boolean;
+  /** where the line starts on the clock, s */
+  lead: number;
+  /** the line's length, s (0 until its file is in) */
+  length: number;
+  /** the clock runs (false: paused, not started yet, or past the line's end) */
+  playing: boolean;
+  /** held by the bar (not just waiting for its movie to start): the movie holds too */
+  paused: boolean;
+  /** past the line's end: a movie's keeps looping its picture */
+  ended: boolean;
+  /** one more for each seek, for the movie to follow */
+  seeks: number;
 }
 
 /** A card voice's file is let go once it has played (or its movie ended unplayed): a card page plays many long lines
@@ -125,7 +143,10 @@ class GachaSound {
   private decoded = new Map<string, Promise<AudioBuffer | null>>();
   private bgm: { id: string; loop: BgmLoop; vol: number } | null = null;
   private wantBgm: string | null = null;
-  private voice: { src: AudioBufferSourceNode; gain: GainNode } | null = null;
+  /** the line's file and, while it sounds, its source; `keep`: a pull's own voice, preloaded, stays cached */
+  private line: { path: string; buf: AudioBuffer | null; src: { node: AudioBufferSourceNode; gain: GainNode } | null; timer: number | null; keep: boolean; forceAudio: boolean } | null = null;
+  /** the line's clock: while it runs, the context time at its 0; while it doesn't, where it stands */
+  private clock = { t0: 0, at: 0 };
   private voiceToken = 0;
   private currentVoice: ActiveVoice | null = null;
   private voiceIdSeq = 0;
@@ -152,10 +173,16 @@ class GachaSound {
     return this.currentVoice;
   }
 
-  /** Current playback time (seconds) of `v` from the Web Audio hardware clock. */
+  /** Where the line's clock stands, s (a movie's counts from the movie's start). */
+  position(): number {
+    const v = this.currentVoice;
+    if (!v || !this.ctx) return 0;
+    return v.playing ? Math.max(0, this.ctx.currentTime - this.clock.t0) : this.clock.at;
+  }
+
+  /** How far into its line `v` is, s: negative before a movie's line starts. */
   voiceTime(v: ActiveVoice | null): number {
-    if (!v || v.startedAt === null || !this.ctx) return 0;
-    return Math.max(0, this.ctx.currentTime - v.startedAt);
+    return v && v === this.currentVoice ? this.position() - v.lead : -1;
   }
 
   /**
@@ -390,17 +417,18 @@ class GachaSound {
   }
 
 
-  /** The card viewer's get movie: its own BGM and the card's get voice, the screen's BGM faded under it. */
-  private moment: { series: number; bgm: MovieBgm | null; timers: number[]; voiceTimer: number | null; token: number; started?: boolean; overridden?: boolean; forceAudio?: boolean } | null = null;
+  /** The card viewer's get movie: its own BGM and the card's get voice, the screen's BGM faded under it. `music`: its BGM
+   *  is on (off once the line has ended, back on a replay); `overridden`: a line tapped in Voices took over. */
+  private moment: { override: number | undefined; bgm: MovieBgm | null; timers: number[]; token: number; music: boolean; started?: boolean; overridden?: boolean; forceAudio?: boolean } | null = null;
   private momentToken = 0;
 
-  /** The card page's training movie (`TrainingMovieAnimationSceneController.StartTrainingVideo`): plays `training_0001`
-   * (EvolveTimes 1) or `message_0001` (EvolveTimes 2) on a timer once the movie starts playing. */
-  private trainingMoment: { series: number; path: string; cue: string; delayS: number; timer: number | null; bgm: MovieBgm | null; started?: boolean; overridden?: boolean } | null = null;
+  /** The card page's training movie (`TrainingMovieAnimationSceneController.StartTrainingVideo`): its line,
+   *  `training_0001` (EvolveTimes 1) or `message_0001` (EvolveTimes 2), on the movie's clock, and its BGM if it has one. */
+  private trainingMoment: { bgm: MovieBgm | null; started?: boolean } | null = null;
 
   /** Before a movie's sound starts: the get movie's and training movie's moments end and any card voice fades out. */
   private clearCardSound(): void {
-    const fade = this.voice ? VOICE_FADE_OUT_S : 0;
+    const fade = this.line?.src ? VOICE_FADE_OUT_S : 0;
     this.endMoment(fade);
     this.endTrainingMoment(fade);
     this.stopVoice(fade);
@@ -408,8 +436,9 @@ class GachaSound {
 
   /**
    * Start a card's get movie sound (the card viewer's "Get movie"): the screen's BGM fades out while the card's
-   * collection BGM fades in. `movieStarted` then times the get voice (`gacha_0002`) as the pull
-   * does (5 s into the movie: EndCardGet at 26.5 s, the Start state at 21.5 s), and the moment ends when the voice does.
+   * collection BGM fades in, and its get voice (`gacha_0002`) waits on the movie's clock 5 s in, as the pull plays it
+   * (EndCardGet at 26.5 s, the Start state at 21.5 s); `movieStarted` starts the clock. The BGM fades out when the voice
+   * ends. A music card has no voice: the BGM lasts while the movie does, until the viewer moves on.
    * `forceAudio`: a tap on the card page, which has no sound button, plays it with the gacha's sound off.
    */
   startMoment(series: number, override: number | undefined, opts: { forceAudio?: boolean } = {}): void {
@@ -419,24 +448,48 @@ class GachaSound {
       playbackSession();
       this.unlock(true);
     }
-    const ctx = this.ctx;
-    const bus = this.bgmBus;
-    if ((!forceAudio && !this.on) || !ctx || !bus) return;
+    if ((!forceAudio && !this.on) || !this.ctx || !this.bgmBus) return;
     const token = ++this.momentToken;
-    this.moment = { series, bgm: null, timers: [], voiceTimer: null, token, forceAudio };
-    // the voice on hand by the time it's due, 5 s on (a slow link would start it late, the line running behind)
-    void this.fetchBytes(voicePath(series, 2));
-    if (this.bgm) {
-      const screen = this.bgm.loop;
-      screen.fadeTo(0, FADE_S);
-      this.moment.timers.push(window.setTimeout(() => this.moment?.token === token && screen.pause(), FADE_S * 1000));
+    const m: NonNullable<GachaSound["moment"]> = { override, bgm: null, timers: [], token, music: false, forceAudio };
+    this.moment = m;
+    this.momentMusic(m, true);
+    void loadSoundJson().then((json) => {
+      if (this.moment !== m || m.overridden || !json?.voice[String(series)]?.[1]) return;
+      this.begin(series, voicePath(series, 2), "gacha_0002", "get", { lead: VOICE_DELAY_S, movie: true, forceAudio });
+      if (m.started && !this.currentVoice?.paused) this.play();
+    });
+  }
+
+  /** The get movie's BGM on (the screen's fades out and pauses) or off (the screen's fades back in where it was). */
+  private momentMusic(m: NonNullable<GachaSound["moment"]>, on: boolean): void {
+    if (m.music === on || !this.ctx || !this.bgmBus) return;
+    m.music = on;
+    const screen = this.bgm?.loop;
+    if (!on) {
+      if (m.bgm) this.endMovieBgm(m.bgm);
+      m.bgm = null;
+      if (screen && this.on) {
+        if (screen.paused) {
+          screen.volume = 0;
+          screen.play();
+        }
+        screen.fadeTo(this.bgm!.vol, FADE_S);
+      }
+      return;
     }
-    const m = this.moment;
-    this.playMovieBgm(override, DEFAULT_START_BGM, () => this.moment === m, (b) => (m.bgm = b));
+    const token = m.token;
+    if (screen) {
+      screen.fadeTo(0, FADE_S);
+      m.timers.push(window.setTimeout(() => this.moment?.token === token && m.music && screen.pause(), FADE_S * 1000));
+    }
+    this.playMovieBgm(m.override, DEFAULT_START_BGM, () => this.moment === m && m.music && !m.bgm, (b) => {
+      m.bgm = b;
+      this.syncMusic(); // held on the bar while it loaded
+    });
   }
 
   /** A card movie's BGM fading in (BgmPlayManager.PlayCollectionBgm), or `fallback` when it can't load; `set` hands it
-   * to the movie if `live` says the movie is still on. */
+   * to the movie, once it plays, if `live` says the movie is still on. */
   private playMovieBgm(override: number | undefined, fallback: string | null, live: () => boolean, set: (bgm: MovieBgm) => void): void {
     const ctx = this.ctx;
     const bus = this.bgmBus;
@@ -447,83 +500,65 @@ class GachaSound {
       if (!buf && fallback && fallback !== id && live()) buf = await this.buffer(bgmPath((id = fallback)));
       if (!buf || !live()) return;
       const loop = new BgmLoop(ctx, bus, buf, json?.bgm[id]?.loop ?? null);
-      set({ loop, path: bgmPath(id) });
       loop.volume = 0;
       loop.play();
       loop.fadeTo(json?.bgm[id]?.vol ?? 1, FADE_S);
+      set({ loop, path: bgmPath(id) });
     });
   }
 
-  /** The get movie has started playing: its voice (`gacha_0002`) 5 s in; the moment ends when the voice does
-   *  (playCardVoice). A music card has no voice: the moment lasts while the movie does, until the viewer moves on. */
+  /** The get movie has started playing: its clock starts (its voice 5 s on). */
   movieStarted(): void {
     const m = this.moment;
     if (!m || m.started || m.overridden) return;
     m.started = true;
-    void loadSoundJson().then((json) => {
-      if (this.moment !== m || m.overridden || !json?.voice[String(m.series)]?.[1]) return;
-      m.voiceTimer = window.setTimeout(() => {
-        if (this.moment === m && !m.overridden) this.playCardVoice(m.series, voicePath(m.series, 2), "gacha_0002", { source: "get", forceAudio: m.forceAudio });
-      }, VOICE_DELAY_S * 1000);
-    });
+    if (this.currentVoice?.movie && this.currentVoice.source === "get" && !this.currentVoice.paused) this.play();
   }
 
   /** End the get movie's sound: its BGM fades out, the screen's fades back in where it was. */
   endMoment(voiceFadeS = 0): void {
     const m = this.moment;
     if (!m) return;
-    this.moment = null;
     m.timers.forEach((id) => clearTimeout(id));
-    if (m.voiceTimer !== null) clearTimeout(m.voiceTimer);
     if (this.currentVoice?.source === "get" || !this.currentVoice) this.stopVoice(voiceFadeS);
-    this.forget(voicePath(m.series, 2));
-    if (m.bgm) this.endMovieBgm(m.bgm);
-    if (this.bgm && this.on) {
-      const screen = this.bgm.loop;
-      if (screen.paused) {
-        screen.volume = 0;
-        screen.play();
-      }
-      screen.fadeTo(this.bgm.vol, FADE_S);
-    }
+    this.momentMusic(m, false);
+    this.moment = null;
   }
 
   /**
-   * Prepare the training movie's line (`training_0001` or `message_0001`, as
-   * `TrainingMovieAnimationSceneController.StartTrainingVideo` plays them), fetching it ahead; `trainingMovieStarted()`
-   * starts its timer once the movie plays. `bgm`: the movie's StyleMovies.OverrideBgm (DR cards and a few URs), which the
-   * gallery's popup starts with the movie and keeps until it closes; without one, no BGM plays.
+   * Start the training movie's line (`training_0001` or `message_0001`, as
+   * `TrainingMovieAnimationSceneController.StartTrainingVideo` plays them) on the movie's clock, `lead` s in, fetching it
+   * ahead; `trainingMovieStarted()` starts the clock once the movie plays. `bgm`: the movie's StyleMovies.OverrideBgm
+   * (DR cards and a few URs), which the gallery's popup starts with the movie and keeps until it closes (here, held while
+   * the bar holds the movie); without one, no BGM plays.
    */
-  startTrainingMoment(series: number, path: string, cue: string, delayS: number, bgm?: number): void {
+  startTrainingMoment(series: number, path: string, cue: string, lead: number, bgm?: number): void {
     this.clearCardSound();
     playbackSession();
     this.unlock(true);
-    const tm = { series, path, cue, delayS, timer: null, bgm: null as MovieBgm | null };
+    const tm: NonNullable<GachaSound["trainingMoment"]> = { bgm: null };
     this.trainingMoment = tm;
-    void this.fetchBytes(path);
-    if (bgm) this.playMovieBgm(bgm, null, () => this.trainingMoment === tm, (b) => (tm.bgm = b));
+    this.begin(series, path, cue, "training", { lead, movie: true, forceAudio: true });
+    if (bgm) this.playMovieBgm(bgm, null, () => this.trainingMoment === tm && !tm.bgm, (b) => {
+      tm.bgm = b;
+      this.syncMusic();
+    });
   }
 
-  /** The training movie has started playing: its line after `delayS`. */
+  /** The training movie has started playing: its clock starts. */
   trainingMovieStarted(): void {
     const tm = this.trainingMoment;
-    if (!tm || tm.started || tm.overridden) return;
+    if (!tm || tm.started) return;
     tm.started = true;
-    const play = () => {
-      if (this.trainingMoment === tm && !tm.overridden) this.playCardVoice(tm.series, tm.path, tm.cue, { source: "training", forceAudio: true });
-    };
-    if (tm.delayS <= 0.01) play();
-    else tm.timer = window.setTimeout(play, tm.delayS * 1000);
+    if (this.currentVoice?.movie && this.currentVoice.source === "training" && !this.currentVoice.paused) this.play();
   }
 
-  /** Cancel the training movie's pending line, and fade it out if it's playing. */
+  /** End the training movie's line, fading it out if it's playing, and its BGM. */
   endTrainingMoment(voiceFadeS = VOICE_FADE_OUT_S): void {
     const tm = this.trainingMoment;
     if (!tm) return;
     this.trainingMoment = null;
-    if (tm.timer !== null) clearTimeout(tm.timer);
     if (this.currentVoice?.source === "training") this.stopVoice(voiceFadeS);
-    this.forget(tm.path);
     if (tm.bgm) this.endMovieBgm(tm.bgm);
   }
 
@@ -561,97 +596,223 @@ class GachaSound {
 
   /** PlayVoice: a card's gacha voice, stopping the one before (one voice channel). */
   playVoice(series: number, k: 1 | 2): void {
-    this.playCardVoice(series, voicePath(series, k), `gacha_000${k}`, { source: "get", fadeOutS: 0, fadeInS: VOICE_ANTI_CLICK_S });
+    if (!this.on) return;
+    this.begin(series, voicePath(series, k), `gacha_000${k}`, "get", { keep: true, fadeOutS: 0 });
   }
 
   /**
-   * Play a card voice line on the voice channel, fading out the one playing. A line tapped in Voices (`manual`) over a
-   * get or training movie cancels the movie's pending line; the get movie's BGM stays under it and fades out when it
-   * ends, is stopped or fails to load.
+   * A line tapped in Voices: it starts on its own clock once its file is in, fading out the one playing. Over a get
+   * movie, the movie's line stops and its BGM stays under this one, fading out when this one ends or is stopped.
    */
-  playCardVoice(
+  playCardVoice(series: number, path: string, cue: string): void {
+    playbackSession();
+    if (this.moment) this.moment.overridden = true;
+    this.begin(series, path, cue, "manual", { forceAudio: true });
+  }
+
+  /** Start a line on a fresh clock (not running: `play`, the movie's start, or its file arriving for a line on its
+   *  own starts it), fading out the one before. */
+  private begin(
     series: number,
     path: string,
     cue: string,
-    opts: { source?: "get" | "training" | "manual"; fadeOutS?: number; fadeInS?: number; forceAudio?: boolean } = {},
+    source: ActiveVoice["source"],
+    opts: { lead?: number; movie?: boolean; keep?: boolean; forceAudio?: boolean; fadeOutS?: number } = {},
   ): void {
-    const source = opts.source ?? "manual";
-    if (source === "get" && !opts.forceAudio && !this.on) return;
-    if (source === "manual" || opts.forceAudio) playbackSession();
     // a tap or a card page's movie starts the context even with the gacha's sound off
     this.makeContext();
     const ctx = this.ctx;
-    const bus = this.voiceBus;
-    if (!ctx || !bus) return;
+    if (!ctx || !this.voiceBus) return;
     if (ctx.state === "suspended") void ctx.resume().catch(() => {});
-
-    const wasPlaying = !!this.voice;
-    const fadeOutS = opts.fadeOutS ?? (wasPlaying ? VOICE_FADE_OUT_S : 0);
-    const fadeInS = opts.fadeInS ?? (wasPlaying ? VOICE_FADE_IN_S : VOICE_ANTI_CLICK_S);
-    if (source === "manual") {
-      const m = this.moment;
-      if (m) {
-        if (m.voiceTimer !== null) clearTimeout(m.voiceTimer);
-        m.voiceTimer = null;
-        m.overridden = true;
-      }
-      const tm = this.trainingMoment;
-      if (tm) {
-        if (tm.timer !== null) clearTimeout(tm.timer);
-        tm.timer = null;
-        tm.overridden = true;
-      }
-    }
-
-    this.fadeOutActiveSource(fadeOutS);
+    this.stopSource(opts.fadeOutS ?? (this.line?.src ? VOICE_FADE_OUT_S : 0));
+    if (this.line?.timer != null) clearTimeout(this.line.timer);
     const token = ++this.voiceToken;
-    const id = ++this.voiceIdSeq;
-    this.setActiveVoice({ id, series, cue, source, startedAt: null });
-    // the movie this line belongs to, or the one a tapped line took over: it ends with the line
-    const ownMoment = source === "get" || source === "manual" ? this.moment : null;
-    const endOwnMoment = () => {
-      if (ownMoment && this.moment === ownMoment && (source === "get" || ownMoment.overridden)) this.endMoment();
-    };
-
-    void Promise.all([this.buffer(path), loadSoundJson()]).then(([buf, json]) => {
-      // a pull's own voices (playVoice, no moment) stay: the pull preloaded them and its result can play them again
-      if (source !== "get" || ownMoment) this.forget(path);
-      if (token !== this.voiceToken || (source === "get" && !opts.forceAudio && !this.on)) return;
+    const movie = !!opts.movie;
+    const line = (this.line = { path, buf: null as AudioBuffer | null, src: null, timer: null, keep: !!opts.keep, forceAudio: !!opts.forceAudio });
+    this.clock = { t0: 0, at: 0 };
+    this.setActiveVoice({ id: ++this.voiceIdSeq, series, cue, source, movie, lead: opts.lead ?? 0, length: 0, playing: false, paused: false, ended: false, seeks: 0 });
+    void this.buffer(path).then((buf) => {
+      if (!line.keep) this.forget(path);
+      if (token !== this.voiceToken) return;
+      // a file that didn't load or decode: no line (no bar showing it played); a get movie it took over ends, and a get
+      // movie's own BGM goes on as a music card's does
       if (!buf) {
-        if (this.currentVoice?.id === id) this.setActiveVoice(null);
-        endOwnMoment();
+        const overrode = source === "manual" && !!this.moment?.overridden;
+        this.stopVoice(0);
+        if (overrode) this.endMoment();
         return;
       }
-      const now = ctx.currentTime;
-      const gain = ctx.createGain();
-      gain.gain.setValueAtTime(0, now);
-      gain.gain.linearRampToValueAtTime(1, now + Math.max(VOICE_ANTI_CLICK_S, fadeInS));
-      gain.connect(bus);
-      const src = ctx.createBufferSource();
-      src.buffer = buf;
-      src.connect(gain);
-      src.start(now);
-      const entry = { src, gain };
-      this.voice = entry;
-      this.setActiveVoice({ id, series, cue, source, startedAt: now });
-
-      // the card's voice category's ducking (the ACF's ReactTable); a card without one ducks nothing, as in the game
-      const duckLevel = json?.duck?.[String(series)] ?? 1;
-      if (duckLevel < 1) this.duck(duckLevel);
-
-      src.onended = () => {
-        try {
-          gain.disconnect();
-        } catch {
-          // already disconnected
-        }
-        if (this.voice !== entry) return;
-        this.voice = null;
-        this.duck(1);
-        if (this.currentVoice?.id === id) this.setActiveVoice(null);
-        endOwnMoment();
-      };
+      line.buf = buf;
+      this.update({ length: buf.duration });
+      // a line on its own waits for its file, so it starts at its start; a movie's follows the movie's clock
+      if (movie) this.syncLine();
+      else if (!this.currentVoice?.paused) this.play();
     });
+  }
+
+  private update(patch: Partial<ActiveVoice>): void {
+    if (this.currentVoice) this.setActiveVoice({ ...this.currentVoice, ...patch });
+  }
+
+  /** The movie a movie's line runs on is playing (its clock starts with it, not before). */
+  private movieRunning(v: ActiveVoice): boolean {
+    return v.source === "get" ? !!this.moment?.started : !!this.trainingMoment?.started;
+  }
+
+  /**
+   * Run the clock from where it stands. A movie's line whose movie hasn't started yet only stops being held: the clock
+   * starts with the movie (movieStarted). From the end, a movie starts over: back to its intro, the clock waiting for it
+   * again (and the get movie's BGM back on with it).
+   */
+  play(): void {
+    const v = this.currentVoice;
+    const ctx = this.ctx;
+    if (!v || !ctx || v.playing) return;
+    if (v.source === "get" && !this.line?.forceAudio && !this.on) return;
+    if (v.source !== "get" || this.line?.forceAudio) playbackSession();
+    if (ctx.state === "suspended") void ctx.resume().catch(() => {});
+    // (only a movie's line ends without being dropped)
+    if (v.movie && (v.ended || !this.movieRunning(v))) {
+      if (v.ended) {
+        this.clock.at = 0;
+        if (v.source === "get" && this.moment) this.moment.started = false;
+        if (v.source === "training" && this.trainingMoment) this.trainingMoment.started = false;
+      }
+      this.update({ ended: false, paused: false, seeks: v.ended ? v.seeks + 1 : v.seeks });
+      return;
+    }
+    this.clock.t0 = ctx.currentTime - this.clock.at;
+    this.update({ playing: true, paused: false });
+    this.syncMusic();
+    this.syncLine();
+  }
+
+  /** Hold the clock (and the get movie's BGM) where it is. */
+  pause(): void {
+    const v = this.currentVoice;
+    if (!v || v.paused || v.ended) return;
+    // (held before its movie started, it stays held when the movie does)
+    if (v.playing) this.clock.at = this.position();
+    this.stopSource(0.04);
+    this.duck(1);
+    if (this.line?.timer != null) clearTimeout(this.line.timer);
+    this.update({ playing: false, paused: true });
+    this.syncMusic();
+  }
+
+  /** Move the clock to `t` s (a movie's from the movie's start), clamped to the line's end. */
+  seek(t: number): void {
+    const v = this.currentVoice;
+    const ctx = this.ctx;
+    if (!v || !ctx || !v.length) return;
+    const end = v.lead + v.length;
+    // a line on its own stops just short of its end: reaching it drops the line, and its bar with it, mid-drag
+    const to = Math.min(v.movie ? end : end - 0.05, Math.max(0, t));
+    this.stopSource(0.03);
+    this.clock.at = to;
+    if (v.playing) this.clock.t0 = ctx.currentTime - to;
+    const ended = to >= end - 0.01;
+    // a seek back from the end holds there, as a video player's does
+    this.update({ seeks: v.seeks + 1, ended, playing: v.playing && !ended, paused: !ended && (v.paused || v.ended) });
+    this.syncMusic();
+    if (!ended) this.syncLine();
+    else this.finish();
+  }
+
+  /** The bar's stop: a line on its own ends; a movie goes back to its start, held. */
+  stop(): void {
+    const v = this.currentVoice;
+    if (!v) return;
+    if (!v.movie) return this.stopCardVoice();
+    this.pause();
+    this.seek(0);
+  }
+
+  /** A movie's BGM goes with its line: held while the bar holds it (the get movie's off once its line has ended, as the
+   *  game ends the moment with the voice; the training movie's plays on, as the gallery keeps it until the movie closes);
+   *  the get movie's under a line tapped over it, held while that one is. */
+  private syncMusic(): void {
+    const v = this.currentVoice;
+    if (!v) return;
+    const hold = (bgm: MovieBgm | null | undefined) => {
+      if (!bgm) return;
+      if (v.paused && !bgm.loop.paused) bgm.loop.pause();
+      else if (!v.paused && bgm.loop.paused) bgm.loop.play();
+    };
+    const m = this.moment;
+    if (m?.overridden) {
+      if (v.source === "manual") hold(m.bgm);
+      return;
+    }
+    if (v.movie && v.source === "training") return hold(this.trainingMoment?.bgm);
+    if (!m || !v.movie || v.source !== "get") return;
+    if (v.ended) return this.momentMusic(m, false);
+    this.momentMusic(m, true);
+    hold(m.bgm);
+  }
+
+  /** Sound the line where the clock stands: now from the right point, later (a timer) before it, ended after it. */
+  private syncLine(): void {
+    const v = this.currentVoice;
+    const line = this.line;
+    const ctx = this.ctx;
+    const bus = this.voiceBus;
+    if (!v || !line || !ctx || !bus || !v.playing || !line.buf) return;
+    if (line.timer !== null) clearTimeout(line.timer);
+    line.timer = null;
+    this.stopSource(0.03);
+    const at = this.position() - v.lead;
+    if (at < 0) {
+      line.timer = window.setTimeout(() => this.syncLine(), -at * 1000);
+      return;
+    }
+    if (at >= line.buf.duration) return this.finish();
+    const now = ctx.currentTime;
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0, now);
+    gain.gain.linearRampToValueAtTime(1, now + (at > 0.05 ? VOICE_FADE_IN_S : VOICE_ANTI_CLICK_S));
+    gain.connect(bus);
+    const node = ctx.createBufferSource();
+    node.buffer = line.buf;
+    node.connect(gain);
+    node.start(now, at);
+    const src = { node, gain };
+    line.src = src;
+    void loadSoundJson().then((json) => {
+      // the card's voice category's ducking (the ACF's ReactTable); a card without one ducks nothing, as in the game
+      const level = json?.duck?.[String(v.series)] ?? 1;
+      if (line.src === src && level < 1) this.duck(level);
+    });
+    node.onended = () => {
+      try {
+        gain.disconnect();
+      } catch {
+        // already disconnected
+      }
+      if (line.src !== src) return;
+      line.src = null;
+      this.finish();
+    };
+  }
+
+  /** The line has reached its end: a movie's stays, ended, its picture looping on (the get movie's
+   *  BGM fades out, as the game ends the moment with the voice); a line on its own is done, and a get movie it took
+   *  over ends with it. */
+  private finish(): void {
+    const v = this.currentVoice;
+    if (!v) return;
+    this.stopSource(0);
+    this.duck(1);
+    if (v.movie) {
+      if (this.line?.timer != null) clearTimeout(this.line.timer);
+      this.clock.at = v.lead + v.length;
+      this.update({ playing: false, paused: false, ended: true });
+      this.syncMusic();
+      return;
+    }
+    const overrode = v.source === "manual" && !!this.moment?.overridden;
+    this.stopVoice(0);
+    if (overrode) this.endMoment();
   }
 
   /** Fade out and stop the card voice playing (Voices' stop, leaving the card); a tapped line's get movie ends too. */
@@ -661,47 +822,41 @@ class GachaSound {
     if (overrode) this.endMoment();
   }
 
-  private fadeOutActiveSource(fadeS: number): void {
-    const v = this.voice;
-    this.voice = null;
-    if (!v) return;
-    v.src.onended = null;
+  /** Silence the line's source, fading over `fadeS`; the line and its clock stay. */
+  private stopSource(fadeS: number): void {
+    const line = this.line;
+    const v = line?.src;
+    if (!line || !v) return;
+    line.src = null;
+    v.node.onended = null;
     const ctx = this.ctx;
-    if (ctx && fadeS > 0.005) {
-      const now = ctx.currentTime;
-      v.gain.gain.cancelScheduledValues(now);
-      v.gain.gain.setValueAtTime(v.gain.gain.value, now);
-      v.gain.gain.linearRampToValueAtTime(0, now + fadeS);
-      try {
-        v.src.stop(now + fadeS + 0.02);
-      } catch {
-        // already stopped
-      }
-      window.setTimeout(() => {
-        try {
-          v.gain.disconnect();
-        } catch {
-          // already disconnected
-        }
-      }, fadeS * 1000 + 60);
-    } else {
-      try {
-        v.src.stop();
-      } catch {
-        // already stopped
-      }
+    const stopAt = ctx && fadeS > 0.005 ? ctx.currentTime + fadeS : 0;
+    if (ctx && stopAt) {
+      v.gain.gain.cancelScheduledValues(ctx.currentTime);
+      v.gain.gain.setValueAtTime(v.gain.gain.value, ctx.currentTime);
+      v.gain.gain.linearRampToValueAtTime(0, stopAt);
+    }
+    try {
+      v.node.stop(stopAt);
+    } catch {
+      // already stopped
+    }
+    window.setTimeout(() => {
       try {
         v.gain.disconnect();
       } catch {
         // already disconnected
       }
-    }
+    }, fadeS * 1000 + 60);
   }
 
+  /** Stop the line and drop it (no line on the channel). */
   stopVoice(fadeS = 0): void {
     this.voiceToken++;
-    const had = !!this.voice || !!this.currentVoice;
-    this.fadeOutActiveSource(fadeS);
+    const had = !!this.line?.src || !!this.currentVoice;
+    this.stopSource(fadeS);
+    if (this.line?.timer != null) clearTimeout(this.line.timer);
+    this.line = null;
     if (this.currentVoice) this.setActiveVoice(null);
     if (had) this.duck(1);
   }

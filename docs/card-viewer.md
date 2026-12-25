@@ -141,6 +141,20 @@ displayed under each playable voice line on the card page (credited and linked b
   0x4220524): 特訓1回目 (`EvolveTimes` 1) plays `_in`, then `_loop`, with `training_0001` 4 s in (a 1 s wait and the
   cover's 3 s fade); the voice message (`EvolveTimes` 2) plays `_loop` alone with `message_0001` 1 s in. Cards with
   both get a 特訓1回目 / ボイスメッセージ switch on the picture; a card with only `message_0001` plays it as the first.
+- **The play bar** (2026-12-24, `src/gacha/VoiceBar.tsx`): the card page's picture carries the line's controls, so
+  Voices needn't be scrolled to: YouTube's play bar in one row (play / pause, stop, a playhead to tap or drag, the time)
+  above the corner buttons while a line is on the channel, hidden 3 s after a touch while it runs (a tap on the picture
+  shows or hides it; Space or K plays and pauses), and a ♪ button listing the card's lines over the picture. Scrolled
+  away from the picture, the bar docks at the screen's bottom with the subtitle being said; a tap on it goes back.
+  Underneath, each line is a transport on `gachaSound` (`ActiveVoice`): one clock that plays, pauses and seeks. A line
+  on its own starts at 0 on it; a movie's line sits at the movie's wait (5 s, 4 s or 1 s), the clock counting from the
+  movie's start, so the bar drives the movie and its line together (the user's call, 2026-12-24): the movie holds when
+  the line does, and a seek moves it to the same point, its intro up to the intro's length, then around its loop (a part
+  not on screen loads from there, `ViewVideo`'s `startAt`). The get movie's BGM holds with it and fades out at the
+  line's end, as before; play or a seek back from the end brings it back. A training movie's own BGM (#516) holds
+  with it too, and plays on past the line's end, as the gallery keeps it until the movie closes. Stop puts a movie back at its start, held, and
+  ends a line on its own. A Voices row's button pauses and plays its line the same way. The gacha's popup has no bar
+  or list (the user's call).
 - Beta only besides the English: the playing line's subtitles inside its Voices row with the phrase highlighted,
   transcripts collapsed by default, and full screen for the movies (#412).
 

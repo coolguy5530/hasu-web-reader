@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { ArrowLeft, Captions, ChevronLeft, ChevronRight, Expand, Pause, Play, RotateCw, Sparkles, X } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { ArrowLeft, Captions, ChevronLeft, ChevronRight, Expand, ListMusic, Pause, Play, RotateCw, Sparkles, X } from "lucide-react";
 import { assetUrl } from "../remoteAssets";
 import { GameRange } from "../components/GameRange";
 import { MemberBadge } from "../components/MemberBadge";
@@ -11,8 +11,9 @@ import { NAMES_EN } from "./listState";
 import { CardCorner } from "./CardCorner";
 import { cardTitle, frameOf, fullArt, getMovie, homeFor, homeMovie, RARITY_ORDER, RARITY_TEXT, thumb, listThumb, type CardEntry, type CardsFile } from "./cards";
 import { isVertical, Segmented } from "./CardViewer";
-import { gachaSound, loadSoundJson, useActiveVoice } from "./sound";
-import { HeroVoiceSubtitles } from "./CardVoiceSubtitles";
+import { gachaSound, loadSoundJson, useActiveVoice, type ActiveVoice } from "./sound";
+import { HeroVoiceSubtitles, useActiveVoiceSub } from "./CardVoiceSubtitles";
+import { BAR_TEXT, fmtLength, VoiceBar, VoiceDock, VoicePicker } from "./VoiceBar";
 import { obtainedAt } from "./cardList";
 import { CornerLoading, HeldLayers, useHeldView, useImageReady, ViewVideo } from "./cardMedia";
 import {
@@ -143,6 +144,35 @@ export function CardPage({ series, cards, index, lang, save, list, onBack, onOpe
   const [subsOn, setSubsOn] = useState(true);
   const [zoom, setZoom] = useState(false);
   useEscape(() => setZoom(false), zoom);
+  // the line on the voice channel, if it's this card's: the play bar on the picture drives it (VoiceBar.tsx)
+  const voice = useActiveVoice();
+  const pageVoice = voice?.series === series ? voice : null;
+  const voiceRef = useRef(pageVoice);
+  voiceRef.current = pageVoice;
+  // the bar shows for a new line, while it's held, and for 3 s after a touch; a tap on the picture shows or hides it
+  const [barShown, setBarShown] = useState(true);
+  const hideBar = useRef(0);
+  const bumpBar = useCallback(() => {
+    setBarShown(true);
+    clearTimeout(hideBar.current);
+    if (voiceRef.current?.playing) hideBar.current = window.setTimeout(() => setBarShown(false), 3000);
+  }, []);
+  useEffect(() => bumpBar(), [pageVoice?.id, pageVoice?.playing, bumpBar]);
+  useEffect(() => () => clearTimeout(hideBar.current), []);
+  const [picker, setPicker] = useState(false);
+  useEscape(() => setPicker(false), picker);
+  // the bar docked at the bottom of the screen while the picture is scrolled away (and a line runs or is held)
+  const stageBox = useRef<HTMLDivElement>(null);
+  const [stageAway, setStageAway] = useState(false);
+  useEffect(() => {
+    const el = stageBox.current;
+    if (!el) return;
+    const io = new IntersectionObserver(([e]) => setStageAway(e.intersectionRatio < 0.3), { threshold: [0, 0.3, 1] });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [!!card]);
+  const docked = stageAway && !!pageVoice && !pageVoice.ended;
+  const dockSub = useActiveVoiceSub(series, detail, card?.m[0] ?? null, docked);
   const [stageIdx, setStageIdx] = useState(-1);
   const [level, setLevel] = useState(0);
   const [mode, setMode] = useState<"sis" | "rg">("sis");
@@ -169,6 +199,7 @@ export function CardPage({ series, cards, index, lang, save, list, onBack, onOpe
     setStageIdx(-1);
     setLevel(0);
     setSkillLv(0);
+    setPicker(false);
     gachaSound.stopCardVoice(0.12);
     scrollTo({ top: 0 });
   }, [series]);
@@ -209,12 +240,19 @@ export function CardPage({ series, cards, index, lang, save, list, onBack, onOpe
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.altKey || e.metaKey || e.ctrlKey || (e.target as HTMLElement)?.closest("input, textarea, [role=slider]")) return;
       if (zoom) return;
-      if (e.key === "ArrowLeft" && prev) onOpen(prev);
+      // Space or K plays and pauses the line, as on YouTube (a focused button takes its own Space)
+      const v = voiceRef.current;
+      if (v && (e.key === "k" || (e.key === " " && !(e.target as HTMLElement)?.closest("button, a")))) {
+        e.preventDefault();
+        if (v.playing) gachaSound.pause();
+        else gachaSound.play();
+        bumpBar();
+      } else if (e.key === "ArrowLeft" && prev) onOpen(prev);
       else if (e.key === "ArrowRight" && next) onOpen(next);
     };
     addEventListener("keydown", onKey);
     return () => removeEventListener("keydown", onKey);
-  }, [prev, next, onOpen, zoom]);
+  }, [prev, next, onOpen, zoom, bumpBar]);
 
   const maxStats = useMemo(() => {
     const m = [0, 0, 0, 0];
@@ -267,8 +305,24 @@ export function CardPage({ series, cards, index, lang, save, list, onBack, onOpe
           stats and skills on the right */}
       <div className="mx-auto max-w-6xl lg:grid lg:grid-cols-[minmax(0,1.45fr)_minmax(360px,1fr)] lg:grid-rows-[auto_1fr] lg:gap-x-8 lg:px-4 lg:pt-4">
         {/* the picture and its movies */}
-        <div className="lg:col-start-1 lg:row-start-1">
-          <Stage card={card} series={series} media={media} artId={artId} homeId={homeFor(card, after)} prev={prev} next={next} onOpen={onOpen} trainingStartsLoop={trainingStartsLoop} detail={detail} subsOn={subsOn}>
+        <div ref={stageBox} className="lg:col-start-1 lg:row-start-1">
+          <Stage
+            card={card}
+            series={series}
+            media={media}
+            artId={artId}
+            homeId={homeFor(card, after)}
+            prev={prev}
+            next={next}
+            onOpen={onOpen}
+            trainingStartsLoop={trainingStartsLoop}
+            detail={detail}
+            subsOn={subsOn}
+            // the movie on screen, when the line on the channel is its own: it follows the line's clock
+            movieVoice={pageVoice?.movie && pageVoice.source === media ? pageVoice : null}
+            subLift={pageVoice && barShown ? 98 : 54}
+            onTap={pageVoice ? () => (barShown ? setBarShown(false) : bumpBar()) : undefined}
+          >
             {/* before / after training (the popup's Training segment), on the picture where the art or home movie has both */}
             {(media === "art" ? hasAfter : media === "home" && (card.home?.length ?? 0) > 1) && (
               <div className="absolute bottom-2.5 left-2.5 z-30 rounded-full bg-black/55 backdrop-blur">
@@ -299,7 +353,37 @@ export function CardPage({ series, cards, index, lang, save, list, onBack, onOpe
                 />
               </div>
             )}
+            {/* the play bar, above the corner buttons */}
+            {pageVoice && barShown && (
+              <VoiceBar voice={pageVoice} lang={lang} onInteract={bumpBar} className="absolute inset-x-2 bottom-[54px] z-30 rounded-full bg-black/60 pl-0.5 pr-1.5 backdrop-blur" />
+            )}
+            {picker && detail?.voices && (
+              <VoicePicker
+                lines={detail.voices.map(([cue, name]) => ({ cue, name: p.voiceName(cue, name), length: detail.voiceLen?.[cue] }))}
+                current={pageVoice}
+                lang={lang}
+                onClose={() => setPicker(false)}
+                onPick={(cue) => {
+                  const v = detail.voices!.find((x) => x[0] === cue)!;
+                  if (pageVoice?.cue !== cue) gachaSound.playCardVoice(series, voiceUrl(series, v), cue);
+                  else if (pageVoice.playing) gachaSound.pause();
+                  else gachaSound.play();
+                  setPicker(false);
+                }}
+              />
+            )}
             <div className="absolute bottom-2.5 right-2.5 z-30 flex gap-1.5">
+              {detail?.voices && (
+                <button
+                  type="button"
+                  onClick={() => setPicker(true)}
+                  aria-label={BAR_TEXT[lang].lines}
+                  title={BAR_TEXT[lang].lines}
+                  className={`flex h-10 w-10 items-center justify-center rounded-full bg-black/55 text-white backdrop-blur hover:bg-black/70 ${FOCUS}`}
+                >
+                  <ListMusic size={16} />
+                </button>
+              )}
               {detail?.voiceText && (
                 <button
                   type="button"
@@ -485,6 +569,19 @@ export function CardPage({ series, cards, index, lang, save, list, onBack, onOpe
         </div>
       </div>
       {zoom && <Zoom src={assetUrl(fullArt(artId))} alt={title} close={p.close} rotateLabel={p.rotate} upright={isVertical(card)} onClose={() => setZoom(false)} />}
+      {docked && pageVoice && (
+        <>
+          {/* room under the page's end, so the dock doesn't cover it */}
+          <div className="h-28" aria-hidden />
+          <VoiceDock
+            voice={pageVoice}
+            lang={lang}
+            name={p.voiceName(pageVoice.cue, detail?.voices?.find((v) => v[0] === pageVoice.cue)?.[1] ?? null)}
+            subtitle={dockSub.cueIdx >= 0 ? dockSub.cues[dockSub.cueIdx]?.ja ?? null : null}
+            onBack={() => stageBox.current?.scrollIntoView({ behavior: "smooth", block: "center" })}
+          />
+        </>
+      )}
     </div>
   );
 }
@@ -516,9 +613,11 @@ function StageArt({ id, alt, onReady }: { id: number; alt: string; onReady: () =
 /**
  * The art (landscape) or a movie (portrait) over the art blurred; a horizontal swipe steps to the previous / next. A
  * switch keeps the view on screen until the next has a frame, with the corner loading pill while it waits (cardMedia.tsx).
- * The voice line playing (a movie's or one from Voices) is subtitled over it, above the corner buttons.
+ * The voice line playing (a movie's or one from Voices) is subtitled over it, above the corner buttons. A movie whose
+ * line is on the channel follows the line's clock: held when it's held, and on a seek moved to the same point, in its
+ * intro or, past it, its loop (a part not on screen loads from that point).
  */
-function Stage({ card, series, media, artId, homeId, prev, next, onOpen, trainingStartsLoop, detail, subsOn, children }: {
+function Stage({ card, series, media, artId, homeId, prev, next, onOpen, trainingStartsLoop, detail, subsOn, movieVoice, subLift, onTap, children }: {
   card: CardEntry;
   series: number;
   media: MediaKind;
@@ -532,6 +631,11 @@ function Stage({ card, series, media, artId, homeId, prev, next, onOpen, trainin
   trainingStartsLoop: boolean;
   detail: CardDetail | null;
   subsOn: boolean;
+  movieVoice: ActiveVoice | null;
+  /** the subtitle's clearance from the bottom: above the corner buttons, and the play bar while it shows */
+  subLift: number;
+  /** a tap on the picture (not a swipe or a control) */
+  onTap?: () => void;
   children: ReactNode;
 }) {
   const [getPart, setGetPart] = useState<"in" | "loop">("in");
@@ -542,6 +646,11 @@ function Stage({ card, series, media, artId, homeId, prev, next, onOpen, trainin
   const [partsFor, setPartsFor] = useState(parts);
   // each pick of a movie is a new element, so it plays from its intro (a held, ended intro would be reused, frozen)
   const [run, setRun] = useState(0);
+  // the movies' parts' lengths by card, movie and part (for the clock's point), the movie elements by layer, and where
+  // a part loaded by a seek starts
+  const lengths = useRef(new Map<string, number>());
+  const els = useRef(new Map<string, HTMLVideoElement>());
+  const seekStart = useRef<{ key: string; t: number } | null>(null);
   if (partsFor !== parts) {
     setPartsFor(parts);
     setGetPart("in");
@@ -559,11 +668,85 @@ function Stage({ card, series, media, artId, homeId, prev, next, onOpen, trainin
           : { ...base, key: `${series}:art:${artId}`, kind: "art", id: artId };
   const held = useHeldView(wanted);
   const swipe = useRef<{ x: number; y: number } | null>(null);
+  const swiped = useRef(false);
   const video = "h-full max-h-full w-auto max-w-full object-contain";
+
+  // the clock's point in the movie on screen: its intro up to the intro's length (a training voice message has none),
+  // then around its loop
+  const pointAt = (t: number): { part: "in" | "loop"; at: number } => {
+    const kind = media === "get" ? "get" : "training";
+    const noIntro = kind === "training" && trainingStartsLoop;
+    const intro = noIntro ? 0 : lengths.current.get(`${series}:${kind}:in`);
+    if (!noIntro && (intro === undefined || t < intro)) return { part: "in", at: t };
+    const loop = lengths.current.get(`${series}:${kind}:loop`);
+    const into = t - (intro ?? 0);
+    return { part: "loop", at: loop ? into % loop : into };
+  };
+  const live = useRef({ movieVoice, pointAt });
+  live.current = { movieVoice, pointAt };
+  // held with the line (one past its end plays on: its loop keeps going; so does a movie whose line a tapped one took
+  // over). Only the movie on screen: one still loading plays hidden to load (a paused one stops loading in Safari, and
+  // pausing it mid-start drops its seek), and is held and put on the clock as it's shown (movieReady)
+  const hold = !!movieVoice?.paused;
+  const shownKey = held.shown?.key;
+  useEffect(() => {
+    if (shownKey !== wanted.key) return;
+    const el = els.current.get(wanted.key);
+    if (!el) return;
+    if (hold) el.pause();
+    else if (el.paused) void el.play().catch(() => {});
+  }, [hold, wanted.key, shownKey]);
+  // a seek: the movie to the clock's point, now in the part on screen, or by loading the other part from it
+  useEffect(() => {
+    if (!movieVoice?.seeks || (media !== "get" && media !== "training")) return;
+    const { part, at } = pointAt(gachaSound.position());
+    const el = els.current.get(wanted.key);
+    if ((media === "get" ? getPart : trainPart) === part && el) {
+      el.currentTime = at;
+      return;
+    }
+    seekStart.current = { key: `${series}:${media}:${run + 1}:${part}`, t: at };
+    (media === "get" ? setGetPart : setTrainPart)(part);
+    setRun((n) => n + 1);
+  }, [movieVoice?.seeks]);
+  /** a movie layer's element (one callback per layer, so a render doesn't re-register it): kept for the clock, its
+   *  part's length noted under its own card and movie */
+  const refs = useRef(new Map<string, (el: HTMLVideoElement | null) => void>());
+  const movieEl = (l: { key: string; series: number; kind: string; part: "in" | "loop" }) => {
+    let cb = refs.current.get(l.key);
+    if (!cb) {
+      cb = (el) => {
+        if (!el) {
+          els.current.delete(l.key);
+          refs.current.delete(l.key);
+          return;
+        }
+        els.current.set(l.key, el);
+        const note = () => el.duration && lengths.current.set(`${l.series}:${l.kind}:${l.part}`, el.duration);
+        if (el.readyState >= HTMLMediaElement.HAVE_METADATA) note();
+        else el.addEventListener("loadedmetadata", note, { once: true });
+      };
+      refs.current.set(l.key, cb);
+    }
+    return cb;
+  };
+  /** a movie layer shown: on the line's clock (a part loaded by a seek, or one that loaded while the clock ran on, is
+   *  put where the clock is now), and held if the line is held */
+  const movieReady = (key: string, part: "in" | "loop", onReady: () => void) => () => {
+    onReady();
+    const el = els.current.get(key);
+    const { movieVoice: v, pointAt: point } = live.current;
+    if (!el || !v) return;
+    const p = point(gachaSound.position());
+    if (p.part === part && Math.abs(el.currentTime - p.at) > 0.15) el.currentTime = p.at;
+    if (v.paused) el.pause();
+  };
+  const startFor = (key: string) => (seekStart.current?.key === key ? seekStart.current.t : 0);
   return (
     <div
       className="relative flex aspect-[1280/830] w-full touch-pan-y items-center justify-center overflow-hidden bg-black lg:rounded-xl"
       onPointerDown={(e) => {
+        swiped.current = false;
         if (e.pointerType !== "mouse") swipe.current = { x: e.clientX, y: e.clientY };
       }}
       onPointerUp={(e) => {
@@ -572,11 +755,16 @@ function Stage({ card, series, media, artId, homeId, prev, next, onOpen, trainin
         if (!s) return;
         const dx = e.clientX - s.x;
         if (Math.abs(dx) > 60 && Math.abs(dx) > 2 * Math.abs(e.clientY - s.y)) {
+          swiped.current = true;
           const to = dx < 0 ? next : prev;
           if (to) onOpen(to);
         }
       }}
       onPointerCancel={() => (swipe.current = null)}
+      onClick={(e) => {
+        if (swiped.current || (e.target as HTMLElement).closest("button, [role=slider], [role=radiogroup]")) return;
+        onTap?.();
+      }}
     >
       {/* the blurred art behind a movie (the art itself covers the stage), going with the picture on screen */}
       {(held.shown ?? wanted).kind !== "art" || wanted.kind !== "art" ? (
@@ -594,10 +782,12 @@ function Stage({ card, series, media, artId, homeId, prev, next, onOpen, trainin
               src={assetUrl(getMovie(l.series, l.part))}
               loop={l.part === "loop"}
               className={video}
-              // the card's get voice 5 s into the movie, as the pull plays it (gachaSound.movieStarted)
+              startAt={startFor(l.key)}
+              elRef={movieEl(l)}
+              // the movie's clock starts (the card's get voice 5 s in, as the pull plays it; gachaSound.movieStarted)
               onPlaying={() => l.part === "in" && gachaSound.movieStarted()}
               onEnded={() => l.part === "in" && isWanted() && setGetPart("loop")}
-              onReady={onReady}
+              onReady={movieReady(l.key, l.part, onReady)}
               onProgress={onProgress}
             />
           ) : (
@@ -605,16 +795,18 @@ function Stage({ card, series, media, artId, homeId, prev, next, onOpen, trainin
               src={assetUrl(trainingMovie(l.series, l.part))}
               loop={l.part === "loop"}
               className={video}
-              // its line on a timer from the first part's start (gachaSound.trainingMovieStarted)
+              startAt={startFor(l.key)}
+              elRef={movieEl(l)}
+              // the movie's clock starts from the first part's start (its line 4 s or 1 s in; gachaSound.trainingMovieStarted)
               onPlaying={() => l.part === (trainingStartsLoop ? "loop" : "in") && gachaSound.trainingMovieStarted()}
               onEnded={() => l.part === "in" && isWanted() && setTrainPart("loop")}
-              onReady={onReady}
+              onReady={movieReady(l.key, l.part, onReady)}
               onProgress={onProgress}
             />
           )
         }
       />
-      <HeroVoiceSubtitles series={series} detail={detail} defaultCid={card.m[0] ?? null} enabled={subsOn} lift={54} />
+      <HeroVoiceSubtitles series={series} detail={detail} defaultCid={card.m[0] ?? null} enabled={subsOn} lift={subLift} />
       <CornerLoading waiting={held.waiting} progress={held.progress} className="right-3 top-3" />
       {children}
     </div>
@@ -730,13 +922,16 @@ function SkillCredit({ mode, src }: { mode: "sis" | "rg"; src?: string[] }) {
 }
 
 /** The card's voice lines: one plays at a time on gachaSound's voice channel, so a tapped line takes over from a movie's
- *  (fading it out) and is subtitled over the picture; the movie's own line shows here as playing too. */
+ *  (fading it out) and is subtitled over the picture; the movie's own line shows here too. A row's button pauses and
+ *  plays its line (a movie's with its movie), as the play bar on the picture does. */
 function Voices({ series, detail, p }: { series: number; detail: CardDetail; p: (typeof PAGE_TEXT)["ja"] | (typeof PAGE_TEXT)["en"] }) {
   const voice = useActiveVoice();
-  const playing = voice?.series === series ? voice.cue : null;
+  const current = voice?.series === series ? voice : null;
+  const playing = current?.cue ?? null;
   const toggle = (v: [string, string | null, 1?]) => {
-    if (playing === v[0]) gachaSound.stopCardVoice();
-    else gachaSound.playCardVoice(series, voiceUrl(series, v), v[0], { source: "manual" });
+    if (playing !== v[0]) gachaSound.playCardVoice(series, voiceUrl(series, v), v[0]);
+    else if (current?.playing) gachaSound.pause();
+    else gachaSound.play();
   };
   const hasText = !!detail.voiceText && Object.keys(detail.voiceText).length > 0;
   return (
@@ -755,10 +950,10 @@ function Voices({ series, detail, p }: { series: number; detail: CardDetail; p: 
                 className={`flex h-11 w-full items-center gap-2.5 px-2.5 text-left font-jp text-xs ${text ? "rounded-t-lg hover:bg-[#182131]" : `rounded-md bg-surface ${on ? "ring-1 ring-action" : "hover:bg-[#182131]"}`} ${FOCUS}`}
               >
                 <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-action-gradient text-white" aria-hidden>
-                  {on ? <Pause size={11} className="fill-white" /> : <Play size={11} className="ml-px fill-white" />}
+                  {on && current?.playing ? <Pause size={11} className="fill-white" /> : <Play size={11} className="ml-px fill-white" />}
                 </span>
                 <span className="min-w-0 flex-1 truncate font-medium">{p.voiceName(v[0], v[1])}</span>
-                {len !== undefined && <span className="shrink-0 font-sans text-[11px] tabular-nums text-muted">{len < 60 ? `${len.toFixed(1)}s` : `${Math.floor(len / 60)}:${String(Math.round(len % 60)).padStart(2, "0")}`}</span>}
+                {len !== undefined && <span className="shrink-0 font-sans text-[11px] tabular-nums text-muted">{fmtLength(len)}</span>}
               </button>
               {text && (
                 <p className="whitespace-pre-line border-t border-line/60 px-3 py-2 font-jp text-[13px] leading-relaxed text-fg/85">
