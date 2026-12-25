@@ -28,7 +28,7 @@ hasu-web-reader's `docs/data-not-from-the-dump.md`, or a bucket write).
 | M14 | Bloom Garden Party on the sports field, with three sets to cycle through | Unity walk (2026-12-23) | #19 |
 | M15 | Hikari no Naka de Hana Saite at the outdoor amphitheater | Unity walk (2026-12-24) | #28 |
 | M16 | Start Hikari at the amphitheater and watch the stage change with the song | Unity music and lights (2026-12-24), full-length empty stage, 3D gallery and camera fit to movie motion (2026-12-25) | #35, #53 |
-| M17 | Start recorded Fes×LIVE performances at their own walkable stages | scoped (2026-12-24), The Buds first | #34 |
+| M17 | Start recorded Fes×LIVE performances at their own walkable stages | scoped again (2026-12-25): seven steps, Otome Anthology first, off-campus venues reachable | #34, #63–#69 |
 
 ## M17 — Walk to a Fes×LIVE and start it there (#34)
 
@@ -64,6 +64,37 @@ timelines drive cameras and scenery. See the site's `docs/live-viewer.md`, `src/
 of the recorded poses, faces, props, camera and lighting cues, including the game tracks missing their scripts
 (M12 below). Check a song against its recording at fixed times, including audio sync and the return to walking.
 Add walkable access for the other venues in stages. Any invented entrance or relocation needs approval.
+
+### Scope (2026-12-25)
+
+Refreshed after #49 (the halls walkable), #50 (members on a schedule), #51 (the crowd's performance hook) and
+#41/#55/#60 (Hikari). 13 of the 20 recorded concerts are on stages Unity can reach now: The Buds on 38, four in the
+1st music hall (18, 19, 22, 25), eight in the 2nd (26, 33, 35, 37, 39). Costumes (all 176 in the manifest), faces
+and lip (`FaceRig`), helper bones (`SubBones`), the audio clock (`PerformanceAudio`) and the crowd hooks exist; new
+are a `LivePerformer` on `HumanPoseHandler.SetHumanPose` (the game's `MotionController` path), per-song local OGGs
+cut from `audio.m4a`, and props on bones (#61). Lighting is the unknown: the game's `Inspix.Timeline.*` /
+`Inspix.Dmx.*` tracks load as missing scripts and the beams are a paid asset (VLB), so M17b starts with a spike.
+
+The user's decisions (2026-12-25): Otome Anthology first; the game's cameras by default with a toggle to walk in
+the crowd; concerts without song lighting play with the venue's materials and a "no song lighting in the data" note
+(no made-up cues); the off-campus concerts get a way to reach them (M17e, a composed route, so a row). Recommended
+and not yet confirmed: the hall picker lists every concert in the hall and reloads its version; walking copies of
+the performers hidden during a show; a player who's a performer watches hidden; missing audio refuses to start;
+songs only in the picker at first; our own beam cylinders.
+
+| Step | Scope | Waits for | Size | Issue |
+| --- | --- | --- | --- | --- |
+| M17.0 | Shared performance framework, Hikari unchanged; venue registry, show/song picker, replay | #61 | M | #63 |
+| M17a | The Buds on stage 38: performers, faces, props, audio, cameras, crowd; venue materials | M17.0 | L | #64 |
+| M17b | Original lighting and timelines, after a one-session spike | M17a | L–XL | #65 |
+| M17c | 2nd music hall, eight concerts (37 and 39 with original lighting) | M17b | L | #66 |
+| M17d | 1st music hall, four MRS concerts, the 2023 twist fix, gaps shown | M17a | M | #67 |
+| M17e | The off-campus venues, through a Places entry loading the game's own stage scenes | M17a | M | #68 |
+| M17f | With×MEETS streams in their rooms (#6) | M17a | M–L | #69 |
+
+For a hasu-web-reader session: The Buds', 撫子祭's and Summer Light's `camera.json` (the On-air switcher) were
+never exported, and fes-20231228 / fes-20240131 say `camera: true` (fes-20240131 also `props: 1`) with no file in
+the local store.
 
 ## M16 — Hikari no Naka de Hana Saite, music and lights (#35, #53)
 
