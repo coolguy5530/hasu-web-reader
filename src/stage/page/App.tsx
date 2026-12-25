@@ -278,6 +278,12 @@ function Setup({ lib, lent, group, stage, song: asked, onSong, onPlay }: {
           <span className="min-w-0 flex-1">Show subtitles</span>
           <input type="checkbox" defaultChecked={subtitlesOn()} onChange={(e) => showSubtitles(e.target.checked)} className={`game-check h-4 w-4 rounded ${FOCUS}`} />
         </label>
+        <p className="mt-1 text-xs text-muted">
+          The cards’ lines, in the card pages’ words: Japanese from{" "}
+          <a href="https://irodori-drop.com/others/lovelive/hasunosora/linklikecard-portal/" target="_blank" rel="noreferrer" className="text-action underline underline-offset-2">Irodori</a> and{" "}
+          <a href="https://wikiwiki.jp/llll_wiki/" target="_blank" rel="noreferrer" className="text-action underline underline-offset-2">Link! Like! Love Live! Wiki*</a>, English from{" "}
+          <a href="https://ginkle.top/" target="_blank" rel="noreferrer" className="text-action underline underline-offset-2">LLLL Voices</a> or AI.
+        </p>
       </div>
       <div className="fixed inset-x-0 bottom-0 z-10 border-t border-line bg-ink px-4 pb-[max(12px,env(safe-area-inset-bottom))] pt-3">
         <div className="mx-auto flex max-w-5xl items-center gap-3">
