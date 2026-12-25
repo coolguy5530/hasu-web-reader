@@ -27,6 +27,8 @@ export interface PropEntry {
   /** Only these subtrees of the prefab are drawn, by node name: an old club-room id that was part of its final prefab
    * (mrs_export.py OLD_CLUB_ROOM_PARTS). */
   parts?: string[];
+  /** The recorded Move placed the part itself (the old prefab was the part alone): its origin goes to the prop's root. */
+  partAtMove?: boolean;
 }
 
 export interface PropsJson {

@@ -408,8 +408,11 @@ OLD_CLUB_ROOM_PROPS = {10: 5, 16: 7, 21: 10, 120: 4, 118: 6, 114: 79, 115: 78, 1
 OLD_CLUB_ROOM_POSES = {114: [-0.05, 0.0, 2.6]}
 # Mapped ids that were only part of their final prefab (approved by the user 2026-12-25, #175): the viewer draws just
 # these subtrees of it (the row's "parts"). 112/113, wm-20231116's decorations for Tsuzuri's birthday, are 077's floor
-# balloons (at 112's recorded Move) and its bunting (at the prefab's pose); 077's HAPPY BIRTHDAY letter balloons came later.
+# balloons and its bunting (at the prefab's pose); 077's HAPPY BIRTHDAY letter balloons came later. 112's recorded Move
+# placed the balloons themselves (row "partAtMove": its height, 0.018 m, is theirs in 077, 0.02, and the archive shows them
+# there, not 1 m back as 077's root there would; they were probably their own prefab, pp094, then).
 OLD_CLUB_ROOM_PARTS = {112: ["Him_balloon"], 113: ["Him_flag"]}
+OLD_CLUB_ROOM_PART_AT_MOVE = {112}
 LAST_PROP_ID = 106  # the final masterdata's liveprops
 
 
@@ -462,7 +465,9 @@ def write_props(out_dir: Path, props: dict) -> list:
                 for o in rows]
         rows = [{**o, "position": [[o["from"], OLD_CLUB_ROOM_POSES[o["was"]]]]}
                 if o.get("was") in OLD_CLUB_ROOM_POSES and not o["position"] else o for o in rows]
-        rows = [{**o, "parts": OLD_CLUB_ROOM_PARTS[o["was"]]} if o.get("was") in OLD_CLUB_ROOM_PARTS else o for o in rows]
+        rows = [{**o, "parts": OLD_CLUB_ROOM_PARTS[o["was"]], **({"partAtMove": True} if o["was"] in OLD_CLUB_ROOM_PART_AT_MOVE
+                                                                   else {})}
+                if o.get("was") in OLD_CLUB_ROOM_PARTS else o for o in rows]
     rows.sort(key=lambda o: (o["prop"], o["from"]))
     (out_dir / "props.json").write_text(json.dumps({"format": "live-props/1", "props": rows},
                                                    ensure_ascii=False, separators=(",", ":")))
