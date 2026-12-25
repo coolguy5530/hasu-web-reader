@@ -92,7 +92,7 @@ export function CardPicker({ lib, deck, chara, place, onPick, onClose }: {
             <li key={c.id}>
               <button type="button" onClick={() => setChosen(c.id)} aria-pressed={chosen === c.id} aria-label={`${c.name}, ${rarityName(c)}, ${costOf(c)} AP${where ? `, in the deck: ${where}` : ""}`}
                 className={`block w-full rounded-md ${FOCUS} ${chosen === c.id ? "outline outline-2 outline-offset-2 outline-action" : ""}`}>
-                <CardFace card={c} cost={costOf(c)} dim={!!where && where !== "Here"} label={where} />
+                <CardFace card={c} lib={lib} cost={costOf(c)} dim={!!where && where !== "Here"} label={where} />
               </button>
             </li>
           );

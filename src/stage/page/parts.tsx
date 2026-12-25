@@ -1,12 +1,17 @@
-import type { ReactNode } from "react";
+import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { X } from "lucide-react";
 import { assetUrl } from "../../remoteAssets";
 import { FOCUS } from "../../components/readerFocus";
-import type { LibraryCard, Song } from "../library";
+import type { Library, LibraryCard, Song } from "../library";
+import { frameName } from "../view/ui/cards";
+import type { ScreenJson, TextDef } from "../view/ui/data";
+import { number } from "../view/ui/digits";
+import { layoutDigits, spriteChars } from "../view/ui/text";
 
-export const jacketUrl = (s: Song) => assetUrl(`/assets/live/idol-stage/cards/jacket/${s.jacket ?? s.id}.webp`);
-export const artUrl = (card: number) => assetUrl(`/assets/live/idol-stage/cards/art/${card}.webp`);
-export const skillIconUrl = (icon: number) => assetUrl(`/assets/live/idol-stage/cards/icon/${icon}.webp`);
+const CARDS = "/assets/live/idol-stage/cards";
+export const jacketUrl = (s: Song) => assetUrl(`${CARDS}/jacket/${s.jacket ?? s.id}.webp`);
+export const artUrl = (card: number) => assetUrl(`${CARDS}/art/${card}.webp`);
+export const skillIconUrl = (icon: number) => assetUrl(`${CARDS}/icon/${icon}.webp`);
 /** the game marks a skill's own numbers with $…$ and its colours with [..] */
 export const plain = (text: string) => text.replaceAll("$", "").replace(/\[[^\]]*\]/g, "");
 
@@ -38,15 +43,83 @@ export function Sheet({ title, onClose, children, foot }: { title: ReactNode; on
   );
 }
 
-/** a card as the game's hand shows it: its art, its AP and its rarity */
-export function CardFace({ card, cost, label, dim = false, className = "" }: { card: LibraryCard; cost?: number; label?: string; dim?: boolean; className?: string }) {
+type Sheet = Pick<ScreenJson, "sprites" | "digits" | "pages">;
+let sheetLoad: Promise<Sheet> | null = null;
+
+/** the cards' sheet the live screen draws hands with (frames, AP digits: scripts/export_stage_cards.py); null until it's here */
+function useCardSheet(): Sheet | null {
+  const [sheet, setSheet] = useState<Sheet | null>(null);
+  useEffect(() => {
+    let live = true;
+    sheetLoad ??= fetch(assetUrl(`${CARDS}/cards.json`)).then((r) => {
+      if (!r.ok) throw new Error(`no card sheet: ${r.status}`);
+      return r.json() as Promise<Sheet>;
+    });
+    sheetLoad.then((s) => live && setSheet(s), () => (sheetLoad = null));
+    return () => {
+      live = false;
+    };
+  }, []);
+  return sheet;
+}
+
+/** one of the sheet's pictures over `box` (fractions of the card), its packed part where it sits in the whole (DataUtility.GetPadding) */
+function SheetPicture({ sheet, name, box }: { sheet: Sheet; name: string; box: [x: number, y: number, w: number, h: number] }) {
+  const sp = sheet.sprites[name];
+  if (!sp) return null;
+  const [page, pw, ph] = sheet.pages[sp.pg];
+  const [x, y, w, h] = sp.xy;
+  const pct = (v: number) => `${v * 100}%`;
   return (
-    <span className={`relative block aspect-[17/24] overflow-hidden rounded-md bg-surface ${dim ? "opacity-40" : ""} ${className}`}>
-      <img src={artUrl(card.id)} alt="" loading="lazy" decoding="async" className="h-full w-full object-cover" />
-      {cost !== undefined && (
-        <span className="absolute left-1 top-1 min-w-5 rounded bg-black/70 px-1 text-center text-xs font-medium tabular-nums text-white">{cost}</span>
+    <span className="absolute" style={{ left: pct(box[0]), top: pct(box[1]), width: pct(box[2]), height: pct(box[3]) }}>
+      <span className="absolute" style={{
+        left: pct(sp.off[0] / sp.full[0]), top: pct((sp.full[1] - sp.off[1] - h) / sp.full[1]), width: pct(w / sp.full[0]), height: pct(h / sp.full[1]),
+        backgroundImage: `url(${assetUrl(`${CARDS}/${page}.webp`)})`,
+        backgroundSize: `${pct(pw / w)} ${pct(ph / h)}`,
+        backgroundPosition: `${pw > w ? pct(x / (pw - w)) : 0} ${ph > h ? pct(y / (ph - h)) : 0}`,
+      }} />
+    </span>
+  );
+}
+
+/**
+ * The CardView prefab in QuestLiveCardButton (168 × 228): art and frame fill it, the skill icon and the AP (TextSkillCost, a
+ * TextMeshPro text of sprite digits) sit in its top left corner, as anchors.
+ */
+const VIEW = [168, 228] as const;
+const ICON = [-0.0052, 0.6765, 0.21875, 0.8394] as const;
+const COST = [0, 0.827273, 0.245444, 1] as const;
+const COST_TEXT: TextDef = {
+  s: "", digits: null, c: [1, 1, 1, 1], font: "Poppins-Regular SDF", size: 36, ha: 32, va: 4096, auto: [4, 72], st: 0,
+  cs: -54, ws: 0, ls: 0, wrap: 1, ov: 0, mg: [0, -4, 0, -4], tint: 0, face: [32, 1, 48, 33.599998, -11.2, 23, 0, 0], mat: null, matc: null,
+};
+
+/** a card as the game's hand shows it (hand.ts showCard): its art, its frame (which shows its rarity and style), its skill's icon and its AP */
+export function CardFace({ card, lib, cost, label, dim = false, className = "" }: { card: LibraryCard; lib: Library; cost?: number; label?: string; dim?: boolean; className?: string }) {
+  const sheet = useCardSheet();
+  const icon = card.skill ? lib.cards.skills[card.skill].icon : 0;
+  const [missing, setMissing] = useState(0);
+  const digits = useMemo(() => {
+    if (!sheet || cost === undefined) return [];
+    const w = (COST[2] - COST[0]) * VIEW[0];
+    const h = (COST[3] - COST[1]) * VIEW[1];
+    // CardDatasRecord.GetCardViewSpriteAssetAddress: the digits' colour is the card's mood
+    const set = sheet.digits[`spriteasset_card_view_num_card_ap_${card.mood}`];
+    const chars = set ? spriteChars(number(cost), set.chars) : null;
+    // the text's pivot is its top left corner, the card's top left
+    return (chars ? layoutDigits(COST_TEXT, chars, w, h, [0, 1]).glyphs : [])
+      .map((g) => ({ sp: g.sp, box: [g.x / VIEW[0], -(g.y + g.h) / VIEW[1], g.w / VIEW[0], g.h / VIEW[1]] as [number, number, number, number] }));
+  }, [sheet, cost, card.mood]);
+  return (
+    <span className={`relative block aspect-[168/228] overflow-hidden bg-surface ${dim ? "opacity-40" : ""} ${className}`}>
+      <img src={artUrl(card.id)} alt="" loading="lazy" decoding="async" className="h-full w-full" />
+      {sheet && <SheetPicture sheet={sheet} name={frameName(card, lib.cards)} box={[0, 0, 1, 1]} />}
+      {/* 33 skills name an icon the game has no picture for; they show none */}
+      {icon > 0 && icon !== missing && (
+        <img src={skillIconUrl(icon)} alt="" loading="lazy" decoding="async" onError={() => setMissing(icon)} className="absolute"
+          style={{ left: `${ICON[0] * 100}%`, top: `${(1 - ICON[3]) * 100}%`, width: `${(ICON[2] - ICON[0]) * 100}%`, height: `${(ICON[3] - ICON[1]) * 100}%` }} />
       )}
-      <span className="absolute bottom-1 left-1 rounded bg-black/70 px-1 text-[10px] leading-4 text-white">{rarityName(card)}</span>
+      {sheet && digits.map((g, i) => <SheetPicture key={i} sheet={sheet} name={g.sp} box={g.box} />)}
       {label && <span className="absolute inset-x-0 bottom-0 bg-black/70 py-0.5 text-center text-[10px] text-white">{label}</span>}
     </span>
   );

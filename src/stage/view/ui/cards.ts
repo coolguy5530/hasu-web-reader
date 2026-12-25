@@ -8,6 +8,15 @@ import { Screen } from "./screen";
 
 const base = "/assets/live/idol-stage/cards";
 
+/** a card's small frame: GameDefine.CardFrameSmallAddress (0x3F1A538), and the token cards' (no member) by GetTokenCardFrameSmallAddress */
+export function frameName(c: CardDef, set: Pick<StageSet, "skills" | "effects">): string {
+  const kind = cardFrame(set, c);
+  const n = (v: number) => String(v).padStart(2, "0");
+  return c.chara
+    ? kind ? `image_card_frame_small_gauge_${n(c.rarity)}_${n(kind)}_${n(c.style)}` : `image_card_frame_small_${n(c.rarity)}_${n(c.style)}`
+    : kind ? `image_card_frame_small_gauge_token_${n(kind)}_${n(c.style)}` : `image_card_frame_small_token_${n(c.style)}`;
+}
+
 export class CardPictures {
   private readonly single = new Map<string, Picture>();
   private constructor(private readonly sprites: Map<string, Picture>, readonly digits: ScreenJson["digits"]) {}
@@ -46,13 +55,8 @@ export class CardPictures {
   section(i: number): Picture | null {
     return this.sprites.get(`icon_section_${String(i).padStart(8, "0")}`) ?? null;
   }
-  /** GameDefine.CardFrameSmallAddress (0x3F1A538), and the token cards' (no member) by GetTokenCardFrameSmallAddress */
   frame(c: CardDef, set: StageSet): Picture {
-    const kind = cardFrame(set, c);
-    const n = (v: number) => String(v).padStart(2, "0");
-    const name = c.chara
-      ? kind ? `image_card_frame_small_gauge_${n(c.rarity)}_${n(kind)}_${n(c.style)}` : `image_card_frame_small_${n(c.rarity)}_${n(c.style)}`
-      : kind ? `image_card_frame_small_gauge_token_${n(kind)}_${n(c.style)}` : `image_card_frame_small_token_${n(c.style)}`;
+    const name = frameName(c, set);
     const p = this.sprites.get(name);
     if (!p) throw new Error(`no card frame ${name}`);
     return p;
