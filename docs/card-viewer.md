@@ -189,7 +189,7 @@ displayed under each playable voice line on the card page (credited and linked b
   plays on, the player's pause and play hold and play the line with it, and the get and training movies go on from
   their intro into their loop in the same element (a new element would end the full screen, and only a tap can start
   one); back on the page the loop moves to its own layer from where it was, and the movie back onto the line's clock
-  (a drag on the system's bar moves only the picture). No subtitles in the system's player.
+  (a drag on the system's bar moves only the picture). No subtitles in the system's player (#558).
 - Rarity, name, member(s) with the game's symbols (`icon_charasymbol`; Sachi has none, so her badge), style and mood
   with their icons, limited type, pulled in this browser's gacha.
 - ステータス: the training stage (as the game counts it), a level slider over its range, the four stats (bars against
