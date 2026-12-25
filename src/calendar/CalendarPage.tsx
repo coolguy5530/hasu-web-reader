@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown, ChevronLeft, ChevronRight, Filter, X } from "lucide-react";
 import { assetUrl, dataUrl } from "../remoteAssets";
-import { HomeLink } from "../components/HomeLink";
 import { useSiteNav } from "../home/HomeNav";
 import { MemberBadge } from "../components/MemberBadge";
 import { Popup, RadioRow, SectionLabel } from "../components/GamePopup";
@@ -235,7 +234,7 @@ export default function CalendarPage() {
         {nav.header}
         <div className="px-4 py-6">
           <div className="flex items-center gap-2">
-            <HomeLink className={ICON_BUTTON} />
+            {nav.homeOrMenu({ className: ICON_BUTTON })}
             <h1 className="text-xl font-medium">Calendar</h1>
           </div>
           <p role="status" className="mt-6 text-sm text-muted">
@@ -291,7 +290,7 @@ export default function CalendarPage() {
       <div className="mx-auto max-w-[1440px] px-3 sm:px-5 lg:px-6">
         <header className="pb-3 pt-3 md:pt-6">
           <div className="flex items-center gap-1">
-            <HomeLink className={`-ml-2 ${ICON_BUTTON}`} />
+            {nav.homeOrMenu({ className: `-ml-2 ${ICON_BUTTON}` })}
             <h1 className="text-xl font-medium">Calendar</h1>
             <button
               type="button"

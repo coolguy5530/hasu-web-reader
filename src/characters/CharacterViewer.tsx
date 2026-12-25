@@ -3,7 +3,6 @@ import {
   Aperture, Bone, Bookmark, Check, ChevronDown, Copy, Download, Focus, ImagePlus, Keyboard, Link2, Loader2, Lock, Move, Pause, Pencil, PersonStanding, Play, Plus, Repeat,
   RotateCcw, Search, Share2, Shirt, Smile, Star, Theater, Trash2, Users, X,
 } from "lucide-react";
-import { HomeLink } from "../components/HomeLink";
 import { useSiteNav } from "../home/HomeNav";
 import { useSideScrollRow } from "../components/scrollCarousel";
 import { MemberBadge } from "../components/MemberBadge";
@@ -1586,7 +1585,7 @@ export default function CharacterViewer() {
         <button onClick={() => void share()} className={roundBtn} aria-label="Copy link" title="Copy link">
           <Share2 size={18} />
         </button>
-        <HomeLink className={roundBtn} size={18} />
+        {nav.homeOrMenu({ className: roundBtn, size: 18 })}
       </div>
 
       {(status !== "ready" || catalogFailed) && !glError && (

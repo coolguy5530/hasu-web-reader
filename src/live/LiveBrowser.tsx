@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Activity, ArrowDownWideNarrow, ArrowUpNarrowWide, CircleHelp, Film, Filter, Lock, Play, TriangleAlert, X } from "lucide-react";
 import { assetUrl, dataUrl } from "../remoteAssets";
-import { HomeLink } from "../components/HomeLink";
 import { useSiteNav } from "../home/HomeNav";
 import { MEMBER_NAMES_EN } from "./memberColors";
 import { MemberBadge } from "../components/MemberBadge";
@@ -687,7 +686,7 @@ export default function LiveBrowser({ open, currentLiveId, onClose }: LiveBrowse
       className={`relative flex h-full w-full flex-col bg-ink text-fg outline-none ${standalone ? "max-w-6xl" : "max-w-4xl md:border-x md:border-line"}`}
     >
       <header className="flex shrink-0 items-center gap-2 border-b border-line px-1.5 py-1 sm:px-2.5">
-        {standalone && <HomeLink size={18} className={ICON_BUTTON} />}
+        {standalone && nav.homeOrMenu({ size: 18, className: ICON_BUTTON })}
         {/* the tabs below name both types, so the title stands alone; the page's heading only when it is the page */}
         <Title className={`font-jp text-base font-medium ${standalone ? "" : "pl-2.5"}`}>{t.archive}</Title>
           <span className="hidden min-w-0 truncate font-jp text-xs text-muted sm:inline">{index && t.viewerCount(viewerCount, index.lives.length)}</span>

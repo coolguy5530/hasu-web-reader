@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { assetUrl } from "../remoteAssets";
 import { ArrowLeft } from "lucide-react";
-import { HomeLink } from "../components/HomeLink";
 import { HEADER_OUTER_PX, useSiteNav } from "../home/HomeNav";
 import { CharaIcon } from "./CharaIcon";
 import { Popup, RadioRow } from "../components/GamePopup";
@@ -271,9 +270,12 @@ export default function CollectionPage({ embedded }: {
           gachaHref={(g) => `${BASE}gacha.html?g=${g}`}
           topOffset={!embedded && nav.wide ? HEADER_OUTER_PX : 0}
           header={
-            <button type="button" onClick={toggleLang} className={`h-11 shrink-0 rounded-md px-2.5 font-jp text-xs text-muted hover:bg-surface hover:text-fg ${FOCUS}`}>
-              {s.switchLang}
-            </button>
+            <>
+              <button type="button" onClick={toggleLang} className={`h-11 shrink-0 rounded-md px-2.5 font-jp text-xs text-muted hover:bg-surface hover:text-fg ${FOCUS}`}>
+                {s.switchLang}
+              </button>
+              {!embedded && nav.mobileMenuButton({ size: 18, className: `h-11 w-11 rounded-md text-muted hover:bg-surface hover:text-fg ${FOCUS}` })}
+            </>
           }
         />
         {nav.menu}
@@ -381,7 +383,7 @@ export default function CollectionPage({ embedded }: {
               <ArrowLeft size={Math.round(Math.max(22, px(48)))} />
             </button>
           ) : (
-            <HomeLink size={Math.round(Math.max(22, px(48)))} className={`mr-1 flex items-center justify-center rounded-md text-[#312933] ${FOCUS}`} />
+            nav.homeOrMenu({ size: Math.round(Math.max(22, px(48))), className: `mr-1 flex items-center justify-center rounded-md text-[#312933] ${FOCUS}` })
           )}
           <h1 style={{ ...jp, fontSize: font(50), lineHeight: 1 }} className="whitespace-nowrap">
             {t.title}

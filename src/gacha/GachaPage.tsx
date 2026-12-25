@@ -1,7 +1,6 @@
 import { Component, createContext, lazy, Suspense, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ArrowDownWideNarrow, ArrowUpNarrowWide, ChevronLeft, ChevronRight, Filter, Menu, Search, Volume2, VolumeX, X } from "lucide-react";
 import { assetUrl } from "../remoteAssets";
-import { HomeLink } from "../components/HomeLink";
 import { HEADER_OUTER_PX, useSiteNav } from "../home/HomeNav";
 import { MemberBadge } from "../components/MemberBadge";
 import { GAME_GRADIENT, Popup, RadioRow, SectionLabel } from "../components/GamePopup";
@@ -527,7 +526,7 @@ export default function GachaPage() {
         }}
       >
         <div className="flex shrink-0 items-center gap-0.5 px-1 pt-1">
-          <HomeLink size={17} className={`h-9 w-9 rounded-md text-white/80 hover:bg-white/10 hover:text-white touch:h-10 touch:w-10 ${FOCUS}`} />
+          {nav.homeOrMenu({ size: 17, className: `h-9 w-9 rounded-md text-white/80 hover:bg-white/10 hover:text-white touch:h-10 touch:w-10 ${FOCUS}` })}
           <h1 className="min-w-0 flex-1 truncate font-jp text-sm font-bold text-white">{t.title}</h1>
           <StripButton label={t.search} on={searching || !!state.q} onClick={() => setSearching((s) => !s)}>
             <Search size={16} />

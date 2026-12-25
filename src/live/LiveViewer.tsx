@@ -17,7 +17,6 @@ import { ShortcutsDialog, type MouseHint, type ShortcutGroup } from "./Shortcuts
 import { fmt, fmtClock } from "./format";
 import { assetUrl } from "../remoteAssets";
 import { ReloadLatestFilesButton } from "../components/ReloadLatestFilesButton";
-import { HomeLink } from "../components/HomeLink";
 import { useSiteNav } from "../home/HomeNav";
 import { TAP_MIN_44 } from "../components/tapArea";
 import { Keycap } from "../components/Keycap";
@@ -2077,10 +2076,10 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
         className={fs || cleanView ? `fixed inset-0 z-50 bg-black ${chromeHidden && !cleanView ? "cursor-none" : ""}` : "min-h-dvh md:min-h-[calc(100dvh-57px)] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] wide:grid wide:h-[calc(100dvh-57px)] wide:grid-cols-[minmax(0,1fr)_18rem] wide:grid-rows-[auto_minmax(0,1fr)_auto] wide:[grid-template-areas:'header_header'_'stage_panel'_'transport_transport']"}
       >
         <header className={`${fs || cleanView ? "hidden" : "flex"} min-w-0 items-center gap-2 border-b border-slate-800 px-3 py-2 text-sm wide:px-4 wide:[grid-area:header]`}>
-          <HomeLink
-            className={`relative -ml-1 rounded p-1 text-slate-300 hover:bg-slate-800 hover:text-white touch:p-2 ${TAP_MIN_44}`}
-            onClick={confirmLeave}
-          />
+          {nav.homeOrMenu({
+            className: `relative -ml-1 rounded p-1 text-slate-300 hover:bg-slate-800 hover:text-white touch:p-2 ${TAP_MIN_44}`,
+            onClick: confirmLeave,
+          })}
         <span className="hidden shrink-0 font-medium text-action wide:inline">Fes×LIVE Choreo Viewer</span>
         <button
           onClick={() => {
