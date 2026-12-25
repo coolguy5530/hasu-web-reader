@@ -190,13 +190,14 @@ public class CampusPlacesTest : CampusPlayModeTest
             Assert.AreEqual(CampusBootstrap.Campus, boot.Place, "stage 38 reloaded on a season change");
             Assert.AreEqual(snowBefore, CountActiveSnow(boot.PlaceScene), "stage 38's snow changed");
         }
+        if (CampusPictures.HudShots) boot.Hud.Panel.targetTexture = ui = new RenderTexture(1280, 720, 24);
         boot.KeyDown = k => k == KeyCode.T;
         yield return null;
         boot.KeyDown = Input.GetKeyDown;
         Assert.IsTrue(boot.Menu.Open, "T didn't open the season / date");
         Assert.AreEqual(CampusSeason.All.Length, boot.Menu.Count);
+        if (ui) yield return CampusPictures.ShotOverFrames(cam, "unity_m4_season_menu", 1280, 720, 3, ui);
         boot.Menu.Hide();
-        if (CampusPictures.HudShots) boot.Hud.Panel.targetTexture = ui = new RenderTexture(1280, 720, 24);
         boot.ShowPlaces();
         Assert.AreEqual(2 + CampusPlaces.Menu.Count + CampusRooms.All.Length + CampusRooms.Story.Count(r => r.available()), boot.Menu.Count, "the places list");
         if (ui) yield return CampusPictures.ShotOverFrames(cam, "unity_m4_places_menu", 1280, 720, 3, ui);

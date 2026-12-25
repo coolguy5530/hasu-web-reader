@@ -7,10 +7,9 @@
 - The costume thumbnails (live/costume-thumb/<id>.webp, 300x400, scripts/render_costume_thumbs.mjs: the character
   viewer's Outfit cards) and the places' thumbnails (3d/room_thumbs/<NN>.webp: the rooms, stage 38, the halls and the story sets), for the
   wardrobe's and the places' cards: JPEGs in Local/costume-thumb/ and Local/room-thumb/.
-- The message window's font, Klee One SemiBold from the APK (the store's woff2 cut, scripts/export_novel_font.py), as a
-  TTF in Local/fonts/: Unity's FreeType can't open woff2.
-- The message window's UI face, Helvetica Neue Medium cut out of the Mac's HelveticaNeue.ttc, as a TTF in Local/fonts/
-  (TextMeshPro 3.0.7 opens only a collection's first face).
+- The web cuts of the message window's font, Klee One SemiBold from the APK (the store's woff2, hasu-web-reader's
+  scripts/export_novel_font.py), as TTFs in Local/fonts/ (Unity's FreeType can't open woff2): StoryFont takes them only
+  without the whole font, which tools/make_game_fonts.py exports from the APK with the game's UI faces.
 
 Usage: uv run --with pillow --with fonttools --with brotli python -I tools/make_ui_assets.py
 """
@@ -20,7 +19,7 @@ import os
 import sys
 from pathlib import Path
 
-from fontTools.ttLib import TTCollection, TTFont
+from fontTools.ttLib import TTFont
 from PIL import Image
 
 HERE = Path(__file__).resolve().parent
@@ -101,17 +100,6 @@ def main():
         f.flavor = None
         out = fonts / f"{name}.ttf"
         f.save(out)
-        print(f"wrote {out}")
-    # The HUD's UI face for TextMeshPro (StoryFont.UiTmp): Helvetica Neue Medium, as the UI Toolkit HUD's font
-    # (CampusHud.Build). TextMeshPro 3.0.7 opens only a collection's first face (Regular), so the Mac's own Medium is
-    # cut out of its .ttc into a TTF of its own, here only (a system font: never committed).
-    ttc = Path("/System/Library/Fonts/HelveticaNeue.ttc")
-    medium = next((f for f in TTCollection(ttc).fonts if f["name"].getDebugName(4) == "Helvetica Neue Medium"), None) if ttc.exists() else None
-    if medium is None:
-        print(f"no Helvetica Neue Medium in {ttc}: the message window's English and buttons take the first UI face found")
-    else:
-        out = fonts / "HelveticaNeue-Medium.ttf"
-        medium.save(out)
         print(f"wrote {out}")
 
 

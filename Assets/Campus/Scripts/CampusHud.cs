@@ -189,7 +189,7 @@ namespace HasuCampus
             // (without the story's font its texts take the UI font from the root)
             var storyFont = StoryFont.Load();
             story = storyFont != null ? FontDefinition.FromSDFFont(storyFont) : (FontDefinition?)null;
-            var uiFont = FontAsset.CreateFontAsset("Helvetica Neue", "Medium", 90) ?? storyFont;
+            var uiFont = StoryFont.LoadUi();
             if (uiFont != null) ui = FontDefinition.FromSDFFont(uiFont);
             gradient = Gradient(GradFrom, GradTo, horizontal: true);
             shade = Gradient(new Color(0, 0, 0, 0.55f), new Color(0, 0, 0, 0), horizontal: false);
@@ -693,11 +693,11 @@ namespace HasuCampus
         void ShowLine()
         {
             var line = talk.lines[lineIndex];
-            if (nameText != null) nameText.text = $"[{boot.Talks.NameOn(her, line)}]";
-            if (jaText != null) jaText.text = line.ja;
+            if (nameText != null) StoryFont.NoteFallback(storyTmp, nameText.text = $"[{boot.Talks.NameOn(her, line)}]");
+            if (jaText != null) StoryFont.NoteFallback(storyTmp, jaText.text = line.ja);
             if (enText != null)
             {
-                enText.text = line.en ?? "";
+                StoryFont.NoteFallback(uiTmp, enText.text = line.en ?? "");
                 enText.gameObject.SetActive(!string.IsNullOrEmpty(line.en));
             }
             bool last = lineIndex == talk.lines.Count - 1;

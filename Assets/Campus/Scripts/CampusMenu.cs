@@ -176,7 +176,9 @@ namespace HasuCampus
             }
             card.Add(pic);
             var foot = new VisualElement { pickingMode = PickingMode.Ignore };
-            foot.style.paddingLeft = foot.style.paddingRight = 12;
+            // (8, not 12: Poppins Medium sets a name ~7% wider than Helvetica Neue did, so 156 px holds about what 148 px
+            // did: "Kosuzu's room" whole; "Megumi's room" and "Season / Date: Dec" were cut before too)
+            foot.style.paddingLeft = foot.style.paddingRight = 8;
             foot.style.paddingTop = foot.style.paddingBottom = 9;
             var en = OneLine(hud.Text(item.label, 21, foot));
             en.style.color = CampusHud.Ink;

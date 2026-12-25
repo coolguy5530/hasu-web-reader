@@ -46,11 +46,12 @@ game dump, the bundle index, the asset store and the Mac's heavy-job lock; the c
      meshes are unreadable to scripts; missing GLBs in the local store are skipped with a warning)
    - `uv run --with pillow --with fonttools --with brotli python -I tools/make_ui_assets.py`: the
      story's face icons as PNGs → `Local/charaicon/`, the costume and place thumbnails for the wardrobe's and the
-     places' cards as JPEGs → `Local/costume-thumb/`, `Local/room-thumb/` (the store's are WebP, which Unity can't decode), and Klee One as
-     a TTF → `Local/fonts/` (the store's is woff2, which Unity's FreeType can't open), with the Mac's Helvetica Neue
-     Medium cut out of its `.ttc` for the message window's English and buttons (TextMeshPro 3.0.7 opens only a
-     collection's first face, the Regular). Run it again for the
-     school hall, dorm hall and council room cards, and M4's places' cards.
+     places' cards as JPEGs → `Local/costume-thumb/`, `Local/room-thumb/` (the store's are WebP, which Unity can't decode), and the
+     site's web cuts of Klee One as TTFs → `Local/fonts/` (the store's are woff2, which Unity's FreeType can't open;
+     used only without the whole font, next). Run it again for the school hall, dorm hall and council room cards, and M4's places' cards.
+   - `uv run --with UnityPy==1.25.4 python -I tools/make_game_fonts.py`: the game's own fonts, whole, from the client
+     APK (hasu-web-reader's `.inspect-tmp/llll-alfa/dl/*.apk`, or `--apk`) → `Local/fonts/`: Klee One SemiBold (the
+     message window), Poppins Medium and Noto Sans JP Medium (the HUD's UI faces).
 4. Open this folder in Unity, open `Assets/Campus/Campus.unity` (or menu **Campus ▸ Make the scene**), press Play.
 
 **Controls**: WASD or the arrow keys (keys run, Shift walks), drag with a mouse button to turn the view, the wheel zooms.
@@ -144,15 +145,21 @@ the motions (`MOTIONS` in `tools/make_manifest.py`), run `make_manifest.py` agai
   `[name]` over the line, white Klee One with a thin black outline, the reader's English under it, then "Read this
   scene" (the reader on the site at that line) and Bye. Walking as someone with a `data/campus/npcs-<cid>.json`,
   the talks come from it (exchanges between the two of you, each line's speaker named); else from `npcs.json`.
-- The font: Klee One SemiBold, the game's (the store's `story/novel/KleeOne-SemiBold-message.woff2` as a TTF in
-  `Local/fonts/`, opened at run time as a dynamic SDF font; never in the project), with a Japanese system font
-  (Hiragino) without it. The message window is TextMeshPro, as the game's (#16): a `1920 × 1080` `Expand` uGUI canvas
+- The fonts are the game's own, from the APK's built-in data (`resources.assets`, where each TextMeshPro font's
+  source `Font` ships whole; `tools/make_game_fonts.py` → `Local/fonts/`, opened at run time as dynamic SDF fonts; never
+  in the project). The message line and name: Klee One SemiBold, whole (the game's `KleeOne-SemiBold SDF`; without it
+  the site's web cut of it, else Hiragino). The message window is TextMeshPro, as the game's (#16): a `1920 × 1080` `Expand` uGUI canvas
   on the camera, the line at 52 with the game's line spacing −26 (TextMeshPro's own units, as `StoryUIWindow`'s
   `Message` has it), and the game's `SDF_ADV` outline (face dilate 0.2, black outline 0.2: the white glyph at its
   true weight, the black 0.05 em outside it, as the game's 32 pt / 4 px atlas gives; ours samples 64 pt / 8 px, the
-  same ratio). Its English, hint and buttons are Helvetica Neue Medium, as the rest of the HUD
-  (`Local/fonts/HelveticaNeue-Medium.ttf`; the Regular without it), and Klee One falls back on Hiragino Kaku Gothic W6
-  for what its cut lacks. The rest of the HUD is UI Toolkit (`FontAsset.CreateFontAsset(path, …)`). TextMeshPro's Essential
+  same ratio). Its English, hint and buttons, and the rest of the HUD (labels, buttons, menus, the clock chip, the
+  crowd pill, the map's labels, the picture cards; their Japanese names stay in Klee One), are Poppins Medium, the game's Latin UI face for its labels and
+  buttons (`Poppins-Medium SDF`: `OkLabel`, `TextOk`, `TitleText`, `CancelLabel`), falling back on Noto Sans JP Medium,
+  its Japanese UI face (`NotoSansJP-Medium SDF`, whose own fallback in the game is Poppins Medium), for kana and
+  symbols Poppins lacks. Klee One falls back on Noto Sans JP Medium too, but the whole font has every character of
+  `data/campus/` (2026-12-25), so the log names any character of the message window that falls back (`font: … has
+  no U+…`). Without the game's fonts the UI Toolkit HUD takes Helvetica Neue Medium from the system and the message
+  window's English and buttons the first system UI face (the Mac's Helvetica Neue opens there as its Regular). The rest of the HUD is UI Toolkit (`FontAsset.CreateFontAsset(path, …)`). TextMeshPro's Essential
   Resources (its settings and SDF shaders, Unity's package content under the Unity Companion License, Liberation Sans
   under the OFL: no game data) are committed in `Assets/TextMesh Pro/`; **Campus ▸ Import TMP Essentials**
   (`-executeMethod HasuCampus.CampusSceneSetup.ImportTmpEssentials`) brings them back from the package if they go.

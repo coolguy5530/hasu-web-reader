@@ -10,18 +10,28 @@ using UnityEngine.TextCore.Text;
 namespace HasuCampus
 {
     /// <summary>
-    /// The story's message window font, Klee One SemiBold from the game's APK (src/characters/storyLine.ts), loaded at run
-    /// time and never part of the project: the store's woff2 cut (public/assets/story/novel/) as a TTF, made by
-    /// tools/make_ui_assets.py in Local/fonts/ (Unity's FreeType can't open woff2: "Unable to load font face", 2026-12-22),
-    /// else a Japanese system font. Loaded as a UI Toolkit dynamic SDF FontAsset (Load) for the rest of the HUD, and as a
-    /// TextMeshPro dynamic SDF TMP_FontAsset (Tmp) with the game's StoryUIWindow outline material for the message
-    /// window (#16).
+    /// The game's own faces, loaded at run time from Local/fonts/ and never part of the project (game data):
+    /// - the story's message window font, Klee One SemiBold, whole, as the APK ships it (tools/make_game_fonts.py: the
+    ///   source Font of the game's `KleeOne-SemiBold SDF`); else hasu-web-reader's web cuts of it (the store's woff2 as
+    ///   TTFs, tools/make_ui_assets.py: Unity's FreeType can't open woff2); else a Japanese system font. A UI Toolkit
+    ///   dynamic SDF FontAsset (Load) for the HUD's Japanese, and a TextMeshPro one (Tmp) with the game's StoryUIWindow
+    ///   outline material for the message window (#16).
+    /// - the game's UI faces (tools/make_game_fonts.py; docs/ui.md in hasu-web-reader): Poppins Medium for Latin, as
+    ///   the game's labels and buttons (`Poppins-Medium SDF`), falling back on Noto Sans JP Medium for Japanese and
+    ///   symbols (`NotoSansJP-Medium SDF`, whose own fallback in the game is Poppins Medium). A UI Toolkit FontAsset
+    ///   (LoadUi) for the HUD and a TextMeshPro one (UiTmp) for the message window's English, hint and buttons.
+    /// What the message window's faces lack falls back (logged once a character: NoteFallback).
     /// </summary>
     public static class StoryFont
     {
-        const string Message = "KleeOne-SemiBold-message", Novel = "KleeOne-SemiBold-novel";
+        /// <summary>Klee One in Local/fonts/: the whole font from the APK, then the web cuts (message, novel).</summary>
+        static readonly string[] KleeOne = { "KleeOne-SemiBold", "KleeOne-SemiBold-message", "KleeOne-SemiBold-novel" };
+        /// <summary>The game's UI faces in Local/fonts/ (tools/make_game_fonts.py).</summary>
+        const string UiMedium = "Poppins-Medium", JapaneseUi = "NotoSansJP-Medium";
         /// <summary>UI Toolkit atlas: sampled at 56 pt with 6 px of padding on 4096² pages (~3,600 glyphs a page).</summary>
         const int Size = 56, Padding = 6, Atlas = 4096;
+        /// <summary>UI Toolkit's UI face: sampled at 90 pt as before (the HUD's labels are 16-40 px), on 2048² pages.</summary>
+        const int UiSize = 90, UiPadding = 9, UiAtlas = 2048;
         /// <summary>
         /// TMP atlas: 64 pt with 8 px of padding keeps the exact 1:8 ratio of the game's 32 pt / 4 px KleeOne-SemiBold SDF
         /// atlas, so UpdateShaderRatios puts _FaceDilate 0.2 + _OutlineWidth 0.2 at 0.05 em outside the glyph
@@ -40,18 +50,20 @@ namespace HasuCampus
             "NotoSansJP", "NotoSansCJK", "YuGothic", "Meiryo", "Arial Unicode",
         };
         /// <summary>
-        /// The UI face cut out of the Mac's HelveticaNeue.ttc into Local/fonts/ by tools/make_ui_assets.py: TextMeshPro
-        /// 3.0.7 opens only a collection's first face (Regular), and the HUD's UI Toolkit font is the Medium.
+        /// Latin system faces for a machine without the game's fonts in Local/fonts/ (the Mac's HelveticaNeue.ttc opens as
+        /// its Regular in TextMeshPro).
         /// </summary>
-        const string UiMedium = "HelveticaNeue-Medium";
         static readonly string[] UiOsFonts =
         {
             "HelveticaNeue", "Helvetica", "SFNS", "Arial", "NotoSans", "DejaVuSans", "LiberationSans",
         };
 
-        static FontAsset font;
+        static FontAsset font, uiFont, jaUiFont;
+        static bool uiFontTried, jaUiFontTried;
         /// <summary>Where the font came from (a path, or the system font's name).</summary>
         public static string Source { get; private set; }
+        /// <summary>Where the HUD's UI Toolkit UI face came from (a path, or the system font's name), and its fallback.</summary>
+        public static string UiSource { get; private set; }
         /// <summary>Where the TextMeshPro story font came from (a path, or the system font's name).</summary>
         public static string TmpSource { get; private set; }
 
@@ -83,14 +95,55 @@ namespace HasuCampus
             return font;
         }
 
-        static TMP_FontAsset tmp, uiTmp;
+        /// <summary>
+        /// The HUD's UI Toolkit face: the game's Poppins Medium (Local/fonts/), falling back on its Noto Sans JP Medium
+        /// for Japanese and symbols; else Helvetica Neue Medium from the system; else the story font. Made once.
+        /// </summary>
+        public static FontAsset LoadUi()
+        {
+            if (uiFont != null || uiFontTried) return uiFont ?? Load();
+            uiFontTried = true;
+            var path = LocalFont(UiMedium);
+            if (path != null && (uiFont = FontAsset.CreateFontAsset(path, 0, UiSize, UiPadding, GlyphRenderMode.SDFAA, UiAtlas, UiAtlas)) != null)
+                UiSource = path;
+            else if ((uiFont = FontAsset.CreateFontAsset("Helvetica Neue", "Medium", UiSize)) != null)
+                UiSource = "Helvetica Neue Medium (system: " + (path != null ? $"couldn't open {path}" : $"no Local/fonts/{UiMedium}.ttf, tools/make_game_fonts.py") + ")";
+            if (uiFont != null)
+            {
+                uiFont.name = UiSource == path ? UiMedium : "HelveticaNeue-Medium";
+                var ja = LoadJapaneseUi();
+                if (ja != null)
+                {
+                    uiFont.fallbackFontAssetTable = new List<FontAsset> { ja };
+                    UiSource += $", falling back on {ja.name}";
+                }
+            }
+            Debug.Log($"[campus] ui font: {UiSource ?? "none (the story font)"}");
+            return uiFont ?? Load();
+        }
+
+        /// <summary>The game's Japanese UI face, Noto Sans JP Medium, as a UI Toolkit font (LoadUi's fallback), or null.</summary>
+        static FontAsset LoadJapaneseUi()
+        {
+            if (jaUiFont != null || jaUiFontTried) return jaUiFont;
+            jaUiFontTried = true;
+            var path = LocalFont(JapaneseUi);
+            if (path != null) jaUiFont = FontAsset.CreateFontAsset(path, 0, UiSize, UiPadding, GlyphRenderMode.SDFAA, UiAtlas, UiAtlas);
+            if (jaUiFont != null) jaUiFont.name = JapaneseUi;
+            return jaUiFont;
+        }
+
+        static TMP_FontAsset tmp, uiTmp, jaUiTmp;
         static Material uiOutline;
         /// <summary>Whether Tmp and UiTmp have looked (so a machine without the faces doesn't scan its fonts again each call).</summary>
-        static bool tmpTried, uiTmpTried;
+        static bool tmpTried, uiTmpTried, jaUiTmpTried;
 
         /// <summary>
         /// Klee One SemiBold (else a Japanese system font) as a dynamic TextMeshPro SDF font, on the game's StoryUIWindow
         /// outline material (KleeOne-SemiBold SDF_ADV: ApplyOutline); made once, like Load's. Null without TMP's essentials.
+        /// The game's KleeOne-SemiBold SDF has no fallback; the whole font covers every line here (all of data/campus/,
+        /// 2026-12-25), so its fallback, the game's Noto Sans JP Medium (else a Japanese system face), is only for a
+        /// character it lacks, logged by NoteFallback.
         /// </summary>
         public static TMP_FontAsset Tmp()
         {
@@ -103,40 +156,88 @@ namespace HasuCampus
                 if (tmp != null) { source = path; break; }
                 Debug.Log($"[campus] tmp font: couldn't open {path}");
             }
-            bool cut = tmp != null;
+            bool local = tmp != null;
             if (tmp == null) tmp = TmpFromOs(JapaneseOsFonts, TmpAtlas, out source);
             if (tmp != null)
             {
-                tmp.name = Path.GetFileNameWithoutExtension(source) + " SDF";
+                tmp.name = Path.GetFileNameWithoutExtension(source.Replace(" (system)", "")) + " SDF";
                 ApplyOutline(tmp.material);
                 TmpSource = source;
-                // (what Klee One's cut lacks from a Japanese system face, as storyLine.ts falls back; TextMeshPro gives
-                // the fallback a copy of this material, outline and all, and its 64 pt / 8 px keep the 0.05 em)
-                string fallbackSource = null;
-                var fallback = cut ? TmpFromOs(JapaneseOsFonts, TmpAtlas, out fallbackSource) : null;
-                if (fallback != null) tmp.fallbackFontAssetTable = new List<TMP_FontAsset> { fallback };
-                if (fallbackSource != null) source += $", falling back on {fallbackSource}";
+                // (TextMeshPro gives the fallback a copy of this material, outline and all, and its 64 pt / 8 px keep the
+                // 0.05 em)
+                var fallback = local ? JapaneseUiTmp() : null;
+                if (fallback != null)
+                {
+                    tmp.fallbackFontAssetTable = new List<TMP_FontAsset> { fallback };
+                    source += $", falling back on {fallback.name}";
+                }
             }
             Debug.Log($"[campus] tmp font: {source ?? "none"}" + (tmp != null ? $", line height {tmp.faceInfo.lineHeight / tmp.faceInfo.pointSize:F3} em" : ""));
             return tmp;
         }
 
         /// <summary>
-        /// The HUD's UI face as a TextMeshPro font for the message window's English, hint and buttons: Helvetica Neue
-        /// Medium, as Build's UI Toolkit font, from Local/fonts/ (UiMedium); else the first UI system face (the Mac's
-        /// HelveticaNeue.ttc opens as its Regular); else the story font. Made once.
+        /// The HUD's UI face as a TextMeshPro font for the message window's English, hint and buttons: the game's Poppins
+        /// Medium from Local/fonts/, falling back on its Noto Sans JP Medium; else the first UI system face; else the
+        /// story font. Made once.
         /// </summary>
         public static TMP_FontAsset UiTmp()
         {
             if (uiTmp != null || uiTmpTried || !TmpEssentialsReady) return uiTmp ?? Tmp();
             uiTmpTried = true;
             string source = null;
-            var medium = Path.Combine(Application.dataPath, "..", "Local", "fonts", UiMedium + ".ttf");
-            if (File.Exists(medium) && (uiTmp = TmpFromFile(medium, UiTmpAtlas)) != null) source = medium;
+            var path = LocalFont(UiMedium);
+            if (path != null && (uiTmp = TmpFromFile(path, UiTmpAtlas)) != null) source = path;
             if (uiTmp == null) uiTmp = TmpFromOs(UiOsFonts, UiTmpAtlas, out source);
-            if (uiTmp != null) uiTmp.name = Path.GetFileNameWithoutExtension(source.Replace(" (system)", "")) + " SDF";
+            if (uiTmp != null)
+            {
+                uiTmp.name = Path.GetFileNameWithoutExtension(source.Replace(" (system)", "")) + " SDF";
+                var fallback = JapaneseUiTmp();
+                if (fallback != null)
+                {
+                    uiTmp.fallbackFontAssetTable = new List<TMP_FontAsset> { fallback };
+                    source += $", falling back on {fallback.name}";
+                }
+            }
             Debug.Log($"[campus] tmp ui font: {source ?? "none (the story font)"}");
             return uiTmp ?? Tmp();
+        }
+
+        /// <summary>
+        /// The game's Japanese UI face, Noto Sans JP Medium from Local/fonts/, as a TextMeshPro font (the fallback of Tmp
+        /// and UiTmp); else a Japanese system face; null without either. Made once and shared.
+        /// </summary>
+        static TMP_FontAsset JapaneseUiTmp()
+        {
+            if (jaUiTmp != null || jaUiTmpTried) return jaUiTmp;
+            jaUiTmpTried = true;
+            string source = null;
+            var path = LocalFont(JapaneseUi);
+            if (path != null && (jaUiTmp = TmpFromFile(path, TmpAtlas)) != null) source = path;
+            if (jaUiTmp == null) jaUiTmp = TmpFromOs(JapaneseOsFonts, TmpAtlas, out source);
+            if (jaUiTmp != null) jaUiTmp.name = Path.GetFileNameWithoutExtension(source.Replace(" (system)", "")) + " SDF";
+            return jaUiTmp;
+        }
+
+        static readonly HashSet<(int, char)> noted = new HashSet<(int, char)>();
+
+        /// <summary>
+        /// Logs, once a character, what of this text the font itself lacks and its fallback draws instead (adding what it
+        /// has to its dynamic atlas, as drawing would). The Basic Multilingual Plane only: TextMeshPro 3.0.7's
+        /// HasCharacter takes a char (nothing in data/campus/ is outside it, 2026-12-25).
+        /// </summary>
+        public static void NoteFallback(TMP_FontAsset f, string text)
+        {
+            if (f == null || string.IsNullOrEmpty(text)) return;
+            foreach (var c in text)
+            {
+                if (char.IsControl(c) || char.IsWhiteSpace(c) || char.IsSurrogate(c)) continue;
+                var key = (f.GetInstanceID(), c);
+                if (noted.Contains(key) || f.HasCharacter(c, false, true)) continue;
+                noted.Add(key);
+                var by = f.fallbackFontAssetTable?.Find(x => x != null && x.HasCharacter(c, false, true));
+                Debug.Log($"[campus] font: {f.name} has no U+{(int)c:X4} '{c}': " + (by != null ? $"drawn in {by.name}" : "in no fallback either"));
+            }
         }
 
         /// <summary>UiTmp's material with the story's outline (the English under the line, as the old window outlined it).</summary>
@@ -169,18 +270,21 @@ namespace HasuCampus
             ShaderUtilities.UpdateShaderRatios(mat);
         }
 
-        /// <summary>Klee One's TTFs in Local/fonts/ that are there: the message cut, then the novel cut.</summary>
+        /// <summary>Klee One's TTFs in Local/fonts/ that are there: the whole font, then the message cut, then the novel cut.</summary>
         static IEnumerable<string> LocalFonts
         {
             get
             {
-                var local = Path.Combine(Application.dataPath, "..", "Local", "fonts");
-                foreach (var name in new[] { Message, Novel })
-                {
-                    var path = Path.Combine(local, name + ".ttf");
-                    if (File.Exists(path)) yield return path;
-                }
+                foreach (var name in KleeOne)
+                    if (LocalFont(name) is string path) yield return path;
             }
+        }
+
+        /// <summary>Local/fonts/&lt;name&gt;.ttf if it's there, else null.</summary>
+        static string LocalFont(string name)
+        {
+            var path = Path.Combine(Application.dataPath, "..", "Local", "fonts", name + ".ttf");
+            return File.Exists(path) ? path : null;
         }
 
         /// <summary>
