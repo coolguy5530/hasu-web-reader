@@ -923,7 +923,9 @@ from the effect timeline bundle (`live_pv/timeline/<mv>/effect`), whose prefabs 
     `Hidden/Sekai/Live/ApplyDistortion` (the APK's asset pack) reads: the frame offset by 2·xy × .01 where z ≥ .001,
     before the post (the bloom's source not moved). Only where `stageInfo.enableEffectDistortion`: 0538, 0597, 0728;
     of those only 0728's water draws. The player: a twin of each draw on layer 30 (`DISTORTION_LAYER`), added into a
-    half-size half-float target through the MV camera, the offset in the post's grade pass on the frame reads.
+    half-size half-float target through the MV camera after the scene pass, each fragment behind the scene's depth
+    dropped (`DistortedUvBufferPass.OnCameraSetup` binds the camera's depth target, 7.2.0 0xAEE94F4), the offset in the
+    post's grade pass on the frame reads.
   - **`Sekai/RankLive/UI/AlphaClip`** (0471, 103685): a UI shader, alpha × (object position inside `_ClipRect`), a
     global only the UI sets and zero for an effect: drawn nowhere. 0471 ULTRA C's white cards at 65 s are gone, as in
     its official video.
