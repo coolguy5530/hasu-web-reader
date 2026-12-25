@@ -12,7 +12,7 @@ import { CardCorner } from "./CardCorner";
 import { cardTitle, frameOf, fullArt, getMovie, homeFor, homeMovie, RARITY_ORDER, RARITY_TEXT, thumb, listThumb, type CardEntry, type CardsFile } from "./cards";
 import { isVertical, Segmented } from "./CardViewer";
 import { gachaSound, loadSoundJson, useActiveVoice, type ActiveVoice } from "./sound";
-import { HeroVoiceSubtitles, useActiveVoiceSub } from "./CardVoiceSubtitles";
+import { cueAt, HeroVoiceSubtitles, useActiveVoiceSub } from "./CardVoiceSubtitles";
 import { BAR_TEXT, fmtLength, LineDownload, VoiceBar, VoiceDock, VoicePicker } from "./VoiceBar";
 import { obtainedAt } from "./cardList";
 import { useMedia } from "../useMedia";
@@ -31,9 +31,11 @@ import {
   textAt,
   textParts,
   trainingMovie,
+  voiceCuesFor,
   voiceUrl,
   type CardDetail,
   type CardSkill,
+  type VoiceSubCue,
 } from "./cardDetail";
 import type { GachaSave } from "./state";
 import { STRINGS, type Lang } from "./strings";
@@ -671,6 +673,9 @@ function NavButton({ to, label, onOpen, children }: { to: number | null; label: 
   );
 }
 
+/** the label of the line's subtitle track in an iPhone's system player (Stage) */
+const PLAYER_SUBS = "字幕";
+
 /** what the stage shows: the art, the home movie, or a part of the get or training movie, of one card */
 type StageLayer = { key: string; series: number; name: string; /** the art its backdrop blurs */ art: number } & (
   { kind: "art"; id: number } | { kind: "home"; id: number } | { kind: "get"; part: "in" | "loop" } | { kind: "training"; part: "in" | "loop" }
@@ -762,8 +767,8 @@ function Stage({ boxRef, full, nativeFull, card, series, media, artId, homeId, p
     const into = t - (intro ?? 0);
     return { part: "loop", at: loop ? into % loop : into };
   };
-  const live = useRef({ movieVoice, pointAt, run });
-  live.current = { movieVoice, pointAt, run };
+  const live = useRef({ movieVoice, pointAt, run, subsOn, detail, trainingStartsLoop });
+  live.current = { movieVoice, pointAt, run, subsOn, detail, trainingStartsLoop };
   // held with the line (one past its end plays on: its loop keeps going; so does a movie whose line a tapped one took
   // over). Only the movie on screen: one still loading plays hidden to load (a paused one stops loading in Safari, and
   // pausing it mid-start drops its seek), and is held and put on the clock as it's shown (movieReady)
@@ -781,8 +786,10 @@ function Stage({ boxRef, full, nativeFull, card, series, media, artId, homeId, p
     if (!movieVoice?.seeks || (media !== "get" && media !== "training")) return;
     const { part, at } = pointAt(gachaSound.position());
     const el = els.current.get(wanted.key);
-    if ((media === "get" ? getPart : trainPart) === part && el) {
-      el.currentTime = at;
+    // (an intro playing its loop in an iPhone's full screen is the loop; one a drag on the system's bar has just put
+    // there isn't moved again under the finger)
+    if ((loopInPlace.current === wanted.key ? "loop" : media === "get" ? getPart : trainPart) === part && el) {
+      if (Math.abs(el.currentTime - at) > 0.15) el.currentTime = at;
       return;
     }
     seekStart.current = { key: `${series}:${media}:${run + 1}:${part}`, t: at };
@@ -820,17 +827,61 @@ function Stage({ boxRef, full, nativeFull, card, series, media, artId, homeId, p
   nativeFull.current = () => {
     const wantedEl = els.current.get(wanted.key) as WebkitVideo | undefined;
     const el = wantedEl && wantedEl.readyState >= HTMLMediaElement.HAVE_METADATA ? wantedEl : (els.current.get(held.shown?.key ?? "") as WebkitVideo | undefined);
+    if (!el?.webkitEnterFullscreen) return;
     try {
-      el?.webkitEnterFullscreen?.();
+      el.webkitEnterFullscreen();
     } catch {
-      // (not loaded far enough yet)
+      return; // (not loaded far enough yet)
     }
+    playerSubs(el);
+  };
+  /**
+   * The line's subtitles in the system's player, which shows none of the page's: a text track of one cue as long as any
+   * movie, its text the phrase where the line's clock stands, put in as it changes (on a timer and the movie's time
+   * updates: the page's subtitles tick on animation frames, which a page behind the player may not get). Off with the
+   * subtitles button, and taken down as the full screen ends (inline, Safari would draw the track over the picture too).
+   */
+  const playerSubs = (el: WebkitVideo) => {
+    const track = [...el.textTracks].find((t) => t.label === PLAYER_SUBS) ?? el.addTextTrack("subtitles", PLAYER_SUBS, "ja");
+    track.mode = "showing";
+    const clear = () => [...(track.cues ?? [])].forEach((c) => track.removeCue(c));
+    let text = "";
+    let line: { cue: string; cues: VoiceSubCue[] } | null = null;
+    const tick = () => {
+      const { subsOn: on, detail: d } = live.current;
+      const v = gachaSound.activeVoice();
+      let now = "";
+      if (on && v?.series === series) {
+        if (line?.cue !== v.cue) line = { cue: v.cue, cues: voiceCuesFor(d, v.cue, card.m[0] ?? null) };
+        now = line.cues[cueAt(line.cues, gachaSound.voiceTime(v))]?.ja ?? "";
+      }
+      if (now === text) return;
+      text = now;
+      clear();
+      // (an empty cue between phrases: the system's player keeps drawing a cue taken out until another comes in)
+      track.addCue(new VTTCue(0, 86400, text));
+    };
+    clear();
+    tick();
+    const timer = setInterval(tick, 100);
+    el.addEventListener("timeupdate", tick);
+    el.addEventListener(
+      "webkitendfullscreen",
+      () => {
+        clearInterval(timer);
+        el.removeEventListener("timeupdate", tick);
+        clear();
+        track.mode = "disabled";
+      },
+      { once: true },
+    );
   };
   /**
    * An iPhone's full screen, the movie in the system's player (fullscreen.ts): its controls hold and play the line with
    * it, and it plays on into its loop in the same element, the intro's ended (a new element would end the full screen,
-   * and only a tap can start one). Back on the page, the loop goes into its own layer from where it is, and the movie
-   * onto the line's clock (a drag on the system's bar moved only the picture).
+   * and only a tap can start one). A drag on the system's bar moves the line with it: the movie's time on the line's
+   * clock, in its loop the time around it nearest the clock (so the loop's own wrap back to its start doesn't count).
+   * Back on the page, the loop goes into its own layer from where it is, and the movie onto the line's clock.
    */
   const watchNative = (el: WebkitVideo, l: { key: string; series: number; kind: string; part: "in" | "loop" }) => {
     el.addEventListener("pause", () => {
@@ -840,6 +891,18 @@ function Stage({ boxRef, full, nativeFull, card, series, media, artId, homeId, p
     });
     el.addEventListener("play", () => {
       if (el.webkitDisplayingFullscreen && live.current.movieVoice?.paused) gachaSound.play();
+    });
+    el.addEventListener("seeked", () => {
+      const { movieVoice: v, trainingStartsLoop: noIntro } = live.current;
+      if (!el.webkitDisplayingFullscreen || !v || v.ended) return;
+      const pos = gachaSound.position();
+      let t = el.currentTime;
+      if (l.part === "loop" || loopInPlace.current === l.key) {
+        const intro = l.kind === "training" && noIntro ? 0 : (lengths.current.get(`${l.series}:${l.kind}:in`) ?? 0);
+        const loop = el.duration || lengths.current.get(`${l.series}:${l.kind}:loop`) || 0;
+        if (loop) t += intro + Math.max(0, Math.round((pos - intro - el.currentTime) / loop)) * loop;
+      }
+      if (Math.abs(t - pos) > 0.3) gachaSound.seek(t);
     });
     el.addEventListener("webkitendfullscreen", () => {
       const { movieVoice: v, pointAt: point, run: r } = live.current;

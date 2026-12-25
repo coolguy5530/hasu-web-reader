@@ -188,8 +188,15 @@ displayed under each playable voice line on the card page (credited and linked b
   the movie on screen opens in the system's player (`webkitEnterFullscreen`): the sound (Web Audio, not the movie's)
   plays on, the player's pause and play hold and play the line with it, and the get and training movies go on from
   their intro into their loop in the same element (a new element would end the full screen, and only a tap can start
-  one); back on the page the loop moves to its own layer from where it was, and the movie back onto the line's clock
-  (a drag on the system's bar moves only the picture). No subtitles in the system's player (#558).
+  one); back on the page the loop moves to its own layer from where it was, and the movie back onto the line's clock.
+  A drag on the system's bar (or its 10 s skips) moves the line too: the movie's time on the line's clock, in a loop the
+  time around it nearest the clock, so the loop's own wrap to its start doesn't count; inside a 4 s loop a drag only
+  reaches 2 s either way. The line's subtitles show in the system's player as a text track (#558, 2026-12-25): one
+  cue as long as any movie, its text the phrase where the line's clock stands, swapped on a 100 ms timer and the
+  movie's time updates (timers and media events run while the page is behind the player; not checked for animation
+  frames, which the page's own subtitles tick on). Between phrases it's an empty cue, not none: the simulator's player
+  (iOS 27) kept drawing a removed cue, even with the track hidden, until another was added. Japanese only, plain white
+  (the player's caption style, not the speaker's colour); none while the page's subtitles are turned off.
 - Rarity, name, member(s) with the game's symbols (`icon_charasymbol`; Sachi has none, so her badge), style and mood
   with their icons, limited type, pulled in this browser's gacha.
 - ステータス: the training stage (as the game counts it), a level slider over its range, the four stats (bars against

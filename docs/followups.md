@@ -490,9 +490,6 @@ Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk")
   other files, the 5.1.0 code (no remap). Leads: the Android catalog and bundle dump (`data-inspect/android-dl/`, never
   indexed), the 4.12.0/5.0.1 apps in MEGA `Apps/`, a 2023–early 2024 catalog or masterdata from the community (never
   the `llll-card` bucket).
-- **Card page, iPhone full screen: subtitles and the player's bar** (#558) (2026-12-25): on an iPhone a card movie's
-  full screen is the system player (#412), which shows none of the page's subtitles (a `VTTCue` text track would), and
-  whose bar moves only the picture, not the line (it goes back onto the line's clock when you leave the player).
 - **Gacha limit breaks (解放), to rework** (#381) (draft PR #379, branch `agents/156-limitbreak`) (2026-12-21): the game's 解放
   button and `TPopupTrainingLimitBreak` popup, `lbLv` in the save, the petal room less what breaks cost, the 解放Lv.
   sort with the list cell's marks. Built, then held back from #376 by the user: the game-styled popup sits oddly against
