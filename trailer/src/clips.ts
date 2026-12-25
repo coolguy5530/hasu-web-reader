@@ -22,10 +22,20 @@ export const CLIPS = {
   // one continuous take: each shot or angle clicked (the camera swings round to it), each stage the moment it showed
   customize: {
     src: "clips/t10_customize.mp4",
-    full: 2.0, right: 4.67, everyone: 7.4, front: 9.54, liveStage: 12.3, station: 15.38, beach: 18.07, end: 19.47,
+    full: 1.94, right: 4.57, everyone: 7.24, front: 9.48, liveStage: 12.22, hall: 16.01, beach: 18.72, end: 20.12,
     // where the song was at the take's first mark (its t), for the soundtrack (capture/sound.mjs)
-    song: { t: -0.03, at: 50.196 },
+    song: { t: -0.04, at: 49.449 },
   },
+  // your own background (t13_own, 2026-12-24): the tile clicked and the photo picked; it shows about 0.8 s after
+  own: { src: "clips/t13_own.mp4", picked: 2.08, shown: 2.9, clean: 5.92 },
+  // the rooms section's four places, another member in another outfit in each (t12_rooms, 2026-12-24): the club room
+  // (Kaho), Sayaka's room (Sayaka, loungewear), the courtyard (Ginko), the Halloween stage (Rurino, Live costume 27)
+  rooms12: [
+    { src: "clips/t12_room_1.mp4", clean: 0.26 },
+    { src: "clips/t12_room_2.mp4", clean: 0.26 },
+    { src: "clips/t12_room_3.mp4", clean: 0.26 },
+    { src: "clips/t12_room_4.mp4", clean: 0.27 },
+  ],
   // one lit concert stage as a room (t11_stage, 2026-12-24): 音楽堂ライブステージ(秋装飾Ver), the view turning slowly
   stage: { src: "clips/t11_stage.mp4", clean: 0.26, done: 5.71 },
   // the Stream camera, the UI hidden: Fushigi to Kimi to Library from 18 s, 62 s and 120 s into the song

@@ -23,7 +23,7 @@ export type Music = {
 };
 
 /**
- * The sections in order, with their length in beats (4 beats = one bar). 256 beats at 120 BPM = 128 s (slowed down and with fewer camera moves: the user, 2026-12-24, as on the
+ * The sections in order, with their length in beats (4 beats = one bar). 254 beats at 120 BPM = 127 s (slowed down and with fewer camera moves: the user, 2026-12-24, as on the
  * gacha trailer: each point held 6-9 s, one run of a take where it was several cuts). In the order the user asked for (2026-12-24): the
  * members and placing them, then the places around them, then motions, then lives.
  * Change a length here and everything after it moves.
@@ -34,9 +34,10 @@ export const SECTIONS = [
   { id: "group", beats: 26 },
   { id: "place", beats: 12 },
   { id: "rooms", beats: 28 },
-  { id: "lightVoice", beats: 28 },
+  { id: "lightVoice", beats: 12 },
   { id: "motion", beats: 26 },
   { id: "lives", beats: 36 },
+  { id: "own", beats: 14 },
   { id: "save", beats: 26 },
   { id: "touches", beats: 14 },
   { id: "end", beats: 12 },

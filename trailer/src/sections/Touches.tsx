@@ -1,4 +1,4 @@
-// 9. Smaller touches, quickly: a favourite and a saved look, undo (moving her is its own section now: Place).
+// 10. Smaller touches, quickly: a favourite and a saved look, undo (moving her is its own section now: Place).
 import React from "react";
 import { Clip, Spot } from "../components/Clip";
 import { CornerLabel } from "../components/Flourish";
@@ -20,7 +20,7 @@ export const Touches: React.FC = () => (
     {/* undo: back where she was */}
     <Clip src={X.src} from={X.undo0 - 0.4} at={8} until={14} rate={(X.undo1 + 1.0 - (X.undo0 - 0.4)) / 3} />
 
-    <CornerLabel index="09" label={T.label} until={14} />
+    <CornerLabel index="10" label={T.label} until={14} />
     <Telop text={T.favs} at={0.3} until={7.7} variant="slide" x={90} y={930} align="left" size={76} />
     <Telop text={T.undo} at={8.3} until={13.8} variant="stamp" x={90} y={930} align="left" size={88} fill="grad" />
   </>

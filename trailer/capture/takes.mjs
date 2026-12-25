@@ -255,7 +255,8 @@ const TAKES = {
   /**
    * Change anything while it plays (the user's idea, 2026-12-23): the three dance Fushigi to Kimi to Library and the
    * song never stops while the shots and angles are picked (the camera swings round to each, then follows her as she
-   * dances) and the stage under them changes: the live's own, Kanazawa Station's gate, the beach (the user, 2026-12-24). Recorded from the beta's
+   * dances) and the stage under them changes: the live's own, the music hall, the beach (the user, 2026-12-24: on the station's gate they
+   * looked out of place in front of its set, though the gate's own live stands them there). Recorded from the beta's
    * code (the framing glide, beta 397e5e4e), not the branch this script is on.
    */
   async t10_customize(page) {
@@ -267,7 +268,7 @@ const TAKES = {
     await openTab(page, "View");
     const view = (name) => win(page, "View").getByRole("button", { name, exact: true });
     // each stage with what says it's showing: the live's venue, or the room by its id
-    const STAGES = [["The live's stage", "liveStage", null], ["金沢駅東広場(鼓門)", "station", "02"], ["Beach \u00b7 112", "beach", "112_beach"]];
+    const STAGES = [["The live's stage", "liveStage", null], ["音楽堂ライブステージ", "hall", "01"], ["Beach \u00b7 112", "beach", "112_beach"]];
     const shown = (room) => page.waitForFunction((r) => {
       const s = window.__characterStage;
       return r ? s.room?.id === r : !!s.setting?.venueShown;
@@ -332,6 +333,59 @@ const TAKES = {
     await dragPath(page, (k) => ({ x: 1530 + 150 * Math.sin(k * Math.PI / 2), y: 800 }), 4200);
     await sleep(500);
     rec.mark("done");
+    await rec.stop();
+  },
+
+  /**
+   * The rooms section's four places, each with another member in another outfit (the user, 2026-12-24): the club room
+   * (Kaho), Sayaka's room (Sayaka, loungewear), the courtyard (Ginko, autumn coat), the Halloween stage (Rurino, Live
+   * costume 27). One take each (t12_room_<n>), as t06_rooms shoots a room: the controls hidden, a slow turn of the view.
+   */
+  async t12_rooms(page) {
+    const SHOTS = [
+      ["", "03"], ["204e1", "09"], ["221g1", "139_courtyard"], ["331f1", "19"],
+    ];
+    for (const [i, [code, room]] of SHOTS.entries()) {
+      await fresh(page, `?${code ? `c=${code}&` : ""}room=${room}`);
+      await page.waitForFunction((r) => window.__characterStage?.room?.id === r, room, { timeout: 90000 });
+      await waitReady(page, { settle: 1500 });
+      await hideCursor(page);
+      await setChrome(page, false, { x: 1600, y: 800 });
+      await dragPath(page, (k) => ({ x: 1600 - 70 * k, y: 800 }), 500);
+      const rec = await startRecording(page, `t12_room_${i + 1}`);
+      await sleep(300);
+      rec.mark("clean");
+      await dragPath(page, (k) => ({ x: 1530 + 150 * Math.sin(k * Math.PI / 2), y: 800 }), 4200);
+      await sleep(500);
+      rec.mark("done");
+      await rec.stop();
+    }
+  },
+
+  /**
+   * Your own background (the user, 2026-12-24): View → Your picture, a photo of the user's (trailer161/own/photo.jpeg,
+   * theirs to show), she stands over it; the window closed, the controls hidden, held.
+   */
+  async t13_own(page) {
+    await fresh(page);
+    await openTab(page, "View", { ms: 350 });
+    const tile = win(page, "View").locator("label", { hasText: "Your picture" });
+    await tile.first().scrollIntoViewIfNeeded();
+    await sleep(400);
+    const rec = await startRecording(page, "t13_own");
+    await sleep(700);
+    const chooser = page.waitForEvent("filechooser");
+    await clickOn(page, tile, { ms: 500 });
+    await (await chooser).setFiles(join(OUT, "own", "photo.jpeg"));
+    rec.mark("picked");
+    await page.waitForFunction(() => !!window.__characterStage?.backdrop?.visible, null, { timeout: 30000 });
+    rec.mark("shown");
+    await sleep(1600);
+    await closeWindow(page, { ms: 350 });
+    await hideCursor(page);
+    await setChrome(page, false, { x: 1600, y: 800 });
+    rec.mark("clean");
+    await sleep(3500);
     await rec.stop();
   },
 

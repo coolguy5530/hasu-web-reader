@@ -1,4 +1,4 @@
-// 8. Save: her line over the picture in the game's message style, then what Save actually made in the take (the PNG,
+// 9. Save: her line over the picture in the game's message style, then what Save actually made in the take (the PNG,
 // the turnaround sheet, the MP4 of a turn round her), shown as they came out.
 import React from "react";
 import { Video } from "@remotion/media";
@@ -39,7 +39,7 @@ export const Save: React.FC = () => (
       <Video disallowFallbackToOffthreadVideo src={staticFile(S.clip)} muted style={{ width: "100%", height: "100%" }} />
     </Card>
 
-    <CornerLabel index="08" label={T.label} until={26} />
+    <CornerLabel index="09" label={T.label} until={26} />
     <Telop text={T.line} at={0.4} until={7.7} variant="pop" x={90} y={180} align="left" size={80} />
     <Telop text={T.picture} at={8.4} until={12.8} variant="stamp" x={1830} y={180} align="right" size={92} fill="grad" />
     <Telop text={T.sheet} at={13.4} until={19.3} variant="slide" x={960} y={930} size={88} />

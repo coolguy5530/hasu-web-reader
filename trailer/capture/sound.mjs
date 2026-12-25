@@ -1,7 +1,7 @@
 // The character viewer trailer's soundtrack, from the game's own files in the local store (the main checkout's
 // public/assets/), as the gacha trailer's (the user, 2026-12-24: "the same gacha audio"): the gacha top screen's BGM
 // (bgm_gacha_home_0001) under the whole trailer, looped at its loop points, faded out over the end card; her voice line
-// in Light & voice where the take played it, the BGM ducked under it; the live's song under "Change it while it plays",
+// in its section where the take played it, the BGM ducked under it; the live's song under "Change it while it plays",
 // from where the take had it (its `song` mark), the BGM crossfaded out into it and back after, so the song carries
 // straight through the shot and stage changes.
 //   node capture/sound.mjs <out.wav> <seconds>       (render.mjs --sound runs it)
@@ -69,9 +69,9 @@ const chains = [];
   chains.push(`${c},${PAD}[bgm0]`);
 }
 
-// her voice line: where the take's click lands in Light & voice (its second clip: from line0 - 0.5 at beat 16, 1x)
+// her voice line: where the take's click lands in the voice section (its clip: from line0 - 0.5 at its start, 1x)
 const L = CLIPS.light;
-const voiceAt = sec.lightVoice.start + 16 * SEC + (SOUND.voice.mark + SOUND.voice.lag - (L.line0 - 0.5));
+const voiceAt = sec.lightVoice.start + (SOUND.voice.mark + SOUND.voice.lag - (L.line0 - 0.5));
 {
   const d = Math.round(voiceAt * 1000);
   chains.push(`[1:a]aresample=48000,atrim=0:${SOUND.voice.len},asetpts=PTS-STARTPTS,afade=t=out:st=${(SOUND.voice.len - 0.08).toFixed(3)}:d=0.08,` +

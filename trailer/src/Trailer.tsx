@@ -14,6 +14,7 @@ import { LightVoice } from "./sections/LightVoice";
 import { Save } from "./sections/Save";
 import { Touches } from "./sections/Touches";
 import { Place } from "./sections/Place";
+import { OwnBackground } from "./sections/OwnBackground";
 import { EndCard } from "./sections/EndCard";
 
 export type TrailerProps = { music: Music | null };
@@ -27,6 +28,7 @@ const SECTION_COMPONENTS: Record<SectionId, React.FC> = {
   motion: MotionPose,
   rooms: Rooms,
   lightVoice: LightVoice,
+  own: OwnBackground,
   save: Save,
   touches: Touches,
   end: EndCard,
