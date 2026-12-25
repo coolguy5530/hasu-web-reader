@@ -18,7 +18,7 @@ export const plain = (text: string) => text.replaceAll("$", "").replace(/\[[^\]]
 export const chip = (on: boolean) =>
   `flex h-10 shrink-0 items-center gap-1.5 rounded-md px-3 text-xs ${FOCUS} ${on ? "bg-action-gradient text-white" : "bg-surface text-muted hover:text-fg"}`;
 
-const RARITY: Record<number, string> = { 3: "R", 4: "SR", 5: "UR", 7: "LR", 8: "DR", 9: "BR", 93: "mR", 94: "mSR", 95: "mUR", 99: "mBR" };
+export const RARITY: Record<number, string> = { 3: "R", 4: "SR", 5: "UR", 7: "LR", 8: "DR", 9: "BR", 93: "mR", 94: "mSR", 95: "mUR", 99: "mBR" };
 export const rarityName = (c: LibraryCard) => RARITY[c.rarity] ?? "";
 export const STYLES: Record<number, string> = { 1: "Performer", 2: "Mood Maker", 3: "Cheerleader", 4: "Trickstar" };
 export const MOODS: Record<number, string> = { 1: "Happy", 2: "Neutral", 3: "Mellow" };
@@ -43,12 +43,12 @@ export function SectionList({ texts, fever }: { texts: string[]; fever: number }
 }
 
 /** a sheet over the page: the whole screen on a phone, a panel in the middle of a wide one */
-export function Sheet({ title, onClose, children, foot }: { title: ReactNode; onClose: () => void; children: ReactNode; foot?: ReactNode }) {
+export function Sheet({ title, onClose, children, foot, wide = false }: { title: ReactNode; onClose: () => void; children: ReactNode; foot?: ReactNode; wide?: boolean }) {
   return (
     <div className="fixed inset-0 z-[60] flex items-end justify-center bg-black/60 md:items-center" onClick={(e) => e.target === e.currentTarget && onClose()}
       onKeyDown={(e) => e.key === "Escape" && onClose()}>
       <div role="dialog" aria-modal="true" aria-label={typeof title === "string" ? title : undefined}
-        className="flex h-dvh w-full flex-col bg-ink text-fg md:h-[min(860px,92dvh)] md:max-w-3xl md:rounded-lg md:border md:border-line">
+        className={`flex h-dvh w-full flex-col bg-ink text-fg md:h-[min(860px,92dvh)] md:rounded-lg md:border md:border-line ${wide ? "md:max-w-5xl" : "md:max-w-3xl"}`}>
         <header className="flex items-center gap-2 border-b border-line pl-4 pr-1">
           <h2 className="min-w-0 flex-1 truncate py-3 text-base font-medium">{title}</h2>
           <button type="button" autoFocus onClick={onClose} aria-label="Close" className={`flex h-12 w-12 items-center justify-center rounded-md text-muted hover:text-fg ${FOCUS}`}>
