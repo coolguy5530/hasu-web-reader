@@ -55,9 +55,7 @@ export function UpNextCard({
       title = part.label;
       sub = chapter;
     } else {
-      // "103期 November: Episode 13 …"; a special chapter's English title already starts with its name ("Chapter PERENNIAL")
-      const when = [series.yearText, series.monthText].filter(Boolean).join(" ");
-      title = !when || chapter.startsWith(when) ? chapter : `${when}: ${chapter}`;
+      title = `${[series.yearText, series.monthText].filter(Boolean).join(" ")}: ${chapter}`;
       sub = `Next chapter · ${part.label}`;
     }
   } else {
