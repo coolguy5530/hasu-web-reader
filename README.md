@@ -38,25 +38,27 @@ game dump, the bundle index, the asset store and the Mac's heavy-job lock; the c
    (git-ignored, never commit it). Without it the costumes load with their cloth as missing scripts.
 3. From this repo's root, with hasu-web-reader's dump (`data-inspect/ios-full`) and bundle index (`.inspect-tmp/ios_index.jsonl`):
    - `uv run tools/make_manifest.py` lists the bundles in `campus_manifest.json` for stage 38, eleven rooms,
-     the members' exported costumes, motions, both outdoor sets, the council room and both halls (502 groups, 7 MB).
-     Rerun all three setup commands for the school and dorm routes if you already have a manifest.
+     the members' exported costumes, motions, both outdoor sets, the council room, both halls, and M4's places: the
+     music halls' dated versions, the With×MEETS club room, lesson room and studio, and fifteen story sets (about 530
+     groups, 7 MB). Rerun all three setup commands after pulling a change that adds places.
    - `uv run --with numpy --with brotli python -I tools/make_collision.py`: each place's collision
-     mesh from our exports of stage 38, the rooms and both halls → `Local/collision_NN.bin` (the game's own meshes are unreadable to
-     scripts)
+     mesh from our exports of stage 38, the rooms, both halls and M4's places → `Local/collision_<id>.bin` (the game's own
+     meshes are unreadable to scripts; missing GLBs in the local store are skipped with a warning)
    - `uv run --with pillow --with fonttools --with brotli python -I tools/make_ui_assets.py`: the
      story's face icons as PNGs → `Local/charaicon/`, the costume and place thumbnails for the wardrobe's and the
      places' cards as JPEGs → `Local/costume-thumb/`, `Local/room-thumb/` (the store's are WebP, which Unity can't decode), and Klee One as
      a TTF → `Local/fonts/` (the store's is woff2, which Unity's FreeType can't open), with the Mac's Helvetica Neue
      Medium cut out of its `.ttc` for the message window's English and buttons (TextMeshPro 3.0.7 opens only a
      collection's first face, the Regular). Run it again for the
-     school hall, dorm hall and council room cards.
+     school hall, dorm hall and council room cards, and M4's places' cards.
 4. Open this folder in Unity, open `Assets/Campus/Campus.unity` (or menu **Campus ▸ Make the scene**), press Play.
 
 **Controls**: WASD or the arrow keys (keys run, Shift walks), drag with a mouse button to turn the view, the wheel zooms.
 Near a member, **E** (or the Talk button) talks to her; Space, Enter or a click for her next line, Esc or Bye to close.
 **M** (or a click on the minimap) opens the whole map; **C** (or Characters) picks who you walk as; **B** (or the
-Crowd pill on the campus) toggles The Buds' crowd on the gate road. **P**: the places
-(the campus and the rooms). **K** (or a click on the clock chip below the minimap): the time of day (the 48-minute
+Crowd pill on the campus) toggles The Buds' crowd on the gate road. **P**: the places (the season / date at the top,
+the campus, M4's places in the season's version, the rooms and the halls). **T**: the season / date (which versions of
+the music halls and the story's sets load; the campus stays December). **K** (or a click on the clock chip below the minimap): the time of day (the 48-minute
 auto cycle, Morning / Lunch / After school / Night pinned, or pause/resume). In her own room, E by her wardrobe (or F
 anywhere in it, for now): her outfits. In a list, the arrow keys and Enter, or a click; Esc closes it.
 
@@ -67,6 +69,10 @@ Climb the steps behind it and face the school. Use **E** or click the prompt at 
 - **Left doors · Dorm hall** — Follow the red carpet past the labelled doors to the eleven members' rooms.
 - **Going back** — Step up to the room door and press **E**. Follow the hall to the stairs and press **E** again to get outside.
   **P** still offers direct travel, including both halls.
+- **M4's doors** — Coloured discs on the floor: on the campus, the two music halls and the club room (on the lit
+  campus's edge towards each building) and the story's gate and courtyard; in the school hall, the hall, the classroom and
+  the rooftop; in the dorm hall, the lounge and the bath; in the club room, the lesson room, the studio and the story's
+  club and lesson rooms. A white disc goes back.
 
 Stage 38 has no dorm building. The [connections between the game's sets](docs/data-not-from-the-dump.md) are ours.
 
@@ -305,7 +311,16 @@ where it is, the clock and the **K** picker, Ginko walking to lunch on her NavMe
 along hers, Ginko meeting someone where the story has an exchange of theirs and that exchange with the overheard chip,
 talking to Ginko ending it with her partner walking on, the LOD levels, and the NavMesh going in a room, coming back
 and being freed with the walk. It writes `out/unity_m6_walking.png`, `out/unity_m6_meeting.png` and the `m6-living`
-clip. Omit
+clip.
+`CampusPlacesTest` (M4) goes through every new door: the school's entrance, then from its hall into the hall, the
+classroom and the rooftop and back; the dorm hall's lounge and bath; a run across the courtyard to the 1st music hall's
+disc, the season changed inside both halls (December's 22 becoming October's 18; October's 37 becoming March's 39); the
+club room to the lesson room and the story's club room; the story's gate and courtyard. It records the `m4-places` clip
+and checks stage 38 keeps its snow and every scene and bundle goes when she leaves. `EveryPlaceLoads` loads every M4
+place in every version the seasons pick and checks she's on its floor with a way out: `out/unity_m4_place_<id>.png`,
+the campus discs from above (`unity_m4_door_<to>.png`), the halls' new doors (`unity_m4_hall_door_<to>.png`) and all of
+the campus's on a map (`unity_m4_doors_map.png`). The halls' shaders are new to the Metal cache: run it once from
+Terminal.app before trusting their pictures from a Claude session (magenta there is the cache, not the place). Omit
 `-testFilter CampusWalkTest` above to run all the play-mode tests together.
 
 `CampusCouncilTest` walks from spawn around the stage to the glass doors, through the school hall to the
@@ -336,7 +351,7 @@ over them when `CAMPUS_HUD_SHOTS=1`. It leaves out frames the camera drew elsewh
 place loading). `python3 tools/make_clip.py [name ...]` joins each into `out/clips/<name>.mp4` with ffmpeg. The tests
 record `walk-run` (CampusWalkTest), `talk-ginko` (CampusParityTest), `wardrobe` and `dorm-door` (CampusRoomsTest),
 `council` and `dorm` (CampusCouncilTest), `hikari` (CampusHikariStageTest), `hikari-performance` (CampusPerformanceTest),
-`crowd-off` and `crowd` (CampusCrowdTest) and `m6-living` (CampusLivingTest).
+`crowd-off` and `crowd` (CampusCrowdTest), `m6-living` (CampusLivingTest) and `m4-places` (CampusPlacesTest).
 A new visible change records its own. Upload the MP4 to the docs bucket and link it in the PR, like the pictures.
 
 A Unity project opens in one process at a time: working in another worktree, give it its own copy (its `Library/`

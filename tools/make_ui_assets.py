@@ -5,7 +5,7 @@
   in the store, which Unity can't decode (Texture2D.LoadImage reads PNG and JPEG only): each becomes a PNG in
   Local/charaicon/.
 - The costume thumbnails (live/costume-thumb/<id>.webp, 300x400, scripts/render_costume_thumbs.mjs: the character
-  viewer's Outfit cards) and the places' thumbnails (3d/room_thumbs/<NN>.webp: the rooms and stage 38), for the
+  viewer's Outfit cards) and the places' thumbnails (3d/room_thumbs/<NN>.webp: the rooms, stage 38, the halls and the story sets), for the
   wardrobe's and the places' cards: JPEGs in Local/costume-thumb/ and Local/room-thumb/.
 - The message window's font, Klee One SemiBold from the APK (the store's woff2 cut, scripts/export_novel_font.py), as a
   TTF in Local/fonts/: Unity's FreeType can't open woff2.
@@ -17,6 +17,7 @@ Usage: uv run --with pillow --with fonttools --with brotli python -I tools/make_
 from __future__ import annotations
 
 import os
+import sys
 from pathlib import Path
 
 from fontTools.ttLib import TTCollection, TTFont
@@ -28,8 +29,13 @@ STORE = Path(os.environ.get("HASU_ASSET_STORE", Path(os.environ.get("HASU_WEB_RE
 # The Buds' eight (public/data/campus/npcs.json)
 CIDS = [1031, 1032, 1033, 1041, 1042, 1043, 1051, 1052]
 FONTS = ["KleeOne-SemiBold-message", "KleeOne-SemiBold-novel"]
-# the campus and the members' rooms (CampusRooms.cs)
-PLACES = ["38", "06", "09", "10", "11", "12", "15", "27", "28", "29", "32", "34"]
+# the campus, the members' rooms, the halls' versions and the With×MEETS club rooms, and the story sets, as
+# make_manifest.py lists them (CampusRooms.cs, CampusPlaces.cs); a story set's thumbnail is 3d/room_thumbs/<id without ppadv>.webp
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(HERE))
+from make_manifest import EXTRA_STAGES, ROOMS, STORY_SETS  # noqa: E402
+
+PLACES = ["38", *ROOMS, *EXTRA_STAGES]
 
 
 def thumbs(src_dir: Path, names: list[str] | None, out_dir: Path):
@@ -68,6 +74,14 @@ def main():
                 im.convert("RGB").save(LOCAL / "room-thumb" / f"{place}.jpg", quality=90)
         else:
             print(f"missing {src}")
+    # a story set's card is named by its ppadv id (CampusMenu.Pictures.Place)
+    for s in STORY_SETS:
+        src = STORE / "3d" / "room_thumbs" / f"{s.removeprefix('ppadv')}.webp"
+        if not src.exists():
+            print(f"missing {src}")
+            continue
+        with Image.open(src) as im:
+            im.convert("RGB").save(LOCAL / "room-thumb" / f"{s}.jpg", quality=90)
     # The council room has no stage thumbnail. Use the story view on its Places card.
     council = STORE / "story" / "backgrounds" / "story_bg_image_043.webp"
     if council.exists():

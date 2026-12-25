@@ -482,8 +482,7 @@ namespace HasuCampus
                 var display = nearest >= 0 ? DisplayStyle.Flex : DisplayStyle.None;
                 if (label.style.display != display) label.style.display = display;
                 if (nearest < 0) continue;
-                var room = nearest < doors.Count ? CampusRooms.Of(doors[nearest].destination) : null;
-                var text = room is CampusRooms.StoryRoom storyRoom ? storyRoom.card : room?.en ?? "Exit to campus";
+                var text = nearest < doors.Count ? boot.DoorName(doors[nearest].destination) : "Exit to campus";
                 if (label.text != text) label.text = text;
                 var at = new Vector2(nearestDoorAt[side].x, 1 - nearestDoorAt[side].y) * 100;
                 if ((at - doorNameAt[side]).sqrMagnitude < 0.0025f) continue; // (under 0.05% of the screen)
@@ -776,15 +775,16 @@ namespace HasuCampus
             mapImage.style.left = ox;
             mapImage.style.top = oy;
             mapImage.style.width = mapImage.style.height = scale;
-            schoolPin.style.display = fullMap && boot.Doors.Count > 0 ? DisplayStyle.Flex : DisplayStyle.None;
-            if (fullMap && boot.Doors.Count > 0)
+            var entrances = boot.Place == CampusBootstrap.Campus ? boot.Entrances : null;
+            schoolPin.style.display = fullMap && entrances != null && entrances.Count > 0 ? DisplayStyle.Flex : DisplayStyle.None;
+            if (fullMap && entrances != null && entrances.Count > 0)
             {
                 // The entrances stand side by side, so one pin names them all (each hall's Places card).
-                var entry = map.ToMap(boot.Doors[0].at);
-                if (schoolPinFor != boot.Doors.Count)
+                var entry = map.ToMap(entrances[0].at);
+                if (schoolPinFor != entrances.Count)
                 {
-                    schoolPinFor = boot.Doors.Count;
-                    schoolPin.text = string.Join(" · ", boot.Doors.Select(d => CampusRooms.Of(d.destination) is CampusRooms.StoryRoom r ? r.card : d.destination));
+                    schoolPinFor = entrances.Count;
+                    schoolPin.text = string.Join(" · ", entrances.Select(d => boot.DoorName(d.destination)));
                 }
                 schoolPin.style.left = entry.x * size;
                 schoolPin.style.top = (1 - entry.y) * size;

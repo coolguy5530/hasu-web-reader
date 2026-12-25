@@ -14,7 +14,7 @@ hasu-web-reader's `docs/data-not-from-the-dump.md`, or a bucket write).
 | M1 | v1: the campus at night, walking and running, the members you meet, their story lines, minimap | in beta (2026-12-22, `agents/campus-walk`) | PR hasu-web-reader#418 |
 | M2 | Play as anyone: a character menu; talks become real exchanges between you and her | in progress (pair talks done 2026-12-22; Unity character menu done 2026-12-23; the browser's menu left) | #9 |
 | M3 | Rooms and wardrobe: each member's room to walk into; her wardrobe opens the costume changer | done in Unity (2026-12-23): rooms, the way in and out, a wardrobe in all 11; the browser's rooms not started | #10 |
-| M4 | More places and seasons: doors into the story's interiors and the two music halls in their dated versions | in progress **(ask about the remaining doors)** | #4 |
+| M4 | More places and seasons: doors into the story's interiors and the two music halls in their dated versions | Unity walk (2026-12-25, `m4-places-seasons`): doors from #54's halls, the campus and the club room; the halls and story sets by season / date; the browser's not started | #4 |
 | M4 | Student council room (生徒会室) at warm dusk | Unity walk (2026-12-24) | #33 |
 | M3/M4 | Walk through the school entrances and along the corridors to all twelve rooms | Unity walk (2026-12-24) | #52 |
 | M5 | Lines with their motions and expressions | planned | #3 |
@@ -236,14 +236,37 @@ The three window seats keep their story order and angles, with at least 0.60 m b
 full-size chairs. The scene releases its bundles on exit. Subsequent visits reuse the prop layout, shell
 geometry and carpet pixels held in memory.
 
-The campus outside is one season: stage 38 is December (The Buds, snow; its snow meshes `snow_kousya*`,
-`Ground_main_Snow`, `snow_seimon` are separate, so a no-snow version is possible but still at night, composed). What the
-game does date by season is inside the campus's buildings: the music hall (`03_ongakudou`) is 音楽堂ライブステージ in the
-dump (01, autumn 18, Halloween 19, projection mapping 22, winter 25), the 2nd music hall (`07_dainiongakudou`) is
-八重咲ステージ (26, 2504 = 2025-04, 2506, 2510, 2603), and the story's outdoor sets come in versions (the gate: spring
-`ppadv164`, normal `165`, snowy night `166`, 105期12月's event `167`; the courtyard: day `139`, evening `153`, night
-`154`, snow `157`). So: doors into the halls pick their version by a season setting, and the story's gate and courtyard
-sets can stand in for the campus by day (separate places, their own lighting). Door table **(ask)**.
+**Doors, the halls' versions and the season / date (#4, Unity, `m4-places-seasons`; the user's choices, 2026-12-25).**
+The campus outside stays one season: stage 38 is December (The Buds, snow), unchanged (option A: no snow-off version; a
+term picker waits for M6/M8). What the game does date is inside: the 1st music hall (`03_ongakudou` on stage 38) comes
+as 01 音楽堂ライブステージ, 18 秋装飾Ver, 19 ハロウィン, 22 プロジェクションマッピング and 25 冬装飾Ver, and the 2nd
+(`07_dainiongakudou`) as 26 八重咲ステージ, 33 2504, 35 2506, 37 2510 and 39 2603 (the masterdata's livelocations).
+Each Fes×LIVE archive names its stage, which dates them: 18 and 19 for 103期10月度's two parts (2023-10-30), 22 for
+12月度 (2023-12-28), 25 for 2月度 (2024-02-29), 33 for 105期OPENING！ (2025-04-30), 35 for 撫子祭 (2025-06-29), 37 for
+竜胆祭 (2025-10-31), 39 for Bloom Garden Party (2026-03-30). The story's sets come in versions named by season or time
+of day: the gate (spring 164, normal 165, snow night 166, 105期12月's event 167), the courtyard (day 139, evening 153,
+night 154, snow 157), the dorm's lounge (171, night 180).
+
+- **Season / date** (`CampusSeason`; T, or the top of Places): April, June, October, Halloween, December (the default),
+  February, March. It picks each hall's version from its concerts (a month without one gets the undecorated hall) and
+  the sets' versions by their names. Which month shows which set is ours. Changing it inside a hall or a set loads that
+  place's new version.
+- **Doors** (`CampusDoors`). #54's routes come first (the user, 2026-12-25: they replace this PR's first school and dorm
+  chains): the school steps lead to the 2F hallway and the dorm corridor. M4 adds floor discs, each a door like #54's
+  (E, the prompt, the HUD's door names):
+  - on the campus, on the lit campus's edge towards each building: the two music halls and the club room (With×MEETS
+    03; stage 38 has no club building), and the story's gate and courtyard;
+  - in the 2F hallway: the hall (`ppadv141`) by the east stairs, the rooftop at night (`ppadv169`) by the west stairs,
+    the classroom (`ppadv161`) before the south wall;
+  - in the dorm corridor: the bath (`ppadv111`) at door09 and the lounge at the end of the side passage;
+  - in the club room: the lesson room (07), the studio (24), the story's club room (`ppadv101`) and lesson room
+    (`ppadv131`);
+  - in each M4 place, a white disc back where it came from.
+- **Story sets** (`CampusPlaces`): each in a scene of its own, its root at the origin, with her where the story's
+  characters stand while it's shown (the character viewer's `storySets.ts`), on the floor below, facing as its camera
+  looks. The sets bring no light, so each gets a neutral one. Each has a collider from our export of it.
+- Left out: the other versions of the classroom (162, 163), the story's club room (124, 134, 144, 155, …) and lesson
+  room (138), whose names don't say when they're from; dating them from the episodes that show them is #56.
 
 ## M8: story quests (#11)
 

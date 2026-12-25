@@ -216,7 +216,7 @@ public class CampusRoomsTest : CampusPlayModeTest
 
         // the places (P): a card for the campus and each room, the one she's in ticked
         boot.ShowPlaces();
-        Assert.AreEqual(1 + CampusRooms.All.Length + CampusRooms.Story.Count(r => r.available()), boot.Menu.Count, "the places list");
+        Assert.AreEqual(2 + CampusPlaces.Menu.Count + CampusRooms.All.Length + CampusRooms.Story.Count(r => r.available()), boot.Menu.Count, "the places list");
         yield return ShotWithUI(cam, "places");
         boot.Menu.Hide();
 

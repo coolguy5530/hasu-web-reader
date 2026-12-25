@@ -4,8 +4,10 @@
 The places' meshes come out of the game's bundles unreadable to scripts (91 of stage 38's, 2026-12-22: Unity keeps them
 on the GPU only, and the scenes have no colliders), so each collision mesh comes from our own export of the same scene,
 public/assets/live/stage/3d_stage_NN.glb (export_live_stage.py): stage 38, the campus, and the members' With×MEETS rooms
-(make_manifest.py ROOMS). The two halls use the story's prop exports in 3d/ppadv.
-Each is cut down as the browser's floor is (src/campus/ground.ts):
+(make_manifest.py ROOMS), the music halls' versions and the With×MEETS club rooms (EXTRA_STAGES). The two halls
+(school, dorm) use the story's prop exports in 3d/ppadv, and so do the story's sets (STORY_SETS,
+public/assets/3d/ppadv/<id>/<id>.glb, without the objects their prefab has inactive). Each is cut down as the browser's
+floor is (src/campus/ground.ts):
 every mesh but the moving lights, beams, effects, the sky's effect set, the crowd, the far base plane under everything
 (Ground_outfield_base), additive materials and those Unity draws see-through (_Surface 1 or _ZWrite 0). Inactive
 objects aren't in the export.
@@ -14,7 +16,7 @@ Format (little-endian): uint32 vertex count, uint32 index count, float32 xyz per
 and turns the triangles round), uint32 per index.
 
 Usage: uv run --with numpy --with brotli python -I tools/make_collision.py [NN ...]
-(no stage ids: the campus and every room)
+(no ids: every place)
 """
 from __future__ import annotations
 
@@ -33,18 +35,29 @@ LOCAL = HERE.parent / "Local"
 # our stage exports in the asset store: HASU_ASSET_STORE, else the hasu-web-reader checkout's (HASU_WEB_READER)
 STORE = Path(os.environ.get("HASU_ASSET_STORE", Path(os.environ.get("HASU_WEB_READER", Path.home() / "github" / "hasu-web-reader")) / "public" / "assets"))
 STAGES = STORE / "live" / "stage"
-PLACES = ["38", "06", "09", "10", "11", "12", "15", "27", "28", "29", "32", "34"]  # the campus, then make_manifest.py ROOMS
+PPADV = STORE / "3d" / "ppadv"
 HALLS = {"school": "ppadv148_schoolhouse_hallway2f", "dorm": "ppadv190_corridor_dorm"}
+# the places, as make_manifest.py lists them: the campus, the members' rooms, the two halls, the music halls' versions
+# and the With×MEETS club rooms, the story sets (CampusPlaces.cs)
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(HERE))
+from make_manifest import EXTRA_STAGES, ROOMS, STORY_SETS  # noqa: E402
+
+PLACES = ["38", *ROOMS, *HALLS, *EXTRA_STAGES, *STORY_SETS]
 SKIP = re.compile(r"fixture|movingspot|beam|effect|skyeffect|flare|laser|outfield_base|audience|mob_", re.I)
 CT = {5126: np.float32, 5125: np.uint32, 5123: np.uint16, 5121: np.uint8}
 NC = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4}
 
 
 def write(stage: str):
+    is_story = stage.startswith("ppadv")
+    prop = HALLS.get(stage, stage if is_story else None)
+    src = PPADV / prop / f"{prop}.glb" if prop else STAGES / f"3d_stage_{stage}.glb"
+    if not src.exists():
+        print(f"WARNING: {stage}: {src} not found in local store, skipping", file=sys.stderr)
+        return
     out = LOCAL / f"collision_{stage}.bin"
-    prop = HALLS.get(stage)
-    source = STORE / "3d" / "ppadv" / prop / f"{prop}.glb" if prop else STAGES / f"3d_stage_{stage}.glb"
-    b = source.read_bytes()
+    b = src.read_bytes()
     if b[:2] == b"\x1f\x8b":
         b = gzip.decompress(b)
     if b[:4] != b"glTF":
@@ -91,10 +104,14 @@ def write(stage: str):
     verts, idx, used, left = [], [], 0, 0
     base = 0
 
-    def walk(i, parent, path):
+    def walk(i, parent, path, is_root=False):
         nonlocal base, used, left
         nd = j["nodes"][i]
-        m = parent @ local(nd)
+        extras = nd.get("extras") or {}
+        if is_story and not is_root and extras.get("active") is False:
+            return
+        # a story set's root goes at the origin in Unity, scaled there as the story scales it (CampusPlaces.SpawnStorySet)
+        m = parent if (is_story and is_root) else (parent @ local(nd))
         p = f"{path}/{nd.get('name', '')}"
         if "mesh" in nd and not nd.get("skin") and not SKIP.search(p):
             for pr in j["meshes"][nd["mesh"]]["primitives"]:
@@ -109,10 +126,13 @@ def write(stage: str):
                 base += len(pos)
                 used += 1
         for c in nd.get("children", []):
-            walk(c, m, p)
+            walk(c, m, p, is_root=False)
 
     for root in j["scenes"][j.get("scene", 0)]["nodes"]:
-        walk(root, np.eye(4), "")
+        walk(root, np.eye(4), "", is_root=True)
+    if not verts:
+        print(f"WARNING: {stage}: no solid primitives found, skipping", file=sys.stderr)
+        return
     v = np.concatenate(verts)
     ix = np.concatenate(idx)
     LOCAL.mkdir(exist_ok=True)

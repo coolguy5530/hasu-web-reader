@@ -18,7 +18,9 @@ namespace HasuCampus
     ///
     /// Places (M3/M4): walking through a door unloads the previous scene and its unshared bundles.
     /// The two glass entrances behind the stage lead to the school hallway and dorm corridor.
-    /// A room opens back into the same corridor. P still offers direct travel to any place.
+    /// A room opens back into the same corridor. M4's floor discs (CampusDoors) lead from the campus, those halls and the
+    /// club room into the music halls and the story's sets (CampusPlaces), in the season / date's version (CampusSeason,
+    /// T), and a white disc back. P still offers direct travel to any place.
     /// In her own room she can open her wardrobe by it
     /// (E): every exported costume of hers (hasu-web-reader's public/data/live_costumes.json, named as the character
     /// viewer's Outfit list names them), and she walks on in the one picked. F opens it anywhere in her room.
@@ -101,7 +103,11 @@ namespace HasuCampus
         public bool Busy => state == State.Loading || switching || moving || Performing;
         public int PlayerCid => CharacterOf(playerCostume);
         public CampusMenu Menu { get; private set; }
-        /// <summary>Where she is: "38" (the campus) or a room's id.</summary>
+        /// <summary>The season / date (M4, CampusSeason: the music halls' and story sets' versions); December, as stage 38.</summary>
+        public CampusSeason.Season Season { get; private set; } = CampusSeason.Default;
+        /// <summary>Where she is as a place ("38", "school", "ongakudou", "story_gate", a room's id): Place's version-free name.</summary>
+        public string LogicalPlace { get; private set; }
+        /// <summary>Where she is: "38" (the campus), a room's id, a stage number ("22") or a story set ("ppadv141_hall").</summary>
         public string Place { get; private set; }
         /// <summary>The scene of the place she's in.</summary>
         public Scene PlaceScene { get; private set; }
@@ -121,16 +127,41 @@ namespace HasuCampus
         readonly List<CampusRooms.StoryRoom> available = new List<CampusRooms.StoryRoom>();
         readonly List<CampusHallway.Door> entrances = new List<CampusHallway.Door>();
         CampusHallway hall;
-        public IReadOnlyList<CampusHallway.Door> Doors => Place == Campus ? entrances : hall ? hall.doors : null;
+        readonly List<CampusHallway.Door> doors = new List<CampusHallway.Door>();
+        /// <summary>The doors of the place she's in: #54's (the school's entrances, the halls' doors) and the M4 discs.</summary>
+        public IReadOnlyList<CampusHallway.Door> Doors => doors;
+        /// <summary>The school's two entrances (the map's pin names them).</summary>
+        public IReadOnlyList<CampusHallway.Door> Entrances => entrances;
+        /// <summary>The M4 discs in the place she's in (CampusDoors).</summary>
+        public IReadOnlyList<CampusDoors.DoorInstance> ActiveDoors => activeDoors;
+        readonly List<CampusDoors.DoorInstance> activeDoors = new List<CampusDoors.DoorInstance>();
+        CampusPlaces.PlaceDef currentPlaceDef;
+        /// <summary>
+        /// Where she starts in the place just loaded: its spawn, on the floor below it. (A set the story shows as a
+        /// backdrop has its characters' spot above its floor: the hall, ppadv141, 4 m up.)
+        /// </summary>
+        Vector3 spawnAt;
+
+        void RefreshDoors()
+        {
+            doors.Clear();
+            if (Place == Campus) doors.AddRange(entrances);
+            else if (hall) doors.AddRange(hall.doors);
+            doors.AddRange(activeDoors.Select(d => d.door));
+        }
+
+        /// <summary>A door's name, as the HUD shows it over the door: a hall's card, a room's name, an M4 place's.</summary>
+        public string DoorName(string destination) =>
+            CampusRooms.Of(destination) is CampusRooms.StoryRoom story ? story.card
+            : CampusRooms.Of(destination)?.en ?? (destination == Campus ? "Exit to campus" : CampusPlaces.NameOf(destination));
         public IReadOnlyList<Vector3> StairSigns => hall ? hall.stairSigns : null;
 
-        /// <summary>The room behind the nearest door in reach (the one the HUD names on that side), or null.</summary>
-        CampusRooms.Room Destination
+        /// <summary>Where the nearest door in reach leads (the one the HUD names on that side): a place's id, or null.</summary>
+        public string Destination
         {
             get
             {
-                var doors = Doors;
-                if (doors == null) return null;
+                if (Player == null) return null;
                 CampusHallway.Door nearest = null;
                 float best = CampusHallway.Door.Reach;
                 foreach (var door in doors)
@@ -138,7 +169,7 @@ namespace HasuCampus
                     float d = door.Distance(Player.transform.position);
                     if (d < best) { best = d; nearest = door; }
                 }
-                return nearest != null ? CampusRooms.Of(nearest.destination) : null;
+                return nearest?.destination;
             }
         }
 
@@ -146,7 +177,7 @@ namespace HasuCampus
         CampusRooms.StoryRoom ExitTo =>
             CampusRooms.Of(CampusRooms.Of(Place)?.exitTo) is CampusRooms.StoryRoom next && available.Contains(next) ? next : null;
         public bool AtDoor => CampusRooms.Of(Place) is CampusRooms.StoryRoom story
-            ? story.byDoor(Player.transform.position) : Place != Campus && Flat(Player.transform.position, RoomDoor) < DoorReach;
+            ? story.byDoor(Player.transform.position) : CampusRooms.Of(Place) != null && Flat(Player.transform.position, RoomDoor) < DoorReach;
         static float Flat(Vector3 a, Vector3 b) => Vector2.Distance(new Vector2(a.x, a.z), new Vector2(b.x, b.z));
         /// <summary>Whether she's near enough her wardrobe to open it.</summary>
         public bool AtWardrobe => WardrobeBounds is Bounds w && CampusRooms.Reaches(CampusRooms.Of(Place), w, Player.transform.position);
@@ -197,7 +228,7 @@ namespace HasuCampus
         {
             Hud = gameObject.AddComponent<CampusHud>();
             Hud.boot = this;
-            yield return LoadPlace(Campus);
+            yield return LoadPlace(Campus, Campus);
             if (state == State.Failed) yield break;
             Talks = CampusTalks.For(PlayerCid);
             // everyone's spot, before anyone's collider stands in it
@@ -238,6 +269,7 @@ namespace HasuCampus
             }
             foreach (var door in CampusHallway.Entrance)
                 if (available.Any(r => r.id == door.destination)) entrances.Add(door);
+            RefreshDoors();
 
             MakeSlots();
             if (enableLivingCampus)
@@ -266,55 +298,104 @@ namespace HasuCampus
             Follow.target = me.transform;
         }
 
-        /// <summary>Load a place's scene (its lighting and render settings the active ones) and its collider.</summary>
-        IEnumerator LoadPlace(string id)
+        /// <summary>
+        /// Load a place's scene (its lighting and render settings the active ones), its collider and its doors. A place
+        /// other than the campus that can't be loaded or built takes her back to the campus instead of failing the walk.
+        /// </summary>
+        IEnumerator LoadPlace(string logicalId, string assetId)
         {
-            if (CampusRooms.Of(id) is CampusRooms.StoryRoom story)
+            var def = CampusPlaces.Of(assetId);
+            if (def == null) { Fail($"unknown place {assetId}"); yield break; }
+            string failed = null;
+            if (def.kind == CampusPlaces.PlaceKind.StoryRoom && CampusRooms.Of(assetId) is CampusRooms.StoryRoom story)
             {
-                PlaceScene = SceneManager.CreateScene(id);
+                PlaceScene = SceneManager.CreateScene(assetId);
                 SceneManager.SetActiveScene(PlaceScene);
-                Place = id;
                 bool ready = false;
                 CampusHallway built = null;
                 yield return story.build(h => { ready = true; built = h; });
                 if (ready) hall = built;
-                else
+                else failed = $"could not build {story.en}";
+            }
+            else if (def.kind == CampusPlaces.PlaceKind.StorySet)
+            {
+                CampusPlaces.StorySetResult res = default;
+                yield return CampusPlaces.SpawnStorySet(assetId, def, r => res = r);
+                PlaceScene = res.scene;
+                if (res.ok)
                 {
-                    Debug.LogWarning($"[campus] Could not build {story.en}. Returning to campus.");
-                    yield return UnloadPlace();
-                    yield return LoadPlace(Campus);
+                    roomCollider = Keep(res.collider);
+                    if (res.report != null) Debug.Log("[campus] " + res.report);
                 }
+                else failed = res.error;
+            }
+            else
+            {
+                AssetBundle stage = null;
+                yield return BundleStore.LoadGroup($"3d_stage_{assetId}", b => stage = b);
+                if (stage == null)
+                {
+                    BundleStore.Release($"3d_stage_{assetId}"); // (what of the group did load)
+                    if (assetId == Campus || def.isMemberRoom) { Fail($"stage {assetId} didn't load"); yield break; }
+                    Debug.LogWarning($"[campus] stage {assetId} didn't load (run tools/make_manifest.py?). Back to the campus.");
+                    yield return LoadPlace(Campus, Campus);
+                    yield break;
+                }
+                var path = stage.GetAllScenePaths()[0];
+                var op = SceneManager.LoadSceneAsync(path, LoadSceneMode.Additive);
+                while (!op.isDone) yield return null;
+                var scene = SceneManager.GetSceneByPath(path);
+                SceneManager.SetActiveScene(scene);
+                foreach (var c in scene.GetRootGameObjects().SelectMany(r => r.GetComponentsInChildren<Camera>(true))) c.gameObject.SetActive(false);
+                PlaceScene = scene;
+                string report = null;
+                if (assetId == Campus)
+                {
+                    if (campusCollider == null) campusCollider = Keep(CampusColliders.Load(assetId, false, out report));
+                    else campusCollider.SetActive(true);
+                    if (campusCollider == null) { Fail(report); yield break; }
+                    WatchSky(scene);
+                    yield return FieldStage.Load(savedSet, s => Stage = s);
+                    yield return HikariStage.Load(s => Hikari = s);
+                    Crowd = CampusCrowd.Load(scene, savedCrowdToggle);
+                }
+                else if ((roomCollider = Keep(CampusColliders.Load(assetId, def.forCamera, out report))) == null)
+                {
+                    if (def.isMemberRoom) { Fail(report); yield break; }
+                    failed = report;
+                }
+                if (report != null && failed == null) Debug.Log("[campus] " + report);
+            }
+
+            currentPlaceDef = def;
+            Place = assetId;
+            LogicalPlace = logicalId;
+            if (failed != null)
+            {
+                Debug.LogWarning($"[campus] {def.en}: {failed}. Back to the campus.");
+                yield return UnloadPlace();
+                yield return LoadPlace(Campus, Campus);
                 yield break;
             }
-            AssetBundle stage = null;
-            yield return BundleStore.LoadGroup($"3d_stage_{id}", b => stage = b);
-            if (stage == null) { Fail($"stage {id} didn't load"); yield break; }
-            var path = stage.GetAllScenePaths()[0];
-            var op = SceneManager.LoadSceneAsync(path, LoadSceneMode.Additive);
-            while (!op.isDone) yield return null;
-            var scene = SceneManager.GetSceneByPath(path);
-            SceneManager.SetActiveScene(scene);
-            foreach (var c in scene.GetRootGameObjects().SelectMany(r => r.GetComponentsInChildren<Camera>(true))) c.gameObject.SetActive(false);
-            string report = null;
-            if (id == Campus)
-            {
-                if (campusCollider == null) campusCollider = Keep(CampusColliders.Load(id, false, out report));
-                else campusCollider.SetActive(true);
-                if (campusCollider == null) { Fail(report); yield break; }
-                WatchSky(scene);
-                yield return FieldStage.Load(savedSet, s => Stage = s);
-                yield return HikariStage.Load(s => Hikari = s);
-                Crowd = CampusCrowd.Load(scene, savedCrowdToggle);
-            }
-            else if ((roomCollider = Keep(CampusColliders.Load(id, true, out report))) == null) { Fail(report); yield break; }
-            if (report != null) Debug.Log("[campus] " + report);
-            PlaceScene = scene;
-            Place = id;
+            Physics.SyncTransforms();
+            spawnAt = Physics.Raycast(def.spawn + Vector3.up * 1.5f, Vector3.down, out var ground, 12f, ~0, QueryTriggerInteraction.Ignore)
+                ? ground.point : def.spawn;
+            ClearDoors();
+            activeDoors.AddRange(CampusDoors.BuildForPlace(logicalId, def, hall ? hall.transform : null, spawnAt, p => OpenSpot(p), Keep));
+            RefreshDoors();
+        }
+
+        void ClearDoors()
+        {
+            foreach (var d in activeDoors) d.Destroy();
+            activeDoors.Clear();
+            doors.Clear();
         }
 
         /// <summary>Unload the place she's in: its scene, the bundles only it uses, its collider (the campus's is kept, off).</summary>
         IEnumerator UnloadPlace()
         {
+            ClearDoors();
             hall = null;
             bool releaseStage = Stage != null;
             bool releaseHikari = Hikari != null;
@@ -325,7 +406,7 @@ namespace HasuCampus
                 Destroy(Crowd.gameObject);
                 Crowd = null;
             }
-            var op = SceneManager.UnloadSceneAsync(PlaceScene);
+            var op = PlaceScene.IsValid() ? SceneManager.UnloadSceneAsync(PlaceScene) : null;
             while (op != null && !op.isDone) yield return null;
             if (releaseStage)
             {
@@ -337,8 +418,8 @@ namespace HasuCampus
                 Hikari = null;
                 HikariStage.Release();
             }
-            // Generated rooms' bundles follow the scene, including on teardown or failed entry.
-            if (!(CampusRooms.Of(Place) is CampusRooms.StoryRoom)) BundleStore.Release($"3d_stage_{Place}");
+            // Generated rooms' and story sets' bundles follow their scene, including on teardown or failed entry.
+            if (currentPlaceDef != null && currentPlaceDef.kind == CampusPlaces.PlaceKind.StageScene) BundleStore.Release($"3d_stage_{Place}");
             if (Place == Campus) campusCollider.SetActive(false);
             else if (roomCollider != null)
             {
@@ -350,14 +431,20 @@ namespace HasuCampus
         }
 
         /// <summary>
-        /// Go to a place: a room ("06"…) or back to the campus ("38"). In a room she stands where the member stands in
-        /// its With×MEETS streams (the origin, facing the stream's camera), seen from the camera's side; back on the
-        /// campus she's where she left it.
+        /// Go to a place: a room ("06"…), a hall, an M4 place ("ongakudou", "school_hall", "22"…; a logical one takes the
+        /// season's version) or back to the campus ("38"). Through a door she comes out by the door of the place she
+        /// left (its threshold); else in a room she stands where the member stands in its With×MEETS streams (the origin,
+        /// facing the stream's camera), in a hall at its entry, in an M4 place where the story's characters stand, and
+        /// back on the campus where she left it.
         /// </summary>
-        public IEnumerator GoTo(string id, bool throughDoor = false)
+        public IEnumerator GoTo(string id, bool throughDoor = false) => Go(id, throughDoor, false);
+
+        IEnumerator Go(string id, bool throughDoor, bool reload)
         {
-            if (Busy || state != State.Ready || id == Place || (id != Campus && CampusRooms.Of(id) == null)) yield break;
+            if (Busy || state != State.Ready || string.IsNullOrEmpty(id)) yield break;
             if (CampusRooms.Of(id) is CampusRooms.StoryRoom target && !available.Contains(target)) yield break;
+            var assetId = CampusSeason.Resolve(id, Season);
+            if (CampusPlaces.Of(assetId) == null || (!reload && (id == Place || id == LogicalPlace) && assetId == Place)) yield break;
             moving = true;
             state = State.Loading;
             Menu.Hide();
@@ -376,15 +463,16 @@ namespace HasuCampus
                 yield return null;
                 yield return null;
             }
-            var from = Place;
+            var from = LogicalPlace;
+            // (out of the way: her capsule, where she stood in the old place, would meet the new one's floor and door searches)
+            Player.PlaceAt(Vector3.down * 1000, Player.transform.eulerAngles.y);
             float t0 = Time.realtimeSinceStartup;
             yield return UnloadPlace();
-            yield return LoadPlace(id);
+            yield return LoadPlace(id, assetId);
             if (state == State.Failed) { moving = false; yield break; }
             var room = CampusRooms.Of(Place); // A failed build takes her back to the campus.
             var story = room as CampusRooms.StoryRoom;
-            Follow.castMask = Place == Campus || story != null
-                ? ~(1 << CampusColliders.CameraLayer) : 1 << CampusColliders.CameraLayer;
+            Follow.castMask = currentPlaceDef.forCamera ? 1 << CampusColliders.CameraLayer : ~(1 << CampusColliders.CameraLayer);
             if (Place == Campus)
             {
                 NavMesh?.SetActive(true);
@@ -392,8 +480,7 @@ namespace HasuCampus
             }
             // A physical exit returns to the matching threshold. Fast travel to the
             // campus keeps its old behaviour, restoring the spot where she left it.
-            var threshold = throughDoor && Place == id && Doors != null
-                ? Doors.FirstOrDefault(d => d.destination == from) : null;
+            var threshold = throughDoor && Place == assetId ? Doors.FirstOrDefault(d => d.destination == from) : null;
             if (threshold != null)
             {
                 Player.PlaceAt(threshold.outside, threshold.yaw);
@@ -401,18 +488,56 @@ namespace HasuCampus
                 Follow.pitch = 6;
             }
             else if (Place == Campus) { Player.PlaceAt(returnAt, returnYaw); Follow.yaw = returnYaw; }
+            else if (story != null)
+            {
+                Player.PlaceAt(story.entry, story.yaw);
+                Follow.yaw = story.yaw;
+                Follow.pitch = story.pitch;
+            }
+            else if (room != null)
+            {
+                Player.PlaceAt(Floor(Vector3.zero), 0);
+                Follow.yaw = 180;
+                Follow.pitch = 10;
+            }
             else
             {
-                Player.PlaceAt(story?.entry ?? Floor(Vector3.zero), story?.yaw ?? 0);
-                Follow.yaw = story?.yaw ?? 180;
-                Follow.pitch = story?.pitch ?? 10;
+                Player.PlaceAt(spawnAt, currentPlaceDef.spawnYaw);
+                Follow.yaw = currentPlaceDef.spawnYaw;
+                Follow.pitch = 10;
             }
             FindWardrobe();
             Player.held = false;
             state = State.Ready;
             moving = false;
-            Debug.Log($"[campus] at {(room != null ? room.ja : "the campus")} after {Time.realtimeSinceStartup - t0:F1} s: " +
+            Debug.Log($"[campus] at {currentPlaceDef.ja} ({Place}) after {Time.realtimeSinceStartup - t0:F1} s: " +
                 $"{BundleStore.LoadedCount} bundles loaded{(WardrobeBounds is Bounds w ? $", wardrobe at {w.center:F2}" : "")}");
+        }
+
+        /// <summary>
+        /// Change the season / date (T, or the top of Places). Stage 38 stays December night (the user, 2026-12-25: option
+        /// A); in a place whose version changes she's taken to the new version. Not while she's moving.
+        /// </summary>
+        public void SetSeason(CampusSeason.Season season)
+        {
+            if (Busy || state != State.Ready) return;
+            Season = season;
+            string resolved = CampusSeason.Resolve(LogicalPlace, Season);
+            Debug.Log($"[campus] season set to {CampusSeason.Label(season)} ({LogicalPlace} → {resolved})");
+            if (resolved != Place && CampusPlaces.Of(resolved) != null) StartCoroutine(Go(LogicalPlace, false, true));
+            else if (Menu != null && Menu.Open) ShowSeasons();
+        }
+
+        /// <summary>The season / date picker (T, or the top entry in Places).</summary>
+        public void ShowSeasons()
+        {
+            var items = new List<CampusMenu.Item>();
+            foreach (var info in CampusSeason.All)
+            {
+                var s = info.season;
+                items.Add(new CampusMenu.Item { label = info.label, sub = $"{info.ja}  ·  {info.note}", on = s == Season, pick = () => SetSeason(s) });
+            }
+            Menu.Show("Season / Date", items);
         }
 
         /// <summary>What E, or the HUD's prompt button, does where she is.</summary>
@@ -442,12 +567,22 @@ namespace HasuCampus
                     case Act.Talk: return Near.TalkLabel;
                     case Act.Perform: return "Start performance";
                     case Act.Curtain: return Stage.Prompt;
-                    case Act.IntoRoom: return Destination.GoLabel;
+                    case Act.IntoRoom: return GoLabel(Destination);
                     case Act.Exit: return ExitTo?.back ?? "Back to the campus";
                     case Act.Wardrobe: return "Open the wardrobe";
                     default: return null;
                 }
             }
+        }
+
+        /// <summary>The prompt by a door: the way back ("Back to the school hall"), an M4 disc's words, a room's or hall's.</summary>
+        string GoLabel(string destination)
+        {
+            if (destination == currentPlaceDef?.parent)
+                return CampusRooms.Of(destination) is CampusRooms.StoryRoom hallway && hallway.back != null ? hallway.back
+                    : $"Back to {CampusPlaces.DisplayName(destination)}";
+            return activeDoors.FirstOrDefault(d => d.door.destination == destination)?.prompt
+                ?? CampusRooms.Of(destination)?.GoLabel ?? $"To {CampusPlaces.DisplayName(destination)}";
         }
 
         /// <summary>Do what E does here (the key and the HUD's button). True if it did something.</summary>
@@ -459,7 +594,7 @@ namespace HasuCampus
                 case Act.Talk: StartTalk(); return true;
                 case Act.Perform: return Performance.Begin(this);
                 case Act.Curtain: Stage.Cycle(); return true;
-                case Act.IntoRoom: StartCoroutine(GoTo(Destination.id, throughDoor: true)); return true;
+                case Act.IntoRoom: StartCoroutine(GoTo(Destination, throughDoor: true)); return true;
                 case Act.Exit: StartCoroutine(GoTo(ExitTo?.id ?? Campus, throughDoor: true)); return true;
                 case Act.Wardrobe: ShowWardrobe(); return true;
                 default: return false;
@@ -473,15 +608,30 @@ namespace HasuCampus
             WardrobeBounds = room != null && room.OwnedBy(PlayerCid) ? CampusRooms.Wardrobe(room, PlaceScene) : null;
         }
 
-        /// <summary>The places: the campus and every room.</summary>
+        /// <summary>The places: the season / date, the campus, the M4 places (in the season's version), every room and hall.</summary>
         public void ShowPlaces()
         {
             if (Performing) return;
             var items = new List<CampusMenu.Item>
             {
+                new CampusMenu.Item { label = $"Season / Date: {CampusSeason.ShortLabel(Season)}", sub = $"{CampusSeason.JaLabel(Season)}  ·  T", pick = ShowSeasons },
                 new CampusMenu.Item { label = "Campus", sub = "学校前2512", on = Place == Campus, pick = () => StartCoroutine(GoTo(Campus)),
                     picture = CampusMenu.Pictures.Place(Campus) },
             };
+            foreach (var entry in CampusPlaces.Menu)
+            {
+                var logical = entry.logicalId;
+                var resolved = CampusSeason.Resolve(logical, Season);
+                var def = CampusPlaces.Of(resolved);
+                items.Add(new CampusMenu.Item
+                {
+                    label = entry.en,
+                    sub = entry.isSeasonal && def != null ? def.ja : entry.ja,
+                    on = LogicalPlace == logical,
+                    pick = () => StartCoroutine(GoTo(logical)),
+                    picture = CampusMenu.Pictures.Place(resolved),
+                });
+            }
             void AddRoom(CampusRooms.Room r, string label) =>
                 items.Add(new CampusMenu.Item { label = label, sub = r.ja, on = Place == r.id, pick = () => StartCoroutine(GoTo(r.id)),
                     picture = CampusMenu.Pictures.Place(r.id) });
@@ -1035,7 +1185,8 @@ namespace HasuCampus
                 foreach (var s in Slots) if (s.member != null) s.member.wantSpeed = 0;
                 return;
             }
-            if (free && Input.GetKeyDown(KeyCode.P)) { ShowPlaces(); return; }
+            if (free && KeyDown(KeyCode.P)) { ShowPlaces(); return; }
+            if (free && KeyDown(KeyCode.T)) { ShowSeasons(); return; }
             if (free && Place == Campus && enableLivingCampus && KeyDown(KeyCode.K)) { ShowClock(); return; }
             if (free && KeyDown(KeyCode.E) && Interact()) return;
             if (free && mine && Input.GetKeyDown(KeyCode.F)) { ShowWardrobe(); return; }
@@ -1099,6 +1250,7 @@ namespace HasuCampus
             if (Performing) Performance.Leave();
             Application.logMessageReceived -= SkyVariantFellBack;
             FreeStandIns();
+            ClearDoors();
             if (Crowd != null)
             {
                 Destroy(Crowd.gameObject);

@@ -110,7 +110,7 @@ public class CampusCouncilTest : CampusPlayModeTest
         Assert.IsTrue(CouncilRoom.Available, "Rebuild campus_manifest.json and check 103-ep12-part7");
         Assert.IsTrue(boot.HasSky);
         Assert.IsNull(boot.SkyStandIn);
-        Assert.AreEqual(2, boot.Doors.Count, "rebuild the hallway collisions and manifest");
+        Assert.AreEqual(2, boot.Entrances.Count, "rebuild the hallway collisions and manifest");
         Assert.IsNull(boot.Prompt, "there should be no room shortcut at spawn");
         if (CampusPictures.HudShots) boot.Hud.Panel.targetTexture = ui = new RenderTexture(1280, 720, 24);
 
@@ -182,7 +182,7 @@ public class CampusCouncilTest : CampusPlayModeTest
         Assert.AreEqual("Enter the school", boot.Prompt);
         Shot(cam, "unity_council_return", 1280, 720);
         boot.ShowPlaces();
-        Assert.AreEqual(CampusRooms.All.Length + 4, boot.Menu.Count);
+        Assert.AreEqual(2 + CampusPlaces.Menu.Count + CampusRooms.All.Length + 3, boot.Menu.Count); // the season, the campus, the M4 places, the rooms, the two halls and the council room
         boot.Menu.Select(boot.Menu.Count - 1);
         if (CampusPictures.HudShots)
             for (int i = 0; i < 48; i++) yield return null;
@@ -222,7 +222,7 @@ public class CampusCouncilTest : CampusPlayModeTest
         yield return Enter(boot, "Enter the dorm", CampusHallway.Dorm);
         Shot(cam, "unity_dorm_hall", 1280, 720);
         Assert.IsFalse(boot.AtDoor);
-        var doors = boot.Doors.ToArray();
+        var doors = boot.Doors.Where(d => CampusRooms.Of(d.destination) != null).ToArray(); // (the members' doors: the lounge's and bath's are M4's)
         CollectionAssert.AreEquivalent(CampusRooms.All.Select(r => r.id), doors.Select(d => d.destination));
         foreach (var door in doors)
         {
