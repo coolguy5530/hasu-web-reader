@@ -44,6 +44,8 @@ namespace HasuCampus
         public CampusHud Hud { get; private set; }
         public FieldStage Stage { get; private set; }
         public HikariStage Hikari { get; private set; }
+        public HikariPerformance Performance => Hikari != null ? Hikari.Performance : null;
+        public bool Performing => Performance != null && Performance.Active;
         FieldStage.Set savedSet;
         public System.Func<KeyCode, bool> KeyDown = Input.GetKeyDown;
         bool AtStage => Stage != null && !Stage.Moving && Near == null && Stage.InReach(Player.transform.position);
@@ -69,7 +71,7 @@ namespace HasuCampus
         public Slot Near { get; private set; }
         public Slot Talking { get; private set; }
         /// <summary>Loading, changing who you walk as, going to another place or changing clothes.</summary>
-        public bool Busy => state == State.Loading || switching || moving;
+        public bool Busy => state == State.Loading || switching || moving || Performing;
         public int PlayerCid => CharacterOf(playerCostume);
         public CampusMenu Menu { get; private set; }
         /// <summary>Where she is: "38" (the campus) or a room's id.</summary>
@@ -372,7 +374,7 @@ namespace HasuCampus
         }
 
         /// <summary>What E, or the HUD's prompt button, does where she is.</summary>
-        public enum Act { None, Talk, Curtain, IntoRoom, OutToCampus, Wardrobe }
+        public enum Act { None, Talk, Curtain, IntoRoom, OutToCampus, Wardrobe, Perform }
 
         /// <summary>
         /// What E does here, the one place that decides it for the key, the button's words (Prompt) and its click
@@ -382,6 +384,7 @@ namespace HasuCampus
         public Act Here =>
             Busy || state != State.Ready || Player == null || Talking != null || (Menu != null && Menu.Open) ? Act.None :
             Near != null && Near.member != null ? Act.Talk :
+            Performance != null && Hikari.InReach(Player.transform.position) ? Act.Perform :
             AtStage ? Act.Curtain :
             Destination != null ? Act.IntoRoom :
             AtDoor ? Act.OutToCampus :
@@ -395,6 +398,7 @@ namespace HasuCampus
                 switch (Here)
                 {
                     case Act.Talk: return Near.TalkLabel;
+                    case Act.Perform: return "Start performance";
                     case Act.Curtain: return Stage.Prompt;
                     case Act.IntoRoom: return Destination.GoLabel;
                     case Act.OutToCampus: return "Back to the campus";
@@ -407,9 +411,11 @@ namespace HasuCampus
         /// <summary>Do what E does here (the key and the HUD's button). True if it did something.</summary>
         public bool Interact()
         {
+            if (Hud != null && (Hud.MenuOpen || Hud.MapOpen)) return false;
             switch (Here)
             {
                 case Act.Talk: StartTalk(); return true;
+                case Act.Perform: return Performance.Begin(this);
                 case Act.Curtain: Stage.Cycle(); return true;
                 case Act.IntoRoom: StartCoroutine(GoTo(Destination.id)); return true;
                 case Act.OutToCampus:
@@ -432,6 +438,7 @@ namespace HasuCampus
         /// <summary>The places: the campus and every room.</summary>
         public void ShowPlaces()
         {
+            if (Performing) return;
             var items = new List<CampusMenu.Item>
             {
                 new CampusMenu.Item { label = "Campus", sub = "学校前2512", on = Place == Campus, pick = () => StartCoroutine(GoTo(Campus)),
@@ -859,6 +866,11 @@ namespace HasuCampus
         void Update()
         {
             if (state != State.Ready || Player == null) return;
+            if (Performing)
+            {
+                if (KeyDown(KeyCode.Escape)) Performance.Leave();
+                return;
+            }
             var room = CampusRooms.Of(Place);
             bool mine = room != null && room.OwnedBy(PlayerCid);
             bool free = Talking == null && !Hud.MenuOpen && !Hud.MapOpen;
@@ -916,6 +928,7 @@ namespace HasuCampus
         /// <summary>Everything it made goes with it: her, the members, the colliders, the menu, the place's scene.</summary>
         void OnDestroy()
         {
+            if (Performing) Performance.Leave();
             Application.logMessageReceived -= SkyVariantFellBack;
             FreeStandIns();
             if (Player != null) Destroy(Player.gameObject);

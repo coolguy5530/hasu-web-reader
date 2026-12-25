@@ -240,6 +240,16 @@ namespace HasuCampus
             if (breathP.IsValid()) layers.SetInputWeight(1, BreathingWeight * weights.x);
         }
 
+        // A performance can start in mid-stride. Clear the gait blend before holding
+        // the player so coming back to the walk doesn't finish that stride.
+        internal void StandStill()
+        {
+            wantSpeed = 0;
+            wantYaw = transform.eulerAngles.y;
+            weights = Vector3.right;
+            ApplyWeights();
+        }
+
         void Update()
         {
             if (!graph.IsValid() || held) return;

@@ -15,6 +15,9 @@
 # probe output
 /out/
 /Local/
+# Private source movies or recordings dropped beside the Unity project
+/*.mkv
+/*.ogg
 # Unity leftovers: Mono crash dumps (local paths) and the test runner's temporary scenes
 mono_crash*.json
 /Assets/InitTestScene*.unity

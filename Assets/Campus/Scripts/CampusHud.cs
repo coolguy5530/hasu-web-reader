@@ -40,6 +40,9 @@ namespace HasuCampus
         };
 
         VisualElement root, prompt, window, buttons, menu, menuGrid, mapLayer, mapBox, mapImage, arrow, loading;
+        VisualElement who, concert, progress;
+        Label elapsed;
+        int lastSecond = -1;
         Label promptLabel, nameLabel, jaLabel, enLabel, footLabel, loadingLabel;
         /// <summary>The prompt button's words now (CampusBootstrap.Prompt), or null while it's hidden.</summary>
         public string PromptText { get; private set; }
@@ -199,7 +202,7 @@ namespace HasuCampus
             root.Add(mapLayer);
 
             // who you walk as: the button top right (where the browser has Home) and the menu
-            var who = Pill(null, Ink);
+            who = Pill(null, Ink);
             who.style.backgroundColor = Color.white;
             who.style.position = Position.Absolute;
             who.style.right = 24;
@@ -225,6 +228,35 @@ namespace HasuCampus
             menu.style.display = DisplayStyle.None;
             root.Add(menu);
 
+            concert = new VisualElement { pickingMode = PickingMode.Ignore };
+            concert.style.position = Position.Absolute;
+            concert.style.left = concert.style.right = concert.style.top = 24;
+            concert.style.flexDirection = FlexDirection.Row;
+            concert.style.justifyContent = Justify.SpaceBetween;
+            concert.style.alignItems = Align.FlexStart;
+            var song = new VisualElement();
+            song.style.backgroundColor = new Color(0.025f, 0.035f, 0.09f, 0.74f);
+            song.style.paddingLeft = song.style.paddingRight = 24;
+            song.style.paddingTop = song.style.paddingBottom = 14;
+            song.style.alignItems = Align.FlexStart;
+            Radius(song, 22);
+            Text("Hikari no Naka de Hana Saite", 28, song);
+            elapsed = Text("", 22, song);
+            elapsed.style.color = new Color(0.85f, 0.9f, 1);
+            progress = new VisualElement();
+            progress.style.backgroundImage = new StyleBackground(gradient);
+            progress.style.height = 4;
+            progress.style.marginTop = 8;
+            song.Add(progress);
+            concert.Add(song);
+            var leave = Pill(null, Color.white);
+            leave.style.backgroundColor = song.style.backgroundColor;
+            Text("Leave  (Esc)", 26, leave);
+            leave.RegisterCallback<ClickEvent>(e => { e.StopPropagation(); boot.Performance?.Leave(); });
+            concert.Add(leave);
+            concert.style.display = DisplayStyle.None;
+            root.Add(concert);
+
             loading = new VisualElement { pickingMode = PickingMode.Ignore };
             loading.style.position = Position.Absolute;
             loading.style.left = loading.style.right = loading.style.top = loading.style.bottom = 0;
@@ -243,9 +275,28 @@ namespace HasuCampus
         void Update()
         {
             if (boot == null) return;
+            bool playing = boot.Performing;
+            concert.style.display = playing ? DisplayStyle.Flex : DisplayStyle.None;
+            who.style.display = playing ? DisplayStyle.None : DisplayStyle.Flex;
+            if (playing)
+            {
+                loading.style.display = mapLayer.style.display = DisplayStyle.None;
+                ShowPrompt(null);
+                var show = boot.Performance;
+                int second = show.Duration > 0 ? (int)show.Seconds : -1;
+                if (second != lastSecond || second < 0)
+                {
+                    lastSecond = second;
+                    elapsed.text = second < 0 ? "Getting ready…" :
+                        $"{second / 60}:{second % 60:00}  /  {(int)show.Duration / 60}:{(int)show.Duration % 60:00}";
+                    progress.style.width = Length.Percent(second < 0 ? 0 : 100f * second / show.Duration);
+                }
+                return;
+            }
             bool failed = boot.state == CampusBootstrap.State.Failed;
-            loading.style.display = boot.Busy || failed ? DisplayStyle.Flex : DisplayStyle.None;
-            if (failed) loadingLabel.text = "Couldn't load the campus.";
+            var error = boot.Performance != null ? boot.Performance.Error : null;
+            loading.style.display = boot.Busy || failed || error != null ? DisplayStyle.Flex : DisplayStyle.None;
+            loadingLabel.text = failed ? "Couldn't load the campus." : error ?? "Loading…";
             if (boot.state != CampusBootstrap.State.Ready) { ShowPrompt(null); return; }
             if (map == null && boot.Map != null) SetMap(boot.Map);
             // (the places and the wardrobe, CampusMenu, take the keys while open)
@@ -332,6 +383,7 @@ namespace HasuCampus
 
         public void ToggleMap()
         {
+            if (boot.Performing) return;
             fullMap = !fullMap;
             // the whole map: over a dark screen, 86% of its shorter side (Minimap.tsx); a click anywhere closes it
             var s = mapLayer.style;

@@ -26,6 +26,63 @@ hasu-web-reader's `docs/data-not-from-the-dump.md`, or a bucket write).
 | M12 | A Unity version, after browser v1 (the browser stays the shared-link version) | in progress (this repo): faces (#1), talking, minimap, members near you, character menu (2026-12-23); walk and run on the story's own loops (no seam, run 2.87 m/s; 2026-12-23) | #14 |
 | M14 | Bloom Garden Party on the sports field, with three sets to cycle through | Unity walk (2026-12-23) | #19 |
 | M15 | Hikari no Naka de Hana Saite at the outdoor amphitheater | Unity walk (2026-12-24) | #28 |
+| M16 | Start Hikari at the amphitheater and watch the stage change with the song | Unity music, lights and optional local screens (2026-12-24), dance data unavailable | #35 |
+| M17 | Start recorded Fes×LIVE performances at their own walkable stages | scoped (2026-12-24), The Buds first | #34 |
+
+## M17 — Walk to a Fes×LIVE and start it there (#34)
+
+Follow-up to M7 (#6) and M16. Walk to the stage, press **Start performance** with E or the HUD and pick the show
+and song where a venue has several. Leave or finish to return to the same spot in the same clothes. Keep With×MEETS,
+the roadside crowd (#7) and rhythm scoring (#13) separate.
+
+Checked against hasu-web-reader on 2026-12-24. Its `public/data/live_index.json` lists 26 concerts and three
+Fes×ReC screenings. Twenty concerts have recorded movement (15 MRS, five ALST), spanning 16 stage IDs.
+All 1,272 chunks listed in `public/assets/live/fes-*/index.json` and all 20 `audio.m4a` files were present
+locally. The two 2023-10-30 recordings themselves have gaps. The six earlier concerts lack motion recordings.
+
+| Venue in the viewer | Stage IDs and concert dates (YYYYMMDD, -2 for part two) |
+| --- | --- |
+| School steps | 38 → 20251228 |
+| 八重咲ステージ | 26 → 20240328, 20241028, 20241028-2, 20250330 · 33 → 20250430 · 35 → 20250629 · 37 → 20251031 · 39 → 20260330 |
+| 音楽堂 | 19 → 20231030 · 18 → 20231030-2 · 22 → 20231228 · 25 → 20240229 |
+| Dome | 30 → 20250126, 20250126-2 |
+| Kanazawa Castle Park, library, Mt. Utatsu, station, beach | 21 → 20231129 · 23 → 20240131 · 04 → 20240429 · 02 → 20240731 · 36 → 20250829 |
+
+The earlier archive entries have location ID 0. Carry over the viewer's provenance, especially the second
+October 2023 recording, whose timeline names missing Stage 20 and whose viewer uses 18.
+
+| Lighting available | Concerts | Unity plan |
+| --- | --- | --- |
+| Original show timelines | 竜胆祭 (37, 14), The Buds after Snowmelt (38, 13), Bloom Garden Party (39, 21) | Prove one song at the stage by the school steps first. Add the two dated hall sets with M4 (#4). Stage 39 is distinct from the field stage in M14. |
+| Partial stand-ins in the browser | 103期3月度, AUTUMN LINKED CARNIVAL part 2, 撫子祭 | Check each borrowed cue and ask before adopting it in Unity. Label missing lighting. |
+| Venue materials only | 14 concerts | Use the venue's own materials, tell the player where song lighting is missing and preserve known motion gaps. |
+
+Use the recordings' venue and time offsets. The character motion comes from the streams, while the surviving
+timelines drive cameras and scenery. See the site's `docs/live-viewer.md`, `src/live/motion.ts`, `LiveStage.ts`,
+`liveVenue.ts`, `stageLighting.ts`, `dmx.ts` and the per-concert renderer and DMX exports. Unity needs playback
+of the recorded poses, faces, props, camera and lighting cues, including the game tracks missing their scripts
+(M12 below). Check a song against its recording at fixed times, including audio sync and the return to walking.
+Add walkable access for the other venues in stages. Any invented entrance or relocation needs approval.
+
+## M16 — Hikari no Naka de Hana Saite, music and lights (#35)
+
+At M15, start from the deck, steps or first audience terrace. Keep the campus loaded and frame the same 9 m
+circle in both views. A blossom from Stage 39's `Sc_bg039_Props_Flower` material lights the field. The
+[reference](https://www.youtube.com/watch?v=U9hVPtge3_A) shows a floral pattern on the floor. We added
+the revolving flower above it. The walk keeps the field interactive through the credits.
+
+- The local 4:48 track reaches the same phrases about 1.10 s ahead of the linked clip. Comparing the stereo
+  movie audio to that track gave the same start (1:10:06.241) in 23 windows across the song. At local
+  0:25.4–0:27.9 the campus fades to blue. Gold spreads out from the deck at 1:07.9–1:16.9.
+- `HikariScreens` samples private JPEG sequences against that same audio cursor. From 1:10 to 1:55, animated
+  shots from the start of the song float between credit pictures. From 2:07.5 the pictures appear singly
+  for about 5.25 s each. The credit images themselves are mostly held illustrations with glints and fades.
+  The display timing and tilt are composed. The film and all extracted material stay local.
+
+The three cards titled 光の中で花咲いて have the usual acquisition music. No matching song turned up in the
+236 song entries and banks, 114 live music rows, 48 surviving timelines or the available live recordings.
+The [approved arrangement](data-not-from-the-dump.md) covers a spectator view. There is no recorded Hikari
+dance to play. Adding performers would need a motion source and a separate decision.
 
 ## M15 — Hikari no Naka de Hana Saite at the amphitheater (#28)
 

@@ -24,5 +24,15 @@ namespace HasuCampus
         /// <summary>HASU_CAMPUS_DATA, else this repo's data/campus (editor runs: a player build has no project folder).</summary>
         public static string CampusData =>
             Environment.GetEnvironmentVariable("HASU_CAMPUS_DATA") ?? Path.Combine(project, "data", "campus");
+
+        /// <summary>A local recording or folder of shots takes precedence over the private
+        /// copy shared by the walk's worktrees on this machine.</summary>
+        internal static string PerformanceMedia(string name)
+        {
+            var local = Path.Combine(project, "Local", name);
+            if (File.Exists(local) || Directory.Exists(local)) return local;
+            return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
+                ".cache", "hasu-campus", name);
+        }
     }
 }

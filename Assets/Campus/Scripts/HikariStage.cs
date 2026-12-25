@@ -12,12 +12,24 @@ namespace HasuCampus
     {
         const string Branches = "__sc_bg033_sakura.fbx", Petals = "__sc_bg033_sakura.mat";
         const string Speakers = "__speaker_set.fbx", Spots = "__moivngspot2501_001.fbx";
+        const string Flower = "__sc_bg039_props_flower.mat";
         static readonly string[] Groups = { Branches, Petals, Speakers, Spots };
+        public HikariPerformance Performance { get; private set; }
         Texture2D lighting;
         Material lens, cabinet, housing;
 
+        public bool InReach(Vector3 at)
+        {
+            // 02_yagaistage's lower step, then the audience side out to the first
+            // terrace's outer edge. Exclude the bank and both sides behind the wall.
+            var p = transform.InverseTransformPoint(at);
+            float radius = p.z <= 0 ? 8.72f : 4.73f;
+            return p.y >= -0.5f && p.y <= 0.12f && p.x * p.x + p.z * p.z <= radius * radius;
+        }
+
         public static void Release()
         {
+            BundleStore.Release(Flower);
             foreach (var name in Groups) BundleStore.Release(name);
         }
 
@@ -54,6 +66,20 @@ namespace HasuCampus
                 Quaternion.Euler(0, 64, 0));
             set.Light(venue, lightmap);
             set.Dress(tree, flowers, pair, fixture, shader);
+            // A pre-performance manifest still gives the player the walkable M15 set.
+            if (BundleStore.Has(Flower))
+            {
+                AssetBundle bundle = null;
+                yield return BundleStore.LoadGroup(Flower, b => bundle = b);
+                var material = bundle ? bundle.LoadAsset<Material>(Flower) : null;
+                var texture = material ? material.GetTexture("_Base_color") : null;
+                if (texture)
+                {
+                    set.Performance = set.gameObject.AddComponent<HikariPerformance>();
+                    set.Performance.Flowers = texture;
+                }
+            }
+            if (!set.Performance) Debug.LogWarning("[campus] No Hikari flowers. Run uv run tools/make_manifest.py.");
             ready(set);
         }
 
