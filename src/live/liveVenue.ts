@@ -25,6 +25,7 @@ import { DmxEngine, type DmxJson, type DmxTimelineJson } from "./dmx";
 import { createMirrorBallDecalMaterial, DMX_LAYER, DmxRenderer } from "./dmxRender";
 import type { LookAtEnv } from "./lightLookAt";
 import { batchVenue } from "./venueBatch";
+import { propsByArchive, reconByArchive, showsInactive } from "./venueDressing";
 import { VenueSetSwitch } from "./venueSets";
 import { VenueScreens, type ScreensJson } from "./venueScreens";
 import { VenueActivations } from "./venueActivations";
@@ -255,6 +256,11 @@ export class LiveVenue {
     return this.host.renderer;
   }
 
+  /** The live's folder name (wm-20241114), from liveBase; null for a venue without a live. */
+  private get liveId(): string | null {
+    return this.liveBase?.split("/").filter(Boolean).pop() ?? null;
+  }
+
   private invalidate() {
     this.host.invalidate();
   }
@@ -360,6 +366,7 @@ export class LiveVenue {
             this.invalidate();
           });
           void this.loadProps(gltf.scene);
+          void this.loadRecon(gltf.scene);
           void this.loadTimed(id);
           void this.loadEffects();
           void this.loadScreens();
@@ -786,9 +793,11 @@ export class LiveVenue {
         }
       }
     }
-    // Renderers the game starts disabled (DMX beams, effects) stay hidden.
+    // Renderers the game starts disabled (DMX beams, effects) stay hidden, and so do objects it has inactive, unless the
+    // stream's broadcast shows them (venueDressing.ts)
     gltf.scene.traverse((o) => {
       if (o.userData.rendererEnabled === false) o.visible = false;
+      if (o.userData.active === false && !showsInactive(this.liveId, (o.userData.name as string | undefined) ?? o.name)) o.visible = false;
     });
     if (!timed) this.venuePaths = venuePaths(gltf); // the timed objects' GLB (loadTimed) borrows only the materials
     // every texture its GLB made (release frees them: some end up only on the batches' or the shared source materials)
@@ -825,11 +834,26 @@ export class LiveVenue {
    * live/prop/<3d_prop_NNN>/ (export_costume.py), only those the venue lists, as in the game. They go under
    * the venue, so they show with it.
    */
+  /** Dressing rebuilt from the archive video (venueDressing.ts RECON_BY_ARCHIVE): part of the venue, shown with it. */
+  private async loadRecon(venue: THREE.Object3D) {
+    for (const name of reconByArchive(this.liveId)) {
+      const gltf = await this.host.loader.loadAsync(`${this.assetBase}/recon/${name}.glb`).catch((e) => (console.warn(`[live] recon ${name}:`, e), null));
+      if (this.disposed) return gltf && freeTree(gltf.scene);
+      if (!gltf) continue;
+      await this.warm(gltf.scene);
+      venue.add(gltf.scene);
+      this.invalidate();
+    }
+  }
+
   private async loadProps(venue: THREE.Object3D) {
     if (!this.parts.props || !this.index.props) return;
     const { json: data } = await this.liveFile<PropsJson>("props.json");
     if (!data || this.disposed) return;
-    const entries = data.props.filter((e) => venueHasProp(this.index.stage, e.prop));
+    const archive = new Map(propsByArchive(this.liveId).filter((a) => !data.props.some((e) => e.prop === a.prop)).map((a) => [a.prop, a]));
+    const extra = [...archive.keys()]
+      .map((prop): PropEntry => ({ prop, from: 0, until: null, visible: [[0, 1]], position: [], rotation: [], trigger: [], images: [] }));
+    const entries = [...data.props, ...extra].filter((e) => venueHasProp(this.index.stage, e.prop));
     const models = new Map<number, Promise<THREE.Object3D | null>>();
     for (const entry of entries) {
       if (!models.has(entry.prop)) {
@@ -849,6 +873,13 @@ export class LiveVenue {
       if (!model) continue;
       // every spawn is a copy of the untouched model (one shown already may have a picture on its screen)
       const scene = model.clone();
+      const hide = archive.get(entry.prop)?.hideMaterials;
+      if (hide) {
+        scene.traverse((o) => {
+          const m = (o as THREE.Mesh).material as THREE.Material | undefined;
+          if ((o as THREE.Mesh).isMesh && m && !Array.isArray(m) && hide.includes(m.name)) o.visible = false;
+        });
+      }
       const root = scene.children[0] ?? scene; // the prefab root: what WorldPosition/WorldRotation move
       venue.add(scene);
       const screens = entry.images?.length ? new TvScreens(scene, this.assetBase, () => this.invalidate()) : null;
