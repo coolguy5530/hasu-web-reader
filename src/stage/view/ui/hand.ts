@@ -11,6 +11,7 @@ import type { CardPictures } from "./cards";
 import { number } from "./digits";
 import { gaugeNodes, showGauge, type GaugeNodes } from "./gauge";
 import type { Screen, Script, UiNode } from "./screen";
+import { en } from "../../english";
 
 /** ViewPositionRadius, ViewStepAngle, twice ViewMaxAngle, ViewSelectY, ViewDrawY, MoveDuration */
 const RADIUS = 1492.8203125;
@@ -303,7 +304,7 @@ export class HandView {
   }
 
   private describe(b: Button): void {
-    this.words.txt!.text = (b.card!.skill?.data.text ?? "").replaceAll("$", "");
+    this.words.txt!.text = en(b.card!.skill?.data.text ?? "").replaceAll("$", "");
   }
   /** SelectHandCard */
   select(i: number): void {

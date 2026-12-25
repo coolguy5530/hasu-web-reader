@@ -16,6 +16,7 @@ import { gaugeNodes } from "./ui/gauge";
 import { showCard, type Face } from "./ui/hand";
 import { simple } from "./ui/pictures";
 import type { Screen, UiNode, World } from "./ui/screen";
+import { en } from "../english";
 
 const pad = (n: number) => String(n).padStart(4, "0");
 /** seconds each mode's icon stays, when there's more than one */
@@ -221,7 +222,7 @@ export class Panels {
           s.to("_imageFrameNormal").active = !r.rare;
           s.to("_imageFrameRare").active = r.rare;
           s.to("_imageButtonSkip").img!.sprite = s.pictures("_skipButtonSprites")[r.rare ? 1 : 0];
-          s.to("_textMissionText").txt!.text = r.text.replace("$TargetValue$", String(m.target));
+          s.to("_textMissionText").txt!.text = en(r.text).replace("$TargetValue$", String(m.target));
           s.to("_textClearCount").txt!.text = String(m.cleared);
           s.to("_goMissionClear").active = false;
         } else if (what === "clear") {

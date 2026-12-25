@@ -531,8 +531,9 @@ def main() -> None:
         else:
             out["names"][ja] = r.en
     print(f"names: {len(out['names'])}/{len(names)}")
-    out["songs"] = {ja: song_title(ja) for ja in sorted(songs)}
-    print(f"songs: {sum(1 for ja, en in out['songs'].items() if en != ja.replace(chr(0xa0), ' '))}/{len(songs)} have an English title")
+    # a song with no English title stays out, so the page keeps the Japanese font for it
+    out["songs"] = {ja: en for ja in sorted(songs) if not re.search(r"[぀-ヿ一-鿿]", en := song_title(ja))}
+    print(f"songs: {len(out['songs'])}/{len(songs)} have an English title")
     out["places"] = {k: v for k, v in NAMES["places"].items()}
     ui = load("ui.json")
     out["ui"] = ui["words"]

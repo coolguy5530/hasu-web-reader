@@ -6,7 +6,8 @@ import type { StageCast } from "../view/stage";
 import type { CardModel } from "../engine/cards";
 import type { Library } from "../library";
 import { CardDetail } from "./CardPicker";
-import { SectionList, Sheet, artUrl, plain } from "./parts";
+import { SectionList, Sheet, Words, artUrl } from "./parts";
+import { en } from "../english";
 
 const big = `h-12 min-w-48 rounded-md px-5 text-sm font-medium ${FOCUS}`;
 
@@ -66,7 +67,7 @@ export function LiveView({ lib, set, cast, onLeave }: { lib: Library; set: Stage
         <canvas key={tries} ref={canvas} className="absolute inset-0 h-full w-full touch-none select-none" />
         {over && !new URLSearchParams(location.search).has("t") && (
           <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-black/55 px-6 text-center text-white">
-            <p className="font-jp text-lg font-medium">{set.music.title}</p>
+            <p className="text-lg font-medium"><Words ja={set.music.title} /></p>
             {phase === "loading" && <p role="status" className="text-sm text-white/80">{error ?? "Loading…"}</p>}
             {phase === "loading" && error && <button type="button" onClick={() => setTries(tries + 1)} className={`${big} bg-action-gradient`}>Try again</button>}
             {phase === "ready" && <button type="button" autoFocus onClick={() => void play.current?.start()} className={`${big} bg-action-gradient`}>Start</button>}
@@ -106,13 +107,13 @@ export function LiveView({ lib, set, cast, onLeave }: { lib: Library; set: Stage
 function LiveCard({ lib, card, onClose }: { lib: Library; card: CardModel; onClose: () => void }) {
   const own = lib.cards.cards.find((c) => c.id === card.def.id);
   return (
-    <Sheet title={own?.name || card.skill?.data.name || "Card"} onClose={onClose}>
+    <Sheet title={own?.name || (card.skill ? en(card.skill.data.name) : "Card")} onClose={onClose}>
       <div className="p-4">
         <p className="mb-3 text-sm">Costs <span className="font-medium tabular-nums">{card.cost} AP</span> now</p>
         {own ? <CardDetail lib={lib} card={own} cost={card.cost} /> : (
           <div className="flex gap-4">
             <img src={artUrl(card.def.id)} alt="" className="h-[136px] w-24 shrink-0 rounded-md object-cover" />
-            <p className="min-w-0 flex-1 font-jp text-sm" lang="ja">{plain(card.skill?.data.text ?? "")}</p>
+            <p className="min-w-0 flex-1 text-sm"><Words ja={card.skill?.data.text ?? ""} /></p>
           </div>
         )}
       </div>

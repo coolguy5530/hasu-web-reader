@@ -5,6 +5,7 @@
 import { outQuad } from "../tween";
 import { Clip, type ClipDef } from "./clip";
 import type { Screen, UiNode } from "./screen";
+import { en } from "../../english";
 
 export interface Outcome { stage: string; love: bigint; best: bigint; isBest: boolean; scores: number[]; cleared: boolean }
 
@@ -52,7 +53,7 @@ export class ResultScreen {
     const top = o.scores[o.scores.length - 1];
     stars[one ? 1 : 0].active = true;
     this.stars = o.scores.map((score, i) => ({ node: stars[one ? 5 : 2 + i], at: Math.min(1, score / top) }));
-    v.to("stageNameLabel").txt!.text = o.stage;
+    v.to("stageNameLabel").txt!.text = en(o.stage);
     v.to("newRecordObj").active = o.isBest;
     v.to("bestScoreLabel").txt!.text = o.best.toLocaleString("en-US");
     const g = screen.script("ScoreGauge");

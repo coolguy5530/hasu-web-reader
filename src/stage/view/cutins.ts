@@ -15,6 +15,7 @@ import { cardGauge, type CardGauge } from "../engine/cardGauge";
 import { gaugeNodes } from "./ui/gauge";
 import { showCard, type Face } from "./ui/hand";
 import type { Screen, UiNode } from "./ui/screen";
+import { en } from "../english";
 
 type V3 = [number, number, number];
 /** MoveDuration of both, LayerChangeDelay, WindowMoveDuration, FadeDuration */
@@ -165,7 +166,7 @@ class SkillAction {
       n.active = i === mood - 1;
       n.spr!.color = [1, 1, 1, 1];
     });
-    this.name.txt!.text = name;
+    this.name.txt!.text = en(name);
     this.name.txt!.outline = OUTLINE[mood - 1];
     this.name.txt!.color = [1, 1, 1, 1];
     this.playing = dancer;
