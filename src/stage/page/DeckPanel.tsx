@@ -6,7 +6,7 @@ import { CAST_NAMES_EN } from "../../live/memberColors";
 import { type DeckSlot, type Library, CLOSED, isFree, sideSlots } from "../library";
 import { CardPicker } from "./CardPicker";
 import { type NamedDeck, fill } from "./decks";
-import { CardFace } from "./parts";
+import { CAPTION, CardFace } from "./parts";
 
 const button = `flex h-10 items-center gap-1.5 rounded-md bg-surface px-3 text-xs text-muted hover:text-fg ${FOCUS}`;
 
@@ -80,8 +80,8 @@ export function DeckPanel({ lib, term, decks, deck, onChoose, onSave, onDelete }
             return (
               <button key={place} type="button" onClick={() => setOpen({ chara, place })} className={`block ${className} rounded-md ${FOCUS}`}
                 aria-label={`${name}, ${place === 1 ? "main card" : "side card"}: ${c?.name ?? "empty"}`}>
-                {c ? <CardFace card={c} cost={cost(id)} />
-                  : <span className="flex aspect-[17/24] items-center justify-center rounded-md border border-dashed border-line text-muted"><Plus size={16} aria-hidden /></span>}
+                {c ? <CardFace card={c} cost={cost(id)} caption />
+                  : <><span className="flex aspect-[17/24] items-center justify-center rounded-md border border-dashed border-line text-muted"><Plus size={16} aria-hidden /></span><span className={CAPTION} /></>}
               </button>
             );
           };

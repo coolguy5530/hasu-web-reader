@@ -38,8 +38,21 @@ export function Sheet({ title, onClose, children, foot }: { title: ReactNode; on
   );
 }
 
-/** a card as the game's hand shows it: its art, its AP and its rarity */
-export function CardFace({ card, cost, label, dim = false, className = "" }: { card: LibraryCard; cost?: number; label?: string; dim?: boolean; className?: string }) {
+/** a card's AP and rarity under its art, for faces too small to carry them */
+export const CAPTION = "mt-0.5 block h-4 truncate text-[10px] leading-4 tabular-nums text-muted";
+
+/** a card as the game's hand shows it: its art, its AP and its rarity (under the art with `caption`) */
+export function CardFace({ card, cost, label, dim = false, caption = false, className = "" }: { card: LibraryCard; cost?: number; label?: string; dim?: boolean; caption?: boolean; className?: string }) {
+  if (caption) {
+    return (
+      <span className={`block ${dim ? "opacity-40" : ""} ${className}`}>
+        <span className="block aspect-[17/24] overflow-hidden rounded-md bg-surface">
+          <img src={artUrl(card.id)} alt="" loading="lazy" decoding="async" className="h-full w-full object-cover" />
+        </span>
+        <span className={CAPTION}>{rarityName(card)}{cost !== undefined && ` · ${cost} AP`}</span>
+      </span>
+    );
+  }
   return (
     <span className={`relative block aspect-[17/24] overflow-hidden rounded-md bg-surface ${dim ? "opacity-40" : ""} ${className}`}>
       <img src={artUrl(card.id)} alt="" loading="lazy" decoding="async" className="h-full w-full object-cover" />
