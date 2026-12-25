@@ -122,10 +122,11 @@ files: 538 generated card JSONs (one line each, regenerated on both sides) and a
 reached `main` as squashes or ports while `beta` kept their original commits, so git saw no shared history and every
 later edit on either side conflicted again.
 
-- **The slices**: `shared`, `character-viewer` (the viewer's newer code and seated drapes), `gacha` (the card pages' held
+- **The slices**: `shared`, `gacha` (the card pages' held
   work, #432, #451, #459, waiting on LLLLVoices' permission; the collection; This day's badge), `calendar`, `read-on` (Read
   on and the live viewer's way back to the story), `calls-mix`, `my-camera`, and the side quests `otaku-mode`,
   `sifas-motion`, `pjsk-mv` (the MV player and the SEKAI tab) and `campus-walk`; `idol-stage` (School Idol Stage, #490).
+  (`character-viewer` went to `main` on 2026-12-25, #464.)
 - **Each file that differs from `main` belongs to one slice** (`services/beta/owners.py`): a feature's own files to its
   slice, a file several beta features change (the live viewer, the exports and screenshots, the build config, a few
   scripts) to `shared`. Slices never share a file, so merging them all into `main` can't conflict. Docs and `CLAUDE.md`
@@ -159,13 +160,13 @@ owns go through `land.sh` instead (a PR with base `beta`), which puts them in th
 A page in a feature that has its own entry (like `characters.html`) needs the beta lines its siblings have at the top
 of their entry module (`src/main.tsx`): `if (__BETA__) { betaEarly(); void import("./beta")… }`.
 
-**Asset versions on `beta`.** The lane's own bucket folders (#310, 2026-12-20): the MVs (`pjsk/mv/`, `pjsk/ui/`),
-SIFAS dances (`live/sifas-*`) and the character viewer's and front page's (`3d/room_thumbs/`, `assets/official/`):
+**Asset versions on `beta`.** The lane's own bucket folders (#310, 2026-12-20): the MVs (`pjsk/mv/`, `pjsk/ui/`) and
+SIFAS dances (`live/sifas-*`):
 `BETA_PREFIXES` / `BETA_FOLDERS` in `scripts/update_asset_versions.py`. They're versioned in `src/assetVersionsBeta.ts`, which
 only the beta build and dev servers read (`assetPaths.ts`; `main`'s production build leaves it out, checked: 0 of its entries
 in `main`'s bundle). A feature branch's own production build (CI, preview) without `VITE_BETA=1` loads them unversioned. Every branch's regeneration writes both files the same way, so nothing needs a flag. A new
 beta feature with its own bucket folders adds them to those lists; when a feature goes to everyone, take its folders off them
-so `main`'s file versions them. (The first merge of this into `beta` may conflict on the generator's `PREFIXES` line, where
+so `main`'s file versions them (`3d/room_thumbs/` and `assets/official/` came off with the character viewer's re-release on 2026-12-25). (The first merge of this into `beta` may conflict on the generator's `PREFIXES` line, where
 `beta` had added `gacha`, and in `src/assetVersions.ts`: keep `main`'s and regenerate.)
 The gacha's folders came off these lists with its release to the site (PR #265, 2026-12-21): they're versioned in
 `src/assetVersionsGacha.ts`, which only the gacha's pages load and register (`addAssetVersions`), so every other page's
@@ -190,8 +191,7 @@ versions on `beta`" above), and its slice taken out of `slices.txt` and `owners.
 
 **Nothing in beta** is fine: an empty `slices.txt` makes `beta` equal `main`, and testers see the current site.
 
-**What's in it** (2026-12-19): the character viewer (#161, `agents/p2-161`, PR #172; merged to `main` on 2026-12-21, then taken back off the site the same night for more fixes: only the beta
-build makes its page and shows its front-page row, `docs/live-viewer.md` "Character viewer"), My camera (#187, only in `beta`:
+**What's in it** (2026-12-19): the character viewer (#161, `agents/p2-161`, PR #172; merged to `main` on 2026-12-21, taken back off the site the same night for more fixes, and re-released to the main site on 2026-12-25, #464, `docs/live-viewer.md` "Character viewer"), My camera (#187, only in `beta`:
 its PR was closed), the gacha button on the front page (#156), and two side quests the user put in on 2026-12-19, which
 stay off `main` (CLAUDE.md, "Workflow"): **SIFAS dances** (`sifas-motion`, draft PR #4; `live.html?live=sifas-so1060`,
 in the bucket for the testers since that day: paste that page into the Testers tab's box for an invite link that opens
@@ -204,10 +204,11 @@ picker (no head tab) and `writePose`.
 **Front-page tabs** (beta 2026-12-20): their release to the site (2026-12-22, `agents/home-release`, after the gacha's
 PR #265) brings the Lives and Story tabs with the Gacha and Cards links (2026-12-22: Gacha opens the gacha page's This
 day section rather than a tab of its own), the phone's bar (Lives · Story · MENU · Gacha · Cards), the game's MENU
-window with its gacha button and icon grid (its コレクション opens `cards.html` outside the beta) and light mode
-(docs/ui.md, "Navigation" and "Light mode"). Still beta only, behind `__BETA__`: the 3D Viewer and SEKAI tabs, the
-Members row, the 3D Viewer demo, and This week's calendar link and mini calendar. The beta-only sections' modules aren't
-on `main`, so `src/Home.tsx` finds them with `import.meta.glob` (`BETA_PARTS`) and a `main` build has none.
+window with its gacha button and icon grid and light mode
+(docs/ui.md, "Navigation" and "Light mode"). The 3D Viewer tab (with the demo and Members row, and MENU's Collection tile)
+joined the site with the character viewer's re-release on 2026-12-25 (#464). Still beta only, behind `__BETA__`: the
+SEKAI tab and This week's calendar link and mini calendar. The beta-only sections' modules aren't on `main`, so
+`src/Home.tsx` finds them with `import.meta.glob` (`BETA_PARTS`) and a `main` build has none.
 **The front page's whole width and Story tab** (beta 2026-12-20 to 12-22) went to the site on 2026-12-22
 (`agents/front-page-release`, the user's go): the whole width with more columns, the launchers in MENU only, any concert
 on the stage with its venue and story line, the labelled sliding moments, the phone's setlist sheet with the song
