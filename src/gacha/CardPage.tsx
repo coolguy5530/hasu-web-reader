@@ -35,6 +35,7 @@ import {
 } from "./cardDetail";
 import type { GachaSave } from "./state";
 import { STRINGS, type Lang } from "./strings";
+import { PHONE_BAR_SPACE } from "../home/HomeNav";
 
 /**
  * A card's own page (cards.html?c=<series>, #156, docs/card-viewer.md): the art before / after training and its
@@ -113,7 +114,7 @@ type MediaKind = "art" | "home" | "get" | "training";
 
 const STAT_COLOR = ["#ff7eb3", "#6fdca0", "#73b9ff", "#c2a3ff"];
 
-export function CardPage({ series, cards, index, lang, save, list, onBack, onOpen, onMember, gachaHref, header }: {
+export function CardPage({ series, cards, index, lang, save, list, onBack, onOpen, onMember, gachaHref, header, topOffset, abovePhoneBar }: {
   series: number;
   cards: CardsFile;
   index: GachaIndex | null;
@@ -128,6 +129,10 @@ export function CardPage({ series, cards, index, lang, save, list, onBack, onOpe
   gachaHref: (g: number) => string;
   /** the language button and anything else for the header's right end */
   header?: ReactNode;
+  /** sticky top offset when the site-wide wide header sits above this page */
+  topOffset?: number;
+  /** room at the bottom for the site-wide phone tab bar */
+  abovePhoneBar?: boolean;
 }) {
   const p = PAGE_TEXT[lang];
   const card = cards.cards[series];
@@ -323,8 +328,12 @@ export function CardPage({ series, cards, index, lang, save, list, onBack, onOpe
   );
 
   return (
-    <div className="min-h-dvh bg-ink pb-[env(safe-area-inset-bottom)] text-fg" lang={lang}>
-      <header className="sticky top-0 z-20 border-b border-line bg-ink/95 backdrop-blur">
+    <div
+      className={`min-h-dvh bg-ink text-fg ${abovePhoneBar ? "" : "pb-[env(safe-area-inset-bottom)]"}`}
+      style={abovePhoneBar ? { paddingBottom: PHONE_BAR_SPACE } : undefined}
+      lang={lang}
+    >
+      <header className="sticky top-0 z-20 border-b border-line bg-ink/95 backdrop-blur" style={topOffset ? { top: topOffset } : undefined}>
         <div className="mx-auto flex h-12 max-w-6xl items-center gap-1 px-1">
           <button type="button" onClick={onBack} aria-label={p.back} title={p.back} className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-muted hover:bg-surface hover:text-fg ${FOCUS}`}>
             <ArrowLeft size={18} />
@@ -593,6 +602,7 @@ export function CardPage({ series, cards, index, lang, save, list, onBack, onOpe
             name={p.voiceName(pageVoice.cue, detail?.voices?.find((v) => v[0] === pageVoice.cue)?.[1] ?? null)}
             subtitle={dockSub.cueIdx >= 0 ? dockSub.cues[dockSub.cueIdx]?.ja ?? null : null}
             onBack={() => stageBox.current?.scrollIntoView({ behavior: "smooth", block: "center" })}
+            abovePhoneBar={abovePhoneBar}
           />
         </>
       )}

@@ -56,6 +56,7 @@ import { castParam, useCastState } from "./castSwapStore";
 import { setParam } from "./live/wardrobe";
 import { GameRange } from "./components/GameRange";
 import { HomeLink } from "./components/HomeLink";
+import { HEADER_OUTER_PX, PHONE_BAR_SPACE, useSiteNav } from "./home/HomeNav";
 import { FOCUS, TAP_44, TAP_44_BARE } from "./components/readerFocus";
 import { TAP_MIN_44 } from "./components/tapArea";
 import { episodePartLabel, scriptIdFromSlug, slugForScriptId } from "./storySlug";
@@ -188,6 +189,7 @@ export default function App() {
   const [nativeFullscreen, setNativeFullscreen] = useState(false);
   const [fakeFullscreen, setFakeFullscreen] = useState(false);
   const isFullscreen = nativeFullscreen || fakeFullscreen;
+  const nav = useSiteNav("story", { enabled: !isFullscreen });
   // the front page's links into the reader: `?menu=1` (the Story card) opens it on its chapter
   // menu, as the game does; both it and `?resume=1` (Continue reading) resume the part left mid-way (initialResume)
   const [sidebarOpen, setSidebarOpen] = useState(() => new URLSearchParams(window.location.search).get("menu") === "1");
@@ -1434,11 +1436,19 @@ export default function App() {
 
   if (!scenario || !currentTurn) {
     return (
-      <div className="min-h-screen bg-[#080d14] text-slate-100 flex items-center justify-center">
-        <div className="flex items-center gap-3 text-sm text-slate-300">
-          <span className="h-3 w-3 rounded-full bg-action animate-ping" />
-          Loading Link! Like! Love Live! Bilingual 3D Scenario Player…
+      <div
+        className="min-h-screen bg-[#080d14] text-slate-100 flex flex-col"
+        style={nav.wide ? undefined : { paddingBottom: PHONE_BAR_SPACE }}
+      >
+        {nav.header}
+        <div className="flex flex-1 items-center justify-center">
+          <div className="flex items-center gap-3 text-sm text-slate-300">
+            <span className="h-3 w-3 rounded-full bg-action animate-ping" />
+            Loading Link! Like! Love Live! Bilingual 3D Scenario Player…
+          </div>
         </div>
+        {nav.phoneBar}
+        {nav.menu}
       </div>
     );
   }
@@ -1605,9 +1615,16 @@ export default function App() {
   const lineBookmarked = turnBookmarks.has(currentTurn.index);
 
   return (
-    <div className="min-h-screen bg-[#080d14] text-slate-100 flex flex-col">
+    <div
+      className="min-h-screen bg-[#080d14] text-slate-100 flex flex-col"
+      style={isFullscreen || nav.wide ? undefined : { paddingBottom: PHONE_BAR_SPACE }}
+    >
+      {nav.header}
       {/* Top Header Bar (modeled directly on pjsk.cleista.cc; stays anchored above the slide-down chapter drawer) */}
-      <header className="sticky top-0 z-[60] h-14 border-b border-slate-800/70 bg-[#0a1019]/95 backdrop-blur-md px-3 lg:px-6 flex items-center justify-center">
+      <header
+        className="sticky top-0 z-[35] h-14 border-b border-slate-800/70 bg-[#0a1019]/95 backdrop-blur-md px-3 lg:px-6 flex items-center justify-center"
+        style={nav.wide && !isFullscreen ? { top: HEADER_OUTER_PX } : undefined}
+      >
         <div className="max-w-5xl w-full flex items-center justify-between gap-2.5">
           <div className={`items-center gap-2 sm:flex ${phoneSearchOpen ? "hidden" : "flex"}`}>
             <HomeLink className={`h-9 w-9 rounded-full border border-slate-700/80 bg-[#111927] text-slate-200 transition hover:bg-[#182336] ${TAP_44} ${FOCUS}`} />
@@ -2097,7 +2114,7 @@ export default function App() {
           <div
             className={
               twoColPageLayout
-                ? "xl:col-span-7 xl:sticky xl:top-16 flex flex-col gap-3"
+                ? "xl:col-span-7 xl:sticky xl:top-[121px] flex flex-col gap-3"
                 : "flex flex-col gap-3"
             }
           >
@@ -3462,6 +3479,8 @@ export default function App() {
           onClose={() => setCreditsOpen(false)}
         />
       )}
+      {nav.phoneBar}
+      {nav.menu}
     </div>
   );
 }

@@ -18,6 +18,7 @@ import { fmt, fmtClock } from "./format";
 import { assetUrl } from "../remoteAssets";
 import { ReloadLatestFilesButton } from "../components/ReloadLatestFilesButton";
 import { HomeLink } from "../components/HomeLink";
+import { PHONE_BAR_SPACE, useSiteNav } from "../home/HomeNav";
 import { TAP_MIN_44 } from "../components/tapArea";
 import { Keycap } from "../components/Keycap";
 import { LiveSubtitles } from "./LiveSubtitles";
@@ -620,6 +621,10 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
   // window ("fake"); either way just the stage, with the transport over it fading out while it plays
   const rootRef = useRef<HTMLDivElement>(null);
   const [fs, setFs] = useState<"native" | "fake" | null>(null);
+  const confirmLeave = useCallback((e: React.MouseEvent) => {
+    if (clipRenderRef.current && !window.confirm("A video export is running. Leave and cancel it?")) e.preventDefault();
+  }, []);
+  const nav = useSiteNav("lives", { enabled: !(fs || cleanView), onLeave: confirmLeave });
   const [homeTip, setHomeTip] = useState(false);
   // phones under 430 px wide: the camera row's buttons drop their extra touch padding to fit on one line
   const [narrow, setNarrow] = useState(() => matchMedia("(max-width: 429px)").matches);
@@ -2060,22 +2065,23 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
   );
 
   return (
-    // Wide screens: header, stage beside the settings, transport along the bottom (a grid). Phones,
-    // either way up: the stage full width at the top with the transport under it, then the settings,
-    // and the page scrolls; in portrait the stage and transport stay pinned while it does.
-    <div
-      ref={rootRef}
-      // with viewport-fit=cover the page reaches under an iPhone's notch in landscape: the page is padded
-      // by the safe area, full screen keeps the picture edge to edge and pads its overlays instead
-      className={fs || cleanView ? `fixed inset-0 z-50 bg-black ${chromeHidden && !cleanView ? "cursor-none" : ""}` : "min-h-dvh pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] wide:grid wide:h-dvh wide:grid-cols-[minmax(0,1fr)_18rem] wide:grid-rows-[auto_minmax(0,1fr)_auto] wide:[grid-template-areas:'header_header'_'stage_panel'_'transport_transport']"}
-    >
-      <header className={`${fs || cleanView ? "hidden" : "flex"} min-w-0 items-center gap-2 border-b border-slate-800 px-3 py-2 text-sm wide:px-4 wide:[grid-area:header]`}>
-        <HomeLink
-          className={`relative -ml-1 rounded p-1 text-slate-300 hover:bg-slate-800 hover:text-white touch:p-2 ${TAP_MIN_44}`}
-          onClick={(e) => {
-            if (clipRenderRef.current && !window.confirm("A video export is running. Leave and cancel it?")) e.preventDefault();
-          }}
-        />
+    <>
+      {nav.header}
+      {/* Wide screens: header, stage beside the settings, transport along the bottom (a grid). Phones,
+          either way up: the stage full width at the top with the transport under it, then the settings,
+          and the page scrolls; in portrait the stage and transport stay pinned while it does. */}
+      <div
+        ref={rootRef}
+        // with viewport-fit=cover the page reaches under an iPhone's notch in landscape: the page is padded
+        // by the safe area, full screen keeps the picture edge to edge and pads its overlays instead
+        className={fs || cleanView ? `fixed inset-0 z-50 bg-black ${chromeHidden && !cleanView ? "cursor-none" : ""}` : "min-h-dvh md:min-h-[calc(100dvh-57px)] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] wide:grid wide:h-[calc(100dvh-57px)] wide:grid-cols-[minmax(0,1fr)_18rem] wide:grid-rows-[auto_minmax(0,1fr)_auto] wide:[grid-template-areas:'header_header'_'stage_panel'_'transport_transport']"}
+        style={fs || cleanView || nav.wide ? undefined : { paddingBottom: PHONE_BAR_SPACE }}
+      >
+        <header className={`${fs || cleanView ? "hidden" : "flex"} min-w-0 items-center gap-2 border-b border-slate-800 px-3 py-2 text-sm wide:px-4 wide:[grid-area:header]`}>
+          <HomeLink
+            className={`relative -ml-1 rounded p-1 text-slate-300 hover:bg-slate-800 hover:text-white touch:p-2 ${TAP_MIN_44}`}
+            onClick={confirmLeave}
+          />
         <span className="hidden shrink-0 font-medium text-action wide:inline">Fes×LIVE Choreo Viewer</span>
         <button
           onClick={() => {
@@ -3170,7 +3176,10 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
         preload="metadata" // clock.play() switches it to "auto" on the first Play
         crossOrigin="anonymous" // allows WebAudio / offline MP4 export to fetch & decode audio
       />
-    </div>
+      </div>
+      {nav.phoneBar}
+      {nav.menu}
+    </>
   );
 }
 
