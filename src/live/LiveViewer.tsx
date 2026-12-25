@@ -40,6 +40,7 @@ import { CrashGuard, clearCrashReports, crashReports, type CrashReport } from ".
 import type { StageDiagnostics } from "./LiveStage";
 import { FrameStats, deviceInfo, deviceLine, perfHints, type DeviceInfo, type PerfSnapshot } from "../engine/perfInfo";
 import { UPLOAD_BUDGET_MS } from "../engine/gpuWarmup";
+import { glbDownloads, type GlbProgress } from "../engine/glbDownload";
 import { Spark } from "../components/Spark";
 import { copyText } from "../components/copyText";
 import { CastBadge, CostumePicker, MemberMenu, castDetail, standInName, useCostumeCatalog } from "./CastEditor";
@@ -332,10 +333,13 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
   const [models, setModels] = useState({ loaded: 0, total: 0, missing: 0 });
   const [loadingStageModels, setLoadingStageModels] = useState<string[]>([]);
   const [loadingVenue, setLoadingVenue] = useState(false);
-  /** The venue GLB's download while it loads, in tenths of a MB (LiveStage.stageDownload): the loading bar's. */
-  const [venueMb, setVenueMb] = useState({ loaded: 0, total: 0 });
-  /** The bar's fill (0..1) while the venue loads and its size is known; null: it slides. */
-  const venueBar = loadingVenue && venueMb.total ? Math.min(1, venueMb.loaded / venueMb.total) : null;
+  /**
+   * The venue GLB's download (glbDownloads), the loading bar's: tenths of a MB in, of its size (0: not known), and
+   * whether it's still downloading (the venue still loading without it is being set up).
+   */
+  const [venueMb, setVenueMb] = useState({ loaded: 0, total: 0, downloading: false });
+  /** The bar's fill (0..1) while the venue downloads and its size is known; null: it slides. */
+  const venueBar = loadingVenue && venueMb.downloading && venueMb.total ? Math.min(1, venueMb.loaded / venueMb.total) : null;
   /** The live has no show lighting data (LiveStage.lightingMissing): a note under the 3D stage switch. */
   const [unlit, setUnlit] = useState(false);
   /** Some segments play stand-in or fallback lighting (LiveStage.lightingPartial). */
@@ -1245,9 +1249,11 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
             prev.length === pending.length && prev.every((n, i) => n === pending[i]) ? prev : pending,
           );
           setLoadingVenue(stage.stageLoading);
-          const dl = stage.stageDownload;
-          const mb = { loaded: Math.floor((dl?.loaded ?? 0) / 1e5), total: Math.round((dl?.total ?? 0) / 1e5) };
-          setVenueMb((p) => (p.loaded === mb.loaded && p.total === mb.total ? p : mb));
+          // (the venue is the only GLB the viewer loads through glbDownloads)
+          let dl: GlbProgress | undefined;
+          if (stage.stageLoading) for (const [url, p] of glbDownloads()) if (/\/live\/stage\/[^/?]+\.glb$/.test(url)) dl = p;
+          const mb = { loaded: Math.floor((dl?.loaded ?? 0) / 1e5), total: Math.ceil((dl?.total ?? 0) / 1e5), downloading: !!dl };
+          setVenueMb((p) => (p.loaded === mb.loaded && p.total === mb.total && p.downloading === mb.downloading ? p : mb));
           setUnlit(stage.lightingMissing);
           setPartlyLit(stage.lightingPartial);
           setStageSettled(stage.stageReady);
@@ -2024,6 +2030,49 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     </>
   );
 
+  /** What was switched on or cast is loading (after the first load, which has its own gate). */
+  const loadBarShown = !!index && !buffering && !cleanView && gatePhase === "done" && (loadingStageModels.length > 0 || loadingVenue);
+  /**
+   * The status pills (the stage's top-left row) share the top of a phone's stage, and of a narrow one in full screen,
+   * with the loading bar: while any is up the bar joins their row, shorter, rather than cover them.
+   */
+  const statusPills = (!audioOnly && !!dueCover) || playRate !== 1 || mirror || (linkFixes.length > 0 && !!karaoke && karaokeMode !== "off") ||
+    loopOn || follow !== null || (!!silent && playing);
+  const loadInRow = narrowStage && (phone || !!fs) && statusPills;
+  const venueWord = choreo ? "stage" : "room";
+  // the venue's download in MB on a bar (it's the heavy one), then a sliding bar while it's set up; the members'
+  // costumes on a sliding bar (they come from several files and don't report progress)
+  const loadPill = (
+    <div
+      className={`flex min-w-0 items-center text-xs ${loadInRow
+        ? "gap-1.5 rounded bg-black/70 px-1.5 py-0.5 text-slate-300"
+        : "gap-2.5 rounded-full border border-slate-700/80 bg-slate-950/85 px-3 py-1 text-slate-200 shadow-lg backdrop-blur-sm"}`}
+      role="progressbar"
+      aria-label={loadingVenue ? `Loading the ${venueWord}` : "Loading 3D models"}
+      {...(venueBar !== null ? { "aria-valuemin": 0, "aria-valuemax": 100, "aria-valuenow": Math.round(venueBar * 100) } : {})}
+    >
+      <span className="truncate">
+        {loadInRow
+          ? loadingVenue ? `${venueMb.downloading ? "Loading" : "Setting up"} ${venueWord}` : "Loading models"
+          : loadingVenue
+            ? venueMb.downloading ? `Loading the ${venueWord}…` : `Setting up the ${venueWord}…`
+            : `Loading 3D models · ${loadingStageModels.join(", ")}`}
+      </span>
+      <span className={`relative h-1.5 shrink-0 overflow-hidden rounded-full bg-white/15 ${loadInRow ? "w-12" : "w-20"}`}>
+        {venueBar === null ? (
+          <span className="absolute inset-y-0 w-1/3 rounded-full bg-action-gradient motion-safe:animate-[gachaLoadSlide_1.1s_ease-in-out_infinite]" />
+        ) : (
+          <span className="absolute inset-y-0 left-0 rounded-full bg-action-gradient transition-[width] duration-200" style={{ width: `${Math.round(venueBar * 100)}%` }} />
+        )}
+      </span>
+      {venueBar !== null && !loadInRow && (
+        <span className="shrink-0 tabular-nums text-slate-400">
+          {(venueMb.loaded / 10).toFixed(1)} / {(venueMb.total / 10).toFixed(1)} MB
+        </span>
+      )}
+    </div>
+  );
+
   return (
     // Wide screens: header, stage beside the settings, transport along the bottom (a grid). Phones,
     // either way up: the stage full width at the top with the transport under it, then the settings,
@@ -2182,42 +2231,16 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
               </div>
             </div>
           )}
-          {index && !buffering && !cleanView && gatePhase === "done" && (loadingStageModels.length > 0 || loadingVenue) && (
-            // what was switched on or cast is loading: the venue's download in MB on a bar (it's the heavy one), the
-            // members' costumes on a sliding bar (they don't report progress). One row: on a phone's stage it fits
-            // between the camera buttons and the play controls
+          {loadBarShown && !loadInRow && (
+            // top middle (one row: on a phone's stage it fits between the camera buttons and the play controls)
             <div className={`pointer-events-none absolute left-1/2 z-30 flex w-max max-w-[calc(100%-1.5rem)] -translate-x-1/2 justify-center ${fs ? SAFE_BELOW_BAR : narrowStage ? "top-12" : "top-3"}`}>
-              <div
-                className="flex min-w-0 items-center gap-2.5 rounded-full border border-slate-700/80 bg-slate-950/85 px-3 py-1 text-xs text-slate-200 shadow-lg backdrop-blur-sm"
-                role="progressbar"
-                aria-label={loadingVenue ? `Loading the ${choreo ? "stage" : "room"}` : "Loading 3D models"}
-                {...(venueBar !== null ? { "aria-valuemin": 0, "aria-valuemax": 100, "aria-valuenow": Math.round(venueBar * 100) } : {})}
-              >
-                <span className="truncate">
-                  {loadingVenue
-                    ? venueMb.total && venueMb.loaded >= venueMb.total
-                      ? `Setting up the ${choreo ? "stage" : "room"}…`
-                      : `Loading the ${choreo ? "stage" : "room"}…`
-                    : `Loading 3D models · ${loadingStageModels.join(", ")}`}
-                </span>
-                <span className="relative h-1.5 w-20 shrink-0 overflow-hidden rounded-full bg-white/15">
-                  {venueBar === null ? (
-                    <span className="absolute inset-y-0 w-1/3 rounded-full bg-action-gradient motion-safe:animate-[gachaLoadSlide_1.1s_ease-in-out_infinite]" />
-                  ) : (
-                    <span className="absolute inset-y-0 left-0 rounded-full bg-action-gradient transition-[width] duration-200" style={{ width: `${Math.round(venueBar * 100)}%` }} />
-                  )}
-                </span>
-                {loadingVenue && venueMb.total > 0 && venueMb.loaded < venueMb.total && (
-                  <span className="shrink-0 tabular-nums text-slate-400">
-                    {(venueMb.loaded / 10).toFixed(1)} / {(venueMb.total / 10).toFixed(1)} MB
-                  </span>
-                )}
-              </div>
+              {loadPill}
             </div>
           )}
           {/* full screen: clear of the safe area, and on a narrow stage below the camera bar (the bottom-left corner
-              the page uses is under the transport there, and on phones under the controls drawn over the stage) */}
-          <div className={`pointer-events-none absolute flex flex-wrap gap-1.5 text-xs ${cleanView ? "hidden" : ""} ${fs ? (narrowStage ? `${SAFE_LEFT} ${SAFE_BELOW_BAR} max-w-[70%]` : SAFE_TOP_LEFT) : narrowStage ? (phone ? "left-3 top-12 max-w-[55%]" : "bottom-3 left-3 max-w-[55%]") : "left-3 top-3"}`}>
+              the page uses is under the transport there, and on phones under the controls drawn over the stage); the
+              loading bar in the row may take the stage's width, so it stays one line clear of the controls */}
+          <div className={`pointer-events-none absolute flex flex-wrap gap-1.5 text-xs ${cleanView ? "hidden" : ""} ${fs ? (narrowStage ? `${SAFE_LEFT} ${SAFE_BELOW_BAR} ${loadBarShown && loadInRow ? "max-w-[calc(100%-1.5rem)]" : "max-w-[70%]"}` : SAFE_TOP_LEFT) : narrowStage ? (phone ? `left-3 top-12 ${loadBarShown && loadInRow ? "max-w-[calc(100%-1.5rem)]" : "max-w-[55%]"}` : "bottom-3 left-3 max-w-[55%]") : "left-3 top-3"}`}>
             {/* keyboard shortcuts (?), ahead of the status pills; in full screen it hides with the other controls */}
             <button
               onClick={openShortcuts}
@@ -2253,6 +2276,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
               </span>
             )}
             {buffering && !phone && <span className="rounded bg-black/70 px-1.5 py-0.5 text-slate-300">Loading motion…</span>}
+            {loadBarShown && loadInRow && loadPill}
             {silent && playing && (
               <span className="rounded bg-black/70 px-1.5 py-0.5 text-rose-300" title={silent}>
                 No audio (playing silently)
