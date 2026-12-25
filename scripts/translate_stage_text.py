@@ -403,12 +403,12 @@ def ordinal(n: int) -> str:
 
 
 def song_title(ja: str) -> str:
-    """The official English title (hasu_song_titles.json, card_titles_en.json) with its version in English; a song with
-    no English title in them keeps its Japanese one."""
+    """The official English title (hasu_song_titles.json, card_titles_en.json, names.json's other Love Live! songs) with its
+    version in English; a song with no English title in them keeps its Japanese one."""
     s = ja.replace("\xa0", " ")
     m = re.fullmatch(r"(.*?)（(.*)Ver\.）", s)
     base, ver = (m.group(1), m.group(2).strip()) if m else (s, None)
-    en = TITLES.get(base) or TITLES.get(base.replace(" ", "\xa0")) or base
+    en = TITLES.get(base) or TITLES.get(base.replace(" ", "\xa0")) or NAMES["songs"].get(base) or base
     if ver is not None:
         ver = re.sub(r"(\d+)人", r"\1-member ", ver)
         ver = re.sub(r"(\d+)期", lambda x: ordinal(int(x.group(1))) + " term ", ver)

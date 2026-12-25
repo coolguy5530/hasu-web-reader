@@ -634,5 +634,17 @@
    "刹那",
    "Setsuna"
   ]
- ]
+ ],
+ "songs": {
+  "_": "other Love Live! groups' songs in the game, by its Japanese titles: englishName in coolguy5530/llernote data/song-info.json (the database hasu_song_titles.json takes Hasunosora's from), user's pick 2026-12-25",
+  "僕らのLIVE 君とのLIFE": "Bokura no LIVE Kimi to no LIFE",
+  "夏色えがおで1,2,Jump!": "Natsuiro Egao de 1,2,Jump!",
+  "僕らは今のなかで": "Bokura wa Ima no Naka de",
+  "君のこころは輝いてるかい?": "Kimi no Kokoro wa Kagayaiteru kai?",
+  "常夏☆サンシャイン": "Tokonatsu☆Sunshine",
+  "青空Jumping Heart": "Aozora Jumping Heart",
+  "愛♡スクリ～ム！": "Ai♡Scream!",
+  "虹色Passions!": "Nijiiro Passions!",
+  "始まりは君の空": "Hajimari wa Kimi no Sora"
+ }
 }
