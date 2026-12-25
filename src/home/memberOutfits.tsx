@@ -25,6 +25,8 @@ interface Costume {
   exported: boolean;
   thumb: boolean;
   wornIn: string[];
+  /** A live costume's song (costumeTitle.ts). */
+  song?: { ja: string; en: string };
 }
 interface Catalog {
   series: Record<string, { ja: string; en: string }>;
@@ -53,7 +55,7 @@ function herOutfits(c: Catalog, cid: number): { id: string; en: string; ja: stri
     .sort((a, b) => latest(b).localeCompare(latest(a)))
     .filter((x) => !seen.has(x.seriesId) && !!seen.add(x.seriesId))
     .slice(0, SHOWN)
-    .map((x) => ({ id: x.id, en: c.series[String(x.seriesId)]?.en ?? "", ja: c.series[String(x.seriesId)]?.ja ?? "" }));
+    .map((x) => ({ id: x.id, ...(x.song ?? { en: c.series[String(x.seriesId)]?.en ?? "", ja: c.series[String(x.seriesId)]?.ja ?? "" }) }));
 }
 
 export function MemberOutfitsButton({ cid, name, ja }: { cid: number; name: string; ja: string }) {

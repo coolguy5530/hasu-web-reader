@@ -2578,9 +2578,13 @@ work, and the traps:
   MagicaCloth through Unity and the topology probe, Sachi's UTJ springs from the prefabs), and faces. Their prefabs
   have no ExpressionSettings and the bundles no expression controller for them, so `scripts/compose_live_face.py`
   makes the face JSON from their story EmotionData (docs/data-not-from-the-dump.md). No charasymbol: their badges
-  are plain circles. Labels are the masterdata series names ("Live costume 01"): nothing in the data gives a costume
-  its own title or song, and naming them after the songs a live shows them in is wrong (unit costumes
-  appear in other songs), so don't. Re-run after exporting costumes, lives or thumbnails.
+  are plain circles. Labels are the masterdata series names ("Live costume 01"), except live costumes: nothing in
+  the data gives a costume its own title or song, so the user named each live costume's song (2026-12-25, #549;
+  `SERIES_SONG`, per unit where the units have their own designs, and Live costume 27 after its event, Fes×ReC LIVE
+  ~Road to Bloom~), and the label is the song with its Japanese title and the series under it
+  (`src/live/costumeTitle.ts`, not `wardrobe.ts`: that's a thumbnail input). They were matched with each song's trained card art (a song's cards show its costume), not
+  with the songs a live shows them in: a recording keeps a costume on for a whole block, so unit costumes appear
+  in other songs (docs/data-not-from-the-dump.md). Re-run after exporting costumes, lives or thumbnails.
 - **Thumbnails** (`live/costume-thumb/<id>.webp`, their own folder so they don't re-version the
   costume folders): rendered by the viewer itself, `scripts/costume_thumbs_driver.js` in the page
   (each costume on one slot at a standing MC moment, fes-20251031 t=900, venue off) POSTing to

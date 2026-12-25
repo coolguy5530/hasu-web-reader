@@ -14,6 +14,7 @@ import { isTouch } from "../live/touch";
 import { LENS_STEPS, RATIOS, formatMm, fovToMm, lensStepToMm, mmToFov, mmToLensStep } from "../live/photo";
 import { canCopyPng, captureStagePng, frameCrop, type ShotRegion } from "../live/screenshot";
 import { characterOf, faceOf, loadCostumeCatalog, outfitOf, rigKey, type CatalogCostume, type CostumeCatalog } from "../live/wardrobe";
+import { costumeTitle } from "../live/costumeTitle";
 import { CharacterStage, DEFAULT_FOV, FLOOR_LIMITS, LEVEL_FLOOR, type Angle, type CanvasLine, type Floor, type Place, type Shot, type StageStatus } from "./characterStage";
 import { liveAudioUrl, loadLive, type LiveInfo } from "./performance";
 import { assignParts, joinPart, switchPart } from "./group";
@@ -267,11 +268,12 @@ function defaultCostume(catalog: CostumeCatalog, cid: number): string | null {
   return (recent ?? options[0])?.id ?? null;
 }
 
-/** A costume's name: its masterdata series in English, and in Japanese. */
+/** A costume's name and the line under it (costumeTitle: a live costume's song, else its masterdata series). */
 function costumeLabel(catalog: CostumeCatalog | null, id: string): { en: string; ja: string } {
   const c = catalog?.costumes.find((x) => x.id === id);
-  const series = c ? catalog!.series[String(c.seriesId)] : undefined;
-  return { en: series?.en ?? c?.nameJa ?? id.replace("3d_costume_", ""), ja: series?.ja ?? c?.nameJa ?? "" };
+  if (!c || !catalog) return { en: id.replace("3d_costume_", ""), ja: "" };
+  const { name, sub } = costumeTitle(c, catalog);
+  return { en: name, ja: sub || c.nameJa };
 }
 
 /** An expression's key in words: `expression_laugh-close` -> "laugh, eyes closed". */

@@ -6,6 +6,7 @@ import { MemberBadge } from "../components/MemberBadge";
 import { CostumePreview, type PreviewSource } from "./costumePreview";
 import { isTouch } from "./touch";
 import { CAST_ORDER, characterOf, loadCostumeCatalog, rigKey, type CastOverride, type CatalogCostume, type CostumeCatalog } from "./wardrobe";
+import { costumeTitle } from "./costumeTitle";
 import type { PjskModelEntry } from "../engine/castSwap/castSwap";
 
 /**
@@ -49,14 +50,14 @@ export function MemberIcon({ cid, size = 16 }: { cid: number; size?: number }) {
 }
 
 /**
- * A costume's name: its masterdata series in English, with the Japanese as written in the file and the
+ * A costume's name (costumeTitle: a live costume's song, else its masterdata series), with the line under it and the
  * hairstyle when the character has the series in several.
  */
 export function costumeName(c: CatalogCostume, catalog: CostumeCatalog): { name: string; detail: string } {
-  const series = catalog.series[String(c.seriesId)];
+  const { name, sub } = costumeTitle(c, catalog);
   const variants = catalog.costumes.filter((o) => o.characterId === c.characterId && o.seriesId === c.seriesId);
   const hair = variants.length > 1 ? `hairstyle ${variants.indexOf(c) + 1}` : "";
-  return { name: series?.en ?? c.nameJa, detail: [series?.ja, hair].filter(Boolean).join(" · ") };
+  return { name, detail: [sub, hair].filter(Boolean).join(" · ") };
 }
 
 /** Whose face her slot shows: a grafted head's, else the outfit's, else hers. */
@@ -489,8 +490,7 @@ export function CostumePickerDialog({
                   const series = group[0].seriesId;
                   const wearable = group.filter((c) => c.exported);
                   const c = group.find((x) => x.id === picked) ?? group.find((x) => x.id === worn) ?? wearable[0] ?? group[0];
-                  const { name: label } = costumeName(c, catalog);
-                  const ja = catalog.series[String(series)]?.ja;
+                  const { name: label, sub: ja } = costumeTitle(c, catalog);
                   const selected = group.some((x) => x.id === picked);
                   const here = group.some((x) => recorded.includes(x.id) || x.wornIn.includes(liveId));
                   return (
