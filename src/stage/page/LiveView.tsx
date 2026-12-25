@@ -5,7 +5,7 @@ import { type Phase, Play } from "../play";
 import type { StageCast } from "../view/stage";
 import type { CardModel } from "../engine/cards";
 import type { Library } from "../library";
-import { CardText } from "./CardPicker";
+import { CardDetail } from "./CardPicker";
 import { SectionList, Sheet, artUrl, plain } from "./parts";
 
 const big = `h-12 min-w-48 rounded-md px-5 text-sm font-medium ${FOCUS}`;
@@ -107,12 +107,14 @@ function LiveCard({ lib, card, onClose }: { lib: Library; card: CardModel; onClo
   const own = lib.cards.cards.find((c) => c.id === card.def.id);
   return (
     <Sheet title={own?.name || card.skill?.data.name || "Card"} onClose={onClose}>
-      <div className="flex gap-4 p-4">
-        <img src={artUrl(card.def.id)} alt="" className="h-[136px] w-24 shrink-0 rounded-md object-cover" />
-        <div className="min-w-0 flex-1">
-          <p className="mb-2 text-sm">Costs <span className="font-medium tabular-nums">{card.cost} AP</span> now</p>
-          {own ? <CardText lib={lib} card={own} /> : <p className="font-jp text-sm" lang="ja">{plain(card.skill?.data.text ?? "")}</p>}
-        </div>
+      <div className="p-4">
+        <p className="mb-3 text-sm">Costs <span className="font-medium tabular-nums">{card.cost} AP</span> now</p>
+        {own ? <CardDetail lib={lib} card={own} /> : (
+          <div className="flex gap-4">
+            <img src={artUrl(card.def.id)} alt="" className="h-[136px] w-24 shrink-0 rounded-md object-cover" />
+            <p className="min-w-0 flex-1 font-jp text-sm" lang="ja">{plain(card.skill?.data.text ?? "")}</p>
+          </div>
+        )}
       </div>
     </Sheet>
   );
