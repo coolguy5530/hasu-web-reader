@@ -180,6 +180,15 @@ class GachaSound {
     return v.playing ? Math.max(0, this.ctx.currentTime - this.clock.t0) : this.clock.at;
   }
 
+  /** The line's file while it isn't in yet: its download, 0..1, or null once downloaded and being decoded (or where the
+   *  server gives no size); -1 when it's in, or there's no line. */
+  lineLoading(): number | null {
+    const line = this.line;
+    if (!line || line.buf) return -1;
+    const p = this.progress.get(line.path);
+    return p === undefined || p >= 1 ? null : p;
+  }
+
   /** How far into its line `v` is, s: negative before a movie's line starts. */
   voiceTime(v: ActiveVoice | null): number {
     return v && v === this.currentVoice ? this.position() - v.lead : -1;

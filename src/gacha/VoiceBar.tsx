@@ -1,5 +1,5 @@
 import { useEffect, useRef, type ReactNode } from "react";
-import { Pause, Play, RotateCcw, Square, X } from "lucide-react";
+import { LoaderCircle, Pause, Play, RotateCcw, Square, X } from "lucide-react";
 import { gachaSound, type ActiveVoice } from "./sound";
 import type { Lang } from "./strings";
 
@@ -51,6 +51,24 @@ export function VoiceBar({ voice, lang, name, onInteract, className = "" }: {
   const draw = useRef(() => {});
   useEffect(() => {
     draw.current = () => {
+      // its file still coming in (it can take seconds on a slow link): the track fills with the download, pulsing while
+      // there's no size to go by or it's being decoded, and the time says how far it is
+      const loading = gachaSound.lineLoading();
+      if (loading !== -1) {
+        if (fill.current) {
+          fill.current.style.width = loading === null ? "100%" : `${loading * 100}%`;
+          fill.current.style.opacity = loading === null ? "" : "0.6";
+          fill.current.classList.toggle("animate-pulse", loading === null);
+        }
+        if (knob.current) knob.current.style.visibility = "hidden";
+        if (time.current) time.current.textContent = loading === null ? "…" : `${Math.round(loading * 100)}%`;
+        return;
+      }
+      if (fill.current) {
+        fill.current.style.opacity = "";
+        fill.current.classList.remove("animate-pulse");
+      }
+      if (knob.current) knob.current.style.visibility = "";
       const { total, at: now } = span(voice);
       const at = drag.current ?? now;
       const f = total ? at / total : 0;
@@ -61,7 +79,7 @@ export function VoiceBar({ voice, lang, name, onInteract, className = "" }: {
       track.current?.setAttribute("aria-valuenow", String(Math.round(at)));
     };
     draw.current();
-    if (!voice.playing) return;
+    if (!voice.playing && voice.length) return;
     let raf = 0;
     const tick = () => {
       draw.current();
@@ -79,8 +97,10 @@ export function VoiceBar({ voice, lang, name, onInteract, className = "" }: {
     const r = el.getBoundingClientRect();
     return Math.min(total, Math.max(0, ((x - r.left) / r.width) * total));
   };
+  // a line waiting for its file to start: the button spins, and pressing it holds the line (it won't start when in)
+  const waiting = !voice.length && !voice.playing && !voice.paused;
   const toggle = () => {
-    if (voice.playing) gachaSound.pause();
+    if (voice.playing || waiting) gachaSound.pause();
     else gachaSound.play();
     onInteract?.();
   };
@@ -88,8 +108,8 @@ export function VoiceBar({ voice, lang, name, onInteract, className = "" }: {
   return (
     <div className={`flex items-center gap-1 ${className}`} {...keep}>
       {name}
-      <button type="button" onClick={toggle} aria-label={voice.ended ? t.replay : voice.playing ? t.pause : t.play} title={voice.ended ? t.replay : voice.playing ? t.pause : t.play} className={`${icon} ${FOCUS}`}>
-        {voice.ended ? <RotateCcw size={16} /> : voice.playing ? <Pause size={16} className="fill-white" /> : <Play size={16} className="ml-0.5 fill-white" />}
+      <button type="button" onClick={toggle} aria-label={voice.ended ? t.replay : voice.playing || waiting ? t.pause : t.play} title={voice.ended ? t.replay : voice.playing || waiting ? t.pause : t.play} aria-busy={waiting || undefined} className={`${icon} ${FOCUS}`}>
+        {voice.ended ? <RotateCcw size={16} /> : waiting ? <LoaderCircle size={16} className="animate-spin" /> : voice.playing ? <Pause size={16} className="fill-white" /> : <Play size={16} className="ml-0.5 fill-white" />}
       </button>
       <button
         type="button"
@@ -111,7 +131,7 @@ export function VoiceBar({ voice, lang, name, onInteract, className = "" }: {
         aria-label={t.seek}
         aria-valuemin={0}
         aria-valuemax={Math.round(voice.lead + voice.length)}
-        className={`relative mx-1.5 h-9 min-w-0 flex-1 cursor-pointer touch-none ${voice.length ? "" : "pointer-events-none opacity-50"} ${FOCUS}`}
+        className={`relative mx-1.5 h-9 min-w-0 flex-1 cursor-pointer touch-none ${voice.length ? "" : "pointer-events-none"} ${FOCUS}`}
         onPointerDown={(e) => {
           e.stopPropagation();
           e.currentTarget.setPointerCapture(e.pointerId);
@@ -214,6 +234,32 @@ export function VoiceDock({ voice, lang, name, subtitle, onBack }: {
         </button>
         <VoiceBar voice={voice} lang={lang} />
       </div>
+    </div>
+  );
+}
+
+/** A thin download line along the bottom of a voice row while its line's file comes in (Voices): it fills with the
+ *  download, pulsing while there's no size to go by or it's being decoded. */
+export function LineDownload() {
+  const bar = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    let raf = 0;
+    const tick = () => {
+      const p = gachaSound.lineLoading();
+      const el = bar.current;
+      if (el) {
+        el.style.width = p === null || p === -1 ? "100%" : `${p * 100}%`;
+        el.classList.toggle("animate-pulse", p === null);
+        el.style.visibility = p === -1 ? "hidden" : "";
+      }
+      if (p !== -1) raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, []);
+  return (
+    <div className="pointer-events-none absolute inset-x-0 bottom-0 h-0.5 bg-white/10" aria-hidden>
+      <div ref={bar} className="h-full w-0 bg-action-gradient" />
     </div>
   );
 }
