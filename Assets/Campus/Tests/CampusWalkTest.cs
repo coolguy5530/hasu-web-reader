@@ -14,7 +14,7 @@ using UnityEngine.TestTools;
 ///   node tools/run_unity.mjs -runTests -testPlatform PlayMode -testFilter CampusWalkTest \
 ///     -testResults "$PWD/out/results.xml" -logFile "$PWD/out/unity.log"
 /// </summary>
-public class CampusWalkTest
+public class CampusWalkTest : CampusPlayModeTest
 {
     static void Log(string s) => Debug.Log("CAMPUS " + s);
 
@@ -24,32 +24,20 @@ public class CampusWalkTest
     const float MaxOneColour = 0.95f;
 
     /// <summary>
-    /// A picture from the camera into out/; returns the share of its pixels that are Unity's magenta error shader, and
-    /// the share its commonest colour covers.
+    /// A picture from the camera, and the share of its pixels that are Unity's magenta error shader and the share its
+    /// commonest colour covers (the base Shot's check fills these in).
     /// </summary>
     static (float magenta, float oneColour) Shot(Camera cam, string name)
     {
-        var rt = new RenderTexture(1280, 720, 24);
-        var was = cam.targetTexture; // (a clip may be recording it: ClipRecorder)
-        cam.targetTexture = rt;
-        cam.Render();
-        RenderTexture.active = rt;
-        var tex = new Texture2D(1280, 720, TextureFormat.RGB24, false);
-        tex.ReadPixels(new Rect(0, 0, 1280, 720), 0, 0);
-        tex.Apply();
-        RenderTexture.active = null;
-        cam.targetTexture = was;
-        rt.Release();
-        Object.Destroy(rt);
-        Directory.CreateDirectory(BundleStore.OutDir);
-        var path = Path.Combine(BundleStore.OutDir, name + ".png");
-        File.WriteAllBytes(path, tex.EncodeToPNG());
-        var pixels = tex.GetPixels32();
-        float magenta = (float)pixels.Count(c => c.r > 230 && c.g < 30 && c.b > 230) / pixels.Length;
-        float oneColour = (float)pixels.GroupBy(c => (c.r << 16) | (c.g << 8) | c.b).Max(g => g.Count()) / pixels.Length;
-        Log($"wrote {path} ({magenta:P2} magenta, {oneColour:P2} one colour)");
-        Object.Destroy(tex);
-        return (magenta, oneColour);
+        var shares = (magenta: 0f, oneColour: 0f);
+        Shot(cam, name, 1280, 720, image =>
+        {
+            var pixels = image.GetPixels32();
+            shares = ((float)pixels.Count(c => c.r > 230 && c.g < 30 && c.b > 230) / pixels.Length,
+                (float)pixels.GroupBy(c => (c.r << 16) | (c.g << 8) | c.b).Max(g => g.Count()) / pixels.Length);
+            Log($"wrote {Path.Combine(BundleStore.OutDir, name + ".png")} ({shares.magenta:P2} magenta, {shares.oneColour:P2} one colour)");
+        });
+        return shares;
     }
 
     /// <summary>
@@ -177,14 +165,5 @@ public class CampusWalkTest
         Assert.IsNull(boot.SkyStandIn, "the sky fell back to its stand-in");
         Assert.LessOrEqual(magenta.Value.magenta, MaxMagenta, $"{magenta.Key} has Unity's magenta error shader in it");
         Assert.LessOrEqual(blank.Value.oneColour, MaxOneColour, $"{blank.Key} is one colour: nothing was drawn");
-    }
-
-    /// <summary>A clip a failed assert left running is closed (ClipRecorder).</summary>
-    [UnityTearDown]
-    public IEnumerator TearDown()
-    {
-        ClipRecorder.EndAll();
-        CampusBootstrap.VirtualStick = null;
-        yield return null;
     }
 }

@@ -1,5 +1,4 @@
 using System.Collections;
-using System.IO;
 using System.Linq;
 using HasuCampus;
 using NUnit.Framework;
@@ -15,7 +14,7 @@ using UnityEngine.TestTools;
 ///   [CAMPUS_HUD_SHOTS=1] node tools/run_unity.mjs -runTests -testPlatform PlayMode -testFilter CampusParityTest \
 ///     -testResults "$PWD/out/results.xml" -logFile "$PWD/out/unity.log"
 /// </summary>
-public class CampusParityTest
+public class CampusParityTest : CampusPlayModeTest
 {
     const int W = 1280, H = 720;
     static RenderTexture ui;
@@ -23,27 +22,7 @@ public class CampusParityTest
     static void Log(string s) => Debug.Log("CAMPUS " + s);
 
     /// <summary>The camera's picture with the HUD's over it (UI Toolkit draws premultiplied).</summary>
-    static void Shot(Camera cam, string name)
-    {
-        var rt = new RenderTexture(W, H, 24);
-        var was = cam.targetTexture; // (a clip may be recording it: ClipRecorder)
-        cam.targetTexture = rt;
-        cam.Render();
-        cam.targetTexture = was;
-        var scene = CampusPictures.Read(rt, W, H);
-        rt.Release();
-        if (CampusPictures.HudShots) CampusPictures.DrawHud(scene, ui);
-        Save(scene, name);
-    }
-
-    static void Save(Texture2D scene, string name)
-    {
-        Directory.CreateDirectory(BundleStore.OutDir);
-        var path = Path.Combine(BundleStore.OutDir, name + ".png");
-        File.WriteAllBytes(path, scene.EncodeToPNG());
-        Object.Destroy(scene);
-        Log("wrote " + path);
-    }
+    static void Shot(Camera cam, string name) => CampusPictures.Shot(cam, name, W, H, ui);
 
     static IEnumerator Frames(int n)
     {
@@ -173,21 +152,16 @@ public class CampusParityTest
         CampusBootstrap.VirtualStick = null;
     }
 
-    /// <summary>Take down what the test built, so the next test starts from nothing (as CampusFaceTest does).</summary>
-    [UnityTearDown]
-    public IEnumerator TearDown()
+    /// <summary>
+    /// The place's own scenes go too, so the next test starts from nothing (as CampusFaceTest does): the HUD's texture
+    /// stays for the next test in this class, and CampusBootstrap's and the camera's go with the base TearDown.
+    /// </summary>
+    protected override IEnumerator TearDownMore()
     {
-        ClipRecorder.EndAll();
-        Time.captureFramerate = 0;
-        CampusBootstrap.VirtualStick = null;
-        var boot = Object.FindObjectOfType<CampusBootstrap>();
-        if (boot != null) Object.Destroy(boot.gameObject);
-        if (Camera.main != null) Object.Destroy(Camera.main.gameObject);
         for (int i = SceneManager.sceneCount - 1; i >= 0; i--)
         {
             var scene = SceneManager.GetSceneAt(i);
             if (scene.path.StartsWith("Assets/school-resources")) yield return SceneManager.UnloadSceneAsync(scene);
         }
-        for (int i = 0; i < 5; i++) yield return null;
     }
 }

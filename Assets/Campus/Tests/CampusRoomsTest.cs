@@ -1,6 +1,5 @@
 using System.Collections;
 using System.Collections.Generic;
-using System.IO;
 using System.Linq;
 using HasuCampus;
 using NUnit.Framework;
@@ -16,7 +15,7 @@ using UnityEngine.TestTools;
 ///   node tools/run_unity.mjs -runTests -testPlatform PlayMode -testFilter CampusRoomsTest \
 ///     -testResults "$PWD/out/rooms.xml" -logFile "$PWD/out/rooms.log"
 /// </summary>
-public class CampusRoomsTest
+public class CampusRoomsTest : CampusPlayModeTest
 {
     const string Izumi = "3d_costume_1006105101";
 
@@ -74,43 +73,11 @@ public class CampusRoomsTest
     /// </summary>
     static RenderTexture ui;
 
-    static void Write(RenderTexture rt, string name, bool hud = false)
-    {
-        var tex = CampusPictures.Read(rt, rt.width, rt.height);
-        if (hud && CampusPictures.HudShots && ui != null) CampusPictures.DrawHud(tex, ui);
-        Directory.CreateDirectory(BundleStore.OutDir);
-        var path = Path.Combine(BundleStore.OutDir, name + ".png");
-        File.WriteAllBytes(path, tex.EncodeToPNG());
-        Object.Destroy(tex);
-        Log("wrote " + path);
-    }
-
     /// <summary>A picture from a camera of its own (no UI).</summary>
-    static void Shot(Camera cam, string name)
-    {
-        var rt = new RenderTexture(1280, 720, 24);
-        var was = cam.targetTexture; // (a clip may be recording it: ClipRecorder)
-        cam.targetTexture = rt;
-        cam.Render();
-        cam.targetTexture = was;
-        Write(rt, name);
-        rt.Release();
-    }
+    static void Shot(Camera cam, string name) => CampusPictures.Shot(cam, name, 1280, 720);
 
-    /// <summary>
-    /// A picture from the follow camera with the walk's UI: what it drew in a frame of its own into the texture (the
-    /// canvas laid out for it first).
-    /// </summary>
-    static IEnumerator ShotWithUI(Camera cam, string name)
-    {
-        var rt = new RenderTexture(1280, 720, 24);
-        var was = cam.targetTexture; // (a clip may be recording it: ClipRecorder)
-        cam.targetTexture = rt;
-        for (int i = 0; i < 3; i++) yield return null;
-        cam.targetTexture = was;
-        Write(rt, name, hud: true);
-        rt.Release();
-    }
+    /// <summary>A picture from the follow camera with the walk's UI over it.</summary>
+    static IEnumerator ShotWithUI(Camera cam, string name) => CampusPictures.ShotOverFrames(cam, name, 1280, 720, 3, ui);
 
     static IEnumerator Wait(CampusBootstrap boot)
     {
@@ -130,16 +97,16 @@ public class CampusRoomsTest
         CampusBootstrap.VirtualStick = Vector2.zero;
     }
 
-    /// <summary>Nothing left for the next test: the walk, its place, the cameras, the bundles.</summary>
-    [UnityTearDown]
-    public IEnumerator TearDown()
+    /// <summary>
+    /// Nothing left for the next test beyond the base's: every camera (the still one as well as Camera.main), the HUD's
+    /// texture, and the bundles unloaded and what they alone used freed. Every bootstrap goes too: this run has one,
+    /// but the base's finds one at most.
+    /// </summary>
+    protected override IEnumerator TearDownMore()
     {
-        ClipRecorder.EndAll();
-        CampusBootstrap.VirtualStick = null;
         if (ui != null) { ui.Release(); Object.Destroy(ui); ui = null; }
         foreach (var b in Object.FindObjectsOfType<CampusBootstrap>()) Object.Destroy(b.gameObject);
         foreach (var c in Object.FindObjectsOfType<Camera>()) Object.Destroy(c.gameObject);
-        for (int i = 0; i < 5; i++) yield return null;
         BundleStore.UnloadAll();
         yield return Resources.UnloadUnusedAssets();
     }

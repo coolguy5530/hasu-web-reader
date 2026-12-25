@@ -1,43 +1,28 @@
 using System.Collections;
-using System.IO;
 using HasuCampus;
 using UnityEngine;
 using UnityEngine.TestTools;
 
 public abstract class CampusPlayModeTest
 {
+    /// <summary>
+    /// A picture from a camera into out/&lt;name&gt;.png (CampusPictures.Shot: it puts the camera's target back, so a
+    /// clip recording it isn't cut off, and check gets the picture's pixels before it's freed).
+    /// </summary>
     protected static void Shot(Camera cam, string name, int w = 960, int h = 720, System.Action<Texture2D> check = null)
-    {
-        var rt = new RenderTexture(w, h, 24);
-        var was = cam.targetTexture; // (a clip may be recording it: ClipRecorder)
-        cam.targetTexture = rt;
-        cam.Render();
-        RenderTexture.active = rt;
-        var tex = new Texture2D(w, h, TextureFormat.RGB24, false);
-        tex.ReadPixels(new Rect(0, 0, w, h), 0, 0);
-        tex.Apply();
-        RenderTexture.active = null;
-        cam.targetTexture = was;
-        Directory.CreateDirectory(BundleStore.OutDir);
-        var path = Path.Combine(BundleStore.OutDir, name + ".png");
-        try
-        {
-            File.WriteAllBytes(path, tex.EncodeToPNG());
-            check?.Invoke(tex);
-        }
-        finally
-        {
-            rt.Release();
-            Object.Destroy(rt);
-            Object.Destroy(tex);
-        }
-        Debug.Log("CAMPUS wrote " + path);
-    }
+        => CampusPictures.Shot(cam, name, w, h, null, check);
+
+    /// <summary>
+    /// What a test tears down besides the walk: its own cameras, scenes, bundles. Called last, after the frames below
+    /// have let CampusBootstrap.OnDestroy unload its place and destroy the members.
+    /// </summary>
+    protected virtual IEnumerator TearDownMore() { yield break; }
 
     /// <summary>
     /// Take down what the test built, so a test after it in the same run starts clean (members left standing fired their
     /// motions' AnimationEvents into the next test). The bundles stay loaded: MagicaCloth doesn't recover after
-    /// AssetBundle.UnloadAllAssetBundles, and BundleStore loads each once.
+    /// AssetBundle.UnloadAllAssetBundles, and BundleStore loads each once (a test that unloads them says so in
+    /// TearDownMore, whatever this comment says).
     /// </summary>
     [UnityTearDown]
     public IEnumerator TearDown()
@@ -52,5 +37,6 @@ public abstract class CampusPlayModeTest
         if (Camera.main != null) Object.Destroy(Camera.main.gameObject);
         // CampusBootstrap.OnDestroy unloads its place and destroys the members.
         for (int i = 0; i < 5; i++) yield return null;
+        yield return TearDownMore();
     }
 }

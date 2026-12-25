@@ -1,3 +1,4 @@
+using System.Collections;
 using System.Collections.Generic;
 using System.IO;
 using System.Reflection;
@@ -114,6 +115,66 @@ public static class CampusPictures
 
     static MethodInfo updatePanels, repaintPanels;
     static Texture2D over;
+
+    /// <summary>
+    /// A picture from a camera into out/&lt;name&gt;.png: it renders into a texture of its own and puts the camera's target
+    /// back, so a clip recording that camera isn't cut off; check gets the picture's pixels before it's freed.
+    /// </summary>
+    public static void Shot(Camera cam, string name, int w, int h, RenderTexture hud = null, System.Action<Texture2D> check = null)
+    {
+        var rt = new RenderTexture(w, h, 24);
+        var was = cam.targetTexture; // (a clip may be recording it: ClipRecorder)
+        cam.targetTexture = rt;
+        try
+        {
+            cam.Render();
+            Save(name, rt, hud, check);
+        }
+        finally
+        {
+            cam.targetTexture = was; // (first: Unity logs an error releasing a texture a camera still targets)
+            rt.Release();
+            Object.Destroy(rt);
+        }
+    }
+
+    /// <summary>
+    /// A picture from the follow camera with the walk's UI over it: it draws into a texture of its own over `frames`
+    /// frames of its own (the canvas laid out for it first), instead of one cam.Render().
+    /// </summary>
+    public static IEnumerator ShotOverFrames(Camera cam, string name, int w, int h, int frames, RenderTexture hud = null, System.Action<Texture2D> check = null)
+    {
+        var rt = new RenderTexture(w, h, 24);
+        var was = cam.targetTexture; // (a clip may be recording it: ClipRecorder)
+        cam.targetTexture = rt;
+        try
+        {
+            for (int i = 0; i < frames; i++) yield return null;
+            Save(name, rt, hud, check);
+        }
+        finally
+        {
+            cam.targetTexture = was; // (first: Unity logs an error releasing a texture a camera still targets)
+            rt.Release();
+            Object.Destroy(rt);
+        }
+    }
+
+    /// <summary>Read a render texture, draw the HUD over it if there is one, write out/&lt;name&gt;.png and run check.</summary>
+    static void Save(string name, RenderTexture rt, RenderTexture hud, System.Action<Texture2D> check)
+    {
+        var tex = Read(rt, rt.width, rt.height);
+        try
+        {
+            if (hud != null && HudShots) DrawHud(tex, hud);
+            Directory.CreateDirectory(BundleStore.OutDir);
+            var path = Path.Combine(BundleStore.OutDir, name + ".png");
+            File.WriteAllBytes(path, tex.EncodeToPNG());
+            check?.Invoke(tex);
+            Debug.Log("CAMPUS wrote " + path);
+        }
+        finally { Object.Destroy(tex); }
+    }
 
     /// <summary>
     /// The HUD's panel (drawn into its texture, PanelSettings.targetTexture) over a picture of the same size, on the
