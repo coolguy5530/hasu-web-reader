@@ -2705,12 +2705,14 @@ is copied: it's a paid asset and this repo is public) and checked against Unity 
   landing (`PREROLL_S`), one 50 Hz step per pose (`CLOTH_STEP_S`), so the frame shows it as playing leaves it: Kaho
   `1001103101`'s back hair in wm-20250313 at 2034 s hangs behind her collar instead of through it (Unity, played in:
   0.04 cm RMS at 2034 s, above). The run waits for the motion chunk 2 s back, is spread over frames (at most 10 ms of it
-  a frame; the last frame drawn stays up meanwhile) and is dropped when play starts, the time moves or a drag begins.
+  a frame; the last frame drawn stays up meanwhile, and a frame drawn outside it, a resize or a screenshot, finishes it at
+  once) and is dropped when play starts, the time moves or a drag begins.
   A drag's end runs it once the drag has been still 200 ms. Its cost (2026-12-25, wm-20250313 at 2034 s, three members,
   300 steps, headless Chrome on this Mac): 0.19 s of work over 0.31 s at 1×; at a 4× CPU throttle (`live_perf.mjs`'s
   mid-range phone) 0.77 s over 1.2 s, about 2.6 ms a member a step, no frame over 16 ms, so nine members would hold the
-  last frame about 3.5 s (#555). `clothSettling()` reads true meanwhile: `live_capture.mjs` and
-  `openLiveAt` wait for it. The costume thumbnails' driver plays its own 2 s run-up at 60 fps as playing, unchanged.
+  last frame about 3.5 s (#555). `clothSettling()` reads true meanwhile: `openLiveAt` waits for it
+  as a late piece and `live_capture.mjs` before drawing. The costume thumbnails' driver draws every frame as playing, so
+  its own 2 s run-up at 60 fps is unchanged.
 - **Parameter scales that matter**: damping is applied at 20% per step and angle restoration at 20% per pass
   (`ClothSerializeData.GetClothParameters`, `AngleConstraint`); the tether stops compression past `tether.compression`
   and stretch past 3%; distance links average per particle, mass `1 + 5·(1 − depth)²` (fixed 50), horizontal links at half

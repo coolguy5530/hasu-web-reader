@@ -657,7 +657,10 @@ export class LiveStage {
     this.renderer.domElement.style.height = "100%";
     this.layout();
     // setSize clears the canvas; redraw now so a capped frame rate doesn't show it blank
-    if (!this.disposed && this.time) this.render();
+    if (!this.disposed && this.time) {
+      this.finishPrerolls();
+      this.render();
+    }
     this.invalidate();
   }
 
@@ -676,6 +679,7 @@ export class LiveStage {
     const prev = this.suppressBloom;
     if (opts?.suppressBloom !== undefined) this.suppressBloom = opts.suppressBloom;
     try {
+      this.finishPrerolls();
       this.render();
     } finally {
       this.suppressBloom = prev;
@@ -2073,27 +2077,38 @@ export class LiveStage {
 
   /** Whether a paused landing's cloth is still being run in (PREROLL_S) as of the last frame: capture tools wait for it. */
   clothSettling(): boolean {
-    return this.settling;
+    return this.prerolling.some(([, rig]) => rig.preroll);
   }
 
-  private settling = false;
+  /** The members whose cloth a paused landing at prerollT is running in (or waiting to), as of the last frame. */
+  private prerolling: [Member, Rig][] = [];
+  private prerollT = NaN;
+
+  /**
+   * Finish a run under way at once, for a frame drawn outside update (a resize, a screenshot): its rigs are posed at an
+   * earlier time meanwhile.
+   */
+  private finishPrerolls() {
+    if (this.prerolling.some(([, rig]) => rig.preroll?.step)) this.prerollCloth(this.prerolling, Infinity);
+  }
 
   /**
    * Run the paused landings' cloth through the motion's PREROLL_S before them, one CLOTH_STEP_S step per pose, for up
    * to PREROLL_SLICE_MS; false while one is still under way (update draws nothing till they're done). One whose
    * motion back there is still loading waits, its cloth shown reset meanwhile; a chunk landing asks for a frame.
    */
-  private prerollCloth(list: [Member, Rig][]): boolean {
-    const end = performance.now() + PREROLL_SLICE_MS;
+  private prerollCloth(list: [Member, Rig][], budgetMs = PREROLL_SLICE_MS): boolean {
+    const end = performance.now() + budgetMs;
     const steps = Math.round(PREROLL_S / CLOTH_STEP_S);
+    const ready = (t: number) => this.store.isReady(t) && (!this.subBones || this.subs.ready(t));
     for (const [m, rig] of list) {
-      const pre = rig.preroll!;
-      const cloth = rig.cloth!;
+      const pre = rig.preroll;
+      const cloth = rig.cloth;
+      if (!pre || !cloth) continue; // (dropped, or her rig unloaded meanwhile)
       const at = (i: number) => pre.t - (steps - i) * CLOTH_STEP_S;
-      if (pre.step === 0) {
-        const t0 = Math.max(0, at(0));
-        if (!this.store.isReady(t0) || (this.subBones && !this.subs.ready(t0))) continue;
-      }
+      // the motion and helper bones there and at the landing (a sub-bone chunk landing later would redraw the frame
+      // with other helper bones than the cloth ran on)
+      if (pre.step === 0 && (!ready(Math.max(0, at(0))) || !ready(pre.t))) continue;
       while (pre.step <= steps) {
         if (pre.step > 0 && performance.now() >= end) return false;
         const t = at(pre.step++);
@@ -2212,6 +2227,12 @@ export class LiveStage {
   update(t: number, stepDt?: number) {
     if (this.disposed || this.lent) return;
     if (this.lowMemory) this.sweepRigs(t);
+    // a paused landing's cloth run under way at this time: only its next slice until it's done, the frame unchanged
+    const held = this.prerolling.some(([, rig]) => rig.preroll?.step) && t === this.prerollT && stepDt === undefined;
+    if (held && !this.playback.playing && this.cloth && performance.now() >= this.scrubUntil && !this.prerollCloth(this.prerolling)) {
+      this.dirty = true;
+      return;
+    }
     // before the work, so anything it sets off (controls' change, a load) asks for the next frame
     this.dirty = false;
     this.drawnT = t;
@@ -2352,16 +2373,16 @@ export class LiveStage {
       this.drawSkeleton(m, rig, pose, m.visible && !rig.model); // stands in until her model loads
       m.active = rig;
     }
+    this.prerolling = prerolls;
+    this.prerollT = t;
     if (prerolls.length && scrubbing) {
       // the drag's end lands: run them in once its hold is over (nothing else asks for a frame then)
       clearTimeout(this.prerollWake);
       this.prerollWake = setTimeout(() => this.invalidate(), this.scrubUntil - performance.now() + 1);
     } else if (prerolls.length && !this.prerollCloth(prerolls)) {
-      this.settling = true;
       this.dirty = true; // the rest next frame: the last frame drawn stays up till then
       return;
     }
-    this.settling = prerolls.some(([, rig]) => rig.preroll);
     this.boneCache.clear(); // the members are posed: bone positions for this frame's lights and cameras
     // The timelines' material lighting, venue and members (after the loop: avatar tracks write to
     // each member's active rig). Without the venue the members keep their own material values.

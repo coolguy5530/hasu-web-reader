@@ -42,7 +42,9 @@ async function main() {
     await openLiveAt(browser, args.url, t);
     await sleep(settleMs); // the loading cover's fade, eased cameras, late textures
     // the cloth's run-in after a paused landing takes a few frames (LiveStage.clothSettling): the frame below shows its end
-    for (let i = 0; i < 60 && (await evaluate(`!!window.__liveStage.clothSettling?.()`)); i++) await sleep(500);
+    let settling = true;
+    for (let i = 0; i < 60 && (settling = await evaluate(`!!window.__liveStage.clothSettling?.()`)); i++) await sleep(500);
+    if (settling) console.warn(`t=${t}: capturing with the cloth not run in (still settling after 30 s)`);
     renderer ??= await evaluate(`(() => { const g = window.__liveStage.renderer.getContext(); const x = g.getExtension("WEBGL_debug_renderer_info"); return x ? g.getParameter(x.UNMASKED_RENDERER_WEBGL) : "?"; })()`);
     const dataUrl = await evaluate(`(() => {
       const s = window.__liveStage, r = s.renderer;
