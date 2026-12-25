@@ -18,10 +18,11 @@ function key(ja: string): string {
   return h.toString(36);
 }
 
-/** The English of a text, a name or a screen's word the game shows in Japanese; the Japanese when there's none */
-export function en(ja: string): string {
-  return table[key(ja)] ?? ja;
-}
+/** The English of a text, a name or a screen's word the game shows in Japanese; undefined when there's none */
+export const lookup = (ja: string): string | undefined => table[key(ja)];
 
-/** Whether there's English for it (else it's shown as the Japanese, which wants the Japanese font) */
-export const hasEnglish = (ja: string): boolean => key(ja) in table;
+/** The English of it, or the Japanese when there's none */
+export const en = (ja: string): string => lookup(ja) ?? ja;
+
+/** Whether a search's words are in the Japanese or its English */
+export const matches = (ja: string, words: string): boolean => ja.toLowerCase().includes(words) || !!lookup(ja)?.toLowerCase().includes(words);

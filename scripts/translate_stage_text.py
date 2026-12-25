@@ -182,8 +182,7 @@ def fill(en: str, m: re.Match, t: Text) -> str:
         if flt == "s":
             return "" if t.values[val].lstrip("+-") == "1" else "s"
         if flt == "ord":
-            n = int(t.values[val])
-            return val + "\x01" + ("th" if n % 100 in (11, 12, 13) else {1: "st", 2: "nd", 3: "rd"}.get(n % 10, "th"))
+            return val + "\x01" + ordinal(int(t.values[val])).removeprefix(t.values[val])
         if flt in SIGNED:
             return SIGNED[flt][t.values[val].startswith("-")]
         return val
@@ -556,12 +555,17 @@ def main() -> None:
     if unmatched:
         sys.exit(1)
     hashed: dict[str, str] = {}
+    # what the page shows that has no English mustn't share a key with what has some (it'd show the other's English)
+    left_out = {ja for ja in songs if ja not in out["songs"]} | set(ui["_placeholders"])
+    for ja in left_out:
+        hashed[key(ja)] = "\x00" + ja
     for cat in out.values():
         for ja, en in cat.items():
             k = key(ja)
             if hashed.get(k, en) != en:
                 sys.exit(f"two texts share the key {k}: {ja!r}")
             hashed[k] = en
+    hashed = {k: v for k, v in hashed.items() if not v.startswith("\x00")}
     OUT.write_text(json.dumps(hashed, ensure_ascii=False, separators=(",", ":")) + "\n")
     print("wrote", OUT.relative_to(ROOT))
 

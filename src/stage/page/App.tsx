@@ -12,7 +12,7 @@ import { LiveView } from "./LiveView";
 import { type Lent, type NamedDeck, chooseDeck, chooseSupport, chosenDeck, decksFor, saveDecks, savedDecks, supportCard } from "./decks";
 import { MODES, type Mode, loadChart, loadLibrary, loadStages } from "./load";
 import { SectionList, Sheet, Words, chip, jacketUrl } from "./parts";
-import { en } from "../english";
+import { matches } from "../english";
 
 /** what's open, kept in the address so a link or a reload comes back to it */
 interface Place { mode: Mode; group: number; stage: number; song: number }
@@ -108,7 +108,7 @@ function Stages({ lib, mode, groups, group, onMode, onGroup, onStage }: {
   const [q, setQ] = useState("");
   const songs = useMemo(() => new Map(lib.songs.map((s) => [s.id, s])), [lib]);
   const words = q.trim().toLowerCase();
-  const list = groups.filter((g) => !words || [g.name, en(g.name)].some((t) => t.toLowerCase().includes(words)) || (!!g.chara && (CAST_NAMES_EN[g.chara] ?? "").toLowerCase().includes(words)));
+  const list = groups.filter((g) => !words || matches(g.name, words) || (!!g.chara && (CAST_NAMES_EN[g.chara] ?? "").toLowerCase().includes(words)));
   const sections: [string, StageGroup[]][] = mode === "standard"
     ? [105, 104, 103].map((t) => [`${terms[t]} term`, list.filter((g) => g.term === t)]) : [["", list]];
   return (
@@ -298,7 +298,7 @@ function SongSheet({ songs, song, onPick, onClose }: { songs: Song[]; song: Song
         <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Song title" aria-label="Search songs"
           className={`h-11 w-full rounded-md border border-line bg-surface px-3 font-jp text-sm placeholder:text-muted ${FOCUS}`} />
         <ul className="mt-2">
-          {songs.filter((s) => !words || [s.title, en(s.title)].some((t) => t.toLowerCase().includes(words))).map((s) => (
+          {songs.filter((s) => !words || matches(s.title, words)).map((s) => (
             <li key={s.id}>
               <button type="button" onClick={() => onPick(s)} aria-current={s.id === song.id || undefined} className={`${line} ${s.id === song.id ? "text-action" : ""}`}>
                 <img src={jacketUrl(s)} alt="" width={44} height={44} loading="lazy" className="h-11 w-11 shrink-0 rounded object-cover" />

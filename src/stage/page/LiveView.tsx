@@ -107,7 +107,7 @@ export function LiveView({ lib, set, cast, onLeave }: { lib: Library; set: Stage
 function LiveCard({ lib, card, onClose }: { lib: Library; card: CardModel; onClose: () => void }) {
   const own = lib.cards.cards.find((c) => c.id === card.def.id);
   return (
-    <Sheet title={own?.name || (card.skill ? en(card.skill.data.name) : "Card")} onClose={onClose}>
+    <Sheet title={en(own?.name || card.skill?.data.name || "") || "Card"} onClose={onClose}>
       <div className="p-4">
         <p className="mb-3 text-sm">Costs <span className="font-medium tabular-nums">{card.cost} AP</span> now</p>
         {own ? <CardDetail lib={lib} card={own} cost={card.cost} /> : (

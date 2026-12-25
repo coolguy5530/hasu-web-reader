@@ -9,7 +9,7 @@ import { useMedia } from "../../useMedia";
 import { FRIEND } from "../engine/data";
 import { type Deck, type Library, type LibraryCard, canPlace, isFree, sideSlots } from "../library";
 import { CardFace, MOODS, RARITY, STYLES, Sheet, Words, chip, rarityName, skillIconUrl } from "./parts";
-import { en } from "../english";
+import { en, matches } from "../english";
 
 /** the game's sorts (GameDefine.CardSortType, less level and skill rank: every card here is at one level), and AP */
 type Sort = "new" | "rarity" | "appeal" | "smile" | "pure" | "cool" | "mental" | "bp" | "cost";
@@ -79,7 +79,7 @@ export function CardPicker({ lib, deck, chara, place: first, onPick, onClose }: 
     const cost = (c: LibraryCard) => (c.skill ? lib.cards.skills[c.skill].cost : 0);
     const sorted = fits
       .filter((c) => (!rarities.length || rarities.includes(c.rarity)) && (!styles.length || styles.includes(c.style)) && (!moods.length || moods.includes(c.mood)))
-      .filter((c) => !words || [c.name, en(c.name), ...(c.skill ? [lib.cards.skills[c.skill].text, en(lib.cards.skills[c.skill].text)] : [])].some((t) => t.toLowerCase().includes(words)))
+      .filter((c) => !words || matches(c.name, words) || (!!c.skill && matches(lib.cards.skills[c.skill].text, words)))
       // the best first, ties in the cards' order (the game's ThenBy OrderId); the arrow turns the whole list round (its Reverse)
       .sort((a, b) => sortValue(sort, b, cost(b)) - sortValue(sort, a, cost(a)) || a.id - b.id);
     return flip ? sorted.reverse() : sorted;
