@@ -35,8 +35,9 @@ function downloadFill(p: number | null): { width: string; pulse: boolean } {
 /** Taps and drags on a control stay off the picture (its swipe to the next card, its tap to show or hide the bar). */
 const keep = { onPointerDown: (e: React.PointerEvent) => e.stopPropagation(), onPointerUp: (e: React.PointerEvent) => e.stopPropagation(), onClick: (e: React.MouseEvent) => e.stopPropagation() };
 
-/** The play bar for `voice`: drawn from the clock each frame while it runs (no re-render per frame). */
-export function VoiceBar({ voice, lang, name, onInteract, className = "" }: {
+/** The play bar for `voice`: drawn from the clock each frame while it runs (no re-render per frame). `children`: more
+ *  buttons at its end (the picture's own, so the picture keeps one row of controls). */
+export function VoiceBar({ voice, lang, name, onInteract, className = "", children }: {
   voice: ActiveVoice;
   lang: Lang;
   /** the line's name, shown at the bar's start (the docked bar) */
@@ -44,6 +45,7 @@ export function VoiceBar({ voice, lang, name, onInteract, className = "" }: {
   /** any use of the bar (it stays shown a while longer) */
   onInteract?: () => void;
   className?: string;
+  children?: ReactNode;
 }) {
   const t = BAR_TEXT[lang];
   const track = useRef<HTMLDivElement>(null);
@@ -176,6 +178,7 @@ export function VoiceBar({ voice, lang, name, onInteract, className = "" }: {
         <div ref={knob} className="absolute top-1/2 h-3 w-3 -translate-x-1/2 -translate-y-1/2 rounded-full bg-white shadow" />
       </div>
       <span ref={time} className="shrink-0 pr-1 font-sans text-[11px] tabular-nums text-white/85" />
+      {children}
     </div>
   );
 }

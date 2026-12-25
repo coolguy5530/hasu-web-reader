@@ -283,6 +283,34 @@ export function CardPage({ series, cards, index, lang, save, list, onBack, onOpe
   const fb = card.fb ?? [];
   const pool = (card.pool ?? []).filter((g) => !fb.includes(g));
   const title = lang === "en" ? (detail?.en?.name ?? card.en ?? card.name) : card.name;
+  // the play bar is up: it takes the picture's bottom row, the version switch giving way until it hides
+  const barUp = !!pageVoice && barShown;
+  /** the picture's buttons (the line list, subtitles, full screen): round in the corner, or plain inside the play bar */
+  const pictureButtons = (inBar: boolean) => {
+    const look = (on = true) =>
+      inBar
+        ? `flex h-9 w-9 shrink-0 items-center justify-center rounded-full hover:bg-white/15 ${on ? "text-white" : "text-white/45"} ${FOCUS}`
+        : `flex h-10 w-10 items-center justify-center rounded-full backdrop-blur ${on ? "bg-black/55 text-white hover:bg-black/70" : "bg-black/40 text-white/45 hover:bg-black/60"} ${FOCUS}`;
+    return (
+      <>
+        {detail?.voices && (
+          <button type="button" onClick={() => setPicker(true)} aria-label={BAR_TEXT[lang].lines} title={BAR_TEXT[lang].lines} className={look()}>
+            <ListMusic size={16} />
+          </button>
+        )}
+        {detail?.voiceText && (
+          <button type="button" onClick={() => setSubsOn((on) => !on)} aria-pressed={subsOn} aria-label={p.subs} title={p.subs} className={look(subsOn)}>
+            <Captions size={16} />
+          </button>
+        )}
+        {media === "art" && (
+          <button type="button" onClick={() => setZoom(true)} aria-label={p.zoom} title={p.zoom} className={look()}>
+            <Expand size={16} />
+          </button>
+        )}
+      </>
+    );
+  };
   const subTitle = lang === "en" && title !== card.name ? card.name : null;
 
   return (
@@ -319,11 +347,11 @@ export function CardPage({ series, cards, index, lang, save, list, onBack, onOpe
             subsOn={subsOn}
             // the movie on screen, when the line on the channel is its own: it follows the line's clock
             movieVoice={pageVoice?.movie && pageVoice.source === media ? pageVoice : null}
-            subLift={pageVoice && barShown ? 98 : 54}
+            subLift={54}
             onTap={pageVoice ? () => (barShown ? setBarShown(false) : bumpBar()) : undefined}
           >
             {/* before / after training (the popup's Training segment), on the picture where the art or home movie has both */}
-            {(media === "art" ? hasAfter : media === "home" && (card.home?.length ?? 0) > 1) && (
+            {!barUp && (media === "art" ? hasAfter : media === "home" && (card.home?.length ?? 0) > 1) && (
               <div className="absolute bottom-2.5 left-2.5 z-30 rounded-full bg-black/55 backdrop-blur">
                 <Segmented
                   label={p.version}
@@ -336,7 +364,7 @@ export function CardPage({ series, cards, index, lang, save, list, onBack, onOpe
                 />
               </div>
             )}
-            {media === "training" && bothTrainVoices && (
+            {!barUp && media === "training" && bothTrainVoices && (
               <div className="absolute bottom-2.5 left-2.5 z-30 rounded-full bg-black/55 backdrop-blur">
                 <Segmented
                   label={p.training}
@@ -352,9 +380,14 @@ export function CardPage({ series, cards, index, lang, save, list, onBack, onOpe
                 />
               </div>
             )}
-            {/* the play bar, above the corner buttons */}
-            {pageVoice && barShown && (
-              <VoiceBar voice={pageVoice} lang={lang} onInteract={bumpBar} className="absolute inset-x-2 bottom-[54px] z-30 rounded-full bg-black/60 pl-0.5 pr-1.5 backdrop-blur" />
+            {/* one row of controls along the picture's bottom: while a line is on, the play bar with the picture's
+                buttons at its end; otherwise the version switch (left) and those buttons (right) */}
+            {barUp ? (
+              <VoiceBar voice={pageVoice!} lang={lang} onInteract={bumpBar} className="absolute inset-x-2 bottom-2.5 z-30 rounded-full bg-black/60 pl-0.5 pr-1 backdrop-blur">
+                {pictureButtons(true)}
+              </VoiceBar>
+            ) : (
+              <div className="absolute bottom-2.5 right-2.5 z-30 flex gap-1.5">{pictureButtons(false)}</div>
             )}
             {picker && detail?.voices && (
               <VoicePicker
@@ -370,36 +403,6 @@ export function CardPage({ series, cards, index, lang, save, list, onBack, onOpe
                 }}
               />
             )}
-            <div className="absolute bottom-2.5 right-2.5 z-30 flex gap-1.5">
-              {detail?.voices && (
-                <button
-                  type="button"
-                  onClick={() => setPicker(true)}
-                  aria-label={BAR_TEXT[lang].lines}
-                  title={BAR_TEXT[lang].lines}
-                  className={`flex h-10 w-10 items-center justify-center rounded-full bg-black/55 text-white backdrop-blur hover:bg-black/70 ${FOCUS}`}
-                >
-                  <ListMusic size={16} />
-                </button>
-              )}
-              {detail?.voiceText && (
-                <button
-                  type="button"
-                  onClick={() => setSubsOn((on) => !on)}
-                  aria-pressed={subsOn}
-                  aria-label={p.subs}
-                  title={p.subs}
-                  className={`flex h-10 w-10 items-center justify-center rounded-full backdrop-blur ${subsOn ? "bg-black/55 text-white hover:bg-black/70" : "bg-black/40 text-white/45 hover:bg-black/60"} ${FOCUS}`}
-                >
-                  <Captions size={16} />
-                </button>
-              )}
-              {media === "art" && (
-                <button type="button" onClick={() => setZoom(true)} aria-label={p.zoom} title={p.zoom} className={`flex h-10 w-10 items-center justify-center rounded-full bg-black/55 text-white backdrop-blur hover:bg-black/70 ${FOCUS}`}>
-                  <Expand size={16} />
-                </button>
-              )}
-            </div>
           </Stage>
           {/* what the picture shows (the popup's Show segment): only where there's more than the art */}
           {!!(card.home?.length || card.movie || detail?.training) && (
