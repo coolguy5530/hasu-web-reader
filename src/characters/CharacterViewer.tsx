@@ -14,6 +14,7 @@ import { isTouch } from "../live/touch";
 import { LENS_STEPS, RATIOS, formatMm, fovToMm, lensStepToMm, mmToFov, mmToLensStep } from "../live/photo";
 import { canCopyPng, captureStagePng, frameCrop, type ShotRegion } from "../live/screenshot";
 import { characterOf, faceOf, loadCostumeCatalog, outfitOf, rigKey, type CatalogCostume, type CostumeCatalog } from "../live/wardrobe";
+import { costumeTitle } from "../live/costumeTitle";
 import { CharacterStage, DEFAULT_FOV, FLOOR_LIMITS, LEVEL_FLOOR, type Angle, type CanvasLine, type Floor, type Place, type Shot, type StageStatus } from "./characterStage";
 import { liveAudioUrl, loadLive, type LiveInfo } from "./performance";
 import { assignParts, joinPart, switchPart } from "./group";
@@ -267,11 +268,12 @@ function defaultCostume(catalog: CostumeCatalog, cid: number): string | null {
   return (recent ?? options[0])?.id ?? null;
 }
 
-/** A costume's name: its masterdata series in English, and in Japanese. */
-function costumeLabel(catalog: CostumeCatalog | null, id: string): { en: string; ja: string } {
+/** A costume's name and the line under it (costumeTitle: a live costume's song, else its masterdata series). */
+function costumeLabel(catalog: CostumeCatalog | null, id: string): { name: string; sub: string } {
   const c = catalog?.costumes.find((x) => x.id === id);
-  const series = c ? catalog!.series[String(c.seriesId)] : undefined;
-  return { en: series?.en ?? c?.nameJa ?? id.replace("3d_costume_", ""), ja: series?.ja ?? c?.nameJa ?? "" };
+  if (!c || !catalog) return { name: id.replace("3d_costume_", ""), sub: "" };
+  const { name, sub } = costumeTitle(c, catalog);
+  return { name, sub: sub || c.nameJa };
 }
 
 /** An expression's key in words: `expression_laugh-close` -> "laugh, eyes closed". */
@@ -1511,9 +1513,9 @@ export default function CharacterViewer() {
       >
         {member && <NamePlate member={member} />}
         {costume && (
-          <p className={`max-w-full truncate rounded-md px-2 py-1 text-xs ${WINDOW}`} title={costume.ja}>
-            {costume.en}
-            {costume.ja && <span className={`ml-1.5 hidden font-jp sm:inline ${SOFT_TEXT}`}>{costume.ja}</span>}
+          <p className={`max-w-full truncate rounded-md px-2 py-1 text-xs ${WINDOW}`} title={costume.sub}>
+            {costume.name}
+            {costume.sub && <span className={`ml-1.5 hidden font-jp sm:inline ${SOFT_TEXT}`}>{costume.sub}</span>}
           </p>
         )}
         {!member && <h1 className="text-lg font-semibold">Characters in 3D</h1>}
@@ -2252,7 +2254,7 @@ function OutfitPanel({ cid, catalog, worn, onPick, looks }: {
       </div>
       <div className="grid grid-cols-[repeat(auto-fill,minmax(108px,1fr))] gap-3 md:grid-cols-[repeat(auto-fill,minmax(150px,1fr))]">
         {costumes.map((c) => {
-          const { en, ja } = costumeLabel(catalog, c.id);
+          const { name: en, sub } = costumeLabel(catalog, c.id);
           const on = c.id === outfit;
           const theirs = c.characterId !== cid;
           return (
@@ -2261,7 +2263,7 @@ function OutfitPanel({ cid, catalog, worn, onPick, looks }: {
                 onClick={() => onPick(wear(c.id))}
                 disabled={!c.exported}
                 aria-pressed={on}
-                title={`${ja || c.nameJa} (${c.id})`}
+                title={`${sub || c.nameJa} (${c.id})`}
                 className={`flex w-full flex-col overflow-hidden rounded-lg bg-[var(--mc-soft)] text-left disabled:cursor-not-allowed focus-visible:outline focus-visible:outline-[3px] focus-visible:outline-offset-2 focus-visible:outline-game-accent ${pickedRing(on)}`}
               >
                 <div className="relative aspect-[3/4] w-full">
@@ -2283,7 +2285,7 @@ function OutfitPanel({ cid, catalog, worn, onPick, looks }: {
                 </div>
                 <div className="bg-white px-2 py-1.5">
                   <div className={`truncate text-sm ${c.exported ? "" : SOFT_TEXT}`}>{en}</div>
-                  <div className={`truncate font-jp text-[11px] ${SOFT_TEXT}`}>{c.exported ? ja : "Not available"}</div>
+                  <div className={`truncate font-jp text-[11px] ${SOFT_TEXT}`}>{c.exported ? sub : "Not available"}</div>
                 </div>
               </button>
               {c.exported && <StarButton on={favs.includes(c.id)} onToggle={() => toggleFav(c.id)} label={en} />}

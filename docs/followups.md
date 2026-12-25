@@ -23,10 +23,10 @@ Other sessions have these. Check before starting something that overlaps.
 
 ## Choreo viewer (`live.html`)
 
-- **Live costumes named after their songs** (#549, milestone "Costume names") (2026-12-25): the masterdata only numbers
-  them (`ライブ衣装01`, "Live costume 01" in the cast editor and character viewer) and links none to a song; the
-  recordings show the songs each was worn for, a whole block at a time. The user names each one's song; it becomes the
-  label, with the series name under it, and a row in `docs/data-not-from-the-dump.md`.
+- **Costume catalog rebuilt from the bucket picks up non-lives** (#554) (2026-12-25, from #549):
+  `build_live_costume_catalog.py` takes every `live/*/index.json`, so its lives gain `charts` and the beta-only
+  `sifas-so1060`, and the committed `live_costumes.json` is behind the bucket (With×MEETS streams exported since).
+  #549 added only the song names. Skip non-lives and beta-only folders, then rebuild.
 - **Particle size limits, 3D rotation and long prewarms** (#505) (2026-12-24): measured in Unity for School Idol Stage; the live
   viewer caps sizes by the view's height (Unity: width), leaves out two start angles (five cloud systems on stages 04, 21, 38)
   and starts long-lived systems thin. Fix, then check against the archive video.
