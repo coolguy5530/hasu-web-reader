@@ -16,9 +16,6 @@ Other sessions have these. Check before starting something that overlaps.
   times and slow frames on phones, through the site's own events and the admin page (`docs/monitoring.md`).
 - **Card pages in the card game's English?** (#547) (put off 2026-12-25): whether the card pages switch from kachagain's and linkura's
   wording to the card game's own, so a card reads the same on both (the user's call).
-- **Subtitles for the voices in a School Idol Stage live** (#545) (asked for 2026-12-25, not started): the card's line with its cut-in, and the
-  singers' cheers and section words (`src/stage/view/voices.ts`). Card lines can reuse the card pages' timed transcripts (#498, `voiceSubs`);
-  the singers' lines have none yet. English stays beta-only, as on the card pages.
 - **Akiba Dome floor** (`fes-20250126`): the venue scene holds two venue sets,
   `Sc_bg030_AkibaDome` and `Sc_bg030_AkibaDome_AfterMC`, at the same place, so their floors z-fight. Which
   set shows when has to come from the game's code, not a guess (worktree `stage-floor`). The same session
