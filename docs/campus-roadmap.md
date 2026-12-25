@@ -18,7 +18,7 @@ hasu-web-reader's `docs/data-not-from-the-dump.md`, or a bucket write).
 | M4 | Student council room (生徒会室) at warm dusk | Unity walk (2026-12-24) | #33 |
 | M5 | Lines with their motions and expressions | planned | #3 |
 | M6 | A living campus: members walking on a day's schedule | idea **(ask: schedule)** | #5 |
-| M7 | Performances on the campus; The Buds' crowd | idea **(ask)** | #6, #7 |
+| M7 | Performances on the campus; The Buds' crowd | in progress: The Buds' crowd (#7, Unity `CampusCrowd`: off while roaming, `B`/HUD opt-in, walk-through, off by default on phones; user's decisions 2026-12-25); performances (#6 / #34) left, which will call its performance hook | #6, #7 |
 | M8 | Story quests: the chapters as quests with waypoints, chapter 1 first | scoped | #11 |
 | M10 | Minigames from the story: brewing tea, fishing, carrying boxes, rafting, where the story has them | scoped (2026-12-24): tea first, rules borrowed from open-source games **(ask: each game's rules row)** | #12 (#36–#40) |
 | M11 | The rhythm game on a stage, the live behind the notes (flagship) | idea **(ask)**; charts to decode first | #13 |

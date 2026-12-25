@@ -39,13 +39,16 @@ namespace HasuCampus
             [1051] = Hex("#1ebecd"), [1052] = Hex("#f08a5d"),
         };
 
-        VisualElement root, prompt, window, buttons, menu, menuGrid, mapLayer, mapBox, mapImage, arrow, loading;
+        VisualElement root, prompt, window, buttons, menu, menuGrid, mapLayer, mapBox, mapImage, arrow, loading, crowdButton;
         VisualElement who, concert, progress;
         Label elapsed;
         int lastSecond = -1;
-        Label promptLabel, nameLabel, jaLabel, enLabel, footLabel, loadingLabel;
+        Label promptLabel, nameLabel, jaLabel, enLabel, footLabel, loadingLabel, crowdLabel;
         /// <summary>The prompt button's words now (CampusBootstrap.Prompt), or null while it's hidden.</summary>
         public string PromptText { get; private set; }
+        /// <summary>The crowd toggle button's words now, or null while it's hidden.</summary>
+        public string CrowdButtonText => crowdButton != null && crowdButton.style.display == DisplayStyle.Flex ? crowdLabel?.text : null;
+        bool? crowdButtonOn;
         readonly Dictionary<int, VisualElement> pins = new Dictionary<int, VisualElement>();
         readonly Dictionary<int, Texture2D> icons = new Dictionary<int, Texture2D>();
         FontDefinition? story;
@@ -201,15 +204,27 @@ namespace HasuCampus
             mapLayer.style.display = DisplayStyle.None;
             root.Add(mapLayer);
 
-            // who you walk as: the button top right (where the browser has Home) and the menu
+            // who you walk as: the button top right (where the browser has Home) and the menu; beside it the opt-in
+            // crowd toggle (campus only, when the crowd's data is there)
+            var topRight = new VisualElement { pickingMode = PickingMode.Ignore };
+            topRight.style.position = Position.Absolute;
+            topRight.style.right = 24;
+            topRight.style.top = 24;
+            topRight.style.flexDirection = FlexDirection.Row;
+            topRight.style.alignItems = Align.Center;
+            crowdButton = Pill(null, Ink);
+            crowdButton.style.backgroundColor = Color.white;
+            crowdButton.style.marginRight = 14;
+            crowdLabel = Text("Crowd: Off (B)", 26, crowdButton);
+            crowdButton.RegisterCallback<ClickEvent>(e => { e.StopPropagation(); boot.Crowd?.ToggleUserEnabled(); });
+            crowdButton.style.display = DisplayStyle.None;
+            topRight.Add(crowdButton);
             who = Pill(null, Ink);
             who.style.backgroundColor = Color.white;
-            who.style.position = Position.Absolute;
-            who.style.right = 24;
-            who.style.top = 24;
             Text("Characters", 26, who);
             who.RegisterCallback<ClickEvent>(e => { e.StopPropagation(); ToggleMenu(); });
-            root.Add(who);
+            topRight.Add(who);
+            root.Add(topRight);
             menu = new VisualElement();
             menu.style.position = Position.Absolute;
             menu.style.left = menu.style.right = menu.style.top = menu.style.bottom = 0;
@@ -280,6 +295,7 @@ namespace HasuCampus
             who.style.display = playing ? DisplayStyle.None : DisplayStyle.Flex;
             if (playing)
             {
+                UpdateCrowdButton(false);
                 loading.style.display = mapLayer.style.display = DisplayStyle.None;
                 ShowPrompt(null);
                 var show = boot.Performance;
@@ -297,10 +313,10 @@ namespace HasuCampus
             var error = boot.Performance != null ? boot.Performance.Error : null;
             loading.style.display = boot.Busy || failed || error != null ? DisplayStyle.Flex : DisplayStyle.None;
             loadingLabel.text = failed ? "Couldn't load the campus." : error ?? "Loading…";
-            if (boot.state != CampusBootstrap.State.Ready) { ShowPrompt(null); return; }
+            if (boot.state != CampusBootstrap.State.Ready) { ShowPrompt(null); UpdateCrowdButton(false); return; }
             if (map == null && boot.Map != null) SetMap(boot.Map);
             // (the places and the wardrobe, CampusMenu, take the keys while open)
-            if (boot.Menu != null && boot.Menu.Open) { ShowPrompt(null); UpdateMap(); return; }
+            if (boot.Menu != null && boot.Menu.Open) { ShowPrompt(null); UpdateCrowdButton(false); UpdateMap(); return; }
             if (Input.GetKeyDown(KeyCode.C)) ToggleMenu();
             else if (Input.GetKeyDown(KeyCode.Escape))
             {
@@ -312,7 +328,24 @@ namespace HasuCampus
             else if (!MenuOpen && OnCampus && Input.GetKeyDown(KeyCode.M)) ToggleMap();
 
             ShowPrompt(Talking || MenuOpen || fullMap ? null : boot.Prompt);
+            // (hidden while talking or with a menu or the whole map open, when B doesn't toggle it either)
+            UpdateCrowdButton(!Talking && !MenuOpen && !fullMap && OnCampus && boot.Crowd != null && boot.Crowd.Available);
             UpdateMap();
+        }
+
+        /// <summary>The top-right crowd toggle pill: shown on the campus when crowd data is available, accented when on.</summary>
+        void UpdateCrowdButton(bool show)
+        {
+            if (crowdButton == null) return;
+            crowdButton.style.display = show ? DisplayStyle.Flex : DisplayStyle.None;
+            if (!show) return;
+            bool on = boot.Crowd.UserEnabled;
+            if (crowdButtonOn == on) return;
+            crowdButtonOn = on;
+            crowdLabel.text = on ? "Crowd: On (B)" : "Crowd: Off (B)";
+            crowdButton.style.backgroundImage = on ? new StyleBackground(gradient) : new StyleBackground(StyleKeyword.None);
+            crowdButton.style.backgroundColor = on ? Color.clear : Color.white;
+            crowdButton.style.color = on ? Color.white : Ink;
         }
 
         /// <summary>The prompt button with these words (E's), or hidden for null; its text set only when they change.</summary>

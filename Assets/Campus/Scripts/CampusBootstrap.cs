@@ -46,7 +46,9 @@ namespace HasuCampus
         public HikariStage Hikari { get; private set; }
         public HikariPerformance Performance => Hikari != null ? Hikari.Performance : null;
         public bool Performing => Performance != null && Performance.Active;
+        public CampusCrowd Crowd { get; private set; }
         FieldStage.Set savedSet;
+        bool savedCrowdToggle;
         public System.Func<KeyCode, bool> KeyDown = Input.GetKeyDown;
         bool AtStage => Stage != null && !Stage.Moving && Near == null && Stage.InReach(Player.transform.position);
         public CampusTalks Talks { get; private set; }
@@ -268,6 +270,7 @@ namespace HasuCampus
                 WatchSky(scene);
                 yield return FieldStage.Load(savedSet, s => Stage = s);
                 yield return HikariStage.Load(s => Hikari = s);
+                Crowd = CampusCrowd.Load(scene, savedCrowdToggle);
             }
             else if ((roomCollider = Keep(CampusColliders.Load(id, true, out report))) == null) { Fail(report); yield break; }
             if (report != null) Debug.Log("[campus] " + report);
@@ -281,6 +284,12 @@ namespace HasuCampus
             bool releaseStage = Stage != null;
             bool releaseHikari = Hikari != null;
             if (releaseStage) savedSet = Stage.Current;
+            if (Crowd != null)
+            {
+                savedCrowdToggle = Crowd.UserEnabled;
+                Destroy(Crowd.gameObject);
+                Crowd = null;
+            }
             var op = SceneManager.UnloadSceneAsync(PlaceScene);
             while (op != null && !op.isDone) yield return null;
             if (releaseStage)
@@ -883,6 +892,11 @@ namespace HasuCampus
             if (free && Input.GetKeyDown(KeyCode.P)) { ShowPlaces(); return; }
             if (free && KeyDown(KeyCode.E) && Interact()) return;
             if (free && mine && Input.GetKeyDown(KeyCode.F)) { ShowWardrobe(); return; }
+            if (free && Place == Campus && Crowd != null && Crowd.Available && KeyDown(KeyCode.B))
+            {
+                Crowd.ToggleUserEnabled();
+                return;
+            }
             // who's near enough to talk to, a few times a second (as the browser's onTick)
             nearCheck -= Time.deltaTime;
             if (nearCheck <= 0)
@@ -931,6 +945,11 @@ namespace HasuCampus
             if (Performing) Performance.Leave();
             Application.logMessageReceived -= SkyVariantFellBack;
             FreeStandIns();
+            if (Crowd != null)
+            {
+                Destroy(Crowd.gameObject);
+                Crowd = null;
+            }
             if (Player != null) Destroy(Player.gameObject);
             foreach (var s in Slots) if (s.member != null) Destroy(s.member.gameObject);
             foreach (var disc in storyMarkers.Values.Append(marker))

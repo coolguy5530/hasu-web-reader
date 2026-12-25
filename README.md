@@ -50,7 +50,8 @@ game dump, the bundle index, the asset store and the Mac's heavy-job lock; the c
 
 **Controls**: WASD or the arrow keys (keys run, Shift walks), drag with a mouse button to turn the view, the wheel zooms.
 Near a member, **E** (or the Talk button) talks to her; Space, Enter or a click for her next line, Esc or Bye to close.
-**M** (or a click on the minimap) opens the whole map; **C** (or Characters) picks who you walk as. **P**: the places
+**M** (or a click on the minimap) opens the whole map; **C** (or Characters) picks who you walk as; **B** (or the
+Crowd pill on the campus) toggles The Buds' crowd on the gate road. **P**: the places
 (the campus and the rooms). In her own room, E by her wardrobe (or F anywhere in it, for now): her outfits. In a list,
 the arrow keys and Enter, or a click; Esc closes it.
 
@@ -148,6 +149,12 @@ the motions (`MOTIONS` in `tools/make_manifest.py`), run `make_manifest.py` agai
 - A wardrobe in every room: Megumi's and Izumi's named in their scenes; the other nine spots picked by eye with the user
   (2026-12-23): by the clothes or clothes furniture Ginko's, Hime's, Kosuzu's, Tsuzuri's, Kozue's and Rurino's rooms show,
   and by the bed or shelves in Ceras's, Kaho's and Sayaka's, which show none.
+- The Buds' crowd on the gate road (`CampusCrowd`, M7 #7): reads `live/crowd/3d_stage_38_audience.json` at run time from
+  `AssetStore.Root` and clones Stage 38's 7 base character Animators with two URP instanced shaders
+  (`HasuCampus/AudienceBody` and `HasuCampus/AudiencePenlight`). Kept off while roaming (and off by default on phones even
+  during performances), zero colliders (walk-through), toggled with **B** or the top-right Crowd pill. Hooks for the
+  Stage 38 performance (#34: `SetPerformanceActive`, `SetBodyColor`, `SetPenlightColors`, `TriggerAnimation`) are in
+  place; nothing calls them yet, so the crowd plays its controller's default state in the venue's own colours.
 
 Not yet: touch controls,
 the show's lighting (its timeline's own tracks don't load). The message window can't set the game's line spacing (−26:
@@ -248,8 +255,11 @@ screen and barrier, climbs to the landing and visits a room. Its views are `out/
 from the terraces to the center of the deck and visits a room. Its pictures are `out/unity_hikari*.png`.
 `CampusPerformanceTest` tests the audio sample clock separately and uses a fixed clock for the silent
 `hikari-performance` clip, skipping between the opening, reveal, gold wave, screens and return. It always
-uses `out/screen-test/` for screen footage. Only put non-film test animations there. Omit
-`-testFilter CampusWalkTest` above to run all the play-mode tests together.
+uses `out/screen-test/` for screen footage. Only put non-film test animations there.
+`CampusCrowdTest` checks the default-off roaming state, toggles The Buds' crowd via `B`, verifies animated rigs,
+records `out/unity_crowd_off.png`, `out/unity_crowd_on.png` and the 90-frame `crowd-off` and `crowd` clips (one path, before and after), walks straight through a
+dense crowd cluster (zero colliders), checks the desktop/mobile performance truth table and verifies a room round-trip.
+Omit `-testFilter CampusWalkTest` above to run all the play-mode tests together.
 
 `CampusCouncilTest` walks up to the second marker, enters, walks against the table, looks round and returns
 through the sliding doors. It checks entry through Places, teardown and recovery from a failed room load.
@@ -279,7 +289,8 @@ between `Begin` and `End` as JPEGs in `out/clips/<name>/`, at the tests' 30 fram
 over them when `CAMPUS_HUD_SHOTS=1`. It leaves out frames the camera drew elsewhere, and any while its `pause` holds (a
 place loading). `python3 tools/make_clip.py [name ...]` joins each into `out/clips/<name>.mp4` with ffmpeg. The tests
 record `walk-run` (CampusWalkTest), `talk-ginko` (CampusParityTest), `wardrobe` and `door-marker` (CampusRoomsTest),
-`council` (CampusCouncilTest), `hikari` (CampusHikariStageTest) and `hikari-performance` (CampusPerformanceTest).
+`council` (CampusCouncilTest), `hikari` (CampusHikariStageTest), `hikari-performance` (CampusPerformanceTest) and `crowd-off`
+and `crowd` (CampusCrowdTest).
 A new visible change records its own. Upload the MP4 to the docs bucket and link it in the PR, like the pictures.
 
 A Unity project opens in one process at a time: working in another worktree, give it its own copy (its `Library/`
