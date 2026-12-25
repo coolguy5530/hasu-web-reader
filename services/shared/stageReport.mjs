@@ -22,4 +22,5 @@ export const STAGE_STARTED = ["playing", "left", "retired", "restarted", "cleare
 /** outcomes logged as WARNING (with a script error or a lost WebGL context too) */
 export const STAGE_FAILED = ["load-failed", "killed", "killed-hidden", "discarded"];
 export const STAGE_MODES = ["standard", "learning", "dream", "daily", "grade", "challenge"];
-export const STAGE_STEPS = ["stages", "chart", "live"];
+/** what didn't load: the stage lists, the song's chart, the stage or deck (something the engine doesn't port), the live */
+export const STAGE_STEPS = ["stages", "chart", "set", "live"];
