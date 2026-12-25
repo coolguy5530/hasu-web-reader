@@ -1292,11 +1292,12 @@ export class MvStage implements PreviewSource {
   /**
    * The effect distortion buffer (EffectDistortionManager, stageInfo.enableEffectDistortion: 0728's water, 0538's and
    * 0597's draw nothing): ColorMap-Mask-Distortion's DistortedUvBuffer twins (MvEffects' DISTORTION_LAYER) added up
-   * through the MV camera into a half-size float target cleared to 0, for the post's ApplyDistortion.
+   * through the MV camera into a float target the frame's size, cleared to 0, for the post's ApplyDistortion.
    */
   private readonly drawEffectDistortion = (depth: THREE.Texture): THREE.Texture => {
     const size = this.renderer.getDrawingBufferSize(_size2);
-    const w = Math.max(1, Math.floor(size.x / 2)), h = Math.max(1, Math.floor(size.y / 2));
+    // (full size: DistortedUvBufferPass draws against the camera's depth target, so its buffer is the camera's size)
+    const w = size.x, h = size.y;
     if (!this.distortionTarget || this.distortionTarget.width !== w || this.distortionTarget.height !== h) {
       this.distortionTarget?.dispose();
       this.distortionTarget = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, depthBuffer: false, colorSpace: THREE.NoColorSpace });
