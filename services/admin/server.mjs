@@ -22,7 +22,7 @@ import {
 import { createLogging, createMetadataAuth, createMonitoring, createStorage } from "../shared/gcp.mjs";
 import { cleanName, createBetaStore } from "../shared/betaStore.mjs";
 import { createFixStore } from "../shared/fixStore.mjs";
-import { STAGE_FAILED, STAGE_OUTCOMES, STAGE_STARTED } from "../shared/stageReport.mjs";
+import { STAGE_FAILED, STAGE_KILLED, STAGE_OUTCOMES, STAGE_STARTED } from "../shared/stageReport.mjs";
 import { VIEWER_BGS, VIEWER_FAILS } from "../shared/viewerReport.mjs";
 import { SIGNIN_PAGE_HEADERS, isLocal, log, readJsonBody, sameOriginJson, send } from "../shared/http.mjs";
 
@@ -388,10 +388,11 @@ export function summarizeViewer(entries) {
 /**
  * The signer's stage-report events (School Idol Stage, src/stage/telemetry.ts on the idol-stage slice) -> runs (one per
  * tag `s`: its last report), by how they ended; the load time (Play to the Start button) at p50 / p95; per device the
- * runs, how many started and were cleared, the load time, the median frame rate and share of slow frames (over 50 ms)
- * while playing, the runs with a frame over 250 ms, and the ones reloaded or killed mid-live; the most played stages and
- * songs (runs started, cleared, missed) and the cards most decks had; and the latest failures (didn't load, killed,
- * a script error, a lost WebGL context), newest first. Localhost is left out (the signer drops it too).
+ * runs, how many started and were cleared, the load time, over runs played 10 s or more the median frame rate and share
+ * of slow frames (over 50 ms) and how many had a frame over 250 ms, and the ones reloaded or killed mid-live; the most
+ * played stages (per mode) and songs (runs started, cleared, missed) and the cards most decks had; the runs that failed
+ * (didn't load, killed) and those with a script error or a lost WebGL context; and the latest of both, newest first.
+ * Localhost is left out (the signer drops it too).
  */
 const STAGE_STARTED_SET = new Set(STAGE_STARTED);
 const STAGE_LOADED = (r) => Number.isFinite(r.loadMs) && r.outcome !== "load-failed" && r.outcome !== "left-loading";
@@ -402,7 +403,8 @@ export function summarizeStage(entries) {
     if (r?.event !== "stage-report" || r.page !== "stage" || !r.s || LOCAL_SITE.test(r.site ?? "")) continue;
     const key = `${r.site ?? ""}\t${r.s}`;
     const prev = last.get(key);
-    if (!prev || (r.n ?? 0) >= (prev.r.n ?? 0)) last.set(key, { r, t: e.timestamp });
+    // entries come newest first: on a tie the newer stays
+    if (!prev || (r.n ?? 0) > (prev.r.n ?? 0)) last.set(key, { r, t: e.timestamp });
   }
   const outcomes = Object.fromEntries(STAGE_OUTCOMES.map((o) => [o, 0]));
   const sites = {};
@@ -413,10 +415,12 @@ export function summarizeStage(entries) {
   const cards = {};
   const failures = [];
   let started = 0;
+  let failed = 0;
+  let troubled = 0;
   for (const { r, t } of last.values()) {
     if (r.outcome in outcomes) outcomes[r.outcome]++;
     bump(sites, r.site ?? "?");
-    const d = (devices[r.device ?? "desktop"] ??= { runs: 0, started: 0, cleared: 0, missed: 0, load: [], fps: [], slow: [], long: 0, reloaded: 0, killed: 0 });
+    const d = (devices[r.device ?? "desktop"] ??= { runs: 0, started: 0, cleared: 0, missed: 0, load: [], timed: 0, fps: [], slow: [], long: 0, reloaded: 0, killed: 0 });
     d.runs++;
     if (STAGE_LOADED(r)) loadMs.push(r.loadMs), d.load.push(r.loadMs);
     const on = STAGE_STARTED_SET.has(r.outcome);
@@ -426,21 +430,29 @@ export function summarizeStage(entries) {
       if (r.outcome === "cleared") d.cleared++;
       if (r.outcome === "missed") d.missed++;
       if (r.outcome === "reloaded") d.reloaded++;
-      if (r.outcome === "killed" || r.outcome === "killed-hidden" || r.outcome === "discarded") d.killed++;
-      // a frame rate needs a few seconds of play
-      if (r.frames > 0 && r.secs >= 10) d.fps.push(r.frames / r.secs), d.slow.push((r.slow ?? 0) / r.frames);
-      if (r.long > 0) d.long++;
-      for (const [map, id, extra] of [[stages, r.stage, { mode: r.mode }], [songs, r.song, {}]]) {
+      if (STAGE_KILLED.includes(r.outcome)) d.killed++;
+      // frames need a few seconds of play (a short run is mostly the first frames' warm-up)
+      if (r.frames > 0 && r.secs >= 10) {
+        d.timed++;
+        d.fps.push(r.frames / r.secs);
+        d.slow.push((r.slow ?? 0) / r.frames);
+        if (r.long > 0) d.long++;
+      }
+      for (const [map, id, key, extra] of [[stages, r.stage, `${r.mode ?? ""}\t${r.stage}`, { mode: r.mode }], [songs, r.song, r.song, {}]]) {
         if (id == null) continue;
-        const x = map.get(id) ?? { id, ...extra, runs: 0, cleared: 0, missed: 0 };
+        const x = map.get(key) ?? { id, ...extra, runs: 0, cleared: 0, missed: 0 };
         x.runs++;
         if (r.outcome === "cleared") x.cleared++;
         if (r.outcome === "missed") x.missed++;
-        map.set(id, x);
+        map.set(key, x);
       }
       for (const c of new Set(r.deck ?? [])) if (c) bump(cards, c);
     }
-    if (STAGE_FAILED.includes(r.outcome) || r.errors > 0 || r.glLost) {
+    const isFailed = STAGE_FAILED.includes(r.outcome);
+    const isTroubled = r.errors > 0 || r.glLost === true;
+    if (isFailed) failed++;
+    if (isTroubled) troubled++;
+    if (isFailed || isTroubled) {
       failures.push({
         t, outcome: r.outcome, step: r.step, error: r.error, errors: r.errors, glLost: r.glLost, at: r.t,
         stage: r.stage, song: r.song, device: r.device, os: r.os, browser: r.browser, site: r.site,
@@ -452,6 +464,7 @@ export function summarizeStage(entries) {
     runs: last.size,
     started,
     outcomes,
+    failedOutcomes: STAGE_FAILED,
     sites,
     loadP50: percentile(loadMs, 50),
     loadP95: percentile(loadMs, 95),
@@ -459,12 +472,14 @@ export function summarizeStage(entries) {
       Object.entries(devices).map(([k, d]) => [k, {
         runs: d.runs, started: d.started, cleared: d.cleared, missed: d.missed,
         loadP50: percentile(d.load, 50), loadP95: percentile(d.load, 95),
-        fps: percentile(d.fps, 50), slow: percentile(d.slow, 50), long: d.long, reloaded: d.reloaded, killed: d.killed,
+        timed: d.timed, fps: percentile(d.fps, 50), slow: percentile(d.slow, 50), long: d.long, reloaded: d.reloaded, killed: d.killed,
       }])
     ),
     stages: top(stages),
     songs: top(songs),
     cards: Object.entries(cards).sort((a, b) => b[1] - a[1]).slice(0, 15).map(([id, runs]) => ({ id: Number(id), runs })),
+    failed,
+    troubled,
     failureCount: failures.length,
     failures: failures.sort((a, b) => Date.parse(b.t) - Date.parse(a.t)).slice(0, 30),
   };

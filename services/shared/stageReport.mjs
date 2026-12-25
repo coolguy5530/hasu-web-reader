@@ -19,8 +19,15 @@ export const STAGE_OUTCOMES = [
 ];
 /** outcomes that mean the live started (the countdown ran) */
 export const STAGE_STARTED = ["playing", "left", "retired", "restarted", "cleared", "missed", "reloaded", "killed", "killed-hidden", "discarded"];
-/** outcomes logged as WARNING (with a script error or a lost WebGL context too) */
+/** outcomes that are failures: logged as WARNING */
 export const STAGE_FAILED = ["load-failed", "killed", "killed-hidden", "discarded"];
+/** the page ended mid-live without closing */
+export const STAGE_KILLED = ["killed", "killed-hidden", "discarded"];
+/**
+ * A report the signer logs as WARNING: a failure, or a run's last word (anything but `playing`, which a run sends at its
+ * start and at each hide) when it had a script error or lost its WebGL context, so a run's resends warn once.
+ */
+export const stageWarns = (r) => STAGE_FAILED.includes(r.outcome) || (r.outcome !== "playing" && (r.errors > 0 || r.glLost === true));
 export const STAGE_MODES = ["standard", "learning", "dream", "daily", "grade", "challenge"];
 /** what didn't load: the stage lists, the song's chart, the stage or deck (something the engine doesn't port), the live */
 export const STAGE_STEPS = ["stages", "chart", "set", "live"];

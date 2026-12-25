@@ -761,7 +761,6 @@ const STAGE_OUTCOME_NAMES = {
   "killed-hidden": "Killed mid-live, in the background",
   discarded: "Tab discarded mid-live",
 };
-const STAGE_BAD = new Set(["load-failed", "killed", "killed-hidden", "discarded"]);
 
 let stageDays = 7;
 let stageSeq = 0;
@@ -790,16 +789,17 @@ async function renderStage() {
     <div class="stat"><b>${fmtInt(o.started)}</b><span>started</span></div>
     <div class="stat"><b>${pct(o.outcomes.cleared, o.outcomes.cleared + o.outcomes.missed)}</b><span>of finished ones cleared</span></div>
     <div class="stat"><b>${ms(o.loadP50)}</b><span>load, median (p95 ${ms(o.loadP95)})</span></div>
-    <div class="stat"><b>${fmtInt(o.failureCount)}</b><span>failed</span></div>
+    <div class="stat"><b>${fmtInt(o.failed)}</b><span>didn't load or killed</span></div>
+    <div class="stat"><b>${fmtInt(o.troubled)}</b><span>with a script error or lost WebGL</span></div>
   </div><p class="dim">One run = one Play (or Start over) to how it ended: each run's last report counts. Load: Play to the Start button. Localhost isn't counted.</p></div>`];
   panels.push(`<div class="panel"><h2>How runs ended</h2><table>${Object.entries(STAGE_OUTCOME_NAMES)
-    .map(([k, name]) => `<tr><td${STAGE_BAD.has(k) && o.outcomes[k] ? ' class="sev-WARNING"' : ""}>${name}</td><td class="num">${fmtInt(o.outcomes[k] ?? 0)}</td><td class="num">${pct(o.outcomes[k] ?? 0, o.runs)}</td></tr>`)
+    .map(([k, name]) => `<tr><td${o.failedOutcomes.includes(k) && o.outcomes[k] ? ' class="sev-WARNING"' : ""}>${name}</td><td class="num">${fmtInt(o.outcomes[k] ?? 0)}</td><td class="num">${pct(o.outcomes[k] ?? 0, o.runs)}</td></tr>`)
     .join("")}</table></div>`);
   panels.push(`<div class="panel"><h2>Opened from</h2>${rankTable(o.sites, { empty: "No runs." })}</div>`);
   const devs = Object.entries(o.devices).sort((a, b) => b[1].runs - a[1].runs);
   panels.push(`<div class="panel wide"><h2>By device</h2>${devs.length ? `<table><tr><th>Device</th><th class="num">Runs</th><th class="num">Started</th><th class="num">Cleared</th><th class="num">Load p50</th><th class="num">p95</th><th class="num">fps, median</th><th class="num">Slow frames, median</th><th class="num">Runs with a frame over 250 ms</th><th class="num">Reloaded</th><th class="num">Killed</th></tr>${devs
-    .map(([d, v]) => `<tr><td>${esc(d)}</td><td class="num">${fmtInt(v.runs)}</td><td class="num">${fmtInt(v.started)}</td><td class="num">${fmtInt(v.cleared)}</td><td class="num">${ms(v.loadP50)}</td><td class="num">${ms(v.loadP95)}</td><td class="num">${v.fps == null ? "–" : v.fps.toFixed(0)}</td><td class="num">${share(v.slow)}</td><td class="num">${pct(v.long, v.started)}</td><td class="num">${fmtInt(v.reloaded)}</td><td class="num">${fmtInt(v.killed)}</td></tr>`)
-    .join("")}</table><p class="dim">Frames while the live plays, runs of 10 s or more. Slow: a frame over 50 ms (under 20 fps).</p>` : `<p class="dim">No runs in this window.</p>`}</div>`);
+    .map(([d, v]) => `<tr><td>${esc(d)}</td><td class="num">${fmtInt(v.runs)}</td><td class="num">${fmtInt(v.started)}</td><td class="num">${fmtInt(v.cleared)}</td><td class="num">${ms(v.loadP50)}</td><td class="num">${ms(v.loadP95)}</td><td class="num">${v.fps == null ? "–" : v.fps.toFixed(0)}</td><td class="num">${share(v.slow)}</td><td class="num">${pct(v.long, v.timed)}</td><td class="num">${fmtInt(v.reloaded)}</td><td class="num">${fmtInt(v.killed)}</td></tr>`)
+    .join("")}</table><p class="dim">Frames while the live plays, over runs played 10 s or more. Slow: a frame over 50 ms (under 20 fps).</p>` : `<p class="dim">No runs in this window.</p>`}</div>`);
   const ranked = (rows, label, extra = () => "") => rows.length
     ? `<table><tr><th>${label}</th><th class="num">Started</th><th class="num">Cleared</th><th class="num">Missed</th></tr>${rows.map((r) => `<tr><td>${esc(r.id)}${extra(r)}</td><td class="num">${fmtInt(r.runs)}</td><td class="num">${fmtInt(r.cleared)}</td><td class="num">${fmtInt(r.missed)}</td></tr>`).join("")}</table>`
     : `<p class="dim">None.</p>`;

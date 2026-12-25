@@ -19,7 +19,7 @@
  * at most `maxPerMin` a minute so a flood can't run up the log bill.
  */
 
-import { STAGE_FAILED, STAGE_MODES, STAGE_OUTCOMES, STAGE_STEPS } from "../shared/stageReport.mjs";
+import { STAGE_MODES, STAGE_OUTCOMES, STAGE_STEPS, stageWarns } from "../shared/stageReport.mjs";
 import { VIEWER_BGS, VIEWER_FAILS } from "../shared/viewerReport.mjs";
 
 export const LOAD_REPORT_PATH = "/load-report";
@@ -278,8 +278,6 @@ export function sanitizeStageReport(raw) {
   });
 }
 
-const stageFailed = (r) => STAGE_FAILED.includes(r.outcome) || r.errors > 0 || r.glLost === true;
-
 const REPORTS = {
   "load-report": {
     sanitize: sanitizeLoadReport,
@@ -322,7 +320,7 @@ const REPORTS = {
       `stage-report ${r.outcome}${r.step ? ` (${r.step})` : ""} stage ${r.stage ?? "?"} song ${r.song ?? "?"}` +
       `${r.t !== undefined ? ` at ${r.t} s` : ""}${r.error ? `: ${r.error}` : ""}${r.glLost ? ", WebGL context lost" : ""}`,
     // a failure shows on the Events tab (WARNING and up) too, within the handler's maxWarnPerMin
-    severity: (r) => (stageFailed(r) ? "WARNING" : "INFO"),
+    severity: (r) => (stageWarns(r) ? "WARNING" : "INFO"),
   },
 };
 

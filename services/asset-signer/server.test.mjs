@@ -651,6 +651,9 @@ assert.equal(stageLogged[2].severity, "WARNING");
 assert.equal(stageLogged[2].message, "stage-report left stage 103010101 song 103102 at 106 s: TypeError: x is undefined");
 await postStage({ ...stage, outcome: "retired", glLost: true });
 assert.equal(stageLogged[3].severity, "WARNING");
+// a run's resends while it plays (its start, each hide) don't warn again: only its last word does
+await postStage({ ...stage, outcome: "playing", errors: 1, error: "x" });
+assert.equal(stageLogged[4].severity, "INFO");
 // the route is on the signer
 const routed = [];
 const stageSigner = createSignerHandler({

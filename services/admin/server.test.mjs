@@ -230,20 +230,25 @@ const st = summarizeStage([
   sr({ s: "dddddddd", outcome: "killed", device: "desktop", loadMs: 2000, song: 303101, stage: 103010102, t: 40 }, "2026-12-25T06:00:00Z"),
   sr({ s: "eeeeeeee", outcome: "left-loading", loadMs: 900 }),
   sr({ s: "ffffffff", site: "localhost" }),
+  // a tie in n: the newer (listed first) stays
+  sr({ s: "gggggggg", n: 3, outcome: "killed", device: "tablet", stage: 9, song: 9, loadMs: undefined, deck: undefined }, "2026-12-25T07:00:00Z"),
+  sr({ s: "gggggggg", n: 3, outcome: "playing", device: "tablet", stage: 9, song: 9, glLost: true, loadMs: undefined, deck: undefined }, "2026-12-25T06:59:00Z"),
   { timestamp: "2026-12-25T05:00:00Z", jsonPayload: { event: "viewer-report", page: "characters" } },
 ]);
-assert.equal(st.runs, 5);
-assert.equal(st.started, 3);
-assert.deepEqual([st.outcomes.cleared, st.outcomes.missed, st.outcomes["load-failed"], st.outcomes.killed, st.outcomes["left-loading"], st.outcomes.playing], [1, 1, 1, 1, 1, 0]);
+assert.equal(st.runs, 6);
+assert.equal(st.started, 4);
+assert.equal(st.devices.tablet.killed, 1);
+assert.deepEqual([st.failed, st.troubled], [3, 0]); // (the tied run's older report had the lost context)
+assert.deepEqual([st.outcomes.cleared, st.outcomes.missed, st.outcomes["load-failed"], st.outcomes.killed, st.outcomes["left-loading"], st.outcomes.playing], [1, 1, 1, 2, 1, 0]);
 assert.deepEqual([st.loadP50, st.loadP95], [4000, 8000]); // a load that failed or was left isn't a load time
-assert.deepEqual(st.devices.phone, { runs: 4, started: 2, cleared: 1, missed: 1, loadP50: 4000, loadP95: 8000, fps: 60, slow: 0.01, long: 1, reloaded: 0, killed: 0 });
+assert.deepEqual(st.devices.phone, { runs: 4, started: 2, cleared: 1, missed: 1, loadP50: 4000, loadP95: 8000, timed: 2, fps: 60, slow: 0.01, long: 1, reloaded: 0, killed: 0 });
 assert.equal(st.devices.desktop.killed, 1);
 assert.deepEqual(st.songs[0], { id: 103102, runs: 2, cleared: 1, missed: 1 });
 assert.deepEqual(st.stages[0], { id: 103010101, mode: "standard", runs: 2, cleared: 1, missed: 1 });
 assert.deepEqual(st.cards[0], { id: 10115014, runs: 3 });
-assert.equal(st.failureCount, 2);
-assert.deepEqual(st.failures.map((f) => f.outcome), ["killed", "load-failed"]); // newest first
-assert.equal(st.failures[1].step, "chart");
+assert.equal(st.failureCount, 3);
+assert.deepEqual(st.failures.map((f) => f.outcome), ["killed", "killed", "load-failed"]); // newest first
+assert.equal(st.failures[2].step, "chart");
 
 // merged PRs from GitHub: the window's merged ones, newest first; paging stops once a page ends before the window
 let ghCalls = 0;
