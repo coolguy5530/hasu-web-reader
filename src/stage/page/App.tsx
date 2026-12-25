@@ -33,22 +33,29 @@ export function App() {
   const [data, setData] = useState<{ lib: Library; lent: Lent[] } | null>(null);
   const [failed, setFailed] = useState(0);
   const [error, setError] = useState(false);
+  /** the first of the lists' failures, told once a try (the cards and the stages often fail together) */
+  const firstError = useRef<unknown>(null);
   const [at, setAt] = useState(read);
   const [groups, setGroups] = useState<StageGroup[] | null>(null);
   const [live, setLive] = useState<{ set: StageSet; cast: StageCast } | null>(null);
 
   useEffect(() => {
     setError(false);
-    loadLibrary().then(setData, (e) => (console.error(e), runFailed("stages", e, { mode: read().mode }), setError(true)));
+    loadLibrary().then(setData, (e) => (console.error(e), (firstError.current ??= e), setError(true)));
   }, [failed]);
   useEffect(() => {
     let gone = false;
     setGroups(null);
-    loadStages(at.mode).then((g) => !gone && setGroups(g), (e) => (console.error(e), runFailed("stages", e, { mode: at.mode }), !gone && setError(true)));
+    loadStages(at.mode).then((g) => !gone && setGroups(g), (e) => (console.error(e), (firstError.current ??= e), !gone && setError(true)));
     return () => {
       gone = true;
     };
   }, [at.mode, failed]);
+  useEffect(() => {
+    if (!error) return;
+    runFailed("stages", firstError.current, { mode: read().mode });
+    firstError.current = null;
+  }, [error]);
   // Back closes the live, then the stage
   useEffect(() => {
     const pop = () => {
@@ -236,6 +243,8 @@ function Setup({ lib, lent, mode, group, stage, song: asked, onSong, onPlay }: {
       chart = await loadChart(song.id);
     } catch (e) {
       console.error(e);
+      // (gone back, or on to another song, before it failed: the run was left, not failed)
+      if (!from || here.current !== from) return runClosed(), setStarting("");
       runFailed("chart", e);
       return setStarting("failed");
     }

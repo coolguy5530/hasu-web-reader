@@ -97,7 +97,6 @@ export class Play {
     watch.observe(root);
     const hidden = () => document.hidden && this.pause();
     document.addEventListener("visibilitychange", hidden);
-    view.canvas.addEventListener("webglcontextlost", runContextLost);
     this.off.push(() => watch.disconnect(), () => document.removeEventListener("visibilitychange", hidden), () => view.canvas.removeEventListener("webglcontextlost", runContextLost));
     this.touch();
     this.begin();
@@ -116,6 +115,8 @@ export class Play {
   /** Fetches everything the live needs. `signal` gives up on it (the page went back). */
   static async open(root: HTMLElement, canvas: HTMLCanvasElement, o: PlayOptions, signal: AbortSignal, silent = false): Promise<Play> {
     const view = new StageView(canvas);
+    // a context lost while the live loads (its textures going up) is told too
+    canvas.addEventListener("webglcontextlost", runContextLost);
     const loading = silent ? Promise.resolve(null) : StageSound.load(o.set.music.sound);
     try {
       const [sound] = await Promise.all([loading, view.load(o.cast, o.set)]);
@@ -123,6 +124,7 @@ export class Play {
       void sound?.ready([...view.cues, "se_quest_icon_0001", "se_quest_icon_0002", "se_quest_missionok_0001", "se_quest_cardchange_0001", "se_quest_cancel_0001"]);
       return new Play(view, sound, o, root);
     } catch (e) {
+      canvas.removeEventListener("webglcontextlost", runContextLost);
       view.dispose();
       void loading.then((s) => s?.close(), () => {}); // the picture may have failed with the sound still on its way
       throw e;

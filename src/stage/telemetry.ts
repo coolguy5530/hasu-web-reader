@@ -5,9 +5,11 @@
  * context. The run's report goes out again, cumulative (`n` counting up), when it fails to load, starts, is hidden and
  * ends, so the admin keeps each run's last.
  *
- * A run that's on keeps a marker in the tab's sessionStorage (as src/tabEnds.ts does for the story and live pages), so
- * the next stage page in the tab can tell a reload mid-live (the marker closed by `pagehide`, the next page a `reload`)
- * from a page that ended without closing (killed, in the background or on screen, or discarded).
+ * A run that's on (loading, at the Start button, playing) keeps a marker in the tab's sessionStorage (as src/tabEnds.ts
+ * does for the story and live pages), so the next stage page in the tab can tell a reload (the marker closed by
+ * `pagehide`, the next page a `reload`) from a page that ended without closing (killed, in the background or on screen,
+ * or discarded): the phone's memory limit hits hardest while a live loads. The beta's own tab-end report has the page
+ * only, not how the run stood.
  *
  * Nothing identifies the player: the game's ids, counts, the device class, OS, browser family and connection type, as
  * the site's other reports; a random tag per run, kept in the tab only while it's on. Sent from the beta (the game is
@@ -42,6 +44,8 @@ interface Run extends RunInfo {
   step?: LoadStep;
   t0: number;
   loadMs?: number;
+  /** the page was hidden while it loaded: its time isn't a load time */
+  loadHidden?: boolean;
   /** song seconds reached */
   t?: number;
   /** seconds played, frames drawn while playing, ones over SLOW_MS and LONG_MS */
@@ -65,6 +69,8 @@ const LONG_MS = 250;
 const MARKER = "idol-stage:run";
 const CHANNEL = "idol-stage-run";
 const SAVE_MS = 5000;
+/** how long a copy of this tab waits for the page its marker names to answer (as src/tabEnds.ts) */
+const ALIVE_WAIT_MS = 500;
 /** a reload this long after the page closed still counts as one mid-live */
 const RELOAD_WITHIN_MS = 5 * 60_000;
 
@@ -90,7 +96,7 @@ function send(r: Run, outcome: RunOutcome, n = ++r.n) {
   const { device, os } = deviceClass();
   const net = (navigator as Navigator & { connection?: { effectiveType?: string } }).connection?.effectiveType;
   sendReport("/stage-report", {
-    v: 1, page: "stage", s: r.s, n, outcome,
+    v: 1, page: "stage", s: r.s, n, outcome, phase: r.phase === "ended" ? undefined : r.phase,
     mode: r.mode, stage: r.stage, song: r.song, deck: r.deck, ace: r.ace, support: r.support, lent: r.lent, again: r.again,
     step: r.step, loadMs: r.loadMs, t: r.t === undefined ? undefined : Math.round(r.t), songS: r.songS,
     secs: r.phase === "live" || r.frames ? Math.round(r.secs) : undefined, frames: r.frames || undefined,
@@ -98,10 +104,12 @@ function send(r: Run, outcome: RunOutcome, n = ++r.n) {
     skipped: r.skipped, stars: r.stars, errors: r.errors || undefined, error: r.error, glLost: r.glLost,
     device, os, browser: browserFamily(), net, nav: navType(),
   });
+  // the marker keeps the run's `n`, so a next page's report counts on from this one
+  if (r === run) save(true);
 }
 
 function save(force = false) {
-  if (!run || run.phase !== "live") return;
+  if (!run || run.phase === "ended") return;
   const now = Date.now();
   if (!force && now - lastSave < SAVE_MS) return;
   lastSave = now;
@@ -145,7 +153,7 @@ export function watchStageRuns() {
     channel = new BroadcastChannel(CHANNEL);
     // a copy of this tab (duplicated, or window.open) asks whether the run its marker names still plays here
     channel.addEventListener("message", (e) => {
-      if (run && run.phase === "live" && !run.closed && e.data?.ask === run.s) channel?.postMessage({ alive: run.s });
+      if (run && run.phase !== "ended" && !run.closed && e.data?.ask === run.s) channel?.postMessage({ alive: run.s });
     });
   } catch {
     // no BroadcastChannel (Safari before 15.4): a duplicated tab mid-live counts as a kill
@@ -161,7 +169,7 @@ export function watchStageRuns() {
     const p = prev;
     const discarded = (document as Document & { wasDiscarded?: boolean }).wasDiscarded === true;
     if (p.closed) {
-      // closed by pagehide, which sent `left`: a reload says why
+      // closed by pagehide, which sent how it was left: a reload says why
       if (navType() === "reload" && Date.now() - p.closed < RELOAD_WITHIN_MS) send(p, "reloaded", p.n + 1);
     } else {
       void stillAlive(p.s).then((alive) => !alive && send(p, discarded ? "discarded" : p.hidden ? "killed-hidden" : "killed", p.n + 1));
@@ -173,22 +181,21 @@ export function watchStageRuns() {
     run.errors++;
     run.error ??= message(e);
   };
-  addEventListener("error", (e) => error(e.error ?? e.message));
+  // the page's own scripts only: not an extension's, nor another origin's opaque "Script error."
+  addEventListener("error", (e) => e.filename?.startsWith(location.origin) && error(e.error ?? e.message));
   addEventListener("unhandledrejection", (e) => error(e.reason));
   document.addEventListener("visibilitychange", () => {
     if (!run || run.phase === "ended" || gone) return;
     run.hidden = document.visibilityState === "hidden";
+    if (run.hidden && run.phase === "loading") run.loadHidden = true;
     if (run.hidden) send(run, run.phase === "live" ? "playing" : leftAs(run));
-    save(true);
+    else save(true);
   });
   addEventListener("pagehide", () => {
     gone = true;
     if (!run || run.phase === "ended") return;
+    run.closed = Date.now();
     send(run, leftAs(run));
-    if (run.phase === "live") {
-      run.closed = Date.now();
-      save(true);
-    }
   });
   // back from the back-forward cache: on again
   addEventListener("pageshow", (e) => {
@@ -204,7 +211,7 @@ function stillAlive(s: string): Promise<boolean> {
   const c = channel;
   if (!c) return Promise.resolve(false);
   return new Promise((resolve) => {
-    const timer = window.setTimeout(() => (c.removeEventListener("message", reply), resolve(false)), 300);
+    const timer = window.setTimeout(() => (c.removeEventListener("message", reply), resolve(false)), ALIVE_WAIT_MS);
     const reply = (e: MessageEvent) => {
       if (e.data?.alive !== s) return;
       window.clearTimeout(timer);
@@ -220,6 +227,7 @@ function stillAlive(s: string): Promise<boolean> {
 export function runOpened(info: RunInfo) {
   end(run ? leftAs(run) : "left");
   run = fresh(info, "loading");
+  save(true);
 }
 
 /** Something didn't load: the open run's chart or live, or the stages themselves (no run yet). */
@@ -230,21 +238,23 @@ export function runFailed(step: LoadStep, e: unknown, info?: RunInfo) {
   }
   run.step = step;
   run.error = message(e);
-  if (step !== "stages") run.loadMs = Math.round(performance.now() - run.t0);
-  send(run, "load-failed");
-  run.phase = "ended";
+  if (step !== "stages" && !run.loadHidden) run.loadMs = Math.round(performance.now() - run.t0);
+  end("load-failed");
 }
 
 /** The live starts loading: the open run, or a new one of the same after a load that failed (Try again). */
 export function runLoading() {
-  if (run?.phase === "ended") run = fresh(infoOf(run), "loading", true);
+  if (run?.phase !== "ended") return;
+  run = fresh(infoOf(run), "loading", true);
+  save(true);
 }
 
 /** The live is ready: its Start button shows. */
 export function runLoaded() {
   if (!run || run.phase !== "loading") return;
-  run.loadMs = Math.round(performance.now() - run.t0);
+  if (!run.loadHidden) run.loadMs = Math.round(performance.now() - run.t0);
   run.phase = "ready";
+  save(true);
 }
 
 /** The countdown starts: the run's live, or, from the menu's Start over or the result, a new run of the same. */
@@ -255,7 +265,6 @@ export function runStarted() {
   run.phase = "live";
   run.t = 0;
   send(run, "playing");
-  save(true);
 }
 
 /** A frame while the live plays: the song's time, and the frame's own length. */
