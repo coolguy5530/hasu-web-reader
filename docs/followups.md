@@ -383,6 +383,9 @@ Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk")
 
 ## Story reader (`index.html`)
 
+- **Read on (beta): Auto stuck when the timeline fails, reading past a live** (#553) (2026-12-25, found in review of
+  #552, not checked in a browser): with `story_index.json` failed, Auto with Read on holds a part's last line for good;
+  with `story_lives.json` or `live_index.json` failed, Read on opens the next part instead of stopping at the Fes×LIVE.
 - **103-ep17-part4's cake and baskets: a third string before the vectors** (#510) (2026-12-24, found checking #503):
   `[3Dオブジェクト表示 ppadv306_applepie applepie 01 0,-0.303,-2.777 1,1,1 0,0,0]` and the two baskets are read by position,
   so they get position 0, scale (0, −0.303, −2.777) and rotation 1: a brown shape in front of line 57's camera the
