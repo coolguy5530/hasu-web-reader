@@ -1,8 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { assetUrl } from "../remoteAssets";
 import { ArrowLeft } from "lucide-react";
-import { HomeLink } from "../components/HomeLink";
-import { BAR_PX, HEADER_OUTER_PX, PHONE_BAR_SPACE, useSiteNav } from "../home/HomeNav";
+import { HEADER_OUTER_PX, useSiteNav } from "../home/HomeNav";
 import { CharaIcon } from "./CharaIcon";
 import { Popup, RadioRow } from "../components/GamePopup";
 import { MEMBER_ORDER, loadGachaIndex, type GachaIndex } from "./catalog";
@@ -125,7 +124,7 @@ export default function CollectionPage({ embedded }: {
   const [failed, setFailed] = useState(false);
   const [listScroll, setListScroll] = useState(0);
   const [vw, setVw] = useState(() => innerWidth);
-  const [vh, setVh] = useState(() => Math.max(1, innerHeight - (embedded ? 0 : nav.wide ? HEADER_OUTER_PX : BAR_PX + 1)));
+  const [vh, setVh] = useState(() => Math.max(1, innerHeight - (!embedded && nav.wide ? HEADER_OUTER_PX : 0)));
   // the card window scrolls, not the page (as the game's grid): where it was is kept for coming back from a card
   const gridRef = useRef<HTMLDivElement>(null);
 
@@ -143,7 +142,7 @@ export default function CollectionPage({ embedded }: {
         setVh(el.clientHeight);
       } else {
         setVw(innerWidth);
-        setVh(Math.max(1, innerHeight - (embedded ? 0 : nav.wide ? HEADER_OUTER_PX : BAR_PX + 1)));
+        setVh(Math.max(1, innerHeight - (!embedded && nav.wide ? HEADER_OUTER_PX : 0)));
       }
     };
     // another tab pulling, or back from the gacha in this tab: the list follows the save
@@ -270,14 +269,15 @@ export default function CollectionPage({ embedded }: {
           }}
           gachaHref={(g) => `${BASE}gacha.html?g=${g}`}
           topOffset={!embedded && nav.wide ? HEADER_OUTER_PX : 0}
-          abovePhoneBar={!embedded && !nav.wide}
           header={
-            <button type="button" onClick={toggleLang} className={`h-11 shrink-0 rounded-md px-2.5 font-jp text-xs text-muted hover:bg-surface hover:text-fg ${FOCUS}`}>
-              {s.switchLang}
-            </button>
+            <>
+              <button type="button" onClick={toggleLang} className={`h-11 shrink-0 rounded-md px-2.5 font-jp text-xs text-muted hover:bg-surface hover:text-fg ${FOCUS}`}>
+                {s.switchLang}
+              </button>
+              {!embedded && nav.mobileMenuButton({ size: 18, className: `h-11 w-11 rounded-md text-muted hover:bg-surface hover:text-fg ${FOCUS}` })}
+            </>
           }
         />
-        {nav.phoneBar}
         {nav.menu}
       </>
     );
@@ -356,7 +356,6 @@ export default function CollectionPage({ embedded }: {
   return (
     <div
       className={`${embedded ? "absolute" : "fixed"} inset-0 flex flex-col overflow-hidden bg-ink text-[#312933]`}
-      style={!embedded && !nav.wide ? { paddingBottom: PHONE_BAR_SPACE } : undefined}
       lang={lang}
     >
       {nav.header}
@@ -365,7 +364,7 @@ export default function CollectionPage({ embedded }: {
         className="relative min-h-0 flex-1 overflow-hidden"
         style={{
           paddingTop: !embedded && nav.wide ? undefined : "env(safe-area-inset-top)",
-          paddingBottom: !embedded && !nav.wide ? undefined : "env(safe-area-inset-bottom)",
+          paddingBottom: "env(safe-area-inset-bottom)",
           paddingLeft: "env(safe-area-inset-left)",
           paddingRight: "env(safe-area-inset-right)",
           // the scene's background (DeckEditBackground: BG_LiveTop, a 2048-unit square at the centre, untinted, over
@@ -384,7 +383,7 @@ export default function CollectionPage({ embedded }: {
               <ArrowLeft size={Math.round(Math.max(22, px(48)))} />
             </button>
           ) : (
-            <HomeLink size={Math.round(Math.max(22, px(48)))} className={`mr-1 flex items-center justify-center rounded-md text-[#312933] ${FOCUS}`} />
+            nav.homeOrMenu({ size: Math.round(Math.max(22, px(48))), className: `mr-1 flex items-center justify-center rounded-md text-[#312933] ${FOCUS}` })
           )}
           <h1 style={{ ...jp, fontSize: font(50), lineHeight: 1 }} className="whitespace-nowrap">
             {t.title}
@@ -611,7 +610,6 @@ export default function CollectionPage({ embedded }: {
         </div>
       )}
       </div>
-      {nav.phoneBar}
       {nav.menu}
     </div>
   );

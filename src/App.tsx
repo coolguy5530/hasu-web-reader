@@ -13,8 +13,8 @@ import {
   Columns,
   ExternalLink,
   Info,
+  Languages,
   Maximize2,
-  Menu,
   Minimize2,
   Music,
   Pause,
@@ -55,8 +55,7 @@ import { CastPanel, CastStrip } from "./components/CastStrip";
 import { castParam, useCastState } from "./castSwapStore";
 import { setParam } from "./live/wardrobe";
 import { GameRange } from "./components/GameRange";
-import { HomeLink } from "./components/HomeLink";
-import { HEADER_OUTER_PX, PHONE_BAR_SPACE, useSiteNav } from "./home/HomeNav";
+import { HEADER_OUTER_PX, useSiteNav } from "./home/HomeNav";
 import { FOCUS, TAP_44, TAP_44_BARE } from "./components/readerFocus";
 import { TAP_MIN_44 } from "./components/tapArea";
 import { episodePartLabel, scriptIdFromSlug, slugForScriptId } from "./storySlug";
@@ -1436,10 +1435,7 @@ export default function App() {
 
   if (!scenario || !currentTurn) {
     return (
-      <div
-        className="min-h-screen bg-[#080d14] text-slate-100 flex flex-col"
-        style={nav.wide ? undefined : { paddingBottom: PHONE_BAR_SPACE }}
-      >
+      <div className="min-h-screen bg-[#080d14] text-slate-100 flex flex-col">
         {nav.header}
         <div className="flex flex-1 items-center justify-center">
           <div className="flex items-center gap-3 text-sm text-slate-300">
@@ -1447,7 +1443,6 @@ export default function App() {
             Loading Link! Like! Love Live! Bilingual 3D Scenario Player…
           </div>
         </div>
-        {nav.phoneBar}
         {nav.menu}
       </div>
     );
@@ -1615,10 +1610,7 @@ export default function App() {
   const lineBookmarked = turnBookmarks.has(currentTurn.index);
 
   return (
-    <div
-      className="min-h-screen bg-[#080d14] text-slate-100 flex flex-col"
-      style={isFullscreen || nav.wide ? undefined : { paddingBottom: PHONE_BAR_SPACE }}
-    >
+    <div className="min-h-screen bg-[#080d14] text-slate-100 flex flex-col">
       {nav.header}
       {/* Top Header Bar (modeled directly on pjsk.cleista.cc; stays anchored above the slide-down chapter drawer) */}
       <header
@@ -1627,7 +1619,7 @@ export default function App() {
       >
         <div className="max-w-5xl w-full flex items-center justify-between gap-2.5">
           <div className={`items-center gap-2 sm:flex ${phoneSearchOpen ? "hidden" : "flex"}`}>
-            <HomeLink className={`h-9 w-9 rounded-full border border-slate-700/80 bg-[#111927] text-slate-200 transition hover:bg-[#182336] ${TAP_44} ${FOCUS}`} />
+            {nav.homeOrMenu({ className: `h-9 w-9 rounded-full border border-slate-700/80 bg-[#111927] text-slate-200 transition hover:bg-[#182336] ${TAP_44} ${FOCUS}` })}
             {/* Circular Cleista Volume Button + Audio Visualizer Ring */}
             <div className="relative">
               <button
@@ -1833,7 +1825,7 @@ export default function App() {
                 }}
                 className={`h-9 rounded-full border border-slate-700/80 bg-[#111927] hover:bg-[#182336] px-3.5 text-xs font-medium text-slate-100 inline-flex items-center gap-1.5 transition ${TAP_44} ${FOCUS}`}
               >
-                <BookOpen className="w-3.5 h-3.5 text-action" />
+                <Languages className="w-3.5 h-3.5 text-action" />
                 <span>{(activeTlSource?.lang || "en").toUpperCase()}</span>
                 <span className="text-slate-400 text-[10px]">▾</span>
               </button>
@@ -2016,9 +2008,9 @@ export default function App() {
                   ? "border-action bg-[#162235] text-white shadow-[0_0_16px_var(--tw-shadow-color)] shadow-action/45"
                   : "border-slate-700/80 bg-[#111927] text-slate-200 hover:bg-[#182336]"
               }`}
-              title={sidebarOpen ? "Close chapters menu" : "Episodes & Navigation Menu"}
+              title={sidebarOpen ? "Close chapters" : "Chapters"}
             >
-              {sidebarOpen ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4" />}
+              {sidebarOpen ? <X className="w-4 h-4" /> : <BookOpen className="w-4 h-4" />}
             </button>
           </div>
         </div>
@@ -3479,7 +3471,6 @@ export default function App() {
           onClose={() => setCreditsOpen(false)}
         />
       )}
-      {nav.phoneBar}
       {nav.menu}
     </div>
   );
