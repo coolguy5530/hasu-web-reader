@@ -1272,6 +1272,13 @@ at the ±0.35 rad clamp and the eyes looked to one side). The live timelines fro
   lighting's textures, screens, crowd, and every material its conversions made, with the texture clones they hold:
   some are on no object by then, renderers batched away or a timeline prop switched off) for a stage that stays (the
   character viewer's). Venues have no ASTC or reduced texture set (WebP only, decoded to RGBA), unlike the costumes.
+- **Loading bar** (2026-12-24): turning the 3D stage on after the first load (data saver, Practice, `?stage=0`) shows a
+  pill at the top middle of the stage with the venue GLB's download in MB ("Loading the room… 4.5 / 13.3 MB", then
+  "Setting up the room…" while it's parsed and warmed). `src/engine/glbDownload.ts` streams the GLB itself and reads
+  the total from the GLB header's length (bytes 8–11): `Content-Length` can't be used, since the bucket's GLBs are
+  Brotli-encoded (#196) and the body counts decoded bytes, and a kept copy (`assetCache.ts`) has no length. Costumes
+  loading (cast changes) show the same pill with a sliding bar: they come from several files and report no progress.
+  On a phone's stage it sits between the camera buttons and the play controls (y 97–123 of a 390×844 screen).
 
 - **Venue**: `scripts/export_live_stage.py 3d_stage_39` exports the scene bundle
   (`Assets/.../Live/3d/Scenes/3d_stage_39.unity`) to `live/stage/<stage>.glb`: node pids =

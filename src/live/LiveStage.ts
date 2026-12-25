@@ -1622,6 +1622,11 @@ export class LiveStage {
     return this.v.loading;
   }
 
+  /** While it loads, the venue GLB's download so far: bytes in, of its length (0 until known). */
+  get stageDownload(): { loaded: number; total: number } | null {
+    return this.v.download;
+  }
+
   private applyStage() {
     this.invalidate();
     const shown = this.showStage && !!this.v.object;

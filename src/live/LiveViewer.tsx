@@ -332,6 +332,10 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
   const [models, setModels] = useState({ loaded: 0, total: 0, missing: 0 });
   const [loadingStageModels, setLoadingStageModels] = useState<string[]>([]);
   const [loadingVenue, setLoadingVenue] = useState(false);
+  /** The venue GLB's download while it loads, in tenths of a MB (LiveStage.stageDownload): the loading bar's. */
+  const [venueMb, setVenueMb] = useState({ loaded: 0, total: 0 });
+  /** The bar's fill (0..1) while the venue loads and its size is known; null: it slides. */
+  const venueBar = loadingVenue && venueMb.total ? Math.min(1, venueMb.loaded / venueMb.total) : null;
   /** The live has no show lighting data (LiveStage.lightingMissing): a note under the 3D stage switch. */
   const [unlit, setUnlit] = useState(false);
   /** Some segments play stand-in or fallback lighting (LiveStage.lightingPartial). */
@@ -1241,6 +1245,9 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
             prev.length === pending.length && prev.every((n, i) => n === pending[i]) ? prev : pending,
           );
           setLoadingVenue(stage.stageLoading);
+          const dl = stage.stageDownload;
+          const mb = { loaded: Math.floor((dl?.loaded ?? 0) / 1e5), total: Math.round((dl?.total ?? 0) / 1e5) };
+          setVenueMb((p) => (p.loaded === mb.loaded && p.total === mb.total ? p : mb));
           setUnlit(stage.lightingMissing);
           setPartlyLit(stage.lightingPartial);
           setStageSettled(stage.stageReady);
@@ -2175,17 +2182,36 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
               </div>
             </div>
           )}
-          {/* phones: with the status pills, clear of the controls in the middle */}
-          {index && !buffering && !phone && !cleanView && (loadingStageModels.length > 0 || loadingVenue) && (
-            <div className={`pointer-events-none absolute ${narrowStage ? (fs ? `${SAFE_LEFT} top-[calc(max(0.75rem,env(safe-area-inset-top))+5.25rem)]` : "bottom-12 left-3") : "left-1/2 top-3 -translate-x-1/2"}`}>
-              <div className="flex items-center gap-2 rounded-full border border-slate-700/80 bg-slate-950/85 px-3 py-1 text-xs text-slate-200 shadow-lg backdrop-blur-sm">
-                <span className="h-3 w-3 animate-spin rounded-full border-2 border-action border-t-transparent" />
-                <span>
-                  {[loadingVenue && "Loading stage", loadingStageModels.length > 0 && `Loading 3D models · ${loadingStageModels.join(", ")}`]
-                    .filter(Boolean)
-                    .join(" · ")}
-                  …
+          {index && !buffering && !cleanView && gatePhase === "done" && (loadingStageModels.length > 0 || loadingVenue) && (
+            // what was switched on or cast is loading: the venue's download in MB on a bar (it's the heavy one), the
+            // members' costumes on a sliding bar (they don't report progress). One row: on a phone's stage it fits
+            // between the camera buttons and the play controls
+            <div className={`pointer-events-none absolute left-1/2 z-30 flex w-max max-w-[calc(100%-1.5rem)] -translate-x-1/2 justify-center ${fs ? SAFE_BELOW_BAR : narrowStage ? "top-12" : "top-3"}`}>
+              <div
+                className="flex min-w-0 items-center gap-2.5 rounded-full border border-slate-700/80 bg-slate-950/85 px-3 py-1 text-xs text-slate-200 shadow-lg backdrop-blur-sm"
+                role="progressbar"
+                aria-label={loadingVenue ? `Loading the ${choreo ? "stage" : "room"}` : "Loading 3D models"}
+                {...(venueBar !== null ? { "aria-valuemin": 0, "aria-valuemax": 100, "aria-valuenow": Math.round(venueBar * 100) } : {})}
+              >
+                <span className="truncate">
+                  {loadingVenue
+                    ? venueMb.total && venueMb.loaded >= venueMb.total
+                      ? `Setting up the ${choreo ? "stage" : "room"}…`
+                      : `Loading the ${choreo ? "stage" : "room"}…`
+                    : `Loading 3D models · ${loadingStageModels.join(", ")}`}
                 </span>
+                <span className="relative h-1.5 w-20 shrink-0 overflow-hidden rounded-full bg-white/15">
+                  {venueBar === null ? (
+                    <span className="absolute inset-y-0 w-1/3 rounded-full bg-action-gradient motion-safe:animate-[gachaLoadSlide_1.1s_ease-in-out_infinite]" />
+                  ) : (
+                    <span className="absolute inset-y-0 left-0 rounded-full bg-action-gradient transition-[width] duration-200" style={{ width: `${Math.round(venueBar * 100)}%` }} />
+                  )}
+                </span>
+                {loadingVenue && venueMb.total > 0 && venueMb.loaded < venueMb.total && (
+                  <span className="shrink-0 tabular-nums text-slate-400">
+                    {(venueMb.loaded / 10).toFixed(1)} / {(venueMb.total / 10).toFixed(1)} MB
+                  </span>
+                )}
               </div>
             </div>
           )}
@@ -2227,9 +2253,6 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
               </span>
             )}
             {buffering && !phone && <span className="rounded bg-black/70 px-1.5 py-0.5 text-slate-300">Loading motion…</span>}
-            {phone && !buffering && (loadingVenue || loadingStageModels.length > 0) && (
-              <span className="rounded bg-black/70 px-1.5 py-0.5 text-slate-300">{loadingVenue ? "Loading stage…" : "Loading 3D models…"}</span>
-            )}
             {silent && playing && (
               <span className="rounded bg-black/70 px-1.5 py-0.5 text-rose-300" title={silent}>
                 No audio (playing silently)

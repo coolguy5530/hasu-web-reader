@@ -14,6 +14,7 @@
  */
 import * as THREE from "three";
 import type { GLTF, GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { loadGlbWithProgress } from "../engine/glbDownload";
 import { InspixBloom } from "./bloom";
 import {
   StageLighting, copyGlassMaterial, copyLightbakeMaterial, createGlassMaterial, createLightbakeMaterial, createRoomBgMaterial,
@@ -140,6 +141,8 @@ export class LiveVenue {
   /** The venue model (index.stage), downloaded on first show. */
   private venue: THREE.Object3D | null = null;
   private venueRequested = false;
+  /** The venue GLB's download: bytes in, of its length (0 until its header is in). */
+  private venueBytes = { loaded: 0, total: 0 };
   /** The venue GLB's meshes, and the shared material each per-renderer copy was made from (venueBatch.ts). */
   private venueMeshes: THREE.Mesh[] = [];
   /** The host's last world update skipped the hidden venue: its world matrices may be older than that frame. */
@@ -309,6 +312,11 @@ export class LiveVenue {
     return this.showStage && this.venueRequested && !this.venueSettled;
   }
 
+  /** While it loads, the venue GLB's download so far (a loading bar): bytes in, of its length (0 until known). */
+  get download(): { loaded: number; total: number } | null {
+    return this.loading ? this.venueBytes : null;
+  }
+
   get shown(): boolean {
     return this.showStage;
   }
@@ -337,8 +345,9 @@ export class LiveVenue {
     const id = this.index.stage;
     if (show && id && !this.venueRequested) {
       this.venueRequested = true;
-      this.host.loader
-        .loadAsync(`${this.assetBase}/stage/${id}.glb`)
+      loadGlbWithProgress(this.host.loader, `${this.assetBase}/stage/${id}.glb`, (loaded, total) => {
+        this.venueBytes = { loaded, total };
+      })
         .then(async (gltf) => {
           await this.prepareVenue(gltf);
           await this.warm(gltf.scene); // with every set shown, so switching one in later doesn't stall
