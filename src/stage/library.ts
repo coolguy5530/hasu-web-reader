@@ -1,0 +1,149 @@
+import { FRIEND, type AppealToken, type CardDef, type EffectData, type MissionRow, type SkillData, type StageSet } from "./engine/data.ts";
+
+/** A card of the library: at its last training stage and highest level */
+export interface LibraryCard extends CardDef {
+  /** CardSeriesMaster.eStyleSettingType: 2 only goes in side slots, 3 in either; most have neither */
+  fits?: 2 | 3;
+  limited: number;
+  spine: number;
+}
+export type Song = StageSet["music"];
+export interface StageRef {
+  id: number;
+  name: string;
+  live: number;
+  /** GameDefine.eQuestMusicsType and its value: 0 any song, 2 that one, 3 any with that center */
+  songs: [number, number];
+  sections: number[];
+  scores: number[];
+}
+export interface StageGroup {
+  id: number;
+  name: string;
+  term?: number;
+  chara?: number;
+  song?: number;
+  /** the skills a grade adds */
+  skills?: number[];
+  stages: StageRef[];
+}
+interface LiveStage {
+  place: string;
+  bg: number;
+  mental: number;
+  voltage: number;
+  collectCooldown: number;
+  stageSkills: NonNullable<StageSet["stageSkills"]>;
+  text: string;
+}
+/** What scripts/build_stage_data.py writes to public/data/idol-stage/ */
+export interface Library {
+  cards: {
+    cards: LibraryCard[];
+    side: Record<string, Record<string, number[]>>;
+    units: Record<string, number[]>;
+    missions: Record<string, MissionRow[]>;
+    appealTokens: Record<string, AppealToken[]>;
+    places: Record<string, [number, number][]>;
+    skills: Record<string, SkillData>;
+    effects: Record<string, EffectData>;
+    voltageLevels: StageSet["voltageLevels"];
+    voltageRanks: StageSet["voltageRanks"];
+    scoreCaps: StageSet["scoreCaps"];
+  };
+  songs: Song[];
+  sections: {
+    sections: StageSet["sections"];
+    lives: Record<string, LiveStage>;
+    gradeSkills: Record<string, { name: string; text: string; effects: NonNullable<StageSet["gradeSkills"]> }>;
+  };
+}
+/** who a slot is for, its main card and its side ones, by card id; 0 is empty */
+export type DeckSlot = [chara: number, main: number, side1: number, side2: number];
+export interface Deck {
+  term: number;
+  /** the エースカード, the first card drawn */
+  ace: number;
+  slots: DeckSlot[];
+}
+
+/** a place that takes no card (DeckCharaView.UpdateView 0x400B4C4) */
+export const CLOSED = 99999;
+/** a place with no member: no main card, and two side cards of anyone's */
+export const isFree = (chara: number) => chara > 8999 && chara !== CLOSED;
+/** two side cards a member in 103rd decks, one in every other (the 105期ft.… ones and 102期 too: get_SideStyleMax 0x434CB44) */
+export const sideSlots = (term: number, chara: number) => (chara === CLOSED ? 0 : isFree(chara) || term <= 103 ? 2 : 1);
+
+/**
+ * Whether a card can go with a member. A main card is the member's own, and never a side-only one (PopupCardSelectGridCellData
+ * 0x3FFE9C0); a side one is the member's, or one whose side-style row for the generation names them
+ * (QuestLiveUtility.IsAvailableInCharacterDeckSlot 0x4357E58).
+ */
+export function canPlace(lib: Library, card: LibraryCard, term: number, chara: number, side: boolean): boolean {
+  if (chara === CLOSED) return false;
+  if (isFree(chara)) return side;
+  if (card.chara === chara) return side || card.fits !== 2;
+  return side && !!card.fits && !!lib.cards.side[card.series]?.[term]?.includes(chara);
+}
+/** The first thing wrong with a deck, or null: every card in a slot it can go in, none twice, and a main card for each member */
+export function deckProblem(lib: Library, deck: Deck): string | null {
+  const byId = new Map(lib.cards.cards.map((c) => [c.id, c]));
+  const seen = new Set<number>();
+  const places = lib.cards.places[deck.term];
+  for (const [, chara] of places)
+    if (chara !== CLOSED && !isFree(chara) && !deck.slots.find((s) => s[0] === chara)?.[1]) return `no main card for ${chara}`;
+  for (const [chara, main, ...sides] of deck.slots) {
+    if (!places.some((p) => p[1] === chara)) return `member ${chara} isn't in a ${deck.term} deck`;
+    for (const [i, id] of [main, ...sides].entries()) {
+      if (!id) continue;
+      const c = byId.get(id);
+      if (!c) return `no card ${id}`;
+      if (i > sideSlots(deck.term, chara) || !canPlace(lib, c, deck.term, chara, i > 0)) return `${c.name} can't go there`;
+      if (seen.has(c.series)) return `${c.name} is in the deck twice`;
+      seen.add(c.series);
+    }
+  }
+  return null;
+}
+
+/** QuestLiveUtility.IsValidMusic (0x4356BAC), with every song learned; the deck is always of the song's generation */
+export function canPlay(stage: StageRef, song: Song): boolean {
+  const [kind, value] = stage.songs;
+  if (kind === 1 || kind === 2) return song.id === value;
+  if (kind === 3) return song.center === value;
+  if (kind === 4) return song.type === value;
+  return kind === 0;
+}
+
+/** `support`: the card a friend lends, any one at all, in the deck beside your own (its id; 0 none) */
+export function buildSet(lib: Library, song: Song, stage: StageRef, chart: StageSet["chart"], deck: Deck, group?: StageGroup, support = 0): StageSet {
+  const wrong = deck.term === song.term ? deckProblem(lib, deck) : `a ${deck.term} deck can't play a ${song.term} song`;
+  if (wrong) throw new Error(wrong);
+  const { cards, sections } = lib;
+  const byId = new Map(cards.cards.map((c) => [c.id, c]));
+  const places = cards.places[deck.term].filter((p) => p[1] !== CLOSED);
+  const live = sections.lives[stage.live];
+  const order = (c: number) => places.findIndex((p) => p[1] === c);
+  const lent = byId.get(support);
+  const slots = [...deck.slots].sort((a, b) => order(a[0]) - order(b[0]));
+  return {
+    music: song,
+    stage: { id: stage.id, name: stage.name, place: live.place, bg: live.bg, mental: live.mental, voltage: live.voltage, collectCooldown: live.collectCooldown, scores: stage.scores },
+    sections: stage.sections.map((i) => sections.sections[i]),
+    chart, ace: deck.ace || undefined,
+    deck: [...places.map(([slot, chara]) => {
+      const [, main = 0, ...sides] = slots.find((s) => s[0] === chara) ?? [chara, 0, 0, 0];
+      return { slot, chara, main: byId.get(main) ?? null, sides: sides.map((id) => byId.get(id)).filter((c) => c !== undefined) };
+      // (a copy: it can be a card the deck has too)
+    }), ...(lent ? [{ slot: FRIEND, chara: FRIEND, main: null, sides: [{ ...lent }] }] : [])],
+    units: cards.units, missions: cards.missions,
+    // in the members' places, and only the members the generation has (AddSpecialAppealTokenSkill 0x43835E4)
+    appealTokens: Object.fromEntries(Object.entries(cards.appealTokens).map(([id, rows]) => [
+      id, rows.filter((r) => order(r.chara) >= 0).sort((a, b) => order(a.chara) - order(b.chara)),
+    ])),
+    stageSkills: live.stageSkills,
+    gradeSkills: group?.skills?.flatMap((id) => sections.gradeSkills[id]?.effects ?? []),
+    skills: cards.skills, effects: cards.effects,
+    voltageLevels: cards.voltageLevels, voltageRanks: cards.voltageRanks, scoreCaps: cards.scoreCaps,
+  };
+}
