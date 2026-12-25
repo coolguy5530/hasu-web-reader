@@ -2709,7 +2709,7 @@ is copied: it's a paid asset and this repo is public) and checked against Unity 
   A drag's end runs it once the drag has been still 200 ms. Its cost (2026-12-25, wm-20250313 at 2034 s, three members,
   300 steps, headless Chrome on this Mac): 0.19 s of work over 0.31 s at 1×; at a 4× CPU throttle (`live_perf.mjs`'s
   mid-range phone) 0.77 s over 1.2 s, about 2.6 ms a member a step, no frame over 16 ms, so nine members would hold the
-  last frame about 3.5 s. `clothSettling()` reads true meanwhile: `live_capture.mjs` and
+  last frame about 3.5 s (#555). `clothSettling()` reads true meanwhile: `live_capture.mjs` and
   `openLiveAt` wait for it. The costume thumbnails' driver plays its own 2 s run-up at 60 fps as playing, unchanged.
 - **Parameter scales that matter**: damping is applied at 20% per step and angle restoration at 20% per pass
   (`ClothSerializeData.GetClothParameters`, `AngleConstraint`); the tether stops compression past `tether.compression`
