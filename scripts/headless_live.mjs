@@ -129,7 +129,7 @@ export async function openLiveAt({ send, evaluate }, url, t, { extraWaitMs = 300
       const songCam = seg && (s.index.timelineCameras || []).includes(seg.timeline);
       return {
         core: s.store.isReady(${t}) && !s.pendingStageModels(${t}).length && s.stageReady && !s.stageLoading
-          && s.rigsLoading() === 0 && s.screensReady(${t}),
+          && s.rigsLoading() === 0 && s.screensReady(${t}) && !s.clothSettling?.(),
         // stage=1 turns the venue on from an effect after the stage exists (until then stageReady reads true); an
         // audio-only live never turns it on
         venue: !s.index.stage || !${JSON.stringify(u.searchParams.get("stage") === "1")} || s.showStage,

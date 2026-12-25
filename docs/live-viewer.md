@@ -2698,6 +2698,19 @@ is copied: it's a paid asset and this repo is public) and checked against Unity 
   (`update(0)` after a small step back) carries the cloth rigidly with its center. After a reset, both the velocity
   and the share of the simulation shown ramp in over `stabilizationTime` (0.1 s), the velocity weighted twice per step
   as in MagicaCloth.
+- **Seeks and links** (`LiveStage.update`, #538): the cloth steps with the clock. A jump (over 0.25 s ahead, or back) or
+  a drag of the play bar (scrub LOD, #167) resets it to the frame's animated pose: the game's reset state, which the game
+  itself never shows, since it never seeks. In play the reset stays (the cloth settles as it plays on). Landing paused (a
+  `t=` link, a seek or a drag's end while paused, a costume first drawn) runs it through the motion's 2 s before the
+  landing (`PREROLL_S`), one 50 Hz step per pose (`CLOTH_STEP_S`), so the frame shows it as playing leaves it: Kaho
+  `1001103101`'s back hair in wm-20250313 at 2034 s hangs behind her collar instead of through it (Unity, played in:
+  0.04 cm RMS at 2034 s, above). The run waits for the motion chunk 2 s back, is spread over frames (at most 10 ms of it
+  a frame; the last frame drawn stays up meanwhile) and is dropped when play starts, the time moves or a drag begins.
+  A drag's end runs it once the drag has been still 200 ms. Its cost (2026-12-25, wm-20250313 at 2034 s, three members,
+  300 steps, headless Chrome on this Mac): 0.19 s of work over 0.31 s at 1×; at a 4× CPU throttle (`live_perf.mjs`'s
+  mid-range phone) 0.77 s over 1.2 s, about 2.6 ms a member a step, no frame over 16 ms, so nine members would hold the
+  last frame about 3.5 s. `clothSettling()` reads true meanwhile: `live_capture.mjs` and
+  `openLiveAt` wait for it. The costume thumbnails' driver plays its own 2 s run-up at 60 fps as playing, unchanged.
 - **Parameter scales that matter**: damping is applied at 20% per step and angle restoration at 20% per pass
   (`ClothSerializeData.GetClothParameters`, `AngleConstraint`); the tether stops compression past `tether.compression`
   and stretch past 3%; distance links average per particle, mass `1 + 5·(1 − depth)²` (fixed 50), horizontal links at half
@@ -2885,7 +2898,7 @@ is copied: it's a paid asset and this repo is public) and checked against Unity 
     wm-20250313, 2014–2036 s: SP bones 0.40 cm RMS over the 22 s (worst 14.4 cm, 0.35 s after the reset), 0.04 cm at
     2034 s (0.2 at most); skirt vertices 0.31 cm. Reset on the 2034 s pose instead, ours is Unity's to 0.00 cm, and in
     Unity the back-hair tips then sit 6–10 cm from where they hang played in: the "red shard" under her chin in a capture
-    seeked straight to 2034 s was that unsimulated back hair, which the viewer shows after a seek until it plays (#538).
+    seeked straight to 2034 s was that unsimulated back hair, which the viewer showed after a paused seek until #538 (seeks and links, above).
   - Unity's skirt vertices of a bone-cloth skirt are not its result: the capture bakes them at the start of the next
     frame, after MagicaCloth has put the bones back to their initial local poses (our restored pose matches them to
     0.00 cm), so `cloth_check` flags them.

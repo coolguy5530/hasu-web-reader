@@ -64,6 +64,8 @@ window.__renderCostumeThumbs = async ({ slot = 1031, t = 900, ids = null, receiv
       stage.update(t); // a few frames: textures upload, the camera's damping settles
       await new Promise((r) => requestAnimationFrame(r));
     }
+    // (as playing: paused, the jump back to `from` would start the stage's own pre-roll there, LiveStage PREROLL_S)
+    stage.playback.playing = true;
     for (let k = 0; k <= LEAD * 60; k++) stage.update(from + k / 60); // the cloth, at 60 fps, ending at t
     const target = m.hips.clone().setY(0.84);
     const a = stage.audience.clone().setY(0).normalize();
@@ -71,6 +73,7 @@ window.__renderCostumeThumbs = async ({ slot = 1031, t = 900, ids = null, receiv
     stage.camera.position.copy(target).addScaledVector(a, 3.2).add({ x: 0, y: 0.1, z: 0 });
     stage.controls.update();
     stage.update(t);
+    stage.playback.playing = false;
     const src = stage.renderer.domElement; // read in the same task as the render (no preserveDrawingBuffer)
     const sh = src.height;
     const sw = (sh * size[0]) / size[1];

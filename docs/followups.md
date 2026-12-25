@@ -36,10 +36,6 @@ Other sessions have these. Check before starting something that overlaps.
   scene the same; no stage-31 timeline exists and the recording starts none; docs/live-viewer.md, "Show lighting"),
   so whatever lit the broadcast isn't in the dump. The user decides: leave it black, or light it with another hall
   stage's MC timeline as a stand-in (an exception like 103期3月度's, its own row in data-not-from-the-dump.md).
-- **Hair and skirts unsettled where a link or a seek lands** (#538) (2026-12-25, from #446): after a jump the viewer
-  resets the cloth to the frame's animated pose, and paused it stays there (Kaho's back hair through her collar in
-  wm-20250313 at 2034 s). It's the game's own reset state (Unity, 0.00 cm), which the game never shows. Fix: simulate the
-  second or two before the landing; choose how long and when (CPU on phones).
 - **My camera: camera work people script themselves** (#187) (2026-12-18): built, in the beta lane (`docs/beta.md`); its PR was closed (2026-12-19), so it lives only in `beta`. Redone the same day as an action list after a tester found the first controls confusing: KEY (linear, ease, hold), SWITCH, PUSH, ORBIT, recordings as keys; a panel, marks on the seek bar, a CSV instructions file, links (`docs/live-viewer.md`, "My camera"). Left for later: look-at shots, blends between shots, a push starting from the view on screen, undo.
 - **Cry eyes** (#324) (2026-12-20, found checking #125): the game turns a member's cry eyes on from the stream
   (`ExpressionReceiver.cryEyeDataProp`, ALST RPC 2; `docs/alst-live-stream.md`): the highlight shader's `_CryTexture`
