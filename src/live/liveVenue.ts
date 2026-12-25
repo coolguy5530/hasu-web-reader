@@ -141,6 +141,8 @@ export class LiveVenue {
   /** The venue model (index.stage), downloaded on first show. */
   private venue: THREE.Object3D | null = null;
   private venueRequested = false;
+  /** Stops the venue GLB's download while it's under way (dispose, or the stage hidden before it's in). */
+  private venueDownload: AbortController | null = null;
   /** The venue GLB's meshes, and the shared material each per-renderer copy was made from (venueBatch.ts). */
   private venueMeshes: THREE.Mesh[] = [];
   /** The host's last world update skipped the hidden venue: its world matrices may be older than that frame. */
@@ -240,7 +242,7 @@ export class LiveVenue {
   /** The textures the venue's GLBs made (prepareVenue), freed with it. */
   private ownTextures = new Set<THREE.Texture>();
   private settle: (loaded: boolean) => void = () => undefined;
-  /** Resolves once the model is in (true) or couldn't be (false), after show(true). */
+  /** Resolves once the model is in (true) or couldn't be (false), after show(true); hidden while it downloads, not until the next show. */
   readonly whenSettled = new Promise<boolean>((resolve) => (this.settle = resolve));
 
   constructor(
@@ -336,11 +338,19 @@ export class LiveVenue {
   show(show: boolean) {
     this.showStage = show;
     const id = this.index.stage;
+    if (!show && this.venueDownload) {
+      // hidden while it downloads (Practice, the data saver's answer): stopped, and the next show starts it over
+      this.venueDownload.abort();
+      this.venueDownload = null;
+      this.venueRequested = false;
+    }
     if (show && id && !this.venueRequested) {
       this.venueRequested = true;
+      const download = (this.venueDownload = new AbortController());
       // (its download's progress is the choreo viewer's loading bar, glbDownloads)
-      loadGlbWithProgress(this.host.loader, `${this.assetBase}/stage/${id}.glb`)
+      loadGlbWithProgress(this.host.loader, `${this.assetBase}/stage/${id}.glb`, download.signal)
         .then(async (gltf) => {
+          if (this.venueDownload === download) this.venueDownload = null;
           await this.prepareVenue(gltf);
           await this.warm(gltf.scene); // with every set shown, so switching one in later doesn't stall
           if (this.disposed) {
@@ -376,10 +386,15 @@ export class LiveVenue {
           void this.loadAudience(id);
         })
         .catch((e) => {
+          if (download.signal.aborted) {
+            if (this.disposed) this.venueLit = true;
+            return; // let go of while it downloaded (hidden: the next show asks again)
+          }
           console.warn(`[live] stage ${id}:`, e);
           this.venueLit = true; // nothing more is coming
         })
         .finally(() => {
+          if (download.signal.aborted && !this.disposed) return; // hidden while it downloaded: not settled yet
           this.venueSettled = true;
           this.applyVisible();
           this.host.settled?.();
@@ -404,6 +419,8 @@ export class LiveVenue {
 
   dispose() {
     this.disposed = true;
+    this.venueDownload?.abort(); // a venue let go of while it downloads stops there, not 30 MB later
+    this.venueDownload = null;
     for (const r of this.realtimeProbes) r.dispose();
     this.realtimeProbes = [];
     for (const t of this.probeTargets) t.dispose();

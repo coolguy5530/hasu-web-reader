@@ -41,6 +41,7 @@ import type { StageDiagnostics } from "./LiveStage";
 import { FrameStats, deviceInfo, deviceLine, perfHints, type DeviceInfo, type PerfSnapshot } from "../engine/perfInfo";
 import { UPLOAD_BUDGET_MS } from "../engine/gpuWarmup";
 import { glbDownloads, type GlbProgress } from "../engine/glbDownload";
+import { PillView } from "../components/LoadingPill";
 import { Spark } from "../components/Spark";
 import { copyText } from "../components/copyText";
 import { CastBadge, CostumePicker, MemberMenu, castDetail, standInName, useCostumeCatalog } from "./CastEditor";
@@ -2043,34 +2044,19 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
   // the venue's download in MB on a bar (it's the heavy one), then a sliding bar while it's set up; the members'
   // costumes on a sliding bar (they come from several files and don't report progress)
   const loadPill = (
-    <div
-      className={`flex min-w-0 items-center text-xs ${loadInRow
-        ? "gap-1.5 rounded bg-black/70 px-1.5 py-0.5 text-slate-300"
-        : "gap-2.5 rounded-full border border-slate-700/80 bg-slate-950/85 px-3 py-1 text-slate-200 shadow-lg backdrop-blur-sm"}`}
-      role="progressbar"
-      aria-label={loadingVenue ? `Loading the ${venueWord}` : "Loading 3D models"}
-      {...(venueBar !== null ? { "aria-valuemin": 0, "aria-valuemax": 100, "aria-valuenow": Math.round(venueBar * 100) } : {})}
-    >
-      <span className="truncate">
-        {loadInRow
-          ? loadingVenue ? `${venueMb.downloading ? "Loading" : "Setting up"} ${venueWord}` : "Loading models"
-          : loadingVenue
-            ? venueMb.downloading ? `Loading the ${venueWord}…` : `Setting up the ${venueWord}…`
-            : `Loading 3D models · ${loadingStageModels.join(", ")}`}
-      </span>
-      <span className={`relative h-1.5 shrink-0 overflow-hidden rounded-full bg-white/15 ${loadInRow ? "w-12" : "w-20"}`}>
-        {venueBar === null ? (
-          <span className="absolute inset-y-0 w-1/3 rounded-full bg-action-gradient motion-safe:animate-[gachaLoadSlide_1.1s_ease-in-out_infinite]" />
-        ) : (
-          <span className="absolute inset-y-0 left-0 rounded-full bg-action-gradient transition-[width] duration-200" style={{ width: `${Math.round(venueBar * 100)}%` }} />
-        )}
-      </span>
-      {venueBar !== null && !loadInRow && (
-        <span className="shrink-0 tabular-nums text-slate-400">
-          {(venueMb.loaded / 10).toFixed(1)} / {(venueMb.total / 10).toFixed(1)} MB
-        </span>
-      )}
-    </div>
+    <PillView
+      shown
+      announcePct={false}
+      tone="dark"
+      compact={loadInRow}
+      label={loadInRow
+        ? loadingVenue ? `${venueMb.downloading ? "Loading" : "Setting up"} ${venueWord}` : "Loading models"
+        : loadingVenue
+          ? `${venueMb.downloading ? "Loading" : "Setting up"} the ${venueWord}`
+          : `Loading 3D models · ${loadingStageModels.join(", ")}`}
+      pct={venueBar === null ? null : Math.round(venueBar * 100)}
+      detail={venueBar === null ? undefined : `${(venueMb.loaded / 10).toFixed(1)} / ${(venueMb.total / 10).toFixed(1)} MB`}
+    />
   );
 
   return (

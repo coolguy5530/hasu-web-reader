@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from "react";
 import { BgmLoop } from "../engine/bgmLoop";
+import { fetchWithProgress } from "../engine/download";
 import { assetUrl } from "../remoteAssets";
 import { loadFailed } from "./telemetry";
 
@@ -89,35 +90,6 @@ const isCardVoice = (path: string) => path.startsWith("/assets/gacha/voice/") ||
 function playbackSession(): void {
   const session = (navigator as Navigator & { audioSession?: { type: string } }).audioSession;
   if (session) session.type = "playback";
-}
-
-/** A download's bytes, reporting progress as they arrive (from Content-Length, readable cross-origin). */
-export async function fetchWithProgress(url: string, onProgress: (loaded: number, total: number) => void): Promise<ArrayBuffer | null> {
-  const r = await fetch(url);
-  if (!r.ok) return null;
-  const total = Number(r.headers.get("content-length")) || 0;
-  if (!r.body || !total) {
-    const b = await r.arrayBuffer();
-    onProgress(b.byteLength, b.byteLength);
-    return b;
-  }
-  const reader = r.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let loaded = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    chunks.push(value);
-    loaded += value.length;
-    onProgress(Math.min(loaded, total), total);
-  }
-  const all = new Uint8Array(loaded);
-  let at = 0;
-  for (const c of chunks) {
-    all.set(c, at);
-    at += c.length;
-  }
-  return all.buffer;
 }
 
 /** A card movie's BGM and its file. */
