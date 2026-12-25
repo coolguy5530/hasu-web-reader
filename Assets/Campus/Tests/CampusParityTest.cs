@@ -22,7 +22,34 @@ public class CampusParityTest : CampusPlayModeTest
     static void Log(string s) => Debug.Log("CAMPUS " + s);
 
     /// <summary>The camera's picture with the HUD's over it (UI Toolkit draws premultiplied).</summary>
-    static void Shot(Camera cam, string name) => CampusPictures.Shot(cam, name, W, H, ui);
+    static void Shot(Camera cam, string name, System.Action<Texture2D> check = null) => CampusPictures.Shot(cam, name, W, H, ui, check);
+
+    /// <summary>
+    /// That the message window's Japanese line drew as the game's (white glyphs, a black outline outside them): its
+    /// box in the talk picture against the same frame without the message canvas. A TextMeshPro shader Metal couldn't
+    /// compile (a cold cache, 2026-12-24) draws nothing or magenta there, and fails. The canvas also draws the window's
+    /// shade (black at most 0.55 alpha: it keeps at least 0.45 of what's behind), so an outline pixel is one near black
+    /// and darker than 0.3 of the picture without the canvas: darker than the shade alone can make it.
+    /// </summary>
+    static void MessageDrew(Color32[] with, Color32[] without, Rect viewport)
+    {
+        int x0 = Mathf.Clamp(Mathf.FloorToInt(viewport.xMin * W), 0, W), x1 = Mathf.Clamp(Mathf.CeilToInt(viewport.xMax * W), 0, W);
+        int y0 = Mathf.Clamp(Mathf.FloorToInt(viewport.yMin * H), 0, H), y1 = Mathf.Clamp(Mathf.CeilToInt(viewport.yMax * H), 0, H);
+        int changed = 0, white = 0, dark = 0;
+        for (int y = y0; y < y1; y++)
+            for (int x = x0; x < x1; x++)
+            {
+                Color32 a = with[y * W + x], b = without[y * W + x];
+                if (Mathf.Abs(a.r - b.r) + Mathf.Abs(a.g - b.g) + Mathf.Abs(a.b - b.b) < 60) continue;
+                changed++;
+                int withMax = Mathf.Max(a.r, Mathf.Max(a.g, a.b)), withoutMax = Mathf.Max(b.r, Mathf.Max(b.g, b.b));
+                if (Mathf.Min(a.r, Mathf.Min(a.g, a.b)) > 220) white++;
+                else if (withMax < 40 && withMax * 10 < withoutMax * 3) dark++;
+            }
+        Log($"the message line's box {x0}..{x1} × {y0}..{y1}: {changed} px changed by the text, {white} white, {dark} outline-dark");
+        Assert.Greater(white, 150, "the message window's text didn't draw white (TextMeshPro's shader or font)");
+        Assert.Greater(dark, 100, "the message window's text has no black outline (TextMeshPro's outline material)");
+    }
 
     static IEnumerator Frames(int n)
     {
@@ -69,7 +96,7 @@ public class CampusParityTest : CampusPlayModeTest
         Assert.AreEqual(CampusBootstrap.State.Ready, boot.state, "the campus didn't load");
         var hud = boot.Hud;
         var cam = Camera.main;
-        Log($"ready after {Time.realtimeSinceStartup:F0} s; font {StoryFont.Source}; talks from {boot.Talks.source}; slots " +
+        Log($"ready after {Time.realtimeSinceStartup:F0} s; font {StoryFont.Source}; message window {StoryFont.TmpSource ?? "no TextMeshPro font"}; talks from {boot.Talks.source}; slots " +
             string.Join(", ", boot.Slots.Select(s => $"{s.data.name} {s.spot:F1}")));
 
         // the minimap, and the whole map
@@ -105,7 +132,21 @@ public class CampusParityTest : CampusPlayModeTest
         Log($"talking to Ginko: she faces {off:F1}° off you; {hud.ReaderLink}");
         Assert.Less(off, 15f, "she didn't turn to you");
         OnScreen(hud, hud.WindowBounds, 1000, 200, "the message window");
-        Shot(cam, "unity_talk");
+        Assert.NotNull(hud.MessageFontName, "the message window has no TextMeshPro font (TMP's essentials or a Japanese face missing)");
+        if (CampusPictures.HudShots)
+        {
+            // (the canvas only draws in a batch run with CAMPUS_HUD_SHOTS=1: CampusHud.CanDrawTalkCanvas)
+            Assert.IsTrue(hud.MessageCanvasDrawn, "the message window's canvas isn't drawn");
+            var line = hud.MessageLineViewport;
+            Assert.NotNull(line, "the message line isn't laid out");
+            Color32[] with = null, without = null;
+            Shot(cam, "unity_talk", t => with = t.GetPixels32());
+            hud.MessageCanvasDrawn = false;
+            Shot(cam, "unity_talk_no_text", t => without = t.GetPixels32());
+            hud.MessageCanvasDrawn = true;
+            MessageDrew(with, without, line.Value);
+        }
+        else Shot(cam, "unity_talk");
         // (a line every 1.5 s, so the clip can be read)
         while (hud.Talking) { int i = hud.LineIndex; hud.Next(); if (hud.LineIndex == i) break; yield return Frames(45); }
         yield return Frames(2);

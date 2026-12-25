@@ -1,21 +1,25 @@
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using TMPro;
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.TextCore.Text;
+using UnityEngine.UI;
 using UnityEngine.UIElements;
 
 namespace HasuCampus
 {
     /// <summary>
-    /// What's drawn over the campus (src/campus/CampusGame.tsx and its parts), in UI Toolkit on the game's story canvas
+    /// What's drawn over the campus (src/campus/CampusGame.tsx and its parts), on the game's story canvas
     /// (1920 × 1080 scaled by the screen, Expand: src/characters/storyLine.ts):
-    /// - Talk: near a member, "Talk to her" (E, or the button); then the story's message window (StoryUIWindow: no box,
-    ///   [name] over the line, white Klee One with a thin black outline, the reader's English under it), Space, Enter or
-    ///   a click for her next line, after the last "Read this scene" and "Bye"; Esc closes it (Dialogue.tsx).
-    /// - The minimap (Minimap.tsx): the campus round her from above, her arrow, the members as the story's face icons in
-    ///   their colours; a click (or M) opens the whole map.
-    /// - The character menu (C): who you walk as, The Buds' eight.
+    /// - Talk (TextMeshPro on a uGUI ScreenSpaceCamera Canvas, #16): near a member, "Talk to her" (E, or the button);
+    ///   then the story's message window (StoryUIWindow: no box, [name] over the line, white Klee One with line spacing
+    ///   −26 and an outside black SDF outline, the reader's English under it), Space, Enter or a click for her next line,
+    ///   after the last "Read this scene" and "Bye"; Esc closes it (Dialogue.tsx).
+    /// - The minimap (UI Toolkit, Minimap.tsx): the campus round her from above, her arrow, the members as the story's
+    ///   face icons in their colours; a click (or M) opens the whole map.
+    /// - The character menu (UI Toolkit, C): who you walk as, The Buds' eight.
     /// </summary>
     public class CampusHud : MonoBehaviour
     {
@@ -25,8 +29,8 @@ namespace HasuCampus
 
         /// <summary>The minimap's size (reference px; the browser's 132 CSS px) and the campus it shows across (m).</summary>
         const float MapSize = 200, Span = 90;
-        /// <summary>The message window's text (storyLine.ts MESSAGE and NAME), and its outline: 0.05 em outside the glyph.</summary>
-        const float MessageSize = 52, NameSize = 40, EnglishSize = 28, OutlineEm = 0.05f;
+        /// <summary>The message window's text (storyLine.ts MESSAGE and NAME): 52 pt with −26 line spacing, 40 pt name.</summary>
+        const float MessageSize = 52, MessageLineSpacing = -26f, NameSize = 40, EnglishSize = 28, MaxTextWidth = 1500f;
         /// <summary>The site's colours (docs/ui.md): the game's filled-control gradient, the minimap's arrow.</summary>
         static readonly Color GradFrom = Hex("#65defc"), GradTo = Hex("#938aff"), Arrow = Hex("#ea6a9e");
         internal static readonly Color Ink = Hex("#10131b");
@@ -39,11 +43,20 @@ namespace HasuCampus
             [1051] = Hex("#1ebecd"), [1052] = Hex("#f08a5d"),
         };
 
-        VisualElement root, prompt, window, buttons, menu, menuGrid, mapLayer, mapBox, mapImage, arrow, loading, crowdButton, clockChip, ambientLayer;
+        /// <summary>
+        /// Whether the TMP message canvas may draw: always in interactive play, and in batch mode only with
+        /// CAMPUS_HUD_SHOTS=1 (matches ClipRecorder / CampusPictures so uncompiled SDF shaders don't crash Metal).
+        /// </summary>
+        static bool CanDrawTalkCanvas => canDrawTalkCanvas ??=
+            !Application.isBatchMode || System.Environment.GetEnvironmentVariable("CAMPUS_HUD_SHOTS") == "1";
+        /// <summary>(read once, at the first talk: Unity doesn't allow Application's API in a MonoBehaviour's static initializer)</summary>
+        static bool? canDrawTalkCanvas;
+
+        VisualElement root, prompt, menu, menuGrid, mapLayer, mapBox, mapImage, arrow, loading, crowdButton, clockChip, ambientLayer;
+        Label promptLabel, loadingLabel, crowdLabel, clockLabel, ambientJaLabel, ambientEnLabel;
         VisualElement who, concert, progress;
         Label elapsed;
         int lastSecond = -1;
-        Label promptLabel, nameLabel, jaLabel, enLabel, footLabel, loadingLabel, crowdLabel, clockLabel, ambientJaLabel, ambientEnLabel;
         /// <summary>The prompt button's words now (CampusBootstrap.Prompt), or null while it's hidden.</summary>
         public string PromptText { get; private set; }
         /// <summary>The crowd toggle button's words now, or null while it's hidden.</summary>
@@ -73,6 +86,15 @@ namespace HasuCampus
         CampusMap map;
         bool fullMap;
 
+        // the message window (uGUI + TextMeshPro on Camera.main)
+        GameObject talkCanvasGo, talkWindowGo, buttonsGo;
+        Canvas talkCanvas;
+        RectTransform talkCanvasRect, talkWindow;
+        TextMeshProUGUI nameText, jaText, enText, footText;
+        TMP_FontAsset storyTmp, uiTmp;
+        Sprite readPillSprite, byePillSprite;
+        Texture2D readPillTex, byePillTex;
+
         // the talk on screen
         CampusTalks.Member her;
         CampusTalks.Talk talk;
@@ -84,7 +106,49 @@ namespace HasuCampus
         public bool AmbientVisible => ambientLayer != null && ambientLayer.style.display == DisplayStyle.Flex;
         /// <summary>Where the screen, the message window, the map and the menu's grid are laid out (panel units: for checks).</summary>
         public Rect ScreenBounds => root.worldBound;
-        public Rect WindowBounds => window.worldBound;
+        public Rect WindowBounds
+        {
+            get
+            {
+                if (!Talking || talkWindow == null) return Rect.zero;
+                var screen = ScreenBounds;
+                // (the panel's y runs down, the canvas's up)
+                if (talkCanvas != null && talkCanvas.enabled && CanvasViewport(talkWindow) is Rect v)
+                    return Rect.MinMaxRect(screen.xMin + v.xMin * screen.width, screen.yMin + (1 - v.yMax) * screen.height,
+                        screen.xMin + v.xMax * screen.width, screen.yMin + (1 - v.yMin) * screen.height);
+                if (screen.width <= 0f || screen.height <= 0f) return Rect.zero;
+                LayoutRebuilder.ForceRebuildLayoutImmediate(talkWindow);
+                // (the canvas isn't drawn in a batch run without CAMPUS_HUD_SHOTS: its laid-out height, across the foot;
+                // the canvas and the panel both scale 1920 × 1080 by Expand, so their units are the same)
+                float h = Mathf.Min(LayoutUtility.GetPreferredHeight(talkWindow), screen.height);
+                return new Rect(screen.xMin, screen.yMax - h, screen.width, h);
+            }
+        }
+        /// <summary>
+        /// Whether the message window's canvas (uGUI + TextMeshPro) draws now. For checks: a test turns it off for one
+        /// picture without the text and back on (BindTalkCamera sets it again each talk).
+        /// </summary>
+        public bool MessageCanvasDrawn
+        {
+            get => talkCanvas != null && talkCanvas.enabled;
+            set { if (talkCanvas != null) talkCanvas.enabled = value; }
+        }
+        /// <summary>Where the Japanese line's box is in the camera's picture, 0–1 from its bottom left (for checks), or null.</summary>
+        public Rect? MessageLineViewport => Talking && jaText != null ? CanvasViewport(jaText.rectTransform) : null;
+        /// <summary>The font this HUD's message line draws in (for checks), or null when its window was built without TextMeshPro.</summary>
+        public string MessageFontName => jaText != null && jaText.font != null ? jaText.font.name : null;
+
+        /// <summary>A part of the message window in the talk canvas, 0–1 from its bottom left (laid out first), or null.</summary>
+        Rect? CanvasViewport(RectTransform part)
+        {
+            if (talkCanvasRect == null || talkWindow == null) return null;
+            var cr = talkCanvasRect.rect;
+            if (cr.width <= 1f || cr.height <= 1f) return null;
+            LayoutRebuilder.ForceRebuildLayoutImmediate(talkWindow);
+            var b = RectTransformUtility.CalculateRelativeRectTransformBounds(talkCanvasRect, part);
+            return Rect.MinMaxRect((b.min.x - cr.xMin) / cr.width, (b.min.y - cr.yMin) / cr.height,
+                (b.max.x - cr.xMin) / cr.width, (b.max.y - cr.yMin) / cr.height);
+        }
         public Rect MapBounds => mapBox.worldBound;
         public Rect MenuBounds => menuGrid.worldBound;
         public Rect ClockBounds => clockChip.worldBound;
@@ -92,6 +156,9 @@ namespace HasuCampus
         /// <summary>Whether the pointer is over something of ours (the camera's drag leaves it alone).</summary>
         public bool PointerOnUi()
         {
+            if (Talking && talkCanvas != null && talkCanvas.enabled && talkWindow != null
+                && RectTransformUtility.RectangleContainsScreenPoint(talkWindow, Input.mousePosition, talkCanvas.worldCamera))
+                return true;
             var panel = root?.panel;
             if (panel == null) return false;
             var p = RuntimePanelUtils.ScreenToPanel(panel, new Vector2(Input.mousePosition.x, Screen.height - Input.mousePosition.y));
@@ -149,50 +216,7 @@ namespace HasuCampus
             prompt.style.display = DisplayStyle.None;
             root.Add(prompt);
 
-            // the message window, across the foot (Dialogue.tsx)
-            window = new VisualElement();
-            window.style.position = Position.Absolute;
-            window.style.left = window.style.right = window.style.bottom = 0;
-            window.style.paddingTop = 80;
-            window.style.paddingBottom = 34;
-            window.style.paddingLeft = window.style.paddingRight = 48;
-            window.style.alignItems = Align.Center;
-            window.style.backgroundImage = new StyleBackground(shade);
-            nameLabel = Text("", NameSize, window, story);
-            Outline(nameLabel, NameSize);
-            jaLabel = Text("", MessageSize, window, story);
-            Outline(jaLabel, MessageSize);
-            jaLabel.style.maxWidth = 1500;
-            jaLabel.style.marginTop = 4;
-            enLabel = Text("", EnglishSize, window);
-            Outline(enLabel, EnglishSize);
-            enLabel.style.maxWidth = 1500;
-            enLabel.style.marginTop = 6;
-            enLabel.style.color = new Color(1, 1, 1, 0.85f);
-            var foot = new VisualElement();
-            foot.style.flexDirection = FlexDirection.Row;
-            foot.style.alignItems = Align.Center;
-            foot.style.marginTop = 18;
-            foot.style.minHeight = 66;
-            footLabel = Text("", 24, foot);
-            footLabel.style.color = new Color(1, 1, 1, 0.6f);
-            buttons = new VisualElement();
-            buttons.style.flexDirection = FlexDirection.Row;
-            var read = Pill(gradient, Color.white);
-            Text("Read this scene", 26, read);
-            read.RegisterCallback<ClickEvent>(e => { e.StopPropagation(); ReadScene(); });
-            var bye = Pill(null, Ink);
-            bye.style.backgroundColor = Color.white;
-            bye.style.marginLeft = 18;
-            Text("Bye", 26, bye);
-            bye.RegisterCallback<ClickEvent>(e => { e.StopPropagation(); boot.EndTalk(); });
-            buttons.Add(read);
-            buttons.Add(bye);
-            foot.Add(buttons);
-            window.Add(foot);
-            window.RegisterCallback<ClickEvent>(e => Next());
-            window.style.display = DisplayStyle.None;
-            root.Add(window);
+            BuildTalkWindow();
 
             // the minimap, top left (Minimap.tsx)
             mapLayer = new VisualElement();
@@ -373,6 +397,7 @@ namespace HasuCampus
             loadingLabel.text = failed ? "Couldn't load the campus." : error ?? "Loading…";
             if (boot.state != CampusBootstrap.State.Ready) { ShowPrompt(null); UpdateCrowdButton(false); ShowClockChip(null); ShowAmbient(null); return; }
             if (map == null && boot.Map != null) SetMap(boot.Map);
+            if (Talking) BindTalkCamera();
             // (the places and the wardrobe, CampusMenu, take the keys while open)
             if (boot.Menu != null && boot.Menu.Open) { ShowPrompt(null); UpdateCrowdButton(false); ShowClockChip(null); ShowAmbient(null); UpdateMap(); return; }
             if (Input.GetKeyDown(KeyCode.C)) ToggleMenu();
@@ -503,7 +528,141 @@ namespace HasuCampus
             }
         }
 
-        // ------------------------------------------------------------------ talk
+        // ------------------------------------------------------------------ talk (uGUI + TextMeshPro)
+
+        /// <summary>
+        /// The message window, across the foot (Dialogue.tsx, StoryUIWindow): built on a 1920 × 1080 Expand uGUI
+        /// ScreenSpaceCamera Canvas so TextMeshPro applies the game's line spacing (−26) and outside SDF outline (#16).
+        /// </summary>
+        void BuildTalkWindow()
+        {
+            talkCanvasGo = new GameObject("TalkCanvas");
+            talkCanvasGo.transform.SetParent(transform, false);
+            talkCanvas = talkCanvasGo.AddComponent<Canvas>();
+            talkCanvas.renderMode = RenderMode.ScreenSpaceCamera;
+            // (drawn in the camera's own pass, so the UI Toolkit panel, composited after the camera, stays on top of it:
+            // the map and the menus)
+            talkCanvas.enabled = false;
+            talkCanvasRect = (RectTransform)talkCanvasGo.transform;
+            var scaler = talkCanvasGo.AddComponent<CanvasScaler>();
+            scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+            scaler.referenceResolution = new Vector2(1920, 1080);
+            scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.Expand;
+            talkCanvasGo.AddComponent<GraphicRaycaster>();
+            if (FindObjectOfType<EventSystem>() == null)
+            {
+                var events = new GameObject("EventSystem", typeof(EventSystem), typeof(StandaloneInputModule));
+                events.transform.SetParent(transform, false);
+                // (clicks only: Space and Enter are Update's, so no Submit to a button a click left selected, and no
+                // arrow-key navigation into the UI Toolkit panel, which routes through an EventSystem once there is one)
+                events.GetComponent<EventSystem>().sendNavigationEvents = false;
+            }
+
+            storyTmp = StoryFont.Tmp();
+            uiTmp = StoryFont.UiTmp();
+            bool tmpReady = storyTmp != null;
+            if (!tmpReady)
+                Debug.LogWarning("[campus] no TextMeshPro story font: TMP Essential Resources missing (Assets/TextMesh Pro/)? The message window has no text.");
+
+            talkWindowGo = new GameObject("TalkWindow", typeof(RectTransform), typeof(RawImage), typeof(UnityEngine.UI.Button));
+            talkWindow = (RectTransform)talkWindowGo.transform;
+            talkWindow.SetParent(talkCanvasRect, false);
+            talkWindow.anchorMin = new Vector2(0, 0);
+            talkWindow.anchorMax = new Vector2(1, 0);
+            talkWindow.pivot = new Vector2(0.5f, 0);
+            talkWindow.anchoredPosition = Vector2.zero;
+            talkWindow.sizeDelta = Vector2.zero;
+
+            var bg = talkWindowGo.GetComponent<RawImage>();
+            bg.texture = shade;
+            bg.color = Color.white;
+            bg.raycastTarget = true;
+
+            var advance = talkWindowGo.GetComponent<UnityEngine.UI.Button>();
+            advance.targetGraphic = bg;
+            advance.transition = Selectable.Transition.None;
+            advance.navigation = new Navigation { mode = Navigation.Mode.None };
+            advance.onClick.AddListener(Next);
+
+            var layout = talkWindowGo.AddComponent<VerticalLayoutGroup>();
+            layout.padding = new RectOffset(48, 48, 80, 34);
+            layout.spacing = 6;
+            layout.childAlignment = TextAnchor.LowerCenter;
+            layout.childControlWidth = false;
+            layout.childControlHeight = true;
+            layout.childForceExpandWidth = false;
+            layout.childForceExpandHeight = false;
+            var fitter = talkWindowGo.AddComponent<ContentSizeFitter>();
+            fitter.horizontalFit = ContentSizeFitter.FitMode.Unconstrained;
+            fitter.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+
+            if (tmpReady)
+            {
+                nameText = TmpLabel("Name", talkWindow, NameSize, storyTmp, null, Color.white, TextAlignmentOptions.Center, wordWrap: true);
+                jaText = TmpLabel("Message", talkWindow, MessageSize, storyTmp, null, Color.white, TextAlignmentOptions.Bottom, wordWrap: true);
+                jaText.lineSpacing = MessageLineSpacing;
+                enText = TmpLabel("English", talkWindow, EnglishSize, uiTmp, StoryFont.UiOutline(), new Color(1, 1, 1, 0.85f), TextAlignmentOptions.Center, wordWrap: true);
+            }
+
+            var foot = new GameObject("Foot", typeof(RectTransform));
+            var footRect = (RectTransform)foot.transform;
+            footRect.SetParent(talkWindow, false);
+            footRect.sizeDelta = new Vector2(MaxTextWidth, 78);
+            var footLe = foot.AddComponent<LayoutElement>();
+            footLe.minHeight = 78;
+            footLe.preferredHeight = 78;
+            var footLayout = foot.AddComponent<HorizontalLayoutGroup>();
+            footLayout.padding = new RectOffset(0, 0, 12, 0);
+            footLayout.childAlignment = TextAnchor.MiddleCenter;
+            footLayout.childControlWidth = false;
+            footLayout.childControlHeight = false;
+            footLayout.childForceExpandWidth = false;
+            footLayout.childForceExpandHeight = false;
+
+            if (tmpReady)
+            {
+                footText = TmpLabel("Hint", footRect, 24, uiTmp, null, new Color(1, 1, 1, 0.6f), TextAlignmentOptions.Center, wordWrap: false);
+                footText.rectTransform.sizeDelta = new Vector2(MaxTextWidth, 66);
+            }
+
+            buttonsGo = new GameObject("Buttons", typeof(RectTransform));
+            var buttonsRect = (RectTransform)buttonsGo.transform;
+            buttonsRect.SetParent(footRect, false);
+            var buttonsLayout = buttonsGo.AddComponent<HorizontalLayoutGroup>();
+            buttonsLayout.spacing = 18;
+            buttonsLayout.childAlignment = TextAnchor.MiddleCenter;
+            buttonsLayout.childControlWidth = false;
+            buttonsLayout.childControlHeight = false;
+            buttonsLayout.childForceExpandWidth = false;
+            buttonsLayout.childForceExpandHeight = false;
+            var buttonsFitter = buttonsGo.AddComponent<ContentSizeFitter>();
+            buttonsFitter.horizontalFit = ContentSizeFitter.FitMode.PreferredSize;
+            buttonsFitter.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+
+            readPillSprite = PillSprite(300, 66, GradFrom, GradTo, out readPillTex);
+            byePillSprite = PillSprite(126, 66, Color.white, Color.white, out byePillTex);
+            TmpPill("Read", buttonsRect, 300, 66, readPillSprite, tmpReady ? "Read this scene" : null, Color.white, ReadScene);
+            TmpPill("Bye", buttonsRect, 126, 66, byePillSprite, tmpReady ? "Bye" : null, Ink, () => boot.EndTalk());
+
+            talkWindowGo.SetActive(false);
+        }
+
+        void BindTalkCamera()
+        {
+            if (talkCanvas == null) return;
+            if (!CanDrawTalkCanvas)
+            {
+                talkCanvas.worldCamera = null;
+                talkCanvas.enabled = false;
+                return;
+            }
+            var cam = Camera.main;
+            if (cam == null) return;
+            if (talkCanvas.worldCamera != cam) talkCanvas.worldCamera = cam;
+            float plane = cam.nearClipPlane + 0.05f;
+            if (!Mathf.Approximately(talkCanvas.planeDistance, plane)) talkCanvas.planeDistance = plane;
+            talkCanvas.enabled = Talking;
+        }
 
         /// <summary>Show a talk from its first line.</summary>
         public void ShowTalk(CampusTalks.Member member, CampusTalks.Talk t)
@@ -511,7 +670,8 @@ namespace HasuCampus
             her = member;
             talk = t;
             lineIndex = 0;
-            window.style.display = DisplayStyle.Flex;
+            if (talkWindowGo != null) talkWindowGo.SetActive(true);
+            BindTalkCamera();
             ShowLine();
         }
 
@@ -519,7 +679,8 @@ namespace HasuCampus
         {
             talk = null;
             her = null;
-            window.style.display = DisplayStyle.None;
+            if (talkWindowGo != null) talkWindowGo.SetActive(false);
+            if (talkCanvas != null) talkCanvas.enabled = false;
         }
 
         /// <summary>Her next line (nothing after the last: that's for Read this scene or Bye).</summary>
@@ -533,14 +694,20 @@ namespace HasuCampus
         void ShowLine()
         {
             var line = talk.lines[lineIndex];
-            nameLabel.text = $"[{boot.Talks.NameOn(her, line)}]";
-            jaLabel.text = line.ja;
-            enLabel.text = line.en ?? "";
-            enLabel.style.display = string.IsNullOrEmpty(line.en) ? DisplayStyle.None : DisplayStyle.Flex;
+            if (nameText != null) nameText.text = $"[{boot.Talks.NameOn(her, line)}]";
+            if (jaText != null) jaText.text = line.ja;
+            if (enText != null)
+            {
+                enText.text = line.en ?? "";
+                enText.gameObject.SetActive(!string.IsNullOrEmpty(line.en));
+            }
             bool last = lineIndex == talk.lines.Count - 1;
-            buttons.style.display = last ? DisplayStyle.Flex : DisplayStyle.None;
-            footLabel.style.display = last ? DisplayStyle.None : DisplayStyle.Flex;
-            footLabel.text = $"{lineIndex + 1} / {talk.lines.Count} · click";
+            if (buttonsGo != null) buttonsGo.SetActive(last);
+            if (footText != null)
+            {
+                footText.gameObject.SetActive(!last);
+                footText.text = $"{lineIndex + 1} / {talk.lines.Count} · click";
+            }
         }
 
         /// <summary>The reader at the talk's first line, in the browser.</summary>
@@ -549,6 +716,20 @@ namespace HasuCampus
         void ReadScene()
         {
             if (talk != null) Application.OpenURL(ReaderLink);
+        }
+
+        void OnDestroy()
+        {
+            // (the canvas and the EventSystem are the HUD's children; the TMP fonts are StoryFont's, kept like Load's)
+            if (readPillSprite != null) Destroy(readPillSprite);
+            if (readPillTex != null) Destroy(readPillTex);
+            if (byePillSprite != null) Destroy(byePillSprite);
+            if (byePillTex != null) Destroy(byePillTex);
+            if (gradient != null) Destroy(gradient);
+            if (shade != null) Destroy(shade);
+            foreach (var tex in icons.Values) if (tex != null) Destroy(tex);
+            icons.Clear();
+            if (Panel != null) Destroy(Panel);
         }
 
         // ------------------------------------------------------------------ minimap
@@ -687,11 +868,76 @@ namespace HasuCampus
             return l;
         }
 
-        /// <summary>The game's thin black outline (storyLine.ts OUTLINE_EM).</summary>
-        static void Outline(Label l, float size)
+        static TextMeshProUGUI TmpLabel(string objName, RectTransform parent, float size, TMP_FontAsset font, Material material, Color color, TextAlignmentOptions alignment, bool wordWrap)
         {
-            l.style.unityTextOutlineWidth = OutlineEm * size;
-            l.style.unityTextOutlineColor = Color.black;
+            var go = new GameObject(objName, typeof(RectTransform), typeof(TextMeshProUGUI));
+            var rt = (RectTransform)go.transform;
+            rt.SetParent(parent, false);
+            rt.sizeDelta = new Vector2(MaxTextWidth, 0);
+            var t = go.GetComponent<TextMeshProUGUI>();
+            if (font != null) t.font = font;
+            if (material != null) t.fontSharedMaterial = material;
+            t.fontSize = size;
+            t.color = color;
+            t.alignment = alignment;
+            t.enableWordWrapping = wordWrap;
+            t.overflowMode = TextOverflowModes.Overflow;
+            t.richText = false;
+            t.raycastTarget = false;
+            t.text = "";
+            return t;
+        }
+
+        UnityEngine.UI.Button TmpPill(string objName, RectTransform parent, float w, float h, Sprite sprite, string label, Color ink, System.Action onClick)
+        {
+            var go = new GameObject(objName, typeof(RectTransform), typeof(UnityEngine.UI.Image), typeof(UnityEngine.UI.Button));
+            var rt = (RectTransform)go.transform;
+            rt.SetParent(parent, false);
+            rt.sizeDelta = new Vector2(w, h);
+            var img = go.GetComponent<UnityEngine.UI.Image>();
+            img.sprite = sprite;
+            img.color = Color.white;
+            img.raycastTarget = true;
+            var btn = go.GetComponent<UnityEngine.UI.Button>();
+            btn.targetGraphic = img;
+            btn.transition = Selectable.Transition.None;
+            btn.navigation = new Navigation { mode = Navigation.Mode.None };
+            btn.onClick.AddListener(() => onClick?.Invoke());
+            if (label != null)
+            {
+                var t = TmpLabel("Label", rt, 26, uiTmp, null, ink, TextAlignmentOptions.Center, wordWrap: false);
+                var tr = t.rectTransform;
+                tr.anchorMin = Vector2.zero;
+                tr.anchorMax = Vector2.one;
+                tr.offsetMin = Vector2.zero;
+                tr.offsetMax = Vector2.zero;
+                t.text = label;
+            }
+            return btn;
+        }
+
+        /// <summary>A horizontal-gradient capsule Sprite for uGUI pill buttons, with a 1 px anti-aliased SDF edge.</summary>
+        static Sprite PillSprite(int w, int h, Color left, Color right, out Texture2D tex)
+        {
+            tex = new Texture2D(w, h, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp };
+            float r = h * 0.5f;
+            var pixels = new Color32[w * h];
+            for (int y = 0; y < h; y++)
+            {
+                float dy = y + 0.5f - r;
+                for (int x = 0; x < w; x++)
+                {
+                    float px = x + 0.5f;
+                    float dx = px - Mathf.Clamp(px, r, w - r);
+                    float alpha = Mathf.Clamp01(0.5f - (Mathf.Sqrt(dx * dx + dy * dy) - (r - 0.5f)));
+                    var c = Color.Lerp(left, right, x / (w - 1f));
+                    c.a *= alpha;
+                    pixels[y * w + x] = c;
+                }
+            }
+            tex.SetPixels32(pixels);
+            tex.Apply();
+            return Sprite.Create(tex, new Rect(0, 0, w, h), new Vector2(0.5f, 0.5f), 100f);
         }
 
         /// <summary>A rounded button: the site's gradient (or a plain colour set after), text in `ink`.</summary>

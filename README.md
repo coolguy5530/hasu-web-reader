@@ -46,7 +46,9 @@ game dump, the bundle index, the asset store and the Mac's heavy-job lock; the c
    - `uv run --with pillow --with fonttools --with brotli python -I tools/make_ui_assets.py`: the
      story's face icons as PNGs → `Local/charaicon/`, the costume and place thumbnails for the wardrobe's and the
      places' cards as JPEGs → `Local/costume-thumb/`, `Local/room-thumb/` (the store's are WebP, which Unity can't decode), and Klee One as
-     a TTF → `Local/fonts/` (the store's is woff2, which Unity's FreeType can't open). Run it again for the
+     a TTF → `Local/fonts/` (the store's is woff2, which Unity's FreeType can't open), with the Mac's Helvetica Neue
+     Medium cut out of its `.ttc` for the message window's English and buttons (TextMeshPro 3.0.7 opens only a
+     collection's first face, the Regular). Run it again for the
      school hall, dorm hall and council room cards.
 4. Open this folder in Unity, open `Assets/Campus/Campus.unity` (or menu **Campus ▸ Make the scene**), press Play.
 
@@ -133,8 +135,17 @@ the motions (`MOTIONS` in `tools/make_manifest.py`), run `make_manifest.py` agai
   scene" (the reader on the site at that line) and Bye. Walking as someone with a `data/campus/npcs-<cid>.json`,
   the talks come from it (exchanges between the two of you, each line's speaker named); else from `npcs.json`.
 - The font: Klee One SemiBold, the game's (the store's `story/novel/KleeOne-SemiBold-message.woff2` as a TTF in
-  `Local/fonts/`, opened at run time as a dynamic SDF font with UI Toolkit's `FontAsset.CreateFontAsset(path, …)`;
-  never in the project); a Japanese system font (Hiragino) without it.
+  `Local/fonts/`, opened at run time as a dynamic SDF font; never in the project), with a Japanese system font
+  (Hiragino) without it. The message window is TextMeshPro, as the game's (#16): a `1920 × 1080` `Expand` uGUI canvas
+  on the camera, the line at 52 with the game's line spacing −26 (TextMeshPro's own units, as `StoryUIWindow`'s
+  `Message` has it), and the game's `SDF_ADV` outline (face dilate 0.2, black outline 0.2: the white glyph at its
+  true weight, the black 0.05 em outside it, as the game's 32 pt / 4 px atlas gives; ours samples 64 pt / 8 px, the
+  same ratio). Its English, hint and buttons are Helvetica Neue Medium, as the rest of the HUD
+  (`Local/fonts/HelveticaNeue-Medium.ttf`; the Regular without it), and Klee One falls back on Hiragino Kaku Gothic W6
+  for what its cut lacks. The rest of the HUD is UI Toolkit (`FontAsset.CreateFontAsset(path, …)`). TextMeshPro's Essential
+  Resources (its settings and SDF shaders, Unity's package content under the Unity Companion License, Liberation Sans
+  under the OFL: no game data) are committed in `Assets/TextMesh Pro/`; **Campus ▸ Import TMP Essentials**
+  (`-executeMethod HasuCampus.CampusSceneSetup.ImportTmpEssentials`) brings them back from the package if they go.
 - The minimap (`CampusMap`): the campus drawn once from straight above (orthographic, the gate at the bottom, the
   browser's square), 90 m round her, her arrow, the members as the story's face icons in their colours.
 - A character menu: walk as any of The Buds' eight in her series-1006 uniform; she takes your place, and whoever you
@@ -183,8 +194,7 @@ the motions (`MOTIONS` in `tools/make_manifest.py`), run `make_manifest.py` agai
   place; nothing calls them yet, so the crowd plays its controller's default state in the venue's own colours.
 
 Not yet: touch controls,
-the show's lighting (its timeline's own tracks don't load). The message window can't set the game's line spacing (−26:
-UI Toolkit 2022 has no line height), so two-line lines sit a little further apart (#16).
+the show's lighting (its timeline's own tracks don't load).
 
 ## Renderer settings: the game's Fes×LIVE pipeline
 
@@ -263,8 +273,12 @@ logs a warning. A run from a Claude session sees this, because the Metal compile
 `Assets/Campus/Tests/CampusWalkTest.cs` drives her with a scripted stick and writes pictures to `out/`;
 `CampusParityTest.cs` checks the minimap, a talk with Ginko (the prompt, her turning, the window, the camera back),
 the character menu and walking as Sayaka, and members freed far away. With `CAMPUS_HUD_SHOTS=1` its pictures include
-the HUD (its panel drawn into a texture): run that from Terminal.app, as the HUD's shaders (UI Toolkit's, the SDF text)
-can't compile in a Claude session, and drawing them uncompiled crashed Metal.
+the HUD (its panel drawn into a texture, and the message window's TextMeshPro canvas drawn by the camera): run that
+from Terminal.app, as the HUD's shaders (UI Toolkit's, the SDF text) can't compile in a Claude session, and drawing them
+uncompiled crashed Metal. With it, the talk's picture is taken again without the message canvas
+(`out/unity_talk_no_text.png`), and the Japanese line's box must differ by white glyphs and a black outline: a
+TextMeshPro shader Metal couldn't compile (a cold cache: run it once from Terminal.app) draws nothing there and fails.
+Without it the message window isn't drawn, and its check takes the window's laid-out height.
 `CampusRoomsTest.cs` plays Izumi into every room and back (a wide view, a view from straight above and her in each),
 then in her own room to her clothes, the wardrobe's list, another outfit, walking and running in it. Run Unity
 through `tools/run_unity.mjs`: it waits for the Mac's heavy lock (`scripts/heavy_lock.mjs`: one heavy job at a time,
