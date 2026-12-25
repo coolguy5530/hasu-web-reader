@@ -538,7 +538,10 @@ def main() -> None:
     ui = load("ui.json")
     out["ui"] = ui["words"]
     store = ROOT.parent.parent.parent / "public" / "assets" if ".claude" in ROOT.parts else ROOT / "public" / "assets"
-    for f in sorted((store / "live" / "idol-stage" / "ui").glob("*.json")):
+    screens = sorted((store / "live" / "idol-stage" / "ui").glob("*.json"))
+    if not screens:
+        print(f"no exported screens in {store}: their words aren't checked")
+    for f in screens:
         for n in json.loads(f.read_text()).get("nodes", []):
             t = (n.get("txt") or {}).get("s")
             if isinstance(t, str) and re.search(r"[぀-ヿ一-鿿]", t) and t not in ui["words"] and t not in ui["_placeholders"]:

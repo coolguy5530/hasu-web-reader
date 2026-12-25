@@ -33,7 +33,8 @@ function json<T>(name: string): Promise<T> {
 export async function loadLibrary(): Promise<{ lib: Library; lent: Lent[] }> {
   const [cards, songs, sections, lent, english] = await Promise.all([
     json<Library["cards"]>("cards"), json<Library["songs"]>("songs"), json<Library["sections"]>("sections"), json<Lent[]>("rental"),
-    json<Record<string, string>>("en"),
+    // without the English the page still works, in Japanese
+    json<Record<string, string>>("en").catch(() => ({})),
   ]);
   setEnglish(english);
   return { lib: { cards, songs, sections }, lent };
