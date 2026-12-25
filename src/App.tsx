@@ -13,8 +13,8 @@ import {
   Columns,
   ExternalLink,
   Info,
+  Languages,
   Maximize2,
-  Menu,
   Minimize2,
   Music,
   Pause,
@@ -1825,7 +1825,7 @@ export default function App() {
                 }}
                 className={`h-9 rounded-full border border-slate-700/80 bg-[#111927] hover:bg-[#182336] px-3.5 text-xs font-medium text-slate-100 inline-flex items-center gap-1.5 transition ${TAP_44} ${FOCUS}`}
               >
-                <BookOpen className="w-3.5 h-3.5 text-action" />
+                <Languages className="w-3.5 h-3.5 text-action" />
                 <span>{(activeTlSource?.lang || "en").toUpperCase()}</span>
                 <span className="text-slate-400 text-[10px]">▾</span>
               </button>
@@ -2008,9 +2008,9 @@ export default function App() {
                   ? "border-action bg-[#162235] text-white shadow-[0_0_16px_var(--tw-shadow-color)] shadow-action/45"
                   : "border-slate-700/80 bg-[#111927] text-slate-200 hover:bg-[#182336]"
               }`}
-              title={sidebarOpen ? "Close chapters menu" : "Episodes & Navigation Menu"}
+              title={sidebarOpen ? "Close chapters" : "Chapters"}
             >
-              {sidebarOpen ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4" />}
+              {sidebarOpen ? <X className="w-4 h-4" /> : <BookOpen className="w-4 h-4" />}
             </button>
           </div>
         </div>
