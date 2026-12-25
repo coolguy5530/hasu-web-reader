@@ -6,7 +6,7 @@ story mode, drops and levelling (every card is at max level).
 
 The code is on `beta-slice/idol-stage` (`docs/beta.md`), not `main`; this page is `main`'s.
 
-**Status (2026-12-24):** every card effect, section effect and stage skill, all 236 songs, 549 cards and 3,289 solo stages
+**Status (2026-12-25):** every card effect, section effect and stage skill, all 236 songs, 549 cards and 3,289 solo stages
 (Standard, Learning, Dream, Daily, Grade, Grade Challenge), with the game's deck rules. The page (`stage.html`) picks a stage, song and
 deck and plays the live from the countdown to the result. The engine matches the one recorded play to the last LOVE. What isn't the
 game's is under "What stands in", below.
@@ -71,6 +71,8 @@ whichever is first (0x43748B8): ハートにQ's timeline is 106.0 s, its chart 1
 - **Auto** (0x4314240) uses the cheapest card, the first in the hand, twice a second at most, and
   collects when hearts are about to run out or 100 are waiting. On the page playing cards starts off and collecting on, both kept in
   this browser (the game's defaults are in its save data's code, not read).
+- **Changing decks** (0x4313D00): the hand goes in 0.3 s, the other comes up in 0.15 s, and no card is played until it's there
+  (`_isSwitchDeck`, `_isWaitAnimation`: the only time the game waits for cards to move). It ends a hold of the song.
 - **Wait** (0x433FB64, `src/stage/wait.ts`): the song holds when the cards that can be played change, until one is, or the button that
   goes on. **Skip** (0x4346894): the rest plays itself in 0.03333 s steps, unseen.
 
@@ -133,6 +135,27 @@ turns, sizes, colours and what's on all the same):
 - Max / Min Particle Size are a share of the view's width, for billboards and across stretched ones; meshes have no limit;
 - a trail runs from the particle back, as wide as it, the picture once along its length.
 
+- a texture goes on past its edges by its own wrap mode. Without it the glow on the hand's cards (`bu01_cross02_mir`, a quarter of a
+  sparkle, mirrored) was solid slabs and the halftones were missing, in 205 effects (2026-12-25). The exporters write `wrap` where a
+  material takes its picture past 0..1.
+
+**Popups** (`ui/popups.ts`; the prefabs are in `resources.assets`, `export_stage_ui.py menu settings appeals`): the live holds while one's
+open.
+- The menu (`TPopupQuestLiveMenu`): how the live stands, カード確認, 設定 and the way out. The two counts above the hand open it at its card
+  list: every card by where it is (the hand, discards, deck, on stage, out), the left one from the top and the right one from the discards.
+- 設定 in a live is only at how many waiting hearts they're collected: 50 to 100 in tens (`TPopupQuestLiveSettings`, `TabMode.AutoOnly`).
+- The special appeals' list (`TPopupQuestLiveExSpecialAppeal`), once a skill has added some: the first tap says what one does, the next uses it.
+- Their words are the client's own, 1,529 of them in `TextManager`'s static constructor (0x41A63A8), read by `.inspect-tmp/idol-stage/texts.py`.
+- Words with an outline or underlay come from a distance field, as TextMeshPro's do: an atlas pixel is 1 / (2 × `_GradientScale`) of it
+  (measured in the client's atlas).
+
+**開花宣言's gauges** are the client's own two shaders (`Shader Graphs/GenesisVerticalGauge`, `GenesisGaugeBarEffect`), ported from its GLSL:
+the Android client's `data.unity3d` has every shader's GLES source (`.inspect-tmp/idol-stage/shader.py <name>` prints it). The light along
+the bar shows only from 100.
+
+**Card gauges** (`ui/gauge.ts`, `CardGaugeObjects` 0x4A67334): up to six parts, one for each time a card's 特性 can still run (blue over six,
+green, yellow at two, red at one), and an arc for how close the next time is.
+
 **Panels** (`panels.ts`): modes, a combo's row, challenges, 開花宣言's gauge, gauges with no end, mental that can't fall, waiting cards.
 
 **Voices** (`voices.ts`, 0x43593A8..): a card's line as it's played (the card pages' files, `gacha/card-voice/`), a singer's cheer a second
@@ -175,16 +198,15 @@ How many of the 551 cards use each, at their last training stage (direct links o
 
 ## What stands in, and what's left out
 
-- **The page around the live** (picking a stage, song and deck, start, pause) is the site's own, not the game's menus. The list of added
-  special appeals too (`TPopupQuestLiveExSpecialAppeal` isn't rebuilt).
+- **The page around the live** (picking a stage, song and deck, start, pause) is the site's own, not the game's menus. The menu's
+  questions before it starts over or quits, a card's details and the stage's hints are the page's too.
 - **Bonuses from progress**: fan levels and song mastery are 0, as nobody's progress is kept.
 - **Grade Live** is a list of its stages with the grade's own added skills; the game's route through them isn't there.
 - **Decks for generations the game lends none** start as "Strongest cards": the highest numbers that fit.
 - **Rodin** (FOT-RODINPRO B and EB) isn't free: Noto Sans JP stands in. The other fonts are the game's.
-- **開花宣言's gauge** has its fill but not the bright line on it (a shader of its own). A card list, the deck view and the skill gauges on a
-  card's frame aren't built.
-- **Waiting for card animations.** The game takes no skill while cards are moving (`_isWaitAnimation`), and a card that absorbed its fill
-  leaves the stage after its animation. The engine does both at once.
+- **A friend's card.** The game borrows one from someone you follow, for every solo live; here it's any card (the page's Support card).
+  It's a side card with no member (id 9999): it adds no stats, and `ExcludeFriendCardCount` (0x4340240) keeps it out of the AP's empty slots.
+- **A waiting card that's full** leaves the stage after its animation in the game; the engine takes it off at once.
 - **Sub-emitters** played by a timeline run twice as fast in Unity once what carried them is gone. Here they don't.
 - **Particle noise** is approximated in `particles.ts` (value noise, no damping): the strength and speed are the data's, the exact paths aren't.
 - **Spine.** The dancers are Spine 4.2.43 skeletons. The official web runtime needs whoever ships it to hold a Spine Editor licence at the

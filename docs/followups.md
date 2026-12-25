@@ -28,13 +28,13 @@ Other sessions have these. Check before starting something that overlaps.
 - **Exports and screenshots leave out the cover still** (#400) (2026-12-22, from #399's review): a cover is a DOM image over
   the canvas, so MP4 export, screenshots and Photo Studio save the 3D stage under it (the 13 audio-only streams, and
   since #399 the On air view of any stream with covers). Draw the active cover into the captured frame.
-- **MRS With×MEETS: what's left from the archive comparison** (#444, #446) (2026-12-23, all 61 compared with their
-  archive videos; grids in `~/.cache/hasu-web-reader/wm-step2/`). Done 2026-12-24: Kozue's top shelf, Sayaka's 2024
-  shelves (083) and the club room's ema (rebuilt), `src/live/venueDressing.ts`. Still to check: the cords on Izumi's
-  clothes rack (wm-20250417, -0519: the broadcast has black cords where the viewer draws a beige cloth), wm-20250505's
-  small green object at the frame's top, and a red shard under Kaho's chin in wm-20250313 at 2034 s (her hair's shadow
-  colour: probably a hair tip through the collar, a cloth collision; needs the Unity cloth oracle). The 2023 club-room
-  props still out are #175.
+- **wm-20241128's concert-hall floor is black** (#535) (2026-12-25): the broadcast shows lit wood. #519 took it as fixed
+  by #454, but that changed only props. The floor is the venue's `Sc_bg026_stage_floor` (`RS_LightBake_Ref`), so its
+  lighting for a stream without a lighting timeline is the likely cause; compare with stage 26, where it's lit.
+- **Hair and skirts unsettled where a link or a seek lands** (#538) (2026-12-25, from #446): after a jump the viewer
+  resets the cloth to the frame's animated pose, and paused it stays there (Kaho's back hair through her collar in
+  wm-20250313 at 2034 s). It's the game's own reset state (Unity, 0.00 cm), which the game never shows. Fix: simulate the
+  second or two before the landing; choose how long and when (CPU on phones).
 - **My camera: camera work people script themselves** (#187) (2026-12-18): built, in the beta lane (`docs/beta.md`); its PR was closed (2026-12-19), so it lives only in `beta`. Redone the same day as an action list after a tester found the first controls confusing: KEY (linear, ease, hold), SWITCH, PUSH, ORBIT, recordings as keys; a panel, marks on the seek bar, a CSV instructions file, links (`docs/live-viewer.md`, "My camera"). Left for later: look-at shots, blends between shots, a push starting from the view on screen, undo.
 - **Cry eyes** (#324) (2026-12-20, found checking #125): the game turns a member's cry eyes on from the stream
   (`ExpressionReceiver.cryEyeDataProp`, ALST RPC 2; `docs/alst-live-stream.md`): the highlight shader's `_CryTexture`
@@ -258,9 +258,6 @@ Other sessions have these. Check before starting something that overlaps.
   What's left is a whitish glow on the wide-shot sticks that bloom of their own colours doesn't give. Its source
   isn't in the dumped data or code. Figures: `https://storage.googleapis.com/hasu-archive-docs/docs/media/issue144-crowd-2000.png`,
   `…/issue144-flare-2300.png`.
-- **URP Lit on a few small venue objects** (#354, 2026-12-21; left from #147): the only venue shader still left out
-  (`scripts/audit_live_shaders.py … --unported`): penlight holders, 金沢's background hair, 01/18's front tables, 32's net
-  and floor. A full PBR port for a few small objects; the Unity oracle from #147 can check it.
 - **The Buds' snow: Magica wind, colour tracks, ガランドフラッシュ's speed modifier** (#355, 2026-12-21; left from #147):
   `pt_Snow/Magica Wind Zone`'s tracks and the snow's `MagicaWindTargetParticle`, the snow's `_BaseColor` tracks, and
   `VelocityModule.speedModifier` (exported, not played; measure Unity's semantics first).
@@ -481,9 +478,8 @@ Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk")
   story's chapters, events and campaigns, and the home menu's launcher picture for the selected day are put off.
   Which of them and how is the user's call.
 - **The 2023 club-room props left out** (#175) (2026-12-17; narrowed 2026-12-23 when #171 mapped 10, 16, 21, 114, 115,
-  118 and 120 onto final prefabs, 114 at a position fitted to the broadcast): 112/113, wm-20231116's red floor balloons and bunting for
-  Tsuzuri's birthday (077 has their textures but adds the later HAPPY BIRTHDAY letters and keeps the balloons at the
-  back), 129 (wm-20240302, -0330; not identified) and 27. The game's own data for those ids would settle them. Ruled
+  118 and 120 onto final prefabs, 114 at a position fitted to the broadcast, and 2026-12-25 when 112/113 became parts of
+  077): 129 (wm-20240302, -0330; not identified) and 27. The game's own data for those ids would settle them. Ruled
   out: the final liveprops (1–106), the iOS dump and R2606002 iOS catalog (`3d_prop_` up to 106), the MEGA folder's
   other files, the 5.1.0 code (no remap). Leads: the Android catalog and bundle dump (`data-inspect/android-dl/`, never
   indexed), the 4.12.0/5.0.1 apps in MEGA `Apps/`, a 2023–early 2024 catalog or masterdata from the community (never

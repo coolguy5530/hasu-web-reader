@@ -19,7 +19,7 @@ import { InspixBloom } from "./bloom";
 import {
   StageLighting, copyGlassMaterial, copyLightbakeMaterial, createGlassMaterial, createLightbakeMaterial, createRoomBgMaterial,
   bindProbe, decodeProbeCube, readsProbe, copyOceanMaterial, createOceanMaterial, createSkyDomeMaterial, createVenueShaderMaterial, createUnlitGraphMaterial, RealtimeProbe, type RealtimeProbeJson, isGlass, isGlow, isLightbake, isOcean, isRoomBg,
-  isSkyDome, isVertexWindAlpha, lightReaches, probeFor, UNITY_PROBES, type MainLight, type ReflectionProbe, type RendererTrack,
+  isSkyDome, isVertexWindAlpha, lightReaches, probeFor, UNITY_PROBES, URP_LIT_SHADER, type MainLight, type ReflectionProbe, type RendererTrack,
   type RenderersJson, type AvatarValues,
 } from "./stageLighting";
 import { DmxEngine, type DmxJson, type DmxTimelineJson } from "./dmx";
@@ -735,7 +735,7 @@ export class LiveVenue {
         if (src.alphaTest > 0) m.opacity = 1;
         return m;
       }
-      // Anything else is a shader the viewer hasn't ported (RS_Ocean, RS_Glow, URP Lit, ...): left out
+      // Anything else is a shader the viewer hasn't ported: left out
       // rather than drawn as a flat texture, like the story reader's prepareGameCostume. Listed in the
       // diagnostics (scripts/audit_live_shaders.py lists them for every venue).
       hidden[shader || "(no shader)"] = (hidden[shader || "(no shader)"] ?? 0) + 1;
@@ -747,6 +747,13 @@ export class LiveVenue {
       (mesh.userData.layer ?? (mesh.userData.pid === undefined && mesh.userData.renderer === undefined ? mesh.parent?.userData.layer : 0)) ?? 0;
     const converted = new Map<string, Promise<THREE.Material>>();
     const probeIds = new Map<ReflectionProbe, number>();
+    // A mesh on a character's rig (an ancestor `…Hips`): the stage export leaves the character's skinned body out, so
+    // what hangs off its bones stays at the bind pose with nothing under it. The URP Lit ones (金沢's background people's
+    // hair, the halls' penlight holders) are left out with their character; the crowd draws the audience (audience.ts).
+    const onRig = (mesh: THREE.Object3D) => {
+      for (let o = mesh.parent; o; o = o.parent) if (/(^|[_:])Hips$/.test((o.userData.name as string | undefined) ?? o.name)) return true;
+      return false;
+    };
     await Promise.all(
       meshes.map(async (mesh) => {
         const srcs = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
@@ -762,6 +769,10 @@ export class LiveVenue {
         const probe = unityProbe ?? probeFor(probes, bounds(mesh), sky);
         const mats = await Promise.all(
           srcs.map(async (s) => {
+            if (s.userData.unityShader === URP_LIT_SHADER && onRig(mesh)) {
+              hidden["URP Lit on a character"] = (hidden["URP Lit on a character"] ?? 0) + 1;
+              return off;
+            }
             // one conversion per material, light state and (for the materials that reflect one) probe:
             // batches group renderers by it (batchVenue). By probe object, not name: stage 18 has two
             // probes called "Reflection Probe"
@@ -902,6 +913,23 @@ export class LiveVenue {
         });
       }
       const root = scene.children[0] ?? scene; // the prefab root: what WorldPosition/WorldRotation move
+      if (entry.parts) {
+        // the parts, their subtrees and their ancestors stay; every other branch is hidden
+        const parts: THREE.Object3D[] = [];
+        scene.traverse((o) => entry.parts!.includes(o.name) && parts.push(o));
+        if (parts.length < entry.parts.length) console.warn(`[live] prop ${propAssetId(entry.prop)}: parts ${entry.parts} not all found`);
+        const keep = new Set<THREE.Object3D>();
+        for (const p of parts) {
+          p.traverse((c) => keep.add(c));
+          for (let a = p.parent; a; a = a.parent) keep.add(a);
+        }
+        scene.traverse((o) => !keep.has(o) && (o.visible = false));
+        // the recorded Move placed the old prefab, which was the part alone: the part's origin goes to the root's
+        if (entry.partAtMove) {
+          scene.updateMatrixWorld(true);
+          for (const p of parts) p.position.copy(p.parent!.worldToLocal(root.getWorldPosition(new THREE.Vector3())));
+        }
+      }
       venue.add(scene);
       const screens = entry.images?.length ? new TvScreens(scene, this.assetBase, () => this.invalidate()) : null;
       this.roomProps.push({ entry, root, rest: { position: root.position.clone(), quaternion: root.quaternion.clone() }, screens });

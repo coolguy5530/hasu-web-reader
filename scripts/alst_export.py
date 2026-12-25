@@ -471,7 +471,9 @@ def write_props(items: dict, out_dir: Path) -> None:
     """<out>/props.json: {"format", "props": [{"prop" (liveprops id, prefab 3d_prop_<id:03>), "from",
     "until" (null = to the end), "visible", "position" (Unity world metres), "rotation" (Unity x, y, z, w),
     "trigger" (Animator trigger names): [[t, value], ...] changes only}]}. Written only when the
-    recording has props (the With×MEETS rooms; no concert spawns any)."""
+    recording has props (the With×MEETS rooms; no concert spawns any). mrs_export.py adds, for the 2023 club room's old
+    ids, "was" (the recorded id), and where only part of the final prefab is drawn "parts" (node names) and
+    "partAtMove" (the Move places the part itself)."""
     objects = items.get("props", {}).get("all", [])
     if not objects:
         return

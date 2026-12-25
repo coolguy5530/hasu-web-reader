@@ -598,12 +598,16 @@ streams too (below).
     cameraman camera on air at 678 s (one pose for the whole stream) against the frame's orange and purple pixels in its
     bottom 180 rows, IoU 0.59 against 0 at the prefab's pose (`OLD_CLUB_ROOM_POSES`). With the user's go-ahead (2026-12-23, #171;
     docs/data-not-from-the-dump.md) `mrs_export.py` writes those final ids (`OLD_CLUB_ROOM_PROPS`; the old id is kept
-    as `was`) for a recording that spawns any id above 106, and the venue check then passes them. Still out: 112/113,
-    wm-20231116's red balloons on the floor in front and the red bunting for Tsuzuri's birthday (077,
-    `Sc_pp136_Tsu_birthday`, has both textures, `Sc_pp094_Tsu_bloom` for the balloons, but adds the later HAPPY BIRTHDAY
-    letter balloons and keeps the balloons at the back wall, while 112's Move puts them 3 m forward), 129 (in the two
-    2024-03 streams; not identified) and 27. wm-20231102's board picture isn't rebuilt: that stream never cuts to a
-    fixed camera (VirtualCamera only).
+    as `was`) for a recording that spawns any id above 106, and the venue check then passes them. 112/113 are
+    wm-20231116's red floor balloons and red bunting for Tsuzuri's birthday, parts of 077 (`Sc_pp136_Tsu_birthday`), which
+    also has the later HAPPY BIRTHDAY letter balloons: at the user's OK (2026-12-25, #175) the rows get `parts`
+    (`OLD_CLUB_ROOM_PARTS`) and the viewer draws only those subtrees, 112 `Him_balloon` (the balloons and hearts, texture
+    `Sc_pp094_Tsu_bloom`) and 113 `Him_flag` (the bunting). 113 has no Move and 077's bunting matches the broadcast where
+    it stands. 112's Move (0.536, 0.018, 3.018) placed as 077's root put the balloons 1 m behind the broadcast's; as the
+    part's own origin (its height in 077 is 0.02 m, the Move's 0.018: the old prefab was probably the balloons alone,
+    pp094) they peek in along the frame's bottom edge as on air (630 s; gone at 1748 s, as the recording hides 112 from
+    1347 s). Still out: 129 (in the two 2024-03 streams; not identified) and 27. wm-20231102's board picture isn't
+    rebuilt: that stream never cuts to a fixed camera (VirtualCamera only).
 - **Room dressing the recordings don't spawn** (2026-12-24, #444; `src/live/venueDressing.ts`, rows in
   docs/data-not-from-the-dump.md). Three rooms showed more in their broadcasts than the final data draws. Kozue's room
   (3d_stage_11) has `Shelf_Objects` (flowers, a cookie package, a ribbon above the curtain) inactive, the only inactive
@@ -1544,10 +1548,26 @@ at the ±0.35 rad clamp and the eyes looked to one side). The live timelines fro
   albedo, which is why ChLight didn't reach 01/18's floors in #104.
 - **Unported shaders are left out**, not drawn as a flat texture (`LiveVenue.prepareVenue`; the
   diagnostics list them as "venue parts not drawn"). `uv run python -I scripts/audit_live_shaders.py
-  <dir with stage/ prop/ item/> --unported` lists what still needs a port. As of 2026-12-21, on venues only URP
-  Lit: 2 penlight holders per hall, 金沢's background hair, 01/18's front tables, 32's net and floor (a full PBR port for a
-  few small objects; items' glasses lenses and props still draw it flat). URP Particles/Unlit where it's additive (stage
-  30's and the beach's) counts as a show light.
+  <dir with stage/ prop/ item/> --unported` lists what still needs a port. As of 2026-12-25, on venues: URP Lit on
+  Izumi's floor (a variant the port below doesn't cover) and on characters' rigs (below), and URP Particles/Unlit
+  without a base map or blended other than by alpha; where it's additive (stage 30's and the beach's) it counts as a
+  show light.
+- **URP Lit on venues** (`stageLighting.ts` URP_LIT_SHADER, 2026-12-25, #354): Izumi's clothes-rack cords (32), the lesson
+  room's shadow (07), 01/18's front tables (under the stage's front edge), 23's mirror-ball wire and 31's fire stand go
+  through the lightbake material's PBR branch (the lighting the URP Lit variants feed their albedo to): albedo
+  `_BaseMap` × `_BaseColor`, `_Metallic` and `_Smoothness` as set, none of the lightbake inputs (light layers,
+  `_Default_LightMap`, `_MetallicMap`, vertex colour: a material can keep them from an earlier shader), `_Surface` 1
+  blended with `_ZWrite`'s depth writes. Lit with or without a reflection probe (none: no reflection). Only the variant
+  these use (`urpLitPorted`): the metallic workflow, no emission colour, `_BaseMap` untiled; none has a
+  `_MetallicGlossMap`, `_BumpMap`, `_OcclusionMap`, `_Blend` other than alpha or `_AlphaClip`. Izumi's floor
+  (`Sc_bg021_Ownroom_Floor`) is the specular workflow with an emission colour (its `_EMISSION` keyword isn't exported) and
+  never shows in a broadcast to check against, so it stays out. The halls' `powa_Floor` / `*_PowaFloor` have URP Lit too
+  but start with their renderers disabled. 金沢's background people's hair (02) and the halls' penlight holders (26, 33,
+  35, 37) stay out: they hang off characters' bones (an ancestor `…Hips`) whose skinned bodies the stage export leaves
+  out (its report's "skinned meshes (not exported)"), so drawn they float at the bind pose with nothing under them
+  (`LiveVenue` onRig; every other mesh on a rig is a penlight or has no material, hidden anyway). Before, all of these
+  were left out: the broadcast's black cords on Izumi's rack (wm-20250417, -0519) were missing. Items' glasses lenses and
+  props still draw URP Lit flat.
 - **Plain unlit venue shaders** (`stageLighting.ts` createVenueUnlitMaterial, 2026-12-20): `Effect/RS_Cutout` (104期OPENING's
   far cherry trees) = `_MainTexture`(uv0) × `_BaseColor` × vertex colour, discarded below alpha 0.5 (AlphaToMask without
   MSAA); `RS_Cutout_AddMap` adds sRGB(`_LightColor`) × `_LightTexture`(uv1), black on its one material (the export
@@ -2846,6 +2866,14 @@ is copied: it's a paid asset and this repo is public) and checked against Unity 
     Animator's clock, game time in the probe.
   - A mesh cloth's particles can be several cm off Unity's while its vertices match (Sayaka `3001103209` seated: particles
     3.3 cm RMS, vertices 0.63): they slide along the surface. Compare a mesh cloth by its vertices.
+  - A live stream's own motion (2026-12-25, #446): with `HASU_ORACLE_POSES=<poses.json>` (and a manifest of the costume
+    alone) the probe poses the costume with a member's recorded HumanPose (`HumanPoseHandler.SetHumanPose`, the Animator
+    off) instead of a clip; `uv run python -I scripts/unity_cloth_export/live_stream_poses.py <live dir> <character id> <t0>
+    <t1> <out.json>` samples the motion chunks at 60 fps as `motion.ts` does. Kaho `1001103101` in
+    wm-20250313, 2014–2036 s: SP bones 0.40 cm RMS over the 22 s (worst 14.4 cm, 0.35 s after the reset), 0.04 cm at
+    2034 s (0.2 at most); skirt vertices 0.31 cm. Reset on the 2034 s pose instead, ours is Unity's to 0.00 cm, and in
+    Unity the back-hair tips then sit 6–10 cm from where they hang played in: the "red shard" under her chin in a capture
+    seeked straight to 2034 s was that unsimulated back hair, which the viewer shows after a seek until it plays (#538).
   - Unity's skirt vertices of a bone-cloth skirt are not its result: the capture bakes them at the start of the next
     frame, after MagicaCloth has put the bones back to their initial local poses (our restored pose matches them to
     0.00 cm), so `cloth_check` flags them.
