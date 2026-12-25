@@ -1,5 +1,6 @@
 import { dataUrl } from "../../remoteAssets";
 import type { StageSet } from "../engine/data";
+import { setEnglish } from "../english";
 import type { Library, StageGroup } from "../library";
 import type { Lent } from "./decks";
 
@@ -30,9 +31,11 @@ function json<T>(name: string): Promise<T> {
 }
 
 export async function loadLibrary(): Promise<{ lib: Library; lent: Lent[] }> {
-  const [cards, songs, sections, lent] = await Promise.all([
+  const [cards, songs, sections, lent, english] = await Promise.all([
     json<Library["cards"]>("cards"), json<Library["songs"]>("songs"), json<Library["sections"]>("sections"), json<Lent[]>("rental"),
+    json<Record<string, string>>("en"),
   ]);
+  setEnglish(english);
   return { lib: { cards, songs, sections }, lent };
 }
 export const loadStages = (mode: Mode) => json<{ groups: StageGroup[] }>(`stages/${mode}`).then((d) => d.groups);

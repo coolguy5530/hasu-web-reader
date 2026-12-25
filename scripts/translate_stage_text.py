@@ -11,7 +11,9 @@ Names, numbers and titles are holes, so one pattern covers them all, and the num
 must use every number of its Japanese exactly once, or the run fails.
 
 Reads the built public/data/idol-stage/ files (scripts/build_stage_data.py), not the dump; writes
-public/data/idol-stage/en.json.
+public/data/idol-stage/en.json: the English of the skills', sections', stage and grade skills' and challenges' texts, the
+names, songs and places, and the screens' words, each keyed by a hash of the game's Japanese (key()), so the page and the
+live look up what they show.
 
   uv run python -I scripts/translate_stage_text.py              # write en.json; fails listing what no pattern matches
   uv run python -I scripts/translate_stage_text.py --report     # coverage per category, and the unmatched segments by count
@@ -462,7 +464,7 @@ def name(ja: str) -> Result:
 
 
 def texts() -> dict[str, dict[str, str]]:
-    """Every Japanese text by category, keyed as en.json keys them."""
+    """Every Japanese text by category, by its id."""
     cards = json.loads((DATA / "cards.json").read_text())
     sections = json.loads((DATA / "sections.json").read_text())
     return {
@@ -474,11 +476,26 @@ def texts() -> dict[str, dict[str, str]]:
     }
 
 
+def key(ja: str) -> str:
+    """A text's key in en.json: FNV-1a (32 bits) over its UTF-16 code units, in base 36 (src/stage/english.ts does the same)."""
+    h = 0x811C9DC5
+    b = ja.encode("utf-16-le")
+    for i in range(0, len(b), 2):
+        h = ((h ^ (b[i] | b[i + 1] << 8)) * 0x01000193) & 0xFFFFFFFF
+    out = ""
+    while True:
+        h, r = divmod(h, 36)
+        out = "0123456789abcdefghijklmnopqrstuvwxyz"[r] + out
+        if not h:
+            return out
+
+
 def name_lists() -> tuple[set[str], set[str]]:
     """The names the page and the live show: (names, song titles). Learning mode's groups are its songs."""
     cards = json.loads((DATA / "cards.json").read_text())
     sections = json.loads((DATA / "sections.json").read_text())
     names = {s["name"] for s in cards["skills"].values()} | {s["name"] for s in sections["gradeSkills"].values()}
+    names |= {c["name"] for c in cards["cards"]}
     names |= {d["name"] for d in json.loads((DATA / "rental.json").read_text())}
     songs = {s["title"] for s in json.loads((DATA / "songs.json").read_text())}
     for f in sorted((DATA / "stages").glob("*.json")):
@@ -493,18 +510,18 @@ def main() -> None:
     ap.add_argument("--report", action="store_true", help="coverage per category and the unmatched segments by count")
     ap.add_argument("--show", type=int, default=40, help="how many unmatched segments to list")
     args = ap.parse_args()
-    out: dict[str, dict[str, str]] = {}
+    out: dict[str, dict[str, str]] = {"text": {}}
     unmatched: Counter = Counter()
     for cat, ts in texts().items():
-        done = {}
-        for key, ja in ts.items():
+        done = 0
+        for ja in ts.values():
             r = translate(ja)
             if r.en is None:
                 unmatched.update(r.missing)
             else:
-                done[key] = r.en
-        out[cat] = done
-        print(f"{cat}: {len(done)}/{len(ts)}")
+                out["text"][ja] = r.en
+                done += 1
+        print(f"{cat}: {done}/{len(ts)}")
     names, songs = name_lists()
     out["names"] = {}
     for ja in sorted(names):
@@ -534,7 +551,14 @@ def main() -> None:
         print(f"\n{len(dead)} patterns nothing used:", *dead[:20], sep="\n  ")
     if unmatched:
         sys.exit(1)
-    OUT.write_text(json.dumps(out, ensure_ascii=False, separators=(",", ":")) + "\n")
+    hashed: dict[str, str] = {}
+    for cat in out.values():
+        for ja, en in cat.items():
+            k = key(ja)
+            if hashed.get(k, en) != en:
+                sys.exit(f"two texts share the key {k}: {ja!r}")
+            hashed[k] = en
+    OUT.write_text(json.dumps(hashed, ensure_ascii=False, separators=(",", ":")) + "\n")
     print("wrote", OUT.relative_to(ROOT))
 
 
