@@ -145,9 +145,10 @@ displayed under each playable voice line on the card page (credited and linked b
   Voices needn't be scrolled to: YouTube's play bar (play / pause, stop, a playhead to tap or drag, the time: on a phone
   only where it stands, none under 375 px, the whole length from 640 px) while a line is on the channel. As on YouTube
   (2026-12-25) it hides itself only while the line plays, 3 s after a touch or the mouse's last move over the picture;
-  held, ended or its file downloading, it stays. The mouse moving over the picture brings it back (resting on a control
-  keeps it up) and leaving the picture hides it; a tap on the picture shows or hides it (a click only shows it); Space
-  or K plays and pauses. On a phone (under 640 px) the picture keeps one row of controls (the user's call, 2026-12-24):
+  held, ended or its file downloading, it stays. From 640 px the mouse moving over the picture brings it back (resting
+  on a control keeps it up; a click only shows it); leaving the picture hides it; a tap on the picture shows or hides
+  it, and so does a click under 640 px (there the bar stands in for the switch, so hovering mustn't bring it back);
+  Space or K plays and pauses. On a phone (under 640 px) the picture keeps one row of controls (the user's call, 2026-12-24):
   the bar, or else the 特訓前 / 特訓後 (or 特訓1回目 / ボイスメッセージ) switch, at its left, and the picture's ♪,
   subtitles and full-screen buttons always at its right, in place. From 640 px the bar has its own row above that one
   (the user's call, 2026-12-25: the switch stays put and clickable with the mouse while the bar shows), and the

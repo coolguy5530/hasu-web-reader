@@ -48,6 +48,7 @@ const FOCUS = "focus-visible:outline focus-visible:outline-2 focus-visible:outli
 /** the picture's controls (and the play bar itself): a tap on one isn't a tap on the picture, the mouse on one keeps
  *  the bar up */
 const CONTROLS = "button, [role=slider], [role=radiogroup], [data-voice-bar]";
+type StagePointer = Pick<React.HTMLAttributes<HTMLDivElement>, "onPointerMove" | "onPointerLeave" | "onPointerDownCapture">;
 
 export const PAGE_TEXT = {
   ja: {
@@ -169,6 +170,27 @@ export function CardPage({ series, cards, index, lang, save, list, onBack, onOpe
   // from 640 px the bar has its own row above the version switch and the picture's buttons (the user's call,
   // 2026-12-25: the switch stays put for the mouse); a phone keeps one row, the bar in the switch's place
   const wideBar = useMedia("(min-width: 640px)");
+  /** the mouse over the picture brings the bar back from 640 px, as on YouTube (resting on a control keeps it up;
+   *  narrower, it would cover the switch it stands in for, so a click shows or hides it as a tap does) */
+  const stagePointer: StagePointer = {
+    onPointerMove: (e) => {
+      if (e.pointerType !== "mouse") return;
+      overControls.current = !!(e.target as Element).closest(CONTROLS);
+      if (wideBar && voiceRef.current) bumpBar();
+    },
+    onPointerLeave: (e) => {
+      if (e.pointerType !== "mouse") return;
+      overControls.current = false;
+      if (voiceRef.current?.playing) {
+        clearTimeout(hideBar.current);
+        setBarShown(false);
+      }
+    },
+    // a touch: the mouse isn't resting on a control (a trackpad's last hover doesn't hold the bar up)
+    onPointerDownCapture: (e) => {
+      if (e.pointerType !== "mouse") overControls.current = false;
+    },
+  };
   // (a new line, a start, a hold or an end shows it again; once a downloading line starts, its 3 s begin)
   useEffect(() => bumpBar(), [pageVoice?.id, pageVoice?.playing, pageVoice?.paused, pageVoice?.ended, bumpBar]);
   useEffect(() => () => clearTimeout(hideBar.current), []);
@@ -351,24 +373,7 @@ export function CardPage({ series, cards, index, lang, save, list, onBack, onOpe
           stats and skills on the right */}
       <div className="mx-auto max-w-6xl lg:grid lg:grid-cols-[minmax(0,1.45fr)_minmax(360px,1fr)] lg:grid-rows-[auto_1fr] lg:gap-x-8 lg:px-4 lg:pt-4">
         {/* the picture and its movies */}
-        <div
-          ref={stageBox}
-          className="lg:col-start-1 lg:row-start-1"
-          // the mouse over the picture brings the bar back, as on YouTube (resting on a control keeps it up)
-          onPointerMove={(e) => {
-            if (e.pointerType !== "mouse" || !pageVoice) return;
-            overControls.current = !!(e.target as Element).closest(CONTROLS);
-            bumpBar();
-          }}
-          onPointerLeave={(e) => {
-            if (e.pointerType !== "mouse") return;
-            overControls.current = false;
-            if (pageVoice?.playing) {
-              clearTimeout(hideBar.current);
-              setBarShown(false);
-            }
-          }}
-        >
+        <div ref={stageBox} className="lg:col-start-1 lg:row-start-1">
           <Stage
             card={card}
             series={series}
@@ -383,8 +388,9 @@ export function CardPage({ series, cards, index, lang, save, list, onBack, onOpe
             subsOn={subsOn}
             // the movie on screen, when the line on the channel is its own: it follows the line's clock
             movieVoice={pageVoice?.movie && pageVoice.source === media ? pageVoice : null}
-            // a click only shows it (the next mouse move would bring it straight back)
-            onTap={pageVoice ? (mouse) => (barShown && !mouse ? setBarShown(false) : bumpBar()) : undefined}
+            // from 640 px a click only shows it (the next mouse move would bring it straight back)
+            onTap={pageVoice ? (mouse) => ((mouse && wideBar) || !barShown ? bumpBar() : setBarShown(false)) : undefined}
+            pointer={stagePointer}
             subLift={barUp && wideBar ? 96 : 54}
           >
             {/* the controls along the picture's bottom: one row always there, at its left the version switch (on a phone
@@ -663,7 +669,7 @@ function StageArt({ id, alt, onReady }: { id: number; alt: string; onReady: () =
  * line is on the channel follows the line's clock: held when it's held, and on a seek moved to the same point, in its
  * intro or, past it, its loop (a part not on screen loads from that point).
  */
-function Stage({ card, series, media, artId, homeId, prev, next, onOpen, trainingStartsLoop, detail, subsOn, movieVoice, onTap, subLift = 54, children }: {
+function Stage({ card, series, media, artId, homeId, prev, next, onOpen, trainingStartsLoop, detail, subsOn, movieVoice, onTap, pointer, subLift = 54, children }: {
   card: CardEntry;
   series: number;
   media: MediaKind;
@@ -680,6 +686,8 @@ function Stage({ card, series, media, artId, homeId, prev, next, onOpen, trainin
   movieVoice: ActiveVoice | null;
   /** a tap on the picture (not a swipe or a control); `mouse`: a click */
   onTap?: (mouse: boolean) => void;
+  /** the mouse moving over the picture or leaving it */
+  pointer?: StagePointer;
   /** the subtitle's height over the picture's bottom, px: above its controls */
   subLift?: number;
   children: ReactNode;
@@ -792,6 +800,7 @@ function Stage({ card, series, media, artId, homeId, prev, next, onOpen, trainin
   return (
     <div
       className="relative flex aspect-[1280/830] w-full touch-pan-y items-center justify-center overflow-hidden bg-black lg:rounded-xl"
+      {...pointer}
       onPointerDown={(e) => {
         swiped.current = false;
         mousePress.current = e.pointerType === "mouse";
