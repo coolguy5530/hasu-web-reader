@@ -1,0 +1,313 @@
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { ChevronLeft, Play as PlayIcon, Search, Star } from "lucide-react";
+import { HomeLink } from "../../components/HomeLink";
+import { FOCUS } from "../../components/readerFocus";
+import { CAST_NAMES_EN } from "../../live/memberColors";
+import type { StageSet } from "../engine/data";
+import { type Library, type Song, type StageGroup, type StageRef, buildSet, canPlay, deckProblem } from "../library";
+import { bestLove, collectFrom, switches } from "../play";
+import type { StageCast } from "../view/stage";
+import { DeckPanel } from "./DeckPanel";
+import { LiveView } from "./LiveView";
+import { type Lent, type NamedDeck, chooseDeck, chooseSupport, chosenDeck, decksFor, saveDecks, savedDecks, supportCard } from "./decks";
+import { MODES, type Mode, loadChart, loadLibrary, loadStages } from "./load";
+import { SectionList, Sheet, Words, chip, jacketUrl } from "./parts";
+import { matches } from "../english";
+
+/** what's open, kept in the address so a link or a reload comes back to it */
+interface Place { mode: Mode; group: number; stage: number; song: number }
+function read(): Place {
+  const q = new URLSearchParams(location.search);
+  const n = (k: string) => Number(q.get(k)) || 0;
+  const mode = MODES.find((m) => m.id === q.get("mode"))?.id ?? "standard";
+  return { mode, group: n("group"), stage: n("stage"), song: n("song") };
+}
+const address = (p: Place) => {
+  const url = new URL(location.href);
+  for (const [k, v] of Object.entries(p)) if (v) url.searchParams.set(k, String(v)); else url.searchParams.delete(k);
+  return url;
+};
+
+export function App() {
+  const [data, setData] = useState<{ lib: Library; lent: Lent[] } | null>(null);
+  const [failed, setFailed] = useState(0);
+  const [error, setError] = useState(false);
+  const [at, setAt] = useState(read);
+  const [groups, setGroups] = useState<StageGroup[] | null>(null);
+  const [live, setLive] = useState<{ set: StageSet; cast: StageCast } | null>(null);
+
+  useEffect(() => {
+    setError(false);
+    loadLibrary().then(setData, (e) => (console.error(e), setError(true)));
+  }, [failed]);
+  useEffect(() => {
+    let gone = false;
+    setGroups(null);
+    loadStages(at.mode).then((g) => !gone && setGroups(g), (e) => (console.error(e), !gone && setError(true)));
+    return () => {
+      gone = true;
+    };
+  }, [at.mode, failed]);
+  // Back closes the live, then the stage
+  useEffect(() => {
+    const pop = () => {
+      setLive(null);
+      setAt(read());
+    };
+    addEventListener("popstate", pop);
+    return () => removeEventListener("popstate", pop);
+  }, []);
+  const go = useCallback((p: Place, push = false) => {
+    history[push ? "pushState" : "replaceState"](push ? { stage: 1 } : history.state, "", address(p));
+    setAt(p);
+  }, []);
+
+  const group = groups?.find((g) => g.id === at.group) ?? null;
+  const stage = group?.stages.find((s) => s.id === at.stage) ?? null;
+  const leaveStage = () => (history.state?.stage ? history.back() : go({ ...at, stage: 0, song: 0 }));
+
+  if (live) return <LiveView lib={data!.lib} set={live.set} cast={live.cast} onLeave={() => history.back()} />;
+  return (
+    <div className="min-h-dvh bg-ink text-fg">
+      <header className="sticky top-0 z-20 border-b border-line bg-ink">
+        <div className="mx-auto flex max-w-5xl items-center gap-1 px-2 py-1">
+          {stage ? (
+            <button type="button" onClick={leaveStage} aria-label="Back to the stages" className={`flex h-11 w-11 items-center justify-center rounded-md text-muted hover:text-fg ${FOCUS}`}><ChevronLeft size={20} aria-hidden /></button>
+          ) : <HomeLink size={18} className={`h-11 w-11 rounded-md text-muted hover:text-fg ${FOCUS}`} />}
+          <h1 className="min-w-0 truncate text-base font-medium">{stage && group ? <Words ja={stage.name} /> : "School Idol Stage"}</h1>
+        </div>
+      </header>
+      <main className="mx-auto max-w-5xl px-4 pb-24 pt-4">
+        {error ? (
+          <div className="py-16 text-center">
+            <p className="text-sm text-muted">The stages didn’t load.</p>
+            <button type="button" onClick={() => setFailed(failed + 1)} className={`mt-3 h-11 rounded-md bg-surface px-5 text-sm ${FOCUS}`}>Try again</button>
+          </div>
+        ) : !data || !groups ? <p role="status" className="py-16 text-center text-sm text-muted">Loading…</p>
+          : stage && group ? (
+            <Setup key={`${stage.id}`} {...data} group={group} stage={stage} song={at.song} onSong={(song) => go({ ...at, song })}
+              onPlay={(l) => {
+                history.pushState({ live: 1 }, "", location.href);
+                setLive(l);
+              }} />
+          ) : <Stages lib={data.lib} mode={at.mode} groups={groups} group={group} onMode={(mode) => go({ mode, group: 0, stage: 0, song: 0 })}
+            onGroup={(g) => go({ ...at, group: g, stage: 0, song: 0 })} onStage={(g, s) => go({ ...at, group: g, stage: s, song: 0 }, true)} />}
+      </main>
+    </div>
+  );
+}
+
+const terms: Record<number, string> = { 103: "103rd", 104: "104th", 105: "105th" };
+const line = `flex w-full items-center gap-3 border-b border-line py-3 text-left hover:bg-surface/60 ${FOCUS}`;
+
+/** The modes, and the stages of the open one */
+function Stages({ lib, mode, groups, group, onMode, onGroup, onStage }: {
+  lib: Library; mode: Mode; groups: StageGroup[]; group: StageGroup | null;
+  onMode: (m: Mode) => void; onGroup: (id: number) => void; onStage: (group: number, stage: number) => void;
+}) {
+  const [q, setQ] = useState("");
+  const songs = useMemo(() => new Map(lib.songs.map((s) => [s.id, s])), [lib]);
+  const words = q.trim().toLowerCase();
+  const list = groups.filter((g) => !words || matches(g.name, words) || (!!g.chara && (CAST_NAMES_EN[g.chara] ?? "").toLowerCase().includes(words)));
+  const sections: [string, StageGroup[]][] = mode === "standard"
+    ? [105, 104, 103].map((t) => [`${terms[t]} term`, list.filter((g) => g.term === t)]) : [["", list]];
+  return (
+    <>
+      <div role="group" aria-label="Mode" className="flex flex-wrap gap-1.5">
+        {MODES.map((m) => <button key={m.id} type="button" aria-pressed={mode === m.id} onClick={() => onMode(m.id)} className={chip(mode === m.id)}>{m.label}</button>)}
+      </div>
+      <div className="mt-4 grid gap-x-8 md:grid-cols-2">
+        <div className={group ? "hidden md:block" : ""}>
+          {mode === "learning" && (
+            <label className="relative mb-2 block">
+              <Search size={15} aria-hidden className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted" />
+              <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Song title" aria-label="Search songs"
+                className={`h-11 w-full rounded-md border border-line bg-surface pl-9 pr-3 font-jp text-sm placeholder:text-muted ${FOCUS}`} />
+            </label>
+          )}
+          {sections.map(([title, gs]) => gs.length > 0 && (
+            <section key={title}>
+              {title && <h2 className="pb-1 pt-4 text-sm font-medium text-muted">{title}</h2>}
+              <ul>
+                {gs.map((g) => {
+                  const song = g.song ? songs.get(g.song) : undefined;
+                  return (
+                    <li key={g.id}>
+                      <button type="button" onClick={() => onGroup(g.id)} aria-current={group?.id === g.id || undefined} className={`${line} ${group?.id === g.id ? "text-action" : ""}`}>
+                        {song && <img src={jacketUrl(song)} alt="" width={44} height={44} loading="lazy" className="h-11 w-11 shrink-0 rounded object-cover" />}
+                        <span className="min-w-0 flex-1">
+                          <Words ja={g.name} className="block truncate text-sm" />
+                          <span className="block text-xs text-muted">{song ? `${CAST_NAMES_EN[song.center] ?? ""} center, ${terms[song.term] ?? "special"} deck` : `${g.stages.length} stages`}</span>
+                        </span>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
+          ))}
+          {!list.length && <p className="py-6 text-sm text-muted">No song matches.</p>}
+        </div>
+        <div className={group ? "" : "hidden md:block"}>
+          {group ? (
+            <>
+              <button type="button" onClick={() => onGroup(0)} className={`-ml-2 mb-1 flex h-11 items-center gap-1 rounded-md px-2 text-sm text-muted hover:text-fg md:hidden ${FOCUS}`}><ChevronLeft size={16} aria-hidden /> All {MODES.find((m) => m.id === mode)!.label.toLowerCase()} stages</button>
+              <h2 className="pb-1 text-base font-medium"><Words ja={group.name} /></h2>
+              <ul>
+                {group.stages.map((s, i) => {
+                  const song = s.songs[0] === 2 ? songs.get(s.songs[1]) : undefined;
+                  const best = bestLove(s.id);
+                  return (
+                    <li key={s.id}>
+                      <button type="button" onClick={() => onStage(group.id, s.id)} className={line}>
+                        {song && mode !== "learning" && <img src={jacketUrl(song)} alt="" width={44} height={44} loading="lazy" className="h-11 w-11 shrink-0 rounded object-cover" />}
+                        <span className="min-w-0 flex-1">
+                          {mode === "learning" ? <span className="block truncate text-sm">Lv. {i + 1}</span> : <Words ja={s.name} className="block truncate text-sm" />}
+                          {mode === "learning" || song ? <Words ja={mode === "learning" ? lib.sections.lives[s.live].place : song!.title} className="block truncate text-xs text-muted" />
+                            : <span className="block truncate text-xs text-muted">{s.songs[0] === 3 ? `Any song with ${CAST_NAMES_EN[s.songs[1]]} in the center` : "Any song"}</span>}
+                        </span>
+                        <Reached scores={s.scores} love={best} />
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            </>
+          ) : <p className="py-10 text-center text-sm text-muted">Pick {mode === "learning" ? "a song" : mode === "standard" ? "an area" : "a set"} to see its stages.</p>}
+        </div>
+      </div>
+    </>
+  );
+}
+
+function Reached({ scores, love }: { scores: number[]; love: bigint }) {
+  const n = scores.filter((s) => love >= BigInt(s)).length;
+  return (
+    <span className="flex shrink-0 gap-0.5" role="img" aria-label={`${n} of ${scores.length} targets reached`}>
+      {scores.map((s, i) => <Star key={s} size={14} aria-hidden className={i < n ? "fill-current text-[#f5c542]" : "text-line"} />)}
+    </span>
+  );
+}
+
+function Fact({ label, children }: { label: string; children: ReactNode }) {
+  return <div className="flex gap-3 py-1 text-sm"><dt className="w-24 shrink-0 text-muted">{label}</dt><dd className="min-w-0 flex-1">{children}</dd></div>;
+}
+
+/** One stage: its song, what its sections do, the deck, and the button that starts it */
+function Setup({ lib, lent, group, stage, song: asked, onSong, onPlay }: {
+  lib: Library; lent: Lent[]; group: StageGroup; stage: StageRef; song: number; onSong: (id: number) => void;
+  onPlay: (l: { set: StageSet; cast: StageCast }) => void;
+}) {
+  const allowed = useMemo(() => lib.songs.filter((s) => canPlay(stage, s)), [lib, stage]);
+  const song = allowed.find((s) => s.id === asked) ?? allowed[0];
+  const [saved, setSaved] = useState(savedDecks);
+  const [, redraw] = useState(0);
+  const [picking, setPicking] = useState(false);
+  const [starting, setStarting] = useState<"" | "busy" | "failed">("");
+  const decks = useMemo(() => decksFor(lib, lent, saved, song.term), [lib, lent, saved, song.term]);
+  const deck = decks.find((d) => d.id === chosenDeck(song.term)) ?? decks[0];
+  const wrong = deckProblem(lib, deck);
+  const support = supportCard();
+  const live = lib.sections.lives[stage.live];
+  const best = bestLove(stage.id);
+
+  const keep = (next: NamedDeck[], id: string) => {
+    chooseDeck(song.term, id);
+    saveDecks(next);
+    setSaved(next);
+    redraw((n) => n + 1);
+  };
+  // gone back, or on to another stage, before its chart came
+  const here = useRef<object | null>(null);
+  useEffect(() => {
+    here.current = {};
+    return () => void (here.current = null);
+  }, [stage.id, song.id]);
+  const play = async () => {
+    const from = here.current;
+    setStarting("busy");
+    try {
+      const chart = await loadChart(song.id);
+      if (!from || here.current !== from) return setStarting("");
+      const set = buildSet(lib, song, stage, chart, deck, group, support);
+      const models = [song.center, ...song.singers].map((c) => {
+        const main = set.deck.find((d) => d.chara === c)?.main as { spine?: number } | null | undefined;
+        return main?.spine ? `${String(c).padStart(4, "0")}_${String(main.spine).padStart(3, "0")}` : null;
+      });
+      onPlay({ set, cast: { music: song.id, background: live.bg, models } });
+      setStarting("");
+    } catch (e) {
+      console.error(e);
+      setStarting("failed");
+    }
+  };
+  return (
+    <div className="grid gap-x-10 gap-y-6 md:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
+      <div>
+        <div className="flex items-center gap-4">
+          <img src={jacketUrl(song)} alt="" width={96} height={96} className="h-24 w-24 shrink-0 rounded-md object-cover" />
+          <div className="min-w-0">
+            <p className="text-base font-medium"><Words ja={song.title} /></p>
+            <p className="text-xs text-muted">{CAST_NAMES_EN[song.center]} center, {Math.floor(song.playTime / 60000)}:{String(Math.floor(song.playTime / 1000) % 60).padStart(2, "0")}</p>
+            {allowed.length > 1 && <button type="button" onClick={() => setPicking(true)} className={`mt-2 h-10 rounded-md bg-surface px-3 text-xs ${FOCUS}`}>Change song</button>}
+          </div>
+        </div>
+        <dl className="mt-4">
+          <Fact label="Stage"><Words ja={live.place} /></Fact>
+          <Fact label={stage.scores.length > 1 ? "Targets" : "Target"}><span className="tabular-nums">{stage.scores.map((s) => s.toLocaleString("en-US")).join(" / ")}</span></Fact>
+          {best > 0n && <Fact label="Your best"><span className="tabular-nums">{best.toLocaleString("en-US")} LOVE</span></Fact>}
+          {live.text && <Fact label="Stage skill"><Words ja={live.text} className="whitespace-pre-line" /></Fact>}
+          {group.skills && group.skills.length > 0 && <Fact label="Grade skills">{group.skills.map((id, i) => <span key={id}>{i > 0 && ", "}<Words ja={lib.sections.gradeSkills[id]?.name ?? ""} /></span>)}</Fact>}
+        </dl>
+        <h2 className="mt-4 text-sm font-medium text-muted">Sections</h2>
+        <SectionList texts={stage.sections.map((i) => lib.sections.sections[i].text)} fever={song.fever} />
+      </div>
+      <div>
+        <h2 className="mb-2 text-sm font-medium text-muted">Deck</h2>
+        <DeckPanel lib={lib} term={song.term} decks={decks} deck={deck} support={support} onSupport={(id) => (chooseSupport(id), redraw((v) => v + 1))}
+          onChoose={(id) => (chooseDeck(song.term, id), redraw((v) => v + 1))}
+          onSave={(d) => keep(saved.some((x) => x.id === d.id) ? saved.map((x) => (x.id === d.id ? d : x)) : [...saved, d], d.id)}
+          onDelete={(id) => keep(saved.filter((d) => d.id !== id), "")} />
+        <label className="mt-4 flex items-center gap-3 border-t border-line pt-4 text-sm">
+          <span className="min-w-0 flex-1">Auto-collect hearts at</span>
+          <select defaultValue={switches().collectAt} onChange={(e) => collectFrom(Number(e.target.value))} className={`h-11 rounded-md border border-line bg-surface px-3 text-sm tabular-nums ${FOCUS}`}>
+            {[50, 60, 70, 80, 90, 100].map((v) => <option key={v} value={v}>{v} hearts</option>)}
+          </select>
+        </label>
+      </div>
+      <div className="fixed inset-x-0 bottom-0 z-10 border-t border-line bg-ink px-4 pb-[max(12px,env(safe-area-inset-bottom))] pt-3">
+        <div className="mx-auto flex max-w-5xl items-center gap-3">
+          <p role="status" className="min-w-0 flex-1 text-xs text-muted">{starting === "failed" ? "The live didn’t load. Try again." : wrong ? "Each member needs a main card." : ""}</p>
+          <button type="button" disabled={!!wrong || starting === "busy"} onClick={() => void play()}
+            className={`flex h-12 items-center justify-center gap-2 rounded-md bg-action-gradient px-8 text-sm font-medium text-white disabled:opacity-40 ${FOCUS}`}>
+            <PlayIcon size={16} aria-hidden /> Play
+          </button>
+        </div>
+      </div>
+      {picking && <SongSheet songs={allowed} song={song} onClose={() => setPicking(false)} onPick={(s) => (onSong(s.id), setPicking(false))} />}
+    </div>
+  );
+}
+
+function SongSheet({ songs, song, onPick, onClose }: { songs: Song[]; song: Song; onPick: (s: Song) => void; onClose: () => void }) {
+  const [q, setQ] = useState("");
+  const words = q.trim().toLowerCase();
+  return (
+    <Sheet title="Song" onClose={onClose}>
+      <div className="px-4 py-3">
+        <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Song title" aria-label="Search songs"
+          className={`h-11 w-full rounded-md border border-line bg-surface px-3 font-jp text-sm placeholder:text-muted ${FOCUS}`} />
+        <ul className="mt-2">
+          {songs.filter((s) => !words || matches(s.title, words)).map((s) => (
+            <li key={s.id}>
+              <button type="button" onClick={() => onPick(s)} aria-current={s.id === song.id || undefined} className={`${line} ${s.id === song.id ? "text-action" : ""}`}>
+                <img src={jacketUrl(s)} alt="" width={44} height={44} loading="lazy" className="h-11 w-11 shrink-0 rounded object-cover" />
+                <span className="min-w-0"><Words ja={s.title} className="block truncate text-sm" /><span className="block text-xs text-muted">{CAST_NAMES_EN[s.center]} center, {terms[s.term] ?? "special"} deck</span></span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </Sheet>
+  );
+}
