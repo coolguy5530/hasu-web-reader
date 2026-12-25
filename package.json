@@ -11,6 +11,7 @@
     "build-scenarios": "uv run scripts/build_scenarios.py"
   },
   "dependencies": {
+    "@esotericsoftware/spine-core": "4.2.121",
     "gifenc": "^1.0.3",
     "lucide-react": "^0.468.0",
     "mediabunny": "^1.66.6",
