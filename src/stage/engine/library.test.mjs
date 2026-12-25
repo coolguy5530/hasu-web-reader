@@ -1,0 +1,138 @@
+// Every card, song and stage of the game through the engine: that they load and play to the end without a rule missing.
+//   node --experimental-strip-types --test src/stage/engine/library.test.mjs
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { CardModel } from "./cards.ts";
+import { Live } from "./live.ts";
+import { buildSet, canPlace, canPlay, deckProblem, sideSlots } from "../library.ts";
+
+const D = "../../../public/data/idol-stage/";
+const json = (p) => JSON.parse(readFileSync(new URL(D + p, import.meta.url)));
+const lib = { cards: json("cards.json"), songs: json("songs.json"), sections: json("sections.json") };
+const MODES = ["standard", "learning", "dream", "daily", "grade", "challenge"].map((m) => [m, json(`stages/${m}.json`).groups]);
+const chart = (id) => json(`chart/${id}.json`);
+
+const rng = (seed) => {
+  let a = seed >>> 0;
+  return (n) => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return Math.floor((((t ^ (t >>> 14)) >>> 0) / 4294967296) * n);
+  };
+};
+
+/** a deck of cards not used yet, where there are any, by the game's own slot rules */
+function deckOf(term, left, random) {
+  const taken = new Set();
+  const pick = (chara, side) => {
+    const fit = lib.cards.cards.filter((c) => !taken.has(c.series) && canPlace(lib, c, term, chara, side));
+    const fresh = fit.filter((c) => left.has(c.id));
+    const from = fresh.length ? fresh : fit;
+    const c = from[random(from.length)];
+    if (!c) return 0;
+    taken.add(c.series);
+    left.delete(c.id);
+    return c.id;
+  };
+  const places = lib.cards.places[term];
+  const slots = places.map(([, chara]) => [chara, chara > 8999 ? 0 : pick(chara, false), 0, 0]);
+  for (const s of slots) for (let i = 0; i < sideSlots(term, s[0]); i++) s[2 + i] = pick(s[0], true);
+  return { term, ace: 0, slots };
+}
+function play(set, seed, act) {
+  const live = new Live(set, { love: 0, fanLevels: {} }, rng(seed));
+  const ran = new Set();
+  live.on.beforeUseSkill.subscribe((s) => s.effects.forEach((e) => ran.add(e.action)));
+  live.start();
+  for (let i = 1; live.state === "playing"; i++) {
+    live.tick(i / 30);
+    if (i % 90 === 0) act?.(live);
+  }
+  return { live, ran };
+}
+/** the special appeals too, and the deck's switch when it has been split */
+const push = (live) => {
+  for (const a of live.appeals) live.specialAppeal(a);
+  if (live.deck.isSplit && !live.hand.busy) live.hand.switchDeck();
+};
+
+test("every song plays to its end, and between them every card is in a deck", () => {
+  const random = rng(7);
+  const left = new Set(lib.cards.cards.map((c) => c.id));
+  const terms = new Set(lib.songs.map((s) => s.term));
+  assert.deepEqual([...terms].filter((t) => !lib.cards.places[t]), []);
+  const groups = MODES.find(([m]) => m === "learning")[1];
+  for (const [i, song] of lib.songs.entries()) {
+    const g = groups.find((x) => x.song === song.id);
+    const stage = g.stages[g.stages.length - 1];
+    const deck = deckOf(song.term, left, random);
+    assert.equal(deckProblem(lib, deck), null);
+    const { live } = play(buildSet(lib, song, stage, chart(song.id), deck, g), i, push);
+    assert.equal(live.state, "finished", song.title);
+    assert.ok(live.score.total > 0n, song.title);
+    for (const v of [live.voltage.points, live.mental.value, live.ap.point, live.mood, Number(live.score.total)])
+      assert.ok(Number.isFinite(v), `${song.title}: ${v}`);
+    assert.ok(live.hand.cards.length >= 1 && live.hand.cards.length <= 9, `${song.title}: ${live.hand.cards.length} in hand`);
+    assert.ok(live.deck.all.length <= 100);
+  }
+  assert.deepEqual([...left], []);
+});
+
+test("every stage of every mode loads with a song it allows", () => {
+  const random = rng(3);
+  let n = 0;
+  for (const [mode, groups] of MODES)
+    for (const g of groups)
+      for (const s of g.stages) {
+        const song = lib.songs.find((m) => canPlay(s, m));
+        assert.ok(song, `${mode} ${s.id}: no song`);
+        const set = buildSet(lib, song, s, [], deckOf(song.term, new Set(), random), g);
+        new Live(set, { love: 0 }, random);
+        n++;
+      }
+  assert.equal(n, 3289);
+});
+
+test("the rental decks follow the game's own deck rules", () => {
+  for (const d of json("rental.json")) assert.equal(deckProblem(lib, d), null, d.name);
+});
+
+/** a live of the first stage, and a card in it with an ability of its own */
+function withCard(ability, skill = null) {
+  const [, groups] = MODES[0];
+  const song = lib.songs.find((s) => canPlay(groups[0].stages[0], s));
+  const set = buildSet(lib, song, groups[0].stages[0], chart(song.id), deckOf(song.term, new Set(), rng(3)), groups[0]);
+  const live = new Live(set, { love: 0, fanLevels: {} }, rng(3));
+  return { live, card: new CardModel(live, { ...lib.cards.cards.find((c) => c.skill), ability, ...(skill ? { skill } : {}) }) };
+}
+
+test("an effect for as long as a card's in the hand is over when it's gone, though its deck was switched away and back", () => {
+  const { live, card } = withCard("30335020:1");
+  const before = live.ap.upTime.value;
+  card.triggerInHand();
+  assert.notEqual(live.ap.upTime.value, before);
+  card.untriggerAll();
+  assert.equal(live.ap.upTime.value, before);
+  card.triggerInHand();
+  card.inHand.end();
+  assert.equal(live.ap.upTime.value, before);
+});
+
+test("an ability on leaving the stage runs as a waiting card goes to the discards, every seventh time", () => {
+  const { live, card } = withCard(lib.cards.cards.find((c) => c.id === 10515094).ability);
+  const ran = [];
+  live.on.skillEffect.subscribe((e) => ran.push(e.action));
+  for (let i = 1; i <= 7; i++) {
+    card.setAfterUse(7);
+    card.setBoard(5);
+    card.finishUse(); // to the stage
+    assert.equal(card.board, 7);
+    const n = card.ability.effects.filter((e) => e.action === 908).map((e) => e.child.runs);
+    assert.deepEqual(n, [0, 0], `before leaving the ${i}th time`);
+    card.finishUse(); // and off it
+    if (i < 7) assert.equal(card.board, 3);
+  }
+  assert.deepEqual(card.ability.effects.filter((e) => e.action === 908).map((e) => e.child.runs), [1, 1]);
+});

@@ -1,0 +1,75 @@
+/** The cards' own pictures (scripts/export_stage_cards.py): frames, icons and cost digits from one sheet, art and skill icons one by one. */
+import * as THREE from "three";
+import { assetUrl } from "../../../remoteAssets";
+import { cardFrame, type CardDef, type StageSet } from "../../engine/data";
+import type { ScreenJson } from "./data";
+import type { Picture } from "./pictures";
+import { Screen } from "./screen";
+
+const base = "/assets/live/idol-stage/cards";
+
+export class CardPictures {
+  private readonly single = new Map<string, Picture>();
+  private constructor(private readonly sprites: Map<string, Picture>, readonly digits: ScreenJson["digits"]) {}
+
+  static async load(): Promise<CardPictures> {
+    const r = await fetch(assetUrl(`${base}/cards.json`));
+    if (!r.ok) throw new Error(`no card pictures: ${r.status}`);
+    const json = (await r.json()) as Pick<ScreenJson, "sprites" | "digits" | "pages">;
+    const pages = await Promise.all(json.pages.map(([n]) => texture(`${base}/${n}.webp`)));
+    const sprites = new Map(Object.entries(json.sprites).map(([k, s]): [string, Picture] => {
+      const [, w, h] = json.pages[s.pg];
+      return [k, { ...s, map: pages[s.pg], size: [w, h] }];
+    }));
+    return new CardPictures(sprites, json.digits);
+  }
+  /** Fetch what these cards show, before they're needed. */
+  async ready(cards: CardDef[], icons: number[]): Promise<void> {
+    await Promise.all([
+      ...cards.map((c) => this.fetch(`art/${c.id}`)),
+      // 33 skills name an icon the game has no picture for; they show none
+      ...icons.map((i) => this.fetch(`icon/${i}`).catch(() => {})),
+    ]);
+  }
+  private async fetch(name: string): Promise<void> {
+    if (this.single.has(name)) return;
+    const map = await texture(`${base}/${name}.webp`);
+    const { width, height } = map.image as HTMLImageElement;
+    this.single.set(name, Screen.whole(map, width, height));
+  }
+  art(c: CardDef): Picture | null {
+    return this.single.get(`art/${c.id}`) ?? null;
+  }
+  icon(i: number): Picture | null {
+    return this.single.get(`icon/${i}`) ?? null;
+  }
+  section(i: number): Picture | null {
+    return this.sprites.get(`icon_section_${String(i).padStart(8, "0")}`) ?? null;
+  }
+  /** GameDefine.CardFrameSmallAddress (0x3F1A538), and the token cards' (no member) by GetTokenCardFrameSmallAddress */
+  frame(c: CardDef, set: StageSet): Picture {
+    const kind = cardFrame(set, c);
+    const n = (v: number) => String(v).padStart(2, "0");
+    const name = c.chara
+      ? kind ? `image_card_frame_small_gauge_${n(c.rarity)}_${n(kind)}_${n(c.style)}` : `image_card_frame_small_${n(c.rarity)}_${n(c.style)}`
+      : kind ? `image_card_frame_small_gauge_token_${n(kind)}_${n(c.style)}` : `image_card_frame_small_token_${n(c.style)}`;
+    const p = this.sprites.get(name);
+    if (!p) throw new Error(`no card frame ${name}`);
+    return p;
+  }
+  /** the digits a card's cost is written with (CardDatasRecord.GetCardViewSpriteAssetAddress): by its mood */
+  costDigits(c: CardDef): string {
+    return `spriteasset_card_view_num_card_ap_${c.mood}`;
+  }
+  sprite(name: string): Picture | undefined {
+    return this.sprites.get(name);
+  }
+}
+
+async function texture(url: string): Promise<THREE.Texture> {
+  const t = await new THREE.TextureLoader().loadAsync(assetUrl(url));
+  t.colorSpace = THREE.NoColorSpace;
+  t.generateMipmaps = false;
+  t.minFilter = THREE.LinearFilter;
+  return t;
+}
