@@ -443,10 +443,36 @@ The exporter writes `pjsk/mv/<id>/stage/` in the shape pjsk-hasu's stage player 
 - **`--keep-textures`** reuses the texture files an earlier export of the MV wrote: stage.json and stage.glb only, 1.4 s
   an MV instead of minutes (used for the controller and camera-adjustment re-export of all 245 stages, 2026-12-21).
 - **Not yet:**
-  - Height fog and lens flares (the player reads `heightFog` / `lensFlares`, the exporter doesn't write them), water
-    caustics, and the effect and penlight timelines.
+  - Lens flares (the player reads `lensFlares`, the exporter doesn't write them), water caustics
+    (live_pv/model/water_caustics/<mv>, not fetched), and the effect and penlight timelines.
   - The light components' authored values: the scene that holds them isn't in any bundle, so a field without a track
     keeps the player's default.
+
+## Height fog (2026-12-24)
+
+- **Its own bundle:** `live_pv/model/height_fog/<mv>` (AssetBundleNames.GetLiveHeightFogPath), loaded by
+  `MVDataLoader.LoadHeightFog` (0x56145D4) when `stageInfo.enableHeightFog`: 29 MVs (0423, 0441, 0442, 0471, 0473, 0474,
+  0478, 0484, 0489, 0500, 0539, 0550, 0560, 0571, 0572, 0586, 0597, 0600, 0610, 0643, 0706, 0728, 104740,
+  204840–204845); 0570 has a bundle but the flag off. Not in the stage bundles, so it was never fetched before.
+  `pjsk_mv_ingest.py` fetches it with the stage now.
+- **The volume:** one `HeightFog` GameObject, a MeshRenderer on Unity's built-in Cube (path id 10202) and a
+  `HeightFogController`, put under the MV's root with its local transform. The controller makes its material from
+  `Hidden/Sekai/Live/HeightFog` (in the APK's asset pack, not a bundle) and, unless `lockPositionAndScale`, puts the
+  box on the camera at scale 1 every LateUpdate. Only 0423 locks it (25 × 4 × 41 m at (0, 1.7, 2)).
+- **The track:** the stage timeline's `HeightFogTrack` in 24 of them (0474, 0539, 0550, 0597 and 104740 have none, and
+  their controllers' intensity is 0, so no fog). `HeightFogMixerBehaviour`: no clip with weight above 0 sets the
+  intensity to 0; the strongest clip sets every field but the noise (the controller's header says noise can't be
+  changed from the timeline), its `axisMode` too (0423 switches between x, y and z). Each `Reference*Blend` is
+  `BlendBase.CalcBlend` over the clip's span, `Mathf.Lerp` clamped. No clip has ease or blend; no controller uses the
+  day / night preset blend (`fogMode` 1) or `useDirectParams`.
+- **The player** (`src/mv/stage/heightFog.ts`, first ported from Cleista's) matches the game's shader line for line:
+  the world position from the depth, the height bend past `distanceEnd`, the distance and noise terms, the colour
+  towards `_SekaiShadowColor` facing along the light, back faces with ZTest Always and alpha blending, and the
+  controller's uniforms (`_HeightParams` = heightStart, heightEnd, farDistanceHeight, farDistanceOffset;
+  `_NoiseParams.w` = 1 / noiseScale; `_FogAxisOption` the axis). The exporter writes `heightFog` in stage.json: the
+  controller's fields, the cube in glTF axes, the transform, the render queue and the clips as serialized.
+- **Not the same:** the player draws the fog over the whole frame after the scene, where the game draws it at its
+  render queue (3001 or 3107), so effects drawn after it in the game get fogged here.
 
 ## Hidden dancers and props (2026-12-21)
 
@@ -459,8 +485,19 @@ The exporter writes `pjsk/mv/<id>/stage/` in the shape pjsk-hasu's stage player 
   GameObject's `m_IsActive` and SkinnedMeshRenderer `m_Enabled`), switched off with its dancer;
   `export_pjsk_mv_items.py` resolves them as the prop's own (they were skipped before).
 - **Not played:** `AccessoryActiveTrack` (27 MVs: a PJSK costume's head accessories), `MeshEnable_<mv>_<nn>` on
-  `Character<n>_MV` (the PJSK body's own MeshRenderers), `CharacterShadowTrack`, `CharacterReflectionOffTrack`,
-  `CharacterHeightOverrideTrack`, `CharacterHeelOffsetOffTrack`.
+  `Character<n>_MV`, `CharacterShadowTrack`, `CharacterReflectionOffTrack`, `CharacterHeightOverrideTrack`,
+  `CharacterHeelOffsetOffTrack`.
+- **`MeshEnable_*` on the Character tracks** (13 MVs, 89 clips; checked 2026-12-24): every clip binds the same two
+  paths (crc32 379418216 and 4172224014: `m_Enabled` of a MeshRenderer, typeID 23, or `m_IsActive`; 0630 four), and
+  every dancer of an MV switches at the same moments (0500 off until 41.57 s, on to 81.2, on 99.3–111.4; 0680 off
+  66.7–74.6 s; 0583 off 46.8–58.4 s). MeshRenderers, so not the skinned body. Neither path is any sub-path of a
+  PJSK body (`03/0001/ladies_l`, 0500's own `19/9001/ladies_m`) or face bundle, nor any string literal of the 7.2.0
+  client: they're objects the game builds under the character at runtime, so what they show is unknown. Left out.
+- **`m_Loop`** (AnimationPlayableAsset.LoopMode: 0 the clip's own setting, 1 on, 2 off): one clip pair sets it,
+  0682 あなたしか見えないの's insert copy 5 (`motion_0682_05_insB` / `face_0682_05_insB` at 105.38 s, a 1.63 s asset
+  played for 13.23 s). `pjsk_mv_export.py` records it, the packager writes `loop: true` and `schedule.ts` wraps the
+  clip time within the asset (it froze for 12.8 s before). No packaged AnimationClip sets `m_LoopTime`, so the rest
+  hold.
 
 ## Insert copies (2026-12-22)
 
@@ -687,6 +724,10 @@ the game's raw blocks, every mip level (export_astc.py's `astc_levels` and `ktx2
 stores them, which the player's texture transform takes: t = v·s + o instead of 1 − (v·s + o)). The player loads the
 KTX2 where the GPU has ASTC (`astcSupported()`, as the costumes; `?astc=0` turns it off) and the WebP elsewhere.
 Effect textures and the mesh flares are WebP only (MvEffects samples top-down images).
+- **Filtering (2026-12-24):** 397 of 400 sampled stage textures have no mip levels in the game (`m_MipCount` 1). The
+  KTX2 path samples them as stored; the WebP path made mips and drew distant ones softer. Both exporters now write
+  `mipCount: 1` for those and the filter mode where it's Point (`sampler.m_FilterMode` 0: 18 effect textures), and the
+  player samples them so (`unityFiltering`).
 - KILLER: 9.5 MB of PNG became 2.8 MB of WebP; the KTX2s are 23.7 MB raw, 4.1 MB gzipped (the upload script now
   gzips `.ktx2`), and take about a tenth of an RGBA texture's GPU memory (what runs iPhones out of memory). Visible
   colour (alpha-weighted) is 35 dB or better against the PNGs, median 48 dB; alpha is exact. Both paths render the
@@ -845,9 +886,76 @@ from the effect timeline bundle (`live_pv/timeline/<mv>/effect`), whose prefabs 
   gets `SetColor(COLOR_ID, color × intensity)` (alpha too) and `SetVector(Y_AXIS_ID, transform.up)`; with
   autoDisableRenderer the renderer is on only while alpha × intensity > 0.01 (rodata `0x1FAEA00`), set after the
   animation. The player applies the colour before the clip's own `_Color` (a renderer property block, which wins) and
-  the switch after. Not read yet (2026-12-23 survey of the effect prefabs): LookAtAxis 103, ParticleShaderSettings
-  110, BrightnessMaterial 24, EffectDrawCameraSelectController 25 (17 bindings), and clips' SekaiCharacterEye (107)
-  and CameraAdjustment (5) bindings.
+  the switch after. Also read since 2026-12-23 (the survey's counts included the stage bundles the effects depend on; the effect
+  prefabs' own are smaller):
+  - **LookAtAxis** (0662's 24 candle flames, 0509, 0571, 0621): turned to the camera about its axis each frame, the
+    stage's rule (`controllers.ts`'s `aimLookAt`, now shared). The game's `UpdateCamera` (`0x562B0C4`, at each
+    camera's render) aims at the rendering camera unless `RenderConfig.lookAtTargetCamera` is set, then only at that
+    one; who sets it wasn't traced, and both the stage and the effects aim at the MV camera.
+  - **EffectDrawCameraSelectController** (0662, 0680, 0681, 0705, 0728): which camera draws it,
+    `ObjectDisplayCameraLayerUtility.SetLayer` (`0x56A9A58`): 0 `LayerID.MainCamera`, 1 `SubCamera`, 2 `LiveMV`
+    (both), children too. Its `Update` changes the layer only once `_displayCameraLayerKind` differs from its value at
+    `Start`, so until a clip changes it the instance keeps `LiveEffectBehaviour`'s `LiveMV`. `MvEffects.cameraPass`
+    hides it from the other camera's pass. 0662's clips switch effects to "MV camera only" and back: the sub camera's
+    screens lose them, the main picture doesn't change.
+  - **ParticleShaderSettings** (98 systems in 10 MVs): its `UpdateMode` (`0x564A834`) turns on custom data stream 1 =
+    1 (Additive) or 0 (AlphaBlend), which `Sekai/Particles/Additive+AlphaBlend` reads as `uv0.z` (alpha kept only
+    where ≤ .5, so Additive adds). Played, but every one sits on a system drawn with `Default/Transparent`,
+    `Brightness/Transparent`, `Brightness/Add` or `Specular/Transparent`, none of which reads the stream: no visible
+    change in any MV (2026-12-23).
+  - **BrightnessMaterial** (0001's 24 systems): its `Update` (`0x56BCF78`) puts `intensity` and `mainTexST` in the
+    renderer's property block as `_Intensity` and `_MainTex_ST` (the clip's own material channels go on top). Three
+    of 0001's have 0.1 where their material has 2.0: their bloom 20× dimmer at 111–119 s.
+  - Clip bindings to `SekaiCharacterEye` (107), `CameraAdjustment` (5) and `SekaiCharacterRimLight` (1) target classes
+    no effect prefab carries: Unity skips them, nothing to play.
+  - Stretched billboards' camera velocity (`m_CameraVelocityScale`, 6 systems in 0368, 2.0): Unity takes it from
+    `Camera.velocity`, the camera's movement between rendered frames, which a batchmode oracle doesn't advance; not
+    measured, so not played.
+- **Shaders drawn texture-only or approximately, settled** (2026-12-24):
+  - **`ColorMap-Mask-Distortion`** (shader/live, read now that `pjsk_shader_to_glsl.py` cuts a program's text at its
+    first non-text byte: this one has binary right after it). Colour pass: `_MaskTex` on uv0 pushed by
+    (`_MaskDistortionTex` − uv) × amount, × `_NoiseTex` (uv2) pushed by `_NoiseDistortionTex` × amount, both scrolled by
+    time × .05 × their speeds, × `_Intensity` × vertex colour × `_MainColor`, the soft floor fade, glow × all-light and
+    the scaled fog. The particles' renderers stream only position, normal, colour and uv0, so their uv1–uv3 read 0. 0478
+    フューエル's fire, white cards before, now burns as in its official video (65–90 s); also 0682, 0728, 102670,
+    104780 (0538's and 0597's renderers are render mode None). Its `DistortedUvBuffer` pass adds (noise × mask).x ×
+    `_EffectDistortionIntensity` (xy) and the colour pass's alpha weight (z) into a buffer that
+    `Hidden/Sekai/Live/ApplyDistortion` (the APK's asset pack) reads: the frame offset by 2·xy × .01 where z ≥ .001,
+    before the post (the bloom's source not moved). Only where `stageInfo.enableEffectDistortion`: 0538, 0597, 0728;
+    of those only 0728's water draws. The player: a twin of each draw on layer 30 (`DISTORTION_LAYER`), added into a
+    half-float target the frame's size through the MV camera after the scene pass, each fragment behind the scene's
+    depth dropped (`DistortedUvBufferPass`: `renderPassEvent` 500, AfterRenderingTransparents, set in its constructor
+    0xAEE9360; `OnCameraSetup` 0xAEE94F4 binds the camera's depth target, so the buffer is the camera's size), the
+    offset in the post's grade pass on the frame reads. 0728 at 10 s keeps 8,297 of about 40,000 water pixels; at 120 s
+    none, every one 4.2e-4 (window depth) behind a surface drawn after it (2026-12-24; no official video to check).
+  - **`Sekai/RankLive/UI/AlphaClip`** (0471, 103685): a UI shader, alpha × (object position inside `_ClipRect`), a
+    global only the UI sets and zero for an effect: drawn nowhere. 0471 ULTRA C's white cards at 65 s are gone, as in
+    its official video.
+  - **`Mobile/Particles/Multiply`** (0110, 8 systems): mix(white, texture × vertex colour, their alpha), Zero / SrcColor.
+  - **`Standard`** (5 MVs' `Plane_colli`) and the game's copy **`Sandbox/Standard`** (the `lambert1` material on 0001's,
+    0076's and 0077's stages): their passes are ForwardBase/ForwardAdd/Deferred, which URP never draws (the error
+    shader only in development builds): the stage hides them; the effects' all sit on inactive collision planes.
+  - **`Unlit/Texture`** and **`Unlit/Transparent Cutout`** (0621's stage): texture only, the latter with `_Cutoff`:
+    drawn exactly.
+  - **URP `Particles/Unlit`** (48 MVs): every use is Unity's default particle material (white, alpha blend, multiply
+    colour mode, no soft particles, fading or distortion): texture × vertex colour, drawn exactly.
+  - **`Particles/Standard Unlit`** (0213): the shipped pass has fixed One / Zero, not Unity's source's property-bound
+    blend; its sparkles at 147–152 s match the official video as drawn.
+- **Depth of field and effects** (2026-12-24): the effect programs write the depth-of-field CoC target as CoC × `_ZWrite`
+  (Default/Transparent, Mask-Distortion …); the Particle/Uber shaders only with `CALC_DEPTH`, else 0. Every
+  `CALC_DEPTH` material (83, 36 MVs) has `_ZWrite` on, and no depth-writing Uber material lacks it, so the player's
+  depth of field, which reads the depth buffer, blurs each as the game does. Also: `unity_builtin_extra` loads with the
+  built-in meshes (0123's hearts' `Mobile/Particles/Alpha Blended`, path id 10721), and `shader/unlit` is fetched
+  (0681's jewels' `Sekai/Unlit/TextureColor`: texture × `_Color`, opaque).
+- **Sitting and guitar bodies** (2026-12-24): a position's `prefabType` (ModelPrefabType: 0 Default, 1 Sit, 2 Guitar;
+  35 and 42 MVs) makes `CharacterModelUtility.CreateCharacterModelPartsGroup` (`0x5282BB0`) load `sit_body` or
+  `guitar_body` instead of `body` from the same PJSK body bundle. Ichika's (`characterv2/body/01/0001/ladies_m`):
+  the same mesh and bones; the seated one turns some skirt and accessory SekaiSpringBones off and changes their
+  colliders, the guitar one gives the skirt other sphere colliders and a smaller radius (clear of the instrument), and
+  both add Unity CapsuleColliders on the legs and torso. The pose is the clip's either way. It matters only for the
+  Original tile's PJSK dancers (the Hasu stand-ins have no such variants; their cloth simulates against their own
+  pose), which wear each character's base costume anyway; not exported (52 more GLBs, or the variants' collider nodes
+  mapped onto the base GLB).
 - **Skinned meshes in effect prefabs** (2026-12-23): 104 in 9 MVs had been left out. All are boneless (Unity draws the
   mesh at its own node): exported as meshes, their blend shapes as glTF morph targets (each channel's last frame at
   Unity's full weight; positions only), the renderer's weights as `morphWeights`, the clips' `blendShape.<name>`

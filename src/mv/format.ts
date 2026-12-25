@@ -12,6 +12,8 @@ export interface TimelineClip {
   duration: number;
   pre: number;
   post: number;
+  /** AnimationPlayableAsset.m_Loop On: the clip loops within its asset (0682's insert copy); absent: it holds */
+  loop?: boolean;
 }
 
 export interface MvTrack {

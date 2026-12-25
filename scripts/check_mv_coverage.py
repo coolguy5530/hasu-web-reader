@@ -32,25 +32,25 @@ SHADERS_HANDLED = re.compile(r"^Sekai/Live/(Stage/(LightMap|LightMap-Cutout|Ligh
                              r"|ColorMap-Smoke|Soft-Transparent|Texture|Transparent)|Flare/ColorMap-Add|Particle/(ColorMap-Transparent"
                              r"|Mesh/Brightness/Add|Mesh/Texture|Uber-Brightness|Uber-Opaque|Uber-Transparent)|CameraProp/(Default"
                              r"|DefaultTransparentAdd|Transparent|TransparentPure)|Character/Toon|Specular/Transparent)$|^Sekai/Particles/(Additive|Additive\+AlphaBlend|AlphaBlended)$"
-                             r"|^Universal Render Pipeline/Lit$")
+                             r"|^Universal Render Pipeline/Lit$|^Sprites/Default$|^Sekai/Live/Default/ColorMap-Mask-Distortion$"
+                             # (2026-12-24, docs/pjsk-mv.md "Shaders … settled": exact, or URP never draws them)
+                             r"|^Sekai/RankLive/UI/AlphaClip$|^Mobile/Particles/Multiply$|^Standard$"
+                             r"|^Universal Render Pipeline/Particles/Unlit$|^Particles/Standard Unlit$|^Sandbox/Standard$"
+                             r"|^Unlit/Texture$|^Unlit/Transparent Cutout$|^Mobile/Particles/Alpha Blended$|^Sekai/Unlit/TextureColor$")
 SHADER_GAPS = {
-    "Sekai/Live/Default/ColorMap-Mask-Distortion": "drawn texture-only (the distortion buffer isn't)",
-    "Universal Render Pipeline/Particles/Unlit": "drawn as Particles/Unlit",
-    "Sandbox/Standard": "drawn texture-only", "Standard": "drawn texture-only", "Particles/Standard Unlit": "drawn texture-only",
-    "Mobile/Particles/Multiply": "drawn texture-only", "Unlit/Texture": "drawn texture-only",
-    "Unlit/Transparent Cutout": "drawn texture-only", "Sekai/RankLive/UI/AlphaClip": "drawn texture-only",
     "Sekai/Live/Character/Toon-v3": "a prop on the character shader: drawn as the stage's plain material",
     "": "shader not resolved (unity_builtin_extra or an unfetched bundle): drawn opaque",
 }
 # Material keywords (m_ValidKeywords): Particle/Uber-*'s variants, the stage's
 # (_USE_PLANAR_REFLECTION: the planar floor reflection, stage/planarReflection.ts, 2026-12-22)
-KEYWORDS_HANDLED = {"BRIGHTNESS", "SOFT", "COLORMAP", "APPLY_FOG", "_USE_OVERLAY_FLIPBOOK", "_USE_PLANAR_REFLECTION"}
+# (_MANY_CHARACTER: Brightness/Monitor's picture over _BgTex by its alpha, MvEnvironment's monitorShader, 2026-12-22)
+# (the URP / Standard surface keywords: their shaders' uses are settled above)
+KEYWORDS_HANDLED = {"BRIGHTNESS", "SOFT", "COLORMAP", "APPLY_FOG", "_USE_OVERLAY_FLIPBOOK", "_USE_PLANAR_REFLECTION", "_MANY_CHARACTER",
+                    "_SURFACE_TYPE_TRANSPARENT", "_ALPHABLEND_ON", "_ALPHAPREMULTIPLY_ON",
+                    # (the Uber shaders write their depth-of-field CoC only with it; every CALC_DEPTH material writes depth,
+                    # which the player's depth of field reads, and the others' programs write CoC × _ZWrite: 2026-12-24)
+                    "CALC_DEPTH"}
 KEYWORD_GAPS = {
-    "CALC_DEPTH": "the particle's depth into the depth-of-field target isn't written",
-    "_MANY_CHARACTER": "Brightness/Monitor's _BgTex mix isn't drawn",
-    "_SURFACE_TYPE_TRANSPARENT": "URP surface keyword (URP shaders are drawn plainly)",
-    "_ALPHABLEND_ON": "Standard shader keyword (drawn plainly)",
-    "_ALPHAPREMULTIPLY_ON": "Standard shader keyword (drawn plainly)",
     "_ENABLE_SPECULAR": "character-shader prop keyword (props drawn with the stage's plain material)",
     "_LAMBERT": "character-shader prop keyword (props drawn with the stage's plain material)",
 }
@@ -67,9 +67,14 @@ LIGHT_GAPS = re.compile(r"\.(enabled|position|scale)$|^DirectionalLight\.|^Sekai
 STAGE_HANDLED = {"position", "quaternion", "scale", "active", "visible", "rendererEnabled", "imageType", "brightness", "fade", "fadeColor",
                  "baseColor", "color", "fps", "tileX", "tileY", "overrideColor", "overrideIntensity", "intensity", "globalTintColor",
                  "globalScale", "material._Color", "material._MainTex_ST", "material._LightMapTex_ST", "material._ColorTex_ST",
-                 "material._Intensity"}
+                 "material._Intensity",
+                 # the monitors' clip-set properties and transforms, LightMap-Emission's range, UV rotation, CopyTransform's
+                 # switch (2026-12-22, MvEnvironment)
+                 "material._SubTex_ST", "material._BgTex_ST", "material._Brightness", "material._Fade", "material._FadeColor",
+                 "material._BaseColor", "material._LightIntensityMax", "material._LightIntensityMin", "material._RotateTheta",
+                 "material._RotateOffset", "CopyTransform.enabled"}
 STAGE_GAPS = {"behaviourEnabled": "MusicItemModel / component enabled", "MusicItemModel.enabled": "a prop's model switched off (its Item active track hides it too)", "autoDisableRenderer": "controllers' renderer switch",
-              "_formationId": "", "LensFlareSettings.enabled": "", "CameraDecoration.enabled": "", "CopyTransform.enabled": "CopyTransform isn't exported",
+              "_formationId": "", "LensFlareSettings.enabled": "", "CameraDecoration.enabled": "", 
               "LookAtAxis.enabled": ""}
 STAGE_MATERIAL_GAP = "material channel the player doesn't apply"
 # Post tracks (MvPost)
@@ -77,7 +82,10 @@ POST_HANDLED = {"ChromaticAberrationTrack", "DirectionalBlurTrack", "FadeOutTrac
                 "LightOverlayTrack", "LutTrack", "MeshFlareParaTrack", "SaturationBlurTrack", "SaturationTrack", "ScreenDistortionTrack",
                 "SekaiDofTrack", "SolarizationTrack", "VignetteTrack"}
 # mv.json
-PREFAB_HANDLED, PREFAB_GAPS = {0}, {1: "sitting: posed as standing", 2: "guitar: posed as standing"}
+# (ModelPrefabType: CreateCharacterModelPartsGroup loads "<type>_body" from the same body bundle: the same mesh and pose,
+# other spring-bone settings; only the PJSK Original dancers' would change, docs/pjsk-mv.md "Sitting and guitar bodies")
+PREFAB_HANDLED, PREFAB_GAPS = {0}, {1: "sit_body: other skirt springs on a PJSK Original dancer, not exported",
+                                    2: "guitar_body: other skirt colliders on a PJSK Original dancer, not exported"}
 EXTRAPOLATION_HANDLED = {1}  # schedule.ts's clipTimeOf holds (Unity's Hold); the packaged dancer clips all hold (2026-12-22)
 # (the sub camera's None: MvStage.renderSubFeed puts the rig back at its prefab pose outside the clip)
 CAMERA_EXTRAPOLATION_HANDLED = {0, 1}

@@ -40,15 +40,18 @@ warnings.filterwarnings("ignore", module="UnityPy")
 
 import pygltflib as G  # noqa: E402
 import unity_assets as UA  # noqa: E402
-from export_pjsk_mv_stage import MvStageExporter, closure, load_env, r6, typetree_field_names  # noqa: E402
+from export_pjsk_mv_stage import MvStageExporter, closure, load_env, r6, texture_sampling, typetree_field_names  # noqa: E402
 from unity_gltf import FLOAT, USHORT, ref_key, try_deref  # noqa: E402
 
 FORMAT = "pjsk-3d-effects/1"
 FPS = 30
 TRANSFORM, GAMEOBJECT, RENDERER, PS_RENDERER, MONOBEHAVIOUR, SKINNED_RENDERER = 4, 1, 23, 199, 114, 137
 # the components on effect prefabs the player plays, with their animated fields: LiveMonitor (the stage's monitors),
-# ShaderProperty (its renderer's colour = color × intensity; autoDisableRenderer)
-COMPONENT_CLASSES = ("LiveMonitor", "ShaderProperty")
+# ShaderProperty (its renderer's colour = color × intensity; autoDisableRenderer), LookAtAxis (turned to the camera about
+# one axis), EffectDrawCameraSelectController (which camera draws it), ParticleShaderSettings (Sekai/Particles/
+# Additive+AlphaBlend's per-system blend), BrightnessMaterial (its renderer's _Intensity and _MainTex_ST)
+COMPONENT_CLASSES = ("LiveMonitor", "ShaderProperty", "LookAtAxis", "EffectDrawCameraSelectController",
+                     "ParticleShaderSettings", "BrightnessMaterial")
 ANY_RENDERER = 25  # a binding on the Renderer base class (export_pjsk_mv_stage.py)
 M_ISACTIVE, M_ENABLED = zlib.crc32(b"m_IsActive"), zlib.crc32(b"m_Enabled")
 
@@ -183,8 +186,7 @@ class EffectsExporter(MvStageExporter):
             for slot, env in m.m_SavedProperties.m_TexEnvs:
                 tr = try_deref(env.m_Texture)
                 if tr is not None and slot in d["textures"] and tr.type.name == "Texture2D":
-                    ts = tr.read_typetree().get("m_TextureSettings", {})
-                    d["textures"][slot]["sampler"] = {"m_WrapU": ts.get("m_WrapU", 0), "m_WrapV": ts.get("m_WrapV", 0)}
+                    d["textures"][slot].update(texture_sampling(tr.read_typetree(), every=True))
         return i
 
     def render_state(self, name: str) -> dict:
@@ -425,6 +427,22 @@ class EffectsExporter(MvStageExporter):
                 nd["shaderProperty"] = {"enabled": bool(tt.get("m_Enabled", 1)), "color": [c.get(k, 1) for k in "rgba"],
                                         "intensity": tt.get("intensity", 1), "autoDisableRenderer": bool(tt.get("autoDisableRenderer", 0))}
                 self.stats["shader properties"] += 1
+            if "LookAtAxis" in comp:
+                tt = comp["LookAtAxis"].read_typetree()
+                nd["lookAt"] = {"axis": tt.get("axis", 0), "enabled": bool(tt.get("m_Enabled", 1))}
+                self.stats["look-at-axis"] += 1
+            if "EffectDrawCameraSelectController" in comp:
+                # Update (0x56A9A18): the layer changes only once _displayCameraLayerKind differs from its value at Start
+                # (ObjectDisplayCameraLayerUtility.SetLayer: 0 LayerID.MainCamera, 1 SubCamera, 2 LiveMV, children too)
+                tt = comp["EffectDrawCameraSelectController"].read_typetree()
+                nd["cameraSelect"] = {"kind": tt.get("_displayCameraLayerKind", 2)}
+                self.stats["camera selects"] += 1
+            if "BrightnessMaterial" in comp:
+                # Update (0x56BCF78): its renderer's property block _Intensity = intensity, _MainTex_ST = mainTexST
+                tt = comp["BrightnessMaterial"].read_typetree()
+                st = tt.get("mainTexST", {})
+                nd["brightnessMaterial"] = {"intensity": tt.get("intensity", 1), "mainTexST": [st.get(k, d) for k, d in zip("xyzw", (1, 1, 0, 0))]}
+                self.stats["brightness materials"] += 1
             if "SpriteRenderer" in comp and mr_o is None:
                 rm = self.sprite(comp["SpriteRenderer"], node, g.m_Name)
                 if rm:
@@ -433,6 +451,12 @@ class EffectsExporter(MvStageExporter):
                 skins.append((comp, node, nd))
             if "ParticleSystem" in comp:
                 systems.append(self.system(comp["ParticleSystem"], comp.get("ParticleSystemRenderer"), sid))
+                if "ParticleShaderSettings" in comp:
+                    # UpdateMode (0x564A834): custom data stream 1 = 1 (Additive) or 0 (AlphaBlend), which Sekai/Particles/
+                    # Additive+AlphaBlend reads as uv0.z: alpha kept only where it's ≤ .5, so Additive adds
+                    mode = comp["ParticleShaderSettings"].read_typetree().get("mode", 0)
+                    systems[-1].setdefault("renderer", {})["shaderMode"] = mode
+                    self.stats["particle shader settings"] += 1
             self.node_defs.append(nd)
             for c in t.m_Children:
                 co = self.trs.get(c.m_PathID)

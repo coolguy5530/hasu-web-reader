@@ -35,13 +35,35 @@ interface TextureSpec {
   ktx2?: string;
   scale?: number[];
   offset?: number[];
-  /** the texture's wrap modes where they aren't Repeat (export_pjsk_mv_stage.py; stages exported before 2026-12-22 lack it) */
-  sampler?: { m_WrapU?: number; m_WrapV?: number };
+  /** the texture's wrap modes where they aren't Repeat, its filter mode where it's Point (export_pjsk_mv_stage.py's
+   * texture_sampling; stages exported before 2026-12-22 lack it, before 2026-12-24 the filter) */
+  sampler?: UnitySampler;
+  /** 1: the texture has no mip levels in the game (exports before 2026-12-24 lack it) */
+  mipCount?: number;
 }
+
+export type UnitySampler = { m_WrapU?: number; m_WrapV?: number; m_FilterMode?: number };
 
 /** UnityEngine.TextureWrapMode (Repeat, Clamp, Mirror, MirrorOnce: WebGL has no mirror-once, mirrored) as three's */
 export function unityWrap(mode: number | undefined): THREE.Wrapping {
   return [THREE.RepeatWrapping, THREE.ClampToEdgeWrapping, THREE.MirroredRepeatWrapping, THREE.MirroredRepeatWrapping][mode ?? 0] ?? THREE.RepeatWrapping;
+}
+
+/**
+ * A loaded texture filtered as the game's: Point (FilterMode 0) nearest, and one without mip levels in the game sampled
+ * as stored (no generated mips, which drew distant WebP textures softer than the game's; the KTX2 path carries the
+ * game's own levels). Before it's first uploaded.
+ */
+export function unityFiltering(tex: THREE.Texture, spec: { sampler?: UnitySampler; mipCount?: number }) {
+  if (spec.mipCount === 1) {
+    tex.generateMipmaps = false;
+    tex.minFilter = THREE.LinearFilter;
+  }
+  if (spec.sampler?.m_FilterMode === 0) {
+    // (nearest within the nearest mip level where it has mips, as Unity's Point)
+    tex.magFilter = THREE.NearestFilter;
+    tex.minFilter = spec.mipCount === 1 ? THREE.NearestFilter : THREE.NearestMipmapNearestFilter;
+  }
 }
 
 interface MaterialDef {
@@ -67,7 +89,7 @@ interface MaterialDef {
 interface StageJson {
   format: "pjsk-3d-stage/1";
   /** MusicVideoData.stageInfo (enablePlanarReflection: the planar floor reflection instead of the dancers' mirrored pass) */
-  stageInfo?: { enablePlanarReflection?: number | boolean };
+  stageInfo?: { enablePlanarReflection?: number | boolean; enableEffectDistortion?: number | boolean };
   /** the props' export (export_pjsk_mv_items.py): which prop each root is (MusicItems.ts's ItemInfo) */
   items?: unknown[];
   /** the camera rigs' CameraAdjustment tracks (targets MainCameraAdjustment / SubCameraAdjustment; mvCamera.ts) */
@@ -543,6 +565,10 @@ function stageMaterial(def: MaterialDef, caustics = false, planar: THREE.IUnifor
   m.toneMapped = false;
   m.name = def.name;
   m.userData.def = def;
+  // (built-in Standard and the game's copy Sandbox/Standard: their passes are ForwardBase / ForwardAdd / Deferred, which
+  // URP never draws (its error shader only in development builds): the Maya default lambert1 on 0001's, 0076's and
+  // 0077's stages shows nothing in the game)
+  if (/^(Sandbox\/)?Standard$/.test(def.shader)) m.visible = false;
   // gamma space, like the game: no linear -> sRGB conversion of the (raw) product; then the shader's own light
   const kind = lightKind(def.shader);
   m.userData.intensity = { value: def.floats?._Intensity ?? 1 };
@@ -770,6 +796,8 @@ export interface MvEnvironment {
    * (SekaiOpaqueReflectionRendererFeature skips them) but a mirrored camera's picture on the floor (renderPlanarReflection)
    */
   planarReflection: boolean;
+  /** stageInfo.enableEffectDistortion: the effects' distortion passes move the frame (EffectDistortionManager) */
+  effectDistortion: boolean;
   /** this stage's meshes the planar reflection draws (planarReflection.ts's casterKind: stage LightMap and monitors, props) */
   casters: CasterSet[];
   /**
@@ -784,7 +812,7 @@ export interface MvEnvironment {
    * Draw for the main camera (false), the sub camera (true), or restore (null): StageObjDrawCameraSelect's nodes
    * hidden from the cameras that don't draw them now (after update)
    */
-  cameraPass(sub: boolean | null): void;
+  cameraPass(sub: boolean | null, camera?: THREE.Camera): void;
   /** the height fog volume (heightFog.ts), drawn by the post effects over the scene */
   heightFog: HeightFog | null;
   /** the lens flares (lensFlares.ts), drawn by the post effects over the scene */
@@ -958,6 +986,7 @@ export async function loadMvEnvironment(base: string, signal?: AbortSignal): Pro
     tex.colorSpace = THREE.NoColorSpace; // raw: the game multiplies texels as stored
     tex.wrapS = unityWrap(spec.sampler?.m_WrapU);
     tex.wrapT = unityWrap(spec.sampler?.m_WrapV);
+    unityFiltering(tex, spec);
     tex.channel = channel;
     applyTransform(tex, spec);
     textures.add(tex);
@@ -1571,6 +1600,7 @@ export async function loadMvEnvironment(base: string, signal?: AbortSignal): Pro
       root.updateMatrixWorld(true);
     },
     planarReflection,
+    effectDistortion: !!data.stageInfo?.enableEffectDistortion,
     reflectiveFloor: !planarReflection && Object.values(data.materials).some((m) => /\/Stage\/LightMap-Reflection$/.test(m.shader)),
     get hasSubMonitors() {
       return monitors.some((m) => m.modes.has(1));
@@ -1605,10 +1635,12 @@ export async function loadMvEnvironment(base: string, signal?: AbortSignal): Pro
     decoration: plane,
     heightFog,
     lensFlares,
-    cameraPass(sub) {
+    cameraPass(sub, camera) {
       for (const o of hiddenForPass) o.visible = true;
       hiddenForPass.length = 0;
       if (sub === null) return;
+      // (LookAtAxis.UpdateCamera runs for each camera's render: beams face the camera drawing them)
+      if (camera && controllers.hasLook) controllers.aim(camera);
       for (const { mesh, layer } of layered) {
         const drawn = sub ? layer === 22 : layer !== 22;
         if (!drawn && mesh.visible) (mesh.visible = false), hiddenForPass.push(mesh);

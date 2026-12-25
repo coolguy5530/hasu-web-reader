@@ -93,9 +93,11 @@ def timeline(path: Path) -> tuple[list[dict], dict[str, list]]:
         for c in tr.get("m_Clips", []):
             name = None
             fields = None
+            loop = 0
             asset = objs.get(c["m_Asset"]["m_PathID"])
             if asset is not None:
                 at = asset.read_typetree()
+                loop = at.get("m_Loop", 0)  # AnimationPlayableAsset.LoopMode: 0 the clip's own setting, 1 on, 2 off
                 clip = at.get("m_Clip")
                 if clip and clip["m_PathID"] in objs:
                     name = objs[clip["m_PathID"]].read_typetree()["m_Name"]
@@ -104,7 +106,7 @@ def timeline(path: Path) -> tuple[list[dict], dict[str, list]]:
             clips.append({"clip": name, "start": c["m_Start"], "clipIn": c["m_ClipIn"], "timeScale": c["m_TimeScale"],
                           "duration": c["m_Duration"], "pre": c["m_PreExtrapolationMode"],
                           "post": c["m_PostExtrapolationMode"], "displayName": c.get("m_DisplayName")}
-                         | ({"fields": fields} if fields is not None else {}))
+                         | ({"fields": fields} if fields is not None else {}) | ({"loop": loop} if loop else {}))
         muted = bool(tr.get("m_Muted"))
         tracks.append({"name": tr["m_Name"], "type": kind, "group": group, "muted": muted,
                        "mutedInHierarchy": muted or group_muted, "clips": clips}

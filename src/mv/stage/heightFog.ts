@@ -1,11 +1,13 @@
 /**
- * The height fog (stage.json `heightFog`: the game's HeightFog volume and its HeightFogTrack clips), as
- * pjsk.cleista.cc plays it (mv-height-fog.js, height-fog-math.js, height-fog-shaders.js): a box drawn after the
- * scene, back faces, that fogs each pixel by the world position rebuilt from the scene's depth: density from its
- * height between heightStart and heightEnd (bent towards farDistanceHeight past distanceEnd) and its distance
- * between distanceStart and distanceEnd, optionally broken up by value noise; colour from distanceColorStart to
- * distanceColorEnd, towards the shadow colour facing along the light. A clip's parameters run from their begin to
- * end value along its blend curve; outside every clip the fog is off. World maths in Unity axes (x negated).
+ * The height fog (stage.json `heightFog`: the MV's HeightFog volume, live_pv/model/height_fog/<mv>, and its
+ * HeightFogTrack clips; export_pjsk_mv_stage.py's height_fog): a box drawn after the scene, back faces, that fogs each
+ * pixel by the world position rebuilt from the scene's depth: density from its height between heightStart and
+ * heightEnd (bent towards farDistanceHeight past distanceEnd) and its distance between distanceStart and distanceEnd,
+ * optionally broken up by value noise; colour from distanceColorStart to distanceColorEnd, towards the shadow colour
+ * facing along the light. First ported from pjsk.cleista.cc's player; checked against the game's own shader
+ * (`Hidden/Sekai/Live/HeightFog`, the APK's asset pack), HeightFogController's uniforms and HeightFogMixerBehaviour
+ * (7.2.0, 2026-12-24): the same maths. A clip's parameters run from their begin to end value along its blend curve
+ * (BlendBase.CalcBlend); outside every clip the fog is off. World maths in Unity axes (x negated).
  */
 import * as THREE from "three";
 import { curveAt } from "./MvEffects";
@@ -142,7 +144,8 @@ export function createHeightFog(json: HeightFogJson | undefined): HeightFog | nu
     uNoiseSpeed: { value: new THREE.Vector3().fromArray(xyz(d.noiseSpeed)) }, uNoiseDistanceEnd: { value: Number(d.noiseDistanceEnd ?? 0) },
     uTime: { value: 0 },
   };
-  u.uAxis.value.setComponent(Number(d.fogAxisMode ?? 1), 1);
+  /** the fog's axis (HeightFogEnums.FogAxisMode 0 x, 1 y, 2 z: HeightFogController.UpdateAxis) */
+  const setAxis = (mode: number) => u.uAxis.value.set(0, 0, 0).setComponent(Math.min(2, Math.max(0, mode)), 1);
   const material = new THREE.ShaderMaterial({
     vertexShader: VERTEX, fragmentShader: FRAGMENT, uniforms: u, side: THREE.BackSide, transparent: true, depthTest: false, depthWrite: false,
     blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneMinusSrcAlphaFactor, toneMapped: false,
@@ -165,9 +168,10 @@ export function createHeightFog(json: HeightFogJson | undefined): HeightFog | nu
       return values[0] > 0;
     },
     update(t) {
-      // each frame from the defaults (seekable); with useDirectParams the defaults throughout (Cleista's sampler)
+      // each frame from the defaults (seekable); with useDirectParams the defaults throughout (no MV sets it)
       values.set(defaults);
       values[18] = t;
+      let axis = Number(d.fogAxisMode ?? 1);
       if (!d.useDirectParams)
       for (const track of tracks) {
         // the strongest live clip; none: off
@@ -181,6 +185,9 @@ export function createHeightFog(json: HeightFogJson | undefined): HeightFog | nu
           values[0] = 0;
           continue;
         }
+        // (a clip sets the axis too: HeightFogMixerBehaviour.ProcessHeightFog; 0423 switches between all three)
+        const mode = track.clips[selected].parameters?.axisMode;
+        if (mode !== undefined) axis = component(typeof mode === "object" ? mode.param : mode, 0);
         for (const f of track.fields[selected]) {
           const span = f.to - f.from;
           const progress = Math.min(1, Math.max(0, (t - f.from) / span));
@@ -188,6 +195,7 @@ export function createHeightFog(json: HeightFogJson | undefined): HeightFog | nu
           values[f.slot] = f.begin + (f.end - f.begin) * w;
         }
       }
+      setAxis(axis);
       u.uDensity.value.set(values[0], values[1]);
       u.uDistance.value.set(values[2], values[3], values[4], 0);
       u.uDirectionalIntensity.value = values[5];

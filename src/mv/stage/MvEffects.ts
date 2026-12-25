@@ -47,8 +47,8 @@ import { GLTFLoader, type GLTFParser } from "three/examples/jsm/loaders/GLTFLoad
 import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js";
 import { sampleSpan } from "../schedule";
 import { toonGlobals } from "../../engine/gameToonMaterial";
-import { AUTO_DISABLE_ALPHA } from "./controllers";
-import { type AdoptedMonitor, brightnessScale, FOG_GLSL, fogKind, lightKind, stageLight, unityWrap } from "./MvEnvironment";
+import { AUTO_DISABLE_ALPHA, aimLookAt } from "./controllers";
+import { type AdoptedMonitor, brightnessScale, FOG_GLSL, fogKind, lightKind, stageLight, unityFiltering, type UnitySampler, unityWrap } from "./MvEnvironment";
 
 // ---------------------------------------------------------------- data
 
@@ -111,6 +111,8 @@ interface RenderState {
 }
 
 interface RendererDef {
+  /** its ParticleShaderSettings' mode (0 Additive, 1 AlphaBlend), where it has one */
+  shaderMode?: number;
   enabled?: boolean;
   renderMode?: number;
   sortMode?: number;
@@ -131,7 +133,7 @@ interface RendererDef {
 /** stretched billboards and velocity-aligned billboards and meshes need each particle's velocity */
 const needsVelocity = (rd: RendererDef) => rd.renderMode === 1 || (rd.m_RenderAlignment === 4 && ((rd.renderMode ?? 0) === 0 || rd.renderMode === 4));
 
-interface TextureSpec { uri?: string; scale?: number[]; offset?: number[]; sampler?: { m_WrapU?: number; m_WrapV?: number } }
+interface TextureSpec { uri?: string; scale?: number[]; offset?: number[]; sampler?: UnitySampler; mipCount?: number }
 
 interface MaterialDef {
   name: string;
@@ -153,6 +155,12 @@ interface NodeDef {
   rendererMaterials?: { rendererType?: number; materials?: string[]; materialSlots?: { index: number; material: string; renderQueue?: number; renderState?: RenderState }[]; sorting?: { m_SortingOrder?: number } }[];
   /** its LiveMonitor (export_pjsk_mv_effects.py): the picture by imageType, as the stage's monitors */
   monitor?: { imageType?: number; controls?: Record<string, unknown> };
+  /** its LookAtAxis: turned to the camera about one axis */
+  lookAt?: { axis?: number; enabled?: boolean };
+  /** its EffectDrawCameraSelectController's kind at Start (0 the MV camera only, 1 the sub camera only, 2 both) */
+  cameraSelect?: { kind?: number };
+  /** its BrightnessMaterial: its renderer's _Intensity and _MainTex_ST */
+  brightnessMaterial?: { intensity?: number; mainTexST?: number[] };
   /** a boneless SkinnedMeshRenderer's blend shape weights (0–1), its mesh's morph targets */
   morphWeights?: number[];
   /** its ShaderProperty: its renderer's materials' `_Color` = color × intensity; autoDisableRenderer */
@@ -226,6 +234,13 @@ export interface MvEffects {
    */
   monitors: AdoptedMonitor[];
   base: string;
+  /** whether any draw has a distortion-pass twin (DISTORTION_LAYER): the stage then fills the distortion buffer */
+  readonly hasDistortion: boolean;
+  /**
+   * The camera about to draw (true the sub camera, false the MV camera; null after): an effect its
+   * EffectDrawCameraSelectController keeps to the other camera is hidden for the pass.
+   */
+  cameraPass(sub: boolean | null, camera?: THREE.Camera): void;
   dispose(): void;
 }
 
@@ -1160,9 +1175,9 @@ function evaluate(em: Emitter, birth: number, id: number, si: number, sc: number
 
 /** the game's effect shaders that multiply in the particle / vertex colour, and the ones that read `_Color` */
 // (from their GLES3 programs, 2026-12-22: not Default/Add or Default/ColorMap-Add, which read none)
-const VERTEX_COLOR = /\/(Default\/(Transparent|Soft-Transparent)|Particle\/(Uber-Transparent|ColorMap-Transparent|Uber-Brightness|Mesh\/Brightness\/Add)|Brightness\/(Add|Transparent|Billboard-Transparent)|Particles\/Unlit|Particles\/(Additive(\+AlphaBlend)?|AlphaBlended)|Specular\/Transparent|Stage\/LightMap(-Cutout|-Transparent|-Emission)?)$/;
+const VERTEX_COLOR = /\/(Default\/(Transparent|Soft-Transparent)|Particle\/(Uber-Transparent|ColorMap-Transparent|Uber-Brightness|Mesh\/Brightness\/Add)|Brightness\/(Add|Transparent|Billboard-Transparent)|Particles\/Unlit|Particles\/(Additive(\+AlphaBlend)?|AlphaBlended)|Specular\/Transparent|Stage\/LightMap(-Cutout|-Transparent|-Emission)?|Default\/ColorMap-Mask-Distortion)$|^Mobile\/Particles\/(Multiply|Alpha Blended)$/;
 // (and _Color on Specular/Transparent and CameraProp/Transparent, _BaseColor on URP Lit: their albedo, no URP light here)
-const USES_COLOR = /\/(Default\/(Transparent|Soft-Transparent)|Particle\/(Uber-Transparent|ColorMap-Transparent)|Brightness\/(Transparent|Billboard-Add|Billboard-Transparent)|Particles\/Unlit|Specular\/Transparent|CameraProp\/Transparent)$|^Universal Render Pipeline\/Lit$|^Sprites\/Default$/;
+const USES_COLOR = /\/(Default\/(Transparent|Soft-Transparent)|Particle\/(Uber-Transparent|ColorMap-Transparent)|Brightness\/(Transparent|Billboard-Add|Billboard-Transparent)|Particles\/Unlit|Specular\/Transparent|CameraProp\/Transparent)$|^Universal Render Pipeline\/Lit$|^Sprites\/Default$|^Sekai\/Unlit\/TextureColor$/;
 
 /** UnityEngine.Rendering.BlendMode -> three blend factor */
 const BLEND = [
@@ -1195,8 +1210,11 @@ uniform vec4 colorST;
 varying vec4 vColor;
 varying vec2 vUv;
 varying float vWorldY;
-#ifdef SMOKE
+#if defined(SMOKE) || defined(MASK_DIST)
 varying vec2 vSmokeUv;
+#endif
+#ifdef MASK_DIST
+varying vec2 vMaskUv1, vMaskUv2;
 #endif
 #ifdef SEKAI_FOG
 uniform vec2 sekaiFogFactor;
@@ -1339,8 +1357,13 @@ void main() {
 #endif
   // the sheet cell (Unity uv, v up), then the material's _MainTex_ST, sampled from an unflipped texture
   vec2 su = iUv.zw + uv0 * iUv.xy;
-#ifdef SMOKE
+#if defined(SMOKE) || defined(MASK_DIST)
   vSmokeUv = su;
+#endif
+#ifdef MASK_DIST
+  // (a particle's other uv sets: none in its renderer's streams (position, normal, colour, uv), read as 0)
+  vMaskUv1 = vec2(0.0);
+  vMaskUv2 = vec2(0.0);
 #endif
   su = su * texST.xy + texST.zw;
   vUv = vec2(su.x, 1.0 - su.y);
@@ -1361,6 +1384,12 @@ void main() {
 
 const MESH_VERTEX = /* glsl */ `
 #include <morphtarget_pars_vertex>
+#ifdef MASK_DIST
+#ifndef STAGE_LIT
+attribute vec2 uv1;
+#endif
+attribute vec2 uv2;
+#endif
 #include <skinning_pars_vertex>
 uniform vec4 texST;
 #ifdef STAGE_LIT
@@ -1378,8 +1407,11 @@ uniform vec4 colorST;
 varying vec4 vColor;
 varying vec2 vUv;
 varying float vWorldY;
-#ifdef SMOKE
+#if defined(SMOKE) || defined(MASK_DIST)
 varying vec2 vSmokeUv;
+#endif
+#ifdef MASK_DIST
+varying vec2 vMaskUv1, vMaskUv2;
 #endif
 #ifdef SEKAI_FOG
 uniform vec2 sekaiFogFactor;
@@ -1394,8 +1426,12 @@ void main() {
 #include <skinning_vertex>
   vec4 world = modelMatrix * vec4(transformed, 1.0);
   gl_Position = projectionMatrix * viewMatrix * world;
-#ifdef SMOKE
+#if defined(SMOKE) || defined(MASK_DIST)
   vSmokeUv = vec2(uv.x, 1.0 - uv.y);
+#endif
+#ifdef MASK_DIST
+  vMaskUv1 = vec2(uv1.x, 1.0 - uv1.y);
+  vMaskUv2 = vec2(uv2.x, 1.0 - uv2.y);
 #endif
   vec2 su = vec2(uv.x, 1.0 - uv.y) * texST.xy + texST.zw;
   vUv = vec2(su.x, 1.0 - su.y);
@@ -1456,7 +1492,49 @@ uniform vec2 moveVector;
 uniform float smokeTime;
 varying vec2 vSmokeUv;
 #endif
+#ifdef MASK_DIST
+// Sekai/Live/Default/ColorMap-Mask-Distortion (shader/live's GLES3 programs, both passes): _MaskTex on uv0 pushed by
+// (_MaskDistortionTex − uv) × amount, × _NoiseTex on uv2 pushed by _NoiseDistortionTex × amount, both scrolled by
+// time × .05 × their speeds; × _Intensity, × the vertex colour × _MainColor. Unity uv sets, their own _STs; a texture is
+// sampled at (u, 1 − v) (raw, unflipped)
+uniform sampler2D maskTex, maskDistTex, noiseTex, noiseDistTex;
+uniform vec4 maskST, maskDistST, noiseST, noiseDistST, maskSpeeds, maskColor;
+uniform vec2 noiseSpeed;
+uniform vec3 maskAmounts; // _MaskDistortionAmount, _NoiseDistortionAmount, _Intensity
+uniform float maskDistIntensity, smokeTime;
+varying vec2 vSmokeUv, vMaskUv1, vMaskUv2;
+#ifdef DISTORTION_PASS
+uniform sampler2D distortionDepth; // the scene's depth (DistortedUvBufferPass draws against the camera's depth target)
+uniform vec2 distortionSize; // the distortion buffer's size in pixels
+#endif
+vec4 maskSample(sampler2D t, vec2 u) { return texture2D(t, vec2(u.x, 1.0 - u.y)); }
+vec4 maskNoise() {
+  float tt = smokeTime * 0.05;
+  vec2 m = vSmokeUv * maskST.xy + maskST.zw;
+  float md = maskSample(maskDistTex, tt * maskSpeeds.xy + vMaskUv1 * maskDistST.xy + maskDistST.zw).x;
+  vec4 mask = maskSample(maskTex, maskAmounts.x * (vec2(md) - m) + m);
+  float nd = maskSample(noiseDistTex, tt * maskSpeeds.zw + noiseDistST.zw).x; // (uv3: not in the export, 0)
+  vec4 noise = maskSample(noiseTex, vec2(nd) * maskAmounts.y + tt * noiseSpeed + vMaskUv2 * noiseST.xy + noiseST.zw);
+  return noise * mask;
+}
+#endif
 void main() {
+#ifdef UI_CLIP_RECT
+  // Sekai/RankLive/UI/AlphaClip: alpha × (object position inside _ClipRect), a global only the UI sets, zero for an
+  // effect: nothing drawn (0471's ULTRA C white cards aren't in its official video)
+  discard;
+#endif
+#ifdef DISTORTION_PASS
+  { // its DistortedUvBuffer pass, added up (One / One) in the effect distortion buffer: xy (noise × mask).x ×
+    // _EffectDistortionIntensity, z the colour pass's alpha weight (Hidden/Sekai/Live/ApplyDistortion reads both)
+    if (gl_FragCoord.z > texture2D(distortionDepth, gl_FragCoord.xy / distortionSize).r + 1e-5) discard;
+    vec4 nm = maskNoise();
+    float w = nm.w * maskAmounts.z * vColor.a * maskColor.a;
+    if (softRgb < 0.5) w *= clamp(vWorldY * soft.y + soft.x, 0.0, 1.0);
+    gl_FragColor = vec4(vec2(nm.x * maskDistIntensity), w * sekaiGlow * sekaiAll, 1.0);
+    return;
+  }
+#endif
 #ifdef SMOKE
   { // (a block of its own: the path below declares its own c)
   // Default/ColorMap(-Add)-Smoke (shader/live, extend_live GLES programs): _MainTex × _ColorTex × _SubTex (its uv
@@ -1489,6 +1567,9 @@ void main() {
   vec4 c = tint;
 #ifdef PARTICLE_COLOR
   c *= vColor;
+#endif
+#ifdef MASK_DIST
+  c *= maskNoise() * maskAmounts.z * maskColor;
 #endif
 #ifdef USE_MAP
   vec4 tex = texture2D(map, vUv);
@@ -1536,6 +1617,14 @@ void main() {
 #else
   if (sekaiBright > 0.5) c.rgb = vec3(0.0);
 #endif
+#ifdef ALPHA_ZERO
+  c.a = 0.0; // (Additive+AlphaBlend with its ParticleShaderSettings on Additive: the custom stream 1 zeroes the alpha)
+#endif
+#ifdef MULTIPLY_LERP
+  // Mobile/Particles/Multiply (its program): mix(white, texture × vertex colour, their alpha), blended Zero / SrcColor;
+  // nothing on the brightness target (white multiplies nothing)
+  c = sekaiBright > 0.5 ? vec4(1.0) : mix(vec4(1.0), c, c.a);
+#endif
   gl_FragColor = c;
 }`;
 
@@ -1570,9 +1659,18 @@ function mainTexture(def: MaterialDef): TextureSpec | undefined {
 }
 
 /** a material's textures beside its main one: the smoke's mask and colour strip, an Uber COLORMAP's, a lit stage shader's lightmap */
-interface ExtraTextures { sub: THREE.Texture | null; color: THREE.Texture | null; light?: THREE.Texture | null }
+interface ExtraTextures {
+  sub: THREE.Texture | null; color: THREE.Texture | null; light?: THREE.Texture | null;
+  /** ColorMap-Mask-Distortion's four */
+  mask?: { mask: THREE.Texture | null; maskDist: THREE.Texture | null; noise: THREE.Texture | null; noiseDist: THREE.Texture | null };
+}
 /** the stage's lit programs, on effect meshes (Stage/LightMap: 3,157 uses in 9 MVs' effects, 2026-12-22) */
 const STAGE_LIT = /\/Stage\/LightMap(-Cutout|-Transparent|-Emission)?$/;
+const MASK_DISTORTION = /\/Default\/ColorMap-Mask-Distortion$/;
+/** the layer of ColorMap-Mask-Distortion's distortion-pass twins: drawn only into the effect distortion buffer */
+export const DISTORTION_LAYER = 30;
+/** the distortion pass's scene depth and buffer size (set by MvStage before it draws the buffer) */
+export const distortionUniforms = { distortionDepth: { value: null as THREE.Texture | null }, distortionSize: { value: new THREE.Vector2(1, 1) } };
 
 /** the particle Uber shaders that switch parts of their program on the material's keywords */
 const UBER = /\/Particle\/Uber-(Transparent|Brightness)$/;
@@ -1586,9 +1684,12 @@ const SMOKE = /\/Default\/ColorMap(-Add)?-Smoke$/;
 const smokeTime = { value: 0 };
 
 /** The game's effect shader as a gamma-space ShaderMaterial for a particle draw or an effect mesh. */
-function effectMaterial(def: MaterialDef, state: RenderState | undefined, kind: DrawKind, map: THREE.Texture | null, rd?: RendererDef, vertexColors = false, smoke?: ExtraTextures): THREE.ShaderMaterial {
+function effectMaterial(def: MaterialDef, state: RenderState | undefined, kind: DrawKind, map: THREE.Texture | null, rd?: RendererDef, vertexColors = false, smoke?: ExtraTextures, distortionPass = false): THREE.ShaderMaterial {
   const shader = def.shader ?? "";
   const defines: Record<string, string> = {};
+  const maskDist = MASK_DISTORTION.test(shader) && !!smoke?.mask;
+  if (maskDist) defines.MASK_DIST = "";
+  if (maskDist && distortionPass) defines.DISTORTION_PASS = "";
   if (map) defines.USE_MAP = "";
   const isSmoke = SMOKE.test(shader);
   if (isSmoke) {
@@ -1603,10 +1704,14 @@ function effectMaterial(def: MaterialDef, state: RenderState | undefined, kind: 
   if (colorMapped) defines.UBER_COLOR_MAP = "";
   if ((VERTEX_COLOR.test(shader) || isSmoke || colorMapped) && (kind !== "mesh" || vertexColors || colorMapped)) defines.PARTICLE_COLOR = "";
   // (Sekai/Particles/Additive+AlphaBlend (shader/particles) too: rgb × alpha under One / OneMinusSrcAlpha; its alpha kept
-  // where the particle's custom stream uv0.z is under .5, which ours, without custom streams, always is)
+  // where the particle's custom stream uv0.z is ≤ .5: 0 without a ParticleShaderSettings or with it on AlphaBlend, 1 on
+  // Additive (its UpdateMode, 0x564A834), which zeroes the alpha: the colour adds)
+  if (/Particles\/Additive\+AlphaBlend$/.test(shader) && rd?.shaderMode === 0) defines.ALPHA_ZERO = "";
+  if (shader === "Mobile/Particles/Multiply") defines.MULTIPLY_LERP = "";
+  if (shader === "Sekai/RankLive/UI/AlphaClip") defines.UI_CLIP_RECT = "";
   // (Unity's Sprites/Default too: texture × the renderer's colour, rgb × alpha, One / OneMinusSrcAlpha; supernova's sky card)
   if (/(Brightness\/Add|Uber-Brightness|Particles\/Additive\+AlphaBlend|^Sprites\/Default)$/.test(shader)) defines.PREMULTIPLY = "";
-  if (/Soft-Transparent$/.test(shader) || (uber && keywords.includes("SOFT"))) defines.SOFT_FLOOR = "";
+  if (/Soft-Transparent$/.test(shader) || (uber && keywords.includes("SOFT")) || maskDist) defines.SOFT_FLOOR = "";
   if (/Uber-Opaque$/.test(shader)) defines.ALPHA_CLIP = "";
   // the stage's lit shaders on an effect mesh (their lightmap on the second uv set), Cutout's texture-alpha test
   // (mesh particles only: the billboards' and instanced quads' vertex programs have no second uv set)
@@ -1682,6 +1787,25 @@ function effectMaterial(def: MaterialDef, state: RenderState | undefined, kind: 
           colorST: { value: new THREE.Vector4(...(def.textures?._ColorTex?.scale ?? [1, 1]), ...(def.textures?._ColorTex?.offset ?? [0, 0])) },
         }
         : {}),
+      ...(maskDist
+        ? (() => {
+          const st = (k: string) => new THREE.Vector4(...(def.textures?.[k]?.scale ?? [1, 1]), ...(def.textures?.[k]?.offset ?? [0, 0]));
+          const v = (k: string) => def.colors?.[k] ?? [0, 0, 0, 0];
+          const f = def.floats ?? {};
+          return {
+            maskTex: { value: smoke!.mask!.mask }, maskDistTex: { value: smoke!.mask!.maskDist },
+            noiseTex: { value: smoke!.mask!.noise }, noiseDistTex: { value: smoke!.mask!.noiseDist },
+            maskST: { value: st("_MaskTex") }, maskDistST: { value: st("_MaskDistortionTex") },
+            noiseST: { value: st("_NoiseTex") }, noiseDistST: { value: st("_NoiseDistortionTex") },
+            maskSpeeds: { value: new THREE.Vector4(v("_MaskDistortionSpeed")[0], v("_MaskDistortionSpeed")[1], v("_NoiseDistortionSpeed")[0], v("_NoiseDistortionSpeed")[1]) },
+            noiseSpeed: { value: new THREE.Vector2(v("_NoiseSpeed")[0], v("_NoiseSpeed")[1]) },
+            maskColor: { value: new THREE.Vector4(...(def.colors?._MainColor ?? [1, 1, 1, 1])) },
+            maskAmounts: { value: new THREE.Vector3(f._MaskDistortionAmount ?? 0, f._NoiseDistortionAmount ?? 0, f._Intensity ?? 1) },
+            maskDistIntensity: { value: f._EffectDistortionIntensity ?? 0 },
+            smokeTime,
+          };
+        })()
+        : {}),
       ...(isSmoke
         ? {
           subMap: { value: smoke?.sub ?? null }, colorMap: { value: smoke?.color ?? null },
@@ -1715,6 +1839,17 @@ function effectMaterial(def: MaterialDef, state: RenderState | undefined, kind: 
   // billboards face the camera (a local-aligned one is mirrored into glTF axes, which flips its winding)
   m.side = kind === "billboard" || state?.side === "double" ? THREE.DoubleSide : state?.side === "back" ? THREE.BackSide : THREE.FrontSide;
   m.userData.bloomScale = bs;
+  if (distortionPass) {
+    // the DistortedUvBuffer pass: added up in the distortion buffer (no depth attachment: the shader tests the scene's)
+    m.transparent = true;
+    m.blending = THREE.CustomBlending;
+    m.blendSrc = THREE.OneFactor;
+    m.blendDst = THREE.OneFactor;
+    m.blendSrcAlpha = THREE.OneFactor;
+    m.blendDstAlpha = THREE.OneFactor;
+    m.depthWrite = false;
+    m.depthTest = false;
+  }
   return m;
 }
 
@@ -1767,6 +1902,10 @@ interface Instance {
   shaderProps: Map<string, { color: number[]; intensity: number; enabled: boolean }>;
   /** each node's own meshes with morph targets (a boneless SkinnedMeshRenderer's) */
   morphs: Map<string, THREE.Mesh[]>;
+  /** its LookAtAxis nodes, parents first */
+  looks: { node: THREE.Object3D; axis: number }[];
+  /** its camera-select nodes: the meshes under each and the kind this frame (2 both until the clip changes it) */
+  selects: { id: string; meshes: THREE.Mesh[]; kind: number }[];
   /** its monitors' controls (by node): the prefab's, and the object the stage reads, which their clips change */
   monitorControls: Map<string, { base: Record<string, unknown>; live: Record<string, unknown> }>;
   systems: SystemDraw[];
@@ -1814,7 +1953,7 @@ export async function loadMvEffects(base: string, signal?: AbortSignal): Promise
     // Unity's wrap modes (a quarter ring tiled 2 x 2 and mirrored is a whole ring: cir_07_rap, Lens flare_03)
     const wrapS = unityWrap(spec.sampler?.m_WrapU);
     const wrapT = unityWrap(spec.sampler?.m_WrapV);
-    const key = `${spec.uri}|${wrapS}|${wrapT}`;
+    const key = `${spec.uri}|${wrapS}|${wrapT}|${spec.sampler?.m_FilterMode ?? 1}|${spec.mipCount ?? 0}`;
     let p = textures.get(key);
     if (!p) {
       p = texLoader.loadAsync(`${base}/${spec.uri}`).then(
@@ -1823,6 +1962,7 @@ export async function loadMvEffects(base: string, signal?: AbortSignal): Promise
           tex.colorSpace = THREE.NoColorSpace;
           tex.wrapS = wrapS;
           tex.wrapT = wrapT;
+          unityFiltering(tex, spec);
           return tex;
         },
         (e) => {
@@ -1853,6 +1993,12 @@ export async function loadMvEffects(base: string, signal?: AbortSignal): Promise
     // the lit stage shaders' lightmaps
     ...[...usedMaterials].filter((n) => STAGE_LIT.test(data.materials[n]?.shader ?? "")).map(async (name) => {
       smokeOf.set(name, { sub: null, color: null, light: await loadTexture(data.materials[name].textures?._LightMapTex) });
+    }),
+    // ColorMap-Mask-Distortion's mask, noise and their distortion textures
+    ...[...usedMaterials].filter((n) => MASK_DISTORTION.test(data.materials[n]?.shader ?? "")).map(async (name) => {
+      const t = data.materials[name].textures;
+      const [mask, maskDist, noise, noiseDist] = await Promise.all(["_MaskTex", "_MaskDistortionTex", "_NoiseTex", "_NoiseDistortionTex"].map((k) => loadTexture(t?.[k])));
+      smokeOf.set(name, { sub: null, color: null, mask: { mask, maskDist, noise, noiseDist } });
     }),
     // and the particle Uber shaders' colour map (COLORMAP)
     ...[...usedMaterials].filter((n) => data.materials[n] && uberColorMapped(data.materials[n])).map(async (name) => {
@@ -1897,6 +2043,32 @@ export async function loadMvEffects(base: string, signal?: AbortSignal): Promise
   const plane = new THREE.PlaneGeometry(1, 1);
   ownedGeometries.add(plane);
 
+  /**
+   * ColorMap-Mask-Distortion's DistortedUvBuffer pass: a twin of the draw on DISTORTION_LAYER (which no camera draws but
+   * the distortion buffer's), the same geometry and uniforms, its material on and off with the colour pass's
+   */
+  let distortionTwins = 0;
+  const addDistortionTwin = (mesh: THREE.Mesh, def: MaterialDef, state: RenderState | undefined, kind: DrawKind, rd: RendererDef | undefined, name: string, color?: THREE.ShaderMaterial) => {
+    const colour = color ?? (mesh.material as THREE.ShaderMaterial);
+    if (colour.defines?.MASK_DIST === undefined) return;
+    const twin = effectMaterial(def, state, kind, null, rd, colour.vertexColors, smokeOf.get(name), true);
+    twin.uniforms = { ...colour.uniforms, ...distortionUniforms };
+    ownedMaterials.add(twin);
+    colour.userData.distortionTwin = twin;
+    // (the same kind of mesh: a skinned one on the same skeleton, a morphed one on the same weights)
+    const skinned = mesh as THREE.SkinnedMesh;
+    const t = skinned.isSkinnedMesh ? new THREE.SkinnedMesh(mesh.geometry, twin) : new THREE.Mesh(mesh.geometry, twin);
+    if (skinned.isSkinnedMesh) (t as unknown as THREE.SkinnedMesh).bind(skinned.skeleton, skinned.bindMatrix);
+    if (mesh.morphTargetInfluences) {
+      t.morphTargetInfluences = mesh.morphTargetInfluences;
+      t.morphTargetDictionary = mesh.morphTargetDictionary;
+    }
+    t.frustumCulled = false;
+    t.layers.set(DISTORTION_LAYER);
+    t.userData.distortionTwin = true; // (skipped by the walks over the instance's meshes)
+    mesh.add(t);
+    distortionTwins++;
+  };
   const monitors: AdoptedMonitor[] = [];
   // the imageTypes the clips switch each monitor to
   const monitorModes = new Map<string, number[]>();
@@ -1919,6 +2091,7 @@ export async function loadMvEffects(base: string, signal?: AbortSignal): Promise
     const rest: Instance["rest"] = [];
     const materials: Instance["materials"] = [];
     object.traverse((o) => {
+      if (o.userData.distortionTwin) return;
       const id = o.userData.stageId ? String(o.userData.stageId) : null;
       if (id) {
         nodes.set(id, o);
@@ -1943,6 +2116,7 @@ export async function loadMvEffects(base: string, signal?: AbortSignal): Promise
         const slot = renderer?.materialSlots?.find((x) => x.material === src.name);
         const m = effectMaterial(def, slot?.renderState, "mesh", texOf.get(src.name) ?? null, undefined, !!mesh.geometry.getAttribute("color"), smokeOf.get(src.name));
         ownedMaterials.add(m);
+        if (!Array.isArray(mesh.material)) addDistortionTwin(mesh, def, slot?.renderState, "mesh", undefined, src.name, m);
         materials.push({ node: ownerId, name: src.name, mesh, particles: false, state: { material: m, def, color: tintOf(def), st: [...(m.uniforms.texST.value as THREE.Vector4).toArray()], vectors: {}, floats: {} } });
         mesh.renderOrder = (slot?.renderQueue ?? def.renderQueue ?? 3000) + (renderer?.sorting?.m_SortingOrder ?? 0) / 65536;
         if (nodeDef?.rendererEnabled === false) m.visible = false;
@@ -2007,6 +2181,7 @@ export async function loadMvEffects(base: string, signal?: AbortSignal): Promise
           mesh.renderOrder = (slot?.renderQueue ?? mdef.renderQueue ?? 3000) + (rd.m_SortingOrder ?? 0) / 65536;
           root.add(mesh);
           sd.meshes.push(mesh);
+          addDistortionTwin(mesh, mdef, slot?.renderState, rd.renderMode === 4 ? "mesh-particle" : "billboard", rd, matName);
           // (its clips' channels on the ParticleSystemRenderer: renderer 199)
           materials.push({ node: def.node, name: matName, mesh, particles: true, state: { material, def: mdef, color: tintOf(mdef), st: [...(material.uniforms.texST.value as THREE.Vector4).toArray()], vectors: {}, floats: {} } });
         }
@@ -2028,7 +2203,19 @@ export async function loadMvEffects(base: string, signal?: AbortSignal): Promise
       const own = morphMeshes(node);
       if (own.length) morphs.set(id, own);
     }
-    return { object, authored, bind: new THREE.Matrix4(), song: 0, local: 0, scale: 1, restOf: new Map(rest.map((r) => [r.node, r])), nodes, rest, materials, systems, shaderProps, monitorControls, morphs };
+    const depth = (n: THREE.Object3D) => { let k = 0; for (let q = n.parent; q; q = q.parent) k++; return k; };
+    const looks = [...nodes].filter(([id]) => { const l = nodeDefs.get(id)?.lookAt; return l && l.enabled !== false; })
+      .map(([id, node]) => ({ node, axis: nodeDefs.get(id)!.lookAt!.axis ?? 0 })).sort((a, b) => depth(a.node) - depth(b.node));
+    const selects = [...nodes].filter(([id]) => nodeDefs.get(id)?.cameraSelect).sort((a, b) => depth(a[1]) - depth(b[1])).map(([id, node]) => {
+      const meshes: THREE.Mesh[] = [];
+      node.traverse((o) => (o as THREE.Mesh).isMesh && meshes.push(o as THREE.Mesh));
+      // (and its subtree's particle draws, which sit under the effects root: Unity's SetLayer takes the whole subtree)
+      const under = new Set<THREE.Object3D>();
+      node.traverse((o) => under.add(o));
+      for (const sd of systems) if (under.has(sd.node)) meshes.push(...sd.meshes);
+      return { id, meshes, kind: 2 };
+    });
+    return { object, authored, bind: new THREE.Matrix4(), song: 0, local: 0, scale: 1, restOf: new Map(rest.map((r) => [r.node, r])), nodes, rest, materials, systems, shaderProps, monitorControls, morphs, looks, selects };
   };
 
   // clips of a prefab that never overlap share an instance
@@ -2135,6 +2322,26 @@ export async function loadMvEffects(base: string, signal?: AbortSignal): Promise
       const w = nodeDefs.get(id)?.morphWeights ?? [];
       for (const m of own) m.morphTargetInfluences!.forEach((_, k) => (m.morphTargetInfluences![k] = w[k] ?? 0));
     }
+    // EffectDrawCameraSelectController.Update (0x56A9A18): the layer follows _displayCameraLayerKind only once it has
+    // differed from its value at Start; until then the instance's own LiveMV layer (both cameras)
+    for (const sel of inst.selects) {
+      const start = nodeDefs.get(sel.id)!.cameraSelect!.kind ?? 2;
+      sel.kind = 2;
+      const ch = anim?.channels?.find((c) => c.node === sel.id && c.property === "component" && c.target?.field === "_displayCameraLayerKind");
+      const values = ch?.values as number[] | undefined;
+      if (!values?.length) continue;
+      const f = Math.min(values.length - 1, Math.max(0, Math.floor(time * fps + 1e-4)));
+      const first = (ch as Channel & { firstChange?: number }).firstChange ??= ((i) => (i < 0 ? Infinity : i))(values.findIndex((v) => Math.round(v) !== start));
+      if (f >= first) sel.kind = Math.round(values[f]);
+    }
+    // BrightnessMaterial.Update (0x56BCF78): its renderer's _Intensity and _MainTex_ST (a property block; the clip's own
+    // material channels go after)
+    for (const m of inst.materials) {
+      const bm = nodeDefs.get(m.node)?.brightnessMaterial;
+      if (!bm) continue;
+      m.state.floats._Intensity = bm.intensity ?? 1;
+      if (bm.mainTexST) m.state.st = [...bm.mainTexST];
+    }
     for (const ch of anim?.channels ?? []) {
       if (ch.property === "morph" && ch.target?.index !== undefined) {
         const v = materialChannel(ch, time, fps);
@@ -2212,9 +2419,13 @@ export async function loadMvEffects(base: string, signal?: AbortSignal): Promise
       for (const m of inst.materials) if (m.node === id) m.state.material.visible = false;
     }
     for (const m of inst.materials) {
+      // (UI AlphaClip draws nothing in an effect, whatever its clip says: skip the draw)
+      if (m.state.material.defines?.UI_CLIP_RECT !== undefined) m.state.material.visible = false;
       // (a monitor the stage adopted draws its own material: it follows this one's on / off)
       const drawn = Array.isArray(m.mesh.material) ? null : m.mesh.material;
       if (drawn && drawn !== m.state.material) drawn.visible = m.state.material.visible;
+      const twin = m.state.material.userData.distortionTwin as THREE.Material | undefined;
+      if (twin) twin.visible = m.state.material.visible;
       const u = m.state.material.uniforms;
       (u.tint.value as THREE.Vector4).fromArray(m.state.color);
       (u.texST.value as THREE.Vector4).fromArray(m.state.st);
@@ -2232,6 +2443,13 @@ export async function loadMvEffects(base: string, signal?: AbortSignal): Promise
       u.alphaClip.value = fl[clip] ?? def.floats?.[clip] ?? (clip === "_Cutoff" ? 0.5 : 0);
       const bs = m.state.material.userData.bloomScale as { intensity: boolean; half: boolean } | undefined;
       if (bs?.intensity) u.sekaiIntensity.value = (fl._Intensity ?? def.floats?._Intensity ?? 1) * (bs.half ? 0.5 : 1);
+      if (u.maskAmounts) {
+        // ColorMap-Mask-Distortion's own channels (no clip animates them in 7.2.0, 2026-12-24)
+        const num = (k: string, d: number) => fl[k] ?? def.floats?.[k] ?? d;
+        (u.maskAmounts.value as THREE.Vector3).set(num("_MaskDistortionAmount", 0), num("_NoiseDistortionAmount", 0), num("_Intensity", 1));
+        u.maskDistIntensity.value = num("_EffectDistortionIntensity", 0);
+        (u.maskColor.value as THREE.Vector4).fromArray(vec._MainColor ?? def.colors?._MainColor ?? [1, 1, 1, 1]);
+      }
     }
   };
 
@@ -2737,10 +2955,27 @@ export async function loadMvEffects(base: string, signal?: AbortSignal): Promise
   };
 
   let disposed = false;
+  const hiddenForPass: THREE.Object3D[] = [];
   return {
     root,
     monitors,
     base,
+    get hasDistortion() {
+      return distortionTwins > 0;
+    },
+    cameraPass(sub, camera) {
+      for (const o of hiddenForPass) o.visible = true;
+      hiddenForPass.length = 0;
+      if (sub === null) return;
+      // (LookAtAxis.UpdateCamera runs for each camera's render: the nodes face the camera drawing them)
+      if (camera) for (const lane of lanes) if (lane.instance?.looks.length) aimLookAt(lane.instance.looks, camera);
+      for (const lane of lanes) {
+        for (const sel of lane.instance?.selects ?? []) {
+          if (sel.kind === 2 || (sel.kind === 1) === sub) continue;
+          for (const m of sel.meshes) if (m.visible) (m.visible = false), hiddenForPass.push(m);
+        }
+      }
+    },
     update(t, camera, resolveParent, past) {
       if (disposed) return;
       pastNow = past;
@@ -2777,6 +3012,8 @@ export async function loadMvEffects(base: string, signal?: AbortSignal): Promise
         inst.object.matrix.copy(rootInv).multiply(parent).multiply(inst.authored);
         inst.object.visible = true;
         inst.object.updateMatrixWorld(true);
+        // LookAtAxis, to the camera drawn with (RenderConfig.lookAtTargetCamera, as the stage's controllers do)
+        if (inst.looks.length) aimLookAt(inst.looks, camera);
         // systems: their space this frame, then their particles
         for (const sd of inst.systems) {
           let live = true;

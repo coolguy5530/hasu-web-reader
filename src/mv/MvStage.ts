@@ -25,7 +25,7 @@ import { clonePerformer, loadHasuPerformer, type HasuPerformer, performerPreview
 import { FaceDriver } from "./faceTransfer";
 import { applyMvCamera, CameraAdjustment } from "./mvCamera";
 import { loadMvEnvironment, setToonLightDirection, stageLight, type MvEnvironment } from "./stage/MvEnvironment";
-import { loadMvEffects, type MvEffects, type PastBindings } from "./stage/MvEffects";
+import { DISTORTION_LAYER, distortionUniforms, loadMvEffects, type MvEffects, type PastBindings } from "./stage/MvEffects";
 import { loadMvPost, type MvPost } from "./stage/MvPost";
 import { MvItems, type BonePair, type Contact, type ItemInfo } from "./stage/MusicItems";
 import type { CasterSet } from "./stage/planarReflection";
@@ -156,6 +156,7 @@ const ANCHOR_HZ = 30;
 const _pa = new THREE.Vector3(), _pb = new THREE.Vector3(), _sa = new THREE.Vector3(), _sb = new THREE.Vector3();
 const _qa = new THREE.Quaternion(), _qb = new THREE.Quaternion();
 const _anchor = new THREE.Object3D();
+const _size2 = new THREE.Vector2();
 const _m4 = new THREE.Matrix4(), _scale = new THREE.Vector3();
 
 export class MvStage implements PreviewSource {
@@ -1017,20 +1018,25 @@ export class MvStage implements PreviewSource {
       const past = import.meta.env.DEV && new URLSearchParams(location.search).has("noPastBindings") ? undefined : this.past;
       if (env && this.showEffects) this.effects.update(t, this.camera, (binding, name) => this.effectParent(binding, name), past);
     }
-    if (env && subPosed && env.wantsSubFeed) {
-      env.cameraPass(true);
+    const subFed = !!env && subPosed && env.wantsSubFeed;
+    if (subFed) {
+      env.cameraPass(true, this.sub!.camera);
+      this.effects?.cameraPass(true, this.sub!.camera);
       this.renderSubFeed(t);
     }
-    env?.cameraPass(false);
+    env?.cameraPass(false, subFed ? this.camera : undefined);
+    this.effects?.cameraPass(false, subFed ? this.camera : undefined);
     // the planar floor reflection for this camera, before the frame that samples it (PlanarReflectionPass: before the opaques)
     if (env?.planarReflection) this.renderPlanar(env, this.camera, t);
     if (env && this.post && this.showPost) {
       this.post.noBloom = this.suppressBloom;
       // the bloom's sources: the stage, the effects, and the dancers (their rim × emission, hasuPerformer.ts)
       const glowing = [env.root, ...(this.effects && this.showEffects ? [this.effects.root] : []), ...this.slots.flatMap((s) => (s.performer ? [s.performer.model, s.performer.reflection] : []))];
+      this.post.effectDistortion = env.effectDistortion && this.effects?.hasDistortion && this.showEffects ? this.drawEffectDistortion : null;
       this.post.render(this.renderer, this.scene, this.camera, t, glowing, env.decoration, env.heightFog, env.lensFlares);
     } else this.renderer.render(this.scene, this.camera);
     env?.cameraPass(null);
+    this.effects?.cameraPass(null);
     if (env?.wantsMainFeed) this.copyMainFeed(env);
   }
 
@@ -1283,6 +1289,41 @@ export class MvStage implements PreviewSource {
   private pastCamera: THREE.PerspectiveCamera | null = null;
   private pastSubCamera: THREE.PerspectiveCamera | null = null;
 
+  /**
+   * The effect distortion buffer (EffectDistortionManager, stageInfo.enableEffectDistortion: 0728's water, 0538's and
+   * 0597's draw nothing): ColorMap-Mask-Distortion's DistortedUvBuffer twins (MvEffects' DISTORTION_LAYER) added up
+   * through the MV camera into a float target the frame's size, cleared to 0, for the post's ApplyDistortion.
+   */
+  private readonly drawEffectDistortion = (depth: THREE.Texture): THREE.Texture => {
+    const size = this.renderer.getDrawingBufferSize(_size2);
+    // (full size: DistortedUvBufferPass draws against the camera's depth target, so its buffer is the camera's size)
+    const w = size.x, h = size.y;
+    if (!this.distortionTarget || this.distortionTarget.width !== w || this.distortionTarget.height !== h) {
+      this.distortionTarget?.dispose();
+      this.distortionTarget = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, depthBuffer: false, colorSpace: THREE.NoColorSpace });
+    }
+    distortionUniforms.distortionDepth.value = depth;
+    distortionUniforms.distortionSize.value.set(w, h);
+    const cam = (this.distortionCamera ??= new THREE.PerspectiveCamera());
+    cam.copy(this.camera, false);
+    cam.layers.set(DISTORTION_LAYER);
+    const background = this.scene.background;
+    const clear = this.renderer.getClearColor(this.clearColor);
+    const alpha = this.renderer.getClearAlpha();
+    this.scene.background = null;
+    this.renderer.setRenderTarget(this.distortionTarget);
+    this.renderer.setClearColor(0x000000, 0);
+    this.renderer.clear(true, false, false);
+    this.renderer.render(this.scene, cam);
+    this.renderer.setRenderTarget(null);
+    this.renderer.setClearColor(clear, alpha);
+    this.scene.background = background;
+    return this.distortionTarget.texture;
+  };
+  private readonly clearColor = new THREE.Color();
+  private distortionTarget: THREE.WebGLRenderTarget | null = null;
+  private distortionCamera: THREE.PerspectiveCamera | null = null;
+
   /** The sub camera's frame for the monitors that show it (posed by poseSubCamera). */
   private renderSubFeed(t: number) {
     const { camera, target } = this.sub!;
@@ -1493,6 +1534,7 @@ export class MvStage implements PreviewSource {
     this.items?.dispose();
     this.post?.dispose();
     this.sub?.target.dispose();
+    this.distortionTarget?.dispose();
     this.mainFeed?.dispose();
     if (this.host) return; // (the renderer and its canvas are the host's)
     this.renderer.dispose();

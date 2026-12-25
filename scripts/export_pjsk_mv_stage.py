@@ -23,11 +23,11 @@ stage player reads (`pjsk-3d-stage/1`: stage.json + stage.glb, src/mv/stage/MvEn
   (`cameraAdjustment`, from live_pv/timeline/<mv>/camera: resolve_camera_adjustment), and for the planar floor
   reflection the PlanarReflection components (`planarReflection`) and, from live_pv/timeline/<mv>/effect, the water
   surface's material values per frame (`waterSurface`) and the reflection colour blend clips (`reflectionColorBlend`:
-  effect_reflection_tracks).
+  effect_reflection_tracks), and the height fog volume and its clips (`heightFog`: height_fog).
 
 Reuses export_live_stage.py's StageExporter for the meshes (primitive_set: Unity -> glTF axes, winding, UV v' = 1 - v)
-and texture decoding. Not exported yet: SkinnedMeshRenderers (and their tracks), particle systems, lens flares, height
-fog, the other timelines (effect, penlight).
+and texture decoding. Not exported yet: SkinnedMeshRenderers (and their tracks), particle systems, lens flares, the
+other timelines (effect, penlight).
 
   uv run --group pjsk --with pygltflib python -I scripts/export_pjsk_mv_stage.py --bundles <data-inspect/pjsk/bundles> \\
       --mv 474 --out <public/assets/pjsk/mv/0474/stage>
@@ -134,6 +134,24 @@ UNITY_DEFAULT_RESOURCES = [Path(p) for p in (os.environ.get("UNITY_DEFAULT_RESOU
                                              "/Applications/Unity/Unity.app/Contents/Resources/unity default resources") if p]
 
 
+def texture_sampling(tt: dict, every: bool) -> dict:
+    """A Texture2D's sampling as the player reads it: `sampler` its wrap modes (0 Repeat, 1 Clamp, 2 Mirror) and its
+    filter mode where it's Point (0; Bilinear 1 and Trilinear 2 draw alike without mips), and `mipCount` 1 where it has
+    no mip levels, so the player doesn't make any (397 of 400 sampled stage textures, 2026-12-22): the KTX2 path
+    already samples those as stored, the WebP path generated mips and drew distant ones softer than the game. With
+    every=False only what differs from Repeat / filtered / mipmapped is written."""
+    ts = tt.get("m_TextureSettings", {})
+    sampler = {"m_WrapU": ts.get("m_WrapU", 0), "m_WrapV": ts.get("m_WrapV", 0)}
+    if not every and not any(sampler.values()):
+        sampler = {}
+    if ts.get("m_FilterMode", 1) == 0:
+        sampler["m_FilterMode"] = 0
+    out: dict = {"sampler": sampler} if sampler else {}
+    if tt.get("m_MipCount", 1) <= 1:
+        out["mipCount"] = 1
+    return out
+
+
 def load_env(files: list[Path]):
     """UnityPy over the bundles and Unity's built-in resources, so references into those resolve. Without a copy the
     export stops: one without the built-in meshes would overwrite good ones in the bucket (CLAUDE.md, "Workflow")."""
@@ -143,7 +161,10 @@ def load_env(files: list[Path]):
         plist = res.parent.parent / "Info.plist"  # (an editor's: its version)
         if plist.exists() and not plistlib.loads(plist.read_bytes()).get("CFBundleVersion", "").startswith("2022.3"):
             continue
-        return UnityPy.load(*map(str, [*files, res]))
+        # (and its unity_builtin_extra beside it: the built-in shaders a bundle references, 0123's Mobile/Particles/Alpha
+        # Blended at path id 10721)
+        extra = res.with_name("unity_builtin_extra")
+        return UnityPy.load(*map(str, [*files, res, *([extra] if extra.is_file() else [])]))
     raise SystemExit("Unity's built-in resources not found (the PJSK APK's 'unity default resources', or a Unity 2022.3 "
                      "editor's): set UNITY_DEFAULT_RESOURCES")
 
@@ -373,6 +394,113 @@ def effect_reflection_tracks(path: Path, notes: list[str]) -> tuple[dict | None,
     return water, blends
 
 
+# the HeightFogController fields the player reads as its defaults (src/mv/stage/heightFog.ts)
+FOG_DEFAULTS = (
+    "fogIntensity", "fogAxisMode", "fogLayersMode", "distanceColorStart", "distanceColorEnd", "distanceColorDuo",
+    "distanceStart", "distanceEnd", "heightStart", "heightEnd", "farDistanceHeight", "farDistanceOffset",
+    "directionalIntensity", "useNoise", "noiseIntensity", "noiseMin", "noiseMax", "noiseScale", "noiseSpeed",
+    "noiseDistanceEnd", "lockPositionAndScale", "renderPriority", "useDirectParams",
+)
+
+
+def height_fog(bundles: Path, mv: str, info: dict, notes: list[str]) -> dict | None:
+    """The height fog (stage.json `heightFog`, src/mv/stage/heightFog.ts): the MV's own volume and its HeightFogTrack.
+
+    MVDataLoader.LoadHeightFog (7.2.0, 0x56145D4) loads live_pv/model/height_fog/<mv> (AssetBundleNames
+    .GetLiveHeightFogPath) when stageInfo.enableHeightFog: one GameObject, a MeshRenderer on Unity's built-in Cube and a
+    HeightFogController, instantiated under the MV's root (its local transform kept) and Setup with the main camera and
+    the directional light. The controller draws `Hidden/Sekai/Live/HeightFog` (the APK's asset pack) and, unless
+    lockPositionAndScale, sits on the camera at scale 1 each LateUpdate (0xAEDDBF8). The stage timeline's HeightFogTrack
+    (HeightFogMixerBehaviour): no clip with weight above 0 (PlayableUtil.GetCurrentClipIndex) sets the intensity to 0
+    (DisablePostEffect); the strongest clip sets every field but the noise from its Reference*Blend / ReferenceEnumParam
+    (BlendBase.CalcBlend over the clip's span, Mathf.Lerp clamped), its axisMode too (ProcessHeightFog, 0x56AB524).
+    Written as the controller's fields (`controllerDefaults`), the cube in glTF axes, the transform and the clips with
+    their parameters as serialized."""
+    if not info.get("enableHeightFog"):
+        return None
+    p = bundles / f"live_pv/model/height_fog/{mv}"
+    if not p.exists():
+        notes.append(f"stageInfo.enableHeightFog but live_pv/model/height_fog/{mv} not fetched: no height fog")
+        return None
+    from UnityPy.helpers.MeshHelper import MeshHandler
+
+    env = load_env([p])
+    fog = None
+    for o in env.objects:
+        if o.type.name == "MonoBehaviour" and "default resources" not in o.assets_file.name:
+            tt = o.read_typetree()
+            if "fogAxisMode" in tt and "renderPriority" in tt:
+                fog = tt
+    if fog is None:
+        notes.append(f"live_pv/model/height_fog/{mv}: no HeightFogController")
+        return None
+    if fog.get("fogMode") or fog.get("useDirectParams"):
+        # (the preset day / night material blend and the inspector override: no MV in 7.2.0 uses either)
+        notes.append(f"height fog: fogMode {fog.get('fogMode')}, useDirectParams {fog.get('useDirectParams')} not played")
+    # (the controller's own GameObject: its Transform and MeshFilter)
+    own = {c["component"]["m_PathID"] for o in env.objects if o.type.name == "GameObject"
+           and o.path_id == fog["m_GameObject"]["m_PathID"] for c in o.read_typetree()["m_Component"]}
+    tf = mesh = None
+    for o in env.objects:
+        if o.path_id in own and o.type.name == "Transform":
+            tf = o.read_typetree()
+        elif o.path_id in own and o.type.name == "MeshFilter":
+            mesh = try_deref(o.read().m_Mesh)
+    if tf is None or mesh is None:
+        notes.append(f"live_pv/model/height_fog/{mv}: no HeightFog transform or mesh")
+        return None
+    h = MeshHandler(mesh.read())
+    h.process()
+    V = h.m_VertexCount
+    pos = np.asarray(h.m_Vertices, np.float64).reshape(V, -1)[:, :3] * [-1, 1, 1]
+    tris = np.asarray(h.get_triangles()[0], np.int64).reshape(-1, 3)[:, [0, 2, 1]]
+    lp, lr, ls = tf["m_LocalPosition"], tf["m_LocalRotation"], tf["m_LocalScale"]
+    tracks = []
+    tl = bundles / f"live_pv/timeline/{mv}/stage"
+    if tl.exists():
+        te = UnityPy.load(str(tl))
+        objs = {o.path_id: o for o in te.objects}
+
+        def script(tt: dict) -> str:
+            o = objs.get(tt.get("m_Script", {}).get("m_PathID"))
+            return o.read_typetree().get("m_ClassName", "") if o is not None else ""
+
+        def walk(pid: int, muted: bool):
+            tt = objs[pid].read_typetree()
+            muted = muted or bool(tt.get("m_Muted"))
+            if script(tt) == "HeightFogTrack":
+                clips = []
+                for c in tt.get("m_Clips", []):
+                    asset = objs.get(c["m_Asset"]["m_PathID"])
+                    if asset is None:
+                        continue
+                    params = {k: v for k, v in asset.read_typetree().items() if not k.startswith("m_")}
+                    e = {"start": r6(c["m_Start"]), "duration": r6(c["m_Duration"]), "parameters": params}
+                    for k in ("EaseIn", "EaseOut", "BlendIn", "BlendOut"):
+                        v = c.get(f"m_{k}Duration", 0)
+                        if v and v > 0:
+                            e[k[0].lower() + k[1:]] = r6(v)
+                    clips.append(e)
+                tracks.append({"name": tt["m_Name"], "muted": muted, "clips": clips})
+            for ch in tt.get("m_Children", []):
+                walk(ch["m_PathID"], muted)
+
+        for o in te.objects:
+            if o.type.name == "MonoBehaviour" and script(tt := o.read_typetree()) == "TimelineAsset":
+                for t in tt["m_Tracks"]:
+                    walk(t["m_PathID"], False)
+    return {
+        "enabled": True,
+        "tracks": tracks,
+        "controllerDefaults": {k: fog[k] for k in FOG_DEFAULTS if k in fog},
+        "mesh": {"positions": [r6(x) for x in pos.reshape(-1)], "indices": [int(i) for i in tris.reshape(-1)]},
+        "transform": {"position": [r6(-lp["x"]), r6(lp["y"]), r6(lp["z"])],
+                      "rotation": [r6(lr["x"]), r6(-lr["y"]), r6(-lr["z"]), r6(lr["w"])],
+                      "scale": [r6(ls["x"]), r6(ls["y"]), r6(ls["z"])]},
+        "renderQueue": int(fog.get("renderPriority", 3001)),
+    }
+
+
 def timeline_tracks(path: Path, resolve, notes: list[str], label: str) -> list[dict]:
     """A timeline bundle's AnimationTracks as `pjsk-3d-stage/1` tracks: one entry per clip and bound property, with the
     TimelineClip's schedule (start, duration, clipIn, timeScale, extrapolation and its window, ease and blend) and the
@@ -390,15 +518,26 @@ def timeline_tracks(path: Path, resolve, notes: list[str], label: str) -> list[d
     timelines = [tt for o in env.objects if o.type.name == "MonoBehaviour"
                  for tt in [o.read_typetree()] if script(tt) == "TimelineAsset"]
 
-    def walk(pid: int, index: str, muted: bool = False):
+    def walk(pid: int, index: str, muted: bool = False, parent_anim: str | None = None):
         tr = objs[pid].read_typetree()
         kind, name = script(tr), tr["m_Name"]
         muted = muted or bool(tr.get("m_Muted"))  # a muted group mutes the tracks under it
+        # an AnimationTrack's children are its override tracks ("Override 0"): bound with the parent's binding, layered
+        # after it (Timeline: AnimationTrack.isSubTrack; 0001's 20 bindings, 2026-12-24); so the parent's clips first
+        if kind == "AnimationTrack":
+            bind_name = parent_anim or name
+            own(tr, kind, bind_name, index, muted)
+            for k, child in enumerate(tr.get("m_Children", [])):
+                walk(child["m_PathID"], f"{index}.{k}", muted, bind_name)
+            return
         for k, child in enumerate(tr.get("m_Children", [])):
             walk(child["m_PathID"], f"{index}.{k}", muted)
+        own(tr, kind, name, index, muted)
+
+    def own(tr: dict, kind: str, name: str, index: str, muted: bool):
         if kind != "AnimationTrack":
-            # (StageObjDrawCameraSelectTracks are read apart: camera_select_tracks)
-            if kind not in ("GroupTrack", "StageObjDrawCameraSelectTrack"):
+            # (StageObjDrawCameraSelectTracks and HeightFogTracks are read apart: camera_select_tracks, height_fog)
+            if kind not in ("GroupTrack", "StageObjDrawCameraSelectTrack", "HeightFogTrack"):
                 skipped[f"{kind} {name!r}"] += 1
             return
         if muted:
@@ -586,10 +725,7 @@ class MvStageExporter(StageExporter):
                 # the texture's wrap modes where they aren't Repeat (0): the light beams clamp (1), ラズベリー＊モンスター's
                 # vignette mirrors (2) (of the override texture where one stands in, as texture_file writes)
                 over = self.overrides.get(tr.read().m_Name) if self.override_on else None
-                ts = (over or tr).read_typetree().get("m_TextureSettings", {})
-                wrap = {"m_WrapU": ts.get("m_WrapU", 0), "m_WrapV": ts.get("m_WrapV", 0)}
-                if any(wrap.values()):
-                    textures[slot]["sampler"] = wrap
+                textures[slot].update(texture_sampling((over or tr).read_typetree(), every=False))
         # names aren't unique: KILLER's camera decoration has two camera_def materials, the pink card and a 64 × 64
         # black placeholder (the player matches materials by name)
         name, n = f"{self.binding}/{m.m_Name}", 1
@@ -1098,8 +1234,12 @@ def main() -> None:
     report["planarReflection"] = len(planar)
     report["waterSurface"] = water["clips"] if water else 0
     report["reflectionColorBlend"] = len(color_blend)
+    fog = height_fog(a.bundles, mv, info, ex.notes)
+    report["heightFog"] = sum(len(t["clips"]) for t in fog["tracks"]) if fog else None
     # (written even when empty: the player tells a stage exported before 2026-12-22 by its absence)
     extra: dict = {"planarReflection": planar}
+    if fog:
+        extra["heightFog"] = fog
     if water:
         extra["waterSurface"] = water
     if color_blend:
