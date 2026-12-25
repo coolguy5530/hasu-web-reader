@@ -659,7 +659,7 @@ export const StorySelector: React.FC<StorySelectorProps> = ({
   return (
     <div
       ref={wrapperRef}
-      className={`fixed inset-x-0 top-14 bottom-0 z-50 overflow-hidden ${
+      className={`fixed inset-x-0 top-14 bottom-0 z-[30] overflow-hidden md:top-[113px] phone:bottom-[calc(57px+env(safe-area-inset-bottom))] ${
         open ? "pointer-events-auto" : "pointer-events-none"
       }`}
     >

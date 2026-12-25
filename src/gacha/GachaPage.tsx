@@ -2,6 +2,7 @@ import { Component, createContext, lazy, Suspense, useCallback, useContext, useE
 import { ArrowDownWideNarrow, ArrowUpNarrowWide, ChevronLeft, ChevronRight, Filter, Menu, Search, Volume2, VolumeX, X } from "lucide-react";
 import { assetUrl } from "../remoteAssets";
 import { HomeLink } from "../components/HomeLink";
+import { BAR_PX, HEADER_OUTER_PX, PHONE_BAR_SPACE, useSiteNav } from "../home/HomeNav";
 import { MemberBadge } from "../components/MemberBadge";
 import { GAME_GRADIENT, Popup, RadioRow, SectionLabel } from "../components/GamePopup";
 import { formatD, jstDay, monthOfDay } from "../calendar/model";
@@ -179,7 +180,24 @@ export default function GachaPage() {
   // a card opened big (CardViewer), over whatever is on screen
   const [viewCard, setViewCard] = useState<number | null>(null);
   const titles = useMemo(() => new Map(index?.banners.map((b) => [b.id, b.title]) ?? []), [index]);
-  const view = useViewport();
+  const nav = useSiteNav("gacha");
+  const rootRef = useRef<HTMLDivElement>(null);
+  const win = useViewport();
+  const [stageSize, setStageSize] = useState<{ w: number; h: number } | null>(null);
+  useLayoutEffect(() => {
+    const el = rootRef.current;
+    if (!el) return;
+    const sync = () => {
+      const w = el.clientWidth;
+      const h = el.clientHeight;
+      if (w > 0 && h > 0) setStageSize((s) => (s && s.w === w && s.h === h ? s : { w, h }));
+    };
+    sync();
+    const ro = new ResizeObserver(sync);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [nav.wide, error]);
+  const view = stageSize ?? { w: win.w, h: Math.max(1, win.h - (nav.wide ? HEADER_OUTER_PX : BAR_PX + 1)) };
   // wider than 4:5: the top screen is the game's portrait frame; with room for it beside the frame, the info panel too
   const wide = view.w / view.h >= 0.8;
   const stripPx = stripOpen ? Math.min(272, Math.max(124, view.w * 0.32)) : 0;
@@ -304,7 +322,6 @@ export default function GachaPage() {
 
   // on a wide screen the popups centre on the game's frame, not the window: its centre as --gacha-popup-x on the page
   // (GameDialog and the exchange's popups shift by it); the strip's slide moves the frame, so it's measured again after
-  const rootRef = useRef<HTMLDivElement>(null);
   const frameRef = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const root = rootRef.current;
@@ -451,11 +468,19 @@ export default function GachaPage() {
 
   if (error) {
     return (
-      <div role="alert" className="flex min-h-dvh items-center justify-center bg-ink p-6 font-jp text-sm text-fg">
-        {t.loadError(error)}
-        <button type="button" onClick={() => setAttempt((a) => a + 1)} className={`ml-2 underline underline-offset-4 ${FOCUS}`}>
-          {t.retry}
-        </button>
+      <div
+        className="flex min-h-dvh flex-col bg-ink text-fg"
+        style={nav.wide ? undefined : { paddingBottom: PHONE_BAR_SPACE }}
+      >
+        {nav.header}
+        <div role="alert" className="flex flex-1 items-center justify-center p-6 font-jp text-sm text-fg">
+          {t.loadError(error)}
+          <button type="button" onClick={() => setAttempt((a) => a + 1)} className={`ml-2 underline underline-offset-4 ${FOCUS}`}>
+            {t.retry}
+          </button>
+        </div>
+        {nav.phoneBar}
+        {nav.menu}
       </div>
     );
   }
@@ -464,7 +489,13 @@ export default function GachaPage() {
     <OpenCard.Provider value={setViewCard}>
     <LoadingHub>
     <BgmLoading />
-    <div ref={rootRef} className="fixed inset-0 overflow-hidden bg-black text-fg" lang={lang} onPointerDown={() => gachaSound.unlock()}>
+    <div
+      className="fixed inset-0 flex flex-col overflow-hidden bg-black text-fg"
+      style={nav.wide ? undefined : { paddingBottom: PHONE_BAR_SPACE }}
+      lang={lang}
+    >
+    {nav.header}
+    <div ref={rootRef} className="relative min-h-0 flex-1 overflow-hidden bg-black" onPointerDown={() => gachaSound.unlock()}>
       {banner && wide && <Backdrop banner={banner} live />}
       {/* a phone: the game's own top screen (PhoneTop), the banner carousel and all; a wider screen: the strip of banners
           beside the game's portrait frame */}
@@ -498,9 +529,9 @@ export default function GachaPage() {
         }`}
         style={{
           width: wide ? STRIP_W : "min(86vw, 360px)",
-          paddingTop: "env(safe-area-inset-top)",
+          paddingTop: nav.wide ? undefined : "env(safe-area-inset-top)",
           paddingLeft: "env(safe-area-inset-left)",
-          paddingBottom: "env(safe-area-inset-bottom)",
+          paddingBottom: nav.wide ? "env(safe-area-inset-bottom)" : undefined,
         }}
       >
         <div className="flex shrink-0 items-center gap-0.5 px-1 pt-1">
@@ -729,7 +760,7 @@ export default function GachaPage() {
           // (a card's page is taller than the screen: it scrolls in here)
           <div
             data-collection-overlay
-            className="fixed inset-0 z-40 overflow-y-auto overscroll-contain"
+            className="absolute inset-0 z-40 overflow-y-auto overscroll-contain"
             onClickCapture={(e) => {
               // a card page's banner links (gacha.html?g=<id>): that banner on this page, not a new one without the save
               const a = (e.target as Element).closest("a[href]") as HTMLAnchorElement | null;
@@ -818,6 +849,9 @@ export default function GachaPage() {
         }}
         onClose={() => setDialog(null)} />}
 
+    </div>
+    {nav.phoneBar}
+    {nav.menu}
     </div>
     </LoadingHub>
     </OpenCard.Provider>

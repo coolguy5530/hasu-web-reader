@@ -387,6 +387,7 @@ export default function Home() {
         <WideHeader
           tab={tab}
           onChange={openTab}
+          homeHeading
           // the sun / moon and MENU as one group at the header's right (two children of its gap-8 row pushed the tabs
           // under the toggle at 768 px)
           menu={

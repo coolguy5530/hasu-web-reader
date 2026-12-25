@@ -250,7 +250,7 @@ export function CardViewer({ series, lang, save, titles, onClose, gachaHref, nav
   const backdropArt = (held.shown ?? wanted).art;
 
   return (
-    <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/75 p-2 sm:p-4" onClick={onClose} lang={lang}>
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-2 sm:p-4" onClick={onClose} lang={lang}>
       <div
         ref={ref}
         tabIndex={-1}

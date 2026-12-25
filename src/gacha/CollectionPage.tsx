@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { assetUrl } from "../remoteAssets";
 import { ArrowLeft } from "lucide-react";
 import { HomeLink } from "../components/HomeLink";
+import { BAR_PX, HEADER_OUTER_PX, PHONE_BAR_SPACE, useSiteNav } from "../home/HomeNav";
 import { CharaIcon } from "./CharaIcon";
 import { Popup, RadioRow } from "../components/GamePopup";
 import { MEMBER_ORDER, loadGachaIndex, type GachaIndex } from "./catalog";
@@ -106,6 +107,8 @@ function sortView(sort: Exclude<CSort, "time">, series: number, c: CardEntry, sa
 export default function CollectionPage({ embedded }: {
   embedded?: { save: GachaSave; lang: Lang; onLang: () => void; onClose: () => void };
 } = {}) {
+  const nav = useSiteNav("cards", { enabled: !embedded });
+  const stageRef = useRef<HTMLDivElement>(null);
   const [ownLang, setLang] = useState<Lang>(loadLang);
   const lang = embedded?.lang ?? ownLang;
   const t = TEXT[lang];
@@ -122,7 +125,7 @@ export default function CollectionPage({ embedded }: {
   const [failed, setFailed] = useState(false);
   const [listScroll, setListScroll] = useState(0);
   const [vw, setVw] = useState(() => innerWidth);
-  const [vh, setVh] = useState(() => innerHeight);
+  const [vh, setVh] = useState(() => Math.max(1, innerHeight - (embedded ? 0 : nav.wide ? HEADER_OUTER_PX : BAR_PX + 1)));
   // the card window scrolls, not the page (as the game's grid): where it was is kept for coming back from a card
   const gridRef = useRef<HTMLDivElement>(null);
 
@@ -134,8 +137,14 @@ export default function CollectionPage({ embedded }: {
   useEffect(() => {
     loadGachaIndex().then(setIndex, () => {});
     const onResize = () => {
-      setVw(innerWidth);
-      setVh(innerHeight);
+      const el = stageRef.current;
+      if (el && el.clientWidth > 0 && el.clientHeight > 0) {
+        setVw(el.clientWidth);
+        setVh(el.clientHeight);
+      } else {
+        setVw(innerWidth);
+        setVh(Math.max(1, innerHeight - (embedded ? 0 : nav.wide ? HEADER_OUTER_PX : BAR_PX + 1)));
+      }
     };
     // another tab pulling, or back from the gacha in this tab: the list follows the save
     const off = onSaveChangedElsewhere(setSave);
@@ -144,7 +153,21 @@ export default function CollectionPage({ embedded }: {
       removeEventListener("resize", onResize);
       off();
     };
-  }, []);
+  }, [embedded, nav.wide]);
+  useLayoutEffect(() => {
+    const el = stageRef.current;
+    if (!el) return;
+    const sync = () => {
+      if (el.clientWidth > 0 && el.clientHeight > 0) {
+        setVw(el.clientWidth);
+        setVh(el.clientHeight);
+      }
+    };
+    sync();
+    const ro = new ResizeObserver(sync);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [embedded, nav.wide, st.card]);
   useEffect(() => {
     if (embedded) return;
     const url = toUrl(st);
@@ -228,28 +251,35 @@ export default function CollectionPage({ embedded }: {
 
   if (st.card && cards?.cards[st.card]) {
     return (
-      <CardPage
-        series={st.card}
-        cards={cards}
-        index={index}
-        lang={lang}
-        save={save}
-        list={order.includes(st.card) ? order : [st.card]}
-        onBack={back}
-        onOpen={open}
-        onMember={(m) => {
-          setListScroll(0);
-          const next = { ...st, f: { ...EMPTY, member: m }, card: null };
-          if (!embedded) history.pushState(null, "", toUrl(next));
-          setSt(next);
-        }}
-        gachaHref={(g) => `${BASE}gacha.html?g=${g}`}
-        header={
-          <button type="button" onClick={toggleLang} className={`h-11 shrink-0 rounded-md px-2.5 font-jp text-xs text-muted hover:bg-surface hover:text-fg ${FOCUS}`}>
-            {s.switchLang}
-          </button>
-        }
-      />
+      <>
+        {nav.header}
+        <CardPage
+          series={st.card}
+          cards={cards}
+          index={index}
+          lang={lang}
+          save={save}
+          list={order.includes(st.card) ? order : [st.card]}
+          onBack={back}
+          onOpen={open}
+          onMember={(m) => {
+            setListScroll(0);
+            const next = { ...st, f: { ...EMPTY, member: m }, card: null };
+            if (!embedded) history.pushState(null, "", toUrl(next));
+            setSt(next);
+          }}
+          gachaHref={(g) => `${BASE}gacha.html?g=${g}`}
+          topOffset={!embedded && nav.wide ? HEADER_OUTER_PX : 0}
+          abovePhoneBar={!embedded && !nav.wide}
+          header={
+            <button type="button" onClick={toggleLang} className={`h-11 shrink-0 rounded-md px-2.5 font-jp text-xs text-muted hover:bg-surface hover:text-fg ${FOCUS}`}>
+              {s.switchLang}
+            </button>
+          }
+        />
+        {nav.phoneBar}
+        {nav.menu}
+      </>
     );
   }
 
@@ -325,21 +355,26 @@ export default function CollectionPage({ embedded }: {
 
   return (
     <div
-      className="fixed overflow-hidden text-[#312933]"
+      className={`${embedded ? "absolute" : "fixed"} inset-0 flex flex-col overflow-hidden bg-ink text-[#312933]`}
+      style={!embedded && !nav.wide ? { paddingBottom: PHONE_BAR_SPACE } : undefined}
       lang={lang}
-      style={{
-        inset: 0,
-        paddingTop: "env(safe-area-inset-top)",
-        paddingBottom: "env(safe-area-inset-bottom)",
-        paddingLeft: "env(safe-area-inset-left)",
-        paddingRight: "env(safe-area-inset-right)",
-        // the scene's background (DeckEditBackground: BG_LiveTop, a 2048-unit square at the centre, untinted, over
-        // ImgBack's white), which the window's translucent rim is drawn to sit on; at least covering the screen, where
-        // the scene's scale would leave white at the sides of a wide phone
-        // (the old pale gradient under it, should the picture not load)
-        background: `url(${assetUrl(BG)}) center / ${bgSize}px ${bgSize}px no-repeat, linear-gradient(#eef1f7, #dfe5f0)`,
-      }}
     >
+      {nav.header}
+      <div
+        ref={stageRef}
+        className="relative min-h-0 flex-1 overflow-hidden"
+        style={{
+          paddingTop: !embedded && nav.wide ? undefined : "env(safe-area-inset-top)",
+          paddingBottom: !embedded && !nav.wide ? undefined : "env(safe-area-inset-bottom)",
+          paddingLeft: "env(safe-area-inset-left)",
+          paddingRight: "env(safe-area-inset-right)",
+          // the scene's background (DeckEditBackground: BG_LiveTop, a 2048-unit square at the centre, untinted, over
+          // ImgBack's white), which the window's translucent rim is drawn to sit on; at least covering the screen, where
+          // the scene's scale would leave white at the sides of a wide phone
+          // (the old pale gradient under it, should the picture not load)
+          background: `url(${assetUrl(BG)}) center / ${bgSize}px ${bgSize}px no-repeat, linear-gradient(#eef1f7, #dfe5f0)`,
+        }}
+      >
       <div className="relative h-full w-full">
         {/* Title (429 × 156 at the top left): ui_sukusute_obi_title, sliced, 「カード一覧」 */}
         <div className="flex items-center" style={abs({ left: 0, top: 0, height: head, minWidth: px(429), ...sliced("ui_sukusute_obi_title", u, [10, 0, 90, 0]), paddingLeft: px(14), paddingRight: px(30) })}>
@@ -535,7 +570,7 @@ export default function CollectionPage({ embedded }: {
       {/* the gacha page draws its own for its copy */}
       {!embedded && <CardHoverLayer lang={lang} />}
       {draft && (
-        <div className="fixed inset-0 z-40">
+        <div className="fixed inset-0 z-50">
           <Popup
             title={t.filter}
             labels={s}
@@ -551,7 +586,7 @@ export default function CollectionPage({ embedded }: {
         </div>
       )}
       {sorting && (
-        <div className="fixed inset-0 z-40">
+        <div className="fixed inset-0 z-50">
           <Popup
             title={t.sort}
             labels={s}
@@ -575,6 +610,9 @@ export default function CollectionPage({ embedded }: {
           </Popup>
         </div>
       )}
+      </div>
+      {nav.phoneBar}
+      {nav.menu}
     </div>
   );
 }
