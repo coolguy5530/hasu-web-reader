@@ -118,8 +118,8 @@ export function DeckPanel({ lib, term, decks, deck, support, onChoose, onSave, o
       </label>
       <div className="mt-4 flex items-center gap-3 border-t border-line pt-4">
         <button type="button" onClick={() => setLending(true)} aria-label={`Support card: ${lent?.name ?? "none"}`} className={`block w-[68px] shrink-0 rounded-md ${FOCUS}`}>
-          {lent ? <CardFace card={lent} cost={cost(support)} />
-            : <span className="flex aspect-[17/24] items-center justify-center rounded-md border border-dashed border-line text-muted"><Plus size={16} aria-hidden /></span>}
+          {lent ? <CardFace card={lent} lib={lib} cost={cost(support)} />
+            : <span className="flex aspect-[168/228] items-center justify-center rounded-md border border-dashed border-line text-muted"><Plus size={16} aria-hidden /></span>}
         </button>
         <div className="min-w-0 text-xs text-muted">
           <p className="text-sm font-medium text-fg">Support card</p>
