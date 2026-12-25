@@ -34,10 +34,14 @@ import { EYE_LIMITS, eyeLookRotation, inFrontOfFace } from "./eyeLookAt";
 import { humanBoneName, itemAssetId, itemsAt, prepareItem, type ItemTable, type ItemsJson } from "./items";
 import { CROSS_SHADOW_TEXTURE, CrossShadow, CrossShadowKit, MetaballShadow, footShadowOn, type FootShadow } from "./footShadow";
 import type { CameraPose } from "./broadcastCamera";
-import { IdolCamera, IdolCameraInput, type FocusTarget } from "./idolCamera";
+import { IdolCamera, IdolCameraInput, focusable, type FocusTarget } from "./idolCamera";
 import { OnAirCamera } from "./onAirCamera";
+import { TimelineCameraPlayer, lookRotation, type TimelineCameraJson } from "./timelineCamera";
+import { PathRecorder, type KeyClip } from "./myCamera";
 import { FixedCamera, stageCameras, type FixedView } from "./fixedCamera";
 import { borrowCanvas } from "./costumePreview";
+import { LivePlayer } from "./player/player";
+import { PLAIN_SPOT, findSpot, type PlayerSpot } from "./player/placement";
 import { isTouch } from "./touch";
 
 import { MEMBER_COLORS } from "./memberColors";
@@ -402,11 +406,35 @@ export class LiveStage {
   private onAir = false;
   /** The stream's own camera (onAirCamera.ts: the switcher, its song cameras and Target shots), where the live has one. */
   private onAirCam: OnAirCamera | null = null;
+  /**
+   * My camera (myCamera.ts): the viewer plays the user's camera work, compiled into a song camera timeline and played
+   * by its own TimelineCameraPlayer on video time. While recording, the free camera has the view and is sampled.
+   */
+  private myCam = false;
+  private readonly myCamPlayer = new TimelineCameraPlayer(null, () => this.invalidate()); // never fetches
+  private myCamRecorder: PathRecorder | null = null;
+  /** A My camera clip set the view at the last update (so its fov goes back to the viewer's when none does). */
+  private myCamShown = false;
+  /**
+   * Framing: paused, the visitor dragged the view, so it's theirs (to Add key or Update a key) until the clock moves
+   * again (play, a seek), when the camera goes back to the work. The time it was taken at.
+   */
+  private myCamFreeAt: number | null = null;
   /** Members' bone positions (Unity world) for this frame, worked out on demand for the aimed lights and timeline camera. */
   private boneCache = new Map<number, Vec3[] | null>();
   /** What the song cameras read from the stage: members' bones (boneWorldAt), with its muscle buffer. */
   private boneLookup = (cid: number, bone: number, t: number) => this.boneWorldAt(cid, bone, t);
   private aimMuscles = new Float32Array(MUSCLE_COUNT);
+  /** The player character ("otaku mode", player/): built on first use, null while off. */
+  private player: LivePlayer | null = null;
+  /** Where it stands in the venue (findSpot), worked out once the venue has loaded. */
+  private venueSpot: PlayerSpot | null = null;
+  /** A player view had the camera last frame (see playerViewChanged). */
+  private playerViewWas = false;
+  /** Drag-to-look in the player views (the site's pointer handlers). */
+  private playerDrag: { id: number; x: number; y: number } | null = null;
+  /** Exporting an MP4 (videoExport.ts): the player, which runs on wall-clock time, stays out of it. */
+  offline = false;
   /** The venue's bounds when it is a room (see setCamera), and the last camera preset chosen. */
   private roomBox: THREE.Box3 | null = null;
   private lastPreset: CameraPreset = "front";
@@ -524,6 +552,7 @@ export class LiveStage {
       memberMeshes: () => this.memberMeshes(),
       bone: (cid, bone, t) => this.boneWorldAt(cid, bone, t),
       loaded: (venue) => {
+        this.venueSpot = null; // the player's spot, found on the venue's meshes when needed
         // a room (the With×MEETS venues, a few metres across) bounds the camera presets
         const box = new THREE.Box3().setFromObject(venue);
         const size = box.getSize(new THREE.Vector3());
@@ -552,7 +581,17 @@ export class LiveStage {
     this.controls.enableDamping = true;
     this.controls.target.set(0, 1.0, 0);
     this.controls.addEventListener("change", () => this.invalidate());
-    this.controls.addEventListener("start", () => (this.cameraTouched = true)); // the user grabbed the view
+    this.controls.addEventListener("start", () => {
+      this.cameraTouched = true; // the user grabbed the view
+      if (this.myCam && !this.myCamRecorder && !this.playback.playing) {
+        this.myCamFreeAt = this.time; // My camera: framing
+        this.camera.up.set(0, 1, 0); // orbit about world up, as the free camera does (a pose's tilted up would roll it)
+      }
+    });
+    this.renderer.domElement.addEventListener("pointerdown", this.onPlayerPointerDown);
+    window.addEventListener("pointermove", this.onPlayerPointerMove);
+    window.addEventListener("pointerup", this.onPlayerPointerUp);
+    window.addEventListener("pointercancel", this.onPlayerPointerUp);
 
     this.scene.background = new THREE.Color("#10131b");
     // Scene lights for the plain look and costumes exported without their Unity materials; the
@@ -606,6 +645,11 @@ export class LiveStage {
   };
 
   dispose() {
+    this.renderer.domElement.removeEventListener("pointerdown", this.onPlayerPointerDown);
+    window.removeEventListener("pointermove", this.onPlayerPointerMove);
+    window.removeEventListener("pointerup", this.onPlayerPointerUp);
+    window.removeEventListener("pointercancel", this.onPlayerPointerUp);
+    this.player?.dispose();
     this.renderer.domElement.removeEventListener("webglcontextrestored", this.contextRestored);
     this.v.dispose();
     this.idolInput.dispose();
@@ -680,7 +724,9 @@ export class LiveStage {
 
   /** Recall a camera snapshot (hands control back to free orbit if onAir/fixed/fanCam/following were active). */
   setCameraSnapshot(snap: { position: [number, number, number]; target: [number, number, number]; fov: number }) {
+    this.leavePlayerView();
     if (this.onAir) this.setOnAir(false);
+    this.leaveMyCamera();
     if (this.fixedView) this.setFixedView(null);
     if (this.fanCamActive) this.fanCam(null);
     this.follow = null; // or following her would drag the shot back to her
@@ -946,12 +992,131 @@ export class LiveStage {
   }
 
   /**
+   * The player character on or off (player/: idol-live-house-simulator.ai.studio's otaku at the venue's front
+   * row). Returns it, for the controls; turning it on hands the camera to its third-person view.
+   */
+  setPlayer(on: boolean): LivePlayer | null {
+    if (on && !this.player) {
+      this.player = new LivePlayer(this.scene);
+      this.placePlayer();
+    } else if (!on && this.player) {
+      if (this.playerViewWas) this.exitPlayerView(true);
+      this.player.dispose();
+      this.player = null;
+      this.playerDrag = null;
+    }
+    this.invalidate();
+    return this.player;
+  }
+
+  get livePlayer(): LivePlayer | null {
+    return this.player;
+  }
+
+  /** A player view (first person, third person, …) has the camera. */
+  private get playerView(): boolean {
+    return !!this.player?.cameraMode;
+  }
+
+  /** Stand the player at the venue's front row while the venue is shown, else on the plain floor. */
+  private placePlayer() {
+    if (!this.player) return;
+    const venue = this.v.object;
+    const shown = this.showStage && venue;
+    if (shown && !this.venueSpot) this.venueSpot = findSpot(venue, this.v.meshes, this.index.stage);
+    this.player.place(shown ? this.venueSpot! : PLAIN_SPOT);
+  }
+
+  /**
+   * A player view taking the camera or giving it back: like the fan cam, it replaces orbiting, the stream's
+   * camera and the Arena / Stand view; giving it back returns to the last preset.
+   */
+  private playerViewChanged(on: boolean) {
+    this.playerViewWas = on;
+    if (on) {
+      this.leaveMyCamera(); // (My camera, beta)
+      if (this.fanCamActive) {
+        this.fanCamActive = false;
+        this.follow = null;
+      }
+      this.fixedView = null;
+      this.onAir = false;
+      this.controls.enabled = false;
+      this.idolInput.enabled = false;
+      return;
+    }
+    this.exitPlayerView(true);
+  }
+
+  /**
+   * A player view gives the camera back: its camera mode off, the camera's fov, up and rotation order reset, and
+   * orbiting or the idol camera's input on for whichever camera has the view. `restore`: no other camera takes over
+   * (the HUD's Viewer button, the player turned off), so the view goes back to the last preset.
+   */
+  private exitPlayerView(restore: boolean) {
+    this.player?.state.setCameraMode(null);
+    this.playerViewWas = false;
+    this.playerDrag = null;
+    this.camera.fov = DEFAULT_FOV;
+    this.camera.up.set(0, 1, 0);
+    this.camera.rotation.order = "XYZ";
+    this.camera.updateProjectionMatrix();
+    this.controls.enabled = !this.fanCamActive && !this.onAir && !this.fixedView;
+    this.idolInput.enabled = this.fanCamActive || this.fixedView !== null;
+    if (restore && !this.fanCamActive && !this.onAir && !this.fixedView) this.setCamera(this.lastPreset);
+    this.invalidate();
+  }
+
+  /** Another camera chosen while a player view had it: the player view gives way. */
+  private leavePlayerView() {
+    if (this.player?.cameraMode || this.playerViewWas) this.exitPlayerView(false);
+  }
+
+  private onPlayerPointerDown = (e: PointerEvent) => {
+    if (!this.playerView || this.lent || this.playerDrag) return;
+    this.playerDrag = { id: e.pointerId, x: e.clientX, y: e.clientY };
+  };
+  private onPlayerPointerMove = (e: PointerEvent) => {
+    const d = this.playerDrag;
+    if (!d || e.pointerId !== d.id) return;
+    this.player?.state.look(e.clientX - d.x, e.clientY - d.y);
+    d.x = e.clientX;
+    d.y = e.clientY;
+    this.invalidate();
+  };
+  private onPlayerPointerUp = (e: PointerEvent) => {
+    if (this.playerDrag?.id === e.pointerId) this.playerDrag = null;
+  };
+
+  /**
+   * How lit the members are (1 = ChLight in full): a song's CharacterLighting track replaces the key light
+   * with _KeyLightColor × _MainLightIntensity (_OverrideMainLightColor), read from a member's clothes. The
+   * player dims with it. Tracks only apply with the venue shown.
+   */
+  private memberLightLevel(): number {
+    if (!this.v.visible) return 1;
+    for (const m of this.members.values()) {
+      const slots = m.present ? m.active?.slots : undefined;
+      const u = (slots?.find((s) => s.category === 2) ?? slots?.[0])?.materials[0]?.uniforms;
+      if (!u) continue;
+      if (!((u._OverrideMainLightColor?.value ?? 0) > 0.5)) return 1;
+      const c = u._KeyLightColor?.value as { x?: number; y?: number; z?: number; r?: number; g?: number; b?: number } | undefined;
+      if (!c) return 1;
+      const [r, g, b] = [c.x ?? c.r ?? 1, c.y ?? c.g ?? 1, c.z ?? c.b ?? 1];
+      return (0.2126 * r + 0.7152 * g + 0.0722 * b) * (u._MainLightIntensity?.value ?? 1);
+    }
+    return 1;
+  }
+
+  /**
    * Fan cam: the game's idol camera on one member (idolCamera.ts IdolCamera, the player's LiveCameraType 4):
    * 5 m audience-side of her head, trailing her, with the game's drag / right-drag / wheel gestures
    * instead of orbiting. null turns it off.
    */
   fanCam(cid: number | null) {
+    if (cid !== null) this.leavePlayerView();
     if (cid !== null && this.fixedView) this.fixedView = null;
+    if (cid !== null) this.leaveMyCamera();
     this.follow = cid;
     this.fanCamActive = cid !== null;
     this.idolCam.reset(); // SetTargetIdol / Enable: the default framing
@@ -973,6 +1138,19 @@ export class LiveStage {
     return m?.present && head ? { head, hips: [-m.hips.x, m.hips.y, m.hips.z] } : null;
   }
 
+  /**
+   * Members the game's cameras can focus on now (IsFocusableChecker: on stage, hips inside the focus area), nearest the
+   * stage's centre line first: who My camera's moves offer first (the others wait in the wings in some lives).
+   */
+  focusableMembers(): number[] {
+    const out: { cid: number; x: number }[] = [];
+    for (const m of this.members.values()) {
+      const f = this.focusTarget(m.cid);
+      if (focusable(f)) out.push({ cid: m.cid, x: Math.abs(f.hips[0]) });
+    }
+    return out.sort((a, b) => a.x - b.x).map((o) => o.cid);
+  }
+
   /** The venue's fixed views the camera menu can offer: Arena and Stand, when its settings were exported. */
   get fixedViews(): FixedView[] {
     return this.fixedCams ? ["arena", "stand"] : [];
@@ -986,7 +1164,9 @@ export class LiveStage {
   setFixedView(view: FixedView | null) {
     if (view && !this.fixedCams) return;
     if (view) {
+      this.leavePlayerView();
       if (this.onAir) this.setOnAir(false);
+      this.leaveMyCamera();
       if (this.fanCamActive) {
         this.fanCamActive = false;
         this.follow = null;
@@ -1022,6 +1202,7 @@ export class LiveStage {
   }
 
   setCamera(preset: CameraPreset) {
+    this.leavePlayerView(); // a preset takes the view back from the player's camera
     if (this.fixedView) {
       // a preset takes the view back from the Arena / Stand camera
       this.fixedView = null;
@@ -1032,6 +1213,7 @@ export class LiveStage {
       this.camera.updateProjectionMatrix();
     }
     if (this.onAir) this.setOnAir(false); // a preset takes the view back from the stream's camera
+    this.leaveMyCamera(); // and from My camera
     this.lastPreset = preset;
     this.cameraTouched = false;
     const target = new THREE.Vector3(0, 1.0, 0);
@@ -1627,6 +1809,7 @@ export class LiveStage {
     const shown = this.showStage && !!this.v.object;
     this.floor.visible = !shown;
     this.grid.visible = !shown;
+    this.placePlayer();
   }
 
   /**
@@ -2273,7 +2456,14 @@ export class LiveStage {
     if (this.v.update(t, { playing: this.playback.playing && stepDt === undefined, rate: this.playback.rate, dt, camera: this.camera })) {
       this.dirty = true;
     }
-    if (this.follow !== null && !this.fanCamActive && !this.fixedView) {
+    if (this.player) {
+      this.player.group.visible = !this.offline;
+      if (!this.offline) this.player.update(dt, this.memberLightLevel());
+      this.dirty = true; // it keeps moving (the beat, its eased values), paused or not
+      // an MP4 export keeps a player view's camera (the player itself is hidden and holds still meanwhile)
+      if (this.playerView !== this.playerViewWas) this.playerViewChanged(this.playerView);
+    }
+    if (this.follow !== null && !this.fanCamActive && !this.fixedView && !this.playerViewWas) {
       const m = this.members.get(this.follow);
       if (m?.present) {
         const goal = new THREE.Vector3(m.hips.x, this.controls.target.y, m.hips.z);
@@ -2285,7 +2475,11 @@ export class LiveStage {
         if (delta.lengthSq() > 1e-8) this.dirty = true;
       }
     }
-    if (this.fanCamActive && this.follow !== null) {
+    if (this.playerViewWas && this.player!.applyCamera(this.camera, dt)) {
+      // the orbit target ahead of the camera: split view's back camera turns about it, and a preset hands over from it
+      const fwd = this.camera.getWorldDirection(new THREE.Vector3());
+      this.controls.target.copy(this.camera.position).addScaledVector(fwd, 3);
+    } else if (this.fanCamActive && this.follow !== null) {
       const target = this.focusTarget(this.follow);
       this.applyCameraPose(this.idolCam.step(target, t, dt));
       // the orbit target on her head, where orbiting starts when the fan cam hands the view back
@@ -2293,6 +2487,7 @@ export class LiveStage {
       if (this.idolCam.settling) this.dirty = true;
     } else if (this.fixedView && this.fixedCams) this.applyCameraPose(this.fixedCams[this.fixedView].pose());
     else if (this.onAir && this.onAirCam?.ready) this.applyBroadcastCamera(t);
+    else if (this.myCam) this.applyMyCamera(t);
     else this.controls.update();
     this.applyPhotoGazeOverride();
     this.v.updateCrowd(t, this.camera); // its LODs follow this frame's camera
@@ -2304,11 +2499,13 @@ export class LiveStage {
    * broadcastCamera.ts). Orbiting is off meanwhile; setOnAir(false) or a preset hands the view back.
    */
   setOnAir(on: boolean) {
+    if (on) this.leavePlayerView();
     if (on === this.onAir) return;
     if (on && this.fixedView) {
       this.fixedView = null;
       this.idolInput.enabled = this.fanCamActive;
     }
+    if (on) this.leaveMyCamera();
     this.onAir = on;
     this.controls.enabled = !on;
     if (!on) {
@@ -2355,6 +2552,129 @@ export class LiveStage {
     const pose = this.onAirCam?.pose(t, { bone: this.boneLookup, focus: (cid) => this.focusTarget(cid) });
     if (!pose) return; // a camera type camera.json doesn't have: hold the last view
     this.applyCameraPose(pose);
+  }
+
+  /** Whether My camera is the view (setMyCamera). */
+  get myCamera(): boolean {
+    return this.myCam;
+  }
+
+  /**
+   * My camera (myCamera.ts): the user's camera work plays, compiled into a song camera timeline (setMyCameraWork).
+   * Before its first clip, and while recording, the free camera has the view. Off hands the view back to the preset.
+   */
+  setMyCamera(on: boolean) {
+    if (on === this.myCam) return;
+    if (on) {
+      this.leavePlayerView(); // (otaku mode's player views, beta)
+      if (this.onAir) this.setOnAir(false);
+      if (this.fixedView || this.fanCamActive) {
+        // from the Arena / Stand view or the fan cam: the free camera with the viewer's own fov, as they hand it back
+        this.fixedView = null;
+        this.fanCamActive = false;
+        this.idolInput.enabled = false;
+        this.camera.fov = DEFAULT_FOV;
+        this.camera.up.set(0, 1, 0);
+        this.camera.updateProjectionMatrix();
+      }
+      this.follow = null;
+    }
+    this.myCam = on;
+    this.myCamShown = false;
+    this.myCamFreeAt = null;
+    this.controls.enabled = true;
+    if (!on) {
+      this.myCamRecorder = null;
+      this.camera.fov = DEFAULT_FOV;
+      this.camera.up.set(0, 1, 0);
+      this.camera.updateProjectionMatrix();
+      this.setCamera(this.lastPreset);
+    }
+    this.invalidate();
+  }
+
+  /** Another view takes over from My camera: its state goes, without handing the view back (the caller sets it). */
+  private leaveMyCamera() {
+    if (!this.myCam) return;
+    this.myCam = false;
+    this.myCamShown = false;
+    this.myCamFreeAt = null;
+    this.myCamRecorder = null;
+  }
+
+  /** The user's camera work, compiled (myCamera.ts compileWork); null: none. */
+  setMyCameraWork(json: TimelineCameraJson | null) {
+    this.myCamPlayer.set("my", json);
+    this.invalidate();
+  }
+
+  /** Record the free camera (My camera's Record): from now on every drawn frame is sampled until stopRecording. */
+  startRecording() {
+    if (!this.myCam) this.setMyCamera(true);
+    this.myCamRecorder = new PathRecorder();
+    this.camera.up.set(0, 1, 0); // orbit about world up (a key's or shot's tilted up would roll the recording)
+    this.myCamShown = false; // keep the fov the camera has now: the recording starts from the view on screen
+    this.controls.enabled = true;
+    this.invalidate();
+  }
+
+  /** The recorder while recording: what's recorded so far, and whether a jump in time ended it. */
+  get recorder(): PathRecorder | null {
+    return this.myCamRecorder;
+  }
+
+  /** End the recording and hand back what it took as keys in `group` (null: nothing, or too short). */
+  stopRecording(group: string): KeyClip[] | null {
+    const rec = this.myCamRecorder;
+    this.myCamRecorder = null;
+    this.invalidate();
+    return rec?.finish(group) ?? null;
+  }
+
+  /** My camera's view is the visitor's (framing, paused) rather than the work's. */
+  get myCameraFree(): boolean {
+    return this.myCamFreeAt !== null;
+  }
+
+  private applyMyCamera(t: number) {
+    if (this.myCamRecorder) {
+      this.controls.enabled = true;
+      this.controls.update();
+      this.myCamRecorder.add(t, this.cameraPose());
+      return;
+    }
+    if (this.myCamFreeAt !== null && (t !== this.myCamFreeAt || this.playback.playing)) this.myCamFreeAt = null; // back to the work
+    if (this.myCamFreeAt !== null) {
+      this.controls.enabled = true;
+      this.controls.update();
+      return;
+    }
+    const pose = this.myCamPlayer.pose("my", t, 0, this.boneLookup);
+    // paused, the view can be grabbed to frame a key (the controls' start event makes it the visitor's)
+    this.controls.enabled = !pose || !this.playback.playing;
+    if (pose) {
+      this.applyCameraPose(pose);
+      this.myCamShown = true;
+      return;
+    }
+    if (this.myCamShown) {
+      // before the first clip (a seek back): the free camera again, with the viewer's fov
+      this.myCamShown = false;
+      this.camera.fov = DEFAULT_FOV;
+      this.camera.up.set(0, 1, 0);
+      this.camera.updateProjectionMatrix();
+    }
+    this.controls.update();
+  }
+
+  /** The main camera as a Unity camera pose (the inverse of applyCameraPose), for recording it. */
+  cameraPose(): CameraPose {
+    this.camera.updateMatrixWorld();
+    const e = this.camera.matrixWorld.elements;
+    // three's camera looks down -z with +y up, Unity's down +z: forward = -(column 2), up = column 1
+    const fwd = toGltfT([-e[8], -e[9], -e[10]]);
+    const up = toGltfT([e[4], e[5], e[6]]);
+    return { position: toGltfT(this.camera.position.toArray() as Vec3), rotation: lookRotation(fwd, up), fov: this.camera.fov };
   }
 
   /** Point the main camera like a Unity camera pose (position, rotation looking down +z, vertical fov). */
