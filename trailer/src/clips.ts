@@ -27,7 +27,7 @@ export const CLIPS = {
     song: { t: -0.04, at: 49.449 },
   },
   // your own background (t13_own, 2026-12-24): the tile clicked and the photo picked; it shows about 0.8 s after
-  own: { src: "clips/t13_own.mp4", picked: 2.08, shown: 2.9, clean: 5.92 },
+  own: { src: "clips/t13_own.mp4", picked: 2.07, shown: 2.9, clean: 5.86 },
   // the rooms section's four places, another member in another outfit in each (t12_rooms, 2026-12-24): the club room
   // (Kaho), Sayaka's room (Sayaka, loungewear), the courtyard (Ginko), the Halloween stage (Rurino, Live costume 27)
   rooms12: [
