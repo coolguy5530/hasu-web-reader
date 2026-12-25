@@ -126,6 +126,8 @@ export class StageSound {
   }
 
   private voice: AudioBufferSourceNode | null = null;
+  /** the line being said and when it started, on the audio clock */
+  private said: { cue: string; at: number } | null = null;
   private readonly voices = new Map<string, Promise<AudioBuffer | null>>();
   /** A singer's line (their own bank's), or a card's: `card/<series>/<cue>`, as the card pages have them. */
   line(cue: string): Promise<AudioBuffer | null> {
@@ -140,12 +142,19 @@ export class StageSound {
   get speaking(): boolean {
     return !!this.voice;
   }
+  /** The line being said and how far into it, as heard (its subtitles); held while the live is paused, as the clock is. */
+  saying(): { cue: string; at: number; t: number } | null {
+    if (!this.voice || !this.said) return null;
+    return { cue: this.said.cue, at: this.said.at, t: Math.max(0, this.ctx.currentTime - this.said.at - (this.ctx.outputLatency || this.ctx.baseLatency || 0)) };
+  }
   speak(cue: string): void {
     if (!this.awake(() => this.speak(cue))) return;
     const n = new AudioBufferSourceNode(this.ctx);
     this.voice = n;
     const done = () => {
-      if (this.voice === n) this.voice = null;
+      if (this.voice !== n) return;
+      this.voice = null;
+      this.said = null;
     };
     n.onended = done;
     void this.line(cue).then((buffer) => {
@@ -153,11 +162,13 @@ export class StageSound {
       n.buffer = buffer;
       n.connect(this.voiceOut);
       n.start();
+      this.said = { cue, at: this.ctx.currentTime };
     });
   }
   hush(): void {
     this.voice?.disconnect();
     this.voice = null;
+    this.said = null;
   }
 
   /** Fetch sounds that will be wanted. A cue's name can go on after an "@" (SoundManager.GetCueNameOffset). */
