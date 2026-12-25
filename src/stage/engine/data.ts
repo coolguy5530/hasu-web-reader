@@ -40,6 +40,8 @@ export interface CardDef {
   skill?: string | null;
   ability?: string | null;
   tokenSeries?: number[];
+  /** its dancer's model, `<chara>_<spine>`; 0: none */
+  spine?: number;
   /** the levels its スペシャルアピール and スキル are at */
   levels?: [number, number];
 }

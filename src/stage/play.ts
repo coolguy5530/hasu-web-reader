@@ -4,11 +4,25 @@
  */
 import type { StageSet } from "./engine/data";
 import { Live } from "./engine/live";
+import { Wait } from "./wait";
 import { StageSound } from "./view/sound";
 import { StageView, type StageCast } from "./view/stage";
 
 export type Phase = "loading" | "ready" | "countdown" | "playing" | "paused" | "clear" | "result";
 const FRAME = 1 / 60;
+/** OnClickSkipButtonAsync (0x4346894): how far the song goes a step when the rest is skipped */
+const SKIP_STEP = 0.03333;
+
+/** what the game keeps in SaveData: the three switches at the left, and at how many hearts they're collected */
+interface Switches { skills: boolean; collect: boolean; wait: boolean; collectAt: number }
+const SWITCHES = "idol-stage:switches";
+export function switches(): Switches {
+  try {
+    return { skills: false, collect: true, wait: false, collectAt: 100, ...(JSON.parse(localStorage.getItem(SWITCHES) ?? "{}") as Partial<Switches>) };
+  } catch {
+    return { skills: false, collect: true, wait: false, collectAt: 100 };
+  }
+}
 
 export interface PlayOptions {
   set: StageSet;
@@ -20,6 +34,8 @@ export interface PlayOptions {
 
 export class Play {
   private live!: Live;
+  private wait!: Wait;
+  private skipping = false;
   /** song time, seconds */
   private t = 0;
   phase: Phase = "loading";
@@ -32,6 +48,16 @@ export class Play {
   private constructor(readonly view: StageView, readonly sound: StageSound | null, private readonly o: PlayOptions, private readonly root: HTMLElement) {
     view.onSound = (cue) => sound?.effect(cue);
     view.screen.onPause = () => this.pause();
+    view.screen.onSkip = () => this.skip();
+    view.screen.onGoOn = () => this.wait.release();
+    view.screen.onSwitch = (what, on) => {
+      const s = { ...switches(), [what]: on };
+      // playing by itself and waiting for you rule each other out
+      if (what === "skills" && on) s.wait = false;
+      if (what === "wait" && on) s.skills = false;
+      localStorage.setItem(SWITCHES, JSON.stringify(s));
+      this.switch(s);
+    };
     const fit = () => view.resize(root.clientWidth, root.clientHeight, Math.min(devicePixelRatio, 2));
     fit();
     const watch = new ResizeObserver(fit);
@@ -77,9 +103,40 @@ export class Play {
 
   private begin(): void {
     this.live = new Live(this.o.set, { love: 0, fanLevels: {} }, (n) => Math.floor(Math.random() * n));
+    this.wait = new Wait(this.live, false, (on) => {
+      this.sound?.pause(on);
+      this.view.screen.waiting = on;
+    });
     this.view.bind(this.live);
+    this.view.screen.waiting = false;
+    this.skipping = false;
+    this.switch(switches());
     this.t = 0;
     this.view.seek(0);
+    this.view.state("ready");
+  }
+  private switch(s: Switches): void {
+    Object.assign(this.live.auto, { skills: s.skills, collect: s.collect, collectAt: s.collectAt });
+    this.wait.set(s.wait);
+    this.view.screen.waits = s.wait;
+  }
+  /** The skip button: the rest plays itself out unseen, and then it's the end. */
+  private skip(): void {
+    if (this.phase !== "playing") return;
+    this.wait.set(false);
+    this.wait.release();
+    this.sound?.stop();
+    Object.assign(this.live.auto, { skills: true, collect: true });
+    this.skipping = true;
+    this.view.quiet(true);
+    while (this.live.state !== "finished") {
+      this.t += SKIP_STEP;
+      this.live.tick(this.t);
+    }
+    this.view.quiet(false);
+    this.view.seek(this.t);
+    this.view.advance(this.t, 0);
+    this.finish();
   }
   private go(phase: Phase): void {
     this.phase = phase;
@@ -99,6 +156,7 @@ export class Play {
     this.view.screen.overlays.countdown(() => {
       if (this.closed) return;
       this.sound?.start();
+      this.view.state("playing");
       this.live.start();
       this.go("playing");
     });
@@ -115,6 +173,7 @@ export class Play {
   }
   private finish(): void {
     this.go("clear");
+    this.view.state("finish");
     this.sound?.effect("se_quest_livefinish_0001");
     this.view.screen.overlays.finish(() => void this.result());
   }
@@ -135,18 +194,21 @@ export class Play {
     this.t += dt;
     this.live.tick(this.t);
     this.view.advance(this.t, dt);
+    this.wait.update(dt);
   }
   /** play through to a moment, without drawing */
   reach(at: number): void {
     this.held = at;
     this.begin();
+    this.view.state("playing");
     this.live.start();
     this.go("playing");
     while (this.t + FRAME <= at) this.step(FRAME);
   }
   private frame(dt: number): void {
     if (this.held === null) {
-      if (this.phase === "playing") {
+      if (this.phase === "playing" && this.wait.holding) this.view.screen.hand.update(dt);
+      else if (this.phase === "playing") {
         // the song is the clock
         const at = this.sound!.time;
         if (at > this.t) this.step(at - this.t);

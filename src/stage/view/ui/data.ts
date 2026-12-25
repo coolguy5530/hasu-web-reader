@@ -1,6 +1,7 @@
 /** A screen of the game as scripts/export_stage_ui.py writes it (its header says what each field is). */
-import type { SystemJson } from "../../../live/particles";
+import type { MinMax, MinMaxColor, SystemJson } from "../../../live/particles";
 import type { ClipDef } from "./clip";
+import type { DanceClip } from "../dance";
 import type { EffectsTimelineJson } from "../../../live/timelineEffects";
 
 export type RGBA = [number, number, number, number];
@@ -32,13 +33,24 @@ export interface LayoutDef {
 export interface NodeDef {
   n: string; p: number; off?: 1; l?: number; t?: [number, number, number]; s?: [number, number, number]; q?: [number, number, number, number]; r?: number[];
   img?: ImageDef; round?: number[]; txt?: TextDef; cv?: [number | null, number | null, number]; sg?: [number, number]; cg?: number;
-  sr?: { sp: string | null; c: RGBA; l: number; o: number; size: number[]; dm: number; off?: 1 };
-  ps?: { o: [number, number, number]; i?: number; off?: 1 }; mask?: 1 | 2; clip?: 1; lay?: LayoutDef; fit?: [number, number]; le?: number[];
+  sr?: { sp: string | null; c: RGBA; l: number; o: number; size: number[]; dm: number; off?: 1; flip?: [number, number] };
+  /** scripts/export_stage_effects.py: a sprite mask, 1 drawn only inside masks (2 outside), a Spine model */
+  sm?: { sp: string | null; cut: number }; mi?: 1 | 2; sp3?: { k: string; skin: string; o: [number, number]; still?: [string, 0 | 1] };
+  ps?: { o: [number, number, number]; i?: number; off?: 1; len?: number; subs?: number[]; sub?: 1 }; mask?: 1 | 2; clip?: 1; lay?: LayoutDef; fit?: [number, number]; le?: number[];
   an?: string | null; sc?: number[];
 }
 export type Field = null | number | string | Field[] | { n: number } | { sp: string } | { digits: string } | { x: string } | { [k: string]: Field };
 export interface ScriptDef { cls: string; n: number; f: Record<string, Field> | null; off?: 1 }
-export interface UiSystem extends Omit<SystemJson, "path" | "pos" | "rot" | "scale" | "windows"> { awake: number; speedup: number }
+export interface UiSystem extends Omit<SystemJson, "path" | "pos" | "rot" | "scale" | "windows" | "renderer"> {
+  awake: number; speedup: number;
+  /** a cut-in's billboards can also be moved by a share of their size and mirrored */
+  renderer: SystemJson["renderer"] & { pivot?: number[]; flip?: number[] };
+  /** Trails, one behind each particle */
+  trail?: {
+    life: MinMax; min: number; sizeWidth: number; sizeLife: number; inherit: number; overLife: MinMaxColor; over: MinMaxColor; width: MinMax;
+    material: SystemJson["material"];
+  };
+}
 export interface ScreenJson {
   nodes: NodeDef[];
   sprites: Record<string, SpriteDef>;
@@ -49,4 +61,16 @@ export interface ScreenJson {
   pages: [string, number, number][];
   /** animator controller -> its clips */
   clips: Record<string, Record<string, ClipDef>>;
+  /** a cut-in's timeline (scripts/export_stage_effects.py) */
+  time?: CutinTime;
+}
+export interface CutinTime {
+  len: number;
+  on: [number, [number, 0 | 1][]][];
+  move: [number, string, [number, number | string | null][]][];
+  ps: [number, number, number][];
+  spine: { n: number | null; track: number; clips: DanceClip[] }[];
+  look: number | null;
+  /** a section's effect with no timeline: the nodes, one of which plays */
+  kids?: number[];
 }

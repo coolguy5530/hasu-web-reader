@@ -88,6 +88,7 @@ const FONTS: Record<string, string> = {
   "NotoSansJP-Bold SDF": "700 {}px 'Noto Sans JP', sans-serif",
   "Poppins-Regular SDF": "400 {}px Poppins, 'Noto Sans JP', sans-serif",
   "Poppins-SemiBold SDF": "600 {}px Poppins, 'Noto Sans JP', sans-serif",
+  "MochiyPopPOne-Regular SDF": "400 {}px 'Mochiy Pop P One', 'Noto Sans JP', sans-serif",
   "FOT-RODINPRO-B SDF": "700 {}px 'Noto Sans JP', sans-serif",
   "FOT-RODINPRO-EB SDF": "800 {}px 'Noto Sans JP', sans-serif",
 };
@@ -96,7 +97,7 @@ const fontOf = (t: TextDef, size: number) => {
   if (!f) throw new Error(`the font ${t.font} has no web font yet`);
   return (t.st & 1 ? f.replace(/^\d+/, "700") : f).replace("{}", String(size));
 };
-export const WEB_FONTS = ["500 20px 'Noto Sans JP'", "700 20px 'Noto Sans JP'", "400 20px Poppins"];
+export const WEB_FONTS = ["500 20px 'Noto Sans JP'", "700 20px 'Noto Sans JP'", "400 20px Poppins", "400 20px 'Mochiy Pop P One'"];
 
 let pen: CanvasRenderingContext2D | null = null;
 const measure = () => (pen ??= document.createElement("canvas").getContext("2d")!);

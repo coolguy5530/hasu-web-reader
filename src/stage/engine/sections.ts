@@ -23,14 +23,21 @@ interface Part {
 
 export function createSection(live: Live, data: StageSet["sections"][number], isSection = true): Section {
   const parts = data.effects.map((e) => part(live, e, isSection));
+  const shows = data.effects.map((e) => look(e));
   return {
     begin() {
-      for (const p of parts) p.begin();
+      parts.forEach((p, i) => {
+        p.begin();
+        if (shows[i] !== null) live.on.sectionEffect.next({ action: data.effects[i].a, look: shows[i]! });
+      });
       live.on.checkReloads.next();
       if (data.effects.some((e) => e.a === SectionAction.Reshuffle)) live.on.clearSearch.next();
     },
     end() {
-      for (const p of parts) p.end?.();
+      parts.forEach((p, i) => {
+        p.end?.();
+        live.on.sectionEffectEnd.next(data.effects[i].a);
+      });
     },
     newCard(c) {
       for (const p of parts) p.newCard?.(c);
@@ -59,6 +66,24 @@ const DEFAULTS: Record<string, number> = {
   CHANGE_MODE_TYPE: 1,
   COMPARE_LOVE_USAGE_TYPE: 1, COMPARE_LOVE_JUDGEMENT_VALUE: 1000,
 };
+/** Which of its pictures a section's effect shows: a raise or a fall for the voltage's and the gauges' speeds (each class's SkillActivate) */
+function look(e: StageSet["sections"][number]["effects"][number]): number | null {
+  const n = (k: string) => e.d[k]?.[1] ?? DEFAULTS[k] ?? 0;
+  const two = (k: string, up: boolean, unit: number) => {
+    const calc = n(`${k}_CALC_TYPE`);
+    if (calc !== 1 && calc !== 2) return null;
+    const v = calc === 1 ? n(`${k}_NUM`) / unit : n(`${k}_NUM`) / 10000 - 1;
+    return up ? Number(v > 0) : Number(v <= 0);
+  };
+  switch (e.a) {
+    case SectionAction.ChangeVoltageLevel: return two("CHANGE_VOLTAGE_LEVEL", false, 10000);
+    case SectionAction.ChangeMentalDecreaseSpeed: return two("CHANGE_MENTAL_DECREASE_SPEED", false, 1);
+    case SectionAction.ChangeVoltageIncreaseSpeed: return two("CHANGE_VOLTAGE_INCREASE_SPEED", true, 1);
+    case SectionAction.ChangeSkillIncreaseSpeed: return two("CHANGE_SKILL_INCREASE_SPEED", true, 1);
+    default: return 0;
+  }
+}
+
 /** a calculation the game doesn't know does nothing */
 const NOTHING: Part = { begin() {} };
 

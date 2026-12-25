@@ -3,17 +3,20 @@
  * order, then the tree's), numbers, words and particles among the pictures. The view code changes nodes; `draw` does the rest.
  */
 import * as THREE from "three";
-import { frameRect, mm, mmc, SystemSim, STEP, type SystemJson } from "../../../live/particles";
+import { frameRect, mm, mmc, particleMesh, particleQuad, quatMatrix, SystemSim, STEP, type CameraBasis, type Particle, type SystemJson } from "../../../live/particles";
 import { assetUrl } from "../../../remoteAssets";
-import { Batch, type Clip, type Point } from "./batch";
+import type { SpineMesh } from "../spine";
+import { Batch, MASK, MIX, type Clip, type Point } from "./batch";
 import type { Field, LayoutDef, NodeDef, RGBA, ScreenJson, ScriptDef, TextDef, UiSystem } from "./data";
-import { filled, simple, sliced, type Picture } from "./pictures";
+import { filled, simple, sliced, tiled, type Picture } from "./pictures";
 import { drawWords, layoutDigits, spriteChars, WEB_FONTS, type Glyph, type Words } from "./text";
 
 /** SortingLayers, back to front (TagManager) */
 const LAYERS = new Map([[0, 0], [113535743, 1], [67446675, 2], [224605143, 3], [505732573, 4]]);
 const LAYER_IDS = [...LAYERS.keys()];
-type Mat = [number, number, number, number, number, number];
+export type Mat = [number, number, number, number, number, number];
+type V3 = [number, number, number];
+type Quat = [number, number, number, number];
 const mul = (p: Mat, m: Mat): Mat => [
   p[0] * m[0] + p[2] * m[1], p[1] * m[0] + p[3] * m[1], p[0] * m[2] + p[2] * m[3], p[1] * m[2] + p[3] * m[3],
   p[0] * m[4] + p[2] * m[5] + p[4], p[1] * m[4] + p[3] * m[5] + p[5],
@@ -23,6 +26,21 @@ function invert(m: Mat): Mat {
   return [m[3] / d, -m[1] / d, -m[2] / d, m[0] / d, (m[2] * m[5] - m[3] * m[4]) / d, (m[1] * m[4] - m[0] * m[5]) / d];
 }
 
+/** Where something is in the UI camera's world: place, turn, scale down the tree (componentwise, as lossyScale) and the whole 3 x 3 */
+export interface World { p: V3; q: Quat; s: V3; m: number[] }
+const qmul = (a: Quat, b: Quat): Quat => [
+  a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1], a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0],
+  a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3], a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2],
+];
+/** Unity's Euler degrees (z, then x, then y) as a quaternion */
+function quat([x, y, z]: V3): Quat {
+  const h = Math.PI / 360;
+  return qmul(qmul([0, Math.sin(y * h), 0, Math.cos(y * h)], [Math.sin(x * h), 0, 0, Math.cos(x * h)]), [0, 0, Math.sin(z * h), Math.cos(z * h)]);
+}
+const mul3 = (m: number[], v: V3): V3 => [m[0] * v[0] + m[1] * v[1] + m[2] * v[2], m[3] * v[0] + m[4] * v[1] + m[5] * v[2], m[6] * v[0] + m[7] * v[1] + m[8] * v[2]];
+/** The UI camera as the particle player wants one: so far off that everything's the size it is, 19.2 high */
+const FAR = 1e5;
+
 export class ImageState {
   sprite: Picture | null = null;
   color: RGBA;
@@ -30,6 +48,8 @@ export class ImageState {
   on: boolean;
   /** filled round from the top, anticlockwise, whatever the scene has (CardView.SetCardMaskFillAmount) */
   radial = false;
+  /** filled up from its foot, whatever the scene has (開花宣言's gauge, whose shader does it) */
+  rise = false;
   constructor(readonly def: NonNullable<NodeDef["img"]>) {
     this.color = [...def.c];
     this.fill = def.fa ?? 1;
@@ -41,6 +61,8 @@ export class TextState {
   text: string;
   color: RGBA;
   on: boolean;
+  /** an outline colour of its own */
+  outline: RGBA | null = null;
   /** DOTweenTMPAnimator: how each digit is moved, scaled about its middle and faded */
   each: ((i: number) => { dy: number; scale: number; alpha: number }) | null = null;
   constructor(readonly def: TextDef, public digits: string | null) {
@@ -57,13 +79,46 @@ export class Particles {
   /** multiplies its start colours (MainModule.startColor set by the game's code) */
   color: RGBA | null = null;
   private left = 0;
+  /** the nodes whose systems each of its particles carries, and whether this is one of those */
+  subs: UiNode[] = [];
+  carried = false;
+  /** a timeline starts this one itself */
+  timed = false;
+  /** what a timeline sets on the start colour's alpha and the start rotation */
+  startAlpha: number | null = null;
+  startTurn: number | null = null;
   constructor(readonly node: UiNode, readonly sys: UiSystem) {}
 
   play(): void {
     if (this.playing && this.sim && (this.sys.looping || this.sim.time < this.sys.duration)) return;
     this.start();
   }
+  /** The system as it is where its node is now, in the world. */
+  private placed(): Pick<SystemJson, "pos" | "rot" | "scale"> {
+    const w = this.node.world!;
+    return { pos: [...w.p], rot: [...w.q], scale: this.sys.scaling === 0 ? [...w.s] : this.sys.scaling === 1 ? [...this.node.scale] : [1, 1, 1] };
+  }
   start(): void {
+    if (this.node.world) {
+      const sys: SystemJson = { ...(this.sys as unknown as SystemJson), path: this.node.path, windows: [], ...this.placed(), emission: { ...this.sys.emission } };
+      this.dress(sys);
+      this.sim = new SystemSim(sys, (Math.random() * 2 ** 31) | 0, this.sys.sim === 1);
+      this.sim.trailStep = this.sys.trail ? this.sys.trail.min : null;
+      this.sim.carriedOnly = this.carried;
+      if (sys.prewarm && sys.looping) {
+        // the simulator plays one cycle in; one whose particles live longer needs as many as they do
+        const { life, duration } = this.sys;
+        const longest = typeof life === "number" ? life : life.s === 3 ? Math.max(life.k, life.kmin) : life.s === 0 ? life.k : duration;
+        for (let i = Math.round(((Math.ceil(longest / duration) - 1) * duration) / STEP); i > 0; i--) this.sim.step(STEP);
+      }
+      for (const n of this.subs) {
+        n.ps!.start();
+        this.sim.subs.push(n.ps!.sim!);
+      }
+      this.playing = true;
+      this.left = 0;
+      return;
+    }
     const k = this.node.lossy() * this.node.screen.unit;
     const world = this.sys.sim === 1;
     const sys: SystemJson = {
@@ -79,6 +134,10 @@ export class Particles {
     this.playing = true;
     this.left = 0;
   }
+  private dress(sys: SystemJson): void {
+    if (this.startAlpha !== null) sys.color = { ...this.sys.color, max: [...this.sys.color.max.slice(0, 3), this.startAlpha] };
+    if (this.startTurn !== null) sys.rotation = this.startTurn;
+  }
   /** no more new ones; those there live out */
   stop(): void {
     if (this.sim) this.sim.sys.emission.on = false;
@@ -92,7 +151,12 @@ export class Particles {
     const { sim } = this;
     if (!sim) return;
     this.left += dt * this.sys.speedup;
-    if (this.sys.sim === 1) {
+    if (this.node.world) {
+      const at = this.placed();
+      if (this.sys.sim === 1) sim.setEmitter(at.pos, at.rot, [0, 0, 0]);
+      else sim.place(at.pos, at.rot, at.scale);
+      this.dress(sim.sys);
+    } else if (this.sys.sim === 1) {
       const { m } = this.node;
       const u = this.node.screen.unit;
       sim.setEmitter([m[4] * u, m[5] * u, 0], [0, 0, Math.sin(Math.atan2(m[1], m[0]) / 2), Math.cos(Math.atan2(m[1], m[0]) / 2)], [0, 0, 0]);
@@ -125,6 +189,12 @@ export class UiNode {
   ps: Particles | null = null;
   /** a SpriteRenderer's picture, in world units about its pivot */
   spr: ImageState | null = null;
+  /** a Spine model (a cut-in's dancer) */
+  spine: { mesh: SpineMesh; order: [number, number] } | null = null;
+  /** its place in the world, for a cut-in's nodes */
+  world: World | null = null;
+  /** a sprite mask's picture and cutoff */
+  hole: { sprite: Picture | null; cut: number } | null = null;
   /** what the last layout came to: matrix to canvas units, size, opacity, shown or not */
   m: Mat = [1, 0, 0, 1, 0, 0];
   width = 0;
@@ -138,16 +208,28 @@ export class UiNode {
 
   constructor(readonly screen: Screen, readonly def: NodeDef, readonly index: number) {
     this.active = !def.off;
-    const { r, t = [0, 0, 0], s = [1, 1, 1], q } = def;
+    [this.x, this.y, this.z] = [0, 0, 0];
+    [this.w, this.h] = [0, 0];
+    this.scale = [1, 1, 1];
+    this.rest();
+    this.alpha = def.cg ?? 1;
+    this.sort = def.cv && def.cv[0] !== null ? [def.cv[0], def.cv[1]!] : def.sg ?? null;
+  }
+  /** Back to how the scene has it: placed, sized, turned, coloured. */
+  rest(): void {
+    const { r, t = [0, 0, 0], s = [1, 1, 1], q, sr, sm } = this.def;
     this.x = r ? r[4] : t[0];
     this.y = r ? r[5] : t[1];
     this.z = t[2];
-    this.w = r ? r[6] : 0;
-    this.h = r ? r[7] : 0;
+    [this.w, this.h] = r ? [r[6], r[7]] : sr ? [sr.size[0], sr.size[1]] : [0, 0];
     this.scale = [...s];
-    if (q) this.turn = eulers(q);
-    this.alpha = def.cg ?? 1;
-    this.sort = def.cv && def.cv[0] !== null ? [def.cv[0], def.cv[1]!] : def.sg ?? null;
+    this.turn = q ? eulers(q) : [0, 0, 0];
+    if (sr && this.spr) {
+      this.spr.color = [...sr.c];
+      this.spr.sprite = sr.sp ? this.screen.picture(sr.sp) : null;
+    }
+    if (sm && this.hole) this.hole.cut = sm.cut;
+    if (this.ps) this.ps.startAlpha = this.ps.startTurn = null;
   }
   get name(): string {
     return this.def.n;
@@ -164,6 +246,19 @@ export class UiNode {
       n = c;
     }
     return n;
+  }
+  /** Put it, and all under it, where they are in the world. */
+  place(parent: World): void {
+    const q = quat(this.turn);
+    const [r, [sx, sy, sz]] = [quatMatrix(q), this.scale];
+    const l = [r[0] * sx, r[1] * sy, r[2] * sz, r[3] * sx, r[4] * sy, r[5] * sz, r[6] * sx, r[7] * sy, r[8] * sz];
+    const p = parent.m;
+    const m = [0, 1, 2].flatMap((i) => [0, 1, 2].map((j) => p[i * 3] * l[j] + p[i * 3 + 1] * l[3 + j] + p[i * 3 + 2] * l[6 + j]));
+    const at = mul3(p, [this.x, this.y, this.z]);
+    this.world = { p: [at[0] + parent.p[0], at[1] + parent.p[1], at[2] + parent.p[2]], q: qmul(parent.q, q), s: [parent.s[0] * sx, parent.s[1] * sy, parent.s[2] * sz], m };
+    const u = 1 / this.screen.unit;
+    this.m = [m[0] * u, m[3] * u, m[1] * u, m[4] * u, this.world.p[0] * u, this.world.p[1] * u];
+    for (const c of this.children) c.place(this.world);
   }
   lossy(): number {
     return Math.hypot(this.m[0], this.m[1]);
@@ -203,11 +298,22 @@ export class UiNode {
   wordsAt(): Words | null {
     const { txt } = this;
     if (!txt) return null;
-    const scale = Math.max(0.5, Math.min(4, this.screen.pixels * this.lossy()));
-    const key = `${txt.text}|${this.width}|${this.height}|${scale.toFixed(2)}`;
+    // words in the world are a fraction of a unit high: lay them out in hundredths
+    const k = txt.def.sort ? 100 : 1;
+    const scale = Math.max(0.5, Math.min(4, (this.screen.pixels * this.lossy()) / k));
+    const outline = txt.outline?.join() ?? "";
+    const key = `${txt.text}|${this.width}|${this.height}|${scale.toFixed(2)}|${outline}`;
     if (this.words?.key !== key) {
-      this.words?.words?.map.dispose();
-      this.words = { key, words: drawWords(txt.def, txt.text, this.width, this.height, this.pivot, scale) };
+      if (this.words?.words) {
+        this.screen.batch.forget(this.words.words.map);
+        this.words.words.map.dispose();
+      }
+      let def = txt.def;
+      if (txt.outline) def = { ...def, matc: { ...def.matc, _OutlineColor: txt.outline } };
+      if (k !== 1) def = { ...def, size: def.size * k, auto: def.auto && [def.auto[0] * k, def.auto[1] * k], mg: def.mg.map((v) => v * k) };
+      const w = drawWords(def, txt.text, this.width * k, this.height * k, this.pivot, scale);
+      if (w && k !== 1) for (const f of ["x", "y", "w", "h", "width", "height"] as const) w[f] /= k;
+      this.words = { key, words: w };
     }
     return this.words.words;
   }
@@ -235,7 +341,10 @@ function facing(n: UiNode): Mat {
   return [(cy * cz + sny * snx * snz) * sx, cx * snz * sx, (-cy * snz + sny * snx * cz) * sy, cx * cz * sy, 0, 0];
 }
 
-type Item = { node: UiNode; what: 0 | 1 };
+/** what: the node's picture and words, its particles, its Spine model, or a sorting group's all */
+type Item = { key: number; far: number; node: UiNode; what: 0 | 1 | 2; group?: Group };
+/** What a sorting group (or the screen) draws, in its own order, and the masks that cut it */
+interface Group { items: Item[]; masks: UiNode[] }
 
 export class Screen {
   readonly nodes: UiNode[];
@@ -271,8 +380,17 @@ export class Screen {
         n.spr = new ImageState({ c: def.sr.c, sp: def.sr.sp, off: def.sr.off });
         n.spr.sprite = def.sr.sp ? this.picture(def.sr.sp) : null;
       }
+      if (def.sm) n.hole = { sprite: def.sm.sp ? this.picture(def.sm.sp) : null, cut: def.sm.cut };
       if (def.txt) n.txt = new TextState(def.txt, def.txt.digits);
       if (def.ps && def.ps.i !== undefined) n.ps = new Particles(n, json.systems[def.ps.i]);
+    }
+    for (const n of this.nodes) {
+      for (const i of n.def.ps?.subs ?? []) {
+        const sub = this.nodes[i];
+        if (!sub.ps || !n.ps) continue;
+        n.ps.subs.push(sub);
+        sub.ps.carried = sub.ps.timed = true;
+      }
     }
     for (const s of json.scripts) {
       const list = this.byClass.get(s.cls);
@@ -302,6 +420,23 @@ export class Screen {
       ...WEB_FONTS.map((f) => document.fonts.load(f, "あ0").catch(() => [])),
     ]);
     return new Screen(json, pages, new Map(tex));
+  }
+
+  /** A cut-in, whose pictures are files of their own that many share. */
+  static async cutin(name: string): Promise<Screen> {
+    const base = "/assets/idol-stage/fx";
+    const r = await fetch(assetUrl(`${base}/${name}.json`));
+    if (!r.ok) throw new Error(`no cut-in ${name}: ${r.status}`);
+    const json = (await r.json()) as ScreenJson;
+    const names = [...new Set([...json.pages.map(([n]) => n), ...json.systems.map((s) => s.material.tex).filter(Boolean)])];
+    const maps = new Map(await Promise.all(names.map(async (n) => [n, await shared(`${base}/${n}.webp`)] as const)));
+    return new Screen(json, json.pages.map(([n]) => maps.get(n)!), maps);
+  }
+  /** Something to draw other screens' nodes with. */
+  static blank(order: number): Screen {
+    const s = new Screen({ nodes: [], sprites: {}, digits: {}, scripts: [], systems: [], meshes: {}, pages: [], clips: {} }, [], new Map());
+    s.batch.mesh.renderOrder = order;
+    return s;
   }
 
   sheet(name: string): ScreenJson["digits"][string] {
@@ -350,7 +485,7 @@ export class Screen {
       const { ps } = n;
       if (!ps) continue;
       const on = n.activeInTree;
-      if (on && !n.shown && ps.sys.awake) ps.start();
+      if (on && !n.shown && ps.sys.awake && !ps.timed) ps.start();
       else if (!on && ps.sim) ps.clear();
       n.shown = on;
       if (on) ps.update(dt);
@@ -359,41 +494,47 @@ export class Screen {
 
   /** Lay `root` out in a canvas `width` × `height` with its middle at the origin, and draw it. */
   draw(roots: { node: UiNode; m: Mat; width: number; height: number }[]): void {
-    const buckets = new Map<number, Item[]>();
-    const put = (key: number, item: Item) => {
-      const b = buckets.get(key);
-      if (b) b.push(item);
-      else buckets.set(key, [item]);
-    };
-    const key = (layer: number, order: number) => (LAYERS.get(layer) ?? 0) * 1e6 + order * 4;
-    const walk = (n: UiNode, pm: Mat, pw: number, ph: number, pp: [number, number], alpha: number, sort: number, clip: Clip | null, group: number | null) => {
+    this.width = roots[0]?.width ?? 1080;
+    this.height = roots[0]?.height ?? 1920;
+    const { width: w, height: h } = this;
+    this.batch.to.value.makeOrthographic(-w / 2, w / 2, h / 2, -h / 2, 0, 10);
+    const key = (layer: number, order: number) => (LAYERS.get(layer) ?? 0) * 1e6 + order;
+    const walk = (n: UiNode, pm: Mat, pw: number, ph: number, pp: [number, number], alpha: number, sort: number, clip: Clip | null, out: Group) => {
       if (!n.active) return;
       const { r } = n.def;
       const [px, py] = n.pivot;
-      let x = n.x;
-      let y = n.y;
-      if (r) {
-        n.width = (r[2] - r[0]) * pw + n.w;
-        n.height = (r[3] - r[1]) * ph + n.h;
-        x += (r[0] + (r[2] - r[0]) * px - pp[0]) * pw;
-        y += (r[1] + (r[3] - r[1]) * py - pp[1]) * ph;
-      } else n.width = n.height = 0;
-      const f = facing(n);
-      f[4] = x;
-      f[5] = y;
-      n.m = mul(pm, f);
+      if (!n.world) {
+        let x = n.x;
+        let y = n.y;
+        if (r) {
+          n.width = (r[2] - r[0]) * pw + n.w;
+          n.height = (r[3] - r[1]) * ph + n.h;
+          x += (r[0] + (r[2] - r[0]) * px - pp[0]) * pw;
+          y += (r[1] + (r[3] - r[1]) * py - pp[1]) * ph;
+        } else n.width = n.height = 0;
+        const f = facing(n);
+        f[4] = x;
+        f[5] = y;
+        n.m = mul(pm, f);
+      }
       n.opacity = alpha * n.alpha;
+      const far = n.world?.p[2] ?? 0;
+      const inside = n.def.sg ? { items: [], masks: [] } : out;
+      const put = (k: number, what: 0 | 1 | 2, fudge = 0) => inside.items.push({ key: k, far: far + fudge, node: n, what });
       if (n.sort) {
         sort = key(n.sort[0], n.sort[1]);
-        if (n.def.sg) group = sort;
+        if (n.def.sg) out.items.push({ key: sort, far, node: n, what: 0, group: inside });
       }
       n.clipped = clip;
       if (n.def.lay) this.arrange(n, n.def.lay);
-      if (n.img || n.txt || this.paint.has(n)) put(n.def.txt?.sort && !n.def.r ? key(n.def.txt.sort[0], n.def.txt.sort[1]) : sort, { node: n, what: 0 });
-      if (n.spr) put(group ?? key(n.def.sr!.l, n.def.sr!.o), { node: n, what: 0 });
+      if (n.img || (n.txt && !n.def.txt!.sort) || n.screen.paint.has(n)) put(sort, 0);
+      else if (n.txt) put(key(...n.def.txt!.sort!), 0);
+      if (n.spr) put(key(n.def.sr!.l, n.def.sr!.o), 0);
+      if (n.hole) inside.masks.push(n);
+      if (n.spine) put(key(...n.spine.order), 2);
       if (n.ps?.sim) {
         const [l, o, fudge] = n.def.ps!.o;
-        put((group ?? key(l, o)) + (fudge < 0 ? 1 : fudge > 0 ? -1 : 0), { node: n, what: 1 });
+        put(key(l, o), 1, fudge);
       }
       if (n.def.mask || n.def.clip) {
         const w = n.width;
@@ -402,21 +543,53 @@ export class Screen {
         const k = n.def.round ? Math.min(Math.max(...n.def.round), w / 2, h / 2) : 0;
         clip = { at, half: [Math.abs(w) / 2, Math.abs(h) / 2], radius: k };
       }
-      for (const c of n.children) walk(c, n.m, n.width, n.height, [px, py], n.opacity, sort, clip, group);
+      for (const c of n.children) walk(c, n.m, n.width, n.height, [px, py], n.opacity, sort, clip, inside);
     };
-    for (const r of roots) walk(r.node, r.m, r.width, r.height, [0.5, 0.5], 1, 0, null, null);
+    const all: Group = { items: [], masks: [] };
+    for (const r of roots) walk(r.node, r.m, r.width, r.height, [0.5, 0.5], 1, 0, null, all);
 
     const { batch } = this;
     batch.begin();
-    for (const k of [...buckets.keys()].sort((a, b) => a - b)) {
-      for (const { node, what } of buckets.get(k)!) {
-        batch.clip = node.clipped;
-        if (what === 1) this.drawParticles(node);
-        else this.drawNode(node);
+    this.drawGroup(all);
+    batch.end();
+  }
+  private width = 1080;
+  private height = 1920;
+
+  /** by layer and order, then the farther first (particles' fudge added), then as the tree has them */
+  private drawGroup(g: Group): void {
+    const { batch } = this;
+    const masked = g.masks.length > 0 && g.items.some((i) => i.node.def.mi);
+    if (masked) for (const m of g.masks) this.drawMask(m, true);
+    g.items.sort((a, b) => a.key - b.key || b.far - a.far);
+    for (const i of g.items) {
+      if (i.group) {
+        this.drawGroup(i.group);
+        continue;
       }
+      const { node, what } = i;
+      batch.clip = node.clipped;
+      batch.mask = node.def.mi === 1 ? MASK.inside : node.def.mi === 2 ? MASK.outside : MASK.none;
+      if (what === 1) this.drawParticles(node);
+      else if (what === 2) node.spine!.mesh.into(batch, node.m);
+      else this.drawNode(node);
+      batch.mask = MASK.none;
     }
     batch.clip = null;
-    batch.end();
+    if (masked) for (const m of g.masks) this.drawMask(m, false);
+  }
+  /** A sprite mask opens where its picture's alpha is over its cutoff. */
+  private drawMask(n: UiNode, open: boolean): void {
+    const p = n.hole!.sprite;
+    if (!p) return;
+    const { batch } = this;
+    batch.clip = null;
+    batch.mask = open ? MASK.set : MASK.wipe;
+    batch.cutoff = open ? Math.max(1 / 512, n.hole!.cut) : 0;
+    const [w, h] = [p.full[0] / p.ppu, p.full[1] / p.ppu];
+    batch.shape(simple(p, [-p.pv[0] * w, -p.pv[1] * h, w, h]), n.m, [1, 1, 1, 1], p.map);
+    batch.mask = MASK.none;
+    batch.cutoff = 0;
   }
 
   private drawNode(n: UiNode): void {
@@ -429,7 +602,8 @@ export class Screen {
       const add = img.def.mat?.[1] === "Mobile/Particles/Additive" ? 1 : 0;
       const p = img.sprite;
       const { round } = n.def;
-      if (img.radial) batch.shape(filled(p ?? Screen.whole(this.white, 1, 1), rect, 4, 2, img.fill, false), n.m, c, p?.map ?? this.white, add);
+      if (img.rise && p) batch.shape(filled(p, rect, 1, 0, img.fill, false), n.m, c, p.map, add);
+      else if (img.radial) batch.shape(filled(p ?? Screen.whole(this.white, 1, 1), rect, 4, 2, img.fill, false), n.m, c, p?.map ?? this.white, add);
       else if (!p) {
         if (!img.def.raw) {
           const old = batch.clip;
@@ -443,19 +617,22 @@ export class Screen {
       else if (img.def.ty === 3) batch.shape(filled(p, rect, img.def.fm!, img.def.fo!, img.fill, !!img.def.cw), n.m, c, p.map, add);
       else batch.shape(simple(p, rect, !!img.def.pa), n.m, c, p.map, add);
     }
-    this.paint.get(n)?.(batch, n);
+    n.screen.paint.get(n)?.(batch, n);
     if (spr?.on && spr.sprite) {
       const p = spr.sprite;
-      const w = p.full[0] / p.ppu;
-      const h = p.full[1] / p.ppu;
-      batch.shape(simple(p, [-p.pv[0] * w, -p.pv[1] * h, w, h]), n.m, [spr.color[0], spr.color[1], spr.color[2], spr.color[3] * n.opacity], p.map);
+      const { dm, flip } = n.def.sr!;
+      const [w, h] = dm ? [n.w, n.h] : [p.full[0] / p.ppu, p.full[1] / p.ppu];
+      const at: [number, number, number, number] = [-p.pv[0] * w, -p.pv[1] * h, w, h];
+      const m = flip ? mul(n.m, [flip[0] ? -1 : 1, 0, 0, flip[1] ? -1 : 1, 0, 0]) : n.m;
+      const c = [spr.color[0], spr.color[1], spr.color[2], spr.color[3] * n.opacity];
+      for (const s of dm === 1 ? sliced(p, at, true, 1, 1 / p.ppu) : dm === 2 ? tiled(p, at) : [simple(p, at)]) batch.shape(s, m, c, p.map);
     }
     if (txt?.on && txt.text) {
       const glyphs = n.digitsAt();
       if (glyphs) {
         const c = txt.def.tint ? txt.color : [1, 1, 1, txt.color[3]];
         glyphs.forEach((g, i) => {
-          const p = this.picture(g.sp);
+          const p = n.screen.picture(g.sp);
           const e = txt.each?.(i);
           const k = e?.scale ?? 1;
           batch.shape(simple(p, [g.x + (g.w * (1 - k)) / 2, g.y + (g.h * (1 - k)) / 2 + (e?.dy ?? 0), g.w * k, g.h * k]), n.m, [c[0], c[1], c[2], c[3] * n.opacity * (e?.alpha ?? 1)], p.map);
@@ -470,6 +647,7 @@ export class Screen {
   private drawParticles(n: UiNode): void {
     const { sim, sys, color } = n.ps!;
     if (!sim) return;
+    if (n.world) return this.drawWorldParticles(n);
     const map = sys.material.tex ? this.textures.get(sys.material.tex)! : this.white;
     const add = sys.material.dst === 1 ? 1 : 0;
     const world = sys.sim === 1;
@@ -481,7 +659,9 @@ export class Screen {
     const tint = [1, 1, 1, 1];
     const rect = [0, 0, 1, 1];
     const [su, sv, ou, ov] = sys.material.st;
-    const { mode, align } = sys.renderer;
+    const { mode, align, maxSize = 1, minSize = 0 } = sys.renderer;
+    // a share of the view's width, for billboards and across stretched ones (BakeMesh, Unity 2022.3, 2026-12-24)
+    const cap = (v: number) => (mode === 4 ? v : Math.max(minSize * this.width, Math.min(maxSize * this.width, v)));
     for (const p of sim.particles) {
       const a = p.age / p.life;
       if (over) mmc(over, a, p.r[5], tint);
@@ -490,8 +670,8 @@ export class Screen {
       const at: [number, number] = world
         ? [p.pos[0] * own, p.pos[1] * own]
         : [((n.m[0] * p.pos[0] + n.m[2] * p.pos[1]) / l) * grow + n.m[4], ((n.m[1] * p.pos[0] + n.m[3] * p.pos[1]) / l) * grow + n.m[5]];
-      const w = size[0] * grow;
-      const h = size[1] * grow;
+      const w = cap(size[0] * grow);
+      const h = mode === 1 ? size[1] * grow : cap(size[1] * grow);
       frameRect(sim, p, rect);
       const u0 = rect[0] * su + ou;
       const v0 = rect[1] * sv + ov;
@@ -530,6 +710,116 @@ export class Screen {
         }
       }
       batch_quad(this.batch, m, [-0.5, -0.5, 0.5, 0.5], [u0, v0, u1, v1], c, map, add);
+    }
+  }
+
+  private readonly camera: CameraBasis = { pos: [0, 0, -FAR], right: [1, 0, 0], up: [0, 1, 0], fwd: [0, 0, 1], tanHalfFov: 9.6 / FAR, aspect: 1080 / 1920 };
+  private readonly corners = { o: [0, 0, 0] as V3, u: [0, 0, 0] as V3, v: [0, 0, 0] as V3 };
+  private readonly axes = { c: [0, 0, 0] as V3, x: [0, 0, 0] as V3, y: [0, 0, 0] as V3, z: [0, 0, 0] as V3 };
+
+  /** A cut-in's particles, in the UI camera's world as the live viewer's are in the live camera's. */
+  private drawWorldParticles(n: UiNode): void {
+    const { batch, camera, corners, axes } = this;
+    const { sim, sys } = n.ps!;
+    const { material, renderer } = sys;
+    camera.aspect = this.width / this.height;
+    const map = material.tex ? n.screen.textures.get(material.tex)! : this.white;
+    const add = mixOf(material);
+    if (sys.trail) this.drawTrails(n);
+    if (renderer.mode === 5) return;
+    const [su, sv, ou, ov] = material.st;
+    const u = 1 / n.screen.unit;
+    const m: Mat = [u, 0, 0, u, 0, 0];
+    const mesh = renderer.mode === 4 ? n.screen.json.meshes[renderer.mesh!] : null;
+    const tint = [1, 1, 1, 1];
+    const rect = [0, 0, 1, 1];
+    const of = (p: Particle, k: number) => { const x = p.r[k] * 7919.123; return x - Math.floor(x); };
+    for (const p of sim!.particles) {
+      if (sys.colorOverLife) mmc(sys.colorOverLife, p.age / p.life, p.r[5], tint);
+      const c = [0, 1, 2, 3].map((k) => Math.min(1, tint[k] * p.color0[k]) * material.base[k]);
+      frameRect(sim!, p, rect);
+      let [u0, v0, du, dv] = [rect[0] * su + ou, rect[1] * sv + ov, rect[2] * su, rect[3] * sv];
+      if (mesh) {
+        particleMesh(sim!, p, camera, axes);
+        const { c: o, x, y, z } = axes;
+        const count = mesh.position.length / 3;
+        const xy = new Float32Array(count * 2);
+        const uv = new Float32Array(count * 2);
+        const colors = new Float32Array(count * 4);
+        for (let i = 0; i < count; i++) {
+          const [a, b, d] = [mesh.position[i * 3], mesh.position[i * 3 + 1], mesh.position[i * 3 + 2]];
+          xy[i * 2] = o[0] + a * x[0] + b * y[0] + d * z[0];
+          xy[i * 2 + 1] = o[1] + a * x[1] + b * y[1] + d * z[1];
+          uv[i * 2] = u0 + mesh.uv[i * 2] * du;
+          uv[i * 2 + 1] = v0 + mesh.uv[i * 2 + 1] * dv;
+          for (let k = 0; k < 4; k++) colors[i * 4 + k] = c[k] * 255;
+        }
+        batch.triangles(xy, uv, colors, mesh.index, 0, mesh.index.length, m, map, add);
+        continue;
+      }
+      particleQuad(sim!, p, camera, corners);
+      const { o, u: a, v: b } = corners;
+      if (renderer.pivot) {
+        const [px, py] = renderer.pivot;
+        // a stretched one goes on along its way, by twice the pivot in its size (BakeMesh, Unity 2022.3, 2026-12-24)
+        const far = renderer.mode === 1 ? (2 * py * sim!.size(p, p.age / p.life)[1] * sim!.scaleMag) / (Math.hypot(a[0], a[1], a[2]) || 1) : 0;
+        for (const k of [0, 1]) o[k] += renderer.mode === 1 ? -a[k] * far : a[k] * px + b[k] * py;
+      }
+      if (renderer.flip) {
+        if (of(p, 2) < renderer.flip[0]) [u0, du] = [u0 + du, -du];
+        if (of(p, 3) < renderer.flip[1]) [v0, dv] = [v0 + dv, -dv];
+      }
+      batch.shape([[o[0], o[1], u0, v0], [o[0] + a[0], o[1] + a[1], u0 + du, v0], [o[0] + a[0] + b[0], o[1] + a[1] + b[1], u0 + du, v0 + dv], [o[0] + b[0], o[1] + b[1], u0, v0 + dv]], m, c, map, add);
+    }
+  }
+
+  /** Each particle's trail (ParticleSystemRenderer.BakeTrailsMesh, Unity 2022.3): a ribbon facing the camera from the particle back
+   * through where it's been, as wide as the particle, the picture once along it. */
+  private drawTrails(n: UiNode): void {
+    const { batch } = this;
+    const { sim, sys } = n.ps!;
+    const t = sys.trail!;
+    const map = t.material.tex ? n.screen.textures.get(t.material.tex)! : this.white;
+    const add = mixOf(t.material);
+    const [su, sv, ou, ov] = t.material.st;
+    const u = 1 / n.screen.unit;
+    const m: Mat = [u, 0, 0, u, 0, 0];
+    const [life, over, own] = [[1, 1, 1, 1], [1, 1, 1, 1], [1, 1, 1, 1]];
+    for (const p of sim!.particles) {
+      if (!p.trail) continue;
+      const a = p.age / p.life;
+      const size = sim!.size(p, a)[0];
+      const lasts = mm(t.life, a, p.r[0]) * p.life * (t.sizeLife ? size : 1);
+      while (p.trail.length > 1 && p.trail[1].t < sim!.time - lasts) p.trail.shift();
+      const line = [p.pos, ...p.trail.map((x) => x.p).reverse()].map((x) => sim!.toWorld(x));
+      const at = [0];
+      for (let i = 1; i < line.length; i++) at.push(at[i - 1] + Math.hypot(line[i][0] - line[i - 1][0], line[i][1] - line[i - 1][1]));
+      const long = at[at.length - 1];
+      if (long < 1e-6) continue;
+      if (t.inherit && sys.colorOverLife) mmc(sys.colorOverLife, a, p.r[5], own);
+      mmc(t.overLife, a, p.r[6], life);
+      const count = line.length;
+      const xy = new Float32Array(count * 4);
+      const uv = new Float32Array(count * 4);
+      const colors = new Float32Array(count * 8);
+      const index: number[] = [];
+      line.forEach((x, i) => {
+        // along: from the older point to the newer, a corner's the mean of its two sides
+        const [b, c] = [line[Math.max(0, i - 1)], line[Math.min(count - 1, i + 1)]];
+        const d = Math.hypot(b[0] - c[0], b[1] - c[1]) || 1;
+        const [dx, dy] = [(b[0] - c[0]) / d, (b[1] - c[1]) / d];
+        const s = at[i] / long;
+        const w = (mm(t.width, s, p.r[1]) * (t.sizeWidth ? size * sim!.scaleMag : 1)) / 2;
+        xy.set([x[0] + dy * w, x[1] - dx * w, x[0] - dy * w, x[1] + dx * w], i * 4);
+        uv.set([s * su + ou, sv + ov, s * su + ou, ov], i * 4);
+        mmc(t.over, s, p.r[7], over);
+        for (let k = 0; k < 4; k++) {
+          const v = life[k] * over[k] * (t.inherit ? own[k] * p.color0[k] : 1);
+          colors[i * 8 + k] = colors[i * 8 + 4 + k] = Math.min(1, v) * t.material.base[k] * 255;
+        }
+        if (i) index.push(i * 2 - 2, i * 2 - 1, i * 2, i * 2, i * 2 - 1, i * 2 + 1);
+      });
+      batch.triangles(xy, uv, colors, index, 0, index.length, m, map, add);
     }
   }
 
@@ -598,6 +888,31 @@ export class Screen {
     });
   }
 }
+const mixOf = ({ src, dst }: SystemJson["material"]): number =>
+  src === 0 ? MIX.multiply : src === 5 ? (dst === 1 ? MIX.add : MIX.alpha) : dst === 1 ? MIX.plain : dst === 0 ? MIX.solid : MIX.premultiplied;
+
+/** the cut-ins' pictures, each fetched once */
+const pictures = new Map<string, Promise<THREE.Texture>>();
+function shared(url: string): Promise<THREE.Texture> {
+  let t = pictures.get(url);
+  if (!t) {
+    t = new THREE.TextureLoader().loadAsync(assetUrl(url)).then((map) => {
+      map.colorSpace = THREE.NoColorSpace;
+      map.generateMipmaps = false;
+      map.minFilter = THREE.LinearFilter;
+      return map;
+    });
+    pictures.set(url, t);
+    t.catch(() => pictures.delete(url));
+  }
+  return t;
+}
+/** Let the graphics memory go: the next to need one uploads it again. */
+export function dropPictures(): void {
+  for (const t of pictures.values()) void t.then((map) => map.dispose(), () => {});
+  pictures.clear();
+}
+
 const box = ([x, y, w, h]: [number, number, number, number]): Point[] => [[x, y, 0, 0], [x + w, y, 1, 0], [x + w, y + h, 1, 1], [x, y + h, 0, 1]];
 function batch_quad(b: Batch, m: Mat, [x0, y0, x1, y1]: number[], [u0, v0, u1, v1]: number[], c: number[], map: THREE.Texture, add: number): void {
   b.shape([[x0, y0, u0, v0], [x1, y0, u1, v0], [x1, y1, u1, v1], [x0, y1, u0, v1]], m, c, map, add);

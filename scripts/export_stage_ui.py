@@ -204,8 +204,12 @@ class Exporter:
                         "mat": {k: r6(v) for k, v in mt["m_SavedProperties"]["m_Floats"] if k in ("_OutlineWidth", "_FaceDilate", "_OutlineSoftness", "_UnderlayDilate", "_UnderlayOffsetX", "_UnderlayOffsetY", "_UnderlaySoftness")} if mt else None,
                         "matc": {k: num(v) for k, v in mt["m_SavedProperties"]["m_Colors"] if k in ("_FaceColor", "_OutlineColor", "_UnderlayColor")} if mt else None,
                     }
-                    if k == "TextMeshPro":
-                        n["txt"]["sort"] = [t.get("_SortingLayerID", 0), t.get("_SortingOrder", 0)]
+                    if k == "TextMeshPro":  # words in the world: its own renderer sorts it, and a size is a tenth of a unit unless it's orthographic
+                        mr = next(x for c in self.go[go]["m_Component"] if (x := self.objects[c["component"]["m_PathID"]]).type.name == "MeshRenderer").read_typetree()
+                        n["txt"]["sort"] = [mr["m_SortingLayerID"], mr["m_SortingOrder"]]
+                        if not t["m_isOrthographic"]:
+                            n["txt"]["size"] = r6(n["txt"]["size"] / 10)
+                            n["txt"]["auto"] = n["txt"]["auto"] and [r6(v / 10) for v in n["txt"]["auto"]]
                     if not on:
                         n["txt"]["off"] = 1
                 elif k == "Canvas":
@@ -291,7 +295,7 @@ class Exporter:
         d = self.s.tree(ps)
         out = {"o": [rt["m_SortingLayerID"], rt["m_SortingOrder"], r6(rt["m_SortingFudge"])]}
         if not rt["m_Enabled"]:
-            return {**out, "off": 1}
+            return {**out, "off": 1, "len": r6(d["lengthInSec"])}  # the code still asks how long it plays
         mats = [m for m in ren.read().m_Materials if m.m_PathID]
         if not mats:
             return {**out, "off": 1}

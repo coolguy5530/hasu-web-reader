@@ -10,6 +10,7 @@ import {
 } from "@esotericsoftware/spine-core";
 import * as THREE from "three";
 import { assetUrl } from "../../remoteAssets";
+import { MIX, type Batch } from "./ui/batch";
 
 /** The skeleton asset's own import scale and default mix (`ingame_chara_sd_spine_*`: 0.01 and 0.2 s in every one read). */
 const SCALE = 0.01;
@@ -52,8 +53,9 @@ export async function loadDancer(key: string): Promise<DancerModel> {
   const maps = images.map((image) => {
     const map = new THREE.Texture(image);
     map.flipY = false;
-    map.generateMipmaps = false;
-    map.minFilter = map.magFilter = THREE.LinearFilter;
+    // a cut-in's is drawn at under half its size
+    map.minFilter = THREE.LinearMipmapLinearFilter;
+    map.magFilter = THREE.LinearFilter;
     map.needsUpdate = true;
     return map;
   });
@@ -99,10 +101,10 @@ export class SpineMesh {
   private readonly clipper = new SkeletonClipping();
   private world: number[] = [];
 
-  constructor(model: DancerModel) {
+  constructor(readonly model: DancerModel, skin = "outline") {
     this.pageOf = new Map(model.maps.map((m, i) => [m.image, i]));
     this.skeleton = new Skeleton(model.data);
-    this.skeleton.setSkinByName("outline");
+    this.skeleton.setSkinByName(skin);
     this.skeleton.setSlotsToSetupPose();
     const mixes = new AnimationStateData(model.data);
     mixes.defaultMix = DEFAULT_MIX;
@@ -215,6 +217,12 @@ export class SpineMesh {
     if (i > from) geo.addGroup(from, i - from, page);
     for (const name of ["position", "uv", "color"]) geo.getAttribute(name).needsUpdate = true;
     geo.index!.needsUpdate = true;
+  }
+
+  /** Its triangles among a screen's others, instead of a mesh of its own. */
+  into(batch: Batch, m: ArrayLike<number>): void {
+    for (const g of this.mesh.geometry.groups)
+      batch.triangles(this.position, this.uv, this.color, this.index, g.start, g.count, m, this.model.maps[g.materialIndex!], MIX.premultiplied);
   }
 
   dispose(): void {

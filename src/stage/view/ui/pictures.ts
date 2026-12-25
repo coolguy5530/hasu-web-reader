@@ -37,11 +37,10 @@ export function simple(p: Picture, r: Rect, keepAspect = false): Point[] {
 }
 
 /** Nine pieces, the corners at their own size (Image.GenerateSlicedSprite, GetAdjustedBorders) */
-export function sliced(p: Picture, r: Rect, center: boolean, multiplier: number): Point[][] {
+export function sliced(p: Picture, r: Rect, center: boolean, multiplier: number, unit = 100 / p.ppu / multiplier): Point[][] {
   const [l, b, right, t] = p.b;
   if (!l && !b && !right && !t) return [simple(p, r)];
   const [x, y, w, h] = r;
-  const unit = 100 / p.ppu / multiplier;
   let border = [l * unit, b * unit, right * unit, t * unit];
   for (const [i, size] of [[0, w], [1, h]] as const) {
     const sum = border[i] + border[i + 2];
@@ -63,6 +62,26 @@ export function sliced(p: Picture, r: Rect, center: boolean, multiplier: number)
       const [u0, v0] = uvAt(p, us[i], vs[j]);
       const [u1, v1] = uvAt(p, us[i + 1], vs[j + 1]);
       out.push([[xs[i], ys[j], u0, v0], [xs[i + 1], ys[j], u1, v0], [xs[i + 1], ys[j + 1], u1, v1], [xs[i], ys[j + 1], u0, v1]]);
+    }
+  }
+  return out;
+}
+
+/** A SpriteRenderer's tiled picture: its middle again and again from the bottom left, no borders (every tiled one here has none) */
+export function tiled(p: Picture, r: Rect): Point[][] {
+  if (p.b.some(Boolean)) throw new Error("a tiled picture with borders isn't drawn yet");
+  const [x, y, w, h] = r;
+  const [tw, th] = [p.full[0] / p.ppu, p.full[1] / p.ppu];
+  const out: Point[][] = [];
+  for (let j = 0; j * th < h - 1e-6; j++) {
+    for (let i = 0; i * tw < w - 1e-6; i++) {
+      const [cw, ch] = [Math.min(tw, w - i * tw), Math.min(th, h - j * th)];
+      const [[x0, y0, u0, v0], , [x1, y1, u1, v1]] = simple(p, [x + i * tw, y + j * th, tw, th]);
+      const [ex, ey] = [Math.min(x1, x + i * tw + cw), Math.min(y1, y + j * th + ch)];
+      if (ex <= x0 || ey <= y0) continue;
+      const u = u0 + ((u1 - u0) * (ex - x0)) / (x1 - x0);
+      const v = v0 + ((v1 - v0) * (ey - y0)) / (y1 - y0);
+      out.push([[x0, y0, u0, v0], [ex, y0, u, v0], [ex, ey, u, v], [x0, ey, u0, v]]);
     }
   }
   return out;

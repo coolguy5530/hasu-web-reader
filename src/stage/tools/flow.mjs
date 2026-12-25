@@ -10,7 +10,7 @@ const [out, size, skip, query] = process.argv.slice(2);
 const [width, height] = size.split("x").map(Number);
 mkdirSync(out, { recursive: true });
 await holdHeavyLock();
-const server = await createServer({ server: { port: 5293, host: "127.0.0.1", strictPort: false }, logLevel: "error" });
+const server = await createServer({ server: { port: 5293, host: "127.0.0.1", strictPort: false, hmr: false, watch: null }, logLevel: "error" });
 await server.listen();
 const browser = await chromium.launch({ channel: "chrome", args: ["--use-angle=metal", "--enable-gpu"] });
 try {

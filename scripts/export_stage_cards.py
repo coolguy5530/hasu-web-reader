@@ -4,8 +4,8 @@
   uv run --group data scripts/export_stage_cards.py [--art-only]
 
 Writes public/assets/idol-stage/cards/:
-- cards.json {"sprites", "digits", "pages"} and cards-<n>.webp: every small card frame (image_card_frame_small_*), section icon and
-  the three sets of cost digits, as in export_stage_ui.py;
+- cards.json {"sprites", "digits", "pages"} and cards-<n>.webp: every small card frame (image_card_frame_small_*), section icon, mode icon,
+  a member's in the combo's row, and the three sets of cost digits, as in export_stage_ui.py;
 - icon/<SkillIcon>.webp: skill icons (icon_skill_*), of the library's skills;
 - art/<CardDatas id>.webp: the card's middle vertical picture, for the library's cards and the ones they add;
 - jacket/<JacketId>.webp: the songs'.
@@ -53,7 +53,7 @@ class Bundles:
 
 
 def sheet() -> None:
-    names = [c for c in INDEX.by_container if re.fullmatch(r"image_card_frame_small_(gauge_)?(token_)?[\d_]+", c) or re.fullmatch(r"icon_section_\d+", c)]
+    names = [c for c in INDEX.by_container if re.fullmatch(r"image_card_frame_small_(gauge_)?(token_)?[\d_]+", c) or re.fullmatch(r"icon_section_\d+|icon_mode_o(n|ff)_\d+_ingame|ui_ingame_link_signal_\d+|ui_combo_induce_icon_\d+", c)]
     s, digits = Sheet(), {}
     with ThreadPoolExecutor(6) as pool:
         for name, o in zip(names, pool.map(sprite, names)):

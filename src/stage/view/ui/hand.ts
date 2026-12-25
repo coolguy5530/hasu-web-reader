@@ -21,7 +21,7 @@ const outSine = (t: number) => Math.sin((Math.min(1, t) * Math.PI) / 2);
 /** What fills a card's face, on the hand's cards and on the ones that act on the stage */
 export interface Face { art: UiNode; frame: UiNode; icon: UiNode; cost: UiNode }
 
-export function showCard(face: Face, card: CardModel, pictures: CardPictures): void {
+export function showCard(face: Face, card: CardModel, pictures: CardPictures, cost = card.cost): void {
   const c = card.def;
   const set = (n: UiNode, p: ReturnType<CardPictures["art"]>) => {
     const s = n.img ?? n.spr!;
@@ -32,7 +32,7 @@ export function showCard(face: Face, card: CardModel, pictures: CardPictures): v
   set(face.frame, pictures.frame(c, card.live.set));
   set(face.icon, pictures.icon(card.skill?.data.icon ?? 0));
   face.cost.txt!.digits = pictures.costDigits(c);
-  face.cost.txt!.text = number(card.cost);
+  face.cost.txt!.text = number(cost);
 }
 
 class Button {
@@ -202,6 +202,12 @@ export class HandView {
     this.note = deck.to("_skillDescription");
     this.words = deck.to("_textSkillDescription");
     this.note.active = false;
+  }
+
+  /** where a card of the hand is on the canvas */
+  where(card: CardModel): { x: number; y: number; turn: number } | null {
+    const b = this.buttons.find((x) => x.card === card);
+    return b ? { x: b.node.m[4], y: b.node.m[5], turn: b.node.turn[2] } : null;
   }
 
   bind(live: Live): void {

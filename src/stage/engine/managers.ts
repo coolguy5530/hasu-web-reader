@@ -158,6 +158,12 @@ export class Missions {
     this.active = true;
     this.live.on.mission.next("new");
   }
+  /** the skip button (OnButtonSkipClick 0x436B310): the next one in 2 s */
+  skip(): void {
+    if (!this.active || this.wait > 0) return;
+    this.wait = 2;
+    this.live.on.mission.next("skip");
+  }
   update(dt: number): void {
     if (!this.active || this.wait <= 0) return;
     this.wait = f(this.wait - dt);

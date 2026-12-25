@@ -6,12 +6,14 @@ import { fitCamera, liveCamera } from "./camera";
 import { Dancer, type Dance } from "./dance";
 import type { CardDef, StageSet } from "../engine/data";
 import type { Live } from "../engine/live";
+import { CutIns } from "./cutins";
+import { SectionEffects } from "./sections";
 import { HeartsView } from "./hearts";
 import { CardPictures } from "./ui/cards";
 import { LiveScreen } from "./ui/liveScreen";
 import { ResultScreen } from "./ui/result";
-import { Screen } from "./ui/screen";
-import { SpineMesh, loadDancer } from "./spine";
+import { Screen, dropPictures, type Mat } from "./ui/screen";
+import { SpineMesh, loadDancer, type DancerModel } from "./spine";
 
 export interface StageCast {
   music: number;
@@ -21,8 +23,12 @@ export interface StageCast {
   models: (string | null)[];
 }
 
-/** the cards a deck can show, with the ドレスカード and extra special appeals its skills add, and their skills' icons */
-function cardsOf(set: StageSet): { cards: CardDef[]; icons: number[] } {
+/** サモン's cut-in (what 「1033528001」 adds) is in no dump: those special appeals play without one */
+const NOT_IN_DUMP = 80345010;
+
+/** the cards a deck can show, with the ドレスカード and extra special appeals its skills add, their skills' icons, and the special appeals' cut-ins */
+function cardsOf(set: StageSet): { cards: CardDef[]; icons: number[]; appeals: number[] } {
+  const appeals = new Set<number>();
   const cards = new Map<number, CardDef>();
   const icons = new Set<number>();
   const effects = new Set<number>();
@@ -48,6 +54,7 @@ function cardsOf(set: StageSet): { cards: CardDef[]; icons: number[] } {
         for (const t of set.appealTokens?.[v] ?? []) {
           bare(t.card);
           every(t.skill);
+          for (const [key, s] of Object.entries(set.skills)) if (key.startsWith(`${t.skill}:`)) appeals.add(s.look);
         }
       else if (set.effects[v]) effect(v);
     }
@@ -59,7 +66,14 @@ function cardsOf(set: StageSet): { cards: CardDef[]; icons: number[] } {
       cards.set(c.id, c);
       for (const key of [c.sa, c.skill, c.ability]) skill(key);
     }
-  return { cards: [...cards.values()], icons: [...icons] };
+  const center = set.deck.find((d) => d.chara === set.music.center)?.main?.sa;
+  if (center) appeals.add(set.skills[center].look);
+  return { cards: [...cards.values()], icons: [...icons], appeals: [...appeals].filter((a) => a && a !== NOT_IN_DUMP) };
+}
+
+/** the eActionTypes a deck's skills can have */
+function actionsOf(set: StageSet): Set<number> {
+  return new Set(Object.values(set.effects).map((e) => e.a));
 }
 
 export class StageView {
@@ -72,6 +86,11 @@ export class StageView {
   /** the live's own screen, over the stage (UiCamera: orthographic, 9.6 high either way) */
   ui!: Screen;
   screen!: LiveScreen;
+  cutins!: CutIns;
+  private sections!: SectionEffects;
+  /** the sections' effects on the stage, behind the dancers and in front of them */
+  private readonly behind = Screen.blank(50_000);
+  private readonly front = Screen.blank(1_000_000);
   result: ResultScreen | null = null;
   /** the result's up, over the stage */
   showResult = false;
@@ -83,7 +102,7 @@ export class StageView {
   private canvasSize = { width: 1080, height: 1920 };
 
   constructor(readonly canvas: HTMLCanvasElement) {
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, stencil: true });
     this.renderer.setClearColor(0x000000, 1);
     this.renderer.outputColorSpace = THREE.LinearSRGBColorSpace; // the game renders in gamma space
     this.renderer.toneMapping = THREE.NoToneMapping;
@@ -107,8 +126,12 @@ export class StageView {
     this.uiScene.add(ui.object);
     const shown = cardsOf(set);
     await cards.ready(shown.cards, shown.icons);
-    this.screen = new LiveScreen(ui, cards, (cue) => this.onSound(cue));
-    hearts.onSound = (cue) => this.onSound(cue);
+    this.screen = new LiveScreen(ui, cards, (cue) => !this.hush && this.onSound(cue));
+    this.cutins = new CutIns(ui, cards, new Map(cast.models.flatMap((k, i): [string, DancerModel][] => (k ? [[k, models[i]!]] : []))), (cue) => !this.hush && this.onSound(cue));
+    this.sections = new SectionEffects(ui, (cue) => !this.hush && this.onSound(cue));
+    await Promise.all([this.cutins.prepare(set, shown.appeals), this.sections.load(set), this.screen.panels.load(actionsOf(set))]);
+    this.scene.add(this.behind.object, this.front.object);
+    hearts.onSound = (cue) => !this.hush && this.onSound(cue);
     this.scene.add(background.object, hearts.object);
     background.fit(this.camera);
     models.forEach((m, i) => {
@@ -121,13 +144,20 @@ export class StageView {
 
   /** Show a live as it's played. */
   bind(live: Live): void {
+    this.live = live;
     this.hearts!.bind(live);
     this.screen.bind(live);
+    this.sections.bind(live);
+    this.cutins.bind(live, (card) => this.screen.hand.where(card));
   }
 
   /** Let go of the picture's memory; the canvas can't be drawn on again. */
   dispose(): void {
-    for (const d of this.dancers) d.spine.dispose();
+    for (const d of this.dancers) d.dispose();
+    this.cutins?.dispose();
+    this.sections?.dispose();
+    this.screen?.panels.dispose();
+    dropPictures();
     this.background?.dispose();
     this.renderer.dispose();
     this.renderer.forceContextLoss();
@@ -143,6 +173,7 @@ export class StageView {
     const unit = Math.min(width / 1080, height / 1920);
     const [w, h] = [width / unit, height / unit];
     this.canvasSize = { width: w, height: h };
+    if (this.screen) this.screen.panels.canvas = this.canvasSize;
     Object.assign(this.uiCamera, { left: -w / 2, right: w / 2, top: h / 2, bottom: -h / 2 });
     this.uiCamera.updateProjectionMatrix();
     this.pixels = unit * dpr;
@@ -158,7 +189,30 @@ export class StageView {
     this.hearts?.update(dt);
     this.screen.update(dt);
     this.ui.update(dt);
-    for (const d of this.dancers) d.advance(t);
+    this.cutins.update(dt, this.canvasSize.width);
+    this.sections.update(dt, this.canvasSize.width, this.canvasSize.height);
+    const down = this.live!.mental.isDown;
+    for (const d of this.dancers) {
+      d.advance(t);
+      if (down !== this.down) d.show(down ? "mentalDown" : "playing");
+      d.stand(dt);
+    }
+    this.down = down;
+  }
+  private down = false;
+  private live: Live | null = null;
+
+  /** The rest of the live is going by unseen: no cut-ins and no sounds. */
+  quiet(on: boolean): void {
+    this.hush = on;
+    this.cutins.quiet(on);
+  }
+  private hush = false;
+
+  /** Every dancer waiting for the start, dancing, or done. */
+  state(state: "ready" | "playing" | "finish"): void {
+    this.down = false;
+    for (const d of this.dancers) d.show(state);
   }
 
   /** The result screen's own scene, fetched while the song plays. */
@@ -177,6 +231,9 @@ export class StageView {
     this.hearts?.update(dt);
     this.screen.update(dt);
     this.ui.update(dt);
+    this.cutins.update(dt, this.canvasSize.width);
+    this.sections.update(dt, this.canvasSize.width, this.canvasSize.height);
+    for (const d of this.dancers) d.stand(dt);
     if (this.showResult && this.result) {
       this.result.update(dt);
       this.result.screen.update(dt);
@@ -192,7 +249,10 @@ export class StageView {
 
   render(): void {
     this.renderer.autoClear = true;
-    this.renderer.render(this.scene, this.camera);
+    const appeal = this.showResult ? null : this.cutins.takesStage;
+    for (const [s, where] of [[this.behind, "behind"], [this.front, "front"]] as const) s.draw(this.sections.roots(where).map((r) => ({ ...r, ...this.canvasSize })));
+    if (appeal) this.renderer.clear();
+    else this.renderer.render(this.scene, this.camera);
     const { width, height } = this.canvasSize;
     const result = this.showResult ? this.result : null;
     const screen = result?.screen ?? this.ui;
@@ -205,7 +265,11 @@ export class StageView {
     } else {
       const root = this.ui.nodes.find((n) => n.name === "SafeArea")!;
       const over = this.ui.nodes.find((n) => n.name === "Overlay")!;
-      screen.draw([root, over].map((node) => ({ node, m: [1, 0, 0, 1, 0, 0] as [number, number, number, number, number, number], width, height })));
+      const [here, world]: [Mat, Mat] = [[1, 0, 0, 1, 0, 0], [1 / screen.unit, 0, 0, 1 / screen.unit, 0, 0]];
+      const { panels } = this.screen;
+      const all = [{ node: this.cutins.root, m: world }, { node: panels.world, m: world }, ...panels.roots().map((node) => ({ node, m: here })), { node: root, m: here }, { node: over, m: here }, ...this.sections.roots("gauges")];
+      if (appeal) all.push({ node: appeal.root, m: world });
+      screen.draw(all.map((a) => ({ ...a, width, height })));
     }
     this.renderer.autoClear = false;
     this.renderer.render(this.uiScene, this.uiCamera);

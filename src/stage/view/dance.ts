@@ -4,8 +4,8 @@
  *
  * The clip rules are SpineAnimationStateMixerBehaviour.ProcessFrame's (client 5.1.0, RVA 0x82F6ED4).
  */
-import type * as THREE from "three";
-import type { SpineMesh } from "./spine";
+import * as THREE from "three";
+import { SpineMesh } from "./spine";
 
 /**
  * [start, length, clip in, speed, animation, loops, mix seconds (null: the skeleton's default), holds the one before, alpha].
@@ -37,10 +37,40 @@ function sample(keys: Keys, t: number): number {
   return v0 + ((v1 - v0) * (t - t0)) / (t1 - t0);
 }
 
+/** Start the clips from `next` on that `t` has reached, on a track of the model's; the first one still to come. */
+export function startClips({ state }: SpineMesh, clips: DanceClip[], next: number, t: number, track: number): number {
+  for (; next < clips.length && clips[next][0] <= t; next++) {
+    const [start, , clipIn, speed, name, loops, mix, hold = 0, alpha = 1] = clips[next];
+    const current = state.getCurrent(track);
+    if (name === null) {
+      if (mix! >= 0) state.setEmptyAnimation(track, mix!);
+      else if (current) current.timeScale = 0;
+      continue;
+    }
+    // one that eases in with nothing before it eases in from the setup pose
+    const e = !current && mix ? (state.setEmptyAnimation(track, 0), state.addAnimation(track, name, !!loops, 0)) : state.setAnimation(track, name, !!loops);
+    e.trackTime = Math.fround((t - start) * speed + clipIn);
+    e.timeScale = speed;
+    e.eventThreshold = e.mixDrawOrderThreshold = e.mixAttachmentThreshold = THRESHOLD;
+    e.holdPrevious = !!hold;
+    e.alpha = alpha;
+    if (mix !== null) e.mixDuration = mix;
+  }
+  return next;
+}
+
+/** GameDefine.eCharacterState, and the animation each has besides the dance (CharacterAnimationContainer's constructor 0x42E23F8) */
+export type DancerState = "ready" | "playing" | "mentalDown" | "finish";
+const ALONE: Record<Exclude<DancerState, "playing">, string> = { ready: "quest_dance_general01", mentalDown: "quest_dance_mentaldown", finish: "quest_dance_general01" };
+
 /** One dancer on the song's timeline. Times are the song's, in seconds. */
 export class Dancer {
+  readonly object = new THREE.Group();
   private next = 0;
   private time = 0;
+  /** the one that stands in while it isn't dancing (QuestLiveCharacterSpine's sub, 0x4322F68): the dance goes on unseen */
+  private readonly alone: SpineMesh;
+  private state: DancerState = "playing";
 
   constructor(
     readonly spine: SpineMesh,
@@ -49,11 +79,38 @@ export class Dancer {
     for (const c of part.clips) {
       if (c[4] !== null && !spine.skeleton.data.findAnimation(c[4])) throw new Error(`the dance needs ${c[4]}, which the model doesn't have`);
     }
+    this.alone = new SpineMesh(spine.model);
+    this.object.add(spine.mesh, this.alone.mesh);
     this.seek(0);
+    this.show("ready");
   }
 
-  get object(): THREE.Object3D {
-    return this.spine.mesh;
+  /** ChangeAnimation: the state's own animation from its start, where the dancer is now. */
+  show(state: DancerState): void {
+    const before = this.state;
+    this.state = state;
+    const { spine, alone } = this;
+    spine.mesh.visible = state === "playing";
+    alone.mesh.visible = !spine.mesh.visible;
+    if (state === "playing") return;
+    if (state === "finish" && before !== "mentalDown") {
+      alone.state.clearTracks(); // ForceResetSub (ClearWait 0x433F264): not while mental is down
+      alone.skeleton.setToSetupPose();
+    }
+    const e = alone.state.setAnimation(0, ALONE[state], true);
+    if (state !== "finish") e.mixDuration = 0;
+    alone.mesh.position.copy(spine.mesh.position);
+    alone.mesh.scale.copy(spine.mesh.scale);
+    alone.mesh.renderOrder = spine.mesh.renderOrder;
+    alone.update(0);
+  }
+  /** the one standing in moves on by itself */
+  stand(dt: number): void {
+    if (this.state !== "playing") this.alone.update(dt);
+  }
+  dispose(): void {
+    this.spine.dispose();
+    this.alone.dispose();
   }
 
   /** Jump: play from a little before, so the pose at `t` has the mix it would have had. */
@@ -84,23 +141,7 @@ export class Dancer {
       this.spine.update(dt);
     } else {
       state.update(dt);
-      for (; this.next < clips.length && clips[this.next][0] <= t; this.next++) {
-        const [start, , clipIn, speed, name, loops, mix, hold = 0, alpha = 1] = clips[this.next];
-        const current = state.getCurrent(0);
-        if (name === null) {
-          if (mix! >= 0) state.setEmptyAnimation(0, mix!);
-          else if (current) current.timeScale = 0;
-          continue;
-        }
-        // one that eases in with nothing before it eases in from the setup pose
-        const e = !current && mix ? (state.setEmptyAnimation(0, 0), state.addAnimation(0, name, !!loops, 0)) : state.setAnimation(0, name, !!loops);
-        e.trackTime = Math.fround((t - start) * speed + clipIn);
-        e.timeScale = speed;
-        e.eventThreshold = e.mixDrawOrderThreshold = e.mixAttachmentThreshold = THRESHOLD;
-        e.holdPrevious = !!hold;
-        e.alpha = alpha;
-        if (mix !== null) e.mixDuration = mix;
-      }
+      this.next = startClips(this.spine, clips, this.next, t, 0);
       this.spine.update(0);
     }
     const { mesh } = this.spine;

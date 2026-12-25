@@ -11,6 +11,7 @@ import type { Batch } from "./batch";
 import type { CardPictures } from "./cards";
 import { digits, grouped, number } from "./digits";
 import { HandView } from "./hand";
+import { Panels } from "../panels";
 import { Overlays } from "./overlay";
 import { simple } from "./pictures";
 import type { Screen, UiNode } from "./screen";
@@ -32,8 +33,18 @@ export class LiveScreen {
   private readonly buttons: { node: UiNode; press: () => void }[] = [];
   /** the pause button */
   onPause: () => void = () => {};
+  onSkip: () => void = () => {};
+  /** on with the song it's holding */
+  onGoOn: () => void = () => {};
+  onSwitch: (what: "skills" | "collect" | "wait", on: boolean) => void = () => {};
+  /** the wait switch, and whether it's holding the song now */
+  waits = false;
+  set waiting(on: boolean) {
+    this.root.to("_cancelWaitButton").active = this.root.to("_cancelWaitObject").active = on;
+  }
   private readonly begin: ((live: Live) => void)[] = [];
   readonly overlays: Overlays;
+  readonly panels: Panels;
 
   constructor(readonly screen: Screen, private readonly pictures: CardPictures, private readonly onSound: (cue: string) => void) {
     this.root = screen.script("QuestLiveController");
@@ -48,6 +59,11 @@ export class LiveScreen {
     this.autoButtons();
     this.specialAppeal();
     this.deckCounts();
+    this.panels = new Panels(screen, pictures, (cue) => this.onSound(cue));
+    this.buttons.push(...this.panels.buttons);
+    this.switchDeck();
+    this.buttons.push({ node: this.root.to("_cancelWaitButton"), press: () => this.onGoOn() });
+    this.buttons.push({ node: this.root.to("_skipButton"), press: () => this.onSkip() });
     this.buttons.push({ node: this.root.to("_pauseButton"), press: () => this.onPause() });
   }
 
@@ -55,12 +71,31 @@ export class LiveScreen {
     this.live = live;
     this.hand.bind(live);
     for (const f of this.begin) f(live);
+    this.panels.bind(live);
   }
   update(dt: number): void {
     this.overlays.update(dt);
     if (!this.live) return;
     this.hand.update(dt);
     for (const t of this.ticks) t(dt);
+    this.panels.update(dt);
+  }
+
+  /** QuestLiveSwitchDeckButton (0x436B4B4..0x436B808): between a deck and the ドレスカード it was split into */
+  private switchDeck(): void {
+    const s = this.screen.script("QuestLiveSwitchDeckButton");
+    const button = s.to("_buttonSwitchDeck");
+    const faces = s.pictures("_switchDeckButtonSprites");
+    this.ticks.push(() => {
+      const { deck, appeals } = this.live;
+      // with added special appeals, it's in their list instead
+      s.node.active = deck.isSplit && appeals.length <= 1;
+      button.img!.sprite = faces[deck.side] ?? faces[0];
+    });
+    this.buttons.push({ node: button, press: () => {
+      this.onSound("se_quest_cardchange_0001");
+      this.live.hand.switchDeck();
+    } });
   }
 
   // --- touch, in the canvas's units from its middle
@@ -70,16 +105,12 @@ export class LiveScreen {
     if (this.screen.hit(this.root.to("_heartCollectionButton"), x, y)) this.live?.collect();
   }
 
-  /** What the game's Initialize methods switch off for a live like this one. */
+  /** What the game's Initialize methods switch off for every live; the panels switch on what this one has. */
   private hide(): void {
     const { screen, root } = this;
-    const genesis = screen.script("QuestLiveGenesisSkillGauge");
-    const mode = screen.script("QuestLiveModeManager");
     for (const n of [
       root.to("_cancelWaitButton"), root.to("_cancelWaitObject"), root.to("_switchDeckButton"), root.to("_countDown"), root.to("_ingameMissionUI"),
-      root.to("_comboInduceUI"), root.to("_liveCanvas"), genesis.to("genesisObject"), genesis.to("genesisLeftGaugeObject"),
-      genesis.to("genesisRightGaugeObject"), genesis.to("genesisFlowerCountMark"), mode.to("_background"), mode.to("_modeIcon"), mode.to("_modeChangeInduceObj"),
-      screen.script("SectionNoticeComponent").to("_canvas"),
+      root.to("_comboInduceUI"), root.to("_liveCanvas"), screen.script("SectionNoticeComponent").to("_canvas"),
     ]) n.active = false;
   }
 
@@ -326,9 +357,9 @@ export class LiveScreen {
         node.find("ImageOff").active = !get();
       });
     };
-    toggle("_autoUseSkill", () => this.live.auto.skills, (v) => (this.live.auto.skills = v));
-    toggle("_autoCollectHeart", () => this.live.auto.collect, (v) => (this.live.auto.collect = v));
-    toggle("_autoWait", () => false, () => {});
+    toggle("_autoUseSkill", () => this.live.auto.skills, (v) => this.onSwitch("skills", v));
+    toggle("_autoCollectHeart", () => this.live.auto.collect, (v) => this.onSwitch("collect", v));
+    toggle("_autoWait", () => this.waits, (v) => this.onSwitch("wait", v));
     this.ticks.push(() => {
       for (const f of ["_tmpAutoHeartCountOff", "_tmpAutoHeartCountOn"]) s.to(f).txt!.text = number(this.live.auto.collectAt);
     });

@@ -9,32 +9,43 @@ import * as THREE from "three";
 import type { RGBA } from "./data";
 
 export type Point = [x: number, y: number, u: number, v: number];
+/** What a run of triangles has to do with the sprite masks: nothing, be one, wipe one, or show only inside or outside of them */
+export const MASK = { none: 0, set: 1, wipe: 2, inside: 3, outside: 4 } as const;
+export type MaskUse = (typeof MASK)[keyof typeof MASK];
+/** How a triangle mixes with what's under it: alpha, additive, colours premultiplied already (Spine's), multiplied (its own blend state),
+ * plain added, solid */
+export const MIX = { alpha: 0, add: 1, premultiplied: 2, multiply: 3, plain: 4, solid: 5 } as const;
 /** A rounded rectangle everything inside a mask is cut to, in its own space: `at` maps the screen into it. */
 export interface Clip { at: number[]; half: [number, number]; radius: number }
 
 const STRIDE = 14;
 const VERTEX = `
 in vec2 position; in vec2 uv; in vec4 color; in float add; in vec4 clip; in float radius;
-uniform mat4 projectionMatrix;
+uniform mat4 to;
 out vec2 vUv; out vec4 vColor; out float vAdd; out vec2 vIn, vHalf; out float vRadius;
 void main() {
   vUv = uv; vColor = color; vAdd = add;
   vIn = clip.xy; vHalf = abs(clip.zw); vRadius = radius;
-  gl_Position = projectionMatrix * vec4(position, -1.0, 1.0);
+  gl_Position = to * vec4(position, -1.0, 1.0);
 }`;
 const FRAGMENT = `
 precision highp float;
-uniform sampler2D map;
+uniform sampler2D map; uniform float cutoff;
 in vec2 vUv; in vec4 vColor; in float vAdd; in vec2 vIn, vHalf; in float vRadius;
 out vec4 pixel;
 void main() {
   vec4 c = texture(map, vUv) * vColor;
+  if (c.a < cutoff) discard;
+  float k = 1.0;
   if (vHalf.x > 0.0) {
     vec2 q = abs(vIn) - vHalf + vRadius;
     float d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - vRadius;
-    c.a *= clamp(0.5 - d / max(fwidth(d), 1e-5), 0.0, 1.0);
+    k = clamp(0.5 - d / max(fwidth(d), 1e-5), 0.0, 1.0);
   }
-  pixel = vec4(c.rgb * c.a, c.a * (1.0 - vAdd));
+  pixel = vAdd < 1.5 ? vec4(c.rgb * c.a, c.a * (1.0 - vAdd)) * k
+    : vAdd < 2.5 ? c * k
+    : vAdd < 3.5 ? vec4(mix(vec3(1.0), c.rgb, c.a * k), 1.0)
+    : vec4(c.rgb, vAdd < 4.5 ? 0.0 : 1.0) * k;
 }`;
 
 export class Batch {
@@ -44,9 +55,14 @@ export class Batch {
   private buffer!: THREE.InterleavedBuffer;
   private nv = 0;
   private ni = 0;
-  private runs: { map: THREE.Texture; from: number; count: number }[] = [];
-  private readonly materials = new Map<THREE.Texture, number>();
+  private runs: { map: THREE.Texture; mask: MaskUse; cutoff: number; multiply: boolean; from: number; count: number }[] = [];
+  private readonly materials = new Map<THREE.Texture, Map<string, number>>();
   clip: Clip | null = null;
+  mask: MaskUse = MASK.none;
+  /** from the canvas to the picture */
+  readonly to = { value: new THREE.Matrix4() };
+  /** a mask's alpha cutoff */
+  cutoff = 0;
 
   constructor(order: number) {
     this.mesh = new THREE.Mesh(new THREE.BufferGeometry(), []);
@@ -78,6 +94,8 @@ export class Batch {
     this.nv = this.ni = 0;
     this.runs = [];
     this.clip = null;
+    this.mask = MASK.none;
+    this.cutoff = 0;
   }
 
   /** A convex shape, its points in order. `m`: the 2 × 3 matrix [a, b, c, d, x, y] from its space to the screen's. */
@@ -87,51 +105,94 @@ export class Batch {
     if ((this.nv + n) * STRIDE > this.data.length || this.ni + (n - 2) * 3 > this.index.length) {
       this.grow((this.data.length / STRIDE) * 2 + n, this.index.length * 2 + n * 3);
     }
-    const { data, index, clip } = this;
+    const { index } = this;
     const first = this.nv;
-    for (const [px, py, u, v] of points) {
-      const x = m[0] * px + m[2] * py + m[4];
-      const y = m[1] * px + m[3] * py + m[5];
-      const o = this.nv++ * STRIDE;
-      data[o] = x;
-      data[o + 1] = y;
-      data[o + 2] = u;
-      data[o + 3] = v;
-      data[o + 4] = color[0];
-      data[o + 5] = color[1];
-      data[o + 6] = color[2];
-      data[o + 7] = color[3];
-      data[o + 8] = add;
-      if (clip) {
-        const c = clip.at;
-        data[o + 9] = c[0] * x + c[2] * y + c[4];
-        data[o + 10] = c[1] * x + c[3] * y + c[5];
-        data[o + 11] = clip.half[0];
-        data[o + 12] = clip.half[1];
-        data[o + 13] = clip.radius;
-      } else data[o + 11] = data[o + 12] = 0;
-    }
+    for (const p of points) this.point(p[0], p[1], p[2], p[3], m, color, add);
     const start = this.ni;
     for (let i = 2; i < n; i++) {
       index[this.ni++] = first;
       index[this.ni++] = first + i - 1;
       index[this.ni++] = first + i;
     }
+    this.run(map, start, add === MIX.multiply);
+  }
+  /** Triangles by index: `xy` and `uv` in pairs, `colors` four bytes a point. */
+  triangles(xy: ArrayLike<number>, uv: ArrayLike<number>, colors: ArrayLike<number>, index: ArrayLike<number>, from: number, count: number, m: ArrayLike<number>, map: THREE.Texture, add = 0): void {
+    let lo = Infinity;
+    let hi = -1;
+    for (let i = from; i < from + count; i++) {
+      lo = Math.min(lo, index[i]);
+      hi = Math.max(hi, index[i]);
+    }
+    if (hi < 0) return;
+    const n = hi - lo + 1;
+    if ((this.nv + n) * STRIDE > this.data.length || this.ni + count > this.index.length) this.grow((this.data.length / STRIDE) * 2 + n, this.index.length * 2 + count);
+    const first = this.nv;
+    const c = [0, 0, 0, 0];
+    for (let k = lo; k <= hi; k++) {
+      for (let j = 0; j < 4; j++) c[j] = colors[k * 4 + j] / 255;
+      this.point(xy[k * 2], xy[k * 2 + 1], uv[k * 2], uv[k * 2 + 1], m, c, add);
+    }
+    const start = this.ni;
+    for (let i = from; i < from + count; i++) this.index[this.ni++] = first + index[i] - lo;
+    this.run(map, start, add === MIX.multiply);
+  }
+
+  private point(px: number, py: number, u: number, v: number, m: ArrayLike<number>, color: ArrayLike<number>, add: number): void {
+    const { data, clip } = this;
+    const x = m[0] * px + m[2] * py + m[4];
+    const y = m[1] * px + m[3] * py + m[5];
+    const o = this.nv++ * STRIDE;
+    data[o] = x;
+    data[o + 1] = y;
+    data[o + 2] = u;
+    data[o + 3] = v;
+    data[o + 4] = color[0];
+    data[o + 5] = color[1];
+    data[o + 6] = color[2];
+    data[o + 7] = color[3];
+    data[o + 8] = add;
+    if (clip) {
+      const c = clip.at;
+      data[o + 9] = c[0] * x + c[2] * y + c[4];
+      data[o + 10] = c[1] * x + c[3] * y + c[5];
+      data[o + 11] = clip.half[0];
+      data[o + 12] = clip.half[1];
+      data[o + 13] = clip.radius;
+    } else data[o + 11] = data[o + 12] = 0;
+  }
+  private run(map: THREE.Texture, start: number, multiply: boolean): void {
+    const { mask, cutoff } = this;
     const last = this.runs[this.runs.length - 1];
-    if (last && last.map === map) last.count += this.ni - start;
-    else this.runs.push({ map, from: start, count: this.ni - start });
+    if (last && last.map === map && last.mask === mask && last.cutoff === cutoff && last.multiply === multiply) last.count += this.ni - start;
+    else this.runs.push({ map, mask, cutoff, multiply, from: start, count: this.ni - start });
+  }
+  /** Forget a picture that's gone. */
+  forget(map: THREE.Texture): void {
+    for (const k of this.materials.get(map)?.values() ?? []) this.mesh.material[k].dispose();
+    this.materials.delete(map);
   }
 
   end(): void {
     const { geometry, material } = this.mesh;
     geometry.clearGroups();
     for (const r of this.runs) {
-      let k = this.materials.get(r.map);
+      let uses = this.materials.get(r.map);
+      if (!uses) this.materials.set(r.map, (uses = new Map()));
+      const key = `${r.mask}:${r.cutoff}:${r.multiply}`;
+      let k = uses.get(key);
       if (k === undefined) {
-        this.materials.set(r.map, (k = material.length));
+        uses.set(key, (k = material.length));
+        const drawn = r.mask === MASK.none || r.mask >= MASK.inside;
         material.push(new THREE.RawShaderMaterial({
-          glslVersion: THREE.GLSL3, uniforms: { map: { value: r.map } }, vertexShader: VERTEX, fragmentShader: FRAGMENT, transparent: true, depthTest: false, depthWrite: false,
-          side: THREE.DoubleSide, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
+          glslVersion: THREE.GLSL3, uniforms: { to: this.to, map: { value: r.map }, cutoff: { value: r.cutoff } },
+          colorWrite: drawn, stencilWrite: r.mask !== MASK.none, stencilRef: r.mask === MASK.wipe ? 0 : 1,
+          stencilFunc: r.mask === MASK.inside ? THREE.EqualStencilFunc : r.mask === MASK.outside ? THREE.NotEqualStencilFunc : THREE.AlwaysStencilFunc,
+          stencilZPass: drawn ? THREE.KeepStencilOp : THREE.ReplaceStencilOp,
+          vertexShader: VERTEX, fragmentShader: FRAGMENT, transparent: true, depthTest: false, depthWrite: false,
+          side: THREE.DoubleSide, blending: THREE.CustomBlending, 
+          blendSrc: r.multiply ? THREE.ZeroFactor : THREE.OneFactor, blendDst: r.multiply ? THREE.SrcColorFactor : THREE.OneMinusSrcAlphaFactor,
+          blendSrcAlpha: r.multiply ? THREE.ZeroFactor : THREE.OneFactor, blendDstAlpha: r.multiply ? THREE.OneFactor : THREE.OneMinusSrcAlphaFactor,
         }));
       }
       geometry.addGroup(r.from, r.count, k);

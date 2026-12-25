@@ -47,7 +47,7 @@ export class Presenter {
   bonusScore = new Subject<number>(); // ForSkillBonusScoreValueSubject
   modeChange = new Subject<number>(); // OnAfterModeStateChange
   genesis = new Subject<boolean>(); // OnSkillGenesis and OnFinishSkillGenesis
-  mission = new Subject<"new" | "clear">();
+  mission = new Subject<"new" | "clear" | "skip">();
   cardGauge = new Subject<CardModel>(); // OnSkillCardGaugeUpdate
   deckSplit = new Subject<boolean>();
   appealsChange = new Subject(); // OnSkillAddSpecialAppealToken
@@ -69,6 +69,11 @@ export class Presenter {
   boardChange = new Subject();
   cardLeavesStage = new Subject<CardModel>(); // ForSkillCardMoveInduceSubject
   cardUsed = new Subject<{ card: CardModel; cost: number }>();
+  /** a special appeal, the center's or an added one */
+  appealUsed = new Subject<SkillModel>();
+  /** a section's rule starts and ends (OnStartSectionEffect, OnStopSectionEffect), and which of its pictures it shows */
+  sectionEffect = new Subject<{ action: number; look: number }>();
+  sectionEffectEnd = new Subject<number>();
   clearSearch = new Subject(); // OnSkillResetCardSearchParam
   checkReloads = new Subject(); // OnSkillCheckDeckOut
   afterReload = new Subject(); // AfterDeckReloadSubject
@@ -333,6 +338,7 @@ export class Live {
     const { skill } = a;
     const { cost } = skill;
     this.ap.use(cost);
+    this.on.appealUsed.next(skill);
     skill.activate(cost, false);
     if (a.token) {
       const wait = f(a.token.cool * f(f(this.set.music.songTime) / 10000));

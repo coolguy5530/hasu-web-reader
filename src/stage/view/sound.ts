@@ -87,9 +87,21 @@ export class StageSound {
     return Math.max(0, this.ctx.currentTime - this.from - (this.ctx.outputLatency || this.ctx.baseLatency || 0));
   }
 
+  /** Fetch sounds that will be wanted. A cue's name can go on after an "@" (SoundManager.GetCueNameOffset). */
+  async ready(names: Iterable<string>): Promise<void> {
+    await Promise.all([...new Set(names)].map(async (name) => {
+      if (this.effects.has(name)) return;
+      const file = name in this.json.se ? name : Object.keys(this.json.se).find((k) => k.startsWith(`${name}@`));
+      if (!file) return;
+      const r = await fetch(assetUrl(`${base}/${file}.webm`));
+      if (r.ok) this.effects.set(name, await this.ctx.decodeAudioData(await r.arrayBuffer()));
+    }));
+  }
+
   effect(name: string): void {
     const buffer = this.effects.get(name);
-    if (!buffer || this.ctx.state !== "running") return;
+    if (this.ctx.state !== "running") return;
+    if (!buffer) return void this.ready([name]).then(() => this.effects.has(name) && this.effect(name));
     const n = new AudioBufferSourceNode(this.ctx, { buffer });
     n.connect(this.seOut);
     n.start();
