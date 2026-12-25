@@ -1,0 +1,193 @@
+# School Idol Stage (スクールアイドルステージ) in the browser
+
+The game's card game, `Tecotec.QuestLive` in the code ("スクステ"). Being rebuilt for the beta lane from the game's own code
+and data; nothing in it may be invented (the user, 2026-12-23). Out of scope: Live Grand Prix, raids and other multiplayer,
+story mode, drops and levelling (every card is at max level).
+
+The code is on `beta-slice/idol-stage` (`docs/beta.md`), not `main`; this page is `main`'s.
+
+**Status (2026-12-24):** every card effect, section effect and stage skill, all 236 songs, 549 cards and 3,289 solo stages
+(Standard, Learning, Dream, Daily, Grade, Grade Challenge), with the game's deck rules. The page (`stage.html`) picks a stage, song and
+deck and plays the live from the countdown to the result. The engine matches the one recorded play to the last LOVE. What isn't the
+game's is under "What stands in", below.
+
+## Rules for working on it
+
+- Each engine file says which class it ports and the address (RVA, client 5.1.0) of every method. Numbers come from
+  masterdata or the binary's own constants.
+- An effect, section or stage skill that isn't ported stops the deck or stage from loading and says which. It's never
+  skipped or approximated.
+- Read the method before porting it. Guesses made while writing this were wrong three times: that a card leaving the hand
+  ends its abilities (each one ends itself), the order of the sections, and when a live ends.
+
+## Where things are
+
+| What | Where |
+| --- | --- |
+| The rules | `Tecotec.QuestLive.Live` and `.Skill`, dump.cs ~363851–385960: 230 classes |
+| Engine | `src/stage/engine/`, no DOM: `new Live(set, bonus, rng)`, `start()`, `tick(songTime)`, `use(i)`, `collect()`, `specialAppeal()` |
+| Tests | `node --experimental-strip-types --test src/stage/engine/*.test.mjs` (the engine's in CI): the recorded play, every song to its end, every card used, every stage loaded, the lent decks valid |
+| Data | `public/data/idol-stage/`: `cards.json`, `songs.json`, `sections.json`, `rental.json`, `chart/<song>.json`, `stages/<mode>.json`, by `scripts/build_stage_data.py`; `src/stage/library.ts` joins them and has the deck rules |
+| Page | `src/stage/page/`; `?mode=&group=&stage=&song=` opens a stage, decks are in this browser |
+| Picture | `src/stage/view/`. `node src/stage/tools/flow.mjs <out> 390x844 [skip to second] [query]` plays a stage and takes a picture at each step; `act.mjs <out> 390x844 20/1/0.5,2` uses a card (or `appeal`, or a line of JS on the live) at a song time and takes pictures after it |
+| Its assets | `live/idol-stage/` in the bucket and the store: `spine/`, `dance/`, `bg/`, `fx/`, `ui/`, `cards/`, `heart/`, `sound/`, by `scripts/export_stage_{spine,background,effects,ui,cards,hearts,sound}.py`. Under `live/` because the signer already serves that prefix |
+| Charts | `musicscore_<id>.csv`, 236: when hearts, mood changes and sections come |
+| The recorded play | `src/stage/engine/fixtures/recorded-play.json`, from the MEGA captures (all six that hold a play have the same one) |
+| Live screen, result screen | `QuestLive.unity` and `QuestLiveResult.unity`: level5 and level6 of the client's `data.unity3d` |
+| Sound effects | `quest.acb`: 1,095 `se_quest_*` cues, named by use; 1,044 are special appeals, one a card |
+
+**Reading the code.** `.inspect-tmp/idol-stage/` (not in git) turns the compiled methods into readable statements with the
+game's own names: `rd.sh <Class::Method | 0xRVA>` reads one, `view/<Class>.txt` has every class of the card game,
+`blob.py <hash> <count> <f|i>` reads a C# array's values. It flags a call it couldn't place (`!! LOST`); check the raw
+disassembly (`docs/game-data.md`) when something looks missing. `extract_raw.py` decodes the charts and masterdata from
+`llll-assets-raw.7z` (all 486 files, about 4 minutes). The masterdata we use is the final version: 249 of 250 tables are
+byte-identical to the R2606002 catalog's, and the other (`chaptermissions`) isn't used here.
+
+## How a live works
+
+One frame (`QuestLiveController.AlterUpdate`, 0x433F688), in order: AP, voltage, mental, hand, the chart's keys up to now
+(hearts, mood, section changes), hearts running out, then everything timed. It ends with the song's timeline or the chart,
+whichever is first (0x43748B8): ハートにQ's timeline is 106.0 s, its chart 106.875 s.
+
+- **Singers.** Only the song's center and singers count for LOVE, mental and beats (`GetMasterData`, 0x434D554). The rest of
+  the deck only brings cards. Side styles add a tenth of their stats (`CardParameter`, 0x4339110).
+- **Beat hearts** (0x433465C): each singer's `ceil(BeatPoint × song's BeatPointCoefficient / 10000 × 0.01 × mood)`, averaged,
+  rounded up. Mood is ×(1 + |mood| / 100) for the singers who like that side, half as much for ニュートラル ones.
+- **Hearts** last 1/12 of the song, and every skill used gives them 1/120 more. Ones that run out, or don't fit under the
+  limit (100), are worth a fifth.
+- **LOVE** (0x4329E64): `ceil(average appeal × 120000) × heart rank × hearts × LOVE bonuses`, rounded up. Appeal is each stat
+  (×1.5 for the song's type) over the song's seconds and 1000. The ranks are ×1, 2, 2.5, 3, 3.5.
+- **Heart rank** (0x4340518): voltage level × hearts on stage against 100 / 200 / 360 / 720, kept inside the level's range in
+  `StageVoltageLevelSettings`: level 5 and up is never under rank 1.
+- **Voltage**: a point every `SongTime × BaseGainVoltage / 10000` ms. **Mental**: the singers' average, one lost every
+  `SongTime × BaseUseMental / 10000` ms. At 0 it's down: AP and skills stop and voltage drops 3 levels, until 60 % is back
+  (1/20 of the song).
+- **AP**: a point every `ApIncrement` ms, slowed by `1 / (1 - 0.1 × empty slots)`, at most 20 times. An empty slot is a missing
+  main card or side style (two a member up to the 103rd's songs, one after).
+- **Hand**: starts at 5, never under 3 or over 8. Draws are by weight (`UnityEngine.Random.Range`), the discards go back when
+  the deck is out, and a deck holds at most 100 cards. A skill can be used every 1/256 of the song.
+- **Sections** (0x43518C8): the stage's section 0 is the *fever's*. It plays in the song's fever section (`FeverSectionNo`),
+  and the others follow in order around it.
+- **Auto** (0x4314240) uses the cheapest card, the first in the hand, twice a second at most, and
+  collects when hearts are about to run out or 100 are waiting. On the page playing cards starts off and collecting on, both kept in
+  this browser (the game's defaults are in its save data's code, not read).
+- **Wait** (0x433FB64, `src/stage/wait.ts`): the song holds when the cards that can be played change, until one is, or the button that
+  goes on. **Skip** (0x4346894): the rest plays itself in 0.03333 s steps, unseen.
+
+Fixed numbers: skill values are over 10000, percentages over 100. A detail the masterdata leaves out takes its class's default
+(`DefaultDetailList` in the constructor, `get_DefaultDetailParams` for sections), else 0: port those lists with the effect. A
+section with no voltage-level details is one level more, not nothing.
+
+## The picture
+
+Everything 3D is one camera, `LiveCamera`: 36° at (0, 0, −35) for 9:16, and `CameraAdjuster.Adjust` (0x427CFD0) moves it for
+other shapes. The project is in gamma space: colours go to the screen as stored. Sorting layers, back to front: Default (the
+background), QuestLiveStage (dancers, hearts), QuestLiveUi, QuestLiveTapEffect, TopObject.
+
+**Dancers.** `ingame_chara_sd_spine_<chara>_<SpineId of the singer's main card>`: a Spine 4.2.43 skeleton, one or more atlas
+pages, premultiplied. The center stands at position 0 and the others follow in the song's singer order
+(`SingerCharacterPositionId`, 0x4351B2C). The song's prefab `music_timeline_<id>` moves them (position and `OrderInLayer`,
+rounded to a whole number) and gives each a playable of animation clips.
+- A clip starts with the skeleton's own 0.2 s mix. The `mixDuration` stored in the clip only counts when `customDuration` is set
+  (four clips in ハートにQ: 0, a hard cut).
+- The slots marked multiply draw as normal ones: the skeleton assets have no blend-mode materials. So `spine-core` with our own
+  mesh, not `spine-threejs`, which would honour them (and wants three under 0.185).
+
+**Background.** `quest_bg_<BackGroundId>`, a picture and particle systems on `StageCanvas`: a plane 100 from the camera, scaled so
+864 × 864 always fits. The picture is opaque and writes depth (URP Unlit), so particles behind its plane are hidden. The
+classroom's light shafts, glow and flare never show in the game: their meshes aren't readable and the stock additive shader
+can't draw them instanced, so Unity draws nothing. The exporter leaves such systems out and says so. `src/live/particles.ts` plays the particles. This is what its live exports leave out (#505):
+- mesh particles turn on all three axes: basis × system scale × Euler(x, y, z) × size;
+- size limits are a fraction of the view's width at the particle's distance, not its height;
+- prewarm goes on until the longest-lived particle would have died.
+
+**Hearts.** `QuestLiveHeartObject` (0x433578C..0x4337448) moves them with DOTween; `src/stage/view/hearts.ts` does the same sums,
+`tween.ts` has the eases as the client's DOTween has them (default OutQuad; the swelling is InOutFlash, a second there and back).
+- Up to 50 stay on stage and 50 of a batch are drawn (`HeartShowLimitCount` 50 in a new save); the rest pass and fade, or are only
+  counted. Each instance keeps one place on the floor, which curves up and back towards the sides (0x4335810).
+- A beat's hearts rise unseen and then appear; a skill's fly in from beside the camera. With under 3 s left they blink every 0.2 s.
+- Collected ones jump to the middle of the score board, 50 of the screen's pixels up. We count those 50 at 1080 wide.
+- Their colours are the rank's: blue, green, orange, pink, purple.
+
+**Sound.** The song's timeline plays its cue from 0, so the song is the clock (`sound.ts`). `sound.json` has each sheet's AcbVolume (the
+song's 0.31), which the game's CRI runtime applies. Not looked at yet: whether the bank limits how many heart chimes sound at once.
+
+**Cut-ins** (`cutins.ts`, `cutin.ts`, `scripts/export_stage_effects.py`). A used card flies to the middle in 0.25 s and flashes; half way
+through the flash its skill's window comes in at the right with the card's own dancer (skin `default`; the stage's use `outline`), older
+windows moving up 2.2 (0x43184E0, 0x431C40C, 0x431F338). A special appeal switches the live's camera off and takes the screen.
+- Both are prefabs with a timeline that starts others inside it (`skill_effect_<look>_<1-3>`, `special_appeal_effect_<look>`; look:
+  `CardSkills.ApperanceType`). The exporter lays them out on one clock: on and off, moves, colours, particle starts, Spine clips. 562 of
+  them, 96 MB of JSON (about a tenth gzipped) and 185 MB of pictures.
+- Everything's on layers the UI camera draws, orthographic and 19.2 high, so the screen's own drawer draws it all in one order: sorting
+  layer and order, a SortingGroup's own inside it, then the farther first. A SpriteMask cuts only its own group (a stencil here).
+- The same exporter does the section effects (`section_effect_<action>`, `_fever`) and what skills hang on a gauge (`skill_ui_effect_*`).
+- サモン's cut-in (look 80345010, the special appeals card 1033528's skill adds) is in no dump: those play without one.
+
+Measured in Unity 2022.3 for them (2026-12-24; seven cut-ins played from the game's bundles, about 3,000 object states compared, places,
+turns, sizes, colours and what's on all the same):
+- a finished nested timeline leaves things as they were, and one still switched on starts its play-on-awake particles again;
+- a clip that moves its own animator is placed by the asset's offset: `offset + turn × value`;
+- sprite swaps are the clip's *discrete* curves, after the streamed ones in its data (`discreteCurveCount`);
+- a stretched particle's pivot moves it on along its way by 2 × pivot × size; a cone with no angle ignores Randomize Direction; Burst
+  Spread on an edge runs from end to end;
+- Max / Min Particle Size are a share of the view's width, for billboards and across stretched ones; meshes have no limit;
+- a trail runs from the particle back, as wide as it, the picture once along its length.
+
+**Panels** (`panels.ts`): modes, a combo's row, challenges, 開花宣言's gauge, gauges with no end, mental that can't fall, waiting cards.
+
+**Voices** (`voices.ts`, 0x43593A8..): a card's line as it's played (the card pages' files, `gacha/card-voice/`), a singer's cheer a second
+after, a singer's word on a section and when mental runs out. One at a time; one that comes up meanwhile isn't said.
+
+**Checked in Unity 2022.3** (2026-12-24, spine-unity 4.2 and the game's bundles, `.inspect-tmp/idol-stage/unity/`): at eight
+moments of ハートにQ both dancers have the same clip, time and draw order, places within 0.001 and all 96 bones within 0.005
+units (under half a pixel on a phone); mesh particles are placed the same to 5 digits, and counts are the same within one
+burst. Pictures: `render.sh` (the client
+renders with URP; without it the background is magenta). A first run from Terminal.app warms Unity's Metal cache; after that a
+Claude session can render too.
+
+## The recorded play
+
+ハートにQ, 1-01, eight ノヴァホワイト cards at level 1, on auto: 14,562 LOVE. The capture has the score and mood over time and how often
+each card was used, but not the shuffle. The test plays 120 shuffles; every one that uses the same two cards gives the same
+13 scores, each within two frames of the recorded moment. That covers the core loop and the
+effects as they ran: 46 ProxySkill, which takes in hearts, its payoff 1 GetHeart, and 28 TokenCard, which only adds cards.
+The others rest on the code, and will be checked against the numbers in each skill's own text.
+
+## Effects
+
+`GameDefine.eActionType` has 63; all 58 a card uses are ported (`src/stage/engine/effects/`), with every section effect but 999 (comparing LOVE, unused in
+the data) and all 6 conditions and 10 effects of the stage skills. Of 4,820 numbers in the skills' own text, 4,747 match the data; the rest are thresholds
+put the other way, repeat counts or prose.
+
+How many of the 551 cards use each, at their last training stage (direct links only):
+
+| Group | Effects |
+| --- | --- |
+| Hearts and LOVE | GetHeart 262, LoveUpBuff 240, HeartUp 115, LoveUpAdditionalBuff 108, ChangeHeartLimit 69, ChangeBeatHeartValue 38, ChangeHeartLimitBoost 12, GetAdditionalHeart 2, BpUpBuff 0 |
+| Voltage | AddVoltage 199, AddVoltageAdditionalBuff 61, RegenVoltage 10, ChangeVoltageLevel 2, ConvertVoltageUp 1, StopVoltageIncrease 1 |
+| Mental | RecoverMental 162, MentalBarrier 76, RecoverMentalAdditionalBuff 33, DisableMentalDown 28, MentalShield 11, MentalBarrierAdditionalBuff 10, RegenMental 9, MentalHeartInduce 3 |
+| AP and cost | ChangeAP 178, RecoverAP 153, ChangeDeckSkillCost 108, ChangeAPIncreaseSpeed 89 |
+| Hand and deck | Reshuffle 170, ChangeHandCardCount 140, TokenCard 85, CardSearch 48, CardMove 32, UseAllHandSkill 3, SwitchTokenCardDeck 2, BoostTokenCard 1, ChangeHandCardToMax 1 |
+| Mood | ChangeMoodValue 58, ChangeMoodValueBoost 8 |
+| Logic and boosts | Branch 293 (13 conditions), ChangeParamValue 60, SkillBoost 27, ProxySkill 21, ComboInduce 11, InduceSkillEffect 11, InfinityGauge 11, FixedParameterExtend 6, SkillCoolTime 2, IngameMissionSkill 2, ProxySkillForcedActivation 0 |
+| Modes and special appeal | ModeSkillChange 20, ChangeMode 17, ResetSpecialAppealCount 4, AddSpecialAppealTokenSkill 3, ModeChangeInduce 2, GenesisSkill 1 |
+| Triggers (特性) | HandInduce 251, DrawSuccessInduce 234, HandPermanent 140, OnDrawInduce 101, UseCountInduce 28, UseInduce 16, EffectInduce 1, CardMoveInduce 1 |
+
+## What stands in, and what's left out
+
+- **The page around the live** (picking a stage, song and deck, start, pause) is the site's own, not the game's menus. The list of added
+  special appeals too (`TPopupQuestLiveExSpecialAppeal` isn't rebuilt).
+- **Bonuses from progress**: fan levels and song mastery are 0, as nobody's progress is kept.
+- **Grade Live** is a list of its stages with the grade's own added skills; the game's route through them isn't there.
+- **Decks for generations the game lends none** start as "Strongest cards": the highest numbers that fit.
+- **Rodin** (FOT-RODINPRO B and EB) isn't free: Noto Sans JP stands in. The other fonts are the game's.
+- **開花宣言's gauge** has its fill but not the bright line on it (a shader of its own). A card list, the deck view and the skill gauges on a
+  card's frame aren't built.
+- **Waiting for card animations.** The game takes no skill while cards are moving (`_isWaitAnimation`), and a card that absorbed its fill
+  leaves the stage after its animation. The engine does both at once.
+- **Sub-emitters** played by a timeline run twice as fast in Unity once what carried them is gone. Here they don't.
+- **Particle noise** is approximated in `particles.ts` (value noise, no damping): the strength and speed are the data's, the exact paths aren't.
+- **Spine.** The dancers are Spine 4.2.43 skeletons. The official web runtime needs whoever ships it to hold a Spine Editor licence at the
+  time of integration; the user will get one (2026-12-23) and chose to leave the slice on the beta meanwhile (2026-12-24). The page ships
+  the runtime's licence text (`public/data/idol-stage/SPINE-LICENSE.txt`). Anyone building their own site from the beta branches needs their
+  own Spine licence.

@@ -45,8 +45,15 @@ on 2026-12-15, `archive/` and `dump/` the same evening, checked by size and hash
 old buckets that day. The old buckets are frozen and nothing in the repo reads them. `archive/` and `dump/` were deleted
 from the old bucket that evening (restorable until 2026-12-22 from soft delete), leaving its 36 GB of served folders,
 `docs/` and `tools/`. The old signer and admin were deleted on 2026-12-16 (no requests for 2.5 h; the last ones came
-from tabs opened before the switch and a pre-switch clone's dev server); the old buckets and service accounts can go
-on 2026-12-23, when the last link it signed expires. Don't upload to the old buckets.
+from tabs opened before the switch and a pre-switch clone's dev server). The rest went on 2026-12-23, when the last
+link the old signer handed out had expired (#158, the user's OK): both old buckets, the `hasu-asset-signer` and
+`hasu-admin` service accounts, the `hasu-dev-access-key` and `hasu-admin-session-key` secrets, the `hasu_live_opens`
+metric, the signer-5xx alert and the `hasu-web-reader` dashboard. Before that, every object written to the old buckets
+after the move was checked against the new ones (the old assets bucket's 9,995 were all there, the same or newer;
+3,316 `pjsk/mv` files had gone to it on 2026-12-19 from a stale checkout), the 14 docs images only the old docs bucket
+had were copied to `gs://hasu-archive-docs`, and the 41 PR, issue and comment images that loaded from the old docs
+bucket's URL were relinked to the new one. The user deleted the old "Hasu Admin" OAuth client in the console the
+same day. The old project's budget and its non-hasu services stay.
 
 The CORS rule (on the bucket, and on the signer's redirect) is required: the live viewer loads its
 audio with `crossOrigin="anonymous"` so offline MP4 export (`src/live/videoExport.ts`) can fetch and decode
@@ -169,6 +176,9 @@ live/
   fes-<yyyymmdd>[-2]/      20 Fes×LIVE concerts (-2 = second show that day)
   wm-<yyyymmdd>/           145 With×MEETS streams: 84 ALST (2025-05-29 on) and 61 MRS (2023-11 to 2025-05-19)
                            (withmeets_batch.py; -2 would be a second stream that day)
+  idol-stage/              School Idol Stage, the card game (beta only, stage.html; docs/school-idol-stage.md): spine/ (531 dancers: .skel and
+                           .atlas gzipped, .webp), dance/, bg/, fx/ (cut-ins), ui/, cards/, heart/, sound/. Under live/ because the
+                           signer already serves that prefix
   sifas-so1060/            a SIFAS MV danced by Hasu members (sifas_export.py, a side quest on the beta only;
                            uploaded 2026-12-19, nothing on main links to it): no venue, expressions or items
     index.json               members, costumes, timing, setlist cues, stage (alst_export.py)
@@ -231,8 +241,9 @@ live/
                                  203 UTJ SpringBone via UnityPy + 264 MagicaCloth 2 via BundleProbe batchmode,
                                  each MagicaCloth cloth with the game's proxy topology from ClothTopologyProbe,
                                  plus, read from the prefab with UnityPy (--extras-only refreshes just these):
-                                 custom skinning bones, the prebuilt proxy's vertex rotations, and the
-                                 prefab's Unity RotationConstraints; the story reader reads them too)
+                                 custom skinning bones, a non-prebuilt cloth's normal alignment, the prebuilt
+                                 proxy's vertex rotations (bone) or normals (mesh), and the prefab's Unity
+                                 RotationConstraints; the story reader reads them too)
   stage/3d_stage_NN.glb (+ _report.json)   venue models and With×MEETS rooms (export_live_stage.py)
   stage/probe-decode.json  how each venue's probe cubemaps decode (RGBM, double-LDR), for the GLBs exported before
                            their probes carried it (scripts/export_probe_decode.py; 2026-12-15, ~2 KB)
@@ -254,8 +265,20 @@ live/
                            data (data.unity3d resources.assets); 8 files, ~6 KB
     home/                  the front page (src/Home.tsx): image_home_wallpaper_default.webp (the game's default
                            wallpaper, 1600 px) and its easter egg, Project SEKAI's stamp0488 (sekai_stamp0488.webp). Also
-                           the game home menu's launcher_1_0.webp / launcher_2_0.webp and its footer button's
-                           ui_footer_menubtn_line.png, which nothing uses since that menu was dropped; ~330 KB
+                           the game home menu's launcher_1_0.webp / launcher_2_0.webp (on the beta, MENU's buttons
+                           into the lives and the story; in the page until 2026-12-22) and its footer button's ui_footer_menubtn_line.png (196
+                           bytes, the beta's MENU button); ~330 KB. The beta's navigation (src/home/HomeNav.tsx,
+                           scripts/export_home_tabs_ui.py, 2026-12-20): the five tab icons
+                           tab_icon_{lives,story,characters,gacha,sekai}.png and the screens' title bar ui_common_title_bg.png (the
+                           Story row's heading); 6 files, ~14 KB. The beta's home menu (uploaded 2026-12-20 with the user's OK):
+                           the badges ui_homemenu_batch_feslive.png (8,007
+                           bytes) and ui_homemenu_batch_withmeets.png (10,585), and the Icons grid's icons
+                           ui_homemenu_missionicon.png (12,638), _presenticon (5,514), _shopicon (5,515), _collection
+                           (4,727), _circleicon (8,063), _announceicon (4,762), _friendicon (7,359), _itemicon_mini
+                           (1,274), _soundsettingicon_mini (1,740), _settingicon_mini (2,564) and _etcicon_mini (973);
+                           13 files, 73,721 bytes; and the menu window ui_homemenu_contentwindow_kado60.png (6,206; light mode's
+                           window, the dark one is the page's panel). (The exporter writes
+                           ui_footer_menubtn_line.png as RGBA, 187 bytes with the same pixels: keep the bucket's.)
     face/icon_face_<id>_01.webp  the members' normal face icons the camera dial's idol list shows
                            (the icon_face_* atlas bundle, each sprite on its full 256 px canvas), plus
                            icon_face_<id>_01_{64,96,128,192}.webp: Lanczos-shrunk copies for the dial's
@@ -265,6 +288,8 @@ live/
                                             Shinkansen, run on the index.json dateTime
                                             (export_live_timed.py, live_datetime.py)
   prop/<3d_prop_NNN>/<3d_prop_NNN>.glb      With×MEETS room props (export_costume.py)
+  recon/<name>.glb                          room dressing rebuilt from the archive video, in no dump (recon_ema.py;
+                                            src/live/venueDressing.ts): recon_ema_clubroom.glb, 2026-12-24
   tv/<name>.webp                            whiteboard / TV pictures recovered from the videos
   cover/<name>.webp                         the streams' full-screen stills, recovered from the videos
                                             (both: scripts/withmeets_tv_images.py)
@@ -277,11 +302,22 @@ live/
                                                 hand-picked moments (render_home_clips.mjs; docs/live-viewer.md,
                                                 "Front page clips"). Also 128 unused wm-*-line / wm-*-room clips from
                                                 a dropped try on 2026-12-17 (about 20 MB), kept at the user's word
+  clips/viewer-demo.mp4 + viewer-demo.webp      uploaded 2026-12-20 with the user's OK (1,596,645 + 67,248 bytes):
+                                                the beta front page's 3D Viewer demo, a screen recording of the
+                                                character viewer, silent H.264 960×540, and its finished scene as the
+                                                poster (render_viewer_demo.mjs; docs/ui.md, "Tabs"). Its link timeline
+                                                ships with the site (public/data/home_viewer_demo.json)
   jacket/<JacketId>.webp                        the game's song jackets (image_music_thumbnail_<JacketId>, 288 px,
                                                 WebP q85, about 24 KB each): the 78 the Fes×LIVE setlists use, for
                                                 the front page's phone setlist sheet (export_song_jackets.py, which
                                                 also writes public/data/song_jackets.json; docs/ui.md, "The whole
                                                 width"). Uploaded 2026-12-22 with the user's OK
+  charts/                                       decoded rhythm-game charts (`scripts/decode_charts.py`, `scripts/align_charts.py`;
+                                                uploaded 2026-12-22, 619 gzipped JSON files, 66.9 MiB raw / 7.7 MiB stored):
+                                                `index.json` (154 songs + system preview), `alignments.json` (all 74 chart-matched
+                                                Fes×LIVE performances across 20 concerts aligned to `audio.m4a`; re-uploaded 2026-12-23 with the
+                                                splices to 20 ms, the user's OK), and
+                                                `rhythmgame_chart_<musicId>_<01..04>.json` (616 song charts + `system_preview`)
   effect_forms.json
 ```
 
@@ -317,6 +353,17 @@ reader's Project SEKAI cast swap (docs/pjsk-cast-swap.md; the front page's stamp
 on. Upload a single file with `upload_assets_gcs.sh pjsk/3d/model/<NN><name>/<file>` rather than the whole
 `pjsk/3d/model`, which re-uploads every GLB and JSON (JSON's gzip timestamps: new versions, re-downloads).
 
+`pjsk/ui/` (45 WebPs, about 300 KB, 2026-12-21) holds the front page's Project SEKAI tab icons (beta): `chr_ts_<1-26>_g2.webp`,
+the game's round character icons, `unit_<unit>.webp`, its square unit icons, and from 2026-12-21 `tab_<unit>_<on|off>.webp`
+(the music select's unit tabs) and `jacket_empty.webp` (its empty jacket), cut from the app's CommonAtlas. They are built into the app rather
+than on the CDN, so `scripts/export_pjsk_ui_icons.py` reads them from the app's asset pack (docs/pjsk-mv.md).
+
+`pjsk/mv/<id>/items/` (72 MVs: 63 on 2026-12-20, then 9 of the JP-only ones; about 6 MB each before gzip): an MV's props in the stage's format
+(`stage.json` + `stage.glb` + `tex/`, `scripts/export_pjsk_mv_items.py`); MVs without props have none.
+
+`pjsk/jacket/<music id>.webp` (187 WebPs, about 3 MB, exported 2026-12-20 (the 17 JP-only songs' from the JP CDN) by `scripts/export_pjsk_jackets.py` from the EN
+CDN's `music/jacket/` bundles, 256 px): the song jackets of the Project SEKAI MVs, for the MV player's Up next card.
+
 ### Gacha simulator (`gacha/`)
 
 The gacha simulator's files (#156, docs/gacha.md), uploaded 2026-12-18 with `upload_assets_gcs.sh gacha` and served
@@ -340,6 +387,10 @@ since `gacha/` joined `ALLOWED_PREFIXES` (signer revision `hasu-asset-signer-000
 | `bg/top_background_1.webp` | the collection's background, the Training scene's DeckEditBackground (`top_background_000000001`, `export_gacha_art.py --set bg`; docs/card-viewer.md "Background"); uploaded 2026-12-21 with the user's OK | 0.03 MB |
 | `ui/` | the gacha screens' sprites (`ui.json`: their 9-slice borders); `result_anim.json`, the result screen's Animator clips (`export_gacha_result_anim.py`, 134.5 KB, uploaded 2026-12-20 with the user's OK); the menu's and the exchange's close sprites (`ui_homemenu_*`, `ui_footer_*`, `ui_profile_btn_close`: 11, 19 KB, uploaded 2026-12-21 with the user's OK); the collection's 14 `ui_sukusute_*` sprites (52 KB, uploaded 2026-12-21; their border rows reached the bucket's `ui.json` with the petal exchange's upload the same day) | 1.1 MB |
 | `sound/`, `voice/`, `sound.json` | the gacha BGMs and SEs, each card's two gacha voices, their durations; the home screen's eight BGMs the select-ticket exchange plays (`bgm_home_<id>`, 9.7 MB, uploaded 2026-12-21 with the user's OK) | 78 MB |
+
+The 28 rarity frames in `gacha/frame/` come from the game's `image_card_frame_small_<rarity>_<style>` sprites.
+`export_gacha_art.py --set frame` reads both the gacha pool and full card catalogs. The five frames used only by 26 DR cards
+and mSR 1953401 were added on 2026-12-24 (#512).
 
 The card pages (#156, docs/card-viewer.md) add four folders, exported and uploaded 2026-12-19 (`upload_assets_gcs.sh`, run by the user):
 
@@ -501,7 +552,8 @@ scripts/update_store_manifest.sh
 - Brotli-encodes `.glb` (`scripts/glb_brotli.py stage` writes quality 11 copies, checked by decoding them, uploaded with
   `--content-encoding=br`, `Content-Type: model/gltf-binary` and `no-transform`; an ASTC costume is about 21% smaller
   than as gzip, a plain one 8%), gzip-encodes a live's chunks, the MV data and the story backgrounds' `.ktx2` (`glb_brotli.py stored_gzipped`, `gzip_chunk`, the same bytes every time, sent
-  with `gcloud storage rsync --checksums-only` so unchanged ones aren't; #302) and `.json` (`--gzip-local=json`);
+  with `gcloud storage rsync --checksums-only` so unchanged ones aren't; #302) and `.json` and `.ktx2` (`--gzip-local=json,ktx2`; the MV stages' raw
+  ASTC KTX2s shrink to about 17%);
 - removes a costume's `_astc_lo.glb` / `_astc_mip0.glb` from the bucket when the folder it uploads no longer has them
   (the viewers load them before `_astc.glb`, so a stale pair would show the old model);
 - sets `Cache-Control: public, max-age=604800`, 7 days (`HASU_ASSET_CACHE_CONTROL` to override). Safe
@@ -589,7 +641,7 @@ Paths in the bucket aren't versioned, so the URLs are:
   an upload changes a directory, its hash changes, so browsers request URLs they've never cached.
   Only file paths are versioned (the last segment has an extension). Code that derives a sibling URL
   from an asset URL must keep the query (`x.glb?v=…` → `x_materials.json?v=…`). The module
-  puts the beta lane's folders (`gacha/`, `pjsk/mv/`, `pjsk/ui/`, `live/sifas-*`, `3d/room_thumbs/`, `assets/official/`) in
+  puts the beta lane's folders (`gacha/`, `pjsk/mv/`, `pjsk/ui/`, `live/sifas-*`, `live/idol-stage/`, `3d/room_thumbs/`, `assets/official/`) in
   `src/assetVersionsBeta.ts` instead, which only the beta build and dev servers read (docs/beta.md, #310). It covers the signer's public prefixes (`pjsk/` too since 2026-12-13, when the cast swap joined the main
   reader), not the private dumps.
 - **Scenario data:** `dataUrl` adds `?b=<build id>` (`__BUILD_ID__`, a Vite `define`) to

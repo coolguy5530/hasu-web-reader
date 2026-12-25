@@ -15,11 +15,12 @@
  *                         motion's first frame (bisecting pose differences)
  *       ORACLE_DUMP_LAST=<file> [ORACLE_DUMP_FRAME=f]  write our and Unity's skirt vertices (and every one of ours, `all`)
  *                         and SP bones at the last (or f-th) frame
+ *       ORACLE_FRAMES=a-b   RMS and worst distance per frame for frames a to b (the first frames after the reset)
  *       ORACLE_SP_DETAIL=1  RMS per SP chain and phase
  *       ORACLE_SP_ALL=1     every SP bone the capture has, not just hair, skirts, ties and ribbons by name (foot ribbons `*Rbn`,
  *                         sleeves, headwear)
  *       ORACLE_DRAPE=1    build the cloth with the character viewer's seatedDrape (an approved exception, not the game's)
- *       ORACLE_ABLATE=restore,limit,bend,collide,backstop,gravity [ORACLE_ABLATE_TARGET=<cloth>]  switch those off on
+ *       ORACLE_ABLATE=restore,limit,bend,collide,backstop,gravity,friction [ORACLE_ABLATE_TARGET=<cloth>]  switch those off on
  *                         one cloth (`Skirt` or a full `Extension_*` name), paired with the probe's HASU_ORACLE_ABLATE
  *   - `smoke <costumeId> ...`            : runs rest -> sway+kick -> settle -> teleport check
  *
@@ -180,6 +181,7 @@ function runOracle(costumesDir: string, clothDir: string, cid: string, oraclePat
       if (ab.has("collide")) cl.collision.mode = 0;
       if (ab.has("backstop")) cl.motion.useBackstop = false;
       if (ab.has("gravity")) cl.gravity = 0;
+      if (ab.has("friction")) cl.collision.friction = 0;
     }
   }
   const oracle = JSON.parse(fs.readFileSync(oraclePath, "utf8"));
@@ -269,6 +271,8 @@ function runOracle(costumesDir: string, clothDir: string, cid: string, oraclePat
   let seed = 12345;
   const rnd = () => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff);
   let nextF = 0;
+  // (a lone frame number is that frame)
+  const frameRange = process.env.ORACLE_FRAMES ? (([a, b]) => [a, b ?? a])(process.env.ORACLE_FRAMES.split("-").map(Number)) : null;
   for (const fr of oracle.frames) {
     // The capture skips frames where Unity ran no simulation: step by the frames that passed
     const f: number = fr.f ?? prevF + 1;
@@ -338,6 +342,11 @@ function runOracle(costumesDir: string, clothDir: string, cid: string, oraclePat
       prevSkF = f;
     }
     skPer[f] = sk;
+    // ORACLE_FRAMES=a-b: RMS and worst per frame in that range (the frames after a reset)
+    if (frameRange && f >= frameRange[0] && f <= frameRange[1]) {
+      const r = (a: number[]) => (a.length ? `${(Math.sqrt(a.reduce((s, d) => s + d * d, 0) / a.length) * 100).toFixed(2)} (max ${(Math.max(...a) * 100).toFixed(1)})` : "-");
+      console.log(`  f${f}: SP ${r(sp)} | skirt ${r(sk)} cm`);
+    }
     // ORACLE_DUMP_PARTICLES=<file> [ORACLE_DUMP_FRAME=f]: every cloth's particles, ours and Unity's, at that frame
     if (process.env.ORACLE_DUMP_PARTICLES && (process.env.ORACLE_DUMP_FRAME ? f === Number(process.env.ORACLE_DUMP_FRAME) : fr === oracle.frames[oracle.frames.length - 1])) {
       const ours = (cloth.particles?.() ?? []).map((c) => ({ cloth: c.cloth, pos: Array.from(c.pos), base: Array.from(c.base), baseRot: Array.from(c.baseRot), baseNormal: Array.from(c.baseNormal), fixed: Array.from(c.fixed), bones: c.bones }));

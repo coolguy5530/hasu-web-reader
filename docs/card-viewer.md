@@ -89,6 +89,79 @@ displayed under each playable voice line on the card page (credited and linked b
   voices under `クロスボイス`; `whisper-large-v3-mlx` was run over the short `gacha_0001` and `spappeal_0101` clips solely
   to locate the exact split boundary inside the human-written text (keeping 100% of the human transcription), and to
   transcribe the 2 unused duet cues on `1021506` (`spappeal_0101` / `spduet_0101`).
+- **English voice translations** (beta only until LLLL Voices' owner agrees, 2026-12-23): 4,216/4,216 cues
+  (`data_cache/card_voices_en.json`, `scripts/import_card_voices_en.py`, `voiceEn` / `voiceEnHuman`): 907 human
+  translations across 187 cards from **LLLL Voices** (`ginkle.top`; Afi, Penggu, Alex, Riimuda, Toad, Luna; no
+  per-card or per-line translator names published), the other 3,309 by AI, each line labelled with its source. None of
+  it is on `main`, not even inside the subtitle data.
+- **Subtitles** (main since 2026-12-23): each line's phrases timed by forced-aligning the transcript to the card's own
+  voice file with the Fes×LIVE karaoke's aligner (`NextFire/mms-300m-ForcedAligner-karaoke-ja-Latn`, no Demucs: the
+  voices are dry). `scripts/align_card_voices.py --ja-only` writes `data_cache/card_voice_subs_ja.json` (19,464
+  phrases, at most 53 characters; 14 min on this Mac's GPU (MPS) for 24.7 h of audio), which `card_details.py` stores as
+  `voiceSubs` (about 0.5 KB gzipped a card). Beta pairs the phrases with the English instead
+  (`data_cache/card_voice_subs.json`), which merges Japanese phrases to fit the English sentences (3,433 of 15,588
+  boxes hold two or more, up to 123 characters): that's why `main` has its own alignment. Lines with several speakers
+  carry each phrase's speaker for its colour.
+- **Where they show** (`src/gacha/CardVoiceSubtitles.tsx`): LiveSubtitles' box (the speaker's colour on black) over
+  the card page's picture, with a 字幕 / Subtitles toggle in its corner, and over the popup's get movie. Every card voice
+  plays on `gachaSound`'s one voice channel (`playCardVoice`, `src/gacha/sound.ts`), timed off its audio clock: the get
+  movie's `gacha_0002` 5 s into the intro, the training movie's line (below), and a line tapped in Voices, which fades
+  out a movie's line (cancelling its timer) and takes over the subtitles; the get movie's BGM stays under it and fades
+  out when it ends. A tap on the page's 獲得演出 / 特訓演出 plays sound even with the gacha's sound off (its mute button
+  isn't on the card page); the popup, which is in the gacha, keeps to it.
+  Those taps also set `navigator.audioSession.type` to `playback`: Web Audio on an iPhone otherwise follows the ringer
+  switch, which the old `<audio>` element of Voices didn't. A card voice's file is let go once it has played (a 70 s
+  line is about 13 MB decoded); the pull's own preloaded voices stay.
+- **Get movie BGM** (#508, 2026-12-24): the game gallery's `MemberMovieListScrollCell.OpenCharaMoviePopupAsync`
+  (5.1.0 RVA 0x4CEB1CC) uses the selected `StyleMoviesRecord`. For an acquisition movie (`MovieType = 1`),
+  `GetCueOverrideBGMNameAddress` (0x4ED49CC) formats `OverrideBgm` as `bgm_collection_gacha_<id:D8>`.
+  The standard value is 1. Eleven cards with playable Get movies specify another value, including Kozue's
+  「いつでも、いつまでも」 (`1021527`, cue `01040051`). Their three collection cues and the standard cue have
+  byte-identical HCA waves and matching loop points, sheet volumes and categories in the corresponding
+  `bgm_gacha_start` banks. The card page and gacha popup reuse those exports.
+  The training movies work the same way (#514): a non-empty name goes to `BgmPlayManager.PlayCollectionBgm` (0x4CA4E14,
+  `PlayBgm` if `IsExistCue` finds it) from the popup's `PlayAnimation`, before the animation, and plays until the popup
+  closes (`PlayHome`). An empty one (`OverrideBgm` 0, every other UR) leaves the BGM stopped (`SoundManager.Stop`). The 26
+  DR cards set `10000001` on both rows (入手時 and 特訓時, the DR popups `TPopupMemberGetDrCardAnimation` /
+  `TPopupMemberEvolveCardAnimation`). Its sheet is `bgm_collection_gacha_10000001@quest_dreamlive_0001`, Link-Like System,
+  whose AWB is byte-identical to `bgm_quest_dreamlive_0001`'s. No pull uses it, so `export_gacha_sound.py` exports it
+  under its own name. Its 32-byte AFS2 header matches three banks, so `export_bgm.find_awb` picks by the sheet's
+  `StreamAwbHash` (the AWB's MD5). The 11 URs above repeat their Get movie value on their training rows. The card page's
+  training movie plays `trainBgm` under its line, faded in and out over 0.4 s.
+  廻天の車窓 and 再臨の車窓 (1051511, 1052511), the second 2025 PARTY!'s cards, follow the dump: 入手時 has `OverrideBgm` 1
+  (今を輝く、その瞬間) and their training rows 0 (no BGM), though the first PARTY!'s cards set `10501101` (絢爛たる舞台) on all
+  three. A recording from the card's release day (youtube.com/watch?v=-JLnIAyrY6E, 2026-02-05) matches: 今を輝く、その瞬間
+  under the Get movie (cross-correlation 0.37–0.96 per 5 s window, in step with the video), no gacha BGM under the training
+  movie (≤ 0.06). A report and an X clip of the gallery's 特訓2回目 with 絢爛たる舞台 (2026-12-24, #515) can't come from the
+  5.1.0 client with this masterdata (checked 2026-12-24): the gallery takes each button's `movies_id` from the server
+  (`collection/get_character_info`), `OpenCharaMoviePopupAsync` reads that `StyleMovies` row and leaves the name
+  `string.Empty` when `OverrideBgm` is 0, `PlayCollectionBgm` returns on an empty name, the training scene plays only
+  voices and the training USM has no audio; the catalog's `stylemovies.tsv` (R2606002) decodes byte-identical to ours.
+- **The training movie's line** (#489, `TrainingMovieAnimationSceneController.StartTrainingVideo`, 5.1.0 RVA
+  0x4220524): 特訓1回目 (`EvolveTimes` 1) plays `_in`, then `_loop`, with `training_0001` 4 s in (a 1 s wait and the
+  cover's 3 s fade); the voice message (`EvolveTimes` 2) plays `_loop` alone with `message_0001` 1 s in. Cards with
+  both get a 特訓1回目 / ボイスメッセージ switch on the picture; a card with only `message_0001` plays it as the first.
+- **The play bar** (2026-12-24, `src/gacha/VoiceBar.tsx`): the card page's picture carries the line's controls, so
+  Voices needn't be scrolled to: YouTube's play bar (play / pause, stop, a playhead to tap or drag, the time: on a phone
+  only where it stands, none under 375 px, the whole length from 640 px) while a line is on the channel, hidden 3 s
+  after a touch whether it runs, is held or has ended (it stays while its file downloads; a tap on the picture shows or
+  hides it; Space or K plays and pauses). The picture keeps one row of controls (the user's call, 2026-12-24): the bar,
+  or else the 特訓前 / 特訓後 (or 特訓1回目 / ボイスメッセージ) switch, at its left, and the picture's ♪, subtitles and
+  full-screen buttons always at its right, in place. The ♪ button lists the card's lines over the picture. Scrolled
+  away from the picture, the bar docks at the screen's bottom with the subtitle being said; a tap on it goes back.
+  Underneath, each line is a transport on `gachaSound` (`ActiveVoice`): one clock that plays, pauses and seeks. A line
+  on its own starts at 0 on it; a movie's line sits at the movie's wait (5 s, 4 s or 1 s), the clock counting from the
+  movie's start, so the bar drives the movie and its line together (the user's call, 2026-12-24): the movie holds when
+  the line does, and a seek moves it to the same point, its intro up to the intro's length, then around its loop (a part
+  not on screen loads from there, `ViewVideo`'s `startAt`). The get movie's BGM holds with it and fades out at the
+  line's end, as before; play or a seek back from the end brings it back. A training movie's own BGM (#516) holds
+  with it too, and plays on past the line's end, as the gallery keeps it until the movie closes. Stop puts a movie back at its start, held, and
+  ends a line on its own. A Voices row's button pauses and plays its line the same way. While a line's file downloads (seconds on a slow link), the bar's
+  track fills with the download and its time shows the percentage (pulsing while there's no size to go by, or while it
+  decodes), its play button spins, and the tapped Voices row spins with a thin download line (`lineLoading`). The gacha's popup has no bar
+  or list (the user's call).
+- Beta only besides the English: the playing line's subtitles inside its Voices row with the phrase highlighted,
+  transcripts collapsed by default, and full screen for the movies (#412).
 
 ## The page
 
@@ -97,9 +170,9 @@ displayed under each playable voice line on the card page (credited and linked b
 - Header: back to the list, the name, its place in the list, prev / next (arrow keys; a horizontal swipe on the art).
 - The art (landscape, full width on a phone) with 特訓前 / 特訓後 (not on the 64 series whose art training doesn't change: every
   LR, DR and BR and 12 URs, whose two arts and home movies are the same picture in two copies, 2026-12-20; their stats
-  still go through the stages) and a full-screen view (pinch to zoom; 回転 or R turns it a
-  quarter clockwise, animated, rotation and fit as one transform so it always fits; a BR opens upright), and a row of thumbnails:
-  イラスト, ホーム (before / after), 獲得演出, 特訓演出 (movies play portrait over the art blurred; get and training
+  still go through the stages), the subtitles toggle (above), a full-screen view of the art (pinch to zoom; 回転 or R
+  turns it a quarter clockwise, animated, rotation and fit as one transform so it always fits; a BR opens upright; the
+  movies' full screen is beta's, #412), and a row of thumbnails: イラスト, ホーム (before / after), 獲得演出, 特訓演出 (movies play portrait over the art blurred; get and training
   movies play the intro, then loop). A switch keeps the view on screen until the next has a frame, with the loading pill
   in the picture's top-right corner while it waits (2026-12-20; `src/gacha/cardMedia.tsx`, shared with the popup).
 - Rarity, name, member(s) with the game's symbols (`icon_charasymbol`; Sachi has none, so her badge), style and mood
@@ -116,7 +189,10 @@ displayed under each playable voice line on the card page (credited and linked b
 
 ## The list
 
-`src/gacha/CardsPage.tsx`: by member when unsorted (rarest first), with the search (card, member and skill names), the
+`src/gacha/CardsPage.tsx`: in sections by rarity (`RARITY_ORDER`, rarest first) unless the user picks By member or No
+groups (the user, 2026-12-23; `?group=member|none`, rarity when absent). By member, a duo or trio card has a section of
+its own ("Kozue, Tsuzuri & Megumi", after the solo ones, #474). The sort orders each section; with none, members run in
+the game's order inside a rarity and rarity inside a member, then the series order. With the search (card, member and skill names), the
 member row, the rarity chips, and the game's own card-list filter popup look (`GamePopup`): rarity, style, mood, skill
 AP (1–7, 8+, `FilterListSkillAP`), limited type, how it was given out, pulled. Sorts after the game's
 `CardSortModel.SortType`: rarity, each stat, AP, plus the first gacha; a sorted list shows the value under each card.

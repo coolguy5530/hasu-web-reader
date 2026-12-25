@@ -1,0 +1,15 @@
+# The beta's slices, merged into main in this order by rebuild.sh (docs/beta.md, "How the beta is built"). Each is the
+# branch beta-slice/<name>; services/beta/owners.py says which files are whose. Add a line for a new slice (and a rule
+# in owners.py); delete one when its feature goes to main.
+shared
+character-viewer
+gacha
+calendar
+read-on
+calls-mix
+my-camera
+otaku-mode
+sifas-motion
+pjsk-mv
+campus-walk
+idol-stage

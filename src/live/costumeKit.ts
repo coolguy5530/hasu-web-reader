@@ -759,7 +759,7 @@ export class CostumeKit {
       l.mesh.material = l.array ? mats : mats[0];
       // the game pass reads its object space per draw; MeshToon has no such uniforms
       if (l.objectSpace) l.mesh.onBeforeRender = plain ? () => {} : l.objectSpace;
-      if (l.outline) l.outline.visible = l.outlineOn = !plain;
+      if (l.outline) l.outline.visible = (l.outlineOn = !plain) && l.mesh.visible;
       l.mesh.renderOrder = l.order;
       if (l.outline) l.outline.renderOrder = l.order + 0.5;
     }

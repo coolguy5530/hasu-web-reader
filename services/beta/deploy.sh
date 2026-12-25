@@ -9,6 +9,9 @@ REGION="${GCP_REGION:-us-central1}"
 SERVICE="${CLOUD_RUN_SERVICE:-hasu-beta}"
 BUCKET="${BETA_BUCKET:-hasu-archive-beta}"
 SECRET_NAME="${SESSION_SECRET_NAME:-hasu-beta-session-key}"
+# a fine-grained GitHub token that may only write this repo's issues (docs/beta.md, "Feedback"), made by the user:
+# without it, reports aren't filed as issues
+GITHUB_SECRET="${GITHUB_TOKEN_SECRET_NAME:-hasu-beta-github-token}"
 SA_NAME="hasu-beta"
 SA_EMAIL="${SA_NAME}@${PROJECT}.iam.gserviceaccount.com"
 DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -34,6 +37,15 @@ fi
 gcloud secrets add-iam-policy-binding "$SECRET_NAME" --project="$PROJECT" \
   --member="serviceAccount:${SA_EMAIL}" --role="roles/secretmanager.secretAccessor" >/dev/null
 
+SECRETS="SESSION_SECRET=${SECRET_NAME}:latest"
+if gcloud secrets describe "$GITHUB_SECRET" --project="$PROJECT" >/dev/null 2>&1; then
+  gcloud secrets add-iam-policy-binding "$GITHUB_SECRET" --project="$PROJECT" \
+    --member="serviceAccount:${SA_EMAIL}" --role="roles/secretmanager.secretAccessor" >/dev/null
+  SECRETS="${SECRETS},GITHUB_TOKEN=${GITHUB_SECRET}:latest"
+else
+  echo "No ${GITHUB_SECRET} secret: feedback reports won't be filed as GitHub issues (docs/beta.md, \"Feedback\")."
+fi
+
 # the build context: this folder and ../shared (session and GCP helpers, also used by services/admin/)
 STAGE="$(mktemp -d)"
 trap 'rm -rf "$STAGE"' EXIT
@@ -55,7 +67,7 @@ gcloud run deploy "$SERVICE" \
   --concurrency=80 \
   --max-instances=1 \
   --env-vars-file="${DIR}/env.yaml" \
-  --set-secrets="SESSION_SECRET=${SECRET_NAME}:latest"
+  --set-secrets="$SECRETS"
 
 # the admin site edits the tester list and reports in this bucket: give its account access now the bucket exists
 if gcloud iam service-accounts describe "hasu-admin@${PROJECT}.iam.gserviceaccount.com" --project="$PROJECT" >/dev/null 2>&1; then

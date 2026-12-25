@@ -55,7 +55,7 @@ longer on it stops working. If a link gets passed around, remove the tester and 
 on the admin site; the request logs of `hasu-beta` have them too (in the URL of the first request), which only the
 project's owners can read.
 
-To send a tester a page (e.g. `…/characters.html?who=g`), paste it in the box above the list before **Copy
+To send a tester a page (e.g. `…/characters.html?who=g`, Ginko), paste it in the box above the list before **Copy
 link**: the link opens that page. A tester who's already been in can be sent plain page links.
 
 ## Feedback
@@ -76,9 +76,26 @@ unhandled rejections, `console.error`), and the tester's name and id (from the s
 - Limits: 30 reports per tester and 300 in all per UTC day (counted in memory, hence one instance; a restart starts
   the day's counts over), 4000 characters, 2.5 MB of JPEG.
 - The Feedback tab reads the newest 1,000 reports (it says so when there are more); its blocker count is over those.
+- **Each report with text is filed as a GitHub issue** (since 2026-12-23, the user's call; `services/beta/feedbackIssue.mjs`)
+  as the service stores it, so the report carries its link from the start (the beta's account can't rewrite a stored
+  report). It's what **Make issue** makes (below): the text, the page, the device, the build, the last 8 errors, the
+  report's id; never the tester's name (the repo is public) or the picture (it can show a tester's own photo: it stays
+  in the bucket, on the Feedback tab). An invite token and signed links' queries are cut out of the URLs, and the
+  tester's words mention nobody and link no issue (a zero-width space after `@` and `#`); Make issue scrubs the same.
+  A report whose store write fails has its issue closed (the tester sends again). Labels:
+  `beta-feedback`, `needs-check` and the page's area (`character-viewer` for `characters.html`, `live` for
+  `live.html`); a report on a page in `BETA_FEEDBACK_PARENTS` (`env.yaml`: the character viewer's re-release, #464)
+  goes under that issue as a sub-issue, alongside the store write. A report with only a picture isn't filed. GitHub
+  gets 8 s a request (an issue made after a timeout would get a second from Make issue, so it's long); if it
+  fails the report is stored without a link (`beta-feedback-issue-failed` in the logs) and Make issue still works. The
+  feedback sheet tells testers their words become a public issue. The token: a fine-grained GitHub token for
+  `coolguy5530/hasu-web-reader` only, with Issues read and write and nothing else, in Secret Manager as
+  `hasu-beta-github-token` (the user makes it: `printf %s "$TOKEN" | gcloud secrets create hasu-beta-github-token
+  --project=hasu-archive --data-file=-`, or `gcloud secrets versions add` to replace it); `deploy.sh` mounts it as
+  `GITHUB_TOKEN` when it exists, and without it nothing is filed.
 - On the admin's **Feedback** tab: mark a report a blocker or resolved; **Make issue** opens a prefilled GitHub issue
-  (label `beta-feedback`; the tester's name isn't in it, since the repo is public); paste the issue's URL back so the
-  report links to it. Agents read reports with `gcloud storage cat gs://hasu-archive-beta/reports/<id>.json` (and
+  (label `beta-feedback`; the tester's name isn't in it, since the repo is public) for a report that has none; paste
+  the issue's URL back so the report links to it. Agents read reports with `gcloud storage cat gs://hasu-archive-beta/reports/<id>.json` (and
   the `.jpg`).
 
 ## Crashes
@@ -98,25 +115,48 @@ Limits: 50 per tester and 500 in all per UTC day, 2 KB a report.
 
 ## Working on the lane
 
-> **Paused for a migration (2026-12-23, #456; the user said go): do not merge, push or commit to `beta`.** Put beta
-> work on its feature branch (kept up to date with `main`) and leave it there. `beta` is being rebuilt as `main` plus
-> a list of feature branches by `services/beta/rebuild.sh`, and then force-pushed: a checkout of `beta` has to reset to
-> `origin/beta` afterwards. Side quests (SIFAS motion, otaku mode, the Project SEKAI MVs, the campus walk) stay branches;
-> beta-only pages ride `main` switched off. This notice goes when the new workflow below replaces it.
+**How the beta is built** (since 2026-12-23, #456, the user's call). `beta` is rebuilt, never committed to: `main`
+plus the slice branches `beta-slice/<name>` listed in `services/beta/slices.txt`, merged in that order by
+`services/beta/rebuild.sh`. It replaced merging `main` into a long-lived `beta`, which by 2026-12-22 conflicted in 581
+files: 538 generated card JSONs (one line each, regenerated on both sides) and about 40 code files, because features
+reached `main` as squashes or ports while `beta` kept their original commits, so git saw no shared history and every
+later edit on either side conflicted again.
 
-**Putting a feature in beta.** Its branch stays open as a PR to `main` (don't merge it there). Bring `beta` up to
-date with `main`, merge the feature branch into it, push, deploy:
+- **The slices**: `shared`, `character-viewer` (the viewer's newer code and seated drapes), `gacha` (the card pages' held
+  work, #432, #451, #459, waiting on LLLLVoices' permission; the collection; This day's badge), `calendar`, `read-on` (Read
+  on and the live viewer's way back to the story), `calls-mix`, `my-camera`, and the side quests `otaku-mode`,
+  `sifas-motion`, `pjsk-mv` (the MV player and the SEKAI tab) and `campus-walk`; `idol-stage` (School Idol Stage, #490).
+- **Each file that differs from `main` belongs to one slice** (`services/beta/owners.py`): a feature's own files to its
+  slice, a file several beta features change (the live viewer, the exports and screenshots, the build config, a few
+  scripts) to `shared`. Slices never share a file, so merging them all into `main` can't conflict. Docs and `CLAUDE.md`
+  are `main`'s (they describe beta features as beta-only), except a side quest's own docs, which stay on its slice. The
+  asset version tables belong to no slice: the rebuild regenerates them.
+- **`services/beta/rebuild.sh`** (run after anything changes in `main` or a slice): `origin/main`, each slice merged in,
+  the asset version tables regenerated, a typecheck, then `beta` force-pushed over the `beta` it started from and
+  deployed (`deploy-site.sh`). `--no-push` checks only. It stops when a slice conflicts with `main` (`main` changed a file
+  the slice owns): merge `origin/main` into that slice, resolve it there, push the slice and run it again. That's the only
+  sync there is, and only for files both changed.
+- **The first rebuild's reference**: the old `beta` (c9982f4b, kept as the branch `beta-before-rebuild`) merged with
+  `main` once, by hand (beta's copy of each file with `main`'s own later fixes re-applied: three r187, blinks, the
+  character viewer's world matrices, the lost WebGL context, Hide cards, cover stills), then cut into the slices; `main`
+  plus the slices rebuilt it file for file.
 
-```sh
-git fetch origin
-git switch beta && git merge --ff-only origin/beta
-git merge origin/main            # keep beta in step with the site
-git merge origin/<feature-branch>
-git push origin beta
-services/beta/deploy-site.sh     # build and upload; refuses unless HEAD is origin/beta and clean
-```
+**Changing a beta feature.** Branch off `origin/beta`, work, and open a PR with base `beta`: its diff is just your
+change. Land it with `services/beta/land.sh <PR>`, not GitHub's merge: each changed file goes to the slice that owns it
+(a 3-way apply onto `beta-slice/<name>`), the PR is commented on and closed, and the beta is rebuilt and deployed. A
+landing stops before pushing anything if a part doesn't apply: bring the branch up to date with `origin/beta` and land it
+again. Doc changes go to `main` as their own PR (docs-only can go straight there): `land.sh` stops on a change that has
+them. A new file lands in `shared` unless `owners.py` has a rule for it. `rebuild.sh` refuses to push over commits on
+`beta` that no rebuild made (they'd be lost): land them in their slices first (`--replace` was for the switch only).
 
-A page in the feature that has its own entry (like `characters.html`) needs the beta lines its siblings have at the top
+**Never commit, merge or push to `beta` itself**: the next rebuild drops it. A checkout of `beta` follows with
+`git fetch && git reset --hard origin/beta`.
+
+**A new feature in beta.** Add its slice on `main` (a rule in `owners.py`, a line in `slices.txt`), push its branch
+(made off `main`, touching only its own files) as `beta-slice/<name>`, and rebuild. Its changes to files another slice
+owns go through `land.sh` instead (a PR with base `beta`), which puts them in those slices.
+
+A page in a feature that has its own entry (like `characters.html`) needs the beta lines its siblings have at the top
 of their entry module (`src/main.tsx`): `if (__BETA__) { betaEarly(); void import("./beta")… }`.
 
 **Asset versions on `beta`.** The lane's own bucket folders (#310, 2026-12-20): the MVs (`pjsk/mv/`, `pjsk/ui/`),
@@ -141,14 +181,14 @@ bucket. Testers have had the smaller files since 2026-12-21 (beta 914d8a09 updat
 and would shadow `src/assetVersionsBeta.ts`: regenerate both after merging `main`). `pjsk-mv-spike`, which the daily ingest
 runs, has `main`'s upload scripts since f54afe46 (2026-12-21), so new MVs upload gzip-encoded too.
 
-**Fixes from feedback** go on the feature branch (then merge it into `beta` again and deploy), so the PR to `main` has
-them.
+**Fixes from feedback** go through `land.sh` like any beta change, so the feature's slice has them.
 
-**Going to everyone.** When the user says go and the Feedback tab shows no open blocker: merge the feature's PR into
-`main` the usual way (CLAUDE.md, "Workflow"), with its bucket folders taken off `update_asset_versions.py`'s beta lists
-("Asset versions on `beta`" above), then merge `main` back into `beta`.
+**Going to everyone.** When the user says go and the Feedback tab shows no open blocker: a PR to `main` with the
+feature's files (its slice's, `git checkout origin/beta-slice/<name> -- <files>`, and its part of `shared`'s), a page's
+build input no longer behind `VITE_BETA`, its bucket folders taken off `update_asset_versions.py`'s beta lists ("Asset
+versions on `beta`" above), and its slice taken out of `slices.txt` and `owners.py`; then rebuild.
 
-**Nothing in beta** is fine: `beta` then equals `main`, and testers see the current site.
+**Nothing in beta** is fine: an empty `slices.txt` makes `beta` equal `main`, and testers see the current site.
 
 **What's in it** (2026-12-19): the character viewer (#161, `agents/p2-161`, PR #172; merged to `main` on 2026-12-21, then taken back off the site the same night for more fixes: only the beta
 build makes its page and shows its front-page row, `docs/live-viewer.md` "Character viewer"), My camera (#187, only in `beta`:
@@ -157,7 +197,7 @@ stay off `main` (CLAUDE.md, "Workflow"): **SIFAS dances** (`sifas-motion`, draft
 in the bucket for the testers since that day: paste that page into the Testers tab's box for an invite link that opens
 it) and **otaku mode** (`otaku-mode`, draft PR #267; the Player (otaku mode) checkbox in any Fes×LIVE).
 **Project Sekai MVs** (`pjsk-mv-spike`, draft PR #114) went in on 2026-12-19 (0d43feaf, merged on a detached HEAD): the
-MV player at `live.html?mv=<id>` (not linked from any page yet; paste e.g. `live.html?mv=474` into the Testers tab's box).
+MV player at `live.html?mv=<id>`, listed on the front page's SEKAI tab since 2026-12-20 (below).
 All 228 MVs play their dances, camera, faces, vocals, stage, effects and post effects from `pjsk/mv/` in the bucket
 (every MV's stage since 35a10798, 2026-12-19) (`docs/pjsk-mv.md` on that branch). The merge kept `beta`'s
 picker (no head tab) and `writePose`.
@@ -175,6 +215,9 @@ jackets, the header's icons, and the Story tab as the reader's own chapter menu 
 Fes×LIVEs among the chapters, the paging arrows; `StorySelector`, `EpisodeTimeline`, `EdgeArrows`). Still beta only: Read
 on (the reader's auto-continue) and the live viewer's Up next back to the story. `src/Home.tsx` is now one file for both:
 merging `main` back into `beta` takes `main`'s (its `BETA_PARTS` finds the beta's sections there).
+
+**The campus walk** (`agents/campus-walk`, `docs/campus.md`) went in on 2026-12-22: `campus.html`, made by the beta build
+only, linked from the 3D Viewer tab ("Walk the campus", 2026-12-22, the user's ask).
 **Stage 30's screen movies** (#141) went in on 2026-12-20, from `main`: the play-off arena's circle and stairs rebuilt from
 the broadcast (`fes-20250126-2`: KEY of Like 303 s, ジョーショーキリュー 597 s, バアドケージ 916 s, the MC 1481 s;
 `fes-20250126`: AURORA FLOWER 954 s). The code is on `main` behind `__BETA__` (`venueAt` in `venueScreens.ts`), so the
@@ -184,8 +227,9 @@ site shows those screens off; going to everyone is taking that check out.
 
 `services/beta/deploy.sh` (needs the user's OK: it changes GCP). It creates, if missing, the `hasu-beta` service
 account, the bucket (granting the beta account object read and create, never overwrite or delete, and hasu-admin's
-account object read/write), and the `hasu-beta-session-key` secret, then deploys from a staging folder holding
-`services/beta/` and `services/shared/`. After the first deploy:
+account object read/write), and the `hasu-beta-session-key` secret, lets the service read `hasu-beta-github-token`
+if the user has made it (Feedback, above), then deploys from a staging folder holding `services/beta/` and
+`services/shared/`. After the first deploy:
 
 1. Redeploy the signer (`services/asset-signer/deploy.sh`) so its `ALLOWED_HOSTS` has the beta's hosts.
 2. Redeploy hasu-admin (`services/admin/deploy.sh`) for its Testers and Feedback tabs (`BETA_BUCKET`,

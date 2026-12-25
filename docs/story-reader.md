@@ -508,7 +508,24 @@ started). Read in order, the stage's own camera and background go on where the r
 them, which isn't the build's clock (`carriedMove` in `StageCanvas.tsx`): a move the line resumes that the stage played
 (still running or finished) carries on rather than being re-sought (which would wind a pan back after a long read or
 jump it ahead after a quick tap), a move the line opens with starts from where the stage is, and a `背景表示` that kills a
-running move (`killsMove`) keeps the background where the stage's tween has got to. The renderer used to guess an opening pan from `preEvents` instead:
+running move (`killsMove`) keeps the background where the stage's tween has got to. Except after a cut: a move the line
+opens with after an instant command on its field in the same opening (`[カメラ移動 … 0]`, `[カメラ回転]` with no time,
+`背景移動 … 0`, a `背景表示` with a position) starts from that cut, so the build gives it `from` (`opening_cut` in
+`add_line_start_event`) and `carriedMove` leaves it alone. In the game's code (5.1.0, read 2026-12-24):
+`CameraMoveCommand.DoExecute` (0x41300A0) runs `ReStart` (0x41300F4), which with no time sets the camera's
+`localPosition` at once and with a time starts `DoMove` (0x4130360: `transform.DOLocalMove`) and `Goto`es the elapsed
+time; `CameraRotateCommand.ReStart` (0x41307E8, `localEulerAngles`) and `BackgroundMoveCommand.ReStart` (0x412D6D8,
+`localPosition`; `DoMove` 0x412DA14 is `DOLocalMove` too) do the same. A `DOLocal*` tween starts from where the
+transform is when it starts (DOTween's rule, not the game's code; the `Goto` right after creating it starts it), which
+after a cut is the cut. `BackgroundShowCommand.DoExecute` (0x412E594) reads the background's `localPosition`,
+`localScale` and `localEulerAngles` and takes the command's vectors 0–2 only where it has them, then `DOKill`s and calls
+`SetBackgroundSprite`, so a show with no position keeps the background where its tween had got to: not a cut. Until
+2026-12-24 (#504) it
+started from the line before's camera or background: 1,061 opening moves in 283 parts have a cut before them (842 camera
+moves, 110 camera turns, 109 background moves), and on about 1,030 the line before had left the camera or background
+elsewhere. 105 Episode 8 Part 3 line 61 (`#カメラ移動（姫芽～小鈴）`: a cut 2.7 m back onto Hime and Ginko, then 9 s
+left to Kosuzu) began 0.2 m in front of Kosuzu's face, where line 60's over-the-shoulder shot was, and pulled back. A
+jump or a link always cut to the snapshot first, so only reading in order showed it. The renderer used to guess an opening pan from `preEvents` instead:
 the last timed move over at most 2.5 s, from wherever the camera was (on a first load the default, outside the set),
 even after later cuts.
 That seek is what a jump to line 1 does (Prev from line 2, the slider). The motions the opening started seek the
@@ -1244,7 +1261,29 @@ and 105-ep8-part8 monochrome; 2026-12-16, 5.1.0 code):
     `scripts/export_item_sockets.py` exports the ones the scripts use to `data_cache/item_sockets.json`.
     Its `OverrideSettings` would set an Animator hand layer (`OverrideAnimation`, RVA 0x497A728),
     but only with a `LayerName`, and that is empty in all 69.
-  - `[キャラ小物非表示 <char> <key>]` removes it.
+  - `[キャラ小物非表示 <char> <key>]` lets it go (below).
+- **Hand props and set props share their keys** (5.1.0, #503, 2026-12-24). `StoryModelSpace.itemList` is one
+  `Dictionary<string, ItemData>` for both. `CharaItemBoneShowCommand` / `CharaItemShowCommand.LoadedResource` (RVAs
+  0x4131B24 / 0x41327DC) key a hand prop by its 4th string and instantiate it only if the key isn't there yet, like
+  `ItemShowCommand`'s, so the first command in the script naming a key decides its prop (200-ep3-part2's `kahosp` is
+  the `ppadv416_sp_kaho_2604` phone it loaded first, though a later show names `ppadv411_sp_kaho`). Then:
+  - `StoryModelSpace.CharaItemShow` (RVA 0x4154708) attaches whatever instance holds the key, so a set prop under it
+    moves into the hand (103 Episode 17 Part 4 line 91: Kozue picks up the cup Rurino left on the table, `teacup04`).
+  - `CharaItemHide` (RVA 0x415483C) is an exact lookup. Found, it `DetachItem`s (`ModelAttachItemHandler.Detach`, RVA
+    0x497B2A4: `SetParent(null, false)`) and deactivates the instance; a key on another member's bone stays there,
+    hidden, and a set prop's key hides it. Not found, nothing happens: 10 of the scripts' 740 hides name a key the
+    script never loads (`teacup` for the cups held as `teacup02/03`, `pape02` for `paper02`…), and a prop held under
+    the real key stays in the hand, as in the game.
+  - `ItemShow` (`3Dオブジェクト表示`, RVA 0x4154B10) activates the instance and sets its local position / scale /
+    angles with no `SetParent`: a key still on a hand takes the set prop's transform in the bone's space. 103 Episode 17
+    Part 4: Sayaka's cup `teacup02`, never let go, goes about 2.5 m off her hand at line 14 instead of onto the table,
+    and Rurino's `teacup03` the same way as she's given it, so neither holds a cup afterwards. The recording agrees:
+    line 43's Sayaka and line 57's Rurino have empty hands (the reader kept both cups on until then).
+  - `ItemHide` (`3Dオブジェクト非表示`, RVA 0x4154C90) only deactivates, so it hides a hand prop on its bone: 105
+    Episode 2 Part 5's `[3Dオブジェクト非表示 pen01]` takes the pen out of Ceras's hand for the rest of the part
+    (the recording's lines 41 and 71).
+  `build_scenarios.py` keeps the one table (`item_holder`, `hidden_held`). 10 keys in 8 scripts are used by both kinds;
+  with the hides, 45 parts changed when it came in.
 - `StoryMnemonic` keeps vector arguments (`x,y,z`) in a separate list from the strings, so stray
   tokens (`… sayakasp  kahosp pos rot scale`) shift the strings but not pos/rot/scale
   (`split_mnemonic` in `build_scenarios.py`).
@@ -1802,8 +1841,8 @@ the beta lane (`docs/beta.md`).
 
 - **Where a live goes comes from the dump.** The 5.1.0 masterdata has an open time for every chapter and every part:
   `AdvSeriesRecord.StartTime` (dump.cs 404270) and `AdvDatasRecord.StartTime` (403963), UTC like the gacha tables
-  (`.inspect-tmp/gam0454/dl/masterdata-decoded/advseries.tsv`, `advdatas.tsv`; columns from the record classes'
-  backing fields in dump.cs). The game released each chapter a few parts at a time, and in the 103rd to 105th
+  (`.inspect-tmp/gam0454/dl/masterdata-decoded/advseries.tsv`, `advdatas.tsv`; columns from the record classes, as
+  `card_details.table` reads them). The game released each chapter a few parts at a time, and in the 103rd to 105th
   terms the parts open in the menu's order (checked by the script). Each Fes×LIVE in the archive list (`liveType` 1,
   `liveStart`, UTC) goes after the last part that had opened by the time it began: `scripts/build_story_lives.py` →
   `public/data/story_lives.json` (29 lives, 20 in the 3D viewer; 2.8 KB). It holds only the placement (`archiveId`,
@@ -1820,6 +1859,8 @@ the beta lane (`docs/beta.md`).
 - **Left out.** 102期 Shades of Stars (102001: released 2025-07 to 2025-11, listed first by the game) and the two
   special chapters (opened 2026-04-30 and 06-01, after the last live) take no lives. With×MEETS (`liveType` 2, 300+, often
   weekly) aren't placed: nothing in the data ties one to a part. The six 2023 Fes×LIVEs before October and the three
+  The monthly row and a chapter's part line have paging arrows over their edges for a mouse (`src/components/EdgeArrows.tsx`:
+  only on a hover-capable fine pointer, only on a side with more to scroll, 44 px; the user, 2026-12-21: "need an arrow").
   Fes×ReC：LIVE streams aren't in the 3D viewer. Where a live has an archive upload on YouTube (`public/data/live_youtube.json`,
   links the user supplied on 2026-12-21: 103期4月度–9月度, June's and August's with the offset where the live starts in a
   longer stream) its card and stop in the menu, Up next and the script's foot open that video in a new tab ("YouTube" with
@@ -1833,30 +1874,53 @@ the beta lane (`docs/beta.md`).
   on a hover-capable fine pointer, only on a side with more to scroll, 44 px; the user, 2026-12-21: "need an arrow").
 - **Up next** (`src/components/UpNext.tsx`): in a part's last three lines (about the live viewer's last 20 s at the
   reader's pace), what follows in the timeline: the next part, the next chapter's first part, or the live streamed in
-  between when it can be watched (the 3D viewer, or YouTube). One that can't is passed over, and the card says the next
-  part comes "After Fes×ReC：LIVE Bloom Days Extra Day.1, Fes×ReC：LIVE Bloom Days Extra Day.2 (not in the 3D
-  viewer)" (after 105期 第6話's last part). A part counts only if the reader's catalog has it
-  (what the reader opens from; the index's `available` can disagree). When a live is next, the card also has a small
-  "Or read on: ED" link to the part after it, so the reader can still step on. Its look is the MV player's card: the
-  thumbnail (a part's 828 × 238 strip, a live's 16:9), "Up next", the title, an X that hides it for this part. Over the
-  picture under its buttons everywhere, a phone included and in full screen (with the safe areas), as the MV player shows
-  its next song (the user, 2026-12-20: "show over the viewer itself"). On a short stage outside full screen (a phone
-  either way up: `(max-width: 639px), (max-height: 500px)`) the card is one compact row (a small thumbnail, "Up next ·
-  title", ↗ for YouTube, the X; about 36 px instead of 75), under the buttons' tap areas and the loading pill: its date,
-  the "after … (not in the 3D viewer)" note and "Or read on" are at the script's foot, which has the next part beside the
-  live (the user, 2026-12-21). A part opens in place (as the chapter menu opens one: a part left mid-way at its saved
-  line); a live opens the viewer. The script's foot follows the same timeline: "Next Part →", with "Fes×LIVE →" beside it
-  when a live comes first (the catalog's next part where the timeline has none). Its files (`story_index.json`, shared
-  with the chapter menu, `story_lives.json`, `live_index.json`, `live_youtube.json`) load once the part's first line is
-  up (so they don't compete with its download on a slow phone) and, after a failure (the YouTube links' too), again with
-  the next part or near the end.
+  between when the viewer has it (one it doesn't have is passed over, and the card says the next part comes "After 103期6月度Fes×LIVE
+  (not in the 3D viewer)"). A part counts only if the reader's catalog has it (what the reader opens from; the index's
+  `available` can disagree). When a live is next, the card also has a small "Or read on: ED" link to the part after it,
+  so the reader can still step on. Its look is the MV player's card: the thumbnail
+  (a part's 828 × 238 strip, a live's 16:9), "Up next", the title, an X that hides it for this part. Over the picture under
+  its buttons everywhere, a phone included and in full screen (with the safe areas), as the MV player shows its next song
+  (the user, 2026-12-20: "show over the viewer itself"). On a short stage outside full screen (a phone either way up:
+  `(max-width: 639px), (max-height: 500px)`) the card is one compact row (a small thumbnail, "Up next · title", ↗ for
+  YouTube, the X; about 36 px instead of 75), under the buttons' tap areas and the loading pill: its date, the "after …
+  (not in the 3D viewer)" note and "Or read on" are at the script's foot, which has the next part beside the live (the
+  user, 2026-12-21). A part opens in place (as the chapter menu opens one: a part left mid-way at its saved line); a live
+  opens the viewer. The script's foot follows the same timeline: "Next Part →", with "Fes×LIVE →" beside it when a live
+  comes first (the catalog's next part where the timeline has none). Its files load with the part and, after a failure,
+  again with the next part or near the end.
 - **Cleista** (checked 2026-12-20 in headless Chrome; screenshots in `.inspect-tmp/story-timeline/cleista/`): no card
   before the end. Next past the last line plays the episode's ending (fade to black, the game's exit effects), then goes
   back to the episode list with the next episode highlighted and scrolled to (`#/event-story/<id>/episode-list?highlight=<id>`),
-  or, with its "Automatically load the next episode" setting on, straight into the next one (`reader/exit-effects.js`,
-  `reader/episode-nav.js`: next episode within the same story only, nothing across events). An event's "After Show" live
-  is a ticket-shaped banner after its last episode: the precedent for a live among the parts. Taken: the thumbnail on
-  what comes next. Not taken: leaving the part for the list on its own.
+  or, with its "Automatically load the next episode" setting on, straight into the next one (auto mode kept)
+  (`reader/exit-effects.js`, `reader/episode-nav.js`: next episode within the same story only, nothing across events).
+  Its episode list is a column of cards (EPISODE n, title, cast icons, a thumbnail, a chevron), and an event's
+  "After Show" live is a ticket-shaped banner after the last episode: the precedent for a live among the parts. Taken:
+  the live in the list after the episode it followed, the thumbnail on what comes next, and (2026-12-20) the
+  auto-continue setting as Read on, below. Not taken: leaving the part for the list on its own.
+  Cleista's setting is `pjsk-read-all` in localStorage, on only when it's "1", so off by default (`reader/state.js`), with
+  the hint "Automatically load the next episode."; at an event's last episode there's no next (`episode-nav.js` steps
+  within the event's episodes), so it goes back to the episode list, where the After Show live is: it never opens a live
+  on its own.
+- **Read on** (2026-12-20, the user asked for Cleista's auto-continue): a checkbox "Read on to the next part" in the
+  reading settings panel (the sliders button), off by default as Cleista's, remembered in the browser
+  (`localStorage["hasu-reader.read-on"]`; the reader's other settings last the visit). When it's on, Next on a part's last
+  line (the button is enabled there then), a tap or key past it, or Auto mode after its usual pause opens the next part of
+  the timeline in place, the next chapter's first part after a chapter's last, through the same path as the chapter menu
+  (its opening plays; Auto comes back on in it if it was on, as Cleista keeps auto mode). It doesn't move on when:
+  - a Fes×LIVE comes next: the reader stops at the end and Up next offers the live and "Or read on" (Cleista never opens
+    its After Show live by itself, above);
+  - Up next was hidden with its X for this part (the X says "not onward from here");
+  - it has already moved on from this part (`continuedFromRef`), or another part is loading (the part on screen isn't
+    the active one): a quick second tap or Auto's next tick can't skip a part. A part read again to its end reads on
+    again.
+- **Back to the story from a live** (2026-12-20): the live viewer's Up next (its last 20 s, `src/live/LiveViewer.tsx`)
+  also offers the story part that came right after the live, when the live is in the timeline (`partAfterLive` in
+  `src/storyTimeline.ts`, over `story_lives.json` and `story_index.json`): the part's 828 × 238 thumbnail, "Up next", the
+  term, month and part label and the chapter's title, linking to `?story=<slug>` (`&resume=1` for a part left mid-way).
+  It shows only when the next thing in the timeline is a part: 103期10月度 第1部 points at ED1 (opened between the two
+  parts) under the viewer's own "Up next 第2部"; 第2部 at ED2; AUTUMN LINKED CARNIVAL 第1部 nothing new (第2部 comes
+  first). A part the index doesn't list as compiled is passed over (the viewer has no reader catalog). With×MEETS,
+  Fes×ReC：LIVE and 102期 get nothing: they aren't in the timeline.
 
 ## Bookmarks and reading progress (`src/readerLibrary.ts`)
 
@@ -1865,8 +1929,9 @@ Line bookmarks (with a note) and the last line read in each part live in the bro
 import in the Bookmarks panel (`src/components/BookmarksPanel.tsx`). Import merges, newer
 `updatedAt` wins. The bare site address is the front page (`src/Home.tsx`). Its Continue reading card
 (`?resume=1`) opens the reader on the part left mid-way, at its saved line; its Story card (`?menu=1`) does the
-same with the chapter menu over it. The chapter menu (and, since 2026-12-21, Up next and the script's Next Part)
-also opens a part left mid-way at its saved line. Lines are stored by
+same with the chapter menu over it. The chapter menu (and, since 2026-12-20, the Story tab's copy of it and Up next)
+also opens a part left mid-way at its saved line (the Story tab's links say `?story=<slug>&resume=1`, which the reader
+resolves from the saved progress like Continue reading, not a raw `&line=`). Lines are stored by
 `lineNumber` **and** `textJp`, because a scenario rebuild can renumber lines: `resolveLine` looks for
 the stored Japanese text nearest the stored number. Cleista has no equivalent; its only "bookmark"
 is the URL (`?line=N`), and its favorites are per-story and need an account (`/api/favorites`).
