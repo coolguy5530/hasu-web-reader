@@ -21,16 +21,37 @@ Usage: uv run scripts/build_story_lives.py   (after build_story_index.py / build
 from __future__ import annotations
 
 import json
+import re
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from card_details import table  # noqa: E402
+from build_live_index import DATA  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 STORY_INDEX = ROOT / "public" / "data" / "story_index.json"
 LIVE_INDEX = ROOT / "public" / "data" / "live_index.json"
 OUT = ROOT / "public" / "data" / "story_lives.json"
+MASTER = DATA / ".inspect-tmp" / "gam0454" / "dl" / "masterdata-decoded"
+DUMP = DATA / "data-inspect" / "client-dump-5.1.0" / "dump.cs"
+
+
+def advdatas() -> list[dict[str, str]]:
+    """advdatas.tsv as dicts, keyed by AdvDatasRecord's fields in dump.cs (the columns are its backing fields in
+    declaration order, docs/game-data.md). Split on tabs, never with the csv module; the header row is column hashes."""
+    m = re.search(r"public sealed class AdvDatasRecord : MasterdataRecordBase.*?\n\{(.*?)\n\t// Properties", DUMP.read_text(encoding="utf-8"), re.S)
+    if not m:
+        sys.exit(f"AdvDatasRecord: not in {DUMP}")
+    cols = re.findall(r"<(\w+)>k__BackingField", m[1])
+    path = MASTER / "advdatas.tsv"
+    out = []
+    for line in path.read_text(encoding="utf-8").split("\n")[1:]:
+        if line:
+            v = line.split("\t")
+            if len(v) != len(cols):
+                sys.exit(f"{path.name}: {len(v)} columns, AdvDatasRecord has {len(cols)}")
+            out.append(dict(zip(cols, v)))
+    return out
 
 
 def utc(s: str) -> str:
@@ -39,7 +60,7 @@ def utc(s: str) -> str:
 
 
 def main() -> None:
-    opened = {r["ScriptId"]: utc(r["StartTime"]) for r in table("AdvDatas")}
+    opened = {r["ScriptId"]: utc(r["StartTime"]) for r in advdatas()}
     index = json.loads(STORY_INDEX.read_text(encoding="utf-8"))
     # the main story's parts in the menu's order (series by id, parts in the game's OrderId order)
     parts = [p["scriptId"] for s in index["series"] if s["segment"] == 0 and 103000 < s["id"] < 106000 for p in s["parts"]]
