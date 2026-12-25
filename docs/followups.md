@@ -12,6 +12,9 @@ Other sessions have these. Check before starting something that overlaps.
 
 - **School Idol Stage in the browser** (#490) (2026-12-23, `docs/school-idol-stage.md`): on `beta-slice/idol-stage`. Every effect, song, card and solo stage is
   in, with the cut-ins, special appeals, voices and the page (2026-12-24). Left: what `docs/school-idol-stage.md` lists under "What stands in".
+- **Translate the card game systematically** (#528) (asked for 2026-12-24, not started): skills, sections, stage skills and the live screen's
+  words, with the same English for the same effect, term and clause on every card ("draw X cards", "reduce AP cost by X"). Look at
+  https://github.com/Yumegipsu/lltcgweb first.
 - **Akiba Dome floor** (`fes-20250126`): the venue scene holds two venue sets,
   `Sc_bg030_AkibaDome` and `Sc_bg030_AkibaDome_AfterMC`, at the same place, so their floors z-fight. Which
   set shows when has to come from the game's code, not a guess (worktree `stage-floor`). The same session
