@@ -745,7 +745,8 @@ export default function App() {
   // "Read on" (Cleista's "Automatically load the next episode", off by default there too): past a part's last line, the
   // next part of the story's timeline opens in place (the next chapter's first part after a chapter's last). A Fes×LIVE
   // next stops it: the reader stays, with Up next offering the live and "Or read on" (Cleista goes back to its episode list
-  // at an event's end rather than open its After Show live). Hiding Up next with its X stops it for that part too.
+  // at an event's end rather than open its After Show live). Hiding Up next with its X stops it for that part too, and so
+  // does a timeline it can't be sure of (the lives didn't load, or a live passed over may have a YouTube link it lacks).
   // Remembered in this browser (the reader's other settings last the visit). `continueAtEndRef` is set each render below,
   // where the timeline is known; it says whether it moved on
   const [readOn, setReadOn] = useState(() => {
@@ -803,19 +804,26 @@ export default function App() {
   const scenarioScriptId = scenario?.scriptId ?? null;
   const nearEnd = !!scenario && currentTurnIndex >= scenario.turns.length - UP_NEXT_LINES;
   const timelineComplete = !!timelineData?.lives && storyLivesComplete();
-  // (Auto mode's Read on waits for it to arrive, not for each reload after a failed part of it: that would restart its wait)
-  const timelineLoaded = !!timelineData;
+  // the part whose latest load of the timeline has finished, loaded or not (Auto mode's Read on waits for it on the last line)
+  const [timelineSettledFor, setTimelineSettledFor] = useState<string | null>(null);
   useEffect(() => {
     if (!scenarioScriptId || !firstTurnReady || timelineComplete) return;
     let live = true;
-    Promise.all([loadStoryIndex(), loadStoryLives().catch(() => null)]).then(
-      ([index, lives]) => live && setTimelineData({ index, lives }),
-      (e) => console.warn("Up next:", e)
-    );
+    setTimelineSettledFor(null);
+    Promise.all([loadStoryIndex(), loadStoryLives().catch(() => null)])
+      .then(
+        ([index, lives]) => live && setTimelineData({ index, lives }),
+        (e) => console.warn("Up next:", e)
+      )
+      .finally(() => live && setTimelineSettledFor(scenarioScriptId));
     return () => {
       live = false;
     };
   }, [scenarioScriptId, firstTurnReady, nearEnd, timelineComplete]);
+  // Auto mode with Read on, on a part's last line, while this part's load of an incomplete timeline is under way (only
+  // there: a reload's coming and going mustn't restart an earlier line's wait)
+  const readOnHoldsLastLine =
+    readOn && !timelineComplete && timelineSettledFor !== scenarioScriptId && !!scenario && currentTurnIndex >= scenario.turns.length - 1;
   // what the reader opens is its catalog: a part the index lists but the catalog lacks isn't offered
   const catalogIds = useMemo(() => new Set(catalog.map((e) => e.scriptId)), [catalog]);
   const upNextFound = useMemo(
@@ -1100,9 +1108,9 @@ export default function App() {
     const last = currentTurn.index >= scenario.turns.length - 1;
     // the last line: its closing first (the game runs it after that text's tap), then Read on after the usual pause, else
     // Auto stops (but while Read on is on and the timeline is still loading, it waits for it: this effect runs again when
-    // it arrives)
+    // the load finishes, and stops then if it failed)
     if (last && !closingAhead && !readOnWouldContinueRef.current) {
-      if (readOn && !timelineLoaded) return;
+      if (readOnHoldsLastLine) return;
       setAutoPlay(false);
       return;
     }
@@ -1131,7 +1139,7 @@ export default function App() {
       setCurrentTurnIndex((i) => Math.min(i + 1, scenario.turns.length - 1));
     }, waitMs);
     return () => window.clearTimeout(timer);
-  }, [autoPlay, lineFinished, currentTurn, scenario, settings.autoPlayDelaySec, sharesVoiceWithNext, stageReady, closingAhead, readOn, timelineLoaded]);
+  }, [autoPlay, lineFinished, currentTurn, scenario, settings.autoPlayDelaySec, sharesVoiceWithNext, stageReady, closingAhead, readOnHoldsLastLine]);
 
   // Keep a shared multi-line recording running past the split point only in auto mode
   useEffect(() => {
@@ -1556,10 +1564,13 @@ export default function App() {
     !openingPlaying &&
     scenario.scriptId === activeScriptId;
   // Read on: the next part (not a live: see above), unless Up next was hidden for this part, once per part, and only for
-  // the part on screen (not while another is loading)
+  // the part on screen (not while another is loading); never past a live it doesn't know of: the lives loaded, and without
+  // their YouTube links no live passed over (it may have one)
   const readOnWouldContinue =
     readOn &&
     upNext?.kind === "part" &&
+    !!timelineData?.lives &&
+    (timelineComplete || !upNextFound?.passed.length) &&
     upNextHiddenFor !== scenario.scriptId &&
     scenario.scriptId === activeScriptId &&
     continuedFromRef.current !== scenario.scriptId;
