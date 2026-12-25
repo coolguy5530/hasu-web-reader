@@ -443,8 +443,8 @@ The exporter writes `pjsk/mv/<id>/stage/` in the shape pjsk-hasu's stage player 
 - **`--keep-textures`** reuses the texture files an earlier export of the MV wrote: stage.json and stage.glb only, 1.4 s
   an MV instead of minutes (used for the controller and camera-adjustment re-export of all 245 stages, 2026-12-21).
 - **Not yet:**
-  - Lens flares (the player reads `lensFlares`, the exporter doesn't write them), water caustics
-    (live_pv/model/water_caustics/<mv>, not fetched), and the effect and penlight timelines.
+  - Water caustics (live_pv/model/water_caustics/<mv>, not fetched). (Lens flares and penlights since 2026-12-25:
+    "Lens flares" and "Penlights" below.)
   - The light components' authored values: the scene that holds them isn't in any bundle, so a field without a track
     keeps the player's default.
 
@@ -473,6 +473,66 @@ The exporter writes `pjsk/mv/<id>/stage/` in the shape pjsk-hasu's stage player 
   controller's fields, the cube in glTF axes, the transform, the render queue and the clips as serialized.
 - **Not the same:** the player draws the fog over the whole frame after the scene, where the game draws it at its
   render queue (3001 or 3107), so effects drawn after it in the game get fogged here.
+
+## Penlights (2026-12-25, `scripts/export_pjsk_mv_penlight.py`, `src/mv/stage/penlights.ts`)
+
+The crowds the 2026-12-21 comparison missed (#366: 0001, 0010, 0070, 0073, 0077, 0121, 0140, 0235, 0366, 0368, 0498) are
+the MVs whose `stageInfo.penlightInfo.id` isn't 1000: 21 MVs (also 0057, 0071, 0089, 0110, 0112, 0287, 0536, 0550, 0610,
+0728). The stands themselves are stage meshes; what fills them is one mesh of penlights.
+- **The bundle:** `live_pv/model/penlight/<id>` (AssetBundleNames.GetLivePenlightModelName, 7.2.0 JP;
+  StageFactory.CreatePenlight 0x56148E0 instantiates its `penlight.prefab` under the MV's root). Not in the stage's
+  dependencies, so never fetched before; 1000's prefab is empty. `pjsk_mv_ingest.py` fetches and exports it now.
+- **The prefab:** a root with a MeshRenderer on `Sekai/Live/Brightness/FixedPenlight` (shader/live; opaque, depth written,
+  queue Geometry+1) and a `PenlightParameter`, and 16 children: `Color_00`–`07` (PenlightColor: weight, colour) and
+  `Anim_00`–`07` (PenlightAnimationKey: weight, arm and hand pitch and roll, yaw offset, elbow, centre, lengths,
+  randomness), each with an Animator and no controller, for the timeline. The mesh is every stick of the crowd at once:
+  2,000 to 20,000 sticks of 11, 24 or 25 vertices; each vertex's normal is its offset from the stick's pivot (the
+  program takes position − normal as the pivot); one random vertex colour per stick: x the swing's jitter, y its rank
+  against the view threshold (shown while `_ViewThreshold` ≥ y > 0), z its colour slot, w its animation slot (× 128).
+- **PenlightParameter.Update** (0x52A4DD4, disassembled), every frame: each key into a Matrix4x4 (AnimKeyToMatrix,
+  0x52A5244: columns (armPitch, yawOffset, armLength, armRandomness.x), (armRoll, elbow.y, handLength, armRandomness.y),
+  (handPitch, elbow.z, centre.x, handRandomness.x), (handRoll, yawRandomness, centre.y, handRandomness.y), the pitches
+  and rolls × ROTATION_MULTIPLIER 1.7, elbow.x unused) into `_AnimationKey[8]`; `_ColorArray[128]` slot i gets the colour
+  key whose running share of the weights first reaches i / 128 (rgb), and likewise the animation key, as index / 255
+  (a); then `_ViewThreshold`, `_ConsolidationRateY`, `_Intensity` (bloomIntensity) and `_BloomSat`. The static constructor
+  (0x52A58A8) gives the counts (8, 8), 1.7 and 128.
+- **The timeline:** `live_pv/timeline/<mv>/penlight` is AnimationTracks (and their override tracks) on those GameObjects:
+  PenlightNode.OnLoad (0x529FE2C) binds every Transform under the prefab by name. A track plays only where its GameObject
+  has an Animator: the keys always, the root only in some MVs (0001's `penlight` track, view-0.3 for the first 11 s, has
+  none, so it does nothing; tracks named after nothing, `Bloom` and `Anim_02 (1)`, are unbound). Through the root's
+  Animator a clip also moves the root (0368's prefab root sits 0.19 m down), switches its renderer (0610 shows its
+  penlights only at 60.4–71.0 s and 81.8–86.2 s) and reaches the children by path.
+- **The export:** the template once (offsets, uvs, triangles) and per stick its pivot (3 float32) and colour (4 bytes):
+  every stick of each of the 21 meshes has the same template (checked 2026-12-25), and the positions rebuild to within
+  2 µm (float32 rounding at 48 m). 0001's 220,000 vertices are 0.32 MB this way (10 MB as a mesh). penlight.json has the
+  keys, the parameter, the material, the root's transform and the timeline's tracks; penlight.bin is stored
+  gzip-encoded like the other MV data (`glb_brotli.is_mv_bin`).
+- **The player:** the template instanced per stick, the game's vertex program carried over line for line in Unity's object
+  space and mirrored into glTF's at the end, its fragment (texture rgb × a + slot colour × `_LightMask`, the fog, the
+  bloom source × `_Intensity` saturated by `_BloomSat`); `update(t)` plays the tracks onto the keys (layered in track
+  order) and fills the arrays as Update does. Loaded only where `penlightInfo.id` isn't 1000; under the stage's root, so
+  it hides with the stage. `?penlightOverride=<url>` (dev only) loads a re-export.
+- **Not played:** the `_USE_PATTERN_TEXTURE` variant (only 0536's penlights use it; drawn with the base program), the
+  root's PenlightParameter `enabled` (0610 switches it with the renderer), a key's GameObject's `active` (Update reads the
+  component either way).
+
+## Lens flares (2026-12-25, `MvStageExporter.lens_flares`)
+
+The player had pjsk-hasu's lens flares (`lensFlares.ts`, after Cleista's), but no export wrote `lensFlares`. The game's
+flares are `LensFlareSettings` components (Sekai.Rendering, TypeDefIndex 26446) in the MVs' own stage decorations, none on
+a base stage: 237 in the `decoration` prefabs of 12 of the 14 song MVs with `stageInfo.enableLensFlare` (0127 10, 0211 8,
+0366 21, 0368 29, 0404 19, 0405 33, 0422 33, 0423 32, 0424 32, 0442 36, 0471 6, 0550 20; 2026-12-25). 0441's and 0473's
+one flare is in a `DummyDataForLensFlareAsset` prefab the MV doesn't load, and the 9 cut-ins with the switch on have no
+decoration of their own. Each draws ProFlare elements (sprite rects of the one
+`MegaAtlas`, live_pv/model/sekai_lens_flare/presets/mega_presets/mega_atlas, a dependency of those decorations) and its
+GameObject carries the ShaderProperty that tints it (`SetControlGroupParams(color, intensity)`, 0xAEE0F8C). The stage
+exporter writes them as stage.json `lensFlares`: `settings` (the node, the serialized fields as `defaults`, the
+`elements`, `controlBinding` the node's ShaderProperty), `atlases` (the texture, each element's UV rect). Their timeline
+fields (globalScale, globalBrightness, globalTintColor) were among the stage tracks already. A node id is the GameObject's
+path, so same-named siblings share one (0366's and 0368's 17 `White Star_edit_01` flares under `Cross_Light`): a flare on
+one of them carries `nodeIndex`, which of them in the glTF's order, and the player takes that node (the stage's other
+lookups still see the last). The LensFlareManager's limits (its prefab isn't in the CDN's bundles) stay the player's 48
+flares × 32 elements.
 
 ## Hidden dancers and props (2026-12-21)
 

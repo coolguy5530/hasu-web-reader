@@ -8,7 +8,7 @@ Each run:
      bundles that EN now serves (pjsk_fetch.py's bundles/.jp-sourced.json, re-asked with --recheck-jp): their bundles
      are swapped for EN's and they go through every step again (the EN release can differ; their titles become EN's)
   3. for each: its bundles (EN, else the JP CDN), the Unity bake and export (pjsk_mv_export.py), packaging, the stage,
-     effects, post effects and props (export_pjsk_mv_{stage,effects,post,items}.py), its jacket
+     effects, post effects, props and penlights (export_pjsk_mv_{stage,effects,post,items,penlight}.py), its jacket
   4. a check: every clip, camera, vocal and stage file mv.json names is there; an MV that fails is left out and retried
      next run
   5. the MV list (build_pjsk_mv_index.py -> pjsk/mv/index.json, which the front page and the player read from the bucket)
@@ -98,7 +98,8 @@ def bundle_list(mv: str) -> list[str]:
 
 
 def stage_bundles(mv: str) -> list[str]:
-    """The stage, decorations, override textures, camera decoration, height fog and flare textures an MV's stage needs."""
+    """The stage, decorations, override textures, camera decoration, height fog, flare textures and penlights an MV's stage
+    needs."""
     import UnityPy
 
     UnityPy.config.FALLBACK_UNITY_VERSION = "2022.3.52f1"
@@ -119,6 +120,9 @@ def stage_bundles(mv: str) -> list[str]:
     if s.get("enableHeightFog"):
         names.append(f"live_pv/model/height_fog/{mv}")
     names.append(f"live_pv/model/mesh_flare_para/textures/{mv}")
+    # (the crowd's penlights, export_pjsk_mv_penlight.py; 1000 is none)
+    if s.get("penlightInfo", {}).get("id", 1000) != 1000:
+        names.append(f"live_pv/model/penlight/{s['penlightInfo']['id']:04d}")
     return names
 
 
@@ -241,6 +245,7 @@ def main() -> None:
                 (["scripts/export_pjsk_mv_effects.py", "--bundles", str(BUNDLES), "--mv", mv, "--out", str(dest / "effects")], "effects"),
                 (["scripts/export_pjsk_mv_post.py", "--bundles", str(BUNDLES), "--mv", mv, "--out", str(dest / "stage")], "post"),
                 (["scripts/export_pjsk_mv_items.py", "--bundles", str(BUNDLES), "--mv", mv, "--out", str(dest / "items")], "props"),
+                (["scripts/export_pjsk_mv_penlight.py", "--bundles", str(BUNDLES), "--mv", mv, "--out", str(dest / "penlight")], "penlights"),
             ]
             broken = [what for cmd, what in steps if not run(PY + cmd, f"{mv}: {what}")]
             why = f"{', '.join(broken)} failed" if broken else complete(mv)

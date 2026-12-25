@@ -89,7 +89,7 @@ interface MaterialDef {
 interface StageJson {
   format: "pjsk-3d-stage/1";
   /** MusicVideoData.stageInfo (enablePlanarReflection: the planar floor reflection instead of the dancers' mirrored pass) */
-  stageInfo?: { enablePlanarReflection?: number | boolean; enableEffectDistortion?: number | boolean };
+  stageInfo?: { enablePlanarReflection?: number | boolean; enableEffectDistortion?: number | boolean; penlightInfo?: { id?: number } };
   /** the props' export (export_pjsk_mv_items.py): which prop each root is (MusicItems.ts's ItemInfo) */
   items?: unknown[];
   /** the camera rigs' CameraAdjustment tracks (targets MainCameraAdjustment / SubCameraAdjustment; mvCamera.ts) */
@@ -798,6 +798,8 @@ export interface MvEnvironment {
   planarReflection: boolean;
   /** stageInfo.enableEffectDistortion: the effects' distortion passes move the frame (EffectDistortionManager) */
   effectDistortion: boolean;
+  /** stageInfo.penlightInfo.id: the crowd's penlights (penlights.ts), 1000 for none */
+  penlightId: number;
   /** this stage's meshes the planar reflection draws (planarReflection.ts's casterKind: stage LightMap and monitors, props) */
   casters: CasterSet[];
   /**
@@ -1457,7 +1459,16 @@ export async function loadMvEnvironment(base: string, signal?: AbortSignal): Pro
   });
   const hiddenForPass: THREE.Object3D[] = [];
   const heightFog = createHeightFog(data.heightFog);
-  const lensFlares = await loadLensFlares(data.lensFlares, base, (id) => states.get(id)?.node, (id) => controllers.valuesOf(id), data.tracks).catch((e) => {
+  // (a flare on one of several same-named siblings, which share a stage id: the n-th node of that id)
+  const sameId = new Map<string, THREE.Object3D[]>();
+  root.traverse((o) => {
+    if (o.userData.stageId === undefined) return;
+    const id = String(o.userData.stageId);
+    if (!sameId.has(id)) sameId.set(id, []);
+    sameId.get(id)!.push(o);
+  });
+  const flareNode = (id: string, index?: number) => (index === undefined ? states.get(id)?.node : sameId.get(id)?.[index]);
+  const lensFlares = await loadLensFlares(data.lensFlares, base, flareNode, (id) => controllers.valuesOf(id), data.tracks).catch((e) => {
     console.warn("[mv] lens flares:", e);
     return null;
   });
@@ -1601,6 +1612,7 @@ export async function loadMvEnvironment(base: string, signal?: AbortSignal): Pro
     },
     planarReflection,
     effectDistortion: !!data.stageInfo?.enableEffectDistortion,
+    penlightId: data.stageInfo?.penlightInfo?.id ?? 1000,
     reflectiveFloor: !planarReflection && Object.values(data.materials).some((m) => /\/Stage\/LightMap-Reflection$/.test(m.shader)),
     get hasSubMonitors() {
       return monitors.some((m) => m.modes.has(1));
