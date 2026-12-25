@@ -1,5 +1,6 @@
 import { ArrowLeft, ExternalLink } from "lucide-react";
 import { CREDITS, FAN_DISCLAIMER, type Credit } from "./credits";
+import { PHONE_BAR_SPACE, useSiteNav } from "./home/HomeNav";
 
 /**
  * The credits page (`?credits=1`): everyone the site draws on, from src/credits.ts, grouped. Each group is a list like
@@ -11,8 +12,13 @@ const FOCUS = "focus-visible:outline focus-visible:outline-2 focus-visible:outli
 const groupId = (title: string) => `credits-${title.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`;
 
 export default function CreditsPage() {
+  const nav = useSiteNav(null);
   return (
-    <div className="min-h-screen bg-ink text-fg supports-[height:100dvh]:min-h-dvh">
+    <div
+      className="min-h-screen bg-ink text-fg supports-[height:100dvh]:min-h-dvh"
+      style={nav.wide ? undefined : { paddingBottom: PHONE_BAR_SPACE }}
+    >
+      {nav.header}
       <header className="mx-auto max-w-3xl px-5 pb-8 pt-3 md:pt-6">
         <a
           href={import.meta.env.BASE_URL}
@@ -45,6 +51,8 @@ export default function CreditsPage() {
       </main>
 
       <footer className="mx-auto max-w-3xl border-t border-line px-5 py-5 text-xs leading-relaxed text-muted">{FAN_DISCLAIMER}</footer>
+      {nav.phoneBar}
+      {nav.menu}
     </div>
   );
 }

@@ -227,16 +227,16 @@ Kept from before: every link (`?resume=1`, `?menu=1`, `live.html`, `live.html?li
 Project SEKAI stamp), the entrance's rules (`shouldPlayIntro`), the counts from the data files, the tagline. New: a
 note with a reload link when a data file fails to load (the old page stayed blank).
 
-### Navigation (`src/home/HomeNav.tsx`; the beta 2026-12-20, the site 2026-12-22)
+### Navigation (`src/home/HomeNav.tsx`; the beta 2026-12-20, the site 2026-12-22, site-wide 2026-12-25)
 
 On the beta the page grew to eight sections in one scroll, the gacha near the bottom, so the user asked for tabs to find
 your way around: **Lives**, **Story**, **3D Viewer** (first "Characters"; renamed 2026-12-20), **Gacha**, and (the user's
 ask the same day) **SEKAI**, Project SEKAI's MVs, which no page linked to before. The site has had Lives and Story
 since 2026-12-22, with the Gacha and Cards links, the menu and light mode; 3D Viewer and SEKAI stay on the beta (`__BETA__` in `HomeNav.tsx`; their
 sections' modules are only on the beta lane, so `src/Home.tsx` looks them up with `import.meta.glob` rather than importing
-them, and This week's mini calendar the same way). They switch the page in place (the user's
-pick over tabs that link straight to the viewers) and on the front page only (the viewers keep their full screen). What
-each holds: Lives the montage, the featured With×MEETS, This week and the Fes×LIVE list; Story Continue reading and the reader's own chapter
+them, and This week's mini calendar the same way). On the front page they switch the page in place (the user's
+pick over tabs that link straight to the viewers). Since 2026-12-25 (the user's ask: consistent and always accessible across the site like Cleista) `useSiteNav` mounts the same header (`md` and up), phone bar (below `md`) and `MENU` on every page — `cards.html` / `card/<series>.html`, `gacha.html` / `gacha/<id>.html`, `live.html` (both the archive list and the choreo viewer), the story reader (`/?story=`), `/?credits=1`, and the beta's `calendar.html`, `collection.html` and `characters.html` — hiding only in full screen or Hide UI, with every tab linking straight to its section and the current section lit (`Lives` on `live.html`, `Story` on the reader, `Gacha` on `gacha.html`, `Cards` on `cards.html` / `collection.html`, `3D Viewer` on `characters.html`; `aria-current="page"`). On subpages the header's title links home (`<a>`, keeping each page's own `<h1>`), each page's own sticky bar sits under the header (`HEADER_OUTER_PX`, 57 px) and full-viewport screens (`gacha.html`, `live.html`, `collection.html`, `characters.html`) size to the room left between the header or phone bar (`PHONE_BAR_SPACE`), while `WideHeader` / `PhoneTabBar` sit at `z-[48]` above `GameMenu` (`z-[45]`) and page subheaders (`z-20`–`z-[35]`) and below modals and full-screen overlays (`z-50`+). What
+each front-page tab holds: Lives the montage, the featured With×MEETS, This week and the Fes×LIVE list; Story Continue reading and the reader's own chapter
 menu ("The Story tab" below); 3D Viewer the viewer's demo (below) and the Members row; SEKAI the 170 song MVs the MV player plays (`live.html?mv=<id>`), by id, with a box that finds a
 title in English or Japanese (katakana and hiragana alike), from `public/data/pjsk_mv_index.json`
 (`scripts/build_pjsk_mv_index.py` over each MV's `mv.json`; the 58 cut-ins play inside their parent MV and aren't listed).
@@ -253,7 +253,7 @@ doesn't load.
 "useless"; and a Cards entry on a wide screen too). Gacha opens the simulator at its This day section
 (`gacha.html?today=1`: the gachas of this day in earlier years atop its banner list, with the game's red badge;
 docs/gacha.md, "The screen"), Cards the card view (`cards.html`). On a wide screen they follow the tabs in the header in
-the tabs' type, outside the tablist; an old `?tab=gacha` link goes to the gacha page (`location.replace` in
+the tabs' type, outside the tablist on the front page (and inside the shared nav with the other sections on subpages, lit with the same `#7cb5fd` foot and gradient icon on their own pages); an old `?tab=gacha` link goes to the gacha page (`location.replace` in
 `src/main.tsx`, before the front page's code loads).
 
 **Where the tabs are** (the user's design, 2026-12-20: "header tabs go in the top header of the page, not as a row on the
@@ -266,15 +266,15 @@ the page (one set of ids for the panel's `aria-labelledby`):
   footer is 160 of its 1080 units: 58 px on a 390 px phone), `ink` with the page's `line` along its top, no blur or
   translucency. Five slots: Lives · Story · MENU · Gacha · Cards. Each tab is a line icon over a 10 px Poppins label, the
   chosen one in the game's #65defc → #938aff gradient, the others the same icon as a CSS mask over `muted` (the game's
-  `_gray` twins are #9cacb4). Gacha and Cards are links, outside the tablist as MENU is; Cards took SEKAI's slot (the user, 2026-12-21: "remove project sekai from the bottom tabs on mobile, and replace with
+  `_gray` twins are #9cacb4). Gacha and Cards are links, outside the tablist as MENU is (and lit on `gacha.html` and `cards.html` / `collection.html`); Cards took SEKAI's slot (the user, 2026-12-21: "remove project sekai from the bottom tabs on mobile, and replace with
   the card collection"). On the beta the 3D Viewer and SEKAI have no slot: the menu's Collection tile opens the viewer, and
-  `?tab=characters` / `?tab=sekai` still open their sections on a phone, with no tab lit (on the site they open Lives). The page keeps 56 px + the safe area + 40 px clear at its foot so nothing ends under
-  the bar, and `scroll-padding-bottom` keeps keyboard focus above it. The beta's feedback tab sits on the left edge at
+  `?tab=characters` / `?tab=sekai` (and `characters.html`) still open their sections on a phone, with no tab lit (on the site they open Lives). Pages keep 56 px + the safe area clear at their foot so nothing ends under
+  the bar (and `CardPage`'s docked `VoiceDock` sits above it), and `scroll-padding-bottom` keeps keyboard focus above it. The beta's feedback tab sits on the left edge at
   62 % of the height and clears the bar; dragged to its lowest (92 %) on a short phone it can reach it. The montage's
   controls are inside its frame and scroll with it.
 - **Wide** (`md` and up): the page's top header, 56 px, `ink` with a `line` foot, sticking to the top as the page scrolls:
-  the title on the left, the sections as 14 px text tabs (two on the site, four on the beta) and then the Gacha and Cards links (the chosen one in `fg` over a 2 px foot in the game's tab
-  blue, `ui_common_tab_base_on` #7cb5fd; the others `muted`), and MENU at its right. The tagline stays in the page under it.
+  the title on the left (`<h1>` on the front page, link home on subpages), the sections as 14 px text tabs (two on the site, four on the beta) and then the Gacha and Cards links (the chosen one in `fg` over a 2 px foot in the game's tab
+  blue, `ui_common_tab_base_on` #7cb5fd; the others `muted`), and MENU at its right. The tagline stays in the page under it on the front page.
   From 1024 px each tab and link has the phone bar's icon before its label (the user, 2026-12-22: "use an icon too like
   we do for the mobile version"), 22 × 18 px: the chosen tab's in the game's gradient, the others' shape in `muted`
   (`TabIcon`, `HEADER_ICON`). Not at 768 px, where the text alone only just fits.
