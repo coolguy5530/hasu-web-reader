@@ -71,6 +71,8 @@ const RELOAD_WITHIN_MS = 5 * 60_000;
 let run: Run | null = null;
 let lastSave = 0;
 let channel: BroadcastChannel | null = null;
+/** the page went (pagehide; Chrome fires visibilitychange after it, which mustn't send `playing` over its `left`) */
+let gone = false;
 
 function on(): boolean {
   const local = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);
@@ -174,12 +176,13 @@ export function watchStageRuns() {
   addEventListener("error", (e) => error(e.error ?? e.message));
   addEventListener("unhandledrejection", (e) => error(e.reason));
   document.addEventListener("visibilitychange", () => {
-    if (!run || run.phase === "ended") return;
+    if (!run || run.phase === "ended" || gone) return;
     run.hidden = document.visibilityState === "hidden";
     if (run.hidden) send(run, run.phase === "live" ? "playing" : leftAs(run));
     save(true);
   });
   addEventListener("pagehide", () => {
+    gone = true;
     if (!run || run.phase === "ended") return;
     send(run, leftAs(run));
     if (run.phase === "live") {
@@ -189,7 +192,9 @@ export function watchStageRuns() {
   });
   // back from the back-forward cache: on again
   addEventListener("pageshow", (e) => {
-    if (!e.persisted || !run || run.phase === "ended") return;
+    if (!e.persisted) return;
+    gone = false;
+    if (!run || run.phase === "ended") return;
     run.closed = undefined;
     save(true);
   });
