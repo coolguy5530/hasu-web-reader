@@ -90,7 +90,7 @@ songs only in the picker at first; our own beam cylinders.
 | M17c | 2nd music hall, eight concerts (37 and 39 with original lighting) | M17b | L | #66 |
 | M17d | 1st music hall, four MRS concerts, the 2023 twist fix, gaps shown | M17a | M | #67 |
 | M17e | The off-campus venues, through a Places entry loading the game's own stage scenes | M17a | M | #68 |
-| M17f | With×MEETS streams in their rooms (#6) | M17a | M–L | #69 |
+| M17f | With×MEETS streams in their rooms (#6): **on hold** (the user, 2026-12-25) | M17a | M–L | #69 |
 
 For a hasu-web-reader session: The Buds', 撫子祭's and Summer Light's `camera.json` (the On-air switcher) were
 never exported, and fes-20231228 / fes-20240131 say `camera: true` (fes-20240131 also `props: 1`) with no file in
