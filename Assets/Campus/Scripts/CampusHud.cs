@@ -76,13 +76,17 @@ namespace HasuCampus
         readonly Vector2[] doorNameAt = new Vector2[2];
         Camera walkCamera;
         readonly Dictionary<int, Texture2D> icons = new Dictionary<int, Texture2D>();
-        FontDefinition? story;
+        FontDefinition? story, japaneseUi, dates, clock;
         FontDefinition ui;
         Texture2D gradient, shade;
-        /// <summary>For the parts drawn on the same panel (CampusMenu's lists): its root, the buttons' gradient, the story's font.</summary>
+        /// <summary>
+        /// For the parts drawn on the same panel (CampusMenu's lists): its root, the buttons' gradient, the face for the
+        /// Japanese under a name (Noto Sans JP Medium, else the story's) and the one for dates (Poppins Regular, else the UI's).
+        /// </summary>
         internal VisualElement Root => root;
         internal Texture2D ButtonGradient => gradient;
-        internal FontDefinition? StoryFontDef => story;
+        internal FontDefinition? JapaneseUiFontDef => japaneseUi;
+        internal FontDefinition? DateFontDef => dates ??= Definition(StoryFont.LoadUiFace(StoryFont.UiRegular));
         CampusMap map;
         bool fullMap;
 
@@ -188,9 +192,15 @@ namespace HasuCampus
         {
             // (without the story's font its texts take the UI font from the root)
             var storyFont = StoryFont.Load();
-            story = storyFont != null ? FontDefinition.FromSDFFont(storyFont) : (FontDefinition?)null;
+            story = Definition(storyFont);
             var uiFont = StoryFont.LoadUi();
             if (uiFont != null) ui = FontDefinition.FromSDFFont(uiFont);
+            // the faces the game sets the nearest parts in (README, "The fonts"): Noto Sans JP Medium for the Japanese
+            // under a name (Member's CharaNameText), Poppins Regular for dates (the activity record's YearText and Month),
+            // Poppins Light for the clock (the home header's HeaderClock)
+            // (the dates' face is made when the picker first opens: DateFontDef)
+            japaneseUi = Definition(StoryFont.LoadJapaneseUi()) ?? story;
+            clock = Definition(StoryFont.LoadUiFace(StoryFont.UiLight));
             gradient = Gradient(GradFrom, GradTo, horizontal: true);
             shade = Gradient(new Color(0, 0, 0, 0.55f), new Color(0, 0, 0, 0), horizontal: false);
             foreach (var m in new[] { 1031, 1032, 1033, 1041, 1042, 1043, 1051, 1052 }) icons[m] = Icon(m);
@@ -257,7 +267,7 @@ namespace HasuCampus
             clockChip.style.backgroundColor = new Color(0.05f, 0.08f, 0.14f, 0.78f);
             Radius(clockChip, 23);
             Border(clockChip, 2, new Color(1, 1, 1, 0.55f));
-            clockLabel = Text("", 22, clockChip);
+            clockLabel = Text("", 22, clockChip, clock);
             clockChip.RegisterCallback<ClickEvent>(e => { e.StopPropagation(); boot.ShowClock(); });
             clockChip.style.display = DisplayStyle.None;
             root.Add(clockChip);
@@ -840,7 +850,7 @@ namespace HasuCampus
                 tile.Add(Face(m.cid, 128, 5));
                 var en = Text(m.name, 28, tile);
                 en.style.marginTop = 10;
-                var ja = Text(m.ja, 26, tile, story);
+                var ja = Text(m.ja, 26, tile, japaneseUi);
                 ja.style.color = new Color(1, 1, 1, 0.75f);
                 int cid = m.cid;
                 tile.RegisterCallback<ClickEvent>(e =>
@@ -854,6 +864,8 @@ namespace HasuCampus
         }
 
         // ------------------------------------------------------------------ parts
+
+        static FontDefinition? Definition(FontAsset f) => f != null ? FontDefinition.FromSDFFont(f) : (FontDefinition?)null;
 
         internal Label Text(string s, float size, VisualElement parent, FontDefinition? font = null)
         {

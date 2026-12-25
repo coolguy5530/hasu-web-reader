@@ -10,7 +10,7 @@ namespace HasuCampus
     /// The walk's lists (the wardrobe's outfits, the places), drawn in the HUD's UI Toolkit panel as the site's character
     /// viewer draws its Outfit panel (hasu-web-reader's CharacterViewer.tsx): a grid of cards, each its picture (the
     /// costume's thumbnail, the room's), a tick on the one she's in, a chip (Hair 2) where there is one, and under it
-    /// the name in English and in Japanese (the story's font). Items without a picture are rows. A list stands on the
+    /// the name in English and in Japanese (the game's Japanese UI face, as its own cards: README, "The fonts"). Items without a picture are rows. A list stands on the
     /// right, leaving her in view (the outfit she's trying on); the arrow keys and Enter pick from it, a click does too,
     /// Esc or Close shuts it.
     /// </summary>
@@ -101,8 +101,11 @@ namespace HasuCampus
             hud.Root.Add(layer);
         }
 
-        /// <summary>Show a list: its title, its items (the one that's on marked and highlighted first).</summary>
-        public void Show(string heading, IList<Item> items)
+        /// <summary>
+        /// Show a list: its title, its items (the one that's on marked and highlighted first), their names in labelFont
+        /// (else the UI's).
+        /// </summary>
+        public void Show(string heading, IList<Item> items, FontDefinition? labelFont = null)
         {
             // (the same list again, as after a change of clothes: it stays where it was, no jump to the top and back)
             bool refresh = Open && heading == title.text;
@@ -118,7 +121,7 @@ namespace HasuCampus
             for (int i = 0; i < items.Count; i++)
             {
                 var item = items[i];
-                var box = grid ? Card(item) : Row(item);
+                var box = grid ? Card(item, labelFont) : Row(item, labelFont);
                 int at = i;
                 box.RegisterCallback<ClickEvent>(e => { e.StopPropagation(); Pick(at); });
                 if (item.on) selected = i;
@@ -130,7 +133,7 @@ namespace HasuCampus
         }
 
         /// <summary>A card, as the site's outfit cards: the picture (3:4), its tick and chip, the names on white under it.</summary>
-        VisualElement Card(Item item)
+        VisualElement Card(Item item, FontDefinition? labelFont)
         {
             var card = new VisualElement();
             card.style.flexShrink = 0;
@@ -180,11 +183,11 @@ namespace HasuCampus
             // did: "Kosuzu's room" whole; "Megumi's room" and "Season / Date: Dec" were cut before too)
             foot.style.paddingLeft = foot.style.paddingRight = 8;
             foot.style.paddingTop = foot.style.paddingBottom = 9;
-            var en = OneLine(hud.Text(item.label, 21, foot));
+            var en = OneLine(hud.Text(item.label, 21, foot, labelFont));
             en.style.color = CampusHud.Ink;
             if (item.sub != null)
             {
-                var ja = OneLine(hud.Text(item.sub, 16, foot, hud.StoryFontDef));
+                var ja = OneLine(hud.Text(item.sub, 16, foot, hud.JapaneseUiFontDef));
                 ja.style.color = Grey;
                 ja.style.marginTop = 2;
             }
@@ -193,7 +196,7 @@ namespace HasuCampus
         }
 
         /// <summary>A row for an item without a picture: its name, and under it the Japanese.</summary>
-        VisualElement Row(Item item)
+        VisualElement Row(Item item, FontDefinition? labelFont)
         {
             var row = new VisualElement();
             row.style.flexShrink = 0;
@@ -202,12 +205,12 @@ namespace HasuCampus
             row.style.paddingTop = row.style.paddingBottom = item.sub == null ? 16 : 12;
             CampusHud.Radius(row, 24);
             CampusHud.Border(row, Ring, Color.clear);
-            var label = hud.Text((item.on ? "✓  " : "") + item.label, 28, row);
+            var label = hud.Text((item.on ? "✓  " : "") + item.label, 28, row, labelFont);
             label.style.unityTextAlign = TextAnchor.MiddleLeft;
             var under = item.chip == null ? item.sub : item.sub == null ? item.chip : $"{item.sub}  ·  {item.chip}";
             if (under != null)
             {
-                var sub = hud.Text(under, 22, row, hud.StoryFontDef);
+                var sub = hud.Text(under, 22, row, hud.JapaneseUiFontDef);
                 sub.style.unityTextAlign = TextAnchor.MiddleLeft;
                 sub.style.color = Soft;
                 sub.style.marginTop = 4;

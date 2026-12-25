@@ -537,7 +537,8 @@ namespace HasuCampus
                 var s = info.season;
                 items.Add(new CampusMenu.Item { label = info.label, sub = $"{info.ja}  ·  {info.note}", on = s == Season, pick = () => SetSeason(s) });
             }
-            Menu.Show("Season / Date", items);
+            // (the months in Poppins Regular, as the game's activity record sets its years and months)
+            Menu.Show("Season / Date", items, Hud.DateFontDef);
         }
 
         /// <summary>What E, or the HUD's prompt button, does where she is.</summary>

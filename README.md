@@ -51,7 +51,10 @@ game dump, the bundle index, the asset store and the Mac's heavy-job lock; the c
      used only without the whole font, next). Run it again for the school hall, dorm hall and council room cards, and M4's places' cards.
    - `uv run --with UnityPy==1.25.4 python -I tools/make_game_fonts.py`: the game's own fonts, whole, from the client
      APK (hasu-web-reader's `.inspect-tmp/llll-alfa/dl/*.apk`, or `--apk`) → `Local/fonts/`: Klee One SemiBold (the
-     message window), Poppins Medium and Noto Sans JP Medium (the HUD's UI faces).
+     message window), Poppins Medium, Regular and Light and Noto Sans JP Medium (the HUD's UI faces); with `--rodin`
+     also FOT-RODIN Pro B and EB (the game's rhythm-game face, which nothing here uses yet: "The fonts", below).
+     FOT-RODIN Pro is a commercial Fontworks font, not open source like the others: like the bundles it stays in the
+     git-ignored `Local/fonts/`, never committed and never uploaded, except drawn into a picture or a video.
 4. Open this folder in Unity, open `Assets/Campus/Campus.unity` (or menu **Campus ▸ Make the scene**), press Play.
 
 **Controls**: WASD or the arrow keys (keys run, Shift walks), drag with a mouse button to turn the view, the wheel zooms.
@@ -153,14 +156,35 @@ the motions (`MOTIONS` in `tools/make_manifest.py`), run `make_manifest.py` agai
   on the camera, the line at 52 with the game's line spacing −26 (TextMeshPro's own units, as `StoryUIWindow`'s
   `Message` has it), and the game's `SDF_ADV` outline (face dilate 0.2, black outline 0.2: the white glyph at its
   true weight, the black 0.05 em outside it, as the game's 32 pt / 4 px atlas gives; ours samples 64 pt / 8 px, the
-  same ratio). Its English, hint and buttons, and the rest of the HUD (labels, buttons, menus, the clock chip, the
-  crowd pill, the map's labels, the picture cards; their Japanese names stay in Klee One), are Poppins Medium, the game's Latin UI face for its labels and
-  buttons (`Poppins-Medium SDF`: `OkLabel`, `TextOk`, `TitleText`, `CancelLabel`), falling back on Noto Sans JP Medium,
-  its Japanese UI face (`NotoSansJP-Medium SDF`, whose own fallback in the game is Poppins Medium), for kana and
-  symbols Poppins lacks. Klee One falls back on Noto Sans JP Medium too, but the whole font has every character of
-  `data/campus/` (2026-12-25), so the log names any character of the message window that falls back (`font: … has
-  no U+…`). Without the game's fonts the UI Toolkit HUD takes Helvetica Neue Medium from the system and the message
-  window's English and buttons the first system UI face (the Mac's Helvetica Neue opens there as its Regular). The rest of the HUD is UI Toolkit (`FontAsset.CreateFontAsset(path, …)`). TextMeshPro's Essential
+  same ratio). The rest of the HUD takes, part by part, the face the game sets its nearest part in (counted on
+  2026-12-25 over the 5.1.0 APK's built-in data, `resources.assets` and the 65 scenes: the font asset of each of
+  its 11,170 TextMeshPro and uGUI texts):
+  - Poppins Medium (`Poppins-Medium SDF`) for the Latin labels and buttons: the message window's English, hint and
+    buttons (as the story window's `AUTO`, `TEXT` and `OFF`), the prompt, the crowd pill, the menus' titles and Close,
+    the map's and doors' labels, the English names (the `Member` scene's `CharaNameEngText`), the concert's title and
+    time (the Fes×LIVE / With×MEETS archive player's `SeekTimeLabel`).
+  - Noto Sans JP Medium (`NotoSansJP-Medium SDF`) for the Japanese under a name or a card, and the notes there:
+    the walk-as tiles (`Member`'s `CharaNameText`), the places' and outfits' cards and the lists' rows (the activity
+    record's `PartName`, `Member`'s `TxtCardName`). Klee One is kept for the story's own lines (the message window,
+    the overheard lines).
+  - Poppins Regular for the season / date picker's months (the activity record's `YearText` and `Month`) and Poppins
+    Light for the clock chip (the home header's `HeaderClock`).
+  - FOT-RODIN Pro B and EB (`FOT-RODINPRO-B SDF`, `-EB SDF`: 3,721 texts) is the face of the game's rhythm-game side
+    only: the live HUD (`RhythmGameMain`'s `SCORE`, `VOLTAGE`), song select, decks, cards, training and grade lives,
+    and their popups' OK / Cancel (`TPopupLearning…`, `TPopupConfirmDeck…`). The parts the walk is like (the home,
+    the story, the activity record, `Member`, settings, the Fes×LIVE / With×MEETS player) have none of it (they are
+    Noto Sans JP Medium and Poppins, which have 4,222 and 2,845 texts in all), so nothing here uses it;
+    `make_game_fonts.py --rodin` exports it for a part that is like the rhythm game (#13).
+
+  The fallbacks are the game's: Poppins (any weight) and Rodin have none of their own and TMP Settings has no global
+  list, so a character they lack comes from TMP Settings' default font asset, Noto Sans JP Medium, whose own table is
+  [Poppins Medium]; the UI Toolkit faces here fall back on Noto Sans JP Medium the same way. Klee One falls back on
+  Noto Sans JP Medium too, but the whole font has every character of `data/campus/` (2026-12-25), so the log names
+  any character of the message window that falls back (`font: … has no U+…`). Without the game's fonts the UI
+  Toolkit HUD takes Helvetica Neue Medium from the system (and the story's face for the Japanese: Klee One's web cut,
+  else Hiragino), and the message window's
+  English and buttons the first system UI face (the Mac's Helvetica Neue opens there as its Regular). The rest of the
+  HUD is UI Toolkit (`FontAsset.CreateFontAsset(path, …)`). TextMeshPro's Essential
   Resources (its settings and SDF shaders, Unity's package content under the Unity Companion License, Liberation Sans
   under the OFL: no game data) are committed in `Assets/TextMesh Pro/`; **Campus ▸ Import TMP Essentials**
   (`-executeMethod HasuCampus.CampusSceneSetup.ImportTmpEssentials`) brings them back from the package if they go.
