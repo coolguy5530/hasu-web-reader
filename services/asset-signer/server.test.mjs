@@ -22,10 +22,12 @@ import {
   createLoadReportHandler,
   createReadReportHandler,
   createReportLimit,
+  createStageReportHandler,
   createViewerReportHandler,
   sanitizeGachaReport,
   sanitizeLoadReport,
   sanitizeReadReport,
+  sanitizeStageReport,
   sanitizeViewerReport,
 } from "./loadReport.mjs";
 import { cleanNote, clientIp, createFixLimits, createKaraokeFixHandler, createLiveLines, parseFix } from "./karaokeFix.mjs";
@@ -614,6 +616,49 @@ for (let i = 0; i < 3; i++) {
 }
 assert.deepEqual(warnLogged.map((e) => e.severity), ["WARNING", "WARNING", "INFO"]);
 assert.equal(warnLogged[2].crash, "x");
+
+// 8c. Stage reports: one run of a School Idol Stage live; known fields of known shapes, WARNING when it failed
+const stage = {
+  v: 1, page: "stage", s: "ab12cd34", n: 3, outcome: "cleared", mode: "standard", stage: 103010101, song: 103102,
+  deck: [10115014, 0, 10205014], ace: 10115014, support: 7, lent: false, loadMs: 4210.4, t: 106, songS: 106, secs: 131,
+  frames: 7400, slow: 12, long: 1, skipped: false, stars: 2, errors: 0, glLost: false,
+  device: "phone", os: "ios", browser: "safari", net: "4g", nav: "navigate", ip: "1.2.3.4", url: "https://x/?invite=y",
+};
+const cleanStage = {
+  page: "stage", s: "ab12cd34", n: 3, outcome: "cleared", mode: "standard", stage: 103010101, song: 103102,
+  deck: [10115014, 0, 10205014], ace: 10115014, support: 7, lent: false, loadMs: 4210, t: 106, songS: 106, secs: 131,
+  frames: 7400, slow: 12, long: 1, skipped: false, stars: 2, errors: 0, glLost: false,
+  device: "phone", os: "ios", browser: "safari", net: "4g", nav: "navigate",
+};
+assert.deepEqual(sanitizeStageReport(stage), cleanStage);
+assert.equal(sanitizeStageReport({ ...stage, outcome: "won" }), null);
+assert.equal(sanitizeStageReport({ ...stage, s: "NOPE" }), null);
+assert.equal(sanitizeStageReport({ ...stage, page: "characters" }), null);
+const oddStage = sanitizeStageReport({ v: 1, page: "stage", s: "zzzzzzzz", outcome: "load-failed", step: "chart", deck: "x", mode: "raid", t: -1, error: "Failed to fetch https://cdn.example/x.json?Signature=abc\nat y" });
+assert.deepEqual(oddStage, { page: "stage", s: "zzzzzzzz", n: 0, outcome: "load-failed", step: "chart", error: "Failed to fetch <url>", device: "desktop", os: "other", net: "unknown" });
+assert.equal(sanitizeStageReport({ ...stage, step: "chart" }).step, undefined); // a step only on load-failed
+assert.equal(sanitizeStageReport({ ...stage, deck: Array(60).fill(5) }).deck.length, 40);
+const stageLogged = [];
+const stageHandler = createStageReportHandler({ allowedHosts: ["hasu-beta-57nolsptda-uc.a.run.app"], log: (e) => stageLogged.push(e) });
+const postStage = (body) =>
+  invoke(stageHandler, { method: "POST", url: "/stage-report", headers: { origin: "https://hasu-beta-57nolsptda-uc.a.run.app" }, body: JSON.stringify(body) });
+assert.equal((await postStage(stage)).status, 204);
+assert.deepEqual(stageLogged[0], { severity: "INFO", message: "stage-report cleared stage 103010101 song 103102 at 106 s", event: "stage-report", site: "hasu-beta-57nolsptda-uc.a.run.app", ...cleanStage });
+await postStage({ ...stage, outcome: "killed", t: 40 });
+assert.equal(stageLogged[1].severity, "WARNING");
+await postStage({ ...stage, outcome: "left", errors: 2, error: "TypeError: x is undefined" });
+assert.equal(stageLogged[2].severity, "WARNING");
+assert.equal(stageLogged[2].message, "stage-report left stage 103010101 song 103102 at 106 s: TypeError: x is undefined");
+await postStage({ ...stage, outcome: "retired", glLost: true });
+assert.equal(stageLogged[3].severity, "WARNING");
+// the route is on the signer
+const routed = [];
+const stageSigner = createSignerHandler({
+  signUrl,
+  stageReport: createStageReportHandler({ allowedHosts: ["coolguy5530.github.io"], log: (e) => routed.push(e) }),
+});
+assert.equal((await invoke(stageSigner, { method: "POST", url: "/stage-report", headers: { origin: "https://coolguy5530.github.io" }, body: JSON.stringify(stage) })).status, 204);
+assert.equal(routed.length, 1);
 
 // 9. Karaoke fixes (#113): checked against the live's own karaoke.json and members, stored for review, nothing about
 // the sender kept

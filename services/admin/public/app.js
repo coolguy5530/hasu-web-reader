@@ -1,4 +1,4 @@
-// The admin page: sign in, then Overview, Loads, Reading, Viewer, Events, Feedback, Testers and Karaoke tabs fed by the server's /api
+// The admin page: sign in, then Overview, Loads, Reading, Gacha, Viewer, Stage, Events, Feedback, Testers and Karaoke tabs fed by the server's /api
 // routes (server.mjs).
 const $ = (sel) => document.querySelector(sel);
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -744,6 +744,75 @@ async function renderTesters() {
   }
 }
 
+// ---- Stage: School Idol Stage's runs (the signer's stage-report events) ----
+
+const STAGE_OUTCOME_NAMES = {
+  "load-failed": "Didn't load",
+  "left-loading": "Left while loading",
+  "not-started": "Loaded, never started",
+  playing: "Hidden mid-live, not heard from again",
+  left: "Left mid-live (Back or closed)",
+  retired: "Quit from the menu",
+  restarted: "Started over",
+  cleared: "Cleared",
+  missed: "Finished under the first target",
+  reloaded: "Reloaded mid-live",
+  killed: "Killed mid-live, on screen",
+  "killed-hidden": "Killed mid-live, in the background",
+  discarded: "Tab discarded mid-live",
+};
+const STAGE_BAD = new Set(["load-failed", "killed", "killed-hidden", "discarded"]);
+
+let stageDays = 7;
+let stageSeq = 0;
+async function renderStage() {
+  const el = $("#stage");
+  const seq = ++stageSeq;
+  el.innerHTML = `<div class="toolbar">Last <select id="st-days">${[1, 3, 7, 14, 30].map((d) => `<option ${d === stageDays ? "selected" : ""}>${d}</option>`).join("")}</select> days <button id="st-reload">Reload</button><span id="st-gen"></span></div><p class="dim">Loading…</p>`;
+  const wire = () => {
+    $("#st-days").onchange = (e) => ((stageDays = Number(e.target.value)), renderStage());
+    $("#st-reload").onclick = renderStage;
+  };
+  wire();
+  let o;
+  try {
+    o = await api(`/api/stage?days=${stageDays}`);
+  } catch (e) {
+    if (seq === stageSeq) el.querySelector("p").outerHTML = `<p class="error">${esc(e.message)}</p>`;
+    return;
+  }
+  if (seq !== stageSeq) return;
+  $("#st-gen").textContent = `as of ${fmtTime(o.generatedAt)} (cached 2 min)${o.capped ? " · only the newest 5,000 reports" : ""}`;
+  const ms = (v) => (v == null ? "–" : v >= 1000 ? `${(v / 1000).toFixed(1)} s` : `${v} ms`);
+  const share = (v) => (v == null ? "–" : `${(v * 100).toFixed(1)}%`);
+  const panels = [`<div class="panel wide"><div class="stats">
+    <div class="stat"><b>${fmtInt(o.runs)}</b><span>runs</span></div>
+    <div class="stat"><b>${fmtInt(o.started)}</b><span>started</span></div>
+    <div class="stat"><b>${pct(o.outcomes.cleared, o.outcomes.cleared + o.outcomes.missed)}</b><span>of finished ones cleared</span></div>
+    <div class="stat"><b>${ms(o.loadP50)}</b><span>load, median (p95 ${ms(o.loadP95)})</span></div>
+    <div class="stat"><b>${fmtInt(o.failureCount)}</b><span>failed</span></div>
+  </div><p class="dim">One run = one Play (or Start over) to how it ended: each run's last report counts. Load: Play to the Start button. Localhost isn't counted.</p></div>`];
+  panels.push(`<div class="panel"><h2>How runs ended</h2><table>${Object.entries(STAGE_OUTCOME_NAMES)
+    .map(([k, name]) => `<tr><td${STAGE_BAD.has(k) && o.outcomes[k] ? ' class="sev-WARNING"' : ""}>${name}</td><td class="num">${fmtInt(o.outcomes[k] ?? 0)}</td><td class="num">${pct(o.outcomes[k] ?? 0, o.runs)}</td></tr>`)
+    .join("")}</table></div>`);
+  panels.push(`<div class="panel"><h2>Opened from</h2>${rankTable(o.sites, { empty: "No runs." })}</div>`);
+  const devs = Object.entries(o.devices).sort((a, b) => b[1].runs - a[1].runs);
+  panels.push(`<div class="panel wide"><h2>By device</h2>${devs.length ? `<table><tr><th>Device</th><th class="num">Runs</th><th class="num">Started</th><th class="num">Cleared</th><th class="num">Load p50</th><th class="num">p95</th><th class="num">fps, median</th><th class="num">Slow frames, median</th><th class="num">Runs with a frame over 250 ms</th><th class="num">Reloaded</th><th class="num">Killed</th></tr>${devs
+    .map(([d, v]) => `<tr><td>${esc(d)}</td><td class="num">${fmtInt(v.runs)}</td><td class="num">${fmtInt(v.started)}</td><td class="num">${fmtInt(v.cleared)}</td><td class="num">${ms(v.loadP50)}</td><td class="num">${ms(v.loadP95)}</td><td class="num">${v.fps == null ? "–" : v.fps.toFixed(0)}</td><td class="num">${share(v.slow)}</td><td class="num">${pct(v.long, v.started)}</td><td class="num">${fmtInt(v.reloaded)}</td><td class="num">${fmtInt(v.killed)}</td></tr>`)
+    .join("")}</table><p class="dim">Frames while the live plays, runs of 10 s or more. Slow: a frame over 50 ms (under 20 fps).</p>` : `<p class="dim">No runs in this window.</p>`}</div>`);
+  const ranked = (rows, label, extra = () => "") => rows.length
+    ? `<table><tr><th>${label}</th><th class="num">Started</th><th class="num">Cleared</th><th class="num">Missed</th></tr>${rows.map((r) => `<tr><td>${esc(r.id)}${extra(r)}</td><td class="num">${fmtInt(r.runs)}</td><td class="num">${fmtInt(r.cleared)}</td><td class="num">${fmtInt(r.missed)}</td></tr>`).join("")}</table>`
+    : `<p class="dim">None.</p>`;
+  panels.push(`<div class="panel"><h2>Stages</h2>${ranked(o.stages, "Stage", (r) => (r.mode ? ` <span class="dim">${esc(r.mode)}</span>` : ""))}</div>`);
+  panels.push(`<div class="panel"><h2>Songs</h2>${ranked(o.songs, "Song")}</div>`);
+  panels.push(`<div class="panel"><h2>Cards in decks</h2>${o.cards.length ? `<table><tr><th>Card</th><th class="num">Runs</th></tr>${o.cards.map((c) => `<tr><td>${esc(c.id)}</td><td class="num">${fmtInt(c.runs)}</td></tr>`).join("")}</table>` : `<p class="dim">None.</p>`}<p class="dim">The game's ids (masterdata), as public/data/idol-stage/ has them.</p></div>`);
+  panels.push(`<div class="panel wide"><h2>Latest failures</h2>${o.failures.length ? `<table><tr><th>When</th><th>What</th><th>Message</th><th>Stage · song</th><th class="num">At</th><th>Device</th></tr>${o.failures
+    .map((f) => `<tr><td class="dim" style="white-space:nowrap">${fmtTime(f.t)}</td><td>${esc(STAGE_OUTCOME_NAMES[f.outcome] ?? f.outcome)}${f.step ? ` (${esc(f.step)})` : ""}${f.glLost ? ", WebGL context lost" : ""}${f.errors ? `, ${fmtInt(f.errors)} script error${f.errors > 1 ? "s" : ""}` : ""}</td><td>${esc(f.error ?? "")}</td><td>${esc([f.stage, f.song].filter((v) => v != null).join(" · "))}</td><td class="num">${f.at == null ? "–" : `${f.at} s`}</td><td>${esc([f.device, f.os, f.browser].filter(Boolean).join(" · "))}</td></tr>`)
+    .join("")}</table>` : `<p class="dim">None in this window.</p>`}</div>`);
+  el.innerHTML = el.querySelector(".toolbar").outerHTML + `<div class="grid">${panels.join("")}</div>`;
+  wire();
+}
+
 // ---- Karaoke: viewers' fixes to the Fes×LIVE lyrics (docs/live-viewer.md, "Fixes from viewers") ----
 
 const fmtAt = (sec) => {
@@ -836,7 +905,7 @@ async function renderKaraoke() {
 
 // ---- sign-in and tabs ----
 
-const RENDER = { overview: renderOverview, loads: renderLoads, reading: renderReading, gacha: renderGacha, viewer: renderViewer, events: renderEvents, feedback: renderFeedback, testers: renderTesters, karaoke: renderKaraoke };
+const RENDER = { overview: renderOverview, loads: renderLoads, reading: renderReading, gacha: renderGacha, viewer: renderViewer, stage: renderStage, events: renderEvents, feedback: renderFeedback, testers: renderTesters, karaoke: renderKaraoke };
 const loaded = new Set();
 function showTab(tab) {
   for (const b of document.querySelectorAll("nav button")) b.classList.toggle("on", b.dataset.tab === tab);

@@ -10,18 +10,23 @@
  *   `viewer-report` event for the Viewer tab, WARNING when something failed.
  * - `POST /gacha-report`: the gacha page's loads and waits (src/gacha/telemetry.ts on the beta lane, agents/156-gacha), a `gacha-report` event for the
  *   Gacha tab.
+ * - `POST /stage-report`: one run of a School Idol Stage live (src/stage/telemetry.ts on the beta lane's idol-stage
+ *   slice): how it ended, its stage, song and deck, the load time, slow frames and errors, a `stage-report` event for
+ *   the Stage tab, WARNING when it failed.
  *
  * Only whitelisted fields of known shapes are kept (sanitizeLoadReport): no IP, user agent, URL or id
  * of the visitor reaches the event. Reports from localhost pages are dropped, and each instance logs
  * at most `maxPerMin` a minute so a flood can't run up the log bill.
  */
 
+import { STAGE_FAILED, STAGE_MODES, STAGE_OUTCOMES, STAGE_STEPS } from "../shared/stageReport.mjs";
 import { VIEWER_BGS, VIEWER_FAILS } from "../shared/viewerReport.mjs";
 
 export const LOAD_REPORT_PATH = "/load-report";
 export const READ_REPORT_PATH = "/read-report";
 export const VIEWER_REPORT_PATH = "/viewer-report";
 export const GACHA_REPORT_PATH = "/gacha-report";
+export const STAGE_REPORT_PATH = "/stage-report";
 const MAX_BODY = 4096;
 const MAX_MS = 600_000;
 
@@ -224,6 +229,57 @@ export function sanitizeGachaReport(raw) {
   });
 }
 
+/**
+ * A stage report: one run of a School Idol Stage live (from the Play button, or a start over, to how it ended), sent
+ * again (cumulative, `n` counting up) as it goes on: when it fails to load, starts, is hidden, ends; and by the next page
+ * in the tab when the page was reloaded or killed mid-live. `s` is a random tag made per run (kept in the tab's
+ * sessionStorage only while the run is on, so the next page can tell how it ended), so the admin keeps each run's last.
+ * Ids are the game's (stage, song, cards); counts are whole numbers; unknown keys are dropped.
+ */
+const MAX_DECK = 40;
+const CARD = 1e9;
+export function sanitizeStageReport(raw) {
+  if (!raw || typeof raw !== "object" || raw.v !== 1 || raw.page !== "stage") return null;
+  const s = typeof raw.s === "string" && /^[a-z0-9]{8}$/.test(raw.s) ? raw.s : undefined;
+  const outcome = oneOf(raw.outcome, STAGE_OUTCOMES);
+  if (!s || !outcome) return null;
+  const deck = Array.isArray(raw.deck) ? raw.deck.slice(0, MAX_DECK).map((v) => int(v, CARD) ?? 0) : undefined;
+  return drop({
+    page: "stage",
+    s,
+    n: int(raw.n, 10_000) ?? 0,
+    outcome,
+    mode: oneOf(raw.mode, STAGE_MODES),
+    stage: int(raw.stage, CARD),
+    song: int(raw.song, CARD),
+    deck: deck?.length ? deck : undefined,
+    ace: int(raw.ace, CARD),
+    support: int(raw.support, CARD),
+    lent: bool(raw.lent),
+    again: bool(raw.again),
+    step: outcome === "load-failed" ? oneOf(raw.step, STAGE_STEPS) : undefined,
+    loadMs: int(raw.loadMs),
+    t: int(raw.t, 3600),
+    songS: int(raw.songS, 3600),
+    secs: int(raw.secs, 86_400),
+    frames: int(raw.frames, 10_000_000),
+    slow: int(raw.slow, 10_000_000),
+    long: int(raw.long, 10_000_000),
+    skipped: bool(raw.skipped),
+    stars: int(raw.stars, 10),
+    errors: int(raw.errors, MAX_COUNT),
+    error: cleanCrash(raw.error) ?? undefined,
+    glLost: bool(raw.glLost),
+    device: oneOf(raw.device, DEVICES) ?? "desktop",
+    os: oneOf(raw.os, OSES) ?? "other",
+    browser: oneOf(raw.browser, BROWSERS),
+    net: oneOf(raw.net, NETS) ?? "unknown",
+    nav: oneOf(raw.nav, NAVS),
+  });
+}
+
+const stageFailed = (r) => STAGE_FAILED.includes(r.outcome) || r.errors > 0 || r.glLost === true;
+
 const REPORTS = {
   "load-report": {
     sanitize: sanitizeLoadReport,
@@ -259,6 +315,14 @@ const REPORTS = {
   "gacha-report": {
     sanitize: sanitizeGachaReport,
     message: (r) => `gacha-report ${r.pulls ?? 0} pulls, ${Object.values(r.loads).reduce((a, l) => a + l.n, 0)} loads, ${r.secs ?? "?"} s`,
+  },
+  "stage-report": {
+    sanitize: sanitizeStageReport,
+    message: (r) =>
+      `stage-report ${r.outcome}${r.step ? ` (${r.step})` : ""} stage ${r.stage ?? "?"} song ${r.song ?? "?"}` +
+      `${r.t !== undefined ? ` at ${r.t} s` : ""}${r.error ? `: ${r.error}` : ""}${r.glLost ? ", WebGL context lost" : ""}`,
+    // a failure shows on the Events tab (WARNING and up) too, within the handler's maxWarnPerMin
+    severity: (r) => (stageFailed(r) ? "WARNING" : "INFO"),
   },
 };
 
@@ -360,3 +424,4 @@ export const createLoadReportHandler = (opts) => createReportHandler({ ...opts, 
 export const createReadReportHandler = (opts) => createReportHandler({ ...opts, event: "read-report" });
 export const createViewerReportHandler = (opts) => createReportHandler({ ...opts, event: "viewer-report" });
 export const createGachaReportHandler = (opts) => createReportHandler({ ...opts, event: "gacha-report" });
+export const createStageReportHandler = (opts) => createReportHandler({ ...opts, event: "stage-report" });
