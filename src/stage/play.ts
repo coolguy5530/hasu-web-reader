@@ -1,0 +1,293 @@
+/**
+ * One live on the page, from the countdown to the result: the engine, the picture and the sound, with the song as the clock.
+ * The React page (src/stage/page) opens it on a canvas and gets told what phase it's in.
+ */
+import type { StageSet } from "./engine/data";
+import { Live } from "./engine/live";
+import { Wait } from "./wait";
+import { Voices } from "./view/voices";
+import { StageSound } from "./view/sound";
+import { StageView, type StageCast } from "./view/stage";
+
+export type Phase = "loading" | "ready" | "countdown" | "playing" | "paused" | "clear" | "result";
+const FRAME = 1 / 60;
+/** OnClickSkipButtonAsync (0x4346894): how far the song goes a step when the rest is skipped */
+const SKIP_STEP = 0.03333;
+
+/** what the game keeps in SaveData: the three switches at the left, and at how many hearts they're collected */
+interface Switches { skills: boolean; collect: boolean; wait: boolean; collectAt: number }
+const SWITCHES = "idol-stage:switches";
+export function switches(): Switches {
+  try {
+    return { skills: false, collect: true, wait: false, collectAt: 100, ...(JSON.parse(localStorage.getItem(SWITCHES) ?? "{}") as Partial<Switches>) };
+  } catch {
+    return { skills: false, collect: true, wait: false, collectAt: 100 };
+  }
+}
+
+export interface PlayOptions {
+  set: StageSet;
+  cast: StageCast;
+  onPhase(p: Phase): void;
+  /** back to the page, from the result's own button */
+  onLeave(): void;
+  /** the special appeal's button, when skills have added more of them */
+  onAppeals(): void;
+}
+
+export class Play {
+  private live!: Live;
+  private wait!: Wait;
+  private readonly voices: Voices | null;
+  private skipping = false;
+  /** song time, seconds */
+  private t = 0;
+  phase: Phase = "loading";
+  /** held at a moment, for pictures */
+  held: number | null = null;
+  private frameId = 0;
+  private closed = false;
+  private readonly off: (() => void)[] = [];
+
+  private constructor(readonly view: StageView, readonly sound: StageSound | null, private readonly o: PlayOptions, private readonly root: HTMLElement) {
+    view.onSound = (cue) => sound?.effect(cue);
+    this.voices = sound && new Voices(sound);
+    view.screen.onPause = () => this.pause();
+    view.screen.onAppeals = () => o.onAppeals();
+    view.screen.onSkip = () => this.skip();
+    view.screen.onGoOn = () => this.wait.release();
+    view.screen.onSwitch = (what, on) => {
+      const s = { ...switches(), [what]: on };
+      // playing by itself and waiting for you rule each other out
+      if (what === "skills" && on) s.wait = false;
+      if (what === "wait" && on) s.skills = false;
+      localStorage.setItem(SWITCHES, JSON.stringify(s));
+      this.switch(s);
+    };
+    const fit = () => view.resize(root.clientWidth, root.clientHeight, Math.min(devicePixelRatio, 2));
+    fit();
+    const watch = new ResizeObserver(fit);
+    watch.observe(root);
+    const hidden = () => document.hidden && this.pause();
+    document.addEventListener("visibilitychange", hidden);
+    this.off.push(() => watch.disconnect(), () => document.removeEventListener("visibilitychange", hidden));
+    this.touch();
+    this.begin();
+    let last = performance.now();
+    const frame = (now: number) => {
+      this.frameId = requestAnimationFrame(frame);
+      this.frame(Math.min((now - last) / 1000, 0.1));
+      last = now;
+      root.dataset.ready = "1";
+    };
+    this.frameId = requestAnimationFrame(frame);
+    this.go("ready");
+  }
+
+  /** Fetches everything the live needs. `signal` gives up on it (the page went back). */
+  static async open(root: HTMLElement, canvas: HTMLCanvasElement, o: PlayOptions, signal: AbortSignal, silent = false): Promise<Play> {
+    const view = new StageView(canvas);
+    const loading = silent ? Promise.resolve(null) : StageSound.load(o.set.music.sound);
+    try {
+      const [sound] = await Promise.all([loading, view.load(o.cast, o.set)]);
+      signal.throwIfAborted();
+      void sound?.ready([...view.cues, "se_quest_icon_0001", "se_quest_icon_0002", "se_quest_missionok_0001", "se_quest_cardchange_0001"]);
+      return new Play(view, sound, o, root);
+    } catch (e) {
+      view.dispose();
+      void loading.then((s) => s?.close(), () => {}); // the picture may have failed with the sound still on its way
+      throw e;
+    }
+  }
+  close(): void {
+    this.closed = true;
+    cancelAnimationFrame(this.frameId);
+    for (const f of this.off.splice(0)) f();
+    void this.sound?.close();
+    this.view.dispose();
+  }
+
+  private begin(): void {
+    this.live = new Live(this.o.set, { love: 0, fanLevels: {} }, (n) => Math.floor(Math.random() * n));
+    this.wait = new Wait(this.live, false, (on) => {
+      this.sound?.pause(on);
+      this.view.screen.waiting = on;
+    });
+    this.view.bind(this.live);
+    this.voices?.bind(this.live);
+    this.view.screen.waiting = false;
+    this.skipping = false;
+    this.switch(switches());
+    this.t = 0;
+    this.view.seek(0);
+    this.view.state("ready");
+  }
+  private switch(s: Switches): void {
+    Object.assign(this.live.auto, { skills: s.skills, collect: s.collect, collectAt: s.collectAt });
+    this.wait.set(s.wait);
+    this.view.screen.waits = s.wait;
+  }
+  /** The skip button: the rest plays itself out unseen, and then it's the end. */
+  private skip(): void {
+    if (this.phase !== "playing") return;
+    this.wait.set(false);
+    this.wait.release();
+    this.sound?.stop();
+    Object.assign(this.live.auto, { skills: true, collect: true });
+    this.skipping = true;
+    this.view.quiet(true);
+    this.sound?.pause(true); // (nothing's said either)
+    while (this.live.state !== "finished") {
+      this.t += SKIP_STEP;
+      this.live.tick(this.t);
+    }
+    this.sound?.hush();
+    this.sound?.pause(false);
+    this.view.quiet(false);
+    this.view.seek(this.t);
+    this.view.advance(this.t, 0);
+    this.finish();
+  }
+  private go(phase: Phase): void {
+    this.phase = phase;
+    this.view.showResult = phase === "result";
+    this.o.onPhase(phase);
+  }
+
+  /** From a tap, so the browser lets it make sound. */
+  async start(): Promise<void> {
+    if (this.phase !== "ready" && this.phase !== "paused" && this.phase !== "result") return;
+    this.sound?.stop();
+    this.sound?.pause(false);
+    this.begin();
+    this.go("countdown");
+    await this.sound?.unlock();
+    void this.view.loadResult();
+    this.view.screen.overlays.countdown(() => {
+      if (this.closed) return;
+      this.sound?.start();
+      this.view.state("playing");
+      this.live.start();
+      this.go("playing");
+    });
+  }
+  pause(): void {
+    if (this.phase !== "playing") return;
+    this.sound?.pause(true);
+    this.go("paused");
+  }
+  resume(): void {
+    if (this.phase !== "paused") return;
+    if (!this.wait.holding) this.sound?.pause(false); // (it may have been holding the song already)
+    this.go("playing");
+  }
+  private finish(): void {
+    this.go("clear");
+    this.view.state("finish");
+    this.sound?.effect("se_quest_livefinish_0001");
+    this.view.screen.overlays.finish(() => void this.result());
+  }
+  private async result(): Promise<void> {
+    const screen = await this.view.loadResult();
+    if (this.closed) return;
+    const { stage, music } = this.o.set;
+    const love = this.live.score.total;
+    const before = bestLove(stage.id);
+    const best = love > before ? love : before;
+    localStorage.setItem(bestKey(stage.id), String(best));
+    screen.show({ stage: `${stage.name} ${music.title}`, love, best, isBest: love > before, scores: stage.scores, cleared: love >= BigInt(stage.scores[0]) });
+    this.go("result");
+    this.sound?.effect("se_quest_result_0001");
+  }
+
+  private step(dt: number): void {
+    this.t += dt;
+    this.live.tick(this.t);
+    this.view.advance(this.t, dt);
+    this.wait.update(dt);
+    this.voices?.update(dt);
+    if (this.voices) for (const cue of this.voices.ready()) void this.sound!.line(cue);
+  }
+  /** play through to a moment, without drawing */
+  reach(at: number): void {
+    this.held = at;
+    this.begin();
+    this.view.state("playing");
+    this.live.start();
+    this.go("playing");
+    while (this.t + FRAME <= at) this.step(FRAME);
+  }
+  private frame(dt: number): void {
+    if (this.held === null) {
+      if (this.phase === "playing" && this.wait.holding) {
+        this.live.hand.update(0); // what a button asked of the hand (its other deck)
+        this.view.screen.hand.update(dt);
+      }
+      else if (this.phase === "playing") {
+        // the song is the clock
+        const at = this.sound!.time;
+        if (at > this.t) this.step(at - this.t);
+        if (this.live.state === "finished") this.finish();
+      } else if (this.phase !== "paused") this.view.idle(dt);
+    }
+    this.view.render();
+  }
+
+  // --- a finger on the canvas
+  private touch(): void {
+    const { canvas } = this.view;
+    let finger: number | null = null;
+    const at = (e: PointerEvent) => {
+      const r = canvas.getBoundingClientRect();
+      return this.view.at(e.clientX - r.left, e.clientY - r.top);
+    };
+    const on = (type: string, f: (e: PointerEvent) => void) => {
+      canvas.addEventListener(type, f as EventListener);
+      this.off.push(() => canvas.removeEventListener(type, f as EventListener));
+    };
+    on("pointerdown", (e) => {
+      if (finger !== null) return;
+      finger = e.pointerId;
+      canvas.setPointerCapture(e.pointerId);
+      const [x, y] = at(e);
+      if (this.phase === "result") {
+        if (this.view.result!.screen.hit(this.view.result!.ok, x, y)) {
+          this.sound?.effect("se_quest_tap_0001");
+          this.o.onLeave();
+        }
+      } else if (this.phase === "playing") this.view.screen.down(x, y);
+    });
+    on("pointermove", (e) => {
+      if (e.pointerId === finger && this.phase === "playing") this.view.screen.hand.move(...at(e));
+    });
+    for (const type of ["pointerup", "pointercancel"])
+      on(type, (e) => {
+        if (e.pointerId !== finger) return;
+        finger = null;
+        this.view.screen.hand.up(...at(e), type === "pointerup" && this.phase === "playing");
+      });
+  }
+  /** every special appeal there is now, the center's first */
+  appeals(): { name: string; card: number; cost: number; can: boolean; left: number }[] {
+    return this.live.appeals.filter((a) => !a.used || a.token).map((a) => ({
+      name: a.skill.data.name, card: a.card.def.id, cost: a.skill.cost, can: this.phase === "playing" && this.live.canAppeal(a), left: Math.max(0, a.token?.left ?? 0),
+    }));
+  }
+  appeal(i: number): void {
+    const a = this.live.appeals.filter((x) => !x.used || x.token)[i];
+    if (a && this.phase === "playing") this.live.specialAppeal(a);
+  }
+  /** for src/stage/tools */
+  now() {
+    return { t: this.t, sound: this.sound?.time, phase: this.phase, score: String(this.live.score.total), hearts: this.live.hearts.count };
+  }
+}
+
+const bestKey = (stage: number) => `idol-stage:best:${stage}`;
+export function bestLove(stage: number): bigint {
+  try {
+    return BigInt(localStorage.getItem(bestKey(stage)) ?? 0);
+  } catch {
+    return 0n;
+  }
+}

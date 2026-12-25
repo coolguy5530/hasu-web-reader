@@ -1,0 +1,116 @@
+import { useMemo, useState } from "react";
+import { Copy, Plus, Star, Trash2, Wand2 } from "lucide-react";
+import { MemberBadge } from "../../components/MemberBadge";
+import { FOCUS } from "../../components/readerFocus";
+import { CAST_NAMES_EN } from "../../live/memberColors";
+import { type DeckSlot, type Library, CLOSED, isFree, sideSlots } from "../library";
+import { CardPicker } from "./CardPicker";
+import { type NamedDeck, fill } from "./decks";
+import { CardFace } from "./parts";
+
+const button = `flex h-10 items-center gap-1.5 rounded-md bg-surface px-3 text-xs text-muted hover:text-fg ${FOCUS}`;
+
+/** The deck: which one, its members' cards, and changing them (a lent deck becomes a copy first) */
+export function DeckPanel({ lib, term, decks, deck, onChoose, onSave, onDelete }: {
+  lib: Library;
+  term: number;
+  decks: NamedDeck[];
+  deck: NamedDeck;
+  onChoose: (id: string) => void;
+  onSave: (d: NamedDeck) => void;
+  onDelete: (id: string) => void;
+}) {
+  const [open, setOpen] = useState<{ chara: number; place: 1 | 2 | 3 } | null>(null);
+  const byId = useMemo(() => new Map(lib.cards.cards.map((c) => [c.id, c])), [lib]);
+  const places = lib.cards.places[term].map((p) => p[1]).filter((c) => c !== CLOSED);
+  const slot = (chara: number): DeckSlot => deck.slots.find((s) => s[0] === chara) ?? [chara, 0, 0, 0];
+  const cost = (id: number) => {
+    const c = byId.get(id);
+    return c?.skill ? lib.cards.skills[c.skill].cost : undefined;
+  };
+
+  const mine = (slots: DeckSlot[], ace = deck.ace): NamedDeck => {
+    const kept = slots.some((s) => s.slice(1).includes(ace)) ? ace : 0;
+    if (!deck.lent) return { ...deck, slots, ace: kept };
+    const n = decks.filter((d) => !d.lent).length + 1;
+    return { id: `mine-${Date.now().toString(36)}`, name: `My deck ${n}`, term, ace: kept, slots, lent: false };
+  };
+  const put = (chara: number, place: 1 | 2 | 3, id: number) => {
+    const series = byId.get(id)?.series;
+    // a card is in a deck once: from wherever it was, it moves
+    const slots = places.map((c): DeckSlot => {
+      const s = [...slot(c)] as DeckSlot;
+      for (const i of [1, 2, 3] as const) if (series && byId.get(s[i])?.series === series) s[i] = 0;
+      if (c === chara) s[place] = id;
+      return s;
+    });
+    onSave(mine(slots));
+    setOpen(null);
+  };
+
+  return (
+    <section aria-label="Deck">
+      <div className="flex flex-wrap items-center gap-2">
+        <label className="min-w-0 flex-1">
+          <span className="sr-only">Deck</span>
+          <select value={deck.id} onChange={(e) => onChoose(e.target.value)} className={`h-11 w-full rounded-md border border-line bg-surface px-3 font-jp text-sm ${FOCUS}`}>
+            {decks.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+          </select>
+        </label>
+        <button type="button" className={button} onClick={() => onSave({ ...mine(places.map(slot)), id: `mine-${Date.now().toString(36)}`, name: `My deck ${decks.filter((d) => !d.lent).length + 1}`, lent: false })}>
+          <Copy size={14} aria-hidden /> Copy
+        </button>
+        <button type="button" className={button} onClick={() => onSave(mine(fill(lib, deck)))}><Wand2 size={14} aria-hidden /> Fill</button>
+        {!deck.lent && (
+          <button type="button" className={button} aria-label={`Delete ${deck.name}`} onClick={() => confirm(`Delete ${deck.name}?`) && onDelete(deck.id)}><Trash2 size={14} aria-hidden /></button>
+        )}
+      </div>
+      {!deck.lent && (
+        <input value={deck.name} onChange={(e) => onSave({ ...deck, name: e.target.value.slice(0, 40) })} aria-label="Deck name"
+          className={`mt-2 h-10 w-full rounded-md border border-line bg-transparent px-3 text-sm ${FOCUS}`} />
+      )}
+      <ul className="mt-3 grid grid-cols-3 gap-x-3 gap-y-4 sm:grid-cols-5 md:grid-cols-3 lg:grid-cols-5">
+        {places.map((chara) => {
+          const [, main, ...sides] = slot(chara);
+          const name = isFree(chara) ? "Free slot" : CAST_NAMES_EN[chara];
+          const face = (id: number, place: 1 | 2 | 3, className: string) => {
+            const c = byId.get(id);
+            return (
+              <button key={place} type="button" onClick={() => setOpen({ chara, place })} className={`block ${className} rounded-md ${FOCUS}`}
+                aria-label={`${name}, ${place === 1 ? "main card" : "side card"}: ${c?.name ?? "empty"}`}>
+                {c ? <CardFace card={c} cost={cost(id)} />
+                  : <span className="flex aspect-[17/24] items-center justify-center rounded-md border border-dashed border-line text-muted"><Plus size={16} aria-hidden /></span>}
+              </button>
+            );
+          };
+          return (
+            <li key={chara}>
+              <p className="mb-1 flex items-center gap-1.5 text-xs text-muted">
+                {!isFree(chara) && <MemberBadge characterId={chara} size={14} decorative />}
+                <span className="truncate">{name}</span>
+              </p>
+              <div className="flex items-end gap-1">
+                {!isFree(chara) && face(main, 1, "w-[62%]")}
+                <span className={`flex gap-1 ${isFree(chara) ? "w-full" : "min-w-0 flex-1 flex-col"}`}>
+                  {Array.from({ length: sideSlots(term, chara) }, (_, i) => face(sides[i] ?? 0, (2 + i) as 2 | 3, "min-w-0 flex-1"))}
+                </span>
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+      <label className="mt-4 flex items-center gap-2 text-xs text-muted">
+        <Star size={14} aria-hidden /> First card drawn
+        <select value={deck.ace} onChange={(e) => onSave(mine(places.map(slot), Number(e.target.value)))} className={`h-10 min-w-0 flex-1 rounded-md border border-line bg-surface px-2 font-jp text-xs text-fg ${FOCUS}`}>
+          <option value={0}>Any</option>
+          {places.flatMap((c) => slot(c).slice(1)).map((id) => byId.get(id)).filter((c) => c !== undefined)
+            .map((c) => <option key={c.id} value={c.id}>{c.name} ({CAST_NAMES_EN[c.chara]})</option>)}
+        </select>
+      </label>
+      {open && (
+        <CardPicker lib={lib} deck={deck} chara={open.chara} place={open.place} onClose={() => setOpen(null)}
+          onPick={(c) => put(open.chara, open.place, c?.id ?? 0)} />
+      )}
+    </section>
+  );
+}
