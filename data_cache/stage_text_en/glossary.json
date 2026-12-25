@@ -62,7 +62,24 @@
     "イグニッションモード": "Ignition Mode",
     "開花宣言": "Bloom Declaration",
     "BP": "BP",
-    "カード": "card"
+    "カード": "card",
+    "ボルテージ": "Voltage",
+    "APの回復速度": "AP recovery speed",
+    "スキルの消費AP": "skill AP cost",
+    "スキル消費AP": "skill AP cost",
+    "スキルAP": "skill AP cost",
+    "BPの値": "BP",
+    "メンタル減少速度": "Mental drain speed",
+    "ボルテージの上昇速度": "Voltage gain speed",
+    "スキルハート獲得数": "Skill Hearts gained",
+    "ハート数の上限": "heart limit",
+    "ボルテージLv.の上限値": "max Voltage Lv.",
+    "ボルテージ増加": "Voltage increase",
+    "ハート上限変動": "heart limit change",
+    "ハート獲得": "heart gain",
+    "メンタル回復": "Mental recovery",
+    "リシャッフル": "Reshuffle",
+    "デッキのカード枚数": "deck size"
   },
   "cards": {
     "_": "card kinds the skills add, katakana back to its English",
@@ -80,7 +97,8 @@
     "ブーケカード": "Bouquet Card",
     "ハピネスチェリーカード": "Happiness Cherry Card",
     "チャウチャウカード": "Chow Chow Card",
-    "チェリーカード": "Cherry Card"
+    "チェリーカード": "Cherry Card",
+    "リメイクドレスカード": "Remake Dress Card"
   },
   "names": {
     "_": "members by given name (CAST_NAMES_EN), units by their English names; titles in 《》 come from card_titles_en.json and hasu_song_titles.json",
@@ -100,5 +118,28 @@
     "DOLLCHESTRA": "DOLLCHESTRA",
     "みらくらぱーく！": "Mira-Cra Park!",
     "Edel Note": "Edel Note"
+  },
+  "effects": {
+    "_": "effects a skill can strengthen, as {effect} in clauses.json",
+    "ラブアトラクト効果": "Love Attract",
+    "ボルテージゲイン効果": "Voltage Gain",
+    "メンタルリカバー効果": "Mental Recover",
+    "メンタルプロテクト効果": "Mental Protect",
+    "スキルハート獲得効果による獲得数": "Skill Heart gain",
+    "スキルハート獲得効果の獲得数": "Skill Heart gain",
+    "スキルハート獲得スキルによる獲得数": "Skill Heart gain",
+    "ハート上限増加効果": "heart limit increase",
+    "ハート上限個数増加効果": "heart limit increase",
+    "ムード値変動効果": "Mood change",
+    "ムード変動効果": "Mood change",
+    "メンタル回復効果": "Mental recovery",
+    "アトラクト効果": "Attract"
+  },
+  "titles": {
+    "_": "《》 names not in card_titles_en.json or hasu_song_titles.json (dresses); 華/麗/雅 as the card titles have them",
+    "華・麗・雅": "Flower・Beauty・Elegance",
+    "加賀友禅": "Kaga Yuzen",
+    "キセキ": "Kiseki",
+    "シュータードレス/RIO": "Shooter Dress/RIO"
   }
 }
