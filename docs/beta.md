@@ -84,8 +84,9 @@ unhandled rejections, `console.error`), and the tester's name and id (from the s
   tester's words mention nobody and link no issue (a zero-width space after `@` and `#`); Make issue scrubs the same.
   A report whose store write fails has its issue closed (the tester sends again). Labels:
   `beta-feedback`, `needs-check` and the page's area (`character-viewer` for `characters.html`, `live` for
-  `live.html`); a report on a page in `BETA_FEEDBACK_PARENTS` (`env.yaml`: the character viewer's re-release, #464)
-  goes under that issue as a sub-issue, alongside the store write. A report with only a picture isn't filed. GitHub
+  `live.html`); a report on a page in `BETA_FEEDBACK_PARENTS` (`env.yaml`, e.g. `"/characters.html=464"` during the
+  character viewer's re-release; cleared once #464 shipped) goes under that issue as a sub-issue, alongside the store
+  write. A report with only a picture isn't filed. GitHub
   gets 8 s a request (an issue made after a timeout would get a second from Make issue, so it's long); if it
   fails the report is stored without a link (`beta-feedback-issue-failed` in the logs) and Make issue still works. The
   feedback sheet tells testers their words become a public issue. The token: a fine-grained GitHub token for
