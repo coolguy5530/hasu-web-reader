@@ -64,7 +64,15 @@ recordings: the show timelines (`3d_timeline_*`) hold stage and camera clips, no
   concert has 0 of them. Stand-ins (below) give 撫子祭, AUTUMN LINKED CARNIVAL 第2部 and 103期3月度
   `renderers.json` / `dmx.json` too (6 concerts as of 2026-12-15); the other 14 play with the venue unlit per song.
   Unlit, the hall's stage floor (26/35–39: `RS_LightBake_Ref`, lit only by the `_BaseColor` its timelines set)
-  draws black; other venues' floors use their materials' own values (stage 18's is white, below).
+  draws black; other venues' floors use their materials' own values (stage 18's is white, below). wm-20241128's
+  floor (3d_stage_31, the hall's With×MEETS copy: the same floor material, RenderSettings and ChLight as 26, its
+  probe `Reflection Probe_MC` ×1) draws black too, where the broadcast shows lit brown wood (#535). That is the dump's
+  answer: Unity 2022.3 renders the game's own scene from the stream's fixed camera with the floor at (9, 6, 4)/255,
+  as the viewer does (2026-12-25, `StageFloorRenderTest`), and nothing in the data lights it. The catalog has no
+  `3d_timeline_*31*` (hall timelines exist only for 37–39), the MRS recording (`yyflll/20241128`, all 230
+  segments) sends no CommandPacket, so no timeline starts, and stage 31's 138 beam decals and its lasers are
+  stored disabled. ChLight on every layer or the ambient probe at intensity 1 wash it white or bluish white, not
+  brown, so neither of those is the missing piece.
   Timeline ids are `<7-digit program><2-digit stage><variant>` (`0031036 35 1` = talk program 31036 on
   stage 35) and stages 26/35/37/38/39 are one hall (same scene paths and fixture ids, bar a few props), so
   both exporters take `--stand-in-stages 37,39,38`: a missing timeline is read from the same program and

@@ -37,8 +37,10 @@ Other sessions have these. Check before starting something that overlaps.
   the canvas, so MP4 export, screenshots and Photo Studio save the 3D stage under it (the 13 audio-only streams, and
   since #399 the On air view of any stream with covers). Draw the active cover into the captured frame.
 - **wm-20241128's concert-hall floor is black** (#535) (2026-12-25): the broadcast shows lit wood. #519 took it as fixed
-  by #454, but that changed only props. The floor is the venue's `Sc_bg026_stage_floor` (`RS_LightBake_Ref`), so its
-  lighting for a stream without a lighting timeline is the likely cause; compare with stage 26, where it's lit.
+  by #454, but that changed only props. Checked 2026-12-25: black is what the dump gives (Unity renders the game's
+  scene the same; no stage-31 timeline exists and the recording starts none; docs/live-viewer.md, "Show lighting"),
+  so whatever lit the broadcast isn't in the dump. The user decides: leave it black, or light it with another hall
+  stage's MC timeline as a stand-in (an exception like 103期3月度's, its own row in data-not-from-the-dump.md).
 - **Hair and skirts unsettled where a link or a seek lands** (#538) (2026-12-25, from #446): after a jump the viewer
   resets the cloth to the frame's animated pose, and paused it stays there (Kaho's back hair through her collar in
   wm-20250313 at 2034 s). It's the game's own reset state (Unity, 0.00 cm), which the game never shows. Fix: simulate the
