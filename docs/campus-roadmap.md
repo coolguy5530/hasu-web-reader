@@ -27,7 +27,7 @@ hasu-web-reader's `docs/data-not-from-the-dump.md`, or a bucket write).
 | M12 | A Unity version, after browser v1 (the browser stays the shared-link version) | in progress (this repo): faces (#1), talking, minimap, members near you, character menu (2026-12-23); walk and run on the story's own loops (no seam, run 2.87 m/s; 2026-12-23) | #14 |
 | M14 | Bloom Garden Party on the sports field, with three sets to cycle through | Unity walk (2026-12-23) | #19 |
 | M15 | Hikari no Naka de Hana Saite at the outdoor amphitheater | Unity walk (2026-12-24) | #28 |
-| M16 | Start Hikari at the amphitheater and watch the stage change with the song | Unity music, lights and optional local screens (2026-12-24), dance data unavailable | #35 |
+| M16 | Start Hikari at the amphitheater and watch the stage change with the song | Unity music and lights (2026-12-24), full-length empty-stage reconstruction and 3D gallery (2026-12-25) | #35, #53 |
 | M17 | Start recorded Fes×LIVE performances at their own walkable stages | scoped (2026-12-24), The Buds first | #34 |
 
 ## M17 — Walk to a Fes×LIVE and start it there (#34)
@@ -65,20 +65,26 @@ of the recorded poses, faces, props, camera and lighting cues, including the gam
 (M12 below). Check a song against its recording at fixed times, including audio sync and the return to walking.
 Add walkable access for the other venues in stages. Any invented entrance or relocation needs approval.
 
-## M16 — Hikari no Naka de Hana Saite, music and lights (#35)
+## M16 — Hikari no Naka de Hana Saite, music and lights (#35, #53)
 
-At M15, start from the deck, steps or first audience terrace. Keep the campus loaded and frame the same 9 m
-circle in both views. A blossom from Stage 39's `Sc_bg039_Props_Flower` material lights the field. The
-[reference](https://www.youtube.com/watch?v=U9hVPtge3_A) shows a floral pattern on the floor. We added
-the revolving flower above it. The walk keeps the field interactive through the credits.
+At M15, press E on the deck, steps or first audience terrace. Drag and scroll to move the camera
+during a shot. It eases back onto the song’s camera path. Leave or Esc returns to the walk.
 
-- The local 4:48 track reaches the same phrases about 1.10 s ahead of the linked clip. Comparing the stereo
-  movie audio to that track gave the same start (1:10:06.241) in 23 windows across the song. At local
-  0:25.4–0:27.9 the campus fades to blue. Gold spreads out from the deck at 1:07.9–1:16.9.
-- `HikariScreens` samples private JPEG sequences against that same audio cursor. From 1:10 to 1:55, animated
-  shots from the start of the song float between credit pictures. From 2:07.5 the pictures appear singly
-  for about 5.25 s each. The credit images themselves are mostly held illustrations with glints and fades.
-  The display timing and tilt are composed. The film and all extracted material stay local.
+- The supplied movie aligns with the local 4:48 recording at 1:10:06.241 in 23 audio windows. All times
+  below are relative to that recording. Camera poses, focal lengths and the sets are estimates.
+- `HikariCamera` cuts from the terraces to overhead at 0:03.33, looks back at the audience side at
+  0:07.88 and down the steps at 0:22.25. Even the close shots look directly into the 3D scene.
+- At 0:25.68 the view dissolves to `HikariField`. Both views share the same projection. The replacement
+  floor uses the same 18 vertices around the rim of the campus deck, 4.4991 m from the center. Stage
+  39’s flower texture lights the rosette on the floor. Blue buds open into gold cups in waves from
+  1:08 to 1:17. The camera pulls out, banks toward the stage and moves up through the gallery.
+- `HikariScreens` hangs 25 frames in three arcs from 1:09.75 to 1:55.48. Their pictures come from an
+  isolated camera visiting 25 miniature sets in `HikariMemories`. Each has its own framing, with a
+  higher-resolution render for the single views at 2:07.5–4:18.75. These are approximations of the
+  settings in the credit pictures, without people. The gallery works with just the local song.
+- `HikariView` optionally scrolls the local lettering (README) at 550 pixels per 96 movie frames.
+  It fades the stars into the 3D lookout at 4:35.5 and the lookout to black at 4:41.92. The supplied
+  movie, soundtrack, lettering and comparison renders stay private.
 
 The three cards titled 光の中で花咲いて have the usual acquisition music. No matching song turned up in the
 236 song entries and banks, 114 live music rows, 48 surviving timelines or the available live recordings.
@@ -119,7 +125,7 @@ The [opening of the song](https://www.youtube.com/watch?v=U9hVPtge3_A) inspired 
 [approved arrangement](data-not-from-the-dump.md). `HikariStage` borrows the two broad sprays and material from
 Stage 33, the speaker pair from `__speaker_set.fbx` and floor lights from `__moivngspot2501_001.fbx`. The warm
 wash on the deck and wall is applied to this renderer’s own copy of the lightmap. The set stays in place as
-you walk. There is no performance, audience or second scene in the field of flowers.
+you walk. M16 adds the optional performance at this spot.
 
 ## M14 — Bloom Garden Party on the sports field (#19)
 

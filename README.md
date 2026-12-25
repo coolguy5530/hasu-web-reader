@@ -83,19 +83,23 @@ front of the curtain to change sets. This stage is [an approved addition from th
 
 **Hikari no Naka de Hana Saite** is at the open-air theater in the lower left of the map. Walk down the
 terraces towards the round deck. On the first terrace, front steps or deck, press **E** or click
-**Start performance**. Drag to look around and scroll to zoom. **Esc** or **Leave** returns to the walk.
-The lights change with the music, first to blue and then to gold. The floating flower above the deck is
-part of our [arrangement](docs/data-not-from-the-dump.md). There is no recorded Hikari dance in the game's
-archive, so the 3D stage has no dancers.
+**Start performance**. The camera follows the song from the terraces to overhead shots, pulls back through
+the blue flowers and moves up among the floating pictures. Drag to turn or scroll to zoom. After you let go,
+your adjustment eases away and the camera continues on cue. **Esc** or **Leave** restores the walk and its lens.
+The performance is an empty-stage reconstruction. There’s no Hikari dance recording in the archive.
+The camera moves through the amphitheater and the light field. The floating frames that appear during
+the gold wave have their own 3D sets. The ending follows the stars, 25 framed views and the sunrise lookout.
 
-The performance uses private media. Put each item in `Local/` or, to share between worktrees on this
-machine, in `~/.cache/hasu-campus/`. The project copy takes precedence.
+Put the 4:48 recording in `Local/hikari.ogg` (Ogg Vorbis) or `~/.cache/hasu-campus/hikari.ogg` to share it
+across worktrees. The project copy takes precedence. A different edit may move the cues off the music.
+Without the song the walk stays usable and the button explains what is missing.
 
-- `hikari.ogg` is a local Ogg Vorbis recording. The cues follow the 4:48 version. A different edit can move
-  the transitions off the music. Without the song the walk stays usable and the button explains what is missing.
-- `hikari-screens/` is optional. Each shot is a subfolder of zero-padded JPEG frames at 24 fps, in filename
-  order. The 25 credit shots go in `01` through `25`, the nine moving center shots in `stage-01` through
-  `stage-09`. The second act still plays without screens if that folder is absent.
+Optional, for the supplied 1080p cut only, with ffmpeg on PATH:
+
+    uv run --with numpy --with pillow python -I tools/hikari_credits.py /path/to/movie.mkv
+
+This writes the monochrome credit lettering and end marks to `Local/hikari-credits/`. The camera centers
+each framed view if those files are absent. The old `hikari-screens` movie clips are no longer used.
 
 If the prompt is missing, run `uv run tools/make_manifest.py` again. Keep all media out of Git and public clips.
 
@@ -300,8 +304,8 @@ screen and barrier, climbs to the landing and visits a room. Its views are `out/
 `CampusHikariStageTest` records the `hikari` clip, checks the blossoms, lighting and speaker colliders, walks
 from the terraces to the center of the deck and visits a room. Its pictures are `out/unity_hikari*.png`.
 `CampusPerformanceTest` tests the audio sample clock separately and uses a fixed clock for the silent
-`hikari-performance` clip, skipping between the opening, reveal, gold wave, screens and return. It always
-uses `out/screen-test/` for screen footage. Only put non-film test animations there.
+`hikari-performance` clip, skipping between the opening, reveal, gold wave, screens and return. It disables the private
+lettering and renders the gallery from the miniature sets.
 `CampusCrowdTest` checks the default-off roaming state, toggles The Buds' crowd via `B`, verifies animated rigs,
 records `out/unity_crowd_off.png`, `out/unity_crowd_on.png` and the 90-frame `crowd-off` and `crowd` clips (one path, before and after), walks straight through a
 dense crowd cluster (zero colliders), checks the desktop/mobile performance truth table and verifies a room round-trip.

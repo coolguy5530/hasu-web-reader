@@ -10,7 +10,7 @@ namespace HasuCampus
     public sealed class HikariPerformance : MonoBehaviour
     {
         internal Texture Flowers;
-        public string ScreenDirectory { get; set; }
+        public string CreditDirectory { get; set; }
         public Func<Camera, IPerformanceTrack> OpenTrack = cam => new PerformanceAudio(cam, PerformanceAudio.HikariPath);
         public bool Active => track != null;
         public float Seconds { get; private set; }
@@ -25,10 +25,10 @@ namespace HasuCampus
         bool followEnabled, held, dragging;
         Vector3 at;
         Quaternion rotation;
-        float turn, tilt, zoom, errorUntil;
+        float turn, tilt, zoom, lastInput, walkLens, errorUntil;
         string message;
 
-        void Awake() => ScreenDirectory = HasuPaths.PerformanceMedia("hikari-screens");
+        void Awake() => CreditDirectory = HasuPaths.PerformanceMedia("hikari-credits");
 
         internal bool Begin(CampusBootstrap campus)
         {
@@ -38,6 +38,7 @@ namespace HasuCampus
             cam = walk.Follow.GetComponent<Camera>();
             at = cam.transform.position;
             rotation = cam.transform.rotation;
+            walkLens = cam.fieldOfView;
             followEnabled = walk.Follow.enabled;
             held = walk.Player.held;
             try
@@ -55,7 +56,7 @@ namespace HasuCampus
                 turn = tilt = zoom = 0;
                 dragging = false;
                 field = new HikariField(cam, transform);
-                field.Build(Flowers, cam, ScreenDirectory);
+                field.Build(Flowers, CreditDirectory);
                 View();
                 return true;
             }
@@ -80,21 +81,22 @@ namespace HasuCampus
 
         public void MoveView(float yawDegrees, float pitchDegrees, float distance)
         {
-            turn = Clamp(turn + yawDegrees, -46, 46);
-            tilt = Clamp(tilt + pitchDegrees, -9, 24);
-            zoom = Clamp(zoom + distance, -4, 6);
+            float weight = InputWeight;
+            turn = Clamp(turn * weight + yawDegrees, -42, 42);
+            tilt = Clamp(tilt * weight + pitchDegrees, -10, 24);
+            zoom = Clamp(zoom * weight + distance, -2, 6);
+            lastInput = Seconds;
         }
+
+        // Keep the audience's adjustment while dragging, then ease back to the song.
+        float InputWeight => SmoothStep(1, 0, (Seconds - lastInput - 1.5f) / 1.5f);
 
         void View()
         {
-            // Keep the deck fixed in the shot across both looks. An audience-side arc
-            // avoids the wall and leaves room for the two speakers beside the deck.
-            float t = Seconds;
-            var orbit = Quaternion.Euler(16 + tilt + 3 * Sin(t * 0.17f), turn + 12 * Sin(t * 0.11f - 1), 0);
-            var focus = Vector3.up * 1.05f;
-            var offset = orbit * Vector3.back * (13 + zoom + 0.8f * Cos(t * 0.24f));
-            cam.transform.SetPositionAndRotation(transform.TransformPoint(focus + offset), transform.rotation * orbit);
-            field.Draw(t, Duration);
+            var shot = HikariCamera.Sample(Seconds, field.HasCredits);
+            float weight = InputWeight;
+            shot.Apply(cam, transform, turn * weight, tilt * weight, zoom * weight);
+            field.Draw(Seconds);
         }
 
         void Fail(Exception e)
@@ -114,7 +116,11 @@ namespace HasuCampus
             field = null;
             foreach (var r in hidden) if (r) r.forceRenderingOff = false;
             hidden.Clear();
-            if (cam) cam.transform.SetPositionAndRotation(at, rotation);
+            if (cam)
+            {
+                cam.transform.SetPositionAndRotation(at, rotation);
+                cam.fieldOfView = walkLens;
+            }
             if (walk && walk.Follow) walk.Follow.enabled = followEnabled;
             if (walk && walk.Player) walk.Player.held = held;
             Seconds = Duration = 0;

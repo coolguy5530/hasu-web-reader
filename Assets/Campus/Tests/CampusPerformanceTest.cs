@@ -69,7 +69,7 @@ public class CampusPerformanceTest : CampusPlayModeTest
         public void Dispose() => disposed = true;
     }
 
-    static void Picture(Camera cam, string name, bool blue, bool gold, MeshRenderer[] screens = null)
+    static void Picture(Camera cam, string name, bool blue, bool gold)
     {
         Shot(cam, "hikari_" + name, 1280, 720, image =>
         {
@@ -89,24 +89,6 @@ public class CampusPerformanceTest : CampusPlayModeTest
             Assert.AreEqual(blue, cool > threshold, $"{name} blue lighting");
             Assert.AreEqual(gold, warm > threshold, $"{name} gold lighting");
             Assert.Less(error, 100, $"{name} error shader");
-            if (screens == null) return;
-            foreach (var screen in screens)
-            {
-                // Check the actual pixels. A running decoder with a transparent or magenta
-                // output can otherwise look successful to the test.
-                var texture = (Texture2D)screen.sharedMaterial.mainTexture;
-                float diff = 0;
-                for (int y = 1; y <= 8; y++)
-                for (int x = 1; x <= 12; x++)
-                {
-                    float u = x / 13f, v = y / 9f;
-                    var point = screen.transform.TransformPoint(new Vector3(u - 0.5f, v - 0.5f, 0));
-                    var view = cam.WorldToViewportPoint(point);
-                    diff += ((Vector4)(image.GetPixelBilinear(view.x, view.y) - texture.GetPixelBilinear(u, v))).magnitude;
-                }
-                Debug.Log($"CAMPUS hikari {name} screen difference {diff / 96:F3}");
-                Assert.Less(diff / 96, 0.22f, "screen did not draw its source");
-            }
         });
     }
 
@@ -123,8 +105,8 @@ public class CampusPerformanceTest : CampusPlayModeTest
         var stage = boot.Hikari;
         var show = boot.Performance;
         Assert.IsNotNull(show, "Run uv run tools/make_manifest.py to include the flower material");
-        // Never put a user's private screen clips in a test picture or public PR.
-        show.ScreenDirectory = Path.Combine(BundleStore.OutDir, "screen-test");
+        // Local film lettering is private. All the views here come from Unity.
+        show.CreditDirectory = null;
         var open = show.OpenTrack;
         Assert.IsFalse(boot.Interact(), "started away from the stage");
         Vector3 At(float x, float y, float z) => stage.transform.TransformPoint(new Vector3(x, y, z));
@@ -140,6 +122,7 @@ public class CampusPerformanceTest : CampusPlayModeTest
         var feet = player.transform.position;
         var before = cam.transform.position;
         var mask = cam.cullingMask;
+        float lens = cam.fieldOfView;
         Assert.AreEqual("Start performance", boot.Hud.PromptText);
         boot.Hud.ToggleMenu();
         Assert.IsFalse(boot.Interact());
@@ -174,35 +157,98 @@ public class CampusPerformanceTest : CampusPlayModeTest
                     yield return null;
                 }
             }
-            yield return Watch(0, 42);
-            Shot(cam, "hikari_warm", 1280, 720);
-            yield return Watch(24.4f, 68);
-            Picture(cam, "blend", true, false);
-            yield return Watch(26.67f, 88);
-            Picture(cam, "blue", true, false);
-            yield return Watch(67.4f, 151);
             MeshRenderer[] Screens() => stage.GetComponentsInChildren<MeshRenderer>()
                 .Where(r => r.name == "Floating screen").ToArray();
-            int count = Directory.Exists(show.ScreenDirectory)
-                ? Directory.GetDirectories(show.ScreenDirectory).Count(d => Directory.GetFiles(d, "*.jpg").Length > 0) : 0;
+            yield return Watch(0, 42);
+            Shot(cam, "hikari_warm", 1280, 720);
+            Assert.Greater(Vector3.Distance(cam.transform.position, stage.transform.position), 15);
+            yield return Watch(1.4f, 90);
+            Assert.Less(cam.transform.forward.y, -0.99f, "overhead cut");
+            yield return Watch(4.4f, 72);
+            Assert.Greater(cam.transform.forward.y, 0, "low angle");
+            Assert.Less(Vector3.Distance(cam.transform.position, stage.transform.position), 7);
+            Assert.IsEmpty(Screens(), "no projected performance over the deck");
+            var eye = cam.transform.position;
+            show.MoveView(12, 2, 0);
+            yield return null;
+            Assert.Greater(Vector3.Distance(eye, cam.transform.position), 0.5f);
+            yield return Watch(21.2f, 79);
+            yield return Watch(24.4f, 69);
+            Picture(cam, "blend", true, false);
+            yield return Watch(26.67f, 64);
+            Assert.Greater(Vector3.Distance(cam.transform.position, stage.transform.position), 20, "blue pullback");
+            Picture(cam, "blue", true, false);
+            Assert.IsEmpty(Screens());
+            yield return Watch(67.4f, 69);
+            Assert.IsEmpty(Screens());
+            yield return Watch(69.7f, 82);
             var screens = Screens();
-            Assert.AreEqual(Mathf.Min(3, count), screens.Length);
-            Picture(cam, "wave", true, true, screens);
-            var firstFrame = screens.Select(r => ((Texture2D)r.sharedMaterial.mainTexture).GetPixels32()).ToArray();
+            Assert.AreEqual(25, screens.Length);
+            Assert.AreEqual(25, screens.Select(r => r.sharedMaterial.mainTexture).Distinct().Count());
+            Assert.IsTrue(screens.All(r => r.sharedMaterial.mainTexture is RenderTexture rt && rt.IsCreated()));
+            Assert.Greater(cam.transform.forward.y, 0.2f, "up to the gallery");
+            Picture(cam, "wave", true, true);
             yield return Watch(72.44f, 160);
-            Picture(cam, "gold", false, true, screens);
-            for (int i = 0; i < screens.Length; i++)
-                Assert.IsFalse(firstFrame[i].SequenceEqual(((Texture2D)screens[i].sharedMaterial.mainTexture).GetPixels32()),
-                    "the shot on a screen didn't advance");
+            Picture(cam, "gold", false, true);
+            var panel = screens[0].transform;
+            var fixedAt = panel.position;
+            show.MoveView(12, 2, 0);
+            yield return null;
+            Assert.Less(Vector3.Distance(fixedAt, panel.position), 0.001f, "gallery followed the camera");
             for (int i = 0; i < 50; i++)
             {
                 show.MoveView(0.36f, 0.14f, -0.04f);
                 clock.seconds += 1f / 30;
                 yield return null;
             }
+            yield return Watch(85.5f, 92);
+            yield return Watch(110, 201);
+            Assert.Greater(cam.transform.position.y - stage.transform.position.y, 9, "crane into the stars");
             yield return Watch(127, 94);
-            Assert.AreEqual(Mathf.Min(1, count), Screens().Length);
-            Shot(cam, "hikari_solo", 1280, 720);
+            var credit = cam.WorldToViewportPoint(Screens().Single().transform.position);
+            Assert.That(credit.x, Is.InRange(0.48f, 0.52f));
+            Assert.That(credit.y, Is.InRange(0.48f, 0.52f));
+            var source = (RenderTexture)Screens().Single().sharedMaterial.mainTexture;
+            var rendered = CampusPictures.Read(source, source.width, source.height);
+            try
+            {
+                Shot(cam, "hikari_solo", 1280, 720, image =>
+                {
+                    var picture = Screens().Single().transform;
+                    float error = 0;
+                    for (int y = 1; y <= 8; y++)
+                    for (int x = 1; x <= 12; x++)
+                    {
+                        float u = x / 13f, v = y / 9f;
+                        var point = picture.TransformPoint(new Vector3(u - 0.5f, v - 0.5f, 0));
+                        var pos = cam.WorldToViewportPoint(point);
+                        var diff = image.GetPixelBilinear(pos.x, pos.y) - rendered.GetPixelBilinear(u, v);
+                        error += new Vector3(diff.r, diff.g, diff.b).magnitude;
+                    }
+                    Assert.Less(error / 96, 0.15f, "the frame must show its own camera");
+                });
+                yield return Watch(130.2f, 36);
+                var later = CampusPictures.Read(source, source.width, source.height);
+                try
+                {
+                    var pixels = later.GetPixels32();
+                    Assert.Greater(rendered.GetPixels32().Where((p, i) => Mathf.Abs(p.g - pixels[i].g) > 20).Count(),
+                        pixels.Length / 32, "the camera inside the picture must move");
+                }
+                finally { Object.Destroy(later); }
+            }
+            finally { Object.Destroy(rendered); }
+            yield return Watch(210.8f, 103);
+            yield return Watch(255, 49);
+            yield return Watch(275.3f, 144);
+            Assert.IsEmpty(Screens());
+            Shot(cam, "hikari_sunrise", 1280, 720, image =>
+            {
+                var sky = image.GetPixelBilinear(0.17f, 0.95f);
+                Assert.Greater(sky.b, 0.35f, "missing sky over the lookout");
+                Assert.Greater(sky.g, 0.25f, "error shader in the sky");
+            });
+            yield return Watch(281.85f, 72);
             yield return Watch(284.65f, 104);
             Assert.AreEqual(feet, player.transform.position);
             CampusBootstrap.VirtualStick = Vector2.zero;
@@ -225,6 +271,7 @@ public class CampusPerformanceTest : CampusPlayModeTest
         Assert.IsFalse(player.held);
         Assert.IsTrue(boot.Follow.enabled);
         Assert.AreEqual(mask, cam.cullingMask);
+        Assert.AreEqual(lens, cam.fieldOfView, 0.01f, "walk lens on completion");
         Assert.Less(Vector3.Distance(before, cam.transform.position), 0.05f);
         Assert.AreEqual("Start performance", boot.Hud.PromptText);
         clock = new Clock { seconds = 26.4f };
@@ -236,6 +283,7 @@ public class CampusPerformanceTest : CampusPlayModeTest
         Assert.IsTrue(clock.disposed);
         Assert.IsFalse(boot.Busy);
         Assert.AreEqual(mask, cam.cullingMask);
+        Assert.AreEqual(lens, cam.fieldOfView, 0.01f, "walk lens on Esc");
         Assert.Less(Vector3.Distance(feet, player.transform.position), 0.04f);
 
         clock = new Clock { length = 0 };

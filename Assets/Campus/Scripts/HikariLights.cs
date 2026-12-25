@@ -63,7 +63,17 @@ namespace HasuCampus
             Quad(p - x - y, p + x - y, p + x + y, p - x + y, tile);
         }
 
+        public void OnDeck(Vector3 p, float radius, Tile tile, float angle)
+        {
+            var x = new Vector3(Cos(angle), 0, Sin(angle)) * radius;
+            var y = new Vector3(-x.z, 0, x.x);
+            Quad(p - x - y, p + x - y, p + x + y, p - x + y, tile);
+        }
+
         public void Strip(Vector3 from, Vector3 to, Vector3 halfWidth) => Strip(from, to, halfWidth, halfWidth);
+
+        public void Glow(Vector3 p, Vector3 right, Vector3 up) =>
+            Quad(p - right - up, p + right - up, p + right + up, p - right + up, Tile.Halo);
 
         public void Strip(Vector3 from, Vector3 to, Vector3 startWidth, Vector3 endWidth) =>
             Quad(from - startWidth, to - endWidth, to + endWidth, from + startWidth, Tile.Line);
