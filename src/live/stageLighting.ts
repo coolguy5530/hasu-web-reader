@@ -1295,6 +1295,7 @@ export async function createLightbakeMaterial(
   // defaults an unassigned _A_Lightmap to white (the hall's stage floor and flower seal have none).
   const layers = !lmUnlit && !urpLit && !shader.includes("Both_Simple");
   const transparent = urpLit ? f._Surface === 1 : src.transparent;
+  const plainAdd = PLAIN_ADD_SHADER.test(shader);
   const lightColor = light && pbr
     ? new THREE.Vector3(light.color[0], light.color[1], light.color[2]).multiplyScalar(light.intensity)
     : new THREE.Vector3();
@@ -1330,11 +1331,12 @@ export async function createLightbakeMaterial(
       uRepeat: { value: new THREE.Vector4(...(repeat as [number, number, number, number])) },
       uAColor: { value: CHANNELS.map((ch) => vec3Of(c[`_A_Lightmap_${ch}`], 0)) },
       uAIntensity: { value: CHANNELS.map((ch) => f[`_A_Lightmap_${ch}_Intensity`] ?? 1) },
-      uAlphaTest: { value: src.alphaTest }, // the export's alphaCutoff (export_live_stage.py picks the shader's threshold)
+      // the export's alphaCutoff (export_live_stage.py picks the shader's threshold), or PLAIN_ADD_SHADER's own clip
+      uAlphaTest: { value: plainAdd ? (f._Threshold ?? 0.5) : src.alphaTest },
       uBlend: { value: transparent ? 1 : 0 },
     },
     transparent,
-    side: src.side,
+    side: plainAdd ? propSide(shader, f) : src.side,
     depthWrite: urpLit ? (f._ZWrite ?? (transparent ? 0 : 1)) > 0.5 : src.depthWrite,
   });
   m.userData = { ...src.userData, lightbake: true };
@@ -1342,10 +1344,22 @@ export async function createLightbakeMaterial(
 }
 
 /**
+ * RS_LightBake_Add and RS_LightBake_Add_Both without the "Shader Graphs/" prefix (Shader Graphs saved as shader files;
+ * the 65 programs on stages 23, 26, 30, 31, 33 and 35-39 and those of story sets 142, 167 and 168, read 2026-12-25 from
+ * the 5.1.0 iOS bundles) fix their render state in the program, whatever the material keeps from other shaders: every
+ * forward program discards at _Base_color.a < _Threshold (Shader Graph's alpha clip, with AlphaToMask Off; with MSAA
+ * _AlphaToMaskAvailable moves the edge by half the alpha's screen gradient, left out as for the other clipping graphs),
+ * and the pass culls Back (_Add) or nothing (_Add_Both), constants. The venue exports took both from _AlphaClip and
+ * _Cull, and the story's sets drew them opaque, so the school gate's hedge and snow (38, story set 167), 30's fence
+ * and chairs, 33's sakura and 37's flowers drew as solid cards (#422).
+ */
+const PLAIN_ADD_SHADER = /^RS_LightBake_Add(_Both)?$/;
+
+/**
  * The lightbake shaders' render state on the story's sets, from their forward passes (m_State and programs, 5.1.0
  * iOS bundles, 2026-12-16), read as export_live_stage.py reads the venues': Blend SrcAlpha OneMinusSrcAlpha with no
- * depth writes, or AlphaToMask with programs that discard at _Base_color.a < _Threshold. The others are opaque;
- * the culling is gamePropMaterial's (propSide).
+ * depth writes, or AlphaToMask with programs that discard at _Base_color.a < _Threshold. The others are opaque but
+ * for PLAIN_ADD_SHADER's clip, which createLightbakeMaterial adds; the culling is gamePropMaterial's (propSide).
  */
 const PROP_LIGHTBAKE_STATE: Record<string, "blend" | "clip"> = {
   "Shader Graphs/RS_LightBake_Add_Both.Alpha": "blend",
