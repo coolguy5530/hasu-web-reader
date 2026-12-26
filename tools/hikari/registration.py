@@ -114,7 +114,7 @@ def subjects():
 
     In a shot with names (labels.py) only the named detections count. The
     formation assignment and the guides' reassignment stay for the rest."""
-    from labels import ANCHORS, MARKS, identities, keypoints
+    from labels import ANCHORS, COMPLETE, MARKS, identities, keypoints
 
     detected, cost = observe()
     pick, _ = identities()
@@ -127,10 +127,14 @@ def subjects():
         f = np.arange(lo, hi)[~skipped[lo:hi]]
         detected[f] = named[f]
         cost[f] = np.where(pick[f] >= 0, 0.2, 10.0)
-    # Hand marks are reliable even where the detector is not: eyes and feet.
+    # Hand marks are reliable even where the detector is not: eyes and feet. A
+    # mark yields to a named detection in its frame; in the stretches observe()
+    # leaves out, only the curated complete shots' marks count.
     for shot, marks in MARKS.items():
         for member, n, hx, hy, fx, fy, _ in marks:
             j = cast.index(member)
+            if pick[n, j] >= 0 or (skipped[n] and shot not in COMPLETE):
+                continue
             detected[n, j] = 0
             detected[n, j, 1:3] = hx, hy, 0.9
             if fy is not None:

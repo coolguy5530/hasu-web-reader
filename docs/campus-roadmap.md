@@ -29,7 +29,7 @@ hasu-web-reader's `docs/data-not-from-the-dump.md`, or a bucket write).
 | M12 | A Unity version, after browser v1 (the browser stays the shared-link version) | in progress (this repo): faces (#1), talking, minimap, members near you, character menu (2026-12-23); walk and run on the story's own loops (no seam, run 2.87 m/s; 2026-12-23) | #14 |
 | M14 | Bloom Garden Party on the sports field, with three sets to cycle through | Unity walk (2026-12-23) | #19 |
 | M15 | Hikari no Naka de Hana Saite at the outdoor amphitheater | Unity walk (2026-12-24) | #28 |
-| M16 | Start Hikari at the amphitheater and watch the stage change with the song | Unity music and lights (2026-12-24), movie camera, 3D gallery and eight-member dance with planted feet and fitted framing (2026-12-25), named shot by shot in all 40 dancer shots (2026-12-25) | #35, #53 |
+| M16 | Start Hikari at the amphitheater and watch the stage change with the song | Unity music and lights (2026-12-24), movie camera, 3D gallery and eight-member dance with planted feet and fitted framing (2026-12-25), named shot by shot in all 40 dancer shots (2026-12-25) and audited frame by frame (2026-12-26) | #35, #53 |
 | M17 | Start recorded Fes×LIVE performances at their own walkable stages | M17.0 done (2026-12-25, #72): the shared performance framework, Hikari its first show; M17a done (2026-12-25, #76): The Buds after Snowmelt's six songs on stage 38 from the recording; scoped (2026-12-25): seven steps, Otome Anthology first, off-campus venues reachable | #34, #63–#69 |
 | M18 | Hana Sakeba Yume Kakeru on the field stage: the movie's opening MV in 3D, like M16 | PR 1 merged (2026-12-26, #91): the show on the field stage, the film's 110 takes, the curtain's cues, the school yard's day; the dance next | #86 |
 
@@ -232,6 +232,14 @@ needs about 1.0–1.1 times. Their fit error fell from 8.2, 10.2 and 10.2 px to 
 the real render's held-back median from 12.85 to 12.10 px. Shots 27 and 42
 need a tilt as well (height alone made them worse), and in 12, 17 and 31 the camera is too near the
 deck for the feet to tell; those wait for the deck rim, as in the opening shot.
+
+A frame-by-frame audit (2026-12-26) went through every dancer shot at every sixth frame and named every
+detector track again, with hand marks for 180 dancers the detector never found (big close-ups, backs,
+the overhead rings). The spot-checked names had been wrong in places, e.g. the Ceras close-up at 1:35
+named on Rurino, with Kaho behind her unnamed. Against the audited names, member-frames more than
+40 px off fell from 11% to 6% and missing members from 1.3% to 0.6%. Still open: close-ups marked by
+hand take the depth of the shot's other dancers (too small), and a member stays drawn through a shot
+the camera sweeps past her in.
 Hands and fingers (Rurino's reach at 1:23.75) are not fitted yet.
 
 ## M6 — A living campus (#5)

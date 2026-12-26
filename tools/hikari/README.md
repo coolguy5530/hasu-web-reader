@@ -81,7 +81,11 @@ particular edit. The song starts at 1:10:06.241. Decoding preserves the movie's 
 6. `camera_lift.py SHOT ... [--write]` measures a shot's camera height error from the named feet
    and can move its keys' heights in `HikariCamera.cs`; `deck_camera.py` solves a camera from the
    deck rim as the film shows it. After either, rerun the `HIKARI_CALIBRATE` pass and `fit.py`.
-7. `HIKARI_MEASURE=1` records the projected bones, including the effect of planting feet.
+7. Names are audited frame by frame: `audit_sheets.py SHOT` draws every sixth film frame of a shot
+   with each detector track numbered, the tracks are named from those sheets (`ANCHORS`), and dancers
+   the detector misses get hand marks (`AUDIT_MARKS`). `check_positions.py` then scores a render's
+   bones against every named detection and mark, shot by shot, and lists the worst stretches.
+8. `HIKARI_MEASURE=1` records the projected bones, including the effect of planting feet.
    `refine.py` uses this recording to correct the camera without changing any body poses.
    It leaves the separately fitted windmill shot alone. To evaluate the result, run the
    measurement command again on the final track, then
