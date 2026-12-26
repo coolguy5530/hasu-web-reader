@@ -29,9 +29,12 @@ namespace HasuCampus
 
             public void Apply(Camera cam, Transform stage, float pan, float tilt, float zoom)
             {
-                float elevation = Clamp(pitch + tilt, -58, 90);
-                var angle = Quaternion.Euler(elevation, yaw + pan, roll);
                 float range = distance * Pow(1.08f, zoom);
+                // A viewer's tilt stops before the eye drops under the deck. The
+                // song's own camera (tilt 0) is never changed by this.
+                float lowest = Asin(Clamp((0.12f - target.y) / range, -1, 1)) * Rad2Deg;
+                float elevation = Clamp(Max(pitch + tilt, Min(pitch, lowest)), -58, 90);
+                var angle = Quaternion.Euler(elevation, yaw + pan, roll);
                 var eye = target + angle * Vector3.back * range;
                 if (eye.y < 0.12f) eye.y = 0.12f;
                 cam.transform.SetPositionAndRotation(stage.TransformPoint(eye), stage.rotation * angle);
@@ -112,8 +115,14 @@ namespace HasuCampus
         static readonly Take[] Shots =
         {
             // Terraces. Slow track across the wall, then a straight overhead push.
-            new Take(new Key(0, 0, 6, 16.6f, 35, 0, 1.23f, 0.435f),
-                new Key(79, 0, 6, 16.6f, 35, 0, 1.23f, -0.435f)),
+            // The deck rim fixes the eye (tools/hikari/deck_camera.py): 407 px wide
+            // and 43 px deep at 0:01.67 (768 x 432) puts the eye 15.2 m from the
+            // deck's centre and 6.1 degrees above it, i.e. 1.6 m up. That is the
+            // orbit below: target 0.72 m, range 15.1 m, pitch 3.4. The centre sits
+            // 17.5 px left of the image centre there (the eye 0.39 m right), and
+            // the speakers drift 21 px right over the shot (0.52 m of track).
+            new Take(new Key(0, 0, 3.4f, 15.1f, 35, 0, 0.72f, 0.65f),
+                new Key(79, 0, 3.4f, 15.1f, 35, 0, 0.72f, 0.13f)),
             // Looking straight down.
             new Take(new Key(80, 0, 90, 7.7f, 32, 0, 0),
                 new Key(132, 0, 90, 7.02f, 32, 0, 0)),

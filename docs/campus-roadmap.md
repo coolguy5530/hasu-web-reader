@@ -195,11 +195,17 @@ against the 1080p frames, then sets each mark and facing from those names. Again
 (90th percentile 195 to 44 px; elbows and wrists 36.2 to 11.1 px). Kaho is back in the windmill line,
 and the overhead rings keep all eight. The last five shots followed: the Rurino and Sayaka close-ups
 from their detections, and the opening huddle, the ring from above and the far line under the gallery
-from heads marked by hand where the detector finds no dancers. Unity's eyes now land 15.6, 0.7 and 10.3 px
-from those marks (31.3, 29.6 and 72.9 px before). In the two wide shots the camera moves about 0.25 m to
-meet them, so the stage there sits about 10 px off the film. In the opening wide shot, apparent size, the floor and
-the eye line give 15, 19 and 24–30 m for the huddle: relative to its dancers, the film draws the stage
-about 1.2 times smaller than the game's, so the dancers keep their size and stand about 10 px low.
+from heads marked by hand where the detector finds no dancers. Unity's eyes now land 5.4, 0.7 and 10.3 px
+from those marks (31.3, 29.6 and 72.9 px before). In the far line the camera moves about 0.2 m to meet
+them, so the scenery there sits a few px off the film.
+
+The stage is the game's size. In the opening shot the film's deck rim is 407 px wide and 43 px deep at
+768 × 432, while the old camera drew it 402 by 81: the deck's width matched, but the camera stood 2.97 m
+above the deck where the film's stands about 1.6 m, so the floor and the dancers' size disagreed. With the
+eye at 1.6 m and 15.1 m back, pitched 3.4° down, the rim lands within 9 px and the huddle within 5.4 px of
+the marks. Comparing floor and size depth for every named detection with both feet in view, shots 7, 14,
+27, 30, 35 and 36 agree within 11%, so the deck is right; shots 10, 11, 18, 20 and 42 (floor 1.3–1.8 times
+farther) and 39 (0.8) show the same kind of camera error and are next.
 Hands and fingers (Rurino's reach at 1:23.75) are not fitted yet.
 
 ## M6 — A living campus (#5)
