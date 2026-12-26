@@ -175,6 +175,9 @@ export class Particles {
 }
 
 export class UiNode {
+  /** the text a ContentSizeFitter last sized this to, and that size */
+  fitFor: string | null = null;
+  fitSize: [number, number] = [0, 0];
   readonly children: UiNode[] = [];
   parent: UiNode | null = null;
   active: boolean;
@@ -566,6 +569,12 @@ export class Screen {
       if (!n.world) {
         let x = n.x;
         let y = n.y;
+        // ContentSizeFitter on a text no layout group sizes: its rect takes the text's preferred size, worked out once a text
+        if (r && n.txt && n.def.fit && !n.parent?.def.lay) {
+          if (n.fitFor !== n.txt.text) [n.fitFor, n.fitSize] = [n.txt.text, n.preferred()];
+          if (n.def.fit[0] === 2) n.w = n.fitSize[0];
+          if (n.def.fit[1] === 2) n.h = n.fitSize[1];
+        }
         if (r) {
           n.width = (r[2] - r[0]) * pw + n.w;
           n.height = (r[3] - r[1]) * ph + n.h;
