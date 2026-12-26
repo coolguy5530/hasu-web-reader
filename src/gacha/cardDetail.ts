@@ -111,14 +111,16 @@ export function textParts(text: string): { text: string; num: boolean }[] {
   return text.split("$").map((t, i) => ({ text: t, num: i % 2 === 1 })).filter((p) => p.text);
 }
 
-/** kachagain's English for a skill at a level: its template with the game's numbers at that level (just the number:
+/** A skill's English at a level (the site's own for School Idol Stage, linkura's for the rhythm game): its template with the game's numbers at that level (just the number:
  * the template has its own "%" or "pt"), or null where there's no English for it. */
 export function englishAt(detail: CardDetail, key: string, level: number): { name: string; parts: { text: string; num: boolean }[] } | null {
   const en = detail.en?.skills[key];
   const skill = detail.skills[key];
   if (!en || !skill) return null;
-  const nums = (textAt(skill, level).match(/\$[^$]*\$/g) ?? []).map((n) => n.match(/\d+(?:\.\d+)?/)?.[0] ?? n.slice(1, -1));
-  const t = typeof en.t === "string" ? en.t : [...en.t].reverse().find(([from]) => level >= from)?.[1] ?? en.t[0][1];
+  // full-width digits made ASCII, as scripts/translate_stage_text.py reads them
+  const nums = (textAt(skill, level).normalize("NFKC").match(/\$[^$]*\$/g) ?? []).map((n) => n.match(/\d+(?:\.\d+)?/)?.[0] ?? n.slice(1, -1));
+  let t = typeof en.t === "string" ? en.t : en.t[0][1];
+  if (typeof en.t !== "string") for (const [from, run] of en.t) if (level >= from) t = run;
   const parts: { text: string; num: boolean }[] = [];
   let last = 0;
   const re = /\{(\d+)\}|\{\{|\}\}/g;

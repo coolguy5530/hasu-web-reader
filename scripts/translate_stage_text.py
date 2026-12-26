@@ -27,6 +27,7 @@ import re
 import sys
 from collections import Counter
 from dataclasses import dataclass, field
+from functools import lru_cache
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -311,6 +312,7 @@ class Result:
     missing: list[str]
 
 
+@lru_cache(maxsize=None)  # the card pages ask for each level text many times over
 def translate(text: str) -> Result:
     t = shape(text)
     missing: list[str] = []
@@ -399,7 +401,12 @@ def card_template(levels: list[str]) -> str | None:
     numbers = [DIGITS.findall(en) for en in ens]
     if len({len(n) for n in numbers}) != 1 or len({len(v) for v in values}) != 1:
         return None
-    same = lambda a, b: float(a) == float(b)  # noqa: E731
+    def same(a: str, b: str) -> bool:
+        try:
+            return float(a) == float(b)
+        except ValueError:  # a $…$ value with no number in it
+            return a == b
+
     holes: dict[int, int] = {}
     for i in range(len(numbers[-1])):
         seq = [n[i] for n in numbers]
@@ -426,6 +433,8 @@ def card_template(levels: list[str]) -> str | None:
 def card_templates(levels: list[str]) -> str | list[list] | None:
     """card_template() for all the levels, or, where a level adds a clause, one per run of levels: [[from level, template],
     ...] (the page takes the last whose level it has reached). None if a level has no English."""
+    if not levels:
+        return None
     whole = card_template(levels)
     if whole is not None:
         return whole
@@ -528,6 +537,9 @@ def name(ja: str) -> Result:
 
 def texts() -> dict[str, dict[str, str]]:
     """Every Japanese text by category, by its id."""
+    if not (DATA / "cards.json").exists():
+        sys.exit(f"no {DATA.relative_to(ROOT)}/cards.json: the card game's data is the beta's (beta-slice/idol-stage); "
+                 "on main this script is card_templates() for scripts/card_details.py")
     cards = json.loads((DATA / "cards.json").read_text())
     sections = json.loads((DATA / "sections.json").read_text())
     return {

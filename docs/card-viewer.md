@@ -62,7 +62,8 @@ Not in the dump, so left out: a release date (`cardseries.StartTime` is the plac
 page says the data doesn't have it).
 
 **English card text** (updated 2026-12-22): 100% coverage across all 549 cards for card titles, School Idol Stage skills
-(2,624/2,624), Rhythm Game skills (3,284/3,284), and select tickets (1,947/1,947), credited and linked under the skills:
+(2,624/2,624), Rhythm Game skills (3,284/3,284), and select tickets (1,947/1,947); the fan sources (card titles: kachagain and
+Idol Story; the rhythm game's skills: linkura) credited and linked under the skills:
 - **Card titles** (`data_cache/card_titles_en.json`, `scripts/import_card_titles.py`): 207 unique titles from kachagain
   (131), official English song titles (`data_cache/hasu_song_titles.json`, 47), Idol Story (`idol.st/LinkLike/cards/`, 26),
   and 3 curated fills (`105/Setsuna & Ceranyan`, `B.G.P. Photographer`, `Hasunosora School Idol Club 103rd generation
