@@ -14,7 +14,8 @@ A particle system is its ParticleSystem typetree as Unity serializes it (Initial
 plus its node, `simulation` (space, scaling mode, speed), `seedPolicy` liveEffectReset (LiveEffectBehaviour.
 OnPlayableCreate, RVA 0x4C22460 in the 7.2.0 dump, sets every system's randomSeed to 0), `source.pathId` (what the
 sub-emitter links name), `unsupportedModules` (ClampVelocityModule, SubModule) and its renderer (ParticleSystemRenderer:
-render mode, alignment, sizes, pivot, flip, sorting, material names and slots, mesh). Non-finite floats (a stepped
+render mode, alignment, sizes, pivot, flip, sorting, material names and slots, mesh, and the trail material: its second
+slot, where the Trails module is on). Non-finite floats (a stepped
 key's slopes) are written as the strings "Infinity" / "-Infinity" / "NaN", which the player reads as not finite.
 
   uv run --group pjsk --with pygltflib --with lz4 python -I scripts/export_pjsk_mv_effects.py --bundles <bundles> \\
@@ -89,7 +90,7 @@ def jsonable(v):
 
 # the ParticleSystem modules MvEffects plays (the rest are listed in the report when a system enables them)
 PLAYED_MODULES = ("InitialModule", "ShapeModule", "EmissionModule", "SizeModule", "RotationModule", "VelocityModule",
-                  "ForceModule", "ColorModule", "UVModule")
+                  "ForceModule", "ColorModule", "UVModule", "TrailModule")
 RENDERER_FIELDS = ("m_RenderAlignment", "m_MinParticleSize", "m_MaxParticleSize", "m_Pivot", "m_Flip", "m_SortingFudge",
                    "m_SortingOrder", "m_LengthScale", "m_VelocityScale", "m_CameraVelocityScale")
 KEY_FIELDS = ("time", "value", "inSlope", "outSlope", "weightedMode", "inWeight", "outWeight")
@@ -368,6 +369,11 @@ class EffectsExporter(MvStageExporter):
             rd.update({"enabled": True, "renderMode": rt.get("m_RenderMode", 0),
                        "sortMode": rt.get("m_SortMode", 0), "materials": [s["material"] for s in slots],
                        "materialSlots": slots})
+            # the Trails module draws with the renderer's second material (ParticleSystemRenderer.trailMaterial)
+            trail = next((s["material"] for s in slots if s["index"] == 1), None)
+            if trail and tt.get("TrailModule", {}).get("enabled"):
+                rd["trailMaterial"] = trail
+                self.stats["particle trails"] += 1
             if rt.get("m_RenderMode") == 4:
                 rd["mesh"] = self.particle_mesh(try_deref(psr_o.read().m_Mesh))
             d["renderer"] = rd
@@ -391,15 +397,24 @@ class EffectsExporter(MvStageExporter):
             t = t_o.read()
             g = t.m_GameObject.read()
             here = f"{path}/{g.m_Name}" if path else g.m_Name
+            # a sibling of the same name gets an id of its own ("#2" on): 458 particle systems in 36 MVs shared their
+            # sibling's node until 2026-12-26 (Stella's six shooting stars flew from one, the last)
+            if here in seen:
+                k = 2
+                while f"{here}#{k}" in seen:
+                    k += 1
+                here = f"{here}#{k}"
+            seen.add(here)
             sid = f"{key}:{here}"
             rel = "" if rel is None else f"{rel}/{g.m_Name}" if rel else g.m_Name
-            root_paths[zlib.crc32(rel.encode())] = sid
+            # (a clip's path binds the first of same-named siblings, as Unity's lookup by path does)
+            root_paths.setdefault(zlib.crc32(rel.encode()), sid)
             if arel is None and "Animator" in self.by_go.get(t.m_GameObject.m_PathID, {}) and not anim_paths:
                 arel = ""
             elif arel is not None:
                 arel = f"{arel}/{g.m_Name}" if arel else g.m_Name
             if arel is not None:
-                anim_paths[zlib.crc32(arel.encode())] = sid
+                anim_paths.setdefault(zlib.crc32(arel.encode()), sid)
             i = len(self.nodes)
             node = G.Node(name=g.m_Name, children=[], extras={"stageId": sid})
             lp, lr, ls = t.m_LocalPosition, t.m_LocalRotation, t.m_LocalScale
@@ -465,6 +480,7 @@ class EffectsExporter(MvStageExporter):
 
         node_of: dict[int, int] = {}
         skins: list = []
+        seen: set[str] = set()
         visit(root_t, 0, "", None, None)
         # SkinnedMeshRenderers once every node is made (their bones are the prefab's nodes, which its clip moves):
         # 104 in 9 MVs (0610's 55, 征け's 24, お気に召すまま's two monitors) were left out until 2026-12-23
