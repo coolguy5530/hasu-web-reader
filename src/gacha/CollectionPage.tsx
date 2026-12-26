@@ -12,7 +12,7 @@ import { CardHoverLayer, cardHover, hideCardHover } from "./CardViewer";
 import { CardPage } from "./CardPage";
 import { CardFilterRows } from "./CardFilterRows";
 import { EMPTY, LIST_TEXT, SORT_KEY, filtersFromParams, filtersToParams, matchesFilters, sortValue, type Filters } from "./cardList";
-import { loadSave, onSaveChangedElsewhere, storageWorks, type GachaSave } from "./state";
+import { loadSave, onSaveChangedElsewhere, storageWorks, storeSave, type GachaSave } from "./state";
 import { useEscape } from "./escape";
 import { sliced as slice9, ui } from "./TPopup";
 
@@ -40,24 +40,23 @@ const INK = "#312933";
 const BG = "/assets/gacha/bg/top_background_1.webp";
 
 /** CardSortModel.SortType, the ones the simulator has the data for: Time (入手順: when first drawn), Rarity,
- * LimitBreak (here the card's 解放Pt.: the simulator keeps points, not limit breaks), the four stats (the card's at the
- * top of its last stage, cards.json), ConsumeAP. Level and skill level need training, which the simulator doesn't have
- * (left out, #375) */
+ * LimitBreak (解放Lv.: the save's limit breaks, LimitBreakPanel.tsx), the four stats (the card's at the top of its last
+ * stage, cards.json), ConsumeAP. Level and skill level need training, which the simulator doesn't have (left out, #375) */
 type CSort = "time" | "rarity" | "lb" | "smile" | "pure" | "cool" | "mental" | "ap";
 const CSORTS: CSort[] = ["time", "rarity", "lb", "smile", "pure", "cool", "mental", "ap"];
 
 const TEXT = {
   ja: {
     title: "カード一覧", all: "全員", having: "所持数", empty: "表示するカードがありません。", filterEmpty: "条件に合うカードを\n所持していません。",
-    toGacha: "ガチャへ", filter: "絞り込み", sort: "並び替え", asc: "昇順", desc: "降順", lb: (n: number) => `解放Pt. ${n.toLocaleString()}`,
+    toGacha: "ガチャへ", filter: "絞り込み", sort: "並び替え", asc: "昇順", desc: "降順",
     noStorage: "このブラウザはこのサイトの記録を残さないため、ガチャで引いたカードはここに出ません。", close: "閉じる",
-    sorts: { time: "入手順", rarity: "レアリティ", lb: "解放Pt.", smile: "スマイル", pure: "ピュア", cool: "クール", mental: "メンタル", ap: "消費AP" } as Record<CSort, string>,
+    sorts: { time: "入手順", rarity: "レアリティ", lb: "解放Lv.", smile: "スマイル", pure: "ピュア", cool: "クール", mental: "メンタル", ap: "消費AP" } as Record<CSort, string>,
   },
   en: {
     title: "Your cards", all: "All", having: "Owned", empty: "No cards yet.", filterEmpty: "You have no cards\nthat match.",
-    toGacha: "To the gacha", filter: "Filter", sort: "Sort", asc: "Ascending", desc: "Descending", lb: (n: number) => `${n.toLocaleString()} pt`,
+    toGacha: "To the gacha", filter: "Filter", sort: "Sort", asc: "Ascending", desc: "Descending",
     noStorage: "This browser isn't keeping this site's data, so cards you pull on the gacha page can't show up here.", close: "Close",
-    sorts: { time: "Newest", rarity: "Rarity", lb: "Points", smile: "Smile", pure: "Pure", cool: "Cool", mental: "Mental", ap: "AP" } as Record<CSort, string>,
+    sorts: { time: "Newest", rarity: "Rarity", lb: "Limit break", smile: "Smile", pure: "Pure", cool: "Cool", mental: "Mental", ap: "AP" } as Record<CSort, string>,
   },
 };
 
@@ -84,27 +83,36 @@ function toUrl(s: State): string {
 }
 
 const sortKey = (sort: CSort, series: number, c: CardEntry, save: GachaSave): number =>
-  sort === "time" ? (save.owned[series] ?? 0) : sort === "lb" ? (save.lb[series] ?? 0) : SORT_KEY[sort](c);
+  sort === "time" ? (save.owned[series] ?? 0) : sort === "lb" ? (save.lbLv[series] ?? 0) : SORT_KEY[sort](c);
 
-/** the cell's sort view (TrainingCardListCell.SetSortView: the value the list is sorted by, under the card) */
-function sortView(sort: Exclude<CSort, "time">, series: number, c: CardEntry, save: GachaSave, lang: Lang): string {
-  const t = TEXT[lang];
-  switch (sort) {
-    case "rarity":
-      return c.r;
-    case "lb":
-      return t.lb(save.lb[series] ?? 0);
-    default:
-      return sortValue(sort, c, lang);
-  }
+/** the cell's sort view (TrainingCardListCell.SetSortView: the value the list is sorted by, under the card); 解放Lv.'s is
+ * the limit-break marks (LimitBreakMarks) */
+function sortView(sort: Exclude<CSort, "time" | "lb">, c: CardEntry, lang: Lang): string {
+  return sort === "rarity" ? c.r : sortValue(sort, c, lang);
+}
+
+/**
+ * TrainingCardListCell's LimitBreakCount sort view: a ui_sukusute_icon_limitbreak (50 at ×1.2) per break, from the right
+ * (LimitBreak1 at x 68.6 off the cell's centre, then 25 to the left each), 86.7 below the centre of its 162 × 220 cell.
+ */
+function LimitBreakMarks({ n, cellW }: { n: number; cellW: number }) {
+  const c = cellW / 162;
+  const xs = [68.6, 43.6, 18.6, -6.4, -31.4];
+  return (
+    <>
+      {xs.slice(0, Math.min(n, xs.length)).map((x, i) => (
+        <img key={i} src={ui("ui_sukusute_icon_limitbreak")} alt="" className="pointer-events-none absolute" style={{ left: (81 + x - 30) * c, top: (110 + 86.7 - 30) * c, width: 60 * c, height: 60 * c }} />
+      ))}
+    </>
+  );
 }
 
 /**
  * `embedded`: the gacha page's own copy when this browser won't keep the save (storageWorks false): the collection over it,
- * reading the save it holds in memory and following its language, its address left alone, ガチャ closing it.
+ * reading and changing the save it holds in memory and following its language, its address left alone, ガチャ closing it.
  */
 export default function CollectionPage({ embedded }: {
-  embedded?: { save: GachaSave; lang: Lang; onLang: () => void; onClose: () => void };
+  embedded?: { save: GachaSave; onSave: (next: GachaSave) => void; lang: Lang; onLang: () => void; onClose: () => void };
 } = {}) {
   const nav = useSiteNav("cards", { enabled: !embedded });
   const stageRef = useRef<HTMLDivElement>(null);
@@ -120,6 +128,17 @@ export default function CollectionPage({ embedded }: {
   const [sorting, setSorting] = useState<{ sort: CSort; asc: boolean } | null>(null);
   const [ownSave, setSave] = useState(loadSave);
   const save = embedded?.save ?? ownSave;
+  // a limit break on a card's page: kept (and stored, where the browser keeps it)
+  const keepSave = useCallback(
+    (next: GachaSave) => {
+      if (embedded) embedded.onSave(next);
+      else {
+        setSave(next);
+        storeSave(next);
+      }
+    },
+    [embedded],
+  );
   const [storage] = useState(storageWorks);
   const [failed, setFailed] = useState(false);
   const [listScroll, setListScroll] = useState(0);
@@ -258,6 +277,7 @@ export default function CollectionPage({ embedded }: {
           index={index}
           lang={lang}
           save={save}
+          onSave={keepSave}
           list={order.includes(st.card) ? order : [st.card]}
           onBack={back}
           onOpen={open}
@@ -514,7 +534,8 @@ export default function CollectionPage({ embedded }: {
                 order.map((k) => {
                   const c = cards.cards[k];
                   // the sort view: the value sorted by, but not the time for 入手順 (the card's page tells when it came)
-                  const view = st.sort === "time" ? null : sortView(st.sort, k, c, save, lang);
+                  // 解放Lv.'s sort view is its marks
+                  const view = st.sort === "time" || st.sort === "lb" ? null : sortView(st.sort, c, lang);
                   return (
                     <li key={k} className="[content-visibility:auto]" style={{ containIntrinsicSize: `auto ${cellH}px` }}>
                       <a
@@ -533,6 +554,7 @@ export default function CollectionPage({ embedded }: {
                         <img src={assetUrl(thumb(k))} alt="" loading="lazy" decoding="async" className="absolute inset-0 h-full w-full object-cover" />
                         <img src={assetUrl(frameOf(c))} alt="" loading="lazy" className="absolute inset-0 h-full w-full" />
                         <CardCorner sk={c.sk} mood={c.mo} ap={c.ap} />
+                        {st.sort === "lb" && <LimitBreakMarks n={save.lbLv[k] ?? 0} cellW={cellW} />}
                         {view && (
                           <span className="absolute inset-x-[6%] bottom-[5%] truncate rounded-full bg-[#312933]/85 text-center font-sans tabular-nums text-white" style={{ fontSize: Math.max(8, cellW * 0.12), padding: `${cellW * 0.012}px ${cellW * 0.04}px` }}>
                             {view}
