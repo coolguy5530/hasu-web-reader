@@ -39,8 +39,7 @@ import { assetUrl } from "../remoteAssets";
 import { loadStoryIndex, loadStoryLives, partAfterLive, type TimelineItem } from "../storyTimeline";
 import { getLibrary, isMidPart } from "../readerLibrary";
 import { ReloadLatestFilesButton } from "../components/ReloadLatestFilesButton";
-import { HomeLink } from "../components/HomeLink";
-import { PHONE_BAR_SPACE, useSiteNav } from "../home/HomeNav";
+import { useSiteNav } from "../home/HomeNav";
 import { TAP_MIN_44 } from "../components/tapArea";
 import { Keycap } from "../components/Keycap";
 import { LiveSubtitles } from "./LiveSubtitles";
@@ -2360,13 +2359,12 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
         // with viewport-fit=cover the page reaches under an iPhone's notch in landscape: the page is padded
         // by the safe area, full screen keeps the picture edge to edge and pads its overlays instead
         className={fs || cleanView ? `fixed inset-0 z-50 bg-black ${chromeHidden && !cleanView ? "cursor-none" : ""}` : "min-h-dvh md:min-h-[calc(100dvh-57px)] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] wide:grid wide:h-[calc(100dvh-57px)] wide:grid-cols-[minmax(0,1fr)_18rem] wide:grid-rows-[auto_minmax(0,1fr)_auto] wide:[grid-template-areas:'header_header'_'stage_panel'_'transport_transport']"}
-        style={fs || cleanView || nav.wide ? undefined : { paddingBottom: PHONE_BAR_SPACE }}
       >
         <header className={`${fs || cleanView ? "hidden" : "flex"} min-w-0 items-center gap-2 border-b border-slate-800 px-3 py-2 text-sm wide:px-4 wide:[grid-area:header]`}>
-          <HomeLink
-            className={`relative -ml-1 rounded p-1 text-slate-300 hover:bg-slate-800 hover:text-white touch:p-2 ${TAP_MIN_44}`}
-            onClick={confirmLeave}
-          />
+          {nav.homeOrMenu({
+            className: `relative -ml-1 rounded p-1 text-slate-300 hover:bg-slate-800 hover:text-white touch:p-2 ${TAP_MIN_44}`,
+            onClick: confirmLeave,
+          })}
         <span className="hidden shrink-0 font-medium text-action wide:inline">Fes×LIVE Choreo Viewer</span>
         <button
           onClick={() => {
@@ -3564,7 +3562,6 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
         crossOrigin="anonymous" // allows WebAudio / offline MP4 export to fetch & decode audio
       />
       </div>
-      {nav.phoneBar}
       {nav.menu}
     </>
   );

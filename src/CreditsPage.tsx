@@ -1,6 +1,6 @@
 import { ArrowLeft, ExternalLink } from "lucide-react";
 import { CREDITS, FAN_DISCLAIMER, type Credit } from "./credits";
-import { PHONE_BAR_SPACE, useSiteNav } from "./home/HomeNav";
+import { useSiteNav } from "./home/HomeNav";
 
 /**
  * The credits page (`?credits=1`): everyone the site draws on, from src/credits.ts, grouped. Each group is a list like
@@ -14,18 +14,23 @@ const groupId = (title: string) => `credits-${title.toLowerCase().replace(/[^a-z
 export default function CreditsPage() {
   const nav = useSiteNav(null);
   return (
-    <div
-      className="min-h-screen bg-ink text-fg supports-[height:100dvh]:min-h-dvh"
-      style={nav.wide ? undefined : { paddingBottom: PHONE_BAR_SPACE }}
-    >
+    <div className="min-h-screen bg-ink text-fg supports-[height:100dvh]:min-h-dvh">
       {nav.header}
       <header className="mx-auto max-w-3xl px-5 pb-8 pt-3 md:pt-6">
-        <a
-          href={import.meta.env.BASE_URL}
-          className={`-ml-2 inline-flex min-h-11 items-center gap-1.5 rounded-md px-2 text-sm text-muted hover:text-fg ${FOCUS}`}
-        >
-          <ArrowLeft size={15} aria-hidden="true" /> Home
-        </a>
+        {nav.wide ? (
+          <a
+            href={import.meta.env.BASE_URL}
+            className={`-ml-2 inline-flex min-h-11 items-center gap-1.5 rounded-md px-2 text-sm text-muted hover:text-fg ${FOCUS}`}
+          >
+            <ArrowLeft size={15} aria-hidden="true" /> Home
+          </a>
+        ) : (
+          nav.mobileMenuButton({
+            size: 18,
+            className: `-ml-2 inline-flex min-h-11 items-center gap-1.5 rounded-md px-2 text-sm text-muted hover:text-fg ${FOCUS}`,
+            children: <span>Menu</span>,
+          })
+        )}
         <h1 className="mt-3 text-2xl font-medium tracking-tight md:text-3xl">Credits</h1>
         <p className="mt-1 text-sm text-muted">
           Hasunosora Archive · If <i>Link! Like! Love Live!</i> was so good, why isn’t there a <i>Link! Like! Love Live! 2</i>?
@@ -51,7 +56,6 @@ export default function CreditsPage() {
       </main>
 
       <footer className="mx-auto max-w-3xl border-t border-line px-5 py-5 text-xs leading-relaxed text-muted">{FAN_DISCLAIMER}</footer>
-      {nav.phoneBar}
       {nav.menu}
     </div>
   );

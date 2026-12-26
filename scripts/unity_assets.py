@@ -129,6 +129,9 @@ def _streamed_keys(words: list[int]) -> dict[int, tuple[np.ndarray, np.ndarray]]
 def streamed_discrete(sc: dict, keys: dict | None = None) -> list[tuple[np.ndarray, np.ndarray]]:
     """A StreamedClip's discrete (int) curves (Unity 2022: `discreteCurveCount`, curve indices after its float curves),
     each (key times, int values): a key's last word is its int. The leading -FLT_MAX key is kept, as for the floats.
+    That holds for int properties (bindings with isIntCurve); a PPtr curve (a sprite swap, isPPtrCurve) keeps its index
+    as a float in the same word (the raid buttons' 1.0, 2.0, … read as 1065353216, 1073741824, …; 2026-12-25), so read
+    the key's coefficient 3 as a float for those, as export_stage_effects.py does on the beta.
     `keys`: _streamed_keys(sc["data"]) if the caller has it already."""
     nf, nd = sc["curveCount"], sc.get("discreteCurveCount", 0)
     if keys is None:
@@ -145,7 +148,10 @@ def decode_clip(clip: dict, fps: float | None = None) -> tuple[np.ndarray, np.nd
 
     Returns (times[F], values[C, F], attributes[C]). Curve order is the streamed float curves, the streamed discrete
     (int) ones (stepped; Unity 2022), the dense, then the constant, matching m_ClipBindingConstant.genericBindings
-    (0585's monitor imageType bindings sit between the streamed floats and the constants; 2026-12-22). For humanoid
+    (0585's monitor imageType bindings sit between the streamed floats and the constants; 2026-12-22). The int rows hold
+    streamed_discrete's int view, which a sprite swap's float index isn't (see there). Every clip with int curves in the
+    Hasu and Project SEKAI MV dumps has them right after the streamed floats by its bindings' isIntCurve / isPPtrCurve
+    flags, but none has dense curves too (2026-12-25), so their order against the dense block is unchecked. For humanoid
     clips every binding is an Animator (typeID 95) float whose `attribute` is the humanoid channel number.
     """
     mc = clip["m_MuscleClip"]

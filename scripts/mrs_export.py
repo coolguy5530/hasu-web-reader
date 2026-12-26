@@ -400,12 +400,19 @@ def init_prop_states(data: bytes, start: int):
 # the final liveprops' 106 (which no final prefab has, so a later recording can't spawn them) alongside 10, 16 and 21,
 # which meant other things then. Each mapped id's recorded Move is its final prefab's own pose; why each id maps where it
 # does, and which stay out: docs/live-viewer.md, "Room props" (approved by the user 2026-12-23, #171).
-OLD_CLUB_ROOM_PROPS = {10: 5, 16: 7, 21: 10, 120: 4, 118: 6, 114: 79, 115: 78}
+OLD_CLUB_ROOM_PROPS = {10: 5, 16: 7, 21: 10, 120: 4, 118: 6, 114: 79, 115: 78, 112: 77, 113: 77}
 # Where a mapped prop stood when the recording has no Move for it and the final prefab's own pose is wrong for it, fitted
 # to the archive video (the user's ask, 2026-12-23): 114, wm-20231102's Halloween balloons (079), its root moved so
 # the balloons projected through the cameraman camera on air at 678 s overlap the broadcast's (orange/purple pixels in
 # the frame's bottom 180 rows: IoU 0.59, 0 at the prefab's pose); docs/live-viewer.md, "Room props".
 OLD_CLUB_ROOM_POSES = {114: [-0.05, 0.0, 2.6]}
+# Mapped ids that were only part of their final prefab (approved by the user 2026-12-25, #175): the viewer draws just
+# these subtrees of it (the row's "parts"). 112/113, wm-20231116's decorations for Tsuzuri's birthday, are 077's floor
+# balloons and its bunting (at the prefab's pose); 077's HAPPY BIRTHDAY letter balloons came later. 112's recorded Move
+# placed the balloons themselves (row "partAtMove": its height, 0.018 m, is theirs in 077, 0.02, and the archive shows them
+# there, not 1 m back as 077's root there would; they were probably their own prefab, pp094, then).
+OLD_CLUB_ROOM_PARTS = {112: ["Him_balloon"], 113: ["Him_flag"]}
+OLD_CLUB_ROOM_PART_AT_MOVE = {112}
 LAST_PROP_ID = 106  # the final masterdata's liveprops
 
 
@@ -458,6 +465,9 @@ def write_props(out_dir: Path, props: dict) -> list:
                 for o in rows]
         rows = [{**o, "position": [[o["from"], OLD_CLUB_ROOM_POSES[o["was"]]]]}
                 if o.get("was") in OLD_CLUB_ROOM_POSES and not o["position"] else o for o in rows]
+        rows = [{**o, "parts": OLD_CLUB_ROOM_PARTS[o["was"]], **({"partAtMove": True} if o["was"] in OLD_CLUB_ROOM_PART_AT_MOVE
+                                                                   else {})}
+                if o.get("was") in OLD_CLUB_ROOM_PARTS else o for o in rows]
     rows.sort(key=lambda o: (o["prop"], o["from"]))
     (out_dir / "props.json").write_text(json.dumps({"format": "live-props/1", "props": rows},
                                                    ensure_ascii=False, separators=(",", ":")))

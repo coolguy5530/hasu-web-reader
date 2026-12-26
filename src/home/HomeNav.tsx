@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
+import { Menu, X } from "lucide-react";
 import { assetUrl } from "../remoteAssets";
+import { HomeLink } from "../components/HomeLink";
 import { sharePath } from "../gacha/share";
 import { launchersOnThisDay, loadLaunchers } from "../gacha/onThisDay";
 
@@ -9,10 +11,13 @@ import { launchersOnThisDay, loadLaunchers } from "../gacha/onThisDay";
  * subpage, with the game's MENU button opening the game's home menu.
  * - On the front page (src/Home.tsx), Lives, Story and 3D Viewer (plus SEKAI on the beta) switch the page below in
  *   place (`?tab=`), while Gacha and Cards open their own pages.
- * - On every other page, every tab links straight to its section with the current section highlighted (`aria-current="page"`).
- * - On a phone (below `md`), a bar flush with the screen's foot: Lives · Story · MENU · Gacha · Cards, each the game's
- *   line icon over a Poppins label (in the game's #65defc -> #938aff gradient when chosen, the icon as a mask in `muted`
- *   when not; the icons are scripts/export_home_tabs_ui.py's), MENU in the middle as in the game's footer.
+ * - On every other page, `useSiteNav` mounts the wide top header on `md` and up (every tab linking straight to its
+ *   section with `aria-current="page"`); on a phone (below `md`), the bottom tab bar stays on the front page only so
+ *   subpages keep their full vertical height, and a hamburger button in each subpage's existing header opens a slide-out
+ *   navigation drawer with every section.
+ * - On a phone (below `md`, front page), a bar flush with the screen's foot: Lives · Story · MENU · Gacha · Cards, each
+ *   the game's line icon over a Poppins label (in the game's #65defc -> #938aff gradient when chosen, the icon as a mask
+ *   in `muted` when not; the icons are scripts/export_home_tabs_ui.py's), MENU in the middle as in the game's footer.
  * - On a wide screen (`md` and up), a sticky top header: the site title, the sections as text tabs (with icons from `lg`),
  *   then the Gacha and Cards links, and MENU at its right.
  * The menu is the game's HomeMenu window (HeadFootCanvas/Footer/HomeMenu in the client's data.unity3d): スクールアイドル
@@ -106,8 +111,6 @@ export const BAR_PX = 56;
 /** The wide header's height (inner content; outer height with its 1 px bottom border is HEADER_OUTER_PX) */
 export const HEADER_PX = 56;
 export const HEADER_OUTER_PX = HEADER_PX + 1;
-/** CSS length covering the fixed phone bottom bar (its height, top border, and safe area) */
-export const PHONE_BAR_SPACE = `calc(${BAR_PX + 1}px + env(safe-area-inset-bottom))`;
 /**
  * The wide page's gutters, 24 px (40 px from 1280 px): the page's (Home.tsx, phones keep their own), the header's, and
  * the menu window's right edge under MENU. One set here so they line up; whole class names, for Tailwind to find.
@@ -1085,9 +1088,179 @@ export function useGameMenu(wide: boolean, onTab?: (t: HomeTab) => void, onLeave
   return { open, close: onClose, button, menu };
 }
 
+const MOBILE_DRAWER_ID = "mobile-site-nav";
+
 /**
- * The site-wide navigation bar for any page (WideHeader on `md+`, PhoneTabBar below `md`, plus MENU's HomeMenu):
- * keeps scroll padding clear of the bar and hides cleanly when `enabled` is false (e.g. fullscreen / Hide UI).
+ * Slide-out navigation drawer for mobile subpages (below `md`): keeps subpages at full vertical height while keeping
+ * every section one tap behind the header's hamburger button.
+ */
+function MobileNavDrawer({
+  open,
+  active,
+  onClose,
+  onLeave,
+}: {
+  open: boolean;
+  active: SiteSection | null;
+  onClose: (refocus: boolean) => void;
+  onLeave?: (e: React.MouseEvent) => void;
+}) {
+  const [mounted, setMounted] = useState(open);
+  const [shown, setShown] = useState(false);
+  const panelRef = useRef<HTMLDivElement>(null);
+  const closeRef = useRef<HTMLButtonElement>(null);
+
+  if (open && !mounted) setMounted(true);
+
+  useEffect(() => {
+    const shut = (e: PageTransitionEvent) => {
+      if (!e.persisted) return;
+      onClose(false);
+      setShown(false);
+      setMounted(false);
+      document.documentElement.style.overflow = "";
+    };
+    window.addEventListener("pageshow", shut);
+    return () => window.removeEventListener("pageshow", shut);
+  }, [onClose]);
+
+  useEffect(() => {
+    if (!mounted) return;
+    if (open) {
+      let raf2 = 0;
+      const raf1 = requestAnimationFrame(() => {
+        raf2 = requestAnimationFrame(() => setShown(true));
+      });
+      closeRef.current?.focus({ preventScroll: true });
+      const onKey = (e: globalThis.KeyboardEvent) => {
+        if (e.key !== "Escape") return;
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        onClose(true);
+      };
+      window.addEventListener("keydown", onKey, { capture: true });
+      const html = document.documentElement;
+      const prevOverflow = html.style.overflow;
+      html.style.overflow = "hidden";
+      return () => {
+        cancelAnimationFrame(raf1);
+        cancelAnimationFrame(raf2);
+        window.removeEventListener("keydown", onKey, { capture: true });
+        html.style.overflow = prevOverflow;
+      };
+    }
+    setShown(false);
+    const ms = reducedMotion() ? 0 : 220;
+    const t = window.setTimeout(() => setMounted(false), ms);
+    return () => window.clearTimeout(t);
+  }, [open, mounted, onClose]);
+
+  if (!mounted) return null;
+
+  const sections: { id: SiteSection; label: string; href: string; name?: string }[] = [
+    ...HOME_TABS.map((t) => ({ id: t.id, label: t.label, href: t.href, name: tabAriaLabel(t) })),
+    ...LINKS,
+  ];
+
+  return createPortal(
+    <div
+      id={MOBILE_DRAWER_ID}
+      role="dialog"
+      aria-modal="true"
+      aria-label="Navigation"
+      className="fixed inset-0 z-[60] flex"
+      onKeyDown={(e) => {
+        if (e.key !== "Tab") return;
+        const focusables = [...(panelRef.current?.querySelectorAll<HTMLElement>("a[href], button:not([disabled])") ?? [])];
+        if (!focusables.length) return;
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        if (e.shiftKey && document.activeElement === first) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && document.activeElement === last) {
+          e.preventDefault();
+          first.focus();
+        }
+      }}
+    >
+      <div
+        aria-hidden
+        onClick={() => onClose(true)}
+        className={`absolute inset-0 touch-none bg-black/60 transition-opacity duration-200 motion-reduce:transition-none ${shown ? "opacity-100" : "opacity-0"}`}
+      />
+      <div
+        ref={panelRef}
+        className={`relative flex h-full w-[min(17.5rem,82vw)] flex-col border-r border-line bg-ink text-fg shadow-2xl transition-transform duration-200 ease-out motion-reduce:transition-none ${shown ? "translate-x-0" : "-translate-x-full"}`}
+        style={{
+          paddingTop: "env(safe-area-inset-top)",
+          paddingBottom: "env(safe-area-inset-bottom)",
+          paddingLeft: "env(safe-area-inset-left)",
+        }}
+      >
+        <div className="flex h-14 shrink-0 items-center justify-between gap-2 border-b border-line pl-4 pr-1.5">
+          <a
+            href={BASE}
+            onClick={onLeave}
+            className={`truncate text-base font-medium tracking-tight text-fg transition-colors hover:text-action ${FOCUS} focus-visible:-outline-offset-2`}
+          >
+            Hasunosora Archive
+          </a>
+          <button
+            ref={closeRef}
+            type="button"
+            onClick={() => onClose(true)}
+            aria-label="Close navigation"
+            className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-muted transition-colors hover:bg-surface hover:text-fg ${FOCUS}`}
+          >
+            <X size={20} />
+          </button>
+        </div>
+        <nav aria-label="Sections" className="flex-1 overflow-y-auto overscroll-contain p-2.5">
+          <ul className="space-y-1">
+            {sections.map((s) => {
+              const on = s.id === active;
+              return (
+                <li key={s.id}>
+                  <a
+                    href={s.href}
+                    onClick={onLeave}
+                    aria-current={on ? "page" : undefined}
+                    aria-label={s.name}
+                    className={`relative flex min-h-11 items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors ${
+                      on ? "bg-surface text-fg" : "text-muted hover:bg-surface/60 hover:text-fg"
+                    } ${FOCUS} focus-visible:-outline-offset-2`}
+                  >
+                    {on && <span aria-hidden className="absolute inset-y-2 left-0 w-[3px] rounded-r bg-game-tab" />}
+                    <TabIcon id={s.id} on={on} size="h-5 w-6" />
+                    <span>{s.label}</span>
+                  </a>
+                </li>
+              );
+            })}
+          </ul>
+        </nav>
+        <div className="shrink-0 border-t border-line px-4 py-3">
+          <a
+            href={`${BASE}?credits=1`}
+            onClick={onLeave}
+            className={`inline-flex min-h-9 items-center rounded text-xs text-muted transition-colors hover:text-fg ${FOCUS}`}
+          >
+            Credits
+          </a>
+        </div>
+      </div>
+    </div>,
+    document.body,
+  );
+}
+
+/**
+ * The site-wide navigation for subpages:
+ * - On wide screens (`md` and up), mounts `WideHeader` + `MENU`'s `GameMenu` and keeps `scroll-padding-top` clear.
+ * - On phones (below `md`), keeps vertical height completely free (no bottom bar) and provides a hamburger trigger
+ *   (`homeOrMenu` / `mobileMenuButton`) that opens a slide-out `MobileNavDrawer` listing every section.
+ * Hides cleanly when `enabled` is false (e.g. fullscreen / Hide UI).
  */
 export function useSiteNav(
   active: SiteSection | null,
@@ -1099,8 +1272,6 @@ export function useSiteNav(
     enabled = true,
     headerClassName,
     headerStyle,
-    barClassName,
-    barStyle,
   }: {
     onTab?: (t: HomeTab) => void;
     onLeave?: (e: React.MouseEvent) => void;
@@ -1109,64 +1280,100 @@ export function useSiteNav(
     enabled?: boolean;
     headerClassName?: string;
     headerStyle?: CSSProperties;
-    barClassName?: string;
-    barStyle?: CSSProperties;
   } = {},
 ) {
   const wide = useWide();
+  const wideShown = enabled && wide;
+  const mobileShown = enabled && !wide;
   const menu = useGameMenu(wide, onTab, onLeave);
-  const closeMenu = menu.close;
+  const closeGameMenu = menu.close;
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const drawerTriggerRef = useRef<HTMLButtonElement>(null);
 
-  // entering fullscreen / Hide UI closes the menu so it never lingers behind or over a clean view
-  useEffect(() => {
-    if (!enabled) closeMenu(false);
-  }, [enabled, closeMenu]);
+  const closeDrawer = useCallback((refocus: boolean) => {
+    setDrawerOpen(false);
+    if (refocus) drawerTriggerRef.current?.focus({ preventScroll: true });
+  }, []);
 
-  // keyboard focus and in-page scrolls stop clear of the wide header and the phone's bar, not under them (WCAG 2.4.11)
+  const closeMenu = useCallback(
+    (refocus: boolean) => {
+      closeGameMenu(refocus);
+      closeDrawer(refocus);
+    },
+    [closeGameMenu, closeDrawer],
+  );
+
+  // entering fullscreen / Hide UI or crossing `md` closes whichever menu was open so it never lingers
   useEffect(() => {
-    if (!enabled) return;
+    if (!wideShown) closeGameMenu(false);
+  }, [wideShown, closeGameMenu]);
+  useEffect(() => {
+    if (!mobileShown) closeDrawer(false);
+  }, [mobileShown, closeDrawer]);
+
+  // keyboard focus and in-page scrolls stop clear of the wide header, not under it (WCAG 2.4.11)
+  useEffect(() => {
+    if (!wideShown) return;
     const root = document.documentElement;
-    root.style.scrollPaddingTop = wide ? `${HEADER_PX}px` : "";
-    root.style.scrollPaddingBottom = wide ? "" : `calc(${BAR_PX}px + env(safe-area-inset-bottom))`;
+    root.style.scrollPaddingTop = `${HEADER_PX}px`;
     return () => {
       root.style.scrollPaddingTop = "";
-      root.style.scrollPaddingBottom = "";
     };
-  }, [wide, enabled]);
+  }, [wideShown]);
 
-  const header =
-    enabled && wide ? (
-      <WideHeader
-        tab={active}
-        onChange={onTab}
-        onLeave={onLeave}
-        homeHeading={homeHeading}
-        menu={
-          extraRight ? (
-            <div className="flex shrink-0 items-stretch gap-1">
-              {extraRight}
-              {menu.button}
-            </div>
-          ) : (
-            menu.button
-          )
-        }
-        className={headerClassName}
-        style={headerStyle}
-      />
+  const header = wideShown ? (
+    <WideHeader
+      tab={active}
+      onChange={onTab}
+      onLeave={onLeave}
+      homeHeading={homeHeading}
+      menu={
+        extraRight ? (
+          <div className="flex shrink-0 items-stretch gap-1">
+            {extraRight}
+            {menu.button}
+          </div>
+        ) : (
+          menu.button
+        )
+      }
+      className={headerClassName}
+      style={headerStyle}
+    />
+  ) : null;
+
+  const mobileMenuButton = ({ className = "", size = 18, children }: { className?: string; size?: number; children?: ReactNode } = {}) =>
+    mobileShown ? (
+      <button
+        ref={drawerTriggerRef}
+        type="button"
+        onClick={() => setDrawerOpen((o) => !o)}
+        aria-label="Open navigation"
+        aria-expanded={drawerOpen}
+        aria-controls={MOBILE_DRAWER_ID}
+        aria-haspopup="dialog"
+        title="Navigation"
+        className={`flex shrink-0 items-center justify-center ${className}`}
+      >
+        <Menu size={size} aria-hidden="true" />
+        {children}
+      </button>
     ) : null;
 
-  const phoneBar =
-    enabled && !wide ? (
-      <PhoneTabBar tab={active} onChange={onTab} onLeave={onLeave} menu={menu.button} className={barClassName} style={barStyle} />
-    ) : null;
+  const homeOrMenu = ({ className = "", size = 16, onClick }: { className?: string; size?: number; onClick?: (e: React.MouseEvent) => void } = {}) =>
+    mobileShown ? mobileMenuButton({ className, size }) : <HomeLink className={className} size={size} onClick={onClick} />;
 
   return {
     wide,
     header,
-    phoneBar,
-    menu: enabled ? menu.menu : null,
+    menu: wideShown ? (
+      menu.menu
+    ) : mobileShown ? (
+      <MobileNavDrawer open={drawerOpen} active={active} onClose={closeDrawer} onLeave={onLeave} />
+    ) : null,
+    mobileMenuButton,
+    homeOrMenu,
     closeMenu,
-    menuOpen: menu.open,
+    menuOpen: wideShown ? menu.open : drawerOpen,
   };
 }

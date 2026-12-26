@@ -6,7 +6,7 @@ story mode, drops and levelling (every card is at max level).
 
 The code is on `beta-slice/idol-stage` (`docs/beta.md`), not `main`; this page is `main`'s.
 
-**Status (2026-12-24):** every card effect, section effect and stage skill, all 236 songs, 549 cards and 3,289 solo stages
+**Status (2026-12-25):** every card effect, section effect and stage skill, all 236 songs, 549 cards and 3,289 solo stages
 (Standard, Learning, Dream, Daily, Grade, Grade Challenge), with the game's deck rules. The page (`stage.html`) picks a stage, song and
 deck and plays the live from the countdown to the result. The engine matches the one recorded play to the last LOVE. What isn't the
 game's is under "What stands in", below.
@@ -35,6 +35,8 @@ game's is under "What stands in", below.
 | The recorded play | `src/stage/engine/fixtures/recorded-play.json`, from the MEGA captures (all six that hold a play have the same one) |
 | Live screen, result screen | `QuestLive.unity` and `QuestLiveResult.unity`: level5 and level6 of the client's `data.unity3d` |
 | Sound effects | `quest.acb`: 1,095 `se_quest_*` cues, named by use; 1,044 are special appeals, one a card |
+| English | `public/data/idol-stage/en.json` by `scripts/translate_stage_text.py` from `data_cache/stage_text_en/`; `src/stage/english.ts` looks text up (below, "English") |
+| Reports | `src/stage/telemetry.ts`: each run (a Play to how it ended: cleared, quit, reloaded, killed, didn't load…) with its stage, song, deck, load time, slow frames and errors, to the signer's `/stage-report`; the admin's Stage tab (`docs/monitoring.md`, "Stage reports", #543) |
 
 **Reading the code.** `.inspect-tmp/idol-stage/` (not in git) turns the compiled methods into readable statements with the
 game's own names: `rd.sh <Class::Method | 0xRVA>` reads one, `view/<Class>.txt` has every class of the card game,
@@ -71,6 +73,8 @@ whichever is first (0x43748B8): ハートにQ's timeline is 106.0 s, its chart 1
 - **Auto** (0x4314240) uses the cheapest card, the first in the hand, twice a second at most, and
   collects when hearts are about to run out or 100 are waiting. On the page playing cards starts off and collecting on, both kept in
   this browser (the game's defaults are in its save data's code, not read).
+- **Changing decks** (0x4313D00): the hand goes in 0.3 s, the other comes up in 0.15 s, and no card is played until it's there
+  (`_isSwitchDeck`, `_isWaitAnimation`: the only time the game waits for cards to move). It ends a hold of the song.
 - **Wait** (0x433FB64, `src/stage/wait.ts`): the song holds when the cards that can be played change, until one is, or the button that
   goes on. **Skip** (0x4346894): the rest plays itself in 0.03333 s steps, unseen.
 
@@ -121,7 +125,11 @@ windows moving up 2.2 (0x43184E0, 0x431C40C, 0x431F338). A special appeal switch
 - Everything's on layers the UI camera draws, orthographic and 19.2 high, so the screen's own drawer draws it all in one order: sorting
   layer and order, a SortingGroup's own inside it, then the farther first. A SpriteMask cuts only its own group (a stencil here).
 - The same exporter does the section effects (`section_effect_<action>`, `_fever`) and what skills hang on a gauge (`skill_ui_effect_*`).
-- サモン's cut-in (look 80345010, the special appeals card 1033528's skill adds) is in no dump: those play without one.
+- A special appeal a skill adds (サモン, for one) has no cut-in in the game either. `Initialize` (0x431CDA0) readies them only
+  for the center's card and the deck's EX special appeals, by card, and `PlaySpecialSkill` (0x431EDE0) returns when a card has none. サモン's
+  own look, 80345010, is in no catalog, the final R2606002 one included.
+- EXスペシャルアピール (12 cards of Kozue, Tsuzuri and Megumi): each can be used once from any place in the deck, and with one in it the button
+  opens the list from the start (0x436C9F4).
 
 Measured in Unity 2022.3 for them (2026-12-24; seven cut-ins played from the game's bundles, about 3,000 object states compared, places,
 turns, sizes, colours and what's on all the same):
@@ -132,6 +140,27 @@ turns, sizes, colours and what's on all the same):
   Spread on an edge runs from end to end;
 - Max / Min Particle Size are a share of the view's width, for billboards and across stretched ones; meshes have no limit;
 - a trail runs from the particle back, as wide as it, the picture once along its length.
+
+- a texture goes on past its edges by its own wrap mode. Without it the glow on the hand's cards (`bu01_cross02_mir`, a quarter of a
+  sparkle, mirrored) was solid slabs and the halftones were missing, in 205 effects (2026-12-25). The exporters write `wrap` where a
+  material takes its picture past 0..1.
+
+**Popups** (`ui/popups.ts`; the prefabs are in `resources.assets`, `export_stage_ui.py menu settings appeals`): the live holds while one's
+open.
+- The menu (`TPopupQuestLiveMenu`): how the live stands, カード確認, 設定 and the way out. The two counts above the hand open it at its card
+  list: every card by where it is (the hand, discards, deck, on stage, out), the left one from the top and the right one from the discards.
+- 設定 in a live is only at how many waiting hearts they're collected: 50 to 100 in tens (`TPopupQuestLiveSettings`, `TabMode.AutoOnly`).
+- The special appeals' list (`TPopupQuestLiveExSpecialAppeal`), once a skill has added some: the first tap says what one does, the next uses it.
+- Their words are the client's own, 1,529 of them in `TextManager`'s static constructor (0x41A63A8), read by `.inspect-tmp/idol-stage/texts.py`.
+- Words with an outline or underlay come from a distance field, as TextMeshPro's do: an atlas pixel is 1 / (2 × `_GradientScale`) of it
+  (measured in the client's atlas).
+
+**開花宣言's gauges** are the client's own two shaders (`Shader Graphs/GenesisVerticalGauge`, `GenesisGaugeBarEffect`), ported from its GLSL:
+the Android client's `data.unity3d` has every shader's GLES source (`.inspect-tmp/idol-stage/shader.py <name>` prints it). The light along
+the bar shows only from 100.
+
+**Card gauges** (`ui/gauge.ts`, `CardGaugeObjects` 0x4A67334): up to six parts, one for each time a card's 特性 can still run (blue over six,
+green, yellow at two, red at one), and an arc for how close the next time is.
 
 **Panels** (`panels.ts`): modes, a combo's row, challenges, 開花宣言's gauge, gauges with no end, mental that can't fall, waiting cards.
 
@@ -173,18 +202,63 @@ How many of the 551 cards use each, at their last training stage (direct links o
 | Modes and special appeal | ModeSkillChange 20, ChangeMode 17, ResetSpecialAppealCount 4, AddSpecialAppealTokenSkill 3, ModeChangeInduce 2, GenesisSkill 1 |
 | Triggers (特性) | HandInduce 251, DrawSuccessInduce 234, HandPermanent 140, OnDrawInduce 101, UseCountInduce 28, UseInduce 16, EffectInduce 1, CardMoveInduce 1 |
 
+## English
+
+The page and the live show the game's text in English (#528, 2026-12-25), built from the game's own Japanese so that the
+same effect, term and clause read the same on every card. `scripts/translate_stage_text.py` reads the built
+`public/data/idol-stage/` files and the exported screens in the store (`live/idol-stage/ui/*.json`, for their words) and writes `en.json`, keyed by a hash of each Japanese text (FNV-1a over its UTF-16
+code units, base 36; `src/stage/english.ts` does the same), so anything the page or the live shows is looked up by the
+Japanese it already has. It's 69 KB gzipped and loads with `cards.json`; what it lacks, or everything if it doesn't load, shows in Japanese, in the
+Japanese font.
+
+- **How a text is put into English.** Numbers, members, units, card kinds, moods and 《titles》 become holes. Each sentence (。) is
+  cut at its commas into conditions (〜とき, 〜たび, 〜場合: "when…", "if…"), scopes (このステージ中 "for the duration of the live",
+  このセクション中, N回の間 "for the next N uses") and items, and each is matched against `clauses.json` (471 patterns). An item
+  "<term>を<value>" whose term is in `glossary.json` needs no pattern of its own. Items in a row share their verb ("increase LOVE
+  earned by 40% and heart limit by 60"), a condition after items starts a new sentence and a scope after them follows a semicolon.
+- **The checks** (any of them fails the run): a segment no pattern matches, listed with how often it comes up; an English text
+  that doesn't use every number of its Japanese exactly once (it stops at the first); two texts with the same key; and, when
+  the store has the exported screens, a screen word with no English (without them it says so and skips that check). On 2026-12-25 everything is covered: 1,902 skill rows (1,500 texts),
+  119 section effects, 353 stage skills, 164 grade skills, 13 challenges, 2,076 names, 236 songs, 14 venues and the screens'
+  words (`ui.json`; the six strings the game always overwrites stay).
+- **Terms** are the user's picks (2026-12-25): the game's own "skill" and "use", "for the duration of the live" and "cooldown"
+  (kachagain's), the deck (デッキ) kept apart from the draw pile (山札), 開花宣言 "Bloom Declaration". Members by given name, as
+  `CAST_NAMES_EN`.
+- **Names** (`names.json`): a katakana run is split into words of its table, covering it exactly (ドリーミングサポート "Dreaming
+  Support"); エクステ is the game's short エクステンド, "Extend": all 39 names with it raise the hand limit, as all 20 with
+  エクステンド do. Card titles are the card pages' (`card_titles_en.json`), Hasunosora's songs `hasu_song_titles.json`'s; other
+  Love Live! groups' songs come from the same song database (llernote `data/song-info.json`) and the covers of other artists'
+  songs are titles the user gave (2026-12-25).
+- **Not the card pages' wording.** The card pages keep kachagain's and linkura's English; using this wording there too is the
+  user's call, put off (#547).
+- **Subtitles for the cards' lines** (#545, 2026-12-25): what a card says as its skill or special appeal is used shows in the
+  card pages' box under the LOVE counter (the lower half is the game's controls, the middle the cut-ins), from the card pages'
+  timed transcripts (`voiceSubs`, English over the Japanese on the beta), fetched for the deck's cards once the live has
+  loaded, timed off the line's audio clock (`StageSound.saying()`), hidden while paused. "Show subtitles" on the stage's page
+  turns them off; the transcripts' sources are credited under it. The singers' cheers, section words and Mental-out lines
+  have none: the dump only labels them (MemberVoices: スキル効果①…), the user's call (2026-12-25).
+- lltcgweb, the reference #528 named, is the physical Love Live! card game: only its way of working (one fixed text per card,
+  a fixed set of terms, coverage checks) was taken, no wording.
+
 ## What stands in, and what's left out
 
-- **The page around the live** (picking a stage, song and deck, start, pause) is the site's own, not the game's menus. The list of added
-  special appeals too (`TPopupQuestLiveExSpecialAppeal` isn't rebuilt).
+- **The page around the live** (picking a stage, song and deck, start, pause) is the site's own, not the game's menus. The menu's
+  questions before it starts over or quits, a card's details and the stage's hints are the page's too.
 - **Bonuses from progress**: fan levels and song mastery are 0, as nobody's progress is kept.
+- **The result** (checked against 5.1.0, 2026-12-25, #580) names the stage as the game does (the stage record's name; a Learning
+  stage adds its rank, `learning_live_stage_level_<QuestRank>`, I. to EX IV.) and shows the title, stars, LOVE and best. What
+  each mode adds there is progress (points, mastery, items, a Grade Challenge's season totals) and stays off; so do the second
+  page (Learning's song and mastery), the play report and the remaining tries. Left to do: its own background (#582), its voice
+  and music (#584), and the re-exported `result.json` its star row needs (#583: `StarThree` fills down, StartAxis 1).
+- **The pause menu** matches 5.1.0 (2026-12-25): the heart limit, the bonus without padding (`{0:D}`) and a black backdrop at
+  0.667 (`PopupBackground.BackgroundImageColor`); older clients' videos show none of the three, and a blurred pale backdrop
+  (`SetupBackBlur`, which 5.1.0 uses only outside the live).
 - **Grade Live** is a list of its stages with the grade's own added skills; the game's route through them isn't there.
 - **Decks for generations the game lends none** start as "Strongest cards": the highest numbers that fit.
 - **Rodin** (FOT-RODINPRO B and EB) isn't free: Noto Sans JP stands in. The other fonts are the game's.
-- **開花宣言's gauge** has its fill but not the bright line on it (a shader of its own). A card list, the deck view and the skill gauges on a
-  card's frame aren't built.
-- **Waiting for card animations.** The game takes no skill while cards are moving (`_isWaitAnimation`), and a card that absorbed its fill
-  leaves the stage after its animation. The engine does both at once.
+- **A friend's card.** The game borrows one from someone you follow, for every solo live; here it's any card (the page's Support card).
+  It's a side card with no member (id 9999): it adds no stats, and `ExcludeFriendCardCount` (0x4340240) keeps it out of the AP's empty slots.
+- **A waiting card that's full** leaves the stage after its animation in the game; the engine takes it off at once.
 - **Sub-emitters** played by a timeline run twice as fast in Unity once what carried them is gone. Here they don't.
 - **Particle noise** is approximated in `particles.ts` (value noise, no damping): the strength and speed are the data's, the exact paths aren't.
 - **Spine.** The dancers are Spine 4.2.43 skeletons. The official web runtime needs whoever ships it to hold a Spine Editor licence at the

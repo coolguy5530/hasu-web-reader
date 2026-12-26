@@ -677,8 +677,13 @@ are ~1.3 MB each (median gzip ~135 KB); over half is the per-line `stateBefore` 
 **Converting motions** (`uv run scripts/export_motions.py --scripts 10300101 10300102 --check`,
 or explicit `mot_…` ids). The clips are Mecanim *humanoid* clips: curves hold muscle values,
 root motion and IK goals, not bone transforms. `scripts/unity_assets.py` does it:
-- `decode_clip`: `m_MuscleClip.m_Clip` = streamed (cubic segments), dense and constant curves,
-  in that order; bindings with typeID 95 (Animator). Attributes 7–9 RootT, 10–13 RootQ, 14–41
+- `decode_clip`: `m_MuscleClip.m_Clip` = streamed (cubic segments), streamed discrete (stepped; Unity 2022's
+  `discreteCurveCount`: an int property's value as an int; a sprite swap stores its index as a float, so its row needs
+  reading back as one), dense and constant curves, in that order; bindings with typeID 95 (Animator). Only 3 of the
+  iOS dump's clips outside School Idol Stage have discrete curves (two event-button controllers and
+  `__quest_skill_trick_star01`; scanned 2026-12-25), none of them exported; before then the dense and constant curves
+  of such a clip took the wrong bindings. No clip in the dump has both int and dense curves, so their order against
+  each other is unchecked; `export_gacha_anim.py`, which lays the curves out itself, stops on a clip with int curves. Attributes 7–9 RootT, 10–13 RootQ, 14–41
   IK goals (LeftFoot, RightFoot, LeftHand, RightHand: T+Q each), 42–96 the 55 body muscles,
   97–136 the 40 finger muscles.
 - `Avatar` + `HumanoidBaker`: Unity's humanoid math on a reference Avatar (Kaho's body rig,
@@ -1302,7 +1307,9 @@ and 105-ep8-part8 monochrome; 2026-12-16, 5.1.0 code):
   port (`createLightbakeMaterial`, through `propLightbakeMaterial` in `src/live/stageLighting.ts`): base (`_Base_color`)
   × the material's own `_Default_LightMap` on uv1 + the light layers (`_A_Lightmap` on uv2). Until then the unlit
   port read neither slot and they drew white. Render state from the shaders' forward passes: `Add_Both.Alpha` blends,
-  `Add_BothCutout` and `Add_Movie` clip at `_Threshold`, the rest are opaque. `export_costume.py` writes uv2 for
+  `Add_BothCutout` and `Add_Movie` clip at `_Threshold`, and so do the plain-named `RS_LightBake_Add` and
+  `RS_LightBake_Add_Both` with AlphaToMask Off (2026-12-25, #422: 167's gate hedge drew as black cards; live-viewer.md),
+  the rest are opaque. `export_costume.py` writes uv2 for
   renderers with these shaders (re-exported 2026-12-16; before, the 3 sets with `_A_Lightmap` had no uv2).
   The URP Lit variants (`RS_LightBake_Ref`: the floors, 167's windows and walls, 168's mirror ball) take that as their
   albedo and are lit by the story scene (level9, the APK's `data.unity3d`; no reflection probes there): the story light

@@ -10,7 +10,8 @@ import { gachaSound, useActiveVoice } from "./sound";
  * --ja-only). The box is LiveSubtitles' (the speaker's colour on black), Japanese only: the English is beta's.
  */
 
-function cueAt(cues: VoiceSubCue[], t: number): number {
+/** the subtitle being said `t` s into its line, or -1 */
+export function cueAt(cues: VoiceSubCue[], t: number): number {
   let lo = 0;
   let hi = cues.length - 1;
   while (lo <= hi) {

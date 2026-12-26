@@ -28,7 +28,7 @@ import {
 import { bindObjectSpace, objectSpaceOf, setToonTime, toonGlobals } from "../engine/gameToonMaterial";
 import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js";
 import { createFaceBonesCopier, type FaceBonePairs } from "../engine/faceBonesCopier";
-import type { CostumeCloth } from "../engine/cloth";
+import { CLOTH_STEP_S, type CostumeCloth } from "../engine/cloth";
 import { markOccluder } from "./dmxRender";
 import { EYE_LIMITS, eyeLookRotation, inFrontOfFace } from "./eyeLookAt";
 import { humanBoneName, itemAssetId, itemsAt, prepareItem, type ItemTable, type ItemsJson } from "./items";
@@ -124,6 +124,12 @@ interface Rig {
   cloth: CostumeCloth | null;
   /** Stream time of the last cloth step (NaN before first step or after toggle off). */
   lastClothT: number;
+  /**
+   * The cloth's pre-roll after a paused landing at `t` (PREROLL_S): `step` is the next of its steps (0 resets it), `fresh`
+   * starts it over at the next pose (she wasn't on stage in this costume, or her motion wasn't there, at the last).
+   * `inView` and `px` (her height on screen) as of the last frame drawn: those in view run first, the biggest first.
+   */
+  preroll: { t: number; step: number; fresh: boolean; inView: boolean; px: number } | null;
   /** Both material sets of every mesh (costume / plain colour), switched by setLook. */
   looks: LookMesh[];
   lookKey: string;
@@ -207,6 +213,13 @@ const OUTLINE_MIN_PX = 60;
 const HEAD_TOP = 0.15;
 /** Scrub LOD (LiveStage.scrubbed): how long after a drag's last seek the cloth stays unsimulated. */
 const SCRUB_HOLD_MS = 200;
+/**
+ * A paused landing (a `t=` link, a seek or a drag's end while paused): the cloth is run through the motion's last
+ * PREROLL_S before it at the game's step rate (CLOTH_STEP_S), so the frame shows it as playing leaves it, not reset (#538).
+ * The run is spread over frames, at most PREROLL_SLICE_MS of it a frame, the last frame drawn staying up meanwhile.
+ */
+const PREROLL_S = 2;
+const PREROLL_SLICE_MS = 10;
 /** frameMembers: room round the joints (m) for hair, a skirt and fingertips, and the share of the frame they fill. */
 const FRAME_MARGIN = 0.12;
 const FRAME_FILL = 0.9;
@@ -653,6 +666,7 @@ export class LiveStage {
     this.renderer.domElement.removeEventListener("webglcontextrestored", this.contextRestored);
     this.v.dispose();
     this.idolInput.dispose();
+    clearTimeout(this.prerollWake);
     this.disposed = true;
     this.controls.dispose();
     this.bloomPass?.dispose();
@@ -688,7 +702,10 @@ export class LiveStage {
     this.renderer.domElement.style.height = "100%";
     this.layout();
     // setSize clears the canvas; redraw now so a capped frame rate doesn't show it blank
-    if (!this.disposed && this.time) this.render();
+    if (!this.disposed && this.time) {
+      this.finishPrerolls();
+      this.render();
+    }
     this.invalidate();
   }
 
@@ -707,6 +724,7 @@ export class LiveStage {
     const prev = this.suppressBloom;
     if (opts?.suppressBloom !== undefined) this.suppressBloom = opts.suppressBloom;
     try {
+      this.finishPrerolls();
       this.render();
     } finally {
       this.suppressBloom = prev;
@@ -1546,6 +1564,7 @@ export class LiveStage {
           subBones: null,
           cloth: null,
           lastClothT: NaN,
+          preroll: null,
           looks: [],
           lookKey: "",
           slots: [],
@@ -1600,6 +1619,7 @@ export class LiveStage {
           rig.subBones = this.index.twistDistribution !== false ? createSubBoneController(model) : null;
           rig.cloth = built.cloth;
           rig.lastClothT = NaN;
+          rig.preroll = null;
           rig.model = model;
           rig.textureBytes = textureBytes(model, rig.looks);
           if (this.pjskCast.has(m.cid)) void this.syncPjsk(m, rig);
@@ -2239,6 +2259,156 @@ export class LiveStage {
     this.scrubUntil = performance.now() + SCRUB_HOLD_MS;
   }
 
+  /** Whether a paused landing's cloth is still being run in (PREROLL_S) as of the last frame: capture tools wait for it. */
+  clothSettling(): boolean {
+    return this.prerolling.some(([, rig]) => rig.preroll);
+  }
+
+  /** The members whose cloth a paused landing at prerollT is running in (or waiting to), as of the last frame. */
+  private prerolling: [Member, Rig][] = [];
+  private prerollT = NaN;
+  /** A member in view was still being run in at the last frame: the frames since have drawn nothing. */
+  private prerollHeld = false;
+  /** prerollCloth left a run to go on with (not just ones waiting for their motion). */
+  private prerollRunning = false;
+  /** Those prerollCloth left out of the frame, out of view with their run under way. */
+  private prerollHidden: [Member, Rig][] = [];
+
+  /**
+   * Finish a run under way at once, for a frame drawn outside update (a resize, a screenshot): its rigs are posed at an
+   * earlier time meanwhile.
+   */
+  private finishPrerolls() {
+    if (!this.prerollRunning) return;
+    const hidden = this.prerollHidden;
+    this.prerollCloth(this.prerolling, Infinity);
+    // those left out of the last frame while under way are posed at its time now
+    for (const [m, rig] of hidden) {
+      if (!rig.model || m.active !== rig) continue;
+      rig.model.visible = m.visible;
+      m.drawn = m.visible;
+    }
+  }
+
+  /**
+   * Run the paused landings' cloth through the motion's PREROLL_S before them, one CLOTH_STEP_S step per pose, for up
+   * to PREROLL_SLICE_MS, those in view first (the biggest on screen first; `see` works that out for this frame's
+   * camera). False while one in view is still to run or under way: update draws nothing till they're done. One out of
+   * view still under way is hidden from the frame drawn meanwhile (she's posed at an earlier time); turned to, she holds
+   * the frame too. One whose motion back there is still loading waits, its cloth shown reset meanwhile; a chunk landing
+   * asks for a frame.
+   */
+  private prerollCloth(list: [Member, Rig][], budgetMs = PREROLL_SLICE_MS, see = false): boolean {
+    const end = performance.now() + budgetMs;
+    const steps = Math.round(PREROLL_S / CLOTH_STEP_S);
+    const ready = (t: number) => this.store.isReady(t) && (!this.subBones || this.subs.ready(t));
+    if (see) this.seePrerolls(list);
+    const order = list
+      .filter(([, rig]) => rig.preroll && rig.cloth) // (dropped, or her rig unloaded meanwhile)
+      .sort(([, a], [, b]) => Number(b.preroll!.inView) - Number(a.preroll!.inView) || b.preroll!.px - a.preroll!.px);
+    let held = false;
+    this.prerollRunning = false;
+    this.prerollHidden = [];
+    for (const [m, rig] of order) {
+      const pre = rig.preroll!;
+      const cloth = rig.cloth!;
+      const at = (i: number) => pre.t - (steps - i) * CLOTH_STEP_S;
+      // the motion and helper bones there and at the landing (a sub-bone chunk landing later would redraw the frame
+      // with other helper bones than the cloth ran on)
+      if (pre.step === 0 && (!ready(Math.max(0, at(0))) || !ready(pre.t))) continue;
+      if (performance.now() >= end) {
+        held ||= pre.inView; // her turn next frame
+        this.prerollRunning = true;
+        continue;
+      }
+      while (pre.step <= steps && (pre.step === 0 || performance.now() < end)) {
+        const t = at(pre.step++);
+        if (t < 0 || !this.poseAt(m, rig, t)) {
+          pre.fresh = true; // starts over where she's next on stage in this costume
+          continue;
+        }
+        if (pre.fresh) {
+          cloth.reset();
+          cloth.update(0);
+          pre.fresh = false;
+        } else cloth.update(CLOTH_STEP_S);
+      }
+      if (pre.step <= steps) {
+        // under way: in view she holds the frame; out of it she's left out of the one drawn
+        held ||= pre.inView;
+        this.prerollRunning = true;
+        if (!pre.inView && rig.model) {
+          rig.model.visible = false;
+          m.drawn = false;
+          this.prerollHidden.push([m, rig]);
+        }
+        continue;
+      }
+      // its last step was at the landing's own time, so she's posed as the frame is
+      rig.preroll = null;
+      rig.lastClothT = pre.t;
+    }
+    return !held;
+  }
+
+  /** Which pre-rolling members this frame's camera sees, and how big (prerollCloth's order); they're posed at its time. */
+  private seePrerolls(list: [Member, Rig][]) {
+    this.layout();
+    this.camera.updateMatrixWorld();
+    const cam = this.camera;
+    TMP_FRUSTUM.setFromProjectionMatrix(TMP_PROJ.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
+    for (const [m, rig] of list) {
+      const pre = rig.preroll;
+      if (!pre || !m.pose || !rig.model) continue;
+      if (!(this.cullMembers && m.bounds.radius > 0)) this.memberBounds(m, rig, m.pose, rig.model); // (else this frame's)
+      pre.inView = TMP_FRUSTUM.intersectsSphere(m.bounds);
+      pre.px = this.pxTall(m.height, m.bounds.center, cam);
+    }
+  }
+
+  /** setTimeout for the frame a drag's end needs to run the cloth in (prerollCloth). */
+  private prerollWake: ReturnType<typeof setTimeout> | undefined;
+
+  /**
+   * Pose member m's rig at time t as update does (body, face bones, helper bones; not the cloth), for the cloth's
+   * pre-roll. False where she isn't on stage in that costume or her motion there isn't loaded.
+   */
+  private poseAt(m: Member, rig: Rig, t: number): boolean {
+    const entry = this.costumeEntryAt(m, t);
+    if (!entry || m.ready.get(entry.costume) !== rig || !this.visibleAt(m, t)) return false;
+    const src = m.source === m.cid ? m : this.members.get(m.source)!;
+    if (src !== m && !this.visibleAt(src, t)) return false;
+    const s = this.store.sample(src.cid, t, this.muscles);
+    const rootT = s && this.stageRoot(m, entry, t, s.pos, [0, 0, 0]);
+    if (!s || !rootT) return false;
+    this.applyPose(rig, rig.solver.solve(s.muscles, rootT, this.stageRotation(entry, s.rot)));
+    this.poseHelperBones(rig, src, entry.costume, t, s.blend);
+    return true;
+  }
+
+  /** The helper bones at t: the stream's sub-bone sample, else the game's SubBoneController, else their rest. */
+  private poseHelperBones(rig: Rig, src: Member, costume: string, t: number, blend: boolean) {
+    const sb = this.subBones ? this.subs.sample(src.cid, t, blend) : null;
+    // the helper bones' offsets are the performer's own proportions: another character's body
+    // keeps its own, and takes only the rotations
+    const ownBody = characterOf(outfitOf(costume)) === characterOf(this.entryAt(src.costumes, t)?.costume ?? costume);
+    if (sb) {
+      rig.sub.move.forEach((n, i) => {
+        if (!n) return;
+        if (ownBody) n.position.set(-sb.pos[i * 3], sb.pos[i * 3 + 1], sb.pos[i * 3 + 2]);
+        else if (rig.subRest.move[i]) n.position.copy(rig.subRest.move[i]!);
+      });
+      rig.sub.rotate.forEach((n, i) => {
+        if (n) n.quaternion.set(sb.rot[i * 4], -sb.rot[i * 4 + 1], -sb.rot[i * 4 + 2], sb.rot[i * 4 + 3]);
+      });
+    } else if (rig.subBones) {
+      rig.subBones();
+    } else {
+      rig.sub.move.forEach((n, i) => n && rig.subRest.move[i] && n.position.copy(rig.subRest.move[i]!));
+      rig.sub.rotate.forEach((n, i) => n && rig.subRest.rotate[i] && n.quaternion.copy(rig.subRest.rotate[i]!));
+    }
+  }
+
   /** Something changed that update(t) would draw differently: a load finished, a setting moved. */
   invalidate() {
     this.dirty = true;
@@ -2275,7 +2445,8 @@ export class LiveStage {
     this.lips.prefetch(t);
     if (this.subBones) this.subs.prefetch(t);
     if (this.lent) return false;
-    return this.dirty || t !== this.drawnT || this.settingsKey() !== this.drawnKey;
+    // (a paused landing's cloth runs on out of view: prerollCloth)
+    return this.dirty || this.prerollRunning || t !== this.drawnT || this.settingsKey() !== this.drawnKey;
   }
 
   /**
@@ -2294,6 +2465,22 @@ export class LiveStage {
   update(t: number, stepDt?: number) {
     if (this.disposed || this.lent) return;
     if (this.lowMemory) this.sweepRigs(t);
+    // a paused landing's cloth run at this time (prerollCloth)
+    const landed = t === this.prerollT && stepDt === undefined && !this.playback.playing && this.cloth && performance.now() >= this.scrubUntil;
+    let sliced = false;
+    if (this.prerollHeld && landed) {
+      // one in view still to finish: only its next slice, the frame held till it's done
+      if (!this.prerollCloth(this.prerolling)) {
+        this.dirty = true;
+        return;
+      }
+      sliced = true;
+    } else if (this.prerollRunning && landed && !this.dirty && this.settingsKey() === this.drawnKey) {
+      // only those out of view left, and nothing else to draw: their slices, no frame (they aren't in it)
+      this.prerollCloth(this.prerolling);
+      return;
+    }
+    this.prerollHeld = false;
     // before the work, so anything it sets off (controls' change, a load) asks for the next frame
     this.dirty = false;
     this.drawnT = t;
@@ -2304,6 +2491,9 @@ export class LiveStage {
     this.lips.prefetch(t);
     if (this.subBones) this.subs.prefetch(t);
     const scrubbing = performance.now() < this.scrubUntil;
+    // paused on screen (not an offline export's frame): a landing runs the cloth in (PREROLL_S)
+    const paused = !this.playback.playing && stepDt === undefined;
+    const prerolls: [Member, Rig][] = [];
     for (const m of this.members.values()) {
       m.drawn = false;
       const entry = this.costumeEntryAt(m, t);
@@ -2357,33 +2547,22 @@ export class LiveStage {
         if (shown) {
           this.setLook(rig, this.plain);
           this.applyPose(rig, pose);
-          const sb = this.subBones ? this.subs.sample(src.cid, t, s.blend) : null;
-          // the helper bones' offsets are the performer's own proportions: another character's body
-          // keeps its own, and takes only the rotations
-          const ownBody = characterOf(outfitOf(costume)) === characterOf(this.entryAt(src.costumes, t)?.costume ?? costume);
-          if (sb) {
-            rig.sub.move.forEach((n, i) => {
-              if (!n) return;
-              if (ownBody) n.position.set(-sb.pos[i * 3], sb.pos[i * 3 + 1], sb.pos[i * 3 + 2]);
-              else if (rig.subRest.move[i]) n.position.copy(rig.subRest.move[i]!);
-            });
-            rig.sub.rotate.forEach((n, i) => {
-              if (n) n.quaternion.set(sb.rot[i * 4], -sb.rot[i * 4 + 1], -sb.rot[i * 4 + 2], sb.rot[i * 4 + 3]);
-            });
-          } else if (rig.subBones) {
-            rig.subBones();
-          } else {
-            rig.sub.move.forEach((n, i) => n && rig.subRest.move[i] && n.position.copy(rig.subRest.move[i]!));
-            rig.sub.rotate.forEach((n, i) => n && rig.subRest.rotate[i] && n.quaternion.copy(rig.subRest.rotate[i]!));
-          }
+          this.poseHelperBones(rig, src, costume, t, s.blend);
           if (rig.cloth && !rig.pjsk) {
             // (not while a stand-in is drawn: her hidden skirt and hair aren't copied; it resets when she's back)
             if (this.cloth) {
+              // a pre-roll that no longer fits (played, another seek, a drag) goes, as a jump
+              const dropped = !!rig.preroll && (rig.preroll.t !== t || !paused || scrubbing);
+              if (dropped) rig.preroll = null;
               const dt = Number.isFinite(rig.lastClothT) ? t - rig.lastClothT : 0;
-              if (scrubbing || dt < -0.05 || dt > 0.25) {
+              if (rig.preroll && rig.preroll.step > 0) {
+                // under way: prerollCloth steps it (this frame isn't drawn till it's done)
+              } else if (dropped || scrubbing || dt < -0.05 || dt > 0.25 || (paused && !Number.isFinite(rig.lastClothT))) {
                 rig.cloth.reset();
                 rig.cloth.update(0);
                 rig.lastClothT = t;
+                // landed paused (a link, a seek, the first frame she's drawn in): run it in (a drag's waits for its end)
+                if (paused) rig.preroll ??= { t, step: 0, fresh: true, inView: true, px: 0 };
               } else if (dt > 0) {
                 rig.cloth.update(dt);
                 rig.lastClothT = t;
@@ -2391,7 +2570,9 @@ export class LiveStage {
                 rig.cloth.update(0);
                 if (!Number.isFinite(rig.lastClothT)) rig.lastClothT = t;
               }
+              if (rig.preroll) prerolls.push([m, rig]);
             } else {
+              rig.preroll = null;
               if (Number.isFinite(rig.lastClothT)) {
                 rig.cloth.reset();
                 rig.cloth.update(0);
@@ -2439,6 +2620,13 @@ export class LiveStage {
       }
       this.drawSkeleton(m, rig, pose, m.visible && !rig.model); // stands in until her model loads
       m.active = rig;
+    }
+    this.prerolling = prerolls;
+    this.prerollT = t;
+    if (prerolls.length && scrubbing) {
+      // the drag's end lands: run them in once its hold is over (nothing else asks for a frame then)
+      clearTimeout(this.prerollWake);
+      this.prerollWake = setTimeout(() => this.invalidate(), this.scrubUntil - performance.now() + 1);
     }
     this.boneCache.clear(); // the members are posed: bone positions for this frame's lights and cameras
     // The timelines' material lighting, venue and members (after the loop: avatar tracks write to
@@ -2491,6 +2679,15 @@ export class LiveStage {
     else this.controls.update();
     this.applyPhotoGazeOverride();
     this.v.updateCrowd(t, this.camera); // its LODs follow this frame's camera
+    // a paused landing's cloth, those this frame's camera sees first: the frame waits for them (prerollCloth)
+    if (prerolls.length && !scrubbing) {
+      // (no second slice in a frame the held one above ran in)
+      if (!this.prerollCloth(prerolls, sliced ? 0 : PREROLL_SLICE_MS, true)) {
+        this.prerollHeld = true;
+        this.dirty = true; // the rest next frame: the last frame drawn stays up till then
+        return;
+      }
+    } else this.prerollRunning = false;
     this.render();
   }
 
