@@ -247,6 +247,12 @@ export class Play {
     screen.show({ stage: this.o.stageName, love, best, isBest: love > before, scores: stage.scores, cleared: love >= BigInt(stage.scores[0]) });
     this.go("result");
     this.sound?.effect("se_quest_result_0001");
+    // QuestLiveResultSceneController.GetResultPlayVoiceName: the song's center by stars reached (a stage with one target: met
+    // or not), one of her three at random; then the result's music
+    const [b, a, s] = stage.scores.map((v) => BigInt(v));
+    const kind = stage.scores.length === 3 ? (love >= s ? "clear3" : love >= a ? "clear2" : love >= b ? "clear1" : "failed") : love >= b ? "clear3" : "failed";
+    this.sound?.speak(`vo_chara_m${String(this.o.set.music.center).padStart(4, "0")}_${kind}_000${1 + Math.floor(Math.random() * 3)}`);
+    this.sound?.resultMusic();
   }
 
   private step(dt: number): void {

@@ -9,6 +9,8 @@ interface SoundJson {
   song: Record<string, number>;
   /** each sheet's AcbVolume */
   vol: Record<string, number>;
+  /** the result's music: its length and loop, seconds */
+  result?: { seconds: number; loop?: [number, number] };
 }
 const base = "/assets/live/idol-stage/sound";
 /** what the picture so far plays */
@@ -89,6 +91,24 @@ export class StageSound {
     this.playing?.stop();
     this.playing?.disconnect();
     this.playing = null;
+    this.music?.stop();
+    this.music?.disconnect();
+    this.music = null;
+  }
+
+  private music: AudioBufferSourceNode | null = null;
+  /** The result's music as the result comes up (SoundDefine.GetCueBGMQuestResultNameAddress(1)): from its start, then round its loop. */
+  resultMusic(): void {
+    if (!this.awake(() => this.resultMusic())) return;
+    const loop = this.json.result?.loop;
+    void this.line("bgm_quest_result_0001").then((buffer) => {
+      if (!buffer || this.music) return;
+      const out = new GainNode(this.ctx, { gain: this.json.vol.result ?? 1 });
+      out.connect(this.ctx.destination);
+      this.music = new AudioBufferSourceNode(this.ctx, { buffer, loop: !!loop, loopStart: loop?.[0] ?? 0, loopEnd: loop?.[1] ?? 0 });
+      this.music.connect(out);
+      this.music.start();
+    });
   }
   /** Jump on in the song (for src/stage/tools). */
   skip(to: number): void {

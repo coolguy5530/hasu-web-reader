@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
 """School Idol Stage's sound for the browser (docs/school-idol-stage.md), as Opus WebM, from the game's CRI banks.
 
-  uv run --group data scripts/export_stage_sound.py [--songs-only | --no-songs | --voices-only]
+  uv run --group data scripts/export_stage_sound.py [--songs-only | --no-songs | --voices-only | --result-only]
 
 Same banks, decoder and encoder as scripts/export_gacha_sound.py. Writes public/assets/live/idol-stage/sound/:
 - <cue>.webm: the `se_quest_*` effects (one sheet; of its 1,044 special appeals only the ones the cards at their last stage
   and the recorded deck use), and every song, bgm_live_<SoundId>, which its timeline plays from 0. Songs already there stay;
 - vo_chara_m<member>_<when>_000<1-3>.webm: what a singer says when a section's rule starts (sectionpositive, sectionnegative), after a skill
-  (skillpositive) and when mental runs out (mentaldown). A card's own lines are the card pages' (gacha/card-voice/<series>/);
+  (skillpositive), when mental runs out (mentaldown) and on the result by stars reached (clear3, clear2, clear1, failed:
+  QuestLiveResultSceneController.GetResultPlayVoiceName). A card's own lines are the card pages' (gacha/card-voice/<series>/);
+- bgm_quest_result_0001.webm: the result's music (SoundDefine.GetCueBGMQuestResultNameAddress(1)), its loop in sound.json "result";
 - sound.json: {"voice": {cue: seconds}, "se": {cue: seconds}, "song": {SoundId: seconds}, "vol": {"se": x, SoundId: x}}, vol = the sheet's AcbVolume,
   which the game's CRI runtime applies and the decoder doesn't.
 """
@@ -31,7 +33,8 @@ from build_stage_data import OUT as DATA_OUT
 from card_details import ROOT
 
 OUT = ROOT / "public" / "assets" / "live" / "idol-stage" / "sound"
-WHEN = ("skillpositive", "sectionpositive", "sectionnegative", "mentaldown")
+WHEN = ("skillpositive", "sectionpositive", "sectionnegative", "mentaldown", "clear3", "clear2", "clear1", "failed")
+RESULT_BGM = "bgm_quest_result_0001"
 PROBE = "se_quest_heartpop_0001"
 APPEAL = re.compile(r"se_quest_spappeal_(\d{8})")
 
@@ -82,16 +85,30 @@ if __name__ == "__main__":
         singers = sorted({c["chara"] for c in lib["cards"] if c["spine"]})
         cues = {f"vo_chara_m{c:04d}_{w}_{n:04d}" for c in singers for w in WHEN for n in (1, 2, 3)}
         sheets = VO.sheet_index(acbs, cues)
-        sound["voice"] = {}
-        for sheet in sorted(set(sheets.values())):
+        sound.setdefault("voice", {})
+        # only the lines sound.json doesn't list yet: an unchanged line re-encoded would be uploaded again for nothing
+        wanted = cues - set(sound["voice"])
+        for sheet in sorted({sheets[c] for c in wanted if c in sheets}):
             with tempfile.TemporaryDirectory() as tmp:
                 for wav in VO.decode_sheet(sheet, awbs, js, Path(tmp)):
-                    if wav.stem in cues:
+                    if wav.stem in wanted:
                         sound["voice"][wav.stem] = VO.encode(wav, OUT / f"{wav.stem}.webm", "64k")
             sound["vol"]["voice"] = round(cri_acb.acb_volume(sheet.read_bytes()), 4)
         path.write_text(json.dumps(sound, indent=1, sort_keys=True) + "\n")
         print(len(sound["voice"]), "voices of", len(cues), "vol", sound["vol"]["voice"], "missing", sorted(cues - set(sound["voice"]))[:20])
-    if "--voices-only" in sys.argv:
+    if "--songs-only" not in sys.argv:
+        BGM.OUT_DIR = OUT
+        info = BGM.export(RESULT_BGM, acbs, awbs, js)
+        if not info:
+            raise SystemExit(f"{RESULT_BGM}: not exported")
+        rate = info["sampleRate"]
+        sound["result"] = {"seconds": round(info["samples"] / rate, 3)}
+        if info["loopStart"] is not None:
+            sound["result"]["loop"] = [round(info["loopStart"] / rate, 4), round(info["loopEnd"] / rate, 4)]
+        sound["vol"]["result"] = round(cri_acb.acb_volume(BGM.find_acb(acbs, RESULT_BGM)[1]), 4)
+        path.write_text(json.dumps(sound, indent=1, sort_keys=True) + "\n")
+        print(RESULT_BGM, sound["result"], "vol", sound["vol"]["result"])
+    if "--voices-only" in sys.argv or "--result-only" in sys.argv:
         sys.exit()
     if "--songs-only" not in sys.argv:
         sound["se"] = {}
