@@ -1,5 +1,5 @@
 {
- "_": "School Idol Stage's screen words in English (#528): the exported screens' TextMeshPro strings (public/assets/live/idol-stage/ui/*.json) and the few the code sets, keyed by the exact Japanese. Counters after a number (回目, 人) read as nothing. '_placeholders' are strings the game always overwrites; they stay as they are.",
+ "_": "School Idol Stage's screen words in English (#528): the exported screens' TextMeshPro strings (public/assets/live/idol-stage/ui/*.json) and the few the code sets, keyed by the exact Japanese. Counters after a number (回目, 回, 人) read as nothing. '_placeholders' are strings the game always overwrites; they stay as they are.",
  "_placeholders": [
   "スキル強化（ハート獲得）",
   "ビートハート回収時のLOVE獲得量増加（中）＋メンタル\n回復（小）",
