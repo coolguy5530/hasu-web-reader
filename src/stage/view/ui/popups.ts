@@ -10,10 +10,10 @@ import type { Appeal, Live } from "../../engine/live";
 import { mix, outQuad } from "../tween";
 import type { CardPictures } from "./cards";
 import { digits, number } from "./digits";
-import { gaugeNodes } from "./gauge";
 import { moodGraph } from "./graph";
-import { showCard, type Face } from "./hand";
+import { faceOf as face, showCard } from "./hand";
 import type { MenuPage } from "./liveScreen";
+import { Report } from "./report";
 import { Screen, type UiNode } from "./screen";
 import { en } from "../../english";
 
@@ -158,8 +158,6 @@ class Popup {
   }
 }
 
-const face = (view: UiNode): Face => ({ art: view.find("ImageCardCharacter"), frame: view.find("ImageCardFrame"), icon: view.find("ImageSkillIcon"), cost: view.find("TextSkillCost"), gauge: gaugeNodes(view) });
-
 export class Popups {
   private live!: Live;
   private readonly menu: Popup;
@@ -180,6 +178,8 @@ export class Popups {
   private readonly strip: Scroll;
   private items: { node: UiNode; item: UiNode; up: number; text: string; use: (() => void) | null; press: Button }[] = [];
   private chosen = -1;
+  // the result's play report, fetched with the result
+  private report: { popup: Popup; view: Report; list: Scroll } | null = null;
   /** a finger down: on a button until it has moved too far */
   private finger: { x: number; y: number; dragging: boolean; card: CardModel | null; popup: Popup } | null = null;
 
@@ -295,6 +295,37 @@ export class Popups {
   }
   private readonly showCollectAt: () => void;
 
+  /** The play report's prefab, for the result; what it gives back is to be drawn. */
+  async loadReport(): Promise<Screen["object"]> {
+    if (!this.report) {
+      const screen = await Screen.load("report");
+      screen.extra = { digits: this.pictures.digits, sprite: (n) => this.pictures.sprite(n) };
+      screen.batch.mesh.renderOrder = 2_000_000 + this.screens.length;
+      screen.steady = true;
+      this.screens.push(screen);
+      const view = new Report(screen, this.pictures);
+      const popup = new Popup(screen, view.root);
+      popup.buttons.push({ node: view.ok, cue: "se_quest_tap_0001", press: () => popup.hide() });
+      this.report = { popup, view, list: new Scroll(view.window, view.content, "y") };
+    }
+    return this.report.view.screen.object;
+  }
+  /** what the play report's rows are drawn with, fetched as the result comes up */
+  prepareReport(live: Live): Promise<void> {
+    return this.report?.view.prepare(live) ?? Promise.resolve();
+  }
+  /** TPopupPlayReport.Create, from the result's button */
+  async openReport(live: Live): Promise<void> {
+    const r = this.report;
+    if (!r || r.popup.up) return;
+    await r.view.prepare(live);
+    if (r.popup.up) return;
+    r.view.fill(live);
+    r.list.long = r.view.long;
+    r.list.to(0);
+    r.popup.show();
+  }
+
   bind(live: Live): void {
     this.live = live;
     this.graph(live);
@@ -302,11 +333,11 @@ export class Popups {
     this.finger = null;
   }
   private get all(): Popup[] {
-    return [this.menu, this.settings, this.appeals];
+    return [this.menu, this.settings, this.appeals, ...(this.report ? [this.report.popup] : [])];
   }
   /** the one a finger is for */
   private get front(): Popup | null {
-    return [this.settings, this.menu, this.appeals].find((p) => p.up) ?? null;
+    return [this.settings, this.menu, this.appeals, this.report?.popup].find((p) => p?.up) ?? null;
   }
   get open(): boolean {
     return this.all.some((p) => p.up);
@@ -332,6 +363,7 @@ export class Popups {
   /** the Escape key: what the front one's own closing button does */
   escape(): void {
     if (this.settings.up) this.settings.hide();
+    else if (this.report?.popup.up) this.report.popup.hide();
     else if (this.menu.up && this.page === "deck") this.back();
     else if (this.open) this.close();
   }
@@ -486,7 +518,7 @@ export class Popups {
     if (inside) list!.down(list === this.strip ? x : y);
   }
   private scrolls(p: Popup): Scroll | null {
-    return p === this.menu && this.page === "deck" ? this.list : p === this.appeals ? this.strip : null;
+    return p === this.menu && this.page === "deck" ? this.list : p === this.appeals ? this.strip : p === this.report?.popup ? this.report.list : null;
   }
   move(x: number, y: number): void {
     const f = this.finger;
@@ -504,6 +536,7 @@ export class Popups {
     if (!f) return;
     this.list.up();
     this.strip.up();
+    this.report?.list.up();
     const { popup } = f;
     const b = popup.held;
     popup.held = null;
@@ -539,6 +572,7 @@ export class Popups {
       const { at, view } = this.list;
       for (const r of this.rows) r.node.active = r.y + r.h > at && r.y < at + view;
     }
+    if (this.report?.popup.up) this.report.list.update(dt);
     if (this.appeals.up) {
       this.strip.update(dt);
       this.items.forEach((it, i) => {

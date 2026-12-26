@@ -18,7 +18,7 @@ export function frameName(c: CardDef, set: Pick<StageSet, "skills" | "effects">)
 }
 
 export class CardPictures {
-  private readonly single = new Map<string, Picture>();
+  private readonly pictures = new Map<string, Picture>();
   private constructor(private readonly sprites: Map<string, Picture>, readonly digits: ScreenJson["digits"]) {}
 
   static async load(): Promise<CardPictures> {
@@ -41,16 +41,24 @@ export class CardPictures {
     ]);
   }
   private async fetch(name: string): Promise<void> {
-    if (this.single.has(name)) return;
+    if (this.pictures.has(name)) return;
     const map = await texture(`${base}/${name}.webp`, true);
     const { width, height } = map.image as HTMLImageElement;
-    this.single.set(name, Screen.whole(map, width, height));
+    this.pictures.set(name, Screen.whole(map, width, height));
+  }
+  /** the play report's: members' deck frames (frame/<name>) and cards' cut-outs (chara/<CardSeriesId>); one the game has none of stays out */
+  async readyReport(names: string[]): Promise<void> {
+    await Promise.all(names.map((n) => this.fetch(n).catch(() => {})));
+  }
+  /** one of those */
+  single(name: string): Picture | null {
+    return this.pictures.get(name) ?? null;
   }
   art(c: CardDef): Picture | null {
-    return this.single.get(`art/${c.id}`) ?? null;
+    return this.pictures.get(`art/${c.id}`) ?? null;
   }
   icon(i: number): Picture | null {
-    return this.single.get(`icon/${i}`) ?? null;
+    return this.pictures.get(`icon/${i}`) ?? null;
   }
   section(i: number): Picture | null {
     return this.sprites.get(`icon_section_${String(i).padStart(8, "0")}`) ?? null;

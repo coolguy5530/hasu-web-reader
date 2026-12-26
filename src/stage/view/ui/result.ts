@@ -1,6 +1,6 @@
 /**
- * The result after a live (QuestLiveResult.unity, LiveResultView.Initialize): the title, the stars reached, the LOVE and the best so far.
- * What the game also lists there (points, items, card levels) isn't part of this one, so those parts stay off.
+ * The result after a live (QuestLiveResult.unity, LiveResultView.Initialize): the title, the stars reached, the LOVE and the best so far,
+ * and the play report's button. What the game also lists there (points, items, card levels) isn't part of this one, so those parts stay off.
  */
 import { outQuad } from "../tween";
 import { Clip, type ClipDef } from "./clip";
@@ -18,6 +18,8 @@ export interface Outcome {
 export class ResultScreen {
   readonly root: UiNode;
   readonly ok: UiNode;
+  /** the play report's button, which the scene has on in every mode */
+  readonly report: UiNode;
   private readonly clips: { clip: Clip; at: number; started: boolean }[] = [];
   private t = 0;
   private outcome: Outcome | null = null;
@@ -27,8 +29,9 @@ export class ResultScreen {
     const v = screen.script("LiveResultView");
     this.root = screen.nodes.find((n) => n.name === "QuestLiveResultCanvas")!;
     this.ok = v.to("actionOkBtnObj");
+    this.report = v.to("playReportButtonObj");
     // everything the script knows how to show is off until it's asked for
-    for (const f of ["challengeModeObj", "playReportButtonObj", "loveBonusObj", "grandPrixScoreObj", "grandPrixRehearsalScoreObj", "raidEventScoreObj",
+    for (const f of ["challengeModeObj", "loveBonusObj", "grandPrixScoreObj", "grandPrixRehearsalScoreObj", "raidEventScoreObj",
       "gradeScoreObj", "gradeGageObj", "gradePointObj", "gradeBonusObj", "gradeChallengeScoreObj", "gradeChallengeTotalBestLoveObject", "gradeChallengeGradePoint",
       "actionNextBtnObj", "actionBackBtnObj"]) v.to(f).active = false;
     for (const n of v.list("pageObj")) n.active = false;

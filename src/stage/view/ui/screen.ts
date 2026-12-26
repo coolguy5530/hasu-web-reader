@@ -443,9 +443,10 @@ export class Screen {
     }
     if (txt) n.txt = new TextState(txt, txt.digits);
   }
-  /** Instantiate: another of a node and all under it (pictures and words), on its own until it's given a parent */
-  copy(n: UiNode, r = n.def.r): UiNode {
-    const c = new UiNode(this, { ...n.def, r }, n.index);
+  /** Instantiate: another of a node and all under it (pictures and words), on its own until it's given a parent; `own` is what
+   *  the copy has of its own that the code changes, as a layout group's cell size */
+  copy(n: UiNode, r = n.def.r, own: Partial<NodeDef> = {}): UiNode {
+    const c = new UiNode(this, { ...n.def, r, ...own }, n.index);
     this.dress(c);
     for (const k of n.children) {
       const kid = this.copy(k);

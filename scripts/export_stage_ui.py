@@ -43,7 +43,9 @@ OUT = Path(os.environ["STAGE_UI_OUT"]) if "STAGE_UI_OUT" in os.environ else ROOT
 SCENES = {"live": "level5", "result": "level6"}
 # popups over the live: prefabs in resources.assets, by the component at their root, with the list rows they make copies of
 POPUPS = {"settings": ["TPopupQuestLiveSettings"], "menu": ["TPopupQuestLiveMenu", "QuestLiveDeckHeader", "QuestLiveDeckCards"],
-          "appeals": ["TPopupQuestLiveExSpecialAppeal", "QuestLiveExSpecialAppealItem", "QuestLiveExSpecialAppealCardButtonItem", "QuestLiveExSpecialAppealSwitchDeckButtonItem"]}
+          "appeals": ["TPopupQuestLiveExSpecialAppeal", "QuestLiveExSpecialAppealItem", "QuestLiveExSpecialAppealCardButtonItem", "QuestLiveExSpecialAppealSwitchDeckButtonItem"],
+          # the result's play report: the popup, its rows (PlayReportScrollView.cellPrefab), a section's mark and a graph's line
+          "report": ["TPopupPlayReport", "PlayReportScrollCell", "SectionView", "LineRenderer"]}
 BLEND = "Mobile/Particles/Alpha Blended"
 UNITY_UI = {"Image", "ProceduralImage", "TextMeshProUGUI", "TextMeshPro", "Mask", "RectMask2D", "HorizontalLayoutGroup", "VerticalLayoutGroup",
             "GridLayoutGroup", "ContentSizeFitter", "LayoutElement", "GraphicRaycaster", "CanvasScaler", "UniformModifier", "FreeModifier", "RawImage"}

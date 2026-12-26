@@ -11,6 +11,7 @@ import { type HeartBatch, Hearts, type SkillHearts } from "./hearts.ts";
 import { Boosts, Proxy } from "./proxy.ts";
 import { type Section, createSection } from "./sections.ts";
 import { StageSkills } from "./stageSkills.ts";
+import { PlayReport, type ReportMember } from "./report.ts";
 import { f, toInt } from "./num.ts";
 
 /** QuestLiveLivePresenter's subjects, the ones used so far; the comment is the game's name where it differs */
@@ -169,8 +170,12 @@ export class Live {
   songTime = 0;
   section = 0;
   state: LiveState = "ready";
-  /** the play report's score line: every change, by the song's milliseconds */
+  /** every collection's LOVE, by the song's milliseconds (what the recorded play is checked against) */
   readonly report: { time: number; score: bigint; hearts: number; rank: number; lapsed: boolean }[] = [];
+  /** what the result's play report shows */
+  readonly playReport = new PlayReport();
+  /** which member's card each of the deck's own is, and which of its places: 0 the main, then the sides */
+  private readonly places = new Map<CardModel, [ReportMember, number]>();
 
   constructor(set: StageSet, bonus: LiveBonus, rng: Rng) {
     this.set = set;
@@ -200,13 +205,22 @@ export class Live {
     this.missions = new Missions(this);
     this.stageSkills = new StageSkills(this);
     const cards = new Map<CardDef, CardModel>();
-    for (const d of deck)
-      for (const c of [d.main, ...d.sides])
-        if (c) {
-          const m = new CardModel(this, c, c.id === set.ace && d.chara !== FRIEND);
-          cards.set(c, m);
-          this.deck.add(m);
+    for (const d of deck) {
+      // CharacterInfo (QuestLiveSceneModel.GetMasterData): the center 1, a singer 2, the others 3
+      const member: ReportMember = { chara: d.chara, position: d.chara === music.center ? 1 : music.singers.includes(d.chara) ? 2 : 3, cards: [], uses: [0, 0, 0] };
+      this.playReport.members.push(member);
+      for (const [place, c] of [d.main, ...d.sides].entries()) {
+        if (!c) {
+          member.cards.push(null);
+          continue;
         }
+        const m = new CardModel(this, c, c.id === set.ace && d.chara !== FRIEND);
+        cards.set(c, m);
+        member.cards.push(m);
+        this.places.set(m, [member, place]);
+        this.deck.add(m);
+      }
+    }
     // Initialize (0x436CDCC) takes the center's card from the deck itself
     this.appeal = center?.sa ? new Appeal(this, cards.get(center)!, center.sa) : null;
     // every card of the deck with an EXスペシャルアピール, main, side or lent, has it to use once (0x436C9F4); the center's own is there twice
@@ -294,6 +308,10 @@ export class Live {
       this.songTime = f(Math.min(songTime, this.set.music.timeline));
       this.hearts.collect(false);
       this.state = "finished";
+      // FinishLive (0x433F4D8): the report's lines go on to the song's end
+      const end = toInt(f(this.endTime * 1000));
+      this.playReport.keepScore(end, this.score.total);
+      this.playReport.keepMood(end, this.mood);
       return;
     }
     const dt = f(this.songTime - this.last);
@@ -312,6 +330,7 @@ export class Live {
     this.hearts.update(dt);
     this.combo.update(dt);
     this.missions.update(dt);
+    this.playReport.updateMood(toInt(f(this.songTime * 1000)), this.mood); // QuestLiveAnalyzer.AlterUpdate
     for (const a of this.moreAppeals) if (a.token) a.token.left = Math.max(0, f(a.token.left - dt));
     this.on.update.next(dt);
     this.last = this.songTime;
@@ -361,6 +380,8 @@ export class Live {
     this.ap.use(cost);
     this.on.appealUsed.next(skill);
     skill.activate(cost, false);
+    // OnCallbackUseSpecialSkill (0x4341FE8): the center's own (not an EXスペシャルアピール), and the LOVE once it has run
+    if (a === this.appeal) this.playReport.appeal = [toInt(f(this.songTime * 1000)), this.score.total];
     if (a.token) {
       const wait = this.appealWait(a);
       for (const x of this.moreAppeals) if (x.token?.set === a.token.set) x.token.left = Math.max(x.token.left, wait);
@@ -383,6 +404,11 @@ export class Live {
     this.on.appealsChange.next();
   }
 
+  /** A card of the hand has been used: its member's count for its place goes up (QuestLiveDeckManager.ActiveSkill 0x4311B38, by its CardType) */
+  countUse(card: CardModel): void {
+    const p = this.places.get(card);
+    if (p) p[0].uses[p[1]]++;
+  }
   /** OnCollectHeart (0x43420DC) */
   onCollect(n: number, rank: number, lapsed: boolean, delay = lapsed ? 0.5 : 0.8): void {
     if (n < 1) return;

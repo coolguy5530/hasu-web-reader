@@ -227,11 +227,15 @@ export class StageView {
     for (const d of this.dancers) d.show(state);
   }
 
-  /** The result screen's own scene, fetched while the song plays. */
+  /** The result screen's own scene and its play report, fetched while the song plays. */
   async loadResult(): Promise<ResultScreen> {
     if (!this.result) {
-      this.result = new ResultScreen(await Screen.load("result"));
+      // without the play report the result still comes, without its button
+      const [screen, report] = await Promise.all([Screen.load("result"), this.popups.loadReport().catch(() => null)]);
+      this.result = new ResultScreen(screen);
+      this.result.report.active = !!report;
       this.uiScene.add(this.result.screen.object);
+      if (report) this.uiScene.add(report);
       this.result.screen.object.visible = false;
     }
     return this.result;
@@ -249,6 +253,7 @@ export class StageView {
     if (this.showResult && this.result) {
       this.result.update(dt);
       this.result.screen.update(dt);
+      this.popups.update(dt);
     }
   }
 

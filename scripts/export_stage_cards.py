@@ -1,19 +1,25 @@
 #!/usr/bin/env python3
 """School Idol Stage's card pictures for the browser (docs/school-idol-stage.md).
 
-  uv run --group data scripts/export_stage_cards.py [--art-only]
+  uv run --group data scripts/export_stage_cards.py [--art-only] [art icon jacket frame chara]
+
+--art-only leaves the sheet; kinds named after it are the only one-by-one pictures made (all of them when none is). STAGE_CARDS_OUT
+writes elsewhere.
 
 Writes public/assets/live/idol-stage/cards/:
 - cards.json {"sprites", "digits", "pages"} and cards-<n>.webp: every small card frame (image_card_frame_small_*), section icon, mode icon,
   a member's in the combo's row, and the three sets of cost digits, as in export_stage_ui.py;
 - icon/<SkillIcon>.webp: skill icons (icon_skill_*), of the library's skills;
 - art/<CardDatas id>.webp: the card's middle vertical picture, for the library's cards and the ones they add;
-- jacket/<JacketId>.webp: the songs'.
+- jacket/<JacketId>.webp: the songs';
+- frame/<name>.webp: each member's deck frame (image_deck_frame_{panel_base,main,side,icon,name}_<CharactersId>) and the free ones, and
+  chara/<CardSeriesId>.webp: a card's cut-out (image_deck_frame_chara_*), for the result's play report (TPopupPlayReport.BindUI).
 """
 
 from __future__ import annotations
 
 import json
+import os
 import re
 import sys
 from concurrent.futures import ThreadPoolExecutor
@@ -23,10 +29,13 @@ from build_stage_data import CAPTURE, rows
 from build_stage_data import OUT as DATA_OUT
 from card_details import ROOT
 from export_stage_scene import Sheet, digit_sheet
+from pathlib import Path
+
 from glb_webp_textures import save_webp
 from unity_assets import BundleIndex
 
-OUT = ROOT / "public" / "assets" / "live" / "idol-stage" / "cards"
+OUT = Path(os.environ["STAGE_CARDS_OUT"]) if "STAGE_CARDS_OUT" in os.environ else ROOT / "public" / "assets" / "live" / "idol-stage" / "cards"
+KINDS = ("art", "icon", "jacket", "frame", "chara")
 INDEX = BundleIndex(DATA / ".inspect-tmp" / "ios_index.jsonl")
 
 
@@ -78,7 +87,8 @@ def single(kind: str, name: str, i: int) -> None:
 
 
 if __name__ == "__main__":
-    for d in ("art", "icon", "jacket"):
+    kinds = [a for a in sys.argv[1:] if a in KINDS] or list(KINDS)
+    for d in kinds:
         (OUT / d).mkdir(parents=True, exist_ok=True)
     if "--art-only" not in sys.argv:
         sheet()
@@ -94,8 +104,14 @@ if __name__ == "__main__":
         return int(second[r["CardSeriesId"]]) if r and int(r["EvolveTimes"]) >= 3 else c
     work = [("art", f"image_card_middle_vertical_{picture(c):08d}", c) for c in sorted(cards)] + [("icon", f"icon_skill_{i:08d}", i) for i in sorted(icons)] + [
         ("jacket", f"image_music_thumbnail_{m['JacketId']}", int(m["JacketId"])) for m in rows("Musics").values()]
+    # the play report: the members' deck frames and the free one's, and the cut-out of a card with a Spine model
+    # (CardDatasMasterExtension.DeckFrameCharaResourceExists), by its series (CardDatasRecord.GetImageDeckFrameCharaAddress)
+    work += [("frame", c, c) for c in INDEX.by_container if re.fullmatch(r"image_deck_frame_(panel_base|main|side|icon|name)_(\d{4}|free(_\d\d)?)", c)]
+    series = {int(r["CardSeriesId"]) for c in cards if (r := rows("CardDatas").get(str(c))) and r["SpineId"] != "0"}
+    work += [("chara", f"image_deck_frame_chara_{s:07d}", s) for s in sorted(series)]
+    work = [w for w in work if w[0] in kinds]
     with ThreadPoolExecutor(6) as pool:
         list(pool.map(lambda w: single(*w), work))
-    for d in ("art", "icon", "jacket"):
+    for d in kinds:
         a = list((OUT / d).glob("*.webp"))
         print(f"{len(a)} {d}, {sum(p.stat().st_size for p in a) // 1024} KB")
