@@ -633,8 +633,10 @@ sub-group, up to the smallest). Port of the disassembly (RVAs in `controllers.ts
 - **What the MVs use** (all 58 clips of 7.2.0, 2026-12-26): one sequence a clip (duration 1), Override, range All with
   no offsets, a constant intensity, a constant colour (10) or a gradient (4, offset 0, so its first key), no ease, blend or
   default. The player plays those (and the layer types, defaults and weights); the exporter marks a clip with anything
-  else `unplayed` (a *SequenceClip's list, other ranges, curves, arranged or moving offsets, non-Blend gradients) and the
-  report lists it; the player leaves such a clip out.
+  else `unplayed` (a *SequenceClip's list, other ranges, curves, arranged or moving offsets) and the report lists it;
+  the player leaves such a clip out. Gradients are written as serialized and read with the effects' `gradientAt` (Blend,
+  Fixed, PerceptualBlend). A track left holding is applied before one playing now, so a member shows the last write.
+  Same-named members share one stage id (#574): only 0404's group, which binds nothing, has any (2026-12-26).
 - **Bound and played:** Regulus [0423] (`Cross_Light_A`, 29 flares: black, then warm from 5.1 s and cyan from 130.6 s;
   `Cross_Light_B`, 3 flares: cyan; intensity 0.5 / 0.8 in steps, 0 at 80.9–101.5 s, 0.3 after), 0424 and 0641
   (`Cross_Light`: grey (0.40, 0.39, 0.39) at 1), 0471 (`Base_FlareLight_L` / `_R`: off, then warm white at 1 from

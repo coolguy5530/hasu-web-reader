@@ -58,7 +58,7 @@ interface AnimCurve { m_Curve?: Key[] }
 interface MinMaxCurve { minMaxState?: number; scalar?: number | null; minScalar?: number; maxCurve?: AnimCurve; minCurve?: AnimCurve }
 type Curve = MinMaxCurve | number | null | undefined;
 interface Rgba { r: number; g: number; b: number; a: number }
-type Gradient = Record<string, number | Rgba | undefined>;
+export type Gradient = Record<string, number | Rgba | undefined>;
 interface MinMaxGradient { minMaxState?: number; minColor?: Rgba; maxColor?: Rgba; minGradient?: Gradient; maxGradient?: Gradient }
 interface Vec3 { x: number; y: number; z: number }
 interface Burst { time?: number; countCurve?: Curve; cycleCount?: number; repeatInterval?: number; probability?: number }
@@ -485,7 +485,7 @@ function keysAt(times: number[], values: number[][], t: number, blend: boolean, 
   for (let c = 0; c < values[i].length; c++) out[o + c] = values[i][c] + (values[j][c] - values[i][c]) * w;
 }
 
-function gradientAt(g: Gradient | undefined, t: number, out: number[]) {
+export function gradientAt(g: Gradient | undefined, t: number, out: number[]) {
   out[0] = out[1] = out[2] = out[3] = 1;
   if (!g) return out;
   const k = compileGradient(g);

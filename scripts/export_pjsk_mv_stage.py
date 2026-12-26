@@ -294,17 +294,11 @@ CONTROL_GROUP_TRACKS = {"ColorTrack": ("color", False), "IntensityTrack": ("inte
                         "MetaColorTrack": ("color", True), "MetaIntensityTrack": ("intensity", True)}
 
 
-def unity_gradient(g: dict) -> dict:
-    """A serialized UnityEngine.Gradient as {mode, colorKeys [[time, r, g, b]], alphaKeys [[time, a]]} (times 0–1)."""
-    return {"mode": int(g.get("m_Mode", 0)),
-            "colorKeys": [[r6(g[f"ctime{i}"] / 65535), *(r6(g[f"key{i}"][c]) for c in "rgb")] for i in range(g.get("m_NumColorKeys", 0))],
-            "alphaKeys": [[r6(g[f"atime{i}"] / 65535), r6(g[f"key{i}"]["a"])] for i in range(g.get("m_NumAlphaKeys", 0))]}
-
-
 def control_group_sequence(s: dict) -> tuple[dict, list[str]]:
     """A ControlGroupSingleLayerSequence (its duration and processor: layerType, DefaultRange, ColorProcess /
     FloatProcess) as serialized, and what of it the player doesn't play (controllers.ts plays range All with no moving
-    offset, a constant or a gradient, no arranged or moving offsets: all the 58 clips of the 7.2.0 MVs, 2026-12-26)."""
+    offset, a constant or a gradient (as serialized: MvEffects' gradientAt), no arranged or moving offsets: all the 58
+    clips of the 7.2.0 MVs, 2026-12-26)."""
     p = s["processor"]
     rng, proc = dict(p["range"]), dict(p["process"])
     unplayed = []
@@ -318,12 +312,9 @@ def control_group_sequence(s: dict) -> tuple[dict, list[str]]:
         unplayed.append(f"arrangeOffset {proc['arrangeOffset']}")
     if proc.get("moveOffset", 0) != 0:
         unplayed.append(f"moveOffset {proc['moveOffset']}")
-    if "gradient" in proc:
-        proc["gradient"] = unity_gradient(proc["gradient"])
-        if proc.get("colorType") == 1 and proc["gradient"]["mode"] != 0:
-            unplayed.append(f"gradient mode {proc['gradient']['mode']}")
-    for k in ("curve", "graph"):  # (AnimationCurves; kept only where they're used: valueType 1, moveOffset 3)
-        if k in proc and not (k == "curve" and proc.get("valueType") == 1 or k == "graph" and proc.get("moveOffset") == 3):
+    for k in ("curve", "graph", "gradient"):  # (kept only where they're used: valueType 1, moveOffset 3, colorType 1)
+        if k in proc and not (k == "curve" and proc.get("valueType") == 1 or k == "graph" and proc.get("moveOffset") == 3
+                              or k == "gradient" and proc.get("colorType") == 1):
             del proc[k]
     return {"duration": r6(s["duration"]), "layerType": int(p.get("layerType", 0)), "range": rng, "process": proc}, unplayed
 
@@ -334,7 +325,8 @@ def control_group_tracks(path: Path, bound: dict[str, str], notes: list[str]) ->
     Each track's `target` is the control group its name binds (control_group_bindings; null: none, so the track does
     nothing), its own default (applied while no clip plays when isApplyDefault: ControlGroupMixerBehaviourBase
     .PrepareFrame, 0xA1DF4A8) and its clips (start, duration, ease / blend, the clip's default and its sequences as
-    serialized; a *SequenceClip's list of sequences isn't played). `unplayed` says what the player leaves out."""
+    serialized; a *SequenceClip's list of sequences isn't played). `unplayed` says what the player leaves out; a muted
+    track (or one under a muted group) is written with `muted` and not played."""
     env = UnityPy.load(str(path))
     objs = {o.path_id: o for o in env.objects}
 
@@ -342,8 +334,11 @@ def control_group_tracks(path: Path, bound: dict[str, str], notes: list[str]) ->
         o = objs.get(tt.get("m_Script", {}).get("m_PathID"))
         return o.read_typetree().get("m_ClassName", "") if o is not None else ""
 
-    def value(v):
-        return [r6(v[c]) for c in "rgba"] if isinstance(v, dict) else r6(v)
+    def value(v, prop: str):
+        if prop == "color":
+            v = v if isinstance(v, dict) else {}
+            return [r6(v.get(c, 0)) for c in "rgba"]
+        return r6(v) if isinstance(v, (int, float)) else 0.0
 
     out = []
 
@@ -367,7 +362,7 @@ def control_group_tracks(path: Path, bound: dict[str, str], notes: list[str]) ->
                 if "sequences" in a:
                     unplayed.append(f"a {script(a)} (a list of sequences)")
                 e = {"start": r6(c["m_Start"]), "duration": r6(c["m_Duration"]), "applyDefault": bool(a.get("isApplyDefault")),
-                     "default": value(a.get("defaultValue", 0)), "sequences": seqs}
+                     "default": value(a.get("defaultValue"), prop), "sequences": seqs}
                 for k in ("EaseIn", "EaseOut", "BlendIn", "BlendOut"):
                     v = c.get(f"m_{k}Duration", 0)
                     if v and v > 0:
@@ -376,13 +371,15 @@ def control_group_tracks(path: Path, bound: dict[str, str], notes: list[str]) ->
                     e["unplayed"] = sorted(set(unplayed))
                 clips.append(e)
             target = bound.get(tt["m_Name"])
-            if clips and target is None:
+            if muted:
+                notes.append(f"stage: {kind} {tt['m_Name']!r} muted, left out")
+            elif clips and target is None:
                 notes.append(f"stage: {kind} {tt['m_Name']!r}: no active control group of that name, so it binds nothing")
             for e in clips:
-                if target is not None and "unplayed" in e:
+                if target is not None and not muted and "unplayed" in e:
                     notes.append(f"stage: {kind} {tt['m_Name']!r} at {e['start']} s: not played ({', '.join(e['unplayed'])})")
             out.append({"name": tt["m_Name"], "property": prop, "meta": meta, "muted": muted, "target": target,
-                        "applyDefault": bool(tt.get("isApplyDefault")), "default": value(tt.get("defaultValue", 0)),
+                        "applyDefault": bool(tt.get("isApplyDefault")), "default": value(tt.get("defaultValue"), prop),
                         "clips": clips})
         for ch in tt.get("m_Children", []):
             walk(ch["m_PathID"], muted)
@@ -1135,7 +1132,7 @@ class MvStageExporter(StageExporter):
                 except Exception:  # noqa: BLE001
                     continue
                 if cls in ("ShaderPropertyControlGroup", "ShaderPropertyMetaControlGroup") and active(sid):
-                    out[sid.rsplit("/", 1)[-1].split(":", 1)[-1]] = sid
+                    out[sid.split(":", 1)[1].rsplit("/", 1)[-1]] = sid
         return out
 
     def camera_select_controllers(self) -> dict[str, str]:
@@ -1406,10 +1403,11 @@ def main() -> None:
     # flares under those groups (#575)
     p = a.bundles / f"live_pv/timeline/{mv}/stage"
     cg_tracks = control_group_tracks(p, ex.control_group_bindings(node_defs), ex.notes) if p.exists() else []
-    report["controlGroupTracks"] = sum(1 for t in cg_tracks if t["target"] and t["clips"])
+    played = [t for t in cg_tracks if t["target"] and not t["muted"]]
+    report["controlGroupTracks"] = sum(1 for t in played if t["clips"])
     # a flare under a group whose clips use what the player doesn't play would shine with the wrong colour: those MVs'
     # flares are written switched off, with why (docs/pjsk-mv.md, "Lens flares")
-    unplayed = sorted({w for t in cg_tracks if t["target"] for c in t["clips"] for w in c.get("unplayed", [])})
+    unplayed = sorted({w for t in played for c in t["clips"] for w in c.get("unplayed", [])})
     if lens_flares["settings"] and unplayed:
         lens_flares["enabled"] = False
         lens_flares["held"] = f"the stage timeline's control-group clips use {', '.join(unplayed)}, which isn't played"
