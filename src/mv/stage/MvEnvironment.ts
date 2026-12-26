@@ -1785,10 +1785,15 @@ export async function loadMvEnvironment(base: string, signal?: AbortSignal): Pro
             feed.repeat.set(sx, -sy);
             feed.offset.set((1 - sx) / 2, sy + (1 - sy) / 2);
           } else if (sheet && type === 2) {
-            // the sheet's frame: Cleista's monitorTextureTransform on the (animated) _MainTex_ST
+            // the sheet's frame (Brightness/Monitor's vertex program: uv × (1 / tileX, 1 / tileY) + the frame's corner, then
+            // × _MainTex_ST), on a _MainTex_ST of (1, 1, 0, 0): LiveMonitor.UpdateTilingOffset (0x5629874) sets that for
+            // the sheet and main-camera types every update (GetTextureTilingOffset, 0x5629E9C), over the material's own
+            // tiling (Wah Wah World's big screen is tiled 7 × 3.5: 1.4 × 0.7 of the sheet showed, a mosaic of frames).
+            // On a sheet, a clip that animates _MainTex_ST writes the renderer's property block, which wins (every such
+            // monitor clip animates all four channels, 2026-12-25; the feeds' own crop is set above)
             const nx = Math.max(1, Math.floor(v.tileX || 1)), ny = Math.max(1, Math.floor(v.tileY || 1));
             const frame = ((Math.floor(Math.max(0, v.time) * Math.max(1, v.fps || 0)) % (nx * ny)) + nx * ny) % (nx * ny);
-            const st = a.state.st._MainTex ?? NO_ST;
+            const st = a.state.animated.has("_MainTex_ST") ? a.state.st._MainTex ?? NO_ST : NO_ST;
             sheetSpec.scale = [st.scale[0] / nx, st.scale[1] / ny];
             sheetSpec.offset = [st.offset[0] + ((frame % nx) * st.scale[0]) / nx, st.offset[1] - (Math.floor(frame / nx) * st.scale[1]) / ny];
             applyTransform(sheet, sheetSpec);

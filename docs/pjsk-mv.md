@@ -393,7 +393,12 @@ The exporter writes `pjsk/mv/<id>/stage/` in the shape pjsk-hasu's stage player 
   `imageType` is an int field: its constant and dense curves hold the int's bits, so until 2026-12-21 it read as ~0
   and most screens showed the main camera's picture (live feeds and ghost copies of the dancers in 0160, 0169, 0178,
   0213, 0225, 0253, 0195, 0174, 0141, 0036, 0489) where the official videos show the MV's own artwork. A monitor set to
-  the sub camera in an MV without a sub camera clip shows the main camera's picture (ours, a stand-in). (0070 and 0071,
+  the sub camera in an MV without a sub camera clip shows the main camera's picture (ours, a stand-in). A sheet (imageType 2)
+  draws one frame across the screen whatever the material's own `_MainTex` tiling: `LiveMonitor.UpdateTilingOffset`
+  (0x5629874) sets `_MainTex_ST` to (1, 1, 0, 0) for the sheet and main-camera types every update, and the Monitor
+  program cuts the frame with `_SheetValue` (1 / tileX, 1 / tileY, frames, fps) before applying it. Until 2026-12-25 the
+  player multiplied the frame by the material's tiling, so Wah Wah World's big screen (tiled 7 × 3.5) showed a mosaic of
+  frames; 0341, Blue Planet [0357], 0402 and 0409 have slightly tiled sheets too. (0070 and 0071,
   once listed here, have one: `sub_Camera_0070` / `_0071`, missed by a case-sensitive name match until 2026-12-22;
   "Clips picked by what they drive".)
 - **The sub camera's picture** (`MvStage.renderSubFeed`): while a monitor shows it on screen (`wantsSubFeed`), the sub
