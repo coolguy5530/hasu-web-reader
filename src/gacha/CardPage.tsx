@@ -1193,8 +1193,9 @@ function SkillRow({ kind, skill, skey, level, detail, lang, none }: { kind: stri
 }
 
 function SkillCredit({ mode, src }: { mode: "sis" | "rg"; src?: string[] }) {
-  const hasKach = mode === "sis" && (src ? src.includes("k") : true);
-  const hasLinkura = src ? src.includes("l") : false;
+  // School Idol Stage skills are the site's own English now ("s"); the rhythm game's are linkura's
+  const hasKach = mode === "sis" && !!src?.includes("k");
+  const hasLinkura = mode === "rg" && !!src?.includes("l");
   if (!hasKach && !hasLinkura) return null;
   const link = "text-action underline underline-offset-2";
   return (

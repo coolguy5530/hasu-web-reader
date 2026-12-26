@@ -66,8 +66,10 @@ export interface CardDetail {
   tickets?: { name: string; en?: string; from: string; to?: string }[];
   firstGacha?: string;
   /** English card title and skill templates ({n} = the game's n-th number at the chosen level) for both game modes.
-   * `src` lists the translation sources used on this card's skills: "k" kachagain, "l" linkura-master-translation, "e" site fill. */
-  en?: { name: string; skills: Record<string, { n: string; t: string }>; src?: string[] };
+   * `src` lists the translation sources used on this card's skills: "s" the site's own (School Idol Stage, scripts/translate_stage_text.py),
+   * "k" kachagain, "l" linkura-master-translation, "e" site fill. A skill whose higher levels add a clause has a template per run of
+   * levels: [from level, template][]. */
+  en?: { name: string; skills: Record<string, { n: string; t: string | [number, string][] }>; src?: string[] };
 }
 
 const cache = new Map<number, Promise<CardDetail>>();
@@ -116,13 +118,14 @@ export function englishAt(detail: CardDetail, key: string, level: number): { nam
   const skill = detail.skills[key];
   if (!en || !skill) return null;
   const nums = (textAt(skill, level).match(/\$[^$]*\$/g) ?? []).map((n) => n.match(/\d+(?:\.\d+)?/)?.[0] ?? n.slice(1, -1));
+  const t = typeof en.t === "string" ? en.t : [...en.t].reverse().find(([from]) => level >= from)?.[1] ?? en.t[0][1];
   const parts: { text: string; num: boolean }[] = [];
   let last = 0;
   const re = /\{(\d+)\}|\{\{|\}\}/g;
   let m: RegExpExecArray | null;
   let plain = "";
-  while ((m = re.exec(en.t))) {
-    plain += en.t.slice(last, m.index);
+  while ((m = re.exec(t))) {
+    plain += t.slice(last, m.index);
     last = m.index + m[0].length;
     if (m[1] === undefined) {
       plain += m[0][0];
@@ -132,7 +135,7 @@ export function englishAt(detail: CardDetail, key: string, level: number): { nam
     plain = "";
     parts.push({ text: nums[Number(m[1])] ?? "?", num: true });
   }
-  plain += en.t.slice(last);
+  plain += t.slice(last);
   if (plain) parts.push({ text: plain, num: false });
   return { name: en.n, parts };
 }

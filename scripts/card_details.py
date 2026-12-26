@@ -20,6 +20,7 @@ from pathlib import Path
 
 from build_live_index import DATA
 from import_kachagain_skills import template
+import translate_stage_text as stage_text
 
 ROOT = Path(__file__).resolve().parent.parent
 MASTER = DATA / ".inspect-tmp" / "gam0454" / "dl" / "masterdata-decoded"
@@ -205,6 +206,8 @@ class CardDetails:
         """English card title and skill text for both game modes.
 
         Priority for each skill:
+        0. School Idol Stage skills: the site's own English, built from the game's Japanese with one wording per effect
+           (scripts/translate_stage_text.py, 's'; #547, the user's call 2026-12-25), the same the card game shows.
         1. kachagain (credited 'k'): matched by slot and icon where template() verifies it matches 5.1.0 numbers.
         2. linkura-master-translation (credited 'l'): template-matched across all levels of SIS, RG, Center, CenterAttr.
         3. card_skills_en_extra.json (credited 'e'): curated fills for the final EOS cards.
@@ -212,10 +215,16 @@ class CardDetails:
         out: dict[str, dict] = {}
         sources: set[str] = set()
 
+        for sid in sorted({k for st in stages for k in st["sis"] if k and k in skills}):
+            name, tpl = stage_text.name(skills[sid]["n"]).en, stage_text.card_templates(skills[sid]["t"])
+            if name and tpl is not None:
+                out[sid] = {"n": name, "t": tpl}
+                sources.add("s")
+
         raw = self.skills_en.get(str(series))
         if raw:
             for slot, icon, name, text in raw["skills"]:
-                for sid in {st["sis"][slot] for st in stages if st["sis"][slot]}:
+                for sid in {st["sis"][slot] for st in stages if st["sis"][slot]} - set(out):
                     if skills[sid].get("i") == icon and (tpl := template(text, skills[sid]["t"])):
                         out[sid] = {"n": name, "t": tpl}
                         sources.add("k")
