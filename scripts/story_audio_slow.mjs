@@ -28,7 +28,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const server = spawn(process.execPath, [new URL("./slow_network_serve.mjs", import.meta.url).pathname, "--dist", args.dist, "--port", String(port),
   "--kbps", String(args.kbps ?? 0), "--rtt", String(args.rtt ?? 0), "--out", out, "--probe", ...(args.assets ? ["--assets", args.assets] : [])], { stdio: "inherit" });
 await sleep(1000);
-await holdHeavyLock("story_audio_slow.mjs"); // one heavy browser at a time on the Mac
+await holdHeavyLock("story_audio_slow.mjs", { kind: "exclusive" }); // times audio, so it runs alone on the Mac
 const browser = await chromium.launch({
   headless: true,
   executablePath: args.chrome ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",

@@ -58,7 +58,7 @@ for (const sig of ["SIGINT", "SIGTERM"]) process.on(sig, () => { cleanup(); proc
 process.on("exit", cleanup); // Chrome goes with the server, however it ends
 
 async function main() {
-  await holdHeavyLock(`recon_render_server ${args.port ?? 8765}`); // one heavy headless Chrome at a time (CLAUDE.md)
+  await holdHeavyLock(`recon_render_server ${args.port ?? 8765}`); // its turn on the Mac (heavy_lock.mjs)
   const proxy = process.env.HTTPS_PROXY || process.env.https_proxy;
   proc = spawn(chrome, [
     ...(proxy ? [`--proxy-server=${proxy}`, "--proxy-bypass-list=localhost;127.0.0.1;[::1]"] : []),

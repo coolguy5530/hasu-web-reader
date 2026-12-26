@@ -145,12 +145,26 @@ turns, sizes, colours and what's on all the same):
   sparkle, mirrored) was solid slabs and the halftones were missing, in 205 effects (2026-12-25). The exporters write `wrap` where a
   material takes its picture past 0..1.
 
-**Popups** (`ui/popups.ts`; the prefabs are in `resources.assets`, `export_stage_ui.py menu settings appeals`): the live holds while one's
-open.
+**Popups** (`ui/popups.ts`; the prefabs are in `resources.assets`, `export_stage_ui.py menu settings appeals report`): the live holds while
+one's open.
 - The menu (`TPopupQuestLiveMenu`): how the live stands, カード確認, 設定 and the way out. The two counts above the hand open it at its card
   list: every card by where it is (the hand, discards, deck, on stage, out), the left one from the top and the right one from the discards.
 - 設定 in a live is only at how many waiting hearts they're collected: 50 to 100 in tens (`TPopupQuestLiveSettings`, `TabMode.AutoOnly`).
 - The special appeals' list (`TPopupQuestLiveExSpecialAppeal`), once a skill has added some: the first tap says what one does, the next uses it.
+- The result's play report (`TPopupPlayReport`, `ui/report.ts`, #597, 2026-12-26), from the result's button (the scene has it on in every
+  mode). The live keeps it as `PlayReportDataFolder` does (`engine/report.ts`): LOVE at each change as steps from (0, 0)
+  (`QuestLiveScoreGauge.AddPlayReportScore`: a change at the same millisecond replaces the last point), the mood each frame it changes
+  (`QuestLiveAnalyzer.UpdateMood`), both ending at the song's end (`FinishLive`); when the center's own special appeal was used and the
+  LOVE once it ran (`OnCallbackUseSpecialSkill`; EX ones are left out); and each member's cards with their uses from the hand
+  (`QuestLiveDeckManager.ActiveSkill`, by place). The popup (`BindUI`): the total; the LOVE (pink) and mood (yellow, -100 to 100) lines
+  in whole seconds (`PlayReportModel`, `time / 1000` in integers) as `Tecotec.QuestLive.LineRenderer` draws them (a quad along each
+  segment, a triangle each side at each joint); START and GOAL at the mood's ends; the SP mark; a magenta line and icon where each
+  section begins; rows of three members (`FancyGridView` cells 250 × 340, 26 apart, 10 between rows) with the member's deck frame,
+  their main card's cut-out (`image_deck_frame_chara_<CardSeriesId>`, cards with a Spine model), MAIN/SIDE marks, the cards
+  (`CardView.Initialize`: art, plain small frame, skill icon and cost) and their uses, the center or singer tag, and the lent card's
+  own layout (FRIEND, `friendFrameColor`, the card bigger). The popup grows with the rows, to 1920 − 30 at the most. Pictures:
+  `export_stage_cards.py frame chara` (`cards/frame/`, 59; `cards/chara/`, 544, 22.7 MB), a play fetching its members' as the result
+  comes up.
 - Their words are the client's own, 1,529 of them in `TextManager`'s static constructor (0x41A63A8), read by `.inspect-tmp/idol-stage/texts.py`.
 - Words with an outline or underlay come from a distance field, as TextMeshPro's do: an atlas pixel is 1 / (2 × `_GradientScale`) of it
   (measured in the client's atlas).
@@ -246,11 +260,14 @@ Japanese font.
   questions before it starts over or quits, a card's details and the stage's hints are the page's too.
 - **Bonuses from progress**: fan levels and song mastery are 0, as nobody's progress is kept.
 - **The result** (checked against 5.1.0, 2026-12-25, #580) names the stage as the game does (the stage record's name; a Learning
-  stage adds its rank, `learning_live_stage_level_<QuestRank>`, I. to EX IV.) and shows the title, stars, LOVE and best. What
-  each mode adds there is progress (points, mastery, items, a Grade Challenge's season totals) and stays off; so do the second
-  page (Learning's song and mastery), the play report and the remaining tries. The center's line by stars reached and
-  `bgm_quest_result_0001` play as it comes up (#587). Left to do: its own background (#582) and each mode's own layout (#592:
-  play videos of Learning, Grade Live and Grade Challenge results differ from the standard one ours uses).
+  stage adds its rank, `learning_live_stage_level_<QuestRank>`, I. to EX IV.) and is laid out by the mode's own setup in
+  `LiveResultView` (#592): `Initialize` (standard and daily) shows the title, stars, LOVE gauge and best; `InitializeDream` the
+  one-star row and no best; `InitializeLearning` no stars; `InitializeGrade` only the title and LOVE; `InitializeGradeChallenge`
+  its gauge label and the season's total best LOVE, which here is this browser's bests of the season's stages, with what the play
+  added. The `<size>` tags in that total's text read as plain text. What comes from progress (points, mastery, items, Grade Pt.,
+  the Grade Live gauge) stays off; so do Learning's Next button and second page (its song and mastery) and the remaining tries. Its
+  play report is in (see "Popups"). The center's line by stars reached and `bgm_quest_result_0001` play as it comes up (#587). Left to do: its own
+  background (#582).
 - **The pause menu** matches 5.1.0 (2026-12-25): the heart limit, the bonus without padding (`{0:D}`) and a black backdrop at
   0.667 (`PopupBackground.BackgroundImageColor`); older clients' videos show none of the three, and a blurred pale backdrop
   (`SetupBackBlur`, which 5.1.0 uses only outside the live).

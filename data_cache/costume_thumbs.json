@@ -3,7 +3,8 @@
  "inputs": {
   "code": {
    "scripts/costume_thumbs_driver.js": "f8f48c107b45",
-   "scripts/render_costume_thumbs.mjs": "1db929cb6f5b",
+   "scripts/headless_chrome.mjs": "7e0a781dca97",
+   "scripts/render_costume_thumbs.mjs": "63a827875f3a",
    "src/engine/castSwap/utjSpringBone.ts": "d18bc029f9f0",
    "src/engine/cloth.ts": "22eaed592aa2",
    "src/engine/deferredMip0.ts": "3fee3bde4b8a",
@@ -16,7 +17,7 @@
    "src/engine/seatedDrape.ts": "51b42de046f0",
    "src/engine/shaders/uberToonGame.ts": "d678f76ba400",
    "src/engine/slowLink.ts": "a08cd5359554",
-   "src/engine/subBoneController.ts": "d380e91490cb",
+   "src/engine/subBoneController.ts": "9e92568f8979",
    "src/engine/subBoneDefinitions.ts": "58bbd4f3c4ed",
    "src/live/avatarTwist.ts": "d0a99901c0bf",
    "src/live/castLetters.ts": "c9a0ec0d05c3",

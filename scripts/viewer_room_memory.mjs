@@ -14,7 +14,7 @@ const argv = process.argv.slice(2);
 for (let i = 0; i < argv.length; i += 2) args[argv[i].replace(/^--/, "")] = argv[i + 1];
 const rooms = (args.rooms ?? "29,32,03,11,101_clubroom,106_clubroom,139_courtyard,104_clubroom").split(",");
 
-await holdHeavyLock("viewer_room_memory.mjs");
+await holdHeavyLock("viewer_room_memory.mjs", { kind: "exclusive" }); // measures memory, so it runs alone on the Mac
 const { chromium } = await import("playwright");
 const proxy = process.env.HTTPS_PROXY || process.env.https_proxy;
 const browser = await chromium.launch({

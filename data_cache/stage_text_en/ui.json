@@ -1,5 +1,5 @@
 {
- "_": "School Idol Stage's screen words in English (#528): the exported screens' TextMeshPro strings (public/assets/live/idol-stage/ui/*.json) and the few the code sets, keyed by the exact Japanese. Counters after a number (回目, 人) read as nothing. '_placeholders' are strings the game always overwrites; they stay as they are.",
+ "_": "School Idol Stage's screen words in English (#528): the exported screens' TextMeshPro strings (public/assets/live/idol-stage/ui/*.json) and the few the code sets, keyed by the exact Japanese. Counters after a number (回目, 回, 人) read as nothing. '_placeholders' are strings the game always overwrites; they stay as they are.",
  "_placeholders": [
   "スキル強化（ハート獲得）",
   "ビートハート回収時のLOVE獲得量増加（中）＋メンタル\n回復（小）",
@@ -15,6 +15,8 @@
   "設定": "Settings",
   "現在の挑戦 : ": "Attempt ",
   "回目": "",
+  "回": "",
+  "スキル発動回数": "Skill uses",
   "リトライ": "Retry",
   "リタイア": "Retire",
   "ライブに戻る": "Back to the live",
@@ -47,8 +49,8 @@
   "・追加効果": "・Extra effects",
   "・編成ボーナス": "・Deck bonus",
   "累計": "Total",
-  "今期の合計BEST LOVE": "This term's total BEST LOVE",
-  "今期の合計Grade Pt.": "This term's total Grade Pt.",
+  "今期の合計BEST LOVE": "Term BEST LOVE",
+  "今期の合計Grade Pt.": "Term Grade Pt.",
   "獲得スタイルPt.": "Style Pt. earned",
   "所持上限のため、ポイントが獲得できませんでした。": "You're at the limit, so no points were earned.",
   "獲得習得度": "Mastery earned",
