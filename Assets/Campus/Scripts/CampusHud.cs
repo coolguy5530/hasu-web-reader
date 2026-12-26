@@ -54,9 +54,17 @@ namespace HasuCampus
 
         VisualElement root, prompt, menu, menuGrid, mapLayer, mapBox, mapImage, arrow, loading, crowdButton, clockChip, ambientLayer;
         Label promptLabel, loadingLabel, crowdLabel, clockLabel, ambientJaLabel, ambientEnLabel;
-        VisualElement who, concert, progress;
-        Label elapsed;
+        VisualElement who, concert, progress, concertNote, replay, nextSong;
+        Label elapsed, concertTitle, concertSubtitle, concertNoteLabel;
         int lastSecond = -1;
+        /// <summary>The concert bar's title, subtitle and note chip as last shown (null where the song has none).</summary>
+        public string ConcertTitle { get; private set; }
+        public string ConcertSubtitle { get; private set; }
+        public string ConcertNote { get; private set; }
+        /// <summary>Where the note chip is laid out (panel units: for checks).</summary>
+        public Rect ConcertNoteBounds => concertNote.worldBound;
+        /// <summary>Whether the bar offers Replay and Next song (a show with several songs).</summary>
+        public bool ConcertOffersSongs => replay.style.display == DisplayStyle.Flex;
         /// <summary>The prompt button's words now (CampusBootstrap.Prompt), or null while it's hidden.</summary>
         public string PromptText { get; private set; }
         /// <summary>The crowd toggle button's words now, or null while it's hidden.</summary>
@@ -345,7 +353,11 @@ namespace HasuCampus
             song.style.paddingTop = song.style.paddingBottom = 14;
             song.style.alignItems = Align.FlexStart;
             Radius(song, 22);
-            Text("Hikari no Naka de Hana Saite", 28, song);
+            // (the show's words: PerformanceSession.Title, Subtitle and Note)
+            concertTitle = Text("", 28, song);
+            concertSubtitle = Text("", 22, song);
+            concertSubtitle.style.color = new Color(1, 1, 1, 0.75f);
+            concertSubtitle.style.display = DisplayStyle.None;
             elapsed = Text("", 22, song);
             elapsed.style.color = new Color(0.85f, 0.9f, 1);
             progress = new VisualElement();
@@ -353,12 +365,37 @@ namespace HasuCampus
             progress.style.height = 4;
             progress.style.marginTop = 8;
             song.Add(progress);
+            // a note on what the data doesn't have (PerformanceSong.NoSongLighting), under the bar
+            concertNote = new VisualElement { pickingMode = PickingMode.Ignore };
+            concertNote.style.marginTop = 12;
+            concertNote.style.paddingLeft = concertNote.style.paddingRight = 14;
+            concertNote.style.paddingTop = concertNote.style.paddingBottom = 5;
+            concertNote.style.backgroundColor = new Color(1, 1, 1, 0.16f);
+            Radius(concertNote, 14);
+            Border(concertNote, 1.5f, new Color(1, 1, 1, 0.4f));
+            concertNoteLabel = Text("", 19, concertNote);
+            concertNote.style.display = DisplayStyle.None;
+            song.Add(concertNote);
             concert.Add(song);
-            var leave = Pill(null, Color.white);
-            leave.style.backgroundColor = song.style.backgroundColor;
-            Text("Leave  (Esc)", 26, leave);
-            leave.RegisterCallback<ClickEvent>(e => { e.StopPropagation(); boot.Performance?.Leave(); });
-            concert.Add(leave);
+            // Replay and Next song where the show has several songs, then Leave
+            var actions = new VisualElement { pickingMode = PickingMode.Ignore };
+            actions.style.flexDirection = FlexDirection.Row;
+            actions.style.alignItems = Align.FlexStart;
+            VisualElement AddAction(string words, System.Action click)
+            {
+                var pill = Pill(null, Color.white);
+                pill.style.backgroundColor = song.style.backgroundColor;
+                Text(words, 26, pill);
+                pill.RegisterCallback<ClickEvent>(e => { e.StopPropagation(); click(); });
+                actions.Add(pill);
+                return pill;
+            }
+            replay = AddAction("Replay  (R)", () => boot.Performances?.Replay());
+            nextSong = AddAction("Next song  (N)", () => boot.Performances?.NextSong());
+            replay.style.marginRight = nextSong.style.marginRight = 14;
+            replay.style.display = nextSong.style.display = DisplayStyle.None;
+            AddAction("Leave  (Esc)", () => boot.Performances?.Leave());
+            concert.Add(actions);
             concert.style.display = DisplayStyle.None;
             root.Add(concert);
 
@@ -390,19 +427,20 @@ namespace HasuCampus
                 ShowPrompt(null);
                 ShowClockChip(null);
                 ShowAmbient(null);
-                var show = boot.Performance;
-                int second = show.Duration > 0 ? (int)show.Seconds : -1;
+                var session = boot.Performances;
+                ShowConcert(session);
+                int second = session.Duration > 0 ? (int)session.Seconds : -1;
                 if (second != lastSecond || second < 0)
                 {
                     lastSecond = second;
                     elapsed.text = second < 0 ? "Getting ready…" :
-                        $"{second / 60}:{second % 60:00}  /  {(int)show.Duration / 60}:{(int)show.Duration % 60:00}";
-                    progress.style.width = Length.Percent(second < 0 ? 0 : 100f * second / show.Duration);
+                        $"{second / 60}:{second % 60:00}  /  {(int)session.Duration / 60}:{(int)session.Duration % 60:00}";
+                    progress.style.width = Length.Percent(second < 0 ? 0 : 100f * second / session.Duration);
                 }
                 return;
             }
             bool failed = boot.state == CampusBootstrap.State.Failed;
-            var error = boot.Performance != null ? boot.Performance.Error : null;
+            var error = boot.Performances != null ? boot.Performances.Error : null;
             loading.style.display = boot.Busy || failed || error != null ? DisplayStyle.Flex : DisplayStyle.None;
             loadingLabel.text = failed ? "Couldn't load the campus." : error ?? "Loading…";
             if (boot.state != CampusBootstrap.State.Ready) { ShowPrompt(null); UpdateCrowdButton(false); ShowClockChip(null); ShowAmbient(null); return; }
@@ -427,6 +465,28 @@ namespace HasuCampus
             ShowClockChip(!overlay && OnCampus && boot.enableLivingCampus && boot.Schedule != null ? boot.Schedule.ChipText : null);
             ShowAmbient(!overlay && OnCampus && boot.enableLivingCampus ? boot.Living?.ActiveAmbient : null);
             UpdateMap();
+        }
+
+        /// <summary>The concert bar's words from the show playing, each written only when it changes.</summary>
+        void ShowConcert(PerformanceSession show)
+        {
+            if (show.Title != ConcertTitle) concertTitle.text = ConcertTitle = show.Title;
+            if (show.Subtitle != ConcertSubtitle)
+            {
+                ConcertSubtitle = show.Subtitle;
+                concertSubtitle.text = ConcertSubtitle ?? "";
+                concertSubtitle.style.display = ConcertSubtitle != null ? DisplayStyle.Flex : DisplayStyle.None;
+            }
+            if (show.Note != ConcertNote)
+            {
+                ConcertNote = show.Note;
+                concertNoteLabel.text = ConcertNote ?? "";
+                concertNote.style.display = ConcertNote != null ? DisplayStyle.Flex : DisplayStyle.None;
+            }
+            var songs = show.OffersSongs ? DisplayStyle.Flex : DisplayStyle.None;
+            if (replay.style.display != songs) replay.style.display = songs;
+            var next = show.HasNextSong ? DisplayStyle.Flex : DisplayStyle.None;
+            if (nextSong.style.display != next) nextSong.style.display = next;
         }
 
         /// <summary>The top-right crowd toggle pill: shown on the campus when crowd data is available, accented when on.</summary>

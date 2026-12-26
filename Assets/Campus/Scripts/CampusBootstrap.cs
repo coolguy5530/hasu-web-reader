@@ -25,10 +25,14 @@ namespace HasuCampus
     /// (E): every exported costume of hers (hasu-web-reader's public/data/live_costumes.json, named as the character
     /// viewer's Outfit list names them), and she walks on in the one picked. F opens it anywhere in her room.
     ///
+    /// Performances (M16, M17): a place registers its venues when it loads (Performances.Venues: the campus, Hikari at
+    /// the amphitheater); in reach of one, E (Start performance) hands the walk to the PerformanceSession, which gives it
+    /// back as it was. This is its host (IPerformanceHost): the camera, her, the living campus, the crowd and the menu.
+    ///
     /// Space: the browser's stage space is glTF's (x mirrored), so a point (x, y, z) there is (−x, y, z) here and a
     /// facing of `yaw` degrees there is −yaw here.
     /// </summary>
-    public class CampusBootstrap : MonoBehaviour
+    public class CampusBootstrap : MonoBehaviour, IPerformanceHost
     {
         public string playerCostume = "3d_costume_1006103101";
         /// <summary>Where you start: on the road in from the main gate, beside its hedge, facing the school (CampusGame.tsx START).</summary>
@@ -49,8 +53,11 @@ namespace HasuCampus
         public HikariStage Hikari { get; private set; }
         /// <summary>Tea in the club room, while she's there (M10a).</summary>
         public TeaParty Tea { get; private set; }
-        public HikariPerformance Performance => Hikari != null ? Hikari.Performance : null;
-        public bool Performing => Performance != null && Performance.Active;
+        /// <summary>The shows and the venues they start at (M17: PerformanceSession, PerformanceVenues).</summary>
+        public PerformanceSession Performances { get; private set; }
+        /// <summary>Hikari's show, from the venues (its tests reach it here), or null without one.</summary>
+        public HikariPerformance Performance => Performances != null ? Performances.Venues.Find<HikariPerformance>() : null;
+        public bool Performing => Performances != null && Performances.Active;
         public CampusCrowd Crowd { get; private set; }
         FieldStage.Set savedSet;
         bool savedCrowdToggle;
@@ -230,6 +237,8 @@ namespace HasuCampus
         {
             Hud = gameObject.AddComponent<CampusHud>();
             Hud.boot = this;
+            Performances = gameObject.AddComponent<PerformanceSession>();
+            Performances.Host = this;
             yield return LoadPlace(Campus, Campus);
             if (state == State.Failed) yield break;
             Talks = CampusTalks.For(PlayerCid);
@@ -367,6 +376,11 @@ namespace HasuCampus
                     WatchSky(scene);
                     yield return FieldStage.Load(savedSet, s => Stage = s);
                     yield return HikariStage.Load(s => Hikari = s);
+                    if (Hikari != null && Hikari.Performance != null)
+                    {
+                        Hikari.Performance.Session = Performances;
+                        Performances.Venues.Add("hikari", Campus, "The amphitheater", Hikari.InReach, Hikari, Hikari.Performance);
+                    }
                     Crowd = CampusCrowd.Load(scene, savedCrowdToggle);
                 }
                 else if ((roomCollider = Keep(CampusColliders.Load(assetId, def.forCamera, out report))) == null)
@@ -405,6 +419,7 @@ namespace HasuCampus
         /// <summary>Unload the place she's in: its scene, the bundles only it uses, its collider (the campus's is kept, off).</summary>
         IEnumerator UnloadPlace()
         {
+            Performances?.Venues.RemovePlace(Place);
             ClearDoors();
             hall = null;
             bool tea = currentPlaceDef != null && currentPlaceDef.kind == CampusPlaces.PlaceKind.Minigame;
@@ -563,6 +578,9 @@ namespace HasuCampus
             Menu.Show("Season / Date", items, Hud.DateFontDef);
         }
 
+        /// <summary>Something has the walk now (loading, moving, a show, a talk, a list open, the tea): E does nothing.</summary>
+        bool Taken => Busy || state != State.Ready || Player == null || Talking != null || (Menu != null && Menu.Open) || Tea != null;
+
         /// <summary>What E, or the HUD's prompt button, does where she is.</summary>
         public enum Act { None, Talk, Curtain, IntoRoom, Exit, Wardrobe, Perform }
 
@@ -572,9 +590,9 @@ namespace HasuCampus
         /// curtain, a door into a hall or room, the way back, her wardrobe in her own room.
         /// </summary>
         public Act Here =>
-            Busy || state != State.Ready || Player == null || Talking != null || (Menu != null && Menu.Open) || Tea != null ? Act.None :
+            Taken ? Act.None :
             Near != null && Near.member != null ? Act.Talk :
-            Performance != null && Hikari.InReach(Player.transform.position) ? Act.Perform :
+            Performances != null && Performances.VenueHere != null ? Act.Perform :
             AtStage ? Act.Curtain :
             Destination != null ? Act.IntoRoom :
             AtDoor ? Act.Exit :
@@ -615,7 +633,7 @@ namespace HasuCampus
             switch (Here)
             {
                 case Act.Talk: StartTalk(); return true;
-                case Act.Perform: return Performance.Begin(this);
+                case Act.Perform: return Performances.Interact();
                 case Act.Curtain: Stage.Cycle(); return true;
                 case Act.IntoRoom: StartCoroutine(GoTo(Destination, throughDoor: true)); return true;
                 case Act.Exit: StartCoroutine(GoTo(ExitTo?.id ?? Campus, throughDoor: true)); return true;
@@ -937,6 +955,7 @@ namespace HasuCampus
             go.name = s.data.name;
             s.member = m;
             Members.Add(m);
+            if (hiddenMembers.Contains(s.data.cid)) HideMember(m);
             Debug.Log($"[campus] built {s.data.name} at {s.spot:F1}");
         }
 
@@ -1203,7 +1222,7 @@ namespace HasuCampus
             if (state != State.Ready || Player == null) return;
             if (Performing)
             {
-                if (KeyDown(KeyCode.Escape)) Performance.Leave();
+                // (Esc, and R and N where a show has several songs, are the session's: PerformanceSession.Update)
                 // (the living campus waits for the show: members walking stop where they are, as with a menu open)
                 foreach (var s in Slots) if (s.member != null) s.member.wantSpeed = 0;
                 return;
@@ -1282,7 +1301,7 @@ namespace HasuCampus
         /// <summary>Everything it made goes with it: her, the members, the colliders, the menu, the place's scene.</summary>
         void OnDestroy()
         {
-            if (Performing) Performance.Leave();
+            if (Performing) Performances.Leave();
             if (Tea != null) Tea.Cleanup();
             Application.logMessageReceived -= SkyVariantFellBack;
             FreeStandIns();
@@ -1311,5 +1330,55 @@ namespace HasuCampus
             state = State.Failed;
             Debug.LogError("[campus] " + why);
         }
+
+        // ------------------------------------------------------------------ performances (IPerformanceHost)
+
+        readonly HashSet<int> hiddenMembers = new HashSet<int>();
+        readonly List<Renderer> hiddenRenderers = new List<Renderer>();
+        /// <summary>The members hidden for a show (character ids): their walking copies, and any built while it plays.</summary>
+        public IReadOnlyCollection<int> HiddenMembers => hiddenMembers;
+
+        void HideMember(CampusMember m) => PerformanceSession.HideRenderers(m.transform, hiddenRenderers);
+
+        Camera IPerformanceHost.Camera => Follow != null ? Follow.GetComponent<Camera>() : null;
+        bool IPerformanceHost.FollowEnabled
+        {
+            get => Follow != null && Follow.enabled;
+            set { if (Follow != null) Follow.enabled = value; }
+        }
+        bool IPerformanceHost.Held
+        {
+            get => Player != null && Player.held;
+            set { if (Player != null) Player.held = value; }
+        }
+        void IPerformanceHost.StandStill() { if (Player != null) Player.StandStill(); }
+        Transform IPerformanceHost.Player => Player != null ? Player.transform : null;
+        string IPerformanceHost.Place => Place;
+        // (Here's guard, and the HUD's character menu or whole map, as Interact refuses)
+        bool IPerformanceHost.Blocked => Taken || (Hud != null && (Hud.MenuOpen || Hud.MapOpen));
+        bool IPerformanceHost.PointerOnUi() => Hud != null && Hud.PointerOnUi();
+        bool IPerformanceHost.KeyDown(KeyCode key) => KeyDown(key);
+        string IPerformanceHost.Outfit => playerCostume;
+        void IPerformanceHost.Wear(string costume) { if (isActiveAndEnabled) StartCoroutine(Wear(costume)); }
+
+        void IPerformanceHost.HideMembers(IReadOnlyCollection<int> members)
+        {
+            hiddenMembers.UnionWith(members);
+            foreach (var s in Slots) if (s.member != null && hiddenMembers.Contains(s.data.cid)) HideMember(s.member);
+        }
+
+        void IPerformanceHost.ShowMembers()
+        {
+            PerformanceSession.ShowRenderers(hiddenRenderers);
+            hiddenMembers.Clear();
+        }
+
+        void IPerformanceHost.SetCrowd(bool performing)
+        {
+            if (Crowd != null) Crowd.SetPerformanceActive(performing);
+        }
+
+        void IPerformanceHost.ShowPicker(string title, IList<CampusMenu.Item> items) => Menu?.Show(title, items);
+        void IPerformanceHost.HidePicker() => Menu?.Hide();
     }
 }

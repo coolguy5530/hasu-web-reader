@@ -120,6 +120,23 @@ For the dancers, put the fitted track beside the song. Rerun `uv run tools/make_
 the eight LiveMic props. See [Reconstructing Hikari](tools/hikari/README.md) to fit a track from the
 supplied movie. Keep the movie, the pose data and the soundtrack out of Git and public clips.
 
+**Performances in general** (M17.0, #63): Hikari is the first show on a shared framework that M17's recorded
+concerts plug into. A place registers its venues as it loads (`PerformanceVenues`: a place, a volume to stand in and
+its shows; the campus registers Hikari's at the amphitheater) and drops them when it's unloaded. In reach of one, E
+hands the walk to `PerformanceSession`: it locks the walk (the follow camera off, her held and hidden, the living
+campus frozen), hides the show's performers among the members walking about and turns the crowd on where the show asks
+(`CampusCrowd.SetPerformanceActive`), runs the song's track as the clock, lets the audience drag and scroll with the
+ease back, and on the song's end, Leave, Esc or a failure gives back the camera's pose and lens, her, her outfit and
+the members, after the show has taken down its song and unloaded what it loaded (`IPerformanceShow.End` and `Unload`).
+A show (`IPerformanceShow`) brings its songs, its camera and what it draws. Where a venue has several shows or a show
+several songs, the walk's menu picks first; such a show's bar gets **Replay** (R) and **Next song** (N). The bar's
+title, subtitle and note chip ("No song lighting in the data") are the song's. `PerformanceAudio` plays a segment of a
+file (from a start, for a length) and streams files over 8 MB (a concert's recording) instead of decoding them
+whole. A show that loads as it starts says so (`Preparing`): the clock waits for it (up to two minutes, then it
+fails). Hikari has one song and no crowd, so there's no picker and no Replay. With the local dance it prepares while the
+eight load, as before, and its `End` takes down the dancers (their bundles and the character light) and then the field.
+It hides no members: the eight's walking copies stay as they were, and hiding them (M17's D8) waits for the user.
+
 ## What's in it (2026-12-22)
 
 - Stage 38 as the game ships it (its own shaders, the sky's included), drawn with the game's Fes×LIVE URP settings
@@ -151,7 +168,8 @@ the motions (`MOTIONS` in `tools/make_manifest.py`), run `make_manifest.py` agai
   background or 3D set its lines are at in the story: `data/campus/npcs-<cid>.json`'s `at` and `meet`, from
   `tools/make_campus_npcs.py`), else one of theirs from elsewhere at school (the log says which); a line every 3.2 s,
   then 45 s before either chats again, overheard in a chip at the bottom when you're within 10 m. Talking to either ends
-  it, and the other walks on. The day waits while Hikari is performed (members stop where they are).
+  it, and the other walks on. The day waits while a show plays (members stop where they are; a show's performers
+  can be hidden until it's over; Hikari hides none).
 - Far members cost less: past 18 m (12 m on phones) their MagicaCloth is off and their helper bones and face shapes
   update every 2nd frame, every 4th past 35 m (each threshold with 1.5 m either way before it switches back; the face
   rig follows the body every frame). Members are built within 48 m and freed past 70 m, one at a time
@@ -245,7 +263,8 @@ the motions (`MOTIONS` in `tools/make_manifest.py`), run `make_manifest.py` agai
   (`HasuCampus/AudienceBody` and `HasuCampus/AudiencePenlight`). Kept off while roaming (and off by default on phones even
   during performances), zero colliders (walk-through), toggled with **B** or the top-right Crowd pill. Hooks for the
   Stage 38 performance (#34: `SetPerformanceActive`, `SetBodyColor`, `SetPenlightColors`, `TriggerAnimation`) are in
-  place; nothing calls them yet, so the crowd plays its controller's default state in the venue's own colours.
+  place. `PerformanceSession` calls `SetPerformanceActive` for a show that asks for the crowd (none does yet: Hikari
+  doesn't); the others wait for M17a, so the crowd plays its controller's default state in the venue's own colours.
 
 Not yet: touch controls,
 the show's lighting (its timeline's own tracks don't load).
@@ -351,6 +370,12 @@ from the terraces to the center of the deck and visits a room. Its pictures are 
 `hikari-performance` clip, skipping between the opening, reveal, gold wave,
 gallery, overhead turns, sunrise and return. It disables the private
 lettering and renders the gallery from the miniature sets.
+`CampusPerformanceSessionTest` (M17.0) drives `PerformanceSession` with a fake show and a fake walk, without game
+data: out of reach, a menu or the map open, the show and song pickers, cancel while loading, failures giving everything
+back, Esc, Replay, Next song, the members hidden and shown, the crowd hook, and `PerformanceAudio`'s segments and
+streaming on a generated WAV (and on the private Ogg if it's there). Its `FakeShowOnTheWalk` runs a fake show through
+the real walk: its venue by Ginko, the menu's song picker, Ginko hidden and back, the crowd's hook, the concert bar with
+its note chip (`out/performance_note.png`) and the `performance-framework` clip.
 `CampusCrowdTest` checks the default-off roaming state, toggles The Buds' crowd via `B`, verifies animated rigs,
 records `out/unity_crowd_off.png`, `out/unity_crowd_on.png` and the 90-frame `crowd-off` and `crowd` clips (one path, before and after), walks straight through a
 dense crowd cluster (zero colliders), checks the desktop/mobile performance truth table and verifies a room round-trip.
@@ -404,6 +429,7 @@ over them when `CAMPUS_HUD_SHOTS=1`. It leaves out frames the camera drew elsewh
 place loading). `python3 tools/make_clip.py [name ...]` joins each into `out/clips/<name>.mp4` with ffmpeg. The tests
 record `walk-run` (CampusWalkTest), `talk-ginko` (CampusParityTest), `wardrobe` and `dorm-door` (CampusRoomsTest),
 `council` and `dorm` (CampusCouncilTest), `hikari` (CampusHikariStageTest), `hikari-performance` (CampusPerformanceTest),
+`performance-framework` (CampusPerformanceSessionTest),
 `crowd-off` and `crowd` (CampusCrowdTest), `m6-living` (CampusLivingTest), `m4-places` (CampusPlacesTest) and `tea`
 (CampusTeaTest).
 A new visible change records its own. Upload the MP4 to the docs bucket and link it in the PR, like the pictures.
