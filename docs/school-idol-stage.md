@@ -246,11 +246,14 @@ Japanese font.
   questions before it starts over or quits, a card's details and the stage's hints are the page's too.
 - **Bonuses from progress**: fan levels and song mastery are 0, as nobody's progress is kept.
 - **The result** (checked against 5.1.0, 2026-12-25, #580) names the stage as the game does (the stage record's name; a Learning
-  stage adds its rank, `learning_live_stage_level_<QuestRank>`, I. to EX IV.) and shows the title, stars, LOVE and best. What
-  each mode adds there is progress (points, mastery, items, a Grade Challenge's season totals) and stays off; so do the second
-  page (Learning's song and mastery), the play report and the remaining tries. The center's line by stars reached and
-  `bgm_quest_result_0001` play as it comes up (#587). Left to do: its own background (#582) and each mode's own layout (#592:
-  play videos of Learning, Grade Live and Grade Challenge results differ from the standard one ours uses).
+  stage adds its rank, `learning_live_stage_level_<QuestRank>`, I. to EX IV.) and is laid out by the mode's own setup in
+  `LiveResultView` (#592): `Initialize` (standard and daily) shows the title, stars, LOVE gauge and best; `InitializeDream` the
+  one-star row and no best; `InitializeLearning` no stars; `InitializeGrade` only the title and LOVE; `InitializeGradeChallenge`
+  its gauge label and the season's total best LOVE, which here is this browser's bests of the season's stages, with what the play
+  added. The `<size>` tags in that total's text read as plain text. What comes from progress (points, mastery, items, Grade Pt.,
+  the Grade Live gauge) stays off; so do Learning's Next button and second page (its song and mastery), the play report and the
+  remaining tries. The center's line by stars reached and `bgm_quest_result_0001` play as it comes up (#587). Left to do: its own
+  background (#582).
 - **The pause menu** matches 5.1.0 (2026-12-25): the heart limit, the bonus without padding (`{0:D}`) and a black backdrop at
   0.667 (`PopupBackground.BackgroundImageColor`); older clients' videos show none of the three, and a blurred pale backdrop
   (`SetupBackBlur`, which 5.1.0 uses only outside the live).
