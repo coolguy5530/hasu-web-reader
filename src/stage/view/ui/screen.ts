@@ -885,20 +885,57 @@ export class Screen {
 
   /** HorizontalLayoutGroup and VerticalLayoutGroup, with ContentSizeFitter (UnityEngine.UI, as the screens use them) */
   private arrange(n: UiNode, lay: LayoutDef): void {
+    if (lay.off) return;
     if (lay.k === "G") {
-      // GridLayoutGroup, filled row by row from the top left, as many a row as fit
+      // GridLayoutGroup.SetCellsAlongAxis (com.unity.ugui): cells per row and column by the constraint or by what fits, filled
+      // from the start corner along the start axis, the whole block placed by the child alignment
       const kids = n.children.filter((c) => c.active && c.def.r);
       const [cw, ch] = lay.CellSize!;
       const [gx, gy] = lay.Spacing as number[];
-      const { m_Left, m_Right, m_Top } = lay.Padding;
-      const columns = lay.Constraint === 1 ? lay.ConstraintCount! : Math.max(1, Math.floor((n.width - m_Left - m_Right + gx + 0.001) / (cw + gx)));
+      const { m_Left, m_Right, m_Top, m_Bottom } = lay.Padding;
+      const count = kids.length;
+      // ContentSizeFitter on a grid: its preferred size (GridLayoutGroup.CalculateLayoutInputHorizontal / Vertical)
+      const fit = n.def.fit;
+      if (fit && fit[0] === 2) {
+        const cols = lay.Constraint === 1 ? lay.ConstraintCount! : lay.Constraint === 2 ? Math.ceil(count / lay.ConstraintCount!) : Math.ceil(Math.sqrt(count));
+        n.width = m_Left + m_Right + (cw + gx) * cols - gx;
+      }
+      if (fit && fit[1] === 2) {
+        const rows = lay.Constraint === 1 ? Math.ceil(count / lay.ConstraintCount!) : lay.Constraint === 2 ? lay.ConstraintCount!
+          : Math.ceil(count / Math.max(1, Math.floor((n.width - m_Left - m_Right + gx + 0.001) / (cw + gx))));
+        n.height = m_Top + m_Bottom + (ch + gy) * rows - gy;
+      }
+      let cellsX = 1;
+      let cellsY = 1;
+      if (lay.Constraint === 1) {
+        cellsX = lay.ConstraintCount!;
+        if (count > cellsX) cellsY = Math.ceil(count / cellsX);
+      } else if (lay.Constraint === 2) {
+        cellsY = lay.ConstraintCount!;
+        if (count > cellsY) cellsX = Math.ceil(count / cellsY);
+      } else {
+        cellsX = cw + gx <= 0 ? Infinity : Math.max(1, Math.floor((n.width - m_Left - m_Right + gx + 0.001) / (cw + gx)));
+        cellsY = ch + gy <= 0 ? Infinity : Math.max(1, Math.floor((n.height - m_Top - m_Bottom + gy + 0.001) / (ch + gy)));
+      }
+      const across = lay.StartAxis !== 1;
+      const perLine = across ? cellsX : cellsY;
+      const clamp = (v: number, hi: number) => Math.min(Math.max(v, 1), Math.max(1, hi));
+      const usedX = across ? clamp(cellsX, count) : lay.Constraint === 1 ? Math.min(cellsX, count) : clamp(cellsX, Math.ceil(count / perLine));
+      const usedY = !across ? clamp(cellsY, count) : lay.Constraint === 2 ? Math.min(cellsY, count) : clamp(cellsY, Math.ceil(count / perLine));
+      const startX = m_Left + (n.width - (usedX * cw + (usedX - 1) * gx) - m_Left - m_Right) * ((lay.ChildAlignment % 3) * 0.5);
+      const startY = m_Top + (n.height - (usedY * ch + (usedY - 1) * gy) - m_Top - m_Bottom) * (Math.floor(lay.ChildAlignment / 3) * 0.5);
+      const corner = lay.StartCorner ?? 0;
       kids.forEach((c, i) => {
+        let col = across ? i % perLine : Math.floor(i / perLine);
+        let line = across ? Math.floor(i / perLine) : i % perLine;
+        if (corner % 2 === 1) col = usedX - 1 - col;
+        if (corner >= 2) line = usedY - 1 - line;
         const r = c.def.r!;
         const [px, py] = c.pivot;
         c.w = cw - (r[2] - r[0]) * n.width;
         c.h = ch - (r[3] - r[1]) * n.height;
-        c.x = m_Left + (i % columns) * (cw + gx) + cw * px - (r[0] + (r[2] - r[0]) * px) * n.width;
-        c.y = -(m_Top + Math.floor(i / columns) * (ch + gy) + ch * (1 - py)) + (1 - (r[1] + (r[3] - r[1]) * py)) * n.height;
+        c.x = startX + col * (cw + gx) + cw * px - (r[0] + (r[2] - r[0]) * px) * n.width;
+        c.y = -(startY + line * (ch + gy) + ch * (1 - py)) + (1 - (r[1] + (r[3] - r[1]) * py)) * n.height;
       });
       return;
     }
