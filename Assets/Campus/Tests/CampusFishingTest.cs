@@ -15,7 +15,6 @@ public class CampusFishingTest : CampusPlayModeTest
 {
     CampusBootstrap boot;
     FishParty game;
-    readonly HashSet<KeyCode> down = new HashSet<KeyCode>();
     bool space, recording = true;
     const string BestKey = "campus.fishing.best";
     int? bestWas;
@@ -29,18 +28,7 @@ public class CampusFishingTest : CampusPlayModeTest
         FishParty.FixedSeed = null;
     }
 
-    IEnumerator Press(KeyCode k)
-    {
-        down.Add(k);
-        yield return null;
-        down.Remove(k);
-    }
 
-    IEnumerator Until(System.Func<bool> done, int frames, string what)
-    {
-        for (int i = 0; i < frames && !done(); i++) yield return null;
-        Assert.IsTrue(done(), what);
-    }
 
     /// <summary>One fish: wait for the bite, strike, and keep the line in the green (hold below its middle) till it's landed or lost.</summary>
     IEnumerator OneFish(string picture = null)
@@ -60,17 +48,7 @@ public class CampusFishingTest : CampusPlayModeTest
         space = false;
     }
 
-    void Picture(string name) => Shot(Camera.main, "unity_fishing_" + name, 1280, 720, image =>
-    {
-        int lit = 0, magenta = 0;
-        foreach (var p in image.GetPixels32())
-        {
-            if (p.r + p.g + p.b > 90) lit++;
-            if (p.r > 200 && p.g < 60 && p.b > 200) magenta++;
-        }
-        Assert.Greater(lit, image.width * image.height / 5, name + " is mostly dark");
-        Assert.Less(magenta, image.width * image.height / 20, name + " draws the error shader");
-    });
+    void Picture(string name) => Drawn(Camera.main, "unity_fishing_" + name);
 
     [UnityTest, Timeout(1800000)]
     public IEnumerator FishASession()

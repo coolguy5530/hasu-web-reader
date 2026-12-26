@@ -23,7 +23,7 @@ hasu-web-reader's `docs/data-not-from-the-dump.md`, or a bucket write).
 | M6 | A living campus: members walking on a day's schedule | Unity walk (2026-12-25, #50): NavMesh walking on a 4-slot, 48-minute school day, pair meetings with the story's exchanges at that place, LOD; the browser's version not yet (it needs the new `data/campus/` copied over from a hasu-web-reader session) | #5 |
 | M7 | Performances on the campus; The Buds' crowd | in progress: The Buds' crowd (#7, Unity `CampusCrowd`: off while roaming, `B`/HUD opt-in, walk-through, off by default on phones; user's decisions 2026-12-25); performances (#6 / #34): The Buds after Snowmelt's show calls its performance hook and plays its penlights and triggers (M17a, in review) | #6, #7 |
 | M8 | Story quests: the chapters as quests with waypoints, chapter 1 first | scoped | #11 |
-| M10 | Minigames from the story: brewing tea, fishing, carrying boxes, rafting, where the story has them | in progress: tea (#61), boxes (#74) and fishing (#39) in Unity (2026-12-25), on one minigame interface (#36); rafting next, on the same lake **(ask: its rules row, the course)** | #12 (#36–#40) |
+| M10 | Minigames from the story: brewing tea, fishing, carrying boxes, rafting, where the story has them | done in Unity (2026-12-25): tea (#61), boxes (#74), fishing (#80), rafting (#40), on one minigame interface (#36); rules borrowed, rows approved; their HUDs into UI Toolkit is #70 | #12 (#36–#40) |
 | M11 | The rhythm game on a stage, the live behind the notes (flagship) | idea **(ask)**; charts to decode first | #13 |
 | M13 | Scenes in place with the story's own cameras: roaming blends into the scene's shot, no jump to the reader | idea | #15 |
 | M12 | A Unity version, after browser v1 (the browser stays the shared-link version) | in progress (this repo): faces (#1), talking, minimap, members near you, character menu (2026-12-23); walk and run on the story's own loops (no seam, run 2.87 m/s; 2026-12-23) | #14 |
@@ -476,6 +476,10 @@ its own HUD on `MinigameHud`.
 meshes round the lake, mirrored into Unity's space, drawn with their vertex colours under the site's daylight; its own
 shaders not ported), the pier's end, the story's rod, snatch, catch and sounds, #39's rules. A disc past the outfield
 track's far end, towards the lake, leads there. Rafting (#40) can use the same `LakePlace`.
+
+**Rafting done in Unity (2026-12-25, #40):** on the fishing's lake, from just off the pier straight across to the far
+shore (the user's pick: the story's crossing has no gates), the story's raft, branch, paddling, capsizing and lunge,
+#40's rules. A disc beside the fishing's leads there. With it, M10's four games are in.
 
 **M10b, boxes.** Rules from [oli-broughton/open-stack-game](https://github.com/oli-broughton/open-stack-game) (MIT),
 standing in place, since the story has no carry-walk:

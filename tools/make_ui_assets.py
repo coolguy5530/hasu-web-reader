@@ -39,7 +39,9 @@ SOUNDS = ["se_adv_pour_tea_0001", "se_adv_teacup_put_0001",
           # the boxes' (BoxParty): the lift and the put
           "se_adv_materials_lift_0001", "se_adv_materials_put_0002",
           # the fishing's (FishParty): the bite, the catch's splash
-          "se_adv_loop_drown_0001", "se_adv_waterrise_0001"]
+          "se_adv_loop_drown_0001", "se_adv_waterrise_0001",
+          # the rafting's (RaftParty): the boat, the splash going in, the branch snapping
+          "se_adv_boat_0001", "se_adv_waterfall_0001", "se_adv_woodcrush_0001"]
 FONTS = ["KleeOne-SemiBold-message", "KleeOne-SemiBold-novel"]
 # the campus, the members' rooms, the halls' versions and the With×MEETS club rooms, and the story sets, as
 # make_manifest.py lists them (CampusRooms.cs, CampusPlaces.cs); a story set's thumbnail is 3d/room_thumbs/<id without ppadv>.webp
@@ -117,6 +119,14 @@ def main():
             im.convert("RGB").save(LOCAL / "room-thumb" / "fishing.jpg", quality=90)
     else:
         print(f"missing {lake}")
+    # the rafting's card: the story's picture of the lake's far shore by day (蓮ノ湖_向こう岸(昼)), where Kosuzu crosses
+    far = STORE / "story" / "backgrounds" / "story_bg_image_512.webp"
+    if far.exists():
+        with Image.open(far) as im:
+            im.thumbnail((512, 288), Image.Resampling.LANCZOS)
+            im.convert("RGB").save(LOCAL / "room-thumb" / "rafting.jpg", quality=90)
+    else:
+        print(f"missing {far}")
     # the boxes' card: Kaho's room set's thumbnail
     boxes = STORE / "3d" / "room_thumbs" / "202_kahoroom.webp"
     if boxes.exists():

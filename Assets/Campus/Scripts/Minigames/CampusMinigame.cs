@@ -22,6 +22,7 @@ namespace HasuCampus
                 [TeaParty.PlaceId] = (boot, ready) => Build<TeaParty>("Tea party", boot, ready),
                 [BoxParty.PlaceId] = (boot, ready) => Build<BoxParty>("Boxes", boot, ready),
                 [FishParty.PlaceId] = (boot, ready) => Build<FishParty>("Fishing", boot, ready),
+                [RaftParty.PlaceId] = (boot, ready) => Build<RaftParty>("Rafting", boot, ready),
             };
 
         /// <summary>What the place loaded (each once per load; Release lets them go). One minigame is loaded at a time.</summary>
@@ -157,11 +158,14 @@ namespace HasuCampus
 
         protected static float Bearing(Vector3 from, Vector3 to) => Mathf.Atan2(to.x - from.x, to.z - from.z) * Mathf.Rad2Deg;
 
-        /// <summary>A round's score against the best kept under `key` (PlayerPrefs): the best now, and whether this is it.</summary>
-        protected static (int best, bool isNew) SaveBest(string key, int score)
+        /// <summary>
+        /// A round's score against the best kept under `key` (PlayerPrefs): the best now (int.MaxValue for none yet, when
+        /// lower is better), and whether this is it.
+        /// </summary>
+        protected static (int best, bool isNew) SaveBest(string key, int score, bool lowerIsBetter = false)
         {
-            int best = PlayerPrefs.GetInt(key, 0);
-            if (score <= best) return (best, false);
+            int best = PlayerPrefs.GetInt(key, lowerIsBetter ? int.MaxValue : 0);
+            if (lowerIsBetter ? score >= best : score <= best) return (best, false);
             PlayerPrefs.SetInt(key, score);
             PlayerPrefs.Save();
             return (score, true);

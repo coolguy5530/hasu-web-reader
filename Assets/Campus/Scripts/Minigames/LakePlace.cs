@@ -17,6 +17,8 @@ namespace HasuCampus
     public static class LakePlace
     {
         public static string PathOf => Path.Combine(Application.dataPath, "..", "Local", "lake.bin");
+        /// <summary>The lake's surface (its water mesh, flat at this height).</summary>
+        public const float WaterY = -19.4f;
 
         /// <summary>The site's daylight (its m3 material's uniforms), mirrored into Unity's space: sun direction and colour, sky, horizon.</summary>
         public static readonly Vector3 SunDir = new Vector3(0.5618f, 0.7249f, 0.3987f);

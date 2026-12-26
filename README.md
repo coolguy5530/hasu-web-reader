@@ -117,6 +117,12 @@ private backup of the 蓮を散歩 mirror (`python3 -I tools/make_lake.py` → `
 the fish, the motions and the sounds are the story's (103-ep17-part5, 104-ep6-part4); its rules are
 [borrowed](docs/data-not-from-the-dump.md).
 
+**Rafting across Lake Hasu** (M10d): the disc "Go rafting on the lake" beside the fishing's (or P). **A** and **D**
+paddle on the left and right: in turn she goes straight, on one side again and again she tips over (then **Space**
+climbs back on), and paddling when spent wears the branch till it snaps. Cross to the far shore against the clock. The lake is the
+fishing's; the raft, the branch, the motions and the sounds are the story's (104-ep1-part8); its rules are
+[borrowed](docs/data-not-from-the-dump.md).
+
 **Hikari no Naka de Hana Saite** is at the open-air theater in the lower left of the map. Walk down the
 terraces towards the round deck. On the first terrace, front steps or deck, press **E** or click
 **Start performance**. The camera follows the song from the terraces to overhead shots, pulls back through
@@ -456,7 +462,9 @@ club room by the disc: the `tea` clip and `out/unity_tea_*.png`. The tea's rules
 disc, plays a round of boxes (a perfect one, one on the wrong stack, one off-centre, then perfect ones, a full stack
 carried in) and goes back to the disc: the `boxes` clip and `out/unity_boxes_*.png`; `BoxRulesTest` checks its rules'
 numbers. `CampusFishingTest` (M10c) goes from the campus's disc to the pier, lands a fish and plays out the session,
-then goes back to the disc: the `fishing` clip and `out/unity_fishing_*.png`; `FishRulesTest` checks its rules. Omit
+then goes back to the disc: the `fishing` clip and `out/unity_fishing_*.png`; `FishRulesTest` checks its rules. `CampusRaftingTest` (M10d) goes from the campus's disc onto the
+lake, paddles, capsizes and climbs back on, crosses to the far shore and goes back to the disc: the `rafting` clip and
+`out/unity_rafting_*.png`; `RaftRulesTest` checks its rules. Omit
 `-testFilter CampusWalkTest` above to run all the play-mode tests together.
 
 `CampusCouncilTest` walks from spawn around the stage to the glass doors, through the school hall to the
@@ -488,8 +496,8 @@ place loading). `python3 tools/make_clip.py [name ...]` joins each into `out/cli
 record `walk-run` (CampusWalkTest), `talk-ginko` (CampusParityTest), `wardrobe` and `dorm-door` (CampusRoomsTest),
 `council` and `dorm` (CampusCouncilTest), `hikari` (CampusHikariStageTest), `hikari-performance` (CampusPerformanceTest),
 `performance-framework` (CampusPerformanceSessionTest),
-`crowd-off` and `crowd` (CampusCrowdTest), `buds-otome` and `buds-songs` (CampusBudsTest), `m6-living` (CampusLivingTest), `m4-places` (CampusPlacesTest) and `tea`
-(CampusTeaTest) `boxes` (CampusBoxesTest) and `fishing` (CampusFishingTest).
+`crowd-off` and `crowd` (CampusCrowdTest), `buds-otome` and `buds-songs` (CampusBudsTest), `m6-living` (CampusLivingTest), `m4-places` (CampusPlacesTest),
+`tea` (CampusTeaTest), `boxes` (CampusBoxesTest), `fishing` (CampusFishingTest) and `rafting` (CampusRaftingTest).
 A new visible change records its own. Upload the MP4 to the docs bucket and link it in the PR, like the pictures.
 
 A Unity project opens in one process at a time: working in another worktree, give it its own copy (its `Library/`

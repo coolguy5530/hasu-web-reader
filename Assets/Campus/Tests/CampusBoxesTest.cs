@@ -15,7 +15,6 @@ public class CampusBoxesTest : CampusPlayModeTest
 {
     CampusBootstrap boot;
     BoxParty game;
-    readonly HashSet<KeyCode> down = new HashSet<KeyCode>();
     bool recording = true;
     const string BestKey = "campus.boxes.best";
     int? bestWas;
@@ -29,18 +28,7 @@ public class CampusBoxesTest : CampusPlayModeTest
         BoxParty.FixedSeed = null;
     }
 
-    IEnumerator Press(KeyCode k)
-    {
-        down.Add(k);
-        yield return null;
-        down.Remove(k);
-    }
 
-    IEnumerator Until(System.Func<bool> done, int frames, string what)
-    {
-        for (int i = 0; i < frames && !done(); i++) yield return null;
-        Assert.IsTrue(done(), what);
-    }
 
     /// <summary>
     /// One box: lift it, face a stack (its own unless told), and set it down when the marker will be within 0.04 of `at`
@@ -66,17 +54,7 @@ public class CampusBoxesTest : CampusPlayModeTest
         yield return Until(() => r.graded != graded, 600, "set down");
     }
 
-    void Picture(string name) => Shot(Camera.main, "unity_boxes_" + name, 1280, 720, image =>
-    {
-        int lit = 0, magenta = 0;
-        foreach (var p in image.GetPixels32())
-        {
-            if (p.r + p.g + p.b > 90) lit++;
-            if (p.r > 200 && p.g < 60 && p.b > 200) magenta++;
-        }
-        Assert.Greater(lit, image.width * image.height / 5, name + " is mostly dark");
-        Assert.Less(magenta, image.width * image.height / 20, name + " draws the error shader");
-    });
+    void Picture(string name) => Drawn(Camera.main, "unity_boxes_" + name);
 
     [UnityTest, Timeout(1800000)]
     public IEnumerator PlayARound()
