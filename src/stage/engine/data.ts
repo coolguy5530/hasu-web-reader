@@ -83,7 +83,8 @@ export interface StageSet {
   chart: [number, number, number, number][];
   /** the deck's エースカード, the first card drawn */
   ace?: number;
-  deck: { slot: number; chara: number; main: CardDef | null; sides: CardDef[] }[];
+  /** `sideAt`: which side place each of `sides` is in, 1 or 2, when the deck leaves the first one empty (the play report shows them so) */
+  deck: { slot: number; chara: number; main: CardDef | null; sides: CardDef[]; sideAt?: number[] }[];
   /** the units' members (UnitCharacters), for what names a unit */
   units?: Record<string, number[]>;
   missions?: Record<string, MissionRow[]>;

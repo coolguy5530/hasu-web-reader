@@ -227,19 +227,24 @@ export class StageView {
     for (const d of this.dancers) d.show(state);
   }
 
-  /** The result screen's own scene and its play report, fetched while the song plays. */
-  async loadResult(): Promise<ResultScreen> {
-    if (!this.result) {
+  /** The result screen's own scene and its play report, fetched while the song plays (once, however many ask meanwhile). */
+  loadResult(): Promise<ResultScreen> {
+    this.resultLoad ??= (async () => {
       // without the play report the result still comes, without its button
       const [screen, report] = await Promise.all([Screen.load("result"), this.popups.loadReport().catch(() => null)]);
-      this.result = new ResultScreen(screen);
-      this.result.report.active = !!report;
-      this.uiScene.add(this.result.screen.object);
+      const result = new ResultScreen(screen);
+      result.report.active = !!report;
+      this.uiScene.add(result.screen.object);
       if (report) this.uiScene.add(report);
-      this.result.screen.object.visible = false;
-    }
-    return this.result;
+      result.screen.object.visible = false;
+      return (this.result = result);
+    })().catch((e: unknown) => {
+      this.resultLoad = null;
+      throw e;
+    });
+    return this.resultLoad;
   }
+  private resultLoad: Promise<ResultScreen> | null = null;
 
   /** Between songs: the background and the last hearts, with the dancers still. */
   idle(dt: number): void {

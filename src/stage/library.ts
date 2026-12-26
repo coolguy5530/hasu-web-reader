@@ -133,7 +133,8 @@ export function buildSet(lib: Library, song: Song, stage: StageRef, chart: Stage
     chart, ace: deck.ace || undefined,
     deck: [...places.map(([slot, chara]) => {
       const [, main = 0, ...sides] = slots.find((s) => s[0] === chara) ?? [chara, 0, 0, 0];
-      return { slot, chara, main: byId.get(main) ?? null, sides: sides.map((id) => byId.get(id)).filter((c) => c !== undefined) };
+      const filled = sides.map((id, i) => [byId.get(id), i + 1] as const).filter(([c]) => c !== undefined);
+      return { slot, chara, main: byId.get(main) ?? null, sides: filled.map(([c]) => c!), sideAt: filled.map(([, at]) => at) };
       // (a copy: it can be a card the deck has too)
     }), ...(lent ? [{ slot: FRIEND, chara: FRIEND, main: null, sides: [{ ...lent }] }] : [])],
     units: cards.units, missions: cards.missions,

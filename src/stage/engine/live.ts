@@ -207,16 +207,14 @@ export class Live {
     const cards = new Map<CardDef, CardModel>();
     for (const d of deck) {
       // CharacterInfo (QuestLiveSceneModel.GetMasterData): the center 1, a singer 2, the others 3
-      const member: ReportMember = { chara: d.chara, position: d.chara === music.center ? 1 : music.singers.includes(d.chara) ? 2 : 3, cards: [], uses: [0, 0, 0] };
+      const member: ReportMember = { chara: d.chara, position: d.chara === music.center ? 1 : music.singers.includes(d.chara) ? 2 : 3, cards: [null, null, null], uses: [0, 0, 0] };
       this.playReport.members.push(member);
-      for (const [place, c] of [d.main, ...d.sides].entries()) {
-        if (!c) {
-          member.cards.push(null);
-          continue;
-        }
+      // the main card's place is 0, the sides' 1 and 2
+      for (const [place, c] of [[0, d.main], ...d.sides.map((s, i) => [d.sideAt?.[i] ?? i + 1, s] as const)] as const) {
+        if (!c) continue;
         const m = new CardModel(this, c, c.id === set.ace && d.chara !== FRIEND);
         cards.set(c, m);
-        member.cards.push(m);
+        member.cards[place] = m;
         this.places.set(m, [member, place]);
         this.deck.add(m);
       }

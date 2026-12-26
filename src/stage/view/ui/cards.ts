@@ -40,11 +40,18 @@ export class CardPictures {
       ...icons.map((i) => this.fetch(`icon/${i}`).catch(() => {})),
     ]);
   }
-  private async fetch(name: string): Promise<void> {
-    if (this.pictures.has(name)) return;
-    const map = await texture(`${base}/${name}.webp`, true);
-    const { width, height } = map.image as HTMLImageElement;
-    this.pictures.set(name, Screen.whole(map, width, height));
+  /** one load a picture, however often it's asked for; one that failed isn't asked for again */
+  private readonly loads = new Map<string, Promise<void>>();
+  private fetch(name: string): Promise<void> {
+    let load = this.loads.get(name);
+    if (!load) {
+      load = texture(`${base}/${name}.webp`, true).then((map) => {
+        const { width, height } = map.image as HTMLImageElement;
+        this.pictures.set(name, Screen.whole(map, width, height));
+      });
+      this.loads.set(name, load);
+    }
+    return load;
   }
   /** the play report's: members' deck frames (frame/<name>) and cards' cut-outs (chara/<CardSeriesId>); one the game has none of stays out */
   async readyReport(names: string[]): Promise<void> {

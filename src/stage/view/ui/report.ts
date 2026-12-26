@@ -159,11 +159,17 @@ export class Report {
     const appeal = p.to("specialAppealObj");
     const [at, value] = report.appeal;
     appeal.active = value > 0n || at > 0;
-    if (appeal.active) [appeal.x, appeal.y] = this.local(appeal, (at / 1000 / scoreMax[0] - 0.5) * area[0], (Number(value) / scoreMax[1] - 0.5) * area[1]);
+    if (appeal.active) {
+      const [x, y] = scale([at / 1000, Number(value)], [0, 0], scoreMax);
+      [appeal.x, appeal.y] = this.local(appeal, (x - 0.5) * area[0], (y - 0.5) * area[1]);
+    }
 
     // a SectionView each under the graph: a line where the section began, its icon under it (ConvertGraphXToUiX)
     const parent = p.to("_graphViewParent");
-    for (const v of this.sections.splice(0)) parent.children.splice(parent.children.indexOf(v), 1);
+    for (const v of this.sections.splice(0)) {
+      parent.children.splice(parent.children.indexOf(v), 1);
+      for (const n of v.all()) screen.paint.delete(n);
+    }
     const prefab = p.to("_sectionViewPrefab");
     const view = screen.scripts("SectionView")[0];
     const lineWidth = screen.scripts("LineRenderer").find((s) => s.node === view.to("_lineRenderer"))!.num("lineWidth");

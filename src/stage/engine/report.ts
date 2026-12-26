@@ -9,7 +9,7 @@ export interface ReportMember {
   chara: number;
   /** 1 the song's center, 2 one of its singers, 3 neither */
   position: 1 | 2 | 3;
-  /** its main card, then its side cards, as the deck has them */
+  /** its main card and its two side places' cards, null where there's none */
   cards: (CardModel | null)[];
   /** how often each was used from the hand */
   uses: number[];

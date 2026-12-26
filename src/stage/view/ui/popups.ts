@@ -179,7 +179,8 @@ export class Popups {
   private items: { node: UiNode; item: UiNode; up: number; text: string; use: (() => void) | null; press: Button }[] = [];
   private chosen = -1;
   // the result's play report, fetched with the result
-  private report: { popup: Popup; view: Report; list: Scroll } | null = null;
+  private report: { popup: Popup; view: Report; list: Scroll; filled: Live | null } | null = null;
+  private reportLoad: Promise<Screen["object"]> | null = null;
   /** a finger down: on a button until it has moved too far */
   private finger: { x: number; y: number; dragging: boolean; card: CardModel | null; popup: Popup } | null = null;
 
@@ -296,19 +297,25 @@ export class Popups {
   private readonly showCollectAt: () => void;
 
   /** The play report's prefab, for the result; what it gives back is to be drawn. */
-  async loadReport(): Promise<Screen["object"]> {
-    if (!this.report) {
-      const screen = await Screen.load("report");
-      screen.extra = { digits: this.pictures.digits, sprite: (n) => this.pictures.sprite(n) };
-      screen.batch.mesh.renderOrder = 2_000_000 + this.screens.length;
-      screen.steady = true;
-      this.screens.push(screen);
-      const view = new Report(screen, this.pictures);
-      const popup = new Popup(screen, view.root);
-      popup.buttons.push({ node: view.ok, cue: "se_quest_tap_0001", press: () => popup.hide() });
-      this.report = { popup, view, list: new Scroll(view.window, view.content, "y") };
-    }
-    return this.report.view.screen.object;
+  loadReport(): Promise<Screen["object"]> {
+    // (once, however many ask while it loads; a failed one may be tried again)
+    this.reportLoad ??= this.makeReport().catch((e: unknown) => {
+      this.reportLoad = null;
+      throw e;
+    });
+    return this.reportLoad;
+  }
+  private async makeReport(): Promise<Screen["object"]> {
+    const screen = await Screen.load("report");
+    screen.extra = { digits: this.pictures.digits, sprite: (n) => this.pictures.sprite(n) };
+    screen.batch.mesh.renderOrder = 2_000_000 + this.screens.length;
+    screen.steady = true;
+    this.screens.push(screen);
+    const view = new Report(screen, this.pictures);
+    const popup = new Popup(screen, view.root);
+    popup.buttons.push({ node: view.ok, cue: "se_quest_tap_0001", press: () => popup.hide() });
+    this.report = { popup, view, list: new Scroll(view.window, view.content, "y"), filled: null };
+    return screen.object;
   }
   /** what the play report's rows are drawn with, fetched as the result comes up */
   prepareReport(live: Live): Promise<void> {
@@ -319,8 +326,13 @@ export class Popups {
     const r = this.report;
     if (!r || r.popup.up) return;
     await r.view.prepare(live);
-    if (r.popup.up) return;
-    r.view.fill(live);
+    // (while its pictures came, the result may have been left or started over)
+    if (r.popup.up || this.live !== live) return;
+    // the live's over, so what it shows doesn't change: filled once
+    if (r.filled !== live) {
+      r.view.fill(live);
+      r.filled = live;
+    }
     r.list.long = r.view.long;
     r.list.to(0);
     r.popup.show();
