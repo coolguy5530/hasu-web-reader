@@ -72,9 +72,9 @@ namespace HasuCampus
                 new Spec { to = CourtyardDoor, prompt = "To the courtyard (story)", kind = DoorKind.Outdoor, at = new Vector3(39.25f, -4.49f, 31.25f) },
                 // M10c: fishing (FishParty), past the outfield track's far end, towards the lake beyond it (composed: the
                 // main ground's floor nearest the lake is under the gym's roof)
-                new Spec { to = FishParty.PlaceId, prompt = "Go fishing at the lake", kind = DoorKind.Outdoor, at = new Vector3(164f, -16.6f, -34f) },
+                new Spec { to = FishParty.PlaceId, prompt = "Go fishing", kind = DoorKind.Outdoor, at = new Vector3(164f, -16.6f, -34f) },
                 // M10d: rafting (RaftParty), beside it, 4 m along the track's end (composed)
-                new Spec { to = RaftParty.PlaceId, prompt = "Go rafting on the lake", kind = DoorKind.Outdoor, at = new Vector3(160f, -16.6f, -33f) },
+                new Spec { to = RaftParty.PlaceId, prompt = "Raft across the lake", kind = DoorKind.Outdoor, at = new Vector3(160f, -16.6f, -33f) },
             },
             // The school's 2F hallway (ppadv148, CampusHallway's space: the corridor runs along x from the stairs at −2 to
             // those at 24, between z −2 and 1.6; she comes up at x 0.25). The hall and the rooftop by the two stairs, down

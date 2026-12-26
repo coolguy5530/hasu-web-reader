@@ -39,8 +39,12 @@ public class CampusBoxesTest : CampusPlayModeTest
         var r = game.Round;
         yield return Until(() => r.phase == BoxRound.Phase.Ready, 600, "the next box");
         int graded = r.graded;
+        yield return null;
+        Assert.AreEqual("[Space] Lift", game.Hud.HintText);
         yield return Press(KeyCode.Space);
         yield return Until(() => r.phase == BoxRound.Phase.Aiming, 600, "lifted");
+        yield return null;
+        Assert.AreEqual("[A] [D] Stack  [Space] Set down", game.Hud.HintText);
         Assert.IsNotNull(game.InHand, "the box in her hands");
         if (stack < 0) stack = r.doubled ? 1 : 0;
         yield return Press(stack == 1 ? KeyCode.D : KeyCode.A);
@@ -54,7 +58,7 @@ public class CampusBoxesTest : CampusPlayModeTest
         yield return Until(() => r.graded != graded, 600, "set down");
     }
 
-    void Picture(string name) => Drawn(Camera.main, "unity_boxes_" + name);
+    void Picture(string name) => Drawn(Camera.main, "unity_boxes_" + name, HudShots(boot));
 
     [UnityTest, Timeout(1800000)]
     public IEnumerator PlayARound()
@@ -64,6 +68,7 @@ public class CampusBoxesTest : CampusPlayModeTest
         BoxParty.FixedSeed = 1225;
         bestWas = PlayerPrefs.HasKey(BestKey) ? PlayerPrefs.GetInt(BestKey) : (int?)null;
         PlayerPrefs.DeleteKey(BestKey);
+        ForgetTips(BoxParty.TipCentre);
         new GameObject("Main Camera") { tag = "MainCamera" }.AddComponent<Camera>();
         boot = new GameObject("Campus").AddComponent<CampusBootstrap>();
         boot.spawnMembers = false;
@@ -74,7 +79,7 @@ public class CampusBoxesTest : CampusPlayModeTest
         yield return boot.GoTo(CampusHallway.Dorm);
         yield return Until(() => boot.LogicalPlace == CampusHallway.Dorm && !boot.Busy, 27000, "into the dorm corridor");
         var cam = Camera.main;
-        var clip = ClipRecorder.Begin("boxes", cam, null, () => boot.Busy || !recording);
+        var clip = ClipRecorder.Begin("boxes", cam, HudShots(boot), () => boot.Busy || !recording);
         var door = boot.Doors.FirstOrDefault(d => d.destination == BoxParty.PlaceId);
         Assert.IsNotNull(door, "a disc to the boxes in the dorm corridor");
         boot.Player.PlaceAt(door.outside, door.yaw + 180);
@@ -110,6 +115,7 @@ public class CampusBoxesTest : CampusPlayModeTest
         int wrong = game.Round.doubled ? 0 : 1;
         yield return Box(0, wrong);
         Assert.AreEqual(BoxRules.Grade.WrongStack, game.Round.lastGrade);
+        Assert.AreEqual("MISS / Wrong stack", game.Hud.FlashText);
         Assert.AreEqual(BoxRules.Lives - 1, game.Round.lives);
         // one off-centre
         yield return Box(0.3f);
@@ -131,6 +137,7 @@ public class CampusBoxesTest : CampusPlayModeTest
         Assert.IsFalse(game.Round.cleared, "one box fell");
         Assert.AreEqual(game.Round.score, PlayerPrefs.GetInt(BestKey));
         for (int i = 0; i < 75; i++) yield return null;
+        StringAssert.Contains($"PERFECT {game.Round.perfects}  GOOD 1  MISS 1", game.Hud.ResultText);
         Picture("result");
         Debug.Log($"CAMPUS boxes: {game.Round.score} points, rank {BoxRules.Rank(game.Round.score)}, stacks {game.Round.height[0]} and {game.Round.height[1]}, {game.Round.carried} carried in");
 

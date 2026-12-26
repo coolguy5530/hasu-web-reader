@@ -1,70 +1,88 @@
 using UnityEngine;
-using UnityEngine.UI;
+using UnityEngine.UIElements;
+using static HasuCampus.HudKit;
 
 namespace HasuCampus
 {
-    /// <summary>Rafting's HUD (MinigameHud, and): what's happening, and her stamina, the raft's balance and the branch.</summary>
+    /// <summary>
+    /// Rafting's HUD (MinigameHud, and): the time in the score's place (TIME 1:03.2), the way left to the far shore in
+    /// the clock's, and right the rhythm HUD's bars for her stamina (the cyan gradient; Tired under it below 20%), the
+    /// raft's tilt (orange: it capsizes at the top) and the branch's wear.
+    /// </summary>
     public sealed class RaftHud : MinigameHud
     {
-        const float BarHeight = 220;
-        readonly GameObject cueBox, bars;
-        readonly Text cue;
-        readonly Image stamina, balance, branch;
+        const float BarHeight = 330;
+        static readonly Color StaminaFrom = Hex("#1debc7"), StaminaTo = Hex("#76f0e0"), TiltFrom = Hex("#ffa43a"), TiltTo = Hex("#ff574c");
+        readonly VisualElement bars;
+        readonly Bar stamina, tilt, branch;
+        readonly HudText staminaLabel;
 
-        public RaftHud(Camera cam) : base(cam, "Rafting HUD")
+        public RaftHud(CampusHud hud) : base(hud, "Rafting HUD")
         {
-            cueBox = Box("Cue", root.transform, Panel);
-            Place(cueBox, new Vector2(0.5f, 1), new Vector2(0, -20), new Vector2(440, 72));
-            cue = Text(cueBox, "Cue", 24, Color.white, TextAnchor.MiddleCenter, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(420, 40), new Vector2(0.5f, 0.5f));
-            bars = Box("Bars", root.transform, Panel);
-            Place(bars, new Vector2(1, 0.5f), new Vector2(-40, 0), new Vector2(140, BarHeight + 46), new Vector2(1, 0.5f));
-            stamina = Bar(0, "Stamina", "St", Good);
-            balance = Bar(1, "Balance", "Ba", Bad);
-            branch = Bar(2, "Branch", "Br", Fair);
+            bars = Box(play);
+            bars.style.right = 48;
+            bars.style.top = 270;
+            bars.style.flexDirection = FlexDirection.Row;
+            stamina = Column("Stamina", out staminaLabel);
+            stamina.fillFrom = StaminaFrom;
+            stamina.fillTo = StaminaTo;
+            tilt = Column("Tilt", out _);
+            tilt.fillFrom = TiltFrom;
+            tilt.fillTo = TiltTo;
+            tilt.cap = Orange;
+            branch = Column("Branch", out _);
         }
 
-        Image Bar(int i, string name, string label, Color c)
+        Bar Column(string name, out HudText label)
         {
-            var back = Box(name, bars.transform, new Color(1, 1, 1, 0.12f));
-            Place(back, new Vector2(0, 0), new Vector2(16 + i * 42, 34), new Vector2(20, BarHeight), new Vector2(0, 0));
-            var fill = Box("Fill", back.transform, c).GetComponent<Image>();
-            var r = fill.rectTransform;
-            r.anchorMin = Vector2.zero; r.anchorMax = new Vector2(1, 0);
-            r.pivot = new Vector2(0.5f, 0);
-            r.offsetMin = r.offsetMax = Vector2.zero;
-            Text(bars, $"{name} label", 15, Soft, TextAnchor.MiddleCenter, new Vector2(0, 0), new Vector2(26 + i * 42, 8), new Vector2(40, 22), new Vector2(0.5f, 0)).text = label;
-            return fill;
+            var column = new VisualElement { pickingMode = PickingMode.Ignore };
+            column.style.alignItems = Align.Center;
+            column.style.width = 105;
+            var bar = new Bar();
+            bar.style.width = 39;
+            bar.style.height = BarHeight;
+            column.Add(bar);
+            label = Text(name, 24, Shadow);
+            label.style.marginTop = 12;
+            column.Add(label);
+            bars.Add(column);
+            return bar;
         }
 
-        static void Fill(Image bar, float v) => bar.rectTransform.anchorMax = new Vector2(1, Mathf.Clamp01(v));
+        static void Fill(Bar bar, float v)
+        {
+            bar.fill = Mathf.Clamp01(v);
+            bar.Changed();
+        }
 
         public void Show(RaftRound r)
         {
-            cueBox.SetActive(true);
-            bars.SetActive(true);
-            cue.text = r.phase == RaftRound.Phase.Capsized ? "Over she goes!" :
-                       r.phase == RaftRound.Phase.Floating ? "Space! Climb back on" :
-                       r.phase == RaftRound.Phase.Finished ? "Across!" :
-                       $"{Mathf.Max(0, r.Left):F0} m to the far shore";
-            cue.color = r.phase == RaftRound.Phase.Floating ? Fair : Color.white;
+            Show(bars, true);
             Fill(stamina, r.stamina);
-            Fill(balance, r.balance);
+            Fill(tilt, r.balance);
             Fill(branch, r.branch / 100);
-            stamina.color = r.stamina < RaftRules.Tired ? Bad : Good;
-            Stats($"Time {Clock(r.time)}   {r.speed:F1} m/s\nCapsized {r.capsizes}{(r.snapped ? "   ·   the branch snapped" : "")}");
+            Set(staminaLabel, r.stamina < RaftRules.Tired ? "Tired" : "Stamina");
+            staminaLabel.Outline(r.stamina < RaftRules.Tired ? Orange : Shadow);
+            Score("TIME", Stopwatch(r.time));
+            Clock($"{Mathf.Max(0, r.Left):F0} m", icon: false);
+            Counter(r.capsizes > 0 ? $"CAPSIZED {r.capsizes}" : null);
         }
 
-        /// <summary>A time as m:ss.s, its tenths counted first (so 59.97 s is 1:00.0, not 0:60.0).</summary>
-        public static string Clock(float seconds)
+        /// <summary>The result: the crossing's time (or TIME UP, no rank), the best time, and how it went.</summary>
+        public void ShowResult(RaftRound r, int bestHundredths, bool newBest)
         {
-            int tenths = Mathf.FloorToInt(seconds * 10);
-            return $"{tenths / 600}:{tenths % 600 / 10:00}.{tenths % 10}";
+            string best = bestHundredths == int.MaxValue ? null : Stopwatch(bestHundredths / 100f);
+            if (r.finished)
+                ShowResult(RaftRules.Rank(r.time, true), "TIME", Stopwatch(r.time), best, newBest,
+                    Row.Of("CAPSIZED", Number(r.capsizes)), Row.Of("BRANCH", r.snapped ? "Snapped" : $"{Mathf.CeilToInt(r.branch)}%"));
+            else
+            {
+                var lines = new System.Collections.Generic.List<Row> { Row.Of("LEFT", $"{Mathf.Max(0, r.Left):F0} m"), Row.Of("CAPSIZED", Number(r.capsizes)) };
+                if (best != null) lines.Add(Row.Of("BEST", best));
+                ShowResult(null, "TIME", Stopwatch(r.time), "TIME UP", Orange, lines.ToArray());
+            }
         }
 
-        protected override void HideOwn()
-        {
-            cueBox.SetActive(false);
-            bars.SetActive(false);
-        }
+        protected override void HideOwn() => Show(bars, false);
     }
 }

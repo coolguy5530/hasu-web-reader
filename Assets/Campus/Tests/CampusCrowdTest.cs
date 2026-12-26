@@ -132,7 +132,7 @@ public class CampusCrowdTest : CampusPlayModeTest
             Assert.AreEqual(7, crowd.BaseCount);
             Assert.AreEqual(0, crowd.GetComponentsInChildren<Collider>(true).Length, "Crowd must have zero colliders");
             yield return null;
-            Assert.AreEqual("Crowd: Off (B)", boot.Hud.CrowdButtonText);
+            Assert.AreEqual("Crowd: Off", boot.Hud.CrowdButtonText);
 
             var (clusterCenter, forward, walkStart, walkDir, clearPath) = FindDenseCluster(crowd);
             Assert.IsTrue(clearPath, "No open floor through the crowd's densest seats to walk");
@@ -159,7 +159,7 @@ public class CampusCrowdTest : CampusPlayModeTest
             Assert.IsTrue(crowd.Visible);
             yield return null;
             yield return null;
-            Assert.AreEqual("Crowd: On (B)", boot.Hud.CrowdButtonText);
+            Assert.AreEqual("Crowd: On", boot.Hud.CrowdButtonText);
 
             // Verify animated hand/LOD0 pose changes over 15 frames.
             var handL0 = new Matrix4x4[crowd.BaseCount];
@@ -271,7 +271,7 @@ public class CampusCrowdTest : CampusPlayModeTest
             Assert.IsTrue(boot.Crowd.Visible);
             Assert.AreEqual(0, boot.Crowd.GetComponentsInChildren<Collider>(true).Length);
             yield return null;
-            Assert.AreEqual("Crowd: On (B)", boot.Hud.CrowdButtonText);
+            Assert.AreEqual("Crowd: On", boot.Hud.CrowdButtonText);
         }
         finally
         {

@@ -1,94 +1,80 @@
 using UnityEngine;
-using UnityEngine.UI;
+using UnityEngine.UIElements;
+using static HasuCampus.HudKit;
 
 namespace HasuCampus
 {
     /// <summary>
-    /// Fishing's HUD (MinigameHud, and): what's happening on the line (waiting, a nibble, the bite), and in the fight the
-    /// line's tension with its safe zone, the catch's progress and the escape meter.
+    /// Fishing's HUD (MinigameHud, and): in the fight, the line right as the rhythm HUD's bar (its safe zone in the score
+    /// gradient, the line's tension the white marker, the orange cap where it snaps) and beside it the catch and the
+    /// escape as the game's two rings (blue AP, orange voltage). The bite is a callout in the speech bubble.
     /// </summary>
     public sealed class FishHud : MinigameHud
     {
-        const float BarHeight = 300;
-        static readonly Color Zone = new Color(0.55f, 1f, 0.6f, 0.45f), Line = Color.white;
-        readonly GameObject cueBox, fight;
-        readonly Text cue, fishName;
-        readonly Image zone, mark, progress, escape;
+        const float BarHeight = 450;
+        readonly VisualElement fight;
+        readonly Bar line;
+        readonly RingGauge progress, escape;
 
-        public FishHud(Camera cam) : base(cam, "Fishing HUD")
+        public FishHud(CampusHud hud) : base(hud, "Fishing HUD")
         {
-            cueBox = Box("Cue", root.transform, Panel);
-            Place(cueBox, new Vector2(0.5f, 1), new Vector2(0, -20), new Vector2(420, 72));
-            cue = Text(cueBox, "Cue", 26, Color.white, TextAnchor.MiddleCenter, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(400, 40), new Vector2(0.5f, 0.5f));
-
-            // the fight, right: the tension (the safe zone green, the line's mark white), then the catch and the escape
-            fight = Box("Fight", root.transform, Panel);
-            Place(fight, new Vector2(1, 0.5f), new Vector2(-40, 0), new Vector2(120, BarHeight + 64), new Vector2(1, 0.5f));
-            var tension = Box("Tension", fight.transform, new Color(1, 1, 1, 0.1f));
-            Place(tension, new Vector2(0, 0), new Vector2(14, 40), new Vector2(36, BarHeight), new Vector2(0, 0));
-            zone = Box("Safe zone", tension.transform, Zone).GetComponent<Image>();
-            Bar(zone.rectTransform);
-            mark = Box("Line", tension.transform, Line).GetComponent<Image>();
-            Bar(mark.rectTransform);
-            progress = Meter("Catch", 58, Good);
-            escape = Meter("Escape", 86, Bad);
-            fishName = Text(fight, "Fish", 16, Soft, TextAnchor.MiddleCenter, new Vector2(0.5f, 0), new Vector2(0, 10), new Vector2(110, 22), new Vector2(0.5f, 0));
+            fight = Box(play);
+            fight.style.right = 54;
+            fight.style.top = 255;
+            fight.style.flexDirection = FlexDirection.Row;
+            fight.style.alignItems = Align.FlexStart;
+            var rings = new VisualElement { pickingMode = PickingMode.Ignore };
+            rings.style.alignItems = Align.Center;
+            rings.style.marginTop = 60;
+            rings.style.marginRight = 42;
+            progress = new RingGauge(96, "ui_sc2_ingame_gage_ap");
+            rings.Add(progress);
+            rings.Add(Caption("Catch"));
+            escape = new RingGauge(96, "ui_sc2_ingame_gage_voltage");
+            escape.style.marginTop = 39;
+            rings.Add(escape);
+            rings.Add(Caption("Escape"));
+            fight.Add(rings);
+            var column = new VisualElement { pickingMode = PickingMode.Ignore };
+            column.style.alignItems = Align.Center;
+            line = new Bar { cap = Orange };
+            line.style.width = 39;
+            line.style.height = BarHeight;
+            column.Add(line);
+            column.Add(Caption("Line"));
+            fight.Add(column);
+            fight.style.display = DisplayStyle.None;
         }
 
-        static void Bar(RectTransform r)
+        static HudText Caption(string s)
         {
-            r.anchorMin = new Vector2(0, 0); r.anchorMax = new Vector2(1, 0);
-            r.pivot = new Vector2(0.5f, 0.5f);
-        }
-
-        Image Meter(string name, float x, Color c)
-        {
-            var back = Box(name, fight.transform, new Color(1, 1, 1, 0.1f));
-            Place(back, new Vector2(0, 0), new Vector2(x, 40), new Vector2(18, BarHeight), new Vector2(0, 0));
-            var fill = Box("Fill", back.transform, c).GetComponent<Image>();
-            var r = fill.rectTransform;
-            r.anchorMin = Vector2.zero; r.anchorMax = new Vector2(1, 0);
-            r.pivot = new Vector2(0.5f, 0);
-            r.offsetMin = r.offsetMax = Vector2.zero;
-            return fill;
-        }
-
-        static void At(Image bar, float centre, float height)
-        {
-            var r = bar.rectTransform;
-            r.anchoredPosition = new Vector2(0, centre * BarHeight);
-            r.sizeDelta = new Vector2(0, height * BarHeight);
+            var l = Text(s, 24, Shadow);
+            l.style.marginTop = 12;
+            return l;
         }
 
         public void Show(FishRound r)
         {
-            cueBox.SetActive(true);
-            cue.text = r.phase == FishRound.Phase.Waiting ? (r.nibbled > 0 ? string.Concat(System.Linq.Enumerable.Repeat("nibble… ", r.nibbled)).TrimEnd() : "Waiting for a bite…") :
-                       r.phase == FishRound.Phase.Bite ? "A bite! Space!" :
-                       r.phase == FishRound.Phase.Fight ? "Keep the line in the green" :
-                       r.phase == FishRound.Phase.Landing ? $"Caught! {Article(r.fish.name)} {r.fish.name.ToLowerInvariant()} fish" : "It got away…";
-            cue.color = r.phase == FishRound.Phase.Bite ? Fair : Color.white;
             bool fighting = r.phase == FishRound.Phase.Fight;
-            fight.SetActive(fighting);
+            Show(fight, fighting);
             if (fighting)
             {
-                At(zone, r.safeCentre, r.safeWidth);
-                At(mark, r.tension, 0.012f);
-                bool inZone = Mathf.Abs(r.tension - r.safeCentre) <= r.safeWidth / 2;
-                mark.color = r.tension >= 0.85f ? Bad : inZone ? Color.white : Fair;
-                progress.rectTransform.anchorMax = new Vector2(1, Mathf.Clamp01(r.progress));
-                escape.rectTransform.anchorMax = new Vector2(1, Mathf.Clamp01(r.escape));
-                fishName.text = r.fish.name;
+                line.zoneCentre = r.safeCentre;
+                line.zoneWidth = r.safeWidth;
+                line.marker = r.tension;
+                line.Changed();
+                progress.Set(r.progress);
+                escape.Set(r.escape);
             }
-            Stats($"Score {r.score}   Combo {r.combo}\nCaught {r.caught}   Level {r.level}   {Mathf.FloorToInt(r.timeLeft / 60)}:{Mathf.FloorToInt(r.timeLeft % 60):D2}");
+            Score(r.score, r.combo);
+            Counter($"CAUGHT {r.caught}   Lv.{r.level}");
+            Clock(Countdown(r.timeLeft));
         }
 
-        static string Article(string word) => "AEIOUaeiou".IndexOf(word[0]) >= 0 ? "An" : "A";
+        public void ShowResult(FishRound r, int best, bool newBest) =>
+            ShowResult(FishRules.Rank(r.score), "SCORE", Number(r.score), Number(best), newBest,
+                Row.Of("CAUGHT", Number(r.caught)), Row.Of("LEVEL", $"Lv.{r.level}"));
 
-        protected override void HideOwn()
-        {
-            cueBox.SetActive(false);
-            fight.SetActive(false);
-        }
+        protected override void HideOwn() => Show(fight, false);
     }
 }

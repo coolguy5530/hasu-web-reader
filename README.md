@@ -56,9 +56,14 @@ game dump, the bundle index, the asset store and the Mac's heavy-job lock; the c
    - `uv run --with UnityPy==1.25.4 python -I tools/make_game_fonts.py`: the game's own fonts, whole, from the client
      APK (hasu-web-reader's `.inspect-tmp/llll-alfa/dl/*.apk`, or `--apk`) → `Local/fonts/`: Klee One SemiBold (the
      message window), Poppins Medium, Regular and Light and Noto Sans JP Medium (the HUD's UI faces); with `--rodin`
-     also FOT-RODIN Pro B and EB (the game's rhythm-game face, which nothing here uses yet: "The fonts", below).
+     also FOT-RODIN Pro B and EB (the game's rhythm-game face, the minigames' HUD's: "The fonts", below).
      FOT-RODIN Pro is a commercial Fontworks font, not open source like the others: like the bundles it stays in the
      git-ignored `Local/fonts/`, never committed and never uploaded, except drawn into a picture or a video.
+   - `uv run --with UnityPy==1.25.4 python -I tools/make_hud_assets.py`: the minigames' HUD art, the game's own rhythm-game
+     HUD and result screen from the client APK's built-in data (as `make_game_fonts.py`'s) → `Local/hud/`: its score and
+     combo digits, its judgement words (PERFECT, GOOD, MISS), its ring gauges and clock icon, its rank hexagon, its RESULT
+     letters, its speech bubble and its glossy square button (the key caps), with their nine-slice borders in
+     `borders.json`. Never committed (game data), like the fonts.
    - `uv run --with numpy python -I tools/make_live_audio.py`: each song of The Buds after Snowmelt (M17a) cut from the
      show's `audio.m4a` in the local live store into `~/.cache/hasu-campus/live/fes-20251228/<timeline>.ogg` (ffmpeg;
      never committed or uploaded), with a 20 s reference of each song's start decoded straight from the show's audio
@@ -97,8 +102,14 @@ or onto the red deck. Press **E** to close the curtain, again to reveal the gold
 once more to restore the floral opening. The short steps beside each round end lead onto the deck. Come back in
 front of the curtain to change sets. This stage is [an approved addition from the film](docs/data-not-from-the-dump.md).
 
+**The minigames' HUD** is in the game's rhythm-game look (`HudKit`, `MinigameHud`; the user's pick): the plum score pill
+with the game's digits and COMBO, the clock pill with [Esc] Leave, its judgement words, its ring gauges and bars, its
+speech bubble, and its result screen (RESULT, the rank hexagon, the light panel, NEW RECORD!!), in FOT-RODIN Pro with
+outlines. Prompts put the key first as a key cap ("Hold [Space] Reel in"), across the campus too ([E] Make tea); a
+tip shows once, at the moment it's wanted. Run `tools/make_hud_assets.py` and `make_game_fonts.py --rodin` for it.
+
 **Tea in the club room** (M10a): in the club room (its campus door, or P), the green disc "Make tea" on the right (or P,
-"Tea in the club room"). Hold **Space** to pour, let go to stop at the order's mark, **A/D** to pick who to serve,
+"Tea in the club room"). Hold **Space** to pour, let go to stop in the order's bright band, **A/D** to pick who to serve,
 **Space** to serve; six cups make a round, **Space** again or **Esc** back to the club room. Its club room, props,
 motions, sounds, cameras and light are the story's (104-ep13-part11, where Kaho brews Kozue a cup); its rules are
 [borrowed from two open-source games](docs/data-not-from-the-dump.md). Run `uv run tools/make_manifest.py` and
@@ -106,18 +117,19 @@ motions, sounds, cameras and light are the story's (104-ep13-part11, where Kaho 
 
 **Boxes into Kaho's room** (M10b): in the dorm corridor, the pink disc "Help Kaho move in" (or P). **Space** lifts the
 next box, **A/D** picks the stack (single boxes left, doubles right), **Space** sets it down when the green marker is
-over the middle; fifteen boxes make a round, three misses end it, and a stack that reaches the ceiling is carried
+on the stack's centre; fifteen boxes make a round, three misses end it, and a stack that reaches the ceiling is carried
 further in. Kaho's room, its boxes, the motions and the sounds are the story's (104-ep1-part17, where Sayaka and
 Rurino bring her boxes up); its rules are [borrowed from open-stack-game](docs/data-not-from-the-dump.md).
 
-**Fishing at Lake Hasu** (M10c): the disc "Go fishing at the lake" past the far end of the outfield's track (or P).
-Wait for the bite (a press before it scares the fish), press **Space** when it bites, then hold **Space** to pull and
-let go to give line, keeping the line in the green till the fish is in; two minutes a session. The lake is from the
+**Fishing at Lake Hasu** (M10c): the disc "Go fishing" past the far end of the outfield's track (or P). Wait for the
+bite (the rod twitches at a nibble; a press before the bite scares the fish), press **Space** at BITE!, then hold
+**Space** to reel in and let go to give line, keeping the line's marker in its bright band till the fish is in; two
+minutes a session. The lake is from the
 private backup of the 蓮を散歩 mirror (`python3 -I tools/make_lake.py` → `Local/lake.bin`; never committed), the rod,
 the fish, the motions and the sounds are the story's (103-ep17-part5, 104-ep6-part4); its rules are
 [borrowed](docs/data-not-from-the-dump.md).
 
-**Rafting across Lake Hasu** (M10d): the disc "Go rafting on the lake" beside the fishing's (or P). **A** and **D**
+**Rafting across Lake Hasu** (M10d): the disc "Raft across the lake" beside the fishing's (or P). **A** and **D**
 paddle on the left and right: in turn she goes straight, on one side again and again she tips over (then **Space**
 climbs back on), and paddling when spent wears the branch till it snaps. Cross to the far shore against the clock. The lake is the
 fishing's; the raft, the branch, the motions and the sounds are the story's (104-ep1-part8); its rules are
@@ -248,8 +260,10 @@ the motions (`MOTIONS` in `tools/make_manifest.py`), run `make_manifest.py` agai
     only: the live HUD (`RhythmGameMain`'s `SCORE`, `VOLTAGE`), song select, decks, cards, training and grade lives,
     and their popups' OK / Cancel (`TPopupLearning…`, `TPopupConfirmDeck…`). The parts the walk is like (the home,
     the story, the activity record, `Member`, settings, the Fes×LIVE / With×MEETS player) have none of it (they are
-    Noto Sans JP Medium and Poppins, which have 4,222 and 2,845 texts in all), so nothing here uses it;
-    `make_game_fonts.py --rodin` exports it for a part that is like the rhythm game (#13).
+    Noto Sans JP Medium and Poppins, which have 4,222 and 2,845 texts in all), so the walk itself doesn't use it.
+    The minigames' HUD does, being after the rhythm game's (`make_game_fonts.py --rodin`): B for its labels and
+    numbers, EB for its key caps, callouts and rank, white with the rhythm HUD's coloured outline outside the face
+    (UI Toolkit's own outline straddles the glyph's edge, so `HudKit.HudText` draws the outlined copy under the face).
 
   The fallbacks are the game's: Poppins (any weight) and Rodin have none of their own and TMP Settings has no global
   list, so a character they lack comes from TMP Settings' default font asset, Noto Sans JP Medium, whose own table is
@@ -466,7 +480,9 @@ carried in) and goes back to the disc: the `boxes` clip and `out/unity_boxes_*.p
 numbers. `CampusFishingTest` (M10c) goes from the campus's disc to the pier, lands a fish and plays out the session,
 then goes back to the disc: the `fishing` clip and `out/unity_fishing_*.png`; `FishRulesTest` checks its rules. `CampusRaftingTest` (M10d) goes from the campus's disc onto the
 lake, paddles, capsizes and climbs back on, crosses to the far shore and goes back to the disc: the `rafting` clip and
-`out/unity_rafting_*.png`; `RaftRulesTest` checks its rules. Omit
+`out/unity_rafting_*.png`; `RaftRulesTest` checks its rules. Each checks its HUD's words as it goes (the prompts, the
+judgements, the first tip, the result's rows: `MinigameHud.HintText`, `FlashText`, `TipText`, `ResultText`); the HUD
+itself is in their pictures and clips with `CAMPUS_HUD_SHOTS=1`, as the walk's. Omit
 `-testFilter CampusWalkTest` above to run all the play-mode tests together.
 
 `CampusCouncilTest` walks from spawn around the stage to the glass doors, through the school hall to the

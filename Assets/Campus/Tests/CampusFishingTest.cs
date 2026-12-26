@@ -7,7 +7,7 @@ using UnityEngine;
 using UnityEngine.TestTools;
 
 /// <summary>
-/// Fishing at 蓮ノ湖 (M10c): the campus's "Go fishing at the lake" disc, the lake from the 蓮を散歩 mirror's backup, a fish
+/// Fishing at 蓮ノ湖 (M10c): the campus's "Go fishing" disc, the lake from the 蓮を散歩 mirror's backup, a fish
 /// caught (struck at the bite, the line kept in the green), the rest of the session played out, the result, and back to
 /// the campus by the disc. Records the PR's clip.
 /// </summary>
@@ -34,21 +34,26 @@ public class CampusFishingTest : CampusPlayModeTest
     IEnumerator OneFish(string picture = null)
     {
         var r = game.Round;
+        if (r.phase == FishRound.Phase.Waiting) Assert.IsNull(game.Hud.HintText, "no prompt while she waits");
         yield return Until(() => r.phase == FishRound.Phase.Bite || r.phase == FishRound.Phase.Result, 30 * 30, "a bite");
         if (r.phase == FishRound.Phase.Result) yield break;
+        Assert.AreEqual("[Space] Hook", game.Hud.HintText);
+        Assert.AreEqual("BITE!", game.Hud.CalloutText);
+        if (picture != null) Picture(picture + "_bite");
         yield return Press(KeyCode.Space);
         Assert.AreEqual(FishRound.Phase.Fight, r.phase, "struck");
         bool pictured = false;
         while (r.phase == FishRound.Phase.Fight)
         {
             space = r.tension < r.safeCentre;
+            if (r.phaseTime > 0.1f) Assert.AreEqual("Hold [Space] Reel in", game.Hud.HintText);
             if (picture != null && !pictured && r.progress > 0.4f) { pictured = true; Picture(picture); }
             yield return null;
         }
         space = false;
     }
 
-    void Picture(string name) => Drawn(Camera.main, "unity_fishing_" + name);
+    void Picture(string name) => Drawn(Camera.main, "unity_fishing_" + name, HudShots(boot));
 
     [UnityTest, Timeout(1800000)]
     public IEnumerator FishASession()
@@ -58,6 +63,7 @@ public class CampusFishingTest : CampusPlayModeTest
         FishParty.FixedSeed = 2512;
         bestWas = PlayerPrefs.HasKey(BestKey) ? PlayerPrefs.GetInt(BestKey) : (int?)null;
         PlayerPrefs.DeleteKey(BestKey);
+        ForgetTips(FishParty.TipWait, FishParty.TipLine);
         new GameObject("Main Camera") { tag = "MainCamera" }.AddComponent<Camera>();
         boot = new GameObject("Campus").AddComponent<CampusBootstrap>();
         boot.spawnMembers = false;
@@ -73,7 +79,7 @@ public class CampusFishingTest : CampusPlayModeTest
         boot.Follow.enabled = false;
         Shot(cam, "unity_fishing_disc", 1280, 720);
         boot.Follow.enabled = true;
-        var clip = ClipRecorder.Begin("fishing", cam, null, () => boot.Busy || !recording);
+        var clip = ClipRecorder.Begin("fishing", cam, HudShots(boot), () => boot.Busy || !recording);
         boot.Player.PlaceAt(door.outside, door.yaw + 180);
         boot.Follow.yaw = door.yaw + 180;
         for (int i = 0; i < 300 && boot.Destination != FishParty.PlaceId; i++)
@@ -87,7 +93,7 @@ public class CampusFishingTest : CampusPlayModeTest
         CampusBootstrap.VirtualStick = Vector2.zero;
         for (int i = 0; i < 20; i++) yield return null;
         Assert.AreEqual(CampusBootstrap.Act.IntoRoom, boot.Here, "E by the fishing's disc");
-        Assert.AreEqual("Go fishing at the lake", boot.Prompt);
+        Assert.AreEqual("Go fishing", boot.Prompt);
         Assert.IsTrue(boot.Interact());
         yield return Until(() => boot.Place == FishParty.PlaceId && !boot.Busy, 27000, "at the lake");
         game = boot.Game as FishParty;
@@ -97,6 +103,7 @@ public class CampusFishingTest : CampusPlayModeTest
         Assert.Less(Mathf.Abs(boot.Player.transform.position.y - (-18.9f)), 0.3f, "on the pier's deck");
         Assert.IsNotNull(game.Rod, "her rod");
         yield return null;
+        Assert.AreEqual("Wait for the bite", game.Hud.TipText, "the wait's tip, once");
         Picture("pier");
 
         // a fish, struck and played in
@@ -104,6 +111,7 @@ public class CampusFishingTest : CampusPlayModeTest
         Assert.AreEqual(FishRound.Phase.Landing, game.Round.phase, "landed");
         Assert.AreEqual(1, game.Round.caught);
         Assert.IsNotNull(game.Catch, "the fish on her line");
+        StringAssert.StartsWith("CAUGHT +", game.Hud.FlashText);
         for (int i = 0; i < 40; i++) yield return null;
         Picture("catch");
         // the rest of the session, out of the clip but for its end
@@ -118,6 +126,7 @@ public class CampusFishingTest : CampusPlayModeTest
         Assert.Greater(game.Round.caught, 2);
         Assert.AreEqual(game.Round.score, PlayerPrefs.GetInt(BestKey));
         for (int i = 0; i < 75; i++) yield return null;
+        StringAssert.Contains($"SCORE {MinigameHud.Number(game.Round.score)}  NEW RECORD!!  CAUGHT {game.Round.caught}", game.Hud.ResultText);
         Picture("result");
         Debug.Log($"CAMPUS fishing: {game.Round.score} points, rank {FishRules.Rank(game.Round.score)}, {game.Round.caught} caught");
 

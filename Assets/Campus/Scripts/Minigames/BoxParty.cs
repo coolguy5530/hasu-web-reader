@@ -3,6 +3,7 @@ using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
 using UnityEngine;
+using Part = HasuCampus.HudKit.Part;
 
 namespace HasuCampus
 {
@@ -49,6 +50,8 @@ namespace HasuCampus
         /// <summary>How far back a full stack slides as it's carried in (m), and how long it takes (s).</summary>
         const float CarryBack = 0.6f, CarryTime = 1.2f;
         const string BestKey = "campus.boxes.best";
+        /// <summary>Its one-time tip's id (MinigameHud.Tip).</summary>
+        public const string TipCentre = "boxes.centre";
         /// <summary>A test's seed for the boxes (else the clock's).</summary>
         public static int? FixedSeed;
 
@@ -191,11 +194,12 @@ namespace HasuCampus
         Vector3 Standing(string kind, Vector3 foot) => foot + Vector3.up * sizes[kind].bottom;
 
         public override bool Running => Round != null;
+        public override MinigameHud Hud => hud;
 
         public override void Begin()
         {
             TakeCamera(true, CameraPitch, CameraDistance, Color.black);
-            hud = new BoxHud(cam);
+            hud = new BoxHud(boot.Hud) { Again = NewRound, Back = () => boot.LeaveGame() };
             boot.Player.held = true;
             boot.Player.wantSpeed = 0;
             boot.Player.Stand();
@@ -267,8 +271,9 @@ namespace HasuCampus
             if (r.phase != BoxRound.Phase.Result)
             {
                 hud.ShowRound(r);
-                hud.Hint(r.phase == BoxRound.Phase.Ready ? "Space: lift the box" :
-                         r.phase == BoxRound.Phase.Aiming ? "A / D: left or right stack   ·   Space: set it down" : "");
+                if (r.phase == BoxRound.Phase.Ready) hud.Hint(Part.Key("Space"), Part.Words("Lift"));
+                else if (r.phase == BoxRound.Phase.Aiming) hud.Hint(Part.Key("A"), Part.Key("D"), Part.Words("Stack"), Part.Gap, Part.Key("Space"), Part.Words("Set down"));
+                else hud.Hint();
             }
         }
 
@@ -315,7 +320,11 @@ namespace HasuCampus
             CampusSound.Play(this, LiftSound);
         }
 
-        void OnAim() => boot.Player.Act(motions[HoldBox].a, motions[HoldBox].l);
+        void OnAim()
+        {
+            boot.Player.Act(motions[HoldBox].a, motions[HoldBox].l);
+            hud.Tip(TipCentre, "Set it down on the centre");
+        }
 
         void OnPlace() => boot.Player.Act(motions[Put].a, motions[Put].l);
 
@@ -338,9 +347,9 @@ namespace HasuCampus
             if (kept) stacks[s].Add(box);
             else falling.Add(box);
             if (r.carried != carriedWas) { carriedWas = r.carried; CarryIn(s); }
-            hud.Flash(g == BoxRules.Grade.Perfect ? $"Perfect!  +{r.lastPoints}" : g == BoxRules.Grade.Good ? $"Good  +{r.lastPoints}" :
-                      g == BoxRules.Grade.WrongStack ? "Wrong stack!" : g == BoxRules.Grade.Collapse ? "It toppled!" : "Missed!",
-                      g == BoxRules.Grade.Perfect ? MinigameHud.Good : g == BoxRules.Grade.Good ? MinigameHud.Fair : MinigameHud.Bad);
+            if (g == BoxRules.Grade.Perfect) hud.Judge("perfect", r.lastPoints);
+            else if (g == BoxRules.Grade.Good) hud.Judge("good", r.lastPoints);
+            else hud.Judge("miss", 0, g == BoxRules.Grade.WrongStack ? "Wrong stack" : g == BoxRules.Grade.Collapse ? "Stack toppled" : "Fell off");
         }
 
         /// <summary>A box that missed or toppled tips over the side and drops to the floor, then goes.</summary>
@@ -408,9 +417,8 @@ namespace HasuCampus
             if (nextBox != null) nextBox.SetActive(false);
             marker.SetActive(false);
             var (best, newBest) = SaveBest(BestKey, Round.score);
-            hud.ShowResult(BoxRules.Rank(Round.score), Round.score, best, newBest,
-                $"Perfect {Round.perfects}   Good {Round.goods}{(Round.cleared ? "   ·   every box in! +" + BoxRules.ClearBonus : "")}", "the dorm");
-            hud.Hint("");
+            hud.ShowResult(Round, best, newBest);
+            hud.Hint();
         }
 
         public override void Cleanup()

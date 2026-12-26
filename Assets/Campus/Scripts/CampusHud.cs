@@ -52,7 +52,7 @@ namespace HasuCampus
         /// <summary>(read once, at the first talk: Unity doesn't allow Application's API in a MonoBehaviour's static initializer)</summary>
         static bool? canDrawTalkCanvas;
 
-        VisualElement root, prompt, menu, menuGrid, mapLayer, mapBox, mapImage, arrow, loading, crowdButton, clockChip, ambientLayer;
+        VisualElement root, prompt, topRight, menu, menuGrid, mapLayer, mapBox, mapImage, arrow, loading, crowdButton, clockChip, ambientLayer;
         Label promptLabel, loadingLabel, crowdLabel, clockLabel, ambientJaLabel, ambientEnLabel;
         VisualElement who, concert, progress, concertNote, replay, nextSong, viewButton, walkButton;
         Label elapsed, concertTitle, concertSubtitle, concertNoteLabel, viewLabel, walkLabel;
@@ -234,6 +234,7 @@ namespace HasuCampus
             prompt.style.position = Position.Absolute;
             prompt.style.right = 48;
             prompt.style.bottom = 56;
+            KeyFirst(prompt, "E", 44);
             promptLabel = Text("", 30, prompt);
             prompt.RegisterCallback<ClickEvent>(e => { e.StopPropagation(); boot.Interact(); });
             prompt.style.display = DisplayStyle.None;
@@ -280,6 +281,7 @@ namespace HasuCampus
             clockChip.style.backgroundColor = new Color(0.05f, 0.08f, 0.14f, 0.78f);
             Radius(clockChip, 23);
             Border(clockChip, 2, new Color(1, 1, 1, 0.55f));
+            KeyFirst(clockChip, "K", 32);
             clockLabel = Text("", 22, clockChip, clock);
             clockChip.RegisterCallback<ClickEvent>(e => { e.StopPropagation(); boot.ShowClock(); });
             clockChip.style.display = DisplayStyle.None;
@@ -309,7 +311,7 @@ namespace HasuCampus
 
             // who you walk as: the button top right (where the browser has Home) and the menu; beside it the opt-in
             // crowd toggle (campus only, when the crowd's data is there)
-            var topRight = new VisualElement { pickingMode = PickingMode.Ignore };
+            topRight = new VisualElement { pickingMode = PickingMode.Ignore };
             topRight.style.position = Position.Absolute;
             topRight.style.right = 24;
             topRight.style.top = 24;
@@ -318,7 +320,8 @@ namespace HasuCampus
             crowdButton = Pill(null, Ink);
             crowdButton.style.backgroundColor = Color.white;
             crowdButton.style.marginRight = 14;
-            crowdLabel = Text("Crowd: Off (B)", 26, crowdButton);
+            KeyFirst(crowdButton, "B", 44);
+            crowdLabel = Text("Crowd: Off", 26, crowdButton);
             crowdButton.RegisterCallback<ClickEvent>(e => { e.StopPropagation(); boot.Crowd?.ToggleUserEnabled(); });
             crowdButton.style.display = DisplayStyle.None;
             topRight.Add(crowdButton);
@@ -391,25 +394,26 @@ namespace HasuCampus
             actions.style.justifyContent = Justify.FlexEnd;
             actions.style.maxWidth = Length.Percent(58);
             actions.style.marginLeft = 16;
-            VisualElement AddAction(string words, System.Action click) => AddLabelled(words, click, out _);
-            VisualElement AddLabelled(string words, System.Action click, out Label label)
+            VisualElement AddAction(string key, string words, System.Action click) => AddLabelled(key, words, click, out _);
+            VisualElement AddLabelled(string key, string words, System.Action click, out Label label)
             {
                 var pill = Pill(null, Color.white);
                 pill.style.backgroundColor = song.style.backgroundColor;
+                KeyFirst(pill, key, 44);
                 label = Text(words, 26, pill);
                 pill.RegisterCallback<ClickEvent>(e => { e.StopPropagation(); click(); });
                 actions.Add(pill);
                 return pill;
             }
             // (the show's views and walking in its crowd, where it has them: M17a's Arena / Stand and G)
-            viewButton = AddLabelled("", () => boot.Performances?.NextView(), out viewLabel);
-            walkButton = AddLabelled("", () => { var p = boot.Performances; p?.SetWalking(!p.Walking); }, out walkLabel);
-            replay = AddAction("Replay  (R)", () => boot.Performances?.Replay());
-            nextSong = AddAction("Next song  (N)", () => boot.Performances?.NextSong());
+            viewButton = AddLabelled("V", "", () => boot.Performances?.NextView(), out viewLabel);
+            walkButton = AddLabelled("G", "", () => { var p = boot.Performances; p?.SetWalking(!p.Walking); }, out walkLabel);
+            replay = AddAction("R", "Replay", () => boot.Performances?.Replay());
+            nextSong = AddAction("N", "Next song", () => boot.Performances?.NextSong());
             replay.style.marginRight = nextSong.style.marginRight = viewButton.style.marginRight = walkButton.style.marginRight = 14;
             replay.style.display = nextSong.style.display = viewButton.style.display = walkButton.style.display = DisplayStyle.None;
             foreach (var pill in actions.Children()) pill.style.marginBottom = 12;
-            AddAction("Leave  (Esc)", () => boot.Performances?.Leave()).style.marginBottom = 12;
+            AddAction("Esc", "Leave", () => boot.Performances?.Leave()).style.marginBottom = 12;
             concert.Add(actions);
             concert.style.display = DisplayStyle.None;
             root.Add(concert);
@@ -473,6 +477,9 @@ namespace HasuCampus
             else if (Talking && (Input.GetKeyDown(KeyCode.Space) || Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter))) Next();
             else if (!MenuOpen && OnCampus && Input.GetKeyDown(KeyCode.M)) ToggleMap();
 
+            // (a minigame has its clock and its way out in that corner: MinigameHud)
+            var corner = boot.Game != null ? DisplayStyle.None : DisplayStyle.Flex;
+            if (topRight.style.display != corner) topRight.style.display = corner;
             bool overlay = Talking || MenuOpen || fullMap;
             ShowPrompt(overlay ? null : boot.Prompt);
             // (hidden while talking or with a menu or the whole map open, when B doesn't toggle it either)
@@ -503,11 +510,11 @@ namespace HasuCampus
             var next = show.HasNextSong ? DisplayStyle.Flex : DisplayStyle.None;
             if (nextSong.style.display != next) nextSong.style.display = next;
             // the view's button names the one shown (hidden while she walks in the crowd: G or the walk button come back)
-            string viewWords = show.OffersViews && !show.Walking ? $"{show.ViewName}  (V)" : null;
+            string viewWords = show.OffersViews && !show.Walking ? show.ViewName : null;
             var views = viewWords != null ? DisplayStyle.Flex : DisplayStyle.None;
             if (viewButton.style.display != views) viewButton.style.display = views;
             if (viewWords != null && viewLabel.text != viewWords) viewLabel.text = viewWords;
-            string walkWords = show.CanWalk ? (show.Walking ? "Back to the view  (G)" : "Walk in the crowd  (G)") : null;
+            string walkWords = show.CanWalk ? (show.Walking ? "Back to the view" : "Walk in the crowd") : null;
             var walk = walkWords != null ? DisplayStyle.Flex : DisplayStyle.None;
             if (walkButton.style.display != walk) walkButton.style.display = walk;
             if (walkWords != null && walkLabel.text != walkWords) walkLabel.text = walkWords;
@@ -522,7 +529,7 @@ namespace HasuCampus
             bool on = boot.Crowd.UserEnabled;
             if (crowdButtonOn == on) return;
             crowdButtonOn = on;
-            crowdLabel.text = on ? "Crowd: On (B)" : "Crowd: Off (B)";
+            crowdLabel.text = on ? "Crowd: On" : "Crowd: Off";
             crowdButton.style.backgroundImage = on ? new StyleBackground(gradient) : new StyleBackground(StyleKeyword.None);
             crowdButton.style.backgroundColor = on ? Color.clear : Color.white;
             crowdButton.style.color = on ? Color.white : Ink;
@@ -592,7 +599,7 @@ namespace HasuCampus
             if (label == PromptText) return;
             PromptText = label;
             prompt.style.display = label != null ? DisplayStyle.Flex : DisplayStyle.None;
-            if (label != null) promptLabel.text = label + "  (E)";
+            if (label != null) promptLabel.text = label;
         }
 
         void ShowClockChip(string label)
@@ -600,7 +607,7 @@ namespace HasuCampus
             if (label == ClockText) return;
             ClockText = label;
             clockChip.style.display = label != null ? DisplayStyle.Flex : DisplayStyle.None;
-            if (label != null) clockLabel.text = label + "  (K)";
+            if (label != null) clockLabel.text = label;
         }
 
         void ShowAmbient(CampusLiving.AmbientBubble? bubble)
@@ -1034,6 +1041,18 @@ namespace HasuCampus
             tex.SetPixels32(pixels);
             tex.Apply();
             return Sprite.Create(tex, new Rect(0, 0, w, h), new Vector2(0.5f, 0.5f), 100f);
+        }
+
+        /// <summary>
+        /// A button's key first: the minigames' key cap (HudKit.KeyCap, the game's glossy button with the key on it) before
+        /// its words, as their prompts have it (the text guide's glyph first, across the campus: the user, 2026-12-25).
+        /// </summary>
+        static void KeyFirst(VisualElement button, string key, float height)
+        {
+            var cap = HudKit.KeyCap(key, height);
+            cap.style.marginRight = height * 0.3f;
+            cap.style.marginLeft = -height * 0.2f;
+            button.Add(cap);
         }
 
         /// <summary>A rounded button: the site's gradient (or a plain colour set after), text in `ink`.</summary>

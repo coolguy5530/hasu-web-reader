@@ -35,8 +35,33 @@ public abstract class CampusPlayModeTest
         NUnit.Framework.Assert.IsTrue(done(), what);
     }
 
+    /// <summary>
+    /// The HUD's panel drawn into a texture of its own for the pictures and clips (only with CAMPUS_HUD_SHOTS=1: its
+    /// shaders need the Metal cache warm), or null; the teardown lets it go.
+    /// </summary>
+    RenderTexture panelTexture;
+    /// <summary>The user's own tip flags, as they were before a test forgot them (restored at teardown).</summary>
+    readonly System.Collections.Generic.Dictionary<string, int?> tipsWere = new System.Collections.Generic.Dictionary<string, int?>();
+
+    /// <summary>The minigame's tips shown again for the test's clip; the user's own flags come back at teardown.</summary>
+    protected void ForgetTips(params string[] ids)
+    {
+        foreach (var id in ids)
+        {
+            string key = MinigameHud.TipPref(id);
+            if (!tipsWere.ContainsKey(id)) tipsWere[id] = PlayerPrefs.HasKey(key) ? PlayerPrefs.GetInt(key) : (int?)null;
+        }
+        MinigameHud.ForgetTips(ids);
+    }
+
+    protected RenderTexture HudShots(CampusBootstrap boot)
+    {
+        if (CampusPictures.HudShots && panelTexture == null) boot.Hud.Panel.targetTexture = panelTexture = new RenderTexture(1280, 720, 24);
+        return panelTexture;
+    }
+
     /// <summary>A 1280 × 720 picture that must show something drawn: not mostly dark, not the error shader's magenta.</summary>
-    protected static void Drawn(Camera cam, string name) => Shot(cam, name, 1280, 720, image =>
+    protected static void Drawn(Camera cam, string name, RenderTexture hud = null) => CampusPictures.Shot(cam, name, 1280, 720, hud, image =>
     {
         int lit = 0, magenta = 0;
         foreach (var p in image.GetPixels32())
@@ -67,6 +92,14 @@ public abstract class CampusPlayModeTest
         if (Camera.main != null) Object.Destroy(Camera.main.gameObject);
         // CampusBootstrap.OnDestroy unloads its place and destroys the members.
         for (int i = 0; i < 5; i++) yield return null;
+        if (panelTexture != null) { panelTexture.Release(); Object.Destroy(panelTexture); panelTexture = null; }
+        foreach (var kv in tipsWere)
+        {
+            if (kv.Value is int v) PlayerPrefs.SetInt(MinigameHud.TipPref(kv.Key), v);
+            else PlayerPrefs.DeleteKey(MinigameHud.TipPref(kv.Key));
+        }
+        if (tipsWere.Count > 0) PlayerPrefs.Save();
+        tipsWere.Clear();
         yield return TearDownMore();
     }
 }

@@ -36,6 +36,8 @@ namespace HasuCampus
 
         /// <summary>Whether a round is under way (or its result is shown).</summary>
         public abstract bool Running { get; }
+        /// <summary>Its HUD while it runs (MinigameHud), or null.</summary>
+        public abstract MinigameHud Hud { get; }
         /// <summary>Build the place in the active scene (its set, its cast); false if it can't be.</summary>
         protected abstract IEnumerator Build(Action<bool> done);
         public abstract void Begin();

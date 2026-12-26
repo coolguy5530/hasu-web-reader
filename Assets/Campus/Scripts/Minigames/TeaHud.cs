@@ -1,107 +1,126 @@
 using System.Collections.Generic;
 using UnityEngine;
-using UnityEngine.UI;
+using UnityEngine.UIElements;
+using static HasuCampus.HudKit;
 
 namespace HasuCampus
 {
-    /// <summary>Tea's HUD (MinigameHud, and): the order (who, how much, her patience) and the cup's gauge.</summary>
+    /// <summary>
+    /// Tea's HUD (MinigameHud, and): the order top middle on the plum pill (her face, her name in Japanese and English,
+    /// the cup and how much, her patience as the game's ring, blue turning to the orange voltage ring as it runs low),
+    /// and the cup right as the rhythm HUD's bar stood up: the tea rising in its own colour over the order's band
+    /// (within 20 ml in the score gradient, within 50 ml dimmed), the ml under it while the readout's on.
+    /// </summary>
     public sealed class TeaHud : MinigameHud
     {
-        static readonly Color Tea = new Color32(0xc8, 0x7a, 0x3a, 0xff);
-        static readonly Color PerfectBand = new Color(0.55f, 1f, 0.6f, 0.75f), GoodBand = new Color(1f, 0.92f, 0.5f, 0.4f);
-        const float GaugeHeight = 300;
+        static readonly Color Tea = Hex("#c87a3a", 0.92f);
+        const float BarHeight = 450;
 
-        readonly GameObject orderBox, gauge;
-        readonly Text guest, want, gaugeLabel;
-        readonly RawImage face;
-        readonly Image patience, fill, perfectBand, goodBand;
+        readonly VisualElement order, face, cup;
+        readonly HudText ja, en, want, ml;
+        readonly RingGauge patience;
+        readonly Bar gauge;
         /// <summary>The guests' face icons, each loaded once (null for one without its PNG).</summary>
         readonly Dictionary<int, Texture2D> icons = new Dictionary<int, Texture2D>();
+        int faceShown = -1;
 
-        public TeaHud(Camera cam) : base(cam, "Tea HUD")
+        public TeaHud(CampusHud hud) : base(hud, "Tea HUD")
         {
-            // the order, top middle: her face, "Tea for her", how much, her patience under it
-            orderBox = Box("Order", root.transform, Panel);
-            Place(orderBox, new Vector2(0.5f, 1), new Vector2(0, -20), new Vector2(460, 104));
-            var faceGo = new GameObject("Face", typeof(RectTransform), typeof(RawImage));
-            faceGo.transform.SetParent(orderBox.transform, false);
-            face = faceGo.GetComponent<RawImage>();
-            Place(faceGo, new Vector2(0, 0.5f), new Vector2(16, 6), new Vector2(72, 72), new Vector2(0, 0.5f));
-            guest = Text(orderBox, "Guest", 24, Color.white, TextAnchor.UpperLeft, new Vector2(0, 1), new Vector2(104, -12), new Vector2(340, 30));
-            want = Text(orderBox, "Want", 18, Soft, TextAnchor.UpperLeft, new Vector2(0, 1), new Vector2(104, -44), new Vector2(340, 24));
-            var bar = Box("Patience bar", orderBox.transform, new Color(1, 1, 1, 0.12f));
-            Place(bar, new Vector2(0, 0), new Vector2(104, 14), new Vector2(336, 10), new Vector2(0, 0));
-            patience = Box("Patience", bar.transform, Accent).GetComponent<Image>();
-            Stretch(patience.rectTransform);
+            var row = Centred(play, 21);
+            order = Pill(Hex("#4d313f", 0.78f), Pink, 135);
+            order.style.width = 600;
+            order.style.paddingLeft = 21;
+            order.style.paddingRight = 24;
+            Radius(order, 39);
+            face = new VisualElement { pickingMode = PickingMode.Ignore };
+            face.style.width = face.style.height = 105;
+            face.style.flexShrink = 0;
+            order.Add(face);
+            var words = new VisualElement { pickingMode = PickingMode.Ignore };
+            words.style.flexGrow = 1;
+            words.style.marginLeft = 21;
+            var names = new VisualElement { pickingMode = PickingMode.Ignore };
+            names.style.flexDirection = FlexDirection.Row;
+            names.style.alignItems = Align.FlexEnd;
+            ja = Text("", 39, Shadow);
+            names.Add(ja);
+            en = Text("", 30, Shadow);
+            en.style.marginLeft = 18;
+            en.style.marginBottom = 3;
+            names.Add(en);
+            words.Add(names);
+            want = Text("", 27, Shadow, ink: Hex("#ffd6ea"));
+            want.style.unityTextAlign = TextAnchor.MiddleLeft;
+            want.style.marginTop = 9;
+            words.Add(want);
+            order.Add(words);
+            patience = new RingGauge(84);
+            order.Add(patience);
+            row.Add(order);
 
-            // the cup's gauge, right: the tea rising, the order's bands (Perfect within ±20 ml, Good ±50)
-            gauge = Box("Gauge", root.transform, Panel);
-            Place(gauge, new Vector2(1, 0.5f), new Vector2(-40, 0), new Vector2(56, GaugeHeight + 16), new Vector2(1, 0.5f));
-            goodBand = Band("Good", GoodBand);
-            perfectBand = Band("Perfect", PerfectBand);
-            fill = Box("Tea", gauge.transform, Tea).GetComponent<Image>();
-            var fr = fill.rectTransform;
-            fr.anchorMin = fr.anchorMax = new Vector2(0.5f, 0);
-            fr.pivot = new Vector2(0.5f, 0);
-            fr.anchoredPosition = new Vector2(0, 8);
-            gaugeLabel = Text(root, "Gauge label", 18, Color.white, TextAnchor.MiddleCenter, new Vector2(1, 0.5f), new Vector2(-12, -GaugeHeight / 2 - 30), new Vector2(110, 26), new Vector2(1, 0.5f));
+            cup = Box(play);
+            cup.style.right = 72;
+            cup.style.top = 300;
+            cup.style.alignItems = Align.Center;
+            gauge = new Bar();
+            gauge.style.width = 39;
+            gauge.style.height = BarHeight;
+            gauge.fillColour = Tea;
+            cup.Add(gauge);
+            ml = Text("", 27, Shadow);
+            ml.style.marginTop = 15;
+            cup.Add(ml);
         }
 
-        Image Band(string name, Color c)
+        /// <summary>The order: who (her face from tools/make_ui_assets.py's icons; her names), how much, and her patience (0-1).</summary>
+        public void ShowOrder(int cid, string nameJa, string nameEn, TeaRules.Tier tier, bool numbers, float patienceLeft)
         {
-            var b = Box(name, gauge.transform, c).GetComponent<Image>();
-            var r = b.rectTransform;
-            r.anchorMin = r.anchorMax = new Vector2(0.5f, 0);
-            r.pivot = new Vector2(0.5f, 0);
-            return b;
+            Show(order, true);
+            if (cid != faceShown)
+            {
+                faceShown = cid;
+                if (!icons.TryGetValue(cid, out var icon)) icons[cid] = icon = CampusHud.Icon(cid);
+                face.style.backgroundImage = icon != null ? new StyleBackground(icon) : new StyleBackground(StyleKeyword.None);
+            }
+            Set(ja, nameJa ?? "");
+            Show(ja, nameJa != null);
+            Set(en, nameEn);
+            Set(want, numbers ? $"{TeaRules.Name(tier)} cup · {TeaRules.Target(tier):F0} ml" : $"{TeaRules.Name(tier)} cup");
+            patience.Set(patienceLeft);
+            patience.Ring(patienceLeft > 0.3f ? "ui_sc2_ingame_gage_ap" : "ui_sc2_ingame_gage_voltage");
         }
 
-        /// <summary>The order: who (her face from tools/make_ui_assets.py's icons), how much, and her patience (0-1).</summary>
-        public void ShowOrder(int cid, string name, TeaRules.Tier tier, bool numbers, float patienceLeft)
-        {
-            orderBox.SetActive(true);
-            guest.text = $"Tea for {name}";
-            want.text = numbers ? $"{TeaRules.Name(tier)} · {TeaRules.Target(tier):F0} ml" : TeaRules.Name(tier);
-            if (!icons.TryGetValue(cid, out var icon)) icons[cid] = icon = CampusHud.Icon(cid);
-            face.texture = icon;
-            face.color = face.texture != null ? Color.white : Color.clear;
-            patience.rectTransform.anchorMax = new Vector2(Mathf.Clamp01(patienceLeft), 1);
-            patience.color = patienceLeft > 0.3f ? Accent : new Color(1f, 0.45f, 0.45f);
-        }
-
-        /// <summary>The gauge: the tea in the cup (ml), the order's bands, its numbers or not, and faded past half or not.</summary>
+        /// <summary>The cup: the tea in it (ml), the order's bands, its ml or not, and faded past half or not.</summary>
         public void ShowGauge(float volume, float target, bool numbers, bool fadePastHalf)
         {
-            gauge.SetActive(true);
-            float k = GaugeHeight / TeaRules.Cap;
-            Band(goodBand, target - 50, target + 50, k);
-            Band(perfectBand, target - 20, target + 20, k);
-            fill.rectTransform.sizeDelta = new Vector2(36, Mathf.Min(volume, TeaRules.Cap) * k);
-            fill.color = fadePastHalf && volume > TeaRules.Cap / 2 ? new Color(Tea.r, Tea.g, Tea.b, 0.08f) : Tea;
-            gaugeLabel.gameObject.SetActive(numbers);
-            gaugeLabel.text = $"{volume:F0} ml";
+            Show(cup, true);
+            gauge.zoneCentre = target / TeaRules.Cap;
+            gauge.zoneWidth = 2 * TeaRules.PerfectWithin / TeaRules.Cap;
+            gauge.bandCentre = gauge.zoneCentre;
+            gauge.bandWidth = 2 * TeaRules.GoodWithin / TeaRules.Cap;
+            gauge.fill = Mathf.Min(volume, TeaRules.Cap) / TeaRules.Cap;
+            gauge.fadeAbove = fadePastHalf ? 0.5f : -1;
+            gauge.Changed();
+            Show(ml, numbers);
+            if (numbers) Set(ml, $"{volume:F0} ml");
         }
 
-        static void Band(Image b, float from, float to, float k)
+        /// <summary>The score, the combo (her run of Perfects), the cup of the round, and the time left.</summary>
+        public void ShowStats(TeaRound r)
         {
-            from = Mathf.Clamp(from, 0, TeaRules.Cap);
-            to = Mathf.Clamp(to, 0, TeaRules.Cap);
-            b.rectTransform.anchoredPosition = new Vector2(0, 8 + from * k);
-            b.rectTransform.sizeDelta = new Vector2(48, (to - from) * k);
+            Score(r.score, r.streak);
+            Counter($"CUP {Mathf.Min(r.orderIndex + 1, TeaRules.Orders)} / {TeaRules.Orders}");
+            Clock(Countdown(r.timeLeft));
         }
-
-        public void ShowStats(TeaRound r) =>
-            Stats($"Score {r.score}   Streak {r.streak}\nCup {Mathf.Min(r.orderIndex + 1, TeaRules.Orders)} / {TeaRules.Orders}   " +
-                $"{Mathf.FloorToInt(r.timeLeft / 60)}:{Mathf.FloorToInt(r.timeLeft % 60):D2}");
 
         public void ShowResult(TeaRound r, int best, bool newBest) =>
-            ShowResult(TeaRules.Rank(r.score), r.score, best, newBest, $"Perfect {r.perfects}   Good {r.goods}", "the club room");
+            ShowResult(TeaRules.Rank(r.score), "SCORE", Number(r.score), Number(best), newBest,
+                Row.Judged("perfect", r.perfects), Row.Judged("good", r.goods), Row.Judged("miss", r.orderIndex - r.perfects - r.goods));
 
         protected override void HideOwn()
         {
-            orderBox.SetActive(false);
-            gauge.SetActive(false);
-            gaugeLabel.gameObject.SetActive(false);
+            Show(order, false);
+            Show(cup, false);
         }
 
         public override void Destroy()

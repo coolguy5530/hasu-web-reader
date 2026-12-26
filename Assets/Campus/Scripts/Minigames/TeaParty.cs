@@ -3,6 +3,7 @@ using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
 using UnityEngine;
+using Part = HasuCampus.HudKit.Part;
 
 namespace HasuCampus
 {
@@ -36,6 +37,8 @@ namespace HasuCampus
         static readonly int[] GuestOrder = { 1021, 1041, 1032, 1033, 1031, 1042, 1043, 1051, 1052 };
         static readonly Dictionary<int, string> OtherNames = new Dictionary<int, string> { [1021] = "Kozue" };
         const string BestKey = "campus.tea.best";
+        /// <summary>Its one-time tips' ids (MinigameHud.Tip).</summary>
+        public const string TipBand = "tea.band", TipNumbers = "tea.numbers", TipFade = "tea.fade";
         /// <summary>A test's seed for the orders (else the clock's).</summary>
         public static int? FixedSeed;
 
@@ -160,6 +163,7 @@ namespace HasuCampus
         }
 
         string NameOf(int cid) => boot.Talks?.Of(cid)?.name ?? (OtherNames.TryGetValue(cid, out var n) ? n : cid.ToString());
+        string JapaneseNameOf(int cid) => boot.Talks?.Of(cid)?.ja ?? (cid == 1021 ? Kozue : null);
 
         /// <summary>The scene's background picture where it stands (a sprite there: its size in metres), from tools/make_ui_assets.py's PNG.</summary>
         void Background((string id, Vector3 position, Vector2 size)? b)
@@ -182,11 +186,12 @@ namespace HasuCampus
 
         /// <summary>Start: her where Kaho pours, the story's camera, the HUD, a round.</summary>
         public override bool Running => Round != null;
+        public override MinigameHud Hud => hud;
 
         public override void Begin()
         {
             TakeCamera(false, 0, 0, Color.black);
-            hud = new TeaHud(cam);
+            hud = new TeaHud(boot.Hud) { Again = NewRound, Back = () => boot.LeaveGame() };
             boot.Player.held = true;
             boot.Player.wantSpeed = 0;
             // (she came in walking: standing now, or her walk's loop would leave her metres off)
@@ -279,11 +284,14 @@ namespace HasuCampus
             if (r.phase != TeaRound.Phase.Result)
             {
                 int seat = r.phase == TeaRound.Phase.Serving || r.phase == TeaRound.Phase.Handing ? r.chosen : r.order.seat;
-                hud.ShowOrder(SeatCids[r.order.seat], NameOf(SeatCids[r.order.seat]), r.order.tier, TeaRules.ShowsNumbers(r.orderIndex), r.patience / r.patienceMax);
+                int cid = SeatCids[r.order.seat];
+                hud.ShowOrder(cid, JapaneseNameOf(cid), NameOf(cid), r.order.tier, TeaRules.ShowsNumbers(r.orderIndex), r.patience / r.patienceMax);
                 hud.ShowGauge(r.volume, r.order.Target, TeaRules.ShowsNumbers(r.orderIndex), TeaRules.FadesPastHalf(r.orderIndex));
-                hud.Hint(r.phase == TeaRound.Phase.Order ? "Hold Space to pour" :
-                         r.phase == TeaRound.Phase.Pouring ? "Let go of Space to stop" :
-                         r.phase == TeaRound.Phase.Serving ? $"A / D: serve {NameOf(SeatCids[seat])}?   Space: serve" : "");
+                if (r.phase == TeaRound.Phase.Order) hud.Hint(Part.Words("Hold"), Part.Key("Space"), Part.Words("Pour"));
+                else if (r.phase == TeaRound.Phase.Pouring) hud.Hint(Part.Words("Let go to stop"));
+                else if (r.phase == TeaRound.Phase.Serving)
+                    hud.Hint(Part.Key("A"), Part.Key("D"), Part.Words("Guest"), Part.Gap, Part.Key("Space"), Part.Words($"Serve {NameOf(SeatCids[seat])}"));
+                else hud.Hint();
             }
             hud.ShowStats(r);
         }
@@ -291,6 +299,10 @@ namespace HasuCampus
         void OnOrder()
         {
             orderWas = Round.orderIndex;
+            // (a tip at the order it's wanted: the band on the first, the readout gone on the third, the tea hidden on the fifth)
+            if (Round.orderIndex == 0) hud.Tip(TipBand, "Let go inside the bright band");
+            else if (Round.orderIndex == 2) hud.Tip(TipNumbers, "No ml readout from here");
+            else if (Round.orderIndex == 4) hud.Tip(TipFade, "The tea hides past half now");
             var me = boot.Player;
             me.EndAct();
             DropHeld();
@@ -338,10 +350,10 @@ namespace HasuCampus
         {
             var r = Round;
             var g = r.lastGrade.Value;
-            hud.Flash(g == TeaRules.Grade.Perfect ? $"Perfect!  +{r.lastPoints}" : g == TeaRules.Grade.Good ? $"Good  +{r.lastPoints}" :
-                      g == TeaRules.Grade.Miss ? "Not quite…" : g == TeaRules.Grade.Spilled ? "Spilled!" :
-                      g == TeaRules.Grade.Late ? "Too slow…" : "That wasn't her order",
-                      g == TeaRules.Grade.Perfect ? MinigameHud.Good : g == TeaRules.Grade.Good ? MinigameHud.Fair : MinigameHud.Bad);
+            if (g == TeaRules.Grade.Perfect) hud.Judge("perfect", r.lastPoints);
+            else if (g == TeaRules.Grade.Good) hud.Judge("good", r.lastPoints);
+            else hud.Judge("miss", 0, g == TeaRules.Grade.Miss ? $"{Mathf.CeilToInt(Mathf.Abs(r.lastOff))} ml {(r.lastOff > 0 ? "over" : "short")}" :
+                g == TeaRules.Grade.Spilled ? "Spilled" : g == TeaRules.Grade.Late ? "Too slow" : "Wrong guest");
             if (streaming) { Swap(teapot); streaming = false; }
             CampusSound.Stop(this, pouring, PourFadeOut);
             pouring = null;
@@ -379,7 +391,7 @@ namespace HasuCampus
             pouring = null;
             var (best, newBest) = SaveBest(BestKey, Round.score);
             hud.ShowResult(Round, best, newBest);
-            hud.Hint("");
+            hud.Hint();
             Shot(resultShot);
         }
 

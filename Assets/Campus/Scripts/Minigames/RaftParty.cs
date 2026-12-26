@@ -2,6 +2,7 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
+using Part = HasuCampus.HudKit.Part;
 
 namespace HasuCampus
 {
@@ -31,6 +32,9 @@ namespace HasuCampus
         /// <summary>Ours: how far below the water her feet are while she floats (m), her chest at the waterline.</summary>
         const float FloatDepth = -1.15f;
         const string BestKey = "campus.rafting.best";
+        /// <summary>Its one-time tips' ids (MinigameHud.Tip), and the branch's wear (%) at which the second shows.</summary>
+        public const string TipSides = "rafting.sides", TipBranch = "rafting.branch";
+        const float BranchTipAt = 60;
 
         public RaftRound Round { get; private set; }
         public Func<KeyCode, bool> KeyDown = Input.GetKeyDown;
@@ -51,6 +55,7 @@ namespace HasuCampus
         bool snappedWas;
 
         public override bool Running => Round != null;
+        public override MinigameHud Hud => hud;
 
         protected override IEnumerator Build(Action<bool> done)
         {
@@ -97,7 +102,7 @@ namespace HasuCampus
         {
             TakeCamera(true, CameraPitch, CameraDistance, LakePlace.Horizon);
             boot.Follow.yaw = StartYaw;
-            hud = new RaftHud(cam);
+            hud = new RaftHud(boot.Hud) { Again = NewRound, Back = () => boot.LeaveGame() };
             boot.Player.held = true;
             boot.Player.wantSpeed = 0;
             boot.Player.Stand();
@@ -174,7 +179,7 @@ namespace HasuCampus
                 snappedWas = true;
                 CampusSound.Play(this, SnapSound);
                 if (brokenItem != null) Attach(ref oar, brokenItem.Value);
-                hud.Flash("The branch snapped!", MinigameHud.Bad);
+                hud.Shout("BRANCH SNAPPED", HudKit.Orange, 0, "Weaker strokes now");
             }
             if (r.phase != phaseWas)
             {
@@ -192,8 +197,11 @@ namespace HasuCampus
             if (r.phase != RaftRound.Phase.Result)
             {
                 hud.Show(r);
-                hud.Hint(r.phase == RaftRound.Phase.Floating ? "Space, Space, Space…" :
-                         r.phase == RaftRound.Phase.Paddling ? "A / D: paddle left and right in turn (on one side again and again, she tips over)" : "");
+                if (r.phase == RaftRound.Phase.Floating) hud.Hint(Part.Words("Tap"), Part.Key("Space", pulse: true), Part.Words("fast"), Part.Gap, Part.Words("Climb on"));
+                else if (r.phase == RaftRound.Phase.Paddling) hud.Hint(Part.Key("A"), Part.Key("D"), Part.Words("Paddle"));
+                else hud.Hint();
+                if (r.phase == RaftRound.Phase.Paddling && r.strokes > 0) hud.Tip(TipSides, "Switch sides each stroke");
+                if (!r.snapped && r.branch < BranchTipAt) hud.Tip(TipBranch, "Rest or the branch wears");
             }
         }
 
@@ -201,7 +209,7 @@ namespace HasuCampus
         {
             boot.Player.Act(motions[Fall].a, motions[Fall].l);
             CampusSound.Play(this, SplashSound);
-            hud.Flash("Over she goes!", MinigameHud.Bad);
+            hud.Shout("CAPSIZED", HudKit.Orange);
         }
 
         /// <summary>In the water: the raft and the wake gone, floating (04330), with the human-sized splash where she went in.</summary>
@@ -218,7 +226,7 @@ namespace HasuCampus
         void OnFinish()
         {
             boot.Player.Act(motions[Lunge].a, motions[Lunge].l);
-            hud.Flash("Across!", MinigameHud.Good);
+            hud.Shout("Made it across!", HudKit.Pink);
         }
 
         void OnResult()
@@ -229,10 +237,8 @@ namespace HasuCampus
             // (the best is the quickest crossing, in hundredths of a second; one not finished isn't kept)
             var (best, newBest) = r.finished ? SaveBest(BestKey, Mathf.RoundToInt(r.time * 100), lowerIsBetter: true)
                 : (PlayerPrefs.GetInt(BestKey, int.MaxValue), false);
-            string Seconds(int hundredths) => $"{hundredths / 100f:F1} s";
-            hud.ShowResult(RaftRules.Rank(r.time, r.finished), r.finished ? Seconds(Mathf.RoundToInt(r.time * 100)) : "Out of time",
-                best == int.MaxValue ? null : Seconds(best), newBest, r.finished ? $"capsized {r.capsizes}" : $"{Mathf.Max(0, r.Left):F0} m short", "the campus");
-            hud.Hint("");
+            hud.ShowResult(r, best, newBest);
+            hud.Hint();
         }
 
         public override void Cleanup()

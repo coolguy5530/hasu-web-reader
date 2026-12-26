@@ -2,6 +2,7 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
+using Part = HasuCampus.HudKit.Part;
 
 namespace HasuCampus
 {
@@ -28,6 +29,10 @@ namespace HasuCampus
         const float PierYaw = 180;
         const float CameraPitch = 14, CameraDistance = 3.2f;
         const string BestKey = "campus.fishing.best";
+        /// <summary>Its one-time tips' ids (MinigameHud.Tip).</summary>
+        public const string TipWait = "fishing.wait", TipLine = "fishing.line";
+        /// <summary>Ours (composed): a nibble twitches the rod (°, s) and plays the bite's sound softly.</summary>
+        const float TwitchAngle = 5, TwitchTime = 0.3f, NibbleVolume = 0.35f;
         public static int? FixedSeed;
 
         public FishRound Round { get; private set; }
@@ -44,10 +49,14 @@ namespace HasuCampus
         GameObject rod, fishOnLine;
         AudioSource biting;
         FishRound.Phase phaseWas;
-        int endedWas;
+        int endedWas, nibbledWas;
+        Quaternion rodRest;
+        float twitchAt = -99;
+        AudioSource nibbling;
         bool heldUp;
 
         public override bool Running => Round != null;
+        public override MinigameHud Hud => hud;
 
         protected override IEnumerator Build(Action<bool> done)
         {
@@ -78,7 +87,7 @@ namespace HasuCampus
         {
             TakeCamera(true, CameraPitch, CameraDistance, LakePlace.Horizon);
             boot.Follow.yaw = PierYaw;
-            hud = new FishHud(cam);
+            hud = new FishHud(boot.Hud) { Again = NewRound, Back = () => boot.LeaveGame() };
             boot.Player.held = true;
             boot.Player.wantSpeed = 0;
             boot.Player.Stand();
@@ -110,6 +119,9 @@ namespace HasuCampus
             }
             Round.Update(Time.deltaTime, KeyHeld(KeyCode.Space), KeyDown(KeyCode.Space));
             var r = Round;
+            if (r.phase == FishRound.Phase.Waiting && r.nibbled > nibbledWas) OnNibble();
+            nibbledWas = r.phase == FishRound.Phase.Waiting ? r.nibbled : 0;
+            Twitch();
             if (r.ended != endedWas) { endedWas = r.ended; OnEnded(); }
             if (r.phase != phaseWas)
             {
@@ -131,9 +143,10 @@ namespace HasuCampus
             if (r.phase != FishRound.Phase.Result)
             {
                 hud.Show(r);
-                hud.Hint(r.phase == FishRound.Phase.Waiting ? "Wait for the bite (pressing now scares it)" :
-                         r.phase == FishRound.Phase.Bite ? "Space!" :
-                         r.phase == FishRound.Phase.Fight ? "Hold Space to pull, let go to give line" : "");
+                // (no prompt while she waits: pressing then only scares the fish)
+                if (r.phase == FishRound.Phase.Bite) hud.Hint(Part.Key("Space"), Part.Words("Hook"));
+                else if (r.phase == FishRound.Phase.Fight) hud.Hint(Part.Words("Hold"), Part.Key("Space"), Part.Words("Reel in"));
+                else hud.Hint();
             }
         }
 
@@ -141,6 +154,24 @@ namespace HasuCampus
         {
             if (rod != null) Destroy(rod);
             rod = StoryScene.Attach(boot.Player, prefabs[item.id], item);
+            if (rod != null) rodRest = rod.transform.localRotation;
+        }
+
+        /// <summary>A nibble: the rod twitches and the bite's sound plays softly, for a moment.</summary>
+        void OnNibble()
+        {
+            twitchAt = Time.time;
+            CampusSound.Stop(this, nibbling, 0);
+            nibbling = CampusSound.Play(this, BiteSound, NibbleVolume);
+        }
+
+        void Twitch()
+        {
+            float t = Time.time - twitchAt;
+            if (nibbling != null && t >= TwitchTime) { CampusSound.Stop(this, nibbling, 0.15f); nibbling = null; }
+            if (rod == null || t > TwitchTime + Time.deltaTime) return;
+            float a = t < TwitchTime ? TwitchAngle * Mathf.Sin(t / TwitchTime * Mathf.PI * 2) : 0;
+            rod.transform.localRotation = rodRest * Quaternion.Euler(a, 0, 0);
         }
 
         /// <summary>Rod out, line in the water: the story's standing pose with the rod (04311).</summary>
@@ -150,15 +181,24 @@ namespace HasuCampus
             StopBite();
             Hold(rodStanding);
             boot.Player.Act(motions[Stand].a, motions[Stand].l);
+            hud.Tip(TipWait, "Wait for the bite");
         }
 
-        void OnBite() => biting = CampusSound.Play(this, BiteSound, 1, 0, loop: true);
+        void OnBite()
+        {
+            CampusSound.Stop(this, nibbling, 0);
+            nibbling = null;
+            biting = CampusSound.Play(this, BiteSound, 1, 0, loop: true);
+            hud.Callout("BITE!", Round.biteWindow);
+        }
 
         /// <summary>Struck: she snatches the rod up (05270), into her left hand as Hime's.</summary>
         void OnFight()
         {
             Hold(rodFighting);
             boot.Player.Act(motions[Snatch].a, motions[Snatch].l);
+            hud.HideCallout();
+            hud.Tip(TipLine, "Keep the marker in the bright band");
         }
 
         void OnEnded()
@@ -171,10 +211,15 @@ namespace HasuCampus
                 heldUp = false;
                 fishOnLine = StoryScene.Attach(boot.Player, prefabs[fishItem.id], fishItem);
                 boot.Player.Act(motions[Look].a, motions[Look].l);
-                hud.Flash($"{r.fish.name}!  +{r.lastPoints}", r.fish.diff >= 4 ? MinigameHud.Fair : MinigameHud.Good);
+                hud.Shout("CAUGHT", HudKit.Pink, r.lastPoints, r.fish.name);
             }
-            else hud.Flash(r.lastLoss == FishRound.Loss.Scared ? "Too soon: it swam off" : r.lastLoss == FishRound.Loss.Late ? "Too late…" :
-                           r.lastLoss == FishRound.Loss.Snapped ? "The line snapped!" : "It slipped away…", MinigameHud.Bad);
+            else
+            {
+                hud.HideCallout();
+                var (word, cause) = r.lastLoss == FishRound.Loss.Scared ? ("TOO SOON", "It swam off") : r.lastLoss == FishRound.Loss.Late ? ("TOO LATE", "It let go") :
+                                    r.lastLoss == FishRound.Loss.Snapped ? ("SNAPPED", "Line too tight") : ("GOT AWAY", "Line too slack");
+                hud.Shout(word, HudKit.Orange, 0, cause);
+            }
         }
 
         void StopBite()
@@ -189,13 +234,15 @@ namespace HasuCampus
             Hold(rodStanding);
             boot.Player.Act(motions[Stand].a, motions[Stand].l);
             var (best, newBest) = SaveBest(BestKey, Round.score);
-            hud.ShowResult(FishRules.Rank(Round.score), Round.score, best, newBest, $"{Round.caught} caught", "the campus");
-            hud.Hint("");
+            hud.ShowResult(Round, best, newBest);
+            hud.Hint();
         }
 
         public override void Cleanup()
         {
             StopBite();
+            CampusSound.Stop(this, nibbling, 0);
+            nibbling = null;
             if (rod != null) Destroy(rod);
             if (fishOnLine != null) Destroy(fishOnLine);
             rod = fishOnLine = null;

@@ -167,8 +167,8 @@ public class CampusBudsTest : CampusPlayModeTest
             yield return Frames(2);
             Assert.AreEqual("Otome Anthology", boot.Hud.ConcertTitle);
             Assert.AreEqual(BudsShow.LightingNote, boot.Hud.ConcertNote);
-            Assert.AreEqual("Arena  (V)", boot.Hud.ConcertView);
-            Assert.AreEqual("Walk in the crowd  (G)", boot.Hud.ConcertWalk);
+            Assert.AreEqual("Arena", boot.Hud.ConcertView);
+            Assert.AreEqual("Walk in the crowd", boot.Hud.ConcertWalk);
             Assert.AreEqual(4, buds.Performers.Count);
             Assert.Less(Vector3.Distance(cam.transform.position, arena.position), 1e-3f, "the Arena camera");
             Assert.AreEqual(arena.fov, cam.fieldOfView, 1e-3f);

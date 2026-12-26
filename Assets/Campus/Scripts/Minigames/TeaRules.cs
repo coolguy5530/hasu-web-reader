@@ -31,6 +31,8 @@ namespace HasuCampus
 
         /// <summary>A cup's grade by its accuracy: Perfect from 92 (±20 ml), Good from 80 (customer.gd's pass), else a miss.</summary>
         public static Grade Judge(float accuracy) => accuracy >= 92 ? Grade.Perfect : accuracy >= 80 ? Grade.Good : Grade.Miss;
+        /// <summary>Those grades as ml either side of the order (8% and 20% of the cup): the gauge's bands.</summary>
+        public const float PerfectWithin = Cap * 0.08f, GoodWithin = Cap * 0.2f;
 
         /// <summary>The points a grade is worth before the tip and the streak.</summary>
         public static int Base(Grade g) => g == Grade.Perfect ? 100 : g == Grade.Good ? 70 : 0;
@@ -91,6 +93,8 @@ namespace HasuCampus
         /// <summary>The last cup's grade and points (null before the first).</summary>
         public TeaRules.Grade? lastGrade { get; private set; }
         public int lastPoints { get; private set; }
+        /// <summary>How far the last cup was off its order (ml, + over), for a miss's cause.</summary>
+        public float lastOff { get; private set; }
         /// <summary>The guest the last cup went to (whoever drinks it), or -1.</summary>
         public int servedSeat { get; private set; } = -1;
         /// <summary>Counts up each time a cup is graded (the view's cue to show it).</summary>
@@ -175,6 +179,7 @@ namespace HasuCampus
             if (g == TeaRules.Grade.Perfect) perfects++;
             if (g == TeaRules.Grade.Good) goods++;
             lastGrade = g;
+            lastOff = volume - order.Target;
             servedSeat = seat;
             graded++;
             int last = order.seat;
