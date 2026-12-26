@@ -7,7 +7,7 @@ import type { StageSet } from "./engine/data";
 import { Live } from "./engine/live";
 import { Wait } from "./wait";
 import { Voices } from "./view/voices";
-import { StageSound } from "./view/sound";
+import { RESULT_MUSIC, StageSound } from "./view/sound";
 import { StageView, type StageCast } from "./view/stage";
 import type { MenuPage } from "./view/ui/liveScreen";
 import { runContextLost, runFinished, runFrame, runSkipped, runStarted } from "./telemetry";
@@ -234,7 +234,21 @@ export class Play {
     this.go("clear");
     this.view.state("finish");
     this.sound?.effect("se_quest_livefinish_0001");
+    // fetched now, to be ready as the result comes up
+    this.resultLine = this.lineForResult();
+    if (this.resultLine) void this.sound?.line(this.resultLine);
+    void this.sound?.line(RESULT_MUSIC);
     this.view.screen.overlays.finish(() => void this.result());
+  }
+  private resultLine: string | null = null;
+  /** QuestLiveResultSceneController.GetResultPlayVoiceName: the song's center by stars reached (a stage with one target: met or
+   *  not), one of her three at random */
+  private lineForResult(): string {
+    const { scores } = this.o.set.stage;
+    const love = this.live.score.total;
+    const stars = scores.filter((s) => love >= BigInt(s)).length;
+    const kind = scores.length === 3 ? ["failed", "clear1", "clear2", "clear3"][stars] : stars ? "clear3" : "failed";
+    return `vo_chara_m${String(this.o.set.music.center).padStart(4, "0")}_${kind}_000${1 + Math.floor(Math.random() * 3)}`;
   }
   private async result(): Promise<void> {
     const screen = await this.view.loadResult();
@@ -247,6 +261,10 @@ export class Play {
     screen.show({ stage: this.o.stageName, love, best, isBest: love > before, scores: stage.scores, cleared: love >= BigInt(stage.scores[0]) });
     this.go("result");
     this.sound?.effect("se_quest_result_0001");
+    // the center's line over anything still being said, then the result's music
+    this.sound?.hush();
+    if (this.resultLine) this.sound?.speak(this.resultLine);
+    this.sound?.resultMusic();
   }
 
   private step(dt: number): void {
