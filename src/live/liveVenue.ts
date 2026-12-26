@@ -26,7 +26,7 @@ import { DmxEngine, type DmxJson, type DmxTimelineJson } from "./dmx";
 import { createMirrorBallDecalMaterial, DMX_LAYER, DmxRenderer } from "./dmxRender";
 import type { LookAtEnv } from "./lightLookAt";
 import { batchVenue } from "./venueBatch";
-import { propsByArchive, reconByArchive, showsInactive } from "./venueDressing";
+import { plainByArchive, propsByArchive, reconByArchive, showsInactive } from "./venueDressing";
 import { VenueSetSwitch } from "./venueSets";
 import { VenueScreens, type ScreensJson } from "./venueScreens";
 import { VenueActivations } from "./venueActivations";
@@ -707,7 +707,8 @@ export class LiveVenue {
       if (src.userData.additive) return off;
       // Venue exports with the full Unity material (export_live_stage.py): the game's lightbake
       // shading, which the timelines' renderer tracks drive (stageLighting.ts).
-      if (isLightbake(src)) return createLightbakeMaterial(src, texture, probe, lit ? light : undefined);
+      // a stream's approved exception draws a material unlit (venueDressing.ts PLAIN_BY_ARCHIVE: wm-20241128's hall floor)
+      if (isLightbake(src)) return createLightbakeMaterial(src, texture, probe, lit ? light : undefined, plainByArchive(this.liveId, src.name));
       // With×MEETS rooms: their own background shader (an unlit base × lightmap on uv1)
       if (isRoomBg(src)) return createRoomBgMaterial(src.name, src.userData.unity, texture);
       // RS_Glass (3d_stage_02's dome): its probe's reflection at the glass colour's alpha (the probe is

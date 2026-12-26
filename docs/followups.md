@@ -34,12 +34,9 @@ Other sessions have these. Check before starting something that overlaps.
 - **Exports and screenshots leave out the cover still** (#400) (2026-12-22, from #399's review): a cover is a DOM image over
   the canvas, so MP4 export, screenshots and Photo Studio save the 3D stage under it (the 13 audio-only streams, and
   since #399 the On air view of any stream with covers). Draw the active cover into the captured frame.
-- **wm-20241128's concert-hall floor is black** (#535) (2026-12-25): the broadcast shows lit wood. #519 took it as fixed
-  by #454, but that changed only props. Checked 2026-12-25: black is what the dump gives (Unity renders the game's
-  scene the same; no stage-31 timeline exists and the recording starts none; docs/live-viewer.md, "Show lighting"),
-  so whatever lit the broadcast isn't in the dump. Stand-ins from the other hall stages' house-light and MC timelines
-  were tried the same day and all made the hall darker while leaving the floor black, so none was shipped. Left
-  black unless a source for that floor turns up.
+- **A paused seek on a phone holds the old frame while the cloth runs in** (#555) (2026-12-25, from #538): the 2 s
+  pre-roll took 1.2 s for three members at a 4× CPU throttle, so about 3.5 s for a nine-member Fes×LIVE. Options: the
+  members in view first, a shorter lead on phones, or the reset frame first and the settled one swapped in.
 - **My camera: camera work people script themselves** (#187) (2026-12-18): built, in the beta lane (`docs/beta.md`); its PR was closed (2026-12-19), so it lives only in `beta`. Redone the same day as an action list after a tester found the first controls confusing: KEY (linear, ease, hold), SWITCH, PUSH, ORBIT, recordings as keys; a panel, marks on the seek bar, a CSV instructions file, links (`docs/live-viewer.md`, "My camera"). Left for later: look-at shots, blends between shots, a push starting from the view on screen, undo.
 - **Cry eyes** (#324) (2026-12-20, found checking #125): the game turns a member's cry eyes on from the stream
   (`ExpressionReceiver.cryEyeDataProp`, ALST RPC 2; `docs/alst-live-stream.md`): the highlight shader's `_CryTexture`
