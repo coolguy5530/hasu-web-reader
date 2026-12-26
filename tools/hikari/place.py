@@ -26,9 +26,30 @@ def camera(advance=None):
     return E
 
 
-def ray(n, uv, E):
-    d = rot[n] @ np.array([(uv[0] - 384) / foc[n], -(uv[1] - 216) / foc[n], 1.0])
+def ray(n, uv, E, f=None):
+    f = foc[n] if f is None else f
+    d = rot[n] @ np.array([(uv[0] - 384) / f, -(uv[1] - 216) / f, 1.0])
     return E[n], d
+
+
+def size_depth(n, at, length, span, E, f=None):
+    """Depth along the camera axis of a body whose span (m) shows `length` px,
+    foreshortened by the elevation of the ray to `at`."""
+    f = foc[n] if f is None else f
+    d = ray(n, at, E, f)[1]
+    return f * span * np.sqrt(1 - min(0.9, (d[1] / np.linalg.norm(d)) ** 2)) / length
+
+
+def standing(k):
+    """Eye and foot midpoints of a detection seen head to foot, or None.
+    The detector guesses cut-off feet short of the edge, so they keep a margin."""
+    inside = lambda p: 2 < p[0] < 766 and 2 < p[1] < 426
+    if not all(k[i, 2] > 0.5 and inside(k[i]) for i in (1, 2)):
+        return None
+    ankles = [i for i in (15, 16) if k[i, 2] > 0.5 and 14 < k[i, 1] < 418 and 14 < k[i, 0] < 754]
+    if not ankles:
+        return None
+    return k[1:3, :2].mean(0), k[ankles, :2].mean(0)
 
 
 def ground(n, uv, height, E):
@@ -63,12 +84,11 @@ def sample(k, n, j, E, overhead=False):
     eyes = ok(1) and ok(2)
     shoulders = ok(5) and ok(6)
     hips = ok(11) and ok(12)
-    # The detector guesses cut-off feet short of the edge; keep a margin.
-    ankles = [i for i in (15, 16) if ok(i) and 14 < k[i, 1] < 418 and 14 < k[i, 0] < 754]
+    whole = standing(k)
     if overhead and (eyes or shoulders):
         length, span, weight = 99, 1, 1.0
-    elif eyes and ankles:
-        length, span, weight = np.linalg.norm(mid(1, 2) - k[ankles, :2].mean(0)), SPANS[j, 0], 1.0
+    elif whole:
+        length, span, weight = np.linalg.norm(whole[0] - whole[1]), SPANS[j, 0], 1.0
     elif eyes and hips:
         length, span, weight = np.linalg.norm(mid(1, 2) - mid(11, 12)), SPANS[j, 1], 0.6
     elif shoulders and hips:
@@ -82,8 +102,7 @@ def sample(k, n, j, E, overhead=False):
         hit = ground(n, mid(1, 2) if eyes else mid(5, 6), (1.33 if eyes else 1.12) * ratio[j], E)
         return (hit[0], weight, hit[1]) if hit else None
     at = mid(1, 2) if eyes else mid(5, 6)
-    d = ray(n, at, E)[1]
-    depth = foc[n] * span * np.sqrt(1 - min(0.9, (d[1] / np.linalg.norm(d)) ** 2)) / length
+    depth = size_depth(n, at, length, span, E)
     p = E[n] + rot[n] @ np.array([(at[0] - 384) / foc[n] * depth, -(at[1] - 216) / foc[n] * depth, depth])
     return p[[0, 2]], weight, depth
 

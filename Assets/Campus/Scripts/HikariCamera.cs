@@ -157,12 +157,13 @@ namespace HasuCampus
             // Return.
             new Take(new Key(439, -16, -1, 3.6f, 32, 0, 1.34f, -0.81f),
                 new Key(472, -16, -1, 3.6f, 32, 0, 1.34f, 0.81f)),
-            // Two short pullbacks.
-            new Take(new Key(473, -38, 17, 5.9f, 36, 0, 1.1f),
-                new Key(504, -38, 17, 5.9f, 38.1f, 0, 1.1f)),
+            // Two short pullbacks. Heights from the dancers' feet (tools/hikari/camera_lift.py):
+            // the eye stood about 0.9-1.0 m too high here and in the next shot.
+            new Take(new Key(473, -38, 17, 5.9f, 36, 0, 0.18f),
+                new Key(504, -38, 17, 5.9f, 38.1f, 0, 0.23f)),
             // Other wing.
-            new Take(new Key(505, 35, 16, 5.55f, 36, 0, 1.1f),
-                new Key(532, 35, 16, 5.55f, 38.1f, 0, 1.1f)),
+            new Take(new Key(505, 35, 16, 5.55f, 36, 0, 0.07f),
+                new Key(532, 35, 16, 5.55f, 38.1f, 0, 0.08f)),
             // At step height. Hold the bank.
             new Take(new Key(533, -16, -8, 8, 43, -9, 1.4f, 0.27f),
                 new Key(570, -16, -8, 8, 43, -9, 1.4f, -0.27f)),
@@ -192,9 +193,11 @@ namespace HasuCampus
                 new Key(855, 2, -7.2f, 8.9f, 39, 0, 1.38f),
                 new Key(884, -11.5f, -8.5f, 8.3f, 39, 0, 1.4f)),
             // Descend into the trio and pull away. No cut as the formation changes.
-            new Take(new Key(885, 0, 17.8f, 9.6f, 41, 0, 1.4f),
-                new Key(916, 0, 14.1f, 8, 36, 0, 1.36f),
-                new Key(944, 0, 5.3f, 6.6f, 31, 0, 1.29f),
+            // The first three heights from the dancers' feet (camera_lift.py), tapering out
+            // as the camera reaches them.
+            new Take(new Key(885, 0, 17.8f, 9.6f, 41, 0, 0.16f),
+                new Key(916, 0, 14.1f, 8, 36, 0, 0.47f),
+                new Key(944, 0, 5.3f, 6.6f, 31, 0, 0.91f),
                 new Key(965, 0, -0.8f, 4.9f, 28, 0, 1.27f),
                 new Key(981, 0, -2.2f, 4.38f, 26, 0, 1.27f),
                 new Key(1005, 0, -2.2f, 4.38f, 26, 0, 1.27f),
