@@ -3,6 +3,7 @@
  * clock here, and the `se_quest_*` effects (SoundManager.PlaySe).
  */
 import { assetUrl } from "../../remoteAssets";
+import { BgmLoop } from "../../engine/bgmLoop";
 
 interface SoundJson {
   se: Record<string, number>;
@@ -13,6 +14,7 @@ interface SoundJson {
   result?: { seconds: number; loop?: [number, number] };
 }
 const base = "/assets/live/idol-stage/sound";
+export const RESULT_MUSIC = "bgm_quest_result_0001";
 /** what the picture so far plays */
 const EFFECTS = ["heartpop", "heartget", "countdown", "start", "livefinish", "result", "tap", "mentaldown"].map((n) => `se_quest_${n}_0001`);
 
@@ -91,23 +93,23 @@ export class StageSound {
     this.playing?.stop();
     this.playing?.disconnect();
     this.playing = null;
-    this.music?.stop();
-    this.music?.disconnect();
+    this.music?.destroy();
     this.music = null;
+    this.musicTurn++;
   }
 
-  private music: AudioBufferSourceNode | null = null;
+  private music: BgmLoop | null = null;
+  /** bumped by stop(): music still loading when the live stops or starts over doesn't start after it */
+  private musicTurn = 0;
   /** The result's music as the result comes up (SoundDefine.GetCueBGMQuestResultNameAddress(1)): from its start, then round its loop. */
   resultMusic(): void {
     if (!this.awake(() => this.resultMusic())) return;
-    const loop = this.json.result?.loop;
-    void this.line("bgm_quest_result_0001").then((buffer) => {
-      if (!buffer || this.music) return;
-      const out = new GainNode(this.ctx, { gain: this.json.vol.result ?? 1 });
-      out.connect(this.ctx.destination);
-      this.music = new AudioBufferSourceNode(this.ctx, { buffer, loop: !!loop, loopStart: loop?.[0] ?? 0, loopEnd: loop?.[1] ?? 0 });
-      this.music.connect(out);
-      this.music.start();
+    const turn = this.musicTurn;
+    void this.line(RESULT_MUSIC).then((buffer) => {
+      if (!buffer || this.music || turn !== this.musicTurn) return;
+      this.music = new BgmLoop(this.ctx, this.ctx.destination, buffer, this.json.result?.loop ?? null);
+      this.music.volume = this.json.vol.result ?? 1;
+      this.music.play();
     });
   }
   /** Jump on in the song (for src/stage/tools). */

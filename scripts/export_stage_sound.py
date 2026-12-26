@@ -10,7 +10,8 @@ Same banks, decoder and encoder as scripts/export_gacha_sound.py. Writes public/
   (skillpositive), when mental runs out (mentaldown) and on the result by stars reached (clear3, clear2, clear1, failed:
   QuestLiveResultSceneController.GetResultPlayVoiceName). A card's own lines are the card pages' (gacha/card-voice/<series>/);
 - bgm_quest_result_0001.webm: the result's music (SoundDefine.GetCueBGMQuestResultNameAddress(1)), its loop in sound.json "result";
-- sound.json: {"voice": {cue: seconds}, "se": {cue: seconds}, "song": {SoundId: seconds}, "vol": {"se": x, SoundId: x}}, vol = the sheet's AcbVolume,
+- sound.json: {"voice": {cue: seconds}, "se": {cue: seconds}, "song": {SoundId: seconds}, "result": {"seconds", "loop": [start, end]},
+  "vol": {"se": x, "voice": x, "result": x, SoundId: x}}, vol = the sheet's AcbVolume,
   which the game's CRI runtime applies and the decoder doesn't.
 """
 
@@ -33,7 +34,8 @@ from build_stage_data import OUT as DATA_OUT
 from card_details import ROOT
 
 OUT = ROOT / "public" / "assets" / "live" / "idol-stage" / "sound"
-WHEN = ("skillpositive", "sectionpositive", "sectionnegative", "mentaldown", "clear3", "clear2", "clear1", "failed")
+RESULT_WHEN = ("clear3", "clear2", "clear1", "failed")
+WHEN = ("skillpositive", "sectionpositive", "sectionnegative", "mentaldown", *RESULT_WHEN)
 RESULT_BGM = "bgm_quest_result_0001"
 PROBE = "se_quest_heartpop_0001"
 APPEAL = re.compile(r"se_quest_spappeal_(\d{8})")
@@ -83,10 +85,12 @@ if __name__ == "__main__":
     cards = looks | {int(rows("CardDatas")[str(c)]["SpecialAppealSeriesId"]) for c in CAPTURE["deck"].values()}
     if "--songs-only" not in sys.argv:
         singers = sorted({c["chara"] for c in lib["cards"] if c["spine"]})
-        cues = {f"vo_chara_m{c:04d}_{w}_{n:04d}" for c in singers for w in WHEN for n in (1, 2, 3)}
+        kinds = RESULT_WHEN if "--result-only" in sys.argv else WHEN
+        cues = {f"vo_chara_m{c:04d}_{w}_{n:04d}" for c in singers for w in kinds for n in (1, 2, 3)}
         sheets = VO.sheet_index(acbs, cues)
         sound.setdefault("voice", {})
-        # only the lines sound.json doesn't list yet: an unchanged line re-encoded would be uploaded again for nothing
+        # only the lines sound.json doesn't list yet (it lists what's in the bucket; a worktree has none of the files): an
+        # unchanged line re-encoded would be uploaded again for nothing
         wanted = cues - set(sound["voice"])
         for sheet in sorted({sheets[c] for c in wanted if c in sheets}):
             with tempfile.TemporaryDirectory() as tmp:
@@ -95,8 +99,9 @@ if __name__ == "__main__":
                         sound["voice"][wav.stem] = VO.encode(wav, OUT / f"{wav.stem}.webm", "64k")
             sound["vol"]["voice"] = round(cri_acb.acb_volume(sheet.read_bytes()), 4)
         path.write_text(json.dumps(sound, indent=1, sort_keys=True) + "\n")
-        print(len(sound["voice"]), "voices of", len(cues), "vol", sound["vol"]["voice"], "missing", sorted(cues - set(sound["voice"]))[:20])
-    if "--songs-only" not in sys.argv:
+        print(len(wanted), "lines exported;", len(cues & set(sound["voice"])), "of", len(cues), "listed, vol", sound["vol"].get("voice"),
+              "missing", sorted(cues - set(sound["voice"]))[:20])
+    if "--songs-only" not in sys.argv and "--voices-only" not in sys.argv and ("result" not in sound or "--result-only" in sys.argv):
         BGM.OUT_DIR = OUT
         info = BGM.export(RESULT_BGM, acbs, awbs, js)
         if not info:
