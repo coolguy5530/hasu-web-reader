@@ -79,6 +79,12 @@ STAGE_GAPS = {"behaviourEnabled": "MusicItemModel / component enabled", "MusicIt
 STAGE_MATERIAL_GAP = "material channel the player doesn't apply"
 # Penlights (penlight/penlight.json, stage/penlights.ts, 2026-12-25): the shader, the timeline's properties on the keys
 # and the root (PenlightParameter, PenlightColor, PenlightAnimationKey fields; the root's transform and switches)
+# The planar floor reflection (stage/planarReflection.ts): (stageInfo.enablePlanarReflection, PlanarReflection components);
+# with the flag and none (ルーマー [0490]) the floors read the cleared target. Two at once: the pass takes one transform.
+PLANAR_HANDLED = {(0, 0), (1, 0), (1, 1)}
+# Stage components (MvEnvironment): CopyTransform of the rigs' cameras or a stage node by name (an empty name never
+# initializes: Setup, 0x56951D0); docs/pjsk-mv.md, "CopyTransform and StageObjDrawCameraSelect"
+COMPONENT_HANDLED = {"CopyTransform"}
 PENLIGHT_SHADERS = {"Sekai/Live/Brightness/FixedPenlight"}
 PENLIGHT_HANDLED = {"weight", "color", "armPitch", "armRoll", "handPitch", "handRoll", "yawOffset", "elbowPosition", "centerPosition",
                     "armRandomness", "handRandomness", "yawRandomness", "armLength", "handLength", "viewThreshold", "bloomIntensity",
@@ -154,6 +160,17 @@ def check_mv(d: Path, t: Tally, notes: collections.Counter, note_mvs: dict):
                 prop = re.sub(r"\.[xyzwrgba]$", "", str(tr.get("property")))
                 classify(f"{kind} track", prop, mv, t, STAGE_HANDLED, STAGE_GAPS,
                          gap_re=re.compile(r"^material\."), gap_note=STAGE_MATERIAL_GAP)
+        if kind == "stage":
+            si = data.get("stageInfo") or {}
+            classify("planar reflection (flag, components)", (int(bool(si.get("enablePlanarReflection"))),
+                     len(data.get("planarReflection") or [])), mv, t, PLANAR_HANDLED)
+            # (PlanarReflectionPass.EnableObjectTransparentSorting: what it changes in Execute isn't ported)
+            classify("planar reflection sorting", int(bool(si.get("enablePlanarReflectionSorting"))), mv, t, {0})
+            for c in data.get("components") or []:
+                classify("stage component", c.get("class"), mv, t, COMPONENT_HANDLED)
+            for cv in data.get("cameraVisibility") or []:
+                for s in cv.get("schedules", []):
+                    classify("camera select kind", s.get("nativeLayerKind"), mv, t, {0, 1, 2})
         for n in (data.get("report") or {}).get("notes", []):
             note(kind, str(n))
     p = d / "penlight" / "penlight.json"
