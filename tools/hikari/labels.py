@@ -27,9 +27,11 @@ ANCHORS = {
         ('R', 520, 592, 71), ('S', 518, 537, 96), ('Z', 519, 155, 96), ('Z', 528, 160, 96)],
     12: [('C', 552, 620, 132), ('G', 552, 365, 200), ('H', 552, 531, 162), ('I', 552, 87, 220), ('K', 552, 253, 181),
         ('R', 552, 425, 166), ('S', 551, 205, 208), ('Z', 552, 173, 234)],
+    13: [('R', 592, 437, 279)],
     14: [('C', 654, 660, 259), ('H', 642, 585, 318), ('I', 656, 148, 226), ('K', 651, 388, 246),
         ('R', 623, 609, 277), ('R', 651, 509, 266), ('S', 641, 264, 295), ('Z', 639, 194, 337)],
     15: [('K', 734, 385, 339), ('R', 731, 166, 313), ('S', 732, 593, 286)],
+    16: [('S', 785, 444, 217)],
     17: [('C', 822, 513, 203), ('C', 878, 512, 207), ('G', 840, 145, 166), ('H', 805, 397, 186),
         ('H', 868, 341, 184), ('I', 809, 40, 92), ('K', 841, 544, 149), ('R', 849, 602, 176), ('S', 807, 438, 146),
         ('S', 850, 332, 128), ('Z', 827, 88, 155)],
@@ -87,6 +89,39 @@ ANCHORS = {
         ('G', 2665, 388, 108), ('H', 2648, 182, 104), ('I', 2666, 633, 138), ('K', 2671, 390, 242),
         ('R', 2667, 206, 209), ('S', 2664, 581, 205), ('Z', 2626, 520, 103), ('Z', 2656, 562, 114)],
 }
+
+# Dancers the detector misses (far off, or seen from above), marked by eye on the
+# 1080p frames: (member, frame, head x, head y, foot x, foot y, facing) at 768 by
+# 432. The foot is None where flowers or the others hide it. Facing is degrees
+# away from the lens, positive turned toward image right, or None to keep it.
+MARKS = {
+    # The opening huddle on the stage, seen past the audience. Hands meet above
+    # the middle; it holds still through the shot.
+    0: [('I', 40, 328, 178, None, None, 110), ('S', 40, 325, 186, 326, 247, 150),
+        ('K', 40, 345, 191, 346, 248, 180), ('Z', 40, 353, 186, None, None, 20),
+        ('G', 40, 376, 181, None, None, -20), ('R', 40, 383, 192, 384, 249, 180),
+        ('H', 40, 401, 182, None, None, -70), ('C', 40, 408, 188, None, None, -150)],
+    # The ring from straight above. Ginko's hair is darker than Izumi's.
+    37: [('H', 2380, 286, 64, None, None, None), ('G', 2380, 420, 35, None, None, None),
+         ('Z', 2380, 514, 118, None, None, None), ('C', 2380, 220, 165, None, None, None),
+         ('I', 2380, 560, 252, None, None, None), ('R', 2380, 237, 306, None, None, None),
+         ('K', 2380, 335, 376, None, None, None), ('S', 2380, 476, 333, None, None, None),
+         ('H', 2395, 313, 64, None, None, None), ('G', 2395, 445, 45, None, None, None),
+         ('Z', 2395, 521, 136, None, None, None), ('C', 2395, 223, 148, None, None, None),
+         ('I', 2395, 547, 275, None, None, None), ('R', 2395, 232, 280, None, None, None),
+         ('K', 2395, 325, 349, None, None, None), ('S', 2395, 457, 342, None, None, None),
+         ('H', 2410, 337, 60, None, None, None), ('G', 2410, 456, 75, None, None, None),
+         ('Z', 2410, 519, 165, None, None, None), ('C', 2410, 261, 121, None, None, None),
+         ('I', 2410, 523, 289, None, None, None), ('R', 2410, 230, 228, None, None, None),
+         ('K', 2410, 301, 329, None, None, None), ('S', 2410, 419, 346, None, None, None)],
+    # The far line under the gallery, all backs to the lens. A fifth head at
+    # (400, 226) is Kaho or Rurino in the gold light; it stays unnamed.
+    38: [('Z', 2440, 339, 210, None, None, 180), ('I', 2440, 372, 210, None, None, 180),
+         ('H', 2440, 420, 218, None, None, 180), ('C', 2440, 446, 229, None, None, 180)],
+}
+
+# Every shot with names, from detections or by hand.
+NAMED_SHOTS = sorted(set(ANCHORS) | set(MARKS))
 
 
 def identities(anchors=None):

@@ -29,7 +29,7 @@ hasu-web-reader's `docs/data-not-from-the-dump.md`, or a bucket write).
 | M12 | A Unity version, after browser v1 (the browser stays the shared-link version) | in progress (this repo): faces (#1), talking, minimap, members near you, character menu (2026-12-23); walk and run on the story's own loops (no seam, run 2.87 m/s; 2026-12-23) | #14 |
 | M14 | Bloom Garden Party on the sports field, with three sets to cycle through | Unity walk (2026-12-23) | #19 |
 | M15 | Hikari no Naka de Hana Saite at the outdoor amphitheater | Unity walk (2026-12-24) | #28 |
-| M16 | Start Hikari at the amphitheater and watch the stage change with the song | Unity music and lights (2026-12-24), movie camera, 3D gallery and eight-member dance with planted feet and fitted framing (2026-12-25), named shot by shot (2026-12-25) | #35, #53 |
+| M16 | Start Hikari at the amphitheater and watch the stage change with the song | Unity music and lights (2026-12-24), movie camera, 3D gallery and eight-member dance with planted feet and fitted framing (2026-12-25), named shot by shot in all 40 dancer shots (2026-12-25) | #35, #53 |
 | M17 | Start recorded Fes×LIVE performances at their own walkable stages | M17.0 done (2026-12-25, #72): the shared performance framework, Hikari its first show; M17a done (2026-12-25, #76): The Buds after Snowmelt's six songs on stage 38 from the recording; scoped (2026-12-25): seven steps, Otome Anthology first, off-campus venues reachable | #34, #63–#69 |
 | M18 | Hana Sakeba Yume Kakeru on the field stage: the movie's opening MV in 3D, like M16 | scoped (2026-12-25): found in the movie at 10:49.5, about 117 shots, eleven members; the user's decisions recorded | #86 |
 
@@ -193,7 +193,14 @@ The shot-by-shot pass (2026-12-25) names the members in 35 of the 40 dancer shot
 against the 1080p frames, then sets each mark and facing from those names. Against the #77 render, on
 12,875 held-back joint detections scored against the names, the median error went from 36.7 to 12.8 px
 (90th percentile 195 to 44 px; elbows and wrists 36.2 to 11.1 px). Kaho is back in the windmill line,
-and the overhead rings keep all eight. Hands and fingers (Rurino's reach at 1:23.75) are not fitted yet.
+and the overhead rings keep all eight. The last five shots followed: the Rurino and Sayaka close-ups
+from their detections, and the opening huddle, the ring from above and the far line under the gallery
+from heads marked by hand where the detector finds no dancers. Unity's eyes now land 15.6, 0.7 and 10.3 px
+from those marks (31.3, 29.6 and 72.9 px before). In the two wide shots the camera moves about 0.25 m to
+meet them, so the stage there sits about 10 px off the film. In the opening wide shot, apparent size, the floor and
+the eye line give 15, 19 and 24–30 m for the huddle: relative to its dancers, the film draws the stage
+about 1.2 times smaller than the game's, so the dancers keep their size and stand about 10 px low.
+Hands and fingers (Rurino's reach at 1:23.75) are not fitted yet.
 
 ## M6 — A living campus (#5)
 

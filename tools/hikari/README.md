@@ -56,7 +56,10 @@ particular edit. The song starts at 1:10:06.241. Decoding preserves the movie's 
    visible height and continuity within each shot to assign detections to members.
    Where a shot has names, they replace this assignment. `tracks.py` links each shot's
    detections into tracks, and `labels.py` names them from anchors checked by eye against the
-   1080p frames (member, frame and head point). `place.py` then sets each named member's mark
+   1080p frames (member, frame and head point). Where the detector misses the dancers (the
+   opening huddle past the audience, the ring from straight above, the far line under the
+   gallery), `MARKS` in `labels.py` gives hand-marked heads, feet where visible, and facing.
+   `place.py` then sets each named member's mark
    from her apparent size through the fitted camera, corrected for foreshortening when the camera
    looks up or down, and her facing from the shoulder line and a visible face, with a penalty on
    turning. A member never named in a shot is hidden only where her mark would show empty deck,

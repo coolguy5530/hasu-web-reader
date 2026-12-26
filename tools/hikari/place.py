@@ -10,7 +10,7 @@ import numpy as np
 from scipy.ndimage import gaussian_filter1d
 
 from blocking import N, bounds, eye, rot, foc, ratio, cam, cast
-from labels import ANCHORS, identities, keypoints
+from labels import MARKS, NAMED_SHOTS, identities, keypoints
 from tracks import detections, head
 from registration import dolly
 
@@ -146,6 +146,42 @@ def unnamed_near(pick, lo, uv, seen):
     return hits >= 0.3 * len(frames)
 
 
+def marked(s, root, E):
+    """Samples and facings from the hand marks of one shot.
+
+    With a foot the head-to-foot span gives the depth, as for a detection.
+    From above the eye height does. Otherwise the head keeps the depth of the
+    shot's measured marks, or the blocking's, and moves onto its own ray.
+    """
+    lo = bounds[s]
+    samples, facing, loose = {}, {}, []
+    for member, n, hx, hy, fx, fy, turn in MARKS.get(s, []):
+        j = cast.index(member)
+        if turn is not None:
+            # Measured from her own line of sight to the lens, not the optical axis.
+            bearing = np.rad2deg(np.arctan((hx - 384) / foc[n]))
+            facing.setdefault(j, []).append((n - lo, cam[n, 6] + bearing + 180 - turn))
+        k = np.zeros((17, 3))
+        k[1:3] = hx, hy, 1
+        if fy is not None:
+            k[15:17] = fx, fy, 1
+        got = sample(k, n, j, E, s in OVERHEAD)
+        if got:
+            samples.setdefault(j, []).append((n - lo, got[0], 1.0, got[2]))
+        else:
+            loose.append((j, n, hx, hy))
+    known = [d for got in samples.values() for _, _, _, d in got]
+    for j, n, hx, hy in loose:
+        if known:
+            depth = np.median(known)
+        else:
+            q = (np.array([root[n, j, 0], 1.33 * ratio[j], root[n, j, 1]]) - E[n]) @ rot[n]
+            depth = max(q[2], 0.5)
+        p = E[n] + rot[n] @ np.array([(hx - 384) / foc[n] * depth, -(hy - 216) / foc[n] * depth, depth])
+        samples.setdefault(j, []).append((n - lo, p[[0, 2]], 0.6, depth))
+    return samples, facing
+
+
 def apply(root, active):
     """Replace the blocking where a shot has names.
 
@@ -158,16 +194,18 @@ def apply(root, active):
     k = keypoints(pick)
     E = camera()
     shift = np.zeros(N)
-    for s in ANCHORS:
+    for s in NAMED_SHOTS:
         lo, hi = bounds[s : s + 2]
         frames = np.arange(lo, hi)
-        named = (pick[lo:hi] >= 0).any(0)
-        samples = {}
-        for j in np.flatnonzero(named):
+        samples, facing = marked(s, root, E)
+        detected = (pick[lo:hi] >= 0).any(0)
+        named = detected.copy()
+        named[list(samples)] = True
+        for j in np.flatnonzero(detected):
             got = [(i, *r) for i, n in enumerate(frames)
                    if pick[n, j] >= 0 and (r := sample(k[n, j], n, j, E, s in OVERHEAD))]
             if got:
-                samples[j] = got
+                samples[j] = samples.get(j, []) + got
         if samples and s not in OVERHEAD:
             ahead = rot[lo:hi, [0, 2], 2]
             num = den = 0.0
@@ -186,7 +224,10 @@ def apply(root, active):
                 # Never named in this shot. Over an empty patch of deck, keep
                 # her out of the picture. Where an unnamed dancer stands at her
                 # mark (a ring seen from above, a far line), she is that dancer.
-                if active[lo, j]:
+                if s in MARKS:
+                    # The marks name everyone the film shows in this shot.
+                    active[lo:hi, j] = 0
+                elif active[lo, j]:
                     p = np.c_[root[lo:hi, j, 0], np.full(hi - lo, 1.3), root[lo:hi, j, 1]]
                     q = np.einsum("tk,tkl->tl", p - (E[lo:hi] + shift[lo:hi, None] * rot[lo:hi, :, 2]), rot[lo:hi])
                     z = np.maximum(q[:, 2], 1e-3)
@@ -225,6 +266,11 @@ def apply(root, active):
                 # there is no mark to show her at.
                 continue
             active[lo:hi, j] = 1
+            if j in facing:
+                at, yaw = np.array(sorted(facing[j])).T
+                yaw = np.rad2deg(np.unwrap(np.deg2rad(yaw)))
+                root[lo:hi, j, 2] = np.interp(np.arange(hi - lo), at, yaw)
+                continue
             if s in OVERHEAD:
                 continue
             costs = np.array([facing_cost(k[n, j], n, j, None if np.isnan(depth[i]) else depth[i])
@@ -242,7 +288,7 @@ if __name__ == "__main__":
 
     before = root.copy()
     _, _, shift = apply(root, active)
-    for s in sorted(ANCHORS):
+    for s in NAMED_SHOTS:
         lo, hi = bounds[s : s + 2]
         n = (lo + hi) // 2
         moved = np.linalg.norm(root[n, :, :2] - before[n, :, :2], axis=1)
