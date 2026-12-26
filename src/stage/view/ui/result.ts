@@ -44,7 +44,8 @@ export class ResultScreen {
     failed.active = !o.cleared;
     plain.active = false;
     if (o.cleared) this.play(clear, "Fx_ResultTitleClear", 0);
-    else this.play(failed.find("FailedText"), "Failed", 0);
+    // the animator is on Fx_ResultTitleFailed, its tracks name FailedText under it
+    else this.play(failed, "Failed", 0);
     const stars = v.list("rankStarObj");
     // the three-star row and its lit stars, or the one-star row and its own for a stage with one target (InitializeDream 0x42CB514)
     stars.forEach((n) => (n.active = false));

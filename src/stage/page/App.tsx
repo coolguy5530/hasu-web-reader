@@ -12,7 +12,7 @@ import { LiveView, showSubtitles, subtitlesOn } from "./LiveView";
 import { type Lent, type NamedDeck, chooseDeck, chooseSupport, chosenDeck, decksFor, saveDecks, savedDecks, supportCard } from "./decks";
 import { MODES, type Mode, loadChart, loadLibrary, loadStages } from "./load";
 import { SectionList, Sheet, Words, chip, jacketUrl } from "./parts";
-import { matches } from "../english";
+import { en, matches } from "../english";
 import { runClosed, runFailed, runOpened } from "../telemetry";
 
 /** what's open, kept in the address so a link or a reload comes back to it */
@@ -37,7 +37,7 @@ export function App() {
   const firstError = useRef<unknown>(null);
   const [at, setAt] = useState(read);
   const [groups, setGroups] = useState<StageGroup[] | null>(null);
-  const [live, setLive] = useState<{ set: StageSet; cast: StageCast } | null>(null);
+  const [live, setLive] = useState<{ set: StageSet; cast: StageCast; stageName: string } | null>(null);
 
   useEffect(() => {
     setError(false);
@@ -74,7 +74,7 @@ export function App() {
   const stage = group?.stages.find((s) => s.id === at.stage) ?? null;
   const leaveStage = () => (history.state?.stage ? history.back() : go({ ...at, stage: 0, song: 0 }));
 
-  if (live) return <LiveView lib={data!.lib} set={live.set} cast={live.cast} onLeave={() => history.back()} />;
+  if (live) return <LiveView lib={data!.lib} set={live.set} cast={live.cast} stageName={live.stageName} onLeave={() => history.back()} />;
   return (
     <div className="min-h-dvh bg-ink text-fg">
       <header className="sticky top-0 z-20 border-b border-line bg-ink">
@@ -202,9 +202,13 @@ function Fact({ label, children }: { label: string; children: ReactNode }) {
 }
 
 /** One stage: its song, what its sections do, the deck, and the button that starts it */
+/** learning_live_stage_level_1..8, the client's own words: what follows a Learning stage's name, by its QuestRank. Every song's eight
+ *  stages have QuestRank 1..8 in id order (MusicLearningQuestStages, 2026-12-25), which is their order here */
+const LEARNING_RANKS = ["I.", "II.", "III.", "IV.", "EX I.", "EX II.", "EX III.", "EX IV."];
+
 function Setup({ lib, lent, mode, group, stage, song: asked, onSong, onPlay }: {
   lib: Library; lent: Lent[]; mode: Mode; group: StageGroup; stage: StageRef; song: number; onSong: (id: number) => void;
-  onPlay: (l: { set: StageSet; cast: StageCast }) => void;
+  onPlay: (l: { set: StageSet; cast: StageCast; stageName: string }) => void;
 }) {
   const allowed = useMemo(() => lib.songs.filter((s) => canPlay(stage, s)), [lib, stage]);
   const song = allowed.find((s) => s.id === asked) ?? allowed[0];
@@ -255,7 +259,10 @@ function Setup({ lib, lent, mode, group, stage, song: asked, onSong, onPlay }: {
         const main = set.deck.find((d) => d.chara === c)?.main as { spine?: number } | null | undefined;
         return main?.spine ? `${String(c).padStart(4, "0")}_${String(main.spine).padStart(3, "0")}` : null;
       });
-      onPlay({ set, cast: { music: song.id, background: live.bg, models } });
+      // the result names the stage alone, a Learning stage with its rank (QuestLiveResultSceneController
+      // .<PrepareChangeSceneAsync>d__31::MoveNext: stageName from the stage's record; in English a space before the rank)
+      const rank = mode === "learning" ? LEARNING_RANKS[group.stages.indexOf(stage)] : undefined;
+      onPlay({ set, cast: { music: song.id, background: live.bg, models }, stageName: rank ? `${en(stage.name)} ${rank}` : en(stage.name) });
       setStarting("");
     } catch (e) {
       console.error(e);

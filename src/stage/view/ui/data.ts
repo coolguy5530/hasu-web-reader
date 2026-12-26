@@ -29,6 +29,10 @@ export interface LayoutDef {
   k: "H" | "V" | "G"; Padding: { m_Left: number; m_Right: number; m_Top: number; m_Bottom: number }; ChildAlignment: number; Spacing: number | number[];
   ChildForceExpandWidth?: number; ChildForceExpandHeight?: number; ChildControlWidth?: number; ChildControlHeight?: number;
   ChildScaleWidth?: number; ChildScaleHeight?: number; ReverseArrangement?: number; CellSize?: number[]; Constraint?: number; ConstraintCount?: number;
+  /** GridLayoutGroup: which corner it starts from (0 upper left .. 3 lower right) and which way it fills first (0 across, 1 down) */
+  StartCorner?: number; StartAxis?: number;
+  /** the component is disabled: its children stay where the prefab put them */
+  off?: 1;
 }
 export interface NodeDef {
   n: string; p: number; off?: 1; l?: number; t?: [number, number, number]; s?: [number, number, number]; q?: [number, number, number, number]; r?: number[];

@@ -10,7 +10,6 @@ import { Voices } from "./view/voices";
 import { StageSound } from "./view/sound";
 import { StageView, type StageCast } from "./view/stage";
 import type { MenuPage } from "./view/ui/liveScreen";
-import { en } from "./english";
 import { runContextLost, runFinished, runFrame, runSkipped, runStarted } from "./telemetry";
 
 export type Phase = "loading" | "ready" | "countdown" | "playing" | "paused" | "clear" | "result";
@@ -35,6 +34,8 @@ export const collectFrom = (n: number): void => localStorage.setItem(SWITCHES, J
 export interface PlayOptions {
   set: StageSet;
   cast: StageCast;
+  /** what the result names it (QuestLiveResultSceneController's stageName): see page/App.tsx */
+  stageName: string;
   onPhase(p: Phase): void;
   /** back to the page, from the result's own button */
   onLeave(): void;
@@ -238,12 +239,12 @@ export class Play {
   private async result(): Promise<void> {
     const screen = await this.view.loadResult();
     if (this.closed) return;
-    const { stage, music } = this.o.set;
+    const { stage } = this.o.set;
     const love = this.live.score.total;
     const before = bestLove(stage.id);
     const best = love > before ? love : before;
     localStorage.setItem(bestKey(stage.id), String(best));
-    screen.show({ stage: `${en(stage.name)} ${en(music.title)}`, love, best, isBest: love > before, scores: stage.scores, cleared: love >= BigInt(stage.scores[0]) });
+    screen.show({ stage: this.o.stageName, love, best, isBest: love > before, scores: stage.scores, cleared: love >= BigInt(stage.scores[0]) });
     this.go("result");
     this.sound?.effect("se_quest_result_0001");
   }

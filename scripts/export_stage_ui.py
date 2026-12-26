@@ -26,8 +26,10 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import os
 import sys
 import zlib
+from pathlib import Path
 
 from card_details import ROOT
 from export_live_effects import Prefab, mm, system
@@ -37,7 +39,7 @@ from glb_webp_textures import save_webp
 from unity_assets import decode_clip
 from export_stage_scene import Scene, Sheet, digit_sheet, r6
 
-OUT = ROOT / "public" / "assets" / "live" / "idol-stage" / "ui"
+OUT = Path(os.environ["STAGE_UI_OUT"]) if "STAGE_UI_OUT" in os.environ else ROOT / "public" / "assets" / "live" / "idol-stage" / "ui"
 SCENES = {"live": "level5", "result": "level6"}
 # popups over the live: prefabs in resources.assets, by the component at their root, with the list rows they make copies of
 POPUPS = {"settings": ["TPopupQuestLiveSettings"], "menu": ["TPopupQuestLiveMenu", "QuestLiveDeckHeader", "QuestLiveDeckCards"],
@@ -46,7 +48,8 @@ BLEND = "Mobile/Particles/Alpha Blended"
 UNITY_UI = {"Image", "ProceduralImage", "TextMeshProUGUI", "TextMeshPro", "Mask", "RectMask2D", "HorizontalLayoutGroup", "VerticalLayoutGroup",
             "GridLayoutGroup", "ContentSizeFitter", "LayoutElement", "GraphicRaycaster", "CanvasScaler", "UniformModifier", "FreeModifier", "RawImage"}
 LAYOUT = ("m_Padding", "m_ChildAlignment", "m_Spacing", "m_ChildForceExpandWidth", "m_ChildForceExpandHeight", "m_ChildControlWidth",
-          "m_ChildControlHeight", "m_ChildScaleWidth", "m_ChildScaleHeight", "m_ReverseArrangement", "m_CellSize", "m_Constraint", "m_ConstraintCount")
+          "m_ChildControlHeight", "m_ChildScaleWidth", "m_ChildScaleHeight", "m_ReverseArrangement", "m_CellSize", "m_StartCorner", "m_StartAxis",
+          "m_Constraint", "m_ConstraintCount")
 # Unity's own meshes by their path id in "unity default resources": the quad
 BUILTIN = {10210: {"position": [-0.5, -0.5, 0, 0.5, -0.5, 0, -0.5, 0.5, 0, 0.5, 0.5, 0], "uv": [0, 0, 1, 0, 0, 1, 1, 1], "index": [0, 3, 1, 3, 0, 2]}}
 crc = lambda s: zlib.crc32(s.encode())
@@ -231,7 +234,7 @@ class Exporter:
                 elif k == "RectMask2D":
                     n["clip"] = 1
                 elif k in ("HorizontalLayoutGroup", "VerticalLayoutGroup", "GridLayoutGroup"):
-                    n["lay"] = {"k": k[0], **{f[2:]: self.value(t[f], af) for f in LAYOUT if f in t}}
+                    n["lay"] = {"k": k[0], **{f[2:]: self.value(t[f], af) for f in LAYOUT if f in t}, **({} if on else {"off": 1})}
                 elif k == "ContentSizeFitter":
                     n["fit"] = [t["m_HorizontalFit"], t["m_VerticalFit"]]
                 elif k == "LayoutElement":
