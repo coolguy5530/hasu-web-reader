@@ -23,8 +23,9 @@ stage player reads (`pjsk-3d-stage/1`: stage.json + stage.glb, src/mv/stage/MvEn
   (`cameraAdjustment`, from live_pv/timeline/<mv>/camera: resolve_camera_adjustment), and for the planar floor
   reflection the PlanarReflection components (`planarReflection`) and, from live_pv/timeline/<mv>/effect, the water
   surface's material values per frame (`waterSurface`) and the reflection colour blend clips (`reflectionColorBlend`:
-  effect_reflection_tracks), the height fog volume and its clips (`heightFog`: height_fog), and the decorations' lens
-  flares (`lensFlares`: MvStageExporter.lens_flares).
+  effect_reflection_tracks), the height fog volume and its clips (`heightFog`: height_fog), the decorations' lens
+  flares (`lensFlares`: MvStageExporter.lens_flares) and the light control groups' tracks (`controlGroupTracks`:
+  control_group_tracks).
 
 Reuses export_live_stage.py's StageExporter for the meshes (primitive_set: Unity -> glTF axes, winding, UV v' = 1 - v)
 and texture decoding. Not exported here: particle systems (export_pjsk_mv_effects.py), the penlights
@@ -41,7 +42,6 @@ import io
 import json
 import os
 import plistlib
-import re
 import math
 import struct
 import sys
@@ -287,6 +287,107 @@ def camera_select_tracks(path: Path) -> list[dict]:
                     e[k[0].lower() + k[1:]] = r6(v)
             clips.append(e)
         out.append({"name": tt["m_Name"], "muted": bool(tt.get("m_Muted")), "clips": clips})
+    return out
+
+
+CONTROL_GROUP_TRACKS = {"ColorTrack": ("color", False), "IntensityTrack": ("intensity", False),
+                        "MetaColorTrack": ("color", True), "MetaIntensityTrack": ("intensity", True)}
+
+
+def control_group_sequence(s: dict) -> tuple[dict, list[str]]:
+    """A ControlGroupSingleLayerSequence (its duration and processor: layerType, DefaultRange, ColorProcess /
+    FloatProcess) as serialized, and what of it the player doesn't play (controllers.ts plays range All with no moving
+    offset, a constant or a gradient (as serialized: MvEffects' gradientAt), no arranged or moving offsets: all the 58
+    clips of the 7.2.0 MVs, 2026-12-26)."""
+    p = s["processor"]
+    rng, proc = dict(p["range"]), dict(p["process"])
+    unplayed = []
+    if rng.get("rangeType", 0) != 0:
+        unplayed.append(f"rangeType {rng['rangeType']}")
+    if rng.get("rangeOffsetType", 0) != 0:
+        unplayed.append(f"rangeOffsetType {rng['rangeOffsetType']}")
+    if proc.get("valueType", 0) != 0:
+        unplayed.append("an intensity curve")
+    if proc.get("arrangeOffset", 0) != 0:
+        unplayed.append(f"arrangeOffset {proc['arrangeOffset']}")
+    if proc.get("moveOffset", 0) != 0:
+        unplayed.append(f"moveOffset {proc['moveOffset']}")
+    for k in ("curve", "graph", "gradient"):  # (kept only where they're used: valueType 1, moveOffset 3, colorType 1)
+        if k in proc and not (k == "curve" and proc.get("valueType") == 1 or k == "graph" and proc.get("moveOffset") == 3
+                              or k == "gradient" and proc.get("colorType") == 1):
+            del proc[k]
+    return {"duration": r6(s["duration"]), "layerType": int(p.get("layerType", 0)), "range": rng, "process": proc}, unplayed
+
+
+def control_group_tracks(path: Path, bound: dict[str, str], notes: list[str]) -> list[dict]:
+    """The stage timeline's light control-group tracks (Sekai.Timeline.Common.ShaderProperty, 7.2.0 TypeDefIndex
+    11338–11357: ColorTrack, IntensityTrack, MetaColorTrack, MetaIntensityTrack), played by src/mv/stage/controllers.ts.
+    Each track's `target` is the control group its name binds (control_group_bindings; null: none, so the track does
+    nothing), its own default (applied while no clip plays when isApplyDefault: ControlGroupMixerBehaviourBase
+    .PrepareFrame, 0xA1DF4A8) and its clips (start, duration, ease / blend, the clip's default and its sequences as
+    serialized; a *SequenceClip's list of sequences isn't played). `unplayed` says what the player leaves out; a muted
+    track (or one under a muted group) is written with `muted` and not played."""
+    env = UnityPy.load(str(path))
+    objs = {o.path_id: o for o in env.objects}
+
+    def script(tt: dict) -> str:
+        o = objs.get(tt.get("m_Script", {}).get("m_PathID"))
+        return o.read_typetree().get("m_ClassName", "") if o is not None else ""
+
+    def value(v, prop: str):
+        if prop == "color":
+            v = v if isinstance(v, dict) else {}
+            return [r6(v.get(c, 0)) for c in "rgba"]
+        return r6(v) if isinstance(v, (int, float)) else 0.0
+
+    out = []
+
+    def walk(pid: int, muted: bool):
+        tt = objs[pid].read_typetree()
+        muted = muted or bool(tt.get("m_Muted"))
+        kind = script(tt)
+        if kind in CONTROL_GROUP_TRACKS:
+            prop, meta = CONTROL_GROUP_TRACKS[kind]
+            clips = []
+            for c in tt.get("m_Clips", []):
+                asset = objs.get(c["m_Asset"]["m_PathID"])
+                if asset is None:
+                    continue
+                a = asset.read_typetree()
+                seqs, unplayed = [], []
+                for s in (a["sequences"] if "sequences" in a else [a["sequence"]]):
+                    seq, why = control_group_sequence(s)
+                    seqs.append(seq)
+                    unplayed += why
+                if "sequences" in a:
+                    unplayed.append(f"a {script(a)} (a list of sequences)")
+                e = {"start": r6(c["m_Start"]), "duration": r6(c["m_Duration"]), "applyDefault": bool(a.get("isApplyDefault")),
+                     "default": value(a.get("defaultValue"), prop), "sequences": seqs}
+                for k in ("EaseIn", "EaseOut", "BlendIn", "BlendOut"):
+                    v = c.get(f"m_{k}Duration", 0)
+                    if v and v > 0:
+                        e[k[0].lower() + k[1:]] = r6(v)
+                if unplayed:
+                    e["unplayed"] = sorted(set(unplayed))
+                clips.append(e)
+            target = bound.get(tt["m_Name"])
+            if muted:
+                notes.append(f"stage: {kind} {tt['m_Name']!r} muted, left out")
+            elif clips and target is None:
+                notes.append(f"stage: {kind} {tt['m_Name']!r}: no active control group of that name, so it binds nothing")
+            for e in clips:
+                if target is not None and not muted and "unplayed" in e:
+                    notes.append(f"stage: {kind} {tt['m_Name']!r} at {e['start']} s: not played ({', '.join(e['unplayed'])})")
+            out.append({"name": tt["m_Name"], "property": prop, "meta": meta, "muted": muted, "target": target,
+                        "applyDefault": bool(tt.get("isApplyDefault")), "default": value(tt.get("defaultValue"), prop),
+                        "clips": clips})
+        for ch in tt.get("m_Children", []):
+            walk(ch["m_PathID"], muted)
+
+    for o in env.objects:
+        if o.type.name == "MonoBehaviour" and script(tt := o.read_typetree()) == "TimelineAsset":
+            for t in tt["m_Tracks"]:
+                walk(t["m_PathID"], False)
     return out
 
 
@@ -538,8 +639,9 @@ def timeline_tracks(path: Path, resolve, notes: list[str], label: str) -> list[d
 
     def own(tr: dict, kind: str, name: str, index: str, muted: bool):
         if kind != "AnimationTrack":
-            # (StageObjDrawCameraSelectTracks and HeightFogTracks are read apart: camera_select_tracks, height_fog)
-            if kind not in ("GroupTrack", "StageObjDrawCameraSelectTrack", "HeightFogTrack"):
+            # (StageObjDrawCameraSelectTracks, HeightFogTracks and the control-group tracks are read apart:
+            # camera_select_tracks, height_fog, control_group_tracks)
+            if kind not in ("GroupTrack", "StageObjDrawCameraSelectTrack", "HeightFogTrack", *CONTROL_GROUP_TRACKS):
                 skipped[f"{kind} {name!r}"] += 1
             return
         if muted:
@@ -628,6 +730,7 @@ class MvStageExporter(StageExporter):
         # siblings share an id: 0368's 17 `White Star_edit_01` flares; node_behaviours keeps the last)
         self.behaviour_nodes: list[tuple[str, int, list]] = []
         self.sid_seen: collections.Counter = collections.Counter()
+        self.go_sid: dict[tuple[str, int], str] = {}  # (serialized file, GameObject path id) -> its stageId
         self.mat_name: dict = {}  # Material reader key -> its stage.json name
         self.out.g.asset.generator = "hasu-web-reader export_pjsk_mv_stage.py (UnityPy)"
 
@@ -785,6 +888,7 @@ class MvStageExporter(StageExporter):
             go = t.m_GameObject.read()
             here = f"{path}/{go.m_Name}" if path else go.m_Name
             sid = f"{binding}:{here}"
+            self.go_sid[(o.assets_file.name, t.m_GameObject.m_PathID)] = sid
             # the animation binding's path: relative to the prefab root (the Animator the track is bound to)
             rel = "" if rel is None else f"{rel}/{go.m_Name}" if rel else go.m_Name
             paths[crc(rel)] = sid
@@ -963,14 +1067,19 @@ class MvStageExporter(StageExporter):
                             "controlTracks": [i for i, t in enumerate(tracks) if t["target"] == sid and t["property"] in fields]})
         return out
 
-    CONTROLLER_CLASSES = ("ShaderProperty", "ShaderPropertyGroup", "LookAtAxis")
+    CONTROLLER_CLASSES = ("ShaderProperty", "ShaderPropertyGroup", "LookAtAxis", "ShaderPropertyControlGroup",
+                          "ShaderPropertyMetaControlGroup")
 
     def controllers(self) -> list[dict]:
         """stage.json `controllers` (src/mv/stage/controllers.ts): the light components on stage nodes (Sekai.Core, 7.2.0
         dump.cs) with their serialized fields: ShaderProperty's color, intensity and autoDisableRenderer (it sets its
         renderer's `_Color` to color × intensity), ShaderPropertyGroup's properties (the ShaderProperty components it
         drives, as their nodes), color, intensity, overrideColor and overrideIntensity, and LookAtAxis's axis. Their
-        timeline tracks are among `tracks` (target the node, property the field: `color.r`, `intensity`, …)."""
+        timeline tracks are among `tracks` (target the node, property the field: `color.r`, `intensity`, …).
+        ShaderPropertyControlGroup and ShaderPropertyMetaControlGroup (ControlGroupBase) carry `groupTargets`, their
+        GameObjects in order (null where one isn't exported, so the indexes hold): a member's ShaderProperty, or for a meta
+        group its ShaderPropertyControlGroup (GetProperty / GetControlGroup, 0x5619D4C / 0x561A440: GetComponent on the
+        index-th target). Their tracks are `controlGroupTracks` (control_group_tracks)."""
         by_ref: dict[tuple, str] = {}
         found: list[tuple[str, str, object]] = []
         for sid, mbs in self.node_behaviours.items():
@@ -995,7 +1104,35 @@ class MvStageExporter(StageExporter):
             if cls == "ShaderPropertyGroup":
                 props = [by_ref.get((mb.assets_file.name, r["m_PathID"])) for r in tt.get("properties") or [] if not r.get("m_FileID")]
                 entry["references"] = {"properties": [x for x in props if x]}
+            elif "groupTargets" in tt:
+                entry["references"] = {"groupTargets": [
+                    None if r.get("m_FileID") else self.go_sid.get((mb.assets_file.name, r["m_PathID"]))
+                    for r in tt["groupTargets"] or []]}
             out.append(entry)
+        return out
+
+    def control_group_bindings(self, node_defs: list[dict]) -> dict[str, str]:
+        """Track name -> the stage node of the control group it binds, as StageNode.OnLoad binds them (7.2.0,
+        BindControlGroup 0x52A1608): the base stage's, then each decoration's GetComponentsInChildren<ControlGroupBase>()
+        (active GameObjects only: no includeInactive) go into the timeline's binding dictionary under the GameObject's name,
+        a later one over an earlier one. 0404's and 0422's `Base_A_FlareLight` are inactive in their prefabs, so their
+        tracks bind nothing."""
+        inactive = {d["id"] for d in node_defs if d.get("active") is False}
+
+        def active(sid: str) -> bool:
+            binding, _, path = sid.partition(":")
+            parts = path.split("/")
+            return not any(f"{binding}:{'/'.join(parts[:i + 1])}" in inactive for i in range(len(parts)))
+
+        out: dict[str, str] = {}
+        for sid, _nth, mbs in self.behaviour_nodes:
+            for mb in mbs:
+                try:
+                    cls = mb.read().m_Script.read().m_ClassName
+                except Exception:  # noqa: BLE001
+                    continue
+                if cls in ("ShaderPropertyControlGroup", "ShaderPropertyMetaControlGroup") and active(sid):
+                    out[sid.split(":", 1)[1].rsplit("/", 1)[-1]] = sid
         return out
 
     def camera_select_controllers(self) -> dict[str, str]:
@@ -1266,13 +1403,18 @@ def main() -> None:
     report["monitors"] = len(monitors)
     lens_flares = ex.lens_flares(bool(info.get("enableLensFlare")))
     report["lensFlares"] = len(lens_flares["settings"])
-    # the light control groups' sequencer tracks (ColorTrack / IntensityTrack, Meta*: Sekai.Timeline.Common.ShaderProperty)
-    # aren't exported yet, and they colour and switch the flares under those groups: without them every flare would
-    # shine a constant white, so the flares are written switched off until they are (#575; docs/pjsk-mv.md, "Lens flares")
-    held = sorted({m.group(1) for n in ex.notes for m in [re.search(r"× ((?:Meta)?(?:Color|Intensity)Track) ", n)] if m})
-    if lens_flares["settings"] and held:
+    # the light control groups' tracks (ColorTrack / IntensityTrack, Meta*), which colour and switch the lights and the
+    # flares under those groups (#575)
+    p = a.bundles / f"live_pv/timeline/{mv}/stage"
+    cg_tracks = control_group_tracks(p, ex.control_group_bindings(node_defs), ex.notes) if p.exists() else []
+    played = [t for t in cg_tracks if t["target"] and not t["muted"]]
+    report["controlGroupTracks"] = sum(1 for t in played if t["clips"])
+    # a flare under a group whose clips use what the player doesn't play would shine with the wrong colour: those MVs'
+    # flares are written switched off, with why (docs/pjsk-mv.md, "Lens flares")
+    unplayed = sorted({w for t in played for c in t["clips"] for w in c.get("unplayed", [])})
+    if lens_flares["settings"] and unplayed:
         lens_flares["enabled"] = False
-        lens_flares["held"] = f"the stage timeline's {', '.join(held)} (control groups) aren't played"
+        lens_flares["held"] = f"the stage timeline's control-group clips use {', '.join(unplayed)}, which isn't played"
         ex.notes.append(f"lens flares written switched off: {lens_flares['held']}")
     controllers = ex.controllers()
     components = ex.components()
@@ -1312,6 +1454,8 @@ def main() -> None:
     extra: dict = {"planarReflection": planar}
     if lens_flares["settings"]:
         extra["lensFlares"] = lens_flares
+    if cg_tracks:
+        extra["controlGroupTracks"] = cg_tracks
     if fog:
         extra["heightFog"] = fog
     if water:

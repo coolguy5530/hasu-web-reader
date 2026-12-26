@@ -602,15 +602,57 @@ path, so same-named siblings share one (0366's and 0368's 17 `White Star_edit_01
 one of them carries `nodeIndex`, which of them in the glTF's order, and the player takes that node (the stage's other
 lookups still see the last; #574). The LensFlareManager's limits (its prefab isn't in the CDN's bundles) stay the player's 48
 flares × 32 elements.
-- **Held back where their control groups aren't played:** in 0404, 0422, Regulus [0423], 0424, 0471 and 0550 the flares'
-  ShaderProperties sit under ShaderPropertyGroups that the stage timeline's ColorTrack / IntensityTrack (a light
-  sequencer, Sekai.Timeline.Common.ShaderProperty, not exported yet) colour, chase and switch; without them every flare
-  would shine a constant white (Regulus at 18 s: none of the official's warm crosses on the truss lights, blue bursts the
-  official doesn't have at 60 and 80 s). The exporter writes those `lensFlares` with `enabled: false` and `held` saying
-  why, until the tracks are played (#575).
+- **Their control groups** (2026-12-26, #575): in 0423, 0424, 0471 and 0550 the flares' ShaderProperties are members of
+  control groups that the stage timeline's ColorTrack / IntensityTrack colour and switch ("Light control groups" below).
+  Until those were played, the exporter wrote these MVs' `lensFlares` with `enabled: false` and `held` saying why, and
+  the bucket's stage.json of all six (0404 and 0422 too) had no flares at all (Regulus at 18 s: none of the official's
+  warm crosses on the truss lights). It still holds an MV's flares back, with `held`, where a bound group's clips use
+  something the player doesn't play (none in 7.2.0).
 - **Checked** (2026-12-25) on Tondemo Wonderz [0127], IF [0211], NEO [0366], MOTTO!!! [0405] and Suresure [0442] against
   their official videos at six times each: the flares come and go with the official's (NEO's crosses on the truss lights
   at 103.6 s); no flare where the official has none.
+
+## Light control groups (2026-12-26, #575; `MvStageExporter.control_group_bindings`, `control_group_tracks`)
+
+The stage timeline's ColorTrack, IntensityTrack, MetaColorTrack and MetaIntensityTrack (Sekai.Timeline.Common
+.ShaderProperty, 7.2.0 TypeDefIndex 11338–11357) are a light sequencer over a `ControlGroupBase`: a
+ShaderPropertyControlGroup (`groupTargets`, GameObjects whose ShaderProperty is member k) or a
+ShaderPropertyMetaControlGroup (GameObjects whose ShaderPropertyControlGroup is sub-group j; index k is member k of every
+sub-group, up to the smallest). Port of the disassembly (RVAs in `controllers.ts`'s `controlGroupTrack`):
+- **Binding:** StageNode.OnLoad calls `BindControlGroup` (0x52A1608) on the base stage, then on each decoration:
+  `GetComponentsInChildren<ControlGroupBase>()` with no includeInactive, each put in the timeline's binding dictionary
+  under its GameObject's name, which the tracks are bound by. So a group on a GameObject inactive at load binds nothing.
+- **A frame** (`ShaderPropertyControlGroupMixerBehaviourBase.ProcessFrame`): the clips with start ≤ t < end, in clip
+  order. None: the track's default onto every member if `isApplyDefault`, else nothing (the members keep the last
+  frame's values). Each playing clip: its default onto every member if its `isApplyDefault`; the sequence time
+  fmod(t − start, duration); the range's indexes (DefaultRange: All, Serial / interval single or repeating, custom
+  lists, offset by an index and moving over time); the process's value per index (FloatProcess: a constant or an
+  AnimationCurve; ColorProcess: a colour or a Gradient, at fmodf(moving offset + arranged offset + offset + 1, 1), 1 −
+  that when `isInverse`), × the clip's weight, summed per index; then onto those members by the first playing clip's
+  layer type (Override sets the ShaderProperty's `color` / `intensity` field, Multiple multiplies it, Add adds).
+- **What the MVs use** (all 58 clips of 7.2.0, 2026-12-26): one sequence a clip (duration 1), Override, range All with
+  no offsets, a constant intensity, a constant colour (10) or a gradient (4, offset 0, so its first key), no ease, blend or
+  default. The player plays those (and the layer types, defaults and weights); the exporter marks a clip with anything
+  else `unplayed` (a *SequenceClip's list, other ranges, curves, arranged or moving offsets) and the report lists it;
+  the player leaves such a clip out. Gradients are written as serialized and read with the effects' `gradientAt` (Blend,
+  Fixed, PerceptualBlend). A track left holding is applied before one playing now, so a member shows the last write.
+  Same-named members share one stage id (#574): only 0404's group, which binds nothing, has any (2026-12-26).
+- **Bound and played:** Regulus [0423] (`Cross_Light_A`, 29 flares: black, then warm from 5.1 s and cyan from 130.6 s;
+  `Cross_Light_B`, 3 flares: cyan; intensity 0.5 / 0.8 in steps, 0 at 80.9–101.5 s, 0.3 after), 0424 and 0641
+  (`Cross_Light`: grey (0.40, 0.39, 0.39) at 1), 0471 (`Base_FlareLight_L` / `_R`: off, then warm white at 1 from
+  69.65 s; R's intensity is −20.73 before), 0550 (`CrossLight_A`: white at 0.27).
+- **Bound to nothing:** 0404's tracks and 0422's (`Base_A_FlareLight` is inactive at load; 0422's tracks are named "Color
+  Track" and "Intensity Track"), 0423's `Cross_Light_C` (no such group), and 0484's and 0404's tracks without clips.
+  0404's and 0422's flares take their ShaderProperties' own values.
+- **Order:** the player applies them after the members' own tracks and before the ShaderPropertyGroups. No member of a
+  control group has colour or intensity tracks of its own or sits in a ShaderPropertyGroup in 7.2.0, so the order
+  Unity runs them in doesn't show.
+- **Checked** (2026-12-26) against the official videos of 0404, 0422, Regulus, 0424 and 0471 (`scripts/compare_mv.py`, the
+  re-exports served from a dev server): Regulus's crosses on the truss lights at 39 and 60 s and 0424's dimmed ones at
+  95 s now show as the official's; 0404, 0422 and 0471 show none in either at the times checked, and NEO's are unchanged.
+  Not the same: Regulus at 12–18 s, where the official has faint crosses on a few top-row lights and ours draws its 28
+  flares with nothing visible (the control values there are the ones that show at 60 s; the flare drawing, not these
+  tracks).
 
 ## Hidden dancers and props (2026-12-21)
 
