@@ -119,8 +119,14 @@ def live_files(name: str, local: bool, with_local: bool = False, only: set[str] 
 
 
 def exported_lives(local: bool, with_local: bool = False) -> dict[str, dict]:
-    """Live id -> its index.json, for every exported live."""
-    return live_files("index.json", local, with_local)
+    """Live id -> its index.json, for every exported live: the game's Fes×LIVE (`fes-…`) and With×MEETS (`wm-…`).
+    Other folders with an index.json aren't the game's lives (#554): `charts` (the rhythm-game chart index), the beta
+    lane's SIFAS dance `sifas-so1060` (docs/beta.md) and side-quest exports that stay local (`liella-…`)."""
+    lives = live_files("index.json", local, with_local)
+    skipped = sorted(k for k in lives if not k.startswith(("fes-", "wm-")))
+    if skipped:
+        print(f"note: not lives, skipped: {', '.join(skipped)}", file=sys.stderr)
+    return {k: v for k, v in lives.items() if k not in skipped}
 
 def venue_names() -> dict[int, str]:
     if not LOCATIONS.exists():

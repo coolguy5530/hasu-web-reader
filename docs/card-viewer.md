@@ -218,7 +218,8 @@ displayed under each playable voice line on the card page (credited and linked b
 - ボイス: each line with its length and Japanese transcription; one plays at a time.
 - 入手: first in a gacha, GP PRIZE, the banners that featured it and had it in their pool (links into the gacha),
   select tickets (three, then the rest on a tap).
-- The member's other cards, then prev / next.
+- The member's other cards, then prev / next. A duo or trio card has a row (and See all) for each member who has other
+  cards (#476, 2026-12-26): the 102期 trio's 1020501 shows Kozue's, Tsuzuri's and Megumi's.
 - On a wide screen the picture and the voices / how to get are on the left, the facts, stats and skills on the right.
 
 ## The list

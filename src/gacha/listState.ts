@@ -29,7 +29,9 @@ export const KINDS: Kind[] = ["", "normal", "standard", "paid", "ticket"];
 /** the gacha page's, which lists the select tickets too (the calendar, sharing KINDS, has only gachas) */
 export const LIST_KINDS: Kind[] = [...KINDS, "select"];
 
-export const NAMES_EN: Record<number, string> = { ...MEMBER_NAMES_EN, 1011: "Sachi" };
+/** with the card members outside the lives' cast: Sachi, and the 106th term's Maika and Aoi (characters.tsv's
+ * LatinAlphabetNameFirst; their one card is B.G.P. 撮影係, #477) */
+export const NAMES_EN: Record<number, string> = { ...MEMBER_NAMES_EN, 1011: "Sachi", 1054: "Maika", 1055: "Aoi" };
 
 /** The list's state and the banner from the address, field by field over the defaults (a hand-edited link can't
  * break the page). */

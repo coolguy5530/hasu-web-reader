@@ -328,12 +328,18 @@ export function CardPage({ series, cards, index, lang, save, list, onBack, onOpe
     for (const c of Object.values(cards.cards)) c.x?.forEach((v, i) => (m[i] = Math.max(m[i], v)));
     return m;
   }, [cards]);
+  // each member's cards, a row each (a duo or trio card has one per member, #476), where she has others
   const memberCards = useMemo(() => {
     if (!card) return [];
-    return Object.entries(cards.cards)
-      .filter(([, c]) => c.m.includes(card.m[0]))
-      .sort(([a, ca], [b, cb]) => RARITY_ORDER.indexOf(ca.r) - RARITY_ORDER.indexOf(cb.r) || Number(a) - Number(b))
-      .map(([s]) => Number(s));
+    return card.m
+      .map((m) => ({
+        m,
+        list: Object.entries(cards.cards)
+          .filter(([, c]) => c.m.includes(m))
+          .sort(([a, ca], [b, cb]) => RARITY_ORDER.indexOf(ca.r) - RARITY_ORDER.indexOf(cb.r) || Number(a) - Number(b))
+          .map(([s]) => Number(s)),
+      }))
+      .filter((row) => row.list.length > 1);
   }, [cards, card]);
 
   if (!card) return null;
@@ -681,11 +687,11 @@ export function CardPage({ series, cards, index, lang, save, list, onBack, onOpe
             {detail && !fb.length && !pool.length && !detail.gp && !detail.tickets && <p className="font-jp text-sm text-muted">{p.noSource}</p>}
           </Section>
 
-          {memberCards.length > 1 && (
-            <Section title={p.memberCards(memberName(card.m[0]))} action={<button type="button" onClick={() => onMember(card.m[0])} className={`font-jp text-xs text-action ${FOCUS}`}>{p.all}</button>}>
-              <MemberStrip list={memberCards} current={series} cards={cards} lang={lang} onOpen={onOpen} labels={[p.morePrev, p.moreNext]} />
+          {memberCards.map(({ m, list }) => (
+            <Section key={m} title={p.memberCards(memberName(m))} action={<button type="button" onClick={() => onMember(m)} className={`font-jp text-xs text-action ${FOCUS}`}>{p.all}</button>}>
+              <MemberStrip list={list} current={series} cards={cards} lang={lang} onOpen={onOpen} labels={[p.morePrev, p.moreNext]} />
             </Section>
-          )}
+          ))}
 
           <div className="mt-8 grid grid-cols-2 gap-2">
             {[prev, next].map((s, i) =>
