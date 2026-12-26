@@ -4,9 +4,8 @@
  * - MeshFlareParaTrack: up to three soft textured glows, each a camera-facing quad either at a world spot (ZTest on)
  *   or at a screen spot (0.1 m past the near plane, drawn over everything), blended by the track's mode (Killer's
  *   pink glow over the stage is one, additive)
- * - SekaiDofTrack: depth of field around the MV camera's focus distance (its clip's focusM), a 12-tap disc whose size
- *   follows the thin-lens circle of confusion (focalLength mm, aperture); Cleista's depth-based compatibility pass, not
- *   the game's packed CoC route
+ * - SekaiDofTrack: depth of field around the MV camera's focus distance (its clip's focusM), the game's own passes
+ *   (sekaiDof.ts)
  * - LegacyBloomTrack (postBlur.ts), SaturationBlurTrack
  * - the native UberPost grade, in its order: ChromaticAberrationTrack (per-channel offsets and a radial scale) and
  *   ScreenDistortionTrack (sine waves or a scrolling noise texture) on the source lookup, bloom, LightOverlayTrack (an
@@ -24,6 +23,7 @@
 import * as THREE from "three";
 import { stageLight } from "./MvEnvironment";
 import { createPostBlur } from "./postBlur";
+import { createSekaiDof } from "./sekaiDof";
 import type { HeightFog } from "./heightFog";
 import type { LensFlares } from "./lensFlares";
 
@@ -207,35 +207,6 @@ void main() {
   float bw = lutWeights.y * mix(spatial(p, backPosition.xy, backPosition.zw), 1., lutWhole.y);
   c = mix(mix(c, grade(lutFront, c, lutSizes.x), fw), grade(lutBack, c, lutSizes.y), bw);
   gl_FragColor = vec4(c, 1.);
-}`;
-
-/** depth of field: a disc of 12 taps, its weight the circle of confusion at the pixel's distance */
-const DOF_FRAGMENT = `uniform sampler2D source, depth;
-uniform vec2 pixel;
-uniform float nearPlane, farPlane, focus, coefficient, disableFore, maxRadius;
-varying vec2 vUv;
-float distanceAt(vec2 uv) {
-  float d = textureLod(depth, uv, 0.).r;
-  return nearPlane * farPlane / (farPlane - d * (farPlane - nearPlane));
-}
-void main() {
-  vec3 base = textureLod(source, vUv, 0.).rgb;
-  float z = distanceAt(vUv);
-  float coc = coefficient * (z - focus) / max(z, .001);
-  if (disableFore > .5 && coc < 0.) coc = 0.;
-  float amount = clamp(abs(coc), 0., 1.);
-  if (amount < .001) { gl_FragColor = vec4(base, 1.); return; }
-  vec3 c = base;
-  float weight = 1.;
-  for (int i = 0; i < 12; i++) {
-    float angle = float(i) * 2.399963;
-    vec2 uv = vUv + vec2(cos(angle), sin(angle)) * sqrt((float(i) + .5) / 12.) * pixel * maxRadius;
-    // a nearer sample behind an out-of-focus background pixel barely counts (no foreground halo)
-    float w = distanceAt(uv) < z - .1 && z > focus ? .05 : 1.;
-    c += textureLod(source, uv, 0.).rgb * w;
-    weight += w;
-  }
-  gl_FragColor = vec4(mix(base, c / weight, amount), 1.);
 }`;
 
 /** the finish: directional / radial blur, the fade before the props, the vignette */
@@ -489,10 +460,7 @@ export async function loadMvPost(base: string, signal?: AbortSignal): Promise<Mv
     depthWrite: false,
     toneMapped: false,
   });
-  const dof = pass(DOF_FRAGMENT, {
-    source: { value: null }, depth: { value: null }, pixel: { value: new THREE.Vector2() }, nearPlane: { value: 0.1 },
-    farPlane: { value: 100 }, focus: { value: 10 }, coefficient: { value: 0 }, disableFore: { value: 0 }, maxRadius: { value: 12 },
-  });
+  const dof = createSekaiDof();
   const finish = pass(FINISH_FRAGMENT, {
     ...distortionUniforms(),
     source: { value: null }, pixel: { value: new THREE.Vector2() }, blurType: { value: -1 }, blurStrength: { value: 0 },
@@ -696,18 +664,12 @@ export async function loadMvPost(base: string, signal?: AbortSignal): Promise<Mv
       // depth of field
       let current: THREE.Texture = target.texture;
       if (coefficient > 0) {
-        const d = dof.uniforms;
-        d.source.value = current;
-        d.depth.value = target.depthTexture;
-        d.pixel.value.set(1 / size.x, 1 / size.y);
-        d.nearPlane.value = camera.near;
-        d.farPlane.value = camera.far;
-        d.focus.value = focus;
-        d.coefficient.value = coefficient;
-        // the track's bool (a ReferenceBoolParam: SekaiDofClip's disableForeBokeh), not whether it has a value: the
-        // 211 MVs that have the track hold false throughout (2026-12-22), so the blur in front of the focus stays on
-        d.disableFore.value = df.disableForeBokeh ? 1 : 0;
-        draw(renderer, dof, work[0]);
+        dof.render(renderer, current, target.depthTexture!, work[0], {
+          width: size.x, height: size.y, near: camera.near, far: camera.far, focus, coefficient,
+          // the track's bool (a ReferenceBoolParam: SekaiDofClip's disableForeBokeh), not whether it has a value: the
+          // 211 MVs that have the track hold false throughout (2026-12-22), so the blur in front of the focus stays on
+          disableFore: !!df.disableForeBokeh,
+        });
         current = work[0].texture;
       }
 
@@ -720,7 +682,8 @@ export async function loadMvPost(base: string, signal?: AbortSignal): Promise<Mv
       const satAlpha = typeof sb.satAlpha === "number" ? Math.min(1, Math.max(0, sb.satAlpha)) : 0;
       u.satAlpha.value = satAlpha;
       u.satAmount.value = typeof sb.sat === "number" ? sb.sat : 1;
-      u.softTex.value = satAlpha > 0 ? blur.soft(renderer, current) : null;
+      // (the depth of field's blurred mid-size frame while it's on, else the box blur: SekaiPostProcessPass.Render)
+      u.softTex.value = satAlpha > 0 ? (coefficient > 0 ? dof.blurred : blur.soft(renderer, current)) : null;
 
       // the grade
       const lo = out.LightOverlayTrack ?? {};
@@ -808,7 +771,8 @@ export async function loadMvPost(base: string, signal?: AbortSignal): Promise<Mv
     dispose() {
       target?.dispose();
       for (const w of work) w.dispose();
-      for (const m of [dof, finish, output]) m.dispose();
+      dof.dispose();
+      for (const m of [finish, output]) m.dispose();
       for (const n of noise.values()) n.dispose();
       neutralNoise.dispose();
       blur.dispose();

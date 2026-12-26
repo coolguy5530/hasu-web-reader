@@ -445,8 +445,58 @@ The exporter writes `pjsk/mv/<id>/stage/` in the shape pjsk-hasu's stage player 
 - **Not yet:**
   - Lens flares (the player reads `lensFlares`, the exporter doesn't write them), water caustics
     (live_pv/model/water_caustics/<mv>, not fetched), and the effect and penlight timelines.
-  - The light components' authored values: the scene that holds them isn't in any bundle, so a field without a track
-    keeps the player's default.
+  - (The light components' own values were here until 2026-12-25: they're in the app's Resources, next section.)
+
+## The light components' own values (2026-12-25)
+
+A light field holds its component's own value wherever no clip of its track plays, and in an MV without the track
+(32 MVs have no GlobalSettings track, 19 animate no rim `range`, 73 no `isUseShadowColor`). The player had guessed
+those values (no fog, rim range 9 and emission 1, outlines only where a track drives them). The game doesn't build the
+components in code or take them from a bundle: `SetupLightUtility.SetupAndBindLights` calls `GraphicsUtility.Create*`,
+which is `Resources.Load<GameObject>` of a prefab (`GraphicsUtility.LoadObject`, 0x561AE4C; path from its static
+strings). The prefabs are in the 7.2.0 APK's asset pack (`globalgamemanagers`' ResourceManager lists them;
+`~/.cache/sekai-re/scratch/apkdata/pack/assets/bin/Data/<guid>`), their MonoBehaviours read as raw bytes against the
+dump's field offsets (no type trees):
+
+| Prefab (Resources path) | Values |
+| --- | --- |
+| `core/common/sekaiglobalsettings` | fogColor (1, 1, 1, 1), fogStart 1, fogEnd 300, intensity 1 |
+| `core/common/light/sekaiambientlight` | ambientColor (0.503, 0.503, 0.503, 1), intensity 1, glowIntensity 1 |
+| `core/common/light/sekaicharacterambientlight` | ambientColor (0.5, 0.5, 0.5, 1), intensity 1, specularColor white, outlineColor (0, 0, 0, 1), outlineBlending 0.5 |
+| `core/common/light/sekaicharacterrimlight` | rimColor white, range 1, edgeSmoothness 0.001, emission 0, directionMode 0, rimDirectionVector (−1, 0, 0), lightInfluence 1, isUseShadowColor off, shadowRimColor (0, 0, 0, 1), shadowSharpness 0.5; rotation identity |
+| `core/common/light/sekaidirectionallight` | SekaiDirectionalLight: shadowColor white, shadowThreshold 0.40625; SekaiCharacterDirectionalLight: everything 0 / off but saturation, value and contrast 0.5 |
+
+`SekaiGlobalSettings.ResetFog` (no fog) runs only from `StageManager.Reset` (virtual lives), so an MV without a fog
+clip gets a white fog from 1 to 300 m; no MV switches GlobalSettings off (2026-12-25). The player keeps these as
+`LIGHT_PREFABS` (`stage/MvEnvironment.ts`) under its tracks, and every dancer gets the outline and rim components (the
+game loads one per character). Seen on 0237 君の夜をくれ (no range track): the broad cyan rim the guessed range 9 drew is
+the thin one range 1 gives (the rim's exponent is 10 − range).
+
+## Depth of field (2026-12-25)
+
+`src/mv/stage/sekaiDof.ts` draws the game's own `Hidden/Sekai/V2/SekaiDepthOfField` passes, replacing a 12-tap disc
+from Cleista (12 px at most). The CoC was already the game's: `PostEffectV2.ApplySekaiDoF` (0x56391E8) sets
+`_CoCParams` = (focus, f × focalLength / (aperture × (focus − f))), f in metres, and every program writes
+clamp(that × (1 − focus / z), −1, 1) packed (coc + 1) / 2 to its second target (the toon base pass, the stage and
+effect programs). What differed is the blur: `SekaiPostProcessPass.UpdateSekaiDof` (0xAF01374), on the targets
+`AllocSekaiDofHandle` (0xAEFF274) makes:
+1. "Alpha CoC": the frame with the CoC in its alpha, full size, RGBA8.
+2. "MidDownSampleMRT" to the post size (`Setup`, 0xAEEF23C: 256 px tall, the width rounded half to even, the bloom's):
+   the colour the average of the centre and four diagonal taps one post texel out, the background's CoC (coc) and the
+   foreground's (−coc) apart, each the most of the four, clamped to 0–1 by the 8-bit targets.
+3. `Blur` (0xAF044C8): down then across, five taps `_Offsets` = 1.75 / (2 × post height) apart (and that ÷ aspect
+   across): even weights for the background (its CoC the centre's), 1 / .75 / .5 (÷ 3.5) for the foreground, whose CoC
+   never drops below its unblurred one.
+4. "Downsample With Coc Conserve" to half the post size (the CoC the most of the taps), blurred again at the same UV
+   spacing (the call reuses the mid size's arguments).
+5. "Dof Apply Source Bg Fg": the frame mixed toward the half-size background blur by max(coc, 0), then toward the
+   foreground blur by min(max(−coc, its blurred CoC × 1.15), 1); with `disableForeBokeh` "Dof Apply Source Bg" only.
+
+`UpdateSekaiDof` also copies the blurred mid-size frame to `m_BlurHandle`, and `Render` (0xAF008AC) runs the box blur
+(`UpdateBlur`) only while the saturation blur is on and the depth of field off: with both on, `UpdateSaturationBlur`
+(0xAF01CC0) takes its soft copy from the depth of field's blur, which the player now does too. The type-1 mix
+(`SATURATION_BLUR_V2`: max(c, a + b − ab), a = c² × satAlpha, b = soft² × satAlpha) is the game's, checked against the
+UberPost Final variants (2026-12-25).
 
 ## Height fog (2026-12-24)
 
@@ -599,7 +649,7 @@ Fixed from it, in this order (each from the game's programs or code, checked aga
 
 - **Fog and the show's dimming** (`SekaiGlobalSettings`, 212 MVs; `LIGHT_FIELDS`). Its `Update` (RVA 0x56176B8) sets
   `_SekaiFogColor`, `_SekaiFogFactor` = (end / (end − start), 1 / (end − start)) when start < end, else (1, 0), and the
-  all-light intensity each frame; the defaults (constructor, `ResetFog`) are no fog and 1. The programs fog by
+  all-light intensity each frame; without a clip the prefab's white fog from 1 to 300 m and 1 ("The light components' own values"; `ResetFog`'s no fog is for virtual lives only). The programs fog by
   saturate(x − y · depth) per vertex (depth = (clip z + near) / (near + far) · far; we take the view depth, the same less
   the near plane) and mix toward the fog by (1 − that) × the fog colour's alpha (up to 1.2) after the light, before the
   brightness target. Toward the fog colour: the lit stage, ColorMap, smoke, monitor and penlight shaders and the
