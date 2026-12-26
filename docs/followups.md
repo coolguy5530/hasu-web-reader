@@ -12,8 +12,6 @@ Other sessions have these. Check before starting something that overlaps.
 
 - **School Idol Stage in the browser** (#490) (2026-12-23, `docs/school-idol-stage.md`): on `beta-slice/idol-stage`. Every effect, song, card and solo stage is
   in, with the cut-ins, special appeals, voices and the page (2026-12-24). Left: what `docs/school-idol-stage.md` lists under "What stands in".
-- **Logging for School Idol Stage** (#543) (asked for 2026-12-25, not started): lives played, finished and failed, script and WebGL errors, load
-  times and slow frames on phones, through the site's own events and the admin page (`docs/monitoring.md`).
 - **Akiba Dome floor** (`fes-20250126`): the venue scene holds two venue sets,
   `Sc_bg030_AkibaDome` and `Sc_bg030_AkibaDome_AfterMC`, at the same place, so their floors z-fight. Which
   set shows when has to come from the game's code, not a guess (worktree `stage-floor`). The same session
@@ -514,6 +512,9 @@ Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk")
     load only once on screen (`src/home/clips.tsx`), and `HOME_UI` lives in one place.
 
 ## Repo and infrastructure
+
+- **Stage tab: names, not ids** (#579) (2026-12-26, from #543): the admin's Stage tab lists stages, songs and cards by the
+  game's ids; the names are in the beta's `public/data/idol-stage/`, behind its sign-in (`docs/monitoring.md`, "Stage reports").
 
 - **`render_costume_thumbs.mjs` on the heavy-browser lock** (#274) (2026-12-19): #271 put the headless Chrome scripts on
   `scripts/heavy_lock.mjs` and `headless_live.mjs` on a DevTools pipe, but not the thumbnail runner: changing it flags all
