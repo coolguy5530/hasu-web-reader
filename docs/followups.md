@@ -413,9 +413,11 @@ Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk")
 - **103 Episode 10 Part 6 line 21 vs its recording** (2026-12-16 audit): the 2023 recording shows Rurino full length in
   front of the hall set; the script's camera is a bust-up (−5.83) and no camera on that line gives the recorded framing,
   so the recording most likely used an older script. Nothing to change unless an older script turns up.
-- **103 Episode 1 Part 5, two from the first YouTube comparison (check)** (#133) (2026-12-15, before #83 and #104): line 35
-  shows a dark area where the game has the club room's grey wall, and line 71's character state lacks Kaho. Re-capture
-  them on `main` before digging in.
+- **The club rooms' TV screen: near black, grey in the game** (#133) (2026-12-15; re-checked 2026-12-26: line 71's Kaho
+  is fixed). 103-ep1-part5 line 35's dark area is `TV_screen` (`Sc_pp003_Screen`, URP Lit, base 0.086): the recording
+  shows 148 grey, the reader 22 (story props' URP Lit drawn unlit), and URP Lit with level9's light, ambient and skybox
+  reflection gives 55 (a local experiment through the lit port: `agents/story-133-urp-lit-props`, not shipped: it
+  relights 64 props). Next: a Unity oracle render of the set lit as level9 is; the issue has the numbers.
 - **`ブラックアウト_…` darkens from the right** (#603) (2026-12-26, found porting #123): 781 uses in 162 parts are the
   game's `BlackOutX` from the right (alpha A·(1 + u)), drawn as the flat fade; mark them `wipe: "right"`, give
   `blackOutXGradient` the direction, rebuild and check against the recordings (docs/story-reader.md "Screen fades").
