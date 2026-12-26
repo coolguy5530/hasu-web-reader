@@ -40,19 +40,6 @@ function picture(map: THREE.Texture, color: number[]): THREE.RawShaderMaterial {
   });
 }
 
-/**
- * The rest of Unity's prewarm. SystemSim runs one cycle; Unity goes on for as many as the longest-lived particle needs, so
- * the system starts full (measured 2026-12-24: 280 orbs that live 4 s, at 70 a 1 s cycle).
- */
-function prewarm(sim: SystemSim): void {
-  const { life, duration, prewarm, looping } = sim.sys;
-  if (!prewarm || !looping) return;
-  if (typeof life !== "number" && life.s !== 0 && life.s !== 3) throw new Error(`${sim.sys.path}: prewarm with a lifetime curve isn't handled`);
-  const longest = typeof life === "number" ? life : life.s === 3 ? Math.max(life.k, life.kmin) : life.k;
-  const steps = Math.round(((Math.ceil(longest / duration) - 1) * duration) / STEP);
-  for (let i = 0; i < steps; i++) sim.step(STEP);
-}
-
 export class Background {
   readonly object = new THREE.Group();
   private readonly canvas = new THREE.Group();
@@ -133,8 +120,7 @@ export class Background {
       const draw = new SystemDraw(placed, this.data.meshes, this.tex, 0);
       draw.mesh.renderOrder = 1 + i;
       this.object.add(draw.mesh);
-      const sim = new SystemSim(placed, hash(s.path));
-      prewarm(sim);
+      const sim = new SystemSim(placed, hash(s.path)); // (its Play prewarms as long as Unity's: particles.ts)
       return { sim, draw, steps: s.steps ?? 1 };
     });
   }
