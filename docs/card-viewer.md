@@ -154,7 +154,9 @@ displayed under each playable voice line on the card page (credited and linked b
   (the user's call, 2026-12-25: the switch stays put and clickable with the mouse while the bar shows), and while a
   line is on, the ♪, subtitles and full-screen buttons are at that row's right end, shown and hidden with the bar as
   YouTube's are (the user, 2026-12-25: the buttons alone in a row under the bar looked unfinished); the row under it
-  keeps only the switch, and there's none without one. A control with keyboard focus keeps the bar up. The subtitle
+  keeps only the switch, and there's none without one. Hidden, that row only fades out, so its buttons stay in the tab
+  order (focusing one brings it back) and nothing moves; a control with keyboard focus keeps it up, as the mouse resting
+  on one does. The subtitle
   rises above the rows. The ♪ button lists the card's lines over the picture. Scrolled
   away from the picture, the bar docks at the screen's bottom with the subtitle being said; a tap on it goes back.
   Underneath, each line is a transport on `gachaSound` (`ActiveVoice`): one clock that plays, pauses and seeks. A line
