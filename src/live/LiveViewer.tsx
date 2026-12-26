@@ -272,7 +272,7 @@ const HOME_TIP_STORAGE_KEY = "live-viewer:home-screen-tip";
 const dataNotesKey = (liveId: string) => `live-viewer:data-notes-dismissed:${liveId}`;
 /**
  * The note's lines, as build_live_index.py names them in live_index.json (`viewer.notes`). `motionGaps` has its own
- * box, after Twitch's muted-audio notice on a VOD (GAPS_NOTE).
+ * box in the same look, placed like Twitch's muted-audio notice on a VOD (GAPS_NOTE).
  */
 const DATA_NOTES = {
   unlit: "Song lighting isn't in the game data.",
@@ -771,13 +771,14 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     <div
       // a press here mustn't bring the controls back (they'd hide this box on a phone before the click lands)
       onPointerDown={(e) => e.stopPropagation()}
-      className="pointer-events-auto flex items-center gap-2 rounded-lg bg-slate-900/95 py-1 pl-3 pr-1 text-xs text-slate-200 shadow-lg ring-1 ring-slate-700"
+      className="pointer-events-auto flex max-w-[280px] items-center gap-2 rounded-lg bg-slate-900/95 py-1 pl-3 pr-1 text-xs text-slate-200 shadow-lg ring-1 ring-slate-700"
     >
       <TriangleAlert size={13} className="shrink-0 text-amber-300" />
       <p className="py-0.5">{GAPS_NOTE}</p>
       <button
         onClick={() => dismissDataNotes(["motionGaps"])}
-        className="ml-auto shrink-0 p-1.5 text-slate-500 hover:text-slate-200"
+        // a bigger target on touch: a tap that misses brings a phone's controls back, and they fade this box out
+        className="ml-auto shrink-0 p-1.5 text-slate-500 hover:text-slate-200 touch:p-2.5"
         aria-label="Dismiss missing motion notice"
       >
         <X size={13} />

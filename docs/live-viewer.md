@@ -124,8 +124,8 @@ recordings: the show timelines (`3d_timeline_*`) hold stage and camera clips, no
   a timeline in `index.timelines` missing from renderers.json's or with a `standIn`); nobody in 3D (`members: []`,
   the audio-only With×MEETS). Motion `gaps` (with members) get their own box instead, placed like Twitch's
   muted-audio notice on a VOD (centred near the picture's bottom): "Motion for portions of this live is missing from
-  the archive." Since 2026-12-25 it looks like the missing-data card (⚠, rounded, small ×); it had Twitch's square
-  black box, which looked out of place stacked under the card (the user). It's lifted over the controls drawn on the picture (by
+  the archive." Since 2026-12-25 it looks like the missing-data card (⚠, rounded, small ×, 280 px wide at most); it
+  had Twitch's square black box, which looked out of place stacked with the card (the user). It's lifted over the controls drawn on the picture (by
   `subLift`, as the subtitles are) and joins the notices at the top while subtitles are on. On a phone it shows only
   while the controls are faded (fading with them), as their play and skip buttons leave no room for it, so not
   before playback starts. The card waits for the venue and its lighting (`stageReady`),
