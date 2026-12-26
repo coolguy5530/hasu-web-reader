@@ -62,15 +62,20 @@ Not in the dump, so left out: a release date (`cardseries.StartTime` is the plac
 page says the data doesn't have it).
 
 **English card text** (updated 2026-12-22): 100% coverage across all 549 cards for card titles, School Idol Stage skills
-(2,624/2,624), Rhythm Game skills (3,284/3,284), and select tickets (1,947/1,947), credited and linked under the skills:
+(2,624/2,624), Rhythm Game skills (3,284/3,284), and select tickets (1,947/1,947); the fan sources (card titles: kachagain and
+Idol Story; the rhythm game's skills: linkura) credited and linked under the skills:
 - **Card titles** (`data_cache/card_titles_en.json`, `scripts/import_card_titles.py`): 207 unique titles from kachagain
   (131), official English song titles (`data_cache/hasu_song_titles.json`, 47), Idol Story (`idol.st/LinkLike/cards/`, 26),
   and 3 curated fills (`105/Setsuna & Ceranyan`, `B.G.P. Photographer`, `Hasunosora School Idol Club 103rd generation
   student`). Shown across `cards.html`, `card/<series>.html` (with the Japanese title muted underneath), the hover
   preview / popup (`CardViewer`), and `collection.html`, and indexed in the list search (`cards.json` `en` / `sne`).
-- **Skills & select tickets**: `kachagain` (`data_cache/kachagain_skills_en.json`, `scripts/import_kachagain_skills.py`,
-  1,634 matched 5.1.0 SIS skills) is used first where `template()` confirms the numbers match 5.1.0; the remaining SIS
-  skills, all Rhythm Game skills (`centerskills`, `rhythmgameskills`, `centerattributes`), and 52/53 select tickets come
+- **School Idol Stage skills** (since 2026-12-25, #547, the user's call): the site's own English, the card game's
+  (`scripts/translate_stage_text.py`, `docs/school-idol-stage.md`, "English"): one wording per effect, built from the game's
+  Japanese, all 2,624 at every level. `card_templates()` turns each skill's levels into one template (the numbers that change
+  with the level as `{k}`, the k-th `$…$` number of that level's text, checked at every level), or, for the 29 whose higher
+  levels add a clause, a template per run of levels (`[[from level, template], …]`, `englishAt` takes the last reached).
+  No credit: kachagain's skill text is no longer used (its card titles still are).
+- **Rhythm Game skills & select tickets**: all Rhythm Game skills (`centerskills`, `rhythmgameskills`, `centerattributes`), and 52/53 select tickets come
   from `idol-bbq-utils/linkura-master-translation` (`data_cache/linkura_skills_en.json`, `scripts/import_linkura_skills.py`,
   extracted into `{0}`, `{1}`, … templates so every number comes from 5.1.0 masterdata and `cards/*.json` stays compact);
   the final EOS cards not in either source (64 names, 142 templates, 1 ticket) are filled in `data_cache/card_skills_en_extra.json`.
@@ -112,12 +117,68 @@ displayed under each playable voice line on the card page (credited and linked b
   Those taps also set `navigator.audioSession.type` to `playback`: Web Audio on an iPhone otherwise follows the ringer
   switch, which the old `<audio>` element of Voices didn't. A card voice's file is let go once it has played (a 70 s
   line is about 13 MB decoded); the pull's own preloaded voices stay.
+- **Get movie BGM** (#508, 2026-12-24): the game gallery's `MemberMovieListScrollCell.OpenCharaMoviePopupAsync`
+  (5.1.0 RVA 0x4CEB1CC) uses the selected `StyleMoviesRecord`. For an acquisition movie (`MovieType = 1`),
+  `GetCueOverrideBGMNameAddress` (0x4ED49CC) formats `OverrideBgm` as `bgm_collection_gacha_<id:D8>`.
+  The standard value is 1. Eleven cards with playable Get movies specify another value, including Kozue's
+  「いつでも、いつまでも」 (`1021527`, cue `01040051`). Their three collection cues and the standard cue have
+  byte-identical HCA waves and matching loop points, sheet volumes and categories in the corresponding
+  `bgm_gacha_start` banks. The card page and gacha popup reuse those exports.
+  The training movies work the same way (#514): a non-empty name goes to `BgmPlayManager.PlayCollectionBgm` (0x4CA4E14,
+  `PlayBgm` if `IsExistCue` finds it) from the popup's `PlayAnimation`, before the animation, and plays until the popup
+  closes (`PlayHome`). An empty one (`OverrideBgm` 0, every other UR) leaves the BGM stopped (`SoundManager.Stop`). The 26
+  DR cards set `10000001` on both rows (入手時 and 特訓時, the DR popups `TPopupMemberGetDrCardAnimation` /
+  `TPopupMemberEvolveCardAnimation`). Its sheet is `bgm_collection_gacha_10000001@quest_dreamlive_0001`, Link-Like System,
+  whose AWB is byte-identical to `bgm_quest_dreamlive_0001`'s. No pull uses it, so `export_gacha_sound.py` exports it
+  under its own name. Its 32-byte AFS2 header matches three banks, so `export_bgm.find_awb` picks by the sheet's
+  `StreamAwbHash` (the AWB's MD5). The 11 URs above repeat their Get movie value on their training rows. The card page's
+  training movie plays `trainBgm` under its line, faded in and out over 0.4 s.
+  廻天の車窓 and 再臨の車窓 (1051511, 1052511), the second 2025 PARTY!'s cards, follow the dump: 入手時 has `OverrideBgm` 1
+  (今を輝く、その瞬間) and their training rows 0 (no BGM), though the first PARTY!'s cards set `10501101` (絢爛たる舞台) on all
+  three. A recording from the card's release day (youtube.com/watch?v=-JLnIAyrY6E, 2026-02-05) matches: 今を輝く、その瞬間
+  under the Get movie (cross-correlation 0.37–0.96 per 5 s window, in step with the video), no gacha BGM under the training
+  movie (≤ 0.06). A report and an X clip of the gallery's 特訓2回目 with 絢爛たる舞台 (2026-12-24, #515) can't come from the
+  5.1.0 client with this masterdata (checked 2026-12-24): the gallery takes each button's `movies_id` from the server
+  (`collection/get_character_info`), `OpenCharaMoviePopupAsync` reads that `StyleMovies` row and leaves the name
+  `string.Empty` when `OverrideBgm` is 0, `PlayCollectionBgm` returns on an empty name, the training scene plays only
+  voices and the training USM has no audio; the catalog's `stylemovies.tsv` (R2606002) decodes byte-identical to ours.
 - **The training movie's line** (#489, `TrainingMovieAnimationSceneController.StartTrainingVideo`, 5.1.0 RVA
   0x4220524): 特訓1回目 (`EvolveTimes` 1) plays `_in`, then `_loop`, with `training_0001` 4 s in (a 1 s wait and the
   cover's 3 s fade); the voice message (`EvolveTimes` 2) plays `_loop` alone with `message_0001` 1 s in. Cards with
   both get a 特訓1回目 / ボイスメッセージ switch on the picture; a card with only `message_0001` plays it as the first.
-- Beta only besides the English: the playing line's subtitles inside its Voices row with the phrase highlighted,
-  transcripts collapsed by default, and full screen for the movies (#412).
+- **The play bar** (2026-12-24, `src/gacha/VoiceBar.tsx`): the card page's picture carries the line's controls, so
+  Voices needn't be scrolled to: YouTube's play bar (play / pause, stop, a playhead to tap or drag, the time: on a phone
+  only where it stands, none under 375 px, the whole length from 640 px) while a line is on the channel. As on YouTube
+  (2026-12-25) it hides itself only while the line plays, 3 s after a touch or the mouse's last move over the picture;
+  held, ended or its file downloading, it stays. From 640 px the mouse moving over the picture brings it back (resting
+  on a control keeps it up; a click only shows it); leaving the picture hides it; a tap on the picture shows or hides
+  it, and so does a click under 640 px (there the bar stands in for the switch, so hovering mustn't bring it back);
+  Space or K plays and pauses. On a phone (under 640 px) the picture keeps one row of controls (the user's call, 2026-12-24):
+  the bar, or else the 特訓前 / 特訓後 (or 特訓1回目 / ボイスメッセージ) switch, at its left, and the picture's ♪,
+  subtitles and full-screen buttons always at its right, in place. From 640 px the bar has its own row above that one
+  (the user's call, 2026-12-25: the switch stays put and clickable with the mouse while the bar shows), and while a
+  line is on, the ♪, subtitles and full-screen buttons are at that row's right end, shown and hidden with the bar as
+  YouTube's are (the user, 2026-12-25: the buttons alone in a row under the bar looked unfinished); the row under it
+  keeps only the switch, and there's none without one. Hidden, that row only fades out, so its buttons stay in the tab
+  order (focusing one brings it back) and nothing moves; a control with keyboard focus keeps it up, as the mouse resting
+  on one does. The subtitle
+  rises above the rows. The ♪ button lists the card's lines over the picture. Scrolled
+  away from the picture, the bar docks at the screen's bottom with the subtitle being said; a tap on it goes back.
+  Underneath, each line is a transport on `gachaSound` (`ActiveVoice`): one clock that plays, pauses and seeks. A line
+  on its own starts at 0 on it; a movie's line sits at the movie's wait (5 s, 4 s or 1 s), the clock counting from the
+  movie's start, so the bar drives the movie and its line together (the user's call, 2026-12-24): the movie holds when
+  the line does, and a seek moves it to the same point, its intro up to the intro's length, then around its loop (a part
+  not on screen loads from there, `ViewVideo`'s `startAt`). The get movie's BGM holds with it and fades out at the
+  line's end, as before; play or a seek back from the end brings it back. A training movie's own BGM (#516) holds
+  with it too, and plays on past the line's end, as the gallery keeps it until the movie closes. Stop puts a movie back at its start, held, and
+  ends a line on its own. A Voices row's button pauses and plays its line the same way. While a line's file downloads (seconds on a slow link), the bar's
+  track fills with the download and its time shows the percentage (pulsing while there's no size to go by, or while it
+  decodes), its play button spins, and the tapped Voices row spins with a thin download line (`lineLoading`). The gacha's popup has no bar
+  or list (the user's call).
+- Beta only besides the English: the playing line's subtitles inside its Voices row with the phrase highlighted, and
+  transcripts collapsed by default, and a replay button (↺, from #459) with the picture's buttons while a get or
+  training movie is full screen. The beta's full screen is `main`'s (below) since 2026-12-26, in place of #459's own
+  (a fixed overlay on an iPhone, a close button at the top right).
 
 ## The page
 
@@ -127,10 +188,27 @@ displayed under each playable voice line on the card page (credited and linked b
 - The art (landscape, full width on a phone) with 特訓前 / 特訓後 (not on the 64 series whose art training doesn't change: every
   LR, DR and BR and 12 URs, whose two arts and home movies are the same picture in two copies, 2026-12-20; their stats
   still go through the stages), the subtitles toggle (above), a full-screen view of the art (pinch to zoom; 回転 or R
-  turns it a quarter clockwise, animated, rotation and fit as one transform so it always fits; a BR opens upright; the
-  movies' full screen is beta's, #412), and a row of thumbnails: イラスト, ホーム (before / after), 獲得演出, 特訓演出 (movies play portrait over the art blurred; get and training
-  movies play the intro, then loop). A switch keeps the view on screen until the next has a frame, with the loading pill
+  turns it a quarter clockwise, animated, rotation and fit as one transform so it always fits; a BR opens upright), full
+  screen for the home, get and training movies (#412, 2026-12-25; `src/gacha/fullscreen.ts`), and a row of thumbnails: イラスト, ホーム (before / after), 獲得演出, 特訓演出 (movies play portrait over the art blurred; get and training
+  movies play the intro, then loop; tapping the movie that's on, or 最初から再生 / Replay in its full screen, starts it
+  over from the intro with its line, 2026-12-25). A switch keeps the view on screen until the next has a frame, with the loading pill
   in the picture's top-right corner while it waits (2026-12-20; `src/gacha/cardMedia.tsx`, shared with the popup).
+- A movie's full screen: where the browser puts any element full screen (desktop, Android, iPad), the picture itself
+  goes, its sound, subtitles, play bar and buttons with it, the movie filling the screen's height (a portrait movie on a
+  phone held upright fills it); turning the phone just lays it out again. A swipe or the arrow keys don't change the
+  card while it's full screen; a card change ends it. An iPhone's Safari puts only a `<video>` full screen, so there
+  the movie on screen opens in the system's player (`webkitEnterFullscreen`): the sound (Web Audio, not the movie's)
+  plays on, the player's pause and play hold and play the line with it, and the get and training movies go on from
+  their intro into their loop in the same element (a new element would end the full screen, and only a tap can start
+  one); back on the page the loop moves to its own layer from where it was, and the movie back onto the line's clock.
+  A drag on the system's bar (or its 10 s skips) moves the line too: the movie's time on the line's clock, in a loop the
+  time around it nearest the clock, so the loop's own wrap to its start doesn't count; inside a 4 s loop a drag only
+  reaches 2 s either way. The line's subtitles show in the system's player as a text track (#558, 2026-12-25): one
+  cue as long as any movie, its text the phrase where the line's clock stands, swapped on a 100 ms timer and the
+  movie's time updates (timers and media events run while the page is behind the player; not checked for animation
+  frames, which the page's own subtitles tick on). Between phrases it's an empty cue, not none: the simulator's player
+  (iOS 27) kept drawing a removed cue, even with the track hidden, until another was added. Japanese only, plain white
+  (the player's caption style, not the speaker's colour); none while the page's subtitles are turned off.
 - Rarity, name, member(s) with the game's symbols (`icon_charasymbol`; Sachi has none, so her badge), style and mood
   with their icons, limited type, pulled in this browser's gacha.
 - ステータス: the training stage (as the game counts it), a level slider over its range, the four stats (bars against
@@ -230,13 +308,15 @@ docs/gacha.md "Saved on the device"), laid out as the game's own list of them.
   members the bundles have one for; Sachi (1011) has none, so her `MemberBadge` art stands in inside the same frame.
 - **Cells.** CardView, 162 × 220: the art you have (before training: the simulator doesn't train), its frame and corner,
   and for the sorts other than 入手順 the sort view (`TrainingCardListCell.SetSortView`: the value sorted by) over its
-  foot, the cell having no room under the card, drawn as a plain strip (the cell prefab, `TrainingCardListCell` in
-  sharedassets37, has its own views per sort, not followed yet). Sorted by 入手順 there's none (the user, 2026-12-21: no time on the cards): when a card came is on its own
+  foot, the cell having no room under the card. Sorted by 解放Lv. it's the prefab's own `LimitBreakCount` view
+  (`TrainingCardListCell`, sharedassets37): a `ui_sukusute_icon_limitbreak` mark (50 units at 1.2) per break, at x 68.6,
+  43.6, 18.6, −6.4 (and −31.4) and y −86.7 off the cell's centre, filled from the right. The other sorts' view is still
+  drawn as a plain strip. Sorted by 入手順 there's none (the user, 2026-12-21: no time on the cards): when a card came is on its own
   page and in the card popup instead, as 「入手日時 2026/12/21 10:35」 / "Obtained 2026/12/21 10:35" (yyyy/M/d H:mm, local
   time, the game's time format; only for a card you have).
 - **Sorts** (`CardSortModel.SortType`), the ones the simulator has data for: 入手順 (Time: when first drawn; the default,
-  newest first), レアリティ, 解放Pt. (in place of LimitBreak: the simulator keeps points, not limit breaks; "Limit
-  breaks" below), the four stats (the card's at the top of its last stage) and 消費AP. Level,
+  newest first), レアリティ, 解放Lv. (LimitBreak: the breaks paid for with 解放Pt., "Limit breaks" below; until
+  2026-12-25 the held 解放Pt. stood in), the four stats (the card's at the top of its last stage) and 消費AP. Level,
   skill levels and training count have nothing to sort by: the simulator doesn't train cards, so every card would tie
   (left out on the user's call, 2026-12-21, issue #375). Filters: the card list's (rarity, style, mood, skill AP,
   limited type, how it was given out) plus the member.
@@ -252,12 +332,39 @@ docs/gacha.md "Saved on the device"), laid out as the game's own list of them.
 
 ## Limit breaks
 
-The game's 解放 (spending a card's 解放Pt. on its limit breaks, `TPopupTrainingLimitBreak`) was built on 2026-12-21 and
-split out to draft PR #379 (branch `agents/156-limitbreak`) the same day: the user wants its popup reworked to sit better
-with the site's UI first ("it looks a little weird, the game menu UI against our UI"). The game's rules it follows
-(costs, steps, gauge, what the save keeps) are in that branch's copy of this section. Until it lands, the simulator has
-no limit breaks: the collection sorts by 解放Pt. and the petal exchange's room is the last break's total less what the
-card holds.
+The game's 解放 (spending a card's 解放Pt. on its limit breaks), beta only (the `gacha` slice, PR #564, 2026-12-25): an
+owned card's page and the card popup have a 解放 section, and its button opens the popup
+(`src/gacha/LimitBreakPanel.tsx`, the rules in `src/gacha/limitBreak.ts`).
+
+**The look.** Built first on 2026-12-21 (draft PR #379) as the game's own `TPopupTrainingLimitBreak`, its sprites at
+its prefab's rects; the user held it back ("it looks a little weird, the game menu UI against our UI", #381). On
+2026-12-25 the user picked from three mock-ups in the site's look
+([A](https://storage.googleapis.com/hasu-archive-docs/docs/media/issue381-sheet-a.png): a section and a dialog laid out
+as the game's popup; [B](https://storage.googleapis.com/hasu-archive-docs/docs/media/issue381-sheet-b.png): the breaks
+as steps picked in place, no popup; [C](https://storage.googleapis.com/hasu-archive-docs/docs/media/issue381-sheet-c.png):
+one line and a sheet with a slider): **A**. So the game's functions and numbers, in the site's tokens (docs/ui.md): the
+`surface` dialog (a sheet from the bottom on a phone), `action-gradient` on the filled 解放, the warning in amber. Of the
+game's pictures only the gauge's notes stay.
+
+- **Costs** are the `cardlimitbreakmaterials` table's (`lbc` per card in cards.json and gacha_index.json, by
+  LimitBreakTimes): four breaks for every rarity in 5.1.0, each costing the same 解放Pt.: R 25, SR 50, BR 75, UR / LR /
+  mUR 100, DR 200. They add up to the card's `limit_break_max` (the petal exchange's cap, docs/gacha.md).
+- **The section** (the game's `TrainingCardDetailPanel`, level37): the `LimitBreakGauge`'s four notes
+  (`ui_sukusute_icon_onpu` for a break done, `_onpu_gray` to come), 解放Lv. n / 4, the held 解放Pt., and 解放: filled
+  where the game puts its `ui_sukusute_batch` accent (the held Pt. pay for the next break), outlined otherwise; MAX at
+  the last break. On the card page it sits under 入手日時; in the card popup under the same line.
+- **The dialog** (`TPopupTrainingLimitBreak`, resources.assets path id 29975): スキルLv上限 and スペシャルアピールLv上限
+  before → after (the skill cap is the break plus 10, `DefaultSkillLevelMax` 10 to `MaximumSkillLevelMax` 14; the
+  special appeal row only for a card that has one); the steps (it opens on the next break, InitAsync 0x41F4474; ‹‹ and ‹,
+  the game's `Rewind` and `Back`, go down to the breaks done, › and ››, `Step` and `Forward`, up to the last; cost
+  doesn't limit the steps) round five notes lit up to one more than the breaks picked (the first is the card unbroken;
+  DrawParameters 0x41F50E4); 必要素材 (解放Pt. held / needed); キャンセル and 解放, off with 「素材が不足しています」 when the
+  held points don't cover it, off with 0 needed and no message when no break is picked. TextManager's `training_*`
+  keys give the labels. It closes on Escape, the backdrop, or the page moving to another card; while it's up no key
+  reaches the page (the card page's arrows and Space) and Tab stays in it. Left out: the support-skill row (rarity 9 and
+  99 only, which the simulator doesn't model), the material's item icon and the level-up effect.
+- **The save** keeps each card's breaks (`lbLv`, docs/gacha.md); the petal exchange's room is the cap less what's been
+  spent on breaks and what's held.
 
 ## Assets
 

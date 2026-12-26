@@ -3,7 +3,8 @@ import { cardArt, cardFrame, type GachaCard, type GachaIndex } from "../catalog"
 import { skillIcon } from "../cardDetail";
 import { apSheet, GIFT_SHEET } from "../sheets";
 import { fullArt } from "../cards";
-import { bgmPath, fetchWithProgress, gachaSound, loadSoundJson } from "../sound";
+import { fetchWithProgress } from "../../engine/download";
+import { bgmPath, gachaSound, loadSoundJson } from "../sound";
 import { loadFailed } from "../telemetry";
 import { loadResultAnim } from "../resultAnim";
 import type { PulledCard } from "../state";

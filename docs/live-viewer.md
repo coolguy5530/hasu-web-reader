@@ -64,7 +64,25 @@ recordings: the show timelines (`3d_timeline_*`) hold stage and camera clips, no
   concert has 0 of them. Stand-ins (below) give 撫子祭, AUTUMN LINKED CARNIVAL 第2部 and 103期3月度
   `renderers.json` / `dmx.json` too (6 concerts as of 2026-12-15); the other 14 play with the venue unlit per song.
   Unlit, the hall's stage floor (26/35–39: `RS_LightBake_Ref`, lit only by the `_BaseColor` its timelines set)
-  draws black; other venues' floors use their materials' own values (stage 18's is white, below).
+  draws black; other venues' floors use their materials' own values (stage 18's is white, below). wm-20241128's
+  floor (3d_stage_31, the hall's With×MEETS copy: the same floor material, RenderSettings and ChLight as 26, its
+  probe `Reflection Probe_MC` ×1) draws black too, where the broadcast shows lit brown wood (#535). That is the dump's
+  answer: Unity 2022.3 renders the game's own scene from the stream's fixed camera with the floor at (9, 6, 4)/255,
+  as the viewer does (2026-12-25, `StageFloorRenderTest`), and nothing in the data lights it. The catalog has no
+  `3d_timeline_*31*` (hall timelines exist only for 37–39), the MRS recording (`yyflll/20241128`, all 230
+  segments) sends no CommandPacket, so no timeline starts, and stage 31's 138 beam decals and its lasers are
+  stored disabled. ChLight on every layer or the ambient probe at intensity 1 wash it white or bluish white, not
+  brown, so neither of those is the missing piece. Stand-ins don't fit either (tried 2026-12-25 at the user's request,
+  as a fallback played for the whole stream, lighting and DMX, against the broadcast at 300 and 900 s): the house
+  lights `0031049371` / `0031049391` turn the whole hall dark blue, the MCs `0031036371` / `0031036391` dim it to a
+  grey brown, and under all four the floor stays near-black, where the broadcast shows the hall at its materials' own
+  values with the floor lit. Stage 38's versions can't reach this floor (their floor track targets
+  `Sc_bg038_Gakuen_all_00/…/stage_floor`, which stage 31 lacks). So in this stream the floor is drawn as the plain
+  lightbake output instead, unlit like the hall's walls: wood texture × vertex colour × `_Default_LightMap`, without the
+  light layers (its `_A_Lightmap_R` is white with no texture, which washes it out white) (`venueDressing.ts`
+  PLAIN_BY_ARCHIVE, the user's approved exception, 2026-12-25). It comes out about 1.7× brighter and yellower than
+  the broadcast beside the desk ((222, 160, 93) against (127, 82, 56)/255; about 1.4× toward the back), kept so rather
+  than darkened by a factor read off the video (the user's pick).
   Timeline ids are `<7-digit program><2-digit stage><variant>` (`0031036 35 1` = talk program 31036 on
   stage 35) and stages 26/35/37/38/39 are one hall (same scene paths and fixture ids, bar a few props), so
   both exporters take `--stand-in-stages 37,39,38`: a missing timeline is read from the same program and
@@ -104,10 +122,10 @@ recordings: the show timelines (`3d_timeline_*`) hold stage and camera clips, no
   lighting once the 3D stage is turned on, still shows) says what it's missing from the game data: no song
   lighting (`lightingMissing`); some segments on stand-in or fallback lighting (`LiveStage.lightingPartial`:
   a timeline in `index.timelines` missing from renderers.json's or with a `standIn`); nobody in 3D (`members: []`,
-  the audio-only With×MEETS). Motion `gaps` (with members) get their own box instead, modelled on Twitch's
-  muted-audio notice on a VOD (as measured 2026-12-16: centred near the picture's bottom, `rgba(0,0,0,0.6)`, a 1px
-  `rgba(173,173,184,0.35)` border, square corners, 14px white text, 280 px wide at most, × top right): "Motion for
-  portions of this live is missing from the archive." It's lifted over the controls drawn on the picture (by
+  the audio-only With×MEETS). Motion `gaps` (with members) get their own box instead, placed like Twitch's
+  muted-audio notice on a VOD (centred near the picture's bottom): "Motion for portions of this live is missing from
+  the archive." Since 2026-12-25 it looks like the missing-data card (⚠, rounded, small ×, 280 px wide at most); it
+  had Twitch's square black box, which looked out of place stacked with the card (the user). It's lifted over the controls drawn on the picture (by
   `subLift`, as the subtitles are) and joins the notices at the top while subtitles are on. On a phone it shows only
   while the controls are faded (fading with them), as their play and skip buttons leave no room for it, so not
   before playback starts. The card waits for the venue and its lighting (`stageReady`),
@@ -178,7 +196,7 @@ recordings: the show timelines (`3d_timeline_*`) hold stage and camera clips, no
   `alst_export.py` writes costumes[].root / rootRotation into index.json).
   That gives the even MC lines the video shows with no fitted parameters. Anchors could move via
   `PositionController.SetPosition/UpdateAnchor`, but its only callers are `PositionReceiver`
-  (`CharacterPositionCommunicator`, spawned but never updated in the recording) and
+  (`CharacterPositionCommunicator`, spawned but never updated in the ALST recordings; one MRS stream sets it, below) and
   `Inspix.Timeline.Avatar.CharacterMoveMixerBehaviour` (no bundle uses a CharacterMove track).
   Read from the 5.1.0 `libil2cpp.so` (in `.inspect-tmp/llll-alfa/`) with an Il2CppDumper run on its
   own metadata; its file offset = RVA - 0x4000, unlike 5.0.1's `dump.cs`.
@@ -286,8 +304,9 @@ the formats are in `scripts/mrs_export.py`'s docstring. In short:
     archive videos (iris pixels per frame, frame strips): in wm-20231102's AFTER close-ups all 15 eye closures (Rurino
     12, Kaho 3) come 0.06–0.13 s after one of her switches, where chance would put one in that window about 3% of the
     time (her switches come every 3 s or so); in fes-20231129's MC close-up all 6 of Kozue's visible switches have a
-    closure 0.13–0.17 s before them, so that live's expression packets sit about 0.25 s late on its video (Kaho's
-    388.37 s closure is one: her switch to slot 1 at 388.60 s, a blink over her smile, so it looks like `^^`; #468).
+    closure 0.13–0.17 s before them: that live's expression packets sit late on its video (below, "The 2023 expression
+    packets sit late on the video"; Kaho's 388.37 s closure is one: her switch to slot 1 at 388.60 s, a blink over her
+    smile, so it looks like `^^`).
     `mrs_export.py --faces-only` rewrites a live's expressions.json on its index's stored clock without the full
     export's `--sync` / `--avatars` (it matches the full export: fes-20240229's file is #466's re-upload row for row,
     but for the state at 0, which it writes as #467 does). Both keep a switch and a slider step that share a record
@@ -295,6 +314,33 @@ the formats are in `scripts/mrs_export.py`'s docstring. In short:
     `expressions.json` were re-exported with it and uploaded on 2026-12-23 (the user's OK): each is the bucket's old file plus
     its switch rows, 581–4298 of the 590–4323 (those from more than 1 s before the video only set the state at 0, written
     as #467 writes it, so the files differ there too).
+  - **The 2023 expression packets sit late on the video** (#468, measured 2026-12-24 with `scripts/live_blink_sync.py`).
+    The members' eyes shut before their switches in the archive videos, by a different amount per live, while their
+    lips (also CommandPackets on the same record clock) measure in sync ("Audio sync", below): the operators' expression
+    packets reached the recorder late. `mrs_export.py` moves the 2023 expression packets (slider and switch) earlier by
+    `EXPR_DELAY` (recorded in index.json `clock.exprDelay` by a full export); the lips and the body keep their clocks.
+    Lateness on the video (the game shuts the eyes 0.1 s after a switch, so late = 0.1 s − the closure's delay):
+
+    | Live | Packets late | How measured |
+    | --- | --- | --- |
+    | fes-20231030 | 0.235 s at 300 s, rising to 0.419 s at 3900 s (pairs) | whole live, 600 s windows (Sayaka's opening close-up: 50 of 54 at 0.233) |
+    | fes-20231030-2 | 0.22 s | Kozue's close-ups at 75–115 and 870–895 s: 0.217 both |
+    | fes-20231129 | 0.31 s at 420 s, 0.233 s at 2650 s, 0.30 s at 3530 s (pairs) | close-ups: four members 0.30–0.333 at 386–475 s, Kozue 0.233 (6 of 7) at 2636–2662 s, Kozue and Rurino 0.30 at 3509–3564 s |
+    | fes-20231228 | 0.406 s at 300 s, 0.444 s at 900 s, 0.467 s at 1170 s (pairs) | windows, then Kaho's close-up at 1162–1181 s (7 of 7) |
+    | fes-20240131 | 0.375 s at 300 s, rising to 0.436 s (pairs) | whole live, every window trusted |
+    | wm-20231102 | on time (0.01 windows, 0.03–0.07 close-ups) | not shifted |
+    | wm-20231116 | unmeasured: too few clean closures (group shots; red decorations against Tsuzuri's eyes) | not shifted |
+    | wm-20231130 | 0.23 s | the AFTER close-ups: Kaho 0.233, Sayaka 0.20, Rurino 0.233, Kozue 0.267 |
+    | wm-20231231 | 0.234 s at 300 s, 0.183 s at 900 s (pairs) | windows |
+
+    Re-exported with the delays, the windows measure 0.00 ± 0.04 s but for a few where the most common delay is a cluster
+    of false closures (under a third agreeing, Fes×LIVE songs). fes-20231228 and fes-20240131 are the two lives whose
+    bodies run 0.30 s late too (`--body-delay`, "The 2023 SyncMotionData body"). The 2023 With×MEETS lips sit 0.07–0.09 s
+    behind their audio (`live_lip_sync.py`, 2026-12-24), about the 0.08 s past which a live is re-synced; not changed.
+    The 7 shifted lives' `expressions.json` were re-exported with `--faces-only` and uploaded on 2026-12-24 (the user's OK):
+    each is the bucket's file with every packet moved earlier by its live's delay at that time (a constant, or interpolated
+    between the pairs), rows otherwise identical. `--faces-only` leaves index.json as it was, so their `clock` has no
+    `exprDelay`: `EXPR_DELAY` in `mrs_export.py` is the record of what they use.
 - **103期2月度 packs muscles as (value + 1) × 10000** instead of value × 1000 (every other MRS
   recording, even 3月度, uses ALST's packing). `mrs_export.py` spots it by the raw median (≈10000 at
   rest instead of ≈0) and re-packs; decoded the plain way the members fold over with their legs up.
@@ -492,9 +538,18 @@ streams too (below).
   each export and the batch re-exports once with the measured lag added past 0.08 s (not for the four 2023
   SyncMotionData streams, whose lips are timed apart from the body). 14 of the 61 are upright (`--portrait`).
   In the viewer since 2026-12-15, checked against the archive video (positions, poses, the fixed, cameraman and
-  virtual cameras at 6 streams). The 2023 recordings have no FootShadowManipulator spawn (their
-  `ReceiveFootShadowActive` only switches the shadows off at the end), so their shadows are on throughout, as the
-  video shows. Eight streams from 2023-11 to 2024-05 have no venue in their details (`live_location_id` 0), matched
+  virtual cameras at 6 streams). The recordings up to 2024-05-02 have no FootShadowManipulator: each member's shadow is
+  a `3d_footshadow_radiotower` (spawn params [characterId]; no dump has the prefab, so the viewer draws the With×MEETS
+  metaball shadow) switched by `ReceiveFootShadowActive`, buffered on in the init lists and sent off once in the last
+  seconds, so the shadows are on throughout, as the video shows. Until 2026-12-24 the exporter knew neither the prefab
+  nor the buffered switch: wm-20240302, -0330, -0427 and -0502 had no shadows (#447), and the 2023 ones were on only by
+  a fallback. **Members' placement**: `CharacterPositionCommunicator` (`PositionReceiver`, spawn params [characterId])
+  `ReceivePosition` (Vector3) goes to `PositionController.SetPosition` (5.1.0 RVA 0x4FCFE6C), which sets an anchor's
+  world position; `Initialize` (0x4FCF888) has the avatar follow it by a `ParentConstraint` whose translation offset is
+  her starting position, so her root is the spawn root ((100, 0, 0)) plus the value. Only wm-20241207 sends any, in the
+  init lists for the whole stream (Ginko −0.3, Kosuzu 0, Hime +0.35 along x, a few cm down); without them Ginko and
+  Hime stood 0.3 m too far out, cut off by the frame (#447). `mrs_export.py` adds it to index.json `costumes[].root`,
+  also with `--room-only`. Eight streams from 2023-11 to 2024-05 have no venue in their details (`live_location_id` 0), matched
   by eye against the archive video (`STAGE_BY_EYE` in `withmeets_batch.py`; approved, CLAUDE.md): seven are the club
   room (stage 03) and 2024-04-27's interview is Ginko's room (stage 27). Six of the club-room ones (wm-20231102 to
   wm-20240330) spawn props from an older numbering, below (Room props). **The room's state is in each segment's init
@@ -561,12 +616,29 @@ streams too (below).
     cameraman camera on air at 678 s (one pose for the whole stream) against the frame's orange and purple pixels in its
     bottom 180 rows, IoU 0.59 against 0 at the prefab's pose (`OLD_CLUB_ROOM_POSES`). With the user's go-ahead (2026-12-23, #171;
     docs/data-not-from-the-dump.md) `mrs_export.py` writes those final ids (`OLD_CLUB_ROOM_PROPS`; the old id is kept
-    as `was`) for a recording that spawns any id above 106, and the venue check then passes them. Still out: 112/113,
-    wm-20231116's red balloons on the floor in front and the red bunting for Tsuzuri's birthday (077,
-    `Sc_pp136_Tsu_birthday`, has both textures, `Sc_pp094_Tsu_bloom` for the balloons, but adds the later HAPPY BIRTHDAY
-    letter balloons and keeps the balloons at the back wall, while 112's Move puts them 3 m forward), 129 (in the two
-    2024-03 streams; not identified) and 27. wm-20231102's board picture isn't rebuilt: that stream never cuts to a
-    fixed camera (VirtualCamera only).
+    as `was`) for a recording that spawns any id above 106, and the venue check then passes them. 112/113 are
+    wm-20231116's red floor balloons and red bunting for Tsuzuri's birthday, parts of 077 (`Sc_pp136_Tsu_birthday`), which
+    also has the later HAPPY BIRTHDAY letter balloons: at the user's OK (2026-12-25, #175) the rows get `parts`
+    (`OLD_CLUB_ROOM_PARTS`) and the viewer draws only those subtrees, 112 `Him_balloon` (the balloons and hearts, texture
+    `Sc_pp094_Tsu_bloom`) and 113 `Him_flag` (the bunting). 113 has no Move and 077's bunting matches the broadcast where
+    it stands. 112's Move (0.536, 0.018, 3.018) placed as 077's root put the balloons 1 m behind the broadcast's; as the
+    part's own origin (its height in 077 is 0.02 m, the Move's 0.018: the old prefab was probably the balloons alone,
+    pp094) they peek in along the frame's bottom edge as on air (630 s; gone at 1748 s, as the recording hides 112 from
+    1347 s). Still out: 129 (in the two 2024-03 streams; not identified) and 27. wm-20231102's board picture isn't
+    rebuilt: that stream never cuts to a fixed camera (VirtualCamera only).
+- **Room dressing the recordings don't spawn** (2026-12-24, #444; `src/live/venueDressing.ts`, rows in
+  docs/data-not-from-the-dump.md). Three rooms showed more in their broadcasts than the final data draws. Kozue's room
+  (3d_stage_11) has `Shelf_Objects` (flowers, a cookie package, a ribbon above the curtain) inactive, the only inactive
+  subtree in any room, and no component refers to it; both streams there show it, so `export_live_stage.py
+  --keep-inactive Shelf_Objects` keeps it (extras.active false, hidden by the viewer) and the viewer shows it in those two.
+  Sayaka's room in 2024 (wm-20241102, -1121) spawns no shelf prop, while every stream there from 2025-05 spawns 082 or 083:
+  the shelves' contents moved from the room into those props, and the 2024 broadcasts show 083's (its avocado and eggplant
+  without the cardigans 083 puts on them), drawn for those two. The ema on the club room's back pillar (2024-12-30 to
+  2025-02-06) is in no bundle (the room's `itemA_B` variant is the same picture): rebuilt from the archive video, its quad
+  where rays from the fixed cameras through its pixels meet the pillar's face (z −1.25, 1.40–1.61 m up, about 13 × 8 cm
+  plus the string), its picture the per-pixel median of 302 frames of five streams warped onto that quad, cut out to the
+  plaque's outline and string (`live/recon/recon_ema_clubroom.glb`, one unlit quad; `scripts/recon_ema.py` ray / picture /
+  glb).
 - **Cameras** (`camera.json`, the viewer's "On air" view, key 6; `src/live/broadcastCamera.ts`):
   `Prefabs/Camera/FixedCamera` InitData is a MemoryPack `CreatedFixedCameraInitialParam` after a 20-byte
   SyncProperty header (name, position, euler, viewSize = vertical fov, bool, Index; `index.json` `cameras`).
@@ -1222,6 +1294,19 @@ at the ±0.35 rad clamp and the eyes looked to one side). The live timelines fro
   lighting's textures, screens, crowd, and every material its conversions made, with the texture clones they hold:
   some are on no object by then, renderers batched away or a timeline prop switched off) for a stage that stays (the
   character viewer's). Venues have no ASTC or reduced texture set (WebP only, decoded to RGBA), unlike the costumes.
+- **Loading bar** (2026-12-24): turning the 3D stage on after the first load (data saver, Practice, `?stage=0`) shows a
+  pill at the top middle of the stage with the venue GLB's download in MB ("Loading the room", its pulsing dots, the
+  bar and "4.5 / 13.3 MB"; then "Setting up the room" once the download is done and it's parsed and warmed). `src/engine/glbDownload.ts` streams the
+  GLB through `src/engine/download.ts` (the gacha's downloads use it too), which reads the total from the GLB header's
+  length (bytes 8–11), and lists the downloads under way (`glbDownloads`, which the viewer reads: no LiveStage.ts
+  change, so the costume thumbnails' inputs stay the same). `Content-Length` can't be used: the bucket's GLBs are
+  Brotli-encoded (#196), so the body counts decoded bytes, and a kept copy (`assetCache.ts`) has no length. The pill is
+  `src/components/LoadingPill.tsx`'s dark look (the gacha's is its light one). Since 2026-12-24 a venue download that's
+  let go of stops: the live left (LiveVenue.dispose) or the stage hidden before the GLB is in (Practice, the data
+  saver's answer during the first load, or while it's parsed); a hidden one starts over when the stage is shown again. Costumes loading (cast changes) show the same pill with a sliding bar: they
+  come from several files and report no progress. On a phone's stage it sits between the camera buttons and the play
+  controls (y 97–123 of a 390×844 screen); there, and in full screen on a narrow stage, the status pills (speed,
+  Following, Show cards…) share that row, so while any is up the bar joins them, shorter ("Loading room", no MB).
 
 - **Venue**: `scripts/export_live_stage.py 3d_stage_39` exports the scene bundle
   (`Assets/.../Live/3d/Scenes/3d_stage_39.unity`) to `live/stage/<stage>.glb`: node pids =
@@ -1431,6 +1516,19 @@ at the ±0.35 rad clamp and the eyes looked to one side). The live timelines fro
   Every lightbake shader defaults an unassigned `_Default_LightMap` or `_A_Lightmap` to **white**
   (the hall's stage floor and flower seal have no `_A_Lightmap`; RS_LightMap_Unlit* and
   `_Add_Both_Simple` have no layers at all), so the viewer routes them by shader name.
+- **The plain-named `RS_LightBake_Add` and `RS_LightBake_Add_Both` clip and cull by their programs** (2026-12-25,
+  #422). These two (no `Shader Graphs/` prefix; the 65 programs on stages 23, 26, 30, 31, 33 and 35-39 and story sets
+  142, 167 and 168, 5.1.0 iOS bundles) discard at `_Base_color.a < _Threshold` (0.5 everywhere, the shader default)
+  in every forward program although the pass is AlphaToMask Off and the materials' `_AlphaClip` is 0, and cull by
+  a constant, Back (`_Add`) or Off (`_Add_Both`), whatever `_Cull` the material keeps. `export_live_stage.py` read
+  programs for a discard only behind AlphaToMask On and took the culling from `_Cull`, so these exported opaque
+  (and `_Add_Both` one-sided): 38's gate hedge (`prop/bush`, `Sc_bg038_gakuen_prop`, the texture
+  `Sc_bg038_gakuen_alpha_bc` 64% below 0.5) drew as black cards, and its snow, 30's fence and pipe chairs, 33's
+  sakura, 37's flowers and 39's BGP logo lost their cut-out edges. Unity 2022.3 draws the hedge as rounded bushes
+  (`.inspect-tmp/unity-bundles/out-campus/campus_gate.png`). `stageLighting.ts` (`PLAIN_ADD_SHADER`) takes both from
+  the shader name, so the exports in the bucket needn't change; the exporter now writes them the same way (a scratch
+  re-export of 38 changed only these materials' alpha mode). With MSAA the program moves the edge by half the alpha's
+  screen gradient (`_AlphaToMaskAvailable`), left out as for the other clipping graphs.
 - **Stage 39's flower seal** (`Sc_bg039_Props_Seal`, `RS_FlowerSeal_2603`: flower stickers over the stage floor,
   transparent, the URP Lit variant above) takes its alpha from `_Base` alone, not `× _BaseColor.a`, discards only
   below 1e-4, and reads metallic and smoothness both from `_Mask.r` (uv1) × `_Metallic` / `_Smoothness` (its forward
@@ -1481,10 +1579,26 @@ at the ±0.35 rad clamp and the eyes looked to one side). The live timelines fro
   albedo, which is why ChLight didn't reach 01/18's floors in #104.
 - **Unported shaders are left out**, not drawn as a flat texture (`LiveVenue.prepareVenue`; the
   diagnostics list them as "venue parts not drawn"). `uv run python -I scripts/audit_live_shaders.py
-  <dir with stage/ prop/ item/> --unported` lists what still needs a port. As of 2026-12-21, on venues only URP
-  Lit: 2 penlight holders per hall, 金沢's background hair, 01/18's front tables, 32's net and floor (a full PBR port for a
-  few small objects; items' glasses lenses and props still draw it flat). URP Particles/Unlit where it's additive (stage
-  30's and the beach's) counts as a show light.
+  <dir with stage/ prop/ item/> --unported` lists what still needs a port. As of 2026-12-25, on venues: URP Lit on
+  Izumi's floor (a variant the port below doesn't cover) and on characters' rigs (below), and URP Particles/Unlit
+  without a base map or blended other than by alpha; where it's additive (stage 30's and the beach's) it counts as a
+  show light.
+- **URP Lit on venues** (`stageLighting.ts` URP_LIT_SHADER, 2026-12-25, #354): Izumi's clothes-rack cords (32), the lesson
+  room's shadow (07), 01/18's front tables (under the stage's front edge), 23's mirror-ball wire and 31's fire stand go
+  through the lightbake material's PBR branch (the lighting the URP Lit variants feed their albedo to): albedo
+  `_BaseMap` × `_BaseColor`, `_Metallic` and `_Smoothness` as set, none of the lightbake inputs (light layers,
+  `_Default_LightMap`, `_MetallicMap`, vertex colour: a material can keep them from an earlier shader), `_Surface` 1
+  blended with `_ZWrite`'s depth writes. Lit with or without a reflection probe (none: no reflection). Only the variant
+  these use (`urpLitPorted`): the metallic workflow, no emission colour, `_BaseMap` untiled; none has a
+  `_MetallicGlossMap`, `_BumpMap`, `_OcclusionMap`, `_Blend` other than alpha or `_AlphaClip`. Izumi's floor
+  (`Sc_bg021_Ownroom_Floor`) is the specular workflow with an emission colour (its `_EMISSION` keyword isn't exported) and
+  never shows in a broadcast to check against, so it stays out. The halls' `powa_Floor` / `*_PowaFloor` have URP Lit too
+  but start with their renderers disabled. 金沢's background people's hair (02) and the halls' penlight holders (26, 33,
+  35, 37) stay out: they hang off characters' bones (an ancestor `…Hips`) whose skinned bodies the stage export leaves
+  out (its report's "skinned meshes (not exported)"), so drawn they float at the bind pose with nothing under them
+  (`LiveVenue` onRig; every other mesh on a rig is a penlight or has no material, hidden anyway). Before, all of these
+  were left out: the broadcast's black cords on Izumi's rack (wm-20250417, -0519) were missing. Items' glasses lenses and
+  props still draw URP Lit flat.
 - **Plain unlit venue shaders** (`stageLighting.ts` createVenueUnlitMaterial, 2026-12-20): `Effect/RS_Cutout` (104期OPENING's
   far cherry trees) = `_MainTexture`(uv0) × `_BaseColor` × vertex colour, discarded below alpha 0.5 (AlphaToMask without
   MSAA); `RS_Cutout_AddMap` adds sRGB(`_LightColor`) × `_LightTexture`(uv1), black on its one material (the export
@@ -2495,9 +2609,13 @@ work, and the traps:
   MagicaCloth through Unity and the topology probe, Sachi's UTJ springs from the prefabs), and faces. Their prefabs
   have no ExpressionSettings and the bundles no expression controller for them, so `scripts/compose_live_face.py`
   makes the face JSON from their story EmotionData (docs/data-not-from-the-dump.md). No charasymbol: their badges
-  are plain circles. Labels are the masterdata series names ("Live costume 01"): nothing in the data gives a costume
-  its own title or song, and naming them after the songs a live shows them in is wrong (unit costumes
-  appear in other songs), so don't. Re-run after exporting costumes, lives or thumbnails.
+  are plain circles. Labels are the masterdata series names ("Live costume 01"), except live costumes: nothing in
+  the data gives a costume its own title or song, so the user named each live costume's song (2026-12-25, #549;
+  `SERIES_SONG`, per unit where the units have their own designs, and Live costume 27 after its event, Fes×ReC：LIVE
+  ～Road to Bloom～, shown as "Road to Bloom"), and the label is the song with its Japanese title and the series
+  under it (`src/live/costumeTitle.ts`, not `wardrobe.ts`: that's a thumbnail input). They were matched with each
+  song's trained card art (a song's cards show its costume), not with the songs a live shows them in: a recording
+  keeps a costume on for a whole block, so unit costumes appear in other songs (docs/data-not-from-the-dump.md). Re-run after exporting costumes, lives or thumbnails.
 - **Thumbnails** (`live/costume-thumb/<id>.webp`, their own folder so they don't re-version the
   costume folders): rendered by the viewer itself, `scripts/costume_thumbs_driver.js` in the page
   (each costume on one slot at a standing MC moment, fes-20251031 t=900, venue off) POSTing to
@@ -2549,7 +2667,10 @@ work, and the traps:
   packet is still 58 s or more earlier with the same expressions in both files (no blink, no fade), so the recorded
   version was updated. Later that day (#467) `faceTiming.ts` stopped fading and blinking on a switch at exactly 0 s;
   fes-20251031 (ALST) has none, so its recorded hash was updated. On 2026-12-23 (#458) a comment in `faceTiming.ts`: four
-  re-rendered (Kozue, Kaho, Ginko, Hime costumes) matched the bucket's, and its hash was updated. A change outside the hashed files that still
+  re-rendered (Kozue, Kaho, Ginko, Hime costumes) matched the bucket's, and its hash was updated. On 2026-12-25 (#464,
+  character viewer re-release) `cloth.ts`, `utjSpringBone.ts`, `headGraft.ts`, `sceneGraph.ts`, `seatedDrape.ts` and
+  `costumeKit.ts` gained character-viewer-only options (`seatedDrape` and `share`, both off by default and never passed
+  by `LiveStage`), so their recorded hashes were updated. A change outside the hashed files that still
   reaches the picture (a new shader chunk imported only through a skipped module, say) isn't caught.
 - **Preview** (`src/live/costumePreview.ts`), modelled on Project Sekai's costume screen as its code shows it.
   `ScreenLayerLiveCostumeSelect` and `UIParts3DCharacterViewer` were read from the 7.1.1 client's Il2Cpp dump
@@ -2600,11 +2721,36 @@ is copied: it's a paid asset and this repo is public) and checked against Unity 
   (`update(0)` after a small step back) carries the cloth rigidly with its center. After a reset, both the velocity
   and the share of the simulation shown ramp in over `stabilizationTime` (0.1 s), the velocity weighted twice per step
   as in MagicaCloth.
+- **Seeks and links** (`LiveStage.update`, #538): the cloth steps with the clock. A jump (over 0.25 s ahead, or back) or
+  a drag of the play bar (scrub LOD, #167) resets it to the frame's animated pose: the game's reset state, which the game
+  itself never shows, since it never seeks. In play the reset stays (the cloth settles as it plays on). Landing paused (a
+  `t=` link, a seek or a drag's end while paused, a costume first drawn) runs it through the motion's 2 s before the
+  landing (`PREROLL_S`), one 50 Hz step per pose (`CLOTH_STEP_S`), so the frame shows it as playing leaves it: Kaho
+  `1001103101`'s back hair in wm-20250313 at 2034 s hangs behind her collar instead of through it (Unity, played in:
+  0.04 cm RMS at 2034 s, above). The run waits for the motion chunk 2 s back, is spread over frames (at most 10 ms of it
+  a frame) and is dropped when play starts, the time moves or a drag begins. The members this frame's camera sees run
+  first, the biggest on screen first (since 2026-12-25, #555): the last frame drawn stays up only until they're done, and
+  the rest run on over the next frames without drawing any (they aren't in the picture), each one left out of a frame
+  drawn while her run is under way (she's posed at an earlier time then; turned to, she holds the frame too). The view
+  doesn't move while the frame is held: an orbit then shows once it's drawn. A frame drawn outside it, a resize or a
+  screenshot, finishes every run at once.
+  A drag's end runs it once the drag has been still 200 ms. Its cost (2026-12-25, wm-20250313 at 2034 s, three members,
+  300 steps, headless Chrome on this Mac): 0.19 s of work over 0.31 s at 1×; at a 4× CPU throttle (`live_perf.mjs`'s
+  mid-range phone) 0.77 s over 1.2 s, about 2.6 ms a member a step, no frame over 16 ms. Members in view first (#555), fes-20260330 at 1615 s
+  (three members, one in view, the camera data not loaded): the first frame drawn after 0.23 s and all settled after
+  1.03 s at 4× (0.09 and 0.16 s at 1×). A wide shot of nine members still holds till all nine are done: about 3.5 s at
+  4× by the 2.6 ms a member a step above (not measured). `clothSettling()` reads true meanwhile: `openLiveAt` waits for it
+  as a late piece and `live_capture.mjs` before drawing. The costume thumbnails' driver draws every frame as playing, so
+  its own 2 s run-up at 60 fps is unchanged.
 - **Parameter scales that matter**: damping is applied at 20% per step and angle restoration at 20% per pass
   (`ClothSerializeData.GetClothParameters`, `AngleConstraint`); the tether stops compression past `tether.compression`
   and stretch past 3%; distance links average per particle, mass `1 + 5·(1 − depth)²` (fixed 50), horizontal links at half
   stiffness; collider pushes stay in the velocity, as in MagicaCloth (see below). Before these,
-  damping was 5× too strong and the cloth hung dead after a move.
+  damping was 5× too strong and the cloth hung dead after a move. The max distance and backstop (MotionConstraint) move a
+  particle only by `motion.stiffness` of the way (under 1 on 682 of the 1,655 cloths that use either; 0.013 on Izumi's
+  `3024105101` mantle) and 95% of that move is kept out of the velocity; ours applied it all and kept it in the velocity
+  until 2026-12-23 (#136): Sayaka `3001103209`'s SP bones in `mot_00_01280` 1.49 → 0.44 cm RMS off Unity, `mot_00_20880`
+  0.45 → 0.09, in 慌てる 0.29 → 0.14; Ceras `3024105201` seated 0.24 → 0.14.
 - **Simulation power**: at a rate under its 90 Hz default MagicaCloth makes up for the longer steps
   (`TimeManager.FrameUpdate`, t = 90 / 50 = 1.8): damping × t^0.3, distance and triangle-bending stiffness × t^0.5,
   angle restoration × t^1.8, each clamped to 1. Checked against Unity running the game's cloth at 50 Hz
@@ -2682,12 +2828,22 @@ is copied: it's a paid asset and this repo is public) and checked against Unity 
   pose, stretched along the thighs (the plain skirt's edges stretch about 50% there), and the game's hangs down at the
   back: 4.5–7.1 cm RMS off Unity on three seated captures, 0.6–0.9 with it. Hair is unaffected (SP bones aren't animated,
   so the two poses agree).
-- **The backstop pushes along the proxy's own normal** (where the cloth has one): the sum of each proxy vertex's triangle
-  normals, the triangles already turned to the convex side by MagicaCloth's `OptimizeTriangleDirection` (the exported
-  `tri` is that build; negated for our mirrored space), as `Proxy_CalcVertexNormalTangentFromTriangleJob` makes them for
-  a cloth without normal alignment (every skirt read so far has `normalAlignmentSetting.alignmentMode` 0; hair is 2).
-  The nearest render vertex's normal sat on a skirt's inner lining for most particles (Tsuzuri's `1002102201`: 142 of
-  180 facing in), and the backstop then pinned the skirt to the body instead of keeping it out of it.
+- **The backstop pushes along the proxy's own normal** (where the cloth has one), which is MagicaCloth's in one of three
+  ways (checked 2026-12-23 against the base rotations MagicaCloth holds, `baseRot` in the motion captures: 0° off on every
+  cloth of all 22 captures, against up to 164° before):
+  - a cloth MagicaCloth builds at run time with normal alignment (`normalAlignment` in the JSON; `alignmentMode` 2 on 161 of
+    the 201 mesh cloths and on 680 bone cloths, mostly from the hips, the cloth's own transform where none is set; 1, the
+    proxy's box centre, on 6): each vertex normal points away from that centre (`VirtualMesh.ProxyNormalAdjustment`);
+  - a prebuilt mesh cloth (60): the normals MagicaCloth baked into its `__magicaprebuild_*` data (`proxy.nor`,
+    `localNormals`), whatever the setting says now (Kaho's `1001103101` skirt says 2 but its normals aren't radial);
+  - otherwise the sum of each proxy vertex's triangle normals, the triangles already turned to the convex side by
+    MagicaCloth's `OptimizeTriangleDirection` (the exported `tri` is that build; negated for our mirrored space), as
+    `Proxy_CalcVertexNormalTangentFromTriangleJob` makes them (a prebuilt bone cloth: its vertex frames, below).
+  Until 2026-12-23 every cloth took the triangle sums (the alignment setting was thought to be 0 on skirts; it was read on
+  only a few). Seated skirts, skirt vertices RMS off Unity: Kozue `2023102112` 2.95 → 0.83 cm, Kozue `3001102102` 1.97 →
+  0.80, Ginko `2007104101` 0.52 → 0.25; Tsuzuri `3019102201`'s bone skirt ends on the seat 3.15 → 0.43 cm; Hime `1002104301`'s Hem (all
+  SP bones) 1.59 → 0.04. Before the triangle sums the nearest render vertex's normal sat on a skirt's inner lining for
+  most particles (Tsuzuri's `1002102201`: 142 of 180 facing in), and the backstop then pinned the skirt to the body.
 - **A mesh-cloth particle's turn comes from its orthonormalized skin matrix**: the blend of its bones' matrices is no
   rotation where they disagree (a seated skirt between hips and thighs), and `setFromRotationMatrix` on it gave a turn
   that depended on which way the character faced. Seated skirts fluttered 5–20 cm per 100 ms in the story reader (its
@@ -2700,7 +2856,12 @@ is copied: it's a paid asset and this repo is public) and checked against Unity 
   error per phase (`CLOTH_DIR` points it at unuploaded cloth JSONs). On the seven captured costumes (2026-12-14) bones are
   1.6–2.3 cm and MeshCloth skirt vertices 1.3–2.2 cm RMS off Unity, against 3.3–5.7 / 4.6–8.5 for the first port and
   2.5–5 for no simulation at all. Not ported yet: proxy-less cloths' normals, wind, springs, local speed limits (unused
-  by these costumes), and MagicaCloth's proxy-to-render mapping (our kernel above).
+  by these costumes), and MagicaCloth's proxy-to-render mapping (our kernel above). Known differences measured and left
+  (2026-12-23): MagicaCloth moves each collider's previous-step pose part way to its current one by `1 − localInertia`
+  (`ColliderManager.SimulationStartStep`; 25 colliding cloths have local inertia under 1), ours doesn't: no change on
+  the captures that have such cloths (Ginko `2007104101`, `2014104103`, Hime `1002104301`, all seated). MagicaCloth
+  doesn't scale the backstop or max distance by the cloth's scale, ours does (the same at scale 1). It samples curves
+  at 16 points, the export keeps 9 (about 0.1 cm in a 10 cm radius).
 - **Gravity falloff starts from gravity turned by the cloth component's world rotation.** MagicaCloth builds its starting
   center frame from the proxy's local (component-space) normals (InertiaConstraint `initLocalGravityDirection`) but the
   running one from world rotations times their local inverses (TeamManager `centerWorldRot`, `vertexBindPoseRotations`
@@ -2729,7 +2890,7 @@ is copied: it's a paid asset and this repo is public) and checked against Unity 
   <out.json> <outDir> <costume> <motion>`, costume group first) and records, per frame, the animated pose MagicaCloth
   simulated from (every non-SP node, in `OnPreSimulation`), the SP bones, every 5th skirt vertex and the skirt's proxy
   particles (MagicaCloth's base and simulated positions, in its own particle order: match them to ours by rest position).
-  `HASU_ORACLE_BREATHING=0.2` adds the story's additive breathing layer; `HASU_ORACLE_ABLATE=restore,limit,bend,collide,
+  `HASU_ORACLE_BREATHING=0.2` adds the story's additive breathing layer; `HASU_ORACLE_ABLATE=restore,limit,bend,collide,friction,
   backstop,gravity` switches constraints off on one cloth (`HASU_ORACLE_ABLATE_TARGET`, default the skirt), paired with
   `cloth_check.ts`'s `ORACLE_ABLATE`: switching the same constraint off on both sides found the step basic pose, the
   falloff reference and the point collisions when reading the formulas didn't. It also logs each cloth's `gravityDot` /
@@ -2749,7 +2910,26 @@ is copied: it's a paid asset and this repo is public) and checked against Unity 
     topology export): bones 1.3–2.0 cm (1.5–2.3 before); MeshCloth skirts unchanged.
   - Mesh-connected bone-cloth skirts (`connectionMode` 1; below): Ceras `3024105201` seated 0.62 cm (5.99 before),
     in 慌てる 0.08 cm (0.26); Kaho `3027103108` seated 0.95 cm (7.61), all at 90 Hz. At the game's 50 Hz with
-    MagicaCloth's edge collisions (2026-12-17, above): Ceras seated 0.24 cm, in 慌てる 0.11 cm.
+    MagicaCloth's edge collisions (2026-12-17, above): Ceras seated 0.24 cm, in 慌てる 0.11 cm. Kaho `3027103108` seated at 50 Hz
+    (captured 2026-12-23): 0.25 cm; both 0.14 / 0.25 cm after the backstop fixes above.
+  - The frames just after a reset (2026-12-23, #136): with the 90 Hz solver they were a few cm off, up to 8.1 cm at Ceras
+    `3024105201`'s back skirt (`SP_BSkirt01_End`, 5 frames after it); at 50 Hz (#116) they are 0.00–0.25 cm RMS, worst
+    1.5 cm, no more than later on every capture (Kaho `1001103101` seated recaptured at 50 Hz: skirt 0.44–0.68 cm in them).
+  - A cloth on `ClothUpdateMode.Unscaled` (3 in the game: Tsuzuri's WaistRibbon02 on `3019102201`, `3019103202`,
+    `3019104201`) runs on `Time.unscaledDeltaTime`, the wall clock in the probe (its `captureFramerate` fixes only game time),
+    so it stepped every ~4 frames there and looked 15 cm off ours. The probe runs such cloths on game time since
+    2026-12-23, as the game does at timeScale 1: those ribbons 0.6 cm off ours. `AnimatorLinkage` (62 cloths) follows the
+    Animator's clock, game time in the probe.
+  - A mesh cloth's particles can be several cm off Unity's while its vertices match (Sayaka `3001103209` seated: particles
+    3.3 cm RMS, vertices 0.63): they slide along the surface. Compare a mesh cloth by its vertices.
+  - A live stream's own motion (2026-12-25, #446): with `HASU_ORACLE_POSES=<poses.json>` (and a manifest of the costume
+    alone) the probe poses the costume with a member's recorded HumanPose (`HumanPoseHandler.SetHumanPose`, the Animator
+    off) instead of a clip; `uv run python -I scripts/unity_cloth_export/live_stream_poses.py <live dir> <character id> <t0>
+    <t1> <out.json>` samples the motion chunks at 60 fps as `motion.ts` does. Kaho `1001103101` in
+    wm-20250313, 2014–2036 s: SP bones 0.40 cm RMS over the 22 s (worst 14.4 cm, 0.35 s after the reset), 0.04 cm at
+    2034 s (0.2 at most); skirt vertices 0.31 cm. Reset on the 2034 s pose instead, ours is Unity's to 0.00 cm, and in
+    Unity the back-hair tips then sit 6–10 cm from where they hang played in: the "red shard" under her chin in a capture
+    seeked straight to 2034 s was that unsimulated back hair, which the viewer showed after a paused seek until #538 (seeks and links, above).
   - Unity's skirt vertices of a bone-cloth skirt are not its result: the capture bakes them at the start of the next
     frame, after MagicaCloth has put the bones back to their initial local poses (our restored pose matches them to
     0.00 cm), so `cloth_check` flags them.
@@ -2760,6 +2940,13 @@ is copied: it's a paid asset and this repo is public) and checked against Unity 
   under 0.1% dropped; they match Unity's proxy weights). The base pose is where a reset puts the particles, what the
   backstop and max distance measure from and what a cloth fades from: before, a seated skirt's base hung straight down
   from the hips while the game's lay on the thighs, 13–57 cm apart.
+  Two mesh cloths have it on too (since 2026-12-23, #136; `VirtualMesh.ConvertProxyMesh` runs it on any proxy): Ginko's
+  `2014104103` skirt (thighs, shins, hips, spine) and Izumi's `3024105101` mantle (`SP_Mant01_01`). A custom-skinned
+  particle's base pose then isn't where the mesh's own skin puts the render vertices near it, so it carries them by their
+  offset in the build pose, turned with it, as MagicaCloth's render mapping carries a vertex by its offset from the proxy
+  vertex. Ginko's seated skirt (`mot_00_20911`): particles 6.70 → 0.52 cm RMS off Unity, skirt vertices 5.75 → 0.78; the
+  mantle's base pose 1.2 → 0.00 cm off MagicaCloth's at most, its particles in 慌てる 1.44 → 0.25 cm (with the backstop
+  fixes above). Seated, the mantle is still 1.2 cm off with every constraint on, though each one alone pairs within 0.5 cm.
 - **A chain whose root particle moves keeps its root bone animated** (`SimulationPostProxyMeshUpdateLocalTransform`
   computes no local pose for a particle without a proxy parent), and every simulated bone's local pose comes from its
   parent's *particle* (shown position, line-pass rotation), so a moving root's children are written under its
@@ -2783,7 +2970,8 @@ is copied: it's a paid asset and this repo is public) and checked against Unity 
   normal adjustment and vertex-to-transform rotations. A prebuilt bone proxy's UVs aren't zero, so the tangents only make
   sense from that data. Without it the skirt bones were 20–37° off the game's while sitting on the right positions.
 - **The backstop direction is the base rotation's `normalAxis`** (MotionConstraint): the vertex frame's axis for a
-  prebuilt cloth, else the triangle-normal estimate on a mesh-connected one, else the bone's axis. Ours was a horizontal
+  prebuilt cloth, else the aligned normal (above), else the triangle-normal estimate on a mesh-connected one, else the
+  bone's axis. Ours was a horizontal
   radial direction from the cloth's host; ribbons were up to 3 cm off. Particles with `Flag_InvalidMotion` (proxy attr
   `0x08`, e.g. Ceras's back skirt layer) get no backstop or max distance.
 - **Unity RotationConstraints** (`rotationConstraints` in the JSON, read from the prefab; 863 on 169 costumes): skirt
@@ -2800,13 +2988,11 @@ is copied: it's a paid asset and this repo is public) and checked against Unity 
 
 A page of its own (#161, 2026-12-16) for one character outside a story or a live: pick her and an outfit, play
 one of the game's story motions, choose her expression and a story background, frame the shot, save a picture or
-copy a link. Linked from the front page's Members row. Tried by the beta's testers from 2026-12-17
-(#206), released to the site on 2026-12-21 (the user, ahead of its trailer) and taken back off it the same night (the
-user: "there's still a lot of bugs we have to fix"): the code stays on `main`, but only the beta build makes
-`characters.html` (vite.config.ts) and shows the front page's Members row (`__BETA__` in Home.tsx); the site's build
-writes a placeholder `characters.html` instead ("coming back soon", a link home), so links shared that day don't 404,
-and CI builds the beta too, so a break in the viewer still shows. A dev server serves the viewer either way. Releasing it
-again: the viewer's entry for every build, the placeholder plugin gone, the Members row unconditional.
+copy a link. Linked from the front page's 3D Viewer tab (demo and Members row). Tried by the beta's testers from 2026-12-17
+(#206), released to the site on 2026-12-21 (the user, ahead of its trailer), taken back off it the same night (#388,
+"there's still a lot of bugs we have to fix"), and re-released to the main site on 2026-12-25 (#464) with the
+beta-slice fixes (seated drape, shared GLBs, LiveVenue rooms, shots following dancers, gapless stage switches, and the
+3D Viewer front-page tab).
 
 - **Look** (redone 2026-12-17 after the user found the first one "vibe coded" and asked for Cleista's fun and the
   game's own pictures): the page wears the member shown. The game's sprites (`live/ui/chara/`,
@@ -2885,9 +3071,11 @@ again: the viewer's entry for every build, the placeholder plugin gone, the Memb
     0.63 cm RMS of ours (Costume cloth, motion oracle). A vertex cloth (MeshCloth) built with `seatedDrape`
     (`setUpMagicaDrape` in `cloth.ts`) drapes its particles that would lie on a seated lap, picked by shape and place:
     the cloth collides with a thigh or shin collider, its fixed particles are above the knees and below the neck (not
-    long hair) and its moving ones hang below their roots at rest and go round both legs (a trouser leg or a hanging belt
-    end follows its leg); the moving particles ahead of the hips at rest, from the knees up to half way from the hips to
-    the waist (a coat's chest and a long skirt's hem below the knees keep the game's), take the thigh on their side
+    long hair) and its moving ones hang below their roots at rest, their front down onto the thighs (its lowest a tenth
+    of the way from the hips to the knees or more, `DRAPE_HEM`: not a top whose hem ends at the hips, below) and round
+    both legs (a trouser leg or a hanging belt end follows its leg); the moving particles ahead of the hips at rest,
+    from the knees up to half way from the hips to the waist (a coat's chest and a long skirt's hem below the knees keep
+    the game's), take the thigh on their side
     (either, down the middle), with the UTJ drape's thresholds and easing (`seatedDrape.ts`, shared with it). A
     draped particle loses its bending, its angle limit and the tether's limit on coming nearer its root, keeps a fifth of
     its angle restoration and feels five times its cloth's gravity (0.2 on Sayaka's skirt: too light to lay the panel
@@ -2921,16 +3109,49 @@ again: the viewer's entry for every build, the placeholder plugin gone, the Memb
     Tsuzuri's link and Sayaka's `3001103209` seated:
     [sheet](https://storage.googleapis.com/hasu-archive-docs/docs/media/skirt-pleats-before-after.jpg). Bone
     cloth isn't draped: laid down, a bone skirt's skin between its chains cut into the thighs (`3019102201` seated: render
-    vertices inside a leg collider 159 → 257, up to 8 cm deep; Ceras `3024105201` 0 → 37). Of the 173 costumes with a
-    vertex cloth that collides with the legs, 162 are `Skirt`s; the test may also take a cardigan, a hoodie, a mantle and
-    two shirts' tails, not looked at seated (#403). Pictures: `.inspect-tmp/seated-ridge/` (main checkout).
+    vertices inside a leg collider 159 → 257, up to 8 cm deep; Ceras `3024105201` 0 → 37), and `3019102201`'s skirt
+    already collides by its links (MagicaCloth's edge mode, between chains too), so no setting is left to keep that skin
+    out. Pictures: `.inspect-tmp/seated-ridge/` (main checkout).
+    - **What else the test takes** (2026-12-23, #403): of the 176 costumes with MagicaCloth vertex cloth, it took 168
+      cloths: 164 skirts (`Skirt`, `Skirt_mesh`), a hoodie and four cloths whose front ends at the hips: the cardigan of
+      `2014104103` (its lowest moving particle ahead of the hips 5% of the way from the hips to the knees), the shirt
+      tails of `2004104305` (just above the hips) and `2007901101` (well above), and the `Skirt` of `3026105101`, a
+      tailcoat's short front flaps over trousers with long tails behind (above). The mantle (`3024105101`) never was:
+      none of its moving particles is ahead of the hips between the knees and the lap. Each was rendered seated
+      (`mot_00_20940`, `mot_00_20440`, held at 5 s) with the drape on and off (dev `?drape=0`) and measured on its own
+      leg colliders. Draped, the cardigan's front stood out flat over the lap like a lid
+      ([sheet](https://storage.googleapis.com/hasu-archive-docs/docs/media/drape403-cardigan.jpg)); `2004104305`'s shirt
+      moved at most 3.4 cm (clearance over the thighs median 1.1 → 1.2 cm) and `2007901101`'s not at all; the tailcoat's
+      front flaps lifted off the lap (up to 5.7 cm; vertices inside a leg collider 13 → 20). So a cloth's front has to
+      reach a tenth of the way down the thighs (`DRAPE_HEM`); the shortest skirt's reaches 13% (`3021102203`). Its
+      lowest particle overall wouldn't do: the tailcoat's tails hang far lower than its front. The hoodie (`2014104302`,
+      a long open one hanging at her sides) keeps the drape: it moves under 2.2 cm, nothing over the thighs, and it
+      holds still after 10 s of the held pose (in the first 3 s it settled 1.4 mm in a second, the game's 0.01). Short
+      skirts, by the same renders (vertices inside a leg collider, game's → draped): `3015104101` 91 → 0, `3021103205`
+      26 → 0 (`mot_00_20940`), `2014104103` 85 → 0 (`mot_00_20440`: the game's front panel lay 9–10 cm under the thigh
+      line, draped it lies on them, 0.3 cm median off, so the layer under it shows; still after 10 s, though it took
+      over 3 s to settle), `2023102311` and `2024102311` about 90 either way (the game's skirt already in the legs), the
+      rest 0 → 0 and nearer the thighs. The shortest, `3021102203`, slides its front about 3 cm back toward the hips in
+      `mot_00_20440` and its hem still creeps 3.3 mm a second after 10 s held (at most 1.3 mm a step; the game's 0.04
+      mm): #483. Leaving out the four changes nothing else: the other 164 cloths' vertices are bit for bit as before
+      (Unity's seated `mot_00_20940` capture replayed), and Tsuzuri's `3001102201` and Sayaka's `3001103209` seated in
+      both motions and all six costumes standing (`mot_00_00010`) render the same pixels as before. Tools and sheets:
+      `~/.cache/hasu-web-reader/drape403/` (`lap403.mjs` renders and measures in the viewer, `scan.ts` lists what the
+      test takes, `eqv.ts` compares two builds).
 - **Rooms** (View → Room, 2026-12-18 at the user's ask): the With×MEETS rooms in 3D around the members instead of a
   picture, the masterdata's livelocations names (`部室`, `梢自室`, `撮影スタジオ`…), the 14 with a room-shader export
-  (`live/stage/3d_stage_NN.glb`, 2–18 MB, loaded when picked, about 1.5 s from the local store). `src/characters/room.ts`
-  converts their materials as `LiveVenue.prepareVenue` does for a room (the room background shader, URP Unlit and
-  Unity's built-in Unlit/Texture; additive lights and the moving lights' bodies, `Fixture`, left out) and they sit on
-  the floor's group, in the game's space where members stand at the origin, lit as the live viewer lights members in
-  them (ChLight white ×1 at (45, 180, 0)). A picture or None leaves the room (the picture comes back), the Floor
+  (`live/stage/3d_stage_NN.glb`, 2–18 MB, loaded when picked, under 0.7 s from the local store in headless Chrome on
+  2026-12-23, about 0.3 s more than the copy took; the same memory, 89 MB of textures for 34). Since 2026-12-23 (#386)
+  each is drawn by the choreo viewer's own venue code, as the concert stages below are (`LiveVenue` as a still venue,
+  `loadVenueRoom` in `src/characters/room.ts`; before, room.ts had a copy of `prepareVenue`'s room rules, which left out
+  the `URP Particles/Unlit` glass, trophies and stands of rooms 12, 27, 28 and 29 that the choreo viewer draws), and they
+  sit on the floor's group, in the game's space where members stand at the origin, lit as the live viewer lights members
+  in them (ChLight white ×1 at (45, 180, 0)). **A change of place shows nothing blank** (2026-12-24, #506, the user: a
+  stage switched mid-song cut through a blank second): what shows (the picture, a room, the live's stage) stays until
+  what replaces it is ready, and the two swap in one frame (`CharacterStage.settlePlace`); 0 blank frames in 839 through
+  picture → the live's stage → Tsuzumi Gate → Kaho's room → picture. Held at most 8 s (a live with no stage, a load that
+  never ends), and not on touch devices, where two rooms at once (50–413 MB each) risk Safari reloading the tab: the old
+  one goes first there, as before. A picture or None leaves the room (the picture comes back), the Floor
   controls hide while one is on, see-through Save leaves it out, links carry `room=NN`.
   **The concert stages and 31** (2026-12-21, #161's remaining work): 31 (八重咲ステージ_with用, the With×MEETS
   version of the concert stage, among the With×MEETS rooms) and the 17 Fes×LIVE venues with an export (`CONCERT_STAGES`
@@ -3352,7 +3573,9 @@ again: the viewer's entry for every build, the placeholder plugin gone, the Memb
   right. A shot or angle picked (and Reset view) swings the camera round to it over 0.6 s, eased in and out, as
   Cleista's framing buttons do (2026-12-22, the user's ask; `CharacterStage.frame`'s `glide`): the angle round her the
   short way, the distance and target eased between, and it lands where the cut would; a press on the stage stops it
-  where it is, and reduced motion cuts. The lens slider is Photo Studio's (`src/live/photo.ts`). With others on the stage, Everyone fits all of them
+  where it is, and reduced motion cuts. On a dancing performer the glide's two ends follow her as it goes (2026-12-24,
+  #506): before, it eased to a stop where she had been (0.04 m/s) and the follow then pulled it on at 0.1–0.3 m/s, a
+  bounce. The lens slider is Photo Studio's (`src/live/photo.ts`). With others on the stage, Everyone fits all of them
   (above, "Several members on stage"). **Keep her size** (on by default, 2026-12-21,
   `CharacterStage.setLens`; localStorage `characters:keep-size`): the lens dollies the camera along its line to the
   view's target so distance × tan(half the field of view) stays, a dolly zoom: she stays the same size and only the

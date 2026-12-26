@@ -382,8 +382,8 @@ ruby > rt {
   to { transform: none; opacity: 1; }
 }
 
-/* the gacha's loading pill, when nothing reports progress (src/gacha/loading.tsx) */
-@keyframes gachaLoadSlide {
+/* the loading pill's bar, when nothing reports progress (src/components/LoadingPill.tsx) */
+@keyframes loadSlide {
   from { transform: translateX(-100%); }
   to { transform: translateX(300%); }
 }

@@ -23,7 +23,7 @@ import { qrot, scaleBody, toGltfT, type HumanoidSolver } from "../live/humanoid"
 import { IdolCamera, IdolCameraInput } from "../live/idolCamera";
 import { Performance, releaseLive, type LiveInfo } from "./performance";
 import { SelectionOutline } from "./selectionOutline";
-import { concertStage, disposeRoom, loadConcertStage, loadRoom, loadStorySet, storySet } from "./room";
+import { disposeRoom, loadStorySet, loadVenueRoom, storySet } from "./room";
 import { LiveSetting, type Dancer, type LiveCamera } from "./liveSetting";
 import type { LiveVenue } from "../live/liveVenue";
 import type { MemberMaterialSlot } from "../live/memberToon";
@@ -32,6 +32,7 @@ import type { LiveSong } from "../live/setlist";
 import { DEFAULT_LIGHT, applyLight, lightPreset, shadeMaterials, type LightId } from "./lightPresets";
 import { JOINTS, PoseHandles, PoseLayer, cleanPose, type Pose } from "./poseEdit";
 import type { VoiceLip } from "./voiceLines";
+import { REDUCED_MOTION } from "../home/visibility";
 
 /**
  * The character viewer's 3D stage: one costume (a worn key, wardrobe.rigKey) built by CostumeKit like a choreo
@@ -60,8 +61,19 @@ export const DEFAULT_FOV = 31;
 /** How long of the motion before a jump the cloth is run through, so a paused frame shows it settled. */
 const CLOTH_LEAD_S = 0.6;
 const CLOTH_STEP_S = 1 / 60;
+/**
+ * Seated coats and skirts drape (seatedDrape, an approved exception: docs/data-not-from-the-dump.md); dev ?drape=0 builds
+ * the game's, to compare. Read as the page opens: the viewer rewrites the address without it.
+ */
+const SEATED_DRAPE = !(import.meta.env.DEV && new URLSearchParams(location.search).get("drape") === "0");
 /** While the play bar is dragged the cloth only resets; the run-up waits until the drag has been still this long (LiveStage SCRUB_HOLD_MS). */
 const SCRUB_HOLD_MS = 200;
+/** A shot or angle picked on the page: how long the camera takes to swing round to it (s). */
+const GLIDE_S = 0.6;
+/** The longest a place stays up waiting for the one replacing it (settlePlace). */
+const PLACE_HOLD_MAX_MS = 8000;
+/** Whether a place may stay up while the next loads: two at once only where memory allows (not touch devices). */
+const HOLD_PLACES = () => matchMedia("(pointer: fine)").matches;
 const MATTE_BLACK = new THREE.Color("#000000");
 const MATTE_WHITE = new THREE.Color("#ffffff");
 /** Behind the live's venue: the choreo viewer's background (LiveStage). */
@@ -208,9 +220,10 @@ const DRAG_MIN_ANGLE = 30;
 
 /**
  * One member on the stage: her costume models (the last few worn, built for her alone: a model is in one place at a
- * time), what drives her (a story motion or a performance) and the hand-over state between performances, the stand
- * she's placed on, her contact shadow, her expression and blink, and her own motion clock. The stage's play/pause,
- * speed, camera, background and controls are shared; the ring, lift handle and floor grid go with the selected member.
+ * time, though one in the same outfit as another member's shares its GLB's geometry and textures: CostumeKit `share`),
+ * what drives her (a story motion or a performance) and the hand-over state between performances, the stand she's
+ * placed on, her contact shadow, her expression and blink, and her own motion clock. The stage's play/pause, speed,
+ * camera, background and controls are shared; the ring, lift handle and floor grid go with the selected member.
  */
 /** Member ids, never reused, not even by a stage made again (a page's hot reload keeps its own list of them). */
 let actorCount = 0;
@@ -335,9 +348,13 @@ export class CharacterStage {
   private faceColor = new THREE.Color("#ffffff");
   private resizeObserver: ResizeObserver;
 
-  /** The play bar's clock (s): the clock member's (clockActor) own; and the settings every member's clock runs by. */
+  /** The play bar's clock (s): the selected member's own; and the settings every member's clock runs by. */
   get time(): number {
     return this.clockActor.time;
+  }
+  /** Where the song is (s) while anyone dances a performance (its audio follows it), else null. */
+  get songTime(): number | null {
+    return this.songActor?.time ?? null;
   }
   paused = false;
   speed = 1;
@@ -353,6 +370,8 @@ export class CharacterStage {
   private framed: { shot: Shot; angle: Angle | null } | null = { shot: "full", angle: "front" };
   /** The framed view's target less her hips (across the floor), which a performance's shot keeps as she dances. */
   private follow: THREE.Vector2 | null = null;
+  /** A shot or angle picked on the page: the camera on its way there (frame's `glide`), `t` 0 to 1. */
+  private glide: { from: THREE.Spherical; fromTarget: THREE.Vector3; to: THREE.Spherical; toTarget: THREE.Vector3; t: number } | null = null;
   private lowMemory = isTouch();
   /** The canvas's top and bottom (CSS px) the page's controls cover: shots fit between them. */
   private insets = { top: 0, bottom: 0, left: 0, right: 0 };
@@ -370,8 +389,8 @@ export class CharacterStage {
    */
   private ground = new THREE.Group();
   /**
-   * A With×MEETS room around the members (setRoom), on the ground with them; the page drops the picture meanwhile. A
-   * concert stage's (concertStage) is a still LiveVenue (`venue`).
+   * A room around the members (setRoom), on the ground with them; the page drops the picture meanwhile. A With×MEETS
+   * room's or a concert stage's is a still LiveVenue (`venue`), a story set's isn't.
    */
   private room: { id: string; scene: THREE.Object3D; venue: LiveVenue | null } | null = null;
   /**
@@ -380,6 +399,23 @@ export class CharacterStage {
    */
   private setting: LiveSetting;
   private liveStageWanted = false;
+  /**
+   * A change of place, settled each frame (settlePlace) so what shows stays until what replaces it is ready and the two
+   * swap in one frame, the song going on (the user, 2026-12-23: a stage switched mid-song cut through a blank second).
+   * `liveStageRequested` is what the page asked for (setLiveStage); liveStageWanted, what's drawn, follows it once
+   * nothing has to wait. `clearBackdrop`: the picture (or the checkerboard) goes once a room or the live's stage is up;
+   * `roomLeaving`: the room goes once the live's stage or the picture is up; `roomLoadingId`: the room loading, the
+   * place shown staying until it's in; `backdropLoading`: a picture loading, the 3D place staying until it's in. Held
+   * PLACE_HOLD_MAX_MS at most (a live with no stage, a load that never ends), and only where memory allows two places at
+   * once (HOLD_PLACES: not on touch devices, where a room is 50-413 MB and Safari reloads a tab it runs out on, #211).
+   */
+  private liveStageRequested = false;
+  private clearBackdrop = false;
+  private roomLeaving = false;
+  private roomLoadingId: string | null = null;
+  private backdropLoading = false;
+  /** When the place change waiting now began (performance.now()), 0 for none. */
+  private placeHoldSince = 0;
   private liveCam: LiveCamera | null = null;
   private fovBeforeLiveCam = 0;
   /** A performance played at the last step (its end leaves the live camera). */
@@ -436,6 +472,9 @@ export class CharacterStage {
       // the members' costumes (and their grafted heads) get their textures' top level first
       worn: () => new Set(this.actors.flatMap((a) => (a.current ? this.kit.scenesOf(a.current.model) : []))),
       onTopMip: () => (this.dirty = true),
+      // members in the same outfit draw from one copy of its GLB's geometry and textures, each with her own skeleton,
+      // materials and cloth (#387)
+      share: true,
     });
     // the browser can take the 3D view away (the GPU out of memory, or its process gone): the page says so, the
     // stage stops drawing (#320: "the whole page goes blank until you reload")
@@ -487,7 +526,10 @@ export class CharacterStage {
     this.controls.target.set(0, 0.8, 0);
     this.camera.position.set(0, 0.85, 5);
     // a press that doesn't move the camera (a tap to hide the controls) keeps the shot
-    this.controls.addEventListener("start", () => (this.gesture = true));
+    this.controls.addEventListener("start", () => {
+      this.gesture = true;
+      this.glide = null; // (a wheel too)
+    });
     this.controls.addEventListener("end", () => (this.gesture = false));
     this.controls.addEventListener("change", () => {
       this.dirty = true;
@@ -562,7 +604,7 @@ export class CharacterStage {
     return s ? { key: s.key, cid: s.cid, expressions: s.faceJson?.expressions.filter((e) => e.enable && s.faceJson!.face[e.key]) ?? [] } : null;
   }
 
-  /** The clock's length: the performance's on the stage if there is one, else the selected member's motion's. */
+  /** The clock's length: the selected member's performance's or story motion's. */
   get duration(): number {
     return this.durationOf(this.clockActor);
   }
@@ -578,9 +620,17 @@ export class CharacterStage {
     a.time = a.run = Math.min(Math.max(0, t), Math.max(0, this.durationOf(a) - 1e-3));
   }
 
-  /** The member the play bar shows and moves: whoever dances a performance (its song is the clock), else the selected one. */
+  /**
+   * The member the play bar shows and moves: the selected one, so one who leaves a performance for a story motion gets
+   * her motion's bar while the others dance on.
+   */
   private get clockActor(): Actor {
-    return this.sel.source?.kind === "live" ? this.sel : (this.actors.find((a) => a.source?.kind === "live") ?? this.sel);
+    return this.sel;
+  }
+
+  /** Whoever dances a performance (its song is the audio's and the live setting's clock): the selected one first. */
+  private get songActor(): Actor | null {
+    return this.sel.source?.kind === "live" ? this.sel : (this.actors.find((a) => a.source?.kind === "live") ?? null);
   }
 
   /** A member by id, or the selected one. */
@@ -818,9 +868,10 @@ export class CharacterStage {
    */
   seek(t: number) {
     const c = this.clockActor;
-    for (const a of c.source?.kind === "live" ? this.actors.filter((b) => b.source?.kind === "live") : [c]) this.seekActor(a, t);
+    const song = c.source?.kind === "live";
+    for (const a of song ? this.actors.filter((b) => b.source?.kind === "live") : [c]) this.seekActor(a, t);
     this.emitTime();
-    this.onSeek?.(this.time);
+    if (song) this.onSeek?.(this.time);
   }
 
   private seekActor(a: Actor, t: number) {
@@ -836,7 +887,7 @@ export class CharacterStage {
       for (const a of this.actors) {
         if (!a.source || a.time < this.durationOf(a) - 0.01) continue;
         this.seekActor(a, 0);
-        if (a === this.clockActor) this.onSeek?.(0);
+        if (a === this.songActor) this.onSeek?.(0);
       }
     }
     this.paused = paused;
@@ -866,11 +917,21 @@ export class CharacterStage {
    */
   setBackground(id: string | null) {
     const token = ++this.backgroundToken;
+    this.clearBackdrop = false;
+    this.backdropLoading = false;
+    if (!id) {
+      // (a room or the live's stage coming: the picture or the checkerboard stays until it's up: settlePlace)
+      this.clearBackdrop = true;
+      this.dirty = true;
+      return;
+    }
     this.checkered = id === "transparent";
-    if (!id || this.checkered) {
+    if (this.checkered) {
       this.showBackdrop(null);
       return;
     }
+    // (the 3D place stays until it's in: settlePlace)
+    this.backdropLoading = true;
     // a story background's id, or a picture of the viewer's own (a data URL: ownPicture.ts)
     const own = id.startsWith("data:");
     const url = own ? id : assetUrl(`/assets/story/backgrounds/${id}.webp`);
@@ -888,11 +949,14 @@ export class CharacterStage {
       (tex) => {
         if (token !== this.backgroundToken || this.disposed) return tex.dispose();
         tex.colorSpace = THREE.SRGBColorSpace;
+        this.backdropLoading = false;
         this.showBackdrop(tex);
       },
       (e) => {
         console.warn(`[viewer] background ${id.slice(0, 40)}:`, e);
-        if (token === this.backgroundToken && !this.disposed) this.onBackgroundFailed?.(id.startsWith("data:"));
+        if (token !== this.backgroundToken || this.disposed) return;
+        this.backdropLoading = false;
+        this.onBackgroundFailed?.(id.startsWith("data:"));
       },
     );
   }
@@ -922,6 +986,9 @@ export class CharacterStage {
   }
 
   /** The backdrop as a plane at the far end of the view, covering it (as CSS object-fit: cover) at any lens. */
+  /** A tile of a bigger picture is being drawn (renderOnce's `tile`). */
+  private tiling = false;
+
   private placeBackdrop() {
     const tex = (this.backdrop.material as THREE.MeshBasicMaterial).map;
     const img = tex?.image as { width?: number; height?: number } | undefined;
@@ -1001,14 +1068,24 @@ export class CharacterStage {
 
   /**
    * Frame her: full body, from the hips up, or her face, centred, from `angle` (relative to the way she faces) or
-   * from where the camera looks now. Measured on the pose on screen.
+   * from where the camera looks now. Measured on the pose on screen. `glide`: the camera swings round to it over
+   * GLIDE_S (a shot or angle picked on the page, as Cleista's do) instead of cutting; a refit on the way (the pose
+   * moved, the canvas resized) moves where it's going.
    */
-  frame(shot: Shot, angle: Angle | null = null) {
+  frame(shot: Shot, angle: Angle | null = null, glide = false) {
     if (this.fanCamOn) this.setFanCam(false);
     if (this.liveCam) this.setLiveCamera(null);
     this.framed = { shot, angle };
     const s = this.current;
     if (!s) return;
+    // worked out from where the camera's going (an angle of null keeps that one), then it's put back on its way
+    const shownPos = this.camera.position.clone();
+    const shownTarget = this.controls.target.clone();
+    const g = this.glide;
+    if (g) {
+      this.controls.target.copy(g.toTarget);
+      this.camera.position.setFromSpherical(g.to).add(g.toTarget);
+    }
     // everyone: each member shown's full body, the angle from the way they face on the whole
     const group = shot === "all" ? this.actors.filter((a) => a.current?.model.visible).map((a) => a.current!) : [];
     if (!group.length) group.push(s);
@@ -1054,6 +1131,46 @@ export class CharacterStage {
     const hips = this.followPoint();
     this.follow = hips ? new THREE.Vector2(this.controls.target.x - hips.x, this.controls.target.z - hips.z) : null;
     this.dirty = true;
+    if (g || (glide && !matchMedia(REDUCED_MOTION).matches)) {
+      const to = new THREE.Spherical().setFromVector3(this.camera.position.clone().sub(this.controls.target));
+      const toTarget = this.controls.target.clone();
+      this.glide = g
+        ? { ...g, to, toTarget }
+        : { from: new THREE.Spherical().setFromVector3(shownPos.clone().sub(shownTarget)), fromTarget: shownTarget, to, toTarget, t: 0 };
+      this.controls.target.copy(shownTarget);
+      this.camera.position.copy(shownPos);
+      this.camera.lookAt(shownTarget);
+    }
+  }
+
+  /** The camera a step further on its glide to a shot: round her (the angle the short way round), eased in and out. */
+  private stepGlide(dt: number) {
+    const g = this.glide!;
+    g.t = Math.min(1, g.t + dt / GLIDE_S);
+    const k = g.t < 0.5 ? 4 * g.t ** 3 : 1 - (-2 * g.t + 2) ** 3 / 2;
+    let turn = g.to.theta - g.from.theta;
+    turn -= Math.round(turn / (2 * Math.PI)) * 2 * Math.PI;
+    const at = new THREE.Spherical(
+      THREE.MathUtils.lerp(g.from.radius, g.to.radius, k),
+      THREE.MathUtils.lerp(g.from.phi, g.to.phi, k),
+      g.from.theta + turn * k,
+    );
+    this.controls.target.lerpVectors(g.fromTarget, g.toTarget, k);
+    this.camera.position.setFromSpherical(at).add(this.controls.target);
+    this.camera.lookAt(this.controls.target);
+    this.dirty = true;
+    if (g.t >= 1) this.glide = null;
+  }
+
+  /** A glide to a shot cut short where it's going (the camera taken over by a fan cam, a view, a clip). */
+  private landGlide() {
+    const g = this.glide;
+    if (!g) return;
+    this.glide = null;
+    this.controls.target.copy(g.toTarget);
+    this.camera.position.setFromSpherical(g.to).add(g.toTarget);
+    this.camera.lookAt(g.toTarget);
+    this.dirty = true;
   }
 
   /** The way a group faces on the whole (their facings summed), else the selected member's. */
@@ -1082,9 +1199,21 @@ export class CharacterStage {
     const hips = this.followPoint();
     if (!hips || !this.follow) return;
     const k = 1 - Math.exp(-dt / 0.3);
-    const dx = (hips.x + this.follow.x - this.controls.target.x) * k;
-    const dz = (hips.z + this.follow.y - this.controls.target.z) * k;
+    // on its way to a shot (a glide) the shot's two ends follow her, so the camera never comes to a stop and then
+    // catches up with her after it (it eased to 0.04 m/s, then the follow pulled it on at 0.1–0.3: a bounce, 2026-12-23)
+    const g = this.glide;
+    const at = g ? g.toTarget : this.controls.target;
+    const dx = (hips.x + this.follow.x - at.x) * k;
+    const dz = (hips.z + this.follow.y - at.z) * k;
     if (Math.abs(dx) < 1e-5 && Math.abs(dz) < 1e-5) return;
+    if (g) {
+      g.toTarget.x += dx;
+      g.toTarget.z += dz;
+      g.fromTarget.x += dx;
+      g.fromTarget.z += dz;
+      this.dirty = true;
+      return;
+    }
     this.controls.target.x += dx;
     this.controls.target.z += dz;
     this.camera.position.x += dx;
@@ -1111,6 +1240,7 @@ export class CharacterStage {
    */
   setFanCam(on: boolean) {
     if (on === this.fanCamOn) return;
+    this.landGlide();
     if (on && this.liveCam) this.setLiveCamera(null);
     this.fanCamOn = on;
     this.idolCam.reset(); // SetTargetIdol: the default framing
@@ -1203,6 +1333,7 @@ export class CharacterStage {
   }
 
   setView(v: CameraView) {
+    this.glide = null;
     if (this.liveCam) this.setLiveCamera(null);
     this.framed = null;
     this.controls.target.fromArray(v.target);
@@ -1284,9 +1415,10 @@ export class CharacterStage {
   }
 
   /** Draw the frame as it is, without moving the clock (pictures). `matte`: over plain black or white. */
-  renderOnce(opts?: { matte?: "black" | "white"; suppressBloom?: boolean }) {
+  renderOnce(opts?: { matte?: "black" | "white"; suppressBloom?: boolean; tile?: boolean }) {
     this.matte = opts?.matte ?? null;
     this.noBloom = !!opts?.suppressBloom;
+    this.tiling = !!opts?.tile;
     const ring = this.ring.visible;
     this.ring.visible = false; // pictures are of her, not the controls
     this.picture = true;
@@ -1295,6 +1427,7 @@ export class CharacterStage {
     } finally {
       this.matte = null;
       this.noBloom = false;
+      this.tiling = false;
       this.picture = false;
       this.ring.visible = ring;
     }
@@ -1449,25 +1582,32 @@ export class CharacterStage {
    */
   async setRoom(id: string | null): Promise<boolean> {
     const token = ++this.roomToken;
-    if (this.room && this.room.id !== id) {
-      this.ground.remove(this.room.scene);
-      disposeRoom(this.room.scene);
-      this.room = null;
+    this.roomLeaving = false;
+    this.roomLoadingId = null;
+    if (!id) {
+      // none: it goes next frame, or once the live's stage or the picture replacing it is up (settlePlace)
+      if (this.room) this.roomLeaving = true;
       this.dirty = true;
+      return true;
     }
-    if (!id || this.room) return true;
+    if (this.room?.id === id) return true;
+    // the room shown stays until this one is in, and the two swap in one frame (where two at once fit in memory)
+    if (!HOLD_PLACES()) this.dropRoom();
+    this.roomLoadingId = id;
     try {
       const set = storySet(id);
       const scene = set ? await loadStorySet(this.loader, set)
-        : concertStage(id) ? await loadConcertStage(id, (parent, index, hooks) => this.setting.makeVenue(index, null, parent, hooks))
-        : await loadRoom(this.loader, id);
+        : await loadVenueRoom(id, (parent, index, hooks) => this.setting.makeVenue(index, null, parent, hooks));
       if (token !== this.roomToken || this.disposed) {
         disposeRoom(scene);
         return false;
       }
+      this.roomLoadingId = null;
+      this.dropRoom();
       this.room = { id, scene, venue: (scene.userData.venue as LiveVenue | undefined) ?? null };
       this.ground.add(scene);
       this.dirty = true;
+      this.settlePlace();
       // a story set's half-size ASTC textures: their top levels now it's shown (loadStorySet)
       const upgrade = scene.userData.__upgradeMip0 as (() => Promise<void>) | undefined;
       void upgrade?.().then(() => {
@@ -1475,10 +1615,56 @@ export class CharacterStage {
       }, (e) => console.warn(`[viewer] room ${id}'s full textures:`, e));
       return true;
     } catch (e) {
+      // (the place shown stays: the page asks for another, or settlePlace lets go after PLACE_HOLD_MAX_MS)
       console.warn(`[viewer] room ${id}:`, e);
       return false;
     }
   }
+
+  /** The room shown taken down and freed. */
+  private dropRoom() {
+    if (!this.room) return;
+    this.ground.remove(this.room.scene);
+    disposeRoom(this.room.scene);
+    this.room = null;
+    this.roomLeaving = false;
+    this.dirty = true;
+  }
+
+  /**
+   * Each frame: a change of place carried out once what replaces it is ready (liveStageRequested and friends, above).
+   * The live's stage goes off once no room or picture replacing it is loading; the room asked to go, once the live's
+   * stage or the picture is up; the picture, once a room or the live's stage is up (at once, with neither coming).
+   */
+  private settlePlace() {
+    const hold = HOLD_PLACES() && (!this.placeHoldSince || performance.now() - this.placeHoldSince < PLACE_HOLD_MAX_MS);
+    const roomLoading = hold && this.roomLoadingId !== null;
+    const backdropLoading = hold && this.backdropLoading;
+    let waiting = false;
+    if (this.liveStageWanted !== this.liveStageRequested) {
+      if (this.liveStageRequested || !(roomLoading || backdropLoading)) {
+        this.liveStageWanted = this.liveStageRequested;
+        this.dirty = true;
+      } else waiting = true;
+    }
+    // (the live's stage counts as coming only for a performance whose live has one)
+    const liveLoading = hold && this.liveStageLoading && !!this.livePerf?.live.index.stage;
+    if (this.roomLeaving) {
+      if (liveLoading || backdropLoading) waiting = true;
+      else this.dropRoom();
+    }
+    if (this.clearBackdrop) {
+      if (roomLoading || liveLoading) waiting = true;
+      else {
+        this.clearBackdrop = false;
+        this.checkered = false;
+        this.showBackdrop(null);
+      }
+    }
+    if (!waiting) this.placeHoldSince = 0;
+    else if (!this.placeHoldSince) this.placeHoldSince = performance.now();
+  }
+
 
   /**
    * The floor's tilt (and, with `lens`, the lens) that fits a background picture's floor, from two pairs of lines drawn
@@ -1826,6 +2012,7 @@ export class CharacterStage {
 
   private down = (e: PointerEvent) => {
     this.tapping = null;
+    this.glide = null; // a press on the way to a shot keeps the view it was made on (her, a handle or the view grabbed)
     if (this.dragging || e.button > 0 || !e.isPrimary) return;
     // Edit pose: a dot picks a joint, the gizmo turns it, anything else turns the view (nobody is grabbed)
     if (this.poseMode) {
@@ -2106,7 +2293,9 @@ export class CharacterStage {
         const outfit = outfitOf(key);
         const outfitAv = await this.kit.avatar(outfit);
         // a grafted head's body stands at the head's height, as in the live viewer (CostumeKit.bodyScale, #280)
-        const built = await this.kit.buildModel(key, outfitAv, "viewer", "#ffffff", await this.kit.bodyScale(key, outfitAv));
+        // a seated coat or skirt drapes over her knees, where the game's stands out (it never framed it): an approved
+        // exception for this viewer only (createUtjSpringBonesFromJson, docs/data-not-from-the-dump.md; SEATED_DRAPE)
+        const built = await this.kit.buildModel(key, outfitAv, "viewer", "#ffffff", await this.kit.bodyScale(key, outfitAv), { seatedDrape: SEATED_DRAPE });
         if (!built) return null;
         if (this.disposed) {
           built.cloth?.dispose();
@@ -2304,6 +2493,7 @@ export class CharacterStage {
 
   private tick = (now: number) => {
     this.raf = requestAnimationFrame(this.tick);
+    this.settlePlace(); // (a clip being recorded too: its frames draw the place)
     if (this.clip) {
       this.last = now; // a clip being recorded drives the stage (beginClip)
       return;
@@ -2311,6 +2501,7 @@ export class CharacterStage {
     const frameS = (now - this.last) / 1000;
     const dt = Math.min(0.1, frameS);
     this.last = now;
+    if (this.glide && !this.fanCamOn && !this.liveCam) this.stepGlide(dt);
     if (!this.fanCamOn && !this.liveCam && this.controls.update()) this.dirty = true;
     const s = this.current;
     // each member's clock runs on its own (a performance's on the live's audio); the play bar shows the clock member's
@@ -2468,7 +2659,8 @@ export class CharacterStage {
     if (this.lifter.visible) this.placeLifter();
     this.handles?.update(this.picture || !s?.model.visible);
     const backdrop = this.backdrop.visible;
-    // the live's venue (or a concert stage's room) is drawn as the choreo viewer draws it, over its background colour
+    // the live's venue (or a With×MEETS room's or a concert stage's) is drawn as the choreo viewer draws it, over its
+    // background colour
     const venue = this.setting.venueShown ? null : this.room?.venue ?? null;
     const live = this.setting.venueShown || !!venue;
     if (this.matte) {
@@ -2480,14 +2672,17 @@ export class CharacterStage {
     } else if (this.setting.venueShown) {
       this.backdrop.visible = false;
       this.scene.background = VENUE_BACKGROUND;
-    } else if (backdrop) this.placeBackdrop();
+    } else if (backdrop) {
+      // a tile of a bigger picture: the backdrop stays fitted to the whole frame, as on screen (fitted to the tile, it was
+      // drawn again in each one: a big Save PNG showed it twice side by side, 2026-12-21)
+      if (!this.tiling) this.placeBackdrop();
+    }
     else if (this.checkered) this.scene.background = this.checkerboard();
     try {
+      // (no venue with bloom drawn, as a With×MEETS room has none: its targets go)
+      if (!this.setting.venueShown && !this.setting.blooms(venue)) this.setting.releaseBloom();
       if (live && !this.matte) this.setting.render(this.camera, !this.noBloom, venue);
-      else {
-        if (!live) this.setting.releaseBloom();
-        this.renderer.render(this.scene, this.camera);
-      }
+      else this.renderer.render(this.scene, this.camera);
     } finally {
       this.scene.background = this.plainColor;
       this.backdrop.visible = backdrop;
@@ -2518,8 +2713,8 @@ export class CharacterStage {
 
   /** The performance playing on the stage (the play bar's clock is its song's), if any. */
   private get livePerf(): Performance | null {
-    const a = this.clockActor;
-    return a.source?.kind === "live" ? a.source.perf : null;
+    const a = this.songActor;
+    return a?.source?.kind === "live" ? a.source.perf : null;
   }
 
   /**
@@ -2527,7 +2722,9 @@ export class CharacterStage {
    * the room and the picture waits). Freed whole when it's turned off or the performance ends.
    */
   setLiveStage(on: boolean) {
-    this.liveStageWanted = on;
+    this.liveStageRequested = on;
+    // (where two places don't fit at once, the room it replaces goes first, as it always did)
+    if (!on && !HOLD_PLACES()) this.liveStageWanted = false;
     this.dirty = true;
   }
 
@@ -2553,6 +2750,7 @@ export class CharacterStage {
    */
   setLiveCamera(mode: LiveCamera | null) {
     if (mode === this.liveCam) return;
+    this.landGlide();
     const was = this.liveCam;
     this.liveCam = mode;
     this.controls.enabled = !mode && !this.fanCamOn;
@@ -2590,8 +2788,8 @@ export class CharacterStage {
 
   /**
    * The setting at this frame, once the members are posed: the live's venue on or off (freed when it goes), stepped
-   * at the song's video time, and the camera put where the stream's camera is. A concert stage's room steps too (its
-   * probes). True where another frame is needed.
+   * at the song's video time, and the camera put where the stream's camera is. A venue room steps too (a concert
+   * stage's probes). True where another frame is needed.
    */
   private stepSetting(dt: number): boolean {
     this.dancerList = null;
@@ -2607,7 +2805,7 @@ export class CharacterStage {
       if (this.liveCam && had) this.setLiveCamera(null);
       return again;
     }
-    const v = perf.song.start + this.clockActor.run;
+    const v = perf.song.start + this.songActor!.run;
     again = this.setting.update(v, { playing: !this.paused, rate: this.speed, dt }) || again;
     if (this.liveCam) {
       this.setting.setCameraLive(perf.live);
@@ -2632,6 +2830,7 @@ export class CharacterStage {
    * past the orbit's furthest (a phone's full shot at 200 mm is 36 m out): that goes out with it, within the far plane.
    */
   setLens(fov: number, keepSize: boolean) {
+    this.landGlide();
     if (keepSize && !this.fanCamOn) {
       const offset = this.camera.position.clone().sub(this.controls.target);
       const d = offset.length();
@@ -2738,7 +2937,7 @@ export class CharacterStage {
    * @a, which Repeat goes round), or for a performance the song and where its playhead is.
    */
   get clipSource(): { kind: "story"; start: number; length: number } | { kind: "live"; at: number; length: number } | null {
-    const a = this.clockActor;
+    const a = this.songActor ?? this.clockActor;
     const src = a.source;
     if (!src || !a.current) return null;
     if (src.kind === "live") return { kind: "live", at: a.time, length: src.perf.duration };
@@ -2751,6 +2950,7 @@ export class CharacterStage {
    */
   beginClip(play: boolean) {
     if (this.clip) return;
+    this.landGlide();
     this.clip = {
       camera: { position: this.camera.position.clone(), target: this.controls.target.clone() },
       play, repeat: this.repeat, checkered: this.checkered,
@@ -2775,7 +2975,7 @@ export class CharacterStage {
     if (!c) return;
     const first = c.first;
     c.first = false;
-    const clockA = this.clockActor;
+    const clockA = this.songActor ?? this.clockActor;
     for (const a of this.actors) {
       const m = a.current;
       let step = 0;
@@ -2811,7 +3011,7 @@ export class CharacterStage {
 
   /** Is the clock member's performance posed at song time t (its chunks in)? Asks for them if not. */
   clipReady(t: number): boolean {
-    const a = this.clockActor;
+    const a = this.songActor ?? this.clockActor;
     const m = a.current;
     if (a.source?.kind !== "live" || !m) return true;
     this.pose(a, m, t);

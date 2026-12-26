@@ -176,6 +176,9 @@ live/
   fes-<yyyymmdd>[-2]/      20 Fes×LIVE concerts (-2 = second show that day)
   wm-<yyyymmdd>/           145 With×MEETS streams: 84 ALST (2025-05-29 on) and 61 MRS (2023-11 to 2025-05-19)
                            (withmeets_batch.py; -2 would be a second stream that day)
+  idol-stage/              School Idol Stage, the card game (beta only, stage.html; docs/school-idol-stage.md): spine/ (531 dancers: .skel and
+                           .atlas gzipped, .webp), dance/, bg/, fx/ (cut-ins), ui/, cards/, heart/, sound/. Under live/ because the
+                           signer already serves that prefix
   sifas-so1060/            a SIFAS MV danced by Hasu members (sifas_export.py, a side quest on the beta only;
                            uploaded 2026-12-19, nothing on main links to it): no venue, expressions or items
     index.json               members, costumes, timing, setlist cues, stage (alst_export.py)
@@ -238,8 +241,9 @@ live/
                                  203 UTJ SpringBone via UnityPy + 264 MagicaCloth 2 via BundleProbe batchmode,
                                  each MagicaCloth cloth with the game's proxy topology from ClothTopologyProbe,
                                  plus, read from the prefab with UnityPy (--extras-only refreshes just these):
-                                 custom skinning bones, the prebuilt proxy's vertex rotations, and the
-                                 prefab's Unity RotationConstraints; the story reader reads them too)
+                                 custom skinning bones, a non-prebuilt cloth's normal alignment, the prebuilt
+                                 proxy's vertex rotations (bone) or normals (mesh), and the prefab's Unity
+                                 RotationConstraints; the story reader reads them too)
   stage/3d_stage_NN.glb (+ _report.json)   venue models and With×MEETS rooms (export_live_stage.py)
   stage/probe-decode.json  how each venue's probe cubemaps decode (RGBM, double-LDR), for the GLBs exported before
                            their probes carried it (scripts/export_probe_decode.py; 2026-12-15, ~2 KB)
@@ -284,6 +288,8 @@ live/
                                             Shinkansen, run on the index.json dateTime
                                             (export_live_timed.py, live_datetime.py)
   prop/<3d_prop_NNN>/<3d_prop_NNN>.glb      With×MEETS room props (export_costume.py)
+  recon/<name>.glb                          room dressing rebuilt from the archive video, in no dump (recon_ema.py;
+                                            src/live/venueDressing.ts): recon_ema_clubroom.glb, 2026-12-24
   tv/<name>.webp                            whiteboard / TV pictures recovered from the videos
   cover/<name>.webp                         the streams' full-screen stills, recovered from the videos
                                             (both: scripts/withmeets_tv_images.py)
@@ -379,8 +385,12 @@ since `gacha/` joined `ALLOWED_PREFIXES` (signer revision `hasu-asset-signer-000
 | `item/3003*.webp`, `shop/7001.webp`, `ui/ui_common_btn_160x70_positive.webp`, 87 `skill/`, 174 `voice/`, `sound.json` | the select tickets (docs/gacha.md "Select tickets"): 52 ticket icons (3003028 came with the prizes), the exchange's banner and button, and the 87 cards no gacha had: skill icons, gacha voices (and `sound.json` with their durations); uploaded 2026-12-20 with the user's OK | 27.8 MB |
 | `icon/face/` (11) | the game's member icons' faces (`icon_face_sd_<chara>_01`, `export_card_icons.py`; docs/card-viewer.md "Member icons"); uploaded 2026-12-21 with the user's OK | 0.2 MB |
 | `bg/top_background_1.webp` | the collection's background, the Training scene's DeckEditBackground (`top_background_000000001`, `export_gacha_art.py --set bg`; docs/card-viewer.md "Background"); uploaded 2026-12-21 with the user's OK | 0.03 MB |
-| `ui/` | the gacha screens' sprites (`ui.json`: their 9-slice borders); `result_anim.json`, the result screen's Animator clips (`export_gacha_result_anim.py`, 134.5 KB, uploaded 2026-12-20 with the user's OK); the menu's and the exchange's close sprites (`ui_homemenu_*`, `ui_footer_*`, `ui_profile_btn_close`: 11, 19 KB, uploaded 2026-12-21 with the user's OK); the collection's 14 `ui_sukusute_*` sprites (52 KB, uploaded 2026-12-21; their border rows reached the bucket's `ui.json` with the petal exchange's upload the same day) | 1.1 MB |
+| `ui/` | the gacha screens' sprites (`ui.json`: their 9-slice borders); `result_anim.json`, the result screen's Animator clips (`export_gacha_result_anim.py`, 134.5 KB, uploaded 2026-12-20 with the user's OK); the menu's and the exchange's close sprites (`ui_homemenu_*`, `ui_footer_*`, `ui_profile_btn_close`: 11, 19 KB, uploaded 2026-12-21 with the user's OK); the collection's 14 `ui_sukusute_*` sprites (52 KB, uploaded 2026-12-21; their border rows reached the bucket's `ui.json` with the petal exchange's upload the same day); the limit breaks' notes and the collection cell's mark (`ui_sukusute_icon_onpu`, `_onpu_gray`, `_icon_limitbreak`: 3, 15 KB, uploaded 2026-12-25 with the user's OK, #381) | 1.1 MB |
 | `sound/`, `voice/`, `sound.json` | the gacha BGMs and SEs, each card's two gacha voices, their durations; the home screen's eight BGMs the select-ticket exchange plays (`bgm_home_<id>`, 9.7 MB, uploaded 2026-12-21 with the user's OK) | 78 MB |
+
+The 28 rarity frames in `gacha/frame/` come from the game's `image_card_frame_small_<rarity>_<style>` sprites.
+`export_gacha_art.py --set frame` reads both the gacha pool and full card catalogs. The five frames used only by 26 DR cards
+and mSR 1953401 were added on 2026-12-24 (#512).
 
 The card pages (#156, docs/card-viewer.md) add four folders, exported and uploaded 2026-12-19 (`upload_assets_gcs.sh`, run by the user):
 
@@ -631,7 +641,7 @@ Paths in the bucket aren't versioned, so the URLs are:
   an upload changes a directory, its hash changes, so browsers request URLs they've never cached.
   Only file paths are versioned (the last segment has an extension). Code that derives a sibling URL
   from an asset URL must keep the query (`x.glb?v=…` → `x_materials.json?v=…`). The module
-  puts the beta lane's folders (`gacha/`, `pjsk/mv/`, `pjsk/ui/`, `live/sifas-*`, `3d/room_thumbs/`, `assets/official/`) in
+  puts the beta lane's folders (`pjsk/mv/`, `pjsk/ui/`, `live/sifas-*`, `live/idol-stage/`) in
   `src/assetVersionsBeta.ts` instead, which only the beta build and dev servers read (docs/beta.md, #310). It covers the signer's public prefixes (`pjsk/` too since 2026-12-13, when the cast swap joined the main
   reader), not the private dumps.
 - **Scenario data:** `dataUrl` adds `?b=<build id>` (`__BUILD_ID__`, a Vite `define`) to
@@ -713,10 +723,11 @@ A `/_k/<key>/` URL for a public path is served as the plain path. The app no lon
 ## The signer in detail (`services/asset-signer/server.mjs`)
 
 Per request:
-0. `POST /load-report`, `POST /read-report`, `POST /viewer-report` and `POST /gacha-report`: a browser's load or reading
-   report, a visit to the character viewer, or the gacha page's loads and waits (docs/monitoring.md, "Load reports",
-   "Read reports", "Viewer reports", "Gacha"; `loadReport.mjs`), logged as a `load-report` / `read-report` /
-   `viewer-report` / `gacha-report` event and answered 204; their Cloud Run request lines (which carry the visitor's IP
+0. `POST /load-report`, `POST /read-report`, `POST /viewer-report`, `POST /gacha-report` and `POST /stage-report`: a
+   browser's load or reading report, a visit to the character viewer, the gacha page's loads and waits, or a run of a
+   School Idol Stage live (docs/monitoring.md, "Load reports", "Read reports", "Viewer reports", "Gacha", "Stage
+   reports"; `loadReport.mjs`), logged as a `load-report` / `read-report` / `viewer-report` / `gacha-report` /
+   `stage-report` event and answered 204; their Cloud Run request lines (which carry the visitor's IP
    and user agent) are kept out of the logs by `services/monitoring/setup.sh`'s exclusion. Needs an allowed `Origin`; localhost origins
    (`LOAD_REPORT_IGNORED_HOSTS`, default `localhost,127.0.0.1`) are answered but not logged; bodies over 4 KB get
    413; at most 120 are logged per instance per minute.

@@ -27,6 +27,7 @@ import re
 import sys
 from collections import Counter
 from dataclasses import dataclass, field
+from functools import lru_cache
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -311,6 +312,7 @@ class Result:
     missing: list[str]
 
 
+@lru_cache(maxsize=None)  # the card pages ask for each level text many times over
 def translate(text: str) -> Result:
     t = shape(text)
     missing: list[str] = []
@@ -377,6 +379,77 @@ def translate(text: str) -> Result:
 def readable(seg: str, t: Text) -> str:
     """A segment as a pattern would be written: holes back as {v}, {who}, {mood}, {title}."""
     return re.sub(r"⟨\d+⟩|⟦\d+⟧", lambda m: "{" + t.kinds[m.group(0)] + "}", seg)
+
+
+# --- the card pages: one template for every level -----------------------------------------------------------------
+
+DIGITS = re.compile(r"\d+(?:\.\d+)?")
+
+
+def card_template(levels: list[str]) -> str | None:
+    """A skill's text at every level as one template for the card pages (src/gacha/cardDetail.ts englishAt): each level's
+    English, with the numbers that change with the level as {k}, the k-th $…$ number of that level's Japanese (its digits
+    only: signs and % stay in the words). Every level is checked: the template filled with its numbers has to give its own
+    English, or there's no template (None)."""
+    ens = []
+    for ja in levels:
+        r = translate(ja)
+        if r.en is None:
+            return None
+        ens.append(r.en)
+    values = [[(DIGITS.search(v) or [v])[0] for v in re.findall(r"\$([^$]*)\$", ja.translate(WIDE))] for ja in levels]
+    numbers = [DIGITS.findall(en) for en in ens]
+    if len({len(n) for n in numbers}) != 1 or len({len(v) for v in values}) != 1:
+        return None
+    def same(a: str, b: str) -> bool:
+        try:
+            return float(a) == float(b)
+        except ValueError:  # a $…$ value with no number in it
+            return a == b
+
+    holes: dict[int, int] = {}
+    for i in range(len(numbers[-1])):
+        seq = [n[i] for n in numbers]
+        if all(same(x, seq[0]) for x in seq):
+            continue
+        k = next((k for k in range(len(values[-1])) if all(same(v[k], x) for v, x in zip(values, seq))), None)
+        if k is None:
+            return None
+        holes[i] = k
+    out, at = [], 0
+    for i, m in enumerate(DIGITS.finditer(ens[-1])):
+        out.append(ens[-1][at:m.start()].replace("{", "{{").replace("}", "}}"))
+        out.append(f"{{{holes[i]}}}" if i in holes else m.group(0))
+        at = m.end()
+    out.append(ens[-1][at:].replace("{", "{{").replace("}", "}}"))
+    tpl = "".join(out)
+
+    def fill(v: list[str]) -> str:
+        return re.sub(r"\{(\d+)\}|\{\{|\}\}", lambda m: v[int(m.group(1))] if m.group(1) else m.group(0)[0], tpl)
+
+    return tpl if all(fill(v) == en for v, en in zip(values, ens)) else None
+
+
+def card_templates(levels: list[str]) -> str | list[list] | None:
+    """card_template() for all the levels, or, where a level adds a clause, one per run of levels: [[from level, template],
+    ...] (the page takes the last whose level it has reached). None if a level has no English."""
+    if not levels:
+        return None
+    whole = card_template(levels)
+    if whole is not None:
+        return whole
+    runs: list[list] = []
+    start = 0
+    while start < len(levels):
+        end = start + 1
+        tpl = card_template(levels[start:end])
+        if tpl is None:
+            return None
+        while end < len(levels) and (longer := card_template(levels[start:end + 1])) is not None:
+            tpl, end = longer, end + 1
+        runs.append([start + 1, tpl])
+        start = end
+    return runs
 
 
 # --- names -----------------------------------------------------------------------------------------------------------
@@ -464,6 +537,9 @@ def name(ja: str) -> Result:
 
 def texts() -> dict[str, dict[str, str]]:
     """Every Japanese text by category, by its id."""
+    if not (DATA / "cards.json").exists():
+        sys.exit(f"no {DATA.relative_to(ROOT)}/cards.json: the card game's data is the beta's (beta-slice/idol-stage); "
+                 "on main this script is card_templates() for scripts/card_details.py")
     cards = json.loads((DATA / "cards.json").read_text())
     sections = json.loads((DATA / "sections.json").read_text())
     return {

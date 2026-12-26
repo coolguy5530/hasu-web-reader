@@ -3,7 +3,7 @@
 `gacha.html`: pull on any banner the game ran, at its own odds, with its own screens. Built in the beta lane
 (`docs/beta.md`); its release to the site, with the card view (`cards.html`), is PR #265 (2026-12-21, waiting on the
 user's go). The collection (`collection.html`) and the calendar stay beta only (built with `VITE_BETA=1` only; the menu's
-コレクション opens the card view on the site), and 解放 waits on its rework (#379). Decided with the user on 2026-12-18: the full pull
+コレクション opens the card view on the site), and so do limit breaks (解放, #381, docs/card-viewer.md "Limit breaks"). Decided with the user on 2026-12-18: the full pull
 animation in the first beta version, the banner top videos and UR card-get movies transcoded and uploaded, and a SIsCa
 tally, exchange points, pull history and a collection kept per device (the collection page, collection.html: docs/card-viewer.md "The collection").
 
@@ -40,7 +40,8 @@ rarity groups the animation plays and the duplicate rules.
 `src/gacha/state.ts`, localStorage `gacha:v1`: SIsCa spent (and the paid-only share), tickets used, the cards you have
 (the first pull's time: NEW), petal coins, 解放Pt. per card, exchange points per `ExchangePointId`, exchanged cards,
 the cards drawn on each prize banner and the prizes received (2026-12-20), the 解放Pt. each card has had from the
-petal coin exchange (`petalLb`, 2026-12-21), and the last 1,000 pulls (the game's history was on its server). `storageWorks()` tells whether the
+petal coin exchange (`petalLb`, 2026-12-21), each card's limit breaks (`lbLv`, 2026-12-25, docs/card-viewer.md
+"Limit breaks"), and the last 1,000 pulls (the game's history was on its server). `storageWorks()` tells whether the
 browser keeps it at all; where it doesn't, the save lasts as long as the gacha page and the collection opens over it.
 
 ## The screen
@@ -166,8 +167,9 @@ The game's ペタルコイン交換所 (shops.tsv 3001, ShopType 4; asked for 20
   0x40D0D80), so a card's count (`TotalNum`, here `petalLb`) sets its next price; `GetCost` sums them for a count.
 - **Room.** A card takes up to the 解放Pt. its last limit break still needs: its `cardlimitbreakmaterials` CostNum
   summed (`limitBreakTotalNum`, PetalCoinExchangeInfo's .ctor 0x40D2478; R 100, SR 200, UR / LR 400, BR 300; the catalog's
-  `lbMax`), less the Pt. its limit breaks used (`haveLimitBreakCostNum`) and the Pt. it holds. The simulator has no limit
-  breaks to spend 解放Pt. on, so that's `lbMax` less the save's `lb` (a card past it, from copies, has nothing to buy).
+  `lbMax`), less the Pt. its limit breaks used (`haveLimitBreakCostNum`) and the Pt. it holds: `lbMax` less the costs
+  of the save's `lbLv` breaks less its `lb` (`roomFor`; a card past it, from copies, has nothing to buy). Until the beta's
+  limit breaks (2026-12-25) the room was `lbMax` less `lb`, as it still is on the site, which has none.
 - **The confirm** (`TPopupPetalExchangeItemConfirm`, Init 0x4101C7C): the count starts at 1; + and MAX stop at the room
   and the coins, − and MIN at 1 (`decideButtonEnable` 0x4102978: + while held + count + used < total and the next Pt.'s
   price fits the coins; `SetExchangeCountMax` 0x4103014); 解放Pt.所持数, the coins before → after, the 単価 band and its
@@ -635,7 +637,8 @@ doesn't stall the pull: a failed intro counts as ended, a failed loop leaves the
 silence on the same timing. Measured 2026-12-18 on the dev server: the pack's 22 files before the pull, the ten cards'
 files 35 ms after it, a UR intro 53 ms after it.
 
-**Waiting** (`src/gacha/loading.tsx`, asked for 2026-12-19: "just like Project SEKAI, loading bars in all parts of the
+**Waiting** (`src/gacha/loading.tsx`; the pill itself is `src/components/LoadingPill.tsx`'s light look, shared with the
+choreo viewer's dark one since 2026-12-24, and the streamed bytes `src/engine/download.ts`; asked for 2026-12-19: "just like Project SEKAI, loading bars in all parts of the
 gacha"). Project SEKAI 7.2.0 has two: `ScreenLayerNetworkIndicator`, a small spinner in the bottom-right corner while
 something loads, and `ScreenLayerLoading`, a full screen with a gauge filled by (files done + the current file's
 fraction) / count, never going down, shown when a batch must arrive before a screen (research in

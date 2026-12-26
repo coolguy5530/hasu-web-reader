@@ -508,7 +508,24 @@ started). Read in order, the stage's own camera and background go on where the r
 them, which isn't the build's clock (`carriedMove` in `StageCanvas.tsx`): a move the line resumes that the stage played
 (still running or finished) carries on rather than being re-sought (which would wind a pan back after a long read or
 jump it ahead after a quick tap), a move the line opens with starts from where the stage is, and a `背景表示` that kills a
-running move (`killsMove`) keeps the background where the stage's tween has got to. The renderer used to guess an opening pan from `preEvents` instead:
+running move (`killsMove`) keeps the background where the stage's tween has got to. Except after a cut: a move the line
+opens with after an instant command on its field in the same opening (`[カメラ移動 … 0]`, `[カメラ回転]` with no time,
+`背景移動 … 0`, a `背景表示` with a position) starts from that cut, so the build gives it `from` (`opening_cut` in
+`add_line_start_event`) and `carriedMove` leaves it alone. In the game's code (5.1.0, read 2026-12-24):
+`CameraMoveCommand.DoExecute` (0x41300A0) runs `ReStart` (0x41300F4), which with no time sets the camera's
+`localPosition` at once and with a time starts `DoMove` (0x4130360: `transform.DOLocalMove`) and `Goto`es the elapsed
+time; `CameraRotateCommand.ReStart` (0x41307E8, `localEulerAngles`) and `BackgroundMoveCommand.ReStart` (0x412D6D8,
+`localPosition`; `DoMove` 0x412DA14 is `DOLocalMove` too) do the same. A `DOLocal*` tween starts from where the
+transform is when it starts (DOTween's rule, not the game's code; the `Goto` right after creating it starts it), which
+after a cut is the cut. `BackgroundShowCommand.DoExecute` (0x412E594) reads the background's `localPosition`,
+`localScale` and `localEulerAngles` and takes the command's vectors 0–2 only where it has them, then `DOKill`s and calls
+`SetBackgroundSprite`, so a show with no position keeps the background where its tween had got to: not a cut. Until
+2026-12-24 (#504) it
+started from the line before's camera or background: 1,061 opening moves in 283 parts have a cut before them (842 camera
+moves, 110 camera turns, 109 background moves), and on about 1,030 the line before had left the camera or background
+elsewhere. 105 Episode 8 Part 3 line 61 (`#カメラ移動（姫芽～小鈴）`: a cut 2.7 m back onto Hime and Ginko, then 9 s
+left to Kosuzu) began 0.2 m in front of Kosuzu's face, where line 60's over-the-shoulder shot was, and pulled back. A
+jump or a link always cut to the snapshot first, so only reading in order showed it. The renderer used to guess an opening pan from `preEvents` instead:
 the last timed move over at most 2.5 s, from wherever the camera was (on a first load the default, outside the set),
 even after later cuts.
 That seek is what a jump to line 1 does (Prev from line 2, the slider). The motions the opening started seek the
@@ -660,8 +677,13 @@ are ~1.3 MB each (median gzip ~135 KB); over half is the per-line `stateBefore` 
 **Converting motions** (`uv run scripts/export_motions.py --scripts 10300101 10300102 --check`,
 or explicit `mot_…` ids). The clips are Mecanim *humanoid* clips: curves hold muscle values,
 root motion and IK goals, not bone transforms. `scripts/unity_assets.py` does it:
-- `decode_clip`: `m_MuscleClip.m_Clip` = streamed (cubic segments), dense and constant curves,
-  in that order; bindings with typeID 95 (Animator). Attributes 7–9 RootT, 10–13 RootQ, 14–41
+- `decode_clip`: `m_MuscleClip.m_Clip` = streamed (cubic segments), streamed discrete (stepped; Unity 2022's
+  `discreteCurveCount`: an int property's value as an int; a sprite swap stores its index as a float, so its row needs
+  reading back as one), dense and constant curves, in that order; bindings with typeID 95 (Animator). Only 3 of the
+  iOS dump's clips outside School Idol Stage have discrete curves (two event-button controllers and
+  `__quest_skill_trick_star01`; scanned 2026-12-25), none of them exported; before then the dense and constant curves
+  of such a clip took the wrong bindings. No clip in the dump has both int and dense curves, so their order against
+  each other is unchecked; `export_gacha_anim.py`, which lays the curves out itself, stops on a clip with int curves. Attributes 7–9 RootT, 10–13 RootQ, 14–41
   IK goals (LeftFoot, RightFoot, LeftHand, RightHand: T+Q each), 42–96 the 55 body muscles,
   97–136 the 40 finger muscles.
 - `Avatar` + `HumanoidBaker`: Unity's humanoid math on a reference Avatar (Kaho's body rig,
@@ -1244,7 +1266,29 @@ and 105-ep8-part8 monochrome; 2026-12-16, 5.1.0 code):
     `scripts/export_item_sockets.py` exports the ones the scripts use to `data_cache/item_sockets.json`.
     Its `OverrideSettings` would set an Animator hand layer (`OverrideAnimation`, RVA 0x497A728),
     but only with a `LayerName`, and that is empty in all 69.
-  - `[キャラ小物非表示 <char> <key>]` removes it.
+  - `[キャラ小物非表示 <char> <key>]` lets it go (below).
+- **Hand props and set props share their keys** (5.1.0, #503, 2026-12-24). `StoryModelSpace.itemList` is one
+  `Dictionary<string, ItemData>` for both. `CharaItemBoneShowCommand` / `CharaItemShowCommand.LoadedResource` (RVAs
+  0x4131B24 / 0x41327DC) key a hand prop by its 4th string and instantiate it only if the key isn't there yet, like
+  `ItemShowCommand`'s, so the first command in the script naming a key decides its prop (200-ep3-part2's `kahosp` is
+  the `ppadv416_sp_kaho_2604` phone it loaded first, though a later show names `ppadv411_sp_kaho`). Then:
+  - `StoryModelSpace.CharaItemShow` (RVA 0x4154708) attaches whatever instance holds the key, so a set prop under it
+    moves into the hand (103 Episode 17 Part 4 line 91: Kozue picks up the cup Rurino left on the table, `teacup04`).
+  - `CharaItemHide` (RVA 0x415483C) is an exact lookup. Found, it `DetachItem`s (`ModelAttachItemHandler.Detach`, RVA
+    0x497B2A4: `SetParent(null, false)`) and deactivates the instance; a key on another member's bone stays there,
+    hidden, and a set prop's key hides it. Not found, nothing happens: 10 of the scripts' 740 hides name a key the
+    script never loads (`teacup` for the cups held as `teacup02/03`, `pape02` for `paper02`…), and a prop held under
+    the real key stays in the hand, as in the game.
+  - `ItemShow` (`3Dオブジェクト表示`, RVA 0x4154B10) activates the instance and sets its local position / scale /
+    angles with no `SetParent`: a key still on a hand takes the set prop's transform in the bone's space. 103 Episode 17
+    Part 4: Sayaka's cup `teacup02`, never let go, goes about 2.5 m off her hand at line 14 instead of onto the table,
+    and Rurino's `teacup03` the same way as she's given it, so neither holds a cup afterwards. The recording agrees:
+    line 43's Sayaka and line 57's Rurino have empty hands (the reader kept both cups on until then).
+  - `ItemHide` (`3Dオブジェクト非表示`, RVA 0x4154C90) only deactivates, so it hides a hand prop on its bone: 105
+    Episode 2 Part 5's `[3Dオブジェクト非表示 pen01]` takes the pen out of Ceras's hand for the rest of the part
+    (the recording's lines 41 and 71).
+  `build_scenarios.py` keeps the one table (`item_holder`, `hidden_held`). 10 keys in 8 scripts are used by both kinds;
+  with the hides, 45 parts changed when it came in.
 - `StoryMnemonic` keeps vector arguments (`x,y,z`) in a separate list from the strings, so stray
   tokens (`… sayakasp  kahosp pos rot scale`) shift the strings but not pos/rot/scale
   (`split_mnemonic` in `build_scenarios.py`).
@@ -1263,7 +1307,9 @@ and 105-ep8-part8 monochrome; 2026-12-16, 5.1.0 code):
   port (`createLightbakeMaterial`, through `propLightbakeMaterial` in `src/live/stageLighting.ts`): base (`_Base_color`)
   × the material's own `_Default_LightMap` on uv1 + the light layers (`_A_Lightmap` on uv2). Until then the unlit
   port read neither slot and they drew white. Render state from the shaders' forward passes: `Add_Both.Alpha` blends,
-  `Add_BothCutout` and `Add_Movie` clip at `_Threshold`, the rest are opaque. `export_costume.py` writes uv2 for
+  `Add_BothCutout` and `Add_Movie` clip at `_Threshold`, and so do the plain-named `RS_LightBake_Add` and
+  `RS_LightBake_Add_Both` with AlphaToMask Off (2026-12-25, #422: 167's gate hedge drew as black cards; live-viewer.md),
+  the rest are opaque. `export_costume.py` writes uv2 for
   renderers with these shaders (re-exported 2026-12-16; before, the 3 sets with `_A_Lightmap` had no uv2).
   The URP Lit variants (`RS_LightBake_Ref`: the floors, 167's windows and walls, 168's mirror ball) take that as their
   albedo and are lit by the story scene (level9, the APK's `data.unity3d`; no reflection probes there): the story light

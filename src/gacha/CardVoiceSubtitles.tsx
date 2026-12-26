@@ -10,7 +10,8 @@ import { gachaSound, useActiveVoice } from "./sound";
  * --ja-only). The box is LiveSubtitles' (the speaker's colour on black), Japanese only: the English is beta's.
  */
 
-function cueAt(cues: VoiceSubCue[], t: number): number {
+/** the subtitle being said `t` s into its line, or -1 */
+export function cueAt(cues: VoiceSubCue[], t: number): number {
   let lo = 0;
   let hi = cues.length - 1;
   while (lo <= hi) {
@@ -22,24 +23,30 @@ function cueAt(cues: VoiceSubCue[], t: number): number {
   return -1;
 }
 
-/** The line of `series` playing now, its subtitles, and the one being said (-1 between them, or while `enabled` is
- *  off, when nothing ticks); state changes only when that index does, not every frame. */
+/** The line of `series` on the voice channel, its subtitles, and the one being said where its clock stands (-1 between
+ *  them, or while `enabled` is off, when nothing ticks); state changes only when that index does, not every frame. */
 export function useActiveVoiceSub(series: number, detail: CardDetail | null, defaultCid: number | null, enabled = true) {
   const voice = useActiveVoice();
   const active = voice && voice.series === series ? voice : null;
   const cues = useMemo(() => (active ? voiceCuesFor(detail, active.cue, defaultCid) : []), [active?.cue, detail, defaultCid]);
   const [cueIdx, setCueIdx] = useState(-1);
   useEffect(() => {
-    setCueIdx(-1);
-    if (!enabled || !active || active.startedAt === null || !cues.length) return;
+    if (!enabled || !active || !cues.length) return setCueIdx(-1);
+    // where the clock stands now (held while paused, moved by a seek), then each frame while it runs
+    const at = () => {
+      const v = gachaSound.activeVoice();
+      return v?.id === active.id ? cueAt(cues, gachaSound.voiceTime(v)) : -1;
+    };
+    setCueIdx(at());
+    if (!active.playing) return;
     let raf = 0;
     const tick = () => {
-      setCueIdx(cueAt(cues, gachaSound.voiceTime(active)));
+      setCueIdx(at());
       raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [active?.id, active?.startedAt, cues, enabled]);
+  }, [active?.id, active?.playing, active?.seeks, active?.length, cues, enabled]);
   return { active, cues, cueIdx };
 }
 

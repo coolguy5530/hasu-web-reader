@@ -17,7 +17,7 @@ import { ShortcutsDialog, type MouseHint, type ShortcutGroup } from "./Shortcuts
 import { fmt, fmtClock } from "./format";
 import { assetUrl } from "../remoteAssets";
 import { ReloadLatestFilesButton } from "../components/ReloadLatestFilesButton";
-import { HomeLink } from "../components/HomeLink";
+import { useSiteNav } from "../home/HomeNav";
 import { TAP_MIN_44 } from "../components/tapArea";
 import { Keycap } from "../components/Keycap";
 import { LiveSubtitles } from "./LiveSubtitles";
@@ -40,6 +40,8 @@ import { CrashGuard, clearCrashReports, crashReports, type CrashReport } from ".
 import type { StageDiagnostics } from "./LiveStage";
 import { FrameStats, deviceInfo, deviceLine, perfHints, type DeviceInfo, type PerfSnapshot } from "../engine/perfInfo";
 import { UPLOAD_BUDGET_MS } from "../engine/gpuWarmup";
+import { glbDownloads, type GlbProgress } from "../engine/glbDownload";
+import { PillView } from "../components/LoadingPill";
 import { Spark } from "../components/Spark";
 import { copyText } from "../components/copyText";
 import { CastBadge, CostumePicker, MemberMenu, castDetail, standInName, useCostumeCatalog } from "./CastEditor";
@@ -270,7 +272,7 @@ const HOME_TIP_STORAGE_KEY = "live-viewer:home-screen-tip";
 const dataNotesKey = (liveId: string) => `live-viewer:data-notes-dismissed:${liveId}`;
 /**
  * The note's lines, as build_live_index.py names them in live_index.json (`viewer.notes`). `motionGaps` has its own
- * box, after Twitch's muted-audio notice on a VOD (GAPS_NOTE).
+ * box in the same look, placed like Twitch's muted-audio notice on a VOD (GAPS_NOTE).
  */
 const DATA_NOTES = {
   unlit: "Song lighting isn't in the game data.",
@@ -332,6 +334,13 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
   const [models, setModels] = useState({ loaded: 0, total: 0, missing: 0 });
   const [loadingStageModels, setLoadingStageModels] = useState<string[]>([]);
   const [loadingVenue, setLoadingVenue] = useState(false);
+  /**
+   * The venue GLB's download (glbDownloads), the loading bar's: tenths of a MB in, of its size (0: not known), and
+   * whether it's still downloading (the venue still loading without it is being set up).
+   */
+  const [venueMb, setVenueMb] = useState({ loaded: 0, total: 0, downloading: false });
+  /** The bar's fill (0..1) while the venue downloads and its size is known; null: it slides. */
+  const venueBar = loadingVenue && venueMb.downloading && venueMb.total ? Math.min(1, venueMb.loaded / venueMb.total) : null;
   /** The live has no show lighting data (LiveStage.lightingMissing): a note under the 3D stage switch. */
   const [unlit, setUnlit] = useState(false);
   /** Some segments play stand-in or fallback lighting (LiveStage.lightingPartial). */
@@ -611,6 +620,10 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
   // window ("fake"); either way just the stage, with the transport over it fading out while it plays
   const rootRef = useRef<HTMLDivElement>(null);
   const [fs, setFs] = useState<"native" | "fake" | null>(null);
+  const confirmLeave = useCallback((e: React.MouseEvent) => {
+    if (clipRenderRef.current && !window.confirm("A video export is running. Leave and cancel it?")) e.preventDefault();
+  }, []);
+  const nav = useSiteNav("lives", { enabled: !(fs || cleanView), onLeave: confirmLeave });
   const [homeTip, setHomeTip] = useState(false);
   // phones under 430 px wide: the camera row's buttons drop their extra touch padding to fit on one line
   const [narrow, setNarrow] = useState(() => matchMedia("(max-width: 429px)").matches);
@@ -750,7 +763,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     setDataNotesDismissed(dismissed);
     save(dataNotesKey(liveId), JSON.stringify(dismissed));
   };
-  // Twitch's muted-audio box, near the picture's bottom and lifted over the controls drawn there (subLift, as the
+  // the missing-data card's look, near the picture's bottom and lifted over the controls drawn there (subLift, as the
   // subtitles are); on phones it takes turns with the controls, as their play and skip buttons leave no room for it
   const gapsNoteOn = gapsNote && gatePhase === "done" && !cleanView;
   const gapsNoteShown = gapsNoteOn && !(phone && !chromeHidden);
@@ -758,15 +771,17 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     <div
       // a press here mustn't bring the controls back (they'd hide this box on a phone before the click lands)
       onPointerDown={(e) => e.stopPropagation()}
-      className="pointer-events-auto flex max-w-[280px] items-start border border-[rgba(173,173,184,0.35)] bg-black/60 px-1 text-sm leading-[1.4] text-white"
+      className="pointer-events-auto flex max-w-[280px] items-center gap-2 rounded-lg bg-slate-900/95 py-1 pl-3 pr-1 text-xs text-slate-200 shadow-lg ring-1 ring-slate-700"
     >
-      <p className="py-2 pl-2">{GAPS_NOTE}</p>
+      <TriangleAlert size={13} className="shrink-0 text-amber-300" />
+      <p className="py-0.5">{GAPS_NOTE}</p>
       <button
         onClick={() => dismissDataNotes(["motionGaps"])}
-        className="m-1 shrink-0 p-1 text-white hover:bg-white/15"
+        // a bigger target on touch: a tap that misses brings a phone's controls back, and they fade this box out
+        className="ml-auto shrink-0 p-1.5 text-slate-500 hover:text-slate-200 touch:p-2.5"
         aria-label="Dismiss missing motion notice"
       >
-        <X size={20} />
+        <X size={13} />
       </button>
     </div>
   );
@@ -1241,6 +1256,11 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
             prev.length === pending.length && prev.every((n, i) => n === pending[i]) ? prev : pending,
           );
           setLoadingVenue(stage.stageLoading);
+          // (the venue is the only GLB the viewer loads through glbDownloads)
+          let dl: GlbProgress | undefined;
+          if (stage.stageLoading) for (const [url, p] of glbDownloads()) if (/\/live\/stage\/[^/?]+\.glb$/.test(url)) dl = p;
+          const mb = { loaded: Math.floor((dl?.loaded ?? 0) / 1e5), total: Math.ceil((dl?.total ?? 0) / 1e5), downloading: !!dl };
+          setVenueMb((p) => (p.loaded === mb.loaded && p.total === mb.total && p.downloading === mb.downloading ? p : mb));
           setUnlit(stage.lightingMissing);
           setPartlyLit(stage.lightingPartial);
           setStageSettled(stage.stageReady);
@@ -2017,23 +2037,51 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     </>
   );
 
+  /** What was switched on or cast is loading (after the first load, which has its own gate). */
+  const loadBarShown = !!index && !buffering && !cleanView && gatePhase === "done" && (loadingStageModels.length > 0 || loadingVenue);
+  /**
+   * The status pills (the stage's top-left row) share the top of a phone's stage, and of a narrow one in full screen,
+   * with the loading bar: while any is up the bar joins their row, shorter, rather than cover them.
+   */
+  const statusPills = (!audioOnly && !!dueCover) || playRate !== 1 || mirror || (linkFixes.length > 0 && !!karaoke && karaokeMode !== "off") ||
+    loopOn || follow !== null || (!!silent && playing);
+  const loadInRow = narrowStage && (phone || !!fs) && statusPills;
+  const venueWord = choreo ? "stage" : "room";
+  // the venue's download in MB on a bar (it's the heavy one), then a sliding bar while it's set up; the members'
+  // costumes on a sliding bar (they come from several files and don't report progress)
+  const loadPill = (
+    <PillView
+      shown
+      announcePct={false}
+      tone="dark"
+      compact={loadInRow}
+      label={loadInRow
+        ? loadingVenue ? `${venueMb.downloading ? "Loading" : "Setting up"} ${venueWord}` : "Loading models"
+        : loadingVenue
+          ? `${venueMb.downloading ? "Loading" : "Setting up"} the ${venueWord}`
+          : `Loading 3D models · ${loadingStageModels.join(", ")}`}
+      pct={venueBar === null ? null : Math.round(venueBar * 100)}
+      detail={venueBar === null ? undefined : `${(venueMb.loaded / 10).toFixed(1)} / ${(venueMb.total / 10).toFixed(1)} MB`}
+    />
+  );
+
   return (
-    // Wide screens: header, stage beside the settings, transport along the bottom (a grid). Phones,
-    // either way up: the stage full width at the top with the transport under it, then the settings,
-    // and the page scrolls; in portrait the stage and transport stay pinned while it does.
-    <div
-      ref={rootRef}
-      // with viewport-fit=cover the page reaches under an iPhone's notch in landscape: the page is padded
-      // by the safe area, full screen keeps the picture edge to edge and pads its overlays instead
-      className={fs || cleanView ? `fixed inset-0 z-50 bg-black ${chromeHidden && !cleanView ? "cursor-none" : ""}` : "min-h-dvh pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] wide:grid wide:h-dvh wide:grid-cols-[minmax(0,1fr)_18rem] wide:grid-rows-[auto_minmax(0,1fr)_auto] wide:[grid-template-areas:'header_header'_'stage_panel'_'transport_transport']"}
-    >
-      <header className={`${fs || cleanView ? "hidden" : "flex"} min-w-0 items-center gap-2 border-b border-slate-800 px-3 py-2 text-sm wide:px-4 wide:[grid-area:header]`}>
-        <HomeLink
-          className={`relative -ml-1 rounded p-1 text-slate-300 hover:bg-slate-800 hover:text-white touch:p-2 ${TAP_MIN_44}`}
-          onClick={(e) => {
-            if (clipRenderRef.current && !window.confirm("A video export is running. Leave and cancel it?")) e.preventDefault();
-          }}
-        />
+    <>
+      {nav.header}
+      {/* Wide screens: header, stage beside the settings, transport along the bottom (a grid). Phones,
+          either way up: the stage full width at the top with the transport under it, then the settings,
+          and the page scrolls; in portrait the stage and transport stay pinned while it does. */}
+      <div
+        ref={rootRef}
+        // with viewport-fit=cover the page reaches under an iPhone's notch in landscape: the page is padded
+        // by the safe area, full screen keeps the picture edge to edge and pads its overlays instead
+        className={fs || cleanView ? `fixed inset-0 z-50 bg-black ${chromeHidden && !cleanView ? "cursor-none" : ""}` : "min-h-dvh md:min-h-[calc(100dvh-57px)] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] wide:grid wide:h-[calc(100dvh-57px)] wide:grid-cols-[minmax(0,1fr)_18rem] wide:grid-rows-[auto_minmax(0,1fr)_auto] wide:[grid-template-areas:'header_header'_'stage_panel'_'transport_transport']"}
+      >
+        <header className={`${fs || cleanView ? "hidden" : "flex"} min-w-0 items-center gap-2 border-b border-slate-800 px-3 py-2 text-sm wide:px-4 wide:[grid-area:header]`}>
+          {nav.homeOrMenu({
+            className: `relative -ml-1 rounded p-1 text-slate-300 hover:bg-slate-800 hover:text-white touch:p-2 ${TAP_MIN_44}`,
+            onClick: confirmLeave,
+          })}
         <span className="hidden shrink-0 font-medium text-action wide:inline">Fes×LIVE Choreo Viewer</span>
         <button
           onClick={() => {
@@ -2175,23 +2223,16 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
               </div>
             </div>
           )}
-          {/* phones: with the status pills, clear of the controls in the middle */}
-          {index && !buffering && !phone && !cleanView && (loadingStageModels.length > 0 || loadingVenue) && (
-            <div className={`pointer-events-none absolute ${narrowStage ? (fs ? `${SAFE_LEFT} top-[calc(max(0.75rem,env(safe-area-inset-top))+5.25rem)]` : "bottom-12 left-3") : "left-1/2 top-3 -translate-x-1/2"}`}>
-              <div className="flex items-center gap-2 rounded-full border border-slate-700/80 bg-slate-950/85 px-3 py-1 text-xs text-slate-200 shadow-lg backdrop-blur-sm">
-                <span className="h-3 w-3 animate-spin rounded-full border-2 border-action border-t-transparent" />
-                <span>
-                  {[loadingVenue && "Loading stage", loadingStageModels.length > 0 && `Loading 3D models · ${loadingStageModels.join(", ")}`]
-                    .filter(Boolean)
-                    .join(" · ")}
-                  …
-                </span>
-              </div>
+          {loadBarShown && !loadInRow && (
+            // top middle (one row: on a phone's stage it fits between the camera buttons and the play controls)
+            <div className={`pointer-events-none absolute left-1/2 z-30 flex w-max max-w-[calc(100%-1.5rem)] -translate-x-1/2 justify-center ${fs ? SAFE_BELOW_BAR : narrowStage ? "top-12" : "top-3"}`}>
+              {loadPill}
             </div>
           )}
           {/* full screen: clear of the safe area, and on a narrow stage below the camera bar (the bottom-left corner
-              the page uses is under the transport there, and on phones under the controls drawn over the stage) */}
-          <div className={`pointer-events-none absolute flex flex-wrap gap-1.5 text-xs ${cleanView ? "hidden" : ""} ${fs ? (narrowStage ? `${SAFE_LEFT} ${SAFE_BELOW_BAR} max-w-[70%]` : SAFE_TOP_LEFT) : narrowStage ? (phone ? "left-3 top-12 max-w-[55%]" : "bottom-3 left-3 max-w-[55%]") : "left-3 top-3"}`}>
+              the page uses is under the transport there, and on phones under the controls drawn over the stage); the
+              loading bar in the row may take the stage's width, so it stays one line clear of the controls */}
+          <div className={`pointer-events-none absolute flex flex-wrap gap-1.5 text-xs ${cleanView ? "hidden" : ""} ${fs ? (narrowStage ? `${SAFE_LEFT} ${SAFE_BELOW_BAR} ${loadBarShown && loadInRow ? "max-w-[calc(100%-1.5rem)]" : "max-w-[70%]"}` : SAFE_TOP_LEFT) : narrowStage ? (phone ? `left-3 top-12 ${loadBarShown && loadInRow ? "max-w-[calc(100%-1.5rem)]" : "max-w-[55%]"}` : "bottom-3 left-3 max-w-[55%]") : "left-3 top-3"}`}>
             {/* keyboard shortcuts (?), ahead of the status pills; in full screen it hides with the other controls */}
             <button
               onClick={openShortcuts}
@@ -2227,9 +2268,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
               </span>
             )}
             {buffering && !phone && <span className="rounded bg-black/70 px-1.5 py-0.5 text-slate-300">Loading motion…</span>}
-            {phone && !buffering && (loadingVenue || loadingStageModels.length > 0) && (
-              <span className="rounded bg-black/70 px-1.5 py-0.5 text-slate-300">{loadingVenue ? "Loading stage…" : "Loading 3D models…"}</span>
-            )}
+            {loadBarShown && loadInRow && loadPill}
             {silent && playing && (
               <span className="rounded bg-black/70 px-1.5 py-0.5 text-rose-300" title={silent}>
                 No audio (playing silently)
@@ -3137,7 +3176,9 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
         preload="metadata" // clock.play() switches it to "auto" on the first Play
         crossOrigin="anonymous" // allows WebAudio / offline MP4 export to fetch & decode audio
       />
-    </div>
+      </div>
+      {nav.menu}
+    </>
   );
 }
 

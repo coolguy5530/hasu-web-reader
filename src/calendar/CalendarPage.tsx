@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown, ChevronLeft, ChevronRight, Filter, X } from "lucide-react";
 import { assetUrl, dataUrl } from "../remoteAssets";
-import { HomeLink } from "../components/HomeLink";
+import { useSiteNav } from "../home/HomeNav";
 import { MemberBadge } from "../components/MemberBadge";
 import { Popup, RadioRow, SectionLabel } from "../components/GamePopup";
 import { bannerArt, MEMBER_ORDER, type LimitedType } from "../gacha/catalog";
@@ -57,6 +57,7 @@ function readUrl() {
 }
 
 export default function CalendarPage() {
+  const nav = useSiteNav(null);
   const [data, setData] = useState<Data | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -229,23 +230,27 @@ export default function CalendarPage() {
 
   if (error || !data || !range || shownMonth === null || !view) {
     return (
-      <div className="min-h-screen bg-ink px-4 py-6 text-fg supports-[height:100dvh]:min-h-dvh">
-        <div className="flex items-center gap-2">
-          <HomeLink className={ICON_BUTTON} />
-          <h1 className="text-xl font-medium">Calendar</h1>
+      <div className="min-h-screen bg-ink text-fg supports-[height:100dvh]:min-h-dvh">
+        {nav.header}
+        <div className="px-4 py-6">
+          <div className="flex items-center gap-2">
+            {nav.homeOrMenu({ className: ICON_BUTTON })}
+            <h1 className="text-xl font-medium">Calendar</h1>
+          </div>
+          <p role="status" className="mt-6 text-sm text-muted">
+            {error ? (
+              <>
+                Couldn’t load the calendar: {error}.{" "}
+                <button type="button" onClick={() => setAttempt((n) => n + 1)} className="text-fg underline underline-offset-2">
+                  Try again
+                </button>
+              </>
+            ) : (
+              "Loading…"
+            )}
+          </p>
         </div>
-        <p role="status" className="mt-6 text-sm text-muted">
-          {error ? (
-            <>
-              Couldn’t load the calendar: {error}.{" "}
-              <button type="button" onClick={() => setAttempt((n) => n + 1)} className="text-fg underline underline-offset-2">
-                Try again
-              </button>
-            </>
-          ) : (
-            "Loading…"
-          )}
-        </p>
+        {nav.menu}
       </div>
     );
   }
@@ -281,10 +286,11 @@ export default function CalendarPage() {
 
   return (
     <div className="min-h-screen bg-ink pb-16 text-fg supports-[height:100dvh]:min-h-dvh">
+      {nav.header}
       <div className="mx-auto max-w-[1440px] px-3 sm:px-5 lg:px-6">
         <header className="pb-3 pt-3 md:pt-6">
           <div className="flex items-center gap-1">
-            <HomeLink className={`-ml-2 ${ICON_BUTTON}`} />
+            {nav.homeOrMenu({ className: `-ml-2 ${ICON_BUTTON}` })}
             <h1 className="text-xl font-medium">Calendar</h1>
             <button
               type="button"
@@ -353,7 +359,7 @@ export default function CalendarPage() {
               </p>
             )}
           </div>
-          <aside className="mt-8 lg:sticky lg:top-4 lg:mt-0 lg:max-h-[calc(100dvh-2rem)] lg:overflow-y-auto lg:pr-1 [scrollbar-width:thin]">
+          <aside className="mt-8 lg:sticky lg:top-[72px] lg:mt-0 lg:max-h-[calc(100dvh-5.5rem)] lg:overflow-y-auto lg:pr-1 [scrollbar-width:thin]">
             {side && selected !== null ? (
               <DayEntry day={selected} it={view.items.get(selected)} home={data.home} running={running(selected)} always={alwaysOnDay(selected)} full onClose={closeDay} />
             ) : (
@@ -396,6 +402,7 @@ export default function CalendarPage() {
           />
         </div>
       )}
+      {nav.menu}
     </div>
   );
 }
@@ -408,7 +415,7 @@ function BannerPopover({ rect, b }: { rect: DOMRect; b: CalendarBanner }) {
   return (
     <div
       role="tooltip"
-      className="pointer-events-none fixed z-40 rounded-lg border border-line bg-surface p-2 shadow-2xl"
+      className="pointer-events-none fixed z-50 rounded-lg border border-line bg-surface p-2 shadow-2xl"
       style={{ left, width: W, ...(below ? { top: rect.bottom + 6 } : { bottom: innerHeight - rect.top + 6 }) }}
     >
       <img src={assetUrl(bannerArt(b.id))} alt="" className="w-full rounded-md" style={{ aspectRatio: "480 / 168" }} />

@@ -15,6 +15,8 @@ import { cachedStoryIndex, loadStoryIndex } from "./storyTimeline";
 import { BAR_PX, HEADER_PX, PAGE_X, PhoneTabBar, WideHeader, hasTabButton, panelId, tabId, tabName, useGameMenu, useHomeTab, useWide } from "./home/HomeNav";
 import { loaded, useData } from "./home/useData";
 import { useHomeTheme } from "./home/theme";
+import { MembersRow } from "./home/members";
+import { ViewerDemoStage, type ViewerDemo } from "./home/viewerDemo";
 
 /**
  * The site's front page: what it is, then its sections as tabs (src/home/HomeNav.tsx: in the header on a wide screen,
@@ -22,9 +24,9 @@ import { useHomeTheme } from "./home/theme";
  * buttons: the user, 2026-12-22). Lives: the lives moving (hand-picked moments of the choreo viewer, rendered ahead of time:
  * src/home/clips.tsx), the With×MEETS whose anniversary is nearest, this week in earlier years with the members'
  * birthdays (src/home/calendar.tsx), and the concerts. Story: the part left mid-way and the reader's own chapter menu, with
- * the Fes×LIVEs where they happened (src/components/StorySelector.tsx). The gacha and the card view are pages of their
- * own, linked beside the tabs. On the beta also 3D Viewer: a demo of the character viewer that opens the scene it shows
- * (src/home/viewerDemo.tsx), and the members (src/home/members.tsx); and Project SEKAI: its MVs (src/home/sekai.tsx).
+ * the Fes×LIVEs where they happened (src/components/StorySelector.tsx). 3D Viewer: a demo of the character viewer that
+ * opens the scene it shows (src/home/viewerDemo.tsx), and the members (src/home/members.tsx). The gacha and the card view
+ * are pages of their own, linked beside the tabs. On the beta also Project SEKAI: its MVs (src/home/sekai.tsx).
  * Numbers come from public/data (story_index.json, story_lives.json, live_index.json, home_clips.json, home_lives.json,
  * home_calendar.json, home_viewer_demo.json), so they follow the exports.
  * docs/ui.md has the reasons for the layout. The sun / moon (in the header on a wide screen, by the title on a phone) turns
@@ -33,22 +35,18 @@ import { useHomeTheme } from "./home/theme";
 const BASE = import.meta.env.BASE_URL;
 
 /**
- * The beta's own sections (docs/beta.md): the 3D Viewer tab's demo and members, the SEKAI tab's MVs and This week's mini
- * calendar. Their modules are on the beta lane only, so they're looked up, not imported: a build without them (main) finds
- * none, and outside the beta the lookup is dropped with the rest of the beta's code.
+ * The beta's own sections (docs/beta.md): the SEKAI tab's MVs and This week's mini calendar. Their modules are on the
+ * beta lane only, so they're looked up, not imported: a build without them (main) finds none, and outside the beta the
+ * lookup is dropped with the rest of the beta's code.
  */
 const BETA_PARTS: Record<string, () => Promise<Record<string, unknown>>> = __BETA__
-  ? import.meta.glob<Record<string, unknown>>(["./home/members.tsx", "./home/sekai.tsx", "./home/viewerDemo.tsx", "./calendar/WeekStrip.tsx"])
+  ? import.meta.glob<Record<string, unknown>>(["./home/sekai.tsx", "./calendar/WeekStrip.tsx"])
   : {};
 function betaPart<P extends object>(file: string, name: string): LazyExoticComponent<ComponentType<P>> | null {
   const load = BETA_PARTS[file];
   return load ? lazy(() => load().then((m) => ({ default: m[name] as ComponentType<P> }))) : null;
 }
-const MembersRow = betaPart<{ wrapWide?: boolean }>("./home/members.tsx", "MembersRow");
 const SekaiMvs = betaPart<{ linkClass: string }>("./home/sekai.tsx", "SekaiMvs");
-/** home_viewer_demo.json (src/home/viewerDemo.tsx has its shape) */
-type ViewerDemo = object;
-const ViewerDemoStage = betaPart<{ demo: ViewerDemo }>("./home/viewerDemo.tsx", "ViewerDemoStage");
 const WeekStrip = betaPart<{ data: { cal: GachaCalendar; lives: LiveIndexEntry[]; home: HomeCalendar | null }; today: Today }>("./calendar/WeekStrip.tsx", "WeekStrip");
 /** The front page's pictures from the game (and the easter egg's stamp). */
 const HOME_UI = "/assets/live/ui/home";
@@ -129,7 +127,7 @@ export default function Home() {
   const cal = loaded(useData<HomeCalendar>("home_calendar.json", tab === "lives"));
   // the banners for This week's mini calendar (the beta only while the calendar is)
   const gachaData = useData<GachaCalendar>("gacha_calendar.json", !!WeekStrip && tab === "lives");
-  const demoData = useData<ViewerDemo>("home_viewer_demo.json", !!ViewerDemoStage && tab === "characters");
+  const demoData = useData<ViewerDemo>("home_viewer_demo.json", tab === "characters");
   const demo = loaded(demoData);
   const story = loaded(storyData);
   const lives = loaded(liveData)?.lives ?? null;
@@ -389,6 +387,7 @@ export default function Home() {
         <WideHeader
           tab={tab}
           onChange={openTab}
+          homeHeading
           // the sun / moon and MENU as one group at the header's right (two children of its gap-8 row pushed the tabs
           // under the toggle at 768 px)
           menu={
@@ -625,15 +624,13 @@ export default function Home() {
             </div>
           )}
 
-          {tab === "characters" && ViewerDemoStage && MembersRow && (
+          {tab === "characters" && (
             // from 1536 px the members beside the demo, two boxes a row (a box of three is 336 px), so the demo keeps
             // near its own 960 px and every member shows without paging
             <div className="space-y-10 px-5 md:px-0 2xl:grid 2xl:grid-cols-[minmax(0,1fr)_43rem] 2xl:items-start 2xl:gap-x-10 2xl:space-y-0">
               {/* the viewer's own UI at work; a tap opens the scene on screen (the demo is the way in, so no button) */}
               {demo ? (
-                <Suspense fallback={null}>
-                  <ViewerDemoStage demo={demo} />
-                </Suspense>
+                <ViewerDemoStage demo={demo} />
               ) : demoData === null ? (
                 // the demo's data still coming: its 16:9 stage held, so the page doesn't jump when it arrives
                 <div className="grid gap-x-12 md:grid-cols-[minmax(0,1fr)_minmax(0,240px)] xl:grid-cols-[minmax(0,1fr)_minmax(0,320px)] 2xl:grid-cols-1" aria-hidden>
@@ -649,9 +646,7 @@ export default function Home() {
                   <ChevronRight size={16} aria-hidden />
                 </a>
               )}
-              <Suspense fallback={null}>
-                <MembersRow wrapWide />
-              </Suspense>
+              <MembersRow wrapWide />
             </div>
           )}
 

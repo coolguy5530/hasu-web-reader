@@ -37,7 +37,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from build_live_index import DATA
-from card_details import CardDetails
+from card_details import CardDetails, table as master_rows
 
 ROOT = Path(__file__).resolve().parent.parent
 MASTER = DATA / ".inspect-tmp" / "gam0454" / "dl" / "masterdata-decoded"
@@ -591,6 +591,23 @@ def main() -> None:
             for c, *_ in t["cards"]:
                 pool_of[c].append(gid)
     all_cards = {}
+    # Get movie (MovieType 1 in the card gallery). OverrideBgm 1 is the standard cue; the other cues for playable
+    # movies share audio with bgm_gacha_start files (docs/card-viewer.md, "Get movie BGM").
+    style_movies = master_rows("StyleMovies")
+    get_movie_bgm = {
+        int(r["CardSeriesId"]): int(r["OverrideBgm"])
+        for r in style_movies
+        if r["MovieType"] == "1" and int(r["OverrideBgm"]) > 1 and int(r["CardSeriesId"]) in movies
+    }
+    # The training movie's BGM (MovieType 2; a MovieType 3 row has the same value). The 26 DR cards set 10000001
+    # (Link-Like System) and the 11 URs with their own get movie BGM repeat it. Every other card has 0, so no BGM plays
+    # (docs/card-viewer.md, "Get movie BGM")
+    train_bgm = {int(r["CardSeriesId"]): int(r["OverrideBgm"]) for r in style_movies if r["MovieType"] == "2" and int(r["OverrideBgm"]) > 1}
+    # the card page plays it for the voice message too (the MovieType 3 row), so the two must agree; a training row of 1
+    # (a cue the game would play, which > 1 drops) stops the build too
+    for r in style_movies:
+        if r["MovieType"] in ("2", "3") and int(r["OverrideBgm"]) != train_bgm.get(int(r["CardSeriesId"]), 0):
+            sys.exit(f"{r['CardSeriesId']}: StyleMovies' training row {r['MovieType']} sets OverrideBgm {r['OverrideBgm']}, not {train_bgm.get(int(r['CardSeriesId']), 0)}")
     full_art = ROOT / "public" / "assets" / "gacha" / "card-full"
     one_art = 0
     for sid in sorted(series_info):
@@ -615,6 +632,8 @@ def main() -> None:
             "r": rarity, "f": f"{rarity_no[sid]:02d}_{style[sid]:02d}",
             "lt": LIMITED.get(series_limited.get(sid, 0), None), "art": [art[0], art[-1]] if len(art) > 1 else art,
             **({"movie": 1} if sid in movies else {}),
+            **({"getBgm": get_movie_bgm[sid]} if sid in get_movie_bgm else {}),
+            **({"trainBgm": train_bgm[sid]} if sid in train_bgm else {}),
             # its home movies (picture_ur_home), before and after training
             **({"home": homes} if homes else {}),
             **({"fb": featured_in[sid]} if featured_in.get(sid) else {}),

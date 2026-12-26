@@ -327,7 +327,7 @@ export default function PhotoStudio({
       {/* Floating Photo Studio panel */}
       <section
         aria-label="Photo Studio"
-        className="fixed right-3 top-3 z-40 w-72 max-w-[calc(100vw-1.5rem)] rounded-lg border border-slate-700 bg-slate-950/90 p-3 text-xs text-slate-200 shadow-2xl backdrop-blur-md"
+        className="fixed right-3 top-3 z-50 w-72 max-w-[calc(100vw-1.5rem)] rounded-lg border border-slate-700 bg-slate-950/90 p-3 text-xs text-slate-200 shadow-2xl backdrop-blur-md"
       >
         <div className="flex items-center gap-1.5">
           <strong className="mr-auto text-sm text-action">Photo Studio</strong>
