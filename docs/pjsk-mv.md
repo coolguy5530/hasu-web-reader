@@ -805,7 +805,7 @@ Fixed from it, in this order (each from the game's programs or code, checked aga
     left it in place. 0490 and Readysteady [0054] render unchanged (pixel diff 0).
   - **No quality gate in the game** (checked 2026-12-26, #398): `PlanarReflectionFeature.AddRenderPasses` (0xAEEDFFC)
     enqueues the pass whenever `EnablePlanarReflection` is set, and `StageNode.OnLoad` sets it from the MV's flag alone.
-    The app has one quality level and one pipeline asset (`globalgamemanagers`' QualitySettings: "Sekal", the
+    The app has one quality level and one pipeline asset (`globalgamemanagers`' QualitySettings: "Sekal" (sic), the
     GraphicsSettings asset), and `MainCamera.Setup`'s `RenderingQuality` only goes to `PostEffectV2.Setup`, so every
     device draws it, at the fixed 1024². The only other readers of the flag are unnamed lambdas (0x73B7B28, 0x73B7C18)
     that skip the characters' mirrored `Reflection` passes while it's set: the planar pass replaces them rather than
@@ -815,18 +815,23 @@ Fixed from it, in this order (each from the game's programs or code, checked aga
     (`check_mv_coverage.py` flags one that sets it).
 - **CopyTransform and StageObjDrawCameraSelect** (2026-12-22, `export_pjsk_mv_stage.py`'s `components` and
   `camera_select_controllers`, `MvEnvironment`; checked against the game's code 2026-12-26, #398):
-  - **CopyTransform** (TypeDefIndex 15802; 89 in 30 MVs' stage.json, all on stage decorations): `Start` is `Setup`
+  - **CopyTransform** (TypeDefIndex 15802; 83 under the `decoration` roots the game loads, in 24 decorations, 30 MVs
+    with Henceforth's cut-ins; the bundles' 8 others are on spare root prefabs beside `decoration`): `Start` is `Setup`
     (0x56951D0), which takes the serialized `target` if set, else `GameObject.Find(parentNodeName)`, and marks itself
     initialized only when it found one; `LateUpdate` (0x56952D0) then calls `SetPositionAndRotation(target.position,
     target.rotation)` every frame, scale untouched (and does nothing while uninitialized). None has a serialized `target`
-    (survey of the stage, decoration and camera decoration bundles); 83 follow `mainCam`, one `subCam` (posed once the
+    (survey of the stage, decoration and camera decoration bundles; the exporter writes `target` if one ever is, and
+    `check_mv_coverage.py` flags it); of the 89 in the stage.json files, 83 follow `mainCam`, one `subCam` (posed once the
     sub camera is), two the stage node `ChessBG` (0307), and three have an empty name, so they never initialize and stay
-    put, which the player matches by skipping them. The `CopyTransform.enabled` track (`m_Enabled`) switches the copy
-    off; the node stays where it was last put.
+    put, which the player matches by skipping them. Henceforth's (0484) is on a node itself named `mainCam` (its sky
+    dome), so `GameObject.Find` could return the node itself; the official video has the sky behind the dancers from
+    every angle, which only following the camera rig's gives, as the player does. The `CopyTransform.enabled` track
+    (`m_Enabled`) switches the copy off; the node stays where it was last put.
   - **StageObjDrawCameraSelectController** (TypeDefIndex 15911; 29 in 6 MVs' decorations): no fields, no `Update`; only
     the mixer (`StageObjDrawCameraSelectMixerBehaviour.ProcessFrame`, 0x56A9EEC) calls `SetLayer` (0x56A9C04 →
-    `ObjectDisplayCameraLayerUtility.SetLayer`, children too): the playing clip's `DisplayCameraLayerKinds` (0 MV camera
-    only, 1 sub camera only, 2 both), Both with no clip. The i-th controller of a decoration binds to the stage timeline's
+    `ObjectDisplayCameraLayerUtility.SetLayer`, children too): the `DisplayCameraLayerKinds` (0 MV camera only, 1 sub
+    camera only, 2 both) of the clip `PlayableUtil.GetCurrentClipIndex` (0xB081C88) picks, the input with the largest
+    weight above 0 (the first of equals; the player's default policy), and Both when every weight is 0. The i-th controller of a decoration binds to the stage timeline's
     `StageObjDrawCameraSelectTrack<i>`; 21 tracks in 6 MVs, all bound (0091, 0586, 0662, 0680, 0705, 0728). The 8
     controllers no track binds (in 0586, 0662, 0680, 0705, and 0705's camera decoration `clock`) are never set, so their
     nodes keep their own layers, which the player draws by. 0662's curtain effect clips animate a controller's

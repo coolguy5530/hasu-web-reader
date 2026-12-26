@@ -1022,8 +1022,10 @@ class MvStageExporter(StageExporter):
     def components(self) -> list[dict]:
         """stage.json `components`: the CopyTransforms on stage nodes (TypeDefIndex 15802): Setup finds the GameObject
         named `parentNodeName` (GameObject.Find: the rigs' `mainCam` / `subCam`, or a stage node such as `ChessBG`), and
-        LateUpdate puts the node at its world position and rotation each frame (SetPositionAndRotation). 91 in 30 MVs
-        (2026-12-22), exported from then on; the player read the mainCam ones already."""
+        LateUpdate puts the node at its world position and rotation each frame (SetPositionAndRotation). Setup takes the
+        serialized `target` over the name when it's set (none is, 2026-12-26: written as `target` for check_mv_coverage.py
+        to flag). 83 under the `decoration` roots the game loads, in 24 decorations (30 MVs with Henceforth's cut-ins); the
+        bundles' 8 others are on their spare root prefabs (2026-12-26 survey)."""
         out = []
         for sid, mbs in self.node_behaviours.items():
             for mb in mbs:
@@ -1034,8 +1036,10 @@ class MvStageExporter(StageExporter):
                 if cls != "CopyTransform":
                     continue
                 tt = mb.read_typetree()
-                out.append({"node": sid, "class": cls, "enabled": bool(tt.get("m_Enabled", 1)),
-                            "parameters": {"parentNodeName": tt.get("parentNodeName", "")}})
+                params = {"parentNodeName": tt.get("parentNodeName", "")}
+                if (tt.get("target") or {}).get("m_PathID"):
+                    params["target"] = True
+                out.append({"node": sid, "class": cls, "enabled": bool(tt.get("m_Enabled", 1)), "parameters": params})
         return out
 
     def behaviours_of(self, cls_name: str):

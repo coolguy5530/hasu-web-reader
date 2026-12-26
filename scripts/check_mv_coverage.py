@@ -77,14 +77,12 @@ STAGE_GAPS = {"behaviourEnabled": "MusicItemModel / component enabled", "MusicIt
               "_formationId": "", "LensFlareSettings.enabled": "", "CameraDecoration.enabled": "", 
               "LookAtAxis.enabled": ""}
 STAGE_MATERIAL_GAP = "material channel the player doesn't apply"
+# The planar floor reflection (stage/planarReflection.ts): (stageInfo.enablePlanarReflection, enabled PlanarReflection
+# components; "no key" an export from before 2026-12-22, whose floor the player draws opaque); with the flag and none
+# (ルーマー [0490]) the floors read the cleared target. Two at once: the game's pass takes one transform, the player the first.
+PLANAR_HANDLED = {(0, 0), (1, 0), (1, 1)}
 # Penlights (penlight/penlight.json, stage/penlights.ts, 2026-12-25): the shader, the timeline's properties on the keys
 # and the root (PenlightParameter, PenlightColor, PenlightAnimationKey fields; the root's transform and switches)
-# The planar floor reflection (stage/planarReflection.ts): (stageInfo.enablePlanarReflection, PlanarReflection components);
-# with the flag and none (ルーマー [0490]) the floors read the cleared target. Two at once: the pass takes one transform.
-PLANAR_HANDLED = {(0, 0), (1, 0), (1, 1)}
-# Stage components (MvEnvironment): CopyTransform of the rigs' cameras or a stage node by name (an empty name never
-# initializes: Setup, 0x56951D0); docs/pjsk-mv.md, "CopyTransform and StageObjDrawCameraSelect"
-COMPONENT_HANDLED = {"CopyTransform"}
 PENLIGHT_SHADERS = {"Sekai/Live/Brightness/FixedPenlight"}
 PENLIGHT_HANDLED = {"weight", "color", "armPitch", "armRoll", "handPitch", "handRoll", "yawOffset", "elbowPosition", "centerPosition",
                     "armRandomness", "handRandomness", "yawRandomness", "armLength", "handLength", "viewThreshold", "bloomIntensity",
@@ -162,15 +160,23 @@ def check_mv(d: Path, t: Tally, notes: collections.Counter, note_mvs: dict):
                          gap_re=re.compile(r"^material\."), gap_note=STAGE_MATERIAL_GAP)
         if kind == "stage":
             si = data.get("stageInfo") or {}
+            planar = data.get("planarReflection")
             classify("planar reflection (flag, components)", (int(bool(si.get("enablePlanarReflection"))),
-                     len(data.get("planarReflection") or [])), mv, t, PLANAR_HANDLED)
+                     "no key" if planar is None else sum(p.get("enabled") is not False for p in planar)), mv, t, PLANAR_HANDLED)
             # (PlanarReflectionPass.EnableObjectTransparentSorting: what it changes in Execute isn't ported)
             classify("planar reflection sorting", int(bool(si.get("enablePlanarReflectionSorting"))), mv, t, {0})
+            # CopyTransform (MvEnvironment) is followed by name (the rigs' cameras or a stage node; an empty name never
+            # initializes, Setup 0x56951D0), so a serialized `target`, which Setup would take first, isn't (docs/pjsk-mv.md,
+            # "CopyTransform and StageObjDrawCameraSelect")
             for c in data.get("components") or []:
-                classify("stage component", c.get("class"), mv, t, COMPONENT_HANDLED)
+                classify("CopyTransform serialized target", bool((c.get("parameters") or {}).get("target")), mv, t, {False})
             for cv in data.get("cameraVisibility") or []:
                 for s in cv.get("schedules", []):
                     classify("camera select kind", s.get("nativeLayerKind"), mv, t, {0, 1, 2})
+            # (a StageObjDrawCameraSelectTrack the exporter couldn't bind is left out: its nodes would draw on both cameras)
+            for n in (data.get("report") or {}).get("notes", []):
+                if "no controller to bind" in str(n):
+                    t.add("camera select track unbound", re.sub(r"\d+", "#", str(n)), mv, "NEW")
         for n in (data.get("report") or {}).get("notes", []):
             note(kind, str(n))
     p = d / "penlight" / "penlight.json"
