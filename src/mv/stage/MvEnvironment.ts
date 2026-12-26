@@ -23,7 +23,7 @@ import * as THREE from "three";
 import { GLTFLoader, type GLTFParser } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { toonGlobals } from "../../engine/gameToonMaterial";
 import { astcSupported, costumeKtx2Loader } from "../../engine/astcSupport";
-import { createStageControllers, type ControllerDef } from "./controllers";
+import { createStageControllers, type ControlGroupTrack, type ControllerDef } from "./controllers";
 import { createHeightFog, type HeightFog, type HeightFogJson } from "./heightFog";
 import { loadLensFlares, type LensFlares, type LensFlaresJson } from "./lensFlares";
 import { animatedBool, blend, clipWeight, groupTracks, holdHandedOverTracks, sampleGroup, type Track, type Value } from "./tracks";
@@ -110,6 +110,7 @@ interface StageJson {
     schedules?: { start: number; duration: number; muted?: boolean; nativeLayerKind: number; easeIn?: number; easeOut?: number; blendIn?: number; blendOut?: number }[];
   }[];
   controllers?: ControllerDef[];
+  controlGroupTracks?: ControlGroupTrack[];
   roots?: Record<string, Record<string, string>>;
   /** the CopyTransforms (export_pjsk_mv_stage.py's components; stages exported before 2026-12-22 lack them) */
   components?: { node: string; class: string; enabled?: boolean; parameters?: { parentNodeName?: string } }[];
@@ -1181,7 +1182,7 @@ export async function loadMvEnvironment(base: string, signal?: AbortSignal): Pro
   };
   for (const g of matPlans) ownMaterials(String(g[0].target));
   // the light controllers: a ShaderProperty's renderer takes its colour as `_Color` (its own material copy)
-  const controllers = createStageControllers(data.controllers ?? [], data.tracks, (id) => states.get(id)?.node);
+  const controllers = createStageControllers(data.controllers ?? [], data.tracks, (id) => states.get(id)?.node, data.controlGroupTracks);
   for (const id of controllers.propertyIds) {
     const st = states.get(id);
     const readsColor = st?.meshes.some((m) =>

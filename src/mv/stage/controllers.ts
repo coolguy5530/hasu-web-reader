@@ -10,10 +10,13 @@
  * - LookAtAxis: the node turned to the camera about one axis (in Unity space, its ZXY Euler angles with the others
  *   zeroed), so flat beam cards keep facing the camera.
  * A controller's `behaviourEnabled` track switches it on and off (a ShaderProperty off leaves its renderer's colour).
- * Not played: controllerTracks (ShaderPropertyControlGroup colour / intensity tracks; none in the MVs sampled).
+ * - ShaderPropertyControlGroup / ShaderPropertyMetaControlGroup: the stage timeline's ColorTrack / IntensityTrack (and
+ *   Meta*) set their members' colour or intensity (stage.json `controlGroupTracks`, `controlGroupTrack` below), after
+ *   the members' own tracks and before the ShaderPropertyGroups (no member of a control group has colour or intensity
+ *   tracks of its own or sits in a ShaderPropertyGroup in the 7.2.0 MVs, 2026-12-26).
  */
 import * as THREE from "three";
-import { animatedBool, groupTracks, sampleGroup, type Track } from "./tracks";
+import { animatedBool, clipWeight, groupTracks, sampleGroup, type Track } from "./tracks";
 
 export interface ControllerDef {
   node: string;
@@ -28,7 +31,55 @@ export interface ControllerDef {
     overrideIntensity?: number;
     axis?: number;
   };
-  references?: { properties?: string[] };
+  references?: { properties?: string[]; groupTargets?: (string | null)[] };
+}
+
+/** A gradient as the exporter writes UnityEngine.Gradient: key times 0–1, `mode` 0 Blend. */
+interface GradientDef {
+  mode: number;
+  colorKeys: number[][];
+  alphaKeys: number[][];
+}
+
+/** A control-group clip's sequence (ControlGroupSingleLayerSequence: its processor's layer type, range and process). */
+interface ControlGroupSequence {
+  duration: number;
+  layerType: number;
+  range: { rangeType?: number; offsetIndex?: number };
+  process: {
+    colorType?: number;
+    color?: { r: number; g: number; b: number; a: number };
+    gradient?: GradientDef;
+    valueType?: number;
+    value?: number;
+    isInverse?: number;
+    offset?: number;
+  };
+}
+
+/** stage.json `controlGroupTracks` (export_pjsk_mv_stage.py control_group_tracks). */
+export interface ControlGroupTrack {
+  name: string;
+  property: "color" | "intensity";
+  meta: boolean;
+  muted?: boolean;
+  /** the node of the control group the track binds; null: none */
+  target: string | null;
+  applyDefault?: boolean;
+  default: number | number[];
+  clips: {
+    start: number;
+    duration: number;
+    easeIn?: number;
+    easeOut?: number;
+    blendIn?: number;
+    blendOut?: number;
+    applyDefault?: boolean;
+    default: number | number[];
+    sequences: ControlGroupSequence[];
+    /** what of the clip the player doesn't play (the exporter's reasons): such a clip is left out */
+    unplayed?: string[];
+  }[];
 }
 
 /** A controller's own animated values: its colour, intensity and on / off. */
@@ -104,8 +155,114 @@ function sampleEnabled(a: Animated, t: number): boolean {
   return on;
 }
 
+/** UnityEngine.Gradient.Evaluate in Blend mode (the only one the exporter lets through): each key list held past its ends. */
+function evaluateGradient(g: GradientDef, x: number): number[] {
+  const at = (keys: number[][], n: number): number[] => {
+    if (!keys.length) return new Array(n).fill(1);
+    if (x <= keys[0][0]) return keys[0].slice(1);
+    for (let i = 1; i < keys.length; i++) {
+      const [t0, t1] = [keys[i - 1][0], keys[i][0]];
+      if (x <= t1) {
+        const f = t1 > t0 ? (x - t0) / (t1 - t0) : 1;
+        return keys[i].slice(1).map((v, c) => keys[i - 1][c + 1] + (v - keys[i - 1][c + 1]) * f);
+      }
+    }
+    return keys[keys.length - 1].slice(1);
+  };
+  return [...at(g.colorKeys, 3), ...at(g.alphaKeys, 1)];
+}
+
+type Value = number | number[];
+const LAYER_OVERRIDE = 0, LAYER_MULTIPLE = 1, LAYER_ADD = 2;
+/** where no clip plays and the track has no default, the members hold what the last frame of the clip before set */
+const HOLD_EPSILON = 1e-4;
+
+/**
+ * A control-group track's mixer (7.2.0, Sekai.Timeline.Common.ShaderProperty; ShaderPropertyControlGroupMixerBehaviourBase
+ * .ProcessFrame 0x94039E0 / 0x94047C8, the Meta ones 0x94067DC / 0x940770C): applies the track at t onto its members.
+ * - No clip with start ≤ t < end (ControlGroupMixerBehaviourBase.PrepareFrame, 0xA1DF4A8): the track's default onto every
+ *   member if isApplyDefault, else nothing, so the members keep what the last frame set (here: the mix just before the
+ *   end of the latest clip that ended).
+ * - Each clip playing, in clip order: its default onto every member if isApplyDefault (ApplyAll, Override); its time in
+ *   the sequence fmod(t − start, duration) (ControlGroupProcessorImpl.GetLoopedTime, 0x71AC9C4); the range's indexes
+ *   (DefaultRange.GetTargetIndexesAll, 0xA7F5A48: all members, rotated by offsetIndex); the process's value per index
+ *   (FloatProcess / ColorProcess.GetProcessResult, 0x518642C / 0x5186A54: the constant, or the gradient at
+ *   fmodf(offset + 1, 1), 1 − that when isInverse); × the clip's weight, summed over the clips per index.
+ * - The sums go onto those members (ApplyRange, ApplyValue 0x518484C / 0x5183D44) by the first playing clip's layer type:
+ *   Override sets the field, Multiple multiplies it, Add adds to it.
+ * A member is the ShaderProperty on the index-th group target (ShaderPropertyControlGroup.GetProperty, 0x5619D4C); a meta
+ * group's index k is the k-th member of each of its control groups, up to the smallest group's size
+ * (GetSubGroupMinCount 0x9408014, MetaIntensityMixerBehaviour.ApplyValue 0x5185980).
+ */
+function controlGroupTrack(track: ControlGroupTrack, subgroups: (PropertyState | null)[][]) {
+  const clips = track.clips.filter((c) => !c.unplayed?.length && c.sequences.length === 1);
+  const isColor = track.property === "color";
+  const groupCount = subgroups.length ? Math.min(...subgroups.map((g) => g.length)) : 0;
+  const ends = clips.map((c) => c.start + c.duration);
+  const playing = (t: number) => clips.filter((c) => c.start <= t && t < c.start + c.duration);
+
+  const applyValue = (k: number, v: Value, layer: number) => {
+    for (const g of subgroups) {
+      const p = g[k];
+      if (!p) continue;
+      if (isColor) {
+        const c = v as number[];
+        for (let i = 0; i < 4; i++) p.color[i] = layer === LAYER_ADD ? p.color[i] + c[i] : layer === LAYER_MULTIPLE ? p.color[i] * c[i] : c[i];
+      } else {
+        const x = v as number;
+        p.intensity = layer === LAYER_ADD ? p.intensity + x : layer === LAYER_MULTIPLE ? p.intensity * x : x;
+      }
+    }
+  };
+  const applyAll = (v: Value) => {
+    for (let k = 0; k < groupCount; k++) applyValue(k, v, LAYER_OVERRIDE);
+  };
+  const processValue = (s: ControlGroupSequence): Value => {
+    const pr = s.process;
+    if (!isColor) return pr.value ?? 0;
+    if (pr.colorType !== 1 || !pr.gradient) return rgba(pr.color);
+    const f = Math.fround;
+    let x = f(f(f(pr.offset ?? 0) + 1) % 1);
+    if (pr.isInverse) x = f(1 - x);
+    return evaluateGradient(pr.gradient, x);
+  };
+
+  return (t: number) => {
+    if (track.muted || !groupCount) return;
+    let now = playing(t);
+    if (!now.length) {
+      if (track.applyDefault) return applyAll(track.default);
+      let last = -Infinity;
+      for (const e of ends) if (e <= t && e > last) last = e;
+      if (last === -Infinity) return;
+      now = playing(last - HOLD_EPSILON);
+      if (!now.length) return;
+      t = last - HOLD_EPSILON;
+    }
+    const sums = new Map<number, Value>();
+    let layer = LAYER_OVERRIDE;
+    now.forEach((c, n) => {
+      if (c.applyDefault) applyAll(c.default);
+      const s = c.sequences[0];
+      // (fmod: NaN for a zero duration, which the range and process take as a time like any other)
+      if ((t - c.start) % s.duration < 0) return;
+      if (n === 0) layer = s.layerType ?? LAYER_OVERRIDE;
+      const v = processValue(s), w = clipWeight(c, t);
+      const off = s.range.offsetIndex ?? 0;
+      for (let i = 0; i < groupCount; i++) {
+        const k = (((off + i) % groupCount) + groupCount) % groupCount;
+        const weighted = Array.isArray(v) ? v.map((x) => x * w) : v * w;
+        const prev = sums.get(k);
+        sums.set(k, prev === undefined ? weighted : Array.isArray(prev) ? prev.map((x, j) => x + (weighted as number[])[j]) : prev + (weighted as number));
+      }
+    });
+    for (const [k, v] of [...sums].sort((a, b) => a[0] - b[0])) applyValue(k, v, layer);
+  };
+}
+
 export function createStageControllers(
   defs: ControllerDef[], tracks: Track[] | undefined, nodeOf: (id: string) => THREE.Object3D | undefined,
+  cgTracks: ControlGroupTrack[] = [],
 ): StageControllers {
   const byTarget = new Map<string, Track[][]>();
   for (const g of groupTracks(tracks)) {
@@ -134,6 +291,20 @@ export function createStageControllers(
       autoDisable: !!d.parameters?.autoDisableRenderer,
     });
   }
+
+  // the control-group tracks, each on the members of the group it binds (a ColorTrack / IntensityTrack on a
+  // ShaderPropertyControlGroup, a Meta* one on a ShaderPropertyMetaControlGroup: the mixer's Target cast, OnSetup)
+  const groupOn = (node: string | null | undefined, cls: string) => (node ? defs.find((d) => String(d.node) === node && d.class === cls) : undefined);
+  const membersOf = (g: ControllerDef | undefined) => (g?.references?.groupTargets ?? []).map((id) => (id ? properties.get(String(id)) ?? null : null));
+  const controlGroupTracks = cgTracks
+    .filter((tr) => tr.target && tr.clips.length)
+    .map((tr) => {
+      const g = groupOn(tr.target, tr.meta ? "ShaderPropertyMetaControlGroup" : "ShaderPropertyControlGroup");
+      const subgroups = !g ? [] : tr.meta
+        ? (g.references?.groupTargets ?? []).map((id) => groupOn(id, "ShaderPropertyControlGroup")).filter((x) => !!x).map(membersOf)
+        : [membersOf(g)];
+      return controlGroupTrack(tr, subgroups);
+    });
 
   const switchesAt = (g: GroupState, t: number) => {
     const on = { overrideColor: !!g.def.parameters?.overrideColor, overrideIntensity: !!g.def.parameters?.overrideIntensity };
@@ -206,6 +377,7 @@ export function createStageControllers(
         p.intensity = sampleValues(p, t, p.color);
         p.enabled = sampleEnabled(p, t);
       }
+      for (const apply of controlGroupTracks) apply(t);
       for (const g of groups) {
         const live = sampleEnabled(g, t);
         const on = switchesAt(g, t);
