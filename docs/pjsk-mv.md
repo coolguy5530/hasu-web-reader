@@ -480,7 +480,8 @@ from Cleista (12 px at most). The CoC was already the game's: `PostEffectV2.Appl
 clamp(that × (1 − focus / z), −1, 1) packed (coc + 1) / 2 to its second target (the toon base pass, the stage and
 effect programs). What differed is the blur: `SekaiPostProcessPass.UpdateSekaiDof` (0xAF01374), on the targets
 `AllocSekaiDofHandle` (0xAEFF274) makes:
-1. "Alpha CoC": the frame with the CoC in its alpha, full size, RGBA8.
+1. "Alpha CoC": the frame with the CoC in its alpha, full size, RGBA8 (the player computes the CoC from the depth where
+   the next passes read it instead: the same values, without a full-size target).
 2. "MidDownSampleMRT" to the post size (`Setup`, 0xAEEF23C: 256 px tall, the width rounded half to even, the bloom's):
    the colour the average of the centre and four diagonal taps one post texel out, the background's CoC (coc) and the
    foreground's (−coc) apart, each the most of the four, clamped to 0–1 by the 8-bit targets.
@@ -497,6 +498,8 @@ effect programs). What differed is the blur: `SekaiPostProcessPass.UpdateSekaiDo
 (0xAF01CC0) takes its soft copy from the depth of field's blur, which the player now does too. The type-1 mix
 (`SATURATION_BLUR_V2`: max(c, a + b − ab), a = c² × satAlpha, b = soft² × satAlpha) is the game's, checked against the
 UberPost Final variants (2026-12-25).
+A tiled screenshot leaves the depth of field out, as it does the bloom (`MvPost.noBloom`): each tile would blur at its own
+size.
 
 ## Height fog (2026-12-24)
 

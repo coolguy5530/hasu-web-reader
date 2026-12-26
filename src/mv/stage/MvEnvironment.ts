@@ -1909,7 +1909,8 @@ export async function loadMvEnvironment(base: string, signal?: AbortSignal): Pro
       const outline: CharacterLight["outline"] = { color: o.slice(0, 4), blending: o[4] };
       // the rim light (every dancer has one too): its tracks over the component's values
       const rp = own(rimPlans) ?? new Map<string, Track[]>();
-      const value = (key: keyof typeof rl) => sampleNumber(rp.get(key), t, num(authored(rimTarget, key), rl[key] as number));
+      type RimNumber = { [K in keyof typeof rl]: (typeof rl)[K] extends number ? K : never }[keyof typeof rl];
+      const value = (key: RimNumber) => sampleNumber(rp.get(key), t, num(authored(rimTarget, key), rl[key]));
       const rgba = (name: string, d: number[], alias?: string) => {
         const base = vec4(authored(rimTarget, name), d);
         return ["r", "g", "b", "a"].map((c, i) => sampleNumber(rp.get(`${name}.${c}`) ?? (alias ? rp.get(`${alias}.${c}`) : undefined), t, base[i]));

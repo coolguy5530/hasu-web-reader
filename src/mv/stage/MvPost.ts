@@ -82,7 +82,8 @@ export interface MvPost {
     renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera, t: number, glowing: THREE.Object3D[],
     decoration: THREE.Object3D | null, fog?: HeightFog | null, lens?: LensFlares | null,
   ): void;
-  /** leave the bloom out (a tiled screenshot: each tile would blur its own edges); the rest of the post pass stays */
+  /** leave the bloom and the depth of field out (a tiled screenshot: each tile would blur its own edges, at its own size);
+   * the rest of the post pass stays */
   noBloom: boolean;
   /** draws the effect distortion buffer (MvStage, ColorMap-Mask-Distortion's twins) against the scene's depth after the
    * scene pass, or null */
@@ -663,7 +664,8 @@ export async function loadMvPost(base: string, signal?: AbortSignal): Promise<Mv
 
       // depth of field
       let current: THREE.Texture = target.texture;
-      if (coefficient > 0) {
+      const dofOn = coefficient > 0 && !post.noBloom;
+      if (dofOn) {
         dof.render(renderer, current, target.depthTexture!, work[0], {
           width: size.x, height: size.y, near: camera.near, far: camera.far, focus, coefficient,
           // the track's bool (a ReferenceBoolParam: SekaiDofClip's disableForeBokeh), not whether it has a value: the
@@ -683,7 +685,7 @@ export async function loadMvPost(base: string, signal?: AbortSignal): Promise<Mv
       u.satAlpha.value = satAlpha;
       u.satAmount.value = typeof sb.sat === "number" ? sb.sat : 1;
       // (the depth of field's blurred mid-size frame while it's on, else the box blur: SekaiPostProcessPass.Render)
-      u.softTex.value = satAlpha > 0 ? (coefficient > 0 ? dof.blurred : blur.soft(renderer, current)) : null;
+      u.softTex.value = satAlpha > 0 ? (dofOn ? dof.blurred : blur.soft(renderer, current)) : null;
 
       // the grade
       const lo = out.LightOverlayTrack ?? {};
