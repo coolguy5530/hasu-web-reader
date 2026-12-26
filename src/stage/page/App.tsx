@@ -263,7 +263,7 @@ function Setup({ lib, lent, mode, group, stage, song: asked, onSong, onPlay }: {
       // .<PrepareChangeSceneAsync>d__31::MoveNext: stageName from the stage's record; in English a space before the rank)
       const rank = mode === "learning" ? LEARNING_RANKS[group.stages.indexOf(stage)] : undefined;
       // which of LiveResultView's setups: Initialize for the standard and daily stages, each other mode its own
-      const kind = mode === "dream" || mode === "learning" || mode === "grade" || mode === "challenge" ? mode : "standard";
+      const kind = mode === "daily" ? "standard" : mode;
       onPlay({ set, cast: { music: song.id, background: live.bg, models }, result: {
         stage: rank ? `${en(stage.name)} ${rank}` : en(stage.name), kind, season: mode === "challenge" ? group.stages.map((s) => s.id) : undefined,
       } });
