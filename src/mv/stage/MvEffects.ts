@@ -509,9 +509,10 @@ function gradientAt(g: Gradient | undefined, t: number, out: number[]) {
 const lowColor = [1, 1, 1, 1];
 const highColor = [1, 1, 1, 1];
 
+const rgbaOf = (x: Rgba | undefined, i: number) => (i === 0 ? x?.r : i === 1 ? x?.g : i === 2 ? x?.b : x?.a) ?? 1;
+
 /** A MinMaxGradient at t (state 4, random colour: the gradient at rand). */
 function colorAt(g: MinMaxGradient | undefined, t: number, rand: number, out: number[]) {
-  const c = (x?: Rgba) => [x?.r ?? 1, x?.g ?? 1, x?.b ?? 1, x?.a ?? 1];
   switch (g?.minMaxState) {
     case 1:
       return gradientAt(g.maxGradient, t, out);
@@ -522,18 +523,54 @@ function colorAt(g: MinMaxGradient | undefined, t: number, rand: number, out: nu
       gradientAt(g.maxGradient, t, highColor);
       for (let i = 0; i < 4; i++) out[i] = lowColor[i] + (highColor[i] - lowColor[i]) * rand;
       return out;
-    case 2: {
-      const a = c(g.minColor);
-      const b = c(g.maxColor);
-      for (let i = 0; i < 4; i++) out[i] = a[i] + (b[i] - a[i]) * rand;
+    case 2:
+      for (let i = 0; i < 4; i++) out[i] = rgbaOf(g.minColor, i) + (rgbaOf(g.maxColor, i) - rgbaOf(g.minColor, i)) * rand;
       return out;
-    }
-    default: {
-      const a = c(g?.maxColor);
-      for (let i = 0; i < 4; i++) out[i] = a[i];
+    default:
+      for (let i = 0; i < 4; i++) out[i] = rgbaOf(g?.maxColor, i);
       return out;
-    }
   }
+}
+
+/** a curve or gradient over 0–1 in 1,024 steps (both its sides), for the trails' width and colour along each point */
+const TABLE_STEPS = 1024;
+const curveTables = new WeakMap<object, Float32Array[]>();
+
+/** width over trail at x: its tables (a curve's min and max sides, random between) or, constant, the value */
+function curveTableAt(c: Curve, x: number, rand: number): number {
+  if (!c || typeof c !== "object" || (c.minMaxState !== 1 && c.minMaxState !== 2)) return sample(c, x, rand, 1);
+  let t = curveTables.get(c);
+  if (!t) {
+    t = [0, 1].map((side) => Float32Array.from({ length: TABLE_STEPS + 1 }, (_, i) => sample(c, i / TABLE_STEPS, side, 1)));
+    curveTables.set(c, t);
+  }
+  const f = clamp01(x) * TABLE_STEPS;
+  const i = Math.min(TABLE_STEPS - 1, Math.floor(f));
+  const w = f - i;
+  const a = t[0][i] + (t[0][i + 1] - t[0][i]) * w;
+  return a + (t[1][i] + (t[1][i + 1] - t[1][i]) * w - a) * rand;
+}
+
+/** colour over trail at x into out: its gradients' tables (state 1, or 3 random between) or, constant along, colorAt */
+function gradientTableAt(g: MinMaxGradient | undefined, x: number, rand: number, out: number[]) {
+  if (g?.minMaxState !== 1 && g?.minMaxState !== 3) return colorAt(g, x, rand, out);
+  let t = curveTables.get(g);
+  if (!t) {
+    t = [g.minMaxState === 3 ? g.minGradient : g.maxGradient, g.maxGradient].map((side) => {
+      const a = new Float32Array((TABLE_STEPS + 1) * 4);
+      for (let i = 0; i <= TABLE_STEPS; i++) a.set(gradientAt(side, i / TABLE_STEPS, lowColor), i * 4);
+      return a;
+    });
+    curveTables.set(g, t);
+  }
+  const f = clamp01(x) * TABLE_STEPS;
+  const i = Math.min(TABLE_STEPS - 1, Math.floor(f));
+  const w = f - i;
+  for (let k = 0; k < 4; k++) {
+    const a = t[0][i * 4 + k] + (t[0][i * 4 + 4 + k] - t[0][i * 4 + k]) * w;
+    out[k] = a + (t[1][i * 4 + k] + (t[1][i * 4 + 4 + k] - t[1][i * 4 + k]) * w - a) * rand;
+  }
+  return out;
 }
 
 /** largest value a curve takes (both sides, every key) */
@@ -3318,8 +3355,8 @@ export async function loadMvEffects(base: string, signal?: AbortSignal): Promise
       // along the trail: the distance fraction (stretch, tile) or the index fraction (per segment), as u by the mode
       const x = mode >= 2 ? i / (n - 1) : tpd[i] / total;
       const u = (mode === 0 || mode === 2 ? x : mode === 1 ? tpd[i] : i) * sx;
-      const w = tpw[i] * sample(tm.widthOverTrail, x, randW, 1);
-      colorAt(tm.colorOverTrail, x, randC, trailOver);
+      const w = tpw[i] * curveTableAt(tm.widthOverTrail, x, randW);
+      gradientTableAt(tm.colorOverTrail, x, randC, trailOver);
       const j = i ? i - 1 : i;
       const k = i < n - 1 ? i + 1 : i;
       for (let side = 0; side < 2; side++) {

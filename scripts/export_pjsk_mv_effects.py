@@ -397,15 +397,24 @@ class EffectsExporter(MvStageExporter):
             t = t_o.read()
             g = t.m_GameObject.read()
             here = f"{path}/{g.m_Name}" if path else g.m_Name
+            # a sibling of the same name gets an id of its own ("#2" on): 458 particle systems in 36 MVs shared their
+            # sibling's node until 2026-12-26 (Stella's six shooting stars flew from one, the last)
+            if here in seen:
+                k = 2
+                while f"{here}#{k}" in seen:
+                    k += 1
+                here = f"{here}#{k}"
+            seen.add(here)
             sid = f"{key}:{here}"
             rel = "" if rel is None else f"{rel}/{g.m_Name}" if rel else g.m_Name
-            root_paths[zlib.crc32(rel.encode())] = sid
+            # (a clip's path binds the first of same-named siblings, as Unity's lookup by path does)
+            root_paths.setdefault(zlib.crc32(rel.encode()), sid)
             if arel is None and "Animator" in self.by_go.get(t.m_GameObject.m_PathID, {}) and not anim_paths:
                 arel = ""
             elif arel is not None:
                 arel = f"{arel}/{g.m_Name}" if arel else g.m_Name
             if arel is not None:
-                anim_paths[zlib.crc32(arel.encode())] = sid
+                anim_paths.setdefault(zlib.crc32(arel.encode()), sid)
             i = len(self.nodes)
             node = G.Node(name=g.m_Name, children=[], extras={"stageId": sid})
             lp, lr, ls = t.m_LocalPosition, t.m_LocalRotation, t.m_LocalScale
@@ -471,6 +480,7 @@ class EffectsExporter(MvStageExporter):
 
         node_of: dict[int, int] = {}
         skins: list = []
+        seen: set[str] = set()
         visit(root_t, 0, "", None, None)
         # SkinnedMeshRenderers once every node is made (their bones are the prefab's nodes, which its clip moves):
         # 104 in 9 MVs (0610's 55, 征け's 24, お気に召すまま's two monitors) were left out until 2026-12-23

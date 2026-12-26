@@ -950,7 +950,19 @@ from the effect timeline bundle (`live_pv/timeline/<mv>/effect`), whose prefabs 
     `generateLightingData` (41 systems; no lit trail shader), `attachRibbonsToTransform` (2), ribbons split per parent
     particle beyond the one ribbon sub-emitter (0368).
   Cost: a point is the particle evaluated at its step, kept per particle from frame to frame (only the new steps are
-  evaluated as the page plays; a seek recomputes, the same points), the strips rebuilt each frame.
+  evaluated as the page plays; a seek recomputes, the same points), the strips rebuilt each frame, width and colour
+  over trail read from 1,024-step tables. At the busiest trail moments (this Mac, update + render a frame, without →
+  with trails): Teo [0610] 77–79 s 12.1 → 16.8 ms (39k trail triangles, 10 s trails at 0.05 m spacing; the build
+  2.4 ms of it), Pentatonic [0585] 55–57 s 19.7 → 21.3, 0551 108–110 s 9.7 → 10.1, 0621 124–126 s 11.7 → 11.9, Stella
+  110–112 s 1.7 → 3.3 (one draw per system showing trails: +26 to +69).
+  Checked against the official videos (`scripts/compare_mv.py`): Stella's six shooting stars (28–31 s) cross the sky
+  where and as the video's do, tapering at both ends. Regulus [0423]'s stars (99–104 s) fly a random direction
+  (`randomDirectionAmount` 1): the game's seed 0 gives Unity's one, ours the player's own random, and they miss the
+  2 m of sky its camera shows. スイートマジック [0041]'s streamers at 86 s are fewer and shorter than the video's.
+- **Same-named siblings** (2026-12-26, with #571): the exporter named a node by its path, so siblings of one name
+  shared an id and every system on them sat at the last one (458 particle systems in 36 MVs: Stella's six shooting
+  stars flew from one place; 0057 82, 0127 72, KILLER's monitor dots 28). A repeated name now gets `#2`, `#3` … in its
+  id; a clip's path still binds the first of them, as Unity's lookup by path does.
 - **Modules not played** (survey of all 228 MVs, 22,661 particle systems, 2026-12-19): Noise on 4,047 (1,087 with
   strength above 0.3, in 86 MVs: 0489, 0585, 0457 the most), Trails 1,078 (played since 2026-12-26), Collision 565, Force over Lifetime 256,
   Inherit Velocity 53 (26 in world space; Unity applies none in local space). KILLER's are mild: Noise 0.05 with
