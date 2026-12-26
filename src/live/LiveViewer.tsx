@@ -763,7 +763,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     setDataNotesDismissed(dismissed);
     save(dataNotesKey(liveId), JSON.stringify(dismissed));
   };
-  // Twitch's muted-audio box, near the picture's bottom and lifted over the controls drawn there (subLift, as the
+  // the missing-data card's look, near the picture's bottom and lifted over the controls drawn there (subLift, as the
   // subtitles are); on phones it takes turns with the controls, as their play and skip buttons leave no room for it
   const gapsNoteOn = gapsNote && gatePhase === "done" && !cleanView;
   const gapsNoteShown = gapsNoteOn && !(phone && !chromeHidden);
@@ -771,15 +771,16 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     <div
       // a press here mustn't bring the controls back (they'd hide this box on a phone before the click lands)
       onPointerDown={(e) => e.stopPropagation()}
-      className="pointer-events-auto flex max-w-[280px] items-start border border-[rgba(173,173,184,0.35)] bg-black/60 px-1 text-sm leading-[1.4] text-white"
+      className="pointer-events-auto flex items-center gap-2 rounded-lg bg-slate-900/95 py-1 pl-3 pr-1 text-xs text-slate-200 shadow-lg ring-1 ring-slate-700"
     >
-      <p className="py-2 pl-2">{GAPS_NOTE}</p>
+      <TriangleAlert size={13} className="shrink-0 text-amber-300" />
+      <p className="py-0.5">{GAPS_NOTE}</p>
       <button
         onClick={() => dismissDataNotes(["motionGaps"])}
-        className="m-1 shrink-0 p-1 text-white hover:bg-white/15"
+        className="ml-auto shrink-0 p-1.5 text-slate-500 hover:text-slate-200"
         aria-label="Dismiss missing motion notice"
       >
-        <X size={20} />
+        <X size={13} />
       </button>
     </div>
   );
