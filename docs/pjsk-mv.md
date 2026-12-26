@@ -915,8 +915,44 @@ from the effect timeline bundle (`live_pv/timeline/<mv>/effect`), whose prefabs 
   at 1 s, 1 m/s²); a world force on a local system moves it by the scale divided out, as the velocity does. Not played:
   `randomizePerFrame` (a new random each frame), and with Limit Velocity the force isn't limited (it's added outside the
   limited steps, as gravity and Velocity over Lifetime are).
+- **Particle trails** (2026-12-26, #571; 1,444 systems in 54 MVs, the effect bundles alone: Teo [0610] 248, 0551 210,
+  Pentatonic [0585] 196, 0621 173, Stella [0064] 104, 0041 96; 1,423 per particle, 21 ribbons; 29 on a renderer set to
+  None, which draws only the trails). The exporter keeps the `TrailModule` and names the renderer's second material
+  (`trailMaterial`, which the trails draw with); `MvEffects` builds one strip per particle each frame. Measured in the
+  particle oracle (`BakeTrailsMesh` with a camera, 60 Hz steps; `TrailOracle.cs` in the oracle project's copy
+  `~/.cache/hasu-web-reader/i571/ParticleOracle`):
+  - *Points:* one at each 60 Hz step after the birth (none at the birth itself; a 30 fps step is split in two, so the
+    same), every step with `minVertexDistance` 0, else the first and then each step farther than that from the last
+    point kept; plus the head, at the particle. A point stays while its age *at the step before* is under the trail's
+    lifetime (one point more than "age < lifetime"), and that lifetime is the lifetime curve at the particle's age now
+    (for every point, not at the point's drop) × the particle's lifetime, × its size now with `sizeAffectsLifetime`.
+  - *Width:* across the trail in the view plane (Unity's cross(segment, camera forward): perpendicular to the camera's
+    forward, not to the ray to the point), at a join along the mean of the two segments' normals, widened by 1 / cos of
+    half the turn up to 3×; × the particle's size now (√(x · y) with a 3D size) with `sizeAffectsWidth`, × width over
+    trail, × the cube root of the system's scale volume (a (2, 1, 1) scale makes a 0.4 trail 0.504 wide; Shape scaling
+    none). The +1 side (v's top) is cross(towards the head, forward).
+  - *Along it:* u from 0 at the head (a ribbon: at its oldest particle); stretch the distance fraction × textureScale.x,
+    tile the distance × textureScale.x (not the width), distribute per segment the point's index fraction, repeat per
+    segment its index; v = ½ ± ½ textureScale.y. Width and colour over trail read the distance fraction, or the index
+    fraction in the per-segment modes.
+  - *Colour:* colour over trail (along it) × colour over lifetime (at the particle's age now, the whole trail) × the
+    particle's colour now with `inheritParticleColor`.
+  - *Space:* a local trail moves with its system (its points in the simulation space), a `worldSpace` one stays where
+    each point was dropped (the system's simulation space at that step, as world-space particles keep their birth's),
+    a world-space system's follows the particle's world path. With `dieWithParticles` off (353 systems) the trail
+    outlives its particle, the points expiring by the last lifetime; `ratio` gives a trail to that share of the
+    particles (ours by our own per-particle random, as the rest).
+  - *Ribbons:* the living particles oldest first, joined, in turn into `ribbonCount` ribbons; each point its own
+    particle's colour (× colour over lifetime at its own age) and size. A ribbon's sharp turns (the oracle's cone
+    spray) didn't all follow the miter rule (some joins at 1×); not looked into further, the game's ribbons run along
+    an emitter's path.
+  - *Not measured:* whether Unity draws a renderer's trails under or over its particles (ours: under), the trail's
+    `generateLightingData` (41 systems; no lit trail shader), `attachRibbonsToTransform` (2), ribbons split per parent
+    particle beyond the one ribbon sub-emitter (0368).
+  Cost: a point is the particle evaluated at its step, kept per particle from frame to frame (only the new steps are
+  evaluated as the page plays; a seek recomputes, the same points), the strips rebuilt each frame.
 - **Modules not played** (survey of all 228 MVs, 22,661 particle systems, 2026-12-19): Noise on 4,047 (1,087 with
-  strength above 0.3, in 86 MVs: 0489, 0585, 0457 the most), Trails 1,078, Collision 565, Force over Lifetime 256,
+  strength above 0.3, in 86 MVs: 0489, 0585, 0457 the most), Trails 1,078 (played since 2026-12-26), Collision 565, Force over Lifetime 256,
   Inherit Velocity 53 (26 in world space; Unity applies none in local space). KILLER's are mild: Noise 0.05 with
   damping at frequency 0.5 (a centimetre or two of drift over a 1 s life), Inherit Velocity only in local space.
 - **Smoke shaders** (2026-12-21; `Sekai/Live/Default/ColorMap-Smoke` in `shader/extend_live`, `ColorMap-Add-Smoke` in

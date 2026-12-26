@@ -14,7 +14,8 @@ A particle system is its ParticleSystem typetree as Unity serializes it (Initial
 plus its node, `simulation` (space, scaling mode, speed), `seedPolicy` liveEffectReset (LiveEffectBehaviour.
 OnPlayableCreate, RVA 0x4C22460 in the 7.2.0 dump, sets every system's randomSeed to 0), `source.pathId` (what the
 sub-emitter links name), `unsupportedModules` (ClampVelocityModule, SubModule) and its renderer (ParticleSystemRenderer:
-render mode, alignment, sizes, pivot, flip, sorting, material names and slots, mesh). Non-finite floats (a stepped
+render mode, alignment, sizes, pivot, flip, sorting, material names and slots, mesh, and the trail material: its second
+slot, where the Trails module is on). Non-finite floats (a stepped
 key's slopes) are written as the strings "Infinity" / "-Infinity" / "NaN", which the player reads as not finite.
 
   uv run --group pjsk --with pygltflib --with lz4 python -I scripts/export_pjsk_mv_effects.py --bundles <bundles> \\
@@ -89,7 +90,7 @@ def jsonable(v):
 
 # the ParticleSystem modules MvEffects plays (the rest are listed in the report when a system enables them)
 PLAYED_MODULES = ("InitialModule", "ShapeModule", "EmissionModule", "SizeModule", "RotationModule", "VelocityModule",
-                  "ForceModule", "ColorModule", "UVModule")
+                  "ForceModule", "ColorModule", "UVModule", "TrailModule")
 RENDERER_FIELDS = ("m_RenderAlignment", "m_MinParticleSize", "m_MaxParticleSize", "m_Pivot", "m_Flip", "m_SortingFudge",
                    "m_SortingOrder", "m_LengthScale", "m_VelocityScale", "m_CameraVelocityScale")
 KEY_FIELDS = ("time", "value", "inSlope", "outSlope", "weightedMode", "inWeight", "outWeight")
@@ -368,6 +369,11 @@ class EffectsExporter(MvStageExporter):
             rd.update({"enabled": True, "renderMode": rt.get("m_RenderMode", 0),
                        "sortMode": rt.get("m_SortMode", 0), "materials": [s["material"] for s in slots],
                        "materialSlots": slots})
+            # the Trails module draws with the renderer's second material (ParticleSystemRenderer.trailMaterial)
+            trail = next((s["material"] for s in slots if s["index"] == 1), None)
+            if trail and tt.get("TrailModule", {}).get("enabled"):
+                rd["trailMaterial"] = trail
+                self.stats["particle trails"] += 1
             if rt.get("m_RenderMode") == 4:
                 rd["mesh"] = self.particle_mesh(try_deref(psr_o.read().m_Mesh))
             d["renderer"] = rd

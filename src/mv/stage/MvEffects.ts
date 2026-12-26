@@ -97,6 +97,8 @@ interface SystemDef {
     enabled?: boolean; mode?: number; timeMode?: number; fps?: number; frameOverTime?: Curve; startFrame?: Curve; speedRange?: { x: number; y: number };
     tilesX?: number; tilesY?: number; animationType?: number; rowIndex?: number; rowMode?: number; cycles?: number; flipU?: number; flipV?: number;
   };
+  /** the Trails module (mode 0 per particle, 1 ribbon; textureMode 0 stretch, 1 tile, 2 distribute per segment, 3 repeat per segment) */
+  TrailModule?: TrailDef;
   unsupportedModules?: {
     ClampVelocityModule?: {
       enabled?: boolean; separateAxis?: boolean; magnitude?: Curve; x?: Curve; y?: Curve; z?: Curve; dampen?: number; drag?: Curve;
@@ -105,6 +107,13 @@ interface SystemDef {
     SubModule?: { enabled?: boolean; subEmitters?: { emitter?: { m_PathID?: string }; type?: number; properties?: number; emitProbability?: number }[] };
   };
   renderer: RendererDef;
+}
+
+interface TrailDef {
+  enabled?: boolean; mode?: number; ratio?: number; lifetime?: Curve; minVertexDistance?: number; textureMode?: number;
+  textureScale?: { x?: number; y?: number }; ribbonCount?: number; worldSpace?: boolean; dieWithParticles?: boolean;
+  sizeAffectsWidth?: boolean; sizeAffectsLifetime?: boolean; inheritParticleColor?: boolean; splitSubEmitterRibbons?: boolean;
+  colorOverLifetime?: MinMaxGradient; widthOverTrail?: Curve; colorOverTrail?: MinMaxGradient;
 }
 
 interface RenderState {
@@ -130,6 +139,8 @@ interface RendererDef {
   m_SortingOrder?: number;
   m_LengthScale?: number;
   m_VelocityScale?: number;
+  /** its second material, the trails' (where the Trails module is on) */
+  trailMaterial?: string;
 }
 
 /** stretched billboards and velocity-aligned billboards and meshes need each particle's velocity */
@@ -618,6 +629,9 @@ interface Emitter {
   /** started by a parent's sub-emitter module, not by itself */
   isSub: boolean;
   gate: RateGate | null;
+  trail: TrailDef | null;
+  /** how long a trail can outlive its particle (dieWithParticles off: its longest lifetime), 0 when it dies with it */
+  trailReach: number;
 }
 
 /** births admitted under a binding max-particles limit (Unity doesn't emit while the system is full) */
@@ -700,7 +714,16 @@ function prepareEmitter(def: SystemDef): Emitter {
     flipV: clamp01(flip?.y || uv?.flipV || 0),
     gravity: curveMax(init.gravityModifier) !== 0 || (typeof init.gravityModifier === "object" && init.gravityModifier?.minMaxState === 3 && (init.gravityModifier.minScalar ?? 0) !== 0),
     subs: [], isSub: false, gate: null,
+    trail: null, trailReach: 0,
   };
+  const trail = on(def.TrailModule);
+  if (trail) {
+    em.trail = trail;
+    if (trail.dieWithParticles === false) {
+      const size = trail.sizeAffectsLifetime ? Math.max(1, curveMax(init.startSize) * (em.size ? curveMax(em.size.curve) : 1)) : 1;
+      em.trailReach = Math.min(60, Math.max(0, curveMax(trail.lifetime ?? 1)) * maxLife * size);
+    }
+  }
   if (em.rateTotal > 0 && prewarmStart !== 0) em.firstRateId = prewarmStart > 0 ? Math.max(1, Math.ceil(rateAt(em, prewarmStart) - 1e-9)) : Math.ceil(rateAt(em, prewarmStart) - 1e-9);
   // a max-particles limit the rate would exceed: births are admitted in order (pjsk.cleista.cc's rate gate)
   if (em.rateTotal > 0 && !bursts.length && maxParticles < 1e6) {
@@ -1505,6 +1528,82 @@ void main() {
 #endif
 }`;
 
+/**
+ * A particle trail or ribbon (Unity 2022.3 BakeTrailsMesh, 2026-12-26): two vertices per point, its width across the
+ * trail in the view plane (Unity's cross(segment, camera forward)), at a join along the two segments' mean normal,
+ * widened by 1 / cos of half the turn up to 3×, × the cube root of the system's scale volume (a (2, 1, 1) scale makes a
+ * 0.4 trail 0.504 wide); tSide = (side ±1, width), the +1 side at v's top.
+ */
+const TRAIL_VERTEX = /* glsl */ `
+attribute vec3 tPrev;
+attribute vec3 tNext;
+attribute vec2 tSide;
+attribute vec2 tUv;
+attribute vec4 tColor;
+uniform vec4 texST;
+#ifdef SPECULAR
+varying vec3 vViewPos, vViewNormal;
+#endif
+#ifdef UBER_COLOR_MAP
+uniform sampler2D colorMap;
+uniform vec4 colorST;
+#endif
+varying vec4 vColor;
+varying vec2 vUv;
+varying float vWorldY;
+#if defined(SMOKE) || defined(MASK_DIST)
+varying vec2 vSmokeUv;
+#endif
+#ifdef MASK_DIST
+varying vec2 vMaskUv1, vMaskUv2;
+#endif
+#ifdef SEKAI_FOG
+uniform vec2 sekaiFogFactor;
+varying float vSekaiFog;
+#endif
+// a segment's normal in the view plane, the segment running towards the head (view x and y are Unity's)
+vec2 across(vec2 d) { return vec2(d.y, -d.x) / length(d); }
+void main() {
+  vec4 c = modelViewMatrix * vec4(position, 1.0);
+  vec2 toHead = (modelViewMatrix * vec4(tPrev, 1.0)).xy - c.xy;
+  vec2 fromTail = c.xy - (modelViewMatrix * vec4(tNext, 1.0)).xy;
+  bool a = dot(toHead, toHead) > 1e-14, b = dot(fromTail, fromTail) > 1e-14;
+  vec2 n1 = a ? across(toHead) : b ? across(fromTail) : vec2(0.0, 1.0);
+  vec2 n2 = b ? across(fromTail) : n1;
+  vec2 n = n1 + n2;
+  n = dot(n, n) > 1e-12 ? normalize(n) : n1;
+  float miter = 1.0 / max(dot(n, n1), 1.0 / 3.0);
+  float scale = pow(abs(determinant(mat3(modelMatrix))), 1.0 / 3.0);
+  vec4 mv = c + vec4(n * (tSide.x * 0.5 * tSide.y * miter * scale), 0.0, 0.0);
+  gl_Position = projectionMatrix * mv;
+#ifdef SPECULAR
+  vViewPos = mv.xyz;
+  vViewNormal = vec3(0.0, 0.0, 1.0);
+#endif
+  vec2 su = tUv;
+#if defined(SMOKE) || defined(MASK_DIST)
+  vSmokeUv = su;
+#endif
+#ifdef MASK_DIST
+  vMaskUv1 = vec2(0.0);
+  vMaskUv2 = vec2(0.0);
+#endif
+  su = su * texST.xy + texST.zw;
+  vUv = vec2(su.x, 1.0 - su.y);
+#ifdef UBER_COLOR_MAP
+  vec2 cm = tColor.rg * colorST.xy + colorST.zw;
+  vColor = textureLod(colorMap, vec2(cm.x, 1.0 - cm.y), 0.0);
+#else
+  vColor = tColor;
+#endif
+#ifdef SOFT_FLOOR
+  vWorldY = (inverse(viewMatrix) * mv).y;
+#endif
+#ifdef SEKAI_FOG
+  // sekai fog vertex
+#endif
+}`;
+
 const FRAGMENT = /* glsl */ `
 uniform sampler2D map;
 uniform vec4 tint;
@@ -1672,7 +1771,7 @@ void main() {
   gl_FragColor = c;
 }`;
 
-type DrawKind = "billboard" | "mesh-particle" | "mesh";
+type DrawKind = "billboard" | "mesh-particle" | "mesh" | "trail";
 
 /** an effect material's animatable state (Unity's per-renderer material copy) */
 /**
@@ -1860,7 +1959,7 @@ function effectMaterial(def: MaterialDef, state: RenderState | undefined, kind: 
         }
         : {}),
     },
-    vertexShader: (kind === "mesh" ? MESH_VERTEX : PARTICLE_VERTEX).replace("// sekai fog vertex", FOG_GLSL.vertex),
+    vertexShader: (kind === "mesh" ? MESH_VERTEX : kind === "trail" ? TRAIL_VERTEX : PARTICLE_VERTEX).replace("// sekai fog vertex", FOG_GLSL.vertex),
     fragmentShader: fog ? FRAGMENT.replaceAll("// sekai fog fragment", FOG_GLSL.fragment(fog, "c.rgb", "c.a")) : FRAGMENT,
     vertexColors: kind === "mesh" && vertexColors,
     toneMapped: false,
@@ -1881,7 +1980,7 @@ function effectMaterial(def: MaterialDef, state: RenderState | undefined, kind: 
   m.depthWrite = state?.depthWrite ?? opaque;
   m.depthTest = state?.depthTest !== false;
   // billboards face the camera (a local-aligned one is mirrored into glTF axes, which flips its winding)
-  m.side = kind === "billboard" || state?.side === "double" ? THREE.DoubleSide : state?.side === "back" ? THREE.BackSide : THREE.FrontSide;
+  m.side = kind === "billboard" || kind === "trail" || state?.side === "double" ? THREE.DoubleSide : state?.side === "back" ? THREE.BackSide : THREE.FrontSide;
   m.userData.bloomScale = bs;
   if (distortionPass) {
     // the DistortedUvBuffer pass: added up in the distortion buffer (no depth attachment: the shader tests the scene's)
@@ -1899,12 +1998,33 @@ function effectMaterial(def: MaterialDef, state: RenderState | undefined, kind: 
 
 // ---------------------------------------------------------------- instances
 
+/**
+ * A particle somewhere in a chain of sub-emitters, to evaluate at any time: its system, its birth on its own clock
+ * (which starts at `offset` of the chain's top system's clock: its parent particle's birth or death), its id and
+ * what it took from its parent (null for a top system's).
+ */
+interface Handle { draw: SystemDraw; birth: number; id: number; si: number; sc: number; offset: number; sub: SubStart | null; life: number; key: string; now: number }
+
+/** a particle's trail points as far as worked out: the 60 Hz steps' positions (a window, `lo` on), the dropped steps */
+interface TrailPath { used: number; lo: number; pos: number[]; walked: number; drops: number[]; dpos: number[] }
+
+/** a system's trails: one strip per particle (or ribbon), rebuilt each frame */
+interface TrailDraw {
+  mesh: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
+  /** vertices the buffers hold */
+  room: number;
+  /** the particles with trails this frame (and, with dieWithParticles off, those dead within a trail's lifetime) */
+  sources: Handle[];
+  cache: Map<string, TrailPath>;
+}
+
 /** one particle system in an instance: its node and its draws */
 interface SystemDraw {
   em: Emitter;
   node: THREE.Object3D;
-  /** its renderer draws (none for a system that only feeds sub-emitters) */
+  /** its renderer draws (none for a system that only feeds sub-emitters, or draws only trails) */
   meshes: THREE.Mesh<THREE.InstancedBufferGeometry, THREE.ShaderMaterial>[];
+  trail: TrailDraw | null;
   attrs: { pos: THREE.InstancedBufferAttribute; size: THREE.InstancedBufferAttribute; rot: THREE.InstancedBufferAttribute; color: THREE.InstancedBufferAttribute; uv: THREE.InstancedBufferAttribute; vel: THREE.InstancedBufferAttribute } | null;
   /** its renderer needs the particles' velocities (stretched, velocity-aligned) */
   vel: boolean;
@@ -1915,6 +2035,8 @@ interface SystemDraw {
   /** a world-space system's birth → now maps this frame (by birth clip time, 1/240 s), and the function evaluate calls */
   toNowCache: Map<number, Float64Array>;
   toNow?: (birth: number) => Float64Array | null;
+  /** a local-space system's world-space trail: the map from its simulation space at a point's step to now's */
+  trailToNow?: (clock: number) => Float64Array | null;
   /** a Rate over Distance parent's particle paths (cumulative distance in metres every 1/60 s of its age), by id */
   paths: Map<string, Float64Array>;
   /** simulation space → effects root, this frame */
@@ -1925,6 +2047,38 @@ interface SystemDraw {
   /** shown this frame (its node chain is active) */
   live: boolean;
   parents: { draw: SystemDraw; link: SubLink }[];
+}
+
+/** the most vertices a system's trails hold */
+const MAX_TRAIL_VERTS = 1 << 18;
+
+/** room for `need` trail vertices (two a point): a new geometry, doubling, its index three per vertex */
+function growTrail(td: TrailDraw, need: number) {
+  const room = Math.min(MAX_TRAIL_VERTS, Math.max(need, td.room * 2));
+  if (room <= td.room) return;
+  const g = new THREE.BufferGeometry();
+  const old = td.mesh.geometry;
+  // (what this frame has written so far comes along)
+  const attr = (name: string, n: number) => {
+    const a = new THREE.BufferAttribute(new Float32Array(room * n), n).setUsage(THREE.DynamicDrawUsage);
+    const was = old.getAttribute(name);
+    if (was) (a.array as Float32Array).set(was.array as Float32Array);
+    g.setAttribute(name, a);
+  };
+  attr("position", 3);
+  attr("tPrev", 3);
+  attr("tNext", 3);
+  attr("tSide", 2);
+  attr("tUv", 2);
+  attr("tColor", 4);
+  const index = new Uint32Array(room * 3);
+  if (old.index) index.set(old.index.array as Uint32Array);
+  g.setIndex(new THREE.BufferAttribute(index, 1).setUsage(THREE.DynamicDrawUsage));
+  g.boundingSphere = new THREE.Sphere(td.mesh.geometry.boundingSphere?.center.clone() ?? new THREE.Vector3(), 1e6);
+  old.dispose();
+  td.mesh.geometry = g;
+  for (const c of td.mesh.children) if ((c as THREE.Mesh).isMesh) (c as THREE.Mesh).geometry = g; // (its distortion twin)
+  td.room = room;
 }
 
 interface Instance {
@@ -2179,9 +2333,11 @@ export async function loadMvEffects(base: string, signal?: AbortSignal): Promise
       const rd = def.renderer ?? {};
       const drawn = rd.enabled !== false && rd.renderMode !== 5 && em.capacity > 0 && (rd.materials ?? []).some((m) => m);
       const feeds = em.subs.length > 0;
-      if (!drawn && !feeds) continue;
+      // (the trails draw with the renderer's second material, whatever its render mode: 29 trail-only systems have None)
+      const trailMat = em.trail && rd.enabled !== false && em.capacity > 0 && rd.trailMaterial && data.materials[rd.trailMaterial] ? rd.trailMaterial : null;
+      if (!drawn && !feeds && !trailMat) continue;
       const sd: SystemDraw = {
-        em, node, meshes: [], attrs: null, vel: needsVelocity(rd), birth: new Float64Array(drawn ? em.capacity : 0), room: em.capacity,
+        em, node, meshes: [], trail: null, attrs: null, vel: needsVelocity(rd), birth: new Float64Array(drawn ? em.capacity : 0), room: em.capacity,
         toNowCache: new Map(), paths: new Map(),
         sim: new THREE.Matrix4(), up: [0, 1, 0], velW: [1, 0, 0, 0, 1, 0, 0, 0, 1], live: false, parents: [],
       };
@@ -2230,6 +2386,25 @@ export async function loadMvEffects(base: string, signal?: AbortSignal): Promise
           materials.push({ node: def.node, name: matName, mesh, particles: true, state: { material, def: mdef, color: tintOf(mdef), st: [...(material.uniforms.texST.value as THREE.Vector4).toArray()], vectors: {}, floats: {} } });
         }
       }
+      if (trailMat) {
+        const mdef = data.materials[trailMat];
+        const slot = rd.materialSlots?.find((x) => x.index === 1);
+        const material = effectMaterial(mdef, slot?.renderState, "trail", texOf.get(trailMat) ?? null, undefined, false, smokeOf.get(trailMat));
+        ownedMaterials.add(material);
+        const mesh = new THREE.Mesh(new THREE.BufferGeometry(), material);
+        mesh.name = `mv-trails ${def.name ?? def.id}`;
+        mesh.frustumCulled = false;
+        mesh.matrixAutoUpdate = false;
+        mesh.visible = false;
+        // (under the particles of the same renderer: not measured, the head reads as on top)
+        mesh.renderOrder = (slot?.renderQueue ?? mdef.renderQueue ?? 3000) + (rd.m_SortingOrder ?? 0) / 65536 - 1e-7;
+        root.add(mesh);
+        sd.trail = { mesh, room: 0, sources: [], cache: new Map() };
+        growTrail(sd.trail, 512);
+        addDistortionTwin(mesh, mdef, slot?.renderState, "trail", undefined, trailMat);
+        // (the renderer's clip channels and m_Enabled reach its trails too)
+        materials.push({ node: def.node, name: trailMat, mesh, particles: true, state: { material, def: mdef, color: tintOf(mdef), st: [...(material.uniforms.texST.value as THREE.Vector4).toArray()], vectors: {}, floats: {} } });
+      }
       systems.push(sd);
     }
     for (const sd of systems) {
@@ -2256,7 +2431,7 @@ export async function loadMvEffects(base: string, signal?: AbortSignal): Promise
       // (and its subtree's particle draws, which sit under the effects root: Unity's SetLayer takes the whole subtree)
       const under = new Set<THREE.Object3D>();
       node.traverse((o) => under.add(o));
-      for (const sd of systems) if (under.has(sd.node)) meshes.push(...sd.meshes);
+      for (const sd of systems) if (under.has(sd.node)) meshes.push(...sd.meshes, ...(sd.trail ? [sd.trail.mesh] : []));
       return { id, meshes, kind: 2 };
     });
     return { object, authored, bind: new THREE.Matrix4(), song: 0, local: 0, scale: 1, restOf: new Map(rest.map((r) => [r.node, r])), nodes, rest, materials, systems, shaderProps, monitorControls, morphs, looks, selects };
@@ -2624,13 +2799,17 @@ export async function loadMvEffects(base: string, signal?: AbortSignal): Promise
    */
   const setToNow = (inst: Instance, e: Entry, sd: SystemDraw, local: number) => {
     sd.toNowCache.clear();
-    if (sd.em.isSub || sd.em.def.simulation?.space !== 1 || (!chainMoves(inst, e, sd.node) && !bindingMoves(e))) {
-      sd.toNow = undefined;
-      return;
-    }
+    sd.toNow = sd.trailToNow = undefined;
+    if (sd.em.isSub || (!chainMoves(inst, e, sd.node) && !bindingMoves(e))) return;
+    // (a local-space system's world-space trail keeps its points where the system was at their steps: the same map)
+    if (sd.em.def.simulation?.space === 1) sd.toNow = pastMap(inst, e, sd, local);
+    else if (sd.em.trail?.worldSpace) sd.trailToNow = pastMap(inst, e, sd, local);
+  };
+  /** the map from the system's simulation space at a clock time (its clip time then) to now's (Unity axes) */
+  const pastMap = (inst: Instance, e: Entry, sd: SystemDraw, local: number) => {
     const inv = new THREE.Matrix4().copy(sd.sim).invert();
-    sd.toNow = (birth: number) => {
-      const t = clipTimeOf(sd.em, birth, local);
+    return (clock: number) => {
+      const t = clipTimeOf(sd.em, clock, local);
       const key = Math.round(t * 240);
       let d = sd.toNowCache.get(key);
       if (!d) {
@@ -2851,28 +3030,36 @@ export async function loadMvEffects(base: string, signal?: AbortSignal): Promise
     const em = sd.em;
     if (em.isSub) return gatherSub(inst, e, sd, local);
     const clock = (local - em.delay) * em.speed + em.prewarm;
+    const sources = sd.trail?.sources;
+    if (sources) sources.length = 0;
     if (clock < 0) return 0;
+    // (a trail that outlives its particle: the particles dead within its lifetime too)
+    const reach = sources ? em.trailReach : 0;
+    const from = Math.max(em.floor, clock - em.maxLife - reach);
     births.n = 0;
-    collectBirths(em, Math.max(em.floor, clock - em.maxLife), clock, births);
-    if (em.rod) rodBirths(inst, e, sd, local, Math.max(em.floor, clock - em.maxLife), clock, births);
+    collectBirths(em, from, clock, births);
+    if (em.rod) rodBirths(inst, e, sd, local, from, clock, births);
     const order = births.sorted();
     let n = 0;
     const cap = em.rod ? Math.min(MAX_ROOM, em.maxParticles) : em.capacity;
     for (let k = 0; k < order.length && n < cap; k++) {
       const i = order[k];
-      if (!evaluate(em, births.t[i], births.id[i], births.si[i], births.sc[i], clock, sd, particle)) continue;
-      if (sd.vel) velocityOf(em, births.t[i], births.id[i], births.si[i], births.sc[i], clock, sd, particle, null);
-      writeParticle(sd, n++, particle, births.t[i]);
+      const birth = births.t[i], id = births.id[i];
+      if (!evaluate(em, birth, id, births.si[i], births.sc[i], clock, sd, particle)) {
+        if (reach > 0 && birth <= clock) {
+          // (dead: its trail stays while its points last)
+          const life = lifetimeOf(em, birth, id);
+          if (life > 0 && clock - birth - life < reach) sources!.push({ draw: sd, birth, id, si: births.si[i], sc: births.sc[i], offset: 0, sub: null, life, key: String(id), now: clock });
+        }
+        continue;
+      }
+      if (sd.vel) velocityOf(em, birth, id, births.si[i], births.sc[i], clock, sd, particle, null);
+      if (sd.attrs) writeParticle(sd, n, particle, birth);
+      n++;
+      sources?.push({ draw: sd, birth, id, si: births.si[i], sc: births.sc[i], offset: 0, sub: null, life: particle.life, key: String(id), now: clock });
     }
     return n;
   };
-
-  /**
-   * A particle somewhere in a chain of sub-emitters, to evaluate at any time: its system, its birth on its own clock
-   * (which starts at `offset` of the chain's top system's clock: its parent particle's birth or death), its id and
-   * what it took from its parent (null for a top system's).
-   */
-  interface Handle { draw: SystemDraw; birth: number; id: number; si: number; sc: number; offset: number; sub: SubStart | null; life: number; key: string; now: number }
 
   /** a handle at time `at` of its chain's clock */
   const evaluateHandle = (h: Handle, at: number, out: Particle) => evaluate(h.draw.em, h.birth, h.id, h.si, h.sc, at - h.offset, h.draw, out, h.sub);
@@ -2954,24 +3141,304 @@ export async function loadMvEffects(base: string, signal?: AbortSignal): Promise
   const gatherSub = (inst: Instance, e: Entry, sd: SystemDraw, local: number): number => {
     const em = sd.em;
     const handles: Handle[] = [];
+    const sources = sd.trail?.sources;
+    if (sources) sources.length = 0;
+    const reach = sources ? em.trailReach : 0;
     const lifeScale = sd.parents.some((p) => p.link.inherit & 8) ? Math.max(1, ...sd.parents.map((p) => p.draw.em.maxLife)) : 1;
     // (each handle at its own chain's clock: a sub-emitter under parents with different delays or speeds)
-    if (collectHandles(sd, inst, e, local, em.maxLife * lifeScale, handles) === null) return 0;
+    if (collectHandles(sd, inst, e, local, em.maxLife * lifeScale + reach, handles) === null) return 0;
     handles.sort((a, b) => b.now - b.offset - b.birth - (a.now - a.offset - a.birth));
     const cap = Math.min(MAX_ROOM, em.maxParticles);
     let n = 0;
     for (let k = 0; k < handles.length && n < cap; k++) {
       const h = handles[k];
-      if (!evaluateHandle(h, h.now, particle)) continue;
+      if (!evaluateHandle(h, h.now, particle)) {
+        const dead = h.now - h.offset - h.birth - h.life;
+        if (reach > 0 && dead >= 0 && dead < reach) sources!.push(h);
+        continue;
+      }
       if (sd.vel) velocityOf(em, h.birth, h.id, h.si, h.sc, h.now - h.offset, sd, particle, h.sub);
-      writeParticle(sd, n++, particle, h.offset + h.birth);
+      if (sd.attrs) writeParticle(sd, n, particle, h.offset + h.birth);
+      n++;
+      sources?.push(h);
     }
     return n;
   };
 
+
+  // ---------------------------------------------------------------- trails
+
+  /**
+   * The Trails module (1,444 systems in 54 MVs; Unity 2022.3 BakeTrailsMesh, 2026-12-26, docs/pjsk-mv.md "Particle
+   * trails"). A per-particle trail is the particle's own path: a point at each 60 Hz step after its birth (none at the
+   * birth), every step or, with a minimum vertex distance, the first and then each farther than that from the last
+   * kept, plus the head at the particle. A point stays while its age at the step before is under the trail's lifetime:
+   * the lifetime curve at the particle's age (now, for every point) × its lifetime (× its size now). Its colour is colour
+   * over trail (along it) × colour over lifetime (at the particle's age now) × the particle's colour now (inherited); its
+   * width the particle's size now (√(x · y)) × width over trail. Along it: the distance fraction (stretch, tile) or the
+   * point's index fraction (per segment). A local trail moves with its system; a world-space one stays where it was
+   * dropped. With dieWithParticles off it outlives the particle, its points expiring. A ribbon joins the particles
+   * oldest first (into ribbonCount ribbons in turn), each point its particle's colour and size.
+   */
+  const TRAIL_STEP = 1 / 60;
+  const trailHead = newParticle();
+  const trailAt = newParticle();
+  const trailColor = [1, 1, 1, 1];
+  const trailOver = [1, 1, 1, 1];
+  const STEP3 = [0, 0, 0];
+  /** a strip's points (Unity, the system's space), each point's base colour and width, the distance along it */
+  let tp = new Float64Array(3 * 256);
+  let tpc = new Float64Array(4 * 256);
+  let tpw = new Float64Array(256);
+  let tpd = new Float64Array(256);
+  const room = (n: number) => {
+    if (tpw.length >= n) return;
+    const m = Math.max(n, tpw.length * 2);
+    const keep = <A extends Float64Array>(a: A, k: number) => { const b = new Float64Array(m * k); b.set(a); return b as A; };
+    tp = keep(tp, 3); tpc = keep(tpc, 4); tpw = keep(tpw, 1); tpd = keep(tpd, 1);
+  };
+
+  /** where a particle was at step k (its chain's clock), into STEP3 */
+  const stepAt = (h: Handle, k: number, step: number): boolean => {
+    if (!evaluateHandle(h, Math.min(k * step, h.offset + h.birth + h.life - 1e-6), trailAt)) return false;
+    STEP3[0] = trailAt.pos[0]; STEP3[1] = trailAt.pos[1]; STEP3[2] = trailAt.pos[2];
+    return true;
+  };
+
+  /** a per-particle trail's points into tp, newest first (the head, if alive, then the kept steps); their count */
+  const trailPoints = (sd: SystemDraw, td: TrailDraw, h: Handle, head: Particle | null, life: number, step: number, frame: number): number => {
+    const birth = h.offset + h.birth;
+    const kFirst = Math.floor(birth / step + 1e-9) + 1;
+    const kLast = head ? Math.floor(h.now / step + 1e-9) : Math.ceil((birth + h.life) / step - 1e-9) - 1;
+    const kMin = Math.max(kFirst, Math.floor((h.now - step - life) / step + 1e-9) + 1);
+    let n = 0;
+    room(kLast - kMin + 2);
+    if (head) {
+      tp[0] = head.pos[0]; tp[1] = head.pos[1]; tp[2] = head.pos[2];
+      n = 1;
+    }
+    if (kLast < kMin) return n;
+    let c = td.cache.get(h.key);
+    if (!c) td.cache.set(h.key, (c = { used: 0, lo: 0, pos: [], walked: kFirst - 1, drops: [], dpos: [] }));
+    c.used = frame;
+    // (a world-space system that moves: its points' positions in now's space change each frame; their steps don't)
+    const cacheable = !sd.toNow;
+    const map = sd.trailToNow;
+    const put = (x: number, y: number, z: number, k: number) => {
+      const d = map?.(k * step);
+      if (d) {
+        tp[n * 3] = d[0] * x + d[4] * y + d[8] * z + d[12];
+        tp[n * 3 + 1] = d[1] * x + d[5] * y + d[9] * z + d[13];
+        tp[n * 3 + 2] = d[2] * x + d[6] * y + d[10] * z + d[14];
+      } else {
+        tp[n * 3] = x; tp[n * 3 + 1] = y; tp[n * 3 + 2] = z;
+      }
+      n++;
+    };
+    const minDistance = sd.em.trail!.minVertexDistance ?? 0;
+    if (minDistance > 0) {
+      // the kept steps, walked from the birth once (a seek back drops those after now)
+      if (c.walked > kLast) {
+        while (c.drops.length && c.drops[c.drops.length - 1] > kLast) {
+          c.drops.pop();
+          c.dpos.length -= 3;
+        }
+        c.walked = kLast;
+      }
+      for (let k = c.walked + 1; k <= kLast; k++) {
+        if (!stepAt(h, k, step)) break;
+        const m = c.dpos.length;
+        if (!m || Math.hypot(STEP3[0] - c.dpos[m - 3], STEP3[1] - c.dpos[m - 2], STEP3[2] - c.dpos[m - 1]) > minDistance) {
+          c.drops.push(k);
+          c.dpos.push(STEP3[0], STEP3[1], STEP3[2]);
+        }
+        c.walked = k;
+      }
+      for (let i = c.drops.length - 1; i >= 0 && c.drops[i] >= kMin; i--) {
+        if (cacheable) put(c.dpos[i * 3], c.dpos[i * 3 + 1], c.dpos[i * 3 + 2], c.drops[i]);
+        else if (stepAt(h, c.drops[i], step)) put(STEP3[0], STEP3[1], STEP3[2], c.drops[i]);
+      }
+      return n;
+    }
+    // every step from kMin to kLast: the window kept from the frame before, moved on
+    const have = c.pos.length / 3;
+    if (!cacheable || !have || c.lo > kMin || c.lo + have - 1 > kLast) {
+      c.lo = kMin;
+      c.pos.length = 0;
+    } else if (c.lo < kMin) {
+      c.pos.splice(0, (kMin - c.lo) * 3);
+      c.lo = kMin;
+    }
+    for (let k = c.lo + c.pos.length / 3; k <= kLast; k++) {
+      if (!stepAt(h, k, step)) break;
+      c.pos.push(STEP3[0], STEP3[1], STEP3[2]);
+    }
+    for (let k = c.lo + c.pos.length / 3 - 1; k >= kMin; k--) {
+      const o = (k - c.lo) * 3;
+      put(c.pos[o], c.pos[o + 1], c.pos[o + 2], k);
+    }
+    return n;
+  };
+
+  /**
+   * One strip from tp's n points (tpc, tpw their base colour and width), u from the first: two vertices a point at
+   * `verts`, the index at `indices`. Repeated points are dropped (a zero-length segment has no direction). Returns
+   * [vertices, indices] written.
+   */
+  const writeStrip = (sd: SystemDraw, td: TrailDraw, n: number, verts: number, indices: number, randW: number, randC: number): [number, number] => {
+    let m = 0;
+    for (let i = 0; i < n; i++) {
+      if (m && tp[i * 3] === tp[m * 3 - 3] && tp[i * 3 + 1] === tp[m * 3 - 2] && tp[i * 3 + 2] === tp[m * 3 - 1]) continue;
+      if (i !== m) {
+        for (let a = 0; a < 3; a++) tp[m * 3 + a] = tp[i * 3 + a];
+        for (let a = 0; a < 4; a++) tpc[m * 4 + a] = tpc[i * 4 + a];
+        tpw[m] = tpw[i];
+      }
+      m++;
+    }
+    n = m;
+    if (n < 2 || verts + 2 * n > MAX_TRAIL_VERTS) return [0, 0];
+    tpd[0] = 0;
+    for (let i = 1; i < n; i++) tpd[i] = tpd[i - 1] + Math.hypot(tp[i * 3] - tp[i * 3 - 3], tp[i * 3 + 1] - tp[i * 3 - 2], tp[i * 3 + 2] - tp[i * 3 - 1]);
+    const total = tpd[n - 1] || 1;
+    const tm = sd.em.trail!;
+    const mode = tm.textureMode ?? 0;
+    const sx = tm.textureScale?.x ?? 1;
+    const sy = tm.textureScale?.y ?? 1;
+    if (verts + 2 * n > td.room) growTrail(td, verts + 2 * n);
+    const g = td.mesh.geometry;
+    const P = g.getAttribute("position").array as Float32Array;
+    const A = g.getAttribute("tPrev").array as Float32Array;
+    const B = g.getAttribute("tNext").array as Float32Array;
+    const S = g.getAttribute("tSide").array as Float32Array;
+    const U = g.getAttribute("tUv").array as Float32Array;
+    const C = g.getAttribute("tColor").array as Float32Array;
+    const I = g.index!.array as Uint32Array;
+    for (let i = 0; i < n; i++) {
+      // along the trail: the distance fraction (stretch, tile) or the index fraction (per segment), as u by the mode
+      const x = mode >= 2 ? i / (n - 1) : tpd[i] / total;
+      const u = (mode === 0 || mode === 2 ? x : mode === 1 ? tpd[i] : i) * sx;
+      const w = tpw[i] * sample(tm.widthOverTrail, x, randW, 1);
+      colorAt(tm.colorOverTrail, x, randC, trailOver);
+      const j = i ? i - 1 : i;
+      const k = i < n - 1 ? i + 1 : i;
+      for (let side = 0; side < 2; side++) {
+        const v = verts + i * 2 + side;
+        // (Unity x negated into glTF axes)
+        P[v * 3] = -tp[i * 3]; P[v * 3 + 1] = tp[i * 3 + 1]; P[v * 3 + 2] = tp[i * 3 + 2];
+        A[v * 3] = -tp[j * 3]; A[v * 3 + 1] = tp[j * 3 + 1]; A[v * 3 + 2] = tp[j * 3 + 2];
+        B[v * 3] = -tp[k * 3]; B[v * 3 + 1] = tp[k * 3 + 1]; B[v * 3 + 2] = tp[k * 3 + 2];
+        S[v * 2] = side ? -1 : 1;
+        S[v * 2 + 1] = w;
+        U[v * 2] = u;
+        U[v * 2 + 1] = 0.5 + (side ? -0.5 : 0.5) * sy;
+        for (let a = 0; a < 4; a++) C[v * 4 + a] = tpc[i * 4 + a] * trailOver[a];
+      }
+    }
+    for (let i = 0; i < n - 1; i++) {
+      const a = verts + i * 2;
+      const o = indices + i * 6;
+      I[o] = a; I[o + 1] = a + 2; I[o + 2] = a + 1;
+      I[o + 3] = a + 1; I[o + 4] = a + 2; I[o + 5] = a + 3;
+    }
+    return [2 * n, 6 * (n - 1)];
+  };
+
+  /** a particle's base trail colour into tpc[o] (colour over lifetime at age `norm`, × its colour if inherited) and width */
+  const baseOf = (tm: TrailDef, p: Particle, norm: number, rand: number, i: number) => {
+    colorAt(tm.colorOverLifetime, norm, rand, trailColor);
+    for (let a = 0; a < 4; a++) tpc[i * 4 + a] = trailColor[a] * (tm.inheritParticleColor ? p.color[a] : 1);
+    tpw[i] = tm.sizeAffectsWidth === false ? 1 : Math.sqrt(Math.max(0, p.size[0] * p.size[1]));
+  };
+
+  let trailFrame = 0;
+  /** a system's trails this frame, from the particles gather left in its sources */
+  const drawTrails = (sd: SystemDraw, camera: THREE.PerspectiveCamera) => {
+    const td = sd.trail!;
+    const tm = sd.em.trail!;
+    const em = sd.em;
+    const frame = ++trailFrame;
+    const step = TRAIL_STEP * (em.speed || 1);
+    let verts = 0;
+    let indices = 0;
+    if (tm.mode === 1) {
+      // ribbons: the living particles oldest first, in turn into ribbonCount ribbons (per parent particle when split)
+      const count = Math.max(1, tm.ribbonCount ?? 1);
+      const groups = new Map<string, number[]>();
+      const seen = new Map<string, number>();
+      const P: number[] = [], Cc: number[] = [], W: number[] = [];
+      let j = 0;
+      for (const h of td.sources) {
+        if (h.now >= h.offset + h.birth + h.life || !evaluateHandle(h, h.now, trailHead)) continue;
+        const parent = tm.splitSubEmitterRibbons && em.isSub ? h.key.slice(0, h.key.lastIndexOf("/")) : "";
+        const nth = seen.get(parent) ?? 0;
+        seen.set(parent, nth + 1);
+        const key = `${parent}#${nth % count}`;
+        if (!groups.has(key)) groups.set(key, []);
+        groups.get(key)!.push(j++);
+        room(j);
+        baseOf(tm, trailHead, (h.now - h.offset - h.birth) / h.life, rnd(em.seed, h.id, 74), 0);
+        P.push(trailHead.pos[0], trailHead.pos[1], trailHead.pos[2]);
+        Cc.push(tpc[0], tpc[1], tpc[2], tpc[3]);
+        W.push(tpw[0]);
+      }
+      for (const list of groups.values()) {
+        room(list.length);
+        list.forEach((q, i) => {
+          for (let a = 0; a < 3; a++) tp[i * 3 + a] = P[q * 3 + a];
+          for (let a = 0; a < 4; a++) tpc[i * 4 + a] = Cc[q * 4 + a];
+          tpw[i] = W[q];
+        });
+        const [v, x] = writeStrip(sd, td, list.length, verts, indices, rnd(em.seed, 0, 73), rnd(em.seed, 0, 75));
+        verts += v;
+        indices += x;
+      }
+    } else {
+      const ratio = tm.ratio ?? 1;
+      for (const h of td.sources) {
+        if (ratio < 1 && rnd(em.seed, h.id, 71) >= ratio) continue;
+        const birth = h.offset + h.birth;
+        const alive = h.now < birth + h.life;
+        // a dead particle's trail (dieWithParticles off) keeps its last state
+        if (!evaluateHandle(h, alive ? h.now : birth + h.life - 1e-6, trailHead)) continue;
+        const end = alive ? h.now : birth + h.life;
+        const life = sample(tm.lifetime ?? 1, clamp01((end - step - birth) / h.life), rnd(em.seed, h.id, 72), 1) * h.life * (tm.sizeAffectsLifetime ? trailHead.size[0] : 1);
+        if (!(life > 0)) continue;
+        baseOf(tm, trailHead, (end - birth) / h.life, rnd(em.seed, h.id, 74), 0);
+        const color0 = tpc[0], color1 = tpc[1], color2 = tpc[2], color3 = tpc[3], width = tpw[0];
+        const n = trailPoints(sd, td, h, alive ? trailHead : null, life, step, frame);
+        if (n < 2) continue;
+        room(n);
+        for (let i = 0; i < n; i++) {
+          tpc[i * 4] = color0; tpc[i * 4 + 1] = color1; tpc[i * 4 + 2] = color2; tpc[i * 4 + 3] = color3;
+          tpw[i] = width;
+        }
+        const [v, x] = writeStrip(sd, td, n, verts, indices, rnd(em.seed, h.id, 73), rnd(em.seed, h.id, 75));
+        verts += v;
+        indices += x;
+      }
+      for (const [key, c] of td.cache) if (c.used !== frame) td.cache.delete(key);
+    }
+    const mesh = td.mesh;
+    mesh.matrix.multiplyMatrices(rootInv, sd.sim);
+    mesh.visible = indices > 0;
+    mesh.geometry.setDrawRange(0, indices);
+    if (!indices) return;
+    const g = mesh.geometry;
+    for (const name of ["position", "tPrev", "tNext", "tSide", "tUv", "tColor"]) {
+      const a = g.getAttribute(name) as THREE.BufferAttribute;
+      a.clearUpdateRanges();
+      a.addUpdateRange(0, verts * a.itemSize);
+      a.needsUpdate = true;
+    }
+    g.index!.clearUpdateRanges();
+    g.index!.addUpdateRange(0, indices);
+    g.index!.needsUpdate = true;
+    placeSortPoint(sd, verts, camera, g.getAttribute("position").array as Float32Array, [mesh]);
+  };
+
   /** the draws' sort point: the particles' centre pushed along the view ray by the sorting fudge (Unity's sort) */
-  const placeSortPoint = (sd: SystemDraw, count: number, camera: THREE.PerspectiveCamera) => {
-    const a = sd.attrs!.pos.array as Float32Array;
+  const placeSortPoint = (sd: SystemDraw, count: number, camera: THREE.PerspectiveCamera, a = sd.attrs!.pos.array as Float32Array, meshes: THREE.Mesh[] = sd.meshes) => {
     let x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = -Infinity, y1 = -Infinity, z1 = -Infinity;
     for (let i = 0; i < count; i++) {
       const x = a[i * 3], y = a[i * 3 + 1], z = a[i * 3 + 2];
@@ -2990,12 +3457,15 @@ export async function loadMvEffects(base: string, signal?: AbortSignal): Promise
     else vA.set(0, 0, -target);
     simFromView.copy(viewFromSim).invert();
     vA.applyMatrix4(simFromView);
-    for (const m of sd.meshes) m.geometry.boundingSphere!.center.copy(vA);
+    for (const m of meshes) m.geometry.boundingSphere!.center.copy(vA);
   };
 
   const hide = (inst: Instance) => {
     inst.object.visible = false;
-    for (const sd of inst.systems) for (const m of sd.meshes) m.visible = false;
+    for (const sd of inst.systems) {
+      for (const m of sd.meshes) m.visible = false;
+      if (sd.trail) sd.trail.mesh.visible = false;
+    }
   };
 
   let disposed = false;
@@ -3078,8 +3548,11 @@ export async function loadMvEffects(base: string, signal?: AbortSignal): Promise
           if (sd.em.velocity?.inWorldSpace) worldToSim(sd);
         }
         for (const sd of inst.systems) {
-          if (!sd.meshes.length) continue;
+          if (!sd.meshes.length && !sd.trail) continue;
+          if (sd.trail) sd.trail.sources.length = 0;
           const count = sd.live ? gather(inst, entry, sd, local) : 0;
+          if (sd.trail) drawTrails(sd, camera);
+          if (!sd.meshes.length) continue;
           if (count) sortParticles(sd, count, camera);
           for (const m of sd.meshes) {
             m.matrix.multiplyMatrices(rootInv, sd.sim);
@@ -3103,6 +3576,7 @@ export async function loadMvEffects(base: string, signal?: AbortSignal): Promise
       root.removeFromParent();
       for (const m of ownedMaterials) m.dispose();
       for (const g of ownedGeometries) g.dispose();
+      for (const lane of lanes) for (const sd of lane.instance?.systems ?? []) sd.trail?.mesh.geometry.dispose();
       gltf.scene.traverse((o) => (o as THREE.Mesh).geometry?.dispose());
       for (const p of textures.values()) p.then((tex) => tex?.dispose());
     },
