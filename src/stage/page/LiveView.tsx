@@ -8,6 +8,7 @@ import type { Library } from "../library";
 import { CardDetail } from "./CardPicker";
 import { SectionList, Sheet, Words, artUrl } from "./parts";
 import { en } from "../english";
+import { runClosed, runFailed, runLoaded, runLoading, runRetired } from "../telemetry";
 import { type CardDetail as CardData, type VoiceSubCue, loadCardDetail, voiceCuesFor } from "../../gacha/cardDetail";
 import { type Shown, VoiceSubBox, cueAt } from "../../gacha/CardVoiceSubtitles";
 
@@ -98,20 +99,26 @@ export function LiveView({ lib, set, cast, onLeave }: { lib: Library; set: Stage
     return () => removeEventListener("keydown", key);
   }, [phase, asked]);
 
+  // the live closed (Back, Quit, the result's button): a run still on was left
+  useEffect(() => runClosed, []);
+
   useEffect(() => {
     const stop = new AbortController();
     setError(null);
     setPhase("loading");
+    runLoading();
     const held = new URLSearchParams(location.search).get("t");
     Play.open(root.current!, canvas.current!, { set, cast, onPhase: setPhase, onLeave: () => leave.current(), onAsk: setSheet, onHint: () => setSheet("hint"), onCard: setSheet }, stop.signal, held !== null)
       .then((p) => {
         play.current = p;
+        runLoaded();
         if (held !== null) p.reach(Number(held));
         if (import.meta.env.DEV) Object.assign(window, { __stage: { hold: (t: number) => p.reach(t), now: () => p.now(), view: p.view, play: p } });
       })
       .catch((e: unknown) => {
         if (stop.signal.aborted) return;
         console.error(e);
+        runFailed("live", e);
         root.current!.dataset.error = String(e);
         setError("The live didn't load.");
       });
@@ -157,7 +164,7 @@ export function LiveView({ lib, set, cast, onLeave }: { lib: Library; set: Stage
               <p className="mt-1 text-sm text-white/70">{sheet === "retry" ? "The live begins again from the top." : "This play won’t be kept."}</p>
               <div className="mt-5 flex gap-2">
                 <button type="button" autoFocus onClick={close} className={`h-12 flex-1 rounded-md bg-white/15 text-sm font-medium ${FOCUS}`}>Keep playing</button>
-                <button type="button" onClick={() => (close(), sheet === "retry" ? void play.current?.start() : onLeave())} className={`h-12 flex-1 rounded-md bg-action-gradient text-sm font-medium ${FOCUS}`}>{sheet === "retry" ? "Start over" : "Quit"}</button>
+                <button type="button" onClick={() => (close(), sheet === "retry" ? void play.current?.start() : (runRetired(), onLeave()))} className={`h-12 flex-1 rounded-md bg-action-gradient text-sm font-medium ${FOCUS}`}>{sheet === "retry" ? "Start over" : "Quit"}</button>
               </div>
             </div>
           </div>

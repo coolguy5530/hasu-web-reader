@@ -11,6 +11,7 @@ import { StageSound } from "./view/sound";
 import { StageView, type StageCast } from "./view/stage";
 import type { MenuPage } from "./view/ui/liveScreen";
 import { en } from "./english";
+import { runContextLost, runFinished, runFrame, runSkipped, runStarted } from "./telemetry";
 
 export type Phase = "loading" | "ready" | "countdown" | "playing" | "paused" | "clear" | "result";
 const FRAME = 1 / 60;
@@ -96,13 +97,14 @@ export class Play {
     watch.observe(root);
     const hidden = () => document.hidden && this.pause();
     document.addEventListener("visibilitychange", hidden);
-    this.off.push(() => watch.disconnect(), () => document.removeEventListener("visibilitychange", hidden));
+    this.off.push(() => watch.disconnect(), () => document.removeEventListener("visibilitychange", hidden), () => view.canvas.removeEventListener("webglcontextlost", runContextLost));
     this.touch();
     this.begin();
     let last = performance.now();
     const frame = (now: number) => {
       this.frameId = requestAnimationFrame(frame);
       this.frame(Math.min((now - last) / 1000, 0.1));
+      if (this.phase === "playing" && this.held === null) runFrame(this.t, now - last);
       last = now;
       root.dataset.ready = "1";
     };
@@ -113,6 +115,8 @@ export class Play {
   /** Fetches everything the live needs. `signal` gives up on it (the page went back). */
   static async open(root: HTMLElement, canvas: HTMLCanvasElement, o: PlayOptions, signal: AbortSignal, silent = false): Promise<Play> {
     const view = new StageView(canvas);
+    // a context lost while the live loads (its textures going up) is told too
+    canvas.addEventListener("webglcontextlost", runContextLost);
     const loading = silent ? Promise.resolve(null) : StageSound.load(o.set.music.sound);
     try {
       const [sound] = await Promise.all([loading, view.load(o.cast, o.set)]);
@@ -120,6 +124,7 @@ export class Play {
       void sound?.ready([...view.cues, "se_quest_icon_0001", "se_quest_icon_0002", "se_quest_missionok_0001", "se_quest_cardchange_0001", "se_quest_cancel_0001"]);
       return new Play(view, sound, o, root);
     } catch (e) {
+      canvas.removeEventListener("webglcontextlost", runContextLost);
       view.dispose();
       void loading.then((s) => s?.close(), () => {}); // the picture may have failed with the sound still on its way
       throw e;
@@ -161,6 +166,7 @@ export class Play {
     this.sound?.stop();
     Object.assign(this.live.auto, { skills: true, collect: true });
     this.skipping = true;
+    runSkipped();
     this.view.quiet(true);
     this.sound?.pause(true); // (nothing's said either)
     while (this.live.state !== "finished") {
@@ -186,6 +192,7 @@ export class Play {
     this.sound?.stop();
     this.sound?.pause(false);
     this.begin();
+    runStarted();
     this.go("countdown");
     await this.sound?.unlock();
     void this.view.loadResult();
@@ -221,6 +228,8 @@ export class Play {
     this.go("playing");
   }
   private finish(): void {
+    const love = this.live.score.total;
+    runFinished(this.t, this.o.set.stage.scores.filter((s) => love >= BigInt(s)).length);
     this.go("clear");
     this.view.state("finish");
     this.sound?.effect("se_quest_livefinish_0001");
