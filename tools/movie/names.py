@@ -1,0 +1,205 @@
+"""Who is who in a movie song, checked by eye (M18; Hikari's tools/hikari/labels.py).
+
+    uv run --no-project --with numpy --with scipy --with opencv-python-headless python -I tools/movie/names.py --song hanasakeba
+
+Each anchor is (member, song frame, x, y): the head point of a detected person at 768 by 432. It names the whole track
+through that detection. When one track carries two names, each frame takes the nearer anchor. A take with no anchors
+is a wide shot whose heads are too small to tell apart, a close-up nobody was tracked in, or backing dancers only.
+Prints, per named take, the share of its frames each member is seen in.
+"""
+
+import argparse
+import sys
+from pathlib import Path
+
+import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from song import song  # noqa: E402
+from tracks import Detections, head, load  # noqa: E402
+
+ANCHORS = {
+    "hanasakeba": {
+        1: [('K', 24, 544, 202), ('Z', 16, 384, 179), ('G', 22, 208, 189)],
+        2: [('S', 58, 526, 215), ('T', 45, 349, 153), ('C', 54, 163, 224)],
+        3: [('R', 84, 142, 211), ('M', 79, 397, 183), ('H', 84, 607, 236)],
+        4: [('K', 138, 467, 236), ('Z', 136, 384, 213), ('G', 136, 288, 226)],
+        5: [('S', 195, 551, 241), ('T', 193, 406, 103), ('C', 193, 155, 184)],
+        7: [('R', 288, 172, 128), ('M', 281, 337, 180), ('H', 282, 647, 185)],
+        8: [('R', 317, 375, 145)],
+        9: [('R', 348, 245, 139), ('M', 344, 392, 158), ('H', 348, 530, 144)],
+        10: [('K', 372, 191, 174)],
+        11: [('G', 399, 430, 139)],
+        12: [('K', 433, 584, 256), ('Z', 445, 388, 199), ('G', 441, 145, 222)],
+        13: [('K', 496, 600, 327), ('Z', 484, 494, 158), ('G', 497, 272, 163)],
+        14: [('G', 546, 327, 204)],
+        15: [('K', 582, 444, 234)],
+        16: [('Z', 635, 219, 120)],
+        17: [('K', 669, 404, 143), ('Z', 666, 264, 246)],
+        19: [('K', 773, 270, 136), ('Z', 763, 368, 218), ('G', 760, 480, 166)],
+        20: [('K', 808, 108, 319), ('Z', 811, 389, 171), ('G', 806, 601, 100)],
+        21: [('Z', 843, 430, 180)],
+        22: [('K', 916, 175, 132), ('Z', 909, 333, 179), ('G', 892, 506, 147)],
+        23: [('S', 1000, 642, 180), ('T', 998, 433, 128), ('C', 997, 351, 203)],
+        24: [('S', 1061, 556, 222), ('T', 1056, 401, 104), ('C', 1049, 271, 258)],
+        25: [('S', 1103, 689, 214), ('T', 1115, 425, 173), ('C', 1094, 115, 247)],
+        26: [('C', 1140, 456, 138)],
+        27: [('C', 1163, 502, 180)],
+        28: [('C', 1175, 476, 152)],
+        29: [('C', 1186, 505, 195)],
+        30: [('S', 1219, 365, 184)],
+        31: [('S', 1254, 138, 238)],
+        32: [('S', 1262, 248, 169)],
+        34: [('S', 1305, 340, 159)],
+        35: [('C', 1318, 362, 207)],
+        36: [('T', 1329, 371, 157)],
+        37: [('S', 1370, 496, 136), ('T', 1370, 324, 149), ('C', 1371, 127, 158)],
+        38: [('S', 1430, 562, 167), ('T', 1429, 382, 180), ('C', 1431, 247, 169)],
+        39: [('S', 1526, 456, 161), ('T', 1515, 381, 160), ('C', 1509, 231, 139)],
+        41: [('R', 1578, 192, 133), ('M', 1582, 378, 114), ('H', 1581, 554, 161)],
+        42: [('M', 1624, 412, 173)],
+        43: [('R', 1642, 289, 308), ('M', 1637, 451, 169)],
+        45: [('M', 1675, 392, 164), ('H', 1672, 729, 310)],
+        46: [('R', 1717, 443, 180)],
+        47: [('H', 1763, 388, 177)],
+        49: [('H', 1792, 387, 313)],
+        51: [('H', 1813, 365, 156)],
+        52: [('R', 1837, 267, 109), ('M', 1840, 391, 92), ('H', 1837, 496, 122)],
+        53: [('H', 1920, 154, 79)],
+        54: [('R', 1943, 645, 196), ('M', 1942, 393, 191), ('H', 1942, 131, 215)],
+        55: [('R', 1978, 336, 153)],
+        56: [('R', 2020, 601, 182), ('M', 2017, 450, 148), ('H', 2019, 258, 161)],
+        58: [('K', 2129, 367, 189)],
+        59: [('Z', 2149, 367, 44)],
+        62: [('S', 2309, 591, 179), ('T', 2305, 426, 131), ('C', 2310, 179, 171)],
+        63: [('R', 2345, 171, 160), ('M', 2344, 325, 151), ('H', 2350, 546, 180)],
+        64: [('K', 2398, 508, 276), ('Z', 2390, 365, 225), ('G', 2399, 249, 249)],
+        65: [('K', 2421, 510, 240), ('Z', 2420, 400, 161), ('G', 2416, 241, 238)],
+        66: [('K', 2437, 142, 202), ('T', 2438, 504, 203), ('C', 2436, 332, 236)],
+        68: [('K', 2549, 597, 194), ('Z', 2538, 379, 173), ('G', 2549, 169, 168), ('C', 2553, 693, 290),
+            ('H', 2553, 80, 254)],
+        69: [('R', 2574, 172, 196), ('M', 2567, 298, 98), ('H', 2566, 680, 218)],
+        70: [('Z', 2620, 351, 170), ('G', 2622, 487, 186), ('S', 2621, 214, 225), ('C', 2622, 144, 243)],
+        72: [('C', 2652, 115, 217)],
+        73: [('S', 2662, 627, 227), ('T', 2662, 380, 175), ('C', 2662, 137, 258)],
+        76: [('K', 2729, 383, 224)],
+        78: [('I', 2906, 267, 143), ('E', 2896, 560, 91)],
+        79: [('I', 2950, 300, 147), ('E', 2941, 523, 216)],
+        80: [('I', 3004, 404, 139), ('E', 3007, 484, 186)],
+        81: [('I', 3036, 483, 103)],
+        82: [('I', 3137, 359, 139), ('E', 3076, 531, 256)],
+        83: [('I', 3278, 251, 132), ('E', 3307, 442, 194)],
+        84: [('I', 3359, 346, 190), ('E', 3372, 423, 196)],
+        85: [('I', 3440, 581, 212)],
+        86: [('I', 3456, 501, 162)],
+        87: [('I', 3530, 325, 151), ('E', 3518, 458, 223)],
+        88: [('I', 3597, 277, 173), ('E', 3596, 397, 240)],
+        89: [('I', 3632, 252, 214), ('E', 3630, 524, 216)],
+        91: [('S', 3753, 415, 229), ('T', 3746, 634, 230), ('C', 3745, 136, 246)],
+        92: [('R', 3841, 128, 119), ('M', 3837, 633, 126), ('H', 3866, 382, 199)],
+        94: [('K', 3940, 385, 162), ('I', 3931, 194, 218)],
+        95: [('R', 3946, 177, 142)],
+        96: [('R', 4041, 338, 197), ('M', 4036, 502, 158)],
+        97: [('G', 4082, 252, 228)],
+        99: [('S', 4244, 401, 101), ('T', 4243, 612, 63), ('C', 4237, 474, 204)],
+        101: [('K', 4340, 376, 159), ('M', 4338, 141, 123), ('I', 4323, 495, 156), ('E', 4341, 253, 198)],
+        102: [('C', 4382, 256, 153), ('R', 4393, 574, 119)],
+        103: [('K', 4425, 391, 170), ('H', 4430, 175, 189)],
+        104: [('K', 4441, 118, 157), ('S', 4439, 318, 201)],
+        105: [('K', 4470, 579, 204), ('H', 4462, 451, 211)],
+        106: [('K', 4493, 383, 207)],
+    },
+}
+
+
+def identities(s, anchors=None):
+    """Detection index per song frame and member (-1: not named), and the track that named it."""
+    anchors = ANCHORS[s.name] if anchors is None else anchors
+    detections, tracks, bounds = Detections(s), load(s), s.bounds
+    pick = np.full((s.frames, len(s.cast)), -1)
+    which = np.full((s.frames, len(s.cast)), -1)
+    for take, marks in anchors.items():
+        named = {}
+        for member, frame, x, y in marks:
+            ids, b, k = detections(frame)
+            gap = np.hypot(*(head(b[ids], k[ids]) - (x, y)).T) if len(ids) else np.array([np.inf])
+            if gap.min() > 35:
+                raise ValueError(f"No detection near {member} at {frame} ({x}, {y})")
+            det = ids[gap.argmin()]
+            owner = [i for i, t in enumerate(tracks[take]) if (frame, det) in zip(t["frames"], t["det"])]
+            if owner:
+                named.setdefault(owner[0], []).append((frame, s.cast.index(member)))
+            else:
+                # A detection too brief to track still names one frame.
+                pick[frame, s.cast.index(member)] = det
+        for i, names in named.items():
+            track = tracks[take][i]
+            at = np.array([f for f, _ in names])
+            for frame, det in zip(track["frames"], track["det"]):
+                j = names[np.abs(at - frame).argmin()][1]
+                if pick[frame, j] < 0:
+                    pick[frame, j] = det
+                    which[frame, j] = i
+        stitch(tracks[take], pick, which, *bounds[take : take + 2])
+    return pick, which
+
+
+def stitch(tracks, pick, which, lo, hi, gap=8):
+    """Carry a name across a short break to an unnamed track that starts
+    (or ends) where the named one stopped, if she is not already in view."""
+    changed = True
+    while changed:
+        changed = False
+        for u, t in enumerate(tracks):
+            if any((which[f] == u).any() for f in t["frames"]):
+                continue
+            first, last = t["frames"][0], t["frames"][-1]
+            size = np.mean([b[3] - b[1] for b in t["box"]])
+            best, score = None, 0.6
+            for j in range(pick.shape[1]):
+                if (pick[first : last + 1, j] >= 0).any():
+                    continue
+                for f, ends in ((first, t["head"][0]), (last, t["head"][-1])):
+                    step = -1 if f == first else 1
+                    for d in range(1, gap + 1):
+                        g = f + step * d
+                        if lo <= g < hi and which[g, j] >= 0:
+                            other = tracks[which[g, j]]
+                            if g not in other["frames"]:
+                                break
+                            near = np.hypot(*(np.array(other["head"][other["frames"].index(g)]) - ends))
+                            if near / size < score:
+                                best, score = j, near / size
+                            break
+            if best is not None:
+                for f, det in zip(t["frames"], t["det"]):
+                    pick[f, best] = det
+                    which[f, best] = u
+                changed = True
+
+
+def keypoints(s, pick):
+    """Named keypoints (frames, members, 17, 3) at 768 by 432, zero where unnamed."""
+    detections = Detections(s)
+    out = np.zeros((s.frames, len(s.cast), 17, 3), np.float32)
+    for n in np.flatnonzero((pick >= 0).any(1)):
+        _, b, k = detections(n)
+        for j in np.flatnonzero(pick[n] >= 0):
+            out[n, j] = k[pick[n, j]]
+    return out
+
+
+def check(s):
+    pick, _ = identities(s)
+    for take in ANCHORS[s.name]:
+        lo, hi = s.bounds[take : take + 2]
+        seen = (pick[lo:hi] >= 0).mean(0)
+        print(take, lo, " ".join(f"{m}{round(100 * v)}" for m, v in zip(s.cast, seen) if v))
+    named = (pick >= 0).any(1).mean()
+    print(f"{len(ANCHORS[s.name])} takes named; someone named in {100 * named:.0f}% of the song's frames")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--song", required=True)
+    check(song(parser.parse_args().song))

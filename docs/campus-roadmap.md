@@ -31,7 +31,7 @@ hasu-web-reader's `docs/data-not-from-the-dump.md`, or a bucket write).
 | M15 | Hikari no Naka de Hana Saite at the outdoor amphitheater | Unity walk (2026-12-24) | #28 |
 | M16 | Start Hikari at the amphitheater and watch the stage change with the song | Unity music and lights (2026-12-24), movie camera, 3D gallery and eight-member dance with planted feet and fitted framing (2026-12-25), named shot by shot in all 40 dancer shots (2026-12-25), audited frame by frame and close-ups sized from the eyes (2026-12-26) | #35, #53 |
 | M17 | Start recorded Fes×LIVE performances at their own walkable stages | M17.0 done (2026-12-25, #72): the shared performance framework, Hikari its first show; M17a done (2026-12-25, #76): The Buds after Snowmelt's six songs on stage 38 from the recording; scoped (2026-12-25): seven steps, Otome Anthology first, off-campus venues reachable | #34, #63–#69 |
-| M18 | Hana Sakeba Yume Kakeru on the field stage: the movie's opening MV in 3D, like M16 | PR 1 merged (2026-12-26, #91): the show on the field stage, the film's 110 takes, the curtain's cues, the school yard's day; the dance next | #86 |
+| M18 | Hana Sakeba Yume Kakeru on the field stage: the movie's opening MV in 3D, like M16 | PR 1 merged (2026-12-26, #91): the show on the field stage, the film's 110 takes, the curtain's cues, the school yard's day. PR 2 in review: the eleven's dance fitted from the film (`tools/movie/`, `MovieDance`) | #86 |
 
 ## M18 — Hana Sakeba Yume Kakeru on the field stage (#86)
 
@@ -66,6 +66,20 @@ PR 1 (`HanaSakebaPerformance`, `HanaSakebaCamera`, `MovieTakes`):
   six-second windows agree to within the 8 kHz alignment's ±0.06 ms, with no edit between (PR 1 had the clip's first sample,
   1.31 s earlier).
 - Left for later: the rose niches inside the staircase hall.
+
+PR 2 (`tools/movie/`, `MovieDance`), the dance:
+- Who is who, checked by eye in 87 of the 110 takes on 1024 px sheets in subagents. Izumi and Ceras were told apart
+  by the game's face icons. The other takes are wide, empty or backup dancers only.
+- Each member's size was measured from the game's avatars (`CampusHanaSakebaTest.MemberSpans`).
+- Marks come from each member's apparent size, and from her eyes' spacing in close-ups.
+- In 37 takes the film draws the members larger than the camera fitted to the set allows. The camera moves along its
+  axis until they stand on a floor at their own height (the user's choice, 2026-12-26).
+- Hikari's fit, for eleven, on the floors under them.
+- Measured in Unity on the held-back frames: 17.1 px median for all joints and 7.5 px for the eyes, at 768 × 432.
+  No pair of frames has both ankles sliding.
+- Left for later: knees and ankles (36 px median: the foot contacts are planned from the marks, not the film's
+  steps); the film's tightest close-ups (still framed looser); a beat-by-beat prior for hidden arms; the 23 unnamed
+  takes; moving Hikari onto `tools/movie/` and `MovieDance`.
 
 ## M17 — Walk to a Fes×LIVE and start it there (#34)
 

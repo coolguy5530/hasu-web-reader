@@ -1,5 +1,6 @@
 using System;
 using System.Collections;
+using System.Linq;
 using HasuCampus;
 using NUnit.Framework;
 using UnityEngine;
@@ -36,6 +37,8 @@ public class CampusHanaSakebaTest : CampusPlayModeTest
         var show = boot.HanaSakeba;
         Assert.IsNotNull(stage, "Run uv run tools/make_manifest.py for the field stage");
         Assert.IsNotNull(show);
+        // PR 1's camera as the film's keys have it: the dance's camera corrections are Dance's.
+        show.DancePath = null;
         Vector3 At(float x, float y, float z) => stage.transform.TransformPoint(new Vector3(x, y, z));
 
         // The audience's ground and the decks' reach don't meet: E works the curtain on the decks.
@@ -164,6 +167,266 @@ public class CampusHanaSakebaTest : CampusPlayModeTest
                 sample = music.Read();
             }
             Debug.Log($"CAMPUS hanasakeba.ogg {sample.position:F3}/{sample.length:F3}s");
+        }
+    }
+
+    // For tools/movie/refine.py and check_alignment.py: what the real rigs did after planting their feet, every song
+    // frame, in the fit's cast order (tools/movie/measured.py).
+    static IEnumerator Measure(Camera cam, HanaSakebaPerformance show, Transform stage, Clock clock)
+    {
+        cam.aspect = 16f / 9;
+        string work = System.IO.Path.GetFullPath(System.IO.Path.Combine("Local", "hanasakeba-fit"));
+        System.IO.Directory.CreateDirectory(work);
+        var ids = new[] {
+            HumanBodyBones.Head, HumanBodyBones.LeftEye, HumanBodyBones.RightEye,
+            HumanBodyBones.LeftUpperArm, HumanBodyBones.RightUpperArm,
+            HumanBodyBones.LeftLowerArm, HumanBodyBones.RightLowerArm,
+            HumanBodyBones.LeftHand, HumanBodyBones.RightHand,
+            HumanBodyBones.LeftUpperLeg, HumanBodyBones.RightUpperLeg,
+            HumanBodyBones.LeftLowerLeg, HumanBodyBones.RightLowerLeg,
+            HumanBodyBones.LeftFoot, HumanBodyBones.RightFoot,
+            HumanBodyBones.LeftToes, HumanBodyBones.RightToes, HumanBodyBones.Hips
+        };
+        var bones = GameObject.Find("Hana Sakeba cast").GetComponentsInChildren<Animator>(true)
+            .Where(a => a.avatar && a.avatar.isHuman).OrderBy(a => a.transform.GetSiblingIndex())
+            .SelectMany(a => ids.Select(a.GetBoneTransform)).ToArray();
+        Assert.AreEqual(ids.Length * HanaSakebaPerformance.Outfits.Length, bones.Length);
+        using (var output = new System.IO.BinaryWriter(System.IO.File.Create(System.IO.Path.Combine(work, "bones.bin"))))
+            for (int frame = 0; frame < HanaSakebaCamera.Frames; frame++)
+            {
+                clock.seconds = HanaSakebaCamera.FrameSeconds(frame) + 0.001f;
+                yield return null;
+                Assert.IsTrue(show.Active);
+                foreach (var bone in bones)
+                {
+                    bool visible = bone && bone.gameObject.activeInHierarchy;
+                    var pos = visible ? stage.InverseTransformPoint(bone.position) : Vector3.zero;
+                    var screen = visible ? cam.WorldToViewportPoint(bone.position) : Vector3.zero;
+                    output.Write(pos.x);
+                    output.Write(pos.y);
+                    output.Write(pos.z);
+                    output.Write(screen.x * 768);
+                    output.Write((1 - screen.y) * 432);
+                }
+            }
+        System.IO.File.Copy(show.DancePath, System.IO.Path.Combine(work, "measured-track.bin"), true);
+    }
+
+    // A dance track for the player's checks: the eleven held on their marks (Ceras up on the gallery, Izumi out), arms
+    // low, every frame the camera one metre forward along its axis.
+    static string Fixture()
+    {
+        int members = HanaSakebaPerformance.Outfits.Length, stride = members * 34 + 4;
+        var data = new float[HanaSakebaCamera.Frames * stride];
+        for (int i = 0; i < HanaSakebaCamera.Frames; i++)
+        {
+            for (int j = 0; j < members; j++)
+            {
+                int p = i * stride + j * 34;
+                float x = j == 10 ? 0 : (j - 5) * 0.8f, z = j == 10 ? -7.5f : 3;
+                data[p] = x;
+                data[p + 1] = z;
+                float[] arm = { -0.31f, 0.21f, 0.08f, 0.92f }, leg = { 0.6f, 0.125f, -0.12f, 0.95f };
+                for (int k = 0; k < 4; k++)
+                {
+                    data[p + 3 + k] = data[p + 7 + k] = arm[k];
+                    data[p + 11 + k] = data[p + 15 + k] = leg[k];
+                }
+                data[p + 25] = j == 9 ? 0 : 1;
+                data[p + 26] = x - 0.12f;
+                data[p + 27] = z;
+                data[p + 29] = -8;
+                data[p + 30] = x + 0.12f;
+                data[p + 31] = z;
+                data[p + 33] = 8;
+            }
+            data[i * stride + members * 34 + 3] = 1;
+        }
+        string path = System.IO.Path.Combine(BundleStore.OutDir, "hanasakeba-dance-test.bin");
+        using var stream = new System.IO.BinaryWriter(System.IO.File.Create(path));
+        stream.Write("HSD2".ToCharArray());
+        foreach (float v in data) stream.Write(v);
+        return path;
+    }
+
+    /// <summary>
+    /// The eleven's dance (MovieDance): on the song's clock, each on the floor under her (the gallery's too), one hidden
+    /// where the track says, the camera moved by the track's correction, and everything gone with Leave. With
+    /// HANASAKEBA_DANCE=1 it plays the local fitted track (tools/movie/fit.py) and records out/clips/hanasakeba-dance/.
+    /// </summary>
+    [UnityTest, Timeout(1800000)]
+    public IEnumerator Dance()
+    {
+        LogAssert.ignoreFailingMessages = true; // Missing scripts in the game bundles.
+        Time.captureFramerate = 30;
+        int cuts = 0;
+        for (int n = 0; n < HanaSakebaCamera.Frames; n++) if (HanaSakebaCamera.IsCut(n)) cuts++;
+        Assert.AreEqual(109, cuts, "tools/movie/song.py's cuts");
+        Assert.AreEqual(0, HanaSakebaCamera.FrameSeconds(0), 0.042f, "song frame 0 at the song's start");
+        var cam = new GameObject("Main Camera") { tag = "MainCamera" }.AddComponent<Camera>();
+        var boot = new GameObject("Campus").AddComponent<CampusBootstrap>();
+        boot.spawnMembers = false;
+        for (int i = 0; i < 27000 && boot.state == CampusBootstrap.State.Loading; i++) yield return null;
+        Assert.AreEqual(CampusBootstrap.State.Ready, boot.state);
+        var stage = boot.Stage;
+        var show = boot.HanaSakeba;
+        Assert.IsNotNull(stage, "Run uv run tools/make_manifest.py for the field stage");
+        Assert.IsTrue(Physics.Raycast(stage.transform.TransformPoint(new Vector3(0, 2, 22)), Vector3.down, out var hit, 6));
+        boot.Follow.yaw = stage.transform.eulerAngles.y + 180;
+        boot.Player.PlaceAt(hit.point, boot.Follow.yaw);
+        for (int i = 0; i < 10; i++) yield return null;
+        var clock = new Clock();
+        show.OpenTrack = _ => clock;
+
+        if (Environment.GetEnvironmentVariable("HANASAKEBA_DANCE") == "1")
+        {
+            Assert.IsTrue(System.IO.File.Exists(show.DancePath), $"No {show.DancePath}: run tools/movie/fit.py");
+            Assert.IsTrue(boot.Interact());
+            yield return Until(() => !show.Preparing, 9000, "the yard and the dancers");
+            Assert.AreEqual(11, show.PerformerCount);
+            // (one frame drawn: the cast's root stays inactive, and unfound, until the dance first draws)
+            clock.seconds = 0;
+            yield return null;
+            if (Environment.GetEnvironmentVariable("HANASAKEBA_MEASURE") == "1")
+                yield return Measure(cam, show, stage.transform, clock);
+            yield return Passages("hanasakeba-dance");
+            show.Leave();
+            for (int i = 0; i < 10; i++) yield return null;
+            if (Environment.GetEnvironmentVariable("HANASAKEBA_BEFORE") == "1")
+            {
+                // The same passages as main has them, before the dance: the stage empty, the film's keyed camera.
+                string path = show.DancePath;
+                show.DancePath = null;
+                Assert.IsTrue(boot.Interact());
+                yield return Until(() => !show.Preparing, 9000, "the yard");
+                yield return Passages("hanasakeba-before");
+                show.Leave();
+                for (int i = 0; i < 10; i++) yield return null;
+                show.DancePath = path;
+            }
+        }
+
+        // The opening takes; the eleven in front of the floral panel; Edel Note on the gallery and down; the finale.
+        IEnumerator Passages(string name)
+        {
+            var clip = ClipRecorder.Begin(name, cam);
+            foreach (var (from, to) in new[] { (0f, 12f), (100f, 106f), (114f, 128f), (176f, 186f) })
+                for (float t = from; t < to; t += 1 / 30f)
+                {
+                    clock.seconds = t;
+                    yield return null;
+                }
+            clip.End();
+        }
+
+        // Once without a dance, so the school yard's bundles (the campus's scene keeps them) are counted before.
+        show.DancePath = null;
+        Assert.IsTrue(boot.Interact());
+        yield return Until(() => !show.Preparing, 9000, "the yard");
+        show.Leave();
+        for (int i = 0; i < 10; i++) yield return null;
+        show.DancePath = Fixture();
+        int before = BundleStore.LoadedCount;
+        Assert.IsTrue(boot.Interact());
+        yield return Until(() => !show.Preparing, 9000, "the yard and the dancers");
+        Assert.AreEqual(11, show.PerformerCount);
+        // Over the crowd, the whole set: a metre forward of the film's key along the camera's axis.
+        clock.seconds = Song(650.92);
+        yield return null;
+        var keyed = new GameObject("keyed").AddComponent<Camera>();
+        keyed.enabled = false;
+        HanaSakebaCamera.Sample(clock.seconds).Apply(keyed, stage.transform, 0, 0, 0, e => stage.FloorUnder(e) + 0.12f);
+        Assert.Less(Vector3.Distance(keyed.transform.position + keyed.transform.forward, cam.transform.position), 0.02f,
+            "the track's camera correction");
+        UnityEngine.Object.Destroy(keyed.gameObject);
+        clock.seconds = Song(740.9);
+        yield return null;
+        var cast = GameObject.Find("Hana Sakeba cast");
+        Assert.IsNotNull(cast);
+        var bodies = cast.GetComponentsInChildren<Animator>(true).Where(a => a.avatar && a.avatar.isHuman)
+            .OrderBy(a => a.transform.GetSiblingIndex()).ToArray();
+        Assert.AreEqual(11, bodies.Length);
+        Assert.IsFalse(bodies[9].gameObject.activeInHierarchy, "Izumi out where the track hides her");
+        Vector3 Local(Animator a, HumanBodyBones b) => stage.transform.InverseTransformPoint(a.GetBoneTransform(b).position);
+        for (int j = 0; j < 11; j++)
+        {
+            if (j == 9) continue;
+            float floor = j == 10 ? stage.FloorUnder(new Vector3(0, 0, -7.5f)) : 0;
+            Assert.That(Local(bodies[j], HumanBodyBones.LeftFoot).y - floor, Is.InRange(0.02f, 0.2f), $"member {j}'s foot on her floor");
+            Assert.That(Local(bodies[j], HumanBodyBones.Hips).y - floor, Is.InRange(0.4f, 1.15f), $"member {j}'s hips");
+        }
+        Assert.Greater(stage.FloorUnder(new Vector3(0, 0, -7.5f)), 3, "Ceras on the gallery");
+        var planted = Local(bodies[0], HumanBodyBones.RightFoot);
+        clock.seconds += 0.5f;
+        yield return null;
+        Assert.Less(Vector3.Distance(planted, Local(bodies[0], HumanBodyBones.RightFoot)), 0.002f, "a held foot stays");
+        Shot(cam, "hanasakeba_dance_fixture", 1280, 720);
+        show.Leave();
+        for (int i = 0; i < 10; i++) yield return null;
+        Assert.IsTrue(cast == null, "the cast gone with Leave");
+        Assert.AreEqual(0, show.PerformerCount);
+        Assert.AreEqual(before, BundleStore.LoadedCount, "all performer bundles released");
+    }
+
+    /// <summary>
+    /// Each member's size for the offline dance fit (tools/movie/stage.py), as tools/hikari/place.py's SPANS: her
+    /// avatar's humanScale, eye to ankle in the rest pose (legs straight: at zero muscles the knees bend), eye to hip and
+    /// shoulder to hip with every muscle at zero, and the eyes' spacing. With HANASAKEBA_SPANS=1 it writes them to
+    /// Local/hanasakeba-fit/spans.txt.
+    /// </summary>
+    [UnityTest, Timeout(300000)]
+    public IEnumerator MemberSpans()
+    {
+        LogAssert.ignoreFailingMessages = true; // Missing scripts in the game bundles.
+        var lines = new System.Collections.Generic.List<string>();
+        foreach (string outfit in HanaSakebaPerformance.Outfits)
+        {
+            string group = "3d_costume_" + outfit;
+            AssetBundle bundle = null;
+            yield return BundleStore.LoadGroup(group, b => bundle = b);
+            Assert.IsNotNull(bundle, $"{group}: run uv run tools/make_manifest.py");
+            var prefab = System.Linq.Enumerable.First(
+                System.Linq.Enumerable.Select(bundle.GetAllAssetNames(), n => bundle.LoadAsset<GameObject>(n)), g => g);
+            var instance = UnityEngine.Object.Instantiate(prefab);
+            var animators = instance.GetComponentsInChildren<Animator>(true);
+            foreach (var a in animators) { a.fireEvents = false; a.enabled = false; }
+            var body = System.Linq.Enumerable.First(animators, a => a.avatar && a.avatar.isHuman);
+            Vector3 Mid(HumanBodyBones l, HumanBodyBones r) =>
+                (body.GetBoneTransform(l).position + body.GetBoneTransform(r).position) / 2;
+            float eyeAnkle = Vector3.Distance(Mid(HumanBodyBones.LeftEye, HumanBodyBones.RightEye),
+                Mid(HumanBodyBones.LeftFoot, HumanBodyBones.RightFoot));
+            using (var handler = new HumanPoseHandler(body.avatar, body.transform))
+            {
+                var pose = new HumanPose();
+                handler.GetHumanPose(ref pose);
+                pose.bodyRotation = Quaternion.identity;
+                pose.bodyPosition = Vector3.up;
+                Array.Clear(pose.muscles, 0, pose.muscles.Length);
+                handler.SetHumanPose(ref pose);
+            }
+            var eyes = Mid(HumanBodyBones.LeftEye, HumanBodyBones.RightEye);
+            var hips = Mid(HumanBodyBones.LeftUpperLeg, HumanBodyBones.RightUpperLeg);
+            var shoulders = Mid(HumanBodyBones.LeftUpperArm, HumanBodyBones.RightUpperArm);
+            float eyeHip = Vector3.Distance(eyes, hips);
+            float shoulderHip = Vector3.Distance(shoulders, hips);
+            float eyeSpacing = Vector3.Distance(body.GetBoneTransform(HumanBodyBones.LeftEye).position,
+                body.GetBoneTransform(HumanBodyBones.RightEye).position);
+            Assert.That(body.humanScale, Is.InRange(0.75f, 1.1f), outfit);
+            Assert.That(eyeAnkle, Is.InRange(0.9f, 1.7f), outfit);
+            Assert.That(eyeHip / eyeAnkle, Is.InRange(0.35f, 0.55f), outfit);
+            Assert.That(eyeSpacing, Is.InRange(0.05f, 0.12f), outfit);
+            lines.Add(string.Format(System.Globalization.CultureInfo.InvariantCulture, "{0} {1:F5} {2:F3} {3:F3} {4:F3} {5:F4}",
+                outfit, body.humanScale, eyeAnkle, eyeHip, shoulderHip, eyeSpacing));
+            UnityEngine.Object.Destroy(instance);
+            yield return null;
+            BundleStore.Release(group);
+        }
+        Debug.Log("CAMPUS member spans\n" + string.Join("\n", lines));
+        if (Environment.GetEnvironmentVariable("HANASAKEBA_SPANS") == "1")
+        {
+            string work = System.IO.Path.GetFullPath(System.IO.Path.Combine("Local", "hanasakeba-fit"));
+            System.IO.Directory.CreateDirectory(work);
+            System.IO.File.WriteAllLines(System.IO.Path.Combine(work, "spans.txt"), lines);
         }
     }
 

@@ -27,6 +27,17 @@ namespace HasuCampus
         /// <summary>Song time (s) of a film time.</summary>
         public static float Song(double movie) => (float)(movie - SongStart);
 
+        /// <summary>The song's film frames, as the dance fit counts them (tools/movie/song.py): song frame 0 is the
+        /// film's frame FirstFrame, the first at or after SongStart.</summary>
+        public const int FirstFrame = 15605, Frames = 4907;
+
+        /// <summary>Song time (s) of song frame n.</summary>
+        public static float FrameSeconds(int n) => Song(MovieTakes.MovieSeconds(FirstFrame + n));
+
+        /// <summary>Whether song frame n is a take's first.</summary>
+        public static bool IsCut(int n) => Cuts.Contains(FirstFrame + n);
+
+
         static int Frame(double seconds) => (int)Math.Round(seconds * 24000 / 1001);
 
         // Film seconds; target x, y, z; yaw, pitch, distance, vertical field of view, bank.
@@ -237,6 +248,10 @@ namespace HasuCampus
             // From high behind the stage, over the eleven to the crowd and the grandstand.
             new Take(K(851.601, 0, 1, 12, 0, 12, 14, 40), K(855.56, 0, 1, 12, 0, 12, 14, 40)),
         };
+
+        // (after Shots: static fields start in order)
+        static readonly System.Collections.Generic.HashSet<int> Cuts =
+            new System.Collections.Generic.HashSet<int>(System.Linq.Enumerable.Select(Shots, s => Frame(s.start)));
 
         /// <summary>The camera at this song time.</summary>
         public static MovieTakes.Shot Sample(float songSeconds)

@@ -1,0 +1,333 @@
+using System;
+using System.Collections;
+using System.IO;
+using System.Linq;
+using UnityEngine;
+using UnityEngine.SceneManagement;
+using static UnityEngine.Mathf;
+using Object = UnityEngine.Object;
+
+namespace HasuCampus
+{
+    /// <summary>
+    /// A movie song's dance, fitted offline from the supplied film (M18; HikariDance for any song): tools/movie/fit.py's
+    /// HSD2 track, one row of 34 channels per member and frame (x, z, yaw, 22 muscles, shown, both feet's x, z, lift and
+    /// yaw) and four camera corrections, played on the song's film-frame clock. Each member stands on the floor under her
+    /// (the deck, a runway, the stairs or the gallery). The track stays local, as the film it comes from.
+    /// </summary>
+    sealed class MovieDance : IDisposable
+    {
+        public const int Layer = 27;
+        const int Channels = 34, CameraChannels = 4;
+
+        /// <summary>What a song's dance plays against.</summary>
+        public sealed class Song
+        {
+            public string Name;
+            /// <summary>Series costume ids (3d_costume_*) in the fit's cast order.</summary>
+            public string[] Outfits;
+            public int Frames;
+            /// <summary>Song time (s) of song frame n, and whether frame n starts a take.</summary>
+            public Func<int, float> Seconds;
+            public Func<int, bool> IsCut;
+            /// <summary>The floor's height under a point of the stage's space, and how far above it the camera keeps.</summary>
+            public Func<Vector3, float> FloorUnder;
+            public float Clearance = 0.12f;
+            /// <summary>When the singing face starts (s).</summary>
+            public float SingFrom;
+        }
+
+        public bool Ready { get; private set; }
+        public int Count { get; private set; }
+        readonly Song song;
+        readonly Dancer[] cast;
+        readonly float[] samples;
+        readonly int stride;
+        readonly Transform root;
+        readonly Scene scene;
+        bool disposed;
+        Light characterLight;
+        int lightMask, lightLayer;
+
+        public float End => song.Seconds(song.Frames - 1) + 1001f / 24000;
+
+        public static MovieDance Open(Transform stage, string path, Song song)
+        {
+            if (!File.Exists(path)) return null;
+            try
+            {
+                long size = new FileInfo(path).Length;
+                if (size != 4 + (long)song.Frames * (Channels * song.Outfits.Length + CameraChannels) * 4)
+                    throw new IOException("Unexpected track length");
+                var bytes = File.ReadAllBytes(path);
+                if (bytes.Length != size || System.Text.Encoding.ASCII.GetString(bytes, 0, 4) != "HSD2")
+                    throw new IOException("Bad track header");
+                int count = (bytes.Length - 4) / 4;
+                var data = new float[count];
+                Buffer.BlockCopy(bytes, 4, data, 0, count * 4);
+                foreach (float x in data)
+                    if (!(x >= -3600 && x <= 3600)) throw new IOException("Invalid pose");
+                return new MovieDance(stage, data, song);
+            }
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
+            {
+                Debug.LogWarning($"[campus] {song.Name} dance unavailable: " + e.Message);
+                return null;
+            }
+        }
+
+        MovieDance(Transform stage, float[] data, Song song)
+        {
+            this.song = song;
+            samples = data;
+            stride = data.Length / song.Frames;
+            cast = new Dancer[song.Outfits.Length];
+            // Scene ownership balances partial bundle loads on Esc, including
+            // shared dependencies with the player and the roaming members.
+            scene = SceneManager.CreateScene(song.Name + " " + Guid.NewGuid().ToString("N"));
+            root = new GameObject(song.Name + " cast").transform;
+            SceneManager.MoveGameObjectToScene(root.gameObject, scene);
+            root.SetPositionAndRotation(stage.position, stage.rotation);
+            root.gameObject.SetActive(false);
+        }
+
+        public IEnumerator Load()
+        {
+            for (int i = 0; i < song.Outfits.Length; i++)
+            {
+                string id = "3d_costume_" + song.Outfits[i];
+                AssetBundle costume = null;
+                yield return BundleStore.LoadGroup(id, b => costume = b, scene);
+                try
+                {
+                    var prefab = Prefab(costume);
+                    if (!prefab) throw new IOException("Missing " + id);
+                    cast[i] = new Dancer(id, Object.Instantiate(prefab, root, false), song.Name);
+                    Count++;
+                }
+                catch (Exception e)
+                {
+                    Debug.LogWarning($"[campus] {song.Name} cast unavailable: " + e);
+                    Dispose();
+                    break;
+                }
+            }
+            if (!disposed)
+            {
+                // ChLight normally illuminates just layer 21. The field camera
+                // omits the campus, so include the performers explicitly.
+                characterLight = Object.FindObjectsOfType<Light>()
+                    .FirstOrDefault(l => l.type == LightType.Directional && l.name == "ChLight");
+                if (characterLight)
+                {
+                    lightLayer = characterLight.gameObject.layer;
+                    characterLight.gameObject.layer = Layer;
+                    lightMask = characterLight.cullingMask;
+                    characterLight.cullingMask |= 1 << Layer;
+                }
+            }
+            Ready = true;
+        }
+
+        static GameObject Prefab(AssetBundle bundle) => !bundle ? null : bundle.GetAllAssetNames()
+            .Select(path => bundle.LoadAsset<GameObject>(path)).FirstOrDefault(g => g);
+
+        /// <summary>The song frame showing at this song time.</summary>
+        public int FrameAt(float seconds)
+        {
+            int n = Clamp(FloorToInt((seconds - song.Seconds(0)) * (24000f / 1001)), 0, song.Frames - 1);
+            while (n + 1 < song.Frames && seconds >= song.Seconds(n + 1)) n++;
+            while (n > 0 && seconds < song.Seconds(n)) n--;
+            return n;
+        }
+
+        public void Draw(float seconds, Camera camera)
+        {
+            if (!Ready || disposed) return;
+            root.gameObject.SetActive(seconds < End);
+            if (seconds >= End) return;
+            int n = FrameAt(seconds);
+            int next = Min(n + 1, song.Frames - 1);
+            float u = next == n || song.IsCut(next) ? 0 : InverseLerp(song.Seconds(n), song.Seconds(next), seconds);
+            // One correction for the whole image, including the scenery, applied to this frame's freshly sampled shot.
+            int last = stride - CameraChannels;
+            float CameraValue(int i) => Lerp(samples[n * stride + last + i], samples[next * stride + last + i], u);
+            var shift = camera.transform.rotation * new Vector3(CameraValue(0), CameraValue(1), CameraValue(3));
+            var eye = root.InverseTransformPoint(camera.transform.position + shift);
+            eye.y = Max(eye.y, song.FloorUnder(eye) + song.Clearance);
+            camera.transform.position = root.TransformPoint(eye);
+            float focalRatio = Exp(Clamp(CameraValue(2), -0.7f, 0.7f));
+            camera.fieldOfView = Min(100, 2 * Rad2Deg * Atan(Tan(camera.fieldOfView * Deg2Rad / 2) / focalRatio));
+            for (int i = 0; i < cast.Length; i++)
+                cast[i].Draw(samples, n * stride + i * Channels, next * stride + i * Channels, u, seconds,
+                    seconds >= song.SingFrom, song.FloorUnder);
+        }
+
+        public void Dispose()
+        {
+            if (disposed) return;
+            disposed = true;
+            if (characterLight)
+            {
+                characterLight.cullingMask = lightMask;
+                characterLight.gameObject.layer = lightLayer;
+            }
+            foreach (var dancer in cast) dancer?.Dispose();
+            Count = 0;
+            if (root) root.gameObject.SetActive(false);
+            if (scene.IsValid() && scene.isLoaded) SceneManager.UnloadSceneAsync(scene);
+        }
+
+        // A stance is authored in stage space. The body pose comes from
+        // Unity first, then the two thigh/shin chains reach the ankle marks
+        // using the lengths and bind rotations of this particular costume.
+        sealed class Leg
+        {
+            readonly Transform thigh, knee, ankle;
+            readonly Quaternion bind;
+            readonly float upper, lower, height;
+            Vector3 target, forward;
+            Quaternion rotation;
+
+            public Leg(Animator body, Transform model, bool left)
+            {
+                thigh = body.GetBoneTransform(left ? HumanBodyBones.LeftUpperLeg : HumanBodyBones.RightUpperLeg);
+                knee = body.GetBoneTransform(left ? HumanBodyBones.LeftLowerLeg : HumanBodyBones.RightLowerLeg);
+                ankle = body.GetBoneTransform(left ? HumanBodyBones.LeftFoot : HumanBodyBones.RightFoot);
+                upper = Vector3.Distance(thigh.position, knee.position);
+                lower = Vector3.Distance(knee.position, ankle.position);
+                height = model.InverseTransformPoint(ankle.position).y;
+                bind = Quaternion.Inverse(model.rotation) * ankle.rotation;
+            }
+
+            public float Reach(Transform stage, float x, float z, float lift, float yaw, float floor)
+            {
+                target = stage.TransformPoint(x, floor + height + lift, z);
+                var facing = stage.rotation * Quaternion.Euler(0, yaw, 0);
+                rotation = facing * bind;
+                forward = facing * Vector3.forward;
+                var delta = thigh.position - target;
+                float reach = upper + lower - 0.0005f;
+                return Sqrt(Max(0, reach * reach - delta.x * delta.x - delta.z * delta.z)) - delta.y;
+            }
+
+            public void Plant()
+            {
+                var line = target - thigh.position;
+                float length = Max(line.magnitude, 0.001f);
+                var axis = line / length;
+                float along = (upper * upper - lower * lower + length * length) / (2 * length);
+                float bend = Sqrt(Max(0, upper * upper - along * along));
+                var pole = Vector3.ProjectOnPlane(forward, axis).normalized;
+                var toKnee = axis * along + pole * bend;
+                thigh.rotation = Quaternion.FromToRotation(knee.position - thigh.position, toKnee) * thigh.rotation;
+                knee.rotation = Quaternion.FromToRotation(ankle.position - knee.position, target - knee.position) * knee.rotation;
+                ankle.rotation = rotation;
+            }
+        }
+
+        sealed class Dancer : IDisposable
+        {
+            readonly Transform model, hips, footL, footR;
+            readonly float sole;
+            readonly Leg left, right;
+            readonly HumanPoseHandler handler;
+            HumanPose pose;
+            readonly FaceBones faceBones;
+            readonly SubBones helpers;
+            readonly FaceRig face;
+            readonly FaceRig.BlinkTiming? blink;
+            readonly int normal, smile, cid;
+            readonly float[] mouth = new float[6];
+
+            public Dancer(string costume, GameObject go, string songName)
+            {
+                cid = CampusBootstrap.CharacterOf(costume);
+                model = go.transform;
+                go.name = songName + " " + cid;
+                var animators = go.GetComponentsInChildren<Animator>(true);
+                var body = animators.First(a => a.avatar && a.avatar.isHuman);
+                foreach (var a in animators) { a.fireEvents = false; a.enabled = false; }
+                hips = body.GetBoneTransform(HumanBodyBones.Hips);
+                footL = body.GetBoneTransform(HumanBodyBones.LeftFoot);
+                footR = body.GetBoneTransform(HumanBodyBones.RightFoot);
+                sole = model.InverseTransformPoint(footL.position).y;
+                left = new Leg(body, model, true);
+                right = new Leg(body, model, false);
+                helpers = SubBones.Create(go);
+                faceBones = FaceBones.Create(go, body);
+                face = FaceRig.Load(costume, go);
+                blink = FaceRig.LoadBlinkTiming(cid);
+                normal = face?.SlotOf(cid == 1043 ? "expression_normal-02" : "expression_normal") ?? 0;
+                smile = face?.SlotOf(cid == 1052 ? "expression_smile-01" : "expression_smile") ?? 0;
+                foreach (var r in go.GetComponentsInChildren<Renderer>(true))
+                {
+                    r.gameObject.layer = Layer;
+                    if (r is SkinnedMeshRenderer skin) skin.updateWhenOffscreen = true;
+                }
+                handler = new HumanPoseHandler(body.avatar, body.transform);
+                handler.GetHumanPose(ref pose);
+                pose.bodyRotation = Quaternion.identity;
+                pose.bodyPosition = Vector3.up;
+            }
+
+            public void Draw(float[] track, int p, int q, float u, float seconds, bool singing, Func<Vector3, float> floorUnder)
+            {
+                bool visible = track[p + 25] > 0;
+                model.gameObject.SetActive(visible);
+                if (!visible) return;
+                if (track[q + 25] == 0) u = 0;
+                float Value(int i) => Lerp(track[p + i], track[q + i], u);
+                model.localRotation = Quaternion.Euler(0, Value(2), 0);
+                model.localPosition = Vector3.zero;
+                var m = pose.muscles;
+                // The same HumanTrait muscle groups used in the calibration.
+                for (int side = 0; side < 2; side++)
+                {
+                    int arm = side == 0 ? 39 : 48;
+                    int leg = side == 0 ? 21 : 29;
+                    for (int k = 0; k < 4; k++)
+                    {
+                        m[arm + k] = Value(3 + side * 4 + k);
+                        m[leg + k] = Value(11 + side * 4 + k);
+                    }
+                    m[arm - 2] = Max(0, m[arm] - 0.25f) * 0.43f;
+                    m[arm - 1] = m[arm + 1] * 0.17f;
+                    m[leg + 5] = (1 - m[leg + 3]) * -0.35f;
+                }
+                for (int k = 0; k < 3; k++)
+                {
+                    m[k] = m[k + 3] = Value(19 + k);
+                    m[k + 6] = m[k] * 0.5f;
+                    m[k + 12] = Value(22 + k);
+                }
+                for (int j = 59; j < 75; j += 4)
+                    m[j] = m[j + 2] = m[j + 3] = singing ? -0.14f : 0.68f;
+                handler.SetHumanPose(ref pose);
+                var h = model.parent.InverseTransformPoint(hips.position);
+                float lowest = Min(model.parent.InverseTransformPoint(footL.position).y,
+                    model.parent.InverseTransformPoint(footR.position).y);
+                float x = Value(0), z = Value(1);
+                model.localPosition = new Vector3(x - h.x, sole - lowest + floorUnder(new Vector3(x, 0, z)), z - h.z);
+                // A straight leg cannot reach sideways at full extension.
+                // Lower the pelvis only as far as the more extended leg needs.
+                float lx = Value(26), lz = Value(27), rx = Value(30), rz = Value(31);
+                float a = left.Reach(model.parent, lx, lz, Value(28), Value(29), floorUnder(new Vector3(lx, 0, lz)));
+                float b = right.Reach(model.parent, rx, rz, Value(32), Value(33), floorUnder(new Vector3(rx, 0, rz)));
+                model.localPosition += Vector3.up * Min(0, Min(a, b));
+                left.Plant();
+                right.Plant();
+                helpers?.Update();
+                faceBones?.Copy();
+                if (face == null) return;
+                float close = blink.HasValue ? FaceRig.StoryBlinkAt(blink.Value, seconds + cid * 0.13) : 0;
+                // No microphone to open the mouth by: the singing face keeps its smile.
+                mouth[0] = 0;
+                mouth[5] = 1;
+                face.Apply(smile, normal, singing ? 0.74f : 0.42f, mouth, close);
+            }
+
+            public void Dispose() => handler.Dispose();
+        }
+    }
+}

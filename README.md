@@ -168,8 +168,10 @@ follows the song's 110 takes in the supplied movie (10:50.8 to 14:15.5): over th
 end, up over the middle runway, behind the stage out to the grandstand. The curtain closes over the floral panel and
 parts on the staircase at the film's cue, 12:45, and the walk's set comes back afterwards. The sky is the day dome of the
 story's school yard set (`ppadv159_schoolyard`) while it plays. Drag and scroll as at Hikari; **Esc** or **Leave**
-returns to the walk. The game has no music, motion or MV for the song. The film's backup dancers and crowd are left out,
-and the members come with the dance in M18's next step ([approved](docs/data-not-from-the-dump.md)).
+returns to the walk. The game has no music, motion or MV for the song. The film's backup dancers and crowd are left out
+([approved](docs/data-not-from-the-dump.md)). The eleven dance where the film has them, in their series 3033 outfits,
+if a dance track fitted from the film is in `Local/hanasakeba-dance.bin` or `~/.cache/hasu-campus/`. Without it the
+stage stays empty. See [Fitting a movie song's dance](tools/movie/README.md).
 Put the song in `Local/hanasakeba.ogg` or `~/.cache/hasu-campus/hanasakeba.ogg`, and rerun
 `uv run tools/make_manifest.py` for the sky. `tools/movie/wire.py` draws the stage's outline over a movie frame
 through a take's camera, and `tools/movie/solve.py` fits a camera to marked points, without a Unity run. Keep the
