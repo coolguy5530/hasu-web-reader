@@ -24,12 +24,6 @@ Other sessions have these. Check before starting something that overlaps.
 
 ## Choreo viewer (`live.html`)
 
-- **Venue particles: stages 02 and 21 lack the inactive systems #35's exporter adds** (#614) (2026-12-26, from #505): a fresh
-  `--venue` export adds 02's `StarShine/StarPinpoint` and six of 21's cloud systems (moon, tsubasa, costume change), stored
-  inactive for a timeline to switch on; #505 uploaded only its own fields. Re-export, check the moments they're switched on
-  against the archive, upload **(ask)**.
-- **Separate-axis Rotation over Lifetime without a 3D start rotation** (#615) (2026-12-26, from #505): fes-20251031's
-  `DownKamifubuki` spins on x and y but is drawn spinning about z only. Check in the Unity particle oracle first.
 - **Exports and screenshots leave out the cover still** (#400) (2026-12-22, from #399's review): a cover is a DOM image over
   the canvas, so MP4 export, screenshots and Photo Studio save the 3D stage under it (the 13 audio-only streams, and
   since #399 the On air view of any stream with covers). Draw the active cover into the captured frame.
