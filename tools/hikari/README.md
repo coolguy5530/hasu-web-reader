@@ -27,6 +27,10 @@ HIKARI_CALIBRATE=1 node tools/run_unity.mjs -runTests -testPlatform PlayMode \
   -testResults "$PWD/out/calibration.xml" -logFile "$PWD/out/calibration.log"
 uv run --python 3.14 tools/hikari/reconstruct.py /path/to/movie.mkv \
   --weights /path/to/yolo11x-pose.pt --device mps
+HIKARI_MEASURE=1 node tools/run_unity.mjs -runTests -testPlatform PlayMode \
+  -testFilter CampusDanceTest.StartAndStop \
+  -testResults "$PWD/out/measured.xml" -logFile "$PWD/out/measured.log"
+uv run --with numpy --with scipy python -B tools/hikari/refine.py
 ```
 
 Use `--device cpu` without Apple Silicon. The fit writes `Local/hikari-dance.bin` and keeps its working
@@ -41,13 +45,35 @@ particular edit. The song starts at 1:10:06.241. Decoding preserves the movie's 
 2. `reconstruct.py` detects COCO body landmarks on the movie frames. `blocking.py` projects the
    estimated stage positions into the camera. A one-to-one assignment uses projected head position,
    visible height and continuity within each shot to assign detections to members.
-3. `gestures.py` provides poses for obscured limbs, turns and overhead shots. `fit.py` adjusts each
-   member's placement and muscles to reduce the distance between projected and detected joints.
-   Penalties limit frame-to-frame jitter, foot sliding and overlaps. Smoothing stops at cuts.
-4. `HikariDance` reads the local file on demand. The header is `HSD1`, followed by 2,772 frames of eight
-   rows, each containing 26 little-endian floats. Each row holds stage x/z and yaw, four muscles for
-   each arm and leg, three torso and three head channels, then visibility. The order is Kaho, Sayaka,
-   Rurino, Ginko, Kosuzu, Hime, Izumi, Ceras.
+3. `gestures.py` provides poses for obscured limbs and overhead shots. `fit.py` fits shared camera
+   motion, one stage mark per member per shot, and individual muscle channels together. The marks
+   follow formation changes in `blocking.py`. Each hip can shift up to 5.5 cm along each horizontal
+   axis about its mark. Camera curves stop at edits. Every sixth frame's detected landmarks are
+   omitted from the fitting losses.
+4. `registration.py` plans alternating contacts for travel or a turn. During a hold both feet
+   keep their marks. In Unity the knees bend according to each avatar's actual thigh and shin
+   lengths to keep the supporting ankle fixed on the deck. A jump in playback time samples the
+   same marks as continuous playback.
+5. At 1:23.878–1:26.047, the five front members turn and exchange the raised arm while the rear
+   three face away. `windmill.py` fits the formation to marked head positions and gives the arms
+   and feet their own cues. The flare obscures part of this shot. Those poses are interpolated.
+6. `HIKARI_MEASURE=1` records the projected bones, including the effect of planting feet.
+   `refine.py` uses this recording to correct the camera without changing any body poses.
+   It leaves the separately fitted windmill shot alone. To evaluate the result, run the
+   measurement command again on the final track, then
+   `uv run --with numpy --with scipy python -B tools/hikari/check_alignment.py`.
+   Pass `--before /path/to/earlier/bones.bin` to compare the same frames across two runs.
+   The windmill score uses the fitting marks. Other scores use confident detections on held-back
+   frames at 768 × 432. They measure projected joints, not agreement of the whole silhouette.
+
+## Local file
+
+`HSD2` has 2,772 frames, each containing eight rows of 34 little-endian floats followed by four
+camera values. Each row carries the previous 26 values (stage x/z, yaw, four muscles per arm and
+leg, three torso and three head channels, visibility), then left and right foot x/z, lift and yaw.
+The camera values are horizontal and vertical shifts in camera space, log focal length multiplier
+and forward shift. The order is Kaho, Sayaka, Rurino, Ginko, Kosuzu, Hime, Izumi, Ceras.
+The player still accepts `HSD1` files, which lack camera corrections and contact marks.
 
 Depth, hidden limbs and member assignments are estimates. A single view does not resolve every
 occlusion or distinguish the performers reliably at long range. Positions can change on a camera cut.

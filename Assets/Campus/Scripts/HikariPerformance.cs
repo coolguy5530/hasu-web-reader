@@ -75,7 +75,7 @@ namespace HasuCampus
         {
             var shot = HikariCamera.Sample(seconds, field.HasCredits);
             shot.Apply(camera, transform, view.Yaw, view.Pitch, view.Distance);
-            dance?.Draw(seconds);
+            dance?.Draw(seconds, camera);
             field.Draw(seconds);
         }
 

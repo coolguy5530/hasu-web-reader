@@ -122,7 +122,8 @@ Optional, for the supplied 1080p cut only, with ffmpeg on PATH:
 This writes the monochrome credit lettering and end marks to `Local/hikari-credits/`. The camera centers
 each framed view if those files are absent. The old `hikari-screens` movie clips are no longer used.
 
-For the dancers, put the fitted track beside the song. Rerun `uv run tools/make_manifest.py` to include
+For the dancers, put the fitted track beside the song. Refit older tracks for the camera corrections,
+planted feet and 1:25 turn. Rerun `uv run tools/make_manifest.py` to include
 the eight LiveMic props. See [Reconstructing Hikari](tools/hikari/README.md) to fit a track from the
 supplied movie. Keep the movie, the pose data and the soundtrack out of Git and public clips.
 

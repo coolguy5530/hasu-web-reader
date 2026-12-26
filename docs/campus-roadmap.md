@@ -28,7 +28,7 @@ hasu-web-reader's `docs/data-not-from-the-dump.md`, or a bucket write).
 | M12 | A Unity version, after browser v1 (the browser stays the shared-link version) | in progress (this repo): faces (#1), talking, minimap, members near you, character menu (2026-12-23); walk and run on the story's own loops (no seam, run 2.87 m/s; 2026-12-23) | #14 |
 | M14 | Bloom Garden Party on the sports field, with three sets to cycle through | Unity walk (2026-12-23) | #19 |
 | M15 | Hikari no Naka de Hana Saite at the outdoor amphitheater | Unity walk (2026-12-24) | #28 |
-| M16 | Start Hikari at the amphitheater and watch the stage change with the song | Unity music and lights (2026-12-24), movie camera, 3D gallery and optional eight-member dance (2026-12-25) | #35, #53 |
+| M16 | Start Hikari at the amphitheater and watch the stage change with the song | Unity music and lights (2026-12-24), movie camera, 3D gallery and eight-member dance with planted feet and fitted framing (2026-12-25) | #35, #53 |
 | M17 | Start recorded Fes×LIVE performances at their own walkable stages | M17.0 done (2026-12-25, #72): the shared performance framework, Hikari its first show; scoped (2026-12-25): seven steps, Otome Anthology first, off-campus venues reachable | #34, #63–#69 |
 
 ## M17 — Walk to a Fes×LIVE and start it there (#34)
@@ -148,6 +148,13 @@ It loads the eight series 3033 humanoid avatars into a separate scene when the s
 the muscles through `HumanPoseHandler` as in the game's `MotionController.UpdateHumanoidParameters`
 (5.1.0, RVA 0x4FD0150). The actor layer is visible on both sides of the dissolve. The gallery keeps
 its miniature sets. The actor scene and its bundle references go away on exit, including exits during loading.
+
+The revised track fits camera motion separately from foot placement. Between 1:23.878 and 1:26.047,
+the windmill turn uses individual arm and pivot cues. On 2026-12-25, against the #71 render, the median
+projection error over 9,245 held-back joint detections went from 29.57 to 15.74 px at 768 × 432.
+Both ankles moved horizontally faster than 10 cm/s in 9,463 of 16,624 active member-frame pairs
+before and zero after, excluding cuts. This measures foot support. Step timing and occluded limb
+positions are still estimates.
 
 ## M6 — A living campus (#5)
 

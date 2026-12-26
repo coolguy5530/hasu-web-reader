@@ -1,5 +1,5 @@
 """The 43 shots. Initial 3D formations, then a one-to-one assignment of
-visible people to projected members. The camera is frozen during fitting.
+visible people to projected members. These poses seed a joint camera and body fit.
 An absent member is out of shot. The cutaway to the audience has no dancers.
 """
 
@@ -115,22 +115,22 @@ def mix(a, b, u, v):
 # Opening overhead: the orange bob is down and left of center.
 ring = circle("GHCRKSIZ", 1.07, 21)
 block(0, ring)
-block(1, mix(ring, circle("GHCRKSIZ", 1.27, 21), 80, 132))
-block(2, {"K": (0.27, 0.06, 157)})
+block(1, circle("GHCRKSIZ", 1.16, 21))
+block(2, {"K": (0.23, -0.38, 162)})
 # Audience cutaway
 for q in [3, 4, 5]:
     block(q, {})
 opening = line(
     "IZSKGRHC",
     [
-        (-2.74, 0),
-        (-2.28, 1.28),
-        (-1.25, -0.65),
+        (-2.18, 0),
+        (-1.6, 1.28),
+        (-1.03, -0.65),
         (0, -1.17),
         (0.49, 1.51),
-        (1.35, -0.65),
-        (2.18, 1.18),
-        (2.8, 0.03),
+        (1.05, -0.65),
+        (1.61, 1.18),
+        (2.19, 0.03),
     ],
 )
 block(6, mix(circle("GHCRKSIZ", 1.03, 21), opening, 310, 361))
@@ -144,7 +144,7 @@ block(
             (427, 0.16, -1.68, 132),
             (438, 0.34, -1.67, 164),
         ],
-        "Z": (-1.53, 0.32, 172),
+        "Z": (-1.19, 0.32, 172),
     },
     7,
 )
@@ -166,27 +166,39 @@ block(
     35,
 )
 block(12, opening)
-block(13, {"R": (0.13, -0.94, 164)})
+block(13, {"R": (0.13, -1.29, 164)})
 block(14, opening)
 block(15, line("RKS", [(-1.15, -0.51, 25), (0, 0.09, 0), (1.17, -0.45, -25)]), -5)
-block(16, {"S": (0.17, -1.61, 162)})
+block(16, {"S": (0.11, -2.64, 162)})
 block(17, opening)
-trio = line("SKR", [(-0.76, -2.2), (0, -2.47), (0.76, -2.2)])
-block(18, {**mix(opening, {**opening, **trio}, 885, 949)})
+# The outer singers step in at the beginning, then hold their marks
+# throughout the moving trio close-up.
+block(
+    18,
+    {
+        **line("IZGHC", [(-3.12, 0.26), (-2.47, 1.74), (0.97, 2.79), (2.45, 1.66), (3.17, 0.17)]),
+        **mix(
+            line("SKR", [(-1.46, 0.20), (0, -0.32), (1.49, 0.19)]),
+            line("SKR", [(-0.65, -1.30), (0, -1.36), (0.65, -1.30)]),
+            891,
+            946,
+        ),
+    },
+)
 block(
     19,
     {
         "H": [
-            (1067, -1.19, 0.22, 257),
-            (1080, -1.25, -0.58, 202),
-            (1105, 0.93, -1.31, 162),
-            (1128, 1.45, -0.32, 130),
-            (1149, 1.22, -0.39, 112),
+            (1067, 0, 0, 257),
+            (1080, 0, 0, 214),
+            (1105, 0, 0, 164),
+            (1128, 0, 0, 98),
+            (1149, 0, 0, 74),
         ],
-        "R": (-2.67, 0.52, 127),
+        "R": (0.66, 1.49, 127),
         "K": (-1, 1.52, 180),
         "S": (1.45, 1.6, 154),
-        "Z": (1.65, 1.02, 180),
+        "Z": (1.65, 2.24, 180),
         "I": (0.03, 2.45, 180),
         "G": (-1.86, 2.04, 147),
         "C": (1.79, 2.43, 133),
@@ -208,7 +220,7 @@ block(
         ],
     ),
 )
-block(21, {"Z": (-0.18, -2.61, 120), "S": (0.24, -2.46, 228)}, 8)
+block(21, {"Z": (-0.21, -2.27, 120), "S": (0.24, -2.16, 228)}, 8)
 block(
     22,
     line(
@@ -253,11 +265,14 @@ def arc(chars, frames, radius, off=0):
     return out
 
 
-block(26, arc("HGZ", [1546, 1586, 1614], 2.0))
+# The view sweeps from Hime through Ginko to Kosuzu. The camera runs
+# inside the formation here; placing the members between it and the center
+# reverses the apparent travel and forces the fit to drag them sideways.
+block(26, arc("HGZ", [1547, 1584, 1618], -1.48))
 outside = circle("GZISKRCH", 2.87, 0, True)
-block(27, mix(outside, circle("GZISKRCH", 2.47, 0), 1615, 1685))
-block(28, mix(circle("GZISKRCH", 2.47, 0), circle("GZISKRCH", 1.4, 0), 1686, 1741))
-block(29, line("SKR", [(-0.79, -1.44), (0, -1.61), (0.79, -1.44)]))
+block(27, outside)
+block(28, mix(outside, circle("GZISKRCH", 1.4, 0), 1686, 1741))
+block(29, line("SKR", [(-0.67, -0.98), (0, -1.17), (0.67, -0.98)]))
 # Gold: tight huddle to large circle as the camera moves around the stage.
 goldorder = "RKSGZICH"
 out = circle(goldorder, 2.47, 32, False)
@@ -283,7 +298,7 @@ block(33, line("RKS", [(-1.51, -1, 157), (0, -0.88, 180), (1.48, -1.1, 206)]))
 block(
     34,
     {
-        **arc("IZGHC", [2177, 2200, 2220, 2244, 2270], 2.52),
+        **arc("IZGHC", [2177, 2200, 2220, 2244, 2270], 2.04),
         **line("RSK", [(-0.68, 1.14), (0.93, 1.27), (0.12, 2.2)]),
     },
 )
@@ -306,7 +321,7 @@ block(
 block(
     36,
     {
-        **arc("RKS", [2306, 2332, 2368], 2.26),
+        **arc("RKS", [2306, 2332, 2368], 1.92),
         **line("CZGHI", [(-2.16, -0.32), (-1.28, 1.43), (0.16, 2), (1.83, 1.16), (2.13, -0.26)]),
     },
 )
@@ -315,7 +330,7 @@ block(37, finalring)
 block(38, finalring)
 block(39, mix(circle("KRCHGZIS", 2.17, 0), circle("KRCHGZIS", 1.39, 0), 2455, 2526))
 block(40, circle("KRCHGZIS", 1.14, 0))
-block(41, {"K": (0.03, -2.43, 184)})
+block(41, {"K": (0.03, -2.12, 184)})
 block(42, mix(circle("GZISKRCH", 1.37, 0, False), circle("GZISKRCH", 2.04, 0, False), 2622, 2680))
 
 

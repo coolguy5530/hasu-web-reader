@@ -122,15 +122,16 @@ public class CampusDanceTest : CampusPlayModeTest
         public void Dispose() { }
     }
 
-    // No film or music needed. Use two arm positions in a local test file
-    // when the private track isn't installed.
+    // A pan across eight held marks. The bodies shift their weight and
+    // raise an arm; the right ankle then lifts, travels and lands.
     static string Fixture()
     {
-        var data = new float[2772 * 8 * 26];
+        const int stride = 8 * 34 + 4;
+        var data = new float[2772 * stride];
         for (int i = 0; i < 2772; i++)
         for (int j = 0; j < 8; j++)
         {
-            int p = (i * 8 + j) * 26;
+            int p = i * stride + j * 34;
             data[p] = (j % 4 - 1.5f) * 1.3f;
             data[p + 1] = j / 4 - 0.5f;
             data[p + 2] = 180;
@@ -139,12 +140,64 @@ public class CampusDanceTest : CampusPlayModeTest
             data[p + 6] = data[p + 10] = data[p + 14] = data[p + 18] = 1;
             data[p + 11] = data[p + 15] = 0.6f;
             data[p + 25] = 1;
+            float move = Mathf.InverseLerp(365, 390, i);
+            float step = Mathf.InverseLerp(390, 396, i);
+            data[p + 26] = data[p] + 0.16f;
+            data[p + 27] = data[p + 1];
+            data[p + 29] = 172;
+            data[p + 30] = data[p] - 0.16f - 0.10f * step;
+            data[p + 31] = data[p + 1];
+            data[p + 32] = 0.09f * Mathf.Sin(Mathf.PI * step);
+            data[p + 33] = 188;
+            data[p] += 0.035f * Mathf.Sin(Mathf.PI * move);
+            data[i * stride + 8 * 34] = 0.4f * move;
         }
         string path = Path.Combine(BundleStore.OutDir, "dance-test.bin");
         using var stream = new BinaryWriter(File.Create(path));
-        stream.Write("HSD1".ToCharArray());
+        stream.Write("HSD2".ToCharArray());
         foreach (float v in data) stream.Write(v);
         return path;
+    }
+
+    // Optional second pass for tools/hikari/refine.py. Export what the
+    // real rigs did after leg placement, in the same order as the fit.
+    static IEnumerator Measure(Camera cam, HikariPerformance show, Transform stage, Song clock)
+    {
+        cam.aspect = 16f / 9;
+        Directory.CreateDirectory(Work);
+        var ids = new[] {
+            HumanBodyBones.Head, HumanBodyBones.LeftEye, HumanBodyBones.RightEye,
+            HumanBodyBones.LeftUpperArm, HumanBodyBones.RightUpperArm,
+            HumanBodyBones.LeftLowerArm, HumanBodyBones.RightLowerArm,
+            HumanBodyBones.LeftHand, HumanBodyBones.RightHand,
+            HumanBodyBones.LeftUpperLeg, HumanBodyBones.RightUpperLeg,
+            HumanBodyBones.LeftLowerLeg, HumanBodyBones.RightLowerLeg,
+            HumanBodyBones.LeftFoot, HumanBodyBones.RightFoot,
+            HumanBodyBones.LeftToes, HumanBodyBones.RightToes, HumanBodyBones.Hips
+        };
+        var bones = GameObject.Find("Hikari cast").GetComponentsInChildren<Animator>(true)
+            .Where(a => a.avatar && a.avatar.isHuman).OrderBy(a => a.transform.parent.name)
+            .SelectMany(a => ids.Select(a.GetBoneTransform)).ToArray();
+        Assert.AreEqual(ids.Length * 8, bones.Length);
+        using var output = new BinaryWriter(File.Create(Path.Combine(Work, "bones.bin")));
+        for (int frame = 0; frame < 2772; frame++)
+        {
+            clock.time = HikariCamera.Seconds(frame);
+            yield return null;
+            Assert.IsTrue(show.Active);
+            foreach (var bone in bones)
+            {
+                bool visible = bone && bone.gameObject.activeInHierarchy;
+                var pos = visible ? stage.InverseTransformPoint(bone.position) : Vector3.zero;
+                var screen = visible ? cam.WorldToViewportPoint(bone.position) : Vector3.zero;
+                output.Write(pos.x);
+                output.Write(pos.y);
+                output.Write(pos.z);
+                output.Write(screen.x * 768);
+                output.Write((1 - screen.y) * 432);
+            }
+        }
+        File.Copy(show.DancePath, Path.Combine(Work, "measured-track.bin"), true);
     }
 
     [UnityTest, Timeout(600000)]
@@ -164,7 +217,19 @@ public class CampusDanceTest : CampusPlayModeTest
         var track = new Song();
         show.OpenTrack = _ => track;
         show.CreditDirectory = null;
-        if (!File.Exists(show.DancePath)) show.DancePath = Fixture();
+        if (System.Environment.GetEnvironmentVariable("HIKARI_MEASURE") == "1")
+        {
+            Assert.IsTrue(File.Exists(show.DancePath));
+            Assert.IsTrue(boot.Interact());
+            while (show.Preparing) yield return null;
+            Assert.AreEqual(8, show.PerformerCount);
+            yield return null;
+            yield return Measure(cam, show, stage, track);
+            show.Leave();
+            for (int i = 0; i < 8; i++) yield return null;
+            track.time = 0;
+        }
+        show.DancePath = Fixture();
         var light = GameObject.Find("ChLight").GetComponent<Light>();
         int originalMask = light.cullingMask, originalLayer = light.gameObject.layer;
         int before = BundleStore.LoadedCount;
@@ -186,8 +251,18 @@ public class CampusDanceTest : CampusPlayModeTest
         Assert.AreEqual(8, bodies.Length);
         var hand = bodies[0].GetBoneTransform(HumanBodyBones.RightHand);
         var at = hand.position;
-        track.time = HikariCamera.Seconds(390);
-        yield return null;
+        var feet = bodies.SelectMany(a => new[] { a.GetBoneTransform(HumanBodyBones.LeftFoot),
+            a.GetBoneTransform(HumanBodyBones.RightFoot) }).ToArray();
+        var planted = feet.Select(t => t.position).ToArray();
+        float imageX = cam.WorldToViewportPoint(planted[0]).x;
+        for (int i = 366; i <= 390; i++)
+        {
+            track.time = HikariCamera.Seconds(i);
+            yield return null;
+            for (int j = 0; j < feet.Length; j++)
+                Assert.Less(Vector3.Distance(planted[j], feet[j].position), 0.001f, $"foot {j} slid at {i}");
+        }
+        Assert.Greater(Mathf.Abs(cam.WorldToViewportPoint(planted[0]).x - imageX), 0.02f, "camera must pan");
         Assert.Greater(Vector3.Distance(at, hand.position), 0.04f, "the wrist should move");
         foreach (var a in bodies)
         {
@@ -199,6 +274,18 @@ public class CampusDanceTest : CampusPlayModeTest
         track.time = HikariCamera.Seconds(365);
         yield return null;
         Assert.Greater(Vector3.Distance(liftedHand, hand.position), 0.04f);
+        // Jump straight to mid-swing and back. Contacts are sampled by
+        // time, so they must not depend on what frame was viewed last.
+        track.time = HikariCamera.Seconds(393);
+        yield return null;
+        Assert.Less(Vector3.Distance(planted[0], feet[0].position), 0.001f);
+        Assert.That(feet[1].position.y - planted[1].y, Is.InRange(0.088f, 0.092f));
+        track.time = HikariCamera.Seconds(396);
+        yield return null;
+        Assert.That(Vector3.Distance(planted[1], feet[1].position), Is.InRange(0.098f, 0.102f));
+        track.time = HikariCamera.Seconds(378);
+        yield return null;
+        Assert.Less(Vector3.Distance(planted[1], feet[1].position), 0.001f);
         track.time = 104;
         yield return null;
         var renderer = hand.GetComponentInParent<Animator>().GetComponentInChildren<SkinnedMeshRenderer>();
