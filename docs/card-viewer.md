@@ -171,8 +171,9 @@ displayed under each playable voice line on the card page (credited and linked b
   decodes), its play button spins, and the tapped Voices row spins with a thin download line (`lineLoading`). The gacha's popup has no bar
   or list (the user's call).
 - Beta only besides the English: the playing line's subtitles inside its Voices row with the phrase highlighted, and
-  transcripts collapsed by default. (Beta's slice has its own full screen for the movies from #459, a fixed overlay on
-  an iPhone; `main`'s, below, came after it, 2026-12-25.)
+  transcripts collapsed by default, and a replay button (↺, from #459) with the picture's buttons while a get or
+  training movie is full screen. The beta's full screen is `main`'s (below) since 2026-12-26, in place of #459's own
+  (a fixed overlay on an iPhone, a close button at the top right).
 
 ## The page
 
