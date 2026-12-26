@@ -350,7 +350,8 @@ export class SystemSim {
   get prewarmTime(): number {
     const s = this.sys;
     if (!s.prewarm || !s.looping) return 0;
-    return Math.max(1, Math.ceil(maxOf(s.life) / Math.max(STEP, s.duration) - 1e-6)) * s.duration;
+    const d = Math.max(1e-6, s.duration);
+    return Math.max(1, Math.ceil(maxOf(s.life) / d - 1e-6)) * d;
   }
 
   /**
@@ -583,7 +584,8 @@ export class SystemSim {
       pos: lp, vel, anim: [0, 0, 0], total: [0, 0, 0],
       age: 0, life: mm(this.cur.life, t, R()), rot, angVel: ro && constant(ro.z) ? mm(ro.z, 0, r[9]) * spin : 0, spin,
       size0: [size, sizeY, sizeZ], color0: color, force, r,
-      ...(s.rotationX !== undefined && s.rotationY !== undefined ? { rotXY: [mm(s.rotationX, t, R()), mm(s.rotationY, t, R())] as [number, number] } : {}),
+      // (Flip Rotation isn't applied to these: no 3D-rotated system flips, so how Unity does it wasn't measured)
+      rotXY: s.rotationX !== undefined && s.rotationY !== undefined ? [mm(s.rotationX, t, R()), mm(s.rotationY, t, R())] : undefined,
       row: s.uv && s.uv.anim === 1 ? (s.uv.rowMode === 1 ? Math.floor(R() * s.uv.tilesY) : s.uv.row) : 0,
     };
     p.total = [...p.vel];
@@ -740,11 +742,11 @@ export interface CameraBasis { pos: V3; right: V3; up: V3; fwd: V3; tanHalfFov?:
  * across and keep their length, and mesh particles aren't limited at all. Without an aspect it's the view's height.
  */
 function capSize(sim: SystemSim, c: V3, cam: CameraBasis, size: number): number {
-  const { maxSize: max = Infinity, minSize: min = 0 } = sim.sys.renderer;
+  const { maxSize: max, minSize: min = 0 } = sim.sys.renderer;
   if (!cam.tanHalfFov) return size;
   const depth = (c[0] - cam.pos[0]) * cam.fwd[0] + (c[1] - cam.pos[1]) * cam.fwd[1] + (c[2] - cam.pos[2]) * cam.fwd[2];
   const view = 2 * Math.max(0, depth) * cam.tanHalfFov * (cam.aspect ?? 1);
-  return Math.max(Math.min(size, max * view), min * view);
+  return Math.max(max === undefined ? size : Math.min(size, max * view), min * view);
 }
 
 const add = (a: V3, b: V3, k = 1): V3 => [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k];

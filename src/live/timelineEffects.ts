@@ -518,8 +518,8 @@ export class VenueEffects {
     }
     // the rest of the time on the prewarms of those switched off, so they're ready when a timeline switches them on
     for (const p of this.playing) {
-      if (!p.off || p.never || !p.prewarmed || this.tracking(p) || performance.now() >= deadline) continue;
-      if (!p.sim.warm(deadline)) this.ready = false;
+      if (!p.off || p.never || !p.prewarmed || this.tracking(p)) continue;
+      if (!p.sim.warm(deadline)) this.ready = false; // (a frame more, even paused, until every one is done)
     }
   }
 
