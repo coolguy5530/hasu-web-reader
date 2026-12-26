@@ -2105,9 +2105,10 @@ Buds' timelines have none; the beach's timelines aren't in the dump, so its `Fir
   - Prewarm plays as many whole cycles as the longest-lived particle needs (duration 5, lifetime 12, 4 a second
     starts with 48 particles, the oldest 11.8 s old; 2 s cycles of 6 s particles leave three bursts' worth): the
     viewer had played one cycle, so The Buds' snow (5 s cycles, lifetimes up to 12–15 s), 04's petals and fes-20250629's and
-    fes-20251031's mirror-ball glints started at a third to a half of their density. Unity's lifetimes between
-    two constants come out longer after a prewarm than uniform ones would (lifetime 10–12: all 48 of the last 12 s
-    alive), which the viewer doesn't reproduce.
+    fes-20251031's mirror-ball glints started at a third to a half of their density. With a lifetime between two
+    constants Unity keeps more alive than independent uniform picks would (10–15 s at 4 a second: 51–54 after 20 s of
+    play, 55–58 after a prewarm, against 50; its age bins stay full to 12 s), with or without the prewarm: its random
+    stream, which the viewer doesn't reproduce.
 - **Approximate**: Unity's random streams aren't reproduced, only their distributions. Not ported: sub-emitters,
   noise, collision, trails (none of the 62 use them; the exporter lists any enabled module it doesn't port).
 
