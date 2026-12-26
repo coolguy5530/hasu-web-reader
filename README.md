@@ -94,6 +94,12 @@ motions, sounds, cameras and light are the story's (104-ep13-part11, where Kaho 
 [borrowed from two open-source games](docs/data-not-from-the-dump.md). Run `uv run tools/make_manifest.py` and
 `tools/make_ui_assets.py` again for its bundles, its sky, its card and its sounds.
 
+**Boxes into Kaho's room** (M10b): in the dorm corridor, the pink disc "Help Kaho move in" (or P). **Space** lifts the
+next box, **A/D** picks the stack (single boxes left, doubles right), **Space** sets it down when the green marker is
+over the middle; fifteen boxes make a round, three misses end it, and a stack that reaches the ceiling is carried
+further in. Kaho's room, its boxes, the motions and the sounds are the story's (104-ep1-part17, where Sayaka and
+Rurino bring her boxes up); its rules are [borrowed from open-stack-game](docs/data-not-from-the-dump.md).
+
 **Hikari no Naka de Hana Saite** is at the open-air theater in the lower left of the map. Walk down the
 terraces towards the round deck. On the first terrace, front steps or deck, press **E** or click
 **Start performance**. The camera follows the song from the terraces to overhead shots, pulls back through
@@ -398,7 +404,10 @@ Terminal.app before trusting their pictures from a Claude session (magenta there
 `CampusTeaTest` (M10a) goes into the club room, to its "Make tea" disc, plays a round (a perfect cup and its guest
 drinking, a spilled one, four more), checks the result and the best score (the user's own kept), and goes back to the
 club room by the disc: the `tea` clip and `out/unity_tea_*.png`. The tea's rules have EditMode tests of their numbers
-(`Tests/EditMode/TeaRulesTest.cs`: `-testPlatform EditMode`). Omit
+(`Tests/EditMode/TeaRulesTest.cs`: `-testPlatform EditMode`). `CampusBoxesTest` (M10b) goes to the dorm corridor's
+disc, plays a round of boxes (a perfect one, one on the wrong stack, one off-centre, then perfect ones, a full stack
+carried in) and goes back to the disc: the `boxes` clip and `out/unity_boxes_*.png`; `BoxRulesTest` checks its rules'
+numbers. Omit
 `-testFilter CampusWalkTest` above to run all the play-mode tests together.
 
 `CampusCouncilTest` walks from spawn around the stage to the glass doors, through the school hall to the
@@ -431,7 +440,7 @@ record `walk-run` (CampusWalkTest), `talk-ginko` (CampusParityTest), `wardrobe` 
 `council` and `dorm` (CampusCouncilTest), `hikari` (CampusHikariStageTest), `hikari-performance` (CampusPerformanceTest),
 `performance-framework` (CampusPerformanceSessionTest),
 `crowd-off` and `crowd` (CampusCrowdTest), `m6-living` (CampusLivingTest), `m4-places` (CampusPlacesTest) and `tea`
-(CampusTeaTest).
+(CampusTeaTest) and `boxes` (CampusBoxesTest).
 A new visible change records its own. Upload the MP4 to the docs bucket and link it in the PR, like the pictures.
 
 A Unity project opens in one process at a time: working in another worktree, give it its own copy (its `Library/`

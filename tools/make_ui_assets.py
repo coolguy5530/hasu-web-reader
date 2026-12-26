@@ -35,7 +35,9 @@ STORE = Path(os.environ.get("HASU_ASSET_STORE", Path(os.environ.get("HASU_WEB_RE
 CIDS = [1031, 1032, 1033, 1041, 1042, 1043, 1051, 1052, 1021]  # (and Kozue, a guest at the club room's tea)
 # the tea's (TeaParty): the night sky behind its club room, its pour and cup sounds
 BACKGROUNDS = ["story_bg_image_515"]
-SOUNDS = ["se_adv_pour_tea_0001", "se_adv_teacup_put_0001"]
+SOUNDS = ["se_adv_pour_tea_0001", "se_adv_teacup_put_0001",
+          # the boxes' (BoxParty): the lift and the put
+          "se_adv_materials_lift_0001", "se_adv_materials_put_0002"]
 FONTS = ["KleeOne-SemiBold-message", "KleeOne-SemiBold-novel"]
 # the campus, the members' rooms, the halls' versions and the With×MEETS club rooms, and the story sets, as
 # make_manifest.py lists them (CampusRooms.cs, CampusPlaces.cs); a story set's thumbnail is 3d/room_thumbs/<id without ppadv>.webp
@@ -105,6 +107,13 @@ def main():
             im.convert("RGB").save(LOCAL / "room-thumb" / "tea.jpg", quality=90)
     else:
         print(f"missing {tea}")
+    # the boxes' card: Kaho's room set's thumbnail
+    boxes = STORE / "3d" / "room_thumbs" / "202_kahoroom.webp"
+    if boxes.exists():
+        with Image.open(boxes) as im:
+            im.convert("RGB").save(LOCAL / "room-thumb" / "boxes.jpg", quality=90)
+    else:
+        print(f"missing {boxes}")
     bgs = LOCAL / "story_bg"
     bgs.mkdir(parents=True, exist_ok=True)
     for name in BACKGROUNDS:

@@ -387,7 +387,7 @@ public class CampusPlacesTest : CampusPlayModeTest
                 if (CampusPlaces.Of(asset)?.kind == CampusPlaces.PlaceKind.Minigame)
                 {
                     // (a minigame holds her at its spot and is left with Esc: its game running is what to check)
-                    if (boot.Tea == null || boot.Tea.Round == null) problems.Add($"{asset}'s game didn't start");
+                    if (boot.Game == null || !boot.Game.Running) problems.Add($"{asset}'s game didn't start");
                 }
                 else
                 {

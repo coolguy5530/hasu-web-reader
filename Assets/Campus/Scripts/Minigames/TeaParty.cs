@@ -20,7 +20,7 @@ namespace HasuCampus
     /// order below). The rules are TeaRound's (borrowed: docs/data-not-from-the-dump.md). Space pours while held, A/D
     /// picks who to serve, Space serves; Esc goes back to the campus.
     /// </summary>
-    public sealed class TeaParty : MonoBehaviour
+    public sealed class TeaParty : CampusMinigame
     {
         public const string Slug = "104-ep13-part11";
         /// <summary>Its place's id (CampusPlaces), reached from the club room (CampusDoors).</summary>
@@ -39,9 +39,6 @@ namespace HasuCampus
         /// <summary>A test's seed for the orders (else the clock's).</summary>
         public static int? FixedSeed;
 
-        /// <summary>What the place loaded (each once per load; Release lets them go).</summary>
-        static readonly List<string> Loaded = new List<string>();
-
         public TeaRound Round { get; private set; }
         public int[] SeatCids { get; private set; }
         /// <summary>The guests at the table, seat by seat.</summary>
@@ -50,7 +47,6 @@ namespace HasuCampus
         public IReadOnlyList<GameObject> InHand => held;
         public Func<KeyCode, bool> KeyHeld = Input.GetKey, KeyDown = Input.GetKeyDown;
 
-        CampusBootstrap boot;
         StoryScene scene;
         Camera cam;
         Light sun;
@@ -76,40 +72,13 @@ namespace HasuCampus
         AudioSource pouring;
         TeaRound.Phase phaseWas;
         int orderWas = -1, gradedWas;
-        bool streaming, cupSounded, menuWas;
+        bool streaming, cupSounded;
         float yaw;
 
-        public static void Release()
+        protected override IEnumerator Build(Action<bool> done)
         {
-            foreach (var n in Loaded) BundleStore.Release(n);
-            Loaded.Clear();
-        }
-
-        static IEnumerator LoadGroup(string name, Action<AssetBundle> done)
-        {
-            Loaded.Add(name);
-            yield return BundleStore.LoadGroup(name, done);
-        }
-
-        static GameObject PrefabOf(AssetBundle b, string name) =>
-            b == null ? null : b.LoadAsset<GameObject>(name) ?? b.LoadAllAssets<GameObject>().FirstOrDefault();
-
-        /// <summary>Build the place in the active scene (the bundles, the set, the guests); null on failure.</summary>
-        public static IEnumerator Load(CampusBootstrap boot, Action<TeaParty> ready)
-        {
-            var scene = StoryScene.Load(Slug);
-            if (scene == null) { ready(null); yield break; }
-            var party = new GameObject("Tea party").AddComponent<TeaParty>();
-            party.boot = boot;
-            party.scene = scene;
-            bool ok = false;
-            yield return party.Build(b => ok = b);
-            if (!ok) { Destroy(party.gameObject); party = null; }
-            ready(party);
-        }
-
-        IEnumerator Build(Action<bool> done)
-        {
+            scene = StoryScene.Load(Slug);
+            if (scene == null) { done(false); yield break; }
             // what the scene's turn has: the set as it stands at the line's end (the table's cup is ours each order)
             var set = scene.Props(Turn, 999).Where(p => p.alias != "saucer03").ToList();
             var cup = scene.Shown(Turn, "saucer03");
@@ -144,19 +113,12 @@ namespace HasuCampus
 
             // the bundles: the set, the props, the motions, the sounds
             foreach (var id in set.Select(p => p.id).Concat(new[] { cup.Value.id }).Concat(items.Select(i => i.Value.id)).Distinct())
-            {
-                AssetBundle b = null;
-                yield return LoadGroup(id, x => b = x);
-                prefabs[id] = PrefabOf(b, id);
-                if (prefabs[id] == null) Debug.LogWarning($"[campus] {id} didn't load (run tools/make_manifest.py again?)");
-            }
+                yield return LoadProp(id, prefabs);
             foreach (var m in new[] { Pour, Finish, Hold, Serve, Sit, Drink })
             {
-                AssetBundle b = null;
-                yield return LoadGroup(m, x => b = x);
-                string c = m.Replace("mot_", "m_");
-                motions[m] = (CampusMember.Clip(b, c + "@a"), CampusMember.Clip(b, c + "@l"));
-                if (motions[m].a == null && motions[m].l == null) { Debug.LogError($"[campus] {m} didn't load (run tools/make_manifest.py again?)"); done(false); yield break; }
+                bool ok = false;
+                yield return LoadMotion(m, motions, x => ok = x);
+                if (!ok) { done(false); yield break; }
             }
             yield return CampusSound.Load(PourSound, CupSound);
 
@@ -176,10 +138,7 @@ namespace HasuCampus
             tableCup = Instantiate(prefabs[cup.Value.id], cup.Value.pose.position, cup.Value.pose.Rotation, transform);
             tableCup.transform.localScale = cup.Value.pose.scale;
             Background(scene.BackgroundAt(0, 0));
-            sun = new GameObject("Story light").AddComponent<Light>();
-            sun.transform.SetParent(transform, false);
-            sun.type = LightType.Directional;
-            sun.intensity = 1; // (the story's light: StoryScene.directionalLight, intensity 1; story-reader.md)
+            sun = StoryLight();
 
             // the seats: Kozue's and Ginko's as the scene has them, then the two chairs across the table from them
             seats.Add((kozue.Value.position, kozue.Value.rotation.y));
@@ -190,14 +149,11 @@ namespace HasuCampus
             var cids = GuestOrder.Where(c => c != boot.PlayerCid && BundleStore.Has(CampusBootstrap.CostumeOf(c))).Take(seats.Count).ToList();
             for (int i = 0; i < cids.Count; i++)
             {
-                var costume = CampusBootstrap.CostumeOf(cids[i]);
                 GameObject go = null;
-                Loaded.Add(costume);
-                yield return boot.Spawn(costume, g => go = g);
+                yield return Cast(cids[i], g => go = g);
                 if (go == null) { cids.RemoveAt(i--); continue; }
-                go.transform.SetParent(transform, true);
                 var m = go.AddComponent<CampusMember>();
-                m.Init(costume, motions[Sit].l ?? motions[Sit].a, boot.Breathing, null, null, moves: false);
+                m.Init(CampusBootstrap.CostumeOf(cids[i]), motions[Sit].l ?? motions[Sit].a, boot.Breathing, null, null, moves: false);
                 m.PlaceAt(seats[i].at, seats[i].yaw);
                 go.name = NameOf(cids[i]);
                 guests.Add(m);
@@ -206,8 +162,6 @@ namespace HasuCampus
             if (guests.Count == 0) { Debug.LogError("[campus] no one to sit at the table"); done(false); yield break; }
             done(true);
         }
-
-        static float Bearing(Vector3 from, Vector3 to) => Mathf.Atan2(to.x - from.x, to.z - from.z) * Mathf.Rad2Deg;
 
         string NameOf(int cid) => boot.Talks?.Of(cid)?.name ?? (OtherNames.TryGetValue(cid, out var n) ? n : cid.ToString());
 
@@ -231,7 +185,9 @@ namespace HasuCampus
         }
 
         /// <summary>Start: her where Kaho pours, the story's camera, the HUD, a round.</summary>
-        public void Begin()
+        public override bool Running => Round != null;
+
+        public override void Begin()
         {
             cam = boot.Follow.GetComponent<Camera>();
             boot.Follow.enabled = false;
@@ -280,12 +236,8 @@ namespace HasuCampus
         {
             if (Round == null || boot.Player == null) return;
             hud.Tick();
-            // (no keys while a list or the member menu is open, nor the frame one closes: its Esc or Enter was its own)
-            bool menu = (boot.Menu != null && boot.Menu.Open) || boot.Hud.MenuOpen || boot.Busy;
-            bool blocked = menu || menuWas;
-            menuWas = menu;
-            if (blocked) return;
-            if (KeyDown(KeyCode.Escape)) { boot.LeaveTea(); return; }
+            if (KeysBlocked()) return;
+            if (KeyDown(KeyCode.Escape)) { boot.LeaveGame(); return; }
             if (Round.phase == TeaRound.Phase.Result)
             {
                 if (KeyDown(KeyCode.Space) || KeyDown(KeyCode.Return)) NewRound();
@@ -399,7 +351,7 @@ namespace HasuCampus
             hud.Flash(g == TeaRules.Grade.Perfect ? $"Perfect!  +{r.lastPoints}" : g == TeaRules.Grade.Good ? $"Good  +{r.lastPoints}" :
                       g == TeaRules.Grade.Miss ? "Not quite…" : g == TeaRules.Grade.Spilled ? "Spilled!" :
                       g == TeaRules.Grade.Late ? "Too slow…" : "That wasn't her order",
-                      g == TeaRules.Grade.Perfect ? new Color(0.6f, 1f, 0.65f) : g == TeaRules.Grade.Good ? new Color(1f, 0.93f, 0.55f) : new Color(1f, 0.6f, 0.6f));
+                      g == TeaRules.Grade.Perfect ? MinigameHud.Good : g == TeaRules.Grade.Good ? MinigameHud.Fair : MinigameHud.Bad);
             if (streaming) { Swap(teapot); streaming = false; }
             CampusSound.Stop(this, pouring, PourFadeOut);
             pouring = null;
@@ -435,10 +387,8 @@ namespace HasuCampus
             tableCup.SetActive(false);
             CampusSound.Stop(this, pouring, PourFadeOut);
             pouring = null;
-            int best = PlayerPrefs.GetInt(BestKey, 0);
-            bool newBest = Round.score > best;
-            if (newBest) { PlayerPrefs.SetInt(BestKey, Round.score); PlayerPrefs.Save(); }
-            hud.ShowResult(Round, Math.Max(best, Round.score), newBest);
+            var (best, newBest) = SaveBest(BestKey, Round.score);
+            hud.ShowResult(Round, best, newBest);
             hud.Hint("");
             Shot(resultShot);
         }
@@ -462,7 +412,7 @@ namespace HasuCampus
         }
 
         /// <summary>Done here (she's going back): her hand props, her motion, the camera as it was, the HUD.</summary>
-        public void Cleanup()
+        public override void Cleanup()
         {
             DropHeld();
             // (at once: the motions' bundles are let go right after)
@@ -477,6 +427,7 @@ namespace HasuCampus
             if (boot.Follow != null) boot.Follow.enabled = true;
             hud?.Destroy();
             hud = null;
+            Round = null; // (its Update stops: the scene goes over the next frames)
             foreach (var g in guests) if (g != null) Destroy(g.gameObject);
             guests.Clear();
         }

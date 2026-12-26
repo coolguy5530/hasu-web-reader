@@ -99,8 +99,10 @@ namespace HasuCampus
             Story("ppadv154_courtyard_night", "Courtyard, night", new Vector3(6.37f, 0f, 0f), 180, false, Campus);
             Story("ppadv157_courtyard_snow", "Courtyard, snow", new Vector3(0.37f, 0f, 1.49f), 180, false, Campus);
 
-            // M10's minigames: tea in the club room (TeaParty builds it from 104-ep13-part11), reached from the club room (03)
+            // M10's minigames (CampusMinigame): tea in the club room (TeaParty builds it from 104-ep13-part11), reached from the club room (03)
             Add(new PlaceDef { id = TeaParty.PlaceId, ja = "部室・お茶", en = "Tea in the club room", kind = PlaceKind.Minigame, parent = "03" });
+            // and carrying boxes into Kaho's room (BoxParty, from 104-ep1-part17), reached from the dorm corridor
+            Add(new PlaceDef { id = BoxParty.PlaceId, ja = "花帆の部屋・引っ越し", en = "Boxes into Kaho's room", kind = PlaceKind.Minigame, parent = CampusHallway.Dorm });
 
             // Places, in order, after the campus (the members' rooms and the halls' cards follow: CampusBootstrap.ShowPlaces)
             AddMenu("school_hall", "Hall", "ppadv141_hall");
@@ -115,6 +117,7 @@ namespace HasuCampus
             AddMenu("story_clubroom", "Club room (story)", "ppadv101_clubroom");
             AddMenu("story_lessonroom", "Lesson room (story)", "ppadv131_lessonroom");
             AddMenu(TeaParty.PlaceId, "Tea in the club room", "部室・お茶");
+            AddMenu(BoxParty.PlaceId, "Boxes into Kaho's room", "花帆の部屋・引っ越し");
             AddMenu("dorm_lounge", "Dorm lounge", "寮");
             AddMenu("dorm_bath", "Bath", "ppadv111_bath");
             AddMenu("story_gate", "School gate (story)", "正門");

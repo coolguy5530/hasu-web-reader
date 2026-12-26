@@ -13,7 +13,7 @@ namespace HasuCampus
     ///   - on the campus: the 1st and 2nd music halls (their version by CampusSeason), the club room (With×MEETS 03),
     ///     the story's gate and courtyard (by season);
     ///   - in the school's 2F hallway: the hall (ppadv141), the classroom (ppadv161), the rooftop (ppadv169);
-    ///   - in the dorm corridor: the lounge (ppadv171 / 180, by season) and the bath (ppadv111);
+    ///   - in the dorm corridor: the lounge (ppadv171 / 180, by season), the bath (ppadv111) and the boxes (M10b, BoxParty);
     ///   - in the club room: the lesson room (07), the studio (24), the story's club room (ppadv101) and lesson room (ppadv131),
     ///     and tea (M10a, TeaParty);
     ///   - in each of those places, a white disc back where it came from (PlaceDef.parent).
@@ -87,6 +87,8 @@ namespace HasuCampus
             {
                 new Spec { to = "dorm_lounge", prompt = "To the lounge", kind = DoorKind.Dorm, at = new Vector3(-6.4f, 0, 0) * 1.2f },
                 new Spec { to = "dorm_bath", prompt = "To the bath", kind = DoorKind.Dorm, leaf = "door09" },
+                // M10b: boxes into Kaho's room (BoxParty), at the nearest free door after the bath's (composed)
+                new Spec { to = BoxParty.PlaceId, prompt = "Help Kaho move in", kind = DoorKind.Dorm, leaf = "door10" },
             },
             // the club room (With×MEETS 03, the members' rooms' shell: the stream's camera at +z)
             ["03"] = new[]

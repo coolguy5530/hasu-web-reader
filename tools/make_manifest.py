@@ -55,13 +55,18 @@ TEA_MOTIONS = ["mot_00_06190", "mot_00_06191", "mot_00_06200", "mot_00_06201", "
 TEA_SCENE, TEA_TURN = "104-ep13-part11", 4
 # and its guests beyond the campus's: Kozue, as the scene has her
 TEA_GUESTS = [1021]
+# Boxes into Kaho's room (BoxParty, from 104-ep1-part17 turn 0, and the lift and put of 103-ep1-part2 / 104-ep4-part1):
+# lift, put down, hold the box; the double box Sayaka carries in 104-ep3-part8
+BOX_MOTIONS = ["mot_00_02160", "mot_00_02161", "mot_00_04490"]
+BOX_SCENE, BOX_TURN = "104-ep1-part17", 0
+BOX_EXTRA = ["ppadv365_cardboard_doble"]
 
 
-def tea_props() -> list[str]:
-    """The props and hand props of TeaParty's scene (hasu-web-reader's compiled scenario), up to its turn."""
-    scenario = json.loads((MAIN / "public" / "data" / "scenarios" / f"{TEA_SCENE}.json").read_text(encoding="utf-8"))
+def scene_props(slug: str, last_turn: int) -> list[str]:
+    """The props and hand props of a minigame's scene (hasu-web-reader's compiled scenario), up to a turn."""
+    scenario = json.loads((MAIN / "public" / "data" / "scenarios" / f"{slug}.json").read_text(encoding="utf-8"))
     ids = []
-    for turn in scenario["turns"][: TEA_TURN + 1]:
+    for turn in scenario["turns"][: last_turn + 1]:
         for e in turn.get("preEvents", []) + turn.get("intraEvents", []):
             if e.get("type") in ("prop_show", "char_item") and e.get("id"):
                 ids.append(e["id"])
@@ -105,8 +110,8 @@ def main():
     wanted = [(f"3d_stage_{n}", SCENE.format(n)) for n in ["38", *ROOMS, *EXTRA_STAGES]]
     wanted += [(s, s) for s in STORY_SETS]
     wanted += [(c, c) for c in dict.fromkeys([costume(c) for c in cids + TEA_GUESTS] + wardrobe)]
-    wanted += [(m, m) for m in dict.fromkeys(MOTIONS + TEA_MOTIONS + [n["idle"] for n in npcs["npcs"]])]
-    wanted += [(p, p) for p in tea_props()]
+    wanted += [(m, m) for m in dict.fromkeys(MOTIONS + TEA_MOTIONS + BOX_MOTIONS + [n["idle"] for n in npcs["npcs"]])]
+    wanted += [(p, p) for p in dict.fromkeys(scene_props(TEA_SCENE, TEA_TURN) + scene_props(BOX_SCENE, BOX_TURN) + BOX_EXTRA)]
     # The field stage borrows the skinned panels and both sub-clips from one FBX. No second venue scene.
     wanted += [(asset, asset) for asset in ("__curtain_anm.fbx", "ppadv089_flower")]
     # The amphitheater is part of Stage 38. Only its decorations come from other bundles.

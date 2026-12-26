@@ -21,7 +21,7 @@ hasu-web-reader's `docs/data-not-from-the-dump.md`, or a bucket write).
 | M6 | A living campus: members walking on a day's schedule | Unity walk (2026-12-25, #50): NavMesh walking on a 4-slot, 48-minute school day, pair meetings with the story's exchanges at that place, LOD; the browser's version not yet (it needs the new `data/campus/` copied over from a hasu-web-reader session) | #5 |
 | M7 | Performances on the campus; The Buds' crowd | in progress: The Buds' crowd (#7, Unity `CampusCrowd`: off while roaming, `B`/HUD opt-in, walk-through, off by default on phones; user's decisions 2026-12-25); performances (#6 / #34) left, which will call its performance hook | #6, #7 |
 | M8 | Story quests: the chapters as quests with waypoints, chapter 1 first | scoped | #11 |
-| M10 | Minigames from the story: brewing tea, fishing, carrying boxes, rafting, where the story has them | in progress: tea done in Unity (#61, 2026-12-25: from the club room's disc), with the groundwork; boxes next (#38), then fishing and rafting, rules borrowed **(ask: each game's rules row)** | #12 (#36–#40) |
+| M10 | Minigames from the story: brewing tea, fishing, carrying boxes, rafting, where the story has them | in progress: tea (#61) and boxes (#38) in Unity (2026-12-25), with the groundwork (#36: one minigame interface); fishing and rafting next, rules borrowed **(ask: each game's rules row)** | #12 (#36–#40) |
 | M11 | The rhythm game on a stage, the live behind the notes (flagship) | idea **(ask)**; charts to decode first | #13 |
 | M13 | Scenes in place with the story's own cameras: roaming blends into the scene's shot, no jump to the reader | idea | #15 |
 | M12 | A Unity version, after browser v1 (the browser stays the shared-link version) | in progress (this repo): faces (#1), talking, minimap, members near you, character menu (2026-12-23); walk and run on the story's own loops (no seam, run 2.87 m/s; 2026-12-23) | #14 |
@@ -425,6 +425,11 @@ the camera (it records into clips); moving it into the UI Toolkit HUD and its fo
 - **A round** is 6 orders or 120 s.
 - **Our changes**: one liquid to a target instead of ingredient ratios; the pour rate doubled to fit `06190`'s
   5.1 s; the readout fades as orders go on.
+
+**Boxes done in Unity (2026-12-25, #38):** Kaho's room from 104-ep1-part17 behind a disc in the dorm corridor; the
+rules as approved, and (the user's pick when 8 doubles came to 4.5 m) a stack full to the ceiling, 2.25 m, is carried
+further in. Both games are `CampusMinigame`s now (#36's minigame interface), each a `Minigame` place of M4's with
+its own HUD on `MinigameHud`.
 
 **M10b, boxes.** Rules from [oli-broughton/open-stack-game](https://github.com/oli-broughton/open-stack-game) (MIT),
 standing in place, since the story has no carry-walk:
