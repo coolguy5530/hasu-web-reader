@@ -162,6 +162,19 @@ planted feet and 1:25 turn. Rerun `uv run tools/make_manifest.py` to include
 the eight LiveMic props. See [Reconstructing Hikari](tools/hikari/README.md) to fit a track from the
 supplied movie. Keep the movie, the pose data and the soundtrack out of Git and public clips.
 
+**Hana Sakeba Yume Kakeru** (M18, #86) is the movie's song on the field stage (M14). Stand on the field in front of the
+runways' round ends and press **E** or **Start performance** (on the decks E still works the curtain). The camera
+follows the song's 110 takes in the supplied movie (10:49.5 to 14:15): over the crowd, onto each unit at a runway's round
+end, up over the middle runway, behind the stage out to the grandstand. The curtain closes over the floral panel and
+parts on the staircase at the film's cue, 12:45, and the walk's set comes back afterwards. The sky is the day dome of the
+story's school yard set (`ppadv159_schoolyard`) while it plays. Drag and scroll as at Hikari; **Esc** or **Leave**
+returns to the walk. The game has no music, motion or MV for the song. The film's backup dancers and crowd are left out,
+and the members come with the dance in M18's next step ([approved](docs/data-not-from-the-dump.md)).
+Put the song in `Local/hanasakeba.ogg` or `~/.cache/hasu-campus/hanasakeba.ogg`, and rerun
+`uv run tools/make_manifest.py` for the sky. `tools/movie/wire.py` draws the stage's outline over a movie frame
+through a take's camera, and `tools/movie/solve.py` fits a camera to marked points, without a Unity run. Keep the
+movie and its frames out of Git and public clips.
+
 **The Buds after Snowmelt** (M17a, #64) is on its own stage by the school steps, 105期 Fes×LIVE of 2025-12-28 played
 from its recording. Walk up the gate road to the front block of the crowd's seats, right before the stage, and press
 **E** or **Start performance**, then pick a song: Overture, Otome Anthology, Vital Sign, Garando Flash, Theater
@@ -435,6 +448,11 @@ from the terraces to the center of the deck and visits a room. Its pictures are 
 `hikari-performance` clip, skipping between the opening, reveal, gold wave,
 gallery, overhead turns, sunrise and return. It disables the private
 lettering and renders the gallery from the miniature sets.
+`CampusHanaSakebaTest` (M18) checks that the field in front of the runways starts Hana Sakeba and never overlaps the
+curtain's reach, then plays the song on a fixed clock for the silent `hanasakeba` clip: the crowd's view, overhead above
+the middle runway, the views out to the field, the curtain closing and parting on the staircase, the day sky, and Leave
+giving the walk its set and sky back. With `HANASAKEBA_FILM=1` its `FilmFrames` draws every film frame of the song into
+`out/clips/hanasakeba-film/`, to set beside the movie privately.
 `CampusPerformanceSessionTest` (M17.0) drives `PerformanceSession` with a fake show and a fake walk, without game
 data: out of reach, a menu or the map open, the show and song pickers, cancel while loading, failures giving everything
 back, Esc, Replay, Next song, the members hidden and shown, the crowd hook, and `PerformanceAudio`'s segments and
@@ -513,6 +531,7 @@ over them when `CAMPUS_HUD_SHOTS=1`. It leaves out frames the camera drew elsewh
 place loading). `python3 tools/make_clip.py [name ...]` joins each into `out/clips/<name>.mp4` with ffmpeg. The tests
 record `walk-run` (CampusWalkTest), `talk-ginko` (CampusParityTest), `wardrobe` and `dorm-door` (CampusRoomsTest),
 `council` and `dorm` (CampusCouncilTest), `hikari` (CampusHikariStageTest), `hikari-performance` (CampusPerformanceTest),
+`hanasakeba` (CampusHanaSakebaTest),
 `performance-framework` (CampusPerformanceSessionTest),
 `crowd-off` and `crowd` (CampusCrowdTest), `buds-otome` and `buds-songs` (CampusBudsTest), `m6-living` (CampusLivingTest), `m4-places` (CampusPlacesTest),
 `tea` (CampusTeaTest), `boxes` (CampusBoxesTest), `fishing` (CampusFishingTest) and `rafting` (CampusRaftingTest).

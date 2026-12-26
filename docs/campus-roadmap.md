@@ -31,7 +31,7 @@ hasu-web-reader's `docs/data-not-from-the-dump.md`, or a bucket write).
 | M15 | Hikari no Naka de Hana Saite at the outdoor amphitheater | Unity walk (2026-12-24) | #28 |
 | M16 | Start Hikari at the amphitheater and watch the stage change with the song | Unity music and lights (2026-12-24), movie camera, 3D gallery and eight-member dance with planted feet and fitted framing (2026-12-25), named shot by shot in all 40 dancer shots (2026-12-25) | #35, #53 |
 | M17 | Start recorded Fes×LIVE performances at their own walkable stages | M17.0 done (2026-12-25, #72): the shared performance framework, Hikari its first show; M17a done (2026-12-25, #76): The Buds after Snowmelt's six songs on stage 38 from the recording; scoped (2026-12-25): seven steps, Otome Anthology first, off-campus venues reachable | #34, #63–#69 |
-| M18 | Hana Sakeba Yume Kakeru on the field stage: the movie's opening MV in 3D, like M16 | scoped (2026-12-25): found in the movie at 10:49.5, about 117 shots, eleven members; the user's decisions recorded | #86 |
+| M18 | Hana Sakeba Yume Kakeru on the field stage: the movie's opening MV in 3D, like M16 | in review (2026-12-26): the show on the field stage, the film's 110 takes, the curtain's cues, the school yard's day; the dance next | #86 |
 
 ## M18 — Hana Sakeba Yume Kakeru on the field stage (#86)
 
@@ -50,6 +50,20 @@ MV, so the movie is the motion source ([approved](data-not-from-the-dump.md)).
 Steps: PR 1 is the show on the field stage, with the camera fitted to the movie and the set and cues matched to the
 film. PR 2 is the dance, on shared movie-MV pieces (`MovieTakes`, `MovieDance`, `tools/movie/`). Hikari moves onto
 those pieces afterwards.
+
+PR 1 (`HanaSakebaPerformance`, `HanaSakebaCamera`, `MovieTakes`):
+- **Start performance** on the field in front of the runways' round ends. That's a metre past the curtain's reach,
+  so E still works the curtain on the decks.
+- The film's 110 takes from its frame times. Keys are estimated against an outline of the stage drawn over the frames
+  (`tools/movie/wire.py`), and the wide ones are fitted to marked points (`tools/movie/solve.py`).
+- The units dance at the runways' round ends: Cerise and DOLLCHESTRA on the middle one, Mira-Cra Park! on the one at
+  x = +11.6.
+- The curtain closes over the floral panel at 12:45.0 and parts on the staircase from 12:46.0 to 12:47.9.
+- The crest above the arch is 1.45 m higher, as the wide shots have it.
+- The day is the story's school yard set laid on the campus track.
+- Close-ups are framed on where the members would stand; the dance's detected joints fit them in PR 2.
+- The song's start in the film is the clip's first sample (10:49.506) until the supplied song is aligned.
+- Left for later: the rose niches inside the staircase hall.
 
 ## M17 — Walk to a Fes×LIVE and start it there (#34)
 

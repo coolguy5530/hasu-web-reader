@@ -140,6 +140,8 @@ def main():
     wanted += [(p, p) for p in dict.fromkeys(scene_props(TEA_SCENE, TEA_TURN) + scene_props(BOX_SCENE, BOX_TURN) + BOX_EXTRA + FISH_PROPS + RAFT_PROPS)]
     # The field stage borrows the skinned panels and both sub-clips from one FBX. No second venue scene.
     wanted += [(asset, asset) for asset in ("__curtain_anm.fbx", "ppadv089_flower")]
+    # M18's daytime sky over the field stage: the story's school yard set carries the game's own day dome.
+    wanted += [("ppadv159_schoolyard", "ppadv159_schoolyard")]
     # The amphitheater is part of Stage 38. Only its decorations come from other bundles.
     wanted += [(asset, asset) for asset in ("__sc_bg033_sakura.fbx", "__sc_bg033_sakura.mat",
                                            "__speaker_set.fbx", "__moivngspot2501_001.fbx",

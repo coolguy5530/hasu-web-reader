@@ -85,6 +85,7 @@ public class CampusFieldStageTest : CampusPlayModeTest
         Assert.IsFalse(stage.InReach(hit.point));
         yield return PressE();
         Assert.IsFalse(stage.Moving);
+        Assert.IsFalse(boot.Performing, "between the curtain's reach and Hana Sakeba's audience (M18)");
         Assert.AreEqual(FieldStage.Set.Opening, stage.Current);
 
         yield return WalkTo(5.8f, 13.6f);

@@ -14,10 +14,15 @@ namespace HasuCampus
         const int Steps = 18;
         const float Rise = 0.18f, Tread = 0.35f, Height = FieldStage.DeckHeight;
         const float PadRadius = 2.4f;
+        // The crest's centre sits on top of the arch, not across it: fitted to the movie's wide shots, 1.45 m above
+        // M14's first estimate from the clip (M18).
+        const float CrestHeight = 10.15f;
         readonly Transform root;
         readonly GameObject flowers;
         readonly StageMesh m = new StageMesh();
         public readonly List<Collider> Platforms = new List<Collider>();
+        /// <summary>The staircase's treads and landing (a show's camera keeps above them: FieldStage.FloorUnder).</summary>
+        public readonly List<Collider> Treads = new List<Collider>();
         public readonly Mesh Pad;
         public Texture2D Palette() => m.Palette();
 
@@ -137,14 +142,14 @@ namespace HasuCampus
                 var centre = new Vector3(0, (h - Height) / 2, z - Tread / 2);
                 m.Box(centre, new Vector3(width, Height + h, Tread), 0xca772d, Gold);
                 m.Panel(0, h - 0.03f, z + 0.004f, width, 0.03f, LightGold);
-                Solid(centre, new Vector3(width, Height + h, Tread));
+                Treads.Add(Solid(centre, new Vector3(width, Height + h, Tread)));
             }
             float top = Steps * Rise;
             float back = start - Tread * Steps;
             var landing = new Vector3(0, (top - Height) / 2, back - 0.6f);
             var size = new Vector3(10, top + Height, 1.2f);
             m.Box(landing, size, Wine, Gold);
-            Solid(landing, size);
+            Treads.Add(Solid(landing, size));
             for (int s = -1; s <= 1; s += 2)
             {
                 var a = new Vector3(6.89f * s, 0, start);
@@ -351,8 +356,8 @@ namespace HasuCampus
                 m.Rod(tie, tie - up * 0.84f, 0.033f, Gold);
                 m.Rosette(tie - up * 0.84f, 0.14f, Gold, 6, 1.5f);
 
-                // The pair of folded gold fans above the crest.
-                var basePoint = new Vector3(s * 1.3f, 8.48f, 0.4f);
+                // The pair of folded gold fans above the crest (M18: raised with it, as the film's wide shots have them).
+                var basePoint = new Vector3(s * 1.3f, CrestHeight - 0.2f, 0.4f);
                 for (int i = 0; i < 9; i++)
                 {
                     Vector3 Fold(int j)
@@ -364,7 +369,7 @@ namespace HasuCampus
                         Lerp(basePoint, Fold(i + 1), 0.05f), i % 2 == 0 ? Gold : 0xc78028);
                 }
             }
-            Emblem(m, new Vector3(0, 8.7f, 1.04f), 1.47f);
+            Emblem(m, new Vector3(0, CrestHeight, 1.04f), 1.47f);
         }
     }
 }

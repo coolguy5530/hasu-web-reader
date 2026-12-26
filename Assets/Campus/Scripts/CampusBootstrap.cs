@@ -59,6 +59,8 @@ namespace HasuCampus
         public PerformanceSession Performances { get; private set; }
         /// <summary>Hikari's show, from the venues (its tests reach it here), or null without one.</summary>
         public HikariPerformance Performance => Performances != null ? Performances.Venues.Find<HikariPerformance>() : null;
+        /// <summary>Hana Sakeba's show on the field stage (M18), or null without one.</summary>
+        public HanaSakebaPerformance HanaSakeba => Performances != null ? Performances.Venues.Find<HanaSakebaPerformance>() : null;
         /// <summary>The Buds after Snowmelt at its stage (M17a), from the venues, or null without its recording.</summary>
         public BudsShow Buds => Performances != null ? Performances.Venues.Find<BudsShow>() : null;
         public bool Performing => Performances != null && Performances.Active;
@@ -386,6 +388,14 @@ namespace HasuCampus
                     if (campusCollider == null) { Fail(report); yield break; }
                     WatchSky(scene);
                     yield return FieldStage.Load(savedSet, s => Stage = s);
+                    if (Stage != null)
+                    {
+                        // Hana Sakeba Yume Kakeru, started from the field in front of the runways (M18)
+                        var hana = Stage.gameObject.AddComponent<HanaSakebaPerformance>();
+                        hana.Stage = Stage;
+                        hana.Session = Performances;
+                        Performances.Venues.Add("hanasakeba", Campus, "The field stage", Stage.InAudience, Stage, hana);
+                    }
                     yield return HikariStage.Load(s => Hikari = s);
                     if (Hikari != null && Hikari.Performance != null)
                     {
