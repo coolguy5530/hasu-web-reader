@@ -2280,9 +2280,11 @@ export default function App() {
                       aria-live="polite"
                       className={`stage-status-pill ${castStripOpen ? "beside-cast" : ""} ${stageSettingsOpen ? "under-panel" : ""} pointer-events-none flex min-w-0 rounded-full bg-black/55 border border-white/20 backdrop-blur-md px-3.5 py-1 text-[13px] font-medium text-[#f1f3f4] shadow-lg whitespace-nowrap`}
                     >
-                      <span className="min-w-0 truncate">{visibleStatusPill.text}</span>
-                      {/* the asset's name gives way first; a no-break space, as a flex item drops a leading one */}
-                      {visibleStatusPill.asset && <span className="min-w-0 shrink-[100] truncate">{`\u00a0· ${visibleStatusPill.asset}`}</span>}
+                      {/* the asset's name gives way first, all of it before the line's count (which, shrinking by a fraction of a
+                          pixel with it, lost its last digits to the ellipsis); a no-break space, as a flex item drops a
+                          leading one */}
+                      <span className="min-w-0 max-w-full shrink-0 truncate">{visibleStatusPill.text}</span>
+                      {visibleStatusPill.asset && <span className="min-w-0 truncate">{`\u00a0· ${visibleStatusPill.asset}`}</span>}
                     </div>
                   )}
                 </div>
