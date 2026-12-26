@@ -209,8 +209,8 @@ test("petal exchange: unit prices by the Pt. had so far, room to the last limit 
   for (const c of Object.values(index.cards)) assert.ok(c.lbMax > 0, c.name);
   const ur = Object.entries(index.cards).find(([, c]) => c.r === "UR");
   assert.equal(ur[1].lbMax, 400);
-  assert.equal(roomFor(400, 390), 10);
-  assert.equal(roomFor(400, 9_999), 0, "past it (copies keep adding 解放Pt.): nothing to buy");
+  assert.equal(roomFor(400, 390, 0), 10);
+  assert.equal(roomFor(400, 9_999, 0), 0, "past it (copies keep adding 解放Pt.): nothing to buy");
   assert.equal(maxCount(rates, 0, 10, 1_000), 10, "the room caps it");
   assert.equal(maxCount(rates, 24, 400, 4), 2, "the coins cap it: the 25th at 1, the 26th at 2, the 27th would make 5");
   assert.equal(canExchange(rates, 0, 0, 100), false);

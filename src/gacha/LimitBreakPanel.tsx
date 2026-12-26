@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { createPortal } from "react-dom";
 import { ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, TriangleAlert, X } from "lucide-react";
 import { loadCardDetail } from "./cardDetail";
@@ -67,6 +67,14 @@ function Row(p: Props) {
   const atMax = level >= last;
   const canPay = !atMax && held >= needFor(p.costs, level, level + 1);
   const [open, setOpen] = useState(false);
+  // the special appeal row shows when the card has one (CardDatasMasterExtension.HasSpecialAppeal): its last stage's
+  // School Idol Stage special appeal. Fetched with the row, so the dialog opens with all its rows
+  const [hasSa, setHasSa] = useState(false);
+  useEffect(() => {
+    let live = true;
+    loadCardDetail(p.series).then((d) => live && setHasSa(!!d.stages[d.stages.length - 1]?.sis[0]), () => {});
+    return () => void (live = false);
+  }, [p.series]);
   return (
     <section className={p.compact ? "" : "mt-7"}>
       {p.compact ? (
@@ -100,7 +108,7 @@ function Row(p: Props) {
             </button>
           ))}
       </div>
-      {open && p.onSave && <Popup {...p} onSave={p.onSave} from={level} last={last} held={held} onClose={() => setOpen(false)} />}
+      {open && p.onSave && <Popup {...p} onSave={p.onSave} from={level} last={last} held={held} hasSa={hasSa} onClose={() => setOpen(false)} />}
     </section>
   );
 }
@@ -116,11 +124,12 @@ function Notes({ n, lit, size }: { n: number; lit: number; size: number }) {
   );
 }
 
-function Popup({ series, costs, save, lang, onSave, from, last, held, onClose }: Props & {
+function Popup({ series, costs, save, lang, onSave, from, last, held, hasSa, onClose }: Props & {
   onSave: (next: GachaSave) => void;
   from: number;
   last: number;
   held: number;
+  hasSa: boolean;
   onClose: () => void;
 }) {
   const t = TEXT[lang];
@@ -129,22 +138,25 @@ function Popup({ series, costs, save, lang, onSave, from, last, held, onClose }:
   const need = needFor(costs, from, to);
   const picked = to > from;
   const short = picked && held < need;
-  // the special appeal row shows when the card has one (CardDatasMasterExtension.HasSpecialAppeal): its last stage's
-  // School Idol Stage special appeal
-  const [hasSa, setHasSa] = useState(false);
-  useEffect(() => {
-    let live = true;
-    loadCardDetail(series).then((d) => live && setHasSa(!!d.stages[d.stages.length - 1]?.sis[0]), () => {});
-    return () => void (live = false);
-  }, [series]);
   useEscape(onClose);
-  // the card page's and popup's arrows move between cards on window keydown: not while this is up
-  useEffect(() => {
-    const stop = (e: KeyboardEvent) => (e.key === "ArrowLeft" || e.key === "ArrowRight") && e.stopImmediatePropagation();
-    addEventListener("keydown", stop, true);
-    return () => removeEventListener("keydown", stop, true);
+  // focus in the dialog while it's up, and back where it was (解放) after
+  useLayoutEffect(() => {
+    const before = document.activeElement as HTMLElement | null;
+    ref.current?.focus({ preventScroll: true });
+    return () => before?.focus({ preventScroll: true });
   }, []);
-  useLayoutEffect(() => ref.current?.focus({ preventScroll: true }), []);
+  // Tab goes round the dialog's buttons; no key goes on to the page's window listeners (the card page's arrows and
+  // Space, the card popup's arrows). Escape is escape.ts's, on the window's capture, so it still comes first
+  const onKeyDown = (e: ReactKeyboardEvent) => {
+    e.stopPropagation();
+    if (e.key !== "Tab" || !ref.current) return;
+    const items = [...ref.current.querySelectorAll<HTMLElement>("button:not(:disabled)")];
+    if (!items.length) return;
+    const i = items.indexOf(document.activeElement as HTMLElement);
+    const next = e.shiftKey ? (i <= 0 ? items.length - 1 : i - 1) : i < 0 || i === items.length - 1 ? 0 : i + 1;
+    e.preventDefault();
+    items[next].focus();
+  };
 
   const step = (label: string, Icon: typeof ChevronLeft, n: number, disabled: boolean) => (
     <button
@@ -167,6 +179,7 @@ function Popup({ series, costs, save, lang, onSave, from, last, held, onClose }:
         e.stopPropagation();
         onClose();
       }}
+      onKeyDown={onKeyDown}
       lang={lang}
     >
       <div

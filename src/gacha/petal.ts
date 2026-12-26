@@ -31,7 +31,7 @@ export function costOf(rates: Rates, bought: number, count: number): number {
 
 /** How many 解放Pt. the card can still take: its last limit break's total, less what its breaks have cost and what it
  * holds (0 at or past it). */
-export function roomFor(lbMax: number | undefined, held: number, spent = 0): number {
+export function roomFor(lbMax: number | undefined, held: number, spent: number): number {
   return Math.max(0, (lbMax ?? 0) - spent - held);
 }
 

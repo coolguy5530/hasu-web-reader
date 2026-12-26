@@ -129,16 +129,13 @@ export default function CollectionPage({ embedded }: {
   const [ownSave, setSave] = useState(loadSave);
   const save = embedded?.save ?? ownSave;
   // a limit break on a card's page: kept (and stored, where the browser keeps it)
-  const keepSave = useCallback(
-    (next: GachaSave) => {
-      if (embedded) embedded.onSave(next);
-      else {
-        setSave(next);
-        storeSave(next);
-      }
-    },
-    [embedded],
-  );
+  const keepSave = (next: GachaSave) => {
+    if (embedded) embedded.onSave(next);
+    else {
+      setSave(next);
+      storeSave(next);
+    }
+  };
   const [storage] = useState(storageWorks);
   const [failed, setFailed] = useState(false);
   const [listScroll, setListScroll] = useState(0);
