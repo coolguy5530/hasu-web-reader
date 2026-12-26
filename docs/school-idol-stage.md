@@ -100,10 +100,10 @@ rounded to a whole number) and gives each a playable of animation clips.
 **Background.** `quest_bg_<BackGroundId>`, a picture and particle systems on `StageCanvas`: a plane 100 from the camera, scaled so
 864 × 864 always fits. The picture is opaque and writes depth (URP Unlit), so particles behind its plane are hidden. The
 classroom's light shafts, glow and flare never show in the game: their meshes aren't readable and the stock additive shader
-can't draw them instanced, so Unity draws nothing. The exporter leaves such systems out and says so. `src/live/particles.ts` plays the particles. This is what its live exports leave out (#505):
-- mesh particles turn on all three axes: basis × system scale × Euler(x, y, z) × size;
-- size limits are a fraction of the view's width at the particle's distance, not its height;
-- prewarm goes on until the longest-lived particle would have died.
+can't draw them instanced, so Unity draws nothing. The exporter leaves such systems out and says so. `src/live/particles.ts` plays the particles, as Unity does since #505 (2026-12-26; docs/live-viewer.md, "Size limits, 3D
+rotation and prewarm, measured"): mesh particles turn on all three axes, size limits are a fraction of the view's width at the
+particle's depth, and Play's prewarm goes on until the longest-lived particle would have died (the background and the UI
+systems no longer add cycles of their own, #616; a UI system warms up once it's set up as carried, trailed and carrying).
 
 **Hearts.** `QuestLiveHeartObject` (0x433578C..0x4337448) moves them with DOTween; `src/stage/view/hearts.ts` does the same sums,
 `tween.ts` has the eases as the client's DOTween has them (default OutQuad; the swelling is InOutFlash, a second there and back).
