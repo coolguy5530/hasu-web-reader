@@ -222,7 +222,7 @@ export class Play {
     this.view.popups.close();
   }
   escape(): void {
-    if (this.phase === "paused") this.view.popups.escape();
+    if (this.phase === "paused" || this.phase === "result") this.view.popups.escape();
   }
   resume(): void {
     if (this.phase !== "paused") return;
@@ -261,6 +261,7 @@ export class Play {
     localStorage.setItem(bestKey(stage.id), String(best));
     const { kind, season } = this.o.result;
     const total = season?.reduce((sum, id) => sum + bestLove(id), 0n);
+    void this.view.popups.prepareReport(this.live);
     screen.show({ stage: this.o.result.stage, kind, season: total === undefined ? undefined : { total, add: love > before ? love - before : 0n }, love, best, isBest: love > before, scores: stage.scores, cleared: love >= BigInt(stage.scores[0]) });
     this.go("result");
     this.sound?.effect("se_quest_result_0001");
@@ -319,9 +320,14 @@ export class Play {
       canvas.setPointerCapture(e.pointerId);
       const [x, y] = at(e);
       if (this.phase === "result") {
-        if (this.view.result!.screen.hit(this.view.result!.ok, x, y)) {
+        const { result, popups } = this.view;
+        if (popups.open) popups.down(x, y);
+        else if (result!.screen.hit(result!.ok, x, y)) {
           this.sound?.effect("se_quest_tap_0001");
           this.o.onLeave();
+        } else if (result!.screen.hit(result!.report, x, y)) {
+          this.sound?.effect("se_quest_tap_0001");
+          void popups.openReport(this.live);
         }
       } else if (this.phase === "playing") this.view.screen.down(x, y);
       else if (this.phase === "paused") this.view.popups.down(x, y);
@@ -329,17 +335,17 @@ export class Play {
     on("pointermove", (e) => {
       if (e.pointerId !== finger) return;
       if (this.phase === "playing") this.view.screen.hand.move(...at(e));
-      else if (this.phase === "paused") this.view.popups.move(...at(e));
+      else if (this.phase === "paused" || this.phase === "result") this.view.popups.move(...at(e));
     });
     for (const type of ["pointerup", "pointercancel"])
       on(type, (e) => {
         if (e.pointerId !== finger) return;
         finger = null;
         const ok = type === "pointerup";
-        if (this.phase === "paused") this.view.popups.up(...at(e), ok);
+        if (this.phase === "paused" || this.phase === "result") this.view.popups.up(...at(e), ok);
         this.view.screen.hand.up(...at(e), ok && this.phase === "playing");
       });
-    on("wheel", (e) => this.phase === "paused" && this.view.popups.wheel(((e as unknown as WheelEvent).deltaY * 1920) / canvas.clientHeight));
+    on("wheel", (e) => (this.phase === "paused" || this.phase === "result") && this.view.popups.wheel(((e as unknown as WheelEvent).deltaY * 1920) / canvas.clientHeight));
   }
   /** for src/stage/tools */
   now() {

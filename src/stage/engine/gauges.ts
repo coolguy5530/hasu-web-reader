@@ -621,6 +621,7 @@ export class ScoreGauge {
 
   constructor(live: Live) {
     this.live = live;
+    live.playReport.keepScore(0, 0n); // Initialize (0x43290EC)
   }
   /** the handler of OnSkillScoreUp (0x432B690): what the bonus came to, 0 when a card on the stage took it */
   addBonus(b: Buff): number {
@@ -669,7 +670,9 @@ export class ScoreGauge {
     else up = Math.min(Math.sqrt((b - 100000000000) / 90000000) * 8 + 800, 1600);
     return BigInt(Math.ceil((Math.ceil(up * 10) / 10 + (hearts + voltage)) * 2147483647));
   }
+  /** AddScore (0x432A230): and the play report keeps it at the song's time */
   add(v: bigint): void {
     this.total += v;
+    this.live.playReport.keepScore(toInt(f(this.live.songTime * 1000)), this.total);
   }
 }

@@ -25,6 +25,9 @@ const outSine = (t: number) => Math.sin((Math.min(1, t) * Math.PI) / 2);
 /** What fills a card's face, on the hand's cards and on the ones that act on the stage */
 export interface Face { art: UiNode; frame: UiNode; icon: UiNode; cost: UiNode; gauge: GaugeNodes }
 
+/** a CardView's parts by their names */
+export const faceOf = (view: UiNode): Face => ({ art: view.find("ImageCardCharacter"), frame: view.find("ImageCardFrame"), icon: view.find("ImageSkillIcon"), cost: view.find("TextSkillCost"), gauge: gaugeNodes(view) });
+
 export function showCard(face: Face, card: CardModel, pictures: CardPictures, cost = card.cost, gauge = cardGauge(card)): void {
   const c = card.def;
   const set = (n: UiNode, p: ReturnType<CardPictures["art"]>) => {

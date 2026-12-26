@@ -270,6 +270,7 @@ export class Hand {
     }
     this.steps.push({ do: "clearSearch" }, { do: "checkReloads" }, { do: "checkReset" });
     this.live.on.cardUsed.next({ card, cost });
+    this.live.countUse(card);
     card.lockModes(false);
   }
   /** GetAllHandSkillCost: every card's together, with what changes the playing card's own cost applied to the sum */
