@@ -487,10 +487,6 @@ Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk")
   other files, the 5.1.0 code (no remap). Leads: the Android catalog and bundle dump (`data-inspect/android-dl/`, never
   indexed), the 4.12.0/5.0.1 apps in MEGA `Apps/`, a 2023–early 2024 catalog or masterdata from the community (never
   the `llll-card` bucket).
-- **Gacha limit breaks (解放), to rework** (#381) (draft PR #379, branch `agents/156-limitbreak`) (2026-12-21): the game's 解放
-  button and `TPopupTrainingLimitBreak` popup, `lbLv` in the save, the petal room less what breaks cost, the 解放Lv.
-  sort with the list cell's marks. Built, then held back from #376 by the user: the game-styled popup sits oddly against
-  the site's UI, so rework its look before it goes anywhere (docs/card-viewer.md, "Limit breaks").
 - **Gacha collection: level and skill-level sorts need training** (#375) (2026-12-21): the collection (beta,
   `collection.html`) leaves out the game's level, skill-level and training-count sorts, because the simulator doesn't
   train cards and every card would tie. They'd need training in the save first (docs/card-viewer.md, "The collection").
