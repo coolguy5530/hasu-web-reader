@@ -175,6 +175,8 @@ export class Particles {
 }
 
 export class UiNode {
+  /** the text a ContentSizeFitter last sized this to, and that size */
+  private fitted?: { text: string; size: [number, number] };
   readonly children: UiNode[] = [];
   parent: UiNode | null = null;
   active: boolean;
@@ -274,6 +276,23 @@ export class UiNode {
   }
   get activeInTree(): boolean {
     return this.active && (!this.parent || this.parent.activeInTree);
+  }
+
+  /** ContentSizeFitter on a text: on each axis it fits and no layout group drives (`free`), the rect takes the text's preferred
+   *  size (SetSizeWithCurrentAnchors, so stretched anchors' span in the parent `pw` × `ph` comes off), measured when the text changes */
+  fit(pw: number, ph: number, free: [boolean, boolean]): void {
+    const { fit, r } = this.def;
+    if (!fit || !r || !this.txt) return;
+    if (this.fitted?.text !== this.txt.text) this.fitted = { text: this.txt.text, size: this.preferred() };
+    const [w, h] = this.fitted.size;
+    if (fit[0] === 2 && free[0]) this.w = w - (r[2] - r[0]) * pw;
+    if (fit[1] === 2 && free[1]) this.h = h - (r[3] - r[1]) * ph;
+  }
+  /** which of a child's axes `lay` leaves alone */
+  static free(lay: LayoutDef | undefined): [boolean, boolean] {
+    if (!lay || lay.off) return [true, true];
+    if (lay.k === "G") return [false, false];
+    return [!lay.ChildControlWidth, !lay.ChildControlHeight];
   }
 
   /** the text's size as TextMeshPro would prefer it */
@@ -566,6 +585,7 @@ export class Screen {
       if (!n.world) {
         let x = n.x;
         let y = n.y;
+        n.fit(pw, ph, UiNode.free(n.parent?.def.lay));
         if (r) {
           n.width = (r[2] - r[0]) * pw + n.w;
           n.height = (r[3] - r[1]) * ph + n.h;
@@ -946,7 +966,11 @@ export class Screen {
     const gap = lay.Spacing as number;
     const control = row ? lay.ChildControlWidth : lay.ChildControlHeight;
     const size = (c: UiNode): number => {
-      if (!control) return row ? c.w : c.h;
+      if (!control) {
+        // a child's own fitter still sizes it on an axis the group leaves alone, before the group places it
+        c.fit(n.width, n.height, UiNode.free(lay));
+        return row ? c.w : c.h;
+      }
       const le = c.def.le;
       const min = le ? le[row ? 0 : 1] : -1;
       let want = le ? le[row ? 2 : 3] : -1;

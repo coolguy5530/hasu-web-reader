@@ -1,7 +1,7 @@
 import { type RefObject, useEffect, useRef, useState } from "react";
 import { FOCUS } from "../../components/readerFocus";
 import type { StageSet } from "../engine/data";
-import { type Phase, Play } from "../play";
+import { type Phase, Play, type PlayOptions } from "../play";
 import type { StageCast } from "../view/stage";
 import type { CardModel } from "../engine/cards";
 import type { Library } from "../library";
@@ -77,7 +77,7 @@ function LineSubtitles({ play, set, show }: { play: RefObject<Play | null>; set:
 const big = `h-12 min-w-48 rounded-md px-5 text-sm font-medium ${FOCUS}`;
 
 /** The live itself: the game's own screen on a canvas, with the page's few buttons over it (loading, start, pause) */
-export function LiveView({ lib, set, cast, stageName, onLeave }: { lib: Library; set: StageSet; cast: StageCast; stageName: string; onLeave: () => void }) {
+export function LiveView({ lib, set, cast, result, onLeave }: { lib: Library; set: StageSet; cast: StageCast; result: PlayOptions["result"]; onLeave: () => void }) {
   const [subtitles] = useState(subtitlesOn);
   const root = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -108,7 +108,7 @@ export function LiveView({ lib, set, cast, stageName, onLeave }: { lib: Library;
     setPhase("loading");
     runLoading();
     const held = new URLSearchParams(location.search).get("t");
-    Play.open(root.current!, canvas.current!, { set, cast, stageName, onPhase: setPhase, onLeave: () => leave.current(), onAsk: setSheet, onHint: () => setSheet("hint"), onCard: setSheet }, stop.signal, held !== null)
+    Play.open(root.current!, canvas.current!, { set, cast, result, onPhase: setPhase, onLeave: () => leave.current(), onAsk: setSheet, onHint: () => setSheet("hint"), onCard: setSheet }, stop.signal, held !== null)
       .then((p) => {
         play.current = p;
         runLoaded();
@@ -127,7 +127,7 @@ export function LiveView({ lib, set, cast, stageName, onLeave }: { lib: Library;
       play.current?.close();
       play.current = null;
     };
-  }, [set, cast, stageName, tries]);
+  }, [set, cast, result, tries]);
 
   const over = phase === "loading" || phase === "ready";
   const close = () => setSheet(null);

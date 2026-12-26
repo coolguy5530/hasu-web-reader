@@ -6,7 +6,14 @@ import { outQuad } from "../tween";
 import { Clip, type ClipDef } from "./clip";
 import type { Screen, UiNode } from "./screen";
 
-export interface Outcome { stage: string; love: bigint; best: bigint; isBest: boolean; scores: number[]; cleared: boolean }
+/** which of LiveResultView's own setups the result follows: Initialize (standard and daily), InitializeDream, InitializeLearning,
+ *  InitializeGrade, InitializeGradeChallenge */
+export type ResultKind = "standard" | "dream" | "learning" | "grade" | "challenge";
+export interface Outcome {
+  stage: string; kind: ResultKind; love: bigint; best: bigint; isBest: boolean; scores: number[]; cleared: boolean;
+  /** a Grade Challenge season's total best LOVE (this browser's bests of its stages) and what this play added to it */
+  season?: { total: bigint; add: bigint };
+}
 
 export class ResultScreen {
   readonly root: UiNode;
@@ -47,14 +54,27 @@ export class ResultScreen {
     // the animator is on Fx_ResultTitleFailed, its tracks name FailedText under it
     else this.play(failed, "Failed", 0);
     const stars = v.list("rankStarObj");
-    // the three-star row and its lit stars, or the one-star row and its own for a stage with one target (InitializeDream 0x42CB514)
+    // what each mode's own setup shows; what comes from a player's progress (points, mastery, items, Grade Pt.) stays off.
+    // The three-star row and its lit stars, or the one-star row and its own for a stage with one target (InitializeDream
+    // 0x42CB514); Learning (0x42CA738) and Grade (0x42CC5F8) show no stars
     stars.forEach((n) => (n.active = false));
     const one = o.scores.length === 1;
     const top = o.scores[o.scores.length - 1];
-    stars[one ? 1 : 0].active = true;
-    this.stars = o.scores.map((score, i) => ({ node: stars[one ? 5 : 2 + i], at: Math.min(1, score / top) }));
+    const row = o.kind === "learning" || o.kind === "grade" ? -1 : o.kind === "dream" || one ? 1 : 0;
+    if (row >= 0) stars[row].active = true;
+    this.stars = row < 0 ? [] : o.scores.map((score, i) => ({ node: stars[row === 1 ? 5 : 2 + i], at: Math.min(1, score / top) }));
     v.to("stageNameLabel").txt!.text = o.stage;
-    v.to("newRecordObj").active = o.isBest;
+    v.to("ScoreGageObj").active = o.kind !== "grade";
+    v.to("bestScoreObj").active = o.kind === "standard" || o.kind === "learning";
+    v.to("newRecordObj").active = o.isBest && o.kind !== "dream" && o.kind !== "grade";
+    // InitializeGradeChallenge (0x42CD424): the gauge's own label and the season's total best LOVE; its Grade Pt. is the server's
+    v.to("gradeChallengeScoreObj").active = o.kind === "challenge";
+    v.to("gradeChallengeTotalBestLoveObject").active = !!o.season;
+    if (o.season) {
+      // grade_challenge_result_total_love, grade_challenge_result_total_add_love (the size tags read as plain text here)
+      v.to("gradeChallengeTotalBestLoveText").txt!.text = `${o.season.total.toLocaleString("en-US")} <size=48>LOVE</size>`;
+      v.to("gradeChallengeTotalBestLoveAddText").txt!.text = `（+${o.season.add.toLocaleString("en-US")} <size=24>LOVE</size>）`;
+    }
     v.to("bestScoreLabel").txt!.text = o.best.toLocaleString("en-US");
     const g = screen.script("ScoreGauge");
     // ScoreRankSetting: each mark's strip is scaled to its place, and the mark itself back

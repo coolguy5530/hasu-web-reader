@@ -5,7 +5,7 @@ import { FOCUS } from "../../components/readerFocus";
 import { CAST_NAMES_EN } from "../../live/memberColors";
 import type { StageSet } from "../engine/data";
 import { type Library, type Song, type StageGroup, type StageRef, buildSet, canPlay, deckProblem } from "../library";
-import { bestLove, collectFrom, switches } from "../play";
+import { type PlayOptions, bestLove, collectFrom, switches } from "../play";
 import type { StageCast } from "../view/stage";
 import { DeckPanel } from "./DeckPanel";
 import { LiveView, showSubtitles, subtitlesOn } from "./LiveView";
@@ -37,7 +37,7 @@ export function App() {
   const firstError = useRef<unknown>(null);
   const [at, setAt] = useState(read);
   const [groups, setGroups] = useState<StageGroup[] | null>(null);
-  const [live, setLive] = useState<{ set: StageSet; cast: StageCast; stageName: string } | null>(null);
+  const [live, setLive] = useState<{ set: StageSet; cast: StageCast; result: PlayOptions["result"] } | null>(null);
 
   useEffect(() => {
     setError(false);
@@ -74,7 +74,7 @@ export function App() {
   const stage = group?.stages.find((s) => s.id === at.stage) ?? null;
   const leaveStage = () => (history.state?.stage ? history.back() : go({ ...at, stage: 0, song: 0 }));
 
-  if (live) return <LiveView lib={data!.lib} set={live.set} cast={live.cast} stageName={live.stageName} onLeave={() => history.back()} />;
+  if (live) return <LiveView lib={data!.lib} set={live.set} cast={live.cast} result={live.result} onLeave={() => history.back()} />;
   return (
     <div className="min-h-dvh bg-ink text-fg">
       <header className="sticky top-0 z-20 border-b border-line bg-ink">
@@ -208,7 +208,7 @@ const LEARNING_RANKS = ["I.", "II.", "III.", "IV.", "EX I.", "EX II.", "EX III."
 
 function Setup({ lib, lent, mode, group, stage, song: asked, onSong, onPlay }: {
   lib: Library; lent: Lent[]; mode: Mode; group: StageGroup; stage: StageRef; song: number; onSong: (id: number) => void;
-  onPlay: (l: { set: StageSet; cast: StageCast; stageName: string }) => void;
+  onPlay: (l: { set: StageSet; cast: StageCast; result: PlayOptions["result"] }) => void;
 }) {
   const allowed = useMemo(() => lib.songs.filter((s) => canPlay(stage, s)), [lib, stage]);
   const song = allowed.find((s) => s.id === asked) ?? allowed[0];
@@ -262,7 +262,11 @@ function Setup({ lib, lent, mode, group, stage, song: asked, onSong, onPlay }: {
       // the result names the stage alone, a Learning stage with its rank (QuestLiveResultSceneController
       // .<PrepareChangeSceneAsync>d__31::MoveNext: stageName from the stage's record; in English a space before the rank)
       const rank = mode === "learning" ? LEARNING_RANKS[group.stages.indexOf(stage)] : undefined;
-      onPlay({ set, cast: { music: song.id, background: live.bg, models }, stageName: rank ? `${en(stage.name)} ${rank}` : en(stage.name) });
+      // which of LiveResultView's setups: Initialize for the standard and daily stages, each other mode its own
+      const kind = mode === "daily" ? "standard" : mode;
+      onPlay({ set, cast: { music: song.id, background: live.bg, models }, result: {
+        stage: rank ? `${en(stage.name)} ${rank}` : en(stage.name), kind, season: mode === "challenge" ? group.stages.map((s) => s.id) : undefined,
+      } });
       setStarting("");
     } catch (e) {
       console.error(e);
