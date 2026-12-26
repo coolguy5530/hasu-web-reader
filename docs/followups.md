@@ -374,11 +374,6 @@ Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk")
   by its weight with three's slerp (Airi's skirt AimConstraints, 0.25–0.7). Unity's `ConstraintJob::ComputeConstraints`
   (2022.3.62f2 editor binary) calls no `acosf` / `sinf`, so its blend is something else. Read it or measure it in
   Unity; change the approved port only if Unity disagrees.
-- **103-ep17-part4's cake and baskets: a third string before the vectors** (#510) (2026-12-24, found checking #503):
-  `[3Dオブジェクト表示 ppadv306_applepie applepie 01 0,-0.303,-2.777 1,1,1 0,0,0]` and the two baskets are read by position,
-  so they get position 0, scale (0, −0.303, −2.777) and rotation 1: a brown shape in front of line 57's camera the
-  recording doesn't have. Split the strings from the vectors (`split_mnemonic`); check what parent `GameObject.Find("01")`
-  finding nothing gives. The only 3 such shows in the scripts.
 - **Top mip levels upload during the opening** (#385) (2026-12-21; docs/story-reader.md "What ASTC costs the CPU"): with
   ASTC sets, props and backgrounds (#369, #377), 103-ep15-part1's line 1 voice came 1 s later than with `?astc=0` (6.6 vs
   5.6 s, CPU slowed 4×), its main thread busier and with more long tasks; 105-ep6-part5 showed no delay. Suspected: the
@@ -422,11 +417,15 @@ Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk")
 - **103 Episode 10 Part 6 line 21 vs its recording** (2026-12-16 audit): the 2023 recording shows Rurino full length in
   front of the hall set; the script's camera is a bust-up (−5.83) and no camera on that line gives the recorded framing,
   so the recording most likely used an older script. Nothing to change unless an older script turns up.
-- **103 Episode 1 Part 5, two from the first YouTube comparison (check)** (#133) (2026-12-15, before #83 and #104): line 35
-  shows a dark area where the game has the club room's grey wall, and line 71's character state lacks Kaho. Re-capture
-  them on `main` before digging in.
-- **`ブラックアウトフロムレフト_…`'s wipe** (#123) (15 uses): drawn as a black fade since 2026-12-16; the game plays a wipe from
-  the left (`TransitionAnimationManager`, its animation resource not exported yet).
+- **The club rooms' TV screen: near black, grey in the game** (#133) (2026-12-15; re-checked 2026-12-26: line 71's Kaho
+  is fixed). 103-ep1-part5 line 35's dark area is `TV_screen` (`Sc_pp003_Screen`, URP Lit, base 0.086): the recording
+  shows 148 grey, the reader 22 (story props' URP Lit drawn unlit), and URP Lit with level9's light, ambient and skybox
+  reflection gives 55 (a local experiment through the lit port: `agents/story-133-urp-lit-props`, not shipped: it
+  relights 64 props). Next: a Unity oracle render of the set lit as level9 is; the issue has the numbers.
+- **`ブラックアウト_…` darkens from the right** (#603) (2026-12-26, found porting #123): 781 uses in 162 parts are the
+  game's `BlackOutX` from the right (alpha A·(1 + u)), drawn as the flat fade; mark them `wipe: "right"`, give
+  `blackOutXGradient` the direction, rebuild and check against the recordings (docs/story-reader.md "Screen fades").
+- **`円_…` is `DoubleDarkling`** (#604) (2026-12-26): 2 uses in 104-ep13-part12 drawn as the flat fade; port its material.
 - **Tears: per-costume model state** (#323) (2026-12-20, left over from #125; "Tears" in `docs/story-reader.md`): the game
   keeps a model per costume, and a hidden one's Animator may keep or reset its state; the reader keeps the cry levels
   per character.
@@ -563,16 +562,18 @@ Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk")
     - **The penlight pattern-texture variant** (#573, Hello, Happy World! only).
     - **Same-named siblings share a stage node id** (#574).
     - **Single-MV mismatches** (#577: Marshall Maximizer's hexagon wall, Tondemo Wonderz's screens, I'm Mine's hidden
-      crowd, 好きなことだけでいいです's giant props, STAGE OF SEKAI's fireworks, small ones in KILLER and メリュー).
+      crowd, 好きなことだけでいいです's giant props (effects, not its CopyTransforms: 2026-12-26) and missing pan wall,
+      STAGE OF SEKAI's fireworks, エンヴィーベイビー's red balloons, ルーマー's soft focus at 57.8 and 116.7 s, small ones in
+      KILLER and メリュー).
   - **Lighting and post differences**: #367 closed 2026-12-25 (PR #565, in beta: the light components' prefab values, the
-    game's depth of field). Left:
-    - **ウミユリ海底譚's bright blue stage** (#566), where the official video is near-black.
+    game's depth of field; #566 closed 2026-12-26: the 3.0.0 data, not a fault, the upload predates the MV's remake). Left:
     - **私の恋はヘルファイア's see-through dancer** at 46 and 121 s (#567).
     - **Blur weaker than some uploads** (#568): the effects' own CoC target.
     - The stage's ColorTrack / IntensityTrack (8 MVs) are being done with #365.
 - **MV field audit** (#398, 2026-12-22): the exports checked field by field against the player (`docs/pjsk-mv.md`, "The
   field-by-field audit"). Fixed on the branch and in beta: fog, foreground blur, floor reflections (planar too),
-  effect light and keywords, clip choice, post track types, int curves, CopyTransform and StageObjDrawCameraSelect,
+  effect light and keywords, clip choice, post track types, int curves, CopyTransform and StageObjDrawCameraSelect
+  (these two and the planar reflection checked against the game's code and the videos 2026-12-26, #602),
   material channels, texture-only shaders, particle modes (world-space ones on a moving binding too), Unity's built-in
   meshes, monitors, sprites, ShaderProperty and skinned meshes in effect prefabs, effects on the sub camera's rig. Left:
   - **Sitting and guitar bodies** for the Original tile's PJSK dancers (35 and 42 MVs): `sit_body` / `guitar_body`
