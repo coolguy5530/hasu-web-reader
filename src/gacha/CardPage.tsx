@@ -1193,25 +1193,24 @@ function SkillRow({ kind, skill, skey, level, detail, lang, none }: { kind: stri
 }
 
 function SkillCredit({ mode, src }: { mode: "sis" | "rg"; src?: string[] }) {
-  const hasKach = mode === "sis" && (src ? src.includes("k") : true);
-  const hasLinkura = src ? src.includes("l") : false;
-  if (!hasKach && !hasLinkura) return null;
+  // School Idol Stage skills are the site's own English ("s", #547); the rhythm game's are linkura's; card titles kachagain's
+  // and Idol Story's (data_cache/card_titles_en.json)
+  const hasLinkura = mode === "rg" && !!src?.includes("l");
   const link = "text-action underline underline-offset-2";
   return (
     <p className="mt-2 text-[11px] text-muted">
-      English skill text from{" "}
-      {hasKach && (
-        <a href="https://kachagain.com/linklike/cards.php" target="_blank" rel="noreferrer" className={link}>
-          kachagain
-        </a>
-      )}
-      {hasKach && hasLinkura && " and "}
+      English card titles from{" "}
+      <a href="https://kachagain.com/linklike/cards.php" target="_blank" rel="noreferrer" className={link}>kachagain</a>
+      {" and "}
+      <a href="https://idol.st/LinkLike/cards/" target="_blank" rel="noreferrer" className={link}>Idol Story</a>
       {hasLinkura && (
-        <a href="https://github.com/idol-bbq-utils/linkura-master-translation" target="_blank" rel="noreferrer" className={link}>
-          linkura-master-translation
-        </a>
+        <>
+          ; skill text from{" "}
+          <a href="https://github.com/idol-bbq-utils/linkura-master-translation" target="_blank" rel="noreferrer" className={link}>linkura-master-translation</a>
+          , with the game's numbers
+        </>
       )}
-      , with the game's numbers.
+      .
     </p>
   );
 }

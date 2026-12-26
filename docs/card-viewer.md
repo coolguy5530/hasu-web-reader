@@ -62,15 +62,20 @@ Not in the dump, so left out: a release date (`cardseries.StartTime` is the plac
 page says the data doesn't have it).
 
 **English card text** (updated 2026-12-22): 100% coverage across all 549 cards for card titles, School Idol Stage skills
-(2,624/2,624), Rhythm Game skills (3,284/3,284), and select tickets (1,947/1,947), credited and linked under the skills:
+(2,624/2,624), Rhythm Game skills (3,284/3,284), and select tickets (1,947/1,947); the fan sources (card titles: kachagain and
+Idol Story; the rhythm game's skills: linkura) credited and linked under the skills:
 - **Card titles** (`data_cache/card_titles_en.json`, `scripts/import_card_titles.py`): 207 unique titles from kachagain
   (131), official English song titles (`data_cache/hasu_song_titles.json`, 47), Idol Story (`idol.st/LinkLike/cards/`, 26),
   and 3 curated fills (`105/Setsuna & Ceranyan`, `B.G.P. Photographer`, `Hasunosora School Idol Club 103rd generation
   student`). Shown across `cards.html`, `card/<series>.html` (with the Japanese title muted underneath), the hover
   preview / popup (`CardViewer`), and `collection.html`, and indexed in the list search (`cards.json` `en` / `sne`).
-- **Skills & select tickets**: `kachagain` (`data_cache/kachagain_skills_en.json`, `scripts/import_kachagain_skills.py`,
-  1,634 matched 5.1.0 SIS skills) is used first where `template()` confirms the numbers match 5.1.0; the remaining SIS
-  skills, all Rhythm Game skills (`centerskills`, `rhythmgameskills`, `centerattributes`), and 52/53 select tickets come
+- **School Idol Stage skills** (since 2026-12-25, #547, the user's call): the site's own English, the card game's
+  (`scripts/translate_stage_text.py`, `docs/school-idol-stage.md`, "English"): one wording per effect, built from the game's
+  Japanese, all 2,624 at every level. `card_templates()` turns each skill's levels into one template (the numbers that change
+  with the level as `{k}`, the k-th `$…$` number of that level's text, checked at every level), or, for the 29 whose higher
+  levels add a clause, a template per run of levels (`[[from level, template], …]`, `englishAt` takes the last reached).
+  No credit: kachagain's skill text is no longer used (its card titles still are).
+- **Rhythm Game skills & select tickets**: all Rhythm Game skills (`centerskills`, `rhythmgameskills`, `centerattributes`), and 52/53 select tickets come
   from `idol-bbq-utils/linkura-master-translation` (`data_cache/linkura_skills_en.json`, `scripts/import_linkura_skills.py`,
   extracted into `{0}`, `{1}`, … templates so every number comes from 5.1.0 masterdata and `cards/*.json` stays compact);
   the final EOS cards not in either source (64 names, 142 templates, 1 ticket) are filled in `data_cache/card_skills_en_extra.json`.

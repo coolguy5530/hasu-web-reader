@@ -229,8 +229,8 @@ Japanese font.
   エクステンド do. Card titles are the card pages' (`card_titles_en.json`), Hasunosora's songs `hasu_song_titles.json`'s; other
   Love Live! groups' songs come from the same song database (llernote `data/song-info.json`) and the covers of other artists'
   songs are titles the user gave (2026-12-25).
-- **Not the card pages' wording.** The card pages keep kachagain's and linkura's English; using this wording there too is the
-  user's call, put off (#547).
+- **The card pages too.** Their School Idol Stage skills use this wording, at every level (#547, the user's call 2026-12-25;
+  `card_templates()`, `docs/card-viewer.md`), so a card reads the same on both pages. The script and its tables are main's.
 - **Subtitles for the cards' lines** (#545, 2026-12-25): what a card says as its skill or special appeal is used shows in the
   card pages' box under the LOVE counter (the lower half is the game's controls, the middle the cut-ins), from the card pages'
   timed transcripts (`voiceSubs`, English over the Japanese on the beta), fetched for the deck's cards once the live has
