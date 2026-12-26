@@ -103,6 +103,8 @@ namespace HasuCampus
             Add(new PlaceDef { id = TeaParty.PlaceId, ja = "部室・お茶", en = "Tea in the club room", kind = PlaceKind.Minigame, parent = "03" });
             // and carrying boxes into Kaho's room (BoxParty, from 104-ep1-part17), reached from the dorm corridor
             Add(new PlaceDef { id = BoxParty.PlaceId, ja = "花帆の部屋・引っ越し", en = "Boxes into Kaho's room", kind = PlaceKind.Minigame, parent = CampusHallway.Dorm });
+            // and fishing from 蓮ノ湖's pier (FishParty: the lake from the 蓮を散歩 mirror), reached from the campus
+            Add(new PlaceDef { id = FishParty.PlaceId, ja = "蓮ノ湖・釣り", en = "Fishing at Lake Hasu", kind = PlaceKind.Minigame, parent = Campus });
 
             // Places, in order, after the campus (the members' rooms and the halls' cards follow: CampusBootstrap.ShowPlaces)
             AddMenu("school_hall", "Hall", "ppadv141_hall");
@@ -118,6 +120,7 @@ namespace HasuCampus
             AddMenu("story_lessonroom", "Lesson room (story)", "ppadv131_lessonroom");
             AddMenu(TeaParty.PlaceId, "Tea in the club room", "部室・お茶");
             AddMenu(BoxParty.PlaceId, "Boxes into Kaho's room", "花帆の部屋・引っ越し");
+            AddMenu(FishParty.PlaceId, "Fishing at Lake Hasu", "蓮ノ湖・釣り");
             AddMenu("dorm_lounge", "Dorm lounge", "寮");
             AddMenu("dorm_bath", "Bath", "ppadv111_bath");
             AddMenu("story_gate", "School gate (story)", "正門");

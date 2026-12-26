@@ -11,7 +11,7 @@ namespace HasuCampus
     /// CampusHallway.Door so E, the prompt and the HUD's door names treat them as #54's doors. #54's routes come first:
     /// the school steps' glass doors lead to its 2F hallway and the dorm corridor; these add
     ///   - on the campus: the 1st and 2nd music halls (their version by CampusSeason), the club room (With×MEETS 03),
-    ///     the story's gate and courtyard (by season);
+    ///     the story's gate and courtyard (by season), and fishing at the lake (M10c, FishParty);
     ///   - in the school's 2F hallway: the hall (ppadv141), the classroom (ppadv161), the rooftop (ppadv169);
     ///   - in the dorm corridor: the lounge (ppadv171 / 180, by season), the bath (ppadv111) and the boxes (M10b, BoxParty);
     ///   - in the club room: the lesson room (07), the studio (24), the story's club room (ppadv101) and lesson room (ppadv131),
@@ -70,6 +70,9 @@ namespace HasuCampus
                 // on the road in by the gate (正門前), and in the courtyard (中庭) clear of where members meet
                 new Spec { to = GateDoor, prompt = "To the school gate (story)", kind = DoorKind.Outdoor, at = new Vector3(-3.5f, -1.2f, 50f) },
                 new Spec { to = CourtyardDoor, prompt = "To the courtyard (story)", kind = DoorKind.Outdoor, at = new Vector3(39.25f, -4.49f, 31.25f) },
+                // M10c: fishing (FishParty), past the outfield track's far end, towards the lake beyond it (composed: the
+                // main ground's floor nearest the lake is under the gym's roof)
+                new Spec { to = FishParty.PlaceId, prompt = "Go fishing at the lake", kind = DoorKind.Outdoor, at = new Vector3(164f, -16.6f, -34f) },
             },
             // The school's 2F hallway (ppadv148, CampusHallway's space: the corridor runs along x from the stairs at −2 to
             // those at 24, between z −2 and 1.6; she comes up at x 0.25). The hall and the rooftop by the two stairs, down

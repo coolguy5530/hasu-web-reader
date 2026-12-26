@@ -60,7 +60,6 @@ namespace HasuCampus
         public GameObject InHand => inHand;
 
         StoryScene scene;
-        Camera cam;
         Light sun;
         BoxHud hud;
         readonly Dictionary<string, GameObject> prefabs = new Dictionary<string, GameObject>();
@@ -75,8 +74,6 @@ namespace HasuCampus
         readonly List<GameObject> falling = new List<GameObject>();
         readonly List<(Transform group, float t)> carrying = new List<(Transform, float)>();
         int carriedWas;
-        CameraClearFlags clearWas;
-        Color backgroundWas;
         GameObject nextBox, inHand, marker;
         string carriedKind;
         Material markerMaterial;
@@ -84,7 +81,6 @@ namespace HasuCampus
         int gradedWas, boxWas = -1;
         bool lifted;
         float yaw;
-        float pitchWas, distanceWas;
 
         protected override IEnumerator Build(Action<bool> done)
         {
@@ -198,16 +194,7 @@ namespace HasuCampus
 
         public override void Begin()
         {
-            cam = boot.Follow.GetComponent<Camera>();
-            pitchWas = boot.Follow.pitch;
-            distanceWas = boot.Follow.distance;
-            boot.Follow.enabled = true;
-            boot.Follow.pitch = CameraPitch;
-            boot.Follow.distance = CameraDistance;
-            clearWas = cam.clearFlags;
-            backgroundWas = cam.backgroundColor;
-            cam.clearFlags = CameraClearFlags.SolidColor;
-            cam.backgroundColor = Color.black;
+            TakeCamera(true, CameraPitch, CameraDistance, Color.black);
             hud = new BoxHud(cam);
             boot.Player.held = true;
             boot.Player.wantSpeed = 0;
@@ -431,16 +418,7 @@ namespace HasuCampus
             if (inHand != null) Destroy(inHand);
             inHand = null;
             if (boot.Player != null) boot.Player.ClearAct();
-            if (boot.Follow != null)
-            {
-                boot.Follow.pitch = pitchWas;
-                boot.Follow.distance = distanceWas;
-            }
-            if (cam != null)
-            {
-                cam.clearFlags = clearWas;
-                cam.backgroundColor = backgroundWas;
-            }
+            RestoreCamera();
             hud?.Destroy();
             hud = null;
             Round = null; // (its Update stops: the scene goes over the next frames)

@@ -51,6 +51,8 @@ game dump, the bundle index, the asset store and the Mac's heavy-job lock; the c
      used only without the whole font, next). Run it again for the school hall, dorm hall and council room cards, and M4's places' cards.
      It also writes the tea's story background as a PNG → `Local/story_bg/`, its card, and its sound effects as Ogg
      Vorbis → `Local/sound/` (ffmpeg; the store's are WebM, which Unity can't play).
+   - `python3 -I tools/make_lake.py`: the lake for the fishing, from the private backup of the 蓮を散歩 mirror
+     (`~/.cache/hasu-campus/site-mirror-backup/`) → `Local/lake.bin` (never committed: not the game's, and not ours)
    - `uv run --with UnityPy==1.25.4 python -I tools/make_game_fonts.py`: the game's own fonts, whole, from the client
      APK (hasu-web-reader's `.inspect-tmp/llll-alfa/dl/*.apk`, or `--apk`) → `Local/fonts/`: Klee One SemiBold (the
      message window), Poppins Medium, Regular and Light and Noto Sans JP Medium (the HUD's UI faces); with `--rodin`
@@ -99,6 +101,13 @@ next box, **A/D** picks the stack (single boxes left, doubles right), **Space** 
 over the middle; fifteen boxes make a round, three misses end it, and a stack that reaches the ceiling is carried
 further in. Kaho's room, its boxes, the motions and the sounds are the story's (104-ep1-part17, where Sayaka and
 Rurino bring her boxes up); its rules are [borrowed from open-stack-game](docs/data-not-from-the-dump.md).
+
+**Fishing at Lake Hasu** (M10c): the disc "Go fishing at the lake" past the far end of the outfield's track (or P).
+Wait for the bite (a press before it scares the fish), press **Space** when it bites, then hold **Space** to pull and
+let go to give line, keeping the line in the green till the fish is in; two minutes a session. The lake is from the
+private backup of the 蓮を散歩 mirror (`python3 -I tools/make_lake.py` → `Local/lake.bin`; never committed), the rod,
+the fish, the motions and the sounds are the story's (103-ep17-part5, 104-ep6-part4); its rules are
+[borrowed](docs/data-not-from-the-dump.md).
 
 **Hikari no Naka de Hana Saite** is at the open-air theater in the lower left of the map. Walk down the
 terraces towards the round deck. On the first terrace, front steps or deck, press **E** or click
@@ -408,7 +417,8 @@ club room by the disc: the `tea` clip and `out/unity_tea_*.png`. The tea's rules
 (`Tests/EditMode/TeaRulesTest.cs`: `-testPlatform EditMode`). `CampusBoxesTest` (M10b) goes to the dorm corridor's
 disc, plays a round of boxes (a perfect one, one on the wrong stack, one off-centre, then perfect ones, a full stack
 carried in) and goes back to the disc: the `boxes` clip and `out/unity_boxes_*.png`; `BoxRulesTest` checks its rules'
-numbers. Omit
+numbers. `CampusFishingTest` (M10c) goes from the campus's disc to the pier, lands a fish and plays out the session,
+then goes back to the disc: the `fishing` clip and `out/unity_fishing_*.png`; `FishRulesTest` checks its rules. Omit
 `-testFilter CampusWalkTest` above to run all the play-mode tests together.
 
 `CampusCouncilTest` walks from spawn around the stage to the glass doors, through the school hall to the
@@ -441,7 +451,7 @@ record `walk-run` (CampusWalkTest), `talk-ginko` (CampusParityTest), `wardrobe` 
 `council` and `dorm` (CampusCouncilTest), `hikari` (CampusHikariStageTest), `hikari-performance` (CampusPerformanceTest),
 `performance-framework` (CampusPerformanceSessionTest),
 `crowd-off` and `crowd` (CampusCrowdTest), `m6-living` (CampusLivingTest), `m4-places` (CampusPlacesTest) and `tea`
-(CampusTeaTest) and `boxes` (CampusBoxesTest).
+(CampusTeaTest) `boxes` (CampusBoxesTest) and `fishing` (CampusFishingTest).
 A new visible change records its own. Upload the MP4 to the docs bucket and link it in the PR, like the pictures.
 
 A Unity project opens in one process at a time: working in another worktree, give it its own copy (its `Library/`

@@ -106,6 +106,25 @@ namespace HasuCampus
             return null;
         }
 
+        /// <summary>
+        /// The hand prop a character holds under a key at a moment, from her state then (a prop the script shows on her
+        /// through a socket or a later command is in her state's items even where no item command names it).
+        /// </summary>
+        public Item? HeldAt(string character, string key, int turn, float offset)
+        {
+            JToken it = null;
+            foreach (var e in EventsUpTo(turn, offset))
+                if ((string)e["character"] == character && e["characterState"]?["items"] is JObject items)
+                    it = items[key];
+            if (it == null || it.Type == JTokenType.Null) return null;
+            return new Item
+            {
+                id = (string)it["id"],
+                bone = System.Enum.TryParse<HumanBodyBones>((string)it["bone"], out var b) ? b : HumanBodyBones.RightHand,
+                pose = PoseOf(it),
+            };
+        }
+
         /// <summary>Where a character stands and faces at a moment (the last state the script gave her up to it).</summary>
         public Pose? PlaceOf(string character, int turn, float offset)
         {

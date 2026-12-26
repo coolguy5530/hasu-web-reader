@@ -60,6 +60,10 @@ TEA_GUESTS = [1021]
 BOX_MOTIONS = ["mot_00_02160", "mot_00_02161", "mot_00_04490"]
 BOX_SCENE, BOX_TURN = "104-ep1-part17", 0
 BOX_EXTRA = ["ppadv365_cardboard_doble"]
+# Fishing (FishParty): standing with a rod (103-ep17-part5), snatching it up, looking at the catch and holding it up
+# (104-ep6-part4); the rod and the fish on its line
+FISH_MOTIONS = ["mot_00_04311", "mot_00_05270", "mot_00_05280", "mot_00_05281"]
+FISH_PROPS = ["ppadv303_fishingrod_tsuzuri", "ppadv613_getfish"]
 
 
 def scene_props(slug: str, last_turn: int) -> list[str]:
@@ -110,8 +114,8 @@ def main():
     wanted = [(f"3d_stage_{n}", SCENE.format(n)) for n in ["38", *ROOMS, *EXTRA_STAGES]]
     wanted += [(s, s) for s in STORY_SETS]
     wanted += [(c, c) for c in dict.fromkeys([costume(c) for c in cids + TEA_GUESTS] + wardrobe)]
-    wanted += [(m, m) for m in dict.fromkeys(MOTIONS + TEA_MOTIONS + BOX_MOTIONS + [n["idle"] for n in npcs["npcs"]])]
-    wanted += [(p, p) for p in dict.fromkeys(scene_props(TEA_SCENE, TEA_TURN) + scene_props(BOX_SCENE, BOX_TURN) + BOX_EXTRA)]
+    wanted += [(m, m) for m in dict.fromkeys(MOTIONS + TEA_MOTIONS + BOX_MOTIONS + FISH_MOTIONS + [n["idle"] for n in npcs["npcs"]])]
+    wanted += [(p, p) for p in dict.fromkeys(scene_props(TEA_SCENE, TEA_TURN) + scene_props(BOX_SCENE, BOX_TURN) + BOX_EXTRA + FISH_PROPS)]
     # The field stage borrows the skinned panels and both sub-clips from one FBX. No second venue scene.
     wanted += [(asset, asset) for asset in ("__curtain_anm.fbx", "ppadv089_flower")]
     # The amphitheater is part of Stage 38. Only its decorations come from other bundles.

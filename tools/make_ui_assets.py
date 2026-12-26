@@ -37,7 +37,9 @@ CIDS = [1031, 1032, 1033, 1041, 1042, 1043, 1051, 1052, 1021]  # (and Kozue, a g
 BACKGROUNDS = ["story_bg_image_515"]
 SOUNDS = ["se_adv_pour_tea_0001", "se_adv_teacup_put_0001",
           # the boxes' (BoxParty): the lift and the put
-          "se_adv_materials_lift_0001", "se_adv_materials_put_0002"]
+          "se_adv_materials_lift_0001", "se_adv_materials_put_0002",
+          # the fishing's (FishParty): the bite, the catch's splash
+          "se_adv_loop_drown_0001", "se_adv_waterrise_0001"]
 FONTS = ["KleeOne-SemiBold-message", "KleeOne-SemiBold-novel"]
 # the campus, the members' rooms, the halls' versions and the With×MEETS club rooms, and the story sets, as
 # make_manifest.py lists them (CampusRooms.cs, CampusPlaces.cs); a story set's thumbnail is 3d/room_thumbs/<id without ppadv>.webp
@@ -107,6 +109,14 @@ def main():
             im.convert("RGB").save(LOCAL / "room-thumb" / "tea.jpg", quality=90)
     else:
         print(f"missing {tea}")
+    # the fishing's card: the story's picture of the school's lake at dusk (学校_湖_夕)
+    lake = STORE / "story" / "backgrounds" / "story_bg_image_199.webp"
+    if lake.exists():
+        with Image.open(lake) as im:
+            im.thumbnail((512, 288), Image.Resampling.LANCZOS)
+            im.convert("RGB").save(LOCAL / "room-thumb" / "fishing.jpg", quality=90)
+    else:
+        print(f"missing {lake}")
     # the boxes' card: Kaho's room set's thumbnail
     boxes = STORE / "3d" / "room_thumbs" / "202_kahoroom.webp"
     if boxes.exists():

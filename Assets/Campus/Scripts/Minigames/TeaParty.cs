@@ -48,7 +48,6 @@ namespace HasuCampus
         public Func<KeyCode, bool> KeyHeld = Input.GetKey, KeyDown = Input.GetKeyDown;
 
         StoryScene scene;
-        Camera cam;
         Light sun;
         TeaHud hud;
         GameObject tableCup, bg;
@@ -66,9 +65,6 @@ namespace HasuCampus
         /// <summary>A moment's camera and light, as the scene has them.</summary>
         struct Moment { public Vector3 position, rotation; public float fov; public Vector3 light; public Color colour; }
         Moment overview, serveShot, resultShot;
-        CameraClearFlags clearWas;
-        Color backgroundWas;
-        float fovWas;
         AudioSource pouring;
         TeaRound.Phase phaseWas;
         int orderWas = -1, gradedWas;
@@ -189,13 +185,7 @@ namespace HasuCampus
 
         public override void Begin()
         {
-            cam = boot.Follow.GetComponent<Camera>();
-            boot.Follow.enabled = false;
-            clearWas = cam.clearFlags;
-            backgroundWas = cam.backgroundColor;
-            fovWas = cam.fieldOfView;
-            cam.clearFlags = CameraClearFlags.SolidColor;
-            cam.backgroundColor = Color.black;
+            TakeCamera(false, 0, 0, Color.black);
             hud = new TeaHud(cam);
             boot.Player.held = true;
             boot.Player.wantSpeed = 0;
@@ -418,13 +408,7 @@ namespace HasuCampus
             // (at once: the motions' bundles are let go right after)
             if (boot.Player != null) boot.Player.ClearAct();
             CampusSound.Stop(this, pouring, 0);
-            if (cam != null)
-            {
-                cam.clearFlags = clearWas;
-                cam.backgroundColor = backgroundWas;
-                cam.fieldOfView = fovWas;
-            }
-            if (boot.Follow != null) boot.Follow.enabled = true;
+            RestoreCamera();
             hud?.Destroy();
             hud = null;
             Round = null; // (its Update stops: the scene goes over the next frames)

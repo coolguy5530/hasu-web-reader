@@ -21,6 +21,7 @@ namespace HasuCampus
             {
                 [TeaParty.PlaceId] = (boot, ready) => Build<TeaParty>("Tea party", boot, ready),
                 [BoxParty.PlaceId] = (boot, ready) => Build<BoxParty>("Boxes", boot, ready),
+                [FishParty.PlaceId] = (boot, ready) => Build<FishParty>("Fishing", boot, ready),
             };
 
         /// <summary>What the place loaded (each once per load; Release lets them go). One minigame is loaded at a time.</summary>
@@ -28,6 +29,9 @@ namespace HasuCampus
 
         protected CampusBootstrap boot;
         bool menuWas;
+        /// <summary>The walk's camera as it was before the game took it (RestoreCamera puts it back).</summary>
+        protected Camera cam;
+        (float pitch, float distance, CameraClearFlags clear, Color background, float fov, bool follow)? cameraWas;
 
         /// <summary>Whether a round is under way (or its result is shown).</summary>
         public abstract bool Running { get; }
@@ -123,6 +127,32 @@ namespace HasuCampus
             bool blocked = menu || menuWas;
             menuWas = menu;
             return blocked;
+        }
+
+        /// <summary>
+        /// The walk's camera for the game: following her at a pitch and distance, or held still (follow false) for the
+        /// game to place; cleared to a colour. Kept as it was, for RestoreCamera.
+        /// </summary>
+        protected void TakeCamera(bool follow, float pitch, float distance, Color background)
+        {
+            cam = boot.Follow.GetComponent<Camera>();
+            cameraWas ??= (boot.Follow.pitch, boot.Follow.distance, cam.clearFlags, cam.backgroundColor, cam.fieldOfView, boot.Follow.enabled);
+            boot.Follow.enabled = follow;
+            if (follow) (boot.Follow.pitch, boot.Follow.distance) = (pitch, distance);
+            cam.clearFlags = CameraClearFlags.SolidColor;
+            cam.backgroundColor = background;
+        }
+
+        /// <summary>The walk's camera as it was before TakeCamera.</summary>
+        protected void RestoreCamera()
+        {
+            if (cameraWas is var w && w != null && cam != null && boot.Follow != null)
+            {
+                (boot.Follow.pitch, boot.Follow.distance, boot.Follow.enabled) = (w.Value.pitch, w.Value.distance, true);
+                (cam.clearFlags, cam.backgroundColor, cam.fieldOfView) = (w.Value.clear, w.Value.background, w.Value.fov);
+            }
+            else if (boot.Follow != null) boot.Follow.enabled = true;
+            cameraWas = null;
         }
 
         protected static float Bearing(Vector3 from, Vector3 to) => Mathf.Atan2(to.x - from.x, to.z - from.z) * Mathf.Rad2Deg;
