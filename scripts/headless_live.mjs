@@ -109,8 +109,8 @@ export async function launchChrome({ width, height, chrome = "/Applications/Goog
  * leaves them) and waits for what the viewer's own "busy" waits for (motion, the costumes worn at t, the venue and
  * its lighting, the screens), then for the late pieces: the venue switched on when the link asks for `stage=1`, the
  * lip and helper-bone chunks and the costumes' full-size textures (`timedReady`, which the Export dialog waits on too)
- * and the stream's camera data
- * (camera.json, the song's camera file). Those are waited on `extraWaitMs` longer, then given up with a warning.
+ * the stream's camera data
+ * (camera.json, the song's camera file) and the cloth's run-in after the paused landing (#538). Those are waited on `extraWaitMs` longer, then given up with a warning.
  * -> the late pieces that didn't come.
  */
 export async function openLiveAt({ send, evaluate }, url, t, { extraWaitMs = 30000 } = {}) {
@@ -137,10 +137,12 @@ export async function openLiveAt({ send, evaluate }, url, t, { extraWaitMs = 300
         // topMipsOnStage is a TypeScript-private member: a rename breaks this at run time)
         lips: s.lips.ready(${t}) && (!s.subBones || s.subs.ready(${t})),
         "full-size textures": !s.topMipsOnStage?.(),
+        // a paused landing's cloth run in (LiveStage.clothSettling, #538)
+        cloth: !s.clothSettling?.(),
         camera: !s.onAir || ((!s.index.camera || !!s.cameraTrack) && (!songCam || !!(s.timelineCams && s.timelineCams.ready.get(seg.timeline)))),
       };
     })()`, 10000).catch(() => null);
-    const late = state ? ["venue", "lips", "full-size textures", "camera"].filter((k) => !state[k]) : [];
+    const late = state ? ["venue", "lips", "full-size textures", "camera", "cloth"].filter((k) => !state[k]) : [];
     if (state?.core && !late.length) return [];
     const waited = Date.now() - started;
     if (state?.core && waited > extraWaitMs) {

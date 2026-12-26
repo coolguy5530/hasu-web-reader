@@ -200,10 +200,14 @@ class StageExporter:
         # its colour pass is AlphaToMask On and its programs discard at _Base_color.a < _Threshold
         # (RS_LightBake_Add_BothCutout on the flower and leaf cards, the other RS_LightBake_Add_*,
         # RS_LightMap_UnlitCutOut). RS_LightBake_Ref (floors) and RS_CrossFade are AlphaToMask On too
-        # but never discard, and their alpha is opaque.
-        lit_clip = floats.get("_AlphaClip") == 1
-        graph_clip = False
-        if a2m and not lit_clip and sh_tt is not None:
+        # but never discard, and their alpha is opaque. The plain-named RS_LightBake_Add(_Both) (Shader Graphs saved as
+        # shader files) discard there with AlphaToMask Off (when _Base_color is assigned) and cull Back / Off by a
+        # constant, whatever _AlphaClip and _Cull the material keeps: every program of them read 2026-12-25 does, so
+        # they go by name, as in stageLighting.ts PLAIN_ADD_SHADER (until then 38's hedge exported opaque, #422).
+        plain = shader in ("RS_LightBake_Add", "RS_LightBake_Add_Both")
+        lit_clip = floats.get("_AlphaClip") == 1 and not plain
+        graph_clip = plain and "_Base_color" in slots
+        if a2m and not plain and not lit_clip and sh_tt is not None:
             sk = ref_key(sh)
             if sk not in self.discards:
                 try:
@@ -214,7 +218,7 @@ class StageExporter:
             graph_clip = self.discards[sk]
         clip = lit_clip or graph_clip
         base = colors.get("_BaseColor") or colors.get("_Color") or [1, 1, 1, 1]
-        cull = floats.get("_Cull", floats.get("_CullMode", 2.0))
+        cull = (0 if shader == "RS_LightBake_Add_Both" else 2) if plain else floats.get("_Cull", floats.get("_CullMode", 2.0))
         gm = G.Material(name=m.m_Name, doubleSided=bool(cull == 0),
                         pbrMetallicRoughness=G.PbrMetallicRoughness(baseColorFactor=[float(x) for x in base],
                                                                     metallicFactor=0.0, roughnessFactor=1.0))
@@ -225,7 +229,7 @@ class StageExporter:
         elif clip:
             gm.alphaMode = "MASK"
             # URP Lit compares against _Cutoff, the Shader Graphs against _Threshold
-            order = ("_Cutoff", "_AlphaClipThreshold") if lit_clip else ("_Threshold", "_AlphaClipThreshold", "_Cutoff")
+            order = ("_Cutoff", "_AlphaClipThreshold") if lit_clip else ("_Threshold",) if plain else ("_Threshold", "_AlphaClipThreshold", "_Cutoff")
             gm.alphaCutoff = float(next((floats[k] for k in order if k in floats), 0.5))
         gm.extras = {"unityShader": shader, "additive": bool(additive),
                      "unity": {"floats": floats, "colors": colors,

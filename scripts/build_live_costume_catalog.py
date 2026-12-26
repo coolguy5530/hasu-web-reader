@@ -4,7 +4,9 @@
 Every costume model in the game's masterdata, with whether the viewer can load it and where it was
 worn. The editor lists a character's costumes from it, greys out the ones that aren't exported for the
 viewer yet, and labels each with its masterdata series name (`ライブ衣装01`, "Live costume 01"). The
-data has no costume's own title or song, so the editor doesn't make one up.
+data has no costume's own title or song: the live costumes' songs (SERIES_SONG) were named by the user
+(2026-12-25, #549), so a live costume is labelled with its song, the series name under it
+(docs/data-not-from-the-dump.md).
 
 Inputs:
   .inspect-tmp/gam0454/dl/masterdata-decoded/costumemodels.tsv
@@ -19,6 +21,8 @@ Inputs:
       the costumes each live's members wore
   gs://hasu-archive-assets/live/costume-thumb/<id>.webp
       the editor's thumbnails, where rendered (costume_thumbs_driver.js, costume_thumbs_receiver.py)
+  data_cache/hasu_song_titles.json
+      the songs' English titles (SERIES_SONG has the Japanese ones, as musics.tsv writes them)
 
 Writes public/data/live_costumes.json. Re-run after exporting costumes or lives.
 
@@ -40,6 +44,7 @@ from build_live_index import BUCKET, DATA, LOCAL_LIVE, ROOT, exported_lives  # n
 
 MASTERDATA = DATA / ".inspect-tmp" / "gam0454" / "dl" / "masterdata-decoded"
 OUT_JSON = ROOT / "public" / "data" / "live_costumes.json"
+SONG_TITLES = ROOT / "data_cache" / "hasu_song_titles.json"
 
 # costumes.tsv's series names in English (the editor's labels; the Japanese name is kept too).
 SERIES_EN = {
@@ -108,6 +113,60 @@ SERIES_EN = {
     3033: "Live costume 28",
 }
 
+# The song each live costume series belongs to, named by the user (2026-12-25, #549): the masterdata only numbers
+# them. One title for everyone who has the series, or one per unit where each unit has its own design (13's are per
+# duo). Matched with the trained card art of each song (a song's cards show its costume) and the songs the
+# recordings show them worn for; the user confirmed every one. Titles as musics.tsv writes them; 3031 is named after
+# the event it was made for (Zepp Haneda, 2026-01-21/22), not a song.
+CB, DC, MCP, EN = (1021, 1031, 1041), (1022, 1032, 1042), (1023, 1033, 1043), (1051, 1052)
+SERIES_SONG: dict[int, str | dict[tuple[int, ...], str]] = {
+    3001: "Dream Believers",
+    3002: {CB: "水彩世界", DC: "AWOKE", MCP: "ド！ド！ド！"},
+    3003: {CB: "謳歌爛漫", DC: "スケイプゴート"},
+    3004: {CB: "Holiday∞Holiday", DC: "Tragic Drops"},
+    3005: "DEEPNESS",
+    3006: {CB: "眩耀夜行", DC: "Mirage Voyage"},
+    3007: "夏めきペイン",
+    3010: {CB: "素顔のピクセル", DC: "Take It Over", MCP: "アイデンティティ"},
+    3011: "Trick & Cute",
+    3012: "ツバサ・ラ・リベルテ",
+    3013: "Link to the FUTURE",
+    3014: "Link to the FUTURE",
+    3016: {CB: "Special Thanks", DC: "青とシャボン", MCP: "ミルク"},
+    3017: {(1031, 1023): "ハッピー至上主義！", (1021, 1032): "Pleasure Feather", (1022, 1033): "Colorfulness"},
+    3018: "抱きしめる花びら",
+    3019: {CB: "Reflection in the mirror", DC: "Sparkly Spot", MCP: "アイデンティティ"},
+    3020: {CB: "アオクハルカ", DC: "レディバグ", MCP: "みらくりえーしょん"},
+    3021: {CB: "月夜見海月", DC: "Proof", MCP: "ファンファーレ！！！"},
+    3022: "AURORA FLOWER",
+    3023: "AURORA FLOWER",
+    3024: {CB + DC + MCP: "AURORA FLOWER", EN: "Edelied"},
+    3025: "いつでも、いつまでも",
+    3026: {CB: "Celebration!", DC: "アンペア", MCP: "WAWO!", EN: "Retrofuture"},
+    3027: "アイドゥーミー！",
+    3028: {CB: "可惜夜花火", DC: "ブルウモーメント", MCP: "Very! Very! COCO夏っ", EN: "フュージョンクラスト"},
+    3029: "一生に夢が咲くように",
+    3030: "雪舞う空と二秒の永遠",
+    3031: "Fes×ReC：LIVE ～Road to Bloom～",
+    3033: "今、過去、未来の三原色",
+}
+# English names the song titles list doesn't have (Trick & Cute is English already).
+SONG_EN = {"Fes×ReC：LIVE ～Road to Bloom～": "Road to Bloom"}
+
+
+def song_of(series_id: int, cid: int, titles_en: dict[str, str]) -> dict[str, str] | None:
+    """The song a character's costume of this series belongs to, in Japanese and English, or None."""
+    named = SERIES_SONG.get(series_id)
+    if isinstance(named, dict):
+        named = next((t for chars, t in named.items() if cid in chars), None)
+    if named is None:
+        return None
+    en = SONG_EN.get(named) or titles_en.get(named)
+    if en is None and not named.isascii():
+        print(f"warning: no English title for {named} (data_cache/hasu_song_titles.json)", file=sys.stderr)
+    return {"ja": named, "en": en or named}
+
+
 # Costume models the story uses that costumemodels.tsv doesn't list, as its rows (id, name, character,
 # series, hairstyle): the 106th-term members' uniforms, filed under NPC character ids in the costume id
 # (9012 Maika = masterdata character 1054, 9013 Aoi = 1055; story part 10501291).
@@ -167,6 +226,7 @@ def main() -> None:
                 if live_id not in uses:
                     uses.append(live_id)
 
+    titles_en = json.loads(SONG_TITLES.read_text(encoding="utf-8"))["titles"]
     costumes = []
     models = read_tsv(args.masterdata / "costumemodels.tsv")
     listed = {r[0] for r in models}
@@ -176,7 +236,7 @@ def main() -> None:
     for r in models + [r for r in EXTRA_COSTUMES if r[0] not in listed]:
         model_id, name, cid, series_id, hair = r[0], r[1], int(r[2]), int(r[3]), int(r[4])
         cid_name = f"3d_costume_{model_id}"
-        costumes.append({
+        entry = {
             "id": cid_name,
             "characterId": cid,
             "seriesId": series_id,
@@ -185,7 +245,13 @@ def main() -> None:
             "exported": cid_name in exported,
             "thumb": cid_name in thumbs,
             "wornIn": sorted(worn.get(cid_name, [])),
-        })
+        }
+        song = song_of(series_id, cid, titles_en)
+        if song:
+            entry["song"] = song
+        elif series_id in SERIES_SONG:
+            print(f"warning: {cid_name}: no song for character {cid} in series {series_id}", file=sys.stderr)
+        costumes.append(entry)
     missing = sorted(set(worn) - {c["id"] for c in costumes})
     if missing:
         print(f"warning: worn but not in costumemodels.tsv: {', '.join(missing)}", file=sys.stderr)

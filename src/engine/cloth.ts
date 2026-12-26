@@ -703,6 +703,8 @@ class PbdCollider {
 // recordings of the game's cloth (scripts/unity_cloth_export/ClothMotionOracleProbe.cs, cloth_check.ts oracle).
 const SIM_HZ = 50;
 const SIM_DT = 1 / SIM_HZ;
+/** One MagicaCloth step (s): a frame of this length runs exactly one (LiveStage's pre-roll after a paused landing). */
+export const CLOTH_STEP_S = SIM_DT;
 const MAX_STEPS_PER_FRAME = 5;
 // MagicaCloth's "simulation power" for steps longer than its 90 Hz default (TimeManager.FrameUpdate,
 // t = 90 / frequency; all 1 at 90 Hz): damping, distance and bending stiffness, angle restoration.

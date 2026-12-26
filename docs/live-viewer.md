@@ -64,7 +64,20 @@ recordings: the show timelines (`3d_timeline_*`) hold stage and camera clips, no
   concert has 0 of them. Stand-ins (below) give 撫子祭, AUTUMN LINKED CARNIVAL 第2部 and 103期3月度
   `renderers.json` / `dmx.json` too (6 concerts as of 2026-12-15); the other 14 play with the venue unlit per song.
   Unlit, the hall's stage floor (26/35–39: `RS_LightBake_Ref`, lit only by the `_BaseColor` its timelines set)
-  draws black; other venues' floors use their materials' own values (stage 18's is white, below).
+  draws black; other venues' floors use their materials' own values (stage 18's is white, below). wm-20241128's
+  floor (3d_stage_31, the hall's With×MEETS copy: the same floor material, RenderSettings and ChLight as 26, its
+  probe `Reflection Probe_MC` ×1) draws black too, where the broadcast shows lit brown wood (#535). That is the dump's
+  answer: Unity 2022.3 renders the game's own scene from the stream's fixed camera with the floor at (9, 6, 4)/255,
+  as the viewer does (2026-12-25, `StageFloorRenderTest`), and nothing in the data lights it. The catalog has no
+  `3d_timeline_*31*` (hall timelines exist only for 37–39), the MRS recording (`yyflll/20241128`, all 230
+  segments) sends no CommandPacket, so no timeline starts, and stage 31's 138 beam decals and its lasers are
+  stored disabled. ChLight on every layer or the ambient probe at intensity 1 wash it white or bluish white, not
+  brown, so neither of those is the missing piece. Stand-ins don't fit either (tried 2026-12-25 at the user's request,
+  as a fallback played for the whole stream, lighting and DMX, against the broadcast at 300 and 900 s): the house
+  lights `0031049371` / `0031049391` turn the whole hall dark blue, the MCs `0031036371` / `0031036391` dim it to a
+  grey brown, and under all four the floor stays near-black, where the broadcast shows the hall at its materials' own
+  values with the floor lit. Stage 38's versions can't reach this floor (their floor track targets
+  `Sc_bg038_Gakuen_all_00/…/stage_floor`, which stage 31 lacks). So the floor stays black.
   Timeline ids are `<7-digit program><2-digit stage><variant>` (`0031036 35 1` = talk program 31036 on
   stage 35) and stages 26/35/37/38/39 are one hall (same scene paths and fixture ids, bar a few props), so
   both exporters take `--stand-in-stages 37,39,38`: a missing timeline is read from the same program and
@@ -1498,6 +1511,19 @@ at the ±0.35 rad clamp and the eyes looked to one side). The live timelines fro
   Every lightbake shader defaults an unassigned `_Default_LightMap` or `_A_Lightmap` to **white**
   (the hall's stage floor and flower seal have no `_A_Lightmap`; RS_LightMap_Unlit* and
   `_Add_Both_Simple` have no layers at all), so the viewer routes them by shader name.
+- **The plain-named `RS_LightBake_Add` and `RS_LightBake_Add_Both` clip and cull by their programs** (2026-12-25,
+  #422). These two (no `Shader Graphs/` prefix; the 65 programs on stages 23, 26, 30, 31, 33 and 35-39 and story sets
+  142, 167 and 168, 5.1.0 iOS bundles) discard at `_Base_color.a < _Threshold` (0.5 everywhere, the shader default)
+  in every forward program although the pass is AlphaToMask Off and the materials' `_AlphaClip` is 0, and cull by
+  a constant, Back (`_Add`) or Off (`_Add_Both`), whatever `_Cull` the material keeps. `export_live_stage.py` read
+  programs for a discard only behind AlphaToMask On and took the culling from `_Cull`, so these exported opaque
+  (and `_Add_Both` one-sided): 38's gate hedge (`prop/bush`, `Sc_bg038_gakuen_prop`, the texture
+  `Sc_bg038_gakuen_alpha_bc` 64% below 0.5) drew as black cards, and its snow, 30's fence and pipe chairs, 33's
+  sakura, 37's flowers and 39's BGP logo lost their cut-out edges. Unity 2022.3 draws the hedge as rounded bushes
+  (`.inspect-tmp/unity-bundles/out-campus/campus_gate.png`). `stageLighting.ts` (`PLAIN_ADD_SHADER`) takes both from
+  the shader name, so the exports in the bucket needn't change; the exporter now writes them the same way (a scratch
+  re-export of 38 changed only these materials' alpha mode). With MSAA the program moves the edge by half the alpha's
+  screen gradient (`_AlphaToMaskAvailable`), left out as for the other clipping graphs.
 - **Stage 39's flower seal** (`Sc_bg039_Props_Seal`, `RS_FlowerSeal_2603`: flower stickers over the stage floor,
   transparent, the URP Lit variant above) takes its alpha from `_Base` alone, not `× _BaseColor.a`, discards only
   below 1e-4, and reads metallic and smoothness both from `_Mask.r` (uv1) × `_Metallic` / `_Smoothness` (its forward
@@ -2578,9 +2604,13 @@ work, and the traps:
   MagicaCloth through Unity and the topology probe, Sachi's UTJ springs from the prefabs), and faces. Their prefabs
   have no ExpressionSettings and the bundles no expression controller for them, so `scripts/compose_live_face.py`
   makes the face JSON from their story EmotionData (docs/data-not-from-the-dump.md). No charasymbol: their badges
-  are plain circles. Labels are the masterdata series names ("Live costume 01"): nothing in the data gives a costume
-  its own title or song, and naming them after the songs a live shows them in is wrong (unit costumes
-  appear in other songs), so don't. Re-run after exporting costumes, lives or thumbnails.
+  are plain circles. Labels are the masterdata series names ("Live costume 01"), except live costumes: nothing in
+  the data gives a costume its own title or song, so the user named each live costume's song (2026-12-25, #549;
+  `SERIES_SONG`, per unit where the units have their own designs, and Live costume 27 after its event, Fes×ReC：LIVE
+  ～Road to Bloom～, shown as "Road to Bloom"), and the label is the song with its Japanese title and the series
+  under it (`src/live/costumeTitle.ts`, not `wardrobe.ts`: that's a thumbnail input). They were matched with each
+  song's trained card art (a song's cards show its costume), not with the songs a live shows them in: a recording
+  keeps a costume on for a whole block, so unit costumes appear in other songs (docs/data-not-from-the-dump.md). Re-run after exporting costumes, lives or thumbnails.
 - **Thumbnails** (`live/costume-thumb/<id>.webp`, their own folder so they don't re-version the
   costume folders): rendered by the viewer itself, `scripts/costume_thumbs_driver.js` in the page
   (each costume on one slot at a standing MC moment, fes-20251031 t=900, venue off) POSTing to
@@ -2686,6 +2716,21 @@ is copied: it's a paid asset and this repo is public) and checked against Unity 
   (`update(0)` after a small step back) carries the cloth rigidly with its center. After a reset, both the velocity
   and the share of the simulation shown ramp in over `stabilizationTime` (0.1 s), the velocity weighted twice per step
   as in MagicaCloth.
+- **Seeks and links** (`LiveStage.update`, #538): the cloth steps with the clock. A jump (over 0.25 s ahead, or back) or
+  a drag of the play bar (scrub LOD, #167) resets it to the frame's animated pose: the game's reset state, which the game
+  itself never shows, since it never seeks. In play the reset stays (the cloth settles as it plays on). Landing paused (a
+  `t=` link, a seek or a drag's end while paused, a costume first drawn) runs it through the motion's 2 s before the
+  landing (`PREROLL_S`), one 50 Hz step per pose (`CLOTH_STEP_S`), so the frame shows it as playing leaves it: Kaho
+  `1001103101`'s back hair in wm-20250313 at 2034 s hangs behind her collar instead of through it (Unity, played in:
+  0.04 cm RMS at 2034 s, above). The run waits for the motion chunk 2 s back, is spread over frames (at most 10 ms of it
+  a frame; the last frame drawn stays up meanwhile, and a frame drawn outside it, a resize or a screenshot, finishes it at
+  once) and is dropped when play starts, the time moves or a drag begins.
+  A drag's end runs it once the drag has been still 200 ms. Its cost (2026-12-25, wm-20250313 at 2034 s, three members,
+  300 steps, headless Chrome on this Mac): 0.19 s of work over 0.31 s at 1×; at a 4× CPU throttle (`live_perf.mjs`'s
+  mid-range phone) 0.77 s over 1.2 s, about 2.6 ms a member a step, no frame over 16 ms, so nine members would hold the
+  last frame about 3.5 s (#555). `clothSettling()` reads true meanwhile: `openLiveAt` waits for it
+  as a late piece and `live_capture.mjs` before drawing. The costume thumbnails' driver draws every frame as playing, so
+  its own 2 s run-up at 60 fps is unchanged.
 - **Parameter scales that matter**: damping is applied at 20% per step and angle restoration at 20% per pass
   (`ClothSerializeData.GetClothParameters`, `AngleConstraint`); the tether stops compression past `tether.compression`
   and stretch past 3%; distance links average per particle, mass `1 + 5·(1 − depth)²` (fixed 50), horizontal links at half
@@ -2873,7 +2918,7 @@ is copied: it's a paid asset and this repo is public) and checked against Unity 
     wm-20250313, 2014–2036 s: SP bones 0.40 cm RMS over the 22 s (worst 14.4 cm, 0.35 s after the reset), 0.04 cm at
     2034 s (0.2 at most); skirt vertices 0.31 cm. Reset on the 2034 s pose instead, ours is Unity's to 0.00 cm, and in
     Unity the back-hair tips then sit 6–10 cm from where they hang played in: the "red shard" under her chin in a capture
-    seeked straight to 2034 s was that unsimulated back hair, which the viewer shows after a seek until it plays (#538).
+    seeked straight to 2034 s was that unsimulated back hair, which the viewer showed after a paused seek until #538 (seeks and links, above).
   - Unity's skirt vertices of a bone-cloth skirt are not its result: the capture bakes them at the start of the next
     frame, after MagicaCloth has put the bones back to their initial local poses (our restored pose matches them to
     0.00 cm), so `cloth_check` flags them.
