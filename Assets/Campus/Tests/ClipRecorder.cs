@@ -91,8 +91,8 @@ public static class CampusPictures
 {
     /// <summary>
     /// Whether pictures and clips include the HUD (CAMPUS_HUD_SHOTS=1). Its shaders (UI Toolkit's, the SDF text) compile
-    /// only outside a Claude session (the Metal compiler can't write its cache there): run from Terminal.app once to
-    /// warm it. Drawing them uncompiled draws the error shader, then crashed Metal (2026-12-22).
+    /// only outside a Claude session (the Metal compiler can't write its cache there): warm it with tools/warm_metal.mjs from
+    /// Terminal.app. Drawing them uncompiled draws the error shader, then crashed Metal (2026-12-22).
     /// </summary>
     public static bool HudShots => System.Environment.GetEnvironmentVariable("CAMPUS_HUD_SHOTS") == "1";
 

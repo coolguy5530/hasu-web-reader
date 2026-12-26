@@ -42,8 +42,10 @@ Here:
   short MP4 in its PR: the play-mode test writes frames at a fixed `Time.captureFramerate` in a batch run through
   `node tools/run_unity.mjs`, and ffmpeg joins them (into the git-ignored `out/`). Show before and after when the change
   alters something that's already there. Upload it to the public docs bucket like the pictures, and link it from the
-  PR. A session can't render until the Metal cache is warm, so if frames come out empty or the sky is on its stand-in,
-  say so and ask the user for one Terminal.app run. Don't claim a visual change works without the video or pictures.
+  PR. A session can only draw shaders Metal has already compiled (the launcher's sandbox; README, "Checking it"). When
+  `run_unity.mjs` says shaders couldn't compile (or `node tools/metal_cache.mjs <log>` counts any), stop: don't report
+  that run's failures or pictures as the change's, and ask the user to run `node tools/warm_metal.mjs <your worktree>`
+  from Terminal.app. Don't claim a visual change works without the video or pictures.
 - **Mind the picture budget** (the user, 2026-12-26). Every image an agent reads stays in its conversation and is resent
   each turn. A session dies at about 31 MB per request (session 04213c22 did, after 56 sheets of 0.3–1.7 MB). So:
   - write sheets you'll look at at no more than 1024 px on the long side, JPEG quality 70, and crop to what matters;

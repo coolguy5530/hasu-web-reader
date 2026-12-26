@@ -11,6 +11,7 @@ import { existsSync, mkdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { advice, metalErrors } from "./metal_cache.mjs";
 
 // the Mac's heavy lock lives in the hasu-web-reader checkout (HASU_WEB_READER, else ~/github/hasu-web-reader)
 const hasu = process.env.HASU_WEB_READER ?? resolve(homedir(), "github/hasu-web-reader");
@@ -56,5 +57,12 @@ stopServers();
 const child = spawn(unity, args, { stdio: "inherit", env: { ...process.env, TMPDIR: `${tmp}/` } });
 child.on("exit", (code) => {
   stopServers();
+  // Shaders Metal couldn't compile (a cold cache in a Claude session, tools/metal_cache.mjs): say so, Unity's code stays.
+  // Without -logFile, batch mode logs to ~/Library/Logs/Unity/Editor.log; "-logFile -" (stdout) can't be checked.
+  const i = args.indexOf("-logFile");
+  const log = i < 0 ? resolve(homedir(), "Library/Logs/Unity/Editor.log") : args[i + 1];
+  if (!log || log === "-") console.error("run_unity: the log went to stdout, so it can't be checked for a cold Metal cache");
+  const n = log && log !== "-" ? metalErrors(resolve(log)) : 0;
+  if (n) console.error(`run_unity: ${advice(n, projectPath)}`);
   process.exit(code ?? 1);
 });

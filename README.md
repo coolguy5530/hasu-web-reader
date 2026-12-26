@@ -417,7 +417,7 @@ What still differs from the game's renderer:
 that shader can't be drawn here: it isn't supported, or one of its variants falls back to Unity's error shader (the log
 says so when it's first drawn). Then `CampusBootstrap` gives the sky a stand-in, URP's Unlit with its own texture, and
 logs a warning. A run from a Claude session sees this, because the Metal compiler can't write its cache there
-(`monolithic_metal.pcm: Operation not permitted`).
+(`monolithic_metal.pcm: Operation not permitted`) until `tools/warm_metal.mjs` has warmed it ("Checking it").
 
 ## Checking it
 
@@ -428,7 +428,7 @@ the HUD (its panel drawn into a texture, and the message window's TextMeshPro ca
 from Terminal.app, as the HUD's shaders (UI Toolkit's, the SDF text) can't compile in a Claude session, and drawing them
 uncompiled crashed Metal. With it, the talk's picture is taken again without the message canvas
 (`out/unity_talk_no_text.png`), and the Japanese line's box must differ by white glyphs and a black outline: a
-TextMeshPro shader Metal couldn't compile (a cold cache: run it once from Terminal.app) draws nothing there and fails.
+TextMeshPro shader Metal couldn't compile (a cold cache: `tools/warm_metal.mjs`, below) draws nothing there and fails.
 Without it the message window isn't drawn, and its check takes the window's laid-out height.
 `CampusRoomsTest.cs` plays Izumi into every room and back (a wide view, a view from straight above and her in each),
 then in her own room to her clothes, the wardrobe's list, another outfit, walking and running in it. Run Unity
@@ -439,6 +439,22 @@ Unity or headless Chrome, across every session and agent), then runs this projec
       -testResults "$PWD/out/results.xml" -logFile "$PWD/out/unity.log"
 
 (Absolute paths: Unity resolves a relative `-testResults` inside the project.)
+
+**The Metal shader cache** (#90): a Unity run from a Claude session can only draw shaders Metal has already compiled.
+The session runs inside the Meta launcher's Seatbelt sandbox (`META_3PAI_SANDBOX_RUNTIME=seatbelt`; the Bash tool's
+sandbox switch doesn't lift it), every Unity it starts inherits it, and a sandboxed process can't issue the sandbox
+extension Metal's compiler service needs for Unity's cache folder (the log says `sandbox_extension_issue_file failed …
+com.apple.metalfe … Operation not permitted`, then `monolithic_metal.pcm … Operation not permitted` for each shader it
+couldn't compile). There's no setting that moves the cache out of the way, so after a merge to main, a rebase or a new
+bundle group the user warms it from Terminal.app:
+
+    node tools/warm_metal.mjs [worktree…]
+
+It runs the whole PlayMode suite with `CAMPUS_HUD_SHOTS=1` in each worktree given (default: its own checkout), through
+`run_unity.mjs`, into `out/warm-metal.log` and `out/warm-metal.xml`, and prints the tests run and the shader compiles
+that failed (0 from Terminal.app; it won't start inside a sandbox). `run_unity.mjs` counts those lines in every run's
+log (its `-logFile`, else Unity's `Editor.log`) and says so when there are any, and `node tools/metal_cache.mjs out/unity.log` counts them in a log
+already written: then the run's pictures aren't to be trusted, and a session stops and asks for the warm-up.
 
 `CampusFieldStageTest` approaches on foot, sends E through the walk’s interaction handler, checks the curtain,
 screen and barrier, climbs to the landing and visits a room. Its views are `out/unity_stage_*.png`.
@@ -487,8 +503,8 @@ club room to the lesson room and the story's club room; the story's gate and cou
 and checks stage 38 keeps its snow and every scene and bundle goes when she leaves. `EveryPlaceLoads` loads every M4
 place in every version the seasons pick and checks she's on its floor with a way out: `out/unity_m4_place_<id>.png`,
 the campus discs from above (`unity_m4_door_<to>.png`), the halls' new doors (`unity_m4_hall_door_<to>.png`) and all of
-the campus's on a map (`unity_m4_doors_map.png`). The halls' shaders are new to the Metal cache: run it once from
-Terminal.app before trusting their pictures from a Claude session (magenta there is the cache, not the place).
+the campus's on a map (`unity_m4_doors_map.png`). The halls' shaders are new to the Metal cache: warm it (`tools/warm_metal.mjs`)
+before trusting their pictures from a Claude session (magenta there is the cache, not the place).
 `CampusTeaTest` (M10a) goes into the club room, to its "Make tea" disc, plays a round (a perfect cup and its guest
 drinking, a spilled one, four more), checks the result and the best score (the user's own kept), and goes back to the
 club room by the disc: the `tea` clip and `out/unity_tea_*.png`. The tea's rules have EditMode tests of their numbers
@@ -511,7 +527,7 @@ Run `uv run python -I tools/make_clip.py council dorm` to join the frames in `ou
 `CampusWalkTest` also checks the sky. The test fails if stage 38 has no sky dome, if the sky fell back to its stand-in, if more than
 0.2% of any of its pictures is the error shader's magenta, or if one colour covers more than 95% of one (nothing
 drawn). The sky is in `unity_ginko` and `unity_run_side`. When the run's own log shows that the Metal compiler couldn't write its cache, the test is
-inconclusive instead. From a Claude session it stays inconclusive until one run from Terminal.app has warmed the cache.
+inconclusive instead. From a Claude session it stays inconclusive until `tools/warm_metal.mjs` has warmed the cache.
 
 `CampusFaceTest` checks the faces and helper
 bones: what bound per member, the blink's times, Kaho's face open, half-closed and closed, her run's @a at 1.5 s with the
@@ -546,4 +562,4 @@ the batch run's compiler (2026-12-23).
 It prints `CAMPUS` lines: how far she went, the gaits' speeds, how far her hips get ahead of her, how far her pose
 moves per frame (a seam or a hard blend shows as a maximum well over the median: the run must stay under twice it),
 where the hedge stopped her.
-Renders from a Claude session need the Metal shader cache warmed once (memory `unity-oracle`).
+Renders from a Claude session need the Metal shader cache warmed (`tools/warm_metal.mjs`, above).

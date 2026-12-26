@@ -41,8 +41,8 @@ public class CampusWalkTest : CampusPlayModeTest
     }
 
     /// <summary>
-    /// Whether this run's Metal compiler couldn't write its cache (from a Claude session before one Terminal.app run has
-    /// warmed it, README "Checking it"): then shaders not compiled yet, URP's own included, draw as Unity's magenta.
+    /// Whether this run's Metal compiler couldn't write its cache (from a Claude session before tools/warm_metal.mjs has
+    /// warmed it from Terminal.app, README "Checking it"): then shaders not compiled yet, URP's own included, draw as Unity's magenta.
     /// </summary>
     static bool MetalCacheUnwritable()
     {
@@ -161,7 +161,7 @@ public class CampusWalkTest : CampusPlayModeTest
         if (!drawn && MetalCacheUnwritable())
             Assert.Inconclusive($"the Metal shader cache can't be written in this run, so shaders can't be drawn ({magenta.Key} " +
                 $"{magenta.Value.magenta:P2} magenta, {blank.Key} {blank.Value.oneColour:P2} one colour; sky: " +
-                $"{boot.SkyStandIn ?? "its own shader"}): run the test once from Terminal.app (README, \"Checking it\")");
+                $"{boot.SkyStandIn ?? "its own shader"}): ask the user to run node tools/warm_metal.mjs from Terminal.app (README, \"Checking it\")");
         Assert.IsNull(boot.SkyStandIn, "the sky fell back to its stand-in");
         Assert.LessOrEqual(magenta.Value.magenta, MaxMagenta, $"{magenta.Key} has Unity's magenta error shader in it");
         Assert.LessOrEqual(blank.Value.oneColour, MaxOneColour, $"{blank.Key} is one colour: nothing was drawn");

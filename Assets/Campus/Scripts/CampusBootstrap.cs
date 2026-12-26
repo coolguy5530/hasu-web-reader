@@ -1235,7 +1235,7 @@ namespace HasuCampus
         /// The stand-in sky, for when the game's can't be drawn here, which would be Unity's magenta: URP's Unlit with the
         /// material's own first texture, on copies of the sky's materials (the bundle's stay as they are for the next
         /// load). Not the game's sky. It happens when the Metal compiler can't write its cache (a run from a Claude session
-        /// before one Terminal.app run has warmed it: README, "Checking it").
+        /// before tools/warm_metal.mjs has warmed it: README, "Checking it").
         /// </summary>
         void StandInSky(string why)
         {

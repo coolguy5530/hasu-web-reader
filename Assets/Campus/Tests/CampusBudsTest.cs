@@ -73,7 +73,7 @@ public class CampusBudsTest : CampusPlayModeTest
         var px = image.GetPixels32();
         int magenta = px.Count(p => p.r > 240 && p.b > 240 && p.g < 20);
         var top = px.GroupBy(p => (p.r >> 3, p.g >> 3, p.b >> 3)).Max(g => g.Count());
-        Assert.Less(magenta, px.Length / 500, $"{name}: the error shader (a cold Metal cache: run once from Terminal.app)");
+        Assert.Less(magenta, px.Length / 500, $"{name}: the error shader (a cold Metal cache: node tools/warm_metal.mjs from Terminal.app)");
         Assert.Less(top, px.Length * 0.95f, $"{name}: nothing drawn");
     }
 
