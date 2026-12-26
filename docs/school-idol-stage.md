@@ -248,8 +248,9 @@ Japanese font.
 - **The result** (checked against 5.1.0, 2026-12-25, #580) names the stage as the game does (the stage record's name; a Learning
   stage adds its rank, `learning_live_stage_level_<QuestRank>`, I. to EX IV.) and shows the title, stars, LOVE and best. What
   each mode adds there is progress (points, mastery, items, a Grade Challenge's season totals) and stays off; so do the second
-  page (Learning's song and mastery), the play report and the remaining tries. Left to do: its own background (#582), its voice
-  and music (#584), and the re-exported `result.json` its star row needs (#583: `StarThree` fills down, StartAxis 1).
+  page (Learning's song and mastery), the play report and the remaining tries. The center's line by stars reached and
+  `bgm_quest_result_0001` play as it comes up (#587). Left to do: its own background (#582) and each mode's own layout (#592:
+  play videos of Learning, Grade Live and Grade Challenge results differ from the standard one ours uses).
 - **The pause menu** matches 5.1.0 (2026-12-25): the heart limit, the bonus without padding (`{0:D}`) and a black backdrop at
   0.667 (`PopupBackground.BackgroundImageColor`); older clients' videos show none of the three, and a blurred pale backdrop
   (`SetupBackBlur`, which 5.1.0 uses only outside the live).
