@@ -33,12 +33,13 @@
  * Align to Direction sets it; local-, world- or velocity-aligned, horizontal, vertical, stretched along the velocity),
  * mesh particles (the renderer's mesh from effects.glb, in each alignment's frame), the renderer's pivot on all of
  * them, Unity's min / max particle size (fractions of the view width), sort mode (distance, depth, age), sorting
- * fudge (the sort point moved along the view ray), per-renderer blend / depth / cull.
+ * fudge (the sort point moved along the view ray), per-renderer blend / depth / cull. Trails and ribbons: one strip
+ * per particle (or ribbon) a frame, with the renderer's second material (drawTrails).
  * Shading is the game's effect shaders' product, gamma space like the stage (raw textures, no output conversion):
  * texture × particle colour × `_Color` (the shaders that read them; Brightness/Add premultiplies alpha,
  * Soft-Transparent fades near the floor, Uber-Opaque alpha-clips; the Brightness ones × the stage's glow × all-light
  * intensity, and colour × brightnessScale (`_Intensity` × .5, the particles' .5) into the bloom's brightness target). Not played: Noise, Inherit Velocity,
- * orbital / radial velocity, collision / trigger / manual sub-emitters, trails, sprite-mode sheets, mesh emitter
+ * orbital / radial velocity, collision / trigger / manual sub-emitters, sprite-mode sheets, mesh emitter
  * shapes (they emit from the shape's centre), a world-space particle's or Rate over Distance's share of a moving
  * binding (a dancer, a stage node, the camera: its past isn't known statelessly), a stretched billboard's camera
  * velocity scale, particle-system animation channels.
@@ -536,6 +537,13 @@ function colorAt(g: MinMaxGradient | undefined, t: number, rand: number, out: nu
 const TABLE_STEPS = 1024;
 const curveTables = new WeakMap<object, Float32Array[]>();
 
+/** table t (stride values a step) at x's step, component k: linear between the steps */
+function tableLerp(t: Float32Array, x: number, stride: number, k: number): number {
+  const f = clamp01(x) * TABLE_STEPS;
+  const i = Math.min(TABLE_STEPS - 1, Math.floor(f));
+  return t[i * stride + k] + (t[(i + 1) * stride + k] - t[i * stride + k]) * (f - i);
+}
+
 /** width over trail at x: its tables (a curve's min and max sides, random between) or, constant, the value */
 function curveTableAt(c: Curve, x: number, rand: number): number {
   if (!c || typeof c !== "object" || (c.minMaxState !== 1 && c.minMaxState !== 2)) return sample(c, x, rand, 1);
@@ -544,11 +552,8 @@ function curveTableAt(c: Curve, x: number, rand: number): number {
     t = [0, 1].map((side) => Float32Array.from({ length: TABLE_STEPS + 1 }, (_, i) => sample(c, i / TABLE_STEPS, side, 1)));
     curveTables.set(c, t);
   }
-  const f = clamp01(x) * TABLE_STEPS;
-  const i = Math.min(TABLE_STEPS - 1, Math.floor(f));
-  const w = f - i;
-  const a = t[0][i] + (t[0][i + 1] - t[0][i]) * w;
-  return a + (t[1][i] + (t[1][i + 1] - t[1][i]) * w - a) * rand;
+  const a = tableLerp(t[0], x, 1, 0);
+  return a + (tableLerp(t[1], x, 1, 0) - a) * rand;
 }
 
 /** colour over trail at x into out: its gradients' tables (state 1, or 3 random between) or, constant along, colorAt */
@@ -563,12 +568,9 @@ function gradientTableAt(g: MinMaxGradient | undefined, x: number, rand: number,
     });
     curveTables.set(g, t);
   }
-  const f = clamp01(x) * TABLE_STEPS;
-  const i = Math.min(TABLE_STEPS - 1, Math.floor(f));
-  const w = f - i;
   for (let k = 0; k < 4; k++) {
-    const a = t[0][i * 4 + k] + (t[0][i * 4 + 4 + k] - t[0][i * 4 + k]) * w;
-    out[k] = a + (t[1][i * 4 + k] + (t[1][i * 4 + 4 + k] - t[1][i * 4 + k]) * w - a) * rand;
+    const a = tableLerp(t[0], x, 4, k);
+    out[k] = a + (tableLerp(t[1], x, 4, k) - a) * rand;
   }
   return out;
 }
@@ -2368,7 +2370,9 @@ export async function loadMvEffects(base: string, signal?: AbortSignal): Promise
       const node = nodes.get(def.node);
       if (!node || !on(def.EmissionModule)) continue;
       const rd = def.renderer ?? {};
-      const drawn = rd.enabled !== false && rd.renderMode !== 5 && em.capacity > 0 && (rd.materials ?? []).some((m) => m);
+      // (its particles draw with the first slot; the second is the trails'. Exports before 2026-12-19 lack the slots)
+      const first = rd.materialSlots ? rd.materialSlots.find((x) => x.index === 0)?.material ?? null : rd.materials?.find((m) => m) ?? null;
+      const drawn = rd.enabled !== false && rd.renderMode !== 5 && em.capacity > 0 && !!first;
       const feeds = em.subs.length > 0;
       // (the trails draw with the renderer's second material, whatever its render mode: 29 trail-only systems have None)
       const trailMat = em.trail && rd.enabled !== false && em.capacity > 0 && rd.trailMaterial && data.materials[rd.trailMaterial] ? rd.trailMaterial : null;
@@ -2390,7 +2394,7 @@ export async function loadMvEffects(base: string, signal?: AbortSignal): Promise
           });
         } else sources.push({ geometry: plane, material: null });
         for (const src of sources) {
-          const matName = (src.material && data.materials[src.material] ? src.material : null) ?? rd.materials?.find((m) => m) ?? null;
+          const matName = (src.material && data.materials[src.material] ? src.material : null) ?? first;
           const mdef = matName ? data.materials[matName] : undefined;
           if (!matName || !mdef) continue;
           const slot = rd.materialSlots?.find((x) => x.material === matName) ?? rd.materialSlots?.[0];
@@ -3068,7 +3072,6 @@ export async function loadMvEffects(base: string, signal?: AbortSignal): Promise
     if (em.isSub) return gatherSub(inst, e, sd, local);
     const clock = (local - em.delay) * em.speed + em.prewarm;
     const sources = sd.trail?.sources;
-    if (sources) sources.length = 0;
     if (clock < 0) return 0;
     // (a trail that outlives its particle: the particles dead within its lifetime too)
     const reach = sources ? em.trailReach : 0;
@@ -3179,9 +3182,9 @@ export async function loadMvEffects(base: string, signal?: AbortSignal): Promise
     const em = sd.em;
     const handles: Handle[] = [];
     const sources = sd.trail?.sources;
-    if (sources) sources.length = 0;
-    const reach = sources ? em.trailReach : 0;
     const lifeScale = sd.parents.some((p) => p.link.inherit & 8) ? Math.max(1, ...sd.parents.map((p) => p.draw.em.maxLife)) : 1;
+    // (an inherited lifetime stretches the trail's too)
+    const reach = sources ? em.trailReach * lifeScale : 0;
     // (each handle at its own chain's clock: a sub-emitter under parents with different delays or speeds)
     if (collectHandles(sd, inst, e, local, em.maxLife * lifeScale + reach, handles) === null) return 0;
     handles.sort((a, b) => b.now - b.offset - b.birth - (a.now - a.offset - a.birth));
@@ -3210,7 +3213,7 @@ export async function loadMvEffects(base: string, signal?: AbortSignal): Promise
    * trails"). A per-particle trail is the particle's own path: a point at each 60 Hz step after its birth (none at the
    * birth), every step or, with a minimum vertex distance, the first and then each farther than that from the last
    * kept, plus the head at the particle. A point stays while its age at the step before is under the trail's lifetime:
-   * the lifetime curve at the particle's age (now, for every point) × its lifetime (× its size now). Its colour is colour
+   * the lifetime curve at the particle's age then (for every point) × its lifetime (× its size now). Its colour is colour
    * over trail (along it) × colour over lifetime (at the particle's age now) × the particle's colour now (inherited); its
    * width the particle's size now (√(x · y)) × width over trail. Along it: the distance fraction (stretch, tile) or the
    * point's index fraction (per segment). A local trail moves with its system; a world-space one stays where it was
@@ -3258,7 +3261,8 @@ export async function loadMvEffects(base: string, signal?: AbortSignal): Promise
     let c = td.cache.get(h.key);
     if (!c) td.cache.set(h.key, (c = { used: 0, lo: 0, pos: [], walked: kFirst - 1, drops: [], dpos: [] }));
     c.used = frame;
-    // (a world-space system that moves: its points' positions in now's space change each frame; their steps don't)
+    // (a world-space system that moves: its points' positions in now's space change each frame, so every kept step is
+    // evaluated again each frame; their steps don't change. 10 trail systems, 2026-12-26)
     const cacheable = !sd.toNow;
     const map = sd.trailToNow;
     const put = (x: number, y: number, z: number, k: number) => {
@@ -3395,7 +3399,10 @@ export async function loadMvEffects(base: string, signal?: AbortSignal): Promise
     const tm = sd.em.trail!;
     const em = sd.em;
     const frame = ++trailFrame;
-    const step = TRAIL_STEP * (em.speed || 1);
+    // (a 60 Hz step on the clock the handles run on: the chain's top system's, a sub-emitter's parents' speed)
+    let top = sd;
+    while (top.em.isSub && top.parents.length) top = top.parents[0].draw;
+    const step = TRAIL_STEP * (top.em.speed || 1);
     let verts = 0;
     let indices = 0;
     if (tm.mode === 1) {
@@ -3586,6 +3593,7 @@ export async function loadMvEffects(base: string, signal?: AbortSignal): Promise
         }
         for (const sd of inst.systems) {
           if (!sd.meshes.length && !sd.trail) continue;
+          // (gather fills the trail's particles: none when the system doesn't show)
           if (sd.trail) sd.trail.sources.length = 0;
           const count = sd.live ? gather(inst, entry, sd, local) : 0;
           if (sd.trail) drawTrails(sd, camera);

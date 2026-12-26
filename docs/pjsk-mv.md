@@ -924,8 +924,10 @@ from the effect timeline bundle (`live_pv/timeline/<mv>/effect`), whose prefabs 
   - *Points:* one at each 60 Hz step after the birth (none at the birth itself; a 30 fps step is split in two, so the
     same), every step with `minVertexDistance` 0, else the first and then each step farther than that from the last
     point kept; plus the head, at the particle. A point stays while its age *at the step before* is under the trail's
-    lifetime (one point more than "age < lifetime"), and that lifetime is the lifetime curve at the particle's age now
-    (for every point, not at the point's drop) × the particle's lifetime, × its size now with `sizeAffectsLifetime`.
+    lifetime (one point more than "age < lifetime"), and that lifetime is the lifetime curve at the particle's age at
+    the step before too (for every point, not at the point's drop: a curve from 0.5 to 0.1 over a 2 s life left 38
+    points at 1.0 s, 37 with the curve at the age now) × the particle's lifetime, × its size now with
+    `sizeAffectsLifetime`.
   - *Width:* across the trail in the view plane (Unity's cross(segment, camera forward): perpendicular to the camera's
     forward, not to the ray to the point), at a join along the mean of the two segments' normals, widened by 1 / cos of
     half the turn up to 3×; × the particle's size now (√(x · y) with a 3D size) with `sizeAffectsWidth`, × width over
