@@ -27,7 +27,7 @@ hasu-web-reader's `docs/data-not-from-the-dump.md`, or a bucket write).
 | M12 | A Unity version, after browser v1 (the browser stays the shared-link version) | in progress (this repo): faces (#1), talking, minimap, members near you, character menu (2026-12-23); walk and run on the story's own loops (no seam, run 2.87 m/s; 2026-12-23) | #14 |
 | M14 | Bloom Garden Party on the sports field, with three sets to cycle through | Unity walk (2026-12-23) | #19 |
 | M15 | Hikari no Naka de Hana Saite at the outdoor amphitheater | Unity walk (2026-12-24) | #28 |
-| M16 | Start Hikari at the amphitheater and watch the stage change with the song | Unity music and lights (2026-12-24), full-length empty stage, 3D gallery and camera fit to movie motion (2026-12-25) | #35, #53 |
+| M16 | Start Hikari at the amphitheater and watch the stage change with the song | Unity music and lights (2026-12-24), movie camera, 3D gallery and optional eight-member dance (2026-12-25) | #35, #53 |
 | M17 | Start recorded Fes×LIVE performances at their own walkable stages | scoped again (2026-12-25): seven steps, Otome Anthology first, off-campus venues reachable | #34, #63–#69 |
 
 ## M17 — Walk to a Fes×LIVE and start it there (#34)
@@ -133,8 +133,12 @@ during a shot. It eases back onto the song’s camera path. Leave or Esc returns
 
 The three cards titled 光の中で花咲いて have the usual acquisition music. No matching song turned up in the
 236 song entries and banks, 114 live music rows, 48 surviving timelines or the available live recordings.
-The [approved arrangement](data-not-from-the-dump.md) covers a spectator view. There is no recorded Hikari
-dance to play. Adding performers would need a motion source and a separate decision.
+The [approved reconstruction](data-not-from-the-dump.md) uses the supplied movie as its motion source.
+`HikariDance` plays a [locally fitted track](../tools/hikari/README.md) for 2,772 frames (about 1:55.6).
+It loads the eight series 3033 humanoid avatars into a separate scene when the show starts. Unity applies
+the muscles through `HumanPoseHandler` as in the game's `MotionController.UpdateHumanoidParameters`
+(5.1.0, RVA 0x4FD0150). The actor layer is visible on both sides of the dissolve. The gallery keeps
+its miniature sets. The actor scene and its bundle references go away on exit, including exits during loading.
 
 ## M6 — A living campus (#5)
 

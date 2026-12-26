@@ -1,0 +1,54 @@
+# Fitting the Hikari dance
+
+The archive has the members and their live costumes. The final game does not contain a recording of the
+dance. This optional reconstruction follows the supplied 1080p cut of *Bloom Garden Party*. Keep the
+movie, model weights, calibration, detections and fitted track private. None are needed to build the game.
+
+## Playing it
+
+Put `hikari-dance.bin` beside `hikari.ogg` in `Local/` or `~/.cache/hasu-campus/`. The project copy wins.
+Run `uv run tools/make_manifest.py` for the series 3033 outfits and the eight LiveMic props. Start Hikari
+at the open-air theater. The music waits for the cast. Esc or Leave returns to the walk.
+
+The track covers the stage performance, about 1:55.6 from the start of the song. There are eight members in
+the group shots. For a close-up the file can specify just the members in frame. The cut to the audience
+has no performers in view. The separate 3D pictures and credits keep playing after the dancers leave frame.
+
+## Rebuilding from the original movie
+
+This is an offline tool. Use the Unity setup in the project README, Python with uv, ffmpeg, and a trusted
+local copy of the Ultralytics YOLO11x pose checkpoint. The model and its dependencies have their own
+licenses and are not distributed with this project. Run this from the project root.
+
+```sh
+mkdir -p out
+HIKARI_CALIBRATE=1 node tools/run_unity.mjs -runTests -testPlatform PlayMode \
+  -testFilter CampusDanceTest.Calibration \
+  -testResults "$PWD/out/calibration.xml" -logFile "$PWD/out/calibration.log"
+uv run --python 3.14 tools/hikari/reconstruct.py /path/to/movie.mkv \
+  --weights /path/to/yolo11x-pose.pt --device mps
+```
+
+Use `--device cpu` without Apple Silicon. The fit writes `Local/hikari-dance.bin` and keeps its working
+files in `Local/hikari-fit/`. The 43 shots, camera motion, formations and gesture cues depend on this
+particular edit. The song starts at 1:10:06.241. Decoding preserves the movie's 24000/1001 fps cadence.
+
+## What is measured
+
+1. Unity samples the actual camera for every frame and a range of humanoid muscle values on the
+   game’s Kaho avatar. `calibrate.py` fits small differentiable functions to the resulting joint positions.
+   Unity still applies the final muscles to each member's own skeleton.
+2. `reconstruct.py` detects COCO body landmarks on the movie frames. `blocking.py` projects the
+   estimated stage positions into the camera. A one-to-one assignment uses projected head position,
+   visible height and continuity within each shot to assign detections to members.
+3. `gestures.py` provides poses for obscured limbs, turns and overhead shots. `fit.py` adjusts each
+   member's placement and muscles to reduce the distance between projected and detected joints.
+   Penalties limit frame-to-frame jitter, foot sliding and overlaps. Smoothing stops at cuts.
+4. `HikariDance` reads the local file on demand. The header is `HSD1`, followed by 2,772 frames of eight
+   rows, each containing 26 little-endian floats. Each row holds stage x/z and yaw, four muscles for
+   each arm and leg, three torso and three head channels, then visibility. The order is Kaho, Sayaka,
+   Rurino, Ginko, Kosuzu, Hime, Izumi, Ceras.
+
+Depth, hidden limbs and member assignments are estimates. A single view does not resolve every
+occlusion or distinguish the performers reliably at long range. Positions can change on a camera cut.
+The 3033 costumes use the game's individual member colors. They differ from the film's white dresses.

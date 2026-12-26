@@ -10,6 +10,9 @@ namespace HasuCampus
     public sealed class HikariPerformance : MonoBehaviour
     {
         internal Texture Flowers;
+        public string DancePath { get; set; }
+        public bool Preparing => dance != null && !dance.Ready;
+        public int PerformerCount => dance?.Count ?? 0;
         public string CreditDirectory { get; set; }
         public Func<Camera, IPerformanceTrack> OpenTrack = cam => new PerformanceAudio(cam, PerformanceAudio.HikariPath);
         public bool Active => track != null;
@@ -21,6 +24,8 @@ namespace HasuCampus
         Camera cam;
         IPerformanceTrack track;
         HikariField field;
+        HikariDance dance;
+        Coroutine loading;
         readonly List<Renderer> hidden = new List<Renderer>();
         bool followEnabled, held, dragging;
         Vector3 at;
@@ -28,7 +33,11 @@ namespace HasuCampus
         float turn, tilt, zoom, lastInput, walkLens, errorUntil;
         string message;
 
-        void Awake() => CreditDirectory = HasuPaths.PerformanceMedia("hikari-credits");
+        void Awake()
+        {
+            CreditDirectory = HasuPaths.PerformanceMedia("hikari-credits");
+            DancePath = HasuPaths.PerformanceMedia("hikari-dance.bin");
+        }
 
         internal bool Begin(CampusBootstrap campus)
         {
@@ -57,6 +66,8 @@ namespace HasuCampus
                 dragging = false;
                 field = new HikariField(cam, transform);
                 field.Build(Flowers, CreditDirectory);
+                dance = HikariDance.Open(transform, DancePath);
+                if (dance != null) loading = StartCoroutine(dance.Load());
                 View();
                 return true;
             }
@@ -65,7 +76,7 @@ namespace HasuCampus
 
         void LateUpdate()
         {
-            if (!Active) return;
+            if (!Active || Preparing) return;
             try
             {
                 (Seconds, Duration) = track.Read();
@@ -96,6 +107,7 @@ namespace HasuCampus
             var shot = HikariCamera.Sample(Seconds, field.HasCredits);
             float weight = InputWeight;
             shot.Apply(cam, transform, turn * weight, tilt * weight, zoom * weight);
+            dance?.Draw(Seconds);
             field.Draw(Seconds);
         }
 
@@ -112,6 +124,10 @@ namespace HasuCampus
             if (!Active) return;
             track.Dispose();
             track = null;
+            if (loading != null) StopCoroutine(loading);
+            loading = null;
+            dance?.Dispose();
+            dance = null;
             field?.Dispose();
             field = null;
             foreach (var r in hidden) if (r) r.forceRenderingOff = false;

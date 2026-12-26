@@ -39,7 +39,7 @@ game dump, the bundle index, the asset store and the Mac's heavy-job lock; the c
 3. From this repo's root, with hasu-web-reader's dump (`data-inspect/ios-full`) and bundle index (`.inspect-tmp/ios_index.jsonl`):
    - `uv run tools/make_manifest.py` lists the bundles in `campus_manifest.json` for stage 38, eleven rooms,
      the members' exported costumes, motions, both outdoor sets, the council room, both halls, and M4's places: the
-     music halls' dated versions, the With×MEETS club room, lesson room and studio, and fifteen story sets (about 530
+     music halls' dated versions, the With×MEETS club room, lesson room and studio, and fifteen story sets (about 540
      groups, 7 MB). Rerun all three setup commands after pulling a change that adds places.
    - `uv run --with numpy --with brotli python -I tools/make_collision.py`: each place's collision
      mesh from our exports of stage 38, the rooms, both halls and M4's places → `Local/collision_<id>.bin` (the game's own
@@ -99,7 +99,8 @@ terraces towards the round deck. On the first terrace, front steps or deck, pres
 **Start performance**. The camera follows the song from the terraces to overhead shots, pulls back through
 the blue flowers and moves up among the floating pictures. Drag to turn or scroll to zoom. After you let go,
 your adjustment eases away and the camera continues on cue. **Esc** or **Leave** restores the walk and its lens.
-The performance is an empty-stage reconstruction. There’s no Hikari dance recording in the archive.
+With a local `hikari-dance.bin`, the eight members appear in their series 3033 live costumes.
+Without one you can still watch the stage and camera sequence. The game has no Hikari dance recording.
 The camera follows [cuts and background motion](docs/campus-roadmap.md#m16--hikari-no-naka-de-hana-saite-music-and-lights-35-53)
 from the supplied movie through the amphitheater and the light field. The floating frames that appear during
 the gold wave have their own 3D sets. The ending follows the stars, 25 framed views and the sunrise lookout.
@@ -115,7 +116,9 @@ Optional, for the supplied 1080p cut only, with ffmpeg on PATH:
 This writes the monochrome credit lettering and end marks to `Local/hikari-credits/`. The camera centers
 each framed view if those files are absent. The old `hikari-screens` movie clips are no longer used.
 
-If the prompt is missing, run `uv run tools/make_manifest.py` again. Keep all media out of Git and public clips.
+For the dancers, put the fitted track beside the song. Rerun `uv run tools/make_manifest.py` to include
+the eight LiveMic props. See [Reconstructing Hikari](tools/hikari/README.md) to fit a track from the
+supplied movie. Keep the movie, the pose data and the soundtrack out of Git and public clips.
 
 ## What's in it (2026-12-22)
 

@@ -107,6 +107,7 @@ public class CampusPerformanceTest : CampusPlayModeTest
         Assert.IsNotNull(show, "Run uv run tools/make_manifest.py to include the flower material");
         // Local film lettering is private. All the views here come from Unity.
         show.CreditDirectory = null;
+        show.DancePath = null; // This test checks the floor, sky and gallery without occlusion.
         var open = show.OpenTrack;
         Assert.IsFalse(boot.Interact(), "started away from the stage");
         Vector3 At(float x, float y, float z) => stage.transform.TransformPoint(new Vector3(x, y, z));

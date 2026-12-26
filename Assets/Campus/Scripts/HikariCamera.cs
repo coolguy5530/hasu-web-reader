@@ -5,7 +5,7 @@ namespace HasuCampus
 {
     /// <summary>M16. Cuts use presentation timestamps from the supplied movie.
     /// Poses fit the relative motion of the set in the picture, in amphitheater space.</summary>
-    static class HikariCamera
+    public static class HikariCamera
     {
         public static readonly Vector3 Credit = new Vector3(0, 23, 8);
         public const float FirstCredit = 127.5f, CreditInterval = 5.25f;
@@ -309,6 +309,18 @@ namespace HasuCampus
                 new Key(2829, 0, -13, 13, 36, 0, 20.8f),
                 new Key(2877, 0, -18, 11, 36, 0, 23)),
         };
+
+        // Dance channels hold the last pose of a shot until the same cut.
+        internal static bool IsCut(int frame)
+        {
+            float time = Seconds(frame);
+            foreach (var shot in Shots)
+            {
+                if (shot.start == time) return true;
+                if (shot.start > time) break;
+            }
+            return false;
+        }
 
         public static bool Orbit(float t) => t >= Seconds(1802) && t < Seconds(2011);
 

@@ -109,6 +109,7 @@ namespace HasuCampus
             float black = InverseLerp(281.92f, HikariCamera.End, t);
             bool campus = blue < 1;
             cam.cullingMask = campus ? mask & ~(Field | Dawn | 1 << Miniature) : sun < 1 ? Field : Dawn;
+            if (t < HikariDance.End) cam.cullingMask |= 1 << HikariDance.Layer;
             cam.clearFlags = campus ? clear : CameraClearFlags.SolidColor;
             cam.backgroundColor = campus ? background : Color.black;
             float amount = campus ? blue : sun < 1 ? sun : black;
@@ -128,7 +129,7 @@ namespace HasuCampus
                 }
                 second.CopyFrom(cam);
                 second.transform.SetPositionAndRotation(cam.transform.position, cam.transform.rotation);
-                second.cullingMask = campus ? Field : Dawn;
+                second.cullingMask = campus ? Field | (1 << HikariDance.Layer) : Dawn;
                 second.clearFlags = CameraClearFlags.SolidColor;
                 second.backgroundColor = Color.black;
                 second.targetTexture = buffer;
