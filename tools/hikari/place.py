@@ -1,7 +1,8 @@
 """Stage marks and facing from the named detections, through the fitted camera.
 
 Feet on the deck give the position when they are in frame. Otherwise the eyes
-or shoulders at the member's own height do. Facing comes from the shoulder
+or shoulders at the member's own height do, and in a close-up the spacing of
+the eyes of a face seen from the front. Facing comes from the shoulder
 line and whether the face is visible, chosen frame by frame with a penalty on
 turning. Where a shot has no names, the blocking formation stays.
 """
@@ -68,6 +69,20 @@ SPANS = np.array([
     [1.283, 0.576, 0.406], [1.315, 0.587, 0.422], [1.245, 0.558, 0.395], [1.343, 0.580, 0.404],
     [1.243, 0.533, 0.369], [1.330, 0.566, 0.398], [1.418, 0.605, 0.418], [1.268, 0.544, 0.375],
 ])
+# Unity eye spacing of each member (m), from the HIKARI_MEASURE bones. On faces seen
+# from the front it gives the same depth as the head-to-foot span (median 0.98).
+EYES = np.array([0.080, 0.086, 0.082, 0.0842, 0.082, 0.078, 0.084, 0.0868])
+
+
+def frontal(k):
+    """Eye spacing (px) of a face seen from the front, nose between the eyes, or None."""
+    if k[[0, 1, 2], 2].min() <= 0.5:
+        return None
+    across = k[1, 0] - k[2, 0]
+    spacing = np.linalg.norm(k[1, :2] - k[2, :2])
+    if spacing < 12 or abs(across) < 0.5 * spacing or not 0.3 < (k[0, 0] - k[2, 0]) / across < 0.7:
+        return None
+    return spacing
 
 
 def sample(k, n, j, E, overhead=False):
@@ -93,6 +108,10 @@ def sample(k, n, j, E, overhead=False):
         length, span, weight = np.linalg.norm(mid(1, 2) - mid(11, 12)), SPANS[j, 1], 0.6
     elif shoulders and hips:
         length, span, weight = np.linalg.norm(mid(5, 6) - mid(11, 12)), SPANS[j, 2], 0.4
+    elif eyes and (spacing := frontal(k)):
+        # A close-up face: the eye spacing gives the depth.
+        depth = foc[n] * EYES[j] / spacing
+        return onto(n, mid(1, 2), depth, E), 0.5, depth
     else:
         return None
     if length < 8:
@@ -103,8 +122,13 @@ def sample(k, n, j, E, overhead=False):
         return (hit[0], weight, hit[1]) if hit else None
     at = mid(1, 2) if eyes else mid(5, 6)
     depth = size_depth(n, at, length, span, E)
-    p = E[n] + rot[n] @ np.array([(at[0] - 384) / foc[n] * depth, -(at[1] - 216) / foc[n] * depth, depth])
-    return p[[0, 2]], weight, depth
+    return onto(n, at, depth, E), weight, depth
+
+
+def onto(n, uv, depth, E):
+    """Stage x/z of the point at this depth on the ray through uv."""
+    p = E[n] + rot[n] @ np.array([(uv[0] - 384) / foc[n] * depth, -(uv[1] - 216) / foc[n] * depth, depth])
+    return p[[0, 2]]
 
 
 def facing_cost(k, n, j, depth):
@@ -168,22 +192,29 @@ def unnamed_near(pick, lo, uv, seen):
 def marked(s, root, E, pick, own):
     """Samples and facings from the hand marks of one shot.
 
-    A mark yields to a named detection of the same member in its frame. With a
+    A mark yields to a named detection of the same member in its frame, but for
+    its facing. With a
     foot the head-to-foot span gives the depth, as for a detection; from above
-    the eye height does. Otherwise the head takes the depth of the member's own
+    the eye height does; a marked eye spacing does for a face seen from the
+    front. Otherwise the head takes the depth of the member's own
     nearest detection in the shot (own: member -> [(frame index, depth)]), else
-    the shot's measured marks, else the blocking's, and moves onto its own ray.
+    the shot's measured marks (not a close-up face's), else the blocking's, and
+    moves onto its own ray.
     """
     lo = bounds[s]
-    samples, facing, loose = {}, {}, []
-    for member, n, hx, hy, fx, fy, turn in MARKS.get(s, []):
+    samples, facing, loose, known = {}, {}, [], []
+    for member, n, hx, hy, fx, fy, turn, *eyes in MARKS.get(s, []):
         j = cast.index(member)
-        if pick[n, j] >= 0:
-            continue
         if turn is not None:
             # Measured from her own line of sight to the lens, not the optical axis.
             bearing = np.rad2deg(np.arctan((hx - 384) / foc[n]))
             facing.setdefault(j, []).append((n - lo, cam[n, 6] + bearing + 180 - turn))
+        if pick[n, j] >= 0:
+            continue
+        if eyes:
+            depth = foc[n] * EYES[j] / eyes[0]
+            samples.setdefault(j, []).append((n - lo, onto(n, (hx, hy), depth, E), 1.0, depth))
+            continue
         k = np.zeros((17, 3))
         k[1:3] = hx, hy, 1
         if fy is not None:
@@ -191,9 +222,9 @@ def marked(s, root, E, pick, own):
         got = sample(k, n, j, E, s in OVERHEAD)
         if got:
             samples.setdefault(j, []).append((n - lo, got[0], 1.0, got[2]))
+            known.append(got[2])
         else:
             loose.append((j, n, hx, hy))
-    known = [d for got in samples.values() for _, _, _, d in got]
     for j, n, hx, hy in loose:
         if own.get(j):
             depth = min(own[j], key=lambda x: abs(x[0] - (n - lo)))[1]
@@ -202,8 +233,7 @@ def marked(s, root, E, pick, own):
         else:
             q = (np.array([root[n, j, 0], 1.33 * ratio[j], root[n, j, 1]]) - E[n]) @ rot[n]
             depth = max(q[2], 0.5)
-        p = E[n] + rot[n] @ np.array([(hx - 384) / foc[n] * depth, -(hy - 216) / foc[n] * depth, depth])
-        samples.setdefault(j, []).append((n - lo, p[[0, 2]], 0.6, depth))
+        samples.setdefault(j, []).append((n - lo, onto(n, (hx, hy), depth, E), 0.6, depth))
     return samples, facing
 
 

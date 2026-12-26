@@ -121,7 +121,8 @@ def subjects():
     named = keypoints(pick)
     # Overhead and close-up stretches that observe() leaves out stay out.
     skipped = np.zeros(N, bool)
-    skipped[:310] = skipped[2378:2455] = skipped[2527:2584] = True
+    # Not Kosuzu's close-up (shot 2): one named face, whose eyes give the size.
+    skipped[: bounds[2]] = skipped[bounds[3] : 310] = skipped[2378:2455] = skipped[2527:2584] = True
     for shot in ANCHORS:
         lo, hi = bounds[shot : shot + 2]
         f = np.arange(lo, hi)[~skipped[lo:hi]]
@@ -131,12 +132,15 @@ def subjects():
     # mark yields to a named detection in its frame; in the stretches observe()
     # leaves out, only the curated complete shots' marks count.
     for shot, marks in MARKS.items():
-        for member, n, hx, hy, fx, fy, _ in marks:
+        for member, n, hx, hy, fx, fy, _, *eyes in marks:
             j = cast.index(member)
             if pick[n, j] >= 0 or (skipped[n] and shot not in COMPLETE):
                 continue
             detected[n, j] = 0
             detected[n, j, 1:3] = hx, hy, 0.9
+            if eyes:
+                # A face from the front: her left eye on the image's right.
+                detected[n, j, 1:3, 0] += np.array([0.5, -0.5]) * eyes[0]
             if fy is not None:
                 # One marked foot between the two ankles: half weight each.
                 detected[n, j, 15:17] = fx, fy, 0.67

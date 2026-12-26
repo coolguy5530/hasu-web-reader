@@ -61,13 +61,15 @@ particular edit. The song starts at 1:10:06.241. Decoding preserves the movie's 
    gallery), `MARKS` in `labels.py` gives hand-marked heads, feet where visible, and facing.
    `place.py` then sets each named member's mark
    from her apparent size through the fitted camera, corrected for foreshortening when the camera
-   looks up or down, and her facing from the shoulder line and a visible face, with a penalty on
-   turning. A member never named in a shot is hidden only where her mark would show empty deck,
+   looks up or down. A close-up face seen from the front takes its depth from the spacing of its
+   eyes against the member's own in Unity. Her facing comes from the shoulder line and a visible
+   face, with a penalty on turning. A member never named in a shot is hidden only where her mark would show empty deck,
    not in the overhead rings, the distant shots or beside an unnamed dancer.
 3. `gestures.py` provides poses for obscured limbs and overhead shots. `fit.py` fits shared camera
    motion, one stage mark per member per shot, and individual muscle channels together. The marks
    follow formation changes in `blocking.py`. Each hip can shift up to 5.5 cm along each horizontal
-   axis about its mark. Camera curves stop at edits. Every sixth frame's detected landmarks are
+   axis about its mark, and up to 0.6 m more, eased in and out, while the film doesn't show her, so
+   keeping clear of the others doesn't move her whole shot. Camera curves stop at edits. Every sixth frame's detected landmarks are
    omitted from the fitting losses.
 4. `registration.py` plans alternating contacts for travel or a turn. During a hold both feet
    keep their marks. In Unity the knees bend according to each avatar's actual thigh and shin
@@ -83,8 +85,10 @@ particular edit. The song starts at 1:10:06.241. Decoding preserves the movie's 
    deck rim as the film shows it. After either, rerun the `HIKARI_CALIBRATE` pass and `fit.py`.
 7. Names are audited frame by frame: `audit_sheets.py SHOT` draws every sixth film frame of a shot
    with each detector track numbered, the tracks are named from those sheets (`ANCHORS`), and dancers
-   the detector misses get hand marks (`AUDIT_MARKS`). `check_positions.py` then scores a render's
-   bones against every named detection and mark, shot by shot, and lists the worst stretches.
+   the detector misses get hand marks (`AUDIT_MARKS`). A mark on a detection no track carried (a face
+   rushing past the lens) names that detection in its frame, and a mark can carry the eye spacing of a
+   face the detector missed. `check_positions.py` then scores a render's bones against every named
+   detection and mark, shot by shot, for position and for size at the head, and lists the worst stretches.
 8. `HIKARI_MEASURE=1` records the projected bones, including the effect of planting feet.
    `refine.py` uses this recording to correct the camera without changing any body poses.
    It leaves the separately fitted windmill shot alone. To evaluate the result, run the

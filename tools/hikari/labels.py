@@ -93,7 +93,11 @@ ANCHORS = {
     34: [('C', 2251, 400, 243), ('C', 2263, 370, 227), ('G', 2178, 270, 296), ('G', 2212, 488, 209),
         ('H', 2186, 41, 290), ('H', 2231, 434, 227), ('H', 2241, 410, 284), ('H', 2245, 361, 239),
         ('I', 2173, 489, 230), ('I', 2181, 429, 174), ('I', 2188, 285, 71), ('R', 2275, 392, 233),
-        ('Z', 2185, 482, 258), ('Z', 2191, 488, 255), ('Z', 2198, 477, 327)],
+        ('Z', 2185, 482, 258), ('Z', 2191, 488, 255), ('Z', 2198, 477, 327),
+        # Ceras's face rushing past the lens: too fast for a track, one frame each.
+        ('C', 2265, 307, 296), ('C', 2266, 306, 296), ('C', 2267, 307, 297), ('C', 2268, 280, 308),
+        ('C', 2269, 280, 309), ('C', 2270, 259, 288), ('C', 2271, 259, 288), ('C', 2274, 49, 165),
+        ('C', 2275, 49, 166)],
     35: [('C', 2283, 174, 225), ('C', 2289, 182, 219), ('C', 2298, 189, 234), ('H', 2300, 297, 244),
         ('I', 2295, 598, 213), ('K', 2295, 392, 201), ('R', 2295, 242, 215), ('S', 2294, 563, 215),
         ('Z', 2297, 485, 252)],
@@ -123,6 +127,8 @@ ANCHORS = {
 # 1080p frames: (member, frame, head x, head y, foot x, foot y, facing) at 768 by
 # 432. The foot is None where flowers or the others hide it. Facing is degrees
 # away from the lens, positive turned toward image right, or None to keep it.
+# An optional eighth value is the eye spacing in px of a face seen from the
+# front: a close-up then takes its depth from it.
 MARKS = {
     # The opening huddle on the stage, seen past the audience. Hands meet above
     # the middle; it holds still through the shot.
@@ -209,7 +215,9 @@ AUDIT_MARKS = {
         ('K', 2263, 83, 300, None, None, None), ('C', 2269, 281, 311, None, None, -20),
         ('K', 2269, 150, 293, None, None, None), ('R', 2269, 393, 280, None, None, None),
         ('C', 2275, 53, 168, None, None, None), ('K', 2280, 220, 273, None, None, None),
-        ('R', 2280, 381, 280, None, None, -10)],
+        ('R', 2280, 381, 280, None, None, -10),
+        # Ceras's face between the frames the detector found (on its scale).
+        ('C', 2272, 170, 216, None, None, None, 68), ('C', 2273, 170, 216, None, None, None, 68)],
     35: [('G', 2281, 366, 210, 370, 330, 180), ('K', 2281, 455, 165, 430, 334, None),
         ('R', 2281, 262, 187, 266, 344, None), ('H', 2287, 302, 220, None, None, None),
         ('I', 2287, 599, 197, None, None, None), ('R', 2287, 239, 200, None, None, None),
@@ -287,6 +295,22 @@ def identities(anchors=None):
                     pick[frame, j] = det
                     which[frame, j] = i
         stitch(tracks[s], pick, which, *bounds[s : s + 2])
+    # A hand mark on the eyes of a detection nobody was named for (a face
+    # rushing past the lens, too fast to track) names it in that frame: it
+    # brings the eyes, and with them a size. A marked foot keeps its mark.
+    for frame in sorted({m[1] for s, marks in MARKS.items() if s not in COMPLETE for m in marks}):
+        ids, b, k = detections(frame)
+        ids = ids[k[ids, 1:3, 2].min(1) > 0.4]
+        for s, marks in MARKS.items():
+            for member, n, x, y, fx, fy, *_ in marks:
+                j = cast.index(member)
+                if n != frame or s in COMPLETE or fy is not None or pick[n, j] >= 0:
+                    continue
+                free = ids[~np.isin(ids, pick[n])]
+                if len(free):
+                    gap = np.hypot(*(k[free, 1:3, :2].mean(1) - (x, y)).T)
+                    if gap.min() <= 12:
+                        pick[n, j] = free[gap.argmin()]
     return pick, which
 
 
