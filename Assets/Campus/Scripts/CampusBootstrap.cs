@@ -26,7 +26,7 @@ namespace HasuCampus
     /// viewer's Outfit list names them), and she walks on in the one picked. F opens it anywhere in her room.
     ///
     /// Performances (M16, M17): a place registers its venues when it loads (Performances.Venues: the campus, Hikari at
-    /// the amphitheater); in reach of one, E (Start performance) hands the walk to the PerformanceSession, which gives it
+    /// the amphitheater and The Buds after Snowmelt at its stage); in reach of one, E (Start performance) hands the walk to the PerformanceSession, which gives it
     /// back as it was. This is its host (IPerformanceHost): the camera, her, the living campus, the crowd and the menu.
     ///
     /// Space: the browser's stage space is glTF's (x mirrored), so a point (x, y, z) there is (−x, y, z) here and a
@@ -59,6 +59,8 @@ namespace HasuCampus
         public PerformanceSession Performances { get; private set; }
         /// <summary>Hikari's show, from the venues (its tests reach it here), or null without one.</summary>
         public HikariPerformance Performance => Performances != null ? Performances.Venues.Find<HikariPerformance>() : null;
+        /// <summary>The Buds after Snowmelt at its stage (M17a), from the venues, or null without its recording.</summary>
+        public BudsShow Buds => Performances != null ? Performances.Venues.Find<BudsShow>() : null;
         public bool Performing => Performances != null && Performances.Active;
         public CampusCrowd Crowd { get; private set; }
         FieldStage.Set savedSet;
@@ -391,6 +393,14 @@ namespace HasuCampus
                         Performances.Venues.Add("hikari", Campus, "The amphitheater", Hikari.InReach, Hikari, Hikari.Performance);
                     }
                     Crowd = CampusCrowd.Load(scene, savedCrowdToggle);
+                    // The Buds after Snowmelt on its own stage, started from the gate road's front block (M17a)
+                    var buds = BudsShow.Create(scene);
+                    if (buds != null)
+                    {
+                        buds.Session = Performances;
+                        buds.Crowd = () => Crowd;
+                        Performances.Venues.Add("buds", Campus, BudsShow.Venue, buds.InReach, buds, buds);
+                    }
                 }
                 else if ((roomCollider = Keep(CampusColliders.Load(assetId, def.forCamera, out report))) == null)
                 {
@@ -1250,6 +1260,9 @@ namespace HasuCampus
                 // (Esc, and R and N where a show has several songs, are the session's: PerformanceSession.Update)
                 // (the living campus waits for the show: members walking stop where they are, as with a menu open)
                 foreach (var s in Slots) if (s.member != null) s.member.wantSpeed = 0;
+                // (walking in the show's crowd: her steps, nothing else of the walk's)
+                if (Performances.Walking) Steer(true);
+                else Player.wantSpeed = 0;
                 return;
             }
             var room = CampusRooms.Of(Place);
@@ -1305,6 +1318,12 @@ namespace HasuCampus
                     s.member.wantYaw = s == Talking ? Mathf.Atan2(d.x, d.z) * Mathf.Rad2Deg : s.data.yaw;
                 }
             }
+            Steer(Talking == null && !Hud.MenuOpen);
+        }
+
+        /// <summary>Her steps from the keys (or a test's stick), relative to the camera; standing still unless she may move.</summary>
+        void Steer(bool free)
+        {
             Vector2 push;
             bool runs;
             if (VirtualStick is Vector2 v) { push = v; runs = VirtualRun; }
@@ -1316,7 +1335,7 @@ namespace HasuCampus
                 runs = !(Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift));
             }
             // (standing still while talking or choosing who to walk as)
-            if (push.sqrMagnitude > 0.0025f && Talking == null && !Hud.MenuOpen)
+            if (push.sqrMagnitude > 0.0025f && free)
             {
                 push = Vector2.ClampMagnitude(push, 1);
                 Player.wantYaw = Follow.yaw + Mathf.Atan2(push.x, push.y) * Mathf.Rad2Deg;
@@ -1385,6 +1404,25 @@ namespace HasuCampus
         bool IPerformanceHost.Blocked => Taken || (Hud != null && (Hud.MenuOpen || Hud.MapOpen));
         bool IPerformanceHost.PointerOnUi() => Hud != null && Hud.PointerOnUi();
         bool IPerformanceHost.KeyDown(KeyCode key) => KeyDown(key);
+        WalkPose IPerformanceHost.Pose
+        {
+            get => Player == null ? default : new WalkPose
+            {
+                At = Player.transform.position, Yaw = Player.transform.eulerAngles.y,
+                ViewYaw = Follow != null ? Follow.yaw : 0, ViewPitch = Follow != null ? Follow.pitch : 0,
+                ViewDistance = Follow != null ? Follow.distance : 0,
+            };
+            set
+            {
+                if (Player == null) return;
+                Player.StandStill();
+                Player.PlaceAt(value.At, value.Yaw);
+                if (Follow == null) return;
+                Follow.yaw = value.ViewYaw;
+                Follow.pitch = value.ViewPitch;
+                Follow.distance = value.ViewDistance;
+            }
+        }
         string IPerformanceHost.Outfit => playerCostume;
         void IPerformanceHost.Wear(string costume) { if (isActiveAndEnabled) StartCoroutine(Wear(costume)); }
 

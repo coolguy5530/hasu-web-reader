@@ -59,6 +59,14 @@ game dump, the bundle index, the asset store and the Mac's heavy-job lock; the c
      also FOT-RODIN Pro B and EB (the game's rhythm-game face, which nothing here uses yet: "The fonts", below).
      FOT-RODIN Pro is a commercial Fontworks font, not open source like the others: like the bundles it stays in the
      git-ignored `Local/fonts/`, never committed and never uploaded, except drawn into a picture or a video.
+   - `uv run --with numpy python -I tools/make_live_audio.py`: each song of The Buds after Snowmelt (M17a) cut from the
+     show's `audio.m4a` in the local live store into `~/.cache/hasu-campus/live/fes-20251228/<timeline>.ogg` (ffmpeg;
+     never committed or uploaded), with a 20 s reference of each song's start decoded straight from the show's audio
+     beside it (`.ref.f32`, for `CampusBudsTest`). Without a song's Ogg, that song refuses to start.
+   - For the checks only: `node --experimental-transform-types tools/live_reference.mjs` runs hasu-web-reader's own live
+     viewer parsers and solver (its `src/live` at `origin/main`, read with `git show`, copied to a scratch folder) on the
+     same chunks and writes what they give to `out/live-reference/fes-20251228.json` (git-ignored), which
+     `LiveChunksTest` and `CampusBudsTest` compare against.
 4. Open this folder in Unity, open `Assets/Campus/Campus.unity` (or menu **Campus ▸ Make the scene**), press Play.
 
 **Controls**: WASD or the arrow keys (keys run, Shift walks), drag with a mouse button to turn the view, the wheel zooms.
@@ -136,6 +144,20 @@ planted feet and 1:25 turn. Rerun `uv run tools/make_manifest.py` to include
 the eight LiveMic props. See [Reconstructing Hikari](tools/hikari/README.md) to fit a track from the
 supplied movie. Keep the movie, the pose data and the soundtrack out of Git and public clips.
 
+**The Buds after Snowmelt** (M17a, #64) is on its own stage by the school steps, 105期 Fes×LIVE of 2025-12-28 played
+from its recording. Walk up the gate road to the front block of the crowd's seats, right before the stage, and press
+**E** or **Start performance**, then pick a song: Overture, Otome Anthology, Vital Sign, Garando Flash, Theater
+Ikizama or Yuki Mau Sora to Nibyou no Eien. The members on stage are the recording's: their motion, helper bones,
+faces, lips, costumes and microphones, at the places the game spawned them, to each song's own cut of the show's audio.
+Their walking copies on the campus are hidden while it plays; she stays where she stands, one of the crowd, even in a
+song her recorded self sings (playing as Kaho, there are two Kahos: one on stage, you in the crowd). The crowd
+on the gate road shows and plays the show's own penlight colours and moves. The view is the game's: its Arena camera
+(**V** for its Stand camera and back), which a drag turns and the wheel zooms, within the game's limits, and which stays
+where you leave it. **G** (or the bar's button) leaves the camera to walk among the crowd, and **G** again goes back;
+the end of the song or **Esc** puts her back where she stood. **N** and **R** play the next song or this one again.
+The stage keeps the venue's own lighting: the songs' lighting timelines come in M17b, and the bar's chip says so. Run
+`tools/make_manifest.py` again for the concert's costumes and props, and `tools/make_live_audio.py` for its songs.
+
 **Performances in general** (M17.0, #63): Hikari is the first show on a shared framework that M17's recorded
 concerts plug into. A place registers its venues as it loads (`PerformanceVenues`: a place, a volume to stand in and
 its shows; the campus registers Hikari's at the amphitheater) and drops them when it's unloaded. In reach of one, E
@@ -144,7 +166,8 @@ campus frozen), hides the show's performers among the members walking about and 
 (`CampusCrowd.SetPerformanceActive`), runs the song's track as the clock, lets the audience drag and scroll with the
 ease back, and on the song's end, Leave, Esc or a failure gives back the camera's pose and lens, her, her outfit and
 the members, after the show has taken down its song and unloaded what it loaded (`IPerformanceShow.End` and `Unload`).
-A show (`IPerformanceShow`) brings its songs, its camera and what it draws. Where a venue has several shows or a show
+A show (`IPerformanceShow`) brings its songs, its camera and what it draws, any views to switch (V) and whether the
+audience may walk in its crowd (G; the session gives her the walk back and puts her where she stood on leaving). Where a venue has several shows or a show
 several songs, the walk's menu picks first; such a show's bar gets **Replay** (R) and **Next song** (N). The bar's
 title, subtitle and note chip ("No song lighting in the data") are the song's. `PerformanceAudio` plays a segment of a
 file (from a start, for a length) and streams files over 8 MB (a concert's recording) instead of decoding them
@@ -392,6 +415,17 @@ back, Esc, Replay, Next song, the members hidden and shown, the crowd hook, and 
 streaming on a generated WAV (and on the private Ogg if it's there). Its `FakeShowOnTheWalk` runs a fake show through
 the real walk: its venue by Ginko, the menu's song picker, Ginko hidden and back, the crowd's hook, the concert bar with
 its note chip (`out/performance_note.png`) and the `performance-framework` clip.
+`LiveChunksTest` (EditMode, M17a) reads The Buds' motion, helper-bone and lip chunks and expression packets and compares
+every sample with what hasu-web-reader's own parsers give for the same chunks (`out/live-reference`, above): the frames
+kept after the tracking restarts, the body, the 95 muscles, the helper bones, the mouth, the expression's crossfade and
+blink, and the crowd's seeded shuffles. `CampusBudsTest` (M17a) plays Otome Anthology through the real walk: the venue on
+the front block, the six songs in the picker, Kaho's and Ginko's hips and head at the song's five fixed times against
+the browser's LiveStage (within 2 cm), faces and lips moving, microphones in hand, feet on the stage, the crowd's
+penlights and triggers, the Arena and Stand cameras and a drag that stays, walking in the crowd and back, Next song, and
+Esc giving back her spot, outfit and schedule; its pictures are `out/unity_buds_*.png` (`unity_buds_before` is the
+Arena camera's view without the show) and its clip `buds-otome`. Its `AudioOnTheShowsClock` checks Unity's decode of the
+song's Ogg against the show's audio (within one motion frame), the session's clock on the audio's samples, a failure
+mid-song, missing audio and Leave.
 `CampusCrowdTest` checks the default-off roaming state, toggles The Buds' crowd via `B`, verifies animated rigs,
 records `out/unity_crowd_off.png`, `out/unity_crowd_on.png` and the 90-frame `crowd-off` and `crowd` clips (one path, before and after), walks straight through a
 dense crowd cluster (zero colliders), checks the desktop/mobile performance truth table and verifies a room round-trip.
@@ -450,7 +484,7 @@ place loading). `python3 tools/make_clip.py [name ...]` joins each into `out/cli
 record `walk-run` (CampusWalkTest), `talk-ginko` (CampusParityTest), `wardrobe` and `dorm-door` (CampusRoomsTest),
 `council` and `dorm` (CampusCouncilTest), `hikari` (CampusHikariStageTest), `hikari-performance` (CampusPerformanceTest),
 `performance-framework` (CampusPerformanceSessionTest),
-`crowd-off` and `crowd` (CampusCrowdTest), `m6-living` (CampusLivingTest), `m4-places` (CampusPlacesTest) and `tea`
+`crowd-off` and `crowd` (CampusCrowdTest), `buds-otome` and `buds-songs` (CampusBudsTest), `m6-living` (CampusLivingTest), `m4-places` (CampusPlacesTest) and `tea`
 (CampusTeaTest) `boxes` (CampusBoxesTest) and `fishing` (CampusFishingTest).
 A new visible change records its own. Upload the MP4 to the docs bucket and link it in the PR, like the pictures.
 

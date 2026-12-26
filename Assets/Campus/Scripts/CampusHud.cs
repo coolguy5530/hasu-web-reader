@@ -54,8 +54,8 @@ namespace HasuCampus
 
         VisualElement root, prompt, menu, menuGrid, mapLayer, mapBox, mapImage, arrow, loading, crowdButton, clockChip, ambientLayer;
         Label promptLabel, loadingLabel, crowdLabel, clockLabel, ambientJaLabel, ambientEnLabel;
-        VisualElement who, concert, progress, concertNote, replay, nextSong;
-        Label elapsed, concertTitle, concertSubtitle, concertNoteLabel;
+        VisualElement who, concert, progress, concertNote, replay, nextSong, viewButton, walkButton;
+        Label elapsed, concertTitle, concertSubtitle, concertNoteLabel, viewLabel, walkLabel;
         int lastSecond = -1;
         /// <summary>The concert bar's title, subtitle and note chip as last shown (null where the song has none).</summary>
         public string ConcertTitle { get; private set; }
@@ -63,10 +63,15 @@ namespace HasuCampus
         public string ConcertNote { get; private set; }
         /// <summary>Where the note chip is laid out (panel units: for checks).</summary>
         public Rect ConcertNoteBounds => concertNote.worldBound;
+        /// <summary>The bar's view and walk buttons' words as shown (null where the show has none).</summary>
+        public string ConcertView => viewButton.style.display == DisplayStyle.Flex ? viewLabel.text : null;
+        public string ConcertWalk => walkButton.style.display == DisplayStyle.Flex ? walkLabel.text : null;
         /// <summary>Whether the bar offers Replay and Next song (a show with several songs).</summary>
         public bool ConcertOffersSongs => replay.style.display == DisplayStyle.Flex;
         /// <summary>The prompt button's words now (CampusBootstrap.Prompt), or null while it's hidden.</summary>
         public string PromptText { get; private set; }
+        /// <summary>The loading chip's words while it shows (loading, a failure, a show's error), else null.</summary>
+        public string LoadingText => loading.style.display == DisplayStyle.Flex ? loadingLabel.text : null;
         /// <summary>The crowd toggle button's words now, or null while it's hidden.</summary>
         public string CrowdButtonText => crowdButton != null && crowdButton.style.display == DisplayStyle.Flex ? crowdLabel?.text : null;
         bool? crowdButtonOn;
@@ -381,20 +386,30 @@ namespace HasuCampus
             var actions = new VisualElement { pickingMode = PickingMode.Ignore };
             actions.style.flexDirection = FlexDirection.Row;
             actions.style.alignItems = Align.FlexStart;
-            VisualElement AddAction(string words, System.Action click)
+            // (up to five pills: they wrap under each other on the right rather than run over the song's box)
+            actions.style.flexWrap = Wrap.Wrap;
+            actions.style.justifyContent = Justify.FlexEnd;
+            actions.style.maxWidth = Length.Percent(58);
+            actions.style.marginLeft = 16;
+            VisualElement AddAction(string words, System.Action click) => AddLabelled(words, click, out _);
+            VisualElement AddLabelled(string words, System.Action click, out Label label)
             {
                 var pill = Pill(null, Color.white);
                 pill.style.backgroundColor = song.style.backgroundColor;
-                Text(words, 26, pill);
+                label = Text(words, 26, pill);
                 pill.RegisterCallback<ClickEvent>(e => { e.StopPropagation(); click(); });
                 actions.Add(pill);
                 return pill;
             }
+            // (the show's views and walking in its crowd, where it has them: M17a's Arena / Stand and G)
+            viewButton = AddLabelled("", () => boot.Performances?.NextView(), out viewLabel);
+            walkButton = AddLabelled("", () => { var p = boot.Performances; p?.SetWalking(!p.Walking); }, out walkLabel);
             replay = AddAction("Replay  (R)", () => boot.Performances?.Replay());
             nextSong = AddAction("Next song  (N)", () => boot.Performances?.NextSong());
-            replay.style.marginRight = nextSong.style.marginRight = 14;
-            replay.style.display = nextSong.style.display = DisplayStyle.None;
-            AddAction("Leave  (Esc)", () => boot.Performances?.Leave());
+            replay.style.marginRight = nextSong.style.marginRight = viewButton.style.marginRight = walkButton.style.marginRight = 14;
+            replay.style.display = nextSong.style.display = viewButton.style.display = walkButton.style.display = DisplayStyle.None;
+            foreach (var pill in actions.Children()) pill.style.marginBottom = 12;
+            AddAction("Leave  (Esc)", () => boot.Performances?.Leave()).style.marginBottom = 12;
             concert.Add(actions);
             concert.style.display = DisplayStyle.None;
             root.Add(concert);
@@ -487,6 +502,15 @@ namespace HasuCampus
             if (replay.style.display != songs) replay.style.display = songs;
             var next = show.HasNextSong ? DisplayStyle.Flex : DisplayStyle.None;
             if (nextSong.style.display != next) nextSong.style.display = next;
+            // the view's button names the one shown (hidden while she walks in the crowd: G or the walk button come back)
+            string viewWords = show.OffersViews && !show.Walking ? $"{show.ViewName}  (V)" : null;
+            var views = viewWords != null ? DisplayStyle.Flex : DisplayStyle.None;
+            if (viewButton.style.display != views) viewButton.style.display = views;
+            if (viewWords != null && viewLabel.text != viewWords) viewLabel.text = viewWords;
+            string walkWords = show.CanWalk ? (show.Walking ? "Back to the view  (G)" : "Walk in the crowd  (G)") : null;
+            var walk = walkWords != null ? DisplayStyle.Flex : DisplayStyle.None;
+            if (walkButton.style.display != walk) walkButton.style.display = walk;
+            if (walkWords != null && walkLabel.text != walkWords) walkLabel.text = walkWords;
         }
 
         /// <summary>The top-right crowd toggle pill: shown on the campus when crowd data is available, accented when on.</summary>

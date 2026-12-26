@@ -108,6 +108,7 @@ namespace HasuCampus
         readonly List<Mesh> ownedMeshes = new List<Mesh>();
         readonly List<Texture2D> ownedTextures = new List<Texture2D>();
         readonly List<Vector4[]> defaultAreaColors = new List<Vector4[]>();
+        readonly List<int> areaIds = new List<int>();
         Vector3[] allSeatPositions = Array.Empty<Vector3>();
 
         GameObject rigHolder;
@@ -132,6 +133,14 @@ namespace HasuCampus
         static string cachedPath;
         static DateTime cachedTime;
         static JObject cachedJson;
+
+        /// <summary>Stage 38's crowd layout (3d_stage_38_audience.json), or null without it (the venue's reach reads its seats too).</summary>
+        internal static JObject Layout()
+        {
+            string path = Path.Combine(AssetStore.Root, "live", "crowd", $"{StageName}_audience.json");
+            try { return File.Exists(path) ? ReadJson(path) : null; }
+            catch (Exception e) { Debug.LogWarning($"[campus] {path}: {e.Message}"); return null; }
+        }
 
         static JObject ReadJson(string path)
         {
@@ -359,6 +368,7 @@ namespace HasuCampus
                     }
 
                     defaultAreaColors.Add(ReadPenlightColors(areaObj["penlightColors"] as JArray));
+                    areaIds.Add((int?)areaObj["area"] ?? ai);
 
                     var seatsArr = areaObj["seats"] as JArray;
                     if (seatsArr == null) continue;
@@ -504,6 +514,35 @@ namespace HasuCampus
             var perArea = new IReadOnlyList<Vector4>[defaultAreaColors.Count];
             for (int i = 0; i < defaultAreaColors.Count; i++) perArea[i] = defaultAreaColors[i];
             SetPenlightColors(perArea, perArea, 1f);
+        }
+
+        /// <summary>The areas' ids (the JSON's `area`, which a penlight clip in area mode names), in the order the colour lists take.</summary>
+        public IReadOnlyList<int> AreaIds => areaIds;
+
+        /// <summary>An area's own HDR penlight palette (3d_stage_38_audience.json), by its index in AreaIds.</summary>
+        public IReadOnlyList<Vector4> DefaultAreaColors(int area) => defaultAreaColors[area];
+
+        /// <summary>How many base rigs the JSON lists (a trigger's base index; those not found in the scene do nothing).</summary>
+        public int BaseSlots => bases.Count;
+
+        /// <summary>The penlights' _TransitionRate alone (AudiencePenlightMixerBehaviour each frame), the lists left as set.</summary>
+        public void SetPenlightTransition(float rate)
+        {
+            rate = Mathf.Clamp01(rate);
+            for (int i = 0; i < penlightMaterials.Count; i++) penlightMaterials[i].SetFloat(TransitionRateId, rate);
+        }
+
+        /// <summary>The base rigs back in their controller's default state at normal speed (a segment's timeline stopping).</summary>
+        public void ResetAnimation()
+        {
+            foreach (var rig in bases)
+            {
+                if (rig.animator == null) continue;
+                rig.animator.speed = 1;
+                if (!rig.animator.isActiveAndEnabled) continue;
+                rig.animator.Rebind();
+                rig.animator.Update(0);
+            }
         }
 
         /// <summary>Hook for AudienceAnimationTrack (#34): fires an Animator trigger on a base rig at the given speed.</summary>

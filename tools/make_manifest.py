@@ -64,6 +64,24 @@ BOX_EXTRA = ["ppadv365_cardboard_doble"]
 # (104-ep6-part4); the rod and the fish on its line
 FISH_MOTIONS = ["mot_00_04311", "mot_00_05270", "mot_00_05280", "mot_00_05281"]
 FISH_PROPS = ["ppadv303_fishingrod_tsuzuri", "ppadv613_getfish"]
+# M17a: the recorded Fes×LIVE concerts the walk plays (BudsShow), from the local live store: each member's costumes
+# (index.json members[].costumes) and hand props (items.json: 3d_item_<id:D9>, as the browser's items.ts itemAssetId)
+LIVES = ["fes-20251228"]
+
+
+def live_assets(live: str) -> list[str]:
+    """A recorded concert's costumes and hand props (the live store's index.json and items.json), or none without them."""
+    base = Path(os.environ.get("HASU_ASSET_STORE", MAIN / "public" / "assets")) / "live" / live
+    if not (base / "index.json").exists():
+        print(f"{live}: not in the local live store")
+        return []
+    index = json.loads((base / "index.json").read_text(encoding="utf-8"))
+    ids = [c["costume"] for m in index["members"] for c in m["costumes"]]
+    items = base / "items.json"
+    if items.exists():
+        for entries in json.loads(items.read_text(encoding="utf-8"))["members"].values():
+            ids += [f"3d_item_{e['item']:09d}" for e in entries]
+    return list(dict.fromkeys(ids))
 
 
 def scene_props(slug: str, last_turn: int) -> list[str]:
@@ -125,6 +143,9 @@ def main():
     # The Buds' left-hand LiveMic props, liveitems 1171031 .. 1171052.
     wanted += [(mic, mic) for cid in (1031, 1032, 1033, 1041, 1042, 1043, 1051, 1052)
                for mic in [f"3d_item_00117{cid}"]]
+    # M17a's concerts: their costumes and hand props (most already listed above; dict.fromkeys below drops repeats)
+    wanted += [(a, a) for live in LIVES for a in live_assets(live)]
+    wanted = list(dict.fromkeys(wanted))
     # M4. 043 is the empty room, 053 its door. Load the originals as textures in Unity.
     wanted += [(asset, asset) for asset in ("story_bg_image_043", "story_bg_image_053",
                                            "ppadv078_seitokaitable", "ppadv079_seitokaichair",

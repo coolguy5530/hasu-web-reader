@@ -41,7 +41,12 @@ public class CampusPerformanceSessionTest : CampusPlayModeTest
         public IReadOnlyCollection<int> HiddenMembers(PerformanceSong song) => members;
         public bool Crowd { get; set; }
         public bool Preparing { get; set; }
-        public ViewLimits Limits => new ViewLimits(30, -5, 10, -1, 3);
+        public bool easeBack = true;
+        public ViewLimits Limits => new ViewLimits(30, -5, 10, -1, 3, easeBack);
+        public string[] views;
+        public IReadOnlyList<string> Views => views;
+        public bool Walkable { get; set; }
+        public bool HidesPlayer { get; set; } = true;
         public Func<PerformanceSong, Track> open = _ => new Track();
         public readonly List<Track> tracks = new List<Track>();
         public readonly List<PerformanceSong> begun = new List<PerformanceSong>();
@@ -102,6 +107,13 @@ public class CampusPerformanceSessionTest : CampusPlayModeTest
         public string Place { get; set; } = "38";
         public bool menuOpen, mapOpen, busy;
         public bool Blocked => menuOpen || mapOpen || busy;
+        public WalkPose Pose
+        {
+            get => new WalkPose { At = Player.position, Yaw = Player.eulerAngles.y, ViewYaw = viewYaw };
+            set { Player.SetPositionAndRotation(value.At, Quaternion.Euler(0, value.Yaw, 0)); viewYaw = value.ViewYaw; poseSet++; }
+        }
+        public float viewYaw;
+        public int poseSet;
         public bool PointerOnUi() => false;
         public KeyCode? key;
         public bool KeyDown(KeyCode k) => key == k;
@@ -289,6 +301,98 @@ public class CampusPerformanceSessionTest : CampusPlayModeTest
         CollectionAssert.AreEqual(new[] { true, false }, host.crowd);
         Assert.IsEmpty(host.worn, "her outfit didn't change");
         Assert.AreSame(venue, session.VenueHere, "startable again");
+    }
+
+    [UnityTest, Timeout(60000)]
+    public IEnumerator ViewsAndWalkingInTheCrowd()
+    {
+        Setup();
+        var show = new Show("Song", "Next") { members = new[] { 1041 }, views = new[] { "Arena", "Stand" }, Walkable = true, easeBack = false };
+        AddVenue(show);
+        host.Player.position = new Vector3(1, 0, 0);
+        Assert.IsTrue(session.Interact());
+        host.picker[0].pick();
+        Assert.IsTrue(session.Active);
+
+        // The show's views: the first, V to the next (and round), the drag cleared on a switch and held where it's left.
+        Assert.IsTrue(session.OffersViews);
+        Assert.AreEqual("Arena", session.ViewName);
+        show.Last.seconds = 1;
+        session.MoveView(12, 0, 0);
+        for (int i = 0; i < 4; i++) { show.Last.seconds += 1.5f; yield return null; }
+        Assert.AreEqual(12, show.view.Yaw, 1e-4f, "the game's fixed camera keeps the angle it's given");
+        host.key = KeyCode.V;
+        yield return null;
+        host.key = null;
+        yield return null;
+        Assert.AreEqual(1, session.ViewIndex);
+        Assert.AreEqual("Stand", session.ViewName);
+        Assert.AreEqual(1, show.view.View);
+        Assert.AreEqual(0, show.view.Yaw, 1e-4f, "a new view starts at its own angle");
+        Assert.IsTrue(session.NextView());
+        Assert.AreEqual(0, session.ViewIndex, "round to the first");
+
+        // G: walking in the crowd (the follow camera and her steps, her shown: she isn't performing), G again back.
+        Assert.IsTrue(session.CanWalk);
+        host.key = KeyCode.G;
+        yield return null;
+        host.key = null;
+        Assert.IsTrue(session.Walking);
+        Assert.IsTrue(host.FollowEnabled);
+        Assert.IsFalse(host.Held);
+        Assert.IsFalse(body.forceRenderingOff, "she walks in the crowd as herself");
+        yield return null;
+        Assert.IsTrue(show.view.Walking, "the show leaves the camera alone");
+        Assert.AreEqual(WalkLens, host.Camera.fieldOfView, 1e-4f, "the walk's own lens while she walks");
+        // V while walking: back to the view she left, not the next one
+        host.key = KeyCode.V;
+        yield return null;
+        host.key = null;
+        Assert.IsFalse(session.Walking);
+        Assert.AreEqual(0, session.ViewIndex, "the view she left");
+        Assert.IsTrue(session.SetWalking(true));
+        host.Player.position = new Vector3(4, 0, 9);
+        host.viewYaw = 77;
+        Assert.IsTrue(session.SetWalking(false));
+        Assert.IsFalse(host.FollowEnabled);
+        Assert.IsTrue(host.Held);
+        Assert.IsTrue(body.forceRenderingOff, "hidden again watching");
+        Assert.IsTrue(session.SetWalking(true));
+
+        // Next song keeps her walking, shown.
+        Assert.IsTrue(session.NextSong());
+        Assert.IsTrue(session.Walking);
+        Assert.IsFalse(body.forceRenderingOff, "shown, walking on into the next song");
+
+        // Leave: back where she stood when it started, the follow camera's angle too.
+        session.Leave();
+        AssertWalkBack("Leave after walking");
+        Assert.IsFalse(session.Walking);
+        Assert.AreEqual(1, host.poseSet);
+        Assert.Less(Vector3.Distance(new Vector3(1, 0, 0), host.Player.position), 1e-4f, "where she stood");
+        Assert.AreEqual(0, host.viewYaw, 1e-4f);
+
+        // A show that leaves her where she stands, one of the crowd (The Buds): shown while she watches, and after.
+        var crowdShow = new Show("Only") { Title = "In the crowd", HidesPlayer = false, members = new[] { 1031 } };
+        session.Venues.Add("fake", "38", "Fake venue", p => true, null, crowdShow);
+        Assert.IsTrue(session.Interact());
+        Assert.IsTrue(session.Active);
+        Assert.IsTrue(host.Held);
+        Assert.IsFalse(body.forceRenderingOff, "she watches as herself");
+        session.Leave();
+        AssertWalkBack("Leave a show she watched as herself");
+
+        // A show without views or walking: V and G do nothing, and its pose isn't touched.
+        var plain = new Show("Only") { Title = "Plain" };
+        session.Venues.Add("fake", "38", "Fake venue", p => true, null, plain);
+        Assert.IsTrue(session.Interact());
+        Assert.IsFalse(session.OffersViews);
+        Assert.IsNull(session.ViewName);
+        Assert.IsFalse(session.CanWalk);
+        Assert.IsFalse(session.SetWalking(true));
+        Assert.IsFalse(session.NextView());
+        session.Leave();
+        Assert.AreEqual(1, host.poseSet, "a show she didn't walk in leaves her where she is");
     }
 
     [UnityTest, Timeout(60000)]
@@ -556,7 +660,7 @@ public class CampusPerformanceSessionTest : CampusPlayModeTest
             for (int i = 0; i < 27000 && boot.state == CampusBootstrap.State.Loading; i++) yield return null;
             Assert.AreEqual(CampusBootstrap.State.Ready, boot.state);
             Assert.IsNotNull(boot.Performance, "Hikari's show from the venues (run uv run tools/make_manifest.py)");
-            Assert.AreEqual(1, boot.Performances.Venues.All.Count(v => v.Place == CampusBootstrap.Campus), "Hikari's venue");
+            Assert.AreEqual(1, boot.Performances.Venues.All.Count(v => v.Place == CampusBootstrap.Campus && v.Shows.Any(x => x is HikariPerformance)), "Hikari's venue");
 
             // Ginko is built near the gate (CampusLivingTest): stand 7 m from her, the venue there.
             var ginko = boot.Slots.First(s => s.data.cid == 1041);

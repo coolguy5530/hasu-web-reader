@@ -20,7 +20,7 @@ hasu-web-reader's `docs/data-not-from-the-dump.md`, or a bucket write).
 | M3/M4 | Sachi seated in the council room; a member's room starts just inside its front door | Unity walk (2026-12-25) | #58 |
 | M5 | Lines with their motions and expressions | planned | #3 |
 | M6 | A living campus: members walking on a day's schedule | Unity walk (2026-12-25, #50): NavMesh walking on a 4-slot, 48-minute school day, pair meetings with the story's exchanges at that place, LOD; the browser's version not yet (it needs the new `data/campus/` copied over from a hasu-web-reader session) | #5 |
-| M7 | Performances on the campus; The Buds' crowd | in progress: The Buds' crowd (#7, Unity `CampusCrowd`: off while roaming, `B`/HUD opt-in, walk-through, off by default on phones; user's decisions 2026-12-25); performances (#6 / #34) left, which will call its performance hook | #6, #7 |
+| M7 | Performances on the campus; The Buds' crowd | in progress: The Buds' crowd (#7, Unity `CampusCrowd`: off while roaming, `B`/HUD opt-in, walk-through, off by default on phones; user's decisions 2026-12-25); performances (#6 / #34): The Buds after Snowmelt's show calls its performance hook and plays its penlights and triggers (M17a, in review) | #6, #7 |
 | M8 | Story quests: the chapters as quests with waypoints, chapter 1 first | scoped | #11 |
 | M10 | Minigames from the story: brewing tea, fishing, carrying boxes, rafting, where the story has them | in progress: tea (#61), boxes (#74) and fishing (#39) in Unity (2026-12-25), on one minigame interface (#36); rafting next, on the same lake **(ask: its rules row, the course)** | #12 (#36–#40) |
 | M11 | The rhythm game on a stage, the live behind the notes (flagship) | idea **(ask)**; charts to decode first | #13 |
@@ -29,7 +29,7 @@ hasu-web-reader's `docs/data-not-from-the-dump.md`, or a bucket write).
 | M14 | Bloom Garden Party on the sports field, with three sets to cycle through | Unity walk (2026-12-23) | #19 |
 | M15 | Hikari no Naka de Hana Saite at the outdoor amphitheater | Unity walk (2026-12-24) | #28 |
 | M16 | Start Hikari at the amphitheater and watch the stage change with the song | Unity music and lights (2026-12-24), movie camera, 3D gallery and eight-member dance with planted feet and fitted framing (2026-12-25) | #35, #53 |
-| M17 | Start recorded Fes×LIVE performances at their own walkable stages | M17.0 done (2026-12-25, #72): the shared performance framework, Hikari its first show; scoped (2026-12-25): seven steps, Otome Anthology first, off-campus venues reachable | #34, #63–#69 |
+| M17 | Start recorded Fes×LIVE performances at their own walkable stages | M17.0 done (2026-12-25, #72): the shared performance framework, Hikari its first show; M17a in review (2026-12-25, PR #76): The Buds after Snowmelt's six songs on stage 38 from the recording; scoped (2026-12-25): seven steps, Otome Anthology first, off-campus venues reachable | #34, #63–#69 |
 
 ## M17 — Walk to a Fes×LIVE and start it there (#34)
 
@@ -81,12 +81,13 @@ the crowd; concerts without song lighting play with the venue's materials and a 
 (no made-up cues); the off-campus concerts get a way to reach them (M17e, a composed route, so a row). Recommended
 and not yet confirmed: the hall picker lists every concert in the hall and reloads its version; walking copies of
 the performers hidden during a show; a player who's a performer watches hidden; missing audio refuses to start;
-songs only in the picker at first; our own beam cylinders.
+songs only in the picker at first; our own beam cylinders. (On #76, 2026-12-25, the user confirmed the hidden walking
+copies and songs only, and changed the performer player: she stays in the crowd as herself; M17a below.)
 
 | Step | Scope | Waits for | Size | Issue |
 | --- | --- | --- | --- | --- |
 | M17.0 | Shared performance framework, Hikari unchanged; venue registry, show/song picker, replay: **done**, #72 | #61 | M | #63 |
-| M17a | The Buds on stage 38: performers, faces, props, audio, cameras, crowd; venue materials | M17.0 | L | #64 |
+| M17a | The Buds on stage 38: performers, faces, props, audio, cameras, crowd; venue materials: **in review**, PR #76 (all six songs) | M17.0 | L | #64 |
 | M17b | Original lighting and timelines, after a one-session spike | M17a | L–XL | #65 |
 | M17c | 2nd music hall, eight concerts (37 and 39 with original lighting) | M17b | L | #66 |
 | M17d | 1st music hall, four MRS concerts, the 2023 twist fix, gaps shown | M17a | M | #67 |
@@ -100,6 +101,18 @@ test's stand-in). Hikari's optional dance (#71) uses `Preparing` (the clock wait
 (their bundles and the character light, in #71's order); it hides no members, as #71 didn't (hiding the walking copies is
 D8, not yet confirmed). M17a adds a show and registers its venue on stage 38; the session stays as it is. README,
 "Performances in general", has the details.
+
+M17a (PR #76): `BudsShow` registers The Buds after Snowmelt on stage 38's gate road (the crowd's front block) with all
+six songs. `LiveChunks` and `LiveRecording` read the recording's motion, helper-bone and lip chunks, expression packets,
+costumes, visibility and props as the browser's viewer does (`LiveChunksTest` compares every sample with its parsers'
+output, `tools/live_reference.mjs`). `LivePerformer` poses each costume with `HumanPoseHandler.SetHumanPose` at its spawn
+root (hips and head at the five fixed times of Otome Anthology within 0.01 cm of the browser's LiveStage). `LiveAudience`
+plays the show's crowd tracks, and `tools/make_live_audio.py` cuts each song's Ogg locally (Unity's decode 0 samples
+off the show's audio). The session gained views (V: the game's Arena and Stand cameras, whose drag stays put) and walking
+in the crowd (G). The user's decisions on #76 (2026-12-25): the walking copies of a song's performers hidden (D8,
+as built); a player who's one of them stays in the crowd as herself while her recorded self performs, at The Buds'
+show (D9, changed from watching hidden; Hikari still hides her); songs only in the picker (D12); Start performance only
+on the crowd's front block.
 
 For a hasu-web-reader session: The Buds', 撫子祭's and Summer Light's `camera.json` (the On-air switcher) were
 never exported, and fes-20231228 / fes-20240131 say `camera: true` (fes-20240131 also `props: 1`) with no file in

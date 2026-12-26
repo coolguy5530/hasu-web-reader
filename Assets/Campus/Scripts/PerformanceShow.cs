@@ -22,19 +22,38 @@ namespace HasuCampus
         public float Start, Length;
     }
 
-    /// <summary>The audience's drag and scroll on top of the show's own shot, already eased back towards it.</summary>
+    /// <summary>
+    /// The audience's drag and scroll on top of the show's own shot, already eased back towards it; which of the show's
+    /// views they picked (IPerformanceShow.Views); and whether they're walking in the crowd instead (the walk's follow
+    /// camera has the view then: the show leaves the camera alone).
+    /// </summary>
     public readonly struct ViewAdjust
     {
         public readonly float Yaw, Pitch, Distance;
-        public ViewAdjust(float yaw, float pitch, float distance) => (Yaw, Pitch, Distance) = (yaw, pitch, distance);
+        public readonly int View;
+        public readonly bool Walking;
+        public ViewAdjust(float yaw, float pitch, float distance, int view = 0, bool walking = false) =>
+            (Yaw, Pitch, Distance, View, Walking) = (yaw, pitch, distance, view, walking);
     }
 
-    /// <summary>How far the audience may turn (±yaw), tilt and pull the view (degrees, metres).</summary>
+    /// <summary>
+    /// How far the audience may turn (±yaw), tilt and pull the view (degrees, metres: what the show makes of them), and
+    /// whether their adjustment eases back onto the show's shot after they let go (Hikari's) or stays (the game's fixed
+    /// Fes×LIVE cameras keep the angle they're given).
+    /// </summary>
     public readonly struct ViewLimits
     {
         public readonly float Yaw, PitchMin, PitchMax, DistanceMin, DistanceMax;
-        public ViewLimits(float yaw, float pitchMin, float pitchMax, float distanceMin, float distanceMax) =>
-            (Yaw, PitchMin, PitchMax, DistanceMin, DistanceMax) = (yaw, pitchMin, pitchMax, distanceMin, distanceMax);
+        public readonly bool EaseBack;
+        public ViewLimits(float yaw, float pitchMin, float pitchMax, float distanceMin, float distanceMax, bool easeBack = true) =>
+            (Yaw, PitchMin, PitchMax, DistanceMin, DistanceMax, EaseBack) = (yaw, pitchMin, pitchMax, distanceMin, distanceMax, easeBack);
+    }
+
+    /// <summary>Where she stands and faces, and where the walk's follow camera looks from (walking in a show's crowd moves them).</summary>
+    public struct WalkPose
+    {
+        public Vector3 At;
+        public float Yaw, ViewYaw, ViewPitch, ViewDistance;
     }
 
     /// <summary>
@@ -59,6 +78,15 @@ namespace HasuCampus
         /// <summary>Still loading what Begin started (Hikari's dancers): the clock waits, up to PerformanceSession.PrepareTimeout.</summary>
         bool Preparing { get; }
         ViewLimits Limits { get; }
+        /// <summary>The show's views to cycle (V and the bar's button: the game's Arena and Stand cameras), or none.</summary>
+        IReadOnlyList<string> Views { get; }
+        /// <summary>Whether the audience may leave the show's camera to walk in the crowd (G and the bar's button).</summary>
+        bool Walkable { get; }
+        /// <summary>
+        /// Whether she's hidden while she watches (Hikari, its camera all over the stage), or stays where she stands, one of
+        /// the crowd (The Buds: the user, 2026-12-25, even when her recorded self is on stage).
+        /// </summary>
+        bool HidesPlayer { get; }
         /// <summary>The song's clock (a file's audio: PerformanceAudio). Throws if it can't (a missing file).</summary>
         IPerformanceTrack OpenTrack(Camera camera, PerformanceSong song);
         /// <summary>Build what the song shows, once the walk is locked.</summary>
@@ -90,6 +118,8 @@ namespace HasuCampus
         bool Blocked { get; }
         bool PointerOnUi();
         bool KeyDown(KeyCode key);
+        /// <summary>Where she stands and the follow camera looks from, and putting them back (after walking in a show's crowd).</summary>
+        WalkPose Pose { get; set; }
         /// <summary>Her costume, and putting her back in one.</summary>
         string Outfit { get; }
         void Wear(string costume);

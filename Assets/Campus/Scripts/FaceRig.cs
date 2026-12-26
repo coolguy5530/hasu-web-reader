@@ -143,6 +143,9 @@ namespace HasuCampus
 
         (string key, bool blink) Slot(int index) => slots.TryGetValue(index, out var s) ? s : ("expression_normal", true);
 
+        /// <summary>ExpressionSettings.GetAbleBlink: whether a blink may start on an expression slot (face.ts ableBlink).</summary>
+        public bool AbleBlink(int index) => Slot(index).blink;
+
         void Set(Target t, float v) => t.renderer.SetBlendShapeWeight(t.index, Mathf.Clamp(v / 100f, 0f, 1.5f) * t.full);
 
         /// <summary>
