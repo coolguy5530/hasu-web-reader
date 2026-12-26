@@ -44,6 +44,12 @@ Here:
   alters something that's already there. Upload it to the public docs bucket like the pictures, and link it from the
   PR. A session can't render until the Metal cache is warm, so if frames come out empty or the sky is on its stand-in,
   say so and ask the user for one Terminal.app run. Don't claim a visual change works without the video or pictures.
+- **Mind the picture budget** (the user, 2026-12-26). Every image an agent reads stays in its conversation and is resent
+  each turn. A session dies at about 31 MB per request (session 04213c22 did, after 56 sheets of 0.3–1.7 MB). So:
+  - write sheets you'll look at at no more than 1024 px on the long side, JPEG quality 70, and crop to what matters;
+  - look at many pictures (naming members across takes, frame checks) in subagents, which return text;
+  - decide with numbers where the scripts give them, and never read the MP4s;
+  - start a fresh session at each PR.
 - When a change is done: a PR here, one `/code-review`, the play-mode tests pass, then squash-merge; keep the branch.
   A change that is only docs is committed and pushed straight to main, with no branch or PR.
 - Unity 2022.3.62f2 only (the version that loads the game's bundles); the user's game-dev skills are written for Unity 6.
