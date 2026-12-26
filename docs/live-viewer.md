@@ -77,7 +77,12 @@ recordings: the show timelines (`3d_timeline_*`) hold stage and camera clips, no
   lights `0031049371` / `0031049391` turn the whole hall dark blue, the MCs `0031036371` / `0031036391` dim it to a
   grey brown, and under all four the floor stays near-black, where the broadcast shows the hall at its materials' own
   values with the floor lit. Stage 38's versions can't reach this floor (their floor track targets
-  `Sc_bg038_Gakuen_all_00/…/stage_floor`, which stage 31 lacks). So the floor stays black.
+  `Sc_bg038_Gakuen_all_00/…/stage_floor`, which stage 31 lacks). So in this stream the floor is drawn as the plain
+  lightbake output instead, unlit like the hall's walls: wood texture × vertex colour × `_Default_LightMap`, without the
+  light layers (its `_A_Lightmap_R` is white with no texture, which washes it out white) (`venueDressing.ts`
+  PLAIN_BY_ARCHIVE, the user's approved exception, 2026-12-25). It comes out about 1.7× brighter and yellower than
+  the broadcast beside the desk ((222, 160, 93) against (127, 82, 56)/255; about 1.4× toward the back), kept so rather
+  than darkened by a factor read off the video (the user's pick).
   Timeline ids are `<7-digit program><2-digit stage><variant>` (`0031036 35 1` = talk program 31036 on
   stage 35) and stages 26/35/37/38/39 are one hall (same scene paths and fixture ids, bar a few props), so
   both exporters take `--stand-in-stages 37,39,38`: a missing timeline is read from the same program and
