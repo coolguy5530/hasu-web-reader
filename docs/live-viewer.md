@@ -1506,6 +1506,19 @@ at the ±0.35 rad clamp and the eyes looked to one side). The live timelines fro
   Every lightbake shader defaults an unassigned `_Default_LightMap` or `_A_Lightmap` to **white**
   (the hall's stage floor and flower seal have no `_A_Lightmap`; RS_LightMap_Unlit* and
   `_Add_Both_Simple` have no layers at all), so the viewer routes them by shader name.
+- **The plain-named `RS_LightBake_Add` and `RS_LightBake_Add_Both` clip and cull by their programs** (2026-12-25,
+  #422). These two (no `Shader Graphs/` prefix; the 65 programs on stages 23, 26, 30, 31, 33 and 35-39 and story sets
+  142, 167 and 168, 5.1.0 iOS bundles) discard at `_Base_color.a < _Threshold` (0.5 everywhere, the shader default)
+  in every forward program although the pass is AlphaToMask Off and the materials' `_AlphaClip` is 0, and cull by
+  a constant, Back (`_Add`) or Off (`_Add_Both`), whatever `_Cull` the material keeps. `export_live_stage.py` read
+  programs for a discard only behind AlphaToMask On and took the culling from `_Cull`, so these exported opaque
+  (and `_Add_Both` one-sided): 38's gate hedge (`prop/bush`, `Sc_bg038_gakuen_prop`, the texture
+  `Sc_bg038_gakuen_alpha_bc` 64% below 0.5) drew as black cards, and its snow, 30's fence and pipe chairs, 33's
+  sakura, 37's flowers and 39's BGP logo lost their cut-out edges. Unity 2022.3 draws the hedge as rounded bushes
+  (`.inspect-tmp/unity-bundles/out-campus/campus_gate.png`). `stageLighting.ts` (`PLAIN_ADD_SHADER`) takes both from
+  the shader name, so the exports in the bucket needn't change; the exporter now writes them the same way (a scratch
+  re-export of 38 changed only these materials' alpha mode). With MSAA the program moves the edge by half the alpha's
+  screen gradient (`_AlphaToMaskAvailable`), left out as for the other clipping graphs.
 - **Stage 39's flower seal** (`Sc_bg039_Props_Seal`, `RS_FlowerSeal_2603`: flower stickers over the stage floor,
   transparent, the URP Lit variant above) takes its alpha from `_Base` alone, not `× _BaseColor.a`, discards only
   below 1e-4, and reads metallic and smoothness both from `_Mask.r` (uv1) × `_Metallic` / `_Smoothness` (its forward

@@ -1302,7 +1302,9 @@ and 105-ep8-part8 monochrome; 2026-12-16, 5.1.0 code):
   port (`createLightbakeMaterial`, through `propLightbakeMaterial` in `src/live/stageLighting.ts`): base (`_Base_color`)
   × the material's own `_Default_LightMap` on uv1 + the light layers (`_A_Lightmap` on uv2). Until then the unlit
   port read neither slot and they drew white. Render state from the shaders' forward passes: `Add_Both.Alpha` blends,
-  `Add_BothCutout` and `Add_Movie` clip at `_Threshold`, the rest are opaque. `export_costume.py` writes uv2 for
+  `Add_BothCutout` and `Add_Movie` clip at `_Threshold`, and so do the plain-named `RS_LightBake_Add` and
+  `RS_LightBake_Add_Both` with AlphaToMask Off (2026-12-25, #422: 167's gate hedge drew as black cards; live-viewer.md),
+  the rest are opaque. `export_costume.py` writes uv2 for
   renderers with these shaders (re-exported 2026-12-16; before, the 3 sets with `_A_Lightmap` had no uv2).
   The URP Lit variants (`RS_LightBake_Ref`: the floors, 167's windows and walls, 168's mirror ball) take that as their
   albedo and are lit by the story scene (level9, the APK's `data.unity3d`; no reflection probes there): the story light
