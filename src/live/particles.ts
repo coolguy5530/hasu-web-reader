@@ -33,13 +33,23 @@ export interface SystemJson {
   pos: V3; rot: [number, number, number, number]; scale: V3;
   duration: number; looping: boolean; prewarm: boolean; delay: MinMax; sim: number; scaling: number;
   life: MinMax; speed: MinMax; size: MinMax; size3D: boolean; sizeY: MinMax; sizeZ: MinMax;
-  rotation: MinMax; rotation3D: boolean; flip: number; color: MinMaxColor; gravity: MinMax; max: number;
-  emission: { on: boolean; rate: MinMax; bursts: [number, MinMax, number, number, number][] };
+  rotation: MinMax; rotation3D: boolean;
+  /** 3D start rotation's other two angles, for mesh particles (School Idol Stage's light shafts; radians, Unity's Euler
+   * order). The live exports leave them out. */
+  rotationX?: MinMax; rotationY?: MinMax;
+  flip: number; color: MinMaxColor; gravity: MinMax; max: number;
+  emission: { on: boolean; rate: MinMax; bursts: [number, MinMax, number, number, number][]; far?: MinMax };
   shape: {
     type: number; angle: number; radius: number; thickness: number; arc: number; length: number;
     pos: V3; rot: V3; scale: V3;
     /** Donut: the tube's radius */
     donut?: number;
+    /** The rest of the module, for School Idol Stage's cut-ins. The live exports have some of it by other names, unused: honouring it
+     * there would change lives already checked against their videos.
+     * arc, radius: 3 Burst Spread, a burst's particles evenly round the arc or along the edge (the other modes are random here);
+     * random, out: how far directions lean to a random one, and to straight out from the shape's middle;
+     * off: how far away particles may start */
+    how?: { arc: number; radius: number; random: number; out: number; off: number };
     /** MeshRenderer shape (13), Triangle placement: the renderer's mesh in the simulation's space, 9 floats a triangle */
     meshTris?: number[];
     /** Use Mesh Colors without vertex colours: the renderer material's colour, on every particle's start colour */
@@ -59,7 +69,7 @@ export interface SystemJson {
   sizeOverLife?: { x: MinMax; y: MinMax; z: MinMax; sep: boolean };
   rotationOverLife?: { x: MinMax; y: MinMax; z: MinMax; sep: boolean };
   uv?: { tilesX: number; tilesY: number; anim: number; rowMode: number; row: number; frame: MinMax; start: MinMax; cycles: number };
-  renderer: { mode: number; align: number; lenScale: number; velScale: number; maxSize?: number; mesh: string | null };
+  renderer: { mode: number; align: number; lenScale: number; velScale: number; maxSize?: number; minSize?: number; mesh: string | null };
   material: {
     name: string; tex: string; emissionTex: string | null; st: number[]; base: number[]; emission: number[] | null;
     src: number; dst: number; cutoff: number | null; cull: number;
@@ -240,6 +250,12 @@ export interface Particle {
   /** -1 for the share of particles Flip Rotation turns the other way */
   spin: number;
   size0: V3; color0: number[]; force: V3;
+  /** 3D start rotation about x and y, where the system has one */
+  rotXY?: [number, number];
+  /** its sub-emitters: the age they've been played to, where it was then, how far it's gone */
+  carried?: { age: number; at: V3; far: number };
+  /** its trail's points, the newest last: place and time */
+  trail?: { p: V3; t: number }[];
   /** this particle's randoms for the over-lifetime curves */
   r: Float32Array; row: number;
 }
@@ -280,12 +296,12 @@ export class SystemSim {
   private loops = 0;
   /** local ↔ world: rotation × scale, and the inverse rotation (world vectors into the simulation space) */
   readonly R: number[];
-  private invR: number[];
-  private gravityLocal: V3;
+  private invR!: number[];
+  private gravityLocal!: V3;
   private shapeR: number[] | null;
   /** the mesh shape's cumulative triangle areas (a triangle is picked in proportion to its area) */
   private triCdf: Float64Array | null = null;
-  readonly scaleMag: number;
+  scaleMag = 1;
 
   private seed: number;
   /**
@@ -295,18 +311,20 @@ export class SystemSim {
    * uses them). The live viewer's World systems (stage 38's snow) still run as Local, on emitters that don't move.
    */
   private emitter: { pos: V3; R: number[]; vel: V3 } | null = null;
+  /** Systems each particle carries from its birth on (Sub Emitters, Birth: School Idol Stage's cut-ins). */
+  subs: SystemSim[] = [];
+  /** one that's carried: it emits only where its carriers are */
+  carriedOnly = false;
+  private origin: V3 | null = null;
+  /** Trails (Particles mode): how far a point must be from the last */
+  trailStep: number | null = null;
 
   constructor(sys: SystemJson, seed: number, world = false) {
     this.sys = sys;
     this.seed = seed;
     if (world) this.emitter = { pos: [...sys.pos], R: quatMatrix(sys.rot), vel: [0, 0, 0] };
     this.R = world ? [1, 0, 0, 0, 1, 0, 0, 0, 1] : quatMatrix(sys.rot);
-    const R = this.R;
-    this.invR = [R[0], R[3], R[6], R[1], R[4], R[7], R[2], R[5], R[8]];
-    const s = world ? [1, 1, 1] : sys.scale;
-    // world vectors (gravity, world-space forces) enter the simulation space through the inverse rotation and scale
-    const g = mulV(this.invR, [0, -GRAVITY, 0]);
-    this.gravityLocal = [g[0] / s[0], g[1] / s[1], g[2] / s[2]];
+    this.turned();
     this.shapeR = sys.shape ? eulerMatrix(sys.shape.rot) : null;
     const tris = sys.shape?.meshTris;
     if (tris?.length) {
@@ -320,9 +338,24 @@ export class SystemSim {
         this.triCdf[i] = acc;
       }
     }
-    this.scaleMag = Math.abs(sys.scale[0]);
     this.rand = rng(seed);
     this.reset();
+  }
+
+  /** What goes by the placement: world vectors (gravity, world-space forces) enter the simulation space through the inverse rotation and scale. */
+  private turned() {
+    const R = this.R, s = this.emitter ? [1, 1, 1] : this.sys.scale;
+    this.invR = [R[0], R[3], R[6], R[1], R[4], R[7], R[2], R[5], R[8]];
+    const g = mulV(this.invR, [0, -GRAVITY, 0]);
+    this.gravityLocal = [g[0] / (s[0] || 1), g[1] / (s[1] || 1), g[2] / (s[2] || 1)];
+    this.scaleMag = Math.abs(this.sys.scale[0]);
+  }
+  /** Local space: the system is somewhere else now, and its particles with it. */
+  place(pos: V3, rot: [number, number, number, number], scale: V3) {
+    Object.assign(this.sys, { pos, rot, scale });
+    const r = quatMatrix(rot);
+    for (let i = 0; i < 9; i++) this.R[i] = r[i];
+    this.turned();
   }
 
   /** Back to Play(); `prewarm` false skips the prewarm (a caller about to play a whole lifetime in anyway). */
@@ -407,7 +440,61 @@ export class SystemSim {
       if (ps[i].age < ps[i].life - 1e-6) ps[live++] = ps[i];
     }
     ps.length = live;
-    if (t1 <= 0 || !s.emission.on) return;
+    this.emit(t0, t1);
+    if (this.subs.length) for (const p of this.particles) this.carry(p);
+    if (this.trailStep !== null) {
+      for (const p of this.particles) {
+        const line = (p.trail ??= []);
+        const last = line[line.length - 1];
+        if (!last || Math.hypot(p.pos[0] - last.p[0], p.pos[1] - last.p[1], p.pos[2] - last.p[2]) >= this.trailStep) line.push({ p: [p.pos[0], p.pos[1], p.pos[2]], t: this.time });
+      }
+    }
+  }
+
+  /** What `p` carries, played from where it was last to its age now, at its place. */
+  private carry(p: Particle) {
+    const c = (p.carried ??= { age: 0, at: [...p.pos], far: 0 });
+    const [a, b] = [c.age, p.age];
+    const at = this.toWorld(p.pos);
+    const moved = Math.hypot(p.pos[0] - c.at[0], p.pos[1] - c.at[1], p.pos[2] - c.at[2]) * this.scaleMag;
+    for (const sub of this.subs) sub.emitAt(at, a, b, c.far, c.far + moved);
+    c.age = b;
+    c.at = [...p.pos];
+    c.far += moved;
+  }
+  /** As a carried system: what one carrier of this age (from `a` to `b`, having gone `far0` to `far1`) gives off, at `at` in the world. */
+  private emitAt(at: V3, a: number, b: number, far0: number, far1: number) {
+    const s = this.sys, d = s.duration;
+    const end = s.looping ? b : Math.min(b, d);
+    if (!s.emission.on || end <= a) return;
+    this.applyMods();
+    if (this.emitter) this.emitter.pos = at;
+    else {
+      const l = mulV(this.invR, [at[0] - s.pos[0], at[1] - s.pos[1], at[2] - s.pos[2]]);
+      this.origin = [l[0] / s.scale[0], l[1] / s.scale[1], l[2] / s.scale[2]];
+    }
+    for (const [bt, count, cycles, interval, prob] of s.emission.bursts) {
+      for (let c = Math.floor(a / d) * d; c < end; c += d) {
+        for (let n = 0; cycles <= 0 || n < cycles; n++) {
+          const when = c + bt + n * Math.max(interval, 1e-4);
+          if (when >= end || when - c >= d) break;
+          if (when < a || this.rand() > prob) continue;
+          const all = Math.round(mm(count, this.norm(when), this.rand()));
+          for (let k = 0; k < all; k++) this.spawn(when, b, k, all);
+        }
+        if (!s.looping) break;
+      }
+    }
+    const rate = mm(this.cur.rate, this.norm(a), 0.5);
+    for (let k = Math.floor(rate * a) + 1; rate > 0 && k <= rate * end; k++) this.spawn(k / rate, b);
+    const each = s.emission.far ? mm(s.emission.far, this.norm(a), 0.5) : 0;
+    for (let k = Math.floor(each * far0) + 1; each > 0 && k <= each * far1; k++) this.spawn(b, b);
+    this.origin = null;
+  }
+
+  private emit(t0: number, t1: number) {
+    const s = this.sys;
+    if (t1 <= 0 || !s.emission.on || this.carriedOnly) return;
     const a = Math.max(0, t0);
     const d = s.duration;
     const end = s.looping ? t1 : Math.min(t1, d);
@@ -425,7 +512,7 @@ export class SystemSim {
           if (at >= end || (at - cycle >= d && s.looping)) break;
           if (at >= a - 1e-9 && this.rand() <= prob) {
             const c = Math.round(mm(count, this.norm(at), this.rand()));
-            for (let k = 0; k < c; k++) this.spawn(at, t1);
+            for (let k = 0; k < c; k++) this.spawn(at, t1, k, c);
           }
           this.bursts[i]++;
         }
@@ -443,15 +530,21 @@ export class SystemSim {
     }
   }
 
-  /** A particle born at emission time `at`, advanced to the end of the step (`until`). */
-  private spawn(at: number, until: number) {
+  /** a direction, any as likely */
+  private anywhere(): V3 {
+    const z = this.rand() * 2 - 1, a = this.rand() * Math.PI * 2, r = Math.sqrt(1 - z * z);
+    return [r * Math.cos(a), r * Math.sin(a), z];
+  }
+
+  /** A particle born at emission time `at`, advanced to the end of the step (`until`); `nth` of the `among` its burst has. */
+  private spawn(at: number, until: number, nth = 0, among = 0) {
     const s = this.sys;
     if (this.particles.length >= s.max) return;
     const R = this.rand, t = this.norm(at);
     let lp: V3 = [0, 0, 0], ld: V3 = [0, 0, 1];
     const sh = s.shape;
     if (sh) {
-      const arc = R() * (sh.arc / 360) * Math.PI * 2;
+      const arc = (sh.how?.arc === 3 && among ? nth / (sh.arc < 360 ? Math.max(1, among - 1) : among) : R()) * (sh.arc / 360) * Math.PI * 2;
       const tan = Math.tan((sh.angle * Math.PI) / 180);
       if (sh.type === 0 || sh.type === 1 || sh.type === 2 || sh.type === 3) {
         // sphere / hemisphere (+z), shells on the surface
@@ -476,10 +569,22 @@ export class SystemSim {
       } else if (sh.type === 5 || sh.type === 15 || sh.type === 16) {
         lp = [R() - 0.5, R() - 0.5, R() - 0.5];
         if (sh.type === 15) lp[Math.floor(R() * 3)] = R() < 0.5 ? -0.5 : 0.5;
+        // box edges: one of the three ways, as often each, whatever their lengths (Unity 2022.3, 2026-12-24)
+        if (sh.type === 16) {
+          const along = Math.floor(R() * 3);
+          for (let k = 0; k < 3; k++) if (k !== along) lp[k] = R() < 0.5 ? -0.5 : 0.5;
+        }
       } else if (sh.type === 10 || sh.type === 11) {
         const r = sh.type === 11 ? sh.radius : sh.radius * Math.sqrt(lerp(1 - sh.thickness, 1, R()));
         ld = [Math.cos(arc), Math.sin(arc), 0];
         lp = [ld[0] * r, ld[1] * r, 0];
+      } else if (sh.type === 12) {
+        // single-sided edge: along x, heading up
+        lp = [((sh.how?.radius === 3 && among ? nth / Math.max(1, among - 1) : R()) * 2 - 1) * sh.radius, 0, 0];
+        ld = [0, 1, 0];
+      } else if (sh.type === 18) {
+        // rectangle in the xy plane, heading along z (Unity 2022.3, 2026-12-24: its thickness changes nothing)
+        lp = [R() - 0.5, R() - 0.5, 0];
       } else if (sh.type === 17) {
         // donut: a ring of `radius` in the xy plane, the tube of `donut` round it (filled by thickness); out from the tube's centre
         const q: V3 = [Math.cos(arc), Math.sin(arc), 0];
@@ -503,6 +608,14 @@ export class SystemSim {
         lp = [t[o] + e1[0] * b1 + e2[0] * b2, t[o + 1] + e1[1] * b1 + e2[1] * b2, t[o + 2] + e1[2] * b1 + e2[2] * b2];
         ld = cross(e1, e2);
       }
+      if (sh.how?.out) {
+        const [l, k] = [Math.hypot(lp[0], lp[1], lp[2]), Math.hypot(ld[0], ld[1], ld[2]) || 1];
+        if (l > 1e-9) ld = [0, 1, 2].map((i) => lerp(ld[i] / k, lp[i] / l, sh.how!.out)) as V3;
+      }
+      if (sh.how?.off) {
+        const d = this.anywhere(), far = sh.how.off * Math.cbrt(R());
+        lp = [lp[0] + d[0] * far, lp[1] + d[1] * far, lp[2] + d[2] * far];
+      }
       // the shape's own transform, T(pos) · R(rot) · S(scale), on the position and the direction alike (a
       // flattened cone fans out wider); a box's scale is its size
       lp = mulV(this.shapeR!, [lp[0] * sh.scale[0], lp[1] * sh.scale[1], lp[2] * sh.scale[2]]);
@@ -510,6 +623,11 @@ export class SystemSim {
       lp = [lp[0] + pos[0], lp[1] + pos[1], lp[2] + pos[2]];
       ld = mulV(this.shapeR!, [ld[0] * sh.scale[0], ld[1] * sh.scale[1], ld[2] * sh.scale[2]]);
     }
+    if (sh?.how?.random && !(sh.type === 4 && !sh.angle)) { // (a cone without an angle stays straight: Unity 2022.3, 2026-12-24)
+      const d = this.anywhere(), k = Math.hypot(ld[0], ld[1], ld[2]) || 1;
+      ld = [0, 1, 2].map((i) => lerp(ld[i] / k, d[i], sh.how!.random)) as V3;
+    }
+    if (this.origin) lp = [lp[0] + this.origin[0], lp[1] + this.origin[1], lp[2] + this.origin[2]];
     const dl = Math.hypot(ld[0], ld[1], ld[2]) || 1;
     const speed = mm(s.speed, t, R());
     const size = mm(s.size, t, R());
@@ -540,6 +658,7 @@ export class SystemSim {
       pos: lp, vel, anim: [0, 0, 0], total: [0, 0, 0],
       age: 0, life: mm(this.cur.life, t, R()), rot, angVel: ro && constant(ro.z) ? mm(ro.z, 0, r[9]) * spin : 0, spin,
       size0: [size, sizeY, sizeZ], color0: color, force, r,
+      ...(s.rotationX !== undefined && s.rotationY !== undefined ? { rotXY: [mm(s.rotationX, t, R()), mm(s.rotationY, t, R())] as [number, number] } : {}),
       row: s.uv && s.uv.anim === 1 ? (s.uv.rowMode === 1 ? Math.floor(R() * s.uv.tilesY) : s.uv.row) : 0,
     };
     p.total = [...p.vel];
@@ -678,18 +797,24 @@ export class SystemSim {
 }
 
 /** A camera in Unity world space: position, its right / up / forward axes, and tan(vertical fov / 2). */
-export interface CameraBasis { pos: V3; right: V3; up: V3; fwd: V3; tanHalfFov?: number }
+export interface CameraBasis { pos: V3; right: V3; up: V3; fwd: V3; tanHalfFov?: number;
+  /** width / height; with it a particle's size limits go by the view's width (capSize) */
+  aspect?: number }
 
 /**
  * The renderer's Max Particle Size: a particle at most this fraction of the view's height at its distance. The
  * exact rule isn't pinned down (BakeMesh in batchmode has no real screen); most widths Unity clamped came out at
  * 1.0-1.1 × maxSize × the view height at the particle's distance. Stretched particles keep their length.
+ * With a camera that gives its aspect, the limits are Unity's as measured 2026-12-24: the fraction of the view's *width*
+ * at the particle's distance (Min Particle Size 0.02 drew 0.1809 = 0.02 × 12.79 / √2 at 450 × 800, 0.1255 = 0.02 × 8.885 / √2
+ * at 1000 × 800; School Idol Stage's dust). The live viewer still passes none (docs/followups.md).
  */
 function capSize(sim: SystemSim, c: V3, cam: CameraBasis, size: number): number {
-  const max = sim.sys.renderer.maxSize;
-  if (max === undefined || max >= 1 || !cam.tanHalfFov) return size;
+  const { maxSize: max = 1, minSize: min = 0 } = sim.sys.renderer;
+  if ((max >= 1 && min <= 0) || !cam.tanHalfFov) return size;
   const d = Math.hypot(c[0] - cam.pos[0], c[1] - cam.pos[1], c[2] - cam.pos[2]);
-  return Math.min(size, max * 2 * d * cam.tanHalfFov);
+  const view = 2 * d * cam.tanHalfFov * (cam.aspect ?? 1);
+  return Math.max(max >= 1 ? size : Math.min(size, max * view), min * view);
 }
 
 const add = (a: V3, b: V3, k = 1): V3 => [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k];
@@ -770,6 +895,17 @@ export function particleMesh(sim: SystemSim, p: Particle, cam: CameraBasis, out:
     bx = cam.right; by = cam.up; bz = cam.fwd;
   } else {
     bx = [1, 0, 0]; by = [0, 1, 0]; bz = [0, 0, 1];
+  }
+  if (p.rotXY) {
+    // 3D start rotation: the basis × the system's scale × Euler(x, y, z) × the size (BakeMesh of a stand-in mesh, 2026-12-24)
+    const E = eulerMatrix([(p.rotXY[0] * 180) / Math.PI, (p.rotXY[1] * 180) / Math.PI, (p.rot * 180) / Math.PI]);
+    const s: V3 = r.align === 2 ? sim.sys.scale : [k, k, k];
+    const axis = (i: number, size: number): V3 =>
+      scaleV(add(add(scaleV(bx, E[i] * s[0]), by, E[i + 3] * s[1]), bz, E[i + 6] * s[2]), size);
+    out.x = axis(0, sx);
+    out.y = axis(1, sy);
+    out.z = axis(2, sz);
+    return;
   }
   const cs = Math.cos(p.rot), sn = Math.sin(p.rot);
   out.x = scaleV(add(scaleV(bx, cs), by, sn), sx * k);
