@@ -777,7 +777,8 @@ export class LiveVenue {
             // one conversion per material, light state and (for the materials that reflect one) probe:
             // batches group renderers by it (batchVenue). By probe object, not name: stage 18 has two
             // probes called "Reflection Probe"
-            const own = readsProbe(s) ? probe : undefined;
+            // a material drawn unlit (venueDressing.ts PLAIN_BY_ARCHIVE) reflects nothing
+            const own = readsProbe(s) && !plainByArchive(this.liveId, s.name) ? probe : undefined;
             const key = `${s.uuid}|${lit}|${own ? (probeIds.get(own) ?? probeIds.set(own, probeIds.size).get(own)) : ""}`;
             if (!converted.has(key)) converted.set(key, convert(s as THREE.MeshStandardMaterial, lit, own));
             const m = await converted.get(key)!;

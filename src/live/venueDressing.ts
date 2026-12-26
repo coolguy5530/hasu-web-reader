@@ -60,7 +60,7 @@ const RECON_BY_ARCHIVE: Record<string, readonly string[]> = {
 /**
  * Venue materials a stream's broadcast shows lit where the game's own scene draws them dark, drawn as the plain lightbake
  * output instead (base × vertex colour × _Default_LightMap, as the hall's walls are: no URP Lit, no light layers;
- * createLightbakeMaterial `plain`). Approved by the user 2026-12-25, #535; docs/data-not-from-the-dump.md.
+ * createLightbakeMaterial's `unlit`). Approved by the user 2026-12-25, #535; docs/data-not-from-the-dump.md.
  *
  * wm-20241128 (3d_stage_31, the hall's With×MEETS copy): the stage floor (RS_LightBake_Ref) shows only its probe's
  * reflection, near-black, in Unity as in the viewer; no timeline lights it in this stream, and the broadcast shows lit

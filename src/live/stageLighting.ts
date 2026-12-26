@@ -1345,7 +1345,8 @@ export async function createLightbakeMaterial(
     side: plainAdd ? propSide(shader, f) : src.side,
     depthWrite: urpLit ? (f._ZWrite ?? (transparent ? 0 : 1)) > 0.5 : src.depthWrite,
   });
-  m.userData = { ...src.userData, lightbake: true };
+  // unlit: no light layers, so the renderer tracks leave them alone too (bindProperty)
+  m.userData = { ...src.userData, lightbake: true, ...(unlit ? { lightbakeUnlit: true } : {}) };
   return m;
 }
 
@@ -1480,6 +1481,8 @@ function bindProperty(m: THREE.Material, prop: string): Slot | null {
   if (sm.isShaderMaterial && m.userData.lightbake) {
     const un = sm.uniforms;
     const ch = /^_A_Lightmap_([RGBA])(_Intensity)?$/.exec(prop);
+    // drawn without its light layers (createLightbakeMaterial unlit): a layer track would add its white _A_Lightmap_R back
+    if (m.userData.lightbakeUnlit && (ch || prop === "_A_Lightmap")) return null;
     if (prop === "_BaseColor_intensity") {
       const d = un.uBaseIntensity.value as number;
       return { reset: () => (un.uBaseIntensity.value = d), color: () => {}, float: (v) => (un.uBaseIntensity.value = v), texture: () => {} };
