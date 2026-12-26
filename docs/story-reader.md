@@ -82,9 +82,20 @@ face FBX (`__scsch011kah_face_normal.fbx`), materials, and runtime Unity compone
   prefab's `SubBoneMetaData` is the rest pose (the bones' rest locals; `initialMainRight` is the input's
   rest *world* right), so it's derived from the GLB. The live viewer runs it too where the stream has no
   helper values (the Sub-bones setting off, a gap), set up when each rig is built. Checked against the helper values the game computed in
-  the Bloom Garden Party stream: rotations median 0.03° (hand rolls within 0.1°; upper-arm/thigh rolls up to
-  3°, the performer-side pose not surviving the muscle round trip), positions within the packet's 1 mm
+  the Bloom Garden Party stream: rotations median 0.03° (hand rolls within 0.1°), positions within the packet's 1 mm
   truncation. Without them, the twist the hand now takes (see "Twist distribution") pinches the wrist.
+  - **Unity's `Quaternion.Slerp` isn't always a slerp** (#428, 2026-12-26). `SlerpUnclamped` (5.1.0 RVA 0x8A889F4)
+    and `Slerp` are icalls into the engine's `Slerp(Quaternionf const&, Quaternionf const&, float)`; libunity.so
+    isn't in the dump, so it was read from the 2022.3.62f2 editor binary (the game's build; it keeps its symbols:
+    0x1008d8ed8, called by `Quaternion_CUSTOM_SlerpUnclamped_Injected` without clamping t). It flips b to a's side,
+    then takes a true slerp (`acosf`, `sinf`) while |a·b| < 0.95 and a normalized lerp `normalize(a + (b − a)·t)` from
+    there, i.e. for a and b within 36.4°. The lerp extrapolates differently: for the `*Roll` (t = −1) and
+    `*RollHalf` (−0.5) helpers a 34.24° arm twist gives −31.48° and −16.38° (Unity 2022.3.62f2 measured the same,
+    2026-12-22), not −34.24° and −17.12°; around a 36° twist the old true slerp was 2.7° off. This was the
+    "upper-arm/thigh rolls up to 3°" once put down to the muscle round trip. The game's own values agree: in the
+    Bloom Garden Party stream (744,841 member frames), predicting `*RollHalf` from `*Roll` (and `*HandRollHalf`
+    from `*HandRoll`) by Unity's rule is off 0.001° median, 0.003° p99 (the packet's rounding) on both branches;
+    a true slerp is off 0.12–0.14° median, 0.74° p99 on the lerp side.
 - **Face rig coupling & expressions (`Inspix.FaceBonesCopier`, `ExpressionSettings`, `BlinkController`, `CryEyeController`):**
   - `FaceBonesCopier` on `3d_face_<id>` links the body's `spine03`, `neck`, `head`, `leftEye`, and
     `rightEye` transforms to the face rig.

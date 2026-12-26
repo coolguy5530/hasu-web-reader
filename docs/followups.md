@@ -370,6 +370,10 @@ Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk")
 
 ## Story reader (`index.html`)
 
+- **Cast swap: constraint weights by true slerp** (#598) (2026-12-26, from #428): `sekaiRigDriver` blends each constraint
+  by its weight with three's slerp (Airi's skirt AimConstraints, 0.25–0.7). Unity's `ConstraintJob::ComputeConstraints`
+  (2022.3.62f2 editor binary) calls no `acosf` / `sinf`, so its blend is something else. Read it or measure it in
+  Unity; change the approved port only if Unity disagrees.
 - **103-ep17-part4's cake and baskets: a third string before the vectors** (#510) (2026-12-24, found checking #503):
   `[3Dオブジェクト表示 ppadv306_applepie applepie 01 0,-0.303,-2.777 1,1,1 0,0,0]` and the two baskets are read by position,
   so they get position 0, scale (0, −0.303, −2.777) and rotation 1: a brown shape in front of line 57's camera the
@@ -510,9 +514,6 @@ Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk")
 - **Stage tab: names, not ids** (#579) (2026-12-26, from #543): the admin's Stage tab lists stages, songs and cards by the
   game's ids; the names are in the beta's `public/data/idol-stage/`, behind its sign-in (`docs/monitoring.md`, "Stage reports").
 
-- **`render_costume_thumbs.mjs` on the heavy-browser lock** (#274) (2026-12-19): #271 put the headless Chrome scripts on
-  `scripts/heavy_lock.mjs` and `headless_live.mjs` on a DevTools pipe, but not the thumbnail runner: changing it flags all
-  467 thumbnails (#148). Switch it to `launchChrome()` with the next re-render the thumbnails need anyway.
 - **`story_capture.mjs` varies run to run** (#159) (2026-12-16): a line's motion starts at a slightly different moment each
   capture (105 Episode 4 Part 3 line 1's Kosuzu pose; 103 Episode 4 Part 2 line 24's えだまめ motion about 1 s off in one
   run, not in another), on `main` as on a branch. Compare a motion's timing over two or three captures before calling it

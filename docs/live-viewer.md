@@ -2632,7 +2632,12 @@ work, and the traps:
   hanging elsewhere (the old pictures predate the MagicaCloth port of 2026-12-14), `2007102201`'s overskirt opaque
   instead of see-through. The other 433 differ only below the thresholds (a slight smile and lighter face shading at
   900 s, the figure half a pixel lower, hems a pixel or two over), so they count as matching. The 34 were uploaded on 2026-12-18 (the
-  old ones are in the bucket's `tools/backups/live/costume-thumb-2026-12-18-before-issue148/`).
+  old ones are in the bucket's `tools/backups/live/costume-thumb-2026-12-18-before-issue148/`). On 2026-12-26 (#428's
+  Unity Slerp in `subBoneController.ts`, and #274: `render_costume_thumbs.mjs` on `headless_live.mjs`'s `launchChrome()`,
+  so the heavy-browser lock and a DevTools pipe) all 474 were re-rendered (about 8 minutes once the lock came round) and
+  none changed: mean difference 2.3/255 (max 5.6), redrawn at most 1.8% (in patches 0.38%), the outline a pixel over and
+  a hem or two, so nothing was uploaded. The helper-bone change can't show here anyway: fes-20251031 carries the game's
+  own helper values, which the viewer applies instead of solving them. `headless_live.mjs` is a thumbnail input since.
 - **Keeping thumbnails current** (#148): `scripts/check_costume_thumbs.mjs` runs in CI. It can't render (no GPU),
   so it checks the inputs instead: `data_cache/costume_thumbs.json` records each picture's MD5 and, for the
   pictures that matched a re-render, the inputs they were checked with: a hash of each code file a thumbnail is
