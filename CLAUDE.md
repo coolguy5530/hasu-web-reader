@@ -66,10 +66,11 @@ choreo viewer, `live.html`), the way the game showed them, and the cast in 3D (`
   - Another agent may have re-exported a file: run `uv run scripts/check_store.py <prefix>… [--fix]` before trusting
     a copy for an export or a measurement (`docs/asset-server.md`, "Is the local store current?"). `cp` chunk folders
     down, never `rsync` (it can't match them and fetches them all).
-- **One heavy thing at a time, and close what you open.** Every session shares this Mac's battery and CPU. Headless
-  Chrome runs queue on `scripts/heavy_lock.mjs` (a new script that starts Chrome calls `holdHeavyLock()`), and a hook
-  refuses a second simulator. When a check is done, shut your simulator down and close VS Code browser tabs running a
-  viewer (`docs/dev-environment.md`, "One heavy thing at a time").
+- **Share the Mac, and close what you open.** Every session shares this Mac's battery and CPU. Headless Chrome and
+  Unity runs queue on `scripts/heavy_lock.mjs`, which starts as many as the free CPU fits (a new script that starts
+  Chrome calls `holdHeavyLock()`, with `{ kind: "exclusive" }` if it measures time or memory), and a hook refuses a
+  second simulator. When a check is done, shut your simulator down and close VS Code browser tabs running a
+  viewer (`docs/dev-environment.md`, "Sharing the Mac").
 - **When a change is done:** open a PR, run `/code-review` on it and fix what it finds, wait for CI
   to pass, then merge it yourself (squash). Keep the branch (local and remote; no
   `gh pr merge --delete-branch`) and the worktree: a session whose branch is gone can't be reopened

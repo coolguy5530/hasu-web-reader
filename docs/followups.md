@@ -513,6 +513,10 @@ Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk")
 - **Stage tab: names, not ids** (#579) (2026-12-26, from #543): the admin's Stage tab lists stages, songs and cards by the
   game's ids; the names are in the beta's `public/data/idol-stage/`, behind its sign-in (`docs/monitoring.md`, "Stage reports").
 
+- **Python Unity runs on the heavy lock** (#610) (2026-12-26, from #600): `export_live_cloth.py`, `export_pjsk_avatars.py`
+  and `unity_cloth_export/check_rotation_constraint.py` start Unity without `holdHeavyLock(…, { kind: "unity" })`, so
+  they can run beside another Unity (CS2012) or an exclusive measurement. Launch Unity through a node wrapper like
+  hasu-campus's `tools/run_unity.mjs`.
 - **`story_capture.mjs` varies run to run** (#159) (2026-12-16): a line's motion starts at a slightly different moment each
   capture (105 Episode 4 Part 3 line 1's Kosuzu pose; 103 Episode 4 Part 2 line 24's えだまめ motion about 1 s off in one
   run, not in another), on `main` as on a branch. Compare a motion's timing over two or three captures before calling it

@@ -57,7 +57,7 @@ const httpCache = (args["http-cache"] ?? "1") !== "0";
 const link = (id, t = T) => `${args.site.replace(/\/$/, "")}/live.html?live=${id}&t=${t}&stage=${args.stage ?? 1}`;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-await holdHeavyLock("live_cache.mjs"); // one heavy browser at a time on the Mac
+await holdHeavyLock("live_cache.mjs", { kind: "exclusive" }); // times the load, so it runs alone on the Mac
 const { chromium } = await import("playwright");
 const proxy = process.env.HTTPS_PROXY || process.env.https_proxy;
 // a profile on disk, so the HTTP cache is a desktop Chrome's (an incognito-like context keeps it in memory, and big files
