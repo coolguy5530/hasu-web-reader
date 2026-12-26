@@ -1,6 +1,6 @@
 {
     "name": "HasuCampus",
-    "references": ["Core", "UnityEngine.UI", "Unity.TextMeshPro"],
+    "references": ["Core", "com.unity.animations.springbone", "UnityEngine.UI", "Unity.TextMeshPro"],
     "includePlatforms": [],
     "excludePlatforms": [],
     "allowUnsafeCode": false,

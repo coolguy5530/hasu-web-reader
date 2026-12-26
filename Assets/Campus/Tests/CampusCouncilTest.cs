@@ -270,6 +270,16 @@ public class CampusCouncilTest : CampusPlayModeTest
         Assert.AreEqual(1011, visitor.data.cid);
         Assert.AreEqual("3d_costume_1001900701", visitor.member.Costume);
         Assert.IsNotNull(visitor.member.Face);
+        // Her story costume's hair and skirt are UTJ SpringBone (#75): let them settle at its 30 Hz first.
+        Assert.AreEqual(96, visitor.member.SpringBoneCount);
+        var side = new GameObject("Council side camera").AddComponent<Camera>(); // (enabled: the recorder takes what it draws)
+        side.fieldOfView = 43;
+        side.transform.position = visitor.spot + new Vector3(1.4f, 0.9f, 0.3f);
+        side.transform.LookAt(visitor.spot + Vector3.up * 0.75f);
+        var settle = ClipRecorder.Begin("sachi-side", side); // (for the PR: her skirt and hair settle on entry)
+        for (int i = 0; i < 60; i++) yield return null;
+        settle.End();
+        Object.Destroy(side.gameObject);
         var rig = visitor.member.Animator;
         Vector3 Bone(HumanBodyBones bone) => rig.GetBoneTransform(bone).position;
         var hips = Bone(HumanBodyBones.Hips);
@@ -283,10 +293,13 @@ public class CampusCouncilTest : CampusPlayModeTest
         still.transform.position = visitor.spot + new Vector3(1.4f, 0.9f, 0.3f);
         still.transform.LookAt(visitor.spot + Vector3.up * 0.75f);
         Shot(still, "sachi_seat", 1280, 720);
+        still.transform.position = visitor.spot + new Vector3(1.3f, 0.22f, 0.5f);
+        still.transform.LookAt(visitor.spot + Vector3.up * 0.3f);
+        Shot(still, "sachi_under", 1280, 720);
         Object.Destroy(still.gameObject);
         // Her seated loop is the story's, the cushion is ours: she sits on it, not in it. Measure under her bottom,
-        // the seat's back half, where her calves and shoes (tucked under its front) don't reach. Not the skirt: it's the
-        // game's MagicaCloth, which has no collider for our cushion, so it falls through the seat.
+        // the seat's back half, where her calves and shoes (tucked under its front) don't reach. Not the skirt: its
+        // springs collide with her body only, as in the game (whose chair has no seat), so its back hangs into the seat.
         float bottom = float.MaxValue;
         string lowest = null;
         var baked = new Mesh();
@@ -310,6 +323,12 @@ public class CampusCouncilTest : CampusPlayModeTest
         Debug.Log($"SACHI lowest under her on the seat {bottom:F3} ({lowest}), cushion top {CouncilRoom.SeatTop:F3}, backrest {backrest.min.y:F3} to {backrest.max.y:F3}");
         Assert.That(CouncilRoom.SeatTop - bottom, Is.InRange(0f, 0.015f), "the cushion's top meets her seated loop");
         Assert.LessOrEqual(backrest.min.y, CouncilRoom.SeatTop, "no gap under the backrest");
+        // Her skirt's front lies over her lap (#75): its chains' tips by her knees, not hanging at the hem (0.19 m) as
+        // they did without the springs.
+        var tips = rig.GetComponentsInChildren<Transform>().Where(t => t.name.Contains("SkirtFront") && t.name.EndsWith("_End")).ToArray();
+        Debug.Log("SACHI skirt front tips " + string.Join(", ", tips.Select(t => $"{t.name} {t.position.y:F3}")));
+        Assert.IsNotEmpty(tips);
+        Assert.That(tips.Min(t => t.position.y), Is.GreaterThan(0.33f), "her skirt's front hangs through her thighs");
         Assert.Less(Mathf.Abs(hips.x - visitor.spot.x), 0.12f);
         Assert.Less(Mathf.Abs(hips.z - visitor.spot.z), 0.12f);
         Assert.That(hips.y, Is.InRange(0.40f, 0.68f));

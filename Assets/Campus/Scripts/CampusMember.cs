@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Linq;
+using Unity.Animations.SpringBones;
 using UnityEngine;
 using UnityEngine.Animations;
 using UnityEngine.Playables;
@@ -26,8 +27,9 @@ namespace HasuCampus
     /// The costume prefab's Animator (with the avatar) is on a child of the prefab's root; this sits on the root.
     ///
     /// After the pose, each frame: the game's helper bones (SubBones), the face rig's copy of the body (FaceBones) and
-    /// her face (FaceRig: the normal expression with story mode's blink), in that order, all before MagicaCloth (which runs
-    /// after every LateUpdate). They stand in for the game's own scripts, which the prefab loads without.
+    /// her face (FaceRig: the normal expression with story mode's blink), in that order; then a story costume's UTJ
+    /// SpringBone, all before MagicaCloth (which runs after every LateUpdate). They stand in for the game's own scripts,
+    /// which the prefab loads without (SpringBone binds to our copy of UTJ's package, Assets/ThirdParty).
     /// </summary>
     public class CampusMember : MonoBehaviour
     {
@@ -72,12 +74,14 @@ namespace HasuCampus
         public bool helperBones = true;
         /// <summary>Current animation and cloth LOD level (0 = near, 1 = mid, 2 = far); always 0 on the player.</summary>
         public int LodLevel { get; private set; }
-        /// <summary>Whether MagicaCloth components on this member are currently enabled.</summary>
+        /// <summary>Whether her cloth (MagicaCloth, or a story costume's SpringBone) is currently simulated.</summary>
         public bool ClothEnabled { get; private set; } = true;
         /// <summary>How often helper bones and face updates run (1 = every frame, 2 = every 2nd, 4 = every 4th).</summary>
         public int RigUpdateStride => rigStride;
         /// <summary>How many MagicaCloth components were found on this member (0 without MagicaCloth 2).</summary>
         public int ClothCount => clothComponents?.Length ?? 0;
+        /// <summary>How many SpringBones her costume's SpringManagers move (a story costume's hair and skirt; 0 for a uniform).</summary>
+        public int SpringBoneCount => springs?.Sum(m => m.springBones?.Length ?? 0) ?? 0;
 
         /// <summary>
         /// A stride, sampled: its hips' sway across and forward of her in the Animator's space (the hips less their
@@ -126,6 +130,7 @@ namespace HasuCampus
         FaceRig face;
         FaceRig.BlinkTiming? blinkTiming;
         Behaviour[] clothComponents;
+        SpringManager[] springs;
         int rigStride = 1;
         int lodPhase;
         /// <summary>Her story-mode blink at her clock's time t (0 open, 1 shut; 0 without blink data).</summary>
@@ -145,6 +150,14 @@ namespace HasuCampus
             clothComponents = GetComponentsInChildren<Behaviour>(true)
                 .Where(b => b != null && b.GetType().Name == "MagicaCloth")
                 .ToArray();
+            // (their Awake has found and set up the bones, at rest; stepped from LateUpdate, after the helpers and the face)
+            springs = GetComponentsInChildren<SpringManager>(true);
+            foreach (var m in springs)
+            {
+                m.automaticUpdates = false;
+                var unported = m.springBones.Count(b => b.PrioritizePhysics || b.explicitlyChild != null);
+                if (unported > 0) Debug.LogWarning($"[campus] {name}: {unported} SpringBones use the game's PrioritizePhysics or explicitlyChild, which aren't simulated");
+            }
             // at rest, before any motion moves her (the browser records the helpers' rest here; the game's is the prefab's)
             subBones = SubBones.Create(gameObject);
             faceBones = FaceBones.Create(gameObject, animator);
@@ -455,7 +468,7 @@ namespace HasuCampus
 
         /// <summary>
         /// After the pose: the costume set back by the strides' travel at their times, so she stays over her feet; then
-        /// the helper bones, the face bones and her face.
+        /// the helper bones, the face bones and her face, then her SpringBones.
         /// </summary>
         void LateUpdate()
         {
@@ -477,6 +490,9 @@ namespace HasuCampus
                     face.Apply(slot, slot, 1, FaceRig.RestMouth, BlinkAt(clock));
                 }
             }
+            if (ClothEnabled)
+                foreach (var m in springs)
+                    if (m.isActiveAndEnabled) m.UpdateDynamics();
         }
 
         /// <summary>

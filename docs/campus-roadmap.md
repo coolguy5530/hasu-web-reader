@@ -18,6 +18,7 @@ hasu-web-reader's `docs/data-not-from-the-dump.md`, or a bucket write).
 | M4 | Student council room (生徒会室) at warm dusk | Unity walk (2026-12-24) | #33 |
 | M3/M4 | Walk through the school entrances and along the corridors to all twelve rooms | Unity walk (2026-12-24) | #52 |
 | M3/M4 | Sachi seated in the council room; a member's room starts just inside its front door | Unity walk (2026-12-25) | #58 |
+| M3/M4 | Story costumes' hair and skirts (UTJ SpringBone) | Unity walk (2026-12-25) | #75 |
 | M5 | Lines with their motions and expressions | planned | #3 |
 | M6 | A living campus: members walking on a day's schedule | Unity walk (2026-12-25, #50): NavMesh walking on a 4-slot, 48-minute school day, pair meetings with the story's exchanges at that place, LOD; the browser's version not yet (it needs the new `data/campus/` copied over from a hasu-web-reader session) | #5 |
 | M7 | Performances on the campus; The Buds' crowd | in progress: The Buds' crowd (#7, Unity `CampusCrowd`: off while roaming, `B`/HUD opt-in, walk-through, off by default on phones; user's decisions 2026-12-25); performances (#6 / #34): The Buds after Snowmelt's show calls its performance hook and plays its penlights and triggers (M17a, in review) | #6, #7 |
@@ -326,6 +327,12 @@ her loop rests on (`CouncilInterior.SeatTop`). Talking to her keeps her seated a
 her line is the scene's first one (line 53). In a member's room the walk now starts about a metre inside
 the front door, facing in, from the hall or from Places. The door back is the front door itself (x 3.73), not
 the inner end of the passage.
+
+**Story costumes' SpringBone (#75).** Sachi's costume moves its hair and skirt with UTJ SpringBone (96 springs,
+14 capsule and 4 sphere colliders on her body), which the game ships as `com.unity.animations.springbone`. The walk
+now has that package's runtime (MIT, pinned to `release/1.1`). Her skirt lies over her lap, its front chains' tips
+by her knees. The springs collide with her body only, as the game's do, and the chair has no seat in the game, so
+the skirt's back hangs into our seat. It shows only from a low angle (the user, 2026-12-25: keep it faithful).
 
 **Doors, the halls' versions and the season / date (#4, Unity, `m4-places-seasons`; the user's choices, 2026-12-25).**
 The campus outside stays one season: stage 38 is December (The Buds, snow), unchanged (option A: no snow-off version; a

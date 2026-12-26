@@ -278,13 +278,17 @@ the motions (`MOTIONS` in `tools/make_manifest.py`), run `make_manifest.py` agai
     `BlinkInterval` s (5 s for Kaho, 6 s Sayaka, 7 s Kozue, 8 s Tsuzuri), the eyelids close linearly, stay shut and snap
     open, on expressions that allow blinking. A live costume's own `AutoBlink` has no timer (it blinks only on a
     stream's switch packets).
+  - A story costume's hair and skirt (Sachi's in the council room) are UTJ SpringBone, not MagicaCloth: the game ships
+    UnityChan SpringBone 1.1 as `com.unity.animations.springbone`. `Assets/ThirdParty/UnityChanSpringBone` is that
+    package's runtime (MIT, pinned, `THIRD_PARTY_NOTICES.md`) under the same assembly name, so the costume's springs
+    and colliders bind to it. `CampusMember` steps it after her face, and its cloth LOD turns it off like MagicaCloth.
+    The springs collide with her body only, as in the game, so a seated skirt's back hangs into the seat (#75).
 
 - The members' rooms (M3, `CampusRooms`): the eleven With×MEETS rooms (livelocations 06 花帆 … 34 セラス), each its
   own place: going in unloads stage 38's scene and the bundles only it uses (and frees the members), coming out
-  unloads the room and returns her to the hall. In a room she starts where the member stands in its
-  streams (the origin, facing the stream's camera), the camera on that side: the rooms are closed boxes drawn from
-  inside, so a room has a second, one-sided collider that stops the camera only at faces looking at it, leaving it
-  outside the front wall as the stream's camera is.
+  unloads the room and returns her to the hall. In a room she starts about a metre inside its front door, facing in
+  (#58). The rooms are closed boxes drawn from inside, so a room has a second, one-sided collider that stops the
+  camera only at faces looking at it, and a box at the front door so it doesn't look through the door's wall.
 - Her wardrobe in her own room: Megumi's clothes stand (12, `cloth_stand`) and Izumi's clothes on her wall (32,
   `cloth`) are named in their scenes (the others below); within 0.8 m of it, E opens every exported costume of hers
   (hasu-web-reader's `public/data/live_costumes.json`, named as the character viewer's Outfit list names them), and she walks on in
