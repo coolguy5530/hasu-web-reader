@@ -11,6 +11,7 @@ from blocking import N, root, eye, rot, active, bounds, ratio, foc
 from registration import subjects, camera_basis, contacts, dolly
 from gestures import setup
 import windmill
+import place
 from paths import work, destination
 from scipy.ndimage import gaussian_filter1d
 
@@ -80,6 +81,10 @@ def moving(x, yaw):
 
 
 motion = setup(N)
+# Marks and facing from the named detections; the shift moves each shot's
+# camera along its axis so the formation keeps its place on the deck.
+_, _, shift = place.apply(root, active)
+advance = dolly() + shift
 observed, cost, focus, targets = subjects()
 o = observed[:, :, [0, 1, 2, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]]
 conf = np.clip((o[:, :, :, 2] - 0.26) / 0.58, 0, 1) ** 2
@@ -95,7 +100,7 @@ init = T(motion).reshape(-1, 22)
 X = T(root[:, :, :2]).reshape(-1, 2)
 Y = T(np.deg2rad(root[:, :, 2])).reshape(-1, 1)
 R = T(np.repeat(rot, 8, axis=0))
-E = T(np.repeat(eye + dolly()[:, None] * rot[:, :, 2], 8, axis=0))[:, None, :]
+E = T(np.repeat(place.camera(advance), 8, axis=0))[:, None, :]
 F = T(np.repeat(foc, 8))[:, None, None]
 scale = T(np.tile(ratio, N))[:, None, None]
 step = th.ones((N - 1, 1, 1))
@@ -262,6 +267,8 @@ for iteration in range(175):
     if iteration % 20 == 0:
         print(iteration, round(time.time() - start, 2), int(fit.item()), int(smooth.item()), flush=True)
 with th.no_grad():
+    # Projected joints before smoothing, for a quick look without Unity.
+    np.save(work / "preview.npy", forward(V)[0].numpy().reshape(N, 8, 15, 2))
     data = V.numpy().reshape(N, 8, 25)
     for a, b in zip(bounds, bounds[1:]):
         data[a:b] = gaussian_filter1d(data[a:b], 1.54, axis=0, mode="nearest")
@@ -272,7 +279,7 @@ with th.no_grad():
     adjust = camera_offset().numpy()
     for l, r in zip(bounds, bounds[1:]):
         adjust[l:r] = gaussian_filter1d(adjust[l:r], 1.85, axis=0, mode="nearest")
-    adjust = np.c_[adjust, dolly()]
+    adjust = np.c_[adjust, advance]
     feet = contacts(pos, muscles)
     body = np.concatenate((pos, muscles, active[:, :, None], feet), -1)
     out = np.concatenate([body.reshape(N, -1), adjust], axis=1).astype("<f4")

@@ -1,0 +1,251 @@
+"""Stage marks and facing from the named detections, through the fitted camera.
+
+Feet on the deck give the position when they are in frame. Otherwise the eyes
+or shoulders at the member's own height do. Facing comes from the shoulder
+line and whether the face is visible, chosen frame by frame with a penalty on
+turning. Where a shot has no names, the blocking formation stays.
+"""
+
+import numpy as np
+from scipy.ndimage import gaussian_filter1d
+
+from blocking import N, bounds, eye, rot, foc, ratio, cam, cast
+from labels import ANCHORS, identities, keypoints
+from tracks import detections, head
+from registration import dolly
+
+# Overhead shots: the shoulder line says nothing about facing there.
+OVERHEAD = {1, 37, 40}
+YAWS = np.arange(0, 360, 15)
+
+
+def camera(advance=None):
+    """Camera eyes after the forward shift, kept 0.12 m above the deck as in HikariDance."""
+    E = eye + (dolly() if advance is None else advance)[:, None] * rot[:, :, 2]
+    E[:, 1] = np.maximum(E[:, 1], 0.12)
+    return E
+
+
+def ray(n, uv, E):
+    d = rot[n] @ np.array([(uv[0] - 384) / foc[n], -(uv[1] - 216) / foc[n], 1.0])
+    return E[n], d
+
+
+def ground(n, uv, height, E):
+    o, d = ray(n, uv, E)
+    if abs(d[1]) < 1e-4:
+        return None
+    t = (height - o[1]) / d[1]
+    if t <= 0.3:
+        return None
+    p = o + t * d
+    return p[[0, 2]], t
+
+
+# Unity lengths of each member (eye to ankle, eye to hip, shoulder to hip).
+SPANS = np.array([
+    [1.283, 0.576, 0.406], [1.315, 0.587, 0.422], [1.245, 0.558, 0.395], [1.343, 0.580, 0.404],
+    [1.243, 0.533, 0.369], [1.330, 0.566, 0.398], [1.418, 0.605, 0.418], [1.268, 0.544, 0.375],
+])
+
+
+def sample(k, n, j, E, overhead=False):
+    """Stage x/z, weight and depth for one named detection.
+
+    Depth comes from apparent size: the camera often sits at deck height,
+    where intersecting a ray with the floor is badly conditioned. Looking
+    down, the body is foreshortened by the ray's elevation, and a steep ray
+    to the ankles meets the deck cleanly, so the feet decide there.
+    """
+    inside = lambda p: 2 < p[0] < 766 and 2 < p[1] < 426
+    ok = lambda i: k[i, 2] > 0.5 and inside(k[i])
+    mid = lambda a, b: (k[a, :2] + k[b, :2]) / 2
+    eyes = ok(1) and ok(2)
+    shoulders = ok(5) and ok(6)
+    hips = ok(11) and ok(12)
+    # The detector guesses cut-off feet short of the edge; keep a margin.
+    ankles = [i for i in (15, 16) if ok(i) and 14 < k[i, 1] < 418 and 14 < k[i, 0] < 754]
+    if overhead and (eyes or shoulders):
+        length, span, weight = 99, 1, 1.0
+    elif eyes and ankles:
+        length, span, weight = np.linalg.norm(mid(1, 2) - k[ankles, :2].mean(0)), SPANS[j, 0], 1.0
+    elif eyes and hips:
+        length, span, weight = np.linalg.norm(mid(1, 2) - mid(11, 12)), SPANS[j, 1], 0.6
+    elif shoulders and hips:
+        length, span, weight = np.linalg.norm(mid(5, 6) - mid(11, 12)), SPANS[j, 2], 0.4
+    else:
+        return None
+    if length < 8:
+        return None
+    if overhead:
+        # Looking straight down, the eyes meet their own height cleanly.
+        hit = ground(n, mid(1, 2) if eyes else mid(5, 6), (1.33 if eyes else 1.12) * ratio[j], E)
+        return (hit[0], weight, hit[1]) if hit else None
+    at = mid(1, 2) if eyes else mid(5, 6)
+    d = ray(n, at, E)[1]
+    depth = foc[n] * span * np.sqrt(1 - min(0.9, (d[1] / np.linalg.norm(d)) ** 2)) / length
+    p = E[n] + rot[n] @ np.array([(at[0] - 384) / foc[n] * depth, -(at[1] - 216) / foc[n] * depth, depth])
+    return p[[0, 2]], weight, depth
+
+
+def facing_cost(k, n, j, depth):
+    """Unary cost for each stage yaw in YAWS, or zeros without evidence."""
+    ls, rs = k[5], k[6]
+    if min(ls[2], rs[2]) < 0.4:
+        return np.zeros(len(YAWS))
+    if depth is None:
+        # Close-ups: the eyes to the shoulder line give the scale.
+        if k[1:3, 2].min() < 0.4:
+            return np.zeros(len(YAWS))
+        rise = np.linalg.norm(k[1:3, :2].mean(0) - (ls[:2] + rs[:2]) / 2)
+        depth = foc[n] * 0.172 * ratio[j] / max(rise, 4)
+    half = foc[n] * 0.17 * ratio[j] / depth
+    rel = np.deg2rad(YAWS - cam[n, 6])
+    fx, fz = np.sin(rel), np.cos(rel)
+    # The member's right shoulder sits at +fz along the image x axis.
+    span = (rs[0] - ls[0]) / 2
+    face = min(k[0, 2], max(k[1, 2], k[2, 2]))
+    mid = (ls[0] + rs[0]) / 2
+    cost = ((np.abs(fz) * half - abs(span)) / half) ** 2
+    if face > 0.6:
+        # A visible face: the labels are trustworthy, she faces the lens.
+        cost += ((fz * half - span) / half) ** 2
+        cost += (((k[0, 0] - mid) - 0.55 * half * fx) / half) ** 2
+        cost += 2.0 * (fz > 0.25)
+    elif face < 0.25:
+        cost += 1.5 * (fz < -0.25)
+    return np.minimum(cost, 4)
+
+
+def track_yaw(costs, turn=0.6):
+    """Viterbi over stage yaw candidates with a quadratic turning penalty."""
+    steps = (YAWS[:, None] - YAWS[None, :] + 180) % 360 - 180
+    trans = turn * (steps / 30.0) ** 2
+    total = costs[0].copy()
+    back = np.zeros(costs.shape, int)
+    for t in range(1, len(costs)):
+        options = total[:, None] + trans
+        back[t] = options.argmin(0)
+        total = options.min(0) + costs[t]
+    path = [int(total.argmin())]
+    for t in range(len(costs) - 1, 0, -1):
+        path.append(back[t, path[-1]])
+    return YAWS[path[::-1]].astype(float)
+
+
+def unnamed_near(pick, lo, uv, seen):
+    """Whether a detection nobody was named for sits by these head points."""
+    hits = 0
+    frames = np.flatnonzero(seen)
+    for i in frames:
+        ids, b, k = detections(lo + i)
+        ids = [d for d in ids if d not in pick[lo + i]]
+        if ids:
+            gap = np.hypot(*(head(b[ids], k[ids]) - uv[i]).T)
+            hits += (gap < 0.6 * (b[ids, 3] - b[ids, 1])).any()
+    return hits >= 0.3 * len(frames)
+
+
+def apply(root, active):
+    """Replace the blocking where a shot has names.
+
+    Returns the names, their keypoints and a forward camera shift per frame.
+    Apparent size fixes how far each member is from the lens; the camera then
+    moves along its own axis so the formation stays on the deck where the
+    blocking had it.
+    """
+    pick, _ = identities()
+    k = keypoints(pick)
+    E = camera()
+    shift = np.zeros(N)
+    for s in ANCHORS:
+        lo, hi = bounds[s : s + 2]
+        frames = np.arange(lo, hi)
+        named = (pick[lo:hi] >= 0).any(0)
+        samples = {}
+        for j in np.flatnonzero(named):
+            got = [(i, *r) for i, n in enumerate(frames)
+                   if pick[n, j] >= 0 and (r := sample(k[n, j], n, j, E, s in OVERHEAD))]
+            if got:
+                samples[j] = got
+        if samples and s not in OVERHEAD:
+            ahead = rot[lo:hi, [0, 2], 2]
+            num = den = 0.0
+            for j, got in samples.items():
+                if not active[lo, j]:
+                    continue
+                for i, xz, w, _ in got:
+                    num += w * (root[lo + i, j, :2] - xz) @ ahead[i]
+                    den += w * ahead[i] @ ahead[i]
+            delta = num / max(den, 1e-6)
+            shift[lo:hi] = delta
+            for j, got in samples.items():
+                samples[j] = [(i, xz + delta * ahead[i], w, d) for i, xz, w, d in got]
+        for j in range(8):
+            if not named[j]:
+                # Never named in this shot. Over an empty patch of deck, keep
+                # her out of the picture. Where an unnamed dancer stands at her
+                # mark (a ring seen from above, a far line), she is that dancer.
+                if active[lo, j]:
+                    p = np.c_[root[lo:hi, j, 0], np.full(hi - lo, 1.3), root[lo:hi, j, 1]]
+                    q = np.einsum("tk,tkl->tl", p - (E[lo:hi] + shift[lo:hi, None] * rot[lo:hi, :, 2]), rot[lo:hi])
+                    z = np.maximum(q[:, 2], 1e-3)
+                    uv = np.c_[384 + q[:, 0] * foc[lo:hi] / z, 216 - q[:, 1] * foc[lo:hi] / z]
+                    seen = (q[:, 2] > 0.3) & (np.abs(uv[:, 0] - 384) < 400)
+                    # Seen from above or far off, the detector misses whole dancers.
+                    small = np.median(foc[lo:hi] * 1.3 / z) < 110
+                    if s in OVERHEAD or small:
+                        continue
+                    if seen.mean() > 0.5 and not unnamed_near(pick, lo, uv, seen):
+                        active[lo:hi, j] = 0
+                continue
+            depth = np.full(hi - lo, np.nan)
+            if j in samples:
+                a = np.array([(i, *xz) for i, xz, _, _ in samples[j]])
+                w = np.array([w for _, _, w, _ in samples[j]])
+                for i, _, _, d in samples[j]:
+                    depth[i] = d
+                # Drop samples far from the shot's median mark (keep the nearest if all are).
+                gap = np.linalg.norm(a[:, 1:] - np.median(a[:, 1:], 0), axis=1)
+                ok = (gap < 1.2) | (gap == gap.min())
+                a, w = a[ok], w[ok]
+                grid = np.zeros((hi - lo, 2))
+                mass = np.zeros(hi - lo)
+                np.add.at(grid, a[:, 0].astype(int), a[:, 1:] * w[:, None])
+                np.add.at(mass, a[:, 0].astype(int), w)
+                g = gaussian_filter1d(grid, 5.0, axis=0, mode="nearest")
+                m = gaussian_filter1d(mass, 5.0, mode="nearest")
+                has = m > 1e-3
+                idx = np.arange(hi - lo)
+                path = np.stack([np.interp(idx, idx[has], g[has, c] / m[has]) for c in range(2)], 1)
+                r = np.linalg.norm(path, axis=1, keepdims=True)
+                root[lo:hi, j, :2] = path * np.minimum(1, 3.8 / np.maximum(r, 1e-6))
+            elif not active[lo, j]:
+                # Named, but never measurable and absent from the blocking:
+                # there is no mark to show her at.
+                continue
+            active[lo:hi, j] = 1
+            if s in OVERHEAD:
+                continue
+            costs = np.array([facing_cost(k[n, j], n, j, None if np.isnan(depth[i]) else depth[i])
+                              if pick[n, j] >= 0 else np.zeros(len(YAWS))
+                              for i, n in enumerate(frames)])
+            if (costs.max(1) > 0).mean() < 0.25:
+                continue
+            yaw = np.unwrap(np.deg2rad(track_yaw(costs)))
+            root[lo:hi, j, 2] = np.rad2deg(gaussian_filter1d(yaw, 2.0, mode="nearest"))
+    return pick, k, shift
+
+
+if __name__ == "__main__":
+    from blocking import root, active
+
+    before = root.copy()
+    _, _, shift = apply(root, active)
+    for s in sorted(ANCHORS):
+        lo, hi = bounds[s : s + 2]
+        n = (lo + hi) // 2
+        moved = np.linalg.norm(root[n, :, :2] - before[n, :, :2], axis=1)
+        turned = (root[n, :, 2] - before[n, :, 2] + 180) % 360 - 180
+        print(s, n, "dolly %+.1f" % shift[n], " ".join(f"{m}{d:.1f}/{t:+.0f}" + ("" if active[n, j] else "x")
+                             for j, (m, d, t) in enumerate(zip(cast, moved, turned))))

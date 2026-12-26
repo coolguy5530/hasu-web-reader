@@ -9,7 +9,7 @@ import numpy as np
 from scipy.interpolate import PchipInterpolator
 from scipy.optimize import least_squares
 
-from blocking import cast, ratio, eye, rot, foc
+from blocking import cast, ratio, eye, rot, foc, cam
 
 SHOT = slice(2011, 2063)
 FRAMES = np.arange(SHOT.start, SHOT.stop)
@@ -180,28 +180,23 @@ SWEEP = [
     (2061, -36, 49),
     (2062, -34, 47),
 ]
-# The lead passes through a left-facing profile and shows her back.
-# Keep unwrapped turns so interpolation follows the spin through 360°.
-FACING = [
-    (2011, 230),
-    (2016, 201),
-    (2021, 168),
-    (2026, 168),
-    (2030, 185),
-    (2033, 212),
-    (2035, 243),
-    (2037, 273),
-    (2039, 301),
-    (2041, 336),
-    (2044, 357),
-    (2047, 373),
-    (2050, 391),
-    (2053, 412),
-    (2055, 443),
-    (2057, 473),
-    (2059, 510),
-    (2062, 532),
-]
+# Each of the front five turns her back to the lens and then comes back the
+# way she went: a reversal, not a full spin. Side +1 turns through the profile
+# facing image right, -1 through image left. Values are degrees away from
+# facing the lens, read frame by frame from the 1080p movie. The flare hides
+# 2048-2052. The two on the left start several frames before the lead.
+TURNS = {
+    "I": (1, [(2011, 0), (2016, 5), (2020, 25), (2024, 80), (2028, 125), (2032, 115), (2035, 165), (2041, 180),
+              (2053, 178), (2056, 165), (2058, 90), (2060, 25), (2062, 5)]),
+    "Z": (1, [(2011, 0), (2020, 10), (2024, 30), (2028, 70), (2032, 65), (2035, 100), (2038, 140), (2041, 178),
+              (2053, 172), (2056, 150), (2058, 25), (2062, 5)]),
+    "G": (-1, [(2011, 0), (2030, 5), (2035, 25), (2038, 55), (2041, 150), (2044, 180), (2048, 178), (2053, 95),
+               (2056, 90), (2058, 15), (2062, 0)]),
+    "H": (1, [(2011, 0), (2032, 5), (2036, 15), (2040, 80), (2044, 150), (2047, 170), (2050, 135), (2052, 100),
+              (2054, 88), (2056, 50), (2058, 10), (2062, 0)]),
+    "C": (1, [(2011, 0), (2032, 10), (2036, 20), (2040, 60), (2044, 170), (2048, 150), (2052, 50), (2054, 40),
+              (2056, 20), (2058, 5), (2062, 0)]),
+}
 
 
 def pivot(xz, yaw, side, scale):
@@ -238,11 +233,16 @@ def apply(track):
     for m, a in zip("SKR", [25, 0, -25]):
         yaw[:, cast.index(m)] = a
     phase = [1.1, 0.6, 0, -0.55, -1.2]
-    for m, angle, lead in zip(FRONT, [67, 36, 0, -30, -64], phase):
-        j = cast.index(m)
-        yaw[:, j] = path(FACING, FRAMES + lead)[:, 0] + angle
+    # The camera yaw wraps from 0 to 360 inside the shot; playback lerps yaw.
+    lens = np.rad2deg(np.unwrap(np.deg2rad(cam[SHOT, 6]))) + 180
+    for m in FRONT:
+        side, turn = TURNS[m]
+        yaw[:, cast.index(m)] = lens - side * path(turn)[:, 0]
     pos, adjust = formation(yaw)
     rows[:, :, :2] = pos
+    # All eight are marked here. Kaho stays visible behind Ginko even where
+    # the detector never finds her, so the "never named" rule must not hide her.
+    rows[:, :, 25] = 1
     shot[:, 272:275] = adjust
     shot[:, 275] = 0
     for m in "SKR":

@@ -27,6 +27,15 @@ HIKARI_CALIBRATE=1 node tools/run_unity.mjs -runTests -testPlatform PlayMode \
   -testResults "$PWD/out/calibration.xml" -logFile "$PWD/out/calibration.log"
 uv run --python 3.14 tools/hikari/reconstruct.py /path/to/movie.mkv \
   --weights /path/to/yolo11x-pose.pt --device mps
+# The 1080p stills the tracks read their hair colors from.
+mkdir -p Local/hd && ffmpeg -ss 4206.241 -i /path/to/movie.mkv -an -sn -frames:v 2772 \
+  -fps_mode passthrough -q:v 3 -start_number 0 Local/hd/%04d.jpg
+# A second, top-down pose pass on the 1080p frames (local ViTPose+ checkpoint). The name
+# anchors in labels.py were checked against its head points, so the tracks need it.
+uv run --with torch --with transformers python -B tools/hikari/landmarks.py /path/to/movie.mkv --device mps
+(cd tools/hikari && uv run --with numpy --with scipy --with opencv-python python -B tracks.py \
+  && uv run --with numpy --with scipy --with opencv-python python -B labels.py)
+(cd tools/hikari && uv run --with torch --with numpy --with scipy --with opencv-python python -B fit.py)
 HIKARI_MEASURE=1 node tools/run_unity.mjs -runTests -testPlatform PlayMode \
   -testFilter CampusDanceTest.StartAndStop \
   -testResults "$PWD/out/measured.xml" -logFile "$PWD/out/measured.log"
@@ -45,6 +54,13 @@ particular edit. The song starts at 1:10:06.241. Decoding preserves the movie's 
 2. `reconstruct.py` detects COCO body landmarks on the movie frames. `blocking.py` projects the
    estimated stage positions into the camera. A one-to-one assignment uses projected head position,
    visible height and continuity within each shot to assign detections to members.
+   Where a shot has names, they replace this assignment. `tracks.py` links each shot's
+   detections into tracks, and `labels.py` names them from anchors checked by eye against the
+   1080p frames (member, frame and head point). `place.py` then sets each named member's mark
+   from her apparent size through the fitted camera, corrected for foreshortening when the camera
+   looks up or down, and her facing from the shoulder line and a visible face, with a penalty on
+   turning. A member never named in a shot is hidden only where her mark would show empty deck,
+   not in the overhead rings, the distant shots or beside an unnamed dancer.
 3. `gestures.py` provides poses for obscured limbs and overhead shots. `fit.py` fits shared camera
    motion, one stage mark per member per shot, and individual muscle channels together. The marks
    follow formation changes in `blocking.py`. Each hip can shift up to 5.5 cm along each horizontal
@@ -56,7 +72,9 @@ particular edit. The song starts at 1:10:06.241. Decoding preserves the movie's 
    same marks as continuous playback.
 5. At 1:23.878–1:26.047, the five front members turn and exchange the raised arm while the rear
    three face away. `windmill.py` fits the formation to marked head positions and gives the arms
-   and feet their own cues. The flare obscures part of this shot. Those poses are interpolated.
+   and feet their own cues. Each front member turns her back to the lens and comes back the way
+   she went, read frame by frame from the movie. The flare obscures part of this shot. Those poses
+   are interpolated.
 6. `HIKARI_MEASURE=1` records the projected bones, including the effect of planting feet.
    `refine.py` uses this recording to correct the camera without changing any body poses.
    It leaves the separately fitted windmill shot alone. To evaluate the result, run the
