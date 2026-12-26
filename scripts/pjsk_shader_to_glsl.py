@@ -92,17 +92,21 @@ class ShaderBlob:
         p = tt["platforms"].index(GLES3)
         blob = bytes(tt["compressedBlob"])
         offs, clens, dlens = tt["offsets"][p], tt["compressedLengths"][p], tt["decompressedLengths"][p]
-        self.data = b"".join(decompress_lz4(blob[o:o + c], d) for o, c, d in zip(offs, clens, dlens))
+        # one decompressed segment per offset; the entry table is at the start of the first
+        self.segments = [decompress_lz4(blob[o:o + c], d) for o, c, d in zip(offs, clens, dlens)]
+        self.data = self.segments[0]
         count = struct.unpack_from("<i", self.data, 0)[0]
-        # entry = (offset, length, segment): 12 bytes in Unity 2022
-        self.entries = [struct.unpack_from("<ii", self.data, 4 + i * 12) for i in range(count)]
+        # entry = (offset, length, segment): 12 bytes in Unity 2022, the offset within that segment (2026-12-24: a shader
+        # whose programs are in a later segment, ColorMap-Mask-Distortion's, read the first segment's bytes)
+        self.entries = [struct.unpack_from("<iii", self.data, 4 + i * 12) for i in range(count)]
 
     def text(self, index: int) -> str:
-        o, n = self.entries[index]
-        chunk = self.data[o:o + n]
+        o, n, seg = self.entries[index]
+        chunk = self.segments[seg][o:o + n]
         start = chunk.index(b"#ifdef VERTEX")
-        end = chunk.find(b"\x00", start)
-        return chunk[start:end if end > 0 else len(chunk)].decode("utf-8")
+        # up to the first byte that isn't text: a NUL, or (ColorMap-Mask-Distortion's) the binary data right after it
+        m = re.compile(rb"[^\t\n\r\x20-\x7e]").search(chunk, start)
+        return chunk[start:m.start() if m else len(chunk)].decode("utf-8")
 
 
 def find_variant(pf: dict, blob: ShaderBlob, pass_name: str, keywords: set[str]) -> str:
