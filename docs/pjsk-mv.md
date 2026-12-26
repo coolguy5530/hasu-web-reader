@@ -448,8 +448,8 @@ The exporter writes `pjsk/mv/<id>/stage/` in the shape pjsk-hasu's stage player 
 - **`--keep-textures`** reuses the texture files an earlier export of the MV wrote: stage.json and stage.glb only, 1.4 s
   an MV instead of minutes (used for the controller and camera-adjustment re-export of all 245 stages, 2026-12-21).
 - **Not yet:**
-  - Lens flares (the player reads `lensFlares`, the exporter doesn't write them), water caustics
-    (live_pv/model/water_caustics/<mv>, not fetched), and the effect and penlight timelines.
+  - Water caustics (live_pv/model/water_caustics/<mv>, not fetched). (Lens flares and penlights since 2026-12-25:
+    "Lens flares" and "Penlights" below.)
   - (The light components' own values were here until 2026-12-25: they're in the app's Resources, next section.)
 
 ## The light components' own values (2026-12-25)
