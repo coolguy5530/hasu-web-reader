@@ -192,6 +192,23 @@ export const stageLight = {
   sekaiFogFactor: { value: new THREE.Vector2(1, 0) },
 };
 
+/**
+ * The light components' own values, which a field holds wherever no clip of its track plays (and in MVs without the
+ * track). The game doesn't make them in the MV: SetupLightUtility loads each from a prefab in the app's Resources
+ * (GraphicsUtility.LoadObject, Resources.Load of core/common/light/sekai*light and core/common/sekaiglobalsettings in
+ * the 7.2.0 APK's asset pack), and ResetFog runs only for virtual lives (StageManager.Reset). Read from those prefabs
+ * (2026-12-25, docs/pjsk-mv.md "The light components' own values").
+ */
+export const LIGHT_PREFABS = {
+  ambient: { color: [0.503, 0.503, 0.503], intensity: 1, glowIntensity: 1 },
+  globalSettings: { fogColor: [1, 1, 1, 1], fogStart: 1, fogEnd: 300, intensity: 1 },
+  characterAmbient: { color: [0.5, 0.5, 0.5], intensity: 1, outlineColor: [0, 0, 0, 1], outlineBlending: 0.5 },
+  rim: {
+    rimColor: [1, 1, 1, 1], range: 1, edgeSmoothness: 0.001, emission: 0, directionMode: 0, rimDirectionVector: [-1, 0, 0],
+    lightInfluence: 1, isUseShadowColor: 0, shadowRimColor: [0, 0, 0, 1], shadowSharpness: 0.5,
+  },
+} as const;
+
 /** fogStart / fogEnd as sampled, into sekaiFogFactor (SekaiGlobalSettings.Update) */
 const fogRange = { start: 0, end: 0 };
 function setFogFactor() {
@@ -1834,11 +1851,15 @@ export async function loadMvEnvironment(base: string, signal?: AbortSignal): Pro
         if (plane || copiesNow.length || held.length) root.updateMatrixWorld(true);
         controllers.aim(camera);
       }
-      stageLight.sekaiAmbient.value.set(0.5, 0.5, 0.5);
-      stageLight.sekaiLight.value = stageLight.sekaiGlow.value = stageLight.sekaiAll.value = 1;
-      // no fog unless the light timeline has some (SekaiGlobalSettings' defaults, as ResetFog leaves it)
-      stageLight.sekaiFogColor.value.set(0, 0, 0, 0);
-      fogRange.start = fogRange.end = 0;
+      // the components' own values under their tracks (the prefabs': a white fog from 1 to 300 m where no clip sets it)
+      const { ambient, globalSettings: gs } = LIGHT_PREFABS;
+      stageLight.sekaiAmbient.value.fromArray(ambient.color);
+      stageLight.sekaiLight.value = ambient.intensity;
+      stageLight.sekaiGlow.value = ambient.glowIntensity;
+      stageLight.sekaiAll.value = gs.intensity;
+      stageLight.sekaiFogColor.value.fromArray(gs.fogColor);
+      fogRange.start = gs.fogStart;
+      fogRange.end = gs.fogEnd;
       for (const { g, set } of ambientPlans) {
         const r = sampleGroup(g, t);
         if (r && typeof r.value === "number") set(r.value);
@@ -1885,50 +1906,46 @@ export async function loadMvEnvironment(base: string, signal?: AbortSignal): Pro
     },
     characterLight(n, t, insert = false) {
       const own = <T,>(m: Map<string, T>) => (insert && m.get(`${n}_insert`)) || m.get(`${n}`);
-      const v = [0.5, 0.5, 0.5, 1];
+      const ca = LIGHT_PREFABS.characterAmbient, rl = LIGHT_PREFABS.rim;
+      const v: number[] = [...ca.color, ca.intensity];
       for (const { g, channel } of own(characterPlans) ?? []) v[channel] = sampleNumber(g, t, v[channel]);
       // the components' targets (an insert's own where it has one)
       const named = (base: string, plans: Map<string, unknown>) =>
         insert && (componentDefaults.has(`${base}_insert`) || plans.has(`${n}_insert`)) ? `${base}_insert` : base;
       const ambientTarget = named(`Character${n}AmbientLight`, outlinePlans), rimTarget = named(`Character${n}RimLight`, rimPlans);
-      // the outline, where the component (or a track of it) is: its tracks over its authored outline colour and blending
+      // the outline: its tracks over the component's outline colour and blending (every dancer has the component:
+      // SetupLightUtility loads one per character)
       const op = own(outlinePlans);
-      let outline: CharacterLight["outline"] = null;
-      if (op || componentDefaults.has(ambientTarget)) {
-        const o = [...vec4(authored(ambientTarget, "outlineColor"), [0, 0, 0, 1]), num(authored(ambientTarget, "outlineBlending"), 0.5)];
-        for (const { g, channel } of op ?? []) o[channel] = sampleNumber(g, t, o[channel]);
-        outline = { color: o.slice(0, 4), blending: o[4] };
-      }
-      // the rim light, where the component (or a track of it) is: its tracks over its authored values over Cleista's
-      // toon-material defaults
+      const o = [...vec4(authored(ambientTarget, "outlineColor"), [...ca.outlineColor]), num(authored(ambientTarget, "outlineBlending"), ca.outlineBlending)];
+      for (const { g, channel } of op ?? []) o[channel] = sampleNumber(g, t, o[channel]);
+      const outline: CharacterLight["outline"] = { color: o.slice(0, 4), blending: o[4] };
+      // the rim light (every dancer has one too): its tracks over the component's values
       const rp = own(rimPlans) ?? new Map<string, Track[]>();
-      let rim: CharacterRim | null = null;
-      if (rp.size || componentDefaults.has(rimTarget)) {
-        const value = (key: string, d: number) => sampleNumber(rp.get(key), t, num(authored(rimTarget, key), d));
-        const rgba = (name: string, d: number[], alias?: string) => {
-          const base = vec4(authored(rimTarget, name), d);
-          return ["r", "g", "b", "a"].map((c, i) => sampleNumber(rp.get(`${name}.${c}`) ?? (alias ? rp.get(`${alias}.${c}`) : undefined), t, base[i]));
-        };
-        const key = `${n}${insert ? "_insert" : ""}`;
-        const dir = rimDirs.get(key) ?? rimDirs.set(key, new THREE.Vector3()).get(key)!;
-        const qr = rp.get("quaternion") ? sampleGroup(rp.get("quaternion")!, t) : undefined;
-        if (value("directionMode", 0) === 1 && viewer) {
-          // a direction on screen: the camera's axes (Cleista's syncCamera, x negated as Unity's)
-          const v = vec4(authored(rimTarget, "rimDirectionVector"), [0, 0, 1]);
-          const sv = [0, 1, 2].map((i) => sampleNumber(rp.get(`rimDirectionVector.${"xyz"[i]}`), t, v[i]));
-          const e = viewer.matrixWorld.elements;
-          dir.set(-e[0] * sv[0] - e[4] * sv[1] + e[8] * sv[2], -e[1] * sv[0] - e[5] * sv[1] + e[9] * sv[2], -e[2] * sv[0] - e[6] * sv[1] + e[10] * sv[2]);
-          if (dir.lengthSq() > 1e-10) dir.normalize();
-        } else if (qr && Array.isArray(qr.value)) dir.set(0, 0, 1).applyQuaternion(rimQ.fromArray(qr.value)).normalize();
-        else dir.copy(lightAt(t, dir) ?? dir.set(0, 0, 1)).negate(); // none: opposite the main light (Cleista's player)
-        rim = {
-          color: rgba("rimColor", [1, 1, 1, 1], "color"), shadowColor: rgba("shadowRimColor", [0, 0, 0, 1]),
-          useShadowColor: value("isUseShadowColor", 1) >= 0.5, dir, range: value("range", 9),
-          lightInfluence: value("lightInfluence", 1), edgeSmoothness: value("edgeSmoothness", 0.001),
-          shadowSharpness: value("shadowSharpness", 0.5),
-          emission: value("emission", 1),
-        };
-      }
+      type RimNumber = { [K in keyof typeof rl]: (typeof rl)[K] extends number ? K : never }[keyof typeof rl];
+      const value = (key: RimNumber) => sampleNumber(rp.get(key), t, num(authored(rimTarget, key), rl[key]));
+      const rgba = (name: string, d: number[], alias?: string) => {
+        const base = vec4(authored(rimTarget, name), d);
+        return ["r", "g", "b", "a"].map((c, i) => sampleNumber(rp.get(`${name}.${c}`) ?? (alias ? rp.get(`${alias}.${c}`) : undefined), t, base[i]));
+      };
+      const key = `${n}${insert ? "_insert" : ""}`;
+      const dir = rimDirs.get(key) ?? rimDirs.set(key, new THREE.Vector3()).get(key)!;
+      const qr = rp.get("quaternion") ? sampleGroup(rp.get("quaternion")!, t) : undefined;
+      if (value("directionMode") === 1 && viewer) {
+        // a direction on screen: the camera's axes (Cleista's syncCamera, x negated as Unity's)
+        const v = vec4(authored(rimTarget, "rimDirectionVector"), [...rl.rimDirectionVector]);
+        const sv = [0, 1, 2].map((i) => sampleNumber(rp.get(`rimDirectionVector.${"xyz"[i]}`), t, v[i]));
+        const e = viewer.matrixWorld.elements;
+        dir.set(-e[0] * sv[0] - e[4] * sv[1] + e[8] * sv[2], -e[1] * sv[0] - e[5] * sv[1] + e[9] * sv[2], -e[2] * sv[0] - e[6] * sv[1] + e[10] * sv[2]);
+        if (dir.lengthSq() > 1e-10) dir.normalize();
+      } else if (qr && Array.isArray(qr.value)) dir.set(0, 0, 1).applyQuaternion(rimQ.fromArray(qr.value)).normalize();
+      else dir.set(0, 0, 1); // none: the prefab's own rotation, the identity
+      const rim: CharacterRim = {
+        color: rgba("rimColor", [...rl.rimColor], "color"), shadowColor: rgba("shadowRimColor", [...rl.shadowRimColor]),
+        useShadowColor: value("isUseShadowColor") >= 0.5, dir, range: value("range"),
+        lightInfluence: value("lightInfluence"), edgeSmoothness: value("edgeSmoothness"),
+        shadowSharpness: value("shadowSharpness"),
+        emission: value("emission"),
+      };
       return { ambient: [v[0], v[1], v[2]], intensity: v[3] * stageLight.sekaiAll.value, outline, rim };
     },
     dispose() {
