@@ -855,7 +855,8 @@ from the effect timeline bundle (`live_pv/timeline/<mv>/effect`), whose prefabs 
   simulation space like Velocity over Lifetime's. Measured in the particle oracle (Unity 2022.3.62f2): constants, curves
   and two constants, local and world, on a turned and scaled system, all within Unity's own step error (½ F dt t: 0.008 m
   at 1 s, 1 m/s²); a world force on a local system moves it by the scale divided out, as the velocity does. Not played:
-  `randomizePerFrame` (a new random each frame).
+  `randomizePerFrame` (a new random each frame), and with Limit Velocity the force isn't limited (it's added outside the
+  limited steps, as gravity and Velocity over Lifetime are).
 - **Modules not played** (survey of all 228 MVs, 22,661 particle systems, 2026-12-19): Noise on 4,047 (1,087 with
   strength above 0.3, in 86 MVs: 0489, 0585, 0457 the most), Trails 1,078, Collision 565, Force over Lifetime 256,
   Inherit Velocity 53 (26 in world space; Unity applies none in local space). KILLER's are mild: Noise 0.05 with

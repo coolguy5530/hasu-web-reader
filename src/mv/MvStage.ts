@@ -515,9 +515,12 @@ export class MvStage implements PreviewSource {
       this.env = env;
       this.adjust = { main: new CameraAdjustment(env.cameraAdjustment, "MainCameraAdjustment"), sub: new CameraAdjustment(env.cameraAdjustment, "SubCameraAdjustment") };
       this.scene.add(env.root);
-      await Promise.all([this.adoptEffectMonitors(), this.loadPenlights(env)]);
+      const penlights = this.loadPenlights(env);
+      await this.adoptEffectMonitors();
       this.ensureSubFeed();
       this.applyStageVisibility();
+      // (in the stage's part of the first load, so the first frame has the crowd)
+      await penlights;
     } catch (e) {
       console.warn("[mv] stage:", e);
     }

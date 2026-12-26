@@ -162,6 +162,11 @@ def main() -> None:
     from UnityPy.helpers.MeshHelper import MeshHandler
 
     mesh = try_deref(root["MeshFilter"].read().m_Mesh).read()
+    # (the layout every penlight mesh has, 2026-12-25: float32 position and normal, UNorm8 colour, float32 uv; another
+    # would need decoding first)
+    fmts = {i: (c.format, c.dimension) for i, c in enumerate(mesh.m_VertexData.m_Channels) if c.dimension}
+    if fmts.get(0, (0, 3))[0] != 0 or fmts.get(1, (0, 3))[0] != 0 or fmts.get(3, (2, 4))[0] != 2 or fmts.get(4, (0, 2))[0] != 0:
+        raise SystemExit(f"{name}: unexpected vertex formats {fmts}")
     h = MeshHandler(mesh)
     h.process()
     V = h.m_VertexCount
@@ -228,6 +233,9 @@ def main() -> None:
         notes.append(f"no penlight timeline (live_pv/timeline/{mv}/penlight not fetched)")
     out = {
         "format": FORMAT, "mv": mv, "penlightId": pid, "node": root_name,
+        # (the prefab's own switches where they're off: all on in the 21 penlights of 2026-12-25)
+        **({"active": False} if not prefab.read().m_IsActive else {}),
+        **({"rendererEnabled": False} if not root["MeshRenderer"].read_typetree().get("m_Enabled", 1) else {}),
         # the root's own transform under the MV's root, glTF axes (0368's sits 0.19 m down)
         "transform": {"position": [r6(-lp["x"]), r6(lp["y"]), r6(lp["z"])], "rotation": [r6(lr["x"]), r6(-lr["y"]), r6(-lr["z"]), r6(lr["w"])],
                       "scale": [r6(ls["x"]), r6(ls["y"]), r6(ls["z"])]},

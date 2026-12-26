@@ -34,6 +34,9 @@ interface TextureSpec { uri: string; scale?: number[]; offset?: number[]; sample
 export interface PenlightsJson {
   format: string;
   node: string;
+  /** the prefab's own switches, where they're off */
+  active?: boolean;
+  rendererEnabled?: boolean;
   /** the prefab root's transform under the MV's root (glTF axes) */
   transform?: { position: number[]; rotation: number[]; scale: number[] };
   parameter: Parameter;
@@ -200,8 +203,11 @@ export async function loadPenlights(base: string, signal?: AbortSignal): Promise
   const r = await fetch(`${base}/penlight.json`, { signal });
   if (!r.ok) return null;
   const json = (await r.json()) as PenlightsJson;
-  const bin = await (await fetch(`${base}/penlight.bin`, { signal })).arrayBuffer();
+  const rb = await fetch(`${base}/penlight.bin`, { signal });
+  if (!rb.ok) throw new Error(`penlight.bin: ${rb.status}`);
+  const bin = await rb.arrayBuffer();
   const n = json.sticks;
+  if (bin.byteLength !== n * 16) throw new Error(`penlight.bin: ${bin.byteLength} bytes for ${n} sticks`);
   const loader = new THREE.TextureLoader();
   const load = async (slot: string) => {
     const spec = json.material.textures[slot];
@@ -262,9 +268,9 @@ export async function loadPenlights(base: string, signal?: AbortSignal): Promise
   // (the root's transform, renderer and active switches apart: PenlightParameter's `enabled` goes with the renderer in
   // the one MV that switches it, 0610, and a key's GameObject's `active` doesn't change what Update reads from it)
   const ROOT = new Set(["position", "quaternion", "scale", "rendererEnabled", "active"]);
-  const byOrder = (a: Track[], b: Track[]) => ((a[0].trackId ?? "") < (b[0].trackId ?? "") ? -1 : 1);
-  const all = groupTracks(json.tracks.filter((tr) => animated.has(tr.target))).sort(byOrder);
-  const groups = all.filter((g) => !ROOT.has(g[0].property) && g[0].property !== "enabled");
+  // (groupTracks keeps the export's order: the timeline's tracks as walked, an override after its parent)
+  const all = groupTracks(json.tracks.filter((tr) => animated.has(tr.target)));
+  const groups = all.filter((g) => !ROOT.has(g[0].property) && g[0].property !== "enabled").map((g) => ({ g, path: g[0].property.split(".") }));
   const rootGroups = all.filter((g) => g[0].target === json.node && ROOT.has(g[0].property));
   const colors = json.colors.map((c) => (c ? structuredClone(c) : null));
   const anims = json.animationKeys.map((k) => (k ? structuredClone(k) : null));
@@ -272,12 +278,20 @@ export async function loadPenlights(base: string, signal?: AbortSignal): Promise
   const objects = new Map<string, Record<string, unknown>>();
   for (const k of [...colors, ...anims]) if (k?.node) objects.set(k.node, k as unknown as Record<string, unknown>);
   objects.set(json.node, param as unknown as Record<string, unknown>);
-  /** each field back to the prefab's value (the tracks then set this frame's) */
+  /** each field back to the prefab's value (the tracks then set this frame's), in place */
+  const restore = (to: Record<string, unknown>, from: Record<string, unknown>) => {
+    for (const k in from) {
+      const v = from[k];
+      if (v && typeof v === "object") Object.assign(to[k] as object, v);
+      else to[k] = v;
+    }
+  };
   const reset = () => {
-    json.colors.forEach((c, i) => c && colors[i] && Object.assign(colors[i]!, c, { color: { ...c.color } }));
-    json.animationKeys.forEach((k, i) => k && anims[i] && Object.assign(anims[i]!, structuredClone(k)));
+    json.colors.forEach((c, i) => c && colors[i] && restore(colors[i] as unknown as Record<string, unknown>, c as unknown as Record<string, unknown>));
+    json.animationKeys.forEach((k, i) => k && anims[i] && restore(anims[i] as unknown as Record<string, unknown>, k as unknown as Record<string, unknown>));
     Object.assign(param, json.parameter);
   };
+  const state: Record<string, number | number[]> = {};
   const get = (o: Record<string, unknown>, path: string[]) => path.reduce<unknown>((v, k) => (v as Record<string, unknown>)?.[k], o);
   const set = (o: Record<string, unknown>, path: string[], v: number) => {
     let x = o;
@@ -291,7 +305,11 @@ export async function loadPenlights(base: string, signal?: AbortSignal): Promise
     update(time) {
       reset();
       // the root: its own transform, then its tracks
-      const state: Record<string, number | number[]> = { position: rest.position, quaternion: rest.rotation, scale: rest.scale, rendererEnabled: 1, active: 1 };
+      state.position = rest.position;
+      state.quaternion = rest.rotation;
+      state.scale = rest.scale;
+      state.rendererEnabled = json.rendererEnabled === false ? 0 : 1;
+      state.active = json.active === false ? 0 : 1;
       for (const g of rootGroups) {
         const r = sampleGroup(g, time);
         if (r) state[g[0].property] = blend(state[g[0].property], r.value, r.weight, g[0].property === "quaternion");
@@ -301,12 +319,11 @@ export async function loadPenlights(base: string, signal?: AbortSignal): Promise
       root.scale.fromArray(state.scale as number[]);
       root.visible = animatedBool(state.active as number);
       mesh.visible = animatedBool(state.rendererEnabled as number);
-      for (const g of groups) {
+      for (const { g, path } of groups) {
         const o = objects.get(g[0].target);
         if (!o) continue;
         const s = sampleGroup(g, time);
         if (!s || typeof s.value !== "number") continue;
-        const path = g[0].property.split(".");
         const base = get(o, path);
         if (typeof base === "number") set(o, path, blend(base, s.value, s.weight) as number);
       }
@@ -327,8 +344,9 @@ export async function loadPenlights(base: string, signal?: AbortSignal): Promise
       let cEdge = (colors[0]?.weight ?? 0) / colorSum, aEdge = (anims[0]?.weight ?? 0) / animSum;
       for (let i = 0; i < WEIGHT_TEX_SIZE; i++) {
         const f = Math.fround(i / WEIGHT_TEX_SIZE);
-        while (f > cEdge && ci + 1 < COLOR_COUNT && colors[ci + 1]) cEdge += colors[++ci]!.weight / colorSum;
-        while (f > aEdge && ai + 1 < ANIM_COUNT && anims[ai + 1]) aEdge += anims[++ai]!.weight / animSum;
+        // (a key that didn't resolve counts as weight 0)
+        while (f > cEdge && ci + 1 < COLOR_COUNT) cEdge += (colors[++ci]?.weight ?? 0) / colorSum;
+        while (f > aEdge && ai + 1 < ANIM_COUNT) aEdge += (anims[++ai]?.weight ?? 0) / animSum;
         const c = colors[ci]?.color ?? { r: 1, g: 1, b: 1 };
         colorArray[i].set(c.r, c.g, c.b, ai / 255);
       }
