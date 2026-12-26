@@ -41,6 +41,7 @@ import io
 import json
 import os
 import plistlib
+import re
 import math
 import struct
 import sys
@@ -1261,6 +1262,14 @@ def main() -> None:
     report["monitors"] = len(monitors)
     lens_flares = ex.lens_flares(bool(info.get("enableLensFlare")))
     report["lensFlares"] = len(lens_flares["settings"])
+    # the light control groups' sequencer tracks (ColorTrack / IntensityTrack, Meta*: Sekai.Timeline.Common.ShaderProperty)
+    # aren't exported yet, and they colour and switch the flares under those groups: without them every flare would
+    # shine a constant white, so the flares are written switched off until they are (#575; docs/pjsk-mv.md, "Lens flares")
+    held = sorted({m.group(1) for n in ex.notes for m in [re.search(r"× ((?:Meta)?(?:Color|Intensity)Track) ", n)] if m})
+    if lens_flares["settings"] and held:
+        lens_flares["enabled"] = False
+        lens_flares["held"] = f"the stage timeline's {', '.join(held)} (control groups) aren't played"
+        ex.notes.append(f"lens flares written switched off: {lens_flares['held']}")
     controllers = ex.controllers()
     components = ex.components()
     # which cameras draw the StageObjDrawCameraSelect nodes (the mixer: the strongest clip's kind, Both with none)

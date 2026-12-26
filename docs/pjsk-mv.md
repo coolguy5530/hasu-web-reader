@@ -512,9 +512,20 @@ the MVs whose `stageInfo.penlightInfo.id` isn't 1000: 21 MVs (also 0057, 0071, 0
   bloom source × `_Intensity` saturated by `_BloomSat`); `update(t)` plays the tracks onto the keys (layered in track
   order) and fills the arrays as Update does. Loaded only where `penlightInfo.id` isn't 1000; under the stage's root, so
   it hides with the stage. `?penlightOverride=<url>` (dev only) loads a re-export.
-- **Not played:** the `_USE_PATTERN_TEXTURE` variant (only 0536's penlights use it; drawn with the base program), the
+- **Not played:** the `_USE_PATTERN_TEXTURE` variant (only 0536's penlights use it; drawn with the base program; #573), the
   root's PenlightParameter `enabled` (0610 switches it with the renderer), a key's GameObject's `active` (Update reads the
   component either way).
+- **The root track's position is absolute** (measured in Unity 2022.3.62f2 with Timeline 1.7.7, 2026-12-25: an Animator
+  without controller or Avatar at y −0.19, a clip moving its own root from −5.7 to −5.85 with `m_RemoveStartOffset` on or
+  off, ApplyTransformOffsets): the root goes to −5.7 … −5.85, the rest position replaced, no start offset removed.
+  I'm Mine [0368]'s stage is a raised platform and its official video shows the crowd on the floor 5.8 m below, as its
+  root track puts it.
+- **Checked** (2026-12-25) against the official videos of the 11 crowd MVs of #366 at six times each: in 10 the penlights
+  fill the stands where the official ones do, with their colours (Tell Your World's cyan arena, Wah Wah World's and Near's
+  mixed colours); Happy Synthesizer's near sticks look sharper and dimmer than the official's, whose foreground is blurred
+  by depth of field (#367). In I'm Mine they load, in view, at −5.85 m, and none of their fragments reaches the frame
+  (a flat-colour program changes no pixel): something our stage draws covers the floor below the platform there
+  (#577).
 
 ## Lens flares (2026-12-25, `MvStageExporter.lens_flares`)
 
@@ -531,8 +542,17 @@ exporter writes them as stage.json `lensFlares`: `settings` (the node, the seria
 fields (globalScale, globalBrightness, globalTintColor) were among the stage tracks already. A node id is the GameObject's
 path, so same-named siblings share one (0366's and 0368's 17 `White Star_edit_01` flares under `Cross_Light`): a flare on
 one of them carries `nodeIndex`, which of them in the glTF's order, and the player takes that node (the stage's other
-lookups still see the last). The LensFlareManager's limits (its prefab isn't in the CDN's bundles) stay the player's 48
+lookups still see the last; #574). The LensFlareManager's limits (its prefab isn't in the CDN's bundles) stay the player's 48
 flares × 32 elements.
+- **Held back where their control groups aren't played:** in 0404, 0422, Regulus [0423], 0424, 0471 and 0550 the flares'
+  ShaderProperties sit under ShaderPropertyGroups that the stage timeline's ColorTrack / IntensityTrack (a light
+  sequencer, Sekai.Timeline.Common.ShaderProperty, not exported yet) colour, chase and switch; without them every flare
+  would shine a constant white (Regulus at 18 s: none of the official's warm crosses on the truss lights, blue bursts the
+  official doesn't have at 60 and 80 s). The exporter writes those `lensFlares` with `enabled: false` and `held` saying
+  why, until the tracks are played (#575).
+- **Checked** (2026-12-25) on Tondemo Wonderz [0127], IF [0211], NEO [0366], MOTTO!!! [0405] and Suresure [0442] against
+  their official videos at six times each: the flares come and go with the official's (NEO's crosses on the truss lights
+  at 103.6 s); no flare where the official has none.
 
 ## Hidden dancers and props (2026-12-21)
 
@@ -829,6 +849,13 @@ from the effect timeline bundle (`live_pv/timeline/<mv>/effect`), whose prefabs 
 - **KILLER:** 37 entries (5 muted), 17 prefabs, 272 particle systems; effects.json 5 MB, 90 KB gzipped.
   `eff_0474_moni` builds the equaliser, hearts and chat bubbles at the sub camera (x = 50 m), so `main_monitor_01` shows
   them at 50 s and 95 s as the official video does (`.inspect-tmp/pjsk-mv/align0474/v5/grid.jpg`).
+- **Force over Lifetime** (2026-12-25; 405 systems in 29 MVs: glow [0339]'s rain falls by it alone, start speed and
+  gravity 0, so without it the drops stood still and, as zero-length stretched billboards, didn't show): the force
+  integrated twice over the age, life² ∫∫ of the curve over the normalised age, a world-space force mapped into the
+  simulation space like Velocity over Lifetime's. Measured in the particle oracle (Unity 2022.3.62f2): constants, curves
+  and two constants, local and world, on a turned and scaled system, all within Unity's own step error (½ F dt t: 0.008 m
+  at 1 s, 1 m/s²); a world force on a local system moves it by the scale divided out, as the velocity does. Not played:
+  `randomizePerFrame` (a new random each frame).
 - **Modules not played** (survey of all 228 MVs, 22,661 particle systems, 2026-12-19): Noise on 4,047 (1,087 with
   strength above 0.3, in 86 MVs: 0489, 0585, 0457 the most), Trails 1,078, Collision 565, Force over Lifetime 256,
   Inherit Velocity 53 (26 in world space; Unity applies none in local space). KILLER's are mild: Noise 0.05 with
