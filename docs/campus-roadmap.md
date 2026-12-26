@@ -29,7 +29,7 @@ hasu-web-reader's `docs/data-not-from-the-dump.md`, or a bucket write).
 | M14 | Bloom Garden Party on the sports field, with three sets to cycle through | Unity walk (2026-12-23) | #19 |
 | M15 | Hikari no Naka de Hana Saite at the outdoor amphitheater | Unity walk (2026-12-24) | #28 |
 | M16 | Start Hikari at the amphitheater and watch the stage change with the song | Unity music and lights (2026-12-24), movie camera, 3D gallery and eight-member dance with planted feet and fitted framing (2026-12-25) | #35, #53 |
-| M17 | Start recorded Fes×LIVE performances at their own walkable stages | M17.0 done (2026-12-25, #72): the shared performance framework, Hikari its first show; M17a in review (2026-12-25, PR #76): The Buds after Snowmelt's six songs on stage 38 from the recording; scoped (2026-12-25): seven steps, Otome Anthology first, off-campus venues reachable | #34, #63–#69 |
+| M17 | Start recorded Fes×LIVE performances at their own walkable stages | M17.0 done (2026-12-25, #72): the shared performance framework, Hikari its first show; M17a done (2026-12-25, #76): The Buds after Snowmelt's six songs on stage 38 from the recording; scoped (2026-12-25): seven steps, Otome Anthology first, off-campus venues reachable | #34, #63–#69 |
 
 ## M17 — Walk to a Fes×LIVE and start it there (#34)
 
@@ -87,7 +87,7 @@ copies and songs only, and changed the performer player: she stays in the crowd 
 | Step | Scope | Waits for | Size | Issue |
 | --- | --- | --- | --- | --- |
 | M17.0 | Shared performance framework, Hikari unchanged; venue registry, show/song picker, replay: **done**, #72 | #61 | M | #63 |
-| M17a | The Buds on stage 38: performers, faces, props, audio, cameras, crowd; venue materials: **in review**, PR #76 (all six songs) | M17.0 | L | #64 |
+| M17a | The Buds on stage 38: performers, faces, props, audio, cameras, crowd; venue materials: **done**, #76 (all six songs) | M17.0 | L | #64 |
 | M17b | Original lighting and timelines, after a one-session spike | M17a | L–XL | #65 |
 | M17c | 2nd music hall, eight concerts (37 and 39 with original lighting) | M17b | L | #66 |
 | M17d | 1st music hall, four MRS concerts, the 2023 twist fix, gaps shown | M17a | M | #67 |
