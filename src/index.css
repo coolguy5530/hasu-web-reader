@@ -259,6 +259,34 @@ ruby > rt {
   }
 }
 
+/* The stage's loading pill (#stageJpLoading, App.tsx): in the top row's gap between the buttons on a stage 720 px or
+   wider (the row's buttons take about 510 px there), so it can't cover them. On a narrower stage that gap is a few
+   dozen px, so the pill goes 10 px under the row (60 px down, as it was), centred, or right of the cast strip
+   (min(17rem, 60%) wide) while that's open, never wider than the row. */
+.stage-status-pill {
+  position: absolute;
+  top: calc(100% + 0.625rem);
+  left: 50%;
+  max-width: 100%;
+  transform: translateX(-50%);
+}
+
+.stage-status-pill.beside-cast {
+  left: auto;
+  right: 0;
+  max-width: calc(100% - min(17rem, 60%));
+  transform: none;
+}
+
+@container reader-stage (min-width: 720px) {
+  .stage-status-pill,
+  .stage-status-pill.beside-cast {
+    position: static;
+    max-width: 100%;
+    transform: none;
+  }
+}
+
 /* The novel view (StageCanvas, src/components/NovelPage.tsx), from the client's NovelView prefab (resources.assets),
    in units of its 1080-unit-high canvas (100cqh = the picture's height): the view is an Image of (0, 0, 0, 0.502); its
    TextCanvas is inset 30 left and right, 100 from the top; ten TextMeshPro texts 1860 wide stacked without spacing,

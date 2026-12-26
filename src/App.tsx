@@ -2224,25 +2224,13 @@ export default function App() {
                 </button>
               )}
 
-              {/* Cleista top-center loading status pill (#stageJpLoading) */}
-              {visibleStatusPill && (
-                <div
-                  id="stageJpLoading"
-                  role="status"
-                  aria-live="polite"
-                  // phones: under the button row (it's as wide as the stage there)
-                  className="pointer-events-none absolute top-[3.75rem] sm:top-3 left-1/2 -translate-x-1/2 z-40 rounded-full bg-black/55 border border-white/20 backdrop-blur-md px-3.5 py-1 text-[13px] font-medium text-[#f1f3f4] shadow-lg whitespace-nowrap"
-                >
-                  {visibleStatusPill}
-                </div>
-              )}
-
               {/* Floating White Pill Controls on Stage Canvas (exact pjsk.cleista.cc layout) */}
-              {/* above the subtitles (z-30), so a long line can't cover them or take their taps. A phone's row is six
+              {/* above the subtitles (z-30, on each button: the row itself has no z-index, so the loading pill in it can
+                  go over Up next), so a long line can't cover them or take their taps. A phone's row is six
                   (back, cast, bookmark, play, settings, full screen: Cleista's back, play, settings and full screen and
                   ours; seven didn't fit at 390 px, #195), 12 px in so it fits at 320; sound is the header's and the
                   settings' */}
-              <div className="absolute top-3.5 inset-x-3 sm:inset-x-4 z-30 flex items-center justify-between gap-2 pointer-events-none">
+              <div className="absolute top-3.5 inset-x-3 sm:inset-x-4 flex items-center justify-between gap-2 pointer-events-none">
                 {/* Top-Left White Back Pill */}
                 <button
                   type="button"
@@ -2255,7 +2243,7 @@ export default function App() {
                     }
                     toggleSidebar();
                   }}
-                  className={`pointer-events-auto h-9 shrink-0 px-3.5 sm:px-5 rounded-full bg-white/95 hover:bg-white text-slate-900 shadow-lg flex items-center justify-center transition ${TAP_44_BARE}`}
+                  className={`pointer-events-auto z-30 h-9 shrink-0 px-3.5 sm:px-5 rounded-full bg-white/95 hover:bg-white text-slate-900 shadow-lg flex items-center justify-center transition ${TAP_44_BARE}`}
                   title="Episodes list"
                 >
                   <ArrowLeft className="w-4 h-4 stroke-[2.2]" />
@@ -2270,7 +2258,7 @@ export default function App() {
                     e.stopPropagation();
                     setCastStripOpen((o) => !o);
                   }}
-                  className={`pointer-events-auto mr-auto h-9 w-9 shrink-0 rounded-full shadow-lg flex items-center justify-center transition ${TAP_44_BARE} ${
+                  className={`pointer-events-auto z-30 h-9 w-9 shrink-0 rounded-full shadow-lg flex items-center justify-center transition ${TAP_44_BARE} ${
                     castStripOpen ? "bg-action-gradient text-white" : "bg-white/95 hover:bg-white text-slate-900"
                   }`}
                   title="Cast (X)"
@@ -2278,8 +2266,34 @@ export default function App() {
                   <Users className="w-4 h-4" />
                 </button>
 
+                {/* Cleista's top-center loading status pill (#stageJpLoading), in the gap between the buttons, which it
+                    shrinks to fit (the asset's name first) instead of covering them; a narrow stage's gap is too small, so
+                    it goes under the row there (index.css .stage-status-pill), beside the cast strip while that's open and
+                    under the settings panel (z-30) while that is */}
+                <div className="flex min-w-0 flex-1 justify-center">
+                  {visibleStatusPill && (
+                    <div
+                      id="stageJpLoading"
+                      role="status"
+                      aria-live="polite"
+                      className={`stage-status-pill ${castStripOpen ? "beside-cast" : ""} ${stageSettingsOpen ? "z-20" : "z-40"} pointer-events-none flex min-w-0 rounded-full bg-black/55 border border-white/20 backdrop-blur-md px-3.5 py-1 text-[13px] font-medium text-[#f1f3f4] shadow-lg whitespace-nowrap`}
+                    >
+                      {(() => {
+                        const [lead, ...rest] = visibleStatusPill.split(" · ");
+                        return (
+                          <>
+                            <span className="min-w-0 truncate">{lead}</span>
+                            {/* the asset's name gives way first; a no-break space, as a flex item drops a leading one */}
+                            {rest.length > 0 && <span className="min-w-0 shrink-[100] truncate">{`\u00a0· ${rest.join(" · ")}`}</span>}
+                          </>
+                        );
+                      })()}
+                    </div>
+                  )}
+                </div>
+
                 {/* Top-Right White Floating Controls: Camera Mode, Bookmark, Subtitles, Autoplay, Mute, Reader Settings, Fullscreen (phones: no Camera, Subtitles or Mute) */}
-                <div className="pointer-events-auto flex shrink-0 items-center gap-2">
+                <div className="pointer-events-auto z-30 flex shrink-0 items-center gap-2">
                   <button
                     type="button"
                     onClick={(e) => {
@@ -2690,7 +2704,7 @@ export default function App() {
                   )
                 ) : shortStage ? (
                   // a phone's short stage (either way up): one compact row, so the picture stays visible; under the
-                  // buttons' tap areas, and under the loading pill (z-40)
+                  // buttons' tap areas, and under the loading pill (z-40, under the row on a narrow stage)
                   upNextCard("absolute z-30 flex left-3 right-3 top-14 max-w-[26rem]", true)
                 ) : (
                   upNextCard("absolute z-30 max-w-[min(22rem,calc(100%-1.5rem))] flex left-3 sm:left-4 top-14")
