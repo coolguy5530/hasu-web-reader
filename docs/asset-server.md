@@ -723,10 +723,11 @@ A `/_k/<key>/` URL for a public path is served as the plain path. The app no lon
 ## The signer in detail (`services/asset-signer/server.mjs`)
 
 Per request:
-0. `POST /load-report`, `POST /read-report`, `POST /viewer-report` and `POST /gacha-report`: a browser's load or reading
-   report, a visit to the character viewer, or the gacha page's loads and waits (docs/monitoring.md, "Load reports",
-   "Read reports", "Viewer reports", "Gacha"; `loadReport.mjs`), logged as a `load-report` / `read-report` /
-   `viewer-report` / `gacha-report` event and answered 204; their Cloud Run request lines (which carry the visitor's IP
+0. `POST /load-report`, `POST /read-report`, `POST /viewer-report`, `POST /gacha-report` and `POST /stage-report`: a
+   browser's load or reading report, a visit to the character viewer, the gacha page's loads and waits, or a run of a
+   School Idol Stage live (docs/monitoring.md, "Load reports", "Read reports", "Viewer reports", "Gacha", "Stage
+   reports"; `loadReport.mjs`), logged as a `load-report` / `read-report` / `viewer-report` / `gacha-report` /
+   `stage-report` event and answered 204; their Cloud Run request lines (which carry the visitor's IP
    and user agent) are kept out of the logs by `services/monitoring/setup.sh`'s exclusion. Needs an allowed `Origin`; localhost origins
    (`LOAD_REPORT_IGNORED_HOSTS`, default `localhost,127.0.0.1`) are answered but not logged; bodies over 4 KB get
    413; at most 120 are logged per instance per minute.

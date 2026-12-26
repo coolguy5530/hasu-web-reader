@@ -10,7 +10,7 @@ import {
   signSession,
   verifyGoogleIdToken,
 } from "../shared/auth.mjs";
-import { countLiveOpens, createAdminHandler, createGithubPrs, dayRange, histPercentile, loadBucketMs, percentile, summarizeGacha, summarizeLoads, summarizeReading, summarizeTabEnds, summarizeViewer } from "./server.mjs";
+import { countLiveOpens, createAdminHandler, createGithubPrs, dayRange, histPercentile, loadBucketMs, percentile, summarizeGacha, summarizeLoads, summarizeReading, summarizeStage, summarizeTabEnds, summarizeViewer } from "./server.mjs";
 
 const NOW = Date.UTC(2026, 11, 10, 12);
 const clock = () => NOW;
@@ -213,6 +213,46 @@ assert.equal(vw.crashCount, 2);
 assert.deepEqual(vw.crashes.map((c) => c.message), ["TypeError: boom", "RangeError: older"]); // newest first
 assert.equal(vw.crashes[0].secs, 40);
 
+// stage reports: each run's last report (highest n), by outcome, device, stage, song and card; failures newest first
+const sr = (over, timestamp = "2026-12-25T05:00:00Z") => ({
+  timestamp,
+  jsonPayload: {
+    event: "stage-report", page: "stage", site: "hasu-beta-57nolsptda-uc.a.run.app", s: "aaaaaaaa", n: 1, outcome: "cleared",
+    mode: "standard", stage: 103010101, song: 103102, deck: [10115014, 10205014], device: "phone", loadMs: 4000,
+    frames: 6000, secs: 100, slow: 60, long: 0, t: 106, ...over,
+  },
+});
+const st = summarizeStage([
+  sr({ n: 0, outcome: "playing" }),
+  sr({ n: 2 }), // run a: cleared
+  sr({ s: "bbbbbbbb", outcome: "missed", loadMs: 8000, deck: [10115014], long: 2 }),
+  sr({ s: "cccccccc", outcome: "load-failed", step: "chart", error: "HTTP 404", loadMs: undefined, frames: undefined, secs: undefined, t: undefined, deck: undefined }, "2026-12-25T04:00:00Z"),
+  sr({ s: "dddddddd", outcome: "killed", device: "desktop", loadMs: 2000, song: 303101, stage: 103010102, t: 40 }, "2026-12-25T06:00:00Z"),
+  sr({ s: "eeeeeeee", outcome: "left-loading", loadMs: 900 }),
+  sr({ s: "ffffffff", site: "localhost" }),
+  // killed while it loaded: a failure, not a started run
+  sr({ s: "hhhhhhhh", outcome: "killed", phase: "loading", device: "tablet", stage: 9, song: 9, loadMs: undefined, deck: undefined }, "2026-12-25T04:30:00Z"),
+  // a tie in n: the newer (listed first) stays
+  sr({ s: "gggggggg", n: 3, outcome: "killed", device: "tablet", stage: 9, song: 9, loadMs: undefined, deck: undefined }, "2026-12-25T07:00:00Z"),
+  sr({ s: "gggggggg", n: 3, outcome: "playing", device: "tablet", stage: 9, song: 9, glLost: true, loadMs: undefined, deck: undefined }, "2026-12-25T06:59:00Z"),
+  { timestamp: "2026-12-25T05:00:00Z", jsonPayload: { event: "viewer-report", page: "characters" } },
+]);
+assert.equal(st.runs, 7);
+assert.equal(st.started, 4);
+assert.deepEqual([st.devices.tablet.runs, st.devices.tablet.started, st.devices.tablet.killed], [2, 1, 1]);
+assert.deepEqual([st.failed, st.troubled], [4, 0]); // (the tied run's older report had the lost context)
+assert.deepEqual([st.outcomes.cleared, st.outcomes.missed, st.outcomes["load-failed"], st.outcomes.killed, st.outcomes["left-loading"], st.outcomes.playing], [1, 1, 1, 3, 1, 0]);
+assert.deepEqual([st.loadP50, st.loadP95], [4000, 8000]); // a load that failed or was left isn't a load time
+assert.deepEqual(st.devices.phone, { runs: 4, started: 2, cleared: 1, missed: 1, loadP50: 4000, loadP95: 8000, timed: 2, fps: 60, slow: 0.01, long: 1, reloaded: 0, killed: 0 });
+assert.equal(st.devices.desktop.killed, 1);
+assert.deepEqual(st.songs[0], { id: 103102, runs: 2, cleared: 1, missed: 1 });
+assert.deepEqual(st.stages[0], { id: 103010101, mode: "standard", runs: 2, cleared: 1, missed: 1 });
+assert.deepEqual(st.cards[0], { id: 10115014, runs: 3 });
+assert.equal(st.failureCount, 4);
+assert.deepEqual(st.failures.map((f) => f.outcome), ["killed", "killed", "killed", "load-failed"]); // newest first
+assert.equal(st.failures[2].phase, "loading");
+assert.equal(st.failures[3].step, "chart");
+
 // merged PRs from GitHub: the window's merged ones, newest first; paging stops once a page ends before the window
 let ghCalls = 0;
 const ghPage = (prs) => ({ ok: true, json: async () => prs });
@@ -295,7 +335,7 @@ assert.match(page.headers["content-security-policy"], /frame-ancestors 'none'/);
 assert.equal(page.headers["x-robots-tag"], "noindex, nofollow");
 
 // everything under /api needs a session
-for (const url of ["/api/me", "/api/overview", "/api/loads", "/api/reading", "/api/gacha", "/api/viewer", "/api/events"]) assert.equal((await invoke({ url })).status, 401, url);
+for (const url of ["/api/me", "/api/overview", "/api/loads", "/api/reading", "/api/gacha", "/api/viewer", "/api/stage", "/api/events"]) assert.equal((await invoke({ url })).status, 401, url);
 
 // sign-in: a good token for an allowed address sets a Secure, HttpOnly, SameSite=Strict cookie
 const bad = await invoke({ method: "POST", url: "/auth/google", headers: json, body: { credential: idToken({ email: "intruder@example.com" }) } });
@@ -329,6 +369,8 @@ const rd = (await invoke({ url: "/api/reading?days=3", headers: session })).json
 assert.equal(rd.readers, 0);
 const vwApi = (await invoke({ url: "/api/viewer?days=60", headers: session })).json();
 assert.deepEqual([vwApi.days, vwApi.visits, vwApi.crashCount], [30, 0, 0]);
+const stApi = (await invoke({ url: "/api/stage?days=3", headers: session })).json();
+assert.deepEqual([stApi.days, stApi.runs, stApi.failureCount], [3, 0, 0]);
 const ev = (await invoke({ url: "/api/events?hours=24&severity=WARNING", headers: session })).json();
 assert.deepEqual(ev.events, []);
 
