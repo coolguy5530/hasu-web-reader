@@ -12,6 +12,8 @@ Other sessions have these. Check before starting something that overlaps.
 
 - **School Idol Stage in the browser** (#490) (2026-12-23, `docs/school-idol-stage.md`): on `beta-slice/idol-stage`. Every effect, song, card and solo stage is
   in, with the cut-ins, special appeals, voices and the page (2026-12-24). Left: what `docs/school-idol-stage.md` lists under "What stands in".
+- **Card pages in the card game's English?** (#547) (put off 2026-12-25): whether the card pages switch from kachagain's and linkura's
+  wording to the card game's own, so a card reads the same on both (the user's call).
 - **School Idol Stage's result, against the game** (2026-12-25, checked with #580): re-export `result.json` so the three stars sit
   in a row (#583, a bucket write); the result's voice and music, in the dump but not exported (#584); its own background, the
   center's card art when cleared and the stage's picture when failed, where ours leaves the live behind its filter (#582).
