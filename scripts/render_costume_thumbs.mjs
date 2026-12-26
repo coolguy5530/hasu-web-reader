@@ -6,12 +6,12 @@
 //   node scripts/render_costume_thumbs.mjs --site http://127.0.0.1:5173/ [--ids 3d_costume_3018102201,…] [--skip-existing <dir>]
 // Without --ids it renders every exported costume, one driver call each (a line per costume, so a long run shows its
 // progress); --skip-existing leaves out those already in the receiver's <dir>, to resume a run. Headless Chrome is
-// headless_live.mjs's launchChrome(): the heavy-browser lock, DevTools over a pipe, the GPU through ANGLE/Metal, the
+// headless_chrome.mjs's launchChrome(): the heavy-browser lock, DevTools over a pipe, the GPU through ANGLE/Metal, the
 // session's HTTPS_PROXY (--chrome for another binary).
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { launchChrome, sleep, withTimeout } from "./headless_live.mjs";
+import { launchChrome, sleep, withTimeout } from "./headless_chrome.mjs";
 
 const args = {};
 const argv = process.argv.slice(2);

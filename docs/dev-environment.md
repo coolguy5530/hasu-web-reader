@@ -77,14 +77,13 @@ Chrome a killed capture had left running for 15 hours (~36%). Killing that Chrom
   (CI) checks the order, a killed waiter and a killed holder with dummy runs in a temporary `HOME`. Copies from before
   the queue (#271, other worktrees until they rebase) take the same lock file but no ticket: never at the same time as
   anyone, but they jump the line when they poll first and otherwise wait until it's empty, as they only look every 5 s
-  (`OLD_HEAVY_LOCK=<old copy>` runs the test mixing both). `scripts/headless_live.mjs` (live captures, clips, `live_perf.mjs`)
-  and the Playwright scripts (`smoke.mjs`, `story_capture.mjs`, `story_load.mjs`, `story_memory.mjs`,
-  `story_audio_slow.mjs`) take it, and so do the compare scripts that run them and `render_costume_thumbs.mjs` (#274;
-  `check_costume_thumbs.mjs` skips `heavy_lock.mjs`, which isn't drawn). A new script that starts Chrome calls
+  (`OLD_HEAVY_LOCK=<old copy>` runs the test mixing both). `scripts/headless_chrome.mjs` (`launchChrome()`, through
+  `headless_live.mjs` for live captures, clips and `live_perf.mjs`, and `render_costume_thumbs.mjs`) and the Playwright scripts (`smoke.mjs`, `story_capture.mjs`, `story_load.mjs`, `story_memory.mjs`,
+  `story_audio_slow.mjs`) take it, and so do the compare scripts that run them (`check_costume_thumbs.mjs` skips `heavy_lock.mjs`, which isn't drawn). A new script that starts Chrome calls
   `holdHeavyLock()` first.
 - Chrome goes with its script, a SIGKILL too. `holdHeavyLock()` starts a watchdog that kills the script's children once
   it's gone: Playwright's Chrome doesn't quit by itself (2026-12-19: still running 33 s after a `kill -9` of its node,
-  though Playwright talks to it over a pipe; with the watchdog, gone within 4 s). `headless_live.mjs` also talks to
+  though Playwright talks to it over a pipe; with the watchdog, gone within 4 s). `headless_chrome.mjs` also talks to
   Chrome over `--remote-debugging-pipe`, which its Chrome does quit on (gone within 3 s).
 - One iOS simulator: a `PreToolUse` hook (`.claude/hooks/one-simulator.sh`) refuses `simctl boot` and `open -a Simulator`
   while another device is booted (run as a command; a grep or a commit message naming them passes). Reuse it, and `xcrun

@@ -2637,7 +2637,10 @@ work, and the traps:
   so the heavy-browser lock and a DevTools pipe) all 474 were re-rendered (about 8 minutes once the lock came round) and
   none changed: mean difference 2.3/255 (max 5.6), redrawn at most 1.8% (in patches 0.38%), the outline a pixel over and
   a hem or two, so nothing was uploaded. The helper-bone change can't show here anyway: fes-20251031 carries the game's
-  own helper values, which the viewer applies instead of solving them. `headless_live.mjs` is a thumbnail input since.
+  own helper values, which the viewer applies instead of solving them. `launchChrome()` then moved to its own
+  `scripts/headless_chrome.mjs` (re-exported by `headless_live.mjs`), so editing `openLiveAt`'s waits doesn't flag the
+  thumbnails while Chrome's start does. That move, and picking Slerp's branch in float32, were recorded on the same
+  comparison without another re-render: neither can change a picture.
 - **Keeping thumbnails current** (#148): `scripts/check_costume_thumbs.mjs` runs in CI. It can't render (no GPU),
   so it checks the inputs instead: `data_cache/costume_thumbs.json` records each picture's MD5 and, for the
   pictures that matched a re-render, the inputs they were checked with: a hash of each code file a thumbnail is
