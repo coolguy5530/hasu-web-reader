@@ -23,11 +23,12 @@ stage player reads (`pjsk-3d-stage/1`: stage.json + stage.glb, src/mv/stage/MvEn
   (`cameraAdjustment`, from live_pv/timeline/<mv>/camera: resolve_camera_adjustment), and for the planar floor
   reflection the PlanarReflection components (`planarReflection`) and, from live_pv/timeline/<mv>/effect, the water
   surface's material values per frame (`waterSurface`) and the reflection colour blend clips (`reflectionColorBlend`:
-  effect_reflection_tracks), and the height fog volume and its clips (`heightFog`: height_fog).
+  effect_reflection_tracks), the height fog volume and its clips (`heightFog`: height_fog), and the decorations' lens
+  flares (`lensFlares`: MvStageExporter.lens_flares).
 
 Reuses export_live_stage.py's StageExporter for the meshes (primitive_set: Unity -> glTF axes, winding, UV v' = 1 - v)
-and texture decoding. Not exported yet: SkinnedMeshRenderers (and their tracks), particle systems, lens flares, the
-other timelines (effect, penlight).
+and texture decoding. Not exported here: particle systems (export_pjsk_mv_effects.py), the penlights
+(export_pjsk_mv_penlight.py).
 
   uv run --group pjsk --with pygltflib python -I scripts/export_pjsk_mv_stage.py --bundles <data-inspect/pjsk/bundles> \\
       --mv 474 --out <public/assets/pjsk/mv/0474/stage>
@@ -40,6 +41,7 @@ import io
 import json
 import os
 import plistlib
+import re
 import math
 import struct
 import sys
@@ -622,6 +624,10 @@ class MvStageExporter(StageExporter):
         self.roots: dict[str, dict[str, str]] = {}
         self.node_materials: dict[str, list] = {}  # stageId -> its renderer's Material readers
         self.node_behaviours: dict[str, list] = {}  # stageId -> its MonoBehaviour readers
+        # every GameObject's MonoBehaviours with its stageId and which of the GameObjects of that id it is (same-named
+        # siblings share an id: 0368's 17 `White Star_edit_01` flares; node_behaviours keeps the last)
+        self.behaviour_nodes: list[tuple[str, int, list]] = []
+        self.sid_seen: collections.Counter = collections.Counter()
         self.mat_name: dict = {}  # Material reader key -> its stage.json name
         self.out.g.asset.generator = "hasu-web-reader export_pjsk_mv_stage.py (UnityPy)"
 
@@ -815,6 +821,8 @@ class MvStageExporter(StageExporter):
                 pending_skins.append((smr_o, node, sid))
             if comp.get("MonoBehaviour"):
                 self.node_behaviours[sid] = comp["MonoBehaviour"]
+                self.behaviour_nodes.append((sid, self.sid_seen[sid], comp["MonoBehaviour"]))
+            self.sid_seen[sid] += 1
             node_defs.append(nd)
             for c in t.m_Children:
                 co = trs.get(c.m_PathID)
@@ -1059,6 +1067,56 @@ class MvStageExporter(StageExporter):
             out.append({"node": sid, "enabled": bool(tt.get("m_Enabled", 1)), "meshes": meshes})
         return out
 
+    def lens_flares(self, enabled: bool) -> dict:
+        """stage.json `lensFlares` (src/mv/stage/lensFlares.ts): the LensFlareSettings components (Sekai.Rendering, 7.2.0
+        TypeDefIndex 26446; in the MVs' own stage decorations, 1 to 50 each in the 14 song MVs with stageInfo.enableLensFlare,
+        2026-12-25) with their serialized fields (`defaults`: scale, brightness, tint, the distance / angle / off-screen
+        falloffs and the edge and centre boosts; `elements`: the ProFlare elements and their sub-elements), and the atlases
+        they draw from (ProFlareAtlas: its texture and each element's UV rect, Unity's bottom-up UVs; the one MegaAtlas of
+        live_pv/model/sekai_lens_flare/presets/mega_presets/mega_atlas). A flare's GameObject carries the ShaderProperty that
+        tints it (LensFlareSettings.SetControlGroupParams(color, intensity), 0xAEE0F8C): `controlBinding`. Their timeline
+        fields (globalScale, globalBrightness, globalTintColor.*) are among `tracks`. Not exported: the LensFlareManager's
+        own sizes (its prefab, LoadLensFlareManager, isn't in the CDN's bundles: the player's 48 flares × 32 elements)."""
+        atlases: dict[tuple, dict] = {}
+        settings = []
+        for sid, nth, mbs in self.behaviour_nodes:
+            classes: dict[str, list] = collections.defaultdict(list)
+            for mb in mbs:
+                try:
+                    classes[mb.read().m_Script.read().m_ClassName].append(mb)
+                except Exception:  # noqa: BLE001
+                    continue
+            # (a GameObject can carry several: 0368's stage_20 lights)
+            for mb in classes.get("LensFlareSettings", []):
+                self._lens_flare(sid, nth if self.sid_seen[sid] > 1 else None, mb, "ShaderProperty" in classes, atlases, settings)
+        return {"enabled": enabled and bool(settings), "atlases": list(atlases.values()), "settings": settings}
+
+    def _lens_flare(self, sid: str, nth: int | None, mb, controlled: bool, atlases: dict, settings: list) -> None:
+        """One LensFlareSettings as a `lensFlares.settings` entry (its atlas added to `atlases` once; `nodeIndex` which of
+        the nodes sharing its stageId, in the glTF's order, where several do)."""
+        tt = mb.read_typetree()
+        atlas_o = try_deref(mb.read().flareAtlas)
+        if atlas_o is None:
+            self.notes.append(f"lens flare {sid}: its atlas isn't loaded")
+            return
+        key = ref_key(atlas_o)
+        if key not in atlases:
+            at = atlas_o.read_typetree()
+            tex = try_deref(atlas_o.read().texture)
+            uri = self.texture_file(tex) if tex is not None else None
+            if uri is None:
+                self.notes.append(f"lens flare atlas {key}: no texture")
+                return
+            atlases[key] = {"id": str(len(atlases)), "texture": {"uri": uri, **texture_sampling(tex.read_typetree(), True)},
+                            "elementsList": [{"name": e.get("name"), "UV": e["UV"]} for e in at.get("elementsList", [])]}
+        defaults = {k: v for k, v in tt.items() if not k.startswith("m_") and k not in ("flareAtlas", "elements")}
+        elements = [{k: v for k, v in e.items() if k not in ("flare", "flareAtlas")} for e in tt.get("elements", [])]
+        entry = {"node": sid, **({"nodeIndex": nth} if nth is not None else {}), "atlas": atlases[key]["id"],
+                 "enabled": bool(tt.get("m_Enabled", 1)), "defaults": defaults, "elements": elements}
+        if controlled:
+            entry["controlBinding"] = {"node": sid}
+        settings.append(entry)
+
     @staticmethod
     def shader_of(mat_reader) -> str | None:
         sh = try_deref(mat_reader.read().m_Shader)
@@ -1202,6 +1260,16 @@ def main() -> None:
               "overrideTextures": sorted(overrides), "stats": dict(ex.stats), "notes": ex.notes}
     monitors = ex.monitors(tracks)
     report["monitors"] = len(monitors)
+    lens_flares = ex.lens_flares(bool(info.get("enableLensFlare")))
+    report["lensFlares"] = len(lens_flares["settings"])
+    # the light control groups' sequencer tracks (ColorTrack / IntensityTrack, Meta*: Sekai.Timeline.Common.ShaderProperty)
+    # aren't exported yet, and they colour and switch the flares under those groups: without them every flare would
+    # shine a constant white, so the flares are written switched off until they are (#575; docs/pjsk-mv.md, "Lens flares")
+    held = sorted({m.group(1) for n in ex.notes for m in [re.search(r"× ((?:Meta)?(?:Color|Intensity)Track) ", n)] if m})
+    if lens_flares["settings"] and held:
+        lens_flares["enabled"] = False
+        lens_flares["held"] = f"the stage timeline's {', '.join(held)} (control groups) aren't played"
+        ex.notes.append(f"lens flares written switched off: {lens_flares['held']}")
     controllers = ex.controllers()
     components = ex.components()
     # which cameras draw the StageObjDrawCameraSelect nodes (the mixer: the strongest clip's kind, Both with none)
@@ -1238,6 +1306,8 @@ def main() -> None:
     report["heightFog"] = sum(len(t["clips"]) for t in fog["tracks"]) if fog else None
     # (written even when empty: the player tells a stage exported before 2026-12-22 by its absence)
     extra: dict = {"planarReflection": planar}
+    if lens_flares["settings"]:
+        extra["lensFlares"] = lens_flares
     if fog:
         extra["heightFog"] = fog
     if water:

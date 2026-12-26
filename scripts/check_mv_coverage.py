@@ -4,7 +4,7 @@
 The audit of 2026-12-22 found values the exporters wrote that the player read wrongly or not at all (Mirror wrap modes
 drawn as Repeat in 59 MVs, the fog in 212, foreground blur off in 211, ...), because nothing compared the two. This
 lists, for the enum-like fields of pjsk/mv/<id>/{mv.json, stage/stage.json, stage/post.json, effects/effects.json,
-items/stage.json}, each value present with how many MVs carry it, sorted into:
+items/stage.json, penlight/penlight.json}, each value present with how many MVs carry it, sorted into:
   handled  the player does what the game does with it
   gap      known not to be (a short note; docs/followups.md, "MV field audit")
   NEW      neither: a value the player has never been checked against; the check fails (exit 1)
@@ -77,6 +77,14 @@ STAGE_GAPS = {"behaviourEnabled": "MusicItemModel / component enabled", "MusicIt
               "_formationId": "", "LensFlareSettings.enabled": "", "CameraDecoration.enabled": "", 
               "LookAtAxis.enabled": ""}
 STAGE_MATERIAL_GAP = "material channel the player doesn't apply"
+# Penlights (penlight/penlight.json, stage/penlights.ts, 2026-12-25): the shader, the timeline's properties on the keys
+# and the root (PenlightParameter, PenlightColor, PenlightAnimationKey fields; the root's transform and switches)
+PENLIGHT_SHADERS = {"Sekai/Live/Brightness/FixedPenlight"}
+PENLIGHT_HANDLED = {"weight", "color", "armPitch", "armRoll", "handPitch", "handRoll", "yawOffset", "elbowPosition", "centerPosition",
+                    "armRandomness", "handRandomness", "yawRandomness", "armLength", "handLength", "viewThreshold", "bloomIntensity",
+                    "BloomSatMultiplier", "consolidationRateY", "position", "quaternion", "scale", "rendererEnabled"}
+PENLIGHT_GAPS = {"enabled": "PenlightParameter switched off (0610: with its renderer, so nothing shows)",
+                 "active": "a key's GameObject switched (Update reads the component either way)"}
 # Post tracks (MvPost)
 POST_HANDLED = {"ChromaticAberrationTrack", "DirectionalBlurTrack", "FadeOutTrack", "IncidentLightTrack", "LegacyBloomTrack",
                 "LightOverlayTrack", "LutTrack", "MeshFlareParaTrack", "SaturationBlurTrack", "SaturationTrack", "ScreenDistortionTrack",
@@ -148,6 +156,17 @@ def check_mv(d: Path, t: Tally, notes: collections.Counter, note_mvs: dict):
                          gap_re=re.compile(r"^material\."), gap_note=STAGE_MATERIAL_GAP)
         for n in (data.get("report") or {}).get("notes", []):
             note(kind, str(n))
+    p = d / "penlight" / "penlight.json"
+    if p.exists():
+        data = load(p)
+        classify("penlight shader", data["material"].get("shader", ""), mv, t, PENLIGHT_SHADERS)
+        classify("penlight pattern texture", data["parameter"].get("_usePatternTexture", 0), mv, t, {0},
+                 {1: "the _USE_PATTERN_TEXTURE variant: drawn with the base program"})
+        for tr in data.get("tracks", []):
+            classify("penlight track", re.sub(r"\.[xyzwrgba]$", "", str(tr.get("property"))), mv, t, PENLIGHT_HANDLED, PENLIGHT_GAPS,
+                     gap_re=re.compile(r"^_(use)?[pP]attern"), gap_note="the pattern texture's fields (its variant isn't played)")
+        for n in (data.get("report") or {}).get("notes", []):
+            note("penlight", str(n))
     p = d / "stage" / "post.json"
     if p.exists():
         data = load(p)

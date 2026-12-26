@@ -19,7 +19,8 @@
  * system's seed (`seedPolicy` liveEffectReset: seed 0), so sibling systems with the same settings emit the same
  * particles (the rings and glows layered on one another). Motion is analytic, in the system's own (Unity) space:
  * shape point (arc and edge modes: random, loop, ping-pong, burst spread) and direction × start speed, Velocity over
- * Lifetime integrated over the normalised age (world-space velocity mapped into the system's space), gravity;
+ * Lifetime integrated over the normalised age (world-space velocity mapped into the system's space), Force over Lifetime
+ * integrated twice (likewise), gravity;
  * Limit Velocity (dampen, separate axes, drag × size / speed², as Unity 2022.3 measures) is stepped at 60 Hz on
  * the start velocity. Size, rotation (Randomize Rotation flipping the spin too) and colour over lifetime (gradients
  * blended, fixed or perceptual), texture-sheet frames, Birth and Death sub-emitters, chained (children start at the
@@ -90,6 +91,7 @@ interface SystemDef {
   SizeModule?: { enabled?: boolean; curve?: Curve; x?: Curve; y?: Curve; z?: Curve; separateAxes?: boolean };
   RotationModule?: { enabled?: boolean; curve?: Curve; x?: Curve; y?: Curve; separateAxes?: boolean };
   VelocityModule?: { enabled?: boolean; x?: Curve; y?: Curve; z?: Curve; speedModifier?: Curve; inWorldSpace?: boolean };
+  ForceModule?: { enabled?: boolean; x?: Curve; y?: Curve; z?: Curve; inWorldSpace?: boolean; randomizePerFrame?: boolean };
   ColorModule?: { enabled?: boolean; gradient?: MinMaxGradient };
   UVModule?: {
     enabled?: boolean; mode?: number; timeMode?: number; fps?: number; frameOverTime?: Curve; startFrame?: Curve; speedRange?: { x: number; y: number };
@@ -388,6 +390,35 @@ function integral(c: Curve, x: number, rand: number, fallback = 0): number {
   return a + (b - a) * rand;
 }
 
+const integral2Tables = new WeakMap<MinMaxCurve, Float64Array[]>();
+
+/** ∫₀ˣ∫₀ˢ of a MinMaxCurve over normalised time (an acceleration's travel; tabulated as integral's, rand between). */
+function integral2(c: Curve, x: number, rand: number): number {
+  if (typeof c === "number") return (c * x * x) / 2;
+  if (!c) return 0;
+  if (c.minMaxState !== 1 && c.minMaxState !== 2) return (sample(c, 0, rand) * x * x) / 2;
+  let tables = integral2Tables.get(c);
+  if (!tables) {
+    tables = [0, 1].map((side) => {
+      const t = new Float64Array(STEPS + 1);
+      let prev = 0;
+      for (let i = 1; i <= STEPS; i++) {
+        const v = integral(c, i / STEPS, side);
+        t[i] = t[i - 1] + (prev + v) / (2 * STEPS);
+        prev = v;
+      }
+      return t;
+    });
+    integral2Tables.set(c, tables);
+  }
+  const f = clamp01(x) * STEPS;
+  const i = Math.min(STEPS - 1, Math.floor(f));
+  const w = f - i;
+  const a = tables[0][i] + (tables[0][i + 1] - tables[0][i]) * w;
+  const b = tables[1][i] + (tables[1][i + 1] - tables[1][i]) * w;
+  return a + (b - a) * rand;
+}
+
 /** a Gradient's keys (times 0–65535 → 0–1); a PerceptualBlend gradient's colour keys as Oklab */
 interface CompiledGradient { blend: boolean; perceptual: boolean; ct: number[]; c: number[][]; at: number[]; a: number[] }
 const compiledGradients = new WeakMap<Gradient, CompiledGradient>();
@@ -572,6 +603,7 @@ interface Emitter {
   shape: SystemDef["ShapeModule"] | null;
   shapeRot: number[];
   velocity: SystemDef["VelocityModule"] | null;
+  force: SystemDef["ForceModule"] | null;
   size: SystemDef["SizeModule"] | null;
   rotation: SystemDef["RotationModule"] | null;
   color: SystemDef["ColorModule"] | null;
@@ -660,7 +692,7 @@ function prepareEmitter(def: SystemDef): Emitter {
     firstRateId: 1,
     rate, rateTotal: rate[STEPS], rate0: Math.max(0, sample(rateCurve, 0, 0.5)), rod: curveMax(emission?.rateOverDistance) > 0 ? emission!.rateOverDistance : null, bursts, maxParticles, peak, capacity,
     shape, shapeRot: eulerMatrix(shape?.m_Rotation),
-    velocity: on(def.VelocityModule), size: on(def.SizeModule), rotation: on(def.RotationModule),
+    velocity: on(def.VelocityModule), force: on(def.ForceModule), size: on(def.SizeModule), rotation: on(def.RotationModule),
     color: on(def.ColorModule), uv,
     clamp: def.unsupportedModules?.ClampVelocityModule?.enabled ? def.unsupportedModules.ClampVelocityModule : null,
     travel: new Map(),
@@ -1062,6 +1094,7 @@ function clampedTravel(em: Emitter, dir: Float64Array, v0: number, age: number, 
 const TAIL_V = [0, 0, 0];
 const overLife = [1, 1, 1, 1];
 const VEL = [0, 0, 0];
+const FORCE = [0, 0, 0];
 
 /**
  * a system's simulation frame this frame: world up, the world → simulation map for world-space velocity (Unity axes),
@@ -1106,6 +1139,16 @@ function evaluate(em: Emitter, birth: number, id: number, si: number, sc: number
       for (let a = 0; a < 3; a++) VEL[a] = w[a] * x + w[a + 3] * y + w[a + 6] * z;
     }
   }
+  // Force over Lifetime: its acceleration integrated twice over the age (life² ∫∫ over the normalised age), world axes
+  // mapped like Velocity over Lifetime's
+  const force = em.force;
+  if (force) {
+    for (let a = 0; a < 3; a++) FORCE[a] = life * life * integral2(force[AXES[a]], norm, rnd(seed, id, 46 + a));
+    if (force.inWorldSpace) {
+      const w = frame.velW, x = FORCE[0], y = FORCE[1], z = FORCE[2];
+      for (let a = 0; a < 3; a++) FORCE[a] = w[a] * x + w[a + 3] * y + w[a + 6] * z;
+    }
+  }
   const up = frame.up;
   // world-space simulation: where the particle started and its start velocity are where the emitter was at its birth
   const d = frame.toNow?.(birth);
@@ -1116,6 +1159,7 @@ function evaluate(em: Emitter, birth: number, id: number, si: number, sc: number
   for (let a = 0; a < 3; a++) {
     let x = SHAPE[a] + TRAVEL[a];
     if (vel) x += VEL[a];
+    if (force) x += FORCE[a];
     if (g) x -= (up[a] * g * age * age) / 2;
     if (sub) x += sub.origin[a];
     p.pos[a] = x;

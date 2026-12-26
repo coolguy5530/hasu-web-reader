@@ -527,6 +527,86 @@ size.
 - **Not the same:** the player draws the fog over the whole frame after the scene, where the game draws it at its
   render queue (3001 or 3107), so effects drawn after it in the game get fogged here.
 
+## Penlights (2026-12-25, `scripts/export_pjsk_mv_penlight.py`, `src/mv/stage/penlights.ts`)
+
+The crowds the 2026-12-21 comparison missed (#366: 0001, 0010, 0070, 0073, 0077, 0121, 0140, 0235, 0366, 0368, 0498) are
+the MVs whose `stageInfo.penlightInfo.id` isn't 1000: 21 MVs (also 0057, 0071, 0089, 0110, 0112, 0287, 0536, 0550, 0610,
+0728). The stands themselves are stage meshes; what fills them is one mesh of penlights.
+- **The bundle:** `live_pv/model/penlight/<id>` (AssetBundleNames.GetLivePenlightModelName, 7.2.0 JP;
+  StageFactory.CreatePenlight 0x56148E0 instantiates its `penlight.prefab` under the MV's root). Not in the stage's
+  dependencies, so never fetched before; 1000's prefab is empty. `pjsk_mv_ingest.py` fetches and exports it now.
+- **The prefab:** a root with a MeshRenderer on `Sekai/Live/Brightness/FixedPenlight` (shader/live; opaque, depth written,
+  queue Geometry+1) and a `PenlightParameter`, and 16 children: `Color_00`–`07` (PenlightColor: weight, colour) and
+  `Anim_00`–`07` (PenlightAnimationKey: weight, arm and hand pitch and roll, yaw offset, elbow, centre, lengths,
+  randomness), each with an Animator and no controller, for the timeline. The mesh is every stick of the crowd at once:
+  2,000 to 20,000 sticks of 11, 24 or 25 vertices; each vertex's normal is its offset from the stick's pivot (the
+  program takes position − normal as the pivot); one random vertex colour per stick: x the swing's jitter, y its rank
+  against the view threshold (shown while `_ViewThreshold` ≥ y > 0), z its colour slot, w its animation slot (× 128).
+- **PenlightParameter.Update** (0x52A4DD4, disassembled), every frame: each key into a Matrix4x4 (AnimKeyToMatrix,
+  0x52A5244: columns (armPitch, yawOffset, armLength, armRandomness.x), (armRoll, elbow.y, handLength, armRandomness.y),
+  (handPitch, elbow.z, centre.x, handRandomness.x), (handRoll, yawRandomness, centre.y, handRandomness.y), the pitches
+  and rolls × ROTATION_MULTIPLIER 1.7, elbow.x unused) into `_AnimationKey[8]`; `_ColorArray[128]` slot i gets the colour
+  key whose running share of the weights first reaches i / 128 (rgb), and likewise the animation key, as index / 255
+  (a); then `_ViewThreshold`, `_ConsolidationRateY`, `_Intensity` (bloomIntensity) and `_BloomSat`. The static constructor
+  (0x52A58A8) gives the counts (8, 8), 1.7 and 128.
+- **The timeline:** `live_pv/timeline/<mv>/penlight` is AnimationTracks (and their override tracks) on those GameObjects:
+  PenlightNode.OnLoad (0x529FE2C) binds every Transform under the prefab by name. A track plays only where its GameObject
+  has an Animator: the keys always, the root only in some MVs (0001's `penlight` track, view-0.3 for the first 11 s, has
+  none, so it does nothing; tracks named after nothing, `Bloom` and `Anim_02 (1)`, are unbound). Through the root's
+  Animator a clip also moves the root (0368's prefab root sits 0.19 m down), switches its renderer (0610 shows its
+  penlights only at 60.4–71.0 s and 81.8–86.2 s) and reaches the children by path.
+- **The export:** the template once (offsets, uvs, triangles) and per stick its pivot (3 float32) and colour (4 bytes):
+  every stick of each of the 21 meshes has the same template (checked 2026-12-25), and the positions rebuild to within
+  2 µm (float32 rounding at 48 m). 0001's 220,000 vertices are 0.32 MB this way (10 MB as a mesh). penlight.json has the
+  keys, the parameter, the material, the root's transform and the timeline's tracks; penlight.bin is stored
+  gzip-encoded like the other MV data (`glb_brotli.is_mv_bin`).
+- **The player:** the template instanced per stick, the game's vertex program carried over line for line in Unity's object
+  space and mirrored into glTF's at the end, its fragment (texture rgb × a + slot colour × `_LightMask`, the fog, the
+  bloom source × `_Intensity` saturated by `_BloomSat`); `update(t)` plays the tracks onto the keys (layered in track
+  order) and fills the arrays as Update does. Loaded only where `penlightInfo.id` isn't 1000; under the stage's root, so
+  it hides with the stage. `?penlightOverride=<url>` (dev only) loads a re-export.
+- **Not played:** the `_USE_PATTERN_TEXTURE` variant (only 0536's penlights use it; drawn with the base program; #573), the
+  root's PenlightParameter `enabled` (0610 switches it with the renderer), a key's GameObject's `active` (Update reads the
+  component either way).
+- **The root track's position is absolute** (measured in Unity 2022.3.62f2 with Timeline 1.7.7, 2026-12-25: an Animator
+  without controller or Avatar at y −0.19, a clip moving its own root from −5.7 to −5.85 with `m_RemoveStartOffset` on or
+  off, ApplyTransformOffsets): the root goes to −5.7 … −5.85, the rest position replaced, no start offset removed.
+  I'm Mine [0368]'s stage is a raised platform and its official video shows the crowd on the floor 5.8 m below, as its
+  root track puts it.
+- **Checked** (2026-12-25) against the official videos of the 11 crowd MVs of #366 at six times each: in 10 the penlights
+  fill the stands where the official ones do, with their colours (Tell Your World's cyan arena, Wah Wah World's and Near's
+  mixed colours); Happy Synthesizer's near sticks look sharper and dimmer than the official's, whose foreground is blurred
+  by depth of field (#367). In I'm Mine they load, in view, at −5.85 m, and none of their fragments reaches the frame
+  (a flat-colour program changes no pixel): something our stage draws covers the floor below the platform there
+  (#577).
+
+## Lens flares (2026-12-25, `MvStageExporter.lens_flares`)
+
+The player had pjsk-hasu's lens flares (`lensFlares.ts`, after Cleista's), but no export wrote `lensFlares`. The game's
+flares are `LensFlareSettings` components (Sekai.Rendering, TypeDefIndex 26446) in the MVs' own stage decorations, none on
+a base stage: 237 in the `decoration` prefabs of 12 of the 14 song MVs with `stageInfo.enableLensFlare` (0127 10, 0211 8,
+0366 21, 0368 29, 0404 19, 0405 33, 0422 33, 0423 32, 0424 32, 0442 36, 0471 6, 0550 20; 2026-12-25). 0441's and 0473's
+one flare is in a `DummyDataForLensFlareAsset` prefab the MV doesn't load, and the 9 cut-ins with the switch on have no
+decoration of their own. Each draws ProFlare elements (sprite rects of the one
+`MegaAtlas`, live_pv/model/sekai_lens_flare/presets/mega_presets/mega_atlas, a dependency of those decorations) and its
+GameObject carries the ShaderProperty that tints it (`SetControlGroupParams(color, intensity)`, 0xAEE0F8C). The stage
+exporter writes them as stage.json `lensFlares`: `settings` (the node, the serialized fields as `defaults`, the
+`elements`, `controlBinding` the node's ShaderProperty), `atlases` (the texture, each element's UV rect). Their timeline
+fields (globalScale, globalBrightness, globalTintColor) were among the stage tracks already. A node id is the GameObject's
+path, so same-named siblings share one (0366's and 0368's 17 `White Star_edit_01` flares under `Cross_Light`): a flare on
+one of them carries `nodeIndex`, which of them in the glTF's order, and the player takes that node (the stage's other
+lookups still see the last; #574). The LensFlareManager's limits (its prefab isn't in the CDN's bundles) stay the player's 48
+flares × 32 elements.
+- **Held back where their control groups aren't played:** in 0404, 0422, Regulus [0423], 0424, 0471 and 0550 the flares'
+  ShaderProperties sit under ShaderPropertyGroups that the stage timeline's ColorTrack / IntensityTrack (a light
+  sequencer, Sekai.Timeline.Common.ShaderProperty, not exported yet) colour, chase and switch; without them every flare
+  would shine a constant white (Regulus at 18 s: none of the official's warm crosses on the truss lights, blue bursts the
+  official doesn't have at 60 and 80 s). The exporter writes those `lensFlares` with `enabled: false` and `held` saying
+  why, until the tracks are played (#575).
+- **Checked** (2026-12-25) on Tondemo Wonderz [0127], IF [0211], NEO [0366], MOTTO!!! [0405] and Suresure [0442] against
+  their official videos at six times each: the flares come and go with the official's (NEO's crosses on the truss lights
+  at 103.6 s); no flare where the official has none.
+
 ## Hidden dancers and props (2026-12-21)
 
 - **`CharacterMeshOffTrack`** (in 75 of 245 MVs' character timelines): the game binds `Character{n}_MeshOff` by its name
@@ -822,6 +902,14 @@ from the effect timeline bundle (`live_pv/timeline/<mv>/effect`), whose prefabs 
 - **KILLER:** 37 entries (5 muted), 17 prefabs, 272 particle systems; effects.json 5 MB, 90 KB gzipped.
   `eff_0474_moni` builds the equaliser, hearts and chat bubbles at the sub camera (x = 50 m), so `main_monitor_01` shows
   them at 50 s and 95 s as the official video does (`.inspect-tmp/pjsk-mv/align0474/v5/grid.jpg`).
+- **Force over Lifetime** (2026-12-25; 405 systems in 29 MVs: glow [0339]'s rain falls by it alone, start speed and
+  gravity 0, so without it the drops stood still and, as zero-length stretched billboards, didn't show): the force
+  integrated twice over the age, life² ∫∫ of the curve over the normalised age, a world-space force mapped into the
+  simulation space like Velocity over Lifetime's. Measured in the particle oracle (Unity 2022.3.62f2): constants, curves
+  and two constants, local and world, on a turned and scaled system, all within Unity's own step error (½ F dt t: 0.008 m
+  at 1 s, 1 m/s²); a world force on a local system moves it by the scale divided out, as the velocity does. Not played:
+  `randomizePerFrame` (a new random each frame), and with Limit Velocity the force isn't limited (it's added outside the
+  limited steps, as gravity and Velocity over Lifetime are).
 - **Modules not played** (survey of all 228 MVs, 22,661 particle systems, 2026-12-19): Noise on 4,047 (1,087 with
   strength above 0.3, in 86 MVs: 0489, 0585, 0457 the most), Trails 1,078, Collision 565, Force over Lifetime 256,
   Inherit Velocity 53 (26 in world space; Unity applies none in local space). KILLER's are mild: Noise 0.05 with

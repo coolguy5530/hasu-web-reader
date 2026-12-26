@@ -69,7 +69,8 @@ export interface LensFlaresJson {
   enabled?: boolean;
   manager?: { maxFlareSize?: number; maxFlareElementSize?: number };
   atlases?: { id: string; texture: { uri: string; sampler?: { m_FilterMode?: number; m_WrapU?: number; m_WrapV?: number } }; elementsList: { UV: { x: number; y: number; width: number; height: number } }[] }[];
-  settings?: { node: string; atlas: string; enabled?: boolean; defaults: LensDefaults; elements?: LensElement[]; controlBinding?: { node: string } }[];
+  /** (nodeIndex: which of the stage nodes sharing that id, same-named siblings, in the glTF's order) */
+  settings?: { node: string; nodeIndex?: number; atlas: string; enabled?: boolean; defaults: LensDefaults; elements?: LensElement[]; controlBinding?: { node: string } }[];
 }
 
 export interface LensFlares {
@@ -166,7 +167,7 @@ function angleFade(d: LensDefaults, cosine: number) {
 const distanceFade = (d: LensDefaults, depth: number) => (d.useMaxDistance ? 1 - depth / d.maxDistance : 1);
 
 export async function loadLensFlares(
-  json: LensFlaresJson | undefined, base: string, nodeOf: (id: string) => THREE.Object3D | undefined,
+  json: LensFlaresJson | undefined, base: string, nodeOf: (id: string, index?: number) => THREE.Object3D | undefined,
   control: (id: string) => { color: number[]; intensity: number } | null, tracks: Track[] | undefined,
 ): Promise<LensFlares | null> {
   if (!json?.enabled || !json.settings?.length) return null;
@@ -214,7 +215,7 @@ export async function loadLensFlares(
   const FIELD = /^(globalScale|globalBrightness|globalTintColor\.[rgba])$/;
   const trackGroups = groupTracks((tracks ?? []).filter((t) => FIELD.test(t.property ?? "")));
   const sources = json.settings.flatMap((s) => {
-    const node = nodeOf(String(s.node)), batch = batches.get(s.atlas);
+    const node = nodeOf(String(s.node), s.nodeIndex), batch = batches.get(s.atlas);
     if (!node || !batch || s.enabled === false) return [];
     const initial = { globalScale: s.defaults.globalScale, globalBrightness: s.defaults.globalBrightness, tint: { ...(s.defaults.globalTintColor ?? { r: 1, g: 1, b: 1, a: 1 }) } };
     type Sub = NonNullable<LensElement["subElements"]>[number];

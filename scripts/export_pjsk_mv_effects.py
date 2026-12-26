@@ -89,7 +89,7 @@ def jsonable(v):
 
 # the ParticleSystem modules MvEffects plays (the rest are listed in the report when a system enables them)
 PLAYED_MODULES = ("InitialModule", "ShapeModule", "EmissionModule", "SizeModule", "RotationModule", "VelocityModule",
-                  "ColorModule", "UVModule")
+                  "ForceModule", "ColorModule", "UVModule")
 RENDERER_FIELDS = ("m_RenderAlignment", "m_MinParticleSize", "m_MaxParticleSize", "m_Pivot", "m_Flip", "m_SortingFudge",
                    "m_SortingOrder", "m_LengthScale", "m_VelocityScale", "m_CameraVelocityScale")
 KEY_FIELDS = ("time", "value", "inSlope", "outSlope", "weightedMode", "inWeight", "outWeight")

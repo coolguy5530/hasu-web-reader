@@ -27,6 +27,7 @@ import { applyMvCamera, CameraAdjustment } from "./mvCamera";
 import { loadMvEnvironment, setToonLightDirection, stageLight, type MvEnvironment } from "./stage/MvEnvironment";
 import { DISTORTION_LAYER, distortionUniforms, loadMvEffects, type MvEffects, type PastBindings } from "./stage/MvEffects";
 import { loadMvPost, type MvPost } from "./stage/MvPost";
+import { loadPenlights, type Penlights } from "./stage/penlights";
 import { MvItems, type BonePair, type Contact, type ItemInfo } from "./stage/MusicItems";
 import type { CasterSet } from "./stage/planarReflection";
 import type { ExternalCapsuleCollider } from "../engine/cloth";
@@ -188,6 +189,8 @@ export class MvStage implements PreviewSource {
   private effects: MvEffects | null = null;
   /** the MV's props (items/, export_pjsk_mv_items.py), when it has any */
   private items: MvItems | null = null;
+  /** the crowd's penlights (penlight/, export_pjsk_mv_penlight.py), when the MV has them: under the stage's root */
+  private penlights: Penlights | null = null;
   /** an effect binding's stage node, looked up once */
   private effectParents = new Map<string, THREE.Object3D | null>();
   /** the sub camera and its target, when a monitor shows it (LiveMonitor imageType 1) */
@@ -512,11 +515,30 @@ export class MvStage implements PreviewSource {
       this.env = env;
       this.adjust = { main: new CameraAdjustment(env.cameraAdjustment, "MainCameraAdjustment"), sub: new CameraAdjustment(env.cameraAdjustment, "SubCameraAdjustment") };
       this.scene.add(env.root);
+      const penlights = this.loadPenlights(env);
       await this.adoptEffectMonitors();
       this.ensureSubFeed();
       this.applyStageVisibility();
+      // (in the stage's part of the first load, so the first frame has the crowd)
+      await penlights;
     } catch (e) {
       console.warn("[mv] stage:", e);
+    }
+  }
+
+  /** The crowd's penlights (penlight/), for an MV whose stageInfo names its own (21 MVs; 1000 is none). */
+  private async loadPenlights(env: MvEnvironment) {
+    if (env.penlightId === 1000) return;
+    try {
+      // (dev only: `?penlightOverride=<url>`, as stageOverride)
+      const override = import.meta.env.DEV && !this.host ? new URLSearchParams(location.search).get("penlightOverride") : null;
+      const penlights = await loadPenlights(override || assetUrl(`${this.source.base}/penlight`));
+      if (!penlights || this.disposed) return penlights?.dispose();
+      penlights.update(this.time);
+      this.penlights = penlights;
+      env.root.add(penlights.root);
+    } catch (e) {
+      console.warn("[mv] penlights:", e);
     }
   }
 
@@ -998,6 +1020,7 @@ export class MvStage implements PreviewSource {
     if (env) {
       const toLight = env.update(t, this.camera, this.cameraMode === "mv" && !this.externalCamera);
       if (toLight) setToonLightDirection(toLight);
+      this.penlights?.update(t);
     } else stageLight.sekaiFogColor.value.set(0, 0, 0, 0); // (no stage, no fog on the dancers)
     // each dancer under her Character<n> light (neutral without the stage)
     // (an insert copy's track under its own light where the stage has one: Character<n>AmbientLight_insert)
@@ -1532,6 +1555,7 @@ export class MvStage implements PreviewSource {
     this.env?.dispose();
     this.effects?.dispose();
     this.items?.dispose();
+    this.penlights?.dispose();
     this.post?.dispose();
     this.sub?.target.dispose();
     this.distortionTarget?.dispose();
