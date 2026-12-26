@@ -253,6 +253,89 @@ public class CampusCouncilTest : CampusPlayModeTest
     }
 
     [UnityTest, Timeout(1800000)]
+    public IEnumerator SachiAtTheTable()
+    {
+        LogAssert.ignoreFailingMessages = true;
+        Time.captureFramerate = 30;
+        var cam = new GameObject("Main Camera") { tag = "MainCamera" }.AddComponent<Camera>();
+        var boot = new GameObject("Campus").AddComponent<CampusBootstrap>();
+        boot.spawnMembers = false;
+        yield return Ready(boot, CampusBootstrap.Campus);
+        Assert.IsNull(boot.SkyStandIn);
+        yield return boot.GoTo(CouncilRoom.Id);
+        yield return Ready(boot, CouncilRoom.Id);
+        var room = Object.FindObjectOfType<CouncilRoom>();
+        var visitor = room.Sachi;
+        Assert.IsNotNull(visitor, "Run tools/make_manifest.py for Sachi");
+        Assert.AreEqual(1011, visitor.data.cid);
+        Assert.AreEqual("3d_costume_1001900701", visitor.member.Costume);
+        Assert.IsNotNull(visitor.member.Face);
+        var rig = visitor.member.Animator;
+        Vector3 Bone(HumanBodyBones bone) => rig.GetBoneTransform(bone).position;
+        var hips = Bone(HumanBodyBones.Hips);
+        Debug.Log($"SACHI seat {visitor.spot:F3} hips {hips:F3} head {Bone(HumanBodyBones.Head):F3} foot {Bone(HumanBodyBones.LeftFoot):F3} knee {Bone(HumanBodyBones.LeftLowerLeg):F3}");
+        var still = new GameObject("Council table camera").AddComponent<Camera>();
+        still.enabled = false;
+        still.fieldOfView = 43;
+        still.transform.position = visitor.spot + new Vector3(0.52f, 1.25f, -1.8f);
+        still.transform.LookAt(visitor.spot + Vector3.up * 0.91f);
+        Shot(still, "sachi_table", 1280, 720);
+        still.transform.position = visitor.spot + new Vector3(1.4f, 0.9f, 0.3f);
+        still.transform.LookAt(visitor.spot + Vector3.up * 0.75f);
+        Shot(still, "sachi_seat", 1280, 720);
+        Object.Destroy(still.gameObject);
+        // Her seated loop is the story's, the cushion is ours: she sits on it, not in it. Measure under her bottom,
+        // the seat's back half, where her calves and shoes (tucked under its front) don't reach. Not the skirt: it's the
+        // game's MagicaCloth, which has no collider for our cushion, so it falls through the seat.
+        float bottom = float.MaxValue;
+        string lowest = null;
+        var baked = new Mesh();
+        var forward = Vector3.ProjectOnPlane(Bone(HumanBodyBones.LeftLowerLeg) - visitor.spot, Vector3.up).normalized; // to her knee
+        var right = Vector3.Cross(Vector3.up, forward);
+        foreach (var skin in visitor.member.GetComponentsInChildren<SkinnedMeshRenderer>())
+        {
+            if (!skin.enabled || skin.sharedMesh == null || skin.name == "Skirt") continue;
+            skin.BakeMesh(baked, true);
+            foreach (var v in baked.vertices)
+            {
+                var d = skin.transform.TransformPoint(v) - visitor.spot;
+                float ahead = Vector3.Dot(d, forward), aside = Vector3.Dot(d, right);
+                if (d.y > 0.3f && ahead > -0.2f && ahead < 0.05f && Mathf.Abs(aside) < 0.2f && d.y < bottom)
+                    (bottom, lowest) = (d.y, $"{skin.name} {ahead:F2} ahead, {aside:F2} aside");
+            }
+        }
+        Object.Destroy(baked);
+        var backrest = room.transform.Find("seitokaichair01").GetComponentsInChildren<Renderer>()
+            .Select(r => r.bounds).Aggregate((a, b) => { a.Encapsulate(b); return a; });
+        Debug.Log($"SACHI lowest under her on the seat {bottom:F3} ({lowest}), cushion top {CouncilRoom.SeatTop:F3}, backrest {backrest.min.y:F3} to {backrest.max.y:F3}");
+        Assert.That(CouncilRoom.SeatTop - bottom, Is.InRange(0f, 0.015f), "the cushion's top meets her seated loop");
+        Assert.LessOrEqual(backrest.min.y, CouncilRoom.SeatTop, "no gap under the backrest");
+        Assert.Less(Mathf.Abs(hips.x - visitor.spot.x), 0.12f);
+        Assert.Less(Mathf.Abs(hips.z - visitor.spot.z), 0.12f);
+        Assert.That(hips.y, Is.InRange(0.40f, 0.68f));
+        if (CampusPictures.HudShots) boot.Hud.Panel.targetTexture = ui = new RenderTexture(1280, 720, 24);
+        var clip = ClipRecorder.Begin("sachi", cam, ui, pause: () => boot.Busy);
+        yield return Look(boot.Follow, 0, 7, 55);
+        yield return RunTo(boot, 2.13f, 2.43f);
+        yield return Look(boot.Follow, -103, 8, 82);
+        yield return Walk(boot, new Vector3(0.05f, 0, 2.41f), 140);
+        Assert.AreSame(visitor, boot.Near);
+        Assert.AreEqual("Talk to Sachi", boot.Hud.PromptText);
+        Assert.IsTrue(boot.Interact());
+        for (int i = 0; i < 85; i++) yield return null;
+        Assert.AreSame(visitor, boot.Talking);
+        StringAssert.EndsWith("?story=103-ep12-part7&line=53", boot.Hud.ReaderLink);
+        boot.EndTalk();
+        for (int i = 0; i < 15; i++) yield return null;
+        clip.End();
+        yield return boot.GoTo(CampusHallway.School);
+        yield return Ready(boot, CampusHallway.School);
+        Assert.IsTrue(visitor.member == null);
+        Assert.IsNull(boot.Near);
+        Assert.IsEmpty(boot.Members);
+    }
+
+    [UnityTest, Timeout(1800000)]
     public IEnumerator FailedBuildReturnsToCampus()
     {
         LogAssert.ignoreFailingMessages = true;
@@ -263,7 +346,7 @@ public class CampusCouncilTest : CampusPlayModeTest
         AssetBundle bundle = null;
         bool acquired = false;
         // Fail after one real load without changing the user's manifest or scenario.
-        IEnumerator Interrupted(System.Action<CampusHallway> ready)
+        IEnumerator Interrupted(CampusRooms.StoryRoom.Built ready)
         {
             partial = new GameObject("Unfinished room");
             partial.AddComponent<BoxCollider>();

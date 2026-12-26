@@ -78,8 +78,9 @@ namespace HasuCampus
             public float yaw, pitch;
             public System.Func<bool> available;
             public System.Func<Vector3, bool> byDoor;
-            /// <summary>Builds its scene, then calls back with the hall it built (null for a room with no doors of its own).</summary>
-            public System.Func<System.Action<CampusHallway>, System.Collections.IEnumerator> build;
+            /// <summary>Pass the scene's doors or seated resident back to the walk after a successful load.</summary>
+            public delegate void Built(CampusHallway hall = null, CampusBootstrap.Slot resident = null);
+            public System.Func<Built, System.Collections.IEnumerator> build;
 
             public StoryRoom() { cid = -1; exitTo = CampusBootstrap.Campus; }
         }
@@ -89,21 +90,21 @@ namespace HasuCampus
             id = CouncilRoom.Id, ja = "生徒会室", en = "Student council room", card = "Council room",
             prompt = "Enter the council room", exitTo = CampusHallway.School,
             entry = CouncilRoom.Entry, yaw = -44, pitch = 8, byDoor = CouncilRoom.ByDoor,
-            available = () => CouncilRoom.Available, build = ready => CouncilRoom.Load(() => ready(null))
+            available = () => CouncilRoom.Available, build = CouncilRoom.Load
         };
         public static readonly StoryRoom School = new StoryRoom
         {
             id = CampusHallway.School, ja = "校舎2階廊下", en = "School hallway", card = "School hall",
             prompt = "Enter the school", back = "Back to the school hall", entry = new Vector3(0.25f, 0, -0.3f), yaw = 90, pitch = 6,
             byDoor = CampusHallway.AtSchoolStairs, available = () => CampusHallway.Available(CampusHallway.School),
-            build = ready => CampusHallway.Load(CampusHallway.School, ready)
+            build = ready => CampusHallway.Load(CampusHallway.School, hall => ready(hall))
         };
         public static readonly StoryRoom Dorm = new StoryRoom
         {
             id = CampusHallway.Dorm, ja = "寮の廊下", en = "Dorm hallway", card = "Dorm hall",
             prompt = "Enter the dorm", back = "Back to the dorm hall", entry = new Vector3(0, 0, 31.2f), yaw = 180, pitch = 6,
             byDoor = CampusHallway.AtDormStairs, available = () => CampusHallway.Available(CampusHallway.Dorm),
-            build = ready => CampusHallway.Load(CampusHallway.Dorm, ready)
+            build = ready => CampusHallway.Load(CampusHallway.Dorm, hall => ready(hall))
         };
         public static readonly StoryRoom[] Story = { School, Dorm, Council };
 

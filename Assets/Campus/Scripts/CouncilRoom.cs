@@ -15,6 +15,8 @@ namespace HasuCampus
     public sealed class CouncilRoom : MonoBehaviour
     {
         public const string Id = "council";
+        /// <summary>The chairs' cushion top (CouncilInterior.SeatTop).</summary>
+        public const float SeatTop = CouncilInterior.SeatTop;
         public static Vector3 Entry => CouncilInterior.Entry;
         public static bool ByDoor(Vector3 p) => CouncilInterior.ByDoor(p);
 
@@ -22,13 +24,17 @@ namespace HasuCampus
         const string Table = "ppadv078_seitokaitable", Chair = "ppadv079_seitokaichair";
         const string Cookies = "ppadv084_cookiebox", Tablet = "ppadv085_tablet";
         static readonly string[] Assets = { Room, Door, Table, Chair, Cookies, Tablet };
-        static string Scenario => Path.Combine(HasuPaths.Checkout, "public", "data", "scenarios", "103-ep12-part7.json");
+        const string Part = "103-ep12-part7";
+        static string Scenario => Path.Combine(HasuPaths.Checkout, "public", "data", "scenarios", Part + ".json");
         public static bool Available => Assets.All(BundleStore.Has) && File.Exists(Scenario);
 
         static CouncilInterior interior;
         static JToken[] layout;
+        static string uniform;
+        static CampusTalks.Member sachi;
+        public CampusBootstrap.Slot Sachi { get; private set; }
 
-        public static IEnumerator Load(Action ready)
+        public static IEnumerator Load(CampusRooms.StoryRoom.Built ready)
         {
             var assets = new Dictionary<string, UnityEngine.Object>();
             foreach (string id in Assets)
@@ -42,6 +48,7 @@ namespace HasuCampus
             }
 
             var room = new GameObject("生徒会室").AddComponent<CouncilRoom>();
+            bool built = false;
             try
             {
                 var shell = interior ?? new CouncilInterior();
@@ -52,12 +59,15 @@ namespace HasuCampus
                     interior = shell;
                 }
                 shell.Install(room, (Texture2D)assets[Room], (Texture2D)assets[Door]);
-                ready();
+                built = true;
             }
             catch (Exception e)
             {
                 Debug.LogException(e);
             }
+            if (!built) yield break;
+            yield return room.SeatSachi();
+            ready(resident: room.Sachi);
         }
 
         readonly List<UnityEngine.Object> generated = new List<UnityEngine.Object>();
@@ -92,10 +102,60 @@ namespace HasuCampus
         // preEvents. ItemShow (5.1.0 RVA 0x4154b10) replaces all three local transforms on the prefab root.
         static JToken[] ReadLayout()
         {
-            var state = JObject.Parse(File.ReadAllText(Scenario))["turns"].Select(t => t["stateBefore"])
-                .First(s => (string)s["background"]?["bgId"] == Room);
+            var turns = JObject.Parse(File.ReadAllText(Scenario))["turns"]
+                .Where(t => (string)t["stateBefore"]["background"]?["bgId"] == Room).ToArray();
+            var state = turns.First()["stateBefore"];
+            // The script labels chair01 as Sachi's. Her first line here still uses the
+            // seated idle. Story character 1011 wears costume character 9007 (emotion_sachi).
+            var turn = turns.First(t => (int?)t["characterId"] == 1011);
+            var actor = turn["stateBefore"]["characters"].Values().First(c => (int?)c["characterId"] == 1011);
+            uniform = (string)actor["costumeId"];
+            sachi = new CampusTalks.Member
+            {
+                cid = (int)actor["characterId"], name = (string)actor["nameEn"], ja = (string)actor["name"],
+                idle = (string)actor["motionId"], parts = new[] { Part }
+            };
+            var english = turn["translations"];
+            var line = new CampusTalks.Line
+            {
+                ja = (string)turn["textJp"],
+                en = (string)(english["en_curated"]?["text"] ?? english["en_riimuda"]?["text"]
+                    ?? english["en_idolst"]?["text"] ?? english["en_hasuko"]?["text"])
+            };
+            sachi.talks.Add(new CampusTalks.Talk { line = (int)turn["lineNumber"], lines = new List<CampusTalks.Line> { line } });
             // Detach the seven transforms so they don't retain the whole scenario through Parent.
             return state["props"].Values().Where(p => (bool)p["visible"]).Select(p => p.DeepClone()).ToArray();
+        }
+
+        IEnumerator SeatSachi()
+        {
+            // Let an older manifest keep loading the room while its two new groups are absent.
+            if (!BundleStore.Has(uniform) || !BundleStore.Has(sachi.idle))
+            {
+                Debug.LogWarning("[campus] Run tools/make_manifest.py again for Sachi.");
+                yield break;
+            }
+            AssetBundle costume = null, motion = null;
+            yield return BundleStore.LoadGroup(uniform, b => costume = b, gameObject.scene);
+            yield return BundleStore.LoadGroup(sachi.idle, b => motion = b, gameObject.scene);
+            var prefab = costume ? costume.LoadAsset<GameObject>(uniform) : null;
+            var idle = CampusMember.Clip(motion, sachi.idle.Replace("mot_", "m_") + "@l");
+            if (!prefab || !idle) { Debug.LogWarning("[campus] Sachi's costume or seated loop didn't load."); yield break; }
+
+            var chair = transform.Find("seitokaichair01");
+            var centre = CouncilInterior.SeatCentre(chair.position, chair.rotation);
+            var model = Instantiate(prefab, transform, false);
+            model.name = sachi.name;
+            foreach (var animator in model.GetComponentsInChildren<Animator>(true)) animator.fireEvents = false;
+            var member = model.AddComponent<CampusMember>();
+            member.Init(uniform, idle, CampusMember.Clip(motion, "m_breathing@l"), null, null, moves: false);
+            // Align her seated hips over the fitted seat. The chair's local +x faces the table.
+            var hips = member.Animator.GetBoneTransform(HumanBodyBones.Hips);
+            float yaw = chair.eulerAngles.y + 90;
+            member.PlaceAt(centre, yaw);
+            var shift = Vector3.Scale(centre - hips.position, new Vector3(1, 0, 1));
+            member.PlaceAt(centre + shift, yaw);
+            Sachi = new CampusBootstrap.Slot { member = member, spot = centre, data = sachi };
         }
 
         Bounds Furnish(CouncilInterior shell, Dictionary<string, UnityEngine.Object> assets)

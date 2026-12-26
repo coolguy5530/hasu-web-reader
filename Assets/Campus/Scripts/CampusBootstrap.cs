@@ -138,6 +138,8 @@ namespace HasuCampus
         readonly List<CampusRooms.StoryRoom> available = new List<CampusRooms.StoryRoom>();
         readonly List<CampusHallway.Door> entrances = new List<CampusHallway.Door>();
         CampusHallway hall;
+        // A seated visitor belongs to the room scene. The outdoor slots stream independently.
+        Slot resident;
         readonly List<CampusHallway.Door> doors = new List<CampusHallway.Door>();
         /// <summary>The doors of the place she's in: #54's (the school's entrances, the halls' doors) and the M4 discs.</summary>
         public IReadOnlyList<CampusHallway.Door> Doors => doors;
@@ -217,18 +219,19 @@ namespace HasuCampus
         CampusMember.Stride? runStride;
         readonly Dictionary<string, AnimationClip> idles = new Dictionary<string, AnimationClip>();
         readonly Dictionary<int, Vector3> spots = new Dictionary<int, Vector3>();
-        (float pitch, float distance)? beforeTalk;
+        (float pitch, float distance, float yaw)? beforeTalk;
         bool switching, moving;
         float nearCheck;
 
         /// <summary>The campus's place id (stage 38).</summary>
         public const string Campus = "38";
         /// <summary>
-        /// The rooms' door (all eleven share one shell): in the left wall (x 1.64), its opening z 0 to 1 m, onto a short
-        /// passage (our exports' room/back_wall); how near its middle she goes out (m).
+        /// All eleven rooms have the same passage (z 0 to 1 m) from x 1.64 to the
+        /// inside face of the entrance door at x 3.734 (collision_06 through 34).
         /// </summary>
-        public static readonly Vector3 RoomDoor = new Vector3(1.4f, 0f, 0.5f);
+        public static readonly Vector3 RoomDoor = new Vector3(3.734f, 0f, 0.5f);
         const float DoorReach = 0.8f;
+        public static readonly Vector3 RoomEntry = RoomDoor + Vector3.left * (DoorReach + 0.3f);
 
         GameObject campusCollider, roomCollider;
         Vector3 returnAt;
@@ -333,10 +336,14 @@ namespace HasuCampus
                 PlaceScene = SceneManager.CreateScene(assetId);
                 SceneManager.SetActiveScene(PlaceScene);
                 bool ready = false;
-                CampusHallway built = null;
-                yield return story.build(h => { ready = true; built = h; });
-                if (ready) hall = built;
-                else failed = $"could not build {story.en}";
+                yield return story.build((corridor, guest) =>
+                {
+                    hall = corridor;
+                    resident = guest;
+                    if (resident != null) Members.Add(resident.member);
+                    ready = true;
+                });
+                if (!ready) failed = $"could not build {story.en}";
             }
             else if (def.kind == CampusPlaces.PlaceKind.StorySet)
             {
@@ -424,6 +431,8 @@ namespace HasuCampus
             Performances?.Venues.RemovePlace(Place);
             ClearDoors();
             hall = null;
+            if (resident != null) Members.Remove(resident.member);
+            resident = null;
             bool minigame = currentPlaceDef != null && currentPlaceDef.kind == CampusPlaces.PlaceKind.Minigame;
             if (Game != null) Game.Cleanup();
             bool releaseStage = Stage != null;
@@ -470,9 +479,8 @@ namespace HasuCampus
         /// <summary>
         /// Go to a place: a room ("06"…), a hall, an M4 place ("ongakudou", "school_hall", "22"…; a logical one takes the
         /// season's version) or back to the campus ("38"). Through a door she comes out by the door of the place she
-        /// left (its threshold); else in a room she stands where the member stands in its With×MEETS streams (the origin,
-        /// facing the stream's camera), in a hall at its entry, in an M4 place where the story's characters stand, and
-        /// back on the campus where she left it.
+        /// left (its threshold); else in a member's room she stands just inside its front door, facing in, in a hall at
+        /// its entry, in an M4 place where the story's characters stand, and back on the campus where she left it.
         /// </summary>
         public IEnumerator GoTo(string id, bool throughDoor = false) => Go(id, throughDoor, false);
 
@@ -488,7 +496,7 @@ namespace HasuCampus
             EndTalk();
             Near = null;
             Player.held = true;
-            Player.wantSpeed = 0;
+            Player.StandStill();
             if (Place == Campus)
             {
                 returnAt = Player.transform.position;
@@ -534,9 +542,9 @@ namespace HasuCampus
             }
             else if (room != null)
             {
-                Player.PlaceAt(Floor(Vector3.zero), 0);
-                Follow.yaw = 180;
-                Follow.pitch = 10;
+                Player.PlaceAt(Floor(RoomEntry), -90);
+                Follow.yaw = -90;
+                Follow.pitch = 6;
             }
             else
             {
@@ -1033,11 +1041,20 @@ namespace HasuCampus
             if (talk == null) return;
             Talking = s;
             Living?.OnPlayerStartTalk(s);
-            beforeTalk ??= (Follow.pitch, Follow.distance);
-            var d = s.member.transform.position - Player.transform.position;
-            Follow.yaw = Mathf.Atan2(d.x, d.z) * Mathf.Rad2Deg + TalkView.turn;
+            beforeTalk ??= (Follow.pitch, Follow.distance, Follow.yaw);
             Follow.pitch = TalkView.pitch;
             Follow.distance = TalkView.distance;
+            if (s == resident)
+            {
+                // She stays seated. Look across the table instead of turning the chair.
+                Follow.speaker = s.member.Animator.GetBoneTransform(HumanBodyBones.Head);
+                Follow.yaw = s.member.transform.eulerAngles.y + 180;
+            }
+            else
+            {
+                var d = s.member.transform.position - Player.transform.position;
+                Follow.yaw = Mathf.Atan2(d.x, d.z) * Mathf.Rad2Deg + TalkView.turn;
+            }
             Hud.ShowTalk(s.data, talk);
             Debug.Log($"[campus] talking to {s.data.name}: {CampusTalks.ReaderLink(s.data, talk)}");
         }
@@ -1047,8 +1064,14 @@ namespace HasuCampus
         {
             if (Talking == null) return;
             var was = Talking;
+            if (beforeTalk.HasValue)
+            {
+                Follow.pitch = beforeTalk.Value.pitch;
+                Follow.distance = beforeTalk.Value.distance;
+                if (Talking == resident) Follow.yaw = beforeTalk.Value.yaw;
+            }
+            Follow.speaker = null;
             Talking = null;
-            if (beforeTalk.HasValue) (Follow.pitch, Follow.distance) = beforeTalk.Value;
             beforeTalk = null;
             Hud.HideTalk();
             Living?.OnPlayerEndTalk(was);
@@ -1264,6 +1287,8 @@ namespace HasuCampus
                     float d = Vector3.Distance(s.member.transform.position, Player.transform.position);
                     if (d < best) (Near, best) = (s, d);
                 }
+                if (resident?.member != null && Flat(resident.spot, Player.transform.position) < best)
+                    Near = resident;
             }
             if (enableLivingCampus && Place == Campus && Living != null)
             {

@@ -56,6 +56,11 @@ namespace HasuCampus
                 var cam = new GameObject("For the camera") { layer = CameraLayer };
                 cam.transform.SetParent(go.transform, false);
                 cam.AddComponent<MeshCollider>().sharedMesh = backs;
+                // Unlike the open camera side of the With×MEETS room, the entrance is a
+                // narrow passage. A view through its one-sided end wall shows the void.
+                var door = cam.AddComponent<BoxCollider>();
+                door.center = CampusBootstrap.RoomDoor + new Vector3(0.05f, 1.3f, 0);
+                door.size = new Vector3(0.1f, 2.6f, 1.1f);
             }
             report = $"collision {stage}: {nv} vertices, {ni / 3} triangles";
             return go;

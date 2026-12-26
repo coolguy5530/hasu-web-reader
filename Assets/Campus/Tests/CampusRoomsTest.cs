@@ -133,12 +133,26 @@ public class CampusRoomsTest : CampusPlayModeTest
         SceneManager.MoveGameObjectToScene(still.gameObject, cam.gameObject.scene); // not the campus's, which is unloaded
         still.enabled = false;
         still.nearClipPlane = 0.02f;
+        bool recording = false;
+        var arrivals = ClipRecorder.Begin("room-entries", cam, ui, pause: () => !recording);
         foreach (var room in CampusRooms.All.OrderBy(r => r.id == "32"))
         {
             yield return boot.GoTo(room.id);
             yield return Wait(boot);
             Assert.AreEqual(room.id, boot.Place);
-            for (int i = 0; i < 20; i++) yield return null;
+            for (int i = 0; i < 3; i++) yield return null;
+            recording = true;
+            for (int i = 0; i < 30; i++) yield return null;
+            recording = false;
+            var feet = boot.Player.transform.position;
+            Log($"entry {room.id} at {feet:F2}");
+            Assert.That(Vector3.Distance(feet, CampusBootstrap.RoomDoor), Is.InRange(0.85f, 1.3f), room.id);
+            Assert.Less(Mathf.Abs(feet.y), 0.08f, room.id + " must start on the floor");
+            Assert.IsFalse(boot.AtDoor, room.id + " entry should be outside the return prompt");
+            Assert.Less(boot.Player.transform.forward.x, -0.99f);
+            Assert.Less(cam.transform.forward.x, -0.95f);
+            Assert.Less(cam.transform.position.x, CampusBootstrap.RoomDoor.x, "camera outside the entry");
+            Assert.Greater(cam.transform.position.x, feet.x);
             // the whole room from its open side, where the stream's camera is
             still.orthographic = false;
             still.fieldOfView = 70;
@@ -171,9 +185,13 @@ public class CampusRoomsTest : CampusPlayModeTest
             Shot(still, $"room_{room.id}_door");
         }
 
-        // her own room: to her clothes on the back wall (behind her as she comes in)
+        // Walk through the short entrance passage before turning to the clothes on the back wall.
         Assert.AreEqual("32", boot.Place);
         Assert.IsTrue(boot.WardrobeBounds.HasValue, "Izumi's room has no wardrobe");
+        recording = true;
+        yield return Hold(Vector2.up, false, 4.2f, boot.Player, "through the entry");
+        arrivals.End();
+        Assert.Less(boot.Player.transform.position.x, 0.5f);
         Log($"wardrobe {boot.WardrobeBounds.Value.center:F2} size {boot.WardrobeBounds.Value.size:F2}; at it: {boot.AtWardrobe}");
         boot.Follow.yaw = 180;
         yield return Hold(new Vector2(0, 1), false, 1.6f, boot.Player, "walk to the wardrobe");

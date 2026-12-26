@@ -314,14 +314,27 @@ namespace HasuCampus
             Face(new Vector3(3.433f, 1.687f, z - 1.1f), back * 0.152f, up * 0.408f, Crop(1602, 122, 1688, 356));
         }
 
-        public void Seat(Vector3 backrest, Quaternion yaw)
+        public static Vector3 SeatCentre(Vector3 backrest, Quaternion yaw)
         {
             var centre = backrest + yaw * right * 0.256f;
             centre.y = 0;
+            return centre;
+        }
+
+        /// <summary>
+        /// The cushion's top: where Sachi's seated loop (103-ep12-part7) rests, its skin 0.381 m up, pressed in 9 mm
+        /// and level with the bottom of 079's back (0.387 m).
+        /// </summary>
+        public const float SeatTop = 0.39f;
+        const float Cushion = 0.091f;
+
+        public void Seat(Vector3 backrest, Quaternion yaw)
+        {
+            var centre = SeatCentre(backrest, yaw);
             seats.Add(centre);
             Solid(centre + up * 0.47f, new Vector3(0.57f, 0.94f, 0.57f));
-            solid.Box(centre + up * 0.405f, new Vector3(0.508f, 0.091f, 0.506f), 0x72351d, 0xc67d46);
-            solid.Rod(centre + up * 0.085f, centre + up * 0.366f, 0.042f, Metal, 12);
+            solid.Box(centre + up * (SeatTop - Cushion / 2), new Vector3(0.508f, Cushion, 0.506f), 0x72351d, 0xc67d46);
+            solid.Rod(centre + up * 0.085f, centre + up * (SeatTop - Cushion), 0.042f, Metal, 12);
             for (int j = 0; j < 5; j++)
             {
                 var wheel = centre + Quaternion.Euler(0, 72 * j, 0) * right * 0.217f;

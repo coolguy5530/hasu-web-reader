@@ -124,7 +124,9 @@ def main():
     # M4. 043 is the empty room, 053 its door. Load the originals as textures in Unity.
     wanted += [(asset, asset) for asset in ("story_bg_image_043", "story_bg_image_053",
                                            "ppadv078_seitokaitable", "ppadv079_seitokaichair",
-                                           "ppadv084_cookiebox", "ppadv085_tablet")]
+                                           "ppadv084_cookiebox", "ppadv085_tablet",
+                                           # Sachi in 103-ep12-part7, seated at the table.
+                                           "3d_costume_1001900701", "mot_00_20911")]
     # Walk from the two pairs of school doors through the story's actual corridors.
     wanted += [(asset, asset) for asset in ("ppadv148_schoolhouse_hallway2f", "ppadv190_corridor_dorm")]
     groups = []
