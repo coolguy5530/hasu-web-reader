@@ -171,8 +171,9 @@ displayed under each playable voice line on the card page (credited and linked b
   decodes), its play button spins, and the tapped Voices row spins with a thin download line (`lineLoading`). The gacha's popup has no bar
   or list (the user's call).
 - Beta only besides the English: the playing line's subtitles inside its Voices row with the phrase highlighted, and
-  transcripts collapsed by default. (Beta's slice has its own full screen for the movies from #459, a fixed overlay on
-  an iPhone; `main`'s, below, came after it, 2026-12-25.)
+  transcripts collapsed by default, and a replay button (↺, from #459) with the picture's buttons while a get or
+  training movie is full screen. The beta's full screen is `main`'s (below) since 2026-12-26, in place of #459's own
+  (a fixed overlay on an iPhone, a close button at the top right).
 
 ## The page
 
@@ -184,7 +185,8 @@ displayed under each playable voice line on the card page (credited and linked b
   still go through the stages), the subtitles toggle (above), a full-screen view of the art (pinch to zoom; 回転 or R
   turns it a quarter clockwise, animated, rotation and fit as one transform so it always fits; a BR opens upright), full
   screen for the home, get and training movies (#412, 2026-12-25; `src/gacha/fullscreen.ts`), and a row of thumbnails: イラスト, ホーム (before / after), 獲得演出, 特訓演出 (movies play portrait over the art blurred; get and training
-  movies play the intro, then loop). A switch keeps the view on screen until the next has a frame, with the loading pill
+  movies play the intro, then loop; tapping the movie that's on, or 最初から再生 / Replay in its full screen, starts it
+  over from the intro with its line, 2026-12-25). A switch keeps the view on screen until the next has a frame, with the loading pill
   in the picture's top-right corner while it waits (2026-12-20; `src/gacha/cardMedia.tsx`, shared with the popup).
 - A movie's full screen: where the browser puts any element full screen (desktop, Android, iPad), the picture itself
   goes, its sound, subtitles, play bar and buttons with it, the movie filling the screen's height (a portrait movie on a

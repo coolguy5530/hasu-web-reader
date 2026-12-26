@@ -57,5 +57,21 @@ const RECON_BY_ARCHIVE: Record<string, readonly string[]> = {
   "wm-20250206": ["recon_ema_clubroom"],
 };
 
+/**
+ * Venue materials a stream's broadcast shows lit where the game's own scene draws them dark, drawn as the plain lightbake
+ * output instead (base × vertex colour × _Default_LightMap, as the hall's walls are: no URP Lit, no light layers;
+ * createLightbakeMaterial's `unlit`). Approved by the user 2026-12-25, #535; docs/data-not-from-the-dump.md.
+ *
+ * wm-20241128 (3d_stage_31, the hall's With×MEETS copy): the stage floor (RS_LightBake_Ref) shows only its probe's
+ * reflection, near-black, in Unity as in the viewer; no timeline lights it in this stream, and the broadcast shows lit
+ * wood. Drawn this way it's about 1.7× brighter and yellower than the broadcast, kept as is (the user's pick).
+ */
+const PLAIN_BY_ARCHIVE: Record<string, readonly string[]> = {
+  "wm-20241128": ["Sc_bg026_stage_floor"],
+};
+
+/** Whether the venue material `material` is drawn as the plain lightbake output in `live` (PLAIN_BY_ARCHIVE). */
+export const plainByArchive = (live: string | null, material: string) => !!live && !!PLAIN_BY_ARCHIVE[live]?.includes(material);
+
 /** The rebuilt pieces of dressing `live`'s broadcast shows (RECON_BY_ARCHIVE), by file name under live/recon/. */
 export const reconByArchive = (live: string | null): readonly string[] => (live && RECON_BY_ARCHIVE[live]) || [];

@@ -126,12 +126,33 @@ def _streamed_keys(words: list[int]) -> dict[int, tuple[np.ndarray, np.ndarray]]
     return out
 
 
+def streamed_discrete(sc: dict, keys: dict | None = None) -> list[tuple[np.ndarray, np.ndarray]]:
+    """A StreamedClip's discrete (int) curves (Unity 2022: `discreteCurveCount`, curve indices after its float curves),
+    each (key times, int values): a key's last word is its int. The leading -FLT_MAX key is kept, as for the floats.
+    That holds for int properties (bindings with isIntCurve); a PPtr curve (a sprite swap, isPPtrCurve) keeps its index
+    as a float in the same word (the raid buttons' 1.0, 2.0, … read as 1065353216, 1073741824, …; 2026-12-25), so read
+    the key's coefficient 3 as a float for those, as export_stage_effects.py does on the beta.
+    `keys`: _streamed_keys(sc["data"]) if the caller has it already."""
+    nf, nd = sc["curveCount"], sc.get("discreteCurveCount", 0)
+    if keys is None:
+        keys = _streamed_keys(sc["data"]) if nd else {}
+    out = []
+    for k in range(nd):
+        kt, co = keys.get(nf + k, (np.zeros(1), np.zeros((1, 4))))
+        out.append((kt, np.asarray(co[:, 3], np.float32).view(np.int32).astype(np.int64)))
+    return out
+
+
 def decode_clip(clip: dict, fps: float | None = None) -> tuple[np.ndarray, np.ndarray, list[int]]:
     """Sample a Mecanim AnimationClip typetree on its frame grid.
 
-    Returns (times[F], values[C, F], attributes[C]). Curve order is streamed, then dense, then
-    constant, matching m_ClipBindingConstant.genericBindings. For humanoid clips every binding
-    is an Animator (typeID 95) float whose `attribute` is the humanoid channel number.
+    Returns (times[F], values[C, F], attributes[C]). Curve order is the streamed float curves, the streamed discrete
+    (int) ones (stepped; Unity 2022), the dense, then the constant, matching m_ClipBindingConstant.genericBindings
+    (0585's monitor imageType bindings sit between the streamed floats and the constants; 2026-12-22). The int rows hold
+    streamed_discrete's int view, which a sprite swap's float index isn't (see there). Every clip with int curves in the
+    Hasu and Project SEKAI MV dumps has them right after the streamed floats by its bindings' isIntCurve / isPPtrCurve
+    flags, but none has dense curves too (2026-12-25), so their order against the dense block is unchecked. For humanoid
+    clips every binding is an Animator (typeID 95) float whose `attribute` is the humanoid channel number.
     """
     mc = clip["m_MuscleClip"]
     data = mc["m_Clip"].get("data", mc["m_Clip"])
@@ -142,10 +163,13 @@ def decode_clip(clip: dict, fps: float | None = None) -> tuple[np.ndarray, np.nd
     times = start + np.arange(n_frames) / rate
 
     n_stream, n_dense, const = sc["curveCount"], dc["m_CurveCount"], list(cc["data"])
-    values = np.zeros((n_stream + n_dense + len(const), n_frames))
+    streamed = _streamed_keys(sc["data"])
+    discrete = streamed_discrete(sc, streamed)
+    n_disc = len(discrete)
+    values = np.zeros((n_stream + n_disc + n_dense + len(const), n_frames))
 
     # Streamed: each key starts a cubic segment f(dt) = ((c0*dt + c1)*dt + c2)*dt + c3
-    for idx, (kt, coeffs) in _streamed_keys(sc["data"]).items():
+    for idx, (kt, coeffs) in streamed.items():
         if idx >= n_stream:
             continue
         seg = np.clip(np.searchsorted(kt, times, side="right") - 1, 0, len(kt) - 1)
@@ -154,14 +178,17 @@ def decode_clip(clip: dict, fps: float | None = None) -> tuple[np.ndarray, np.nd
         c = coeffs[seg]
         values[idx] = ((c[:, 0] * dt + c[:, 1]) * dt + c[:, 2]) * dt + c[:, 3]
 
+    for k, (kt, iv) in enumerate(discrete):
+        values[n_stream + k] = iv[np.clip(np.searchsorted(kt, times, side="right") - 1, 0, len(kt) - 1)]
+
     if n_dense:
         samples = np.asarray(dc["m_SampleArray"], dtype=np.float64).reshape(dc["m_FrameCount"], n_dense)
         ftimes = dc["m_BeginTime"] + np.arange(dc["m_FrameCount"]) / dc["m_SampleRate"]
         for k in range(n_dense):
-            values[n_stream + k] = np.interp(times, ftimes, samples[:, k])
+            values[n_stream + n_disc + k] = np.interp(times, ftimes, samples[:, k])
 
     for k, v in enumerate(const):
-        values[n_stream + n_dense + k] = v
+        values[n_stream + n_disc + n_dense + k] = v
 
     attrs = [b["attribute"] for b in clip["m_ClipBindingConstant"]["genericBindings"]]
     return times, values, attrs

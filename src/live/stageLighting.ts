@@ -1252,12 +1252,15 @@ export async function createSkyDomeMaterial(
 /**
  * probe: the reflection URP gives this renderer (probeFor); light: the main light where it reaches it
  * (lightReaches), else undefined. Only the URP Lit variants (RS_LightBake_Ref, RS_FlowerSeal) read them.
+ * unlit: draw a URP Lit variant as the plain lightbake output instead, without its light layers (a stream's approved
+ * exception, venueDressing.ts PLAIN_BY_ARCHIVE).
  */
 export async function createLightbakeMaterial(
   src: THREE.MeshStandardMaterial,
   texture: (index: number) => Promise<THREE.Texture>,
   probe: ReflectionProbe | undefined,
   light?: MainLight,
+  unlit = false,
 ): Promise<THREE.ShaderMaterial> {
   const u = src.userData.unity as UnityMaterial;
   const textures = u.textures ?? {}; // pygltflib drops an empty dict
@@ -1289,11 +1292,12 @@ export async function createLightbakeMaterial(
   const seal = shader.includes("RS_FlowerSeal");
   const byoubu = shader === BYOUBU_SHADER;
   const urpLit = shader === URP_LIT_SHADER;
-  const pbr = seal || byoubu || urpLit || shader.includes("RS_LightBake_Ref");
+  const pbr = !unlit && (seal || byoubu || urpLit || shader.includes("RS_LightBake_Ref"));
   // RS_LightMap_Unlit(CutOut) and RS_LightBake_Add_Both_Simple have no light layers (no _A_Lightmap
   // property; their materials can keep stale layer colours from another shader). Every other one
-  // defaults an unassigned _A_Lightmap to white (the hall's stage floor and flower seal have none).
-  const layers = !lmUnlit && !urpLit && !shader.includes("Both_Simple");
+  // defaults an unassigned _A_Lightmap to white (the hall's stage floor and flower seal have none: drawn unlit, the
+  // floor's white _A_Lightmap_R would wash it out, so unlit leaves the layers out too).
+  const layers = !unlit && !lmUnlit && !urpLit && !shader.includes("Both_Simple");
   const transparent = urpLit ? f._Surface === 1 : src.transparent;
   const plainAdd = PLAIN_ADD_SHADER.test(shader);
   // the clip reads _Base_color alone (unassigned: the shader's white, never discarded), not a stale baseSlot fallback
@@ -1341,7 +1345,8 @@ export async function createLightbakeMaterial(
     side: plainAdd ? propSide(shader, f) : src.side,
     depthWrite: urpLit ? (f._ZWrite ?? (transparent ? 0 : 1)) > 0.5 : src.depthWrite,
   });
-  m.userData = { ...src.userData, lightbake: true };
+  // unlit: no light layers, so the renderer tracks leave them alone too (bindProperty)
+  m.userData = { ...src.userData, lightbake: true, ...(unlit ? { lightbakeUnlit: true } : {}) };
   return m;
 }
 
@@ -1476,6 +1481,8 @@ function bindProperty(m: THREE.Material, prop: string): Slot | null {
   if (sm.isShaderMaterial && m.userData.lightbake) {
     const un = sm.uniforms;
     const ch = /^_A_Lightmap_([RGBA])(_Intensity)?$/.exec(prop);
+    // drawn without its light layers (createLightbakeMaterial unlit): a layer track would add its white _A_Lightmap_R back
+    if (m.userData.lightbakeUnlit && (ch || prop === "_A_Lightmap")) return null;
     if (prop === "_BaseColor_intensity") {
       const d = un.uBaseIntensity.value as number;
       return { reset: () => (un.uBaseIntensity.value = d), color: () => {}, float: (v) => (un.uBaseIntensity.value = v), texture: () => {} };

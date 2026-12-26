@@ -229,8 +229,8 @@ Japanese font.
   エクステンド do. Card titles are the card pages' (`card_titles_en.json`), Hasunosora's songs `hasu_song_titles.json`'s; other
   Love Live! groups' songs come from the same song database (llernote `data/song-info.json`) and the covers of other artists'
   songs are titles the user gave (2026-12-25).
-- **Not the card pages' wording.** The card pages keep kachagain's and linkura's English; the user decided against using this
-  wording there too (2026-12-25, #547).
+- **Not the card pages' wording.** The card pages keep kachagain's and linkura's English; using this wording there too is the
+  user's call, put off (#547).
 - **Subtitles for the cards' lines** (#545, 2026-12-25): what a card says as its skill or special appeal is used shows in the
   card pages' box under the LOVE counter (the lower half is the game's controls, the middle the cut-ins), from the card pages'
   timed transcripts (`voiceSubs`, English over the Japanese on the beta), fetched for the deck's cards once the live has
@@ -245,6 +245,14 @@ Japanese font.
 - **The page around the live** (picking a stage, song and deck, start, pause) is the site's own, not the game's menus. The menu's
   questions before it starts over or quits, a card's details and the stage's hints are the page's too.
 - **Bonuses from progress**: fan levels and song mastery are 0, as nobody's progress is kept.
+- **The result** (checked against 5.1.0, 2026-12-25, #580) names the stage as the game does (the stage record's name; a Learning
+  stage adds its rank, `learning_live_stage_level_<QuestRank>`, I. to EX IV.) and shows the title, stars, LOVE and best. What
+  each mode adds there is progress (points, mastery, items, a Grade Challenge's season totals) and stays off; so do the second
+  page (Learning's song and mastery), the play report and the remaining tries. Left to do: its own background (#582), its voice
+  and music (#584), and the re-exported `result.json` its star row needs (#583: `StarThree` fills down, StartAxis 1).
+- **The pause menu** matches 5.1.0 (2026-12-25): the heart limit, the bonus without padding (`{0:D}`) and a black backdrop at
+  0.667 (`PopupBackground.BackgroundImageColor`); older clients' videos show none of the three, and a blurred pale backdrop
+  (`SetupBackBlur`, which 5.1.0 uses only outside the live).
 - **Grade Live** is a list of its stages with the grade's own added skills; the game's route through them isn't there.
 - **Decks for generations the game lends none** start as "Strongest cards": the highest numbers that fit.
 - **Rodin** (FOT-RODINPRO B and EB) isn't free: Noto Sans JP stands in. The other fonts are the game's.

@@ -77,7 +77,12 @@ recordings: the show timelines (`3d_timeline_*`) hold stage and camera clips, no
   lights `0031049371` / `0031049391` turn the whole hall dark blue, the MCs `0031036371` / `0031036391` dim it to a
   grey brown, and under all four the floor stays near-black, where the broadcast shows the hall at its materials' own
   values with the floor lit. Stage 38's versions can't reach this floor (their floor track targets
-  `Sc_bg038_Gakuen_all_00/…/stage_floor`, which stage 31 lacks). So the floor stays black.
+  `Sc_bg038_Gakuen_all_00/…/stage_floor`, which stage 31 lacks). So in this stream the floor is drawn as the plain
+  lightbake output instead, unlit like the hall's walls: wood texture × vertex colour × `_Default_LightMap`, without the
+  light layers (its `_A_Lightmap_R` is white with no texture, which washes it out white) (`venueDressing.ts`
+  PLAIN_BY_ARCHIVE, the user's approved exception, 2026-12-25). It comes out about 1.7× brighter and yellower than
+  the broadcast beside the desk ((222, 160, 93) against (127, 82, 56)/255; about 1.4× toward the back), kept so rather
+  than darkened by a factor read off the video (the user's pick).
   Timeline ids are `<7-digit program><2-digit stage><variant>` (`0031036 35 1` = talk program 31036 on
   stage 35) and stages 26/35/37/38/39 are one hall (same scene paths and fixture ids, bar a few props), so
   both exporters take `--stand-in-stages 37,39,38`: a missing timeline is read from the same program and
@@ -2723,12 +2728,18 @@ is copied: it's a paid asset and this repo is public) and checked against Unity 
   landing (`PREROLL_S`), one 50 Hz step per pose (`CLOTH_STEP_S`), so the frame shows it as playing leaves it: Kaho
   `1001103101`'s back hair in wm-20250313 at 2034 s hangs behind her collar instead of through it (Unity, played in:
   0.04 cm RMS at 2034 s, above). The run waits for the motion chunk 2 s back, is spread over frames (at most 10 ms of it
-  a frame; the last frame drawn stays up meanwhile, and a frame drawn outside it, a resize or a screenshot, finishes it at
-  once) and is dropped when play starts, the time moves or a drag begins.
+  a frame) and is dropped when play starts, the time moves or a drag begins. The members this frame's camera sees run
+  first, the biggest on screen first (since 2026-12-25, #555): the last frame drawn stays up only until they're done, and
+  the rest run on over the next frames without drawing any (they aren't in the picture), each one left out of a frame
+  drawn while her run is under way (she's posed at an earlier time then; turned to, she holds the frame too). The view
+  doesn't move while the frame is held: an orbit then shows once it's drawn. A frame drawn outside it, a resize or a
+  screenshot, finishes every run at once.
   A drag's end runs it once the drag has been still 200 ms. Its cost (2026-12-25, wm-20250313 at 2034 s, three members,
   300 steps, headless Chrome on this Mac): 0.19 s of work over 0.31 s at 1×; at a 4× CPU throttle (`live_perf.mjs`'s
-  mid-range phone) 0.77 s over 1.2 s, about 2.6 ms a member a step, no frame over 16 ms, so nine members would hold the
-  last frame about 3.5 s (#555). `clothSettling()` reads true meanwhile: `openLiveAt` waits for it
+  mid-range phone) 0.77 s over 1.2 s, about 2.6 ms a member a step, no frame over 16 ms. Members in view first (#555), fes-20260330 at 1615 s
+  (three members, one in view, the camera data not loaded): the first frame drawn after 0.23 s and all settled after
+  1.03 s at 4× (0.09 and 0.16 s at 1×). A wide shot of nine members still holds till all nine are done: about 3.5 s at
+  4× by the 2.6 ms a member a step above (not measured). `clothSettling()` reads true meanwhile: `openLiveAt` waits for it
   as a late piece and `live_capture.mjs` before drawing. The costume thumbnails' driver draws every frame as playing, so
   its own 2 s run-up at 60 fps is unchanged.
 - **Parameter scales that matter**: damping is applied at 20% per step and angle restoration at 20% per pass
