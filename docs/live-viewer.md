@@ -2725,14 +2725,16 @@ is copied: it's a paid asset and this repo is public) and checked against Unity 
   0.04 cm RMS at 2034 s, above). The run waits for the motion chunk 2 s back, is spread over frames (at most 10 ms of it
   a frame) and is dropped when play starts, the time moves or a drag begins. The members this frame's camera sees run
   first, the biggest on screen first (since 2026-12-25, #555): the last frame drawn stays up only until they're done, and
-  the rest run on over the next frames, each one left out of the frames drawn while her run is under way (she's posed
-  at an earlier time then; turned to, she holds the frame too). A frame drawn outside it, a resize or a screenshot,
-  finishes every run at once.
+  the rest run on over the next frames without drawing any (they aren't in the picture), each one left out of a frame
+  drawn while her run is under way (she's posed at an earlier time then; turned to, she holds the frame too). The view
+  doesn't move while the frame is held: an orbit then shows once it's drawn. A frame drawn outside it, a resize or a
+  screenshot, finishes every run at once.
   A drag's end runs it once the drag has been still 200 ms. Its cost (2026-12-25, wm-20250313 at 2034 s, three members,
   300 steps, headless Chrome on this Mac): 0.19 s of work over 0.31 s at 1×; at a 4× CPU throttle (`live_perf.mjs`'s
   mid-range phone) 0.77 s over 1.2 s, about 2.6 ms a member a step, no frame over 16 ms. Members in view first (#555), fes-20260330 at 1615 s
   (three members, one in view, the camera data not loaded): the first frame drawn after 0.23 s and all settled after
-  1.03 s at 4× (0.09 and 0.16 s at 1×). A wide shot of nine members still holds about 3.5 s at 4×. `clothSettling()` reads true meanwhile: `openLiveAt` waits for it
+  1.03 s at 4× (0.09 and 0.16 s at 1×). A wide shot of nine members still holds till all nine are done: about 3.5 s at
+  4× by the 2.6 ms a member a step above (not measured). `clothSettling()` reads true meanwhile: `openLiveAt` waits for it
   as a late piece and `live_capture.mjs` before drawing. The costume thumbnails' driver draws every frame as playing, so
   its own 2 s run-up at 60 fps is unchanged.
 - **Parameter scales that matter**: damping is applied at 20% per step and angle restoration at 20% per pass

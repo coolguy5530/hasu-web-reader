@@ -2096,7 +2096,7 @@ export class LiveStage {
    * earlier time meanwhile.
    */
   private finishPrerolls() {
-    if (!this.prerolling.some(([, rig]) => rig.preroll?.step)) return;
+    if (!this.prerollRunning) return;
     const hidden = this.prerollHidden;
     this.prerollCloth(this.prerolling, Infinity);
     // those left out of the last frame while under way are posed at its time now
@@ -2177,8 +2177,8 @@ export class LiveStage {
     for (const [m, rig] of list) {
       const pre = rig.preroll;
       if (!pre || !m.pose || !rig.model) continue;
-      this.memberBounds(m, rig, m.pose, rig.model);
-      pre.inView = m.visible && TMP_FRUSTUM.intersectsSphere(m.bounds);
+      if (!(this.cullMembers && m.bounds.radius > 0)) this.memberBounds(m, rig, m.pose, rig.model); // (else this frame's)
+      pre.inView = TMP_FRUSTUM.intersectsSphere(m.bounds);
       pre.px = this.pxTall(m.height, m.bounds.center, cam);
     }
   }
@@ -2262,7 +2262,8 @@ export class LiveStage {
     this.lips.prefetch(t);
     if (this.subBones) this.subs.prefetch(t);
     if (this.lent) return false;
-    return this.dirty || t !== this.drawnT || this.settingsKey() !== this.drawnKey;
+    // (a paused landing's cloth runs on out of view: prerollCloth)
+    return this.dirty || this.prerollRunning || t !== this.drawnT || this.settingsKey() !== this.drawnKey;
   }
 
   /**
@@ -2281,10 +2282,19 @@ export class LiveStage {
   update(t: number, stepDt?: number) {
     if (this.disposed || this.lent) return;
     if (this.lowMemory) this.sweepRigs(t);
-    // a paused landing's cloth run holding the frame at this time (one in view): only its next slice till it's done
-    const held = this.prerollHeld && t === this.prerollT && stepDt === undefined;
-    if (held && !this.playback.playing && this.cloth && performance.now() >= this.scrubUntil && !this.prerollCloth(this.prerolling)) {
-      this.dirty = true;
+    // a paused landing's cloth run at this time (prerollCloth)
+    const landed = t === this.prerollT && stepDt === undefined && !this.playback.playing && this.cloth && performance.now() >= this.scrubUntil;
+    let sliced = false;
+    if (this.prerollHeld && landed) {
+      // one in view still to finish: only its next slice, the frame held till it's done
+      if (!this.prerollCloth(this.prerolling)) {
+        this.dirty = true;
+        return;
+      }
+      sliced = true;
+    } else if (this.prerollRunning && landed && !this.dirty && this.settingsKey() === this.drawnKey) {
+      // only those out of view left, and nothing else to draw: their slices, no frame (they aren't in it)
+      this.prerollCloth(this.prerolling);
       return;
     }
     this.prerollHeld = false;
@@ -2476,13 +2486,13 @@ export class LiveStage {
     this.v.updateCrowd(t, this.camera); // its LODs follow this frame's camera
     // a paused landing's cloth, those this frame's camera sees first: the frame waits for them (prerollCloth)
     if (prerolls.length && !scrubbing) {
-      if (!this.prerollCloth(prerolls, PREROLL_SLICE_MS, true)) {
+      // (no second slice in a frame the held one above ran in)
+      if (!this.prerollCloth(prerolls, sliced ? 0 : PREROLL_SLICE_MS, true)) {
         this.prerollHeld = true;
         this.dirty = true; // the rest next frame: the last frame drawn stays up till then
         return;
       }
-      if (this.prerollRunning) this.dirty = true; // those out of view, on the next frames
-    }
+    } else this.prerollRunning = false;
     this.render();
   }
 
