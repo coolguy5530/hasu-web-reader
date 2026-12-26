@@ -253,7 +253,7 @@ export default function App() {
   const [scenarioLoadingSlug, setScenarioLoadingSlug] = useState<string | null>(null);
   const [stageLoadProgress, setStageLoadProgress] = useState<StageLoadProgress | null>(null);
   const [firstTurnReady, setFirstTurnReady] = useState(false);
-  const [visibleStatusPill, setVisibleStatusPill] = useState<string | null>(null);
+  const [visibleStatusPill, setVisibleStatusPill] = useState<{ text: string; asset?: string } | null>(null);
 
   // Audio volume & BGM mini-player UI state
   const [masterVol, setMasterVol] = useState(0.85);
@@ -703,15 +703,16 @@ export default function App() {
   }, [firstTurnReady, scenario, scenarioLoadingSlug, settings.enable3DStage]);
 
   // Cleista top-center loading status pill (#stageJpLoading) with 80ms show grace & 200ms hide debounce
+  // (the asset's name apart, as the pill shortens it first)
   const rawStatusText = useMemo(() => {
     if (scenarioLoadingSlug) {
-      return `Loading ${scenarioLoadingSlug}…`;
+      return { text: `Loading ${scenarioLoadingSlug}…` };
     }
     if (!stageReady && !openingPlaying && currentTurn && scenario) {
       if (stageLoadProgress && stageLoadProgress.total > 0) {
-        return `Loading line ${stageLoadProgress.done}/${stageLoadProgress.total} · ${stageLoadProgress.assetName}…`;
+        return { text: `Loading line ${stageLoadProgress.done}/${stageLoadProgress.total}`, asset: `${stageLoadProgress.assetName}…` };
       }
-      return `Loading line ${currentTurn.lineNumber}/${scenario.totalTurns}…`;
+      return { text: `Loading line ${currentTurn.lineNumber}/${scenario.totalTurns}…` };
     }
     return null;
   }, [scenarioLoadingSlug, stageReady, openingPlaying, currentTurn, scenario, stageLoadProgress]);
@@ -2270,24 +2271,18 @@ export default function App() {
                     shrinks to fit (the asset's name first) instead of covering them; a narrow stage's gap is too small, so
                     it goes under the row there (index.css .stage-status-pill), beside the cast strip while that's open and
                     under the settings panel (z-30) while that is */}
-                <div className="flex min-w-0 flex-1 justify-center">
+                {/* -mx-1: the row's two gaps beside an empty slot add up to one */}
+                <div className="-mx-1 flex min-w-0 flex-1 justify-center">
                   {visibleStatusPill && (
                     <div
                       id="stageJpLoading"
                       role="status"
                       aria-live="polite"
-                      className={`stage-status-pill ${castStripOpen ? "beside-cast" : ""} ${stageSettingsOpen ? "z-20" : "z-40"} pointer-events-none flex min-w-0 rounded-full bg-black/55 border border-white/20 backdrop-blur-md px-3.5 py-1 text-[13px] font-medium text-[#f1f3f4] shadow-lg whitespace-nowrap`}
+                      className={`stage-status-pill ${castStripOpen ? "beside-cast" : ""} ${stageSettingsOpen ? "under-panel" : ""} pointer-events-none flex min-w-0 rounded-full bg-black/55 border border-white/20 backdrop-blur-md px-3.5 py-1 text-[13px] font-medium text-[#f1f3f4] shadow-lg whitespace-nowrap`}
                     >
-                      {(() => {
-                        const [lead, ...rest] = visibleStatusPill.split(" · ");
-                        return (
-                          <>
-                            <span className="min-w-0 truncate">{lead}</span>
-                            {/* the asset's name gives way first; a no-break space, as a flex item drops a leading one */}
-                            {rest.length > 0 && <span className="min-w-0 shrink-[100] truncate">{`\u00a0· ${rest.join(" · ")}`}</span>}
-                          </>
-                        );
-                      })()}
+                      <span className="min-w-0 truncate">{visibleStatusPill.text}</span>
+                      {/* the asset's name gives way first; a no-break space, as a flex item drops a leading one */}
+                      {visibleStatusPill.asset && <span className="min-w-0 shrink-[100] truncate">{`\u00a0· ${visibleStatusPill.asset}`}</span>}
                     </div>
                   )}
                 </div>
