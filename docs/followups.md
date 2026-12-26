@@ -558,7 +558,12 @@ Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk")
   - **Backdrops and set pieces** (#365): blank or black backdrops, chroma-green panels, extra set pieces, lens flares
     not exported (height fog is since 2026-12-24, #398).
   - **Crowds, penlights, single effects** (#366).
-  - **Lighting and post differences** (#367). (CharacterOverrideTrack is played since 2026-12-22, PR #391.)
+  - **Lighting and post differences**: #367 closed 2026-12-25 (PR #565, in beta: the light components' prefab values, the
+    game's depth of field). Left:
+    - **ウミユリ海底譚's bright blue stage** (#566), where the official video is near-black.
+    - **私の恋はヘルファイア's see-through dancer** at 46 and 121 s (#567).
+    - **Blur weaker than some uploads** (#568): the effects' own CoC target.
+    - The stage's ColorTrack / IntensityTrack (8 MVs) are being done with #365.
 - **MV field audit** (#398, 2026-12-22): the exports checked field by field against the player (`docs/pjsk-mv.md`, "The
   field-by-field audit"). Fixed on the branch and in beta: fog, foreground blur, floor reflections (planar too),
   effect light and keywords, clip choice, post track types, int curves, CopyTransform and StageObjDrawCameraSelect,
@@ -571,7 +576,8 @@ Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk")
   - **The dancers' light and character tracks** (2026-12-24): DirectionalLight shadow colour, threshold and HSV,
     specular colour, `CharacterPartsAmbientLightTrack` (28 MVs), `SpringBoneSlowTrack` (7), `WaterEyeTrack` (52):
     the game's values are for PJSK shading, not the Hasu toon. The user wants them mapped (2026-12-24): options being
-    prototyped behind the dev flag `?charLight=` on `pjsk-mv-spike`, compared with the official videos.
+    prototyped behind the dev flag `?charLight=` (uncommitted, in the `pjsk-mv-spike` worktree on 2026-12-25), compared
+    with the official videos. Where no clip sets them, the fields hold the light prefabs' values (PR #565).
   - `MeshEnable_*` clips on the Character tracks (13 MVs): two objects the game builds at runtime, unknown
     (`docs/pjsk-mv.md`, "Hidden dancers and props").
     `scripts/check_mv_coverage.py` lists what's left and fails on a value nobody has checked; run it after each export.
