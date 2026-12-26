@@ -148,7 +148,10 @@ def decode_clip(clip: dict, fps: float | None = None) -> tuple[np.ndarray, np.nd
 
     Returns (times[F], values[C, F], attributes[C]). Curve order is the streamed float curves, the streamed discrete
     (int) ones (stepped; Unity 2022), the dense, then the constant, matching m_ClipBindingConstant.genericBindings
-    (0585's monitor imageType bindings sit between the streamed floats and the constants; 2026-12-22). For humanoid
+    (0585's monitor imageType bindings sit between the streamed floats and the constants; 2026-12-22). The int rows hold
+    streamed_discrete's int view, which a sprite swap's float index isn't (see there). Every clip with int curves in the
+    Hasu and Project SEKAI MV dumps has them right after the streamed floats by its bindings' isIntCurve / isPPtrCurve
+    flags, but none has dense curves too (2026-12-25), so their order against the dense block is unchecked. For humanoid
     clips every binding is an Animator (typeID 95) float whose `attribute` is the humanoid channel number.
     """
     mc = clip["m_MuscleClip"]
