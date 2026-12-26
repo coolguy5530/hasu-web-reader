@@ -555,9 +555,19 @@ Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk")
   light controllers, light-shaft alpha, hidden dancers, smoke shaders, the camera's height adjustment, Euler rotation
   orders (upright guitars) and int fields (screens showing the dancers). Left, per the report in the main checkout's
   `.inspect-tmp/mv-compare/all-1220/REPORT.md`:
-  - **Backdrops and set pieces** (#365): blank or black backdrops, chroma-green panels, extra set pieces, lens flares
-    not exported (height fog is since 2026-12-24, #398).
-  - **Crowds, penlights, single effects** (#366).
+  - **Backdrops and set pieces** (#365) and **crowds, penlights, single effects** (#366): re-run 2026-12-25 on the 37 MVs
+    they list. Most backdrops, the green panels, the extra set pieces, the screen content, the fire and the fireworks were
+    fixed by earlier PRs. PR #578 (in beta-slice/pjsk-mv; the beta rebuild waits on beta-slice/gacha's conflict with main)
+    adds the crowds' penlights (21 MVs), the decorations' lens flares (6 MVs played, 6 held for #575) and Force over
+    Lifetime (glow's rain). Left, each its own issue:
+    - **Particle Trails** (#571, 54 MVs: Regulus's shooting star, Mirai's green lasers, 熱風's ribbons).
+    - **Particle Noise and Collision** (#572, 173 and 21 MVs; Unity's noise function isn't public: **ask** before a lookalike).
+    - **The light control groups' ColorTrack / IntensityTrack** (#575, 8 MVs; also the held lens flares).
+    - **TextMeshPro text tracks** (#576: おこちゃま戦争's wall of lyrics).
+    - **The penlight pattern-texture variant** (#573, Hello, Happy World! only).
+    - **Same-named siblings share a stage node id** (#574).
+    - **Single-MV mismatches** (#577: Marshall Maximizer's hexagon wall, Tondemo Wonderz's screens, I'm Mine's hidden
+      crowd, 好きなことだけでいいです's giant props, STAGE OF SEKAI's fireworks, small ones in KILLER and メリュー).
   - **Lighting and post differences**: #367 closed 2026-12-25 (PR #565, in beta: the light components' prefab values, the
     game's depth of field). Left:
     - **ウミユリ海底譚's bright blue stage** (#566), where the official video is near-black.
