@@ -10,6 +10,7 @@ import { Voices } from "./view/voices";
 import { RESULT_MUSIC, StageSound } from "./view/sound";
 import { StageView, type StageCast } from "./view/stage";
 import type { MenuPage } from "./view/ui/liveScreen";
+import type { ResultKind } from "./view/ui/result";
 import { runContextLost, runFinished, runFrame, runSkipped, runStarted } from "./telemetry";
 
 export type Phase = "loading" | "ready" | "countdown" | "playing" | "paused" | "clear" | "result";
@@ -34,8 +35,8 @@ export const collectFrom = (n: number): void => localStorage.setItem(SWITCHES, J
 export interface PlayOptions {
   set: StageSet;
   cast: StageCast;
-  /** what the result names it (QuestLiveResultSceneController's stageName): see page/App.tsx */
-  stageName: string;
+  /** what the result names it (QuestLiveResultSceneController's stageName) and which mode's setup it follows: see page/App.tsx */
+  result: { stage: string; kind: ResultKind; /** a Grade Challenge's: its season's stages, for their total best */ season?: number[] };
   onPhase(p: Phase): void;
   /** back to the page, from the result's own button */
   onLeave(): void;
@@ -258,7 +259,9 @@ export class Play {
     const before = bestLove(stage.id);
     const best = love > before ? love : before;
     localStorage.setItem(bestKey(stage.id), String(best));
-    screen.show({ stage: this.o.stageName, love, best, isBest: love > before, scores: stage.scores, cleared: love >= BigInt(stage.scores[0]) });
+    const { kind, season } = this.o.result;
+    const total = season?.reduce((sum, id) => sum + bestLove(id), 0n);
+    screen.show({ stage: this.o.result.stage, kind, season: total === undefined ? undefined : { total, add: love > before ? love - before : 0n }, love, best, isBest: love > before, scores: stage.scores, cleared: love >= BigInt(stage.scores[0]) });
     this.go("result");
     this.sound?.effect("se_quest_result_0001");
     // the center's line over anything still being said, then the result's music
