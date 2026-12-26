@@ -183,10 +183,12 @@ export function CardPage({ series, cards, index, lang, save, list, onBack, onOpe
   const bumpBar = useCallback(() => {
     setBarShown(true);
     clearTimeout(hideBar.current);
-    if (voiceRef.current?.playing && !overControls.current) hideBar.current = window.setTimeout(() => setBarShown(false), 3000);
+    // (a control with keyboard focus keeps it up too: the picture's buttons go with it from 640 px)
+    if (voiceRef.current?.playing && !overControls.current)
+      hideBar.current = window.setTimeout(() => !document.activeElement?.closest(`[data-picture-controls] :focus-visible`) && setBarShown(false), 3000);
   }, []);
-  // from 640 px the bar has its own row above the version switch and the picture's buttons (the user's call,
-  // 2026-12-25: the switch stays put for the mouse); a phone keeps one row, the bar in the switch's place
+  // from 640 px the bar has its own row above the version switch (the user's call, 2026-12-25: the switch stays put for
+  // the mouse), the picture's buttons at its end; a phone keeps one row, the bar in the switch's place
   const wideBar = useMedia("(min-width: 640px)");
   /** the mouse over the picture brings the bar back from 640 px, as on YouTube (resting on a control keeps it up;
    *  narrower, it would cover the switch it stands in for, so a click shows or hides it as a tap does) */
@@ -340,8 +342,16 @@ export function CardPage({ series, cards, index, lang, save, list, onBack, onOpe
   const subTitle = lang === "en" && title !== card.name ? card.name : null;
   // the play bar is up: on its own row from 640 px, else in the picture's bottom row, the version switch giving way
   const barUp = !!pageVoice && barShown;
-  /** the picture's buttons (the line list, subtitles, full screen), at the right of its bottom row; using one keeps the
-   *  play bar up */
+  // before / after training (the popup's Training segment), where the art or home movie has both; or the training
+  // movie's two plays
+  const versions = media === "art" ? hasAfter : media === "home" && (card.home?.length ?? 0) > 1;
+  const hasSwitch = versions || (media === "training" && bothTrainVoices);
+  // from 640 px, while a line is on, the picture's buttons are at the right end of the bar's row, shown and hidden with
+  // it, as YouTube's are (the user, 2026-12-25: a row under the bar for the buttons alone looked unfinished); the row
+  // under it keeps the switch, and there's none without one
+  const buttonsInBar = wideBar && !!pageVoice;
+  /** the picture's buttons (the line list, subtitles, full screen), at the right of the bar's row or the bottom row;
+   *  using one keeps the play bar up */
   const look = (on = true) => `flex h-10 w-10 items-center justify-center rounded-full backdrop-blur ${on ? "bg-black/55 text-white hover:bg-black/70" : "bg-black/40 text-white/45 hover:bg-black/60"} ${FOCUS}`;
   const pictureButtons = (
     <>
@@ -413,54 +423,60 @@ export function CardPage({ series, cards, index, lang, save, list, onBack, onOpe
             // from 640 px a click only shows it (the next mouse move would bring it straight back)
             onTap={pageVoice ? (mouse) => ((mouse && wideBar) || !barShown ? bumpBar() : setBarShown(false)) : undefined}
             pointer={stagePointer}
-            subLift={barUp && wideBar ? 96 : 54}
+            subLift={barUp && wideBar && hasSwitch ? 96 : 54}
           >
-            {/* the controls along the picture's bottom: one row always there, at its left the version switch (on a phone
-                the play bar while it's up, in its place), at its right the picture's buttons, which stay put (no jump
-                under a finger, focus kept); from 640 px the play bar on its own row above it */}
-            <div className={`absolute inset-x-2.5 z-30 flex flex-col gap-1.5 ${full ? "bottom-[max(0.625rem,env(safe-area-inset-bottom))]" : "bottom-2.5"}`}>
-              {barUp && wideBar && <VoiceBar voice={pageVoice!} lang={lang} onInteract={bumpBar} className="rounded-full bg-black/60 pl-0.5 pr-1.5 backdrop-blur" />}
-              <div className="flex items-center gap-1.5">
-                {barUp && !wideBar ? (
+            {/* the controls along the picture's bottom. On a phone one row always there: at its left the version switch
+                (the play bar while it's up, in its place), at its right the picture's buttons, which stay put (no jump
+                under a finger, focus kept). From 640 px, while a line is on, the play bar's own row with the buttons at
+                its end, the switch under it, staying put for the mouse */}
+            <div data-picture-controls className={`absolute inset-x-2.5 z-30 flex flex-col gap-1.5 ${full ? "bottom-[max(0.625rem,env(safe-area-inset-bottom))]" : "bottom-2.5"}`}>
+              {barUp && wideBar && (
+                <div className="flex items-center gap-1.5">
                   <VoiceBar voice={pageVoice!} lang={lang} onInteract={bumpBar} className="min-w-0 flex-1 rounded-full bg-black/60 pl-0.5 pr-1.5 backdrop-blur" />
-                ) : (
-                  <>
-                    {/* before / after training (the popup's Training segment), where the art or home movie has both; or
-                        the training movie's two plays */}
-                    {(media === "art" ? hasAfter : media === "home" && (card.home?.length ?? 0) > 1) && (
-                      <div className="shrink-0 rounded-full bg-black/55 backdrop-blur">
-                        <Segmented
-                          label={p.version}
-                          value={after ? "after" : "before"}
-                          options={[
-                            { value: "before", label: p.before },
-                            { value: "after", label: p.after },
-                          ]}
-                          onChange={(x) => setAfter(x === "after")}
-                        />
-                      </div>
-                    )}
-                    {media === "training" && bothTrainVoices && (
-                      <div className="shrink-0 rounded-full bg-black/55 backdrop-blur">
-                        <Segmented
-                          label={p.training}
-                          value={trainMode}
-                          options={[
-                            { value: "training" as const, label: p.train1 },
-                            { value: "message" as const, label: p.trainMsg },
-                          ]}
-                          onChange={(m) => {
-                            gachaSound.unlock(true);
-                            setTrainMode(m);
-                          }}
-                        />
-                      </div>
-                    )}
-                    <div className="flex-1" />
-                  </>
-                )}
-                <div className="flex shrink-0 gap-1.5">{pictureButtons}</div>
-              </div>
+                  <div className="flex shrink-0 gap-1.5">{pictureButtons}</div>
+                </div>
+              )}
+              {(!buttonsInBar || hasSwitch) && (
+                <div className="flex items-center gap-1.5">
+                  {barUp && !wideBar ? (
+                    <VoiceBar voice={pageVoice!} lang={lang} onInteract={bumpBar} className="min-w-0 flex-1 rounded-full bg-black/60 pl-0.5 pr-1.5 backdrop-blur" />
+                  ) : (
+                    <>
+                      {versions && (
+                        <div className="shrink-0 rounded-full bg-black/55 backdrop-blur">
+                          <Segmented
+                            label={p.version}
+                            value={after ? "after" : "before"}
+                            options={[
+                              { value: "before", label: p.before },
+                              { value: "after", label: p.after },
+                            ]}
+                            onChange={(x) => setAfter(x === "after")}
+                          />
+                        </div>
+                      )}
+                      {media === "training" && bothTrainVoices && (
+                        <div className="shrink-0 rounded-full bg-black/55 backdrop-blur">
+                          <Segmented
+                            label={p.training}
+                            value={trainMode}
+                            options={[
+                              { value: "training" as const, label: p.train1 },
+                              { value: "message" as const, label: p.trainMsg },
+                            ]}
+                            onChange={(m) => {
+                              gachaSound.unlock(true);
+                              setTrainMode(m);
+                            }}
+                          />
+                        </div>
+                      )}
+                      <div className="flex-1" />
+                    </>
+                  )}
+                  {!buttonsInBar && <div className="flex shrink-0 gap-1.5">{pictureButtons}</div>}
+                </div>
+              )}
             </div>
             {picker && detail?.voices && (
               <VoicePicker
