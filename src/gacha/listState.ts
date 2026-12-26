@@ -72,7 +72,7 @@ export function toSearch(s: ListState, g: number | null): string {
 }
 
 /** For search: NFKC (full-width letters, half-width kana), lower case, no spaces. */
-const fold = (s: string) => s.normalize("NFKC").toLowerCase().replace(/\s+/g, "");
+export const fold = (s: string) => s.normalize("NFKC").toLowerCase().replace(/\s+/g, "");
 
 export function kindOf(b: Pick<GachaBanner, "kinds">): Exclude<Kind, ""> {
   // a select ticket's entry (GachaInfoData InfoType 1)
