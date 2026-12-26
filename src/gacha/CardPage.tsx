@@ -6,7 +6,7 @@ import { MemberBadge } from "../components/MemberBadge";
 import { EdgeArrows, useEdgeEnds } from "../components/EdgeArrows";
 import { scrollCarouselTo } from "../components/scrollCarousel";
 import { useEscape } from "./escape";
-import type { GachaIndex } from "./catalog";
+import { MEMBER_ORDER, type GachaIndex } from "./catalog";
 import { NAMES_EN } from "./listState";
 import { CardCorner } from "./CardCorner";
 import { cardTitle, frameOf, fullArt, getMovie, homeFor, homeMovie, RARITY_ORDER, RARITY_TEXT, thumb, listThumb, type CardEntry, type CardsFile } from "./cards";
@@ -331,14 +331,11 @@ export function CardPage({ series, cards, index, lang, save, list, onBack, onOpe
   // each member's cards, a row each (a duo or trio card has one per member, #476), where she has others
   const memberCards = useMemo(() => {
     if (!card) return [];
+    const all = Object.entries(cards.cards)
+      .filter(([, c]) => c.m.some((m) => card.m.includes(m)))
+      .sort(([a, ca], [b, cb]) => RARITY_ORDER.indexOf(ca.r) - RARITY_ORDER.indexOf(cb.r) || Number(a) - Number(b));
     return card.m
-      .map((m) => ({
-        m,
-        list: Object.entries(cards.cards)
-          .filter(([, c]) => c.m.includes(m))
-          .sort(([a, ca], [b, cb]) => RARITY_ORDER.indexOf(ca.r) - RARITY_ORDER.indexOf(cb.r) || Number(a) - Number(b))
-          .map(([s]) => Number(s)),
-      }))
+      .map((m) => ({ m, list: all.filter(([, c]) => c.m.includes(m)).map(([s]) => Number(s)) }))
       .filter((row) => row.list.length > 1);
   }, [cards, card]);
 
@@ -572,12 +569,20 @@ export function CardPage({ series, cards, index, lang, save, list, onBack, onOpe
           <h1 className="font-jp text-[22px] font-medium leading-snug">{title}</h1>
           {subTitle && <div className="font-jp text-sm text-muted">{subTitle}</div>}
           <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1">
-            {card.m.map((m) => (
-              <button key={m} type="button" onClick={() => onMember(m)} className={`flex min-h-8 items-center gap-1.5 rounded-md font-jp text-sm text-fg/90 hover:text-action ${FOCUS}`}>
-                <MemberSymbol chara={m} />
-                {memberName(m)}
-              </button>
-            ))}
+            {/* a link to her cards in the list, for the members it filters by (not Maika and Aoi, #477) */}
+            {card.m.map((m) =>
+              MEMBER_ORDER.includes(m) ? (
+                <button key={m} type="button" onClick={() => onMember(m)} className={`flex min-h-8 items-center gap-1.5 rounded-md font-jp text-sm text-fg/90 hover:text-action ${FOCUS}`}>
+                  <MemberSymbol chara={m} />
+                  {memberName(m)}
+                </button>
+              ) : (
+                <span key={m} className="flex min-h-8 items-center gap-1.5 font-jp text-sm text-fg/90">
+                  <MemberSymbol chara={m} />
+                  {memberName(m)}
+                </span>
+              ),
+            )}
           </div>
           <div className="mt-2.5 flex flex-wrap gap-1.5">
             {detail && <Tag icon={styleIcon(detail.style)}>{p.styles[detail.style]}</Tag>}
