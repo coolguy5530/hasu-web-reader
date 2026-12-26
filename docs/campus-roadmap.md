@@ -364,7 +364,13 @@ the inner end of the passage.
 14 capsule and 4 sphere colliders on her body), which the game ships as `com.unity.animations.springbone`. The walk
 now has that package's runtime (MIT, pinned to `release/1.1`). Her skirt lies over her lap, its front chains' tips
 by her knees. The springs collide with her body only, as the game's do, and the chair has no seat in the game, so
-the skirt's back hangs into our seat. It shows only from a low angle (the user, 2026-12-25: keep it faithful).
+the skirt's back hung into our seat, showing from a low angle. #78 kept that. #79 then adds one UTJ panel collider at
+the cushion's top for the skirt chains under her (the user, 2026-12-25). It reaches well past their tips, since a tip
+at a panel's edge flips on and off it each step (the first version's side chain shook 20 mm a frame). The test now
+fails on any skirt or hair tip shaking like that. The skirt's own angle limits (5° to 20° a bone,
+applied after collisions) don't let it fold flat, so it stops inside the cushion (0.32 m, under 0.20 m before), and a
+corner of the back hem still shows behind it from a low angle. The user chose to stop there rather than loosen the
+game's limits. The site's side is hasu-web-reader#590.
 
 **Doors, the halls' versions and the season / date (#4, Unity, `m4-places-seasons`; the user's choices, 2026-12-25).**
 The campus outside stays one season: stage 38 is December (The Buds, snow), unchanged (option A: no snow-off version; a

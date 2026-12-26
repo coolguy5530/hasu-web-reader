@@ -1,4 +1,5 @@
 using System.Collections;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using HasuCampus;
@@ -281,6 +282,41 @@ public class CampusCouncilTest : CampusPlayModeTest
         settle.End();
         Object.Destroy(side.gameObject);
         var rig = visitor.member.Animator;
+        // Jitter: each chain tip against its root bone (hips for the skirt, head for the hair), 60 frames held.
+        var hipsT = rig.GetBoneTransform(HumanBodyBones.Hips);
+        var headT = rig.GetBoneTransform(HumanBodyBones.Head);
+        var tipT = rig.GetComponentsInChildren<Transform>().Where(jt => jt.name.EndsWith("_End") && (jt.name.Contains("Skirt") || jt.name.Contains("Hair"))).ToArray();
+        float worstJerk = 0;
+        IEnumerator Track(string jLabel)
+        {
+            var jTrack = tipT.Select(jt => new List<Vector3>()).ToArray();
+            for (int jf = 0; jf < 60; jf++)
+            {
+                yield return null;
+                for (int jk = 0; jk < tipT.Length; jk++)
+                {
+                    var jRoot = tipT[jk].name.Contains("Skirt") ? hipsT : headT;
+                    jTrack[jk].Add(jRoot.InverseTransformPoint(tipT[jk].position));
+                }
+            }
+            foreach (var jGroup in new[] { "Skirt", "Hair" })
+            {
+                var jRows = Enumerable.Range(0, tipT.Length).Where(jk => tipT[jk].name.Contains(jGroup)).Select(jk =>
+                {
+                    var jq = jTrack[jk];
+                    float jSpeed = 0, jJerk = 0;
+                    for (int ji = 1; ji < jq.Count - 1; ji++) { jSpeed += (jq[ji] - jq[ji - 1]).magnitude; jJerk += (jq[ji + 1] - 2 * jq[ji] + jq[ji - 1]).magnitude; }
+                    return (name: tipT[jk].name, speed: jSpeed / (jq.Count - 2) * 1000, jerk: jJerk / (jq.Count - 2) * 1000);
+                }).OrderByDescending(jr => jr.jerk).ToArray();
+                worstJerk = Mathf.Max(worstJerk, jRows[0].jerk);
+                Debug.Log($"SACHI jitter {jLabel} {jGroup}: mean speed {jRows.Average(jr => jr.speed):F2} mm/frame, mean jerk {jRows.Average(jr => jr.jerk):F2} mm/frame²; worst "
+                    + string.Join(", ", jRows.Take(3).Select(jr => $"{jr.name} {jr.speed:F1}/{jr.jerk:F1}")));
+            }
+        }
+        yield return Track("held");
+        // (a held pose: her tips swing smoothly with her breathing, not back and forth a frame at a time, as one at the
+        // seat panel's edge did at 37.7 mm/frame²; the rest stay under 0.2)
+        Assert.Less(worstJerk, 2f, "a skirt or hair tip shakes");
         Vector3 Bone(HumanBodyBones bone) => rig.GetBoneTransform(bone).position;
         var hips = Bone(HumanBodyBones.Hips);
         Debug.Log($"SACHI seat {visitor.spot:F3} hips {hips:F3} head {Bone(HumanBodyBones.Head):F3} foot {Bone(HumanBodyBones.LeftFoot):F3} knee {Bone(HumanBodyBones.LeftLowerLeg):F3}");
@@ -298,31 +334,34 @@ public class CampusCouncilTest : CampusPlayModeTest
         Shot(still, "sachi_under", 1280, 720);
         Object.Destroy(still.gameObject);
         // Her seated loop is the story's, the cushion is ours: she sits on it, not in it. Measure under her bottom,
-        // the seat's back half, where her calves and shoes (tucked under its front) don't reach. Not the skirt: its
-        // springs collide with her body only, as in the game (whose chair has no seat), so its back hangs into the seat.
-        float bottom = float.MaxValue;
-        string lowest = null;
+        // the seat's back half, where her calves and shoes (tucked under its front) don't reach. Her skirt apart: its
+        // springs stop at the seat's panel (#79), not hanging under the seat as the game's chair-less seat had them.
+        float bottom = float.MaxValue, skirt = float.MaxValue;
+        string lowest = null, skirtAt = null;
         var baked = new Mesh();
         var forward = Vector3.ProjectOnPlane(Bone(HumanBodyBones.LeftLowerLeg) - visitor.spot, Vector3.up).normalized; // to her knee
         var right = Vector3.Cross(Vector3.up, forward);
         foreach (var skin in visitor.member.GetComponentsInChildren<SkinnedMeshRenderer>())
         {
-            if (!skin.enabled || skin.sharedMesh == null || skin.name == "Skirt") continue;
+            if (!skin.enabled || skin.sharedMesh == null) continue;
             skin.BakeMesh(baked, true);
             foreach (var v in baked.vertices)
             {
                 var d = skin.transform.TransformPoint(v) - visitor.spot;
                 float ahead = Vector3.Dot(d, forward), aside = Vector3.Dot(d, right);
-                if (d.y > 0.3f && ahead > -0.2f && ahead < 0.05f && Mathf.Abs(aside) < 0.2f && d.y < bottom)
-                    (bottom, lowest) = (d.y, $"{skin.name} {ahead:F2} ahead, {aside:F2} aside");
+                if (ahead <= -0.2f || ahead >= 0.05f || Mathf.Abs(aside) >= 0.2f) continue;
+                if (skin.name == "Skirt") { if (d.y < skirt) (skirt, skirtAt) = (d.y, $"{ahead:F2} ahead, {aside:F2} aside"); }
+                else if (d.y > 0.3f && d.y < bottom) (bottom, lowest) = (d.y, $"{skin.name} {ahead:F2} ahead, {aside:F2} aside");
             }
         }
         Object.Destroy(baked);
         var backrest = room.transform.Find("seitokaichair01").GetComponentsInChildren<Renderer>()
             .Select(r => r.bounds).Aggregate((a, b) => { a.Encapsulate(b); return a; });
-        Debug.Log($"SACHI lowest under her on the seat {bottom:F3} ({lowest}), cushion top {CouncilRoom.SeatTop:F3}, backrest {backrest.min.y:F3} to {backrest.max.y:F3}");
+        Debug.Log($"SACHI skirt's lowest under her {skirt:F3} ({skirtAt}); lowest under her on the seat {bottom:F3} ({lowest}), cushion top {CouncilRoom.SeatTop:F3}, backrest {backrest.min.y:F3} to {backrest.max.y:F3}");
         Assert.That(CouncilRoom.SeatTop - bottom, Is.InRange(0f, 0.015f), "the cushion's top meets her seated loop");
         Assert.LessOrEqual(backrest.min.y, CouncilRoom.SeatTop, "no gap under the backrest");
+        // Its angle limits keep it from folding flat on the seat; the seat's panel holds it inside the cushion (#79)
+        Assert.Greater(skirt, CouncilRoom.SeatUnderside, "her skirt's back comes out under the seat");
         // Her skirt's front lies over her lap (#75): its chains' tips by her knees, not hanging at the hem (0.19 m) as
         // they did without the springs.
         var tips = rig.GetComponentsInChildren<Transform>().Where(t => t.name.Contains("SkirtFront") && t.name.EndsWith("_End")).ToArray();

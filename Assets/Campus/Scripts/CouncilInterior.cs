@@ -326,14 +326,16 @@ namespace HasuCampus
         /// and level with the bottom of 079's back (0.387 m).
         /// </summary>
         public const float SeatTop = 0.39f;
-        const float Cushion = 0.091f;
+        /// <summary>The cushion across (room x) and deep (room z); it stands square in the room whatever the back's angle.</summary>
+        public const float SeatWidth = 0.508f, SeatDepth = 0.506f;
+        public const float Cushion = 0.091f;
 
         public void Seat(Vector3 backrest, Quaternion yaw)
         {
             var centre = SeatCentre(backrest, yaw);
             seats.Add(centre);
             Solid(centre + up * 0.47f, new Vector3(0.57f, 0.94f, 0.57f));
-            solid.Box(centre + up * (SeatTop - Cushion / 2), new Vector3(0.508f, Cushion, 0.506f), 0x72351d, 0xc67d46);
+            solid.Box(centre + up * (SeatTop - Cushion / 2), new Vector3(SeatWidth, Cushion, SeatDepth), 0x72351d, 0xc67d46);
             solid.Rod(centre + up * 0.085f, centre + up * (SeatTop - Cushion), 0.042f, Metal, 12);
             for (int j = 0; j < 5; j++)
             {

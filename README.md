@@ -288,7 +288,9 @@ the motions (`MOTIONS` in `tools/make_manifest.py`), run `make_manifest.py` agai
     UnityChan SpringBone 1.1 as `com.unity.animations.springbone`. `Assets/ThirdParty/UnityChanSpringBone` is that
     package's runtime (MIT, pinned, `THIRD_PARTY_NOTICES.md`) under the same assembly name, so the costume's springs
     and colliders bind to it. `CampusMember` steps it after her face, and its cloth LOD turns it off like MagicaCloth.
-    The springs collide with her body only, as in the game, so a seated skirt's back hangs into the seat (#75).
+    The springs collide with her body only, as in the game. Sachi's skirt also has one UTJ panel collider at her
+    seat's top, our own addition, so its back stops inside the cushion instead of hanging under it. The skirt's own
+    angle limits keep it from lying flat on the seat (#79).
 
 - The members' rooms (M3, `CampusRooms`): the eleven With×MEETS rooms (livelocations 06 花帆 … 34 セラス), each its
   own place: going in unloads stage 38's scene and the bundles only it uses (and frees the members), coming out
