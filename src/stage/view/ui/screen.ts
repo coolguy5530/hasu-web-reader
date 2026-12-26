@@ -107,19 +107,15 @@ export class Particles {
     if (this.node.world) {
       const sys: SystemJson = { ...(this.sys as unknown as SystemJson), path: this.node.path, windows: [], ...this.placed(), emission: { ...this.sys.emission } };
       this.dress(sys);
-      this.sim = new SystemSim(sys, (Math.random() * 2 ** 31) | 0, this.sys.sim === 1);
+      // its prewarm (as long as Unity's: particles.ts) once it's set up as carried, trailed and carrying
+      this.sim = new SystemSim(sys, (Math.random() * 2 ** 31) | 0, this.sys.sim === 1, "later");
       this.sim.trailStep = this.sys.trail ? this.sys.trail.min : null;
       this.sim.carriedOnly = this.carried;
-      if (sys.prewarm && sys.looping) {
-        // the simulator plays one cycle in; one whose particles live longer needs as many as they do
-        const { life, duration } = this.sys;
-        const longest = typeof life === "number" ? life : life.s === 3 ? Math.max(life.k, life.kmin) : life.s === 0 ? life.k : duration;
-        for (let i = Math.round(((Math.ceil(longest / duration) - 1) * duration) / STEP); i > 0; i--) this.sim.step(STEP);
-      }
       for (const n of this.subs) {
         n.ps!.start();
         this.sim.subs.push(n.ps!.sim!);
       }
+      this.sim.warm(Infinity);
       this.playing = true;
       this.left = 0;
       return;
@@ -130,12 +126,7 @@ export class Particles {
       ...(this.sys as unknown as SystemJson), path: this.node.path, windows: [], pos: [0, 0, 0], rot: [0, 0, 0, 1], scale: [k, k, k],
       emission: { ...this.sys.emission },
     };
-    this.sim = new SystemSim(sys, (Math.random() * 2 ** 31) | 0, world);
-    if (sys.prewarm && sys.looping) {
-      const { life, duration } = sys;
-      const longest = typeof life === "number" ? life : life.s === 0 ? life.k : life.s === 3 ? Math.max(life.k, life.kmin) : duration;
-      for (let i = Math.round(((Math.ceil(longest / duration) - 1) * duration) / STEP); i > 0; i--) this.sim.step(STEP);
-    }
+    this.sim = new SystemSim(sys, (Math.random() * 2 ** 31) | 0, world); // (its Play prewarms as long as Unity's: particles.ts)
     this.playing = true;
     this.left = 0;
   }
