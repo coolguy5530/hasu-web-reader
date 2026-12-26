@@ -31,6 +31,25 @@ hasu-web-reader's `docs/data-not-from-the-dump.md`, or a bucket write).
 | M15 | Hikari no Naka de Hana Saite at the outdoor amphitheater | Unity walk (2026-12-24) | #28 |
 | M16 | Start Hikari at the amphitheater and watch the stage change with the song | Unity music and lights (2026-12-24), movie camera, 3D gallery and eight-member dance with planted feet and fitted framing (2026-12-25), named shot by shot (2026-12-25) | #35, #53 |
 | M17 | Start recorded Fes×LIVE performances at their own walkable stages | M17.0 done (2026-12-25, #72): the shared performance framework, Hikari its first show; M17a done (2026-12-25, #76): The Buds after Snowmelt's six songs on stage 38 from the recording; scoped (2026-12-25): seven steps, Otome Anthology first, off-campus venues reachable | #34, #63–#69 |
+| M18 | Hana Sakeba Yume Kakeru on the field stage: the movie's opening MV in 3D, like M16 | scoped (2026-12-25): found in the movie at 10:49.5, about 117 shots, eleven members; the user's decisions recorded | #86 |
+
+## M18 — Hana Sakeba Yume Kakeru on the field stage (#86)
+
+Follow-up to M14 and M16: the second of the movie's MVs. ハナ咲けばユメ駆ける plays in the supplied movie from
+10:49.5 to about 14:15 (chapter 4). The clip M14's stage was modelled on (w1gp3F1zKS8) is that stretch of the film,
+uncut: 25 six-second windows agree to the millisecond. The game has four cards for the song but no music, timeline or
+MV, so the movie is the motion source ([approved](data-not-from-the-dump.md)).
+
+- The film has about 117 shots, many under half a second. The plain frame-difference test from Hikari fires on
+  flashes, so a cut counts only if the picture doesn't return.
+- The 104th term's nine perform by unit. Edel Note join on the staircase after the curtain parts at 12:45, M14's
+  cue, and then all eleven are on stage.
+- The user's decisions (2026-12-25): the full MV in phased PRs; the song from a local .ogg; series 3033 for all
+  eleven; no backup dancers or crowd; a daytime sky from the game if one exists.
+
+Steps: PR 1 is the show on the field stage, with the camera fitted to the movie and the set and cues matched to the
+film. PR 2 is the dance, on shared movie-MV pieces (`MovieTakes`, `MovieDance`, `tools/movie/`). Hikari moves onto
+those pieces afterwards.
 
 ## M17 — Walk to a Fes×LIVE and start it there (#34)
 
