@@ -183,10 +183,16 @@ export const expectedCost = (history, key, kind) => {
   const runs = (history?.[key] ?? []).slice(-HISTORY_RUNS).map((r) => r?.cores).filter(Number.isFinite);
   return runs.length ? median(runs) : DEFAULT_COST[kind];
 };
-const recordRun = (key, cores, sec) => {
-  const history = readHistory();
-  history[key] = [...(history[key] ?? []), { cores: Math.round(cores * 100) / 100, sec: Math.round(sec), at: new Date().toISOString() }].slice(-HISTORY_RUNS);
-  writeAtomic(HISTORY, JSON.stringify(history, null, 1));
+const recordRun = async (key, cores, sec) => {
+  const run = { cores: Math.round(cores * 100) / 100, sec: Math.round(sec), at: new Date().toISOString() };
+  // two watchdogs finishing at once would each write the file over the other's: look again, and add it again if lost
+  for (let i = 0; i < 5; i++) {
+    const history = readHistory();
+    history[key] = [...(history[key] ?? []), run].slice(-HISTORY_RUNS);
+    writeAtomic(HISTORY, JSON.stringify(history, null, 1));
+    await sleep(100 + Math.random() * 400);
+    if (readHistory()[key]?.some((r) => r.at === run.at && r.cores === run.cores)) return;
+  }
 };
 
 // headroom: the CPU idle over the last CPU_WINDOW_MS from os.cpus() (sampled on every poll), and the rest from macOS
@@ -213,25 +219,31 @@ const cmd = (file, args) => {
     return null;
   }
 };
+/** The warnings in `pmset -g therm`'s output ("" when there's none), or null without one. */
+export const thermalWarnings = (text) =>
+  text
+    ?.split("\n")
+    .map((l) => l.trim())
+    .filter((l) => {
+      if (!l || /^Note: No .* has been recorded$/.test(l)) return false;
+      const limit = l.match(/_Limit\s*=\s*(\d+)/);
+      if (limit) return Number(limit[1]) < 100;
+      const level = l.match(/warning level\D*(\d+)/i); // a level once recorded stays listed, 0 once it's back to normal
+      return level ? Number(level[1]) > 0 : /warning|limit/i.test(l);
+    })
+    .join("; ") ?? null;
 /** GPU, memory, power and thermal readings; null for one that couldn't be read (another OS, a missing command). */
 const readSystem = () => {
   const io = cmd("ioreg", ["-r", "-d", "1", "-c", "IOAccelerator"]);
   const gpus = io ? [...io.matchAll(/"Device Utilization %"=(\d+)/g)].map((m) => Number(m[1])) : [];
   const pressure = cmd("sysctl", ["-n", "kern.memorystatus_vm_pressure_level"]);
   const batt = cmd("pmset", ["-g", "batt"]);
-  const warnings = cmd("pmset", ["-g", "therm"])
-    ?.split("\n")
-    .map((l) => l.trim())
-    .filter((l) => {
-      if (!l || /^Note: No .* has been recorded$/.test(l)) return false;
-      const limit = l.match(/_Limit\s*=\s*(\d+)/);
-      return limit ? Number(limit[1]) < 100 : /warning|limit/i.test(l);
-    });
+  const warnings = thermalWarnings(cmd("pmset", ["-g", "therm"]));
   return {
     gpu: gpus.length ? Math.max(...gpus) : null,
     pressure: pressure === null ? null : Number(pressure.trim()),
     discharging: batt === null ? null : /\bdischarging\b/.test(batt), // on a too-small charger as on battery
-    thermal: warnings ? warnings.join("; ") : null, // "" when there's none
+    thermal: warnings,
   };
 };
 let systemCache = null;
@@ -277,6 +289,7 @@ const leave = (pid) => {
   const others = readSlots().filter((s) => s.rec && s.pid !== pid);
   const starts = startTimes(others.map((s) => s.pid));
   const next = others.find((s) => !isStale(s.file, s.rec, starts));
+  if (readHolder()?.pid !== pid) return; // (again: a copy from before the slots may have taken it over meanwhile)
   if (next) try { writeAtomic(LOCK, JSON.stringify(next.rec)); } catch {}
   else try { unlinkSync(LOCK); } catch {}
 };
@@ -284,21 +297,26 @@ const leave = (pid) => {
 let leaving = false;
 const takeSlot = (rec) => {
   writeFileSync(slotFile(process.pid), JSON.stringify(rec));
-  writeFileSync(ADMITTED, "");
   if (!leaving) process.on("exit", () => leave(process.pid));
   leaving = true;
 };
 
-/** Tries once to create the lock file; true when this process holds it. */
-const tryLock = async (rec) => {
+/** Creates the lock file holding `rec` unless it exists; true when it did. */
+const createLock = (rec) => {
   try {
     const fd = openSync(LOCK, "wx");
     writeSync(fd, JSON.stringify(rec));
     closeSync(fd);
+    return true;
   } catch (e) {
     if (e.code !== "EEXIST") throw e;
     return false;
   }
+};
+
+/** Tries once to create the lock file; true when this process holds it. */
+const tryLock = async (rec) => {
+  if (!createLock(rec)) return false;
   // a waiter that read the last holder's lock as stale just before this could still delete this one: look again
   // once that moment has passed, and wait on whoever holds it if it isn't still ours
   await sleep(300);
@@ -357,40 +375,52 @@ async function watchdog(pid, key) {
       return e.code === "EPERM";
     }
   };
+  const children = () => {
+    try {
+      return execFileSync("pgrep", ["-P", String(pid)], { encoding: "utf8" }).split(/\s+/).filter(Boolean).map(Number);
+    } catch (e) {
+      return e.status === 1 ? [] : null; // 1: none
+    }
+  };
   let kids = [];
   let heldFrom = null;
   let heldTo = null;
   const base = new Map(); // pid → its CPU when first seen while holding
   const last = new Map();
   while (alive()) {
-    const procs = processes();
     const slot = readJson(slotFile(pid));
     const holding = slot?.pid === pid;
+    // while it waits, only its children (as cheap as the shell loop this was); while it holds, every process under it
+    const procs = holding ? processes() : null;
     if (procs) {
       kids = [...procs].filter(([k, p]) => p.ppid === pid && k !== process.pid).map(([k]) => k);
-      if (holding) {
-        const first = heldFrom === null;
-        heldFrom ??= Date.now();
-        heldTo = Date.now();
-        const tree = [pid];
-        for (let i = 0; i < tree.length; i++) for (const [k, p] of procs) if (p.ppid === tree[i] && k !== process.pid) tree.push(k);
-        for (const k of tree) {
-          const { cpu } = procs.get(k);
-          if (!base.has(k)) base.set(k, first ? cpu : 0); // what came before the slot isn't counted
-          last.set(k, cpu);
-        }
+      const first = heldFrom === null;
+      heldFrom ??= Date.now();
+      heldTo = Date.now();
+      const tree = [pid];
+      for (let i = 0; i < tree.length; i++) for (const [k, p] of procs) if (p.ppid === tree[i] && k !== process.pid) tree.push(k);
+      for (const k of tree) {
+        const { cpu } = procs.get(k);
+        if (!base.has(k)) base.set(k, first ? cpu : 0); // what came before the slot isn't counted
+        last.set(k, cpu);
       }
+    } else if (!holding) {
+      kids = (children() ?? kids).filter((k) => k !== process.pid);
     }
     if (holding) {
       // the lock file is up while any slot is held: two holders leaving at once can leave it naming a gone one
       const holder = readHolder();
-      if (!existsSync(LOCK)) {
+      const gone = (p) => {
         try {
-          const fd = openSync(LOCK, "wx");
-          writeSync(fd, JSON.stringify(slot));
-          closeSync(fd);
-        } catch {}
-      } else if (holder && holder.pid !== pid && isStale(LOCK, holder, startTimes([holder.pid])) && readHolder()?.pid === holder.pid) {
+          process.kill(p, 0);
+          return false;
+        } catch (e) {
+          return e.code === "ESRCH";
+        }
+      };
+      if (!existsSync(LOCK)) {
+        try { createLock(slot); } catch {}
+      } else if (holder && holder.pid !== pid && gone(holder.pid) && readHolder()?.pid === holder.pid) {
         try { writeAtomic(LOCK, JSON.stringify(slot)); } catch {}
       }
     }
@@ -402,7 +432,7 @@ async function watchdog(pid, key) {
   if (sec > 0 && sec >= settings(process.env).minRecordedSec) {
     let cpu = 0;
     for (const [k, c] of last) cpu += c - base.get(k);
-    recordRun(key, cpu / sec, sec);
+    await recordRun(key, cpu / sec, sec);
   }
 }
 
@@ -441,7 +471,8 @@ export async function holdHeavyLock(what, { kind } = {}) {
     if (holder?.pid === process.pid) {
       // the lock file in this waiter's name: its watchdog kept it up for a slot this backed off from (joinSlots), in
       // the moment between the two. Never wait on oneself
-      if (readHolder()?.pid === process.pid) try { unlinkSync(LOCK); } catch {}
+      leave(process.pid);
+      await sleep(200);
       continue;
     }
     const mine = live.findIndex((t) => t.file === ticket);
@@ -457,6 +488,7 @@ export async function holdHeavyLock(what, { kind } = {}) {
         if (isStale(LOCK, holder, starts) && readHolder()?.pid === holder?.pid) try { unlinkSync(LOCK); } catch {}
         if (await tryLock(rec)) {
           takeSlot(rec);
+          writeFileSync(ADMITTED, "");
           dropTicket();
           return;
         }
@@ -466,6 +498,7 @@ export async function holdHeavyLock(what, { kind } = {}) {
         try { lastAdmit = statSync(ADMITTED).mtimeMs; } catch {}
         const d = decide({ me: { what, kind, key }, holders, cost, headroom, lastAdmit });
         if (d.ok && (await joinSlots(rec))) {
+          writeFileSync(ADMITTED, "");
           console.warn(`${what}: started beside ${holders.map((h) => h.what).join(", ")} (${d.why})`);
           dropTicket();
           return;
@@ -473,14 +506,15 @@ export async function holdHeavyLock(what, { kind } = {}) {
         why = d.why;
       }
     }
-    // said again when the line, the holders or the reason change (their numbers only every 5 min), and not in the
-    // moment between two holders
+    // said again when who's ahead or running or the reason change (the reason's numbers only every 5 min), and not in
+    // the moment between two holders
     const now = holders.length
       ? `${ahead.length ? `#${ahead.length + 1} in line for the heavy lock, behind ${ahead.map((t) => describe(t.rec)).join("; ")}` : "first in line for the heavy lock"}; ${holders.length} running: ${holders.map(describe).join("; ")}${why ? `; ${why}` : ""}`
       : "";
-    if (now && (shape(now) !== shape(said) || Date.now() - saidAt > 300000)) {
+    const saying = [ahead.map((t) => t.pid), holders.map((h) => h.pid), shape(why ?? "")].join("|");
+    if (now && (saying !== said || Date.now() - saidAt > 300000)) {
       console.warn(`${now}. HEAVY_LOCK=0 skips the wait`);
-      said = now;
+      said = saying;
       saidAt = Date.now();
     }
     for (const h of ahead.length ? [] : holders) {

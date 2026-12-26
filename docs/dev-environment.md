@@ -73,8 +73,8 @@ Chrome a killed capture had left running for 15 hours (~36%). Killing that Chrom
   - `kind`: `"browser"` (the default) shares the Mac. `"unity"` shares it too, but one Unity at a time
     (`HEAVY_UNITY_MAX`, 1): Roslyn's compiler servers share one pipe name per install (CS2012), each Unity takes 3 GB or
     more, and Metal's shader compiler is shared. `"exclusive"` runs alone, for anything that measures time, memory or
-    performance: `story_memory.mjs`, `viewer_room_memory.mjs`, `story_audio_slow.mjs`, `story_load.mjs` and
-    `live_cache.mjs`. A `what` starting with `Unity` is `"unity"` when no kind is given (hasu-campus's `run_unity.mjs`).
+    performance: `story_memory.mjs`, `viewer_room_memory.mjs`, `story_audio_slow.mjs`, `story_load.mjs`,
+    `live_cache.mjs` and `live_perf.mjs`. A `what` starting with `Unity` is `"unity"` when no kind is given (hasu-campus's `run_unity.mjs`).
   - Waiters queue, first come first served: each leaves a ticket in `~/.cache/hasu-web-reader/heavy-queue/`
     (`<n>-<pid>.json`, n one past the highest there) and says its place, who's running and, when first, why it isn't
     starting yet. Only the first in line tries (every 0.5 s). Before the queue whoever polled first won: on 2026-12-21 a

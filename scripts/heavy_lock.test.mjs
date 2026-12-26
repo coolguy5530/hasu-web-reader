@@ -10,7 +10,7 @@ import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { decide, expectedCost, keyOf } from "./heavy_lock.mjs";
+import { decide, expectedCost, keyOf, thermalWarnings } from "./heavy_lock.mjs";
 
 const LOCK_URL = new URL("./heavy_lock.mjs", import.meta.url).href;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -320,6 +320,15 @@ test("expected cost: the median of the last 10 runs, or the kind's default", () 
   assert.equal(keyOf("Unity -runTests -testFilter X"), "Unity");
   assert.equal(keyOf("recon_render_server 8765"), "recon_render_server");
   assert.equal(keyOf(undefined), "?");
+});
+
+test("thermal warnings from pmset -g therm", () => {
+  const none = "Note: No thermal warning level has been recorded\nNote: No performance warning level has been recorded\nNote: No CPU power status has been recorded\n";
+  assert.equal(thermalWarnings(none), "");
+  assert.equal(thermalWarnings("Thermal Warning Level = 0\n CPU_Speed_Limit \t= 100\n CPU_Available_CPUs \t= 18\n"), "");
+  assert.equal(thermalWarnings("Thermal Warning Level = 2\n"), "Thermal Warning Level = 2");
+  assert.equal(thermalWarnings(" CPU_Speed_Limit \t= 80\n"), "CPU_Speed_Limit \t= 80");
+  assert.equal(thermalWarnings(null), null);
 });
 
 test("a copy from before the queue or the slots (lock file only) never holds it beside anyone", async (t) => {
