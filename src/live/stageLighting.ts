@@ -1296,6 +1296,8 @@ export async function createLightbakeMaterial(
   const layers = !lmUnlit && !urpLit && !shader.includes("Both_Simple");
   const transparent = urpLit ? f._Surface === 1 : src.transparent;
   const plainAdd = PLAIN_ADD_SHADER.test(shader);
+  // the clip reads _Base_color alone (unassigned: the shader's white, never discarded), not a stale baseSlot fallback
+  const plainClip = plainAdd && textures._Base_color !== undefined;
   const lightColor = light && pbr
     ? new THREE.Vector3(light.color[0], light.color[1], light.color[2]).multiplyScalar(light.intensity)
     : new THREE.Vector3();
@@ -1332,7 +1334,7 @@ export async function createLightbakeMaterial(
       uAColor: { value: CHANNELS.map((ch) => vec3Of(c[`_A_Lightmap_${ch}`], 0)) },
       uAIntensity: { value: CHANNELS.map((ch) => f[`_A_Lightmap_${ch}_Intensity`] ?? 1) },
       // the export's alphaCutoff (export_live_stage.py picks the shader's threshold), or PLAIN_ADD_SHADER's own clip
-      uAlphaTest: { value: plainAdd ? (f._Threshold ?? 0.5) : src.alphaTest },
+      uAlphaTest: { value: plainAdd ? (plainClip ? (f._Threshold ?? 0.5) : 0) : src.alphaTest },
       uBlend: { value: transparent ? 1 : 0 },
     },
     transparent,
