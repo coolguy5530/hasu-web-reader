@@ -1226,15 +1226,21 @@ and 105-ep8-part8 monochrome; 2026-12-16, 5.1.0 code):
 ## Screen fades (`Tecotec.Transition*Command`, `TransitionAnimationManager`)
 
 `[<fade>_イン|_アウト <picture> <sec> <r> <g> <b> [完了待ち]]`: `TransitionCommand.OnExecute` (5.1.0 RVA 0x4145804) reads the
-time from rValue 0 and the colour from rValues 1–3 ÷ 255 (white when there are fewer than 3), and a picture other than
+time from rValue 0 and the colour from rValues 1–3 ÷ 255 (white when there are fewer than 3; all 4,801 fades in the
+scripts give the three, 2026-12-26), and a picture other than
 `画像指定なし` replaces the colour with white × the picture. `TransitionAnimationManager` (0x4179C44 `Init`:
 `Resources.Load("Materials/<name>")`, the APK's resources.assets) plays each kind with its own material on one UI
 `transitionImage` (alpha blended); `TransitionAnimBase.UpdateAnim` (0x417A520) tweens the material's amount from
 `From` to `To` linearly over the time on `Time.deltaTime`: 0 → 1 for `_イン`, 1 → 0 for `_アウト`; an `_アウト` turns the
 image off at its end. The reader draws every fade on App's `.story-fade` layer (`applyFade` in `StageCanvas.tsx`):
 
-- **`暗転_…`, `ブラックアウト_…`** (`BlackOut`, `Unlit/BlackOut`): the colour at alpha = the amount (`_ColorAmount`), a flat
-  fade. `円_…` is drawn the same way for now (its material isn't ported).
+- **`暗転_…`** (4,003 uses; `TransitionBlackOutIn/OutCommand` → `BlackOut`, `Unlit/BlackOut`): the colour at alpha = the
+  amount (`_ColorAmount`), a flat fade.
+- **`ブラックアウト_…`** (781 uses in 162 parts; `TransitionBlackOutXIn/OutCommand`, lambdas at 0x41461A0 / 0x41463BC):
+  the `BlackOutX` below from the right (`FromDirectionType.Right`, `_ColorPosX` 0: alpha A·(1 + u)). Still drawn as the
+  flat fade (#603).
+- **`円_…`** (2 uses, 104-ep13-part12; `TransitionDoubleDarklingIn/OutCommand` → `DoubleDarkling`): drawn as the flat
+  fade, its material not ported (#604).
 - **`ブラックアウトフロムレフト_…`** (#123, 2026-12-26; 15 uses in 7 parts; `TransitionBlackOutXFromLeftIn/OutCommand`,
   RVAs 0x41456F8 / 0x4145E00, calling `BlackOutX(Normal|Reverse, Left, params)`, 0x417A214): the `BlackOutX` material
   (`Unlit/BlackOutX`, path id 168, shader 953) with `_ColorPosX` 1 (`FromDirectionType.Left`; `Center` would be 0.5,
@@ -1245,9 +1251,12 @@ image off at its end. The reader draws every fade on App's `.story-fade` layer (
   A = 0.5 and the right at 1, and an `_アウト` clears the right first. Not a hard-edged wipe. The build marks the fade
   `wipe: "left"`; the reader's layer then draws a gradient whose 21 stops are A·(2 − u) (each clamped to 1 on its own,
   within 0.025 of the program's per-pixel clamp), with A the registered custom property `--story-wipe` (`index.css`)
-  transitioned linearly, so it pauses with the stage like the flat fade's opacity. Both kinds are clear at 0 and cover
-  at 1, so a fade of one kind after the other (a `暗転_イン` lifted by a `ブラックアウトフロムレフト_アウト`) starts from
-  the cover the first left. Until then it was drawn as the flat black fade.
+  transitioned linearly, so it pauses with the stage like the flat fade's opacity. As in the game (`PlayAnim` sets the
+  amount to `From` with the timer at 0) it starts from 0 (`_イン`) or 1 (`_アウト`) whatever the cover shows; both
+  kinds are clear at 0 and cover at 1, so after the other kind has finished (a `暗転_イン` lifted by a
+  `ブラックアウトフロムレフト_アウト`) nothing jumps. A custom property's transition repaints the gradient on the main
+  thread each frame where the flat fade's opacity runs on the compositor; it lasts 0.5–2 s, 15 times in the story.
+  Until then it was drawn as the flat black fade.
 
 ## Props and hand props (`ItemShowCommand`, `Tecotec.CharaItem*Command`)
 

@@ -206,6 +206,11 @@ def split_mnemonic(args: list[str]) -> tuple[list[str], list[list[float]]]:
     return strings, vectors
 
 
+def vec3_at(vectors: list[list[float]], i: int, default: list[float]) -> list[float]:
+    """The mnemonic's vector `i` (split_mnemonic), or `default` when the command has none there or it isn't x,y,z."""
+    return vectors[i] if len(vectors) > i and len(vectors[i]) == 3 else default
+
+
 def sound_operands(args: list[str]) -> tuple[list[str], list[float]]:
     """A sound command's names and numbers, apart: the game reads them from the StoryMnemonic's separate sValues /
     rValues lists (GetSValue / GetRValue), so 10301301's `[BGMボリューム変更 0.3 bgm_… bgm_… 3]` is volume 0.3 over 3 s.
@@ -1319,8 +1324,9 @@ def compile_script(
             alias = args[1]
             prop_id = prop_by_alias.setdefault(alias, args[0])
             _, vectors = split_mnemonic(args[2:])
-            vec_or = lambda i, d: vectors[i] if len(vectors) > i and len(vectors[i]) == 3 else d
-            pos, scale, rot = vec_or(0, [0.0, 0.0, 0.0]), vec_or(1, [1.0, 1.0, 1.0]), vec_or(2, [0.0, 0.0, 0.0])
+            pos = vec3_at(vectors, 0, [0.0, 0.0, 0.0])
+            scale = vec3_at(vectors, 1, [1.0, 1.0, 1.0])
+            rot = vec3_at(vectors, 2, [0.0, 0.0, 0.0])
             holder = item_holder.get(alias)
             if holder is not None:
                 c = state["characters"].get(holder)
@@ -1375,9 +1381,8 @@ def compile_script(
                 continue
             char_name, where, prop_id, key = strings[:4]
             if cmd == "キャラ小物直接表示":
-                vec_or = lambda i, d: vectors[i] if len(vectors) > i and len(vectors[i]) == 3 else d
-                item = {"bone": where, "socketPath": None, "position": vec_or(0, [0.0, 0.0, 0.0]),
-                        "rotation": vec_or(1, [0.0, 0.0, 0.0]), "scale": vec_or(2, [1.0, 1.0, 1.0])}
+                item = {"bone": where, "socketPath": None, "position": vec3_at(vectors, 0, [0.0, 0.0, 0.0]),
+                        "rotation": vec3_at(vectors, 1, [0.0, 0.0, 0.0]), "scale": vec3_at(vectors, 2, [1.0, 1.0, 1.0])}
             else:
                 socket = ITEM_SOCKETS.get(where)
                 if socket is None:

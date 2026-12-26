@@ -2371,32 +2371,32 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
     if (durationSec <= 0.001) storyCamFovRef.current = fov;
   };
 
-  // Show or clear the fade overlay (暗転 = black, ブラックアウト, 円 wipes drawn as plain fades; ブラックアウトフロムレフト as
-  // the game's BlackOutX, blackOutXGradient). Both kinds are clear at 0 and cover the stage at 1, as the game's materials
-  // on its one transition image do, so a fade of one kind starts from where the other left the cover.
+  // Show or clear the fade overlay (暗転 a flat fade as the game's; ブラックアウト, the BlackOutX from the right, #603, and
+  // 円, DoubleDarkling, #604, drawn flat too; ブラックアウトフロムレフト as the game's BlackOutX, blackOutXGradient). A BlackOutX starts from its From whatever the cover shows (PlayAnim,
+  // 0x4178E60, sets the amount to From and the timer to 0): 0 for _イン, 1 for _アウト. Leaving it for a flat fade, the
+  // flat one starts from its own From the same way.
   const applyFade = (fade: StageSnapshot["fade"] | undefined, durationSec: number) => {
     const el = fadeRef.current;
     if (!el || !fade) return;
     const wipe = fade.wipe === "left";
-    const wasWipe = el.dataset.wipe === "left";
-    if (wipe !== wasWipe) {
-      const shown = getComputedStyle(el);
-      const now = (wasWipe ? parseFloat(shown.getPropertyValue("--story-wipe")) : parseFloat(shown.opacity)) || 0;
+    const from = fade.active ? "0" : "1";
+    if (wipe) {
       el.style.transition = "none";
-      if (wipe) {
-        el.style.backgroundColor = "transparent";
-        el.style.opacity = "1";
-        el.style.setProperty("--story-wipe", String(now));
-      } else {
-        el.style.backgroundImage = "none";
-        el.style.opacity = String(now);
-      }
-      el.dataset.wipe = wipe ? "left" : "";
+      el.style.backgroundColor = "transparent";
+      el.style.backgroundImage = blackOutXGradient(fade.color || "#000000");
+      el.style.opacity = "1";
+      el.style.setProperty("--story-wipe", from);
+      el.dataset.wipe = "left";
       void el.offsetWidth; // (the transition below starts from there)
+    } else if (el.dataset.wipe === "left") {
+      el.style.transition = "none";
+      el.style.backgroundImage = "none";
+      el.style.opacity = from;
+      el.dataset.wipe = "";
+      void el.offsetWidth;
     }
     el.style.transition = durationSec > 0 ? `${wipe ? "--story-wipe" : "opacity"} ${durationSec}s linear` : "none";
     if (wipe) {
-      el.style.backgroundImage = blackOutXGradient(fade.color || "#000000");
       el.style.setProperty("--story-wipe", fade.active ? "1" : "0");
     } else {
       el.style.backgroundColor = fade.color || "#000000";
