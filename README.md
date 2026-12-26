@@ -164,7 +164,7 @@ supplied movie. Keep the movie, the pose data and the soundtrack out of Git and 
 
 **Hana Sakeba Yume Kakeru** (M18, #86) is the movie's song on the field stage (M14). Stand on the field in front of the
 runways' round ends and press **E** or **Start performance** (on the decks E still works the curtain). The camera
-follows the song's 110 takes in the supplied movie (10:49.5 to 14:15): over the crowd, onto each unit at a runway's round
+follows the song's 110 takes in the supplied movie (10:50.8 to 14:15.5): over the crowd, onto each unit at a runway's round
 end, up over the middle runway, behind the stage out to the grandstand. The curtain closes over the floral panel and
 parts on the staircase at the film's cue, 12:45, and the walk's set comes back afterwards. The sky is the day dome of the
 story's school yard set (`ppadv159_schoolyard`) while it plays. Drag and scroll as at Hikari; **Esc** or **Leave**

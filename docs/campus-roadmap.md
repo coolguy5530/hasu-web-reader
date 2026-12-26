@@ -36,7 +36,7 @@ hasu-web-reader's `docs/data-not-from-the-dump.md`, or a bucket write).
 ## M18 — Hana Sakeba Yume Kakeru on the field stage (#86)
 
 Follow-up to M14 and M16: the second of the movie's MVs. ハナ咲けばユメ駆ける plays in the supplied movie from
-10:49.5 to about 14:15 (chapter 4). The clip M14's stage was modelled on (w1gp3F1zKS8) is that stretch of the film,
+10:50.82 to 14:15.51 (chapter 4). The clip M14's stage was modelled on (w1gp3F1zKS8) is the film from 1.31 s before it,
 uncut: 25 six-second windows agree to the millisecond. The game has four cards for the song but no music, timeline or
 MV, so the movie is the motion source ([approved](data-not-from-the-dump.md)).
 
@@ -62,7 +62,9 @@ PR 1 (`HanaSakebaPerformance`, `HanaSakebaCamera`, `MovieTakes`):
 - The crest above the arch is 1.45 m higher, as the wide shots have it.
 - The day is the story's school yard set laid on the campus track.
 - Close-ups are framed on where the members would stand; the dance's detected joints fit them in PR 2.
-- The song's start in the film is the clip's first sample (10:49.506) until the supplied song is aligned.
+- The song (the fandom wiki's Ogg, 204.693 s, the user's link, 2026-12-26) starts at 650.820 s in the film: 25
+  six-second windows agree to within the 8 kHz alignment's ±0.06 ms, with no edit between (PR 1 had the clip's first sample,
+  1.31 s earlier).
 - Left for later: the rose niches inside the staircase hall.
 
 ## M17 — Walk to a Fes×LIVE and start it there (#34)
