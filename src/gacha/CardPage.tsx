@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { ArrowLeft, Captions, ChevronLeft, ChevronRight, Expand, ListMusic, LoaderCircle, Pause, Play, RotateCcw, RotateCw, Shrink, Sparkles, X } from "lucide-react";
+import { ArrowLeft, Captions, ChevronDown, ChevronLeft, ChevronRight, Expand, ListMusic, LoaderCircle, Pause, Play, RotateCcw, RotateCw, Shrink, Sparkles, X } from "lucide-react";
 import { assetUrl } from "../remoteAssets";
 import { GameRange } from "../components/GameRange";
 import { MemberBadge } from "../components/MemberBadge";
@@ -12,9 +12,10 @@ import { CardCorner } from "./CardCorner";
 import { cardTitle, frameOf, fullArt, getMovie, homeFor, homeMovie, RARITY_ORDER, RARITY_TEXT, thumb, listThumb, type CardEntry, type CardsFile } from "./cards";
 import { isVertical, Segmented } from "./CardViewer";
 import { gachaSound, loadSoundJson, useActiveVoice, type ActiveVoice } from "./sound";
-import { cueAt, HeroVoiceSubtitles, useActiveVoiceSub } from "./CardVoiceSubtitles";
+import { cueAt, HeroVoiceSubtitles, useActiveVoiceSub, VoiceRowBody } from "./CardVoiceSubtitles";
 import { BAR_TEXT, fmtLength, LineDownload, VoiceBar, VoiceDock, VoicePicker } from "./VoiceBar";
 import { obtainedAt } from "./cardList";
+import { LimitBreakRow } from "./LimitBreakPanel";
 import { useMedia } from "../useMedia";
 import { CornerLoading, HeldLayers, useHeldView, useImageReady, ViewVideo } from "./cardMedia";
 import { canFullscreen, elementFullscreen, enterFullscreen, exitFullscreen, useIsFullscreen, type WebkitVideo } from "./fullscreen";
@@ -71,7 +72,7 @@ export const PAGE_TEXT = {
     moods: ["", "ハッピー", "ニュートラル", "メロウ"],
     skills: "スキル", sis: "スクールアイドルステージ", rg: "リズムゲーム",
     sisKinds: ["スペシャルアピール", "スキル", "特性"], rgKinds: ["センタースキル", "スキル", "センター特性"], ex: "EXスペシャルアピール",
-    none: "なし", voices: "ボイス", play: "再生", stop: "停止",
+    none: "なし", voices: "ボイス", play: "再生", stop: "停止", showText: "セリフを表示", hideText: "セリフを閉じる", expandAll: "すべて開く", collapseAll: "すべて閉じる",
     voiceName: (cue: string, name: string | null) =>
       name ?? ({ gacha_0001: "ガチャ 1", gacha_0002: "ガチャ 2", training_0001: "特訓", message_0001: "ボイスメッセージ", spappeal_0101: "スペシャルアピール発動 2", spduet_0101: "デュエット" } as Record<string, string>)[cue] ?? cue,
     obtain: "入手", firstGacha: "初登場", firstGachaText: (d: string) => `${d} のガチャ`, featured: "ピックアップされたガチャ", pool: "排出されたガチャ",
@@ -101,7 +102,7 @@ export const PAGE_TEXT = {
     moods: ["", "Happy", "Neutral", "Mellow"],
     skills: "Skills", sis: "School Idol Stage", rg: "Rhythm game",
     sisKinds: ["Special appeal", "Skill", "Trait"], rgKinds: ["Center skill", "Skill", "Center trait"], ex: "EX special appeal",
-    none: "None", voices: "Voices", play: "Play", stop: "Stop",
+    none: "None", voices: "Voices", play: "Play", stop: "Stop", showText: "Show text", hideText: "Hide text", expandAll: "Expand all", collapseAll: "Collapse all",
     voiceName: (cue: string, _name: string | null) =>
       ({ gacha_0001: "Gacha 1", gacha_0002: "Gacha 2", livestart_0001: "Live start", skill_0001: "Skill", spappeal_0001: "Special appeal", spappeal_0101: "Special appeal 2", spduet_0101: "Duet", training_0001: "Training", message_0001: "Voice message" } as Record<string, string>)[cue] ?? cue,
     obtain: "How to get", firstGacha: "First out", firstGachaText: (d: string) => `in a gacha on ${d}`, featured: "Featured on", pool: "In the pool of",
@@ -129,12 +130,14 @@ type MediaKind = "art" | "home" | "get" | "training";
 
 const STAT_COLOR = ["#ff7eb3", "#6fdca0", "#73b9ff", "#c2a3ff"];
 
-export function CardPage({ series, cards, index, lang, save, list, onBack, onOpen, onMember, gachaHref, header, topOffset }: {
+export function CardPage({ series, cards, index, lang, save, onSave, list, onBack, onOpen, onMember, gachaHref, header, topOffset }: {
   series: number;
   cards: CardsFile;
   index: GachaIndex | null;
   lang: Lang;
   save?: GachaSave;
+  /** the save changed here (a limit break): the page's owner keeps and stores it */
+  onSave?: (next: GachaSave) => void;
   /** the list as filtered, for prev / next */
   list: number[];
   onBack: () => void;
@@ -238,6 +241,7 @@ export function CardPage({ series, cards, index, lang, save, list, onBack, onOpe
   }, [!!card]);
   const docked = stageAway && !full && !!pageVoice && !pageVoice.ended;
   const dockSub = useActiveVoiceSub(series, detail, card?.m[0] ?? null, docked);
+  const dockLine = dockSub.cueIdx >= 0 ? dockSub.cues[dockSub.cueIdx] ?? null : null;
   const [stageIdx, setStageIdx] = useState(-1);
   const [level, setLevel] = useState(0);
   const [mode, setMode] = useState<"sis" | "rg">("sis");
@@ -377,7 +381,7 @@ export function CardPage({ series, cards, index, lang, save, list, onBack, onOpe
           <ListMusic size={16} />
         </button>
       )}
-      {detail?.voiceText && (
+      {(detail?.voiceText || detail?.voiceEn) && (
         <button
           type="button"
           onClick={() => {
@@ -449,6 +453,7 @@ export function CardPage({ series, cards, index, lang, save, list, onBack, onOpe
             replayRun={replayRun}
             trainingStartsLoop={trainingStartsLoop}
             detail={detail}
+            lang={lang}
             subsOn={subsOn}
             // the movie on screen, when the line on the channel is its own: it follows the line's clock
             movieVoice={pageVoice?.movie && pageVoice.source === media ? pageVoice : null}
@@ -579,6 +584,7 @@ export function CardPage({ series, cards, index, lang, save, list, onBack, onOpe
             {card.lt && <Tag>{STRINGS[lang].limiteds[card.lt]}</Tag>}
           </div>
           {save && <p className="mt-2 font-jp text-xs text-muted">{owned ? p.pulled(obtainedAt(owned)) : p.notPulled}</p>}
+          {save && owned && <LimitBreakRow series={series} costs={card.lbc} save={save} lang={lang} onSave={onSave} />}
 
           {failed && (
             <p className="mt-6 font-jp text-sm text-muted">
@@ -661,7 +667,7 @@ export function CardPage({ series, cards, index, lang, save, list, onBack, onOpe
         </div>
 
         <div className="px-3.5 pb-10 lg:col-start-1 lg:row-start-2 lg:px-0">
-          {detail?.voices && <Voices series={series} detail={detail} p={p} />}
+          {detail?.voices && <Voices series={series} detail={detail} defaultCid={card.m[0] ?? null} lang={lang} p={p} />}
 
           <Section title={p.obtain}>
             <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 font-jp text-sm">
@@ -713,7 +719,8 @@ export function CardPage({ series, cards, index, lang, save, list, onBack, onOpe
             voice={pageVoice}
             lang={lang}
             name={p.voiceName(pageVoice.cue, detail?.voices?.find((v) => v[0] === pageVoice.cue)?.[1] ?? null)}
-            subtitle={dockSub.cueIdx >= 0 ? dockSub.cues[dockSub.cueIdx]?.ja ?? null : null}
+            subtitle={dockLine ? (lang === "en" && dockLine.en) || dockLine.ja : null}
+            subtitleLang={lang === "en" && dockLine?.en ? "en" : "ja"}
             onBack={() => stageBox.current?.scrollIntoView({ behavior: "smooth", block: "center" })}
           />
         </>
@@ -756,7 +763,7 @@ function StageArt({ id, alt, onReady }: { id: number; alt: string; onReady: () =
  * line is on the channel follows the line's clock: held when it's held, and on a seek moved to the same point, in its
  * intro or, past it, its loop (a part not on screen loads from that point).
  */
-function Stage({ boxRef, full, nativeFull, card, series, media, artId, homeId, prev, next, onOpen, replayRun, trainingStartsLoop, detail, subsOn, movieVoice, onTap, pointer, subLift = 54, children }: {
+function Stage({ boxRef, full, nativeFull, card, series, media, artId, homeId, prev, next, onOpen, replayRun, trainingStartsLoop, detail, lang, subsOn, movieVoice, onTap, pointer, subLift = 54, children }: {
   boxRef: React.RefObject<HTMLDivElement>;
   /** full screen: it fills the screen, and a swipe doesn't leave the card */
   full: boolean;
@@ -771,11 +778,12 @@ function Stage({ boxRef, full, nativeFull, card, series, media, artId, homeId, p
   prev: number | null;
   next: number | null;
   onOpen: (s: number) => void;
-  /** goes up each time the movie is started over */
-  replayRun: number;
   /** the training movie's voice message: its loop alone, no intro */
   trainingStartsLoop: boolean;
+  /** goes up each time the movie is started over */
+  replayRun: number;
   detail: CardDetail | null;
+  lang: Lang;
   subsOn: boolean;
   movieVoice: ActiveVoice | null;
   /** a tap on the picture (not a swipe or a control); `mouse`: a click */
@@ -840,8 +848,8 @@ function Stage({ boxRef, full, nativeFull, card, series, media, artId, homeId, p
     const loop = lengths.current.get(`${series}:${kind}:loop`);
     return intro + at + (loop ? Math.max(0, Math.round((near - intro - at) / loop)) * loop : 0);
   };
-  const live = useRef({ movieVoice, pointAt, clockAt, run, subsOn, detail });
-  live.current = { movieVoice, pointAt, clockAt, run, subsOn, detail };
+  const live = useRef({ movieVoice, pointAt, clockAt, run, subsOn, detail, lang });
+  live.current = { movieVoice, pointAt, clockAt, run, subsOn, detail, lang };
   /** the line on the voice channel if it's the line of this card's `kind` of movie, as it is now (read from the channel:
    *  behind an iPhone's system player, the page may not have rendered its latest state yet) */
   const lineOf = (kind: string) => {
@@ -924,7 +932,7 @@ function Stage({ boxRef, full, nativeFull, card, series, media, artId, homeId, p
    * taken down as the full screen ends (inline, Safari would draw the track over the picture too).
    */
   const playerSubs = (el: WebkitVideo) => {
-    const track = [...el.textTracks].find((t) => t.label === PLAYER_SUBS) ?? el.addTextTrack("subtitles", PLAYER_SUBS, "ja");
+    const track = [...el.textTracks].find((t) => t.label === PLAYER_SUBS) ?? el.addTextTrack("subtitles", PLAYER_SUBS, live.current.lang);
     track.mode = "showing";
     const clear = () => [...(track.cues ?? [])].forEach((c) => track.removeCue(c));
     let text = "";
@@ -937,7 +945,8 @@ function Stage({ boxRef, full, nativeFull, card, series, media, artId, homeId, p
       let now = "";
       if (on && v?.series === series) {
         if (line?.cue !== v.cue || line.detail !== d) line = { cue: v.cue, detail: d, cues: voiceCuesFor(d, v.cue, card.m[0] ?? null) };
-        now = line.cues[cueAt(line.cues, gachaSound.voiceTime(v))]?.ja ?? "";
+        const c = line.cues[cueAt(line.cues, gachaSound.voiceTime(v))];
+        now = (c && ((live.current.lang === "en" && c.en) || c.ja)) ?? "";
       }
       if (now === text) return;
       text = now;
@@ -1101,7 +1110,7 @@ function Stage({ boxRef, full, nativeFull, card, series, media, artId, homeId, p
         }
       />
       {/* just above the bottom row of controls */}
-      <HeroVoiceSubtitles series={series} detail={detail} defaultCid={card.m[0] ?? null} enabled={subsOn} lift={subLift} />
+      <HeroVoiceSubtitles series={series} detail={detail} defaultCid={card.m[0] ?? null} lang={lang} enabled={subsOn} lift={subLift} fullscreen={full} />
       <CornerLoading waiting={held.waiting} progress={held.progress} className="right-3 top-3" />
       {children}
     </div>
@@ -1218,51 +1227,114 @@ function SkillCredit({ mode, src }: { mode: "sis" | "rg"; src?: string[] }) {
 /** The card's voice lines: one plays at a time on gachaSound's voice channel, so a tapped line takes over from a movie's
  *  (fading it out) and is subtitled over the picture; the movie's own line shows here too. A row's button pauses and
  *  plays its line (a movie's with its movie), as the play bar on the picture does. */
-function Voices({ series, detail, p }: { series: number; detail: CardDetail; p: (typeof PAGE_TEXT)["ja"] | (typeof PAGE_TEXT)["en"] }) {
-  const voice = useActiveVoice();
-  const current = voice?.series === series ? voice : null;
-  const playing = current?.cue ?? null;
+function Voices({ series, detail, defaultCid, lang, p }: { series: number; detail: CardDetail; defaultCid: number | null; lang: Lang; p: (typeof PAGE_TEXT)["ja"] | (typeof PAGE_TEXT)["en"] }) {
+  const { active, cues, cueIdx, barRef } = useActiveVoiceSub(series, detail, defaultCid);
+  const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
+  useEffect(() => setExpanded(new Set()), [series]);
+  const playing = active?.cue ?? null;
   // the line's file isn't in yet (its length comes with it)
-  const loading = !!current && !current.length;
+  const loading = !!active && !active.length;
   const toggle = (v: [string, string | null, 1?]) => {
     if (playing !== v[0]) gachaSound.playCardVoice(series, voiceUrl(series, v), v[0]);
     else gachaSound.toggle();
   };
-  const hasText = !!detail.voiceText && Object.keys(detail.voiceText).length > 0;
+  const toggleExpand = (cue: string) => {
+    setExpanded((prev) => {
+      const next = new Set(prev);
+      if (next.has(cue)) next.delete(cue);
+      else next.add(cue);
+      return next;
+    });
+  };
+  const hasJa = !!detail.voiceText && Object.keys(detail.voiceText).length > 0;
+  const humanSet = new Set(detail.voiceEnHuman ?? []);
+  const textCues = detail.voices!.filter((v) => !!(detail.voiceText?.[v[0]] || (lang === "en" && detail.voiceEn?.[v[0]]))).map((v) => v[0]);
+  const allExpanded = textCues.length > 0 && textCues.every((c) => expanded.has(c));
   return (
-    <Section title={p.voices}>
-      <ul className={hasText ? "space-y-2" : "grid grid-cols-1 gap-1.5 xs:grid-cols-2"}>
+    <Section
+      title={p.voices}
+      action={
+        textCues.length > 0 ? (
+          <button
+            type="button"
+            onClick={() => setExpanded(allExpanded ? new Set() : new Set(textCues))}
+            className={`font-jp text-xs text-action hover:underline ${FOCUS}`}
+          >
+            {allExpanded ? p.collapseAll : p.expandAll}
+          </button>
+        ) : undefined
+      }
+    >
+      <ul className="space-y-1.5">
         {detail.voices!.map((v) => {
           const on = playing === v[0];
+          const isOpen = expanded.has(v[0]);
           const len = detail.voiceLen?.[v[0]];
-          const text = detail.voiceText?.[v[0]];
+          const ja = detail.voiceText?.[v[0]];
+          const en = lang === "en" ? detail.voiceEn?.[v[0]] : undefined;
+          const isHuman = !!en && humanSet.has(v[0]);
+          const hasBody = !!(ja || en);
           return (
-            <li key={v[0]} className={text ? `rounded-lg bg-surface transition ${on ? "ring-1 ring-action" : ""}` : undefined}>
-              <button
-                type="button"
-                onClick={() => toggle(v)}
-                aria-pressed={on}
-                aria-busy={(on && loading) || undefined}
-                className={`relative flex h-11 w-full items-center gap-2.5 px-2.5 text-left font-jp text-xs ${text ? "rounded-t-lg hover:bg-[#182131]" : `rounded-md bg-surface ${on ? "ring-1 ring-action" : "hover:bg-[#182131]"}`} ${FOCUS}`}
-              >
-                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-action-gradient text-white" aria-hidden>
-                  {on && gachaSound.waiting(current) ? <LoaderCircle size={12} className="animate-spin" /> : on && current?.playing ? <Pause size={11} className="fill-white" /> : <Play size={11} className="ml-px fill-white" />}
-                </span>
-                {/* its file still coming in: a thin download line along the row */}
-                {on && loading && <LineDownload />}
-                <span className="min-w-0 flex-1 truncate font-medium">{p.voiceName(v[0], v[1])}</span>
-                {len !== undefined && <span className="shrink-0 font-sans text-[11px] tabular-nums text-muted">{fmtLength(len)}</span>}
-              </button>
-              {text && (
-                <p className="whitespace-pre-line border-t border-line/60 px-3 py-2 font-jp text-[13px] leading-relaxed text-fg/85">
-                  {text}
-                </p>
+            <li key={v[0]} className={`overflow-hidden rounded-lg bg-surface transition ${on ? "ring-1 ring-action" : ""}`}>
+              <div className="flex items-center">
+                <button
+                  type="button"
+                  onClick={() => toggle(v)}
+                  aria-pressed={on}
+                  aria-busy={(on && loading) || undefined}
+                  className={`relative flex h-11 min-w-0 flex-1 items-center gap-2.5 px-2.5 text-left font-jp text-xs hover:bg-[#182131] ${FOCUS}`}
+                >
+                  <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-action-gradient text-white" aria-hidden>
+                    {on && gachaSound.waiting(active) ? <LoaderCircle size={12} className="animate-spin" /> : on && active?.playing ? <Pause size={11} className="fill-white" /> : <Play size={11} className="ml-px fill-white" />}
+                  </span>
+                  {/* its file still coming in: a thin download line along the row */}
+                  {on && loading && <LineDownload />}
+                  <span className="min-w-0 flex-1 truncate font-medium">{p.voiceName(v[0], v[1])}</span>
+                  {en && (
+                    <span className={`shrink-0 rounded px-1.5 py-px font-sans text-[10px] ${isHuman ? "bg-action/15 text-action" : "bg-white/5 text-muted"}`}>
+                      {isHuman ? "LLLL Voices" : "AI"}
+                    </span>
+                  )}
+                  {len !== undefined && <span className="shrink-0 font-sans text-[11px] tabular-nums text-muted">{fmtLength(len)}</span>}
+                </button>
+                {hasBody && (
+                  <button
+                    type="button"
+                    onClick={() => toggleExpand(v[0])}
+                    aria-expanded={isOpen}
+                    aria-label={isOpen ? p.hideText : p.showText}
+                    title={isOpen ? p.hideText : p.showText}
+                    className={`flex h-11 w-10 shrink-0 items-center justify-center border-l border-line/50 text-muted hover:bg-[#182131] hover:text-fg ${FOCUS}`}
+                  >
+                    <ChevronDown size={15} className={`transition-transform duration-150 ${isOpen ? "rotate-180" : ""}`} />
+                  </button>
+                )}
+              </div>
+              {hasBody && (
+                <VoiceRowBody
+                  cues={on ? cues : []}
+                  active={on}
+                  expanded={isOpen}
+                  cueIdx={on ? cueIdx : -1}
+                  barRef={barRef}
+                  ja={ja}
+                  en={en}
+                  lang={lang}
+                  defaultCid={defaultCid}
+                  source={
+                    en
+                      ? isHuman
+                        ? { kind: "human", href: `https://ginkle.top/card/${series}/` }
+                        : { kind: "ai" }
+                      : undefined
+                  }
+                />
               )}
             </li>
           );
         })}
       </ul>
-      {hasText && <p className="mt-2 font-jp text-[11px] text-muted">{p.voiceCredit}</p>}
+      {lang === "ja" && hasJa && <p className="mt-2 font-jp text-[11px] text-muted">{p.voiceCredit}</p>}
     </Section>
   );
 }
