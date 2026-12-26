@@ -645,6 +645,12 @@ sub-group, up to the smallest). Port of the disassembly (RVAs in `controllers.ts
 - **Order:** the player applies them after the members' own tracks and before the ShaderPropertyGroups. No member of a
   control group has colour or intensity tracks of its own or sits in a ShaderPropertyGroup in 7.2.0, so the order
   Unity runs them in doesn't show.
+- **Checked** (2026-12-26) against the official videos of 0404, 0422, Regulus, 0424 and 0471 (`scripts/compare_mv.py`, the
+  re-exports served from a dev server): Regulus's crosses on the truss lights at 39 and 60 s and 0424's dimmed ones at
+  95 s now show as the official's; 0404, 0422 and 0471 show none in either at the times checked, and NEO's are unchanged.
+  Not the same: Regulus at 12–18 s, where the official has faint crosses on a few top-row lights and ours draws its 28
+  flares with nothing visible (the control values there are the ones that show at 60 s; the flare drawing, not these
+  tracks).
 
 ## Hidden dancers and props (2026-12-21)
 
