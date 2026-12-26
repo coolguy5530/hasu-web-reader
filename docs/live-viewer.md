@@ -72,7 +72,12 @@ recordings: the show timelines (`3d_timeline_*`) hold stage and camera clips, no
   `3d_timeline_*31*` (hall timelines exist only for 37–39), the MRS recording (`yyflll/20241128`, all 230
   segments) sends no CommandPacket, so no timeline starts, and stage 31's 138 beam decals and its lasers are
   stored disabled. ChLight on every layer or the ambient probe at intensity 1 wash it white or bluish white, not
-  brown, so neither of those is the missing piece.
+  brown, so neither of those is the missing piece. Stand-ins don't fit either (tried 2026-12-25 at the user's request,
+  as a fallback played for the whole stream, lighting and DMX, against the broadcast at 300 and 900 s): the house
+  lights `0031049371` / `0031049391` turn the whole hall dark blue, the MCs `0031036371` / `0031036391` dim it to a
+  grey brown, and under all four the floor stays near-black, where the broadcast shows the hall at its materials' own
+  values with the floor lit. Stage 38's versions can't reach this floor (their floor track targets
+  `Sc_bg038_Gakuen_all_00/…/stage_floor`, which stage 31 lacks). So the floor stays black.
   Timeline ids are `<7-digit program><2-digit stage><variant>` (`0031036 35 1` = talk program 31036 on
   stage 35) and stages 26/35/37/38/39 are one hall (same scene paths and fixture ids, bar a few props), so
   both exporters take `--stand-in-stages 37,39,38`: a missing timeline is read from the same program and

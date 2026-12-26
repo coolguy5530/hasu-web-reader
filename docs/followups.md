@@ -34,8 +34,9 @@ Other sessions have these. Check before starting something that overlaps.
 - **wm-20241128's concert-hall floor is black** (#535) (2026-12-25): the broadcast shows lit wood. #519 took it as fixed
   by #454, but that changed only props. Checked 2026-12-25: black is what the dump gives (Unity renders the game's
   scene the same; no stage-31 timeline exists and the recording starts none; docs/live-viewer.md, "Show lighting"),
-  so whatever lit the broadcast isn't in the dump. The user decides: leave it black, or light it with another hall
-  stage's MC timeline as a stand-in (an exception like 103期3月度's, its own row in data-not-from-the-dump.md).
+  so whatever lit the broadcast isn't in the dump. Stand-ins from the other hall stages' house-light and MC timelines
+  were tried the same day and all made the hall darker while leaving the floor black, so none was shipped. Left
+  black unless a source for that floor turns up.
 - **A paused seek on a phone holds the old frame while the cloth runs in** (#555) (2026-12-25, from #538): the 2 s
   pre-roll took 1.2 s for three members at a 4× CPU throttle, so about 3.5 s for a nine-member Fes×LIVE. Options: the
   members in view first, a shorter lead on phones, or the reset frame first and the settled one swapped in.
