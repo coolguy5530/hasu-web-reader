@@ -1307,12 +1307,20 @@ def compile_script(
         # with no SetParent: an instance a hand prop command attached (the same table, below) takes them in the bone's
         # space. 103-ep17-part4: Sayaka's hand cup `teacup02`, never let go (the hide names `teacup`), goes 2.5 m off her
         # hand at line 14 instead of onto the table, and Rurino's `teacup03` the same way as she's given it.
+        # The vectors are the mnemonic's own list (DoExecute, RVA 0x413A338, reads vec3Values 0-2), so a third string
+        # doesn't shift them: 103-ep17-part4's `[3Dオブジェクト表示 ppadv306_applepie applepie 01 0,-0.303,-2.777 …]` and
+        # its two baskets. LoadedResource parents the instance under GameObject.Find(<model space's name> + "/" +
+        # string 2) when there are 3 strings, and a Find that finds nothing throws (a NullReferenceException after the
+        # call at RVA 0x413A730), so the prop would never load; the recording has all three on the table at these
+        # model-space positions (lines 54 and 78), so `01` doesn't reach the strings or names nothing that moves them.
+        # Read by position until 2026-12-26 (#510): scale (0, -0.303, -2.777) at the origin, a squashed basket in front
+        # of line 57's camera.
         if cmd == "3Dオブジェクト表示" and len(args) >= 2:
             alias = args[1]
             prop_id = prop_by_alias.setdefault(alias, args[0])
-            pos = parse_vec(args[2], [0.0, 0.0, 0.0]) if len(args) >= 3 else [0.0, 0.0, 0.0]
-            scale = parse_vec(args[3], [1.0, 1.0, 1.0]) if len(args) >= 4 else [1.0, 1.0, 1.0]
-            rot = parse_vec(args[4], [0.0, 0.0, 0.0]) if len(args) >= 5 else [0.0, 0.0, 0.0]
+            _, vectors = split_mnemonic(args[2:])
+            vec_or = lambda i, d: vectors[i] if len(vectors) > i and len(vectors[i]) == 3 else d
+            pos, scale, rot = vec_or(0, [0.0, 0.0, 0.0]), vec_or(1, [1.0, 1.0, 1.0]), vec_or(2, [0.0, 0.0, 0.0])
             holder = item_holder.get(alias)
             if holder is not None:
                 c = state["characters"].get(holder)
@@ -1645,9 +1653,10 @@ def compile_script(
             continue
 
         # 6. Screen Fades
-        # ブラックアウトフロムレフト_* (TransitionBlackOutXFromLeftIn/OutCommand.DoExecute, 5.1.0 RVAs 0x41456F8 / 0x4145E00) is a wipe from the
-        # left played by TransitionAnimationManager; drawn as the black fade here (its wipe isn't ported). Unhandled until
-        # 2026-12-16, its _アウト never lifted the black: 103-ep17-part8 stayed black from line 16 on (15 uses).
+        # ブラックアウトフロムレフト_* (TransitionBlackOutXFromLeftIn/OutCommand.DoExecute, 5.1.0 RVAs 0x41456F8 / 0x4145E00) is
+        # TransitionAnimationManager.BlackOutX's darkening from the left (`wipe: "left"`, drawn by StageCanvas's applyFade;
+        # docs/story-reader.md, "Screen fades"); a black fade until 2026-12-26 (#123). Unhandled until 2026-12-16, its
+        # _アウト never lifted the black: 103-ep17-part8 stayed black from line 16 on (15 uses).
         if cmd in ("暗転_イン", "暗転_アウト", "ブラックアウト_イン", "ブラックアウト_アウト", "円_イン", "円_アウト",
                    "ブラックアウトフロムレフト_イン", "ブラックアウトフロムレフト_アウト"):
             is_in = cmd.endswith("_イン")
@@ -1658,8 +1667,9 @@ def compile_script(
                 else [0, 0, 0]
             )
             hex_color = "#ffffff" if rgb == [255, 255, 255] else "#000000"
-            state["fade"] = {"active": is_in, "color": hex_color, "duration": dur}
-            attach_event({"type": "fade", "command": cmd, "active": is_in, "color": hex_color, "duration": dur})
+            wipe = {"wipe": "left"} if cmd.startswith("ブラックアウトフロムレフト") else {}
+            state["fade"] = {"active": is_in, "color": hex_color, "duration": dur, **wipe}
+            attach_event({"type": "fade", "command": cmd, "active": is_in, "color": hex_color, "duration": dur, **wipe})
             # `完了待ち`: the timeline waits for the fade (TransitionCommand.IsWaitPlayEnd)
             if "完了待ち" in arg_str and dur > 0:
                 advance_time(dur)

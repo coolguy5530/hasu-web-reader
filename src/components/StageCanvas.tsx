@@ -99,6 +99,23 @@ const TAP_SLOP_PX = 8;
 const moveId = (ev: { type: string; timestampSec?: number }) => `${ev.type}@${ev.timestampSec}`;
 
 /**
+ * ブラックアウトフロムレフト's cover (#123), as the game draws it: TransitionAnimationManager.BlackOutX (5.1.0 RVA
+ * 0x417A214) puts resources.assets' `BlackOutX` material (`Unlit/BlackOutX`, alpha blended) on the transition image with
+ * `_ColorPosX` 1 (FromDirectionType.Left), `_XStartColor` the command's colour at alpha 0 and `_XEndColor` at alpha 1, and
+ * tweens `_ColorAmountX` (A) from 0 to 1 (_イン) or 1 to 0 (_アウト), linearly over the command's seconds
+ * (TransitionAnimBase.UpdateAnim, 0x417A520). Its fragment program mixes the colours by clamp(A + A·|_ColorPosX − u|),
+ * so the alpha at u (0 left, 1 right) is A·(2 − u): the left edge is covered at A = 0.5, the right at 1. A is
+ * `--story-wipe` (registered in index.css, so it transitions); each stop's alpha is clamped to 1 on its own, which draws
+ * the bend where the cover turns full within 0.025 of the program's.
+ */
+function blackOutXGradient(color: string): string {
+  const hex = /^#([0-9a-f]{6})$/i.exec(color)?.[1] ?? "000000"; // (the build writes #000000 or #ffffff)
+  const rgb = [0, 2, 4].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(" ");
+  const stops = Array.from({ length: 21 }, (_, i) => `rgb(${rgb} / calc(var(--story-wipe) * ${2 - i / 20})) ${i * 5}%`);
+  return `linear-gradient(to right, ${stops.join(", ")})`;
+}
+
+/**
  * A story command's Unity rotation (localEulerAngles in degrees, applied Z, then X, then Y) for a
  * model exported with x mirrored (scripts/export_costume.py) in the reader's z-flipped world:
  * S_z·R·S_x = Ry(180 - ry)·Rx(rx)·Rz(-rz), i.e. Euler (rx, 180 - ry, -rz) in YXZ order. For a pure
@@ -2354,13 +2371,37 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
     if (durationSec <= 0.001) storyCamFovRef.current = fov;
   };
 
-  // Show or clear the fade overlay (暗転 = black, ブラックアウト, 円 wipes drawn as plain fades).
+  // Show or clear the fade overlay (暗転 = black, ブラックアウト, 円 wipes drawn as plain fades; ブラックアウトフロムレフト as
+  // the game's BlackOutX, blackOutXGradient). Both kinds are clear at 0 and cover the stage at 1, as the game's materials
+  // on its one transition image do, so a fade of one kind starts from where the other left the cover.
   const applyFade = (fade: StageSnapshot["fade"] | undefined, durationSec: number) => {
     const el = fadeRef.current;
     if (!el || !fade) return;
-    el.style.transition = durationSec > 0 ? `opacity ${durationSec}s linear` : "none";
-    el.style.backgroundColor = fade.color || "#000000";
-    el.style.opacity = fade.active ? "1" : "0";
+    const wipe = fade.wipe === "left";
+    const wasWipe = el.dataset.wipe === "left";
+    if (wipe !== wasWipe) {
+      const shown = getComputedStyle(el);
+      const now = (wasWipe ? parseFloat(shown.getPropertyValue("--story-wipe")) : parseFloat(shown.opacity)) || 0;
+      el.style.transition = "none";
+      if (wipe) {
+        el.style.backgroundColor = "transparent";
+        el.style.opacity = "1";
+        el.style.setProperty("--story-wipe", String(now));
+      } else {
+        el.style.backgroundImage = "none";
+        el.style.opacity = String(now);
+      }
+      el.dataset.wipe = wipe ? "left" : "";
+      void el.offsetWidth; // (the transition below starts from there)
+    }
+    el.style.transition = durationSec > 0 ? `${wipe ? "--story-wipe" : "opacity"} ${durationSec}s linear` : "none";
+    if (wipe) {
+      el.style.backgroundImage = blackOutXGradient(fade.color || "#000000");
+      el.style.setProperty("--story-wipe", fade.active ? "1" : "0");
+    } else {
+      el.style.backgroundColor = fade.color || "#000000";
+      el.style.opacity = fade.active ? "1" : "0";
+    }
   };
 
   // Apply [ライト回転] and [ライト光源色変更] (LightRotateCommand / LightColorCommand -> StoryScene.directionalLight)

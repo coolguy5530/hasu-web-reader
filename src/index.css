@@ -14,6 +14,14 @@
   line-gap-override: 8.92%;
 }
 
+/* The story's ブラックアウトフロムレフト cover (StageCanvas's applyFade / blackOutXGradient), registered so a transition
+   runs it (and pauses with the stage); a browser without @property jumps to the end. */
+@property --story-wipe {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 0;
+}
+
 /* The colour tokens (tailwind.config.js, docs/ui.md "Tokens"), as rgb channels so opacity modifiers work. Dark is
    every page's look; `data-theme="dark"` brings it back inside a light page (the entrance's scrim, over a photo). */
 :root,

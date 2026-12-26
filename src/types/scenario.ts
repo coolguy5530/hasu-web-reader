@@ -242,6 +242,8 @@ export interface FadeState {
   active: boolean;
   color: string;
   duration: number;
+  /** ブラックアウトフロムレフト: the game's BlackOutX darkening from the left (StageCanvas's blackOutXGradient), not a flat fade */
+  wipe?: "left";
 }
 
 export interface AmbienceBed {
