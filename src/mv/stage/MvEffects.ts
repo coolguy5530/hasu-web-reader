@@ -464,6 +464,62 @@ function integral2(c: Curve, x: number, rand: number): number {
   return a + (tableLerp(tables[1], x, 1, 0) - a) * rand;
 }
 
+/** the gravity tables' steps: a star's modifier spikes within 0.8 % of its duration (Regulus) */
+const GRAVITY_STEPS = 2048;
+const gravityTables = new WeakMap<MinMaxCurve, Float64Array[]>();
+
+/**
+ * How far gravity has pulled a particle (× 9.81 m/s², down) from its birth to now (clock times): Unity 2022.3 reads the
+ * gravity modifier at the system's normalised time every step (measured 2026-12-26: a curve 0 at the start, 0.529 at
+ * 2.7 %, 0 at the end, on a 5.5 s system; particles born at 0 and 1 s, living 2 or 5.5 s, all fell by the curve at the
+ * system's time, not at their age or birth). So the travel is ∫ from birth to now of (now − τ) · modifier(τ / duration)
+ * dτ: n (G₁(n) − G₁(b)) − (G₂(n) − G₂(b)), G₁ = ∫ m, G₂ = ∫ τ m, over the loops (a looping system's time wraps, a stopped
+ * one's holds at its end). Constant modifiers are the same as reading it at birth.
+ */
+function gravityTravel(em: Emitter, birth: number, now: number, rand: number): number {
+  const c = em.def.InitialModule?.gravityModifier;
+  const age = now - birth;
+  if (!c || typeof c !== "object" || (c.minMaxState !== 1 && c.minMaxState !== 2)) return (sample(c, 0, rand) * age * age) / 2;
+  let t = gravityTables.get(c);
+  if (!t) {
+    // per side: ∫₀ˣ m and ∫₀ˣ s · m over the normalised time, at GRAVITY_STEPS + 1 points
+    t = [0, 1].flatMap((side) => {
+      const a = new Float64Array(GRAVITY_STEPS + 1), b = new Float64Array(GRAVITY_STEPS + 1);
+      let pm = sample(c, 0, side);
+      for (let i = 1; i <= GRAVITY_STEPS; i++) {
+        const x = i / GRAVITY_STEPS, m = sample(c, x, side), x0 = (i - 1) / GRAVITY_STEPS;
+        a[i] = a[i - 1] + (pm + m) / (2 * GRAVITY_STEPS);
+        b[i] = b[i - 1] + (x0 * pm + x * m) / (2 * GRAVITY_STEPS);
+        pm = m;
+      }
+      return [a, b];
+    });
+    gravityTables.set(c, t);
+  }
+  const D = em.duration;
+  const at = (tab: Float64Array, x: number) => {
+    const f = clamp01(x) * GRAVITY_STEPS, i = Math.min(GRAVITY_STEPS - 1, Math.floor(f));
+    return tab[i] + (tab[i + 1] - tab[i]) * (f - i);
+  };
+  const travel = (side: number) => {
+    const A = t![side * 2], B = t![side * 2 + 1], A1 = A[GRAVITY_STEPS], B1 = B[GRAVITY_STEPS], m1 = sample(c, 1, side);
+    // G₁ and G₂ at clock time T
+    const G = (T: number): [number, number] => {
+      const u = Math.max(0, T) / D;
+      if (em.looping) {
+        const k = Math.floor(u), x = u - k;
+        return [D * (k * A1 + at(A, x)), D * D * (A1 * (k * (k - 1)) / 2 + k * B1 + k * at(A, x) + at(B, x))];
+      }
+      if (u <= 1) return [D * at(A, u), D * D * at(B, u)];
+      return [D * (A1 + (u - 1) * m1), D * D * (B1 + (m1 * (u * u - 1)) / 2)];
+    };
+    const [n1, n2] = G(now), [b1, b2] = G(birth);
+    return now * (n1 - b1) - (n2 - b2);
+  };
+  const lo = travel(0);
+  return c.minMaxState === 2 ? lo + (travel(1) - lo) * rand : lo;
+}
+
 /** a Gradient's keys (times 0–65535 → 0–1); a PerceptualBlend gradient's colour keys as Oklab */
 interface CompiledGradient { blend: boolean; perceptual: boolean; ct: number[]; c: number[][]; at: number[]; a: number[] }
 const compiledGradients = new WeakMap<Gradient, CompiledGradient>();
@@ -785,7 +841,8 @@ function prepareEmitter(def: SystemDef): Emitter {
     travel: new Map(),
     flipU: clamp01(flip?.x || uv?.flipU || 0),
     flipV: clamp01(flip?.y || uv?.flipV || 0),
-    gravity: curveMax(init.gravityModifier) !== 0 || (typeof init.gravityModifier === "object" && init.gravityModifier?.minMaxState === 3 && (init.gravityModifier.minScalar ?? 0) !== 0),
+    // (any modifier that isn't 0 throughout: a curve can dip below 0, as the green star's does)
+    gravity: curveMax(init.gravityModifier) !== 0 || (typeof init.gravityModifier === "object" && !!init.gravityModifier && (((init.gravityModifier.minMaxState === 3) && (init.gravityModifier.minScalar ?? 0) !== 0) || [init.gravityModifier.maxCurve, init.gravityModifier.minCurve].some((k) => k?.m_Curve?.some((key) => key.value !== 0)))),
     subs: [], isSub: false, gate: null,
     trail: null, trailReach: 0,
   };
@@ -1245,7 +1302,8 @@ function evaluate(em: Emitter, birth: number, id: number, si: number, sc: number
     for (let a = 0; a < 3; a++) TRAVEL[a] = SHAPE[a + 3] * along;
   }
   const modifier = vel ? sample(vel.speedModifier, norm, r3, 1) : 1;
-  const g = em.gravity ? 9.81 * sample(init.gravityModifier, phase, rnd(seed, id, 8)) : 0;
+  // (gravity read at the system's time as it plays: gravityTravel)
+  const g = em.gravity ? 9.81 * gravityTravel(em, birth, now, rnd(seed, id, 8)) : 0;
   // Velocity over Lifetime, in world axes when it says so (mapped into the simulation space, × the system's scale as
   // Unity 2022.3 does: a world velocity (1, 0.5, 0) moves a particle (2, 0.5, 0) a second under a scale of (2, 1, 0.5))
   if (vel) {
@@ -1276,7 +1334,7 @@ function evaluate(em: Emitter, birth: number, id: number, si: number, sc: number
     let x = SHAPE[a] + TRAVEL[a];
     if (vel) x += VEL[a];
     if (force) x += FORCE[a];
-    if (g) x -= (up[a] * g * age * age) / 2;
+    if (g) x -= up[a] * g;
     if (sub) x += sub.origin[a];
     p.pos[a] = x;
   }
