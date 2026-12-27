@@ -42,7 +42,7 @@ export function App() {
   const [groups, setGroups] = useState<StageGroup[] | null>(null);
   const [live, setLive] = useState<Opened | null>(null);
   /** what the Grand Prix service said of the run just played, if it went wrong */
-  const [note, setNote] = useState<string | null>(null);
+  const [note, setNote] = useState<Note | null>(null);
 
   useEffect(() => {
     setError(false);
@@ -82,7 +82,7 @@ export function App() {
   if (live) return (
     <>
       <LiveView lib={data!.lib} set={live.set} cast={live.cast} result={live.result} seed={live.seed} counted={live.counted} onLeave={() => (setNote(null), history.back())} />
-      {note && <p role="alert" className="fixed inset-x-0 top-0 z-[70] mx-auto max-w-md bg-[#5a1f1f] px-4 py-2 text-center text-sm text-white">{note}</p>}
+      {note && <p role={note.calm ? "status" : "alert"} className={`fixed inset-x-0 top-0 z-[70] mx-auto max-w-md px-4 py-2 text-center text-sm text-white ${note.calm ? "bg-black/75" : "bg-[#5a1f1f]"}`}>{note.text}</p>}
     </>
   );
   return (
@@ -115,6 +115,8 @@ export function App() {
   );
 }
 
+/** a message over the page: an error, or `calm` news (a run kept to upload later) */
+interface Note { text: string; calm?: boolean }
 /** a live as it's opened: a counted Live Grand Prix run's with the service's seed */
 interface Opened { set: StageSet; cast: StageCast; result: PlayOptions["result"]; seed?: number; counted?: boolean }
 
@@ -190,7 +192,7 @@ function Stages({ lib, mode, groups, group, onMode, onGroup, onStage }: {
                         <span className="min-w-0 flex-1">
                           <Words ja={g.name} className="block truncate text-sm" />
                           <span className="block text-xs text-muted">{song ? `${CAST_NAMES_EN[song.center] ?? ""} center, ${terms[song.term] ?? "special"} deck`
-                            : g.grandPrix ? `${gpDays(g.grandPrix.times)}, ${g.stages.length} stages${gp.season?.id === g.id ? (gp.status === "open" ? " · on now" : " · next") : ""}` : `${g.stages.length} stages`}</span>
+                            : g.grandPrix ? `${gpDays(g.grandPrix.times)}, ${g.stages.length} stages${gp.season?.id === g.id ? (gp.status === "open" ? " · Live now" : " · Up next") : ""}` : `${g.stages.length} stages`}</span>
                         </span>
                       </button>
                     </li>
@@ -256,7 +258,7 @@ const LEARNING_RANKS = ["I.", "II.", "III.", "IV.", "EX I.", "EX II.", "EX III."
 
 function Setup({ lib, lent, mode, group, stage, song: asked, onSong, onPlay, onNote }: {
   lib: Library; lent: Lent[]; mode: Mode; group: StageGroup; stage: StageRef; song: number; onSong: (id: number) => void;
-  onPlay: (l: Opened) => void; onNote: (note: string | null) => void;
+  onPlay: (l: Opened) => void; onNote: (note: Note | null) => void;
 }) {
   const allowed = useMemo(() => lib.songs.filter((s) => canPlay(stage, s, group.grandPrix?.times[0])), [lib, stage, group]);
   const song = allowed.find((s) => s.id === asked) ?? allowed[0];
@@ -330,7 +332,7 @@ function Setup({ lib, lent, mode, group, stage, song: asked, onSong, onPlay, onN
           run = await startRun(ask);
         } catch (e) {
           if (!from || here.current !== from) return runClosed(), setStarting("");
-          setRefused(e instanceof GpError ? e.message : "The Grand Prix didn’t answer. Try again.");
+          setRefused(e instanceof GpError ? e.message : "Couldn’t reach the Grand Prix. Try again.");
           return runClosed(), setStarting("");
         }
         // (its play is used now: the live opens, though the page was left meanwhile)
@@ -345,8 +347,8 @@ function Setup({ lib, lent, mode, group, stage, song: asked, onSong, onPlay, onN
           // no answer: kept and sent once there's a connection again (#672); a refusal is said
           if (noAnswer(e)) {
             keepRun(run ? "finish" : "rehearsal", run ? { season: ask.season, run: run.run, log, love: String(love) } : { ...ask, log });
-            onNote(run ? "You're offline. This run will be sent for the rankings when you're back online." : "You're offline. This rehearsal will be sent when you're back online.");
-          } else onNote(`${run ? "This run wasn’t ranked" : "This rehearsal wasn’t counted"}: ${e instanceof Error ? e.message : String(e)}`);
+            onNote({ text: "You’re offline. This run will upload when you’re back online.", calm: true });
+          } else onNote({ text: `${run ? "Not ranked" : "Not counted"}. ${e instanceof Error ? e.message : String(e)}` });
           return null;
         }
       } : undefined;
@@ -409,7 +411,7 @@ function Setup({ lib, lent, mode, group, stage, song: asked, onSong, onPlay, onN
       <div className="fixed inset-x-0 bottom-0 z-10 border-t border-line bg-ink px-4 pb-[max(12px,env(safe-area-inset-bottom))] pt-3">
         <div className="mx-auto flex max-w-5xl items-center gap-3">
           <p role="status" className="min-w-0 flex-1 whitespace-pre-line text-xs text-muted">{starting === "failed" ? "The live didn’t load. Try again." : wrong === "dr" ? en(NO_DR) : wrong === "locked" && shut ? lockedText(shut) : wrong ? "Each member needs a main card."
-            : refused ? `It didn’t start: ${refused}.` : ranked && left === 0 ? "No plays left on this stage today: rehearsals still work." : ranked && !gp.player ? "Sign in to play for the rankings." : ""}</p>
+            : refused ? refused : ranked && left === 0 ? "No plays left today. You can still rehearse." : ranked && !gp.player ? "Sign in to play ranked." : ""}</p>
           {ranked && (
             <button type="button" disabled={!!wrong || starting === "busy"} onClick={() => void play(false)}
               className={`flex h-12 items-center justify-center rounded-md bg-surface px-4 text-sm disabled:opacity-40 ${FOCUS}`}>Rehearsal</button>

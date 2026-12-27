@@ -46,7 +46,7 @@ try {
   await page.getByText("Signed in as").waitFor({ timeout: 60_000 });
   await page.waitForLoadState("networkidle");
   await shot("1-banner");
-  await page.getByRole("button", { name: "Its stages" }).click();
+  await page.getByRole("button", { name: "Play", exact: true }).click();
   await page.getByRole("button", { name: /Stage A-1|ステージA-1/ }).first().click();
   await page.getByRole("button", { name: "Rehearsal" }).waitFor({ timeout: 60_000 });
   await page.waitForLoadState("networkidle");
@@ -54,7 +54,7 @@ try {
   await page.getByRole("button", { name: "Play", exact: true }).last().click();
   await page.getByRole("dialog").waitFor();
   await shot("3-confirm");
-  await page.getByRole("dialog").getByRole("button", { name: "Play", exact: true }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Start", exact: true }).click();
   await page.waitForFunction(() => { const d = document.getElementById("stage")?.dataset; return d?.ready || d?.error; }, null, { timeout: 120_000 });
   await page.getByRole("button", { name: "Start" }).click();
   await page.waitForFunction(() => window.__stage?.now().phase === "playing", null, { timeout: 30_000 });
@@ -67,17 +67,17 @@ try {
   await page.goto(`${site}stage.html?mode=grandprix`);
   await page.getByText("Signed in as").waitFor({ timeout: 60_000 });
   if (process.env.OFFLINE) {
-    await page.getByText("1 run isn’t sent yet.").waitFor({ timeout: 30_000 });
-    console.log("kept while offline: the banner says 1 run isn't sent yet");
+    await page.getByText("1 run will upload when you’re back online.").waitFor({ timeout: 30_000 });
+    console.log("kept while offline: the banner says 1 run will upload");
     await shot("5-banner-offline");
     await page.unroute(`${GP}/run/finish`);
     await page.evaluate(() => dispatchEvent(new Event("online")));
-    await page.getByText("1 run isn’t sent yet.").waitFor({ state: "detached", timeout: 60_000 });
+    await page.getByText("1 run will upload when you’re back online.").waitFor({ state: "detached", timeout: 60_000 });
     console.log("back online: sent");
   }
   await page.waitForTimeout(1000);
   await shot("5-banner-after");
-  await page.getByRole("button", { name: "Ranking" }).click();
+  await page.getByRole("button", { name: "Rankings" }).click();
   await page.getByRole("dialog").getByText("Kaho").first().waitFor({ timeout: 30_000 });
   await shot("6-ranking");
   await page.getByRole("dialog").getByRole("button", { name: /Stage A/ }).click();

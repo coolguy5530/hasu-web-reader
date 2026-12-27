@@ -128,7 +128,7 @@ test("sign-in by code and PKCE: only our application's, only with the verifier, 
   assert.equal((await signin("nope")).status, 401);
   assert.equal((await signin("a", { claimWith: newVerifier() })).status, 401);
   const refused = await signin("a", { error: "access_denied" });
-  assert.deepEqual([refused.status, refused.body.error], [400, "access_denied"]);
+  assert.deepEqual([refused.status, refused.body.error], [400, "You cancelled the sign-in."]);
   // a claim before Discord's return waits; the code is claimed once
   assert.deepEqual((await call("POST", "/auth/discord/claim", { id: "x".repeat(24), verifier: newVerifier() })).body, { waiting: true });
   const once = await signin("b");
@@ -141,7 +141,7 @@ test("sign-in by code and PKCE: only our application's, only with the verifier, 
   assert.equal(tab.callback.headers.get("location"), `https://beta.example/stage.html?mode=grandprix&gp_signin=${tab.id}`);
   const evil = await signin("a", { back: "https://evil.example/" });
   assert.equal(evil.callback.status, 200);
-  assert.match(await evil.callback.text(), /Go back to the app/);
+  assert.match(await evil.callback.text(), /go back to the app/);
   // a local run's own sign-in is off unless asked for
   assert.equal((await call("POST", "/auth/dev", { name: "x" })).status, 404);
 });

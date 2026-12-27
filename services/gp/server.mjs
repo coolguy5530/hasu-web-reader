@@ -188,7 +188,7 @@ export function createApp({ store, data, secret, clientId, publicUrl = "", origi
   /** the signed-in player, whose data still exists (a token outlives "delete my data", the player doesn't) */
   async function needUser(req) {
     const uid = user(req);
-    if (!uid || !(await getJson(userFile(uid), null))) throw err(401, "sign in");
+    if (!uid || !(await getJson(userFile(uid), null))) throw err(401, "Sign in first.");
     return uid;
   }
   /** the seasons a player has data in, for "delete my data" */
@@ -218,7 +218,7 @@ export function createApp({ store, data, secret, clientId, publicUrl = "", origi
   function callback(q) {
     prune();
     const [id, back64] = String(q.get("state") || "").split(".");
-    if (!/^[\w-]{16,64}$/.test(id)) return { html: "That sign-in link isn't one of ours." };
+    if (!/^[\w-]{16,64}$/.test(id)) return { html: "This sign-in link isn’t valid." };
     if (waiting.size < SIGNIN_WAITING_MAX) waiting.set(id, { code: q.get("code") || null, error: q.get("error_description") || q.get("error"), at: clock() });
     let back = null;
     try {
@@ -229,7 +229,7 @@ export function createApp({ store, data, secret, clientId, publicUrl = "", origi
       back.searchParams.set("gp_signin", id);
       return { to: back.href };
     }
-    return { html: q.get("code") ? "You're signed in to the Live Grand Prix. Go back to the app." : "Signing in didn't finish. Go back to the app and try again." };
+    return { html: q.get("code") ? "Signed in. You can go back to the app." : "Sign-in didn’t finish. Go back to the app and try again." };
   }
   /** The claim: the code waiting under `id`, swapped with Discord using the verifier. Null while it's still waiting. */
   async function claim(id, verifier, ip) {
@@ -237,14 +237,14 @@ export function createApp({ store, data, secret, clientId, publicUrl = "", origi
     const w = waiting.get(id);
     if (!w) return null;
     waiting.delete(id);
-    if (!w.code) throw err(400, w.error || "Discord didn't sign you in");
-    if (!signinLimit(ip)) throw err(429, "too many sign-ins: try again later");
+    if (!w.code) throw err(400, w.error === "access_denied" ? "You cancelled the sign-in." : "Discord didn’t sign you in.");
+    if (!signinLimit(ip)) throw err(429, "Too many sign-ins. Try again in a while.");
     const res = await fetchImpl(`${DISCORD}/oauth2/token`, {
       method: "POST",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
       body: new URLSearchParams({ client_id: clientId, grant_type: "authorization_code", code: w.code, redirect_uri: redirectUri(), code_verifier: verifier }),
     });
-    if (!res.ok) throw err(401, "Discord didn't accept that sign-in");
+    if (!res.ok) throw err(401, "Discord didn’t accept that sign-in.");
     const { access_token: token } = await res.json();
     return signIn(await discordUser(token));
   }
@@ -252,10 +252,10 @@ export function createApp({ store, data, secret, clientId, publicUrl = "", origi
   /** Discord's word for whose token it is, if it's one our application was given with `identify` (GET /oauth2/@me) */
   async function discordUser(accessToken) {
     const res = await fetchImpl(`${DISCORD}/oauth2/@me`, { headers: { Authorization: `Bearer ${accessToken}` } });
-    if (!res.ok) throw err(401, "Discord didn't accept that sign-in");
+    if (!res.ok) throw err(401, "Discord didn’t accept that sign-in.");
     const me = await res.json();
-    if (me.application?.id !== clientId) throw err(401, "a sign-in for another application");
-    if (!me.scopes?.includes("identify") || !me.user?.id) throw err(401, "no identity in that sign-in");
+    if (me.application?.id !== clientId) throw err(401, "That sign-in was for another app.");
+    if (!me.scopes?.includes("identify") || !me.user?.id) throw err(401, "Discord didn’t share your account.");
     const name = String(me.user.global_name || me.user.username || "").slice(0, 32) || "Player";
     return { id: `d${me.user.id}`, name };
   }
@@ -282,21 +282,21 @@ export function createApp({ store, data, secret, clientId, publicUrl = "", origi
   async function asked(uid, body) {
     const s = await season(body.season);
     const now = timeOf(s);
-    if (now < s.times[0] || now >= s.times[1]) throw err(409, "this Grand Prix isn't on");
+    if (now < s.times[0] || now >= s.times[1]) throw err(409, "This Grand Prix isn’t running right now.");
     const series = s.gp.series.find((x) => x.stages.some((st) => st.id === body.stage));
-    if (!series) throw err(400, "no such stage in this Grand Prix");
+    if (!series) throw err(400, "That stage isn’t in this Grand Prix.");
     const stage = series.stages.find((st) => st.id === body.stage);
     const song = data.songs.get(body.song);
-    if (!song || !E.canPlay(stage, song, s.gp.times[0])) throw err(400, "that song isn't one this stage takes");
+    if (!song || !E.canPlay(stage, song, s.gp.times[0])) throw err(400, "This stage doesn’t take that song.");
     const deck = cleanDeck(body.deck);
     const support = isInt(body.support) && data.cards.has(body.support) ? body.support : 0;
-    if (E.hasDrCard(data.lib, deck, support)) throw err(400, "no DR cards in the Live Grand Prix");
+    if (E.hasDrCard(data.lib, deck, support)) throw err(400, "DR cards can’t be used in the Live Grand Prix.");
     try {
       E.buildSet(data.lib, song, stage, [], deck, undefined, support);
     } catch (e) {
-      throw err(400, `the deck: ${e.message}`);
+      throw err(400, "This deck can’t be used here.");
     }
-    if (!startLimit(uid)) throw err(429, "too many runs: try again later");
+    if (!startLimit(uid)) throw err(429, "Too many runs. Try again in a while.");
     return { now, real: clock(), s, series, stage, song, deck, support };
   }
   const locked = (player, stage) => stage.after && !player.clears.includes(stage.after);
@@ -307,9 +307,10 @@ export function createApp({ store, data, secret, clientId, publicUrl = "", origi
     try {
       live = E.replay(set, BONUS, record);
     } catch (e) {
-      throw err(400, e.message);
+      log("WARNING", "gp_record_refused", { error: String(e.message) });
+      throw err(400, "This run couldn’t be checked.");
     }
-    if (live.state !== "finished") throw err(400, "the record stops before the song ends");
+    if (live.state !== "finished") throw err(400, "This run ended before the song did.");
     const love = live.score.total;
     const stars = stage.scores.filter((x) => love >= BigInt(x)).length;
     const rows = E.bonusRows(s.gp, set.deck, [song.center, ...song.singers], stage.clear, stars);
@@ -326,7 +327,7 @@ export function createApp({ store, data, secret, clientId, publicUrl = "", origi
     const { s, stage, song, deck, support } = await asked(uid, body);
     return byUser(uid, async () => {
       const player = await getJson(playerFile(s.key, uid), { clears: [], plays: {}, best: {} });
-      if (locked(player, stage)) throw err(403, "clear the stage before it first");
+      if (locked(player, stage)) throw err(403, "Clear the previous stage first.");
       const j = await judge(s, stage, song, deck, support, body.log);
       if (j.stars > 0 && cleared(player, stage)) {
         await played(uid, s.key);
@@ -342,10 +343,10 @@ export function createApp({ store, data, secret, clientId, publicUrl = "", origi
     const { now, real, s, series, stage, song, deck, support } = await asked(uid, body);
     return byUser(uid, async () => {
       const player = await getJson(playerFile(s.key, uid), { clears: [], plays: {}, best: {} });
-      if (locked(player, stage)) throw err(403, "clear the stage before it first");
+      if (locked(player, stage)) throw err(403, "Clear the previous stage first.");
       const day = E.gameDay(now);
       const used = player.plays[day]?.[series.id] ?? 0;
-      if (series.plays > 0 && used >= series.plays) throw err(409, "no plays left on this stage today");
+      if (series.plays > 0 && used >= series.plays) throw err(409, "No plays left on this stage today.");
       const run = randomBytes(12).toString("base64url");
       const seed = randomBytes(4).readUInt32LE(0);
       await putJson(runFile(s.key, uid, run), {
@@ -367,13 +368,13 @@ export function createApp({ store, data, secret, clientId, publicUrl = "", origi
       const got = await store.getJson(runFile(s.key, uid, body.run));
       if (!got) throw err(404, "no such run");
       const r = got.data;
-      if (r.finished) throw err(409, "that run is already in");
+      if (r.finished) throw err(409, "This run was already counted.");
       const song = data.songs.get(r.song);
-      if (now > r.started + song.playTime + FINISH_GRACE_MS) throw err(409, "that run took too long to come in");
+      if (now > r.started + song.playTime + FINISH_GRACE_MS) throw err(409, "This run came in too late to count.");
       const series = s.gp.series.find((x) => x.id === r.series);
       const stage = series.stages.find((st) => st.id === r.stage);
       const log0 = body.log;
-      if (log0?.seed !== r.seed) throw err(400, "that record isn't this run's");
+      if (log0?.seed !== r.seed) throw err(400, "This run couldn’t be checked.");
       const { love, stars, rows, pt } = await judge(s, stage, song, r.deck, r.support, log0);
       const claimed = typeof body.love === "string" ? body.love : null;
       if (claimed !== null && claimed !== String(love)) log("WARNING", "gp_run_differs", { user: uid, season: s.key, run: r.run, claimed, love: String(love) });
@@ -429,7 +430,7 @@ export function createApp({ store, data, secret, clientId, publicUrl = "", origi
 
   async function me(uid) {
     const u = await getJson(userFile(uid), null);
-    if (!u) throw err(401, "sign in");
+    if (!u) throw err(401, "Sign in first.");
     const cur = E.currentSeason(data.grandPrix, clock(), await tests());
     const player = cur ? await getJson(playerFile(cur.season.key, uid), { clears: [], plays: {}, best: {} }) : null;
     return { user: { id: u.id, name: u.name }, season: cur?.season.key ?? null, player };
