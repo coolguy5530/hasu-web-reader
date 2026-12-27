@@ -218,7 +218,7 @@ widens instead of growing what it has:
   column, `MembersRow wrapWide`: two unit boxes a row, wrapping, no paging) and the demo's caption and steps go under
   its picture: across the page the demo (960 × 540 too) was 1 470 px wide at 1920 px and pushed the members below the
   fold; beside them it's about 1 100.
-- **SEKAI** (the beta only, as the tab is): from 1280 px the jackets fill the row at 208 px or more: 6 across at 1920 px (about 225 px each), 3 at
+- **SEKAI** (the stamp's view; the beta's tab until 2026-12-27): from 1280 px the jackets fill the row at 208 px or more: 6 across at 1920 px (about 225 px each), 3 at
   1280 px, more columns rather than bigger jackets on wider screens (the jackets are 256 px). At 144 px, 9 across at
   1920 px, they were too small to tell apart (the user, 2026-12-22: "only like 6 per row"). The list view 3 columns from
   1536 px.
@@ -232,9 +232,9 @@ note with a reload link when a data file fails to load (the old page stayed blan
 On the beta the page grew to eight sections in one scroll, the gacha near the bottom, so the user asked for tabs to find
 your way around: **Lives**, **Story**, **3D Viewer** (first "Characters"; renamed 2026-12-20), **Gacha**, and (the user's
 ask the same day) **SEKAI**, Project SEKAI's MVs, which no page linked to before. The site has had Lives and Story
-since 2026-12-22, with the Gacha and Cards links, the menu and light mode, and 3D Viewer since 2026-12-25 (#464); SEKAI stays on the beta (`__BETA__` in `HomeNav.tsx`; its
-module is only on the beta lane, so `src/Home.tsx` looks it up with `import.meta.glob` rather than importing
-it, and This week's mini calendar the same way). On the front page they switch the page in place (the user's
+since 2026-12-22, with the Gacha and Cards links, the menu and light mode, and 3D Viewer since 2026-12-25 (#464). SEKAI was a beta tab until 2026-12-27; since then it's on the site with no tab,
+opened by the footer's stamp (`?tab=sekai`). This week's mini calendar is still beta only (its module is only on the beta
+lane, so `src/Home.tsx` looks it up with `import.meta.glob` rather than importing it). On the front page they switch the page in place (the user's
 pick over tabs that link straight to the viewers). Since 2026-12-25 (the user's ask: consistent and always accessible across the site like Cleista, with the mobile bar kept to the front page and subpages putting the tabs behind a hamburger drawer so they keep full vertical height) `useSiteNav` mounts the wide top header and `MENU` (`md` and up) on every subpage — `cards.html` / `card/<series>.html`, `gacha.html` / `gacha/<id>.html`, `live.html` (both the archive list and the choreo viewer), `characters.html`, the story reader (`/?story=`), `/?credits=1`, and the beta's `calendar.html` and `collection.html` — hiding only in full screen or Hide UI, with every tab linking straight to its section and the current section lit (`Lives` on `live.html`, `Story` on the reader, `Gacha` on `gacha.html`, `Cards` on `cards.html` / `collection.html`, `3D Viewer` on `characters.html`; `aria-current="page"`). On phones (below `md`) the bottom bar stays on the front page only; on every subpage a hamburger button (`homeOrMenu` / `mobileMenuButton`, replacing `HomeLink` in each page's existing header — and inside Gacha's left banner drawer) opens a slide-out navigation drawer (`MobileNavDrawer`, `z-[60]`) listing every section with the game's tab icons, the current section highlighted, and a Credits link. On wide subpages the header's title links home (`<a>`, keeping each page's own `<h1>`), each page's own sticky bar sits under the header (`HEADER_OUTER_PX`, 57 px) and full-viewport screens (`gacha.html`, `live.html`, `collection.html`, `characters.html`) size to the room left under the header, while `WideHeader` / `PhoneTabBar` sit at `z-[48]` above `GameMenu` (`z-[45]`) and page subheaders (`z-20`–`z-[35]`) and below modals and full-screen overlays (`z-50`+). What
 each front-page tab holds: Lives the montage, the featured With×MEETS, This week and the Fes×LIVE list; Story Continue reading and the reader's own chapter
 menu ("The Story tab" below); 3D Viewer the viewer's demo (below) and the Members row. SEKAI, a view with no tab since 2026-12-27
@@ -268,8 +268,8 @@ the page (one set of ids for the panel's `aria-labelledby`):
   translucency. Five slots: Lives · Story · MENU · Gacha · Cards. Each tab is a line icon over a 10 px Poppins label, the
   chosen one in the game's #65defc → #938aff gradient, the others the same icon as a CSS mask over `muted` (the game's
   `_gray` twins are #9cacb4). Gacha and Cards are links, outside the tablist as MENU is; Cards took SEKAI's slot (the user, 2026-12-21: "remove project sekai from the bottom tabs on mobile, and replace with
-  the card collection"). The 3D Viewer (and on the beta SEKAI) have no slot: the menu's Collection tile opens the 3D Viewer, and
-  `?tab=characters` (and on the beta `?tab=sekai`) still open their sections on a phone, with no tab lit. The front page keeps 56 px + the safe area + 40 px clear at its foot so nothing ends under
+  the card collection"). The 3D Viewer has no slot (nor SEKAI, which has no tab anywhere): the menu's Collection tile opens the 3D Viewer, and
+  `?tab=characters` and `?tab=sekai` still open their sections on a phone, with no tab lit. The front page keeps 56 px + the safe area + 40 px clear at its foot so nothing ends under
   the bar, and `scroll-padding-bottom` keeps keyboard focus above it. Subpages replace `HomeLink` on phones with a hamburger button that opens `MobileNavDrawer` (2026-12-25) so they keep their full vertical height without losing access to any section. The beta's feedback tab sits on the left edge at
   62 % of the height and clears the bar; dragged to its lowest (92 %) on a short phone it can reach it. The montage's
   controls are inside its frame and scroll with it.
@@ -288,7 +288,7 @@ its ARCHIVES screen's `ui_idolmeet_tab_icon_*`): the With×STATION tab's video c
 notebook (story), the collection screen's school-idol star (characters) and card list (Cards; Gacha's until
 2026-12-21), the gacha screen's card ticket for Gacha (the game has no gacha line icon; the user's pick, 2026-12-21), and the MUSIC VIDEO tab's note (SEKAI), cut from their
 labels by `scripts/export_home_tabs_ui.py`. The open tab is in the address
-(`?tab=lives|story|characters`, and on the beta `sekai`, replaced, not pushed, so Back leaves the page); without it, Lives, for everyone
+(`?tab=lives|story|characters|sekai`, replaced, not pushed, so Back leaves the page); without it, Lives, for everyone
 (the user, 2026-12-20: not Story for someone part-way through a part). The arrow keys, Home and End move between tabs
 (WAI-ARIA tabs, automatic activation); MENU is outside the tablist (it isn't a tab). A tab picked once the page has
 scrolled past the panel's top goes back up to it (the stamp opening SEKAI too). The SEKAI panel's accessible name is "Project SEKAI MVs"; the 3D Viewer tab

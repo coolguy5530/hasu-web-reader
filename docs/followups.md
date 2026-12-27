@@ -534,6 +534,9 @@ Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk")
   page's stamp, no tab. Left:
   - **The daily ingest still runs `pjsk-mv-spike`** (#639) (2026-12-27): point it at `main` (**ask**: the standing job
     writes to the bucket unattended).
+  - **The site header and phone menu in the player** (#642) (2026-12-27, from #641's review): `useSiteNav` as LiveViewer
+    has it; the player still has only its Home link.
+  - **Load reports for `?mv=`** (#643) (2026-12-27): only `?live=` starts one, so slow MV loads don't reach the admin.
   - pjsk-hasu is redirected and archived last (**ask** before pushing there).
 - **Against the official videos (2026-12-21)**: all 147 MVs with a video compared; fixed on the branch and in beta the
   light controllers, light-shaft alpha, hidden dancers, smoke shaders, the camera's height adjustment, Euler rotation

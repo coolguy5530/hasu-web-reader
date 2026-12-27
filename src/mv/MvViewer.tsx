@@ -121,7 +121,7 @@ function setQuery(patch: Record<string, string | null>) {
   const q = new URLSearchParams(window.location.search);
   for (const [k, v] of Object.entries(patch)) (v === null ? q.delete(k) : q.set(k, v));
   try {
-    history.replaceState(null, "", `${window.location.pathname}?${q}`);
+    history.replaceState(history.state, "", `${window.location.pathname}?${q}`); // keeps savePosition's mvPosition
   } catch (e) {
     console.warn("MV player: the link wasn't updated", e);
   }
