@@ -3,7 +3,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Live } from "../../src/stage/engine/live.ts";
@@ -11,6 +11,7 @@ import { buildSet, canPlay } from "../../src/stage/library.ts";
 import { record, seededRng } from "../../src/stage/replay.ts";
 import { clientIp, createApp, loadData, readToken, signToken } from "./server.mjs";
 import { createDirStore } from "./store.mjs";
+import { dayStart, previewSeason } from "../../src/stage/gp/season.ts";
 
 const DATA = new URL("../../public/data/idol-stage/", import.meta.url).pathname;
 const rental = JSON.parse(readFileSync(join(DATA, "rental.json"), "utf8"));
@@ -220,4 +221,90 @@ test("the caller's address is the last one Cloud Run added, not one it was sent"
   assert.equal(clientIp({ "x-forwarded-for": "1.2.3.4, 203.0.113.9" }), "203.0.113.9");
   assert.equal(clientIp({ "x-forwarded-for": "203.0.113.9, 169.254.1.1" }), "203.0.113.9");
   assert.equal(clientIp({}, "::1"), "::1");
+});
+
+/** a counted run from start to finish, the clock moved to `finishAt` before it's sent (if given) */
+async function counted(call, data, token, which, setNow, finishAt) {
+  const p = pick(data, which);
+  const started = await call("POST", "/run/start", { season: SEASON, stage: p.stage.id, song: p.song.id, deck: p.deck }, token);
+  if (started.status !== 200) return started;
+  const { log, love } = await play(data, p, started.body.seed);
+  if (finishAt !== undefined) setNow(finishAt);
+  return call("POST", "/run/finish", { season: SEASON, run: started.body.run, log, love }, token);
+}
+
+test("a whole Grand Prix on a stepped clock: its start, each day's plays and boards, a run across 04:00, the last run, the results", async (t) => {
+  let now = 0;
+  const setNow = (v) => (now = v);
+  const { call, data, dir } = await serve(t, { clock: () => now });
+  const ps = previewSeason(PREVIEW, data.grandPrix);
+  const [open, close] = ps.times;
+  const at = (day) => dayStart(day);
+  const status = async () => (await call("GET", "/season")).body;
+  const board = (day) => JSON.parse(readFileSync(join(dir, "days", SEASON, `${day}.json`), "utf8"));
+  now = open - 1;
+  const token = (await call("POST", "/auth/discord", { accessToken: "a" })).body.token;
+
+  // before it opens: the next to come, and no run
+  assert.deepEqual([(await status()).status, (await status()).season.key], ["next", SEASON]);
+  assert.equal((await counted(call, data, token, 0, setNow)).status, 409);
+
+  // day 1: one counted run on ステージA, then none left
+  now = open + 3600_000;
+  assert.deepEqual([(await status()).status, (await status()).season.today], ["open", "2026-12-27"]);
+  assert.equal((await counted(call, data, token, 0, setNow)).status, 200);
+  assert.equal((await counted(call, data, token, 0, setNow)).status, 409);
+
+  // started at 03:59 JST, sent at 04:01: the day it started
+  now = at("2026-12-28") - 60_000;
+  assert.equal((await counted(call, data, token, 1, setNow, at("2026-12-28") + 60_000)).status, 200);
+  assert.ok(board("2026-12-27").d1.series[pick(data, 1).gp.series[1].id]);
+  assert.equal((await status()).season.today, "2026-12-28");
+
+  // day 2: ステージA's play is back; day 1's boards stay as they were
+  assert.equal((await counted(call, data, token, 0, setNow)).status, 200);
+  const solo = async (day) => (await call("GET", `/ranking?season=${SEASON}&board=solo&day=${day}`)).body.top[0]?.value;
+  assert.equal(await solo("2026-12-27"), "6000000"); // first on two series
+  assert.equal(await solo("2026-12-28"), "3000000");
+  // a day nobody plays leaves no board, and the event's score is the days' added
+  now = at("2026-12-30") + 3600_000;
+  assert.equal(await solo("2026-12-29"), undefined);
+  assert.equal((await call("GET", `/ranking?season=${SEASON}&board=event`)).body.top[0].value, "9000000");
+
+  // the last run: started 2 minutes before the end, sent after it, on the last day (2027-01-01: over the year's turn)
+  now = close - 120_000;
+  assert.equal((await counted(call, data, token, 2, setNow, close + 60_000)).status, 200);
+  assert.ok(board("2027-01-01").d1);
+  assert.equal((await counted(call, data, token, 0, setNow)).status, 409);
+  assert.equal((await status()).status, "results");
+
+  // its results come down: the real 103期第7回 is next
+  now = ps.info[1] + 1;
+  assert.deepEqual([(await status()).status, (await status()).season.key], ["next", "803107-2027"]);
+
+  // a real Grand Prix announced but not on: no runs
+  now = Date.parse("2027-07-06T00:00:00Z");
+  assert.deepEqual([(await status()).status, (await status()).season.key], ["notice", "803101-2027"]);
+});
+
+test("the preview's clock moves (clock.json); a real season's doesn't", async (t) => {
+  let now = previewSeason(PREVIEW, loadData(DATA).grandPrix).times[0] + 3600_000;
+  const { call, data, dir } = await serve(t, { clock: () => now });
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, "clock.json"), JSON.stringify({ offsetMs: 24 * 3600_000 }));
+  const token = (await call("POST", "/auth/discord", { accessToken: "a" })).body.token;
+  const s = (await call("GET", "/season")).body;
+  assert.deepEqual([s.season.today, s.season.shifted], ["2026-12-28", 24 * 3600_000]);
+  assert.equal((await counted(call, data, token, 0, (v) => (now = v))).status, 200);
+  assert.ok(existsSync(join(dir, "days", SEASON, "2026-12-28.json")));
+  assert.ok(!existsSync(join(dir, "days", SEASON, "2026-12-27.json")));
+});
+
+test("a clock.json past ±60 days is ignored", async (t) => {
+  const now = previewSeason(PREVIEW, loadData(DATA).grandPrix).times[0] + 3600_000;
+  const { call, dir } = await serve(t, { clock: () => now });
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, "clock.json"), JSON.stringify({ offsetMs: 1e17 }));
+  const s = (await call("GET", "/season")).body;
+  assert.deepEqual([s.season.today, s.season.shifted], ["2026-12-27", 0]);
 });

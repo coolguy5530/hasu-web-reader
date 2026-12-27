@@ -21,6 +21,8 @@ export interface SeasonInfo {
   key: string; id: number; name: string; term: number; preview: boolean;
   info: [number, number]; times: [number, number]; days: string[]; today: string | null;
   series: { id: number; name: string; plays: number }[];
+  /** a preview's clock moved for testing, in ms (the admin site's Grand Prix tab); 0 when it runs on the real time */
+  shifted: number;
 }
 export type SeasonStatus = "notice" | "open" | "results" | "next";
 export interface PlayerSeason {
