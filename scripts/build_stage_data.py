@@ -10,7 +10,8 @@ Under public/data/idol-stage/:
   songs.json           every song's numbers, its singers and the length of its timeline
   chart/<song>.json    its beats, mood and sections
   stages/<mode>.json   the solo modes: standard, learning, dream, daily, grade, challenge
-  grandprix.json       the personal Live Grand Prix (docs/grand-prix.md): times, series, stages, bonus rows, daily points
+  grandprix.json       the personal Live Grand Prix (docs/grand-prix.md): times, series, stages, bonus rows, daily points, and the
+                       sections and live stages they use
   sections.json        what those stages name: the 119 different section skills (by place in the list), the live stages with
                        their own skills, and the skills grades add
   rental.json          the ten decks the game lends
@@ -49,14 +50,6 @@ CAPTURE = {"music": 405113, "stage": ("StandardQuestStages", 105040101), "deck":
 @cache
 def rows(name: str) -> dict[str, dict]:
     return {r["Id"]: r for r in table(name)}
-
-
-@cache
-def grouped(name: str, key: str) -> dict[str, list[dict]]:
-    out = defaultdict(list)
-    for r in table(name):
-        out[r[key]].append(r)
-    return out
 
 
 @cache
@@ -333,8 +326,15 @@ def targets(mode: str, r: dict) -> list[int]:
     return [int(r[k]) for k in ("Score1", "Score2", "Score3") if int(r.get(k) or 0)]
 
 
-def stages(mode: str, used: list[dict], lives: set[str]) -> dict:
+def stage_entry(mode: str, r: dict, used: list[dict], lives: set[str]) -> dict:
+    """A stage as the page plays it: its live stage (kept in `lives`), songs, sections (indexes into `used`) and targets."""
     index = lambda s: used.index(s) if s in used else used.append(s) or len(used) - 1
+    lives.add(r["LiveStagesId"])
+    return {"id": int(r["Id"]), "name": r["Name"], "live": int(r["LiveStagesId"]), "songs": [int(r["QuestMusicsType"]), int(r["QuestMusicsDetail"])],
+            "sections": [index(section(x["SectionSkillsId"])) for x in section_rows()[r["Id"]]], "scores": targets(mode, r)}
+
+
+def stages(mode: str, used: list[dict], lives: set[str]) -> dict:
     kind, group, key = MODES[mode]
     groups = {}
     for g in table(group):
@@ -357,19 +357,19 @@ def stages(mode: str, used: list[dict], lives: set[str]) -> dict:
         g = owner.get(r["Id"]) if key is None else r[key]
         if g not in groups:
             continue
-        lives.add(r["LiveStagesId"])
-        groups[g]["stages"].append({
-            "id": int(r["Id"]), "name": r["Name"], "live": int(r["LiveStagesId"]), "songs": [int(r["QuestMusicsType"]), int(r["QuestMusicsDetail"])],
-            "sections": [index(section(x["SectionSkillsId"])) for x in section_rows()[r["Id"]]], "scores": targets(mode, r)})
+        groups[g]["stages"].append(stage_entry(mode, r, used, lives))
     return {"groups": [g for g in groups.values() if g["stages"]]}
 
 
-def grand_prix(used: list[dict], lives: set[str]) -> dict:
-    """The personal Live Grand Prix (GrandPrixType 1; docs/grand-prix.md): each with its times (masterdata's, UTC) and term (its id's:
-    803xxx is 103期), three series (ステージA/B/C) of four stages, and its bonus rows; and the daily points table. Circle contests
-    (type 2) and the rhythm-game series are left out. A stage is as stages() writes one, with its level, its clear-status bonus by
-    stars reached (ScoreBonusValue0-3), the stage that opens it (GrandPrixReleaseCondition) and whether it may be skipped."""
-    index = lambda s: used.index(s) if s in used else used.append(s) or len(used) - 1
+def grand_prix() -> dict:
+    """The personal Live Grand Prix (GrandPrixType 1; docs/grand-prix.md): each with its times (masterdata's, UTC), the 期 it ran in
+    (its id's: 803xxx 103期, for the site's schedule; a stage's deck follows its song, as everywhere), three series (ステージA/B/C) of four
+    stages, and its bonus rows; the daily points table; and the sections and live stages its stages use, kept here so the other modes'
+    pages don't load them. Circle contests (type 2) and the rhythm-game series are left out. A stage is as stage_entry() writes one,
+    with its level, its clear-status bonus by stars reached (ScoreBonusValue0-3), the stage that opens it (GrandPrixReleaseCondition)
+    and whether it may be skipped."""
+    used: list[dict] = []
+    lives: set[str] = set()
     series = grouped("GrandPrixQuestSeries", "GrandPrixesId")
     stages_of = grouped("GrandPrixQuestStages", "GrandPrixSeriesId")
     opens = {r["ReleaseGrandPrixId"]: int(r["ConditionsValue"]) if r["ConditionsType"] == "1" else 0 for r in table("GrandPrixReleaseCondition")}
@@ -378,32 +378,39 @@ def grand_prix(used: list[dict], lives: set[str]) -> dict:
     for g in sorted(table("GrandPrix"), key=lambda r: int(r["Id"])):
         if g["GrandPrixType"] != "1":
             continue
-        ladder = lambda kind: {int(d): [int(r["BonusValue"]) for r in sorted(rs, key=lambda r: int(r["TargetNum"]))]
-                               for d, rs in grouped_by([r for r in bonuses[g["Id"]] if r["TargetType"] == kind], "TargetDetail").items()}
+        # by TargetDetail (a rarity, a member), then TargetNum (limit break 0-4, fan level 1-10): BonusValue / 10000 is the factor
+        ladder = lambda kind: {d: {r["TargetNum"]: int(r["BonusValue"]) for r in rs}
+                               for d, rs in group_rows([r for r in bonuses[g["Id"]] if r["TargetType"] == kind], "TargetDetail").items()}
         gp = {"id": int(g["Id"]), "name": g["Name"], "term": 100 + int(g["Id"][1:3]), "info": [g["InfoStartTime"], g["InfoEndTime"]],
               "times": [g["StartTime"], g["EndTime"]], "tabs": [int(x) for x in g["PersonalRankingTabs"].split(",")],
-              # LimitBreak by rarity, limit break 0-4; SeasonFanLevel by member, level 1-10 (BonusValue / 10000 is the factor)
               "limitBreak": ladder("1"), "fanLevel": ladder("2"), "series": []}
         for sr in sorted(series[g["Id"]], key=lambda r: int(r["OrderId"])):
             ss = {"id": int(sr["Id"]), "name": sr["Name"], "plays": int(sr["PlayLimitCount"]), "retires": int(sr["RetireLimitCount"]), "stages": []}
             for r in sorted(stages_of[sr["Id"]], key=lambda r: int(r["OrderId"])):
-                lives.add(r["LiveStagesId"])
-                ss["stages"].append({
-                    "id": int(r["Id"]), "name": r["Name"], "live": int(r["LiveStagesId"]), "songs": [int(r["QuestMusicsType"]), int(r["QuestMusicsDetail"])],
-                    "sections": [index(section(x["SectionSkillsId"])) for x in section_rows()[r["Id"]]], "scores": targets("grandprix", r),
-                    "level": int(r["QuestLevel"]), "clear": [int(r[f"ScoreBonusValue{i}"]) for i in range(4)], "after": opens.get(r["Id"], 0),
-                    "skip": int(r["SkipRestrictedType"])})
+                ss["stages"].append({**stage_entry("grandprix", r, used, lives), "level": int(r["QuestLevel"]),
+                                     "clear": [int(r[f"ScoreBonusValue{i}"]) for i in range(4)], "after": opens.get(r["Id"], 0),
+                                     "skip": int(r["SkipRestrictedType"])})
             gp["series"].append(ss)
         out.append(gp)
     daily = [[int(r[k]) for k in ("CalculationType", "MinRank", "MaxRank", "BasePoint", "AdditionalPoint")] for r in table("GrandPrixDailyPoints")]
-    return {"grandPrix": out, "dailyPoints": daily}
+    return {"grandPrix": out, "dailyPoints": daily, "sections": used, "lives": lives_entries(lives)}
 
 
-def grouped_by(rs: list[dict], key: str) -> dict[str, list[dict]]:
+@cache
+def grouped(name: str, key: str) -> dict[str, list[dict]]:
+    return group_rows(table(name), key)
+
+
+def group_rows(rs: list[dict], key: str) -> dict[str, list[dict]]:
     out = defaultdict(list)
     for r in rs:
         out[r[key]].append(r)
     return out
+
+
+def lives_entries(lives: set[str]) -> dict:
+    """the live stages a set of stages uses, with their stage skills"""
+    return {k: {**(v := live_stage(k)), "stageSkills": stage_skills(v["stageSkills"]), "text": rows("LiveStages")[k]["StageSkillDescription"]} for k in sorted(lives)}
 
 
 def write(path, data) -> None:
@@ -430,12 +437,9 @@ def main() -> None:
         d = stages(mode, used, lives)
         write(OUT / "stages" / f"{mode}.json", d)
         print(mode, len(d["groups"]), "groups,", sum(len(g["stages"]) for g in d["groups"]), "stages")
-    gp = grand_prix(used, lives)
-    write(OUT / "grandprix.json", gp)
-    print("grand prix", len(gp["grandPrix"]), "personal,", sum(len(s["stages"]) for g in gp["grandPrix"] for s in g["series"]), "stages")
     write(OUT / "sections.json", {
         "sections": used,
-        "lives": {k: {**(v := live_stage(k)), "stageSkills": stage_skills(v["stageSkills"]), "text": rows("LiveStages")[k]["StageSkillDescription"]} for k in sorted(lives)},
+        "lives": lives_entries(lives),
         "gradeSkills": {r["Id"]: grade_skill(r["Id"]) for r in table("GradeAddSkills")}})
     # lent at a lower level; here every card is the library's, so the same card at its last stage
     top = {str(d["series"]): d["id"] for d in cards["cards"]}
@@ -447,6 +451,10 @@ def main() -> None:
                  for x in table("RentalDeckCards") if x["RentalDecksId"] == r["Id"]]
         decks.append({"id": int(r["Id"]), "name": r["DeckName"], "term": int(r["GenerationsId"]), "ace": lent(r["AceCardId"]), "slots": slots})
     write(OUT / "rental.json", decks)
+    gp = grand_prix()
+    write(OUT / "grandprix.json", gp)
+    print("grand prix", len(gp["grandPrix"]), "personal,", sum(len(s["stages"]) for g in gp["grandPrix"] for s in g["series"]), "stages,",
+          len(gp["sections"]), "sections,", len(gp["lives"]), "live stages")
 
 
 if __name__ == "__main__":

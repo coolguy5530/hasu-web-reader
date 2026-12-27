@@ -3,8 +3,8 @@
 
   uv run --group data scripts/export_stage_cards.py [--art-only] [--force] [art jacket frame chara logo]
 
---art-only leaves the sheet; kinds named after it are the only one-by-one pictures made (all of them when none is); a picture already
-there is left unless --force. STAGE_CARDS_OUT writes elsewhere.
+--art-only leaves the sheet; kinds named are the only one-by-one pictures made, and the sheet is left too (all of them and the sheet
+when none is); a picture already there is left unless --force. STAGE_CARDS_OUT writes elsewhere.
 
 Writes public/assets/live/idol-stage/cards/:
 - cards.json {"sprites", "digits", "pages"} and cards-<n>.webp: every small card frame (image_card_frame_small_*), section icon, mode icon,
@@ -105,7 +105,8 @@ if __name__ == "__main__":
     kinds = [a for a in sys.argv[1:] if a in KINDS] or list(KINDS)
     for d in kinds:
         (OUT / d).mkdir(parents=True, exist_ok=True)
-    if "--art-only" not in sys.argv:
+    # (kinds named: only those pictures, not the sheet)
+    if "--art-only" not in sys.argv and not any(a in KINDS for a in sys.argv[1:]):
         sheet()
     lib = json.loads((DATA_OUT / "cards.json").read_text())
     # the library's cards, the ドレスカード and extra special appeals they add, and the recorded deck
