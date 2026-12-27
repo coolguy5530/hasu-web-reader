@@ -8,6 +8,7 @@ import type { Ranked } from "./ranking";
 import type { RunLog } from "../replay";
 import type { Deck } from "../library";
 import { runsInstalled } from "../../app/pwa";
+import type { Queued, Sent } from "./queue";
 
 export const GP_URL = String(import.meta.env.VITE_GP_URL ?? "https://hasu-gp-396219585185.us-central1.run.app").replace(/\/+$/, "");
 /** the Discord application (docs/grand-prix.md, "Discord") */
@@ -164,3 +165,17 @@ export const finishRun = (seasonKey: string, run: string, log: RunLog, love: big
 export const rehearse = (ask: RunAsk, log: RunLog) => call<RunResult>("POST", "/run/rehearsal", { ...ask, log }, 45_000);
 export const ranking = (seasonKey: string, board: string, day?: string) =>
   call<Ranking>("GET", `/ranking?${new URLSearchParams({ season: seasonKey, board, ...(day ? { day } : {}) })}`);
+
+/** Whether an error is the service not answering (no connection, a timeout, the service down), not its refusal: such a run is kept
+ *  and sent later (gp/queue.ts, #672) */
+export const noAnswer = (e: unknown): boolean => !(e instanceof GpError) || e.status >= 500;
+/** A kept run sent: in, refused for good (the Grand Prix is over, the run already in, its 3 hours past), or no answer again */
+export async function sendKept(q: Queued): Promise<Sent> {
+  try {
+    await call("POST", q.kind === "finish" ? "/run/finish" : "/run/rehearsal", q.body, 45_000);
+    return "sent";
+  } catch (e) {
+    // (signed out, or too many at once: kept for later too)
+    return noAnswer(e) || (e as GpError).status === 401 || (e as GpError).status === 429 ? "offline" : "refused";
+  }
+}

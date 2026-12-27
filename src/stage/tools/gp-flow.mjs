@@ -2,6 +2,7 @@
 // its local sign-in, the page in the installed Chrome, a counted run played (skipped to its end) and its result, then the rankings, with a
 // picture at each step:
 //   node --experimental-strip-types src/stage/tools/gp-flow.mjs <out dir> <width>x<height>
+// OFFLINE=1 cuts the page's line to the service as the run ends: the run is kept (#672), then sent once the line is back.
 import http from "node:http";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -58,12 +59,22 @@ try {
   await page.getByRole("button", { name: "Start" }).click();
   await page.waitForFunction(() => window.__stage?.now().phase === "playing", null, { timeout: 30_000 });
   await page.waitForTimeout(1500);
+  if (process.env.OFFLINE) await page.route(`${GP}/run/finish`, (r) => r.abort("internetdisconnected"));
   await page.evaluate(() => window.__stage.play.skip());
   await page.waitForFunction(() => window.__stage?.now().phase === "result", null, { timeout: 120_000 });
   await page.waitForTimeout(4000);
   await shot("4-result");
   await page.goto(`${site}stage.html?mode=grandprix`);
   await page.getByText("Signed in as").waitFor({ timeout: 60_000 });
+  if (process.env.OFFLINE) {
+    await page.getByText("1 run isn’t sent yet.").waitFor({ timeout: 30_000 });
+    console.log("kept while offline: the banner says 1 run isn't sent yet");
+    await shot("5-banner-offline");
+    await page.unroute(`${GP}/run/finish`);
+    await page.evaluate(() => dispatchEvent(new Event("online")));
+    await page.getByText("1 run isn’t sent yet.").waitFor({ state: "detached", timeout: 60_000 });
+    console.log("back online: sent");
+  }
   await page.waitForTimeout(1000);
   await shot("5-banner-after");
   await page.getByRole("button", { name: "Ranking" }).click();

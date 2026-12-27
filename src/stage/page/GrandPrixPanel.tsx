@@ -66,6 +66,7 @@ export function GrandPrixBanner({ g, onOpen }: { g: GpState; onOpen: (id: number
               <p className="mt-1 text-xs text-muted">To play for the rankings. Your Discord display name shows on them.</p>
             </div>
           )}
+          {g.waiting > 0 && <p className="mt-1 text-xs text-[#f5c542]">{g.waiting === 1 ? "1 run isn’t sent yet." : `${g.waiting} runs aren’t sent yet.`} They’ll go when you’re back online.</p>}
           {g.signInError && <p role="alert" className="mt-1 text-xs text-[#ff8a8a]">Signing in didn’t work ({g.signInError}). <button type="button" className="underline" onClick={clearSignInError}>OK</button></p>}
         </div>
       </div>
