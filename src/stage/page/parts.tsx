@@ -12,7 +12,9 @@ import { lookup } from "../english";
 const CARDS = "/assets/live/idol-stage/cards";
 export const jacketUrl = (s: Song) => assetUrl(`${CARDS}/jacket/${s.jacket ?? s.id}.webp`);
 export const artUrl = (card: number) => assetUrl(`${CARDS}/art/${card}.webp`);
-export const skillIconUrl = (icon: number) => assetUrl(`${CARDS}/icon/${icon}.webp`);
+/** the skill icons are the card pages' (gacha/icon/skill/, scripts/export_card_icons.py): one copy, each at its sprite's rect */
+export const SKILL_ICONS = "/assets/gacha/icon/skill";
+export const skillIconUrl = (icon: number) => assetUrl(`${SKILL_ICONS}/${icon}.webp`);
 /** the game marks a skill's own numbers with $…$ and its colours with [..] */
 export const plain = (text: string) => text.replaceAll("$", "").replace(/\[[^\]]*\]/g, "");
 

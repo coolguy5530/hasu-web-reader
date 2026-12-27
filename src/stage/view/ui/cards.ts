@@ -1,4 +1,5 @@
-/** The cards' own pictures (scripts/export_stage_cards.py): frames, icons and cost digits from one sheet, art and skill icons one by one. */
+/** The cards' own pictures (scripts/export_stage_cards.py): frames, icons and cost digits from one sheet, art one by one; the skill icons
+ *  are the card pages' (gacha/icon/skill/). */
 import * as THREE from "three";
 import { assetUrl } from "../../../remoteAssets";
 import { cardFrame, type CardDef, type StageSet } from "../../engine/data";
@@ -7,6 +8,7 @@ import type { Picture } from "./pictures";
 import { Screen } from "./screen";
 
 const base = "/assets/live/idol-stage/cards";
+const SKILL_ICONS = "/assets/gacha/icon/skill";
 
 /** a card's small frame: GameDefine.CardFrameSmallAddress (0x3F1A538), and the token cards' (no member) by GetTokenCardFrameSmallAddress */
 export function frameName(c: CardDef, set: Pick<StageSet, "skills" | "effects">): string {
@@ -37,15 +39,15 @@ export class CardPictures {
     await Promise.all([
       ...cards.map((c) => this.fetch(`art/${c.id}`)),
       // 33 skills name an icon the game has no picture for; they show none
-      ...icons.map((i) => this.fetch(`icon/${i}`).catch(() => {})),
+      ...icons.map((i) => this.fetch(`icon/${i}`, `${SKILL_ICONS}/${i}.webp`).catch(() => {})),
     ]);
   }
   /** one load a picture, however often it's asked for; one that failed isn't asked for again */
   private readonly loads = new Map<string, Promise<void>>();
-  private fetch(name: string): Promise<void> {
+  private fetch(name: string, url = `${base}/${name}.webp`): Promise<void> {
     let load = this.loads.get(name);
     if (!load) {
-      load = texture(`${base}/${name}.webp`, true).then((map) => {
+      load = texture(url, true).then((map) => {
         const { width, height } = map.image as HTMLImageElement;
         this.pictures.set(name, Screen.whole(map, width, height));
       });

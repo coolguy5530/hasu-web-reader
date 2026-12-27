@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """School Idol Stage's card pictures for the browser (docs/school-idol-stage.md).
 
-  uv run --group data scripts/export_stage_cards.py [--art-only] [--force] [art icon jacket frame chara]
+  uv run --group data scripts/export_stage_cards.py [--art-only] [--force] [art jacket frame chara]
 
 --art-only leaves the sheet; kinds named after it are the only one-by-one pictures made (all of them when none is); a picture already
 there is left unless --force. STAGE_CARDS_OUT writes elsewhere.
@@ -9,7 +9,6 @@ there is left unless --force. STAGE_CARDS_OUT writes elsewhere.
 Writes public/assets/live/idol-stage/cards/:
 - cards.json {"sprites", "digits", "pages"} and cards-<n>.webp: every small card frame (image_card_frame_small_*), section icon, mode icon,
   a member's in the combo's row, and the three sets of cost digits, as in export_stage_ui.py;
-- icon/<SkillIcon>.webp: skill icons (icon_skill_*), of the library's skills, at their sprites' rect (whole());
 - art/<CardDatas id>.webp: the card's middle vertical picture, for the library's cards and the ones they add;
 - jacket/<JacketId>.webp: the songs';
 - frame/<name>.webp: each member's deck frame (image_deck_frame_{panel_base,main,side,icon,name}_<CharactersId>) and the free ones, and
@@ -35,7 +34,8 @@ from glb_webp_textures import save_webp
 from unity_assets import BundleIndex
 
 OUT = Path(os.environ["STAGE_CARDS_OUT"]) if "STAGE_CARDS_OUT" in os.environ else ROOT / "public" / "assets" / "live" / "idol-stage" / "cards"
-KINDS = ("art", "icon", "jacket", "frame", "chara")
+# (the skill icons are the card pages', gacha/icon/skill/ by scripts/export_card_icons.py: one copy since 2026-12-26)
+KINDS = ("art", "jacket", "frame", "chara")
 INDEX = BundleIndex(DATA / ".inspect-tmp" / "ios_index.jsonl")
 
 
@@ -84,12 +84,12 @@ def single(kind: str, name: str, i: int) -> None:
         print("no", name)
         return
     o = sprite(name).read()
-    save_webp(whole(o) if kind in ("frame", "chara", "icon") else o.image, dest)
+    save_webp(whole(o) if kind in ("frame", "chara") else o.image, dest)
 
 
 def whole(o):
     """A tightly packed sprite at its own rect: the packed part where it sits in it (textureRectOffset, from the bottom left), the
-    rest clear, as an Image draws it. The skill icons, deck frames and cut-outs are packed so (an icon's rect 320 x 320, its part 284 x 293);
+    rest clear, as an Image draws it. The deck frames and cut-outs are packed so (a cut-out's rect 240 x 320, its part about 183 x 296);
     the card art and jackets aren't (none of 1,955, 2026-12-26)"""
     from PIL import Image
 
@@ -110,13 +110,12 @@ if __name__ == "__main__":
     # the library's cards, the ドレスカード and extra special appeals they add, and the recorded deck
     cards = {c["id"] for c in lib["cards"]} | set(CAPTURE["deck"].values()) | {t["card"] for ts in lib["appealTokens"].values() for t in ts}
     cards |= {e["d"]["TOKEN_CARD_RESOURCE_ID"][1] for e in lib["effects"].values() if "TOKEN_CARD_RESOURCE_ID" in e["d"]}
-    icons = {k["icon"] for k in lib["skills"].values()} | {int(r["SkillIcon"]) for r in rows("SectionSkills").values()}
     # from its third training on a card keeps the second's picture (CardDatasMasterExtension.GetCardImageMiddleVerticalAddressExists)
     second = {r["CardSeriesId"]: r["Id"] for r in rows("CardDatas").values() if r["EvolveTimes"] == "2"}
     def picture(c: int) -> int:
         r = rows("CardDatas").get(str(c))
         return int(second[r["CardSeriesId"]]) if r and int(r["EvolveTimes"]) >= 3 else c
-    work = [("art", f"image_card_middle_vertical_{picture(c):08d}", c) for c in sorted(cards)] + [("icon", f"icon_skill_{i:08d}", i) for i in sorted(icons)] + [
+    work = [("art", f"image_card_middle_vertical_{picture(c):08d}", c) for c in sorted(cards)] + [
         ("jacket", f"image_music_thumbnail_{m['JacketId']}", int(m["JacketId"])) for m in rows("Musics").values()]
     # the play report: the members' deck frames and the free one's, and the cut-out of a card with a Spine model
     # (CardDatasMasterExtension.DeckFrameCharaResourceExists), by its series (CardDatasRecord.GetImageDeckFrameCharaAddress)
